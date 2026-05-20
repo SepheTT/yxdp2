@@ -1,0 +1,191 @@
+{
+  "coverage_status": "kb_distilled_reference_v0",
+  "entries": [
+    {
+      "components": [
+        {
+          "class_id": "PPI"
+        },
+        {
+          "drug": "阿莫西林"
+        },
+        {
+          "drug": "克拉霉素"
+        }
+      ],
+      "duration_days": {
+        "max": 7,
+        "min": 7
+      },
+      "population": "adult",
+      "ppi": {
+        "canonical_name": "艾司奥美拉唑",
+        "dose_text": "20mg bid"
+      },
+      "regimen_id": "hp_esomeprazole_amoxicillin_clarithromycin_7d_v0",
+      "source_note": "Label-snapshot triple therapy pattern; local resistance and guideline update need pharmacist confirmation.",
+      "source_refs": [
+        {
+          "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page_no": 1,
+          "paragraph_id": "sem_p1_0",
+          "quote_hash": "sha256:0a83a6ff343aed5322091ca68a2f8c58c1d08277856b95079d3750802f32ee46",
+          "quote_text": "标准·方案·指南<div align=\"center\"># 质子泵抑制剂临床应用指导原则（2020年版）</div>中华人民共和国国家卫生健康委员会## 1 质子泵抑制剂临床应用的基本原则质子泵抑制剂(Proton Pump Inhibitors, PPIs)广泛用于治疗急、慢性消化系统酸相关性疾病，包括胃食管反流病(Gastroesophageal Reflux Disease, GERD)、卓-艾综合征、消化性溃疡、上消化道出血及相关疾病，根除幽门螺杆菌(Helicobacter pylori, H.pylori)感染，以及预防和治疗应激性胃黏膜病变等。近年来，质子泵抑制剂的临床应用存在超适应证、超剂量、超疗程用药以及药物联合使用不当等情况，可能增加患者用药的风险以及经济负担。为了进一步规范质子泵抑制剂的临床应用，特制订《质子泵抑制剂临床应用指导原则》。## 1.1 质子泵抑制剂合理应用的基本原则1.1.1严格遵循适应证用药依据《处方管理办法》，医师应当根据医疗、预防、保健需要，在明确诊断的基础上，按照诊疗规范、权威指南、药品说明书中的药品适应证、药理作用、用法用量、禁忌、不良反应和注意事项等开具处方。不同质子泵抑制剂用于治疗各种酸相关性胃肠道疾病的适应证有所差异，见表1-1和表1-2。1.1.2 合理制订治疗方案 质子泵抑制剂治疗方案的制订应综合考虑疾病的治疗目标和药物的作用特点，包括药物品种和剂型的选择、用法用量、用药疗程和联合用药等。1.1.2.1 品种选择 根据疾病的治疗目标、药物的效应及患者的意愿，选用安全、有效、价格适当和用药适宜的药物。如果使用某种质子泵抑制剂后出现明确的不良反应，可换用其他质子泵抑制剂。1.1.2.2 用法用量 根据治疗目的选择药物的治疗剂量、给药途径及用药频次，个体化制订给药方案。对于轻、中度的患者，应予口服治疗；对于口服疗法不适用和/或中、重度的患者，可以先静脉给药，好转后转为口服治疗。口服用质子泵抑制剂多为肠溶制剂，必须整片/粒吞服，不可咀嚼或压碎；对于不能吞咽药片或胶囊的患者，宜选用可分散于液体中的肠溶颗粒、肠溶片或者口崩片，",
+          "retrieval_score": 0.5322774565,
+          "section": "Hp根除",
+          "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::0",
+          "source_type": "hp_guideline_kb_distillation"
+        }
+      ]
+    },
+    {
+      "components": [
+        {
+          "class_id": "PPI"
+        },
+        {
+          "drug": "阿莫西林"
+        },
+        {
+          "drug": "克拉霉素"
+        }
+      ],
+      "duration_days": {
+        "max": 7,
+        "min": 7
+      },
+      "population": "adult",
+      "ppi": {
+        "canonical_name": "奥美拉唑",
+        "dose_text": "20mg bid"
+      },
+      "regimen_id": "hp_omeprazole_amoxicillin_clarithromycin_7d_v0",
+      "source_note": "Label-snapshot triple therapy pattern; local resistance and guideline update need pharmacist confirmation.",
+      "source_refs": [
+        {
+          "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page_no": 1,
+          "paragraph_id": "sem_p1_0",
+          "quote_hash": "sha256:0a83a6ff343aed5322091ca68a2f8c58c1d08277856b95079d3750802f32ee46",
+          "quote_text": "标准·方案·指南<div align=\"center\"># 质子泵抑制剂临床应用指导原则（2020年版）</div>中华人民共和国国家卫生健康委员会## 1 质子泵抑制剂临床应用的基本原则质子泵抑制剂(Proton Pump Inhibitors, PPIs)广泛用于治疗急、慢性消化系统酸相关性疾病，包括胃食管反流病(Gastroesophageal Reflux Disease, GERD)、卓-艾综合征、消化性溃疡、上消化道出血及相关疾病，根除幽门螺杆菌(Helicobacter pylori, H.pylori)感染，以及预防和治疗应激性胃黏膜病变等。近年来，质子泵抑制剂的临床应用存在超适应证、超剂量、超疗程用药以及药物联合使用不当等情况，可能增加患者用药的风险以及经济负担。为了进一步规范质子泵抑制剂的临床应用，特制订《质子泵抑制剂临床应用指导原则》。## 1.1 质子泵抑制剂合理应用的基本原则1.1.1严格遵循适应证用药依据《处方管理办法》，医师应当根据医疗、预防、保健需要，在明确诊断的基础上，按照诊疗规范、权威指南、药品说明书中的药品适应证、药理作用、用法用量、禁忌、不良反应和注意事项等开具处方。不同质子泵抑制剂用于治疗各种酸相关性胃肠道疾病的适应证有所差异，见表1-1和表1-2。1.1.2 合理制订治疗方案 质子泵抑制剂治疗方案的制订应综合考虑疾病的治疗目标和药物的作用特点，包括药物品种和剂型的选择、用法用量、用药疗程和联合用药等。1.1.2.1 品种选择 根据疾病的治疗目标、药物的效应及患者的意愿，选用安全、有效、价格适当和用药适宜的药物。如果使用某种质子泵抑制剂后出现明确的不良反应，可换用其他质子泵抑制剂。1.1.2.2 用法用量 根据治疗目的选择药物的治疗剂量、给药途径及用药频次，个体化制订给药方案。对于轻、中度的患者，应予口服治疗；对于口服疗法不适用和/或中、重度的患者，可以先静脉给药，好转后转为口服治疗。口服用质子泵抑制剂多为肠溶制剂，必须整片/粒吞服，不可咀嚼或压碎；对于不能吞咽药片或胶囊的患者，宜选用可分散于液体中的肠溶颗粒、肠溶片或者口崩片，",
+          "retrieval_score": 0.530063892,
+          "section": "Hp根除",
+          "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::0",
+          "source_type": "hp_guideline_kb_distillation"
+        },
+        {
+          "doc_id": "a83811ac-2069-432e-9267-a440c4461945",
+          "doc_title": "PPI_说明书包_精简版_20260511/奥美拉唑.md",
+          "page_no": 1,
+          "paragraph_id": "sem_p1_7",
+          "quote_hash": "sha256:fb3fe26dab674b95fe53284c4d96d177cc3f163201f522e9c85ed22594a029d8",
+          "quote_text": "幽门螺杆菌与酸消化性疾病有关，包括十二指肠溃疡和胃溃疡，分别由95%和70%的十二指肠溃疡和胃溃疡与幽门螺杆菌感染有关。幽门螺杆菌是导致胃炎的主要因素。幽门螺杆菌和胃酸一起是导致消化性溃疡的主要因素。奥美拉唑与抗生素合用可根除幽门螺杆菌，这与迅速缓解症状、胃粘膜修复率高及消化性溃疡病的长期缓解相关，并因此减少了胃肠道出血等并发症，同时也减少了长期用抗泌酸药治疗的需要。│4.任何方法，包括质子泵抑制剂所致胃酸减少，都增加胃肠道内正常菌群的数量，用抑酸药物治疗，则沙门菌和弯曲杆菌属感染胃肠道的危险性可能略有增加。│5.在大鼠长期给予奥美拉唑的研究中，观察到胃ECL细胞增大和良性肿瘤，这是持续性高胃泌素血症因胃酸抑制的结果。在用H2受体拮抗剂、质子泵抑制剂治疗后和部分底部切除术后也有类似的发现。显然这些变化并非上述药物的直接作用。### 药代动力学1.分布健康人体分布容积约为0.3L/kg，肾功能不全病人也有相近的分布容积。老人或肝功能不全病人的分布容积稍低，血浆蛋白结合率约为95%。│2.代谢和排泄静脉内给予奥美拉唑，药-时曲线的平均终末相半衰期约为40分钟，总血浆清除率为0.3～0.6L/min。治疗期间半衰期未变化。奥美拉唑主要在肝脏中经细胞色素P450（CYP）酶系完全代谢。其中主要依赖特异的同功型CYP2C19（S-美芬妥英羟化酶），该酶的遗传表达具有多态性，奥美拉唑经CYP2C19催化生成羟基奥美拉唑，这是血浆中的主要代谢产物。鉴于此，奥美拉唑与CYP2C19的其他底物之间可能会由于竞争性抑制而产生代谢上的药物-药物相互作用。│3.奥美拉唑代谢物对胃酸的分泌没有作用。约80%的静脉内给药剂量以代谢物形式经尿液排泄，其余主要由胆汁分泌，经粪便排泄。│4.肾衰病人奥美拉唑的清除未有变化，肝功能损害病人的清除半衰期增加，但每日一次口服剂量未见奥美拉唑积累。### 主要成分本品主要成份为奥美拉唑钠### 贮藏遮光，密闭保存### 有效期暂定二年。",
+          "retrieval_score": 0.6912616425000001,
+          "section": "用法用量/Hp根除",
+          "source_chunk_id": "a83811ac-2069-432e-9267-a440c4461945::kb::7",
+          "source_type": "drug_label_kb_distillation"
+        }
+      ]
+    },
+    {
+      "components": [
+        {
+          "class_id": "PPI"
+        },
+        {
+          "drug": "克拉霉素"
+        },
+        {
+          "drug": "甲硝唑"
+        }
+      ],
+      "duration_days": {
+        "max": 7,
+        "min": 7
+      },
+      "population": "adult",
+      "ppi": {
+        "canonical_name": "奥美拉唑",
+        "dose_text": "20mg bid"
+      },
+      "regimen_id": "hp_omeprazole_clarithromycin_metronidazole_7d_v0",
+      "source_note": "Alternative label-snapshot triple therapy pattern.",
+      "source_refs": [
+        {
+          "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page_no": 1,
+          "paragraph_id": "sem_p1_0",
+          "quote_hash": "sha256:0a83a6ff343aed5322091ca68a2f8c58c1d08277856b95079d3750802f32ee46",
+          "quote_text": "标准·方案·指南<div align=\"center\"># 质子泵抑制剂临床应用指导原则（2020年版）</div>中华人民共和国国家卫生健康委员会## 1 质子泵抑制剂临床应用的基本原则质子泵抑制剂(Proton Pump Inhibitors, PPIs)广泛用于治疗急、慢性消化系统酸相关性疾病，包括胃食管反流病(Gastroesophageal Reflux Disease, GERD)、卓-艾综合征、消化性溃疡、上消化道出血及相关疾病，根除幽门螺杆菌(Helicobacter pylori, H.pylori)感染，以及预防和治疗应激性胃黏膜病变等。近年来，质子泵抑制剂的临床应用存在超适应证、超剂量、超疗程用药以及药物联合使用不当等情况，可能增加患者用药的风险以及经济负担。为了进一步规范质子泵抑制剂的临床应用，特制订《质子泵抑制剂临床应用指导原则》。## 1.1 质子泵抑制剂合理应用的基本原则1.1.1严格遵循适应证用药依据《处方管理办法》，医师应当根据医疗、预防、保健需要，在明确诊断的基础上，按照诊疗规范、权威指南、药品说明书中的药品适应证、药理作用、用法用量、禁忌、不良反应和注意事项等开具处方。不同质子泵抑制剂用于治疗各种酸相关性胃肠道疾病的适应证有所差异，见表1-1和表1-2。1.1.2 合理制订治疗方案 质子泵抑制剂治疗方案的制订应综合考虑疾病的治疗目标和药物的作用特点，包括药物品种和剂型的选择、用法用量、用药疗程和联合用药等。1.1.2.1 品种选择 根据疾病的治疗目标、药物的效应及患者的意愿，选用安全、有效、价格适当和用药适宜的药物。如果使用某种质子泵抑制剂后出现明确的不良反应，可换用其他质子泵抑制剂。1.1.2.2 用法用量 根据治疗目的选择药物的治疗剂量、给药途径及用药频次，个体化制订给药方案。对于轻、中度的患者，应予口服治疗；对于口服疗法不适用和/或中、重度的患者，可以先静脉给药，好转后转为口服治疗。口服用质子泵抑制剂多为肠溶制剂，必须整片/粒吞服，不可咀嚼或压碎；对于不能吞咽药片或胶囊的患者，宜选用可分散于液体中的肠溶颗粒、肠溶片或者口崩片，",
+          "retrieval_score": 0.528044567,
+          "section": "Hp根除",
+          "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::0",
+          "source_type": "hp_guideline_kb_distillation"
+        },
+        {
+          "doc_id": "a83811ac-2069-432e-9267-a440c4461945",
+          "doc_title": "PPI_说明书包_精简版_20260511/奥美拉唑.md",
+          "page_no": 1,
+          "paragraph_id": "sem_p1_7",
+          "quote_hash": "sha256:fb3fe26dab674b95fe53284c4d96d177cc3f163201f522e9c85ed22594a029d8",
+          "quote_text": "幽门螺杆菌与酸消化性疾病有关，包括十二指肠溃疡和胃溃疡，分别由95%和70%的十二指肠溃疡和胃溃疡与幽门螺杆菌感染有关。幽门螺杆菌是导致胃炎的主要因素。幽门螺杆菌和胃酸一起是导致消化性溃疡的主要因素。奥美拉唑与抗生素合用可根除幽门螺杆菌，这与迅速缓解症状、胃粘膜修复率高及消化性溃疡病的长期缓解相关，并因此减少了胃肠道出血等并发症，同时也减少了长期用抗泌酸药治疗的需要。│4.任何方法，包括质子泵抑制剂所致胃酸减少，都增加胃肠道内正常菌群的数量，用抑酸药物治疗，则沙门菌和弯曲杆菌属感染胃肠道的危险性可能略有增加。│5.在大鼠长期给予奥美拉唑的研究中，观察到胃ECL细胞增大和良性肿瘤，这是持续性高胃泌素血症因胃酸抑制的结果。在用H2受体拮抗剂、质子泵抑制剂治疗后和部分底部切除术后也有类似的发现。显然这些变化并非上述药物的直接作用。### 药代动力学1.分布健康人体分布容积约为0.3L/kg，肾功能不全病人也有相近的分布容积。老人或肝功能不全病人的分布容积稍低，血浆蛋白结合率约为95%。│2.代谢和排泄静脉内给予奥美拉唑，药-时曲线的平均终末相半衰期约为40分钟，总血浆清除率为0.3～0.6L/min。治疗期间半衰期未变化。奥美拉唑主要在肝脏中经细胞色素P450（CYP）酶系完全代谢。其中主要依赖特异的同功型CYP2C19（S-美芬妥英羟化酶），该酶的遗传表达具有多态性，奥美拉唑经CYP2C19催化生成羟基奥美拉唑，这是血浆中的主要代谢产物。鉴于此，奥美拉唑与CYP2C19的其他底物之间可能会由于竞争性抑制而产生代谢上的药物-药物相互作用。│3.奥美拉唑代谢物对胃酸的分泌没有作用。约80%的静脉内给药剂量以代谢物形式经尿液排泄，其余主要由胆汁分泌，经粪便排泄。│4.肾衰病人奥美拉唑的清除未有变化，肝功能损害病人的清除半衰期增加，但每日一次口服剂量未见奥美拉唑积累。### 主要成分本品主要成份为奥美拉唑钠### 贮藏遮光，密闭保存### 有效期暂定二年。",
+          "retrieval_score": 0.6912616425000001,
+          "section": "用法用量/Hp根除",
+          "source_chunk_id": "a83811ac-2069-432e-9267-a440c4461945::kb::7",
+          "source_type": "drug_label_kb_distillation"
+        }
+      ]
+    },
+    {
+      "components": [
+        {
+          "class_id": "PPI"
+        },
+        {
+          "class_id": "bismuth"
+        },
+        {
+          "class_id": "antibiotic_hp"
+        },
+        {
+          "class_id": "antibiotic_hp"
+        }
+      ],
+      "duration_days": {
+        "max": 14,
+        "min": 10
+      },
+      "population": "adult",
+      "ppi": {
+        "canonical_name": "PPI",
+        "dose_text": "standard dose bid"
+      },
+      "regimen_id": "hp_bismuth_quadruple_preamble_10_14d_v0",
+      "source_note": "Reference structure only; exact antibiotics require local guideline/resistance policy.",
+      "source_refs": [
+        {
+          "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page_no": 6,
+          "paragraph_id": "sem_p6_7",
+          "quote_hash": "sha256:22fa5c23f93938d78c87eb787992391a1bc68f59bb97eaac004390ccfe8b990b",
+          "quote_text": "表4-1 NSAIDs溃疡并发症的风险等级及预防建议</div><table border=\"1\"><tr><td>风险等级</td><td>危险因素*</td><td>预防建议</td></tr><tr><td>高风险</td><td>$\\textcircled{1}$曾有特别是近期发生溃疡并发症；$\\textcircled{2}$存在≥2个危险因素</td><td>停用NSAIDs和阿司匹林，如不能停用，则优先使用选择性COX-2抑制剂+质子泵抑制剂</td></tr><tr><td>中风险</td><td>存在1~2个危险因素</td><td>单独选用选择性COX-2抑制剂/非选择性NSAIDs+质子泵抑制剂</td></tr><tr><td>低风险</td><td>无危险因素</td><td>可以应用非选择性NSAIDs</td></tr></table>*危险因素： $ \\textcircled{1} $年龄>65岁；$ \\textcircled{2} $高剂量NSAIDS和阿司匹林治疗，或联用两种以上的NSAIDs；$ \\textcircled{3} $有溃疡病史但无并发症；$ \\textcircled{4} $合并应用 NSAIDS和阿司匹林、抗凝剂或糖皮质激素善，则支持治疗与酸相关的GERD。$ \\textcircled{2} $初始治疗方案：标准剂量质子泵抑制剂，疗程至少8周。$ \\textcircled{3} $维持治疗方案：质子泵抑制剂为首选药物，包括按需治疗和长期治疗。NERD及轻度食管炎患者（LA-A和 LA-B级）可采用按需治疗，出现症状时用药，缓解后停药；或者间歇治疗，剂量不变，隔日给药。$ \\textcircled{4} $质子泵抑制剂停药后，症状复发或仍然存在症状的 GERD患者，以及重度糜烂性食管炎和Barrett食管的患者需要质子泵抑制剂长期维持治疗，可维持原剂量或剂量减半，1次/d。$ \\textcircled{5} $优化质子泵抑制剂治疗：单剂量质子泵抑制剂治疗未完全缓解的患者，可换用另一种质子泵抑制剂治疗或将原有质子泵抑制剂剂",
+          "retrieval_score": 0.4538485765,
+          "section": "Hp根除",
+          "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::7",
+          "source_type": "hp_guideline_kb_distillation"
+        }
+      ]
+    }
+  ],
+  "known_limits": [
+    "This is a structured reference table; full executable Hp combination verification is not enabled until the upload reliably contains complete medication orders.",
+    "Antibiotic choice, allergy, renal/hepatic adjustment, resistance, prior eradication failure, and local formulary policy require additional structured data."
+  ],
+  "schema_version": "clinical-hp-eradication-regimens/v1",
+  "source": "distilled_from_bound_Hp_eradication_KB_and_PPI_label_snapshots_2026_05_20",
+  "source_skill_id": "59cbeef4-3b3a-431c-a314-eb18b4ef4d16"
+}

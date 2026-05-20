@@ -13,6 +13,10 @@ from app.skills_runtime.prescription_review_engine.facts import (
     load_builtin_clinical_dictionaries,
 )
 from app.skills_runtime.prescription_review_engine.dimensions import RULE_GROUP_BY_DIMENSION
+from app.skills_runtime.structured_asset_provenance import (
+    evidence_candidates_from_matched_assets,
+    matched_asset,
+)
 
 REVIEW_TYPE = "ppi_medication_review"
 PRODUCT_ID = "clinical_table_batch_review"
@@ -22,11 +26,16 @@ ALLOWED_RULE_OPS = frozenset({
     "has_drug_pair",
     "missing_indication_tag",
     "dose_outside_range",
+    "daily_dose_outside_range",
+    "duration_outside_range",
+    "administration_constraint_violation",
+    "hp_regimen_incomplete",
     "route_not_allowed",
     "frequency_not_allowed",
     "special_population_flag",
     "ddi_pair_in_catalog",
 })
+_BROAD_REGIMEN_TAGS = frozenset({"GERD", "peptic_ulcer"})
 
 
 def _text(value: Any) -> str:
@@ -133,6 +142,202 @@ def _cell_candidates(rx_items: list[dict[str, Any]], fields: list[str]) -> list[
     return candidates
 
 
+def _number_text(value: Any, unit: str = "") -> str:
+    if isinstance(value, (int, float)):
+        return f"{float(value):g}{unit}"
+    return ""
+
+
+def _rx_actual_summary(rx: dict[str, Any]) -> dict[str, Any]:
+    normalized = rx.get("normalized") if isinstance(rx.get("normalized"), dict) else {}
+    dose = normalized.get("dose_value")
+    unit = _text(normalized.get("dose_unit"))
+    frequency = _text(normalized.get("frequency_normalized"))
+    route = _text(normalized.get("route_normalized"))
+    duration = normalized.get("duration_days")
+    return {
+        "drug": _raw_name(rx),
+        "normalized_drug": _text(normalized.get("drug_name_normalized")),
+        "dose": _number_text(dose, unit),
+        "frequency": frequency,
+        "route": route,
+        "duration": _number_text(duration, "天"),
+        "diluent": _text(normalized.get("diluent")),
+        "infusion_minutes": _number_text(normalized.get("infusion_minutes"), "分钟"),
+        "reconstitution_elapsed_hours": _number_text(normalized.get("reconstitution_elapsed_hours"), "小时"),
+    }
+
+
+def _range_text(min_value: Any, max_value: Any, unit: str = "") -> str:
+    left = _number_text(min_value, unit)
+    right = _number_text(max_value, unit)
+    if left and right and left == right:
+        return left
+    if left and right:
+        return f"{left}-{right}"
+    if left:
+        return f">={left}"
+    if right:
+        return f"<={right}"
+    return "未限定"
+
+
+def _regimen_asset(regimen: dict[str, Any]) -> dict[str, Any]:
+    drug = regimen.get("drug") if isinstance(regimen.get("drug"), dict) else {}
+    single = regimen.get("single_dose") if isinstance(regimen.get("single_dose"), dict) else {}
+    frequency = regimen.get("frequency") if isinstance(regimen.get("frequency"), dict) else {}
+    duration = regimen.get("duration") if isinstance(regimen.get("duration"), dict) else {}
+    summary = (
+        f"{_text(drug.get('canonical_name'))} {_text(regimen.get('indication_text'))}："
+        f"单次剂量{_range_text(single.get('min'), single.get('max'), _text(single.get('unit')))}，"
+        f"频次{_text(frequency.get('text')) or '/'.join(_text(item) for item in frequency.get('normalized') or [])}，"
+        f"途径{_text(regimen.get('route'))}，疗程{_text(duration.get('text')) or _range_text(duration.get('min_days'), duration.get('max_days'), '天')}"
+    )
+    return matched_asset(
+        asset_type="dose_regimen",
+        asset_id=_text(regimen.get("regimen_id")),
+        label=_text(regimen.get("indication_text")),
+        asset=regimen,
+        summary=summary,
+        extra={
+            "drug": _text(drug.get("canonical_name")),
+            "indication_tags": [_text(item) for item in regimen.get("indication_tags") or [] if _text(item)],
+        },
+    )
+
+
+def _constraint_asset(constraint: dict[str, Any]) -> dict[str, Any]:
+    drug = constraint.get("drug") if isinstance(constraint.get("drug"), dict) else {}
+    summary_parts = [
+        f"{_text(drug.get('canonical_name'))}给药约束",
+        f"要求途径={_text(constraint.get('required_route')) or '未限定'}",
+    ]
+    if isinstance(constraint.get("max_duration_days"), (int, float)):
+        summary_parts.append(f"最长疗程={float(constraint['max_duration_days']):g}天")
+    if constraint.get("diluents"):
+        summary_parts.append("允许溶媒=" + "、".join(_text(item) for item in constraint.get("diluents") or [] if _text(item)))
+    if isinstance(constraint.get("min_infusion_minutes"), (int, float)) or isinstance(constraint.get("max_infusion_minutes"), (int, float)):
+        summary_parts.append(
+            "滴注时间="
+            + _range_text(constraint.get("min_infusion_minutes"), constraint.get("max_infusion_minutes"), "分钟")
+        )
+    if isinstance(constraint.get("max_reconstituted_solution_hours"), (int, float)):
+        summary_parts.append(f"复溶后最长={float(constraint['max_reconstituted_solution_hours']):g}小时")
+    return matched_asset(
+        asset_type="administration_constraint",
+        asset_id=_text(constraint.get("constraint_id")),
+        label=_text(drug.get("canonical_name")),
+        asset=constraint,
+        summary="；".join(summary_parts),
+    )
+
+
+def _ddi_catalog_entries(clinical_dictionaries: dict[str, Any]) -> list[dict[str, Any]]:
+    payload = clinical_dictionaries.get("ddi_catalog") if isinstance(clinical_dictionaries, dict) else None
+    entries = payload.get("interacting_drugs") if isinstance(payload, dict) else None
+    return [entry for entry in entries if isinstance(entry, dict)] if isinstance(entries, list) else []
+
+
+def _ddi_target_drugs_from_condition(op: str, args: dict[str, Any]) -> set[str]:
+    if op == "ddi_pair_in_catalog":
+        return {_text(item) for item in args.get("interacting_drugs") or [] if _text(item)}
+    if op != "has_drug_pair":
+        return set()
+    targets: set[str] = set()
+    for side in ("left", "right"):
+        payload = args.get(side)
+        if not isinstance(payload, dict):
+            continue
+        for value in payload.get("aliases") or []:
+            text = _text(value)
+            if text:
+                targets.add(text)
+        drug = _text(payload.get("drug") or payload.get("drug_name") or payload.get("canonical_name"))
+        if drug:
+            targets.add(drug)
+    return targets
+
+
+def _matching_ddi_entries(
+    prescriptions: list[dict[str, Any]],
+    *,
+    clinical_dictionaries: dict[str, Any],
+    target_drugs: set[str] | None = None,
+) -> list[dict[str, Any]]:
+    matches: list[dict[str, Any]] = []
+    for entry in _ddi_catalog_entries(clinical_dictionaries):
+        drug = _text(entry.get("drug"))
+        aliases = [drug, *list(entry.get("aliases") or [])]
+        if target_drugs and not any(_text(alias) in target_drugs for alias in aliases):
+            continue
+        if any(_rx_matches_alias(rx, aliases, clinical_dictionaries=clinical_dictionaries) for rx in prescriptions):
+            matches.append(entry)
+    return matches
+
+
+def _ddi_asset(entry: dict[str, Any]) -> dict[str, Any]:
+    return matched_asset(
+        asset_type="ddi_catalog_entry",
+        asset_id=_text(entry.get("drug")),
+        label=_text(entry.get("drug")),
+        asset=entry,
+        summary=(
+            f"{_text(entry.get('drug'))}：{_text(entry.get('severity')) or 'severity未分级'}；"
+            f"{_text(entry.get('mechanism'))}；{_text(entry.get('ppi_management'))}"
+        ),
+        extra={
+            "severity": _text(entry.get("severity")),
+            "mechanism": _text(entry.get("mechanism")),
+            "management": _text(entry.get("ppi_management")),
+            "monitoring": _text(entry.get("monitoring")),
+        },
+    )
+
+
+def _hp_regimen_entries(clinical_dictionaries: dict[str, Any]) -> list[dict[str, Any]]:
+    payload = clinical_dictionaries.get("hp_eradication_regimens") if isinstance(clinical_dictionaries, dict) else None
+    entries = payload.get("entries") if isinstance(payload, dict) else None
+    return [entry for entry in entries if isinstance(entry, dict)] if isinstance(entries, list) else []
+
+
+def _hp_reference_asset(clinical_dictionaries: dict[str, Any]) -> dict[str, Any] | None:
+    entries = _hp_regimen_entries(clinical_dictionaries)
+    if not entries:
+        return None
+    entry = entries[-1]
+    return matched_asset(
+        asset_type="hp_eradication_regimen",
+        asset_id=_text(entry.get("regimen_id")),
+        label="Hp根除方案完整性参考",
+        asset=entry,
+        summary="Hp根除通常需抑酸药联合铋剂及两种抗菌药，具体方案需结合本院规范和耐药情况。",
+    )
+
+
+def _clinical_action_from_assets(assets: list[dict[str, Any]]) -> dict[str, Any] | None:
+    ddi_assets = [asset for asset in assets if asset.get("asset_type") == "ddi_catalog_entry"]
+    if not ddi_assets:
+        return None
+    severities = [_text(asset.get("severity")) for asset in ddi_assets if _text(asset.get("severity"))]
+    return {
+        "severity": severities[0] if severities else "medium",
+        "mechanism": "；".join(_text(asset.get("mechanism")) for asset in ddi_assets if _text(asset.get("mechanism"))),
+        "management": "；".join(_text(asset.get("management")) for asset in ddi_assets if _text(asset.get("management"))),
+        "monitoring": "；".join(_text(asset.get("monitoring")) for asset in ddi_assets if _text(asset.get("monitoring"))),
+    }
+
+
+def _rule_recommendation(rule: dict[str, Any]) -> dict[str, Any] | str | None:
+    recommendation = rule.get("recommendation")
+    return recommendation if isinstance(recommendation, (dict, str)) else None
+
+
+def _recommendation_text(recommendation: dict[str, Any] | str | None) -> str:
+    if isinstance(recommendation, dict):
+        return _text(recommendation.get("text") or recommendation.get("action"))
+    return _text(recommendation)
+
+
 def _finding(
     *,
     patient: dict[str, Any],
@@ -143,8 +348,17 @@ def _finding(
     fields: list[str],
     suffix: str,
     clinical_dictionaries: dict[str, Any] | None = None,
+    condition_results: list[dict[str, Any]] | None = None,
+    expected_vs_actual: dict[str, Any] | None = None,
+    trigger_explanation: str = "",
+    matched_assets: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any] | None:
     candidates = _cell_candidates(involved_rx, fields)
+    structured_candidates = evidence_candidates_from_matched_assets(
+        matched_assets or [],
+        rule_ref=_text(rule.get("rule_id")),
+    )
+    candidates.extend(structured_candidates)
     if not candidates:
         return None
     rule_id = _text(rule.get("rule_id"))
@@ -152,6 +366,8 @@ def _finding(
     finding_id = f"{_safe_id(patient_id)}::{_safe_id(rule_id)}::{_safe_id(suffix)}"
     source_rows = [_source_row(rx) for rx in involved_rx if _source_row(rx) > 0]
     prescription_ids = [_text(rx.get("prescription_id")) for rx in involved_rx if _text(rx.get("prescription_id"))]
+    clinical_action = _clinical_action_from_assets(matched_assets or [])
+    recommendation = _rule_recommendation(rule)
     return {
         "finding_id": finding_id,
         "finding_type": "issue",
@@ -166,9 +382,9 @@ def _finding(
         "risk_level": _severity(rule),
         "severity": _severity(rule),
         "title": f"rule_id={rule_id} 触发",
-        "trigger_description": f"rule_id={rule_id} 触发",
+        "trigger_description": trigger_explanation or f"rule_id={rule_id} 触发",
         "reasoning_path": "deterministic_table_rule_screening",
-        "recommendation": None,
+        "recommendation": _recommendation_text(recommendation),
         "confidence_score": 1.0,
         "target_medication": ", ".join(
             _normalized_name(rx, clinical_dictionaries=clinical_dictionaries)
@@ -192,6 +408,12 @@ def _finding(
             "product_id": PRODUCT_ID,
             "rule_dimension": _text(rule.get("dimension")),
             "needs_pharmacist_review": True,
+            "trigger_explanation": trigger_explanation or f"rule_id={rule_id} 触发",
+            "condition_results": condition_results or [],
+            "expected_vs_actual": expected_vs_actual or {},
+            "matched_assets": matched_assets or [],
+            "clinical_action": clinical_action,
+            "recommendation": recommendation,
         },
     }
 
@@ -319,9 +541,309 @@ def _ddi_aliases_for_drugs(clinical_dictionaries: dict[str, Any], drugs: set[str
     return aliases
 
 
+def _frequency_multiplier(value: str) -> float | None:
+    return {
+        "qd": 1.0,
+        "qn": 1.0,
+        "bid": 2.0,
+        "q12h": 2.0,
+        "tid": 3.0,
+        "qod": 0.5,
+    }.get(_text(value))
+
+
+def _dose_regimen_entries(clinical_dictionaries: dict[str, Any]) -> list[dict[str, Any]]:
+    payload = clinical_dictionaries.get("dose_regimens") if isinstance(clinical_dictionaries, dict) else None
+    entries = payload.get("entries") if isinstance(payload, dict) else None
+    return [entry for entry in entries if isinstance(entry, dict)] if isinstance(entries, list) else []
+
+
+def _patient_indication_tags(patient: dict[str, Any], rx: dict[str, Any]) -> set[str]:
+    tags = {_text(item) for item in patient.get("indication_tags") or [] if _text(item)}
+    normalized = rx.get("normalized") if isinstance(rx.get("normalized"), dict) else {}
+    tags.update(_text(item) for item in normalized.get("indication_tags") or [] if _text(item))
+    return tags
+
+
+def _regimen_drug_matches(
+    entry: dict[str, Any],
+    rx: dict[str, Any],
+    *,
+    clinical_dictionaries: dict[str, Any],
+) -> bool:
+    drug = entry.get("drug") if isinstance(entry.get("drug"), dict) else {}
+    canonical = _text(drug.get("canonical_name") or entry.get("canonical_name"))
+    if canonical and canonical != _normalized_name(rx, clinical_dictionaries=clinical_dictionaries):
+        return False
+    class_id = _text(drug.get("class_id") or entry.get("class_id"))
+    if class_id and class_id != _rx_drug_class(rx, clinical_dictionaries=clinical_dictionaries):
+        return False
+    aliases = drug.get("aliases") if isinstance(drug.get("aliases"), list) else []
+    if aliases and not _rx_matches_alias(rx, aliases, clinical_dictionaries=clinical_dictionaries):
+        return False
+    return bool(canonical or class_id or aliases)
+
+
+def _matching_dose_regimens(
+    rx: dict[str, Any],
+    patient: dict[str, Any],
+    *,
+    clinical_dictionaries: dict[str, Any],
+    require_indication_match: bool = False,
+    require_route_match: bool = False,
+) -> list[dict[str, Any]]:
+    tags = _patient_indication_tags(patient, rx)
+    route = _normalized_value(rx, "route_normalized")
+    matched: list[dict[str, Any]] = []
+    for entry in _dose_regimen_entries(clinical_dictionaries):
+        if not _regimen_drug_matches(entry, rx, clinical_dictionaries=clinical_dictionaries):
+            continue
+        entry_tags = {_text(item) for item in entry.get("indication_tags") or [] if _text(item)}
+        if entry_tags:
+            if not tags:
+                if require_indication_match:
+                    continue
+            elif not (entry_tags & tags):
+                continue
+        elif require_indication_match:
+            continue
+        entry_route = _text(entry.get("route"))
+        if require_route_match and route and entry_route and route != entry_route:
+            continue
+        matched.append(entry)
+    specific_tags = tags - _BROAD_REGIMEN_TAGS
+    if specific_tags:
+        specific_matched = [
+            entry for entry in matched
+            if ({_text(item) for item in entry.get("indication_tags") or [] if _text(item)} & specific_tags)
+        ]
+        if specific_matched:
+            return specific_matched
+    return matched
+
+
+def _regimen_dose_limits_for_rx(
+    rx: dict[str, Any],
+    patient: dict[str, Any],
+    *,
+    clinical_dictionaries: dict[str, Any],
+) -> tuple[float | None, float | None]:
+    regimens = _matching_dose_regimens(
+        rx,
+        patient,
+        clinical_dictionaries=clinical_dictionaries,
+        require_route_match=True,
+    )
+    mins: list[float] = []
+    maxes: list[float] = []
+    for regimen in regimens:
+        dose = regimen.get("single_dose") if isinstance(regimen.get("single_dose"), dict) else {}
+        min_value = dose.get("min")
+        max_value = dose.get("max")
+        if isinstance(min_value, (int, float)):
+            mins.append(float(min_value))
+        if isinstance(max_value, (int, float)):
+            maxes.append(float(max_value))
+    return (min(mins) if mins else None, max(maxes) if maxes else None)
+
+
+def _regimen_daily_dose_limits_for_rx(
+    rx: dict[str, Any],
+    patient: dict[str, Any],
+    *,
+    clinical_dictionaries: dict[str, Any],
+) -> tuple[float | None, float | None]:
+    regimens = _matching_dose_regimens(
+        rx,
+        patient,
+        clinical_dictionaries=clinical_dictionaries,
+        require_indication_match=True,
+        require_route_match=True,
+    )
+    mins: list[float] = []
+    maxes: list[float] = []
+    for regimen in regimens:
+        daily = regimen.get("daily_dose") if isinstance(regimen.get("daily_dose"), dict) else {}
+        min_value = daily.get("min")
+        max_value = daily.get("max")
+        if isinstance(min_value, (int, float)):
+            mins.append(float(min_value))
+        if isinstance(max_value, (int, float)):
+            maxes.append(float(max_value))
+        if isinstance(min_value, (int, float)) or isinstance(max_value, (int, float)):
+            continue
+        dose = regimen.get("single_dose") if isinstance(regimen.get("single_dose"), dict) else {}
+        frequencies = regimen.get("frequency") if isinstance(regimen.get("frequency"), dict) else {}
+        multipliers = [
+            multiplier
+            for item in frequencies.get("normalized") or []
+            if isinstance((multiplier := _frequency_multiplier(_text(item))), (int, float))
+        ]
+        dose_min = dose.get("min")
+        dose_max = dose.get("max")
+        if isinstance(dose_min, (int, float)) and multipliers:
+            mins.append(float(dose_min) * min(multipliers))
+        if isinstance(dose_max, (int, float)) and multipliers:
+            maxes.append(float(dose_max) * max(multipliers))
+    return (min(mins) if mins else None, max(maxes) if maxes else None)
+
+
+def _regimen_allowed_values(
+    rx: dict[str, Any],
+    patient: dict[str, Any],
+    *,
+    key: str,
+    clinical_dictionaries: dict[str, Any],
+) -> set[str]:
+    regimens = _matching_dose_regimens(
+        rx,
+        patient,
+        clinical_dictionaries=clinical_dictionaries,
+        require_indication_match=True,
+    )
+    values: set[str] = set()
+    for regimen in regimens:
+        if key == "route":
+            values.add(_text(regimen.get("route")))
+            continue
+        field = regimen.get(key) if isinstance(regimen.get(key), dict) else {}
+        raw_values = field.get("normalized")
+        if isinstance(raw_values, list):
+            values.update(_text(item) for item in raw_values if _text(item))
+    return {value for value in values if value}
+
+
+def _regimen_duration_limits_for_rx(
+    rx: dict[str, Any],
+    patient: dict[str, Any],
+    *,
+    clinical_dictionaries: dict[str, Any],
+) -> tuple[float | None, float | None]:
+    regimens = _matching_dose_regimens(
+        rx,
+        patient,
+        clinical_dictionaries=clinical_dictionaries,
+        require_indication_match=True,
+        require_route_match=True,
+    )
+    mins: list[float] = []
+    maxes: list[float] = []
+    for regimen in regimens:
+        duration = regimen.get("duration") if isinstance(regimen.get("duration"), dict) else {}
+        min_days = duration.get("min_days")
+        max_days = duration.get("max_days")
+        if isinstance(min_days, (int, float)):
+            mins.append(float(min_days))
+        if isinstance(max_days, (int, float)):
+            maxes.append(float(max_days))
+    return (min(mins) if mins else None, max(maxes) if maxes else None)
+
+
+def _administration_constraint_entries(clinical_dictionaries: dict[str, Any]) -> list[dict[str, Any]]:
+    payload = clinical_dictionaries.get("administration_constraints") if isinstance(clinical_dictionaries, dict) else None
+    entries = payload.get("entries") if isinstance(payload, dict) else None
+    return [entry for entry in entries if isinstance(entry, dict)] if isinstance(entries, list) else []
+
+
+def _matching_administration_constraints(
+    rx: dict[str, Any],
+    *,
+    clinical_dictionaries: dict[str, Any],
+) -> list[dict[str, Any]]:
+    matches: list[dict[str, Any]] = []
+    rx_name = _normalized_name(rx, clinical_dictionaries=clinical_dictionaries)
+    rx_route = _normalized_value(rx, "route_normalized")
+    raw_name = _raw_name(rx)
+    for entry in _administration_constraint_entries(clinical_dictionaries):
+        drug = entry.get("drug") if isinstance(entry.get("drug"), dict) else {}
+        canonical = _text(drug.get("canonical_name"))
+        if canonical and canonical != rx_name:
+            continue
+        route_scope = {_text(item) for item in entry.get("route_scope") or [] if _text(item)}
+        injectable_name = any(token in raw_name for token in ("注射用", "注射液", "冻干粉针", "粉针剂"))
+        if route_scope and rx_route not in route_scope and not injectable_name:
+            continue
+        matches.append(entry)
+    return matches
+
+
+def _administration_constraint_violations(
+    rx: dict[str, Any],
+    constraint: dict[str, Any],
+) -> list[dict[str, str]]:
+    normalized = rx.get("normalized") if isinstance(rx.get("normalized"), dict) else {}
+    route = _text(normalized.get("route_normalized"))
+    duration = normalized.get("duration_days")
+    diluent = _text(normalized.get("diluent"))
+    infusion_minutes = normalized.get("infusion_minutes")
+    reconstitution_elapsed_hours = normalized.get("reconstitution_elapsed_hours")
+    violations: list[dict[str, str]] = []
+
+    required_route = _text(constraint.get("required_route"))
+    if required_route and route and route != required_route:
+        violations.append({
+            "field": "route",
+            "actual": route,
+            "expected": required_route,
+            "reason": f"给药途径{route}不符合期望{required_route}",
+        })
+
+    max_duration_days = constraint.get("max_duration_days")
+    if isinstance(duration, (int, float)) and isinstance(max_duration_days, (int, float)) and duration > max_duration_days:
+        violations.append({
+            "field": "duration",
+            "actual": _number_text(duration, "天"),
+            "expected": _number_text(max_duration_days, "天"),
+            "reason": f"注射疗程{_number_text(duration, '天')}超过期望{_number_text(max_duration_days, '天')}",
+        })
+
+    diluents = [_text(item) for item in constraint.get("diluents") or [] if _text(item)]
+    if diluent and diluents and not any(item in diluent or diluent in item for item in diluents):
+        expected = " / ".join(diluents)
+        violations.append({
+            "field": "diluent",
+            "actual": diluent,
+            "expected": expected,
+            "reason": f"溶媒{diluent}不在期望范围{expected}",
+        })
+
+    min_infusion = constraint.get("min_infusion_minutes")
+    max_infusion = constraint.get("max_infusion_minutes")
+    if isinstance(infusion_minutes, (int, float)) and isinstance(min_infusion, (int, float)) and infusion_minutes < min_infusion:
+        violations.append({
+            "field": "infusion_minutes",
+            "actual": _number_text(infusion_minutes, "分钟"),
+            "expected": _range_text(min_infusion, max_infusion, "分钟"),
+            "reason": f"滴注时间{_number_text(infusion_minutes, '分钟')}短于期望{_range_text(min_infusion, max_infusion, '分钟')}",
+        })
+    if isinstance(infusion_minutes, (int, float)) and isinstance(max_infusion, (int, float)) and infusion_minutes > max_infusion:
+        violations.append({
+            "field": "infusion_minutes",
+            "actual": _number_text(infusion_minutes, "分钟"),
+            "expected": _range_text(min_infusion, max_infusion, "分钟"),
+            "reason": f"滴注时间{_number_text(infusion_minutes, '分钟')}长于期望{_range_text(min_infusion, max_infusion, '分钟')}",
+        })
+
+    max_reconstitution = constraint.get("max_reconstituted_solution_hours")
+    if (
+        isinstance(reconstitution_elapsed_hours, (int, float))
+        and isinstance(max_reconstitution, (int, float))
+        and reconstitution_elapsed_hours > max_reconstitution
+    ):
+        violations.append({
+            "field": "reconstitution_elapsed_hours",
+            "actual": _number_text(reconstitution_elapsed_hours, "小时"),
+            "expected": _number_text(max_reconstitution, "小时"),
+            "reason": f"复溶/配制后时间{_number_text(reconstitution_elapsed_hours, '小时')}超过期望{_number_text(max_reconstitution, '小时')}",
+        })
+
+    return violations
+
+
 def _dose_limits_for_rx(
     rx: dict[str, Any],
     *,
+    patient: dict[str, Any],
     args: dict[str, Any],
     clinical_dictionaries: dict[str, Any],
 ) -> tuple[float | None, float | None]:
@@ -332,6 +854,14 @@ def _dose_limits_for_rx(
             float(min_value) if isinstance(min_value, (int, float)) else None,
             float(max_value) if isinstance(max_value, (int, float)) else None,
         )
+
+    regimen_min, regimen_max = _regimen_dose_limits_for_rx(
+        rx,
+        patient,
+        clinical_dictionaries=clinical_dictionaries,
+    )
+    if isinstance(regimen_min, (int, float)) or isinstance(regimen_max, (int, float)):
+        return regimen_min, regimen_max
 
     dose_table = clinical_dictionaries.get("dose_table") if isinstance(clinical_dictionaries, dict) else None
     entries = dose_table.get("entries") if isinstance(dose_table, dict) else None
@@ -348,6 +878,212 @@ def _dose_limits_for_rx(
             float(entry_max) if isinstance(entry_max, (int, float)) else None,
         )
     return None, None
+
+
+def _source_regimens_for_rx(
+    rx: dict[str, Any],
+    patient: dict[str, Any],
+    *,
+    clinical_dictionaries: dict[str, Any],
+    require_indication_match: bool = True,
+    require_route_match: bool = True,
+) -> list[dict[str, Any]]:
+    return _matching_dose_regimens(
+        rx,
+        patient,
+        clinical_dictionaries=clinical_dictionaries,
+        require_indication_match=require_indication_match,
+        require_route_match=require_route_match,
+    )[:3]
+
+
+def _condition_detail(
+    condition: dict[str, Any],
+    *,
+    patient: dict[str, Any],
+    prescriptions: list[dict[str, Any]],
+    clinical_dictionaries: dict[str, Any],
+) -> dict[str, Any]:
+    op = _text(condition.get("op"))
+    args = condition.get("args") if isinstance(condition.get("args"), dict) else {}
+    matched = _condition_match(
+        condition,
+        patient=patient,
+        prescriptions=prescriptions,
+        clinical_dictionaries=clinical_dictionaries,
+    )
+    detail: dict[str, Any] = {
+        "op": op,
+        "matched": bool(matched),
+        "matched_prescription_ids": [_text(rx.get("prescription_id")) for rx in matched if _text(rx.get("prescription_id"))],
+    }
+    if not matched:
+        return detail
+
+    assets: list[dict[str, Any]] = []
+    expected: dict[str, Any] = {}
+    actual: dict[str, Any] = {}
+    reason_parts: list[str] = []
+
+    if op in {"dose_outside_range", "daily_dose_outside_range", "duration_outside_range", "route_not_allowed", "frequency_not_allowed"}:
+        rx = matched[0]
+        actual = _rx_actual_summary(rx)
+        regimens = _source_regimens_for_rx(
+            rx,
+            patient,
+            clinical_dictionaries=clinical_dictionaries,
+            require_indication_match=op != "dose_outside_range",
+            require_route_match=op not in {"route_not_allowed", "frequency_not_allowed"},
+        )
+        assets.extend(_regimen_asset(item) for item in regimens)
+        if op == "dose_outside_range":
+            min_value, max_value = _dose_limits_for_rx(rx, patient=patient, args=args, clinical_dictionaries=clinical_dictionaries)
+            expected = {"single_dose": _range_text(min_value, max_value, _text((rx.get("normalized") or {}).get("dose_unit")))}
+            reason_parts.append(f"单次剂量{actual.get('dose') or '缺失'}超出期望{expected['single_dose']}")
+        elif op == "daily_dose_outside_range":
+            normalized = rx.get("normalized") if isinstance(rx.get("normalized"), dict) else {}
+            dose = normalized.get("dose_value")
+            multiplier = _frequency_multiplier(_normalized_value(rx, "frequency_normalized"))
+            daily = float(dose) * float(multiplier) if isinstance(dose, (int, float)) and isinstance(multiplier, (int, float)) else None
+            min_value, max_value = _regimen_daily_dose_limits_for_rx(rx, patient, clinical_dictionaries=clinical_dictionaries)
+            expected = {"daily_dose": _range_text(min_value, max_value, _text(normalized.get("dose_unit")))}
+            actual["daily_dose"] = _number_text(daily, _text(normalized.get("dose_unit")))
+            reason_parts.append(f"日剂量{actual.get('daily_dose') or '缺失'}超出期望{expected['daily_dose']}")
+        elif op == "duration_outside_range":
+            min_days, max_days = _regimen_duration_limits_for_rx(rx, patient, clinical_dictionaries=clinical_dictionaries)
+            expected = {"duration": _range_text(min_days, max_days, "天")}
+            reason_parts.append(f"疗程{actual.get('duration') or '缺失'}超出期望{expected['duration']}")
+        elif op == "route_not_allowed":
+            regimen_allowed = _regimen_allowed_values(rx, patient, key="route", clinical_dictionaries=clinical_dictionaries)
+            allowed = regimen_allowed or {_text(item) for item in args.get("allowed") or [] if _text(item)}
+            expected = {"route": " / ".join(sorted(allowed))}
+            reason_parts.append(f"给药途径{actual.get('route') or '缺失'}不在期望范围{expected['route']}")
+        elif op == "frequency_not_allowed":
+            regimen_allowed = _regimen_allowed_values(rx, patient, key="frequency", clinical_dictionaries=clinical_dictionaries)
+            allowed = regimen_allowed or {_text(item) for item in args.get("allowed") or [] if _text(item)}
+            expected = {"frequency": " / ".join(sorted(allowed))}
+            reason_parts.append(f"频次{actual.get('frequency') or '缺失'}不在期望范围{expected['frequency']}")
+
+    elif op == "administration_constraint_violation":
+        rx = matched[0]
+        actual = _rx_actual_summary(rx)
+        constraints = _matching_administration_constraints(rx, clinical_dictionaries=clinical_dictionaries)
+        assets.extend(_constraint_asset(item) for item in constraints)
+        if constraints:
+            constraint = constraints[0]
+            violations: list[dict[str, str]] = []
+            for item in constraints:
+                item_violations = _administration_constraint_violations(rx, item)
+                if item_violations:
+                    constraint = item
+                    violations = item_violations
+                    break
+            expected = {
+                "route": _text(constraint.get("required_route")),
+                "max_duration": _number_text(constraint.get("max_duration_days"), "天"),
+                "diluents": " / ".join(_text(item) for item in constraint.get("diluents") or [] if _text(item)),
+                "infusion_minutes": _range_text(constraint.get("min_infusion_minutes"), constraint.get("max_infusion_minutes"), "分钟"),
+                "max_reconstitution_elapsed": _number_text(constraint.get("max_reconstituted_solution_hours"), "小时"),
+                "violations": violations,
+            }
+            reason_parts.extend(_text(item.get("reason")) for item in violations if _text(item.get("reason")))
+            if not reason_parts:
+                reason_parts.append("注射给药字段与说明书约束不一致或超过约束")
+
+    elif op in {"ddi_pair_in_catalog", "has_drug_pair"}:
+        target_drugs = _ddi_target_drugs_from_condition(op, args)
+        entries = _matching_ddi_entries(
+            prescriptions,
+            clinical_dictionaries=clinical_dictionaries,
+            target_drugs=target_drugs or None,
+        )
+        assets.extend(_ddi_asset(item) for item in entries[:3])
+        actual = {"drug_pair": " + ".join(_normalized_name(rx, clinical_dictionaries=clinical_dictionaries) for rx in matched)}
+        if assets:
+            expected = {"management": "；".join(_text(asset.get("management")) for asset in assets if _text(asset.get("management")))}
+            reason_parts.append("药物组合命中 PPI DDI 结构化目录")
+
+    elif op == "hp_regimen_incomplete":
+        asset = _hp_reference_asset(clinical_dictionaries)
+        if asset:
+            assets.append(asset)
+        classes = [_rx_drug_class(rx, clinical_dictionaries=clinical_dictionaries) for rx in prescriptions]
+        antibiotic_names = {
+            _normalized_name(rx, clinical_dictionaries=clinical_dictionaries)
+            for rx in prescriptions
+            if _rx_drug_class(rx, clinical_dictionaries=clinical_dictionaries) == "antibiotic_hp"
+        }
+        actual = {
+            "has_acid_suppressor": any(item in {"PPI", "P-CAB"} for item in classes),
+            "has_bismuth": "bismuth" in classes,
+            "hp_antibiotic_count": len(antibiotic_names),
+        }
+        expected = {"components": "PPI/P-CAB + 铋剂 + 两种 Hp 抗菌药"}
+        reason_parts.append("Hp 根除适应证下，上传医嘱未构成完整根除方案")
+
+    detail.update({
+        "actual": actual,
+        "expected": expected,
+        "matched_assets": assets,
+        "reason": "；".join(part for part in reason_parts if part),
+    })
+    return detail
+
+
+def _rule_hit_context(
+    rule: dict[str, Any],
+    *,
+    patient: dict[str, Any],
+    prescriptions: list[dict[str, Any]],
+    clinical_dictionaries: dict[str, Any],
+) -> dict[str, Any]:
+    condition_results = [
+        _condition_detail(
+            condition,
+            patient=patient,
+            prescriptions=prescriptions,
+            clinical_dictionaries=clinical_dictionaries,
+        )
+        for condition in _rule_conditions(rule)
+    ]
+    matched_results = [item for item in condition_results if item.get("matched")]
+    assets: list[dict[str, Any]] = []
+    seen_assets: set[tuple[str, str]] = set()
+    for result in matched_results:
+        for asset in result.get("matched_assets") or []:
+            if not isinstance(asset, dict):
+                continue
+            key = (_text(asset.get("asset_type")), _text(asset.get("asset_id")))
+            if key in seen_assets:
+                continue
+            seen_assets.add(key)
+            assets.append(asset)
+    first = matched_results[0] if matched_results else {}
+    violations = [
+        {
+            "op": _text(item.get("op")),
+            "actual": item.get("actual") or {},
+            "expected": item.get("expected") or {},
+            "reason": item.get("reason") or "",
+            "matched_prescription_ids": item.get("matched_prescription_ids") or [],
+        }
+        for item in matched_results
+    ]
+    reasons = [_text(item.get("reason")) for item in matched_results if _text(item.get("reason"))]
+    expected_vs_actual = {
+        "actual": first.get("actual") or {},
+        "expected": first.get("expected") or {},
+        "reason": "；".join(reasons),
+        "violations": violations,
+    }
+    reason = _text(expected_vs_actual.get("reason"))
+    rule_name = _text(rule.get("rule_name")) or _text(rule.get("rule_id"))
+    return {
+        "condition_results": condition_results,
+        "matched_assets": assets,
+        "expected_vs_actual": expected_vs_actual,
+        "trigger_explanation": f"{rule_name}：{reason}" if reason else f"{rule_name}：命中确定性规则",
+    }
 
 
 def _condition_match(
@@ -407,6 +1143,7 @@ def _condition_match(
                 continue
             min_value, max_value = _dose_limits_for_rx(
                 rx,
+                patient=patient,
                 args=args,
                 clinical_dictionaries=clinical_dictionaries,
             )
@@ -415,6 +1152,70 @@ def _condition_match(
             ):
                 matched.append(rx)
         return matched
+    if op == "daily_dose_outside_range":
+        selected = _select_rx(
+            prescriptions,
+            {"drug_class": args.get("drug_class") or "PPI"},
+            clinical_dictionaries=clinical_dictionaries,
+        )
+        matched = []
+        for rx in selected:
+            normalized = rx.get("normalized") if isinstance(rx.get("normalized"), dict) else {}
+            dose = normalized.get("dose_value")
+            multiplier = _frequency_multiplier(_normalized_value(rx, "frequency_normalized"))
+            if not isinstance(dose, (int, float)) or not isinstance(multiplier, (int, float)):
+                continue
+            min_value, max_value = _regimen_daily_dose_limits_for_rx(
+                rx,
+                patient,
+                clinical_dictionaries=clinical_dictionaries,
+            )
+            daily_dose = float(dose) * float(multiplier)
+            if (isinstance(min_value, (int, float)) and daily_dose < min_value) or (
+                isinstance(max_value, (int, float)) and daily_dose > max_value
+            ):
+                matched.append(rx)
+        return matched
+    if op == "administration_constraint_violation":
+        selected = _select_rx(
+            prescriptions,
+            {"drug_class": args.get("drug_class") or "PPI"},
+            clinical_dictionaries=clinical_dictionaries,
+        )
+        matched = []
+        for rx in selected:
+            constraints = _matching_administration_constraints(rx, clinical_dictionaries=clinical_dictionaries)
+            if not constraints:
+                continue
+            for constraint in constraints:
+                if _administration_constraint_violations(rx, constraint):
+                    matched.append(rx)
+                    break
+        return matched
+    if op == "hp_regimen_incomplete":
+        if "hp_eradication" not in {_text(item) for item in patient.get("indication_tags") or [] if _text(item)}:
+            return []
+        acid_suppressors = [
+            rx for rx in prescriptions
+            if _rx_drug_class(rx, clinical_dictionaries=clinical_dictionaries) in {"PPI", "P-CAB"}
+        ]
+        bismuth_items = [
+            rx for rx in prescriptions
+            if _rx_drug_class(rx, clinical_dictionaries=clinical_dictionaries) == "bismuth"
+        ]
+        antibiotic_items = [
+            rx for rx in prescriptions
+            if _rx_drug_class(rx, clinical_dictionaries=clinical_dictionaries) == "antibiotic_hp"
+        ]
+        antibiotic_names = {
+            _normalized_name(rx, clinical_dictionaries=clinical_dictionaries)
+            for rx in antibiotic_items
+        }
+        if acid_suppressors and (not bismuth_items or len(antibiotic_names) < 2):
+            return _merge_rx_items(acid_suppressors[:1] + bismuth_items[:1] + antibiotic_items[:2])
+        if not acid_suppressors and (bismuth_items or antibiotic_items):
+            return _merge_rx_items(bismuth_items[:1] + antibiotic_items[:2])
+        return []
     if op == "route_not_allowed":
         allowed = {_text(item) for item in args.get("allowed") or [] if _text(item)}
         selected = _select_rx(
@@ -422,10 +1223,18 @@ def _condition_match(
             {"drug_class": args.get("drug_class") or "PPI"},
             clinical_dictionaries=clinical_dictionaries,
         )
-        return [
-            rx for rx in selected
-            if _normalized_value(rx, "route_normalized") not in allowed
-        ] if allowed else []
+        matched: list[dict[str, Any]] = []
+        for rx in selected:
+            regimen_allowed = _regimen_allowed_values(
+                rx,
+                patient,
+                key="route",
+                clinical_dictionaries=clinical_dictionaries,
+            )
+            route_allowed = regimen_allowed or allowed
+            if route_allowed and _normalized_value(rx, "route_normalized") not in route_allowed:
+                matched.append(rx)
+        return matched
     if op == "frequency_not_allowed":
         allowed = {_text(item) for item in args.get("allowed") or [] if _text(item)}
         selected = _select_rx(
@@ -433,10 +1242,42 @@ def _condition_match(
             {"drug_class": args.get("drug_class") or "PPI"},
             clinical_dictionaries=clinical_dictionaries,
         )
-        return [
-            rx for rx in selected
-            if _normalized_value(rx, "frequency_normalized") not in allowed
-        ] if allowed else []
+        matched: list[dict[str, Any]] = []
+        for rx in selected:
+            regimen_allowed = _regimen_allowed_values(
+                rx,
+                patient,
+                key="frequency",
+                clinical_dictionaries=clinical_dictionaries,
+            )
+            frequency_allowed = regimen_allowed or allowed
+            if frequency_allowed and _normalized_value(rx, "frequency_normalized") not in frequency_allowed:
+                matched.append(rx)
+        return matched
+    if op == "duration_outside_range":
+        selected = _select_rx(
+            prescriptions,
+            {"drug_class": args.get("drug_class") or "PPI"},
+            clinical_dictionaries=clinical_dictionaries,
+        )
+        matched = []
+        for rx in selected:
+            normalized = rx.get("normalized") if isinstance(rx.get("normalized"), dict) else {}
+            duration = normalized.get("duration_days")
+            if not isinstance(duration, (int, float)):
+                if args.get("missing_is_outside") is True:
+                    matched.append(rx)
+                continue
+            min_days, max_days = _regimen_duration_limits_for_rx(
+                rx,
+                patient,
+                clinical_dictionaries=clinical_dictionaries,
+            )
+            if (isinstance(min_days, (int, float)) and duration < min_days) or (
+                isinstance(max_days, (int, float)) and duration > max_days
+            ):
+                matched.append(rx)
+        return matched
     if op == "special_population_flag":
         if not bool(patient.get("special_population_or_organ_dysfunction_present")):
             return []
@@ -518,6 +1359,12 @@ def run_ppi_rule_engine(state: dict[str, Any]) -> tuple[list[dict[str, Any]], di
             )
             if not involved:
                 continue
+            hit_context = _rule_hit_context(
+                rule,
+                patient=patient,
+                prescriptions=prescriptions,
+                clinical_dictionaries=clinical_dictionaries,
+            )
             finding = _finding(
                 patient=patient,
                 rule=rule,
@@ -527,6 +1374,10 @@ def run_ppi_rule_engine(state: dict[str, Any]) -> tuple[list[dict[str, Any]], di
                 fields=_rule_evidence_fields(rule),
                 suffix=_text(rule.get("finding_suffix") or rule_id),
                 clinical_dictionaries=clinical_dictionaries,
+                condition_results=hit_context["condition_results"],
+                expected_vs_actual=hit_context["expected_vs_actual"],
+                trigger_explanation=hit_context["trigger_explanation"],
+                matched_assets=hit_context["matched_assets"],
             )
             if finding:
                 findings.append(finding)

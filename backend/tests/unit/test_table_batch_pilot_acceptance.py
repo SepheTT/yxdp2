@@ -110,8 +110,14 @@ class TableBatchPilotAcceptanceTests(unittest.TestCase):
                     self.assertTrue(hit["evidence"]["table_cell_evidences"])
                     self.assertTrue(hit["evidence"]["kb_chunk_evidences"])
                     self.assertTrue(hit["needs_pharmacist_review"])
-                    self.assertIsNone(hit["clinical_action"])
-                    self.assertIsNone(hit["recommendation"])
+                    if hit["rule_group"] == "ddi_pair_hit":
+                        self.assertIsInstance(hit["clinical_action"], dict)
+                        self.assertTrue(hit["clinical_action"].get("mechanism"))
+                        self.assertTrue(hit["clinical_action"].get("management"))
+                    else:
+                        self.assertIsNone(hit["clinical_action"])
+                        self.assertIsInstance(hit["recommendation"], dict)
+                        self.assertTrue(hit["recommendation"].get("text"))
 
 
 if __name__ == "__main__":

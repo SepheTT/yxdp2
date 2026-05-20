@@ -1,0 +1,268 @@
+{
+  "coverage_status": "kb_distilled_v0",
+  "entries": [
+    {
+      "display_name": "机械通气超过48小时",
+      "factor_id": "mechanical_ventilation_gt_48h",
+      "indication_tag": "stress_ulcer_prophylaxis",
+      "keywords": [
+        "机械通气",
+        "呼吸机",
+        "气管插管",
+        "通气超过48h",
+        "通气超过48小时",
+        "ventilation >48h"
+      ],
+      "risk_weight": "major",
+      "source_refs": [
+        {
+          "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page_no": 4,
+          "paragraph_id": "sem_p4_4",
+          "quote_hash": "sha256:a665b1be3fe7c57bd9c34c41ec3973b6be10971bf31057a726f38980c69a17dc",
+          "quote_text": "2注射剂 $ \\textcircled{1} $消化性溃疡出血、吻合口溃疡出血；$ \\textcircled{2} $应激状态时并发的急性胃黏膜损害、非甾体类抗炎药引起的急性胃黏膜损伤；$ \\textcircled{3} $预防重症疾病（如脑出血、严重创伤等）应激状态及胃手术后引起的上消化道出血等；$ \\textcircled{4} $作为当口服疗法不适用时下列病症的替代疗法，十二指肠溃疡、胃溃疡、反流性食管炎及卓-艾综合征。## 3.1.2 合理用药要点3.1.2.1 口服肠溶片必须整片吞服，至少用半杯液体（ $ \\geqslant 5 0 \\mathrm{~ m L} $ ）送服。药片不可咀嚼或压碎，可将其分散于水或微酸液体中（如果汁），分散液必须在30min内服用。3.1.2.2 注射剂 $ \\textcircled{1} $卓-艾综合征患者推荐静脉注射60 mg作为起始剂量，1次/d。当每日剂量超过60 mg时分两次给予；$ \\textcircled{2} $注射用奥美拉唑钠（仅供静脉注射）临用前将10 mL专用溶媒注入冻干粉小瓶内，禁止用其他溶媒溶解配制后应缓慢注射至少2.5 min，最大速率每分钟4 mL；$ \\textcircled{3} $注射用奥美拉唑钠（仅供静脉滴注）粉针剂应溶于100 mL 0.9%氯化钠注射液或100 mL 5%葡萄糖注射液中，应至少在20~30 min或更长时间内静脉滴注。禁止用其他溶剂或药物溶解和稀释；$ \\textcircled{4} $注射用奥美拉唑钠（仅供静脉注射）溶解后必须在4 h内使用。注射用奥美拉唑钠（仅供静脉滴注）溶于5%葡萄糖注射液后应在6 h内使用；溶于0.9%氯化钠注射液后可在12 h内使用。3.2 兰索拉唑 通用名：兰索拉唑。制剂与规格：片剂，15mg和30mg；胶囊，15mg和30mg；注射剂，30mg。## 3.2.1 适应证3.2.1.1 口服 $ \\textcircled{1} $胃溃疡；$ \\textcircled{2} $十二指肠溃疡；$ \\textcircled{3} $反流性食管炎；$ \\",
+          "retrieval_score": 0.5027107383333334,
+          "section": "应激性溃疡预防",
+          "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4",
+          "source_type": "sup_guideline_kb_distillation"
+        }
+      ]
+    },
+    {
+      "display_name": "凝血功能障碍",
+      "factor_id": "coagulopathy",
+      "indication_tag": "stress_ulcer_prophylaxis",
+      "keywords": [
+        "凝血功能障碍",
+        "凝血异常",
+        "血小板减少",
+        "INR升高",
+        "凝血酶原时间延长",
+        "coagulopathy"
+      ],
+      "risk_weight": "major",
+      "source_refs": [
+        {
+          "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page_no": 9,
+          "paragraph_id": "sem_p9_10",
+          "quote_hash": "sha256:8433bebfafa8aef8efe0879b9c231e753967a3956ceae638b87b704e6ffeb673",
+          "quote_text": "<table border=\"1\"><tr><td>分类</td><td>危险因素</td></tr><tr><td>严重危险因素(具有一项可预防用药)</td><td>(1)机械通气超过48h或接受体外生命支持(2)凝血机制障碍[国际标准化比值(INR)>1.5,血小板&lt;50×109/L或部分凝血酶原时间&gt;正常值2倍]或服用抗凝或抗血小板药物(3)原有消化道溃疡或出血病史(4)严重颅脑、颈脊髓外伤(5)严重烧伤(烧伤面积&gt;30%)(6)严重创伤、多发伤(7)各种困难、复杂的手术(手术时间&gt;3h)(8)急性肾功能衰竭或接受肾脏替代治疗(9)慢性肝脏疾病或急性肝功能衰竭(10)急性呼吸窘迫综合征(ARDS)(11)休克或持续低血压(12)脓毒症(13)心脑血管意外(14)严重心理应激,如精神创伤等</td></tr><tr><td>潜在危险因素(符合两项者可预防用药)</td><td>(1)ICU住院时间&gt;1周(2)粪便隐血持续时间&gt;3d(3)大剂量使用糖皮质激素(剂量&gt;氢化可的松250mg/d或其他剂量相当的药物)(4)合并使用NSAIDs</td></tr></table>高引起的胃灼热等症状。$ \\textcircled{4} $改善化疗后患者因呕吐导致的贲门撕裂、反流性食管炎等。$ \\textcircled{5} $质子泵抑制剂可用于预防有应激性溃疡高危因素的肿瘤患者出现黏膜损伤、应激性溃疡和出血等。4.6.2 质子泵抑制剂的应用 $ \\textcircled{1} $针对肿瘤化疗患者出现的上消化道病变及症状，考虑应用质子泵抑制剂对症治疗，并随时根据患者症状、体征实验室检查调整治疗方案。如发生溃疡、出血、血色素降低、黑便等症状，按照上消化道出血原则进行治疗。$ \\textcircled{2} $肿瘤患者如果存在SRMD危险因素（见表4-4），可在化疗过程中应用抑酸药（质子泵抑制剂或 $ \\mathrm{H}_{2}\\mathrm{RA} $）预防SRMD的发生。当患者病情稳定，可耐受肠内营养或已进食，临床症状开始好转，可逐",
+          "retrieval_score": 0.5719840745,
+          "section": "应激性溃疡预防",
+          "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::10",
+          "source_type": "sup_guideline_kb_distillation"
+        }
+      ]
+    },
+    {
+      "display_name": "抗凝或抗血小板治疗",
+      "factor_id": "anticoagulant_or_antiplatelet",
+      "indication_tag": "stress_ulcer_prophylaxis",
+      "keywords": [
+        "抗凝",
+        "抗血小板",
+        "华法林",
+        "利伐沙班",
+        "阿哌沙班",
+        "达比加群",
+        "阿司匹林",
+        "氯吡格雷",
+        "替格瑞洛"
+      ],
+      "risk_weight": "minor_contextual",
+      "source_refs": [
+        {
+          "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page_no": 8,
+          "paragraph_id": "sem_p8_9",
+          "quote_hash": "sha256:18f3f6d603532e08dbed3b44a77d541ab1b9a5a93b507946b540088f429bb990",
+          "quote_text": "2 质子泵抑制剂的应用 $ \\textcircled{1} $对于严重创伤、重症患者，应在危险因素（见表4-4）出现后静脉注射或滴注，如奥美拉唑40mg，2次/d，至少连续3d，使胃内pH迅速上升至4以上。当患者病情稳定，可耐受肠内营养或已进食，临床症状开始好转，可逐渐停药。$ \\textcircled{2} $对拟做重大手术或兼具危险因素的择期手术患者，如果存在SRMD危险因素（见表4-4），可在手术前口服或静脉应用抑酸药（质子泵抑制剂或 $ \\mathrm{H}_{2}\\mathrm{RA} $）以提高胃内pH值，预防SRMD的发生。$ \\textcircled{3} $针对单纯具备一项潜在危险因素的患者，预防用药不推荐静脉用质子泵抑制剂。$ \\textcircled{4} $在所有预防用药过程中，应随时监测临床、胃肠道表现和实验室检查，有条件的患者，行内镜检查确认。如发生溃疡、出血、血色素降低、黑便等症状，随时调整用药方案，按照上消化道出血原则进行治疗。4.6 肿瘤化疗后的上消化道疾病 $ ^{*} $ 肿瘤化疗患者常出现恶心、呕吐、胃灼热及胃不适等症状。临床难以分辨化疗所致的恶心与消化不良所致的胃灼热和胃不适。化疗药及糖皮质激素亦可引起患者黏膜损伤、消化不良、应激性溃疡的发生。在肿瘤化疗过程中可考虑应用质子泵抑制剂改善患者烧心、恶心的症状，改善肿瘤患者的生活质量。（备注：*标记部分为药物合理使用专家共识。）4.6.1 治疗原则 $ \\textcircled{1} $不建议常规化疗前的预防性使用质子泵抑制剂。$ \\textcircled{2} $治疗由化疗药、化疗预处理使用糖皮质激素等药物使用导致的胃黏膜损伤及出血。$ \\textcircled{3} $改善化疗患者化疗后出现的因胃酸增<div align=\"center\">表4-3 质子泵抑制剂用于上消化道出血的治疗方案</div><table border=\"1\"><tr><td>疾病种类及分级</td><td>药物种类及剂型</td><td>用药时机</td><td>用药剂量及疗程</td><td>序贯用药<",
+          "retrieval_score": 0.5249633850000001,
+          "section": "应激性溃疡预防",
+          "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::9",
+          "source_type": "sup_guideline_kb_distillation"
+        }
+      ]
+    },
+    {
+      "display_name": "消化性溃疡或上消化道出血史",
+      "factor_id": "ulcer_or_gi_bleeding_history",
+      "indication_tag": "stress_ulcer_prophylaxis",
+      "keywords": [
+        "消化性溃疡史",
+        "胃溃疡史",
+        "十二指肠溃疡史",
+        "上消化道出血史",
+        "黑便",
+        "呕血",
+        "柏油样便"
+      ],
+      "risk_weight": "major",
+      "source_refs": [
+        {
+          "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page_no": 4,
+          "paragraph_id": "sem_p4_4",
+          "quote_hash": "sha256:a665b1be3fe7c57bd9c34c41ec3973b6be10971bf31057a726f38980c69a17dc",
+          "quote_text": "2注射剂 $ \\textcircled{1} $消化性溃疡出血、吻合口溃疡出血；$ \\textcircled{2} $应激状态时并发的急性胃黏膜损害、非甾体类抗炎药引起的急性胃黏膜损伤；$ \\textcircled{3} $预防重症疾病（如脑出血、严重创伤等）应激状态及胃手术后引起的上消化道出血等；$ \\textcircled{4} $作为当口服疗法不适用时下列病症的替代疗法，十二指肠溃疡、胃溃疡、反流性食管炎及卓-艾综合征。## 3.1.2 合理用药要点3.1.2.1 口服肠溶片必须整片吞服，至少用半杯液体（ $ \\geqslant 5 0 \\mathrm{~ m L} $ ）送服。药片不可咀嚼或压碎，可将其分散于水或微酸液体中（如果汁），分散液必须在30min内服用。3.1.2.2 注射剂 $ \\textcircled{1} $卓-艾综合征患者推荐静脉注射60 mg作为起始剂量，1次/d。当每日剂量超过60 mg时分两次给予；$ \\textcircled{2} $注射用奥美拉唑钠（仅供静脉注射）临用前将10 mL专用溶媒注入冻干粉小瓶内，禁止用其他溶媒溶解配制后应缓慢注射至少2.5 min，最大速率每分钟4 mL；$ \\textcircled{3} $注射用奥美拉唑钠（仅供静脉滴注）粉针剂应溶于100 mL 0.9%氯化钠注射液或100 mL 5%葡萄糖注射液中，应至少在20~30 min或更长时间内静脉滴注。禁止用其他溶剂或药物溶解和稀释；$ \\textcircled{4} $注射用奥美拉唑钠（仅供静脉注射）溶解后必须在4 h内使用。注射用奥美拉唑钠（仅供静脉滴注）溶于5%葡萄糖注射液后应在6 h内使用；溶于0.9%氯化钠注射液后可在12 h内使用。3.2 兰索拉唑 通用名：兰索拉唑。制剂与规格：片剂，15mg和30mg；胶囊，15mg和30mg；注射剂，30mg。## 3.2.1 适应证3.2.1.1 口服 $ \\textcircled{1} $胃溃疡；$ \\textcircled{2} $十二指肠溃疡；$ \\textcircled{3} $反流性食管炎；$ \\",
+          "retrieval_score": 0.6886818178333334,
+          "section": "应激性溃疡预防",
+          "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4",
+          "source_type": "sup_guideline_kb_distillation"
+        }
+      ]
+    },
+    {
+      "display_name": "严重创伤/烧伤/颅脑或脊髓损伤",
+      "factor_id": "severe_trauma_burn_neuroinjury",
+      "indication_tag": "stress_ulcer_prophylaxis",
+      "keywords": [
+        "严重创伤",
+        "多发伤",
+        "大面积烧伤",
+        "颅脑损伤",
+        "脑外伤",
+        "脊髓损伤"
+      ],
+      "risk_weight": "major",
+      "source_refs": [
+        {
+          "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page_no": 9,
+          "paragraph_id": "sem_p9_10",
+          "quote_hash": "sha256:8433bebfafa8aef8efe0879b9c231e753967a3956ceae638b87b704e6ffeb673",
+          "quote_text": "<table border=\"1\"><tr><td>分类</td><td>危险因素</td></tr><tr><td>严重危险因素(具有一项可预防用药)</td><td>(1)机械通气超过48h或接受体外生命支持(2)凝血机制障碍[国际标准化比值(INR)>1.5,血小板&lt;50×109/L或部分凝血酶原时间&gt;正常值2倍]或服用抗凝或抗血小板药物(3)原有消化道溃疡或出血病史(4)严重颅脑、颈脊髓外伤(5)严重烧伤(烧伤面积&gt;30%)(6)严重创伤、多发伤(7)各种困难、复杂的手术(手术时间&gt;3h)(8)急性肾功能衰竭或接受肾脏替代治疗(9)慢性肝脏疾病或急性肝功能衰竭(10)急性呼吸窘迫综合征(ARDS)(11)休克或持续低血压(12)脓毒症(13)心脑血管意外(14)严重心理应激,如精神创伤等</td></tr><tr><td>潜在危险因素(符合两项者可预防用药)</td><td>(1)ICU住院时间&gt;1周(2)粪便隐血持续时间&gt;3d(3)大剂量使用糖皮质激素(剂量&gt;氢化可的松250mg/d或其他剂量相当的药物)(4)合并使用NSAIDs</td></tr></table>高引起的胃灼热等症状。$ \\textcircled{4} $改善化疗后患者因呕吐导致的贲门撕裂、反流性食管炎等。$ \\textcircled{5} $质子泵抑制剂可用于预防有应激性溃疡高危因素的肿瘤患者出现黏膜损伤、应激性溃疡和出血等。4.6.2 质子泵抑制剂的应用 $ \\textcircled{1} $针对肿瘤化疗患者出现的上消化道病变及症状，考虑应用质子泵抑制剂对症治疗，并随时根据患者症状、体征实验室检查调整治疗方案。如发生溃疡、出血、血色素降低、黑便等症状，按照上消化道出血原则进行治疗。$ \\textcircled{2} $肿瘤患者如果存在SRMD危险因素（见表4-4），可在化疗过程中应用抑酸药（质子泵抑制剂或 $ \\mathrm{H}_{2}\\mathrm{RA} $）预防SRMD的发生。当患者病情稳定，可耐受肠内营养或已进食，临床症状开始好转，可逐",
+          "retrieval_score": 0.6965246359999999,
+          "section": "应激性溃疡预防",
+          "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::10",
+          "source_type": "sup_guideline_kb_distillation"
+        }
+      ]
+    },
+    {
+      "display_name": "重大或复杂手术围术期",
+      "factor_id": "major_or_complex_surgery",
+      "indication_tag": "stress_ulcer_prophylaxis",
+      "keywords": [
+        "大手术",
+        "复杂手术",
+        "围术期",
+        "术后入住ICU",
+        "重大手术"
+      ],
+      "risk_weight": "contextual",
+      "source_refs": [
+        {
+          "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page_no": 9,
+          "paragraph_id": "sem_p9_10",
+          "quote_hash": "sha256:8433bebfafa8aef8efe0879b9c231e753967a3956ceae638b87b704e6ffeb673",
+          "quote_text": "<table border=\"1\"><tr><td>分类</td><td>危险因素</td></tr><tr><td>严重危险因素(具有一项可预防用药)</td><td>(1)机械通气超过48h或接受体外生命支持(2)凝血机制障碍[国际标准化比值(INR)>1.5,血小板&lt;50×109/L或部分凝血酶原时间&gt;正常值2倍]或服用抗凝或抗血小板药物(3)原有消化道溃疡或出血病史(4)严重颅脑、颈脊髓外伤(5)严重烧伤(烧伤面积&gt;30%)(6)严重创伤、多发伤(7)各种困难、复杂的手术(手术时间&gt;3h)(8)急性肾功能衰竭或接受肾脏替代治疗(9)慢性肝脏疾病或急性肝功能衰竭(10)急性呼吸窘迫综合征(ARDS)(11)休克或持续低血压(12)脓毒症(13)心脑血管意外(14)严重心理应激,如精神创伤等</td></tr><tr><td>潜在危险因素(符合两项者可预防用药)</td><td>(1)ICU住院时间&gt;1周(2)粪便隐血持续时间&gt;3d(3)大剂量使用糖皮质激素(剂量&gt;氢化可的松250mg/d或其他剂量相当的药物)(4)合并使用NSAIDs</td></tr></table>高引起的胃灼热等症状。$ \\textcircled{4} $改善化疗后患者因呕吐导致的贲门撕裂、反流性食管炎等。$ \\textcircled{5} $质子泵抑制剂可用于预防有应激性溃疡高危因素的肿瘤患者出现黏膜损伤、应激性溃疡和出血等。4.6.2 质子泵抑制剂的应用 $ \\textcircled{1} $针对肿瘤化疗患者出现的上消化道病变及症状，考虑应用质子泵抑制剂对症治疗，并随时根据患者症状、体征实验室检查调整治疗方案。如发生溃疡、出血、血色素降低、黑便等症状，按照上消化道出血原则进行治疗。$ \\textcircled{2} $肿瘤患者如果存在SRMD危险因素（见表4-4），可在化疗过程中应用抑酸药（质子泵抑制剂或 $ \\mathrm{H}_{2}\\mathrm{RA} $）预防SRMD的发生。当患者病情稳定，可耐受肠内营养或已进食，临床症状开始好转，可逐",
+          "retrieval_score": 0.609748687,
+          "section": "应激性溃疡预防",
+          "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::10",
+          "source_type": "sup_guideline_kb_distillation"
+        }
+      ]
+    },
+    {
+      "display_name": "ICU/PICU住院超过1周",
+      "factor_id": "icu_stay_gt_1week",
+      "indication_tag": "stress_ulcer_prophylaxis",
+      "keywords": [
+        "ICU超过1周",
+        "ICU住院超过1周",
+        "PICU超过1周",
+        "重症监护超过1周"
+      ],
+      "risk_weight": "contextual",
+      "source_refs": [
+        {
+          "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page_no": 1,
+          "paragraph_id": "sem_p1_0",
+          "quote_hash": "sha256:0a83a6ff343aed5322091ca68a2f8c58c1d08277856b95079d3750802f32ee46",
+          "quote_text": "标准·方案·指南<div align=\"center\"># 质子泵抑制剂临床应用指导原则（2020年版）</div>中华人民共和国国家卫生健康委员会## 1 质子泵抑制剂临床应用的基本原则质子泵抑制剂(Proton Pump Inhibitors, PPIs)广泛用于治疗急、慢性消化系统酸相关性疾病，包括胃食管反流病(Gastroesophageal Reflux Disease, GERD)、卓-艾综合征、消化性溃疡、上消化道出血及相关疾病，根除幽门螺杆菌(Helicobacter pylori, H.pylori)感染，以及预防和治疗应激性胃黏膜病变等。近年来，质子泵抑制剂的临床应用存在超适应证、超剂量、超疗程用药以及药物联合使用不当等情况，可能增加患者用药的风险以及经济负担。为了进一步规范质子泵抑制剂的临床应用，特制订《质子泵抑制剂临床应用指导原则》。## 1.1 质子泵抑制剂合理应用的基本原则1.1.1严格遵循适应证用药依据《处方管理办法》，医师应当根据医疗、预防、保健需要，在明确诊断的基础上，按照诊疗规范、权威指南、药品说明书中的药品适应证、药理作用、用法用量、禁忌、不良反应和注意事项等开具处方。不同质子泵抑制剂用于治疗各种酸相关性胃肠道疾病的适应证有所差异，见表1-1和表1-2。1.1.2 合理制订治疗方案 质子泵抑制剂治疗方案的制订应综合考虑疾病的治疗目标和药物的作用特点，包括药物品种和剂型的选择、用法用量、用药疗程和联合用药等。1.1.2.1 品种选择 根据疾病的治疗目标、药物的效应及患者的意愿，选用安全、有效、价格适当和用药适宜的药物。如果使用某种质子泵抑制剂后出现明确的不良反应，可换用其他质子泵抑制剂。1.1.2.2 用法用量 根据治疗目的选择药物的治疗剂量、给药途径及用药频次，个体化制订给药方案。对于轻、中度的患者，应予口服治疗；对于口服疗法不适用和/或中、重度的患者，可以先静脉给药，好转后转为口服治疗。口服用质子泵抑制剂多为肠溶制剂，必须整片/粒吞服，不可咀嚼或压碎；对于不能吞咽药片或胶囊的患者，宜选用可分散于液体中的肠溶颗粒、肠溶片或者口崩片，",
+          "retrieval_score": 0.6723947442857143,
+          "section": "应激性溃疡预防",
+          "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::0",
+          "source_type": "sup_guideline_kb_distillation"
+        }
+      ]
+    },
+    {
+      "display_name": "大剂量糖皮质激素或NSAID暴露",
+      "factor_id": "high_dose_steroid_or_nsaid",
+      "indication_tag": "stress_ulcer_prophylaxis",
+      "keywords": [
+        "大剂量激素",
+        "糖皮质激素",
+        "甲泼尼龙",
+        "地塞米松",
+        "NSAID",
+        "非甾体抗炎药",
+        "布洛芬",
+        "双氯芬酸",
+        "塞来昔布"
+      ],
+      "risk_weight": "minor_contextual",
+      "source_refs": [
+        {
+          "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page_no": 6,
+          "paragraph_id": "sem_p6_7",
+          "quote_hash": "sha256:22fa5c23f93938d78c87eb787992391a1bc68f59bb97eaac004390ccfe8b990b",
+          "quote_text": "表4-1 NSAIDs溃疡并发症的风险等级及预防建议</div><table border=\"1\"><tr><td>风险等级</td><td>危险因素*</td><td>预防建议</td></tr><tr><td>高风险</td><td>$\\textcircled{1}$曾有特别是近期发生溃疡并发症；$\\textcircled{2}$存在≥2个危险因素</td><td>停用NSAIDs和阿司匹林，如不能停用，则优先使用选择性COX-2抑制剂+质子泵抑制剂</td></tr><tr><td>中风险</td><td>存在1~2个危险因素</td><td>单独选用选择性COX-2抑制剂/非选择性NSAIDs+质子泵抑制剂</td></tr><tr><td>低风险</td><td>无危险因素</td><td>可以应用非选择性NSAIDs</td></tr></table>*危险因素： $ \\textcircled{1} $年龄>65岁；$ \\textcircled{2} $高剂量NSAIDS和阿司匹林治疗，或联用两种以上的NSAIDs；$ \\textcircled{3} $有溃疡病史但无并发症；$ \\textcircled{4} $合并应用 NSAIDS和阿司匹林、抗凝剂或糖皮质激素善，则支持治疗与酸相关的GERD。$ \\textcircled{2} $初始治疗方案：标准剂量质子泵抑制剂，疗程至少8周。$ \\textcircled{3} $维持治疗方案：质子泵抑制剂为首选药物，包括按需治疗和长期治疗。NERD及轻度食管炎患者（LA-A和 LA-B级）可采用按需治疗，出现症状时用药，缓解后停药；或者间歇治疗，剂量不变，隔日给药。$ \\textcircled{4} $质子泵抑制剂停药后，症状复发或仍然存在症状的 GERD患者，以及重度糜烂性食管炎和Barrett食管的患者需要质子泵抑制剂长期维持治疗，可维持原剂量或剂量减半，1次/d。$ \\textcircled{5} $优化质子泵抑制剂治疗：单剂量质子泵抑制剂治疗未完全缓解的患者，可换用另一种质子泵抑制剂治疗或将原有质子泵抑制剂剂",
+          "retrieval_score": 0.550195937,
+          "section": "应激性溃疡预防",
+          "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::7",
+          "source_type": "sup_guideline_kb_distillation"
+        }
+      ]
+    },
+    {
+      "display_name": "急性肾衰竭或肾脏替代治疗",
+      "factor_id": "acute_renal_failure_or_rrt",
+      "indication_tag": "stress_ulcer_prophylaxis",
+      "keywords": [
+        "急性肾衰",
+        "急性肾损伤",
+        "AKI",
+        "CRRT",
+        "血液透析",
+        "肾脏替代治疗"
+      ],
+      "risk_weight": "contextual",
+      "source_refs": [
+        {
+          "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page_no": 7,
+          "paragraph_id": "sem_p7_8",
+          "quote_hash": "sha256:3188879e28faec76d41800978809486d93880b1f8a2dc7f98ea59eefca31b8dc",
+          "quote_text": "4 急性非静脉曲张性上消化道出血 急性非静脉曲张性上消化道出血(Acute Nonvariceal Upper Gastrointestinal Bleeding, ANVUGIB)是指屈氏韧带以上消化道非静脉曲张性疾患引起的出血，也包括胰管或胆管的出血、胃空肠吻合术后吻合口附近疾患引起的出血和内镜治疗后黏膜溃疡并发出血。内镜治疗包括内镜下黏膜切除术(Endoscopic Mucosal Resection, EMR)和内镜黏膜下剥离术(Endoscopic Submucosal Dissection, ESD)以及其他各种可以引起消化道出血的内镜操作。4.4.1 治疗原则 $ \\textcircled{1} $主要包括抑酸（迅速提高胃内 $ \\mathrm{pH}\\geqslant 6 $ ）、止血和液体复苏等支持治疗。$ \\textcircled{2} $急诊内镜下诊疗。$ \\textcircled{3} $消化道溃疡再出血的长期预防见图4-1。<div align=\"center\">图4-1 消化道溃疡再出血的长期预防</div>4.4.2 质子泵抑制剂的应用 $ \\textcircled{1} $质子泵抑制剂用于上消化道出血的治疗方案及剂量调整见表 4-3。$ \\textcircled{2} $上消化道活动性出血停止、可以进食等为静脉用质子泵抑制剂的疗程的参考依据，考虑停药或口服质子泵抑制剂序贯治疗。$ \\textcircled{3} $静脉用质子泵抑制剂如需延长疗程用药，应向上级医生汇报请示并将用药原因在病历中备注。$ \\textcircled{4} $近贲门食管<div align=\"center\">表4-2 儿童GERD用药推荐剂量</div><table border=\"1\"><tr><td>药物</td><td>剂量</td></tr><tr><td rowspan=\"2\">奥美拉唑</td><td>GERD患者用量：0.6~1.0mg/(kg·d)，1次/d，最大剂量40mg/d，晨起空腹服用，疗程8~12周</td></tr><tr><td>糜烂性",
+          "retrieval_score": 0.625324643,
+          "section": "应激性溃疡预防",
+          "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::8",
+          "source_type": "sup_guideline_kb_distillation"
+        }
+      ]
+    }
+  ],
+  "known_limits": [
+    "Risk factors are used to add indication tags for screening; they do not prove appropriateness without case context and evidence binding.",
+    "Threshold details such as platelet count, INR, burn area, or ICU length of stay are not parsed unless present as text in the uploaded table."
+  ],
+  "schema_version": "clinical-sup-risk-factors/v1",
+  "source": "distilled_from_bound_PPI_SUP_and_gastroprotection_KB_2026_05_20",
+  "source_skill_id": "59cbeef4-3b3a-431c-a314-eb18b4ef4d16"
+}

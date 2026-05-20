@@ -11,45 +11,2115 @@
     "needs_kb_docs": true,
     "needs_rule_assets": true,
     "report_template_preset": "table_batch_report_v1",
+    "rule_pack_ref": "ppi_table_batch_v1",
     "uses_legacy_rule_reasoner": false
   },
   "clinical_dictionaries": {
+    "administration_constraints": {
+      "coverage_status": "kb_distilled_v0",
+      "entries": [
+        {
+          "constraint_id": "omeprazole_iv_drip_admin_v0",
+          "diluents": [
+            "0.9%氯化钠注射液",
+            "5%葡萄糖注射液"
+          ],
+          "drug": {
+            "canonical_name": "奥美拉唑",
+            "class_id": "PPI"
+          },
+          "max_duration_days": null,
+          "min_infusion_minutes": 20,
+          "required_route": "iv_drip",
+          "route_scope": [
+            "iv_drip"
+          ],
+          "source_note": "注射用奥美拉唑需关注配制、滴注时间和溶媒相容性。",
+          "source_refs": [
+            {
+              "doc_id": "a83811ac-2069-432e-9267-a440c4461945",
+              "doc_title": "PPI_说明书包_精简版_20260511/奥美拉唑.md",
+              "page_no": 1,
+              "paragraph_id": "sem_p1_6",
+              "quote_hash": "sha256:cdf1b7fe6b1d2651aaa093fb27e534182b72928e811309e999b29b5303d98ff5",
+              "quote_text": "│2.禁止用其他其溶剂或其他药物溶解和稀释。│3.当口服疗法不适用于十二指肠溃疡、胃溃疡和反流性食营炎的患者时，推荐静脉滴注本品的剂量为40mg，每日一次。│4.Zollinger―Ellison综合征患者每日剂量可能要求更高，剂量应个体化，推荐静脉滴注60mg作为起始剂量，每日1次，当每日剂量超过60mg时分两次给予。### 禁忌对本品过敏者禁用。### 注意事项1.本品仅供静脉滴注用。│2.本品抑制胃酸分泌的作用强，时间长，故应用本品时不宜同时再服用其它抗酸剂或抑酸剂。为防止抑酸过分，在一般消化性溃疡等病时，不建议大剂量长期应用（Zollinger-Ellison综合征例外）。│3.因本品能显著升高胃内pH，有些药物的吸收可能会有所改变。因此在用奥美拉唑或其它酸抑制剂或抗酸剂治疗时，酮康唑和依曲康唑的吸收会下降。│4.肾功能受损者不须调整剂量;肝功能受损者需要酌情减量。│5.治疗胃溃疡时应排除胃癌后才能使用本品，以免延误诊断和治疗。│6.动物实验中，长期大量使用本品后，观察到高胃泌素血症及继发胃嗜样细胞增大和良性肿瘤的发生，这种变化在应用其它抑酸剂及施行胃大部切除术后亦可出现。│7.奥美拉唑不影响驾驶和操作机器。### 不良反应1.奥美拉唑的耐受性良好，不良反应多为轻度和可逆。下列不良反应为临床试验或常规使用中所报告，但在许多病例中与奥美拉唑治疗本身的因果关系尚未确定。│2.下述不良反应中： 常见 是指发生率 ≥1/100 ；不常见 是指发生率 ≥1/1000，但 ＜1/100 ；罕见 是指发生率＜1/1000 ；│(1)常见 │中枢和外周神经系统：头痛 │消化系统：腹泻、便秘、腹痛、恶心/呕吐和气胀 │(2)不常见 │中枢和外周神经系统：头晕、感觉异样、嗜睡、失眠和眩晕 │肝脏：肝酶升高 │皮肤：皮疹和(或)瘙痒、荨麻疹 │其他：不适 │(3)罕见 │中枢和外周神经系统：可逆性精神错乱、激动、攻击性行为、抑郁和幻觉，多见于重症患者 │内分泌系统：男子乳房女性化 │消化系统：口干、口炎和胃肠道念珠菌感染 │血液系统：白细胞减少、血小板减少、粒细胞缺乏症和各类血细胞减",
+              "retrieval_score": 0.6417638975000001,
+              "section": "用法用量/给药约束",
+              "source_chunk_id": "a83811ac-2069-432e-9267-a440c4461945::kb::6",
+              "source_type": "drug_label_kb_distillation"
+            }
+          ]
+        },
+        {
+          "constraint_id": "lansoprazole_iv_drip_duration_v0",
+          "diluents": [
+            "0.9%氯化钠注射液"
+          ],
+          "drug": {
+            "canonical_name": "兰索拉唑",
+            "class_id": "PPI"
+          },
+          "max_duration_days": 7,
+          "min_infusion_minutes": 30,
+          "required_route": "iv_drip",
+          "route_scope": [
+            "iv_drip"
+          ],
+          "source_note": "注射用兰索拉唑用于不能口服或出血相关场景时，应控制静脉疗程并及时序贯口服。",
+          "source_refs": [
+            {
+              "doc_id": "8cd84b8d-1af3-461e-86fa-1b7aa27697e6",
+              "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑.md",
+              "page_no": 1,
+              "paragraph_id": "sem_p1_0",
+              "quote_hash": "sha256:fed6bb258c9e7f2508bd9ff6e75a16891fe7212516caeed195f89af8bb854254",
+              "quote_text": "# 兰索拉唑共 7 个通用名（每个通用名取最完整的一份说明书）## #1 兰索拉唑口崩片（参考规格：15mg / 厂家：Takeda Pharmaceutical Company Limited）### 适应症用于治疗胃溃疡，十二指肠溃疡，吻合口溃疡，反流性食管炎和卓-艾综合征等。### 用法用量本品不是设计用于吞咽或咀嚼，而是置舌上有水或无水让其崩解成颗粒后吞下。片剂完全崩解不超过1分钟。### 禁忌尚不明确。### 注意事项参见详细说明### 不良反应参见详细说明### 药物相互作用参见详细说明### 孕妇及哺乳期妇女用药尚不明确### 儿童用药尚不明确### 老年用药尚不明确### 药理作用对基础胃酸和所有刺激物所致的胃酸分泌均有明显的抑制作用，其抑制作用明显优于H2受体阻滞剂。一次口服30mg，可维持作用24小时。对胃蛋白酶有轻中度抑制作用。可使血清胃泌素的分泌增加。对幽门螺杆菌(Hp)有抑制作用。单用本品虽然对Hp无根除作用，但与抗生素联合应用可明显提高Hp的根除率。### 药代动力学兰索拉唑吸收迅速，平均达峰浓度时间约在服药后1.7小时。1次口服兰索拉唑15～60mg，达峰浓度和药-时曲线下面积（AUC）均与剂量成正比。兰索拉唑多剂服药后在体内不积蓄、不改变药代动力学。相对生物利用度逾80%。在健康人体内，平均血浆T1/2为1.5（±1.0）小时。兰索拉唑与血浆蛋白结合率达97%。血浆蛋白结合在0.05～5.0μg/ml浓度范围内是恒速的。兰索拉唑由肝脏广泛代谢。在血浆可定量测定出2种代谢物（兰索拉唑的羟基亚磺酰和砜衍生物）。这些代谢物几乎无抗分泌活性。兰索拉唑被认为在壁细胞小管内转成抑制（H+，K+）-ATP酶分泌酸的活性成分，而不存在于全身性血液循环。兰索拉唑的血浆消除T1/2并不反映其抑制胃酸分泌的持续时间。因而，兰索拉唑血浆消除T1/2不到2小时，而抑酸作用持续24小时以上。兰索拉唑单剂口服后，以原型在尿中排泄。在一研究中，单剂口服14C-兰索拉唑，约口服的1/3放射物在尿中分泌，2/3在粪便中发现。此意味着兰索拉唑代谢物有2个明显不同的代谢途径。#",
+              "retrieval_score": 0.6758210716666667,
+              "section": "用法用量/给药约束",
+              "source_chunk_id": "8cd84b8d-1af3-461e-86fa-1b7aa27697e6::kb::0",
+              "source_type": "drug_label_kb_distillation"
+            }
+          ]
+        },
+        {
+          "constraint_id": "pantoprazole_iv_drip_admin_v0",
+          "diluents": [
+            "0.9%氯化钠注射液"
+          ],
+          "drug": {
+            "canonical_name": "泮托拉唑",
+            "class_id": "PPI"
+          },
+          "max_duration_days": null,
+          "max_infusion_minutes": 60,
+          "max_reconstituted_solution_hours": 4,
+          "min_infusion_minutes": 15,
+          "required_route": "iv_drip",
+          "route_scope": [
+            "iv_drip"
+          ],
+          "source_note": "注射用泮托拉唑需关注复溶后使用时限、滴注时间和溶媒。",
+          "source_refs": [
+            {
+              "doc_id": "c817a47e-fb48-4bdd-a4b8-ec621682c5ff",
+              "doc_title": "PPI_说明书包_精简版_20260511/泮托拉唑.md",
+              "page_no": 1,
+              "paragraph_id": "sem_p1_0",
+              "quote_hash": "sha256:c06e72d22aa5866a0113354b13cc6b7230e1cd3695cdbd1539f3bad81eddf24f",
+              "quote_text": "# 泮托拉唑共 6 个通用名（每个通用名取最完整的一份说明书）## #1 注射用泮托拉唑钠（参考规格：80mg(以泮托拉唑计) / 厂家：辽宁天龙药业有限公司）### 适应症本品适用于十二指肠溃疡、胃溃疡、急性胃粘膜病变、复合性胃溃疡等急性上消化道出血。### 用法用量1.静脉滴注，一次40mg~80mg，每日1~2次，临用前将10ml 0.9％氯化钠注射液注入冻干粉小瓶内，将溶解后的药液加入0.9％氯化钠注射液100ml~250ml溶解稀释后供静脉滴注，静脉滴注要求15~60分钟内滴完。2.本品溶解和稀释后必须在4小时内用完，禁止用其它溶剂或其它药物溶解和稀释。### 禁忌1、对本品过敏者禁用；2、妊娠期与哺乳期妇女禁用。### 注意事项1、本品抑制胃酸分泌的作用强，时间长，故应用本品时不宜同时再服用其它抗酸剂或抑酸剂。为防止抑酸过度，在一般消化性溃疡等病时，不建议大剂量长期应用（卓-艾综合征例外）。2、肾功能受损者不须调整剂量；肝功能受损者需要酌情减量。3、治疗溃疡时应排除胃癌后才能使用本品，以免延误诊断和治疗。### 不良反应偶见头晕?失眠?嗜睡?恶心?腹泻?便秘?皮疹和肌肉疼痛等症状,大剂量使用时可出现心律不齐,转氨酶升高,肾功能改变,粒细胞降低等。### 药物相互作用本品与肝脏细胞色素P450酶的亲和力较低，并有Ⅱ期代谢的途径，因而与通过细胞色素P450酶系代谢的其他药物相互作用较奥美拉唑和兰索拉唑少。### 孕妇及哺乳期妇女用药孕妇及哺乳期妇女禁用。### 儿童用药尚无儿童静脉应用本品的经验。### 老年用药老年人用药剂量无需调整。### 药理作用药理作用 泮托拉唑为质子泵抑制剂，通过与胃壁细胞的H+-K+ATP酶系统的两个位点共价结合而抑制胃酸产生的最后步骤。该作用呈剂量依赖性并使基础和刺激状态下的胃酸分泌均受抑制。本品与H+-K+ATP酶的结合可导致其抗胃酸分泌作用持续24小时以上。毒理研究 遗传毒性：泮托拉唑的人淋巴细胞染色体畸变试验、中国仓鼠卵巢细胞/HGPRT正向突变试验及二次小鼠微核试验中的一次结果均为阳性，而大鼠肝脏DNA共价结合试验结果难以判",
+              "retrieval_score": 0.749026443,
+              "section": "用法用量/给药约束",
+              "source_chunk_id": "c817a47e-fb48-4bdd-a4b8-ec621682c5ff::kb::0",
+              "source_type": "drug_label_kb_distillation"
+            }
+          ]
+        }
+      ],
+      "known_limits": [
+        "Runtime can currently evaluate route mismatch and max_duration_days only; infusion time, diluent, and reconstitution-time checks need corresponding table fields."
+      ],
+      "schema_version": "clinical-administration-constraints/v1",
+      "source": "distilled_from_bound_PPI_label_administration_sections_2026_05_20",
+      "source_skill_id": "59cbeef4-3b3a-431c-a314-eb18b4ef4d16"
+    },
     "ddi_catalog": {
-      "coverage_status": "demo",
+      "coverage_status": "curated",
       "interacting_drugs": [
         {
           "aliases": [
             "氯吡格雷",
+            "硫酸氢氯吡格雷",
+            "硫酸氢氯吡格雷片",
             "clopidogrel"
           ],
           "category": "antiplatelet",
-          "drug": "clopidogrel"
+          "drug": "clopidogrel",
+          "mechanism": "CYP2C19 activation concern with omeprazole/esomeprazole",
+          "monitoring": "Monitor antiplatelet treatment context and document rationale.",
+          "ppi_management": "Prefer pantoprazole/rabeprazole or reassess gastroprotection need when clopidogrel is essential.",
+          "severity": "high",
+          "source_refs": [
+            {
+              "doc_id": "3b2818c7-6698-4af7-a14d-6c5f1e0046f8",
+              "doc_title": "PPI_说明书包_精简版_20260511/氯吡格雷.md",
+              "page_no": 1,
+              "paragraph_id": "p1_5_1",
+              "quote_hash": "sha256:a38e2c2b35a7790b91b324dfb73b2be14b3488d9a98177335aaf60ead996982f",
+              "quote_text": "### 不良反应 偶见胃肠道反应（如腹痛、消化不良、便秘或腹泻），皮疹，皮肤粘膜出血。罕见白细胞减少和粒细胞缺乏。 ### 药物相互作用 1.阿司匹林：本品增加阿司匹林对胶原引起的血小板聚集的抑制效果，长期合并用药的安全性无进一步的研究资料。 2.肝素：健康志愿者研究表明，本品与肝素无相互作用。但合并用药时应小心。 3.非甾体抗炎药(NSAIDs)：健康志愿者同时服用本品和萘普生，胃肠潜血损失增加，故本品与NSAIDs合用时应小心。 4.华法林：无合并用药的安全性研究",
+              "retrieval_score": 0.4111729728333333,
+              "section": "药物相互作用",
+              "source_chunk_id": "3b2818c7-6698-4af7-a14d-6c5f1e0046f8::kb::5",
+              "source_type": "ddi_kb_distillation"
+            },
+            {
+              "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+              "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+              "page_no": 9,
+              "paragraph_id": "sem_p9_19",
+              "quote_hash": "sha256:723cd8b103b8488d2513c2795dedb677ae212096316b8ccb4c87c1f22efe7046",
+              "quote_text": "<table border=\"1\"><tr><td>序号</td><td>临床应用</td><td>推荐意见</td><td>推荐强度/证据质量</td></tr><tr><td rowspan=\"7\">5</td><td rowspan=\"7\">用于肿瘤患者</td><td>(1)用药指征:治疗由化疗药或使用糖皮质激素进行化疗预处理等所致的胃黏膜损伤及出血[34-35]</td><td>1/A</td></tr><tr><td>药物选择及用法用量:所有PPIs注射剂都可使用,具体用法用量详见表19[36]</td><td>说明书和指南推荐,不适用证据质量分级</td></tr><tr><td>(2)用药指征:改善因化疗呕吐所致的贲门撕裂、反流性食管炎等[37]</td><td>1/B</td></tr><tr><td>药物选择及用法用量:所有PPIs口服制剂及奥美拉唑、艾司奥美拉唑、泮托拉唑注射剂均可使用,具体用法用量详见表20。治疗反流性食管炎时,单用PPIs治疗无效可改用双倍剂量,一种PPIs无效可尝试换用另一种[38]</td><td>说明书和指南推荐,不适用证据质量分级</td></tr><tr><td>(3)用药指征:改善肿瘤患者化疗后出现的因胃酸增多所致的胃灼热等症状[39]</td><td>2/C</td></tr><tr><td>药物选择及用法用量:奥美拉唑20mg,口服,每天1次[39]</td><td>说明书和指南推荐,不适用证据质量分级</td></tr><tr><td>(4)用药指征:预防有应激性溃疡高危因素的肿瘤患者出现黏膜损伤、应激性溃疡和出血[40]</td><td>1/C</td></tr><tr><td rowspan=\"9\">6</td><td rowspan=\"9\">用于儿童酸相关疾病</td><td>(1)用药指征:用于儿童胃食管反流病及反流性食管炎治疗或症状缓解[41-42]</td><td>1/C</td></tr><tr><td>药物选择及用法用量详见表21[43-44]</td><td>指南推荐,不适用证据质量分级</t",
+              "retrieval_score": 0.627414895,
+              "section": "DDI/审方规则",
+              "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::19",
+              "source_type": "ddi_guideline_kb_distillation"
+            }
+          ]
         },
         {
           "aliases": [
             "华法林",
+            "华法林钠",
+            "华法林钠片",
             "warfarin"
           ],
           "category": "anticoagulant",
-          "drug": "warfarin"
+          "drug": "warfarin",
+          "mechanism": "Possible anticoagulation/bleeding monitoring concern",
+          "monitoring": "INR, bleeding signs.",
+          "ppi_management": "Verify INR monitoring and bleeding risk; adjust monitoring or acid suppression plan as needed.",
+          "severity": "medium",
+          "source_refs": [
+            {
+              "doc_id": "d3112ad1-3cb1-447f-979d-81103a35c311",
+              "doc_title": "PPI_说明书包_精简版_20260511/华法林.md",
+              "page_no": 1,
+              "paragraph_id": "p1_7_1",
+              "quote_hash": "sha256:84355429a0cee6489ebbef0f8ef34907b4bcaa44a188029effc7050b44512708",
+              "quote_text": "### 药物相互作用 1. 增强本品抗凝作用的药物有:阿司匹林、水杨酸钠、胰高血糖素、奎尼丁、吲哚美辛、保泰松、奎宁、利尿酸、甲磺丁脲、甲硝唑、别嘌呤醇、红霉素、氯霉素、某些氨基糖苷类抗生素、头孢菌素类、苯碘达隆、西米替丁、氯贝丁酯、右旋甲状腺素、对乙酰氨基酚等。 2. 降低本品抗凝作用的药物:苯妥英钠、巴比妥类、口服避孕药、雌激素、考来烯胺、利福平、维生素K类、氯噻酮、螺内酯、扑痛酮、皮质激素等。不能与本品合用的药物:盐酸肾上腺素、阿米卡星、维生素B12、间羟胺、缩宫素、盐酸氯丙嗪、盐酸万古霉素等。 3. 本品与水合氯醛合用,其药效和毒性均增强,应减量慎用。维生素K的吸收障碍或合成下降也影响本品的抗凝作用。",
+              "retrieval_score": 0.48776073950000004,
+              "section": "药物相互作用",
+              "source_chunk_id": "d3112ad1-3cb1-447f-979d-81103a35c311::kb::6",
+              "source_type": "ddi_kb_distillation"
+            },
+            {
+              "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+              "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+              "page_no": 9,
+              "paragraph_id": "sem_p9_19",
+              "quote_hash": "sha256:723cd8b103b8488d2513c2795dedb677ae212096316b8ccb4c87c1f22efe7046",
+              "quote_text": "<table border=\"1\"><tr><td>序号</td><td>临床应用</td><td>推荐意见</td><td>推荐强度/证据质量</td></tr><tr><td rowspan=\"7\">5</td><td rowspan=\"7\">用于肿瘤患者</td><td>(1)用药指征:治疗由化疗药或使用糖皮质激素进行化疗预处理等所致的胃黏膜损伤及出血[34-35]</td><td>1/A</td></tr><tr><td>药物选择及用法用量:所有PPIs注射剂都可使用,具体用法用量详见表19[36]</td><td>说明书和指南推荐,不适用证据质量分级</td></tr><tr><td>(2)用药指征:改善因化疗呕吐所致的贲门撕裂、反流性食管炎等[37]</td><td>1/B</td></tr><tr><td>药物选择及用法用量:所有PPIs口服制剂及奥美拉唑、艾司奥美拉唑、泮托拉唑注射剂均可使用,具体用法用量详见表20。治疗反流性食管炎时,单用PPIs治疗无效可改用双倍剂量,一种PPIs无效可尝试换用另一种[38]</td><td>说明书和指南推荐,不适用证据质量分级</td></tr><tr><td>(3)用药指征:改善肿瘤患者化疗后出现的因胃酸增多所致的胃灼热等症状[39]</td><td>2/C</td></tr><tr><td>药物选择及用法用量:奥美拉唑20mg,口服,每天1次[39]</td><td>说明书和指南推荐,不适用证据质量分级</td></tr><tr><td>(4)用药指征:预防有应激性溃疡高危因素的肿瘤患者出现黏膜损伤、应激性溃疡和出血[40]</td><td>1/C</td></tr><tr><td rowspan=\"9\">6</td><td rowspan=\"9\">用于儿童酸相关疾病</td><td>(1)用药指征:用于儿童胃食管反流病及反流性食管炎治疗或症状缓解[41-42]</td><td>1/C</td></tr><tr><td>药物选择及用法用量详见表21[43-44]</td><td>指南推荐,不适用证据质量分级</t",
+              "retrieval_score": 0.6374957775000001,
+              "section": "DDI/审方规则",
+              "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::19",
+              "source_type": "ddi_guideline_kb_distillation"
+            }
+          ]
         },
         {
           "aliases": [
             "地高辛",
+            "地高辛片",
+            "地高辛口服溶液",
+            "地高辛注射液",
             "digoxin"
           ],
           "category": "cardiac_glycoside",
-          "drug": "digoxin"
+          "drug": "digoxin",
+          "mechanism": "Gastric pH and exposure/toxicity concern",
+          "monitoring": "Digoxin concentration, heart rate, ECG, GI/CNS symptoms.",
+          "ppi_management": "Assess toxicity risk and monitoring need.",
+          "severity": "medium",
+          "source_refs": [
+            {
+              "doc_id": "e2996455-9faa-4600-bdd7-b37aa796e1e2",
+              "doc_title": "PPI_说明书包_精简版_20260511/地高辛.md",
+              "page_no": 1,
+              "paragraph_id": "sem_p1_1",
+              "quote_hash": "sha256:fbfd5f6a192142f65fbd1cc907e52a9940e4492e9c6ccd2d62f8924779568543",
+              "quote_text": "负性频率作用：由于其正性肌力作用，使衰竭心脏心输出量增加，血流动力学状态改善，消除交感神经张力的反射性增高，并增强迷走神经张力，因而减慢心率。此外，小剂量时提高窦房结对迷走神经冲动的敏感性，可增强其减慢心率作用。大剂量（通常接近中毒量）则可直接抑制窦房结、房室结和希氏束而呈现窦性心动过缓和不同程度的房室传导阻滞。3?心脏电生理作用：通过对心肌电活动的直接作用和对迷走神经的间接作用，降低窦房结自律性；提高普肯野氏纤维自律性；减慢房室结传导速度，延长其有效不应期，导致房室结隐匿性传导增加，可减慢心房纤颤或心房扑动的心室率；由于本药缩短心房有效不应期，当用于房性心动过速和房扑时，可能导致心房率的加速和心房扑动转为心房纤颤；缩短普肯野氏纤维有效不应期。### 主要成分本品化学名称为：3β-［［O-2，O-二脱氧-β-D-核-己吡喃糖基-(1→4)-O-2，6-二脱氧-β-D-核-己吡喃糖基-(1→4)-2，6-二脱氧-β-D-核-己吡喃糖基氧代］-12β，14β-二羟基-5β-心甾-20(22)烯内酯。其分子式：C41H64O14，分子量：780.95。### 贮藏密封保存。## #2 地高辛注射液（参考规格：2ml:0.5mg。/ 厂家：杭州民生药业有限公司）### 适应症1.用于急性和慢性心功能不全。│2.用于控制伴有快速心室率的心房颤动?心房扑动患者的心室率及室上性心动过速。### 用法用量1.用于急性和慢性心功能不全。│2.用于控制伴有快速心室率的心房颤动?心房扑动患者的心室率及静脉给药：│(1)成人常用量静脉注射，0.25～0.5mg，用5%葡萄糖注射液稀释后缓慢注射，以后可用0.25mg，每隔4～6小时按需注射，但每日总量不超过1mg;不能口服者需静脉注射，维持量，0.125～0.5mg，每日一次。│(2)小儿常用量静脉注射，按下列剂量分3次或每6～8小时给予。│①早产新生儿按体重0.015－0.025mg／kg；│②足月新生儿按体重0.02－0.03mg／kg；│③1月－2岁按体重0.04－0.05mg／kg；│④2－5岁按体重0.025－0.035mg／kg；│",
+              "retrieval_score": 0.5400075591666667,
+              "section": "药物相互作用",
+              "source_chunk_id": "e2996455-9faa-4600-bdd7-b37aa796e1e2::kb::1",
+              "source_type": "ddi_kb_distillation"
+            },
+            {
+              "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+              "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+              "page_no": 9,
+              "paragraph_id": "sem_p9_19",
+              "quote_hash": "sha256:723cd8b103b8488d2513c2795dedb677ae212096316b8ccb4c87c1f22efe7046",
+              "quote_text": "<table border=\"1\"><tr><td>序号</td><td>临床应用</td><td>推荐意见</td><td>推荐强度/证据质量</td></tr><tr><td rowspan=\"7\">5</td><td rowspan=\"7\">用于肿瘤患者</td><td>(1)用药指征:治疗由化疗药或使用糖皮质激素进行化疗预处理等所致的胃黏膜损伤及出血[34-35]</td><td>1/A</td></tr><tr><td>药物选择及用法用量:所有PPIs注射剂都可使用,具体用法用量详见表19[36]</td><td>说明书和指南推荐,不适用证据质量分级</td></tr><tr><td>(2)用药指征:改善因化疗呕吐所致的贲门撕裂、反流性食管炎等[37]</td><td>1/B</td></tr><tr><td>药物选择及用法用量:所有PPIs口服制剂及奥美拉唑、艾司奥美拉唑、泮托拉唑注射剂均可使用,具体用法用量详见表20。治疗反流性食管炎时,单用PPIs治疗无效可改用双倍剂量,一种PPIs无效可尝试换用另一种[38]</td><td>说明书和指南推荐,不适用证据质量分级</td></tr><tr><td>(3)用药指征:改善肿瘤患者化疗后出现的因胃酸增多所致的胃灼热等症状[39]</td><td>2/C</td></tr><tr><td>药物选择及用法用量:奥美拉唑20mg,口服,每天1次[39]</td><td>说明书和指南推荐,不适用证据质量分级</td></tr><tr><td>(4)用药指征:预防有应激性溃疡高危因素的肿瘤患者出现黏膜损伤、应激性溃疡和出血[40]</td><td>1/C</td></tr><tr><td rowspan=\"9\">6</td><td rowspan=\"9\">用于儿童酸相关疾病</td><td>(1)用药指征:用于儿童胃食管反流病及反流性食管炎治疗或症状缓解[41-42]</td><td>1/C</td></tr><tr><td>药物选择及用法用量详见表21[43-44]</td><td>指南推荐,不适用证据质量分级</t",
+              "retrieval_score": 0.62072151,
+              "section": "DDI/审方规则",
+              "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::19",
+              "source_type": "ddi_guideline_kb_distillation"
+            }
+          ]
+        },
+        {
+          "aliases": [
+            "苯妥英",
+            "苯妥英钠",
+            "phenytoin"
+          ],
+          "category": "antiepileptic",
+          "drug": "phenytoin",
+          "mechanism": "Metabolism/exposure concern reported for some PPIs",
+          "monitoring": "Phenytoin concentration and neurologic toxicity.",
+          "ppi_management": "Assess level monitoring and CNS toxicity risk.",
+          "severity": "medium",
+          "source_refs": [
+            {
+              "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+              "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+              "page_no": 1,
+              "paragraph_id": "sem_p1_1",
+              "quote_hash": "sha256:eb951c485b026f0c2ec08cb890e8a7f0d52111c998280541613eb9e6863c3a07",
+              "quote_text": "Pharmaceutical Administration Committee of Chongqing Hospital AssociationABSTRACT In order to further standardize the clinical application of proton pump inhibitors and provide reference for prescription suitability review, under the guidance of Guiding Principles for Clinical Use of Proton Pump Inhibitor which was promulgated by the General Office of National Health Commission of the People's Republic of China, Pharmaceutical Administration Committee of Chongqing Hospital Association initiates \"the formulation Project on Prescription Review Rules for Proton Pump Inhibitors\".The First Affiliated Hospital of the Army Medical University takes the lead and cooperates with clinical experts, pharmaceutical experts and evidence-based experts from many domestic medical institutions to discuss the indications, usage and dosage, medication for special groups and drug interactions of proton pump i",
+              "retrieval_score": 0.6706103866666667,
+              "section": "药物相互作用",
+              "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::1",
+              "source_type": "ddi_kb_distillation"
+            }
+          ]
+        },
+        {
+          "aliases": [
+            "地西泮",
+            "diazepam"
+          ],
+          "category": "benzodiazepine",
+          "drug": "diazepam",
+          "mechanism": "Metabolism/exposure concern reported for some PPIs",
+          "monitoring": "Sedation and respiratory risk.",
+          "ppi_management": "Assess sedation risk and alternative sedative plan if clinically relevant.",
+          "severity": "low",
+          "source_refs": [
+            {
+              "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+              "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+              "page_no": 1,
+              "paragraph_id": "sem_p1_1",
+              "quote_hash": "sha256:eb951c485b026f0c2ec08cb890e8a7f0d52111c998280541613eb9e6863c3a07",
+              "quote_text": "Pharmaceutical Administration Committee of Chongqing Hospital AssociationABSTRACT In order to further standardize the clinical application of proton pump inhibitors and provide reference for prescription suitability review, under the guidance of Guiding Principles for Clinical Use of Proton Pump Inhibitor which was promulgated by the General Office of National Health Commission of the People's Republic of China, Pharmaceutical Administration Committee of Chongqing Hospital Association initiates \"the formulation Project on Prescription Review Rules for Proton Pump Inhibitors\".The First Affiliated Hospital of the Army Medical University takes the lead and cooperates with clinical experts, pharmaceutical experts and evidence-based experts from many domestic medical institutions to discuss the indications, usage and dosage, medication for special groups and drug interactions of proton pump i",
+              "retrieval_score": 0.6621874037619049,
+              "section": "药物相互作用",
+              "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::1",
+              "source_type": "ddi_kb_distillation"
+            }
+          ]
+        },
+        {
+          "aliases": [
+            "酮康唑",
+            "ketoconazole"
+          ],
+          "category": "azole_antifungal",
+          "drug": "ketoconazole",
+          "mechanism": "Acid-dependent absorption reduction",
+          "monitoring": "Antifungal efficacy.",
+          "ppi_management": "Avoid combination or choose an antifungal/formulation not dependent on gastric acidity.",
+          "severity": "medium",
+          "source_refs": [
+            {
+              "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+              "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+              "page_no": 1,
+              "paragraph_id": "sem_p1_1",
+              "quote_hash": "sha256:eb951c485b026f0c2ec08cb890e8a7f0d52111c998280541613eb9e6863c3a07",
+              "quote_text": "Pharmaceutical Administration Committee of Chongqing Hospital AssociationABSTRACT In order to further standardize the clinical application of proton pump inhibitors and provide reference for prescription suitability review, under the guidance of Guiding Principles for Clinical Use of Proton Pump Inhibitor which was promulgated by the General Office of National Health Commission of the People's Republic of China, Pharmaceutical Administration Committee of Chongqing Hospital Association initiates \"the formulation Project on Prescription Review Rules for Proton Pump Inhibitors\".The First Affiliated Hospital of the Army Medical University takes the lead and cooperates with clinical experts, pharmaceutical experts and evidence-based experts from many domestic medical institutions to discuss the indications, usage and dosage, medication for special groups and drug interactions of proton pump i",
+              "retrieval_score": 0.6577291120000001,
+              "section": "药物相互作用",
+              "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::1",
+              "source_type": "ddi_kb_distillation"
+            }
+          ]
+        },
+        {
+          "aliases": [
+            "伊曲康唑",
+            "itraconazole"
+          ],
+          "category": "azole_antifungal",
+          "drug": "itraconazole",
+          "mechanism": "Acid-dependent absorption reduction",
+          "monitoring": "Antifungal efficacy.",
+          "ppi_management": "Review formulation and timing; consider alternative antifungal if needed.",
+          "severity": "medium",
+          "source_refs": [
+            {
+              "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+              "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+              "page_no": 1,
+              "paragraph_id": "sem_p1_1",
+              "quote_hash": "sha256:eb951c485b026f0c2ec08cb890e8a7f0d52111c998280541613eb9e6863c3a07",
+              "quote_text": "Pharmaceutical Administration Committee of Chongqing Hospital AssociationABSTRACT In order to further standardize the clinical application of proton pump inhibitors and provide reference for prescription suitability review, under the guidance of Guiding Principles for Clinical Use of Proton Pump Inhibitor which was promulgated by the General Office of National Health Commission of the People's Republic of China, Pharmaceutical Administration Committee of Chongqing Hospital Association initiates \"the formulation Project on Prescription Review Rules for Proton Pump Inhibitors\".The First Affiliated Hospital of the Army Medical University takes the lead and cooperates with clinical experts, pharmaceutical experts and evidence-based experts from many domestic medical institutions to discuss the indications, usage and dosage, medication for special groups and drug interactions of proton pump i",
+              "retrieval_score": 0.6681540725454547,
+              "section": "药物相互作用",
+              "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::1",
+              "source_type": "ddi_kb_distillation"
+            }
+          ]
+        },
+        {
+          "aliases": [
+            "奈非那韦",
+            "nelfinavir"
+          ],
+          "category": "antiviral",
+          "drug": "nelfinavir",
+          "mechanism": "Gastric pH increase can reduce antiviral exposure",
+          "monitoring": "Virologic control and specialist plan.",
+          "ppi_management": "Avoid unless specialist rationale is documented.",
+          "severity": "high",
+          "source_refs": [
+            {
+              "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+              "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+              "page_no": 1,
+              "paragraph_id": "sem_p1_1",
+              "quote_hash": "sha256:eb951c485b026f0c2ec08cb890e8a7f0d52111c998280541613eb9e6863c3a07",
+              "quote_text": "Pharmaceutical Administration Committee of Chongqing Hospital AssociationABSTRACT In order to further standardize the clinical application of proton pump inhibitors and provide reference for prescription suitability review, under the guidance of Guiding Principles for Clinical Use of Proton Pump Inhibitor which was promulgated by the General Office of National Health Commission of the People's Republic of China, Pharmaceutical Administration Committee of Chongqing Hospital Association initiates \"the formulation Project on Prescription Review Rules for Proton Pump Inhibitors\".The First Affiliated Hospital of the Army Medical University takes the lead and cooperates with clinical experts, pharmaceutical experts and evidence-based experts from many domestic medical institutions to discuss the indications, usage and dosage, medication for special groups and drug interactions of proton pump i",
+              "retrieval_score": 0.5145284110714285,
+              "section": "药物相互作用",
+              "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::1",
+              "source_type": "ddi_kb_distillation"
+            }
+          ]
+        },
+        {
+          "aliases": [
+            "阿扎那韦",
+            "atazanavir"
+          ],
+          "category": "antiviral",
+          "drug": "atazanavir",
+          "mechanism": "Gastric pH increase can reduce antiviral exposure",
+          "monitoring": "Virologic control and specialist plan.",
+          "ppi_management": "Avoid or follow specialist dosing guidance if unavoidable.",
+          "severity": "high",
+          "source_refs": [
+            {
+              "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+              "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+              "page_no": 1,
+              "paragraph_id": "sem_p1_1",
+              "quote_hash": "sha256:eb951c485b026f0c2ec08cb890e8a7f0d52111c998280541613eb9e6863c3a07",
+              "quote_text": "Pharmaceutical Administration Committee of Chongqing Hospital AssociationABSTRACT In order to further standardize the clinical application of proton pump inhibitors and provide reference for prescription suitability review, under the guidance of Guiding Principles for Clinical Use of Proton Pump Inhibitor which was promulgated by the General Office of National Health Commission of the People's Republic of China, Pharmaceutical Administration Committee of Chongqing Hospital Association initiates \"the formulation Project on Prescription Review Rules for Proton Pump Inhibitors\".The First Affiliated Hospital of the Army Medical University takes the lead and cooperates with clinical experts, pharmaceutical experts and evidence-based experts from many domestic medical institutions to discuss the indications, usage and dosage, medication for special groups and drug interactions of proton pump i",
+              "retrieval_score": 0.5783333946666667,
+              "section": "药物相互作用",
+              "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::1",
+              "source_type": "ddi_kb_distillation"
+            }
+          ]
+        },
+        {
+          "aliases": [
+            "甲氨蝶呤",
+            "methotrexate"
+          ],
+          "category": "antimetabolite",
+          "drug": "methotrexate",
+          "mechanism": "Possible delayed methotrexate clearance/toxicity",
+          "monitoring": "Methotrexate concentration, renal function, mucositis/myelosuppression.",
+          "ppi_management": "Avoid unnecessary PPI during high-dose methotrexate or use specialist monitoring plan.",
+          "severity": "high",
+          "source_refs": [
+            {
+              "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+              "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+              "page_no": 11,
+              "paragraph_id": "sem_p11_25",
+              "quote_hash": "sha256:d3a90781e9cff786bdb9048b4a388e08f7df4ed3723899d03aa062707b87333f",
+              "quote_text": "Am J Gastroenterol, 2019, 114(3):437-445.[25] FALLONE C A, CHIBA N, VAN ZANTEN S V, et al.The Toronto consensus for the treatment of Helicobacter pylori infection in adults[J].Gastroenterology, 2016, 151 (1):51-69.[26] World Gastroenterology Organisation.World gastroenterology organisation global guideline: Helicobacter pylori in developing countries[J].J Clin Gastroenterol, 2011, 45 (5):383-388.[27] CHEY W D, LEONTIADIS G I, HOWDEN C W, et al.ACG clinical guideline: treatment of Helicobacter pylori infection[J].Am J Gastroenterol, 2017, 112(2):212-239.[28] LIMA J J, THOMAS C D, BARBARINO J, et al.Clinical Pharmacogenetics Implementation Consortium (CPIC) guideline for CYP2C19 and proton pump inhibitor dosing[J].Clin Pharmacol Ther, 2021, 109(6):1417-1423.[29] SHIRAI N, SUGIMOTO M, KODAIRA C, et al.Dual therapy with high doses of rabeprazole and amoxicillin versus triple therapy with rab",
+              "retrieval_score": 0.5579656997619048,
+              "section": "药物相互作用",
+              "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::25",
+              "source_type": "ddi_kb_distillation"
+            }
+          ]
+        },
+        {
+          "aliases": [
+            "西酞普兰",
+            "citalopram"
+          ],
+          "category": "ssri",
+          "drug": "citalopram",
+          "mechanism": "Exposure/QT-risk concern, especially CYP2C19 inhibition",
+          "monitoring": "ECG/QT risk and adverse reactions.",
+          "ppi_management": "Assess dose, QT risk, and lower-interaction PPI option.",
+          "severity": "medium",
+          "source_refs": [
+            {
+              "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+              "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+              "page_no": 1,
+              "paragraph_id": "sem_p1_1",
+              "quote_hash": "sha256:eb951c485b026f0c2ec08cb890e8a7f0d52111c998280541613eb9e6863c3a07",
+              "quote_text": "Pharmaceutical Administration Committee of Chongqing Hospital AssociationABSTRACT In order to further standardize the clinical application of proton pump inhibitors and provide reference for prescription suitability review, under the guidance of Guiding Principles for Clinical Use of Proton Pump Inhibitor which was promulgated by the General Office of National Health Commission of the People's Republic of China, Pharmaceutical Administration Committee of Chongqing Hospital Association initiates \"the formulation Project on Prescription Review Rules for Proton Pump Inhibitors\".The First Affiliated Hospital of the Army Medical University takes the lead and cooperates with clinical experts, pharmaceutical experts and evidence-based experts from many domestic medical institutions to discuss the indications, usage and dosage, medication for special groups and drug interactions of proton pump i",
+              "retrieval_score": 0.624045675,
+              "section": "药物相互作用",
+              "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::1",
+              "source_type": "ddi_kb_distillation"
+            }
+          ]
+        },
+        {
+          "aliases": [
+            "丙米嗪",
+            "imipramine"
+          ],
+          "category": "tricyclic_antidepressant",
+          "drug": "imipramine",
+          "mechanism": "Exposure/adverse reaction concern",
+          "monitoring": "Anticholinergic/CNS/cardiac adverse reactions.",
+          "ppi_management": "Assess adverse reaction monitoring and alternative acid suppression if needed.",
+          "severity": "medium",
+          "source_refs": [
+            {
+              "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+              "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+              "page_no": 1,
+              "paragraph_id": "sem_p1_1",
+              "quote_hash": "sha256:eb951c485b026f0c2ec08cb890e8a7f0d52111c998280541613eb9e6863c3a07",
+              "quote_text": "Pharmaceutical Administration Committee of Chongqing Hospital AssociationABSTRACT In order to further standardize the clinical application of proton pump inhibitors and provide reference for prescription suitability review, under the guidance of Guiding Principles for Clinical Use of Proton Pump Inhibitor which was promulgated by the General Office of National Health Commission of the People's Republic of China, Pharmaceutical Administration Committee of Chongqing Hospital Association initiates \"the formulation Project on Prescription Review Rules for Proton Pump Inhibitors\".The First Affiliated Hospital of the Army Medical University takes the lead and cooperates with clinical experts, pharmaceutical experts and evidence-based experts from many domestic medical institutions to discuss the indications, usage and dosage, medication for special groups and drug interactions of proton pump i",
+              "retrieval_score": 0.6105549845454545,
+              "section": "药物相互作用",
+              "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::1",
+              "source_type": "ddi_kb_distillation"
+            }
+          ]
         }
       ],
       "known_limits": [
-        "DDI coverage is a curated demo watchlist, not an exhaustive interaction database.",
-        "Category placeholders in rule_pack.json must be resolved into named drugs before supported release."
+        "DDI catalog is a curated PPI-focused watchlist, not an exhaustive interaction database.",
+        "Severity and management text remain screening-level and require pharmacist validation before supported release.",
+        "Indication-specific benefit-risk, dose, route, timing, and monitoring details are not yet encoded as executable rules.",
+        "DDI severity and management are screening-level KB distillation and need pharmacist validation against the institution formulary and latest interaction database."
       ],
-      "schema_version": "clinical-ddi-catalog/v1"
+      "schema_version": "clinical-ddi-catalog/v1",
+      "source": "distilled_from_bound_kb_labels_and_ppi_guidelines_2026_05_20"
+    },
+    "dose_regimens": {
+      "coverage_gaps": [
+        {
+          "drug": "伏诺拉生",
+          "reason": "bound_label_snapshot_has_zero_entries"
+        },
+        {
+          "drug": "艾司奥美拉唑",
+          "reason": "bound_label_snapshot_has_zero_entries; esomeprazole content is represented under 埃索美拉唑.md"
+        }
+      ],
+      "coverage_status": "kb_distilled_v0",
+      "dimensions": [
+        "drug",
+        "dosage_form",
+        "indication",
+        "population",
+        "route",
+        "single_dose",
+        "frequency",
+        "duration"
+      ],
+      "entries": [
+        {
+          "dosage_form": [
+            "肠溶片",
+            "肠溶胶囊",
+            "肠溶颗粒",
+            "肠溶微丸"
+          ],
+          "drug": {
+            "canonical_name": "奥美拉唑",
+            "class_id": "PPI"
+          },
+          "duration": {
+            "max_days": 28,
+            "min_days": 14,
+            "text": "通常2-4周"
+          },
+          "evidence_quality": "label_section_structured_v0",
+          "frequency": {
+            "normalized": [
+              "qd",
+              "bid"
+            ],
+            "text": "每日1-2次，晨起或早晚服用"
+          },
+          "indication_tags": [
+            "duodenal_ulcer",
+            "peptic_ulcer"
+          ],
+          "indication_text": "十二指肠溃疡",
+          "population": {
+            "age_group": "adult",
+            "special_conditions": []
+          },
+          "regimen_id": "omeprazole_oral_duodenal_ulcer_adult_v1",
+          "route": "oral",
+          "single_dose": {
+            "max": 20,
+            "min": 20,
+            "text": "20mg",
+            "unit": "mg"
+          },
+          "source": {
+            "doc_title": "PPI_说明书包_精简版_20260511/奥美拉唑.md",
+            "product_names": [
+              "奥美拉唑肠溶片",
+              "奥美拉唑肠溶胶囊",
+              "奥美拉唑肠溶颗粒",
+              "奥美拉唑钠肠溶片"
+            ],
+            "section": "用法用量",
+            "source_type": "drug_label_kb_distillation"
+          },
+          "source_refs": [
+            {
+              "doc_id": "a83811ac-2069-432e-9267-a440c4461945",
+              "doc_title": "PPI_说明书包_精简版_20260511/奥美拉唑.md",
+              "page_no": 1,
+              "paragraph_id": "sem_p1_2",
+              "quote_hash": "sha256:5ee6838ce20db2e88e7fd940230cd53a11d231c3ce2ddcb512e72c1aa00706c1",
+              "quote_text": "## #6 奥美拉唑肠溶胶囊（参考规格：聚酰胺-铝箔-聚氯乙烯泡罩包装,20mg*14粒/盒。/ 厂家：韩美药品株式会社）### 适应症本品适用于胃溃疡?十二指肠溃疡?应激性溃疡?反流性食管炎和卓-艾综合征（胃泌素瘤）。### 用法用量口服,不可咀嚼。1.消化性胃溃疡:一次20mg（一次1粒）,一日1～2次。每日晨起吞服或早晚各一次,胃溃疡疗程通常为4～8周,十二指肠溃疡疗程通常2～4周。2.返流性食道炎:一次20～60mg（一次1～。粒）,一日1～2次。晨起吞服或早晚各一次,疗程通常为4～8周。3.卓-艾氏综合征:一次60mg（一次3粒）,一日1次,以后每日总剂量可根据病情调整为20～120mg（1～6粒）。若一日总剂量需超过80mg（4粒）时,应分两次服用。### 禁忌对本品过敏者?严重肾功能不全者及婴幼儿禁用。### 注意事项1.治疗胃溃疡时,应首先排除溃疡性胃癌的可 能,因用 本品治疗可减轻其症状,从而延误治疗。2.肝肾功能不全者慎用。3.本品为肠溶胶囊,服用时注意不要嚼碎,以免药物在胃内过早释放而影响疗效。### 不良反应1.本品耐受性良好,常见不良反应是腹泻?头痛?恶心?腹痛?胃肠胀气及便秘,偶见血清氨基转移酶（ALT,AST）增高?皮疹?眩晕?嗜睡?失眠等,这些不良反应通常是轻微的,可自动消失,与剂量无关。2.长期治疗未见严重的不良反应,但在有些病例中可发生胃粘膜细胞增生和萎缩性胃炎。### 药物相互作用本品可延缓经肝脏代谢药物在体内的消除，如安定、苯妥英钠、华法令、硝苯啶等，当本品和上述药物一起使用时，应减少后者的用量。### 孕妇及哺乳期妇女用药虽然动物实验表明，本品无胎儿毒性或致畸作用，但对孕妇一般不用，对哺乳期妇女也应慎用。### 儿童用药尚无儿童用药经验，婴幼儿禁用### 老年用药尚不明确。### 药理作用本品为脂溶性弱碱性药物，易浓集于酸性环境中，因此口服后可特异地分布于胃黏膜壁细胞的分泌小管中，并在此高酸环境下转化为亚磺酰胺的活性形式，然后通过二硫键与壁细胞分泌膜中的H+，K+-ATP酶(又称质子泵)的巯基呈不可逆性的结合，生成亚磺酰胺与质子",
+              "retrieval_score": 0.8523415200000001,
+              "section": "用法用量",
+              "source_chunk_id": "a83811ac-2069-432e-9267-a440c4461945::kb::2",
+              "source_type": "drug_label_kb_distillation"
+            }
+          ]
+        },
+        {
+          "dosage_form": [
+            "肠溶片",
+            "肠溶胶囊",
+            "肠溶颗粒",
+            "肠溶微丸"
+          ],
+          "drug": {
+            "canonical_name": "奥美拉唑",
+            "class_id": "PPI"
+          },
+          "duration": {
+            "max_days": 56,
+            "min_days": 28,
+            "text": "通常4-8周"
+          },
+          "evidence_quality": "label_section_structured_v0",
+          "frequency": {
+            "normalized": [
+              "qd",
+              "bid"
+            ],
+            "text": "每日1-2次，晨起或早晚服用"
+          },
+          "indication_tags": [
+            "gastric_ulcer",
+            "peptic_ulcer"
+          ],
+          "indication_text": "胃溃疡/消化性溃疡",
+          "population": {
+            "age_group": "adult",
+            "special_conditions": []
+          },
+          "regimen_id": "omeprazole_oral_gastric_ulcer_adult_v1",
+          "route": "oral",
+          "single_dose": {
+            "max": 20,
+            "min": 20,
+            "text": "20mg",
+            "unit": "mg"
+          },
+          "source": {
+            "doc_title": "PPI_说明书包_精简版_20260511/奥美拉唑.md",
+            "product_names": [
+              "奥美拉唑肠溶片",
+              "奥美拉唑肠溶胶囊",
+              "奥美拉唑肠溶颗粒",
+              "奥美拉唑钠肠溶片"
+            ],
+            "section": "用法用量",
+            "source_type": "drug_label_kb_distillation"
+          },
+          "source_refs": [
+            {
+              "doc_id": "a83811ac-2069-432e-9267-a440c4461945",
+              "doc_title": "PPI_说明书包_精简版_20260511/奥美拉唑.md",
+              "page_no": 1,
+              "paragraph_id": "sem_p1_2",
+              "quote_hash": "sha256:5ee6838ce20db2e88e7fd940230cd53a11d231c3ce2ddcb512e72c1aa00706c1",
+              "quote_text": "## #6 奥美拉唑肠溶胶囊（参考规格：聚酰胺-铝箔-聚氯乙烯泡罩包装,20mg*14粒/盒。/ 厂家：韩美药品株式会社）### 适应症本品适用于胃溃疡?十二指肠溃疡?应激性溃疡?反流性食管炎和卓-艾综合征（胃泌素瘤）。### 用法用量口服,不可咀嚼。1.消化性胃溃疡:一次20mg（一次1粒）,一日1～2次。每日晨起吞服或早晚各一次,胃溃疡疗程通常为4～8周,十二指肠溃疡疗程通常2～4周。2.返流性食道炎:一次20～60mg（一次1～。粒）,一日1～2次。晨起吞服或早晚各一次,疗程通常为4～8周。3.卓-艾氏综合征:一次60mg（一次3粒）,一日1次,以后每日总剂量可根据病情调整为20～120mg（1～6粒）。若一日总剂量需超过80mg（4粒）时,应分两次服用。### 禁忌对本品过敏者?严重肾功能不全者及婴幼儿禁用。### 注意事项1.治疗胃溃疡时,应首先排除溃疡性胃癌的可 能,因用 本品治疗可减轻其症状,从而延误治疗。2.肝肾功能不全者慎用。3.本品为肠溶胶囊,服用时注意不要嚼碎,以免药物在胃内过早释放而影响疗效。### 不良反应1.本品耐受性良好,常见不良反应是腹泻?头痛?恶心?腹痛?胃肠胀气及便秘,偶见血清氨基转移酶（ALT,AST）增高?皮疹?眩晕?嗜睡?失眠等,这些不良反应通常是轻微的,可自动消失,与剂量无关。2.长期治疗未见严重的不良反应,但在有些病例中可发生胃粘膜细胞增生和萎缩性胃炎。### 药物相互作用本品可延缓经肝脏代谢药物在体内的消除，如安定、苯妥英钠、华法令、硝苯啶等，当本品和上述药物一起使用时，应减少后者的用量。### 孕妇及哺乳期妇女用药虽然动物实验表明，本品无胎儿毒性或致畸作用，但对孕妇一般不用，对哺乳期妇女也应慎用。### 儿童用药尚无儿童用药经验，婴幼儿禁用### 老年用药尚不明确。### 药理作用本品为脂溶性弱碱性药物，易浓集于酸性环境中，因此口服后可特异地分布于胃黏膜壁细胞的分泌小管中，并在此高酸环境下转化为亚磺酰胺的活性形式，然后通过二硫键与壁细胞分泌膜中的H+，K+-ATP酶(又称质子泵)的巯基呈不可逆性的结合，生成亚磺酰胺与质子",
+              "retrieval_score": 0.861452795,
+              "section": "用法用量",
+              "source_chunk_id": "a83811ac-2069-432e-9267-a440c4461945::kb::2",
+              "source_type": "drug_label_kb_distillation"
+            }
+          ]
+        },
+        {
+          "dosage_form": [
+            "肠溶片",
+            "肠溶胶囊",
+            "肠溶颗粒",
+            "肠溶微丸"
+          ],
+          "drug": {
+            "canonical_name": "奥美拉唑",
+            "class_id": "PPI"
+          },
+          "duration": {
+            "max_days": 56,
+            "min_days": 28,
+            "text": "通常4-8周"
+          },
+          "evidence_quality": "label_section_structured_v0",
+          "frequency": {
+            "normalized": [
+              "qd",
+              "bid"
+            ],
+            "text": "每日1-2次"
+          },
+          "indication_tags": [
+            "GERD",
+            "reflux_esophagitis"
+          ],
+          "indication_text": "反流性食管炎/GERD",
+          "population": {
+            "age_group": "adult",
+            "special_conditions": []
+          },
+          "regimen_id": "omeprazole_oral_reflux_esophagitis_adult_v1",
+          "route": "oral",
+          "single_dose": {
+            "max": 60,
+            "min": 20,
+            "text": "20-60mg",
+            "unit": "mg"
+          },
+          "source": {
+            "doc_title": "PPI_说明书包_精简版_20260511/奥美拉唑.md",
+            "product_names": [
+              "奥美拉唑肠溶片",
+              "奥美拉唑肠溶胶囊",
+              "奥美拉唑肠溶颗粒",
+              "奥美拉唑钠肠溶片"
+            ],
+            "section": "用法用量",
+            "source_type": "drug_label_kb_distillation"
+          },
+          "source_refs": [
+            {
+              "doc_id": "a83811ac-2069-432e-9267-a440c4461945",
+              "doc_title": "PPI_说明书包_精简版_20260511/奥美拉唑.md",
+              "page_no": 1,
+              "paragraph_id": "sem_p1_2",
+              "quote_hash": "sha256:5ee6838ce20db2e88e7fd940230cd53a11d231c3ce2ddcb512e72c1aa00706c1",
+              "quote_text": "## #6 奥美拉唑肠溶胶囊（参考规格：聚酰胺-铝箔-聚氯乙烯泡罩包装,20mg*14粒/盒。/ 厂家：韩美药品株式会社）### 适应症本品适用于胃溃疡?十二指肠溃疡?应激性溃疡?反流性食管炎和卓-艾综合征（胃泌素瘤）。### 用法用量口服,不可咀嚼。1.消化性胃溃疡:一次20mg（一次1粒）,一日1～2次。每日晨起吞服或早晚各一次,胃溃疡疗程通常为4～8周,十二指肠溃疡疗程通常2～4周。2.返流性食道炎:一次20～60mg（一次1～。粒）,一日1～2次。晨起吞服或早晚各一次,疗程通常为4～8周。3.卓-艾氏综合征:一次60mg（一次3粒）,一日1次,以后每日总剂量可根据病情调整为20～120mg（1～6粒）。若一日总剂量需超过80mg（4粒）时,应分两次服用。### 禁忌对本品过敏者?严重肾功能不全者及婴幼儿禁用。### 注意事项1.治疗胃溃疡时,应首先排除溃疡性胃癌的可 能,因用 本品治疗可减轻其症状,从而延误治疗。2.肝肾功能不全者慎用。3.本品为肠溶胶囊,服用时注意不要嚼碎,以免药物在胃内过早释放而影响疗效。### 不良反应1.本品耐受性良好,常见不良反应是腹泻?头痛?恶心?腹痛?胃肠胀气及便秘,偶见血清氨基转移酶（ALT,AST）增高?皮疹?眩晕?嗜睡?失眠等,这些不良反应通常是轻微的,可自动消失,与剂量无关。2.长期治疗未见严重的不良反应,但在有些病例中可发生胃粘膜细胞增生和萎缩性胃炎。### 药物相互作用本品可延缓经肝脏代谢药物在体内的消除，如安定、苯妥英钠、华法令、硝苯啶等，当本品和上述药物一起使用时，应减少后者的用量。### 孕妇及哺乳期妇女用药虽然动物实验表明，本品无胎儿毒性或致畸作用，但对孕妇一般不用，对哺乳期妇女也应慎用。### 儿童用药尚无儿童用药经验，婴幼儿禁用### 老年用药尚不明确。### 药理作用本品为脂溶性弱碱性药物，易浓集于酸性环境中，因此口服后可特异地分布于胃黏膜壁细胞的分泌小管中，并在此高酸环境下转化为亚磺酰胺的活性形式，然后通过二硫键与壁细胞分泌膜中的H+，K+-ATP酶(又称质子泵)的巯基呈不可逆性的结合，生成亚磺酰胺与质子",
+              "retrieval_score": 0.8157130368333333,
+              "section": "用法用量",
+              "source_chunk_id": "a83811ac-2069-432e-9267-a440c4461945::kb::2",
+              "source_type": "drug_label_kb_distillation"
+            }
+          ]
+        },
+        {
+          "daily_dose": {
+            "max": 120,
+            "min": 20,
+            "unit": "mg"
+          },
+          "dosage_form": [
+            "肠溶片",
+            "肠溶胶囊",
+            "肠溶颗粒",
+            "肠溶微丸"
+          ],
+          "drug": {
+            "canonical_name": "奥美拉唑",
+            "class_id": "PPI"
+          },
+          "duration": {
+            "text": "视临床情况而定"
+          },
+          "evidence_quality": "label_section_structured_v0",
+          "frequency": {
+            "normalized": [
+              "qd",
+              "bid"
+            ],
+            "text": "每日1次；日剂量超过80mg时分2次"
+          },
+          "indication_tags": [
+            "pathologic_hypersecretion"
+          ],
+          "indication_text": "卓-艾综合征/胃泌素瘤",
+          "population": {
+            "age_group": "adult",
+            "special_conditions": []
+          },
+          "regimen_id": "omeprazole_oral_zollinger_adult_v1",
+          "route": "oral",
+          "single_dose": {
+            "max": 60,
+            "min": 20,
+            "text": "初始60mg，可按病情调整",
+            "unit": "mg"
+          },
+          "source": {
+            "doc_title": "PPI_说明书包_精简版_20260511/奥美拉唑.md",
+            "product_names": [
+              "奥美拉唑微丸",
+              "奥美拉唑肠溶片",
+              "奥美拉唑肠溶胶囊",
+              "奥美拉唑肠溶颗粒"
+            ],
+            "section": "用法用量",
+            "source_type": "drug_label_kb_distillation"
+          },
+          "source_refs": [
+            {
+              "doc_id": "a83811ac-2069-432e-9267-a440c4461945",
+              "doc_title": "PPI_说明书包_精简版_20260511/奥美拉唑.md",
+              "page_no": 1,
+              "paragraph_id": "sem_p1_0",
+              "quote_hash": "sha256:23e0d28319ec27fd0ca4bdfab02b25ef687879bd388b6b7e998a1292d22b7352",
+              "quote_text": "# 奥美拉唑共 11 个通用名（每个通用名取最完整的一份说明书）## #1 奥美拉唑（参考规格：原料药。/ 厂家：四川科伦药业股份有限公司）### 适应症适用于胃溃疡、十二指肠溃疡、应激性溃疡、反流性食管炎和卓-艾综合征（胃泌素瘤）。### 用法用量奥美拉唑使用过量，会出现视物模糊、意识模糊、嗜睡、头痛、口干、颜面潮红、恶心及心动过速或心律不齐等症状。本药物不宜经过透析清除，如意外过量服用，应该立即处理。### 禁忌婴幼儿、严重肾功能不全者、过敏者禁用奥美拉唑。肾功能不全者，应该慎用。### 注意事项1?治疗胃溃疡时，应首先排除溃疡型胃癌的可能，因用本品治疗可减轻其症状，从而延误 治疗；│2?肝肾功能不全者慎用；│3?本品为肠溶胶囊，服用时注意不要嚼碎，以免药物在胃内过早释放而影响疗效。### 不良反应尚不明确。### 药物相互作用本品可延缓经肝脏代谢药物在体内的消除，如安定、苯妥英钠、华法令、硝苯啶等，当本品和上述药物一起使用时，应减少后者的用量。### 孕妇及哺乳期妇女用药孕妇、哺乳期妇女应在医师指导下服用### 儿童用药儿童应在医师指导下使用### 老年用药老年人应在医师指导下使用### 药理作用质子泵抑制剂。本品为脂溶性弱碱性药物，易浓集于酸性环境中，因此口服后可特异地分布于胃黏膜壁细胞的分泌小管中，并在此高酸环境下转化为亚磺酰胺的活性形式，然后通过二硫键与壁细胞分泌膜中的H+,K+-ATP酶（又称质子泵）的巯基呈不可逆性的结合，生成亚磺酰胺与质子泵的复合物，从而抑制该酶活性，阻断胃酸分泌的最后步骤，因此本品对各种原因引起的胃酸分泌具有强而持久的抑制作用。### 主要成分奥美拉唑。### 贮藏密封，在阴凉干燥处保存。### 有效期24月## #2 奥美拉唑微丸（参考规格：每克含奥美拉唑85mg / 厂家：广东彼迪药业有限公司）### 适应症适用于胃溃疡、十二指肠溃疡、应激性溃疡、反流性食管炎和卓-艾综合征（胃泌素瘤）。### 用法用量口服。│1.治疗十二指肠溃疡，1次/日，20mg/次，疗程2～4周。│2.治疗－艾综合征，初始剂量为1次/日，60mg/次。90％",
+              "retrieval_score": 0.8752603299999999,
+              "section": "用法用量",
+              "source_chunk_id": "a83811ac-2069-432e-9267-a440c4461945::kb::0",
+              "source_type": "drug_label_kb_distillation"
+            }
+          ]
+        },
+        {
+          "dosage_form": [
+            "镁片",
+            "肠溶片"
+          ],
+          "drug": {
+            "canonical_name": "奥美拉唑",
+            "class_id": "PPI"
+          },
+          "duration": {
+            "max_days": 14,
+            "min_days": 7,
+            "text": "1-2周"
+          },
+          "evidence_quality": "label_section_structured_v0",
+          "frequency": {
+            "normalized": [
+              "qd",
+              "bid"
+            ],
+            "text": "每日1-2次，依联合方案"
+          },
+          "indication_tags": [
+            "hp_eradication"
+          ],
+          "indication_text": "幽门螺杆菌根除联合治疗",
+          "population": {
+            "age_group": "adult",
+            "special_conditions": []
+          },
+          "regimen_id": "omeprazole_oral_hp_eradication_adult_v1",
+          "route": "oral",
+          "single_dose": {
+            "max": 40,
+            "min": 20,
+            "text": "20mg bid 或 40mg qd（联合抗菌药方案）",
+            "unit": "mg"
+          },
+          "source": {
+            "doc_title": "PPI_说明书包_精简版_20260511/奥美拉唑.md",
+            "product_names": [
+              "奥美拉唑镁片"
+            ],
+            "section": "用法用量",
+            "source_type": "drug_label_kb_distillation"
+          },
+          "source_refs": [
+            {
+              "doc_id": "a83811ac-2069-432e-9267-a440c4461945",
+              "doc_title": "PPI_说明书包_精简版_20260511/奥美拉唑.md",
+              "page_no": 1,
+              "paragraph_id": "sem_p1_2",
+              "quote_hash": "sha256:5ee6838ce20db2e88e7fd940230cd53a11d231c3ce2ddcb512e72c1aa00706c1",
+              "quote_text": "## #6 奥美拉唑肠溶胶囊（参考规格：聚酰胺-铝箔-聚氯乙烯泡罩包装,20mg*14粒/盒。/ 厂家：韩美药品株式会社）### 适应症本品适用于胃溃疡?十二指肠溃疡?应激性溃疡?反流性食管炎和卓-艾综合征（胃泌素瘤）。### 用法用量口服,不可咀嚼。1.消化性胃溃疡:一次20mg（一次1粒）,一日1～2次。每日晨起吞服或早晚各一次,胃溃疡疗程通常为4～8周,十二指肠溃疡疗程通常2～4周。2.返流性食道炎:一次20～60mg（一次1～。粒）,一日1～2次。晨起吞服或早晚各一次,疗程通常为4～8周。3.卓-艾氏综合征:一次60mg（一次3粒）,一日1次,以后每日总剂量可根据病情调整为20～120mg（1～6粒）。若一日总剂量需超过80mg（4粒）时,应分两次服用。### 禁忌对本品过敏者?严重肾功能不全者及婴幼儿禁用。### 注意事项1.治疗胃溃疡时,应首先排除溃疡性胃癌的可 能,因用 本品治疗可减轻其症状,从而延误治疗。2.肝肾功能不全者慎用。3.本品为肠溶胶囊,服用时注意不要嚼碎,以免药物在胃内过早释放而影响疗效。### 不良反应1.本品耐受性良好,常见不良反应是腹泻?头痛?恶心?腹痛?胃肠胀气及便秘,偶见血清氨基转移酶（ALT,AST）增高?皮疹?眩晕?嗜睡?失眠等,这些不良反应通常是轻微的,可自动消失,与剂量无关。2.长期治疗未见严重的不良反应,但在有些病例中可发生胃粘膜细胞增生和萎缩性胃炎。### 药物相互作用本品可延缓经肝脏代谢药物在体内的消除，如安定、苯妥英钠、华法令、硝苯啶等，当本品和上述药物一起使用时，应减少后者的用量。### 孕妇及哺乳期妇女用药虽然动物实验表明，本品无胎儿毒性或致畸作用，但对孕妇一般不用，对哺乳期妇女也应慎用。### 儿童用药尚无儿童用药经验，婴幼儿禁用### 老年用药尚不明确。### 药理作用本品为脂溶性弱碱性药物，易浓集于酸性环境中，因此口服后可特异地分布于胃黏膜壁细胞的分泌小管中，并在此高酸环境下转化为亚磺酰胺的活性形式，然后通过二硫键与壁细胞分泌膜中的H+，K+-ATP酶(又称质子泵)的巯基呈不可逆性的结合，生成亚磺酰胺与质子",
+              "retrieval_score": 0.7657686300000001,
+              "section": "用法用量",
+              "source_chunk_id": "a83811ac-2069-432e-9267-a440c4461945::kb::2",
+              "source_type": "drug_label_kb_distillation"
+            }
+          ]
+        },
+        {
+          "dosage_form": [
+            "镁片",
+            "肠溶片"
+          ],
+          "drug": {
+            "canonical_name": "奥美拉唑",
+            "class_id": "PPI"
+          },
+          "duration": {
+            "max_days": 56,
+            "min_days": 28,
+            "text": "治疗通常4周，不足可再治疗4周；预防按风险持续评估"
+          },
+          "evidence_quality": "label_section_structured_v0",
+          "frequency": {
+            "normalized": [
+              "qd"
+            ],
+            "text": "每日1次"
+          },
+          "indication_tags": [
+            "nsaid_gastroprotection",
+            "peptic_ulcer"
+          ],
+          "indication_text": "NSAID相关溃疡治疗或预防",
+          "population": {
+            "age_group": "adult",
+            "special_conditions": []
+          },
+          "regimen_id": "omeprazole_oral_nsaid_ulcer_adult_v1",
+          "route": "oral",
+          "single_dose": {
+            "max": 20,
+            "min": 20,
+            "text": "20mg",
+            "unit": "mg"
+          },
+          "source": {
+            "doc_title": "PPI_说明书包_精简版_20260511/奥美拉唑.md",
+            "product_names": [
+              "奥美拉唑镁片"
+            ],
+            "section": "用法用量",
+            "source_type": "drug_label_kb_distillation"
+          },
+          "source_refs": [
+            {
+              "doc_id": "a83811ac-2069-432e-9267-a440c4461945",
+              "doc_title": "PPI_说明书包_精简版_20260511/奥美拉唑.md",
+              "page_no": 1,
+              "paragraph_id": "sem_p1_4",
+              "quote_hash": "sha256:8ca90d1585de0b71b9dd8d20061eaab2acb92d2ad09eaef7b38297444b3be7cd",
+              "quote_text": "必须整片吞服，至少用半杯液体送服。药片不可咀嚼或压碎，可将其分散于水或微酸液体中(如、果汁)，分散液必须在3ｏ分钟内服用。十二指肠溃疡、正常剂量为本品20毫克，1日1次，通常溃疡可在2周内治愈。如果初始疗程疗效不肯定，应再治疗2周。对用其它药物治疗无效的十二指肠溃疡，用40毫克，1日1次，通常4周内可治愈。对复发患者，可重复予以治疗。幽门螺杆菌的根除、三联疗法、本品20毫克，阿莫西林10ｏ0毫克和克拉霉素500毫克，均为1日2次，持续1周。或本品20毫克，克拉霉素250毫克和甲硝唑400毫克，均为1日2次，持续1周。二联疗法、本品40毫克，1日1次，和克拉霉素50ｏ毫克，1日3次，持续2周。或本品20毫克，阿莫西林750-1ｏ00毫克，均为1日2次，持续2周。为确保治愈，可参考十二指肠溃疡的推荐剂量。非甾体类抗炎药相关的十二指肠溃疡或十二指肠糜烂，同时用或不用非甾体类抗炎药、正常剂量为20毫克，1日1次。通常4周内可治愈，若初始疗程疗效不肯定，应再治疗4周。预防非甾体类抗炎药相关的十二指肠溃疡、十二指肠糜烂或消化不良症状、正常剂量为20毫克，1日1次。为预防幽门螺杆菌根除治疗无效的反复发作的十二指肠溃疡的复发，剂量可依疾病的严重程度进行个体化调整。疗效呈剂量依赖性。正常剂量是本品20毫克，1日1次。一些患者每日10毫克可能已足够;若该剂量无效，可增至4ｏ毫克。胃溃疡、正常剂量为本品20毫克，1日1次，通常4周内可治愈。若初始疗程未完全治愈，应再治疗4周。其它治疗无效的胃溃疡患者，可给予本品40毫克，1日1次，通常8周内可治愈。复发的病例，可反复治疗。非甾体类抗炎药相关的胃溃疡或胃黏膜糜烂，同时用或不用非甾体类抗炎药、正常剂量为20毫克，1日1次。通常4周内可治愈，若初始疗程疗效不肯定，应再治疗4周。预防非甾体类抗炎药相关的胃溃疡、胃黏膜糜烂或消化不良症状、正常剂量为20毫克，1日1次。胃溃疡的维持治疗、本品2ｏ毫克，1日1次。若治疗失败，剂量可增至40毫克，1日1次。反流性食管炎、剂量可依疾病的严重程度进行个体化调整。正常剂量是本品20毫克，1日1次。通常4周内可治愈，",
+              "retrieval_score": 0.896456533,
+              "section": "用法用量",
+              "source_chunk_id": "a83811ac-2069-432e-9267-a440c4461945::kb::4",
+              "source_type": "drug_label_kb_distillation"
+            }
+          ]
+        },
+        {
+          "dosage_form": [
+            "注射剂"
+          ],
+          "drug": {
+            "canonical_name": "奥美拉唑",
+            "class_id": "PPI"
+          },
+          "duration": {
+            "text": "未在该精简说明书中给出固定疗程"
+          },
+          "evidence_quality": "label_section_structured_v0",
+          "frequency": {
+            "normalized": [
+              "qd"
+            ],
+            "text": "每日1次"
+          },
+          "indication_tags": [
+            "duodenal_ulcer",
+            "gastric_ulcer",
+            "GERD",
+            "reflux_esophagitis"
+          ],
+          "indication_text": "口服疗法不适用时的替代疗法",
+          "notes": [
+            "静脉滴注时间20-30分钟或更长"
+          ],
+          "population": {
+            "age_group": "adult",
+            "special_conditions": []
+          },
+          "regimen_id": "omeprazole_iv_alternative_adult_v1",
+          "route": "iv_drip",
+          "single_dose": {
+            "max": 40,
+            "min": 40,
+            "text": "40mg",
+            "unit": "mg"
+          },
+          "source": {
+            "doc_title": "PPI_说明书包_精简版_20260511/奥美拉唑.md",
+            "product_names": [
+              "注射用奥美拉唑钠"
+            ],
+            "section": "用法用量",
+            "source_type": "drug_label_kb_distillation"
+          },
+          "source_refs": [
+            {
+              "doc_id": "a83811ac-2069-432e-9267-a440c4461945",
+              "doc_title": "PPI_说明书包_精简版_20260511/奥美拉唑.md",
+              "page_no": 1,
+              "paragraph_id": "sem_p1_4",
+              "quote_hash": "sha256:8ca90d1585de0b71b9dd8d20061eaab2acb92d2ad09eaef7b38297444b3be7cd",
+              "quote_text": "必须整片吞服，至少用半杯液体送服。药片不可咀嚼或压碎，可将其分散于水或微酸液体中(如、果汁)，分散液必须在3ｏ分钟内服用。十二指肠溃疡、正常剂量为本品20毫克，1日1次，通常溃疡可在2周内治愈。如果初始疗程疗效不肯定，应再治疗2周。对用其它药物治疗无效的十二指肠溃疡，用40毫克，1日1次，通常4周内可治愈。对复发患者，可重复予以治疗。幽门螺杆菌的根除、三联疗法、本品20毫克，阿莫西林10ｏ0毫克和克拉霉素500毫克，均为1日2次，持续1周。或本品20毫克，克拉霉素250毫克和甲硝唑400毫克，均为1日2次，持续1周。二联疗法、本品40毫克，1日1次，和克拉霉素50ｏ毫克，1日3次，持续2周。或本品20毫克，阿莫西林750-1ｏ00毫克，均为1日2次，持续2周。为确保治愈，可参考十二指肠溃疡的推荐剂量。非甾体类抗炎药相关的十二指肠溃疡或十二指肠糜烂，同时用或不用非甾体类抗炎药、正常剂量为20毫克，1日1次。通常4周内可治愈，若初始疗程疗效不肯定，应再治疗4周。预防非甾体类抗炎药相关的十二指肠溃疡、十二指肠糜烂或消化不良症状、正常剂量为20毫克，1日1次。为预防幽门螺杆菌根除治疗无效的反复发作的十二指肠溃疡的复发，剂量可依疾病的严重程度进行个体化调整。疗效呈剂量依赖性。正常剂量是本品20毫克，1日1次。一些患者每日10毫克可能已足够;若该剂量无效，可增至4ｏ毫克。胃溃疡、正常剂量为本品20毫克，1日1次，通常4周内可治愈。若初始疗程未完全治愈，应再治疗4周。其它治疗无效的胃溃疡患者，可给予本品40毫克，1日1次，通常8周内可治愈。复发的病例，可反复治疗。非甾体类抗炎药相关的胃溃疡或胃黏膜糜烂，同时用或不用非甾体类抗炎药、正常剂量为20毫克，1日1次。通常4周内可治愈，若初始疗程疗效不肯定，应再治疗4周。预防非甾体类抗炎药相关的胃溃疡、胃黏膜糜烂或消化不良症状、正常剂量为20毫克，1日1次。胃溃疡的维持治疗、本品2ｏ毫克，1日1次。若治疗失败，剂量可增至40毫克，1日1次。反流性食管炎、剂量可依疾病的严重程度进行个体化调整。正常剂量是本品20毫克，1日1次。通常4周内可治愈，",
+              "retrieval_score": 0.8449151465,
+              "section": "用法用量",
+              "source_chunk_id": "a83811ac-2069-432e-9267-a440c4461945::kb::4",
+              "source_type": "drug_label_kb_distillation"
+            }
+          ]
+        },
+        {
+          "daily_dose": {
+            "individualized": true,
+            "min": 60,
+            "unit": "mg"
+          },
+          "dosage_form": [
+            "注射剂"
+          ],
+          "drug": {
+            "canonical_name": "奥美拉唑",
+            "class_id": "PPI"
+          },
+          "duration": {
+            "text": "按病情个体化"
+          },
+          "evidence_quality": "label_section_structured_v0",
+          "frequency": {
+            "normalized": [
+              "qd",
+              "bid"
+            ],
+            "text": "每日1次；日剂量超过60mg时分2次"
+          },
+          "indication_tags": [
+            "pathologic_hypersecretion"
+          ],
+          "indication_text": "卓-艾综合征静脉替代治疗",
+          "population": {
+            "age_group": "adult",
+            "special_conditions": []
+          },
+          "regimen_id": "omeprazole_iv_zollinger_adult_v1",
+          "route": "iv_drip",
+          "single_dose": {
+            "max": 60,
+            "min": 60,
+            "text": "起始60mg",
+            "unit": "mg"
+          },
+          "source": {
+            "doc_title": "PPI_说明书包_精简版_20260511/奥美拉唑.md",
+            "product_names": [
+              "注射用奥美拉唑钠"
+            ],
+            "section": "用法用量",
+            "source_type": "drug_label_kb_distillation"
+          },
+          "source_refs": [
+            {
+              "doc_id": "a83811ac-2069-432e-9267-a440c4461945",
+              "doc_title": "PPI_说明书包_精简版_20260511/奥美拉唑.md",
+              "page_no": 1,
+              "paragraph_id": "sem_p1_2",
+              "quote_hash": "sha256:5ee6838ce20db2e88e7fd940230cd53a11d231c3ce2ddcb512e72c1aa00706c1",
+              "quote_text": "## #6 奥美拉唑肠溶胶囊（参考规格：聚酰胺-铝箔-聚氯乙烯泡罩包装,20mg*14粒/盒。/ 厂家：韩美药品株式会社）### 适应症本品适用于胃溃疡?十二指肠溃疡?应激性溃疡?反流性食管炎和卓-艾综合征（胃泌素瘤）。### 用法用量口服,不可咀嚼。1.消化性胃溃疡:一次20mg（一次1粒）,一日1～2次。每日晨起吞服或早晚各一次,胃溃疡疗程通常为4～8周,十二指肠溃疡疗程通常2～4周。2.返流性食道炎:一次20～60mg（一次1～。粒）,一日1～2次。晨起吞服或早晚各一次,疗程通常为4～8周。3.卓-艾氏综合征:一次60mg（一次3粒）,一日1次,以后每日总剂量可根据病情调整为20～120mg（1～6粒）。若一日总剂量需超过80mg（4粒）时,应分两次服用。### 禁忌对本品过敏者?严重肾功能不全者及婴幼儿禁用。### 注意事项1.治疗胃溃疡时,应首先排除溃疡性胃癌的可 能,因用 本品治疗可减轻其症状,从而延误治疗。2.肝肾功能不全者慎用。3.本品为肠溶胶囊,服用时注意不要嚼碎,以免药物在胃内过早释放而影响疗效。### 不良反应1.本品耐受性良好,常见不良反应是腹泻?头痛?恶心?腹痛?胃肠胀气及便秘,偶见血清氨基转移酶（ALT,AST）增高?皮疹?眩晕?嗜睡?失眠等,这些不良反应通常是轻微的,可自动消失,与剂量无关。2.长期治疗未见严重的不良反应,但在有些病例中可发生胃粘膜细胞增生和萎缩性胃炎。### 药物相互作用本品可延缓经肝脏代谢药物在体内的消除，如安定、苯妥英钠、华法令、硝苯啶等，当本品和上述药物一起使用时，应减少后者的用量。### 孕妇及哺乳期妇女用药虽然动物实验表明，本品无胎儿毒性或致畸作用，但对孕妇一般不用，对哺乳期妇女也应慎用。### 儿童用药尚无儿童用药经验，婴幼儿禁用### 老年用药尚不明确。### 药理作用本品为脂溶性弱碱性药物，易浓集于酸性环境中，因此口服后可特异地分布于胃黏膜壁细胞的分泌小管中，并在此高酸环境下转化为亚磺酰胺的活性形式，然后通过二硫键与壁细胞分泌膜中的H+，K+-ATP酶(又称质子泵)的巯基呈不可逆性的结合，生成亚磺酰胺与质子",
+              "retrieval_score": 0.7845127275,
+              "section": "用法用量",
+              "source_chunk_id": "a83811ac-2069-432e-9267-a440c4461945::kb::2",
+              "source_type": "drug_label_kb_distillation"
+            }
+          ]
+        },
+        {
+          "dosage_form": [
+            "肠溶片"
+          ],
+          "drug": {
+            "canonical_name": "艾司奥美拉唑",
+            "class_id": "PPI"
+          },
+          "duration": {
+            "max_days": 56,
+            "min_days": 28,
+            "text": "4周；未愈或持续症状可再治疗4周"
+          },
+          "evidence_quality": "label_section_structured_v0",
+          "frequency": {
+            "normalized": [
+              "qd"
+            ],
+            "text": "每日1次"
+          },
+          "indication_tags": [
+            "GERD",
+            "reflux_esophagitis",
+            "erosive_esophagitis"
+          ],
+          "indication_text": "糜烂性反流性食管炎治疗",
+          "population": {
+            "age_group": "adult",
+            "special_conditions": []
+          },
+          "regimen_id": "esomeprazole_oral_erosive_reflux_adult_v1",
+          "route": "oral",
+          "single_dose": {
+            "max": 40,
+            "min": 40,
+            "text": "40mg",
+            "unit": "mg"
+          },
+          "source": {
+            "doc_title": "PPI_说明书包_精简版_20260511/埃索美拉唑.md",
+            "product_names": [
+              "埃索美拉唑镁肠溶片"
+            ],
+            "section": "用法用量",
+            "source_type": "drug_label_kb_distillation"
+          },
+          "source_refs": [
+            {
+              "doc_id": "d066dc3e-289a-4c86-af21-f93335d0fe28",
+              "doc_title": "PPI_说明书包_精简版_20260511/埃索美拉唑.md",
+              "page_no": 1,
+              "paragraph_id": "p1_3_1",
+              "quote_hash": "sha256:4d39e622124ff38631d1177c18b58018d4fc8fd050028f91f09469abf56fb2d2",
+              "quote_text": "药片应和液体一起整片吞服，而不应当咀嚼或压碎。 1. 对于存在吞咽困难的患者，可将片剂溶于半杯不含碳酸盐的水中（不应使用其他液体，因肠溶包衣可能被溶解），搅拌，直至片剂完全崩解，立即或在30分钟内服用，再加入半杯水漂洗后饮用。微丸决不应被嚼碎或压破。 2. 对于不能吞咽的患者，可将片剂溶于不含碳酸盐的水中，并通过胃管给药。重要的是应仔细检查选择的注射器和胃管的合适程度。通过胃管给药、将片剂放入合适的注射器，并加入约25mL水及5mL空气。有时需要5ｏmL水，以防止管子被微丸堵塞。立即振摇注射器约2分钟使片剂溶解。使注射器尖端朝上，检查尖端未被堵塞。将注射器插入管，并保持此位置。振摇注射器，使尖端朝下。立即注射5-10mL入管。注射后翻转注射器并振摇（注射器必须保持尖端朝上，以免尖端堵塞）。使注射器尖端朝下，立即再向管中注射5-10mL，重复此步骤，直到注射器中无液体。如需要洗下注射器剩余的残留物，重复步骤5，向注射器中加入25mL水及5mL空气，有时需要5ｏmL水。 3. 胃食管反流性疾病(GERD) (1) 糜烂性反流性食管炎的治疗、40mg，每日1次，连服四周。 (2) 对于食管炎未治愈或持续有症状的患者建议再服药治疗四周。 (3) 已经治愈的食管炎患者防止复发的长期维持治疗20mg每日1次。 (4) 胃食管反流性疾病的症状控制，没有食管炎的患者20mg每日一次。如果用药4周症状未获控制，应对患者作进一步的检查。一旦症状消除，随后的症状控制可采用按需疗法，即需要时口服20mg，每日一次。 4. 与适当的抗菌疗法联合用药根除幽门螺杆菌，并且愈合与幽门螺杆菌相关的十二指肠溃疡，",
+              "retrieval_score": 0.6426031625,
+              "section": "用法用量",
+              "source_chunk_id": "d066dc3e-289a-4c86-af21-f93335d0fe28::kb::2",
+              "source_type": "drug_label_kb_distillation"
+            }
+          ]
+        },
+        {
+          "dosage_form": [
+            "肠溶片"
+          ],
+          "drug": {
+            "canonical_name": "艾司奥美拉唑",
+            "class_id": "PPI"
+          },
+          "duration": {
+            "max_days": 28,
+            "min_days": 28,
+            "text": "4周未控制需进一步检查"
+          },
+          "evidence_quality": "label_section_structured_v0",
+          "frequency": {
+            "normalized": [
+              "qd",
+              "prn"
+            ],
+            "text": "每日1次；症状消除后可按需"
+          },
+          "indication_tags": [
+            "GERD",
+            "symptomatic_gerd"
+          ],
+          "indication_text": "GERD症状控制/无食管炎",
+          "population": {
+            "age_group": "adult",
+            "special_conditions": []
+          },
+          "regimen_id": "esomeprazole_oral_gerd_symptom_adult_v1",
+          "route": "oral",
+          "single_dose": {
+            "max": 20,
+            "min": 20,
+            "text": "20mg",
+            "unit": "mg"
+          },
+          "source": {
+            "doc_title": "PPI_说明书包_精简版_20260511/埃索美拉唑.md",
+            "product_names": [
+              "埃索美拉唑镁肠溶片"
+            ],
+            "section": "用法用量",
+            "source_type": "drug_label_kb_distillation"
+          },
+          "source_refs": [
+            {
+              "doc_id": "d066dc3e-289a-4c86-af21-f93335d0fe28",
+              "doc_title": "PPI_说明书包_精简版_20260511/埃索美拉唑.md",
+              "page_no": 1,
+              "paragraph_id": "p1_3_1",
+              "quote_hash": "sha256:4d39e622124ff38631d1177c18b58018d4fc8fd050028f91f09469abf56fb2d2",
+              "quote_text": "药片应和液体一起整片吞服，而不应当咀嚼或压碎。 1. 对于存在吞咽困难的患者，可将片剂溶于半杯不含碳酸盐的水中（不应使用其他液体，因肠溶包衣可能被溶解），搅拌，直至片剂完全崩解，立即或在30分钟内服用，再加入半杯水漂洗后饮用。微丸决不应被嚼碎或压破。 2. 对于不能吞咽的患者，可将片剂溶于不含碳酸盐的水中，并通过胃管给药。重要的是应仔细检查选择的注射器和胃管的合适程度。通过胃管给药、将片剂放入合适的注射器，并加入约25mL水及5mL空气。有时需要5ｏmL水，以防止管子被微丸堵塞。立即振摇注射器约2分钟使片剂溶解。使注射器尖端朝上，检查尖端未被堵塞。将注射器插入管，并保持此位置。振摇注射器，使尖端朝下。立即注射5-10mL入管。注射后翻转注射器并振摇（注射器必须保持尖端朝上，以免尖端堵塞）。使注射器尖端朝下，立即再向管中注射5-10mL，重复此步骤，直到注射器中无液体。如需要洗下注射器剩余的残留物，重复步骤5，向注射器中加入25mL水及5mL空气，有时需要5ｏmL水。 3. 胃食管反流性疾病(GERD) (1) 糜烂性反流性食管炎的治疗、40mg，每日1次，连服四周。 (2) 对于食管炎未治愈或持续有症状的患者建议再服药治疗四周。 (3) 已经治愈的食管炎患者防止复发的长期维持治疗20mg每日1次。 (4) 胃食管反流性疾病的症状控制，没有食管炎的患者20mg每日一次。如果用药4周症状未获控制，应对患者作进一步的检查。一旦症状消除，随后的症状控制可采用按需疗法，即需要时口服20mg，每日一次。 4. 与适当的抗菌疗法联合用药根除幽门螺杆菌，并且愈合与幽门螺杆菌相关的十二指肠溃疡，",
+              "retrieval_score": 0.6299821391666667,
+              "section": "用法用量",
+              "source_chunk_id": "d066dc3e-289a-4c86-af21-f93335d0fe28::kb::2",
+              "source_type": "drug_label_kb_distillation"
+            }
+          ]
+        },
+        {
+          "dosage_form": [
+            "肠溶片"
+          ],
+          "drug": {
+            "canonical_name": "艾司奥美拉唑",
+            "class_id": "PPI"
+          },
+          "duration": {
+            "text": "长期维持，说明书未给出固定结束时间"
+          },
+          "evidence_quality": "label_section_structured_v0",
+          "frequency": {
+            "normalized": [
+              "qd"
+            ],
+            "text": "每日1次"
+          },
+          "indication_tags": [
+            "GERD",
+            "maintenance_reflux"
+          ],
+          "indication_text": "已治愈食管炎防复发维持治疗",
+          "population": {
+            "age_group": "adult",
+            "special_conditions": []
+          },
+          "regimen_id": "esomeprazole_oral_reflux_maintenance_adult_v1",
+          "route": "oral",
+          "single_dose": {
+            "max": 20,
+            "min": 20,
+            "text": "20mg",
+            "unit": "mg"
+          },
+          "source": {
+            "doc_title": "PPI_说明书包_精简版_20260511/埃索美拉唑.md",
+            "product_names": [
+              "埃索美拉唑镁肠溶片"
+            ],
+            "section": "用法用量",
+            "source_type": "drug_label_kb_distillation"
+          },
+          "source_refs": [
+            {
+              "doc_id": "d066dc3e-289a-4c86-af21-f93335d0fe28",
+              "doc_title": "PPI_说明书包_精简版_20260511/埃索美拉唑.md",
+              "page_no": 1,
+              "paragraph_id": "p1_3_1",
+              "quote_hash": "sha256:4d39e622124ff38631d1177c18b58018d4fc8fd050028f91f09469abf56fb2d2",
+              "quote_text": "药片应和液体一起整片吞服，而不应当咀嚼或压碎。 1. 对于存在吞咽困难的患者，可将片剂溶于半杯不含碳酸盐的水中（不应使用其他液体，因肠溶包衣可能被溶解），搅拌，直至片剂完全崩解，立即或在30分钟内服用，再加入半杯水漂洗后饮用。微丸决不应被嚼碎或压破。 2. 对于不能吞咽的患者，可将片剂溶于不含碳酸盐的水中，并通过胃管给药。重要的是应仔细检查选择的注射器和胃管的合适程度。通过胃管给药、将片剂放入合适的注射器，并加入约25mL水及5mL空气。有时需要5ｏmL水，以防止管子被微丸堵塞。立即振摇注射器约2分钟使片剂溶解。使注射器尖端朝上，检查尖端未被堵塞。将注射器插入管，并保持此位置。振摇注射器，使尖端朝下。立即注射5-10mL入管。注射后翻转注射器并振摇（注射器必须保持尖端朝上，以免尖端堵塞）。使注射器尖端朝下，立即再向管中注射5-10mL，重复此步骤，直到注射器中无液体。如需要洗下注射器剩余的残留物，重复步骤5，向注射器中加入25mL水及5mL空气，有时需要5ｏmL水。 3. 胃食管反流性疾病(GERD) (1) 糜烂性反流性食管炎的治疗、40mg，每日1次，连服四周。 (2) 对于食管炎未治愈或持续有症状的患者建议再服药治疗四周。 (3) 已经治愈的食管炎患者防止复发的长期维持治疗20mg每日1次。 (4) 胃食管反流性疾病的症状控制，没有食管炎的患者20mg每日一次。如果用药4周症状未获控制，应对患者作进一步的检查。一旦症状消除，随后的症状控制可采用按需疗法，即需要时口服20mg，每日一次。 4. 与适当的抗菌疗法联合用药根除幽门螺杆菌，并且愈合与幽门螺杆菌相关的十二指肠溃疡，",
+              "retrieval_score": 0.55254092,
+              "section": "用法用量",
+              "source_chunk_id": "d066dc3e-289a-4c86-af21-f93335d0fe28::kb::2",
+              "source_type": "drug_label_kb_distillation"
+            }
+          ]
+        },
+        {
+          "dosage_form": [
+            "肠溶片"
+          ],
+          "drug": {
+            "canonical_name": "艾司奥美拉唑",
+            "class_id": "PPI"
+          },
+          "duration": {
+            "max_days": 7,
+            "min_days": 7,
+            "text": "7天"
+          },
+          "evidence_quality": "label_section_structured_v0",
+          "frequency": {
+            "normalized": [
+              "bid"
+            ],
+            "text": "每日2次"
+          },
+          "indication_tags": [
+            "hp_eradication"
+          ],
+          "indication_text": "Hp根除联合治疗并愈合相关十二指肠溃疡",
+          "population": {
+            "age_group": "adult",
+            "special_conditions": []
+          },
+          "regimen_id": "esomeprazole_oral_hp_eradication_adult_v1",
+          "route": "oral",
+          "single_dose": {
+            "max": 20,
+            "min": 20,
+            "text": "20mg，与阿莫西林1g、克拉霉素500mg联合",
+            "unit": "mg"
+          },
+          "source": {
+            "doc_title": "PPI_说明书包_精简版_20260511/埃索美拉唑.md",
+            "product_names": [
+              "埃索美拉唑镁肠溶片"
+            ],
+            "section": "用法用量",
+            "source_type": "drug_label_kb_distillation"
+          },
+          "source_refs": [
+            {
+              "doc_id": "d066dc3e-289a-4c86-af21-f93335d0fe28",
+              "doc_title": "PPI_说明书包_精简版_20260511/埃索美拉唑.md",
+              "page_no": 1,
+              "paragraph_id": "p1_4_1",
+              "quote_hash": "sha256:80ddc30e14f44a4cd07d1081671d40a6320a6195c681abe66055da7d4289d0b1",
+              "quote_text": "### 禁忌 已知对埃索美拉唑、其它苯并咪唑类化合物或本品的任何其他成份过敏者禁用。 ### 注意事项 1. 当出现任何报警症状(如显著的非有意识的体重减轻?反复呕吐?吞咽困难?呕血或黑便)，怀疑有胃溃疡或已患有胃溃疡时，应排除恶性肿瘤，因为使用埃索美拉唑镁肠溶片治疗可减轻症状，延误诊断。 2. 长期使用该药治疗的患者(特别是使用1年以上者)应定期进行监测。 3. 应告知按需治疗的患者，在其症状特征改变时与医生联系。在按需用药治疗时，应考虑由于埃索美拉唑血药浓度的波动而可能产生的药物相互作用（见【药物相互作用】）。 4. 当埃索美拉唑用于根除幽门螺杆菌的治疗时，应考虑三联疗法中所有成份的可能的药物相互作用。克拉霉素是CYP 3A4的有效抑制剂，因此当三联疗法的患者同时服用其它也经CYP 3A4代谢的药物，如西沙必利时，应考虑克拉霉素的禁忌和相互作用。 5. 伴有罕见的遗传性疾病，如果糖耐受不良，葡萄糖-半乳糖吸收障碍或蔗糖酶-异麦芽糖酶不足的患者，不可服用本品。 6. 肾功能损害:肾功能损害的患者无需调整剂量。对于严重肾功能不全的患者，由于使用该药的经验有限，治疗时应慎重(见【药代动力学】)。 7. 肝功能损害 轻到中度肝功能损害的患者无需调整剂量。对于严重肝功能损害的患者，埃索美拉唑镁肠溶片的剂量不应超过2ｏ mg(见【药代动力学】)。 8. 对驾驶和使用机器能力的影响 尚未观察到这方面的影响。",
+              "retrieval_score": 0.5249098365,
+              "section": "用法用量",
+              "source_chunk_id": "d066dc3e-289a-4c86-af21-f93335d0fe28::kb::4",
+              "source_type": "drug_label_kb_distillation"
+            }
+          ]
+        },
+        {
+          "dosage_form": [
+            "片剂",
+            "肠溶片",
+            "肠溶胶囊",
+            "胶囊"
+          ],
+          "drug": {
+            "canonical_name": "兰索拉唑",
+            "class_id": "PPI"
+          },
+          "duration": {
+            "max_days": 42,
+            "min_days": 28,
+            "text": "4-6周"
+          },
+          "evidence_quality": "label_section_structured_v0",
+          "frequency": {
+            "normalized": [
+              "qd"
+            ],
+            "text": "每日1次"
+          },
+          "indication_tags": [
+            "duodenal_ulcer",
+            "peptic_ulcer"
+          ],
+          "indication_text": "十二指肠溃疡",
+          "population": {
+            "age_group": "adult",
+            "special_conditions": []
+          },
+          "regimen_id": "lansoprazole_oral_duodenal_ulcer_adult_v1",
+          "route": "oral",
+          "single_dose": {
+            "max": 30,
+            "min": 15,
+            "text": "15-30mg",
+            "unit": "mg"
+          },
+          "source": {
+            "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑.md",
+            "product_names": [
+              "兰索拉唑片",
+              "兰索拉唑肠溶片",
+              "兰索拉唑肠溶胶囊",
+              "兰索拉唑胶囊"
+            ],
+            "section": "用法用量",
+            "source_type": "drug_label_kb_distillation"
+          },
+          "source_refs": [
+            {
+              "doc_id": "8cd84b8d-1af3-461e-86fa-1b7aa27697e6",
+              "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑.md",
+              "page_no": 1,
+              "paragraph_id": "sem_p1_0",
+              "quote_hash": "sha256:fed6bb258c9e7f2508bd9ff6e75a16891fe7212516caeed195f89af8bb854254",
+              "quote_text": "# 兰索拉唑共 7 个通用名（每个通用名取最完整的一份说明书）## #1 兰索拉唑口崩片（参考规格：15mg / 厂家：Takeda Pharmaceutical Company Limited）### 适应症用于治疗胃溃疡，十二指肠溃疡，吻合口溃疡，反流性食管炎和卓-艾综合征等。### 用法用量本品不是设计用于吞咽或咀嚼，而是置舌上有水或无水让其崩解成颗粒后吞下。片剂完全崩解不超过1分钟。### 禁忌尚不明确。### 注意事项参见详细说明### 不良反应参见详细说明### 药物相互作用参见详细说明### 孕妇及哺乳期妇女用药尚不明确### 儿童用药尚不明确### 老年用药尚不明确### 药理作用对基础胃酸和所有刺激物所致的胃酸分泌均有明显的抑制作用，其抑制作用明显优于H2受体阻滞剂。一次口服30mg，可维持作用24小时。对胃蛋白酶有轻中度抑制作用。可使血清胃泌素的分泌增加。对幽门螺杆菌(Hp)有抑制作用。单用本品虽然对Hp无根除作用，但与抗生素联合应用可明显提高Hp的根除率。### 药代动力学兰索拉唑吸收迅速，平均达峰浓度时间约在服药后1.7小时。1次口服兰索拉唑15～60mg，达峰浓度和药-时曲线下面积（AUC）均与剂量成正比。兰索拉唑多剂服药后在体内不积蓄、不改变药代动力学。相对生物利用度逾80%。在健康人体内，平均血浆T1/2为1.5（±1.0）小时。兰索拉唑与血浆蛋白结合率达97%。血浆蛋白结合在0.05～5.0μg/ml浓度范围内是恒速的。兰索拉唑由肝脏广泛代谢。在血浆可定量测定出2种代谢物（兰索拉唑的羟基亚磺酰和砜衍生物）。这些代谢物几乎无抗分泌活性。兰索拉唑被认为在壁细胞小管内转成抑制（H+，K+）-ATP酶分泌酸的活性成分，而不存在于全身性血液循环。兰索拉唑的血浆消除T1/2并不反映其抑制胃酸分泌的持续时间。因而，兰索拉唑血浆消除T1/2不到2小时，而抑酸作用持续24小时以上。兰索拉唑单剂口服后，以原型在尿中排泄。在一研究中，单剂口服14C-兰索拉唑，约口服的1/3放射物在尿中分泌，2/3在粪便中发现。此意味着兰索拉唑代谢物有2个明显不同的代谢途径。#",
+              "retrieval_score": 0.7854248695,
+              "section": "用法用量",
+              "source_chunk_id": "8cd84b8d-1af3-461e-86fa-1b7aa27697e6::kb::0",
+              "source_type": "drug_label_kb_distillation"
+            }
+          ]
+        },
+        {
+          "dosage_form": [
+            "片剂",
+            "肠溶片",
+            "肠溶胶囊",
+            "胶囊"
+          ],
+          "drug": {
+            "canonical_name": "兰索拉唑",
+            "class_id": "PPI"
+          },
+          "duration": {
+            "max_days": 56,
+            "min_days": 42,
+            "text": "6-8周"
+          },
+          "evidence_quality": "label_section_structured_v0",
+          "frequency": {
+            "normalized": [
+              "qd"
+            ],
+            "text": "每日1次"
+          },
+          "indication_tags": [
+            "gastric_ulcer",
+            "reflux_esophagitis",
+            "GERD",
+            "anastomotic_ulcer",
+            "pathologic_hypersecretion"
+          ],
+          "indication_text": "胃溃疡/反流性食管炎/吻合口溃疡/卓-艾综合征",
+          "population": {
+            "age_group": "adult",
+            "special_conditions": []
+          },
+          "regimen_id": "lansoprazole_oral_gastric_reflux_zollinger_adult_v1",
+          "route": "oral",
+          "single_dose": {
+            "max": 30,
+            "min": 30,
+            "text": "30mg",
+            "unit": "mg"
+          },
+          "source": {
+            "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑.md",
+            "product_names": [
+              "兰索拉唑片",
+              "兰索拉唑肠溶片",
+              "兰索拉唑肠溶胶囊",
+              "兰索拉唑胶囊"
+            ],
+            "section": "用法用量",
+            "source_type": "drug_label_kb_distillation"
+          },
+          "source_refs": [
+            {
+              "doc_id": "8cd84b8d-1af3-461e-86fa-1b7aa27697e6",
+              "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑.md",
+              "page_no": 1,
+              "paragraph_id": "sem_p1_0",
+              "quote_hash": "sha256:fed6bb258c9e7f2508bd9ff6e75a16891fe7212516caeed195f89af8bb854254",
+              "quote_text": "# 兰索拉唑共 7 个通用名（每个通用名取最完整的一份说明书）## #1 兰索拉唑口崩片（参考规格：15mg / 厂家：Takeda Pharmaceutical Company Limited）### 适应症用于治疗胃溃疡，十二指肠溃疡，吻合口溃疡，反流性食管炎和卓-艾综合征等。### 用法用量本品不是设计用于吞咽或咀嚼，而是置舌上有水或无水让其崩解成颗粒后吞下。片剂完全崩解不超过1分钟。### 禁忌尚不明确。### 注意事项参见详细说明### 不良反应参见详细说明### 药物相互作用参见详细说明### 孕妇及哺乳期妇女用药尚不明确### 儿童用药尚不明确### 老年用药尚不明确### 药理作用对基础胃酸和所有刺激物所致的胃酸分泌均有明显的抑制作用，其抑制作用明显优于H2受体阻滞剂。一次口服30mg，可维持作用24小时。对胃蛋白酶有轻中度抑制作用。可使血清胃泌素的分泌增加。对幽门螺杆菌(Hp)有抑制作用。单用本品虽然对Hp无根除作用，但与抗生素联合应用可明显提高Hp的根除率。### 药代动力学兰索拉唑吸收迅速，平均达峰浓度时间约在服药后1.7小时。1次口服兰索拉唑15～60mg，达峰浓度和药-时曲线下面积（AUC）均与剂量成正比。兰索拉唑多剂服药后在体内不积蓄、不改变药代动力学。相对生物利用度逾80%。在健康人体内，平均血浆T1/2为1.5（±1.0）小时。兰索拉唑与血浆蛋白结合率达97%。血浆蛋白结合在0.05～5.0μg/ml浓度范围内是恒速的。兰索拉唑由肝脏广泛代谢。在血浆可定量测定出2种代谢物（兰索拉唑的羟基亚磺酰和砜衍生物）。这些代谢物几乎无抗分泌活性。兰索拉唑被认为在壁细胞小管内转成抑制（H+，K+）-ATP酶分泌酸的活性成分，而不存在于全身性血液循环。兰索拉唑的血浆消除T1/2并不反映其抑制胃酸分泌的持续时间。因而，兰索拉唑血浆消除T1/2不到2小时，而抑酸作用持续24小时以上。兰索拉唑单剂口服后，以原型在尿中排泄。在一研究中，单剂口服14C-兰索拉唑，约口服的1/3放射物在尿中分泌，2/3在粪便中发现。此意味着兰索拉唑代谢物有2个明显不同的代谢途径。#",
+              "retrieval_score": 0.8970958849999999,
+              "section": "用法用量",
+              "source_chunk_id": "8cd84b8d-1af3-461e-86fa-1b7aa27697e6::kb::0",
+              "source_type": "drug_label_kb_distillation"
+            }
+          ]
+        },
+        {
+          "dosage_form": [
+            "肠溶胶囊",
+            "胶囊"
+          ],
+          "drug": {
+            "canonical_name": "兰索拉唑",
+            "class_id": "PPI"
+          },
+          "duration": {
+            "text": "维持治疗，说明书未给出固定结束时间"
+          },
+          "evidence_quality": "label_section_structured_v0",
+          "frequency": {
+            "normalized": [
+              "qd"
+            ],
+            "text": "每日1次"
+          },
+          "indication_tags": [
+            "GERD",
+            "reflux_esophagitis",
+            "maintenance_reflux"
+          ],
+          "indication_text": "反复发作/复发性反流性食管炎维持治疗",
+          "population": {
+            "age_group": "adult",
+            "special_conditions": [
+              "maintenance",
+              "elderly_or_hepatic_or_renal_impairment"
+            ]
+          },
+          "regimen_id": "lansoprazole_oral_reflux_maintenance_special_population_v1",
+          "route": "oral",
+          "single_dose": {
+            "max": 30,
+            "min": 15,
+            "text": "15mg；缓解不明显可至30mg",
+            "unit": "mg"
+          },
+          "source": {
+            "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑.md",
+            "product_names": [
+              "兰索拉唑肠溶胶囊",
+              "兰索拉唑胶囊"
+            ],
+            "section": "用法用量",
+            "source_type": "drug_label_kb_distillation"
+          },
+          "source_refs": [
+            {
+              "doc_id": "8cd84b8d-1af3-461e-86fa-1b7aa27697e6",
+              "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑.md",
+              "page_no": 1,
+              "paragraph_id": "sem_p1_1",
+              "quote_hash": "sha256:425f2997f70106b21e8c2b30520d5fa9a85595600b7fe3802b9355768e0752d1",
+              "quote_text": "该药主要在肝脏被代谢，大多经胆汁于粪中排泄。原型药及其代谢物在体内无蓄积。### 主要成分本品主要成份为兰索拉唑。### 贮藏遮光，密封，在凉暗干燥处保存。### 有效期2年## #3 兰索拉唑肠溶片（参考规格：15mg / 厂家：山东罗欣药业集团股份有限公司）### 适应症本品适用于胃溃疡?十二指肠溃疡?反 流性食管炎?卓-艾综合征（Zollinger-Ellison综合征）。### 用法用量通常成人口服兰索拉唑片,每日一次,一次1片（30mg）.十二指肠溃疡,需连续服用4～6周;胃溃疡?反流性食管炎?卓-艾综合征,需连续服用6～8周;或遵医嘱.### 禁忌1.对本品过敏者禁用。2.8岁以下儿童禁用。3.孕妇及哺乳期妇女禁用。### 注意事项1.治疗过程中应注意观察,因长期使用的经验不足,暂不推荐用于维持治疗。2.本品服用时请不要嚼碎,应整片用水吞服。3.肝功能障碍者及高龄者须慎用。4.使用本品有时会掩盖胃癌的症状,所以要在排除胃癌可能性的基础上方可给药。### 不良反应1.过敏症：偶有皮疹、瘙痒等症状，如出现 上述症状时请停止用药。2.血液系统：偶有贫血、白细胞减少，嗜酸球增多等症状，血小板减少之症状极少发生。3.消化系统：偶有便秘，腹泻，口渴，腹胀等症状。偶有ALT、AST、ALP、LDH、γ-GTP上升等现象,所以须细心观察，如有异常现象应采取停药等适当的处置。4.精神神经系统：偶有头痛、嗜睡等症状。失眠，头晕等症状极少发生。5.其它：偶有发热，总胆固醇上升，尿酸上升等症状。### 药物相互作用兰索拉唑会延迟地西泮（diazepam）及苯妥英钠（phenytoin）的代谢与排泄;使对乙酰氨基酚的血药浓度峰值升高，达峰时间缩短。### 孕妇及哺乳期妇女用药1.有报告在动物试验中，胎仔的药物血浆浓度高于母体的血浆浓度，所以对于孕妇或有怀孕可能的妇女，只有在判断治疗的益处超过危险性的情况下方可使用。2.动物试验显示兰索拉唑会分布于乳汁中，故哺乳期妇女最好避免用药，必须应用时应避免哺乳。### 儿童用药对儿童用药的安全性尚未确立 (小儿的临床经验极少)。### 老年用药",
+              "retrieval_score": 0.7736529600000001,
+              "section": "用法用量",
+              "source_chunk_id": "8cd84b8d-1af3-461e-86fa-1b7aa27697e6::kb::1",
+              "source_type": "drug_label_kb_distillation"
+            }
+          ]
+        },
+        {
+          "dosage_form": [
+            "注射剂"
+          ],
+          "drug": {
+            "canonical_name": "兰索拉唑",
+            "class_id": "PPI"
+          },
+          "duration": {
+            "max_days": 7,
+            "min_days": 1,
+            "text": "疗程不超过7天"
+          },
+          "evidence_quality": "label_section_structured_v0",
+          "frequency": {
+            "normalized": [
+              "bid"
+            ],
+            "text": "每日2次"
+          },
+          "indication_tags": [
+            "duodenal_ulcer",
+            "upper_gi_bleeding"
+          ],
+          "indication_text": "口服疗法不适用的伴出血十二指肠溃疡",
+          "notes": [
+            "静脉滴注推荐时间30分钟",
+            "治疗前3日止血后应改用口服"
+          ],
+          "population": {
+            "age_group": "adult",
+            "special_conditions": []
+          },
+          "regimen_id": "lansoprazole_iv_bleeding_duodenal_ulcer_adult_v1",
+          "route": "iv_drip",
+          "single_dose": {
+            "max": 30,
+            "min": 30,
+            "text": "30mg",
+            "unit": "mg"
+          },
+          "source": {
+            "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑.md",
+            "product_names": [
+              "注射用兰索拉唑"
+            ],
+            "section": "用法用量",
+            "source_type": "drug_label_kb_distillation"
+          },
+          "source_refs": [
+            {
+              "doc_id": "8cd84b8d-1af3-461e-86fa-1b7aa27697e6",
+              "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑.md",
+              "page_no": 1,
+              "paragraph_id": "sem_p1_4",
+              "quote_hash": "sha256:d404b6059fed3ae15c80eeca6ba80489e49ce84e3fede6ee0b44ec79d6c8bbca",
+              "quote_text": "胃酸分泌抑制作用: (1)对胃泌素刺激引起的酸分泌： 于健康成人，1天1次兰索拉唑30mg口服给药，连续7天，可明显地抑制由胃泌素引起的酸分泌，且此作用能持续24小时。(2)对胰岛素刺激引起的酸分泌： 于健康成人，1天1次兰索拉唑30mg口服给药，连续7天，可明显地抑制由胰岛素引起的酸分泌作用。(3)对夜间的酸分泌： 于健康成人，1天1次兰索拉唑30mg口服给药，连续7天，具有明显地抑制夜间胃酸分泌的作用。(4)对24小时的酸分泌： 于健康成人24小时胃液采样试验，以1天1次兰索拉唑30mg口服给药连续7天，24小时的胃酸分泌明显地受到抑制。(5)24小时胃内pH值的监测： 对健康成人以及十二指肠溃疡患者，以1天1次兰索拉唑30mg口服给药连续7天，24小时的胃酸分泌皆明显地受到抑制。(6)24小时下部食道pH值的监测： 于返流性食道炎患者，以1天1次兰索拉唑30mg口服给药连续7～9天，对胃食道返流现象，有明显地抑制作用。(7)对大白鼠及胃pouch狗的胃酸分泌： 本药对于大白鼠的基础酸分泌和因组胺、胃泌素、氨基甲酰基胆碱、2-脱氧-D-葡萄糖或水浸应激试验（water immersion stress）所引起的酸分泌均能明显持续地抑制（在十二指肠内）。对胃pouch狗因各种刺激所引起的酸分泌，本药亦有明显持续地抑制作用，在反复给药期间，均能显示稳定的酸分泌抑制作用。（经口给药） 4.慢性溃疡的治愈促进作用 于大白鼠的实验，兰索拉唑能明显地促进由醋酸引起的慢性胃及十二指肠溃疡的愈合。（经口给药） 5.溃疡形成的抑制作用 于大白鼠的实验，对因水浸应激试验、阿司匹林或乙醇引起的胃溃疡，及因mepirisol或半胱胺引起的十二指肠溃疡，和反流性食道炎皆有明显的抑制作用。（经口或十二指肠内给药）。### 药代动力学1.血中浓度 兰索拉唑的生物利用度具有个体差异性。于空腹或餐后对健康成人(6例)经口给予1次30mg的药量时，血中主要检测到药物原形，其代谢物亦可测得。空腹服药的Tmax为2.2～0.4h，Cmax为1038～323ng/ml，T1/2为1.44～0.94h，AUC",
+              "retrieval_score": 0.7860769143333333,
+              "section": "用法用量",
+              "source_chunk_id": "8cd84b8d-1af3-461e-86fa-1b7aa27697e6::kb::4",
+              "source_type": "drug_label_kb_distillation"
+            }
+          ]
+        },
+        {
+          "dosage_form": [
+            "肠溶片",
+            "肠溶胶囊",
+            "肠溶微丸胶囊"
+          ],
+          "drug": {
+            "canonical_name": "泮托拉唑",
+            "class_id": "PPI"
+          },
+          "duration": {
+            "max_days": 28,
+            "min_days": 14,
+            "text": "通常2-4周"
+          },
+          "evidence_quality": "label_section_structured_v0",
+          "frequency": {
+            "normalized": [
+              "qd"
+            ],
+            "text": "每日早餐前/早晨1次"
+          },
+          "indication_tags": [
+            "duodenal_ulcer",
+            "peptic_ulcer"
+          ],
+          "indication_text": "十二指肠溃疡",
+          "population": {
+            "age_group": "adult",
+            "special_conditions": []
+          },
+          "regimen_id": "pantoprazole_oral_duodenal_ulcer_adult_v1",
+          "route": "oral",
+          "single_dose": {
+            "max": 40,
+            "min": 40,
+            "text": "40mg",
+            "unit": "mg"
+          },
+          "source": {
+            "doc_title": "PPI_说明书包_精简版_20260511/泮托拉唑.md",
+            "product_names": [
+              "泮托拉唑肠溶片",
+              "泮托拉唑钠肠溶片",
+              "泮托拉唑钠肠溶胶囊",
+              "泮托拉唑钠肠溶微丸胶囊"
+            ],
+            "section": "用法用量",
+            "source_type": "drug_label_kb_distillation"
+          },
+          "source_refs": [
+            {
+              "doc_id": "c817a47e-fb48-4bdd-a4b8-ec621682c5ff",
+              "doc_title": "PPI_说明书包_精简版_20260511/泮托拉唑.md",
+              "page_no": 1,
+              "paragraph_id": "sem_p1_1",
+              "quote_hash": "sha256:74d3ed8072e63f232dc9bde37e5e521de9c35d09ced73477608f868c931a8467",
+              "quote_text": "## #2 泮托拉唑肠溶片（参考规格：40mg/片 / 厂家：Byk-Gulden Lomberg Chemische Fabrik GmbH）### 适应症1.十二指肠溃疡。│2.胃溃疡。│3.中、重度反流性食管炎。│4.与下述药物配伍用能够根除幽门螺杆菌感染:│(1) 克拉霉素和阿莫西林。│(2) 克拉霉素和甲硝唑。│(3) 阿莫西林和甲硝唑。（详见用药方法）以减少该微生物感染所致的十二指肠溃疡与胃溃疡的复发。提 示泮托拉唑不用于治疗病变轻微的胃肠道疾患?如神经性消化不良。在应用泮托拉唑治疗胃溃疡前?须除外胃与食道的恶性病变?以免因症状缓解而延误诊断。反流性食管炎的诊断应经内镜检查核实。### 用法用量1.本品若无医师特殊处方，应按下述方法服用，请遵守这些方法，否则可能疗效不佳。│2.对伴有幽门螺杆菌感染的十二指肠溃疡或胃溃疡须用联合疗法根除感染。泮托拉唑与抗菌药物的联合使用可采取下述任何一种方案：│(1)1片泮托拉唑肠溶片×2次/日＋1000mg阿莫西林×2次/日＋500mg克拉霉素×2次/日。│(2)1片泮托拉唑肠溶片×2次/日＋500mg甲硝唑×2次/日＋500mg克拉霉素×2次/日。│(3)1片泮托拉唑肠溶片×2次/日＋1000mg阿莫西林×2次/日＋500mg甲硝唑×2次/日。│3.在联合疗法中，有甲硝唑的方案仅在其他方案不能根除幽门螺杆菌感染的情况下方予使用。若患者无联合疗法的指征，如检查幽门螺杆菌阴性，泮托拉唑可按下述剂量单独使用，除非另有医师处方： │4.十二指肠溃疡、胃溃疡和反流性食管炎患者一般每日服用1片泮托拉唑肠溶片。个别病例，特别是在其它治疗方法无效的情况下，可将剂量加倍(即每日2片泮托拉唑肠溶片)。│5.注意：肾功能受损和老年患者每日泮托拉唑的剂量一般不应超过40mg，但有些情况例外，即为根除幽门螺杆菌感染而使用联合疗法时，老年患者在1周治疗中也使用常规剂量(40mg×2次/日)的泮托拉唑。严重肝功能受损的患者剂量应减少至隔日1片(40mg泮托拉唑肠溶片)。│6.服药方式与疗程：│(1)本品不能咀嚼或咬碎，应在早餐前1小时配水完整服用。│(",
+              "retrieval_score": 0.9316467749999999,
+              "section": "用法用量",
+              "source_chunk_id": "c817a47e-fb48-4bdd-a4b8-ec621682c5ff::kb::1",
+              "source_type": "drug_label_kb_distillation"
+            }
+          ]
+        },
+        {
+          "dosage_form": [
+            "肠溶片",
+            "肠溶胶囊",
+            "肠溶微丸胶囊"
+          ],
+          "drug": {
+            "canonical_name": "泮托拉唑",
+            "class_id": "PPI"
+          },
+          "duration": {
+            "max_days": 56,
+            "min_days": 28,
+            "text": "通常4-8周"
+          },
+          "evidence_quality": "label_section_structured_v0",
+          "frequency": {
+            "normalized": [
+              "qd"
+            ],
+            "text": "每日早餐前/早晨1次"
+          },
+          "indication_tags": [
+            "gastric_ulcer",
+            "peptic_ulcer",
+            "GERD",
+            "reflux_esophagitis"
+          ],
+          "indication_text": "胃溃疡/反流性食管炎",
+          "population": {
+            "age_group": "adult",
+            "special_conditions": []
+          },
+          "regimen_id": "pantoprazole_oral_gastric_reflux_adult_v1",
+          "route": "oral",
+          "single_dose": {
+            "max": 40,
+            "min": 40,
+            "text": "40mg",
+            "unit": "mg"
+          },
+          "source": {
+            "doc_title": "PPI_说明书包_精简版_20260511/泮托拉唑.md",
+            "product_names": [
+              "泮托拉唑肠溶片",
+              "泮托拉唑钠肠溶片",
+              "泮托拉唑钠肠溶胶囊",
+              "泮托拉唑钠肠溶微丸胶囊"
+            ],
+            "section": "用法用量",
+            "source_type": "drug_label_kb_distillation"
+          },
+          "source_refs": [
+            {
+              "doc_id": "c817a47e-fb48-4bdd-a4b8-ec621682c5ff",
+              "doc_title": "PPI_说明书包_精简版_20260511/泮托拉唑.md",
+              "page_no": 1,
+              "paragraph_id": "sem_p1_1",
+              "quote_hash": "sha256:74d3ed8072e63f232dc9bde37e5e521de9c35d09ced73477608f868c931a8467",
+              "quote_text": "## #2 泮托拉唑肠溶片（参考规格：40mg/片 / 厂家：Byk-Gulden Lomberg Chemische Fabrik GmbH）### 适应症1.十二指肠溃疡。│2.胃溃疡。│3.中、重度反流性食管炎。│4.与下述药物配伍用能够根除幽门螺杆菌感染:│(1) 克拉霉素和阿莫西林。│(2) 克拉霉素和甲硝唑。│(3) 阿莫西林和甲硝唑。（详见用药方法）以减少该微生物感染所致的十二指肠溃疡与胃溃疡的复发。提 示泮托拉唑不用于治疗病变轻微的胃肠道疾患?如神经性消化不良。在应用泮托拉唑治疗胃溃疡前?须除外胃与食道的恶性病变?以免因症状缓解而延误诊断。反流性食管炎的诊断应经内镜检查核实。### 用法用量1.本品若无医师特殊处方，应按下述方法服用，请遵守这些方法，否则可能疗效不佳。│2.对伴有幽门螺杆菌感染的十二指肠溃疡或胃溃疡须用联合疗法根除感染。泮托拉唑与抗菌药物的联合使用可采取下述任何一种方案：│(1)1片泮托拉唑肠溶片×2次/日＋1000mg阿莫西林×2次/日＋500mg克拉霉素×2次/日。│(2)1片泮托拉唑肠溶片×2次/日＋500mg甲硝唑×2次/日＋500mg克拉霉素×2次/日。│(3)1片泮托拉唑肠溶片×2次/日＋1000mg阿莫西林×2次/日＋500mg甲硝唑×2次/日。│3.在联合疗法中，有甲硝唑的方案仅在其他方案不能根除幽门螺杆菌感染的情况下方予使用。若患者无联合疗法的指征，如检查幽门螺杆菌阴性，泮托拉唑可按下述剂量单独使用，除非另有医师处方： │4.十二指肠溃疡、胃溃疡和反流性食管炎患者一般每日服用1片泮托拉唑肠溶片。个别病例，特别是在其它治疗方法无效的情况下，可将剂量加倍(即每日2片泮托拉唑肠溶片)。│5.注意：肾功能受损和老年患者每日泮托拉唑的剂量一般不应超过40mg，但有些情况例外，即为根除幽门螺杆菌感染而使用联合疗法时，老年患者在1周治疗中也使用常规剂量(40mg×2次/日)的泮托拉唑。严重肝功能受损的患者剂量应减少至隔日1片(40mg泮托拉唑肠溶片)。│6.服药方式与疗程：│(1)本品不能咀嚼或咬碎，应在早餐前1小时配水完整服用。│(",
+              "retrieval_score": 0.8949918909999999,
+              "section": "用法用量",
+              "source_chunk_id": "c817a47e-fb48-4bdd-a4b8-ec621682c5ff::kb::1",
+              "source_type": "drug_label_kb_distillation"
+            }
+          ]
+        },
+        {
+          "dosage_form": [
+            "肠溶片"
+          ],
+          "drug": {
+            "canonical_name": "泮托拉唑",
+            "class_id": "PPI"
+          },
+          "duration": {
+            "max_days": 7,
+            "min_days": 7,
+            "text": "联合疗法一般7天"
+          },
+          "evidence_quality": "label_section_structured_v0",
+          "frequency": {
+            "normalized": [
+              "bid"
+            ],
+            "text": "每日2次，第2次晚餐前"
+          },
+          "indication_tags": [
+            "hp_eradication"
+          ],
+          "indication_text": "Hp感染相关胃/十二指肠溃疡根除联合治疗",
+          "population": {
+            "age_group": "adult",
+            "special_conditions": []
+          },
+          "regimen_id": "pantoprazole_oral_hp_eradication_adult_v1",
+          "route": "oral",
+          "single_dose": {
+            "max": 40,
+            "min": 40,
+            "text": "40mg，与抗菌药物联合",
+            "unit": "mg"
+          },
+          "source": {
+            "doc_title": "PPI_说明书包_精简版_20260511/泮托拉唑.md",
+            "product_names": [
+              "泮托拉唑肠溶片"
+            ],
+            "section": "用法用量",
+            "source_type": "drug_label_kb_distillation"
+          },
+          "source_refs": [
+            {
+              "doc_id": "c817a47e-fb48-4bdd-a4b8-ec621682c5ff",
+              "doc_title": "PPI_说明书包_精简版_20260511/泮托拉唑.md",
+              "page_no": 1,
+              "paragraph_id": "sem_p1_1",
+              "quote_hash": "sha256:74d3ed8072e63f232dc9bde37e5e521de9c35d09ced73477608f868c931a8467",
+              "quote_text": "## #2 泮托拉唑肠溶片（参考规格：40mg/片 / 厂家：Byk-Gulden Lomberg Chemische Fabrik GmbH）### 适应症1.十二指肠溃疡。│2.胃溃疡。│3.中、重度反流性食管炎。│4.与下述药物配伍用能够根除幽门螺杆菌感染:│(1) 克拉霉素和阿莫西林。│(2) 克拉霉素和甲硝唑。│(3) 阿莫西林和甲硝唑。（详见用药方法）以减少该微生物感染所致的十二指肠溃疡与胃溃疡的复发。提 示泮托拉唑不用于治疗病变轻微的胃肠道疾患?如神经性消化不良。在应用泮托拉唑治疗胃溃疡前?须除外胃与食道的恶性病变?以免因症状缓解而延误诊断。反流性食管炎的诊断应经内镜检查核实。### 用法用量1.本品若无医师特殊处方，应按下述方法服用，请遵守这些方法，否则可能疗效不佳。│2.对伴有幽门螺杆菌感染的十二指肠溃疡或胃溃疡须用联合疗法根除感染。泮托拉唑与抗菌药物的联合使用可采取下述任何一种方案：│(1)1片泮托拉唑肠溶片×2次/日＋1000mg阿莫西林×2次/日＋500mg克拉霉素×2次/日。│(2)1片泮托拉唑肠溶片×2次/日＋500mg甲硝唑×2次/日＋500mg克拉霉素×2次/日。│(3)1片泮托拉唑肠溶片×2次/日＋1000mg阿莫西林×2次/日＋500mg甲硝唑×2次/日。│3.在联合疗法中，有甲硝唑的方案仅在其他方案不能根除幽门螺杆菌感染的情况下方予使用。若患者无联合疗法的指征，如检查幽门螺杆菌阴性，泮托拉唑可按下述剂量单独使用，除非另有医师处方： │4.十二指肠溃疡、胃溃疡和反流性食管炎患者一般每日服用1片泮托拉唑肠溶片。个别病例，特别是在其它治疗方法无效的情况下，可将剂量加倍(即每日2片泮托拉唑肠溶片)。│5.注意：肾功能受损和老年患者每日泮托拉唑的剂量一般不应超过40mg，但有些情况例外，即为根除幽门螺杆菌感染而使用联合疗法时，老年患者在1周治疗中也使用常规剂量(40mg×2次/日)的泮托拉唑。严重肝功能受损的患者剂量应减少至隔日1片(40mg泮托拉唑肠溶片)。│6.服药方式与疗程：│(1)本品不能咀嚼或咬碎，应在早餐前1小时配水完整服用。│(",
+              "retrieval_score": 0.89393736,
+              "section": "用法用量",
+              "source_chunk_id": "c817a47e-fb48-4bdd-a4b8-ec621682c5ff::kb::1",
+              "source_type": "drug_label_kb_distillation"
+            }
+          ]
+        },
+        {
+          "dosage_form": [
+            "注射剂"
+          ],
+          "drug": {
+            "canonical_name": "泮托拉唑",
+            "class_id": "PPI"
+          },
+          "duration": {
+            "text": "说明书未给出固定疗程"
+          },
+          "evidence_quality": "label_section_structured_v0",
+          "frequency": {
+            "normalized": [
+              "qd",
+              "bid"
+            ],
+            "text": "每日1-2次"
+          },
+          "indication_tags": [
+            "upper_gi_bleeding",
+            "duodenal_ulcer",
+            "gastric_ulcer",
+            "peptic_ulcer"
+          ],
+          "indication_text": "急性上消化道出血相关胃/十二指肠溃疡等",
+          "notes": [
+            "静脉滴注15-60分钟内滴完",
+            "溶解稀释后4小时内用完"
+          ],
+          "population": {
+            "age_group": "adult",
+            "special_conditions": []
+          },
+          "regimen_id": "pantoprazole_iv_upper_gi_bleeding_adult_v1",
+          "route": "iv_drip",
+          "single_dose": {
+            "max": 80,
+            "min": 40,
+            "text": "40-80mg",
+            "unit": "mg"
+          },
+          "source": {
+            "doc_title": "PPI_说明书包_精简版_20260511/泮托拉唑.md",
+            "product_names": [
+              "注射用泮托拉唑钠"
+            ],
+            "section": "用法用量",
+            "source_type": "drug_label_kb_distillation"
+          },
+          "source_refs": [
+            {
+              "doc_id": "c817a47e-fb48-4bdd-a4b8-ec621682c5ff",
+              "doc_title": "PPI_说明书包_精简版_20260511/泮托拉唑.md",
+              "page_no": 1,
+              "paragraph_id": "sem_p1_1",
+              "quote_hash": "sha256:74d3ed8072e63f232dc9bde37e5e521de9c35d09ced73477608f868c931a8467",
+              "quote_text": "## #2 泮托拉唑肠溶片（参考规格：40mg/片 / 厂家：Byk-Gulden Lomberg Chemische Fabrik GmbH）### 适应症1.十二指肠溃疡。│2.胃溃疡。│3.中、重度反流性食管炎。│4.与下述药物配伍用能够根除幽门螺杆菌感染:│(1) 克拉霉素和阿莫西林。│(2) 克拉霉素和甲硝唑。│(3) 阿莫西林和甲硝唑。（详见用药方法）以减少该微生物感染所致的十二指肠溃疡与胃溃疡的复发。提 示泮托拉唑不用于治疗病变轻微的胃肠道疾患?如神经性消化不良。在应用泮托拉唑治疗胃溃疡前?须除外胃与食道的恶性病变?以免因症状缓解而延误诊断。反流性食管炎的诊断应经内镜检查核实。### 用法用量1.本品若无医师特殊处方，应按下述方法服用，请遵守这些方法，否则可能疗效不佳。│2.对伴有幽门螺杆菌感染的十二指肠溃疡或胃溃疡须用联合疗法根除感染。泮托拉唑与抗菌药物的联合使用可采取下述任何一种方案：│(1)1片泮托拉唑肠溶片×2次/日＋1000mg阿莫西林×2次/日＋500mg克拉霉素×2次/日。│(2)1片泮托拉唑肠溶片×2次/日＋500mg甲硝唑×2次/日＋500mg克拉霉素×2次/日。│(3)1片泮托拉唑肠溶片×2次/日＋1000mg阿莫西林×2次/日＋500mg甲硝唑×2次/日。│3.在联合疗法中，有甲硝唑的方案仅在其他方案不能根除幽门螺杆菌感染的情况下方予使用。若患者无联合疗法的指征，如检查幽门螺杆菌阴性，泮托拉唑可按下述剂量单独使用，除非另有医师处方： │4.十二指肠溃疡、胃溃疡和反流性食管炎患者一般每日服用1片泮托拉唑肠溶片。个别病例，特别是在其它治疗方法无效的情况下，可将剂量加倍(即每日2片泮托拉唑肠溶片)。│5.注意：肾功能受损和老年患者每日泮托拉唑的剂量一般不应超过40mg，但有些情况例外，即为根除幽门螺杆菌感染而使用联合疗法时，老年患者在1周治疗中也使用常规剂量(40mg×2次/日)的泮托拉唑。严重肝功能受损的患者剂量应减少至隔日1片(40mg泮托拉唑肠溶片)。│6.服药方式与疗程：│(1)本品不能咀嚼或咬碎，应在早餐前1小时配水完整服用。│(",
+              "retrieval_score": 0.878358231,
+              "section": "用法用量",
+              "source_chunk_id": "c817a47e-fb48-4bdd-a4b8-ec621682c5ff::kb::1",
+              "source_type": "drug_label_kb_distillation"
+            }
+          ]
+        },
+        {
+          "dosage_form": [
+            "肠溶片"
+          ],
+          "drug": {
+            "canonical_name": "泮托拉唑",
+            "class_id": "PPI"
+          },
+          "duration": {
+            "text": "按基础适应证疗程"
+          },
+          "evidence_quality": "label_section_structured_v0",
+          "frequency": {
+            "normalized": [
+              "qod"
+            ],
+            "text": "隔日1次"
+          },
+          "indication_tags": [
+            "duodenal_ulcer",
+            "gastric_ulcer",
+            "GERD",
+            "reflux_esophagitis"
+          ],
+          "indication_text": "严重肝功能受损患者剂量调整",
+          "notes": [
+            "肾功能受损和老年患者一般每日不超过40mg；Hp联合疗法例外"
+          ],
+          "population": {
+            "age_group": "adult",
+            "special_conditions": [
+              "severe_hepatic_impairment"
+            ]
+          },
+          "regimen_id": "pantoprazole_oral_severe_hepatic_impairment_adult_v1",
+          "route": "oral",
+          "single_dose": {
+            "max": 40,
+            "min": 40,
+            "text": "40mg",
+            "unit": "mg"
+          },
+          "source": {
+            "doc_title": "PPI_说明书包_精简版_20260511/泮托拉唑.md",
+            "product_names": [
+              "泮托拉唑肠溶片"
+            ],
+            "section": "用法用量",
+            "source_type": "drug_label_kb_distillation"
+          },
+          "source_refs": [
+            {
+              "doc_id": "c817a47e-fb48-4bdd-a4b8-ec621682c5ff",
+              "doc_title": "PPI_说明书包_精简版_20260511/泮托拉唑.md",
+              "page_no": 1,
+              "paragraph_id": "sem_p1_1",
+              "quote_hash": "sha256:74d3ed8072e63f232dc9bde37e5e521de9c35d09ced73477608f868c931a8467",
+              "quote_text": "## #2 泮托拉唑肠溶片（参考规格：40mg/片 / 厂家：Byk-Gulden Lomberg Chemische Fabrik GmbH）### 适应症1.十二指肠溃疡。│2.胃溃疡。│3.中、重度反流性食管炎。│4.与下述药物配伍用能够根除幽门螺杆菌感染:│(1) 克拉霉素和阿莫西林。│(2) 克拉霉素和甲硝唑。│(3) 阿莫西林和甲硝唑。（详见用药方法）以减少该微生物感染所致的十二指肠溃疡与胃溃疡的复发。提 示泮托拉唑不用于治疗病变轻微的胃肠道疾患?如神经性消化不良。在应用泮托拉唑治疗胃溃疡前?须除外胃与食道的恶性病变?以免因症状缓解而延误诊断。反流性食管炎的诊断应经内镜检查核实。### 用法用量1.本品若无医师特殊处方，应按下述方法服用，请遵守这些方法，否则可能疗效不佳。│2.对伴有幽门螺杆菌感染的十二指肠溃疡或胃溃疡须用联合疗法根除感染。泮托拉唑与抗菌药物的联合使用可采取下述任何一种方案：│(1)1片泮托拉唑肠溶片×2次/日＋1000mg阿莫西林×2次/日＋500mg克拉霉素×2次/日。│(2)1片泮托拉唑肠溶片×2次/日＋500mg甲硝唑×2次/日＋500mg克拉霉素×2次/日。│(3)1片泮托拉唑肠溶片×2次/日＋1000mg阿莫西林×2次/日＋500mg甲硝唑×2次/日。│3.在联合疗法中，有甲硝唑的方案仅在其他方案不能根除幽门螺杆菌感染的情况下方予使用。若患者无联合疗法的指征，如检查幽门螺杆菌阴性，泮托拉唑可按下述剂量单独使用，除非另有医师处方： │4.十二指肠溃疡、胃溃疡和反流性食管炎患者一般每日服用1片泮托拉唑肠溶片。个别病例，特别是在其它治疗方法无效的情况下，可将剂量加倍(即每日2片泮托拉唑肠溶片)。│5.注意：肾功能受损和老年患者每日泮托拉唑的剂量一般不应超过40mg，但有些情况例外，即为根除幽门螺杆菌感染而使用联合疗法时，老年患者在1周治疗中也使用常规剂量(40mg×2次/日)的泮托拉唑。严重肝功能受损的患者剂量应减少至隔日1片(40mg泮托拉唑肠溶片)。│6.服药方式与疗程：│(1)本品不能咀嚼或咬碎，应在早餐前1小时配水完整服用。│(",
+              "retrieval_score": 0.8461656,
+              "section": "用法用量",
+              "source_chunk_id": "c817a47e-fb48-4bdd-a4b8-ec621682c5ff::kb::1",
+              "source_type": "drug_label_kb_distillation"
+            }
+          ]
+        },
+        {
+          "dosage_form": [
+            "片剂",
+            "肠溶片",
+            "肠溶胶囊"
+          ],
+          "drug": {
+            "canonical_name": "雷贝拉唑",
+            "class_id": "PPI"
+          },
+          "duration": {
+            "max_days": 42,
+            "min_days": 42,
+            "text": "通常以6周为限"
+          },
+          "evidence_quality": "label_section_structured_v0",
+          "frequency": {
+            "normalized": [
+              "qd"
+            ],
+            "text": "每日1次"
+          },
+          "indication_tags": [
+            "duodenal_ulcer",
+            "peptic_ulcer"
+          ],
+          "indication_text": "十二指肠溃疡",
+          "population": {
+            "age_group": "adult",
+            "special_conditions": []
+          },
+          "regimen_id": "rabeprazole_oral_duodenal_ulcer_adult_v1",
+          "route": "oral",
+          "single_dose": {
+            "max": 20,
+            "min": 10,
+            "text": "10-20mg",
+            "unit": "mg"
+          },
+          "source": {
+            "doc_title": "PPI_说明书包_精简版_20260511/雷贝拉唑.md",
+            "product_names": [
+              "雷贝拉唑钠片",
+              "雷贝拉唑钠肠溶片",
+              "雷贝拉唑钠肠溶胶囊"
+            ],
+            "section": "用法用量",
+            "source_type": "drug_label_kb_distillation"
+          },
+          "source_refs": [
+            {
+              "doc_id": "bc341c63-f3f0-4e1a-b706-6c8460ab15e1",
+              "doc_title": "PPI_说明书包_精简版_20260511/雷贝拉唑.md",
+              "page_no": 1,
+              "paragraph_id": "sem_p1_2",
+              "quote_hash": "sha256:5317d536fc7ad128bec8590b3d009dcb971736dc20ad476da8ed899d48abe98c",
+              "quote_text": "药理作用：│(1)雷贝拉唑钠属于抑制分泌的药物，是苯并咪唑的替代品，无抗胆碱能及抗H2组胺特性，但可附着在胃壁细胞表面通过抑制H+/K+-ATP酶来抑制胃酸的分泌。此酶系统被看作是酸质子泵，故雷贝拉唑钠作为胃内的质子泵抑制剂阻滞胃酸的产生，此作用是剂量相关性的。动物试验证实雷贝拉唑钠在用药后不久即可从血浆和胃黏膜中排出。│(2)抑制胃酸分泌特性：在口服雷贝拉唑钠20mg后一小时内发挥药效，在2~4小时内血药浓度达峰值，在初次用雷贝拉唑钠23小时后可抑制基础胃酸量和由食物刺激产生的胃酸量，抑制率分别为69%和82%,且时间可长达48小时，此作用时间明显长于药代动力学中的半衰期（约1小时）。作用机制为抑制H+/K+-ATP酶。雷贝拉唑钠对胃酸分泌的抑制作用随剂量增加可轻微增强，但在三天后可达稳定水平。即使在停药后，此稳定水平也可保持2~3天。│2.毒理研究：│(1)对大鼠以5mg/kg剂量进行2年的口服毒性试验，在雌性大鼠胃部发现类癌瘤。│(2)动物实验（大鼠口服25mg/kg以上），发现甲状腺重量及血中甲状腺素增加，因此服用时要注意甲状腺功能。│(3)对血清胃泌素的影响：临床实验中，患者接受雷贝拉唑钠10mg或20mg,每日1次，疗程为24个月的治疗。血清胃泌素水平在用药2~8周内升高。通常在停药后一到两周内血清胃泌素值可恢复到治疗前的水平。### 药代动力学1.该药是经胃后在肠道内才开始被吸收的。│2.在20mg剂量组，血药浓度峰值是在用药后3.5小时达到的。在10mg～40mg剂量范围内，血药浓度峰值和曲线下面积与剂量呈线性关系。口服20mg剂量组的绝对生物利用度约为52%。重复用药后生物利用度不升高。│3.健康受试者的药物半衰期约为1小时（在0.7～1.5范围内），体内药物清除率为283±98ml/min。在慢性肝病患者体内，血药浓度的曲线下面积提高2～3倍。雷贝拉唑钠的血浆蛋白结合率约为97%，主要的代谢产物为硫醚（M1）和羧酸（M6）。次要代谢物还有砜（M2）乙基硫醚（M4）和硫醚氨酸（M5）。只有乙基代谢物（M3）具有少量抑制分泌的活性，但不存在于血浆中。该药",
+              "retrieval_score": 0.7721755425000001,
+              "section": "用法用量",
+              "source_chunk_id": "bc341c63-f3f0-4e1a-b706-6c8460ab15e1::kb::2",
+              "source_type": "drug_label_kb_distillation"
+            }
+          ]
+        },
+        {
+          "dosage_form": [
+            "片剂",
+            "肠溶片",
+            "肠溶胶囊"
+          ],
+          "drug": {
+            "canonical_name": "雷贝拉唑",
+            "class_id": "PPI"
+          },
+          "duration": {
+            "max_days": 56,
+            "min_days": 56,
+            "text": "通常以8周为限"
+          },
+          "evidence_quality": "label_section_structured_v0",
+          "frequency": {
+            "normalized": [
+              "qd"
+            ],
+            "text": "每日1次"
+          },
+          "indication_tags": [
+            "gastric_ulcer",
+            "anastomotic_ulcer",
+            "GERD",
+            "reflux_esophagitis"
+          ],
+          "indication_text": "胃溃疡/吻合口溃疡/反流性食管炎",
+          "population": {
+            "age_group": "adult",
+            "special_conditions": []
+          },
+          "regimen_id": "rabeprazole_oral_gastric_reflux_anastomotic_adult_v1",
+          "route": "oral",
+          "single_dose": {
+            "max": 20,
+            "min": 10,
+            "text": "10-20mg",
+            "unit": "mg"
+          },
+          "source": {
+            "doc_title": "PPI_说明书包_精简版_20260511/雷贝拉唑.md",
+            "product_names": [
+              "雷贝拉唑钠片",
+              "雷贝拉唑钠肠溶片",
+              "雷贝拉唑钠肠溶胶囊"
+            ],
+            "section": "用法用量",
+            "source_type": "drug_label_kb_distillation"
+          },
+          "source_refs": [
+            {
+              "doc_id": "bc341c63-f3f0-4e1a-b706-6c8460ab15e1",
+              "doc_title": "PPI_说明书包_精简版_20260511/雷贝拉唑.md",
+              "page_no": 1,
+              "paragraph_id": "sem_p1_0",
+              "quote_hash": "sha256:51491a32c9ae7e84881945ad78f47f683ff02617dcff5ea6dccabf529f76bd9c",
+              "quote_text": "# 雷贝拉唑共 3 个通用名（每个通用名取最完整的一份说明书）## #1 雷贝拉唑钠片（参考规格：20毫克/片 / 厂家：Eisai Co.,Ltd Misato Plant）### 适应症适用于胃溃疡、十二指肠溃疡、吻合口溃疡、反流性食管炎、胃泌素瘤(卓-艾综合征)。### 用法用量1.口服给药：胶囊每次20mg，每天1～2次，单用或合用抗生素。│2.一般情况下，胃溃疡、吻合口溃疡、反流性食管炎的疗程以8周为限，十二指肠溃疡的疗程以6周为限。### 禁忌1.有药物过敏史者。│2.肝硬化患者。│3.高龄患者。│4.孕妇。### 注意事项1.应在排除恶性肿瘤前提下给药。│2.根据病情将用量控制在治疗所需的最低限度内。│3.不宜于维持治疗。### 不良反应1.血液系统：可引起红细胞、淋巴细胞减少、白细胞减少或增多、嗜酸粒细胞、中性粒细胞增多。如出现此类异常状况时，应停药并采取适当措施。│2.消化系统：可引起便秘、腹泻、腹胀感、恶心、下腹部痛、消化不良及肝脏酶学指标(如氨基转移酶、碱性磷酸酶等)升高。│3.心血管系统：可有心悸。│4.精神神经系统：可有头痛、眩晕、困倦、四肢乏力、感觉迟钝、握力低下、口齿不清、步态蹒跚等。国外有导致既往有肝性脑病的肝硬化患者精神错乱、识辨力丧失和嗜睡的个案报道。│5.致癌性：在给大鼠按5mg/kg以上用量，连续2年口服给药的毒性试验中，观察到雌鼠中胃部发生类癌病变。│6.其他：可有皮疹、荨麻疹、瘙痒感、水肿、总胆固醇及尿素氮升高、蛋白尿等。如出现此类异常状况时，应停药并采取适当措施。### 药物相互作用1.由于本药可升高胃内pH值，与地高辛合用时，可促进地高辛的吸收并导致其血中浓度升高，故合用时应监测地高辛的浓度。│2.据报道，本药与含氢氧化铝、氢氧化镁的制酸剂同时服用，或在服制酸剂1h后再用时，本药的平均血浆浓度和药时曲线下面积分别下降8%和6%。│3.酮康唑不影响本药代谢，但本药可降低酮康唑的Cmax故在应用酮康唑时，应停用本药。│4.对健康志愿者的研究中，尚未发现本药和地西泮、茶碱、华法林、苯妥英钠之间的相互作用。### 孕妇及哺乳期妇女",
+              "retrieval_score": 0.797133634,
+              "section": "用法用量",
+              "source_chunk_id": "bc341c63-f3f0-4e1a-b706-6c8460ab15e1::kb::0",
+              "source_type": "drug_label_kb_distillation"
+            }
+          ]
+        },
+        {
+          "dosage_form": [
+            "片剂",
+            "肠溶片",
+            "肠溶胶囊"
+          ],
+          "drug": {
+            "canonical_name": "雷贝拉唑",
+            "class_id": "PPI"
+          },
+          "duration": {
+            "text": "说明书未给出固定疗程"
+          },
+          "evidence_quality": "label_section_structured_v0",
+          "frequency": {
+            "normalized": [
+              "qd",
+              "bid"
+            ],
+            "text": "每日1次，必要时1-2次"
+          },
+          "indication_tags": [
+            "pathologic_hypersecretion"
+          ],
+          "indication_text": "卓-艾综合征/胃泌素瘤",
+          "population": {
+            "age_group": "adult",
+            "special_conditions": []
+          },
+          "regimen_id": "rabeprazole_oral_zollinger_adult_v1",
+          "route": "oral",
+          "single_dose": {
+            "max": 20,
+            "min": 10,
+            "text": "10-20mg；部分说明书为20mg每日1-2次",
+            "unit": "mg"
+          },
+          "source": {
+            "doc_title": "PPI_说明书包_精简版_20260511/雷贝拉唑.md",
+            "product_names": [
+              "雷贝拉唑钠片",
+              "雷贝拉唑钠肠溶片",
+              "雷贝拉唑钠肠溶胶囊"
+            ],
+            "section": "用法用量",
+            "source_type": "drug_label_kb_distillation"
+          },
+          "source_refs": [
+            {
+              "doc_id": "bc341c63-f3f0-4e1a-b706-6c8460ab15e1",
+              "doc_title": "PPI_说明书包_精简版_20260511/雷贝拉唑.md",
+              "page_no": 1,
+              "paragraph_id": "sem_p1_2",
+              "quote_hash": "sha256:5317d536fc7ad128bec8590b3d009dcb971736dc20ad476da8ed899d48abe98c",
+              "quote_text": "药理作用：│(1)雷贝拉唑钠属于抑制分泌的药物，是苯并咪唑的替代品，无抗胆碱能及抗H2组胺特性，但可附着在胃壁细胞表面通过抑制H+/K+-ATP酶来抑制胃酸的分泌。此酶系统被看作是酸质子泵，故雷贝拉唑钠作为胃内的质子泵抑制剂阻滞胃酸的产生，此作用是剂量相关性的。动物试验证实雷贝拉唑钠在用药后不久即可从血浆和胃黏膜中排出。│(2)抑制胃酸分泌特性：在口服雷贝拉唑钠20mg后一小时内发挥药效，在2~4小时内血药浓度达峰值，在初次用雷贝拉唑钠23小时后可抑制基础胃酸量和由食物刺激产生的胃酸量，抑制率分别为69%和82%,且时间可长达48小时，此作用时间明显长于药代动力学中的半衰期（约1小时）。作用机制为抑制H+/K+-ATP酶。雷贝拉唑钠对胃酸分泌的抑制作用随剂量增加可轻微增强，但在三天后可达稳定水平。即使在停药后，此稳定水平也可保持2~3天。│2.毒理研究：│(1)对大鼠以5mg/kg剂量进行2年的口服毒性试验，在雌性大鼠胃部发现类癌瘤。│(2)动物实验（大鼠口服25mg/kg以上），发现甲状腺重量及血中甲状腺素增加，因此服用时要注意甲状腺功能。│(3)对血清胃泌素的影响：临床实验中，患者接受雷贝拉唑钠10mg或20mg,每日1次，疗程为24个月的治疗。血清胃泌素水平在用药2~8周内升高。通常在停药后一到两周内血清胃泌素值可恢复到治疗前的水平。### 药代动力学1.该药是经胃后在肠道内才开始被吸收的。│2.在20mg剂量组，血药浓度峰值是在用药后3.5小时达到的。在10mg～40mg剂量范围内，血药浓度峰值和曲线下面积与剂量呈线性关系。口服20mg剂量组的绝对生物利用度约为52%。重复用药后生物利用度不升高。│3.健康受试者的药物半衰期约为1小时（在0.7～1.5范围内），体内药物清除率为283±98ml/min。在慢性肝病患者体内，血药浓度的曲线下面积提高2～3倍。雷贝拉唑钠的血浆蛋白结合率约为97%，主要的代谢产物为硫醚（M1）和羧酸（M6）。次要代谢物还有砜（M2）乙基硫醚（M4）和硫醚氨酸（M5）。只有乙基代谢物（M3）具有少量抑制分泌的活性，但不存在于血浆中。该药",
+              "retrieval_score": 0.80454894,
+              "section": "用法用量",
+              "source_chunk_id": "bc341c63-f3f0-4e1a-b706-6c8460ab15e1::kb::2",
+              "source_type": "drug_label_kb_distillation"
+            }
+          ]
+        },
+        {
+          "dosage_form": [
+            "肠溶片"
+          ],
+          "drug": {
+            "canonical_name": "艾普拉唑",
+            "class_id": "PPI"
+          },
+          "duration": {
+            "max_days": 28,
+            "min_days": 28,
+            "text": "4周，或遵医嘱"
+          },
+          "evidence_quality": "label_section_structured_v0",
+          "frequency": {
+            "normalized": [
+              "qd"
+            ],
+            "text": "每日晨起空腹1次"
+          },
+          "indication_tags": [
+            "duodenal_ulcer",
+            "peptic_ulcer"
+          ],
+          "indication_text": "成人十二指肠溃疡",
+          "population": {
+            "age_group": "adult",
+            "special_conditions": []
+          },
+          "regimen_id": "ilaprazole_oral_duodenal_ulcer_adult_v1",
+          "route": "oral",
+          "single_dose": {
+            "max": 10,
+            "min": 10,
+            "text": "10mg",
+            "unit": "mg"
+          },
+          "source": {
+            "doc_title": "PPI_说明书包_精简版_20260511/艾普拉唑.md",
+            "product_names": [
+              "艾普拉唑肠溶片"
+            ],
+            "section": "用法用量",
+            "source_type": "drug_label_kb_distillation"
+          },
+          "source_refs": [
+            {
+              "doc_id": "f2941a8f-3a7e-48e2-acb6-a2eac57b902e",
+              "doc_title": "PPI_说明书包_精简版_20260511/艾普拉唑.md",
+              "page_no": 1,
+              "paragraph_id": "p1_1_1",
+              "quote_hash": "sha256:cf09dfa7be8a2c019d1b680e7ddf0900841971cd799108548a55cc5c0179157b",
+              "quote_text": "# 艾普拉唑 共 1 个通用名（每个通用名取最完整的一份说明书） ## #1 艾普拉唑肠溶片（参考规格：5mg*6片 / 厂家：丽珠集团丽珠制药厂） ### 适应症",
+              "retrieval_score": 0.574322715,
+              "section": "用法用量",
+              "source_chunk_id": "f2941a8f-3a7e-48e2-acb6-a2eac57b902e::kb::0",
+              "source_type": "drug_label_kb_distillation"
+            }
+          ]
+        }
+      ],
+      "known_limits": [
+        "Regimens are distilled from the bound simplified label markdown snapshot and remain pharmacist-review V0 assets.",
+        "The bound 伏诺拉生.md and 艾司奥美拉唑.md snapshots contain no label entries, so no executable regimen is created for 伏诺拉生 and 艾司奥美拉唑 coverage relies on 埃索美拉唑.md alias normalization.",
+        "Regimens do not yet encode all manufacturer-specific details, infusion preparation constraints, renal/hepatic exceptions, pediatric dosing, or full Hp combination-drug dose validation.",
+        "When the current table lacks a duration column, runtime does not treat missing duration as an automatic issue in this V0 asset."
+      ],
+      "schema_version": "clinical-dose-regimens/v1",
+      "source": "distilled_from_bound_ppi_label_kb_2026_05_20",
+      "source_skill_id": "59cbeef4-3b3a-431c-a314-eb18b4ef4d16"
     },
     "dose_table": {
-      "coverage_status": "pilot_screening",
+      "coverage_status": "kb_distilled_pilot",
       "entries": [
         {
           "allowed_frequencies": [
@@ -66,8 +2136,151 @@
             "iv_drip"
           ],
           "dose_unit": "mg",
+          "entry_id": "ppi_omeprazole_single_dose_kb_v0",
+          "match": {
+            "canonical_names": [
+              "奥美拉唑"
+            ],
+            "drug_class": "PPI"
+          },
+          "single_dose_max": 80,
+          "single_dose_min": 10,
+          "source": "kb_distilled_label_screening"
+        },
+        {
+          "allowed_frequencies": [
+            "qd",
+            "bid",
+            "q12h",
+            "prn"
+          ],
+          "allowed_routes": [
+            "oral",
+            "iv",
+            "iv_drip"
+          ],
+          "dose_unit": "mg",
+          "entry_id": "ppi_esomeprazole_single_dose_kb_v0",
+          "match": {
+            "canonical_names": [
+              "艾司奥美拉唑"
+            ],
+            "drug_class": "PPI"
+          },
+          "single_dose_max": 80,
+          "single_dose_min": 20,
+          "source": "kb_distilled_label_screening"
+        },
+        {
+          "allowed_frequencies": [
+            "qd",
+            "bid",
+            "q12h",
+            "prn"
+          ],
+          "allowed_routes": [
+            "oral",
+            "iv",
+            "iv_drip"
+          ],
+          "dose_unit": "mg",
+          "entry_id": "ppi_pantoprazole_single_dose_kb_v0",
+          "match": {
+            "canonical_names": [
+              "泮托拉唑"
+            ],
+            "drug_class": "PPI"
+          },
+          "single_dose_max": 80,
+          "single_dose_min": 20,
+          "source": "kb_distilled_label_screening"
+        },
+        {
+          "allowed_frequencies": [
+            "qd",
+            "bid",
+            "prn"
+          ],
+          "allowed_routes": [
+            "oral",
+            "iv",
+            "iv_drip"
+          ],
+          "dose_unit": "mg",
+          "entry_id": "ppi_rabeprazole_single_dose_kb_v0",
+          "match": {
+            "canonical_names": [
+              "雷贝拉唑"
+            ],
+            "drug_class": "PPI"
+          },
+          "single_dose_max": 20,
+          "single_dose_min": 10,
+          "source": "kb_distilled_label_screening"
+        },
+        {
+          "allowed_frequencies": [
+            "qd",
+            "bid",
+            "prn"
+          ],
+          "allowed_routes": [
+            "oral",
+            "iv",
+            "iv_drip"
+          ],
+          "dose_unit": "mg",
+          "entry_id": "ppi_lansoprazole_single_dose_kb_v0",
+          "match": {
+            "canonical_names": [
+              "兰索拉唑"
+            ],
+            "drug_class": "PPI"
+          },
+          "single_dose_max": 30,
+          "single_dose_min": 15,
+          "source": "kb_distilled_label_screening"
+        },
+        {
+          "allowed_frequencies": [
+            "qd",
+            "bid",
+            "prn"
+          ],
+          "allowed_routes": [
+            "oral",
+            "iv",
+            "iv_drip"
+          ],
+          "dose_unit": "mg",
+          "entry_id": "ppi_ilaprazole_single_dose_kb_v0",
+          "match": {
+            "canonical_names": [
+              "艾普拉唑"
+            ],
+            "drug_class": "PPI"
+          },
+          "single_dose_max": 10,
+          "single_dose_min": 5,
+          "source": "kb_distilled_label_screening"
+        },
+        {
+          "allowed_frequencies": [
+            "qd",
+            "qn",
+            "bid",
+            "tid",
+            "q12h",
+            "prn"
+          ],
+          "allowed_routes": [
+            "oral",
+            "iv",
+            "iv_drip"
+          ],
+          "dose_unit": "mg",
           "entry_id": "ppi_class_single_dose_pilot_v1",
-          "known_limits": "Pilot screening range for obvious outliers only; supported release requires curated drug-specific dose entries.",
+          "known_limits": "Fallback class-level screening range for aliases not covered by a drug-specific entry.",
           "match": {
             "drug_class": "PPI"
           },
@@ -76,7 +2289,7 @@
           "source": "pilot_screening_limit"
         }
       ],
-      "known_limits": "Pilot screening range for obvious outliers and missing dose fields only; not a supported drug-label dose table.",
+      "known_limits": "Regimen-specific screening should use dose_regimens first; this dose_table remains a coarse fallback for obvious outliers and aliases without matched indication-specific regimens.",
       "schema_version": "clinical-dose-table/v1"
     },
     "drug_classes": {
@@ -86,21 +2299,52 @@
             "法莫替丁",
             "famotidine",
             "雷尼替丁",
-            "ranitidine"
+            "ranitidine",
+            "西咪替丁",
+            "cimetidine",
+            "尼扎替丁",
+            "nizatidine"
           ],
           "display_name": "H2 receptor antagonist"
+        },
+        "NSAID": {
+          "aliases": [
+            "NSAID",
+            "NSAIDs",
+            "非甾体抗炎药",
+            "非甾体类抗炎药",
+            "布洛芬",
+            "ibuprofen",
+            "双氯芬酸",
+            "diclofenac",
+            "塞来昔布",
+            "celecoxib",
+            "洛索洛芬",
+            "loxoprofen",
+            "吲哚美辛",
+            "indomethacin",
+            "萘普生",
+            "naproxen",
+            "美洛昔康",
+            "meloxicam"
+          ],
+          "display_name": "Non-steroidal anti-inflammatory drug"
         },
         "P-CAB": {
           "canonical_aliases": {
             "tegoprazan": "替戈拉生",
             "vonoprazan": "伏诺拉生",
             "伏诺拉生": "伏诺拉生",
+            "富马酸伏诺拉生": "伏诺拉生",
+            "富马酸伏诺拉生片": "伏诺拉生",
             "替戈拉生": "替戈拉生"
           },
           "display_name": "Potassium-competitive acid blocker"
         },
         "PPI": {
           "canonical_aliases": {
+            "Losec": "奥美拉唑",
+            "Nexium": "艾司奥美拉唑",
             "esomeprazole": "艾司奥美拉唑",
             "ilaprazole": "艾普拉唑",
             "lansoprazole": "兰索拉唑",
@@ -108,50 +2352,1297 @@
             "pantoprazole": "泮托拉唑",
             "rabeprazole": "雷贝拉唑",
             "兰索拉唑": "兰索拉唑",
+            "兰索拉唑口崩片": "兰索拉唑",
+            "兰索拉唑肠溶片": "兰索拉唑",
+            "兰索拉唑肠溶胶囊": "兰索拉唑",
             "埃索美拉唑": "艾司奥美拉唑",
+            "埃索美拉唑镁": "艾司奥美拉唑",
+            "壹丽安": "艾普拉唑",
+            "奥维加": "兰索拉唑",
             "奥美拉唑": "奥美拉唑",
+            "奥美拉唑肠溶片": "奥美拉唑",
+            "奥美拉唑肠溶胶囊": "奥美拉唑",
+            "奥美拉唑钠": "奥美拉唑",
+            "奥美拉唑镁": "奥美拉唑",
+            "奥美拉唑镁肠溶片": "奥美拉唑",
+            "波利特": "雷贝拉唑",
+            "注射用兰索拉唑": "兰索拉唑",
+            "注射用奥美拉唑钠": "奥美拉唑",
+            "注射用泮托拉唑钠": "泮托拉唑",
+            "注射用艾司奥美拉唑钠": "艾司奥美拉唑",
+            "注射用艾普拉唑钠": "艾普拉唑",
+            "注射用雷贝拉唑钠": "雷贝拉唑",
             "泮托拉唑": "泮托拉唑",
+            "泮托拉唑钠": "泮托拉唑",
+            "泮托拉唑钠肠溶片": "泮托拉唑",
+            "洛赛克": "奥美拉唑",
+            "洛赛克MUPS": "奥美拉唑",
+            "潘妥洛克": "泮托拉唑",
+            "耐信": "艾司奥美拉唑",
             "艾司奥美拉唑": "艾司奥美拉唑",
+            "艾司奥美拉唑镁": "艾司奥美拉唑",
+            "艾司奥美拉唑镁肠溶片": "艾司奥美拉唑",
             "艾普拉唑": "艾普拉唑",
-            "雷贝拉唑": "雷贝拉唑"
+            "艾普拉唑肠溶片": "艾普拉唑",
+            "艾普拉唑钠": "艾普拉唑",
+            "达克普隆": "兰索拉唑",
+            "雷贝拉唑": "雷贝拉唑",
+            "雷贝拉唑钠": "雷贝拉唑",
+            "雷贝拉唑钠肠溶片": "雷贝拉唑"
           },
           "display_name": "Proton pump inhibitor"
+        },
+        "antibiotic_hp": {
+          "aliases": [
+            "阿莫西林",
+            "amoxicillin",
+            "克拉霉素",
+            "clarithromycin",
+            "甲硝唑",
+            "metronidazole",
+            "替硝唑",
+            "tinidazole",
+            "四环素",
+            "tetracycline",
+            "呋喃唑酮",
+            "furazolidone",
+            "左氧氟沙星",
+            "levofloxacin"
+          ],
+          "display_name": "H. pylori eradication antibiotic"
+        },
+        "anticoagulant": {
+          "aliases": [
+            "华法林",
+            "华法林钠",
+            "华法林钠片",
+            "warfarin",
+            "利伐沙班",
+            "rivaroxaban",
+            "阿哌沙班",
+            "apixaban",
+            "达比加群",
+            "达比加群酯",
+            "dabigatran",
+            "艾多沙班",
+            "edoxaban",
+            "肝素",
+            "heparin",
+            "低分子肝素",
+            "依诺肝素",
+            "enoxaparin",
+            "那屈肝素",
+            "nadroparin"
+          ],
+          "display_name": "Anticoagulant"
         },
         "antiplatelet": {
           "aliases": [
             "氯吡格雷",
+            "硫酸氢氯吡格雷",
+            "硫酸氢氯吡格雷片",
             "clopidogrel",
             "阿司匹林",
             "aspirin",
             "替格瑞洛",
-            "ticagrelor"
+            "ticagrelor",
+            "普拉格雷",
+            "prasugrel",
+            "西洛他唑",
+            "cilostazol",
+            "双嘧达莫",
+            "dipyridamole"
           ],
           "display_name": "Antiplatelet"
+        },
+        "bismuth": {
+          "aliases": [
+            "铋剂",
+            "枸橼酸铋钾",
+            "胶体果胶铋",
+            "bismuth"
+          ],
+          "display_name": "Bismuth preparation"
+        },
+        "glucocorticoid": {
+          "aliases": [
+            "糖皮质激素",
+            "激素",
+            "泼尼松",
+            "prednisone",
+            "甲泼尼龙",
+            "methylprednisolone",
+            "地塞米松",
+            "dexamethasone",
+            "氢化可的松",
+            "hydrocortisone"
+          ],
+          "display_name": "Glucocorticoid"
         },
         "interaction_watchlist": {
           "aliases": [
             "华法林",
+            "华法林钠",
+            "华法林钠片",
             "warfarin",
             "地高辛",
-            "digoxin"
+            "地高辛片",
+            "地高辛口服溶液",
+            "地高辛注射液",
+            "digoxin",
+            "苯妥英",
+            "苯妥英钠",
+            "phenytoin",
+            "地西泮",
+            "diazepam",
+            "酮康唑",
+            "ketoconazole",
+            "伊曲康唑",
+            "itraconazole",
+            "奈非那韦",
+            "nelfinavir",
+            "阿扎那韦",
+            "atazanavir",
+            "甲氨蝶呤",
+            "methotrexate",
+            "西酞普兰",
+            "citalopram",
+            "丙米嗪",
+            "imipramine"
           ],
           "display_name": "PPI interaction watchlist"
         }
       },
       "schema_version": "clinical-drug-classes/v1"
     },
+    "drug_master": {
+      "code_fields": {
+        "approval_number": "not_available_in_bound_kb",
+        "atc": "not_available_in_bound_kb",
+        "hospital_drug_code": "requires_hospital_master",
+        "medical_insurance_code": "not_available_in_bound_kb"
+      },
+      "coverage_status": "kb_distilled_partial",
+      "entries": [
+        {
+          "aliases": [
+            "奥美拉唑",
+            "奥美拉唑钠",
+            "注射用奥美拉唑钠",
+            "奥美拉唑镁",
+            "奥美拉唑镁肠溶片",
+            "奥美拉唑肠溶胶囊",
+            "奥美拉唑肠溶片",
+            "奥美拉唑肠溶微丸",
+            "omeprazole"
+          ],
+          "brand_names": [
+            "洛赛克",
+            "洛赛克MUPS",
+            "Losec"
+          ],
+          "canonical_name": "奥美拉唑",
+          "class_id": "PPI",
+          "entry_id": "ppi_omeprazole_kb_v0",
+          "forms": [
+            "肠溶片",
+            "肠溶胶囊",
+            "肠溶微丸",
+            "注射剂"
+          ],
+          "generic_name": "奥美拉唑",
+          "source_docs": [
+            "PPI_说明书包_精简版_20260511/奥美拉唑.md"
+          ],
+          "spec_examples": [
+            "10mg",
+            "20mg",
+            "40mg"
+          ]
+        },
+        {
+          "aliases": [
+            "艾司奥美拉唑",
+            "埃索美拉唑",
+            "艾司奥美拉唑镁",
+            "埃索美拉唑镁",
+            "艾司奥美拉唑镁肠溶片",
+            "注射用艾司奥美拉唑钠",
+            "esomeprazole"
+          ],
+          "brand_names": [
+            "耐信",
+            "Nexium"
+          ],
+          "canonical_name": "艾司奥美拉唑",
+          "class_id": "PPI",
+          "entry_id": "ppi_esomeprazole_kb_v0",
+          "forms": [
+            "肠溶片",
+            "注射剂"
+          ],
+          "generic_name": "艾司奥美拉唑",
+          "source_docs": [
+            "PPI_说明书包_精简版_20260511/艾司奥美拉唑.md",
+            "PPI_说明书包_精简版_20260511/埃索美拉唑.md"
+          ],
+          "spec_examples": [
+            "20mg",
+            "40mg"
+          ]
+        },
+        {
+          "aliases": [
+            "泮托拉唑",
+            "泮托拉唑钠",
+            "泮托拉唑钠肠溶片",
+            "注射用泮托拉唑钠",
+            "pantoprazole"
+          ],
+          "brand_names": [
+            "潘妥洛克"
+          ],
+          "canonical_name": "泮托拉唑",
+          "class_id": "PPI",
+          "entry_id": "ppi_pantoprazole_kb_v0",
+          "forms": [
+            "肠溶片",
+            "注射剂"
+          ],
+          "generic_name": "泮托拉唑",
+          "source_docs": [
+            "PPI_说明书包_精简版_20260511/泮托拉唑.md"
+          ],
+          "spec_examples": [
+            "20mg",
+            "40mg"
+          ]
+        },
+        {
+          "aliases": [
+            "雷贝拉唑",
+            "雷贝拉唑钠",
+            "雷贝拉唑钠肠溶片",
+            "注射用雷贝拉唑钠",
+            "rabeprazole"
+          ],
+          "brand_names": [
+            "波利特"
+          ],
+          "canonical_name": "雷贝拉唑",
+          "class_id": "PPI",
+          "entry_id": "ppi_rabeprazole_kb_v0",
+          "forms": [
+            "肠溶片",
+            "注射剂"
+          ],
+          "generic_name": "雷贝拉唑",
+          "source_docs": [
+            "PPI_说明书包_精简版_20260511/雷贝拉唑.md"
+          ],
+          "spec_examples": [
+            "10mg",
+            "20mg"
+          ]
+        },
+        {
+          "aliases": [
+            "兰索拉唑",
+            "兰索拉唑肠溶片",
+            "兰索拉唑肠溶胶囊",
+            "兰索拉唑口崩片",
+            "注射用兰索拉唑",
+            "lansoprazole"
+          ],
+          "brand_names": [
+            "达克普隆",
+            "奥维加"
+          ],
+          "canonical_name": "兰索拉唑",
+          "class_id": "PPI",
+          "entry_id": "ppi_lansoprazole_kb_v0",
+          "forms": [
+            "肠溶片",
+            "肠溶胶囊",
+            "口崩片",
+            "注射剂"
+          ],
+          "generic_name": "兰索拉唑",
+          "source_docs": [
+            "PPI_说明书包_精简版_20260511/兰索拉唑.md"
+          ],
+          "spec_examples": [
+            "15mg",
+            "30mg"
+          ]
+        },
+        {
+          "aliases": [
+            "艾普拉唑",
+            "艾普拉唑肠溶片",
+            "艾普拉唑钠",
+            "注射用艾普拉唑钠",
+            "ilaprazole"
+          ],
+          "brand_names": [
+            "壹丽安"
+          ],
+          "canonical_name": "艾普拉唑",
+          "class_id": "PPI",
+          "entry_id": "ppi_ilaprazole_kb_v0",
+          "forms": [
+            "肠溶片",
+            "注射剂"
+          ],
+          "generic_name": "艾普拉唑",
+          "source_docs": [
+            "PPI_说明书包_精简版_20260511/艾普拉唑.md"
+          ],
+          "spec_examples": [
+            "5mg",
+            "10mg"
+          ]
+        },
+        {
+          "aliases": [
+            "伏诺拉生",
+            "富马酸伏诺拉生",
+            "富马酸伏诺拉生片",
+            "vonoprazan"
+          ],
+          "brand_names": [],
+          "canonical_name": "伏诺拉生",
+          "class_id": "P-CAB",
+          "coverage_note": "No brand alias was found in the bound KB snapshot.",
+          "entry_id": "pcab_vonoprazan_kb_v0",
+          "forms": [
+            "片剂"
+          ],
+          "generic_name": "伏诺拉生",
+          "source_docs": [
+            "PPI_说明书包_精简版_20260511/伏诺拉生.md"
+          ],
+          "spec_examples": [
+            "10mg",
+            "20mg"
+          ]
+        },
+        {
+          "aliases": [
+            "氯吡格雷",
+            "硫酸氢氯吡格雷",
+            "硫酸氢氯吡格雷片",
+            "clopidogrel"
+          ],
+          "brand_names": [],
+          "canonical_name": "氯吡格雷",
+          "class_id": "antiplatelet",
+          "class_ids": [
+            "antiplatelet"
+          ],
+          "entry_id": "antiplatelet_clopidogrel_kb_v0",
+          "forms": [
+            "片剂"
+          ],
+          "generic_name": "氯吡格雷",
+          "source_docs": [
+            "PPI_说明书包_精简版_20260511/氯吡格雷.md"
+          ],
+          "spec_examples": [
+            "75mg"
+          ]
+        },
+        {
+          "aliases": [
+            "华法林",
+            "华法林钠",
+            "华法林钠片",
+            "warfarin"
+          ],
+          "brand_names": [],
+          "canonical_name": "华法林",
+          "class_id": "interaction_watchlist",
+          "entry_id": "interaction_warfarin_kb_v0",
+          "forms": [
+            "片剂"
+          ],
+          "generic_name": "华法林",
+          "source_docs": [
+            "PPI_说明书包_精简版_20260511/华法林.md"
+          ],
+          "spec_examples": [
+            "2.5mg",
+            "3mg"
+          ]
+        },
+        {
+          "aliases": [
+            "地高辛",
+            "地高辛片",
+            "地高辛口服溶液",
+            "地高辛注射液",
+            "digoxin"
+          ],
+          "brand_names": [],
+          "canonical_name": "地高辛",
+          "class_id": "interaction_watchlist",
+          "entry_id": "interaction_digoxin_kb_v0",
+          "forms": [
+            "片剂",
+            "口服溶液",
+            "注射剂"
+          ],
+          "generic_name": "地高辛",
+          "source_docs": [
+            "PPI_说明书包_精简版_20260511/地高辛.md"
+          ],
+          "spec_examples": [
+            "0.25mg"
+          ]
+        },
+        {
+          "aliases": [
+            "法莫替丁",
+            "famotidine"
+          ],
+          "brand_names": [],
+          "canonical_name": "法莫替丁",
+          "class_id": "H2RA",
+          "entry_id": "h2ra_famotidine_kb_v0",
+          "forms": [
+            "片剂",
+            "注射剂"
+          ],
+          "generic_name": "法莫替丁",
+          "source_docs": [
+            "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf"
+          ],
+          "spec_examples": []
+        },
+        {
+          "aliases": [
+            "雷尼替丁",
+            "ranitidine"
+          ],
+          "brand_names": [],
+          "canonical_name": "雷尼替丁",
+          "class_id": "H2RA",
+          "entry_id": "h2ra_ranitidine_kb_v0",
+          "forms": [
+            "片剂",
+            "注射剂"
+          ],
+          "generic_name": "雷尼替丁",
+          "source_docs": [
+            "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf"
+          ],
+          "spec_examples": []
+        },
+        {
+          "aliases": [
+            "阿司匹林",
+            "阿司匹林肠溶片",
+            "拜阿司匹灵",
+            "aspirin"
+          ],
+          "brand_names": [],
+          "canonical_name": "阿司匹林",
+          "class_id": "antiplatelet",
+          "class_ids": [
+            "antiplatelet"
+          ],
+          "entry_id": "antiplatelet_aspirin_kb_v0",
+          "forms": [
+            "肠溶片",
+            "片剂"
+          ],
+          "generic_name": "阿司匹林",
+          "source_docs": [
+            "PPI 表格批量点评 KB distilled medication master v0"
+          ],
+          "spec_examples": [
+            "25mg",
+            "100mg"
+          ]
+        },
+        {
+          "aliases": [
+            "替格瑞洛",
+            "替格瑞洛片",
+            "ticagrelor"
+          ],
+          "brand_names": [],
+          "canonical_name": "替格瑞洛",
+          "class_id": "antiplatelet",
+          "class_ids": [
+            "antiplatelet"
+          ],
+          "entry_id": "antiplatelet_ticagrelor_kb_v0",
+          "forms": [
+            "片剂"
+          ],
+          "generic_name": "替格瑞洛",
+          "source_docs": [
+            "PPI 表格批量点评 KB distilled medication master v0"
+          ],
+          "spec_examples": [
+            "90mg"
+          ]
+        },
+        {
+          "aliases": [
+            "利伐沙班",
+            "利伐沙班片",
+            "rivaroxaban"
+          ],
+          "brand_names": [],
+          "canonical_name": "利伐沙班",
+          "class_id": "anticoagulant",
+          "class_ids": [
+            "anticoagulant"
+          ],
+          "entry_id": "anticoagulant_rivaroxaban_kb_v0",
+          "forms": [
+            "片剂"
+          ],
+          "generic_name": "利伐沙班",
+          "source_docs": [
+            "PPI 表格批量点评 KB distilled medication master v0"
+          ],
+          "spec_examples": [
+            "10mg",
+            "15mg",
+            "20mg"
+          ]
+        },
+        {
+          "aliases": [
+            "阿哌沙班",
+            "阿哌沙班片",
+            "apixaban"
+          ],
+          "brand_names": [],
+          "canonical_name": "阿哌沙班",
+          "class_id": "anticoagulant",
+          "class_ids": [
+            "anticoagulant"
+          ],
+          "entry_id": "anticoagulant_apixaban_kb_v0",
+          "forms": [
+            "片剂"
+          ],
+          "generic_name": "阿哌沙班",
+          "source_docs": [
+            "PPI 表格批量点评 KB distilled medication master v0"
+          ],
+          "spec_examples": [
+            "2.5mg",
+            "5mg"
+          ]
+        },
+        {
+          "aliases": [
+            "达比加群",
+            "达比加群酯",
+            "达比加群酯胶囊",
+            "dabigatran"
+          ],
+          "brand_names": [],
+          "canonical_name": "达比加群",
+          "class_id": "anticoagulant",
+          "class_ids": [
+            "anticoagulant"
+          ],
+          "entry_id": "anticoagulant_dabigatran_kb_v0",
+          "forms": [
+            "胶囊"
+          ],
+          "generic_name": "达比加群",
+          "source_docs": [
+            "PPI 表格批量点评 KB distilled medication master v0"
+          ],
+          "spec_examples": [
+            "110mg",
+            "150mg"
+          ]
+        },
+        {
+          "aliases": [
+            "布洛芬",
+            "布洛芬缓释胶囊",
+            "ibuprofen"
+          ],
+          "brand_names": [],
+          "canonical_name": "布洛芬",
+          "class_id": "NSAID",
+          "class_ids": [
+            "NSAID"
+          ],
+          "entry_id": "nsaid_ibuprofen_kb_v0",
+          "forms": [
+            "片剂",
+            "胶囊"
+          ],
+          "generic_name": "布洛芬",
+          "source_docs": [
+            "PPI 表格批量点评 KB distilled medication master v0"
+          ],
+          "spec_examples": [
+            "0.2g",
+            "0.3g"
+          ]
+        },
+        {
+          "aliases": [
+            "双氯芬酸",
+            "双氯芬酸钠",
+            "双氯芬酸钠缓释片",
+            "diclofenac"
+          ],
+          "brand_names": [],
+          "canonical_name": "双氯芬酸",
+          "class_id": "NSAID",
+          "class_ids": [
+            "NSAID"
+          ],
+          "entry_id": "nsaid_diclofenac_kb_v0",
+          "forms": [
+            "片剂",
+            "胶囊"
+          ],
+          "generic_name": "双氯芬酸",
+          "source_docs": [
+            "PPI 表格批量点评 KB distilled medication master v0"
+          ],
+          "spec_examples": [
+            "25mg",
+            "75mg"
+          ]
+        },
+        {
+          "aliases": [
+            "塞来昔布",
+            "塞来昔布胶囊",
+            "celecoxib"
+          ],
+          "brand_names": [],
+          "canonical_name": "塞来昔布",
+          "class_id": "NSAID",
+          "class_ids": [
+            "NSAID"
+          ],
+          "entry_id": "nsaid_celecoxib_kb_v0",
+          "forms": [
+            "胶囊"
+          ],
+          "generic_name": "塞来昔布",
+          "source_docs": [
+            "PPI 表格批量点评 KB distilled medication master v0"
+          ],
+          "spec_examples": [
+            "0.1g",
+            "0.2g"
+          ]
+        },
+        {
+          "aliases": [
+            "甲泼尼龙",
+            "甲泼尼龙片",
+            "注射用甲泼尼龙琥珀酸钠",
+            "methylprednisolone"
+          ],
+          "brand_names": [],
+          "canonical_name": "甲泼尼龙",
+          "class_id": "glucocorticoid",
+          "class_ids": [
+            "glucocorticoid"
+          ],
+          "entry_id": "glucocorticoid_methylprednisolone_kb_v0",
+          "forms": [
+            "片剂",
+            "注射剂"
+          ],
+          "generic_name": "甲泼尼龙",
+          "source_docs": [
+            "PPI 表格批量点评 KB distilled medication master v0"
+          ],
+          "spec_examples": [
+            "4mg",
+            "40mg"
+          ]
+        },
+        {
+          "aliases": [
+            "地塞米松",
+            "地塞米松片",
+            "地塞米松磷酸钠注射液",
+            "dexamethasone"
+          ],
+          "brand_names": [],
+          "canonical_name": "地塞米松",
+          "class_id": "glucocorticoid",
+          "class_ids": [
+            "glucocorticoid"
+          ],
+          "entry_id": "glucocorticoid_dexamethasone_kb_v0",
+          "forms": [
+            "片剂",
+            "注射剂"
+          ],
+          "generic_name": "地塞米松",
+          "source_docs": [
+            "PPI 表格批量点评 KB distilled medication master v0"
+          ],
+          "spec_examples": [
+            "0.75mg",
+            "5mg"
+          ]
+        },
+        {
+          "aliases": [
+            "阿莫西林",
+            "阿莫西林胶囊",
+            "阿莫西林克拉维酸钾",
+            "amoxicillin"
+          ],
+          "brand_names": [],
+          "canonical_name": "阿莫西林",
+          "class_id": "antibiotic_hp",
+          "class_ids": [
+            "antibiotic_hp"
+          ],
+          "entry_id": "hp_antibiotic_amoxicillin_kb_v0",
+          "forms": [
+            "胶囊",
+            "片剂"
+          ],
+          "generic_name": "阿莫西林",
+          "source_docs": [
+            "PPI 表格批量点评 KB distilled medication master v0"
+          ],
+          "spec_examples": [
+            "0.25g",
+            "0.5g"
+          ]
+        },
+        {
+          "aliases": [
+            "克拉霉素",
+            "克拉霉素片",
+            "clarithromycin"
+          ],
+          "brand_names": [],
+          "canonical_name": "克拉霉素",
+          "class_id": "antibiotic_hp",
+          "class_ids": [
+            "antibiotic_hp"
+          ],
+          "entry_id": "hp_antibiotic_clarithromycin_kb_v0",
+          "forms": [
+            "片剂"
+          ],
+          "generic_name": "克拉霉素",
+          "source_docs": [
+            "PPI 表格批量点评 KB distilled medication master v0"
+          ],
+          "spec_examples": [
+            "0.25g",
+            "0.5g"
+          ]
+        },
+        {
+          "aliases": [
+            "甲硝唑",
+            "甲硝唑片",
+            "metronidazole"
+          ],
+          "brand_names": [],
+          "canonical_name": "甲硝唑",
+          "class_id": "antibiotic_hp",
+          "class_ids": [
+            "antibiotic_hp"
+          ],
+          "entry_id": "hp_antibiotic_metronidazole_kb_v0",
+          "forms": [
+            "片剂"
+          ],
+          "generic_name": "甲硝唑",
+          "source_docs": [
+            "PPI 表格批量点评 KB distilled medication master v0"
+          ],
+          "spec_examples": [
+            "0.2g"
+          ]
+        },
+        {
+          "aliases": [
+            "枸橼酸铋钾",
+            "枸橼酸铋钾胶囊",
+            "胶体果胶铋",
+            "铋剂",
+            "bismuth"
+          ],
+          "brand_names": [],
+          "canonical_name": "枸橼酸铋钾",
+          "class_id": "bismuth",
+          "class_ids": [
+            "bismuth"
+          ],
+          "entry_id": "hp_bismuth_potassium_bismuth_citrate_kb_v0",
+          "forms": [
+            "胶囊",
+            "颗粒"
+          ],
+          "generic_name": "枸橼酸铋钾",
+          "source_docs": [
+            "PPI 表格批量点评 KB distilled medication master v0"
+          ],
+          "spec_examples": [
+            "110mg",
+            "0.3g"
+          ]
+        }
+      ],
+      "known_limits": [
+        "This is a KB-distilled formulary-normalization seed, not a hospital drug master.",
+        "Bound KB docs do not provide complete ATC, medical-insurance, hospital-drug-code, approval-number, packaging, price, or local formulary-status coverage.",
+        "Brand aliases are limited to names observed or clinically normalized during KB distillation and require pharmacy validation before supported release.",
+        "Expanded antithrombotic/NSAID/steroid/Hp adjunct medication entries are KB-distilled aliases for screening; they are not a complete hospital drug catalog.",
+        "ATC,医保编码,院内编码,批准文号,厂家 and formulary-status fields remain sparse until a hospital master-data export is provided."
+      ],
+      "schema_version": "clinical-drug-master/v1",
+      "source": "distilled_from_18_bound_kb_docs_2026_05_20",
+      "source_skill_id": "59cbeef4-3b3a-431c-a314-eb18b4ef4d16"
+    },
+    "gastroprotection_risk_model": {
+      "coverage_status": "kb_distilled_v0",
+      "decision_notes": [
+        "Add antithrombotic_gastroprotection when two antithrombotic drugs are present, or one antithrombotic drug coexists with GI risk, NSAID, or steroid exposure.",
+        "Add nsaid_gastroprotection when NSAID exposure coexists with GI risk, antithrombotic, or steroid exposure."
+      ],
+      "entries": [
+        {
+          "description": "Screening model for PPI gastroprotection when antithrombotic or NSAID exposure coexists with GI risk factors.",
+          "model_id": "antithrombotic_or_nsaid_gastroprotection_v0",
+          "output_tags": [
+            "antithrombotic_gastroprotection",
+            "nsaid_gastroprotection"
+          ],
+          "source_refs": [
+            {
+              "doc_id": "0fcadd8f-4cfe-4fa9-ac50-b1cc3cc21b9b",
+              "doc_title": "PPI相关指南-知识库上传/口服抗栓药物相关消化道损伤防治专家共识.pdf",
+              "page_no": 7,
+              "paragraph_id": "sem_p7_6",
+              "quote_hash": "sha256:f32732e1f4fc83f178922bad5e5dd45cff9585a2b686848ee31653a583513997",
+              "quote_text": "Gastrointestinal safety of direct oral anticoagulants: a large population-based study[J].Gastroenterology, 2017,152(5):1014-1022.DOI: 10.1053/j.gastro.2016.12.018.[8] Gronich N, Stein N, Muszkat M.Association between use of pharmacokinetic-interacting drugs and effectiveness and safety of direct acting oral anticoagulants: nested case-control study[J].Clin Pharmacol Ther, 2021[online ahead of print].DOI: 10.1002/cpt.2369.[9] Kyaw MH, Chan F.Managing antithrombotic agents in the setting of acute gastrointestinal bleeding[J].Gastrointest Endosc Clin N Am, 2018,28(3):351-361.DOI: 10.1016/j.giec.2018.02.007.[10] Steffel J, Verhamme P, Potpara TS, et al.The 2018 European Heart Rhythm Association Practical Guide on the use of nonvitamin K antagonist oral anticoagulants in patients with atrial fibrillation[J].Eur Heart J, 2018,39(16):1330-1393.DOI: 10.1093/eurheartj/ehy136.[11] CAPRIE Steering ",
+              "retrieval_score": 0.638243803,
+              "section": "抗栓/NSAID胃保护",
+              "source_chunk_id": "0fcadd8f-4cfe-4fa9-ac50-b1cc3cc21b9b::kb::6",
+              "source_type": "gastroprotection_guideline_kb_distillation"
+            },
+            {
+              "doc_id": "50c0b733-ba69-4d1a-b4f2-a780ba012447",
+              "doc_title": "PPI相关指南-知识库上传/抗血小板药物消化道损伤的预防和治疗中国专家共识(2012更新版).pdf",
+              "page_no": 6,
+              "paragraph_id": "sem_p6_8",
+              "quote_hash": "sha256:d0488de8867338a6f9849716a08dd022eacc1e1a0dd1d197a11a299e70329f46",
+              "quote_text": "World J Gastroenterol,2012,18:2147-2160.[23] Higuchi K, Umegaki E, Watanabe T, et al.Present status and strategy of NSAIDs-induced small bowel injury.J Gastroenterol, 2009,44:879-888.[24] 姜宗丹，张振玉，汪志兵，等.氯吡格雷对人胃黏膜上皮细胞损伤机制的研究.中华消化杂志，2011，31:724-728.[25] 吴冰冰，梅琼.阿司匹林不良反应的国内文献分析.中国药师， 2008,11:224-225.[26] Casado Arroyo R, Polo-Tomas M, Roncales MP, et al.Lower GI bleeding is more common than upper among patients on dual antiplatelet therapy: long-term follow-up of a cohort of patients commonly using PPI co-therapy.Heart,2012,98:718-723.[27] Niv Y, Battler A, Abuksis G, et al.Endoscopy in asymptomatic minidose aspirin consumers.Dig Dis Sci, 2005,50:78-80.[28] Lehmann FS, Beglinger C.Impact of COX-2 inhibitors in common clinical practice a gastroenterologist's perspective.Curr Top Med Chem,2005,5:449-464.[29] 中华消化杂志编委会.消化性溃疡病诊断与治疗规范建议（2008，黄山）.中华消化杂志，2008，28:447-450.[30] 唐承薇.非甾体类抗炎药胃肠黏膜损伤的机制及预防.",
+              "retrieval_score": 0.6967662783333334,
+              "section": "抗栓/NSAID胃保护",
+              "source_chunk_id": "50c0b733-ba69-4d1a-b4f2-a780ba012447::kb::8",
+              "source_type": "gastroprotection_guideline_kb_distillation"
+            }
+          ]
+        }
+      ],
+      "known_limits": [
+        "The model currently produces indication tags for deterministic screening and does not estimate absolute bleeding risk.",
+        "Medication exposure is inferred from uploaded table rows only; medication history outside the uploaded table is not available."
+      ],
+      "medication_triggers": [
+        {
+          "class_id": "antiplatelet",
+          "trigger_group": "antithrombotic"
+        },
+        {
+          "class_id": "anticoagulant",
+          "trigger_group": "antithrombotic"
+        },
+        {
+          "class_id": "NSAID",
+          "trigger_group": "nsaid"
+        },
+        {
+          "class_id": "glucocorticoid",
+          "trigger_group": "steroid"
+        }
+      ],
+      "risk_factors": [
+        {
+          "age_min": 65,
+          "display_name": "年龄≥65岁",
+          "factor_id": "age_ge_65",
+          "risk_tag": "high_risk_gastroprotection",
+          "source_refs": [
+            {
+              "doc_id": "0fcadd8f-4cfe-4fa9-ac50-b1cc3cc21b9b",
+              "doc_title": "PPI相关指南-知识库上传/口服抗栓药物相关消化道损伤防治专家共识.pdf",
+              "page_no": 1,
+              "paragraph_id": "sem_p1_1",
+              "quote_hash": "sha256:ce24055adc62b7bda096fa4d285782347a10278d884acf9ad68ef5f4c3e7f0a2",
+              "quote_text": "## 二、抗凝药物单纯抗凝或抗凝联合抗血小板治疗均显著增加消化道出血的风险 $ ^{[2,4]} $ ，局部和全身作用导致消化道损伤或易损部位（包括胃肠道恶性肿瘤）的出血。华法林相关的消化道出血风险与抑制维生素K依赖性凝血因子产生的抗凝作用相关。DOACs引起的消化道损伤与小肠黏膜通透性糖蛋白（permeability glycoprotein，P-gp）的调节相关。P-gp调节胃肠道内DOACs的浓度，联合应用影响P-gp的药物时可增加出血风险。达比加群在胃肠内转运过程中激活，可引起消化道出血，尤其是下消化道出血。阿哌沙班引起的消化道出血风险低于其他Xa因子抑制剂，可能与药物的剂量、峰浓度和清除等差异相关 $ ^{[4]} $ 。## 消化道损伤和出血的风险评估和预防## 一、消化道损伤高风险人群的特点服用抗栓药物发生消化道损伤和出血的危险因素包括：老年（>65岁），既往有消化道疾病，尤其是消化道溃疡或出血病史，胃食管反流，Hp感染，服用类固醇皮质激素和非甾体类抗炎药（nonsteroidal anti-inflammatory drugs，NSAIDs），联用其他抗栓药，烟酒过量，药物滥用，以及情绪应激等 $ ^{[5-7]} $。抗凝药物华法林的药物基因型或联用经肝脏细胞色素P（cytochrome P，CYP）450酶代谢的药物可影响华法林的血药浓度，从而影响华法林的疗效和出血风险。DOACs的剂量、服药时间、体重、联用影响P-gp/CYP的药物（表1） $ ^{[8]} $ 、肾功能受损和肝疾病，均可能影响DOACs的疗效和出血风险 $ ^{[9]} $ 。使用DOACs治疗的患者，应尽量避免与P-gp和/或细胞色素P450家族成员3A4（cytochrome P450 family 3 subfamily A member 4， CYP3A4）的强抑制剂或诱导剂联合使用，使用时应严密监测 $ ^{[10]} $ 。## 二、不同抗栓药物的消化道损伤风险研究显示，氯吡格雷（75mg/d）诱导消化道出血风险低于大剂量阿司匹林（325mg/d） $ ^{[11]}",
+              "retrieval_score": 0.6486509178333333,
+              "section": "胃保护风险因素",
+              "source_chunk_id": "0fcadd8f-4cfe-4fa9-ac50-b1cc3cc21b9b::kb::1",
+              "source_type": "gastroprotection_guideline_kb_distillation"
+            }
+          ]
+        },
+        {
+          "display_name": "消化性溃疡或上消化道出血史",
+          "factor_id": "gi_ulcer_or_bleeding_history",
+          "keywords": [
+            "消化性溃疡史",
+            "胃溃疡史",
+            "十二指肠溃疡史",
+            "上消化道出血史",
+            "消化道出血史",
+            "黑便史",
+            "呕血史"
+          ],
+          "risk_tag": "gi_bleeding_or_ulcer_history",
+          "source_refs": [
+            {
+              "doc_id": "0fcadd8f-4cfe-4fa9-ac50-b1cc3cc21b9b",
+              "doc_title": "PPI相关指南-知识库上传/口服抗栓药物相关消化道损伤防治专家共识.pdf",
+              "page_no": 2,
+              "paragraph_id": "sem_p2_2",
+              "quote_hash": "sha256:a2c31e082e62510b05415b5c510ab31c04fc5807fab0ff9afcca8f9ef8132aa9",
+              "quote_text": "介入治疗术后患者抗血小板单药治疗2年，氯吡格雷（75mg/d）较阿司匹林（100mg/d）主要出血[出血学术研究会（bleeding academic research consortium，BARC）分型≥3]及轻微消化道不适的发生率更低 $ ^{[13]} $ 。氯吡格雷与阿司匹林联用时消化道出血的风险增加 $ ^{[14]} $ 。对于消化道溃疡出血的患者，出血停止后阿司匹林联用质子泵抑制剂（proton pump inhibitor，PPI）发生消化道出血的风险低于氯吡格雷 $ ^{[15]} $ 。荟萃分析显示，替格瑞洛和普拉格雷导致的消化道出血风险高于氯吡格雷 $ ^{[16]} $ 。不同抗凝药物引起消化道出血的风险不同。长期服用华法林的患者消化道出血发生率为 $5\\% \\sim 15\\%^{[17]}$ 。近期研究显示，不同DOACs的消化道出血风险存在差异，达比加群和利伐沙班引起消化道出血的风险高于华法林，阿哌沙班引起消化道出血的风险低于华法林 $^{[7,18]}$ 。艾多沙班引起消化道出血的风险与剂量有关， $60\\mathrm{mg / d}$ 剂量的艾多沙班引起消化道大出血发生率高于华法林，而 $30\\mathrm{mg / d}$ 剂量的艾多沙班引起消化道大出血发生率低于华法林 $^{[19]}$ 。东亚人群亚组分析显示，艾多沙班与华法林引起消化道出血的发生率相似 $^{[20]}$ 。亚洲心房颤动人群真实世界研究显示，艾多沙班导致的消化道出血住院风险低于华法林 $^{[21]}$ 。## 三、消化道损伤风险的预防使用抗栓药物前，应评估消化道损伤的风险并采取防治措施。建议对于有消化性溃疡病史、消化不良及胃食管反流症状的患者进行Hp筛查，根除Hp可降低溃疡发生风险 $ ^{[22]} $ 。应根据患者的年龄、心血管疾病危险因素、合并症及联合用药等评估血栓及出血风险，在获益超过风险的前提下使用抗栓药物并根除Hp。老年人各脏器功能减退，胃肠道黏膜防御能力下降，使用抗栓药物时出血风险增加，应监测相关不良反应，如消化道症状和出血倾向。对于存在高出血风险",
+              "retrieval_score": 0.6630372583333333,
+              "section": "胃保护风险因素",
+              "source_chunk_id": "0fcadd8f-4cfe-4fa9-ac50-b1cc3cc21b9b::kb::2",
+              "source_type": "gastroprotection_guideline_kb_distillation"
+            }
+          ]
+        },
+        {
+          "display_name": "幽门螺杆菌感染",
+          "factor_id": "hp_infection",
+          "keywords": [
+            "幽门螺杆菌",
+            "Hp阳性",
+            "HP阳性",
+            "H. pylori"
+          ],
+          "risk_tag": "hp_eradication",
+          "source_refs": [
+            {
+              "doc_id": "0fcadd8f-4cfe-4fa9-ac50-b1cc3cc21b9b",
+              "doc_title": "PPI相关指南-知识库上传/口服抗栓药物相关消化道损伤防治专家共识.pdf",
+              "page_no": 1,
+              "paragraph_id": "sem_p1_1",
+              "quote_hash": "sha256:ce24055adc62b7bda096fa4d285782347a10278d884acf9ad68ef5f4c3e7f0a2",
+              "quote_text": "## 二、抗凝药物单纯抗凝或抗凝联合抗血小板治疗均显著增加消化道出血的风险 $ ^{[2,4]} $ ，局部和全身作用导致消化道损伤或易损部位（包括胃肠道恶性肿瘤）的出血。华法林相关的消化道出血风险与抑制维生素K依赖性凝血因子产生的抗凝作用相关。DOACs引起的消化道损伤与小肠黏膜通透性糖蛋白（permeability glycoprotein，P-gp）的调节相关。P-gp调节胃肠道内DOACs的浓度，联合应用影响P-gp的药物时可增加出血风险。达比加群在胃肠内转运过程中激活，可引起消化道出血，尤其是下消化道出血。阿哌沙班引起的消化道出血风险低于其他Xa因子抑制剂，可能与药物的剂量、峰浓度和清除等差异相关 $ ^{[4]} $ 。## 消化道损伤和出血的风险评估和预防## 一、消化道损伤高风险人群的特点服用抗栓药物发生消化道损伤和出血的危险因素包括：老年（>65岁），既往有消化道疾病，尤其是消化道溃疡或出血病史，胃食管反流，Hp感染，服用类固醇皮质激素和非甾体类抗炎药（nonsteroidal anti-inflammatory drugs，NSAIDs），联用其他抗栓药，烟酒过量，药物滥用，以及情绪应激等 $ ^{[5-7]} $。抗凝药物华法林的药物基因型或联用经肝脏细胞色素P（cytochrome P，CYP）450酶代谢的药物可影响华法林的血药浓度，从而影响华法林的疗效和出血风险。DOACs的剂量、服药时间、体重、联用影响P-gp/CYP的药物（表1） $ ^{[8]} $ 、肾功能受损和肝疾病，均可能影响DOACs的疗效和出血风险 $ ^{[9]} $ 。使用DOACs治疗的患者，应尽量避免与P-gp和/或细胞色素P450家族成员3A4（cytochrome P450 family 3 subfamily A member 4， CYP3A4）的强抑制剂或诱导剂联合使用，使用时应严密监测 $ ^{[10]} $ 。## 二、不同抗栓药物的消化道损伤风险研究显示，氯吡格雷（75mg/d）诱导消化道出血风险低于大剂量阿司匹林（325mg/d） $ ^{[11]}",
+              "retrieval_score": 0.6300589043333333,
+              "section": "胃保护风险因素",
+              "source_chunk_id": "0fcadd8f-4cfe-4fa9-ac50-b1cc3cc21b9b::kb::1",
+              "source_type": "gastroprotection_guideline_kb_distillation"
+            }
+          ]
+        },
+        {
+          "display_name": "严重合并症",
+          "factor_id": "severe_comorbidity",
+          "keywords": [
+            "肾功能不全",
+            "肝功能不全",
+            "心力衰竭",
+            "慢性肾病",
+            "肝硬化",
+            "恶性肿瘤"
+          ],
+          "risk_tag": "high_risk_gastroprotection",
+          "source_refs": [
+            {
+              "doc_id": "0fcadd8f-4cfe-4fa9-ac50-b1cc3cc21b9b",
+              "doc_title": "PPI相关指南-知识库上传/口服抗栓药物相关消化道损伤防治专家共识.pdf",
+              "page_no": 1,
+              "paragraph_id": "sem_p1_1",
+              "quote_hash": "sha256:ce24055adc62b7bda096fa4d285782347a10278d884acf9ad68ef5f4c3e7f0a2",
+              "quote_text": "## 二、抗凝药物单纯抗凝或抗凝联合抗血小板治疗均显著增加消化道出血的风险 $ ^{[2,4]} $ ，局部和全身作用导致消化道损伤或易损部位（包括胃肠道恶性肿瘤）的出血。华法林相关的消化道出血风险与抑制维生素K依赖性凝血因子产生的抗凝作用相关。DOACs引起的消化道损伤与小肠黏膜通透性糖蛋白（permeability glycoprotein，P-gp）的调节相关。P-gp调节胃肠道内DOACs的浓度，联合应用影响P-gp的药物时可增加出血风险。达比加群在胃肠内转运过程中激活，可引起消化道出血，尤其是下消化道出血。阿哌沙班引起的消化道出血风险低于其他Xa因子抑制剂，可能与药物的剂量、峰浓度和清除等差异相关 $ ^{[4]} $ 。## 消化道损伤和出血的风险评估和预防## 一、消化道损伤高风险人群的特点服用抗栓药物发生消化道损伤和出血的危险因素包括：老年（>65岁），既往有消化道疾病，尤其是消化道溃疡或出血病史，胃食管反流，Hp感染，服用类固醇皮质激素和非甾体类抗炎药（nonsteroidal anti-inflammatory drugs，NSAIDs），联用其他抗栓药，烟酒过量，药物滥用，以及情绪应激等 $ ^{[5-7]} $。抗凝药物华法林的药物基因型或联用经肝脏细胞色素P（cytochrome P，CYP）450酶代谢的药物可影响华法林的血药浓度，从而影响华法林的疗效和出血风险。DOACs的剂量、服药时间、体重、联用影响P-gp/CYP的药物（表1） $ ^{[8]} $ 、肾功能受损和肝疾病，均可能影响DOACs的疗效和出血风险 $ ^{[9]} $ 。使用DOACs治疗的患者，应尽量避免与P-gp和/或细胞色素P450家族成员3A4（cytochrome P450 family 3 subfamily A member 4， CYP3A4）的强抑制剂或诱导剂联合使用，使用时应严密监测 $ ^{[10]} $ 。## 二、不同抗栓药物的消化道损伤风险研究显示，氯吡格雷（75mg/d）诱导消化道出血风险低于大剂量阿司匹林（325mg/d） $ ^{[11]}",
+              "retrieval_score": 0.653597506,
+              "section": "胃保护风险因素",
+              "source_chunk_id": "0fcadd8f-4cfe-4fa9-ac50-b1cc3cc21b9b::kb::1",
+              "source_type": "gastroprotection_guideline_kb_distillation"
+            }
+          ]
+        }
+      ],
+      "schema_version": "clinical-gastroprotection-risk-model/v1",
+      "source": "distilled_from_bound_antithrombotic_NSAID_gastroprotection_KB_2026_05_20",
+      "source_skill_id": "59cbeef4-3b3a-431c-a314-eb18b4ef4d16"
+    },
+    "hp_eradication_regimens": {
+      "coverage_status": "kb_distilled_reference_v0",
+      "entries": [
+        {
+          "components": [
+            {
+              "class_id": "PPI"
+            },
+            {
+              "drug": "阿莫西林"
+            },
+            {
+              "drug": "克拉霉素"
+            }
+          ],
+          "duration_days": {
+            "max": 7,
+            "min": 7
+          },
+          "population": "adult",
+          "ppi": {
+            "canonical_name": "艾司奥美拉唑",
+            "dose_text": "20mg bid"
+          },
+          "regimen_id": "hp_esomeprazole_amoxicillin_clarithromycin_7d_v0",
+          "source_note": "Label-snapshot triple therapy pattern; local resistance and guideline update need pharmacist confirmation.",
+          "source_refs": [
+            {
+              "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+              "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+              "page_no": 1,
+              "paragraph_id": "sem_p1_0",
+              "quote_hash": "sha256:0a83a6ff343aed5322091ca68a2f8c58c1d08277856b95079d3750802f32ee46",
+              "quote_text": "标准·方案·指南<div align=\"center\"># 质子泵抑制剂临床应用指导原则（2020年版）</div>中华人民共和国国家卫生健康委员会## 1 质子泵抑制剂临床应用的基本原则质子泵抑制剂(Proton Pump Inhibitors, PPIs)广泛用于治疗急、慢性消化系统酸相关性疾病，包括胃食管反流病(Gastroesophageal Reflux Disease, GERD)、卓-艾综合征、消化性溃疡、上消化道出血及相关疾病，根除幽门螺杆菌(Helicobacter pylori, H.pylori)感染，以及预防和治疗应激性胃黏膜病变等。近年来，质子泵抑制剂的临床应用存在超适应证、超剂量、超疗程用药以及药物联合使用不当等情况，可能增加患者用药的风险以及经济负担。为了进一步规范质子泵抑制剂的临床应用，特制订《质子泵抑制剂临床应用指导原则》。## 1.1 质子泵抑制剂合理应用的基本原则1.1.1严格遵循适应证用药依据《处方管理办法》，医师应当根据医疗、预防、保健需要，在明确诊断的基础上，按照诊疗规范、权威指南、药品说明书中的药品适应证、药理作用、用法用量、禁忌、不良反应和注意事项等开具处方。不同质子泵抑制剂用于治疗各种酸相关性胃肠道疾病的适应证有所差异，见表1-1和表1-2。1.1.2 合理制订治疗方案 质子泵抑制剂治疗方案的制订应综合考虑疾病的治疗目标和药物的作用特点，包括药物品种和剂型的选择、用法用量、用药疗程和联合用药等。1.1.2.1 品种选择 根据疾病的治疗目标、药物的效应及患者的意愿，选用安全、有效、价格适当和用药适宜的药物。如果使用某种质子泵抑制剂后出现明确的不良反应，可换用其他质子泵抑制剂。1.1.2.2 用法用量 根据治疗目的选择药物的治疗剂量、给药途径及用药频次，个体化制订给药方案。对于轻、中度的患者，应予口服治疗；对于口服疗法不适用和/或中、重度的患者，可以先静脉给药，好转后转为口服治疗。口服用质子泵抑制剂多为肠溶制剂，必须整片/粒吞服，不可咀嚼或压碎；对于不能吞咽药片或胶囊的患者，宜选用可分散于液体中的肠溶颗粒、肠溶片或者口崩片，",
+              "retrieval_score": 0.5322774565,
+              "section": "Hp根除",
+              "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::0",
+              "source_type": "hp_guideline_kb_distillation"
+            }
+          ]
+        },
+        {
+          "components": [
+            {
+              "class_id": "PPI"
+            },
+            {
+              "drug": "阿莫西林"
+            },
+            {
+              "drug": "克拉霉素"
+            }
+          ],
+          "duration_days": {
+            "max": 7,
+            "min": 7
+          },
+          "population": "adult",
+          "ppi": {
+            "canonical_name": "奥美拉唑",
+            "dose_text": "20mg bid"
+          },
+          "regimen_id": "hp_omeprazole_amoxicillin_clarithromycin_7d_v0",
+          "source_note": "Label-snapshot triple therapy pattern; local resistance and guideline update need pharmacist confirmation.",
+          "source_refs": [
+            {
+              "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+              "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+              "page_no": 1,
+              "paragraph_id": "sem_p1_0",
+              "quote_hash": "sha256:0a83a6ff343aed5322091ca68a2f8c58c1d08277856b95079d3750802f32ee46",
+              "quote_text": "标准·方案·指南<div align=\"center\"># 质子泵抑制剂临床应用指导原则（2020年版）</div>中华人民共和国国家卫生健康委员会## 1 质子泵抑制剂临床应用的基本原则质子泵抑制剂(Proton Pump Inhibitors, PPIs)广泛用于治疗急、慢性消化系统酸相关性疾病，包括胃食管反流病(Gastroesophageal Reflux Disease, GERD)、卓-艾综合征、消化性溃疡、上消化道出血及相关疾病，根除幽门螺杆菌(Helicobacter pylori, H.pylori)感染，以及预防和治疗应激性胃黏膜病变等。近年来，质子泵抑制剂的临床应用存在超适应证、超剂量、超疗程用药以及药物联合使用不当等情况，可能增加患者用药的风险以及经济负担。为了进一步规范质子泵抑制剂的临床应用，特制订《质子泵抑制剂临床应用指导原则》。## 1.1 质子泵抑制剂合理应用的基本原则1.1.1严格遵循适应证用药依据《处方管理办法》，医师应当根据医疗、预防、保健需要，在明确诊断的基础上，按照诊疗规范、权威指南、药品说明书中的药品适应证、药理作用、用法用量、禁忌、不良反应和注意事项等开具处方。不同质子泵抑制剂用于治疗各种酸相关性胃肠道疾病的适应证有所差异，见表1-1和表1-2。1.1.2 合理制订治疗方案 质子泵抑制剂治疗方案的制订应综合考虑疾病的治疗目标和药物的作用特点，包括药物品种和剂型的选择、用法用量、用药疗程和联合用药等。1.1.2.1 品种选择 根据疾病的治疗目标、药物的效应及患者的意愿，选用安全、有效、价格适当和用药适宜的药物。如果使用某种质子泵抑制剂后出现明确的不良反应，可换用其他质子泵抑制剂。1.1.2.2 用法用量 根据治疗目的选择药物的治疗剂量、给药途径及用药频次，个体化制订给药方案。对于轻、中度的患者，应予口服治疗；对于口服疗法不适用和/或中、重度的患者，可以先静脉给药，好转后转为口服治疗。口服用质子泵抑制剂多为肠溶制剂，必须整片/粒吞服，不可咀嚼或压碎；对于不能吞咽药片或胶囊的患者，宜选用可分散于液体中的肠溶颗粒、肠溶片或者口崩片，",
+              "retrieval_score": 0.530063892,
+              "section": "Hp根除",
+              "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::0",
+              "source_type": "hp_guideline_kb_distillation"
+            },
+            {
+              "doc_id": "a83811ac-2069-432e-9267-a440c4461945",
+              "doc_title": "PPI_说明书包_精简版_20260511/奥美拉唑.md",
+              "page_no": 1,
+              "paragraph_id": "sem_p1_7",
+              "quote_hash": "sha256:fb3fe26dab674b95fe53284c4d96d177cc3f163201f522e9c85ed22594a029d8",
+              "quote_text": "幽门螺杆菌与酸消化性疾病有关，包括十二指肠溃疡和胃溃疡，分别由95%和70%的十二指肠溃疡和胃溃疡与幽门螺杆菌感染有关。幽门螺杆菌是导致胃炎的主要因素。幽门螺杆菌和胃酸一起是导致消化性溃疡的主要因素。奥美拉唑与抗生素合用可根除幽门螺杆菌，这与迅速缓解症状、胃粘膜修复率高及消化性溃疡病的长期缓解相关，并因此减少了胃肠道出血等并发症，同时也减少了长期用抗泌酸药治疗的需要。│4.任何方法，包括质子泵抑制剂所致胃酸减少，都增加胃肠道内正常菌群的数量，用抑酸药物治疗，则沙门菌和弯曲杆菌属感染胃肠道的危险性可能略有增加。│5.在大鼠长期给予奥美拉唑的研究中，观察到胃ECL细胞增大和良性肿瘤，这是持续性高胃泌素血症因胃酸抑制的结果。在用H2受体拮抗剂、质子泵抑制剂治疗后和部分底部切除术后也有类似的发现。显然这些变化并非上述药物的直接作用。### 药代动力学1.分布健康人体分布容积约为0.3L/kg，肾功能不全病人也有相近的分布容积。老人或肝功能不全病人的分布容积稍低，血浆蛋白结合率约为95%。│2.代谢和排泄静脉内给予奥美拉唑，药-时曲线的平均终末相半衰期约为40分钟，总血浆清除率为0.3～0.6L/min。治疗期间半衰期未变化。奥美拉唑主要在肝脏中经细胞色素P450（CYP）酶系完全代谢。其中主要依赖特异的同功型CYP2C19（S-美芬妥英羟化酶），该酶的遗传表达具有多态性，奥美拉唑经CYP2C19催化生成羟基奥美拉唑，这是血浆中的主要代谢产物。鉴于此，奥美拉唑与CYP2C19的其他底物之间可能会由于竞争性抑制而产生代谢上的药物-药物相互作用。│3.奥美拉唑代谢物对胃酸的分泌没有作用。约80%的静脉内给药剂量以代谢物形式经尿液排泄，其余主要由胆汁分泌，经粪便排泄。│4.肾衰病人奥美拉唑的清除未有变化，肝功能损害病人的清除半衰期增加，但每日一次口服剂量未见奥美拉唑积累。### 主要成分本品主要成份为奥美拉唑钠### 贮藏遮光，密闭保存### 有效期暂定二年。",
+              "retrieval_score": 0.6912616425000001,
+              "section": "用法用量/Hp根除",
+              "source_chunk_id": "a83811ac-2069-432e-9267-a440c4461945::kb::7",
+              "source_type": "drug_label_kb_distillation"
+            }
+          ]
+        },
+        {
+          "components": [
+            {
+              "class_id": "PPI"
+            },
+            {
+              "drug": "克拉霉素"
+            },
+            {
+              "drug": "甲硝唑"
+            }
+          ],
+          "duration_days": {
+            "max": 7,
+            "min": 7
+          },
+          "population": "adult",
+          "ppi": {
+            "canonical_name": "奥美拉唑",
+            "dose_text": "20mg bid"
+          },
+          "regimen_id": "hp_omeprazole_clarithromycin_metronidazole_7d_v0",
+          "source_note": "Alternative label-snapshot triple therapy pattern.",
+          "source_refs": [
+            {
+              "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+              "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+              "page_no": 1,
+              "paragraph_id": "sem_p1_0",
+              "quote_hash": "sha256:0a83a6ff343aed5322091ca68a2f8c58c1d08277856b95079d3750802f32ee46",
+              "quote_text": "标准·方案·指南<div align=\"center\"># 质子泵抑制剂临床应用指导原则（2020年版）</div>中华人民共和国国家卫生健康委员会## 1 质子泵抑制剂临床应用的基本原则质子泵抑制剂(Proton Pump Inhibitors, PPIs)广泛用于治疗急、慢性消化系统酸相关性疾病，包括胃食管反流病(Gastroesophageal Reflux Disease, GERD)、卓-艾综合征、消化性溃疡、上消化道出血及相关疾病，根除幽门螺杆菌(Helicobacter pylori, H.pylori)感染，以及预防和治疗应激性胃黏膜病变等。近年来，质子泵抑制剂的临床应用存在超适应证、超剂量、超疗程用药以及药物联合使用不当等情况，可能增加患者用药的风险以及经济负担。为了进一步规范质子泵抑制剂的临床应用，特制订《质子泵抑制剂临床应用指导原则》。## 1.1 质子泵抑制剂合理应用的基本原则1.1.1严格遵循适应证用药依据《处方管理办法》，医师应当根据医疗、预防、保健需要，在明确诊断的基础上，按照诊疗规范、权威指南、药品说明书中的药品适应证、药理作用、用法用量、禁忌、不良反应和注意事项等开具处方。不同质子泵抑制剂用于治疗各种酸相关性胃肠道疾病的适应证有所差异，见表1-1和表1-2。1.1.2 合理制订治疗方案 质子泵抑制剂治疗方案的制订应综合考虑疾病的治疗目标和药物的作用特点，包括药物品种和剂型的选择、用法用量、用药疗程和联合用药等。1.1.2.1 品种选择 根据疾病的治疗目标、药物的效应及患者的意愿，选用安全、有效、价格适当和用药适宜的药物。如果使用某种质子泵抑制剂后出现明确的不良反应，可换用其他质子泵抑制剂。1.1.2.2 用法用量 根据治疗目的选择药物的治疗剂量、给药途径及用药频次，个体化制订给药方案。对于轻、中度的患者，应予口服治疗；对于口服疗法不适用和/或中、重度的患者，可以先静脉给药，好转后转为口服治疗。口服用质子泵抑制剂多为肠溶制剂，必须整片/粒吞服，不可咀嚼或压碎；对于不能吞咽药片或胶囊的患者，宜选用可分散于液体中的肠溶颗粒、肠溶片或者口崩片，",
+              "retrieval_score": 0.528044567,
+              "section": "Hp根除",
+              "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::0",
+              "source_type": "hp_guideline_kb_distillation"
+            },
+            {
+              "doc_id": "a83811ac-2069-432e-9267-a440c4461945",
+              "doc_title": "PPI_说明书包_精简版_20260511/奥美拉唑.md",
+              "page_no": 1,
+              "paragraph_id": "sem_p1_7",
+              "quote_hash": "sha256:fb3fe26dab674b95fe53284c4d96d177cc3f163201f522e9c85ed22594a029d8",
+              "quote_text": "幽门螺杆菌与酸消化性疾病有关，包括十二指肠溃疡和胃溃疡，分别由95%和70%的十二指肠溃疡和胃溃疡与幽门螺杆菌感染有关。幽门螺杆菌是导致胃炎的主要因素。幽门螺杆菌和胃酸一起是导致消化性溃疡的主要因素。奥美拉唑与抗生素合用可根除幽门螺杆菌，这与迅速缓解症状、胃粘膜修复率高及消化性溃疡病的长期缓解相关，并因此减少了胃肠道出血等并发症，同时也减少了长期用抗泌酸药治疗的需要。│4.任何方法，包括质子泵抑制剂所致胃酸减少，都增加胃肠道内正常菌群的数量，用抑酸药物治疗，则沙门菌和弯曲杆菌属感染胃肠道的危险性可能略有增加。│5.在大鼠长期给予奥美拉唑的研究中，观察到胃ECL细胞增大和良性肿瘤，这是持续性高胃泌素血症因胃酸抑制的结果。在用H2受体拮抗剂、质子泵抑制剂治疗后和部分底部切除术后也有类似的发现。显然这些变化并非上述药物的直接作用。### 药代动力学1.分布健康人体分布容积约为0.3L/kg，肾功能不全病人也有相近的分布容积。老人或肝功能不全病人的分布容积稍低，血浆蛋白结合率约为95%。│2.代谢和排泄静脉内给予奥美拉唑，药-时曲线的平均终末相半衰期约为40分钟，总血浆清除率为0.3～0.6L/min。治疗期间半衰期未变化。奥美拉唑主要在肝脏中经细胞色素P450（CYP）酶系完全代谢。其中主要依赖特异的同功型CYP2C19（S-美芬妥英羟化酶），该酶的遗传表达具有多态性，奥美拉唑经CYP2C19催化生成羟基奥美拉唑，这是血浆中的主要代谢产物。鉴于此，奥美拉唑与CYP2C19的其他底物之间可能会由于竞争性抑制而产生代谢上的药物-药物相互作用。│3.奥美拉唑代谢物对胃酸的分泌没有作用。约80%的静脉内给药剂量以代谢物形式经尿液排泄，其余主要由胆汁分泌，经粪便排泄。│4.肾衰病人奥美拉唑的清除未有变化，肝功能损害病人的清除半衰期增加，但每日一次口服剂量未见奥美拉唑积累。### 主要成分本品主要成份为奥美拉唑钠### 贮藏遮光，密闭保存### 有效期暂定二年。",
+              "retrieval_score": 0.6912616425000001,
+              "section": "用法用量/Hp根除",
+              "source_chunk_id": "a83811ac-2069-432e-9267-a440c4461945::kb::7",
+              "source_type": "drug_label_kb_distillation"
+            }
+          ]
+        },
+        {
+          "components": [
+            {
+              "class_id": "PPI"
+            },
+            {
+              "class_id": "bismuth"
+            },
+            {
+              "class_id": "antibiotic_hp"
+            },
+            {
+              "class_id": "antibiotic_hp"
+            }
+          ],
+          "duration_days": {
+            "max": 14,
+            "min": 10
+          },
+          "population": "adult",
+          "ppi": {
+            "canonical_name": "PPI",
+            "dose_text": "standard dose bid"
+          },
+          "regimen_id": "hp_bismuth_quadruple_preamble_10_14d_v0",
+          "source_note": "Reference structure only; exact antibiotics require local guideline/resistance policy.",
+          "source_refs": [
+            {
+              "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+              "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+              "page_no": 6,
+              "paragraph_id": "sem_p6_7",
+              "quote_hash": "sha256:22fa5c23f93938d78c87eb787992391a1bc68f59bb97eaac004390ccfe8b990b",
+              "quote_text": "表4-1 NSAIDs溃疡并发症的风险等级及预防建议</div><table border=\"1\"><tr><td>风险等级</td><td>危险因素*</td><td>预防建议</td></tr><tr><td>高风险</td><td>$\\textcircled{1}$曾有特别是近期发生溃疡并发症；$\\textcircled{2}$存在≥2个危险因素</td><td>停用NSAIDs和阿司匹林，如不能停用，则优先使用选择性COX-2抑制剂+质子泵抑制剂</td></tr><tr><td>中风险</td><td>存在1~2个危险因素</td><td>单独选用选择性COX-2抑制剂/非选择性NSAIDs+质子泵抑制剂</td></tr><tr><td>低风险</td><td>无危险因素</td><td>可以应用非选择性NSAIDs</td></tr></table>*危险因素： $ \\textcircled{1} $年龄>65岁；$ \\textcircled{2} $高剂量NSAIDS和阿司匹林治疗，或联用两种以上的NSAIDs；$ \\textcircled{3} $有溃疡病史但无并发症；$ \\textcircled{4} $合并应用 NSAIDS和阿司匹林、抗凝剂或糖皮质激素善，则支持治疗与酸相关的GERD。$ \\textcircled{2} $初始治疗方案：标准剂量质子泵抑制剂，疗程至少8周。$ \\textcircled{3} $维持治疗方案：质子泵抑制剂为首选药物，包括按需治疗和长期治疗。NERD及轻度食管炎患者（LA-A和 LA-B级）可采用按需治疗，出现症状时用药，缓解后停药；或者间歇治疗，剂量不变，隔日给药。$ \\textcircled{4} $质子泵抑制剂停药后，症状复发或仍然存在症状的 GERD患者，以及重度糜烂性食管炎和Barrett食管的患者需要质子泵抑制剂长期维持治疗，可维持原剂量或剂量减半，1次/d。$ \\textcircled{5} $优化质子泵抑制剂治疗：单剂量质子泵抑制剂治疗未完全缓解的患者，可换用另一种质子泵抑制剂治疗或将原有质子泵抑制剂剂",
+              "retrieval_score": 0.4538485765,
+              "section": "Hp根除",
+              "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::7",
+              "source_type": "hp_guideline_kb_distillation"
+            }
+          ]
+        }
+      ],
+      "known_limits": [
+        "This is a structured reference table; full executable Hp combination verification is not enabled until the upload reliably contains complete medication orders.",
+        "Antibiotic choice, allergy, renal/hepatic adjustment, resistance, prior eradication failure, and local formulary policy require additional structured data."
+      ],
+      "schema_version": "clinical-hp-eradication-regimens/v1",
+      "source": "distilled_from_bound_Hp_eradication_KB_and_PPI_label_snapshots_2026_05_20",
+      "source_skill_id": "59cbeef4-3b3a-431c-a314-eb18b4ef4d16"
+    },
     "indication_concepts": {
       "concepts": {
         "GERD": {
           "keywords": [
             "胃食管反流",
-            "反流性食管炎",
             "胃食管反流病",
-            "食管炎",
-            "糜烂性食管炎",
+            "反流性食管炎",
             "反流性食道炎",
+            "食管炎",
             "食道炎",
+            "糜烂性食管炎",
             "gerd"
+          ]
+        },
+        "anastomotic_ulcer": {
+          "keywords": [
+            "吻合口溃疡",
+            "吻合口部溃疡"
+          ]
+        },
+        "antithrombotic_gastroprotection": {
+          "keywords": [
+            "抗血小板胃保护",
+            "抗凝胃保护",
+            "抗栓胃保护",
+            "双联抗血小板",
+            "DAPT",
+            "冠脉支架",
+            "华法林合用",
+            "抗凝治疗",
+            "抗血小板治疗"
+          ]
+        },
+        "duodenal_ulcer": {
+          "keywords": [
+            "十二指肠溃疡",
+            "十二指肠球部溃疡"
+          ]
+        },
+        "erosive_esophagitis": {
+          "keywords": [
+            "糜烂性反流性食管炎",
+            "糜烂性食管炎"
+          ]
+        },
+        "gastric_ulcer": {
+          "keywords": [
+            "胃溃疡"
+          ]
+        },
+        "gi_bleeding_or_ulcer_history": {
+          "keywords": [
+            "既往消化道出血",
+            "消化道出血史",
+            "溃疡病史",
+            "胃溃疡史",
+            "十二指肠溃疡史",
+            "黑便史",
+            "上消化道出血史"
+          ]
+        },
+        "high_risk_gastroprotection": {
+          "keywords": [
+            "高危胃保护",
+            "胃肠道高危",
+            "老年合并抗栓",
+            "老年合并NSAID",
+            "老年合并激素"
           ]
         },
         "hp_eradication": {
@@ -163,14 +3654,41 @@
             "hp感染",
             "hp根除",
             "hp阳性",
-            "h.pylori"
+            "h.pylori",
+            "根除治疗"
+          ]
+        },
+        "maintenance_reflux": {
+          "keywords": [
+            "维持治疗",
+            "防止复发",
+            "预防复发",
+            "反复发作",
+            "复发性反流性食管炎"
           ]
         },
         "nsaid_gastroprotection": {
           "keywords": [
             "nsaid",
+            "nsaids",
             "非甾体",
-            "阿司匹林"
+            "非甾体类抗炎药",
+            "阿司匹林",
+            "抗血小板",
+            "双联抗血小板",
+            "抗栓",
+            "抗凝",
+            "消化道损伤",
+            "消化道出血风险",
+            "糖皮质激素"
+          ]
+        },
+        "pathologic_hypersecretion": {
+          "keywords": [
+            "卓艾综合征",
+            "卓-艾综合征",
+            "zollinger",
+            "胃泌素瘤"
           ]
         },
         "peptic_ulcer": {
@@ -185,13 +3703,44 @@
             "溃疡病"
           ]
         },
+        "reflux_esophagitis": {
+          "keywords": [
+            "反流性食管炎",
+            "反流性食道炎",
+            "返流性食道炎"
+          ]
+        },
         "stress_ulcer_prophylaxis": {
           "keywords": [
             "应激性溃疡",
             "预防应激",
             "应激性溃疡预防",
             "应激性黏膜病变",
-            "sup"
+            "应激性黏膜损伤",
+            "srmd",
+            "sup",
+            "机械通气",
+            "机械通气超过48h",
+            "凝血机制障碍",
+            "icu",
+            "picu",
+            "严重创伤",
+            "严重烧伤",
+            "严重颅脑",
+            "颅脑损伤",
+            "颈脊髓外伤",
+            "重大手术",
+            "复杂手术",
+            "急性肾功能衰竭",
+            "肾脏替代治疗"
+          ]
+        },
+        "symptomatic_gerd": {
+          "keywords": [
+            "烧心",
+            "反酸",
+            "症状控制",
+            "胃-食管反流病"
           ]
         },
         "upper_gi_bleeding": {
@@ -202,30 +3751,463 @@
             "十二指肠出血",
             "呕血",
             "黑便",
-            "柏油样便"
-          ]
-        },
-        "pathologic_hypersecretion": {
-          "keywords": [
-            "卓艾综合征",
-            "卓-艾综合征",
-            "zollinger",
-            "胃泌素瘤"
+            "柏油样便",
+            "forrest"
           ]
         }
       },
+      "coverage_status": "kb_distilled_v0",
       "schema_version": "clinical-indication-concepts/v1"
     },
     "special_population_flags": {
+      "coverage_status": "kb_distilled_v0",
       "elderly_age_min": 65,
       "keywords": [
         "肝功能不全",
+        "肝损害",
+        "肝功能异常",
+        "严重肝功能不全",
         "肾功能不全",
+        "肾功能衰竭",
+        "急性肾功能衰竭",
+        "肾脏替代治疗",
         "妊娠",
+        "孕妇",
         "哺乳",
-        "儿童"
+        "哺乳期",
+        "儿童",
+        "小儿",
+        "新生儿",
+        "婴幼儿",
+        "青少年",
+        "老年",
+        "高龄",
+        "机械通气",
+        "凝血机制障碍",
+        "严重创伤",
+        "严重烧伤",
+        "颅脑损伤",
+        "颈脊髓外伤",
+        "ICU",
+        "PICU"
       ],
       "schema_version": "clinical-special-population-flags/v1"
+    },
+    "special_population_guidance": {
+      "coverage_status": "kb_distilled_reference_v0",
+      "entries": [
+        {
+          "flags": [
+            "pregnancy",
+            "lactation"
+          ],
+          "keywords": [
+            "妊娠",
+            "孕",
+            "怀孕",
+            "哺乳",
+            "乳母"
+          ],
+          "population_id": "pregnancy_or_lactation",
+          "screening_message": "妊娠/哺乳期使用PPI需核对说明书、获益风险和替代方案。",
+          "source_refs": [
+            {
+              "doc_id": "70e46272-1a62-487c-adc9-3200d5fda3f5",
+              "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂优化应用专家共识.pdf",
+              "page_no": 7,
+              "paragraph_id": "sem_p7_11",
+              "quote_hash": "sha256:2be7038d8f12dc5bf8f4c7552971173599752a9217f2869559bba634cfd34ff1",
+              "quote_text": "## 3.4特殊人群用药注意事项## 3.4.1 妊娠及哺乳期妇女【药学特性】在目前已上市的所有PPIs制剂中，除艾普拉唑妊娠安全等级尚不明确，奥美拉唑妊娠安全等级为C级，其他PPIs均为B级。现有循证医学证据表明这类药物在妊娠（包括早期妊娠）及哺乳期妇女中未发现明显致畸作用 $ ^{[102-104]} $ ，但仅原研注射用奥美拉唑说明书中明确表示妊娠期可使用奥美拉唑。PPIs可少量透过血乳屏障，因而存在乳汁排泄。【优化建议】建议妊娠期妇女权衡利弊后再使用，哺乳期妇女如需使用应暂停哺乳 $ ^{[105]} $。推荐强度：弱推荐同意率：88.89%证据质量：C## 3.4.2 老年患者【药学特性】65岁以上老年人的PPIs药动学与年轻人相似，胃酸分泌量未随年龄增长而减退 $ ^{[106]} $且安全性良好 $ ^{[107-108]} $，故临床使用时一般无需调整剂量。【优化建议】对于老年患者，应尽早明确诊断，严格掌握适应证和疗程，推荐从低剂量开始使用密切监测不良反应，宜考虑短疗程方案。推荐强度：强推荐同意率：96.30%证据质量：C## 3.4.3 儿童患者【药学特性】PPIs的国内说明书均未标明可用于儿童患者，PPIs用于儿童患者属于超说明书用药。研究显示，PPIs在用于改善1岁以下婴儿的GERD相关症状时疗效有限，且存在不良反应风险 $ ^{[109-112]} $ ；而在治疗1岁以上儿童酸消化相关疾病时药效学与成人类似 $ ^{[113]} $ 。FDA药品标签中提示不同PPIs在不同年龄段的儿童中其适用性不同。根据FDA药品标签说明，艾司奥美拉唑和奥美拉唑可用于1个月～17岁的人群，兰索拉唑和雷贝拉唑可用于1岁以上的儿童，而泮托拉唑仅用于5岁以上儿童，右兰索拉唑仅推荐用于12岁以上的儿童。【优化建议】儿童使用PPIs应严格控制适应证，根据体质量确定给药剂量，密切关注不良反应。推荐强度：弱推荐同意率：100%证据质量：C## 3.4.4 肝肾功能不全患者【药学特性】不同PPIs在肝脏代谢过程不尽相同，是导致抑酸作用呈现个体差异，甚至影响临床疗效的重要原因。当",
+              "retrieval_score": 0.8263130299999999,
+              "section": "特殊人群用药",
+              "source_chunk_id": "70e46272-1a62-487c-adc9-3200d5fda3f5::kb::11",
+              "source_type": "special_population_guideline_kb_distillation"
+            }
+          ]
+        },
+        {
+          "flags": [
+            "pediatric"
+          ],
+          "keywords": [
+            "儿童",
+            "儿科",
+            "小儿",
+            "新生儿",
+            "婴幼儿"
+          ],
+          "population_id": "pediatric",
+          "screening_message": "儿童/青少年用药需核对年龄、体重、适应证和说明书儿科剂量。",
+          "source_refs": [
+            {
+              "doc_id": "70e46272-1a62-487c-adc9-3200d5fda3f5",
+              "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂优化应用专家共识.pdf",
+              "page_no": 7,
+              "paragraph_id": "sem_p7_11",
+              "quote_hash": "sha256:2be7038d8f12dc5bf8f4c7552971173599752a9217f2869559bba634cfd34ff1",
+              "quote_text": "## 3.4特殊人群用药注意事项## 3.4.1 妊娠及哺乳期妇女【药学特性】在目前已上市的所有PPIs制剂中，除艾普拉唑妊娠安全等级尚不明确，奥美拉唑妊娠安全等级为C级，其他PPIs均为B级。现有循证医学证据表明这类药物在妊娠（包括早期妊娠）及哺乳期妇女中未发现明显致畸作用 $ ^{[102-104]} $ ，但仅原研注射用奥美拉唑说明书中明确表示妊娠期可使用奥美拉唑。PPIs可少量透过血乳屏障，因而存在乳汁排泄。【优化建议】建议妊娠期妇女权衡利弊后再使用，哺乳期妇女如需使用应暂停哺乳 $ ^{[105]} $。推荐强度：弱推荐同意率：88.89%证据质量：C## 3.4.2 老年患者【药学特性】65岁以上老年人的PPIs药动学与年轻人相似，胃酸分泌量未随年龄增长而减退 $ ^{[106]} $且安全性良好 $ ^{[107-108]} $，故临床使用时一般无需调整剂量。【优化建议】对于老年患者，应尽早明确诊断，严格掌握适应证和疗程，推荐从低剂量开始使用密切监测不良反应，宜考虑短疗程方案。推荐强度：强推荐同意率：96.30%证据质量：C## 3.4.3 儿童患者【药学特性】PPIs的国内说明书均未标明可用于儿童患者，PPIs用于儿童患者属于超说明书用药。研究显示，PPIs在用于改善1岁以下婴儿的GERD相关症状时疗效有限，且存在不良反应风险 $ ^{[109-112]} $ ；而在治疗1岁以上儿童酸消化相关疾病时药效学与成人类似 $ ^{[113]} $ 。FDA药品标签中提示不同PPIs在不同年龄段的儿童中其适用性不同。根据FDA药品标签说明，艾司奥美拉唑和奥美拉唑可用于1个月～17岁的人群，兰索拉唑和雷贝拉唑可用于1岁以上的儿童，而泮托拉唑仅用于5岁以上儿童，右兰索拉唑仅推荐用于12岁以上的儿童。【优化建议】儿童使用PPIs应严格控制适应证，根据体质量确定给药剂量，密切关注不良反应。推荐强度：弱推荐同意率：100%证据质量：C## 3.4.4 肝肾功能不全患者【药学特性】不同PPIs在肝脏代谢过程不尽相同，是导致抑酸作用呈现个体差异，甚至影响临床疗效的重要原因。当",
+              "retrieval_score": 0.8119914850000001,
+              "section": "特殊人群用药",
+              "source_chunk_id": "70e46272-1a62-487c-adc9-3200d5fda3f5::kb::11",
+              "source_type": "special_population_guideline_kb_distillation"
+            }
+          ]
+        },
+        {
+          "age_min": 65,
+          "flags": [
+            "elderly"
+          ],
+          "keywords": [
+            "老年"
+          ],
+          "population_id": "elderly",
+          "screening_message": "老年患者需关注长期用药、不良反应和合并用药风险。",
+          "source_refs": [
+            {
+              "doc_id": "70e46272-1a62-487c-adc9-3200d5fda3f5",
+              "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂优化应用专家共识.pdf",
+              "page_no": 7,
+              "paragraph_id": "sem_p7_11",
+              "quote_hash": "sha256:2be7038d8f12dc5bf8f4c7552971173599752a9217f2869559bba634cfd34ff1",
+              "quote_text": "## 3.4特殊人群用药注意事项## 3.4.1 妊娠及哺乳期妇女【药学特性】在目前已上市的所有PPIs制剂中，除艾普拉唑妊娠安全等级尚不明确，奥美拉唑妊娠安全等级为C级，其他PPIs均为B级。现有循证医学证据表明这类药物在妊娠（包括早期妊娠）及哺乳期妇女中未发现明显致畸作用 $ ^{[102-104]} $ ，但仅原研注射用奥美拉唑说明书中明确表示妊娠期可使用奥美拉唑。PPIs可少量透过血乳屏障，因而存在乳汁排泄。【优化建议】建议妊娠期妇女权衡利弊后再使用，哺乳期妇女如需使用应暂停哺乳 $ ^{[105]} $。推荐强度：弱推荐同意率：88.89%证据质量：C## 3.4.2 老年患者【药学特性】65岁以上老年人的PPIs药动学与年轻人相似，胃酸分泌量未随年龄增长而减退 $ ^{[106]} $且安全性良好 $ ^{[107-108]} $，故临床使用时一般无需调整剂量。【优化建议】对于老年患者，应尽早明确诊断，严格掌握适应证和疗程，推荐从低剂量开始使用密切监测不良反应，宜考虑短疗程方案。推荐强度：强推荐同意率：96.30%证据质量：C## 3.4.3 儿童患者【药学特性】PPIs的国内说明书均未标明可用于儿童患者，PPIs用于儿童患者属于超说明书用药。研究显示，PPIs在用于改善1岁以下婴儿的GERD相关症状时疗效有限，且存在不良反应风险 $ ^{[109-112]} $ ；而在治疗1岁以上儿童酸消化相关疾病时药效学与成人类似 $ ^{[113]} $ 。FDA药品标签中提示不同PPIs在不同年龄段的儿童中其适用性不同。根据FDA药品标签说明，艾司奥美拉唑和奥美拉唑可用于1个月～17岁的人群，兰索拉唑和雷贝拉唑可用于1岁以上的儿童，而泮托拉唑仅用于5岁以上儿童，右兰索拉唑仅推荐用于12岁以上的儿童。【优化建议】儿童使用PPIs应严格控制适应证，根据体质量确定给药剂量，密切关注不良反应。推荐强度：弱推荐同意率：100%证据质量：C## 3.4.4 肝肾功能不全患者【药学特性】不同PPIs在肝脏代谢过程不尽相同，是导致抑酸作用呈现个体差异，甚至影响临床疗效的重要原因。当",
+              "retrieval_score": 0.80131792,
+              "section": "特殊人群用药",
+              "source_chunk_id": "70e46272-1a62-487c-adc9-3200d5fda3f5::kb::11",
+              "source_type": "special_population_guideline_kb_distillation"
+            }
+          ]
+        },
+        {
+          "flags": [
+            "hepatic_impairment"
+          ],
+          "keywords": [
+            "肝功能不全",
+            "肝损害",
+            "肝硬化",
+            "转氨酶升高"
+          ],
+          "population_id": "hepatic_impairment",
+          "screening_message": "肝功能不全患者需核对药品选择、剂量和疗程。",
+          "source_refs": [
+            {
+              "doc_id": "70e46272-1a62-487c-adc9-3200d5fda3f5",
+              "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂优化应用专家共识.pdf",
+              "page_no": 7,
+              "paragraph_id": "sem_p7_11",
+              "quote_hash": "sha256:2be7038d8f12dc5bf8f4c7552971173599752a9217f2869559bba634cfd34ff1",
+              "quote_text": "## 3.4特殊人群用药注意事项## 3.4.1 妊娠及哺乳期妇女【药学特性】在目前已上市的所有PPIs制剂中，除艾普拉唑妊娠安全等级尚不明确，奥美拉唑妊娠安全等级为C级，其他PPIs均为B级。现有循证医学证据表明这类药物在妊娠（包括早期妊娠）及哺乳期妇女中未发现明显致畸作用 $ ^{[102-104]} $ ，但仅原研注射用奥美拉唑说明书中明确表示妊娠期可使用奥美拉唑。PPIs可少量透过血乳屏障，因而存在乳汁排泄。【优化建议】建议妊娠期妇女权衡利弊后再使用，哺乳期妇女如需使用应暂停哺乳 $ ^{[105]} $。推荐强度：弱推荐同意率：88.89%证据质量：C## 3.4.2 老年患者【药学特性】65岁以上老年人的PPIs药动学与年轻人相似，胃酸分泌量未随年龄增长而减退 $ ^{[106]} $且安全性良好 $ ^{[107-108]} $，故临床使用时一般无需调整剂量。【优化建议】对于老年患者，应尽早明确诊断，严格掌握适应证和疗程，推荐从低剂量开始使用密切监测不良反应，宜考虑短疗程方案。推荐强度：强推荐同意率：96.30%证据质量：C## 3.4.3 儿童患者【药学特性】PPIs的国内说明书均未标明可用于儿童患者，PPIs用于儿童患者属于超说明书用药。研究显示，PPIs在用于改善1岁以下婴儿的GERD相关症状时疗效有限，且存在不良反应风险 $ ^{[109-112]} $ ；而在治疗1岁以上儿童酸消化相关疾病时药效学与成人类似 $ ^{[113]} $ 。FDA药品标签中提示不同PPIs在不同年龄段的儿童中其适用性不同。根据FDA药品标签说明，艾司奥美拉唑和奥美拉唑可用于1个月～17岁的人群，兰索拉唑和雷贝拉唑可用于1岁以上的儿童，而泮托拉唑仅用于5岁以上儿童，右兰索拉唑仅推荐用于12岁以上的儿童。【优化建议】儿童使用PPIs应严格控制适应证，根据体质量确定给药剂量，密切关注不良反应。推荐强度：弱推荐同意率：100%证据质量：C## 3.4.4 肝肾功能不全患者【药学特性】不同PPIs在肝脏代谢过程不尽相同，是导致抑酸作用呈现个体差异，甚至影响临床疗效的重要原因。当",
+              "retrieval_score": 0.7369612988333333,
+              "section": "特殊人群用药",
+              "source_chunk_id": "70e46272-1a62-487c-adc9-3200d5fda3f5::kb::11",
+              "source_type": "special_population_guideline_kb_distillation"
+            }
+          ]
+        },
+        {
+          "flags": [
+            "renal_impairment"
+          ],
+          "keywords": [
+            "肾功能不全",
+            "慢性肾病",
+            "肾衰",
+            "透析",
+            "CRRT"
+          ],
+          "population_id": "renal_impairment",
+          "screening_message": "肾功能不全患者需核对合并用药、感染治疗方案及不良反应风险。",
+          "source_refs": [
+            {
+              "doc_id": "70e46272-1a62-487c-adc9-3200d5fda3f5",
+              "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂优化应用专家共识.pdf",
+              "page_no": 7,
+              "paragraph_id": "sem_p7_11",
+              "quote_hash": "sha256:2be7038d8f12dc5bf8f4c7552971173599752a9217f2869559bba634cfd34ff1",
+              "quote_text": "## 3.4特殊人群用药注意事项## 3.4.1 妊娠及哺乳期妇女【药学特性】在目前已上市的所有PPIs制剂中，除艾普拉唑妊娠安全等级尚不明确，奥美拉唑妊娠安全等级为C级，其他PPIs均为B级。现有循证医学证据表明这类药物在妊娠（包括早期妊娠）及哺乳期妇女中未发现明显致畸作用 $ ^{[102-104]} $ ，但仅原研注射用奥美拉唑说明书中明确表示妊娠期可使用奥美拉唑。PPIs可少量透过血乳屏障，因而存在乳汁排泄。【优化建议】建议妊娠期妇女权衡利弊后再使用，哺乳期妇女如需使用应暂停哺乳 $ ^{[105]} $。推荐强度：弱推荐同意率：88.89%证据质量：C## 3.4.2 老年患者【药学特性】65岁以上老年人的PPIs药动学与年轻人相似，胃酸分泌量未随年龄增长而减退 $ ^{[106]} $且安全性良好 $ ^{[107-108]} $，故临床使用时一般无需调整剂量。【优化建议】对于老年患者，应尽早明确诊断，严格掌握适应证和疗程，推荐从低剂量开始使用密切监测不良反应，宜考虑短疗程方案。推荐强度：强推荐同意率：96.30%证据质量：C## 3.4.3 儿童患者【药学特性】PPIs的国内说明书均未标明可用于儿童患者，PPIs用于儿童患者属于超说明书用药。研究显示，PPIs在用于改善1岁以下婴儿的GERD相关症状时疗效有限，且存在不良反应风险 $ ^{[109-112]} $ ；而在治疗1岁以上儿童酸消化相关疾病时药效学与成人类似 $ ^{[113]} $ 。FDA药品标签中提示不同PPIs在不同年龄段的儿童中其适用性不同。根据FDA药品标签说明，艾司奥美拉唑和奥美拉唑可用于1个月～17岁的人群，兰索拉唑和雷贝拉唑可用于1岁以上的儿童，而泮托拉唑仅用于5岁以上儿童，右兰索拉唑仅推荐用于12岁以上的儿童。【优化建议】儿童使用PPIs应严格控制适应证，根据体质量确定给药剂量，密切关注不良反应。推荐强度：弱推荐同意率：100%证据质量：C## 3.4.4 肝肾功能不全患者【药学特性】不同PPIs在肝脏代谢过程不尽相同，是导致抑酸作用呈现个体差异，甚至影响临床疗效的重要原因。当",
+              "retrieval_score": 0.7941631705000001,
+              "section": "特殊人群用药",
+              "source_chunk_id": "70e46272-1a62-487c-adc9-3200d5fda3f5::kb::11",
+              "source_type": "special_population_guideline_kb_distillation"
+            }
+          ]
+        }
+      ],
+      "known_limits": [
+        "Current executable rule still uses special_population_flags.json for bounded drug-selection screening; this guidance table preserves richer KB text for future rule expansion."
+      ],
+      "schema_version": "clinical-special-population-guidance/v1",
+      "source": "distilled_from_bound_PPI_labels_and_special_population_KB_2026_05_20",
+      "source_skill_id": "59cbeef4-3b3a-431c-a314-eb18b4ef4d16"
+    },
+    "sup_risk_factors": {
+      "coverage_status": "kb_distilled_v0",
+      "entries": [
+        {
+          "display_name": "机械通气超过48小时",
+          "factor_id": "mechanical_ventilation_gt_48h",
+          "indication_tag": "stress_ulcer_prophylaxis",
+          "keywords": [
+            "机械通气",
+            "呼吸机",
+            "气管插管",
+            "通气超过48h",
+            "通气超过48小时",
+            "ventilation >48h"
+          ],
+          "risk_weight": "major",
+          "source_refs": [
+            {
+              "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+              "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+              "page_no": 4,
+              "paragraph_id": "sem_p4_4",
+              "quote_hash": "sha256:a665b1be3fe7c57bd9c34c41ec3973b6be10971bf31057a726f38980c69a17dc",
+              "quote_text": "2注射剂 $ \\textcircled{1} $消化性溃疡出血、吻合口溃疡出血；$ \\textcircled{2} $应激状态时并发的急性胃黏膜损害、非甾体类抗炎药引起的急性胃黏膜损伤；$ \\textcircled{3} $预防重症疾病（如脑出血、严重创伤等）应激状态及胃手术后引起的上消化道出血等；$ \\textcircled{4} $作为当口服疗法不适用时下列病症的替代疗法，十二指肠溃疡、胃溃疡、反流性食管炎及卓-艾综合征。## 3.1.2 合理用药要点3.1.2.1 口服肠溶片必须整片吞服，至少用半杯液体（ $ \\geqslant 5 0 \\mathrm{~ m L} $ ）送服。药片不可咀嚼或压碎，可将其分散于水或微酸液体中（如果汁），分散液必须在30min内服用。3.1.2.2 注射剂 $ \\textcircled{1} $卓-艾综合征患者推荐静脉注射60 mg作为起始剂量，1次/d。当每日剂量超过60 mg时分两次给予；$ \\textcircled{2} $注射用奥美拉唑钠（仅供静脉注射）临用前将10 mL专用溶媒注入冻干粉小瓶内，禁止用其他溶媒溶解配制后应缓慢注射至少2.5 min，最大速率每分钟4 mL；$ \\textcircled{3} $注射用奥美拉唑钠（仅供静脉滴注）粉针剂应溶于100 mL 0.9%氯化钠注射液或100 mL 5%葡萄糖注射液中，应至少在20~30 min或更长时间内静脉滴注。禁止用其他溶剂或药物溶解和稀释；$ \\textcircled{4} $注射用奥美拉唑钠（仅供静脉注射）溶解后必须在4 h内使用。注射用奥美拉唑钠（仅供静脉滴注）溶于5%葡萄糖注射液后应在6 h内使用；溶于0.9%氯化钠注射液后可在12 h内使用。3.2 兰索拉唑 通用名：兰索拉唑。制剂与规格：片剂，15mg和30mg；胶囊，15mg和30mg；注射剂，30mg。## 3.2.1 适应证3.2.1.1 口服 $ \\textcircled{1} $胃溃疡；$ \\textcircled{2} $十二指肠溃疡；$ \\textcircled{3} $反流性食管炎；$ \\",
+              "retrieval_score": 0.5027107383333334,
+              "section": "应激性溃疡预防",
+              "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4",
+              "source_type": "sup_guideline_kb_distillation"
+            }
+          ]
+        },
+        {
+          "display_name": "凝血功能障碍",
+          "factor_id": "coagulopathy",
+          "indication_tag": "stress_ulcer_prophylaxis",
+          "keywords": [
+            "凝血功能障碍",
+            "凝血异常",
+            "血小板减少",
+            "INR升高",
+            "凝血酶原时间延长",
+            "coagulopathy"
+          ],
+          "risk_weight": "major",
+          "source_refs": [
+            {
+              "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+              "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+              "page_no": 9,
+              "paragraph_id": "sem_p9_10",
+              "quote_hash": "sha256:8433bebfafa8aef8efe0879b9c231e753967a3956ceae638b87b704e6ffeb673",
+              "quote_text": "<table border=\"1\"><tr><td>分类</td><td>危险因素</td></tr><tr><td>严重危险因素(具有一项可预防用药)</td><td>(1)机械通气超过48h或接受体外生命支持(2)凝血机制障碍[国际标准化比值(INR)>1.5,血小板&lt;50×109/L或部分凝血酶原时间&gt;正常值2倍]或服用抗凝或抗血小板药物(3)原有消化道溃疡或出血病史(4)严重颅脑、颈脊髓外伤(5)严重烧伤(烧伤面积&gt;30%)(6)严重创伤、多发伤(7)各种困难、复杂的手术(手术时间&gt;3h)(8)急性肾功能衰竭或接受肾脏替代治疗(9)慢性肝脏疾病或急性肝功能衰竭(10)急性呼吸窘迫综合征(ARDS)(11)休克或持续低血压(12)脓毒症(13)心脑血管意外(14)严重心理应激,如精神创伤等</td></tr><tr><td>潜在危险因素(符合两项者可预防用药)</td><td>(1)ICU住院时间&gt;1周(2)粪便隐血持续时间&gt;3d(3)大剂量使用糖皮质激素(剂量&gt;氢化可的松250mg/d或其他剂量相当的药物)(4)合并使用NSAIDs</td></tr></table>高引起的胃灼热等症状。$ \\textcircled{4} $改善化疗后患者因呕吐导致的贲门撕裂、反流性食管炎等。$ \\textcircled{5} $质子泵抑制剂可用于预防有应激性溃疡高危因素的肿瘤患者出现黏膜损伤、应激性溃疡和出血等。4.6.2 质子泵抑制剂的应用 $ \\textcircled{1} $针对肿瘤化疗患者出现的上消化道病变及症状，考虑应用质子泵抑制剂对症治疗，并随时根据患者症状、体征实验室检查调整治疗方案。如发生溃疡、出血、血色素降低、黑便等症状，按照上消化道出血原则进行治疗。$ \\textcircled{2} $肿瘤患者如果存在SRMD危险因素（见表4-4），可在化疗过程中应用抑酸药（质子泵抑制剂或 $ \\mathrm{H}_{2}\\mathrm{RA} $）预防SRMD的发生。当患者病情稳定，可耐受肠内营养或已进食，临床症状开始好转，可逐",
+              "retrieval_score": 0.5719840745,
+              "section": "应激性溃疡预防",
+              "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::10",
+              "source_type": "sup_guideline_kb_distillation"
+            }
+          ]
+        },
+        {
+          "display_name": "抗凝或抗血小板治疗",
+          "factor_id": "anticoagulant_or_antiplatelet",
+          "indication_tag": "stress_ulcer_prophylaxis",
+          "keywords": [
+            "抗凝",
+            "抗血小板",
+            "华法林",
+            "利伐沙班",
+            "阿哌沙班",
+            "达比加群",
+            "阿司匹林",
+            "氯吡格雷",
+            "替格瑞洛"
+          ],
+          "risk_weight": "minor_contextual",
+          "source_refs": [
+            {
+              "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+              "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+              "page_no": 8,
+              "paragraph_id": "sem_p8_9",
+              "quote_hash": "sha256:18f3f6d603532e08dbed3b44a77d541ab1b9a5a93b507946b540088f429bb990",
+              "quote_text": "2 质子泵抑制剂的应用 $ \\textcircled{1} $对于严重创伤、重症患者，应在危险因素（见表4-4）出现后静脉注射或滴注，如奥美拉唑40mg，2次/d，至少连续3d，使胃内pH迅速上升至4以上。当患者病情稳定，可耐受肠内营养或已进食，临床症状开始好转，可逐渐停药。$ \\textcircled{2} $对拟做重大手术或兼具危险因素的择期手术患者，如果存在SRMD危险因素（见表4-4），可在手术前口服或静脉应用抑酸药（质子泵抑制剂或 $ \\mathrm{H}_{2}\\mathrm{RA} $）以提高胃内pH值，预防SRMD的发生。$ \\textcircled{3} $针对单纯具备一项潜在危险因素的患者，预防用药不推荐静脉用质子泵抑制剂。$ \\textcircled{4} $在所有预防用药过程中，应随时监测临床、胃肠道表现和实验室检查，有条件的患者，行内镜检查确认。如发生溃疡、出血、血色素降低、黑便等症状，随时调整用药方案，按照上消化道出血原则进行治疗。4.6 肿瘤化疗后的上消化道疾病 $ ^{*} $ 肿瘤化疗患者常出现恶心、呕吐、胃灼热及胃不适等症状。临床难以分辨化疗所致的恶心与消化不良所致的胃灼热和胃不适。化疗药及糖皮质激素亦可引起患者黏膜损伤、消化不良、应激性溃疡的发生。在肿瘤化疗过程中可考虑应用质子泵抑制剂改善患者烧心、恶心的症状，改善肿瘤患者的生活质量。（备注：*标记部分为药物合理使用专家共识。）4.6.1 治疗原则 $ \\textcircled{1} $不建议常规化疗前的预防性使用质子泵抑制剂。$ \\textcircled{2} $治疗由化疗药、化疗预处理使用糖皮质激素等药物使用导致的胃黏膜损伤及出血。$ \\textcircled{3} $改善化疗患者化疗后出现的因胃酸增<div align=\"center\">表4-3 质子泵抑制剂用于上消化道出血的治疗方案</div><table border=\"1\"><tr><td>疾病种类及分级</td><td>药物种类及剂型</td><td>用药时机</td><td>用药剂量及疗程</td><td>序贯用药<",
+              "retrieval_score": 0.5249633850000001,
+              "section": "应激性溃疡预防",
+              "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::9",
+              "source_type": "sup_guideline_kb_distillation"
+            }
+          ]
+        },
+        {
+          "display_name": "消化性溃疡或上消化道出血史",
+          "factor_id": "ulcer_or_gi_bleeding_history",
+          "indication_tag": "stress_ulcer_prophylaxis",
+          "keywords": [
+            "消化性溃疡史",
+            "胃溃疡史",
+            "十二指肠溃疡史",
+            "上消化道出血史",
+            "黑便",
+            "呕血",
+            "柏油样便"
+          ],
+          "risk_weight": "major",
+          "source_refs": [
+            {
+              "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+              "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+              "page_no": 4,
+              "paragraph_id": "sem_p4_4",
+              "quote_hash": "sha256:a665b1be3fe7c57bd9c34c41ec3973b6be10971bf31057a726f38980c69a17dc",
+              "quote_text": "2注射剂 $ \\textcircled{1} $消化性溃疡出血、吻合口溃疡出血；$ \\textcircled{2} $应激状态时并发的急性胃黏膜损害、非甾体类抗炎药引起的急性胃黏膜损伤；$ \\textcircled{3} $预防重症疾病（如脑出血、严重创伤等）应激状态及胃手术后引起的上消化道出血等；$ \\textcircled{4} $作为当口服疗法不适用时下列病症的替代疗法，十二指肠溃疡、胃溃疡、反流性食管炎及卓-艾综合征。## 3.1.2 合理用药要点3.1.2.1 口服肠溶片必须整片吞服，至少用半杯液体（ $ \\geqslant 5 0 \\mathrm{~ m L} $ ）送服。药片不可咀嚼或压碎，可将其分散于水或微酸液体中（如果汁），分散液必须在30min内服用。3.1.2.2 注射剂 $ \\textcircled{1} $卓-艾综合征患者推荐静脉注射60 mg作为起始剂量，1次/d。当每日剂量超过60 mg时分两次给予；$ \\textcircled{2} $注射用奥美拉唑钠（仅供静脉注射）临用前将10 mL专用溶媒注入冻干粉小瓶内，禁止用其他溶媒溶解配制后应缓慢注射至少2.5 min，最大速率每分钟4 mL；$ \\textcircled{3} $注射用奥美拉唑钠（仅供静脉滴注）粉针剂应溶于100 mL 0.9%氯化钠注射液或100 mL 5%葡萄糖注射液中，应至少在20~30 min或更长时间内静脉滴注。禁止用其他溶剂或药物溶解和稀释；$ \\textcircled{4} $注射用奥美拉唑钠（仅供静脉注射）溶解后必须在4 h内使用。注射用奥美拉唑钠（仅供静脉滴注）溶于5%葡萄糖注射液后应在6 h内使用；溶于0.9%氯化钠注射液后可在12 h内使用。3.2 兰索拉唑 通用名：兰索拉唑。制剂与规格：片剂，15mg和30mg；胶囊，15mg和30mg；注射剂，30mg。## 3.2.1 适应证3.2.1.1 口服 $ \\textcircled{1} $胃溃疡；$ \\textcircled{2} $十二指肠溃疡；$ \\textcircled{3} $反流性食管炎；$ \\",
+              "retrieval_score": 0.6886818178333334,
+              "section": "应激性溃疡预防",
+              "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4",
+              "source_type": "sup_guideline_kb_distillation"
+            }
+          ]
+        },
+        {
+          "display_name": "严重创伤/烧伤/颅脑或脊髓损伤",
+          "factor_id": "severe_trauma_burn_neuroinjury",
+          "indication_tag": "stress_ulcer_prophylaxis",
+          "keywords": [
+            "严重创伤",
+            "多发伤",
+            "大面积烧伤",
+            "颅脑损伤",
+            "脑外伤",
+            "脊髓损伤"
+          ],
+          "risk_weight": "major",
+          "source_refs": [
+            {
+              "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+              "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+              "page_no": 9,
+              "paragraph_id": "sem_p9_10",
+              "quote_hash": "sha256:8433bebfafa8aef8efe0879b9c231e753967a3956ceae638b87b704e6ffeb673",
+              "quote_text": "<table border=\"1\"><tr><td>分类</td><td>危险因素</td></tr><tr><td>严重危险因素(具有一项可预防用药)</td><td>(1)机械通气超过48h或接受体外生命支持(2)凝血机制障碍[国际标准化比值(INR)>1.5,血小板&lt;50×109/L或部分凝血酶原时间&gt;正常值2倍]或服用抗凝或抗血小板药物(3)原有消化道溃疡或出血病史(4)严重颅脑、颈脊髓外伤(5)严重烧伤(烧伤面积&gt;30%)(6)严重创伤、多发伤(7)各种困难、复杂的手术(手术时间&gt;3h)(8)急性肾功能衰竭或接受肾脏替代治疗(9)慢性肝脏疾病或急性肝功能衰竭(10)急性呼吸窘迫综合征(ARDS)(11)休克或持续低血压(12)脓毒症(13)心脑血管意外(14)严重心理应激,如精神创伤等</td></tr><tr><td>潜在危险因素(符合两项者可预防用药)</td><td>(1)ICU住院时间&gt;1周(2)粪便隐血持续时间&gt;3d(3)大剂量使用糖皮质激素(剂量&gt;氢化可的松250mg/d或其他剂量相当的药物)(4)合并使用NSAIDs</td></tr></table>高引起的胃灼热等症状。$ \\textcircled{4} $改善化疗后患者因呕吐导致的贲门撕裂、反流性食管炎等。$ \\textcircled{5} $质子泵抑制剂可用于预防有应激性溃疡高危因素的肿瘤患者出现黏膜损伤、应激性溃疡和出血等。4.6.2 质子泵抑制剂的应用 $ \\textcircled{1} $针对肿瘤化疗患者出现的上消化道病变及症状，考虑应用质子泵抑制剂对症治疗，并随时根据患者症状、体征实验室检查调整治疗方案。如发生溃疡、出血、血色素降低、黑便等症状，按照上消化道出血原则进行治疗。$ \\textcircled{2} $肿瘤患者如果存在SRMD危险因素（见表4-4），可在化疗过程中应用抑酸药（质子泵抑制剂或 $ \\mathrm{H}_{2}\\mathrm{RA} $）预防SRMD的发生。当患者病情稳定，可耐受肠内营养或已进食，临床症状开始好转，可逐",
+              "retrieval_score": 0.6965246359999999,
+              "section": "应激性溃疡预防",
+              "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::10",
+              "source_type": "sup_guideline_kb_distillation"
+            }
+          ]
+        },
+        {
+          "display_name": "重大或复杂手术围术期",
+          "factor_id": "major_or_complex_surgery",
+          "indication_tag": "stress_ulcer_prophylaxis",
+          "keywords": [
+            "大手术",
+            "复杂手术",
+            "围术期",
+            "术后入住ICU",
+            "重大手术"
+          ],
+          "risk_weight": "contextual",
+          "source_refs": [
+            {
+              "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+              "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+              "page_no": 9,
+              "paragraph_id": "sem_p9_10",
+              "quote_hash": "sha256:8433bebfafa8aef8efe0879b9c231e753967a3956ceae638b87b704e6ffeb673",
+              "quote_text": "<table border=\"1\"><tr><td>分类</td><td>危险因素</td></tr><tr><td>严重危险因素(具有一项可预防用药)</td><td>(1)机械通气超过48h或接受体外生命支持(2)凝血机制障碍[国际标准化比值(INR)>1.5,血小板&lt;50×109/L或部分凝血酶原时间&gt;正常值2倍]或服用抗凝或抗血小板药物(3)原有消化道溃疡或出血病史(4)严重颅脑、颈脊髓外伤(5)严重烧伤(烧伤面积&gt;30%)(6)严重创伤、多发伤(7)各种困难、复杂的手术(手术时间&gt;3h)(8)急性肾功能衰竭或接受肾脏替代治疗(9)慢性肝脏疾病或急性肝功能衰竭(10)急性呼吸窘迫综合征(ARDS)(11)休克或持续低血压(12)脓毒症(13)心脑血管意外(14)严重心理应激,如精神创伤等</td></tr><tr><td>潜在危险因素(符合两项者可预防用药)</td><td>(1)ICU住院时间&gt;1周(2)粪便隐血持续时间&gt;3d(3)大剂量使用糖皮质激素(剂量&gt;氢化可的松250mg/d或其他剂量相当的药物)(4)合并使用NSAIDs</td></tr></table>高引起的胃灼热等症状。$ \\textcircled{4} $改善化疗后患者因呕吐导致的贲门撕裂、反流性食管炎等。$ \\textcircled{5} $质子泵抑制剂可用于预防有应激性溃疡高危因素的肿瘤患者出现黏膜损伤、应激性溃疡和出血等。4.6.2 质子泵抑制剂的应用 $ \\textcircled{1} $针对肿瘤化疗患者出现的上消化道病变及症状，考虑应用质子泵抑制剂对症治疗，并随时根据患者症状、体征实验室检查调整治疗方案。如发生溃疡、出血、血色素降低、黑便等症状，按照上消化道出血原则进行治疗。$ \\textcircled{2} $肿瘤患者如果存在SRMD危险因素（见表4-4），可在化疗过程中应用抑酸药（质子泵抑制剂或 $ \\mathrm{H}_{2}\\mathrm{RA} $）预防SRMD的发生。当患者病情稳定，可耐受肠内营养或已进食，临床症状开始好转，可逐",
+              "retrieval_score": 0.609748687,
+              "section": "应激性溃疡预防",
+              "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::10",
+              "source_type": "sup_guideline_kb_distillation"
+            }
+          ]
+        },
+        {
+          "display_name": "ICU/PICU住院超过1周",
+          "factor_id": "icu_stay_gt_1week",
+          "indication_tag": "stress_ulcer_prophylaxis",
+          "keywords": [
+            "ICU超过1周",
+            "ICU住院超过1周",
+            "PICU超过1周",
+            "重症监护超过1周"
+          ],
+          "risk_weight": "contextual",
+          "source_refs": [
+            {
+              "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+              "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+              "page_no": 1,
+              "paragraph_id": "sem_p1_0",
+              "quote_hash": "sha256:0a83a6ff343aed5322091ca68a2f8c58c1d08277856b95079d3750802f32ee46",
+              "quote_text": "标准·方案·指南<div align=\"center\"># 质子泵抑制剂临床应用指导原则（2020年版）</div>中华人民共和国国家卫生健康委员会## 1 质子泵抑制剂临床应用的基本原则质子泵抑制剂(Proton Pump Inhibitors, PPIs)广泛用于治疗急、慢性消化系统酸相关性疾病，包括胃食管反流病(Gastroesophageal Reflux Disease, GERD)、卓-艾综合征、消化性溃疡、上消化道出血及相关疾病，根除幽门螺杆菌(Helicobacter pylori, H.pylori)感染，以及预防和治疗应激性胃黏膜病变等。近年来，质子泵抑制剂的临床应用存在超适应证、超剂量、超疗程用药以及药物联合使用不当等情况，可能增加患者用药的风险以及经济负担。为了进一步规范质子泵抑制剂的临床应用，特制订《质子泵抑制剂临床应用指导原则》。## 1.1 质子泵抑制剂合理应用的基本原则1.1.1严格遵循适应证用药依据《处方管理办法》，医师应当根据医疗、预防、保健需要，在明确诊断的基础上，按照诊疗规范、权威指南、药品说明书中的药品适应证、药理作用、用法用量、禁忌、不良反应和注意事项等开具处方。不同质子泵抑制剂用于治疗各种酸相关性胃肠道疾病的适应证有所差异，见表1-1和表1-2。1.1.2 合理制订治疗方案 质子泵抑制剂治疗方案的制订应综合考虑疾病的治疗目标和药物的作用特点，包括药物品种和剂型的选择、用法用量、用药疗程和联合用药等。1.1.2.1 品种选择 根据疾病的治疗目标、药物的效应及患者的意愿，选用安全、有效、价格适当和用药适宜的药物。如果使用某种质子泵抑制剂后出现明确的不良反应，可换用其他质子泵抑制剂。1.1.2.2 用法用量 根据治疗目的选择药物的治疗剂量、给药途径及用药频次，个体化制订给药方案。对于轻、中度的患者，应予口服治疗；对于口服疗法不适用和/或中、重度的患者，可以先静脉给药，好转后转为口服治疗。口服用质子泵抑制剂多为肠溶制剂，必须整片/粒吞服，不可咀嚼或压碎；对于不能吞咽药片或胶囊的患者，宜选用可分散于液体中的肠溶颗粒、肠溶片或者口崩片，",
+              "retrieval_score": 0.6723947442857143,
+              "section": "应激性溃疡预防",
+              "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::0",
+              "source_type": "sup_guideline_kb_distillation"
+            }
+          ]
+        },
+        {
+          "display_name": "大剂量糖皮质激素或NSAID暴露",
+          "factor_id": "high_dose_steroid_or_nsaid",
+          "indication_tag": "stress_ulcer_prophylaxis",
+          "keywords": [
+            "大剂量激素",
+            "糖皮质激素",
+            "甲泼尼龙",
+            "地塞米松",
+            "NSAID",
+            "非甾体抗炎药",
+            "布洛芬",
+            "双氯芬酸",
+            "塞来昔布"
+          ],
+          "risk_weight": "minor_contextual",
+          "source_refs": [
+            {
+              "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+              "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+              "page_no": 6,
+              "paragraph_id": "sem_p6_7",
+              "quote_hash": "sha256:22fa5c23f93938d78c87eb787992391a1bc68f59bb97eaac004390ccfe8b990b",
+              "quote_text": "表4-1 NSAIDs溃疡并发症的风险等级及预防建议</div><table border=\"1\"><tr><td>风险等级</td><td>危险因素*</td><td>预防建议</td></tr><tr><td>高风险</td><td>$\\textcircled{1}$曾有特别是近期发生溃疡并发症；$\\textcircled{2}$存在≥2个危险因素</td><td>停用NSAIDs和阿司匹林，如不能停用，则优先使用选择性COX-2抑制剂+质子泵抑制剂</td></tr><tr><td>中风险</td><td>存在1~2个危险因素</td><td>单独选用选择性COX-2抑制剂/非选择性NSAIDs+质子泵抑制剂</td></tr><tr><td>低风险</td><td>无危险因素</td><td>可以应用非选择性NSAIDs</td></tr></table>*危险因素： $ \\textcircled{1} $年龄>65岁；$ \\textcircled{2} $高剂量NSAIDS和阿司匹林治疗，或联用两种以上的NSAIDs；$ \\textcircled{3} $有溃疡病史但无并发症；$ \\textcircled{4} $合并应用 NSAIDS和阿司匹林、抗凝剂或糖皮质激素善，则支持治疗与酸相关的GERD。$ \\textcircled{2} $初始治疗方案：标准剂量质子泵抑制剂，疗程至少8周。$ \\textcircled{3} $维持治疗方案：质子泵抑制剂为首选药物，包括按需治疗和长期治疗。NERD及轻度食管炎患者（LA-A和 LA-B级）可采用按需治疗，出现症状时用药，缓解后停药；或者间歇治疗，剂量不变，隔日给药。$ \\textcircled{4} $质子泵抑制剂停药后，症状复发或仍然存在症状的 GERD患者，以及重度糜烂性食管炎和Barrett食管的患者需要质子泵抑制剂长期维持治疗，可维持原剂量或剂量减半，1次/d。$ \\textcircled{5} $优化质子泵抑制剂治疗：单剂量质子泵抑制剂治疗未完全缓解的患者，可换用另一种质子泵抑制剂治疗或将原有质子泵抑制剂剂",
+              "retrieval_score": 0.550195937,
+              "section": "应激性溃疡预防",
+              "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::7",
+              "source_type": "sup_guideline_kb_distillation"
+            }
+          ]
+        },
+        {
+          "display_name": "急性肾衰竭或肾脏替代治疗",
+          "factor_id": "acute_renal_failure_or_rrt",
+          "indication_tag": "stress_ulcer_prophylaxis",
+          "keywords": [
+            "急性肾衰",
+            "急性肾损伤",
+            "AKI",
+            "CRRT",
+            "血液透析",
+            "肾脏替代治疗"
+          ],
+          "risk_weight": "contextual",
+          "source_refs": [
+            {
+              "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+              "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+              "page_no": 7,
+              "paragraph_id": "sem_p7_8",
+              "quote_hash": "sha256:3188879e28faec76d41800978809486d93880b1f8a2dc7f98ea59eefca31b8dc",
+              "quote_text": "4 急性非静脉曲张性上消化道出血 急性非静脉曲张性上消化道出血(Acute Nonvariceal Upper Gastrointestinal Bleeding, ANVUGIB)是指屈氏韧带以上消化道非静脉曲张性疾患引起的出血，也包括胰管或胆管的出血、胃空肠吻合术后吻合口附近疾患引起的出血和内镜治疗后黏膜溃疡并发出血。内镜治疗包括内镜下黏膜切除术(Endoscopic Mucosal Resection, EMR)和内镜黏膜下剥离术(Endoscopic Submucosal Dissection, ESD)以及其他各种可以引起消化道出血的内镜操作。4.4.1 治疗原则 $ \\textcircled{1} $主要包括抑酸（迅速提高胃内 $ \\mathrm{pH}\\geqslant 6 $ ）、止血和液体复苏等支持治疗。$ \\textcircled{2} $急诊内镜下诊疗。$ \\textcircled{3} $消化道溃疡再出血的长期预防见图4-1。<div align=\"center\">图4-1 消化道溃疡再出血的长期预防</div>4.4.2 质子泵抑制剂的应用 $ \\textcircled{1} $质子泵抑制剂用于上消化道出血的治疗方案及剂量调整见表 4-3。$ \\textcircled{2} $上消化道活动性出血停止、可以进食等为静脉用质子泵抑制剂的疗程的参考依据，考虑停药或口服质子泵抑制剂序贯治疗。$ \\textcircled{3} $静脉用质子泵抑制剂如需延长疗程用药，应向上级医生汇报请示并将用药原因在病历中备注。$ \\textcircled{4} $近贲门食管<div align=\"center\">表4-2 儿童GERD用药推荐剂量</div><table border=\"1\"><tr><td>药物</td><td>剂量</td></tr><tr><td rowspan=\"2\">奥美拉唑</td><td>GERD患者用量：0.6~1.0mg/(kg·d)，1次/d，最大剂量40mg/d，晨起空腹服用，疗程8~12周</td></tr><tr><td>糜烂性",
+              "retrieval_score": 0.625324643,
+              "section": "应激性溃疡预防",
+              "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::8",
+              "source_type": "sup_guideline_kb_distillation"
+            }
+          ]
+        }
+      ],
+      "known_limits": [
+        "Risk factors are used to add indication tags for screening; they do not prove appropriateness without case context and evidence binding.",
+        "Threshold details such as platelet count, INR, burn area, or ICU length of stay are not parsed unless present as text in the uploaded table."
+      ],
+      "schema_version": "clinical-sup-risk-factors/v1",
+      "source": "distilled_from_bound_PPI_SUP_and_gastroprotection_KB_2026_05_20",
+      "source_skill_id": "59cbeef4-3b3a-431c-a314-eb18b4ef4d16"
     }
   },
   "domain_variant": "ppi_medication_review",
@@ -252,13 +4234,31 @@
         "金额（元）",
         "金额"
       ],
+      "medications.diluent": [
+        "溶媒",
+        "稀释液",
+        "配伍溶媒",
+        "输液溶媒"
+      ],
       "medications.dose": [
         "剂量",
         "单次剂量"
       ],
+      "medications.duration": [
+        "疗程",
+        "用药天数",
+        "天数",
+        "持续时间"
+      ],
       "medications.frequency": [
         "给药频次",
         "频次"
+      ],
+      "medications.infusion_minutes": [
+        "滴注时间",
+        "输注时间",
+        "输液时间",
+        "滴速时间"
       ],
       "medications.quantity": [
         "数量"
@@ -267,6 +4267,12 @@
         "通用名称",
         "药品名称",
         "医嘱名称"
+      ],
+      "medications.reconstitution_elapsed_hours": [
+        "复溶后时间",
+        "配制后时间",
+        "配制至使用时间",
+        "复溶至使用时间"
       ],
       "medications.route": [
         "给药途径",
@@ -299,6 +4305,11 @@
     "sheet_name": "处方点评工作表",
     "sheet_strategy": "first_non_empty"
   },
+  "platform_capabilities": [
+    "structured_asset_provenance/v1",
+    "explainable_rule_hit/v1",
+    "deterministic_evidence_binding/v1"
+  ],
   "product_id": "clinical_table_batch_review",
   "report_template_preset": "table_batch_report_v1",
   "review_type": "ppi_medication_review",

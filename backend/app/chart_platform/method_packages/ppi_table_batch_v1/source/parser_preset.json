@@ -19,13 +19,31 @@
       "金额（元）",
       "金额"
     ],
+    "medications.diluent": [
+      "溶媒",
+      "稀释液",
+      "配伍溶媒",
+      "输液溶媒"
+    ],
     "medications.dose": [
       "剂量",
       "单次剂量"
     ],
+    "medications.duration": [
+      "疗程",
+      "用药天数",
+      "天数",
+      "持续时间"
+    ],
     "medications.frequency": [
       "给药频次",
       "频次"
+    ],
+    "medications.infusion_minutes": [
+      "滴注时间",
+      "输注时间",
+      "输液时间",
+      "滴速时间"
     ],
     "medications.quantity": [
       "数量"
@@ -34,6 +52,12 @@
       "通用名称",
       "药品名称",
       "医嘱名称"
+    ],
+    "medications.reconstitution_elapsed_hours": [
+      "复溶后时间",
+      "配制后时间",
+      "配制至使用时间",
+      "复溶至使用时间"
     ],
     "medications.route": [
       "给药途径",

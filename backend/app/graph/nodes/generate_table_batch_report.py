@@ -235,8 +235,12 @@ def _normalise_kb_evidence(evidence: dict[str, Any]) -> dict[str, Any]:
         "doc_version": str(evidence.get("doc_version") or ""),
         "page_no": evidence.get("page_no") if isinstance(evidence.get("page_no"), int) else None,
         "paragraph_id": str(evidence.get("paragraph_id") or ""),
+        "source_id": str(evidence.get("source_id") or evidence.get("doc_id") or ""),
         "source_chunk_id": str(evidence.get("source_chunk_id") or evidence.get("chunk_id") or ""),
         "rule_ref": str(evidence.get("rule_ref") or evidence.get("rule_id") or ""),
+        "quote_text": str(evidence.get("quote_text") or evidence.get("text") or ""),
+        "structured_asset_ref": _as_record(evidence.get("structured_asset_ref")),
+        "quote_hash": str(evidence.get("quote_hash") or ""),
     }
 
 
@@ -284,25 +288,32 @@ def _rule_hit(finding: dict[str, Any]) -> tuple[str | None, dict[str, Any] | Non
         evidence_status = "needs_evidence"
     trigger_conditions = _as_records(finding.get("trigger_conditions") or [])
     evaluation = _as_record(trigger_conditions[0].get("evaluation")) if trigger_conditions else {}
+    payload = _as_record(finding.get("payload") or finding.get("payload_json"))
+    trigger_explanation = str(payload.get("trigger_explanation") or finding.get("trigger_description") or f"rule_id={rule_id} 触发")
+    clinical_action = payload.get("clinical_action")
+    recommendation = payload.get("recommendation")
     return group, {
         "finding_id": finding_id,
         "rule_id": rule_id,
         "rule_group": group,
-        "dimension": str(finding.get("dimension") or _as_record(finding.get("payload") or finding.get("payload_json")).get("rule_dimension") or ""),
+        "dimension": str(finding.get("dimension") or payload.get("rule_dimension") or ""),
         "rule_kind": "deterministic",
-        "trigger_description": str(finding.get("trigger_description") or f"rule_id={rule_id} 触发"),
+        "trigger_description": trigger_explanation,
         "involved_prescription_ids": involved_prescription_ids,
         "involved_source_rows": involved_source_rows,
         "trigger_conditions": trigger_conditions,
         "evaluation": evaluation,
+        "condition_results": _as_records(payload.get("condition_results")),
+        "expected_vs_actual": _as_record(payload.get("expected_vs_actual")),
+        "matched_assets": _as_records(payload.get("matched_assets")),
         "evidence": {
             "table_cell_evidences": table_evidence,
             "kb_chunk_evidences": kb_evidence,
         },
-        "display_text": f"命中规则：rule_id={rule_id}",
+        "display_text": trigger_explanation or f"命中规则：rule_id={rule_id}",
         "llm_explanation": None,
-        "clinical_action": None,
-        "recommendation": None,
+        "clinical_action": clinical_action if isinstance(clinical_action, (str, dict)) else None,
+        "recommendation": recommendation if isinstance(recommendation, (str, dict)) else None,
         "evidence_status": evidence_status,
         "needs_pharmacist_review": True,
     }
@@ -503,6 +514,125 @@ def _hit_rule_id(hit: dict[str, Any]) -> str:
     return str(hit.get("rule_id") or "rule_id_unknown")
 
 
+_VALUE_LABELS = {
+    "drug": "药品",
+    "normalized_drug": "规范药名",
+    "dose": "单次剂量",
+    "daily_dose": "日剂量",
+    "frequency": "频次",
+    "route": "途径",
+    "duration": "疗程",
+    "single_dose": "单次剂量",
+    "diluents": "允许溶媒",
+    "diluent": "溶媒",
+    "infusion_minutes": "滴注时间",
+    "max_duration": "最长疗程",
+    "max_reconstitution_elapsed": "复溶/配制后最长时间",
+    "reconstitution_elapsed_hours": "复溶/配制后时间",
+    "components": "方案组成",
+    "has_acid_suppressor": "PPI/P-CAB",
+    "has_bismuth": "铋剂",
+    "hp_antibiotic_count": "Hp 抗菌药种数",
+    "management": "处置建议",
+}
+_VALUE_ORDER = (
+    "drug",
+    "normalized_drug",
+    "single_dose",
+    "dose",
+    "daily_dose",
+    "frequency",
+    "route",
+    "duration",
+    "diluent",
+    "diluents",
+    "infusion_minutes",
+    "reconstitution_elapsed_hours",
+    "max_duration",
+    "max_reconstitution_elapsed",
+    "components",
+    "has_acid_suppressor",
+    "has_bismuth",
+    "hp_antibiotic_count",
+    "management",
+)
+_OP_LABELS = {
+    "dose_outside_range": "单次剂量",
+    "daily_dose_outside_range": "日剂量",
+    "duration_outside_range": "疗程",
+    "route_not_allowed": "给药途径",
+    "frequency_not_allowed": "频次",
+    "administration_constraint_violation": "注射给药约束",
+    "hp_regimen_incomplete": "Hp 根除方案完整性",
+    "ddi_pair_in_catalog": "DDI",
+    "has_drug_pair": "DDI",
+}
+
+
+def _format_value(value: Any) -> str:
+    if isinstance(value, bool):
+        return "有" if value else "无"
+    if isinstance(value, (int, float)):
+        return f"{value:g}" if isinstance(value, float) else str(value)
+    if isinstance(value, dict):
+        return _format_value_map(value)
+    if isinstance(value, list):
+        return "、".join(_format_value(item) for item in value if _format_value(item)) or "-"
+    return str(value or "").strip()
+
+
+def _format_value_map(value: dict[str, Any]) -> str:
+    if not value:
+        return "-"
+    ordered_keys = [key for key in _VALUE_ORDER if key in value]
+    ordered_keys.extend(key for key in value if key not in set(ordered_keys) and key != "violations")
+    parts: list[str] = []
+    for key in ordered_keys:
+        item = value.get(key)
+        if item in (None, "", [], {}):
+            continue
+        parts.append(f"{_VALUE_LABELS.get(key, key)}={_format_value(item)}")
+    return "，".join(parts) or "-"
+
+
+def _format_expected_violations(expected_vs_actual: dict[str, Any]) -> str:
+    violations = _as_records(expected_vs_actual.get("violations"))
+    if not violations:
+        actual = _format_value_map(_as_record(expected_vs_actual.get("actual")))
+        expected = _format_value_map(_as_record(expected_vs_actual.get("expected")))
+        reason = str(expected_vs_actual.get("reason") or "").strip()
+        return f"{reason}；实际：{actual}；期望：{expected}" if reason else f"实际：{actual}；期望：{expected}"
+
+    rows: list[str] = []
+    for item in violations:
+        op = str(item.get("op") or "").strip()
+        label = _OP_LABELS.get(op, op or "命中项")
+        reason = str(item.get("reason") or "").strip()
+        actual = _format_value_map(_as_record(item.get("actual")))
+        expected = _format_value_map(_as_record(item.get("expected")))
+        rows.append(f"{label}：{reason or '命中'}；实际：{actual}；期望：{expected}")
+    return "；".join(rows)
+
+
+def _format_hp_missing_components(actual: dict[str, Any]) -> str:
+    missing: list[str] = []
+    if actual.get("has_acid_suppressor") is False:
+        missing.append("PPI/P-CAB")
+    if actual.get("has_bismuth") is False:
+        missing.append("铋剂")
+    antibiotic_count = _as_int(actual.get("hp_antibiotic_count"), 0)
+    if antibiotic_count < 2:
+        missing.append(f"第{antibiotic_count + 1}种 Hp 抗菌药" if antibiotic_count == 1 else "两种 Hp 抗菌药")
+    return "、".join(missing) or "待核对完整医嘱"
+
+
+def _first_asset_summary(hit: dict[str, Any], asset_type: str) -> str:
+    for asset in _as_records(hit.get("matched_assets")):
+        if str(asset.get("asset_type") or "") == asset_type:
+            return str(asset.get("summary") or asset.get("label") or "").strip()
+    return ""
+
+
 def _hit_detail(
     *,
     group: str,
@@ -523,6 +653,17 @@ def _hit_detail(
             f"（规则 {rule_id}）"
         )
     if group == "drug_selection_review":
+        expected_vs_actual = _as_record(hit.get("expected_vs_actual"))
+        hp_asset_summary = _first_asset_summary(hit, "hp_eradication_regimen")
+        if hp_asset_summary or _hit_rule_id(hit) == "ppi_hp_eradication_regimen_incomplete_v1":
+            actual = _as_record(expected_vs_actual.get("actual"))
+            expected = _as_record(expected_vs_actual.get("expected"))
+            return (
+                f"Hp 根除方案完整性：诊断为「{_short_text(diagnoses)}」，上传医嘱为「{_short_text(_prescription_normalized_summary(involved))}」；"
+                f"期望方案为「{_short_text(_format_value_map(expected))}」，当前为「{_short_text(_format_value_map(actual))}」，"
+                f"缺少或需核对「{_format_hp_missing_components(actual)}」。"
+                f"{_short_text(hp_asset_summary, limit=100) if hp_asset_summary else ''}（规则 {rule_id}）"
+            )
         context = cell_values or _short_text(diagnoses)
         return (
             f"药物选择：患者年龄、诊断或器官功能字段命中需复核信号「{context}」，同时处方含 PPI「{_short_text(medications)}」；"
@@ -534,14 +675,28 @@ def _hit_detail(
             f"需复核是否为重复 PPI 或 PPI/P-CAB 合用。（规则 {rule_id}）"
         )
     if group == "dose_out_of_range":
+        expected = _as_record(hit.get("expected_vs_actual"))
+        if expected:
+            return (
+                f"用法用量：{_short_text(str(hit.get('trigger_description') or '命中用法用量规则'))}；"
+                f"{_short_text(_format_expected_violations(expected), limit=260)}。（规则 {rule_id}）"
+            )
         return (
             f"用法用量：处方字段为「{_short_text(_prescription_normalized_summary(involved))}」，"
             f"命中当前 package 的剂量、给药途径或频次筛查规则；需对照说明书和院内规则复核。（规则 {rule_id}）"
         )
     if group == "ddi_pair_hit":
+        clinical_action = hit.get("clinical_action")
+        action_text = ""
+        if isinstance(clinical_action, dict):
+            action_text = "；".join(
+                str(clinical_action.get(key) or "")
+                for key in ("severity", "mechanism", "management", "monitoring")
+                if clinical_action.get(key)
+            )
         return (
             f"相互作用 DDI：同一序号内药品组合「{_short_text('；'.join(_prescription_text(item) for item in involved) or medications)}」"
-            f"命中 PPI 相互作用重点关注规则；需结合说明书/指南确认相互作用风险与处置方式。（规则 {rule_id}）"
+            f"命中 PPI 相互作用重点关注规则；{_short_text(action_text or '需结合说明书/指南确认相互作用风险与处置方式')}。（规则 {rule_id}）"
         )
     label = _RULE_GROUP_LABELS.get(group, group)
     return f"{label}：命中规则 {rule_id}，需药师结合原始表格和参考文献复核。"

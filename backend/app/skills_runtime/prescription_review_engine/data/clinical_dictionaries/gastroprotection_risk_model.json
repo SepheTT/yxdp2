@@ -1,0 +1,170 @@
+{
+  "coverage_status": "kb_distilled_v0",
+  "decision_notes": [
+    "Add antithrombotic_gastroprotection when two antithrombotic drugs are present, or one antithrombotic drug coexists with GI risk, NSAID, or steroid exposure.",
+    "Add nsaid_gastroprotection when NSAID exposure coexists with GI risk, antithrombotic, or steroid exposure."
+  ],
+  "entries": [
+    {
+      "description": "Screening model for PPI gastroprotection when antithrombotic or NSAID exposure coexists with GI risk factors.",
+      "model_id": "antithrombotic_or_nsaid_gastroprotection_v0",
+      "output_tags": [
+        "antithrombotic_gastroprotection",
+        "nsaid_gastroprotection"
+      ],
+      "source_refs": [
+        {
+          "doc_id": "0fcadd8f-4cfe-4fa9-ac50-b1cc3cc21b9b",
+          "doc_title": "PPI相关指南-知识库上传/口服抗栓药物相关消化道损伤防治专家共识.pdf",
+          "page_no": 7,
+          "paragraph_id": "sem_p7_6",
+          "quote_hash": "sha256:f32732e1f4fc83f178922bad5e5dd45cff9585a2b686848ee31653a583513997",
+          "quote_text": "Gastrointestinal safety of direct oral anticoagulants: a large population-based study[J].Gastroenterology, 2017,152(5):1014-1022.DOI: 10.1053/j.gastro.2016.12.018.[8] Gronich N, Stein N, Muszkat M.Association between use of pharmacokinetic-interacting drugs and effectiveness and safety of direct acting oral anticoagulants: nested case-control study[J].Clin Pharmacol Ther, 2021[online ahead of print].DOI: 10.1002/cpt.2369.[9] Kyaw MH, Chan F.Managing antithrombotic agents in the setting of acute gastrointestinal bleeding[J].Gastrointest Endosc Clin N Am, 2018,28(3):351-361.DOI: 10.1016/j.giec.2018.02.007.[10] Steffel J, Verhamme P, Potpara TS, et al.The 2018 European Heart Rhythm Association Practical Guide on the use of nonvitamin K antagonist oral anticoagulants in patients with atrial fibrillation[J].Eur Heart J, 2018,39(16):1330-1393.DOI: 10.1093/eurheartj/ehy136.[11] CAPRIE Steering ",
+          "retrieval_score": 0.638243803,
+          "section": "抗栓/NSAID胃保护",
+          "source_chunk_id": "0fcadd8f-4cfe-4fa9-ac50-b1cc3cc21b9b::kb::6",
+          "source_type": "gastroprotection_guideline_kb_distillation"
+        },
+        {
+          "doc_id": "50c0b733-ba69-4d1a-b4f2-a780ba012447",
+          "doc_title": "PPI相关指南-知识库上传/抗血小板药物消化道损伤的预防和治疗中国专家共识(2012更新版).pdf",
+          "page_no": 6,
+          "paragraph_id": "sem_p6_8",
+          "quote_hash": "sha256:d0488de8867338a6f9849716a08dd022eacc1e1a0dd1d197a11a299e70329f46",
+          "quote_text": "World J Gastroenterol,2012,18:2147-2160.[23] Higuchi K, Umegaki E, Watanabe T, et al.Present status and strategy of NSAIDs-induced small bowel injury.J Gastroenterol, 2009,44:879-888.[24] 姜宗丹，张振玉，汪志兵，等.氯吡格雷对人胃黏膜上皮细胞损伤机制的研究.中华消化杂志，2011，31:724-728.[25] 吴冰冰，梅琼.阿司匹林不良反应的国内文献分析.中国药师， 2008,11:224-225.[26] Casado Arroyo R, Polo-Tomas M, Roncales MP, et al.Lower GI bleeding is more common than upper among patients on dual antiplatelet therapy: long-term follow-up of a cohort of patients commonly using PPI co-therapy.Heart,2012,98:718-723.[27] Niv Y, Battler A, Abuksis G, et al.Endoscopy in asymptomatic minidose aspirin consumers.Dig Dis Sci, 2005,50:78-80.[28] Lehmann FS, Beglinger C.Impact of COX-2 inhibitors in common clinical practice a gastroenterologist's perspective.Curr Top Med Chem,2005,5:449-464.[29] 中华消化杂志编委会.消化性溃疡病诊断与治疗规范建议（2008，黄山）.中华消化杂志，2008，28:447-450.[30] 唐承薇.非甾体类抗炎药胃肠黏膜损伤的机制及预防.",
+          "retrieval_score": 0.6967662783333334,
+          "section": "抗栓/NSAID胃保护",
+          "source_chunk_id": "50c0b733-ba69-4d1a-b4f2-a780ba012447::kb::8",
+          "source_type": "gastroprotection_guideline_kb_distillation"
+        }
+      ]
+    }
+  ],
+  "known_limits": [
+    "The model currently produces indication tags for deterministic screening and does not estimate absolute bleeding risk.",
+    "Medication exposure is inferred from uploaded table rows only; medication history outside the uploaded table is not available."
+  ],
+  "medication_triggers": [
+    {
+      "class_id": "antiplatelet",
+      "trigger_group": "antithrombotic"
+    },
+    {
+      "class_id": "anticoagulant",
+      "trigger_group": "antithrombotic"
+    },
+    {
+      "class_id": "NSAID",
+      "trigger_group": "nsaid"
+    },
+    {
+      "class_id": "glucocorticoid",
+      "trigger_group": "steroid"
+    }
+  ],
+  "risk_factors": [
+    {
+      "age_min": 65,
+      "display_name": "年龄≥65岁",
+      "factor_id": "age_ge_65",
+      "risk_tag": "high_risk_gastroprotection",
+      "source_refs": [
+        {
+          "doc_id": "0fcadd8f-4cfe-4fa9-ac50-b1cc3cc21b9b",
+          "doc_title": "PPI相关指南-知识库上传/口服抗栓药物相关消化道损伤防治专家共识.pdf",
+          "page_no": 1,
+          "paragraph_id": "sem_p1_1",
+          "quote_hash": "sha256:ce24055adc62b7bda096fa4d285782347a10278d884acf9ad68ef5f4c3e7f0a2",
+          "quote_text": "## 二、抗凝药物单纯抗凝或抗凝联合抗血小板治疗均显著增加消化道出血的风险 $ ^{[2,4]} $ ，局部和全身作用导致消化道损伤或易损部位（包括胃肠道恶性肿瘤）的出血。华法林相关的消化道出血风险与抑制维生素K依赖性凝血因子产生的抗凝作用相关。DOACs引起的消化道损伤与小肠黏膜通透性糖蛋白（permeability glycoprotein，P-gp）的调节相关。P-gp调节胃肠道内DOACs的浓度，联合应用影响P-gp的药物时可增加出血风险。达比加群在胃肠内转运过程中激活，可引起消化道出血，尤其是下消化道出血。阿哌沙班引起的消化道出血风险低于其他Xa因子抑制剂，可能与药物的剂量、峰浓度和清除等差异相关 $ ^{[4]} $ 。## 消化道损伤和出血的风险评估和预防## 一、消化道损伤高风险人群的特点服用抗栓药物发生消化道损伤和出血的危险因素包括：老年（>65岁），既往有消化道疾病，尤其是消化道溃疡或出血病史，胃食管反流，Hp感染，服用类固醇皮质激素和非甾体类抗炎药（nonsteroidal anti-inflammatory drugs，NSAIDs），联用其他抗栓药，烟酒过量，药物滥用，以及情绪应激等 $ ^{[5-7]} $。抗凝药物华法林的药物基因型或联用经肝脏细胞色素P（cytochrome P，CYP）450酶代谢的药物可影响华法林的血药浓度，从而影响华法林的疗效和出血风险。DOACs的剂量、服药时间、体重、联用影响P-gp/CYP的药物（表1） $ ^{[8]} $ 、肾功能受损和肝疾病，均可能影响DOACs的疗效和出血风险 $ ^{[9]} $ 。使用DOACs治疗的患者，应尽量避免与P-gp和/或细胞色素P450家族成员3A4（cytochrome P450 family 3 subfamily A member 4， CYP3A4）的强抑制剂或诱导剂联合使用，使用时应严密监测 $ ^{[10]} $ 。## 二、不同抗栓药物的消化道损伤风险研究显示，氯吡格雷（75mg/d）诱导消化道出血风险低于大剂量阿司匹林（325mg/d） $ ^{[11]}",
+          "retrieval_score": 0.6486509178333333,
+          "section": "胃保护风险因素",
+          "source_chunk_id": "0fcadd8f-4cfe-4fa9-ac50-b1cc3cc21b9b::kb::1",
+          "source_type": "gastroprotection_guideline_kb_distillation"
+        }
+      ]
+    },
+    {
+      "display_name": "消化性溃疡或上消化道出血史",
+      "factor_id": "gi_ulcer_or_bleeding_history",
+      "keywords": [
+        "消化性溃疡史",
+        "胃溃疡史",
+        "十二指肠溃疡史",
+        "上消化道出血史",
+        "消化道出血史",
+        "黑便史",
+        "呕血史"
+      ],
+      "risk_tag": "gi_bleeding_or_ulcer_history",
+      "source_refs": [
+        {
+          "doc_id": "0fcadd8f-4cfe-4fa9-ac50-b1cc3cc21b9b",
+          "doc_title": "PPI相关指南-知识库上传/口服抗栓药物相关消化道损伤防治专家共识.pdf",
+          "page_no": 2,
+          "paragraph_id": "sem_p2_2",
+          "quote_hash": "sha256:a2c31e082e62510b05415b5c510ab31c04fc5807fab0ff9afcca8f9ef8132aa9",
+          "quote_text": "介入治疗术后患者抗血小板单药治疗2年，氯吡格雷（75mg/d）较阿司匹林（100mg/d）主要出血[出血学术研究会（bleeding academic research consortium，BARC）分型≥3]及轻微消化道不适的发生率更低 $ ^{[13]} $ 。氯吡格雷与阿司匹林联用时消化道出血的风险增加 $ ^{[14]} $ 。对于消化道溃疡出血的患者，出血停止后阿司匹林联用质子泵抑制剂（proton pump inhibitor，PPI）发生消化道出血的风险低于氯吡格雷 $ ^{[15]} $ 。荟萃分析显示，替格瑞洛和普拉格雷导致的消化道出血风险高于氯吡格雷 $ ^{[16]} $ 。不同抗凝药物引起消化道出血的风险不同。长期服用华法林的患者消化道出血发生率为 $5\\% \\sim 15\\%^{[17]}$ 。近期研究显示，不同DOACs的消化道出血风险存在差异，达比加群和利伐沙班引起消化道出血的风险高于华法林，阿哌沙班引起消化道出血的风险低于华法林 $^{[7,18]}$ 。艾多沙班引起消化道出血的风险与剂量有关， $60\\mathrm{mg / d}$ 剂量的艾多沙班引起消化道大出血发生率高于华法林，而 $30\\mathrm{mg / d}$ 剂量的艾多沙班引起消化道大出血发生率低于华法林 $^{[19]}$ 。东亚人群亚组分析显示，艾多沙班与华法林引起消化道出血的发生率相似 $^{[20]}$ 。亚洲心房颤动人群真实世界研究显示，艾多沙班导致的消化道出血住院风险低于华法林 $^{[21]}$ 。## 三、消化道损伤风险的预防使用抗栓药物前，应评估消化道损伤的风险并采取防治措施。建议对于有消化性溃疡病史、消化不良及胃食管反流症状的患者进行Hp筛查，根除Hp可降低溃疡发生风险 $ ^{[22]} $ 。应根据患者的年龄、心血管疾病危险因素、合并症及联合用药等评估血栓及出血风险，在获益超过风险的前提下使用抗栓药物并根除Hp。老年人各脏器功能减退，胃肠道黏膜防御能力下降，使用抗栓药物时出血风险增加，应监测相关不良反应，如消化道症状和出血倾向。对于存在高出血风险",
+          "retrieval_score": 0.6630372583333333,
+          "section": "胃保护风险因素",
+          "source_chunk_id": "0fcadd8f-4cfe-4fa9-ac50-b1cc3cc21b9b::kb::2",
+          "source_type": "gastroprotection_guideline_kb_distillation"
+        }
+      ]
+    },
+    {
+      "display_name": "幽门螺杆菌感染",
+      "factor_id": "hp_infection",
+      "keywords": [
+        "幽门螺杆菌",
+        "Hp阳性",
+        "HP阳性",
+        "H. pylori"
+      ],
+      "risk_tag": "hp_eradication",
+      "source_refs": [
+        {
+          "doc_id": "0fcadd8f-4cfe-4fa9-ac50-b1cc3cc21b9b",
+          "doc_title": "PPI相关指南-知识库上传/口服抗栓药物相关消化道损伤防治专家共识.pdf",
+          "page_no": 1,
+          "paragraph_id": "sem_p1_1",
+          "quote_hash": "sha256:ce24055adc62b7bda096fa4d285782347a10278d884acf9ad68ef5f4c3e7f0a2",
+          "quote_text": "## 二、抗凝药物单纯抗凝或抗凝联合抗血小板治疗均显著增加消化道出血的风险 $ ^{[2,4]} $ ，局部和全身作用导致消化道损伤或易损部位（包括胃肠道恶性肿瘤）的出血。华法林相关的消化道出血风险与抑制维生素K依赖性凝血因子产生的抗凝作用相关。DOACs引起的消化道损伤与小肠黏膜通透性糖蛋白（permeability glycoprotein，P-gp）的调节相关。P-gp调节胃肠道内DOACs的浓度，联合应用影响P-gp的药物时可增加出血风险。达比加群在胃肠内转运过程中激活，可引起消化道出血，尤其是下消化道出血。阿哌沙班引起的消化道出血风险低于其他Xa因子抑制剂，可能与药物的剂量、峰浓度和清除等差异相关 $ ^{[4]} $ 。## 消化道损伤和出血的风险评估和预防## 一、消化道损伤高风险人群的特点服用抗栓药物发生消化道损伤和出血的危险因素包括：老年（>65岁），既往有消化道疾病，尤其是消化道溃疡或出血病史，胃食管反流，Hp感染，服用类固醇皮质激素和非甾体类抗炎药（nonsteroidal anti-inflammatory drugs，NSAIDs），联用其他抗栓药，烟酒过量，药物滥用，以及情绪应激等 $ ^{[5-7]} $。抗凝药物华法林的药物基因型或联用经肝脏细胞色素P（cytochrome P，CYP）450酶代谢的药物可影响华法林的血药浓度，从而影响华法林的疗效和出血风险。DOACs的剂量、服药时间、体重、联用影响P-gp/CYP的药物（表1） $ ^{[8]} $ 、肾功能受损和肝疾病，均可能影响DOACs的疗效和出血风险 $ ^{[9]} $ 。使用DOACs治疗的患者，应尽量避免与P-gp和/或细胞色素P450家族成员3A4（cytochrome P450 family 3 subfamily A member 4， CYP3A4）的强抑制剂或诱导剂联合使用，使用时应严密监测 $ ^{[10]} $ 。## 二、不同抗栓药物的消化道损伤风险研究显示，氯吡格雷（75mg/d）诱导消化道出血风险低于大剂量阿司匹林（325mg/d） $ ^{[11]}",
+          "retrieval_score": 0.6300589043333333,
+          "section": "胃保护风险因素",
+          "source_chunk_id": "0fcadd8f-4cfe-4fa9-ac50-b1cc3cc21b9b::kb::1",
+          "source_type": "gastroprotection_guideline_kb_distillation"
+        }
+      ]
+    },
+    {
+      "display_name": "严重合并症",
+      "factor_id": "severe_comorbidity",
+      "keywords": [
+        "肾功能不全",
+        "肝功能不全",
+        "心力衰竭",
+        "慢性肾病",
+        "肝硬化",
+        "恶性肿瘤"
+      ],
+      "risk_tag": "high_risk_gastroprotection",
+      "source_refs": [
+        {
+          "doc_id": "0fcadd8f-4cfe-4fa9-ac50-b1cc3cc21b9b",
+          "doc_title": "PPI相关指南-知识库上传/口服抗栓药物相关消化道损伤防治专家共识.pdf",
+          "page_no": 1,
+          "paragraph_id": "sem_p1_1",
+          "quote_hash": "sha256:ce24055adc62b7bda096fa4d285782347a10278d884acf9ad68ef5f4c3e7f0a2",
+          "quote_text": "## 二、抗凝药物单纯抗凝或抗凝联合抗血小板治疗均显著增加消化道出血的风险 $ ^{[2,4]} $ ，局部和全身作用导致消化道损伤或易损部位（包括胃肠道恶性肿瘤）的出血。华法林相关的消化道出血风险与抑制维生素K依赖性凝血因子产生的抗凝作用相关。DOACs引起的消化道损伤与小肠黏膜通透性糖蛋白（permeability glycoprotein，P-gp）的调节相关。P-gp调节胃肠道内DOACs的浓度，联合应用影响P-gp的药物时可增加出血风险。达比加群在胃肠内转运过程中激活，可引起消化道出血，尤其是下消化道出血。阿哌沙班引起的消化道出血风险低于其他Xa因子抑制剂，可能与药物的剂量、峰浓度和清除等差异相关 $ ^{[4]} $ 。## 消化道损伤和出血的风险评估和预防## 一、消化道损伤高风险人群的特点服用抗栓药物发生消化道损伤和出血的危险因素包括：老年（>65岁），既往有消化道疾病，尤其是消化道溃疡或出血病史，胃食管反流，Hp感染，服用类固醇皮质激素和非甾体类抗炎药（nonsteroidal anti-inflammatory drugs，NSAIDs），联用其他抗栓药，烟酒过量，药物滥用，以及情绪应激等 $ ^{[5-7]} $。抗凝药物华法林的药物基因型或联用经肝脏细胞色素P（cytochrome P，CYP）450酶代谢的药物可影响华法林的血药浓度，从而影响华法林的疗效和出血风险。DOACs的剂量、服药时间、体重、联用影响P-gp/CYP的药物（表1） $ ^{[8]} $ 、肾功能受损和肝疾病，均可能影响DOACs的疗效和出血风险 $ ^{[9]} $ 。使用DOACs治疗的患者，应尽量避免与P-gp和/或细胞色素P450家族成员3A4（cytochrome P450 family 3 subfamily A member 4， CYP3A4）的强抑制剂或诱导剂联合使用，使用时应严密监测 $ ^{[10]} $ 。## 二、不同抗栓药物的消化道损伤风险研究显示，氯吡格雷（75mg/d）诱导消化道出血风险低于大剂量阿司匹林（325mg/d） $ ^{[11]}",
+          "retrieval_score": 0.653597506,
+          "section": "胃保护风险因素",
+          "source_chunk_id": "0fcadd8f-4cfe-4fa9-ac50-b1cc3cc21b9b::kb::1",
+          "source_type": "gastroprotection_guideline_kb_distillation"
+        }
+      ]
+    }
+  ],
+  "schema_version": "clinical-gastroprotection-risk-model/v1",
+  "source": "distilled_from_bound_antithrombotic_NSAID_gastroprotection_KB_2026_05_20",
+  "source_skill_id": "59cbeef4-3b3a-431c-a314-eb18b4ef4d16"
+}

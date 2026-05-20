@@ -5,21 +5,52 @@
         "法莫替丁",
         "famotidine",
         "雷尼替丁",
-        "ranitidine"
+        "ranitidine",
+        "西咪替丁",
+        "cimetidine",
+        "尼扎替丁",
+        "nizatidine"
       ],
       "display_name": "H2 receptor antagonist"
+    },
+    "NSAID": {
+      "aliases": [
+        "NSAID",
+        "NSAIDs",
+        "非甾体抗炎药",
+        "非甾体类抗炎药",
+        "布洛芬",
+        "ibuprofen",
+        "双氯芬酸",
+        "diclofenac",
+        "塞来昔布",
+        "celecoxib",
+        "洛索洛芬",
+        "loxoprofen",
+        "吲哚美辛",
+        "indomethacin",
+        "萘普生",
+        "naproxen",
+        "美洛昔康",
+        "meloxicam"
+      ],
+      "display_name": "Non-steroidal anti-inflammatory drug"
     },
     "P-CAB": {
       "canonical_aliases": {
         "tegoprazan": "替戈拉生",
         "vonoprazan": "伏诺拉生",
         "伏诺拉生": "伏诺拉生",
+        "富马酸伏诺拉生": "伏诺拉生",
+        "富马酸伏诺拉生片": "伏诺拉生",
         "替戈拉生": "替戈拉生"
       },
       "display_name": "Potassium-competitive acid blocker"
     },
     "PPI": {
       "canonical_aliases": {
+        "Losec": "奥美拉唑",
+        "Nexium": "艾司奥美拉唑",
         "esomeprazole": "艾司奥美拉唑",
         "ilaprazole": "艾普拉唑",
         "lansoprazole": "兰索拉唑",
@@ -27,32 +58,163 @@
         "pantoprazole": "泮托拉唑",
         "rabeprazole": "雷贝拉唑",
         "兰索拉唑": "兰索拉唑",
+        "兰索拉唑口崩片": "兰索拉唑",
+        "兰索拉唑肠溶片": "兰索拉唑",
+        "兰索拉唑肠溶胶囊": "兰索拉唑",
         "埃索美拉唑": "艾司奥美拉唑",
+        "埃索美拉唑镁": "艾司奥美拉唑",
+        "壹丽安": "艾普拉唑",
+        "奥维加": "兰索拉唑",
         "奥美拉唑": "奥美拉唑",
+        "奥美拉唑肠溶片": "奥美拉唑",
+        "奥美拉唑肠溶胶囊": "奥美拉唑",
+        "奥美拉唑钠": "奥美拉唑",
+        "奥美拉唑镁": "奥美拉唑",
+        "奥美拉唑镁肠溶片": "奥美拉唑",
+        "波利特": "雷贝拉唑",
+        "注射用兰索拉唑": "兰索拉唑",
+        "注射用奥美拉唑钠": "奥美拉唑",
+        "注射用泮托拉唑钠": "泮托拉唑",
+        "注射用艾司奥美拉唑钠": "艾司奥美拉唑",
+        "注射用艾普拉唑钠": "艾普拉唑",
+        "注射用雷贝拉唑钠": "雷贝拉唑",
         "泮托拉唑": "泮托拉唑",
+        "泮托拉唑钠": "泮托拉唑",
+        "泮托拉唑钠肠溶片": "泮托拉唑",
+        "洛赛克": "奥美拉唑",
+        "洛赛克MUPS": "奥美拉唑",
+        "潘妥洛克": "泮托拉唑",
+        "耐信": "艾司奥美拉唑",
         "艾司奥美拉唑": "艾司奥美拉唑",
+        "艾司奥美拉唑镁": "艾司奥美拉唑",
+        "艾司奥美拉唑镁肠溶片": "艾司奥美拉唑",
         "艾普拉唑": "艾普拉唑",
-        "雷贝拉唑": "雷贝拉唑"
+        "艾普拉唑肠溶片": "艾普拉唑",
+        "艾普拉唑钠": "艾普拉唑",
+        "达克普隆": "兰索拉唑",
+        "雷贝拉唑": "雷贝拉唑",
+        "雷贝拉唑钠": "雷贝拉唑",
+        "雷贝拉唑钠肠溶片": "雷贝拉唑"
       },
       "display_name": "Proton pump inhibitor"
+    },
+    "antibiotic_hp": {
+      "aliases": [
+        "阿莫西林",
+        "amoxicillin",
+        "克拉霉素",
+        "clarithromycin",
+        "甲硝唑",
+        "metronidazole",
+        "替硝唑",
+        "tinidazole",
+        "四环素",
+        "tetracycline",
+        "呋喃唑酮",
+        "furazolidone",
+        "左氧氟沙星",
+        "levofloxacin"
+      ],
+      "display_name": "H. pylori eradication antibiotic"
+    },
+    "anticoagulant": {
+      "aliases": [
+        "华法林",
+        "华法林钠",
+        "华法林钠片",
+        "warfarin",
+        "利伐沙班",
+        "rivaroxaban",
+        "阿哌沙班",
+        "apixaban",
+        "达比加群",
+        "达比加群酯",
+        "dabigatran",
+        "艾多沙班",
+        "edoxaban",
+        "肝素",
+        "heparin",
+        "低分子肝素",
+        "依诺肝素",
+        "enoxaparin",
+        "那屈肝素",
+        "nadroparin"
+      ],
+      "display_name": "Anticoagulant"
     },
     "antiplatelet": {
       "aliases": [
         "氯吡格雷",
+        "硫酸氢氯吡格雷",
+        "硫酸氢氯吡格雷片",
         "clopidogrel",
         "阿司匹林",
         "aspirin",
         "替格瑞洛",
-        "ticagrelor"
+        "ticagrelor",
+        "普拉格雷",
+        "prasugrel",
+        "西洛他唑",
+        "cilostazol",
+        "双嘧达莫",
+        "dipyridamole"
       ],
       "display_name": "Antiplatelet"
+    },
+    "bismuth": {
+      "aliases": [
+        "铋剂",
+        "枸橼酸铋钾",
+        "胶体果胶铋",
+        "bismuth"
+      ],
+      "display_name": "Bismuth preparation"
+    },
+    "glucocorticoid": {
+      "aliases": [
+        "糖皮质激素",
+        "激素",
+        "泼尼松",
+        "prednisone",
+        "甲泼尼龙",
+        "methylprednisolone",
+        "地塞米松",
+        "dexamethasone",
+        "氢化可的松",
+        "hydrocortisone"
+      ],
+      "display_name": "Glucocorticoid"
     },
     "interaction_watchlist": {
       "aliases": [
         "华法林",
+        "华法林钠",
+        "华法林钠片",
         "warfarin",
         "地高辛",
-        "digoxin"
+        "地高辛片",
+        "地高辛口服溶液",
+        "地高辛注射液",
+        "digoxin",
+        "苯妥英",
+        "苯妥英钠",
+        "phenytoin",
+        "地西泮",
+        "diazepam",
+        "酮康唑",
+        "ketoconazole",
+        "伊曲康唑",
+        "itraconazole",
+        "奈非那韦",
+        "nelfinavir",
+        "阿扎那韦",
+        "atazanavir",
+        "甲氨蝶呤",
+        "methotrexate",
+        "西酞普兰",
+        "citalopram",
+        "丙米嗪",
+        "imipramine"
       ],
       "display_name": "PPI interaction watchlist"
     }
