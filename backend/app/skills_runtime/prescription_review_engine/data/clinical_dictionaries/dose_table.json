@@ -1,5 +1,5 @@
 {
-  "coverage_status": "pilot_screening",
+  "coverage_status": "kb_distilled_pilot",
   "entries": [
     {
       "allowed_frequencies": [
@@ -16,8 +16,151 @@
         "iv_drip"
       ],
       "dose_unit": "mg",
+      "entry_id": "ppi_omeprazole_single_dose_kb_v0",
+      "match": {
+        "canonical_names": [
+          "奥美拉唑"
+        ],
+        "drug_class": "PPI"
+      },
+      "single_dose_max": 80,
+      "single_dose_min": 10,
+      "source": "kb_distilled_label_screening"
+    },
+    {
+      "allowed_frequencies": [
+        "qd",
+        "bid",
+        "q12h",
+        "prn"
+      ],
+      "allowed_routes": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "dose_unit": "mg",
+      "entry_id": "ppi_esomeprazole_single_dose_kb_v0",
+      "match": {
+        "canonical_names": [
+          "艾司奥美拉唑"
+        ],
+        "drug_class": "PPI"
+      },
+      "single_dose_max": 80,
+      "single_dose_min": 20,
+      "source": "kb_distilled_label_screening"
+    },
+    {
+      "allowed_frequencies": [
+        "qd",
+        "bid",
+        "q12h",
+        "prn"
+      ],
+      "allowed_routes": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "dose_unit": "mg",
+      "entry_id": "ppi_pantoprazole_single_dose_kb_v0",
+      "match": {
+        "canonical_names": [
+          "泮托拉唑"
+        ],
+        "drug_class": "PPI"
+      },
+      "single_dose_max": 80,
+      "single_dose_min": 20,
+      "source": "kb_distilled_label_screening"
+    },
+    {
+      "allowed_frequencies": [
+        "qd",
+        "bid",
+        "prn"
+      ],
+      "allowed_routes": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "dose_unit": "mg",
+      "entry_id": "ppi_rabeprazole_single_dose_kb_v0",
+      "match": {
+        "canonical_names": [
+          "雷贝拉唑"
+        ],
+        "drug_class": "PPI"
+      },
+      "single_dose_max": 20,
+      "single_dose_min": 10,
+      "source": "kb_distilled_label_screening"
+    },
+    {
+      "allowed_frequencies": [
+        "qd",
+        "bid",
+        "prn"
+      ],
+      "allowed_routes": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "dose_unit": "mg",
+      "entry_id": "ppi_lansoprazole_single_dose_kb_v0",
+      "match": {
+        "canonical_names": [
+          "兰索拉唑"
+        ],
+        "drug_class": "PPI"
+      },
+      "single_dose_max": 30,
+      "single_dose_min": 15,
+      "source": "kb_distilled_label_screening"
+    },
+    {
+      "allowed_frequencies": [
+        "qd",
+        "bid",
+        "prn"
+      ],
+      "allowed_routes": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "dose_unit": "mg",
+      "entry_id": "ppi_ilaprazole_single_dose_kb_v0",
+      "match": {
+        "canonical_names": [
+          "艾普拉唑"
+        ],
+        "drug_class": "PPI"
+      },
+      "single_dose_max": 10,
+      "single_dose_min": 5,
+      "source": "kb_distilled_label_screening"
+    },
+    {
+      "allowed_frequencies": [
+        "qd",
+        "qn",
+        "bid",
+        "tid",
+        "q12h",
+        "prn"
+      ],
+      "allowed_routes": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "dose_unit": "mg",
       "entry_id": "ppi_class_single_dose_pilot_v1",
-      "known_limits": "Pilot screening range for obvious outliers only; supported release requires curated drug-specific dose entries.",
+      "known_limits": "Fallback class-level screening range for aliases not covered by a drug-specific entry.",
       "match": {
         "drug_class": "PPI"
       },
@@ -26,6 +169,6 @@
       "source": "pilot_screening_limit"
     }
   ],
-  "known_limits": "Pilot screening range for obvious outliers and missing dose fields only; not a supported drug-label dose table.",
+  "known_limits": "Regimen-specific screening should use dose_regimens first; this dose_table remains a coarse fallback for obvious outliers and aliases without matched indication-specific regimens.",
   "schema_version": "clinical-dose-table/v1"
 }

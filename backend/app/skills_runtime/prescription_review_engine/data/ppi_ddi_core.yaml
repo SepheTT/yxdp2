@@ -31,13 +31,21 @@ rules:
               aliases:
                 - clopidogrel
                 - 氯吡格雷
+                - 硫酸氢氯吡格雷
+                - 硫酸氢氯吡格雷片
             right:
               aliases:
                 - omeprazole
                 - esomeprazole
                 - 奥美拉唑
+                - 奥美拉唑钠
+                - 奥美拉唑镁
                 - 艾司奥美拉唑
                 - 埃索美拉唑
+                - 艾司奥美拉唑镁
+                - 埃索美拉唑镁
+                - 洛赛克
+                - 耐信
     evidence_requirements:
       case_fields:
         - medication_name
@@ -46,7 +54,7 @@ rules:
     recommendation:
       action: change_ppi_or_reassess_antiplatelet_plan
       text: Prefer a PPI with lower CYP2C19 inhibition when gastroprotection is required with clopidogrel, and document the rationale.
-    source_text: Core PPI DDI rule for clopidogrel interaction screening.
+    source_text: KB-distilled PPI DDI rule for clopidogrel with omeprazole/esomeprazole alias coverage.
   - rule_id: ppi_high_risk_ddi_watchlist_v1
     rule_code: PPI-DDI-002
     rule_name: Review clinically significant PPI interactions
@@ -65,6 +73,7 @@ rules:
     focus_terms:
       - PPI
       - interaction watchlist
+      - DDI
     evidence_fields:
       - medications.raw_name
       - diagnoses
@@ -77,12 +86,27 @@ rules:
             interacting_drugs:
               - warfarin
               - digoxin
+              - phenytoin
+              - diazepam
+              - ketoconazole
+              - itraconazole
+              - nelfinavir
+              - atazanavir
+              - methotrexate
+              - citalopram
+              - imipramine
     watchlist:
       - warfarin
       - digoxin
-      - acid_dependent_targeted_antitumor_drug
-      - antiviral_drug_with_acid_absorption_dependency
-      - antifungal_drug_with_acid_absorption_dependency
+      - phenytoin
+      - diazepam
+      - ketoconazole
+      - itraconazole
+      - nelfinavir
+      - atazanavir
+      - methotrexate
+      - citalopram
+      - imipramine
     evidence_requirements:
       case_fields:
         - medication_name
@@ -91,4 +115,4 @@ rules:
     recommendation:
       action: verify_interaction_management
       text: Check clinical relevance, monitoring needs, and whether timing adjustment, alternative therapy, or drug replacement is required.
-    source_text: Core PPI DDI watchlist rule for clinically meaningful interaction review.
+    source_text: KB-distilled PPI DDI watchlist for clinically meaningful interaction screening.

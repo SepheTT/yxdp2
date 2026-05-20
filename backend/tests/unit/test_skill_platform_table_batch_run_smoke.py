@@ -414,8 +414,14 @@ class SkillPlatformTableBatchRunSmokeTests(unittest.TestCase):
                     evidence = hits[0]["evidence"]["table_cell_evidences"]
                     self.assertTrue(evidence, (patient_id, group))
                     self.assertEqual(hits[0]["evidence_status"], "needs_evidence")
-                    self.assertIsNone(hits[0]["clinical_action"])
-                    self.assertIsNone(hits[0]["recommendation"])
+                    if group == "ddi_pair_hit":
+                        self.assertIsInstance(hits[0]["clinical_action"], dict)
+                        self.assertTrue(hits[0]["clinical_action"].get("management"))
+                        self.assertTrue(hits[0]["clinical_action"].get("monitoring"))
+                    else:
+                        self.assertIsNone(hits[0]["clinical_action"])
+                        self.assertIsInstance(hits[0]["recommendation"], dict)
+                        self.assertTrue(hits[0]["recommendation"].get("text"))
 
                 version = fetch_one(
                     conn,

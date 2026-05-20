@@ -203,9 +203,18 @@ def _select_chunks(
     selected: list[dict] = []
     selected_kb_doc_titles: set[str] = set()
 
+    def _has_structured_asset_ref(item: dict) -> bool:
+        ref = item.get("structured_asset_ref")
+        return isinstance(ref, dict) and bool(ref)
+
     def _append_kb_if_new_doc(item: dict) -> bool:
         title = str(item.get("doc_title") or "").strip()
         key = _doc_title_key(title)
+        if _has_structured_asset_ref(item):
+            if key:
+                selected_kb_doc_titles.add(key)
+            selected.append(item)
+            return True
         if not key:
             selected.append(item)
             return True
@@ -325,6 +334,8 @@ def bind_evidence(finding: dict, evidence_chunks: list[dict]) -> list[dict]:
                 "source_kind": source_kind,
                 "source_id": source_id,
                 "source_chunk_id": source_chunk_id,
+                **({"structured_asset_ref": chunk.get("structured_asset_ref")} if isinstance(chunk.get("structured_asset_ref"), dict) else {}),
+                **({"quote_hash": chunk.get("structured_asset_ref", {}).get("quote_hash")} if isinstance(chunk.get("structured_asset_ref"), dict) and chunk.get("structured_asset_ref", {}).get("quote_hash") else {}),
             }
         )
     return bound

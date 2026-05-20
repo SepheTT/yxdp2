@@ -18,20 +18,29 @@
     "note": "PR32c activates all five requested pilot runtime dimensions with bounded deterministic operators. DDI remains a curated catalog, not full DDI.",
     "planned_runtime_dimensions": []
   },
+  "platform_capabilities": [
+    "structured_asset_provenance/v1",
+    "explainable_rule_hit/v1",
+    "deterministic_evidence_binding/v1"
+  ],
   "product_id": "clinical_table_batch_review",
   "review_type": "ppi_medication_review",
   "rule_pack_id": "ppi_table_batch_v1",
   "rule_pack_schema": {
     "allowed_ops": [
-      "has_drug_class",
+      "administration_constraint_violation",
       "count_drug_class_at_least",
-      "has_drug_pair",
-      "missing_indication_tag",
+      "daily_dose_outside_range",
+      "ddi_pair_in_catalog",
       "dose_outside_range",
-      "route_not_allowed",
+      "duration_outside_range",
       "frequency_not_allowed",
-      "special_population_flag",
-      "ddi_pair_in_catalog"
+      "has_drug_class",
+      "has_drug_pair",
+      "hp_regimen_incomplete",
+      "missing_indication_tag",
+      "route_not_allowed",
+      "special_population_flag"
     ],
     "arbitrary_code_allowed": false,
     "evaluation_model": "bounded_ops_v1"
@@ -55,7 +64,9 @@
               "left": {
                 "aliases": [
                   "clopidogrel",
-                  "氯吡格雷"
+                  "氯吡格雷",
+                  "硫酸氢氯吡格雷",
+                  "硫酸氢氯吡格雷片"
                 ]
               },
               "right": {
@@ -63,8 +74,14 @@
                   "omeprazole",
                   "esomeprazole",
                   "奥美拉唑",
+                  "奥美拉唑钠",
+                  "奥美拉唑镁",
                   "艾司奥美拉唑",
-                  "埃索美拉唑"
+                  "埃索美拉唑",
+                  "艾司奥美拉唑镁",
+                  "埃索美拉唑镁",
+                  "洛赛克",
+                  "耐信"
                 ]
               }
             },
@@ -103,7 +120,7 @@
       "scope": "case",
       "severity": "high",
       "source_asset": "ppi_ddi_core.yaml",
-      "source_text": "Core PPI DDI rule for clopidogrel interaction screening."
+      "source_text": "KB-distilled PPI DDI rule for clopidogrel with omeprazole/esomeprazole alias coverage."
     },
     {
       "applies_to": {
@@ -123,7 +140,16 @@
               "anchor_drug_class": "PPI",
               "interacting_drugs": [
                 "warfarin",
-                "digoxin"
+                "digoxin",
+                "phenytoin",
+                "diazepam",
+                "ketoconazole",
+                "itraconazole",
+                "nelfinavir",
+                "atazanavir",
+                "methotrexate",
+                "citalopram",
+                "imipramine"
               ]
             },
             "op": "ddi_pair_in_catalog"
@@ -146,7 +172,8 @@
       "finding_suffix": "watchlist",
       "focus_terms": [
         "PPI",
-        "interaction watchlist"
+        "interaction watchlist",
+        "DDI"
       ],
       "recommendation": {
         "action": "verify_interaction_management",
@@ -160,13 +187,19 @@
       "scope": "case",
       "severity": "medium",
       "source_asset": "ppi_ddi_core.yaml",
-      "source_text": "Core PPI DDI watchlist rule for clinically meaningful interaction review.",
+      "source_text": "KB-distilled PPI DDI watchlist for clinically meaningful interaction screening.",
       "watchlist": [
         "warfarin",
         "digoxin",
-        "acid_dependent_targeted_antitumor_drug",
-        "antiviral_drug_with_acid_absorption_dependency",
-        "antifungal_drug_with_acid_absorption_dependency"
+        "phenytoin",
+        "diazepam",
+        "ketoconazole",
+        "itraconazole",
+        "nelfinavir",
+        "atazanavir",
+        "methotrexate",
+        "citalopram",
+        "imipramine"
       ]
     },
     {
@@ -213,6 +246,25 @@
               "drug_class": "PPI"
             },
             "op": "frequency_not_allowed"
+          },
+          {
+            "args": {
+              "drug_class": "PPI",
+              "missing_is_outside": false
+            },
+            "op": "duration_outside_range"
+          },
+          {
+            "args": {
+              "drug_class": "PPI"
+            },
+            "op": "daily_dose_outside_range"
+          },
+          {
+            "args": {
+              "drug_class": "PPI"
+            },
+            "op": "administration_constraint_violation"
           }
         ],
         "logic": "any"
@@ -221,17 +273,20 @@
         "medications.raw_name",
         "medications.dose",
         "medications.frequency",
-        "medications.route"
+        "medications.route",
+        "medications.duration"
       ],
       "evidence_requirements": {
         "case_fields": [
           "medication_name",
           "single_dose",
           "frequency",
-          "route"
+          "route",
+          "duration"
         ],
         "kb_doc_keys": [
-          "ppi_drug_label_dose"
+          "ppi_drug_label_dose",
+          "ppi_administration_constraint"
         ]
       },
       "finding_suffix": "dose_route_frequency",
@@ -239,21 +294,25 @@
         "PPI",
         "dose",
         "route",
-        "frequency"
+        "frequency",
+        "duration",
+        "regimen",
+        "daily_dose",
+        "administration_constraint"
       ],
       "recommendation": {
-        "action": "complete_prescription_fields",
-        "text": "Supplement route, single dose, and frequency before judging dose rationality against drug labels and guideline dosing recommendations."
+        "action": "complete_and_verify_prescription_regimen",
+        "text": "Verify route, single dose, frequency, daily dose, treatment duration, and injectable administration constraints against label-derived regimens before judging PPI dose rationality."
       },
       "rule_code": "PPI-DOSE-001",
       "rule_group": "dose_out_of_range",
       "rule_id": "ppi_dose_route_frequency_required_v1",
-      "rule_name": "PPI route, dose, and frequency must be reviewable",
+      "rule_name": "PPI route, dose, frequency, duration, and administration constraints must be reviewable",
       "runtime_enabled": true,
       "scope": "case",
       "severity": "medium",
       "source_asset": "ppi_dosage.yaml",
-      "source_text": "PPI dose-route-frequency completeness rule for table prescription review."
+      "source_text": "KB-distilled PPI regimen table plus administration-constraint screening rule for table prescription review."
     },
     {
       "applies_to": {
@@ -447,6 +506,68 @@
       "severity": "high",
       "source_asset": "ppi_indication.yaml",
       "source_text": "PPI indication review rule for diagnosis-linked prescription assessment."
+    },
+    {
+      "applies_to": {
+        "domain_variant": "ppi_medication_review",
+        "product_id": "clinical_table_batch_review",
+        "review_types": [
+          "ppi_medication_review"
+        ]
+      },
+      "capability_type": "medication_analysis",
+      "dimension": "drug_selection",
+      "emits_finding": true,
+      "evaluation": {
+        "conditions": [
+          {
+            "args": {
+              "expected_components": [
+                "PPI_or_P-CAB",
+                "bismuth",
+                "two_Hp_antibiotics"
+              ]
+            },
+            "op": "hp_regimen_incomplete"
+          }
+        ],
+        "logic": "all"
+      },
+      "evidence_fields": [
+        "medications.raw_name",
+        "medications.dose",
+        "medications.frequency",
+        "medications.route",
+        "diagnoses"
+      ],
+      "evidence_requirements": {
+        "case_fields": [
+          "medication_name",
+          "diagnosis"
+        ],
+        "kb_doc_keys": [
+          "ppi_hp_eradication_regimen"
+        ]
+      },
+      "finding_suffix": "hp_regimen_incomplete",
+      "focus_terms": [
+        "Hp eradication",
+        "PPI",
+        "bismuth",
+        "antibiotic"
+      ],
+      "recommendation": {
+        "action": "verify_hp_eradication_regimen_completeness",
+        "text": "When Hp eradication is the stated indication, verify that the uploaded orders contain acid suppression plus bismuth and two appropriate antibiotics, or document why the order set is incomplete."
+      },
+      "rule_code": "PPI-HP-001",
+      "rule_group": "drug_selection_review",
+      "rule_id": "ppi_hp_eradication_regimen_incomplete_v1",
+      "rule_name": "Hp eradication regimen completeness should be verified when Hp indication is present",
+      "runtime_enabled": true,
+      "scope": "case",
+      "severity": "medium",
+      "source_text": "KB-distilled Hp eradication regimen completeness screening rule."
     }
   ],
   "runtime_adapter": "clinical_table_batch",

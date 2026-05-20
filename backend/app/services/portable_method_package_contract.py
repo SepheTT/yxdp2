@@ -47,6 +47,13 @@ PORTABLE_PACKAGE_REQUIRED_PREFIXES_V2 = frozenset({
 })
 PPI_TABLE_BATCH_CLINICAL_DICTIONARY_FILES = frozenset({
     "source/clinical_dictionaries/drug_classes.json",
+    "source/clinical_dictionaries/drug_master.json",
+    "source/clinical_dictionaries/dose_regimens.json",
+    "source/clinical_dictionaries/sup_risk_factors.json",
+    "source/clinical_dictionaries/gastroprotection_risk_model.json",
+    "source/clinical_dictionaries/hp_eradication_regimens.json",
+    "source/clinical_dictionaries/special_population_guidance.json",
+    "source/clinical_dictionaries/administration_constraints.json",
     "source/clinical_dictionaries/indication_concepts.json",
     "source/clinical_dictionaries/dose_table.json",
     "source/clinical_dictionaries/ddi_catalog.json",
@@ -66,6 +73,10 @@ _V2_RULE_PACK_ALLOWED_OPS = frozenset({
     "has_drug_pair",
     "missing_indication_tag",
     "dose_outside_range",
+    "daily_dose_outside_range",
+    "duration_outside_range",
+    "administration_constraint_violation",
+    "hp_regimen_incomplete",
     "route_not_allowed",
     "frequency_not_allowed",
     "special_population_flag",
@@ -591,6 +602,59 @@ def _validate_v2_ppi_dictionary_files(
             "source/clinical_dictionaries/drug_classes.json#/classes",
             code="ppi_drug_classes_empty",
         ))
+
+    drug_master, value_issues = _loads_package_json(
+        normalized_files,
+        "source/clinical_dictionaries/drug_master.json",
+        "ppi_drug_master",
+    )
+    issues.extend(value_issues)
+    if not value_issues:
+        issues.extend(_schema_version(drug_master, "clinical-drug-master/v1", "source/clinical_dictionaries/drug_master.json"))
+        entries = drug_master.get("entries") if isinstance(drug_master, dict) else None
+        if not isinstance(entries, list):
+            issues.append(_json_issue(
+                "ppi_drug_master_entries_invalid",
+                "source/clinical_dictionaries/drug_master.json#/entries",
+                "drug_master entries must be a list",
+            ))
+
+    dose_regimens, value_issues = _loads_package_json(
+        normalized_files,
+        "source/clinical_dictionaries/dose_regimens.json",
+        "ppi_dose_regimens",
+    )
+    issues.extend(value_issues)
+    if not value_issues:
+        issues.extend(_schema_version(dose_regimens, "clinical-dose-regimens/v1", "source/clinical_dictionaries/dose_regimens.json"))
+        entries = dose_regimens.get("entries") if isinstance(dose_regimens, dict) else None
+        if not isinstance(entries, list):
+            issues.append(_json_issue(
+                "ppi_dose_regimens_entries_invalid",
+                "source/clinical_dictionaries/dose_regimens.json#/entries",
+                "dose_regimens entries must be a list",
+            ))
+
+    for file_name, schema_version, code_prefix in (
+        ("sup_risk_factors.json", "clinical-sup-risk-factors/v1", "ppi_sup_risk_factors"),
+        ("gastroprotection_risk_model.json", "clinical-gastroprotection-risk-model/v1", "ppi_gastroprotection_risk_model"),
+        ("hp_eradication_regimens.json", "clinical-hp-eradication-regimens/v1", "ppi_hp_eradication_regimens"),
+        ("special_population_guidance.json", "clinical-special-population-guidance/v1", "ppi_special_population_guidance"),
+        ("administration_constraints.json", "clinical-administration-constraints/v1", "ppi_administration_constraints"),
+    ):
+        path = f"source/clinical_dictionaries/{file_name}"
+        payload, value_issues = _loads_package_json(normalized_files, path, code_prefix)
+        issues.extend(value_issues)
+        if value_issues:
+            continue
+        issues.extend(_schema_version(payload, schema_version, path))
+        entries = payload.get("entries") if isinstance(payload, dict) else None
+        if not isinstance(entries, list):
+            issues.append(_json_issue(
+                f"{code_prefix}_entries_invalid",
+                f"{path}#/entries",
+                f"{file_name} entries must be a list",
+            ))
 
     indication_concepts, value_issues = _loads_package_json(
         normalized_files,

@@ -3,13 +3,69 @@
     "GERD": {
       "keywords": [
         "胃食管反流",
-        "反流性食管炎",
         "胃食管反流病",
-        "食管炎",
-        "糜烂性食管炎",
+        "反流性食管炎",
         "反流性食道炎",
+        "食管炎",
         "食道炎",
+        "糜烂性食管炎",
         "gerd"
+      ]
+    },
+    "anastomotic_ulcer": {
+      "keywords": [
+        "吻合口溃疡",
+        "吻合口部溃疡"
+      ]
+    },
+    "antithrombotic_gastroprotection": {
+      "keywords": [
+        "抗血小板胃保护",
+        "抗凝胃保护",
+        "抗栓胃保护",
+        "双联抗血小板",
+        "DAPT",
+        "冠脉支架",
+        "华法林合用",
+        "抗凝治疗",
+        "抗血小板治疗"
+      ]
+    },
+    "duodenal_ulcer": {
+      "keywords": [
+        "十二指肠溃疡",
+        "十二指肠球部溃疡"
+      ]
+    },
+    "erosive_esophagitis": {
+      "keywords": [
+        "糜烂性反流性食管炎",
+        "糜烂性食管炎"
+      ]
+    },
+    "gastric_ulcer": {
+      "keywords": [
+        "胃溃疡"
+      ]
+    },
+    "gi_bleeding_or_ulcer_history": {
+      "keywords": [
+        "既往消化道出血",
+        "消化道出血史",
+        "溃疡病史",
+        "胃溃疡史",
+        "十二指肠溃疡史",
+        "黑便史",
+        "上消化道出血史"
+      ]
+    },
+    "high_risk_gastroprotection": {
+      "keywords": [
+        "高危胃保护",
+        "胃肠道高危",
+        "老年合并抗栓",
+        "老年合并NSAID",
+        "老年合并激素"
       ]
     },
     "hp_eradication": {
@@ -21,14 +77,41 @@
         "hp感染",
         "hp根除",
         "hp阳性",
-        "h.pylori"
+        "h.pylori",
+        "根除治疗"
+      ]
+    },
+    "maintenance_reflux": {
+      "keywords": [
+        "维持治疗",
+        "防止复发",
+        "预防复发",
+        "反复发作",
+        "复发性反流性食管炎"
       ]
     },
     "nsaid_gastroprotection": {
       "keywords": [
         "nsaid",
+        "nsaids",
         "非甾体",
-        "阿司匹林"
+        "非甾体类抗炎药",
+        "阿司匹林",
+        "抗血小板",
+        "双联抗血小板",
+        "抗栓",
+        "抗凝",
+        "消化道损伤",
+        "消化道出血风险",
+        "糖皮质激素"
+      ]
+    },
+    "pathologic_hypersecretion": {
+      "keywords": [
+        "卓艾综合征",
+        "卓-艾综合征",
+        "zollinger",
+        "胃泌素瘤"
       ]
     },
     "peptic_ulcer": {
@@ -43,13 +126,44 @@
         "溃疡病"
       ]
     },
+    "reflux_esophagitis": {
+      "keywords": [
+        "反流性食管炎",
+        "反流性食道炎",
+        "返流性食道炎"
+      ]
+    },
     "stress_ulcer_prophylaxis": {
       "keywords": [
         "应激性溃疡",
         "预防应激",
         "应激性溃疡预防",
         "应激性黏膜病变",
-        "sup"
+        "应激性黏膜损伤",
+        "srmd",
+        "sup",
+        "机械通气",
+        "机械通气超过48h",
+        "凝血机制障碍",
+        "icu",
+        "picu",
+        "严重创伤",
+        "严重烧伤",
+        "严重颅脑",
+        "颅脑损伤",
+        "颈脊髓外伤",
+        "重大手术",
+        "复杂手术",
+        "急性肾功能衰竭",
+        "肾脏替代治疗"
+      ]
+    },
+    "symptomatic_gerd": {
+      "keywords": [
+        "烧心",
+        "反酸",
+        "症状控制",
+        "胃-食管反流病"
       ]
     },
     "upper_gi_bleeding": {
@@ -60,17 +174,11 @@
         "十二指肠出血",
         "呕血",
         "黑便",
-        "柏油样便"
-      ]
-    },
-    "pathologic_hypersecretion": {
-      "keywords": [
-        "卓艾综合征",
-        "卓-艾综合征",
-        "zollinger",
-        "胃泌素瘤"
+        "柏油样便",
+        "forrest"
       ]
     }
   },
+  "coverage_status": "kb_distilled_v0",
   "schema_version": "clinical-indication-concepts/v1"
 }

@@ -1,0 +1,699 @@
+{
+  "code_fields": {
+    "approval_number": "not_available_in_bound_kb",
+    "atc": "not_available_in_bound_kb",
+    "hospital_drug_code": "requires_hospital_master",
+    "medical_insurance_code": "not_available_in_bound_kb"
+  },
+  "coverage_status": "kb_distilled_partial",
+  "entries": [
+    {
+      "aliases": [
+        "奥美拉唑",
+        "奥美拉唑钠",
+        "注射用奥美拉唑钠",
+        "奥美拉唑镁",
+        "奥美拉唑镁肠溶片",
+        "奥美拉唑肠溶胶囊",
+        "奥美拉唑肠溶片",
+        "奥美拉唑肠溶微丸",
+        "omeprazole"
+      ],
+      "brand_names": [
+        "洛赛克",
+        "洛赛克MUPS",
+        "Losec"
+      ],
+      "canonical_name": "奥美拉唑",
+      "class_id": "PPI",
+      "entry_id": "ppi_omeprazole_kb_v0",
+      "forms": [
+        "肠溶片",
+        "肠溶胶囊",
+        "肠溶微丸",
+        "注射剂"
+      ],
+      "generic_name": "奥美拉唑",
+      "source_docs": [
+        "PPI_说明书包_精简版_20260511/奥美拉唑.md"
+      ],
+      "spec_examples": [
+        "10mg",
+        "20mg",
+        "40mg"
+      ]
+    },
+    {
+      "aliases": [
+        "艾司奥美拉唑",
+        "埃索美拉唑",
+        "艾司奥美拉唑镁",
+        "埃索美拉唑镁",
+        "艾司奥美拉唑镁肠溶片",
+        "注射用艾司奥美拉唑钠",
+        "esomeprazole"
+      ],
+      "brand_names": [
+        "耐信",
+        "Nexium"
+      ],
+      "canonical_name": "艾司奥美拉唑",
+      "class_id": "PPI",
+      "entry_id": "ppi_esomeprazole_kb_v0",
+      "forms": [
+        "肠溶片",
+        "注射剂"
+      ],
+      "generic_name": "艾司奥美拉唑",
+      "source_docs": [
+        "PPI_说明书包_精简版_20260511/艾司奥美拉唑.md",
+        "PPI_说明书包_精简版_20260511/埃索美拉唑.md"
+      ],
+      "spec_examples": [
+        "20mg",
+        "40mg"
+      ]
+    },
+    {
+      "aliases": [
+        "泮托拉唑",
+        "泮托拉唑钠",
+        "泮托拉唑钠肠溶片",
+        "注射用泮托拉唑钠",
+        "pantoprazole"
+      ],
+      "brand_names": [
+        "潘妥洛克"
+      ],
+      "canonical_name": "泮托拉唑",
+      "class_id": "PPI",
+      "entry_id": "ppi_pantoprazole_kb_v0",
+      "forms": [
+        "肠溶片",
+        "注射剂"
+      ],
+      "generic_name": "泮托拉唑",
+      "source_docs": [
+        "PPI_说明书包_精简版_20260511/泮托拉唑.md"
+      ],
+      "spec_examples": [
+        "20mg",
+        "40mg"
+      ]
+    },
+    {
+      "aliases": [
+        "雷贝拉唑",
+        "雷贝拉唑钠",
+        "雷贝拉唑钠肠溶片",
+        "注射用雷贝拉唑钠",
+        "rabeprazole"
+      ],
+      "brand_names": [
+        "波利特"
+      ],
+      "canonical_name": "雷贝拉唑",
+      "class_id": "PPI",
+      "entry_id": "ppi_rabeprazole_kb_v0",
+      "forms": [
+        "肠溶片",
+        "注射剂"
+      ],
+      "generic_name": "雷贝拉唑",
+      "source_docs": [
+        "PPI_说明书包_精简版_20260511/雷贝拉唑.md"
+      ],
+      "spec_examples": [
+        "10mg",
+        "20mg"
+      ]
+    },
+    {
+      "aliases": [
+        "兰索拉唑",
+        "兰索拉唑肠溶片",
+        "兰索拉唑肠溶胶囊",
+        "兰索拉唑口崩片",
+        "注射用兰索拉唑",
+        "lansoprazole"
+      ],
+      "brand_names": [
+        "达克普隆",
+        "奥维加"
+      ],
+      "canonical_name": "兰索拉唑",
+      "class_id": "PPI",
+      "entry_id": "ppi_lansoprazole_kb_v0",
+      "forms": [
+        "肠溶片",
+        "肠溶胶囊",
+        "口崩片",
+        "注射剂"
+      ],
+      "generic_name": "兰索拉唑",
+      "source_docs": [
+        "PPI_说明书包_精简版_20260511/兰索拉唑.md"
+      ],
+      "spec_examples": [
+        "15mg",
+        "30mg"
+      ]
+    },
+    {
+      "aliases": [
+        "艾普拉唑",
+        "艾普拉唑肠溶片",
+        "艾普拉唑钠",
+        "注射用艾普拉唑钠",
+        "ilaprazole"
+      ],
+      "brand_names": [
+        "壹丽安"
+      ],
+      "canonical_name": "艾普拉唑",
+      "class_id": "PPI",
+      "entry_id": "ppi_ilaprazole_kb_v0",
+      "forms": [
+        "肠溶片",
+        "注射剂"
+      ],
+      "generic_name": "艾普拉唑",
+      "source_docs": [
+        "PPI_说明书包_精简版_20260511/艾普拉唑.md"
+      ],
+      "spec_examples": [
+        "5mg",
+        "10mg"
+      ]
+    },
+    {
+      "aliases": [
+        "伏诺拉生",
+        "富马酸伏诺拉生",
+        "富马酸伏诺拉生片",
+        "vonoprazan"
+      ],
+      "brand_names": [],
+      "canonical_name": "伏诺拉生",
+      "class_id": "P-CAB",
+      "coverage_note": "No brand alias was found in the bound KB snapshot.",
+      "entry_id": "pcab_vonoprazan_kb_v0",
+      "forms": [
+        "片剂"
+      ],
+      "generic_name": "伏诺拉生",
+      "source_docs": [
+        "PPI_说明书包_精简版_20260511/伏诺拉生.md"
+      ],
+      "spec_examples": [
+        "10mg",
+        "20mg"
+      ]
+    },
+    {
+      "aliases": [
+        "氯吡格雷",
+        "硫酸氢氯吡格雷",
+        "硫酸氢氯吡格雷片",
+        "clopidogrel"
+      ],
+      "brand_names": [],
+      "canonical_name": "氯吡格雷",
+      "class_id": "antiplatelet",
+      "class_ids": [
+        "antiplatelet"
+      ],
+      "entry_id": "antiplatelet_clopidogrel_kb_v0",
+      "forms": [
+        "片剂"
+      ],
+      "generic_name": "氯吡格雷",
+      "source_docs": [
+        "PPI_说明书包_精简版_20260511/氯吡格雷.md"
+      ],
+      "spec_examples": [
+        "75mg"
+      ]
+    },
+    {
+      "aliases": [
+        "华法林",
+        "华法林钠",
+        "华法林钠片",
+        "warfarin"
+      ],
+      "brand_names": [],
+      "canonical_name": "华法林",
+      "class_id": "interaction_watchlist",
+      "entry_id": "interaction_warfarin_kb_v0",
+      "forms": [
+        "片剂"
+      ],
+      "generic_name": "华法林",
+      "source_docs": [
+        "PPI_说明书包_精简版_20260511/华法林.md"
+      ],
+      "spec_examples": [
+        "2.5mg",
+        "3mg"
+      ]
+    },
+    {
+      "aliases": [
+        "地高辛",
+        "地高辛片",
+        "地高辛口服溶液",
+        "地高辛注射液",
+        "digoxin"
+      ],
+      "brand_names": [],
+      "canonical_name": "地高辛",
+      "class_id": "interaction_watchlist",
+      "entry_id": "interaction_digoxin_kb_v0",
+      "forms": [
+        "片剂",
+        "口服溶液",
+        "注射剂"
+      ],
+      "generic_name": "地高辛",
+      "source_docs": [
+        "PPI_说明书包_精简版_20260511/地高辛.md"
+      ],
+      "spec_examples": [
+        "0.25mg"
+      ]
+    },
+    {
+      "aliases": [
+        "法莫替丁",
+        "famotidine"
+      ],
+      "brand_names": [],
+      "canonical_name": "法莫替丁",
+      "class_id": "H2RA",
+      "entry_id": "h2ra_famotidine_kb_v0",
+      "forms": [
+        "片剂",
+        "注射剂"
+      ],
+      "generic_name": "法莫替丁",
+      "source_docs": [
+        "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf"
+      ],
+      "spec_examples": []
+    },
+    {
+      "aliases": [
+        "雷尼替丁",
+        "ranitidine"
+      ],
+      "brand_names": [],
+      "canonical_name": "雷尼替丁",
+      "class_id": "H2RA",
+      "entry_id": "h2ra_ranitidine_kb_v0",
+      "forms": [
+        "片剂",
+        "注射剂"
+      ],
+      "generic_name": "雷尼替丁",
+      "source_docs": [
+        "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf"
+      ],
+      "spec_examples": []
+    },
+    {
+      "aliases": [
+        "阿司匹林",
+        "阿司匹林肠溶片",
+        "拜阿司匹灵",
+        "aspirin"
+      ],
+      "brand_names": [],
+      "canonical_name": "阿司匹林",
+      "class_id": "antiplatelet",
+      "class_ids": [
+        "antiplatelet"
+      ],
+      "entry_id": "antiplatelet_aspirin_kb_v0",
+      "forms": [
+        "肠溶片",
+        "片剂"
+      ],
+      "generic_name": "阿司匹林",
+      "source_docs": [
+        "PPI 表格批量点评 KB distilled medication master v0"
+      ],
+      "spec_examples": [
+        "25mg",
+        "100mg"
+      ]
+    },
+    {
+      "aliases": [
+        "替格瑞洛",
+        "替格瑞洛片",
+        "ticagrelor"
+      ],
+      "brand_names": [],
+      "canonical_name": "替格瑞洛",
+      "class_id": "antiplatelet",
+      "class_ids": [
+        "antiplatelet"
+      ],
+      "entry_id": "antiplatelet_ticagrelor_kb_v0",
+      "forms": [
+        "片剂"
+      ],
+      "generic_name": "替格瑞洛",
+      "source_docs": [
+        "PPI 表格批量点评 KB distilled medication master v0"
+      ],
+      "spec_examples": [
+        "90mg"
+      ]
+    },
+    {
+      "aliases": [
+        "利伐沙班",
+        "利伐沙班片",
+        "rivaroxaban"
+      ],
+      "brand_names": [],
+      "canonical_name": "利伐沙班",
+      "class_id": "anticoagulant",
+      "class_ids": [
+        "anticoagulant"
+      ],
+      "entry_id": "anticoagulant_rivaroxaban_kb_v0",
+      "forms": [
+        "片剂"
+      ],
+      "generic_name": "利伐沙班",
+      "source_docs": [
+        "PPI 表格批量点评 KB distilled medication master v0"
+      ],
+      "spec_examples": [
+        "10mg",
+        "15mg",
+        "20mg"
+      ]
+    },
+    {
+      "aliases": [
+        "阿哌沙班",
+        "阿哌沙班片",
+        "apixaban"
+      ],
+      "brand_names": [],
+      "canonical_name": "阿哌沙班",
+      "class_id": "anticoagulant",
+      "class_ids": [
+        "anticoagulant"
+      ],
+      "entry_id": "anticoagulant_apixaban_kb_v0",
+      "forms": [
+        "片剂"
+      ],
+      "generic_name": "阿哌沙班",
+      "source_docs": [
+        "PPI 表格批量点评 KB distilled medication master v0"
+      ],
+      "spec_examples": [
+        "2.5mg",
+        "5mg"
+      ]
+    },
+    {
+      "aliases": [
+        "达比加群",
+        "达比加群酯",
+        "达比加群酯胶囊",
+        "dabigatran"
+      ],
+      "brand_names": [],
+      "canonical_name": "达比加群",
+      "class_id": "anticoagulant",
+      "class_ids": [
+        "anticoagulant"
+      ],
+      "entry_id": "anticoagulant_dabigatran_kb_v0",
+      "forms": [
+        "胶囊"
+      ],
+      "generic_name": "达比加群",
+      "source_docs": [
+        "PPI 表格批量点评 KB distilled medication master v0"
+      ],
+      "spec_examples": [
+        "110mg",
+        "150mg"
+      ]
+    },
+    {
+      "aliases": [
+        "布洛芬",
+        "布洛芬缓释胶囊",
+        "ibuprofen"
+      ],
+      "brand_names": [],
+      "canonical_name": "布洛芬",
+      "class_id": "NSAID",
+      "class_ids": [
+        "NSAID"
+      ],
+      "entry_id": "nsaid_ibuprofen_kb_v0",
+      "forms": [
+        "片剂",
+        "胶囊"
+      ],
+      "generic_name": "布洛芬",
+      "source_docs": [
+        "PPI 表格批量点评 KB distilled medication master v0"
+      ],
+      "spec_examples": [
+        "0.2g",
+        "0.3g"
+      ]
+    },
+    {
+      "aliases": [
+        "双氯芬酸",
+        "双氯芬酸钠",
+        "双氯芬酸钠缓释片",
+        "diclofenac"
+      ],
+      "brand_names": [],
+      "canonical_name": "双氯芬酸",
+      "class_id": "NSAID",
+      "class_ids": [
+        "NSAID"
+      ],
+      "entry_id": "nsaid_diclofenac_kb_v0",
+      "forms": [
+        "片剂",
+        "胶囊"
+      ],
+      "generic_name": "双氯芬酸",
+      "source_docs": [
+        "PPI 表格批量点评 KB distilled medication master v0"
+      ],
+      "spec_examples": [
+        "25mg",
+        "75mg"
+      ]
+    },
+    {
+      "aliases": [
+        "塞来昔布",
+        "塞来昔布胶囊",
+        "celecoxib"
+      ],
+      "brand_names": [],
+      "canonical_name": "塞来昔布",
+      "class_id": "NSAID",
+      "class_ids": [
+        "NSAID"
+      ],
+      "entry_id": "nsaid_celecoxib_kb_v0",
+      "forms": [
+        "胶囊"
+      ],
+      "generic_name": "塞来昔布",
+      "source_docs": [
+        "PPI 表格批量点评 KB distilled medication master v0"
+      ],
+      "spec_examples": [
+        "0.1g",
+        "0.2g"
+      ]
+    },
+    {
+      "aliases": [
+        "甲泼尼龙",
+        "甲泼尼龙片",
+        "注射用甲泼尼龙琥珀酸钠",
+        "methylprednisolone"
+      ],
+      "brand_names": [],
+      "canonical_name": "甲泼尼龙",
+      "class_id": "glucocorticoid",
+      "class_ids": [
+        "glucocorticoid"
+      ],
+      "entry_id": "glucocorticoid_methylprednisolone_kb_v0",
+      "forms": [
+        "片剂",
+        "注射剂"
+      ],
+      "generic_name": "甲泼尼龙",
+      "source_docs": [
+        "PPI 表格批量点评 KB distilled medication master v0"
+      ],
+      "spec_examples": [
+        "4mg",
+        "40mg"
+      ]
+    },
+    {
+      "aliases": [
+        "地塞米松",
+        "地塞米松片",
+        "地塞米松磷酸钠注射液",
+        "dexamethasone"
+      ],
+      "brand_names": [],
+      "canonical_name": "地塞米松",
+      "class_id": "glucocorticoid",
+      "class_ids": [
+        "glucocorticoid"
+      ],
+      "entry_id": "glucocorticoid_dexamethasone_kb_v0",
+      "forms": [
+        "片剂",
+        "注射剂"
+      ],
+      "generic_name": "地塞米松",
+      "source_docs": [
+        "PPI 表格批量点评 KB distilled medication master v0"
+      ],
+      "spec_examples": [
+        "0.75mg",
+        "5mg"
+      ]
+    },
+    {
+      "aliases": [
+        "阿莫西林",
+        "阿莫西林胶囊",
+        "阿莫西林克拉维酸钾",
+        "amoxicillin"
+      ],
+      "brand_names": [],
+      "canonical_name": "阿莫西林",
+      "class_id": "antibiotic_hp",
+      "class_ids": [
+        "antibiotic_hp"
+      ],
+      "entry_id": "hp_antibiotic_amoxicillin_kb_v0",
+      "forms": [
+        "胶囊",
+        "片剂"
+      ],
+      "generic_name": "阿莫西林",
+      "source_docs": [
+        "PPI 表格批量点评 KB distilled medication master v0"
+      ],
+      "spec_examples": [
+        "0.25g",
+        "0.5g"
+      ]
+    },
+    {
+      "aliases": [
+        "克拉霉素",
+        "克拉霉素片",
+        "clarithromycin"
+      ],
+      "brand_names": [],
+      "canonical_name": "克拉霉素",
+      "class_id": "antibiotic_hp",
+      "class_ids": [
+        "antibiotic_hp"
+      ],
+      "entry_id": "hp_antibiotic_clarithromycin_kb_v0",
+      "forms": [
+        "片剂"
+      ],
+      "generic_name": "克拉霉素",
+      "source_docs": [
+        "PPI 表格批量点评 KB distilled medication master v0"
+      ],
+      "spec_examples": [
+        "0.25g",
+        "0.5g"
+      ]
+    },
+    {
+      "aliases": [
+        "甲硝唑",
+        "甲硝唑片",
+        "metronidazole"
+      ],
+      "brand_names": [],
+      "canonical_name": "甲硝唑",
+      "class_id": "antibiotic_hp",
+      "class_ids": [
+        "antibiotic_hp"
+      ],
+      "entry_id": "hp_antibiotic_metronidazole_kb_v0",
+      "forms": [
+        "片剂"
+      ],
+      "generic_name": "甲硝唑",
+      "source_docs": [
+        "PPI 表格批量点评 KB distilled medication master v0"
+      ],
+      "spec_examples": [
+        "0.2g"
+      ]
+    },
+    {
+      "aliases": [
+        "枸橼酸铋钾",
+        "枸橼酸铋钾胶囊",
+        "胶体果胶铋",
+        "铋剂",
+        "bismuth"
+      ],
+      "brand_names": [],
+      "canonical_name": "枸橼酸铋钾",
+      "class_id": "bismuth",
+      "class_ids": [
+        "bismuth"
+      ],
+      "entry_id": "hp_bismuth_potassium_bismuth_citrate_kb_v0",
+      "forms": [
+        "胶囊",
+        "颗粒"
+      ],
+      "generic_name": "枸橼酸铋钾",
+      "source_docs": [
+        "PPI 表格批量点评 KB distilled medication master v0"
+      ],
+      "spec_examples": [
+        "110mg",
+        "0.3g"
+      ]
+    }
+  ],
+  "known_limits": [
+    "This is a KB-distilled formulary-normalization seed, not a hospital drug master.",
+    "Bound KB docs do not provide complete ATC, medical-insurance, hospital-drug-code, approval-number, packaging, price, or local formulary-status coverage.",
+    "Brand aliases are limited to names observed or clinically normalized during KB distillation and require pharmacy validation before supported release.",
+    "Expanded antithrombotic/NSAID/steroid/Hp adjunct medication entries are KB-distilled aliases for screening; they are not a complete hospital drug catalog.",
+    "ATC,医保编码,院内编码,批准文号,厂家 and formulary-status fields remain sparse until a hospital master-data export is provided."
+  ],
+  "schema_version": "clinical-drug-master/v1",
+  "source": "distilled_from_18_bound_kb_docs_2026_05_20",
+  "source_skill_id": "59cbeef4-3b3a-431c-a314-eb18b4ef4d16"
+}
