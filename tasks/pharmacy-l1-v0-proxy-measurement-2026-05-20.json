@@ -1,0 +1,90 @@
+{
+  "schema_version": "pharmacy_l1_v0_proxy_measurement/v1",
+  "generated_at": "2026-05-20T15:43:06.331829+00:00",
+  "cases_scanned": 250,
+  "cases_parsed": 250,
+  "patient_facts_parse_errors": 0,
+  "source_modes": {
+    "legacy_proxy": 246,
+    "mixed_proxy": 1,
+    "pharmacy_core": 3
+  },
+  "medication_order_counts": {
+    "total": 2159,
+    "p50": 2.0,
+    "p95": 51.55,
+    "max": 79
+  },
+  "key_lab_counts": {
+    "total": 2404,
+    "p50": 0.0,
+    "p95": 78.0,
+    "max": 466
+  },
+  "coverage": {
+    "has_age": {
+      "cases": 3,
+      "percent": 1.2
+    },
+    "has_any_order_dose": {
+      "cases": 94,
+      "percent": 37.6
+    },
+    "has_any_order_frequency": {
+      "cases": 97,
+      "percent": 38.8
+    },
+    "has_any_order_route": {
+      "cases": 95,
+      "percent": 38.0
+    },
+    "has_complete_order_core": {
+      "cases": 90,
+      "percent": 36.0
+    },
+    "has_medication_order_name": {
+      "cases": 168,
+      "percent": 67.2
+    },
+    "has_renal_lab": {
+      "cases": 49,
+      "percent": 19.6
+    },
+    "has_sex": {
+      "cases": 3,
+      "percent": 1.2
+    },
+    "has_source_backed_complete_order_core": {
+      "cases": 2,
+      "percent": 0.8
+    },
+    "has_source_backed_medication_order": {
+      "cases": 4,
+      "percent": 1.6
+    },
+    "has_weight": {
+      "cases": 0,
+      "percent": 0.0
+    },
+    "has_source_backed_renal_lab": {
+      "cases": 0,
+      "percent": 0.0
+    }
+  },
+  "missingness_key_counts": {
+    "missing_age": 2,
+    "missing_medication_order_core_fields": 115,
+    "missing_renal_function_lab": 4,
+    "missing_sex": 2,
+    "missing_weight": 5
+  },
+  "evidence_summary": {
+    "medication_orders_total": 2159,
+    "medication_orders_without_source_refs": 2011,
+    "medication_orders_without_source_refs_percent": 93.14,
+    "key_labs_total": 2404,
+    "key_labs_without_source_refs": 2384,
+    "key_labs_without_source_refs_percent": 99.17
+  },
+  "privacy_note": "Aggregate-only report; patient identifiers, drug names, lab names, quotes, filenames, and raw facts are intentionally omitted."
+}
