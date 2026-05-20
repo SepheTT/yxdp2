@@ -26,6 +26,9 @@ SHA_SHORT=""
 BRANCH=""
 TIMESTAMP=""
 TMPDIR_BUILD=""
+RERANKER_MODEL_REPO="${RERANKER_MODEL_REPO:-BAAI/bge-reranker-v2-m3}"
+RERANKER_MODEL_LOCAL_PATH="${RERANKER_MODEL_LOCAL_PATH:-/opt/medai/models/bge-reranker-v2-m3}"
+PREFETCH_RERANKER_MODEL="${PREFETCH_RERANKER_MODEL:-1}"
 
 # ---------------------------------------------------------------------------
 # 日志工具
@@ -131,13 +134,21 @@ print(f'  npm:    {len(DEFAULT_NPM_PACKAGES)} packages')
 # ---------------------------------------------------------------------------
 build_images() {
   local tag="$SHA_SHORT"
+  local -a reranker_build_args=(
+    --build-arg "RERANKER_MODEL_REPO=$RERANKER_MODEL_REPO"
+    --build-arg "RERANKER_MODEL_LOCAL_PATH=$RERANKER_MODEL_LOCAL_PATH"
+    --build-arg "PREFETCH_RERANKER_MODEL=$PREFETCH_RERANKER_MODEL"
+  )
+  if [[ -n "${HF_ENDPOINT:-}" ]]; then
+    reranker_build_args+=(--build-arg "HF_ENDPOINT=$HF_ENDPOINT")
+  fi
 
   # --- 5 个独立镜像 ---
   log "构建 medai-backend:$tag ..."
-  docker build -t "medai-backend:$tag" -f "$ROOT_DIR/backend/Dockerfile" "$ROOT_DIR/backend"
+  docker build "${reranker_build_args[@]}" -t "medai-backend:$tag" -f "$ROOT_DIR/backend/Dockerfile" "$ROOT_DIR/backend"
 
   log "构建 medai-worker:$tag ..."
-  docker build -t "medai-worker:$tag" -f "$ROOT_DIR/backend/Dockerfile.worker" "$ROOT_DIR/backend"
+  docker build "${reranker_build_args[@]}" -t "medai-worker:$tag" -f "$ROOT_DIR/backend/Dockerfile.worker" "$ROOT_DIR/backend"
 
   log "构建 medai-frontend:$tag ..."
   docker build -t "medai-frontend:$tag" \
@@ -184,6 +195,20 @@ build_images() {
   fi
 
   log "全部业务镜像构建完成"
+}
+
+verify_reranker_image() {
+  local tag="$SHA_SHORT"
+  if [[ "${PREFETCH_RERANKER_MODEL:-1}" != "1" ]]; then
+    warn "PREFETCH_RERANKER_MODEL=$PREFETCH_RERANKER_MODEL，跳过 worker 镜像内 BGE 模型加载校验"
+    return 0
+  fi
+  local image
+  for image in "medai-backend:$tag" "medai-worker:$tag"; do
+    log "校验 $image 内 BGE reranker 可加载..."
+    docker run --rm "$image" python -m app.cli.reranker_check --load-model
+  done
+  log "BGE reranker 镜像校验通过"
 }
 
 # ---------------------------------------------------------------------------
@@ -251,7 +276,7 @@ generate_release_json() {
   docker image inspect "medai-hmac-proxy:$tag" >/dev/null 2>&1 && has_hmac="true"
   docker image inspect "medai-nanobot:$tag" >/dev/null 2>&1 && has_nanobot="true"
 
-  python3 - "$output" "$SHA_FULL" "$SHA_SHORT" "$BRANCH" "$TIMESTAMP" "$has_hmac" "$has_nanobot" <<'PY'
+  python3 - "$output" "$SHA_FULL" "$SHA_SHORT" "$BRANCH" "$TIMESTAMP" "$has_hmac" "$has_nanobot" "$RERANKER_MODEL_REPO" "$RERANKER_MODEL_LOCAL_PATH" <<'PY'
 import json
 import sys
 from datetime import datetime, timezone
@@ -263,6 +288,8 @@ branch = sys.argv[4]
 timestamp = sys.argv[5]
 has_hmac = sys.argv[6] == "true"
 has_nanobot = sys.argv[7] == "true"
+reranker_model_repo = sys.argv[8]
+reranker_model_path = sys.argv[9]
 
 built = ["medai-backend", "medai-worker", "medai-frontend"]
 if has_hmac:
@@ -299,6 +326,12 @@ release = {
         "infra": infra,
         "sandbox": ["skill-runtime:latest"],
     },
+    "reranker": {
+        "package": "FlagEmbedding==1.4.0",
+        "model_repo": reranker_model_repo,
+        "model_path": reranker_model_path,
+        "llm_fallback_default": False,
+    },
 }
 
 with open(output_path, "w", encoding="utf-8") as f:
@@ -334,7 +367,7 @@ assemble_package() {
 
   # scripts/
   mkdir -p "$pkg_dir/scripts"
-  for script in deploy.sh backup.sh restore.sh healthcheck.sh post-deploy-check.sh smoke-test.sh validate-bundles.sh sync-bundles.sh; do
+  for script in deploy.sh backup.sh restore.sh healthcheck.sh post-deploy-check.sh smoke-test.sh validate-bundles.sh sync-bundles.sh prepare-reranker-offline-assets.sh install-reranker-offline-assets.sh; do
     if [[ -f "$ROOT_DIR/scripts/$script" ]]; then
       cp "$ROOT_DIR/scripts/$script" "$pkg_dir/scripts/"
     fi
@@ -378,6 +411,7 @@ main() {
   prepare_docker_cli
   build_skill_runtime
   build_images
+  verify_reranker_image
   pull_infra_images
   assemble_package
 

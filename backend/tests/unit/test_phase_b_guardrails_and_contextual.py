@@ -124,12 +124,15 @@ class TestRerankerFailureSentinel(unittest.TestCase):
         self._mod = mod
         self._orig_reranker = mod._reranker
         self._orig_failed = mod._reranker_load_failed
+        self._orig_last_error = mod._reranker_last_error
         mod._reranker = None
         mod._reranker_load_failed = False
+        mod._reranker_last_error = ""
 
     def tearDown(self) -> None:
         self._mod._reranker = self._orig_reranker
         self._mod._reranker_load_failed = self._orig_failed
+        self._mod._reranker_last_error = self._orig_last_error
 
     @patch("app.retrieval.reranker.get_settings")
     def test_sentinel_set_after_first_failure(self, mock_settings) -> None:

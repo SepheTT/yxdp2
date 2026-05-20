@@ -3,7 +3,7 @@
 面向运维同事的完整操作手册。覆盖首次部署、升级、回滚、备份恢复、日常巡检与故障排查。
 
 部署模型：**离线发布包** + **Docker Compose** + **单机部署**。
-- 构建机（有网）打包出 `medai-release-<sha>.tar.gz`，里面包含全部业务镜像、基础设施镜像、`docker-compose.prod.yml` 和 8 个运行时脚本。
+- 构建机（有网）打包出 `medai-release-<sha>.tar.gz`，里面包含全部业务镜像、基础设施镜像、`docker-compose.prod.yml` 和运行时脚本。
 - 生产机（可离线）只需要 Docker 环境，所有镜像通过 `docker load` 离线加载，**不需要 git / pip / npm / 外网**。
 - 数据库 schema 升级由 backend 启动时跑 `init_pg_tables()` 的 `ALTER ... IF NOT EXISTS` 兜底完成，**不依赖 alembic**。覆盖范围以 `backend/app/core/database_pg.py` 当前声明和 backend preflight 校验为准。
 
@@ -59,9 +59,13 @@ git clone <repo-url> yxdp2-deploy && cd yxdp2-deploy
 ```
 deploy.sh  backup.sh  restore.sh  healthcheck.sh
 post-deploy-check.sh  smoke-test.sh  validate-bundles.sh  sync-bundles.sh
+prepare-reranker-offline-assets.sh  install-reranker-offline-assets.sh
 ```
 
-同时打入：`RELEASE.json`、`images.tar`（全部镜像）、`docker-compose.prod.yml`、`infra/nginx/`、`infra/nanobot/config/`、`.env.production.template`。
+同时打入：`RELEASE.json`、`images.tar`（全部镜像，含已预取的 BGE reranker 模型）、`docker-compose.prod.yml`、`infra/nginx/`、`infra/nanobot/config/`、`.env.production.template`。
+
+如需了解 reranker 离线模型、`FlagEmbedding` 依赖和无网源码安装路径，见
+`docs/RERANKER_OFFLINE_DEPLOYMENT.md`。
 
 把 tarball scp 到生产机即可。
 
@@ -152,7 +156,16 @@ SANDBOX_IMAGE=skill-runtime:latest
 NEXT_PUBLIC_API_BASE_URL=/api/v1
 API_INTERNAL_URL=http://backend:8000/api/v1
 STORAGE_HOST_PATH=/var/yxdp2/storage
+RERANKER_MODEL_NAME=/opt/medai/models/bge-reranker-v2-m3
+RERANKER_USE_FP16=false
+EVIDENCE_RERANK_LLM_FALLBACK_ENABLED=false
+HF_HUB_OFFLINE=1
+TRANSFORMERS_OFFLINE=1
 ```
+
+Reranker gate 默认对 `worker` service 执行
+`python -m app.cli.reranker_check --load-model`。如果现场通过
+`docker-compose.override.yml` 改了 worker service 名称，需要同步调整部署和巡检脚本。
 
 #### 关于 `SETTINGS_ENCRYPTION_KEY`（关键，丢了不可恢复）
 
@@ -385,7 +398,7 @@ COPYFILE_DISABLE=1 tar -czf /tmp/bundles.tar.gz \
 ./scripts/post-deploy-check.sh
 ```
 
-检查项：全部期望存活的容器健康状态、`/health`、`/api/v1/features`、admin 登录、默认 skills、前端首页、可选 MCP 代理。严格校验，有任何 fail 退出非 0。
+检查项：全部期望存活的容器健康状态、`/health`、`/api/v1/features`、admin 登录、默认 skills、前端首页、BGE reranker 模型加载、可选 MCP 代理。严格校验，有任何 fail 退出非 0。
 
 ### 6.2 全面诊断（任何时候可跑）
 
@@ -395,7 +408,7 @@ COPYFILE_DISABLE=1 tar -czf /tmp/bundles.tar.gz \
 
 > 推荐显式传 `--env .env.production`。当前脚本默认会优先找 `/opt/medai/.env.production`，但显式传参能避免在多环境目录里误读其它 env。
 
-检查维度：生产必填 env、`SETTINGS_ENCRYPTION_KEY` 格式、storage 权限、Docker daemon、compose 配置、期望服务状态、容器内 PostgreSQL/Redis/Qdrant 连通性、nginx HTTP 入口、LLM/Embedding 网关、sandbox 镜像。脚本按 `docker-compose.prod.yml` 的生产口径检查，**不要求宿主 `.env.production` 里手写 `PG_DSN` / `REDIS_URL` / `QDRANT_URL`**。
+检查维度：生产必填 env、`SETTINGS_ENCRYPTION_KEY` 格式、storage 权限、Docker daemon、compose 配置、期望服务状态、容器内 PostgreSQL/Redis/Qdrant 连通性、nginx HTTP 入口、LLM/Embedding 网关、BGE reranker 模型加载、sandbox 镜像。脚本按 `docker-compose.prod.yml` 的生产口径检查，**不要求宿主 `.env.production` 里手写 `PG_DSN` / `REDIS_URL` / `QDRANT_URL`**。
 
 ### 6.3 快速烟测
 
@@ -826,7 +839,7 @@ docker compose -f docker-compose.prod.yml --env-file .env.production \
 
 ### 11.2 脚本清单
 
-#### Release 发布包内可用（8 个）
+#### Release 发布包内可用
 
 | 脚本 | 职责 |
 |---|---|
@@ -838,6 +851,8 @@ docker compose -f docker-compose.prod.yml --env-file .env.production \
 | `smoke-test.sh` | 生产快速烟测（默认走 nginx `http://127.0.0.1`，可用 `SMOKE_BASE_URL` 覆盖） |
 | `validate-bundles.sh` | Skill bundle 完整性 |
 | `sync-bundles.sh` | 只补 bundles，不动 DB |
+| `prepare-reranker-offline-assets.sh` | 生成源码/venv 部署用的 FlagEmbedding wheelhouse + BGE 模型补充包 |
+| `install-reranker-offline-assets.sh` | 在无网源码/venv 主机安装上述补充包并校验模型 |
 
 #### 仅源码仓库可用（不进 release 包）
 

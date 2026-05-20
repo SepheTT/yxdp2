@@ -375,7 +375,29 @@ else
   fail "EMBEDDING_API_BASE 或 EMBEDDING_API_KEY 为空"
 fi
 
-header "8. Sandbox 镜像"
+header "8. BGE Reranker"
+if ! env_true "${RERANKER_ENABLED:-true}"; then
+  warn "RERANKER_ENABLED=false，跳过 BGE reranker 检查"
+elif [[ "${EVIDENCE_RERANK_STRATEGY:-hybrid}" == "llm" ]]; then
+  warn "EVIDENCE_RERANK_STRATEGY=llm，当前使用 LLM rerank，不检查 BGE 模型"
+else
+  case "${EVIDENCE_RERANK_STRATEGY:-hybrid}" in
+    bge|hybrid) pass "EVIDENCE_RERANK_STRATEGY=${EVIDENCE_RERANK_STRATEGY:-hybrid}" ;;
+    *) fail "EVIDENCE_RERANK_STRATEGY 非法: ${EVIDENCE_RERANK_STRATEGY:-}" ;;
+  esac
+  if env_true "${EVIDENCE_RERANK_LLM_FALLBACK_ENABLED:-false}"; then
+    fail "EVIDENCE_RERANK_LLM_FALLBACK_ENABLED=true 会在 BGE 缺失时退回高成本 LLM rerank"
+  else
+    pass "EVIDENCE_RERANK_LLM_FALLBACK_ENABLED=false"
+  fi
+  if compose_exec_ok worker python -m app.cli.reranker_check --load-model; then
+    pass "worker 内 BGE reranker 可加载"
+  else
+    fail "worker 内 BGE reranker 不可加载，请检查 FlagEmbedding 与 ${RERANKER_MODEL_NAME:-/opt/medai/models/bge-reranker-v2-m3}"
+  fi
+fi
+
+header "9. Sandbox 镜像"
 SANDBOX_IMAGE="${SANDBOX_IMAGE:-skill-runtime:latest}"
 if docker image inspect "$SANDBOX_IMAGE" >/dev/null 2>&1; then
   pass "Sandbox 镜像存在: $SANDBOX_IMAGE"

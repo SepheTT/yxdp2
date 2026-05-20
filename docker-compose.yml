@@ -92,6 +92,14 @@ services:
       EMBEDDING_API_BASE: "https://aiapi.chocwell.com/v1"
       EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:-sk-yWl7LHY99Q2s8WDqYRYqDwJC2P9g6BJmo2zxz3ApYQe9nmuY}
       EMBEDDING_MODEL_NAME: "bge-m3"
+      RERANKER_ENABLED: ${RERANKER_ENABLED:-true}
+      RERANKER_MODEL_NAME: ${RERANKER_MODEL_NAME:-/opt/medai/models/bge-reranker-v2-m3}
+      RERANKER_USE_FP16: ${RERANKER_USE_FP16:-false}
+      EVIDENCE_RERANK_STRATEGY: ${EVIDENCE_RERANK_STRATEGY:-hybrid}
+      EVIDENCE_RERANK_LLM_FALLBACK_ENABLED: ${EVIDENCE_RERANK_LLM_FALLBACK_ENABLED:-false}
+      HF_HOME: ${HF_HOME:-/opt/medai/hf_cache}
+      HF_HUB_OFFLINE: ${HF_HUB_OFFLINE:-1}
+      TRANSFORMERS_OFFLINE: ${TRANSFORMERS_OFFLINE:-1}
     volumes:
       - ${HOST_STORAGE_ROOT:-${HOME}/.yxdp2/storage}:/data/storage
       - /var/run/docker.sock:/var/run/docker.sock:ro
@@ -263,6 +271,14 @@ services:
       STORAGE_ROOT: /data/storage
       SANDBOX_HOST_STORAGE_ROOT: ${HOST_STORAGE_ROOT:-${HOME}/.yxdp2/storage}
       WORKER_METRICS_PORT: "8001"
+      RERANKER_ENABLED: ${RERANKER_ENABLED:-true}
+      RERANKER_MODEL_NAME: ${RERANKER_MODEL_NAME:-/opt/medai/models/bge-reranker-v2-m3}
+      RERANKER_USE_FP16: ${RERANKER_USE_FP16:-false}
+      EVIDENCE_RERANK_STRATEGY: ${EVIDENCE_RERANK_STRATEGY:-hybrid}
+      EVIDENCE_RERANK_LLM_FALLBACK_ENABLED: ${EVIDENCE_RERANK_LLM_FALLBACK_ENABLED:-false}
+      HF_HOME: ${HF_HOME:-/opt/medai/hf_cache}
+      HF_HUB_OFFLINE: ${HF_HUB_OFFLINE:-1}
+      TRANSFORMERS_OFFLINE: ${TRANSFORMERS_OFFLINE:-1}
     expose:
       - "8001"
     volumes:
@@ -289,6 +305,14 @@ services:
       QDRANT_URL: http://qdrant:6333
       STORAGE_ROOT: /data/storage
       SANDBOX_HOST_STORAGE_ROOT: ${HOST_STORAGE_ROOT:-${HOME}/.yxdp2/storage}
+      RERANKER_ENABLED: ${RERANKER_ENABLED:-true}
+      RERANKER_MODEL_NAME: ${RERANKER_MODEL_NAME:-/opt/medai/models/bge-reranker-v2-m3}
+      RERANKER_USE_FP16: ${RERANKER_USE_FP16:-false}
+      EVIDENCE_RERANK_STRATEGY: ${EVIDENCE_RERANK_STRATEGY:-hybrid}
+      EVIDENCE_RERANK_LLM_FALLBACK_ENABLED: ${EVIDENCE_RERANK_LLM_FALLBACK_ENABLED:-false}
+      HF_HOME: ${HF_HOME:-/opt/medai/hf_cache}
+      HF_HUB_OFFLINE: ${HF_HUB_OFFLINE:-1}
+      TRANSFORMERS_OFFLINE: ${TRANSFORMERS_OFFLINE:-1}
     volumes:
       - ${HOST_STORAGE_ROOT:-${HOME}/.yxdp2/storage}:/data/storage
     restart: unless-stopped
@@ -316,6 +340,14 @@ services:
       EMBEDDING_API_BASE: "https://aiapi.chocwell.com/v1"
       EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:-sk-yWl7LHY99Q2s8WDqYRYqDwJC2P9g6BJmo2zxz3ApYQe9nmuY}
       EMBEDDING_MODEL_NAME: "bge-m3"
+      RERANKER_ENABLED: ${RERANKER_ENABLED:-true}
+      RERANKER_MODEL_NAME: ${RERANKER_MODEL_NAME:-/opt/medai/models/bge-reranker-v2-m3}
+      RERANKER_USE_FP16: ${RERANKER_USE_FP16:-false}
+      EVIDENCE_RERANK_STRATEGY: ${EVIDENCE_RERANK_STRATEGY:-hybrid}
+      EVIDENCE_RERANK_LLM_FALLBACK_ENABLED: ${EVIDENCE_RERANK_LLM_FALLBACK_ENABLED:-false}
+      HF_HOME: ${HF_HOME:-/opt/medai/hf_cache}
+      HF_HUB_OFFLINE: ${HF_HUB_OFFLINE:-1}
+      TRANSFORMERS_OFFLINE: ${TRANSFORMERS_OFFLINE:-1}
       VLM_OCR_ENABLED: ${VLM_OCR_ENABLED:-true}
       VLM_OCR_API_BASE: ${VLM_OCR_API_BASE:-https://open.bigmodel.cn/api/paas/v4}
       VLM_OCR_API_KEY: ${VLM_OCR_API_KEY:-ea15d803e0884fed863819cfe3554d9f.34N7OvdmhHhaqCrQ}

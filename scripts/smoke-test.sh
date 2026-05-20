@@ -5,6 +5,7 @@
 # - verifies expected compose services are running/healthy
 # - verifies nginx-exposed backend and frontend endpoints
 # - verifies skill-runtime image exists
+# - verifies BGE reranker loads when enabled
 #
 # Environment variables:
 #   SMOKE_BASE_URL        default: http://127.0.0.1
@@ -104,5 +105,13 @@ curl -fsS "$BASE_URL/" >/dev/null
 
 log "5) 检查 skill-runtime 镜像"
 docker image inspect "${SANDBOX_IMAGE:-skill-runtime:latest}" >/dev/null
+
+if env_true "${RERANKER_ENABLED:-true}" && [[ "${EVIDENCE_RERANK_STRATEGY:-hybrid}" != "llm" ]]; then
+  if env_true "${EVIDENCE_RERANK_LLM_FALLBACK_ENABLED:-false}"; then
+    die "EVIDENCE_RERANK_LLM_FALLBACK_ENABLED=true 会在 BGE 缺失时退回高成本 LLM rerank"
+  fi
+  log "6) 检查 worker 内 BGE reranker 可加载"
+  compose exec -T worker python -m app.cli.reranker_check --load-model >/dev/null
+fi
 
 log "Smoke test passed"

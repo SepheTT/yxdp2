@@ -305,6 +305,22 @@ check_optional_modules() {
   fi
 }
 
+check_reranker_ready() {
+  if ! env_true "${RERANKER_ENABLED:-true}"; then
+    log "BGE reranker 已禁用，跳过模型加载校验"
+    return 0
+  fi
+  if [[ "${EVIDENCE_RERANK_STRATEGY:-hybrid}" == "llm" ]]; then
+    log "EVIDENCE_RERANK_STRATEGY=llm，跳过 BGE 模型加载校验"
+    return 0
+  fi
+  if [[ "${EVIDENCE_RERANK_STRATEGY:-hybrid}" != "llm" ]] && env_true "${EVIDENCE_RERANK_LLM_FALLBACK_ENABLED:-false}"; then
+    die "EVIDENCE_RERANK_LLM_FALLBACK_ENABLED=true 会让 BGE 缺失时退回高成本 LLM rerank；生产请改为 false"
+  fi
+  log "检查 worker 内 BGE reranker 可加载"
+  compose exec -T worker python -m app.cli.reranker_check --load-model
+}
+
 main() {
   require_command docker
   require_command curl
@@ -321,6 +337,7 @@ main() {
   check_seeded_skills "$token"
   check_frontend
   check_optional_modules
+  check_reranker_ready
   check_external_runs_not_stuck_accepted
   log "全部检查通过"
 }

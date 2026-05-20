@@ -41,6 +41,8 @@ dependencies = [
   "jieba>=0.42.1",
   "prometheus-client>=0.20.0",
   "cryptography>=42.0,<46",
+  "FlagEmbedding==1.4.0",
+  "huggingface-hub>=0.23.0",
 ]
 
 [project.optional-dependencies]
