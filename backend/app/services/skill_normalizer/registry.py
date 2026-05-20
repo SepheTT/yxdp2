@@ -118,6 +118,27 @@ _REGISTRY_ENTRIES: tuple[MethodTypeRegistryEntry, ...] = (
         phase="Phase 1",
     ),
     MethodTypeRegistryEntry(
+        review_type="medication_order_safety_review",
+        label="用药医嘱安全检查",
+        method_type="medication_analysis_case_review",
+        method_type_label="用药点评",
+        domain_variant="medication_order_safety_review",
+        domain_variant_label="用药医嘱安全检查",
+        support_status="v2_mvp_supported",
+        publish_gate="after_dryrun",
+        publish_blocked_reason="awaiting_dryrun",
+        facts_contract_id="pharmacy_l1_core_v0_contract",
+        facts_contract_label="药学 L1 核心事实契约 V0",
+        next_action_code="run_dryrun",
+        next_action_label="完成预览后进入试跑检查",
+        capability_type="medication_analysis",
+        authoring_hint_allowed=True,
+        nl_authoring_persist_supported=False,
+        method_run_assertion_required=True,
+        knowledge_evidence_required=True,
+        phase="Pharmacy L1 v0",
+    ),
+    MethodTypeRegistryEntry(
         review_type="stroke_medication_review",
         label="脑卒中用药点评",
         method_type="medication_analysis_case_review",
@@ -376,7 +397,7 @@ def available_catalogs_for_review_type(review_type: str, *, include_legacy: bool
 
 
 def available_facts_contracts_for_review_type(review_type: str, *, include_legacy: bool = False) -> tuple[str, ...]:
-    return tuple(
+    contracts = tuple(
         sorted(
             {
                 entry.facts_contract_id
@@ -385,6 +406,12 @@ def available_facts_contracts_for_review_type(review_type: str, *, include_legac
             }
         )
     )
+    if contracts:
+        return contracts
+    entry = get_review_type_entry(review_type)
+    if entry and entry.facts_contract_id:
+        return (entry.facts_contract_id,)
+    return ()
 
 
 def default_facts_contract_for_review_type(review_type: str) -> str | None:

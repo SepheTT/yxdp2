@@ -295,23 +295,31 @@ def create_skill_from_plan(
     authoring_meta = None
     skill_config = None
     compiled_dsl = None
+    has_canonical_package = bool(
+        getattr(product, "canonical_package_id", None) or getattr(product, "canonical_package_path", None)
+    )
     if product.runtime_adapter == _CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER:
         if _missing_table_batch_confirmation_answers(confirmation_answers):
             raise ValueError("clinical_table_batch_confirmation_answers_required")
         if not product.facts_contract_preset or not product.report_template_preset:
             raise ValueError("clinical_table_batch_presets_missing")
+
+    if has_canonical_package:
         package_context = _ensure_canonical_product_package(conn, product)
+    if package_context is not None:
+        facts_contract = copy.deepcopy(_package_json(package_context.files, "source/facts_contract.json", {}))
+        report_template = copy.deepcopy(_package_json(package_context.files, "source/report_template.json", {}))
+        launch_contract = copy.deepcopy(_package_json(package_context.files, "compiled/launch_contract.json", {}))
+        package_runtime_bundle = copy.deepcopy(_package_json(package_context.files, "compiled/runtime_bundle.json", {}))
+        package_authoring_bundle = copy.deepcopy(_package_json(package_context.files, "compiled/authoring_bundle.json", {}))
+        reasoning_schema = copy.deepcopy(_package_json(package_context.files, "source/reasoning_schema.json", {}))
+        authoring_meta = copy.deepcopy(_package_json(package_context.files, "source/authoring_meta.json", {}))
+        skill_config = copy.deepcopy(_package_json(package_context.files, "source/skill_config.json", {}))
+        compiled_dsl = copy.deepcopy(_package_json(package_context.files, "compiled/compiled_dsl.json", {}))
+
+    if product.runtime_adapter == _CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER:
         if package_context is not None:
-            facts_contract = copy.deepcopy(_package_json(package_context.files, "source/facts_contract.json", {}))
-            report_template = copy.deepcopy(_package_json(package_context.files, "source/report_template.json", {}))
             parser_preset = copy.deepcopy(_package_json(package_context.files, "source/parser_preset.json", {}))
-            launch_contract = copy.deepcopy(_package_json(package_context.files, "compiled/launch_contract.json", {}))
-            package_runtime_bundle = copy.deepcopy(_package_json(package_context.files, "compiled/runtime_bundle.json", {}))
-            package_authoring_bundle = copy.deepcopy(_package_json(package_context.files, "compiled/authoring_bundle.json", {}))
-            reasoning_schema = copy.deepcopy(_package_json(package_context.files, "source/reasoning_schema.json", {}))
-            authoring_meta = copy.deepcopy(_package_json(package_context.files, "source/authoring_meta.json", {}))
-            skill_config = copy.deepcopy(_package_json(package_context.files, "source/skill_config.json", {}))
-            compiled_dsl = copy.deepcopy(_package_json(package_context.files, "compiled/compiled_dsl.json", {}))
             clinical_dictionaries = _clinical_dictionaries_from_package(package_context.files)
             if isinstance(package_runtime_bundle, dict):
                 package_runtime_bundle["clinical_dictionaries"] = copy.deepcopy(clinical_dictionaries)
@@ -383,6 +391,9 @@ def create_skill_from_plan(
         version_payload["reasoning_schema"] = reasoning_schema
         version_payload["authoring_meta"] = authoring_meta
         version_payload["compiled_dsl"] = compiled_dsl
+        version_payload["facts_contract"] = facts_contract
+        version_payload["report_template"] = report_template
+        version_payload["launch_contract"] = launch_contract
         authoring_bundle["package_id"] = package_context.package_id
         authoring_bundle["package_hash"] = package_context.manifest.get("package_hash")
         authoring_bundle["package_schema_version"] = package_context.manifest.get("schema_version")
@@ -393,9 +404,10 @@ def create_skill_from_plan(
         authoring_bundle["parser_preset"] = parser_preset
         authoring_bundle["facts_contract_preset"] = product.facts_contract_preset
         authoring_bundle["report_template_preset"] = product.report_template_preset
-        version_payload["facts_contract"] = facts_contract
-        version_payload["report_template"] = report_template
-        version_payload["launch_contract"] = launch_contract
+        if package_context is None:
+            version_payload["facts_contract"] = facts_contract
+            version_payload["report_template"] = report_template
+            version_payload["launch_contract"] = launch_contract
 
     version_id = create_skill_version(conn, skill_id, version_payload)
     return {"skill_id": skill_id, "skill_version_id": version_id}

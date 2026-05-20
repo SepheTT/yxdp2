@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -1561,7 +1561,7 @@ def dry_run_unit(
 
 class _BlueprintCompileRequest(_BaseModel):
     blueprint_yaml: str
-    active_contract_ids: list[str] | None = None
+    active_contract_ids: Optional[List[str]] = None
 
 
 @router.post("/blueprint/compile")
