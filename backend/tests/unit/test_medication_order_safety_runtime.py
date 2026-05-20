@@ -57,6 +57,53 @@ def _package_version_row() -> dict:
     }
 
 
+def _runtime_state(patient_facts: dict | None = None) -> dict:
+    schema = _package_json("source/reasoning_schema.json")
+    return {
+        "run_id": "run-medication-order-safety-v0",
+        "review_types": ["medication_order_safety_review"],
+        "facts_contract_id": "pharmacy_l1_core_v0_contract",
+        "current_capability_type": "medication_analysis",
+        "skill_meta_bundle": {
+            "medication_order_safety_review": {
+                "reasoning_mode": "platform_prompt",
+                "reasoning_schema": schema,
+                "clinical_intent": "用药医嘱安全检查",
+                "logic_notes": "Pilot; empty source_refs fail closed.",
+            }
+        },
+        "skill_authoring_bundle": {"medication_order_safety_review": {"section_schema": {"sections": []}}},
+        "document_sections_bundle": {"medication_order_safety_review": {"section_files": []}},
+        "patient_facts": patient_facts
+        or {
+            "pharmacy_core": {
+                "patient_basics": {"age_years": None, "sex": "unknown", "weight_kg": None},
+                "medication_orders": [
+                    {
+                        "raw_name": "头孢曲松",
+                        "dose_text": "",
+                        "frequency": "",
+                        "route": "",
+                        "source_refs": [],
+                    }
+                ],
+                "key_labs": [],
+                "missingness": [
+                    {
+                        "key": "missing_medication_order_core_fields",
+                        "status": "unknown",
+                        "related_path": "patient_facts.pharmacy_core.medication_orders.med_0",
+                        "detail": "缺少剂量、频次或给药途径",
+                        "source_refs": [],
+                    }
+                ],
+            }
+        },
+        "clinical_decision_facts": {},
+        "flags": {"blocked": False, "insufficient_info": False},
+    }
+
+
 class MedicationOrderSafetyRuntimeTests(unittest.TestCase):
     def test_reasoning_schema_uses_runtime_consumed_fields(self) -> None:
         schema = _package_json("source/reasoning_schema.json")
@@ -144,49 +191,7 @@ class MedicationOrderSafetyRuntimeTests(unittest.TestCase):
     def test_run_reasoning_units_emits_insufficient_for_missing_order_context(self, _mock_call_llm) -> None:
         from app.graph.nodes.run_reasoning_units import run_reasoning_units
 
-        schema = _package_json("source/reasoning_schema.json")
-        state = {
-            "run_id": "run-medication-order-safety-v0",
-            "review_types": ["medication_order_safety_review"],
-            "facts_contract_id": "pharmacy_l1_core_v0_contract",
-            "current_capability_type": "medication_analysis",
-            "skill_meta_bundle": {
-                "medication_order_safety_review": {
-                    "reasoning_mode": "platform_prompt",
-                    "reasoning_schema": schema,
-                    "clinical_intent": "用药医嘱安全检查",
-                    "logic_notes": "Pilot; empty source_refs fail closed.",
-                }
-            },
-            "skill_authoring_bundle": {"medication_order_safety_review": {"section_schema": {"sections": []}}},
-            "document_sections_bundle": {"medication_order_safety_review": {"section_files": []}},
-            "patient_facts": {
-                "pharmacy_core": {
-                    "patient_basics": {"age_years": None, "sex": "unknown", "weight_kg": None},
-                    "medication_orders": [
-                        {
-                            "raw_name": "头孢曲松",
-                            "dose_text": "",
-                            "frequency": "",
-                            "route": "",
-                            "source_refs": [],
-                        }
-                    ],
-                    "key_labs": [],
-                    "missingness": [
-                        {
-                            "key": "missing_medication_order_core_fields",
-                            "status": "unknown",
-                            "related_path": "patient_facts.pharmacy_core.medication_orders.med_0",
-                            "detail": "缺少剂量、频次或给药途径",
-                            "source_refs": [],
-                        }
-                    ],
-                }
-            },
-            "clinical_decision_facts": {},
-            "flags": {"blocked": False, "insufficient_info": False},
-        }
+        state = _runtime_state()
 
         out = run_reasoning_units(state)
 
@@ -199,6 +204,81 @@ class MedicationOrderSafetyRuntimeTests(unittest.TestCase):
         self.assertEqual(outcomes[0]["status"], "insufficient")
         self.assertIn("medication_orders", outcomes[0]["selected_fact_paths"])
         self.assertIn("missingness", outcomes[0]["selected_fact_paths"])
+
+    @patch(
+        "app.graph.nodes.run_reasoning_units._call_llm",
+        return_value=(
+            json.dumps(
+                {
+                    "results": [
+                        {
+                            "id": "order_core_fields_and_renal_context",
+                            "result": "issue",
+                            "reasoning": "结论：[issue] 给药途径不合理。",
+                            "recommendation": "调整给药途径。",
+                            "severity": "中",
+                            "kb_query_hints": [],
+                        }
+                    ]
+                },
+                ensure_ascii=False,
+            ),
+            {
+                "parse_ok": True,
+                "checkpoint_ids": ["order_core_fields_and_renal_context"],
+                "batch_id": "1/1",
+                "model_name": "unit-test",
+            },
+        ),
+    )
+    def test_issue_without_direct_evidence_is_downgraded_to_insufficient(self, _mock_call_llm) -> None:
+        from app.graph.nodes.run_reasoning_units import run_reasoning_units
+
+        out = run_reasoning_units(_runtime_state())
+
+        findings = out.get("findings") or []
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0]["finding_type"], "insufficient_info")
+        self.assertFalse(findings[0].get("blocked"))
+        self.assertIn("缺少病历原文证据", findings[0]["reasoning_path"])
+
+    @patch(
+        "app.graph.nodes.run_reasoning_units._call_llm",
+        return_value=(
+            json.dumps(
+                {
+                    "results": [
+                        {
+                            "id": "order_core_fields_and_renal_context",
+                            "result": "issue",
+                            "reasoning": "结论：[issue] 给药途径不合理。",
+                            "recommendation": "调整给药途径。",
+                            "severity": "中",
+                            "evidence": "医嘱：头孢曲松 2g qd 口服。",
+                            "kb_query_hints": [],
+                        }
+                    ]
+                },
+                ensure_ascii=False,
+            ),
+            {
+                "parse_ok": True,
+                "checkpoint_ids": ["order_core_fields_and_renal_context"],
+                "batch_id": "1/1",
+                "model_name": "unit-test",
+            },
+        ),
+    )
+    def test_issue_with_direct_evidence_remains_issue(self, _mock_call_llm) -> None:
+        from app.graph.nodes.run_reasoning_units import run_reasoning_units
+
+        out = run_reasoning_units(_runtime_state())
+
+        findings = out.get("findings") or []
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0]["finding_type"], "issue")
+        trigger = findings[0]["trigger_conditions"][0]
+        self.assertEqual(trigger["evidence_spans"], ["医嘱：头孢曲松 2g qd 口服。"])
 
 
 if __name__ == "__main__":

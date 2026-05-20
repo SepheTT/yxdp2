@@ -3162,19 +3162,32 @@ def _validate_completion(
     missing_evidence_action = str(policy.get("missing_evidence_action") or "block").strip().lower()
     if missing_evidence_action == "downgrade_to_insufficient" and not allow_insufficient:
         missing_evidence_action = "block"
+    output_contract = unit.get("output_contract") if isinstance(unit.get("output_contract"), dict) else {}
+    requires_direct_evidence = bool(output_contract.get("required_evidence_for_non_insufficient"))
     for result in raw_results:
         if str(result.get("result") or "").strip().lower() != "fail":
             continue
         cp_id = str(result.get("id") or "").strip()
         finding = findings_by_cp.get(cp_id)
 
-        # Platform findings: trust the LLM judgment, skip heuristic evidence gate
-        if finding and finding.get("_source_unit"):
+        # Platform findings usually rely on their prompt context, but packages can
+        # opt in to a stricter direct-evidence contract for non-insufficient output.
+        if finding and finding.get("_source_unit") and not requires_direct_evidence:
             continue
 
         evidence = str(result.get("evidence") or "").strip()
         reasoning_text = str(result.get("reasoning") or "").strip()
-        has_chart_ref = bool(evidence) or "病历具体情况" in reasoning_text
+        trigger_conditions = []
+        if isinstance(finding, dict):
+            trigger = finding.get("trigger_conditions")
+            trigger_conditions = trigger if isinstance(trigger, list) else [trigger]
+        has_trigger_evidence = any(
+            isinstance(trigger, dict) and bool(trigger.get("evidence_spans"))
+            for trigger in trigger_conditions
+        )
+        has_chart_ref = bool(evidence) or has_trigger_evidence
+        if not requires_direct_evidence:
+            has_chart_ref = has_chart_ref or "病历具体情况" in reasoning_text
         if has_chart_ref:
             continue
 
