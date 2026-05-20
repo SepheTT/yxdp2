@@ -11,6 +11,7 @@ Purpose:
 Related files:
 - `tasks/pharmacy-l1-core-v0-design-2026-05-19.md`
 - `tasks/clinical-data-architecture-decision-ledger-2026-05-19.md`
+- `tasks/pharmacy-first-agent-intake-2026-05-20.md`
 - `backend/app/skills_runtime/prescription_review_engine/dimensions.py`
 
 ## How This File Relates to L1 Core v0
@@ -39,6 +40,10 @@ Rules:
 - `do_not_add_to_L1`: explicitly not an L1 fact.
 
 ## Existing Anchors
+
+Current first-agent intake:
+- `tasks/pharmacy-first-agent-intake-2026-05-20.md` recommends `Medication Order Safety v0` as the first launch-target candidate: dose/frequency/route checks plus renal-function dose-adjustment checks when source-backed facts and bounded rules exist.
+- This intake does not approve new L1 fields and does not turn PPI five-dimensional review into the first L1 consumer.
 
 Current table-batch PPI work already names five review dimensions in code:
 - indication
