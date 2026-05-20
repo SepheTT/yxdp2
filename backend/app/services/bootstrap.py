@@ -406,6 +406,8 @@ PPI_RULE_KB_DOC_KEYS = {
     "ppi_guideline_special_population": SEED_PPI_REFERENCE_DOC_ID,
     "ppi_drug_label_dose": SEED_PPI_REFERENCE_DOC_ID,
     "ppi_ddi_guideline": SEED_PPI_REFERENCE_DOC_ID,
+    "ppi_hp_eradication_regimen": SEED_PPI_REFERENCE_DOC_ID,
+    "ppi_administration_constraint": SEED_PPI_REFERENCE_DOC_ID,
 }
 SEED_RULE_COLLECTION_ID = "seed-case-platform-chart-qc-rules"
 SEED_RULE_ID = "seed-chart-qc-chief-complaint"

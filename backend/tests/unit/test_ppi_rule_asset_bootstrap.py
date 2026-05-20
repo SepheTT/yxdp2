@@ -25,6 +25,22 @@ class PpiRuleAssetBootstrapTests(unittest.TestCase):
         for spec in specs:
             self.assertIn("ppi_medication_review", spec["applies_to"]["review_types"])
 
+    def test_bootstrap_mapping_covers_all_yaml_kb_doc_keys(self) -> None:
+        from app.services.bootstrap import PPI_RULE_KB_DOC_KEYS, SEED_PPI_REFERENCE_DOC_ID
+
+        required_keys = {
+            str(key or "").strip()
+            for spec in load_ppi_rule_asset_specs()
+            for key in ((spec.get("evidence_requirements") or {}).get("kb_doc_keys") or [])
+            if str(key or "").strip()
+        }
+
+        self.assertEqual(sorted(required_keys - set(PPI_RULE_KB_DOC_KEYS)), [])
+        self.assertEqual(
+            {PPI_RULE_KB_DOC_KEYS[key] for key in required_keys},
+            {SEED_PPI_REFERENCE_DOC_ID},
+        )
+
     def test_bootstrap_upserts_rules_and_kb_sources(self) -> None:
         calls: list[tuple[str, tuple]] = []
 
@@ -32,10 +48,10 @@ class PpiRuleAssetBootstrapTests(unittest.TestCase):
             calls.append((query, params))
 
         kb_doc_id_by_key = {
-            "ppi_guideline_general": "kb-general",
-            "ppi_guideline_special_population": "kb-special",
-            "ppi_drug_label_dose": "kb-dose",
-            "ppi_ddi_guideline": "kb-ddi",
+            str(key or "").strip(): f"kb-{str(key or '').strip()}"
+            for spec in load_ppi_rule_asset_specs()
+            for key in ((spec.get("evidence_requirements") or {}).get("kb_doc_keys") or [])
+            if str(key or "").strip()
         }
         with patch("app.services.ppi_rule_asset_bootstrap.execute", side_effect=_capture_execute):
             result = bootstrap_ppi_rule_assets(
