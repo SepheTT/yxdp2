@@ -123,6 +123,37 @@ class CheckpointEvidenceSelectorTests(unittest.TestCase):
         self.assertTrue(result["trace"]["fallback_used"])
         self.assertEqual(result["trace"]["missed_checkpoint_ids"], ["1.9.2"])
 
+    def test_formal_qc_checkpoint_in_mixed_batch_does_not_count_as_miss(self) -> None:
+        checkpoints = [
+            {
+                "id": "1.9.1",
+                "qc_lane": "content_qc",
+                "rule_name": "检查检验符合疾病诊断、治疗需要",
+                "evidence_selectors": [{"keywords": ["血红蛋白"], "section_roles": ["diagnostic_report"]}],
+            },
+            {
+                "id": "3.1.1",
+                "qc_lane": "formal_qc",
+                "rule_name": "诊疗记录完整",
+            },
+        ]
+
+        result = select_checkpoint_evidence_snippets(
+            unit=self._unit(checkpoints),
+            checkpoints=checkpoints,
+            section_files=[{"section_type": "检查检验报告", "text": "血红蛋白 86g/L。"}],
+            role_map={"检查检验报告": ["diagnostic_report"]},
+            policy=self._policy(),
+            fallback_section_texts="完整原文",
+        )
+
+        self.assertTrue(result["use_selected_evidence"])
+        self.assertFalse(result["trace"]["fallback_used"])
+        self.assertEqual(result["trace"]["missed_checkpoint_ids"], [])
+        self.assertEqual(result["trace"]["checkpoint_count"], 1)
+        self.assertIn("### 检查点 1.9.1", result["prompt_text"])
+        self.assertNotIn("3.1.1", result["prompt_text"])
+
     def test_selector_is_read_only_for_section_files(self) -> None:
         checkpoints = [
             {
