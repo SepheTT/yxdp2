@@ -20,6 +20,10 @@
   "rules": [
     {
       "emits_finding": false,
+      "dimension_id": "order_completeness",
+      "required_absent_missingness_keys": [
+        "missing_medication_order_core_fields"
+      ],
       "required_order_fields": [
         "raw_name",
         "dose_text",
@@ -30,6 +34,31 @@
       "runtime_enabled": false,
       "scope_note": "Pilot prompt guidance only; deterministic evaluation is deferred.",
       "title": "剂量、频次、给药途径缺失时证据不足"
+    },
+    {
+      "dimension_id": "renal_dose_context",
+      "emits_finding": false,
+      "required_absent_missingness_keys": [
+        "missing_age",
+        "missing_sex",
+        "missing_weight",
+        "missing_renal_function_lab"
+      ],
+      "required_lab_evidence": [
+        "Scr",
+        "Cr",
+        "eGFR",
+        "CrCl"
+      ],
+      "required_patient_fields": [
+        "age_years",
+        "sex",
+        "weight_kg"
+      ],
+      "rule_id": "MOS-V0-002",
+      "runtime_enabled": false,
+      "scope_note": "Pilot prompt guidance only; deterministic renal-dose evaluation is deferred.",
+      "title": "肾功能剂量判断缺少必要上下文时证据不足"
     }
   ],
   "schema_version": "clinical-rule-pack/v1"

@@ -3038,6 +3038,106 @@ def _document_output_has_chart_quotes(output: dict[str, Any]) -> bool:
     return False
 
 
+def _result_contract_status_aliases(result: str) -> set[str]:
+    result_key = str(result or "").strip().lower()
+    if result_key == "fail":
+        return {"fail", "issue"}
+    if result_key == "pass":
+        return {"pass", "ok"}
+    if result_key == "insufficient_info":
+        return {"insufficient", "insufficient_info"}
+    return {result_key} if result_key else set()
+
+
+def _result_is_insufficient(result: str) -> bool:
+    return bool(_result_contract_status_aliases(result) & {"insufficient", "insufficient_info"})
+
+
+def _pharmacy_missingness_keys(state: dict[str, Any] | None) -> set[str]:
+    if not isinstance(state, dict):
+        return set()
+    patient_facts = state.get("patient_facts")
+    if not isinstance(patient_facts, dict):
+        return set()
+    pharmacy_core = patient_facts.get("pharmacy_core")
+    if not isinstance(pharmacy_core, dict):
+        return set()
+    missingness = pharmacy_core.get("missingness")
+    if not isinstance(missingness, list):
+        return set()
+
+    keys: set[str] = set()
+    for item in missingness:
+        if isinstance(item, dict):
+            key = str(item.get("key") or "").strip()
+            if key:
+                keys.add(key)
+        elif isinstance(item, str):
+            key = item.strip()
+            if key:
+                keys.add(key)
+    return keys
+
+
+def _checkpoint_required_absent_missingness_keys(cp_meta: dict[str, Any]) -> set[str]:
+    raw = (
+        cp_meta.get("required_absent_missingness_keys")
+        or cp_meta.get("required_missingness_absent")
+        or []
+    )
+    if isinstance(raw, str):
+        raw = [raw]
+    if not isinstance(raw, list):
+        return set()
+    return {str(item).strip() for item in raw if str(item).strip()}
+
+
+def _ensure_completion_finding(
+    *,
+    findings: list[dict],
+    findings_by_cp: dict[str, dict],
+    cp_meta_by_id: dict[str, dict],
+    unit_name: str,
+    review_type: str,
+    unit_idx: int,
+    checkpoint_id: str,
+    result: dict[str, Any],
+    state: GraphState,
+) -> dict:
+    finding = findings_by_cp.get(checkpoint_id)
+    if finding is not None:
+        return finding
+    cp_meta = cp_meta_by_id.get(checkpoint_id, {})
+    finding = _make_completion_finding(
+        unit_name=unit_name,
+        review_type=review_type,
+        unit_idx=unit_idx,
+        checkpoint_id=checkpoint_id,
+        checkpoint_text=str(cp_meta.get("check") or ""),
+        severity=str(result.get("severity") or cp_meta.get("severity") or ""),
+        finding_type="insufficient_info",
+        reasoning_path="该检查点未满足当前运行契约，已按策略降级为信息不足。",
+        rule_ref=str(cp_meta.get("rule_ref") or ""),
+        reference=str(cp_meta.get("reference") or ""),
+        source=str(cp_meta.get("source") or "inline"),
+        state=state,
+    )
+    findings.append(finding)
+    findings_by_cp[checkpoint_id] = finding
+    return finding
+
+
+def _downgrade_finding_to_insufficient(finding: dict, reason: str) -> None:
+    finding["finding_type"] = "insufficient_info"
+    finding["risk_level"] = "low"
+    finding["blocked"] = False
+    finding["confidence_score"] = 0.45
+    finding["evidence_queries"] = []
+    finding["reasoning_path"] = (
+        f"{finding.get('reasoning_path') or ''} {reason}"
+    ).strip()
+
+
 def _validate_completion(
     parsed_review: dict[str, Any],
     unit: dict,
@@ -3164,6 +3264,64 @@ def _validate_completion(
         missing_evidence_action = "block"
     output_contract = unit.get("output_contract") if isinstance(unit.get("output_contract"), dict) else {}
     requires_direct_evidence = bool(output_contract.get("required_evidence_for_non_insufficient"))
+    allowed_statuses = {
+        str(item or "").strip().lower()
+        for item in (output_contract.get("allowed_statuses") or [])
+        if str(item or "").strip()
+    }
+    if allowed_statuses:
+        for result in raw_results:
+            cp_id = str(result.get("id") or "").strip()
+            if not cp_id:
+                continue
+            result_key = str(result.get("result") or "").strip().lower()
+            status_aliases = _result_contract_status_aliases(result_key)
+            if status_aliases and status_aliases & allowed_statuses:
+                continue
+            finding = _ensure_completion_finding(
+                findings=findings,
+                findings_by_cp=findings_by_cp,
+                cp_meta_by_id=cp_meta_by_id,
+                unit_name=unit_name,
+                review_type=review_type,
+                unit_idx=unit_idx,
+                checkpoint_id=cp_id,
+                result=result,
+                state=state,
+            )
+            _downgrade_finding_to_insufficient(
+                finding,
+                f"输出状态 {result_key or 'unknown'} 不在该单元允许状态内，已按契约降级为信息不足。",
+            )
+
+    missingness_keys = _pharmacy_missingness_keys(state)
+    if missingness_keys:
+        for result in raw_results:
+            cp_id = str(result.get("id") or "").strip()
+            if not cp_id:
+                continue
+            result_key = str(result.get("result") or "").strip().lower()
+            if _result_is_insufficient(result_key):
+                continue
+            required_absent = _checkpoint_required_absent_missingness_keys(cp_meta_by_id.get(cp_id, {}))
+            present_missingness = sorted(required_absent & missingness_keys)
+            if not present_missingness:
+                continue
+            finding = _ensure_completion_finding(
+                findings=findings,
+                findings_by_cp=findings_by_cp,
+                cp_meta_by_id=cp_meta_by_id,
+                unit_name=unit_name,
+                review_type=review_type,
+                unit_idx=unit_idx,
+                checkpoint_id=cp_id,
+                result=result,
+                state=state,
+            )
+            _downgrade_finding_to_insufficient(
+                finding,
+                f"该检查点所需事实仍存在 missingness: {', '.join(present_missingness)}，已按契约降级为信息不足。",
+            )
     for result in raw_results:
         if str(result.get("result") or "").strip().lower() != "fail":
             continue

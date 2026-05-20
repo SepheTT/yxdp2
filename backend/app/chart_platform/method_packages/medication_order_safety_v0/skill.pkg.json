@@ -27,7 +27,7 @@
     },
     {
       "path": "compiled/runtime_bundle.json",
-      "sha256": "sha256:40b731770289e366b51222506a03d02a63268f86f8338e0d443164bab9677d5b"
+      "sha256": "sha256:86833d7060d61b75957d2642c681c8a3dc3766c45f384150ca7bd11873badd50"
     },
     {
       "path": "dependencies/capabilities.json",
@@ -71,7 +71,7 @@
     },
     {
       "path": "source/known_limits.md",
-      "sha256": "sha256:ec9674945fb560448816cce17d52ad516c0c992bf2a307c9c7a4b2636261e5fe"
+      "sha256": "sha256:2c4a9f9ad93a6e3746121708314b9ff867a9038fc8c100327aac328e2172ff21"
     },
     {
       "path": "source/parser_preset.json",
@@ -79,7 +79,7 @@
     },
     {
       "path": "source/reasoning_schema.json",
-      "sha256": "sha256:fb730e823ec827fb29e459b04ee29e60101eadb0b72eb84f35b481d38203003c"
+      "sha256": "sha256:63fba7bbee6fb5cd779f1258406743058c4a96adc040682020a80650a6b0f738"
     },
     {
       "path": "source/report_template.json",
@@ -87,7 +87,7 @@
     },
     {
       "path": "source/rule_pack.json",
-      "sha256": "sha256:08217251623ccae751cc6ca878c3dc494ed87c59fb6e109ade53b7d06b4f4242"
+      "sha256": "sha256:5b495c30e8ba738b422ea6df76a2a6a923582be4a80038c33d4f422003fe5307"
     },
     {
       "path": "source/skill_config.json",
@@ -103,7 +103,7 @@
     "runtime_adapter": "clinical_case"
   },
   "pack_format": "clinical_method_bundle",
-  "package_hash": "sha256:5d2abab091a78a61aa9561a00dd378f274e34565ca96498af23171c18452deca",
+  "package_hash": "sha256:cf80ea7f436bc39d2c02040a17c45fa07c26d23981ef12177c3c658b25bd965a",
   "schema_version": "portable-skill-package/v2",
   "source_environment": {
     "app": "yxdp2",

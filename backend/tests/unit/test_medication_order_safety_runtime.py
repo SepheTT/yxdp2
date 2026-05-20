@@ -15,6 +15,8 @@ PACKAGE_ROOT = (
     / "method_packages"
     / "medication_order_safety_v0"
 )
+ORDER_CP_ID = "order_core_fields_source_backed"
+RENAL_CP_ID = "renal_dose_context_source_backed"
 
 
 def _package_json(path: str) -> dict:
@@ -57,6 +59,32 @@ def _package_version_row() -> dict:
     }
 
 
+def _complete_order_patient_facts(missingness: list[dict] | None = None) -> dict:
+    return {
+        "pharmacy_core": {
+            "patient_basics": {"age_years": 67, "sex": "male", "weight_kg": 70},
+            "medication_orders": [
+                {
+                    "raw_name": "头孢曲松",
+                    "dose_text": "2g",
+                    "frequency": "qd",
+                    "route": "口服",
+                    "source_refs": [{"quote": "医嘱：头孢曲松 2g qd 口服。"}],
+                }
+            ],
+            "key_labs": [
+                {
+                    "name": "Scr",
+                    "value": "70",
+                    "unit": "umol/L",
+                    "source_refs": [{"quote": "Scr 70 umol/L"}],
+                }
+            ],
+            "missingness": list(missingness or []),
+        }
+    }
+
+
 def _runtime_state(patient_facts: dict | None = None) -> dict:
     schema = _package_json("source/reasoning_schema.json")
     return {
@@ -90,6 +118,34 @@ def _runtime_state(patient_facts: dict | None = None) -> dict:
                 "key_labs": [],
                 "missingness": [
                     {
+                        "key": "missing_age",
+                        "status": "unknown",
+                        "related_path": "patient_facts.pharmacy_core.patient_basics.age_years",
+                        "detail": "缺少年龄",
+                        "source_refs": [],
+                    },
+                    {
+                        "key": "missing_sex",
+                        "status": "unknown",
+                        "related_path": "patient_facts.pharmacy_core.patient_basics.sex",
+                        "detail": "缺少性别",
+                        "source_refs": [],
+                    },
+                    {
+                        "key": "missing_weight",
+                        "status": "unknown",
+                        "related_path": "patient_facts.pharmacy_core.patient_basics.weight_kg",
+                        "detail": "缺少体重",
+                        "source_refs": [],
+                    },
+                    {
+                        "key": "missing_renal_function_lab",
+                        "status": "unknown",
+                        "related_path": "patient_facts.pharmacy_core.key_labs",
+                        "detail": "缺少 Scr/Cr/eGFR/CrCl 等肾功能证据",
+                        "source_refs": [],
+                    },
+                    {
                         "key": "missing_medication_order_core_fields",
                         "status": "unknown",
                         "related_path": "patient_facts.pharmacy_core.medication_orders.med_0",
@@ -101,6 +157,24 @@ def _runtime_state(patient_facts: dict | None = None) -> dict:
         },
         "clinical_decision_facts": {},
         "flags": {"blocked": False, "insufficient_info": False},
+    }
+
+
+def _finding_for(out: dict, checkpoint_id: str) -> dict:
+    for finding in out.get("findings") or []:
+        if finding.get("_checkpoint_id") == checkpoint_id:
+            return finding
+    raise AssertionError(f"missing finding for checkpoint {checkpoint_id}: {out.get('findings')!r}")
+
+
+def _insufficient_result(checkpoint_id: str, text: str = "信息不足") -> dict:
+    return {
+        "id": checkpoint_id,
+        "result": "insufficient",
+        "reasoning": f"结论：[insufficient] {text}",
+        "recommendation": "",
+        "severity": "信息不足",
+        "kb_query_hints": [],
     }
 
 
@@ -121,7 +195,41 @@ class MedicationOrderSafetyRuntimeTests(unittest.TestCase):
         self.assertEqual(unit["completion_policy"]["allow_insufficient_info"], True)
         self.assertEqual(unit["completion_policy"]["missing_evidence_action"], "downgrade_to_insufficient")
         self.assertTrue(all(item.get("check") for item in unit["checkpoints"]))
+        self.assertEqual(
+            [item["id"] for item in unit["checkpoints"]],
+            [ORDER_CP_ID, RENAL_CP_ID],
+        )
+        self.assertEqual(
+            unit["checkpoints"][0]["required_absent_missingness_keys"],
+            ["missing_medication_order_core_fields"],
+        )
+        self.assertEqual(
+            unit["checkpoints"][1]["required_absent_missingness_keys"],
+            ["missing_age", "missing_sex", "missing_weight", "missing_renal_function_lab"],
+        )
         self.assertTrue(all(item.get("required") for item in unit["fact_selectors"]))
+
+    def test_rule_pack_declares_prompt_only_seed_rules(self) -> None:
+        rule_pack = _package_json("source/rule_pack.json")
+
+        rules_by_id = {item["rule_id"]: item for item in rule_pack["rules"]}
+        self.assertEqual(set(rules_by_id), {"MOS-V0-001", "MOS-V0-002"})
+        self.assertEqual(
+            rules_by_id["MOS-V0-001"]["required_order_fields"],
+            ["raw_name", "dose_text", "frequency", "route"],
+        )
+        self.assertEqual(
+            rules_by_id["MOS-V0-001"]["required_absent_missingness_keys"],
+            ["missing_medication_order_core_fields"],
+        )
+        self.assertEqual(
+            rules_by_id["MOS-V0-002"]["required_absent_missingness_keys"],
+            ["missing_age", "missing_sex", "missing_weight", "missing_renal_function_lab"],
+        )
+        self.assertFalse(rules_by_id["MOS-V0-001"]["runtime_enabled"])
+        self.assertFalse(rules_by_id["MOS-V0-001"]["emits_finding"])
+        self.assertFalse(rules_by_id["MOS-V0-002"]["runtime_enabled"])
+        self.assertFalse(rules_by_id["MOS-V0-002"]["emits_finding"])
 
     def test_runtime_bundle_embeds_source_reasoning_schema(self) -> None:
         source_schema = _package_json("source/reasoning_schema.json")
@@ -169,20 +277,21 @@ class MedicationOrderSafetyRuntimeTests(unittest.TestCase):
                 {
                     "results": [
                         {
-                            "id": "order_core_fields_and_renal_context",
+                            "id": ORDER_CP_ID,
                             "result": "insufficient",
                             "reasoning": "结论：[insufficient] 医嘱或肾功能上下文不足，无法判断用药安全性。",
                             "recommendation": "",
                             "severity": "信息不足",
                             "kb_query_hints": [],
-                        }
+                        },
+                        _insufficient_result(RENAL_CP_ID, "缺少肾功能剂量上下文。"),
                     ]
                 },
                 ensure_ascii=False,
             ),
             {
                 "parse_ok": True,
-                "checkpoint_ids": ["order_core_fields_and_renal_context"],
+                "checkpoint_ids": [ORDER_CP_ID, RENAL_CP_ID],
                 "batch_id": "1/1",
                 "model_name": "unit-test",
             },
@@ -197,9 +306,9 @@ class MedicationOrderSafetyRuntimeTests(unittest.TestCase):
 
         self.assertTrue(out["platform_reasoning_executed"])
         findings = out.get("findings") or []
-        self.assertEqual(len(findings), 1)
-        self.assertEqual(findings[0]["finding_type"], "insufficient_info")
-        self.assertEqual(findings[0]["review_type"], "medication_order_safety_review")
+        self.assertEqual(len(findings), 2)
+        self.assertEqual(_finding_for(out, ORDER_CP_ID)["finding_type"], "insufficient_info")
+        self.assertEqual(_finding_for(out, ORDER_CP_ID)["review_type"], "medication_order_safety_review")
         outcomes = out.get("unit_outcomes") or []
         self.assertEqual(outcomes[0]["status"], "insufficient")
         self.assertIn("medication_orders", outcomes[0]["selected_fact_paths"])
@@ -212,20 +321,21 @@ class MedicationOrderSafetyRuntimeTests(unittest.TestCase):
                 {
                     "results": [
                         {
-                            "id": "order_core_fields_and_renal_context",
+                            "id": ORDER_CP_ID,
                             "result": "issue",
                             "reasoning": "结论：[issue] 给药途径不合理。",
                             "recommendation": "调整给药途径。",
                             "severity": "中",
                             "kb_query_hints": [],
-                        }
+                        },
+                        _insufficient_result(RENAL_CP_ID, "缺少肾功能剂量上下文。"),
                     ]
                 },
                 ensure_ascii=False,
             ),
             {
                 "parse_ok": True,
-                "checkpoint_ids": ["order_core_fields_and_renal_context"],
+                "checkpoint_ids": [ORDER_CP_ID, RENAL_CP_ID],
                 "batch_id": "1/1",
                 "model_name": "unit-test",
             },
@@ -236,11 +346,10 @@ class MedicationOrderSafetyRuntimeTests(unittest.TestCase):
 
         out = run_reasoning_units(_runtime_state())
 
-        findings = out.get("findings") or []
-        self.assertEqual(len(findings), 1)
-        self.assertEqual(findings[0]["finding_type"], "insufficient_info")
-        self.assertFalse(findings[0].get("blocked"))
-        self.assertIn("缺少病历原文证据", findings[0]["reasoning_path"])
+        finding = _finding_for(out, ORDER_CP_ID)
+        self.assertEqual(finding["finding_type"], "insufficient_info")
+        self.assertFalse(finding.get("blocked"))
+        self.assertIn("缺少病历原文证据", finding["reasoning_path"])
 
     @patch(
         "app.graph.nodes.run_reasoning_units._call_llm",
@@ -249,21 +358,22 @@ class MedicationOrderSafetyRuntimeTests(unittest.TestCase):
                 {
                     "results": [
                         {
-                            "id": "order_core_fields_and_renal_context",
+                            "id": ORDER_CP_ID,
                             "result": "issue",
                             "reasoning": "结论：[issue] 给药途径不合理。",
                             "recommendation": "调整给药途径。",
                             "severity": "中",
                             "evidence": "医嘱：头孢曲松 2g qd 口服。",
                             "kb_query_hints": [],
-                        }
+                        },
+                        _insufficient_result(RENAL_CP_ID, "缺少肾功能剂量上下文。"),
                     ]
                 },
                 ensure_ascii=False,
             ),
             {
                 "parse_ok": True,
-                "checkpoint_ids": ["order_core_fields_and_renal_context"],
+                "checkpoint_ids": [ORDER_CP_ID, RENAL_CP_ID],
                 "batch_id": "1/1",
                 "model_name": "unit-test",
             },
@@ -272,13 +382,99 @@ class MedicationOrderSafetyRuntimeTests(unittest.TestCase):
     def test_issue_with_direct_evidence_remains_issue(self, _mock_call_llm) -> None:
         from app.graph.nodes.run_reasoning_units import run_reasoning_units
 
-        out = run_reasoning_units(_runtime_state())
+        out = run_reasoning_units(_runtime_state(_complete_order_patient_facts()))
 
-        findings = out.get("findings") or []
-        self.assertEqual(len(findings), 1)
-        self.assertEqual(findings[0]["finding_type"], "issue")
-        trigger = findings[0]["trigger_conditions"][0]
+        finding = _finding_for(out, ORDER_CP_ID)
+        self.assertEqual(finding["finding_type"], "issue")
+        trigger = finding["trigger_conditions"][0]
         self.assertEqual(trigger["evidence_spans"], ["医嘱：头孢曲松 2g qd 口服。"])
+
+    @patch(
+        "app.graph.nodes.run_reasoning_units._call_llm",
+        return_value=(
+            json.dumps(
+                {
+                    "results": [
+                        _insufficient_result(ORDER_CP_ID, "医嘱核心字段不足。"),
+                        {
+                            "id": RENAL_CP_ID,
+                            "result": "issue",
+                            "reasoning": "结论：[issue] 肾功能不全时剂量偏大。",
+                            "recommendation": "结合肾功能调整剂量。",
+                            "severity": "中",
+                            "evidence": "病历提示需关注肾功能。",
+                            "kb_query_hints": [],
+                        },
+                    ]
+                },
+                ensure_ascii=False,
+            ),
+            {
+                "parse_ok": True,
+                "checkpoint_ids": [ORDER_CP_ID, RENAL_CP_ID],
+                "batch_id": "1/1",
+                "model_name": "unit-test",
+            },
+        ),
+    )
+    def test_renal_issue_with_direct_evidence_and_missing_renal_lab_is_downgraded(self, _mock_call_llm) -> None:
+        from app.graph.nodes.run_reasoning_units import run_reasoning_units
+
+        patient_facts = _complete_order_patient_facts(
+            missingness=[
+                {
+                    "key": "missing_renal_function_lab",
+                    "status": "unknown",
+                    "related_path": "patient_facts.pharmacy_core.key_labs",
+                    "detail": "缺少肾功能实验室结果",
+                    "source_refs": [],
+                }
+            ]
+        )
+
+        out = run_reasoning_units(_runtime_state(patient_facts))
+
+        finding = _finding_for(out, RENAL_CP_ID)
+        self.assertEqual(finding["finding_type"], "insufficient_info")
+        self.assertFalse(finding.get("blocked"))
+        self.assertIn("missing_renal_function_lab", finding["reasoning_path"])
+
+    @patch(
+        "app.graph.nodes.run_reasoning_units._call_llm",
+        return_value=(
+            json.dumps(
+                {
+                    "results": [
+                        {
+                            "id": ORDER_CP_ID,
+                            "result": "pass",
+                            "reasoning": "结论：[pass] 医嘱核心字段完整。",
+                            "recommendation": "",
+                            "severity": "信息不足",
+                            "evidence": "医嘱：头孢曲松 2g qd 口服。",
+                            "kb_query_hints": [],
+                        },
+                        _insufficient_result(RENAL_CP_ID, "缺少肾功能剂量上下文。"),
+                    ]
+                },
+                ensure_ascii=False,
+            ),
+            {
+                "parse_ok": True,
+                "checkpoint_ids": [ORDER_CP_ID, RENAL_CP_ID],
+                "batch_id": "1/1",
+                "model_name": "unit-test",
+            },
+        ),
+    )
+    def test_pass_is_not_allowed_by_package_output_contract(self, _mock_call_llm) -> None:
+        from app.graph.nodes.run_reasoning_units import run_reasoning_units
+
+        out = run_reasoning_units(_runtime_state(_complete_order_patient_facts()))
+
+        finding = _finding_for(out, ORDER_CP_ID)
+        self.assertEqual(finding["finding_type"], "insufficient_info")
+        self.assertIn("输出状态 pass 不在该单元允许状态内", finding["reasoning_path"])
 
 
 if __name__ == "__main__":
