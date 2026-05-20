@@ -6,7 +6,7 @@
     },
     {
       "path": "compiled/authoring_bundle.json",
-      "sha256": "sha256:f4ca23d5b3b09d421d9271b4b1c6deb0379e916804f9e21281a4527600aca14b"
+      "sha256": "sha256:3e120baebda2426b67904b7261ab46b2d1ac02f89057e7f619c5870521d78ccd"
     },
     {
       "path": "compiled/compiled_dsl.json",
@@ -14,7 +14,7 @@
     },
     {
       "path": "compiled/formal_rules.json",
-      "sha256": "sha256:bf02507b606be4a465ed4067a852659c629dd52f68a942df879272a357cc67b2"
+      "sha256": "sha256:8b84ba7d12d422cec6a0a07998d65e8fe7333cc5eadcadc4a0a2daf26e28b5f3"
     },
     {
       "path": "compiled/launch_contract.json",
@@ -22,7 +22,7 @@
     },
     {
       "path": "compiled/runtime_bundle.json",
-      "sha256": "sha256:01554ba87451e921d3c4adae21d910b65f0f37cb6275af3d1f38b6e7bd09e4bb"
+      "sha256": "sha256:8c454852a39eff14cb2501b39b0dba422bf0f213f5d71f1ad7a55665dcb928e1"
     },
     {
       "path": "dependencies/capabilities.json",
@@ -54,7 +54,7 @@
     },
     {
       "path": "skill.pkg.json",
-      "sha256": "sha256:55874eedeccf2d52f7c34e33732d51f53ac6f7c25714b79169b44453467f09f0"
+      "sha256": "sha256:2f47563ecac441aece2466cf5c43634527b896de734592e26265cde5a1078447"
     },
     {
       "path": "source/authoring_meta.json",
@@ -66,7 +66,7 @@
     },
     {
       "path": "source/formal_rules.json",
-      "sha256": "sha256:75cf1c44cf63d41edf9be87a1bb794b678c3d6efd14f10004af673170913dd74"
+      "sha256": "sha256:635980f806a20ce2ae6c4044f13bbdb5712e131f88beea08ef969819b79091fc"
     },
     {
       "path": "source/input_contract.json",
@@ -86,7 +86,7 @@
     },
     {
       "path": "source/reasoning_schema.json",
-      "sha256": "sha256:d9c9a1ea4b92b482a76ce8632d1abe24ada9fea1adab5f5ed3fccda86aef1b52"
+      "sha256": "sha256:e4f3b9303fd76f9ceabb775c66021bceba91a8fada049b11e69d20456490c233"
     },
     {
       "path": "source/report_template.json",
@@ -98,7 +98,7 @@
     },
     {
       "path": "source/rules_0519.json",
-      "sha256": "sha256:a11e4b38318956a6e293f9b902c82d2509bb93efe6717a033cb66886ad0c87e1"
+      "sha256": "sha256:9fe1f4d45be9b2ba2c4f423fbf0764a7fec9c56a132316fc7836e4a8d24f9d0a"
     },
     {
       "path": "source/section_schema.json",

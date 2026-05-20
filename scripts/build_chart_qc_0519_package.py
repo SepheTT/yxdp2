@@ -8,6 +8,7 @@ import re
 import shutil
 import zipfile
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree as ET
@@ -45,27 +46,98 @@ SECTION_SELECTORS_BY_GROUP: dict[str, list[str]] = {
     "1.1": ["admission_record", "history_and_physical", "initial_progress_note"],
     "1.2": ["discharge_summary", "orders"],
     "1.3": ["admission_record", "discharge_summary", "initial_progress_note"],
-    "1.4": ["invasive_procedure_note", "daily_progress_note", "diagnostic_report"],
-    "1.5": ["preop_discussion_note", "consent_form", "procedure_note", "surgical_safety_checklist", "anesthesia_record"],
+    "1.4": ["invasive_procedure_note", "diagnostic_report"],
+    "1.5": ["procedure_note", "preop_discussion_note", "consent_form", "surgical_safety_checklist", "anesthesia_record"],
     "1.6": ["daily_progress_note", "orders"],
     "1.7": ["orders", "daily_progress_note", "consent_form"],
     "1.8": ["nursing_note", "critical_nursing_note", "nursing_temperature_sheet"],
-    "1.9": ["diagnostic_report", "daily_progress_note"],
-    "1.10": ["consultation_note", "daily_progress_note"],
-    "1.11": ["transfusion_nursing_note", "consent_form", "daily_progress_note"],
-    "2.1": ["admission_record", "initial_progress_note", "daily_progress_note"],
-    "2.2": ["attending_round_note", "daily_progress_note", "procedure_note"],
-    "2.3": ["handoff_note", "daily_progress_note"],
-    "2.4": ["case_discussion_note", "consultation_note", "daily_progress_note"],
-    "2.5": ["resuscitation_note", "critical_nursing_note", "daily_progress_note"],
-    "2.6": ["death_discussion_note", "death_note"],
+    "1.9": ["diagnostic_report"],
+    "1.10": ["consultation_note"],
+    "1.11": ["transfusion_nursing_note", "consent_form"],
+    "2.1": ["admission_record", "initial_progress_note"],
+    "2.2": ["attending_round_note"],
+    "2.3": ["handoff_note"],
+    "2.4": ["case_discussion_note", "consultation_note"],
+    "2.5": ["resuscitation_note", "critical_nursing_note"],
+    "2.6": ["death_note", "death_discussion_note"],
     "2.7": ["diagnostic_report", "orders", "anesthesia_record", "transfusion_nursing_note"],
     "2.8": ["diagnostic_report", "daily_progress_note"],
-    "3.1": [],
+    "3.1": ["cover_sheet", "admission_record", "initial_progress_note", "discharge_summary", "orders", "diagnostic_report", "consent_form"],
     "3.2": ["admission_record", "initial_progress_note", "daily_progress_note"],
     "3.3": ["cover_sheet", "administrative_summary"],
     "3.4": ["consent_form"],
 }
+
+REQUIRED_SECTION_ROLES_BY_GROUP: dict[str, list[str]] = {
+    "1.4": ["invasive_procedure_note"],
+    "1.5": ["procedure_note"],
+    "1.9": ["diagnostic_report"],
+    "1.10": ["consultation_note"],
+    "1.11": ["transfusion_nursing_note"],
+    "2.3": ["handoff_note"],
+    "2.4": ["case_discussion_note"],
+    "2.5": ["resuscitation_note"],
+    "2.6": ["death_note"],
+}
+
+SELECTOR_STOP_TERMS = {
+    "准确",
+    "病案",
+    "病历",
+    "代码",
+    "符合",
+    "及时",
+    "记录",
+    "进行",
+    "情况",
+    "全面",
+    "是否",
+    "完整",
+    "相关",
+    "要求",
+    "诊疗",
+    "质量",
+    "制度",
+    "重点",
+}
+
+SELECTOR_CORE_TERMS = [
+    "入院",
+    "出院",
+    "诊断",
+    "操作",
+    "手术",
+    "治疗",
+    "用药",
+    "护理",
+    "检验",
+    "检查",
+    "会诊",
+    "输血",
+    "查房",
+    "交接班",
+    "值班",
+    "危急值",
+    "知情告知",
+    "抢救",
+    "死亡",
+    "疑难病例",
+    "病程",
+    "首页",
+    "病历书写",
+    "病历资料",
+    "授权",
+    "分级",
+    "抗菌药物",
+    "麻醉",
+    "术前",
+    "术后",
+    "告知",
+    "同意书",
+    "医嘱",
+    "护理记录",
+    "体温单",
+]
 
 
 def _json_bytes(value: Any) -> bytes:
@@ -84,6 +156,88 @@ def _write_text(path: Path, value: str) -> None:
 
 def _load_base_json(rel_path: str) -> Any:
     return json.loads((BASE_PACKAGE_ROOT / rel_path).read_text(encoding="utf-8"))
+
+
+def _selector_norm(value: Any) -> str:
+    return re.sub(r"\s+", "", str(value or "").casefold())
+
+
+def _selector_terms_from_text(value: Any) -> list[str]:
+    text = _selector_norm(value)
+    terms: list[str] = []
+    for term in SELECTOR_CORE_TERMS:
+        if _selector_norm(term) in text:
+            terms.append(term)
+    for token in re.split(r"[，。、；;：:（）()\[\]【】\s/]+", text):
+        token = token.strip()
+        if 2 <= len(token) <= 8 and token not in SELECTOR_STOP_TERMS and not re.fullmatch(r"[0-9.]+", token):
+            terms.append(token)
+    for match in re.finditer(
+        r"([\u4e00-\u9fff]{2,8})(记录|报告|医嘱|同意书|制度|管理|查房|会诊|护理|检验|检查|手术|操作)",
+        text,
+    ):
+        terms.append(match.group(0))
+        terms.append(match.group(1))
+    return terms
+
+
+@lru_cache(maxsize=1)
+def _section_keyword_seeds_by_role() -> dict[str, list[str]]:
+    schema = _load_base_json("source/section_schema.json")
+    by_role: dict[str, list[str]] = {}
+    for section in schema.get("sections") or []:
+        if not isinstance(section, dict):
+            continue
+        keywords = [
+            str(value)
+            for value in [section.get("section_type"), *(section.get("keywords") or [])]
+            if str(value or "").strip()
+        ]
+        for role in section.get("semantic_roles") or []:
+            by_role.setdefault(str(role), [])
+            by_role[str(role)].extend(keywords)
+    return by_role
+
+
+def _dedupe_selector_terms(values: list[str], *, limit: int = 24) -> list[str]:
+    terms: list[str] = []
+    seen: set[str] = set()
+    for raw in values:
+        value = str(raw or "").strip()
+        key = _selector_norm(value)
+        if len(key) < 2 or key in SELECTOR_STOP_TERMS or key in seen:
+            continue
+        seen.add(key)
+        terms.append(value)
+        if len(terms) >= limit:
+            break
+    return terms
+
+
+def _checkpoint_evidence_selectors(rule: dict[str, Any]) -> list[dict[str, Any]]:
+    if rule.get("qc_lane") == "formal_qc":
+        return []
+    group_code = str(rule.get("rule_group_code") or "")
+    roles = SECTION_SELECTORS_BY_GROUP.get(group_code, [])
+    seed_terms: list[str] = []
+    for key in ("rule_group_name", "rule_name", "trigger_condition"):
+        seed_terms.extend(_selector_terms_from_text(rule.get(key)))
+    role_keywords = _section_keyword_seeds_by_role()
+    for role in roles:
+        seed_terms.extend(role_keywords.get(role, []))
+    keywords = _dedupe_selector_terms(seed_terms)
+    if not keywords and not roles:
+        return []
+    return [
+        {
+            "type": "keyword_window",
+            "version": "checkpoint_snippets_v1",
+            "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+            "keywords": keywords,
+            "section_roles": roles,
+            "max_snippets": 3,
+        }
+    ]
 
 
 def _column_name_to_index(name: str) -> int:
@@ -242,18 +396,30 @@ def _section_selectors(group_code: str) -> list[dict[str, Any]]:
     roles = SECTION_SELECTORS_BY_GROUP.get(group_code, [])
     if not roles:
         return []
-    return [
+    required_roles = set(REQUIRED_SECTION_ROLES_BY_GROUP.get(group_code, []))
+    selectors: list[dict[str, Any]] = [
         {
+            "by": "semantic_role",
+            "display_name": f"{group_code}必看文书：{role}",
+            "required": True,
+            "values": [role],
+        }
+        for role in roles
+        if role in required_roles
+    ]
+    optional_roles = [role for role in roles if role not in required_roles]
+    if optional_roles:
+        selectors.append({
             "by": "semantic_role",
             "display_name": f"{group_code}相关文书",
             "required": False,
-            "values": roles,
-        }
-    ]
+            "values": optional_roles,
+        })
+    return selectors
 
 
 def _base_checkpoint(rule: dict[str, Any], *, source: str) -> dict[str, Any]:
-    return {
+    checkpoint = {
         "id": rule["rule_code"],
         "check": f"{rule['qc_category']}规则 {rule['rule_code']}：{rule['rule_name']}",
         "severity": rule["severity"],
@@ -280,6 +446,10 @@ def _base_checkpoint(rule: dict[str, Any], *, source: str) -> dict[str, Any]:
         "reference": rule["reference"],
         "suggestion": rule["suggestion"],
     }
+    selectors = _checkpoint_evidence_selectors(rule)
+    if selectors:
+        checkpoint["evidence_selectors"] = selectors
+    return checkpoint
 
 
 def _formal_rule_id(rule_code: str) -> str:
@@ -299,6 +469,7 @@ def _formal_checkpoint_stub(rule: dict[str, Any]) -> dict[str, Any]:
             "enabled": True,
             "engine": "document_field_hints_v1",
             "formal_rule_id": formal_rule_id,
+            "unresolved_action": "insufficient_info",
         },
         "rule_code": rule["rule_code"],
         "rule_name": rule["rule_name"],
@@ -322,7 +493,7 @@ def _full_formal_checkpoint(rule: dict[str, Any]) -> dict[str, Any]:
         "checker_type": "formal_qc",
         "engine": "document_field_hints_v1",
         "hint_source": "document_field_hints",
-        "unresolved_action": "fallback_to_llm",
+        "unresolved_action": "insufficient_info",
         "evidence_required": True,
         "formal_rule_id": formal_rule_id,
         "formal_rules_ref": f"source/formal_rules.json#{formal_rule_id}",
@@ -439,7 +610,7 @@ def _formal_rules(rules: list[dict[str, Any]]) -> dict[str, Any]:
                     "engine": "document_field_hints_v1",
                     "hint_source": "document_field_hints",
                     "evidence_required": True,
-                    "unresolved_action": "fallback_to_llm",
+                    "unresolved_action": "insufficient_info",
                     "review_to_fail_min_confidence": "medium",
                     "review_to_fail_reasons": ["empty_value", "placeholder_value", "missing_time_component"],
                     "unsafe_pass_reasons": ["value_present"],
@@ -468,6 +639,18 @@ def _reasoning_schema(rules: list[dict[str, Any]], formal_rules: dict[str, Any])
             "pass_confidence_min": "medium",
             "unresolved_action": "fallback_to_llm",
         },
+        "evidence_selection_policy": {
+            "enabled": True,
+            "mode": "checkpoint_snippets_v1",
+            "applies_to_qc_lanes": ["content_qc", "core_system_qc"],
+            "max_snippets_per_checkpoint": 3,
+            "snippet_window_chars": 520,
+            "max_selected_chars_per_batch": 4200,
+            "fallback_policy": "batch_section_text_when_any_checkpoint_misses",
+            "trace_max_chars": 4000,
+            "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+            "clinical_meaning_inference_allowed": False,
+        },
         "rule_catalog": {
             "source_file": "source/rules_0519.json",
             "rule_count": len(rules),
@@ -491,8 +674,8 @@ def _reasoning_schema(rules: list[dict[str, Any]], formal_rules: dict[str, Any])
             "unit_count": formal_unit_count,
             "clinical_meaning_inference_allowed": False,
             "deterministic_when": "A compiled formal rule matches an evidence-backed document field hint.",
-            "unresolved_action": "fallback_to_llm",
-            "evidence_policy": "Deterministic findings must carry field-hint evidence; unresolved formal rules remain in the LLM batch.",
+            "unresolved_action": "insufficient_info",
+            "evidence_policy": "Deterministic findings must carry field-hint evidence; unresolved formal rules are emitted as insufficient_info without LLM fallback.",
             "marker_version": "2026-05-19-v1",
         },
         "reasoning_units": units,

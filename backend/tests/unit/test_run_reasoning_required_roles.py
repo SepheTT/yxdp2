@@ -163,6 +163,25 @@ class RunReasoningUnitsMaxParallelIntegrationTests(unittest.TestCase):
 
 
 class AssemblePromptJsonStabilityContractTests(unittest.TestCase):
+    def test_selected_evidence_appears_before_fallback_case_text(self):
+        prompt = _assemble_prompt(
+            unit={
+                "unit_id": "selector-unit",
+                "unit_type": "review",
+                "task_template": "判断一个检查点",
+                "checkpoints": [{"id": "CP-1", "check": "是否完整", "severity": "severe"}],
+            },
+            clinical_intent="病历质控",
+            logic_notes="",
+            section_texts="完整病历原文",
+            fact_data="",
+            selected_evidence_text="### 检查点 CP-1\n- 证据1 [入院记录#0] 关键片段",
+        )
+
+        self.assertIn("## 精选病历证据", prompt)
+        self.assertIn("## 病历原文", prompt)
+        self.assertLess(prompt.index("## 精选病历证据"), prompt.index("## 病历原文"))
+
     def test_ignores_missing_json_stability_contract(self):
         prompt = _assemble_prompt(
             unit={
@@ -313,6 +332,71 @@ class ExecuteReviewUnitMissingRolesTests(unittest.TestCase):
                 "missing_evidence_action": "downgrade_to_insufficient",
             },
         }
+
+    def test_evidence_selection_policy_replaces_full_section_context_for_hit_batch(self):
+        unit = {
+            "unit_id": "chart_qc_0519_unit_1_9",
+            "unit_name": "0519·检查检验",
+            "unit_type": "review",
+            "task_template": "请判断检查检验是否规范",
+            "section_selectors": [
+                {"by": "semantic_role", "values": ["diagnostic_report"], "required": False},
+            ],
+            "fact_selectors": [],
+            "checkpoints": [
+                {
+                    "id": "1.9.1",
+                    "check": "检查检验符合疾病诊断、治疗需要",
+                    "severity": "一般缺陷",
+                    "qc_lane": "content_qc",
+                    "evidence_selectors": [
+                        {"keywords": ["血红蛋白"], "section_roles": ["diagnostic_report"]}
+                    ],
+                },
+            ],
+            "completion_policy": {
+                "all_checkpoints_required": True,
+                "allow_insufficient_info": True,
+                "missing_evidence_action": "downgrade_to_insufficient",
+            },
+        }
+        sections = [
+            {"section_type": "检查检验报告", "text": "血红蛋白 86g/L，提示贫血。"},
+        ]
+        state = {}
+
+        with patch("app.graph.nodes.run_reasoning_units._call_llm") as mock_llm:
+            mock_llm.return_value = (
+                '{"results":[{"id":"1.9.1","result":"pass","reasoning":"ok","recommendation":""}]}',
+                {"parse_ok": True, "checkpoint_ids": ["1.9.1"], "batch_id": "1/1", "model_name": "test-model"},
+            )
+            _findings, outcomes, events = execute_review_unit_standalone(
+                unit_idx=0,
+                unit=unit,
+                section_files=sections,
+                role_map={"检查检验报告": ["diagnostic_report"]},
+                patient_facts={},
+                clinical_facts={},
+                clinical_intent="病历质控",
+                logic_notes="",
+                review_type="chart_qc_case_review",
+                state=state,
+                settings=object(),
+                total_units=1,
+                evidence_selection_policy={
+                    "enabled": True,
+                    "applies_to_qc_lanes": ["content_qc", "core_system_qc"],
+                    "max_snippets_per_checkpoint": 2,
+                    "snippet_window_chars": 120,
+                },
+            )
+
+        prompt = mock_llm.call_args.args[0]
+        self.assertIn("## 精选病历证据", prompt)
+        self.assertNotIn("## 病历原文（用于补充验证）", prompt)
+        self.assertEqual(outcomes[0]["status"], "pass")
+        self.assertEqual(events[0]["checkpoint_evidence_selector"]["hit_count"], 1)
+        self.assertFalse(events[0]["checkpoint_evidence_selector"]["fallback_used"])
 
     def test_missing_required_role_produces_insufficient_without_calling_llm(self):
         """缺 required role → 直接 insufficient，不跑 LLM，rationale 带中文 + 英文 role。"""
@@ -1192,6 +1276,78 @@ class ExecuteReviewUnitMissingRolesTests(unittest.TestCase):
         mock_llm.assert_called_once()
         self.assertEqual(findings[0]["finding_type"], "insufficient_info")
         self.assertEqual(outcomes[0]["source"], "llm")
+
+    def test_formal_qc_unresolved_direct_insufficient_skips_llm(self):
+        unit = {
+            "unit_id": "formal_marker",
+            "unit_name": "显式形式质控",
+            "unit_type": "review",
+            "task_template": "检查字段",
+            "section_selectors": [
+                {"by": "semantic_role", "values": ["orders"], "required": True, "display_name": "医嘱单"},
+            ],
+            "fact_selectors": [],
+            "checkpoints": [
+                {
+                    "id": "FORMAL-UNRESOLVED",
+                    "check": "出院时间是否完整",
+                    "severity": "一般缺陷",
+                    "source": "chart_qc_0516_formal_qc",
+                    "field": "出院时间",
+                    "deterministic_formal_qc": {
+                        "enabled": True,
+                        "engine": "document_field_hints_v1",
+                        "checker_type": "formal_qc",
+                        "unresolved_action": "insufficient_info",
+                    },
+                },
+            ],
+            "completion_policy": {
+                "all_checkpoints_required": True,
+                "allow_insufficient_info": True,
+                "missing_evidence_action": "downgrade_to_insufficient",
+            },
+        }
+        sections = [
+            {
+                "section_type": "医嘱单",
+                "text": "医嘱单正文",
+                "field_hints": [
+                    {
+                        "item_id": "FORMAL-UNRESOLVED",
+                        "suggested_result": "review",
+                        "confidence": "medium",
+                        "reason": "field_not_found",
+                        "evidence": "",
+                    }
+                ],
+            }
+        ]
+
+        with patch("app.graph.nodes.run_reasoning_units._call_llm") as mock_llm:
+            findings, outcomes, _events = execute_review_unit_standalone(
+                unit_idx=0,
+                unit=unit,
+                section_files=sections,
+                role_map=_role_map(),
+                patient_facts={},
+                clinical_facts={},
+                clinical_intent="山东 chart QC",
+                logic_notes="",
+                review_type="chart_qc_case_review",
+                state={},
+                settings=object(),
+                total_units=1,
+                hybrid_deterministic_first=True,
+            )
+
+        mock_llm.assert_not_called()
+        self.assertEqual(findings, [])
+        self.assertEqual(len(outcomes), 1)
+        self.assertEqual(outcomes[0]["checkpoint_id"], "FORMAL-UNRESOLVED")
+        self.assertEqual(outcomes[0]["status"], "insufficient")
+        self.assertEqual(outcomes[0]["raw_result"], "insufficient_info")
+        self.assertEqual(outcomes[0]["source"], "deterministic_formal_qc_unresolved")
 
     def test_formal_rule_lookup_missing_fails_closed_without_llm(self):
         unit = {

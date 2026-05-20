@@ -76,6 +76,72 @@ class ChartQc0519PackageTests(unittest.TestCase):
         self.assertEqual(schema["formal_qc_deterministic_subset"]["unit_count"], 4)
         self.assertEqual(len(schema["formal_rules"]["rules"]), 13)
 
+    def test_checkpoint_evidence_selector_policy_is_0519_opt_in(self) -> None:
+        schema = _package_json("source/reasoning_schema.json")
+        checkpoints = [checkpoint for unit in schema["reasoning_units"] for checkpoint in unit["checkpoints"]]
+        semantic = [checkpoint for checkpoint in checkpoints if checkpoint.get("qc_lane") != "formal_qc"]
+        formal = [checkpoint for checkpoint in checkpoints if checkpoint.get("qc_lane") == "formal_qc"]
+
+        self.assertEqual(schema["evidence_selection_policy"]["enabled"], True)
+        self.assertEqual(schema["evidence_selection_policy"]["mode"], "checkpoint_snippets_v1")
+        self.assertEqual(
+            schema["evidence_selection_policy"]["fallback_policy"],
+            "batch_section_text_when_any_checkpoint_misses",
+        )
+        self.assertEqual(len(semantic), 55)
+        self.assertTrue(all(checkpoint.get("evidence_selectors") for checkpoint in semantic))
+        self.assertTrue(all("evidence_selectors" not in checkpoint for checkpoint in formal))
+        self.assertTrue(
+            all(
+                selector.get("seed_source") == "rule_metadata_plus_section_schema_keywords_v1"
+                for checkpoint in semantic
+                for selector in checkpoint.get("evidence_selectors", [])
+            )
+        )
+
+    def test_optimized_selectors_gates_and_formal_direct_policy_are_packaged(self) -> None:
+        schema = _package_json("source/reasoning_schema.json")
+        units = {unit["unit_id"]: unit for unit in schema["reasoning_units"]}
+
+        self.assertEqual(schema["deterministic_hint_policy"]["unresolved_action"], "fallback_to_llm")
+        self.assertEqual(schema["formal_qc_deterministic_subset"]["unresolved_action"], "insufficient_info")
+
+        all_formal = [
+            checkpoint
+            for unit in schema["reasoning_units"]
+            for checkpoint in unit["checkpoints"]
+            if checkpoint.get("source") == "formal_rules"
+        ]
+        self.assertTrue(all_formal)
+        self.assertTrue(
+            all(
+                (checkpoint.get("deterministic_formal_qc") or {}).get("unresolved_action") == "insufficient_info"
+                for checkpoint in all_formal
+            )
+        )
+
+        unit_1_10 = units["chart_qc_0519_unit_1_10"]
+        required_roles = [
+            selector["values"][0]
+            for selector in unit_1_10["section_selectors"]
+            if selector.get("required")
+        ]
+        self.assertEqual(required_roles, ["consultation_note"])
+        selected_roles = {
+            role
+            for selector in unit_1_10["section_selectors"]
+            for role in selector.get("values", [])
+        }
+        self.assertNotIn("daily_progress_note", selected_roles)
+
+        unit_3_1_roles = {
+            role
+            for selector in units["chart_qc_0519_unit_3_1"]["section_selectors"]
+            for role in selector.get("values", [])
+        }
+        self.assertIn("cover_sheet", unit_3_1_roles)
+        self.assertIn("diagnostic_report", unit_3_1_roles)
+
     def test_output_contract_declares_full_rule_results_projection(self) -> None:
         output_contract = _package_json("source/output_contract.json")
         launch_contract = _package_json("compiled/launch_contract.json")
