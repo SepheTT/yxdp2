@@ -8,6 +8,11 @@ Purpose:
 - Explain why Pharmacy L1 design was activated without approving L1 implementation.
 - Prevent future sessions from restarting the same debate or accidentally expanding scope.
 
+Post-merge update on 2026-05-20:
+- The narrow Pharmacy L1 v0 implementation was later approved and merged in PR #332.
+- Pre-implementation gate language below is historical context; the current posture is "v0 substrate merged, field expansion still deferred."
+- The immediate follow-up is readiness only: observability, non-blocking consistency warning, and first-agent intake. It is not a new field expansion.
+
 ## Original Review Inputs
 
 The checkpoint starts from three documents:

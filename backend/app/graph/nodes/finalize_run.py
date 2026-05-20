@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from app.core.database import dumps_json, execute, utc_now_iso
+from app.graph.nodes.extract_patient_facts import validate_pharmacy_core_v0_consistency
 from app.graph.routers import compute_final_outcome
 from app.graph.state import GraphState
 
@@ -141,9 +142,31 @@ def _build_platform_context(state: GraphState) -> dict | None:
     return context
 
 
+def _append_pharmacy_core_consistency_warning(state: GraphState, warnings: list) -> None:
+    patient_facts = state.get("patient_facts") or {}
+    if not isinstance(patient_facts, dict) or not isinstance(patient_facts.get("pharmacy_core"), dict):
+        return
+    issues = validate_pharmacy_core_v0_consistency(patient_facts)
+    if not issues:
+        return
+    warnings.append(
+        {
+            "type": "pharmacy_core_consistency_drift",
+            "node": "finalize",
+            "message": "patient_facts.pharmacy_core is inconsistent with top-level medication or lab facts",
+            "issue_count": len(issues),
+            "issues": issues[:20],
+        }
+    )
+    state["pharmacy_core_consistency_errors"] = issues
+
+
 def finalize_run(state: GraphState, conn, started_at: datetime) -> GraphState:
     errors = state.get("errors") or []
-    warnings = state.get("warnings") or []
+    raw_warnings = state.get("warnings") or []
+    warnings = raw_warnings if isinstance(raw_warnings, list) else [raw_warnings]
+    state["warnings"] = warnings
+    _append_pharmacy_core_consistency_warning(state, warnings)
 
     if state.get("flags", {}).get("blocked", False):
         status = "blocked"
