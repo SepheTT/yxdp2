@@ -1,0 +1,7 @@
+{
+  "notes": [
+    "No deterministic medication-order engine is bundled in v0."
+  ],
+  "schema_version": "package-dependency-report/v1",
+  "status": "pilot_minimal"
+}

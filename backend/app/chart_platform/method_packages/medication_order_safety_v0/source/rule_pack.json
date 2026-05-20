@@ -1,0 +1,36 @@
+{
+  "dimensions": [
+    {
+      "dimension_id": "order_completeness",
+      "label": "医嘱要素完整性"
+    },
+    {
+      "dimension_id": "renal_dose_context",
+      "label": "肾功能剂量上下文"
+    }
+  ],
+  "review_type": "medication_order_safety_review",
+  "rule_pack_id": "medication_order_safety_v0_pilot_rules",
+  "rule_pack_schema": {
+    "allowed_ops": [
+      "field_presence"
+    ],
+    "arbitrary_code_allowed": false
+  },
+  "rules": [
+    {
+      "emits_finding": false,
+      "required_order_fields": [
+        "raw_name",
+        "dose_text",
+        "frequency",
+        "route"
+      ],
+      "rule_id": "MOS-V0-001",
+      "runtime_enabled": false,
+      "scope_note": "Pilot prompt guidance only; deterministic evaluation is deferred.",
+      "title": "剂量、频次、给药途径缺失时证据不足"
+    }
+  ],
+  "schema_version": "clinical-rule-pack/v1"
+}

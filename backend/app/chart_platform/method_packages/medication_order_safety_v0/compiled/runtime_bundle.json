@@ -1,0 +1,11 @@
+{
+  "bundle_type": "clinical_method_bundle",
+  "bundle_version": "clinical_case_v1",
+  "capability_type": "medication_analysis",
+  "clinical_intent": "基于病例 PDF 和药学 L1 事实，对剂量、频次、给药途径和肾功能相关剂量调整做试点筛查。",
+  "clinical_mode": "clinical_case",
+  "logic_notes": "Pilot package. Empty source_refs must fail closed to insufficient_info.",
+  "review_type": "medication_order_safety_review",
+  "runtime_adapter": "clinical_case",
+  "source": "canonical_method_package"
+}

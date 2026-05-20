@@ -1,0 +1,7 @@
+{
+  "document_role_strategy": "case_pdf",
+  "parser_id": "case_pdf_section_parser_v1",
+  "schema_version": "chart-section-parser-preset/v1",
+  "section_schema_preset_id": "inpatient_cn_base_v1",
+  "source_schema_id": "inpatient_cn_base_v1"
+}

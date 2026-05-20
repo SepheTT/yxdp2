@@ -1,0 +1,10 @@
+{
+  "bundle_type": "clinical_method_bundle",
+  "bundle_version": "clinical_case_v1",
+  "domain_variant": "medication_order_safety_review",
+  "method_type": "medication_analysis_case_review",
+  "product_id": "medication_order_safety_case_review",
+  "review_type": "medication_order_safety_review",
+  "runtime_adapter": "clinical_case",
+  "support_status": "pilot"
+}

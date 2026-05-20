@@ -1,0 +1,47 @@
+{
+  "execution_mode": "platform_prompt",
+  "reasoning_units": [
+    {
+      "fact_selectors": [
+        {
+          "path": "patient_facts.pharmacy_core.patient_basics"
+        },
+        {
+          "path": "patient_facts.pharmacy_core.medication_orders"
+        },
+        {
+          "path": "patient_facts.pharmacy_core.key_labs"
+        },
+        {
+          "path": "patient_facts.pharmacy_core.missingness"
+        }
+      ],
+      "checkpoints": [
+        {
+          "id": "order_core_fields_and_renal_context",
+          "label": "核对药品、剂量、频次、给药途径和肾功能上下文是否足以支持试点筛查"
+        }
+      ],
+      "instructions": [
+        "仅对有证据支撑的剂量、频次、给药途径和肾功能相关剂量调整做试点筛查。",
+        "缺少药品、剂量、频次、途径、年龄、性别、体重、肾功能或规则证据时返回 insufficient_info。",
+        "不要输出 ok；没有发现问题不代表用药合理。",
+        "空 source_refs 不能支撑 issue。"
+      ],
+      "kind": "platform_prompt",
+      "output_contract": {
+        "allowed_statuses": [
+          "insufficient_info",
+          "issue",
+          "blocked"
+        ],
+        "required_evidence_for_non_insufficient": true
+      },
+      "title": "用药医嘱安全检查 V0",
+      "unit_id": "medication_order_safety_v0_core",
+      "unit_name": "用药医嘱安全检查 V0"
+    }
+  ],
+  "runtime_adapter": "clinical_case",
+  "schema_version": "clinical-reasoning-schema/v1"
+}

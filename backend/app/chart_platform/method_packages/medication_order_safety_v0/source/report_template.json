@@ -1,0 +1,43 @@
+{
+  "finding_shape": {
+    "allowed_statuses": [
+      "insufficient_info",
+      "issue",
+      "blocked"
+    ],
+    "no_default_ok": true,
+    "required_keys": [
+      "status",
+      "finding_type",
+      "risk_level",
+      "evidence",
+      "recommendation"
+    ]
+  },
+  "review_type": "medication_order_safety_review",
+  "sections": [
+    {
+      "key": "summary",
+      "required": true,
+      "title": "摘要"
+    },
+    {
+      "key": "findings",
+      "required": true,
+      "title": "问题点"
+    },
+    {
+      "key": "insufficient_info",
+      "required": true,
+      "title": "证据不足项"
+    },
+    {
+      "key": "scope_limits",
+      "required": true,
+      "title": "适用边界"
+    }
+  ],
+  "template_id": "medication_order_safety_case_report_v0",
+  "template_name": "用药医嘱安全检查 V0 报告",
+  "template_version": "0.1.0"
+}

@@ -1,0 +1,7 @@
+{
+  "deidentified": true,
+  "description": "Synthetic placeholder case PDF input for package validation only.",
+  "example_id": "medication_order_safety_sample_001",
+  "input_kind": "case_pdf",
+  "schema_version": "clinical-example-input/v1"
+}
