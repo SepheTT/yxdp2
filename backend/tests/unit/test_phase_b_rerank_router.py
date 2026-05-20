@@ -235,6 +235,90 @@ class TestRerankRouter(unittest.TestCase):
         self.assertTrue(bool(trace.get("rerank_llm_fallback_used")))
         mock_llm_rerank.assert_called_once()
 
+    @patch("app.graph.nodes.retrieve_evidence.llm_rerank_evidence")
+    @patch("app.graph.nodes.retrieve_evidence.cross_encoder_rerank")
+    @patch("app.graph.nodes.retrieve_evidence.search_kb_hybrid")
+    @patch("app.graph.nodes.retrieve_evidence.search_case_hybrid")
+    @patch("app.graph.nodes.retrieve_evidence.list_bound_doc_ids_for_skills")
+    @patch("app.graph.nodes.retrieve_evidence.check_kb_readiness")
+    @patch("app.graph.nodes.retrieve_evidence.index_case_chunks")
+    @patch("app.graph.nodes.retrieve_evidence.choose_retrieval_path")
+    @patch("app.graph.nodes.retrieve_evidence.get_settings")
+    def test_hybrid_uses_passthrough_when_bge_missing_and_llm_fallback_disabled(
+        self,
+        mock_get_settings,
+        mock_choose_path,
+        mock_index_case_chunks,
+        mock_check_kb_ready,
+        mock_list_bound_doc_ids,
+        mock_search_case,
+        mock_search_kb,
+        mock_cross_encoder,
+        mock_llm_rerank,
+    ) -> None:
+        from app.graph.nodes.retrieve_evidence import retrieve_evidence
+
+        mock_get_settings.return_value = SimpleNamespace(
+            vector_backend="qdrant",
+            evidence_rerank_strategy="hybrid",
+            evidence_rerank_top_k=8,
+            evidence_rerank_llm_fallback_enabled=False,
+            feature_linearrag=False,
+        )
+        mock_choose_path.return_value = "pg_qdrant"
+        mock_check_kb_ready.return_value = {"ready": True, "reason": "ok", "detail": "ready"}
+        mock_list_bound_doc_ids.return_value = ["doc-kb-1"]
+        mock_search_case.return_value = []
+        mock_search_kb.return_value = [
+            {
+                "chunk_id": "kb-1",
+                "source_scope": "kb",
+                "_evidence_source": "kb",
+                "doc_title": "PPI 指南",
+                "text": "PPI 使用应有明确适应证。",
+                "retrieval_score": 0.88,
+            }
+        ]
+        mock_cross_encoder.return_value = [
+            {
+                "chunk_id": "kb-1",
+                "source_scope": "kb",
+                "_evidence_source": "kb",
+                "doc_title": "PPI 指南",
+                "text": "PPI 使用应有明确适应证。",
+                "retrieval_score": 0.88,
+            }
+        ]
+
+        state = {
+            "run_id": "run-rerank-3",
+            "chunks": [],
+            "skill_ids_used": ["skill-ppi"],
+            "runtime_options": {
+                "strict_mode": True,
+                "allow_case_only": False,
+                "_accessible_kb_doc_ids": ["doc-kb-1"],
+            },
+            "findings": [
+                {
+                    "finding_id": "f-3",
+                    "finding_type": "issue",
+                    "review_type": "ppi_medication_review",
+                    "trigger_conditions": {"target_medications": ["奥美拉唑"], "title": "适应证核查"},
+                    "evidence_queries": ["PPI 适应证"],
+                }
+            ],
+            "warnings": [],
+            "errors": [],
+            "flags": {"blocked": False, "insufficient_info": False},
+        }
+
+        out = retrieve_evidence(state, object())
+        trace = (out.get("retrieval_trace") or [{}])[0]
+        self.assertEqual(trace.get("rerank_backend"), "bge_passthrough")
+        self.assertFalse(bool(trace.get("rerank_llm_fallback_used")))
+        mock_llm_rerank.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,6 +1,14 @@
 # Stage 1: Install dependencies
 FROM python:3.11-slim AS deps
 
+ARG RERANKER_MODEL_REPO=BAAI/bge-reranker-v2-m3
+ARG RERANKER_MODEL_LOCAL_PATH=/opt/medai/models/bge-reranker-v2-m3
+ARG PREFETCH_RERANKER_MODEL=1
+ARG HF_ENDPOINT=
+ENV HF_HOME=/opt/medai/hf_cache \
+    TRANSFORMERS_CACHE=/opt/medai/hf_cache/transformers \
+    HF_HUB_DISABLE_TELEMETRY=1
+
 WORKDIR /deps
 COPY pyproject.toml ./
 RUN --mount=type=cache,target=/root/.cache/pip \
@@ -10,6 +18,12 @@ open('/tmp/requirements.txt','w').write('\n'.join(deps))" && \
     pip install -i https://pypi.tuna.tsinghua.edu.cn/simple \
     --trusted-host pypi.tuna.tsinghua.edu.cn \
     -r /tmp/requirements.txt
+
+RUN mkdir -p /opt/medai/models /opt/medai/hf_cache && \
+    if [ "$PREFETCH_RERANKER_MODEL" = "1" ]; then \
+      if [ -n "$HF_ENDPOINT" ]; then export HF_ENDPOINT; else unset HF_ENDPOINT; fi; \
+      RERANKER_MODEL_REPO="$RERANKER_MODEL_REPO" RERANKER_MODEL_LOCAL_PATH="$RERANKER_MODEL_LOCAL_PATH" python3 -c "import os; from huggingface_hub import snapshot_download; repo=os.environ.get('RERANKER_MODEL_REPO','BAAI/bge-reranker-v2-m3'); local_path=os.environ.get('RERANKER_MODEL_LOCAL_PATH','/opt/medai/models/bge-reranker-v2-m3'); snapshot_download(repo_id=repo, local_dir=local_path, local_dir_use_symlinks=False); print(f'prefetched reranker model {repo} -> {local_path}')" ; \
+    fi
 
 # Docker CLI: prefer host binary, fallback to Aliyun mirror
 ARG TARGETARCH
@@ -38,9 +52,19 @@ RUN if [ -f /tmp/docker-cli-bin ]; then \
 # Stage 2: Final image — clean /app with only source code, no build artifacts
 FROM python:3.11-slim
 
+ENV HF_HOME=/opt/medai/hf_cache \
+    TRANSFORMERS_CACHE=/opt/medai/hf_cache/transformers \
+    HF_HUB_DISABLE_TELEMETRY=1 \
+    HF_HUB_OFFLINE=1 \
+    TRANSFORMERS_OFFLINE=1 \
+    RERANKER_MODEL_NAME=/opt/medai/models/bge-reranker-v2-m3 \
+    RERANKER_USE_FP16=false \
+    EVIDENCE_RERANK_LLM_FALLBACK_ENABLED=false
+
 # Copy installed packages and binaries from deps stage
 COPY --from=deps /usr/local/lib/python3.11/site-packages /usr/local/lib/python3.11/site-packages
 COPY --from=deps /usr/local/bin /usr/local/bin
+COPY --from=deps /opt/medai /opt/medai
 
 WORKDIR /app
 COPY . .

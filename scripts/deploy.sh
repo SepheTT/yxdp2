@@ -189,6 +189,29 @@ PY
   if env_true "${FEATURE_SKILL_STUDIO:-false}" || env_true "${FEATURE_MCP:-false}"; then
     [[ -n "${MCP_HMAC_SECRET:-}" ]] || die "启用 Skill Studio 或 MCP 时，MCP_HMAC_SECRET 不能为空"
   fi
+
+  validate_reranker_env
+}
+
+validate_reranker_env() {
+  if ! env_true "${RERANKER_ENABLED:-true}"; then
+    return 0
+  fi
+
+  case "${EVIDENCE_RERANK_STRATEGY:-hybrid}" in
+    llm|bge|hybrid) ;;
+    *) die "EVIDENCE_RERANK_STRATEGY 取值非法（允许 llm / bge / hybrid）：${EVIDENCE_RERANK_STRATEGY}" ;;
+  esac
+
+  [[ -n "${RERANKER_MODEL_NAME:-}" ]] || die "RERANKER_ENABLED=true 时 RERANKER_MODEL_NAME 不能为空"
+  case "${RERANKER_USE_FP16:-false}" in
+    1|true|TRUE|True|yes|YES|on|ON|0|false|FALSE|False|no|NO|off|OFF) ;;
+    *) die "RERANKER_USE_FP16 取值非法（允许 true / false）：${RERANKER_USE_FP16}" ;;
+  esac
+
+  if [[ "${EVIDENCE_RERANK_STRATEGY:-hybrid}" != "llm" ]] && env_true "${EVIDENCE_RERANK_LLM_FALLBACK_ENABLED:-false}"; then
+    die "生产部署不允许 BGE 不可用时自动 fallback 到 LLM rerank。请设置 EVIDENCE_RERANK_LLM_FALLBACK_ENABLED=false；若确需纯 LLM 重排，请显式设置 EVIDENCE_RERANK_STRATEGY=llm。"
+  fi
 }
 
 ensure_directories() {
@@ -483,6 +506,19 @@ wait_for_backend_http() {
   die "backend /health 检查超时"
 }
 
+check_reranker_ready() {
+  if ! env_true "${RERANKER_ENABLED:-true}"; then
+    log "BGE reranker 已禁用，跳过模型加载校验"
+    return 0
+  fi
+  if [[ "${EVIDENCE_RERANK_STRATEGY:-hybrid}" == "llm" ]]; then
+    log "EVIDENCE_RERANK_STRATEGY=llm，跳过 BGE 模型加载校验"
+    return 0
+  fi
+  log "执行自动验收: worker 内 BGE reranker 可加载"
+  compose exec -T worker python -m app.cli.reranker_check --load-model
+}
+
 stop_optional_services_if_disabled() {
   local service
   for service in scheduler scheduled-worker hmac-proxy nanobot sandbox-build-worker; do
@@ -578,6 +614,8 @@ PY
 
   log "执行自动验收: skill-runtime 镜像"
   docker image inspect skill-runtime:latest >/dev/null
+
+  check_reranker_ready
 
   log "执行自动验收: 服务状态复查"
   verify_expected_services_ready

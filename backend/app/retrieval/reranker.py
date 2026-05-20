@@ -11,7 +11,8 @@ Usage:
 from __future__ import annotations
 
 import logging
-from functools import lru_cache
+from importlib import util as importlib_util
+from pathlib import Path
 from typing import Any
 
 from app.core.config import get_settings
@@ -21,11 +22,12 @@ logger = logging.getLogger(__name__)
 # Lazy-loaded model to avoid import-time GPU allocation
 _reranker = None
 _reranker_load_failed = False
+_reranker_last_error = ""
 
 
 def _get_reranker():
     """Lazy-load the BGE reranker model."""
-    global _reranker, _reranker_load_failed
+    global _reranker, _reranker_load_failed, _reranker_last_error
     if _reranker is not None:
         return _reranker
     if _reranker_load_failed:
@@ -33,16 +35,19 @@ def _get_reranker():
 
     settings = get_settings()
     model_name = settings.reranker_model_name
+    use_fp16 = bool(getattr(settings, "reranker_use_fp16", False))
 
     try:
         from FlagEmbedding import FlagReranker
 
         _reranker = FlagReranker(
             model_name,
-            use_fp16=True,  # Half precision for speed
+            use_fp16=use_fp16,
         )
-        logger.info("BGE-Reranker loaded: %s", model_name)
+        _reranker_last_error = ""
+        logger.info("BGE-Reranker loaded: %s use_fp16=%s", model_name, use_fp16)
     except Exception as exc:
+        _reranker_last_error = f"{type(exc).__name__}: {exc}"
         logger.warning(
             "Failed to load BGE-Reranker (%s), falling back to score passthrough: %s. "
             "Subsequent calls will skip loading (sentinel active for this process).",
@@ -51,6 +56,61 @@ def _get_reranker():
         _reranker_load_failed = True
 
     return _reranker
+
+
+def get_reranker_status(*, load_model: bool = False) -> dict[str, Any]:
+    """Return an operational status snapshot for deployment checks."""
+    settings = get_settings()
+    model_name = str(getattr(settings, "reranker_model_name", "") or "").strip()
+    package_available = importlib_util.find_spec("FlagEmbedding") is not None
+    model_path = Path(model_name).expanduser() if model_name else None
+    model_is_local_path = bool(
+        model_path and (model_name.startswith("/") or model_name.startswith(".") or model_name.startswith("~"))
+    )
+    model_path_exists = bool(model_path and model_path.exists()) if model_is_local_path else None
+
+    status: dict[str, Any] = {
+        "enabled": bool(getattr(settings, "reranker_enabled", False)),
+        "model_name": model_name,
+        "package": "FlagEmbedding",
+        "package_available": package_available,
+        "use_fp16": bool(getattr(settings, "reranker_use_fp16", False)),
+        "model_is_local_path": model_is_local_path,
+        "model_path_exists": model_path_exists,
+        "loaded": _reranker is not None,
+        "load_failed": _reranker_load_failed,
+        "last_error": _reranker_last_error,
+        "load_attempted": False,
+    }
+
+    if load_model and status["enabled"]:
+        status["load_attempted"] = True
+        reranker = _get_reranker()
+        status["loaded"] = reranker is not None
+        status["load_failed"] = _reranker_load_failed
+        status["last_error"] = _reranker_last_error
+
+    return status
+
+
+def assert_reranker_ready(*, load_model: bool = True) -> dict[str, Any]:
+    """Raise RuntimeError if enabled BGE reranking cannot run."""
+    status = get_reranker_status(load_model=False)
+    if not status["enabled"]:
+        return status
+    if not status["package_available"]:
+        raise RuntimeError("FlagEmbedding is not installed in this Python environment")
+    if status["model_is_local_path"] and not status["model_path_exists"]:
+        raise RuntimeError(f"local reranker model path does not exist: {status['model_name']}")
+    if load_model:
+        reranker = _get_reranker()
+        status["load_attempted"] = True
+        status["loaded"] = reranker is not None
+        status["load_failed"] = _reranker_load_failed
+        status["last_error"] = _reranker_last_error
+    if load_model and not status["loaded"]:
+        raise RuntimeError(status.get("last_error") or "BGE reranker failed to load")
+    return status
 
 
 def rerank(
