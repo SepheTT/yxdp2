@@ -5,6 +5,66 @@
   "clinical_intent": "基于病例 PDF 和药学 L1 事实，对剂量、频次、给药途径和肾功能相关剂量调整做试点筛查。",
   "clinical_mode": "clinical_case",
   "logic_notes": "Pilot package. Empty source_refs must fail closed to insufficient_info.",
+  "reasoning_schema": {
+    "execution_mode": "platform_prompt",
+    "reasoning_units": [
+      {
+        "checkpoints": [
+          {
+            "check": "核对药品、剂量、频次、给药途径和肾功能上下文是否足以支持用药医嘱安全试点筛查；任一关键事实或 item 级 source_refs 缺失时返回 insufficient。",
+            "id": "order_core_fields_and_renal_context",
+            "rule_ref": "MOS-V0-001",
+            "severity": "信息不足",
+            "source": "source/rule_pack.json"
+          }
+        ],
+        "completion_policy": {
+          "all_checkpoints_required": true,
+          "allow_insufficient_info": true,
+          "missing_evidence_action": "downgrade_to_insufficient"
+        },
+        "fact_selectors": [
+          {
+            "alias": "patient_basics",
+            "path": "patient_facts.pharmacy_core.patient_basics",
+            "required": true
+          },
+          {
+            "alias": "medication_orders",
+            "path": "patient_facts.pharmacy_core.medication_orders",
+            "required": true
+          },
+          {
+            "alias": "key_labs",
+            "path": "patient_facts.pharmacy_core.key_labs",
+            "required": true
+          },
+          {
+            "alias": "missingness",
+            "path": "patient_facts.pharmacy_core.missingness",
+            "required": true
+          }
+        ],
+        "kind": "platform_prompt",
+        "output_contract": {
+          "allowed_statuses": [
+            "insufficient_info",
+            "issue",
+            "blocked"
+          ],
+          "required_evidence_for_non_insufficient": true
+        },
+        "policy_notes": "这是内部 pilot screening，不是完整用药点评。只能基于 patient_facts.pharmacy_core 和可引用证据判断；空 source_refs、缺剂量、缺频次、缺给药途径、缺年龄/性别/体重、缺肾功能或缺规则证据时必须返回 insufficient，不得输出 issue 或 pass。",
+        "task_template": "基于药学 L1 核心事实，对病例中的医嘱要素完整性和肾功能剂量上下文做最小试点筛查。不要判断 PPI 五维点评、适应证、DDI、重复用药或完整药物选择合理性。",
+        "title": "用药医嘱安全检查 V0",
+        "unit_id": "medication_order_safety_v0_core",
+        "unit_name": "用药医嘱安全检查 V0",
+        "unit_type": "review"
+      }
+    ],
+    "runtime_adapter": "clinical_case",
+    "schema_version": "clinical-reasoning-schema/v1"
+  },
   "review_type": "medication_order_safety_review",
   "runtime_adapter": "clinical_case",
   "source": "canonical_method_package"

@@ -18,7 +18,7 @@
     },
     {
       "path": "compiled/runtime_bundle.json",
-      "sha256": "sha256:40b731770289e366b51222506a03d02a63268f86f8338e0d443164bab9677d5b"
+      "sha256": "sha256:c078ded2f0fdae32ad8c6fd347add72209095b320ed102e3350ba6b08d994443"
     },
     {
       "path": "dependencies/capabilities.json",
@@ -74,7 +74,7 @@
     },
     {
       "path": "source/reasoning_schema.json",
-      "sha256": "sha256:13c69cda825425fdc1ca4c7abacc00259967d480e827cc047316cf417f70a463"
+      "sha256": "sha256:be3823614cfe95f713c2ea047ee7f6205bc2be443568348f6a0ae736f766ec42"
     },
     {
       "path": "source/report_template.json",

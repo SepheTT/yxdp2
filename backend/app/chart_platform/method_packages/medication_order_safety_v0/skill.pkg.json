@@ -103,7 +103,7 @@
     "runtime_adapter": "clinical_case"
   },
   "pack_format": "clinical_method_bundle",
-  "package_hash": "sha256:4ccd3423e03ba98cfbd4565ac97dfa17ab5a58a55066cc939aef0a902ef88c1d",
+  "package_hash": "sha256:5d2abab091a78a61aa9561a00dd378f274e34565ca96498af23171c18452deca",
   "schema_version": "portable-skill-package/v2",
   "source_environment": {
     "app": "yxdp2",
