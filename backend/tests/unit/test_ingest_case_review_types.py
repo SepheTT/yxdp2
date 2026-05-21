@@ -41,6 +41,21 @@ class IngestCaseReviewTypesTest(unittest.TestCase):
         self.assertFalse(result["flags"].get("blocked"))
         self.assertEqual([], result["errors"])
 
+    def test_other_runtime_adapters_still_require_uploaded_files(self) -> None:
+        state = {
+            "run_id": "run-table-batch",
+            "runtime_adapter": "clinical_table_batch",
+            "files": [],
+            "review_types": ["ppi_medication_review"],
+            "flags": {},
+            "errors": [],
+        }
+
+        result = ingest_case(state)
+
+        self.assertTrue(result["flags"].get("blocked"))
+        self.assertEqual("missing uploaded files", result["errors"][0]["message"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -15,6 +15,7 @@ from app.services.auth_service import hash_password
 
 
 EXTERNAL_FACADE_SOURCE_CHANNEL = "external_facade"
+FACADE_USER_ID_PREFIX = "external_facade:"
 EXTERNAL_FACADE_ADAPTER_KINDS = frozenset(
     {
         "case_review_pdf",
@@ -68,7 +69,7 @@ def facade_user_id_for_tenant(tenant_id: str) -> str:
     value = str(tenant_id or "").strip()
     if not value:
         raise ValueError("TENANT_ID_REQUIRED")
-    return f"external_facade:{value}"
+    return f"{FACADE_USER_ID_PREFIX}{value}"
 
 
 def facade_username_for_tenant(tenant_id: str) -> str:

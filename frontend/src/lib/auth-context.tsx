@@ -154,7 +154,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 const ADMIN_ROUTES = [
   "/users", "/departments", "/skills", "/sandbox", "/releases",
   "/admin-market", "/admin-settings", "/audits", "/nanobot-config",
-  "/external-apis", "/platform-config", "/skill-packages", "/skill-platform",
+  "/external-apis", "/external-tenants", "/platform-config", "/skill-packages", "/skill-platform",
   "/skill-studio", "/sandbox-settings",
 ];
 
