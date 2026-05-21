@@ -3,7 +3,9 @@ from __future__ import annotations
 import json
 import logging
 import uuid
+import copy
 from pathlib import Path
+from typing import Any
 
 from app.core.config import get_settings
 from app.core.database import dumps_json, execute, fetch_one, utc_now_iso
@@ -618,6 +620,7 @@ def _ensure_sample_skill(
 
 
 _DEMO_SKILLS_DIR = Path(__file__).resolve().parents[1] / "chart_platform" / "demo_skills"
+_APP_ROOT = Path(__file__).resolve().parents[1]
 
 PLATFORM_DEMO_SKILL_FILES = [
     "chart_qc_platform_v2.json",
@@ -625,6 +628,163 @@ PLATFORM_DEMO_SKILL_FILES = [
     "ppi_analysis_v1.json",
     "ppi_single_json_v1.json",
 ]
+
+
+def _read_json_file(path: Path, default: Any | None = None) -> Any:
+    try:
+        with path.open("r", encoding="utf-8") as fp:
+            return json.load(fp)
+    except Exception:
+        return {} if default is None else default
+
+
+def _overlay_ppi_single_package_asset(value: Any, *, skill_def: dict[str, Any], source_package: dict[str, Any]) -> Any:
+    if not isinstance(value, dict):
+        return value
+    runtime_adapter = str(skill_def.get("runtime_adapter") or "").strip()
+    if runtime_adapter != "clinical_prescription_json":
+        return value
+    payload = copy.deepcopy(value)
+    product_id = str(skill_def.get("product_id") or "").strip()
+    source_product_id = str(source_package.get("source_product_id") or payload.get("product_id") or "").strip()
+    if runtime_adapter:
+        payload["runtime_adapter"] = runtime_adapter
+    if product_id:
+        payload["product_id"] = product_id
+    payload["source_product_id"] = source_product_id or "clinical_table_batch_review"
+    payload["ppi_single_variant"] = True
+    payload["input_adapter"] = "inline_prescription_json"
+    source = payload.get("source_package") if isinstance(payload.get("source_package"), dict) else {}
+    payload["source_package"] = {
+        **source,
+        "package_id": str(source_package.get("package_id") or ""),
+        "source_ref": str(source_package.get("source_ref") or ""),
+        "bundle_root_path": str(source_package.get("bundle_root_path") or ""),
+        "variant": "ppi_single_json",
+    }
+    capability_bundle = payload.get("capability_bundle") if isinstance(payload.get("capability_bundle"), dict) else {}
+    capability_bundle = {
+        **capability_bundle,
+        "accepts_file_types": [],
+        "needs_case_pdf": False,
+        "input_mode": "json_text",
+        "inline_input_key": "prescription_json",
+    }
+    payload["capability_bundle"] = capability_bundle
+    if isinstance(skill_def.get("input_schema"), dict):
+        payload["input_schema"] = copy.deepcopy(skill_def["input_schema"])
+    return payload
+
+
+def _platform_demo_package_payload(skill_def: dict[str, Any]) -> dict[str, Any] | None:
+    source_package = skill_def.get("source_package")
+    if not isinstance(source_package, dict):
+        return None
+    package_id = str(source_package.get("package_id") or "").strip()
+    bundle_root_rel = str(source_package.get("bundle_root_path") or "").strip()
+    if not package_id or not bundle_root_rel:
+        return None
+    bundle_root = (_APP_ROOT / bundle_root_rel).resolve()
+    if not bundle_root.exists() or not bundle_root.is_dir():
+        logger.warning("bootstrap: demo package root missing for %s: %s", skill_def.get("skill_code"), bundle_root)
+        return None
+    authoring_bundle = _overlay_ppi_single_package_asset(
+        _read_json_file(bundle_root / "compiled" / "authoring_bundle.json", {}),
+        skill_def=skill_def,
+        source_package=source_package,
+    )
+    runtime_bundle = _overlay_ppi_single_package_asset(
+        _read_json_file(bundle_root / "compiled" / "runtime_bundle.json", {}),
+        skill_def=skill_def,
+        source_package=source_package,
+    )
+    compiled_dsl = _read_json_file(bundle_root / "compiled" / "compiled_dsl.json", {})
+    if isinstance(compiled_dsl, dict):
+        compiled_dsl = copy.deepcopy(compiled_dsl)
+        source = compiled_dsl.get("source_package") if isinstance(compiled_dsl.get("source_package"), dict) else {}
+        compiled_dsl["source_package"] = {
+            **source,
+            "package_id": package_id,
+            "source_ref": str(source_package.get("source_ref") or ""),
+            "variant": "ppi_single_json",
+        }
+    manifest = _read_json_file(bundle_root / "skill.pkg.json", {})
+    return {
+        "package_id": package_id,
+        "source_ref": str(source_package.get("source_ref") or ""),
+        "bundle_root_path": str(bundle_root),
+        "method_version": str(source_package.get("method_version") or ""),
+        "method_compile_hash": str(source_package.get("method_compile_hash") or ""),
+        "authoring_bundle": authoring_bundle if isinstance(authoring_bundle, dict) else {},
+        "runtime_bundle": runtime_bundle if isinstance(runtime_bundle, dict) else {},
+        "compiled_dsl": compiled_dsl if isinstance(compiled_dsl, dict) else {},
+        "manifest": manifest if isinstance(manifest, dict) else {},
+    }
+
+
+def _ensure_platform_demo_package(conn, *, now: str, package_payload: dict[str, Any] | None, skill_id: str) -> None:
+    if not package_payload:
+        return
+    package_id = str(package_payload.get("package_id") or "").strip()
+    bundle_root_path = str(package_payload.get("bundle_root_path") or "").strip()
+    if not package_id or not bundle_root_path:
+        return
+    existing = fetch_one(conn, "SELECT package_id FROM skill_packages WHERE package_id = %s", (package_id,))
+    manifest = package_payload.get("manifest") if isinstance(package_payload.get("manifest"), dict) else {}
+    if not existing:
+        execute(
+            conn,
+            """
+            INSERT INTO skill_packages(
+              package_id, owner_user_id, source_type, source_ref, pack_format, bundle_root_path,
+              manifest_json, file_manifest_json, compatibility_status, compatibility_report_json,
+              import_status, materialized_skill_id, created_at, updated_at
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                package_id,
+                "system",
+                "package",
+                str(package_payload.get("source_ref") or ""),
+                str(manifest.get("pack_format") or "portable-skill-package/v2"),
+                bundle_root_path,
+                dumps_json(manifest),
+                dumps_json(manifest.get("files") if isinstance(manifest.get("files"), list) else []),
+                "compatible",
+                dumps_json({"source": "platform_demo_seed"}),
+                "ready",
+                skill_id,
+                now,
+                now,
+            ),
+        )
+        return
+    execute(
+        conn,
+        """
+        UPDATE skill_packages
+           SET owner_user_id = COALESCE(owner_user_id, 'system'),
+               source_type = COALESCE(source_type, 'package'),
+               source_ref = COALESCE(NULLIF(source_ref, ''), %s),
+               pack_format = COALESCE(NULLIF(pack_format, ''), %s),
+               bundle_root_path = %s,
+               manifest_json = CASE WHEN manifest_json IS NULL OR TRIM(manifest_json) = '' THEN %s ELSE manifest_json END,
+               file_manifest_json = CASE WHEN file_manifest_json IS NULL OR TRIM(file_manifest_json) = '' THEN %s ELSE file_manifest_json END,
+               compatibility_status = COALESCE(compatibility_status, 'compatible'),
+               import_status = CASE WHEN import_status IS NULL OR TRIM(import_status) = '' THEN 'ready' ELSE import_status END,
+               updated_at = %s
+         WHERE package_id = %s
+        """,
+        (
+            str(package_payload.get("source_ref") or ""),
+            str(manifest.get("pack_format") or "portable-skill-package/v2"),
+            bundle_root_path,
+            dumps_json(manifest),
+            dumps_json(manifest.get("files") if isinstance(manifest.get("files"), list) else []),
+            now,
+            package_id,
+        ),
+    )
 
 
 def _ensure_platform_demo_skill(conn, *, now: str, skill_def: dict) -> str:
@@ -666,6 +826,9 @@ def _ensure_platform_demo_skill(conn, *, now: str, skill_def: dict) -> str:
     else:
         skill_id = str(skill["skill_id"])
 
+    package_payload = _platform_demo_package_payload(skill_def)
+    _ensure_platform_demo_package(conn, now=now, package_payload=package_payload, skill_id=skill_id)
+
     # Load preset data
     section_schema = None
     facts_contract = None
@@ -698,7 +861,21 @@ def _ensure_platform_demo_skill(conn, *, now: str, skill_def: dict) -> str:
 
     authoring_meta = skill_def.get("authoring_meta") or {}
     runtime_adapter = skill_def.get("runtime_adapter")
-    authoring_bundle = dict(skill_def.get("authoring_bundle") or {})
+    authoring_bundle = dict(
+        (package_payload or {}).get("authoring_bundle")
+        if isinstance((package_payload or {}).get("authoring_bundle"), dict)
+        else (skill_def.get("authoring_bundle") or {})
+    )
+    runtime_bundle = (
+        copy.deepcopy(package_payload.get("runtime_bundle"))
+        if isinstance(package_payload, dict) and isinstance(package_payload.get("runtime_bundle"), dict)
+        else None
+    )
+    compiled_dsl = (
+        copy.deepcopy(package_payload.get("compiled_dsl"))
+        if isinstance(package_payload, dict) and isinstance(package_payload.get("compiled_dsl"), dict)
+        else copy.deepcopy(skill_def.get("compiled_dsl") or {})
+    )
     product_id = (
         skill_def.get("product_id")
         or authoring_meta.get("product_id")
@@ -723,6 +900,12 @@ def _ensure_platform_demo_skill(conn, *, now: str, skill_def: dict) -> str:
         authoring_bundle["capability_bundle"] = capability_bundle
     launch_contract = skill_def.get("launch_contract") or skill_def.get("default_launch_contract")
     authoring_bundle_json = dumps_json(authoring_bundle)
+    runtime_bundle_json = dumps_json(runtime_bundle) if isinstance(runtime_bundle, dict) else None
+    package_id = str((package_payload or {}).get("package_id") or "").strip() or None
+    source_ref = str((package_payload or {}).get("source_ref") or "").strip() or None
+    bundle_root_path = str((package_payload or {}).get("bundle_root_path") or "").strip() or None
+    method_version = str((package_payload or {}).get("method_version") or "").strip() or None
+    method_compile_hash = str((package_payload or {}).get("method_compile_hash") or "").strip() or None
     launch_contract_json = dumps_json(launch_contract) if launch_contract else None
 
     if skill:
@@ -755,8 +938,10 @@ def _ensure_platform_demo_skill(conn, *, now: str, skill_def: dict) -> str:
               skill_config_json, compiled_dsl_json,
               section_schema_json, facts_contract_json, report_template_json, authoring_meta_json,
               validation_result, validation_messages_json,
-              is_published, release_note, runtime_adapter, authoring_bundle_json, launch_contract_json, created_at
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+              is_published, release_note, runtime_adapter, authoring_bundle_json, runtime_bundle_json,
+              launch_contract_json, package_id, source_ref, bundle_root_path, method_version,
+              method_compile_hash, source_type, authoring_source, created_at
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """,
             (
                 version_id,
@@ -767,7 +952,7 @@ def _ensure_platform_demo_skill(conn, *, now: str, skill_def: dict) -> str:
                 dumps_json(skill_def.get("input_schema") or {}),
                 dumps_json(skill_def.get("output_schema") or {}),
                 dumps_json(skill_def.get("skill_config") or {}),
-                dumps_json(skill_def.get("compiled_dsl") or {}),
+                dumps_json(compiled_dsl),
                 dumps_json(section_schema) if section_schema else None,
                 dumps_json(facts_contract) if facts_contract else None,
                 dumps_json(report_template) if report_template else None,
@@ -778,31 +963,73 @@ def _ensure_platform_demo_skill(conn, *, now: str, skill_def: dict) -> str:
                 "platform_demo",
                 runtime_adapter,
                 authoring_bundle_json,
+                runtime_bundle_json,
                 launch_contract_json,
+                package_id,
+                source_ref,
+                bundle_root_path,
+                method_version,
+                method_compile_hash,
+                "package" if package_id else None,
+                "platform_demo",
                 now,
             ),
         )
     else:
-        execute(
-            conn,
-            """
-            UPDATE skill_versions
-            SET runtime_adapter = COALESCE(runtime_adapter, %s),
-                authoring_bundle_json = CASE
-                  WHEN authoring_bundle_json IS NULL OR TRIM(authoring_bundle_json) = ''
-                  THEN %s ELSE authoring_bundle_json END,
-                launch_contract_json = CASE
-                  WHEN launch_contract_json IS NULL OR TRIM(launch_contract_json) = ''
-                  THEN %s ELSE launch_contract_json END
-            WHERE skill_version_id = %s
-            """,
-            (
-                runtime_adapter,
-                authoring_bundle_json,
-                launch_contract_json,
-                version["skill_version_id"],
-            ),
-        )
+        if package_id:
+            execute(
+                conn,
+                """
+                UPDATE skill_versions
+                SET runtime_adapter = %s,
+                    authoring_bundle_json = %s,
+                    runtime_bundle_json = %s,
+                    compiled_dsl_json = %s,
+                    launch_contract_json = COALESCE(%s, launch_contract_json),
+                    package_id = %s,
+                    source_ref = %s,
+                    bundle_root_path = %s,
+                    method_version = %s,
+                    method_compile_hash = %s,
+                    source_type = 'package',
+                    authoring_source = COALESCE(authoring_source, 'platform_demo')
+                WHERE skill_version_id = %s
+                """,
+                (
+                    runtime_adapter,
+                    authoring_bundle_json,
+                    runtime_bundle_json,
+                    dumps_json(compiled_dsl),
+                    launch_contract_json,
+                    package_id,
+                    source_ref,
+                    bundle_root_path,
+                    method_version,
+                    method_compile_hash,
+                    version["skill_version_id"],
+                ),
+            )
+        else:
+            execute(
+                conn,
+                """
+                UPDATE skill_versions
+                SET runtime_adapter = COALESCE(runtime_adapter, %s),
+                    authoring_bundle_json = CASE
+                      WHEN authoring_bundle_json IS NULL OR TRIM(authoring_bundle_json) = ''
+                      THEN %s ELSE authoring_bundle_json END,
+                    launch_contract_json = CASE
+                      WHEN launch_contract_json IS NULL OR TRIM(launch_contract_json) = ''
+                      THEN %s ELSE launch_contract_json END
+                WHERE skill_version_id = %s
+                """,
+                (
+                    runtime_adapter,
+                    authoring_bundle_json,
+                    launch_contract_json,
+                    version["skill_version_id"],
+                ),
+            )
     return skill_id
 
 

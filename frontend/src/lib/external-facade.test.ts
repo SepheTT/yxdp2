@@ -2,7 +2,9 @@ import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
 import {
   buildExternalCurlExample,
+  buildExternalRequestPayload,
   canCreateExternalExposure,
+  defaultPrescriptionReviewInput,
   externalReadinessLabel,
   filePolicySummary,
   suggestedClientTimeoutSeconds,
@@ -108,6 +110,39 @@ test("case review curl falls back to the current skill name", () => {
   assert.doesNotMatch(curl, /医保申诉/);
 });
 
+test("clinical prescription review curl uses records json and no file upload", () => {
+  const input = defaultPrescriptionReviewInput("PPI-Single点评");
+  const curl = buildExternalCurlExample({
+    externalSkillId: "ppi_single.v1",
+    adapterKind: "clinical_prescription_review",
+    inputText: "ignored free text",
+    prescriptionReviewInput: input,
+    skillName: "PPI-Single点评",
+    clientReferenceId: "platform-ppi-single-json-v1-case-001",
+    idempotencyKeyPlaceholder: "platform-ppi-single-json-v1-case-001",
+  });
+  assert.match(curl, /Content-Type: application\/json/);
+  assert.match(curl, /"records"/);
+  assert.match(curl, /rx-record-001/);
+  assert.match(curl, /艾司奥美拉唑/);
+  assert.match(curl, /record_findings|records|profile_codes/);
+  assert.doesNotMatch(curl, /input_text/);
+  assert.doesNotMatch(curl, /-F 'request=/);
+  assert.doesNotMatch(curl, /case_1=@/);
+  const request = buildExternalRequestPayload({
+    externalSkillId: "ppi_single.v1",
+    adapterKind: "clinical_prescription_review",
+    inputText: "ignored free text",
+    prescriptionReviewInput: input,
+    clientReferenceId: "platform-ppi-single-json-v1-case-001",
+    idempotencyKeyPlaceholder: "platform-ppi-single-json-v1-case-001",
+  });
+  assert.deepEqual(
+    (request.input as Record<string, unknown>).records,
+    (input as Record<string, unknown>).records,
+  );
+});
+
 test("case review setup controls collect kb_doc_ids into admin runtime_options", () => {
   const source = readFileSync(new URL("../components/skill-editor/ExternalApiPanel.tsx", import.meta.url), "utf8");
   assert.match(source, /setup_fields/);
@@ -121,6 +156,12 @@ test("case review setup controls collect kb_doc_ids into admin runtime_options",
   assert.doesNotMatch(source, /kbDocIdsText/);
   assert.doesNotMatch(source, /\[needsKbSetup, readiness\]/);
   assert.match(source, /selected_skill_ids: \[skill\.skill_id\]/);
+  assert.match(source, /clinical_prescription_review/);
+  assert.match(source, /external-prescription-json/);
+  assert.match(source, /请求处方 JSON/);
+  assert.match(source, /records\[\]/);
+  assert.match(source, /createExternalSkillRunJson/);
+  assert.match(source, /当前适配器不接收外部文件/);
   assert.match(source, /external-case-name/);
   assert.match(source, /external-patient-context/);
   assert.match(source, /病例补充信息（可选）/);
@@ -152,7 +193,7 @@ test("case review setup controls collect kb_doc_ids into admin runtime_options",
   assert.match(source, /EXTERNAL_SKILL_ID_ALREADY_EXPOSED/);
   assert.match(source, /defaultInputTextForSkill/);
   assert.match(source, /defaultCaseNameForSkill/);
-  assert.match(source, /defaultClientReferenceId/);
+  assert.match(source, /idempotencyKeyPlaceholder: defaultIdempotencyKey/);
   assert.match(source, /测试病例/);
   assert.doesNotMatch(source, /客户端引用 ID/);
   assert.doesNotMatch(source, /请基于上传材料生成医保申诉要点/);
@@ -192,6 +233,7 @@ test("api client exposes admin run operations for external facade support", () =
   assert.match(source, /getAdminExternalExposure/);
   assert.match(source, /updateAdminExternalExposure/);
   assert.match(source, /cancelExternalSkillRun/);
+  assert.match(source, /createExternalSkillRunJson/);
   assert.match(source, /external_skill_id: params\?\.external_skill_id/);
   assert.match(source, /skill_id: params\?\.skill_id/);
   assert.match(source, /exposure_id: params\?\.exposure_id/);
@@ -262,7 +304,7 @@ test("chart skill workbench exposes external api setup dialog", () => {
   const source = readFileSync(new URL("../components/chart-skill/ChartSkillWorkbenchV2.tsx", import.meta.url), "utf8");
   assert.match(source, /ExternalApiPanel/);
   assert.match(source, /开放 API/);
-  assert.match(source, /配置并测试当前已发布病历质控版本的开放 API/);
+  assert.match(source, /按技能类型生成对应的输入示例与调用契约/);
 });
 
 test("skill editor invalid tab query falls back to prompt", () => {

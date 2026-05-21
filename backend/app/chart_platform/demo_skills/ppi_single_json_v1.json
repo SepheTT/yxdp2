@@ -8,6 +8,14 @@
   "execution_profile": "medical_strict",
   "runtime_adapter": "clinical_prescription_json",
   "product_id": "ppi_single_review",
+  "source_package": {
+    "package_id": "canonical-ppi-table-batch-package",
+    "source_ref": "ppi_table_batch_v1",
+    "bundle_root_path": "chart_platform/method_packages/ppi_table_batch_v1",
+    "method_version": "ppi-table-batch-method/v1.0.0",
+    "method_compile_hash": "sha256:7249eace834b7596458ef88e92a39d14052a219a16083a0d741b45f027ca998e",
+    "source_product_id": "clinical_table_batch_review"
+  },
   "clinical_intent": "接受处方 JSON 作为输入，复用 PPI 表格批量点评的结构化规则、知识库证据和报告能力，对一次提交中的一个或多个处方记录进行 PPI 五维点评。",
   "logic_notes": "PPI-Single点评：输入为 JSON，不上传 Excel。运行时先把 record/records[].drugs 转换为 table_sheet_v1 事实形态，再复用 PPI 五维规则引擎，覆盖适应证、药物选择、重复用药、用法用量、DDI 和 Hp 根除方案完整性等规则。",
   "input_schema": {

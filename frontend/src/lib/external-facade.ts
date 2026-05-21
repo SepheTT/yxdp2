@@ -37,7 +37,50 @@ export function filePolicySummary(readiness: ExternalExposureReadiness | null): 
   return `最多 ${maxFiles} 个文件，${types}，单文件 ${maxMb} MB`;
 }
 
-export function buildExternalCurlExample(params: {
+export function defaultPrescriptionReviewInput(skillName?: string): Record<string, unknown> {
+  return {
+    job_id: "platform-ppi-single-json-v1-case-001",
+    user_id: "hospital-platform-user-001",
+    profile_codes: ["comprehensive"],
+    records: [
+      {
+        record_id: "rx-record-001",
+        row_index: 1,
+        prescription_no: "53416",
+        patient: {
+          id: "c0983814",
+          name: "患者姓名",
+          gender: "女",
+          age: 27,
+        },
+        department: "消化内科门诊",
+        doctor_name: "医生姓名",
+        diagnosis: ["食管炎"],
+        visit_type: "门诊",
+        drugs: [
+          {
+            drug_id: "drug-001",
+            drug_name: "艾司奥美拉唑肠溶胶囊",
+            spec: "20mg",
+            dose: 20,
+            dose_unit: "mg",
+            frequency: "qd",
+            freq_per_day: 1,
+            route: "口服",
+            days: 14,
+            quantity: "14",
+            raw_drug: {},
+          },
+        ],
+        raw_record: {
+          source_skill: skillName || "PPI-Single点评",
+        },
+      },
+    ],
+  };
+}
+
+export function buildExternalRequestPayload(params: {
   externalSkillId: string;
   adapterKind?: string | null;
   inputText: string;
@@ -46,27 +89,40 @@ export function buildExternalCurlExample(params: {
     patientIdMasked?: string;
     patientContext?: Record<string, unknown>;
   };
+  prescriptionReviewInput?: Record<string, unknown>;
   skillName?: string;
   clientReferenceId?: string;
-  apiKeyPlaceholder?: string;
   idempotencyKeyPlaceholder: string;
-}): string {
-  const apiKey = params.apiKeyPlaceholder || "<external-api-key>";
+}): Record<string, unknown> {
   const idempotencyKey = params.idempotencyKeyPlaceholder;
   const clientReferenceId = params.clientReferenceId || idempotencyKey;
-  const input =
-    params.adapterKind === "case_review_pdf"
-      ? {
-          case_name: params.caseReviewInput?.caseName || `${params.skillName || "病历质控"}测试病例`,
-          patient_id_masked: params.caseReviewInput?.patientIdMasked || "masked-001",
-          patient_context: params.caseReviewInput?.patientContext ?? {},
-        }
-      : { input_text: params.inputText };
-  const requestJson = JSON.stringify({
+
+  let input: Record<string, unknown>;
+  if (params.adapterKind === "case_review_pdf") {
+    input = {
+      case_name: params.caseReviewInput?.caseName || `${params.skillName || "病历质控"}测试病例`,
+      patient_id_masked: params.caseReviewInput?.patientIdMasked || "masked-001",
+      patient_context: params.caseReviewInput?.patientContext ?? {},
+    };
+  } else if (params.adapterKind === "clinical_prescription_review") {
+    input = params.prescriptionReviewInput ?? defaultPrescriptionReviewInput(params.skillName);
+  } else {
+    input = { input_text: params.inputText };
+  }
+
+  return {
     external_skill_id: params.externalSkillId,
     input,
     options: { mode: "production", client_reference_id: clientReferenceId },
-  });
+  };
+}
+
+export function buildExternalCurlExample(params: Parameters<typeof buildExternalRequestPayload>[0] & {
+  apiKeyPlaceholder?: string;
+}): string {
+  const apiKey = params.apiKeyPlaceholder || "<external-api-key>";
+  const idempotencyKey = params.idempotencyKeyPlaceholder;
+  const requestJson = JSON.stringify(buildExternalRequestPayload(params));
   if (params.adapterKind === "general_file_skill" || params.adapterKind === "case_review_pdf") {
     return [
       "curl --max-time 300 -X POST \"$API_BASE/external/skill-runs\" \\",

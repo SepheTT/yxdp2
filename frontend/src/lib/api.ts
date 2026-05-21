@@ -3315,6 +3315,47 @@ export async function createExternalSkillRunMultipart(
   };
 }
 
+export async function createExternalSkillRunJson(
+  apiKey: string,
+  idempotencyKey: string,
+  requestPayload: Record<string, unknown>,
+): Promise<{ external_run_id: string; external_skill_id: string; status: string; idempotent_replay?: boolean; idempotency_mismatch?: boolean }> {
+  const response = await fetch(`${API_BASE}/external/skill-runs`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Idempotency-Key": idempotencyKey,
+      "Content-Type": "application/json",
+    },
+    credentials: "omit",
+    body: JSON.stringify(requestPayload),
+  });
+  type ExternalRunCreateResult = { external_run_id: string; external_skill_id: string; status: string; idempotent_replay?: boolean; idempotency_mismatch?: boolean };
+  let payload: ApiEnvelope<ExternalRunCreateResult> | null = null;
+  try {
+    payload = (await response.json()) as ApiEnvelope<ExternalRunCreateResult>;
+  } catch {
+    payload = null;
+  }
+  if (!response.ok) {
+    const raw = getApiErrorInfo(payload);
+    throw new ApiRequestError(response.status, raw.detail || response.statusText || "request failed", raw.error_code, raw.detail, raw.raw_detail);
+  }
+  if (isApiEnvelope(payload)) {
+    return {
+      ...payload.data,
+      idempotency_mismatch: response.headers.get("X-Idempotency-Mismatch") === "true" || undefined,
+    };
+  }
+  if (!payload) {
+    throw new ApiRequestError(response.status, response.statusText || "request failed");
+  }
+  return {
+    ...(payload as unknown as ExternalRunCreateResult),
+    idempotency_mismatch: response.headers.get("X-Idempotency-Mismatch") === "true" || undefined,
+  };
+}
+
 export async function createSkillVersion(skillId: string, payload: CreateSkillVersionPayload): Promise<{ version_id: string }> {
   return requestJson<{ version_id: string }>(`/skills/${skillId}/versions`, {
     method: "POST",

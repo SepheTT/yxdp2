@@ -119,9 +119,11 @@ function packageDirectoryLabel(value: string): string {
 function PackageBackedTableBatchPanel({
   authoring,
   onDryRunPassed,
+  mode = "table_batch",
 }: {
   authoring: ChartAuthoringResponse;
   onDryRunPassed: () => void;
+  mode?: "table_batch" | "prescription_json";
 }) {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [running, setRunning] = useState(false);
@@ -140,6 +142,7 @@ function PackageBackedTableBatchPanel({
   const rules = asRecords(compiledDsl.rules);
   const readiness = asRecord(authoring.table_batch_readiness) || {};
   const packageId = String(authoring.version.package_id || "").trim();
+  const isTableBatchMode = mode === "table_batch";
   const approved = readiness.approved === true;
   const latestRunId = String(readiness.run_id || "");
   const reportViews = asRecord(dryRunReport?.human_facing_views) || {};
@@ -242,9 +245,13 @@ function PackageBackedTableBatchPanel({
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <FileSpreadsheet className="h-4 w-4 text-info-fg" />
-            <CardTitle className="text-base">随包表格批量点评</CardTitle>
+            <CardTitle className="text-base">
+              {isTableBatchMode ? "随包表格批量点评" : "随包 PPI-Single 点评"}
+            </CardTitle>
           </div>
-          <Badge variant={approved ? "default" : "secondary"}>{approved ? "试跑已通过" : "发布前需试跑"}</Badge>
+          <Badge variant={approved || !isTableBatchMode ? "default" : "secondary"}>
+            {isTableBatchMode ? (approved ? "试跑已通过" : "发布前需试跑") : "JSON 输入"}
+          </Badge>
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -308,11 +315,21 @@ function PackageBackedTableBatchPanel({
 
           <div className="space-y-3">
             <div className="rounded-lg border bg-background px-3 py-3 text-xs">
-              <div className="mb-2 text-sm font-medium">表格解析</div>
+              <div className="mb-2 text-sm font-medium">{isTableBatchMode ? "表格解析" : "输入适配"}</div>
               <div className="space-y-1.5">
-                <div className="flex justify-between gap-3"><span className="text-muted-foreground">Sheet</span><span>{String(parserPreset.sheet_name || "-")}</span></div>
-                <div className="flex justify-between gap-3"><span className="text-muted-foreground">分组键</span><span>{String(parserPreset.prescription_group_key || "序号")}</span></div>
-                <div className="flex justify-between gap-3"><span className="text-muted-foreground">列映射</span><span>{Object.keys(columnMapping).length} 项</span></div>
+                {isTableBatchMode ? (
+                  <>
+                    <div className="flex justify-between gap-3"><span className="text-muted-foreground">Sheet</span><span>{String(parserPreset.sheet_name || "-")}</span></div>
+                    <div className="flex justify-between gap-3"><span className="text-muted-foreground">分组键</span><span>{String(parserPreset.prescription_group_key || "序号")}</span></div>
+                    <div className="flex justify-between gap-3"><span className="text-muted-foreground">列映射</span><span>{Object.keys(columnMapping).length} 项</span></div>
+                  </>
+                ) : (
+                  <>
+                    <div className="flex justify-between gap-3"><span className="text-muted-foreground">输入模式</span><span>JSON records[]</span></div>
+                    <div className="flex justify-between gap-3"><span className="text-muted-foreground">运行适配</span><span>{String(authoring.version.runtime_adapter || authoring.runtime_adapter || "-")}</span></div>
+                    <div className="text-muted-foreground">规则、词典、证据和报告模板继承 PPI 表格批量点评随包；仅输入与对外结果投影不同。</div>
+                  </>
+                )}
               </div>
             </div>
             <div className="rounded-lg border bg-background px-3 py-3 text-xs">
@@ -386,38 +403,40 @@ function PackageBackedTableBatchPanel({
                 </div>
               )}
             </div>
-            <div className="rounded-lg border bg-background px-3 py-3 text-xs">
-              <div className="mb-2 text-sm font-medium">发布试跑</div>
-              <div className="space-y-2">
-                <div className="text-muted-foreground">
-                  {approved
-                    ? "最近一次试跑已通过"
-                    : "发布前需用真实表格跑通表格批量流程。"}
+            {isTableBatchMode ? (
+              <div className="rounded-lg border bg-background px-3 py-3 text-xs">
+                <div className="mb-2 text-sm font-medium">发布试跑</div>
+                <div className="space-y-2">
+                  <div className="text-muted-foreground">
+                    {approved
+                      ? "最近一次试跑已通过"
+                      : "发布前需用真实表格跑通表格批量流程。"}
+                  </div>
+                  <input
+                    type="file"
+                    accept=".xlsx,.xls,.csv"
+                    disabled={running}
+                    onChange={(event) => setSelectedFile(event.target.files?.[0] ?? null)}
+                    className="block w-full text-xs"
+                  />
+                  <Button type="button" size="sm" className="w-full" disabled={running || !selectedFile} onClick={() => void runDryRun()}>
+                    {running ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <Upload className="mr-1 h-3.5 w-3.5" />}
+                    {running ? "试跑中..." : "上传并运行试跑"}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="w-full"
+                    disabled={!latestRunId || reportLoading}
+                    onClick={() => void loadDryRunReport()}
+                  >
+                    {reportLoading ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <BookOpenText className="mr-1 h-3.5 w-3.5" />}
+                    查看试跑报告
+                  </Button>
                 </div>
-                <input
-                  type="file"
-                  accept=".xlsx,.xls,.csv"
-                  disabled={running}
-                  onChange={(event) => setSelectedFile(event.target.files?.[0] ?? null)}
-                  className="block w-full text-xs"
-                />
-                <Button type="button" size="sm" className="w-full" disabled={running || !selectedFile} onClick={() => void runDryRun()}>
-                  {running ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <Upload className="mr-1 h-3.5 w-3.5" />}
-                  {running ? "试跑中..." : "上传并运行试跑"}
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="w-full"
-                  disabled={!latestRunId || reportLoading}
-                  onClick={() => void loadDryRunReport()}
-                >
-                  {reportLoading ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <BookOpenText className="mr-1 h-3.5 w-3.5" />}
-                  查看试跑报告
-                </Button>
               </div>
-            </div>
+            ) : null}
           </div>
         </div>
         <DebugInfoPanel
@@ -834,11 +853,15 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
   const isPackageBackedTableBatch =
     authoring?.version.runtime_adapter === "clinical_table_batch" &&
     Boolean(String(authoring.version.package_id || "").trim());
+  const isPackageBackedPpiSingle =
+    authoring?.version.runtime_adapter === "clinical_prescription_json" &&
+    Boolean(String(authoring.version.package_id || "").trim());
+  const isPackageBackedPpiReview = isPackageBackedTableBatch || isPackageBackedPpiSingle;
 
   // ── Validation issues (local, for reasoning units) ──
   const unitIssues = useMemo<ValidationIssue[]>(() => {
     const issues: ValidationIssue[] = [];
-    if (isPackageBackedTableBatch) {
+    if (isPackageBackedPpiReview) {
       return issues;
     }
     if (reasoningSchema.reasoning_units.length === 0) {
@@ -863,7 +886,7 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
       }
     }
     return issues;
-  }, [reasoningSchema, isPackageBackedTableBatch]);
+  }, [reasoningSchema, isPackageBackedPpiReview]);
 
   // ── Loading / Error ──
   if (loading) {
@@ -961,7 +984,7 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
             <DialogHeader className="border-b border-border-faint px-4 py-4 text-left sm:px-6">
               <DialogTitle>开放 API</DialogTitle>
               <DialogDescription>
-                配置并测试当前已发布病历质控版本的开放 API。
+                配置并测试当前已发布版本的开放 API，系统会按技能类型生成对应的输入示例与调用契约。
               </DialogDescription>
             </DialogHeader>
             <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6">
@@ -972,8 +995,8 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
         <Button
           size="sm"
           variant={dirty ? "default" : "outline"}
-          disabled={!dirty || saving || isPackageBackedTableBatch}
-          title={isPackageBackedTableBatch ? "随包表格批量点评当前不通过旧编辑器保存" : undefined}
+          disabled={!dirty || saving || isPackageBackedPpiReview}
+          title={isPackageBackedPpiReview ? "随包 PPI 点评当前不通过旧编辑器保存" : undefined}
           onClick={handleSave}
         >
           {saving && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}保存草稿
@@ -1019,9 +1042,10 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
               value="checkpoints"
               className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1"
             >
-              {isPackageBackedTableBatch ? (
+              {isPackageBackedPpiReview ? (
                 <PackageBackedTableBatchPanel
                   authoring={authoring}
+                  mode={isPackageBackedPpiSingle ? "prescription_json" : "table_batch"}
                   onDryRunPassed={() => {
                     void loadAuthoring();
                   }}
@@ -1036,13 +1060,13 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
                 </Alert>
               ) : null}
 
-              {isPackageBackedTableBatch ? (
+              {isPackageBackedPpiReview ? (
                 <Alert className="border-info-border bg-info-bg text-info-fg">
                   <FileSpreadsheet className="h-4 w-4" />
                   <AlertTitle>由随包规则维度驱动</AlertTitle>
                   <AlertDescription>
                     <p>
-                      当前技能使用 PPI 表格批量规则包；五维规则、运算条件、解析映射和发布试跑请在上方随包面板查看。
+                      当前技能使用 PPI 表格批量规则包；五维规则、运算条件、结构化字典和资源文件请在上方随包面板查看。
                       旧审查单元编辑器不会改写随包运行时。
                     </p>
                   </AlertDescription>
@@ -1061,7 +1085,7 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
                 </Alert>
               ) : null}
 
-              {!isPackageBackedTableBatch && reasoningSchema.reasoning_units.length > 0 ? (
+              {!isPackageBackedPpiReview && reasoningSchema.reasoning_units.length > 0 ? (
                 <UnitNavigator
                   units={reasoningSchema.reasoning_units}
                   activeUnitId={activeUnitId}
@@ -1073,7 +1097,7 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
                 />
               ) : null}
 
-              {!isPackageBackedTableBatch ? (
+              {!isPackageBackedPpiReview ? (
                 <>
                   <ReasoningUnitList
                     schema={reasoningSchema}
@@ -1187,7 +1211,7 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
                         className="resize-none text-sm"
                         placeholder="这条技能要做什么？如：对脑卒中住院患者的用药方案进行合理性点评"
                         value={clinicalIntent}
-                        disabled={isPackageBackedTableBatch}
+                        disabled={isPackageBackedPpiReview}
                         onChange={(e) => { setClinicalIntent(e.target.value); setDirty(true); }}
                       />
                     </div>
@@ -1198,16 +1222,16 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
                         className="resize-y text-sm"
                         placeholder="技能的详细说明，如重点审查的方向、覆盖的维度..."
                         value={logicNotes}
-                        disabled={isPackageBackedTableBatch}
+                        disabled={isPackageBackedPpiReview}
                         onChange={(e) => { setLogicNotes(e.target.value); setDirty(true); }}
                       />
                     </div>
-                    {isPackageBackedTableBatch ? (
+                    {isPackageBackedPpiReview ? (
                       <Alert className="border-info-border bg-info-bg text-info-fg">
                         <FileSpreadsheet className="h-4 w-4" />
                         <AlertTitle>随包技能</AlertTitle>
                         <AlertDescription className="text-xs">
-                          当前版本的点评维度、规则、解析映射和发布前试跑由随包面板维护；旧编辑器的草稿保存不会改写随包资源。
+                          当前版本的点评维度、规则、结构化字典和资源文件由随包面板维护；旧编辑器的草稿保存不会改写随包资源。
                         </AlertDescription>
                       </Alert>
                     ) : null}
@@ -1230,7 +1254,7 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
                       kbBindings={authoring.kb_bindings}
                       onBindingsChanged={loadAuthoring}
                     />
-                    {!isPackageBackedTableBatch ? (
+                    {!isPackageBackedPpiReview ? (
                       <DraftGeneratorCard
                         skillId={skillId}
                         clinicalIntent={clinicalIntent}
@@ -1288,11 +1312,11 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
                 </CardHeader>
                 {globalExpanded && (
                   <CardContent className="space-y-4 pt-0">
-                    {isPackageBackedTableBatch ? (
+                    {isPackageBackedPpiReview ? (
                       <Alert className="border-info-border bg-info-bg text-info-fg">
                         <FileSpreadsheet className="h-4 w-4" />
                         <AlertDescription className="text-xs">
-                          表格解析、事实字典、规则组与输出面由随包资源提供；本版本不使用旧全局设置面板。
+                          输入适配、事实字典、规则组与输出面由随包资源提供；本版本不使用旧全局设置面板。
                         </AlertDescription>
                       </Alert>
                     ) : isClinicalEvent ? (

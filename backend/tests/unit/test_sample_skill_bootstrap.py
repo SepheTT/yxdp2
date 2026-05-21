@@ -13,7 +13,7 @@ from unittest.mock import AsyncMock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from app.core.config import get_settings
-from app.core.database import close_pool, dumps_json, execute, fetch_all, fetch_one, get_conn, init_db, utc_now_iso
+from app.core.database import close_pool, dumps_json, execute, fetch_all, fetch_one, get_conn, init_db, loads_json, utc_now_iso
 from app.schemas.skill_runs import SkillRunCreateRequest
 from app.services.bootstrap import (
     SEED_CHART_QC_REVIEW_TYPE,
@@ -154,6 +154,21 @@ class SampleSkillBootstrapTests(unittest.TestCase):
 
         self.assertEqual(skill["skill_name"], "PPI-Single点评")
         self.assertEqual(version["runtime_adapter"], "clinical_prescription_json")
+        self.assertEqual(version["package_id"], "canonical-ppi-table-batch-package")
+        self.assertEqual(version["source_ref"], "ppi_table_batch_v1")
+        self.assertTrue(str(version["bundle_root_path"] or "").endswith("chart_platform/method_packages/ppi_table_batch_v1"))
+        authoring_bundle = loads_json(version["authoring_bundle_json"], {})
+        runtime_bundle = loads_json(version["runtime_bundle_json"], {})
+        compiled_dsl = loads_json(version["compiled_dsl_json"], {})
+        self.assertEqual(authoring_bundle["runtime_adapter"], "clinical_prescription_json")
+        self.assertEqual(runtime_bundle["runtime_adapter"], "clinical_prescription_json")
+        self.assertEqual(authoring_bundle["source_product_id"], "clinical_table_batch_review")
+        self.assertIs(authoring_bundle["ppi_single_variant"], True)
+        self.assertEqual(authoring_bundle["input_adapter"], "inline_prescription_json")
+        self.assertEqual(authoring_bundle["capability_bundle"]["accepts_file_types"], [])
+        self.assertEqual(authoring_bundle["capability_bundle"]["input_mode"], "json_text")
+        self.assertIn("clinical_dictionaries", authoring_bundle)
+        self.assertGreater(len(compiled_dsl.get("rules") or []), 0)
         self.assertIsNotNone(binding)
         self.assertIsNotNone(config)
         assert config is not None
@@ -162,6 +177,19 @@ class SampleSkillBootstrapTests(unittest.TestCase):
         self.assertFalse(config["launch_contract"]["requires_upload"])
         self.assertEqual(config["launch_contract"]["accepts_file_types"], [])
         self.assertEqual(config["input_schema"]["fields"][0]["key"], "prescription_json")
+
+    def test_ppi_single_package_overlay_does_not_mark_other_demo_skills(self) -> None:
+        for skill_code in ("platform-chart-qc-v2", "platform-neurology-med-risk-v1", "platform-ppi-analysis-v1"):
+            with self.subTest(skill_code=skill_code):
+                skill = self._get_skill(skill_code)
+                version = self._get_published_version(skill["skill_id"])
+                authoring_bundle = loads_json(version.get("authoring_bundle_json"), {})
+                runtime_bundle = loads_json(version.get("runtime_bundle_json"), {})
+
+                self.assertNotEqual(version.get("runtime_adapter"), "clinical_prescription_json")
+                self.assertFalse(authoring_bundle.get("ppi_single_variant"))
+                self.assertNotEqual(authoring_bundle.get("input_adapter"), "inline_prescription_json")
+                self.assertFalse(runtime_bundle.get("ppi_single_variant"))
 
     def test_ppi_rule_bootstrap_preserves_manual_rule_sources(self) -> None:
         rule_id = str(load_ppi_rule_asset_specs()[0]["rule_id"])

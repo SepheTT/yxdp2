@@ -13,6 +13,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import {
   createAdminExternalExposure,
+  createExternalSkillRunJson,
   createExternalSkillRunMultipart,
   cancelExternalSkillRun,
   failAdminExternalRun,
@@ -37,7 +38,9 @@ import type {
 } from "@/lib/api";
 import {
   buildExternalCurlExample,
+  buildExternalRequestPayload,
   canCreateExternalExposure,
+  defaultPrescriptionReviewInput,
   externalReadinessLabel,
   filePolicySummary,
   suggestedClientTimeoutSeconds,
@@ -72,34 +75,6 @@ function exposureStatusLabel(status: string | null | undefined): string {
   if (status === "suspended") return "已停用";
   if (status === "archived") return "已归档";
   return status || "-";
-}
-
-function requestPayload(
-  externalSkillId: string,
-  inputText: string,
-  clientReferenceId: string,
-  adapterKind?: string | null,
-  caseReviewInput?: { caseName: string; patientIdMasked: string; patientContextJson: string },
-  skillName?: string,
-  defaultClientReferenceId?: string,
-): Record<string, unknown> {
-  if (!defaultClientReferenceId) {
-    throw new Error("defaultClientReferenceId is required for external request examples");
-  }
-  const patientContext = parsePatientContextJson(caseReviewInput?.patientContextJson ?? "").context;
-  const input =
-    adapterKind === "case_review_pdf"
-      ? {
-          case_name: caseReviewInput?.caseName || `${skillName || "病历质控"}测试病例`,
-          patient_id_masked: caseReviewInput?.patientIdMasked || "masked-001",
-          patient_context: patientContext,
-        }
-      : { input_text: inputText };
-  return {
-    external_skill_id: externalSkillId,
-    input,
-    options: { mode: "production", client_reference_id: clientReferenceId || defaultClientReferenceId },
-  };
 }
 
 function buildRequestedFilePolicy(
@@ -143,12 +118,32 @@ function parsePatientContextJson(value: string): { context: Record<string, unkno
   }
 }
 
+function parseJsonObject(value: string, label: string): { value: Record<string, unknown>; error: string | null } {
+  try {
+    const parsed = JSON.parse(value);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return { value: parsed as Record<string, unknown>, error: null };
+    }
+    return { value: {}, error: `${label} 必须是 JSON 对象。` };
+  } catch {
+    return { value: {}, error: `${label} 格式不正确，请填写 JSON 对象。` };
+  }
+}
+
 function fileMatchesAllowedTypes(file: File, allowedTypes: string[]): boolean {
   if (!allowedTypes.length) return true;
   const normalized = allowedTypes.map((item) => item.toLowerCase());
   const type = file.type.toLowerCase();
   if (type && normalized.includes(type)) return true;
-  return normalized.includes("application/pdf") && file.name.toLowerCase().endsWith(".pdf");
+  const name = file.name.toLowerCase();
+  if (normalized.includes("application/pdf") && name.endsWith(".pdf")) return true;
+  if (normalized.includes("text/csv") && name.endsWith(".csv")) return true;
+  if (
+    normalized.includes("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    && name.endsWith(".xlsx")
+  ) return true;
+  if (normalized.includes("application/vnd.ms-excel") && name.endsWith(".xls")) return true;
+  return false;
 }
 
 const BLOCKER_MESSAGE_CN: Record<string, string> = {
@@ -168,7 +163,7 @@ const BLOCKER_MESSAGE_CN: Record<string, string> = {
   FACADE_USER_VALIDATION_FAILED: "该租户的 facade 用户还没有准备好。",
   GENERAL_SKILL_INSTALL_VALIDATION_FAILED: "该租户的 facade 用户还不能运行这个通用技能。",
   SKILL_INSTALL_REQUIRED: "该租户的 facade 用户还没有安装这个技能。",
-  CASE_REVIEW_KB_ALLOWLIST_REQUIRED: "创建病历质控开放配置前，需要在“创建与测试”中确认开放 API 可用知识库文档范围。",
+  CASE_REVIEW_KB_ALLOWLIST_REQUIRED: "创建临床开放 API 配置前，需要在“创建与测试”中确认开放 API 可用知识库文档范围。",
   EXTERNAL_SKILL_ID_ALREADY_EXPOSED: "该租户下已有一个 active 开放配置使用了这个建议的外部技能 ID。",
 };
 
@@ -197,6 +192,8 @@ function interfaceLabel(label: string | null | undefined): string {
   if (label === "Text JSON API") return "文本 JSON API";
   if (label === "File Task API") return "文件任务 API";
   if (label === "Single PDF Case Review API") return "单 PDF 病历质控 API";
+  if (label === "Clinical Prescription JSON Review API") return "临床处方 JSON 点评 API";
+  if (label === "Clinical Table Batch API") return "临床表格批量点评 API";
   return label || "-";
 }
 
@@ -240,6 +237,10 @@ function defaultCaseNameForSkill(skill: SkillItem): string {
   return `${skillDisplayName(skill)}测试病例`;
 }
 
+function defaultPrescriptionJsonForSkill(skill: SkillItem): string {
+  return JSON.stringify(defaultPrescriptionReviewInput(skillDisplayName(skill)), null, 2);
+}
+
 export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelProps) {
   const exampleSlug = skillExampleSlug(skill);
   const defaultIdempotencyKey = `${exampleSlug}-case-001`;
@@ -253,6 +254,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
   const [caseName, setCaseName] = useState(() => defaultCaseNameForSkill(skill));
   const [patientIdMasked, setPatientIdMasked] = useState("masked-001");
   const [patientContextJson, setPatientContextJson] = useState("");
+  const [prescriptionJson, setPrescriptionJson] = useState(() => defaultPrescriptionJsonForSkill(skill));
   const [idempotencyKey, setIdempotencyKey] = useState(defaultIdempotencyKey);
   const [clientReferenceId, setClientReferenceId] = useState(defaultIdempotencyKey);
   const [filePolicyMaxFiles, setFilePolicyMaxFiles] = useState("");
@@ -283,6 +285,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
   useEffect(() => {
     setInputText(defaultInputTextForSkill(skill));
     setCaseName(defaultCaseNameForSkill(skill));
+    setPrescriptionJson(defaultPrescriptionJsonForSkill(skill));
     setIdempotencyKey(defaultIdempotencyKey);
     setClientReferenceId(defaultIdempotencyKey);
   }, [defaultIdempotencyKey, skill.skill_code, skill.skill_id, skill.skill_name, skill.capability_type]);
@@ -392,9 +395,22 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
   }, [skill.skill_id]);
 
   const adapterKind = readiness?.interface?.adapter_kind ?? null;
-  const caseReviewInput = { caseName, patientIdMasked, patientContextJson };
+  const isClinicalPrescriptionReview = adapterKind === "clinical_prescription_review";
+  const usesClinicalKbSetup =
+    adapterKind === "case_review_pdf"
+    || adapterKind === "clinical_table_batch"
+    || adapterKind === "clinical_prescription_review";
+  const acceptsFiles = Boolean(readiness?.suggested_file_policy)
+    || adapterKind === "general_file_skill"
+    || adapterKind === "case_review_pdf"
+    || adapterKind === "clinical_table_batch";
   const parsedPatientContext = useMemo(() => parsePatientContextJson(patientContextJson), [patientContextJson]);
   const patientContextError = adapterKind === "case_review_pdf" ? parsedPatientContext.error : null;
+  const parsedPrescriptionInput = useMemo(
+    () => parseJsonObject(prescriptionJson, "处方 JSON"),
+    [prescriptionJson],
+  );
+  const prescriptionJsonError = isClinicalPrescriptionReview ? parsedPrescriptionInput.error : null;
   const needsKbSetup = Boolean(
     readiness?.blockers?.some((blocker) => blocker.setup_fields?.includes("kb_doc_ids")),
   );
@@ -430,6 +446,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
           patientIdMasked,
           patientContext: parsedPatientContext.error ? {} : parsedPatientContext.context,
         },
+        prescriptionReviewInput: parsedPrescriptionInput.error ? undefined : parsedPrescriptionInput.value,
         skillName: skillDisplayName(skill),
         clientReferenceId,
         apiKeyPlaceholder: apiKey ? "<shown-once-api-key>" : "<external-api-key>",
@@ -446,6 +463,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
       inputText,
       patientIdMasked,
       parsedPatientContext,
+      parsedPrescriptionInput,
       readiness?.suggested_external_skill_id,
       skill.skill_code,
       skill.skill_id,
@@ -455,7 +473,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
   );
 
   useEffect(() => {
-    if (readiness?.interface?.adapter_kind !== "case_review_pdf" || !needsKbSetup) {
+    if (!usesClinicalKbSetup || !needsKbSetup) {
       setSelectedKbDocIds([]);
       return;
     }
@@ -467,10 +485,17 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
     readiness?.interface?.adapter_kind,
     selectedVersion?.skill_version_id,
     skill.skill_id,
+    usesClinicalKbSetup,
   ]);
 
+  useEffect(() => {
+    if (!acceptsFiles && files.length > 0) {
+      setFiles([]);
+    }
+  }, [acceptsFiles, files.length]);
+
   const creatableWithSetup =
-    adapterKind === "case_review_pdf" && needsKbSetup && selectedKbDocIds.length > 0;
+    usesClinicalKbSetup && needsKbSetup && selectedKbDocIds.length > 0;
   const kbSetupSatisfiedInForm = creatableWithSetup;
   const visibleBlockers = (readiness?.blockers ?? []).filter(
     (blocker) =>
@@ -487,6 +512,15 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
   const maxFiles = readiness?.suggested_file_policy?.max_files ?? null;
   const maxFileSizeBytes = readiness?.suggested_file_policy?.max_file_size_bytes ?? null;
   const allowedContentTypes = readiness?.suggested_file_policy?.allowed_content_types ?? [];
+  const acceptsSpreadsheetFiles = allowedContentTypes.some((type) =>
+    type.includes("spreadsheet")
+    || type.includes("excel")
+    || type === "text/csv",
+  );
+  const fileInputLabel = adapterKind === "clinical_table_batch" || acceptsSpreadsheetFiles ? "表格文件" : "PDF 文件";
+  const fileAccept = acceptsSpreadsheetFiles
+    ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv,.xlsx,.xls,.csv"
+    : "application/pdf,.pdf";
   const fileCountExceeded = typeof maxFiles === "number" && files.length > maxFiles;
   const minFiles = readiness?.contract && typeof readiness.contract === "object"
     ? Number((readiness.contract as { file_count?: { min?: number } }).file_count?.min ?? 0)
@@ -498,7 +532,11 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
     : [];
   const fileTypeViolations = files.filter((file) => !fileMatchesAllowedTypes(file, allowedContentTypes));
   const hasFileContractError =
-    fileCountExceeded || fileCountBelowMinimum || fileSizeViolations.length > 0 || fileTypeViolations.length > 0;
+    fileCountExceeded
+    || fileCountBelowMinimum
+    || fileSizeViolations.length > 0
+    || fileTypeViolations.length > 0
+    || (!acceptsFiles && files.length > 0);
   const externalRunId = typeof runResult?.external_run_id === "string" ? runResult.external_run_id : "";
   const runStatus = runInspection?.run?.status ?? (typeof runResult?.status === "string" ? runResult.status : null);
   const selectedVersionLabel = selectedVersion?.version_label ?? "-";
@@ -510,6 +548,23 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
         return current.includes(docId) ? current : [...current, docId];
       }
       return current.filter((item) => item !== docId);
+    });
+  }
+
+  function currentRequestPayload(): Record<string, unknown> {
+    return buildExternalRequestPayload({
+      externalSkillId,
+      adapterKind,
+      inputText,
+      caseReviewInput: {
+        caseName,
+        patientIdMasked,
+        patientContext: parsedPatientContext.error ? {} : parsedPatientContext.context,
+      },
+      prescriptionReviewInput: parsedPrescriptionInput.error ? undefined : parsedPrescriptionInput.value,
+      skillName: skillDisplayName(skill),
+      clientReferenceId,
+      idempotencyKeyPlaceholder: defaultIdempotencyKey,
     });
   }
 
@@ -531,7 +586,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
           filePolicyMaxSizeMb,
         ),
         runtime_options:
-          adapterKind === "case_review_pdf"
+          usesClinicalKbSetup
             ? { selected_skill_ids: [skill.skill_id], kb_doc_ids: selectedKbDocIds }
             : undefined,
       });
@@ -590,6 +645,10 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
       toast.error(patientContextError);
       return;
     }
+    if (prescriptionJsonError) {
+      toast.error(prescriptionJsonError);
+      return;
+    }
     if (hasFileContractError) {
       toast.error("文件不符合开放 API 契约");
       return;
@@ -598,16 +657,8 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
     try {
       const result = await validateAdminExternalExposureRequest(exposure.exposure_id, {
         idempotency_key: idempotencyKey,
-        request: requestPayload(
-          externalSkillId,
-          inputText,
-          clientReferenceId,
-          adapterKind,
-          caseReviewInput,
-          skillDisplayName(skill),
-          defaultIdempotencyKey,
-        ),
-        files: files.map((file, index) => ({
+        request: currentRequestPayload(),
+        files: (acceptsFiles ? files : []).map((file, index) => ({
           client_file_id: `file_${index + 1}`,
           original_name: file.name,
           content_type: file.type || "application/octet-stream",
@@ -636,26 +687,20 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
       toast.error(patientContextError);
       return;
     }
+    if (prescriptionJsonError) {
+      toast.error(prescriptionJsonError);
+      return;
+    }
     if (hasFileContractError) {
       toast.error("文件不符合开放 API 契约");
       return;
     }
     setRunning(true);
     try {
-      const result = await createExternalSkillRunMultipart(
-        apiKey,
-        idempotencyKey,
-        requestPayload(
-          externalSkillId,
-          inputText,
-          clientReferenceId,
-          adapterKind,
-          caseReviewInput,
-          skillDisplayName(skill),
-          defaultIdempotencyKey,
-        ),
-        files,
-      );
+      const payload = currentRequestPayload();
+      const result = acceptsFiles
+        ? await createExternalSkillRunMultipart(apiKey, idempotencyKey, payload, files)
+        : await createExternalSkillRunJson(apiKey, idempotencyKey, payload);
       setRunResult(result);
       setRunInspection(null);
       if (result.idempotency_mismatch) {
@@ -1148,7 +1193,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                   </div>
                 </div>
               ) : null}
-              {adapterKind === "case_review_pdf" && needsKbSetup ? (
+              {usesClinicalKbSetup && needsKbSetup ? (
                 <div className="space-y-2 rounded-md border border-border-faint bg-card p-3">
                   <div className="flex items-start justify-between gap-3">
                     <div>
@@ -1268,6 +1313,24 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                       ) : null}
                     </div>
                   </div>
+                ) : isClinicalPrescriptionReview ? (
+                  <div className="space-y-2">
+                    <Label className="text-xs" htmlFor="external-prescription-json">请求处方 JSON</Label>
+                    <Textarea
+                      id="external-prescription-json"
+                      rows={16}
+                      value={prescriptionJson}
+                      onChange={(event) => setPrescriptionJson(event.target.value)}
+                      aria-invalid={Boolean(prescriptionJsonError)}
+                      className="font-mono text-xs leading-5"
+                    />
+                    <div className="text-xs text-muted-foreground">
+                      该接口不接收 Excel/PDF；调用方直接提交 records[] 处方数组，系统按当前技能的 PPI 规则、知识库证据和 record_findings_v1 输出协议返回逐处方点评。
+                    </div>
+                    {prescriptionJsonError ? (
+                      <div className="text-xs text-danger-fg">{prescriptionJsonError}</div>
+                    ) : null}
+                  </div>
                 ) : (
                   <div className="space-y-2">
                     <Label className="text-xs" htmlFor="external-input-text">请求 input_text</Label>
@@ -1300,35 +1363,41 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                     外部系统自己的病例号、工单号或流水号，用来对账和查找结果；不参与防重复。
                   </div>
                 </div>
-                <div className="space-y-2">
-                  <Label className="text-xs" htmlFor="external-files">PDF 文件</Label>
-                  <Input
-                    id="external-files"
-                    type="file"
-                    multiple
-                    accept="application/pdf,.pdf"
-                    onChange={(event) => setFiles(Array.from(event.target.files ?? []))}
-                  />
-                  <div className="text-xs text-muted-foreground">已选择 {files.length} 个文件</div>
-                  {fileCountExceeded ? (
-                    <div className="text-xs text-danger-fg">选择的文件数超过 max_files 契约（{maxFiles}）。</div>
-                  ) : null}
-                  {fileCountBelowMinimum ? (
-                    <div className="text-xs text-danger-fg">
-                      该适配器至少需要 {Math.max(minFiles, 1)} 个文件。
-                    </div>
-                  ) : null}
-                  {fileSizeViolations.length ? (
-                    <div className="text-xs text-danger-fg">
-                      文件大小超过 max_file_size_bytes 策略：{fileSizeViolations.map((file) => file.name).join(", ")}。
-                    </div>
-                  ) : null}
-                  {fileTypeViolations.length ? (
-                    <div className="text-xs text-danger-fg">
-                      文件类型不在允许范围内：{fileTypeViolations.map((file) => file.name).join(", ")}。
-                    </div>
-                  ) : null}
-                </div>
+                {acceptsFiles ? (
+                  <div className="space-y-2">
+                    <Label className="text-xs" htmlFor="external-files">{fileInputLabel}</Label>
+                    <Input
+                      id="external-files"
+                      type="file"
+                      multiple
+                      accept={fileAccept}
+                      onChange={(event) => setFiles(Array.from(event.target.files ?? []))}
+                    />
+                    <div className="text-xs text-muted-foreground">已选择 {files.length} 个文件</div>
+                    {fileCountExceeded ? (
+                      <div className="text-xs text-danger-fg">选择的文件数超过 max_files 契约（{maxFiles}）。</div>
+                    ) : null}
+                    {fileCountBelowMinimum ? (
+                      <div className="text-xs text-danger-fg">
+                        该适配器至少需要 {Math.max(minFiles, 1)} 个文件。
+                      </div>
+                    ) : null}
+                    {fileSizeViolations.length ? (
+                      <div className="text-xs text-danger-fg">
+                        文件大小超过 max_file_size_bytes 策略：{fileSizeViolations.map((file) => file.name).join(", ")}。
+                      </div>
+                    ) : null}
+                    {fileTypeViolations.length ? (
+                      <div className="text-xs text-danger-fg">
+                        文件类型不在允许范围内：{fileTypeViolations.map((file) => file.name).join(", ")}。
+                      </div>
+                    ) : null}
+                  </div>
+                ) : (
+                  <div className="rounded-md border border-border-faint bg-muted px-3 py-2 text-xs text-muted-foreground">
+                    当前适配器不接收外部文件；请求体必须通过 JSON 传入。
+                  </div>
+                )}
               </div>
 
               <div className="space-y-3">
