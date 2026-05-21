@@ -441,6 +441,25 @@ Goal:
 - verify unsupported source refs do not produce `issue`;
 - verify existing table-batch PPI path is unchanged.
 
+Repeatable closure smoke:
+
+```bash
+PYTHONPATH=backend backend/.venv/bin/python scripts/medication_order_safety_pilot_run_closure.py \
+  --output-prefix tasks/medication-order-safety-run-closure-smoke-$(date +%F)
+```
+
+This default smoke is read-only/no-DB. It validates product registration, canonical package shape, contract-aware compile behavior, and the synthetic fail-closed runtime scenarios.
+
+To intentionally test the real local draft-creation path:
+
+```bash
+PYTHONPATH=backend backend/.venv/bin/python scripts/medication_order_safety_pilot_run_closure.py \
+  --execute-db \
+  --output-prefix tasks/medication-order-safety-run-closure-smoke-db-$(date +%F)
+```
+
+The DB mode creates a draft skill version through `create_skill_from_plan`, verifies the persisted package/contract/runtime fields, and deletes the created draft by default unless `--keep-created` is set.
+
 No Slice 0 graph branch.
 No Slice 0 deterministic engine.
 No Slice 0 custom `reasoning_mode`.
