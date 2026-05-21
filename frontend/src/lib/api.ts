@@ -2906,6 +2906,61 @@ export type AdminExternalExposure = {
   updated_at?: string | null;
 };
 
+export type AdminExternalTenantSummary = {
+  tenant_id: string;
+  tenant_name?: string | null;
+  status: string;
+  metadata?: Record<string, unknown>;
+  facade_user_id?: string | null;
+  facade_username?: string | null;
+  facade_user_active?: boolean;
+  facade_user_exists?: boolean;
+  active_key_prefix?: string | null;
+  active_key_count?: number;
+  active_exposure_count?: number;
+  run_count_30d?: number;
+  last_run_at?: string | null;
+  last_error_code?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+};
+
+export type AdminExternalTenantApiKey = {
+  api_key_id?: string | null;
+  key_prefix?: string | null;
+  display_name?: string | null;
+  status?: string | null;
+  created_at?: string | null;
+  revoked_at?: string | null;
+  last_used_at?: string | null;
+  plaintext_key?: string | null;
+  display_once?: boolean;
+  reused_existing?: boolean;
+};
+
+export type AdminExternalTenantDetail = {
+  tenant: AdminExternalTenantSummary;
+  api_keys: AdminExternalTenantApiKey[];
+  exposures: AdminExternalExposure[];
+  runs: AdminExternalRunSummary[];
+  run_count?: number;
+  run_limit?: number;
+};
+
+export type CreateAdminExternalTenantPayload = {
+  tenant_id: string;
+  tenant_name: string;
+  department?: string;
+  status?: "active" | "disabled" | string;
+  ensure_facade_user?: boolean;
+  generate_api_key?: boolean;
+};
+
+export type UpdateAdminExternalTenantPayload = {
+  tenant_name?: string;
+  status?: "active" | "disabled" | string;
+};
+
 export type CaseReviewReportV1 = {
   schema_version: "case_review_report/v1";
   final_outcome?: string | null;
@@ -3119,6 +3174,62 @@ export async function listAdminExternalExposures(params?: {
       tenant_id: params?.tenant_id,
       status: params?.status,
     }),
+  );
+}
+
+export async function listAdminExternalTenants(params?: {
+  status?: string;
+  search?: string;
+  limit?: number;
+}): Promise<{ tenants: AdminExternalTenantSummary[]; count: number; limit: number }> {
+  return requestJson<{ tenants: AdminExternalTenantSummary[]; count: number; limit: number }>(
+    withQuery("/admin/external/tenants", {
+      status: params?.status,
+      search: params?.search,
+      limit: params?.limit,
+    }),
+  );
+}
+
+export async function createAdminExternalTenant(
+  payload: CreateAdminExternalTenantPayload,
+): Promise<{ tenant: AdminExternalTenantSummary; api_key?: AdminExternalTenantApiKey | null }> {
+  return requestJson<{ tenant: AdminExternalTenantSummary; api_key?: AdminExternalTenantApiKey | null }>(
+    "/admin/external/tenants",
+    { method: "POST", body: JSON.stringify(payload) },
+  );
+}
+
+export async function getAdminExternalTenant(tenantId: string): Promise<AdminExternalTenantDetail> {
+  return requestJson<AdminExternalTenantDetail>(`/admin/external/tenants/${encodeURIComponent(tenantId)}`);
+}
+
+export async function updateAdminExternalTenant(
+  tenantId: string,
+  payload: UpdateAdminExternalTenantPayload,
+): Promise<{ tenant: AdminExternalTenantSummary }> {
+  return requestJson<{ tenant: AdminExternalTenantSummary }>(
+    `/admin/external/tenants/${encodeURIComponent(tenantId)}`,
+    { method: "PATCH", body: JSON.stringify(payload) },
+  );
+}
+
+export async function ensureAdminExternalTenantFacadeUser(
+  tenantId: string,
+  department = "external",
+): Promise<{ tenant: AdminExternalTenantSummary }> {
+  return requestJson<{ tenant: AdminExternalTenantSummary }>(
+    `/admin/external/tenants/${encodeURIComponent(tenantId)}/ensure-facade-user`,
+    { method: "POST", body: JSON.stringify({ department }) },
+  );
+}
+
+export async function rotateAdminExternalTenantKey(
+  tenantId: string,
+): Promise<{ tenant: AdminExternalTenantSummary; api_key: AdminExternalTenantApiKey }> {
+  return requestJson<{ tenant: AdminExternalTenantSummary; api_key: AdminExternalTenantApiKey }>(
+    `/admin/external/tenants/${encodeURIComponent(tenantId)}/rotate-key`,
+    { method: "POST" },
   );
 }
 

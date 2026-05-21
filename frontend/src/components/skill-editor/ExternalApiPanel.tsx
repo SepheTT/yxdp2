@@ -159,6 +159,7 @@ const BLOCKER_MESSAGE_CN: Record<string, string> = {
   EXTERNAL_INTERFACE_UNSUPPORTED: "当前开放 API 契约还没有可用适配器支持。",
   ADAPTER_NOT_IMPLEMENTED: "当前适配器还没有实现。",
   EXECUTION_PROFILE_MISMATCH: "单 PDF 病历质控开放 API 需要 medical_strict 执行 profile。",
+  FACADE_USER_NOT_FOUND: "该租户尚未完成外部 API 租户或 facade 用户配置。",
   FACADE_USER_INACTIVE: "该租户的 facade 用户未启用。",
   FACADE_USER_VALIDATION_FAILED: "该租户的 facade 用户还没有准备好。",
   GENERAL_SKILL_INSTALL_VALIDATION_FAILED: "该租户的 facade 用户还不能运行这个通用技能。",
@@ -169,6 +170,9 @@ const BLOCKER_MESSAGE_CN: Record<string, string> = {
 
 const BLOCKER_TITLE_CN: Record<string, string> = {
   EXTERNAL_PROFILE_NOT_MATERIALIZED: "需要准备开放 API",
+  FACADE_USER_NOT_FOUND: "租户未准备",
+  FACADE_USER_INACTIVE: "租户未启用",
+  FACADE_USER_VALIDATION_FAILED: "租户未准备",
   CASE_REVIEW_KB_ALLOWLIST_REQUIRED: "需要确认开放 API 可用知识库文档",
 };
 
@@ -186,6 +190,10 @@ function blockerMessage(blocker: { code: string; message?: string }): string {
 
 function setupFieldLabels(fields: string[] | undefined): string {
   return (fields ?? []).map((field) => SETUP_FIELD_LABEL_CN[field] ?? field).join("、");
+}
+
+function isFacadeUserBlocker(code: string | null | undefined): boolean {
+  return String(code || "").startsWith("FACADE_USER_");
 }
 
 function interfaceLabel(label: string | null | undefined): string {
@@ -497,6 +505,10 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
   const creatableWithSetup =
     usesClinicalKbSetup && needsKbSetup && selectedKbDocIds.length > 0;
   const kbSetupSatisfiedInForm = creatableWithSetup;
+  const tenantReadinessBlocker = (readiness?.blockers ?? []).find((blocker) =>
+    isFacadeUserBlocker(blocker.code),
+  );
+  const showClinicalKbSetup = usesClinicalKbSetup && needsKbSetup && !tenantReadinessBlocker;
   const visibleBlockers = (readiness?.blockers ?? []).filter(
     (blocker) =>
       !(kbSetupSatisfiedInForm && blocker.code === "CASE_REVIEW_KB_ALLOWLIST_REQUIRED")
@@ -1193,7 +1205,21 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                   </div>
                 </div>
               ) : null}
-              {usesClinicalKbSetup && needsKbSetup ? (
+              {tenantReadinessBlocker ? (
+                <div className="rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning-fg">
+                  <div className="font-semibold">{blockerTitle(tenantReadinessBlocker)}</div>
+                  <div className="mt-1">
+                    {blockerMessage(tenantReadinessBlocker)}
+                    当前租户 ID 为 <span className="font-mono">{tenantId.trim() || "-"}</span>；请先创建并启用该租户的外部 API 配置用户，或切回已配置租户。
+                  </div>
+                  <Button asChild variant="outline" size="sm" className="mt-2 h-7">
+                    <Link href={`/external-tenants?tenant_id=${encodeURIComponent(tenantId.trim())}`}>
+                      去租户管理创建/修复
+                    </Link>
+                  </Button>
+                </div>
+              ) : null}
+              {showClinicalKbSetup ? (
                 <div className="space-y-2 rounded-md border border-border-faint bg-card p-3">
                   <div className="flex items-start justify-between gap-3">
                     <div>

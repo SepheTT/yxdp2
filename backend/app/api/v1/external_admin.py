@@ -34,6 +34,15 @@ from app.services.external_skill_facade_admin_runtime_service import (
     inspect_external_skill_run,
     list_external_skill_runs,
 )
+from app.services.external_tenant_admin_service import (
+    ExternalTenantAdminError,
+    create_external_tenant,
+    ensure_external_tenant_facade_user,
+    get_external_tenant,
+    list_external_tenants,
+    rotate_external_tenant_key,
+    update_external_tenant,
+)
 
 router = APIRouter(prefix="/admin/external", tags=["external-admin"])
 
@@ -104,6 +113,30 @@ class AdminExposureReadinessBatchRequest(BaseModel):
     items: list[AdminExposureReadinessBatchItem] = Field(default_factory=list, max_length=100)
 
 
+class AdminExternalTenantCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    tenant_id: str
+    tenant_name: str
+    department: str = "external"
+    status: str = "active"
+    ensure_facade_user: bool = True
+    generate_api_key: bool = True
+
+
+class AdminExternalTenantUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    tenant_name: Optional[str] = None
+    status: Optional[str] = None
+
+
+class AdminExternalTenantEnsureFacadeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    department: str = "external"
+
+
 def _admin_error(exc: ExternalFacadeAdminError) -> HTTPException:
     return HTTPException(
         status_code=exc.status_code,
@@ -112,6 +145,13 @@ def _admin_error(exc: ExternalFacadeAdminError) -> HTTPException:
 
 
 def _exposure_admin_error(exc: ExternalExposureAdminError) -> HTTPException:
+    detail: dict[str, Any] = {"error": exc.code, "message": exc.message}
+    if exc.details:
+        detail["details"] = exc.details
+    return HTTPException(status_code=exc.status_code, detail=detail)
+
+
+def _tenant_admin_error(exc: ExternalTenantAdminError) -> HTTPException:
     detail: dict[str, Any] = {"error": exc.code, "message": exc.message}
     if exc.details:
         detail["details"] = exc.details
@@ -280,6 +320,91 @@ def external_skill_exposure_readiness_list_endpoint(
         search=search,
         limit=limit,
     )
+
+
+@router.get("/tenants")
+def list_external_tenants_endpoint(
+    status: Optional[str] = Query(default=None),
+    search: Optional[str] = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=100),
+    conn=Depends(get_db),
+    _current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    try:
+        return list_external_tenants(conn, status=status, search=search, limit=limit)
+    except ExternalTenantAdminError as exc:
+        raise _tenant_admin_error(exc) from exc
+
+
+@router.post("/tenants")
+def create_external_tenant_endpoint(
+    body: AdminExternalTenantCreateRequest,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    try:
+        return create_external_tenant(conn, body.model_dump(), actor_user_id=current_user.user_id)
+    except ExternalTenantAdminError as exc:
+        raise _tenant_admin_error(exc) from exc
+
+
+@router.get("/tenants/{tenant_id}")
+def get_external_tenant_endpoint(
+    tenant_id: str,
+    conn=Depends(get_db),
+    _current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    try:
+        return get_external_tenant(conn, tenant_id)
+    except ExternalTenantAdminError as exc:
+        raise _tenant_admin_error(exc) from exc
+
+
+@router.patch("/tenants/{tenant_id}")
+def update_external_tenant_endpoint(
+    tenant_id: str,
+    body: AdminExternalTenantUpdateRequest,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    try:
+        return update_external_tenant(
+            conn,
+            tenant_id,
+            body.model_dump(exclude_unset=True),
+            actor_user_id=current_user.user_id,
+        )
+    except ExternalTenantAdminError as exc:
+        raise _tenant_admin_error(exc) from exc
+
+
+@router.post("/tenants/{tenant_id}/ensure-facade-user")
+def ensure_external_tenant_facade_user_endpoint(
+    tenant_id: str,
+    body: AdminExternalTenantEnsureFacadeRequest | None = None,
+    conn=Depends(get_db),
+    _current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    try:
+        return ensure_external_tenant_facade_user(
+            conn,
+            tenant_id,
+            department=(body.department if body else "external"),
+        )
+    except ExternalTenantAdminError as exc:
+        raise _tenant_admin_error(exc) from exc
+
+
+@router.post("/tenants/{tenant_id}/rotate-key")
+def rotate_external_tenant_key_endpoint(
+    tenant_id: str,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    try:
+        return rotate_external_tenant_key(conn, tenant_id, actor_user_id=current_user.user_id)
+    except ExternalTenantAdminError as exc:
+        raise _tenant_admin_error(exc) from exc
 
 
 @router.get("/exposures")

@@ -170,6 +170,9 @@ test("case review setup controls collect kb_doc_ids into admin runtime_options",
   assert.match(source, /客户端业务单号（可选）/);
   assert.match(source, /需要确认开放 API 可用知识库文档/);
   assert.match(source, /需要准备开放 API/);
+  assert.match(source, /FACADE_USER_NOT_FOUND/);
+  assert.match(source, /租户未准备/);
+  assert.match(source, /该租户尚未完成外部 API 租户或 facade 用户配置/);
   assert.match(source, /handleMaterializeProfile/);
   assert.match(source, /materializingProfile/);
   assert.match(source, /materializeExternalExposureProfile/);
@@ -332,8 +335,11 @@ test("sidebar exposes the external api management page", () => {
   const source = readFileSync(new URL("../components/layout/sidebar-data.ts", import.meta.url), "utf8");
   assert.match(source, /外部 API/);
   assert.match(source, /\/external-apis/);
+  assert.match(source, /租户管理/);
+  assert.match(source, /\/external-tenants/);
   const authSource = readFileSync(new URL("./auth-context.tsx", import.meta.url), "utf8");
   assert.match(authSource, /"\/external-apis"/);
+  assert.match(authSource, /"\/external-tenants"/);
 });
 
 test("cancel guarantee with no compute cancellation recommends 300 seconds", () => {

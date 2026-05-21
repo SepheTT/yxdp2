@@ -36,7 +36,7 @@ def ingest_case(state: GraphState) -> GraphState:
     _logger.warning(msg)
     print(msg, flush=True, file=sys.stderr)
 
-    if not state.get("files"):
+    if not state.get("files") and state.get("runtime_adapter") != "clinical_prescription_json":
         flags["blocked"] = True
         errors.append({"node": "ingest_case", "message": "missing uploaded files"})
         return state

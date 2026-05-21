@@ -107,6 +107,12 @@ export const EXTERNAL_APIS_ITEM = {
   icon: Network,
 }
 
+export const EXTERNAL_TENANTS_ITEM = {
+  title: '租户管理',
+  url: '/external-tenants',
+  icon: Building2,
+}
+
 export const PLATFORM_CONFIG_ITEM = {
   title: '平台配置',
   url: '/platform-config',
@@ -131,6 +137,7 @@ export const ADMIN_ITEMS = [
     icon: BarChart3,
   },
   EXTERNAL_APIS_ITEM,
+  EXTERNAL_TENANTS_ITEM,
   {
     title: '知识库',
     url: '/kb',

@@ -77,6 +77,11 @@ test("external APIs item is shown for admins in platform config group", () => {
       Array.isArray(platformManagement!.items) &&
       platformManagement!.items.some((item) => item.title === "外部 API" && item.url === "/external-apis"),
   );
+  assert(
+    "items" in platformManagement! &&
+      Array.isArray(platformManagement!.items) &&
+      platformManagement!.items.some((item) => item.title === "租户管理" && item.url === "/external-tenants"),
+  );
 });
 
 test("external APIs item is hidden for members", () => {
@@ -86,6 +91,7 @@ test("external APIs item is hidden for members", () => {
     role: "member",
   });
   assert(!nestedTitles(data).includes("外部 API"));
+  assert(!nestedTitles(data).includes("租户管理"));
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);
