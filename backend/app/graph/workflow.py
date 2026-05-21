@@ -44,6 +44,7 @@ from app.graph.nodes.generate_artifact_from_blueprint import generate_artifact_f
 from app.graph.nodes.ingest_case import ingest_case
 from app.graph.nodes.load_skill_version import load_skill_version
 from app.graph.nodes.parse_pdf import parse_pdf
+from app.graph.nodes.parse_prescription_json import parse_prescription_json
 from app.graph.nodes.parse_table import parse_table
 from app.graph.nodes.populate_chart_assets import populate_chart_assets
 from app.graph.nodes.preload_skill_config import preload_skill_config
@@ -65,6 +66,11 @@ CHART_QC_RULE_GATE_SCHEMA_VERSION = "chart_qc_v2_p1_a3"
 CHART_QC_V2_CONTRACT_ID = "chart_qc_inpatient_v2"
 CHART_QC_COMPILER_RUNTIME_MODES = {"new_shadow", "new_primary"}
 CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER = "clinical_table_batch"
+CLINICAL_PRESCRIPTION_JSON_RUNTIME_ADAPTER = "clinical_prescription_json"
+PPI_PRESCRIPTION_REVIEW_RUNTIME_ADAPTERS = {
+    CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER,
+    CLINICAL_PRESCRIPTION_JSON_RUNTIME_ADAPTER,
+}
 _LEGACY_CASE_INPUT_RUNTIME_ADAPTERS = {
     "clinical_case",
     "prompt",
@@ -110,13 +116,15 @@ def _check_table_blocked(state: GraphState) -> Literal["blocked", "continue"]:
 
 
 def _is_table_batch_runtime(state: GraphState) -> bool:
-    return str(state.get("runtime_adapter") or "").strip() == CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER
+    return str(state.get("runtime_adapter") or "").strip() in PPI_PRESCRIPTION_REVIEW_RUNTIME_ADAPTERS
 
 
 def _select_input_kind(state: GraphState) -> str:
     runtime_adapter = str(state.get("runtime_adapter") or "").strip()
     if runtime_adapter == CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER:
         return "table_batch"
+    if runtime_adapter == CLINICAL_PRESCRIPTION_JSON_RUNTIME_ADAPTER:
+        return "prescription_json"
     if not runtime_adapter or runtime_adapter in _LEGACY_CASE_INPUT_RUNTIME_ADAPTERS:
         return "pdf_case"
     state.setdefault("flags", {})["blocked"] = True
@@ -426,6 +434,7 @@ class ReviewWorkflow:
         graph.add_node("blocked_route", _node_set_blocked_route)
         graph.add_node("blocked_table", _node_set_blocked_table)
         graph.add_node("parse_table", _wrap("parse_table", parse_table))
+        graph.add_node("parse_prescription_json", _wrap("parse_prescription_json", parse_prescription_json))
         graph.add_node("extract_table_facts", _wrap("extract_table_facts", extract_table_facts))
         graph.add_node(
             "synth_clinical_facts_for_table",
@@ -488,7 +497,12 @@ class ReviewWorkflow:
         graph.add_conditional_edges(
             "route_input_kind",
             _select_input_kind,
-            {"blocked": "blocked_route", "pdf_case": "parse_pdf", "table_batch": "parse_table"},
+            {
+                "blocked": "blocked_route",
+                "pdf_case": "parse_pdf",
+                "table_batch": "parse_table",
+                "prescription_json": "parse_prescription_json",
+            },
         )
         graph.add_edge("blocked_route", "finalize")
 
@@ -504,6 +518,11 @@ class ReviewWorkflow:
 
         graph.add_conditional_edges(
             "parse_table",
+            _check_table_blocked,
+            {"blocked": "blocked_table", "continue": "extract_table_facts"},
+        )
+        graph.add_conditional_edges(
+            "parse_prescription_json",
             _check_table_blocked,
             {"blocked": "blocked_table", "continue": "extract_table_facts"},
         )

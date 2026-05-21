@@ -1,0 +1,441 @@
+from __future__ import annotations
+
+import json
+from typing import Any
+
+
+RECORD_FINDINGS_SCHEMA_VERSION = "record_findings_v1"
+CLINICAL_PRESCRIPTION_REVIEW_ADAPTER_KIND = "clinical_prescription_review"
+
+INTERNAL_RESULT_DENYLIST = frozenset(
+    {
+        "run_id",
+        "review_run_id",
+        "case_id",
+        "case_skill_run_id",
+        "file_id",
+        "storage_key",
+        "stored_path",
+        "artifact_id",
+        "kb_chunk_id",
+        "chart_document_id",
+        "internal_error",
+        "raw_graph_state",
+    }
+)
+
+_DIMENSION_LABELS = {
+    "indication_missing": "适应证",
+    "drug_selection_review": "药物选择",
+    "duplicate_medication": "重复用药",
+    "dose_out_of_range": "用法用量",
+    "ddi_pair_hit": "相互作用",
+    "indication": "适应证",
+    "drug_selection": "药物选择",
+    "duplicate": "重复用药",
+    "dose": "用法用量",
+    "dosage": "用法用量",
+    "ddi": "相互作用",
+}
+
+
+def _text(value: Any) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (dict, list)):
+        return json.dumps(value, ensure_ascii=False, sort_keys=True)
+    return str(value).strip()
+
+
+def _loads_json(value: Any, default: Any) -> Any:
+    if value is None:
+        return default
+    if isinstance(value, (dict, list)):
+        return value
+    try:
+        return json.loads(str(value))
+    except (json.JSONDecodeError, TypeError):
+        return default
+
+
+def _as_dict(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _as_list(value: Any) -> list[Any]:
+    return value if isinstance(value, list) else []
+
+
+def _safe_strip(value: Any) -> Any:
+    if isinstance(value, dict):
+        stripped: dict[str, Any] = {}
+        for key, item in value.items():
+            key_text = str(key)
+            if key_text.startswith("_") or key_text in INTERNAL_RESULT_DENYLIST:
+                continue
+            stripped[key_text] = _safe_strip(item)
+        return stripped
+    if isinstance(value, list):
+        return [_safe_strip(item) for item in value]
+    return value
+
+
+def validate_prescription_review_input(input_payload: Any) -> list[dict[str, Any]]:
+    errors: list[dict[str, Any]] = []
+    if not isinstance(input_payload, dict):
+        return [{"code": "INVALID_JSON_SCHEMA", "message": "input must be a JSON object."}]
+    records = input_payload.get("records")
+    if not isinstance(records, list) or not records:
+        return [{"code": "INVALID_JSON_SCHEMA", "message": "input.records must be a non-empty array."}]
+    seen_record_ids: set[str] = set()
+    for index, record in enumerate(records):
+        path = f"records[{index}]"
+        if not isinstance(record, dict):
+            errors.append({"code": "INVALID_JSON_SCHEMA", "message": f"{path} must be an object."})
+            continue
+        record_id = _text(record.get("record_id"))
+        if not record_id:
+            errors.append({"code": "MISSING_RECORD_ID", "message": f"{path}.record_id is required."})
+        elif record_id in seen_record_ids:
+            errors.append({"code": "DUPLICATE_RECORD_ID", "message": f"{path}.record_id must be unique."})
+        else:
+            seen_record_ids.add(record_id)
+        drugs = record.get("drugs")
+        if not isinstance(drugs, list) or not drugs:
+            errors.append({"code": "INVALID_JSON_SCHEMA", "message": f"{path}.drugs must be a non-empty array."})
+            continue
+        for drug_index, drug in enumerate(drugs):
+            drug_path = f"{path}.drugs[{drug_index}]"
+            if not isinstance(drug, dict):
+                errors.append({"code": "INVALID_JSON_SCHEMA", "message": f"{drug_path} must be an object."})
+                continue
+            if not _text(drug.get("drug_name")):
+                errors.append({"code": "INVALID_JSON_SCHEMA", "message": f"{drug_path}.drug_name is required."})
+    return errors
+
+
+def _input_records(input_payload: Any) -> list[dict[str, Any]]:
+    if not isinstance(input_payload, dict):
+        return []
+    return [record for record in _as_list(input_payload.get("records")) if isinstance(record, dict)]
+
+
+def _request_input_from_run_row(run_row: dict[str, Any]) -> dict[str, Any]:
+    request = _loads_json(run_row.get("request_json"), {})
+    if not isinstance(request, dict):
+        return {}
+    input_payload = request.get("input")
+    return input_payload if isinstance(input_payload, dict) else {}
+
+
+def _record_shell(record: dict[str, Any], *, default_status: str) -> dict[str, Any]:
+    patient = record.get("patient") if isinstance(record.get("patient"), dict) else {}
+    return {
+        "record_id": _text(record.get("record_id")),
+        "row_index": record.get("row_index"),
+        "prescription_no": _text(record.get("prescription_no")) or None,
+        "patient_id": _text(patient.get("id")) or None,
+        "status": default_status,
+        "findings": [],
+        "error_code": None,
+        "error_message": None,
+        "retryable": False,
+    }
+
+
+def _status_progress(status: str) -> int:
+    if status == "accepted":
+        return 0
+    if status == "processing":
+        return 50
+    return 100
+
+
+def _status_counts(records: list[dict[str, Any]]) -> tuple[int, int, int]:
+    completed_count = sum(1 for record in records if record.get("status") == "completed")
+    failed_count = sum(1 for record in records if record.get("status") in {"failed", "expired", "cancelled"})
+    finding_count = sum(len(_as_list(record.get("findings"))) for record in records)
+    return completed_count, failed_count, finding_count
+
+
+def project_prescription_review_status_result(
+    *,
+    request_input: dict[str, Any],
+    run_row: dict[str, Any],
+    status: str,
+    error_code: str | None = None,
+    error_message: str | None = None,
+) -> dict[str, Any]:
+    records = [_record_shell(record, default_status=status) for record in _input_records(request_input)]
+    if status in {"failed", "expired", "cancelled"}:
+        for record in records:
+            record["error_code"] = error_code
+            record["error_message"] = error_message
+    completed_count, failed_count, finding_count = _status_counts(records)
+    return {
+        "result_schema_version": RECORD_FINDINGS_SCHEMA_VERSION,
+        "task_id": _text(run_row.get("external_run_id")),
+        "job_id": _text(request_input.get("job_id")) or None,
+        "user_id": _text(request_input.get("user_id")) or None,
+        "status": status,
+        "progress": _status_progress(status),
+        "record_count": len(records),
+        "completed_count": completed_count,
+        "failed_count": failed_count,
+        "finding_count": finding_count,
+        "records": records,
+        "error_code": error_code,
+        "error_message": error_message,
+        "retryable": False,
+        "updated_at": run_row.get("completed_at") or run_row.get("started_at") or run_row.get("created_at"),
+    }
+
+
+def _patient_reports_by_id(report: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    patients = _as_list(report.get("patients"))
+    result: dict[str, dict[str, Any]] = {}
+    for patient in patients:
+        if not isinstance(patient, dict):
+            continue
+        patient_id = _text(patient.get("patient_id") or patient.get("patient_key"))
+        if patient_id:
+            result[patient_id] = patient
+    return result
+
+
+def _finding_record_id(finding: dict[str, Any]) -> str:
+    payload = _as_dict(finding.get("payload") or finding.get("payload_json"))
+    return _text(finding.get("patient_id") or finding.get("patient_key") or payload.get("patient_id") or payload.get("patient_key"))
+
+
+def _findings_by_record(
+    findings: list[Any],
+    *,
+    records: list[dict[str, Any]],
+) -> dict[str, list[dict[str, Any]]]:
+    single_record_id = _text(records[0].get("record_id")) if len(records) == 1 else ""
+    by_record: dict[str, list[dict[str, Any]]] = {}
+    for item in findings:
+        if not isinstance(item, dict):
+            continue
+        record_id = _finding_record_id(item) or single_record_id
+        if not record_id:
+            continue
+        by_record.setdefault(record_id, []).append(item)
+    return by_record
+
+
+def _dimension_label(finding: dict[str, Any]) -> str:
+    payload = _as_dict(finding.get("payload") or finding.get("payload_json"))
+    raw = _text(
+        finding.get("dimension")
+        or finding.get("rule_group")
+        or finding.get("finding_type")
+        or payload.get("rule_dimension")
+    )
+    return _DIMENSION_LABELS.get(raw, raw)
+
+
+def _finding_status(finding: dict[str, Any]) -> str:
+    evidence_status = _text(finding.get("evidence_status")).lower()
+    if bool(finding.get("blocked")) or evidence_status == "blocked":
+        return "blocked"
+    finding_type = _text(finding.get("finding_type")).lower()
+    if finding_type in {"insufficient", "insufficient_info"}:
+        return "insufficient_info"
+    return "issue"
+
+
+def _recommendation_text(value: Any) -> Any:
+    if isinstance(value, dict):
+        for key in ("text", "action", "management", "recommendation", "summary"):
+            text = _text(value.get(key))
+            if text:
+                return text
+        return _safe_strip(value)
+    if isinstance(value, list):
+        return _safe_strip(value)
+    return _text(value) or None
+
+
+def _expected_vs_actual(finding: dict[str, Any]) -> dict[str, Any]:
+    payload = _as_dict(finding.get("payload") or finding.get("payload_json"))
+    data = _as_dict(payload.get("expected_vs_actual") or finding.get("expected_vs_actual"))
+    return _safe_strip(data)
+
+
+def _trigger_reason(finding: dict[str, Any], expected_vs_actual: dict[str, Any]) -> str:
+    payload = _as_dict(finding.get("payload") or finding.get("payload_json"))
+    return (
+        _text(payload.get("trigger_explanation"))
+        or _text(finding.get("trigger_description"))
+        or _text(expected_vs_actual.get("reason"))
+        or _text(finding.get("conclusion_text"))
+        or _text(finding.get("rule_id"))
+    )
+
+
+def _evidence_source_type(item: dict[str, Any]) -> str:
+    kind = _text(item.get("source_kind") or item.get("evidence_kind") or item.get("_evidence_source")).lower()
+    if kind == "table_cell":
+        return "table_cell"
+    return "kb"
+
+
+def _project_evidence(items: Any) -> list[dict[str, Any]]:
+    projected: list[dict[str, Any]] = []
+    if isinstance(items, dict):
+        raw_items = _as_list(items.get("kb_chunk_evidences")) + _as_list(items.get("table_cell_evidences"))
+    else:
+        raw_items = _as_list(items)
+    for raw_item in raw_items:
+        if not isinstance(raw_item, dict):
+            continue
+        structured_asset_ref = raw_item.get("structured_asset_ref")
+        structured_asset_ref = structured_asset_ref if isinstance(structured_asset_ref, dict) else None
+        quote_hash = raw_item.get("quote_hash")
+        if quote_hash is None and structured_asset_ref:
+            quote_hash = structured_asset_ref.get("quote_hash")
+        item = {
+            "source_type": _evidence_source_type(raw_item),
+            "doc_id": raw_item.get("doc_id") or raw_item.get("kb_doc_id") or raw_item.get("document_id"),
+            "doc_title": raw_item.get("doc_title") or raw_item.get("title"),
+            "doc_version": raw_item.get("doc_version"),
+            "source_chunk_id": raw_item.get("source_chunk_id") or raw_item.get("chunk_id"),
+            "page_no": raw_item.get("page_no"),
+            "paragraph_id": raw_item.get("paragraph_id"),
+            "section": raw_item.get("section") or raw_item.get("section_title"),
+            "quote_text": raw_item.get("quote_text") or raw_item.get("quote"),
+            "quote_hash": quote_hash,
+            "structured_asset_ref": structured_asset_ref,
+            "retrieval_score": raw_item.get("retrieval_score"),
+        }
+        projected.append({key: _safe_strip(value) for key, value in item.items() if value not in (None, "", [])})
+    return projected
+
+
+def _finding_public_id(finding: dict[str, Any], index: int) -> str:
+    return _text(finding.get("finding_id") or finding.get("id")) or f"finding-{index:03d}"
+
+
+def _project_finding(finding: dict[str, Any], index: int) -> dict[str, Any]:
+    payload = _as_dict(finding.get("payload") or finding.get("payload_json"))
+    expected_vs_actual = _expected_vs_actual(finding)
+    status = _finding_status(finding)
+    evidence = [] if status == "blocked" else _project_evidence(finding.get("evidence") or payload.get("evidence"))
+    error_code = "EVIDENCE_BLOCKED" if status == "blocked" else None
+    error_message = "该问题缺少必要证据锚点，已按证据约束阻断。" if status == "blocked" else None
+    title = _text(payload.get("title") or finding.get("title") or finding.get("rule_id") or finding.get("finding_type"))
+    return {
+        "finding_id": _finding_public_id(finding, index),
+        "finding_status": status,
+        "dimension": _dimension_label(finding),
+        "rule_id": _text(finding.get("rule_id") or finding.get("rule_ref") or finding.get("source_rule_ref")) or None,
+        "severity": _text(finding.get("severity") or finding.get("risk_level")) or None,
+        "title": title or None,
+        "summary": _text(finding.get("conclusion_text") or payload.get("summary") or title) or None,
+        "trigger_reason": _trigger_reason(finding, expected_vs_actual),
+        "actual": _safe_strip(expected_vs_actual.get("actual") or {}),
+        "expected": _safe_strip(expected_vs_actual.get("expected") or {}),
+        "violations": _safe_strip(expected_vs_actual.get("violations") or []),
+        "recommendation": _recommendation_text(payload.get("recommendation") or finding.get("recommendation")),
+        "evidence": evidence,
+        "error_code": error_code,
+        "error_message": error_message,
+    }
+
+
+def project_prescription_review_to_record_findings(
+    analysis_result: dict[str, Any],
+    request_input: dict[str, Any],
+    run_row: dict[str, Any],
+) -> dict[str, Any]:
+    records_in = _input_records(request_input)
+    table_batch_report = _as_dict(analysis_result.get("table_batch_report"))
+    patients_by_id = _patient_reports_by_id(table_batch_report)
+    findings_by_record = _findings_by_record(_as_list(analysis_result.get("findings")), records=records_in)
+    records_out: list[dict[str, Any]] = []
+
+    for record in records_in:
+        record_id = _text(record.get("record_id"))
+        output = _record_shell(record, default_status="completed")
+        patient = patients_by_id.get(record_id)
+        if patient:
+            meta = _as_dict(patient.get("patient_meta"))
+            output["patient_id"] = _text(meta.get("patient_external_id")) or output.get("patient_id")
+        else:
+            output.update(
+                {
+                    "status": "failed",
+                    "error_code": "RECORD_SKIPPED_BY_PARSER",
+                    "error_message": "该处方记录未形成可点评药品行，请检查 drugs 与 drug_name。",
+                }
+            )
+        output["findings"] = [
+            _project_finding(finding, index)
+            for index, finding in enumerate(findings_by_record.get(record_id) or [], start=1)
+            if isinstance(finding, dict)
+        ]
+        records_out.append(output)
+
+    completed_count, failed_count, finding_count = _status_counts(records_out)
+    return {
+        "result_schema_version": RECORD_FINDINGS_SCHEMA_VERSION,
+        "task_id": _text(run_row.get("external_run_id")),
+        "job_id": _text(request_input.get("job_id")) or None,
+        "user_id": _text(request_input.get("user_id")) or None,
+        "status": "completed",
+        "progress": 100,
+        "record_count": len(records_out),
+        "completed_count": completed_count,
+        "failed_count": failed_count,
+        "finding_count": finding_count,
+        "records": records_out,
+        "error_code": None,
+        "error_message": None,
+        "retryable": False,
+        "updated_at": run_row.get("completed_at") or run_row.get("ended_at") or run_row.get("started_at") or run_row.get("created_at"),
+    }
+
+
+def public_error_for_prescription_review(run_row: dict[str, Any]) -> dict[str, Any] | None:
+    error = _loads_json(run_row.get("error_json"), None)
+    if not isinstance(error, dict):
+        return None
+    code = _text(error.get("code"))
+    message = _text(error.get("message"))
+    if code == "EXTERNAL_WORKER_LOST":
+        return {
+            "code": "TASK_EXPIRED",
+            "message": message or "任务已过期或外部 worker 心跳超时，请重新提交。",
+            "retryable": False,
+        }
+    return {
+        "code": code or "INTERNAL_RUN_FAILED",
+        "message": message or "任务处理失败。",
+        "retryable": False,
+    }
+
+
+def status_result_for_run_row(run_row: dict[str, Any]) -> dict[str, Any] | None:
+    request_input = _request_input_from_run_row(run_row)
+    status = _text(run_row.get("status")).lower()
+    if status == "accepted":
+        return project_prescription_review_status_result(request_input=request_input, run_row=run_row, status="accepted")
+    if status == "running":
+        return project_prescription_review_status_result(request_input=request_input, run_row=run_row, status="processing")
+    if status == "cancelled":
+        return project_prescription_review_status_result(request_input=request_input, run_row=run_row, status="cancelled")
+    if status == "failed":
+        error = public_error_for_prescription_review(run_row) or {"code": "INTERNAL_RUN_FAILED", "message": "任务处理失败。"}
+        caller_status = "expired" if error.get("code") == "TASK_EXPIRED" else "failed"
+        return project_prescription_review_status_result(
+            request_input=request_input,
+            run_row=run_row,
+            status=caller_status,
+            error_code=str(error.get("code") or ""),
+            error_message=str(error.get("message") or ""),
+        )
+    return None

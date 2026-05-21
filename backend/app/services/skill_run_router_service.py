@@ -47,6 +47,7 @@ from app.services.launch_input_validator import (
 from app.services.clinical_method_bundle_service import (
     CLINICAL_CASE_RUNTIME_ADAPTER,
     CLINICAL_EVENT_RUNTIME_ADAPTER,
+    CLINICAL_PRESCRIPTION_JSON_RUNTIME_ADAPTER,
     CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER,
 )
 from app.services.launch_contract_service import infer_launch_contract
@@ -178,6 +179,8 @@ def _resolve_runner_scope_legacy(skill: dict[str, Any] | None) -> str:
         return "general"
     if runtime_adapter == CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER:
         return "case"
+    if runtime_adapter == CLINICAL_PRESCRIPTION_JSON_RUNTIME_ADAPTER:
+        return "case"
     if runtime_adapter == CLINICAL_CASE_RUNTIME_ADAPTER or domain_engine == "clinical":
         return "case"
     if runtime_adapter in {"prompt", "workflow", "deep_agent"} or domain_engine == "general":
@@ -217,6 +220,56 @@ def _stringify_general_value(value: Any) -> str:
 
 def _normalize_text(value: Any) -> str:
     return " ".join(str(value or "").split()).strip()
+
+
+_INLINE_PRESCRIPTION_JSON_KEYS = (
+    "prescription_json",
+    "ppi_single_json",
+    "prescription_json_payload",
+    "input_json",
+    "payload",
+)
+
+
+def _skill_runtime_adapter(skill: dict[str, Any] | None) -> str:
+    return str((skill or {}).get("runtime_adapter") or "").strip().lower()
+
+
+def _stringify_inline_json_value(value: Any) -> Any:
+    if isinstance(value, (dict, list)):
+        return value
+    return str(value or "").strip()
+
+
+def _extract_inline_case_input(payload: SkillRunCreateRequest) -> dict[str, Any]:
+    inline: dict[str, Any] = {}
+    for key, value in (payload.general_input or {}).items():
+        normalized = _stringify_inline_json_value(value)
+        if normalized:
+            inline[str(key)] = normalized
+
+    text = str(payload.input_text or "").strip()
+    if text and not any(key in inline for key in _INLINE_PRESCRIPTION_JSON_KEYS):
+        inline["prescription_json"] = text
+
+    options = payload.runtime_options.options if isinstance(payload.runtime_options.options, dict) else {}
+    raw_inline = options.get("inline_input")
+    if isinstance(raw_inline, dict):
+        for key, value in raw_inline.items():
+            normalized = _stringify_inline_json_value(value)
+            if normalized:
+                inline[str(key)] = normalized
+    for key in _INLINE_PRESCRIPTION_JSON_KEYS:
+        if key in options:
+            normalized = _stringify_inline_json_value(options.get(key))
+            if normalized:
+                inline[key] = normalized
+    return inline
+
+
+def _has_inline_prescription_json(payload: SkillRunCreateRequest) -> bool:
+    inline = _extract_inline_case_input(payload)
+    return any(bool(_stringify_inline_json_value(inline.get(key))) for key in _INLINE_PRESCRIPTION_JSON_KEYS)
 
 
 def _build_general_input_text(payload: SkillRunCreateRequest) -> str:
@@ -341,8 +394,15 @@ def _create_general_skill_run(
     }
 
 
-def _validate_case_request(payload: SkillRunCreateRequest) -> None:
-    if not str(payload.case_id or "").strip() and not payload.input_files:
+def _validate_case_request(payload: SkillRunCreateRequest, *, skill: dict[str, Any] | None = None) -> None:
+    is_prescription_json = _skill_runtime_adapter(skill) == CLINICAL_PRESCRIPTION_JSON_RUNTIME_ADAPTER
+    allows_inline_json = is_prescription_json and _has_inline_prescription_json(payload)
+    if is_prescription_json and not allows_inline_json:
+        raise SkillRunRouteError(
+            422,
+            _error_detail("missing_prescription_json", "PPI-Single点评需要填写处方 JSON"),
+        )
+    if not str(payload.case_id or "").strip() and not payload.input_files and not allows_inline_json:
         raise SkillRunRouteError(
             422,
             _error_detail("missing_case_context", "case scope 的 /skill-runs 请求必须提供 case_id 或 input_files"),
@@ -383,6 +443,7 @@ def _extract_case_patient_context(options: dict[str, Any]) -> dict[str, Any]:
 
 def _build_case_runtime_options(payload: SkillRunCreateRequest) -> dict[str, Any]:
     options = dict(payload.runtime_options.options or {})
+    inline_input = _extract_inline_case_input(payload)
     runtime_options = {
         "strict_mode": bool(options.get("strict_mode", True)),
         "evidence_detail_level": str(options.get("evidence_detail_level") or "full"),
@@ -398,6 +459,7 @@ def _build_case_runtime_options(payload: SkillRunCreateRequest) -> dict[str, Any
         "skill_run_context": {
             "source": "skill_runs",
             "primary_skill_id": payload.skill_id,
+            "inline_input": inline_input,
             "kb_scope": {
                 "collection_ids": payload.kb_scope.collection_ids,
                 "doc_ids": payload.kb_scope.doc_ids,
@@ -677,7 +739,7 @@ async def create_skill_run_stream(
 
     runner_scope = _resolve_runner_scope(skill)
     if runner_scope != "general":
-        _validate_case_request(payload)
+        _validate_case_request(payload, skill=skill)
         _validate_case_launch_input(conn, payload)
         review_payload, case_id_override = _build_case_review_request(
             conn,
@@ -779,7 +841,7 @@ async def create_skill_run(
     if runner_scope == "general":
         return _create_general_skill_run(conn, payload, user_id=user_id, is_admin=is_admin, skill=skill)
 
-    _validate_case_request(payload)
+    _validate_case_request(payload, skill=skill)
     _validate_case_launch_input(conn, payload)
     review_payload, case_id_override = _build_case_review_request(
         conn,

@@ -593,11 +593,21 @@ def _derive_interface(contract: ExternalInterfaceV1) -> dict[str, Any] | None:
         and contract.result_shape == "table_batch_report"
     ):
         return {"label": "Clinical Table Batch API", "adapter_kind": "clinical_table_batch", "implemented": False}
+    if (
+        contract.domain_shape == "case_review"
+        and contract.accepts_text
+        and not contract.accepts_files
+        and not contract.files_required
+        and contract.file_count.min == 0
+        and contract.file_count.max == 0
+        and contract.result_shape == "record_findings"
+    ):
+        return {"label": "Clinical Prescription JSON Review API", "adapter_kind": "clinical_prescription_review", "implemented": False}
     return None
 
 
 def _interface_profile_blocker(row: dict[str, Any], adapter_kind: str) -> dict[str, str] | None:
-    if adapter_kind not in {"case_review_pdf", "clinical_table_batch"}:
+    if adapter_kind not in {"case_review_pdf", "clinical_table_batch", "clinical_prescription_review"}:
         return None
     execution_profile = str(row.get("execution_profile") or "").strip().lower()
     if execution_profile != "medical_strict":
@@ -611,6 +621,13 @@ def _interface_profile_blocker(row: dict[str, Any], adapter_kind: str) -> dict[s
             return _blocker(
                 "RUNTIME_ADAPTER_MISMATCH",
                 "Clinical Table Batch API requires a clinical_table_batch runtime adapter.",
+            )
+    if adapter_kind == "clinical_prescription_review":
+        runtime_adapter = str(row.get("runtime_adapter") or "").strip()
+        if runtime_adapter != "clinical_prescription_json":
+            return _blocker(
+                "RUNTIME_ADAPTER_MISMATCH",
+                "Clinical Prescription JSON Review API requires a clinical_prescription_json runtime adapter.",
             )
     return None
 
@@ -658,7 +675,7 @@ def _tenant_setup_blockers(
                 )
             )
 
-    if adapter_kind in {"case_review_pdf", "clinical_table_batch"}:
+    if adapter_kind in {"case_review_pdf", "clinical_table_batch", "clinical_prescription_review"}:
         blocker = _blocker(
             "CASE_REVIEW_KB_ALLOWLIST_REQUIRED",
             "Configure a tenant KB allowlist before creating this clinical exposure.",
@@ -696,7 +713,7 @@ def _case_review_setup_options(
     skill_id: str,
     adapter_kind: str,
 ) -> dict[str, Any] | None:
-    if adapter_kind not in {"case_review_pdf", "clinical_table_batch"} or not tenant_id or not skill_id:
+    if adapter_kind not in {"case_review_pdf", "clinical_table_batch", "clinical_prescription_review"} or not tenant_id or not skill_id:
         return None
     facade_user_id = facade_user_id_for_tenant(tenant_id)
     try:
@@ -773,7 +790,7 @@ def _tenant_setup_blockers_batch(
                 )
 
     for descriptor in descriptors:
-        if descriptor.get("adapter_kind") in {"case_review_pdf", "clinical_table_batch"}:
+        if descriptor.get("adapter_kind") in {"case_review_pdf", "clinical_table_batch", "clinical_prescription_review"}:
             blocker = _blocker(
                 "CASE_REVIEW_KB_ALLOWLIST_REQUIRED",
                 "Configure a tenant KB allowlist before creating this clinical exposure.",

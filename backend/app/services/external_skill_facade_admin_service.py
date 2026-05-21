@@ -16,7 +16,13 @@ from app.services.auth_service import hash_password
 
 EXTERNAL_FACADE_SOURCE_CHANNEL = "external_facade"
 EXTERNAL_FACADE_ADAPTER_KINDS = frozenset(
-    {"case_review_pdf", "clinical_table_batch", "general_json_skill", "general_file_skill"}
+    {
+        "case_review_pdf",
+        "clinical_table_batch",
+        "clinical_prescription_review",
+        "general_json_skill",
+        "general_file_skill",
+    }
 )
 EXTERNAL_SKILL_ID_RE = re.compile(r"^[a-z0-9_]+\.v[0-9]+$")
 _MAX_EXTERNAL_SKILL_ID_LENGTH = 64

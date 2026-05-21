@@ -60,6 +60,7 @@ ALLOWED_RUNTIME_ADAPTERS = {
     "clinical_case",
     "clinical_event",
     "clinical_table_batch",
+    "clinical_prescription_json",
     "consult",
     "research",
     "compliance",

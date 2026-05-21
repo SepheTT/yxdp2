@@ -352,6 +352,7 @@ def _finding(
     expected_vs_actual: dict[str, Any] | None = None,
     trigger_explanation: str = "",
     matched_assets: list[dict[str, Any]] | None = None,
+    product_id: str = PRODUCT_ID,
 ) -> dict[str, Any] | None:
     candidates = _cell_candidates(involved_rx, fields)
     structured_candidates = evidence_candidates_from_matched_assets(
@@ -405,7 +406,7 @@ def _finding(
         "evidence_status": "needs_evidence",
         "_evidence_candidates": candidates,
         "payload": {
-            "product_id": PRODUCT_ID,
+            "product_id": product_id or PRODUCT_ID,
             "rule_dimension": _text(rule.get("dimension")),
             "needs_pharmacist_review": True,
             "trigger_explanation": trigger_explanation or f"rule_id={rule_id} 触发",
@@ -1345,6 +1346,7 @@ def run_ppi_rule_engine(state: dict[str, Any]) -> tuple[list[dict[str, Any]], di
     rules = _state_rule_specs(state)
     validate_rule_pack_operator_specs(rules)
     clinical_dictionaries = _clinical_dictionaries_from_state(state)
+    product_id = _text(state.get("product_id")) or PRODUCT_ID
     patients = _as_records(state.get("table_patient_facts") or [])
     findings: list[dict[str, Any]] = []
     for patient in patients:
@@ -1378,6 +1380,7 @@ def run_ppi_rule_engine(state: dict[str, Any]) -> tuple[list[dict[str, Any]], di
                 expected_vs_actual=hit_context["expected_vs_actual"],
                 trigger_explanation=hit_context["trigger_explanation"],
                 matched_assets=hit_context["matched_assets"],
+                product_id=product_id,
             )
             if finding:
                 findings.append(finding)

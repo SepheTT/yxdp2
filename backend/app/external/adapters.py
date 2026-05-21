@@ -14,6 +14,11 @@ from app.external.projection import (
     INTERNAL_RESULT_PROJECTION_DENYLIST,
     is_case_review_actionable_finding,
 )
+from app.external.record_findings_projection import (
+    CLINICAL_PRESCRIPTION_REVIEW_ADAPTER_KIND,
+    project_prescription_review_to_record_findings,
+    validate_prescription_review_input,
+)
 from app.services.general_task_service import EXTERNAL_GENERAL_SKILL_OPTION_DENYLIST, create_general_task
 
 logger = logging.getLogger(__name__)
@@ -932,11 +937,123 @@ class ClinicalTableBatchAdapter(CaseReviewPdfAdapter):
         )
 
 
+class ClinicalPrescriptionReviewAdapter(CaseReviewPdfAdapter):
+    adapter_kind = CLINICAL_PRESCRIPTION_REVIEW_ADAPTER_KIND
+
+    def submit_or_run(self, conn: Any, run_row: dict[str, Any], artifacts: list[dict[str, Any]]) -> AdapterRunRef:
+        if artifacts:
+            raise ValueError("clinical_prescription_review does not accept file artifacts")
+        runtime_options = _loads_json(run_row.get("runtime_options_json"), {})
+        if not isinstance(runtime_options, dict):
+            runtime_options = {}
+        request = _loads_json(run_row.get("request_json"), {})
+        if not isinstance(request, dict):
+            request = {}
+        input_payload = request.get("input") if isinstance(request.get("input"), dict) else {}
+        validation_errors = validate_prescription_review_input(input_payload)
+        if validation_errors:
+            raise ValueError(str(validation_errors[0].get("message") or "invalid prescription review input"))
+
+        selected_skill_ids = _normalize_string_list(runtime_options.get("selected_skill_ids"))
+        if not selected_skill_ids and run_row.get("skill_id"):
+            selected_skill_ids = [str(run_row.get("skill_id"))]
+        kb_doc_ids = _normalize_string_list(runtime_options.get("kb_doc_ids"))
+        if not kb_doc_ids:
+            raise ValueError("clinical_prescription_review requires kb_doc_ids")
+        if not str(run_row.get("skill_version_id") or "").strip():
+            raise ValueError("clinical_prescription_review requires skill_version_id")
+
+        from app.services.review_service import submit_external_prescription_json_review
+
+        result = asyncio.run(
+            submit_external_prescription_json_review(
+                conn,
+                tenant_id=str(run_row.get("tenant_id") or ""),
+                facade_user_id=str(run_row.get("facade_user_id") or ""),
+                external_run_id=str(run_row.get("external_run_id") or ""),
+                exposure_id=str(run_row.get("exposure_id") or ""),
+                selected_skill_ids=selected_skill_ids,
+                skill_version_id=str(run_row.get("skill_version_id") or ""),
+                kb_doc_ids=kb_doc_ids,
+                prescription_json=input_payload,
+                mode=str(run_row.get("mode") or ""),
+                idempotency_key=str(run_row.get("idempotency_key") or "") or None,
+                request_options={
+                    "runtime_options": runtime_options,
+                    "job_id": input_payload.get("job_id"),
+                    "user_id": input_payload.get("user_id"),
+                },
+            )
+        )
+        run_id = str(result.get("run_id") or "")
+        if not run_id:
+            raise RuntimeError("prescription review helper did not return run_id")
+        return AdapterRunRef(kind="review_run", run_id=run_id)
+
+    def sync_status(self, conn: Any, run_row: dict[str, Any]) -> AdapterSyncResult:
+        ref = _loads_json(run_row.get("internal_run_ref_json"), {})
+        if not isinstance(ref, dict) or ref.get("kind") != "review_run" or not ref.get("run_id"):
+            return AdapterSyncResult(
+                status="failed",
+                error_json=_public_internal_error("missing internal review run reference"),
+                completed_at=utc_now_iso(),
+            )
+        review = fetch_one(
+            conn,
+            """
+            SELECT run_id, status, result_schema_version, analysis_result_json,
+                   error_text, overall_summary, ended_at
+            FROM review_runs
+            WHERE run_id = %s
+            """,
+            (ref["run_id"],),
+        )
+        if not review:
+            return AdapterSyncResult(
+                status="failed",
+                error_json=_public_internal_error("internal review run not found"),
+                completed_at=utc_now_iso(),
+            )
+        status = str(review.get("status") or "")
+        if status in {"enqueueing", "queued", "running"}:
+            return AdapterSyncResult(status="running")
+        if status == "success":
+            analysis = _loads_json(review.get("analysis_result_json"), {})
+            if not isinstance(analysis, dict):
+                analysis = {}
+            request = _loads_json(run_row.get("request_json"), {})
+            input_payload = request.get("input") if isinstance(request, dict) and isinstance(request.get("input"), dict) else {}
+            result = project_prescription_review_to_record_findings(
+                analysis,
+                input_payload,
+                {
+                    **run_row,
+                    "ended_at": review.get("ended_at"),
+                    "completed_at": review.get("ended_at"),
+                },
+            )
+            return AdapterSyncResult(status="succeeded", result_json=result, completed_at=review.get("ended_at"))
+        if status == "cancelled":
+            return AdapterSyncResult(status="cancelled", completed_at=review.get("ended_at") or utc_now_iso())
+        if status == "blocked":
+            return AdapterSyncResult(
+                status="failed",
+                error_json=_public_internal_blocked(str(review.get("overall_summary") or review.get("error_text") or "internal review blocked")),
+                completed_at=review.get("ended_at") or utc_now_iso(),
+            )
+        return AdapterSyncResult(
+            status="failed",
+            error_json=_public_internal_error(str(review.get("error_text") or "internal review failed")),
+            completed_at=review.get("ended_at") or utc_now_iso(),
+        )
+
+
 _ADAPTERS: dict[str, ExternalSkillAdapter] = {
     GeneralJsonSkillAdapter.adapter_kind: GeneralJsonSkillAdapter(),
     GeneralFileSkillAdapter.adapter_kind: GeneralFileSkillAdapter(),
     CaseReviewPdfAdapter.adapter_kind: CaseReviewPdfAdapter(),
     ClinicalTableBatchAdapter.adapter_kind: ClinicalTableBatchAdapter(),
+    ClinicalPrescriptionReviewAdapter.adapter_kind: ClinicalPrescriptionReviewAdapter(),
 }
 
 

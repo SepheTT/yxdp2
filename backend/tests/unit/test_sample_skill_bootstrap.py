@@ -136,6 +136,33 @@ class SampleSkillBootstrapTests(unittest.TestCase):
             {SEED_PPI_REFERENCE_DOC_ID},
         )
 
+    def test_ppi_single_json_demo_exposes_inline_json_contract_and_reference_kb(self) -> None:
+        skill = self._get_skill("platform-ppi-single-json-v1")
+        version = self._get_published_version(skill["skill_id"])
+
+        with get_conn() as conn:
+            config = get_run_config_v2(conn, skill["skill_id"], user_id="member-1", is_admin=False)
+            binding = fetch_one(
+                conn,
+                """
+                SELECT binding_id
+                FROM skill_kb_bindings
+                WHERE skill_id = %s AND doc_id = %s AND enabled IS TRUE
+                """,
+                (skill["skill_id"], SEED_PPI_REFERENCE_DOC_ID),
+            )
+
+        self.assertEqual(skill["skill_name"], "PPI-Single点评")
+        self.assertEqual(version["runtime_adapter"], "clinical_prescription_json")
+        self.assertIsNotNone(binding)
+        self.assertIsNotNone(config)
+        assert config is not None
+        self.assertEqual(config["launch_contract"]["result_surface"], "table_batch_report")
+        self.assertEqual(config["launch_contract"]["input_mode"], "json_text")
+        self.assertFalse(config["launch_contract"]["requires_upload"])
+        self.assertEqual(config["launch_contract"]["accepts_file_types"], [])
+        self.assertEqual(config["input_schema"]["fields"][0]["key"], "prescription_json")
+
     def test_ppi_rule_bootstrap_preserves_manual_rule_sources(self) -> None:
         rule_id = str(load_ppi_rule_asset_specs()[0]["rule_id"])
         manual_source_id = f"manual-source::{rule_id}::{uuid.uuid4()}"

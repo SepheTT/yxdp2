@@ -623,6 +623,7 @@ PLATFORM_DEMO_SKILL_FILES = [
     "chart_qc_platform_v2.json",
     "neurology_med_risk_v1.json",
     "ppi_analysis_v1.json",
+    "ppi_single_json_v1.json",
 ]
 
 
@@ -763,8 +764,8 @@ def _ensure_platform_demo_skill(conn, *, now: str, skill_def: dict) -> str:
                 "v1.0.0",
                 skill_def.get("clinical_intent", ""),
                 skill_def.get("logic_notes", ""),
-                dumps_json({}),
-                dumps_json({}),
+                dumps_json(skill_def.get("input_schema") or {}),
+                dumps_json(skill_def.get("output_schema") or {}),
                 dumps_json(skill_def.get("skill_config") or {}),
                 dumps_json(skill_def.get("compiled_dsl") or {}),
                 dumps_json(section_schema) if section_schema else None,
@@ -1491,7 +1492,10 @@ def ensure_seed_data(conn, *, ensure_retrieval_schema: bool = True) -> None:
                     demo_def = json.load(fp)
                 demo_id = _ensure_platform_demo_skill(conn, now=now, skill_def=demo_def)
                 platform_demo_ids.append(demo_id)
-                if str(demo_def.get("skill_code") or "") == "platform-ppi-table-batch-v1":
+                if str(demo_def.get("skill_code") or "") in {
+                    "platform-ppi-table-batch-v1",
+                    "platform-ppi-single-json-v1",
+                }:
                     ppi_table_batch_demo_ids.append(demo_id)
             except Exception as exc:
                 logger.warning("bootstrap: failed to load platform demo skill %s: %s", demo_file, exc)

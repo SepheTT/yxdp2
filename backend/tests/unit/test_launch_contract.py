@@ -250,6 +250,21 @@ class TestInferLaunchContract(unittest.TestCase):
         self.assertEqual(c["mode"], "chat")
         self.assertEqual(c["result_surface"], "chat_session")
 
+    def test_prescription_json_runtime_adapter_is_case_json_job(self):
+        c = infer_launch_contract(
+            skill=self._skill(execution_profile="medical_strict"),
+            version=self._version(runtime_adapter="clinical_prescription_json"),
+        )
+
+        self.assertEqual(c["mode"], "job")
+        self.assertEqual(c["runner_scope"], "case")
+        self.assertEqual(c["result_surface"], "table_batch_report")
+        self.assertEqual(c["accepts_file_types"], [])
+        self.assertFalse(c["requires_upload"])
+        self.assertFalse(c["needs_case_pdf"])
+        self.assertEqual(c["input_mode"], "json_text")
+        self.assertEqual(c["inline_input_key"], "prescription_json")
+
     def test_education_unit_triggers_artifact_preview(self):
         schema = {
             "reasoning_units": [

@@ -19,6 +19,12 @@ from app.core.config import get_settings
 from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
 from app.core.storage import StorageKeyError, build_storage_key
 from app.external.projection import normalize_external_output_schema
+from app.external.record_findings_projection import (
+    CLINICAL_PRESCRIPTION_REVIEW_ADAPTER_KIND,
+    public_error_for_prescription_review,
+    status_result_for_run_row,
+    validate_prescription_review_input,
+)
 from app.services.external_skill_facade_admin_service import (
     EXTERNAL_FACADE_ADAPTER_KINDS,
     facade_user_id_for_tenant,
@@ -341,6 +347,8 @@ def _validate_file_policy(
         raise ExternalFacadeError(400, "REQUEST_VALIDATION_FAILED", "case_review_pdf requires exactly one PDF file")
     if adapter_kind == "general_json_skill" and files:
         raise ExternalFacadeError(400, "REQUEST_VALIDATION_FAILED", "general_json_skill does not accept files in V0")
+    if adapter_kind == CLINICAL_PRESCRIPTION_REVIEW_ADAPTER_KIND and files:
+        raise ExternalFacadeError(400, "REQUEST_VALIDATION_FAILED", "clinical_prescription_review does not accept files")
     if adapter_kind == "general_file_skill" and not files:
         raise ExternalFacadeError(400, "REQUEST_VALIDATION_FAILED", "general_file_skill requires 1-5 PDF files")
     if adapter_kind == "general_file_skill" and len(files) > DEFAULT_GENERAL_FILE_SKILL_MAX_FILES:
@@ -359,6 +367,20 @@ def _validate_file_policy(
             raise ExternalFacadeError(400, "REQUEST_VALIDATION_FAILED", "file is too large")
         if adapter_kind in {"case_review_pdf", "general_file_skill"} and not file_payload.data.startswith(b"%PDF"):
             raise ExternalFacadeError(400, "REQUEST_VALIDATION_FAILED", "PDF magic bytes are invalid")
+
+
+def _validate_input_policy(exposure: dict[str, Any], input_payload: dict[str, Any]) -> None:
+    adapter_kind = str(exposure.get("adapter_kind") or "")
+    if adapter_kind != CLINICAL_PRESCRIPTION_REVIEW_ADAPTER_KIND:
+        return
+    errors = validate_prescription_review_input(input_payload)
+    if errors:
+        first = errors[0]
+        raise ExternalFacadeError(
+            400,
+            str(first.get("code") or "INVALID_JSON_SCHEMA"),
+            str(first.get("message") or "input.records is invalid"),
+        )
 
 
 def _enforce_global_active_run_cap(conn: Any) -> None:
@@ -567,6 +589,7 @@ def create_external_run(
     exposure = _load_exposure(conn, ctx, external_skill_id)
     mode = _validate_mode(ctx, options)
     _validate_file_policy(exposure, file_payloads)
+    _validate_input_policy(exposure, input_payload)
     _enforce_global_active_run_cap(conn)
 
     external_run_id = str(uuid.uuid4())
@@ -658,7 +681,7 @@ def _load_run(conn: Any, ctx: ExternalAuthContext, external_run_id: str) -> dict
         conn,
         """
         SELECT r.external_run_id, r.tenant_id, r.external_skill_id, r.status,
-               r.result_json, r.error_json, r.created_at, r.started_at, r.completed_at,
+               r.request_json, r.result_json, r.error_json, r.created_at, r.started_at, r.completed_at,
                r.cancel_requested_at, r.mode, e.adapter_kind
         FROM external_skill_runs r
         JOIN external_skill_exposures e ON e.exposure_id = r.exposure_id
@@ -673,12 +696,19 @@ def _load_run(conn: Any, ctx: ExternalAuthContext, external_run_id: str) -> dict
 
 def project_external_run(row: dict[str, Any]) -> dict[str, Any]:
     adapter_kind = str(row.get("adapter_kind") or "")
+    result = _loads_json(row.get("result_json"), None)
+    error = _loads_json(row.get("error_json"), None)
+    if adapter_kind == CLINICAL_PRESCRIPTION_REVIEW_ADAPTER_KIND:
+        if result is None:
+            result = status_result_for_run_row(row)
+        if error is not None:
+            error = public_error_for_prescription_review(row) or error
     return {
         "external_run_id": row.get("external_run_id"),
         "external_skill_id": row.get("external_skill_id"),
         "status": row.get("status"),
-        "result": _loads_json(row.get("result_json"), None),
-        "error": _loads_json(row.get("error_json"), None),
+        "result": result,
+        "error": error,
         "cancel_guarantee": _cancel_guarantee(adapter_kind),
         "created_at": row.get("created_at"),
         "started_at": row.get("started_at"),

@@ -8,6 +8,7 @@ from app.schemas.external_interface import EXTERNAL_INTERFACE_SCHEMA_VERSION, Ex
 
 CHART_QC_CLINICAL_CASE_PROFILE_ID = "chart_qc.clinical_case.single_pdf.v1"
 CLINICAL_TABLE_BATCH_PROFILE_ID = "clinical_table_batch.table_batch_report.v1"
+CLINICAL_PRESCRIPTION_REVIEW_PROFILE_ID = "clinical_prescription_review.record_findings.v1"
 
 
 @dataclass(frozen=True)
@@ -133,12 +134,33 @@ CLINICAL_TABLE_BATCH_PROFILE = ExternalInterfaceProfile(
     setup_requirements=("kb_doc_ids",),
 )
 
+CLINICAL_PRESCRIPTION_REVIEW_PROFILE = ExternalInterfaceProfile(
+    profile_id=CLINICAL_PRESCRIPTION_REVIEW_PROFILE_ID,
+    label="Clinical Prescription JSON Review API",
+    adapter_kind="clinical_prescription_review",
+    interface_payload={
+        "schema_version": EXTERNAL_INTERFACE_SCHEMA_VERSION,
+        "accepts_text": True,
+        "accepts_files": False,
+        "files_required": False,
+        "file_count": {"min": 0, "max": 0},
+        "file_policy": {"allowed_content_types": [], "max_file_size_bytes": 50 * 1024 * 1024},
+        "domain_shape": "case_review",
+        "runtime_file_purpose": None,
+        "result_shape": "record_findings",
+        "caller_supplied_fields": ["input.job_id", "input.user_id", "input.profile_codes", "input.records"],
+        "admin_fixed_fields": ["skill_id", "skill_version_id", "selected_skill_ids", "kb_doc_ids"],
+    },
+    setup_requirements=("kb_doc_ids",),
+)
+
 
 ENABLED_EXTERNAL_INTERFACE_PROFILES: tuple[ExternalInterfaceProfile, ...] = (
     GENERAL_TEXT_JSON_PROFILE,
     GENERAL_FILE_PDF_PROFILE,
     CHART_QC_CLINICAL_CASE_PROFILE,
     CLINICAL_TABLE_BATCH_PROFILE,
+    CLINICAL_PRESCRIPTION_REVIEW_PROFILE,
 )
 
 _FUTURE_PROFILES_NOT_YET_ENABLED: tuple[dict[str, str | None], ...] = (
@@ -172,6 +194,8 @@ def match_external_interface_profile(row: dict[str, Any]) -> ExternalInterfacePr
         return CHART_QC_CLINICAL_CASE_PROFILE
     if runtime_adapter == "clinical_table_batch" and execution_profile == "medical_strict":
         return CLINICAL_TABLE_BATCH_PROFILE
+    if runtime_adapter == "clinical_prescription_json" and execution_profile == "medical_strict":
+        return CLINICAL_PRESCRIPTION_REVIEW_PROFILE
     return None
 
 

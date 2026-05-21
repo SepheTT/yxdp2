@@ -19,6 +19,7 @@ _MAX_EVIDENCE_PER_FINDING = 50
 _MAX_ANALYSIS_RESULT_BYTES = 5 * 1024 * 1024
 
 _REPORT_TITLE = "PPI 表格规则筛查 Pilot 报告（待药师复核）"
+_PPI_SINGLE_REPORT_TITLE = "PPI-Single点评报告（待药师复核）"
 _PILOT_WATERMARK = "Pilot 阶段，未完成临床签核"
 _RULE_GROUPS = PPI_RULE_GROUPS
 _RULE_GROUP_LABELS = PPI_RULE_GROUP_LABELS_ZH
@@ -862,8 +863,10 @@ def generate_table_batch_report(state: GraphState) -> GraphState:
     runtime_adapter = str(state.get("runtime_adapter") or "clinical_table_batch")
     preloaded = _as_record(state.get("preloaded_skill_config"))
     report_title = str(preloaded.get("report_title") or _REPORT_TITLE)
+    if runtime_adapter == "clinical_prescription_json":
+        report_title = str(preloaded.get("report_title") or _PPI_SINGLE_REPORT_TITLE)
     if "点评" in report_title:
-        report_title = _REPORT_TITLE
+        report_title = _PPI_SINGLE_REPORT_TITLE if runtime_adapter == "clinical_prescription_json" else _REPORT_TITLE
 
     raw_rule_hits_by_patient: dict[str, dict[str, list[dict[str, Any]]]] = defaultdict(lambda: defaultdict(list))
     all_rule_hits: dict[str, list[dict[str, Any]]] = defaultdict(list)

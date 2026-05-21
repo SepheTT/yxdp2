@@ -5,6 +5,7 @@ import uuid
 from typing import Any
 
 from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
+from app.external.record_findings_projection import validate_prescription_review_input
 from app.external.projection import external_output_schema_for_result_shape, normalize_external_output_schema
 from app.services.external_skill_exposure_readiness_service import resolve_external_exposure_readiness
 from app.services.external_skill_facade_admin_service import (
@@ -24,6 +25,7 @@ ADMIN_VALIDATE_FORBIDDEN_REQUEST_FIELDS = (
     EXTERNAL_GENERAL_SKILL_OPTION_DENYLIST - ADMIN_VALIDATE_PUBLIC_OPTION_FIELDS
 )
 SETUP_RESOLVABLE_BLOCKERS = frozenset({"CASE_REVIEW_KB_ALLOWLIST_REQUIRED"})
+_CLINICAL_REVIEW_ADAPTERS = {"case_review_pdf", "clinical_table_batch", "clinical_prescription_review"}
 
 
 class ExternalExposureAdminError(Exception):
@@ -341,6 +343,8 @@ def validate_admin_exposure_request(
         errors.append({"code": "INPUT_INVALID", "message": "request.input must be a JSON object."})
     elif isinstance(input_payload, dict):
         _append_forbidden_request_field_errors(errors, "request.input", input_payload)
+        if str(exposure.get("adapter_kind") or "") == "clinical_prescription_review":
+            errors.extend(validate_prescription_review_input(input_payload))
     options = request_payload.get("options") if isinstance(request_payload, dict) else None
     if options is not None and not isinstance(options, dict):
         errors.append({"code": "OPTIONS_INVALID", "message": "request.options must be a JSON object."})
@@ -580,7 +584,7 @@ def _require_readiness_creatable(
         if isinstance(item, dict)
     }
     if (
-        adapter_kind in {"case_review_pdf", "clinical_table_batch"}
+        adapter_kind in _CLINICAL_REVIEW_ADAPTERS
         and blocker_codes
         and blocker_codes.issubset(SETUP_RESOLVABLE_BLOCKERS)
         and _normalize_string_list(runtime_options.get("kb_doc_ids"))
@@ -605,7 +609,7 @@ def _validated_runtime_options_for_adapter(
     skill_id: str,
     runtime_options: dict[str, Any],
 ) -> dict[str, Any]:
-    if adapter_kind not in {"case_review_pdf", "clinical_table_batch"}:
+    if adapter_kind not in _CLINICAL_REVIEW_ADAPTERS:
         return runtime_options
     return _validate_case_review_runtime_options(
         conn,
@@ -619,10 +623,10 @@ def _validated_runtime_options_for_adapter(
 def _validate_case_review_runtime_options(
     conn: Any,
     *,
-    adapter_kind: str,
     tenant_id: str | None,
     skill_id: str,
     runtime_options: dict[str, Any],
+    adapter_kind: str = "case_review_pdf",
 ) -> dict[str, Any]:
     adapter_label = adapter_kind or "case_review_pdf"
     if not tenant_id:
@@ -738,6 +742,12 @@ def _tightened_file_policy(readiness: dict[str, Any], requested: Any) -> dict[st
     version_policy = readiness.get("suggested_file_policy")
     if not version_policy:
         if requested:
+            if not isinstance(requested, dict):
+                raise ExternalExposureAdminError(400, "FILE_POLICY_INVALID", "file_policy must be a JSON object")
+            max_files = int(requested.get("max_files") or 0)
+            allowed_types = requested.get("allowed_content_types") or []
+            if max_files == 0 and isinstance(allowed_types, list) and not allowed_types:
+                return {"max_files": 0, "allowed_content_types": []}
             raise ExternalExposureAdminError(
                 400,
                 "FILE_POLICY_WIDENS_VERSION_CONTRACT",
@@ -822,6 +832,8 @@ def _validate_file_descriptors(exposure: dict[str, Any], files: list[Any]) -> li
         if str(item or "").strip()
     }
     if adapter_kind == "general_json_skill" and files:
+        errors.append({"code": "FILES_NOT_ALLOWED", "message": "This exposure does not accept files."})
+    if adapter_kind == "clinical_prescription_review" and files:
         errors.append({"code": "FILES_NOT_ALLOWED", "message": "This exposure does not accept files."})
     if adapter_kind == "case_review_pdf" and len(files) != 1:
         errors.append({"code": "FILE_COUNT_INVALID", "message": "This exposure requires exactly one PDF file."})

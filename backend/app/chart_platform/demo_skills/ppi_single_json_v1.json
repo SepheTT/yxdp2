@@ -1,0 +1,109 @@
+{
+  "skill_code": "platform-ppi-single-json-v1",
+  "skill_name": "PPI-Single点评",
+  "skill_category": "drug",
+  "applicable_review_type": "ppi_medication_review",
+  "skill_scope": "case",
+  "capability_type": "medication_analysis",
+  "execution_profile": "medical_strict",
+  "runtime_adapter": "clinical_prescription_json",
+  "product_id": "ppi_single_review",
+  "clinical_intent": "接受处方 JSON 作为输入，复用 PPI 表格批量点评的结构化规则、知识库证据和报告能力，对一次提交中的一个或多个处方记录进行 PPI 五维点评。",
+  "logic_notes": "PPI-Single点评：输入为 JSON，不上传 Excel。运行时先把 record/records[].drugs 转换为 table_sheet_v1 事实形态，再复用 PPI 五维规则引擎，覆盖适应证、药物选择、重复用药、用法用量、DDI 和 Hp 根除方案完整性等规则。",
+  "input_schema": {
+    "source": "inline_json",
+    "fields": [
+      {
+        "key": "prescription_json",
+        "label": "处方 JSON",
+        "type": "textarea",
+        "required": true,
+        "span": 2,
+        "description": "支持单条 record，也支持 records 数组。每个 record 代表一个处方记录，drugs 数组代表该处方内的药品。",
+        "placeholder": "{\n  \"job_id\": \"任务ID\",\n  \"user_id\": \"用户ID\",\n  \"profile_codes\": [\"comprehensive\"],\n  \"record\": {\n    \"record_id\": \"处方记录ID\",\n    \"row_index\": 1,\n    \"prescription_no\": \"53416\",\n    \"patient\": {\n      \"id\": \"c0983814\",\n      \"name\": \"患者姓名\",\n      \"gender\": \"女\",\n      \"age\": 27\n    },\n    \"department\": \"消化内科门诊\",\n    \"doctor_name\": \"医生姓名\",\n    \"diagnosis\": [\"食管炎\"],\n    \"visit_type\": \"门诊\",\n    \"drugs\": [\n      {\n        \"drug_id\": \"药品记录ID\",\n        \"drug_name\": \"奥美拉唑肠溶胶囊\",\n        \"spec\": \"20mg\",\n        \"dose\": 20,\n        \"dose_unit\": \"mg\",\n        \"frequency\": \"qd\",\n        \"freq_per_day\": 1,\n        \"route\": \"口服\",\n        \"days\": 14,\n        \"quantity\": \"14\",\n        \"raw_drug\": {}\n      }\n    ],\n    \"raw_record\": {}\n  }\n}"
+      }
+    ]
+  },
+  "output_schema": {
+    "schema": "table_batch_report_v2",
+    "result_surface": "table_batch_report"
+  },
+  "launch_contract": {
+    "contract_schema_version": "v2",
+    "mode": "job",
+    "entry_label": "开始点评",
+    "result_surface": "table_batch_report",
+    "supports_inline_edit": false,
+    "export_formats": ["markdown", "pdf"],
+    "history_mode": "runs",
+    "runner_scope": "case",
+    "accepts_file_types": [],
+    "requires_upload": false,
+    "max_files_per_run": 1,
+    "max_file_size_mb": 50,
+    "needs_kb_docs": true,
+    "needs_rule_assets": true,
+    "generates_rule_assets": false,
+    "uses_legacy_rule_reasoner": false,
+    "needs_case_pdf": false,
+    "input_mode": "json_text",
+    "inline_input_key": "prescription_json"
+  },
+  "authoring_meta": {
+    "product_id": "ppi_single_review",
+    "source_product_id": "clinical_table_batch_review",
+    "demo_skill": true,
+    "local_policy_notes": "该 skill 与 PPI 表格批量点评共用规则资产和结构化字典，仅替换输入适配层。"
+  },
+  "authoring_bundle": {
+    "product_id": "ppi_single_review",
+    "review_type": "ppi_medication_review",
+    "runtime_adapter": "clinical_prescription_json",
+    "report_title": "PPI-Single点评报告（待药师复核）",
+    "capability_bundle": {
+      "facts_contract_preset": "ppi_prescription_facts_v1",
+      "report_template_preset": "table_batch_report_v1",
+      "accepts_file_types": [],
+      "needs_kb_docs": true,
+      "needs_rule_assets": true,
+      "uses_legacy_rule_reasoner": false,
+      "needs_case_pdf": false
+    }
+  },
+  "skill_config": {
+    "clinical_domains": ["pharmacy", "gastroenterology"],
+    "required_case_views": [],
+    "required_assets": ["reference_kb", "rule_assets"],
+    "run_contract": {
+      "needs_case": false,
+      "supports_case_upload": false,
+      "needs_data_source": false,
+      "needs_kb_selector": true,
+      "needs_rule_selector": true
+    },
+    "derived_views": {
+      "enabled": false,
+      "optional_views": [],
+      "persistence": "run_local"
+    },
+    "evidence_policy": {
+      "priority": ["json_field", "reference_kb"]
+    },
+    "ui_manifest": {
+      "display_name": "PPI-Single点评",
+      "short_description": "提交处方 JSON，返回逐处方 PPI 五维点评结果。",
+      "badges": ["JSON 输入", "PPI 点评", "药师复核", "需要知识库"],
+      "empty_state_hint": "粘贴处方 JSON 后运行；支持 record 或 records[]。"
+    }
+  },
+  "compiled_dsl": {
+    "domain_profile": {
+      "primary_domain": "gastroenterology",
+      "required_topics": ["PPI", "质子泵抑制剂", "抑酸", "Hp 根除", "DDI"],
+      "medication_classes": ["PPI", "P-CAB", "H2RA", "抗血小板", "抗凝"],
+      "evidence_intents": ["PPI 适应证", "用法用量", "药物相互作用", "Hp 根除方案", "重复用药"],
+      "confidence": 0.9
+    },
+    "rules": []
+  }
+}

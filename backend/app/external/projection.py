@@ -14,6 +14,7 @@ INTERNAL_RESULT_PROJECTION_DENYLIST = frozenset(
 )
 
 CASE_REVIEW_REPORT_SCHEMA_VERSION = "case_review_report/v1"
+RECORD_FINDINGS_SCHEMA_VERSION = "record_findings_v1"
 CASE_REVIEW_ACTIONABLE_FINDING_TYPES = frozenset(
     {
         "issue",
@@ -76,6 +77,31 @@ def external_output_schema_for_result_shape(result_shape: object, *, adapter_kin
                 "artifacts": "array<object>",
             },
         }
+    if adapter_kind == "clinical_prescription_review" or shape == "record_findings":
+        return {
+            "schema_version": "external-output/v1",
+            "result_shape": "record_findings",
+            "result_schema_version": RECORD_FINDINGS_SCHEMA_VERSION,
+            "default_projection": "record_findings",
+            "includes_markdown": False,
+            "fields": {
+                "result_schema_version": RECORD_FINDINGS_SCHEMA_VERSION,
+                "task_id": "string",
+                "job_id": "string|null",
+                "user_id": "string|null",
+                "status": "accepted|processing|completed|failed|expired|cancelled",
+                "progress": "integer",
+                "record_count": "integer",
+                "completed_count": "integer",
+                "failed_count": "integer",
+                "finding_count": "integer",
+                "records": "array<object>",
+                "error_code": "string|null",
+                "error_message": "string|null",
+                "retryable": "boolean",
+                "updated_at": "string|null",
+            },
+        }
     return {
         "schema_version": "external-output/v1",
         "result_shape": shape or None,
@@ -86,8 +112,8 @@ def normalize_external_output_schema(raw: object, *, adapter_kind: str = "") -> 
     if isinstance(raw, dict):
         result_shape = raw.get("result_shape")
         if (
-            adapter_kind in {"case_review_pdf", "clinical_table_batch"}
-            or result_shape in {"case_review_report", "table_batch_report"}
+            adapter_kind in {"case_review_pdf", "clinical_table_batch", "clinical_prescription_review"}
+            or result_shape in {"case_review_report", "table_batch_report", "record_findings"}
         ):
             normalized = external_output_schema_for_result_shape(result_shape, adapter_kind=adapter_kind)
             # Preserve unknown metadata while letting the current contract fix the public shape.

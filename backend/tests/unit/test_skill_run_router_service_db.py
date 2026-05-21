@@ -135,6 +135,19 @@ class TestSkillRunRouterServiceDb(unittest.TestCase):
 
         self.assertEqual(scope, "case")
 
+    @patch("app.services.skill_run_router_service.get_settings")
+    def test_resolve_runner_scope_routes_prescription_json_to_case(self, mock_get_settings) -> None:
+        mock_get_settings.return_value.feature_launch_contract_v2_infer = False
+
+        scope = _resolve_runner_scope(
+            {
+                "runtime_adapter": "clinical_prescription_json",
+                "domain_engine": "clinical",
+            }
+        )
+
+        self.assertEqual(scope, "case")
+
     @patch("app.services.skill_run_router_service.create_review_queued", new_callable=AsyncMock)
     def test_create_skill_run_case_routes_without_skills_runtime_adapter_column(
         self,
@@ -199,3 +212,36 @@ class TestSkillRunRouterServiceDb(unittest.TestCase):
         self.assertEqual(result["runner_scope"], "general")
         self.assertEqual(result["run_id"], "run-event-db")
         mock_create_general_task.assert_called_once()
+
+    @patch("app.services.skill_run_router_service.create_review_queued", new_callable=AsyncMock)
+    def test_create_skill_run_prescription_json_accepts_inline_json_without_file(
+        self,
+        mock_create_review_queued,
+    ) -> None:
+        skill_id = self._insert_skill(capability_type="ppi_medication_review")
+        self._insert_skill_version(skill_id, runtime_adapter="clinical_prescription_json")
+        mock_create_review_queued.return_value = ("run-ppi-json", "queued")
+        payload = SkillRunCreateRequest(
+            skill_id=skill_id,
+            general_input={"prescription_json": '{"job_id":"job-1","record":{"record_id":"r1","drugs":[{"drug_name":"奥美拉唑"}]}}'},
+        )
+
+        try:
+            with get_conn() as conn:
+                result = asyncio.run(
+                    create_skill_run(
+                        conn,
+                        payload,
+                        user_id="member-1",
+                        is_admin=False,
+                        role="member",
+                    )
+                )
+        finally:
+            self._cleanup_skill(skill_id)
+
+        self.assertEqual(result["runner_scope"], "case")
+        self.assertEqual(result["run_id"], "run-ppi-json")
+        review_payload = mock_create_review_queued.call_args.args[1]
+        self.assertEqual(review_payload.file_ids, [])
+        self.assertIn("prescription_json", review_payload.runtime_options.skill_run_context["inline_input"])

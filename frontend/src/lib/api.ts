@@ -773,6 +773,8 @@ export type LaunchContractV2Fields = {
   generates_rule_assets?: boolean;
   uses_legacy_rule_reasoner?: boolean;
   needs_case_pdf?: boolean;
+  input_mode?: string;
+  inline_input_key?: string;
 };
 
 export type LaunchContract = LaunchContractV2Fields & (

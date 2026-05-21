@@ -159,6 +159,25 @@ function isGeneralInputFilled(value: GeneralInputValue | undefined): boolean {
   return Boolean(String(value ?? "").trim());
 }
 
+function normalizeFieldInputs(
+  fields: FieldSchema[],
+  values: Record<string, GeneralInputValue>,
+): Record<string, unknown> {
+  const normalized: Record<string, unknown> = {};
+  for (const field of fields) {
+    const rawValue = values[field.key];
+    if (field.type === "switch") {
+      normalized[field.key] = Boolean(rawValue);
+      continue;
+    }
+    const value = String(rawValue ?? "").trim();
+    if (value) {
+      normalized[field.key] = value;
+    }
+  }
+  return normalized;
+}
+
 function formatDateTime(value?: string | null): string {
   if (!value) return "-";
   const date = new Date(value);
@@ -423,6 +442,16 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
   const uploadAcceptAttr = acceptsFileTypes.length > 0
     ? acceptsFileTypes.map((item) => `.${item}`).join(",")
     : undefined;
+  const supportsInlineCaseInput = config?.skill_scope === "case"
+    && generalFields.length > 0
+    && (
+      String(launchContract.input_mode || "").trim() === "json_text"
+      || (
+        launchContract.requires_upload === false
+        && launchContract.needs_case_pdf === false
+        && acceptsFileTypes.length === 0
+      )
+    );
   const needsRuleSelector = config?.skill_scope === "case" && (
     Boolean(runContract.needs_rule_selector) || Boolean(launchContract.needs_rule_assets)
   );
@@ -796,18 +825,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
       );
     }
 
-    const normalizedInputs: Record<string, unknown> = {};
-    for (const field of generalFields) {
-      const rawValue = generalInputs[field.key];
-      if (field.type === "switch") {
-        normalizedInputs[field.key] = Boolean(rawValue);
-        continue;
-      }
-      const value = String(rawValue ?? "").trim();
-      if (value) {
-        normalizedInputs[field.key] = value;
-      }
-    }
+    const normalizedInputs = normalizeFieldInputs(generalFields, generalInputs);
 
     if (Object.keys(normalizedInputs).length === 0 && !generalFallbackText.trim()) {
       throw new Error("请先填写本次 general skill 的输入内容");
@@ -844,22 +862,34 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
   }, [generalFallbackText, generalFields, generalInputs, missingGeneralFields, safeMode, selectedFiles, selectedKbCollectionIds, selectedKbDocIds, selectedRuleCollectionIds, selectedRuleIds, selectedTableIds, skillId, validateFilesForLaunchContract]);
 
   const buildCasePayload = useCallback(async () => {
-    if (!hasExistingCase && selectedFiles.length === 0) {
+    const normalizedInputs = supportsInlineCaseInput
+      ? normalizeFieldInputs(generalFields, generalInputs)
+      : {};
+    if (supportsInlineCaseInput && missingGeneralFields.length > 0) {
+      throw new Error(
+        `请先填写必填项：${missingGeneralFields.map((field) => field.label || field.key).join("、")}`,
+      );
+    }
+    if (supportsInlineCaseInput && Object.keys(normalizedInputs).length === 0) {
+      throw new Error("请先填写本次 PPI-Single点评的处方 JSON");
+    }
+    if (!supportsInlineCaseInput && !hasExistingCase && selectedFiles.length === 0) {
       throw new Error("case skill 需要填写已有 case_id，或先上传至少一个病例文件");
     }
-    if (!hasExistingCase) {
+    if (!supportsInlineCaseInput && !hasExistingCase) {
       validateFilesForLaunchContract(selectedFiles);
     }
 
-    const uploadedFileIds = !hasExistingCase && selectedFiles.length > 0
+    const uploadedFileIds = !supportsInlineCaseInput && !hasExistingCase && selectedFiles.length > 0
       ? await uploadFiles(selectedFiles)
       : [];
 
     return {
       skill_id: skillId,
-      skill_ids: selectedCompanionSkillIds,
+      skill_ids: supportsInlineCaseInput ? [] : selectedCompanionSkillIds,
       case_id: hasExistingCase ? caseId.trim() : undefined,
       input_files: !hasExistingCase ? uploadedFileIds : undefined,
+      general_input: supportsInlineCaseInput ? normalizedInputs : undefined,
       kb_scope: selectedKbCollectionIds.length > 0 || selectedKbDocIds.length > 0
         ? {
             collection_ids: selectedKbCollectionIds,
@@ -894,6 +924,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
           strict_mode: true,
           evidence_detail_level: "full",
           allow_insufficient_judgement: true,
+          inline_input: supportsInlineCaseInput ? normalizedInputs : undefined,
         },
       },
     };
@@ -915,8 +946,12 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
     selectedTableIds,
     skillId,
     sourceType,
+    supportsInlineCaseInput,
     validateFilesForLaunchContract,
     visitDate,
+    generalFields,
+    generalInputs,
+    missingGeneralFields,
   ]);
 
   const handleSubmit = useCallback(async () => {
@@ -1272,9 +1307,11 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
   const platformDocumentOutputs = asRecordArray(analysisResult.platform_document_outputs);
   const platformWarnings = caseWarnings.filter((warning) => asRecord(warning).node === "run_reasoning_units");
   const otherCaseWarnings = caseWarnings.filter((warning) => asRecord(warning).node !== "run_reasoning_units");
-  const needsCase = launchContract.runner_scope === "case" || Boolean(runContract.needs_case);
+  const needsCase = !supportsInlineCaseInput && (
+    launchContract.runner_scope === "case" || Boolean(runContract.needs_case)
+  );
   const supportsCaseUpload = Boolean(runContract.supports_case_upload)
-    || (launchContract.runner_scope === "case" && acceptsFileTypes.length > 0);
+    || (!supportsInlineCaseInput && launchContract.runner_scope === "case" && acceptsFileTypes.length > 0);
   const canonicalBadges = canonicalBadgeValues(config);
   const packageSource = packageSourceLabel(config.package_source_type);
   const packageLocation = [config.package_source_repo, config.package_source_path]
@@ -1486,9 +1523,11 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
               <CardHeader>
                 <CardTitle>发起运行</CardTitle>
                 <CardDescription>
-                  {config.skill_scope === "case"
-                    ? "可以复用已有病例，也可以上传新病例文件。"
-                    : "填写必要输入后创建通用任务运行。"}
+                  {supportsInlineCaseInput
+                    ? "填写处方 JSON 后创建点评运行。"
+                    : config.skill_scope === "case"
+                      ? "可以复用已有病例，也可以上传新病例文件。"
+                      : "填写必要输入后创建通用任务运行。"}
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-5">
@@ -1599,20 +1638,79 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                   <>
                     <Alert data-testid="case-run-alert">
                       <AlertDescription>
-                        如果填写 `case_id`，本次会复用已有病例；如果留空，则会用下方文件与病例信息创建新的 case run。
+                        {supportsInlineCaseInput
+                          ? "本技能使用下方 JSON 创建处方点评运行，不需要上传病例文件。"
+                          : "如果填写 `case_id`，本次会复用已有病例；如果留空，则会用下方文件与病例信息创建新的 case run。"}
                       </AlertDescription>
                     </Alert>
 
-                    <div className="space-y-3 rounded-[12px] border border-border-faint bg-secondary px-4 py-4">
-                      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-                        <div>
-                          <div className="text-sm font-medium text-foreground">组合运行技能</div>
-                          <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                            当前技能会作为主技能运行；可额外选择同一病例上串行执行的病例技能。
-                          </p>
-                        </div>
-                        <Badge variant="outline">{1 + selectedCompanionSkillIds.length} 个 skill</Badge>
+                    {supportsInlineCaseInput ? (
+                      <div className="grid gap-4" data-testid="case-inline-input-fields">
+                        {generalFields.map((field) => (
+                          <div key={field.key} className="space-y-2">
+                            <Label htmlFor={`case-inline-${field.key}`}>
+                              {field.label}
+                              {field.required ? " *" : ""}
+                            </Label>
+                            {field.type === "textarea" ? (
+                              <Textarea
+                                id={`case-inline-${field.key}`}
+                                value={String(generalInputs[field.key] ?? "")}
+                                placeholder={field.placeholder || ""}
+                                rows={12}
+                                onChange={(event) => updateGeneralInput(field, event.target.value)}
+                              />
+                            ) : field.type === "select" ? (
+                              <Select
+                                value={String(generalInputs[field.key] ?? "")}
+                                onValueChange={(value) => updateGeneralInput(field, value)}
+                              >
+                                <SelectTrigger id={`case-inline-${field.key}`}>
+                                  <SelectValue placeholder={field.placeholder || "请选择"} />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {(field.options || []).map((option) => (
+                                    <SelectItem key={option.value} value={option.value}>
+                                      {option.label}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                            ) : field.type === "switch" ? (
+                              <div className="flex min-h-10 items-center rounded-xl border border-border-faint px-3">
+                                <Switch
+                                  checked={Boolean(generalInputs[field.key])}
+                                  onCheckedChange={(checked) => updateGeneralInput(field, checked)}
+                                />
+                              </div>
+                            ) : (
+                              <Input
+                                id={`case-inline-${field.key}`}
+                                type={field.type === "date" ? "date" : field.type === "number" ? "number" : "text"}
+                                value={String(generalInputs[field.key] ?? "")}
+                                placeholder={field.placeholder || ""}
+                                onChange={(event) => updateGeneralInput(field, event.target.value)}
+                              />
+                            )}
+                            {field.description ? (
+                              <p className="text-xs leading-5 text-muted-foreground">{field.description}</p>
+                            ) : null}
+                          </div>
+                        ))}
                       </div>
+                    ) : null}
+
+                    {!supportsInlineCaseInput ? (
+                      <div className="space-y-3 rounded-[12px] border border-border-faint bg-secondary px-4 py-4">
+                        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                          <div>
+                            <div className="text-sm font-medium text-foreground">组合运行技能</div>
+                            <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                              当前技能会作为主技能运行；可额外选择同一病例上串行执行的病例技能。
+                            </p>
+                          </div>
+                          <Badge variant="outline">{1 + selectedCompanionSkillIds.length} 个 skill</Badge>
+                        </div>
 
                       <div className="rounded-lg border border-border-faint bg-card px-3 py-2">
                         <div className="flex items-center justify-between gap-3">
@@ -1664,21 +1762,24 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                         </div>
                       )}
                     </div>
+                    ) : null}
 
                     {ruleScopeCard}
                     {kbScopeCard}
                     {dataSourceCard}
 
-                    <div className="space-y-2">
-                      <Label htmlFor="case-id">已有 Case ID</Label>
-                      <Input
-                        id="case-id"
-                        data-testid="case-id-input"
-                        value={caseId}
-                        placeholder="可选，例如已有病例的 case_id"
-                        onChange={(event) => setCaseId(event.target.value)}
-                      />
-                    </div>
+                    {!supportsInlineCaseInput ? (
+                      <>
+                        <div className="space-y-2">
+                          <Label htmlFor="case-id">已有 Case ID</Label>
+                          <Input
+                            id="case-id"
+                            data-testid="case-id-input"
+                            value={caseId}
+                            placeholder="可选，例如已有病例的 case_id"
+                            onChange={(event) => setCaseId(event.target.value)}
+                          />
+                        </div>
 
                     <div className="space-y-2">
                       <Label htmlFor="case-files">病例文件</Label>
@@ -1788,6 +1889,8 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                         onChange={(event) => setManualNotes(event.target.value)}
                       />
                     </div>
+                    </>
+                    ) : null}
                   </>
                 )}
 

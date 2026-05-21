@@ -1,0 +1,615 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import unittest
+from unittest.mock import MagicMock, patch
+
+
+def _ppi_input(records: list[dict] | None = None) -> dict:
+    return {
+        "job_id": "job-1",
+        "user_id": "caller-1",
+        "profile_codes": ["comprehensive"],
+        "records": records
+        if records is not None
+        else [
+            {
+                "record_id": "rec-1",
+                "row_index": 1,
+                "prescription_no": "RX-1",
+                "patient": {"id": "patient-1", "gender": "女", "age": 27},
+                "diagnosis": ["食管炎"],
+                "drugs": [
+                    {
+                        "drug_id": "drug-1",
+                        "drug_name": "奥美拉唑肠溶胶囊",
+                        "dose": 20,
+                        "dose_unit": "mg",
+                        "frequency": "qd",
+                        "route": "口服",
+                        "days": 14,
+                    }
+                ],
+            }
+        ],
+    }
+
+
+class ExternalPrescriptionReviewFacadeTests(unittest.TestCase):
+    def _ctx(self):
+        from app.services.external_skill_facade_service import ExternalAuthContext
+
+        return ExternalAuthContext(
+            api_key_id="key-1",
+            tenant_id="tenant-1",
+            allowed_modes=["production", "sandbox"],
+            scopes=[],
+        )
+
+    def _exposure(self) -> dict:
+        return {
+            "exposure_id": "exp-ppi",
+            "tenant_id": "tenant-1",
+            "external_skill_id": "ppi_single.v1",
+            "display_name": "PPI-Single点评",
+            "skill_id": "ppi-single-skill",
+            "skill_version_id": "ppi-single-version",
+            "adapter_kind": "clinical_prescription_review",
+            "input_schema_json": "{}",
+            "output_schema_json": '{"result_shape":"record_findings"}',
+            "file_policy_json": '{"max_files":0,"allowed_content_types":[]}',
+            "runtime_options_json": '{"selected_skill_ids":["ppi-single-skill"],"kb_doc_ids":["doc-1"]}',
+        }
+
+    def test_adapter_kind_is_allowlisted(self):
+        from app.external.adapters import get_adapter
+        from app.services.external_skill_facade_admin_service import validate_adapter_kind
+
+        self.assertEqual(validate_adapter_kind("clinical_prescription_review"), "clinical_prescription_review")
+        self.assertIsNotNone(get_adapter("clinical_prescription_review"))
+
+    @patch("app.services.external_skill_facade_service.execute")
+    @patch("app.services.external_skill_facade_service.fetch_one")
+    def test_create_rejects_missing_record_id_before_accepting_run(self, mock_fetch_one, _mock_execute):
+        from app.services.external_skill_facade_service import ExternalFacadeError, create_external_run
+
+        bad = _ppi_input(records=[{**_ppi_input()["records"][0], "record_id": ""}])
+        mock_fetch_one.side_effect = [None, self._exposure()]
+
+        with self.assertRaises(ExternalFacadeError) as ctx:
+            create_external_run(
+                MagicMock(),
+                self._ctx(),
+                idempotency_key="idem-ppi",
+                envelope={"external_skill_id": "ppi_single.v1", "input": bad, "options": {}},
+            )
+
+        self.assertEqual(ctx.exception.code, "MISSING_RECORD_ID")
+
+    @patch("app.services.external_skill_facade_service.execute")
+    @patch("app.services.external_skill_facade_service.fetch_one")
+    def test_create_rejects_duplicate_record_id(self, mock_fetch_one, _mock_execute):
+        from app.services.external_skill_facade_service import ExternalFacadeError, create_external_run
+
+        record = _ppi_input()["records"][0]
+        bad = _ppi_input(records=[record, {**record, "row_index": 2}])
+        mock_fetch_one.side_effect = [None, self._exposure()]
+
+        with self.assertRaises(ExternalFacadeError) as ctx:
+            create_external_run(
+                MagicMock(),
+                self._ctx(),
+                idempotency_key="idem-ppi",
+                envelope={"external_skill_id": "ppi_single.v1", "input": bad, "options": {}},
+            )
+
+        self.assertEqual(ctx.exception.code, "DUPLICATE_RECORD_ID")
+
+    @patch("app.services.external_skill_facade_service.execute")
+    @patch("app.services.external_skill_facade_service.fetch_one")
+    def test_create_rejects_files_for_prescription_json(self, mock_fetch_one, _mock_execute):
+        from app.services.external_skill_facade_service import (
+            ExternalFacadeError,
+            ExternalFilePayload,
+            create_external_run,
+        )
+
+        mock_fetch_one.side_effect = [None, self._exposure()]
+
+        with self.assertRaises(ExternalFacadeError) as ctx:
+            create_external_run(
+                MagicMock(),
+                self._ctx(),
+                idempotency_key="idem-ppi",
+                envelope={"external_skill_id": "ppi_single.v1", "input": _ppi_input(), "options": {}},
+                files=[ExternalFilePayload("f1", "x.json", "application/json", b"{}")],
+            )
+
+        self.assertEqual(ctx.exception.code, "REQUEST_VALIDATION_FAILED")
+        self.assertIn("does not accept files", ctx.exception.message)
+
+    @patch("app.services.external_skill_facade_service.execute")
+    @patch("app.services.external_skill_facade_service.fetch_one")
+    def test_create_accepts_valid_records_payload(self, mock_fetch_one, _mock_execute):
+        from app.services.external_skill_facade_service import create_external_run
+
+        mock_fetch_one.side_effect = [None, self._exposure(), {"active_count": 0}]
+
+        response = create_external_run(
+            MagicMock(),
+            self._ctx(),
+            idempotency_key="idem-ppi-ok",
+            envelope={"external_skill_id": "ppi_single.v1", "input": _ppi_input(), "options": {"mode": "production"}},
+        )
+
+        self.assertEqual(response["status"], "accepted")
+
+    def test_project_external_run_maps_worker_lost_to_expired_result(self):
+        from app.services.external_skill_facade_service import project_external_run
+
+        response = project_external_run(
+            {
+                "external_run_id": "11111111-1111-1111-1111-111111111111",
+                "external_skill_id": "ppi_single.v1",
+                "adapter_kind": "clinical_prescription_review",
+                "status": "failed",
+                "request_json": json.dumps({"input": _ppi_input()}, ensure_ascii=False),
+                "result_json": None,
+                "error_json": '{"code":"EXTERNAL_WORKER_LOST","message":"external facade worker heartbeat timed out"}',
+                "created_at": "created",
+                "started_at": "started",
+                "completed_at": "done",
+            }
+        )
+
+        self.assertEqual(response["status"], "failed")
+        self.assertEqual(response["error"]["code"], "TASK_EXPIRED")
+        self.assertEqual(response["result"]["status"], "expired")
+        self.assertEqual(response["result"]["error_code"], "TASK_EXPIRED")
+        self.assertEqual(response["result"]["records"][0]["status"], "expired")
+
+
+class ClinicalPrescriptionReviewAdapterTests(unittest.TestCase):
+    def _run_row(self) -> dict:
+        return {
+            "external_run_id": "11111111-1111-1111-1111-111111111111",
+            "tenant_id": "tenant-1",
+            "exposure_id": "exp-ppi",
+            "facade_user_id": "external_facade:tenant-1",
+            "skill_id": "ppi-single-skill",
+            "skill_version_id": "ppi-single-version",
+            "mode": "production",
+            "idempotency_key": "idem-1",
+            "request_json": json.dumps({"input": _ppi_input(), "options": {"mode": "production"}}, ensure_ascii=False),
+            "runtime_options_json": json.dumps(
+                {
+                    "selected_skill_ids": ["ppi-single-skill"],
+                    "kb_doc_ids": ["doc-1", "doc-2"],
+                    "strict_mode": True,
+                }
+            ),
+        }
+
+    def test_submit_calls_inline_json_review_helper(self):
+        from app.external.adapters import ClinicalPrescriptionReviewAdapter
+
+        captured: dict = {}
+
+        async def fake_submit(conn, **kwargs):
+            captured.update(kwargs)
+            return {"kind": "review_run", "run_id": "review-run-1", "case_id": "case-1"}
+
+        with patch("app.services.review_service.submit_external_prescription_json_review", side_effect=fake_submit):
+            ref = ClinicalPrescriptionReviewAdapter().submit_or_run(MagicMock(), self._run_row(), [])
+
+        self.assertEqual(ref.kind, "review_run")
+        self.assertEqual(ref.run_id, "review-run-1")
+        self.assertEqual(captured["selected_skill_ids"], ["ppi-single-skill"])
+        self.assertEqual(captured["skill_version_id"], "ppi-single-version")
+        self.assertEqual(captured["kb_doc_ids"], ["doc-1", "doc-2"])
+        self.assertEqual(captured["prescription_json"]["records"][0]["record_id"], "rec-1")
+
+    def test_submit_rejects_artifacts(self):
+        from app.external.adapters import ClinicalPrescriptionReviewAdapter
+
+        with self.assertRaisesRegex(ValueError, "does not accept file"):
+            ClinicalPrescriptionReviewAdapter().submit_or_run(MagicMock(), self._run_row(), [{"artifact_id": "a1"}])
+
+    @patch("app.external.adapters.fetch_one")
+    def test_sync_projects_record_findings_success(self, mock_fetch_one):
+        from app.external.adapters import ClinicalPrescriptionReviewAdapter
+
+        analysis = _analysis_result_fixture()
+        mock_fetch_one.return_value = {
+            "run_id": "review-run-1",
+            "status": "success",
+            "result_schema_version": "table_batch_report_v2",
+            "analysis_result_json": json.dumps(analysis, ensure_ascii=False),
+            "error_text": None,
+            "overall_summary": "ok",
+            "ended_at": "done",
+        }
+
+        result = ClinicalPrescriptionReviewAdapter().sync_status(
+            MagicMock(),
+            {**self._run_row(), "internal_run_ref_json": '{"kind":"review_run","run_id":"review-run-1"}'},
+        )
+
+        self.assertEqual(result.status, "succeeded")
+        self.assertEqual(result.result_json["result_schema_version"], "record_findings_v1")
+        self.assertEqual(result.result_json["task_id"], "11111111-1111-1111-1111-111111111111")
+        self.assertEqual(result.result_json["records"][0]["record_id"], "rec-1")
+
+    @patch("app.external.adapters.fetch_one")
+    def test_sync_running_review_stays_running(self, mock_fetch_one):
+        from app.external.adapters import ClinicalPrescriptionReviewAdapter
+
+        mock_fetch_one.return_value = {
+            "run_id": "review-run-1",
+            "status": "running",
+        }
+
+        result = ClinicalPrescriptionReviewAdapter().sync_status(
+            MagicMock(),
+            {**self._run_row(), "internal_run_ref_json": '{"kind":"review_run","run_id":"review-run-1"}'},
+        )
+
+        self.assertEqual(result.status, "running")
+        self.assertIsNone(result.result_json)
+        self.assertIsNone(result.error_json)
+
+    @patch("app.external.adapters.fetch_one")
+    def test_sync_cancelled_review_stays_cancelled(self, mock_fetch_one):
+        from app.external.adapters import ClinicalPrescriptionReviewAdapter
+
+        mock_fetch_one.return_value = {
+            "run_id": "review-run-1",
+            "status": "cancelled",
+            "ended_at": "done",
+        }
+
+        result = ClinicalPrescriptionReviewAdapter().sync_status(
+            MagicMock(),
+            {**self._run_row(), "internal_run_ref_json": '{"kind":"review_run","run_id":"review-run-1"}'},
+        )
+
+        self.assertEqual(result.status, "cancelled")
+        self.assertEqual(result.completed_at, "done")
+
+    @patch("app.external.adapters.fetch_one")
+    def test_sync_blocked_review_surfaces_blocked_error(self, mock_fetch_one):
+        from app.external.adapters import ClinicalPrescriptionReviewAdapter
+
+        mock_fetch_one.return_value = {
+            "run_id": "review-run-1",
+            "status": "blocked",
+            "overall_summary": "missing required evidence",
+            "ended_at": "done",
+        }
+
+        result = ClinicalPrescriptionReviewAdapter().sync_status(
+            MagicMock(),
+            {**self._run_row(), "internal_run_ref_json": '{"kind":"review_run","run_id":"review-run-1"}'},
+        )
+
+        self.assertEqual(result.status, "failed")
+        self.assertEqual(result.completed_at, "done")
+        self.assertEqual(result.error_json["code"], "INTERNAL_RUN_BLOCKED")
+        self.assertIn("missing required evidence", result.error_json["message"])
+
+    @patch("app.external.adapters.fetch_one", return_value={"status": "cancelled"})
+    @patch("app.external.adapters.execute")
+    def test_request_cancel_marks_prescription_review_cancel_requested(self, mock_execute, mock_fetch_one):
+        from app.external.adapters import ClinicalPrescriptionReviewAdapter
+
+        async def fake_abort(*_args, **_kwargs):
+            return None
+
+        with patch("app.services.review_service._abort_review_workflow_job", side_effect=fake_abort):
+            result = ClinicalPrescriptionReviewAdapter().request_cancel(
+                MagicMock(),
+                {"internal_run_ref_json": '{"kind":"review_run","run_id":"review-run-1"}'},
+            )
+
+        self.assertTrue(result.cancelled)
+        self.assertEqual(result.internal_status, "cancelled")
+        self.assertIn("cancel_requested_at", mock_execute.call_args.args[1])
+        self.assertIn("status IN ('enqueueing', 'queued')", mock_fetch_one.call_args.args[1])
+
+
+class PrescriptionRecordFindingsProjectionTests(unittest.TestCase):
+    def test_validate_prescription_review_input_rejects_invalid_record_shapes(self):
+        from app.external.record_findings_projection import validate_prescription_review_input
+
+        cases = [
+            ("input_object", [], "INVALID_JSON_SCHEMA"),
+            ("records_non_empty", {"records": []}, "INVALID_JSON_SCHEMA"),
+            ("records_list", {"records": {"record_id": "rec-1"}}, "INVALID_JSON_SCHEMA"),
+        ]
+        for _name, payload, expected_code in cases:
+            with self.subTest(payload=payload):
+                errors = validate_prescription_review_input(payload)
+                self.assertEqual(errors[0]["code"], expected_code)
+
+    def test_projection_preserves_evidence_and_blocks_guardrail_findings(self):
+        from app.external.record_findings_projection import project_prescription_review_to_record_findings
+
+        request_input = _ppi_input(records=[_ppi_input()["records"][0], {**_ppi_input()["records"][0], "record_id": "rec-2", "row_index": 2}])
+        result = project_prescription_review_to_record_findings(
+            _analysis_result_fixture(),
+            request_input,
+            {"external_run_id": "11111111-1111-1111-1111-111111111111", "completed_at": "done"},
+        )
+
+        self.assertEqual(result["result_schema_version"], "record_findings_v1")
+        self.assertEqual(result["task_id"], "11111111-1111-1111-1111-111111111111")
+        self.assertEqual(result["record_count"], 2)
+        self.assertEqual(result["failed_count"], 1)
+        self.assertEqual(result["records"][1]["status"], "failed")
+        self.assertEqual(result["records"][1]["error_code"], "RECORD_SKIPPED_BY_PARSER")
+        findings = result["records"][0]["findings"]
+        self.assertEqual([item["finding_status"] for item in findings], ["issue", "blocked"])
+        self.assertEqual(findings[0]["evidence"][0]["structured_asset_ref"]["asset_id"], "omeprazole_oral_esophagitis_adult")
+        self.assertEqual(findings[0]["evidence"][0]["quote_hash"], "sha256:abc")
+        self.assertNotIn("quote_hash", findings[0]["evidence"][1])
+        self.assertEqual(findings[1]["error_code"], "EVIDENCE_BLOCKED")
+        self.assertEqual(findings[1]["evidence"], [])
+        serialized = json.dumps(result, ensure_ascii=False)
+        self.assertNotIn("review-run-1", serialized)
+        self.assertNotIn("kb-chunk-internal", serialized)
+        self.assertNotIn("storage_key", serialized)
+
+    def test_projection_keeps_zero_finding_record_completed(self):
+        from app.external.record_findings_projection import project_prescription_review_to_record_findings
+
+        result = project_prescription_review_to_record_findings(
+            {
+                "findings": [],
+                "table_batch_report": {
+                    "schema_version": "v2",
+                    "patients": [{"patient_id": "rec-1", "prescriptions": []}],
+                },
+            },
+            _ppi_input(),
+            {"external_run_id": "11111111-1111-1111-1111-111111111111", "completed_at": "done"},
+        )
+
+        self.assertEqual(result["finding_count"], 0)
+        self.assertEqual(result["completed_count"], 1)
+        self.assertEqual(result["records"][0]["status"], "completed")
+        self.assertEqual(result["records"][0]["findings"], [])
+
+    def test_output_schema_metadata_is_record_findings_only_for_new_adapter(self):
+        from app.external.projection import external_output_schema_for_result_shape
+
+        record_schema = external_output_schema_for_result_shape(None, adapter_kind="clinical_prescription_review")
+        case_schema = external_output_schema_for_result_shape(None, adapter_kind="case_review_pdf")
+
+        self.assertEqual(record_schema["result_shape"], "record_findings")
+        self.assertEqual(record_schema["result_schema_version"], "record_findings_v1")
+        self.assertEqual(case_schema["result_shape"], "case_review_report")
+        self.assertEqual(case_schema["result_schema_version"], "case_review_report/v1")
+
+
+class ExternalPrescriptionReviewHelperTests(unittest.TestCase):
+    def test_submit_external_prescription_json_review_writes_inline_input(self):
+        from app.services.review_service import submit_external_prescription_json_review
+
+        conn = MagicMock()
+
+        class _Result:
+            rowcount = 1
+
+        async def fake_enqueue(*_args, **_kwargs):
+            return None
+
+        skill_version_row = {
+            "skill_id": "ppi-single-skill",
+            "skill_code": "platform-ppi-single-json-v1",
+            "applicable_review_type": "ppi_medication_review",
+            "execution_profile": "medical_strict",
+            "skill_scope": "clinical",
+            "domain_engine": "clinical",
+            "default_launch_contract_json": None,
+            "capability_type": "medication_analysis",
+            "skill_version_id": "ppi-single-version",
+            "version_label": "v1",
+            "runtime_mode": "default",
+            "runtime_adapter": "clinical_prescription_json",
+            "authoring_bundle_json": '{"product_id":"ppi_single_review"}',
+            "authoring_meta_json": "{}",
+            "runtime_bundle_json": "{}",
+            "launch_contract_json": None,
+        }
+        with patch("app.services.review_service._resolve_review_input", return_value=(["ppi_medication_review"], ["ppi-single-skill"])), patch(
+            "app.services.review_service.fetch_one",
+            return_value=skill_version_row,
+        ), patch("app.services.review_service._validate_review_launch_input"), patch(
+            "app.services.review_service._apply_engine_routing", return_value="medical_strict"
+        ), patch(
+            "app.services.library_access_service.resolve_readable_doc_ids", return_value=["doc-1", "doc-2"]
+        ), patch(
+            "app.services.system_settings_service.get_kb_default_pdf_parse_strategy", return_value="default"
+        ), patch(
+            "app.services.review_service._assert_kb_bindings_ready"
+        ), patch(
+            "app.services.review_service._bound_reference_doc_ids", return_value={"doc-1"}
+        ), patch(
+            "app.services.review_service._resolve_review_approval_and_dept", return_value=("none", None)
+        ), patch(
+            "app.services.review_service._ensure_review_case", return_value=("case-1", 1)
+        ), patch(
+            "app.services.review_service._append_review_terminal_event"
+        ), patch(
+            "app.services.review_service._enqueue_review_workflow_job", new=fake_enqueue
+        ), patch(
+            "app.services.review_service.push_event"
+        ), patch(
+            "app.services.review_service.execute", return_value=_Result()
+        ) as mock_execute:
+            response = asyncio.run(
+                submit_external_prescription_json_review(
+                    conn,
+                    tenant_id="tenant-1",
+                    facade_user_id="external_facade:tenant-1",
+                    external_run_id="11111111-1111-1111-1111-111111111111",
+                    exposure_id="exp-ppi",
+                    selected_skill_ids=["ppi-single-skill"],
+                    skill_version_id="ppi-single-version",
+                    kb_doc_ids=["doc-1", "doc-3"],
+                    prescription_json=_ppi_input(),
+                    mode="production",
+                    idempotency_key="idem-1",
+                    request_options={"runtime_options": {"strict_mode": True}},
+                )
+            )
+
+        self.assertEqual(response["kind"], "review_run")
+        insert_calls = [call for call in mock_execute.call_args_list if "INSERT INTO review_runs" in call.args[1]]
+        self.assertEqual(len(insert_calls), 1)
+        insert_params = insert_calls[0].args[2]
+        runtime_options = json.loads(insert_params[9])
+        selected_snapshot = json.loads(insert_params[4])
+        self.assertEqual(selected_snapshot[0]["runtime_adapter"], "clinical_prescription_json")
+        self.assertEqual(runtime_options["_accessible_kb_doc_ids"], ["doc-1"])
+        self.assertEqual(runtime_options["version_id_for_run"], "ppi-single-version")
+        self.assertEqual(
+            runtime_options["skill_run_context"]["inline_input"]["prescription_json"]["records"][0]["record_id"],
+            "rec-1",
+        )
+
+
+class ExternalPrescriptionReviewReadinessTests(unittest.TestCase):
+    def test_profile_matches_clinical_prescription_json_without_touching_chart_qc_profile(self):
+        from app.services.external_interface_profile_service import match_external_interface_profile
+
+        ppi_profile = match_external_interface_profile(
+            {
+                "capability_type": "medication_analysis",
+                "runtime_adapter": "clinical_prescription_json",
+                "execution_profile": "medical_strict",
+            }
+        )
+        chart_profile = match_external_interface_profile(
+            {
+                "capability_type": "chart_qc",
+                "runtime_adapter": "clinical_case",
+                "execution_profile": "medical_strict",
+            }
+        )
+
+        self.assertEqual(ppi_profile.adapter_kind, "clinical_prescription_review")
+        self.assertEqual(ppi_profile.contract().result_shape, "record_findings")
+        self.assertEqual(chart_profile.adapter_kind, "case_review_pdf")
+        self.assertEqual(chart_profile.contract().result_shape, "case_review_report")
+
+    @patch("app.services.external_skill_exposure_admin_service.resolve_external_exposure_readiness")
+    @patch("app.services.external_skill_exposure_admin_service._load_exposure")
+    def test_admin_validate_request_accepts_prescription_records_payload(self, mock_load_exposure, mock_readiness):
+        from app.services.external_skill_exposure_admin_service import validate_admin_exposure_request
+
+        mock_load_exposure.return_value = {
+            "exposure_id": "exp-ppi",
+            "tenant_id": "tenant-1",
+            "external_skill_id": "ppi_single.v1",
+            "skill_id": "ppi-single-skill",
+            "skill_version_id": "ppi-single-version",
+            "adapter_kind": "clinical_prescription_review",
+            "runtime_options_json": '{"selected_skill_ids":["ppi-single-skill"],"kb_doc_ids":["doc-1"]}',
+            "file_policy_json": '{"max_files":0,"allowed_content_types":[]}',
+        }
+        mock_readiness.return_value = {"status": "ready", "blockers": []}
+
+        result = validate_admin_exposure_request(
+            MagicMock(),
+            "exp-ppi",
+            {
+                "idempotency_key": "idem-1",
+                "request": {"external_skill_id": "ppi_single.v1", "input": _ppi_input(), "options": {"mode": "production"}},
+                "files": [],
+            },
+        )
+
+        self.assertTrue(result["valid"])
+        self.assertEqual(result["errors"], [])
+
+    def test_no_file_policy_is_allowed_for_prescription_review_exposure(self):
+        from app.services.external_skill_exposure_admin_service import _tightened_file_policy
+
+        self.assertEqual(
+            _tightened_file_policy({}, {"max_files": 0, "allowed_content_types": []}),
+            {"max_files": 0, "allowed_content_types": []},
+        )
+
+
+def _analysis_result_fixture() -> dict:
+    return {
+        "findings": [
+            {
+                "finding_id": "finding-issue",
+                "patient_id": "rec-1",
+                "rule_id": "ppi_dose_route_frequency_required_v1",
+                "finding_type": "issue",
+                "severity": "medium",
+                "evidence_status": "anchored",
+                "conclusion_text": "PPI 用法用量需复核",
+                "payload": {
+                    "rule_dimension": "dose_out_of_range",
+                    "trigger_explanation": "命中 regimen，实际疗程短于期望。",
+                    "expected_vs_actual": {
+                        "actual": {"drug_name": "奥美拉唑肠溶胶囊", "dose": "20mg", "duration": "7天"},
+                        "expected": {"dose": "20mg", "duration": "14-28天"},
+                        "reason": "疗程超界",
+                    },
+                    "recommendation": {"text": "请药师复核疗程。"},
+                },
+                "evidence": [
+                    {
+                        "source_kind": "kb",
+                        "doc_id": "ppi-label-doc",
+                        "doc_title": "PPI 药品说明书",
+                        "source_chunk_id": "chunk-public",
+                        "kb_chunk_id": "kb-chunk-internal",
+                        "paragraph_id": "p1",
+                        "quote_text": "奥美拉唑用于食管炎。",
+                        "quote_hash": "sha256:abc",
+                        "structured_asset_ref": {
+                            "asset_type": "dose_regimen",
+                            "asset_id": "omeprazole_oral_esophagitis_adult",
+                        },
+                    },
+                    {
+                        "source_kind": "kb",
+                        "doc_id": "ppi-guideline-doc",
+                        "doc_title": "PPI 指南",
+                        "quote_text": "普通 KB 证据无 quote_hash。",
+                    },
+                ],
+            },
+            {
+                "finding_id": "finding-blocked",
+                "patient_id": "rec-1",
+                "rule_id": "ppi_indication_required_v1",
+                "finding_type": "issue",
+                "severity": "low",
+                "evidence_status": "blocked",
+                "payload": {"rule_dimension": "indication_missing"},
+                "evidence": [{"doc_id": "should-not-leak", "quote_text": "blocked"}],
+            },
+        ],
+        "table_batch_report": {
+            "schema_version": "v2",
+            "patients": [
+                {
+                    "patient_id": "rec-1",
+                    "patient_meta": {"patient_external_id": "patient-1"},
+                    "prescriptions": [],
+                }
+            ],
+        },
+    }
+
+
+if __name__ == "__main__":
+    unittest.main()

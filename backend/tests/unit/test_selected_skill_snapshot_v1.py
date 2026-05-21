@@ -69,13 +69,54 @@ class SelectedSkillSnapshotV1Tests(unittest.TestCase):
         from app.services.review_service import _resolve_selected_skill_snapshots
 
         mock_get_settings.return_value.feature_selected_skill_snapshot_v1 = False
-        mock_fetch_all.return_value = [self._row()]
+        mock_fetch_all.return_value = [
+            self._row(
+                runtime_adapter="clinical_case",
+                authoring_bundle_json=json.dumps(
+                    {
+                        "product_id": "clinical_case_review",
+                        "runtime_adapter": "clinical_case",
+                    }
+                ),
+            )
+        ]
 
         snapshots = _resolve_selected_skill_snapshots(MagicMock(), ["skill-1"])
 
         self.assertEqual(snapshots[0]["skill_version_id"], "sv-1")
         self.assertNotIn("snapshot_schema_version", snapshots[0])
         self.assertNotIn("authoring_bundle_snapshot", snapshots[0])
+
+    @patch("app.services.review_service.fetch_all")
+    @patch("app.services.review_service.get_settings")
+    def test_prescription_json_runtime_forces_v1_snapshot_when_flag_off(self, mock_get_settings, mock_fetch_all):
+        from app.services.review_service import _resolve_selected_skill_snapshots
+
+        mock_get_settings.return_value.feature_selected_skill_snapshot_v1 = False
+        mock_fetch_all.return_value = [
+            self._row(
+                runtime_adapter="clinical_prescription_json",
+                authoring_bundle_json=json.dumps(
+                    {
+                        "product_id": "ppi_single_review",
+                        "runtime_adapter": "clinical_prescription_json",
+                        "report_title": "PPI-Single点评报告（待药师复核）",
+                    }
+                ),
+            )
+        ]
+
+        snapshots = _resolve_selected_skill_snapshots(MagicMock(), ["skill-1"])
+
+        item = snapshots[0]
+        self.assertEqual(item["snapshot_schema_version"], "v1")
+        self.assertEqual(item["product_id"], "ppi_single_review")
+        self.assertEqual(item["runtime_adapter"], "clinical_prescription_json")
+        bundle = item["authoring_bundle_snapshot"]
+        self.assertEqual(bundle["launch_contract"]["result_surface"], "table_batch_report")
+        self.assertFalse(bundle["launch_contract"]["requires_upload"])
+        self.assertEqual(bundle["launch_contract"]["input_mode"], "json_text")
+        self.assertIsNone(bundle.get("parser_preset"))
 
     def test_validate_selected_skill_snapshot_v1_rejects_v0(self):
         from app.services.review_service import SnapshotSchemaError, _validate_selected_skill_snapshot_v1

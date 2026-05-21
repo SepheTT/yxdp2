@@ -42,6 +42,7 @@ _logger = logging.getLogger(__name__)
 
 _TERMINAL_REVIEW_STATUSES = {"success", "failed", "blocked", "cancelled", "partial_failed"}
 _SELECTED_SKILL_SNAPSHOT_SCHEMA_VERSION = "v1"
+_SNAPSHOT_V1_REQUIRED_RUNTIME_ADAPTERS = {"clinical_table_batch", "clinical_prescription_json"}
 _ABORT_REVIEW_POOL_CACHE: dict[str, Any] = {}
 _ABORT_REVIEW_POOL_LOCK: asyncio.Lock | None = None
 
@@ -1911,7 +1912,8 @@ def _resolve_selected_skill_snapshots(
     use_v1 = force_v1 or (getattr(get_settings(), "feature_selected_skill_snapshot_v1", False) is True)
     for sequence_no, skill_id in enumerate(selected_skill_ids):
         row = by_id.get(str(skill_id)) or {}
-        if use_v1:
+        runtime_adapter = str(row.get("runtime_adapter") or "").strip()
+        if use_v1 or runtime_adapter in _SNAPSHOT_V1_REQUIRED_RUNTIME_ADAPTERS:
             snapshots.append(
                 _selected_skill_snapshot_from_row(
                     row,
@@ -2546,7 +2548,7 @@ def _external_selected_skill_snapshots(
     runtime_adapter = str(row.get("runtime_adapter") or "").strip()
     if (
         getattr(get_settings(), "feature_selected_skill_snapshot_v1", False) is not True
-        and runtime_adapter != "clinical_table_batch"
+        and runtime_adapter not in _SNAPSHOT_V1_REQUIRED_RUNTIME_ADAPTERS
     ):
         return [
             _selected_skill_snapshot_v0_from_row(
@@ -2680,6 +2682,188 @@ async def submit_external_review(
             dumps_json(selected_skill_snapshots),
             "case",
             selected_skill_ids[0] if len(selected_skill_ids) == 1 else None,
+            "enqueueing",
+            "normal",
+            dumps_json(runtime_options),
+            engine_profile,
+            case_version,
+            facade_user_id,
+            "user",
+            _dept_id,
+            _approval_status,
+            external_run_id,
+            "external_facade",
+            now,
+        ),
+    )
+    _append_review_terminal_event(
+        conn,
+        run_id,
+        event_type="enqueueing",
+        status="enqueueing",
+        label="排队中",
+        payload={"node": "__enqueueing__"},
+    )
+    conn.commit()
+
+    settings = get_settings()
+    try:
+        await _enqueue_review_workflow_job(settings.redis_url, run_id)
+    except Exception as exc:
+        _log_review_enqueue_failure(run_id, exc, only_if_status="enqueueing")
+        try:
+            push_error(run_id, str(exc)[:500])
+        except Exception:
+            _logger.exception("Failed to emit enqueue error progress for run_id=%s", run_id)
+        return {"kind": "review_run", "run_id": run_id, "case_id": case_id, "status": "failed"}
+
+    enqueued_at = utc_now_iso()
+    update_result = execute(
+        conn,
+        """
+        UPDATE review_runs
+        SET status = %s,
+            enqueued_at = %s
+        WHERE run_id = %s
+          AND status = %s
+        """,
+        ("queued", enqueued_at, run_id, "enqueueing"),
+    )
+    conn.commit()
+    if getattr(update_result, "rowcount", 0):
+        _append_review_terminal_event(
+            conn,
+            run_id,
+            event_type="queued",
+            status="queued",
+            label="排队中",
+            payload={"node": "__queued__"},
+        )
+        conn.commit()
+        push_event(run_id, ProgressEvent(node="__queued__", status="queued", label="排队中"))
+
+    return {"kind": "review_run", "run_id": run_id, "case_id": case_id, "status": "queued"}
+
+
+async def submit_external_prescription_json_review(
+    conn: Any,
+    *,
+    tenant_id: str,
+    facade_user_id: str,
+    external_run_id: str,
+    exposure_id: str,
+    selected_skill_ids: list[str],
+    skill_version_id: str,
+    kb_doc_ids: list[str],
+    prescription_json: dict[str, Any],
+    mode: str,
+    idempotency_key: str | None,
+    request_options: dict,
+) -> dict[str, str]:
+    """Submit externally-owned prescription JSON through the clinical review runtime."""
+    if len(selected_skill_ids) != 1:
+        raise ValueError("clinical_prescription_review requires exactly one selected skill")
+    configured_kb_doc_ids = [str(doc_id or "").strip() for doc_id in (kb_doc_ids or []) if str(doc_id or "").strip()]
+    if not configured_kb_doc_ids:
+        raise ValueError("clinical_prescription_review requires kb_doc_ids")
+    if not str(skill_version_id or "").strip():
+        raise ValueError("clinical_prescription_review requires skill_version_id")
+
+    request_options = request_options if isinstance(request_options, dict) else {}
+    runtime_options_raw = request_options.get("runtime_options")
+    runtime_options_model = _external_review_runtime_options(runtime_options_raw if isinstance(runtime_options_raw, dict) else {})
+    job_id = str(request_options.get("job_id") or prescription_json.get("job_id") or external_run_id).strip()
+    facade_patient_id = f"external:{external_run_id[-8:]}"
+    payload = CreateReviewRequest(
+        case_name=f"PPI-Single {job_id}"[:200],
+        patient_id_masked=facade_patient_id[:120],
+        file_ids=[],
+        source_type="other",
+        skill_ids=selected_skill_ids,
+        patient_context=PatientContext(),
+        runtime_options=runtime_options_model,
+    )
+
+    review_types, selected_skill_ids = _resolve_review_input(conn, payload, user_id=facade_user_id, role="member")
+    selected_skill_snapshots = _external_selected_skill_snapshots(conn, selected_skill_ids, skill_version_id)
+    if str(selected_skill_snapshots[0].get("runtime_adapter") or "") != "clinical_prescription_json":
+        raise ValueError("clinical_prescription_review requires a clinical_prescription_json skill version")
+    _validate_review_launch_input(
+        conn,
+        payload,
+        selected_skill_ids=selected_skill_ids,
+    )
+    engine_profile = _apply_engine_routing(conn, selected_skill_ids, review_types)
+
+    from app.services.library_access_service import resolve_readable_doc_ids
+    from app.services.system_settings_service import get_kb_default_pdf_parse_strategy
+
+    readable_doc_ids = set(
+        str(doc_id)
+        for doc_id in resolve_readable_doc_ids(conn, user_id=facade_user_id, is_admin=False)
+    )
+    bound_doc_ids = _bound_reference_doc_ids(conn, selected_skill_ids)
+    allowed_doc_ids = [
+        doc_id for doc_id in configured_kb_doc_ids if doc_id in readable_doc_ids and doc_id in bound_doc_ids
+    ]
+    if not allowed_doc_ids:
+        raise ValueError("clinical_prescription_review KB scope is empty")
+
+    now = utc_now_iso()
+    run_id = str(uuid.uuid4())
+    runtime_options = payload.runtime_options.model_dump()
+    runtime_options["selected_skill_ids"] = selected_skill_ids
+    runtime_options["_user_id"] = facade_user_id
+    runtime_options["_accessible_kb_doc_ids"] = allowed_doc_ids
+    runtime_options["_parse_strategy"] = get_kb_default_pdf_parse_strategy(conn)
+    runtime_options["version_id_for_run"] = skill_version_id
+    runtime_options["skill_run_context"] = {
+        **(runtime_options.get("skill_run_context") if isinstance(runtime_options.get("skill_run_context"), dict) else {}),
+        "inline_input": {
+            **(
+                runtime_options.get("skill_run_context", {}).get("inline_input")
+                if isinstance(runtime_options.get("skill_run_context"), dict)
+                and isinstance(runtime_options.get("skill_run_context", {}).get("inline_input"), dict)
+                else {}
+            ),
+            "prescription_json": prescription_json,
+        },
+    }
+    runtime_options = _sanitize_debug_override_runtime(runtime_options)
+
+    _assert_kb_bindings_ready(
+        conn,
+        selected_skill_ids,
+        review_types,
+        strict_mode=bool(runtime_options.get("strict_mode", True)),
+        allow_case_only=bool(runtime_options.get("allow_case_only", False)),
+    )
+    _approval_status, _dept_id = _resolve_review_approval_and_dept(conn, selected_skill_ids, facade_user_id)
+    case_id, case_version = _ensure_review_case(
+        conn,
+        payload,
+        now=now,
+        user_id=facade_user_id,
+        department_id=_dept_id,
+    )
+
+    execute(
+        conn,
+        """
+        INSERT INTO review_runs(
+          run_id, case_id, review_types_json, skill_ids_json, selected_skills_json, runner_scope, primary_skill_id,
+          status, final_outcome, runtime_options_json, engine_profile, case_snapshot_version, owner_user_id, visibility_scope,
+          department_id, approval_status, external_run_id, runtime_origin, created_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        """,
+        (
+            run_id,
+            case_id,
+            dumps_json(review_types),
+            dumps_json(selected_skill_ids),
+            dumps_json(selected_skill_snapshots),
+            "case",
+            selected_skill_ids[0],
             "enqueueing",
             "normal",
             dumps_json(runtime_options),
