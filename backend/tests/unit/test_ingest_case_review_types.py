@@ -26,6 +26,21 @@ class IngestCaseReviewTypesTest(unittest.TestCase):
             self.assertFalse(result["flags"].get("blocked"), review_type)
             self.assertEqual([], result["errors"], review_type)
 
+    def test_allows_prescription_json_without_uploaded_files(self) -> None:
+        state = {
+            "run_id": "run-ppi-single",
+            "runtime_adapter": "clinical_prescription_json",
+            "files": [],
+            "review_types": ["ppi_medication_review"],
+            "flags": {},
+            "errors": [],
+        }
+
+        result = ingest_case(state)
+
+        self.assertFalse(result["flags"].get("blocked"))
+        self.assertEqual([], result["errors"])
+
 
 if __name__ == "__main__":
     unittest.main()
