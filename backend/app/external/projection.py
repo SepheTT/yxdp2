@@ -37,6 +37,20 @@ def is_case_review_actionable_finding(finding: dict) -> bool:
 
 def external_output_schema_for_result_shape(result_shape: object, *, adapter_kind: str = "") -> dict:
     shape = str(result_shape or "").strip()
+    if adapter_kind == "clinical_table_batch" or shape == "table_batch_report":
+        return {
+            "schema_version": "external-output/v1",
+            "result_shape": "table_batch_report",
+            "result_schema_version": "table_batch_report_v2",
+            "default_projection": "table_batch_report",
+            "includes_markdown": False,
+            "fields": {
+                "result_schema_version": "table_batch_report_v2",
+                "summary": "object",
+                "human_facing_views": "object",
+                "table_batch_report": "object",
+            },
+        }
     if adapter_kind == "case_review_pdf" or shape == "case_review_report":
         return {
             "schema_version": "external-output/v1",
@@ -71,7 +85,10 @@ def external_output_schema_for_result_shape(result_shape: object, *, adapter_kin
 def normalize_external_output_schema(raw: object, *, adapter_kind: str = "") -> dict:
     if isinstance(raw, dict):
         result_shape = raw.get("result_shape")
-        if adapter_kind == "case_review_pdf" or result_shape == "case_review_report":
+        if (
+            adapter_kind in {"case_review_pdf", "clinical_table_batch"}
+            or result_shape in {"case_review_report", "table_batch_report"}
+        ):
             normalized = external_output_schema_for_result_shape(result_shape, adapter_kind=adapter_kind)
             # Preserve unknown metadata while letting the current contract fix the public shape.
             return {**raw, **normalized}

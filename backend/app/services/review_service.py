@@ -2543,7 +2543,11 @@ def _external_selected_skill_snapshots(
     )
     if not row:
         raise ValueError("case_review_pdf pinned skill_version_id is not available")
-    if getattr(get_settings(), "feature_selected_skill_snapshot_v1", False) is not True:
+    runtime_adapter = str(row.get("runtime_adapter") or "").strip()
+    if (
+        getattr(get_settings(), "feature_selected_skill_snapshot_v1", False) is not True
+        and runtime_adapter != "clinical_table_batch"
+    ):
         return [
             _selected_skill_snapshot_v0_from_row(
                 dict(row),

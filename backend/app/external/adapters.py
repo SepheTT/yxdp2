@@ -866,10 +866,77 @@ class CaseReviewPdfAdapter:
         return AdapterCancelResult(cancelled=bool(updated), internal_status="cancelled" if updated else None)
 
 
+class ClinicalTableBatchAdapter(CaseReviewPdfAdapter):
+    adapter_kind = "clinical_table_batch"
+
+    def submit_or_run(self, conn: Any, run_row: dict[str, Any], artifacts: list[dict[str, Any]]) -> AdapterRunRef:
+        if len(artifacts) != 1:
+            raise ValueError("clinical_table_batch requires exactly one table artifact")
+        return super().submit_or_run(conn, run_row, artifacts)
+
+    def sync_status(self, conn: Any, run_row: dict[str, Any]) -> AdapterSyncResult:
+        ref = _loads_json(run_row.get("internal_run_ref_json"), {})
+        if not isinstance(ref, dict) or ref.get("kind") != "review_run" or not ref.get("run_id"):
+            return AdapterSyncResult(
+                status="failed",
+                error_json=_public_internal_error("missing internal review run reference"),
+                completed_at=utc_now_iso(),
+            )
+        review = fetch_one(
+            conn,
+            """
+            SELECT run_id, status, result_schema_version, analysis_result_json,
+                   error_text, overall_summary, ended_at
+            FROM review_runs
+            WHERE run_id = %s
+            """,
+            (ref["run_id"],),
+        )
+        if not review:
+            return AdapterSyncResult(
+                status="failed",
+                error_json=_public_internal_error("internal review run not found"),
+                completed_at=utc_now_iso(),
+            )
+        status = str(review.get("status") or "")
+        if status in {"enqueueing", "queued", "running"}:
+            return AdapterSyncResult(status="running")
+        if status == "success":
+            analysis = _loads_json(review.get("analysis_result_json"), {})
+            report = analysis.get("table_batch_report") if isinstance(analysis, dict) else None
+            if not isinstance(report, dict) or str(report.get("schema_version") or "") != "v2":
+                return AdapterSyncResult(
+                    status="failed",
+                    error_json=_public_internal_error("table batch report is missing"),
+                    completed_at=review.get("ended_at") or utc_now_iso(),
+                )
+            result = {
+                "result_schema_version": str(review.get("result_schema_version") or "table_batch_report_v2"),
+                "summary": _strip_internal_result_keys(report.get("summary") or {}),
+                "human_facing_views": _strip_internal_result_keys(report.get("human_facing_views") or {}),
+                "table_batch_report": _strip_internal_result_keys(report),
+            }
+            return AdapterSyncResult(status="succeeded", result_json=result, completed_at=review.get("ended_at"))
+        if status == "cancelled":
+            return AdapterSyncResult(status="cancelled", completed_at=review.get("ended_at") or utc_now_iso())
+        if status == "blocked":
+            return AdapterSyncResult(
+                status="failed",
+                error_json=_public_internal_blocked(str(review.get("overall_summary") or review.get("error_text") or "internal review blocked")),
+                completed_at=review.get("ended_at") or utc_now_iso(),
+            )
+        return AdapterSyncResult(
+            status="failed",
+            error_json=_public_internal_error(str(review.get("error_text") or "internal review failed")),
+            completed_at=review.get("ended_at") or utc_now_iso(),
+        )
+
+
 _ADAPTERS: dict[str, ExternalSkillAdapter] = {
     GeneralJsonSkillAdapter.adapter_kind: GeneralJsonSkillAdapter(),
     GeneralFileSkillAdapter.adapter_kind: GeneralFileSkillAdapter(),
     CaseReviewPdfAdapter.adapter_kind: CaseReviewPdfAdapter(),
+    ClinicalTableBatchAdapter.adapter_kind: ClinicalTableBatchAdapter(),
 }
 
 

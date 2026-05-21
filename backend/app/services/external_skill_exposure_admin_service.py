@@ -580,7 +580,7 @@ def _require_readiness_creatable(
         if isinstance(item, dict)
     }
     if (
-        adapter_kind == "case_review_pdf"
+        adapter_kind in {"case_review_pdf", "clinical_table_batch"}
         and blocker_codes
         and blocker_codes.issubset(SETUP_RESOLVABLE_BLOCKERS)
         and _normalize_string_list(runtime_options.get("kb_doc_ids"))
@@ -605,10 +605,11 @@ def _validated_runtime_options_for_adapter(
     skill_id: str,
     runtime_options: dict[str, Any],
 ) -> dict[str, Any]:
-    if adapter_kind != "case_review_pdf":
+    if adapter_kind not in {"case_review_pdf", "clinical_table_batch"}:
         return runtime_options
     return _validate_case_review_runtime_options(
         conn,
+        adapter_kind=adapter_kind,
         tenant_id=tenant_id,
         skill_id=skill_id,
         runtime_options=runtime_options,
@@ -618,15 +619,17 @@ def _validated_runtime_options_for_adapter(
 def _validate_case_review_runtime_options(
     conn: Any,
     *,
+    adapter_kind: str,
     tenant_id: str | None,
     skill_id: str,
     runtime_options: dict[str, Any],
 ) -> dict[str, Any]:
+    adapter_label = adapter_kind or "case_review_pdf"
     if not tenant_id:
         raise ExternalExposureAdminError(
             400,
             "TENANT_ID_REQUIRED",
-            "case_review_pdf exposures require a tenant facade user.",
+            f"{adapter_label} exposures require a tenant facade user.",
         )
     facade_user_id = facade_user_id_for_tenant(tenant_id)
     selected_skill_ids = _normalize_string_list(runtime_options.get("selected_skill_ids")) or [skill_id]
@@ -634,14 +637,14 @@ def _validate_case_review_runtime_options(
         raise ExternalExposureAdminError(
             400,
             "CASE_REVIEW_SKILL_PIN_INVALID",
-            "case_review_pdf selected_skill_ids must pin the exposed skill.",
+            f"{adapter_label} selected_skill_ids must pin the exposed skill.",
         )
     kb_doc_ids = _normalize_string_list(runtime_options.get("kb_doc_ids"))
     if not kb_doc_ids:
         raise ExternalExposureAdminError(
             400,
             "CASE_REVIEW_KB_ALLOWLIST_REQUIRED",
-            "case_review_pdf requires kb_doc_ids.",
+            f"{adapter_label} requires kb_doc_ids.",
         )
 
     try:
@@ -677,7 +680,7 @@ def _validate_case_review_runtime_options(
         raise ExternalExposureAdminError(
             400,
             "CASE_REVIEW_KB_DOC_NOT_READABLE",
-            "case_review_pdf kb_doc_ids must be readable by the tenant facade user.",
+            f"{adapter_label} kb_doc_ids must be readable by the tenant facade user.",
             details={"kb_doc_ids": missing_readable},
         )
 
@@ -687,7 +690,7 @@ def _validate_case_review_runtime_options(
         raise ExternalExposureAdminError(
             400,
             "CASE_REVIEW_KB_SCOPE_EMPTY",
-            "case_review_pdf kb_doc_ids must intersect readable reference bindings for the selected skill.",
+            f"{adapter_label} kb_doc_ids must intersect readable reference bindings for the selected skill.",
         )
 
     sanitized = dict(runtime_options)
@@ -822,6 +825,8 @@ def _validate_file_descriptors(exposure: dict[str, Any], files: list[Any]) -> li
         errors.append({"code": "FILES_NOT_ALLOWED", "message": "This exposure does not accept files."})
     if adapter_kind == "case_review_pdf" and len(files) != 1:
         errors.append({"code": "FILE_COUNT_INVALID", "message": "This exposure requires exactly one PDF file."})
+    if adapter_kind == "clinical_table_batch" and len(files) != 1:
+        errors.append({"code": "FILE_COUNT_INVALID", "message": "This exposure requires exactly one Excel/CSV file."})
     if adapter_kind == "general_file_skill" and not 1 <= len(files) <= 5:
         errors.append({"code": "FILE_COUNT_INVALID", "message": "This exposure requires 1-5 PDF files."})
     if max_files and len(files) > max_files:

@@ -7,6 +7,7 @@ from app.schemas.external_interface import EXTERNAL_INTERFACE_SCHEMA_VERSION, Ex
 
 
 CHART_QC_CLINICAL_CASE_PROFILE_ID = "chart_qc.clinical_case.single_pdf.v1"
+CLINICAL_TABLE_BATCH_PROFILE_ID = "clinical_table_batch.table_batch_report.v1"
 
 
 @dataclass(frozen=True)
@@ -99,22 +100,51 @@ CHART_QC_CLINICAL_CASE_PROFILE = ExternalInterfaceProfile(
     setup_requirements=("kb_doc_ids",),
 )
 
+CLINICAL_TABLE_BATCH_PROFILE = ExternalInterfaceProfile(
+    profile_id=CLINICAL_TABLE_BATCH_PROFILE_ID,
+    label="Clinical Table Batch API",
+    adapter_kind="clinical_table_batch",
+    interface_payload={
+        "schema_version": EXTERNAL_INTERFACE_SCHEMA_VERSION,
+        "accepts_text": False,
+        "accepts_files": True,
+        "files_required": True,
+        "file_count": {"min": 1, "max": 1},
+        "file_policy": {
+            "allowed_content_types": [
+                "text/csv",
+                "application/csv",
+                "application/vnd.ms-excel",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            ],
+            "max_file_size_bytes": 50 * 1024 * 1024,
+        },
+        "domain_shape": "case_review",
+        "runtime_file_purpose": "prescription_table",
+        "result_shape": "table_batch_report",
+        "caller_supplied_fields": [
+            "input.case_name",
+            "input.patient_id_masked",
+            "input.patient_context",
+            "files",
+        ],
+        "admin_fixed_fields": ["skill_id", "skill_version_id", "selected_skill_ids", "kb_doc_ids"],
+    },
+    setup_requirements=("kb_doc_ids",),
+)
+
 
 ENABLED_EXTERNAL_INTERFACE_PROFILES: tuple[ExternalInterfaceProfile, ...] = (
     GENERAL_TEXT_JSON_PROFILE,
     GENERAL_FILE_PDF_PROFILE,
     CHART_QC_CLINICAL_CASE_PROFILE,
+    CLINICAL_TABLE_BATCH_PROFILE,
 )
 
 _FUTURE_PROFILES_NOT_YET_ENABLED: tuple[dict[str, str | None], ...] = (
     {
         "profile_id": "medication_analysis.clinical_case.single_pdf.v1",
         "todo": "DB audit, projection review, and KB setup validation",
-        "blocking_pr": None,
-    },
-    {
-        "profile_id": "clinical_table_batch.table_batch_report.v1",
-        "todo": "table-batch external adapter and CSV/XLSX request validation",
         "blocking_pr": None,
     },
 )
@@ -140,6 +170,8 @@ def match_external_interface_profile(row: dict[str, Any]) -> ExternalInterfacePr
         and execution_profile == "medical_strict"
     ):
         return CHART_QC_CLINICAL_CASE_PROFILE
+    if runtime_adapter == "clinical_table_batch" and execution_profile == "medical_strict":
+        return CLINICAL_TABLE_BATCH_PROFILE
     return None
 
 
