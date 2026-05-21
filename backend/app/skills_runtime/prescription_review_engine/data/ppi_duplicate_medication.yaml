@@ -44,5 +44,5 @@ rules:
         - ppi_guideline_general
     recommendation:
       action: remove_duplicate_acid_suppression
-      text: Keep one clinically justified acid-suppressive agent unless a documented specialist rationale explains temporary combination therapy.
+      text: 除非有明确专科理由支持短期联合抑酸治疗，否则建议保留一种有临床依据的抑酸药物并避免重复用药。
     source_text: Duplicate acid-suppression rule for PPI and P-CAB prescription review.

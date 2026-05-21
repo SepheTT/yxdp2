@@ -43,5 +43,5 @@ rules:
         - ppi_guideline_special_population
     recommendation:
       action: verify_agent_choice
-      text: Verify whether the selected PPI and route are appropriate for age, liver or renal dysfunction, pregnancy/lactation, and other special-population constraints.
+      text: 请结合年龄、肝肾功能、妊娠哺乳等特殊人群因素，复核所选 PPI 品种、给药途径、剂量和监测要求是否合适。
     source_text: PPI drug-selection rule for special-population and organ-function review.

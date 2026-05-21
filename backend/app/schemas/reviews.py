@@ -232,6 +232,7 @@ class AggregatedFindingItem(BaseModel):
     confidence_score: Optional[float] = None
     blocked: bool = False
     trigger_conditions: Optional[Union[Dict[str, Any], List[Union[str, Dict[str, Any]]]]] = None
+    payload: dict[str, Any] = Field(default_factory=dict)
     evidence: list[dict] = Field(default_factory=list)
     case_evidence: list[str] = Field(default_factory=list)
     kb_evidence: list[str] = Field(default_factory=list)

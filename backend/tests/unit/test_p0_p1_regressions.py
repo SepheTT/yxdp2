@@ -506,6 +506,73 @@ class P0P1RegressionTests(unittest.TestCase):
         self.assertEqual(kb_item.get("source_id"), "doc-kb-1")
         self.assertEqual(kb_item.get("source_chunk_id"), "kb-1")
 
+    def test_bind_evidence_accepts_json_table_cell_source_ids(self) -> None:
+        from app.tools.bind_evidence import bind_evidence
+
+        finding = {
+            "finding_id": "f_ppi_json_cell",
+            "finding_type": "issue",
+            "target_medication": "艾司奥美拉唑",
+        }
+        bound = bind_evidence(
+            finding,
+            [
+                {
+                    "source_kind": "table_cell",
+                    "_evidence_source": "table_cell",
+                    "source_scope": "case",
+                    "source_id": "job-1:record-1:drug-1:medications.dose",
+                    "quote_text": "20mg",
+                    "provenance": {
+                        "row_idx": 1,
+                        "sheet_name": "JSON",
+                        "col_letter": "medications.dose",
+                        "raw_value": "20mg",
+                        "evidence_subtype": "json_primary",
+                    },
+                },
+                {
+                    "_evidence_source": "kb",
+                    "source_kind": "kb",
+                    "doc_id": "doc-kb-ppi",
+                    "doc_title": "艾司奥美拉唑说明书",
+                    "text": "艾司奥美拉唑反流性食管炎治疗剂量为40mg每日1次。",
+                },
+            ],
+        )
+
+        case_item = next((item for item in bound if item.get("source_kind") == "table_cell"), None)
+        self.assertIsNotNone(case_item)
+        assert case_item is not None
+        self.assertEqual(case_item["source_scope"], "case")
+        self.assertEqual(case_item["quote_text"], "20mg")
+
+    def test_bind_evidence_rejects_malformed_table_cell_source_ids(self) -> None:
+        from app.tools.bind_evidence import bind_evidence
+
+        finding = {
+            "finding_id": "f_bad_cell",
+            "finding_type": "issue",
+            "target_medication": "艾司奥美拉唑",
+        }
+
+        for source_id in ("a:b", "::a:b"):
+            with self.subTest(source_id=source_id):
+                bound = bind_evidence(
+                    finding,
+                    [
+                        {
+                            "source_kind": "table_cell",
+                            "_evidence_source": "table_cell",
+                            "source_scope": "case",
+                            "source_id": source_id,
+                            "quote_text": "20mg",
+                            "provenance": {"row_idx": 1, "sheet_name": "JSON", "col_letter": "dose"},
+                        }
+                    ],
+                )
+                self.assertFalse(any(item.get("source_kind") == "table_cell" for item in bound))
+
     @patch("app.graph.nodes.generate_report.llm_generate_report")
     def test_overall_risk_clamped_by_findings_max(self, mock_llm_generate_report) -> None:
         from app.graph.nodes.generate_report import generate_report

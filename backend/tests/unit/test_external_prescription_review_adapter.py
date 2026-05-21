@@ -319,6 +319,18 @@ class ClinicalPrescriptionReviewAdapterTests(unittest.TestCase):
 
 
 class PrescriptionRecordFindingsProjectionTests(unittest.TestCase):
+    def test_ppi_projection_recommendations_match_builtin_yaml(self):
+        from app.external.record_findings_projection import _DIMENSION_LABELS, _PPI_RULE_RECOMMENDATIONS_ZH
+        from app.skills_runtime.prescription_review_engine.engine import load_builtin_ppi_rules
+
+        builtin_rules = load_builtin_ppi_rules()
+        self.assertEqual(set(_PPI_RULE_RECOMMENDATIONS_ZH), set(builtin_rules))
+        for rule_id, projected_text in _PPI_RULE_RECOMMENDATIONS_ZH.items():
+            with self.subTest(rule_id=rule_id):
+                builtin_rule = builtin_rules[rule_id]
+                self.assertEqual(projected_text, builtin_rule["recommendation"]["text"])
+                self.assertIn(builtin_rule["dimension"], _DIMENSION_LABELS)
+
     def test_validate_prescription_review_input_rejects_invalid_record_shapes(self):
         from app.external.record_findings_projection import validate_prescription_review_input
 
@@ -353,12 +365,40 @@ class PrescriptionRecordFindingsProjectionTests(unittest.TestCase):
         self.assertEqual(findings[0]["evidence"][0]["structured_asset_ref"]["asset_id"], "omeprazole_oral_esophagitis_adult")
         self.assertEqual(findings[0]["evidence"][0]["quote_hash"], "sha256:abc")
         self.assertNotIn("quote_hash", findings[0]["evidence"][1])
+        self.assertIn("说明书蒸馏", findings[0]["recommendation"])
+        self.assertNotIn("PPI 表格批量规则筛查参考依据", json.dumps(findings[0]["evidence"], ensure_ascii=False))
         self.assertEqual(findings[1]["error_code"], "EVIDENCE_BLOCKED")
         self.assertEqual(findings[1]["evidence"], [])
         serialized = json.dumps(result, ensure_ascii=False)
         self.assertNotIn("review-run-1", serialized)
         self.assertNotIn("kb-chunk-internal", serialized)
         self.assertNotIn("storage_key", serialized)
+
+    def test_projection_renames_seed_ppi_reference_evidence_for_single_review(self):
+        from app.external.record_findings_projection import project_prescription_review_to_record_findings
+
+        analysis = _analysis_result_fixture()
+        analysis["findings"] = [analysis["findings"][0]]
+        analysis["findings"][0]["evidence"] = [
+            {
+                "source_kind": "kb",
+                "doc_id": "seed-ppi-prescription-review-reference-kb",
+                "doc_title": "PPI 表格批量规则筛查参考依据",
+                "source_chunk_id": "seed-ppi-prescription-review-reference-kb::chunk-1",
+                "quote_text": "PPI 表格批量规则筛查参考依据。",
+            }
+        ]
+
+        result = project_prescription_review_to_record_findings(
+            analysis,
+            _ppi_input(),
+            {"external_run_id": "11111111-1111-1111-1111-111111111111", "completed_at": "done"},
+        )
+
+        evidence = result["records"][0]["findings"][0]["evidence"]
+        self.assertEqual(evidence[0]["doc_title"], "PPI 规则筛查参考依据")
+        self.assertIn("PPI 规则筛查参考依据", evidence[0]["quote_text"])
+        self.assertNotIn("PPI 表格批量规则筛查参考依据", json.dumps(result, ensure_ascii=False))
 
     def test_projection_keeps_zero_finding_record_completed(self):
         from app.external.record_findings_projection import project_prescription_review_to_record_findings
@@ -378,7 +418,80 @@ class PrescriptionRecordFindingsProjectionTests(unittest.TestCase):
         self.assertEqual(result["finding_count"], 0)
         self.assertEqual(result["completed_count"], 1)
         self.assertEqual(result["records"][0]["status"], "completed")
-        self.assertEqual(result["records"][0]["findings"], [])
+
+    def test_ppi_single_json_dose_hit_projects_explainable_payload(self):
+        from app.external.record_findings_projection import project_prescription_review_to_record_findings
+        from app.graph.nodes.aggregate_findings import aggregate_findings
+        from app.skills_runtime.prescription_review_engine.engine import run_ppi_rule_engine
+        from app.skills_runtime.prescription_review_engine.facts import build_table_patient_facts
+        from app.skills_runtime.prescription_review_engine.json_parser import parse_prescription_json_payload
+        from app.tools.bind_evidence import bind_evidence
+
+        request_input = _ppi_input(
+            records=[
+                {
+                    "record_id": "rec-dose",
+                    "row_index": 79,
+                    "prescription_no": "20092",
+                    "patient": {"id": "patient-dose", "gender": "女", "age": 55},
+                    "diagnosis": ["慢性胃炎", "反流性食管炎"],
+                    "drugs": [
+                        {
+                            "drug_id": "drug-dose",
+                            "drug_name": "艾司奥美拉唑镁肠溶片",
+                            "spec": "20mg*28",
+                            "dose": "20",
+                            "dose_unit": "mg",
+                            "frequency": "qd",
+                            "route": "口服",
+                            "days": 28,
+                        }
+                    ],
+                }
+            ]
+        )
+        sheet = parse_prescription_json_payload(request_input)
+        patients, _ = build_table_patient_facts(sheet)
+        findings, _ = run_ppi_rule_engine({"table_patient_facts": patients})
+        self.assertEqual(len(findings), 1)
+        for finding in findings:
+            finding["evidence"] = bind_evidence(finding, finding["_evidence_candidates"])
+
+        aggregated_state = aggregate_findings({
+            "findings": findings,
+            "runtime_options": {"cross_bucket_dedup": False},
+            "warnings": [],
+        })
+        aggregated = aggregated_state["aggregated_findings"]
+        self.assertEqual(aggregated[0]["finding_type"], "issue")
+        self.assertIn("expected_vs_actual", aggregated[0]["payload"])
+
+        result = project_prescription_review_to_record_findings(
+            {
+                "findings": aggregated,
+                "table_batch_report": {
+                    "schema_version": "v2",
+                    "patients": [{"patient_id": "rec-dose", "patient_meta": {"patient_external_id": "patient-dose"}}],
+                },
+            },
+            request_input,
+            {"external_run_id": "task-dose", "completed_at": "done"},
+        )
+
+        finding = result["records"][0]["findings"][0]
+        self.assertEqual(finding["finding_status"], "issue")
+        self.assertEqual(finding["dimension"], "用法用量")
+        self.assertEqual(finding["title"], "PPI 用法用量需复核")
+        self.assertEqual(finding["summary"], "PPI 用法用量需复核")
+        self.assertEqual(finding["actual"]["dose"], "20mg")
+        self.assertEqual(finding["expected"]["single_dose"], "40mg")
+        self.assertGreaterEqual(len(finding["violations"]), 2)
+        self.assertIn("单次剂量20mg超出期望40mg", finding["trigger_reason"])
+        self.assertNotIn("PPI route", finding["trigger_reason"])
+        self.assertIn("说明书蒸馏", finding["recommendation"])
+        serialized_evidence = json.dumps(finding["evidence"], ensure_ascii=False)
+        self.assertIn("table_cell", serialized_evidence)
+        self.assertNotIn("PPI 表格批量规则筛查参考依据", serialized_evidence)
 
     def test_output_schema_metadata_is_record_findings_only_for_new_adapter(self):
         from app.external.projection import external_output_schema_for_result_shape
@@ -390,6 +503,28 @@ class PrescriptionRecordFindingsProjectionTests(unittest.TestCase):
         self.assertEqual(record_schema["result_schema_version"], "record_findings_v1")
         self.assertEqual(case_schema["result_shape"], "case_review_report")
         self.assertEqual(case_schema["result_schema_version"], "case_review_report/v1")
+
+    def test_case_review_external_projection_does_not_leak_payload(self):
+        from app.external.adapters import _project_external_findings
+
+        result = _project_external_findings(
+            [
+                {
+                    "rule_id": "chart_qc_rule",
+                    "finding_type": "issue",
+                    "risk_level": "medium",
+                    "conclusion_text": "需复核",
+                    "payload": {"secret": "should-not-leak"},
+                    "evidence": [{"doc_title": "病历", "quote_text": "证据", "kb_chunk_id": "internal"}],
+                }
+            ]
+        )
+
+        serialized = json.dumps(result, ensure_ascii=False)
+        self.assertNotIn("payload", serialized)
+        self.assertNotIn("should-not-leak", serialized)
+        self.assertNotIn("kb_chunk_id", serialized)
+        self.assertEqual(result[0]["evidence"][0]["doc_title"], "病历")
 
 
 class ExternalPrescriptionReviewHelperTests(unittest.TestCase):
@@ -562,7 +697,9 @@ def _analysis_result_fixture() -> dict:
                         "expected": {"dose": "20mg", "duration": "14-28天"},
                         "reason": "疗程超界",
                     },
-                    "recommendation": {"text": "请药师复核疗程。"},
+                    "recommendation": {
+                        "text": "Verify route, single dose, frequency, daily dose, treatment duration, and injectable administration constraints against label-derived regimens before judging PPI dose rationality."
+                    },
                 },
                 "evidence": [
                     {
@@ -584,6 +721,13 @@ def _analysis_result_fixture() -> dict:
                         "doc_id": "ppi-guideline-doc",
                         "doc_title": "PPI 指南",
                         "quote_text": "普通 KB 证据无 quote_hash。",
+                    },
+                    {
+                        "source_kind": "kb",
+                        "doc_id": "seed-ppi-prescription-review-reference-kb",
+                        "doc_title": "PPI 表格批量规则筛查参考依据",
+                        "source_chunk_id": "seed-ppi-prescription-review-reference-kb::chunk-1",
+                        "quote_text": "PPI 表格批量规则筛查参考依据。",
                     },
                 ],
             },

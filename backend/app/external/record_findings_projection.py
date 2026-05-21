@@ -6,6 +6,9 @@ from typing import Any
 
 RECORD_FINDINGS_SCHEMA_VERSION = "record_findings_v1"
 CLINICAL_PRESCRIPTION_REVIEW_ADAPTER_KIND = "clinical_prescription_review"
+_SEED_PPI_REFERENCE_DOC_ID = "seed-ppi-prescription-review-reference-kb"
+_SEED_PPI_REFERENCE_TITLE = "PPI 表格批量规则筛查参考依据"
+_SEED_PPI_REFERENCE_PUBLIC_TITLE = "PPI 规则筛查参考依据"
 
 INTERNAL_RESULT_DENYLIST = frozenset(
     {
@@ -35,7 +38,31 @@ _DIMENSION_LABELS = {
     "duplicate": "重复用药",
     "dose": "用法用量",
     "dosage": "用法用量",
+    "dose_route_frequency": "用法用量",
     "ddi": "相互作用",
+}
+
+# Package-backed PPI runs may still carry English recommendation text in frozen
+# compiled bundles. Keep this map in sync with the built-in YAML fallback until
+# the package is recompiled and republished with Chinese recommendation text.
+_PPI_RULE_RECOMMENDATIONS_ZH = {
+    "ppi_omeprazole_clopidogrel_ddi_v1": "如需在氯吡格雷治疗期间进行胃保护，请优先评估换用 CYP2C19 抑制作用较弱的 PPI，并记录联合用药理由。",
+    "ppi_high_risk_ddi_watchlist_v1": "请结合相互作用严重度、发生机制和患者用药目的，复核是否需要调整给药时间、加强监测、替代治疗或更换药物。",
+    "ppi_dose_route_frequency_required_v1": "请结合说明书蒸馏的给药方案，复核给药途径、单次剂量、频次、日剂量、疗程及注射给药约束后，再判断 PPI 用法用量是否合理。",
+    "ppi_selection_special_population_v1": "请结合年龄、肝肾功能、妊娠哺乳等特殊人群因素，复核所选 PPI 品种、给药途径、剂量和监测要求是否合适。",
+    "ppi_duplicate_ppi_or_pcab_v1": "除非有明确专科理由支持短期联合抑酸治疗，否则建议保留一种有临床依据的抑酸药物并避免重复用药。",
+    "ppi_indication_required_v1": "请确认是否存在 GERD、消化性溃疡、Hp 根除、上消化道出血、应激性溃疡预防或其他指南支持的 PPI 适应证。",
+    "ppi_hp_eradication_regimen_incomplete_v1": "当适应证为 Hp 根除时，请核对医嘱是否包含抑酸药、铋剂和两种合适抗菌药；如方案不完整，应记录原因或补齐医嘱。",
+}
+
+_PPI_RULE_TITLES_ZH = {
+    "ppi_omeprazole_clopidogrel_ddi_v1": "PPI 与氯吡格雷相互作用需复核",
+    "ppi_high_risk_ddi_watchlist_v1": "PPI 相关相互作用需复核",
+    "ppi_dose_route_frequency_required_v1": "PPI 用法用量需复核",
+    "ppi_selection_special_population_v1": "PPI 特殊人群用药需复核",
+    "ppi_duplicate_ppi_or_pcab_v1": "重复抑酸用药需复核",
+    "ppi_indication_required_v1": "PPI 适应证需复核",
+    "ppi_hp_eradication_regimen_incomplete_v1": "Hp 根除方案完整性需核对",
 }
 
 
@@ -229,12 +256,18 @@ def _findings_by_record(
 
 def _dimension_label(finding: dict[str, Any]) -> str:
     payload = _as_dict(finding.get("payload") or finding.get("payload_json"))
-    raw = _text(
-        finding.get("dimension")
-        or finding.get("rule_group")
-        or finding.get("finding_type")
-        or payload.get("rule_dimension")
-    )
+    generic_finding_types = {"issue", "ok", "needs_plan", "insufficient", "insufficient_info"}
+    for candidate in (
+        payload.get("rule_dimension"),
+        finding.get("dimension"),
+        finding.get("rule_group"),
+        finding.get("finding_type"),
+    ):
+        raw = _text(candidate)
+        if not raw or raw in generic_finding_types:
+            continue
+        return _DIMENSION_LABELS.get(raw, raw)
+    raw = _text(finding.get("finding_type"))
     return _DIMENSION_LABELS.get(raw, raw)
 
 
@@ -248,7 +281,9 @@ def _finding_status(finding: dict[str, Any]) -> str:
     return "issue"
 
 
-def _recommendation_text(value: Any) -> Any:
+def _recommendation_text(value: Any, *, rule_id: str = "") -> Any:
+    if rule_id in _PPI_RULE_RECOMMENDATIONS_ZH:
+        return _PPI_RULE_RECOMMENDATIONS_ZH[rule_id]
     if isinstance(value, dict):
         for key in ("text", "action", "management", "recommendation", "summary"):
             text = _text(value.get(key))
@@ -266,8 +301,16 @@ def _expected_vs_actual(finding: dict[str, Any]) -> dict[str, Any]:
     return _safe_strip(data)
 
 
-def _trigger_reason(finding: dict[str, Any], expected_vs_actual: dict[str, Any]) -> str:
+def _trigger_reason(finding: dict[str, Any], expected_vs_actual: dict[str, Any], *, rule_id: str = "") -> str:
     payload = _as_dict(finding.get("payload") or finding.get("payload_json"))
+    if rule_id in _PPI_RULE_RECOMMENDATIONS_ZH:
+        return (
+            _text(expected_vs_actual.get("reason"))
+            or _text(payload.get("trigger_explanation"))
+            or _text(finding.get("trigger_description"))
+            or _text(finding.get("conclusion_text"))
+            or rule_id
+        )
     return (
         _text(payload.get("trigger_explanation"))
         or _text(finding.get("trigger_description"))
@@ -277,11 +320,39 @@ def _trigger_reason(finding: dict[str, Any], expected_vs_actual: dict[str, Any])
     )
 
 
+def _title_text(finding: dict[str, Any], *, rule_id: str, payload: dict[str, Any]) -> str:
+    title = _text(payload.get("title") or finding.get("title") or finding.get("rule_id") or finding.get("finding_type"))
+    if rule_id in _PPI_RULE_TITLES_ZH and (not title or title == rule_id or title.startswith("rule_id=")):
+        return _PPI_RULE_TITLES_ZH[rule_id]
+    return title
+
+
+def _summary_text(finding: dict[str, Any], *, title: str, payload: dict[str, Any]) -> str:
+    summary = _text(finding.get("conclusion_text") or payload.get("summary") or title)
+    if title and summary.startswith("rule_id="):
+        return title
+    return summary
+
+
 def _evidence_source_type(item: dict[str, Any]) -> str:
     kind = _text(item.get("source_kind") or item.get("evidence_kind") or item.get("_evidence_source")).lower()
     if kind == "table_cell":
         return "table_cell"
     return "kb"
+
+
+def _is_seed_ppi_reference_evidence(item: dict[str, Any]) -> bool:
+    identifiers = {
+        _text(item.get("doc_id") or item.get("kb_doc_id") or item.get("document_id")),
+        _text(item.get("source_id")),
+    }
+    chunk_id = _text(item.get("source_chunk_id") or item.get("chunk_id"))
+    title = _text(item.get("doc_title") or item.get("title"))
+    return (
+        _SEED_PPI_REFERENCE_DOC_ID in identifiers
+        or chunk_id.startswith(_SEED_PPI_REFERENCE_DOC_ID)
+        or title == _SEED_PPI_REFERENCE_TITLE
+    )
 
 
 def _project_evidence(items: Any) -> list[dict[str, Any]]:
@@ -290,24 +361,37 @@ def _project_evidence(items: Any) -> list[dict[str, Any]]:
         raw_items = _as_list(items.get("kb_chunk_evidences")) + _as_list(items.get("table_cell_evidences"))
     else:
         raw_items = _as_list(items)
+    has_structured_asset_evidence = any(
+        isinstance(raw_item, dict) and isinstance(raw_item.get("structured_asset_ref"), dict)
+        for raw_item in raw_items
+    )
     for raw_item in raw_items:
         if not isinstance(raw_item, dict):
+            continue
+        is_seed_ppi_reference = _is_seed_ppi_reference_evidence(raw_item)
+        if has_structured_asset_evidence and is_seed_ppi_reference:
             continue
         structured_asset_ref = raw_item.get("structured_asset_ref")
         structured_asset_ref = structured_asset_ref if isinstance(structured_asset_ref, dict) else None
         quote_hash = raw_item.get("quote_hash")
         if quote_hash is None and structured_asset_ref:
             quote_hash = structured_asset_ref.get("quote_hash")
+        doc_title = raw_item.get("doc_title") or raw_item.get("title")
+        quote_text = raw_item.get("quote_text") or raw_item.get("quote")
+        if is_seed_ppi_reference:
+            doc_title = _SEED_PPI_REFERENCE_PUBLIC_TITLE
+            if isinstance(quote_text, str):
+                quote_text = quote_text.replace(_SEED_PPI_REFERENCE_TITLE, _SEED_PPI_REFERENCE_PUBLIC_TITLE)
         item = {
             "source_type": _evidence_source_type(raw_item),
             "doc_id": raw_item.get("doc_id") or raw_item.get("kb_doc_id") or raw_item.get("document_id"),
-            "doc_title": raw_item.get("doc_title") or raw_item.get("title"),
+            "doc_title": doc_title,
             "doc_version": raw_item.get("doc_version"),
             "source_chunk_id": raw_item.get("source_chunk_id") or raw_item.get("chunk_id"),
             "page_no": raw_item.get("page_no"),
             "paragraph_id": raw_item.get("paragraph_id"),
             "section": raw_item.get("section") or raw_item.get("section_title"),
-            "quote_text": raw_item.get("quote_text") or raw_item.get("quote"),
+            "quote_text": quote_text,
             "quote_hash": quote_hash,
             "structured_asset_ref": structured_asset_ref,
             "retrieval_score": raw_item.get("retrieval_score"),
@@ -327,20 +411,21 @@ def _project_finding(finding: dict[str, Any], index: int) -> dict[str, Any]:
     evidence = [] if status == "blocked" else _project_evidence(finding.get("evidence") or payload.get("evidence"))
     error_code = "EVIDENCE_BLOCKED" if status == "blocked" else None
     error_message = "该问题缺少必要证据锚点，已按证据约束阻断。" if status == "blocked" else None
-    title = _text(payload.get("title") or finding.get("title") or finding.get("rule_id") or finding.get("finding_type"))
+    rule_id = _text(finding.get("rule_id") or finding.get("rule_ref") or finding.get("source_rule_ref")) or None
+    title = _title_text(finding, rule_id=rule_id or "", payload=payload)
     return {
         "finding_id": _finding_public_id(finding, index),
         "finding_status": status,
         "dimension": _dimension_label(finding),
-        "rule_id": _text(finding.get("rule_id") or finding.get("rule_ref") or finding.get("source_rule_ref")) or None,
+        "rule_id": rule_id,
         "severity": _text(finding.get("severity") or finding.get("risk_level")) or None,
         "title": title or None,
-        "summary": _text(finding.get("conclusion_text") or payload.get("summary") or title) or None,
-        "trigger_reason": _trigger_reason(finding, expected_vs_actual),
+        "summary": _summary_text(finding, title=title, payload=payload) or None,
+        "trigger_reason": _trigger_reason(finding, expected_vs_actual, rule_id=rule_id or ""),
         "actual": _safe_strip(expected_vs_actual.get("actual") or {}),
         "expected": _safe_strip(expected_vs_actual.get("expected") or {}),
         "violations": _safe_strip(expected_vs_actual.get("violations") or []),
-        "recommendation": _recommendation_text(payload.get("recommendation") or finding.get("recommendation")),
+        "recommendation": _recommendation_text(payload.get("recommendation") or finding.get("recommendation"), rule_id=rule_id or ""),
         "evidence": evidence,
         "error_code": error_code,
         "error_message": error_message,

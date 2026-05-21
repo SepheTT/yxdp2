@@ -44,5 +44,5 @@ rules:
         - ppi_hp_eradication_regimen
     recommendation:
       action: verify_hp_eradication_regimen_completeness
-      text: When Hp eradication is the stated indication, verify that the uploaded orders contain acid suppression plus bismuth and two appropriate antibiotics, or document why the order set is incomplete.
+      text: 当适应证为 Hp 根除时，请核对医嘱是否包含抑酸药、铋剂和两种合适抗菌药；如方案不完整，应记录原因或补齐医嘱。
     source_text: KB-distilled Hp eradication regimen completeness screening rule.

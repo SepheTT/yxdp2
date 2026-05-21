@@ -120,7 +120,7 @@ def _is_table_cell_candidate(item: dict) -> bool:
 
 def _normalise_table_cell_candidate(item: dict, index: int) -> dict | None:
     source_id = str(item.get("source_id") or item.get("cell_source_id") or "").strip()
-    if len(source_id.split(":")) != 3:
+    if len([part for part in source_id.split(":") if part]) < 3:
         return None
     provenance = item.get("provenance")
     if not isinstance(provenance, dict):

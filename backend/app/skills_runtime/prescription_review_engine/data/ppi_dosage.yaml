@@ -76,5 +76,5 @@ rules:
         - ppi_administration_constraint
     recommendation:
       action: complete_and_verify_prescription_regimen
-      text: Verify route, single dose, frequency, daily dose, treatment duration, and injectable administration constraints against label-derived regimens before judging PPI dose rationality.
+      text: 请结合说明书蒸馏的给药方案，复核给药途径、单次剂量、频次、日剂量、疗程及注射给药约束后，再判断 PPI 用法用量是否合理。
     source_text: KB-distilled PPI regimen table plus administration-constraint screening rule for table prescription review.

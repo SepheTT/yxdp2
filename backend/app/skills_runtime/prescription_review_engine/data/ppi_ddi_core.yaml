@@ -53,7 +53,7 @@ rules:
         - ppi_ddi_guideline
     recommendation:
       action: change_ppi_or_reassess_antiplatelet_plan
-      text: Prefer a PPI with lower CYP2C19 inhibition when gastroprotection is required with clopidogrel, and document the rationale.
+      text: 如需在氯吡格雷治疗期间进行胃保护，请优先评估换用 CYP2C19 抑制作用较弱的 PPI，并记录联合用药理由。
     source_text: KB-distilled PPI DDI rule for clopidogrel with omeprazole/esomeprazole alias coverage.
   - rule_id: ppi_high_risk_ddi_watchlist_v1
     rule_code: PPI-DDI-002
@@ -114,5 +114,5 @@ rules:
         - ppi_ddi_guideline
     recommendation:
       action: verify_interaction_management
-      text: Check clinical relevance, monitoring needs, and whether timing adjustment, alternative therapy, or drug replacement is required.
+      text: 请结合相互作用严重度、发生机制和患者用药目的，复核是否需要调整给药时间、加强监测、替代治疗或更换药物。
     source_text: KB-distilled PPI DDI watchlist for clinically meaningful interaction screening.

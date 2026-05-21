@@ -40,5 +40,5 @@ rules:
         - ppi_guideline_general
     recommendation:
       action: reassess_need
-      text: Confirm GERD, peptic ulcer, Hp eradication, upper GI bleeding, stress-ulcer prophylaxis, or another guideline-supported indication before continuing PPI.
+      text: 请确认是否存在 GERD、消化性溃疡、Hp 根除、上消化道出血、应激性溃疡预防或其他指南支持的 PPI 适应证。
     source_text: PPI indication review rule for diagnosis-linked prescription assessment.
