@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import type { ReactNode } from "react";
 import { useEffect, useMemo, useState } from "react";
-import { Building2, KeyRound, Loader2, RefreshCcw, Search, ShieldCheck, Wrench } from "lucide-react";
+import { Building2, KeyRound, Loader2, RefreshCcw, Search, ShieldCheck, Wrench, X } from "lucide-react";
 import { toast } from "sonner";
 import {
   createAdminExternalTenant,
@@ -96,21 +97,36 @@ function facadeState(tenant: AdminExternalTenantSummary): string {
   return tenant.facade_user_active ? "已启用" : "未启用";
 }
 
+function DetailMetric({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}): JSX.Element {
+  return (
+    <div className="rounded-md border border-border-faint bg-secondary/40 px-3 py-2">
+      <div className="text-badge text-muted-foreground">{label}</div>
+      <div className="mt-1 min-h-[22px] text-sm">{children}</div>
+    </div>
+  );
+}
+
 export default function ExternalTenantsPage(): JSX.Element {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const initialTenantId = searchParams.get("tenant_id") ?? "";
+  const tenantIdFromUrl = searchParams.get("tenant_id") ?? "";
   const [tenants, setTenants] = useState<AdminExternalTenantSummary[]>([]);
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState("__all__");
-  const [searchDraft, setSearchDraft] = useState(initialTenantId);
-  const [search, setSearch] = useState(initialTenantId);
-  const [selectedTenantId, setSelectedTenantId] = useState(initialTenantId);
+  const [searchDraft, setSearchDraft] = useState("");
+  const [search, setSearch] = useState("");
+  const [selectedTenantId, setSelectedTenantId] = useState(tenantIdFromUrl);
   const [detail, setDetail] = useState<AdminExternalTenantDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
-  const [newTenantId, setNewTenantId] = useState(initialTenantId);
+  const [newTenantId, setNewTenantId] = useState(tenantIdFromUrl);
   const [newTenantName, setNewTenantName] = useState("");
   const [newTenantDepartment, setNewTenantDepartment] = useState("external");
   const [newTenantActive, setNewTenantActive] = useState(true);
@@ -141,9 +157,6 @@ export default function ExternalTenantsPage(): JSX.Element {
         limit: 100,
       });
       setTenants(response.tenants ?? []);
-      if (!selectedTenantId && response.tenants?.[0]?.tenant_id) {
-        setSelectedTenant(response.tenants[0].tenant_id);
-      }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "加载租户失败");
     } finally {
@@ -171,6 +184,11 @@ export default function ExternalTenantsPage(): JSX.Element {
     void loadTenants();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status, search]);
+
+  useEffect(() => {
+    setSelectedTenantId(tenantIdFromUrl);
+    if (tenantIdFromUrl) setNewTenantId(tenantIdFromUrl);
+  }, [tenantIdFromUrl]);
 
   useEffect(() => {
     if (selectedTenantId) void loadDetail(selectedTenantId);
@@ -350,17 +368,17 @@ export default function ExternalTenantsPage(): JSX.Element {
             ) : tenants.length === 0 ? (
               <EmptyState title="暂无租户" description="创建租户后即可开放外部 API 并查看调用情况。" />
             ) : (
-              <Table>
+              <Table className="table-fixed">
                 <TableHeader>
                   <TableRow>
-                    <TableHead>租户</TableHead>
-                    <TableHead>状态</TableHead>
-                    <TableHead>facade 用户</TableHead>
-                    <TableHead>Key</TableHead>
-                    <TableHead>开放 API</TableHead>
-                    <TableHead>30 天调用</TableHead>
-                    <TableHead>最近调用</TableHead>
-                    <TableHead>最近错误</TableHead>
+                    <TableHead className="w-[18%] whitespace-nowrap">租户</TableHead>
+                    <TableHead className="w-[8%] whitespace-nowrap">状态</TableHead>
+                    <TableHead className="w-[22%] whitespace-nowrap">facade 用户</TableHead>
+                    <TableHead className="w-[16%] whitespace-nowrap">Key</TableHead>
+                    <TableHead className="w-[8%] whitespace-nowrap">开放 API</TableHead>
+                    <TableHead className="w-[8%] whitespace-nowrap">30天调用</TableHead>
+                    <TableHead className="w-[12%] whitespace-nowrap">最近调用</TableHead>
+                    <TableHead className="w-[8%] whitespace-nowrap">最近错误</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -370,22 +388,26 @@ export default function ExternalTenantsPage(): JSX.Element {
                       className={tenant.tenant_id === selectedTenantId ? "bg-muted/40" : "cursor-pointer"}
                       onClick={() => setSelectedTenant(tenant.tenant_id)}
                     >
-                      <TableCell>
-                        <div className="font-mono text-xs">{tenant.tenant_id}</div>
-                        <div className="text-xs text-muted-foreground">{tenant.tenant_name || "-"}</div>
+                      <TableCell className="overflow-hidden">
+                        <div className="truncate font-mono text-xs" title={tenant.tenant_id}>{tenant.tenant_id}</div>
+                        <div className="truncate text-xs text-muted-foreground" title={tenant.tenant_name || "-"}>{tenant.tenant_name || "-"}</div>
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="whitespace-nowrap">
                         <Badge variant={tenantBadgeVariant(tenant.status)}>{tenant.status}</Badge>
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="overflow-hidden">
                         <div className="text-xs">{facadeState(tenant)}</div>
-                        <div className="font-mono text-[11px] text-muted-foreground">{tenant.facade_user_id || "-"}</div>
+                        <div className="truncate font-mono text-[11px] text-muted-foreground" title={tenant.facade_user_id || "-"}>{tenant.facade_user_id || "-"}</div>
                       </TableCell>
-                      <TableCell className="font-mono text-xs">{tenant.active_key_prefix || "-"}</TableCell>
-                      <TableCell>{tenant.active_exposure_count ?? 0}</TableCell>
-                      <TableCell>{tenant.run_count_30d ?? 0}</TableCell>
-                      <TableCell className="text-xs">{shortDate(tenant.last_run_at)}</TableCell>
-                      <TableCell className="font-mono text-xs">{tenant.last_error_code || "-"}</TableCell>
+                      <TableCell className="overflow-hidden font-mono text-xs">
+                        <div className="truncate" title={tenant.active_key_prefix || "-"}>{tenant.active_key_prefix || "-"}</div>
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap">{tenant.active_exposure_count ?? 0}</TableCell>
+                      <TableCell className="whitespace-nowrap">{tenant.run_count_30d ?? 0}</TableCell>
+                      <TableCell className="text-xs whitespace-nowrap">{shortDate(tenant.last_run_at)}</TableCell>
+                      <TableCell className="overflow-hidden font-mono text-xs">
+                        <div className="truncate" title={tenant.last_error_code || "-"}>{tenant.last_error_code || "-"}</div>
+                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -403,6 +425,10 @@ export default function ExternalTenantsPage(): JSX.Element {
                     <Link href={`/external-apis?tenant_id=${encodeURIComponent(selectedTenant.tenant_id)}`}>
                       去开放 API
                     </Link>
+                  </Button>
+                  <Button variant="ghost" size="sm" onClick={() => setSelectedTenant("")}>
+                    <X className="size-4" />
+                    取消选择
                   </Button>
                   <Button
                     variant="outline"
@@ -424,6 +450,7 @@ export default function ExternalTenantsPage(): JSX.Element {
                 </div>
               ) : null
             }
+            contentClassName="px-4 py-4"
           >
             {!selectedTenantId ? (
               <EmptyState title="未选择租户" description="从上方列表选择一个租户。" />
@@ -432,32 +459,28 @@ export default function ExternalTenantsPage(): JSX.Element {
             ) : !detail ? (
               <EmptyState title="未找到租户" description="请刷新或重新选择租户。" />
             ) : (
-              <div className="space-y-6">
-                <div className="grid gap-3 lg:grid-cols-4">
-                  <div>
-                    <div className="text-badge text-muted-foreground">状态</div>
-                    <Badge className="mt-1" variant={tenantBadgeVariant(detail.tenant.status)}>{detail.tenant.status}</Badge>
-                  </div>
-                  <div>
-                    <div className="text-badge text-muted-foreground">facade 用户</div>
-                    <div className="mt-1 text-sm">{facadeState(detail.tenant)}</div>
-                  </div>
-                  <div>
-                    <div className="text-badge text-muted-foreground">active key</div>
-                    <div className="mt-1 font-mono text-xs">{detail.tenant.active_key_prefix || "-"}</div>
-                  </div>
-                  <div>
-                    <div className="text-badge text-muted-foreground">最近错误</div>
-                    <div className="mt-1 font-mono text-xs">{detail.tenant.last_error_code || "-"}</div>
-                  </div>
+              <div className="space-y-5">
+                <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+                  <DetailMetric label="状态">
+                    <Badge variant={tenantBadgeVariant(detail.tenant.status)}>{detail.tenant.status}</Badge>
+                  </DetailMetric>
+                  <DetailMetric label="facade 用户">
+                    <div>{facadeState(detail.tenant)}</div>
+                  </DetailMetric>
+                  <DetailMetric label="active key">
+                    <div className="font-mono text-xs whitespace-nowrap">{detail.tenant.active_key_prefix || "-"}</div>
+                  </DetailMetric>
+                  <DetailMetric label="最近错误">
+                    <div className="font-mono text-xs whitespace-nowrap">{detail.tenant.last_error_code || "-"}</div>
+                  </DetailMetric>
                 </div>
 
-                <div>
+                <div className="space-y-2">
                   <div className="mb-2 text-sm font-semibold">API key</div>
                   {detail.api_keys.length === 0 ? (
                     <EmptyState title="暂无 API key" description="可以通过轮换 key 生成第一把 key。" />
                   ) : (
-                    <Table>
+                    <Table className="min-w-[760px]">
                       <TableHeader>
                         <TableRow>
                           <TableHead>prefix</TableHead>
@@ -470,11 +493,11 @@ export default function ExternalTenantsPage(): JSX.Element {
                       <TableBody>
                         {detail.api_keys.map((key) => (
                           <TableRow key={key.api_key_id || key.key_prefix || "key"}>
-                            <TableCell className="font-mono text-xs">{key.key_prefix || "-"}</TableCell>
-                            <TableCell><Badge variant={key.status === "active" ? "success" : "outline"}>{key.status || "-"}</Badge></TableCell>
+                            <TableCell className="font-mono text-xs whitespace-nowrap">{key.key_prefix || "-"}</TableCell>
+                            <TableCell className="whitespace-nowrap"><Badge variant={key.status === "active" ? "success" : "outline"}>{key.status || "-"}</Badge></TableCell>
                             <TableCell className="text-xs">{key.display_name || "-"}</TableCell>
-                            <TableCell className="text-xs">{shortDate(key.created_at)}</TableCell>
-                            <TableCell className="text-xs">{shortDate(key.last_used_at)}</TableCell>
+                            <TableCell className="text-xs whitespace-nowrap">{shortDate(key.created_at)}</TableCell>
+                            <TableCell className="text-xs whitespace-nowrap">{shortDate(key.last_used_at)}</TableCell>
                           </TableRow>
                         ))}
                       </TableBody>
@@ -482,12 +505,12 @@ export default function ExternalTenantsPage(): JSX.Element {
                   )}
                 </div>
 
-                <div>
+                <div className="space-y-2">
                   <div className="mb-2 text-sm font-semibold">已开放 API</div>
                   {detail.exposures.length === 0 ? (
                     <EmptyState title="暂无开放 API" description="点击“去开放 API”为该租户开放技能。" />
                   ) : (
-                    <Table>
+                    <Table className="min-w-[900px]">
                       <TableHeader>
                         <TableRow>
                           <TableHead>external_skill_id</TableHead>
@@ -500,11 +523,11 @@ export default function ExternalTenantsPage(): JSX.Element {
                       <TableBody>
                         {detail.exposures.map((exposure) => (
                           <TableRow key={exposure.exposure_id}>
-                            <TableCell className="font-mono text-xs">{exposure.external_skill_id}</TableCell>
+                            <TableCell className="font-mono text-xs whitespace-nowrap">{exposure.external_skill_id}</TableCell>
                             <TableCell className="text-xs">{exposure.display_name}</TableCell>
                             <TableCell className="text-xs">{exposure.skill_name || exposure.skill_id}</TableCell>
-                            <TableCell className="font-mono text-xs">{exposure.adapter_kind}</TableCell>
-                            <TableCell><Badge variant={exposure.status === "active" ? "success" : "outline"}>{exposure.status}</Badge></TableCell>
+                            <TableCell className="font-mono text-xs whitespace-nowrap">{exposure.adapter_kind}</TableCell>
+                            <TableCell className="whitespace-nowrap"><Badge variant={exposure.status === "active" ? "success" : "outline"}>{exposure.status}</Badge></TableCell>
                           </TableRow>
                         ))}
                       </TableBody>
@@ -512,12 +535,12 @@ export default function ExternalTenantsPage(): JSX.Element {
                   )}
                 </div>
 
-                <div>
+                <div className="space-y-2">
                   <div className="mb-2 text-sm font-semibold">最近调用</div>
                   {detail.runs.length === 0 ? (
                     <EmptyState title="暂无调用记录" description="调用外部 API 后会显示最近运行。" />
                   ) : (
-                    <Table>
+                    <Table className="min-w-[920px]">
                       <TableHeader>
                         <TableRow>
                           <TableHead>run</TableHead>
@@ -532,11 +555,11 @@ export default function ExternalTenantsPage(): JSX.Element {
                           const errorCode = typeof run.error_json?.code === "string" ? run.error_json.code : "";
                           return (
                             <TableRow key={run.external_run_id}>
-                              <TableCell className="font-mono text-xs">{run.external_run_id}</TableCell>
-                              <TableCell className="font-mono text-xs">{run.external_skill_id || "-"}</TableCell>
-                              <TableCell><Badge variant={runBadgeVariant(run.status)}>{getStatusLabel(run.status)}</Badge></TableCell>
-                              <TableCell className="font-mono text-xs">{errorCode || "-"}</TableCell>
-                              <TableCell className="text-xs">{shortDate(run.created_at)}</TableCell>
+                              <TableCell className="font-mono text-xs whitespace-nowrap">{run.external_run_id}</TableCell>
+                              <TableCell className="font-mono text-xs whitespace-nowrap">{run.external_skill_id || "-"}</TableCell>
+                              <TableCell className="whitespace-nowrap"><Badge variant={runBadgeVariant(run.status)}>{getStatusLabel(run.status)}</Badge></TableCell>
+                              <TableCell className="font-mono text-xs whitespace-nowrap">{errorCode || "-"}</TableCell>
+                              <TableCell className="text-xs whitespace-nowrap">{shortDate(run.created_at)}</TableCell>
                             </TableRow>
                           );
                         })}
