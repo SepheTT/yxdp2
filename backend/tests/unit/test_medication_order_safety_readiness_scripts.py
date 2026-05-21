@@ -11,6 +11,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from scripts.measure_pharmacy_l1_v0_proxy import measure_patient_facts_rows, render_markdown  # noqa: E402
+from scripts.medication_order_safety_pilot_run_closure import build_closure_report, render_markdown as render_closure_markdown  # noqa: E402
 from scripts.medication_order_safety_pilot_smoke import run_scenarios  # noqa: E402
 
 
@@ -96,6 +97,27 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
             by_name["source_backed_issue"]["actual_status"]["order_core_fields_source_backed"],
             "issue",
         )
+
+    def test_pilot_run_closure_smoke_without_db(self) -> None:
+        report = build_closure_report(execute_db=False)
+
+        self.assertTrue(report["passed"], report)
+        self.assertFalse(report["execute_db"])
+        self.assertTrue(report["checks"]["product"])
+        self.assertTrue(report["checks"]["package"])
+        self.assertTrue(report["checks"]["runtime_smoke"])
+        self.assertTrue(report["checks"]["db_creation"])
+        self.assertTrue(report["product"]["checks"]["support_status_pilot"])
+        self.assertTrue(report["product"]["checks"]["dry_run_recommends_pharmacy_contract"])
+        self.assertTrue(report["package"]["checks"]["pharmacy_paths_rejected_without_contract"])
+        self.assertTrue(report["package"]["checks"]["pharmacy_paths_accepted_with_contract"])
+        self.assertTrue(report["package"]["checks"]["allowed_statuses_excludes_ok"])
+        self.assertTrue(report["runtime_smoke"]["smoke"]["passed"])
+
+        markdown = render_closure_markdown(report)
+        self.assertIn("Pilot Run Closure", markdown)
+        self.assertIn("DB creation executed: `False`", markdown)
+        self.assertNotIn("synthetic-drug-a", json.dumps(report, ensure_ascii=False))
 
 
 if __name__ == "__main__":
