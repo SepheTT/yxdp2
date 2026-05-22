@@ -58,6 +58,7 @@ from scripts.measure_pharmacy_l1_v0_proxy import (  # noqa: E402
 from scripts.medication_order_safety_preflight_context import (  # noqa: E402
     manual_renal_context,
     patient_facts_with_manual_weight,
+    resolve_manual_weight_kg,
     validated_manual_weight_kg,
 )
 
@@ -316,6 +317,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=None,
         help="Explicit pilot-preflight weight input. The numeric value is used only in-memory and omitted from artifacts.",
     )
+    parser.add_argument(
+        "--manual-context-json",
+        type=Path,
+        default=None,
+        help="Optional local sidecar JSON containing only manual_weight_kg. Values are used in-memory and omitted from artifacts.",
+    )
     parser.add_argument("--print-json", action="store_true", help="Also print the sanitized JSON report to stdout.")
     return parser.parse_args(argv)
 
@@ -326,7 +333,11 @@ def main(argv: list[str] | None = None) -> int:
     if not patient_facts:
         print("No valid patient_facts payloads were found in the provided JSON input.", file=sys.stderr)
         return 2
-    report = build_readiness_report(patient_facts, manual_weight_kg=args.manual_weight_kg)
+    manual_weight = resolve_manual_weight_kg(
+        manual_weight_kg=args.manual_weight_kg,
+        manual_context_json=args.manual_context_json,
+    )
+    report = build_readiness_report(patient_facts, manual_weight_kg=manual_weight)
     json_path, md_path = write_outputs(report, REPO_ROOT / args.output_prefix)
     if args.print_json:
         print(json.dumps(report, ensure_ascii=False, indent=2))

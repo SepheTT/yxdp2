@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import copy
+import json
+from pathlib import Path
 from typing import Any
 
 from scripts.measure_pharmacy_l1_v0_proxy import UNKNOWN_VALUES
+
+MANUAL_CONTEXT_ALLOWED_KEYS = {"manual_weight_kg"}
 
 
 def has_known_value(value: Any) -> bool:
@@ -34,6 +38,31 @@ def manual_renal_context(manual_weight_kg: float | int | str | None) -> dict[str
         "not_persisted": True,
         "does_not_change_extracted_patient_facts": True,
     }
+
+
+def load_manual_context_sidecar(path: Path | str | None) -> float | None:
+    if path is None:
+        return None
+    sidecar_path = Path(path)
+    value = json.loads(sidecar_path.read_text(encoding="utf-8"))
+    if not isinstance(value, dict):
+        raise ValueError("--manual-context-json must contain a JSON object")
+    extra_keys = sorted(str(key) for key in value if str(key) not in MANUAL_CONTEXT_ALLOWED_KEYS)
+    if extra_keys:
+        raise ValueError("--manual-context-json may only contain manual_weight_kg")
+    return validated_manual_weight_kg(value.get("manual_weight_kg"))
+
+
+def resolve_manual_weight_kg(
+    *,
+    manual_weight_kg: float | int | str | None = None,
+    manual_context_json: Path | str | None = None,
+) -> float | None:
+    cli_weight = validated_manual_weight_kg(manual_weight_kg)
+    sidecar_weight = load_manual_context_sidecar(manual_context_json)
+    if cli_weight is not None and sidecar_weight is not None:
+        raise ValueError("Use either --manual-weight-kg or --manual-context-json, not both")
+    return cli_weight if cli_weight is not None else sidecar_weight
 
 
 def patient_facts_with_manual_weight(patient_facts: dict[str, Any], manual_weight_kg: float | None) -> dict[str, Any]:

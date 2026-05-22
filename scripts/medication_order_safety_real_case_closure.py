@@ -36,6 +36,7 @@ from scripts.medication_order_safety_preflight_context import (  # noqa: E402
     has_known_value as _has_known_value,
     manual_renal_context as _manual_renal_context,
     patient_facts_with_manual_weight as _patient_facts_with_manual_weight,
+    resolve_manual_weight_kg as _resolve_manual_weight_kg,
     validated_manual_weight_kg as _validated_manual_weight_kg,
 )
 from scripts.measure_pharmacy_l1_v0_proxy import (  # noqa: E402
@@ -446,7 +447,10 @@ def build_closure_report_from_state(
     manual_weight = _validated_manual_weight_kg(manual_weight_kg)
     manual_context = _manual_renal_context(manual_weight)
     effective_patient_facts = _patient_facts_with_manual_weight(patient_facts, manual_weight)
-    readiness = build_readiness_report([effective_patient_facts] if effective_patient_facts else [])
+    readiness = build_readiness_report(
+        [effective_patient_facts] if effective_patient_facts else [],
+        manual_weight_kg=manual_weight,
+    )
     readiness["privacy_note"] = (
         "Local readiness report only; patient identifiers, input filenames, drug names, lab names, "
         "source excerpts, and original measurement/order values are intentionally omitted."
@@ -695,18 +699,28 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=None,
         help="Explicit pilot-preflight weight input. The numeric value is used only in-memory and omitted from artifacts.",
     )
+    parser.add_argument(
+        "--manual-context-json",
+        type=Path,
+        default=None,
+        help="Optional local sidecar JSON containing only manual_weight_kg. Values are used in-memory and omitted from artifacts.",
+    )
     parser.add_argument("--print-json", action="store_true", help="Also print the sanitized JSON report to stdout.")
     return parser.parse_args(argv)
 
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    manual_weight = _resolve_manual_weight_kg(
+        manual_weight_kg=args.manual_weight_kg,
+        manual_context_json=args.manual_context_json,
+    )
     report = run_pdf_closure(
         args.case_pdf.expanduser().resolve(strict=False),
         upload_filename=str(args.upload_filename or "medication-order-safety-real-case.pdf"),
         parse_strategy=str(args.parse_strategy or "legacy"),
         allow_external_llm=bool(args.allow_external_llm),
-        manual_weight_kg=args.manual_weight_kg,
+        manual_weight_kg=manual_weight,
     )
     json_path, md_path = write_outputs(report, REPO_ROOT / args.output_prefix)
     if args.print_json:

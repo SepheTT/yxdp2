@@ -5,6 +5,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -19,6 +20,11 @@ from scripts.medication_order_safety_real_case_closure import (  # noqa: E402
     render_markdown as render_real_case_closure_markdown,
     _source_availability_audit,
 )
+from scripts.medication_order_safety_batch_preflight import (  # noqa: E402
+    main as batch_preflight_main,
+    render_markdown as render_batch_preflight_markdown,
+)
+from scripts.medication_order_safety_preflight_context import resolve_manual_weight_kg  # noqa: E402
 from scripts.medication_order_safety_real_case_readiness import (  # noqa: E402
     ORDER_CP_ID,
     RENAL_CP_ID,
@@ -346,6 +352,49 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
                 self.assertNotIn(forbidden, json.dumps(report, ensure_ascii=False))
                 self.assertNotIn(forbidden, markdown)
 
+    def test_real_case_readiness_cli_accepts_manual_context_sidecar_without_leaking_value(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            input_path = tmp / "facts.json"
+            sidecar_path = tmp / "manual-context.json"
+            output_prefix = tmp / "readiness"
+            input_path.write_text(
+                json.dumps({"patient_facts": _patient_facts_missing_weight_fixture()}, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            sidecar_path.write_text(json.dumps({"manual_weight_kg": 105}), encoding="utf-8")
+
+            exit_code = real_case_readiness_main(
+                [
+                    "--patient-facts-json",
+                    str(input_path),
+                    "--manual-context-json",
+                    str(sidecar_path),
+                    "--output-prefix",
+                    str(output_prefix),
+                ]
+            )
+
+            self.assertEqual(exit_code, 0)
+            report = json.loads(output_prefix.with_suffix(".json").read_text(encoding="utf-8"))
+            markdown = output_prefix.with_suffix(".md").read_text(encoding="utf-8")
+            self.assertEqual(
+                report["checkpoint_status_counts"][RENAL_CP_ID],
+                {"ready_for_source_backed_renal_check": 1},
+            )
+            self.assertTrue(report["manual_renal_context"]["manual_weight_provided"])
+            for forbidden in ("105", "manual-context.json", "奥美拉唑", "阿司匹林", "肌酐", "\"quote\"", "raw text"):
+                self.assertNotIn(forbidden, json.dumps(report, ensure_ascii=False))
+                self.assertNotIn(forbidden, markdown)
+
+    def test_manual_context_sidecar_rejects_extra_fields(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            sidecar_path = Path(tmpdir) / "manual-context.json"
+            sidecar_path.write_text(json.dumps({"manual_weight_kg": 105, "patient_name": "测试患者"}), encoding="utf-8")
+
+            with self.assertRaises(ValueError):
+                resolve_manual_weight_kg(manual_context_json=sidecar_path)
+
     def test_manual_weight_validation_rejects_unusable_values(self) -> None:
         patient_facts = _patient_facts_missing_weight_fixture()
         for value in (0, -1, 1000):
@@ -439,6 +488,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         self.assertFalse(report["manual_renal_context"]["manual_weight_provided"])
         self.assertTrue(report["manual_renal_context"]["manual_weight_value_omitted"])
         self.assertFalse(report["manual_renal_context"]["applied_to_pilot_preflight_only"])
+        self.assertEqual(report["readiness"]["manual_renal_context"], report["manual_renal_context"])
         self.assertTrue(report["real_case_runtime_smoke"]["passed"], report["real_case_runtime_smoke"])
         self.assertEqual(
             report["real_case_runtime_smoke"]["actual_status"][ORDER_CP_ID],
@@ -514,6 +564,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         self.assertTrue(report["pilot_gate"]["order_subset_ready"])
         self.assertTrue(report["pilot_gate"]["manual_weight_provided"])
         self.assertTrue(report["manual_renal_context"]["manual_weight_provided"])
+        self.assertEqual(report["readiness"]["manual_renal_context"], report["manual_renal_context"])
         self.assertTrue(report["manual_renal_context"]["manual_weight_value_omitted"])
         self.assertTrue(report["manual_renal_context"]["applied_to_pilot_preflight_only"])
         self.assertEqual(report["pilot_gate"]["blocking_reasons"], [])
@@ -527,6 +578,137 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         for forbidden in ("105", "测试患者", "奥美拉唑", "阿司匹林", "肌酐", "体重未见", "raw text", "quote"):
             self.assertNotIn(forbidden, serialized)
             self.assertNotIn(forbidden, markdown)
+
+    def test_batch_preflight_cli_writes_sanitized_aggregate_matrix(self) -> None:
+        def fake_report(*, manual_weight: bool) -> dict:
+            return {
+                "pilot_gate": {
+                    "pilot_ready": manual_weight,
+                    "order_strict_ready": False,
+                    "order_subset_ready": True,
+                    "renal_ready": manual_weight,
+                    "manual_weight_provided": manual_weight,
+                    "blocking_reasons": [] if manual_weight else ["renal_context_checkpoint_not_ready"],
+                    "non_blocking_reasons": ["order_subset_mode:missing_medication_order_core_fields"],
+                },
+                "real_case_runtime_smoke": {"passed": True},
+                "extraction_summary": {"parse_error_count": 0, "parse_warning_count": 0},
+                "manual_renal_context": {
+                    "manual_weight_provided": manual_weight,
+                    "manual_weight_value_omitted": True,
+                    "applied_to_pilot_preflight_only": manual_weight,
+                },
+                "checkpoint_summary": {
+                    ORDER_CP_ID: "ready_for_complete_source_backed_subset_issue_check",
+                    RENAL_CP_ID: "ready_for_source_backed_renal_check" if manual_weight else "insufficient_info_expected",
+                },
+            }
+
+        def fake_run_pdf_closure(case_pdf: Path, **kwargs: object) -> dict:
+            if case_pdf.name == "case-fails.pdf":
+                raise RuntimeError("secret path /Users/ryan/Downloads/脑卒中0447210_韩吉华.pdf raw text")
+            return fake_report(manual_weight=kwargs.get("manual_weight_kg") is not None)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            sidecar_path = tmp / "manual-context.json"
+            manifest_path = tmp / "manifest.json"
+            output_prefix = tmp / "batch-preflight"
+            sidecar_path.write_text(json.dumps({"manual_weight_kg": 105}), encoding="utf-8")
+            manifest_path.write_text(
+                json.dumps(
+                    {
+                        "schema_version": "medication_order_safety_batch_preflight_manifest/v1",
+                        "cases": [
+                            {"case_pdf": "case-a-secret-name.pdf", "manual_context_json": "manual-context.json"},
+                            {"case_pdf": "case-b-secret-name.pdf"},
+                            {"case_pdf": "case-fails.pdf"},
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            with patch(
+                "scripts.medication_order_safety_batch_preflight.run_pdf_closure",
+                side_effect=fake_run_pdf_closure,
+            ):
+                exit_code = batch_preflight_main(
+                    [
+                        "--manifest",
+                        str(manifest_path),
+                        "--output-prefix",
+                        str(output_prefix),
+                    ]
+                )
+
+            self.assertEqual(exit_code, 0)
+            report = json.loads(output_prefix.with_suffix(".json").read_text(encoding="utf-8"))
+            markdown = output_prefix.with_suffix(".md").read_text(encoding="utf-8")
+            self.assertEqual(report["schema_version"], "medication_order_safety_batch_preflight/v1")
+            self.assertEqual(report["summary"]["case_count"], 3)
+            self.assertEqual(report["summary"]["completed_cases"], 2)
+            self.assertEqual(report["summary"]["failed_cases"], 1)
+            self.assertEqual(report["summary"]["pilot_ready_cases"], 1)
+            self.assertEqual(report["summary"]["order_subset_ready_cases"], 2)
+            self.assertEqual(report["summary"]["renal_blocked_cases"], 1)
+            self.assertEqual(report["summary"]["manual_context_used_cases"], 1)
+            self.assertEqual(report["summary"]["runtime_smoke_passed_cases"], 2)
+            self.assertEqual(report["cases"][2]["blocking_reasons"], ["case_preflight_failed"])
+            self.assertTrue(report["cases"][2]["error_message_omitted"])
+            self.assertIn("Readiness Matrix", markdown)
+            self.assertIn("Manual context used cases: `1`", markdown)
+            for forbidden in (
+                "105",
+                "manual-context.json",
+                "manifest.json",
+                "case-a-secret-name.pdf",
+                "case-b-secret-name.pdf",
+                "case-fails.pdf",
+                "韩吉华",
+                "/Users/ryan",
+                "Downloads",
+                "raw text",
+                "quote",
+            ):
+                self.assertNotIn(forbidden, json.dumps(report, ensure_ascii=False))
+                self.assertNotIn(forbidden, markdown)
+
+    def test_batch_preflight_markdown_omits_raw_report_content(self) -> None:
+        markdown = render_batch_preflight_markdown(
+            {
+                "generated_at": "2026-05-22T00:00:00+00:00",
+                "runtime": {"default_mode": "mock_llm_no_external_call"},
+                "summary": {
+                    "case_count": 1,
+                    "completed_cases": 1,
+                    "failed_cases": 0,
+                    "pilot_ready_cases": 1,
+                    "order_subset_ready_cases": 1,
+                    "renal_blocked_cases": 0,
+                    "manual_context_used_cases": 1,
+                    "runtime_smoke_passed_cases": 1,
+                },
+                "cases": [
+                    {
+                        "case_index": 1,
+                        "completed": True,
+                        "pilot_ready": True,
+                        "order_strict_ready": False,
+                        "order_subset_ready": True,
+                        "renal_ready": True,
+                        "manual_context_used": True,
+                        "runtime_smoke_passed": True,
+                        "blocking_reasons": [],
+                    }
+                ],
+                "scope_note": "scope",
+                "privacy_note": "privacy",
+            }
+        )
+
+        self.assertIn("Batch Preflight", markdown)
+        self.assertNotIn("raw_report", markdown)
 
 
 if __name__ == "__main__":
