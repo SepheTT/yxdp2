@@ -79,8 +79,9 @@ def _case_summary(case_index: int, report: dict[str, Any]) -> dict[str, Any]:
         "order_strict_ready": bool(pilot_gate.get("order_strict_ready")),
         "order_subset_ready": bool(pilot_gate.get("order_subset_ready")),
         "renal_ready": bool(pilot_gate.get("renal_ready")),
-        "manual_context_used": bool(manual_context.get("manual_weight_provided") or pilot_gate.get("manual_weight_provided")),
+        "manual_context_used": bool(manual_context.get("manual_weight_provided")),
         "runtime_smoke_passed": bool(runtime_smoke.get("passed")),
+        "preflight_error_count": 0,
         "parse_error_count": int(extraction.get("parse_error_count") or 0),
         "parse_warning_count": int(extraction.get("parse_warning_count") or 0),
         "checkpoint_summary": {
@@ -103,7 +104,8 @@ def _failed_case_summary(case_index: int, exc: Exception) -> dict[str, Any]:
         "renal_ready": False,
         "manual_context_used": False,
         "runtime_smoke_passed": False,
-        "parse_error_count": 1,
+        "preflight_error_count": 1,
+        "parse_error_count": 0,
         "parse_warning_count": 0,
         "checkpoint_summary": {},
         "blocking_reasons": ["case_preflight_failed"],
@@ -126,6 +128,7 @@ def _summary(cases: list[dict[str, Any]]) -> dict[str, Any]:
         counters["renal_blocked_cases"] += int(bool(item.get("completed")) and not bool(item.get("renal_ready")))
         counters["manual_context_used_cases"] += int(bool(item.get("manual_context_used")))
         counters["runtime_smoke_passed_cases"] += int(bool(item.get("runtime_smoke_passed")))
+        counters["preflight_error_cases"] += int(int(item.get("preflight_error_count") or 0) > 0)
         counters["parse_failed_cases"] += int(int(item.get("parse_error_count") or 0) > 0)
     return {
         "case_count": len(cases),
@@ -200,6 +203,8 @@ def render_markdown(report: dict[str, Any]) -> str:
         f"- Cases: `{summary.get('case_count')}`",
         f"- Completed cases: `{summary.get('completed_cases')}`",
         f"- Failed cases: `{summary.get('failed_cases')}`",
+        f"- Preflight error cases: `{summary.get('preflight_error_cases')}`",
+        f"- Parse failed cases: `{summary.get('parse_failed_cases')}`",
         f"- Pilot ready cases: `{summary.get('pilot_ready_cases')}`",
         f"- Order subset ready cases: `{summary.get('order_subset_ready_cases')}`",
         f"- Renal blocked cases: `{summary.get('renal_blocked_cases')}`",

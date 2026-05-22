@@ -1,10 +1,12 @@
 # Medication Order Safety v0 Batch Preflight
 
-- Generated at: `2026-05-22T15:48:30.533259+00:00`
+- Generated at: `2026-05-22T16:08:13.761771+00:00`
 - Default mode: `mock_llm_no_external_call`
 - Cases: `2`
 - Completed cases: `2`
 - Failed cases: `0`
+- Preflight error cases: `0`
+- Parse failed cases: `0`
 - Pilot ready cases: `1`
 - Order subset ready cases: `2`
 - Renal blocked cases: `1`

@@ -58,10 +58,10 @@ def resolve_manual_weight_kg(
     manual_weight_kg: float | int | str | None = None,
     manual_context_json: Path | str | None = None,
 ) -> float | None:
+    if manual_weight_kg is not None and manual_context_json is not None:
+        raise ValueError("Use either --manual-weight-kg or --manual-context-json, not both")
     cli_weight = validated_manual_weight_kg(manual_weight_kg)
     sidecar_weight = load_manual_context_sidecar(manual_context_json)
-    if cli_weight is not None and sidecar_weight is not None:
-        raise ValueError("Use either --manual-weight-kg or --manual-context-json, not both")
     return cli_weight if cli_weight is not None else sidecar_weight
 
 

@@ -1,6 +1,6 @@
 {
   "schema_version": "medication_order_safety_batch_preflight/v1",
-  "generated_at": "2026-05-22T15:48:30.533259+00:00",
+  "generated_at": "2026-05-22T16:08:13.761771+00:00",
   "input": {
     "manifest_path_omitted": true,
     "input_paths_omitted": true,
@@ -22,6 +22,7 @@
     "order_subset_ready_cases": 2,
     "parse_failed_cases": 0,
     "pilot_ready_cases": 1,
+    "preflight_error_cases": 0,
     "renal_blocked_cases": 1,
     "renal_ready_cases": 1,
     "runtime_smoke_passed_cases": 2
@@ -36,6 +37,7 @@
       "renal_ready": false,
       "manual_context_used": false,
       "runtime_smoke_passed": true,
+      "preflight_error_count": 0,
       "parse_error_count": 0,
       "parse_warning_count": 0,
       "checkpoint_summary": {
@@ -59,6 +61,7 @@
       "renal_ready": true,
       "manual_context_used": true,
       "runtime_smoke_passed": true,
+      "preflight_error_count": 0,
       "parse_error_count": 0,
       "parse_warning_count": 0,
       "checkpoint_summary": {

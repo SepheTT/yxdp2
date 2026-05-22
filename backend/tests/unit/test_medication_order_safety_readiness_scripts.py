@@ -395,6 +395,10 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 resolve_manual_weight_kg(manual_context_json=sidecar_path)
 
+    def test_manual_context_sidecar_conflict_is_reported_before_file_read(self) -> None:
+        with self.assertRaisesRegex(ValueError, "Use either --manual-weight-kg or --manual-context-json"):
+            resolve_manual_weight_kg(manual_weight_kg=80, manual_context_json="/tmp/does-not-exist-manual-context.json")
+
     def test_manual_weight_validation_rejects_unusable_values(self) -> None:
         patient_facts = _patient_facts_missing_weight_fixture()
         for value in (0, -1, 1000):
@@ -649,15 +653,21 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
             self.assertEqual(report["summary"]["case_count"], 3)
             self.assertEqual(report["summary"]["completed_cases"], 2)
             self.assertEqual(report["summary"]["failed_cases"], 1)
+            self.assertEqual(report["summary"]["preflight_error_cases"], 1)
+            self.assertEqual(report["summary"]["parse_failed_cases"], 0)
             self.assertEqual(report["summary"]["pilot_ready_cases"], 1)
             self.assertEqual(report["summary"]["order_subset_ready_cases"], 2)
             self.assertEqual(report["summary"]["renal_blocked_cases"], 1)
             self.assertEqual(report["summary"]["manual_context_used_cases"], 1)
             self.assertEqual(report["summary"]["runtime_smoke_passed_cases"], 2)
+            self.assertEqual(report["cases"][2]["preflight_error_count"], 1)
+            self.assertEqual(report["cases"][2]["parse_error_count"], 0)
             self.assertEqual(report["cases"][2]["blocking_reasons"], ["case_preflight_failed"])
             self.assertTrue(report["cases"][2]["error_message_omitted"])
             self.assertIn("Readiness Matrix", markdown)
             self.assertIn("Manual context used cases: `1`", markdown)
+            self.assertIn("Preflight error cases: `1`", markdown)
+            self.assertIn("Parse failed cases: `0`", markdown)
             for forbidden in (
                 "105",
                 "manual-context.json",
