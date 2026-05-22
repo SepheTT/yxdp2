@@ -39,6 +39,11 @@ from scripts.medication_order_safety_pilot_operations_pack import (  # noqa: E40
     main as pilot_operations_pack_main,
     render_markdown as render_pilot_operations_pack_markdown,
 )
+from scripts.medication_order_safety_pilot_candidate_smoke import (  # noqa: E402
+    build_candidate_smoke_report,
+    main as pilot_candidate_smoke_main,
+    render_markdown as render_pilot_candidate_smoke_markdown,
+)
 from scripts.medication_order_safety_preflight_context import resolve_manual_weight_kg  # noqa: E402
 from scripts.medication_order_safety_real_case_readiness import (  # noqa: E402
     ORDER_CP_ID,
@@ -173,6 +178,36 @@ def _sanitized_batch_preflight_fixture(*, all_ready: bool = False, missing_senti
         "summary": summary,
         "cases": cases,
         "privacy_note": "sanitized",
+    }
+
+
+def _candidate_manifest_fixture(case1_pdf: str, case2_pdf: str, manual_context_json: str | None = None) -> dict:
+    case2: dict[str, str] = {"case_pdf": case2_pdf}
+    if manual_context_json is not None:
+        case2["manual_context_json"] = manual_context_json
+    return {
+        "schema_version": "medication_order_safety_batch_preflight_manifest/v1",
+        "cases": [
+            {"case_pdf": case1_pdf},
+            case2,
+        ],
+    }
+
+
+def _fake_candidate_closure_report() -> dict:
+    return {
+        "pilot_gate": {
+            "pilot_ready": True,
+            "blocking_reasons": [],
+            "non_blocking_reasons": ["order_subset_mode:missing_medication_order_core_fields"],
+        },
+        "real_case_runtime_smoke": {"passed": True},
+        "extraction_summary": {"parse_error_count": 0, "parse_warning_count": 0},
+        "manual_renal_context": {"manual_weight_provided": True},
+        "checkpoint_summary": {
+            ORDER_CP_ID: "ready_for_complete_source_backed_subset_issue_check",
+            RENAL_CP_ID: "ready_for_source_backed_renal_check",
+        },
     }
 
 
@@ -1037,6 +1072,123 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
                 str(acceptance_path),
                 str(outcome_path),
                 "105",
+                "raw text",
+                "\"quote\"",
+            ):
+                self.assertNotIn(forbidden, json.dumps(report, ensure_ascii=False))
+                self.assertNotIn(forbidden, markdown)
+
+    def test_pilot_candidate_smoke_runs_only_accepted_indexes(self) -> None:
+        batch = _sanitized_batch_preflight_fixture(all_ready=False)
+        operations = build_operations_pack(build_acceptance_report(batch), build_outcome_matrix(batch))
+        manifest = _candidate_manifest_fixture(
+            "/tmp/脑卒中0447210_韩吉华-case-1.pdf",
+            "/tmp/脑卒中0447210_韩吉华-case-2.pdf",
+        )
+
+        with patch(
+            "scripts.medication_order_safety_pilot_candidate_smoke.run_pdf_closure",
+            return_value=_fake_candidate_closure_report(),
+        ) as mocked:
+            report = build_candidate_smoke_report(
+                manifest,
+                operations,
+                manifest_base_dir=Path("/tmp"),
+                parse_strategy="legacy",
+                allow_external_llm=False,
+            )
+
+        serialized = json.dumps(report, ensure_ascii=False)
+        markdown = render_pilot_candidate_smoke_markdown(report)
+        self.assertEqual(report["schema_version"], "medication_order_safety_pilot_candidate_smoke/v1")
+        self.assertEqual(report["decision"]["decision"], "candidate_smoke_passed")
+        self.assertTrue(report["decision"]["all_selected_candidates_passed"])
+        self.assertEqual(report["summary"]["selected_candidate_cases"], 1)
+        self.assertEqual(report["summary"]["skipped_cases"], 1)
+        self.assertEqual(report["case_indexes"]["selected_for_candidate_smoke"], [2])
+        self.assertEqual(report["case_indexes"]["skipped_not_accepted"], [1])
+        self.assertEqual(report["cases"][0]["skipped_reason"], "not_in_accepted_candidate_indexes")
+        self.assertEqual(mocked.call_count, 1)
+        self.assertEqual(mocked.call_args.kwargs["upload_filename"], "medication-order-safety-candidate-smoke-case-2.pdf")
+        self.assertIn("Decision: `candidate_smoke_passed`", markdown)
+        for forbidden in ("韩吉华", "脑卒中0447210", "/tmp", "105", "raw text", "\"quote\""):
+            self.assertNotIn(forbidden, serialized)
+            self.assertNotIn(forbidden, markdown)
+
+    def test_pilot_candidate_smoke_blocks_when_operations_pack_is_not_candidate_runnable(self) -> None:
+        batch = _sanitized_batch_preflight_fixture(all_ready=True, missing_sentinel=True)
+        operations = build_operations_pack(build_acceptance_report(batch), build_outcome_matrix(batch))
+        manifest = _candidate_manifest_fixture("/tmp/case-1.pdf", "/tmp/case-2.pdf")
+
+        with patch("scripts.medication_order_safety_pilot_candidate_smoke.run_pdf_closure") as mocked:
+            report = build_candidate_smoke_report(
+                manifest,
+                operations,
+                manifest_base_dir=Path("/tmp"),
+                parse_strategy="legacy",
+                allow_external_llm=False,
+            )
+
+        self.assertEqual(report["decision"]["decision"], "blocked_by_operations_pack")
+        self.assertFalse(report["decision"]["all_selected_candidates_passed"])
+        self.assertEqual(report["decision"]["blocking_reasons"], ["operations_pack_not_candidate_runnable"])
+        self.assertEqual(report["summary"]["selected_candidate_cases"], 0)
+        self.assertEqual(report["summary"]["skipped_cases"], 2)
+        mocked.assert_not_called()
+
+    def test_pilot_candidate_smoke_cli_writes_sanitized_artifact(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            manifest_path = tmp / "脑卒中0447210_韩吉华-manifest.json"
+            operations_path = tmp / "脑卒中0447210_韩吉华-operations.json"
+            manual_context_path = tmp / "manual-context.json"
+            output_prefix = tmp / "candidate-smoke"
+            manual_context_path.write_text(json.dumps({"manual_weight_kg": 68}), encoding="utf-8")
+            manifest_path.write_text(
+                json.dumps(
+                    _candidate_manifest_fixture(
+                        "脑卒中0447210_韩吉华-case-1.pdf",
+                        "脑卒中0447210_韩吉华-case-2.pdf",
+                        "manual-context.json",
+                    ),
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            batch = _sanitized_batch_preflight_fixture(all_ready=False)
+            operations_path.write_text(
+                json.dumps(build_operations_pack(build_acceptance_report(batch), build_outcome_matrix(batch)), ensure_ascii=False),
+                encoding="utf-8",
+            )
+
+            with patch(
+                "scripts.medication_order_safety_pilot_candidate_smoke.run_pdf_closure",
+                return_value=_fake_candidate_closure_report(),
+            ):
+                exit_code = pilot_candidate_smoke_main(
+                    [
+                        "--manifest",
+                        str(manifest_path),
+                        "--pilot-operations-pack-json",
+                        str(operations_path),
+                        "--output-prefix",
+                        str(output_prefix),
+                    ]
+                )
+
+            self.assertEqual(exit_code, 0)
+            report = json.loads(output_prefix.with_suffix(".json").read_text(encoding="utf-8"))
+            markdown = output_prefix.with_suffix(".md").read_text(encoding="utf-8")
+            self.assertTrue(report["input"]["manifest_path_omitted"])
+            self.assertTrue(report["input"]["operations_pack_path_omitted"])
+            self.assertEqual(report["summary"]["candidate_smoke_passed_cases"], 1)
+            for forbidden in (
+                "韩吉华",
+                "脑卒中0447210",
+                str(manifest_path),
+                str(operations_path),
+                "manual-context.json",
+                "68",
                 "raw text",
                 "\"quote\"",
             ):

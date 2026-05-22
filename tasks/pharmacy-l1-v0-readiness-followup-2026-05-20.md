@@ -145,6 +145,17 @@ PYTHONPATH=backend backend/.venv/bin/python scripts/medication_order_safety_pilo
 
 The operations pack is a downstream pilot decision artifact. It reads only sanitized acceptance/outcome artifacts, reports whether the full batch can enter pilot smoke, whether accepted case indexes can be smoked while the batch remains on hold, and which fail-closed indexes need gap closure. It does not read PDFs, patient facts, DB rows, LLM outputs, filenames, quotes, raw text, or raw values.
 
+Pilot candidate smoke from a local manifest and sanitized operations pack:
+
+```bash
+PYTHONPATH=backend backend/.venv/bin/python scripts/medication_order_safety_pilot_candidate_smoke.py \
+  --manifest /absolute/path/to/local-batch-manifest.json \
+  --pilot-operations-pack-json tasks/medication-order-safety-pilot-operations-pack-$(date +%F).json \
+  --output-prefix tasks/medication-order-safety-pilot-candidate-smoke-$(date +%F)
+```
+
+The candidate smoke runner uses the sanitized operations pack as the allow-list and runs only accepted case indexes from the local manifest. It skips fail-closed cases, keeps the batch-level acceptance decision unchanged, and writes only case indexes, counters, predefined statuses, and omitted sentinels. It intentionally omits manifest paths, filenames, patient identifiers, drug names, lab names, quotes, raw text, and raw values.
+
 Current local snapshots:
 - `tasks/pharmacy-l1-v0-proxy-measurement-2026-05-20.{json,md}`
 - `tasks/medication-order-safety-pilot-smoke-2026-05-20.json`
@@ -154,3 +165,4 @@ Current local snapshots:
 - `tasks/medication-order-safety-pilot-acceptance-2026-05-23.{json,md}` — sanitized acceptance summary from the batch preflight artifact; currently remains blocked because the batch has one renal-context-blocked case.
 - `tasks/medication-order-safety-pilot-outcome-matrix-2026-05-23.{json,md}` — sanitized case-indexed outcome matrix from the same batch artifact; it shows one accepted pilot-smoke candidate and one fail-closed renal-context case.
 - `tasks/medication-order-safety-pilot-operations-pack-2026-05-23.{json,md}` — sanitized operations decision pack from the acceptance and outcome artifacts; it keeps the full batch on hold, allows smoke only for accepted case index `2`, and keeps fail-closed case index `1` on hold until the renal-context gap is closed.
+- `tasks/medication-order-safety-pilot-candidate-smoke-2026-05-23.{json,md}` — sanitized accepted-candidate smoke artifact; it runs only accepted case index `2`, skips fail-closed case index `1`, and keeps raw closure reports omitted.
