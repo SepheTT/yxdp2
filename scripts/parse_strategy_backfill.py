@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
-"""Dry-run audit for retiring legacy KB PDF parse_strategy rows.
+"""Audit and guarded backfill for retiring legacy KB PDF parse_strategy rows.
 
-This script is intentionally read-only. It scans KB PDF documents whose
+By default this script is read-only. It scans KB PDF documents whose
 parse_strategy is still "legacy", inspects the PDF text layer with PyMuPDF,
-and recommends the future strategy:
+and writes a report recommending the future strategy:
 
 - fast: text layer is already sufficient.
 - vlm_ocr: one or more pages likely need OCR.
 - unknown: missing/unreadable/non-PDF rows that need manual handling.
+
+The optional apply mode is deliberately report-driven and fail-closed: it
+requires a previously reviewed JSON report, refuses partial coverage/unknown
+rows, updates only parse_strategy, and does not enqueue reparse jobs.
 """
 from __future__ import annotations
 
@@ -52,6 +56,33 @@ LEGACY_PDF_QUERY = """
 """
 
 
+LEGACY_COVERAGE_QUERY = """
+    SELECT
+      COUNT(*) AS total_legacy_docs,
+      SUM(CASE WHEN f.file_id IS NULL THEN 1 ELSE 0 END) AS missing_source_file,
+      SUM(CASE WHEN f.file_id IS NOT NULL AND (
+        LOWER(COALESCE(f.original_name, '')) LIKE '%%.pdf'
+        OR LOWER(COALESCE(f.storage_key, '')) LIKE '%%.pdf'
+        OR LOWER(COALESCE(f.stored_path, '')) LIKE '%%.pdf'
+      ) THEN 1 ELSE 0 END) AS legacy_pdf_candidates,
+      SUM(CASE WHEN f.file_id IS NOT NULL AND NOT (
+        LOWER(COALESCE(f.original_name, '')) LIKE '%%.pdf'
+        OR LOWER(COALESCE(f.storage_key, '')) LIKE '%%.pdf'
+        OR LOWER(COALESCE(f.stored_path, '')) LIKE '%%.pdf'
+      ) THEN 1 ELSE 0 END) AS legacy_unmatched_docs
+    FROM kb_documents d
+    LEFT JOIN files f ON f.file_id = d.source_file_id
+    WHERE d.parse_strategy = 'legacy'
+"""
+
+
+APPLY_UPDATE_SQL = """
+    UPDATE kb_documents
+    SET parse_strategy = %s, status_updated_at = NOW()
+    WHERE doc_id = %s AND parse_strategy = 'legacy'
+"""
+
+
 def _row_text(row: Mapping[str, Any], key: str) -> str:
     return str(row.get(key) or "").strip()
 
@@ -76,6 +107,18 @@ def fetch_legacy_pdf_rows(conn: Any, *, limit: int | None = None) -> list[dict[s
         query += "\n    LIMIT %s"
         params = (limit,)
     return fetch_all(conn, query, params)
+
+
+def fetch_legacy_strategy_coverage(conn: Any) -> dict[str, int]:
+    row = conn.execute(LEGACY_COVERAGE_QUERY, ()).fetchone()
+    if row is None:
+        row = {}
+    return {
+        "total_legacy_docs": int((row.get("total_legacy_docs") if isinstance(row, dict) else row[0]) or 0),
+        "missing_source_file": int((row.get("missing_source_file") if isinstance(row, dict) else row[1]) or 0),
+        "legacy_pdf_candidates": int((row.get("legacy_pdf_candidates") if isinstance(row, dict) else row[2]) or 0),
+        "legacy_unmatched_docs": int((row.get("legacy_unmatched_docs") if isinstance(row, dict) else row[3]) or 0),
+    }
 
 
 def _extract_page_text(page: Any) -> str:
@@ -109,6 +152,10 @@ def analyze_pdf_text_layer(
             text = _extract_page_text(doc[idx])
             page_char_counts.append(len(text.strip()))
         rich_pages = sum(1 for count in page_char_counts if count >= min_page_chars)
+        weak_page_indices = [
+            idx + 1 for idx, count in enumerate(page_char_counts)
+            if count < min_page_chars
+        ]
         total_chars = sum(page_char_counts)
         return {
             "ok": True,
@@ -116,6 +163,7 @@ def analyze_pdf_text_layer(
             "total_text_chars": total_chars,
             "rich_pages": rich_pages,
             "weak_pages": total_pages - rich_pages,
+            "weak_page_indices": weak_page_indices,
             "page_char_counts": page_char_counts,
         }
     except Exception as exc:
@@ -215,6 +263,8 @@ def build_backfill_plan(
     *,
     min_page_chars: int = DEFAULT_MIN_PAGE_CHARS,
     min_rich_page_ratio: float = DEFAULT_MIN_RICH_PAGE_RATIO,
+    coverage: Mapping[str, Any] | None = None,
+    limited: bool = False,
     path_resolver: Callable[[Mapping[str, Any]], Path] = require_local_path,
     text_analyzer: Callable[..., dict[str, Any]] = analyze_pdf_text_layer,
 ) -> dict[str, Any]:
@@ -232,6 +282,11 @@ def build_backfill_plan(
     by_reason = Counter(item["reason"] for item in recommendations)
     total_pages = sum(int(item.get("total_pages") or 0) for item in recommendations)
     total_text_chars = sum(int(item.get("total_text_chars") or 0) for item in recommendations)
+    coverage_summary = _build_coverage_summary(
+        coverage=coverage,
+        report_recommendations=len(recommendations),
+        limited=limited,
+    )
     return {
         "mode": "dry-run",
         "would_write_db": False,
@@ -248,8 +303,159 @@ def build_backfill_plan(
             "total_text_chars": total_text_chars,
             "reasons": dict(sorted(by_reason.items())),
         },
+        "coverage": coverage_summary,
         "recommendations": recommendations,
     }
+
+
+def _build_coverage_summary(
+    *,
+    coverage: Mapping[str, Any] | None,
+    report_recommendations: int,
+    limited: bool,
+) -> dict[str, Any]:
+    if coverage is None:
+        return {
+            "checked": False,
+            "limited": limited,
+            "report_recommendations": report_recommendations,
+            "passes": not limited,
+        }
+    total_legacy_docs = int(coverage.get("total_legacy_docs") or 0)
+    legacy_pdf_candidates = int(coverage.get("legacy_pdf_candidates") or 0)
+    missing_source_file = int(coverage.get("missing_source_file") or 0)
+    legacy_unmatched_docs = int(coverage.get("legacy_unmatched_docs") or 0)
+    passes = (
+        not limited
+        and total_legacy_docs == report_recommendations
+        and legacy_pdf_candidates == report_recommendations
+        and missing_source_file == 0
+        and legacy_unmatched_docs == 0
+    )
+    return {
+        "checked": True,
+        "limited": limited,
+        "passes": passes,
+        "report_recommendations": report_recommendations,
+        "total_legacy_docs": total_legacy_docs,
+        "legacy_pdf_candidates": legacy_pdf_candidates,
+        "missing_source_file": missing_source_file,
+        "legacy_unmatched_docs": legacy_unmatched_docs,
+    }
+
+
+def _valid_apply_recommendations(report: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    recommendations = list(report.get("recommendations") or [])
+    if not recommendations:
+        raise ValueError("report has no recommendations")
+    summary = report.get("summary") or {}
+    if int(summary.get("unknown") or 0) != 0:
+        raise ValueError("report contains unknown recommendations; resolve them before apply")
+
+    seen: set[str] = set()
+    valid: list[Mapping[str, Any]] = []
+    for item in recommendations:
+        doc_id = _row_text(item, "doc_id")
+        recommendation = _row_text(item, "recommendation")
+        if not doc_id:
+            raise ValueError("recommendation missing doc_id")
+        if doc_id in seen:
+            raise ValueError(f"duplicate doc_id in report: {doc_id}")
+        if recommendation not in {RECOMMEND_FAST, RECOMMEND_VLM_OCR}:
+            raise ValueError(f"unsupported recommendation for apply: {doc_id}={recommendation}")
+        seen.add(doc_id)
+        valid.append(item)
+    return valid
+
+
+def _validate_report_for_apply(
+    report: Mapping[str, Any],
+    *,
+    current_coverage: Mapping[str, int],
+) -> list[Mapping[str, Any]]:
+    if report.get("mode") != "dry-run":
+        raise ValueError("input report must be a dry-run report")
+    if report.get("would_write_db") is not False:
+        raise ValueError("input report must have would_write_db=false")
+
+    recommendations = _valid_apply_recommendations(report)
+    report_coverage = report.get("coverage") or {}
+    if report_coverage.get("checked") is not True:
+        raise ValueError("input report lacks coverage check")
+    if report_coverage.get("limited"):
+        raise ValueError("cannot apply a limited dry-run report")
+    if report_coverage.get("passes") is not True:
+        raise ValueError("input report coverage did not pass")
+    if int(report_coverage.get("report_recommendations") or -1) != len(recommendations):
+        raise ValueError("input report coverage count does not match recommendations")
+    if int((report.get("summary") or {}).get("total_legacy_pdf_docs") or -1) != len(recommendations):
+        raise ValueError("input report summary count does not match recommendations")
+
+    expected_count = len(recommendations)
+    current_summary = _build_coverage_summary(
+        coverage=current_coverage,
+        report_recommendations=expected_count,
+        limited=False,
+    )
+    if current_summary.get("passes") is not True:
+        raise ValueError(f"current DB coverage does not match report: {current_summary}")
+    for key in ("total_legacy_docs", "legacy_pdf_candidates", "missing_source_file", "legacy_unmatched_docs"):
+        if int(report_coverage.get(key) or 0) != int(current_summary.get(key) or 0):
+            raise ValueError(f"current DB coverage differs from report for {key}")
+    return recommendations
+
+
+def apply_backfill_plan(
+    conn: Any,
+    report: Mapping[str, Any],
+    *,
+    confirm_apply: bool,
+    current_coverage: Mapping[str, int] | None = None,
+) -> dict[str, Any]:
+    """Apply reviewed parse_strategy recommendations.
+
+    This updates only kb_documents.parse_strategy. It intentionally does not
+    enqueue reparse jobs or modify chunks.
+    """
+    if not confirm_apply:
+        raise ValueError("apply requires confirm_apply=true")
+    coverage = dict(current_coverage or fetch_legacy_strategy_coverage(conn))
+    recommendations = _validate_report_for_apply(report, current_coverage=coverage)
+
+    updated_counts: Counter[str] = Counter()
+    updated_doc_ids: list[str] = []
+    for item in recommendations:
+        recommendation = _row_text(item, "recommendation")
+        doc_id = _row_text(item, "doc_id")
+        cursor = conn.execute(APPLY_UPDATE_SQL, (recommendation, doc_id))
+        rowcount = int(getattr(cursor, "rowcount", 0) or 0)
+        if rowcount != 1:
+            raise RuntimeError(f"expected to update 1 legacy row for doc_id={doc_id}, updated {rowcount}")
+        updated_counts[recommendation] += 1
+        updated_doc_ids.append(doc_id)
+
+    return {
+        "mode": "apply",
+        "would_write_db": True,
+        "updated_total": len(updated_doc_ids),
+        "updated_counts": {
+            RECOMMEND_FAST: updated_counts.get(RECOMMEND_FAST, 0),
+            RECOMMEND_VLM_OCR: updated_counts.get(RECOMMEND_VLM_OCR, 0),
+        },
+        "updated_doc_ids": updated_doc_ids,
+        "reparse_enqueued": False,
+        "note": "parse_strategy updated only; no reparse jobs were enqueued",
+    }
+
+
+def load_report(path: Path) -> dict[str, Any]:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"invalid JSON report: {exc}") from exc
+    if not isinstance(payload, dict):
+        raise ValueError("input report must be a JSON object")
+    return payload
 
 
 def _markdown_table_row(values: list[Any]) -> str:
@@ -259,6 +465,7 @@ def _markdown_table_row(values: list[Any]) -> str:
 def format_markdown_report(result: Mapping[str, Any], *, sample_limit: int = 20) -> str:
     summary = result.get("summary") or {}
     thresholds = result.get("thresholds") or {}
+    coverage = result.get("coverage") or {}
     recommendations = list(result.get("recommendations") or [])
     lines = [
         "# PDF OCR P1-B Legacy Parse Strategy Backfill Dry-Run",
@@ -269,6 +476,19 @@ def format_markdown_report(result: Mapping[str, Any], *, sample_limit: int = 20)
         "- DB writes: false",
         f"- min_page_chars: {thresholds.get('min_page_chars')}",
         f"- min_rich_page_ratio: {thresholds.get('min_rich_page_ratio')}",
+        "",
+        "## Coverage",
+        "",
+        "| Metric | Value |",
+        "|---|---:|",
+        _markdown_table_row(["checked", coverage.get("checked", False)]),
+        _markdown_table_row(["passes", coverage.get("passes", False)]),
+        _markdown_table_row(["limited", coverage.get("limited", False)]),
+        _markdown_table_row(["total_legacy_docs", coverage.get("total_legacy_docs", "")]),
+        _markdown_table_row(["legacy_pdf_candidates", coverage.get("legacy_pdf_candidates", "")]),
+        _markdown_table_row(["missing_source_file", coverage.get("missing_source_file", "")]),
+        _markdown_table_row(["legacy_unmatched_docs", coverage.get("legacy_unmatched_docs", "")]),
+        _markdown_table_row(["report_recommendations", coverage.get("report_recommendations", "")]),
         "",
         "## Summary",
         "",
@@ -294,8 +514,8 @@ def format_markdown_report(result: Mapping[str, Any], *, sample_limit: int = 20)
         lines.append("No legacy PDF documents found.")
     else:
         lines.extend([
-            "| doc_id | original_name | recommendation | reason | pages | rich_ratio |",
-            "|---|---|---|---|---:|---:|",
+            "| doc_id | original_name | recommendation | reason | pages | rich_ratio | weak_pages |",
+            "|---|---|---|---|---:|---:|---|",
         ])
         for item in recommendations[:sample_limit]:
             lines.append(_markdown_table_row([
@@ -305,6 +525,7 @@ def format_markdown_report(result: Mapping[str, Any], *, sample_limit: int = 20)
                 item.get("reason", ""),
                 item.get("total_pages", ""),
                 item.get("text_rich_page_ratio", ""),
+                ",".join(str(i) for i in (item.get("weak_page_indices") or [])[:20]),
             ]))
     lines.append("")
     return "\n".join(lines)
@@ -320,7 +541,7 @@ def _write_or_print(payload: str, output: Path | None) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Dry-run parse_strategy backfill plan for legacy KB PDF documents"
+        description="Audit and guarded parse_strategy backfill for legacy KB PDF documents"
     )
     parser.add_argument("--limit", type=int, help="Limit scanned legacy PDF rows")
     parser.add_argument("--sample-limit", type=int, default=20, help="Markdown sample row count")
@@ -328,6 +549,13 @@ def main() -> int:
     parser.add_argument("--min-rich-page-ratio", type=float, default=DEFAULT_MIN_RICH_PAGE_RATIO)
     parser.add_argument("--format", choices=["json", "markdown"], default="json")
     parser.add_argument("--output", type=Path, help="Write report to this path instead of stdout")
+    parser.add_argument("--apply", action="store_true", help="Apply a reviewed dry-run JSON report")
+    parser.add_argument("--input-report", type=Path, help="JSON report produced by dry-run mode")
+    parser.add_argument(
+        "--confirm-apply",
+        action="store_true",
+        help="Required with --apply; acknowledges parse_strategy rows will be updated",
+    )
     args = parser.parse_args()
 
     if args.min_page_chars < 0:
@@ -339,14 +567,59 @@ def main() -> int:
     if args.sample_limit < 0:
         print("ERROR: --sample-limit must be non-negative", file=sys.stderr)
         return 2
+    if args.apply and args.format != "json":
+        print("ERROR: --apply only supports --format json", file=sys.stderr)
+        return 2
+    if args.apply:
+        if args.limit is not None:
+            print("ERROR: --apply cannot be combined with --limit", file=sys.stderr)
+            return 2
+        if args.input_report is None:
+            print("ERROR: --apply requires --input-report", file=sys.stderr)
+            return 2
+        if not args.confirm_apply:
+            print("ERROR: --apply requires --confirm-apply", file=sys.stderr)
+            return 2
+    elif args.input_report is not None:
+        print("ERROR: --input-report is only valid with --apply", file=sys.stderr)
+        return 2
 
-    with get_conn() as conn:
-        rows = fetch_legacy_pdf_rows(conn, limit=args.limit)
-        result = build_backfill_plan(
-            rows,
-            min_page_chars=args.min_page_chars,
-            min_rich_page_ratio=args.min_rich_page_ratio,
-        )
+    report_for_apply: dict[str, Any] | None = None
+    if args.apply:
+        try:
+            report_for_apply = load_report(args.input_report)
+        except ValueError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 2
+
+    try:
+        with get_conn() as conn:
+            if args.apply:
+                result = apply_backfill_plan(
+                    conn,
+                    report_for_apply or {},
+                    confirm_apply=args.confirm_apply,
+                )
+                conn.commit()
+            else:
+                coverage = fetch_legacy_strategy_coverage(conn)
+                rows = fetch_legacy_pdf_rows(conn, limit=args.limit)
+                result = build_backfill_plan(
+                    rows,
+                    min_page_chars=args.min_page_chars,
+                    min_rich_page_ratio=args.min_rich_page_ratio,
+                    coverage=coverage,
+                    limited=args.limit is not None,
+                )
+    except ValueError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
+    except Exception:
+        try:
+            conn.rollback()  # type: ignore[name-defined]
+        except Exception:
+            pass
+        raise
 
     if args.format == "markdown":
         payload = format_markdown_report(result, sample_limit=args.sample_limit)
