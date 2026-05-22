@@ -1296,7 +1296,7 @@ export type KbDocument = {
   }>;
   created_at: string;
   // KB PDF engine upgrade
-  parse_strategy?: "legacy" | "opendataloader" | "vlm_ocr" | null;
+  parse_strategy?: "legacy" | "fast" | "vlm_ocr" | null;
   last_parse_error_text?: string | null;
   last_index_error_text?: string | null;
 };

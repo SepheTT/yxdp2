@@ -162,7 +162,7 @@ class ReviewServiceCreateReviewRuntimeInjectionTests(unittest.TestCase):
     @patch("app.services.review_service._load_files", return_value=[])
     @patch("app.services.review_service._apply_engine_routing", return_value="medical_strict")
     @patch("app.services.review_service._resolve_review_input", return_value=(["stroke_medication_review"], ["skill-1"]))
-    @patch("app.services.system_settings_service.get_kb_default_pdf_parse_strategy", return_value="opendataloader")
+    @patch("app.services.system_settings_service.get_kb_default_pdf_parse_strategy", return_value="vlm_ocr")
     def test_create_review_injects_user_and_accessible_kb_ids(
         self,
         _mock_parse_strategy,
@@ -204,7 +204,7 @@ class ReviewServiceCreateReviewRuntimeInjectionTests(unittest.TestCase):
     @patch("app.services.review_service._load_files", return_value=[])
     @patch("app.services.review_service._apply_engine_routing", return_value="medical_strict")
     @patch("app.services.review_service._resolve_review_input", return_value=(["stroke_medication_review"], ["skill-1"]))
-    @patch("app.services.system_settings_service.get_kb_default_pdf_parse_strategy", return_value="opendataloader")
+    @patch("app.services.system_settings_service.get_kb_default_pdf_parse_strategy", return_value="vlm_ocr")
     def test_create_review_async_injects_user_and_accessible_kb_ids(
         self,
         _mock_parse_strategy,
@@ -251,7 +251,7 @@ class ReviewServiceCreateReviewRuntimeInjectionTests(unittest.TestCase):
     @patch("app.services.review_service._load_files", return_value=[])
     @patch("app.services.review_service._apply_engine_routing", return_value="medical_strict")
     @patch("app.services.review_service._resolve_review_input", return_value=(["stroke_medication_review"], ["skill-1"]))
-    @patch("app.services.system_settings_service.get_kb_default_pdf_parse_strategy", return_value="opendataloader")
+    @patch("app.services.system_settings_service.get_kb_default_pdf_parse_strategy", return_value="vlm_ocr")
     def test_create_review_marks_failed_before_reraising_execution_errors(
         self,
         _mock_parse_strategy,

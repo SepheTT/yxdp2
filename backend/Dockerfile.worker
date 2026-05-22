@@ -1,4 +1,4 @@
-# Stage 1: Install dependencies + JDK
+# Stage 1: Install dependencies
 FROM python:3.11-slim AS deps
 
 ARG RERANKER_MODEL_REPO=BAAI/bge-reranker-v2-m3
@@ -9,15 +9,12 @@ ENV HF_HOME=/opt/medai/hf_cache \
     TRANSFORMERS_CACHE=/opt/medai/hf_cache/transformers \
     HF_HUB_DISABLE_TELEMETRY=1
 
-# Tsinghua mirror for apt (trixie / Debian 13) + JVM for OpenDataLoader
+# Tsinghua mirror for apt (trixie / Debian 13)
 RUN rm -f /etc/apt/sources.list /etc/apt/sources.list.d/debian.sources && \
     echo "deb https://mirrors.tuna.tsinghua.edu.cn/debian/ trixie main contrib non-free non-free-firmware" > /etc/apt/sources.list.d/tuna.list && \
     echo "deb https://mirrors.tuna.tsinghua.edu.cn/debian/ trixie-updates main contrib non-free non-free-firmware" >> /etc/apt/sources.list.d/tuna.list && \
     echo "deb https://mirrors.tuna.tsinghua.edu.cn/debian-security trixie-security main contrib non-free non-free-firmware" >> /etc/apt/sources.list.d/tuna.list && \
     apt-get update && \
-    if ! apt-get install -y --no-install-recommends openjdk-21-jre-headless; then \
-      apt-get install -y --no-install-recommends default-jre-headless; \
-    fi && \
     rm -rf /var/lib/apt/lists/*
 
 WORKDIR /deps
@@ -28,9 +25,7 @@ deps = tomllib.load(open('pyproject.toml','rb'))['project']['dependencies']; \
 open('/tmp/requirements.txt','w').write('\n'.join(deps))" && \
     pip install -i https://pypi.tuna.tsinghua.edu.cn/simple \
     --trusted-host pypi.tuna.tsinghua.edu.cn \
-    -r /tmp/requirements.txt && \
-    pip install -i https://pypi.tuna.tsinghua.edu.cn/simple \
-    --trusted-host pypi.tuna.tsinghua.edu.cn opendataloader-pdf
+    -r /tmp/requirements.txt
 
 RUN mkdir -p /opt/medai/models /opt/medai/hf_cache && \
     if [ "$PREFETCH_RERANKER_MODEL" = "1" ]; then \
@@ -49,11 +44,6 @@ ENV HF_HOME=/opt/medai/hf_cache \
     RERANKER_MODEL_NAME=/opt/medai/models/bge-reranker-v2-m3 \
     RERANKER_USE_FP16=false \
     EVIDENCE_RERANK_LLM_FALLBACK_ENABLED=false
-
-# JDK from deps stage
-COPY --from=deps /usr/lib/jvm /usr/lib/jvm
-ENV JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
-ENV PATH="${JAVA_HOME}/bin:${PATH}"
 
 # Installed Python packages and binaries
 COPY --from=deps /usr/local/lib/python3.11/site-packages /usr/local/lib/python3.11/site-packages

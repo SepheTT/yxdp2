@@ -1,163 +1,11 @@
 from __future__ import annotations
 
-import html
 import re
-import shutil
-import subprocess
-import sys
-import zipfile
-from dataclasses import dataclass
 from pathlib import Path
 
+from app.parsing.non_pdf_parser import _clean_text, parse_non_pdf_document
 from app.parsing.ocrmypdf_runner import ensure_text_layer
-
-
-@dataclass
-class ParseResult:
-    text: str
-    pages: list[dict]
-    total_pages: int
-    ocr_pages: int
-    parse_status: str
-    parse_failed_pages: int = 0
-    skipped_pages: int = 0
-    parse_sources: list[str] | None = None
-
-
-def _clean_text(value: str) -> str:
-    cleaned = (value or "").replace("\r\n", "\n").replace("\r", "\n")
-    cleaned = re.sub(r"[ \t]+", " ", cleaned)
-    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
-    return cleaned.strip()
-
-
-def _extract_docx_text(path: Path) -> str:
-    script = (
-        "import re,sys,zipfile,xml.etree.ElementTree as ET\n"
-        "NS = {'w': 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'}\n"
-        "path = sys.argv[1]\n"
-        "try:\n"
-        "    with zipfile.ZipFile(path) as zf:\n"
-        "        xml = zf.read('word/document.xml')\n"
-        "except Exception:\n"
-        "    sys.exit(0)\n"
-        "try:\n"
-        "    root = ET.fromstring(xml)\n"
-        "except Exception:\n"
-        "    sys.exit(0)\n"
-        "body = root.find('w:body', NS)\n"
-        "if body is None:\n"
-        "    sys.exit(0)\n"
-        "lines = []\n"
-        "for paragraph in body.findall('.//w:p', NS):\n"
-        "    parts = []\n"
-        "    for node in paragraph.iter():\n"
-        "        if node.tag == '{%s}t' % NS['w']:\n"
-        "            parts.append(node.text or '')\n"
-        "        elif node.tag == '{%s}tab' % NS['w']:\n"
-        "            parts.append('\\t')\n"
-        "        elif node.tag == '{%s}br' % NS['w']:\n"
-        "            parts.append('\\n')\n"
-        "    line = ''.join(parts).strip()\n"
-        "    if line:\n"
-        "        lines.append(line)\n"
-        "text = '\\n'.join(lines)\n"
-        "text = re.sub(r'\\n{3,}', '\\n\\n', text)\n"
-        "sys.stdout.write(text)\n"
-    )
-    try:
-        completed = subprocess.run(
-            [sys.executable, "-c", script, str(path)],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=8,
-        )
-    except Exception:
-        return ""
-    if completed.returncode != 0:
-        return ""
-    words = completed.stdout
-    if not words:
-        return ""
-    return _clean_text(words)
-
-
-def _extract_xlsx_text(path: Path) -> str:
-    """Extract text from .xlsx using openpyxl (read-only, data-only)."""
-    try:
-        import openpyxl
-        wb = openpyxl.load_workbook(str(path), read_only=True, data_only=True)
-    except Exception:
-        return ""
-    parts: list[str] = []
-    try:
-        for ws in wb.worksheets:
-            parts.append(f"# {ws.title}")
-            for row in ws.iter_rows(values_only=True):
-                cells = [str(c) if c is not None else "" for c in row]
-                if any(cells):
-                    parts.append("\t".join(cells))
-    finally:
-        wb.close()
-    return _clean_text("\n".join(parts))
-
-
-def _extract_xls_text(path: Path) -> str:
-    """Extract text from .xls using xlrd."""
-    try:
-        import xlrd
-        wb = xlrd.open_workbook(str(path))
-    except Exception:
-        return ""
-    parts: list[str] = []
-    for sheet in wb.sheets():
-        parts.append(f"# {sheet.name}")
-        for rx in range(sheet.nrows):
-            cells = [str(sheet.cell_value(rx, cx)) for cx in range(sheet.ncols)]
-            if any(cells):
-                parts.append("\t".join(cells))
-    return _clean_text("\n".join(parts))
-
-
-def _extract_csv_text(path: Path, delimiter: str = ",") -> str:
-    """Extract text from CSV/TSV using stdlib csv."""
-    import csv as csv_mod
-    try:
-        content = path.read_text(encoding="utf-8", errors="replace")
-    except Exception:
-        return ""
-    parts: list[str] = []
-    try:
-        reader = csv_mod.reader(content.splitlines(), delimiter=delimiter)
-        for row in reader:
-            if any(row):
-                parts.append("\t".join(row))
-    except Exception:
-        return content  # fallback to raw text
-    return _clean_text("\n".join(parts))
-
-
-def _extract_text_with_textutil(path: Path) -> str:
-    """
-    macOS fallback for Word/RTF documents.
-    Converts to plain text via system `textutil` when available.
-    """
-    if not shutil.which("textutil"):
-        return ""
-    try:
-        completed = subprocess.run(
-            ["textutil", "-convert", "txt", "-stdout", str(path)],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=15,
-        )
-    except Exception:
-        return ""
-    if completed.returncode != 0:
-        return ""
-    return _clean_text(completed.stdout)
+from app.parsing.types import ParseResult
 
 
 def _extract_pdf_pages_with_pypdf(path: Path) -> list[str]:
@@ -404,38 +252,14 @@ def parse_document(path: Path) -> ParseResult:
         return ParseResult(text="", pages=[], total_pages=1, ocr_pages=0, parse_status="success_placeholder")
 
     suffix = path.suffix.lower()
-    docling_result: ParseResult | None = None
-    if suffix == ".docx":
-        text = _extract_docx_text(path)
-        if text:
-            return ParseResult(
-                text=text[:400000],
-                pages=[{"page_no": 1, "text": text, "source": "docx_native"}],
-                total_pages=1,
-                ocr_pages=0,
-                parse_status="success_docx_native",
-            )
-        text = _extract_text_with_textutil(path)
-        if text:
-            return ParseResult(
-                text=text[:400000],
-                pages=[{"page_no": 1, "text": text, "source": "textutil"}],
-                total_pages=1,
-                ocr_pages=0,
-                parse_status="success_textutil",
-            )
-    elif suffix in {".doc", ".rtf"}:
-        text = _extract_text_with_textutil(path)
-        if text:
-            return ParseResult(
-                text=text[:400000],
-                pages=[{"page_no": 1, "text": text, "source": "textutil"}],
-                total_pages=1,
-                ocr_pages=0,
-                parse_status="success_textutil",
-            )
-    elif suffix in {".pdf", ".txt", ".md"}:
-        docling_result = _parse_with_docling(path)
+    if suffix != ".pdf":
+        if suffix in {".txt", ".md"}:
+            docling_result = _parse_with_docling(path)
+            if docling_result and docling_result.text:
+                return docling_result
+        return parse_non_pdf_document(path)
+
+    docling_result = _parse_with_docling(path)
 
     if suffix == ".pdf":
         parse_sources: list[str] = []
@@ -497,57 +321,7 @@ def parse_document(path: Path) -> ParseResult:
             parse_status=_compose_parse_status(parse_sources) if merged else "success_placeholder",
         )
 
-    if suffix in {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff"}:
-        try:
-            from app.parsing.paddle_ocr import ocr_text_fallback
-        except Exception:
-            ocr_text = ""
-        else:
-            try:
-                ocr_text = ocr_text_fallback(path.read_bytes())
-            except Exception:
-                ocr_text = ""
-        text = _clean_text(ocr_text)
-        pages = [{"page_no": 1, "text": text, "source": "paddle_ocr"}] if text else []
-        return ParseResult(
-            text=text[:400000],
-            pages=pages,
-            total_pages=1,
-            ocr_pages=1 if text else 0,
-            parse_status="success_paddle_ocr" if text else "success_placeholder",
-        )
-
-    if suffix == ".xlsx":
-        text = _extract_xlsx_text(path)
-    elif suffix == ".xls":
-        text = _extract_xls_text(path)
-    elif suffix in {".csv", ".tsv"}:
-        text = _extract_csv_text(path, delimiter="\t" if suffix == ".tsv" else ",")
-    elif suffix in {".docx", ".doc", ".rtf"}:
-        if docling_result and docling_result.text:
-            return docling_result
-        text = ""
-    else:
-        if docling_result and docling_result.text:
-            return docling_result
-        try:
-            text = path.read_text(encoding="utf-8", errors="ignore")
-        except Exception:
-            try:
-                text = path.read_bytes().decode("utf-8", errors="ignore")
-            except Exception:
-                text = ""
-        text = _clean_text(text)
-
-    pages = [{"page_no": 1, "text": text, "source": "plain"}] if text else []
-    status = "success_approx" if text else "success_placeholder"
-    return ParseResult(
-        text=text[:400000],
-        pages=pages,
-        total_pages=1,
-        ocr_pages=0,
-        parse_status=status,
-    )
+    return parse_non_pdf_document(path)
 
 
 def parse_pdf_to_text(path: Path) -> str:

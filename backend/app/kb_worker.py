@@ -83,7 +83,7 @@ async def index_kb_document(ctx: dict[str, Any], doc_id: str) -> dict[str, Any]:
                 logger.error("KB parse failed for doc_id=%s: %s", did, exc)
                 return {"doc_id": did, "status": "parse_failed"}
 
-            # Check for non-raising failure (e.g. ODL no Java, VLM all pages failed)
+            # Check for non-raising failure (e.g. VLM all pages failed)
             if parsed.parse_status == "failed":
                 execute(conn, """UPDATE kb_documents SET parse_status = 'failed',
                     index_status = CASE WHEN index_status IN ('queued', 'pending') THEN 'failed' ELSE index_status END,
@@ -204,7 +204,7 @@ async def index_kb_document(ctx: dict[str, Any], doc_id: str) -> dict[str, Any]:
             # Note: graph_status/domain/entity_count are already persisted by maybe_build_trigraph
             _failed_pg = getattr(parsed, "parse_failed_pages", 0) or 0
             _err_text = (
-                f"adaptive OCR: {_failed_pg} pages failed"
+                f"selective OCR: {_failed_pg} pages failed"
                 if _failed_pg > 0 else None
             )
             execute(conn, """UPDATE kb_documents SET

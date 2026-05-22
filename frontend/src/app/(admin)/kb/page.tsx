@@ -59,7 +59,7 @@ import { DataTablePagination } from "@/components/ui/data-table-pagination";
 import { Input } from "@/components/ui/input";
 
 const STRATEGY_LABELS: Record<string, string> = {
-  opendataloader: "OpenDataLoader",
+  fast: "Fast",
   vlm_ocr: "GLM-OCR",
   legacy: "Legacy",
 };
@@ -165,7 +165,7 @@ export default function KbPage(): JSX.Element {
 
   async function handleEngineChange(engine: string): Promise<void> {
     if (engine === "vlm_ocr") {
-      if (!confirm("切换到 GLM-OCR（在线模式）\n\nGLM-OCR 将整份 PDF 发送至智谱 OCR API 进行解析，支持最多 100 页。\n\n此设置同时影响知识库新文档和新建的分析任务。\n\n确认切换？")) {
+      if (!confirm("切换到 GLM-OCR（在线模式）\n\n系统会先读取 PDF 文本层，仅将低文本页发送至智谱 OCR API，支持最多 100 个 OCR 页。\n\n此设置同时影响知识库新文档和新建的分析任务。\n\n确认切换？")) {
         return;
       }
     }
@@ -462,11 +462,11 @@ export default function KbPage(): JSX.Element {
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="legacy">Legacy（默认）</SelectItem>
-                        <SelectItem value="opendataloader">OpenDataLoader（本地，需 Java）</SelectItem>
+                        <SelectItem value="fast">Fast（文本层，无 OCR）</SelectItem>
                         <SelectItem value="vlm_ocr" disabled={!engineInfo.vlm_ocr_enabled}>
                           GLM-OCR（在线）{!engineInfo.vlm_ocr_enabled ? " — 未配置" : ""}
                         </SelectItem>
+                        <SelectItem value="legacy">Legacy（兼容旧解析）</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
@@ -476,7 +476,7 @@ export default function KbPage(): JSX.Element {
                       切换说明
                     </div>
                     <p className="mt-2">
-                      OpenDataLoader 需要本地 Java 支撑；GLM-OCR 会将整份 PDF 发送到线上 OCR 服务。已有文档若要切换策略，仍需在文档表里手动触发重解析。
+                      Fast 只读取 PDF 文本层；GLM-OCR 只将低文本页送线上 OCR。已有文档若要切换策略，仍需在文档表里手动触发重解析。
                     </p>
                     {savingEngine ? (
                       <div className="mt-3 flex items-center gap-2 text-badge text-muted-foreground">

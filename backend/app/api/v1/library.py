@@ -526,7 +526,7 @@ def upload_library_files(
             raise
 
     # Fast path: extract inline context immediately.
-    # Chat PDF uses text_layer_only (pymupdf, <1s); Library uses full adaptive (may OCR).
+    # Chat PDF uses text_layer_only (pymupdf, <1s); Library uses selective OCR when needed.
     # Commit after each file so results survive even if client disconnects.
     for rec in result.uploaded:
         file_name = str(
@@ -543,7 +543,7 @@ def upload_library_files(
             conn.commit()
 
     # Create placeholder kb_documents and enqueue async ingest.
-    # Chat PDFs get parse_strategy='adaptive' for async per-page OCR.
+    # Chat PDFs get parse_strategy='vlm_ocr' for async selective OCR.
     from app.services.kb_service import IngestEnqueueError
     enqueue_failed: list[dict] = []
     enqueue_failed_file_ids: set[str] = set()
@@ -555,7 +555,7 @@ def upload_library_files(
             or ""
         )
         is_pdf = Path(file_name).suffix.lower() == ".pdf"
-        strategy_override = "adaptive" if (is_chat_upload and is_pdf) else None
+        strategy_override = "vlm_ocr" if (is_chat_upload and is_pdf) else None
         doc_meta = create_pending_kb_document(
             conn, file_record=rec, doc_type=effective_doc_type,
             version_label=version_label,

@@ -6,16 +6,18 @@ Non-PDF documents always fall through to parse_document().
 Respects PDF_ENGINE_ROUTER_ENABLED (falls back to KB_PDF_ENGINE_ROUTER_ENABLED):
 when False, all PDFs use legacy parser regardless of parse_strategy.
 
-The vlm_page_limit_mode parameter controls VLM OCR behavior when a PDF exceeds
-the page limit: "fail" (default, KB behavior) returns failed; "truncate" (review)
-processes only the first N pages.
+The vlm_page_limit_mode parameter controls VLM OCR behavior when selected OCR
+pages exceed the page limit: "fail" (default, KB behavior) returns failed;
+"truncate" (review) processes only the first N OCR pages.
 """
 from __future__ import annotations
 
 import logging
+import os
 from pathlib import Path
 
-from app.parsing.docling_parser import ParseResult, parse_document
+from app.parsing.docling_parser import parse_document
+from app.parsing.types import ParseResult
 
 logger = logging.getLogger(__name__)
 
@@ -31,6 +33,8 @@ def _is_router_enabled() -> bool:
     new_flag = getattr(s, "pdf_engine_router_enabled", None)
     if new_flag is not None:
         return new_flag
+    if os.getenv("KB_PDF_ENGINE_ROUTER_ENABLED") is not None:
+        logger.warning("KB_PDF_ENGINE_ROUTER_ENABLED is deprecated; use PDF_ENGINE_ROUTER_ENABLED")
     return s.kb_pdf_engine_router_enabled
 
 
@@ -44,69 +48,53 @@ def parse_pdf_routed(
 
     Args:
         path: Path to the file to parse.
-        parse_strategy: Required. One of "legacy", "opendataloader", "vlm_ocr", "adaptive".
+        parse_strategy: Required. One of "fast", "vlm_ocr", "legacy".
+            Deprecated "opendataloader" / "adaptive" values map to "vlm_ocr".
         vlm_page_limit_mode: "fail" (default, KB) or "truncate" (review).
-            Controls VLM OCR behavior when PDF exceeds vlm_ocr_max_pages.
+            Controls VLM OCR behavior when selected OCR pages exceed vlm_ocr_max_pages.
 
     Routing rules:
     - Non-PDF files: always use parse_document() regardless of strategy.
     - PDF_ENGINE_ROUTER_ENABLED=false: force legacy for all PDFs.
-    - "vlm_ocr": check VLM_OCR_ENABLED; if disabled, degrade to legacy.
-    - "opendataloader": try to import ODL; if unavailable, degrade to legacy.
+    - "fast": PyMuPDF text layer only, no OCR fallback.
+    - "vlm_ocr": selective GLM-OCR fallback for weak text-layer pages.
+    - "opendataloader" / "adaptive": deprecated aliases for "vlm_ocr".
     - "legacy" or unknown: use parse_document().
 
     Degradation:
-    - ODL unavailable: degrade to legacy + logger.warning (normal in API container).
     - VLM disabled: degrade to legacy + logger.warning.
     - Never raises — legacy is always available as fallback.
     """
     if path.suffix.lower() != ".pdf":
         return parse_document(path)
 
-    # adaptive is always honored (explicitly requested by Chat upload),
-    # regardless of the router-enabled flag.
-    if parse_strategy == "adaptive":
-        from app.parsing.adaptive_parser import parse_pdf_adaptive
-        return parse_pdf_adaptive(path)
+    strategy = _normalize_strategy(parse_strategy)
 
     if not _is_router_enabled():
         result = parse_document(path)
         result.parse_sources = ["legacy_rollback"]
         return result
 
-    if parse_strategy == "opendataloader":
-        return _route_opendataloader(path)
+    if strategy == "fast":
+        from app.parsing.fast_parser import parse_pdf_fast
+        return parse_pdf_fast(path)
 
-    if parse_strategy == "vlm_ocr":
+    if strategy == "vlm_ocr":
         return _route_vlm_ocr(path, vlm_page_limit_mode=vlm_page_limit_mode)
 
     # legacy / unknown → existing parser
     return parse_document(path)
 
 
-def _route_opendataloader(path: Path) -> ParseResult:
-    """Try ODL; degrade to legacy if unavailable or if ODL returns a failed result.
-
-    opendataloader_parser.parse_pdf_with_opendataloader() internally catches
-    ImportError (missing package) and Java errors, returning ParseResult with
-    parse_status="failed" and empty text. We check for that and degrade to
-    legacy so that review runs in the API container (no Java) don't hard-fail.
-    """
-    try:
-        from app.parsing.opendataloader_parser import parse_pdf_with_opendataloader
-    except ImportError:
-        logger.warning("ODL unavailable (opendataloader_pdf not installed), falling back to legacy: %s", path.name)
-        result = parse_document(path)
-        result.parse_sources = ["legacy_odl_unavailable"]
-        return result
-
-    odl_result = parse_pdf_with_opendataloader(path)
-    if odl_result.parse_status == "failed" or not odl_result.text.strip():
-        logger.warning("ODL parse failed or produced empty output, falling back to legacy: %s", path.name)
-        result = parse_document(path)
-        result.parse_sources = ["legacy_odl_failed"]
-        return result
-    return odl_result
+def _normalize_strategy(parse_strategy: str | None) -> str:
+    strategy = (parse_strategy or "legacy").strip().lower()
+    if strategy in {"opendataloader", "adaptive"}:
+        logger.warning("PDF parse_strategy=%s is deprecated; routing to vlm_ocr", strategy)
+        return "vlm_ocr"
+    if strategy in {"fast", "vlm_ocr", "legacy"}:
+        return strategy
+    logger.warning("Unknown PDF parse_strategy=%s; falling back to legacy", strategy)
+    return "legacy"
 
 
 def _route_vlm_ocr(path: Path, *, vlm_page_limit_mode: str) -> ParseResult:
@@ -118,5 +106,5 @@ def _route_vlm_ocr(path: Path, *, vlm_page_limit_mode: str) -> ParseResult:
         result.parse_sources = ["legacy_vlm_disabled"]
         return result
 
-    from app.parsing.vlm_ocr import parse_pdf_with_vlm
+    from app.parsing.vlm_ocr_parser import parse_pdf_with_vlm
     return parse_pdf_with_vlm(path, on_page_limit=vlm_page_limit_mode)

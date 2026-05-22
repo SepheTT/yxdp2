@@ -1,15 +1,19 @@
-"""Unit tests for pdf_router and VLM OCR layout_parsing integration."""
+"""Unit tests for pdf_router and selective VLM OCR layout_parsing integration."""
 from __future__ import annotations
 
 import unittest
 import os
-from dataclasses import dataclass
+import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import httpx
 
-from app.parsing.docling_parser import ParseResult
+_BACKEND_DIR = Path(__file__).resolve().parent.parent.parent
+if str(_BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(_BACKEND_DIR))
+
+from app.parsing.types import ParseResult
 
 
 def _make_parse_result(**overrides) -> ParseResult:
@@ -76,12 +80,29 @@ class TestPdfRouter(unittest.TestCase):
         mock_vlm.assert_called_once_with(Path("/tmp/test.pdf"), vlm_page_limit_mode="truncate")
 
     @patch("app.parsing.pdf_router._is_router_enabled", return_value=True)
-    @patch("app.parsing.pdf_router._route_opendataloader")
-    def test_strategy_opendataloader(self, mock_odl, mock_enabled):
+    @patch("app.parsing.fast_parser.parse_pdf_fast")
+    def test_strategy_fast(self, mock_fast, mock_enabled):
         from app.parsing.pdf_router import parse_pdf_routed
-        mock_odl.return_value = _make_parse_result(parse_sources=["opendataloader"])
-        result = parse_pdf_routed(Path("/tmp/test.pdf"), parse_strategy="opendataloader")
-        mock_odl.assert_called_once()
+        mock_fast.return_value = _make_parse_result(parse_sources=["pymupdf"])
+        result = parse_pdf_routed(Path("/tmp/test.pdf"), parse_strategy="fast")
+        mock_fast.assert_called_once_with(Path("/tmp/test.pdf"))
+        self.assertEqual(result.parse_sources, ["pymupdf"])
+
+    @patch("app.parsing.pdf_router._is_router_enabled", return_value=True)
+    @patch("app.parsing.pdf_router._route_vlm_ocr")
+    def test_deprecated_opendataloader_routes_to_vlm_ocr(self, mock_vlm, mock_enabled):
+        from app.parsing.pdf_router import parse_pdf_routed
+        mock_vlm.return_value = _make_parse_result(parse_sources=["vlm_ocr"])
+        parse_pdf_routed(Path("/tmp/test.pdf"), parse_strategy="opendataloader")
+        mock_vlm.assert_called_once_with(Path("/tmp/test.pdf"), vlm_page_limit_mode="fail")
+
+    @patch("app.parsing.pdf_router._is_router_enabled", return_value=True)
+    @patch("app.parsing.pdf_router._route_vlm_ocr")
+    def test_deprecated_adaptive_routes_to_vlm_ocr(self, mock_vlm, mock_enabled):
+        from app.parsing.pdf_router import parse_pdf_routed
+        mock_vlm.return_value = _make_parse_result(parse_sources=["vlm_ocr"])
+        parse_pdf_routed(Path("/tmp/test.pdf"), parse_strategy="adaptive")
+        mock_vlm.assert_called_once_with(Path("/tmp/test.pdf"), vlm_page_limit_mode="fail")
 
     @patch("app.parsing.pdf_router._is_router_enabled", return_value=True)
     @patch("app.parsing.pdf_router.parse_document")
@@ -120,51 +141,8 @@ class TestRouterEnabledFlag(unittest.TestCase):
             self.assertTrue(_is_router_enabled())
 
 
-class TestOdlDegradation(unittest.TestCase):
-    """Tests for ODL unavailable → legacy degradation."""
-
-    @patch("app.parsing.pdf_router.parse_document")
-    def test_odl_import_error_degrades_to_legacy(self, mock_parse):
-        from app.parsing.pdf_router import _route_opendataloader
-        mock_parse.return_value = _make_parse_result()
-        # Simulate ImportError when importing ODL
-        with patch.dict("sys.modules", {"app.parsing.opendataloader_parser": None}):
-            result = _route_opendataloader(Path("/tmp/test.pdf"))
-        self.assertEqual(result.parse_sources, ["legacy_odl_unavailable"])
-
-    @patch("app.parsing.pdf_router.parse_document")
-    def test_odl_failed_result_degrades_to_legacy(self, mock_parse):
-        """ODL returns ParseResult(status=failed) when Java is missing — should degrade."""
-        from app.parsing.pdf_router import _route_opendataloader
-        mock_parse.return_value = _make_parse_result(text="legacy fallback text")
-        failed_odl = _make_parse_result(text="", parse_status="failed", parse_sources=["opendataloader"])
-        with patch("app.parsing.opendataloader_parser.parse_pdf_with_opendataloader", return_value=failed_odl):
-            result = _route_opendataloader(Path("/tmp/test.pdf"))
-        self.assertEqual(result.parse_sources, ["legacy_odl_failed"])
-        self.assertEqual(result.text, "legacy fallback text")
-
-    @patch("app.parsing.pdf_router.parse_document")
-    def test_odl_empty_output_degrades_to_legacy(self, mock_parse):
-        """ODL returns success but empty text — should degrade."""
-        from app.parsing.pdf_router import _route_opendataloader
-        mock_parse.return_value = _make_parse_result(text="legacy fallback text")
-        empty_odl = _make_parse_result(text="", parse_status="success", parse_sources=["opendataloader"])
-        with patch("app.parsing.opendataloader_parser.parse_pdf_with_opendataloader", return_value=empty_odl):
-            result = _route_opendataloader(Path("/tmp/test.pdf"))
-        self.assertEqual(result.parse_sources, ["legacy_odl_failed"])
-
-    def test_odl_success_returns_odl_result(self):
-        """ODL returns valid text — should use ODL result directly."""
-        from app.parsing.pdf_router import _route_opendataloader
-        good_odl = _make_parse_result(text="ODL parsed text", parse_status="success", parse_sources=["opendataloader"])
-        with patch("app.parsing.opendataloader_parser.parse_pdf_with_opendataloader", return_value=good_odl):
-            result = _route_opendataloader(Path("/tmp/test.pdf"))
-        self.assertEqual(result.parse_sources, ["opendataloader"])
-        self.assertEqual(result.text, "ODL parsed text")
-
-
 class TestVlmOcrLayoutParsing(unittest.TestCase):
-    """Tests for GLM-OCR layout_parsing integration (parse_pdf_with_vlm)."""
+    """Tests for GLM-OCR layout_parsing integration (_parse_pdf_batch_with_vlm)."""
 
     def _mock_settings(self, **overrides):
         s = MagicMock()
@@ -208,9 +186,9 @@ class TestVlmOcrLayoutParsing(unittest.TestCase):
     def _run_vlm(self, total_pages=3, on_page_limit="fail",
                  response=None, settings_overrides=None,
                  file_size=1024, fitz_open_error=None):
-        """Helper that wires up all mocks and calls parse_pdf_with_vlm."""
+        """Helper that wires up all mocks and calls _parse_pdf_batch_with_vlm."""
         import sys
-        from app.parsing.vlm_ocr import parse_pdf_with_vlm
+        from app.parsing.vlm_ocr_parser import _parse_pdf_batch_with_vlm
 
         s = self._mock_settings(**(settings_overrides or {}))
 
@@ -229,12 +207,12 @@ class TestVlmOcrLayoutParsing(unittest.TestCase):
             mock_client.__exit__ = MagicMock(return_value=False)
             mock_client.post.return_value = response
 
-        with patch("app.parsing.vlm_ocr.get_settings", return_value=s), \
+        with patch("app.parsing.vlm_ocr_parser.get_settings", return_value=s), \
              patch.dict(sys.modules, {"fitz": mock_fitz}), \
-             patch("app.parsing.vlm_ocr.httpx.Client", return_value=mock_client), \
+             patch("app.parsing.vlm_ocr_parser.httpx.Client", return_value=mock_client), \
              patch("pathlib.Path.stat", return_value=mock_stat), \
              patch("pathlib.Path.read_bytes", return_value=b"%PDF-1.4 fake"):
-            result = parse_pdf_with_vlm(Path("/tmp/test.pdf"), on_page_limit=on_page_limit)
+            result = _parse_pdf_batch_with_vlm(Path("/tmp/test.pdf"), on_page_limit=on_page_limit)
 
         return result, mock_client
 
@@ -350,7 +328,7 @@ class TestVlmOcrLayoutParsing(unittest.TestCase):
 
     def test_timeout_returns_failed(self):
         import sys
-        from app.parsing.vlm_ocr import parse_pdf_with_vlm
+        from app.parsing.vlm_ocr_parser import _parse_pdf_batch_with_vlm
 
         s = self._mock_settings()
         mock_fitz = MagicMock()
@@ -364,12 +342,12 @@ class TestVlmOcrLayoutParsing(unittest.TestCase):
         mock_stat = MagicMock()
         mock_stat.st_size = 1024
 
-        with patch("app.parsing.vlm_ocr.get_settings", return_value=s), \
+        with patch("app.parsing.vlm_ocr_parser.get_settings", return_value=s), \
              patch.dict(sys.modules, {"fitz": mock_fitz}), \
-             patch("app.parsing.vlm_ocr.httpx.Client", return_value=mock_client), \
+             patch("app.parsing.vlm_ocr_parser.httpx.Client", return_value=mock_client), \
              patch("pathlib.Path.stat", return_value=mock_stat), \
              patch("pathlib.Path.read_bytes", return_value=b"%PDF"):
-            result = parse_pdf_with_vlm(Path("/tmp/test.pdf"))
+            result = _parse_pdf_batch_with_vlm(Path("/tmp/test.pdf"))
 
         self.assertEqual(result.parse_status, "failed")
 
@@ -459,6 +437,7 @@ class TestVlmOcrLayoutParsing(unittest.TestCase):
         resp.status_code = 200
         resp.json.side_effect = ValueError("invalid json")
         result, _ = self._run_vlm(total_pages=3, response=resp)
+        self.assertEqual(result.parse_status, "failed")
 
     def test_malformed_elements_in_layout_details_skipped(self):
         """Non-dict, null content, or missing content entries → skipped gracefully."""
@@ -476,6 +455,120 @@ class TestVlmOcrLayoutParsing(unittest.TestCase):
         result, _ = self._run_vlm(total_pages=1, response=resp)
         self.assertEqual(result.parse_status, "success")
         self.assertEqual(result.pages[0]["text"], "Good\n\nAlso good")
+
+
+class TestSelectiveVlmOcrParser(unittest.TestCase):
+    """Tests for the public selective OCR parser."""
+
+    def _settings(self, *, max_pages=100, enabled=True, api_key="test-key"):
+        s = MagicMock()
+        s.vlm_ocr_enabled = enabled
+        s.vlm_ocr_api_key = api_key
+        s.vlm_ocr_max_pages = max_pages
+        s.vlm_ocr_timeout_seconds = 180
+        s.vlm_ocr_api_base = "https://api.example.com/v4"
+        s.vlm_ocr_model = "glm-ocr"
+        return s
+
+    def _page(self, text: str):
+        page = MagicMock()
+        if text:
+            page.get_text.return_value = [(0, 0, 100, 100, text, 0, 0)]
+        else:
+            page.get_text.return_value = []
+        rect = MagicMock()
+        rect.width = 100
+        rect.height = 100
+        page.rect = rect
+        return page
+
+    def _fitz_module(self, pages):
+        doc = MagicMock()
+        doc.__len__ = MagicMock(return_value=len(pages))
+        doc.__getitem__.side_effect = lambda idx: pages[idx]
+        doc.close = MagicMock()
+        fitz = MagicMock()
+        fitz.open.return_value = doc
+        return fitz
+
+    def test_text_layer_pages_do_not_call_ocr(self):
+        import sys
+        from app.parsing.vlm_ocr_parser import parse_pdf_with_vlm
+
+        pages = [
+            self._page("第一页已有足够文本" * 8),
+            self._page("第二页也有足够文本" * 8),
+        ]
+        with patch("app.parsing.vlm_ocr_parser.get_settings", return_value=self._settings()), \
+             patch.dict(sys.modules, {"fitz": self._fitz_module(pages)}), \
+             patch("app.parsing.vlm_ocr_parser._ocr_batch") as mock_ocr:
+            result = parse_pdf_with_vlm(Path("/tmp/text.pdf"))
+
+        mock_ocr.assert_not_called()
+        self.assertEqual(result.parse_status, "success")
+        self.assertEqual(result.ocr_pages, 0)
+        self.assertEqual([page["source"] for page in result.pages], ["pymupdf", "pymupdf"])
+
+    def test_selective_ocr_preserves_original_page_number(self):
+        import sys
+        from app.parsing.vlm_ocr_parser import parse_pdf_with_vlm
+
+        pages = [
+            self._page("第一页已有足够文本" * 8),
+            self._page(""),
+            self._page("第三页已有足够文本" * 8),
+        ]
+        with patch("app.parsing.vlm_ocr_parser.get_settings", return_value=self._settings()), \
+             patch.dict(sys.modules, {"fitz": self._fitz_module(pages)}), \
+             patch("app.parsing.vlm_ocr_parser._ocr_batch", return_value=["第二页 OCR 文本"]) as mock_ocr:
+            result = parse_pdf_with_vlm(Path("/tmp/mixed.pdf"))
+
+        self.assertEqual(mock_ocr.call_args.args[1], [1])
+        self.assertEqual([page["page_no"] for page in result.pages], [1, 2, 3])
+        self.assertEqual(result.pages[1]["text"], "第二页 OCR 文本")
+        self.assertEqual(result.pages[1]["source"], "vlm_ocr")
+        self.assertEqual(result.text, "\n\n".join(page["text"] for page in result.pages if page["text"]))
+
+    def test_truncate_marks_extra_ocr_pages_failed(self):
+        import sys
+        from app.parsing.vlm_ocr_parser import parse_pdf_with_vlm
+
+        pages = [self._page(""), self._page(""), self._page("")]
+        with patch("app.parsing.vlm_ocr_parser.get_settings", return_value=self._settings(max_pages=1)), \
+             patch.dict(sys.modules, {"fitz": self._fitz_module(pages)}), \
+             patch("app.parsing.vlm_ocr_parser._ocr_batch", return_value=["第一页 OCR 文本"]):
+            result = parse_pdf_with_vlm(Path("/tmp/scanned.pdf"), on_page_limit="truncate")
+
+        self.assertEqual(result.skipped_pages, 2)
+        self.assertEqual(result.parse_failed_pages, 0)
+        self.assertEqual(result.ocr_pages, 1)
+        self.assertEqual([page["source"] for page in result.pages], ["vlm_ocr", "ocr_failed", "ocr_failed"])
+
+
+class TestFastParser(unittest.TestCase):
+    def _page(self, text: str):
+        page = MagicMock()
+        page.get_text.return_value = [(0, 0, 100, 100, text, 0, 0)] if text else []
+        return page
+
+    def test_empty_text_layer_fails_without_ocr_failed_count(self):
+        import sys
+        from app.parsing.fast_parser import parse_pdf_fast
+
+        pages = [self._page("")]
+        doc = MagicMock()
+        doc.__len__ = MagicMock(return_value=1)
+        doc.__getitem__.side_effect = lambda idx: pages[idx]
+        doc.close = MagicMock()
+        fitz = MagicMock()
+        fitz.open.return_value = doc
+
+        with patch.dict(sys.modules, {"fitz": fitz}):
+            result = parse_pdf_fast(Path("/tmp/scanned.pdf"))
+
+        self.assertEqual(result.parse_status, "failed")
+        self.assertEqual(result.parse_failed_pages, 0)
+        self.assertEqual(result.pages, [{"page_no": 1, "text": "", "source": "pymupdf"}])
 
 
 class TestParsePdfNodeAlerts(unittest.TestCase):
