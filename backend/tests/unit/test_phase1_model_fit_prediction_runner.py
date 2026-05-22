@@ -261,18 +261,18 @@ class TestPhase1ModelFitPredictionRunner(unittest.TestCase):
         self.assertEqual(updated["labs"][0]["result"], "阳性")
         self.assertEqual(updated["procedures"][0]["notes"], "急诊脑血管造影，以决定是否手术开通")
 
-    @patch("scripts.run_phase1_model_fit_predictions.parse_document")
+    @patch("scripts.run_phase1_model_fit_predictions.parse_non_pdf_document")
     @patch("scripts.run_phase1_model_fit_predictions._extract_case_doc_path")
     def test_extract_case_source_payload_raw_doc_uses_parser_metadata(self, mock_doc_path, mock_parse_document):
         doc_path = Path("/tmp/case-a.docx")
         mock_doc_path.return_value = ("case_a_0488476", doc_path)
         mock_parse_document.return_value = ParseResult(
             text="原始病历文本",
-            pages=[{"page_no": 1, "text": "原始病历文本", "source": "docling"}],
+            pages=[{"page_no": 1, "text": "原始病历文本", "source": "docx_native"}],
             total_pages=1,
             ocr_pages=0,
-            parse_status="success_docling",
-            parse_sources=["docling"],
+            parse_status="success_docx_native",
+            parse_sources=["docx_native"],
         )
 
         payload = _extract_case_source_payload("case_a", "raw_doc")
@@ -281,10 +281,10 @@ class TestPhase1ModelFitPredictionRunner(unittest.TestCase):
         self.assertEqual(payload["doc_path"], doc_path)
         self.assertEqual(payload["parsed_text"], "原始病历文本")
         self.assertEqual(payload["source_context_files"], [str(doc_path)])
-        self.assertEqual(payload["parse_meta"]["parse_status"], "success_docling")
-        self.assertEqual(payload["parse_meta"]["parse_sources"], ["docling"])
+        self.assertEqual(payload["parse_meta"]["parse_status"], "success_docx_native")
+        self.assertEqual(payload["parse_meta"]["parse_sources"], ["docx_native"])
 
-    @patch("scripts.run_phase1_model_fit_predictions.parse_document")
+    @patch("scripts.run_phase1_model_fit_predictions.parse_non_pdf_document")
     def test_extract_raw_doc_case_text_preserves_line_structure(self, mock_parse_document):
         path = Path("/tmp/case-a.docx")
         mock_parse_document.return_value = ParseResult(

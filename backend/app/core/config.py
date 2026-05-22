@@ -200,7 +200,7 @@ class Settings:
     # KB PDF engine upgrade
     kb_pdf_engine_router_enabled: bool
     pdf_engine_router_enabled: bool | None  # New: overrides kb_pdf_engine_router_enabled when set
-    pdf_parse_engine_default: str  # "fast" | "vlm_ocr" | "legacy"
+    pdf_parse_engine_default: str  # "fast" | "vlm_ocr"
     vlm_ocr_enabled: bool
     vlm_ocr_api_base: str
     vlm_ocr_internal_token: str
@@ -248,7 +248,8 @@ _VALID_CHART_QC_CATALOG_SHADOW_EVAL = {"off", "shadow_run"}
 _VALID_CHART_QC_COMPILER = {"legacy", "new_shadow", "new_primary"}
 _VALID_CHART_QC_READ_SOURCE = {"hybrid_w1", "qc_tables"}
 _VALID_MODEL_REGISTRY_ENABLED = {"false", "shadow", "true"}
-_VALID_PDF_PARSE_ENGINE_DEFAULTS = {"fast", "vlm_ocr", "legacy"}
+_VALID_PDF_PARSE_ENGINE_DEFAULTS = {"fast", "vlm_ocr"}
+_REMOVED_PDF_PARSE_ENGINE_DEFAULTS = {"legacy"}
 _DEPRECATED_PDF_PARSE_ENGINE_DEFAULTS = {"opendataloader", "adaptive"}
 
 
@@ -331,8 +332,14 @@ def _validated_enum_env(env_name: str, default: str, valid_values: set[str]) -> 
 def _validated_pdf_parse_engine_default() -> str:
     raw = os.getenv("PDF_PARSE_ENGINE_DEFAULT")
     if raw is None or raw.strip() == "":
-        return "legacy"
+        return "vlm_ocr"
     value = raw.strip().lower()
+    if value in _REMOVED_PDF_PARSE_ENGINE_DEFAULTS:
+        logging.getLogger("app.core.config").warning(
+            "PDF_PARSE_ENGINE_DEFAULT='%s' has been removed, falling back to 'fast'",
+            value,
+        )
+        return "fast"
     if value in _DEPRECATED_PDF_PARSE_ENGINE_DEFAULTS:
         logging.getLogger("app.core.config").warning(
             "PDF_PARSE_ENGINE_DEFAULT='%s' is deprecated, mapping to 'vlm_ocr'",
@@ -341,10 +348,10 @@ def _validated_pdf_parse_engine_default() -> str:
         return "vlm_ocr"
     if value not in _VALID_PDF_PARSE_ENGINE_DEFAULTS:
         logging.getLogger("app.core.config").warning(
-            "PDF_PARSE_ENGINE_DEFAULT='%s' invalid, falling back to 'legacy'",
+            "PDF_PARSE_ENGINE_DEFAULT='%s' invalid, falling back to 'fast'",
             value,
         )
-        return "legacy"
+        return "fast"
     return value
 
 

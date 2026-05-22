@@ -109,7 +109,7 @@ def parse_pdf(state: GraphState) -> GraphState:
     if state.get("runtime_adapter") == "clinical_table_batch":
         return state
 
-    strategy = state.get("runtime_options", {}).get("_parse_strategy", "legacy")
+    strategy = state.get("runtime_options", {}).get("_parse_strategy", "vlm_ocr")
     files = state.get("files", [])
     file_texts: list[str] = []
     pages: list[dict] = []

@@ -3755,9 +3755,9 @@ def init_pg_tables() -> None:
         conn.execute(text("ALTER TABLE kb_documents ADD COLUMN IF NOT EXISTS status_updated_at TIMESTAMPTZ"))
         conn.execute(text("ALTER TABLE kb_documents ADD COLUMN IF NOT EXISTS active_job_id VARCHAR"))
 
-        # Backfill parse_strategy='legacy' for PDF documents
+        # Backfill parse_strategy for PDF documents in new installs.
         conn.execute(text("""
-            UPDATE kb_documents AS d SET parse_strategy = 'legacy'
+            UPDATE kb_documents AS d SET parse_strategy = 'vlm_ocr'
             FROM files AS f
             WHERE d.parse_strategy IS NULL
               AND d.source_file_id = f.file_id
@@ -3778,10 +3778,10 @@ def init_pg_tables() -> None:
         _migrate_kb_parse_status(conn)
 
         # system_settings: seed default PDF parse engine from env config.
-        # Respects PDF_PARSE_ENGINE_DEFAULT if set; otherwise defaults to 'legacy'.
+        # Respects PDF_PARSE_ENGINE_DEFAULT if set; otherwise defaults to 'vlm_ocr'.
         import json as _json
         from app.core.config import get_settings as _get_settings
-        _seed_engine = _get_settings().pdf_parse_engine_default or "legacy"
+        _seed_engine = _get_settings().pdf_parse_engine_default or "vlm_ocr"
         conn.execute(text(
             "INSERT INTO system_settings (setting_key, setting_value_json, updated_at) "
             "VALUES ('kb_default_pdf_parse_strategy', :val, NOW()::text) "

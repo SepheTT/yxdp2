@@ -17,15 +17,22 @@ TOTAL_TEXT_BUDGET = 12000
 
 
 def _read_document_text(path: Path, *, max_chars: int = MAX_UNSTRUCTURED_CHARS) -> str:
-    """Extract plain text from PDF/Word/TXT using docling_parser.
+    """Extract plain text from PDF/Word/TXT using the current parser stack.
 
-    Uses the existing docling_parser which supports PDF (pymupdf/docling/OCR),
-    DOCX (XML extraction), DOC (textutil), TXT, etc.
+    PDFs use the routed PDF parser; non-PDF files use non_pdf_parser.
     Returns plain text truncated to max_chars. Never raises.
     """
     try:
-        from app.parsing.docling_parser import parse_document
-        result = parse_document(path)
+        if path.suffix.lower() == ".pdf":
+            from app.parsing.pdf_router import parse_pdf_routed
+            result = parse_pdf_routed(
+                path,
+                parse_strategy="vlm_ocr",
+                vlm_page_limit_mode="truncate",
+            )
+        else:
+            from app.parsing.non_pdf_parser import parse_non_pdf_document
+            result = parse_non_pdf_document(path)
         text = result.text or ""
         return text[:max_chars].strip()
     except Exception:

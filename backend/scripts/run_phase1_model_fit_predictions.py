@@ -40,7 +40,8 @@ from app.graph.nodes.extract_patient_facts import (
     llm_extract_segment_facts,
 )
 from app.llm.prompt_loader import load_prompt
-from app.parsing.docling_parser import parse_document
+from app.parsing.non_pdf_parser import parse_non_pdf_document
+from app.parsing.pdf_router import parse_pdf_routed
 DEFAULT_EVAL_MANIFEST = _REPO_ROOT / "tasks" / "phase0" / "model-fit-eval" / "mfe1-eval-manifest.json"
 DEFAULT_BUNDLE_PATH = _REPO_ROOT / "tasks" / "phase0" / "clinical-bundle" / "bundle-sample.json"
 CASE_SOURCE_NOTES = {
@@ -247,7 +248,10 @@ def _extract_repo_case_text(case_key: str) -> tuple[str, list[str]]:
 
 
 def _extract_raw_doc_case_text(doc_path: Path) -> tuple[str, list[str], dict[str, Any]]:
-    parsed = parse_document(doc_path)
+    if doc_path.suffix.lower() == ".pdf":
+        parsed = parse_pdf_routed(doc_path, parse_strategy="vlm_ocr", vlm_page_limit_mode="truncate")
+    else:
+        parsed = parse_non_pdf_document(doc_path)
     parsed_text = str(parsed.text or "").replace("\r\n", "\n").replace("\r", "\n")
     parsed_text = re.sub(r"[ \t]+\n", "\n", parsed_text)
     parsed_text = re.sub(r"\n{3,}", "\n\n", parsed_text).strip()

@@ -35,8 +35,8 @@ class TestPdfRouter(unittest.TestCase):
     """Tests for parse_pdf_routed routing logic."""
 
     @patch("app.parsing.pdf_router._is_router_enabled", return_value=True)
-    @patch("app.parsing.pdf_router.parse_document")
-    def test_non_pdf_always_legacy(self, mock_parse, mock_enabled):
+    @patch("app.parsing.pdf_router.parse_non_pdf_document")
+    def test_non_pdf_uses_non_pdf_parser(self, mock_parse, mock_enabled):
         from app.parsing.pdf_router import parse_pdf_routed
         mock_parse.return_value = _make_parse_result()
         result = parse_pdf_routed(Path("/tmp/test.docx"), parse_strategy="vlm_ocr")
@@ -44,21 +44,20 @@ class TestPdfRouter(unittest.TestCase):
         self.assertEqual(result.text, "sample text")
 
     @patch("app.parsing.pdf_router._is_router_enabled", return_value=False)
-    @patch("app.parsing.pdf_router.parse_document")
-    def test_router_disabled_forces_legacy(self, mock_parse, mock_enabled):
+    @patch("app.parsing.fast_parser.parse_pdf_fast")
+    def test_router_disabled_forces_fast(self, mock_fast, mock_enabled):
         from app.parsing.pdf_router import parse_pdf_routed
-        mock_parse.return_value = _make_parse_result()
+        mock_fast.return_value = _make_parse_result(parse_sources=["pymupdf"])
         result = parse_pdf_routed(Path("/tmp/test.pdf"), parse_strategy="vlm_ocr")
-        mock_parse.assert_called_once()
-        self.assertEqual(result.parse_sources, ["legacy_rollback"])
+        mock_fast.assert_called_once_with(Path("/tmp/test.pdf"))
+        self.assertEqual(result.parse_sources, ["fast_router_disabled"])
 
     @patch("app.parsing.pdf_router._is_router_enabled", return_value=True)
-    @patch("app.parsing.pdf_router.parse_document")
-    def test_strategy_legacy(self, mock_parse, mock_enabled):
+    def test_strategy_legacy_is_removed(self, mock_enabled):
         from app.parsing.pdf_router import parse_pdf_routed
-        mock_parse.return_value = _make_parse_result()
         result = parse_pdf_routed(Path("/tmp/test.pdf"), parse_strategy="legacy")
-        mock_parse.assert_called_once()
+        self.assertEqual(result.parse_status, "failed")
+        self.assertEqual(result.parse_sources, ["invalid_parse_strategy"])
 
     @patch("app.parsing.pdf_router._is_router_enabled", return_value=True)
     @patch("app.parsing.pdf_router._route_vlm_ocr")
@@ -121,12 +120,11 @@ class TestPdfRouter(unittest.TestCase):
         )
 
     @patch("app.parsing.pdf_router._is_router_enabled", return_value=True)
-    @patch("app.parsing.pdf_router.parse_document")
-    def test_strategy_unknown_falls_to_legacy(self, mock_parse, mock_enabled):
+    def test_strategy_unknown_fails_closed(self, mock_enabled):
         from app.parsing.pdf_router import parse_pdf_routed
-        mock_parse.return_value = _make_parse_result()
         result = parse_pdf_routed(Path("/tmp/test.pdf"), parse_strategy="unknown_engine")
-        mock_parse.assert_called_once()
+        self.assertEqual(result.parse_status, "failed")
+        self.assertEqual(result.parse_sources, ["invalid_parse_strategy"])
 
 
 class TestRouterEnabledFlag(unittest.TestCase):
@@ -930,13 +928,13 @@ class TestParsePdfNodeAlerts(unittest.TestCase):
         self.assertEqual(call_args.kwargs["parse_strategy"], "vlm_ocr")
 
     @patch("app.graph.nodes.parse_pdf.parse_pdf_routed")
-    def test_missing_strategy_defaults_to_legacy(self, mock_router):
+    def test_missing_strategy_defaults_to_vlm_ocr(self, mock_router):
         from app.graph.nodes.parse_pdf import parse_pdf
         mock_router.return_value = _make_parse_result()
         state = self._make_state(files=[{"stored_path": "/tmp/test.pdf"}])
         parse_pdf(state)
         call_args = mock_router.call_args
-        self.assertEqual(call_args.kwargs["parse_strategy"], "legacy")
+        self.assertEqual(call_args.kwargs["parse_strategy"], "vlm_ocr")
 
 
 if __name__ == "__main__":

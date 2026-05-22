@@ -61,7 +61,8 @@ import { Input } from "@/components/ui/input";
 const STRATEGY_LABELS: Record<string, string> = {
   fast: "Fast",
   vlm_ocr: "GLM-OCR",
-  legacy: "Legacy",
+  adaptive: "Adaptive（已废弃）",
+  opendataloader: "OpenDataLoader（已废弃）",
 };
 
 function MetricCard({
@@ -466,7 +467,6 @@ export default function KbPage(): JSX.Element {
                         <SelectItem value="vlm_ocr" disabled={!engineInfo.vlm_ocr_enabled}>
                           GLM-OCR（在线）{!engineInfo.vlm_ocr_enabled ? " — 未配置" : ""}
                         </SelectItem>
-                        <SelectItem value="legacy">Legacy（兼容旧解析）</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
@@ -476,7 +476,7 @@ export default function KbPage(): JSX.Element {
                       切换说明
                     </div>
                     <p className="mt-2">
-                      Fast 只读取 PDF 文本层；GLM-OCR 只将低文本页送线上 OCR。已有文档若要切换策略，仍需在文档表里手动触发重解析。
+                      Fast 只读取 PDF 文本层，不识别扫描件；GLM-OCR 只将低文本页送线上 OCR。已有文档若要切换策略，仍需在文档表里手动触发重解析。
                     </p>
                     {savingEngine ? (
                       <div className="mt-3 flex items-center gap-2 text-badge text-muted-foreground">

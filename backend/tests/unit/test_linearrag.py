@@ -418,7 +418,7 @@ class TestSavepointIsolation(unittest.TestCase):
              ), \
              patch("app.services.kb_service.fetch_all", return_value=[]), \
              patch(
-                 "app.services.kb_service.parse_document",
+                 "app.services.kb_service._parse_kb_source_document",
                  return_value=ParseResult(
                      text="test",
                      pages=[],

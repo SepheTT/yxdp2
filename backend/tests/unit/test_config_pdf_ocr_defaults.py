@@ -77,16 +77,30 @@ class TestGlmOcrConfigDefaults(unittest.TestCase):
         self.assertFalse(hasattr(s, "odl_force_ocr"))
         self.assertFalse(hasattr(s, "odl_ocr_lang"))
 
-    def test_pdf_parse_engine_default_stays_legacy_for_compatibility(self):
+    def test_pdf_parse_engine_default_is_vlm_ocr_after_legacy_backfill(self):
         s = self._get_clean_settings()
-        self.assertEqual(s.pdf_parse_engine_default, "legacy")
+        self.assertEqual(s.pdf_parse_engine_default, "vlm_ocr")
 
-    def test_deprecated_pdf_parse_engine_env_maps_to_vlm(self):
+    def test_removed_pdf_parse_engine_env_falls_back_to_fast(self):
         clean_env = {
             k: v for k, v in os.environ.items()
             if not k.startswith("VLM_OCR_") and k != "PDF_PARSE_ENGINE_DEFAULT"
         }
-        clean_env["PDF_PARSE_ENGINE_DEFAULT"] = "opendataloader"
+        clean_env["PDF_PARSE_ENGINE_DEFAULT"] = "legacy"
+        with patch.dict(os.environ, clean_env, clear=True):
+            from app.core.config import get_settings
+            get_settings.cache_clear()
+            try:
+                self.assertEqual(get_settings().pdf_parse_engine_default, "fast")
+            finally:
+                get_settings.cache_clear()
+
+    def test_deprecated_pdf_parse_engine_env_maps_to_vlm_ocr(self):
+        clean_env = {
+            k: v for k, v in os.environ.items()
+            if not k.startswith("VLM_OCR_") and k != "PDF_PARSE_ENGINE_DEFAULT"
+        }
+        clean_env["PDF_PARSE_ENGINE_DEFAULT"] = "adaptive"
         with patch.dict(os.environ, clean_env, clear=True):
             from app.core.config import get_settings
             get_settings.cache_clear()
@@ -95,7 +109,7 @@ class TestGlmOcrConfigDefaults(unittest.TestCase):
             finally:
                 get_settings.cache_clear()
 
-    def test_invalid_pdf_parse_engine_env_falls_back_to_legacy(self):
+    def test_invalid_pdf_parse_engine_env_falls_back_to_fast(self):
         clean_env = {
             k: v for k, v in os.environ.items()
             if not k.startswith("VLM_OCR_") and k != "PDF_PARSE_ENGINE_DEFAULT"
@@ -105,7 +119,7 @@ class TestGlmOcrConfigDefaults(unittest.TestCase):
             from app.core.config import get_settings
             get_settings.cache_clear()
             try:
-                self.assertEqual(get_settings().pdf_parse_engine_default, "legacy")
+                self.assertEqual(get_settings().pdf_parse_engine_default, "fast")
             finally:
                 get_settings.cache_clear()
 

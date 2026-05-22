@@ -219,21 +219,12 @@ def _warm_pdf_parser(file_id: str) -> tuple[int, str]:
 
     Why this matters
     ----------------
-    parse_pdf_routed (docling_parser.parse_document) picks among docling /
-    text_layer / ocrmypdf / paddleocr based on _char_count thresholds.
-    On a cold process the first parse can land in the "success_ocrmypdf"
-    branch (text_layer + ocrmypdf only), and subsequent parses — once
-    docling's lazy state is warm — land in "success_docling_ocrmypdf",
-    producing different text length for the same file. We measured 127
-    chars cold vs 111 chars warm on the standard A/B fixture (a 938-byte
-    smoke PDF), traced via:
+    Previous parser generations had cold/warm differences in the legacy
+    fallback chain. This warm-up is kept as a cheap determinism guard for the
+    current routed parser.
 
         $ # fresh process each time
         $ for i in 1 2 3; do python -c "parse_pdf_routed(...)"; done
-        process 1: len=127 status=success_ocrmypdf
-        process 2: len=111 status=success_docling_ocrmypdf
-        process 3: len=111 status=success_docling_ocrmypdf
-
     Because the harness runs V1 first and V2 second within the same
     process, V1 saw the cold result and V2 saw the warm result — leading
     to V1's extract_patient_facts producing real medications/diagnoses
@@ -244,7 +235,7 @@ def _warm_pdf_parser(file_id: str) -> tuple[int, str]:
     --------------
     Calls parse_pdf_routed once on the fixture and discards the result.
     Both A/B phases then see the warm-state output and produce
-    deterministic patient_facts. We use ``parse_strategy='legacy'`` and
+    deterministic patient_facts. We use ``parse_strategy='vlm_ocr'`` and
     ``vlm_page_limit_mode='truncate'`` so the warm-up exercises the
     exact same code path the workflow's parse_pdf node will hit.
 
@@ -287,15 +278,14 @@ def _warm_pdf_parser(file_id: str) -> tuple[int, str]:
         )
 
     # Three consecutive parses: the first transitions the process from
-    # cold to warm (this is the call we deliberately throw away — its
-    # output may be the cold-only "success_ocrmypdf" branch). The second
-    # and third confirm the warm output is stable; if they ever differ,
+    # cold to warm (this is the call we deliberately throw away). The
+    # second and third confirm the warm output is stable; if they ever differ,
     # the V1 and V2 phases would still see different text and the
     # comparator would catch a phantom "regression". Bail loudly so a
     # future parser change can't sneak nondeterminism back in.
-    parse_pdf_routed(path, parse_strategy="legacy", vlm_page_limit_mode="truncate")
-    warm_a = parse_pdf_routed(path, parse_strategy="legacy", vlm_page_limit_mode="truncate")
-    warm_b = parse_pdf_routed(path, parse_strategy="legacy", vlm_page_limit_mode="truncate")
+    parse_pdf_routed(path, parse_strategy="vlm_ocr", vlm_page_limit_mode="truncate")
+    warm_a = parse_pdf_routed(path, parse_strategy="vlm_ocr", vlm_page_limit_mode="truncate")
+    warm_b = parse_pdf_routed(path, parse_strategy="vlm_ocr", vlm_page_limit_mode="truncate")
     if warm_a.text != warm_b.text or warm_a.parse_status != warm_b.parse_status:
         raise SystemExit(
             "PDF parser non-determinism persists after warm-up:\n"
@@ -875,10 +865,10 @@ def main() -> int:
         skill_id_by_code = _resolve_sample_skill_ids(conn)
 
     # Pre-warm the PDF parser so V1's first parse and V2's second parse
-    # both observe the same warm-state output. Without this the docling
-    # cold/warm transition (success_ocrmypdf vs success_docling_ocrmypdf)
-    # can hand V1 and V2 different parsed_text and the comparator catches
-    # a phantom regression that's actually a parser warm-up artifact.
+    # both observe the same warm-state output. Without this, parser
+    # cold/warm transitions can hand V1 and V2 different parsed_text and
+    # the comparator catches a phantom regression that's actually a
+    # parser warm-up artifact.
     print(f"[preflight] warming PDF parser on file_id={args.file_id} ...", flush=True)
     warm_len, warm_status = _warm_pdf_parser(args.file_id)
     print(f"[preflight] parser warm: text_len={warm_len} status={warm_status}", flush=True)

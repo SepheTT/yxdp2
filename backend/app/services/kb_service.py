@@ -18,7 +18,8 @@ from app.core.storage import require_local_path, resolve_file_reference_path
 
 logger = logging.getLogger(__name__)
 from app.parsing.chunker import chunk_pages, chunk_text
-from app.parsing.docling_parser import parse_document
+from app.parsing.non_pdf_parser import parse_non_pdf_document
+from app.parsing.pdf_router import parse_pdf_routed
 from app.parsing.types import ParseResult
 from app.retrieval.pg_qdrant_stack import index_kb_chunks
 from app.retrieval.pg_fts import count_retrieval_chunks, search_retrieval_chunks_fts
@@ -36,6 +37,20 @@ class IngestEnqueueError(Exception):
 
 
 KB_INGEST_QUEUE_NAME = "arq:kb_ingest"
+
+
+def _parse_kb_source_document(
+    conn,
+    path: Path,
+    *,
+    parse_strategy: str | None = None,
+) -> ParseResult:
+    if path.suffix.lower() != ".pdf":
+        return parse_non_pdf_document(path)
+    if not parse_strategy:
+        from app.services.system_settings_service import get_kb_default_pdf_parse_strategy
+        parse_strategy = get_kb_default_pdf_parse_strategy(conn)
+    return parse_pdf_routed(path, parse_strategy=parse_strategy)
 
 
 def _generate_job_id(doc_id: str, action: str) -> str:
@@ -333,7 +348,11 @@ def _index_document_chunks(
     else:
         raise ValueError(f"doc_id {doc_id} has no resolvable source file")
 
-    result = parsed or parse_document(resolved_path)
+    result = parsed or _parse_kb_source_document(
+        conn,
+        resolved_path,
+        parse_strategy=(doc_row or {}).get("parse_strategy"),
+    )
     chunks = _build_document_chunks(doc_id, result)
     if not chunks:
         # Keep the retrieval chain stable even when parsing is unavailable.
@@ -377,8 +396,8 @@ def _index_document_chunks(
     )
 
     index_status = "success"
-    # Decompose compound parse_status (e.g. 'success_docling_ocrmypdf')
-    # into normalized parse_status + parse_sources_json
+    # Decompose compound parse_status, if any, into normalized
+    # parse_status + parse_sources_json.
     normalized_status, parse_sources = _decompose_parse_status(result.parse_status)
     execute(
         conn,
@@ -435,7 +454,12 @@ def create_kb_document(
     if not file_row:
         raise ValueError("file_id not found")
 
-    parsed = parse_document(require_local_path(file_row))
+    resolved_path = require_local_path(file_row)
+    parse_strategy = None
+    if resolved_path.suffix.lower() == ".pdf":
+        from app.services.system_settings_service import get_kb_default_pdf_parse_strategy
+        parse_strategy = get_kb_default_pdf_parse_strategy(conn)
+    parsed = _parse_kb_source_document(conn, resolved_path, parse_strategy=parse_strategy)
 
     doc_id = str(uuid.uuid4())
     execute(
@@ -445,8 +469,9 @@ def create_kb_document(
           doc_id, doc_title, doc_type, version_label, effective_date,
           source_file_id, upload_status, parse_status, index_status,
           total_pages, ocr_pages, parse_failed_pages, quality_score, created_at,
-          visibility_scope, owner_user_id, source_channel, is_searchable
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+          visibility_scope, owner_user_id, source_channel, is_searchable,
+          parse_strategy
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             doc_id,
@@ -467,6 +492,7 @@ def create_kb_document(
             file_row.get("owner_user_id"),
             file_row.get("source_channel") or "legacy",
             False,
+            parse_strategy,
         ),
     )
     _index_document_chunks(conn, doc_id=doc_id, file_row=file_row, parsed=parsed)

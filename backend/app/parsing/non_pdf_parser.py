@@ -156,17 +156,6 @@ def _extract_text_with_textutil(path: Path) -> str:
     return _clean_text(completed.stdout)
 
 
-def _extract_image_text(path: Path) -> str:
-    try:
-        from app.parsing.paddle_ocr import ocr_text_fallback
-    except Exception:
-        return ""
-    try:
-        return _clean_text(ocr_text_fallback(path.read_bytes()))
-    except Exception:
-        return ""
-
-
 def parse_non_pdf_document(path: Path) -> ParseResult:
     if not path.exists():
         return ParseResult(text="", pages=[], total_pages=1, ocr_pages=0, parse_status="success_placeholder")
@@ -188,8 +177,7 @@ def parse_non_pdf_document(path: Path) -> ParseResult:
         return _single_page_result("", source="plain", status="success_placeholder")
 
     if suffix in {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff"}:
-        text = _extract_image_text(path)
-        return _single_page_result(text, source="paddle_ocr", status="success_paddle_ocr", ocr_pages=1 if text else 0)
+        return _single_page_result("", source="plain", status="success_placeholder")
 
     if suffix == ".xlsx":
         text = _extract_xlsx_text(path)

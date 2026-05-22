@@ -1,10 +1,10 @@
 """Global PDF parse router.
 
 Routes PDF parsing to the appropriate engine based on parse_strategy.
-Non-PDF documents always fall through to parse_document().
+Non-PDF documents fall through to parse_non_pdf_document().
 
 Respects PDF_ENGINE_ROUTER_ENABLED (falls back to KB_PDF_ENGINE_ROUTER_ENABLED):
-when False, all PDFs use legacy parser regardless of parse_strategy.
+when False, all PDFs use fast text-layer parsing regardless of parse_strategy.
 
 The vlm_page_limit_mode parameter controls VLM OCR behavior when selected OCR
 pages exceed the page limit: "fail" (default, KB behavior) returns failed;
@@ -16,7 +16,7 @@ import logging
 import os
 from pathlib import Path
 
-from app.parsing.docling_parser import parse_document
+from app.parsing.non_pdf_parser import parse_non_pdf_document
 from app.parsing.types import ParseResult
 
 logger = logging.getLogger(__name__)
@@ -49,31 +49,34 @@ def parse_pdf_routed(
 
     Args:
         path: Path to the file to parse.
-        parse_strategy: Required. One of "fast", "vlm_ocr", "legacy".
-            Deprecated "opendataloader" / "adaptive" values map to "vlm_ocr".
+        parse_strategy: Required. One of "fast", "vlm_ocr".
         vlm_page_limit_mode: "fail" (default, KB) or "truncate" (review).
             Controls VLM OCR behavior when selected OCR pages exceed vlm_ocr_max_pages.
 
     Routing rules:
-    - Non-PDF files: always use parse_document() regardless of strategy.
-    - PDF_ENGINE_ROUTER_ENABLED=false: force legacy for all PDFs.
+    - Non-PDF files: always use parse_non_pdf_document() regardless of strategy.
+    - PDF_ENGINE_ROUTER_ENABLED=false: force fast text-layer parsing for all PDFs.
     - "fast": PyMuPDF text layer only, no OCR fallback.
     - "vlm_ocr": selective GLM-OCR fallback for weak text-layer pages.
-    - "opendataloader" / "adaptive": deprecated aliases for "vlm_ocr".
-    - "legacy" or unknown: use parse_document().
+    - "opendataloader" / "adaptive": historical aliases for "vlm_ocr".
+    - "legacy" / unknown: fail closed.
 
     Degradation:
-    - VLM disabled: degrade to legacy + logger.warning.
-    - Never raises — legacy is always available as fallback.
+    - VLM disabled: degrade to fast + logger.warning.
+    - Removed or unknown strategies return a failed ParseResult.
     """
     if path.suffix.lower() != ".pdf":
-        return parse_document(path)
+        return parse_non_pdf_document(path)
 
     strategy = _normalize_strategy(parse_strategy)
+    if strategy is None:
+        return _invalid_strategy_result(path, parse_strategy)
 
     if not _is_router_enabled():
-        result = parse_document(path)
-        result.parse_sources = ["legacy_rollback"]
+        from app.parsing.fast_parser import parse_pdf_fast
+        logger.warning("PDF engine router disabled; falling back to fast parser: %s", path.name)
+        result = parse_pdf_fast(path)
+        result.parse_sources = ["fast_router_disabled"]
         return result
 
     if strategy == "fast":
@@ -87,19 +90,34 @@ def parse_pdf_routed(
             trace_context=trace_context,
         )
 
-    # legacy / unknown → existing parser
-    return parse_document(path)
+    return _invalid_strategy_result(path, parse_strategy)
 
 
-def _normalize_strategy(parse_strategy: str | None) -> str:
-    strategy = (parse_strategy or "legacy").strip().lower()
+def _normalize_strategy(parse_strategy: str | None) -> str | None:
+    strategy = (parse_strategy or "vlm_ocr").strip().lower()
     if strategy in {"opendataloader", "adaptive"}:
         logger.warning("PDF parse_strategy=%s is deprecated; routing to vlm_ocr", strategy)
         return "vlm_ocr"
-    if strategy in {"fast", "vlm_ocr", "legacy"}:
+    if strategy == "legacy":
+        logger.warning("PDF parse_strategy=legacy has been removed after P1-B backfill")
+        return None
+    if strategy in {"fast", "vlm_ocr"}:
         return strategy
-    logger.warning("Unknown PDF parse_strategy=%s; falling back to legacy", strategy)
-    return "legacy"
+    logger.warning("Unknown PDF parse_strategy=%s; refusing to parse", strategy)
+    return None
+
+
+def _invalid_strategy_result(path: Path, parse_strategy: str | None) -> ParseResult:
+    return ParseResult(
+        text="",
+        pages=[],
+        total_pages=0,
+        ocr_pages=0,
+        parse_status="failed",
+        parse_failed_pages=0,
+        skipped_pages=0,
+        parse_sources=["invalid_parse_strategy"],
+    )
 
 
 def _route_vlm_ocr(
@@ -108,12 +126,13 @@ def _route_vlm_ocr(
     vlm_page_limit_mode: str,
     trace_context: dict | None = None,
 ) -> ParseResult:
-    """Route to VLM OCR; degrade to legacy if VLM is disabled."""
+    """Route to VLM OCR; degrade to fast if VLM is disabled."""
     from app.core.config import get_settings
     if not get_settings().vlm_ocr_enabled:
-        logger.warning("VLM OCR disabled but parse_strategy=vlm_ocr, falling back to legacy: %s", path.name)
-        result = parse_document(path)
-        result.parse_sources = ["legacy_vlm_disabled"]
+        logger.warning("VLM OCR disabled but parse_strategy=vlm_ocr, falling back to fast: %s", path.name)
+        from app.parsing.fast_parser import parse_pdf_fast
+        result = parse_pdf_fast(path)
+        result.parse_sources = ["fast_vlm_disabled"]
         return result
 
     from app.parsing.vlm_ocr_parser import parse_pdf_with_vlm

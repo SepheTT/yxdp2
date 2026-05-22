@@ -141,8 +141,8 @@ async def index_kb_document(ctx: dict[str, Any], doc_id: str) -> dict[str, Any]:
             # ── Phase 3-4: Remote index refresh ──
             # Persist parse metadata NOW so it survives even if remote refresh fails.
             # Mark entering remote refresh: is_searchable=false (old remote data about to be deleted)
-            # Legacy parse_document() returns parse_sources=None but encodes provenance
-            # in compound parse_status (e.g. 'success_docling'). Extract it.
+            # Some parsers return parse_sources=None but encode provenance in a
+            # compound parse_status. Extract it for stored metadata.
             parse_sources = parsed.parse_sources
             if not parse_sources and parsed.parse_status and parsed.parse_status != "success":
                 from app.core.parse_status_util import decompose_parse_status

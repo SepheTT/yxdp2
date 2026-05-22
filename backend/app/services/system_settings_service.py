@@ -12,13 +12,17 @@ from app.core.database import execute, fetch_one, utc_now_iso
 
 logger = logging.getLogger(__name__)
 
-_VALID_PDF_STRATEGIES = {"fast", "vlm_ocr", "legacy"}
+_VALID_PDF_STRATEGIES = {"fast", "vlm_ocr"}
+_REMOVED_PDF_STRATEGIES = {"legacy"}
 _DEPRECATED_PDF_STRATEGIES = {"opendataloader", "adaptive"}
 
 
 def _normalize_pdf_strategy(raw: object, *, source: str) -> str | None:
     value = str(raw or "").strip().lower()
     if not value:
+        return None
+    if value in _REMOVED_PDF_STRATEGIES:
+        logger.warning("%s PDF parse strategy '%s' has been removed; using configured default", source, value)
         return None
     if value in _DEPRECATED_PDF_STRATEGIES:
         logger.warning("%s PDF parse strategy '%s' is deprecated; mapping to 'vlm_ocr'", source, value)
@@ -34,7 +38,7 @@ def get_kb_default_pdf_parse_strategy(conn) -> str:
 
     Reads from system_settings table; falls back to env var if not set.
     Then validates the engine is actually usable given current feature flags.
-    Returns 'legacy' if the configured engine is disabled.
+    Returns 'fast' if the configured OCR engine or router is disabled.
     """
     row = fetch_one(
         conn,
@@ -55,11 +59,11 @@ def get_kb_default_pdf_parse_strategy(conn) -> str:
     # Validate the engine is actually usable
     s = get_settings()
     if strategy == "vlm_ocr" and not s.vlm_ocr_enabled:
-        return "legacy"
+        return "fast"
     # Check router enabled: new flag overrides old when explicitly set
     from app.parsing.pdf_router import _is_router_enabled
     if strategy in ("fast", "vlm_ocr") and not _is_router_enabled():
-        return "legacy"
+        return "fast"
 
     return strategy
 
@@ -73,7 +77,7 @@ def set_kb_default_pdf_parse_strategy(
     """Update the default PDF parse strategy.
 
     Args:
-        strategy: Must be 'fast', 'vlm_ocr', or 'legacy'.
+        strategy: Must be 'fast' or 'vlm_ocr'.
         updated_by: User ID making the change.
 
     Returns:
@@ -251,7 +255,7 @@ def get_pdf_engine_info(conn) -> dict:
 
     return {
         "default_engine": current,
-        "available_engines": ["legacy", "fast", "vlm_ocr"],
+        "available_engines": ["fast", "vlm_ocr"],
         "vlm_ocr_enabled": s.vlm_ocr_enabled,
     }
 

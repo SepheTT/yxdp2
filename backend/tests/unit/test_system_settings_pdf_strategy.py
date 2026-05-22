@@ -21,31 +21,42 @@ class TestSystemSettingsPdfStrategy(unittest.TestCase):
     @patch("app.parsing.pdf_router._is_router_enabled", return_value=True)
     @patch("app.services.system_settings_service.get_settings")
     @patch("app.services.system_settings_service.fetch_one")
-    def test_deprecated_stored_opendataloader_maps_to_vlm_ocr(self, mock_fetch, mock_settings, _mock_router):
+    def test_removed_stored_legacy_uses_configured_default(self, mock_fetch, mock_settings, _mock_router):
         from app.services.system_settings_service import get_kb_default_pdf_parse_strategy
 
-        mock_fetch.return_value = {"setting_value_json": json.dumps("opendataloader")}
+        mock_fetch.return_value = {"setting_value_json": json.dumps("legacy")}
         mock_settings.return_value = self._settings()
+
+        self.assertEqual(get_kb_default_pdf_parse_strategy(MagicMock()), "vlm_ocr")
+
+    @patch("app.parsing.pdf_router._is_router_enabled", return_value=True)
+    @patch("app.services.system_settings_service.get_settings")
+    @patch("app.services.system_settings_service.fetch_one")
+    def test_deprecated_stored_adaptive_maps_to_vlm_ocr(self, mock_fetch, mock_settings, _mock_router):
+        from app.services.system_settings_service import get_kb_default_pdf_parse_strategy
+
+        mock_fetch.return_value = {"setting_value_json": json.dumps("adaptive")}
+        mock_settings.return_value = self._settings(default="fast")
 
         self.assertEqual(get_kb_default_pdf_parse_strategy(MagicMock()), "vlm_ocr")
 
     @patch("app.services.system_settings_service.get_settings")
     @patch("app.services.system_settings_service.fetch_one")
-    def test_missing_setting_uses_legacy_default(self, mock_fetch, mock_settings):
+    def test_missing_setting_uses_vlm_default(self, mock_fetch, mock_settings):
         from app.services.system_settings_service import get_kb_default_pdf_parse_strategy
 
         mock_fetch.return_value = None
-        mock_settings.return_value = self._settings(default="legacy")
+        mock_settings.return_value = self._settings(default="vlm_ocr")
 
-        self.assertEqual(get_kb_default_pdf_parse_strategy(MagicMock()), "legacy")
+        self.assertEqual(get_kb_default_pdf_parse_strategy(MagicMock()), "vlm_ocr")
 
-    def test_set_rejects_removed_opendataloader_strategy(self):
+    def test_set_rejects_removed_legacy_strategy(self):
         from app.services.system_settings_service import set_kb_default_pdf_parse_strategy
 
         with self.assertRaises(ValueError):
             set_kb_default_pdf_parse_strategy(
                 MagicMock(),
-                strategy="opendataloader",
+                strategy="legacy",
                 updated_by="admin",
             )
 
@@ -60,4 +71,15 @@ class TestSystemSettingsPdfStrategy(unittest.TestCase):
 
         info = get_pdf_engine_info(MagicMock())
         self.assertEqual(info["default_engine"], "fast")
-        self.assertEqual(info["available_engines"], ["legacy", "fast", "vlm_ocr"])
+        self.assertEqual(info["available_engines"], ["fast", "vlm_ocr"])
+
+    @patch("app.parsing.pdf_router._is_router_enabled", return_value=True)
+    @patch("app.services.system_settings_service.get_settings")
+    @patch("app.services.system_settings_service.fetch_one")
+    def test_vlm_disabled_falls_back_to_fast(self, mock_fetch, mock_settings, _mock_router):
+        from app.services.system_settings_service import get_kb_default_pdf_parse_strategy
+
+        mock_fetch.return_value = {"setting_value_json": json.dumps("vlm_ocr")}
+        mock_settings.return_value = self._settings(default="vlm_ocr", vlm_enabled=False)
+
+        self.assertEqual(get_kb_default_pdf_parse_strategy(MagicMock()), "fast")
