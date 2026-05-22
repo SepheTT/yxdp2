@@ -24,6 +24,15 @@ from app.constants.medication_constants import (
 DATE_PATTERN = re.compile(r"(?:19|20)\d{2}[年./-]\d{1,2}[月./-]\d{1,2}日?")
 DOSE_PATTERN = re.compile(r"(?:\d+(?:\.\d+)?\s?(?:mg|g|ml|μg|ug|iu|单位|片|粒|支|次|qd|bid|tid|q\d+h))", re.IGNORECASE)
 DOSE_VALUE_UNIT_PATTERN = re.compile(r"(\d+(?:\.\d+)?)\s*(mg|g|ml|μg|ug|iu|单位|片|粒|支)", re.IGNORECASE)
+FREQUENCY_TEXT_PATTERN = re.compile(
+    r"\b(?:qd|qn|bid|tid|qid|qod|q\d+h|st)\b|"
+    r"(?:每日|每天|一日|每晚|睡前)?\s*[一二三四五六七八九十0-9]+\s*次(?:/日|每日|每天)?",
+    re.IGNORECASE,
+)
+ROUTE_TEXT_PATTERN = re.compile(
+    r"口服|静脉滴注|静滴|静脉注射|静脉|皮下注射|皮下|肌内注射|肌注|外用|\bpo\b|\biv\b",
+    re.IGNORECASE,
+)
 EXCLUSION_TEXT_PATTERN = re.compile(r"(?:可排除|已排除|排除|除外|不考虑|未见|阴性)")
 DIAGNOSIS_TOKEN_PATTERN = re.compile(
     r"(?:脑梗|梗死|卒中|高血压|糖尿病|房颤|冠心病|狭窄|感染|肺炎|出血|肾病|缺血|栓塞|硬化|闭塞|损伤|异常|综合征|功能不全|衰竭|肿瘤|癌|炎|病)$",
@@ -57,6 +66,21 @@ _CN_ELECTROLYTE_ALLOWED_PATTERNS = (
     "血清{term}离子", "尿{term}离子", "血气分析{term}", "血气分析{term}离子",
 )
 _RENAL_LAB_TERMS = ("肌酐", "血肌酐", "scr", "creatinine", "egfr", "e-gfr", "crcl", "尿素氮", "bun")
+_LAB_VALUE_UNIT_PATTERN = re.compile(
+    r"(-?\d+(?:\.\d+)?)\s*([a-zA-Zμµ%/^*+\-.0-9]{0,16}(?:/[a-zA-Z]+)?)",
+    re.IGNORECASE,
+)
+_LAB_LINE_TERMS = (
+    "肌酐", "血肌酐", "Scr", "Cr", "eGFR", "CrCl", "尿素氮", "BUN",
+    "ALT", "AST", "ALP", "GGT", "TBil", "DBil", "白蛋白", "INR", "PT", "APTT",
+    "血小板", "PLT", "血红蛋白", "Hb", "Hgb", "血糖", "葡萄糖", "Glu",
+    "白细胞", "WBC", "CRP", "PCT", "钾", "钠", "钙", "镁",
+)
+_MEDICATION_ORDER_CONTEXT_PATTERN = re.compile(
+    r"医嘱|用药|给药|给予|予以|予|使用|应用|加用|改用|继续|停用|口服|静滴|静脉|皮下|肌注|外用|\bpo\b|\biv\b",
+    re.IGNORECASE,
+)
+_LAB_CONTEXT_PATTERN = re.compile(r"检验|检查|实验室|化验|生化|血常规|尿常规|凝血|肝功|肾功|肾功能|结果")
 _SEGMENT_JSON_OUTPUT_CONTRACT = """## JSON 输出硬约束
 - 只返回一个顶层 JSON object，不要返回数组、多个 JSON 对象、Markdown 代码块或解释文字。
 - 不确定的信息用空数组、空字符串或 null，不要输出半截字段。
@@ -810,6 +834,179 @@ def _fallback_medication_items(medication_names: list[str]) -> list[dict]:
         [{"name": item, "source": "merged"} for item in medication_names],
         default_source="merged",
     )
+
+
+def _clean_medication_name_candidate(value: str) -> str:
+    token = _compact_text(value)
+    token = re.sub(r"^(?:给予|予以|予|使用|应用|加用|改用|继续|停用|长期医嘱|临时医嘱|医嘱|出院带药)[:：\s]*", "", token)
+    token = re.sub(r"^[,，、;；。:\s]+", "", token)
+    token = re.sub(r"^(?:口服|静滴|静脉|皮下|肌注|外用)\s*", "", token)
+    token = _compact_text(token)
+    if not token or len(token) > 24:
+        return ""
+    if re.search(r"\d", token):
+        return ""
+    noisy_tokens = {"患者", "病历", "治疗", "给药", "医嘱", "方案", "诊断", "入院", "出院", "复查"}
+    return "" if token in noisy_tokens else token
+
+
+def _extract_frequency_text(text: str) -> str:
+    match = FREQUENCY_TEXT_PATTERN.search(text or "")
+    return _compact_text(match.group(0)) if match else ""
+
+
+def _extract_route_text(text: str) -> str:
+    match = ROUTE_TEXT_PATTERN.search(text or "")
+    return _compact_text(match.group(0)) if match else ""
+
+
+def _line_contains_lab_term(line: str, term: str) -> bool:
+    compact_line = _compact_text(line)
+    compact_term = _compact_text(term)
+    if not compact_line or not compact_term:
+        return False
+    if re.search(r"[A-Za-z]", compact_term):
+        return bool(re.search(rf"(?<![A-Za-z0-9]){re.escape(compact_term)}(?![A-Za-z0-9])", compact_line, re.IGNORECASE))
+    return compact_term in compact_line
+
+
+def _line_has_lab_term(line: str) -> bool:
+    return any(_line_contains_lab_term(line, term) for term in _LAB_LINE_TERMS)
+
+
+def _is_lab_like_line(line: str) -> bool:
+    text = _compact_text(line)
+    if not text:
+        return False
+    return bool(_LAB_CONTEXT_PATTERN.search(text) and _line_has_lab_term(text))
+
+
+def _is_medication_order_context(text: str) -> bool:
+    compact = _compact_text(text)
+    if not compact:
+        return False
+    if _MEDICATION_ORDER_CONTEXT_PATTERN.search(compact):
+        return True
+    return bool(_extract_frequency_text(compact) and _extract_route_text(compact))
+
+
+def _extract_medication_order_items(lines: list[str], *, limit: int = 40) -> list[dict]:
+    """Extract conservative medication order primitives from explicit text lines.
+
+    This is a fallback for L1 facts only. It does not infer clinical meaning; it
+    only captures source-visible name/dose/frequency/route tokens.
+    """
+    items: list[dict] = []
+    seen: set[tuple[str, str, str, str]] = set()
+    order_pattern = re.compile(
+        r"(?P<name>[\u4e00-\u9fffA-Za-z][\u4e00-\u9fffA-Za-z0-9（）()·.\-]{1,30}?)\s*"
+        r"(?P<dose>\d+(?:\.\d+)?\s*(?:mg|g|ml|μg|ug|iu|单位|片|粒|支))",
+        re.IGNORECASE,
+    )
+    for line in lines:
+        if not DOSE_VALUE_UNIT_PATTERN.search(line or ""):
+            continue
+        if _is_lab_like_line(line):
+            continue
+        if not _is_medication_order_context(line):
+            continue
+        for part in re.split(r"[；;。]|(?<=\s)[,，、](?=\s)|\n+", line):
+            text = _compact_text(part)
+            if not text:
+                continue
+            if _is_lab_like_line(text) or not _is_medication_order_context(text):
+                continue
+            for match in order_pattern.finditer(text):
+                name = _clean_medication_name_candidate(match.group("name"))
+                if not name:
+                    continue
+                tail = text[match.start(): match.end() + 60]
+                dose = _compact_text(match.group("dose"))
+                frequency = _extract_frequency_text(tail)
+                route = _extract_route_text(tail)
+                if not (dose or frequency or route):
+                    continue
+                key = (name.lower(), dose.lower(), frequency.lower(), route.lower())
+                if key in seen:
+                    continue
+                seen.add(key)
+                items.append(
+                    {
+                        "name": name,
+                        "dose": dose,
+                        "frequency": frequency,
+                        "route": route,
+                        "source": "document_fallback",
+                    }
+                )
+                if len(items) >= limit:
+                    return items
+    return items
+
+
+def _merge_medication_details(primary: list[dict], fallback: list[dict]) -> list[dict]:
+    merged = [dict(item) for item in primary if isinstance(item, dict)]
+    by_name = {
+        _compact_text(item.get("name")).lower(): item
+        for item in merged
+        if _compact_text(item.get("name"))
+    }
+    for item in fallback or []:
+        if not isinstance(item, dict):
+            continue
+        name_key = _compact_text(item.get("name")).lower()
+        if not name_key:
+            continue
+        target = by_name.get(name_key)
+        if target is None:
+            merged.append(dict(item))
+            by_name[name_key] = merged[-1]
+            continue
+        for field in ("dose", "frequency", "route", "start", "stop"):
+            if not _compact_text(target.get(field)) and _compact_text(item.get(field)):
+                target[field] = _compact_text(item.get(field))
+        if _compact_text(target.get("source")) in {"", "merged", "segment_llm"}:
+            target["source"] = _compact_text(item.get("source")) or target.get("source")
+    return _normalize_medication_items(merged)
+
+
+def _extract_pharmacy_lab_result_items(lines: list[str], *, limit: int = _MAX_PHARMACY_KEY_LABS) -> list[dict]:
+    items: list[dict] = []
+    seen: set[tuple[str, str, str]] = set()
+    for line in lines:
+        text = _compact_text(line)
+        if not text:
+            continue
+        for term in _LAB_LINE_TERMS:
+            if not _line_contains_lab_term(text, term):
+                continue
+            compact_term = _compact_text(term)
+            if re.search(r"[A-Za-z]", compact_term):
+                match = re.search(rf"(?<![A-Za-z0-9]){re.escape(compact_term)}(?![A-Za-z0-9])", text, re.IGNORECASE)
+                if not match:
+                    continue
+                start = match.start()
+            else:
+                start = text.find(compact_term)
+                if start < 0:
+                    continue
+            window = text[start:start + 80]
+            value_match = _LAB_VALUE_UNIT_PATTERN.search(window)
+            if not value_match:
+                continue
+            name = _compact_text(term)
+            if not _is_pharmacy_key_lab_name(name):
+                continue
+            value = _compact_text(value_match.group(1))
+            unit = _compact_text(value_match.group(2))
+            key = (name.lower(), value.lower(), unit.lower())
+            if key in seen:
+                continue
+            seen.add(key)
+            items.append({"item": name, "value": value, "unit": unit, "time": "", "source": "document_fallback"})
+            if len(items) >= limit:
+                return items
+    return items
 
 
 def _fallback_course_event_items(course_events: list[str]) -> list[dict]:
@@ -1582,9 +1779,15 @@ def extract_patient_facts(state: GraphState) -> GraphState:
     )
     diagnoses = _normalize_string_list(document_profile.get("diagnoses") or [])
     medications = _normalize_medication_items(llm_merged.get("medications") or [])
+    document_lines = _split_lines(parsed_text, chunks)
+    document_medication_orders = _extract_medication_order_items(document_lines)
     if not medications:
-        medications = _fallback_medication_items(document_profile.get("medication_names") or [])
-    lab_results = _normalize_lab_results(llm_merged.get("lab_results") or [])
+        medications = document_medication_orders or _fallback_medication_items(document_profile.get("medication_names") or [])
+    else:
+        medications = _merge_medication_details(medications, document_medication_orders)
+    lab_results = _normalize_lab_results(
+        list(llm_merged.get("lab_results") or []) + _extract_pharmacy_lab_result_items(document_lines)
+    )
     vitals = _normalize_vitals(llm_merged.get("vitals") or [])
     procedures = _normalize_string_list(
         list(llm_merged.get("procedures") or []) + list(document_profile.get("procedure_lines") or [])

@@ -202,6 +202,94 @@ class TestExtractPatientFactsSchema(unittest.TestCase):
         self.assertIsInstance(patient_facts["lab_results"], list)
         self.assertIsInstance(patient_facts["vitals"], list)
 
+    def test_extract_patient_facts_fallback_preserves_order_core_and_key_labs(self) -> None:
+        parsed_text = (
+            "患者男，67岁，体重70kg。\n"
+            "2024-01-02 入院，给予奥美拉唑 20mg bid 口服。\n"
+            "检验：肌酐 80 umol/L。\n"
+        )
+        state = self._build_state(parsed_text=parsed_text)
+        state["chunks"] = [
+            {
+                "chunk_id": "chunk-med",
+                "text": parsed_text,
+            }
+        ]
+
+        with (
+            patch(
+                "app.core.config.get_settings",
+                return_value=self._mock_settings(),
+            ),
+            patch(
+                "app.graph.nodes.extract_patient_facts.search_chunks",
+                return_value=[{"chunk_id": "chunk-med", "text": parsed_text}],
+            ),
+            patch(
+                "app.graph.nodes.extract_patient_facts.llm_extract_segment_facts",
+                return_value=({}, {"task": "extract_segment_facts"}),
+            ),
+        ):
+            result = extract_patient_facts(state)
+
+        patient_facts = result["patient_facts"]
+        pharmacy_core = patient_facts["pharmacy_core"]
+        order = pharmacy_core["medication_orders"][0]
+
+        self.assertEqual(order["raw_name"], "奥美拉唑")
+        self.assertEqual(order["dose_text"], "20mg")
+        self.assertEqual(order["dose_value"], 20.0)
+        self.assertEqual(order["frequency"].lower(), "bid")
+        self.assertEqual(order["route"], "口服")
+        self.assertTrue(order["source_refs"])
+        self.assertEqual(pharmacy_core["patient_basics"]["weight_kg"], 70.0)
+        self.assertEqual(pharmacy_core["key_labs"][0]["name"], "肌酐")
+        self.assertEqual(pharmacy_core["key_labs"][0]["value_text"], "80")
+        missing_keys = {item["key"] for item in pharmacy_core["missingness"]}
+        self.assertNotIn("missing_medication_order_core_fields", missing_keys)
+        self.assertNotIn("missing_renal_function_lab", missing_keys)
+
+    def test_extract_patient_facts_fallback_does_not_treat_labs_as_medications(self) -> None:
+        parsed_text = (
+            "患者男，67岁，体重70kg。\n"
+            "检验：白蛋白 35 g/L，血红蛋白 120 g/L，总蛋白 65 g/L，CRP 8 mg/L，HbA1c 6.5%，APTT 31 s。\n"
+            "2024-01-02 入院，给予奥美拉唑 20mg bid 口服。\n"
+        )
+        state = self._build_state(parsed_text=parsed_text)
+        state["chunks"] = [{"chunk_id": "chunk-lab", "text": parsed_text}]
+
+        with (
+            patch(
+                "app.core.config.get_settings",
+                return_value=self._mock_settings(),
+            ),
+            patch(
+                "app.graph.nodes.extract_patient_facts.search_chunks",
+                return_value=[{"chunk_id": "chunk-lab", "text": parsed_text}],
+            ),
+            patch(
+                "app.graph.nodes.extract_patient_facts.llm_extract_segment_facts",
+                return_value=({}, {"task": "extract_segment_facts"}),
+            ),
+        ):
+            result = extract_patient_facts(state)
+
+        patient_facts = result["patient_facts"]
+        med_names = {item["name"] for item in patient_facts["medications"]}
+        lab_names = [item["name"] for item in patient_facts["pharmacy_core"]["key_labs"]]
+
+        self.assertIn("奥美拉唑", med_names)
+        self.assertNotIn("白蛋白", med_names)
+        self.assertNotIn("血红蛋白", med_names)
+        self.assertNotIn("总蛋白", med_names)
+        self.assertIn("白蛋白", lab_names)
+        self.assertIn("血红蛋白", lab_names)
+        self.assertIn("CRP", lab_names)
+        self.assertIn("APTT", lab_names)
+        self.assertNotIn("Cr", lab_names)
+        self.assertNotIn("Hb", lab_names)
+        self.assertNotIn("PT", lab_names)
+
     def test_extract_patient_facts_skips_exclusion_style_differential_text(self) -> None:
         parsed_text = (
             "主诉：右侧肢体乏力。\n"
