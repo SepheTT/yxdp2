@@ -12,7 +12,12 @@ from app.parsing.pdf_router import parse_pdf_routed
 from app.parsing.types import ParseResult
 
 
-def parse_kb_document(path: Path, *, parse_strategy: str | None) -> ParseResult:
+def parse_kb_document(
+    path: Path,
+    *,
+    parse_strategy: str | None,
+    trace_context: dict | None = None,
+) -> ParseResult:
     """Route KB document parsing based on parse_strategy.
 
     Delegates to parse_pdf_routed with vlm_page_limit_mode="fail" (default).
@@ -20,4 +25,8 @@ def parse_kb_document(path: Path, *, parse_strategy: str | None) -> ParseResult:
     forces legacy, VLM OCR fails on overlimit OCR page counts.
     """
     # vlm_page_limit_mode defaults to "fail" — KB behavior unchanged
-    return parse_pdf_routed(path, parse_strategy=parse_strategy or "legacy")
+    return parse_pdf_routed(
+        path,
+        parse_strategy=parse_strategy or "legacy",
+        trace_context=trace_context,
+    )

@@ -1,0 +1,92 @@
+from __future__ import annotations
+
+import logging
+from contextlib import asynccontextmanager
+from typing import Any
+
+from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi.responses import JSONResponse
+
+from app.backends.base import OcrBackendError
+from app.backends.glmocr_sdk import GlmocrSdkBackend
+from app.backends.vllm import VllmBackend
+from app.backends.zhipu_cloud import ZhipuCloudBackend
+from app.config import AdapterConfigError, Settings, get_settings
+from app.models.schemas import LayoutParsingRequest
+from app.trace import parse_trace_context
+
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    settings = get_settings()
+    logging.basicConfig(level=getattr(logging, settings.adapter_log_level.upper(), logging.INFO))
+    settings.validate()
+    yield
+
+
+app = FastAPI(title="yxdp2 OCR Adapter", version="0.1.0", lifespan=lifespan)
+
+
+def _backend(settings: Settings):
+    if settings.ocr_backend == "zhipu_cloud":
+        return ZhipuCloudBackend(settings)
+    if settings.ocr_backend == "glmocr_sdk":
+        return GlmocrSdkBackend()
+    if settings.ocr_backend == "vllm":
+        return VllmBackend()
+    raise AdapterConfigError(f"unsupported OCR_BACKEND={settings.ocr_backend}")
+
+
+def _require_internal_token(authorization: str | None, settings: Settings) -> None:
+    expected = f"Bearer {settings.adapter_internal_token}"
+    if not authorization or authorization != expected:
+        raise HTTPException(status_code=401, detail="invalid adapter token")
+
+
+@app.exception_handler(OcrBackendError)
+async def backend_error_handler(_request: Request, exc: OcrBackendError):
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"error": {"type": exc.error_type, "message": exc.message}},
+    )
+
+
+@app.get("/health")
+async def health() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+@app.get("/ready")
+async def ready() -> dict[str, Any]:
+    settings = get_settings()
+    try:
+        settings.validate()
+    except AdapterConfigError as exc:
+        return JSONResponse(
+            status_code=503,
+            content={
+                "status": "not_ready",
+                "backend": settings.ocr_backend,
+                "error": str(exc),
+            },
+        )
+    return {"status": "ready", "backend": settings.ocr_backend}
+
+
+@app.post("/api/paas/v4/layout_parsing")
+async def layout_parsing(
+    payload: LayoutParsingRequest,
+    authorization: str | None = Header(default=None),
+    x_trace_context: str | None = Header(default=None, alias="X-Trace-Context"),
+):
+    settings = get_settings()
+    _require_internal_token(authorization, settings)
+    trace_headers = parse_trace_context(x_trace_context)
+    logger.info(
+        "ocr_adapter layout_parsing backend=%s request_id=%s",
+        settings.ocr_backend,
+        trace_headers.get("X-Request-Id"),
+    )
+    return await _backend(settings).call(payload, trace_headers=trace_headers)

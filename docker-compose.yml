@@ -39,6 +39,34 @@ services:
     volumes:
       - ./infra/qdrant:/qdrant/storage
 
+  ocr-adapter:
+    build:
+      context: ./ocr-adapter
+      dockerfile: Dockerfile
+    environment:
+      OCR_BACKEND: ${OCR_BACKEND:-zhipu_cloud}
+      ADAPTER_INTERNAL_TOKEN: ${ADAPTER_INTERNAL_TOKEN:?ADAPTER_INTERNAL_TOKEN required}
+      ZHIPU_API_BASE: ${ZHIPU_API_BASE:-https://open.bigmodel.cn/api/paas/v4}
+      ZHIPU_API_KEY: ${ZHIPU_API_KEY:-}
+      ADAPTER_BACKEND_TIMEOUT: ${ADAPTER_BACKEND_TIMEOUT:-160}
+      ADAPTER_LOG_LEVEL: ${ADAPTER_LOG_LEVEL:-INFO}
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8090", "--workers", "4"]
+    expose:
+      - "8090"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request,sys; urllib.request.urlopen('http://127.0.0.1:8090/ready', timeout=2); sys.exit(0)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
   backend:
     build:
       context: ./backend
@@ -54,6 +82,8 @@ services:
         condition: service_healthy
       qdrant:
         condition: service_started
+      ocr-adapter:
+        condition: service_healthy
     healthcheck:
       test:
         [
@@ -84,8 +114,8 @@ services:
       ADMIN_TOKEN: ${ADMIN_TOKEN:-}
       MCP_HMAC_SECRET: ${MCP_HMAC_SECRET:-}
       VLM_OCR_ENABLED: ${VLM_OCR_ENABLED:-true}
-      VLM_OCR_API_BASE: ${VLM_OCR_API_BASE:-https://open.bigmodel.cn/api/paas/v4}
-      VLM_OCR_API_KEY: ${VLM_OCR_API_KEY:-}
+      VLM_OCR_API_BASE: ${VLM_OCR_API_BASE:-http://ocr-adapter:8090/api/paas/v4}
+      VLM_OCR_INTERNAL_TOKEN: ${ADAPTER_INTERNAL_TOKEN:?ADAPTER_INTERNAL_TOKEN required}
       VLM_OCR_MODEL: ${VLM_OCR_MODEL:-glm-ocr}
       DOCKER_HOST: "unix:///var/run/docker.sock"
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
@@ -264,6 +294,8 @@ services:
         condition: service_healthy
       qdrant:
         condition: service_started
+      ocr-adapter:
+        condition: service_healthy
     environment:
       PG_DSN: postgresql://postgres:postgres@postgres:5432/pharmacy_review
       REDIS_URL: redis://redis:6379
@@ -279,6 +311,10 @@ services:
       HF_HOME: ${HF_HOME:-/opt/medai/hf_cache}
       HF_HUB_OFFLINE: ${HF_HUB_OFFLINE:-1}
       TRANSFORMERS_OFFLINE: ${TRANSFORMERS_OFFLINE:-1}
+      VLM_OCR_ENABLED: ${VLM_OCR_ENABLED:-true}
+      VLM_OCR_API_BASE: ${VLM_OCR_API_BASE:-http://ocr-adapter:8090/api/paas/v4}
+      VLM_OCR_INTERNAL_TOKEN: ${ADAPTER_INTERNAL_TOKEN:?ADAPTER_INTERNAL_TOKEN required}
+      VLM_OCR_MODEL: ${VLM_OCR_MODEL:-glm-ocr}
     expose:
       - "8001"
     volumes:
@@ -331,6 +367,8 @@ services:
         condition: service_healthy
       qdrant:
         condition: service_started
+      ocr-adapter:
+        condition: service_healthy
     environment:
       PG_DSN: postgresql://postgres:postgres@postgres:5432/pharmacy_review
       REDIS_URL: redis://redis:6379
@@ -349,8 +387,8 @@ services:
       HF_HUB_OFFLINE: ${HF_HUB_OFFLINE:-1}
       TRANSFORMERS_OFFLINE: ${TRANSFORMERS_OFFLINE:-1}
       VLM_OCR_ENABLED: ${VLM_OCR_ENABLED:-true}
-      VLM_OCR_API_BASE: ${VLM_OCR_API_BASE:-https://open.bigmodel.cn/api/paas/v4}
-      VLM_OCR_API_KEY: ${VLM_OCR_API_KEY:-}
+      VLM_OCR_API_BASE: ${VLM_OCR_API_BASE:-http://ocr-adapter:8090/api/paas/v4}
+      VLM_OCR_INTERNAL_TOKEN: ${ADAPTER_INTERNAL_TOKEN:?ADAPTER_INTERNAL_TOKEN required}
       VLM_OCR_MODEL: ${VLM_OCR_MODEL:-glm-ocr}
     volumes:
       - ${HOST_STORAGE_ROOT:-${HOME}/.yxdp2/storage}:/data/storage

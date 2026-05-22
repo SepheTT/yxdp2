@@ -69,7 +69,14 @@ async def index_kb_document(ctx: dict[str, Any], doc_id: str) -> dict[str, Any]:
             conn.commit()
 
             try:
-                parsed = parse_kb_document(file_path, parse_strategy=parse_strategy)
+                parsed = parse_kb_document(
+                    file_path,
+                    parse_strategy=parse_strategy,
+                    trace_context={
+                        "doc_id": did,
+                        "owner_user_id": row.get("owner_user_id"),
+                    },
+                )
             except Exception as exc:
                 # Parse raised: clear queued index_status for new uploads so the doc
                 # isn't stuck as locked; for reparses index_status was never changed

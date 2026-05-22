@@ -43,6 +43,7 @@ def parse_pdf_routed(
     *,
     parse_strategy: str,
     vlm_page_limit_mode: str = "fail",
+    trace_context: dict | None = None,
 ) -> ParseResult:
     """Route PDF parsing based on parse_strategy.
 
@@ -80,7 +81,11 @@ def parse_pdf_routed(
         return parse_pdf_fast(path)
 
     if strategy == "vlm_ocr":
-        return _route_vlm_ocr(path, vlm_page_limit_mode=vlm_page_limit_mode)
+        return _route_vlm_ocr(
+            path,
+            vlm_page_limit_mode=vlm_page_limit_mode,
+            trace_context=trace_context,
+        )
 
     # legacy / unknown → existing parser
     return parse_document(path)
@@ -97,7 +102,12 @@ def _normalize_strategy(parse_strategy: str | None) -> str:
     return "legacy"
 
 
-def _route_vlm_ocr(path: Path, *, vlm_page_limit_mode: str) -> ParseResult:
+def _route_vlm_ocr(
+    path: Path,
+    *,
+    vlm_page_limit_mode: str,
+    trace_context: dict | None = None,
+) -> ParseResult:
     """Route to VLM OCR; degrade to legacy if VLM is disabled."""
     from app.core.config import get_settings
     if not get_settings().vlm_ocr_enabled:
@@ -107,4 +117,8 @@ def _route_vlm_ocr(path: Path, *, vlm_page_limit_mode: str) -> ParseResult:
         return result
 
     from app.parsing.vlm_ocr_parser import parse_pdf_with_vlm
-    return parse_pdf_with_vlm(path, on_page_limit=vlm_page_limit_mode)
+    return parse_pdf_with_vlm(
+        path,
+        on_page_limit=vlm_page_limit_mode,
+        trace_context=trace_context,
+    )

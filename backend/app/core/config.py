@@ -203,7 +203,7 @@ class Settings:
     pdf_parse_engine_default: str  # "fast" | "vlm_ocr" | "legacy"
     vlm_ocr_enabled: bool
     vlm_ocr_api_base: str
-    vlm_ocr_api_key: str
+    vlm_ocr_internal_token: str
     vlm_ocr_model: str
     vlm_ocr_max_pages: int
     vlm_ocr_timeout_seconds: int
@@ -618,8 +618,8 @@ def _get_settings_cached() -> Settings:
         pdf_engine_router_enabled=_parse_optional_bool(os.getenv("PDF_ENGINE_ROUTER_ENABLED")),
         pdf_parse_engine_default=_validated_pdf_parse_engine_default(),
         vlm_ocr_enabled=os.getenv("VLM_OCR_ENABLED", "false").lower() in {"1", "true", "yes", "on"},
-        vlm_ocr_api_base=os.getenv("VLM_OCR_API_BASE", "").strip() or "https://open.bigmodel.cn/api/paas/v4",
-        vlm_ocr_api_key=os.getenv("VLM_OCR_API_KEY", "").strip() or llm_api_key,
+        vlm_ocr_api_base=os.getenv("VLM_OCR_API_BASE", "").strip() or "http://ocr-adapter:8090/api/paas/v4",
+        vlm_ocr_internal_token=os.getenv("VLM_OCR_INTERNAL_TOKEN", "").strip(),
         vlm_ocr_model=os.getenv("VLM_OCR_MODEL", "glm-ocr").strip(),
         vlm_ocr_max_pages=int(os.getenv("VLM_OCR_MAX_PAGES", "100")),
         vlm_ocr_timeout_seconds=int(os.getenv("VLM_OCR_TIMEOUT_SECONDS", "180")),
