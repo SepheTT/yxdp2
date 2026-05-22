@@ -11,7 +11,9 @@ _BACKEND_DIR = Path(__file__).resolve().parent.parent.parent
 if str(_BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(_BACKEND_DIR))
 
-from app.parsing.docling_parser import ParseResult, _extract_docx_text, parse_document
+from app.parsing.docling_parser import parse_document
+from app.parsing.non_pdf_parser import _extract_docx_text
+from app.parsing.types import ParseResult
 
 
 class TestDoclingParser(unittest.TestCase):
@@ -35,7 +37,7 @@ class TestDoclingParser(unittest.TestCase):
     def test_docx_prefers_native_extraction_before_docling(self):
         with tempfile.NamedTemporaryFile(suffix=".docx") as handle:
             path = Path(handle.name)
-            with patch("app.parsing.docling_parser._extract_docx_text", return_value="病历正文") as mock_native:
+            with patch("app.parsing.non_pdf_parser._extract_docx_text", return_value="病历正文") as mock_native:
                 with patch("app.parsing.docling_parser._parse_with_docling") as mock_docling:
                     result = parse_document(path)
 
@@ -47,8 +49,8 @@ class TestDoclingParser(unittest.TestCase):
     def test_docx_returns_placeholder_when_safe_extractors_empty(self):
         with tempfile.NamedTemporaryFile(suffix=".docx") as handle:
             path = Path(handle.name)
-            with patch("app.parsing.docling_parser._extract_docx_text", return_value=""):
-                with patch("app.parsing.docling_parser._extract_text_with_textutil", return_value=""):
+            with patch("app.parsing.non_pdf_parser._extract_docx_text", return_value=""):
+                with patch("app.parsing.non_pdf_parser._extract_text_with_textutil", return_value=""):
                     with patch("app.parsing.docling_parser._parse_with_docling") as mock_docling:
                         result = parse_document(path)
 

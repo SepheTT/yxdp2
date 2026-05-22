@@ -12,7 +12,21 @@ from app.core.database import execute, fetch_one, utc_now_iso
 
 logger = logging.getLogger(__name__)
 
-_VALID_PDF_STRATEGIES = {"legacy", "opendataloader", "vlm_ocr"}
+_VALID_PDF_STRATEGIES = {"fast", "vlm_ocr", "legacy"}
+_DEPRECATED_PDF_STRATEGIES = {"opendataloader", "adaptive"}
+
+
+def _normalize_pdf_strategy(raw: object, *, source: str) -> str | None:
+    value = str(raw or "").strip().lower()
+    if not value:
+        return None
+    if value in _DEPRECATED_PDF_STRATEGIES:
+        logger.warning("%s PDF parse strategy '%s' is deprecated; mapping to 'vlm_ocr'", source, value)
+        return "vlm_ocr"
+    if value in _VALID_PDF_STRATEGIES:
+        return value
+    logger.warning("%s PDF parse strategy '%s' is invalid", source, value)
+    return None
 
 
 def get_kb_default_pdf_parse_strategy(conn) -> str:
@@ -34,7 +48,9 @@ def get_kb_default_pdf_parse_strategy(conn) -> str:
         except (json.JSONDecodeError, TypeError):
             pass
 
-    strategy = raw if raw in _VALID_PDF_STRATEGIES else get_settings().pdf_parse_engine_default
+    strategy = _normalize_pdf_strategy(raw, source="system_settings")
+    if strategy is None:
+        strategy = get_settings().pdf_parse_engine_default
 
     # Validate the engine is actually usable
     s = get_settings()
@@ -42,7 +58,7 @@ def get_kb_default_pdf_parse_strategy(conn) -> str:
         return "legacy"
     # Check router enabled: new flag overrides old when explicitly set
     from app.parsing.pdf_router import _is_router_enabled
-    if strategy in ("opendataloader", "vlm_ocr") and not _is_router_enabled():
+    if strategy in ("fast", "vlm_ocr") and not _is_router_enabled():
         return "legacy"
 
     return strategy
@@ -57,7 +73,7 @@ def set_kb_default_pdf_parse_strategy(
     """Update the default PDF parse strategy.
 
     Args:
-        strategy: Must be 'opendataloader' or 'vlm_ocr'.
+        strategy: Must be 'fast', 'vlm_ocr', or 'legacy'.
         updated_by: User ID making the change.
 
     Returns:
@@ -66,14 +82,12 @@ def set_kb_default_pdf_parse_strategy(
     Raises:
         ValueError: If strategy is invalid or vlm_ocr is not enabled.
     """
+    strategy = str(strategy or "").strip().lower()
     if strategy not in _VALID_PDF_STRATEGIES:
         raise ValueError(f"Invalid strategy: {strategy}. Must be one of {_VALID_PDF_STRATEGIES}")
 
     if strategy == "vlm_ocr" and not get_settings().vlm_ocr_enabled:
         raise ValueError("VLM OCR is not enabled. Set VLM_OCR_ENABLED=true first.")
-
-    # No import check for opendataloader — parsing runs in kb-worker (Dockerfile.worker),
-    # not in the API container (Dockerfile). The API just stores the setting.
 
     now = utc_now_iso()
     execute(
@@ -229,21 +243,15 @@ def get_sandbox_packages_for_runtime(conn) -> dict:
 def get_pdf_engine_info(conn) -> dict:
     """Return PDF engine configuration summary for API responses.
 
-    NOTE: available_engines is from KB perspective — KB parsing runs in
-    kb-worker (has Java/ODL). For review (runs in API container),
-    opendataloader degrades to legacy at runtime.
+    NOTE: ``vlm_ocr`` may be listed even when not enabled so the frontend can
+    render a disabled option with a clear configuration hint.
     """
     s = get_settings()
     current = get_kb_default_pdf_parse_strategy(conn)
 
-    # KB perspective: all engines listed; review may degrade ODL to legacy at runtime
-    available = ["legacy", "opendataloader"]
-    if s.vlm_ocr_enabled:
-        available.append("vlm_ocr")
-
     return {
         "default_engine": current,
-        "available_engines": available,
+        "available_engines": ["legacy", "fast", "vlm_ocr"],
         "vlm_ocr_enabled": s.vlm_ocr_enabled,
     }
 

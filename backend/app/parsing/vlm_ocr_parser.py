@@ -1,0 +1,402 @@
+"""Selective VLM OCR parser.
+
+The public parser first reads every PDF page with PyMuPDF blocks mode and only
+sends pages with weak text layers to the GLM-OCR layout_parsing endpoint.  The
+batch helper below keeps the old layout_parsing request/response contract, but
+it is no longer exposed as a whole-document strategy.
+"""
+from __future__ import annotations
+
+import base64
+import logging
+import tempfile
+import time
+from pathlib import Path
+
+import httpx
+
+from app.core.config import get_settings
+from app.parsing.types import ParseResult
+
+logger = logging.getLogger(__name__)
+
+PAGE_TEXT_THRESHOLD = 50
+BATCH_MAX_PAGES = 80
+BATCH_MAX_SIZE_MB = 40
+_MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+
+
+def parse_pdf_with_vlm(path: Path, *, on_page_limit: str = "fail") -> ParseResult:
+    """Parse a PDF with text-layer extraction plus selective GLM-OCR fallback."""
+    import fitz
+
+    try:
+        doc = fitz.open(str(path))
+    except Exception as exc:
+        _warn("pdf_open_failed", path, str(exc))
+        return _failed_result(total_pages=0)
+
+    total_pages = len(doc)
+    page_results: list[dict] = []
+    ocr_needed: list[tuple[int, int]] = []
+    skipped_pages = 0
+
+    try:
+        for idx in range(total_pages):
+            raw = _extract_page_text(doc[idx])
+            stripped = raw.strip().replace("\n", "").replace(" ", "")
+            if len(stripped) >= PAGE_TEXT_THRESHOLD:
+                page_results.append({"page_no": idx + 1, "text": raw.strip(), "source": "pymupdf"})
+            else:
+                page_results.append({"page_no": idx + 1, "text": "", "source": "pending_ocr"})
+                rect = doc[idx].rect
+                estimated_size = int(rect.width * rect.height * 0.5)
+                ocr_needed.append((idx, estimated_size))
+
+        logger.info(
+            "vlm_ocr_parser %s: %d pages total, %d text, %d need OCR",
+            path.name,
+            total_pages,
+            total_pages - len(ocr_needed),
+            len(ocr_needed),
+        )
+
+        ocr_ok = 0
+        ocr_fail = 0
+        if ocr_needed:
+            s = get_settings()
+            if not (s.vlm_ocr_enabled and s.vlm_ocr_api_key):
+                logger.info("vlm_ocr_parser: VLM OCR not configured, skipping %d pages", len(ocr_needed))
+                ocr_fail = len(ocr_needed)
+                for idx, _ in ocr_needed:
+                    page_results[idx]["source"] = "ocr_failed"
+            else:
+                pages_for_ocr = ocr_needed
+                if len(ocr_needed) > s.vlm_ocr_max_pages:
+                    if on_page_limit == "fail":
+                        _warn("page_limit_exceeded", path, f"{len(ocr_needed)} OCR pages > limit {s.vlm_ocr_max_pages}")
+                        return _failed_result(total_pages=total_pages)
+                    pages_for_ocr = ocr_needed[: s.vlm_ocr_max_pages]
+                    skipped = ocr_needed[s.vlm_ocr_max_pages :]
+                    skipped_pages = len(skipped)
+                    for idx, _ in skipped:
+                        page_results[idx]["source"] = "ocr_failed"
+
+                for batch_indices in _split_batches(pages_for_ocr):
+                    try:
+                        texts = _ocr_batch(doc, batch_indices, path)
+                    except Exception:
+                        logger.warning(
+                            "vlm_ocr_parser: OCR batch failed for %s (%d pages)",
+                            path.name,
+                            len(batch_indices),
+                            exc_info=True,
+                        )
+                        ocr_fail += len(batch_indices)
+                        for idx in batch_indices:
+                            page_results[idx]["source"] = "ocr_failed"
+                        continue
+                    for offset, idx in enumerate(batch_indices):
+                        text = texts[offset] if offset < len(texts) else ""
+                        if text.strip():
+                            page_results[idx]["text"] = text
+                            page_results[idx]["source"] = "vlm_ocr"
+                            ocr_ok += 1
+                        else:
+                            page_results[idx]["source"] = "ocr_failed"
+                            ocr_fail += 1
+
+        full_text = "\n\n".join(page["text"] for page in page_results if page["text"])
+        sources = ["pymupdf"]
+        if ocr_ok:
+            sources.append("vlm_ocr")
+        return ParseResult(
+            text=full_text,
+            pages=page_results,
+            total_pages=total_pages,
+            ocr_pages=ocr_ok,
+            parse_status="success" if full_text else "failed",
+            parse_failed_pages=ocr_fail,
+            skipped_pages=skipped_pages,
+            parse_sources=sources,
+        )
+    finally:
+        doc.close()
+
+
+def _extract_page_text(page) -> str:
+    try:
+        blocks = page.get_text("blocks") or []
+        parts: list[str] = []
+        for block in blocks:
+            if not isinstance(block, (tuple, list)) or len(block) < 7:
+                continue
+            if block[6] != 0:
+                continue
+            text = block[4] if isinstance(block[4], str) else ""
+            if text.strip():
+                parts.append(text.rstrip())
+        return "\n".join(parts).strip()
+    except Exception:
+        try:
+            return (page.get_text() or "").strip()
+        except Exception:
+            return ""
+
+
+def _split_batches(ocr_pages: list[tuple[int, int]]) -> list[list[int]]:
+    batches: list[list[int]] = []
+    current: list[int] = []
+    current_size = 0
+    max_bytes = BATCH_MAX_SIZE_MB * 1024 * 1024
+
+    for page_idx, estimated_size in ocr_pages:
+        if current and (len(current) >= BATCH_MAX_PAGES or current_size + estimated_size > max_bytes):
+            batches.append(current)
+            current = []
+            current_size = 0
+        current.append(page_idx)
+        current_size += estimated_size
+    if current:
+        batches.append(current)
+    return batches
+
+
+def _ocr_batch(doc, page_indices: list[int], original_path: Path) -> list[str]:
+    import fitz
+
+    new_doc = fitz.open()
+    for idx in page_indices:
+        new_doc.insert_pdf(doc, from_page=idx, to_page=idx)
+
+    tmp = tempfile.NamedTemporaryFile(suffix=".pdf", delete=False)
+    try:
+        new_doc.save(tmp.name)
+        new_doc.close()
+        tmp.close()
+
+        file_size = Path(tmp.name).stat().st_size
+        if file_size > _MAX_UPLOAD_BYTES:
+            raise ValueError(f"Batch PDF too large: {file_size} bytes (limit {_MAX_UPLOAD_BYTES})")
+
+        result = _parse_pdf_batch_with_vlm(Path(tmp.name), on_page_limit="fail")
+        if result.parse_status == "failed":
+            raise RuntimeError(f"VLM OCR returned failed for {len(page_indices)} pages")
+
+        texts: list[str] = []
+        for idx in range(len(page_indices)):
+            if result.pages and idx < len(result.pages):
+                texts.append(str(result.pages[idx].get("text") or ""))
+            else:
+                texts.append(result.text if len(page_indices) == 1 else "")
+
+        logger.info(
+            "vlm_ocr_parser: OCR batch OK for %s: %d pages, %d chars",
+            original_path.name,
+            len(page_indices),
+            sum(len(text) for text in texts),
+        )
+        return texts
+    finally:
+        try:
+            Path(tmp.name).unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def _parse_pdf_batch_with_vlm(path: Path, *, on_page_limit: str = "fail") -> ParseResult:
+    """Send a prepared PDF batch to GLM-OCR layout_parsing."""
+    s = get_settings()
+    try:
+        import fitz
+        doc = fitz.open(str(path))
+    except Exception as exc:
+        _warn("pdf_open_failed", path, str(exc))
+        return _failed_result(total_pages=0)
+
+    total_pages = len(doc)
+    skipped_pages = 0
+    tmp_path: Path | None = None
+
+    try:
+        if total_pages > s.vlm_ocr_max_pages:
+            if on_page_limit == "fail":
+                _warn("page_limit_exceeded", path, f"{total_pages} pages > limit {s.vlm_ocr_max_pages}")
+                return _failed_result(total_pages=total_pages)
+            pages_to_process = s.vlm_ocr_max_pages
+            skipped_pages = total_pages - pages_to_process
+            try:
+                tmp_path = _write_truncated_pdf(doc, pages_to_process)
+            except Exception as exc:
+                _warn("truncate_write_failed", path, str(exc))
+                return _failed_result(total_pages=total_pages)
+        else:
+            pages_to_process = total_pages
+
+        upload_path = tmp_path if tmp_path is not None else path
+        upload_size = upload_path.stat().st_size
+        if upload_size > _MAX_UPLOAD_BYTES:
+            _warn("pdf_too_large", path, f"upload file {upload_size} bytes > {_MAX_UPLOAD_BYTES}")
+            return _failed_result(total_pages=total_pages)
+
+        b64_data = base64.b64encode(upload_path.read_bytes()).decode("ascii")
+        api_url = s.vlm_ocr_api_base.rstrip("/") + "/layout_parsing"
+        headers: dict[str, str] = {"Content-Type": "application/json"}
+        if s.vlm_ocr_api_key:
+            headers["Authorization"] = f"Bearer {s.vlm_ocr_api_key}"
+
+        payload = {
+            "model": s.vlm_ocr_model,
+            "file": f"data:application/pdf;base64,{b64_data}",
+        }
+
+        started = time.monotonic()
+        try:
+            with httpx.Client(timeout=httpx.Timeout(s.vlm_ocr_timeout_seconds)) as client:
+                response = client.post(api_url, json=payload, headers=headers)
+        except httpx.TimeoutException:
+            _warn("api_timeout", path, f"timeout after {s.vlm_ocr_timeout_seconds}s")
+            return _failed_result(total_pages=total_pages)
+        except httpx.HTTPError as exc:
+            _warn("api_error", path, str(exc))
+            return _failed_result(total_pages=total_pages)
+
+        elapsed_ms = int((time.monotonic() - started) * 1000)
+        if 400 <= response.status_code < 500:
+            _warn("api_client_error", path, f"HTTP {response.status_code}: {response.text[:200]}")
+            return _failed_result(total_pages=total_pages)
+        if response.status_code >= 500:
+            _warn("api_server_error", path, f"HTTP {response.status_code}")
+            return _failed_result(total_pages=total_pages)
+
+        try:
+            data = response.json()
+        except ValueError as exc:
+            _warn("response_parse_error", path, str(exc))
+            return _failed_result(total_pages=total_pages)
+
+        return _build_batch_result(
+            data=data,
+            path=path,
+            total_pages=total_pages,
+            processed_pages=pages_to_process,
+            skipped_pages=skipped_pages,
+            elapsed_ms=elapsed_ms,
+        )
+    finally:
+        doc.close()
+        if tmp_path is not None:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
+def _write_truncated_pdf(doc, num_pages: int) -> Path:
+    import fitz
+
+    new_doc = fitz.open()
+    new_doc.insert_pdf(doc, from_page=0, to_page=num_pages - 1)
+    tmp = tempfile.NamedTemporaryFile(suffix=".pdf", delete=False)
+    try:
+        new_doc.save(tmp.name)
+    finally:
+        new_doc.close()
+        tmp.close()
+    return Path(tmp.name)
+
+
+def _build_batch_result(
+    *,
+    data: dict,
+    path: Path,
+    total_pages: int,
+    processed_pages: int,
+    skipped_pages: int,
+    elapsed_ms: int,
+) -> ParseResult:
+    md_results = data.get("md_results")
+    if isinstance(md_results, list):
+        md_results = "\n\n".join(str(item) for item in md_results)
+    if not isinstance(md_results, str) or not md_results.strip():
+        _warn("empty_response", path, "md_results is empty or missing")
+        return _failed_result(total_pages=total_pages)
+
+    data_info = data.get("data_info") or {}
+    api_num_pages = data_info.get("num_pages")
+    if api_num_pages is not None and api_num_pages != processed_pages:
+        logger.warning(
+            "VLM OCR page count mismatch for %s: API reports %s, local expects %d",
+            path.name,
+            api_num_pages,
+            processed_pages,
+        )
+
+    layout_details = data.get("layout_details")
+    layout_valid = (
+        isinstance(layout_details, list)
+        and len(layout_details) == processed_pages
+        and all(isinstance(page, list) for page in layout_details)
+    )
+
+    if layout_valid:
+        pages: list[dict] = []
+        for idx, page_elements in enumerate(layout_details):
+            elements = [
+                item
+                for item in page_elements
+                if isinstance(item, dict) and isinstance(item.get("content"), str) and item["content"].strip()
+            ]
+            sorted_elements = sorted(elements, key=lambda item: item.get("index", 0))
+            page_text = "\n\n".join(item["content"] for item in sorted_elements)
+            pages.append({"page_no": idx + 1, "text": page_text, "source": "vlm_ocr"})
+        full_text = "\n\n".join(page["text"] for page in pages if page["text"])
+    elif processed_pages == 1:
+        pages = [{"page_no": 1, "text": md_results, "source": "vlm_ocr"}]
+        full_text = md_results
+    else:
+        detail = (
+            f"layout_details is {'missing' if layout_details is None else 'malformed'}"
+            if not isinstance(layout_details, list)
+            else f"layout_details has {len(layout_details)} pages, expected {processed_pages}"
+        )
+        _warn("response_page_mismatch", path, detail)
+        return _failed_result(total_pages=total_pages)
+
+    logger.info(
+        "VLM OCR batch success for %s: request_id=%s elapsed=%dms total=%d processed=%d skipped=%d tokens=%s",
+        path.name,
+        data.get("request_id", ""),
+        elapsed_ms,
+        total_pages,
+        processed_pages,
+        skipped_pages,
+        (data.get("usage") or {}).get("total_tokens", "?"),
+    )
+    return ParseResult(
+        text=full_text,
+        pages=pages,
+        total_pages=total_pages,
+        ocr_pages=processed_pages,
+        parse_status="success",
+        parse_failed_pages=0,
+        skipped_pages=skipped_pages,
+        parse_sources=["vlm_ocr"],
+    )
+
+
+def _failed_result(*, total_pages: int = 0) -> ParseResult:
+    return ParseResult(
+        text="",
+        pages=[],
+        total_pages=total_pages,
+        ocr_pages=0,
+        parse_status="failed",
+        parse_failed_pages=0,
+        skipped_pages=0,
+        parse_sources=["vlm_ocr"],
+    )
+
+
+def _warn(error_type: str, path: Path, detail: str) -> None:
+    logger.warning("VLM OCR %s for %s: %s", error_type, path.name, detail)

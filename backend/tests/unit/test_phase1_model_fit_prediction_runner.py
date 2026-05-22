@@ -10,7 +10,7 @@ _BACKEND_DIR = Path(__file__).resolve().parent.parent.parent
 if str(_BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(_BACKEND_DIR))
 
-from app.parsing.docling_parser import ParseResult
+from app.parsing.types import ParseResult
 from scripts.run_phase1_model_fit_predictions import (
     _apply_summary_case_hints,
     _apply_source_mode_case_hints,

@@ -21,8 +21,10 @@ class TestGlmOcrConfigDefaults(unittest.TestCase):
             "VLM_OCR_TIMEOUT_SECONDS": "",
         }
         # Clear relevant env vars so defaults take effect
-        clean_env = {k: v for k, v in os.environ.items()
-                     if not k.startswith("VLM_OCR_")}
+        clean_env = {
+            k: v for k, v in os.environ.items()
+            if not k.startswith("VLM_OCR_") and k != "PDF_PARSE_ENGINE_DEFAULT"
+        }
         with patch.dict(os.environ, clean_env, clear=True):
             # Force re-creation (bypass lru_cache)
             from app.core.config import get_settings
@@ -55,6 +57,40 @@ class TestGlmOcrConfigDefaults(unittest.TestCase):
         self.assertFalse(hasattr(s, "vlm_ocr_render_dpi"))
         self.assertFalse(hasattr(s, "vlm_ocr_concurrency"))
         self.assertFalse(hasattr(s, "vlm_ocr_render_max_mb"))
+        self.assertFalse(hasattr(s, "odl_force_ocr"))
+        self.assertFalse(hasattr(s, "odl_ocr_lang"))
+
+    def test_pdf_parse_engine_default_stays_legacy_for_compatibility(self):
+        s = self._get_clean_settings()
+        self.assertEqual(s.pdf_parse_engine_default, "legacy")
+
+    def test_deprecated_pdf_parse_engine_env_maps_to_vlm(self):
+        clean_env = {
+            k: v for k, v in os.environ.items()
+            if not k.startswith("VLM_OCR_") and k != "PDF_PARSE_ENGINE_DEFAULT"
+        }
+        clean_env["PDF_PARSE_ENGINE_DEFAULT"] = "opendataloader"
+        with patch.dict(os.environ, clean_env, clear=True):
+            from app.core.config import get_settings
+            get_settings.cache_clear()
+            try:
+                self.assertEqual(get_settings().pdf_parse_engine_default, "vlm_ocr")
+            finally:
+                get_settings.cache_clear()
+
+    def test_invalid_pdf_parse_engine_env_falls_back_to_legacy(self):
+        clean_env = {
+            k: v for k, v in os.environ.items()
+            if not k.startswith("VLM_OCR_") and k != "PDF_PARSE_ENGINE_DEFAULT"
+        }
+        clean_env["PDF_PARSE_ENGINE_DEFAULT"] = "bad_engine"
+        with patch.dict(os.environ, clean_env, clear=True):
+            from app.core.config import get_settings
+            get_settings.cache_clear()
+            try:
+                self.assertEqual(get_settings().pdf_parse_engine_default, "legacy")
+            finally:
+                get_settings.cache_clear()
 
 
 if __name__ == "__main__":

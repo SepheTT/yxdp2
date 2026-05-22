@@ -18,7 +18,8 @@ from app.core.storage import require_local_path, resolve_file_reference_path
 
 logger = logging.getLogger(__name__)
 from app.parsing.chunker import chunk_pages, chunk_text
-from app.parsing.docling_parser import ParseResult, parse_document
+from app.parsing.docling_parser import parse_document
+from app.parsing.types import ParseResult
 from app.retrieval.pg_qdrant_stack import index_kb_chunks
 from app.retrieval.pg_fts import count_retrieval_chunks, search_retrieval_chunks_fts
 

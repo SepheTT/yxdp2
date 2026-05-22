@@ -200,9 +200,7 @@ class Settings:
     # KB PDF engine upgrade
     kb_pdf_engine_router_enabled: bool
     pdf_engine_router_enabled: bool | None  # New: overrides kb_pdf_engine_router_enabled when set
-    pdf_parse_engine_default: str  # "legacy" | "opendataloader" | "vlm_ocr"
-    odl_force_ocr: bool
-    odl_ocr_lang: str
+    pdf_parse_engine_default: str  # "fast" | "vlm_ocr" | "legacy"
     vlm_ocr_enabled: bool
     vlm_ocr_api_base: str
     vlm_ocr_api_key: str
@@ -250,6 +248,8 @@ _VALID_CHART_QC_CATALOG_SHADOW_EVAL = {"off", "shadow_run"}
 _VALID_CHART_QC_COMPILER = {"legacy", "new_shadow", "new_primary"}
 _VALID_CHART_QC_READ_SOURCE = {"hybrid_w1", "qc_tables"}
 _VALID_MODEL_REGISTRY_ENABLED = {"false", "shadow", "true"}
+_VALID_PDF_PARSE_ENGINE_DEFAULTS = {"fast", "vlm_ocr", "legacy"}
+_DEPRECATED_PDF_PARSE_ENGINE_DEFAULTS = {"opendataloader", "adaptive"}
 
 
 def _resolve_config_path(raw_path: str, *, repo_root: Path) -> Path:
@@ -325,6 +325,26 @@ def _validated_enum_env(env_name: str, default: str, valid_values: set[str]) -> 
             "%s='%s' invalid, falling back to '%s'", env_name, value, default
         )
         return default
+    return value
+
+
+def _validated_pdf_parse_engine_default() -> str:
+    raw = os.getenv("PDF_PARSE_ENGINE_DEFAULT")
+    if raw is None or raw.strip() == "":
+        return "legacy"
+    value = raw.strip().lower()
+    if value in _DEPRECATED_PDF_PARSE_ENGINE_DEFAULTS:
+        logging.getLogger("app.core.config").warning(
+            "PDF_PARSE_ENGINE_DEFAULT='%s' is deprecated, mapping to 'vlm_ocr'",
+            value,
+        )
+        return "vlm_ocr"
+    if value not in _VALID_PDF_PARSE_ENGINE_DEFAULTS:
+        logging.getLogger("app.core.config").warning(
+            "PDF_PARSE_ENGINE_DEFAULT='%s' invalid, falling back to 'legacy'",
+            value,
+        )
+        return "legacy"
     return value
 
 
@@ -596,9 +616,7 @@ def _get_settings_cached() -> Settings:
         # KB PDF engine upgrade
         kb_pdf_engine_router_enabled=os.getenv("KB_PDF_ENGINE_ROUTER_ENABLED", "true").lower() in {"1", "true", "yes", "on"},
         pdf_engine_router_enabled=_parse_optional_bool(os.getenv("PDF_ENGINE_ROUTER_ENABLED")),
-        pdf_parse_engine_default=os.getenv("PDF_PARSE_ENGINE_DEFAULT", "legacy").strip(),
-        odl_force_ocr=os.getenv("ODL_FORCE_OCR", "true").lower() in {"1", "true", "yes", "on"},
-        odl_ocr_lang=os.getenv("ODL_OCR_LANG", "zh,en").strip(),
+        pdf_parse_engine_default=_validated_pdf_parse_engine_default(),
         vlm_ocr_enabled=os.getenv("VLM_OCR_ENABLED", "false").lower() in {"1", "true", "yes", "on"},
         vlm_ocr_api_base=os.getenv("VLM_OCR_API_BASE", "").strip() or "https://open.bigmodel.cn/api/paas/v4",
         vlm_ocr_api_key=os.getenv("VLM_OCR_API_KEY", "").strip() or llm_api_key,

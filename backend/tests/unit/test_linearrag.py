@@ -382,7 +382,7 @@ class TestSavepointIsolation(unittest.TestCase):
     @patch("app.core.config.get_settings")
     @patch("app.retrieval.linearrag.trigraph_builder.build_trigraph_for_document", side_effect=RuntimeError("SQL error"))
     def test_savepoint_rollback(self, mock_build: MagicMock, mock_settings: MagicMock, mock_orch_settings: MagicMock) -> None:
-        from app.parsing.docling_parser import ParseResult
+        from app.parsing.types import ParseResult
 
         settings = MagicMock()
         settings.feature_linearrag = True

@@ -199,7 +199,7 @@ class TestTrigraphGatingInIndexPipeline(unittest.TestCase):
     def test_trigraph_skipped_for_unknown_type(self, mock_parse, mock_index_chunks, mock_settings):
         """Documents with doc_type='unknown' and no skill binding should skip trigraph."""
         from app.services.kb_service import _index_document_chunks
-        from app.parsing.docling_parser import ParseResult
+        from app.parsing.types import ParseResult
 
         mock_settings.return_value = MagicMock(feature_linearrag=True)
         mock_parse.return_value = ParseResult(
@@ -257,7 +257,7 @@ class TestTrigraphGatingInIndexPipeline(unittest.TestCase):
     def test_trigraph_built_for_guideline(self, mock_parse, mock_index_chunks, mock_settings):
         """Documents with doc_type='guideline' and enough chunks should build trigraph."""
         from app.services.kb_service import _index_document_chunks
-        from app.parsing.docling_parser import ParseResult
+        from app.parsing.types import ParseResult
 
         mock_settings.return_value = MagicMock(feature_linearrag=True)
         mock_parse.return_value = ParseResult(
@@ -454,7 +454,7 @@ class TestGraphStatusWriteback(unittest.TestCase):
     @patch("app.services.kb_service.parse_document")
     def test_graph_status_skipped_for_ineligible(self, mock_parse, mock_index_chunks, mock_settings):
         from app.services.kb_service import _index_document_chunks
-        from app.parsing.docling_parser import ParseResult
+        from app.parsing.types import ParseResult
 
         mock_settings.return_value = MagicMock(feature_linearrag=True)
         mock_parse.return_value = ParseResult(
@@ -497,7 +497,7 @@ class TestGraphStatusWriteback(unittest.TestCase):
     @patch("app.services.kb_service.parse_document")
     def test_graph_status_disabled_when_linearrag_off(self, mock_parse, mock_index_chunks, mock_settings):
         from app.services.kb_service import _index_document_chunks
-        from app.parsing.docling_parser import ParseResult
+        from app.parsing.types import ParseResult
 
         mock_settings.return_value = MagicMock(feature_linearrag=False)
         mock_parse.return_value = ParseResult(
@@ -718,7 +718,7 @@ class TestInlineContextCleanupAfterIngest(unittest.TestCase):
     @patch("app.services.kb_service.parse_document")
     def test_inline_context_cleared_on_ingest_success(self, mock_parse, mock_idx, mock_settings):
         from app.services.kb_service import _index_document_chunks
-        from app.parsing.docling_parser import ParseResult
+        from app.parsing.types import ParseResult
 
         mock_settings.return_value = MagicMock(feature_linearrag=False)
         mock_parse.return_value = ParseResult(
@@ -761,7 +761,7 @@ class TestInlineContextCleanupAfterIngest(unittest.TestCase):
     @patch("app.services.kb_service.parse_document")
     def test_no_cleanup_when_no_source_file(self, mock_parse, mock_idx, mock_settings):
         from app.services.kb_service import _index_document_chunks
-        from app.parsing.docling_parser import ParseResult
+        from app.parsing.types import ParseResult
 
         mock_settings.return_value = MagicMock(feature_linearrag=False)
         mock_parse.return_value = ParseResult(
@@ -807,7 +807,7 @@ class TestInlineContextCleanupAfterIngest(unittest.TestCase):
         mock_settings,
     ):
         from app.services.kb_service import _index_document_chunks
-        from app.parsing.docling_parser import ParseResult
+        from app.parsing.types import ParseResult
 
         mock_settings.return_value = MagicMock(feature_linearrag=False)
         mock_parse.return_value = ParseResult(
