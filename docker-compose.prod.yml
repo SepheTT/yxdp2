@@ -173,10 +173,8 @@ services:
       start_period: 15s
 
   ocr-adapter:
-    build:
-      context: ./ocr-adapter
-      dockerfile: Dockerfile
     image: medai-ocr-adapter:${IMAGE_TAG:-latest}
+    pull_policy: never
     restart: unless-stopped
     environment:
       OCR_BACKEND: ${OCR_BACKEND:-zhipu_cloud}

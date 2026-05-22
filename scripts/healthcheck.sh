@@ -168,7 +168,7 @@ check_outside_worktree() {
 }
 
 expected_services() {
-  local services=(postgres redis qdrant backend frontend worker kb-worker external-worker nginx)
+  local services=(postgres redis qdrant ocr-adapter backend frontend worker kb-worker external-worker nginx)
   if env_true "${FEATURE_SCHEDULER:-false}"; then
     services+=(scheduler scheduled-worker)
   fi
@@ -197,7 +197,7 @@ assert_service_ready() {
   local state
   state="$(service_state "$service")"
   case "$service" in
-    postgres|redis|qdrant|backend|hmac-proxy)
+    postgres|redis|qdrant|ocr-adapter|backend|hmac-proxy)
       if [[ "$state" == "healthy" ]]; then
         pass "$service => $state"
       else
@@ -295,6 +295,21 @@ if env_true "${FEATURE_SKILL_STUDIO:-false}" || env_true "${FEATURE_MCP:-false}"
   [[ -n "${MCP_HMAC_SECRET:-}" ]] && pass "MCP_HMAC_SECRET 已设置" || fail "启用 Skill Studio/MCP 时 MCP_HMAC_SECRET 必填"
 fi
 
+# check_var 会累加 FAIL；保留 `|| true` 让 healthcheck 汇总所有失败项后统一退出。
+check_var "ADAPTER_INTERNAL_TOKEN" "OCR Adapter 内部调用令牌" || true
+case "${OCR_BACKEND:-zhipu_cloud}" in
+  zhipu_cloud)
+    pass "OCR_BACKEND=zhipu_cloud"
+    check_var "ZHIPU_API_KEY" "智谱 OCR API key" || true
+    ;;
+  glmocr_sdk|vllm)
+    fail "OCR_BACKEND=${OCR_BACKEND} 尚未在当前发布切片实现，请保持 OCR_BACKEND=zhipu_cloud"
+    ;;
+  *)
+    fail "OCR_BACKEND 取值非法: ${OCR_BACKEND:-}"
+    ;;
+esac
+
 info "PG_DSN / REDIS_URL / QDRANT_URL 在 compose 内生成，宿主 .env.production 不要求填写"
 
 header "3. 存储目录"
@@ -338,6 +353,12 @@ if compose_exec_ok qdrant bash -lc "exec 3<>/dev/tcp/127.0.0.1/6333"; then
   pass "Qdrant 容器内端口检查通过"
 else
   fail "Qdrant 容器内端口检查失败"
+fi
+
+if compose_exec_ok ocr-adapter python -c "import json,urllib.request; d=json.load(urllib.request.urlopen('http://127.0.0.1:8090/ready', timeout=2)); assert d.get('status') == 'ready', d"; then
+  pass "OCR Adapter /ready 通过"
+else
+  fail "OCR Adapter /ready 失败"
 fi
 
 header "6. HTTP 入口"

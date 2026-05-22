@@ -292,6 +292,33 @@ class TestVlmOcrLayoutParsing(unittest.TestCase):
         self.assertIn('"run_id":"run-1"', headers["X-Trace-Context"])
         self.assertIn('"selected_skill_ids":["s1","s2"]', headers["X-Trace-Context"])
 
+    def test_trace_context_header_filters_sensitive_keys(self):
+        from app.parsing.vlm_ocr_parser import _trace_context_header
+
+        header = _trace_context_header(
+            {
+                "run_id": "run-1",
+                "api_key": "vendor-secret",
+                "adapter_token": "internal-secret",
+                "password": "hidden",
+                "selected_skill_ids": ["s1"],
+            }
+        )
+
+        self.assertIsNotNone(header)
+        self.assertIn('"run_id":"run-1"', header)
+        self.assertIn('"selected_skill_ids":["s1"]', header)
+        self.assertNotIn("vendor-secret", header)
+        self.assertNotIn("internal-secret", header)
+        self.assertNotIn("hidden", header)
+
+    def test_trace_context_header_drops_oversized_payload(self):
+        from app.parsing.vlm_ocr_parser import _trace_context_header
+
+        header = _trace_context_header({"selected_skill_ids": [f"skill-{idx:04d}" for idx in range(500)]})
+
+        self.assertIsNone(header)
+
     # --- Page limit: fail mode ---
 
     def test_200_pages_fail_mode_returns_failed(self):
