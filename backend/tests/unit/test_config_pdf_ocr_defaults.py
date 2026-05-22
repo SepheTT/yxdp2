@@ -46,10 +46,26 @@ class TestGlmOcrConfigDefaults(unittest.TestCase):
         s = self._get_clean_settings()
         self.assertEqual(s.vlm_ocr_timeout_seconds, 180)
 
-    def test_vlm_ocr_api_base_defaults_to_zhipu(self):
-        """api_base must default to zhipu platform, not the generic LLM gateway."""
+    def test_vlm_ocr_api_base_defaults_to_adapter(self):
+        """api_base must default to the internal adapter, not a vendor endpoint."""
         s = self._get_clean_settings()
-        self.assertEqual(s.vlm_ocr_api_base, "https://open.bigmodel.cn/api/paas/v4")
+        self.assertEqual(s.vlm_ocr_api_base, "http://ocr-adapter:8090/api/paas/v4")
+
+    def test_vlm_ocr_vendor_key_no_longer_falls_back_to_llm_key(self):
+        clean_env = {
+            k: v for k, v in os.environ.items()
+            if not k.startswith("VLM_OCR_") and k != "PDF_PARSE_ENGINE_DEFAULT"
+        }
+        clean_env["LLM_API_KEY"] = "llm-key"
+        with patch.dict(os.environ, clean_env, clear=True):
+            from app.core.config import get_settings
+            get_settings.cache_clear()
+            try:
+                s = get_settings()
+                self.assertFalse(hasattr(s, "vlm_ocr_api_key"))
+                self.assertEqual(s.vlm_ocr_internal_token, "")
+            finally:
+                get_settings.cache_clear()
 
     def test_deprecated_fields_removed(self):
         """Ensure old per-page fields are no longer in Settings."""
@@ -57,6 +73,7 @@ class TestGlmOcrConfigDefaults(unittest.TestCase):
         self.assertFalse(hasattr(s, "vlm_ocr_render_dpi"))
         self.assertFalse(hasattr(s, "vlm_ocr_concurrency"))
         self.assertFalse(hasattr(s, "vlm_ocr_render_max_mb"))
+        self.assertFalse(hasattr(s, "vlm_ocr_api_key"))
         self.assertFalse(hasattr(s, "odl_force_ocr"))
         self.assertFalse(hasattr(s, "odl_ocr_lang"))
 

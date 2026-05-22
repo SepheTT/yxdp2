@@ -168,7 +168,17 @@ def parse_pdf(state: GraphState) -> GraphState:
             page_offset += 1
             total_pages_all += 1
             continue
-        parsed = parse_pdf_routed(path, parse_strategy=strategy, vlm_page_limit_mode="truncate")
+        runtime_options = state.get("runtime_options", {}) or {}
+        parsed = parse_pdf_routed(
+            path,
+            parse_strategy=strategy,
+            vlm_page_limit_mode="truncate",
+            trace_context={
+                "run_id": state.get("run_id"),
+                "user_id": state.get("user_id"),
+                "selected_skill_ids": runtime_options.get("selected_skill_ids"),
+            },
+        )
         if parsed.text:
             file_texts.append(parsed.text)
         else:

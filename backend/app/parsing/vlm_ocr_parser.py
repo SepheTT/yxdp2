@@ -8,6 +8,7 @@ it is no longer exposed as a whole-document strategy.
 from __future__ import annotations
 
 import base64
+import json
 import logging
 import tempfile
 import time
@@ -26,7 +27,12 @@ BATCH_MAX_SIZE_MB = 40
 _MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 
 
-def parse_pdf_with_vlm(path: Path, *, on_page_limit: str = "fail") -> ParseResult:
+def parse_pdf_with_vlm(
+    path: Path,
+    *,
+    on_page_limit: str = "fail",
+    trace_context: dict | None = None,
+) -> ParseResult:
     """Parse a PDF with text-layer extraction plus selective GLM-OCR fallback."""
     import fitz
 
@@ -65,7 +71,7 @@ def parse_pdf_with_vlm(path: Path, *, on_page_limit: str = "fail") -> ParseResul
         ocr_fail = 0
         if ocr_needed:
             s = get_settings()
-            if not (s.vlm_ocr_enabled and s.vlm_ocr_api_key):
+            if not (s.vlm_ocr_enabled and s.vlm_ocr_internal_token):
                 logger.info("vlm_ocr_parser: VLM OCR not configured, skipping %d pages", len(ocr_needed))
                 ocr_fail = len(ocr_needed)
                 for idx, _ in ocr_needed:
@@ -84,7 +90,7 @@ def parse_pdf_with_vlm(path: Path, *, on_page_limit: str = "fail") -> ParseResul
 
                 for batch_indices in _split_batches(pages_for_ocr):
                     try:
-                        texts = _ocr_batch(doc, batch_indices, path)
+                        texts = _ocr_batch(doc, batch_indices, path, trace_context=trace_context)
                     except Exception:
                         logger.warning(
                             "vlm_ocr_parser: OCR batch failed for %s (%d pages)",
@@ -162,7 +168,13 @@ def _split_batches(ocr_pages: list[tuple[int, int]]) -> list[list[int]]:
     return batches
 
 
-def _ocr_batch(doc, page_indices: list[int], original_path: Path) -> list[str]:
+def _ocr_batch(
+    doc,
+    page_indices: list[int],
+    original_path: Path,
+    *,
+    trace_context: dict | None = None,
+) -> list[str]:
     import fitz
 
     new_doc = fitz.open()
@@ -179,7 +191,11 @@ def _ocr_batch(doc, page_indices: list[int], original_path: Path) -> list[str]:
         if file_size > _MAX_UPLOAD_BYTES:
             raise ValueError(f"Batch PDF too large: {file_size} bytes (limit {_MAX_UPLOAD_BYTES})")
 
-        result = _parse_pdf_batch_with_vlm(Path(tmp.name), on_page_limit="fail")
+        result = _parse_pdf_batch_with_vlm(
+            Path(tmp.name),
+            on_page_limit="fail",
+            trace_context=trace_context,
+        )
         if result.parse_status == "failed":
             raise RuntimeError(f"VLM OCR returned failed for {len(page_indices)} pages")
 
@@ -204,7 +220,12 @@ def _ocr_batch(doc, page_indices: list[int], original_path: Path) -> list[str]:
             pass
 
 
-def _parse_pdf_batch_with_vlm(path: Path, *, on_page_limit: str = "fail") -> ParseResult:
+def _parse_pdf_batch_with_vlm(
+    path: Path,
+    *,
+    on_page_limit: str = "fail",
+    trace_context: dict | None = None,
+) -> ParseResult:
     """Send a prepared PDF batch to GLM-OCR layout_parsing."""
     s = get_settings()
     try:
@@ -242,8 +263,11 @@ def _parse_pdf_batch_with_vlm(path: Path, *, on_page_limit: str = "fail") -> Par
         b64_data = base64.b64encode(upload_path.read_bytes()).decode("ascii")
         api_url = s.vlm_ocr_api_base.rstrip("/") + "/layout_parsing"
         headers: dict[str, str] = {"Content-Type": "application/json"}
-        if s.vlm_ocr_api_key:
-            headers["Authorization"] = f"Bearer {s.vlm_ocr_api_key}"
+        if s.vlm_ocr_internal_token:
+            headers["Authorization"] = f"Bearer {s.vlm_ocr_internal_token}"
+        trace_header = _trace_context_header(trace_context)
+        if trace_header:
+            headers["X-Trace-Context"] = trace_header
 
         payload = {
             "model": s.vlm_ocr_model,
@@ -290,6 +314,19 @@ def _parse_pdf_batch_with_vlm(path: Path, *, on_page_limit: str = "fail") -> Par
                 tmp_path.unlink(missing_ok=True)
             except OSError:
                 pass
+
+
+def _trace_context_header(trace_context: dict | None) -> str | None:
+    if not trace_context:
+        return None
+    filtered = {str(k): v for k, v in trace_context.items() if v not in (None, "", [])}
+    if not filtered:
+        return None
+    try:
+        return json.dumps(filtered, ensure_ascii=False, separators=(",", ":"))
+    except (TypeError, ValueError):
+        logger.warning("vlm_ocr_parser: dropping non-serializable trace_context")
+        return None
 
 
 def _write_truncated_pdf(doc, num_pages: int) -> Path:

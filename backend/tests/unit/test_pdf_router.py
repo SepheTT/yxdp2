@@ -66,7 +66,11 @@ class TestPdfRouter(unittest.TestCase):
         from app.parsing.pdf_router import parse_pdf_routed
         mock_vlm.return_value = _make_parse_result(parse_sources=["vlm_ocr"])
         result = parse_pdf_routed(Path("/tmp/test.pdf"), parse_strategy="vlm_ocr")
-        mock_vlm.assert_called_once_with(Path("/tmp/test.pdf"), vlm_page_limit_mode="fail")
+        mock_vlm.assert_called_once_with(
+            Path("/tmp/test.pdf"),
+            vlm_page_limit_mode="fail",
+            trace_context=None,
+        )
         self.assertEqual(result.parse_sources, ["vlm_ocr"])
 
     @patch("app.parsing.pdf_router._is_router_enabled", return_value=True)
@@ -77,7 +81,11 @@ class TestPdfRouter(unittest.TestCase):
         result = parse_pdf_routed(
             Path("/tmp/test.pdf"), parse_strategy="vlm_ocr", vlm_page_limit_mode="truncate"
         )
-        mock_vlm.assert_called_once_with(Path("/tmp/test.pdf"), vlm_page_limit_mode="truncate")
+        mock_vlm.assert_called_once_with(
+            Path("/tmp/test.pdf"),
+            vlm_page_limit_mode="truncate",
+            trace_context=None,
+        )
 
     @patch("app.parsing.pdf_router._is_router_enabled", return_value=True)
     @patch("app.parsing.fast_parser.parse_pdf_fast")
@@ -94,7 +102,11 @@ class TestPdfRouter(unittest.TestCase):
         from app.parsing.pdf_router import parse_pdf_routed
         mock_vlm.return_value = _make_parse_result(parse_sources=["vlm_ocr"])
         parse_pdf_routed(Path("/tmp/test.pdf"), parse_strategy="opendataloader")
-        mock_vlm.assert_called_once_with(Path("/tmp/test.pdf"), vlm_page_limit_mode="fail")
+        mock_vlm.assert_called_once_with(
+            Path("/tmp/test.pdf"),
+            vlm_page_limit_mode="fail",
+            trace_context=None,
+        )
 
     @patch("app.parsing.pdf_router._is_router_enabled", return_value=True)
     @patch("app.parsing.pdf_router._route_vlm_ocr")
@@ -102,7 +114,11 @@ class TestPdfRouter(unittest.TestCase):
         from app.parsing.pdf_router import parse_pdf_routed
         mock_vlm.return_value = _make_parse_result(parse_sources=["vlm_ocr"])
         parse_pdf_routed(Path("/tmp/test.pdf"), parse_strategy="adaptive")
-        mock_vlm.assert_called_once_with(Path("/tmp/test.pdf"), vlm_page_limit_mode="fail")
+        mock_vlm.assert_called_once_with(
+            Path("/tmp/test.pdf"),
+            vlm_page_limit_mode="fail",
+            trace_context=None,
+        )
 
     @patch("app.parsing.pdf_router._is_router_enabled", return_value=True)
     @patch("app.parsing.pdf_router.parse_document")
@@ -149,7 +165,7 @@ class TestVlmOcrLayoutParsing(unittest.TestCase):
         s.vlm_ocr_max_pages = overrides.get("max_pages", 100)
         s.vlm_ocr_timeout_seconds = overrides.get("timeout", 180)
         s.vlm_ocr_api_base = overrides.get("api_base", "https://api.example.com/v4")
-        s.vlm_ocr_api_key = overrides.get("api_key", "test-key")
+        s.vlm_ocr_internal_token = overrides.get("internal_token", "internal-token")
         s.vlm_ocr_model = overrides.get("model", "glm-ocr")
         return s
 
@@ -245,6 +261,36 @@ class TestVlmOcrLayoutParsing(unittest.TestCase):
         payload = call_args.kwargs.get("json") or call_args[1].get("json")
         self.assertEqual(payload["model"], "glm-ocr")
         self.assertTrue(payload["file"].startswith("data:application/pdf;base64,"))
+
+    def test_request_uses_internal_token_and_trace_context(self):
+        resp = self._api_response(pages=1)
+        import sys
+        from app.parsing.vlm_ocr_parser import _parse_pdf_batch_with_vlm
+
+        s = self._mock_settings()
+        mock_fitz = MagicMock()
+        mock_fitz.open.return_value = self._mock_fitz_doc(1)
+        mock_stat = MagicMock()
+        mock_stat.st_size = 1024
+        mock_client = MagicMock()
+        mock_client.__enter__ = MagicMock(return_value=mock_client)
+        mock_client.__exit__ = MagicMock(return_value=False)
+        mock_client.post.return_value = resp
+
+        with patch("app.parsing.vlm_ocr_parser.get_settings", return_value=s), \
+             patch.dict(sys.modules, {"fitz": mock_fitz}), \
+             patch("app.parsing.vlm_ocr_parser.httpx.Client", return_value=mock_client), \
+             patch("pathlib.Path.stat", return_value=mock_stat), \
+             patch("pathlib.Path.read_bytes", return_value=b"%PDF-1.4 fake"):
+            _parse_pdf_batch_with_vlm(
+                Path("/tmp/test.pdf"),
+                trace_context={"run_id": "run-1", "selected_skill_ids": ["s1", "s2"]},
+            )
+
+        headers = mock_client.post.call_args.kwargs["headers"]
+        self.assertEqual(headers["Authorization"], "Bearer internal-token")
+        self.assertIn('"run_id":"run-1"', headers["X-Trace-Context"])
+        self.assertIn('"selected_skill_ids":["s1","s2"]', headers["X-Trace-Context"])
 
     # --- Page limit: fail mode ---
 
@@ -460,10 +506,10 @@ class TestVlmOcrLayoutParsing(unittest.TestCase):
 class TestSelectiveVlmOcrParser(unittest.TestCase):
     """Tests for the public selective OCR parser."""
 
-    def _settings(self, *, max_pages=100, enabled=True, api_key="test-key"):
+    def _settings(self, *, max_pages=100, enabled=True, internal_token="internal-token"):
         s = MagicMock()
         s.vlm_ocr_enabled = enabled
-        s.vlm_ocr_api_key = api_key
+        s.vlm_ocr_internal_token = internal_token
         s.vlm_ocr_max_pages = max_pages
         s.vlm_ocr_timeout_seconds = 180
         s.vlm_ocr_api_base = "https://api.example.com/v4"

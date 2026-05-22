@@ -137,7 +137,13 @@ def extract_inline_context(
         else:
             from app.parsing.vlm_ocr_parser import parse_pdf_with_vlm
 
-            parsed = parse_pdf_with_vlm(p, on_page_limit="truncate")
+            trace_context = None
+            if isinstance(file_ref, Mapping):
+                trace_context = {
+                    "file_id": file_ref.get("file_id") or file_ref.get("source_file_id"),
+                    "user_id": file_ref.get("owner_user_id"),
+                }
+            parsed = parse_pdf_with_vlm(p, on_page_limit="truncate", trace_context=trace_context)
             text = parsed.text
             if not text.strip():
                 text = "[PDF 内容提取失败]"
