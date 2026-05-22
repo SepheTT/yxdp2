@@ -124,6 +124,16 @@ PYTHONPATH=backend backend/.venv/bin/python scripts/medication_order_safety_pilo
 
 The acceptance summary reads only the sanitized batch preflight artifact. It does not read PDFs, patient facts, DB rows, or LLM outputs. It emits only the batch-level decision, aggregate counters, case indexes, predefined blocking reasons, and sanitization sentinel checks.
 
+Pilot outcome matrix from sanitized batch output:
+
+```bash
+PYTHONPATH=backend backend/.venv/bin/python scripts/medication_order_safety_pilot_outcome_matrix.py \
+  --batch-preflight-json tasks/medication-order-safety-batch-preflight-$(date +%F).json \
+  --output-prefix tasks/medication-order-safety-pilot-outcome-matrix-$(date +%F)
+```
+
+The outcome matrix reads only the sanitized batch preflight artifact. It reports case-indexed checkpoint status, accepted pilot-smoke candidates, manual-context usage booleans, and fail-closed reasons. It intentionally omits paths, filenames, patient identifiers, drug names, lab names, quotes, raw text, and raw values.
+
 Current local snapshots:
 - `tasks/pharmacy-l1-v0-proxy-measurement-2026-05-20.{json,md}`
 - `tasks/medication-order-safety-pilot-smoke-2026-05-20.json`
@@ -131,3 +141,4 @@ Current local snapshots:
 - `tasks/medication-order-safety-real-case-closure-2026-05-22.{json,md}` — simulated local PDF closure; parse succeeded with `0` parse errors, order subset is ready on complete source-backed orders, real-case runtime smoke passes with raw findings omitted, and default output remains fail-closed because no explicit source weight value or manual weight input was provided.
 - `tasks/medication-order-safety-batch-preflight-2026-05-22.{json,md}` — simulated two-case batch preflight using the same local PDF once without manual context and once with a local sidecar; output is aggregate/index-only, shows default renal blocking for case `1`, and shows pilot ready for case `2` when manual renal weight is provided in-memory.
 - `tasks/medication-order-safety-pilot-acceptance-2026-05-23.{json,md}` — sanitized acceptance summary from the batch preflight artifact; currently remains blocked because the batch has one renal-context-blocked case.
+- `tasks/medication-order-safety-pilot-outcome-matrix-2026-05-23.{json,md}` — sanitized case-indexed outcome matrix from the same batch artifact; it shows one accepted pilot-smoke candidate and one fail-closed renal-context case.

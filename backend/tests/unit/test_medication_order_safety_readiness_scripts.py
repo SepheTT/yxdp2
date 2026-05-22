@@ -29,6 +29,11 @@ from scripts.medication_order_safety_pilot_acceptance import (  # noqa: E402
     main as pilot_acceptance_main,
     render_markdown as render_pilot_acceptance_markdown,
 )
+from scripts.medication_order_safety_pilot_outcome_matrix import (  # noqa: E402
+    build_outcome_matrix,
+    main as pilot_outcome_matrix_main,
+    render_markdown as render_pilot_outcome_matrix_markdown,
+)
 from scripts.medication_order_safety_preflight_context import resolve_manual_weight_kg  # noqa: E402
 from scripts.medication_order_safety_real_case_readiness import (  # noqa: E402
     ORDER_CP_ID,
@@ -118,6 +123,11 @@ def _sanitized_batch_preflight_fixture(*, all_ready: bool = False, missing_senti
             "parse_error_count": 0,
             "parse_warning_count": 0,
             "blocking_reasons": [] if all_ready else ["renal_context_checkpoint_not_ready"],
+            "non_blocking_reasons": ["order_subset_mode:missing_medication_order_core_fields"],
+            "checkpoint_summary": {
+                ORDER_CP_ID: "ready_for_complete_source_backed_subset_issue_check",
+                RENAL_CP_ID: "ready_for_source_backed_renal_check" if all_ready else "insufficient_info_expected",
+            },
             "raw_report_omitted": True,
         },
         {
@@ -133,6 +143,11 @@ def _sanitized_batch_preflight_fixture(*, all_ready: bool = False, missing_senti
             "parse_error_count": 0,
             "parse_warning_count": 0,
             "blocking_reasons": [],
+            "non_blocking_reasons": ["order_subset_mode:missing_medication_order_core_fields"],
+            "checkpoint_summary": {
+                ORDER_CP_ID: "ready_for_complete_source_backed_subset_issue_check",
+                RENAL_CP_ID: "ready_for_source_backed_renal_check",
+            },
             "raw_report_omitted": True,
         },
     ]
@@ -824,6 +839,9 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         inconsistent_source = _sanitized_batch_preflight_fixture(all_ready=False)
         inconsistent_source["summary"]["pilot_ready_cases"] = 2
         inconsistent = build_acceptance_report(inconsistent_source)
+        non_mock_source = _sanitized_batch_preflight_fixture(all_ready=True)
+        non_mock_source["runtime"]["default_mode"] = "external_llm_allowed"
+        non_mock = build_acceptance_report(non_mock_source)
 
         self.assertFalse(malformed["decision"]["can_enter_pilot_smoke"])
         self.assertIn("unexpected_batch_preflight_schema", malformed["decision"]["blocking_reasons"])
@@ -833,6 +851,8 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         self.assertFalse(inconsistent["decision"]["can_enter_pilot_smoke"])
         self.assertIn("batch_summary_case_rows_mismatch", inconsistent["decision"]["blocking_reasons"])
         self.assertIn("pilot_ready_not_satisfied_for_all_cases", inconsistent["decision"]["blocking_reasons"])
+        self.assertFalse(non_mock["decision"]["can_enter_pilot_smoke"])
+        self.assertIn("non_mock_runtime_mode", non_mock["decision"]["blocking_reasons"])
 
     def test_pilot_acceptance_cli_writes_sanitized_blocked_artifact(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -856,9 +876,82 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
             self.assertEqual(exit_code, 0)
             report = json.loads(output_prefix.with_suffix(".json").read_text(encoding="utf-8"))
             markdown = output_prefix.with_suffix(".md").read_text(encoding="utf-8")
-            self.assertFalse(report["decision"]["can_enter_pilot_smoke"])
-            self.assertIn("Pilot Acceptance", markdown)
+        self.assertFalse(report["decision"]["can_enter_pilot_smoke"])
+        self.assertIn("Pilot Acceptance", markdown)
+        self.assertTrue(report["input"]["batch_preflight_path_omitted"])
+        for forbidden in ("韩吉华", "脑卒中0447210", str(input_path), "105", "raw text", "\"quote\""):
+            self.assertNotIn(forbidden, json.dumps(report, ensure_ascii=False))
+            self.assertNotIn(forbidden, markdown)
+
+    def test_pilot_acceptance_omits_unrecognized_case_blocking_reason(self) -> None:
+        source = _sanitized_batch_preflight_fixture(all_ready=False)
+        source["cases"][0]["blocking_reasons"] = ["secret path /Users/ryan/Downloads/脑卒中0447210_韩吉华.pdf"]
+
+        report = build_acceptance_report(source)
+        serialized = json.dumps(report, ensure_ascii=False)
+
+        self.assertIn(
+            "unrecognized_blocking_reason_omitted",
+            report["decision"]["case_blocking_reason_counts"],
+        )
+        self.assertNotIn("韩吉华", serialized)
+        self.assertNotIn("/Users/ryan", serialized)
+
+    def test_pilot_outcome_matrix_reports_accepted_subset_without_raw_content(self) -> None:
+        report = build_outcome_matrix(_sanitized_batch_preflight_fixture(all_ready=False))
+
+        serialized = json.dumps(report, ensure_ascii=False)
+        markdown = render_pilot_outcome_matrix_markdown(report)
+        self.assertEqual(report["schema_version"], "medication_order_safety_pilot_outcome_matrix/v1")
+        self.assertEqual(report["summary"]["case_count"], 2)
+        self.assertEqual(report["summary"]["accepted_for_pilot_smoke_cases"], 1)
+        self.assertEqual(report["summary"]["fail_closed_cases"], 1)
+        self.assertEqual(
+            report["checkpoint_status_counts"][RENAL_CP_ID],
+            {"insufficient_info_expected": 1, "ready_for_source_backed_renal_check": 1},
+        )
+        self.assertFalse(report["cases"][0]["accepted_for_pilot_smoke"])
+        self.assertTrue(report["cases"][1]["accepted_for_pilot_smoke"])
+        self.assertEqual(
+            report["cases"][0]["checkpoint_readiness_kind"][RENAL_CP_ID],
+            "fail_closed_insufficient",
+        )
+        self.assertIn("Accepted for pilot smoke: `1`", markdown)
+        for forbidden in ("105", "奥美拉唑", "阿司匹林", "肌酐", "/Users/ryan", "raw text", "\"quote\""):
+            self.assertNotIn(forbidden, serialized)
+            self.assertNotIn(forbidden, markdown)
+
+    def test_pilot_outcome_matrix_blocks_acceptance_when_sentinels_missing(self) -> None:
+        report = build_outcome_matrix(_sanitized_batch_preflight_fixture(all_ready=True, missing_sentinel=True))
+
+        self.assertFalse(report["sanitization_checks"]["all_required_sentinels_present"])
+        self.assertEqual(report["summary"]["accepted_for_pilot_smoke_cases"], 0)
+        self.assertTrue(all(case["fail_closed"] for case in report["cases"]))
+
+    def test_pilot_outcome_matrix_cli_writes_sanitized_artifact(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            input_path = tmp / "脑卒中0447210_韩吉华-batch.json"
+            output_prefix = tmp / "outcome"
+            input_path.write_text(
+                json.dumps(_sanitized_batch_preflight_fixture(all_ready=False), ensure_ascii=False),
+                encoding="utf-8",
+            )
+
+            exit_code = pilot_outcome_matrix_main(
+                [
+                    "--batch-preflight-json",
+                    str(input_path),
+                    "--output-prefix",
+                    str(output_prefix),
+                ]
+            )
+
+            self.assertEqual(exit_code, 0)
+            report = json.loads(output_prefix.with_suffix(".json").read_text(encoding="utf-8"))
+            markdown = output_prefix.with_suffix(".md").read_text(encoding="utf-8")
             self.assertTrue(report["input"]["batch_preflight_path_omitted"])
+            self.assertEqual(report["summary"]["accepted_for_pilot_smoke_cases"], 1)
             for forbidden in ("韩吉华", "脑卒中0447210", str(input_path), "105", "raw text", "\"quote\""):
                 self.assertNotIn(forbidden, json.dumps(report, ensure_ascii=False))
                 self.assertNotIn(forbidden, markdown)

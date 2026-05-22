@@ -16,16 +16,20 @@ from typing import Any
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-BACKEND_ROOT = REPO_ROOT / "backend"
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
-if str(BACKEND_ROOT) not in sys.path:
-    sys.path.insert(0, str(BACKEND_ROOT))
 
 
 BATCH_SCHEMA_VERSION = "medication_order_safety_batch_preflight/v1"
 ACCEPTANCE_SCHEMA_VERSION = "medication_order_safety_pilot_acceptance/v1"
 CRITERIA_VERSION = "medication_order_safety_pilot_acceptance_criteria/v1"
+ALLOWED_CASE_BLOCKING_REASONS = {
+    "case_preflight_failed",
+    "no_patient_facts_extracted",
+    "order_core_checkpoint_not_ready",
+    "renal_context_checkpoint_not_ready",
+}
+UNKNOWN_CASE_BLOCKING_REASON = "unrecognized_blocking_reason_omitted"
 
 
 def _as_dict(value: Any) -> dict[str, Any]:
@@ -41,6 +45,19 @@ def _int(value: Any) -> int:
         return int(value or 0)
     except (TypeError, ValueError):
         return 0
+
+
+def _safe_case_blocking_reasons(value: Any) -> list[str]:
+    reasons: set[str] = set()
+    for item in _as_list(value):
+        reason = str(item or "").strip()
+        if not reason:
+            continue
+        if reason in ALLOWED_CASE_BLOCKING_REASONS:
+            reasons.add(reason)
+        else:
+            reasons.add(UNKNOWN_CASE_BLOCKING_REASON)
+    return sorted(reasons)
 
 
 def load_batch_preflight(path: Path) -> dict[str, Any]:
@@ -80,7 +97,7 @@ def _case_acceptance_rows(batch_report: dict[str, Any]) -> list[dict[str, Any]]:
                 "manual_context_used": bool(case.get("manual_context_used")),
                 "preflight_error_count": _int(case.get("preflight_error_count")),
                 "parse_error_count": _int(case.get("parse_error_count")),
-                "blocking_reasons": sorted(str(reason) for reason in _as_list(case.get("blocking_reasons"))),
+                "blocking_reasons": _safe_case_blocking_reasons(case.get("blocking_reasons")),
             }
         )
     return rows

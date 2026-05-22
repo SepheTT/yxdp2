@@ -1,6 +1,6 @@
 # Medication Order Safety v0 Pilot Acceptance
 
-- Generated at: `2026-05-22T16:29:51.430686+00:00`
+- Generated at: `2026-05-22T16:55:32.243945+00:00`
 - Decision: `blocked`
 - Can enter pilot smoke: `False`
 - Blocking reasons: `["pilot_ready_not_satisfied_for_all_cases", "renal_context_blocked_cases_present"]`

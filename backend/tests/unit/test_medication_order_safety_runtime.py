@@ -237,10 +237,19 @@ class MedicationOrderSafetyRuntimeTests(unittest.TestCase):
             },
         )
         self.assertEqual(
+            unit["checkpoints"][0]["pilot_evidence_seed_ref"],
+            "source/rule_pack.json#/rules/MOS-V0-001/pilot_evidence_seed",
+        )
+        self.assertEqual(
             unit["checkpoints"][1]["required_absent_missingness_keys"],
             ["missing_age", "missing_sex", "missing_weight", "missing_renal_function_lab"],
         )
+        self.assertEqual(
+            unit["checkpoints"][1]["pilot_evidence_seed_ref"],
+            "source/rule_pack.json#/rules/MOS-V0-002/pilot_evidence_seed",
+        )
         self.assertTrue(all(item.get("required") for item in unit["fact_selectors"]))
+        self.assertIn("pilot_evidence_seed", unit["policy_notes"])
 
     def test_rule_pack_declares_prompt_only_seed_rules(self) -> None:
         rule_pack = _package_json("source/rule_pack.json")
@@ -268,6 +277,15 @@ class MedicationOrderSafetyRuntimeTests(unittest.TestCase):
         self.assertFalse(rules_by_id["MOS-V0-001"]["emits_finding"])
         self.assertFalse(rules_by_id["MOS-V0-002"]["runtime_enabled"])
         self.assertFalse(rules_by_id["MOS-V0-002"]["emits_finding"])
+        order_seed = rules_by_id["MOS-V0-001"]["pilot_evidence_seed"]
+        renal_seed = rules_by_id["MOS-V0-002"]["pilot_evidence_seed"]
+        self.assertFalse(order_seed["runtime_enabled"])
+        self.assertFalse(renal_seed["runtime_enabled"])
+        self.assertEqual(order_seed["seed_kind"], "prompt_evidence_boundary")
+        self.assertEqual(renal_seed["seed_kind"], "prompt_evidence_boundary")
+        self.assertIn("patient_facts.pharmacy_core.medication_orders[].source_refs", order_seed["evidence_inputs"])
+        self.assertIn("patient_facts.pharmacy_core.key_labs[].source_refs", renal_seed["evidence_inputs"])
+        self.assertIn("No DDI or indication review.", renal_seed["explicit_non_goals"])
 
     def test_runtime_bundle_embeds_source_reasoning_schema(self) -> None:
         source_schema = _package_json("source/reasoning_schema.json")

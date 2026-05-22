@@ -39,7 +39,35 @@
       "rule_id": "MOS-V0-001",
       "runtime_enabled": false,
       "scope_note": "Pilot prompt guidance only; deterministic evaluation is deferred. Incomplete orders do not block complete source-backed order subset checks.",
-      "title": "仅完整且有证据的医嘱可进入 issue 检查"
+      "title": "仅完整且有证据的医嘱可进入 issue 检查",
+      "pilot_evidence_seed": {
+        "seed_id": "MOS-V0-001-order-core-source-backed-seed",
+        "runtime_enabled": false,
+        "seed_kind": "prompt_evidence_boundary",
+        "evidence_inputs": [
+          "patient_facts.pharmacy_core.medication_orders[].source_refs",
+          "patient_facts.pharmacy_core.medication_orders[].raw_name",
+          "patient_facts.pharmacy_core.medication_orders[].dose_text",
+          "patient_facts.pharmacy_core.medication_orders[].frequency",
+          "patient_facts.pharmacy_core.medication_orders[].route"
+        ],
+        "issue_allowed_when_all": [
+          "At least one order in the complete_source_backed_orders_only subset has raw_name, dose_text, frequency, route, and item-level source_refs.",
+          "The finding cites item-level source_refs for the order being assessed.",
+          "The reasoning stays limited to order-core completeness and source backing."
+        ],
+        "fail_closed_when_any": [
+          "No complete source-backed order exists.",
+          "The only available orders are missing required order-core fields.",
+          "The finding would require inferring order details that are absent from source_refs."
+        ],
+        "explicit_non_goals": [
+          "No indication review.",
+          "No drug-drug interaction review.",
+          "No duplicate therapy review.",
+          "No full medication selection review."
+        ]
+      }
     },
     {
       "dimension_id": "renal_dose_context",
@@ -64,7 +92,35 @@
       "rule_id": "MOS-V0-002",
       "runtime_enabled": false,
       "scope_note": "Pilot prompt guidance only; deterministic renal-dose evaluation is deferred.",
-      "title": "肾功能剂量判断缺少必要上下文时证据不足"
+      "title": "肾功能剂量判断缺少必要上下文时证据不足",
+      "pilot_evidence_seed": {
+        "seed_id": "MOS-V0-002-renal-context-source-backed-seed",
+        "runtime_enabled": false,
+        "seed_kind": "prompt_evidence_boundary",
+        "evidence_inputs": [
+          "patient_facts.pharmacy_core.patient_basics.age_years",
+          "patient_facts.pharmacy_core.patient_basics.sex",
+          "patient_facts.pharmacy_core.patient_basics.weight_kg",
+          "patient_facts.pharmacy_core.key_labs[].source_refs",
+          "patient_facts.pharmacy_core.key_labs[].name"
+        ],
+        "issue_allowed_when_all": [
+          "Age, sex, weight, and source-backed renal-function lab context are present.",
+          "The finding cites source_refs for the renal context used.",
+          "The reasoning stays limited to whether renal-dose context is source-backed for pilot screening."
+        ],
+        "fail_closed_when_any": [
+          "Age, sex, weight, or source-backed renal-function lab context is missing.",
+          "Renal status would need to be inferred from unsupported text or unstated assumptions.",
+          "The finding would evaluate drug-specific renal-dose appropriateness beyond v0 pilot scope."
+        ],
+        "explicit_non_goals": [
+          "No deterministic renal-dose calculation.",
+          "No drug-specific renal adjustment judgment.",
+          "No DDI or indication review.",
+          "No eGFR/CrCl derivation from unstated formulas."
+        ]
+      }
     }
   ],
   "schema_version": "clinical-rule-pack/v1"

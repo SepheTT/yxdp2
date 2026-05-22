@@ -44,7 +44,8 @@
             "missing_medication_order_core_fields"
           ],
           "severity": "信息不足",
-          "source": "source/rule_pack.json"
+          "source": "source/rule_pack.json",
+          "pilot_evidence_seed_ref": "source/rule_pack.json#/rules/MOS-V0-001/pilot_evidence_seed"
         },
         {
           "check": "核对肾功能相关剂量判断是否具备年龄、性别、体重和 Scr/Cr/eGFR/CrCl 等肾功能证据；缺少任一必需上下文时返回 insufficient，不得推断肾功能状态。",
@@ -57,7 +58,8 @@
             "missing_renal_function_lab"
           ],
           "severity": "信息不足",
-          "source": "source/rule_pack.json"
+          "source": "source/rule_pack.json",
+          "pilot_evidence_seed_ref": "source/rule_pack.json#/rules/MOS-V0-002/pilot_evidence_seed"
         }
       ],
       "kind": "platform_prompt",
@@ -69,7 +71,7 @@
         ],
         "required_evidence_for_non_insufficient": true
       },
-      "policy_notes": "这是内部 pilot screening，不是完整用药点评。只能基于 patient_facts.pharmacy_core 和可引用证据判断；order checkpoint 只能评估 complete source-backed orders，不完整或无证据医嘱必须排除或返回 insufficient；缺年龄/性别/体重、缺肾功能或缺规则证据时必须返回 insufficient，不得输出 pass；只有同时具备病历证据和规则证据时才允许输出 issue。",
+      "policy_notes": "这是内部 pilot screening，不是完整用药点评。只能基于 patient_facts.pharmacy_core 和可引用证据判断；order checkpoint 只能评估 complete source-backed orders，不完整或无证据医嘱必须排除或返回 insufficient；renal checkpoint 只能在年龄、性别、体重和 source-backed 肾功能证据均存在时进入 issue 判断；两个 checkpoint 的 issue 判断都必须符合 source/rule_pack.json 中的 pilot_evidence_seed 边界；缺年龄/性别/体重、缺肾功能或缺规则证据时必须返回 insufficient，不得输出 pass；只有同时具备病历证据和规则证据时才允许输出 issue。",
       "task_template": "基于药学 L1 核心事实，对病例中的医嘱要素完整性和肾功能剂量上下文做最小试点筛查。不要判断 PPI 五维点评、适应证、DDI、重复用药或完整药物选择合理性。",
       "title": "用药医嘱安全检查 V0",
       "unit_id": "medication_order_safety_v0_core",

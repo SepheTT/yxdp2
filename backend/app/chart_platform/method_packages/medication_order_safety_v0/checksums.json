@@ -19,7 +19,7 @@
     },
     {
       "path": "compiled/runtime_bundle.json",
-      "sha256": "sha256:c2b587ac526e1796aad9c42dee319bde41f1886fa71cee7256bdc1c6b268cacf"
+      "sha256": "sha256:cf4313c127c8d5f4e82106c5640f533bb66f4abaa958596a59d8e751b7d47620"
     },
     {
       "path": "dependencies/capabilities.json",
@@ -31,7 +31,7 @@
     },
     {
       "path": "dependencies/package_dependency_report.json",
-      "sha256": "sha256:4712625c5816314bb9b18e40b4244d35cf98ffa47ad7c6efa3fbca4b8a74b85d"
+      "sha256": "sha256:8af5e8d7f09ba6c342a358d019cc960d0ec8f13ba35a7e94ac9c3bd48ee2f5d8"
     },
     {
       "path": "dependencies/runtime_dependencies.json",
@@ -51,7 +51,7 @@
     },
     {
       "path": "skill.pkg.json",
-      "sha256": "sha256:a66fd4389b33adccccede469af59325eae7ceda7e02cc4198b0875a8b45a4afa"
+      "sha256": "sha256:621901681a6c0f4dbb0962a9a5736801e59b3c3abb7bcfbe0b20240c5a0defa4"
     },
     {
       "path": "source/authoring_meta.json",
@@ -67,7 +67,7 @@
     },
     {
       "path": "source/known_limits.md",
-      "sha256": "sha256:2c4a9f9ad93a6e3746121708314b9ff867a9038fc8c100327aac328e2172ff21"
+      "sha256": "sha256:866fdfe5fb4090b5ba519a376ab93311bf3893db8a13e70f5e9a969c02e3dff6"
     },
     {
       "path": "source/parser_preset.json",
@@ -75,7 +75,7 @@
     },
     {
       "path": "source/reasoning_schema.json",
-      "sha256": "sha256:21bda8383c8f6c600d78a7b194b67f51c62f555e44cb419689a9ce889bf69121"
+      "sha256": "sha256:f75ac35cd7158b05411b1658ac51315a2deee29c91dd223c5e52a1f6abb84712"
     },
     {
       "path": "source/report_template.json",
@@ -83,7 +83,7 @@
     },
     {
       "path": "source/rule_pack.json",
-      "sha256": "sha256:390753703ecd2696c555e8c62c5d944de2a7cc7a4b2185d67bf741e4a16476ed"
+      "sha256": "sha256:2c489062b2487f58b44912b2c0ecd914d355813e3b749e54f9dd4125fabcfa05"
     },
     {
       "path": "source/skill_config.json",

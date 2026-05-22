@@ -1,6 +1,7 @@
 {
   "notes": [
-    "No deterministic medication-order engine is bundled in v0."
+    "No deterministic medication-order engine is bundled in v0.",
+    "Pilot evidence seeds are prompt-only boundaries for the two v0 checkpoints; no deterministic medication-order engine is bundled."
   ],
   "schema_version": "package-dependency-report/v1",
   "status": "pilot_minimal"
