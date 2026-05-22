@@ -72,8 +72,30 @@ class TestParseStrategyBackfillScript(unittest.TestCase):
         self.assertEqual(result["total_pages"], 3)
         self.assertEqual(result["rich_pages"], 2)
         self.assertEqual(result["weak_pages"], 1)
+        self.assertEqual(result["weak_page_indices"], [2])
         self.assertEqual(result["page_char_counts"], [60, 5, 51])
         self.assertTrue(doc.closed)
+
+    def test_analyze_pdf_text_layer_reports_pymupdf_unavailable(self):
+        with tempfile.TemporaryDirectory() as tmp_dir, patch.dict(sys.modules, {"fitz": None}):
+            path = Path(tmp_dir) / "sample.pdf"
+            path.write_bytes(b"%PDF-1.4")
+            result = self.module.analyze_pdf_text_layer(path, min_page_chars=50)
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error_code"], "pymupdf_unavailable")
+
+    def test_analyze_pdf_text_layer_reports_open_error(self):
+        fake_fitz = MagicMock()
+        fake_fitz.open.side_effect = RuntimeError("cannot open")
+
+        with tempfile.TemporaryDirectory() as tmp_dir, patch.dict(sys.modules, {"fitz": fake_fitz}):
+            path = Path(tmp_dir) / "sample.pdf"
+            path.write_bytes(b"%PDF-1.4")
+            result = self.module.analyze_pdf_text_layer(path, min_page_chars=50)
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error_code"], "pdf_text_layer_error")
 
     def test_classifies_text_rich_pdf_as_fast(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -88,6 +110,7 @@ class TestParseStrategyBackfillScript(unittest.TestCase):
                     "total_text_chars": 500,
                     "rich_pages": 4,
                     "weak_pages": 1,
+                    "weak_page_indices": [5],
                     "page_char_counts": [100, 100, 100, 100, 0],
                 },
             )
@@ -95,6 +118,7 @@ class TestParseStrategyBackfillScript(unittest.TestCase):
         self.assertEqual(result["recommendation"], "fast")
         self.assertEqual(result["reason"], "text_layer_sufficient")
         self.assertEqual(result["text_rich_page_ratio"], 0.8)
+        self.assertEqual(result["weak_page_indices"], [5])
 
     def test_classifies_weak_text_layer_pdf_as_vlm_ocr(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -127,6 +151,50 @@ class TestParseStrategyBackfillScript(unittest.TestCase):
 
         self.assertEqual(result["recommendation"], "unknown")
         self.assertEqual(result["reason"], "missing_file")
+
+    def test_file_resolution_failure_is_unknown(self):
+        result = self.module.classify_legacy_pdf_row(
+            self._row(original_name="legacy.pdf"),
+            path_resolver=MagicMock(side_effect=FileNotFoundError("no source")),
+            text_analyzer=MagicMock(),
+        )
+
+        self.assertEqual(result["recommendation"], "unknown")
+        self.assertEqual(result["reason"], "file_resolution_failed")
+
+    def test_non_pdf_candidate_is_unknown(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            path = Path(tmp_dir) / "legacy"
+            path.write_text("not a pdf", encoding="utf-8")
+            result = self.module.classify_legacy_pdf_row(
+                self._row(original_name="legacy", storage_key="uploads/legacy"),
+                path_resolver=lambda _row: path,
+                text_analyzer=MagicMock(),
+            )
+
+        self.assertEqual(result["recommendation"], "unknown")
+        self.assertEqual(result["reason"], "not_pdf")
+
+    def test_zero_page_pdf_is_unknown(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            path = Path(tmp_dir) / "empty.pdf"
+            path.write_bytes(b"%PDF-1.4")
+            result = self.module.classify_legacy_pdf_row(
+                self._row(original_name="empty.pdf"),
+                path_resolver=lambda _row: path,
+                text_analyzer=lambda _path, **_kwargs: {
+                    "ok": True,
+                    "total_pages": 0,
+                    "total_text_chars": 0,
+                    "rich_pages": 0,
+                    "weak_pages": 0,
+                    "weak_page_indices": [],
+                    "page_char_counts": [],
+                },
+            )
+
+        self.assertEqual(result["recommendation"], "unknown")
+        self.assertEqual(result["reason"], "zero_pages")
 
     def test_build_plan_summarizes_recommendations(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -161,15 +229,38 @@ class TestParseStrategyBackfillScript(unittest.TestCase):
                     self._row(doc_id="doc-fast", original_name="fast.pdf"),
                     self._row(doc_id="doc-scan", original_name="scan.pdf"),
                 ],
+                coverage={
+                    "total_legacy_docs": 2,
+                    "legacy_pdf_candidates": 2,
+                    "missing_source_file": 0,
+                    "legacy_unmatched_docs": 0,
+                },
                 path_resolver=_resolver,
                 text_analyzer=_analyzer,
             )
 
         self.assertFalse(result["would_write_db"])
+        self.assertTrue(result["coverage"]["passes"])
         self.assertEqual(result["summary"]["total_legacy_pdf_docs"], 2)
         self.assertEqual(result["summary"]["recommend_fast"], 1)
         self.assertEqual(result["summary"]["recommend_vlm_ocr"], 1)
         self.assertEqual(result["summary"]["unknown"], 0)
+
+    def test_coverage_fails_for_unmatched_legacy_rows(self):
+        result = self.module.build_backfill_plan(
+            [self._row(doc_id="doc-fast", original_name="fast.pdf")],
+            coverage={
+                "total_legacy_docs": 2,
+                "legacy_pdf_candidates": 1,
+                "missing_source_file": 0,
+                "legacy_unmatched_docs": 1,
+            },
+            path_resolver=lambda _row: Path("/tmp/missing.pdf"),
+            text_analyzer=MagicMock(),
+        )
+
+        self.assertFalse(result["coverage"]["passes"])
+        self.assertEqual(result["coverage"]["legacy_unmatched_docs"], 1)
 
     def test_fetch_query_is_read_only(self):
         class _Cursor:
@@ -197,6 +288,30 @@ class TestParseStrategyBackfillScript(unittest.TestCase):
         self.assertNotIn("INSERT", joined)
         self.assertEqual(conn.params[-1], (3,))
 
+    def test_fetch_coverage_counts_legacy_rows(self):
+        class _Cursor:
+            def fetchone(self):
+                return {
+                    "total_legacy_docs": 3,
+                    "missing_source_file": 1,
+                    "legacy_pdf_candidates": 1,
+                    "legacy_unmatched_docs": 1,
+                }
+
+        class _Conn:
+            def execute(self, query, params=()):
+                self.query = query
+                self.params = params
+                return _Cursor()
+
+        conn = _Conn()
+        result = self.module.fetch_legacy_strategy_coverage(conn)
+
+        self.assertEqual(result["total_legacy_docs"], 3)
+        self.assertEqual(result["missing_source_file"], 1)
+        self.assertEqual(result["legacy_pdf_candidates"], 1)
+        self.assertEqual(result["legacy_unmatched_docs"], 1)
+
     def test_markdown_report_is_a_report_template(self):
         result = {
             "thresholds": {"min_page_chars": 50, "min_rich_page_ratio": 0.8},
@@ -217,14 +332,168 @@ class TestParseStrategyBackfillScript(unittest.TestCase):
                     "reason": "text_layer_sufficient",
                     "total_pages": 2,
                     "text_rich_page_ratio": 1.0,
+                    "weak_page_indices": [2],
                 }
             ],
+            "coverage": {
+                "checked": True,
+                "passes": True,
+                "limited": False,
+                "total_legacy_docs": 1,
+                "legacy_pdf_candidates": 1,
+                "missing_source_file": 0,
+                "legacy_unmatched_docs": 0,
+                "report_recommendations": 1,
+            },
         }
         report = self.module.format_markdown_report(result)
 
         self.assertIn("# PDF OCR P1-B Legacy Parse Strategy Backfill Dry-Run", report)
+        self.assertIn("| passes | True |", report)
         self.assertIn("| total_legacy_pdf_docs | 1 |", report)
-        self.assertIn("| doc-1 | legacy.pdf | fast | text_layer_sufficient | 2 | 1.0 |", report)
+        self.assertIn("| doc-1 | legacy.pdf | fast | text_layer_sufficient | 2 | 1.0 | 2 |", report)
+
+    def _apply_report(self, recommendations=None, *, unknown=0, coverage=None):
+        recommendations = recommendations or [
+            {
+                "doc_id": "doc-fast",
+                "original_name": "fast.pdf",
+                "recommendation": "fast",
+                "reason": "text_layer_sufficient",
+            },
+            {
+                "doc_id": "doc-ocr",
+                "original_name": "scan.pdf",
+                "recommendation": "vlm_ocr",
+                "reason": "needs_ocr",
+            },
+        ]
+        coverage = coverage or {
+            "checked": True,
+            "passes": True,
+            "limited": False,
+            "total_legacy_docs": len(recommendations),
+            "legacy_pdf_candidates": len(recommendations),
+            "missing_source_file": 0,
+            "legacy_unmatched_docs": 0,
+            "report_recommendations": len(recommendations),
+        }
+        return {
+            "mode": "dry-run",
+            "would_write_db": False,
+            "summary": {
+                "total_legacy_pdf_docs": len(recommendations),
+                "recommend_fast": sum(1 for r in recommendations if r["recommendation"] == "fast"),
+                "recommend_vlm_ocr": sum(1 for r in recommendations if r["recommendation"] == "vlm_ocr"),
+                "unknown": unknown,
+            },
+            "coverage": coverage,
+            "recommendations": recommendations,
+        }
+
+    def test_apply_requires_explicit_confirmation(self):
+        with self.assertRaisesRegex(ValueError, "confirm_apply"):
+            self.module.apply_backfill_plan(
+                MagicMock(),
+                self._apply_report(),
+                confirm_apply=False,
+                current_coverage={
+                    "total_legacy_docs": 2,
+                    "legacy_pdf_candidates": 2,
+                    "missing_source_file": 0,
+                    "legacy_unmatched_docs": 0,
+                },
+            )
+
+    def test_apply_rejects_unknown_recommendations(self):
+        report = self._apply_report(
+            recommendations=[
+                {
+                    "doc_id": "doc-unknown",
+                    "recommendation": "unknown",
+                    "reason": "missing_file",
+                }
+            ],
+            unknown=1,
+            coverage={
+                "checked": True,
+                "passes": True,
+                "limited": False,
+                "total_legacy_docs": 1,
+                "legacy_pdf_candidates": 1,
+                "missing_source_file": 0,
+                "legacy_unmatched_docs": 0,
+                "report_recommendations": 1,
+            },
+        )
+
+        with self.assertRaisesRegex(ValueError, "unknown"):
+            self.module.apply_backfill_plan(
+                MagicMock(),
+                report,
+                confirm_apply=True,
+                current_coverage={
+                    "total_legacy_docs": 1,
+                    "legacy_pdf_candidates": 1,
+                    "missing_source_file": 0,
+                    "legacy_unmatched_docs": 0,
+                },
+            )
+
+    def test_apply_rejects_coverage_mismatch(self):
+        with self.assertRaisesRegex(ValueError, "coverage"):
+            self.module.apply_backfill_plan(
+                MagicMock(),
+                self._apply_report(),
+                confirm_apply=True,
+                current_coverage={
+                    "total_legacy_docs": 3,
+                    "legacy_pdf_candidates": 2,
+                    "missing_source_file": 0,
+                    "legacy_unmatched_docs": 1,
+                },
+            )
+
+    def test_apply_updates_only_legacy_parse_strategy(self):
+        class _Cursor:
+            rowcount = 1
+
+        class _Conn:
+            def __init__(self):
+                self.calls = []
+                self.committed = False
+
+            def execute(self, query, params=()):
+                self.calls.append((query, params))
+                return _Cursor()
+
+            def commit(self):
+                self.committed = True
+
+        conn = _Conn()
+        result = self.module.apply_backfill_plan(
+            conn,
+            self._apply_report(),
+            confirm_apply=True,
+            current_coverage={
+                "total_legacy_docs": 2,
+                "legacy_pdf_candidates": 2,
+                "missing_source_file": 0,
+                "legacy_unmatched_docs": 0,
+            },
+        )
+
+        self.assertEqual(result["mode"], "apply")
+        self.assertTrue(result["would_write_db"])
+        self.assertFalse(result["reparse_enqueued"])
+        self.assertEqual(result["updated_counts"], {"fast": 1, "vlm_ocr": 1})
+        self.assertFalse(conn.committed)
+        self.assertEqual(len(conn.calls), 2)
+        for query, params in conn.calls:
+            self.assertIn("UPDATE kb_documents", query)
+            self.assertIn("parse_strategy = %s", query)
+            self.assertNotIn("index_status", query)
+            self.assertIn(params[0], {"fast", "vlm_ocr"})
 
 
 if __name__ == "__main__":
