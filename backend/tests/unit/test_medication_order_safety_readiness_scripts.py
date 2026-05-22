@@ -34,6 +34,11 @@ from scripts.medication_order_safety_pilot_outcome_matrix import (  # noqa: E402
     main as pilot_outcome_matrix_main,
     render_markdown as render_pilot_outcome_matrix_markdown,
 )
+from scripts.medication_order_safety_pilot_operations_pack import (  # noqa: E402
+    build_operations_pack,
+    main as pilot_operations_pack_main,
+    render_markdown as render_pilot_operations_pack_markdown,
+)
 from scripts.medication_order_safety_preflight_context import resolve_manual_weight_kg  # noqa: E402
 from scripts.medication_order_safety_real_case_readiness import (  # noqa: E402
     ORDER_CP_ID,
@@ -953,6 +958,88 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
             self.assertTrue(report["input"]["batch_preflight_path_omitted"])
             self.assertEqual(report["summary"]["accepted_for_pilot_smoke_cases"], 1)
             for forbidden in ("韩吉华", "脑卒中0447210", str(input_path), "105", "raw text", "\"quote\""):
+                self.assertNotIn(forbidden, json.dumps(report, ensure_ascii=False))
+                self.assertNotIn(forbidden, markdown)
+
+    def test_pilot_operations_pack_reports_candidate_smoke_batch_hold(self) -> None:
+        batch = _sanitized_batch_preflight_fixture(all_ready=False)
+        acceptance = build_acceptance_report(batch)
+        outcome = build_outcome_matrix(batch)
+
+        report = build_operations_pack(acceptance, outcome)
+        serialized = json.dumps(report, ensure_ascii=False)
+        markdown = render_pilot_operations_pack_markdown(report)
+
+        self.assertEqual(report["schema_version"], "medication_order_safety_pilot_operations_pack/v1")
+        self.assertEqual(report["decision"]["decision"], "candidate_smoke_allowed_batch_hold")
+        self.assertFalse(report["decision"]["can_promote_batch_to_pilot_smoke"])
+        self.assertTrue(report["decision"]["can_run_accepted_candidates"])
+        self.assertEqual(report["summary"]["accepted_candidate_cases"], 1)
+        self.assertEqual(report["summary"]["fail_closed_cases"], 1)
+        self.assertEqual(report["case_indexes"]["accepted_for_pilot_smoke"], [2])
+        self.assertEqual(report["case_indexes"]["fail_closed_hold"], [1])
+        self.assertIn("Run pilot smoke only for accepted case indexes", report["decision"]["next_actions"][0])
+        self.assertIn("Decision: `candidate_smoke_allowed_batch_hold`", markdown)
+        for forbidden in ("105", "奥美拉唑", "阿司匹林", "肌酐", "/Users/ryan", "raw text", "\"quote\""):
+            self.assertNotIn(forbidden, serialized)
+            self.assertNotIn(forbidden, markdown)
+
+    def test_pilot_operations_pack_blocks_when_artifacts_are_unsanitized_or_inconsistent(self) -> None:
+        batch = _sanitized_batch_preflight_fixture(all_ready=True, missing_sentinel=True)
+        acceptance = build_acceptance_report(batch)
+        outcome = build_outcome_matrix(batch)
+        outcome["summary"]["case_count"] = 99
+
+        report = build_operations_pack(acceptance, outcome)
+
+        self.assertEqual(report["decision"]["decision"], "artifact_blocked")
+        self.assertFalse(report["decision"]["can_run_accepted_candidates"])
+        self.assertFalse(report["sanitization_checks"]["all_required_sentinels_present"])
+        self.assertFalse(report["artifact_integrity_checks"]["case_count_matches"])
+        self.assertIn("Regenerate sanitized acceptance", report["decision"]["next_actions"][0])
+
+    def test_pilot_operations_pack_cli_writes_sanitized_artifact(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            acceptance_path = tmp / "脑卒中0447210_韩吉华-acceptance.json"
+            outcome_path = tmp / "脑卒中0447210_韩吉华-outcome.json"
+            output_prefix = tmp / "operations"
+            batch = _sanitized_batch_preflight_fixture(all_ready=False)
+            acceptance_path.write_text(
+                json.dumps(build_acceptance_report(batch), ensure_ascii=False),
+                encoding="utf-8",
+            )
+            outcome_path.write_text(
+                json.dumps(build_outcome_matrix(batch), ensure_ascii=False),
+                encoding="utf-8",
+            )
+
+            exit_code = pilot_operations_pack_main(
+                [
+                    "--pilot-acceptance-json",
+                    str(acceptance_path),
+                    "--pilot-outcome-matrix-json",
+                    str(outcome_path),
+                    "--output-prefix",
+                    str(output_prefix),
+                ]
+            )
+
+            self.assertEqual(exit_code, 0)
+            report = json.loads(output_prefix.with_suffix(".json").read_text(encoding="utf-8"))
+            markdown = output_prefix.with_suffix(".md").read_text(encoding="utf-8")
+            self.assertTrue(report["input"]["acceptance_path_omitted"])
+            self.assertTrue(report["input"]["outcome_matrix_path_omitted"])
+            self.assertEqual(report["summary"]["accepted_candidate_cases"], 1)
+            for forbidden in (
+                "韩吉华",
+                "脑卒中0447210",
+                str(acceptance_path),
+                str(outcome_path),
+                "105",
+                "raw text",
+                "\"quote\"",
+            ):
                 self.assertNotIn(forbidden, json.dumps(report, ensure_ascii=False))
                 self.assertNotIn(forbidden, markdown)
 
