@@ -11,7 +11,9 @@ and writes a report recommending the future strategy:
 
 The optional apply mode is deliberately report-driven and fail-closed: it
 requires a previously reviewed JSON report, refuses partial coverage/unknown
-rows, updates only parse_strategy, and does not enqueue reparse jobs.
+rows, updates only parse_strategy, and does not enqueue reparse jobs. The
+verify and reparse-plan modes are read-only operator aids for the execution
+window.
 """
 from __future__ import annotations
 
@@ -19,8 +21,9 @@ import argparse
 import json
 import sys
 from collections import Counter
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Callable, Mapping
+from typing import Any, Callable
 
 backend_dir = Path(__file__).resolve().parent.parent / "backend"
 if str(backend_dir) not in sys.path:
@@ -83,6 +86,14 @@ APPLY_UPDATE_SQL = """
 """
 
 
+PARSE_STRATEGY_COUNTS_QUERY = """
+    SELECT COALESCE(parse_strategy, '') AS parse_strategy, COUNT(*) AS count
+    FROM kb_documents
+    GROUP BY COALESCE(parse_strategy, '')
+    ORDER BY COALESCE(parse_strategy, '')
+"""
+
+
 def _row_text(row: Mapping[str, Any], key: str) -> str:
     return str(row.get(key) or "").strip()
 
@@ -119,6 +130,20 @@ def fetch_legacy_strategy_coverage(conn: Any) -> dict[str, int]:
         "legacy_pdf_candidates": int((row.get("legacy_pdf_candidates") if isinstance(row, dict) else row[2]) or 0),
         "legacy_unmatched_docs": int((row.get("legacy_unmatched_docs") if isinstance(row, dict) else row[3]) or 0),
     }
+
+
+def fetch_parse_strategy_counts(conn: Any) -> dict[str, int]:
+    rows = conn.execute(PARSE_STRATEGY_COUNTS_QUERY, ()).fetchall()
+    counts: dict[str, int] = {}
+    for row in rows:
+        if isinstance(row, Mapping):
+            strategy = str(row.get("parse_strategy") or "")
+            count = int(row.get("count") or 0)
+        else:
+            strategy = str(row[0] or "")
+            count = int(row[1] or 0)
+        counts[strategy or "<null>"] = count
+    return counts
 
 
 def _extract_page_text(page: Any) -> str:
@@ -448,6 +473,72 @@ def apply_backfill_plan(
     }
 
 
+def build_post_apply_verification(conn: Any) -> dict[str, Any]:
+    coverage = fetch_legacy_strategy_coverage(conn)
+    strategy_counts = fetch_parse_strategy_counts(conn)
+    legacy_rows_remaining = int(coverage.get("total_legacy_docs") or 0)
+    passes = legacy_rows_remaining == 0
+    return {
+        "mode": "verify",
+        "would_write_db": False,
+        "passes": passes,
+        "summary": {
+            "legacy_rows_remaining": legacy_rows_remaining,
+            "legacy_pdf_candidates": int(coverage.get("legacy_pdf_candidates") or 0),
+            "missing_source_file": int(coverage.get("missing_source_file") or 0),
+            "legacy_unmatched_docs": int(coverage.get("legacy_unmatched_docs") or 0),
+            "fast_rows": int(strategy_counts.get(RECOMMEND_FAST, 0)),
+            "vlm_ocr_rows": int(strategy_counts.get(RECOMMEND_VLM_OCR, 0)),
+        },
+        "coverage": coverage,
+        "strategy_counts": dict(sorted(strategy_counts.items())),
+    }
+
+
+def build_reparse_plan(report: Mapping[str, Any]) -> dict[str, Any]:
+    """Build a no-op list of vlm_ocr rows that may need reparse.
+
+    This deliberately does not touch the database or enqueue jobs. It only
+    translates a reviewed dry-run report into an operator-facing candidate list.
+    """
+    if report.get("mode") != "dry-run":
+        raise ValueError("input report must be a dry-run report")
+    if report.get("would_write_db") is not False:
+        raise ValueError("input report must have would_write_db=false")
+
+    recommendations = list(report.get("recommendations") or [])
+    candidates: list[dict[str, Any]] = []
+    for item in recommendations:
+        recommendation = _row_text(item, "recommendation")
+        if recommendation != RECOMMEND_VLM_OCR:
+            continue
+        doc_id = _row_text(item, "doc_id")
+        if not doc_id:
+            raise ValueError("reparse candidate missing doc_id")
+        candidates.append({
+            "doc_id": doc_id,
+            "source_file_id": _row_text(item, "source_file_id"),
+            "original_name": _row_text(item, "original_name"),
+            "reason": _row_text(item, "reason"),
+            "total_pages": item.get("total_pages"),
+            "weak_page_indices": list(item.get("weak_page_indices") or []),
+        })
+
+    summary = report.get("summary") or {}
+    return {
+        "mode": "reparse-plan",
+        "would_write_db": False,
+        "would_enqueue": False,
+        "source_report_mode": "dry-run",
+        "summary": {
+            "candidate_count": len(candidates),
+            "unknown_recommendations": int(summary.get("unknown") or 0),
+            "note": "No reparse jobs were enqueued; this is an operator review list only.",
+        },
+        "candidates": candidates,
+    }
+
+
 def load_report(path: Path) -> dict[str, Any]:
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
@@ -531,6 +622,85 @@ def format_markdown_report(result: Mapping[str, Any], *, sample_limit: int = 20)
     return "\n".join(lines)
 
 
+def format_markdown_verification(result: Mapping[str, Any]) -> str:
+    summary = result.get("summary") or {}
+    strategy_counts = result.get("strategy_counts") or {}
+    lines = [
+        "# PDF OCR P1-B Legacy Backfill Verification",
+        "",
+        "## Summary",
+        "",
+        "| Metric | Value |",
+        "|---|---:|",
+        _markdown_table_row(["passes", result.get("passes", False)]),
+        _markdown_table_row(["legacy_rows_remaining", summary.get("legacy_rows_remaining", 0)]),
+        _markdown_table_row(["legacy_pdf_candidates", summary.get("legacy_pdf_candidates", 0)]),
+        _markdown_table_row(["missing_source_file", summary.get("missing_source_file", 0)]),
+        _markdown_table_row(["legacy_unmatched_docs", summary.get("legacy_unmatched_docs", 0)]),
+        _markdown_table_row(["fast_rows", summary.get("fast_rows", 0)]),
+        _markdown_table_row(["vlm_ocr_rows", summary.get("vlm_ocr_rows", 0)]),
+        "",
+        "## Parse Strategy Counts",
+        "",
+        "| Strategy | Count |",
+        "|---|---:|",
+    ]
+    for strategy, count in sorted(strategy_counts.items()):
+        lines.append(_markdown_table_row([strategy, count]))
+    lines.append("")
+    return "\n".join(lines)
+
+
+def format_markdown_reparse_plan(result: Mapping[str, Any], *, sample_limit: int = 50) -> str:
+    summary = result.get("summary") or {}
+    candidates = list(result.get("candidates") or [])
+    lines = [
+        "# PDF OCR P1-B Reparse Candidate Plan",
+        "",
+        "## Scope",
+        "",
+        "- DB writes: false",
+        "- Reparse jobs enqueued: false",
+        "",
+        "## Summary",
+        "",
+        "| Metric | Value |",
+        "|---|---:|",
+        _markdown_table_row(["candidate_count", summary.get("candidate_count", 0)]),
+        _markdown_table_row(["unknown_recommendations", summary.get("unknown_recommendations", 0)]),
+        "",
+        "## Candidate Sample",
+        "",
+    ]
+    if not candidates:
+        lines.append("No vlm_ocr reparse candidates found.")
+    else:
+        lines.extend([
+            "| doc_id | source_file_id | original_name | reason | pages | weak_pages |",
+            "|---|---|---|---|---:|---|",
+        ])
+        for item in candidates[:sample_limit]:
+            lines.append(_markdown_table_row([
+                item.get("doc_id", ""),
+                item.get("source_file_id", ""),
+                item.get("original_name", ""),
+                item.get("reason", ""),
+                item.get("total_pages", ""),
+                ",".join(str(i) for i in (item.get("weak_page_indices") or [])[:20]),
+            ]))
+    lines.append("")
+    return "\n".join(lines)
+
+
+def format_markdown_payload(result: Mapping[str, Any], *, sample_limit: int = 20) -> str:
+    mode = result.get("mode")
+    if mode == "verify":
+        return format_markdown_verification(result)
+    if mode == "reparse-plan":
+        return format_markdown_reparse_plan(result, sample_limit=sample_limit)
+    return format_markdown_report(result, sample_limit=sample_limit)
+
+
 def _write_or_print(payload: str, output: Path | None) -> None:
     if output is None:
         print(payload)
@@ -550,6 +720,12 @@ def main() -> int:
     parser.add_argument("--format", choices=["json", "markdown"], default="json")
     parser.add_argument("--output", type=Path, help="Write report to this path instead of stdout")
     parser.add_argument("--apply", action="store_true", help="Apply a reviewed dry-run JSON report")
+    parser.add_argument("--verify", action="store_true", help="Verify no legacy parse_strategy rows remain")
+    parser.add_argument(
+        "--reparse-plan",
+        action="store_true",
+        help="Build a no-op vlm_ocr reparse candidate list from a dry-run JSON report",
+    )
     parser.add_argument("--input-report", type=Path, help="JSON report produced by dry-run mode")
     parser.add_argument(
         "--confirm-apply",
@@ -567,50 +743,68 @@ def main() -> int:
     if args.sample_limit < 0:
         print("ERROR: --sample-limit must be non-negative", file=sys.stderr)
         return 2
+    explicit_modes = sum(1 for enabled in (args.apply, args.verify, args.reparse_plan) if enabled)
+    if explicit_modes > 1:
+        print("ERROR: choose only one of --apply, --verify, or --reparse-plan", file=sys.stderr)
+        return 2
+    if args.confirm_apply and not args.apply:
+        print("ERROR: --confirm-apply is only valid with --apply", file=sys.stderr)
+        return 2
     if args.apply and args.format != "json":
         print("ERROR: --apply only supports --format json", file=sys.stderr)
         return 2
+    if args.limit is not None and (args.apply or args.verify or args.reparse_plan):
+        print("ERROR: --limit is only valid in dry-run scan mode", file=sys.stderr)
+        return 2
     if args.apply:
-        if args.limit is not None:
-            print("ERROR: --apply cannot be combined with --limit", file=sys.stderr)
-            return 2
         if args.input_report is None:
             print("ERROR: --apply requires --input-report", file=sys.stderr)
             return 2
         if not args.confirm_apply:
             print("ERROR: --apply requires --confirm-apply", file=sys.stderr)
             return 2
-    elif args.input_report is not None:
-        print("ERROR: --input-report is only valid with --apply", file=sys.stderr)
+    elif args.reparse_plan and args.input_report is None:
+        print("ERROR: --reparse-plan requires --input-report", file=sys.stderr)
+        return 2
+    elif args.verify and args.input_report is not None:
+        print("ERROR: --verify does not accept --input-report", file=sys.stderr)
+        return 2
+    elif args.input_report is not None and not args.reparse_plan:
+        print("ERROR: --input-report is only valid with --apply or --reparse-plan", file=sys.stderr)
         return 2
 
-    report_for_apply: dict[str, Any] | None = None
-    if args.apply:
+    input_report: dict[str, Any] | None = None
+    if args.apply or args.reparse_plan:
         try:
-            report_for_apply = load_report(args.input_report)
+            input_report = load_report(args.input_report)
         except ValueError as exc:
             print(f"ERROR: {exc}", file=sys.stderr)
             return 2
 
     try:
-        with get_conn() as conn:
-            if args.apply:
-                result = apply_backfill_plan(
-                    conn,
-                    report_for_apply or {},
-                    confirm_apply=args.confirm_apply,
-                )
-                conn.commit()
-            else:
-                coverage = fetch_legacy_strategy_coverage(conn)
-                rows = fetch_legacy_pdf_rows(conn, limit=args.limit)
-                result = build_backfill_plan(
-                    rows,
-                    min_page_chars=args.min_page_chars,
-                    min_rich_page_ratio=args.min_rich_page_ratio,
-                    coverage=coverage,
-                    limited=args.limit is not None,
-                )
+        if args.reparse_plan:
+            result = build_reparse_plan(input_report or {})
+        else:
+            with get_conn() as conn:
+                if args.apply:
+                    result = apply_backfill_plan(
+                        conn,
+                        input_report or {},
+                        confirm_apply=args.confirm_apply,
+                    )
+                    conn.commit()
+                elif args.verify:
+                    result = build_post_apply_verification(conn)
+                else:
+                    coverage = fetch_legacy_strategy_coverage(conn)
+                    rows = fetch_legacy_pdf_rows(conn, limit=args.limit)
+                    result = build_backfill_plan(
+                        rows,
+                        min_page_chars=args.min_page_chars,
+                        min_rich_page_ratio=args.min_rich_page_ratio,
+                        coverage=coverage,
+                        limited=args.limit is not None,
+                    )
     except ValueError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
@@ -622,10 +816,12 @@ def main() -> int:
         raise
 
     if args.format == "markdown":
-        payload = format_markdown_report(result, sample_limit=args.sample_limit)
+        payload = format_markdown_payload(result, sample_limit=args.sample_limit)
     else:
         payload = json.dumps(result, ensure_ascii=False, indent=2)
     _write_or_print(payload, args.output)
+    if args.verify and result.get("passes") is not True:
+        return 1
     return 0
 
 

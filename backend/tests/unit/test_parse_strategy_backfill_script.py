@@ -354,20 +354,25 @@ class TestParseStrategyBackfillScript(unittest.TestCase):
         self.assertIn("| doc-1 | legacy.pdf | fast | text_layer_sufficient | 2 | 1.0 | 2 |", report)
 
     def _apply_report(self, recommendations=None, *, unknown=0, coverage=None):
-        recommendations = recommendations or [
-            {
-                "doc_id": "doc-fast",
-                "original_name": "fast.pdf",
-                "recommendation": "fast",
-                "reason": "text_layer_sufficient",
-            },
-            {
-                "doc_id": "doc-ocr",
-                "original_name": "scan.pdf",
-                "recommendation": "vlm_ocr",
-                "reason": "needs_ocr",
-            },
-        ]
+        if recommendations is None:
+            recommendations = [
+                {
+                    "doc_id": "doc-fast",
+                    "source_file_id": "file-fast",
+                    "original_name": "fast.pdf",
+                    "recommendation": "fast",
+                    "reason": "text_layer_sufficient",
+                },
+                {
+                    "doc_id": "doc-ocr",
+                    "source_file_id": "file-ocr",
+                    "original_name": "scan.pdf",
+                    "recommendation": "vlm_ocr",
+                    "reason": "needs_ocr",
+                    "total_pages": 5,
+                    "weak_page_indices": [2, 4],
+                },
+            ]
         coverage = coverage or {
             "checked": True,
             "passes": True,
@@ -389,6 +394,14 @@ class TestParseStrategyBackfillScript(unittest.TestCase):
             },
             "coverage": coverage,
             "recommendations": recommendations,
+        }
+
+    def _current_coverage(self, count=2, *, missing_source_file=0, legacy_unmatched_docs=0):
+        return {
+            "total_legacy_docs": count + missing_source_file + legacy_unmatched_docs,
+            "legacy_pdf_candidates": count,
+            "missing_source_file": missing_source_file,
+            "legacy_unmatched_docs": legacy_unmatched_docs,
         }
 
     def test_apply_requires_explicit_confirmation(self):
@@ -454,6 +467,135 @@ class TestParseStrategyBackfillScript(unittest.TestCase):
                 },
             )
 
+    def test_apply_rejects_invalid_report_shapes(self):
+        cases = [
+            ("mode", {**self._apply_report(), "mode": "apply"}, "dry-run"),
+            ("would_write_db", {**self._apply_report(), "would_write_db": True}, "would_write_db=false"),
+            ("empty", self._apply_report(recommendations=[]), "no recommendations"),
+            (
+                "missing_doc_id",
+                self._apply_report(recommendations=[{"recommendation": "fast"}]),
+                "missing doc_id",
+            ),
+            (
+                "duplicate_doc_id",
+                self._apply_report(recommendations=[
+                    {"doc_id": "doc-dup", "recommendation": "fast"},
+                    {"doc_id": "doc-dup", "recommendation": "vlm_ocr"},
+                ]),
+                "duplicate doc_id",
+            ),
+            (
+                "bad_recommendation",
+                self._apply_report(recommendations=[{"doc_id": "doc-bad", "recommendation": "ocr_failed"}]),
+                "unsupported recommendation",
+            ),
+            (
+                "coverage_unchecked",
+                self._apply_report(coverage={
+                    "checked": False,
+                    "passes": True,
+                    "limited": False,
+                    "total_legacy_docs": 2,
+                    "legacy_pdf_candidates": 2,
+                    "missing_source_file": 0,
+                    "legacy_unmatched_docs": 0,
+                    "report_recommendations": 2,
+                }),
+                "lacks coverage check",
+            ),
+            (
+                "coverage_limited",
+                self._apply_report(coverage={
+                    "checked": True,
+                    "passes": True,
+                    "limited": True,
+                    "total_legacy_docs": 2,
+                    "legacy_pdf_candidates": 2,
+                    "missing_source_file": 0,
+                    "legacy_unmatched_docs": 0,
+                    "report_recommendations": 2,
+                }),
+                "limited dry-run",
+            ),
+            (
+                "coverage_not_passed",
+                self._apply_report(coverage={
+                    "checked": True,
+                    "passes": False,
+                    "limited": False,
+                    "total_legacy_docs": 2,
+                    "legacy_pdf_candidates": 1,
+                    "missing_source_file": 0,
+                    "legacy_unmatched_docs": 1,
+                    "report_recommendations": 2,
+                }),
+                "coverage did not pass",
+            ),
+            (
+                "coverage_count",
+                self._apply_report(coverage={
+                    "checked": True,
+                    "passes": True,
+                    "limited": False,
+                    "total_legacy_docs": 2,
+                    "legacy_pdf_candidates": 2,
+                    "missing_source_file": 0,
+                    "legacy_unmatched_docs": 0,
+                    "report_recommendations": 99,
+                }),
+                "coverage count",
+            ),
+        ]
+
+        for _name, report, message in cases:
+            with self.subTest(_name), self.assertRaisesRegex(ValueError, message):
+                self.module.apply_backfill_plan(
+                    MagicMock(),
+                    report,
+                    confirm_apply=True,
+                    current_coverage=self._current_coverage(),
+                )
+
+    def test_apply_rejects_summary_count_mismatch(self):
+        report = self._apply_report()
+        report["summary"]["total_legacy_pdf_docs"] = 99
+
+        with self.assertRaisesRegex(ValueError, "summary count"):
+            self.module.apply_backfill_plan(
+                MagicMock(),
+                report,
+                confirm_apply=True,
+                current_coverage=self._current_coverage(),
+            )
+
+    def test_apply_rejects_specific_current_coverage_drift(self):
+        report = self._apply_report()
+
+        with self.assertRaisesRegex(ValueError, "legacy_unmatched_docs"):
+            self.module.apply_backfill_plan(
+                MagicMock(),
+                report,
+                confirm_apply=True,
+                current_coverage=self._current_coverage(count=1, legacy_unmatched_docs=1),
+            )
+
+    def test_apply_fails_if_update_does_not_touch_exactly_one_legacy_row(self):
+        class _Cursor:
+            rowcount = 0
+
+        class _Conn:
+            def execute(self, _query, _params=()):
+                return _Cursor()
+
+        with self.assertRaisesRegex(RuntimeError, "expected to update 1 legacy row"):
+            self.module.apply_backfill_plan(
+                _Conn(),
+                self._apply_report(),
+                confirm_apply=True,
+                current_coverage=self._current_coverage(),
+            )
+
     def test_apply_updates_only_legacy_parse_strategy(self):
         class _Cursor:
             rowcount = 1
@@ -492,8 +634,73 @@ class TestParseStrategyBackfillScript(unittest.TestCase):
         for query, params in conn.calls:
             self.assertIn("UPDATE kb_documents", query)
             self.assertIn("parse_strategy = %s", query)
+            self.assertIn("WHERE doc_id = %s", query)
+            self.assertIn("parse_strategy = 'legacy'", query)
+            self.assertNotIn("DELETE", query.upper())
+            self.assertNotIn("INSERT", query.upper())
             self.assertNotIn("index_status", query)
+            self.assertNotIn("parse_status", query)
+            self.assertNotIn("total_pages", query)
             self.assertIn(params[0], {"fast", "vlm_ocr"})
+
+    def test_build_post_apply_verification_reports_passes_only_when_no_legacy_rows_remain(self):
+        class _Cursor:
+            def __init__(self, payload):
+                self.payload = payload
+
+            def fetchone(self):
+                return self.payload
+
+            def fetchall(self):
+                return self.payload
+
+        class _Conn:
+            def __init__(self, coverage):
+                self.coverage = coverage
+
+            def execute(self, query, params=()):
+                if "GROUP BY" in query:
+                    return _Cursor([
+                        {"parse_strategy": "fast", "count": 3},
+                        {"parse_strategy": "vlm_ocr", "count": 2},
+                    ])
+                return _Cursor(self.coverage)
+
+        passing = self.module.build_post_apply_verification(_Conn({
+            "total_legacy_docs": 0,
+            "missing_source_file": 0,
+            "legacy_pdf_candidates": 0,
+            "legacy_unmatched_docs": 0,
+        }))
+        failing = self.module.build_post_apply_verification(_Conn({
+            "total_legacy_docs": 1,
+            "missing_source_file": 0,
+            "legacy_pdf_candidates": 1,
+            "legacy_unmatched_docs": 0,
+        }))
+
+        self.assertTrue(passing["passes"])
+        self.assertEqual(passing["summary"]["fast_rows"], 3)
+        self.assertEqual(passing["summary"]["vlm_ocr_rows"], 2)
+        self.assertFalse(failing["passes"])
+        self.assertEqual(failing["summary"]["legacy_rows_remaining"], 1)
+
+    def test_reparse_plan_is_noop_and_lists_only_vlm_ocr_candidates(self):
+        result = self.module.build_reparse_plan(self._apply_report())
+
+        self.assertEqual(result["mode"], "reparse-plan")
+        self.assertFalse(result["would_write_db"])
+        self.assertFalse(result["would_enqueue"])
+        self.assertEqual(result["summary"]["candidate_count"], 1)
+        self.assertEqual(result["candidates"][0]["doc_id"], "doc-ocr")
+        self.assertEqual(result["candidates"][0]["source_file_id"], "file-ocr")
+        self.assertEqual(result["candidates"][0]["weak_page_indices"], [2, 4])
+
+    def test_reparse_plan_rejects_non_dry_run_input(self):
+        report = {**self._apply_report(), "mode": "apply"}
+
+        with self.assertRaisesRegex(ValueError, "dry-run"):
+            self.module.build_reparse_plan(report)
 
 
 if __name__ == "__main__":
