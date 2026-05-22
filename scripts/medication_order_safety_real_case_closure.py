@@ -9,6 +9,7 @@ lab names, quotes, or raw values to the output artifact.
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import os
 import re
@@ -60,7 +61,7 @@ _FREQUENCY_RE = re.compile(
 _ROUTE_RE = re.compile(r"(\bpo\b|\biv\b|\bivgtt\b|口服|静脉|静滴|皮下|肌注|外用|雾化|鼻饲)", re.IGNORECASE)
 _WEIGHT_CONTEXT_RE = re.compile(r"(体重|weight|\bkg\b|公斤)", re.IGNORECASE)
 _WEIGHT_EXPLICIT_RE = re.compile(
-    r"((体重|weight)[^。\n\r]{0,20}([1-9]\d?(?:\.\d+)?)\s*(kg|公斤)?|([1-9]\d?(?:\.\d+)?)\s*(kg|公斤))",
+    r"((体重|weight)[^。\n\r]{0,20}([1-9]\d{0,2}(?:\.\d+)?)\s*(kg|公斤)?|([1-9]\d{0,2}(?:\.\d+)?)\s*(kg|公斤))",
     re.IGNORECASE,
 )
 _WEIGHT_UNKNOWN_RE = re.compile(r"(体重|weight)[^。\n\r]{0,16}(未见|未知|不详|未测|未记录|无记录|未提供|未提及|缺失)")
@@ -119,6 +120,61 @@ def _safe_issue_counts(items: list[dict[str, Any]]) -> dict[str, int]:
         node = str(item.get("node") or "unknown").strip() or "unknown"
         counts[node] = counts.get(node, 0) + 1
     return dict(sorted(counts.items()))
+
+
+def _has_known_value(value: Any) -> bool:
+    return str(value or "").strip().lower() not in UNKNOWN_VALUES
+
+
+def _validated_manual_weight_kg(value: float | int | str | None) -> float | None:
+    if value is None:
+        return None
+    try:
+        weight = float(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("--manual-weight-kg must be a positive number") from exc
+    if weight <= 0 or weight >= 1000:
+        raise ValueError("--manual-weight-kg must be greater than 0 and less than 1000")
+    return weight
+
+
+def _manual_renal_context(manual_weight_kg: float | int | str | None) -> dict[str, Any]:
+    manual_weight = _validated_manual_weight_kg(manual_weight_kg)
+    return {
+        "schema_version": "manual_renal_context/v1",
+        "manual_weight_provided": manual_weight is not None,
+        "manual_weight_value_omitted": True,
+        "applied_to_pilot_preflight_only": manual_weight is not None,
+        "not_persisted": True,
+        "does_not_change_extracted_patient_facts": True,
+    }
+
+
+def _patient_facts_with_manual_weight(patient_facts: dict[str, Any], manual_weight_kg: float | None) -> dict[str, Any]:
+    if manual_weight_kg is None or not patient_facts:
+        return patient_facts
+    effective = copy.deepcopy(patient_facts)
+    pharmacy_core = effective.setdefault("pharmacy_core", {})
+    if not isinstance(pharmacy_core, dict):
+        effective["pharmacy_core"] = {}
+        pharmacy_core = effective["pharmacy_core"]
+    patient_basics = pharmacy_core.setdefault("patient_basics", {})
+    if not isinstance(patient_basics, dict):
+        pharmacy_core["patient_basics"] = {}
+        patient_basics = pharmacy_core["patient_basics"]
+    patient_basics["weight_kg"] = manual_weight_kg
+
+    missingness = pharmacy_core.get("missingness")
+    if isinstance(missingness, list):
+        filtered_missingness: list[Any] = []
+        for item in missingness:
+            if isinstance(item, dict) and str(item.get("key") or "").strip() == "missing_weight":
+                continue
+            if isinstance(item, str) and item.strip() == "missing_weight":
+                continue
+            filtered_missingness.append(item)
+        pharmacy_core["missingness"] = filtered_missingness
+    return effective
 
 
 def _source_availability_audit(parsed_text: Any) -> dict[str, Any]:
@@ -196,11 +252,10 @@ def _renal_gap_drilldown(patient_facts: dict[str, Any]) -> dict[str, Any]:
     basics = _patient_basics(patient_facts)
     _source, labs = _key_labs(patient_facts)
     source_backed_renal_labs = sum(1 for lab in labs if _is_renal_lab(lab) and _lab_has_value(lab) and _source_backed(lab))
-    sex_text = str(basics.get("sex") or "").strip().lower()
     missing_field_counts = {
-        "age": 0 if basics.get("age_years") else 1,
-        "sex": 0 if sex_text not in UNKNOWN_VALUES else 1,
-        "weight": 0 if basics.get("weight_kg") else 1,
+        "age": 0 if _has_known_value(basics.get("age_years")) else 1,
+        "sex": 0 if _has_known_value(basics.get("sex")) else 1,
+        "weight": 0 if _has_known_value(basics.get("weight_kg")) else 1,
         "source_backed_renal_lab": 0 if source_backed_renal_labs else 1,
     }
     return {
@@ -228,11 +283,18 @@ def _checkpoint_reasons(readiness: dict[str, Any], checkpoint_id: str) -> list[s
     return sorted(str(reason) for reason, count in counts.items() if int(count or 0) > 0)
 
 
-def _build_pilot_gate(readiness: dict[str, Any], gap_drilldown: dict[str, Any], source_availability: dict[str, Any] | None = None) -> dict[str, Any]:
+def _build_pilot_gate(
+    readiness: dict[str, Any],
+    gap_drilldown: dict[str, Any],
+    source_availability: dict[str, Any] | None = None,
+    manual_renal_context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     case_count = int(readiness.get("case_count") or 0)
     order_reasons = _checkpoint_reasons(readiness, ORDER_CP_ID)
     renal_reasons = _checkpoint_reasons(readiness, RENAL_CP_ID)
     source_availability = source_availability if isinstance(source_availability, dict) else {}
+    manual_renal_context = manual_renal_context if isinstance(manual_renal_context, dict) else {}
+    manual_weight_provided = bool(manual_renal_context.get("manual_weight_provided"))
     weight_source_status = str(source_availability.get("weight_source_status") or "unknown")
     order_gap = gap_drilldown.get("order_core") if isinstance(gap_drilldown.get("order_core"), dict) else {}
     complete_source_backed_orders = int(order_gap.get("complete_source_backed_orders") or 0)
@@ -267,7 +329,9 @@ def _build_pilot_gate(readiness: dict[str, Any], gap_drilldown: dict[str, Any], 
     if "missing_source_backed_complete_order_core" in order_reasons:
         next_minimal_actions.append("Improve narrow order extraction only if the source clearly contains dose, frequency, route, and direct evidence.")
     if "missing_weight" in renal_reasons:
-        if weight_source_status == "explicit_value_present":
+        if manual_weight_provided:
+            next_minimal_actions.append("Manual renal weight was provided for pilot preflight; keep the source value omitted from artifacts and proceed with sanitized runtime smoke.")
+        elif weight_source_status == "explicit_value_present":
             next_minimal_actions.append("A sanitized explicit weight-value pattern was detected; make a narrow weight extraction fix before rerunning renal-dose closure.")
         elif weight_source_status == "no_explicit_value_detected":
             next_minimal_actions.append("No explicit weight value was detected in source patterns; keep renal-dose checkpoint insufficient or collect weight manually.")
@@ -277,13 +341,16 @@ def _build_pilot_gate(readiness: dict[str, Any], gap_drilldown: dict[str, Any], 
         next_minimal_actions.append("Improve narrow renal-lab extraction only if the source clearly contains renal lab evidence.")
 
     return {
-        "gate_version": "medication_order_safety_real_case_gate/v3",
+        "gate_version": "medication_order_safety_real_case_gate/v4",
         "pilot_ready": not blocking_reasons,
         "order_strict_ready": order_strict_ready,
         "order_subset_ready": order_subset_ready,
         "order_evaluation_policy": ORDER_SUBSET_POLICY if order_subset_ready and not order_strict_ready else "strict_all_orders",
         "renal_ready": renal_ready,
         "renal_weight_source_status": weight_source_status,
+        "manual_weight_provided": manual_weight_provided,
+        "manual_weight_value_omitted": True,
+        "manual_weight_applied_to_pilot_preflight_only": manual_weight_provided,
         "blocking_reasons": sorted(set(blocking_reasons)),
         "non_blocking_reasons": sorted(set(non_blocking_reasons)),
         "order_checkpoint_reasons": order_reasons,
@@ -320,10 +387,14 @@ def _real_case_runtime_smoke(patient_facts: dict[str, Any]) -> dict[str, Any]:
     from app.graph.nodes.run_reasoning_units import run_reasoning_units
 
     schema = _package_json("source/reasoning_schema.json")
-    expected_order = "issue" if _order_gap_drilldown(patient_facts).get("complete_source_backed_orders") else "insufficient_info"
+    order_gap = _order_gap_drilldown(patient_facts)
+    renal_gap = _renal_gap_drilldown(patient_facts)
+    renal_missing_counts = renal_gap.get("missing_field_counts") if isinstance(renal_gap.get("missing_field_counts"), dict) else {}
+    expected_order = "issue" if order_gap.get("complete_source_backed_orders") else "insufficient_info"
+    expected_renal = "issue" if all(int(renal_missing_counts.get(key) or 0) == 0 for key in RENAL_CONTEXT_FIELDS) else "insufficient_info"
     expected_status = {
         ORDER_CP_ID: expected_order,
-        RENAL_CP_ID: "insufficient_info",
+        RENAL_CP_ID: expected_renal,
     }
     state = {
         "run_id": "local-medication-order-safety-real-case-runtime-smoke",
@@ -346,6 +417,19 @@ def _real_case_runtime_smoke(patient_facts: dict[str, Any]) -> dict[str, Any]:
         "warnings": [],
         "errors": [],
     }
+    renal_result = (
+        {
+            "id": RENAL_CP_ID,
+            "result": "issue",
+            "reasoning": "结论：[issue] Synthetic renal context runtime smoke.",
+            "recommendation": "Review renal-dose context using complete source-backed renal facts.",
+            "severity": "中",
+            "evidence": "synthetic real-case runtime smoke evidence",
+            "kb_query_hints": [],
+        }
+        if expected_renal == "issue"
+        else _insufficient_result(RENAL_CP_ID, "renal context remains insufficient for this smoke.")
+    )
     llm_payload = json.dumps(
         {
             "results": [
@@ -358,7 +442,7 @@ def _real_case_runtime_smoke(patient_facts: dict[str, Any]) -> dict[str, Any]:
                     "evidence": "synthetic real-case runtime smoke evidence",
                     "kb_query_hints": [],
                 },
-                _insufficient_result(RENAL_CP_ID, "renal context remains insufficient for this smoke."),
+                renal_result,
             ]
         },
         ensure_ascii=False,
@@ -397,9 +481,13 @@ def build_closure_report_from_state(
     *,
     allow_external_llm: bool,
     parse_strategy: str,
+    manual_weight_kg: float | int | str | None = None,
 ) -> dict[str, Any]:
     patient_facts = state.get("patient_facts") if isinstance(state.get("patient_facts"), dict) else {}
-    readiness = build_readiness_report([patient_facts] if patient_facts else [])
+    manual_weight = _validated_manual_weight_kg(manual_weight_kg)
+    manual_context = _manual_renal_context(manual_weight)
+    effective_patient_facts = _patient_facts_with_manual_weight(patient_facts, manual_weight)
+    readiness = build_readiness_report([effective_patient_facts] if effective_patient_facts else [])
     readiness["privacy_note"] = (
         "Local readiness report only; patient identifiers, input filenames, drug names, lab names, "
         "source excerpts, and original measurement/order values are intentionally omitted."
@@ -410,12 +498,12 @@ def build_closure_report_from_state(
     renal_status = (
         ((readiness.get("cases") or [{}])[0].get("checkpoint_readiness") or {}).get(RENAL_CP_ID) or {}
     ).get("expected_status")
-    gap_drilldown = _build_gap_drilldown(patient_facts)
+    gap_drilldown = _build_gap_drilldown(effective_patient_facts)
     source_availability = _source_availability_audit(state.get("parsed_text"))
-    pilot_gate = _build_pilot_gate(readiness, gap_drilldown, source_availability)
-    runtime_smoke = _real_case_runtime_smoke(patient_facts)
+    pilot_gate = _build_pilot_gate(readiness, gap_drilldown, source_availability, manual_context)
+    runtime_smoke = _real_case_runtime_smoke(effective_patient_facts)
     return {
-        "schema_version": "medication_order_safety_real_case_closure/v4",
+        "schema_version": "medication_order_safety_real_case_closure/v5",
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "input": {
             "source_kind": "local_pdf",
@@ -449,6 +537,7 @@ def build_closure_report_from_state(
         "pilot_gate": pilot_gate,
         "gap_drilldown": gap_drilldown,
         "source_availability": source_availability,
+        "manual_renal_context": manual_context,
         "real_case_runtime_smoke": runtime_smoke,
         "readiness": readiness,
         "scope_note": (
@@ -468,6 +557,7 @@ def run_pdf_closure(
     upload_filename: str,
     parse_strategy: str,
     allow_external_llm: bool,
+    manual_weight_kg: float | int | str | None = None,
 ) -> dict[str, Any]:
     if not case_pdf.is_file():
         raise FileNotFoundError(f"case PDF not found: {case_pdf}")
@@ -485,6 +575,7 @@ def run_pdf_closure(
         state,
         allow_external_llm=allow_external_llm,
         parse_strategy=parse_strategy,
+        manual_weight_kg=manual_weight_kg,
     )
 
 
@@ -521,6 +612,7 @@ def render_markdown(report: dict[str, Any]) -> str:
             f"- Order evaluation policy: `{pilot_gate.get('order_evaluation_policy')}`",
             f"- Renal ready: `{bool(pilot_gate.get('renal_ready'))}`",
             f"- Renal weight source status: `{pilot_gate.get('renal_weight_source_status')}`",
+            f"- Manual weight provided: `{bool(pilot_gate.get('manual_weight_provided'))}`",
             f"- Blocking reasons: `{json.dumps(pilot_gate.get('blocking_reasons') or [], ensure_ascii=False)}`",
             f"- Non-blocking reasons: `{json.dumps(pilot_gate.get('non_blocking_reasons') or [], ensure_ascii=False)}`",
             "",
@@ -557,6 +649,7 @@ def render_markdown(report: dict[str, Any]) -> str:
         ]
     )
     source_availability = report.get("source_availability") if isinstance(report.get("source_availability"), dict) else {}
+    manual_context = report.get("manual_renal_context") if isinstance(report.get("manual_renal_context"), dict) else {}
     lines.extend(
         [
             "",
@@ -565,6 +658,8 @@ def render_markdown(report: dict[str, Any]) -> str:
             f"- Sanitized line count: `{source_availability.get('line_count')}`",
             f"- Weight source status: `{source_availability.get('weight_source_status')}`",
             f"- Pattern counts: `{json.dumps(source_availability.get('counts') or {}, ensure_ascii=False)}`",
+            f"- Manual renal weight provided: `{bool(manual_context.get('manual_weight_provided'))}`",
+            f"- Manual renal weight value omitted: `{bool(manual_context.get('manual_weight_value_omitted'))}`",
         ]
     )
     runtime_smoke = report.get("real_case_runtime_smoke") if isinstance(report.get("real_case_runtime_smoke"), dict) else {}
@@ -635,6 +730,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=f"tasks/medication-order-safety-real-case-closure-{date.today().isoformat()}",
         help="Output path prefix. The script writes .json and .md files.",
     )
+    parser.add_argument(
+        "--manual-weight-kg",
+        type=float,
+        default=None,
+        help="Explicit pilot-preflight weight input. The numeric value is used only in-memory and omitted from artifacts.",
+    )
     parser.add_argument("--print-json", action="store_true", help="Also print the sanitized JSON report to stdout.")
     return parser.parse_args(argv)
 
@@ -646,6 +747,7 @@ def main(argv: list[str] | None = None) -> int:
         upload_filename=str(args.upload_filename or "medication-order-safety-real-case.pdf"),
         parse_strategy=str(args.parse_strategy or "legacy"),
         allow_external_llm=bool(args.allow_external_llm),
+        manual_weight_kg=args.manual_weight_kg,
     )
     json_path, md_path = write_outputs(report, REPO_ROOT / args.output_prefix)
     if args.print_json:

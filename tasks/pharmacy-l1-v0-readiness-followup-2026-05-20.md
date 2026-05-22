@@ -86,10 +86,10 @@ PYTHONPATH=backend backend/.venv/bin/python scripts/medication_order_safety_real
 ```
 
 This closure preflight parses a local PDF, chunks it, extracts `patient_facts`, runs the same sanitized readiness assessment, and runs a patched no-PHI runtime smoke against the extracted `patient_facts`. By default it forces `LLM_MOCK_MODE=true`, so it is a deterministic local extraction/readiness check rather than an external-LLM clinical review. Use `--allow-external-llm` only when intentionally testing configured model extraction. The output intentionally omits the input path, input filename, patient identifiers, drug names, lab names, quotes, raw text, and raw values.
-The current pilot gate allows order issue checks only on complete source-backed orders; incomplete or unsupported orders stay excluded or `insufficient_info`. Renal-dose checks remain fail-closed when weight or renal evidence is missing.
+The current pilot gate allows order issue checks only on complete source-backed orders; incomplete or unsupported orders stay excluded or `insufficient_info`. Renal-dose checks remain fail-closed when weight or renal evidence is missing. For local pilot preflight only, `--manual-weight-kg` may provide explicit weight input through an in-memory effective facts copy; the numeric value is omitted from artifacts, is not persisted, and does not change the extracted `patient_facts`.
 
 Current local snapshots:
 - `tasks/pharmacy-l1-v0-proxy-measurement-2026-05-20.{json,md}`
 - `tasks/medication-order-safety-pilot-smoke-2026-05-20.json`
 - `tasks/medication-order-safety-run-closure-smoke-2026-05-21.{json,md}` — product/package/runtime smoke, now including the order subset scenario.
-- `tasks/medication-order-safety-real-case-closure-2026-05-22.{json,md}` — simulated local PDF closure; parse succeeded with `0` parse errors, order subset is ready on complete source-backed orders, real-case runtime smoke passes with raw findings omitted, and output remains fail-closed because no explicit source weight value was detected.
+- `tasks/medication-order-safety-real-case-closure-2026-05-22.{json,md}` — simulated local PDF closure; parse succeeded with `0` parse errors, order subset is ready on complete source-backed orders, real-case runtime smoke passes with raw findings omitted, and default output remains fail-closed because no explicit source weight value or manual weight input was provided.

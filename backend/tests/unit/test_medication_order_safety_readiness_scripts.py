@@ -290,7 +290,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
 
         serialized = json.dumps(report, ensure_ascii=False)
         markdown = render_real_case_closure_markdown(report)
-        self.assertEqual(report["schema_version"], "medication_order_safety_real_case_closure/v4")
+        self.assertEqual(report["schema_version"], "medication_order_safety_real_case_closure/v5")
         self.assertEqual(report["extraction_summary"]["parse_error_nodes"], {"parse_pdf": 1})
         self.assertEqual(
             report["checkpoint_summary"][ORDER_CP_ID],
@@ -306,6 +306,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         self.assertEqual(report["pilot_gate"]["order_evaluation_policy"], "complete_source_backed_orders_only")
         self.assertFalse(report["pilot_gate"]["renal_ready"])
         self.assertEqual(report["pilot_gate"]["renal_weight_source_status"], "no_explicit_value_detected")
+        self.assertFalse(report["pilot_gate"]["manual_weight_provided"])
         self.assertEqual(report["pilot_gate"]["blocking_reasons"], ["renal_context_checkpoint_not_ready"])
         self.assertEqual(report["pilot_gate"]["non_blocking_reasons"], ["order_subset_mode:missing_medication_order_core_fields"])
         self.assertEqual(report["gap_drilldown"]["order_core"]["missing_field_counts"]["frequency"], 1)
@@ -318,6 +319,9 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         self.assertEqual(report["source_availability"]["counts"]["explicit_weight_value_context_lines"], 0)
         self.assertGreaterEqual(report["source_availability"]["counts"]["unknown_weight_context_lines"], 1)
         self.assertEqual(report["source_availability"]["weight_source_status"], "no_explicit_value_detected")
+        self.assertFalse(report["manual_renal_context"]["manual_weight_provided"])
+        self.assertTrue(report["manual_renal_context"]["manual_weight_value_omitted"])
+        self.assertFalse(report["manual_renal_context"]["applied_to_pilot_preflight_only"])
         self.assertTrue(report["real_case_runtime_smoke"]["passed"], report["real_case_runtime_smoke"])
         self.assertEqual(
             report["real_case_runtime_smoke"]["actual_status"][ORDER_CP_ID],
@@ -329,6 +333,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         )
         self.assertIn("Pilot ready: `False`", markdown)
         self.assertIn("Order subset ready: `True`", markdown)
+        self.assertIn("Manual weight provided: `False`", markdown)
         self.assertIn("Source Availability Audit", markdown)
         self.assertIn("Real-Case Runtime Smoke", markdown)
         self.assertIn("Order missing field counts", markdown)
@@ -355,14 +360,91 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         self.assertEqual(report["gap_drilldown"]["renal_context"]["missing_field_counts"]["sex"], 1)
 
     def test_source_availability_audit_classifies_explicit_weight_without_raw_values(self) -> None:
-        report = _source_availability_audit("生命体征记录：体重 70kg。")
+        report = _source_availability_audit("生命体征记录：体重 105kg。")
 
         serialized = json.dumps(report, ensure_ascii=False)
         self.assertEqual(report["counts"]["explicit_weight_value_context_lines"], 1)
         self.assertEqual(report["counts"]["unknown_weight_context_lines"], 0)
         self.assertEqual(report["weight_source_status"], "explicit_value_present")
-        self.assertNotIn("70", serialized)
-        self.assertNotIn("体重 70kg", serialized)
+        self.assertNotIn("105", serialized)
+        self.assertNotIn("体重 105kg", serialized)
+
+    def test_manual_weight_pilot_input_can_close_renal_gate_without_leaking_value(self) -> None:
+        report = build_real_case_closure_report(
+            {
+                "parsed_text": "患者姓名：测试患者。\n给予奥美拉唑 20mg bid 口服。\n体重未见明确记录。",
+                "patient_facts": {
+                    "pharmacy_core": {
+                        "patient_basics": {"age_years": 67, "sex": "male", "weight_kg": None},
+                        "medication_orders": [
+                            {
+                                "raw_name": "奥美拉唑",
+                                "dose_text": "20mg",
+                                "frequency": "bid",
+                                "route": "口服",
+                                "source_refs": [{"quote": "奥美拉唑 20mg bid 口服"}],
+                            },
+                            {
+                                "raw_name": "阿司匹林",
+                                "dose_text": "100mg",
+                                "frequency": "",
+                                "route": "",
+                                "source_refs": [],
+                            },
+                        ],
+                        "key_labs": [
+                            {
+                                "name": "肌酐",
+                                "value_text": "120",
+                                "value_num": 120,
+                                "unit": "umol/L",
+                                "source_refs": [{"quote": "肌酐 120 umol/L"}],
+                            }
+                        ],
+                        "missingness": [
+                            {
+                                "key": "missing_medication_order_core_fields",
+                                "status": "unknown",
+                                "related_path": "patient_facts.pharmacy_core.medication_orders.med_1",
+                                "detail": "missing order core fields",
+                                "source_refs": [],
+                            },
+                            {
+                                "key": "missing_weight",
+                                "status": "unknown",
+                                "related_path": "patient_facts.pharmacy_core.patient_basics.weight_kg",
+                                "detail": "missing weight",
+                                "source_refs": [],
+                            },
+                        ],
+                    }
+                },
+            },
+            allow_external_llm=False,
+            parse_strategy="legacy",
+            manual_weight_kg=105,
+        )
+
+        serialized = json.dumps(report, ensure_ascii=False)
+        markdown = render_real_case_closure_markdown(report)
+        self.assertTrue(report["pilot_gate"]["pilot_ready"])
+        self.assertTrue(report["pilot_gate"]["renal_ready"])
+        self.assertTrue(report["pilot_gate"]["order_subset_ready"])
+        self.assertTrue(report["pilot_gate"]["manual_weight_provided"])
+        self.assertTrue(report["manual_renal_context"]["manual_weight_provided"])
+        self.assertTrue(report["manual_renal_context"]["manual_weight_value_omitted"])
+        self.assertTrue(report["manual_renal_context"]["applied_to_pilot_preflight_only"])
+        self.assertEqual(report["pilot_gate"]["blocking_reasons"], [])
+        self.assertEqual(report["pilot_gate"]["non_blocking_reasons"], ["order_subset_mode:missing_medication_order_core_fields"])
+        self.assertEqual(report["gap_drilldown"]["renal_context"]["missing_field_counts"]["weight"], 0)
+        self.assertEqual(report["checkpoint_summary"][RENAL_CP_ID], "ready_for_source_backed_renal_check")
+        self.assertEqual(report["real_case_runtime_smoke"]["actual_status"][RENAL_CP_ID], "issue")
+        self.assertTrue(report["real_case_runtime_smoke"]["raw_findings_omitted"])
+        self.assertIn("Pilot ready: `True`", markdown)
+        self.assertIn("Manual weight provided: `True`", markdown)
+        for forbidden in ("105", "测试患者", "奥美拉唑", "阿司匹林", "肌酐", "体重未见", "raw text", "quote"):
+            self.assertNotIn(forbidden, serialized)
+            self.assertNotIn(forbidden, markdown)
 
 
 if __name__ == "__main__":

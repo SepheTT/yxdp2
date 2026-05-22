@@ -1,6 +1,6 @@
 {
-  "schema_version": "medication_order_safety_real_case_closure/v4",
-  "generated_at": "2026-05-22T13:39:19.669467+00:00",
+  "schema_version": "medication_order_safety_real_case_closure/v5",
+  "generated_at": "2026-05-22T14:13:03.209714+00:00",
   "input": {
     "source_kind": "local_pdf",
     "input_path_omitted": true,
@@ -31,13 +31,16 @@
     "renal_dose_context_source_backed": "insufficient_info_expected"
   },
   "pilot_gate": {
-    "gate_version": "medication_order_safety_real_case_gate/v3",
+    "gate_version": "medication_order_safety_real_case_gate/v4",
     "pilot_ready": false,
     "order_strict_ready": false,
     "order_subset_ready": true,
     "order_evaluation_policy": "complete_source_backed_orders_only",
     "renal_ready": false,
     "renal_weight_source_status": "no_explicit_value_detected",
+    "manual_weight_provided": false,
+    "manual_weight_value_omitted": true,
+    "manual_weight_applied_to_pilot_preflight_only": false,
     "blocking_reasons": [
       "renal_context_checkpoint_not_ready"
     ],
@@ -106,6 +109,14 @@
     "source_values_omitted": true,
     "source_line_examples_omitted": true
   },
+  "manual_renal_context": {
+    "schema_version": "manual_renal_context/v1",
+    "manual_weight_provided": false,
+    "manual_weight_value_omitted": true,
+    "applied_to_pilot_preflight_only": false,
+    "not_persisted": true,
+    "does_not_change_extracted_patient_facts": true
+  },
   "real_case_runtime_smoke": {
     "schema_version": "medication_order_safety_real_case_runtime_smoke/v1",
     "passed": true,
@@ -125,7 +136,7 @@
   },
   "readiness": {
     "schema_version": "medication_order_safety_real_case_readiness/v1",
-    "generated_at": "2026-05-22T13:39:19.646841+00:00",
+    "generated_at": "2026-05-22T14:13:03.188258+00:00",
     "case_count": 1,
     "source_modes": {
       "pharmacy_core": 1

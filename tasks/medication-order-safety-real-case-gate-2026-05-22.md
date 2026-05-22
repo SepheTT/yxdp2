@@ -16,6 +16,8 @@ The artifact is sanitized. It does not include patient identifiers, input filena
 - Order evaluation policy: `complete_source_backed_orders_only`
 - Renal ready: false
 - Renal weight source status: `no_explicit_value_detected`
+- Manual renal weight provided: false
+- Manual renal weight value omitted: true
 - Blocking checkpoints:
   - `renal_dose_context_source_backed`
 - Non-blocking checkpoint reasons:
@@ -79,7 +81,8 @@ The order subset decision is now explicit for v0 pilot preflight:
    - Incomplete orders remain excluded or produce `insufficient_info`; they do not become hidden pass evidence.
 2. Keep renal-dose checkpoint fail-closed without weight:
    - For this simulated PDF, no explicit source weight value was detected, so renal-dose adjustment remains `insufficient_info`.
-   - To make this case pilot-ready, collect weight manually through an explicit input path or use a case whose source contains a clear weight value.
+   - To make this case pilot-ready for local preflight, rerun the closure script with explicit `--manual-weight-kg` input or use a case whose source contains a clear weight value.
+   - Manual weight is applied only to an in-memory effective facts copy for pilot preflight. The numeric value is omitted from JSON/Markdown artifacts and is not persisted.
    - If a future case has an explicit source weight value but extraction misses it, make a narrow extraction fix.
 
 ## Non-Goals
