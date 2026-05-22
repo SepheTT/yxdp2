@@ -9,7 +9,6 @@ lab names, quotes, or raw values to the output artifact.
 from __future__ import annotations
 
 import argparse
-import copy
 import json
 import os
 import re
@@ -33,8 +32,13 @@ from scripts.medication_order_safety_real_case_readiness import (  # noqa: E402
     RENAL_CP_ID,
     build_readiness_report,
 )
+from scripts.medication_order_safety_preflight_context import (  # noqa: E402
+    has_known_value as _has_known_value,
+    manual_renal_context as _manual_renal_context,
+    patient_facts_with_manual_weight as _patient_facts_with_manual_weight,
+    validated_manual_weight_kg as _validated_manual_weight_kg,
+)
 from scripts.measure_pharmacy_l1_v0_proxy import (  # noqa: E402
-    UNKNOWN_VALUES,
     _is_renal_lab,
     _key_labs,
     _lab_has_value,
@@ -60,10 +64,12 @@ _FREQUENCY_RE = re.compile(
 )
 _ROUTE_RE = re.compile(r"(\bpo\b|\biv\b|\bivgtt\b|口服|静脉|静滴|皮下|肌注|外用|雾化|鼻饲)", re.IGNORECASE)
 _WEIGHT_CONTEXT_RE = re.compile(r"(体重|weight|\bkg\b|公斤)", re.IGNORECASE)
-_WEIGHT_EXPLICIT_RE = re.compile(
-    r"((体重|weight)[^。\n\r]{0,20}([1-9]\d{0,2}(?:\.\d+)?)\s*(kg|公斤)?|([1-9]\d{0,2}(?:\.\d+)?)\s*(kg|公斤))",
+_WEIGHT_EXPLICIT_CONTEXT_RE = re.compile(
+    r"(体重|weight)[^。\n\r]{0,20}[1-9]\d{0,2}(?:\.\d+)?\s*(?:kg\b|公斤)",
     re.IGNORECASE,
 )
+_WEIGHT_BARE_KG_RE = re.compile(r"(?<!/)\b[1-9]\d{0,2}(?:\.\d+)?\s*(?:kg\b|公斤)", re.IGNORECASE)
+_DOSE_PER_KG_RE = re.compile(r"(mg|mcg|μg|ug|g|ml|mL|iu|u|单位)\s*/\s*kg|\bkg\s*/\s*(day|d|h|次)", re.IGNORECASE)
 _WEIGHT_UNKNOWN_RE = re.compile(r"(体重|weight)[^。\n\r]{0,16}(未见|未知|不详|未测|未记录|无记录|未提供|未提及|缺失)")
 
 
@@ -122,59 +128,12 @@ def _safe_issue_counts(items: list[dict[str, Any]]) -> dict[str, int]:
     return dict(sorted(counts.items()))
 
 
-def _has_known_value(value: Any) -> bool:
-    return str(value or "").strip().lower() not in UNKNOWN_VALUES
-
-
-def _validated_manual_weight_kg(value: float | int | str | None) -> float | None:
-    if value is None:
-        return None
-    try:
-        weight = float(value)
-    except (TypeError, ValueError) as exc:
-        raise ValueError("--manual-weight-kg must be a positive number") from exc
-    if weight <= 0 or weight >= 1000:
-        raise ValueError("--manual-weight-kg must be greater than 0 and less than 1000")
-    return weight
-
-
-def _manual_renal_context(manual_weight_kg: float | int | str | None) -> dict[str, Any]:
-    manual_weight = _validated_manual_weight_kg(manual_weight_kg)
-    return {
-        "schema_version": "manual_renal_context/v1",
-        "manual_weight_provided": manual_weight is not None,
-        "manual_weight_value_omitted": True,
-        "applied_to_pilot_preflight_only": manual_weight is not None,
-        "not_persisted": True,
-        "does_not_change_extracted_patient_facts": True,
-    }
-
-
-def _patient_facts_with_manual_weight(patient_facts: dict[str, Any], manual_weight_kg: float | None) -> dict[str, Any]:
-    if manual_weight_kg is None or not patient_facts:
-        return patient_facts
-    effective = copy.deepcopy(patient_facts)
-    pharmacy_core = effective.setdefault("pharmacy_core", {})
-    if not isinstance(pharmacy_core, dict):
-        effective["pharmacy_core"] = {}
-        pharmacy_core = effective["pharmacy_core"]
-    patient_basics = pharmacy_core.setdefault("patient_basics", {})
-    if not isinstance(patient_basics, dict):
-        pharmacy_core["patient_basics"] = {}
-        patient_basics = pharmacy_core["patient_basics"]
-    patient_basics["weight_kg"] = manual_weight_kg
-
-    missingness = pharmacy_core.get("missingness")
-    if isinstance(missingness, list):
-        filtered_missingness: list[Any] = []
-        for item in missingness:
-            if isinstance(item, dict) and str(item.get("key") or "").strip() == "missing_weight":
-                continue
-            if isinstance(item, str) and item.strip() == "missing_weight":
-                continue
-            filtered_missingness.append(item)
-        pharmacy_core["missingness"] = filtered_missingness
-    return effective
+def _has_explicit_weight_value(line: str) -> bool:
+    if _WEIGHT_EXPLICIT_CONTEXT_RE.search(line):
+        return True
+    if _DOSE_PER_KG_RE.search(line):
+        return False
+    return bool(_WEIGHT_BARE_KG_RE.search(line))
 
 
 def _source_availability_audit(parsed_text: Any) -> dict[str, Any]:
@@ -198,7 +157,7 @@ def _source_availability_audit(parsed_text: Any) -> dict[str, Any]:
         frequency_and_route_lines += int(has_frequency and has_route)
         order_context_with_frequency_or_route += int(has_order_context and (has_frequency or has_route))
         weight_context_lines += int(has_weight)
-        explicit_weight_value_lines += int(has_weight and bool(_WEIGHT_EXPLICIT_RE.search(line)))
+        explicit_weight_value_lines += int(has_weight and _has_explicit_weight_value(line))
         unknown_weight_context_lines += int(has_weight and bool(_WEIGHT_UNKNOWN_RE.search(line)))
     weight_source_status = "explicit_value_present" if explicit_weight_value_lines else "no_explicit_value_detected"
     return {

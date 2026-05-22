@@ -74,7 +74,7 @@ PYTHONPATH=backend backend/.venv/bin/python scripts/medication_order_safety_real
   --output-prefix tasks/medication-order-safety-real-case-readiness-$(date +%F)
 ```
 
-This preflight is for local pilot validation when a real extracted `patient_facts` JSON export is available. It does not run a clinical review or certify correctness. It emits only sanitized checkpoint readiness, launch-fact coverage, missingness reason counts, and per-case numeric indexes; it intentionally omits input filenames, patient identifiers, drug names, lab names, quotes, and raw values. Do not commit outputs generated from PHI-bearing local inputs unless the output has been reviewed as aggregate/sanitized.
+This preflight is for local pilot validation when a real extracted `patient_facts` JSON export is available. It does not run a clinical review or certify correctness. It emits only sanitized checkpoint readiness, launch-fact coverage, missingness reason counts, and per-case numeric indexes; it intentionally omits input filenames, patient identifiers, drug names, lab names, quotes, and raw values. Do not commit outputs generated from PHI-bearing local inputs unless the output has been reviewed as aggregate/sanitized. For local pilot preflight only, `--manual-weight-kg` may provide explicit weight input through an in-memory effective facts copy; the numeric value is omitted from artifacts, is not persisted, and does not change the extracted `patient_facts`.
 
 Local real-case PDF closure preflight:
 
@@ -86,7 +86,7 @@ PYTHONPATH=backend backend/.venv/bin/python scripts/medication_order_safety_real
 ```
 
 This closure preflight parses a local PDF, chunks it, extracts `patient_facts`, runs the same sanitized readiness assessment, and runs a patched no-PHI runtime smoke against the extracted `patient_facts`. By default it forces `LLM_MOCK_MODE=true`, so it is a deterministic local extraction/readiness check rather than an external-LLM clinical review. Use `--allow-external-llm` only when intentionally testing configured model extraction. The output intentionally omits the input path, input filename, patient identifiers, drug names, lab names, quotes, raw text, and raw values.
-The current pilot gate allows order issue checks only on complete source-backed orders; incomplete or unsupported orders stay excluded or `insufficient_info`. Renal-dose checks remain fail-closed when weight or renal evidence is missing. For local pilot preflight only, `--manual-weight-kg` may provide explicit weight input through an in-memory effective facts copy; the numeric value is omitted from artifacts, is not persisted, and does not change the extracted `patient_facts`.
+The current pilot gate allows order issue checks only on complete source-backed orders; incomplete or unsupported orders stay excluded or `insufficient_info`. Renal-dose checks remain fail-closed when weight or renal evidence is missing. The PDF closure path uses the same `--manual-weight-kg` semantics as the exported JSON readiness path: local pilot preflight only, in-memory only, value omitted from artifacts, and no change to extracted `patient_facts`.
 
 Current local snapshots:
 - `tasks/pharmacy-l1-v0-proxy-measurement-2026-05-20.{json,md}`

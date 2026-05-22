@@ -1,6 +1,6 @@
 # Medication Order Safety v0 Real-Case Closure
 
-- Generated at: `2026-05-22T14:13:03.209714+00:00`
+- Generated at: `2026-05-22T15:12:17.421374+00:00`
 - Default mode: `mock_llm_no_external_call`
 - Parsed text chars: `19943`
 - Parsed pages: `1`

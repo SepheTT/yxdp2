@@ -1,6 +1,6 @@
 {
   "schema_version": "medication_order_safety_real_case_closure/v5",
-  "generated_at": "2026-05-22T14:13:03.209714+00:00",
+  "generated_at": "2026-05-22T15:12:17.421374+00:00",
   "input": {
     "source_kind": "local_pdf",
     "input_path_omitted": true,
@@ -136,7 +136,7 @@
   },
   "readiness": {
     "schema_version": "medication_order_safety_real_case_readiness/v1",
-    "generated_at": "2026-05-22T14:13:03.188258+00:00",
+    "generated_at": "2026-05-22T15:12:17.398812+00:00",
     "case_count": 1,
     "source_modes": {
       "pharmacy_core": 1
@@ -262,6 +262,14 @@
         }
       }
     ],
+    "manual_renal_context": {
+      "schema_version": "manual_renal_context/v1",
+      "manual_weight_provided": false,
+      "manual_weight_value_omitted": true,
+      "applied_to_pilot_preflight_only": false,
+      "not_persisted": true,
+      "does_not_change_extracted_patient_facts": true
+    },
     "privacy_note": "Local readiness report only; patient identifiers, input filenames, drug names, lab names, source excerpts, and original measurement/order values are intentionally omitted."
   },
   "scope_note": "Real-case pilot closure preflight only; no new L1 fields, graph branch, reasoning_mode, deterministic engine, PPI full review, DDI review, or clinical validation claim.",

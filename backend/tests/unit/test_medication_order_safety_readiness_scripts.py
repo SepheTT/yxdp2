@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -23,8 +24,58 @@ from scripts.medication_order_safety_real_case_readiness import (  # noqa: E402
     RENAL_CP_ID,
     build_readiness_report,
     _display_path,
+    main as real_case_readiness_main,
     render_markdown as render_real_case_markdown,
 )
+
+
+def _patient_facts_missing_weight_fixture() -> dict:
+    return {
+        "pharmacy_core": {
+            "patient_basics": {"age_years": 67, "sex": "male", "weight_kg": None},
+            "medication_orders": [
+                {
+                    "raw_name": "奥美拉唑",
+                    "dose_text": "20mg",
+                    "frequency": "bid",
+                    "route": "口服",
+                    "source_refs": [{"quote": "奥美拉唑 20mg bid 口服"}],
+                },
+                {
+                    "raw_name": "阿司匹林",
+                    "dose_text": "100mg",
+                    "frequency": "",
+                    "route": "",
+                    "source_refs": [],
+                },
+            ],
+            "key_labs": [
+                {
+                    "name": "肌酐",
+                    "value_text": "120",
+                    "value_num": 120,
+                    "unit": "umol/L",
+                    "source_refs": [{"quote": "肌酐 120 umol/L"}],
+                }
+            ],
+            "missingness": [
+                {
+                    "key": "missing_medication_order_core_fields",
+                    "status": "unknown",
+                    "related_path": "patient_facts.pharmacy_core.medication_orders.med_1",
+                    "detail": "missing order core fields",
+                    "source_refs": [],
+                },
+                {
+                    "key": "missing_weight",
+                    "status": "unknown",
+                    "related_path": "patient_facts.pharmacy_core.patient_basics.weight_kg",
+                    "detail": "missing weight",
+                    "source_refs": [],
+                },
+            ],
+        }
+    }
 
 
 class PharmacyReadinessScriptTests(unittest.TestCase):
@@ -236,6 +287,72 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         tmp_path = Path("/tmp/medication_order_safety_real_pilot/out.json")
         self.assertEqual(_display_path(tmp_path), str(tmp_path))
 
+    def test_real_case_readiness_manual_weight_matches_closure_preflight_semantics(self) -> None:
+        patient_facts = _patient_facts_missing_weight_fixture()
+        default_report = build_readiness_report([patient_facts])
+        manual_report = build_readiness_report([patient_facts], manual_weight_kg=105)
+
+        serialized = json.dumps(manual_report, ensure_ascii=False)
+        markdown = render_real_case_markdown(manual_report)
+        self.assertEqual(
+            default_report["checkpoint_status_counts"][RENAL_CP_ID],
+            {"insufficient_info_expected": 1},
+        )
+        self.assertEqual(
+            manual_report["checkpoint_status_counts"][RENAL_CP_ID],
+            {"ready_for_source_backed_renal_check": 1},
+        )
+        self.assertTrue(manual_report["manual_renal_context"]["manual_weight_provided"])
+        self.assertTrue(manual_report["manual_renal_context"]["manual_weight_value_omitted"])
+        self.assertTrue(manual_report["manual_renal_context"]["applied_to_pilot_preflight_only"])
+        self.assertEqual(manual_report["cases"][0]["coverage"]["has_weight"], True)
+        self.assertNotIn("missing_weight", manual_report["cases"][0]["missingness_keys"])
+        self.assertIn("Manual renal weight provided: `True`", markdown)
+        for forbidden in ("105", "奥美拉唑", "阿司匹林", "肌酐", "source_refs", "raw text"):
+            self.assertNotIn(forbidden, serialized)
+            self.assertNotIn(forbidden, markdown)
+
+    def test_real_case_readiness_cli_accepts_manual_weight_without_leaking_value(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            input_path = tmp / "facts.json"
+            output_prefix = tmp / "readiness"
+            input_path.write_text(
+                json.dumps({"patient_facts": _patient_facts_missing_weight_fixture()}, ensure_ascii=False),
+                encoding="utf-8",
+            )
+
+            exit_code = real_case_readiness_main(
+                [
+                    "--patient-facts-json",
+                    str(input_path),
+                    "--manual-weight-kg",
+                    "105",
+                    "--output-prefix",
+                    str(output_prefix),
+                ]
+            )
+
+            self.assertEqual(exit_code, 0)
+            report = json.loads(output_prefix.with_suffix(".json").read_text(encoding="utf-8"))
+            markdown = output_prefix.with_suffix(".md").read_text(encoding="utf-8")
+            self.assertEqual(
+                report["checkpoint_status_counts"][RENAL_CP_ID],
+                {"ready_for_source_backed_renal_check": 1},
+            )
+            self.assertTrue(report["manual_renal_context"]["manual_weight_provided"])
+            self.assertIn("Manual renal weight provided: `True`", markdown)
+            for forbidden in ("105", "奥美拉唑", "阿司匹林", "肌酐", "source_refs", "raw text"):
+                self.assertNotIn(forbidden, json.dumps(report, ensure_ascii=False))
+                self.assertNotIn(forbidden, markdown)
+
+    def test_manual_weight_validation_rejects_unusable_values(self) -> None:
+        patient_facts = _patient_facts_missing_weight_fixture()
+        for value in (0, -1, 1000):
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    build_readiness_report([patient_facts], manual_weight_kg=value)
+
     def test_real_case_closure_report_is_sanitized(self) -> None:
         report = build_real_case_closure_report(
             {
@@ -369,56 +486,21 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         self.assertNotIn("105", serialized)
         self.assertNotIn("体重 105kg", serialized)
 
+    def test_source_availability_audit_does_not_treat_mg_per_kg_as_weight(self) -> None:
+        report = _source_availability_audit("给药剂量按 5 mg/kg/day 计算。")
+
+        serialized = json.dumps(report, ensure_ascii=False)
+        self.assertEqual(report["counts"]["weight_context_lines"], 1)
+        self.assertEqual(report["counts"]["explicit_weight_value_context_lines"], 0)
+        self.assertEqual(report["weight_source_status"], "no_explicit_value_detected")
+        self.assertNotIn("5", serialized)
+        self.assertNotIn("mg/kg", serialized)
+
     def test_manual_weight_pilot_input_can_close_renal_gate_without_leaking_value(self) -> None:
         report = build_real_case_closure_report(
             {
                 "parsed_text": "患者姓名：测试患者。\n给予奥美拉唑 20mg bid 口服。\n体重未见明确记录。",
-                "patient_facts": {
-                    "pharmacy_core": {
-                        "patient_basics": {"age_years": 67, "sex": "male", "weight_kg": None},
-                        "medication_orders": [
-                            {
-                                "raw_name": "奥美拉唑",
-                                "dose_text": "20mg",
-                                "frequency": "bid",
-                                "route": "口服",
-                                "source_refs": [{"quote": "奥美拉唑 20mg bid 口服"}],
-                            },
-                            {
-                                "raw_name": "阿司匹林",
-                                "dose_text": "100mg",
-                                "frequency": "",
-                                "route": "",
-                                "source_refs": [],
-                            },
-                        ],
-                        "key_labs": [
-                            {
-                                "name": "肌酐",
-                                "value_text": "120",
-                                "value_num": 120,
-                                "unit": "umol/L",
-                                "source_refs": [{"quote": "肌酐 120 umol/L"}],
-                            }
-                        ],
-                        "missingness": [
-                            {
-                                "key": "missing_medication_order_core_fields",
-                                "status": "unknown",
-                                "related_path": "patient_facts.pharmacy_core.medication_orders.med_1",
-                                "detail": "missing order core fields",
-                                "source_refs": [],
-                            },
-                            {
-                                "key": "missing_weight",
-                                "status": "unknown",
-                                "related_path": "patient_facts.pharmacy_core.patient_basics.weight_kg",
-                                "detail": "missing weight",
-                                "source_refs": [],
-                            },
-                        ],
-                    }
-                },
+                "patient_facts": _patient_facts_missing_weight_fixture(),
             },
             allow_external_llm=False,
             parse_strategy="legacy",

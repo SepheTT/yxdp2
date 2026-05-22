@@ -55,6 +55,11 @@ from scripts.measure_pharmacy_l1_v0_proxy import (  # noqa: E402
     _patient_facts_from_row,
     _source_backed,
 )
+from scripts.medication_order_safety_preflight_context import (  # noqa: E402
+    manual_renal_context,
+    patient_facts_with_manual_weight,
+    validated_manual_weight_kg,
+)
 
 
 def _parse_patient_facts_value(value: Any) -> list[dict[str, Any]]:
@@ -166,8 +171,15 @@ def assess_patient_facts(patient_facts: dict[str, Any], *, case_index: int) -> d
     }
 
 
-def build_readiness_report(patient_facts_items: list[dict[str, Any]]) -> dict[str, Any]:
-    cases = [assess_patient_facts(patient_facts, case_index=idx + 1) for idx, patient_facts in enumerate(patient_facts_items)]
+def build_readiness_report(
+    patient_facts_items: list[dict[str, Any]],
+    *,
+    manual_weight_kg: float | int | str | None = None,
+) -> dict[str, Any]:
+    manual_weight = validated_manual_weight_kg(manual_weight_kg)
+    manual_context = manual_renal_context(manual_weight)
+    effective_items = [patient_facts_with_manual_weight(patient_facts, manual_weight) for patient_facts in patient_facts_items]
+    cases = [assess_patient_facts(patient_facts, case_index=idx + 1) for idx, patient_facts in enumerate(effective_items)]
     source_modes = Counter(str(item.get("source_mode") or "unknown") for item in cases)
     coverage_counts: Counter[str] = Counter()
     checkpoint_status_counts: dict[str, Counter[str]] = {ORDER_CP_ID: Counter(), RENAL_CP_ID: Counter()}
@@ -213,6 +225,7 @@ def build_readiness_report(patient_facts_items: list[dict[str, Any]]) -> dict[st
         },
         "checkpoint_reason_counts": {key: dict(sorted(counter.items())) for key, counter in reason_counts.items()},
         "cases": cases,
+        "manual_renal_context": manual_context,
         "privacy_note": "Local readiness report only; patient identifiers, input filenames, drug names, lab names, quotes, and raw values are intentionally omitted.",
     }
 
@@ -230,6 +243,8 @@ def render_markdown(report: dict[str, Any]) -> str:
         f"- Generated at: `{report.get('generated_at')}`",
         f"- Cases assessed: `{report.get('case_count')}`",
         f"- Source modes: `{json.dumps(report.get('source_modes') or {}, ensure_ascii=False)}`",
+        f"- Manual renal weight provided: `{bool((report.get('manual_renal_context') or {}).get('manual_weight_provided'))}`",
+        f"- Manual renal weight value omitted: `{bool((report.get('manual_renal_context') or {}).get('manual_weight_value_omitted'))}`",
         "",
         "## Checkpoint Status",
         "",
@@ -295,6 +310,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=f"tasks/medication-order-safety-real-case-readiness-{date.today().isoformat()}",
         help="Output path prefix. The script writes .json and .md files.",
     )
+    parser.add_argument(
+        "--manual-weight-kg",
+        type=float,
+        default=None,
+        help="Explicit pilot-preflight weight input. The numeric value is used only in-memory and omitted from artifacts.",
+    )
     parser.add_argument("--print-json", action="store_true", help="Also print the sanitized JSON report to stdout.")
     return parser.parse_args(argv)
 
@@ -305,7 +326,7 @@ def main(argv: list[str] | None = None) -> int:
     if not patient_facts:
         print("No valid patient_facts payloads were found in the provided JSON input.", file=sys.stderr)
         return 2
-    report = build_readiness_report(patient_facts)
+    report = build_readiness_report(patient_facts, manual_weight_kg=args.manual_weight_kg)
     json_path, md_path = write_outputs(report, REPO_ROOT / args.output_prefix)
     if args.print_json:
         print(json.dumps(report, ensure_ascii=False, indent=2))
