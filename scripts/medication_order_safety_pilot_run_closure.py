@@ -109,7 +109,7 @@ def _product_checks() -> dict[str, Any]:
 def _runtime_smoke_checks() -> dict[str, Any]:
     from scripts.medication_order_safety_pilot_smoke import run_scenarios
 
-    report = run_scenarios(["missing_context", "disallowed_pass", "renal_missingness", "source_backed_issue"])
+    report = run_scenarios(["missing_context", "disallowed_pass", "renal_missingness", "order_subset_issue", "source_backed_issue"])
     return _ok(bool(report.get("passed")), smoke=report)
 
 
@@ -272,6 +272,13 @@ def write_outputs(report: dict[str, Any], output_prefix: Path) -> tuple[Path, Pa
     return json_path, md_path
 
 
+def _display_path(path: Path) -> str:
+    try:
+        return str(path.relative_to(REPO_ROOT))
+    except ValueError:
+        return str(path)
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--execute-db", action="store_true", help="Create a local draft skill version through create_skill_from_plan.")
@@ -297,8 +304,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.print_json:
         print(json.dumps(report, ensure_ascii=False, indent=2))
     else:
-        print(f"Wrote {json_path.relative_to(REPO_ROOT)}")
-        print(f"Wrote {md_path.relative_to(REPO_ROOT)}")
+        print(f"Wrote {_display_path(json_path)}")
+        print(f"Wrote {_display_path(md_path)}")
     return 0 if report["passed"] else 1
 
 

@@ -1,6 +1,6 @@
 # Medication Order Safety v0 Real-Case Closure
 
-- Generated at: `2026-05-22T10:57:14.460259+00:00`
+- Generated at: `2026-05-22T13:39:19.669467+00:00`
 - Default mode: `mock_llm_no_external_call`
 - Parsed text chars: `19943`
 - Parsed pages: `1`
@@ -21,13 +21,14 @@
 - Order subset ready: `True`
 - Order evaluation policy: `complete_source_backed_orders_only`
 - Renal ready: `False`
+- Renal weight source status: `no_explicit_value_detected`
 - Blocking reasons: `["renal_context_checkpoint_not_ready"]`
 - Non-blocking reasons: `["order_subset_mode:missing_medication_order_core_fields"]`
 
 ### Next Minimal Actions
 
 - Run order issue checks only on complete source-backed orders; incomplete or unsupported orders remain excluded or insufficient_info.
-- Confirm whether weight is absent from the source; if absent, keep renal-dose checkpoint insufficient or collect weight manually.
+- No explicit weight value was detected in source patterns; keep renal-dose checkpoint insufficient or collect weight manually.
 
 ## Launch-Fact Coverage
 
@@ -59,7 +60,15 @@
 ## Source Availability Audit
 
 - Sanitized line count: `284`
-- Pattern counts: `{"order_context_lines": 15, "frequency_context_lines": 4, "route_context_lines": 9, "frequency_and_route_context_lines": 3, "order_context_with_frequency_or_route_lines": 5, "weight_context_lines": 2}`
+- Weight source status: `no_explicit_value_detected`
+- Pattern counts: `{"order_context_lines": 15, "frequency_context_lines": 4, "route_context_lines": 9, "frequency_and_route_context_lines": 3, "order_context_with_frequency_or_route_lines": 5, "weight_context_lines": 2, "explicit_weight_value_context_lines": 0, "unknown_weight_context_lines": 2}`
+
+## Real-Case Runtime Smoke
+
+- Passed: `True`
+- Expected status: `{"order_core_fields_source_backed": "issue", "renal_dose_context_source_backed": "insufficient_info"}`
+- Actual status: `{"order_core_fields_source_backed": "issue", "renal_dose_context_source_backed": "insufficient_info"}`
+- Raw findings omitted: `True`
 
 ## Readiness Reasons
 

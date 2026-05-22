@@ -1,6 +1,6 @@
 {
   "schema_version": "medication_order_safety_pilot_run_closure/v1",
-  "generated_at": "2026-05-21T03:49:58.607238+00:00",
+  "generated_at": "2026-05-22T13:38:18.510944+00:00",
   "product_id": "medication_order_safety_case_review",
   "review_type": "medication_order_safety_review",
   "execute_db": false,
@@ -116,10 +116,10 @@
     "passed": true,
     "smoke": {
       "schema_version": "medication_order_safety_pilot_smoke/v1",
-      "generated_at": "2026-05-21T03:49:58.606955+00:00",
+      "generated_at": "2026-05-22T13:38:18.510804+00:00",
       "package": "medication_order_safety_v0",
       "synthetic_no_phi": true,
-      "scenario_count": 4,
+      "scenario_count": 5,
       "passed": true,
       "scenarios": [
         {
@@ -161,6 +161,21 @@
           },
           "actual_status": {
             "order_core_fields_source_backed": "insufficient_info",
+            "renal_dose_context_source_backed": "insufficient_info"
+          },
+          "blocked": false,
+          "finding_count": 2,
+          "warning_count": 1
+        },
+        {
+          "scenario": "order_subset_issue",
+          "passed": true,
+          "expected_status": {
+            "order_core_fields_source_backed": "issue",
+            "renal_dose_context_source_backed": "insufficient_info"
+          },
+          "actual_status": {
+            "order_core_fields_source_backed": "issue",
             "renal_dose_context_source_backed": "insufficient_info"
           },
           "blocked": false,

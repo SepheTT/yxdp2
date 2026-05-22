@@ -16,6 +16,7 @@ from scripts.medication_order_safety_pilot_smoke import run_scenarios  # noqa: E
 from scripts.medication_order_safety_real_case_closure import (  # noqa: E402
     build_closure_report_from_state as build_real_case_closure_report,
     render_markdown as render_real_case_closure_markdown,
+    _source_availability_audit,
 )
 from scripts.medication_order_safety_real_case_readiness import (  # noqa: E402
     ORDER_CP_ID,
@@ -131,6 +132,8 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         self.assertTrue(report["package"]["checks"]["pharmacy_paths_accepted_with_contract"])
         self.assertTrue(report["package"]["checks"]["allowed_statuses_excludes_ok"])
         self.assertTrue(report["runtime_smoke"]["smoke"]["passed"])
+        scenarios = {item["scenario"] for item in report["runtime_smoke"]["smoke"]["scenarios"]}
+        self.assertIn("order_subset_issue", scenarios)
 
         markdown = render_closure_markdown(report)
         self.assertIn("Pilot Run Closure", markdown)
@@ -287,7 +290,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
 
         serialized = json.dumps(report, ensure_ascii=False)
         markdown = render_real_case_closure_markdown(report)
-        self.assertEqual(report["schema_version"], "medication_order_safety_real_case_closure/v3")
+        self.assertEqual(report["schema_version"], "medication_order_safety_real_case_closure/v4")
         self.assertEqual(report["extraction_summary"]["parse_error_nodes"], {"parse_pdf": 1})
         self.assertEqual(
             report["checkpoint_summary"][ORDER_CP_ID],
@@ -302,6 +305,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         self.assertTrue(report["pilot_gate"]["order_subset_ready"])
         self.assertEqual(report["pilot_gate"]["order_evaluation_policy"], "complete_source_backed_orders_only")
         self.assertFalse(report["pilot_gate"]["renal_ready"])
+        self.assertEqual(report["pilot_gate"]["renal_weight_source_status"], "no_explicit_value_detected")
         self.assertEqual(report["pilot_gate"]["blocking_reasons"], ["renal_context_checkpoint_not_ready"])
         self.assertEqual(report["pilot_gate"]["non_blocking_reasons"], ["order_subset_mode:missing_medication_order_core_fields"])
         self.assertEqual(report["gap_drilldown"]["order_core"]["missing_field_counts"]["frequency"], 1)
@@ -311,9 +315,22 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         self.assertGreaterEqual(report["source_availability"]["counts"]["frequency_context_lines"], 1)
         self.assertGreaterEqual(report["source_availability"]["counts"]["route_context_lines"], 1)
         self.assertGreaterEqual(report["source_availability"]["counts"]["weight_context_lines"], 1)
+        self.assertEqual(report["source_availability"]["counts"]["explicit_weight_value_context_lines"], 0)
+        self.assertGreaterEqual(report["source_availability"]["counts"]["unknown_weight_context_lines"], 1)
+        self.assertEqual(report["source_availability"]["weight_source_status"], "no_explicit_value_detected")
+        self.assertTrue(report["real_case_runtime_smoke"]["passed"], report["real_case_runtime_smoke"])
+        self.assertEqual(
+            report["real_case_runtime_smoke"]["actual_status"][ORDER_CP_ID],
+            "issue",
+        )
+        self.assertEqual(
+            report["real_case_runtime_smoke"]["actual_status"][RENAL_CP_ID],
+            "insufficient_info",
+        )
         self.assertIn("Pilot ready: `False`", markdown)
         self.assertIn("Order subset ready: `True`", markdown)
         self.assertIn("Source Availability Audit", markdown)
+        self.assertIn("Real-Case Runtime Smoke", markdown)
         self.assertIn("Order missing field counts", markdown)
         for forbidden in ("测试患者", "奥美拉唑", "阿司匹林", "secret-file-name.pdf", "raw page text"):
             self.assertNotIn(forbidden, serialized)
@@ -336,6 +353,16 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         )
 
         self.assertEqual(report["gap_drilldown"]["renal_context"]["missing_field_counts"]["sex"], 1)
+
+    def test_source_availability_audit_classifies_explicit_weight_without_raw_values(self) -> None:
+        report = _source_availability_audit("生命体征记录：体重 70kg。")
+
+        serialized = json.dumps(report, ensure_ascii=False)
+        self.assertEqual(report["counts"]["explicit_weight_value_context_lines"], 1)
+        self.assertEqual(report["counts"]["unknown_weight_context_lines"], 0)
+        self.assertEqual(report["weight_source_status"], "explicit_value_present")
+        self.assertNotIn("70", serialized)
+        self.assertNotIn("体重 70kg", serialized)
 
 
 if __name__ == "__main__":

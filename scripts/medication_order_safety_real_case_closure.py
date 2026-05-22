@@ -16,6 +16,7 @@ import sys
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -49,6 +50,7 @@ from scripts.measure_pharmacy_l1_v0_proxy import (  # noqa: E402
 ORDER_CORE_GAP_FIELDS = ("name", "dose", "frequency", "route", "source_refs")
 RENAL_CONTEXT_FIELDS = ("age", "sex", "weight", "source_backed_renal_lab")
 ORDER_SUBSET_POLICY = "complete_source_backed_orders_only"
+PACKAGE_ROOT = BACKEND_ROOT / "app" / "chart_platform" / "method_packages" / "medication_order_safety_v0"
 
 _ORDER_CONTEXT_RE = re.compile(r"(医嘱|用药|给予|予以|予|使用|应用|加用|继续|停用|处方|order)", re.IGNORECASE)
 _FREQUENCY_RE = re.compile(
@@ -57,6 +59,11 @@ _FREQUENCY_RE = re.compile(
 )
 _ROUTE_RE = re.compile(r"(\bpo\b|\biv\b|\bivgtt\b|口服|静脉|静滴|皮下|肌注|外用|雾化|鼻饲)", re.IGNORECASE)
 _WEIGHT_CONTEXT_RE = re.compile(r"(体重|weight|\bkg\b|公斤)", re.IGNORECASE)
+_WEIGHT_EXPLICIT_RE = re.compile(
+    r"((体重|weight)[^。\n\r]{0,20}([1-9]\d?(?:\.\d+)?)\s*(kg|公斤)?|([1-9]\d?(?:\.\d+)?)\s*(kg|公斤))",
+    re.IGNORECASE,
+)
+_WEIGHT_UNKNOWN_RE = re.compile(r"(体重|weight)[^。\n\r]{0,16}(未见|未知|不详|未测|未记录|无记录|未提供|未提及|缺失)")
 
 
 def _runtime_imports() -> tuple[Any, Any, Any]:
@@ -67,6 +74,11 @@ def _runtime_imports() -> tuple[Any, Any, Any]:
 
     reset_runtime_caches()
     return parse_pdf, chunk_and_index, extract_patient_facts
+
+
+def _package_json(path: str) -> dict[str, Any]:
+    value = json.loads((PACKAGE_ROOT / path).read_text(encoding="utf-8"))
+    return value if isinstance(value, dict) else {}
 
 
 def _base_state(case_pdf: Path, *, upload_filename: str, parse_strategy: str) -> dict[str, Any]:
@@ -117,6 +129,8 @@ def _source_availability_audit(parsed_text: Any) -> dict[str, Any]:
     frequency_and_route_lines = 0
     order_context_with_frequency_or_route = 0
     weight_context_lines = 0
+    explicit_weight_value_lines = 0
+    unknown_weight_context_lines = 0
     for line in lines:
         has_order_context = bool(_ORDER_CONTEXT_RE.search(line))
         has_frequency = bool(_FREQUENCY_RE.search(line))
@@ -128,6 +142,9 @@ def _source_availability_audit(parsed_text: Any) -> dict[str, Any]:
         frequency_and_route_lines += int(has_frequency and has_route)
         order_context_with_frequency_or_route += int(has_order_context and (has_frequency or has_route))
         weight_context_lines += int(has_weight)
+        explicit_weight_value_lines += int(has_weight and bool(_WEIGHT_EXPLICIT_RE.search(line)))
+        unknown_weight_context_lines += int(has_weight and bool(_WEIGHT_UNKNOWN_RE.search(line)))
+    weight_source_status = "explicit_value_present" if explicit_weight_value_lines else "no_explicit_value_detected"
     return {
         "audit_version": "sanitized_source_availability/v1",
         "line_count": len(lines),
@@ -138,7 +155,10 @@ def _source_availability_audit(parsed_text: Any) -> dict[str, Any]:
             "frequency_and_route_context_lines": frequency_and_route_lines,
             "order_context_with_frequency_or_route_lines": order_context_with_frequency_or_route,
             "weight_context_lines": weight_context_lines,
+            "explicit_weight_value_context_lines": explicit_weight_value_lines,
+            "unknown_weight_context_lines": unknown_weight_context_lines,
         },
+        "weight_source_status": weight_source_status,
         "source_text_omitted": True,
         "source_values_omitted": True,
         "source_line_examples_omitted": True,
@@ -208,10 +228,12 @@ def _checkpoint_reasons(readiness: dict[str, Any], checkpoint_id: str) -> list[s
     return sorted(str(reason) for reason, count in counts.items() if int(count or 0) > 0)
 
 
-def _build_pilot_gate(readiness: dict[str, Any], gap_drilldown: dict[str, Any]) -> dict[str, Any]:
+def _build_pilot_gate(readiness: dict[str, Any], gap_drilldown: dict[str, Any], source_availability: dict[str, Any] | None = None) -> dict[str, Any]:
     case_count = int(readiness.get("case_count") or 0)
     order_reasons = _checkpoint_reasons(readiness, ORDER_CP_ID)
     renal_reasons = _checkpoint_reasons(readiness, RENAL_CP_ID)
+    source_availability = source_availability if isinstance(source_availability, dict) else {}
+    weight_source_status = str(source_availability.get("weight_source_status") or "unknown")
     order_gap = gap_drilldown.get("order_core") if isinstance(gap_drilldown.get("order_core"), dict) else {}
     complete_source_backed_orders = int(order_gap.get("complete_source_backed_orders") or 0)
     order_subset_allowed_reasons = {"missing_medication_order_core_fields"}
@@ -245,17 +267,23 @@ def _build_pilot_gate(readiness: dict[str, Any], gap_drilldown: dict[str, Any]) 
     if "missing_source_backed_complete_order_core" in order_reasons:
         next_minimal_actions.append("Improve narrow order extraction only if the source clearly contains dose, frequency, route, and direct evidence.")
     if "missing_weight" in renal_reasons:
-        next_minimal_actions.append("Confirm whether weight is absent from the source; if absent, keep renal-dose checkpoint insufficient or collect weight manually.")
+        if weight_source_status == "explicit_value_present":
+            next_minimal_actions.append("A sanitized explicit weight-value pattern was detected; make a narrow weight extraction fix before rerunning renal-dose closure.")
+        elif weight_source_status == "no_explicit_value_detected":
+            next_minimal_actions.append("No explicit weight value was detected in source patterns; keep renal-dose checkpoint insufficient or collect weight manually.")
+        else:
+            next_minimal_actions.append("Confirm whether weight is absent from the source; if absent, keep renal-dose checkpoint insufficient or collect weight manually.")
     if "missing_source_backed_renal_function_lab" in renal_reasons:
         next_minimal_actions.append("Improve narrow renal-lab extraction only if the source clearly contains renal lab evidence.")
 
     return {
-        "gate_version": "medication_order_safety_real_case_gate/v2",
+        "gate_version": "medication_order_safety_real_case_gate/v3",
         "pilot_ready": not blocking_reasons,
         "order_strict_ready": order_strict_ready,
         "order_subset_ready": order_subset_ready,
         "order_evaluation_policy": ORDER_SUBSET_POLICY if order_subset_ready and not order_strict_ready else "strict_all_orders",
         "renal_ready": renal_ready,
+        "renal_weight_source_status": weight_source_status,
         "blocking_reasons": sorted(set(blocking_reasons)),
         "non_blocking_reasons": sorted(set(non_blocking_reasons)),
         "order_checkpoint_reasons": order_reasons,
@@ -267,6 +295,100 @@ def _build_pilot_gate(readiness: dict[str, Any], gap_drilldown: dict[str, Any]) 
             "incomplete_or_unsupported_orders": order_gap.get("incomplete_or_unsupported_orders"),
             "source_backed_renal_labs": (gap_drilldown.get("renal_context") or {}).get("source_backed_renal_labs"),
         },
+    }
+
+
+def _insufficient_result(checkpoint_id: str, text: str = "信息不足") -> dict[str, Any]:
+    return {
+        "id": checkpoint_id,
+        "result": "insufficient",
+        "reasoning": f"结论：[insufficient] {text}",
+        "recommendation": "",
+        "severity": "信息不足",
+        "kb_query_hints": [],
+    }
+
+
+def _real_case_runtime_smoke(patient_facts: dict[str, Any]) -> dict[str, Any]:
+    if not patient_facts:
+        return {
+            "schema_version": "medication_order_safety_real_case_runtime_smoke/v1",
+            "passed": False,
+            "reason": "patient_facts_absent",
+            "raw_findings_omitted": True,
+        }
+    from app.graph.nodes.run_reasoning_units import run_reasoning_units
+
+    schema = _package_json("source/reasoning_schema.json")
+    expected_order = "issue" if _order_gap_drilldown(patient_facts).get("complete_source_backed_orders") else "insufficient_info"
+    expected_status = {
+        ORDER_CP_ID: expected_order,
+        RENAL_CP_ID: "insufficient_info",
+    }
+    state = {
+        "run_id": "local-medication-order-safety-real-case-runtime-smoke",
+        "review_types": ["medication_order_safety_review"],
+        "facts_contract_id": "pharmacy_l1_core_v0_contract",
+        "current_capability_type": "medication_analysis",
+        "skill_meta_bundle": {
+            "medication_order_safety_review": {
+                "reasoning_mode": "platform_prompt",
+                "reasoning_schema": schema,
+                "clinical_intent": "Sanitized real-case Medication Order Safety v0 runtime smoke.",
+                "logic_notes": "Uses extracted patient_facts and patched no-PHI LLM output.",
+            }
+        },
+        "skill_authoring_bundle": {"medication_order_safety_review": {"section_schema": {"sections": []}}},
+        "document_sections_bundle": {"medication_order_safety_review": {"section_files": []}},
+        "patient_facts": patient_facts,
+        "clinical_decision_facts": {},
+        "flags": {"blocked": False, "insufficient_info": False},
+        "warnings": [],
+        "errors": [],
+    }
+    llm_payload = json.dumps(
+        {
+            "results": [
+                {
+                    "id": ORDER_CP_ID,
+                    "result": "issue",
+                    "reasoning": "结论：[issue] Synthetic complete-order subset runtime smoke.",
+                    "recommendation": "Review complete source-backed orders only.",
+                    "severity": "中",
+                    "evidence": "synthetic real-case runtime smoke evidence",
+                    "kb_query_hints": [],
+                },
+                _insufficient_result(RENAL_CP_ID, "renal context remains insufficient for this smoke."),
+            ]
+        },
+        ensure_ascii=False,
+    )
+    llm_meta = {
+        "parse_ok": True,
+        "checkpoint_ids": [ORDER_CP_ID, RENAL_CP_ID],
+        "batch_id": "1/1",
+        "model_name": "synthetic-real-case-smoke",
+    }
+    with patch("app.graph.nodes.run_reasoning_units._call_llm", return_value=(llm_payload, llm_meta)):
+        out = run_reasoning_units(state)
+    by_checkpoint: dict[str, dict[str, Any]] = {}
+    for finding in out.get("findings") or []:
+        if isinstance(finding, dict) and str(finding.get("_checkpoint_id") or "").strip():
+            by_checkpoint[str(finding.get("_checkpoint_id"))] = finding
+    actual_status = {
+        checkpoint_id: str((by_checkpoint.get(checkpoint_id) or {}).get("finding_type") or "")
+        for checkpoint_id in (ORDER_CP_ID, RENAL_CP_ID)
+    }
+    return {
+        "schema_version": "medication_order_safety_real_case_runtime_smoke/v1",
+        "passed": actual_status == expected_status,
+        "expected_status": expected_status,
+        "actual_status": actual_status,
+        "finding_count": len(out.get("findings") or []),
+        "warning_count": len(out.get("warnings") or []),
+        "llm_patched": True,
+        "synthetic_evidence_used": True,
+        "raw_findings_omitted": True,
     }
 
 
@@ -289,10 +411,11 @@ def build_closure_report_from_state(
         ((readiness.get("cases") or [{}])[0].get("checkpoint_readiness") or {}).get(RENAL_CP_ID) or {}
     ).get("expected_status")
     gap_drilldown = _build_gap_drilldown(patient_facts)
-    pilot_gate = _build_pilot_gate(readiness, gap_drilldown)
     source_availability = _source_availability_audit(state.get("parsed_text"))
+    pilot_gate = _build_pilot_gate(readiness, gap_drilldown, source_availability)
+    runtime_smoke = _real_case_runtime_smoke(patient_facts)
     return {
-        "schema_version": "medication_order_safety_real_case_closure/v3",
+        "schema_version": "medication_order_safety_real_case_closure/v4",
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "input": {
             "source_kind": "local_pdf",
@@ -326,6 +449,7 @@ def build_closure_report_from_state(
         "pilot_gate": pilot_gate,
         "gap_drilldown": gap_drilldown,
         "source_availability": source_availability,
+        "real_case_runtime_smoke": runtime_smoke,
         "readiness": readiness,
         "scope_note": (
             "Real-case pilot closure preflight only; no new L1 fields, graph branch, reasoning_mode, "
@@ -396,6 +520,7 @@ def render_markdown(report: dict[str, Any]) -> str:
             f"- Order subset ready: `{bool(pilot_gate.get('order_subset_ready'))}`",
             f"- Order evaluation policy: `{pilot_gate.get('order_evaluation_policy')}`",
             f"- Renal ready: `{bool(pilot_gate.get('renal_ready'))}`",
+            f"- Renal weight source status: `{pilot_gate.get('renal_weight_source_status')}`",
             f"- Blocking reasons: `{json.dumps(pilot_gate.get('blocking_reasons') or [], ensure_ascii=False)}`",
             f"- Non-blocking reasons: `{json.dumps(pilot_gate.get('non_blocking_reasons') or [], ensure_ascii=False)}`",
             "",
@@ -438,7 +563,20 @@ def render_markdown(report: dict[str, Any]) -> str:
             "## Source Availability Audit",
             "",
             f"- Sanitized line count: `{source_availability.get('line_count')}`",
+            f"- Weight source status: `{source_availability.get('weight_source_status')}`",
             f"- Pattern counts: `{json.dumps(source_availability.get('counts') or {}, ensure_ascii=False)}`",
+        ]
+    )
+    runtime_smoke = report.get("real_case_runtime_smoke") if isinstance(report.get("real_case_runtime_smoke"), dict) else {}
+    lines.extend(
+        [
+            "",
+            "## Real-Case Runtime Smoke",
+            "",
+            f"- Passed: `{bool(runtime_smoke.get('passed'))}`",
+            f"- Expected status: `{json.dumps(runtime_smoke.get('expected_status') or {}, ensure_ascii=False)}`",
+            f"- Actual status: `{json.dumps(runtime_smoke.get('actual_status') or {}, ensure_ascii=False)}`",
+            f"- Raw findings omitted: `{bool(runtime_smoke.get('raw_findings_omitted'))}`",
         ]
     )
     lines.extend(["", "## Readiness Reasons", ""])

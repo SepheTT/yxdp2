@@ -15,6 +15,7 @@ The artifact is sanitized. It does not include patient identifiers, input filena
 - Order subset ready: true
 - Order evaluation policy: `complete_source_backed_orders_only`
 - Renal ready: false
+- Renal weight source status: `no_explicit_value_detected`
 - Blocking checkpoints:
   - `renal_dose_context_source_backed`
 - Non-blocking checkpoint reasons:
@@ -50,6 +51,13 @@ The artifact is sanitized. It does not include patient identifiers, input filena
   - route-context lines: 9
   - frequency-and-route context lines: 3
   - weight-context lines: 2
+  - explicit weight-value context lines: 0
+  - unknown weight-context lines: 2
+- Real-case runtime smoke:
+  - passed: true
+  - order checkpoint actual status: `issue`
+  - renal checkpoint actual status: `insufficient_info`
+  - raw findings omitted: true
 
 ## Interpretation
 
@@ -59,6 +67,7 @@ The current fail-closed result is caused by gate semantics:
 
 1. The order checkpoint is now allowed to run only on complete source-backed orders. The incomplete or unsupported orders are still recorded as non-blocking gap evidence and must be excluded or returned as `insufficient_info`.
 2. The renal-dose checkpoint remains blocked because weight is missing from extracted `pharmacy_core.patient_basics`.
+3. The sanitized source audit detected weight-context lines but no explicit weight value pattern. This points to source absence for v0 purposes, not an extractor bug to fix in this PR.
 
 ## Next Minimal Decision
 
@@ -69,8 +78,9 @@ The order subset decision is now explicit for v0 pilot preflight:
    - Runtime completion validation ignores `missing_medication_order_core_fields` for the order checkpoint only when at least one complete source-backed order exists.
    - Incomplete orders remain excluded or produce `insufficient_info`; they do not become hidden pass evidence.
 2. Keep renal-dose checkpoint fail-closed without weight:
-   - If weight is absent from the source, renal-dose adjustment remains `insufficient_info`.
-   - If weight is present but not extracted, make a narrow extraction fix.
+   - For this simulated PDF, no explicit source weight value was detected, so renal-dose adjustment remains `insufficient_info`.
+   - To make this case pilot-ready, collect weight manually through an explicit input path or use a case whose source contains a clear weight value.
+   - If a future case has an explicit source weight value but extraction misses it, make a narrow extraction fix.
 
 ## Non-Goals
 
