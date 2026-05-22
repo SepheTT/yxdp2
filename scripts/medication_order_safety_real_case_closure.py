@@ -30,6 +30,23 @@ from scripts.medication_order_safety_real_case_readiness import (  # noqa: E402
     RENAL_CP_ID,
     build_readiness_report,
 )
+from scripts.measure_pharmacy_l1_v0_proxy import (  # noqa: E402
+    UNKNOWN_VALUES,
+    _is_renal_lab,
+    _key_labs,
+    _lab_has_value,
+    _medication_orders,
+    _order_has_dose,
+    _order_has_frequency,
+    _order_has_name,
+    _order_has_route,
+    _patient_basics,
+    _source_backed,
+)
+
+
+ORDER_CORE_GAP_FIELDS = ("name", "dose", "frequency", "route", "source_refs")
+RENAL_CONTEXT_FIELDS = ("age", "sex", "weight", "source_backed_renal_lab")
 
 
 def _runtime_imports() -> tuple[Any, Any, Any]:
@@ -82,6 +99,108 @@ def _safe_issue_counts(items: list[dict[str, Any]]) -> dict[str, int]:
     return dict(sorted(counts.items()))
 
 
+def _order_gap_drilldown(patient_facts: dict[str, Any]) -> dict[str, Any]:
+    source, orders = _medication_orders(patient_facts)
+    missing_field_counts = {key: 0 for key in ORDER_CORE_GAP_FIELDS}
+    complete_source_backed_orders = 0
+    for order in orders:
+        checks = {
+            "name": _order_has_name(order),
+            "dose": _order_has_dose(order),
+            "frequency": _order_has_frequency(order),
+            "route": _order_has_route(order),
+            "source_refs": _source_backed(order),
+        }
+        if all(checks.values()):
+            complete_source_backed_orders += 1
+        for key, ok in checks.items():
+            if not ok:
+                missing_field_counts[key] += 1
+    return {
+        "source": source,
+        "orders_total": len(orders),
+        "complete_source_backed_orders": complete_source_backed_orders,
+        "incomplete_or_unsupported_orders": max(0, len(orders) - complete_source_backed_orders),
+        "missing_field_counts": dict(sorted(missing_field_counts.items())),
+        "raw_order_details_omitted": True,
+    }
+
+
+def _renal_gap_drilldown(patient_facts: dict[str, Any]) -> dict[str, Any]:
+    basics = _patient_basics(patient_facts)
+    _source, labs = _key_labs(patient_facts)
+    source_backed_renal_labs = sum(1 for lab in labs if _is_renal_lab(lab) and _lab_has_value(lab) and _source_backed(lab))
+    sex_text = str(basics.get("sex") or "").strip().lower()
+    missing_field_counts = {
+        "age": 0 if basics.get("age_years") else 1,
+        "sex": 0 if sex_text not in UNKNOWN_VALUES else 1,
+        "weight": 0 if basics.get("weight_kg") else 1,
+        "source_backed_renal_lab": 0 if source_backed_renal_labs else 1,
+    }
+    return {
+        "source_backed_renal_labs": source_backed_renal_labs,
+        "missing_field_counts": dict(sorted(missing_field_counts.items())),
+        "raw_lab_details_omitted": True,
+    }
+
+
+def _build_gap_drilldown(patient_facts: dict[str, Any]) -> dict[str, Any]:
+    if not patient_facts:
+        return {
+            "order_core": {"orders_total": 0, "missing_field_counts": {key: 1 for key in ORDER_CORE_GAP_FIELDS}},
+            "renal_context": {"source_backed_renal_labs": 0, "missing_field_counts": {key: 1 for key in RENAL_CONTEXT_FIELDS}},
+        }
+    return {
+        "order_core": _order_gap_drilldown(patient_facts),
+        "renal_context": _renal_gap_drilldown(patient_facts),
+        "privacy": "Only aggregate field-presence counts are emitted; item names, excerpts, and original values are omitted.",
+    }
+
+
+def _checkpoint_reasons(readiness: dict[str, Any], checkpoint_id: str) -> list[str]:
+    counts = ((readiness.get("checkpoint_reason_counts") or {}).get(checkpoint_id) or {})
+    return sorted(str(reason) for reason, count in counts.items() if int(count or 0) > 0)
+
+
+def _build_pilot_gate(readiness: dict[str, Any], gap_drilldown: dict[str, Any]) -> dict[str, Any]:
+    case_count = int(readiness.get("case_count") or 0)
+    order_reasons = _checkpoint_reasons(readiness, ORDER_CP_ID)
+    renal_reasons = _checkpoint_reasons(readiness, RENAL_CP_ID)
+    blocking_reasons: list[str] = []
+    if case_count <= 0:
+        blocking_reasons.append("no_patient_facts_extracted")
+    if order_reasons:
+        blocking_reasons.append("order_core_checkpoint_not_ready")
+    if renal_reasons:
+        blocking_reasons.append("renal_context_checkpoint_not_ready")
+
+    next_minimal_actions: list[str] = []
+    if "missing_medication_order_core_fields" in order_reasons:
+        next_minimal_actions.append(
+            "Review sanitized order-core gap counts; decide whether v0 requires every emitted order to be complete or allows issue checks only on complete source-backed orders."
+        )
+    if "missing_source_backed_complete_order_core" in order_reasons:
+        next_minimal_actions.append("Improve narrow order extraction only if the source clearly contains dose, frequency, route, and direct evidence.")
+    if "missing_weight" in renal_reasons:
+        next_minimal_actions.append("Confirm whether weight is absent from the source; if absent, keep renal-dose checkpoint insufficient or collect weight manually.")
+    if "missing_source_backed_renal_function_lab" in renal_reasons:
+        next_minimal_actions.append("Improve narrow renal-lab extraction only if the source clearly contains renal lab evidence.")
+
+    return {
+        "gate_version": "medication_order_safety_real_case_gate/v1",
+        "pilot_ready": not blocking_reasons,
+        "blocking_reasons": sorted(set(blocking_reasons)),
+        "order_checkpoint_reasons": order_reasons,
+        "renal_checkpoint_reasons": renal_reasons,
+        "next_minimal_actions": next_minimal_actions or ["Proceed to pilot run smoke with current package and sanitized artifacts."],
+        "gap_drilldown_summary": {
+            "orders_total": (gap_drilldown.get("order_core") or {}).get("orders_total"),
+            "complete_source_backed_orders": (gap_drilldown.get("order_core") or {}).get("complete_source_backed_orders"),
+            "source_backed_renal_labs": (gap_drilldown.get("renal_context") or {}).get("source_backed_renal_labs"),
+        },
+    }
+
+
 def build_closure_report_from_state(
     state: dict[str, Any],
     *,
@@ -90,14 +209,20 @@ def build_closure_report_from_state(
 ) -> dict[str, Any]:
     patient_facts = state.get("patient_facts") if isinstance(state.get("patient_facts"), dict) else {}
     readiness = build_readiness_report([patient_facts] if patient_facts else [])
+    readiness["privacy_note"] = (
+        "Local readiness report only; patient identifiers, input filenames, drug names, lab names, "
+        "source excerpts, and original measurement/order values are intentionally omitted."
+    )
     order_status = (
         ((readiness.get("cases") or [{}])[0].get("checkpoint_readiness") or {}).get(ORDER_CP_ID) or {}
     ).get("expected_status")
     renal_status = (
         ((readiness.get("cases") or [{}])[0].get("checkpoint_readiness") or {}).get(RENAL_CP_ID) or {}
     ).get("expected_status")
+    gap_drilldown = _build_gap_drilldown(patient_facts)
+    pilot_gate = _build_pilot_gate(readiness, gap_drilldown)
     return {
-        "schema_version": "medication_order_safety_real_case_closure/v1",
+        "schema_version": "medication_order_safety_real_case_closure/v2",
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "input": {
             "source_kind": "local_pdf",
@@ -128,6 +253,8 @@ def build_closure_report_from_state(
             ORDER_CP_ID: order_status,
             RENAL_CP_ID: renal_status,
         },
+        "pilot_gate": pilot_gate,
+        "gap_drilldown": gap_drilldown,
         "readiness": readiness,
         "scope_note": (
             "Real-case pilot closure preflight only; no new L1 fields, graph branch, reasoning_mode, "
@@ -187,6 +314,21 @@ def render_markdown(report: dict[str, Any]) -> str:
     ]
     for checkpoint_id in (ORDER_CP_ID, RENAL_CP_ID):
         lines.append(f"- `{checkpoint_id}`: `{checkpoint_summary.get(checkpoint_id)}`")
+    pilot_gate = report.get("pilot_gate") if isinstance(report.get("pilot_gate"), dict) else {}
+    lines.extend(
+        [
+            "",
+            "## Pilot Gate",
+            "",
+            f"- Pilot ready: `{bool(pilot_gate.get('pilot_ready'))}`",
+            f"- Blocking reasons: `{json.dumps(pilot_gate.get('blocking_reasons') or [], ensure_ascii=False)}`",
+            "",
+            "### Next Minimal Actions",
+            "",
+        ]
+    )
+    for action in pilot_gate.get("next_minimal_actions") or []:
+        lines.append(f"- {action}")
     lines.extend(["", "## Launch-Fact Coverage", "", "| Fact proxy | Cases | Percent |", "| --- | ---: | ---: |"])
     for key, value in sorted((readiness.get("coverage") or {}).items()):
         item = value if isinstance(value, dict) else {}
@@ -200,6 +342,19 @@ def render_markdown(report: dict[str, Any]) -> str:
             f"key_labs=`{counts.get('key_labs')}`, "
             f"source_backed_renal_labs=`{counts.get('source_backed_renal_labs')}`"
         )
+    gap_drilldown = report.get("gap_drilldown") if isinstance(report.get("gap_drilldown"), dict) else {}
+    order_gap = gap_drilldown.get("order_core") if isinstance(gap_drilldown.get("order_core"), dict) else {}
+    renal_gap = gap_drilldown.get("renal_context") if isinstance(gap_drilldown.get("renal_context"), dict) else {}
+    lines.extend(
+        [
+            "",
+            "## Gap Drilldown",
+            "",
+            f"- Incomplete or unsupported orders: `{order_gap.get('incomplete_or_unsupported_orders')}`",
+            f"- Order missing field counts: `{json.dumps(order_gap.get('missing_field_counts') or {}, ensure_ascii=False)}`",
+            f"- Renal context missing field counts: `{json.dumps(renal_gap.get('missing_field_counts') or {}, ensure_ascii=False)}`",
+        ]
+    )
     lines.extend(["", "## Readiness Reasons", ""])
     for checkpoint_id, counts in (readiness.get("checkpoint_reason_counts") or {}).items():
         lines.append(f"### `{checkpoint_id}`")

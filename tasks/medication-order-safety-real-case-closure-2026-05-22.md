@@ -1,6 +1,6 @@
 # Medication Order Safety v0 Real-Case Closure
 
-- Generated at: `2026-05-22T09:52:31.447960+00:00`
+- Generated at: `2026-05-22T10:21:36.695041+00:00`
 - Default mode: `mock_llm_no_external_call`
 - Parsed text chars: `19943`
 - Parsed pages: `1`
@@ -13,6 +13,16 @@
 
 - `order_core_fields_source_backed`: `insufficient_info_expected`
 - `renal_dose_context_source_backed`: `insufficient_info_expected`
+
+## Pilot Gate
+
+- Pilot ready: `False`
+- Blocking reasons: `["order_core_checkpoint_not_ready", "renal_context_checkpoint_not_ready"]`
+
+### Next Minimal Actions
+
+- Review sanitized order-core gap counts; decide whether v0 requires every emitted order to be complete or allows issue checks only on complete source-backed orders.
+- Confirm whether weight is absent from the source; if absent, keep renal-dose checkpoint insufficient or collect weight manually.
 
 ## Launch-Fact Coverage
 
@@ -34,6 +44,12 @@
 ## Sanitized Counts
 
 - Case `1`: orders=`16`, complete_source_backed_orders=`6`, key_labs=`38`, source_backed_renal_labs=`4`
+
+## Gap Drilldown
+
+- Incomplete or unsupported orders: `10`
+- Order missing field counts: `{"dose": 0, "frequency": 10, "name": 0, "route": 6, "source_refs": 0}`
+- Renal context missing field counts: `{"age": 0, "sex": 0, "source_backed_renal_lab": 0, "weight": 1}`
 
 ## Readiness Reasons
 

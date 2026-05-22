@@ -1,6 +1,6 @@
 {
-  "schema_version": "medication_order_safety_real_case_closure/v1",
-  "generated_at": "2026-05-22T09:52:31.447960+00:00",
+  "schema_version": "medication_order_safety_real_case_closure/v2",
+  "generated_at": "2026-05-22T10:21:36.695041+00:00",
   "input": {
     "source_kind": "local_pdf",
     "input_path_omitted": true,
@@ -30,9 +30,59 @@
     "order_core_fields_source_backed": "insufficient_info_expected",
     "renal_dose_context_source_backed": "insufficient_info_expected"
   },
+  "pilot_gate": {
+    "gate_version": "medication_order_safety_real_case_gate/v1",
+    "pilot_ready": false,
+    "blocking_reasons": [
+      "order_core_checkpoint_not_ready",
+      "renal_context_checkpoint_not_ready"
+    ],
+    "order_checkpoint_reasons": [
+      "missing_medication_order_core_fields"
+    ],
+    "renal_checkpoint_reasons": [
+      "missing_weight"
+    ],
+    "next_minimal_actions": [
+      "Review sanitized order-core gap counts; decide whether v0 requires every emitted order to be complete or allows issue checks only on complete source-backed orders.",
+      "Confirm whether weight is absent from the source; if absent, keep renal-dose checkpoint insufficient or collect weight manually."
+    ],
+    "gap_drilldown_summary": {
+      "orders_total": 16,
+      "complete_source_backed_orders": 6,
+      "source_backed_renal_labs": 4
+    }
+  },
+  "gap_drilldown": {
+    "order_core": {
+      "source": "pharmacy_core",
+      "orders_total": 16,
+      "complete_source_backed_orders": 6,
+      "incomplete_or_unsupported_orders": 10,
+      "missing_field_counts": {
+        "dose": 0,
+        "frequency": 10,
+        "name": 0,
+        "route": 6,
+        "source_refs": 0
+      },
+      "raw_order_details_omitted": true
+    },
+    "renal_context": {
+      "source_backed_renal_labs": 4,
+      "missing_field_counts": {
+        "age": 0,
+        "sex": 0,
+        "source_backed_renal_lab": 0,
+        "weight": 1
+      },
+      "raw_lab_details_omitted": true
+    },
+    "privacy": "Only aggregate field-presence counts are emitted; item names, excerpts, and original values are omitted."
+  },
   "readiness": {
     "schema_version": "medication_order_safety_real_case_readiness/v1",
-    "generated_at": "2026-05-22T09:52:31.447922+00:00",
+    "generated_at": "2026-05-22T10:21:36.694942+00:00",
     "case_count": 1,
     "source_modes": {
       "pharmacy_core": 1
@@ -158,7 +208,7 @@
         }
       }
     ],
-    "privacy_note": "Local readiness report only; patient identifiers, input filenames, drug names, lab names, quotes, and raw values are intentionally omitted."
+    "privacy_note": "Local readiness report only; patient identifiers, input filenames, drug names, lab names, source excerpts, and original measurement/order values are intentionally omitted."
   },
   "scope_note": "Real-case pilot closure preflight only; no new L1 fields, graph branch, reasoning_mode, deterministic engine, PPI full review, DDI review, or clinical validation claim.",
   "privacy_note": "Output intentionally omits patient identifiers, input filenames, drug names, lab names, source excerpts, original document contents, and original measurement/order values."

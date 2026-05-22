@@ -146,6 +146,13 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
                                 "frequency": "bid",
                                 "route": "口服",
                                 "source_refs": [{"quote": "奥美拉唑 20mg bid 口服"}],
+                            },
+                            {
+                                "raw_name": "阿司匹林",
+                                "dose_text": "100mg",
+                                "frequency": "",
+                                "route": "",
+                                "source_refs": [],
                             }
                         ],
                         "key_labs": [
@@ -241,6 +248,13 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
                                 "frequency": "bid",
                                 "route": "口服",
                                 "source_refs": [{"quote": "奥美拉唑 20mg bid 口服"}],
+                            },
+                            {
+                                "raw_name": "阿司匹林",
+                                "dose_text": "100mg",
+                                "frequency": "",
+                                "route": "",
+                                "source_refs": [],
                             }
                         ],
                         "key_labs": [],
@@ -262,6 +276,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
 
         serialized = json.dumps(report, ensure_ascii=False)
         markdown = render_real_case_closure_markdown(report)
+        self.assertEqual(report["schema_version"], "medication_order_safety_real_case_closure/v2")
         self.assertEqual(report["extraction_summary"]["parse_error_nodes"], {"parse_pdf": 1})
         self.assertEqual(
             report["checkpoint_summary"][ORDER_CP_ID],
@@ -271,9 +286,35 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
             report["checkpoint_summary"][RENAL_CP_ID],
             "insufficient_info_expected",
         )
-        for forbidden in ("测试患者", "奥美拉唑", "secret-file-name.pdf", "raw page text"):
+        self.assertFalse(report["pilot_gate"]["pilot_ready"])
+        self.assertEqual(report["pilot_gate"]["blocking_reasons"], ["renal_context_checkpoint_not_ready"])
+        self.assertEqual(report["gap_drilldown"]["order_core"]["missing_field_counts"]["frequency"], 1)
+        self.assertEqual(report["gap_drilldown"]["order_core"]["missing_field_counts"]["route"], 1)
+        self.assertEqual(report["gap_drilldown"]["order_core"]["missing_field_counts"]["source_refs"], 1)
+        self.assertEqual(report["gap_drilldown"]["renal_context"]["missing_field_counts"]["weight"], 1)
+        self.assertIn("Pilot ready: `False`", markdown)
+        self.assertIn("Order missing field counts", markdown)
+        for forbidden in ("测试患者", "奥美拉唑", "阿司匹林", "secret-file-name.pdf", "raw page text"):
             self.assertNotIn(forbidden, serialized)
             self.assertNotIn(forbidden, markdown)
+
+    def test_real_case_closure_renal_gap_uses_shared_unknown_values(self) -> None:
+        report = build_real_case_closure_report(
+            {
+                "patient_facts": {
+                    "pharmacy_core": {
+                        "patient_basics": {"age_years": 67, "sex": "未知", "weight_kg": 70},
+                        "medication_orders": [],
+                        "key_labs": [],
+                        "missingness": [],
+                    }
+                }
+            },
+            allow_external_llm=False,
+            parse_strategy="legacy",
+        )
+
+        self.assertEqual(report["gap_drilldown"]["renal_context"]["missing_field_counts"]["sex"], 1)
 
 
 if __name__ == "__main__":
