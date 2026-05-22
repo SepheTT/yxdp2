@@ -31,7 +31,13 @@
       ],
       "checkpoints": [
         {
-          "check": "核对医嘱是否具备药品名称、剂量、频次、给药途径和可引用病历证据；任一核心字段或 item 级 source_refs 缺失时返回 insufficient，不得输出 pass。",
+          "check": "仅对同时具备药品名称、剂量、频次、给药途径和 item 级 source_refs 的医嘱输出 issue；不完整或无证据医嘱必须排除或返回 insufficient，不得输出 pass。",
+          "complete_order_subset_policy": {
+            "enabled": true,
+            "eligible_order_scope": "complete_source_backed_orders_only",
+            "excluded_order_result": "insufficient_info",
+            "missingness_key": "missing_medication_order_core_fields"
+          },
           "id": "order_core_fields_source_backed",
           "rule_ref": "MOS-V0-001",
           "required_absent_missingness_keys": [
@@ -63,7 +69,7 @@
         ],
         "required_evidence_for_non_insufficient": true
       },
-      "policy_notes": "这是内部 pilot screening，不是完整用药点评。只能基于 patient_facts.pharmacy_core 和可引用证据判断；空 source_refs、缺剂量、缺频次、缺给药途径、缺年龄/性别/体重、缺肾功能或缺规则证据时必须返回 insufficient，不得输出 pass；只有同时具备病历证据和规则证据时才允许输出 issue。",
+      "policy_notes": "这是内部 pilot screening，不是完整用药点评。只能基于 patient_facts.pharmacy_core 和可引用证据判断；order checkpoint 只能评估 complete source-backed orders，不完整或无证据医嘱必须排除或返回 insufficient；缺年龄/性别/体重、缺肾功能或缺规则证据时必须返回 insufficient，不得输出 pass；只有同时具备病历证据和规则证据时才允许输出 issue。",
       "task_template": "基于药学 L1 核心事实，对病例中的医嘱要素完整性和肾功能剂量上下文做最小试点筛查。不要判断 PPI 五维点评、适应证、DDI、重复用药或完整药物选择合理性。",
       "title": "用药医嘱安全检查 V0",
       "unit_id": "medication_order_safety_v0_core",

@@ -77,6 +77,29 @@ def _complete_patient_facts(missingness: list[dict[str, Any]] | None = None) -> 
     }
 
 
+def _subset_patient_facts(missingness: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    patient_facts = _complete_patient_facts(
+        list(missingness or [])
+        + [
+            _missingness_item(
+                "missing_medication_order_core_fields",
+                "patient_facts.pharmacy_core.medication_orders.med_1",
+                "one emitted order is incomplete",
+            )
+        ]
+    )
+    patient_facts["pharmacy_core"]["medication_orders"].append(
+        {
+            "raw_name": "synthetic-drug-b",
+            "dose_text": "100mg",
+            "frequency": "",
+            "route": "",
+            "source_refs": [{"quote": "synthetic incomplete order evidence"}],
+        }
+    )
+    return patient_facts
+
+
 def _missing_context_patient_facts() -> dict[str, Any]:
     return {
         "pharmacy_core": {
@@ -177,6 +200,23 @@ def _scenario_setup(name: str) -> tuple[dict[str, Any], list[dict[str, Any]], di
             ],
             {ORDER_CP_ID: "insufficient_info", RENAL_CP_ID: "insufficient_info"},
         )
+    if name == "order_subset_issue":
+        return (
+            _subset_patient_facts(),
+            [
+                {
+                    "id": ORDER_CP_ID,
+                    "result": "issue",
+                    "reasoning": "结论：[issue] Synthetic complete-order subset issue.",
+                    "recommendation": "Review the complete source-backed order only.",
+                    "severity": "中",
+                    "evidence": "synthetic order evidence",
+                    "kb_query_hints": [],
+                },
+                _insufficient_result(RENAL_CP_ID, "renal context not assessed."),
+            ],
+            {ORDER_CP_ID: "issue", RENAL_CP_ID: "insufficient_info"},
+        )
     if name == "source_backed_issue":
         return (
             _complete_patient_facts(),
@@ -258,7 +298,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--scenario",
         action="append",
-        choices=["missing_context", "disallowed_pass", "renal_missingness", "source_backed_issue"],
+        choices=["missing_context", "disallowed_pass", "renal_missingness", "order_subset_issue", "source_backed_issue"],
         help="Scenario to run. Repeat to run multiple; omitted means all.",
     )
     parser.add_argument(
@@ -271,7 +311,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    names = args.scenario or ["missing_context", "disallowed_pass", "renal_missingness", "source_backed_issue"]
+    names = args.scenario or [
+        "missing_context",
+        "disallowed_pass",
+        "renal_missingness",
+        "order_subset_issue",
+        "source_backed_issue",
+    ]
     report = run_scenarios(names)
     output = json.dumps(report, ensure_ascii=False, indent=2) + "\n"
     if args.output == "-":

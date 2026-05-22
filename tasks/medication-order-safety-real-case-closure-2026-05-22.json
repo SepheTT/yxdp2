@@ -1,6 +1,6 @@
 {
-  "schema_version": "medication_order_safety_real_case_closure/v2",
-  "generated_at": "2026-05-22T10:21:36.695041+00:00",
+  "schema_version": "medication_order_safety_real_case_closure/v3",
+  "generated_at": "2026-05-22T10:57:14.460259+00:00",
   "input": {
     "source_kind": "local_pdf",
     "input_path_omitted": true,
@@ -27,15 +27,21 @@
     "raw_values_omitted": true
   },
   "checkpoint_summary": {
-    "order_core_fields_source_backed": "insufficient_info_expected",
+    "order_core_fields_source_backed": "ready_for_complete_source_backed_subset_issue_check",
     "renal_dose_context_source_backed": "insufficient_info_expected"
   },
   "pilot_gate": {
-    "gate_version": "medication_order_safety_real_case_gate/v1",
+    "gate_version": "medication_order_safety_real_case_gate/v2",
     "pilot_ready": false,
+    "order_strict_ready": false,
+    "order_subset_ready": true,
+    "order_evaluation_policy": "complete_source_backed_orders_only",
+    "renal_ready": false,
     "blocking_reasons": [
-      "order_core_checkpoint_not_ready",
       "renal_context_checkpoint_not_ready"
+    ],
+    "non_blocking_reasons": [
+      "order_subset_mode:missing_medication_order_core_fields"
     ],
     "order_checkpoint_reasons": [
       "missing_medication_order_core_fields"
@@ -44,12 +50,13 @@
       "missing_weight"
     ],
     "next_minimal_actions": [
-      "Review sanitized order-core gap counts; decide whether v0 requires every emitted order to be complete or allows issue checks only on complete source-backed orders.",
+      "Run order issue checks only on complete source-backed orders; incomplete or unsupported orders remain excluded or insufficient_info.",
       "Confirm whether weight is absent from the source; if absent, keep renal-dose checkpoint insufficient or collect weight manually."
     ],
     "gap_drilldown_summary": {
       "orders_total": 16,
       "complete_source_backed_orders": 6,
+      "incomplete_or_unsupported_orders": 10,
       "source_backed_renal_labs": 4
     }
   },
@@ -80,9 +87,24 @@
     },
     "privacy": "Only aggregate field-presence counts are emitted; item names, excerpts, and original values are omitted."
   },
+  "source_availability": {
+    "audit_version": "sanitized_source_availability/v1",
+    "line_count": 284,
+    "counts": {
+      "order_context_lines": 15,
+      "frequency_context_lines": 4,
+      "route_context_lines": 9,
+      "frequency_and_route_context_lines": 3,
+      "order_context_with_frequency_or_route_lines": 5,
+      "weight_context_lines": 2
+    },
+    "source_text_omitted": true,
+    "source_values_omitted": true,
+    "source_line_examples_omitted": true
+  },
   "readiness": {
     "schema_version": "medication_order_safety_real_case_readiness/v1",
-    "generated_at": "2026-05-22T10:21:36.694942+00:00",
+    "generated_at": "2026-05-22T10:57:14.458548+00:00",
     "case_count": 1,
     "source_modes": {
       "pharmacy_core": 1
@@ -139,7 +161,7 @@
     },
     "checkpoint_status_counts": {
       "order_core_fields_source_backed": {
-        "insufficient_info_expected": 1
+        "ready_for_complete_source_backed_subset_issue_check": 1
       },
       "renal_dose_context_source_backed": {
         "insufficient_info_expected": 1
@@ -183,7 +205,7 @@
         ],
         "checkpoint_readiness": {
           "order_core_fields_source_backed": {
-            "expected_status": "insufficient_info_expected",
+            "expected_status": "ready_for_complete_source_backed_subset_issue_check",
             "reasons": [
               "missing_medication_order_core_fields"
             ]

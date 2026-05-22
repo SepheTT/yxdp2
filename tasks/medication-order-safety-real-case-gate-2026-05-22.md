@@ -11,11 +11,15 @@ The artifact is sanitized. It does not include patient identifiers, input filena
 ## Current Gate Result
 
 - `pilot_ready`: false
+- Order strict ready: false
+- Order subset ready: true
+- Order evaluation policy: `complete_source_backed_orders_only`
+- Renal ready: false
 - Blocking checkpoints:
-  - `order_core_fields_source_backed`
   - `renal_dose_context_source_backed`
+- Non-blocking checkpoint reasons:
+  - `order_subset_mode:missing_medication_order_core_fields`
 - Blocking reasons:
-  - `missing_medication_order_core_fields`
   - `missing_weight`
 
 ## Sanitized Gap Facts
@@ -39,6 +43,13 @@ The artifact is sanitized. It does not include patient identifiers, input filena
     - sex: 0
     - weight: 1
     - source_backed_renal_lab: 0
+- Sanitized source availability audit:
+  - non-empty source lines: 284
+  - order-context lines: 15
+  - frequency-context lines: 4
+  - route-context lines: 9
+  - frequency-and-route context lines: 3
+  - weight-context lines: 2
 
 ## Interpretation
 
@@ -46,21 +57,18 @@ This is not a parser failure. The PDF parse and fact extraction path are working
 
 The current fail-closed result is caused by gate semantics:
 
-1. The order checkpoint remains blocked because at least one emitted medication order is missing required core fields, even though some orders are complete and source-backed.
-2. The renal-dose checkpoint remains blocked because weight is missing.
+1. The order checkpoint is now allowed to run only on complete source-backed orders. The incomplete or unsupported orders are still recorded as non-blocking gap evidence and must be excluded or returned as `insufficient_info`.
+2. The renal-dose checkpoint remains blocked because weight is missing from extracted `pharmacy_core.patient_basics`.
 
 ## Next Minimal Decision
 
-Before changing extraction again, decide the v0 gate semantics:
+The order subset decision is now explicit for v0 pilot preflight:
 
-1. Keep strict all-orders completeness:
-   - `pilot_ready` stays false until every emitted order has name, dose, frequency, route, and source_refs.
-   - This is safest but may block cases where enough complete orders exist for a narrow issue check.
-2. Allow complete-order subset evaluation:
-   - The agent may run issue checks only on complete source-backed orders.
-   - Incomplete orders remain excluded or produce `insufficient_info`, but do not block the whole order checkpoint.
-   - This requires an explicit contract and test; do not smuggle it in as a reporting tweak.
-3. Keep renal-dose checkpoint fail-closed without weight:
+1. Run order issue checks only on complete source-backed orders:
+   - The package declares `complete_order_subset_policy.enabled=true`.
+   - Runtime completion validation ignores `missing_medication_order_core_fields` for the order checkpoint only when at least one complete source-backed order exists.
+   - Incomplete orders remain excluded or produce `insufficient_info`; they do not become hidden pass evidence.
+2. Keep renal-dose checkpoint fail-closed without weight:
    - If weight is absent from the source, renal-dose adjustment remains `insufficient_info`.
    - If weight is present but not extracted, make a narrow extraction fix.
 

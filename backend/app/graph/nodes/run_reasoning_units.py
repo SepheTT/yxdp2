@@ -3079,6 +3079,79 @@ def _pharmacy_missingness_keys(state: dict[str, Any] | None) -> set[str]:
     return keys
 
 
+def _pharmacy_core_from_state(state: dict[str, Any] | None) -> dict[str, Any]:
+    if not isinstance(state, dict):
+        return {}
+    patient_facts = state.get("patient_facts")
+    if not isinstance(patient_facts, dict):
+        return {}
+    pharmacy_core = patient_facts.get("pharmacy_core")
+    return pharmacy_core if isinstance(pharmacy_core, dict) else {}
+
+
+def _has_pharmacy_text(value: Any) -> bool:
+    return bool(str(value or "").strip().lower() not in {"", "unknown", "none", "null", "nan", "未知", "不详", "无"})
+
+
+def _pharmacy_item_source_backed(item: Any) -> bool:
+    if not isinstance(item, dict):
+        return False
+    source_refs = item.get("source_refs")
+    if isinstance(source_refs, list):
+        return any(bool(ref) for ref in source_refs)
+    return False
+
+
+def _pharmacy_order_has_dose(order: dict[str, Any]) -> bool:
+    return _has_pharmacy_text(order.get("dose_text") or order.get("dose")) or (
+        _has_pharmacy_text(order.get("dose_value")) and _has_pharmacy_text(order.get("dose_unit"))
+    )
+
+
+def _complete_source_backed_pharmacy_order_count(state: dict[str, Any] | None) -> int:
+    pharmacy_core = _pharmacy_core_from_state(state)
+    orders = pharmacy_core.get("medication_orders")
+    if not isinstance(orders, list):
+        return 0
+    count = 0
+    for order in orders:
+        if not isinstance(order, dict):
+            continue
+        if (
+            _has_pharmacy_text(order.get("raw_name") or order.get("name"))
+            and _pharmacy_order_has_dose(order)
+            and _has_pharmacy_text(order.get("frequency"))
+            and _has_pharmacy_text(order.get("route"))
+            and _pharmacy_item_source_backed(order)
+        ):
+            count += 1
+    return count
+
+
+def _checkpoint_allows_complete_order_subset(cp_meta: dict[str, Any]) -> bool:
+    policy = cp_meta.get("complete_order_subset_policy")
+    if isinstance(policy, dict):
+        return bool(policy.get("enabled")) and str(policy.get("missingness_key") or "") == "missing_medication_order_core_fields"
+    return False
+
+
+def _present_missingness_for_checkpoint(
+    *,
+    cp_meta: dict[str, Any],
+    required_absent: set[str],
+    missingness_keys: set[str],
+    state: GraphState,
+) -> list[str]:
+    present = set(required_absent & missingness_keys)
+    if (
+        "missing_medication_order_core_fields" in present
+        and _checkpoint_allows_complete_order_subset(cp_meta)
+        and _complete_source_backed_pharmacy_order_count(state) > 0
+    ):
+        present.remove("missing_medication_order_core_fields")
+    return sorted(present)
+
+
 def _checkpoint_required_absent_missingness_keys(cp_meta: dict[str, Any]) -> set[str]:
     raw = (
         cp_meta.get("required_absent_missingness_keys")
@@ -3303,8 +3376,14 @@ def _validate_completion(
             result_key = str(result.get("result") or "").strip().lower()
             if _result_is_insufficient(result_key):
                 continue
-            required_absent = _checkpoint_required_absent_missingness_keys(cp_meta_by_id.get(cp_id, {}))
-            present_missingness = sorted(required_absent & missingness_keys)
+            cp_meta = cp_meta_by_id.get(cp_id, {})
+            required_absent = _checkpoint_required_absent_missingness_keys(cp_meta)
+            present_missingness = _present_missingness_for_checkpoint(
+                cp_meta=cp_meta,
+                required_absent=required_absent,
+                missingness_keys=missingness_keys,
+                state=state,
+            )
             if not present_missingness:
                 continue
             finding = _ensure_completion_finding(

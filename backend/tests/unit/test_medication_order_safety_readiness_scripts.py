@@ -94,7 +94,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         self.assertNotIn("奥美拉唑", markdown)
 
     def test_medication_order_safety_synthetic_smoke_scenarios_pass(self) -> None:
-        report = run_scenarios(["missing_context", "disallowed_pass", "renal_missingness", "source_backed_issue"])
+        report = run_scenarios(["missing_context", "disallowed_pass", "renal_missingness", "order_subset_issue", "source_backed_issue"])
 
         self.assertTrue(report["synthetic_no_phi"])
         self.assertTrue(report["passed"], report)
@@ -109,6 +109,10 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         )
         self.assertEqual(
             by_name["source_backed_issue"]["actual_status"]["order_core_fields_source_backed"],
+            "issue",
+        )
+        self.assertEqual(
+            by_name["order_subset_issue"]["actual_status"]["order_core_fields_source_backed"],
             "issue",
         )
 
@@ -234,7 +238,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
             {
                 "errors": [{"node": "parse_pdf", "message": "secret-file-name.pdf failed"}],
                 "warnings": [{"node": "parse_pdf", "message": "secret-file-name.pdf warning"}],
-                "parsed_text": "患者姓名：测试患者。给予奥美拉唑 20mg bid 口服。",
+                "parsed_text": "患者姓名：测试患者。\n给予奥美拉唑 20mg bid 口服。\n体重未见明确记录。",
                 "parsed_pages": [{"text": "raw page text"}],
                 "chunks": [{"text": "奥美拉唑 20mg bid 口服"}],
                 "llm_events": [{"task": "extract_segment_facts"}],
@@ -260,6 +264,13 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
                         "key_labs": [],
                         "missingness": [
                             {
+                                "key": "missing_medication_order_core_fields",
+                                "status": "unknown",
+                                "related_path": "patient_facts.pharmacy_core.medication_orders.med_1",
+                                "detail": "missing order core fields",
+                                "source_refs": [],
+                            },
+                            {
                                 "key": "missing_weight",
                                 "status": "unknown",
                                 "related_path": "patient_facts.pharmacy_core.patient_basics.weight_kg",
@@ -276,23 +287,33 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
 
         serialized = json.dumps(report, ensure_ascii=False)
         markdown = render_real_case_closure_markdown(report)
-        self.assertEqual(report["schema_version"], "medication_order_safety_real_case_closure/v2")
+        self.assertEqual(report["schema_version"], "medication_order_safety_real_case_closure/v3")
         self.assertEqual(report["extraction_summary"]["parse_error_nodes"], {"parse_pdf": 1})
         self.assertEqual(
             report["checkpoint_summary"][ORDER_CP_ID],
-            "ready_for_source_backed_issue_check",
+            "ready_for_complete_source_backed_subset_issue_check",
         )
         self.assertEqual(
             report["checkpoint_summary"][RENAL_CP_ID],
             "insufficient_info_expected",
         )
         self.assertFalse(report["pilot_gate"]["pilot_ready"])
+        self.assertFalse(report["pilot_gate"]["order_strict_ready"])
+        self.assertTrue(report["pilot_gate"]["order_subset_ready"])
+        self.assertEqual(report["pilot_gate"]["order_evaluation_policy"], "complete_source_backed_orders_only")
+        self.assertFalse(report["pilot_gate"]["renal_ready"])
         self.assertEqual(report["pilot_gate"]["blocking_reasons"], ["renal_context_checkpoint_not_ready"])
+        self.assertEqual(report["pilot_gate"]["non_blocking_reasons"], ["order_subset_mode:missing_medication_order_core_fields"])
         self.assertEqual(report["gap_drilldown"]["order_core"]["missing_field_counts"]["frequency"], 1)
         self.assertEqual(report["gap_drilldown"]["order_core"]["missing_field_counts"]["route"], 1)
         self.assertEqual(report["gap_drilldown"]["order_core"]["missing_field_counts"]["source_refs"], 1)
         self.assertEqual(report["gap_drilldown"]["renal_context"]["missing_field_counts"]["weight"], 1)
+        self.assertGreaterEqual(report["source_availability"]["counts"]["frequency_context_lines"], 1)
+        self.assertGreaterEqual(report["source_availability"]["counts"]["route_context_lines"], 1)
+        self.assertGreaterEqual(report["source_availability"]["counts"]["weight_context_lines"], 1)
         self.assertIn("Pilot ready: `False`", markdown)
+        self.assertIn("Order subset ready: `True`", markdown)
+        self.assertIn("Source Availability Audit", markdown)
         self.assertIn("Order missing field counts", markdown)
         for forbidden in ("测试患者", "奥美拉唑", "阿司匹林", "secret-file-name.pdf", "raw page text"):
             self.assertNotIn(forbidden, serialized)

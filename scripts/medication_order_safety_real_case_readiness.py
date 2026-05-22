@@ -26,6 +26,10 @@ if str(BACKEND_ROOT) not in sys.path:
 
 ORDER_CP_ID = "order_core_fields_source_backed"
 RENAL_CP_ID = "renal_dose_context_source_backed"
+ORDER_STRICT_READY_STATUS = "ready_for_source_backed_issue_check"
+ORDER_SUBSET_READY_STATUS = "ready_for_complete_source_backed_subset_issue_check"
+INSUFFICIENT_STATUS = "insufficient_info_expected"
+RENAL_READY_STATUS = "ready_for_source_backed_renal_check"
 
 PHARMACY_MISSINGNESS_KEYS = {
     "missing_age",
@@ -111,6 +115,13 @@ def assess_patient_facts(patient_facts: dict[str, Any], *, case_index: int) -> d
     if "missing_medication_order_core_fields" in missingness_keys:
         order_reasons.append("missing_medication_order_core_fields")
 
+    if not order_reasons:
+        order_status = ORDER_STRICT_READY_STATUS
+    elif complete_source_backed_orders > 0 and set(order_reasons).issubset({"missing_medication_order_core_fields"}):
+        order_status = ORDER_SUBSET_READY_STATUS
+    else:
+        order_status = INSUFFICIENT_STATUS
+
     renal_reasons: list[str] = []
     if not flags["has_age"]:
         renal_reasons.append("missing_age")
@@ -137,11 +148,11 @@ def assess_patient_facts(patient_facts: dict[str, Any], *, case_index: int) -> d
         "missingness_keys": missingness_keys,
         "checkpoint_readiness": {
             ORDER_CP_ID: {
-                "expected_status": "ready_for_source_backed_issue_check" if not order_reasons else "insufficient_info_expected",
+                "expected_status": order_status,
                 "reasons": sorted(set(order_reasons)),
             },
             RENAL_CP_ID: {
-                "expected_status": "ready_for_source_backed_renal_check" if not renal_reasons else "insufficient_info_expected",
+                "expected_status": RENAL_READY_STATUS if not renal_reasons else INSUFFICIENT_STATUS,
                 "reasons": sorted(set(renal_reasons)),
             },
         },

@@ -1,4 +1,5 @@
 {
+  "schema_version": "portable-package-checksums/v1",
   "files": [
     {
       "path": "SKILL.md",
@@ -18,7 +19,7 @@
     },
     {
       "path": "compiled/runtime_bundle.json",
-      "sha256": "sha256:86833d7060d61b75957d2642c681c8a3dc3766c45f384150ca7bd11873badd50"
+      "sha256": "sha256:c2b587ac526e1796aad9c42dee319bde41f1886fa71cee7256bdc1c6b268cacf"
     },
     {
       "path": "dependencies/capabilities.json",
@@ -50,7 +51,7 @@
     },
     {
       "path": "skill.pkg.json",
-      "sha256": "sha256:3fa740dfae14ba13d498bbf57b512de40ab0139660d68c491c3352675b440742"
+      "sha256": "sha256:a66fd4389b33adccccede469af59325eae7ceda7e02cc4198b0875a8b45a4afa"
     },
     {
       "path": "source/authoring_meta.json",
@@ -74,7 +75,7 @@
     },
     {
       "path": "source/reasoning_schema.json",
-      "sha256": "sha256:63fba7bbee6fb5cd779f1258406743058c4a96adc040682020a80650a6b0f738"
+      "sha256": "sha256:21bda8383c8f6c600d78a7b194b67f51c62f555e44cb419689a9ce889bf69121"
     },
     {
       "path": "source/report_template.json",
@@ -82,12 +83,11 @@
     },
     {
       "path": "source/rule_pack.json",
-      "sha256": "sha256:5b495c30e8ba738b422ea6df76a2a6a923582be4a80038c33d4f422003fe5307"
+      "sha256": "sha256:390753703ecd2696c555e8c62c5d944de2a7cc7a4b2185d67bf741e4a16476ed"
     },
     {
       "path": "source/skill_config.json",
       "sha256": "sha256:89d737a05b396fd69833059ac8cb2121ae29749651c8ccb0511d534dc39d4c47"
     }
-  ],
-  "schema_version": "portable-package-checksums/v1"
+  ]
 }

@@ -24,6 +24,12 @@
       "required_absent_missingness_keys": [
         "missing_medication_order_core_fields"
       ],
+      "complete_order_subset_policy": {
+        "enabled": true,
+        "eligible_order_scope": "complete_source_backed_orders_only",
+        "excluded_order_result": "insufficient_info",
+        "missingness_key": "missing_medication_order_core_fields"
+      },
       "required_order_fields": [
         "raw_name",
         "dose_text",
@@ -32,8 +38,8 @@
       ],
       "rule_id": "MOS-V0-001",
       "runtime_enabled": false,
-      "scope_note": "Pilot prompt guidance only; deterministic evaluation is deferred.",
-      "title": "剂量、频次、给药途径缺失时证据不足"
+      "scope_note": "Pilot prompt guidance only; deterministic evaluation is deferred. Incomplete orders do not block complete source-backed order subset checks.",
+      "title": "仅完整且有证据的医嘱可进入 issue 检查"
     },
     {
       "dimension_id": "renal_dose_context",
