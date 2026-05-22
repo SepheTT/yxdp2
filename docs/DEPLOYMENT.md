@@ -723,6 +723,19 @@ docker save skill-runtime:latest | gzip > /tmp/skill-runtime.tar.gz
 # scp 到生产机，docker load 即可
 ```
 
+升级后如果默认 sandbox 包列表发生变化，`init_pg_tables()` 会更新
+`sandbox_desired_packages`，使沙箱包状态变为 dirty。此时必须在管理端触发
+sandbox 镜像重建并 activate，或手工执行 `./scripts/build-skill-runtime.sh`
+后将新的 `skill-runtime:latest` 导入目标环境；只重启业务容器不会让新增
+Python 包进入 skill 沙箱。
+
+PDF 转 Word 依赖变更后，建议在目标机额外执行：
+```bash
+./scripts/verify-skill-runtime-pdf-word.sh
+```
+该脚本会在当前 `skill-runtime` 镜像内生成一页 PDF，并用 `pdf2docx`
+转换为 docx，避免只通过 import 检查遗漏运行时 API 兼容问题。
+
 ### 10.7 storage 写不进
 
 当前 root 跑容器时一般不会发生。若未来切非 root：

@@ -53,7 +53,8 @@ _NPM_SPEC_RE = re.compile(
 # Default seed packages — used as fallback when DB is unavailable.
 DEFAULT_PYTHON_PACKAGES: list[str] = [
     "defusedxml", "duckdb", "numpy", "openpyxl",
-    "pandas", "Pillow", "python-docx", "python-pptx",
+    "pandas", "Pillow", "PyMuPDF==1.26.4", "pdf2docx==0.5.8",
+    "python-docx", "python-pptx",
 ]
 DEFAULT_NPM_PACKAGES: list[str] = ["pptxgenjs", "docx"]
 

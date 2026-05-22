@@ -329,8 +329,8 @@
           "/skill"
         ],
         "allow_code_execution": true,
-        "max_steps": 20,
-        "timeout_seconds": 300
+        "max_steps": 60,
+        "timeout_seconds": 600
       },
       "execution_protocol": "tool_runtime_v1",
       "bundle_root_path": "/data/storage/bundles/48470b5d-b9b8-45b7-8079-c7bb9fbba9c9/cea4497f-00d0-4ff1-a2ae-6662679a76e8",

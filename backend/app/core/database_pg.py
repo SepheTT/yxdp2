@@ -44,6 +44,150 @@ metadata = MetaData()
 logger = logging.getLogger(__name__)
 
 SCHEMA_MIGRATION_LOCK_ID = 2026040501
+PDF_CONVERT_TO_WORD_SKILL_ID = "48470b5d-b9b8-45b7-8079-c7bb9fbba9c9"
+PDF_CONVERT_TO_WORD_VERSION_ID = "cea4497f-00d0-4ff1-a2ae-6662679a76e8"
+PDF_CONVERT_TO_WORD_MIN_MAX_STEPS = 60
+PDF_CONVERT_TO_WORD_MIN_TIMEOUT_SECONDS = 600
+
+
+def _merge_sandbox_desired_packages_with_defaults(current: Any) -> dict[str, Any]:
+    from app.services.sandbox_package_metadata import (
+        DEFAULT_NPM_PACKAGES,
+        DEFAULT_PYTHON_PACKAGES,
+        build_manifest_hash,
+        deduplicate_npm_packages,
+        deduplicate_python_packages,
+        extract_python_name,
+        normalize_python_name,
+    )
+
+    current_dict = current if isinstance(current, dict) else {}
+    current_python = current_dict.get("python")
+    current_npm = current_dict.get("npm")
+    current_python_list = [str(p) for p in current_python] if isinstance(current_python, list) else []
+    current_npm_list = [str(p) for p in current_npm] if isinstance(current_npm, list) else []
+    pdf_runtime_keys = {"pymupdf", "pdf2docx"}
+    python_without_old_pdf_runtime = [
+        pkg for pkg in current_python_list
+        if normalize_python_name(extract_python_name(pkg)) not in pdf_runtime_keys
+    ]
+    default_pdf_runtime = [
+        pkg for pkg in DEFAULT_PYTHON_PACKAGES
+        if normalize_python_name(extract_python_name(pkg)) in pdf_runtime_keys
+    ]
+    default_non_pdf_runtime = [
+        pkg for pkg in DEFAULT_PYTHON_PACKAGES
+        if normalize_python_name(extract_python_name(pkg)) not in pdf_runtime_keys
+    ]
+    python_packages = deduplicate_python_packages(
+        [*python_without_old_pdf_runtime, *default_pdf_runtime, *default_non_pdf_runtime]
+    )
+    npm_packages = deduplicate_npm_packages(
+        [*current_npm_list, *DEFAULT_NPM_PACKAGES]
+    )
+    return {
+        "python": python_packages,
+        "npm": npm_packages,
+        "manifest_hash": build_manifest_hash(python_packages, npm_packages),
+    }
+
+
+def _normalize_pdf_convert_to_word_policy(policy_json: Any) -> tuple[str, bool]:
+    if isinstance(policy_json, dict):
+        policy = dict(policy_json)
+    else:
+        try:
+            policy = json.loads(policy_json or "{}")
+        except Exception:
+            policy = {}
+        if not isinstance(policy, dict):
+            policy = {}
+
+    changed = False
+    for key, minimum in (
+        ("max_steps", PDF_CONVERT_TO_WORD_MIN_MAX_STEPS),
+        ("timeout_seconds", PDF_CONVERT_TO_WORD_MIN_TIMEOUT_SECONDS),
+    ):
+        current = policy.get(key)
+        if not isinstance(current, (int, float)) or int(current) < minimum:
+            policy[key] = minimum
+            changed = True
+    return json.dumps(policy, ensure_ascii=False), changed
+
+
+def _ensure_sandbox_desired_packages_include_defaults(conn: Any) -> int:
+    row = conn.execute(
+        text(
+            "SELECT setting_value_json "
+            "FROM system_settings "
+            "WHERE setting_key = 'sandbox_desired_packages'"
+        )
+    ).mappings().first()
+    current: dict[str, Any] | None = None
+    if row:
+        try:
+            parsed = json.loads(row.get("setting_value_json") or "{}")
+            current = parsed if isinstance(parsed, dict) else {}
+        except Exception:
+            current = {}
+
+    desired = _merge_sandbox_desired_packages_with_defaults(current)
+    if current and all(
+        current.get(key) == desired.get(key)
+        for key in ("python", "npm", "manifest_hash")
+    ):
+        return 0
+
+    conn.execute(
+        text(
+            """
+            INSERT INTO system_settings (setting_key, setting_value_json, updated_at, updated_by)
+            VALUES ('sandbox_desired_packages', :val, NOW()::text, 'system-migration')
+            ON CONFLICT (setting_key) DO UPDATE
+            SET setting_value_json = EXCLUDED.setting_value_json,
+                updated_at = EXCLUDED.updated_at,
+                updated_by = EXCLUDED.updated_by
+            """
+        ),
+        {"val": json.dumps(desired, ensure_ascii=False)},
+    )
+    return 1
+
+
+def _backfill_pdf_convert_to_word_agent_policy(conn: Any) -> int:
+    row = conn.execute(
+        text(
+            """
+            SELECT agent_policy_json
+            FROM skill_versions
+            WHERE skill_version_id = :version_id
+              AND skill_id = :skill_id
+            """
+        ),
+        {"version_id": PDF_CONVERT_TO_WORD_VERSION_ID, "skill_id": PDF_CONVERT_TO_WORD_SKILL_ID},
+    ).mappings().first()
+    if not row:
+        return 0
+
+    policy_json, changed = _normalize_pdf_convert_to_word_policy(row.get("agent_policy_json"))
+    if not changed:
+        return 0
+    conn.execute(
+        text(
+            """
+            UPDATE skill_versions
+            SET agent_policy_json = :policy_json
+            WHERE skill_version_id = :version_id
+              AND skill_id = :skill_id
+            """
+        ),
+        {
+            "policy_json": policy_json,
+            "version_id": PDF_CONVERT_TO_WORD_VERSION_ID,
+            "skill_id": PDF_CONVERT_TO_WORD_SKILL_ID,
+        },
+    )
+    return 1
 
 
 def _sync_local_storage_keys_from_existing_paths(conn: Any) -> int:
@@ -3658,6 +3802,12 @@ def init_pg_tables() -> None:
             "VALUES ('sandbox_desired_packages', :val, NOW()::text) "
             "ON CONFLICT (setting_key) DO NOTHING"
         ), {"val": _json.dumps(_desired)})
+        _sandbox_desired_updates = _ensure_sandbox_desired_packages_include_defaults(conn)
+        if _sandbox_desired_updates:
+            logger.info("Updated sandbox_desired_packages with current default runtime packages")
+        _pdf_word_policy_updates = _backfill_pdf_convert_to_word_agent_policy(conn)
+        if _pdf_word_policy_updates:
+            logger.info("Backfilled pdf-convert-to-word agent policy runtime limits")
         conn.execute(text(
             "INSERT INTO system_settings (setting_key, setting_value_json, updated_at, updated_by) "
             "VALUES ('capability_family_registry', :val, NOW()::text, 'system') "

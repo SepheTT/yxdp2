@@ -25,7 +25,7 @@ from app.services.github_import_service import (
     _detect_bundle,
     _generate_skill_code,
 )
-from app.services.sandbox_package_metadata import active_packages_to_import_names
+from app.services.sandbox_package_metadata import DEFAULT_PYTHON_PACKAGES, active_packages_to_import_names
 from app.services.version_resolver import (
     resolve_effective_version,
     resolve_installed_version,
@@ -738,6 +738,18 @@ class TestAgentPolicy(unittest.TestCase):
             frontmatter_policy={"max_steps": 40},
         )
         self.assertEqual(policy["max_steps"], 40)
+
+
+class TestSandboxPackageDefaults(unittest.TestCase):
+    """Tests for packages baked into the default skill-runtime image."""
+
+    def test_pdf_to_word_dependencies_are_default_runtime_packages(self):
+        normalized = {pkg.split("==", 1)[0].lower() for pkg in DEFAULT_PYTHON_PACKAGES}
+        import_names = active_packages_to_import_names(DEFAULT_PYTHON_PACKAGES)
+        self.assertIn("pdf2docx", normalized)
+        self.assertIn("pymupdf", normalized)
+        self.assertIn("pdf2docx", import_names)
+        self.assertIn("fitz", import_names)
 
 
 class TestBundleDetection(unittest.TestCase):

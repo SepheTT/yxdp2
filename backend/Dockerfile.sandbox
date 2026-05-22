@@ -8,7 +8,7 @@
 #
 # For nsjail mode on Linux, prepare an equivalent rootfs at /opt/skill-runtime instead.
 
-FROM python:3.11-slim
+FROM python:3.11-slim-bookworm
 
 # Use China mirrors for apt
 RUN echo "deb https://mirrors.tuna.tsinghua.edu.cn/debian/ bookworm main contrib non-free non-free-firmware" > /etc/apt/sources.list && \
