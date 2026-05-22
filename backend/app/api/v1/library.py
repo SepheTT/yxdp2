@@ -15,7 +15,7 @@ import logging
 import re
 import mimetypes
 import urllib.parse
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any, Optional
 
@@ -95,6 +95,7 @@ from app.services.library_saved_artifact_service import (
 from app.services.upload_service import (
     build_upload_response,
     create_pending_kb_document,
+    resolve_uploaded_file_id,
     save_uploaded_files,
 )
 
@@ -275,6 +276,10 @@ def upload_library_files(
     doc_type: Optional[str] = Form(default=None),
     skip_dedup: Optional[str] = Form(default=None),
     upload_origin: Optional[str] = Form(default=None),
+    version_label: Optional[str] = Form(default=None),
+    effective_date: Optional[date] = Form(default=None),
+    kb_tier: Optional[str] = Form(default=None),
+    department_id: Optional[str] = Form(default=None),
     relative_paths: Optional[list[str]] = Form(default=None, alias="relative_paths[]"),
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
@@ -289,7 +294,33 @@ def upload_library_files(
     if not files:
         raise HTTPException(status_code=400, detail="files is required")
 
+    effective_origin = upload_origin or "library"
+    if effective_origin not in {"library", "kb", "chat", "case", "sandbox"}:
+        raise HTTPException(status_code=422, detail="invalid upload_origin")
+
+    if effective_origin in {"case", "sandbox"}:
+        file_ids: list[str] = []
+        for file in files:
+            try:
+                result = save_uploaded_files(
+                    conn,
+                    files=[file],
+                    user_id=user_id,
+                    source_channel="legacy",
+                    skip_dedup=True,
+                )
+            except ValueError as exc:
+                msg = str(exc)
+                if msg.startswith(("EMPTY_FILE:", "FILE_TOO_LARGE:")):
+                    raise HTTPException(status_code=400, detail=msg) from exc
+                raise
+            file_ids.append(resolve_uploaded_file_id(result))
+        return ok({"file_ids": file_ids})
+
+    is_kb_upload = (effective_origin == "kb")
     is_system_kb_upload = _is_system_kb_category(library_category)
+    if is_kb_upload and is_system_kb_upload:
+        raise HTTPException(status_code=400, detail="KB_UPLOAD_CATEGORY_CONFLICT")
     if is_system_kb_upload:
         _ensure_system_kb_enabled()
         if not is_admin:
@@ -300,12 +331,28 @@ def upload_library_files(
                 error_code="SYSTEM_KB_WRITE_DENIED",
             )
             raise HTTPException(status_code=403, detail="SYSTEM_KB_WRITE_DENIED")
+    if is_kb_upload and not is_admin:
+        raise HTTPException(status_code=403, detail="ADMIN_REQUIRED_FOR_KB_UPLOAD")
+    if is_kb_upload:
+        if folder_id:
+            raise HTTPException(status_code=400, detail="KB_UPLOAD_FOLDER_NOT_SUPPORTED")
+        if relative_paths is not None:
+            raise HTTPException(status_code=400, detail="KB_UPLOAD_RELATIVE_PATHS_NOT_SUPPORTED")
+        if visibility_scope and visibility_scope != "system":
+            raise HTTPException(status_code=400, detail="KB_UPLOAD_VISIBILITY_SCOPE_MUST_BE_SYSTEM")
+        if kb_tier and kb_tier not in ("system", "department", "personal"):
+            raise HTTPException(status_code=400, detail="kb_tier must be system/department/personal")
+        if kb_tier == "department" and not department_id:
+            raise HTTPException(status_code=400, detail="department_id required when kb_tier=department")
+        if kb_tier in ("system", "personal") and department_id:
+            department_id = None
 
     # Defaults
-    effective_scope = "system" if is_system_kb_upload else (visibility_scope or "user")
-    effective_doc_type = doc_type or "other"
+    effective_scope = "system" if (is_system_kb_upload or is_kb_upload) else (visibility_scope or "user")
+    effective_doc_type = doc_type or ("guideline" if is_kb_upload else "other")
     # Parse skip_dedup: form fields are strings, handle bool-like values
-    effective_skip_dedup = _parse_bool_form(skip_dedup, default=True)
+    effective_skip_dedup = False if is_kb_upload else _parse_bool_form(skip_dedup, default=True)
+    effective_check_extension = False if is_kb_upload else True
 
     # Validate scope
     if effective_scope not in ("system", "user"):
@@ -316,16 +363,31 @@ def upload_library_files(
         raise HTTPException(status_code=403, detail="ADMIN_REQUIRED_FOR_SYSTEM_SCOPE")
 
     # Validate doc_type
-    if effective_doc_type not in ("other", "paper"):
-        raise HTTPException(status_code=400, detail="doc_type must be 'other' or 'paper'")
+    valid_doc_types = {
+        "guideline",
+        "paper",
+        "consensus",
+        "policy",
+        "other",
+    }
+    if effective_doc_type not in valid_doc_types:
+        raise HTTPException(status_code=400, detail="invalid doc_type")
 
-    is_chat_upload = (upload_origin == "chat")
+    is_chat_upload = (effective_origin == "chat")
     effective_source_channel = (
-        SYSTEM_KB_SOURCE_CHANNEL
-        if is_system_kb_upload
-        else ("chat_upload" if is_chat_upload else "library_upload")
+        "kb_upload"
+        if is_kb_upload
+        else (
+            SYSTEM_KB_SOURCE_CHANNEL
+            if is_system_kb_upload
+            else ("chat_upload" if is_chat_upload else "library_upload")
+        )
     )
-    effective_kb_tier = "system" if effective_scope == "system" else "personal"
+    effective_kb_tier = (
+        (kb_tier or "system")
+        if is_kb_upload
+        else ("system" if effective_scope == "system" else "personal")
+    )
 
     # Validate relative_paths
     if relative_paths is not None:
@@ -361,7 +423,9 @@ def upload_library_files(
                 raise HTTPException(status_code=403, detail="PERMISSION_DENIED")
 
     # Determine owner: admin writing to another user's folder inherits that folder's owner
-    if effective_scope == "system":
+    if is_kb_upload:
+        effective_owner = "system"
+    elif effective_scope == "system":
         effective_owner = "system"
     elif folder_id and is_admin and folder_row and folder_row["owner_user_id"] != user_id:
         effective_owner = folder_row["owner_user_id"]
@@ -370,7 +434,7 @@ def upload_library_files(
 
     # Process files — handle relative_paths to create folder hierarchy
     if relative_paths and not effective_skip_dedup:
-        # skip_dedup=false (Chat mode): upload one-by-one with atomic semantics
+        # skip_dedup=false: upload one-by-one with atomic semantics.
         # Each file gets its own folder resolution
         all_uploaded = []
         try:
@@ -390,7 +454,7 @@ def upload_library_files(
                     folder_id=target_folder,
                     skip_dedup=False,
                     dedup_as_success=is_system_kb_upload,
-                    check_extension=True,
+                    check_extension=effective_check_extension,
                     relative_paths=[rp] if rp else None,
                 )
                 all_uploaded.extend(batch.uploaded)
@@ -416,12 +480,12 @@ def upload_library_files(
                     source_channel=effective_source_channel,
                     visibility_scope=effective_scope,
                     owner_user_id=effective_owner,
-                        folder_id=folder_id,
-                        skip_dedup=True,
-                        dedup_as_success=is_system_kb_upload,
-                        check_extension=True,
-                        relative_paths=[rp],
-                    )
+                    folder_id=folder_id,
+                    skip_dedup=effective_skip_dedup,
+                    dedup_as_success=is_system_kb_upload,
+                    check_extension=effective_check_extension,
+                    relative_paths=[rp],
+                )
                 # Only resolve subfolder path if the file was actually uploaded
                 if batch.uploaded and rp:
                     target_folder = _resolve_folder_for_relative_path(
@@ -453,7 +517,7 @@ def upload_library_files(
                 folder_id=folder_id,
                 skip_dedup=effective_skip_dedup,
                 dedup_as_success=is_system_kb_upload,
-                check_extension=True,
+                check_extension=effective_check_extension,
             )
         except ValueError as e:
             msg = str(e)
@@ -494,18 +558,29 @@ def upload_library_files(
         strategy_override = "adaptive" if (is_chat_upload and is_pdf) else None
         doc_meta = create_pending_kb_document(
             conn, file_record=rec, doc_type=effective_doc_type,
+            version_label=version_label,
+            effective_date=effective_date.isoformat() if effective_date else None,
             parse_strategy_override=strategy_override,
             kb_tier=effective_kb_tier,
+            department_id=department_id,
         )
         try:
             enqueue_library_ingest(
                 conn, doc_id=doc_meta["doc_id"],
             )
-        except IngestEnqueueError:
-            enqueue_failed.append({
-                "original_name": rec.get("original_name", ""),
+        except IngestEnqueueError as exc:
+            original_name = rec.get("original_name", "")
+            failure = {
+                "original_name": original_name,
                 "reason": "queue_unavailable",
-            })
+            }
+            if is_kb_upload:
+                failure.update({
+                    "doc_id": exc.doc_id or doc_meta["doc_id"],
+                    "file_name": original_name,
+                    "error": "任务队列不可用",
+                })
+            enqueue_failed.append(failure)
             enqueue_failed_file_ids.add(rec.get("file_id", ""))
 
     response_source_records = result.uploaded + result.deduped
@@ -561,8 +636,20 @@ def upload_library_files(
         )
 
     if enqueue_failed:
+        if is_kb_upload and not response_files:
+            return JSONResponse(
+                status_code=503,
+                content=fail_response(
+                    "任务队列不可用",
+                    code="queue_unavailable",
+                    data={"failed": resp_data["failed"]},
+                ),
+            )
         resp_data["partial_success"] = True
         return JSONResponse(status_code=207, content=ok(resp_data))
+
+    if is_kb_upload:
+        return JSONResponse(status_code=201, content=ok(resp_data))
 
     return ok(resp_data)
 

@@ -15,7 +15,7 @@ import {
   createSandboxRun,
   listSkillVersions,
   listSkills,
-  uploadFiles,
+  uploadSandboxFiles,
 } from "@/lib/api";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
@@ -95,7 +95,7 @@ export default function SandboxPage(): JSX.Element {
 
     setRunning(true);
     try {
-      const [fileId] = await uploadFiles([selectedFile]);
+      const [fileId] = await uploadSandboxFiles([selectedFile]);
       const sandboxResult = await createSandboxRun({
         skill_version_id: skillVersionId,
         test_file_id: fileId,

@@ -922,6 +922,38 @@ class TestLibraryUploadEndpoint(unittest.TestCase):
         self.assertEqual(self.mock_save.call_args.kwargs.get("source_channel"), "chat_upload")
         self.assertEqual(self.mock_pending.call_args.kwargs.get("kb_tier"), "personal")
 
+    def test_chat_duplicate_stays_in_skipped_contract(self):
+        from fastapi.testclient import TestClient
+        from app.api.v1.library import router
+        from fastapi import FastAPI
+        from app.api.deps import get_db, get_current_user
+        from app.schemas.auth import CurrentUser
+
+        self.mock_save.return_value = _mock_skipped_duplicate("f-existing", "dup.pdf")
+        self.mock_response.return_value = []
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides = {
+            get_db: lambda: MagicMock(),
+            get_current_user: lambda: CurrentUser(user_id="test-user", role="member", display_name="Test", auth_method="test"),
+        }
+
+        client = TestClient(app)
+        resp = client.post(
+            "/library/files/upload",
+            files=[("files", ("dup.pdf", b"same", "application/pdf"))],
+            data={"upload_origin": "chat"},
+        )
+
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()["data"]
+        self.assertEqual(body["summary"]["deduped"], 0)
+        self.assertEqual(body["summary"]["skipped_duplicate"], 1)
+        self.assertEqual(body["skipped"][0]["existing_file_id"], "f-existing")
+        self.mock_pending.assert_not_called()
+        self.assertFalse(self.mock_save.call_args.kwargs.get("dedup_as_success"))
+
     def test_system_kb_dedup_returns_success_contract(self):
         from app.services.upload_service import UploadBatchResult
         from fastapi.testclient import TestClient
@@ -984,6 +1016,445 @@ class TestLibraryUploadEndpoint(unittest.TestCase):
         self.mock_pending.assert_not_called()
         self.assertTrue(self.mock_save.call_args.kwargs["dedup_as_success"])
         self.assertEqual(self.mock_save.call_args.kwargs["source_channel"], "system_kb_upload")
+
+    def test_kb_origin_forces_admin_system_scope_and_old_kb_flags(self):
+        from fastapi.testclient import TestClient
+        from app.api.v1.library import router
+        from fastapi import FastAPI
+        from app.api.deps import get_db, get_current_user
+        from app.schemas.auth import CurrentUser
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides = {
+            get_db: lambda: MagicMock(),
+            get_current_user: lambda: CurrentUser(user_id="admin-1", role="admin", display_name="Admin", auth_method="test"),
+        }
+
+        client = TestClient(app)
+        resp = client.post(
+            "/library/files/upload",
+            files=[("files", ("guideline.bin", b"content", "application/octet-stream"))],
+            data={
+                "upload_origin": "kb",
+                "version_label": "2026",
+                "effective_date": "2026-05-22",
+            },
+        )
+
+        self.assertEqual(resp.status_code, 201)
+        save_kwargs = self.mock_save.call_args.kwargs
+        self.assertEqual(save_kwargs["source_channel"], "kb_upload")
+        self.assertEqual(save_kwargs["visibility_scope"], "system")
+        self.assertEqual(save_kwargs["owner_user_id"], "system")
+        self.assertFalse(save_kwargs["skip_dedup"])
+        self.assertFalse(save_kwargs["dedup_as_success"])
+        self.assertFalse(save_kwargs["check_extension"])
+
+        pending_kwargs = self.mock_pending.call_args.kwargs
+        self.assertEqual(pending_kwargs["doc_type"], "guideline")
+        self.assertEqual(pending_kwargs["kb_tier"], "system")
+        self.assertEqual(pending_kwargs["version_label"], "2026")
+        self.assertEqual(pending_kwargs["effective_date"], "2026-05-22")
+
+    def test_kb_origin_rejects_member_before_saving(self):
+        from fastapi.testclient import TestClient
+        from app.api.v1.library import router
+        from fastapi import FastAPI
+        from app.api.deps import get_db, get_current_user
+        from app.schemas.auth import CurrentUser
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides = {
+            get_db: lambda: MagicMock(),
+            get_current_user: lambda: CurrentUser(user_id="test-user", role="member", display_name="Test", auth_method="test"),
+        }
+
+        client = TestClient(app)
+        resp = client.post(
+            "/library/files/upload",
+            files=[("files", ("guideline.pdf", b"content", "application/pdf"))],
+            data={"upload_origin": "kb"},
+        )
+
+        self.assertEqual(resp.status_code, 403)
+        self.assertEqual(resp.json()["detail"], "ADMIN_REQUIRED_FOR_KB_UPLOAD")
+        self.mock_save.assert_not_called()
+
+    def test_kb_origin_rejects_nl_authoring_source_types_as_doc_type(self):
+        from fastapi.testclient import TestClient
+        from app.api.v1.library import router
+        from fastapi import FastAPI
+        from app.api.deps import get_db, get_current_user
+        from app.schemas.auth import CurrentUser
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides = {
+            get_db: lambda: MagicMock(),
+            get_current_user: lambda: CurrentUser(user_id="admin-1", role="admin", display_name="Admin", auth_method="test"),
+        }
+
+        client = TestClient(app)
+        resp = client.post(
+            "/library/files/upload",
+            files=[("files", ("protocol.pdf", b"content", "application/pdf"))],
+            data={"upload_origin": "kb", "doc_type": "hospital_protocol"},
+        )
+
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(resp.json()["detail"], "invalid doc_type")
+        self.mock_save.assert_not_called()
+
+    def test_kb_origin_rejects_invalid_effective_date_before_saving(self):
+        from fastapi.testclient import TestClient
+        from app.api.v1.library import router
+        from fastapi import FastAPI
+        from app.api.deps import get_db, get_current_user
+        from app.schemas.auth import CurrentUser
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides = {
+            get_db: lambda: MagicMock(),
+            get_current_user: lambda: CurrentUser(user_id="admin-1", role="admin", display_name="Admin", auth_method="test"),
+        }
+
+        client = TestClient(app)
+        resp = client.post(
+            "/library/files/upload",
+            files=[("files", ("guideline.pdf", b"content", "application/pdf"))],
+            data={"upload_origin": "kb", "effective_date": "not-a-date"},
+        )
+
+        self.assertEqual(resp.status_code, 422)
+        self.mock_save.assert_not_called()
+
+    def test_kb_origin_rejects_system_kb_category_mix(self):
+        from fastapi.testclient import TestClient
+        from app.api.v1.library import router
+        from fastapi import FastAPI
+        from app.api.deps import get_db, get_current_user
+        from app.schemas.auth import CurrentUser
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides = {
+            get_db: lambda: MagicMock(),
+            get_current_user: lambda: CurrentUser(user_id="admin-1", role="admin", display_name="Admin", auth_method="test"),
+        }
+
+        client = TestClient(app)
+        resp = client.post(
+            "/library/files/upload",
+            files=[("files", ("guideline.pdf", b"content", "application/pdf"))],
+            data={"upload_origin": "kb", "library_category": "system_knowledge_base"},
+        )
+
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(resp.json()["detail"], "KB_UPLOAD_CATEGORY_CONFLICT")
+        self.mock_save.assert_not_called()
+
+    def test_kb_origin_rejects_folder_id(self):
+        from fastapi.testclient import TestClient
+        from app.api.v1.library import router
+        from fastapi import FastAPI
+        from app.api.deps import get_db, get_current_user
+        from app.schemas.auth import CurrentUser
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides = {
+            get_db: lambda: MagicMock(),
+            get_current_user: lambda: CurrentUser(user_id="admin-1", role="admin", display_name="Admin", auth_method="test"),
+        }
+
+        client = TestClient(app)
+        resp = client.post(
+            "/library/files/upload",
+            files=[("files", ("guideline.pdf", b"content", "application/pdf"))],
+            data={"upload_origin": "kb", "folder_id": "user-folder"},
+        )
+
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(resp.json()["detail"], "KB_UPLOAD_FOLDER_NOT_SUPPORTED")
+        self.mock_save.assert_not_called()
+
+    def test_kb_origin_rejects_user_visibility_scope(self):
+        from fastapi.testclient import TestClient
+        from app.api.v1.library import router
+        from fastapi import FastAPI
+        from app.api.deps import get_db, get_current_user
+        from app.schemas.auth import CurrentUser
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides = {
+            get_db: lambda: MagicMock(),
+            get_current_user: lambda: CurrentUser(user_id="admin-1", role="admin", display_name="Admin", auth_method="test"),
+        }
+
+        client = TestClient(app)
+        resp = client.post(
+            "/library/files/upload",
+            files=[("files", ("guideline.pdf", b"content", "application/pdf"))],
+            data={"upload_origin": "kb", "visibility_scope": "user"},
+        )
+
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(resp.json()["detail"], "KB_UPLOAD_VISIBILITY_SCOPE_MUST_BE_SYSTEM")
+        self.mock_save.assert_not_called()
+
+    def test_kb_origin_rejects_relative_paths(self):
+        from fastapi.testclient import TestClient
+        from app.api.v1.library import router
+        from fastapi import FastAPI
+        from app.api.deps import get_db, get_current_user
+        from app.schemas.auth import CurrentUser
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides = {
+            get_db: lambda: MagicMock(),
+            get_current_user: lambda: CurrentUser(user_id="admin-1", role="admin", display_name="Admin", auth_method="test"),
+        }
+
+        client = TestClient(app)
+        resp = client.post(
+            "/library/files/upload",
+            files=[("files", ("guideline.pdf", b"content", "application/pdf"))],
+            data={"upload_origin": "kb", "relative_paths[]": "nested/guideline.pdf"},
+        )
+
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(resp.json()["detail"], "KB_UPLOAD_RELATIVE_PATHS_NOT_SUPPORTED")
+        self.mock_save.assert_not_called()
+
+    def test_kb_origin_returns_207_for_partial_enqueue_failure(self):
+        from app.services.kb_service import IngestEnqueueError
+        from fastapi.testclient import TestClient
+        from app.api.v1.library import router
+        from fastapi import FastAPI
+        from app.api.deps import get_db, get_current_user
+        from app.schemas.auth import CurrentUser
+
+        self.mock_save.return_value = _mock_batch_result([
+            {
+                "file_id": "f-kb-1",
+                "original_name": "a.pdf",
+                "stored_path": "/tmp/uploads/f-kb-1.pdf",
+                "visibility_scope": "system",
+                "owner_user_id": "system",
+                "source_channel": "kb_upload",
+            },
+            {
+                "file_id": "f-kb-2",
+                "original_name": "b.pdf",
+                "stored_path": "/tmp/uploads/f-kb-2.pdf",
+                "visibility_scope": "system",
+                "owner_user_id": "system",
+                "source_channel": "kb_upload",
+            },
+        ])
+        self.mock_pending.side_effect = [
+            {"doc_id": "d-kb-1", "doc_type": "guideline", "parse_status": "pending", "index_status": "pending", "is_searchable": False},
+            {"doc_id": "d-kb-2", "doc_type": "guideline", "parse_status": "pending", "index_status": "pending", "is_searchable": False},
+        ]
+        self.mock_ingest.side_effect = [IngestEnqueueError("d-kb-1", "redis down"), "queued"]
+        self.mock_response.return_value = [
+            {
+                "file_id": "f-kb-1",
+                "original_name": "a.pdf",
+                "visibility_scope": "system",
+                "folder_id": None,
+                "source_channel": "kb_upload",
+                "doc_id": "d-kb-1",
+                "doc_type": "guideline",
+                "parse_status": "pending",
+                "index_status": "pending",
+                "is_searchable": False,
+            },
+            {
+                "file_id": "f-kb-2",
+                "original_name": "b.pdf",
+                "visibility_scope": "system",
+                "folder_id": None,
+                "source_channel": "kb_upload",
+                "doc_id": "d-kb-2",
+                "doc_type": "guideline",
+                "parse_status": "pending",
+                "index_status": "pending",
+                "is_searchable": False,
+            },
+        ]
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides = {
+            get_db: lambda: MagicMock(),
+            get_current_user: lambda: CurrentUser(user_id="admin-1", role="admin", display_name="Admin", auth_method="test"),
+        }
+
+        client = TestClient(app)
+        resp = client.post(
+            "/library/files/upload",
+            files=[
+                ("files", ("a.pdf", b"a", "application/pdf")),
+                ("files", ("b.pdf", b"b", "application/pdf")),
+            ],
+            data={"upload_origin": "kb"},
+        )
+
+        self.assertEqual(resp.status_code, 207)
+        body = resp.json()["data"]
+        self.assertTrue(body["partial_success"])
+        self.assertEqual([file["file_id"] for file in body["files"]], ["f-kb-2"])
+        self.assertEqual(body["failed"][0]["reason"], "queue_unavailable")
+        self.assertEqual(body["failed"][0]["doc_id"], "d-kb-1")
+        self.assertEqual(body["failed"][0]["file_name"], "a.pdf")
+        self.assertEqual(body["failed"][0]["error"], "任务队列不可用")
+
+    def test_kb_origin_full_enqueue_failure_returns_503(self):
+        from app.services.kb_service import IngestEnqueueError
+        from fastapi.testclient import TestClient
+        from app.api.v1.library import router
+        from fastapi import FastAPI
+        from app.api.deps import get_db, get_current_user
+        from app.schemas.auth import CurrentUser
+
+        self.mock_save.return_value = _mock_batch_result([
+            {
+                "file_id": "f-kb-1",
+                "original_name": "a.pdf",
+                "stored_path": "/tmp/uploads/f-kb-1.pdf",
+                "visibility_scope": "system",
+                "owner_user_id": "system",
+                "source_channel": "kb_upload",
+            },
+        ])
+        self.mock_pending.return_value = {
+            "doc_id": "d-kb-1",
+            "doc_type": "guideline",
+            "parse_status": "pending",
+            "index_status": "pending",
+            "is_searchable": False,
+        }
+        self.mock_ingest.side_effect = IngestEnqueueError("d-kb-1", "redis down")
+        self.mock_response.return_value = [
+            {
+                "file_id": "f-kb-1",
+                "original_name": "a.pdf",
+                "visibility_scope": "system",
+                "folder_id": None,
+                "source_channel": "kb_upload",
+                "doc_id": "d-kb-1",
+                "doc_type": "guideline",
+                "parse_status": "pending",
+                "index_status": "pending",
+                "is_searchable": False,
+            },
+        ]
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides = {
+            get_db: lambda: MagicMock(),
+            get_current_user: lambda: CurrentUser(user_id="admin-1", role="admin", display_name="Admin", auth_method="test"),
+        }
+
+        client = TestClient(app)
+        resp = client.post(
+            "/library/files/upload",
+            files=[("files", ("a.pdf", b"a", "application/pdf"))],
+            data={"upload_origin": "kb"},
+        )
+
+        self.assertEqual(resp.status_code, 503)
+        body = resp.json()
+        self.assertFalse(body["success"])
+        self.assertEqual(body["error"]["code"], "queue_unavailable")
+        self.assertEqual(body["data"]["failed"][0]["doc_id"], "d-kb-1")
+        self.assertEqual(body["data"]["failed"][0]["file_name"], "a.pdf")
+        self.assertEqual(body["data"]["failed"][0]["error"], "任务队列不可用")
+
+    def test_case_origin_returns_flat_file_ids_and_preserves_input_order(self):
+        from fastapi.testclient import TestClient
+        from app.api.v1.library import router
+        from fastapi import FastAPI
+        from app.api.deps import get_db, get_current_user
+        from app.schemas.auth import CurrentUser
+
+        self.mock_save.side_effect = [
+            _mock_batch_result([{"file_id": "f-new-1", "original_name": "a.pdf", "source_channel": "legacy"}]),
+            _mock_skipped_duplicate("f-existing-2", "b.pdf"),
+            _mock_batch_result([{"file_id": "f-new-3", "original_name": "c.pdf", "source_channel": "legacy"}]),
+            _mock_skipped_duplicate("f-existing-4", "d.pdf"),
+            _mock_batch_result([{"file_id": "f-new-5", "original_name": "e.pdf", "source_channel": "legacy"}]),
+        ]
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides = {
+            get_db: lambda: MagicMock(),
+            get_current_user: lambda: CurrentUser(user_id="test-user", role="member", display_name="Test", auth_method="test"),
+        }
+
+        client = TestClient(app)
+        resp = client.post(
+            "/library/files/upload",
+            files=[
+                ("files", ("a.pdf", b"a", "application/pdf")),
+                ("files", ("b.pdf", b"b", "application/pdf")),
+                ("files", ("c.pdf", b"c", "application/pdf")),
+                ("files", ("d.pdf", b"d", "application/pdf")),
+                ("files", ("e.pdf", b"e", "application/pdf")),
+            ],
+            data={"upload_origin": "case"},
+        )
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(
+            resp.json()["data"]["file_ids"],
+            ["f-new-1", "f-existing-2", "f-new-3", "f-existing-4", "f-new-5"],
+        )
+        self.assertEqual(self.mock_save.call_count, 5)
+        for call in self.mock_save.call_args_list:
+            self.assertEqual(call.kwargs["source_channel"], "legacy")
+            self.assertTrue(call.kwargs["skip_dedup"])
+            self.assertNotIn("dedup_as_success", call.kwargs)
+            self.assertNotIn("check_extension", call.kwargs)
+        self.mock_pending.assert_not_called()
+        self.mock_ingest.assert_not_called()
+        self.mock_extract.assert_not_called()
+
+    def test_sandbox_origin_matches_legacy_file_upload_contract(self):
+        from fastapi.testclient import TestClient
+        from app.api.v1.library import router
+        from fastapi import FastAPI
+        from app.api.deps import get_db, get_current_user
+        from app.schemas.auth import CurrentUser
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides = {
+            get_db: lambda: MagicMock(),
+            get_current_user: lambda: CurrentUser(user_id="test-user", role="member", display_name="Test", auth_method="test"),
+        }
+
+        client = TestClient(app)
+        resp = client.post(
+            "/library/files/upload",
+            files=[("files", ("sandbox.exe", b"content", "application/octet-stream"))],
+            data={"upload_origin": "sandbox"},
+        )
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["data"]["file_ids"], ["f-new"])
+        self.assertEqual(self.mock_save.call_args.kwargs["source_channel"], "legacy")
+        self.assertTrue(self.mock_save.call_args.kwargs["skip_dedup"])
+        self.mock_pending.assert_not_called()
+        self.mock_extract.assert_not_called()
 
     def test_system_kb_relative_path_dedup_kept_in_success_contract(self):
         from app.services.upload_service import UploadBatchResult

@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional
 
-from fastapi import UploadFile
+from fastapi import HTTPException, UploadFile
 
 from app.core.config import get_settings
 from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
@@ -55,6 +55,26 @@ class UploadBatchResult:
     deduped: list[dict[str, Any]] = field(default_factory=list)
     skipped: list[dict[str, Any]] = field(default_factory=list)
     failed: list[dict[str, Any]] = field(default_factory=list)
+
+
+def resolve_uploaded_file_id(result: UploadBatchResult) -> str:
+    """Extract a file_id from one-file upload result, reusing dedup hits."""
+    if result.uploaded:
+        return str(result.uploaded[0]["file_id"])
+
+    for skipped in result.skipped:
+        if skipped.get("reason") == "skipped_duplicate" and skipped.get("existing_file_id"):
+            return str(skipped["existing_file_id"])
+
+    if result.skipped:
+        reason = str(result.skipped[0].get("reason") or "upload_skipped")
+        raise HTTPException(status_code=400, detail=reason)
+
+    if result.failed:
+        reason = str(result.failed[0].get("reason") or "upload_failed")
+        raise HTTPException(status_code=500, detail=reason)
+
+    raise HTTPException(status_code=500, detail="upload_failed")
 
 
 def save_uploaded_files(
@@ -462,6 +482,8 @@ def create_pending_kb_document(
     *,
     file_record: dict[str, Any],
     doc_type: str = "other",
+    version_label: str | None = None,
+    effective_date: str | None = None,
     parse_strategy_override: str | None = None,
     kb_tier: str | None = None,
     department_id: str | None = None,
@@ -498,18 +520,20 @@ def create_pending_kb_document(
         conn,
         """
         INSERT INTO kb_documents(
-          doc_id, doc_title, doc_type, source_file_id,
+          doc_id, doc_title, doc_type, version_label, effective_date, source_file_id,
           upload_status, parse_status, index_status,
           total_pages, ocr_pages, parse_failed_pages, quality_score, created_at,
           visibility_scope, owner_user_id, source_channel, is_searchable,
           parse_strategy, status_updated_at,
           kb_tier, department_id
-        ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,NOW(),%s,%s)
+        ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,NOW(),%s,%s)
         """,
         (
             doc_id,
             file_record["original_name"],
             doc_type,
+            version_label,
+            effective_date,
             file_id,
             "uploaded",
             "pending",

@@ -44,7 +44,7 @@ import {
   reindexKbDocument,
   reparseKbDocument,
   updatePdfParseEngine,
-  uploadKbDocuments,
+  uploadKbLibraryDocuments,
 } from "@/lib/api";
 import { Header } from "@/components/layout/header";
 import { KbPreviewDrawer } from "@/components/kb/KbPreviewDrawer";
@@ -196,7 +196,7 @@ export default function KbPage(): JSX.Element {
     }
     setUploading(true);
     try {
-      const result = await uploadKbDocuments({
+      const result = await uploadKbLibraryDocuments({
         files: selectedFiles,
         doc_type: uploadDocType,
         version_label: uploadVersionLabel.trim() || undefined,

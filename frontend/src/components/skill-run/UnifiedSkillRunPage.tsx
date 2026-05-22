@@ -21,7 +21,7 @@ import {
   listSkillDataTables,
   listSkills,
   listRuleCollections,
-  uploadFiles,
+  uploadCaseFiles,
 } from "@/lib/api";
 import type { FieldSchema } from "@/components/skill-editor/types";
 import {
@@ -832,7 +832,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
     }
 
     validateFilesForLaunchContract(selectedFiles);
-    const uploadedFileIds = selectedFiles.length > 0 ? await uploadFiles(selectedFiles) : [];
+    const uploadedFileIds = selectedFiles.length > 0 ? await uploadCaseFiles(selectedFiles) : [];
 
     return {
       skill_id: skillId,
@@ -881,7 +881,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
     }
 
     const uploadedFileIds = !supportsInlineCaseInput && !hasExistingCase && selectedFiles.length > 0
-      ? await uploadFiles(selectedFiles)
+      ? await uploadCaseFiles(selectedFiles)
       : [];
 
     return {

@@ -18,7 +18,7 @@ import { Input } from "@/components/ui/input";
 import {
   listKbDocuments,
   type KbDocument,
-  uploadKbDocuments,
+  uploadKbLibraryDocuments,
 } from "@/lib/api";
 import type { SkillNormalizerSourceSpec, SkillNormalizerSourceType } from "../types";
 
@@ -53,6 +53,26 @@ const SOURCE_OPTIONS: Array<{
 
 function sourceTypeLabel(value: SkillNormalizerSourceType): string {
   return SOURCE_OPTIONS.find((item) => item.type === value)?.title ?? value;
+}
+
+function sourceTypeMatchesKbDocType(docType: string | null | undefined, sourceType: SkillNormalizerSourceType): boolean {
+  if (sourceType === "guideline_doc") {
+    return docType === "guideline_doc" || docType === "guideline";
+  }
+  if (sourceType === "hospital_protocol") {
+    return docType === "hospital_protocol" || docType === "policy";
+  }
+  return docType === sourceType;
+}
+
+function kbDocTypeSourceLabel(docType: string | null | undefined): string {
+  if (docType === "guideline") {
+    return sourceTypeLabel("guideline_doc");
+  }
+  if (docType === "policy") {
+    return sourceTypeLabel("hospital_protocol");
+  }
+  return sourceTypeLabel(docType as SkillNormalizerSourceType);
 }
 
 function docReadinessBadge(doc: KbDocument): { variant: "success" | "warning" | "outline"; label: string } {
@@ -99,7 +119,7 @@ export default function SourceBinder({
   }, []);
 
   const filteredDocs = docs
-    .filter((doc) => doc.doc_type === value.type)
+    .filter((doc) => sourceTypeMatchesKbDocType(doc.doc_type, value.type))
     .filter((doc) => {
       const keyword = searchText.trim().toLowerCase();
       return !keyword || doc.doc_title.toLowerCase().includes(keyword);
@@ -141,7 +161,7 @@ export default function SourceBinder({
 
     setUploading(true);
     try {
-      const result = await uploadKbDocuments({
+      const result = await uploadKbLibraryDocuments({
         files,
         doc_type: value.type,
       });
@@ -312,7 +332,7 @@ export default function SourceBinder({
                           <Badge variant={badge.variant}>{badge.label}</Badge>
                         </div>
                         <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
-                          <span className="rounded-full bg-secondary px-2 py-1">来源类型：{sourceTypeLabel(doc.doc_type as SkillNormalizerSourceType)}</span>
+                          <span className="rounded-full bg-secondary px-2 py-1">来源类型：{kbDocTypeSourceLabel(doc.doc_type)}</span>
                           <span className="rounded-full bg-secondary px-2 py-1">索引状态：{doc.index_status}</span>
                         </div>
                         {!ready ? (

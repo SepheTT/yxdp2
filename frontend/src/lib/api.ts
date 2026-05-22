@@ -1890,13 +1890,28 @@ async function requestFormData<T>(path: string, formData: FormData, extraHeaders
   return payload as T;
 }
 
-export async function uploadFiles(files: File[]): Promise<string[]> {
+export async function uploadCaseFiles(files: File[]): Promise<string[]> {
   const formData = new FormData();
   for (const file of files) {
     formData.append("files", file);
   }
-  const data = await requestFormData<{ file_ids: string[] }>("/files", formData, userHeaders());
+  formData.append("upload_origin", "case");
+  const data = await requestFormData<{ file_ids: string[] }>("/library/files/upload", formData, userHeaders());
   return data.file_ids;
+}
+
+export async function uploadSandboxFiles(files: File[]): Promise<string[]> {
+  const formData = new FormData();
+  for (const file of files) {
+    formData.append("files", file);
+  }
+  formData.append("upload_origin", "sandbox");
+  const data = await requestFormData<{ file_ids: string[] }>("/library/files/upload", formData, userHeaders());
+  return data.file_ids;
+}
+
+export async function uploadFiles(files: File[]): Promise<string[]> {
+  return uploadCaseFiles(files);
 }
 
 // ── Unified Library Upload ──
@@ -1945,6 +1960,7 @@ export type LibraryUploadResponse = {
   files: LibraryFileUploadResult[];
   skipped: UploadSkippedItem[];
   failed: UploadFailedItem[];
+  partial_success?: boolean;
 };
 
 /** Combined headers for library API calls. */
@@ -1960,6 +1976,10 @@ export async function uploadLibraryFiles(payload: {
   doc_type?: string;
   skip_dedup?: boolean;
   upload_origin?: string;
+  version_label?: string;
+  effective_date?: string;
+  kb_tier?: string;
+  department_id?: string;
   relative_paths?: string[];
 }): Promise<LibraryUploadResponse> {
   const formData = new FormData();
@@ -1983,6 +2003,18 @@ export async function uploadLibraryFiles(payload: {
   }
   if (payload.upload_origin) {
     formData.append("upload_origin", payload.upload_origin);
+  }
+  if (payload.version_label) {
+    formData.append("version_label", payload.version_label);
+  }
+  if (payload.effective_date) {
+    formData.append("effective_date", payload.effective_date);
+  }
+  if (payload.kb_tier) {
+    formData.append("kb_tier", payload.kb_tier);
+  }
+  if (payload.department_id) {
+    formData.append("department_id", payload.department_id);
   }
   if (payload.relative_paths) {
     for (const rp of payload.relative_paths) {
@@ -3567,7 +3599,7 @@ export async function uploadKbDocuments(payload: {
   effective_date?: string;
   kb_tier?: string;
   department_id?: string;
-}): Promise<{ doc_ids: string[] }> {
+}): Promise<{ doc_ids: string[]; index_statuses?: string[]; failed?: UploadFailedItem[]; skipped?: UploadSkippedItem[]; partial_success?: boolean }> {
   const formData = new FormData();
   for (const file of payload.files) {
     formData.append("files", file);
@@ -3585,7 +3617,47 @@ export async function uploadKbDocuments(payload: {
   if (payload.department_id) {
     formData.append("department_id", payload.department_id);
   }
-  return requestFormData<{ doc_ids: string[] }>("/kb/documents", formData);
+  return requestFormData<{ doc_ids: string[]; index_statuses?: string[]; failed?: UploadFailedItem[]; skipped?: UploadSkippedItem[]; partial_success?: boolean }>("/kb/documents", formData);
+}
+
+function normalizeKbUploadDocType(docType: string): string {
+  if (docType === "guideline_doc") {
+    return "guideline";
+  }
+  if (docType === "hospital_protocol") {
+    return "policy";
+  }
+  return docType;
+}
+
+export async function uploadKbLibraryDocuments(payload: {
+  files: File[];
+  doc_type: string;
+  version_label?: string;
+  effective_date?: string;
+  kb_tier?: string;
+  department_id?: string;
+}): Promise<{ doc_ids: string[]; index_statuses: string[]; failed: UploadFailedItem[]; skipped: UploadSkippedItem[]; partial_success: boolean }> {
+  const resp = await uploadLibraryFiles({
+    files: payload.files,
+    upload_origin: "kb",
+    doc_type: normalizeKbUploadDocType(payload.doc_type),
+    ...(payload.version_label && { version_label: payload.version_label }),
+    ...(payload.effective_date && { effective_date: payload.effective_date }),
+    ...(payload.kb_tier && { kb_tier: payload.kb_tier }),
+    ...(payload.department_id && { department_id: payload.department_id }),
+  });
+  const doc_ids = resp.files.map((file) => file.doc_id).filter((id): id is string => Boolean(id));
+  const index_statuses = resp.files
+    .map((file) => file.index_status)
+    .filter((status): status is string => Boolean(status));
+  return {
+    doc_ids,
+    index_statuses,
+    failed: resp.failed,
+    skipped: resp.skipped,
+    partial_success: Boolean(resp.partial_success || (resp.failed.length > 0 && doc_ids.length > 0)),
+  };
 }
 
 export async function listKbDocuments(): Promise<KbDocument[]> {

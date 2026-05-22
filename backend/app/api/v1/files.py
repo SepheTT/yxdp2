@@ -19,30 +19,9 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from app.api.deps import get_db, get_user_id, require_role
 from app.schemas.auth import CurrentUser
 from app.schemas.common import ok
-from app.services.upload_service import save_uploaded_files
+from app.services.upload_service import resolve_uploaded_file_id, save_uploaded_files
 
 router = APIRouter(prefix="/files", tags=["files"])
-
-
-def _resolve_uploaded_file_id(result) -> str:
-    """Extract a file_id from one-file upload result, reusing dedup hits."""
-    if result.uploaded:
-        return str(result.uploaded[0]["file_id"])
-
-    for skipped in result.skipped:
-        if skipped.get("reason") == "skipped_duplicate" and skipped.get("existing_file_id"):
-            return str(skipped["existing_file_id"])
-
-    if result.skipped:
-        reason = str(result.skipped[0].get("reason") or "upload_skipped")
-        raise HTTPException(status_code=400, detail=reason)
-
-    if result.failed:
-        reason = str(result.failed[0].get("reason") or "upload_failed")
-        raise HTTPException(status_code=500, detail=reason)
-
-    raise HTTPException(status_code=500, detail="upload_failed")
-
 
 @router.post("")
 def upload_files(
@@ -69,6 +48,6 @@ def upload_files(
             if msg.startswith(("EMPTY_FILE:", "FILE_TOO_LARGE:")):
                 raise HTTPException(status_code=400, detail=msg) from exc
             raise
-        file_ids.append(_resolve_uploaded_file_id(result))
+        file_ids.append(resolve_uploaded_file_id(result))
 
     return ok({"file_ids": file_ids})

@@ -22,7 +22,7 @@ import {
 import {
   createSandboxRun,
   getLatestSandboxRun,
-  uploadFiles,
+  uploadSandboxFiles,
 } from "@/lib/api";
 import type { LatestSandboxRun, SandboxRunResult } from "@/lib/api";
 
@@ -77,7 +77,7 @@ export function SandboxGatePanel({
       if (!file) return;
       setUploading(true);
       try {
-        const [fileId] = await uploadFiles([file]);
+        const [fileId] = await uploadSandboxFiles([file]);
         setUploading(false);
         setRunning(true);
         setRunResult(null);

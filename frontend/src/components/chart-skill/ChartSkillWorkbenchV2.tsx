@@ -14,7 +14,7 @@ import {
   chartStudioImportConfirm,
   listSkillPackageFiles,
   readSkillPackageFile,
-  uploadFiles,
+  uploadSandboxFiles,
   getPublishGateReadinessFromError,
   type ChartAuthoringResponse,
   type ChartTableBatchDryRunReport,
@@ -208,7 +208,7 @@ function PackageBackedTableBatchPanel({
     }
     setRunning(true);
     try {
-      const [fileId] = await uploadFiles([selectedFile]);
+      const [fileId] = await uploadSandboxFiles([selectedFile]);
       if (!fileId) throw new Error("测试文件上传失败");
       const result = await chartStudioRunTableBatchDryRun(authoring.skill_id, { file_id: fileId });
       toast.success("表格批量试跑通过");
