@@ -190,7 +190,24 @@ PY
     [[ -n "${MCP_HMAC_SECRET:-}" ]] || die "启用 Skill Studio 或 MCP 时，MCP_HMAC_SECRET 不能为空"
   fi
 
+  validate_ocr_adapter_env
   validate_reranker_env
+}
+
+validate_ocr_adapter_env() {
+  [[ -n "${ADAPTER_INTERNAL_TOKEN:-}" ]] || die "ADAPTER_INTERNAL_TOKEN 不能为空（backend/worker 调用 OCR Adapter 的内部令牌）"
+
+  case "${OCR_BACKEND:-zhipu_cloud}" in
+    zhipu_cloud)
+      [[ -n "${ZHIPU_API_KEY:-}" ]] || die "OCR_BACKEND=zhipu_cloud 时 ZHIPU_API_KEY 不能为空"
+      ;;
+    glmocr_sdk|vllm)
+      die "OCR_BACKEND=${OCR_BACKEND} 尚未在当前发布切片实现，请保持 OCR_BACKEND=zhipu_cloud"
+      ;;
+    *)
+      die "OCR_BACKEND 取值非法（允许 zhipu_cloud；glmocr_sdk/vllm 待后续切片实现）：${OCR_BACKEND:-}"
+      ;;
+  esac
 }
 
 validate_reranker_env() {
@@ -343,7 +360,7 @@ runtime_services() {
 }
 
 application_layer_services() {
-  local services=(backend frontend worker kb-worker external-worker nginx)
+  local services=(ocr-adapter backend frontend worker kb-worker external-worker nginx)
   if env_true "${FEATURE_SCHEDULER:-false}"; then
     services+=(scheduler scheduled-worker)
   fi
@@ -357,7 +374,7 @@ application_layer_services() {
 }
 
 expected_services() {
-  local services=(postgres redis qdrant backend frontend worker kb-worker external-worker nginx)
+  local services=(postgres redis qdrant ocr-adapter backend frontend worker kb-worker external-worker nginx)
   if env_true "${FEATURE_SCHEDULER:-false}"; then
     services+=(scheduler scheduled-worker)
   fi
@@ -377,6 +394,7 @@ image_ref_for_service() {
     postgres) printf 'postgres:16-alpine\n' ;;
     redis) printf 'redis:7-alpine\n' ;;
     qdrant) printf 'qdrant/qdrant:v1.11.0\n' ;;
+    ocr-adapter) printf 'medai-ocr-adapter:%s\n' "$tag" ;;
     backend) printf 'medai-backend:%s\n' "$tag" ;;
     frontend) printf 'medai-frontend:%s\n' "$tag" ;;
     worker) printf 'medai-worker:%s\n' "$tag" ;;
@@ -474,7 +492,7 @@ assert_service_ready() {
   state="$(service_state "$service")"
   log "服务 $service => $state"
   case "$service" in
-    postgres|redis|qdrant|backend|hmac-proxy)
+    postgres|redis|qdrant|ocr-adapter|backend|hmac-proxy)
       [[ "$state" == "healthy" ]] || die "服务 $service 未就绪，期望 healthy，实际为 $state"
       ;;
     frontend|worker|kb-worker|external-worker|scheduler|scheduled-worker|sandbox-build-worker|nanobot|nginx)
@@ -519,6 +537,11 @@ check_reranker_ready() {
   compose exec -T worker python -m app.cli.reranker_check --load-model
 }
 
+check_ocr_adapter_ready() {
+  log "执行自动验收: OCR Adapter /ready"
+  compose exec -T ocr-adapter python -c "import json,urllib.request; d=json.load(urllib.request.urlopen('http://127.0.0.1:8090/ready', timeout=2)); assert d.get('status') == 'ready', d"
+}
+
 stop_optional_services_if_disabled() {
   local service
   for service in scheduler scheduled-worker hmac-proxy nanobot sandbox-build-worker; do
@@ -549,6 +572,11 @@ start_stack() {
   wait_for_service_state postgres 180
   wait_for_service_state redis 180
   wait_for_service_state qdrant 180
+
+  log "启动 OCR Adapter"
+  compose up -d ocr-adapter
+  wait_for_service_state ocr-adapter 180
+  check_ocr_adapter_ready
 
   log "启动 backend"
   compose up -d backend
@@ -581,6 +609,8 @@ run_acceptance_gates() {
 
   log "执行自动验收: 服务状态"
   verify_expected_services_ready
+
+  check_ocr_adapter_ready
 
   log "执行自动验收: /health"
   curl -fsS "$base_url/health" >/dev/null
@@ -771,7 +801,7 @@ PY
 print_container_states() {
   local service container_id status
   printf 'containers:\n'
-  for service in postgres redis qdrant backend frontend worker kb-worker external-worker scheduler scheduled-worker sandbox-build-worker hmac-proxy nanobot nginx; do
+  for service in postgres redis qdrant ocr-adapter backend frontend worker kb-worker external-worker scheduler scheduled-worker sandbox-build-worker hmac-proxy nanobot nginx; do
     container_id="$(compose ps -q "$service" 2>/dev/null || true)"
     if [[ -z "$container_id" ]]; then
       printf '  %-24s %s\n' "$service" "not_created"

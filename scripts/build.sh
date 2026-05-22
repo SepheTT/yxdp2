@@ -143,7 +143,7 @@ build_images() {
     reranker_build_args+=(--build-arg "HF_ENDPOINT=$HF_ENDPOINT")
   fi
 
-  # --- 5 个独立镜像 ---
+  # --- 6 个独立镜像 ---
   log "构建 medai-backend:$tag ..."
   docker build "${reranker_build_args[@]}" -t "medai-backend:$tag" -f "$ROOT_DIR/backend/Dockerfile" "$ROOT_DIR/backend"
 
@@ -169,6 +169,13 @@ build_images() {
     die "infra/nanobot/Dockerfile 不存在；中间机仓库不完整，先 git pull 再重试"
   fi
 
+  if [[ -f "$ROOT_DIR/ocr-adapter/Dockerfile" ]]; then
+    log "构建 medai-ocr-adapter:$tag ..."
+    docker build -t "medai-ocr-adapter:$tag" -f "$ROOT_DIR/ocr-adapter/Dockerfile" "$ROOT_DIR/ocr-adapter"
+  else
+    die "ocr-adapter/Dockerfile 不存在；OCR Adapter 构建上下文不完整，先 git pull 再重试"
+  fi
+
   # --- retag: 同镜像复用的服务别名 ---
   # external-worker 是无 HTTP 入口的常驻 worker（python -m app.external.worker），
   # 与 worker/kb-worker/scheduler 一类，所以从 medai-worker retag。
@@ -183,6 +190,7 @@ build_images() {
   local img
   for img in \
     medai-backend medai-worker medai-frontend \
+    medai-ocr-adapter \
     medai-kb-worker medai-scheduler medai-external-worker medai-scheduled-worker medai-sandbox-build-worker; do
     docker tag "$img:$tag" "$img:latest"
   done
@@ -243,6 +251,7 @@ save_images() {
   local img
   for img in \
     medai-backend medai-worker medai-frontend \
+    medai-ocr-adapter \
     medai-kb-worker medai-scheduler medai-external-worker medai-scheduled-worker medai-sandbox-build-worker \
     medai-hmac-proxy medai-nanobot; do
     docker image inspect "$img:$tag" >/dev/null 2>&1 \
@@ -291,7 +300,7 @@ has_nanobot = sys.argv[7] == "true"
 reranker_model_repo = sys.argv[8]
 reranker_model_path = sys.argv[9]
 
-built = ["medai-backend", "medai-worker", "medai-frontend"]
+built = ["medai-backend", "medai-worker", "medai-frontend", "medai-ocr-adapter"]
 if has_hmac:
     built.append("medai-hmac-proxy")
 if has_nanobot:

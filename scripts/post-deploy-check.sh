@@ -61,7 +61,7 @@ service_enabled() {
 }
 
 expected_services() {
-  local services=(postgres redis qdrant backend frontend worker kb-worker external-worker nginx)
+  local services=(postgres redis qdrant ocr-adapter backend frontend worker kb-worker external-worker nginx)
   if env_true "${FEATURE_SCHEDULER:-false}"; then
     services+=(scheduler scheduled-worker)
   fi
@@ -91,7 +91,7 @@ assert_service_ready() {
   state="$(service_state "$service")"
   log "服务 $service => $state"
   case "$service" in
-    postgres|redis|qdrant|backend|hmac-proxy)
+    postgres|redis|qdrant|ocr-adapter|backend|hmac-proxy)
       [[ "$state" == "healthy" ]] || die "服务 $service 未就绪，期望 healthy，实际为 $state"
       ;;
     frontend|worker|kb-worker|external-worker|scheduler|scheduled-worker|sandbox-build-worker|nanobot|nginx)
@@ -109,6 +109,11 @@ check_services() {
     [[ -n "$service" ]] || continue
     assert_service_ready "$service"
   done < <(expected_services)
+}
+
+check_ocr_adapter_ready() {
+  log "检查 OCR Adapter /ready"
+  compose exec -T ocr-adapter python -c "import json,urllib.request; d=json.load(urllib.request.urlopen('http://127.0.0.1:8090/ready', timeout=2)); assert d.get('status') == 'ready', d"
 }
 
 check_skill_runtime_image() {
@@ -330,6 +335,7 @@ main() {
   local token
   check_skill_runtime_image
   check_services
+  check_ocr_adapter_ready
   check_http_health
   check_features_endpoint
   token="$(admin_login)"

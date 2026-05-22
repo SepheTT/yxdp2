@@ -142,6 +142,24 @@ class AdapterContractTests(unittest.TestCase):
             settings = get_settings()
             with self.assertRaises(Exception):
                 settings.validate()
+            client = self._client()
+            try:
+                resp = client.get("/ready")
+            finally:
+                client.close()
+
+        self.assertEqual(resp.status_code, 503)
+        self.assertEqual(resp.json()["status"], "not_ready")
+        self.assertEqual(resp.json()["backend"], "zhipu_cloud")
+
+    def test_missing_zhipu_key_fails_lifespan_startup(self):
+        from app.config import AdapterConfigError, get_settings
+
+        with patch.dict(os.environ, {"ZHIPU_API_KEY": ""}, clear=False):
+            get_settings.cache_clear()
+            with self.assertRaises(AdapterConfigError):
+                with self._client():
+                    pass
 
 
 if __name__ == "__main__":

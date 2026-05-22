@@ -44,7 +44,7 @@ env_true() {
 }
 
 expected_services() {
-  local services=(postgres redis qdrant backend frontend worker kb-worker external-worker nginx)
+  local services=(postgres redis qdrant ocr-adapter backend frontend worker kb-worker external-worker nginx)
   if env_true "${FEATURE_SCHEDULER:-false}"; then
     services+=(scheduler scheduled-worker)
   fi
@@ -74,7 +74,7 @@ assert_service_ready() {
   state="$(service_state "$service")"
   log "$service => $state"
   case "$service" in
-    postgres|redis|qdrant|backend|hmac-proxy)
+    postgres|redis|qdrant|ocr-adapter|backend|hmac-proxy)
       [[ "$state" == "healthy" ]] || die "$service 未就绪，期望 healthy，实际 $state"
       ;;
     *)
@@ -94,23 +94,26 @@ while IFS= read -r service; do
   assert_service_ready "$service"
 done < <(expected_services)
 
-log "2) 检查 backend /health via nginx"
+log "2) 检查 OCR Adapter /ready"
+compose exec -T ocr-adapter python -c "import json,urllib.request; d=json.load(urllib.request.urlopen('http://127.0.0.1:8090/ready', timeout=2)); assert d.get('status') == 'ready', d" >/dev/null
+
+log "3) 检查 backend /health via nginx"
 check_json_status_ok "$BASE_URL/health"
 
-log "3) 检查 /api/v1/features via nginx"
+log "4) 检查 /api/v1/features via nginx"
 curl -fsS "$BASE_URL/api/v1/features" >/dev/null
 
-log "4) 检查前端首页 via nginx"
+log "5) 检查前端首页 via nginx"
 curl -fsS "$BASE_URL/" >/dev/null
 
-log "5) 检查 skill-runtime 镜像"
+log "6) 检查 skill-runtime 镜像"
 docker image inspect "${SANDBOX_IMAGE:-skill-runtime:latest}" >/dev/null
 
 if env_true "${RERANKER_ENABLED:-true}" && [[ "${EVIDENCE_RERANK_STRATEGY:-hybrid}" != "llm" ]]; then
   if env_true "${EVIDENCE_RERANK_LLM_FALLBACK_ENABLED:-false}"; then
     die "EVIDENCE_RERANK_LLM_FALLBACK_ENABLED=true 会在 BGE 缺失时退回高成本 LLM rerank"
   fi
-  log "6) 检查 worker 内 BGE reranker 可加载"
+  log "7) 检查 worker 内 BGE reranker 可加载"
   compose exec -T worker python -m app.cli.reranker_check --load-model >/dev/null
 fi
 

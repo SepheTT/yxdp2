@@ -25,6 +25,8 @@ PAGE_TEXT_THRESHOLD = 50
 BATCH_MAX_PAGES = 80
 BATCH_MAX_SIZE_MB = 40
 _MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+_TRACE_CONTEXT_MAX_HEADER_BYTES = 4096
+_TRACE_CONTEXT_SENSITIVE_KEY_PARTS = ("token", "key", "password", "secret")
 
 
 def parse_pdf_with_vlm(
@@ -319,14 +321,29 @@ def _parse_pdf_batch_with_vlm(
 def _trace_context_header(trace_context: dict | None) -> str | None:
     if not trace_context:
         return None
-    filtered = {str(k): v for k, v in trace_context.items() if v not in (None, "", [])}
+    filtered: dict[str, object] = {}
+    for raw_key, value in trace_context.items():
+        if value in (None, "", []):
+            continue
+        key = str(raw_key)
+        key_lower = key.lower()
+        if any(part in key_lower for part in _TRACE_CONTEXT_SENSITIVE_KEY_PARTS):
+            continue
+        filtered[key] = value
     if not filtered:
         return None
     try:
-        return json.dumps(filtered, ensure_ascii=False, separators=(",", ":"))
+        payload = json.dumps(filtered, ensure_ascii=False, separators=(",", ":"))
     except (TypeError, ValueError):
         logger.warning("vlm_ocr_parser: dropping non-serializable trace_context")
         return None
+    if len(payload.encode("utf-8")) > _TRACE_CONTEXT_MAX_HEADER_BYTES:
+        logger.warning(
+            "vlm_ocr_parser: dropping oversized trace_context header (%d bytes)",
+            len(payload.encode("utf-8")),
+        )
+        return None
+    return payload
 
 
 def _write_truncated_pdf(doc, num_pages: int) -> Path:
