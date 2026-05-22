@@ -13,6 +13,10 @@ if str(REPO_ROOT) not in sys.path:
 from scripts.measure_pharmacy_l1_v0_proxy import measure_patient_facts_rows, render_markdown  # noqa: E402
 from scripts.medication_order_safety_pilot_run_closure import build_closure_report, render_markdown as render_closure_markdown  # noqa: E402
 from scripts.medication_order_safety_pilot_smoke import run_scenarios  # noqa: E402
+from scripts.medication_order_safety_real_case_closure import (  # noqa: E402
+    build_closure_report_from_state as build_real_case_closure_report,
+    render_markdown as render_real_case_closure_markdown,
+)
 from scripts.medication_order_safety_real_case_readiness import (  # noqa: E402
     ORDER_CP_ID,
     RENAL_CP_ID,
@@ -217,6 +221,59 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
     def test_real_case_readiness_display_path_accepts_tmp_outputs(self) -> None:
         tmp_path = Path("/tmp/medication_order_safety_real_pilot/out.json")
         self.assertEqual(_display_path(tmp_path), str(tmp_path))
+
+    def test_real_case_closure_report_is_sanitized(self) -> None:
+        report = build_real_case_closure_report(
+            {
+                "errors": [{"node": "parse_pdf", "message": "secret-file-name.pdf failed"}],
+                "warnings": [{"node": "parse_pdf", "message": "secret-file-name.pdf warning"}],
+                "parsed_text": "患者姓名：测试患者。给予奥美拉唑 20mg bid 口服。",
+                "parsed_pages": [{"text": "raw page text"}],
+                "chunks": [{"text": "奥美拉唑 20mg bid 口服"}],
+                "llm_events": [{"task": "extract_segment_facts"}],
+                "patient_facts": {
+                    "pharmacy_core": {
+                        "patient_basics": {"age_years": 67, "sex": "male", "weight_kg": None},
+                        "medication_orders": [
+                            {
+                                "raw_name": "奥美拉唑",
+                                "dose_text": "20mg",
+                                "frequency": "bid",
+                                "route": "口服",
+                                "source_refs": [{"quote": "奥美拉唑 20mg bid 口服"}],
+                            }
+                        ],
+                        "key_labs": [],
+                        "missingness": [
+                            {
+                                "key": "missing_weight",
+                                "status": "unknown",
+                                "related_path": "patient_facts.pharmacy_core.patient_basics.weight_kg",
+                                "detail": "missing weight",
+                                "source_refs": [],
+                            }
+                        ],
+                    }
+                },
+            },
+            allow_external_llm=False,
+            parse_strategy="legacy",
+        )
+
+        serialized = json.dumps(report, ensure_ascii=False)
+        markdown = render_real_case_closure_markdown(report)
+        self.assertEqual(report["extraction_summary"]["parse_error_nodes"], {"parse_pdf": 1})
+        self.assertEqual(
+            report["checkpoint_summary"][ORDER_CP_ID],
+            "ready_for_source_backed_issue_check",
+        )
+        self.assertEqual(
+            report["checkpoint_summary"][RENAL_CP_ID],
+            "insufficient_info_expected",
+        )
+        for forbidden in ("测试患者", "奥美拉唑", "secret-file-name.pdf", "raw page text"):
+            self.assertNotIn(forbidden, serialized)
+            self.assertNotIn(forbidden, markdown)
 
 
 if __name__ == "__main__":

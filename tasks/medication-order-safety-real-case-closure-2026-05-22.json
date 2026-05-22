@@ -1,0 +1,165 @@
+{
+  "schema_version": "medication_order_safety_real_case_closure/v1",
+  "generated_at": "2026-05-22T09:52:31.447960+00:00",
+  "input": {
+    "source_kind": "local_pdf",
+    "input_path_omitted": true,
+    "input_filename_omitted": true,
+    "upload_filename_sanitized": true,
+    "raw_pdf_not_committed": true
+  },
+  "runtime": {
+    "parse_strategy": "legacy",
+    "external_llm_allowed": false,
+    "default_mode": "mock_llm_no_external_call"
+  },
+  "extraction_summary": {
+    "parse_error_count": 0,
+    "parse_warning_count": 0,
+    "parse_error_nodes": {},
+    "parse_warning_nodes": {},
+    "parsed_text_chars": 19943,
+    "parsed_page_count": 1,
+    "chunk_count": 78,
+    "llm_event_count": 6,
+    "patient_facts_present": true,
+    "raw_text_omitted": true,
+    "raw_values_omitted": true
+  },
+  "checkpoint_summary": {
+    "order_core_fields_source_backed": "insufficient_info_expected",
+    "renal_dose_context_source_backed": "insufficient_info_expected"
+  },
+  "readiness": {
+    "schema_version": "medication_order_safety_real_case_readiness/v1",
+    "generated_at": "2026-05-22T09:52:31.447922+00:00",
+    "case_count": 1,
+    "source_modes": {
+      "pharmacy_core": 1
+    },
+    "coverage": {
+      "has_age": {
+        "cases": 1,
+        "percent": 100.0
+      },
+      "has_any_order_dose": {
+        "cases": 1,
+        "percent": 100.0
+      },
+      "has_any_order_frequency": {
+        "cases": 1,
+        "percent": 100.0
+      },
+      "has_any_order_route": {
+        "cases": 1,
+        "percent": 100.0
+      },
+      "has_complete_order_core": {
+        "cases": 1,
+        "percent": 100.0
+      },
+      "has_medication_order_name": {
+        "cases": 1,
+        "percent": 100.0
+      },
+      "has_renal_lab": {
+        "cases": 1,
+        "percent": 100.0
+      },
+      "has_sex": {
+        "cases": 1,
+        "percent": 100.0
+      },
+      "has_source_backed_complete_order_core": {
+        "cases": 1,
+        "percent": 100.0
+      },
+      "has_source_backed_medication_order": {
+        "cases": 1,
+        "percent": 100.0
+      },
+      "has_source_backed_renal_lab": {
+        "cases": 1,
+        "percent": 100.0
+      },
+      "has_weight": {
+        "cases": 0,
+        "percent": 0.0
+      }
+    },
+    "checkpoint_status_counts": {
+      "order_core_fields_source_backed": {
+        "insufficient_info_expected": 1
+      },
+      "renal_dose_context_source_backed": {
+        "insufficient_info_expected": 1
+      }
+    },
+    "checkpoint_reason_counts": {
+      "order_core_fields_source_backed": {
+        "missing_medication_order_core_fields": 1
+      },
+      "renal_dose_context_source_backed": {
+        "missing_weight": 1
+      }
+    },
+    "cases": [
+      {
+        "case_index": 1,
+        "source_mode": "pharmacy_core",
+        "counts": {
+          "medication_orders": 16,
+          "key_labs": 38,
+          "complete_source_backed_orders": 6,
+          "source_backed_renal_labs": 4
+        },
+        "coverage": {
+          "has_medication_order_name": true,
+          "has_source_backed_medication_order": true,
+          "has_any_order_dose": true,
+          "has_any_order_frequency": true,
+          "has_any_order_route": true,
+          "has_complete_order_core": true,
+          "has_source_backed_complete_order_core": true,
+          "has_age": true,
+          "has_sex": true,
+          "has_weight": false,
+          "has_renal_lab": true,
+          "has_source_backed_renal_lab": true
+        },
+        "missingness_keys": [
+          "missing_medication_order_core_fields",
+          "missing_weight"
+        ],
+        "checkpoint_readiness": {
+          "order_core_fields_source_backed": {
+            "expected_status": "insufficient_info_expected",
+            "reasons": [
+              "missing_medication_order_core_fields"
+            ]
+          },
+          "renal_dose_context_source_backed": {
+            "expected_status": "insufficient_info_expected",
+            "reasons": [
+              "missing_weight"
+            ]
+          }
+        },
+        "patient_basics_shape": {
+          "age_present": true,
+          "sex_present": true,
+          "weight_present": false,
+          "raw_values_omitted": true,
+          "source_keys_present": [
+            "age_years",
+            "sex",
+            "weight_kg"
+          ]
+        }
+      }
+    ],
+    "privacy_note": "Local readiness report only; patient identifiers, input filenames, drug names, lab names, quotes, and raw values are intentionally omitted."
+  },
+  "scope_note": "Real-case pilot closure preflight only; no new L1 fields, graph branch, reasoning_mode, deterministic engine, PPI full review, DDI review, or clinical validation claim.",
+  "privacy_note": "Output intentionally omits patient identifiers, input filenames, drug names, lab names, source excerpts, original document contents, and original measurement/order values."
+}
