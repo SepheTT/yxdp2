@@ -46,6 +46,7 @@ PYTHONPATH=backend backend/.venv/bin/python scripts/measure_pharmacy_l1_v0_proxy
 ```
 
 The measurement is aggregate-only. It intentionally omits case ids, drug names, lab names, quotes, filenames, and raw fact payloads.
+It reports both overall launch-fact coverage and `coverage_by_source` so current `pharmacy_core` rows are not conflated with legacy proxy rows.
 
 Medication Order Safety v0 synthetic smoke:
 
@@ -64,6 +65,16 @@ PYTHONPATH=backend backend/.venv/bin/python scripts/medication_order_safety_pilo
 ```
 
 The closure smoke validates product registration, canonical package shape, contract-aware compile behavior, and synthetic fail-closed runtime behavior. Use `--execute-db` only when intentionally testing local draft skill creation; it deletes the created draft by default unless `--keep-created` is set.
+
+Local real-case readiness preflight:
+
+```bash
+PYTHONPATH=backend backend/.venv/bin/python scripts/medication_order_safety_real_case_readiness.py \
+  --patient-facts-json /absolute/path/to/local-patient-facts.json \
+  --output-prefix tasks/medication-order-safety-real-case-readiness-$(date +%F)
+```
+
+This preflight is for local pilot validation when a real extracted `patient_facts` JSON export is available. It does not run a clinical review or certify correctness. It emits only sanitized checkpoint readiness, launch-fact coverage, missingness reason counts, and per-case numeric indexes; it intentionally omits input filenames, patient identifiers, drug names, lab names, quotes, and raw values. Do not commit outputs generated from PHI-bearing local inputs unless the output has been reviewed as aggregate/sanitized.
 
 Current local snapshots:
 - `tasks/pharmacy-l1-v0-proxy-measurement-2026-05-20.{json,md}`

@@ -9,7 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -36,6 +36,20 @@ RENAL_LAB_TOKENS = (
 )
 
 UNKNOWN_VALUES = {"", "unknown", "none", "null", "nan", "未见", "未知", "不详", "无"}
+COVERAGE_KEYS = (
+    "has_medication_order_name",
+    "has_source_backed_medication_order",
+    "has_any_order_dose",
+    "has_any_order_frequency",
+    "has_any_order_route",
+    "has_complete_order_core",
+    "has_source_backed_complete_order_core",
+    "has_age",
+    "has_sex",
+    "has_weight",
+    "has_renal_lab",
+    "has_source_backed_renal_lab",
+)
 
 
 def _as_dict(value: Any) -> dict[str, Any]:
@@ -170,6 +184,10 @@ def _is_renal_lab(lab: dict[str, Any]) -> bool:
     return any(token.lower() in lowered for token in RENAL_LAB_TOKENS)
 
 
+def _lab_has_value(lab: dict[str, Any]) -> bool:
+    return _has_value(lab.get("value")) or _has_value(lab.get("value_text")) or _has_value(lab.get("value_num"))
+
+
 def _order_has_name(order: dict[str, Any]) -> bool:
     return _has_value(order.get("raw_name") or order.get("name"))
 
@@ -214,8 +232,8 @@ def _case_flags(patient_facts: dict[str, Any]) -> dict[str, bool]:
         "has_age": _has_value(basics.get("age_years")),
         "has_sex": sex_text not in UNKNOWN_VALUES,
         "has_weight": _has_value(basics.get("weight_kg")),
-        "has_renal_lab": any(_has_value(lab.get("value")) for lab in renal_labs),
-        "has_source_backed_renal_lab": any(_has_value(lab.get("value")) and _source_backed(lab) for lab in renal_labs),
+        "has_renal_lab": any(_lab_has_value(lab) for lab in renal_labs),
+        "has_source_backed_renal_lab": any(_lab_has_value(lab) and _source_backed(lab) for lab in renal_labs),
     }
 
 
@@ -236,6 +254,7 @@ def measure_patient_facts_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
     order_counts: list[int] = []
     lab_counts: list[int] = []
     coverage_counts: Counter[str] = Counter()
+    coverage_counts_by_source: dict[str, Counter[str]] = defaultdict(Counter)
     missingness_counts: Counter[str] = Counter()
     source_modes: Counter[str] = Counter()
     parse_errors = 0
@@ -252,7 +271,8 @@ def measure_patient_facts_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
 
         order_source, orders = _medication_orders(patient_facts)
         lab_source, labs = _key_labs(patient_facts)
-        source_modes[order_source if order_source == lab_source else "mixed_proxy"] += 1
+        source_mode = order_source if order_source == lab_source else "mixed_proxy"
+        source_modes[source_mode] += 1
 
         order_counts.append(len(orders))
         lab_counts.append(len(labs))
@@ -264,6 +284,7 @@ def measure_patient_facts_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
         for key, present in _case_flags(patient_facts).items():
             if present:
                 coverage_counts[key] += 1
+                coverage_counts_by_source[source_mode][key] += 1
         missingness_counts.update(_missingness_keys(patient_facts))
 
     parsed_cases = len(rows) - parse_errors
@@ -271,21 +292,15 @@ def measure_patient_facts_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
         key: {"cases": int(count), "percent": _percent(int(count), parsed_cases)}
         for key, count in sorted(coverage_counts.items())
     }
-    for key in (
-        "has_medication_order_name",
-        "has_source_backed_medication_order",
-        "has_any_order_dose",
-        "has_any_order_frequency",
-        "has_any_order_route",
-        "has_complete_order_core",
-        "has_source_backed_complete_order_core",
-        "has_age",
-        "has_sex",
-        "has_weight",
-        "has_renal_lab",
-        "has_source_backed_renal_lab",
-    ):
+    for key in COVERAGE_KEYS:
         coverage.setdefault(key, {"cases": 0, "percent": 0.0})
+    coverage_by_source = {}
+    for mode, case_count in sorted(source_modes.items()):
+        counter = coverage_counts_by_source.get(mode, Counter())
+        coverage_by_source[mode] = {
+            key: {"cases": int(counter.get(key, 0)), "percent": _percent(int(counter.get(key, 0)), int(case_count))}
+            for key in COVERAGE_KEYS
+        }
 
     return {
         "schema_version": "pharmacy_l1_v0_proxy_measurement/v1",
@@ -297,6 +312,7 @@ def measure_patient_facts_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "medication_order_counts": _count_stats(order_counts),
         "key_lab_counts": _count_stats(lab_counts),
         "coverage": coverage,
+        "coverage_by_source": coverage_by_source,
         "missingness_key_counts": dict(sorted(missingness_counts.items())),
         "evidence_summary": {
             "medication_orders_total": total_orders,
@@ -312,6 +328,7 @@ def measure_patient_facts_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
 
 def render_markdown(measurement: dict[str, Any]) -> str:
     coverage = measurement.get("coverage") or {}
+    coverage_by_source = measurement.get("coverage_by_source") or {}
     evidence = measurement.get("evidence_summary") or {}
     lines = [
         "# Pharmacy L1 v0 Proxy Measurement",
@@ -335,6 +352,14 @@ def render_markdown(measurement: dict[str, Any]) -> str:
     for key in sorted(coverage):
         item = coverage[key] or {}
         lines.append(f"| `{key}` | {int(item.get('cases') or 0)} | {float(item.get('percent') or 0):.2f}% |")
+    if coverage_by_source:
+        lines.extend(["", "## Launch-Fact Proxy Coverage By Source Mode", ""])
+        for mode, source_coverage in sorted(coverage_by_source.items()):
+            lines.extend([f"### `{mode}`", "", "| Fact proxy | Cases | Percent |", "| --- | ---: | ---: |"])
+            for key in sorted(source_coverage):
+                item = source_coverage[key] or {}
+                lines.append(f"| `{key}` | {int(item.get('cases') or 0)} | {float(item.get('percent') or 0):.2f}% |")
+            lines.append("")
     lines.extend(
         [
             "",

@@ -13,6 +13,13 @@ if str(REPO_ROOT) not in sys.path:
 from scripts.measure_pharmacy_l1_v0_proxy import measure_patient_facts_rows, render_markdown  # noqa: E402
 from scripts.medication_order_safety_pilot_run_closure import build_closure_report, render_markdown as render_closure_markdown  # noqa: E402
 from scripts.medication_order_safety_pilot_smoke import run_scenarios  # noqa: E402
+from scripts.medication_order_safety_real_case_readiness import (  # noqa: E402
+    ORDER_CP_ID,
+    RENAL_CP_ID,
+    build_readiness_report,
+    _display_path,
+    render_markdown as render_real_case_markdown,
+)
 
 
 class PharmacyReadinessScriptTests(unittest.TestCase):
@@ -35,7 +42,8 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
                             "key_labs": [
                                 {
                                     "name": "肌酐",
-                                    "value": "120",
+                                    "value_text": "120",
+                                    "value_num": 120,
                                     "unit": "umol/L",
                                     "source_refs": [{"quote": "检验证据"}],
                                 }
@@ -70,6 +78,8 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         self.assertEqual(report["coverage"]["has_source_backed_complete_order_core"]["cases"], 1)
         self.assertEqual(report["coverage"]["has_renal_lab"]["cases"], 1)
         self.assertEqual(report["coverage"]["has_source_backed_renal_lab"]["cases"], 1)
+        self.assertEqual(report["coverage_by_source"]["pharmacy_core"]["has_source_backed_complete_order_core"]["cases"], 1)
+        self.assertEqual(report["coverage_by_source"]["legacy_proxy"]["has_source_backed_complete_order_core"]["cases"], 0)
         self.assertEqual(report["evidence_summary"]["medication_orders_without_source_refs"], 1)
 
         serialized = json.dumps(report, ensure_ascii=False)
@@ -118,6 +128,95 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         self.assertIn("Pilot Run Closure", markdown)
         self.assertIn("DB creation executed: `False`", markdown)
         self.assertNotIn("synthetic-drug-a", json.dumps(report, ensure_ascii=False))
+
+    def test_real_case_readiness_report_is_sanitized_and_checkpoint_specific(self) -> None:
+        report = build_readiness_report(
+            [
+                {
+                    "pharmacy_core": {
+                        "patient_basics": {"age_years": 67, "sex": "male", "weight_kg": 70},
+                        "medication_orders": [
+                            {
+                                "raw_name": "奥美拉唑",
+                                "dose_text": "20mg",
+                                "frequency": "bid",
+                                "route": "口服",
+                                "source_refs": [{"quote": "奥美拉唑 20mg bid 口服"}],
+                            }
+                        ],
+                        "key_labs": [
+                            {
+                                "name": "肌酐",
+                                "value_text": "120",
+                                "value_num": 120,
+                                "unit": "umol/L",
+                                "source_refs": [{"quote": "肌酐 120 umol/L"}],
+                            }
+                        ],
+                        "missingness": [],
+                    }
+                },
+                {
+                    "pharmacy_core": {
+                        "patient_basics": {"age_years": 72, "sex": "female", "weight_kg": None},
+                        "medication_orders": [
+                            {
+                                "raw_name": "阿司匹林",
+                                "dose_text": "100mg",
+                                "frequency": "qd",
+                                "route": "口服",
+                                "source_refs": [],
+                            }
+                        ],
+                        "key_labs": [],
+                        "missingness": [
+                            {
+                                "key": "missing_weight",
+                                "status": "unknown",
+                                "related_path": "patient_facts.pharmacy_core.patient_basics.weight_kg",
+                                "detail": "missing weight",
+                                "source_refs": [],
+                            },
+                            {
+                                "key": "missing_renal_function_lab",
+                                "status": "unknown",
+                                "related_path": "patient_facts.pharmacy_core.key_labs",
+                                "detail": "missing renal lab",
+                                "source_refs": [],
+                            },
+                        ],
+                    }
+                },
+            ]
+        )
+
+        self.assertEqual(report["case_count"], 2)
+        self.assertEqual(
+            report["checkpoint_status_counts"][ORDER_CP_ID],
+            {"insufficient_info_expected": 1, "ready_for_source_backed_issue_check": 1},
+        )
+        self.assertEqual(
+            report["checkpoint_status_counts"][RENAL_CP_ID],
+            {"insufficient_info_expected": 1, "ready_for_source_backed_renal_check": 1},
+        )
+        self.assertEqual(report["coverage"]["has_source_backed_complete_order_core"]["cases"], 1)
+        self.assertEqual(report["coverage"]["has_source_backed_renal_lab"]["cases"], 1)
+        self.assertEqual(report["checkpoint_reason_counts"][ORDER_CP_ID]["missing_source_backed_complete_order_core"], 1)
+        self.assertEqual(report["checkpoint_reason_counts"][RENAL_CP_ID]["missing_weight"], 1)
+        self.assertEqual(report["checkpoint_reason_counts"][RENAL_CP_ID]["missing_source_backed_renal_function_lab"], 1)
+
+        serialized = json.dumps(report, ensure_ascii=False)
+        markdown = render_real_case_markdown(report)
+        self.assertNotIn("奥美拉唑", serialized)
+        self.assertNotIn("阿司匹林", serialized)
+        self.assertNotIn("肌酐", serialized)
+        self.assertNotIn("奥美拉唑", markdown)
+        self.assertNotIn("阿司匹林", markdown)
+        self.assertNotIn("肌酐", markdown)
+
+    def test_real_case_readiness_display_path_accepts_tmp_outputs(self) -> None:
+        tmp_path = Path("/tmp/medication_order_safety_real_pilot/out.json")
+        self.assertEqual(_display_path(tmp_path), str(tmp_path))
 
 
 if __name__ == "__main__":
