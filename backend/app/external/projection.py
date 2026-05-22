@@ -95,7 +95,7 @@ def external_output_schema_for_result_shape(result_shape: object, *, adapter_kin
                 "completed_count": "integer",
                 "failed_count": "integer",
                 "finding_count": "integer",
-                "records": "array<object>",
+                "records": "array<object>; each record contains findings with conclusion, trigger_reason, actual, expected, violations, recommendation, action_recommendation, and evidence",
                 "error_code": "string|null",
                 "error_message": "string|null",
                 "retryable": "boolean",

@@ -365,10 +365,21 @@ class PrescriptionRecordFindingsProjectionTests(unittest.TestCase):
         self.assertEqual(findings[0]["evidence"][0]["structured_asset_ref"]["asset_id"], "omeprazole_oral_esophagitis_adult")
         self.assertEqual(findings[0]["evidence"][0]["quote_hash"], "sha256:abc")
         self.assertNotIn("quote_hash", findings[0]["evidence"][1])
-        self.assertIn("说明书蒸馏", findings[0]["recommendation"])
+        self.assertIn("PPI 用法用量需复核", findings[0]["conclusion"])
+        self.assertIn("说明书蒸馏", findings[0]["action_recommendation"])
         self.assertNotIn("PPI 表格批量规则筛查参考依据", json.dumps(findings[0]["evidence"], ensure_ascii=False))
         self.assertEqual(findings[1]["error_code"], "EVIDENCE_BLOCKED")
         self.assertEqual(findings[1]["evidence"], [])
+        self.assertEqual(findings[1]["title"], "证据不足已阻断")
+        self.assertEqual(findings[1]["conclusion"], "该问题缺少必要证据锚点，已按证据约束阻断。")
+        self.assertEqual(findings[1]["recommendation"], "该问题缺少必要证据锚点，已按证据约束阻断。")
+        self.assertIsNone(findings[1]["action_recommendation"])
+        self.assertEqual(findings[1]["trigger_reason"], "该问题缺少必要证据锚点，已按证据约束阻断。")
+        self.assertEqual(findings[1]["actual"], {})
+        self.assertEqual(findings[1]["expected"], {})
+        self.assertEqual(findings[1]["violations"], [])
+        self.assertNotIn("未匹配", json.dumps(findings[1], ensure_ascii=False))
+        self.assertNotIn("适应证需复核", json.dumps(findings[1], ensure_ascii=False))
         serialized = json.dumps(result, ensure_ascii=False)
         self.assertNotIn("review-run-1", serialized)
         self.assertNotIn("kb-chunk-internal", serialized)
@@ -482,16 +493,103 @@ class PrescriptionRecordFindingsProjectionTests(unittest.TestCase):
         self.assertEqual(finding["finding_status"], "issue")
         self.assertEqual(finding["dimension"], "用法用量")
         self.assertEqual(finding["title"], "PPI 用法用量需复核")
-        self.assertEqual(finding["summary"], "PPI 用法用量需复核")
+        self.assertEqual(finding["summary"], finding["conclusion"])
         self.assertEqual(finding["actual"]["dose"], "20mg")
         self.assertEqual(finding["expected"]["single_dose"], "40mg")
         self.assertGreaterEqual(len(finding["violations"]), 2)
         self.assertIn("单次剂量20mg超出期望40mg", finding["trigger_reason"])
         self.assertNotIn("PPI route", finding["trigger_reason"])
-        self.assertIn("说明书蒸馏", finding["recommendation"])
+        self.assertIn("艾司奥美拉唑镁肠溶片", finding["conclusion"])
+        self.assertIn("单次剂量20mg", finding["conclusion"])
+        self.assertIn("单次剂量40mg", finding["conclusion"])
+        self.assertEqual(finding["recommendation"], finding["conclusion"])
+        self.assertIn("说明书蒸馏", finding["action_recommendation"])
         serialized_evidence = json.dumps(finding["evidence"], ensure_ascii=False)
         self.assertIn("table_cell", serialized_evidence)
         self.assertNotIn("PPI 表格批量规则筛查参考依据", serialized_evidence)
+
+    def test_ppi_single_json_indication_and_special_population_conclusions_are_specific(self):
+        from app.external.record_findings_projection import project_prescription_review_to_record_findings
+        from app.graph.nodes.aggregate_findings import aggregate_findings
+        from app.skills_runtime.prescription_review_engine.engine import run_ppi_rule_engine
+        from app.skills_runtime.prescription_review_engine.facts import build_table_patient_facts
+        from app.skills_runtime.prescription_review_engine.json_parser import parse_prescription_json_payload
+        from app.tools.bind_evidence import bind_evidence
+
+        request_input = _ppi_input(
+            records=[
+                {
+                    "record_id": "rec-cardiac",
+                    "row_index": 13,
+                    "prescription_no": "592",
+                    "patient": {"id": "c0971378", "gender": "男", "age": 67},
+                    "diagnosis": [
+                        "高血压",
+                        "心衰疾病科门诊",
+                        "冠状动脉粥样硬化性心脏病",
+                        "冠状动脉支架植入术后",
+                        "高胆固醇血症",
+                    ],
+                    "drugs": [
+                        {
+                            "drug_id": "drug-rabeprazole",
+                            "drug_name": "雷贝拉唑钠肠溶片",
+                            "spec": "10mg*28",
+                            "dose": 10,
+                            "dose_unit": "mg",
+                            "frequency": "qd",
+                            "route": "口服",
+                        },
+                        {
+                            "drug_id": "drug-inhaler",
+                            "drug_name": "布地奈德福莫特罗吸入粉雾剂（II）",
+                            "dose": 1,
+                            "frequency": "bid",
+                            "route": "吸入",
+                        },
+                    ],
+                }
+            ]
+        )
+        sheet = parse_prescription_json_payload(request_input)
+        patients, _ = build_table_patient_facts(sheet)
+        findings, _ = run_ppi_rule_engine({"table_patient_facts": patients})
+        for finding in findings:
+            finding["evidence"] = bind_evidence(finding, finding["_evidence_candidates"])
+        aggregated = aggregate_findings({
+            "findings": findings,
+            "runtime_options": {"cross_bucket_dedup": False},
+            "warnings": [],
+        })["aggregated_findings"]
+
+        result = project_prescription_review_to_record_findings(
+            {
+                "findings": aggregated,
+                "table_batch_report": {
+                    "schema_version": "v2",
+                    "patients": [{"patient_id": "rec-cardiac", "patient_meta": {"patient_external_id": "c0971378"}}],
+                },
+            },
+            request_input,
+            {"external_run_id": "task-cardiac", "completed_at": "done"},
+        )
+
+        by_rule = {finding["rule_id"]: finding for finding in result["records"][0]["findings"]}
+        indication = by_rule["ppi_indication_required_v1"]
+        self.assertIn("患者诊断为「高血压、心衰疾病科门诊", indication["conclusion"])
+        self.assertIn("雷贝拉唑钠肠溶片", indication["conclusion"])
+        self.assertIn("未匹配", indication["conclusion"])
+        self.assertEqual(indication["recommendation"], indication["conclusion"])
+        self.assertIn("请确认是否存在", indication["action_recommendation"])
+        self.assertNotIn("PPI use requires", indication["trigger_reason"])
+
+        special_population = by_rule["ppi_selection_special_population_v1"]
+        self.assertIn("67岁", special_population["conclusion"])
+        self.assertIn("雷贝拉唑钠肠溶片", special_population["conclusion"])
+        self.assertIn("特殊人群/器官功能状态复核信号", special_population["conclusion"])
+        self.assertEqual(special_population["recommendation"], special_population["conclusion"])
+        self.assertIn("复核所选 PPI 品种", special_population["action_recommendation"])
+        self.assertNotIn("PPI selection should", special_population["trigger_reason"])
 
     def test_output_schema_metadata_is_record_findings_only_for_new_adapter(self):
         from app.external.projection import external_output_schema_for_result_shape

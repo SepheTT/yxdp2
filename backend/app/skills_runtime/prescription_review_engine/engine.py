@@ -168,6 +168,39 @@ def _rx_actual_summary(rx: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _unique_texts(values: list[Any]) -> list[str]:
+    result: list[str] = []
+    seen: set[str] = set()
+    for value in values:
+        text = _text(value)
+        if not text or text in seen:
+            continue
+        seen.add(text)
+        result.append(text)
+    return result
+
+
+def _diagnoses_text(patient: dict[str, Any], prescriptions: list[dict[str, Any]]) -> str:
+    diagnoses = [
+        (rx.get("raw_columns") or {}).get("diagnoses")
+        for rx in prescriptions
+        if isinstance(rx.get("raw_columns"), dict)
+    ]
+    text = "；".join(_unique_texts(diagnoses))
+    if text:
+        return text
+    meta = patient.get("patient_meta") if isinstance(patient.get("patient_meta"), dict) else {}
+    return _text(meta.get("diagnoses") or meta.get("diagnosis"))
+
+
+def _patient_age_text(patient: dict[str, Any]) -> str:
+    meta = patient.get("patient_meta") if isinstance(patient.get("patient_meta"), dict) else {}
+    age = _text(meta.get("age_group") or meta.get("age"))
+    if age and age.endswith("岁"):
+        return age
+    return f"{age}岁" if age else ""
+
+
 def _range_text(min_value: Any, max_value: Any, unit: str = "") -> str:
     left = _number_text(min_value, unit)
     right = _number_text(max_value, unit)
@@ -926,7 +959,63 @@ def _condition_detail(
     actual: dict[str, Any] = {}
     reason_parts: list[str] = []
 
-    if op in {"dose_outside_range", "daily_dose_outside_range", "duration_outside_range", "route_not_allowed", "frequency_not_allowed"}:
+    if op == "has_drug_class":
+        drug_class_name = _text(args.get("drug_class")) or "PPI"
+        actual = {
+            "drug_class": drug_class_name,
+            "drugs": _unique_texts([_raw_name(rx) for rx in matched]),
+        }
+        expected = {"drug_class": drug_class_name}
+        reason_parts.append(f"处方含{drug_class_name}类药品「{'、'.join(actual['drugs'])}」")
+
+    elif op == "count_drug_class_at_least":
+        drug_class_name = _text(args.get("drug_class")) or "PPI"
+        try:
+            minimum = int(args.get("min_count") or 1)
+        except (TypeError, ValueError):
+            minimum = 1
+        drugs = _unique_texts([_raw_name(rx) for rx in matched])
+        actual = {
+            "drug_class": drug_class_name,
+            "drug_count": len(drugs),
+            "drugs": drugs,
+        }
+        expected = {"drug_class": drug_class_name, "min_count": minimum}
+        reason_parts.append(f"处方含{len(drugs)}种{drug_class_name}类药品「{'、'.join(drugs)}」，达到重复用药复核阈值{minimum}种")
+
+    elif op == "missing_indication_tag":
+        rx = matched[0]
+        actual = _rx_actual_summary(rx)
+        actual.update({
+            "diagnoses": _diagnoses_text(patient, prescriptions),
+            "indication_tags": [_text(item) for item in patient.get("indication_tags") or [] if _text(item)],
+        })
+        expected = {
+            "supported_indications": "GERD/反流性食管炎、消化性溃疡、Hp 根除、上消化道出血、应激性溃疡预防等 PPI 支持适应证"
+        }
+        diagnosis_part = f"当前诊断「{actual['diagnoses']}」" if actual.get("diagnoses") else "当前诊断/医嘱"
+        reason_parts.append(
+            f"处方含PPI「{actual.get('drug') or actual.get('normalized_drug') or '未命名药品'}」，"
+            f"{diagnosis_part}未识别到{expected['supported_indications']}"
+        )
+
+    elif op == "special_population_flag":
+        rx = matched[0]
+        actual = _rx_actual_summary(rx)
+        actual.update({
+            "age": _patient_age_text(patient),
+            "diagnoses": _diagnoses_text(patient, prescriptions),
+            "special_population_or_organ_dysfunction_present": True,
+        })
+        expected = {
+            "review_requirement": "特殊人群或器官功能异常信号存在时，需复核 PPI 品种、剂量、疗程和监测要求"
+        }
+        context = "、".join(part for part in [actual.get("age"), actual.get("diagnoses")] if part)
+        reason_parts.append(
+            f"患者{context or '信息'}命中特殊人群/器官功能复核信号，处方含PPI「{actual.get('drug') or actual.get('normalized_drug') or '未命名药品'}」"
+        )
+
+    elif op in {"dose_outside_range", "daily_dose_outside_range", "duration_outside_range", "route_not_allowed", "frequency_not_allowed"}:
         rx = matched[0]
         actual = _rx_actual_summary(rx)
         regimens = _source_regimens_for_rx(

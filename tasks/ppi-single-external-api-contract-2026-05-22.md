@@ -4,7 +4,7 @@
 适用技能：PPI-Single点评
 适配器：`clinical_prescription_review`
 结果协议：`record_findings_v1`
-兼容性说明：本版只完善字段解释和示例，不改变接口字段结构，不升级 `result_schema_version`。
+兼容性说明：本版在 `findings[]` 内新增 `conclusion` 与 `action_recommendation`。`result_schema_version` 仍为 `record_findings_v1`；旧调用方继续读取 `recommendation` 时会得到与 `conclusion` 相同的明确结论。
 
 ## 1. 接口概览
 
@@ -408,7 +408,8 @@ curl --max-time 300 -X GET "$API_BASE/external/skill-runs/4c55ef21-12f2-4f66-bcc
   "rule_id": "ppi_dose_route_frequency_required_v1",
   "severity": "medium",
   "title": "PPI 用法用量需复核",
-  "summary": "PPI 用法用量需复核",
+  "summary": "处方含 PPI「艾司奥美拉唑镁肠溶片」；实际为药品艾司奥美拉唑镁肠溶片，归一化药品艾司奥美拉唑，单次剂量20mg，频次qd，给药途径oral，疗程28天；期望为单次剂量40mg；命中原因：单次剂量20mg超出期望40mg；日剂量20mg超出期望40mg，判定为 PPI 用法用量需复核。",
+  "conclusion": "处方含 PPI「艾司奥美拉唑镁肠溶片」；实际为药品艾司奥美拉唑镁肠溶片，归一化药品艾司奥美拉唑，单次剂量20mg，频次qd，给药途径oral，疗程28天；期望为单次剂量40mg；命中原因：单次剂量20mg超出期望40mg；日剂量20mg超出期望40mg，判定为 PPI 用法用量需复核。",
   "trigger_reason": "单次剂量20mg超出期望40mg；日剂量20mg超出期望40mg",
   "actual": {
     "drug": "艾司奥美拉唑镁肠溶片",
@@ -459,7 +460,8 @@ curl --max-time 300 -X GET "$API_BASE/external/skill-runs/4c55ef21-12f2-4f66-bcc
       "matched_prescription_ids": ["53416"]
     }
   ],
-  "recommendation": "请结合说明书蒸馏的给药方案，复核给药途径、单次剂量、频次、日剂量、疗程及注射给药约束后，再判断 PPI 用法用量是否合理。",
+  "recommendation": "处方含 PPI「艾司奥美拉唑镁肠溶片」；实际为药品艾司奥美拉唑镁肠溶片，归一化药品艾司奥美拉唑，单次剂量20mg，频次qd，给药途径oral，疗程28天；期望为单次剂量40mg；命中原因：单次剂量20mg超出期望40mg；日剂量20mg超出期望40mg，判定为 PPI 用法用量需复核。",
+  "action_recommendation": "请结合说明书蒸馏的给药方案，复核给药途径、单次剂量、频次、日剂量、疗程及注射给药约束后，再判断 PPI 用法用量是否合理。",
   "evidence": [],
   "error_code": null,
   "error_message": null
@@ -476,12 +478,14 @@ curl --max-time 300 -X GET "$API_BASE/external/skill-runs/4c55ef21-12f2-4f66-bcc
 | `rule_id` | string/null | 命中规则 ID。 |
 | `severity` | string/null | 严重度，例如 `low`、`medium`、`high`。 |
 | `title` | string/null | 问题标题。PPI-Single 对内置 PPI 规则返回中文标题。 |
-| `summary` | string/null | 问题摘要。 |
+| `summary` | string/null | 问题摘要。PPI-Single 内置规则通常与 `conclusion` 一致，便于旧展示页直接显示明确结论。 |
+| `conclusion` | string/null | 明确判断结论。建议调用方优先展示此字段，标签可命名为“结论”。例如“患者诊断为 xxx，处方含 PPI yyy；当前诊断/医嘱与 PPI 支持适应证未匹配，判定为 PPI 适应证需复核”。 |
 | `trigger_reason` | string | 触发原因，说明命中了什么规则、实际值与期望值如何不一致。 |
 | `actual` | object | 实际处方信息。字段随规则类型变化。 |
 | `expected` | object | 规则期望值。字段随规则类型变化。 |
 | `violations` | array<object> | 具体超界或不一致项。结构随规则类型变化。 |
-| `recommendation` | string/object/array/null | 建议动作。PPI-Single 内置 PPI 规则通常返回中文字符串。 |
+| `recommendation` | string/object/array/null | 兼容字段。PPI-Single 内置 PPI 规则中，该字段与 `conclusion` 保持一致，避免旧调用方仍展示泛化建议。 |
+| `action_recommendation` | string/object/array/null | 后续处理建议。若调用方需要展示“建议动作”，请读取此字段。 |
 | `evidence` | array<object> | 证据列表。 |
 | `error_code` | string/null | 问题级错误码。 |
 | `error_message` | string/null | 问题级错误信息。 |
@@ -533,6 +537,7 @@ curl --max-time 300 -X GET "$API_BASE/external/skill-runs/4c55ef21-12f2-4f66-bcc
 - `evidence` 会返回空数组。
 - `error_code` 为 `EVIDENCE_BLOCKED`。
 - `error_message` 为阻断原因。
+- `summary`、`conclusion`、`recommendation` 仅返回“证据不足已阻断”类非临床判断文本；`actual`、`expected`、`violations` 会置空，避免缺证据问题输出黑盒结论。
 
 ## 10. 证据结构 `evidence[]`
 
@@ -671,7 +676,8 @@ Authorization: Bearer <external-api-key>
 6. 无问题处方会返回 `findings: []`，表示点评完成且未发现问题。
 7. `blocked` 不等于无问题，而是表示“命中问题但证据不足，系统按证据约束阻断”。
 8. 解析 `actual`、`expected`、`violations` 时请按 object/array 处理，不要假设它们是字符串。
-9. `recommendation` 当前通常为中文字符串，但协议允许 object/array/null；建议调用方兼容展示。
+9. 展示点评问题时，优先展示 `conclusion`，不要把 `action_recommendation` 当成问题结论。
+10. `recommendation` 是兼容字段，PPI-Single 内置规则中与 `conclusion` 一致；新接入方建议直接读取 `conclusion`。
 
 ## 14. 完整成功返回示例
 
@@ -706,7 +712,8 @@ Authorization: Bearer <external-api-key>
             "rule_id": "ppi_dose_route_frequency_required_v1",
             "severity": "medium",
             "title": "PPI 用法用量需复核",
-            "summary": "PPI 用法用量需复核",
+            "summary": "处方含 PPI「艾司奥美拉唑镁肠溶片」；实际为单次剂量20mg，频次qd，疗程28天；期望为单次剂量40mg；命中原因：单次剂量20mg超出期望40mg；日剂量20mg超出期望40mg，判定为 PPI 用法用量需复核。",
+            "conclusion": "处方含 PPI「艾司奥美拉唑镁肠溶片」；实际为单次剂量20mg，频次qd，疗程28天；期望为单次剂量40mg；命中原因：单次剂量20mg超出期望40mg；日剂量20mg超出期望40mg，判定为 PPI 用法用量需复核。",
             "trigger_reason": "单次剂量20mg超出期望40mg；日剂量20mg超出期望40mg",
             "actual": {
               "drug": "艾司奥美拉唑镁肠溶片",
@@ -754,7 +761,8 @@ Authorization: Bearer <external-api-key>
                 "matched_prescription_ids": ["53416"]
               }
             ],
-            "recommendation": "请结合说明书蒸馏的给药方案，复核给药途径、单次剂量、频次、日剂量、疗程及注射给药约束后，再判断 PPI 用法用量是否合理。",
+            "recommendation": "处方含 PPI「艾司奥美拉唑镁肠溶片」；实际为单次剂量20mg，频次qd，疗程28天；期望为单次剂量40mg；命中原因：单次剂量20mg超出期望40mg；日剂量20mg超出期望40mg，判定为 PPI 用法用量需复核。",
+            "action_recommendation": "请结合说明书蒸馏的给药方案，复核给药途径、单次剂量、频次、日剂量、疗程及注射给药约束后，再判断 PPI 用法用量是否合理。",
             "evidence": [
               {
                 "source_type": "table_cell",

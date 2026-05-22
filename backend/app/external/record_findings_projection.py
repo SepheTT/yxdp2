@@ -95,6 +95,27 @@ def _as_list(value: Any) -> list[Any]:
     return value if isinstance(value, list) else []
 
 
+def _text_list(value: Any) -> list[str]:
+    if isinstance(value, list):
+        return [text for item in value if (text := _text(item))]
+    text = _text(value)
+    return [text] if text else []
+
+
+def _join_texts(values: list[Any], *, limit: int = 5) -> str:
+    result: list[str] = []
+    seen: set[str] = set()
+    for value in values:
+        text = _text(value)
+        if not text or text in seen:
+            continue
+        seen.add(text)
+        result.append(text)
+        if len(result) >= limit:
+            break
+    return "、".join(result)
+
+
 def _safe_strip(value: Any) -> Any:
     if isinstance(value, dict):
         stripped: dict[str, Any] = {}
@@ -170,6 +191,127 @@ def _record_shell(record: dict[str, Any], *, default_status: str) -> dict[str, A
         "error_message": None,
         "retryable": False,
     }
+
+
+_PPI_DRUG_NAME_TOKENS = (
+    "奥美拉唑",
+    "艾司奥美拉唑",
+    "埃索美拉唑",
+    "泮托拉唑",
+    "兰索拉唑",
+    "雷贝拉唑",
+    "右兰索拉唑",
+    "艾普拉唑",
+    "伏诺拉生",
+)
+
+
+def _record_diagnosis_text(record: dict[str, Any] | None) -> str:
+    if not isinstance(record, dict):
+        return ""
+    diagnoses = _text_list(record.get("diagnosis"))
+    if diagnoses:
+        return _join_texts(diagnoses, limit=8)
+    raw_record = record.get("raw_record") if isinstance(record.get("raw_record"), dict) else {}
+    return _text(raw_record.get("诊断") or raw_record.get("diagnosis") or raw_record.get("diagnoses"))
+
+
+def _record_age_text(record: dict[str, Any] | None) -> str:
+    if not isinstance(record, dict):
+        return ""
+    patient = record.get("patient") if isinstance(record.get("patient"), dict) else {}
+    age = _text(patient.get("age"))
+    if age and age.endswith("岁"):
+        return age
+    return f"{age}岁" if age else ""
+
+
+def _record_drug_names(record: dict[str, Any] | None, *, ppi_only: bool = False) -> list[str]:
+    if not isinstance(record, dict):
+        return []
+    names: list[str] = []
+    for item in _as_list(record.get("drugs")):
+        if not isinstance(item, dict):
+            continue
+        raw_drug = item.get("raw_drug") if isinstance(item.get("raw_drug"), dict) else {}
+        name = _text(item.get("drug_name") or raw_drug.get("drug_name"))
+        if not name:
+            continue
+        if ppi_only and not any(token in name for token in _PPI_DRUG_NAME_TOKENS):
+            continue
+        names.append(name)
+    if ppi_only and not names:
+        return _record_drug_names(record, ppi_only=False)
+    return names
+
+
+def _finding_drug_text(expected_vs_actual: dict[str, Any], record: dict[str, Any] | None, *, ppi_only: bool = True) -> str:
+    actual = _as_dict(expected_vs_actual.get("actual"))
+    candidates = [actual.get("drug"), actual.get("drug_name"), actual.get("drug_pair")]
+    for violation in _as_list(expected_vs_actual.get("violations")):
+        if not isinstance(violation, dict):
+            continue
+        violation_actual = _as_dict(violation.get("actual"))
+        candidates.extend([violation_actual.get("drug"), violation_actual.get("drug_name")])
+    text = _join_texts(candidates, limit=4)
+    if text:
+        return text
+    text = _join_texts([actual.get("normalized_drug")], limit=1)
+    if text:
+        return text
+    return _join_texts(_record_drug_names(record, ppi_only=ppi_only), limit=4)
+
+
+def _value_map_text(value: Any) -> str:
+    data = _as_dict(value)
+    labels = {
+        "drug": "药品",
+        "normalized_drug": "归一化药品",
+        "dose": "单次剂量",
+        "daily_dose": "日剂量",
+        "frequency": "频次",
+        "route": "给药途径",
+        "duration": "疗程",
+        "single_dose": "单次剂量",
+        "max_duration": "最长疗程",
+        "supported_indications": "支持适应证",
+        "components": "方案组成",
+        "management": "处理建议",
+    }
+    parts: list[str] = []
+    for key in (
+        "drug",
+        "normalized_drug",
+        "dose",
+        "single_dose",
+        "daily_dose",
+        "frequency",
+        "route",
+        "duration",
+        "max_duration",
+        "supported_indications",
+        "components",
+        "management",
+    ):
+        text = _text(data.get(key))
+        if text:
+            parts.append(f"{labels.get(key, key)}{text}")
+    return "，".join(parts)
+
+
+def _missing_hp_components(actual: dict[str, Any]) -> str:
+    missing: list[str] = []
+    if actual.get("has_acid_suppressor") is not True:
+        missing.append("PPI/P-CAB")
+    if actual.get("has_bismuth") is not True:
+        missing.append("铋剂")
+    try:
+        antibiotic_count = int(actual.get("hp_antibiotic_count") or 0)
+    except (TypeError, ValueError):
+        antibiotic_count = 0
+    if antibiotic_count < 2:
+        missing.append(f"第{antibiotic_count + 1}种 Hp 抗菌药")
+    return "、".join(missing)
 
 
 def _status_progress(status: str) -> int:
@@ -334,6 +476,75 @@ def _summary_text(finding: dict[str, Any], *, title: str, payload: dict[str, Any
     return summary
 
 
+def _conclusion_text(
+    finding: dict[str, Any],
+    expected_vs_actual: dict[str, Any],
+    record: dict[str, Any] | None,
+    *,
+    rule_id: str,
+    title: str,
+    trigger_reason: str,
+) -> str:
+    actual = _as_dict(expected_vs_actual.get("actual"))
+    expected = _as_dict(expected_vs_actual.get("expected"))
+    diagnosis_text = _text(actual.get("diagnoses")) or _record_diagnosis_text(record)
+    drug_text = _finding_drug_text(expected_vs_actual, record, ppi_only=True)
+
+    if rule_id == "ppi_indication_required_v1":
+        diagnosis_part = f"患者诊断为「{diagnosis_text}」" if diagnosis_text else "当前处方记录"
+        drug_part = f"，处方含 PPI「{drug_text}」" if drug_text else "，处方含 PPI"
+        expected_part = _text(expected.get("supported_indications")) or "GERD/反流性食管炎、消化性溃疡、Hp 根除、上消化道出血、应激性溃疡预防等 PPI 支持适应证"
+        return f"{diagnosis_part}{drug_part}；当前诊断/医嘱与「{expected_part}」未匹配，判定为 PPI 适应证需复核。"
+
+    if rule_id == "ppi_selection_special_population_v1":
+        age_text = _text(actual.get("age")) or _record_age_text(record)
+        context = "、".join(part for part in [age_text, diagnosis_text] if part)
+        drug_part = f"处方含 PPI「{drug_text}」" if drug_text else "处方含 PPI"
+        return f"患者{context or '信息'}命中特殊人群/器官功能状态复核信号，且{drug_part}；判定为 PPI 品种、剂量、疗程及监测要求需复核。"
+
+    if rule_id == "ppi_dose_route_frequency_required_v1":
+        violations = [
+            _text(item.get("reason"))
+            for item in _as_list(expected_vs_actual.get("violations"))
+            if isinstance(item, dict) and _text(item.get("reason"))
+        ]
+        actual_text = _value_map_text(actual)
+        expected_text = _value_map_text(expected)
+        detail = "；".join(violations[:3]) or _text(expected_vs_actual.get("reason")) or trigger_reason
+        parts = [f"处方含 PPI「{drug_text}」" if drug_text else "处方含 PPI"]
+        if actual_text:
+            parts.append(f"实际为{actual_text}")
+        if expected_text:
+            parts.append(f"期望为{expected_text}")
+        if detail:
+            parts.append(f"命中原因：{detail}")
+        return "；".join(parts) + "，判定为 PPI 用法用量需复核。"
+
+    if rule_id == "ppi_duplicate_ppi_or_pcab_v1":
+        drug_text = drug_text or _join_texts(_record_drug_names(record, ppi_only=False), limit=4)
+        return f"处方中存在重复或联合抑酸用药「{drug_text or '未命名药品'}」；未见明确短期联合理由时，判定为重复抑酸用药需复核。"
+
+    if rule_id in {"ppi_omeprazole_clopidogrel_ddi_v1", "ppi_high_risk_ddi_watchlist_v1"}:
+        pair_text = _text(actual.get("drug_pair")) or drug_text
+        management = _text(expected.get("management"))
+        conclusion = f"处方药物组合「{pair_text or '未命名组合'}」命中 PPI 相关相互作用规则"
+        if management:
+            conclusion += f"，建议处理方向为：{management}"
+        return conclusion + "。"
+
+    if rule_id == "ppi_hp_eradication_regimen_incomplete_v1":
+        missing = _missing_hp_components(actual)
+        expected_text = _text(expected.get("components")) or "PPI/P-CAB + 铋剂 + 两种 Hp 抗菌药"
+        if missing:
+            return f"当前记录为 Hp 根除相关适应证，但医嘱未完整匹配「{expected_text}」；缺少或需核对「{missing}」，判定为 Hp 根除方案完整性需核对。"
+        return f"当前记录为 Hp 根除相关适应证，医嘱需按「{expected_text}」核对方案完整性。"
+
+    existing = _text(finding.get("conclusion") or finding.get("conclusion_text"))
+    if existing and not existing.startswith("rule_id="):
+        return existing
+    return trigger_reason or title
+
+
 def _evidence_source_type(item: dict[str, Any]) -> str:
     kind = _text(item.get("source_kind") or item.get("evidence_kind") or item.get("_evidence_source")).lower()
     if kind == "table_cell":
@@ -404,7 +615,7 @@ def _finding_public_id(finding: dict[str, Any], index: int) -> str:
     return _text(finding.get("finding_id") or finding.get("id")) or f"finding-{index:03d}"
 
 
-def _project_finding(finding: dict[str, Any], index: int) -> dict[str, Any]:
+def _project_finding(finding: dict[str, Any], index: int, *, record: dict[str, Any] | None = None) -> dict[str, Any]:
     payload = _as_dict(finding.get("payload") or finding.get("payload_json"))
     expected_vs_actual = _expected_vs_actual(finding)
     status = _finding_status(finding)
@@ -412,7 +623,37 @@ def _project_finding(finding: dict[str, Any], index: int) -> dict[str, Any]:
     error_code = "EVIDENCE_BLOCKED" if status == "blocked" else None
     error_message = "该问题缺少必要证据锚点，已按证据约束阻断。" if status == "blocked" else None
     rule_id = _text(finding.get("rule_id") or finding.get("rule_ref") or finding.get("source_rule_ref")) or None
+    if status == "blocked":
+        return {
+            "finding_id": _finding_public_id(finding, index),
+            "finding_status": status,
+            "dimension": _dimension_label(finding),
+            "rule_id": rule_id,
+            "severity": _text(finding.get("severity") or finding.get("risk_level")) or None,
+            "title": "证据不足已阻断",
+            "summary": error_message,
+            "conclusion": error_message,
+            "trigger_reason": error_message,
+            "actual": {},
+            "expected": {},
+            "violations": [],
+            "recommendation": error_message,
+            "action_recommendation": None,
+            "evidence": evidence,
+            "error_code": error_code,
+            "error_message": error_message,
+        }
     title = _title_text(finding, rule_id=rule_id or "", payload=payload)
+    trigger_reason = _trigger_reason(finding, expected_vs_actual, rule_id=rule_id or "")
+    action_recommendation = _recommendation_text(payload.get("recommendation") or finding.get("recommendation"), rule_id=rule_id or "")
+    conclusion = _conclusion_text(
+        finding,
+        expected_vs_actual,
+        record,
+        rule_id=rule_id or "",
+        title=title,
+        trigger_reason=trigger_reason,
+    )
     return {
         "finding_id": _finding_public_id(finding, index),
         "finding_status": status,
@@ -420,12 +661,14 @@ def _project_finding(finding: dict[str, Any], index: int) -> dict[str, Any]:
         "rule_id": rule_id,
         "severity": _text(finding.get("severity") or finding.get("risk_level")) or None,
         "title": title or None,
-        "summary": _summary_text(finding, title=title, payload=payload) or None,
-        "trigger_reason": _trigger_reason(finding, expected_vs_actual, rule_id=rule_id or ""),
+        "summary": conclusion or _summary_text(finding, title=title, payload=payload) or None,
+        "conclusion": conclusion or None,
+        "trigger_reason": trigger_reason,
         "actual": _safe_strip(expected_vs_actual.get("actual") or {}),
         "expected": _safe_strip(expected_vs_actual.get("expected") or {}),
         "violations": _safe_strip(expected_vs_actual.get("violations") or []),
-        "recommendation": _recommendation_text(payload.get("recommendation") or finding.get("recommendation"), rule_id=rule_id or ""),
+        "recommendation": conclusion or action_recommendation,
+        "action_recommendation": action_recommendation,
         "evidence": evidence,
         "error_code": error_code,
         "error_message": error_message,
@@ -459,7 +702,7 @@ def project_prescription_review_to_record_findings(
                 }
             )
         output["findings"] = [
-            _project_finding(finding, index)
+            _project_finding(finding, index, record=record)
             for index, finding in enumerate(findings_by_record.get(record_id) or [], start=1)
             if isinstance(finding, dict)
         ]
