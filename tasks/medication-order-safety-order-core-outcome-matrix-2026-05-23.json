@@ -1,0 +1,97 @@
+{
+  "schema_version": "medication_order_safety_pilot_outcome_matrix/v1",
+  "generated_at": "2026-05-23T13:44:38.840060+00:00",
+  "input": {
+    "source_kind": "sanitized_batch_preflight_json",
+    "batch_preflight_path_omitted": true,
+    "raw_pdfs_not_read": true,
+    "raw_patient_facts_not_read": true,
+    "db_not_used": true,
+    "llm_not_called": true
+  },
+  "summary": {
+    "case_count": 2,
+    "accepted_for_pilot_smoke_cases": 2,
+    "completed_cases": 2,
+    "fail_closed_cases": 0,
+    "manual_context_used_cases": 2,
+    "parse_failed_cases": 0,
+    "pilot_ready_cases": 2,
+    "preflight_error_cases": 0,
+    "runtime_smoke_passed_cases": 2
+  },
+  "checkpoint_status_counts": {
+    "order_core_fields_source_backed": {
+      "ready_for_complete_source_backed_subset_issue_check": 2
+    },
+    "renal_dose_context_source_backed": {
+      "ready_for_source_backed_renal_check": 2
+    }
+  },
+  "blocking_reason_counts": {},
+  "non_blocking_reason_counts": {
+    "order_subset_mode:missing_medication_order_core_fields": 2
+  },
+  "sanitization_checks": {
+    "schema_ok": true,
+    "batch_preflight_input_paths_omitted": true,
+    "batch_preflight_input_filenames_omitted": true,
+    "batch_preflight_manifest_path_omitted": true,
+    "batch_preflight_raw_pdfs_not_committed": true,
+    "all_case_raw_reports_omitted": true,
+    "privacy_note_present": true,
+    "all_required_sentinels_present": true
+  },
+  "cases": [
+    {
+      "case_index": 1,
+      "completed": true,
+      "accepted_for_pilot_smoke": true,
+      "pilot_ready": true,
+      "runtime_smoke_passed": true,
+      "manual_context_used": true,
+      "preflight_error_count": 0,
+      "parse_error_count": 0,
+      "checkpoint_status": {
+        "order_core_fields_source_backed": "ready_for_complete_source_backed_subset_issue_check",
+        "renal_dose_context_source_backed": "ready_for_source_backed_renal_check"
+      },
+      "checkpoint_readiness_kind": {
+        "order_core_fields_source_backed": "complete_source_backed_subset_ready",
+        "renal_dose_context_source_backed": "source_backed_ready"
+      },
+      "fail_closed": false,
+      "blocking_reasons": [],
+      "non_blocking_reasons": [
+        "order_subset_mode:missing_medication_order_core_fields"
+      ],
+      "raw_report_omitted": true
+    },
+    {
+      "case_index": 2,
+      "completed": true,
+      "accepted_for_pilot_smoke": true,
+      "pilot_ready": true,
+      "runtime_smoke_passed": true,
+      "manual_context_used": true,
+      "preflight_error_count": 0,
+      "parse_error_count": 0,
+      "checkpoint_status": {
+        "order_core_fields_source_backed": "ready_for_complete_source_backed_subset_issue_check",
+        "renal_dose_context_source_backed": "ready_for_source_backed_renal_check"
+      },
+      "checkpoint_readiness_kind": {
+        "order_core_fields_source_backed": "complete_source_backed_subset_ready",
+        "renal_dose_context_source_backed": "source_backed_ready"
+      },
+      "fail_closed": false,
+      "blocking_reasons": [],
+      "non_blocking_reasons": [
+        "order_subset_mode:missing_medication_order_core_fields"
+      ],
+      "raw_report_omitted": true
+    }
+  ],
+  "scope_note": "Pilot outcome matrix only; derived from sanitized batch preflight output and does not claim clinical validation, production launch readiness, or deterministic clinical rule evaluation.",
+  "privacy_note": "Output intentionally omits input paths, filenames, patient identifiers, drug names, lab names, source excerpts, original document contents, and original measurement/order values."
+}

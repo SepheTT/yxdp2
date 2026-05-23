@@ -1,0 +1,80 @@
+{
+  "schema_version": "medication_order_safety_pilot_acceptance/v1",
+  "generated_at": "2026-05-23T13:44:38.817143+00:00",
+  "input": {
+    "source_kind": "sanitized_batch_preflight_json",
+    "batch_preflight_path_omitted": true,
+    "raw_pdfs_not_read": true,
+    "raw_patient_facts_not_read": true,
+    "db_not_used": true,
+    "llm_not_called": true
+  },
+  "criteria": {
+    "criteria_version": "medication_order_safety_pilot_acceptance_criteria/v1",
+    "requires_expected_batch_schema": "medication_order_safety_batch_preflight/v1",
+    "requires_sanitization_sentinels": true,
+    "requires_all_cases_completed": true,
+    "requires_no_preflight_errors": true,
+    "requires_no_parse_failures": true,
+    "requires_runtime_smoke_passed_for_all_completed_cases": true,
+    "requires_all_cases_pilot_ready": true,
+    "requires_mock_llm_batch_preflight": true,
+    "requires_batch_summary_case_row_consistency": true
+  },
+  "decision": {
+    "can_enter_pilot_smoke": true,
+    "decision": "ready_for_pilot_smoke",
+    "blocking_reasons": [],
+    "case_blocking_reason_counts": {}
+  },
+  "batch_summary": {
+    "case_count": 2,
+    "completed_cases": 2,
+    "failed_cases": 0,
+    "preflight_error_cases": 0,
+    "parse_failed_cases": 0,
+    "pilot_ready_cases": 2,
+    "renal_blocked_cases": 0,
+    "manual_context_used_cases": 2,
+    "runtime_smoke_passed_cases": 2
+  },
+  "sanitization_checks": {
+    "schema_ok": true,
+    "batch_preflight_input_paths_omitted": true,
+    "batch_preflight_input_filenames_omitted": true,
+    "batch_preflight_manifest_path_omitted": true,
+    "batch_preflight_raw_pdfs_not_committed": true,
+    "all_case_raw_reports_omitted": true,
+    "privacy_note_present": true,
+    "all_required_sentinels_present": true
+  },
+  "artifact_integrity_checks": {
+    "source_summary_matches_case_rows": true
+  },
+  "cases": [
+    {
+      "case_index": 1,
+      "completed": true,
+      "pilot_ready": true,
+      "renal_ready": true,
+      "runtime_smoke_passed": true,
+      "manual_context_used": true,
+      "preflight_error_count": 0,
+      "parse_error_count": 0,
+      "blocking_reasons": []
+    },
+    {
+      "case_index": 2,
+      "completed": true,
+      "pilot_ready": true,
+      "renal_ready": true,
+      "runtime_smoke_passed": true,
+      "manual_context_used": true,
+      "preflight_error_count": 0,
+      "parse_error_count": 0,
+      "blocking_reasons": []
+    }
+  ],
+  "scope_note": "Pilot acceptance preflight only; reads sanitized batch output and does not claim clinical validation, production launch readiness, or deterministic clinical rule evaluation.",
+  "privacy_note": "Output intentionally omits input paths, filenames, patient identifiers, drug names, lab names, source excerpts, original document contents, and original measurement/order values."
+}

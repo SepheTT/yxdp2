@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from app.graph.cancellation import ReviewRunCancelled
-from app.graph.nodes.extract_patient_facts import extract_patient_facts, _segment_max_chars_for_state
+from app.graph.nodes.extract_patient_facts import extract_patient_facts, _extract_frequency_text, _segment_max_chars_for_state
 from app.skills_runtime.rule_engine import run_rules
 
 
@@ -248,6 +248,16 @@ class TestExtractPatientFactsSchema(unittest.TestCase):
         missing_keys = {item["key"] for item in pharmacy_core["missingness"]}
         self.assertNotIn("missing_medication_order_core_fields", missing_keys)
         self.assertNotIn("missing_renal_function_lab", missing_keys)
+
+    def test_pharmacy_frequency_extracts_latin_token_after_chinese_route(self) -> None:
+        self.assertEqual(_extract_frequency_text("阿司匹林 100 mg 口服qd"), "qd")
+        self.assertEqual(_extract_frequency_text("头孢哌酮 2 g 静脉滴注q12h"), "q12h")
+        self.assertEqual(_extract_frequency_text("布洛芬 10 ml 口服tid"), "tid")
+
+    def test_pharmacy_frequency_does_not_match_latin_token_inside_words(self) -> None:
+        for text in ["100qd", "qd5", "Aqd", "qdA", "Qid_token", "stride", "qdate", "abide"]:
+            with self.subTest(text=text):
+                self.assertEqual(_extract_frequency_text(text), "")
 
     def test_extract_patient_facts_fallback_does_not_treat_labs_as_medications(self) -> None:
         parsed_text = (

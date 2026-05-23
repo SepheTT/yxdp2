@@ -25,7 +25,7 @@ DATE_PATTERN = re.compile(r"(?:19|20)\d{2}[年./-]\d{1,2}[月./-]\d{1,2}日?")
 DOSE_PATTERN = re.compile(r"(?:\d+(?:\.\d+)?\s?(?:mg|g|ml|μg|ug|iu|单位|片|粒|支|次|qd|bid|tid|q\d+h))", re.IGNORECASE)
 DOSE_VALUE_UNIT_PATTERN = re.compile(r"(\d+(?:\.\d+)?)\s*(mg|g|ml|μg|ug|iu|单位|片|粒|支)", re.IGNORECASE)
 FREQUENCY_TEXT_PATTERN = re.compile(
-    r"\b(?:qd|qn|bid|tid|qid|qod|q\d+h|st)\b|"
+    r"(?<![A-Za-z0-9_])(?:qd|qn|bid|tid|qid|qod|q\d+h|st)(?![A-Za-z0-9_])|"
     r"(?:每日|每天|一日|每晚|睡前)?\s*[一二三四五六七八九十0-9]+\s*次(?:/日|每日|每天)?",
     re.IGNORECASE,
 )
