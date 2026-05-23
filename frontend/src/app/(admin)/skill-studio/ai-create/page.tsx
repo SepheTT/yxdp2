@@ -126,6 +126,7 @@ function buildPromptEditorHrefWithReturn(studioReturnHref: string, skillIdValue:
 
 function getStudioToolLabel(toolName: string): string {
   switch (toolName) {
+    case "propose_plan": return "提交方案征求确认";
     case "confirm_requirements": return "确认需求";
     case "create_skill_from_chat": return "创建技能";
     case "preview_skill": return "预览技能";
@@ -1259,6 +1260,62 @@ function ToolResultCard({
           </CollapsibleContent>
         </div>
       </Collapsible>
+
+      {/* propose_plan result card */}
+      {isComplete && isSuccess && inv.toolName === "propose_plan" && parsedResult?.plan && (
+        <div className="rounded-md border border-info-border bg-info-bg p-3 space-y-2">
+          <div className="flex items-center gap-2">
+            <span className="text-primary text-caption font-medium">方案待确认</span>
+            <Badge variant="secondary" className="text-badge">
+              {parsedResult.plan.proposed_runtime_mode}
+            </Badge>
+          </div>
+
+          {parsedResult.plan.understood_intent && (
+            <div className="text-badge">
+              <p className="font-medium text-foreground mb-0.5">我理解到的需求：</p>
+              <p className="text-muted-foreground">{parsedResult.plan.understood_intent}</p>
+            </div>
+          )}
+
+          {Array.isArray(parsedResult.plan.file_role_judgements)
+            && parsedResult.plan.file_role_judgements.length > 0 && (
+            <div className="text-badge space-y-1">
+              <p className="font-medium text-foreground mb-0.5">文件角色判定：</p>
+              <ul className="space-y-0.5 list-disc pl-4 text-muted-foreground">
+                {parsedResult.plan.file_role_judgements.map(
+                  (j: { file_id: string; proposed_role: string; reason: string }, idx: number) => (
+                    <li key={idx}>
+                      <code className="text-foreground">{j.file_id}</code>
+                      {" → "}
+                      <Badge variant="secondary" className="text-badge mx-1">
+                        {j.proposed_role}
+                      </Badge>
+                      <span>{j.reason}</span>
+                    </li>
+                  )
+                )}
+              </ul>
+            </div>
+          )}
+
+          {Array.isArray(parsedResult.plan.questions_for_user)
+            && parsedResult.plan.questions_for_user.length > 0 && (
+            <div className="text-badge space-y-1">
+              <p className="font-medium text-foreground mb-0.5">想请你确认：</p>
+              <ul className="space-y-0.5 list-disc pl-4 text-muted-foreground">
+                {parsedResult.plan.questions_for_user.map((q: string, idx: number) => (
+                  <li key={idx}>{q}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <p className="text-badge text-muted-foreground italic">
+            请在下方回复确认或提出调整意见。
+          </p>
+        </div>
+      )}
 
       {/* preview_skill result card */}
       {isComplete && isSuccess && inv.toolName === "preview_skill" && parsedResult?.preview && (
