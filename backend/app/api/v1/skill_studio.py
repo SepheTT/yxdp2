@@ -2,7 +2,8 @@
 
 Stateless multi-turn conversation — frontend sends full message history each request.
 Backend streams LLM response using the same Data Stream format as chat.py.
-LLM can call tools: preview_skill, create_skill_from_chat, test_skill_prompt, update_skill_prompt.
+LLM can call tools: propose_plan, confirm_requirements, preview_skill,
+create_skill_from_chat, test_skill_prompt, update_skill_prompt, eval_skill.
 """
 
 from __future__ import annotations
@@ -194,11 +195,19 @@ _STUDIO_SYSTEM_PROMPT = (
     "- 若有附件，对每个 file_id 给出角色判定 + 理由（file_role_judgements）\n"
     "- 列出 1-3 个你拿不准、需要用户明确的开放问题（questions_for_user）\n"
     "调用后**停止**，等待用户的下一轮回复。\n"
-    "**系统硬性要求：propose_plan 之后必须有至少一条用户消息，才能调用 confirm_requirements。**\n"
+    "**系统硬性要求：propose_plan 之后必须有至少一条用户消息，才能调用 confirm_requirements；"
+    "且 confirm_requirements 必须是最新一次 propose_plan 之后产生的（如果你又 propose 了新的方案，旧 confirm 会失效，必须重新 confirm）。**\n"
     "用户回复后：\n"
     "- 用户表示同意（任意肯定回复）→ 进入步骤 1.9 调用 confirm_requirements\n"
-    "- 用户提出修改意见 → 重新调用 propose_plan 反映调整后的判定\n"
+    "- 用户提出修改意见 → 重新调用 propose_plan 反映调整后的判定，然后**再次 confirm_requirements**\n"
     "- 不要因为用户给的初始描述很完整就跳过此步——这是和用户对齐的最后一道关\n\n"
+
+    "### 快速创建模式（在硬门禁 0 内仍适用）\n"
+    "如果用户一次性给出了非常完整的需求，你可以把步骤 1.1-1.6 的内容**合并整理到 propose_plan 里一次性提交**，"
+    "而不是逐步追问。但以下三件事绝不能省：\n"
+    "1. **propose_plan**：把你整理出的 understood_intent / runtime_mode / file_role_judgements 一次性提交\n"
+    "2. **等用户回复**：哪怕是一句『好』也算 ack；如果用户提出修改，重新 propose_plan\n"
+    "3. **confirm_requirements**：基于最新 propose 的判定调用\n\n"
 
     "### 阶段 2 — 预览确认\n"
     "- 调用 preview_skill 展示技能配置\n"
@@ -1042,19 +1051,16 @@ def _has_confirmed_requirements(messages: list[dict]) -> bool:
     return _extract_confirmed_requirements(messages) is not None
 
 
-def _has_proposed_and_acked(messages: list[dict]) -> bool:
-    """True if there's a successful propose_plan result followed by ≥1 user message.
+def _latest_propose_plan_result_idx(messages: list[dict]) -> int:
+    """Return the message index of the most recent successful propose_plan tool result.
 
-    Gate semantics: any user message after the latest successful propose_plan tool
-    result counts as ack (including corrective replies — the LLM will re-propose if
-    needed). This is intentionally permissive: blocking on keyword matching would
-    fail when a user types "不对，改成 X" but still expects forward progress.
+    -1 if none found. Shared by _has_proposed_and_acked and
+    _has_fresh_confirmed_requirements so both gates agree on what "latest propose" means.
     """
     propose_ids = _find_tool_call_ids_by_name(messages, "propose_plan")
     if not propose_ids:
-        return False
-
-    last_propose_result_idx = -1
+        return -1
+    last = -1
     for i, msg in enumerate(messages):
         if msg.get("role") != "tool":
             continue
@@ -1065,15 +1071,63 @@ def _has_proposed_and_acked(messages: list[dict]) -> bool:
         except (json.JSONDecodeError, TypeError):
             continue
         if isinstance(content, dict) and content.get("ok") is True:
-            last_propose_result_idx = i
+            last = i
+    return last
 
+
+def _has_proposed_and_acked(messages: list[dict]) -> bool:
+    """True if there's a successful propose_plan result followed by ≥1 user message.
+
+    Gate semantics: any user message after the latest successful propose_plan tool
+    result counts as ack (including corrective replies — the LLM will re-propose if
+    needed). This is intentionally permissive: blocking on keyword matching would
+    fail when a user types "不对，改成 X" but still expects forward progress.
+    """
+    last_propose_result_idx = _latest_propose_plan_result_idx(messages)
     if last_propose_result_idx < 0:
         return False
-
     for msg in messages[last_propose_result_idx + 1:]:
         if msg.get("role") == "user":
             return True
     return False
+
+
+def _has_fresh_confirmed_requirements(messages: list[dict]) -> bool:
+    """True iff the latest successful confirm_requirements is newer than the latest
+    successful propose_plan.
+
+    Closes the stale-confirm gate hole: without this, propose1 → ack → confirm1 →
+    propose2 (revision) → create would reuse confirm1's file_roles even though
+    propose2 represents a new judgement.
+    """
+    confirm_ids = _find_tool_call_ids_by_name(messages, "confirm_requirements")
+    if not confirm_ids:
+        return False
+
+    latest_confirm_idx = -1
+    for i, msg in enumerate(messages):
+        if msg.get("role") != "tool":
+            continue
+        if msg.get("tool_call_id") not in confirm_ids:
+            continue
+        try:
+            content = json.loads(msg.get("content", "") or "{}")
+        except (json.JSONDecodeError, TypeError):
+            continue
+        if isinstance(content, dict) and content.get("status") == "complete":
+            latest_confirm_idx = i
+
+    if latest_confirm_idx < 0:
+        return False
+
+    latest_propose_idx = _latest_propose_plan_result_idx(messages)
+    # If there is no propose at all the gate above (_has_proposed_and_acked) would
+    # already have blocked confirm_requirements; treat missing propose as "not fresh"
+    # for defense in depth.
+    if latest_propose_idx < 0:
+        return False
+
+    return latest_confirm_idx > latest_propose_idx
 
 
 def _validate_confirmed_vs_current(messages: list[dict], context: dict) -> str | None:
@@ -2072,11 +2126,17 @@ async def api_studio_ai_create(
                             })
                             continue
 
-                    # Gate: preview_skill / create_skill_from_chat require confirmed requirements
+                    # Gate: preview_skill / create_skill_from_chat require a confirm
+                    # that is newer than the latest propose_plan (defends against
+                    # reusing a stale confirm after the LLM proposes a revision).
                     if tc["name"] in ("preview_skill", "create_skill_from_chat"):
-                        if not _has_confirmed_requirements(llm_messages):
+                        if not _has_fresh_confirmed_requirements(llm_messages):
                             result = json.dumps({
-                                "error": "必须先调用 confirm_requirements 并获得 status=complete，才能调用此工具。"
+                                "error": (
+                                    "必须先调用 confirm_requirements 并获得 status=complete，"
+                                    "且 confirm 必须在最新的 propose_plan 之后产生。"
+                                    "如果你刚 propose_plan 修订了方案，请先用最新的判定再调一次 confirm_requirements。"
+                                )
                             }, ensure_ascii=False)
                             yield format_tool_result(tc["id"], result)
                             llm_messages.append({

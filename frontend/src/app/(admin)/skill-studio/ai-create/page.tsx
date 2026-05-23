@@ -1278,38 +1278,55 @@ function ToolResultCard({
             </div>
           )}
 
-          {Array.isArray(parsedResult.plan.file_role_judgements)
-            && parsedResult.plan.file_role_judgements.length > 0 && (
-            <div className="text-badge space-y-1">
-              <p className="font-medium text-foreground mb-0.5">文件角色判定：</p>
-              <ul className="space-y-0.5 list-disc pl-4 text-muted-foreground">
-                {parsedResult.plan.file_role_judgements.map(
-                  (j: { file_id: string; proposed_role: string; reason: string }, idx: number) => (
+          {(() => {
+            const rawJudgements = parsedResult.plan.file_role_judgements;
+            if (!Array.isArray(rawJudgements)) return null;
+            const judgements = rawJudgements.filter(
+              (j: unknown): j is { file_id: string; proposed_role: string; reason?: string } =>
+                !!j && typeof j === "object"
+                && typeof (j as { file_id?: unknown }).file_id === "string"
+                && typeof (j as { proposed_role?: unknown }).proposed_role === "string"
+            );
+            if (judgements.length === 0) return null;
+            return (
+              <div className="text-badge space-y-1">
+                <p className="font-medium text-foreground mb-0.5">文件角色判定：</p>
+                <ul className="space-y-0.5 list-disc pl-4 text-muted-foreground">
+                  {judgements.map((j, idx) => (
                     <li key={idx}>
                       <code className="text-foreground">{j.file_id}</code>
                       {" → "}
                       <Badge variant="secondary" className="text-badge mx-1">
                         {j.proposed_role}
                       </Badge>
-                      <span>{j.reason}</span>
+                      {typeof j.reason === "string" && j.reason ? (
+                        <span>{j.reason}</span>
+                      ) : null}
                     </li>
-                  )
-                )}
-              </ul>
-            </div>
-          )}
+                  ))}
+                </ul>
+              </div>
+            );
+          })()}
 
-          {Array.isArray(parsedResult.plan.questions_for_user)
-            && parsedResult.plan.questions_for_user.length > 0 && (
-            <div className="text-badge space-y-1">
-              <p className="font-medium text-foreground mb-0.5">想请你确认：</p>
-              <ul className="space-y-0.5 list-disc pl-4 text-muted-foreground">
-                {parsedResult.plan.questions_for_user.map((q: string, idx: number) => (
-                  <li key={idx}>{q}</li>
-                ))}
-              </ul>
-            </div>
-          )}
+          {(() => {
+            const rawQuestions = parsedResult.plan.questions_for_user;
+            if (!Array.isArray(rawQuestions)) return null;
+            const questions = rawQuestions.filter(
+              (q: unknown): q is string => typeof q === "string" && q.length > 0
+            );
+            if (questions.length === 0) return null;
+            return (
+              <div className="text-badge space-y-1">
+                <p className="font-medium text-foreground mb-0.5">想请你确认：</p>
+                <ul className="space-y-0.5 list-disc pl-4 text-muted-foreground">
+                  {questions.map((q, idx) => (
+                    <li key={idx}>{q}</li>
+                  ))}
+                </ul>
+              </div>
+            );
+          })()}
 
           <p className="text-badge text-muted-foreground italic">
             请在下方回复确认或提出调整意见。
