@@ -700,5 +700,301 @@ class TestCallContextIsolationE2E(unittest.IsolatedAsyncioTestCase):
         pool.shutdown(wait=True)
 
 
+class TestProposePlanTool(unittest.TestCase):
+    def test_propose_plan_tool_is_registered(self):
+        from app.api.v1.skill_studio import (
+            STUDIO_TOOLS,
+            STUDIO_TOOL_EXECUTORS,
+            TOOL_TIMEOUTS,
+        )
+
+        names = [t["function"]["name"] for t in STUDIO_TOOLS]
+        self.assertIn("propose_plan", names)
+        self.assertIn("propose_plan", STUDIO_TOOL_EXECUTORS)
+        self.assertEqual(TOOL_TIMEOUTS["propose_plan"], 5)
+
+        propose = next(
+            t for t in STUDIO_TOOLS if t["function"]["name"] == "propose_plan"
+        )
+        params = propose["function"]["parameters"]
+        required = set(params["required"])
+        self.assertEqual(required, {"understood_intent", "proposed_runtime_mode"})
+
+        props = params["properties"]
+        self.assertIn("file_role_judgements", props)
+        self.assertEqual(
+            set(
+                props["file_role_judgements"]["items"]["properties"]
+                ["proposed_role"]["enum"]
+            ),
+            {"reference", "data_source", "sample"},
+        )
+        self.assertIn("questions_for_user", props)
+
+    def test_execute_propose_plan_echoes_plan(self):
+        from app.api.v1.skill_studio import _execute_propose_plan
+
+        result = json.loads(
+            _execute_propose_plan(
+                {
+                    "understood_intent": "做一个通讯录查询",
+                    "proposed_runtime_mode": "default",
+                    "file_role_judgements": [
+                        {
+                            "file_id": "f-1",
+                            "proposed_role": "data_source",
+                            "reason": "CSV 含联系人列",
+                        }
+                    ],
+                    "questions_for_user": ["要不要支持模糊匹配？"],
+                },
+                context={"user_id": "u-1"},
+            )
+        )
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["plan"]["understood_intent"], "做一个通讯录查询")
+        self.assertEqual(result["plan"]["proposed_runtime_mode"], "default")
+        self.assertEqual(len(result["plan"]["file_role_judgements"]), 1)
+        self.assertEqual(result["plan"]["questions_for_user"], ["要不要支持模糊匹配？"])
+
+    def test_execute_propose_plan_rejects_empty_intent(self):
+        from app.api.v1.skill_studio import _execute_propose_plan
+
+        result = json.loads(
+            _execute_propose_plan(
+                {"understood_intent": "", "proposed_runtime_mode": "default"},
+                context={"user_id": "u-1"},
+            )
+        )
+        self.assertFalse(result["ok"])
+        self.assertIn("understood_intent", result["error"])
+
+    def test_execute_propose_plan_rejects_invalid_runtime_mode(self):
+        from app.api.v1.skill_studio import _execute_propose_plan
+
+        result = json.loads(
+            _execute_propose_plan(
+                {"understood_intent": "做个 skill", "proposed_runtime_mode": "magic"},
+                context={"user_id": "u-1"},
+            )
+        )
+        self.assertFalse(result["ok"])
+        self.assertIn("proposed_runtime_mode", result["error"])
+
+
+class TestProposePlanGate(unittest.TestCase):
+    @staticmethod
+    def _propose_call(call_id: str = "p-1") -> dict:
+        return {
+            "role": "assistant",
+            "tool_calls": [{
+                "id": call_id,
+                "type": "function",
+                "function": {"name": "propose_plan", "arguments": "{}"},
+            }],
+        }
+
+    @staticmethod
+    def _propose_result(call_id: str = "p-1", ok: bool = True) -> dict:
+        return {
+            "role": "tool",
+            "tool_call_id": call_id,
+            "content": json.dumps(
+                {"ok": ok, "plan": {}} if ok else {"ok": False, "error": "x"},
+                ensure_ascii=False,
+            ),
+        }
+
+    def test_blocked_without_propose_plan(self):
+        from app.api.v1.skill_studio import _has_proposed_and_acked
+
+        messages = [
+            {"role": "user", "content": "做个查询 skill"},
+        ]
+        self.assertFalse(_has_proposed_and_acked(messages))
+
+    def test_blocked_when_propose_failed(self):
+        """propose_plan 返回 ok=False 不算成功提议。"""
+        from app.api.v1.skill_studio import _has_proposed_and_acked
+
+        messages = [
+            {"role": "user", "content": "做个查询"},
+            self._propose_call(),
+            self._propose_result(ok=False),
+            {"role": "user", "content": "再来"},
+        ]
+        self.assertFalse(_has_proposed_and_acked(messages))
+
+    def test_blocked_when_no_user_ack_after_propose(self):
+        from app.api.v1.skill_studio import _has_proposed_and_acked
+
+        messages = [
+            {"role": "user", "content": "做个查询 skill"},
+            self._propose_call(),
+            self._propose_result(),
+            # 没有后续 user 消息
+        ]
+        self.assertFalse(_has_proposed_and_acked(messages))
+
+    def test_allowed_after_propose_and_user_ack(self):
+        from app.api.v1.skill_studio import _has_proposed_and_acked
+
+        messages = [
+            {"role": "user", "content": "做个查询 skill"},
+            self._propose_call(),
+            self._propose_result(),
+            {"role": "user", "content": "好的，确认"},
+        ]
+        self.assertTrue(_has_proposed_and_acked(messages))
+
+    def test_corrective_user_reply_counts_as_ack(self):
+        """任意用户消息都算 ack（即使是『不对，改成 X』），LLM 会重新 propose。"""
+        from app.api.v1.skill_studio import _has_proposed_and_acked
+
+        messages = [
+            {"role": "user", "content": "做个查询 skill"},
+            self._propose_call(),
+            self._propose_result(),
+            {"role": "user", "content": "不对，把 a.csv 改成 sample"},
+        ]
+        self.assertTrue(_has_proposed_and_acked(messages))
+
+    def test_uses_latest_propose_when_multiple(self):
+        """多次 propose_plan 时，看最新一次结果之后是否有 user 消息。"""
+        from app.api.v1.skill_studio import _has_proposed_and_acked
+
+        messages = [
+            {"role": "user", "content": "做个 skill"},
+            self._propose_call("p-1"),
+            self._propose_result("p-1"),
+            {"role": "user", "content": "改改"},
+            self._propose_call("p-2"),
+            self._propose_result("p-2"),
+            # 第二次 propose 后没有 user 消息
+        ]
+        self.assertFalse(_has_proposed_and_acked(messages))
+
+    def test_system_prompt_mentions_propose_plan_gate(self):
+        """system prompt 包含硬门禁 0 段落和"快速创建模式（在硬门禁 0 内仍适用）"。
+
+        "快速创建模式" 段落允许 LLM 在用户输入完整时合并步骤，但仍强制 propose_plan +
+        user ack + confirm_requirements 三步不能省。
+        """
+        from app.api.v1.skill_studio import _STUDIO_SYSTEM_PROMPT
+
+        self.assertIn("硬门禁 0", _STUDIO_SYSTEM_PROMPT)
+        self.assertIn("propose_plan", _STUDIO_SYSTEM_PROMPT)
+        # 新版"快速创建模式"段落明确依赖硬门禁 0
+        self.assertIn("快速创建模式（在硬门禁 0 内仍适用）", _STUDIO_SYSTEM_PROMPT)
+
+
+class TestFreshConfirmedRequirementsGate(unittest.TestCase):
+    """Major #1: confirm_requirements must be newer than the latest propose_plan.
+
+    Without this, the LLM could: propose1 → ack → confirm1 → propose2 →
+    (skip user ack) → create_skill_from_chat, reusing the stale confirm1
+    even though propose2 represents a revision.
+    """
+
+    @staticmethod
+    def _propose_pair(call_id: str) -> list[dict]:
+        return [
+            {
+                "role": "assistant",
+                "tool_calls": [{
+                    "id": call_id,
+                    "type": "function",
+                    "function": {"name": "propose_plan", "arguments": "{}"},
+                }],
+            },
+            {
+                "role": "tool",
+                "tool_call_id": call_id,
+                "content": json.dumps({"ok": True, "plan": {}}, ensure_ascii=False),
+            },
+        ]
+
+    @staticmethod
+    def _confirm_pair(call_id: str, complete: bool = True) -> list[dict]:
+        return [
+            {
+                "role": "assistant",
+                "tool_calls": [{
+                    "id": call_id,
+                    "type": "function",
+                    "function": {"name": "confirm_requirements", "arguments": "{}"},
+                }],
+            },
+            {
+                "role": "tool",
+                "tool_call_id": call_id,
+                "content": json.dumps(
+                    {"status": "complete" if complete else "incomplete",
+                     "confirmed_args": {"file_roles": []}},
+                    ensure_ascii=False,
+                ),
+            },
+        ]
+
+    def test_fresh_when_only_one_propose_and_one_confirm(self):
+        from app.api.v1.skill_studio import _has_fresh_confirmed_requirements
+
+        messages = [
+            {"role": "user", "content": "做个 skill"},
+            *self._propose_pair("p-1"),
+            {"role": "user", "content": "确认"},
+            *self._confirm_pair("c-1"),
+        ]
+        self.assertTrue(_has_fresh_confirmed_requirements(messages))
+
+    def test_stale_when_new_propose_after_confirm(self):
+        """propose1 → ack → confirm1 → propose2 → 旧 confirm1 失效。"""
+        from app.api.v1.skill_studio import _has_fresh_confirmed_requirements
+
+        messages = [
+            {"role": "user", "content": "做个 skill"},
+            *self._propose_pair("p-1"),
+            {"role": "user", "content": "确认"},
+            *self._confirm_pair("c-1"),
+            *self._propose_pair("p-2"),
+        ]
+        self.assertFalse(_has_fresh_confirmed_requirements(messages))
+
+    def test_fresh_when_new_confirm_after_new_propose(self):
+        """propose1 → confirm1 → propose2 → confirm2 → confirm2 有效。"""
+        from app.api.v1.skill_studio import _has_fresh_confirmed_requirements
+
+        messages = [
+            {"role": "user", "content": "做个 skill"},
+            *self._propose_pair("p-1"),
+            {"role": "user", "content": "确认"},
+            *self._confirm_pair("c-1"),
+            *self._propose_pair("p-2"),
+            {"role": "user", "content": "好"},
+            *self._confirm_pair("c-2"),
+        ]
+        self.assertTrue(_has_fresh_confirmed_requirements(messages))
+
+    def test_no_confirm_means_not_fresh(self):
+        from app.api.v1.skill_studio import _has_fresh_confirmed_requirements
+
+        messages = [
+            {"role": "user", "content": "做个 skill"},
+            *self._propose_pair("p-1"),
+        ]
+        self.assertFalse(_has_fresh_confirmed_requirements(messages))
+
+    def test_incomplete_confirm_does_not_count(self):
+        from app.api.v1.skill_studio import _has_fresh_confirmed_requirements
+
+        messages = [
+            {"role": "user", "content": "做个 skill"},
+            *self._propose_pair("p-1"),
+            {"role": "user", "content": "确认"},
+            *self._confirm_pair("c-1", complete=False),
+        ]
+        self.assertFalse(_has_fresh_confirmed_requirements(messages))
+
+
 if __name__ == "__main__":
     unittest.main()

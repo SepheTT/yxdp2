@@ -126,6 +126,7 @@ function buildPromptEditorHrefWithReturn(studioReturnHref: string, skillIdValue:
 
 function getStudioToolLabel(toolName: string): string {
   switch (toolName) {
+    case "propose_plan": return "提交方案征求确认";
     case "confirm_requirements": return "确认需求";
     case "create_skill_from_chat": return "创建技能";
     case "preview_skill": return "预览技能";
@@ -1259,6 +1260,79 @@ function ToolResultCard({
           </CollapsibleContent>
         </div>
       </Collapsible>
+
+      {/* propose_plan result card */}
+      {isComplete && isSuccess && inv.toolName === "propose_plan" && parsedResult?.plan && (
+        <div className="rounded-md border border-info-border bg-info-bg p-3 space-y-2">
+          <div className="flex items-center gap-2">
+            <span className="text-primary text-caption font-medium">方案待确认</span>
+            <Badge variant="secondary" className="text-badge">
+              {parsedResult.plan.proposed_runtime_mode}
+            </Badge>
+          </div>
+
+          {parsedResult.plan.understood_intent && (
+            <div className="text-badge">
+              <p className="font-medium text-foreground mb-0.5">我理解到的需求：</p>
+              <p className="text-muted-foreground">{parsedResult.plan.understood_intent}</p>
+            </div>
+          )}
+
+          {(() => {
+            const rawJudgements = parsedResult.plan.file_role_judgements;
+            if (!Array.isArray(rawJudgements)) return null;
+            const judgements = rawJudgements.filter(
+              (j: unknown): j is { file_id: string; proposed_role: string; reason?: string } =>
+                !!j && typeof j === "object"
+                && typeof (j as { file_id?: unknown }).file_id === "string"
+                && typeof (j as { proposed_role?: unknown }).proposed_role === "string"
+            );
+            if (judgements.length === 0) return null;
+            return (
+              <div className="text-badge space-y-1">
+                <p className="font-medium text-foreground mb-0.5">文件角色判定：</p>
+                <ul className="space-y-0.5 list-disc pl-4 text-muted-foreground">
+                  {judgements.map((j, idx) => (
+                    <li key={idx}>
+                      <code className="text-foreground">{j.file_id}</code>
+                      {" → "}
+                      <Badge variant="secondary" className="text-badge mx-1">
+                        {j.proposed_role}
+                      </Badge>
+                      {typeof j.reason === "string" && j.reason ? (
+                        <span>{j.reason}</span>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            );
+          })()}
+
+          {(() => {
+            const rawQuestions = parsedResult.plan.questions_for_user;
+            if (!Array.isArray(rawQuestions)) return null;
+            const questions = rawQuestions.filter(
+              (q: unknown): q is string => typeof q === "string" && q.length > 0
+            );
+            if (questions.length === 0) return null;
+            return (
+              <div className="text-badge space-y-1">
+                <p className="font-medium text-foreground mb-0.5">想请你确认：</p>
+                <ul className="space-y-0.5 list-disc pl-4 text-muted-foreground">
+                  {questions.map((q, idx) => (
+                    <li key={idx}>{q}</li>
+                  ))}
+                </ul>
+              </div>
+            );
+          })()}
+
+          <p className="text-badge text-muted-foreground italic">
+            请在下方回复确认或提出调整意见。
+          </p>
+        </div>
+      )}
 
       {/* preview_skill result card */}
       {isComplete && isSuccess && inv.toolName === "preview_skill" && parsedResult?.preview && (
