@@ -159,3 +159,35 @@
 - 组件判"完成"时，列出所有可能的终态来源：live SSE event、持久化 message、独立 progress 表。任何一个说完成就算完成。
 - 特别注意 hydrate 路径：从 DB 读回的数据不会走 live event 流，所以依赖 runtime ref 的判定必须补 DB state 分支。
 - "这个判定在首次加载后还成立吗？"是自测 checklist 的固定一项。
+
+---
+
+## 2026-05-23: AI Create 调研与 propose_plan gate（PR #335 / #336）
+
+### "AI 行为偏差"假设要先用数据验证（L-05）
+
+**问题**: 用户报告 ai-create 页 "AI 没沟通就生成 skill" + "右侧预览没有数据项与上传 Excel 关联"。我从代码静态分析推断：前端 EnhancedFilePicker 默认 `role=reference` + 用户消息前缀"[用户已标注文件角色]" → AI 跳过沟通 → 4 个 Excel 被切片进 KB（reference 路径）。整段 root-cause 分析写得很自洽，差点据此动代码。
+SQL 一查全反了：`skill_kb_bindings` = 0 行，`skill_data_tables` = 4 行（4 个 sdt_xxx 表 + 692 行数据），prompt_template 写得很专业（包含 query_data_table 强约束、四表 JOIN 关系、查询策略、空结果处理）。AI 实际表现远好于我的悲观推测。
+
+**规则**:
+- 涉及"LLM 在某种诱因下应该会做错事"的根因假设时，**先用真实数据库状态/真实输出验证**，再写"问题是 X"的报告。LLM 不像静态代码，它的实际行为可能比你的悲观推测好得多——也可能更糟，但都需要数据。
+- 用户报告"AI 出错了"+ 一个症状，不等于 AI 真的全错。先确认症状的范围：是 AI 决策错（数据可证伪），还是用户感知错（UI 没暴露 AI 的正确决策）。
+- 链路里"前端 → LLM → 后端持久化"任何一段都可能是症状根因，不要锚在最容易解释的那一段。
+
+### "用户看不到 X" 要分清是 UI 没渲染还是 X 不存在（L-06）
+
+**问题**: 用户说"右侧预览没有任何数据项与上传的 Excel 文件关联"，我一开始默认是后端绑定逻辑出错。实际后端 4 个 `sdt_xxx` 数据表都建好了，UI 显示"尚未绑定任何资料文件"的原因是 InlineSkillEditor 在「运行时」tab 用的是 `FileBindingsPanel`，这个组件**只查 `skill_kb_bindings` 表，完全不查 `skill_data_tables` 表**。同代码库已存在的 `SkillResourcePanel` 能同时展示三类资源，但只在完整版编辑器里用，没嵌进 inline 编辑器。
+
+**规则**:
+- 用户报告"看不到 X"时，先把 "X 不存在" 和 "X 存在但 UI 不渲染" 分开验证：直接查数据库或 API 看 X 是否真存在；如果存在，沿着负责渲染该区域的组件链找视野盲区（哪个组件查了哪些数据源、漏了哪些）。
+- "FileBindingsPanel"、"ResourceList"这种名字看起来全包的组件往往只覆盖一个数据源（KB 绑定 vs data_source 表 vs script vs bundle），改的时候要看它的 API 调用清单而不是名字。
+- 同一资源（"绑定的文件"）后端拆成多张表存（kb 切片、PG 表、sample 绑定）时，前端必须有一个聚合视图——否则用户被前端的"分片视野"误导。
+
+### 前端在用户消息里注入"系统决策"前缀 = 给 LLM 的强暗示（L-07）
+
+**问题**: ai-create/page.tsx 在第一条用户消息前自动注入 `[用户已标注文件角色]\n- file.xlsx → 参考依据 ...` 前缀（角色取自 EnhancedFilePicker 的默认值 + 用户在 picker 里改的选择）。LLM 收到后把它当作"用户主动陈述的角色决定"对待，触发 system prompt 中"用户已经做过 1.2 步骤、可走快速创建"的分支。前端的"省一步 UX hint" 变成了 LLM 行为绕过的开关。
+
+**规则**:
+- 前端为了"避免重复询问"在 user message 里注入元信息（"[用户已选]"、"[用户已确认]"、"[用户已标注]"）时，LLM 会把它当成用户的明确陈述对待，跳过 system prompt 里相应的追问步骤。这种"前端便利层"必须和 system prompt 的强约束语义对齐——要么前端不注入，要么 system prompt 明确告知"该前缀只是 picker 默认值，仍需逐项确认"。
+- 用 default 值（如"默认 role=reference"）+ 隐藏注入做 UX，远比让用户在 picker 里显式选择更危险：默认值在 UI 上看起来"灰色未决定"，但发给 LLM 的字符串是"已决定"。
+- 解决"AI 跳过沟通"类问题不要只调 system prompt（它是软约束），优先用工具调用顺序的硬 gate（如 propose_plan + 用户 ack 才能 confirm_requirements）。后端 gate 才是真的强制。
