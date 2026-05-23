@@ -745,7 +745,10 @@ export default function InlineSkillEditor({
                     <SkillResourcePanel
                       skillId={skillId}
                       executionProfile={skill?.execution_profile}
-                      dataSourceActive={draft.runtime_mode === "default"}
+                      dataSourceActive={
+                        draft.required_assets.includes("data_source")
+                        || draft.run_contract.needs_data_source
+                      }
                       showToast={showToast}
                     />
                   </CardContent>
