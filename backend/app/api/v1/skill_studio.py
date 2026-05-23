@@ -63,6 +63,7 @@ _TOOL_EXECUTOR_POOL = ThreadPoolExecutor(max_workers=16, thread_name_prefix="stu
 
 # Per-tool timeout overrides (seconds). None = derive at runtime.
 TOOL_TIMEOUTS: dict[str, int | None] = {
+    "propose_plan": 5,            # Pure computation, no I/O
     "confirm_requirements": 5,    # Pure computation, no I/O
     "preview_skill": 5,           # Pure computation, no I/O
     "create_skill_from_chat": 30, # DB operations
@@ -395,6 +396,56 @@ _STUDIO_SYSTEM_PROMPT = (
 # ─── Tool definitions ──────────────────────────────────────────────
 
 STUDIO_TOOLS: List[Dict[str, Any]] = [
+    {
+        "type": "function",
+        "function": {
+            "name": "propose_plan",
+            "description": (
+                "在调用 confirm_requirements 之前必须先调用此工具，向用户提交你对需求的"
+                "理解、文件角色判定和待用户澄清的开放问题，等待用户回复后才能继续。"
+                "系统硬性要求：propose_plan 之后必须有至少一条用户消息，才能进入 confirm_requirements。"
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "understood_intent": {
+                        "type": "string",
+                        "description": "一句话概括你理解到的用户需求",
+                    },
+                    "proposed_runtime_mode": {
+                        "type": "string",
+                        "enum": ["default", "deep_agent", "workflow"],
+                        "description": "你建议的运行模式",
+                    },
+                    "file_role_judgements": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "file_id": {"type": "string"},
+                                "proposed_role": {
+                                    "type": "string",
+                                    "enum": ["reference", "data_source", "sample"],
+                                },
+                                "reason": {
+                                    "type": "string",
+                                    "description": "简述判定理由（基于文件名/列名/样例）",
+                                },
+                            },
+                            "required": ["file_id", "proposed_role", "reason"],
+                        },
+                        "description": "对每个上传文件的角色判定（无文件时留空数组）",
+                    },
+                    "questions_for_user": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "需要用户回答或确认的开放问题（可空数组）",
+                    },
+                },
+                "required": ["understood_intent", "proposed_runtime_mode"],
+            },
+        },
+    },
     {
         "type": "function",
         "function": {
@@ -1004,6 +1055,44 @@ def _validate_confirmed_vs_current(messages: list[dict], context: dict) -> str |
             parts.append("所有附件已移除，请以空 file_roles 重新确认")
         return f"附件已变更，请重新调用 confirm_requirements。{'；'.join(parts)}"
     return None
+
+
+def _execute_propose_plan(args: dict, *, context: Any = None) -> str:
+    """Pure computation: echo back the proposed plan as a structured payload.
+
+    No DB writes. Frontend renders this as a chat card asking the user to
+    confirm or adjust before the LLM proceeds to confirm_requirements.
+    """
+    understood = str(args.get("understood_intent") or "").strip()
+    runtime_mode = str(args.get("proposed_runtime_mode") or "").strip()
+
+    if not understood:
+        return json.dumps(
+            {"ok": False, "error": "understood_intent 不能为空"},
+            ensure_ascii=False,
+        )
+    if runtime_mode not in {"default", "deep_agent", "workflow"}:
+        return json.dumps(
+            {"ok": False, "error": "proposed_runtime_mode 必须是 default/deep_agent/workflow"},
+            ensure_ascii=False,
+        )
+
+    file_judgements = args.get("file_role_judgements") or []
+    questions = args.get("questions_for_user") or []
+
+    return json.dumps(
+        {
+            "ok": True,
+            "plan": {
+                "understood_intent": understood,
+                "proposed_runtime_mode": runtime_mode,
+                "file_role_judgements": file_judgements,
+                "questions_for_user": questions,
+            },
+            "message": "已向用户提交方案，等待用户在下一轮回复后再调用 confirm_requirements。",
+        },
+        ensure_ascii=False,
+    )
 
 
 def _execute_confirm_requirements(args: dict, *, context: Any = None) -> str:
@@ -1729,6 +1818,7 @@ def _execute_eval_skill(args: dict, *, context: Any = None) -> str:
 
 
 STUDIO_TOOL_EXECUTORS = {
+    "propose_plan": _execute_propose_plan,
     "confirm_requirements": _execute_confirm_requirements,
     "create_skill_from_chat": _execute_create_skill,
     "preview_skill": _execute_preview_skill,

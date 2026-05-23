@@ -700,5 +700,87 @@ class TestCallContextIsolationE2E(unittest.IsolatedAsyncioTestCase):
         pool.shutdown(wait=True)
 
 
+class TestProposePlanTool(unittest.TestCase):
+    def test_propose_plan_tool_is_registered(self):
+        from app.api.v1.skill_studio import (
+            STUDIO_TOOLS,
+            STUDIO_TOOL_EXECUTORS,
+            TOOL_TIMEOUTS,
+        )
+
+        names = [t["function"]["name"] for t in STUDIO_TOOLS]
+        self.assertIn("propose_plan", names)
+        self.assertIn("propose_plan", STUDIO_TOOL_EXECUTORS)
+        self.assertEqual(TOOL_TIMEOUTS["propose_plan"], 5)
+
+        propose = next(
+            t for t in STUDIO_TOOLS if t["function"]["name"] == "propose_plan"
+        )
+        params = propose["function"]["parameters"]
+        required = set(params["required"])
+        self.assertEqual(required, {"understood_intent", "proposed_runtime_mode"})
+
+        props = params["properties"]
+        self.assertIn("file_role_judgements", props)
+        self.assertEqual(
+            set(
+                props["file_role_judgements"]["items"]["properties"]
+                ["proposed_role"]["enum"]
+            ),
+            {"reference", "data_source", "sample"},
+        )
+        self.assertIn("questions_for_user", props)
+
+    def test_execute_propose_plan_echoes_plan(self):
+        from app.api.v1.skill_studio import _execute_propose_plan
+
+        result = json.loads(
+            _execute_propose_plan(
+                {
+                    "understood_intent": "做一个通讯录查询",
+                    "proposed_runtime_mode": "default",
+                    "file_role_judgements": [
+                        {
+                            "file_id": "f-1",
+                            "proposed_role": "data_source",
+                            "reason": "CSV 含联系人列",
+                        }
+                    ],
+                    "questions_for_user": ["要不要支持模糊匹配？"],
+                },
+                context={"user_id": "u-1"},
+            )
+        )
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["plan"]["understood_intent"], "做一个通讯录查询")
+        self.assertEqual(result["plan"]["proposed_runtime_mode"], "default")
+        self.assertEqual(len(result["plan"]["file_role_judgements"]), 1)
+        self.assertEqual(result["plan"]["questions_for_user"], ["要不要支持模糊匹配？"])
+
+    def test_execute_propose_plan_rejects_empty_intent(self):
+        from app.api.v1.skill_studio import _execute_propose_plan
+
+        result = json.loads(
+            _execute_propose_plan(
+                {"understood_intent": "", "proposed_runtime_mode": "default"},
+                context={"user_id": "u-1"},
+            )
+        )
+        self.assertFalse(result["ok"])
+        self.assertIn("understood_intent", result["error"])
+
+    def test_execute_propose_plan_rejects_invalid_runtime_mode(self):
+        from app.api.v1.skill_studio import _execute_propose_plan
+
+        result = json.loads(
+            _execute_propose_plan(
+                {"understood_intent": "做个 skill", "proposed_runtime_mode": "magic"},
+                context={"user_id": "u-1"},
+            )
+        )
+        self.assertFalse(result["ok"])
+        self.assertIn("proposed_runtime_mode", result["error"])
+
+
 if __name__ == "__main__":
     unittest.main()
