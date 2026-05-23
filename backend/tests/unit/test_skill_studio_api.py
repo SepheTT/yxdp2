@@ -874,6 +874,14 @@ class TestProposePlanGate(unittest.TestCase):
         ]
         self.assertFalse(_has_proposed_and_acked(messages))
 
+    def test_system_prompt_mentions_propose_plan_gate(self):
+        """system prompt 包含硬门禁 0 段落，不再包含旧的"快速创建模式"。"""
+        from app.api.v1.skill_studio import _STUDIO_SYSTEM_PROMPT
+
+        self.assertIn("硬门禁 0", _STUDIO_SYSTEM_PROMPT)
+        self.assertIn("propose_plan", _STUDIO_SYSTEM_PROMPT)
+        self.assertNotIn("### 快速创建模式", _STUDIO_SYSTEM_PROMPT)
+
 
 if __name__ == "__main__":
     unittest.main()
