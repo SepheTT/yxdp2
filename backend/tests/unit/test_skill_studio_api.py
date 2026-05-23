@@ -782,5 +782,98 @@ class TestProposePlanTool(unittest.TestCase):
         self.assertIn("proposed_runtime_mode", result["error"])
 
 
+class TestProposePlanGate(unittest.TestCase):
+    @staticmethod
+    def _propose_call(call_id: str = "p-1") -> dict:
+        return {
+            "role": "assistant",
+            "tool_calls": [{
+                "id": call_id,
+                "type": "function",
+                "function": {"name": "propose_plan", "arguments": "{}"},
+            }],
+        }
+
+    @staticmethod
+    def _propose_result(call_id: str = "p-1", ok: bool = True) -> dict:
+        return {
+            "role": "tool",
+            "tool_call_id": call_id,
+            "content": json.dumps(
+                {"ok": ok, "plan": {}} if ok else {"ok": False, "error": "x"},
+                ensure_ascii=False,
+            ),
+        }
+
+    def test_blocked_without_propose_plan(self):
+        from app.api.v1.skill_studio import _has_proposed_and_acked
+
+        messages = [
+            {"role": "user", "content": "做个查询 skill"},
+        ]
+        self.assertFalse(_has_proposed_and_acked(messages))
+
+    def test_blocked_when_propose_failed(self):
+        """propose_plan 返回 ok=False 不算成功提议。"""
+        from app.api.v1.skill_studio import _has_proposed_and_acked
+
+        messages = [
+            {"role": "user", "content": "做个查询"},
+            self._propose_call(),
+            self._propose_result(ok=False),
+            {"role": "user", "content": "再来"},
+        ]
+        self.assertFalse(_has_proposed_and_acked(messages))
+
+    def test_blocked_when_no_user_ack_after_propose(self):
+        from app.api.v1.skill_studio import _has_proposed_and_acked
+
+        messages = [
+            {"role": "user", "content": "做个查询 skill"},
+            self._propose_call(),
+            self._propose_result(),
+            # 没有后续 user 消息
+        ]
+        self.assertFalse(_has_proposed_and_acked(messages))
+
+    def test_allowed_after_propose_and_user_ack(self):
+        from app.api.v1.skill_studio import _has_proposed_and_acked
+
+        messages = [
+            {"role": "user", "content": "做个查询 skill"},
+            self._propose_call(),
+            self._propose_result(),
+            {"role": "user", "content": "好的，确认"},
+        ]
+        self.assertTrue(_has_proposed_and_acked(messages))
+
+    def test_corrective_user_reply_counts_as_ack(self):
+        """任意用户消息都算 ack（即使是『不对，改成 X』），LLM 会重新 propose。"""
+        from app.api.v1.skill_studio import _has_proposed_and_acked
+
+        messages = [
+            {"role": "user", "content": "做个查询 skill"},
+            self._propose_call(),
+            self._propose_result(),
+            {"role": "user", "content": "不对，把 a.csv 改成 sample"},
+        ]
+        self.assertTrue(_has_proposed_and_acked(messages))
+
+    def test_uses_latest_propose_when_multiple(self):
+        """多次 propose_plan 时，看最新一次结果之后是否有 user 消息。"""
+        from app.api.v1.skill_studio import _has_proposed_and_acked
+
+        messages = [
+            {"role": "user", "content": "做个 skill"},
+            self._propose_call("p-1"),
+            self._propose_result("p-1"),
+            {"role": "user", "content": "改改"},
+            self._propose_call("p-2"),
+            self._propose_result("p-2"),
+            # 第二次 propose 后没有 user 消息
+        ]
+        self.assertFalse(_has_proposed_and_acked(messages))
+
+
 if __name__ == "__main__":
     unittest.main()

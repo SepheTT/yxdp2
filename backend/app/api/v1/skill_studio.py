@@ -1036,6 +1036,40 @@ def _has_confirmed_requirements(messages: list[dict]) -> bool:
     return _extract_confirmed_requirements(messages) is not None
 
 
+def _has_proposed_and_acked(messages: list[dict]) -> bool:
+    """True if there's a successful propose_plan result followed by ≥1 user message.
+
+    Gate semantics: any user message after the latest successful propose_plan tool
+    result counts as ack (including corrective replies — the LLM will re-propose if
+    needed). This is intentionally permissive: blocking on keyword matching would
+    fail when a user types "不对，改成 X" but still expects forward progress.
+    """
+    propose_ids = _find_tool_call_ids_by_name(messages, "propose_plan")
+    if not propose_ids:
+        return False
+
+    last_propose_result_idx = -1
+    for i, msg in enumerate(messages):
+        if msg.get("role") != "tool":
+            continue
+        if msg.get("tool_call_id") not in propose_ids:
+            continue
+        try:
+            content = json.loads(msg.get("content", "") or "{}")
+        except (json.JSONDecodeError, TypeError):
+            continue
+        if isinstance(content, dict) and content.get("ok") is True:
+            last_propose_result_idx = i
+
+    if last_propose_result_idx < 0:
+        return False
+
+    for msg in messages[last_propose_result_idx + 1:]:
+        if msg.get("role") == "user":
+            return True
+    return False
+
+
 def _validate_confirmed_vs_current(messages: list[dict], context: dict) -> str | None:
     """When files are involved, validate confirmed file_roles match current file_ids."""
     confirmed = _extract_confirmed_requirements(messages)
@@ -2017,6 +2051,20 @@ async def api_studio_ai_create(
                             },
                         }],
                     })
+
+                    # Gate: confirm_requirements requires propose_plan + user ack first
+                    if tc["name"] == "confirm_requirements":
+                        if not _has_proposed_and_acked(llm_messages):
+                            result = json.dumps({
+                                "error": "必须先调用 propose_plan 并等待用户回复后，才能调用 confirm_requirements。"
+                            }, ensure_ascii=False)
+                            yield format_tool_result(tc["id"], result)
+                            llm_messages.append({
+                                "role": "tool",
+                                "tool_call_id": tc["id"],
+                                "content": result,
+                            })
+                            continue
 
                     # Gate: preview_skill / create_skill_from_chat require confirmed requirements
                     if tc["name"] in ("preview_skill", "create_skill_from_chat"):
