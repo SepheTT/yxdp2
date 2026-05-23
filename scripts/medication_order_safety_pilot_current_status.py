@@ -1,0 +1,337 @@
+#!/usr/bin/env python3
+"""Build the current sanitized Medication Order Safety pilot status index.
+
+The status index reads only sanitized downstream artifacts. It does not read
+PDFs, patient facts, DB rows, LLM outputs, filenames, source excerpts,
+verbatim content, or original measurement/order values.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+from datetime import date, datetime, timezone
+from pathlib import Path
+from typing import Any
+
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+CURRENT_STATUS_SCHEMA_VERSION = "medication_order_safety_pilot_current_status/v1"
+ORDER_CP_ID = "order_core_fields_source_backed"
+RENAL_CP_ID = "renal_dose_context_source_backed"
+
+
+def _as_dict(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _int(value: Any) -> int:
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _load_json_object(path: Path, *, arg_name: str) -> dict[str, Any]:
+    value = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(value, dict):
+        raise ValueError(f"{arg_name} must contain a JSON object")
+    return value
+
+
+def _utc_now_iso() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def _checkpoint_ready_count(outcome: dict[str, Any], checkpoint_id: str) -> int:
+    counts = _as_dict(_as_dict(outcome.get("checkpoint_status_counts")).get(checkpoint_id))
+    if checkpoint_id == ORDER_CP_ID:
+        return _int(counts.get("ready_for_source_backed_issue_check")) + _int(
+            counts.get("ready_for_complete_source_backed_subset_issue_check")
+        )
+    if checkpoint_id == RENAL_CP_ID:
+        return _int(counts.get("ready_for_source_backed_renal_check"))
+    return 0
+
+
+def _all_raw_reports_omitted(report: dict[str, Any]) -> bool:
+    cases = report.get("cases") if isinstance(report.get("cases"), list) else []
+    return bool(cases) and all(bool(_as_dict(item).get("raw_report_omitted")) for item in cases)
+
+
+def _sanitization_summary(
+    batch: dict[str, Any],
+    acceptance: dict[str, Any],
+    outcome: dict[str, Any],
+    operations: dict[str, Any],
+    candidate_smoke: dict[str, Any],
+    artifact_guard: dict[str, Any] | None,
+) -> dict[str, bool]:
+    batch_input = _as_dict(batch.get("input"))
+    candidate_input = _as_dict(candidate_smoke.get("input"))
+    checks = {
+        "batch_paths_omitted": bool(batch_input.get("input_paths_omitted")),
+        "batch_filenames_omitted": bool(batch_input.get("input_filenames_omitted")),
+        "batch_manifest_path_omitted": bool(batch_input.get("manifest_path_omitted")),
+        "batch_raw_reports_omitted": _all_raw_reports_omitted(batch),
+        "acceptance_sentinels_present": bool(
+            _as_dict(acceptance.get("sanitization_checks")).get("all_required_sentinels_present")
+        ),
+        "outcome_sentinels_present": bool(
+            _as_dict(outcome.get("sanitization_checks")).get("all_required_sentinels_present")
+        ),
+        "operations_sentinels_present": bool(
+            _as_dict(operations.get("sanitization_checks")).get("all_required_sentinels_present")
+        ),
+        "operations_integrity_passed": bool(
+            _as_dict(operations.get("artifact_integrity_checks")).get("all_integrity_checks_passed")
+        ),
+        "candidate_paths_omitted": bool(candidate_input.get("input_paths_omitted")),
+        "candidate_filenames_omitted": bool(candidate_input.get("input_filenames_omitted")),
+        "candidate_raw_reports_omitted": bool(candidate_input.get("raw_reports_omitted"))
+        and _all_raw_reports_omitted(candidate_smoke),
+        "artifact_guard_passed": True
+        if artifact_guard is None
+        else bool(_as_dict(artifact_guard.get("decision")).get("passed")),
+    }
+    checks["all_required_sentinels_present"] = all(checks.values())
+    return checks
+
+
+def _blocking_reasons(
+    *,
+    case_count: int,
+    order_ready_count: int,
+    renal_ready_count: int,
+    acceptance: dict[str, Any],
+    operations: dict[str, Any],
+    candidate_smoke: dict[str, Any],
+    pilot_smoke: dict[str, Any],
+    sanitization: dict[str, bool],
+) -> list[str]:
+    blocking: list[str] = []
+    if case_count <= 0:
+        blocking.append("no_cases")
+    if order_ready_count != case_count:
+        blocking.append("order_core_not_ready_for_all_cases")
+    if renal_ready_count != case_count:
+        blocking.append("renal_context_not_ready_for_all_cases")
+    if not bool(_as_dict(acceptance.get("decision")).get("can_enter_pilot_smoke")):
+        blocking.append("acceptance_not_ready")
+    if not bool(_as_dict(operations.get("decision")).get("can_promote_batch_to_pilot_smoke")):
+        blocking.append("operations_pack_not_promotable")
+    if not bool(_as_dict(candidate_smoke.get("decision")).get("all_selected_candidates_passed")):
+        blocking.append("candidate_smoke_not_passed")
+    if not bool(pilot_smoke.get("passed")):
+        blocking.append("synthetic_pilot_smoke_not_passed")
+    if not bool(sanitization.get("all_required_sentinels_present")):
+        blocking.append("sanitization_or_integrity_checks_not_passed")
+    return sorted(set(blocking))
+
+
+def build_current_status_report(
+    *,
+    batch: dict[str, Any],
+    acceptance: dict[str, Any],
+    outcome: dict[str, Any],
+    operations: dict[str, Any],
+    candidate_smoke: dict[str, Any],
+    pilot_smoke: dict[str, Any],
+    artifact_guard: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    batch_summary = _as_dict(batch.get("summary"))
+    outcome_summary = _as_dict(outcome.get("summary"))
+    operations_summary = _as_dict(operations.get("summary"))
+    candidate_summary = _as_dict(candidate_smoke.get("summary"))
+    case_count = _int(batch_summary.get("case_count"))
+    order_ready_count = _checkpoint_ready_count(outcome, ORDER_CP_ID)
+    renal_ready_count = _checkpoint_ready_count(outcome, RENAL_CP_ID)
+    sanitization = _sanitization_summary(batch, acceptance, outcome, operations, candidate_smoke, artifact_guard)
+    blocking = _blocking_reasons(
+        case_count=case_count,
+        order_ready_count=order_ready_count,
+        renal_ready_count=renal_ready_count,
+        acceptance=acceptance,
+        operations=operations,
+        candidate_smoke=candidate_smoke,
+        pilot_smoke=pilot_smoke,
+        sanitization=sanitization,
+    )
+    return {
+        "schema_version": CURRENT_STATUS_SCHEMA_VERSION,
+        "generated_at": _utc_now_iso(),
+        "input": {
+            "source_kind": "sanitized_pilot_artifacts",
+            "artifact_paths_omitted": True,
+            "artifact_filenames_omitted": True,
+            "raw_pdfs_not_read": True,
+            "raw_patient_facts_not_read": True,
+            "db_not_used": True,
+            "llm_not_called": True,
+        },
+        "decision": {
+            "decision": "current_pilot_closeout_ready" if not blocking else "blocked",
+            "ready_for_pilot_smoke": not blocking,
+            "blocking_reasons": blocking,
+        },
+        "current_snapshot": {
+            "canonical_artifact_set": "medication-order-safety-order-core",
+            "historical_artifact_set_retained": "medication-order-safety-full-batch",
+            "historical_snapshot_status": "fail_closed_before_order_core_boundary_fix",
+            "paths_and_filenames_omitted": True,
+        },
+        "summary": {
+            "case_count": case_count,
+            "pilot_ready_cases": _int(batch_summary.get("pilot_ready_cases")),
+            "order_strict_ready_cases": _int(batch_summary.get("order_strict_ready_cases")),
+            "order_subset_ready_cases": _int(batch_summary.get("order_subset_ready_cases")),
+            "renal_ready_cases": _int(batch_summary.get("renal_ready_cases")),
+            "accepted_for_pilot_smoke_cases": _int(outcome_summary.get("accepted_for_pilot_smoke_cases")),
+            "accepted_candidate_cases": _int(operations_summary.get("accepted_candidate_cases")),
+            "candidate_smoke_passed_cases": _int(candidate_summary.get("candidate_smoke_passed_cases")),
+            "fail_closed_cases": _int(outcome_summary.get("fail_closed_cases")),
+            "manual_context_used_cases": _int(batch_summary.get("manual_context_used_cases")),
+            "synthetic_pilot_smoke_scenarios": _int(pilot_smoke.get("scenario_count")),
+        },
+        "checkpoint_closeout": {
+            ORDER_CP_ID: {
+                "ready_cases": order_ready_count,
+                "closed_for_all_cases": case_count > 0 and order_ready_count == case_count,
+                "strict_all_order_readiness_claimed": _int(batch_summary.get("order_strict_ready_cases")) == case_count
+                and case_count > 0,
+                "subset_policy_still_declared": bool(
+                    _as_dict(outcome.get("non_blocking_reason_counts")).get(
+                        "order_subset_mode:missing_medication_order_core_fields"
+                    )
+                ),
+            },
+            RENAL_CP_ID: {
+                "ready_cases": renal_ready_count,
+                "closed_for_all_cases": case_count > 0 and renal_ready_count == case_count,
+            },
+        },
+        "upstream_decisions": {
+            "acceptance": _as_dict(acceptance.get("decision")).get("decision"),
+            "operations": _as_dict(operations.get("decision")).get("decision"),
+            "candidate_smoke": _as_dict(candidate_smoke.get("decision")).get("decision"),
+            "synthetic_pilot_smoke_passed": bool(pilot_smoke.get("passed")),
+            "artifact_guard": None
+            if artifact_guard is None
+            else _as_dict(artifact_guard.get("decision")).get("decision"),
+        },
+        "sanitization_checks": sanitization,
+        "scope_note": (
+            "Current pilot status index only; derived from sanitized artifacts and does not claim clinical "
+            "validation, production launch readiness, or deterministic clinical rule evaluation."
+        ),
+        "privacy_note": (
+            "Output intentionally omits artifact paths, filenames, patient identifiers, drug names, lab names, "
+            "source excerpts, original document contents, and original measurement/order values."
+        ),
+    }
+
+
+def render_markdown(report: dict[str, Any]) -> str:
+    decision = _as_dict(report.get("decision"))
+    summary = _as_dict(report.get("summary"))
+    closeout = _as_dict(report.get("checkpoint_closeout"))
+    current = _as_dict(report.get("current_snapshot"))
+    lines = [
+        "# Medication Order Safety v0 Current Pilot Status",
+        "",
+        f"- Generated at: `{report.get('generated_at')}`",
+        f"- Decision: `{decision.get('decision')}`",
+        f"- Ready for pilot smoke: `{bool(decision.get('ready_for_pilot_smoke'))}`",
+        f"- Blocking reasons: `{json.dumps(decision.get('blocking_reasons') or [], ensure_ascii=False)}`",
+        "",
+        "## Current Snapshot",
+        "",
+        f"- Canonical artifact set: `{current.get('canonical_artifact_set')}`",
+        f"- Historical artifact set retained: `{current.get('historical_artifact_set_retained')}`",
+        f"- Historical snapshot status: `{current.get('historical_snapshot_status')}`",
+        "",
+        "## Summary",
+        "",
+        f"- Cases: `{summary.get('case_count')}`",
+        f"- Pilot ready cases: `{summary.get('pilot_ready_cases')}`",
+        f"- Order strict ready cases: `{summary.get('order_strict_ready_cases')}`",
+        f"- Order subset ready cases: `{summary.get('order_subset_ready_cases')}`",
+        f"- Renal ready cases: `{summary.get('renal_ready_cases')}`",
+        f"- Accepted for pilot smoke cases: `{summary.get('accepted_for_pilot_smoke_cases')}`",
+        f"- Candidate smoke passed cases: `{summary.get('candidate_smoke_passed_cases')}`",
+        f"- Fail-closed cases: `{summary.get('fail_closed_cases')}`",
+        f"- Synthetic pilot smoke scenarios: `{summary.get('synthetic_pilot_smoke_scenarios')}`",
+        "",
+        "## Checkpoint Closeout",
+        "",
+    ]
+    for checkpoint_id in (ORDER_CP_ID, RENAL_CP_ID):
+        item = _as_dict(closeout.get(checkpoint_id))
+        lines.append(
+            f"- `{checkpoint_id}`: ready_cases=`{item.get('ready_cases')}`, "
+            f"closed_for_all_cases=`{bool(item.get('closed_for_all_cases'))}`"
+        )
+    lines.extend(["", "## Scope", "", str(report.get("scope_note") or ""), "", f"Privacy: {report.get('privacy_note')}"])
+    return "\n".join(lines) + "\n"
+
+
+def write_outputs(report: dict[str, Any], output_prefix: Path) -> tuple[Path, Path]:
+    output_prefix.parent.mkdir(parents=True, exist_ok=True)
+    json_path = output_prefix.with_suffix(".json")
+    md_path = output_prefix.with_suffix(".md")
+    json_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    md_path.write_text(render_markdown(report), encoding="utf-8")
+    return json_path, md_path
+
+
+def _display_path(path: Path) -> str:
+    try:
+        return str(path.relative_to(REPO_ROOT))
+    except ValueError:
+        return str(path)
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--batch-preflight-json", type=Path, required=True)
+    parser.add_argument("--pilot-acceptance-json", type=Path, required=True)
+    parser.add_argument("--pilot-outcome-matrix-json", type=Path, required=True)
+    parser.add_argument("--pilot-operations-pack-json", type=Path, required=True)
+    parser.add_argument("--pilot-candidate-smoke-json", type=Path, required=True)
+    parser.add_argument("--pilot-smoke-json", type=Path, required=True)
+    parser.add_argument("--artifact-guard-json", type=Path)
+    parser.add_argument(
+        "--output-prefix",
+        default=f"tasks/medication-order-safety-pilot-current-status-{date.today().isoformat()}",
+        help="Output path prefix. The script writes .json and .md files.",
+    )
+    parser.add_argument("--print-json", action="store_true", help="Also print the sanitized JSON report to stdout.")
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    artifact_guard = (
+        _load_json_object(args.artifact_guard_json.expanduser().resolve(strict=False), arg_name="--artifact-guard-json")
+        if args.artifact_guard_json
+        else None
+    )
+    report = build_current_status_report(
+        batch=_load_json_object(args.batch_preflight_json.expanduser().resolve(strict=False), arg_name="--batch-preflight-json"),
+        acceptance=_load_json_object(args.pilot_acceptance_json.expanduser().resolve(strict=False), arg_name="--pilot-acceptance-json"),
+        outcome=_load_json_object(args.pilot_outcome_matrix_json.expanduser().resolve(strict=False), arg_name="--pilot-outcome-matrix-json"),
+        operations=_load_json_object(args.pilot_operations_pack_json.expanduser().resolve(strict=False), arg_name="--pilot-operations-pack-json"),
+        candidate_smoke=_load_json_object(args.pilot_candidate_smoke_json.expanduser().resolve(strict=False), arg_name="--pilot-candidate-smoke-json"),
+        pilot_smoke=_load_json_object(args.pilot_smoke_json.expanduser().resolve(strict=False), arg_name="--pilot-smoke-json"),
+        artifact_guard=artifact_guard,
+    )
+    json_path, md_path = write_outputs(report, REPO_ROOT / args.output_prefix)
+    if args.print_json:
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+    else:
+        print(f"Wrote {_display_path(json_path)}")
+        print(f"Wrote {_display_path(md_path)}")
+    return 0 if report.get("decision", {}).get("ready_for_pilot_smoke") else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

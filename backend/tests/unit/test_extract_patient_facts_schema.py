@@ -249,6 +249,43 @@ class TestExtractPatientFactsSchema(unittest.TestCase):
         self.assertNotIn("missing_medication_order_core_fields", missing_keys)
         self.assertNotIn("missing_renal_function_lab", missing_keys)
 
+    def test_extract_patient_facts_fallback_preserves_adjacent_route_frequency_order_core(self) -> None:
+        parsed_text = (
+            "患者男，67岁，体重70kg。\n"
+            "2024-01-02 入院，给予阿司匹林 100mg 口服qd。\n"
+            "2024-01-03 给予头孢哌酮 2g 静脉滴注q12h。\n"
+            "检验：肌酐 80 umol/L。\n"
+        )
+        state = self._build_state(parsed_text=parsed_text)
+        state["chunks"] = [{"chunk_id": "chunk-adjacent-frequency", "text": parsed_text}]
+
+        with (
+            patch(
+                "app.core.config.get_settings",
+                return_value=self._mock_settings(),
+            ),
+            patch(
+                "app.graph.nodes.extract_patient_facts.search_chunks",
+                return_value=[{"chunk_id": "chunk-adjacent-frequency", "text": parsed_text}],
+            ),
+            patch(
+                "app.graph.nodes.extract_patient_facts.llm_extract_segment_facts",
+                return_value=({}, {"task": "extract_segment_facts"}),
+            ),
+        ):
+            result = extract_patient_facts(state)
+
+        pharmacy_core = result["patient_facts"]["pharmacy_core"]
+        orders = pharmacy_core["medication_orders"]
+        self.assertGreaterEqual(len(orders), 2)
+        self.assertEqual(orders[0]["frequency"].lower(), "qd")
+        self.assertEqual(orders[0]["route"], "口服")
+        self.assertEqual(orders[1]["frequency"].lower(), "q12h")
+        self.assertEqual(orders[1]["route"], "静脉滴注")
+        self.assertTrue(all(order.get("source_refs") for order in orders[:2]))
+        missing_keys = {item["key"] for item in pharmacy_core["missingness"]}
+        self.assertNotIn("missing_medication_order_core_fields", missing_keys)
+
     def test_pharmacy_frequency_extracts_latin_token_after_chinese_route(self) -> None:
         self.assertEqual(_extract_frequency_text("阿司匹林 100 mg 口服qd"), "qd")
         self.assertEqual(_extract_frequency_text("头孢哌酮 2 g 静脉滴注q12h"), "q12h")

@@ -44,6 +44,17 @@ from scripts.medication_order_safety_pilot_candidate_smoke import (  # noqa: E40
     main as pilot_candidate_smoke_main,
     render_markdown as render_pilot_candidate_smoke_markdown,
 )
+from scripts.medication_order_safety_pilot_artifact_guard import (  # noqa: E402
+    build_artifact_guard_report,
+    main as pilot_artifact_guard_main,
+    render_markdown as render_pilot_artifact_guard_markdown,
+)
+from scripts.medication_order_safety_pilot_current_status import (  # noqa: E402
+    build_current_status_report,
+    main as pilot_current_status_main,
+    render_markdown as render_pilot_current_status_markdown,
+)
+from scripts.medication_order_safety_pilot_closeout import main as pilot_closeout_main  # noqa: E402
 from scripts.medication_order_safety_preflight_context import resolve_manual_weight_kg  # noqa: E402
 from scripts.medication_order_safety_real_case_readiness import (  # noqa: E402
     ORDER_CP_ID,
@@ -208,6 +219,55 @@ def _fake_candidate_closure_report() -> dict:
             ORDER_CP_ID: "ready_for_complete_source_backed_subset_issue_check",
             RENAL_CP_ID: "ready_for_source_backed_renal_check",
         },
+    }
+
+
+def _candidate_smoke_fixture(*, passed: bool = True) -> dict:
+    return {
+        "schema_version": "medication_order_safety_pilot_candidate_smoke/v1",
+        "input": {
+            "input_paths_omitted": True,
+            "input_filenames_omitted": True,
+            "raw_reports_omitted": True,
+        },
+        "decision": {
+            "decision": "candidate_smoke_passed" if passed else "candidate_smoke_failed",
+            "all_selected_candidates_passed": passed,
+            "blocking_reasons": [] if passed else ["candidate_smoke_failed"],
+        },
+        "summary": {
+            "manifest_case_count": 2,
+            "selected_candidate_cases": 2,
+            "skipped_cases": 0,
+            "completed_candidate_cases": 2 if passed else 1,
+            "candidate_smoke_passed_cases": 2 if passed else 1,
+            "candidate_smoke_failed_cases": 0 if passed else 1,
+            "manual_context_used_cases": 1,
+            "runtime_smoke_passed_cases": 2 if passed else 1,
+            "preflight_error_cases": 0,
+            "parse_failed_cases": 0,
+        },
+        "case_indexes": {
+            "selected_for_candidate_smoke": [1, 2],
+            "skipped_not_accepted": [],
+            "candidate_smoke_passed": [1, 2] if passed else [1],
+            "candidate_smoke_failed": [] if passed else [2],
+        },
+        "cases": [
+            {"case_index": 1, "raw_report_omitted": True},
+            {"case_index": 2, "raw_report_omitted": True},
+        ],
+        "privacy_note": "sanitized",
+    }
+
+
+def _pilot_smoke_fixture(*, passed: bool = True) -> dict:
+    return {
+        "schema_version": "medication_order_safety_pilot_smoke/v1",
+        "synthetic_no_phi": True,
+        "scenario_count": 5,
+        "passed": passed,
+        "scenarios": [],
     }
 
 
@@ -1194,6 +1254,201 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
             ):
                 self.assertNotIn(forbidden, json.dumps(report, ensure_ascii=False))
                 self.assertNotIn(forbidden, markdown)
+
+    def test_pilot_artifact_guard_reports_hits_without_leaking_values(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            artifact_path = tmp / "脑卒中0447210_韩吉华-artifact.json"
+            artifact_path.write_text(
+                '{"privacy_note":"sanitized","bad":"secret path /Users/ryan/Downloads raw text 105"}',
+                encoding="utf-8",
+            )
+
+            report = build_artifact_guard_report([artifact_path])
+            markdown = render_pilot_artifact_guard_markdown(report)
+
+        serialized = json.dumps(report, ensure_ascii=False)
+        self.assertEqual(report["schema_version"], "medication_order_safety_pilot_artifact_guard/v1")
+        self.assertFalse(report["decision"]["passed"])
+        self.assertIn("forbidden_content_hits_present", report["decision"]["blocking_reasons"])
+        self.assertIn("raw_content_markers_present", report["decision"]["blocking_reasons"])
+        self.assertEqual(report["summary"]["artifact_count"], 1)
+        self.assertGreater(report["summary"]["forbidden_content_hits"], 0)
+        self.assertGreater(report["summary"]["raw_marker_hits"], 0)
+        for forbidden in ("韩吉华", "脑卒中0447210", str(artifact_path), "/Users/ryan", "105", "raw text"):
+            self.assertNotIn(forbidden, serialized)
+            self.assertNotIn(forbidden, markdown)
+
+    def test_pilot_artifact_guard_cli_writes_sanitized_pass_artifact(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            artifact_path = tmp / "脑卒中0447210_韩吉华-clean.json"
+            output_prefix = tmp / "guard"
+            artifact_path.write_text('{"privacy_note":"sanitized","status":"ok"}', encoding="utf-8")
+
+            exit_code = pilot_artifact_guard_main([str(artifact_path), "--output-prefix", str(output_prefix)])
+
+            self.assertEqual(exit_code, 0)
+            report = json.loads(output_prefix.with_suffix(".json").read_text(encoding="utf-8"))
+            markdown = output_prefix.with_suffix(".md").read_text(encoding="utf-8")
+
+        self.assertTrue(report["decision"]["passed"])
+        self.assertTrue(report["input"]["artifact_paths_omitted"])
+        for forbidden in ("韩吉华", "脑卒中0447210", str(artifact_path), "raw text", "\"quote\""):
+            self.assertNotIn(forbidden, json.dumps(report, ensure_ascii=False))
+            self.assertNotIn(forbidden, markdown)
+
+    def test_pilot_current_status_indexes_canonical_ready_snapshot(self) -> None:
+        batch = _sanitized_batch_preflight_fixture(all_ready=True)
+        acceptance = build_acceptance_report(batch)
+        outcome = build_outcome_matrix(batch)
+        operations = build_operations_pack(acceptance, outcome)
+        candidate_smoke = _candidate_smoke_fixture(passed=True)
+        pilot_smoke = _pilot_smoke_fixture(passed=True)
+        guard = build_artifact_guard_report([])
+        guard["decision"] = {"decision": "passed", "passed": True, "blocking_reasons": []}
+        guard["summary"] = {
+            "artifact_count": 1,
+            "checked_artifacts": 1,
+            "failed_artifacts": 0,
+            "forbidden_content_hits": 0,
+            "raw_marker_hits": 0,
+            "read_error_count": 0,
+        }
+
+        report = build_current_status_report(
+            batch=batch,
+            acceptance=acceptance,
+            outcome=outcome,
+            operations=operations,
+            candidate_smoke=candidate_smoke,
+            pilot_smoke=pilot_smoke,
+            artifact_guard=guard,
+        )
+        markdown = render_pilot_current_status_markdown(report)
+        serialized = json.dumps(report, ensure_ascii=False)
+
+        self.assertEqual(report["schema_version"], "medication_order_safety_pilot_current_status/v1")
+        self.assertEqual(report["decision"]["decision"], "current_pilot_closeout_ready")
+        self.assertTrue(report["decision"]["ready_for_pilot_smoke"])
+        self.assertTrue(report["checkpoint_closeout"][ORDER_CP_ID]["closed_for_all_cases"])
+        self.assertTrue(report["checkpoint_closeout"][RENAL_CP_ID]["closed_for_all_cases"])
+        self.assertEqual(report["current_snapshot"]["canonical_artifact_set"], "medication-order-safety-order-core")
+        self.assertEqual(report["current_snapshot"]["historical_artifact_set_retained"], "medication-order-safety-full-batch")
+        self.assertIn("Canonical artifact set", markdown)
+        for forbidden in ("105", "奥美拉唑", "阿司匹林", "肌酐", "/Users/ryan", "raw text", "\"quote\""):
+            self.assertNotIn(forbidden, serialized)
+            self.assertNotIn(forbidden, markdown)
+
+    def test_pilot_current_status_cli_writes_sanitized_artifact(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            batch = _sanitized_batch_preflight_fixture(all_ready=True)
+            acceptance = build_acceptance_report(batch)
+            outcome = build_outcome_matrix(batch)
+            operations = build_operations_pack(acceptance, outcome)
+            candidate_smoke = _candidate_smoke_fixture(passed=True)
+            pilot_smoke = _pilot_smoke_fixture(passed=True)
+            guard = build_artifact_guard_report([])
+            guard["decision"] = {"decision": "passed", "passed": True, "blocking_reasons": []}
+            paths = {
+                "batch": tmp / "脑卒中0447210_韩吉华-batch.json",
+                "acceptance": tmp / "脑卒中0447210_韩吉华-acceptance.json",
+                "outcome": tmp / "脑卒中0447210_韩吉华-outcome.json",
+                "operations": tmp / "脑卒中0447210_韩吉华-operations.json",
+                "candidate": tmp / "脑卒中0447210_韩吉华-candidate.json",
+                "pilot": tmp / "脑卒中0447210_韩吉华-pilot.json",
+                "guard": tmp / "脑卒中0447210_韩吉华-guard.json",
+            }
+            payloads = {
+                "batch": batch,
+                "acceptance": acceptance,
+                "outcome": outcome,
+                "operations": operations,
+                "candidate": candidate_smoke,
+                "pilot": pilot_smoke,
+                "guard": guard,
+            }
+            for key, path in paths.items():
+                path.write_text(json.dumps(payloads[key], ensure_ascii=False), encoding="utf-8")
+            output_prefix = tmp / "current-status"
+
+            exit_code = pilot_current_status_main(
+                [
+                    "--batch-preflight-json",
+                    str(paths["batch"]),
+                    "--pilot-acceptance-json",
+                    str(paths["acceptance"]),
+                    "--pilot-outcome-matrix-json",
+                    str(paths["outcome"]),
+                    "--pilot-operations-pack-json",
+                    str(paths["operations"]),
+                    "--pilot-candidate-smoke-json",
+                    str(paths["candidate"]),
+                    "--pilot-smoke-json",
+                    str(paths["pilot"]),
+                    "--artifact-guard-json",
+                    str(paths["guard"]),
+                    "--output-prefix",
+                    str(output_prefix),
+                ]
+            )
+
+            self.assertEqual(exit_code, 0)
+            report = json.loads(output_prefix.with_suffix(".json").read_text(encoding="utf-8"))
+            markdown = output_prefix.with_suffix(".md").read_text(encoding="utf-8")
+
+        self.assertTrue(report["input"]["artifact_paths_omitted"])
+        self.assertEqual(report["decision"]["decision"], "current_pilot_closeout_ready")
+        for forbidden in ("韩吉华", "脑卒中0447210", str(paths["batch"]), "105", "raw text", "\"quote\""):
+            self.assertNotIn(forbidden, json.dumps(report, ensure_ascii=False))
+            self.assertNotIn(forbidden, markdown)
+
+    def test_pilot_closeout_cli_runs_sanitized_chain_with_mocked_pdf_steps(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            manifest_path = tmp / "脑卒中0447210_韩吉华-manifest.json"
+            manifest_path.write_text(
+                json.dumps(_candidate_manifest_fixture("case-1.pdf", "case-2.pdf"), ensure_ascii=False),
+                encoding="utf-8",
+            )
+            output_prefix_base = str(tmp / "closeout")
+            batch = _sanitized_batch_preflight_fixture(all_ready=True)
+
+            with (
+                patch(
+                    "scripts.medication_order_safety_pilot_closeout.build_batch_preflight_report",
+                    return_value=batch,
+                ),
+                patch(
+                    "scripts.medication_order_safety_pilot_closeout.build_candidate_smoke_report",
+                    return_value=_candidate_smoke_fixture(passed=True),
+                ),
+                patch(
+                    "scripts.medication_order_safety_pilot_closeout.run_scenarios",
+                    return_value=_pilot_smoke_fixture(passed=True),
+                ),
+            ):
+                exit_code = pilot_closeout_main(
+                    [
+                        "--manifest",
+                        str(manifest_path),
+                        "--output-prefix-base",
+                        output_prefix_base,
+                    ]
+                )
+
+            self.assertEqual(exit_code, 0)
+            current_status_path = tmp / "closeout-current-status.json"
+            guard_path = tmp / "closeout-artifact-guard.json"
+            report = json.loads(current_status_path.read_text(encoding="utf-8"))
+            guard = json.loads(guard_path.read_text(encoding="utf-8"))
+
+        self.assertEqual(report["decision"]["decision"], "current_pilot_closeout_ready")
+        self.assertTrue(guard["decision"]["passed"])
+        for forbidden in ("韩吉华", "脑卒中0447210", str(manifest_path), "105", "raw text", "\"quote\""):
+            self.assertNotIn(forbidden, json.dumps(report, ensure_ascii=False))
+            self.assertNotIn(forbidden, json.dumps(guard, ensure_ascii=False))
 
 
 if __name__ == "__main__":

@@ -1,0 +1,164 @@
+{
+  "schema_version": "medication_order_safety_pilot_artifact_guard/v1",
+  "generated_at": "2026-05-23T15:38:27+00:00",
+  "input": {
+    "artifact_paths_omitted": true,
+    "artifact_filenames_omitted": true,
+    "matched_values_omitted": true,
+    "raw_content_not_emitted": true
+  },
+  "criteria": {
+    "criteria_version": "medication_order_safety_pilot_artifact_guard_criteria/v1",
+    "forbidden_patterns_omitted": true,
+    "raw_marker_patterns_omitted": true
+  },
+  "decision": {
+    "decision": "passed",
+    "passed": true,
+    "blocking_reasons": []
+  },
+  "summary": {
+    "artifact_count": 11,
+    "checked_artifacts": 11,
+    "failed_artifacts": 0,
+    "forbidden_content_hits": 0,
+    "raw_marker_hits": 0,
+    "read_error_count": 0
+  },
+  "artifacts": [
+    {
+      "artifact_index": 1,
+      "path_omitted": true,
+      "filename_omitted": true,
+      "checked": true,
+      "forbidden_content_hit_count": 0,
+      "raw_marker_hit_count": 0,
+      "read_error_count": 0,
+      "error_type": "",
+      "matched_values_omitted": true,
+      "passed": true
+    },
+    {
+      "artifact_index": 2,
+      "path_omitted": true,
+      "filename_omitted": true,
+      "checked": true,
+      "forbidden_content_hit_count": 0,
+      "raw_marker_hit_count": 0,
+      "read_error_count": 0,
+      "error_type": "",
+      "matched_values_omitted": true,
+      "passed": true
+    },
+    {
+      "artifact_index": 3,
+      "path_omitted": true,
+      "filename_omitted": true,
+      "checked": true,
+      "forbidden_content_hit_count": 0,
+      "raw_marker_hit_count": 0,
+      "read_error_count": 0,
+      "error_type": "",
+      "matched_values_omitted": true,
+      "passed": true
+    },
+    {
+      "artifact_index": 4,
+      "path_omitted": true,
+      "filename_omitted": true,
+      "checked": true,
+      "forbidden_content_hit_count": 0,
+      "raw_marker_hit_count": 0,
+      "read_error_count": 0,
+      "error_type": "",
+      "matched_values_omitted": true,
+      "passed": true
+    },
+    {
+      "artifact_index": 5,
+      "path_omitted": true,
+      "filename_omitted": true,
+      "checked": true,
+      "forbidden_content_hit_count": 0,
+      "raw_marker_hit_count": 0,
+      "read_error_count": 0,
+      "error_type": "",
+      "matched_values_omitted": true,
+      "passed": true
+    },
+    {
+      "artifact_index": 6,
+      "path_omitted": true,
+      "filename_omitted": true,
+      "checked": true,
+      "forbidden_content_hit_count": 0,
+      "raw_marker_hit_count": 0,
+      "read_error_count": 0,
+      "error_type": "",
+      "matched_values_omitted": true,
+      "passed": true
+    },
+    {
+      "artifact_index": 7,
+      "path_omitted": true,
+      "filename_omitted": true,
+      "checked": true,
+      "forbidden_content_hit_count": 0,
+      "raw_marker_hit_count": 0,
+      "read_error_count": 0,
+      "error_type": "",
+      "matched_values_omitted": true,
+      "passed": true
+    },
+    {
+      "artifact_index": 8,
+      "path_omitted": true,
+      "filename_omitted": true,
+      "checked": true,
+      "forbidden_content_hit_count": 0,
+      "raw_marker_hit_count": 0,
+      "read_error_count": 0,
+      "error_type": "",
+      "matched_values_omitted": true,
+      "passed": true
+    },
+    {
+      "artifact_index": 9,
+      "path_omitted": true,
+      "filename_omitted": true,
+      "checked": true,
+      "forbidden_content_hit_count": 0,
+      "raw_marker_hit_count": 0,
+      "read_error_count": 0,
+      "error_type": "",
+      "matched_values_omitted": true,
+      "passed": true
+    },
+    {
+      "artifact_index": 10,
+      "path_omitted": true,
+      "filename_omitted": true,
+      "checked": true,
+      "forbidden_content_hit_count": 0,
+      "raw_marker_hit_count": 0,
+      "read_error_count": 0,
+      "error_type": "",
+      "matched_values_omitted": true,
+      "passed": true
+    },
+    {
+      "artifact_index": 11,
+      "path_omitted": true,
+      "filename_omitted": true,
+      "checked": true,
+      "forbidden_content_hit_count": 0,
+      "raw_marker_hit_count": 0,
+      "read_error_count": 0,
+      "error_type": "",
+      "matched_values_omitted": true,
+      "passed": true
+    }
+  ],
+  "scope_note": "Pilot artifact guard only; scans sanitized artifact files for forbidden local/PHI/raw-content markers and does not read PDFs, patient facts, DB rows, or LLM outputs.",
+  "privacy_note": "Output intentionally omits artifact paths, filenames, matched strings, source excerpts, verbatim content, and original values."
+}

@@ -179,3 +179,11 @@ Current local snapshots:
 - `tasks/medication-order-safety-order-core-operations-pack-2026-05-23.{json,md}` — sanitized operations decision pack from the order-core rerun; decision is `batch_ready_for_pilot_smoke` with accepted case indexes `1` and `2`.
 - `tasks/medication-order-safety-order-core-candidate-smoke-2026-05-23.{json,md}` — sanitized candidate-smoke artifact from the order-core rerun; both selected case indexes pass and raw closure reports remain omitted.
 - `tasks/medication-order-safety-order-core-pilot-smoke-2026-05-23.json` — synthetic no-PHI package/runtime smoke rerun; all scenarios pass.
+- `tasks/medication-order-safety-pilot-artifact-guard-2026-05-23.{json,md}` — sanitized artifact guard over the order-core closeout artifact set; 11 artifacts checked, zero forbidden-content hits, zero raw-marker hits, and paths/filenames/matched values remain omitted.
+- `tasks/medication-order-safety-pilot-current-status-2026-05-23.{json,md}` — sanitized current-status index for the pilot closeout line; canonical artifact set is `medication-order-safety-order-core`, the older `medication-order-safety-full-batch` artifacts are retained as historical fail-closed snapshots, and the current decision is `current_pilot_closeout_ready`.
+
+Closeout automation:
+
+- `scripts/medication_order_safety_pilot_closeout.py` chains batch preflight, acceptance, outcome matrix, operations pack, candidate smoke, synthetic pilot smoke, artifact guard, and current-status index behind one command. It still keeps local manifest paths out of committed artifacts.
+- `scripts/medication_order_safety_pilot_artifact_guard.py` provides the reusable sanitized PHI/raw marker guard for committed pilot artifacts.
+- `scripts/medication_order_safety_pilot_current_status.py` provides the reusable artifact-only status index so the current canonical snapshot is explicit even while historical fail-closed snapshots remain in `tasks/`.
