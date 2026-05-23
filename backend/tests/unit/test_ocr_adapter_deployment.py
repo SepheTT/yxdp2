@@ -30,6 +30,8 @@ class OcrAdapterDeploymentTests(unittest.TestCase):
         self.assertIn('expose:\n      - "8090"', section)
         self.assertIn("ADAPTER_INTERNAL_TOKEN:", section)
         self.assertIn("ZHIPU_API_KEY:", section)
+        self.assertIn("VLLM_URL:", section)
+        self.assertIn("VLLM_TOTAL_TIMEOUT_SECONDS:", section)
         self.assertNotIn("build:", section)
 
     def test_build_script_builds_saves_and_records_adapter_image(self) -> None:
@@ -45,7 +47,8 @@ class OcrAdapterDeploymentTests(unittest.TestCase):
         self.assertIn("validate_ocr_adapter_env", deploy)
         self.assertIn("ADAPTER_INTERNAL_TOKEN 不能为空", deploy)
         self.assertIn("ZHIPU_API_KEY 不能为空", deploy)
-        self.assertIn("OCR_BACKEND=${OCR_BACKEND} 尚未在当前发布切片实现", deploy)
+        self.assertIn("OCR_BACKEND=vllm 时 VLLM_URL 不能为空", deploy)
+        self.assertIn("OCR_BACKEND=glmocr_sdk 尚未在当前发布切片实现", deploy)
         self.assertIn("ocr-adapter) printf 'medai-ocr-adapter:%s\\n' \"$tag\" ;;", deploy)
         self.assertIn("compose up -d ocr-adapter", deploy)
         self.assertIn("check_ocr_adapter_ready", deploy)

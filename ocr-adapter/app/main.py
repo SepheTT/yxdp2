@@ -35,7 +35,7 @@ def _backend(settings: Settings):
     if settings.ocr_backend == "glmocr_sdk":
         return GlmocrSdkBackend()
     if settings.ocr_backend == "vllm":
-        return VllmBackend()
+        return VllmBackend(settings)
     raise AdapterConfigError(f"unsupported OCR_BACKEND={settings.ocr_backend}")
 
 

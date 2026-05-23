@@ -302,8 +302,12 @@ case "${OCR_BACKEND:-zhipu_cloud}" in
     pass "OCR_BACKEND=zhipu_cloud"
     check_var "ZHIPU_API_KEY" "智谱 OCR API key" || true
     ;;
-  glmocr_sdk|vllm)
-    fail "OCR_BACKEND=${OCR_BACKEND} 尚未在当前发布切片实现，请保持 OCR_BACKEND=zhipu_cloud"
+  vllm)
+    pass "OCR_BACKEND=vllm"
+    check_var "VLLM_URL" "院内 VLM OCR chat completions URL" || true
+    ;;
+  glmocr_sdk)
+    fail "OCR_BACKEND=glmocr_sdk 尚未在当前发布切片实现，请保持 OCR_BACKEND=zhipu_cloud 或 vllm"
     ;;
   *)
     fail "OCR_BACKEND 取值非法: ${OCR_BACKEND:-}"

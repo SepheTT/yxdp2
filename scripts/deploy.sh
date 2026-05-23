@@ -201,11 +201,20 @@ validate_ocr_adapter_env() {
     zhipu_cloud)
       [[ -n "${ZHIPU_API_KEY:-}" ]] || die "OCR_BACKEND=zhipu_cloud 时 ZHIPU_API_KEY 不能为空"
       ;;
-    glmocr_sdk|vllm)
-      die "OCR_BACKEND=${OCR_BACKEND} 尚未在当前发布切片实现，请保持 OCR_BACKEND=zhipu_cloud"
+    vllm)
+      [[ -n "${VLLM_URL:-}" ]] || die "OCR_BACKEND=vllm 时 VLLM_URL 不能为空"
+      if [[ -n "${VLM_OCR_MAX_PAGES:-}" && -n "${VLLM_MAX_PAGES:-}" ]] \
+        && [[ "${VLM_OCR_MAX_PAGES}" =~ ^[0-9]+$ ]] \
+        && [[ "${VLLM_MAX_PAGES}" =~ ^[0-9]+$ ]] \
+        && (( VLM_OCR_MAX_PAGES > VLLM_MAX_PAGES )); then
+        warn "VLM_OCR_MAX_PAGES=${VLM_OCR_MAX_PAGES} > VLLM_MAX_PAGES=${VLLM_MAX_PAGES}，超出 adapter 单批上限的批次会被 413"
+      fi
+      ;;
+    glmocr_sdk)
+      die "OCR_BACKEND=glmocr_sdk 尚未在当前发布切片实现，请保持 OCR_BACKEND=zhipu_cloud 或 vllm"
       ;;
     *)
-      die "OCR_BACKEND 取值非法（允许 zhipu_cloud；glmocr_sdk/vllm 待后续切片实现）：${OCR_BACKEND:-}"
+      die "OCR_BACKEND 取值非法（允许 zhipu_cloud / vllm；glmocr_sdk 待后续切片实现）：${OCR_BACKEND:-}"
       ;;
   esac
 }
