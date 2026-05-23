@@ -260,7 +260,7 @@ def _display_path(path: Path) -> str:
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", type=Path, required=True, help="Local batch manifest. The path is never emitted.")
-    parser.add_argument("--parse-strategy", default="legacy", choices=["legacy", "docling"], help="PDF parse strategy.")
+    parser.add_argument("--parse-strategy", default="fast", choices=["fast", "vlm_ocr"], help="PDF parse strategy.")
     parser.add_argument(
         "--allow-external-llm",
         action="store_true",
@@ -282,7 +282,7 @@ def main(argv: list[str] | None = None) -> int:
     report = build_batch_preflight_report(
         manifest,
         manifest_base_dir=manifest_path.parent,
-        parse_strategy=str(args.parse_strategy or "legacy"),
+        parse_strategy=str(args.parse_strategy or "fast"),
         allow_external_llm=bool(args.allow_external_llm),
     )
     json_path, md_path = write_outputs(report, REPO_ROOT / args.output_prefix)

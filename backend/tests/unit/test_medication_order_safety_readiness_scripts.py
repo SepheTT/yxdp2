@@ -582,7 +582,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
                 },
             },
             allow_external_llm=False,
-            parse_strategy="legacy",
+            parse_strategy="fast",
         )
 
         serialized = json.dumps(report, ensure_ascii=False)
@@ -652,7 +652,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
                 }
             },
             allow_external_llm=False,
-            parse_strategy="legacy",
+            parse_strategy="fast",
         )
 
         self.assertEqual(report["gap_drilldown"]["renal_context"]["missing_field_counts"]["sex"], 1)
@@ -684,7 +684,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
                 "patient_facts": _patient_facts_missing_weight_fixture(),
             },
             allow_external_llm=False,
-            parse_strategy="legacy",
+            parse_strategy="fast",
             manual_weight_kg=105,
         )
 
@@ -1094,7 +1094,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
                 manifest,
                 operations,
                 manifest_base_dir=Path("/tmp"),
-                parse_strategy="legacy",
+                parse_strategy="fast",
                 allow_external_llm=False,
             )
 
@@ -1125,7 +1125,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
                 manifest,
                 operations,
                 manifest_base_dir=Path("/tmp"),
-                parse_strategy="legacy",
+                parse_strategy="fast",
                 allow_external_llm=False,
             )
 

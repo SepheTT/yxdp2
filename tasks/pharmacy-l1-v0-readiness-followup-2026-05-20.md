@@ -156,6 +156,8 @@ PYTHONPATH=backend backend/.venv/bin/python scripts/medication_order_safety_pilo
 
 The candidate smoke runner uses the sanitized operations pack as the allow-list and runs only accepted case indexes from the local manifest. It skips fail-closed cases, keeps the batch-level acceptance decision unchanged, and writes only case indexes, counters, predefined statuses, and omitted sentinels. It intentionally omits manifest paths, filenames, patient identifiers, drug names, lab names, quotes, raw text, and raw values.
 
+Current PDF parser compatibility note: these medication safety preflight scripts now default to `--parse-strategy fast`, matching the current PDF router's supported strategy set (`fast` / `vlm_ocr`). Removed strategies such as `legacy` and `docling` fail closed in the current parser.
+
 Current local snapshots:
 - `tasks/pharmacy-l1-v0-proxy-measurement-2026-05-20.{json,md}`
 - `tasks/medication-order-safety-pilot-smoke-2026-05-20.json`
@@ -166,3 +168,8 @@ Current local snapshots:
 - `tasks/medication-order-safety-pilot-outcome-matrix-2026-05-23.{json,md}` — sanitized case-indexed outcome matrix from the same batch artifact; it shows one accepted pilot-smoke candidate and one fail-closed renal-context case.
 - `tasks/medication-order-safety-pilot-operations-pack-2026-05-23.{json,md}` — sanitized operations decision pack from the acceptance and outcome artifacts; it keeps the full batch on hold, allows smoke only for accepted case index `2`, and keeps fail-closed case index `1` on hold until the renal-context gap is closed.
 - `tasks/medication-order-safety-pilot-candidate-smoke-2026-05-23.{json,md}` — sanitized accepted-candidate smoke artifact; it runs only accepted case index `2`, skips fail-closed case index `1`, and keeps raw closure reports omitted.
+- `tasks/medication-order-safety-full-batch-preflight-2026-05-23.{json,md}` — sanitized two-case rerun with manual renal context for both cases under `parse_strategy=fast`; renal readiness is closed for both cases, but the batch remains fail-closed because both cases now block on `order_core_checkpoint_not_ready`.
+- `tasks/medication-order-safety-full-batch-acceptance-2026-05-23.{json,md}` — sanitized acceptance summary from the full-batch rerun; `can_enter_pilot_smoke=false` with `case_blocking_reason_counts.order_core_checkpoint_not_ready=2`.
+- `tasks/medication-order-safety-full-batch-outcome-matrix-2026-05-23.{json,md}` — sanitized full-batch outcome matrix; accepted pilot-smoke candidate count is `0`, and both case indexes remain fail-closed.
+- `tasks/medication-order-safety-full-batch-operations-pack-2026-05-23.{json,md}` — sanitized operations decision pack for the full-batch rerun; decision is `blocked_no_pilot_smoke_candidates`.
+- `tasks/medication-order-safety-full-batch-candidate-smoke-2026-05-23.{json,md}` — sanitized candidate-smoke attempt for the full-batch rerun; operations pack does not allow candidate smoke, so both cases are skipped and no closure rerun is invoked.
