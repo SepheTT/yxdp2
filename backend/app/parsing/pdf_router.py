@@ -58,8 +58,7 @@ def parse_pdf_routed(
     - PDF_ENGINE_ROUTER_ENABLED=false: force fast text-layer parsing for all PDFs.
     - "fast": PyMuPDF text layer only, no OCR fallback.
     - "vlm_ocr": selective GLM-OCR fallback for weak text-layer pages.
-    - "opendataloader" / "adaptive": historical aliases for "vlm_ocr".
-    - "legacy" / unknown: fail closed.
+    - "legacy" / "opendataloader" / "adaptive" / unknown: fail closed.
 
     Degradation:
     - VLM disabled: degrade to fast + logger.warning.
@@ -95,11 +94,8 @@ def parse_pdf_routed(
 
 def _normalize_strategy(parse_strategy: str | None) -> str | None:
     strategy = (parse_strategy or "vlm_ocr").strip().lower()
-    if strategy in {"opendataloader", "adaptive"}:
-        logger.warning("PDF parse_strategy=%s is deprecated; routing to vlm_ocr", strategy)
-        return "vlm_ocr"
-    if strategy == "legacy":
-        logger.warning("PDF parse_strategy=legacy has been removed after P1-B backfill")
+    if strategy in {"legacy", "opendataloader", "adaptive"}:
+        logger.warning("PDF parse_strategy=%s has been removed after P1-B strategy backfill", strategy)
         return None
     if strategy in {"fast", "vlm_ocr"}:
         return strategy

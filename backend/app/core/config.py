@@ -249,8 +249,7 @@ _VALID_CHART_QC_COMPILER = {"legacy", "new_shadow", "new_primary"}
 _VALID_CHART_QC_READ_SOURCE = {"hybrid_w1", "qc_tables"}
 _VALID_MODEL_REGISTRY_ENABLED = {"false", "shadow", "true"}
 _VALID_PDF_PARSE_ENGINE_DEFAULTS = {"fast", "vlm_ocr"}
-_REMOVED_PDF_PARSE_ENGINE_DEFAULTS = {"legacy"}
-_DEPRECATED_PDF_PARSE_ENGINE_DEFAULTS = {"opendataloader", "adaptive"}
+_REMOVED_PDF_PARSE_ENGINE_DEFAULTS = {"legacy", "opendataloader", "adaptive"}
 
 
 def _resolve_config_path(raw_path: str, *, repo_root: Path) -> Path:
@@ -340,12 +339,6 @@ def _validated_pdf_parse_engine_default() -> str:
             value,
         )
         return "fast"
-    if value in _DEPRECATED_PDF_PARSE_ENGINE_DEFAULTS:
-        logging.getLogger("app.core.config").warning(
-            "PDF_PARSE_ENGINE_DEFAULT='%s' is deprecated, mapping to 'vlm_ocr'",
-            value,
-        )
-        return "vlm_ocr"
     if value not in _VALID_PDF_PARSE_ENGINE_DEFAULTS:
         logging.getLogger("app.core.config").warning(
             "PDF_PARSE_ENGINE_DEFAULT='%s' invalid, falling back to 'fast'",

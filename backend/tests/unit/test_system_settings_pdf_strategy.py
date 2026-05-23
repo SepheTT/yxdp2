@@ -32,13 +32,13 @@ class TestSystemSettingsPdfStrategy(unittest.TestCase):
     @patch("app.parsing.pdf_router._is_router_enabled", return_value=True)
     @patch("app.services.system_settings_service.get_settings")
     @patch("app.services.system_settings_service.fetch_one")
-    def test_deprecated_stored_adaptive_maps_to_vlm_ocr(self, mock_fetch, mock_settings, _mock_router):
+    def test_removed_stored_adaptive_uses_configured_default(self, mock_fetch, mock_settings, _mock_router):
         from app.services.system_settings_service import get_kb_default_pdf_parse_strategy
 
         mock_fetch.return_value = {"setting_value_json": json.dumps("adaptive")}
         mock_settings.return_value = self._settings(default="fast")
 
-        self.assertEqual(get_kb_default_pdf_parse_strategy(MagicMock()), "vlm_ocr")
+        self.assertEqual(get_kb_default_pdf_parse_strategy(MagicMock()), "fast")
 
     @patch("app.services.system_settings_service.get_settings")
     @patch("app.services.system_settings_service.fetch_one")

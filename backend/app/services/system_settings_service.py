@@ -13,8 +13,7 @@ from app.core.database import execute, fetch_one, utc_now_iso
 logger = logging.getLogger(__name__)
 
 _VALID_PDF_STRATEGIES = {"fast", "vlm_ocr"}
-_REMOVED_PDF_STRATEGIES = {"legacy"}
-_DEPRECATED_PDF_STRATEGIES = {"opendataloader", "adaptive"}
+_REMOVED_PDF_STRATEGIES = {"legacy", "opendataloader", "adaptive"}
 
 
 def _normalize_pdf_strategy(raw: object, *, source: str) -> str | None:
@@ -24,9 +23,6 @@ def _normalize_pdf_strategy(raw: object, *, source: str) -> str | None:
     if value in _REMOVED_PDF_STRATEGIES:
         logger.warning("%s PDF parse strategy '%s' has been removed; using configured default", source, value)
         return None
-    if value in _DEPRECATED_PDF_STRATEGIES:
-        logger.warning("%s PDF parse strategy '%s' is deprecated; mapping to 'vlm_ocr'", source, value)
-        return "vlm_ocr"
     if value in _VALID_PDF_STRATEGIES:
         return value
     logger.warning("%s PDF parse strategy '%s' is invalid", source, value)

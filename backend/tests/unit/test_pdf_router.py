@@ -97,27 +97,21 @@ class TestPdfRouter(unittest.TestCase):
 
     @patch("app.parsing.pdf_router._is_router_enabled", return_value=True)
     @patch("app.parsing.pdf_router._route_vlm_ocr")
-    def test_deprecated_opendataloader_routes_to_vlm_ocr(self, mock_vlm, mock_enabled):
+    def test_removed_opendataloader_fails_closed(self, mock_vlm, mock_enabled):
         from app.parsing.pdf_router import parse_pdf_routed
-        mock_vlm.return_value = _make_parse_result(parse_sources=["vlm_ocr"])
-        parse_pdf_routed(Path("/tmp/test.pdf"), parse_strategy="opendataloader")
-        mock_vlm.assert_called_once_with(
-            Path("/tmp/test.pdf"),
-            vlm_page_limit_mode="fail",
-            trace_context=None,
-        )
+        result = parse_pdf_routed(Path("/tmp/test.pdf"), parse_strategy="opendataloader")
+        mock_vlm.assert_not_called()
+        self.assertEqual(result.parse_status, "failed")
+        self.assertEqual(result.parse_sources, ["invalid_parse_strategy"])
 
     @patch("app.parsing.pdf_router._is_router_enabled", return_value=True)
     @patch("app.parsing.pdf_router._route_vlm_ocr")
-    def test_deprecated_adaptive_routes_to_vlm_ocr(self, mock_vlm, mock_enabled):
+    def test_removed_adaptive_fails_closed(self, mock_vlm, mock_enabled):
         from app.parsing.pdf_router import parse_pdf_routed
-        mock_vlm.return_value = _make_parse_result(parse_sources=["vlm_ocr"])
-        parse_pdf_routed(Path("/tmp/test.pdf"), parse_strategy="adaptive")
-        mock_vlm.assert_called_once_with(
-            Path("/tmp/test.pdf"),
-            vlm_page_limit_mode="fail",
-            trace_context=None,
-        )
+        result = parse_pdf_routed(Path("/tmp/test.pdf"), parse_strategy="adaptive")
+        mock_vlm.assert_not_called()
+        self.assertEqual(result.parse_status, "failed")
+        self.assertEqual(result.parse_sources, ["invalid_parse_strategy"])
 
     @patch("app.parsing.pdf_router._is_router_enabled", return_value=True)
     def test_strategy_unknown_fails_closed(self, mock_enabled):

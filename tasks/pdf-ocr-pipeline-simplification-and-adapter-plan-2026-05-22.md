@@ -1,10 +1,10 @@
-# PDF/OCR 解析流水线简化 + Adapter 引入计划（2026-05-22，rev10）
+# PDF/OCR 解析流水线简化 + Adapter 引入计划（2026-05-22，rev11）
 
 > **目的**：把 PDF 解析栈从"6 个 parser + 5 个死配置 + 3 个上传入口 + 1 个云端 OCR 硬绑定"收敛到"2 个 parser + 1 个 OCR adapter + 业务侧改动最小化"的状态。
 >
 > **作者**：Ryan（与 Claude 协作）。本文档供 codex 独立 review。
 >
-> **版本**：rev10（2026-05-22，**范围收敛版**）—— P0/P1-A/P2/P3/P3.8 已实现并合入远端 `main`；P4（官方 SDK Server）与 P5（vLLM）从当前主线移出，保留为历史备选方案而非待开发任务。下一步主线改为 P1-B legacy cleanup 审计与 backfill 准备。差异详见 §11 修订记录。
+> **版本**：rev11（2026-05-23，**P1-B 收尾版**）—— P0/P1-A/P2/P3/P3.8/P1-B 已实现并合入远端 `main`；P4（官方 SDK Server）与 P5（vLLM）从当前主线移出，保留为历史备选方案而非待开发任务。差异详见 §11 修订记录。
 >
 > **背景**：现状由 explore agent 全量调研产出；OCR 调用方式分析（智谱云 `/layout_parsing` vs 自部署 vLLM/SDK Server）见本文 §1.4。rev10 明确：当前路线采用 adapter 中间层 + `zhipu_cloud` 后端，不继续开发官方 SDK Server / vLLM 后端。
 >
@@ -24,7 +24,7 @@
 
 **关键架构变化**：在业务进程与 OCR 后端之间插入一个轻量 FastAPI **Adapter Service**，对外保持智谱云 `/api/paas/v4/layout_parsing` 的 schema 契约，当前仅启用 `zhipu_cloud` 后端。`glmocr_sdk` / `vllm` 曾作为三方案中的自部署备选，但 rev10 起不再纳入当前开发路线。**Adapter 上线时业务侧 vlm_ocr.py 一次性改 ~8 行**（认证 token + trace header），之后 OCR 调用边界固定在 adapter。
 
-**当前完成度**：P0/P1-A/P2/P3/P3.8 已完成并合入远端 `main`；剩余主线是 P1-B（legacy/docling/ocrmypdf/paddle PDF fallback 审计、backfill、删除准备）。P4/P5 不再作为必做项。
+**当前完成度**：P0/P1-A/P2/P3/P3.8/P1-B 已完成并合入远端 `main`。`legacy` fallback 已删除；`adaptive` / `opendataloader` 历史行由 DB 初始化归一到 `vlm_ocr`，运行时不再接受旧值。P4/P5 不再作为必做项。
 
 ---
 
@@ -230,21 +230,23 @@ def parse_pdf_with_vlm(path: Path, *, on_page_limit: str = "fail") -> ParseResul
 
 **✅ rev2 正确方案**（分两阶段）：
 
-**阶段 A · 兼容期（与 P1 同步上线，保留 1 个 minor version）**：
+**阶段 A · 兼容期（已完成；与 P1 同步上线，保留 1 个 minor version）**：
 - 新文档默认 strategy = `vlm_ocr`（已含 selective OCR）
 - 老 strategy 名仍受支持（运行时映射）：
   | 老值 | 新值 | 兼容期内行为 |
   |---|---|---|
   | `legacy` | （**不映射**） | 仍走 ocrmypdf+paddle fallback 链（保留 `docling_parser.py` 的 PDF 路径作为兼容代码 1 个版本）|
-  | `opendataloader` | `vlm_ocr` | 立即映射（生产几乎无人用 ODL；可硬切） |
-  | `adaptive` | `vlm_ocr` | 立即映射（adaptive 即 selective OCR，新 vlm_ocr 行为等价） |
+  | `opendataloader` | `vlm_ocr` | 立即映射（生产几乎无人用 ODL；可硬切；rev11 后 DB 初始化归一 + runtime fail-closed） |
+  | `adaptive` | `vlm_ocr` | 立即映射（adaptive 即 selective OCR，新 vlm_ocr 行为等价；rev11 后 DB 初始化归一 + runtime fail-closed） |
   | `vlm_ocr` | `vlm_ocr` | 不变 |
 
-**阶段 B · 一次性 backfill（兼容期结束时）**：
-- 写 backfill 脚本：把存量 `parse_strategy='legacy'` 的 PDF 行**手工标记是否需要 OCR**（用 pymupdf 试探每页字符数）：
+**阶段 B · 一次性 backfill（已完成）**：
+- `scripts/parse_strategy_backfill.py` 已把存量 `parse_strategy='legacy'` 的 PDF 行按文本层密度标记：
   - 全文本 PDF → 改为 `fast`
-  - 含图像页 PDF → 改为 `vlm_ocr` 并触发 reparse（写入 reparse 队列）
-- 跑完后才能删 `docling_parser.py` 的 PDF 路径
+  - 含图像页 PDF → 改为 `vlm_ocr`
+- apply 阶段只改 `kb_documents.parse_strategy`，不触发 reparse、不入队、不改 chunks。
+- `legacy` 行归零后已删除 `docling_parser.py` PDF 路径、`ocrmypdf_runner.py`、`paddle_ocr.py`。
+- rev11 追加收敛：`adaptive` / `opendataloader` 历史行由 DB 初始化归一到 `vlm_ocr`，运行时旧值 fail-closed。
 
 **实现位置**：
 - P1.4 完成阶段 A
@@ -253,25 +255,25 @@ def parse_pdf_with_vlm(path: Path, *, on_page_limit: str = "fail") -> ParseResul
 
 #### P1.4.1 settings API / UI / 类型迁移（rev3 新增，应 codex C2-P1-1）
 
-**当前现状（已验证）**：
+**历史现状（实施前已验证）**：
 - `backend/app/services/system_settings_service.py:15` `_VALID_PDF_STRATEGIES = {"legacy", "opendataloader", "vlm_ocr"}` —— 没有 `fast`
 - `frontend/src/app/(admin)/kb/page.tsx:465` 硬编码 SelectItem：Legacy / OpenDataLoader（本地，需 Java） / GLM-OCR（在线）
 - `frontend/src/lib/api.ts:1299` 前端类型也只有这三个
 
-**rev3 必改清单**（与 P1.4 阶段 A 同步）：
+**rev3 / rev11 结果清单**（与 P1.4 阶段 A + P1-B 收敛同步）：
 
 | 文件 | 改动 |
 |---|---|
-| `backend/app/services/system_settings_service.py:15` | `_VALID_PDF_STRATEGIES = {"fast", "vlm_ocr", "legacy"}`（兼容期保 legacy；ODL/adaptive 删） |
-| 同上 | `get_kb_default_pdf_parse_strategy()` 改成默认返回 `"vlm_ocr"`，无效值时仍降到 `"legacy"`（兼容期）；阶段 B 后改成降到 `"fast"` |
-| `frontend/src/app/(admin)/kb/page.tsx:465` | SelectItem 改为 `fast`（"快速文本提取（无 OCR）"）+ `vlm_ocr`（"VLM OCR（含版面/扫描件）"）+ `legacy`（"Legacy（兼容老文档，将废弃）"标 deprecated） |
+| `backend/app/services/system_settings_service.py:15` | `_VALID_PDF_STRATEGIES = {"fast", "vlm_ocr"}`；`legacy` / `adaptive` / `opendataloader` 均为 removed |
+| 同上 | `get_kb_default_pdf_parse_strategy()` 默认返回 `"vlm_ocr"`；removed/invalid 值使用配置默认，必要时降到 `"fast"` |
+| `frontend/src/app/(admin)/kb/page.tsx:465` | SelectItem 仅保留 `fast`（"文本层，无 OCR"）+ `vlm_ocr`（"GLM-OCR（在线）"） |
 | `frontend/src/lib/api.ts:1299` 附近 | 前端 type 同步 |
-| `backend/tests/` | strategy 校验单测：fast/vlm_ocr 接受、ODL/adaptive 拒绝 + warning log |
-| `backend/app/services/system_settings_service.py` | 加运行时映射：DB 中 `opendataloader/adaptive` 读到时映射到 `vlm_ocr` 并打 warning，不抛错（兼容期容错） |
+| `backend/tests/` | strategy 校验单测：fast/vlm_ocr 接受；legacy/ODL/adaptive/unknown fail-closed |
+| `backend/app/core/database_pg.py` | DB 初始化将 `adaptive` / `opendataloader` 归一到 `vlm_ocr`；运行时不再保留 alias |
 
 **单测**：
-- 新建 `backend/tests/unit/test_pdf_strategy_settings.py`：
-  - 老值 `opendataloader` / `adaptive` 读出后映射到 `vlm_ocr`，log 含 "deprecated"
+- `backend/tests/unit/test_system_settings_pdf_strategy.py` / `test_pdf_router.py` / `test_pdf_strategy_alias_migration.py`：
+  - 老值 `opendataloader` / `adaptive` 经 DB 初始化迁移到 `vlm_ocr`；若运行时仍收到则 fail-closed
   - 新值 `fast` 接受
   - 无效值 `mineru` 拒绝
 
@@ -286,12 +288,13 @@ def parse_pdf_with_vlm(path: Path, *, on_page_limit: str = "fail") -> ParseResul
 | `fast` | 不支持（rejected） | pymupdf only；空文本不 fallback | 同 P1-A | 同 P1-A |
 | `vlm_ocr` | 调智谱 layout_parsing；`VLM_OCR_ENABLED=false` 降级 `parse_document()` | selective OCR（pymupdf + 低文本页送 adapter）；`VLM_OCR_ENABLED=false` 降级 `parse_document()` | 同 P1-A 但 adapter 而非智谱直连 | selective OCR；`VLM_OCR_ENABLED=false` 降级 `fast`（pymupdf only） |
 | `legacy` | pypdf→docling→ocrmypdf→paddle | 同 P0 | 同 P0 | **拒绝**（DB backfill 完无此值） |
-| `opendataloader` | 走 ODL，失败降级 legacy | 运行时映射 `vlm_ocr` + warning | 同 P1-A | 拒绝 |
-| `adaptive` | 不在 router 默认枚举内 | 运行时映射 `vlm_ocr` + warning | 同 P1-A | 拒绝 |
+| `opendataloader` | 走 ODL，失败降级 legacy | 运行时映射 `vlm_ocr` + warning | 同 P1-A | DB 初始化归一到 `vlm_ocr`；运行时拒绝 |
+| `adaptive` | 不在 router 默认枚举内 | 运行时映射 `vlm_ocr` + warning | 同 P1-A | DB 初始化归一到 `vlm_ocr`；运行时拒绝 |
 
 **关键决策**：
 - **阶段 A `VLM_OCR_ENABLED=false` 行为**：保留当前"降级到 legacy 链"语义（避免 P1 期间双重变更）；事故快速止血开关
-- **阶段 B `VLM_OCR_ENABLED=false` 行为**：变更为"降级到 fast"（pymupdf only），因为 legacy 链已删；这是预期的、需要在阶段 B 发布说明里写明的语义变化
+- **阶段 B `VLM_OCR_ENABLED=false` 行为**：变更为"降级到 fast"（pymupdf only），因为 legacy 链已删；这是预期的发布行为
+- **阶段 B 图像文件行为**：`.png` / `.jpg` / `.jpeg` / `.bmp` / `.tif` / `.tiff` 不再走 PaddleOCR fallback；若需要 OCR，应包装为 PDF 并使用 `vlm_ocr`，或另起显式 image OCR 方案。
 - **场景级 fail-closed**：KB 严格入库（`page_limit_mode="fail"`）下，若 strategy=`vlm_ocr` 且 `VLM_OCR_ENABLED=false`，**rev3 选择**：阶段 A 走 legacy（保留 OCR 能力）；阶段 B 走 fast（接受能力降级，因为彻底关 OCR 是用户主动决策）
 
 **docs 同步**：
@@ -1098,13 +1101,13 @@ adapter 内部把 `trace_context` dict 映射为 HTTP header 后转发：
 
 ### 4.4 数据兼容（rev2：legacy 不静默映射）
 
-`kb_documents.parse_strategy` 现有取值与目标映射（应 codex C-P1-1）：
+`kb_documents.parse_strategy` 取值与 rev11 最终状态（应 codex C-P1-1）：
 
-| 老值 | rev1 错误方案 | rev2 正确方案 |
+| 老值 | rev1 错误方案 | rev11 最终方案 |
 |---|---|---|
-| `legacy` | ~~映射到 `fast`~~（**会丢 OCR 能力**） | **不映射**，继续走 ocrmypdf+paddle fallback 链（保留 1 个版本） |
-| `opendataloader` | 映射到 `vlm_ocr` | 同 rev1（ODL 几乎无人用，可直接映射） |
-| `adaptive` | 映射到 `vlm_ocr` | 同 rev1（语义等价） |
+| `legacy` | ~~映射到 `fast`~~（**会丢 OCR 能力**） | 先按文本层 dry-run/backfill 到 `fast` 或 `vlm_ocr`；运行时拒绝 |
+| `opendataloader` | 映射到 `vlm_ocr` | DB-only 归一到 `vlm_ocr`；运行时拒绝 |
+| `adaptive` | 映射到 `vlm_ocr` | DB-only 归一到 `vlm_ocr`；运行时拒绝 |
 | `vlm_ocr` | 不变 | 不变 |
 
 **为什么 legacy 不能直接映射到 fast**：
@@ -1112,11 +1115,13 @@ adapter 内部把 `trace_context` dict 映射为 HTTP header 后转发：
 - `backend/app/core/database_pg.py:3614` 把所有存量 PDF kb_documents backfill 成 `legacy`
 - 直接映射 = 所有存量扫描件失去 OCR
 
-**Backfill 流程**（在 P1 后 1 个 minor version 进行）：
-1. 编写 `scripts/parse_strategy_backfill.py`：用 pymupdf 扫每行 `kb_documents` 的 PDF 文件，统计文本层字符数
+**Backfill 流程**（已完成）：
+1. `scripts/parse_strategy_backfill.py` 用 pymupdf 扫每行 `kb_documents` 的 PDF 文件，统计文本层字符数
 2. 全文本 PDF（每页字符数 ≥ 50 占比 ≥ 80%）→ 改为 `fast`
-3. 含图像页 PDF → 改为 `vlm_ocr` 并触发 reparse（写入 reparse 队列，由 kb_worker 处理）
-4. Backfill 完成（DB 无 `legacy` 行）后，删 `docling_parser.py` PDF 路径 + 删 ocrmypdf + paddle 文件
+3. 含图像页 PDF → 改为 `vlm_ocr`
+4. Apply 只更新 `parse_strategy`，不重解析、不入队、不改 chunks
+5. Backfill 完成（DB 无 `legacy` 行）后，已删 `docling_parser.py` PDF 路径 + ocrmypdf + paddle 文件
+6. rev11 进一步把 `adaptive` / `opendataloader` 历史 DB 行归一到 `vlm_ocr`，并删除运行时 alias
 
 ### 4.5 安全 / 鉴权（rev2 重写，应 codex C-P0-2 + C-P0-3）
 
@@ -1190,9 +1195,10 @@ v2 视情况补 IP 白名单或 nginx basic auth。
 - [ ] `ingest_service._extract_pdf_adaptive` 已删；调用方改为 `parse_pdf_with_vlm(on_page_limit="truncate")`
 
 **阶段 B 验收**（兼容期后才进行）：
-- [ ] `scripts/parse_strategy_backfill.py` 跑完，DB 中 `kb_documents.parse_strategy = 'legacy'` 行数为 0
-- [ ] 删 `docling_parser.py` / `ocrmypdf_runner.py` / `paddle_ocr.py`
-- [ ] `backend/app/parsing/` 文件清单：types.py / pdf_router.py / fast_parser.py / vlm_ocr_parser.py / non_pdf_parser.py / kb_pdf_parser.py / chunker.py 共 7 个
+- [x] `scripts/parse_strategy_backfill.py` 跑完，DB 中 `kb_documents.parse_strategy = 'legacy'` 行数为 0
+- [x] 删 `docling_parser.py` / `ocrmypdf_runner.py` / `paddle_ocr.py`
+- [x] `backend/app/parsing/` 文件清单：types.py / pdf_router.py / fast_parser.py / vlm_ocr_parser.py / non_pdf_parser.py / kb_pdf_parser.py / chunker.py 共 7 个
+- [x] `adaptive` / `opendataloader` 历史 DB 行归一到 `vlm_ocr`；运行时旧值 fail-closed
 
 ### P2 验收（rev2 强化）
 **P2.0 后端契约验收**：
@@ -1404,6 +1410,7 @@ $ grep -rn 'parse_strategy' backend/ --include='*.py' | grep -v test
 | rev8 | 2026-05-22 | Codex 第七轮 review 应用（3 P1 + 2 P2 + 1 缺失项，无 P0；KB admin/system 强制 + chat dedup 订正 + helper 迁移） | codex review |
 | **rev9** | 2026-05-22 | Codex 第八轮 review 应用（2 P1 + 2 P2，无 P0；**最终版**：dedup 结果位置 + extension/kb 顺序提示） | codex review |
 | **rev10** | 2026-05-22 | 范围收敛：P0/P1-A/P2/P3/P3.8 已完成；P4 SDK Server / P5 vLLM 移出当前主线，下一步转 P1-B legacy cleanup 审计与 backfill 准备 | implementation follow-up |
+| **rev11** | 2026-05-23 | P1-B final deletion 已完成：legacy fallback 删除；`adaptive` / `opendataloader` DB-only 归一到 `vlm_ocr` 后运行时拒绝；图像文件 PaddleOCR 退役行为已写入 ops note | implementation follow-up |
 
 **rev1 → rev2 主要语义破坏性变化**（实施者需特别注意）：
 

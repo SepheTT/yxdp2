@@ -61,8 +61,6 @@ import { Input } from "@/components/ui/input";
 const STRATEGY_LABELS: Record<string, string> = {
   fast: "Fast",
   vlm_ocr: "GLM-OCR",
-  adaptive: "Adaptive（已废弃）",
-  opendataloader: "OpenDataLoader（已废弃）",
 };
 
 function MetricCard({

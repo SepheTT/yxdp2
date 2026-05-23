@@ -3768,6 +3768,14 @@ def init_pg_tables() -> None:
               )
         """))
 
+        # P1-B final convergence: these historical strategies were already
+        # vlm_ocr-equivalent aliases. Normalize DB rows before runtime rejects them.
+        conn.execute(text("""
+            UPDATE kb_documents
+            SET parse_strategy = 'vlm_ocr'
+            WHERE parse_strategy IN ('adaptive', 'opendataloader')
+        """))
+
         # Backfill status_updated_at from created_at
         conn.execute(text("""
             UPDATE kb_documents SET status_updated_at = created_at::timestamptz
@@ -3787,6 +3795,13 @@ def init_pg_tables() -> None:
             "VALUES ('kb_default_pdf_parse_strategy', :val, NOW()::text) "
             "ON CONFLICT (setting_key) DO NOTHING"
         ), {"val": _json.dumps(_seed_engine)})
+        conn.execute(text("""
+            UPDATE system_settings
+            SET setting_value_json = :val,
+                updated_at = NOW()::text
+            WHERE setting_key = 'kb_default_pdf_parse_strategy'
+              AND setting_value_json IN ('"legacy"', '"adaptive"', '"opendataloader"', 'legacy', 'adaptive', 'opendataloader')
+        """), {"val": _json.dumps("vlm_ocr")})
 
         # system_settings: seed sandbox desired packages.
         from app.services.sandbox_package_metadata import (
