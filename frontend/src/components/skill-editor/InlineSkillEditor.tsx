@@ -36,7 +36,7 @@ import ModelConfigPanel from "./ModelConfigPanel";
 import { AgentPolicyEditor } from "./AgentPolicyEditor";
 import FormPreview from "./FormPreview";
 import TestRunner from "./TestRunner";
-import FileBindingsPanel from "./FileBindingsPanel";
+import SkillResourcePanel from "./SkillResourcePanel";
 import { SkillPackageInfoCard } from "./SkillPackageInfoCard";
 import { PlatformAuthoringPanel } from "./PlatformAuthoringPanel";
 import { SandboxGatePanel } from "./SandboxGatePanel";
@@ -740,10 +740,15 @@ export default function InlineSkillEditor({
                       </div>
                     )}
 
-                    {/* File bindings */}
+                    {/* Skill resources: KB bindings + data source tables + samples */}
                     <Separator />
-                    <FileBindingsPanel
+                    <SkillResourcePanel
                       skillId={skillId}
+                      executionProfile={skill?.execution_profile}
+                      dataSourceActive={
+                        draft.required_assets.includes("data_source")
+                        || draft.run_contract.needs_data_source
+                      }
                       showToast={showToast}
                     />
                   </CardContent>

@@ -422,6 +422,37 @@ export default function SkillResourcePanel({
     );
   }
 
+  function renderBundleFileRow(
+    file: SkillBundleFile,
+    options: { keyPrefix: string; showBundleBadge?: boolean },
+  ) {
+    return (
+      <div
+        key={`${options.keyPrefix}-${file.filename}`}
+        className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-md hover:bg-secondary group"
+      >
+        <div className="flex items-center gap-2 min-w-0 flex-1">
+          <FileText className="h-3.5 w-3.5 text-muted-foreground flex-shrink-0" />
+          <span className="text-sm truncate min-w-0" title={file.filename}>{file.filename}</span>
+          <span className="text-xs text-muted-foreground flex-shrink-0">({formatSize(file.size_bytes)})</span>
+          {options.showBundleBadge && (
+            <Badge variant="outline" className="text-[10px] px-1 py-0 flex-shrink-0">bundle</Badge>
+          )}
+        </div>
+        <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 flex-shrink-0">
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-6 w-6 p-0"
+            onClick={() => handleViewBundleFile(file.directory, file.filename)}
+          >
+            <Eye className="h-3 w-3 text-muted-foreground" />
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
   // ─── Section Component ───────────────────────────────────────
 
   function ResourceSection({
@@ -507,25 +538,9 @@ export default function SkillResourcePanel({
               : <>
                   {bundleDiagnostic}
                   {refDocs.map(renderBindingRow)}
-                  {bundleRefFiles.map((file) => (
-                    <div
-                      key={`bundle-ref-${file.filename}`}
-                      className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-md hover:bg-secondary group"
-                    >
-                      <div className="flex items-center gap-2">
-                        <FileText className="h-3.5 w-3.5 text-muted-foreground" />
-                        <span className="text-sm">{file.filename}</span>
-                        <span className="text-xs text-muted-foreground">({formatSize(file.size_bytes)})</span>
-                        <Badge variant="outline" className="text-[10px] px-1 py-0">bundle</Badge>
-                      </div>
-                      <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100">
-                        <Button size="sm" variant="ghost" className="h-6 w-6 p-0"
-                          onClick={() => handleViewBundleFile(file.directory, file.filename)}>
-                          <Eye className="h-3 w-3 text-muted-foreground" />
-                        </Button>
-                      </div>
-                    </div>
-                  ))}
+                  {bundleRefFiles.map((file) =>
+                    renderBundleFileRow(file, { keyPrefix: "bundle-ref", showBundleBadge: true })
+                  )}
                 </>
         }
       </ResourceSection>
@@ -590,9 +605,12 @@ export default function SkillResourcePanel({
                 return (
                   <div
                     key={table.table_id}
-                    className="flex items-center gap-2 px-2 py-1.5 text-sm"
+                    className="flex flex-wrap items-center gap-x-2 gap-y-0.5 px-2 py-1.5 text-sm"
                   >
-                    <span className="truncate">
+                    <span
+                      className="truncate min-w-0 flex-1"
+                      title={table.original_name}
+                    >
                       {table.original_name}
                     </span>
                     {table.sheet_name && (
@@ -603,7 +621,10 @@ export default function SkillResourcePanel({
                         Sheet: {table.sheet_name}
                       </Badge>
                     )}
-                    <span className="text-muted-foreground text-xs flex-shrink-0">
+                    <span
+                      className="text-muted-foreground text-xs min-w-0 break-all"
+                      title={table.pg_table_name}
+                    >
                       → {table.pg_table_name} ({table.row_count}行,{" "}
                       {cols.length}列)
                     </span>
@@ -641,25 +662,9 @@ export default function SkillResourcePanel({
               : <>
                   {bundleDiagnostic}
                   {sampleFiles.map(renderBindingRow)}
-                  {bundleAssetFiles.map((file) => (
-                    <div
-                      key={`bundle-asset-${file.filename}`}
-                      className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-md hover:bg-secondary group"
-                    >
-                      <div className="flex items-center gap-2">
-                        <FileText className="h-3.5 w-3.5 text-muted-foreground" />
-                        <span className="text-sm">{file.filename}</span>
-                        <span className="text-xs text-muted-foreground">({formatSize(file.size_bytes)})</span>
-                        <Badge variant="outline" className="text-[10px] px-1 py-0">bundle</Badge>
-                      </div>
-                      <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100">
-                        <Button size="sm" variant="ghost" className="h-6 w-6 p-0"
-                          onClick={() => handleViewBundleFile(file.directory, file.filename)}>
-                          <Eye className="h-3 w-3 text-muted-foreground" />
-                        </Button>
-                      </div>
-                    </div>
-                  ))}
+                  {bundleAssetFiles.map((file) =>
+                    renderBundleFileRow(file, { keyPrefix: "bundle-asset", showBundleBadge: true })
+                  )}
                 </>
         }
       </ResourceSection>
@@ -672,24 +677,9 @@ export default function SkillResourcePanel({
           count={bundleRootFiles.length}
           badge={<Badge variant="outline" className="text-[10px] px-1.5 py-0 ml-1">bundle 根目录</Badge>}
         >
-          {bundleRootFiles.map((file) => (
-            <div
-              key={`bundle-root-${file.filename}`}
-              className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-md hover:bg-secondary group"
-            >
-              <div className="flex items-center gap-2">
-                <FileText className="h-3.5 w-3.5 text-muted-foreground" />
-                <span className="text-sm">{file.filename}</span>
-                <span className="text-xs text-muted-foreground">({formatSize(file.size_bytes)})</span>
-              </div>
-              <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100">
-                <Button size="sm" variant="ghost" className="h-6 w-6 p-0"
-                  onClick={() => handleViewBundleFile(file.directory, file.filename)}>
-                  <Eye className="h-3 w-3 text-muted-foreground" />
-                </Button>
-              </div>
-            </div>
-          ))}
+          {bundleRootFiles.map((file) =>
+            renderBundleFileRow(file, { keyPrefix: "bundle-root", showBundleBadge: false })
+          )}
         </ResourceSection>
       )}
 
