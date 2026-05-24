@@ -50,10 +50,7 @@ export function PasswordFormSection({
   }, [confirmPwd, newPwd]);
 
   const passwordReady =
-    oldPassword.trim().length > 0 &&
-    newPwd.length >= 6 &&
-    confirmPwd.length >= 6 &&
-    newPwd === confirmPwd;
+    oldPassword.trim().length > 0 && passwordStatus.variant === "success";
 
   async function handleSubmit(e: React.FormEvent): Promise<void> {
     e.preventDefault();
