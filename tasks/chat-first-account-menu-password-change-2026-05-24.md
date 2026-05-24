@@ -2,7 +2,7 @@
 
 **日期:** 2026-05-24
 **作者:** Ryan
-**状态:** Design v2.5 — 六轮 review 后修订,待 re-review
+**状态:** Design v2.6 — 七轮 review 后修订,待 re-review
 
 **修订摘要(v2 vs v1):**
 - §5.1.B ProfileFormSection 契约:从「Props 无 / useAuth + refreshMe」改为「controlled props + AccountDialog 负责 getMe」,与 Plan 实际实现对齐(回应 v1 P1-2)
@@ -38,6 +38,12 @@
 - Plan Step 2.6:新增 **测试 3**(PATCH /auth/me 慢返回 + 切号 → `updateUserProfile` expectedUserId guard 应丢弃 patch),覆盖 v6 P1-1 的核心窗口
 - ProfileFormSection.onSuccess result 类型补 `user_id` 字段
 
+**v2.6 修订(回应 v7 review):**
+- **AccountDialog + settings 的父级 `setProfile` 加 expectedUserId guard**(v7 P1-1):用 `setProfile((prev) => prev && prev.user_id === result.user_id ? {...prev, ...} : prev)`。原方案只在 AuthContext 加 guard,父级本地 snapshot 仍可能被 stale onSuccess 污染。Spec §5.1.B props 注释 + Plan Task 5/7 onSuccess 实现同步更新
+- §5.1.B ProfileFormSection props:`onSuccess` 类型补 `user_id: string`,并在注释里明确「父级 MUST 用 result.user_id guard setProfile」(v7 P2-1)
+- **Plan Step 2.6 测试 3 拆分**(v7 P1-2):因 `client-layout.tsx:26-56` 是双 AuthProvider 分支,logout/login 路径会 unmount 旧 provider,**旧的 PATCH-延迟测试不能区分有 guard / 无 guard**(假阳性风险)。拆为 **测试 3a**(同 provider 内 deterministic harness,用 user_id mismatch 直接测 guard 拦截)+ **测试 3b**(原路径手测,降级为 sanity check)。3a 需要 dev-only 临时暴露 `window.__authForTest`,测试后 git revert
+- 残留 `updateUserProfile(patch)` 旧签名清理(v7 P2-2):Spec §2 目标 / Plan Architecture / Plan Task 2 目的 / Plan AccountDialog 说明 / Plan PR body Summary 全部更新为 `updateUserProfile(expectedUserId, patch)`
+
 ---
 
 ## 1. 背景
@@ -59,7 +65,7 @@
 - `chat_first` 用户可在 Chat 界面内修改自己的登录密码(需输入旧密码)
 - `chat_first` 用户可在 Chat 界面内修改自己的 display_name 与 email
 - 不离开 `/chat` 路由,不触发 `auth-context` 的强制重定向
-- `AuthContext` 加 `updateUserProfile(patch)`(本地同步 patch,「立即同步」硬保证)与 `refreshMe()`(后台 best-effort 校准),使 `chat_first` 与 `standard` 用户改 display_name 后 header / sidebar 用户名自动同步(顺手修复 pre-existing 不同步问题)
+- `AuthContext` 加 `updateUserProfile(expectedUserId, patch)`(本地同步 patch + expectedUserId guard,「立即同步」硬保证)与 `refreshMe()`(后台 best-effort 校准,带 epoch + user_id 多层 guard),使 `chat_first` 与 `standard` 用户改 display_name 后 header / sidebar 用户名自动同步(顺手修复 pre-existing 不同步问题)
 - `standard` 用户 `/settings` 的核心**交互能力**(密码修改、个人信息修改)**完全保留**;允许 4 处装饰性 UI 元素出现可见变化(§5.2.E 详细列出,§10 验收)
 - 后端零改动
 
@@ -152,7 +158,13 @@ AuthContext (扩展,两个新方法)
     initialEmail: string;
     username: string;
     role: string;
-    onSuccess?: (result: { display_name: string | null; email: string | null }) => void;
+    /** Called after a successful save. `result.user_id` is forwarded so the
+     *  parent MUST guard its local snapshot update against stale writes:
+     *    setProfile((prev) =>
+     *      prev && prev.user_id === result.user_id ? { ...prev, ... } : prev,
+     *    );
+     *  See Spec §5.2.E (settings) and §10 acceptance (AccountDialog). */
+    onSuccess?: (result: { user_id: string; display_name: string | null; email: string | null }) => void;
   }
   ```
 - **行为:**

@@ -1,12 +1,12 @@
-# chat_first 用户账户菜单 + 自助修改密码 — Implementation Plan (v2.5)
+# chat_first 用户账户菜单 + 自助修改密码 — Implementation Plan (v2.6)
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Spec:** `tasks/chat-first-account-menu-password-change-2026-05-24.md`(v2.5,六轮 review 后修订)
+**Spec:** `tasks/chat-first-account-menu-password-change-2026-05-24.md`(v2.6,七轮 review 后修订)
 
 **Goal:** 给 access_profile=chat_first 的用户在 `/chat` 顶栏增加账户菜单与对话框,使其可以自助修改登录密码、display_name 与 email,不离开 `/chat` 路由。
 
-**Architecture:** 后端零改动(API 已存在且 access_profile-agnostic)。前端抽出共享子组件 `<PasswordFormSection />` 与 `<ProfileFormSection />`,被 standard 用户的 `/settings` 页和 chat_first 用户的新 `<AccountDialog />` 共用,避免双份维护。`AccountDialog` 用 shadcn `<Dialog />` + `<Tabs />`,挂载在 `ChatShellHeader` 内、通过本地 state 控制开关 — 不触发路由变化,绕开 `auth-context` 的 chat_first 重定向。本次同时给 `AuthContext` 加 `updateUserProfile(patch)`(本地同步 patch,「立即同步」硬保证)+ `refreshMe()`(后台 best-effort 校准,带 epoch guard 防止 logout/切号竞态写回旧用户),顺手修复 standard 用户 `/settings` 改完 display_name 后 sidebar 不同步的 pre-existing 问题。
+**Architecture:** 后端零改动(API 已存在且 access_profile-agnostic)。前端抽出共享子组件 `<PasswordFormSection />` 与 `<ProfileFormSection />`,被 standard 用户的 `/settings` 页和 chat_first 用户的新 `<AccountDialog />` 共用,避免双份维护。`AccountDialog` 用 shadcn `<Dialog />` + `<Tabs />`,挂载在 `ChatShellHeader` 内、通过本地 state 控制开关 — 不触发路由变化,绕开 `auth-context` 的 chat_first 重定向。本次同时给 `AuthContext` 加 `updateUserProfile(expectedUserId, patch)`(本地同步 patch + expectedUserId guard,「立即同步」硬保证)+ `refreshMe()`(后台 best-effort 校准,带 epoch + user_id 多层 guard 防止 logout/切号竞态写回旧用户),顺手修复 standard 用户 `/settings` 改完 display_name 后 sidebar 不同步的 pre-existing 问题。父级 (AccountDialog / settings) 的 `setProfile` 也同步 guard,避免本地 profile snapshot 被 stale 响应污染。
 
 **Tech Stack:** Next.js 14 (App Router) + React 18 + TypeScript + shadcn/ui + sonner toast(前端);FastAPI + bcrypt + Python `unittest`(后端)。
 
@@ -51,6 +51,12 @@
 - **Step 2.6 新增测试 3**:monkey-patch `window.fetch` 让 **PATCH /auth/me**(不是 GET)延迟 6 秒;A 保存 → 立即 logout + login B → A 的 PATCH resolve 后 handleSubmit 跑 `updateUserProfile(A.user_id, {...})`,B 的 context 应**不受影响**(v6 P1-1 验证)
 - Spec §5.2.F 同步写完整 guard 代码 + inline 注释,实施者只看 Spec 也能写对实现(v6 P2-1)
 - Plan PR body Summary 描述精确到「`authEpochRef` + epoch 再次检查 + `prev.user_id === data.user_id` updater 内 user_id 检查」+ `updateUserProfile(result.user_id, ...)` 的 expectedUserId guard(v6 P2-2)
+
+**Plan v2.6 修订摘要(回应 v7 review):**
+- **Task 5 AccountDialog + Task 7 settings 的父级 `setProfile` 加 expectedUserId guard**(v7 P1-1):`setProfile((prev) => prev && prev.user_id === result.user_id ? {...prev, ...} : prev)`。原方案只在 AuthContext 加 guard,父级本地 snapshot 仍可能被 stale onSuccess 污染。两处现在与 AuthContext guard 一致
+- **Step 2.6 测试 3 拆分**(v7 P1-2):因 `client-layout.tsx:26-56` 是双 AuthProvider 分支,logout/login 会 unmount 旧 provider,**测试 3b(完整路径)无法区分有 guard / 无 guard**(假阳性)。新增 **测试 3a — 同 provider deterministic harness**:开发期临时暴露 `window.__authForTest = { updateUserProfile, refreshMe }`,在同一个挂载的 AuthProvider 内直接调 `updateUserProfile("not-current-user-id", {...})`,验证 patch 被丢弃。测试完毕 git revert 暴露代码
+- §5.1.B props:`onSuccess` 类型补 `user_id: string` + 注释明确「父级 MUST 用 result.user_id guard setProfile」(v7 P2-1)
+- 残留 `updateUserProfile(patch)` 旧签名清理(v7 P2-2):Spec §2 目标 / Plan Architecture / Plan Task 2 目的 / Plan AccountDialog 说明 / Plan PR body Summary 全部更新为 `updateUserProfile(expectedUserId, patch)` 或 `updateUserProfile(result.user_id, ...)` 的实际调用形式
 
 ---
 
@@ -273,7 +279,7 @@ git commit -m "test: lock backend contract for chat_first self-service (password
 ## Task 2: AuthContext 加 `updateUserProfile()` 与 `refreshMe()`
 
 **目的:** 给 `useAuth()` 加两个方法,让 display_name 改动能同步顶栏/sidebar:
-- `updateUserProfile(patch)`:**同步**本地 setUser patch(瞬时完成,「立即同步」硬保证)
+- `updateUserProfile(expectedUserId, patch)`:**同步**本地 setUser patch + expectedUserId guard(瞬时完成,「立即同步」硬保证,但 stale 写入会被丢弃)
 - `refreshMe()`:**异步** best-effort 重拉 /auth/me 校准(失败 no-op)
 
 本任务必须先于 ProfileFormSection(因为该子组件 useAuth() 两者都用)。同时顺手修复 standard 用户改 display_name 后 sidebar 不同步的 pre-existing 问题。
@@ -551,7 +557,50 @@ console.log("[race-patch] removed");
 
 **测试 3 — PATCH /auth/me 慢返回 + 切号期间(v6 P1-1 — updateUserProfile expectedUserId guard 验证):**
 
-这一项验证的是 `updateUserProfile` 本身的 guard,不是 refreshMe。重新 patch fetch 让 **PATCH /auth/me** 延迟:
+⚠ **注意路由结构对本测试的影响(v7 P1-2):** `client-layout.tsx:26-56` 在 `/login` 和非 `/login` 路径下挂载**不同的 AuthProvider 子树**。logout 导航到 `/login` 时,旧 `AuthProvider` unmount;login B 回到工作台时是**新的 AuthProvider**。所以走 logout/login 的路径,即使 `updateUserProfile` 没有 guard,A 的 stale handleSubmit 也只会打到 unmounted closure 的 setUser,**不会**污染 B 的新 context — 这个测试本身**可能不能区分有 guard / 无 guard**(假阳性风险)。
+
+故下面拆成 **测试 3a(同 provider deterministic harness,真正证明 guard 生效)** 与 **测试 3b(完整路径 sanity)**,两者都跑。
+
+---
+
+**测试 3a — 同 provider 内确定性 harness(真正证明 expectedUserId guard 生效):**
+
+不走 logout/login 路径,在**同一个挂载的 AuthProvider** 内手动构造 stale call,确保 closure 与 React state 仍活跃。
+
+1. 用 user A 登录,落到工作台首页(同一 AuthProvider)
+2. DevTools Console 跑:
+   ```js
+   // 拿到当前 useAuth() 的方法。最稳的方式:在 React DevTools 选中 AuthContext.Provider,
+   // hook 一个 ref / window 暴露。在本测试期间,我们临时给 auth-context.tsx 加一行:
+   //   if (typeof window !== "undefined") window.__authForTest = { updateUserProfile };
+   // (仅在 dev build 暴露;commit 前删掉,或 wrap 在 process.env.NODE_ENV === "development")
+   //
+   // 推荐做法:在 Step 2.4 实现里加这一行(开发期临时):
+   //   if (process.env.NODE_ENV === "development") {
+   //     (window as any).__authForTest = { updateUserProfile, refreshMe };
+   //   }
+   // 测试完毕后 git revert 这一行,不要 commit。
+   
+   const A_ID = JSON.parse(localStorage.getItem("auth.user_id") ?? '""');
+   console.log("Current user:", A_ID);
+   // 模拟 A 的 PATCH 慢返回,result.user_id 是 A_ID
+   const stalePatch = () => window.__authForTest.updateUserProfile(A_ID, { display_name: "A-STALE" });
+   ```
+3. **场景 1 — 同账户内 patch 仍应生效:** 直接 `stalePatch()`,看 React DevTools / sidebar:`display_name` 变成 `A-STALE` ✓(因为 prev.user_id === A_ID)
+4. **场景 2 — 模拟切号后 stale call:** 在 Console 篡改 React state — 实际不易做。**替代方案**:不切号,而是构造一个 user_id 不匹配的 stale call:
+   ```js
+   window.__authForTest.updateUserProfile("definitely-not-current-user-id", { display_name: "STALE-WRONG" });
+   ```
+   看 React DevTools:`display_name` **不变**(仍是 `A-STALE` 或原值)— 因为 `prev.user_id !== expectedUserId`,patch 被丢弃 ✓
+5. **失败信号:** 步骤 4 之后 display_name 变成 `STALE-WRONG` → expectedUserId guard 没生效
+
+**为什么 user_id mismatch 比 logout/login 更有说服力:** 它在同一个 provider 内打到 setUser updater,只靠 `prev.user_id === expectedUserId` 决定丢弃与否,直接测的是 guard 本身。
+
+---
+
+**测试 3b — 完整路径 sanity(已知是假阳性风险,但仍跑作 smoke):**
+
+`window.fetch` patch 同上(让 PATCH /auth/me 延迟 6s):
 
 ```js
 const _origFetch2 = window.fetch;
@@ -559,22 +608,19 @@ window.fetch = async (...args) => {
   const url = typeof args[0] === "string" ? args[0] : args[0]?.url ?? "";
   const init = args[1] ?? {};
   if (url.includes("/auth/me") && init.method?.toUpperCase() === "PATCH") {
-    // Delay PATCH /auth/me response by 6 seconds (covers the
-    // updateUserProfile race window).
     await new Promise((r) => setTimeout(r, 6000));
   }
   return _origFetch2(...args);
 };
-console.log("[patch-race] PATCH /auth/me delayed 6s; ready");
 ```
 
-1. user A 登录 → 「个人设置」/ AccountDialog → 改 display_name 为 `A-NEW` → 点保存
-2. 按钮显示 saving;**3 秒内** 用 Sidebar 退出登录 → 用 user B 登录 → 落到工作台首页
-3. 等 PATCH 6 秒延迟结束,A 的 `updateMe()` resolve → handleSubmit 跑步骤 2 `updateUserProfile(result.user_id, {display_name: "A-NEW"})`
-4. **预期:** B 的 sidebar 用户名**仍是 B 自己的 display_name**,不是 `A-NEW`。React DevTools 看 AuthContext.user.user_id === B.user_id,display_name 未被覆盖
-5. **失败信号:** B 的顶栏显示 `A-NEW`,或 React DevTools 看 user.display_name 变成 `A-NEW` → expectedUserId guard 没生效
+1. user A 登录 → 改 display_name 为 `A-NEW` → 点保存
+2. 按钮显示 saving;**3 秒内** Sidebar 退出登录 → 用 user B 登录 → 落到工作台首页
+3. 等 PATCH 6s 延迟结束
+4. **预期:** B 顶栏 / sidebar 用户名是 B 的 display_name,不是 `A-NEW`
+5. **路径说明:** 即使没有 guard,因 `client-layout.tsx` 切换分支会 unmount 旧 AuthProvider,B 的新 context 几乎不可能被污染。**所以测试 3b 通过≠guard 生效;测试 3b 失败 = 路径上有别的问题(可能 ProfileFormSection unmount 拦截、可能 Provider 不重建等),需要进一步定位**
 
-**还原:** `window.fetch = _origFetch2;`
+**还原:** `window.fetch = _origFetch2;` + 把 `window.__authForTest` 暴露行 `git revert`(切勿 commit 到 main)
 
 **追加 sanity 测试(无需 patch):**
 
@@ -1119,8 +1165,12 @@ export function AccountDialog({ open, onOpenChange }: AccountDialogProps): JSX.E
                 username={profile.username}
                 role={profile.role}
                 onSuccess={(result) => {
+                  // Same expectedUserId guard as AuthContext.updateUserProfile:
+                  // if the dialog's local profile snapshot has rotated to a
+                  // different user_id (e.g., parent re-fetched a new identity
+                  // while a slow PATCH was in flight), drop the stale write.
                   setProfile((prev) =>
-                    prev
+                    prev && prev.user_id === result.user_id
                       ? { ...prev, display_name: result.display_name, email: result.email }
                       : prev,
                   );
@@ -1142,7 +1192,7 @@ export function AccountDialog({ open, onOpenChange }: AccountDialogProps): JSX.E
 **说明:**
 - `loadError` state + 重试按钮取代旧 plan 的「失败 toast + 永久 spinner」(回应 P1-5)
 - `getMe()` 在 dialog 打开时拉一次,这样能拿到 email(`useAuth().user` 不含 email)
-- ProfileFormSection 的 `onSuccess` 把 dialog 本地的 `profile` 同步,**同时该子组件内部已经调过 `useAuth().updateUserProfile({display_name})`**(本地同步 patch,瞬时生效),chat 顶栏用户名立即同步刷新(不依赖 `refreshMe` 完成;`refreshMe` 是后台校准)
+- ProfileFormSection 的 `onSuccess` 把 dialog 本地的 `profile` 同步(**带 expectedUserId guard**,见 setProfile updater 内 `prev.user_id === result.user_id` 检查),**同时该子组件内部已经调过 `useAuth().updateUserProfile(result.user_id, {display_name})`**(本地同步 patch + 同源 guard,瞬时生效),chat 顶栏用户名立即同步刷新(不依赖 `refreshMe` 完成;`refreshMe` 是后台校准)
 - 「重试」走 `loadProfile`(`useCallback`),不需要重新打开 Dialog;失败原因显示在按钮上方
 
 - [ ] **Step 5.3: 确认 Tabs 组件存在**
@@ -1746,8 +1796,11 @@ Edit `frontend/src/app/settings/page.tsx`:
                         username={profile.username}
                         role={profile.role}
                         onSuccess={(result) => {
+                          // Same expectedUserId guard as in AccountDialog:
+                          // drop stale writes if the parent's profile
+                          // snapshot has rotated to a different user_id.
                           setProfile((prev) =>
-                            prev
+                            prev && prev.user_id === result.user_id
                               ? { ...prev, display_name: result.display_name, email: result.email }
                               : prev,
                           );
@@ -2049,7 +2102,7 @@ PR 描述包含:
 - Plan link: `tasks/chat-first-account-menu-password-change-plan-2026-05-24.md`
 - 改动摘要:
   - 新增 3 个共享组件(`AccountDialog` + `PasswordFormSection` + `ProfileFormSection`)
-  - `AuthContext` 加 `updateUserProfile(patch)`(本地同步 patch,「立即同步」硬保证)与 `refreshMe()`(后台 best-effort 校准,带 epoch + user_id 三层 guard),顺手修 pre-existing display_name 不同步问题
+  - `AuthContext` 加 `updateUserProfile(expectedUserId, patch)`(本地同步 patch + expectedUserId guard,「立即同步」硬保证)与 `refreshMe()`(后台 best-effort 校准,带 epoch + user_id 三层 guard),顺手修 pre-existing display_name 不同步问题;父级 (AccountDialog / settings) `setProfile` 也加同源 guard
   - `ChatShellHeader` chat_first 分支加菜单项 + 挂 Dialog
   - `/settings` 页面重构为引用共享子组件(**承认 4 处可见 UX 变化**)
   - 后端集成测试 4 个用例
@@ -2088,15 +2141,15 @@ gh pr create --title "feat(account): self-service password change for chat_first
 - Project has Playwright (`npm run test:e2e`). Skipped for this PR (scope is small, manual QA covers the paths). A follow-up smoke test for `/settings` regression is welcome but not in scope.
 
 ## Spec / Plan
-- Spec: tasks/chat-first-account-menu-password-change-2026-05-24.md (v2.5)
-- Plan: tasks/chat-first-account-menu-password-change-plan-2026-05-24.md (v2.5)
+- Spec: tasks/chat-first-account-menu-password-change-2026-05-24.md (v2.6)
+- Plan: tasks/chat-first-account-menu-password-change-plan-2026-05-24.md (v2.6)
 EOF
 )"
 ```
 
 ---
 
-## Self-Review (v2.5)
+## Self-Review (v2.6)
 
 ### 1. Spec coverage(对应 v2 Spec 与 v2 Plan 任务编号)
 | Spec 节 | 对应 Task | OK |
@@ -2192,8 +2245,17 @@ EOF
 | v6 P2-1 Spec §5.2.F 仍写无 guard 的 setUser | §5.2.F 同步写完整 guard 代码 + inline 注释,实施者只看 Spec 也能写对 | Spec §5.2.F |
 | v6 P2-2 PR body refresh guard 描述不够精确(只说 epoch) | PR body Summary 改为「`authEpochRef` + epoch 再次检查 + `prev.user_id === data.user_id` updater 内 check」+ 显式提 `updateUserProfile(result.user_id, ...)` 的 expectedUserId guard | Plan PR body Summary |
 
+**v7 review(P1-1 + P1-2 + P2-1 + P2-2):**
+
+| review 编号 | 解决方式 | 落地位置 |
+|---|---|---|
+| **v7 P1-1 父级 setProfile 缺同源 guard** | AccountDialog (Plan Task 5) + settings (Plan Task 7) 的 ProfileFormSection onSuccess 回调里 `setProfile((prev) => prev && prev.user_id === result.user_id ? {...prev, ...} : prev)`,与 AuthContext guard 一致 | Plan Task 5 Step 5.2 + Task 7 Step 7.3 |
+| **v7 P1-2 Step 2.6 测试 3 在 client-layout 双 Provider 结构下假阳性** | 拆为 **测试 3a 同 provider deterministic harness**(window.__authForTest 暴露 + user_id mismatch 直接调,真正测 guard 拦截)+ **测试 3b 完整路径 sanity**(显式声明可能假阳性,只作 smoke) | Plan Step 2.6 测试 3a + 3b |
+| v7 P2-1 Spec §5.1.B props 未补 user_id | `onSuccess?: (result: { user_id, display_name, email }) => void` + 注释明确父级 MUST guard setProfile | Spec §5.1.B |
+| v7 P2-2 摘要/说明残留旧签名 `updateUserProfile(patch)` | Spec §2 / Plan Architecture / Plan Task 2 目的 / Plan AccountDialog 说明 / Plan PR body 全部改为 `updateUserProfile(expectedUserId, patch)` 或实际调用 `updateUserProfile(result.user_id, ...)` | 上述五处 |
+
 ---
 
 ## Execution Handoff
 
-Plan v2.5 已完成,保存到 `tasks/chat-first-account-menu-password-change-plan-2026-05-24.md`。
+Plan v2.6 已完成,保存到 `tasks/chat-first-account-menu-password-change-plan-2026-05-24.md`。
