@@ -1,8 +1,8 @@
-# chat_first 用户账户菜单 + 自助修改密码 — Implementation Plan (v2.6)
+# chat_first 用户账户菜单 + 自助修改密码 — Implementation Plan (v2.7)
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Spec:** `tasks/chat-first-account-menu-password-change-2026-05-24.md`(v2.6,七轮 review 后修订)
+**Spec:** `tasks/chat-first-account-menu-password-change-2026-05-24.md`(v2.7,八轮 review 后修订)
 
 **Goal:** 给 access_profile=chat_first 的用户在 `/chat` 顶栏增加账户菜单与对话框,使其可以自助修改登录密码、display_name 与 email,不离开 `/chat` 路由。
 
@@ -57,6 +57,10 @@
 - **Step 2.6 测试 3 拆分**(v7 P1-2):因 `client-layout.tsx:26-56` 是双 AuthProvider 分支,logout/login 会 unmount 旧 provider,**测试 3b(完整路径)无法区分有 guard / 无 guard**(假阳性)。新增 **测试 3a — 同 provider deterministic harness**:开发期临时暴露 `window.__authForTest = { updateUserProfile, refreshMe }`,在同一个挂载的 AuthProvider 内直接调 `updateUserProfile("not-current-user-id", {...})`,验证 patch 被丢弃。测试完毕 git revert 暴露代码
 - §5.1.B props:`onSuccess` 类型补 `user_id: string` + 注释明确「父级 MUST 用 result.user_id guard setProfile」(v7 P2-1)
 - 残留 `updateUserProfile(patch)` 旧签名清理(v7 P2-2):Spec §2 目标 / Plan Architecture / Plan Task 2 目的 / Plan AccountDialog 说明 / Plan PR body Summary 全部更新为 `updateUserProfile(expectedUserId, patch)` 或 `updateUserProfile(result.user_id, ...)` 的实际调用形式
+
+**Plan v2.7 修订摘要(回应 v8 review):**
+- **Step 2.6 测试 3a localStorage key 错误修正**(v8 P1):原文档 `localStorage.getItem("auth.user_id")` + `JSON.parse(...)` 完全错 — 真实 key 是 `user_id`(`api.ts:1730`),值是普通字符串非 JSON。修正:harness 暴露多带 `user` 字段(`{ user, updateUserProfile, refreshMe }`),Console 用 `window.__authForTest.user?.user_id` 拿当前 React state,不依赖 localStorage。原方案会让正确实现在「同账户 patch 应生效」场景误判失败,反而误报 guard 有 bug
+- **Step 2.6 还原 + Step 2.7 commit gate**(v8 P2):还原段从「git revert」改为「手动删 harness 块 + `rg \"__authForTest\" frontend/src/lib/auth-context.tsx` 期望无输出」;Step 2.7 commit 前必跑相同 rg gate(harness 是测试 hack,不应进 git 历史)
 
 ---
 
@@ -567,34 +571,48 @@ console.log("[race-patch] removed");
 
 不走 logout/login 路径,在**同一个挂载的 AuthProvider** 内手动构造 stale call,确保 closure 与 React state 仍活跃。
 
-1. 用 user A 登录,落到工作台首页(同一 AuthProvider)
-2. DevTools Console 跑:
-   ```js
-   // 拿到当前 useAuth() 的方法。最稳的方式:在 React DevTools 选中 AuthContext.Provider,
-   // hook 一个 ref / window 暴露。在本测试期间,我们临时给 auth-context.tsx 加一行:
-   //   if (typeof window !== "undefined") window.__authForTest = { updateUserProfile };
-   // (仅在 dev build 暴露;commit 前删掉,或 wrap 在 process.env.NODE_ENV === "development")
-   //
-   // 推荐做法:在 Step 2.4 实现里加这一行(开发期临时):
-   //   if (process.env.NODE_ENV === "development") {
-   //     (window as any).__authForTest = { updateUserProfile, refreshMe };
-   //   }
-   // 测试完毕后 git revert 这一行,不要 commit。
-   
-   const A_ID = JSON.parse(localStorage.getItem("auth.user_id") ?? '""');
-   console.log("Current user:", A_ID);
-   // 模拟 A 的 PATCH 慢返回,result.user_id 是 A_ID
-   const stalePatch = () => window.__authForTest.updateUserProfile(A_ID, { display_name: "A-STALE" });
-   ```
-3. **场景 1 — 同账户内 patch 仍应生效:** 直接 `stalePatch()`,看 React DevTools / sidebar:`display_name` 变成 `A-STALE` ✓(因为 prev.user_id === A_ID)
-4. **场景 2 — 模拟切号后 stale call:** 在 Console 篡改 React state — 实际不易做。**替代方案**:不切号,而是构造一个 user_id 不匹配的 stale call:
-   ```js
-   window.__authForTest.updateUserProfile("definitely-not-current-user-id", { display_name: "STALE-WRONG" });
-   ```
-   看 React DevTools:`display_name` **不变**(仍是 `A-STALE` 或原值)— 因为 `prev.user_id !== expectedUserId`,patch 被丢弃 ✓
-5. **失败信号:** 步骤 4 之后 display_name 变成 `STALE-WRONG` → expectedUserId guard 没生效
+**Step A:开发期临时暴露 harness(必须在 Step 2.7 commit 前删除,见 v8 P2 gate)。**
 
-**为什么 user_id mismatch 比 logout/login 更有说服力:** 它在同一个 provider 内打到 setUser updater,只靠 `prev.user_id === expectedUserId` 决定丢弃与否,直接测的是 guard 本身。
+在 `auth-context.tsx` 的 `AuthProvider` 内、return JSX 之前加(临时,**严禁 commit**):
+
+```tsx
+// === DEV-ONLY TEST HARNESS — REMOVE BEFORE COMMIT (Plan Step 2.6) ===
+if (process.env.NODE_ENV === "development" && typeof window !== "undefined") {
+  (window as any).__authForTest = { user, updateUserProfile, refreshMe };
+}
+// === END DEV-ONLY TEST HARNESS ===
+```
+
+为什么暴露 `user` 而不依赖 `localStorage`:`localStorage` 里的 key 是 `user_id`(普通字符串,非 JSON,见 `frontend/src/lib/api.ts:1730`),且只存 user_id,**不能**提供完整 user 对象;而 harness 要拿当前 React state 里的 `user.user_id` 直接比对,所以从 `useAuth()` 闭包暴露最稳。
+
+**Step B:打开 dev server,用 user A 登录,落到工作台首页(同一 AuthProvider)。**
+
+**Step C:DevTools Console 跑两个场景:**
+
+```js
+// 1) 拿到当前用户 id(从 React 闭包,不从 localStorage 猜)
+const A_ID = window.__authForTest.user?.user_id;
+if (!A_ID) throw new Error("No current AuthContext user — login first.");
+console.log("Current AuthContext user.user_id =", A_ID);
+console.log("Current display_name =", window.__authForTest.user?.display_name);
+
+// 2) 场景 1 — 同账户 patch 应生效(prev.user_id === expectedUserId)
+window.__authForTest.updateUserProfile(A_ID, { display_name: "A-LOCAL-PATCHED" });
+// 立即看 sidebar / 顶栏 user 名应变成 "A-LOCAL-PATCHED"
+// React DevTools 看 AuthContext.user.display_name 同步
+
+// 3) 场景 2 — 用一个不匹配的 user_id 模拟 stale write,patch 应被丢弃
+window.__authForTest.updateUserProfile("definitely-not-current-user-id", { display_name: "SHOULD-NOT-APPEAR" });
+// 立即看 sidebar / 顶栏 user 名 仍是 "A-LOCAL-PATCHED",不变成 "SHOULD-NOT-APPEAR"
+// React DevTools 看 AuthContext.user.display_name 没变
+```
+
+**断言:**
+- 步骤 2 后:`display_name === "A-LOCAL-PATCHED"`(guard 通过,patch 生效) ✓
+- 步骤 3 后:`display_name === "A-LOCAL-PATCHED"`(guard 拦截,patch 丢弃) ✓ — 这就是 expectedUserId guard 生效的证据
+- **失败信号:** 步骤 3 后 display_name 变成 `"SHOULD-NOT-APPEAR"` → guard 没生效,实现有 bug
+
+**为什么 user_id mismatch 比 logout/login 更有说服力:** 它在同一个 provider 内打到 setUser updater,只靠 `prev.user_id === expectedUserId` 决定丢弃与否,直接测的是 guard 本身。不被 client-layout.tsx 的 AuthProvider unmount 路径干扰(v7 P1-2 指出的假阳性来源)。
 
 ---
 
@@ -620,7 +638,14 @@ window.fetch = async (...args) => {
 4. **预期:** B 顶栏 / sidebar 用户名是 B 的 display_name,不是 `A-NEW`
 5. **路径说明:** 即使没有 guard,因 `client-layout.tsx` 切换分支会 unmount 旧 AuthProvider,B 的新 context 几乎不可能被污染。**所以测试 3b 通过≠guard 生效;测试 3b 失败 = 路径上有别的问题(可能 ProfileFormSection unmount 拦截、可能 Provider 不重建等),需要进一步定位**
 
-**还原:** `window.fetch = _origFetch2;` + 把 `window.__authForTest` 暴露行 `git revert`(切勿 commit 到 main)
+**还原:**
+1. `window.fetch = _origFetch2;`(取消 PATCH 延迟 patch)
+2. **手动**在 `auth-context.tsx` 删掉前面 Step A 加的 `// === DEV-ONLY TEST HARNESS ===` 块(不能依赖「跑完会自动消失」— 它仍在源文件里,会被 Step 2.7 的 `git add` 带进 commit)
+3. 验证 harness 已删干净:
+   ```bash
+   rg "__authForTest" frontend/src/lib/auth-context.tsx
+   ```
+   **期望:** 无输出。**如果有输出**,说明没删干净,**Step 2.7 commit 之前必须修正**(v8 P2 gate)。
 
 **追加 sanity 测试(无需 patch):**
 
@@ -628,9 +653,20 @@ window.fetch = async (...args) => {
 
 如果 Task 2 PR 时间紧,允许先 commit Task 2,但 **Task 4 PR 描述必须显式声明本测试 1+2+3 全部通过**。
 
-- [ ] **Step 2.7: Commit**
+- [ ] **Step 2.7: Pre-commit gate + Commit**
+
+**Gate(v8 P2):** 在 `git add` 之前,**必须** verify Step 2.6 测试 3a 的 dev-only harness 已删除:
 
 ```bash
+rg "__authForTest" frontend/src/lib/auth-context.tsx
+```
+
+**期望:** 无输出。如果有输出,**先删干净再 commit**(harness 即便在 `process.env.NODE_ENV === "development"` 下也不应进 git 历史 — 它是测试 hack,非正式 API)。
+
+通过 gate 后:
+
+```bash
+git diff frontend/src/lib/auth-context.tsx | grep -i "authForTest" && echo "STILL PRESENT — abort" || echo "clean"
 git add frontend/src/lib/auth-context.tsx
 git commit -m "feat(auth): add updateUserProfile + refreshMe with epoch guard"
 ```
@@ -2141,15 +2177,15 @@ gh pr create --title "feat(account): self-service password change for chat_first
 - Project has Playwright (`npm run test:e2e`). Skipped for this PR (scope is small, manual QA covers the paths). A follow-up smoke test for `/settings` regression is welcome but not in scope.
 
 ## Spec / Plan
-- Spec: tasks/chat-first-account-menu-password-change-2026-05-24.md (v2.6)
-- Plan: tasks/chat-first-account-menu-password-change-plan-2026-05-24.md (v2.6)
+- Spec: tasks/chat-first-account-menu-password-change-2026-05-24.md (v2.7)
+- Plan: tasks/chat-first-account-menu-password-change-plan-2026-05-24.md (v2.7)
 EOF
 )"
 ```
 
 ---
 
-## Self-Review (v2.6)
+## Self-Review (v2.7)
 
 ### 1. Spec coverage(对应 v2 Spec 与 v2 Plan 任务编号)
 | Spec 节 | 对应 Task | OK |
@@ -2254,8 +2290,15 @@ EOF
 | v7 P2-1 Spec §5.1.B props 未补 user_id | `onSuccess?: (result: { user_id, display_name, email }) => void` + 注释明确父级 MUST guard setProfile | Spec §5.1.B |
 | v7 P2-2 摘要/说明残留旧签名 `updateUserProfile(patch)` | Spec §2 / Plan Architecture / Plan Task 2 目的 / Plan AccountDialog 说明 / Plan PR body 全部改为 `updateUserProfile(expectedUserId, patch)` 或实际调用 `updateUserProfile(result.user_id, ...)` | 上述五处 |
 
+**v8 review(P1 + P2):**
+
+| review 编号 | 解决方式 | 落地位置 |
+|---|---|---|
+| **v8 P1 测试 3a localStorage key 完全错(`auth.user_id` 不存在;且值非 JSON)** | harness 暴露多带 `user` 字段;Console 用 `window.__authForTest.user?.user_id` 拿当前 React state 里的 user_id,不依赖 localStorage。修正了「正确实现也测不过」的硬 bug | Plan Step 2.6 测试 3a Step A + C |
+| **v8 P2 「git revert harness」描述太软,可能 commit 时遗漏** | 还原段写明「手动删 harness 块」+ rg gate;Step 2.7 commit 前**必须**跑 `rg "__authForTest" frontend/src/lib/auth-context.tsx` 期望无输出;harness 即便包在 dev-only branch 也不应进 git 历史 | Plan Step 2.6 还原 + Step 2.7 pre-commit gate |
+
 ---
 
 ## Execution Handoff
 
-Plan v2.6 已完成,保存到 `tasks/chat-first-account-menu-password-change-plan-2026-05-24.md`。
+Plan v2.7 已完成,保存到 `tasks/chat-first-account-menu-password-change-plan-2026-05-24.md`。

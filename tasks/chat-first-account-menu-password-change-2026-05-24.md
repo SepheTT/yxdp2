@@ -2,7 +2,7 @@
 
 **日期:** 2026-05-24
 **作者:** Ryan
-**状态:** Design v2.6 — 七轮 review 后修订,待 re-review
+**状态:** Design v2.7 — 八轮 review 后修订,待 re-review
 
 **修订摘要(v2 vs v1):**
 - §5.1.B ProfileFormSection 契约:从「Props 无 / useAuth + refreshMe」改为「controlled props + AccountDialog 负责 getMe」,与 Plan 实际实现对齐(回应 v1 P1-2)
@@ -43,6 +43,10 @@
 - §5.1.B ProfileFormSection props:`onSuccess` 类型补 `user_id: string`,并在注释里明确「父级 MUST 用 result.user_id guard setProfile」(v7 P2-1)
 - **Plan Step 2.6 测试 3 拆分**(v7 P1-2):因 `client-layout.tsx:26-56` 是双 AuthProvider 分支,logout/login 路径会 unmount 旧 provider,**旧的 PATCH-延迟测试不能区分有 guard / 无 guard**(假阳性风险)。拆为 **测试 3a**(同 provider 内 deterministic harness,用 user_id mismatch 直接测 guard 拦截)+ **测试 3b**(原路径手测,降级为 sanity check)。3a 需要 dev-only 临时暴露 `window.__authForTest`,测试后 git revert
 - 残留 `updateUserProfile(patch)` 旧签名清理(v7 P2-2):Spec §2 目标 / Plan Architecture / Plan Task 2 目的 / Plan AccountDialog 说明 / Plan PR body Summary 全部更新为 `updateUserProfile(expectedUserId, patch)`
+
+**v2.7 修订(回应 v8 review):**
+- **Plan Step 2.6 测试 3a 用错 localStorage key**(v8 P1):原文档写 `localStorage.getItem("auth.user_id")` 是错的,真实 key 是 `user_id`(`api.ts:1730`),且值是普通字符串非 JSON。修正为从 `window.__authForTest.user?.user_id` 拿(harness 暴露多加 `user` 字段),不依赖 localStorage。原方案会让正确实现的「场景 1 同账户 patch 生效」**误判失败**,反而误报 guard 实现有 bug
+- **Plan Step 2.6 还原 + Step 2.7 加 commit gate**(v8 P2):还原段从「git revert(切勿 commit 到 main)」改为「手动删 harness 块 + `rg \"__authForTest\" frontend/src/lib/auth-context.tsx` 期望无输出」;Step 2.7 在 `git add` 之前加同款 grep gate(harness 即便包在 `process.env.NODE_ENV === "development"` 内也不应进 git 历史)
 
 ---
 
