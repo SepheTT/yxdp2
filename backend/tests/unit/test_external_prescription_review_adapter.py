@@ -701,6 +701,8 @@ class PrescriptionRecordFindingsProjectionTests(unittest.TestCase):
         self.assertIn("奥美拉唑", ddi["conclusion"])
         self.assertIn("请优先评估换用 CYP2C19", ddi["conclusion"])
         self.assertNotIn("Prefer pantoprazole/rabeprazole", ddi["conclusion"])
+        self.assertNotIn("。。", ddi["conclusion"])
+        self.assertTrue(ddi["conclusion"].endswith("。"))
         self.assertIn("请优先评估换用 CYP2C19", ddi["action_recommendation"])
         self.assertEqual(ddi["recommendation"], ddi["conclusion"])
 

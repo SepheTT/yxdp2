@@ -222,6 +222,13 @@ _ROUTE_DISPLAY_LABELS = {
 }
 
 
+def _ensure_terminal_punctuation(value: str) -> str:
+    text = value.strip()
+    if not text:
+        return ""
+    return text if text.endswith(("。", "！", "？", ".", "!", "?")) else text + "。"
+
+
 def _record_diagnosis_text(record: dict[str, Any] | None) -> str:
     if not isinstance(record, dict):
         return ""
@@ -548,7 +555,7 @@ def _conclusion_text(
         conclusion = f"处方药物组合「{pair_text or '未命名组合'}」命中 PPI 相关相互作用规则"
         if management:
             conclusion += f"，建议处理方向为：{management}"
-        return conclusion + "。"
+        return _ensure_terminal_punctuation(conclusion)
 
     if rule_id == "ppi_hp_eradication_regimen_incomplete_v1":
         missing = _missing_hp_components(actual)
