@@ -2,7 +2,7 @@
 
 **日期:** 2026-05-24
 **作者:** Ryan
-**状态:** Design v2.3 — 四轮 review 后修订,待 re-review
+**状态:** Design v2.4 — 五轮 review 后修订,待 re-review
 
 **修订摘要(v2 vs v1):**
 - §5.1.B ProfileFormSection 契约:从「Props 无 / useAuth + refreshMe」改为「controlled props + AccountDialog 负责 getMe」,与 Plan 实际实现对齐(回应 v1 P1-2)
@@ -24,6 +24,12 @@
 - §5.2.D + Plan Step 6.3:DropdownMenuItem onSelect **加 `setTimeout(..., 0)` defer** 打开 Dialog — 沿用 `my-skills/page.tsx:796` 仓库现有 Radix workaround,防 scroll-lock 竞态(v4 P1-2)
 - §2 目标 + §10 验收 + 全文:refreshMe 旧口径统一为 `updateUserProfile` 保证立即同步,refreshMe 只是后台校准(v4 P2-1)
 - §2 非目标「清空」标题反向 + 归因更正(前端 `|| undefined`,而非后端 `is not None`)(v4 P2-2)
+
+**v2.4 修订(回应 v5 review):**
+- §5.2.F + Plan Task 2 Step 2.4:**refreshMe 升级为三层 guard** — 仅外层 epoch check 不够,因为 `await res.json()` 也是异步 await 点,可能横跨 logout/切号。把 epoch + user_id check 移入 `setUser` updater 函数体内(react updater 在 commit 阶段才跑,能拿到最新 React state)。这关闭了 v5 review 指出的 json() 延迟窗口(回应 v5 P1-1)
+- Plan Step 2.6:手测脚本换成 monkey-patch `Response.prototype.json` 让 /auth/me json() 延迟 6 秒,确定性触发竞态窗口(覆盖 logout + 切号两种场景)
+- Plan AccountDialog 说明 / standard QA / chat_first QA / PR 摘要 / Spec standard 验收:残留的「refreshMe 已生效」/「refreshMe 顺带修」等旧口径全部改为「`updateUserProfile` 本地 patch 保证立即同步」(v5 P2-1)
+- Spec §4 架构图 + §6.1 数据流:旧的 `setAccountDialogOpen(true)` / `onClick` 表达更新为 `onSelect → setTimeout(() => setAccountDialogOpen(true), 0)`,与 §5.2.D 详细设计一致(v5 P2-2)
 
 ---
 
@@ -77,7 +83,9 @@ chat_first 用户登录 → /chat
 ChatShellHeader (现有组件,新增菜单项)
   └─ DropdownMenu
       ├─ 用户信息卡 (现有)
-      ├─ [新] 账户设置 → setAccountDialogOpen(true)
+      ├─ [新] 账户设置 onSelect → setTimeout(() => setAccountDialogOpen(true), 0)
+      │                          ◄ defer 1 tick 防 Radix scroll-lock 竞态
+      │                            (沿用 my-skills/page.tsx:796 仓库现有 workaround)
       └─ 退出登录 (现有)
 
 AccountDialog (新组件,自己负责 getMe + loadError 态)
@@ -263,8 +271,8 @@ AuthContext (扩展,两个新方法)
 ### 6.1 密码修改路径(chat_first 用户)
 
 ```
-ChatShellHeader.DropdownMenuItem onClick
-  → setAccountDialogOpen(true)
+ChatShellHeader.DropdownMenuItem onSelect
+  → setTimeout(() => setAccountDialogOpen(true), 0)  ◄ defer 1 tick(Radix workaround)
   → AccountDialog open, default Tab=个人信息
   → 用户切到「安全」
   → PasswordFormSection: 填三个字段 + 提交
@@ -330,7 +338,7 @@ ChatShellHeader.DropdownMenuItem onClick
 
 **standard 用户:**
 - [ ] `/settings` 页面核心交互(改密码、改个人信息)正常
-- [ ] 改 display_name 后 sidebar 用户名同步刷新(refreshMe 顺带修)
+- [ ] 改 display_name 后 sidebar 用户名立即同步刷新(由 `updateUserProfile` 本地 patch 保证;`refreshMe` 是后台 best-effort 校准)
 - [ ] profile 拉取失败时显示错误 + 重试,不永久 Skeleton
 - [ ] **承认 4 处可见 UX 变化**(§5.2.E)— 与用户口径对齐(brainstorming 期 AskUserQuestion 选项 1),不视作回归
 - [ ] Sidebar 用户菜单不受影响

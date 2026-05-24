@@ -1,8 +1,8 @@
-# chat_first 用户账户菜单 + 自助修改密码 — Implementation Plan (v2.3)
+# chat_first 用户账户菜单 + 自助修改密码 — Implementation Plan (v2.4)
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Spec:** `tasks/chat-first-account-menu-password-change-2026-05-24.md`(v2.3,四轮 review 后修订)
+**Spec:** `tasks/chat-first-account-menu-password-change-2026-05-24.md`(v2.4,五轮 review 后修订)
 
 **Goal:** 给 access_profile=chat_first 的用户在 `/chat` 顶栏增加账户菜单与对话框,使其可以自助修改登录密码、display_name 与 email,不离开 `/chat` 路由。
 
@@ -12,7 +12,7 @@
 
 **Plan v2 修订摘要(回应 v1 review,P1/P2):**
 - Task 1 后端测试骨架修正:用 `get_conn` / `create_jwt` / `sys.path.insert(...)` / `r.json()["data"]`(v1 P1-1)
-- 新增 **Task 2:AuthContext 加 `refreshMe()`**,ProfileFormSection 内部 useAuth().refreshMe() 同步顶栏(v1 P1-4)
+- 新增 **Task 2:AuthContext 加 refreshMe()**,ProfileFormSection 内部 `useAuth().refreshMe()` 同步顶栏(v1 P1-4 — 后续 v3 改为 `updateUserProfile` 提供同步保证,refreshMe 退化为校准)
 - Task 5 AccountDialog & Task 7 settings 重构:都加 `loadError` 状态 + 重试按钮,失败不再永久 spinner(v1 P1-5)
 - Task 7 settings 重构:承认 4 处可见 UX 变化(dirty badge / 密码状态 badge / 3 grid 卡 / 侧边 live preview),不再宣称「无可察觉差异」;不反向暴露 dirty/status 回调(v1 P1-3)
 - Task 8 验证:`npm run build` 作为前端 gate,不再仅靠 `tsc --noEmit \| grep \| head`(v1 P2-2)
@@ -38,6 +38,12 @@
 - 全文档 refreshMe 旧口径残留统一改:**显式提 `updateUserProfile` 保证「立即同步」**,refreshMe 是后台校准(PR body、Architecture、Step 8.2 QA、Self-Review)(v4 P2-1)
 - Spec §2 非目标的「清空」条目:标题反向(「不支持清空」),归因改为前端 `|| undefined` 省略空字符串(后端实际接受空字符串但 UI 不发);PR body 同步(v4 P2-2)
 - Task 2 Step 编号扩展到 2.1-2.7(原 2.2 拆成 2.2/2.3/2.4 给 epoch 实现腾位置)
+
+**Plan v2.4 修订摘要(回应 v5 review):**
+- **Task 2 Step 2.4 refreshMe 升级为三层 guard**:仅在 `await res.json()` 之前检查 epoch 不够,因为 json() resolve 期间可能横跨完整的 logout + login(或 logout + login B)。把 **epoch check + user_id check** 移到 `setUser((prev) => {...})` updater 函数体内 — updater 在 React commit 时才跑,能拿到最新 React state。**user_id check 是切号竞态的真正护栏**(v5 P1-1)
+- **Step 2.6 手测换成确定性脚本**:用 DevTools Console monkey-patch `Response.prototype.json` 让 /auth/me 的 json() 延迟 6 秒。提供 2 个测试场景:① logout 期间 json() 延迟 ② **切号期间 json() 延迟**(用户 A 保存 → refreshMe 飞 → 立即 logout + login B → A 的 json() 延迟到达 B 已登录后)
+- 残留旧口径清理:Plan AccountDialog 说明、standard QA、chat_first QA、PR body 全部统一为「`updateUserProfile` 提供立即同步,refreshMe 是后台校准」,不再说「refreshMe 已生效 / 顺带修」(v5 P2-1)
+- Spec §4 架构图 + §6.1 数据流:`setAccountDialogOpen(true)` / `onClick` 表达更新为 `onSelect → setTimeout(() => setAccountDialogOpen(true), 0)`,与 §5.2.D 详细设计 + Plan Step 6.3 一致(v5 P2-2)
 
 ---
 
@@ -421,14 +427,24 @@ Edit `frontend/src/lib/auth-context.tsx`:
     try {
       const res = await fetch(`${API_BASE}/auth/me`, { headers });
       if (!res.ok) return;
-      if (authEpochRef.current !== startedAtEpoch) return; // stale: identity changed
+      // Fast-path bail: if identity already rotated by the time headers
+      // landed, skip the JSON parse entirely.
+      if (authEpochRef.current !== startedAtEpoch) return;
       const json = await res.json();
       const data = json?.data ?? json;
       if (!data?.user_id || !data?.username || !data?.role) return;
-      // Double-guard with setUser updater: also discard if user is null
-      // (already logged out) — protects against a race where epoch hadn't
-      // been bumped yet at the exact moment of the check above.
-      setUser((prev) => (prev ? normalizeAuthUser(data) : prev));
+      // CRITICAL: re-check inside the setUser updater. The window between
+      // `await res.json()` resolving and this updater running can span an
+      // entire logout+login cycle, so checks made before `await res.json()`
+      // are insufficient. We re-verify epoch AND user_id against the
+      // current React state to ensure we are still writing for the same
+      // identity that started the request.
+      setUser((prev) => {
+        if (authEpochRef.current !== startedAtEpoch) return prev; // logged out / switched
+        if (!prev) return prev;                                    // logged out (null)
+        if (prev.user_id !== data.user_id) return prev;            // switched to another account
+        return normalizeAuthUser(data);
+      });
     } catch {
       // Silently keep the current user; the next natural refresh will retry.
     }
@@ -442,9 +458,12 @@ Edit `frontend/src/lib/auth-context.tsx`:
 }
 ```
 
-**说明:**
+**说明(v5 修订):**
 - `updateUserProfile`:纯本地,瞬时完成。`setUser((prev) => prev ? {...prev, ...patch} : prev)` — 如果 user 已退出登录(null)则不动
-- `refreshMe` **双重 guard**:① 外层 `if (authEpochRef.current !== startedAtEpoch) return` 拦截最常见的 logout/切号竞态;② `setUser((prev) => prev ? ... : prev)` 兜底极端 race(epoch 还没递增就到 setUser)。这两层让 refreshMe 即便在 logout 之后才返回,也不会复活旧用户(回应 v4 P1-1)
+- `refreshMe` **三层 guard**(回应 v5 P1-1 — `await res.json()` 也是异步 await 点,中间可能切号):
+  - ① 快速短路:headers 拿到后立即 check `authEpochRef.current !== startedAtEpoch` → return,跳过 json parse
+  - ② updater 内 epoch check:在 `setUser((prev) => ...)` 函数体内**再次** check epoch — 这是关键,因为 `await res.json()` resolve 那一刻到 updater 实际 commit 的窗口可以横跨完整的 logout + login
+  - ③ updater 内 user_id check:即使 epoch 由于 React batching 等原因还没跳,如果 `prev.user_id !== data.user_id`,也拒写。**这层是切号竞态的真正护栏**
 - `refreshMe` 沿用现有 `auth-context.tsx:82-129` 同款的 token / X-User-Id 头部协商逻辑,与初次加载一致
 - 两者都用 `useCallback` 防止每次 render 触发下游 useEffect 抖动
 
@@ -457,30 +476,63 @@ cd frontend && npx tsc --noEmit
 
 Expected: 退出码 0,无新增错误。如果有 pre-existing 错误,只关注 `auth-context.tsx` / 调用方相关的报错。
 
-- [ ] **Step 2.6: 手测 — epoch guard 不让 stale refreshMe 写回旧用户**
+- [ ] **Step 2.6: 手测 — 三层 guard 在 `res.json()` 延迟窗口也不让 stale refreshMe 写回**
 
-本步骤验证 v4 P1-1 的修复。需要 DevTools 配合制造竞态:
+本步骤验证 v4 P1-1 + v5 P1-1 的修复。**v5 review 指出:Slow 3G 只能覆盖 headers 慢的情况,无法可靠覆盖「headers 已到、json() resolve 时切号」的窗口**。需要 monkey-patch `Response.prototype.json` 来确定性触发该窗口。
 
-1. 启动 dev server(后端 + 前端),用 admin 登录,落到工作台首页(`/`)
-2. 打开 DevTools → Network tab → 选择「Slow 3G」profile **或** 右键最近的 `/auth/me` → Block(下一步还要 unblock 时序敏感,**推荐 Slow 3G**)
-3. 在「Console」执行:
-   ```js
-   // 触发一个 fire-and-forget refreshMe(模拟 ProfileFormSection 保存后会跑的逻辑)
-   // useAuth() 在 React tree 里;最简单是在 sidebar 用户菜单点「个人设置」→ /settings
-   // 然后保存 display_name(用 ProfileFormSection)。本任务还没做 ProfileFormSection,
-   // 所以这一步可以推迟到 Task 4 完成后再验证。
-   ```
-4. **Task 4 完成后真正验证:**
-   - 在 Slow 3G 下保存 display_name → `void refreshMe()` 在飞 → 立即点 Sidebar 用户菜单「退出登录」
-   - 跳到 `/login` 后,等 5-10 秒让被 throttle 的 /auth/me 响应回来
-   - 看 Console 应该**没有任何 "user revived" 痕迹**;`/login` 页面正常显示
-   - 重新登录后,如果 setUser 跑过 stale 数据,会看到「闪一下」前一个用户的名字 — 不应该发生
+**前置:** Task 4 完成后才能跑(需要 ProfileFormSection 调 refreshMe)。Task 2 PR 之前先不阻塞,但 **Task 4 PR 之前必须验过**(回写到 Task 4 commit message)。
 
-5. **切号竞态:**
-   - 用 user A 登录 → 保存 profile(Slow 3G)→ refreshMe 在飞 → 立即 logout → 登录 user B
-   - 等 stale 响应回来 → user B 的 user 状态不应被 user A 的 stale 响应覆盖
+**确定性竞态脚本(在 DevTools Console 跑,从 user A 登录的工作台首页开始):**
 
-如果本步 Task 2 完成后没条件验证(因为 ProfileFormSection 还没有),允许推迟到 Task 4 完成后回头执行。**但 Task 4 PR 之前必须验过**。
+```js
+// Patch fetch so /auth/me responses delay their json() by 6 seconds.
+// This forces the race window between headers landing (where outer epoch
+// check happens) and json() resolving (where the setUser updater runs).
+const _origFetch = window.fetch;
+window.fetch = async (...args) => {
+  const url = typeof args[0] === "string" ? args[0] : args[0]?.url ?? "";
+  const res = await _origFetch(...args);
+  if (!url.includes("/auth/me")) return res;
+  // Wrap so .json() resolves 6s later, while res.ok / status return now.
+  return new Proxy(res, {
+    get(t, p) {
+      if (p === "json") {
+        return () => new Promise((resolve) => {
+          setTimeout(() => t.clone().json().then(resolve), 6000);
+        });
+      }
+      const v = t[p];
+      return typeof v === "function" ? v.bind(t) : v;
+    },
+  });
+};
+console.log("[race-patch] /auth/me json() delayed 6s; ready to test");
+```
+
+**测试 1 — logout 期间 json() 延迟到达(P1-1 v4 子场景):**
+1. Sidebar 点用户菜单 → 「个人设置」→ /settings 修改 display_name → 保存(`void refreshMe()` 飞出去,但 json() 被 patch 卡住)
+2. 立刻 (≤6s 内) 点 Sidebar「退出登录」→ 跳 `/login`
+3. 等 10s,让 patch 后的 /auth/me json() resolve
+4. **预期:** `/login` 页面不闪 user A 信息,Console 无错误,Network tab 看到 /auth/me 响应到达但 React DevTools 看 AuthContext.user 仍是 null
+
+**测试 2 — 切号期间 json() 延迟到达(P1-1 v5 核心窗口):**
+1. user A 登录,点「个人设置」→ 保存 display_name → `void refreshMe()` 飞出(json() 卡 6s)
+2. **3 秒内** 完成:logout → 用 user B 登录 → 落到工作台首页
+3. 等 user B 登录后再过 3s,让 patch 后的 user A 的 /auth/me json() resolve
+4. **预期:** React DevTools 看 AuthContext.user 仍是 user B(`user_id` / `display_name` 都是 B)
+5. **失败信号:** 顶栏短暂闪 user A 的名字、或 React DevTools 看 user.user_id 变成 A 的 → guard 没生效
+
+**还原:**
+```js
+window.fetch = _origFetch;
+console.log("[race-patch] removed");
+```
+
+**追加 sanity 测试(无需 patch):**
+
+3. **正常路径:** user A 登录 → 改 display_name → 保存 → 顶栏立即同步(由 `updateUserProfile` 保证,不依赖 refreshMe)→ 1-2s 后 refreshMe 也成功(网络快时,看不出区别,但 React DevTools 能确认 setUser 跑了)
+
+如果 Task 2 PR 时间紧,允许先 commit Task 2,但 **Task 4 PR 描述必须显式声明本测试通过**。
 
 - [ ] **Step 2.7: Commit**
 
@@ -1035,7 +1087,7 @@ export function AccountDialog({ open, onOpenChange }: AccountDialogProps): JSX.E
 **说明:**
 - `loadError` state + 重试按钮取代旧 plan 的「失败 toast + 永久 spinner」(回应 P1-5)
 - `getMe()` 在 dialog 打开时拉一次,这样能拿到 email(`useAuth().user` 不含 email)
-- ProfileFormSection 的 `onSuccess` 把 dialog 本地的 `profile` 同步,**同时该子组件内部已经调过 `useAuth().refreshMe()`**,chat 顶栏用户名会立刻同步刷新(不再是 known limitation)
+- ProfileFormSection 的 `onSuccess` 把 dialog 本地的 `profile` 同步,**同时该子组件内部已经调过 `useAuth().updateUserProfile({display_name})`**(本地同步 patch,瞬时生效),chat 顶栏用户名立即同步刷新(不依赖 `refreshMe` 完成;`refreshMe` 是后台校准)
 - 「重试」走 `loadProfile`(`useCallback`),不需要重新打开 Dialog;失败原因显示在按钮上方
 
 - [ ] **Step 5.3: 确认 Tabs 组件存在**
@@ -1822,7 +1874,7 @@ cd frontend && npm run dev
 - [ ] Sidebar 用户菜单点「个人设置」→ 跳 `/settings` ✓
 - [ ] 个人信息卡显示 username/role(只读)+ display_name/email 输入框,初值正确 ✓
 - [ ] 修改 display_name → 点「保存修改」→ toast「个人信息已更新」 ✓
-- [ ] **修改 display_name 保存后,左侧 Sidebar 顶部的用户名同步刷新**(refreshMe 已生效;若不刷新,说明 Task 2 / Task 4 有问题) ✓
+- [ ] **修改 display_name 保存后,左侧 Sidebar 顶部的用户名立即同步刷新**(由 `updateUserProfile` 本地 patch 保证;不依赖 refreshMe 完成。若不刷新,说明 Task 2 Step 2.4 的 `updateUserProfile` 没接好或 Task 4 没调到) ✓
 - [ ] 安全设置卡显示 Alert + 三个密码输入框 + 状态 Badge + 修改密码按钮 ✓
 - [ ] 改密码:旧/新/确认输入 → 点「修改密码」→ toast「密码已修改」表单清空 ✓
 - [ ] 旧密码输错 → toast 显示后端返回的错误信息 ✓
@@ -1888,7 +1940,7 @@ git commit -m "refactor(settings): reuse shared ProfileFormSection / PasswordFor
 - [ ] 改 display_name 为 `Chat First QA`、email 为 `cfqa+1@example.com` → 点「保存修改」
 - [ ] toast「个人信息已更新」
 - [ ] 切到「安全」再切回「个人信息」Tab → 表单显示更新后的 display_name(local snapshot 已刷新)
-- [ ] **顶栏 DropdownMenuTrigger 用户名按钮立即同步刷新为 `Chat First QA`**(refreshMe 已生效;若不刷新,说明 Task 2 / Task 4 有问题,**阻塞验收**)
+- [ ] **顶栏 DropdownMenuTrigger 用户名按钮立即同步刷新为 `Chat First QA`**(由 `updateUserProfile` 本地 patch 保证,不依赖网络。若不刷新,说明 Task 2 Step 2.4 的 `updateUserProfile` 没接好或 Task 4 没调到,**阻塞验收**)
 
 - [ ] **Step 8.3: chat_first 用户错误路径 + 失败态**
 
@@ -1942,7 +1994,7 @@ PR 描述包含:
 - Plan link: `tasks/chat-first-account-menu-password-change-plan-2026-05-24.md`
 - 改动摘要:
   - 新增 3 个共享组件(`AccountDialog` + `PasswordFormSection` + `ProfileFormSection`)
-  - `AuthContext` 加 `refreshMe()`,顺手修 pre-existing display_name 不同步问题
+  - `AuthContext` 加 `updateUserProfile(patch)`(本地同步 patch,「立即同步」硬保证)与 `refreshMe()`(后台 best-effort 校准,带 epoch + user_id 三层 guard),顺手修 pre-existing display_name 不同步问题
   - `ChatShellHeader` chat_first 分支加菜单项 + 挂 Dialog
   - `/settings` 页面重构为引用共享子组件(**承认 4 处可见 UX 变化**)
   - 后端集成测试 4 个用例
@@ -1981,15 +2033,15 @@ gh pr create --title "feat(account): self-service password change for chat_first
 - Project has Playwright (`npm run test:e2e`). Skipped for this PR (scope is small, manual QA covers the paths). A follow-up smoke test for `/settings` regression is welcome but not in scope.
 
 ## Spec / Plan
-- Spec: tasks/chat-first-account-menu-password-change-2026-05-24.md (v2.3)
-- Plan: tasks/chat-first-account-menu-password-change-plan-2026-05-24.md (v2.3)
+- Spec: tasks/chat-first-account-menu-password-change-2026-05-24.md (v2.4)
+- Plan: tasks/chat-first-account-menu-password-change-plan-2026-05-24.md (v2.4)
 EOF
 )"
 ```
 
 ---
 
-## Self-Review (v2.3)
+## Self-Review (v2.4)
 
 ### 1. Spec coverage(对应 v2 Spec 与 v2 Plan 任务编号)
 | Spec 节 | 对应 Task | OK |
@@ -2068,8 +2120,17 @@ EOF
 | v4 P2-1 refreshMe 旧口径多处残留 | 全文档(Architecture / Step 8.2 QA / PR body)统一显式提 `updateUserProfile` 提供立即同步,`refreshMe` 只是 best-effort 校准 | Plan 顶部 Architecture + Step 8.2 + PR body + Spec §2 目标 + §10 验收 |
 | v4 P2-2 清空字段标题误导 + 归因错 | Spec §2 非目标标题反向为「不支持清空」;归因改为前端 `displayName \|\| undefined` / `email \|\| undefined` 省略空字符串(后端实际接受空字符串但 UI 不发);PR body 同步 | Spec §2 非目标 + Plan PR body Known limitations |
 
+**v5 review(P1-1 + P2-1 + P2-2):**
+
+| review 编号 | 解决方式 | 落地位置 |
+|---|---|---|
+| **v5 P1-1 refreshMe epoch check 太早,json() 延迟期间切号仍可写回 A 的 stale data** | 把 epoch + user_id 双重 check 移到 `setUser((prev) => {...})` updater 函数体内 — updater 在 React commit 时才跑,能拿到最新 React state。`user_id` check 是切号竞态的真正护栏(epoch 还没递增时也能挡住) | Plan Task 2 Step 2.4 setUser updater |
+| v5 P1-1 Step 2.6 验证不能可靠覆盖 json() 延迟窗口 | 用 DevTools Console monkey-patch `Response.prototype.json` 让 /auth/me json() 延迟 6 秒。提供 2 个确定性场景:① logout 期间 ② 切号期间(A 保存 → 立即 logout + login B → A 的 json() 延迟到达) | Plan Step 2.6 完整脚本 |
+| v5 P2-1 refreshMe 旧口径残留(AccountDialog 说明 / standard QA / chat_first QA / PR 摘要 / Spec standard 验收) | 全部统一为「`updateUserProfile` 本地 patch 保证立即同步,`refreshMe` 是后台 best-effort 校准」,不再说「refreshMe 已生效 / 顺带修」 | Plan AccountDialog 说明 + Step 7.6 + Step 8.2 + PR 摘要 + Spec §10 standard 验收 |
+| v5 P2-2 Spec 架构图 + 数据流残留旧 Dialog 打开表达 | `setAccountDialogOpen(true)` / `onClick` → `onSelect → setTimeout(() => setAccountDialogOpen(true), 0)`,与 §5.2.D + Plan Step 6.3 一致 | Spec §4 架构图 + §6.1 数据流 |
+
 ---
 
 ## Execution Handoff
 
-Plan v2.3 已完成,保存到 `tasks/chat-first-account-menu-password-change-plan-2026-05-24.md`。
+Plan v2.4 已完成,保存到 `tasks/chat-first-account-menu-password-change-plan-2026-05-24.md`。
