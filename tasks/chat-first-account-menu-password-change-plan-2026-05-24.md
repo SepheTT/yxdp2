@@ -1,8 +1,8 @@
-# chat_first 用户账户菜单 + 自助修改密码 — Implementation Plan (v2)
+# chat_first 用户账户菜单 + 自助修改密码 — Implementation Plan (v2.1)
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Spec:** `tasks/chat-first-account-menu-password-change-2026-05-24.md`(v2,审阅后修订)
+**Spec:** `tasks/chat-first-account-menu-password-change-2026-05-24.md`(v2.1,二轮 review 后修订)
 
 **Goal:** 给 access_profile=chat_first 的用户在 `/chat` 顶栏增加账户菜单与对话框,使其可以自助修改登录密码、display_name 与 email,不离开 `/chat` 路由。
 
@@ -10,14 +10,22 @@
 
 **Tech Stack:** Next.js 14 (App Router) + React 18 + TypeScript + shadcn/ui + sonner toast(前端);FastAPI + bcrypt + Python `unittest`(后端)。
 
-**Plan v2 修订摘要(回应 P1/P2 review):**
-- Task 1 后端测试骨架修正:用 `get_conn` / `create_jwt` / `sys.path.insert(...)` / `r.json()["data"]`(P1-1)
-- 新增 **Task 2:AuthContext 加 `refreshMe()`**,ProfileFormSection 内部 useAuth().refreshMe() 同步顶栏(P1-4)
-- Task 5 AccountDialog & Task 7 settings 重构:都加 `loadError` 状态 + 重试按钮,失败不再永久 spinner(P1-5)
-- Task 7 settings 重构:承认 4 处可见 UX 变化(dirty badge / 密码状态 badge / 3 grid 卡 / 侧边 live preview),不再宣称「无可察觉差异」;不反向暴露 dirty/status 回调(P1-3)
-- Task 8 验证:`npm run build` 作为前端 gate,不再仅靠 `tsc --noEmit \| grep \| head`(P2-2)
-- Task 8 QA:删去「无 e2e 框架」错误说法,改为「项目有 Playwright,本次范围小先手测」(P2-1)
-- §10 验收 + Spec §2:明确「不支持清空 email/display_name」为 pre-existing 限制(P2-3)
+**Plan v2 修订摘要(回应 v1 review,P1/P2):**
+- Task 1 后端测试骨架修正:用 `get_conn` / `create_jwt` / `sys.path.insert(...)` / `r.json()["data"]`(v1 P1-1)
+- 新增 **Task 2:AuthContext 加 `refreshMe()`**,ProfileFormSection 内部 useAuth().refreshMe() 同步顶栏(v1 P1-4)
+- Task 5 AccountDialog & Task 7 settings 重构:都加 `loadError` 状态 + 重试按钮,失败不再永久 spinner(v1 P1-5)
+- Task 7 settings 重构:承认 4 处可见 UX 变化(dirty badge / 密码状态 badge / 3 grid 卡 / 侧边 live preview),不再宣称「无可察觉差异」;不反向暴露 dirty/status 回调(v1 P1-3)
+- Task 8 验证:`npm run build` 作为前端 gate,不再仅靠 `tsc --noEmit \| grep \| head`(v1 P2-2)
+- Task 8 QA:删去「无 e2e 框架」错误说法,改为「项目有 Playwright,本次范围小先手测」(v1 P2-1)
+- §10 验收 + Spec §2:明确「不支持清空 email/display_name」为 pre-existing 限制(v1 P2-3)
+
+**Plan v2.1 修订摘要(回应 v2 review):**
+- **Task 4 ProfileFormSection 保存路径:`onSuccess` 同步执行 + `void refreshMe()` 非阻塞**(v2 P1-1 — 关键交付风险:避免慢网络拖住按钮 saving 状态)
+- Task 7 目的:从「视觉与行为不应有可察觉差异」改为「核心交互能力保留 + 允许 4 处差异,与用户口径对齐」(v2 P2-1 — 删 v1 残留)
+- Step 7.5 import 清单:`Button` 从「常见要清」移到「**确保还在用(切勿误删)**」(v2 P2-2)
+- Task 1 reference points:`create_user` kwargs 修正,删 `department`(真实签名:`username, password, role, access_profile, display_name, email, user_id`)(v2 P2-3)
+- Step 7.6 / Step 8.3 失败态 QA 前置:精确到「已 hydrated + DevTools Block /auth/me」,避免 AuthGuard cold-start 把用户踢回 /login(v2 P2-4)
+- 措辞软化:「sign off」→「aligned with user during brainstorming」
 
 ---
 
@@ -46,7 +54,7 @@
 **Verified reference points(v2):**
 - DB helper:`from app.core.database import get_conn, init_db`(`backend/app/core/database.py:84` — `@contextmanager` 函数)
 - JWT helper:`from app.services.auth_service import create_jwt`(签名:`create_jwt(user_id, role, display_name)`,见 `backend/app/services/auth_service.py:45`)
-- 用户创建:`from app.services.auth_service import create_user`(`backend/app/services/auth_service.py:141`,kwargs:`username, password, role, access_profile, display_name, email, department`)
+- 用户创建:`from app.services.auth_service import create_user`(`backend/app/services/auth_service.py:141`,真实 kwargs:`username, password, role, access_profile, display_name, email, user_id` — **没有 `department`**)
 - 响应包装:`ok(data) → {"success": True, "data": ..., "error": None}`(`backend/app/schemas/common.py:6`)— 测试用 `r.json()["data"]` 解析
 - sys.path 模式:现有 8 个 integration test 均在头部 `sys.path.insert(0, str(Path(__file__).resolve().parents[2]))`(`test_nl_authored_skill_publish.py:9` 等),本 plan 沿用
 - 运行命令(repo root,`module:`-style):`PYTHONPYCACHEPREFIX=/tmp/pycache python3 -m unittest backend.tests.integration.test_chat_first_self_service -v`(`CLAUDE.md` 既定命令)
@@ -667,13 +675,17 @@ export function ProfileFormSection({
         email: email || undefined,
       });
       toast.success("个人信息已更新");
-      // Sync the global AuthContext so the header/sidebar username updates
-      // immediately. refreshMe silently no-ops on failure (auth-context.tsx).
-      await refreshMe();
+      // 1) Notify parent immediately so its local snapshot reflects the new
+      //    values without waiting on the refreshMe round-trip.
       onSuccess?.({
         display_name: result.display_name,
         email: result.email,
       });
+      // 2) Fire-and-forget the global AuthContext refresh. We do NOT await it:
+      //    a slow /auth/me would otherwise keep the save button stuck on
+      //    "saving" even though the PATCH already succeeded. refreshMe
+      //    internally swallows errors and no-ops on failure.
+      void refreshMe();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "更新失败");
     } finally {
@@ -1149,7 +1161,7 @@ git commit -m "feat(chat): add account dialog entry point for chat_first users"
 
 ## Task 7: 重构 `settings/page.tsx` 使用共享子组件(承认 4 处 UX 变化 + 加 loadError 态)
 
-**目的:** 让 standard 用户的 `/settings` 页面与 chat_first 用户的 AccountDialog 走同一份表单逻辑,避免双份维护。standard 用户**视觉与行为不应有可察觉差异**。
+**目的:** 让 standard 用户的 `/settings` 页面与 chat_first 用户的 AccountDialog 走同一份表单逻辑,避免双份维护。standard 用户**核心交互能力(改密码 / 改个人信息 / 加载与失败态)完全保留**;**允许 Spec §5.2.E 列明的 4 处可见视觉/交互差异**(dirty badge、密码状态 badge、3 张冗余 grid 卡、侧边账户概览 live preview)。这是与用户口径对齐的取舍,不视作回归。
 
 **Files:**
 - Modify: `frontend/src/app/settings/page.tsx`
@@ -1667,12 +1679,13 @@ cd frontend && npx tsc --noEmit 2>&1 | grep "settings/page" | head -20
 ```
 
 如果有 "is declared but its value is never read" 之类的警告,把对应 import 移除。常见要清:
-- `useMemo`、`Loader2`、`ShieldCheck`、`changePassword`、`updateMe`、`Button`、`Input`、`Label` — Step 6.1 已删
+- `useMemo`、`Loader2`、`ShieldCheck`、`changePassword`、`updateMe`、`Input`、`Label` — Step 7.1 已删
 - `currentRole` 若 unused — 检查"账户概览"卡是否还在用
 
-确保还在用的:
+**确保还在用的(切勿误删):**
 - `MeProfile`(profile state 类型)
 - `getMe`(loadProfile 仍用)
+- **`Button`(错误分支的「重试」按钮要用 — Step 7.3 错误态渲染分支)**
 - `Badge`、`roleBadgeVariant`(侧边账户概览卡仍用)
 - `Alert/AlertDescription/AlertTitle`(底部两个 Alert 仍用)
 - `Card/CardContent/CardDescription/CardHeader/CardTitle`(账户概览卡)
@@ -1696,9 +1709,9 @@ cd frontend && npm run dev
 - [ ] 改密码:旧/新/确认输入 → 点「修改密码」→ toast「密码已修改」表单清空 ✓
 - [ ] 旧密码输错 → toast 显示后端返回的错误信息 ✓
 - [ ] 侧边账户概览卡、关于系统卡、两个使用建议 Alert 都还在 ✓
-- [ ] **失败态:** 关闭后端 → 访问 `/settings` → 错误文案 + 「重试」按钮出现(**不是永久 Skeleton**) ✓;重启后端 → 点重试 → 数据加载成功 ✓
+- [ ] **失败态(精确路径):** 前置 — 已登录且 `/settings` 已成功加载过一次(避免 AuthProvider cold-start 时初次 /auth/me 失败把用户踢回 /login,见 `auth-context.tsx:122`)。然后打开浏览器 DevTools → Network tab → 右键 `/auth/me` 请求 → "Block request URL" → 在页面内点「重试」按钮 / 或导航离开再回到 `/settings`,触发 `loadProfile()` 失败 → 看到错误文案 + 「重试」按钮(**不是永久 Skeleton**) ✓;取消 block → 点重试 → 数据加载成功 ✓
 
-**承认的 4 处 UX 变化(用户已 sign off,Spec §5.2.E):**
+**与用户口径对齐的 4 处 UX 变化(Spec §5.2.E):**
 1. ✓ 个人信息卡右上角不再有「有未保存修改 / 已同步」Badge
 2. ✓ 安全设置卡右上角不再有动态状态 Badge,改为出现在表单内的 footer
 3. ✓ 安全设置卡里"当前状态 / 最小长度 / 提交前检查"3 张冗余 grid 卡片消失
@@ -1760,8 +1773,8 @@ git commit -m "refactor(settings): reuse shared ProfileFormSection / PasswordFor
 - [ ] 「安全」Tab 新密码长度 5 → 点提交 → toast「新密码至少 6 个字符」
 - [ ] 「安全」Tab 新密码与确认不一致 → 点提交 → toast「两次输入的密码不一致」
 - [ ] 「个人信息」Tab email 填一个已被其他用户占用的值 → 点保存 → toast 显示 409 错误信息
-- [ ] **profile 拉取失败态:** 关闭后端 → 用户菜单点「账户设置」→ Dialog 内显示「无法加载个人信息」+ 错误信息 + 「重试」按钮(**不是永久 spinner**)
-- [ ] 重启后端 → 点「重试」→ 数据加载成功,Tabs 出现
+- [ ] **profile 拉取失败态(精确路径):** 前置 — chat_first 用户已登录且 `/chat` 已 hydrated。打开 DevTools → Network tab → "Block request URL" 拦 `/auth/me` → 用户菜单点「账户设置」→ Dialog 内显示「无法加载个人信息」+ 错误信息 + 「重试」按钮(**不是永久 spinner**)
+- [ ] 取消 block → 点「重试」→ 数据加载成功,Tabs 出现
 
 - [ ] **Step 8.4: chat_first 路由守卫不被对话框打破**
 
@@ -1827,7 +1840,7 @@ gh pr create --title "feat(account): self-service password change for chat_first
 - [x] chat_first route guard still bounces /settings → /chat
 - [x] `cd frontend && npm run build` passes
 
-## Acknowledged UX changes on /settings (sign-off in Spec §5.2.E)
+## Acknowledged UX changes on /settings (aligned with user during brainstorming; see Spec §5.2.E)
 - Profile card: top-right "未保存修改 / 已同步" badge removed
 - Security card: top-right password-status badge moved into form footer
 - Security card: 3 decorative grid cells (current status / min length / pre-submit check) removed (redundant with footer badge)
@@ -1885,16 +1898,29 @@ EOF
 
 ### 4. 修订对照 review 项
 
+**v1 review(P1-1 ~ P2-3):**
+
 | review 编号 | 解决方式 | 落地位置 |
 |---|---|---|
-| P1-1 测试骨架 helper 错 | 改用 `get_conn` / `create_jwt`,加 `sys.path.insert(...)` | Task 1 Step 1.1 |
-| P1-2 ProfileFormSection 契约冲突 | Spec §5.1.B 改为 controlled props;Plan 维持一致 | Spec §5.1.B + Plan Task 4 |
-| P1-3 settings UX 矛盾 | Spec §5.2.E 列明 4 处可见变化(含 live preview)+ §10 明确允许 | Spec §5.2.E §10 + Plan Task 7 Step 7.6 |
-| P1-4 display_name 同步矛盾 | 加 AuthContext.refreshMe(),ProfileFormSection 内部调用 | Spec §5.2.F + Plan Task 2 + Task 4 内部 |
-| P1-5 profile 失败永久 spinner | AccountDialog & settings 都加 `loadError` + 重试按钮 | Plan Task 5 + Task 7 Step 7.2/7.3 |
-| P2-1 e2e 框架错误说法 | 改 PR 描述:项目有 Playwright,本次手测覆盖 | Plan Task 8 Step 8.7 PR body |
-| P2-2 `tsc \| grep` 不能作 gate | 加 `npm run build` 为 gate | Plan Task 8 Step 8.6 |
-| P2-3 清空 email/display_name 边界 | Spec §2 非目标 + §10 验收 + Task 4 代码注释 | Spec §2/§10 + Plan Task 4 |
+| v1 P1-1 测试骨架 helper 错 | 改用 `get_conn` / `create_jwt`,加 `sys.path.insert(...)` | Task 1 Step 1.1 |
+| v1 P1-2 ProfileFormSection 契约冲突 | Spec §5.1.B 改为 controlled props;Plan 维持一致 | Spec §5.1.B + Plan Task 4 |
+| v1 P1-3 settings UX 矛盾 | Spec §5.2.E 列明 4 处可见变化(含 live preview)+ §10 明确允许 | Spec §5.2.E §10 + Plan Task 7 Step 7.6 |
+| v1 P1-4 display_name 同步矛盾 | 加 AuthContext.refreshMe(),ProfileFormSection 内部调用 | Spec §5.2.F + Plan Task 2 + Task 4 内部 |
+| v1 P1-5 profile 失败永久 spinner | AccountDialog & settings 都加 `loadError` + 重试按钮 | Plan Task 5 + Task 7 Step 7.2/7.3 |
+| v1 P2-1 e2e 框架错误说法 | 改 PR 描述:项目有 Playwright,本次手测覆盖 | Plan Task 8 Step 8.7 PR body |
+| v1 P2-2 `tsc \| grep` 不能作 gate | 加 `npm run build` 为 gate | Plan Task 8 Step 8.6 |
+| v1 P2-3 清空 email/display_name 边界 | Spec §2 非目标 + §10 验收 + Task 4 代码注释 | Spec §2/§10 + Plan Task 4 |
+
+**v2 review(P1-1 + P2-1 ~ P2-4):**
+
+| review 编号 | 解决方式 | 落地位置 |
+|---|---|---|
+| **v2 P1-1 `await refreshMe()` 阻塞保存主链路** | onSuccess 立即同步 + `void refreshMe()` fire-and-forget;refreshMe 自身已 swallow error | Plan Task 4 Step 4.1 + Spec §5.1.B 行为顺序 |
+| v2 P2-1 Task 7 残留 v1 「无差异」口径 | Task 7 目的改为「核心交互保留 + 允许 4 处差异」 | Plan Task 7 标题与目的段 |
+| v2 P2-2 Step 7.5 误删 Button | `Button` 从「要清」移到「确保还在用(切勿误删)」 | Plan Task 7 Step 7.5 |
+| v2 P2-3 `create_user` reference 错误 | 删 `department`,真实 kwargs:`username, password, role, access_profile, display_name, email, user_id` | Plan Task 1 reference points |
+| v2 P2-4 失败态 QA 前置不精确 | QA 写明「已 hydrated + DevTools Block /auth/me」,避免触发 AuthGuard cold-start 重定向 | Plan Task 7 Step 7.6 + Task 8 Step 8.3 |
+| 措辞 | 「sign off / 用户已批准」→ 「与用户口径对齐(brainstorming AskUserQuestion)」 | Spec §5.2.E §10 + Plan Task 7 Step 7.6 + PR body |
 
 ---
 

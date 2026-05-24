@@ -2,14 +2,18 @@
 
 **日期:** 2026-05-24
 **作者:** Ryan
-**状态:** Design v2 — 审阅后修订(回应 P1-1 ~ P2-3),待 re-review
+**状态:** Design v2.1 — 二轮 review 后修订,待 re-review
 
 **修订摘要(v2 vs v1):**
-- §5.1.B ProfileFormSection 契约:从「Props 无 / useAuth + refreshMe」改为「controlled props + AccountDialog 负责 getMe」,与 Plan 实际实现对齐(回应 P1-2)
-- §2/§5/§10:`AuthContext` 加 `refreshMe()` 纳入本次范围,顺手修 pre-existing 的 header/sidebar 不同步问题(回应 P1-4)
-- §5.2.E + §10:承认 `/settings` 4 处可见 UX 变化(dirty badge、密码状态 badge、3 张 grid 卡、侧边账户概览 live preview),不再宣称「视觉无可察觉差异」(回应 P1-3)
-- §5.1.A + §10:AccountDialog / settings 加 profile 拉取失败态(loadError + 重试按钮)(回应 P1-5)
-- §2 + §10:明确「不支持清空 email/display_name」为 pre-existing 限制(回应 P2-3)
+- §5.1.B ProfileFormSection 契约:从「Props 无 / useAuth + refreshMe」改为「controlled props + AccountDialog 负责 getMe」,与 Plan 实际实现对齐(回应 v1 P1-2)
+- §2/§5/§10:`AuthContext` 加 `refreshMe()` 纳入本次范围,顺手修 pre-existing 的 header/sidebar 不同步问题(回应 v1 P1-4)
+- §5.2.E + §10:承认 `/settings` 4 处可见 UX 变化(dirty badge、密码状态 badge、3 张 grid 卡、侧边账户概览 live preview),不再宣称「视觉无可察觉差异」(回应 v1 P1-3)
+- §5.1.A + §10:AccountDialog / settings 加 profile 拉取失败态(loadError + 重试按钮)(回应 v1 P1-5)
+- §2 + §10:明确「不支持清空 email/display_name」为 pre-existing 限制(回应 v1 P2-3)
+
+**v2.1 修订(回应 v2 review):**
+- §5.1.B 行为顺序:`refreshMe` **不能 await** 在保存主链路 — 改为「① toast → ② 立即 `onSuccess?.()` 同步父级 → ③ `void refreshMe()` fire-and-forget」(回应 v2 P1-1,避免慢网络拖住按钮 saving 状态)
+- 软化措辞:「用户已批准 / 已 sign off」→「与用户口径对齐(brainstorming 期 AskUserQuestion 确认)」
 
 ---
 
@@ -124,10 +128,11 @@ AuthContext (扩展)
 - **行为:**
   - 字段:`display_name`、`email` 可编辑;`username` 与 `role` 只读展示
   - 提交:`api.updateMe({ display_name: dn || undefined, email: em || undefined })`(沿用现有 `|| undefined` 模式 → 不支持清空,与 pre-existing 行为一致)
-  - 成功后顺序:① toast「个人信息已更新」 ② 调用 `useAuth().refreshMe()` 同步顶栏/sidebar ③ 调用 `onSuccess?.(result)` 让父级同步自己的 local snapshot
+  - 成功后顺序:① toast「个人信息已更新」 ② **立即** 调用 `onSuccess?.(result)` 让父级同步本地 snapshot(同步路径,不阻塞) ③ **fire-and-forget** `void refreshMe()` 触发全局 AuthContext 刷新顶栏/sidebar(异步路径,不 await — 若 /auth/me 卡顿不影响保存完成态)
+  - **关键约束:** `refreshMe` 不能 `await` 在保存主链路上,否则慢网络会让按钮卡在 saving 即便 PATCH 已成功
   - 错误处理:409 邮箱重复 / 400 校验错误的中文提示(透传后端 message)
 - **复用:** 同时被 `settings/page.tsx` 与 `AccountDialog` 引用
-- **依赖:** `useAuth()` 必须暴露 `refreshMe()`(§5.2 F 实现)
+- **依赖:** `useAuth()` 必须暴露 `refreshMe()`(§5.2 F 实现);该方法本身 silently no-op on failure,所以 fire-and-forget 安全
 
 #### C. `<PasswordFormSection />`(新共享文件)
 
@@ -163,7 +168,7 @@ AuthContext (扩展)
 - **改动 2:** profile 拉取失败时显示错误提示 + 重试按钮(回应 P1-5),不再用 `loading || !profile` 假装 loading。
 - **改动 3:** ProfileFormSection 的 `onSuccess` 回调里更新本地 `profile` snapshot(保证账户概览侧边卡的 display_name/email 在保存后同步)。
 - **目的:** 保证 chat_first 弹层与 standard `/settings` 页的密码/个人信息编辑**核心行为**走同一份代码,避免双份维护。
-- **承认的可见 UX 变化(用户已批准):**
+- **与用户口径对齐的可见 UX 变化(2026-05-24 brainstorming 期间 AskUserQuestion 确认):**
   1. 个人信息卡右上角的「未保存修改 / 已同步」Badge **消失**(原 `settings/page.tsx:193,197` 的 `profileDirty` 状态搬到子组件内部,父级拿不到)
   2. 安全设置卡右上角的密码状态 Badge **消失**,状态信息改到表单内 footer(原 `settings/page.tsx:287,290`)
   3. 安全卡里"当前状态 / 最小长度 / 提交前检查"3 张装饰性 grid 卡片 **删除**(原 `settings/page.tsx:345-360`,与新表单内的状态 Badge 冗余)
@@ -296,7 +301,7 @@ ChatShellHeader.DropdownMenuItem onClick
 - [ ] `/settings` 页面核心交互(改密码、改个人信息)正常
 - [ ] 改 display_name 后 sidebar 用户名同步刷新(refreshMe 顺带修)
 - [ ] profile 拉取失败时显示错误 + 重试,不永久 Skeleton
-- [ ] **承认 4 处可见 UX 变化**(§5.2.E)— 用户已 sign off,不视作回归
+- [ ] **承认 4 处可见 UX 变化**(§5.2.E)— 与用户口径对齐(brainstorming 期 AskUserQuestion 选项 1),不视作回归
 - [ ] Sidebar 用户菜单不受影响
 
 **契约/限制:**
