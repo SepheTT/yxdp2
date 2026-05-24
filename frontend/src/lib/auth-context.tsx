@@ -6,6 +6,7 @@ import {
   useState,
   useEffect,
   useCallback,
+  useRef,
   type ReactNode,
 } from "react";
 import { useRouter, usePathname } from "next/navigation";
@@ -36,6 +37,28 @@ interface AuthContextType {
   loading: boolean;
   login: (token: string, user: AuthUser) => void;
   logout: () => void;
+  /**
+   * Synchronously patch the current user with locally-known fields. Use this
+   * right after a PATCH /auth/me succeeds, so header/sidebar reflect the new
+   * display_name immediately without waiting on a /auth/me round-trip.
+   *
+   * Caller MUST supply the new display_name value (string or null).
+   * IMPORTANT: caller MUST pass `expectedUserId` (the user_id from the PATCH
+   * /auth/me response). The patch is dropped if context.user is null or its
+   * user_id no longer matches. This protects against a slow PATCH: if the
+   * user logs out and switches to account B before A's PATCH returns, the
+   * late-arriving patch will be discarded instead of being applied to B.
+   */
+  updateUserProfile: (
+    expectedUserId: string,
+    patch: Pick<AuthUser, "display_name">,
+  ) => void;
+  /**
+   * Best-effort: re-fetch /auth/me and update context. Used as a
+   * calibration after updateUserProfile. Silently no-ops on failure
+   * (keeps existing user; the next natural refresh will retry).
+   */
+  refreshMe: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | null>(null);
@@ -78,6 +101,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
   const router = useRouter();
+  // Identity epoch — incremented on every login/logout so that in-flight
+  // /auth/me responses fired against a now-stale credential can be discarded
+  // before they overwrite the current user. Prevents a "ghost user" coming
+  // back after logout, and prevents account-A's response from overwriting
+  // account-B's state after a quick re-login.
+  const authEpochRef = useRef(0);
 
   useEffect(() => {
     const token = getAuthToken();
@@ -129,6 +158,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const login = useCallback((token: string, u: AuthUser) => {
+    authEpochRef.current += 1;
     clearReviewDocumentSourceMetaCache();
     setAuthToken(token);
     setUserId(u.user_id);
@@ -136,6 +166,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(() => {
+    authEpochRef.current += 1;
     clearReviewDocumentSourceMetaCache();
     setAuthToken("");
     setUserId("");
@@ -143,8 +174,61 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     router.replace("/login");
   }, [router]);
 
+  const updateUserProfile = useCallback(
+    (expectedUserId: string, patch: Pick<AuthUser, "display_name">) => {
+      // Drop the patch if user has logged out (prev null) or switched to a
+      // different account (prev.user_id !== expectedUserId). This catches the
+      // race where a slow PATCH /auth/me returns long after the user has
+      // moved on — without this guard, the late patch would land on the new
+      // account and corrupt its displayed name.
+      setUser((prev) =>
+        prev && prev.user_id === expectedUserId ? { ...prev, ...patch } : prev,
+      );
+    },
+    [],
+  );
+
+  const refreshMe = useCallback(async () => {
+    // Snapshot the current identity epoch. If login/logout happens while
+    // /auth/me is in flight, this guard discards the stale response instead
+    // of clobbering the new user (or resurrecting the logged-out user).
+    const startedAtEpoch = authEpochRef.current;
+    const token = getAuthToken();
+    const headers: Record<string, string> = {};
+    if (token) {
+      headers["Authorization"] = `Bearer ${token}`;
+    } else {
+      const uid = getUserId();
+      if (uid) headers["X-User-Id"] = uid;
+    }
+    try {
+      const res = await fetch(`${API_BASE}/auth/me`, { headers });
+      if (!res.ok) return;
+      // Fast-path bail: if identity already rotated by the time headers
+      // landed, skip the JSON parse entirely.
+      if (authEpochRef.current !== startedAtEpoch) return;
+      const json = await res.json();
+      const data = json?.data ?? json;
+      if (!data?.user_id || !data?.username || !data?.role) return;
+      // CRITICAL: re-check inside the setUser updater. The window between
+      // `await res.json()` resolving and this updater running can span an
+      // entire logout+login cycle, so checks made before `await res.json()`
+      // are insufficient. We re-verify epoch AND user_id against the
+      // current React state to ensure we are still writing for the same
+      // identity that started the request.
+      setUser((prev) => {
+        if (authEpochRef.current !== startedAtEpoch) return prev; // logged out / switched
+        if (!prev) return prev;                                    // logged out (null)
+        if (prev.user_id !== data.user_id) return prev;            // switched to another account
+        return normalizeAuthUser(data);
+      });
+    } catch {
+      // Silently keep the current user; the next natural refresh will retry.
+    }
+  }, []);
+
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout }}>
+    <AuthContext.Provider value={{ user, loading, login, logout, updateUserProfile, refreshMe }}>
       {children}
     </AuthContext.Provider>
   );

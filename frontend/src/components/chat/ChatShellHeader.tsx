@@ -1,8 +1,10 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { LogOut, Home, Settings, User, Wrench } from "lucide-react";
 import { ThemeSwitch } from "@/components/theme-switch";
+import { AccountDialog } from "@/components/account/AccountDialog";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -31,6 +33,7 @@ export function ChatShellHeader() {
     ? ACCESS_PROFILE_LABELS[user.access_profile] ?? user.access_profile
     : null;
   const isChatFirst = user?.access_profile === "chat_first";
+  const [accountDialogOpen, setAccountDialogOpen] = useState(false);
 
   return (
     <header className="border-b border-border-faint bg-background/90 backdrop-blur-md">
@@ -67,7 +70,19 @@ export function ChatShellHeader() {
                 </div>
               </div>
               <DropdownMenuSeparator />
-              {isChatFirst ? null : (
+              {isChatFirst ? (
+                <>
+                  {/* Defer dialog open by one tick: opening a Radix Dialog inside
+                      DropdownMenu's onSelect (which closes the menu) causes their
+                      scroll-lock counters to race, leaving body `pointer-events:none`
+                      after dialog cancel. Same workaround as my-skills/page.tsx:796. */}
+                  <DropdownMenuItem onSelect={() => setTimeout(() => setAccountDialogOpen(true), 0)}>
+                    <Settings className="mr-2 h-4 w-4" />
+                    账户设置
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                </>
+              ) : (
                 <>
                   <DropdownMenuItem asChild>
                     <Link href="/">
@@ -103,6 +118,7 @@ export function ChatShellHeader() {
           </DropdownMenu>
         </div>
       </div>
+      <AccountDialog open={accountDialogOpen} onOpenChange={setAccountDialogOpen} />
     </header>
   );
 }
