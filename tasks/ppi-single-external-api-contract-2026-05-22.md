@@ -4,7 +4,7 @@
 适用技能：PPI-Single点评
 适配器：`clinical_prescription_review`
 结果协议：`record_findings_v1`
-兼容性说明：本版在 `findings[]` 内新增 `conclusion` 与 `action_recommendation`。`result_schema_version` 仍为 `record_findings_v1`；旧调用方继续读取 `recommendation` 时会得到与 `conclusion` 相同的明确结论。
+兼容性说明：本版在 `findings[]` 内新增 `conclusion` 与 `action_recommendation`。`result_schema_version` 仍为 `record_findings_v1`；旧调用方继续读取 `recommendation` 时会得到与 `conclusion` 相同的明确结论。`recommendation = conclusion` 是过渡兼容策略，新接入方应尽快改读 `conclusion` 展示结论、改读 `action_recommendation` 展示建议动作；下一次结果协议大版本或正式 deprecation 公告后，`recommendation` 可恢复为建议动作语义。
 
 ## 1. 接口概览
 
@@ -408,8 +408,8 @@ curl --max-time 300 -X GET "$API_BASE/external/skill-runs/4c55ef21-12f2-4f66-bcc
   "rule_id": "ppi_dose_route_frequency_required_v1",
   "severity": "medium",
   "title": "PPI 用法用量需复核",
-  "summary": "处方含 PPI「艾司奥美拉唑镁肠溶片」；实际为药品艾司奥美拉唑镁肠溶片，归一化药品艾司奥美拉唑，单次剂量20mg，频次qd，给药途径oral，疗程28天；期望为单次剂量40mg；命中原因：单次剂量20mg超出期望40mg；日剂量20mg超出期望40mg，判定为 PPI 用法用量需复核。",
-  "conclusion": "处方含 PPI「艾司奥美拉唑镁肠溶片」；实际为药品艾司奥美拉唑镁肠溶片，归一化药品艾司奥美拉唑，单次剂量20mg，频次qd，给药途径oral，疗程28天；期望为单次剂量40mg；命中原因：单次剂量20mg超出期望40mg；日剂量20mg超出期望40mg，判定为 PPI 用法用量需复核。",
+  "summary": "处方含 PPI「艾司奥美拉唑镁肠溶片」；实际为药品艾司奥美拉唑镁肠溶片，归一化药品艾司奥美拉唑，单次剂量20mg，频次qd，给药途径口服，疗程28天；期望为单次剂量40mg；命中原因：单次剂量20mg超出期望40mg；日剂量20mg超出期望40mg，判定为 PPI 用法用量需复核。",
+  "conclusion": "处方含 PPI「艾司奥美拉唑镁肠溶片」；实际为药品艾司奥美拉唑镁肠溶片，归一化药品艾司奥美拉唑，单次剂量20mg，频次qd，给药途径口服，疗程28天；期望为单次剂量40mg；命中原因：单次剂量20mg超出期望40mg；日剂量20mg超出期望40mg，判定为 PPI 用法用量需复核。",
   "trigger_reason": "单次剂量20mg超出期望40mg；日剂量20mg超出期望40mg",
   "actual": {
     "drug": "艾司奥美拉唑镁肠溶片",
@@ -460,7 +460,7 @@ curl --max-time 300 -X GET "$API_BASE/external/skill-runs/4c55ef21-12f2-4f66-bcc
       "matched_prescription_ids": ["53416"]
     }
   ],
-  "recommendation": "处方含 PPI「艾司奥美拉唑镁肠溶片」；实际为药品艾司奥美拉唑镁肠溶片，归一化药品艾司奥美拉唑，单次剂量20mg，频次qd，给药途径oral，疗程28天；期望为单次剂量40mg；命中原因：单次剂量20mg超出期望40mg；日剂量20mg超出期望40mg，判定为 PPI 用法用量需复核。",
+  "recommendation": "处方含 PPI「艾司奥美拉唑镁肠溶片」；实际为药品艾司奥美拉唑镁肠溶片，归一化药品艾司奥美拉唑，单次剂量20mg，频次qd，给药途径口服，疗程28天；期望为单次剂量40mg；命中原因：单次剂量20mg超出期望40mg；日剂量20mg超出期望40mg，判定为 PPI 用法用量需复核。",
   "action_recommendation": "请结合说明书蒸馏的给药方案，复核给药途径、单次剂量、频次、日剂量、疗程及注射给药约束后，再判断 PPI 用法用量是否合理。",
   "evidence": [],
   "error_code": null,
@@ -484,7 +484,7 @@ curl --max-time 300 -X GET "$API_BASE/external/skill-runs/4c55ef21-12f2-4f66-bcc
 | `actual` | object | 实际处方信息。字段随规则类型变化。 |
 | `expected` | object | 规则期望值。字段随规则类型变化。 |
 | `violations` | array<object> | 具体超界或不一致项。结构随规则类型变化。 |
-| `recommendation` | string/object/array/null | 兼容字段。PPI-Single 内置 PPI 规则中，该字段与 `conclusion` 保持一致，避免旧调用方仍展示泛化建议。 |
+| `recommendation` | string/object/array/null | 兼容字段。PPI-Single 内置 PPI 规则中，该字段与 `conclusion` 保持一致，避免旧调用方仍展示泛化建议。这是过渡策略；调用方应迁移到 `conclusion` + `action_recommendation`。 |
 | `action_recommendation` | string/object/array/null | 后续处理建议。若调用方需要展示“建议动作”，请读取此字段。 |
 | `evidence` | array<object> | 证据列表。 |
 | `error_code` | string/null | 问题级错误码。 |
@@ -677,7 +677,8 @@ Authorization: Bearer <external-api-key>
 7. `blocked` 不等于无问题，而是表示“命中问题但证据不足，系统按证据约束阻断”。
 8. 解析 `actual`、`expected`、`violations` 时请按 object/array 处理，不要假设它们是字符串。
 9. 展示点评问题时，优先展示 `conclusion`，不要把 `action_recommendation` 当成问题结论。
-10. `recommendation` 是兼容字段，PPI-Single 内置规则中与 `conclusion` 一致；新接入方建议直接读取 `conclusion`。
+10. `recommendation` 是兼容字段，PPI-Single 内置规则中与 `conclusion` 一致；新接入方建议直接读取 `conclusion`，并把 `action_recommendation` 作为建议动作展示。
+11. `recommendation = conclusion` 仅为过渡兼容策略；下一次结果协议大版本或正式 deprecation 公告后，`recommendation` 可恢复为建议动作语义。
 
 ## 14. 完整成功返回示例
 

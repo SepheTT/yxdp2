@@ -60,6 +60,7 @@ from scripts.medication_order_safety_pilot_source_backed_closeout import (  # no
     build_source_backed_closeout_report,
     main as pilot_source_backed_closeout_main,
     render_markdown as render_pilot_source_backed_closeout_markdown,
+    _source_blocker_reasons,
 )
 from scripts.medication_order_safety_preflight_context import resolve_manual_weight_kg  # noqa: E402
 from scripts.medication_order_safety_real_case_readiness import (  # noqa: E402
@@ -2121,6 +2122,29 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         for forbidden in ("105", "韩吉华", "脑卒中0447210", "/Users/ryan", "raw text", "\"quote\""):
             self.assertNotIn(forbidden, serialized)
             self.assertNotIn(forbidden, markdown)
+
+    def test_source_backed_closeout_classifies_weight_source_gap_branches(self) -> None:
+        requirements = {
+            "renal_checkpoint_closed_for_all_cases": False,
+            "strict_all_order_readiness_claimed": True,
+        }
+        cases = [
+            ({"explicit_value_present": 2}, "source_weight_extraction_gap_possible"),
+            ({}, "source_weight_unavailable_or_unverified"),
+        ]
+        for weight_counts, expected_reason in cases:
+            with self.subTest(expected_reason=expected_reason):
+                current_status = {
+                    "readiness_dependency": {
+                        "order_core_gap_totals": {"missing_field_counts": {}},
+                        "renal_context_gap_totals": {"missing_field_counts": {"weight": 1}},
+                        "source_availability_totals": {"weight_source_status_counts": weight_counts},
+                    }
+                }
+                self.assertEqual(
+                    _source_blocker_reasons(current_status, requirements),
+                    [expected_reason],
+                )
 
     def test_source_backed_closeout_can_pass_when_dependencies_are_absent(self) -> None:
         batch = _sanitized_batch_preflight_fixture(all_ready=True)

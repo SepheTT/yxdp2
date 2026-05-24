@@ -193,6 +193,9 @@ def _record_shell(record: dict[str, Any], *, default_status: str) -> dict[str, A
     }
 
 
+# Fallback display-only filter for PPI/P-CAB drug names. The rule engine remains
+# dictionary-driven; keep this list broad enough that projection fallback text
+# does not pull unrelated co-medications into PPI conclusions.
 _PPI_DRUG_NAME_TOKENS = (
     "奥美拉唑",
     "艾司奥美拉唑",
@@ -203,7 +206,20 @@ _PPI_DRUG_NAME_TOKENS = (
     "右兰索拉唑",
     "艾普拉唑",
     "伏诺拉生",
+    "替戈拉生",
 )
+
+_ROUTE_DISPLAY_LABELS = {
+    "oral": "口服",
+    "po": "口服",
+    "iv": "静脉给药",
+    "iv_drip": "静脉滴注",
+    "intravenous": "静脉给药",
+    "im": "肌注",
+    "sc": "皮下注射",
+    "subcutaneous": "皮下注射",
+    "inhalation": "吸入",
+}
 
 
 def _record_diagnosis_text(record: dict[str, Any] | None) -> str:
@@ -295,6 +311,8 @@ def _value_map_text(value: Any) -> str:
     ):
         text = _text(data.get(key))
         if text:
+            if key == "route":
+                text = _ROUTE_DISPLAY_LABELS.get(text.lower(), text)
             parts.append(f"{labels.get(key, key)}{text}")
     return "，".join(parts)
 
@@ -526,7 +544,7 @@ def _conclusion_text(
 
     if rule_id in {"ppi_omeprazole_clopidogrel_ddi_v1", "ppi_high_risk_ddi_watchlist_v1"}:
         pair_text = _text(actual.get("drug_pair")) or drug_text
-        management = _text(expected.get("management"))
+        management = _PPI_RULE_RECOMMENDATIONS_ZH.get(rule_id) or _text(expected.get("management"))
         conclusion = f"处方药物组合「{pair_text or '未命名组合'}」命中 PPI 相关相互作用规则"
         if management:
             conclusion += f"，建议处理方向为：{management}"

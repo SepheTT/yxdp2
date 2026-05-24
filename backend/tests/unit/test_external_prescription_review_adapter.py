@@ -36,6 +36,44 @@ def _ppi_input(records: list[dict] | None = None) -> dict:
     }
 
 
+def _project_ppi_records(records: list[dict]) -> dict:
+    from app.external.record_findings_projection import project_prescription_review_to_record_findings
+    from app.graph.nodes.aggregate_findings import aggregate_findings
+    from app.skills_runtime.prescription_review_engine.engine import run_ppi_rule_engine
+    from app.skills_runtime.prescription_review_engine.facts import build_table_patient_facts
+    from app.skills_runtime.prescription_review_engine.json_parser import parse_prescription_json_payload
+    from app.tools.bind_evidence import bind_evidence
+
+    request_input = _ppi_input(records=records)
+    sheet = parse_prescription_json_payload(request_input)
+    patients, _ = build_table_patient_facts(sheet)
+    findings, _ = run_ppi_rule_engine({"table_patient_facts": patients})
+    for finding in findings:
+        finding["evidence"] = bind_evidence(finding, finding["_evidence_candidates"])
+    aggregated = aggregate_findings({
+        "findings": findings,
+        "runtime_options": {"cross_bucket_dedup": False},
+        "warnings": [],
+    })["aggregated_findings"]
+    return project_prescription_review_to_record_findings(
+        {
+            "findings": aggregated,
+            "table_batch_report": {
+                "schema_version": "v2",
+                "patients": [
+                    {
+                        "patient_id": record["record_id"],
+                        "patient_meta": {"patient_external_id": record.get("patient", {}).get("id", record["record_id"])},
+                    }
+                    for record in records
+                ],
+            },
+        },
+        request_input,
+        {"external_run_id": "task-ppi", "completed_at": "done"},
+    )
+
+
 class ExternalPrescriptionReviewFacadeTests(unittest.TestCase):
     def _ctx(self):
         from app.services.external_skill_facade_service import ExternalAuthContext
@@ -502,6 +540,8 @@ class PrescriptionRecordFindingsProjectionTests(unittest.TestCase):
         self.assertIn("艾司奥美拉唑镁肠溶片", finding["conclusion"])
         self.assertIn("单次剂量20mg", finding["conclusion"])
         self.assertIn("单次剂量40mg", finding["conclusion"])
+        self.assertIn("给药途径口服", finding["conclusion"])
+        self.assertNotIn("给药途径oral", finding["conclusion"])
         self.assertEqual(finding["recommendation"], finding["conclusion"])
         self.assertIn("说明书蒸馏", finding["action_recommendation"])
         serialized_evidence = json.dumps(finding["evidence"], ensure_ascii=False)
@@ -590,6 +630,152 @@ class PrescriptionRecordFindingsProjectionTests(unittest.TestCase):
         self.assertEqual(special_population["recommendation"], special_population["conclusion"])
         self.assertIn("复核所选 PPI 品种", special_population["action_recommendation"])
         self.assertNotIn("PPI selection should", special_population["trigger_reason"])
+
+    def test_ppi_single_json_duplicate_conclusion_names_both_acid_suppressors(self):
+        result = _project_ppi_records([
+            {
+                "record_id": "rec-duplicate",
+                "patient": {"id": "patient-duplicate", "gender": "男", "age": 60},
+                "diagnosis": ["慢性胃炎"],
+                "drugs": [
+                    {
+                        "drug_id": "drug-omeprazole",
+                        "drug_name": "奥美拉唑肠溶胶囊",
+                        "dose": 20,
+                        "dose_unit": "mg",
+                        "frequency": "qd",
+                        "route": "口服",
+                    },
+                    {
+                        "drug_id": "drug-rabeprazole",
+                        "drug_name": "雷贝拉唑钠肠溶片",
+                        "dose": 10,
+                        "dose_unit": "mg",
+                        "frequency": "qd",
+                        "route": "口服",
+                    },
+                ],
+            }
+        ])
+
+        by_rule = {finding["rule_id"]: finding for finding in result["records"][0]["findings"]}
+        duplicate = by_rule["ppi_duplicate_ppi_or_pcab_v1"]
+        self.assertIn("重复或联合抑酸用药", duplicate["conclusion"])
+        self.assertIn("奥美拉唑肠溶胶囊", duplicate["conclusion"])
+        self.assertIn("雷贝拉唑钠肠溶片", duplicate["conclusion"])
+        self.assertEqual(duplicate["actual"]["drug_count"], 2)
+        self.assertEqual(duplicate["expected"]["min_count"], 2)
+        self.assertEqual(duplicate["recommendation"], duplicate["conclusion"])
+
+    def test_ppi_single_json_omeprazole_clopidogrel_ddi_conclusion_is_specific(self):
+        result = _project_ppi_records([
+            {
+                "record_id": "rec-ddi",
+                "patient": {"id": "patient-ddi", "gender": "男", "age": 60},
+                "diagnosis": ["冠状动脉粥样硬化性心脏病"],
+                "drugs": [
+                    {
+                        "drug_id": "drug-omeprazole",
+                        "drug_name": "奥美拉唑肠溶胶囊",
+                        "dose": 20,
+                        "dose_unit": "mg",
+                        "frequency": "qd",
+                        "route": "口服",
+                    },
+                    {
+                        "drug_id": "drug-clopidogrel",
+                        "drug_name": "硫酸氢氯吡格雷片",
+                        "dose": 75,
+                        "dose_unit": "mg",
+                        "frequency": "qd",
+                        "route": "口服",
+                    },
+                ],
+            }
+        ])
+
+        by_rule = {finding["rule_id"]: finding for finding in result["records"][0]["findings"]}
+        ddi = by_rule["ppi_omeprazole_clopidogrel_ddi_v1"]
+        self.assertIn("PPI 相关相互作用", ddi["conclusion"])
+        self.assertIn("氯吡格雷", ddi["conclusion"])
+        self.assertIn("奥美拉唑", ddi["conclusion"])
+        self.assertIn("请优先评估换用 CYP2C19", ddi["conclusion"])
+        self.assertNotIn("Prefer pantoprazole/rabeprazole", ddi["conclusion"])
+        self.assertIn("请优先评估换用 CYP2C19", ddi["action_recommendation"])
+        self.assertEqual(ddi["recommendation"], ddi["conclusion"])
+
+    def test_ppi_single_json_hp_incomplete_conclusion_names_missing_components(self):
+        result = _project_ppi_records([
+            {
+                "record_id": "rec-hp",
+                "patient": {"id": "patient-hp", "gender": "女", "age": 40},
+                "diagnosis": ["幽门螺杆菌感染"],
+                "drugs": [
+                    {
+                        "drug_id": "drug-omeprazole",
+                        "drug_name": "奥美拉唑肠溶胶囊",
+                        "dose": 20,
+                        "dose_unit": "mg",
+                        "frequency": "bid",
+                        "route": "口服",
+                    },
+                    {
+                        "drug_id": "drug-amoxicillin",
+                        "drug_name": "阿莫西林胶囊",
+                        "dose": 1000,
+                        "dose_unit": "mg",
+                        "frequency": "bid",
+                        "route": "口服",
+                    },
+                ],
+            }
+        ])
+
+        by_rule = {finding["rule_id"]: finding for finding in result["records"][0]["findings"]}
+        hp = by_rule["ppi_hp_eradication_regimen_incomplete_v1"]
+        self.assertIn("Hp 根除相关适应证", hp["conclusion"])
+        self.assertIn("缺少或需核对「铋剂、第2种 Hp 抗菌药」", hp["conclusion"])
+        self.assertEqual(hp["actual"]["has_acid_suppressor"], True)
+        self.assertEqual(hp["actual"]["has_bismuth"], False)
+        self.assertEqual(hp["actual"]["hp_antibiotic_count"], 1)
+        self.assertEqual(hp["recommendation"], hp["conclusion"])
+
+    def test_ppi_projection_unknown_rule_conclusion_fallback_remains_non_null(self):
+        from app.external.record_findings_projection import project_prescription_review_to_record_findings
+
+        result = project_prescription_review_to_record_findings(
+            {
+                "findings": [
+                    {
+                        "finding_id": "unknown-rule-finding",
+                        "patient_id": "rec-unknown",
+                        "rule_id": "unknown_rule_v9",
+                        "finding_type": "issue",
+                        "severity": "medium",
+                        "evidence_status": "anchored",
+                        "conclusion_text": "自定义规则命中，需要复核。",
+                        "payload": {
+                            "rule_dimension": "dose",
+                            "trigger_explanation": "自定义触发原因",
+                            "recommendation": {"text": "请人工复核自定义规则。"},
+                        },
+                        "evidence": [{"source_kind": "table_cell", "doc_title": "table_cell", "quote_text": "20mg"}],
+                    }
+                ],
+                "table_batch_report": {
+                    "schema_version": "v2",
+                    "patients": [{"patient_id": "rec-unknown", "patient_meta": {"patient_external_id": "patient-unknown"}}],
+                },
+            },
+            _ppi_input(records=[{**_ppi_input()["records"][0], "record_id": "rec-unknown"}]),
+            {"external_run_id": "task-unknown", "completed_at": "done"},
+        )
+
+        finding = result["records"][0]["findings"][0]
+        self.assertEqual(finding["rule_id"], "unknown_rule_v9")
+        self.assertEqual(finding["conclusion"], "自定义规则命中，需要复核。")
+        self.assertEqual(finding["recommendation"], finding["conclusion"])
+        self.assertEqual(finding["action_recommendation"], "请人工复核自定义规则。")
 
     def test_output_schema_metadata_is_record_findings_only_for_new_adapter(self):
         from app.external.projection import external_output_schema_for_result_shape
