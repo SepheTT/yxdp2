@@ -1,8 +1,8 @@
-# chat_first 用户账户菜单 + 自助修改密码 — Implementation Plan (v2.4)
+# chat_first 用户账户菜单 + 自助修改密码 — Implementation Plan (v2.5)
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Spec:** `tasks/chat-first-account-menu-password-change-2026-05-24.md`(v2.4,五轮 review 后修订)
+**Spec:** `tasks/chat-first-account-menu-password-change-2026-05-24.md`(v2.5,六轮 review 后修订)
 
 **Goal:** 给 access_profile=chat_first 的用户在 `/chat` 顶栏增加账户菜单与对话框,使其可以自助修改登录密码、display_name 与 email,不离开 `/chat` 路由。
 
@@ -44,6 +44,13 @@
 - **Step 2.6 手测换成确定性脚本**:用 DevTools Console monkey-patch `Response.prototype.json` 让 /auth/me 的 json() 延迟 6 秒。提供 2 个测试场景:① logout 期间 json() 延迟 ② **切号期间 json() 延迟**(用户 A 保存 → refreshMe 飞 → 立即 logout + login B → A 的 json() 延迟到达 B 已登录后)
 - 残留旧口径清理:Plan AccountDialog 说明、standard QA、chat_first QA、PR body 全部统一为「`updateUserProfile` 提供立即同步,refreshMe 是后台校准」,不再说「refreshMe 已生效 / 顺带修」(v5 P2-1)
 - Spec §4 架构图 + §6.1 数据流:`setAccountDialogOpen(true)` / `onClick` 表达更新为 `onSelect → setTimeout(() => setAccountDialogOpen(true), 0)`,与 §5.2.D 详细设计 + Plan Step 6.3 一致(v5 P2-2)
+
+**Plan v2.5 修订摘要(回应 v6 review):**
+- **Task 2 Step 2.1 接口 + Step 2.4 实现 + Task 4 Step 4.1 调用:`updateUserProfile` 加 expectedUserId guard**。签名变为 `updateUserProfile(expectedUserId, patch)`,实现 `setUser((prev) => prev && prev.user_id === expectedUserId ? {...prev, ...patch} : prev)`。ProfileFormSection.handleSubmit 用 `result.user_id` 调用。防 PATCH /auth/me 慢返回 + 切号期间,A 的 patch 写到 B 用户 context 上(v6 P1-1)
+- **Task 4 ProfileFormSection.onSuccess 类型补 `user_id`**:`onSuccess?: (result: { user_id: string; display_name: string \| null; email: string \| null }) => void`(防 parent 缓存 user-keyed state 时也能 guard)
+- **Step 2.6 新增测试 3**:monkey-patch `window.fetch` 让 **PATCH /auth/me**(不是 GET)延迟 6 秒;A 保存 → 立即 logout + login B → A 的 PATCH resolve 后 handleSubmit 跑 `updateUserProfile(A.user_id, {...})`,B 的 context 应**不受影响**(v6 P1-1 验证)
+- Spec §5.2.F 同步写完整 guard 代码 + inline 注释,实施者只看 Spec 也能写对实现(v6 P2-1)
+- Plan PR body Summary 描述精确到「`authEpochRef` + epoch 再次检查 + `prev.user_id === data.user_id` updater 内 user_id 检查」+ `updateUserProfile(result.user_id, ...)` 的 expectedUserId guard(v6 P2-2)
 
 ---
 
@@ -305,10 +312,17 @@ interface AuthContextType {
    * Synchronously patch the current user with locally-known fields. Use this
    * right after a PATCH /auth/me succeeds, so header/sidebar reflect the new
    * display_name immediately without waiting on a /auth/me round-trip.
-   * Currently scoped to display_name (the only field server-returned for
-   * AuthUser that the user can edit through this PR's UI).
+   *
+   * IMPORTANT: caller MUST pass `expectedUserId` (the user_id from the PATCH
+   * /auth/me response). The patch is dropped if context.user is null or its
+   * user_id no longer matches. This protects against a slow PATCH: if the
+   * user logs out and switches to account B before A's PATCH returns, the
+   * late-arriving patch will be discarded instead of being applied to B.
    */
-  updateUserProfile: (patch: Partial<Pick<AuthUser, "display_name">>) => void;
+  updateUserProfile: (
+    expectedUserId: string,
+    patch: Partial<Pick<AuthUser, "display_name">>,
+  ) => void;
   /**
    * Best-effort: re-fetch /auth/me and replace context.user. Used as a
    * calibration after updateUserProfile. Silently no-ops on failure
@@ -405,8 +419,15 @@ Edit `frontend/src/lib/auth-context.tsx`:
 `new_string`:
 ```tsx
   const updateUserProfile = useCallback(
-    (patch: Partial<Pick<AuthUser, "display_name">>) => {
-      setUser((prev) => (prev ? { ...prev, ...patch } : prev));
+    (expectedUserId: string, patch: Partial<Pick<AuthUser, "display_name">>) => {
+      // Drop the patch if user has logged out (prev null) or switched to a
+      // different account (prev.user_id !== expectedUserId). This catches the
+      // race where a slow PATCH /auth/me returns long after the user has
+      // moved on — without this guard, the late patch would land on the new
+      // account and corrupt its displayed name.
+      setUser((prev) =>
+        prev && prev.user_id === expectedUserId ? { ...prev, ...patch } : prev,
+      );
     },
     [],
   );
@@ -458,8 +479,8 @@ Edit `frontend/src/lib/auth-context.tsx`:
 }
 ```
 
-**说明(v5 修订):**
-- `updateUserProfile`:纯本地,瞬时完成。`setUser((prev) => prev ? {...prev, ...patch} : prev)` — 如果 user 已退出登录(null)则不动
+**说明(v6 修订):**
+- `updateUserProfile(expectedUserId, patch)`:纯本地,瞬时完成。**带 expectedUserId guard**(回应 v6 P1-1 — PATCH /auth/me 慢返回 + 切号竞态):`setUser((prev) => prev && prev.user_id === expectedUserId ? {...prev, ...patch} : prev)` — 如果用户已 logout(prev null)或已切换到其它账户(prev.user_id 不一致),patch 直接丢弃,不污染新账户
 - `refreshMe` **三层 guard**(回应 v5 P1-1 — `await res.json()` 也是异步 await 点,中间可能切号):
   - ① 快速短路:headers 拿到后立即 check `authEpochRef.current !== startedAtEpoch` → return,跳过 json parse
   - ② updater 内 epoch check:在 `setUser((prev) => ...)` 函数体内**再次** check epoch — 这是关键,因为 `await res.json()` resolve 那一刻到 updater 实际 commit 的窗口可以横跨完整的 logout + login
@@ -528,11 +549,38 @@ window.fetch = _origFetch;
 console.log("[race-patch] removed");
 ```
 
+**测试 3 — PATCH /auth/me 慢返回 + 切号期间(v6 P1-1 — updateUserProfile expectedUserId guard 验证):**
+
+这一项验证的是 `updateUserProfile` 本身的 guard,不是 refreshMe。重新 patch fetch 让 **PATCH /auth/me** 延迟:
+
+```js
+const _origFetch2 = window.fetch;
+window.fetch = async (...args) => {
+  const url = typeof args[0] === "string" ? args[0] : args[0]?.url ?? "";
+  const init = args[1] ?? {};
+  if (url.includes("/auth/me") && init.method?.toUpperCase() === "PATCH") {
+    // Delay PATCH /auth/me response by 6 seconds (covers the
+    // updateUserProfile race window).
+    await new Promise((r) => setTimeout(r, 6000));
+  }
+  return _origFetch2(...args);
+};
+console.log("[patch-race] PATCH /auth/me delayed 6s; ready");
+```
+
+1. user A 登录 → 「个人设置」/ AccountDialog → 改 display_name 为 `A-NEW` → 点保存
+2. 按钮显示 saving;**3 秒内** 用 Sidebar 退出登录 → 用 user B 登录 → 落到工作台首页
+3. 等 PATCH 6 秒延迟结束,A 的 `updateMe()` resolve → handleSubmit 跑步骤 2 `updateUserProfile(result.user_id, {display_name: "A-NEW"})`
+4. **预期:** B 的 sidebar 用户名**仍是 B 自己的 display_name**,不是 `A-NEW`。React DevTools 看 AuthContext.user.user_id === B.user_id,display_name 未被覆盖
+5. **失败信号:** B 的顶栏显示 `A-NEW`,或 React DevTools 看 user.display_name 变成 `A-NEW` → expectedUserId guard 没生效
+
+**还原:** `window.fetch = _origFetch2;`
+
 **追加 sanity 测试(无需 patch):**
 
-3. **正常路径:** user A 登录 → 改 display_name → 保存 → 顶栏立即同步(由 `updateUserProfile` 保证,不依赖 refreshMe)→ 1-2s 后 refreshMe 也成功(网络快时,看不出区别,但 React DevTools 能确认 setUser 跑了)
+4. **正常路径:** user A 登录 → 改 display_name → 保存 → 顶栏立即同步(由 `updateUserProfile` 保证,不依赖 refreshMe)→ 1-2s 后 refreshMe 也成功(网络快时,看不出区别,但 React DevTools 能确认 setUser 跑了)
 
-如果 Task 2 PR 时间紧,允许先 commit Task 2,但 **Task 4 PR 描述必须显式声明本测试通过**。
+如果 Task 2 PR 时间紧,允许先 commit Task 2,但 **Task 4 PR 描述必须显式声明本测试 1+2+3 全部通过**。
 
 - [ ] **Step 2.7: Commit**
 
@@ -790,8 +838,11 @@ interface ProfileFormSectionProps {
   /** Read-only context shown in the form. */
   username: string;
   role: string;
-  /** Called after a successful save. Parent uses this to refresh its own snapshot. */
+  /** Called after a successful save. Parent uses this to refresh its own snapshot.
+   *  `user_id` is forwarded so parent code can also guard against stale writes
+   *  if it ever caches user-keyed state. */
   onSuccess?: (result: {
+    user_id: string;
     display_name: string | null;
     email: string | null;
   }) => void;
@@ -836,13 +887,17 @@ export function ProfileFormSection({
       });
       toast.success("个人信息已更新");
       // 1) Synchronously patch the global AuthContext with the server's
-      //    response. This is what makes "顶栏立即同步刷新" a hard guarantee:
+      //    response. We pass result.user_id so updateUserProfile can drop
+      //    the patch if the user logged out / switched accounts while the
+      //    PATCH was in flight — see auth-context.tsx expectedUserId guard.
+      //    This is what makes "顶栏立即同步刷新" a hard guarantee:
       //    setUser is sync, no network round-trip, so the header/sidebar
       //    username updates the moment this line runs.
-      updateUserProfile({ display_name: result.display_name });
+      updateUserProfile(result.user_id, { display_name: result.display_name });
       // 2) Notify parent immediately so its local snapshot reflects the new
       //    values (email lives outside AuthUser; parent owns the snapshot).
       onSuccess?.({
+        user_id: result.user_id,
         display_name: result.display_name,
         email: result.email,
       });
@@ -2007,7 +2062,7 @@ gh pr create --title "feat(account): self-service password change for chat_first
 ## Summary
 - Adds account dialog (profile + security tabs) to ChatShellHeader so chat_first users can change their own password and edit display_name/email without leaving /chat
 - Extracts shared `<ProfileFormSection />` and `<PasswordFormSection />` so /settings page and AccountDialog share one source of truth
-- Adds `AuthContext.updateUserProfile(patch)` (synchronous local patch — provides the "instant sync") and `AuthContext.refreshMe()` (best-effort background calibration with an `authEpochRef` guard so a stale /auth/me response cannot resurrect a logged-out user or overwrite a switched account). After `updateMe()` succeeds, ProfileFormSection calls `updateUserProfile({ display_name })` immediately and `void refreshMe()` fire-and-forget. Header/sidebar username updates the moment the PATCH returns, regardless of network speed. Also fixes the pre-existing /settings issue where display_name updates didn't reflect in the sidebar.
+- Adds `AuthContext.updateUserProfile(expectedUserId, patch)` (synchronous local patch with an expectedUserId guard — provides the "instant sync" while also dropping the patch if the user logged out or switched accounts during a slow PATCH /auth/me) and `AuthContext.refreshMe()` (best-effort background calibration with a three-layer guard: `authEpochRef` snapshot + epoch re-check inside setUser updater + `prev.user_id === data.user_id` check inside updater — so a stale GET /auth/me response cannot resurrect a logged-out user or overwrite a switched account, even if `res.json()` resolves long after identity rotation). After `updateMe()` succeeds, ProfileFormSection calls `updateUserProfile(result.user_id, { display_name: result.display_name })` immediately and `void refreshMe()` fire-and-forget. Header/sidebar username updates the moment the PATCH returns, regardless of network speed. Also fixes the pre-existing /settings issue where display_name updates didn't reflect in the sidebar.
 - Backend: zero changes (APIs already access_profile-agnostic); adds 4 integration tests locking the contract
 
 ## Test plan
@@ -2033,15 +2088,15 @@ gh pr create --title "feat(account): self-service password change for chat_first
 - Project has Playwright (`npm run test:e2e`). Skipped for this PR (scope is small, manual QA covers the paths). A follow-up smoke test for `/settings` regression is welcome but not in scope.
 
 ## Spec / Plan
-- Spec: tasks/chat-first-account-menu-password-change-2026-05-24.md (v2.4)
-- Plan: tasks/chat-first-account-menu-password-change-plan-2026-05-24.md (v2.4)
+- Spec: tasks/chat-first-account-menu-password-change-2026-05-24.md (v2.5)
+- Plan: tasks/chat-first-account-menu-password-change-plan-2026-05-24.md (v2.5)
 EOF
 )"
 ```
 
 ---
 
-## Self-Review (v2.4)
+## Self-Review (v2.5)
 
 ### 1. Spec coverage(对应 v2 Spec 与 v2 Plan 任务编号)
 | Spec 节 | 对应 Task | OK |
@@ -2129,8 +2184,16 @@ EOF
 | v5 P2-1 refreshMe 旧口径残留(AccountDialog 说明 / standard QA / chat_first QA / PR 摘要 / Spec standard 验收) | 全部统一为「`updateUserProfile` 本地 patch 保证立即同步,`refreshMe` 是后台 best-effort 校准」,不再说「refreshMe 已生效 / 顺带修」 | Plan AccountDialog 说明 + Step 7.6 + Step 8.2 + PR 摘要 + Spec §10 standard 验收 |
 | v5 P2-2 Spec 架构图 + 数据流残留旧 Dialog 打开表达 | `setAccountDialogOpen(true)` / `onClick` → `onSelect → setTimeout(() => setAccountDialogOpen(true), 0)`,与 §5.2.D + Plan Step 6.3 一致 | Spec §4 架构图 + §6.1 数据流 |
 
+**v6 review(P1-1 + P2-1 + P2-2):**
+
+| review 编号 | 解决方式 | 落地位置 |
+|---|---|---|
+| **v6 P1-1 updateUserProfile 缺 user_id guard,updateMe 慢返回 + 切号期间会把 A 的 patch 写到 B context** | 接口改为 `updateUserProfile(expectedUserId, patch)`;实现 `setUser((prev) => prev && prev.user_id === expectedUserId ? {...prev, ...patch} : prev)`;ProfileFormSection.handleSubmit 用 `updateMe()` 返回的 `result.user_id` 调用。onSuccess result 类型补 `user_id`。Step 2.6 新增**测试 3**:patch PATCH /auth/me 延迟 6 秒,验证 expectedUserId guard 拦住 stale write | Plan Task 2 Step 2.1/2.4 + Task 4 Step 4.1 + Step 2.6 测试 3 + Spec §5.2.F + §5.1.B |
+| v6 P2-1 Spec §5.2.F 仍写无 guard 的 setUser | §5.2.F 同步写完整 guard 代码 + inline 注释,实施者只看 Spec 也能写对 | Spec §5.2.F |
+| v6 P2-2 PR body refresh guard 描述不够精确(只说 epoch) | PR body Summary 改为「`authEpochRef` + epoch 再次检查 + `prev.user_id === data.user_id` updater 内 check」+ 显式提 `updateUserProfile(result.user_id, ...)` 的 expectedUserId guard | Plan PR body Summary |
+
 ---
 
 ## Execution Handoff
 
-Plan v2.4 已完成,保存到 `tasks/chat-first-account-menu-password-change-plan-2026-05-24.md`。
+Plan v2.5 已完成,保存到 `tasks/chat-first-account-menu-password-change-plan-2026-05-24.md`。

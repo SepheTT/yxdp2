@@ -2,7 +2,7 @@
 
 **日期:** 2026-05-24
 **作者:** Ryan
-**状态:** Design v2.4 — 五轮 review 后修订,待 re-review
+**状态:** Design v2.5 — 六轮 review 后修订,待 re-review
 
 **修订摘要(v2 vs v1):**
 - §5.1.B ProfileFormSection 契约:从「Props 无 / useAuth + refreshMe」改为「controlled props + AccountDialog 负责 getMe」,与 Plan 实际实现对齐(回应 v1 P1-2)
@@ -30,6 +30,13 @@
 - Plan Step 2.6:手测脚本换成 monkey-patch `Response.prototype.json` 让 /auth/me json() 延迟 6 秒,确定性触发竞态窗口(覆盖 logout + 切号两种场景)
 - Plan AccountDialog 说明 / standard QA / chat_first QA / PR 摘要 / Spec standard 验收:残留的「refreshMe 已生效」/「refreshMe 顺带修」等旧口径全部改为「`updateUserProfile` 本地 patch 保证立即同步」(v5 P2-1)
 - Spec §4 架构图 + §6.1 数据流:旧的 `setAccountDialogOpen(true)` / `onClick` 表达更新为 `onSelect → setTimeout(() => setAccountDialogOpen(true), 0)`,与 §5.2.D 详细设计一致(v5 P2-2)
+
+**v2.5 修订(回应 v6 review):**
+- **§5.2.F + Plan Task 2 Step 2.1/2.4 + Plan Task 4 Step 4.1:`updateUserProfile` 加 expectedUserId guard**。签名改为 `updateUserProfile(expectedUserId, patch)`;实现 `setUser((prev) => prev && prev.user_id === expectedUserId ? {...prev, ...patch} : prev)`;ProfileFormSection 用 `updateMe()` 返回的 `result.user_id` 调用。防 PATCH /auth/me 慢返回 + 切号期间,A 的 patch 写到 B 用户 context(回应 v6 P1-1)
+- §5.2.F 详细改动清单:把 refreshMe 与 updateUserProfile 的完整 guard 代码与 inline 注释写在 Spec 里(不只是 Plan 里),实施者只看 Spec 也能写对实现(回应 v6 P2-1)
+- Plan PR body Summary:把 refresh guard 描述精确到「`authEpochRef` snapshot + epoch 再次检查 + `prev.user_id === data.user_id` updater 内 user_id 检查」,而不只是「authEpochRef guard」;同步显式提 `updateUserProfile(result.user_id, ...)` 的 expectedUserId guard(回应 v6 P2-2)
+- Plan Step 2.6:新增 **测试 3**(PATCH /auth/me 慢返回 + 切号 → `updateUserProfile` expectedUserId guard 应丢弃 patch),覆盖 v6 P1-1 的核心窗口
+- ProfileFormSection.onSuccess result 类型补 `user_id` 字段
 
 ---
 
@@ -94,7 +101,7 @@ AccountDialog (新组件,自己负责 getMe + loadError 态)
       ├─ 个人信息: <ProfileFormSection initial={...} onSuccess={syncProfile} />
       │           → updateMe() success →
       │             ① toast
-      │             ② updateUserProfile({display_name})  ◄ 本地同步 patch,顶栏立即生效
+      │             ② updateUserProfile(result.user_id, {display_name})  ◄ 本地同步 patch + expectedUserId guard,顶栏立即生效
       │             ③ onSuccess(result) ◄ 父级 snapshot 同步
       │             ④ void refreshMe()  ◄ 后台校准(best-effort,不 await)
       └─ 安全:     <PasswordFormSection showAlert={false} />
@@ -104,7 +111,7 @@ ProfileFormSection / PasswordFormSection (新共享子组件,controlled)
   ↑ 同时被 /settings 页面(showAlert=true)与 AccountDialog(showAlert=false)复用
 
 AuthContext (扩展,两个新方法)
-  ├─ [新] updateUserProfile(patch): void   ◄ 同步,本地 setUser({...prev, ...patch})
+  ├─ [新] updateUserProfile(expectedUserId, patch): void   ◄ 同步,setUser((prev) => prev?.user_id===expectedUserId ? {...prev,...patch} : prev)
   └─ [新] refreshMe(): Promise<void>       ◄ 异步 best-effort 重拉 /auth/me
 ```
 
@@ -153,7 +160,7 @@ AuthContext (扩展,两个新方法)
   - 提交:`api.updateMe({ display_name: dn || undefined, email: em || undefined })`(沿用现有 `|| undefined` 模式 → 不支持清空,与 pre-existing 行为一致)
   - 成功后顺序(v2.2 修订,4 步):
     1. `toast.success("个人信息已更新")`
-    2. **同步本地 patch AuthContext** — `updateUserProfile({ display_name: result.display_name })`(用 PATCH 的 response,瞬时完成,顶栏/sidebar 立即生效;email 不进 AuthUser,只用于 onSuccess 反写父级)
+    2. **同步本地 patch AuthContext** — `updateUserProfile(result.user_id, { display_name: result.display_name })`(用 PATCH 的 response,瞬时完成,顶栏/sidebar 立即生效;email 不进 AuthUser,只用于 onSuccess 反写父级)。`result.user_id` 是同源 guard:如果用户在 PATCH 飞行期间 logout/切号,这个 patch 不会写到新账户上(回应 v6 P1-1)
     3. **立即** `onSuccess?.(result)` 让父级同步本地 snapshot(同步路径)
     4. **fire-and-forget** `void refreshMe()` 后台校准(异步路径,不 await — 若 /auth/me 卡顿不影响保存完成态,也不影响顶栏 — 顶栏已被步骤 2 同步更新)
   - **关键约束:**
@@ -204,25 +211,56 @@ AuthContext (扩展,两个新方法)
   4. 侧边「账户概览」卡从「跟随输入实时变化」改为「显示已保存的 profile 值」(原 `settings/page.tsx:389,409` 的 `displayName || profile?.display_name || ...` 简化为 `profile?.display_name`;输入中不预览,保存后通过 `setProfile` 同步显示)
 - **保留不变的:** PageSectionCard 外壳、底部 3 张静态信息卡(部门 / 创建时间 / 当前展示身份)、"账户概览"卡其它字段(role、email 显示、部门、创建时间)、底部两个 Alert(使用建议 / 账户功能)、Header 与 Main 布局、Skeleton 加载占位。
 
-#### F. `AuthContext` 扩展 — 新增 `updateUserProfile(patch)` 与 `refreshMe()`
+#### F. `AuthContext` 扩展 — 新增 `updateUserProfile(expectedUserId, patch)` 与 `refreshMe()`(均带身份 guard)
 
 - **文件:** `frontend/src/lib/auth-context.tsx`
 - **改动:**
+  - 加 `authEpochRef = useRef(0)`;`login` 和 `logout` 都执行 `authEpochRef.current += 1`(身份递增计数,防 stale 请求穿越身份切换)
   - `AuthContextType` 接口加两个方法:
     ```ts
-    /** Synchronously patch the current user with locally-known fields. */
-    updateUserProfile: (patch: Partial<Pick<AuthUser, "display_name">>) => void;
+    /** Synchronously patch the current user with locally-known fields. Caller
+     *  MUST pass expectedUserId (from PATCH /auth/me response). Patch is
+     *  dropped if user has logged out or switched accounts. */
+    updateUserProfile: (
+      expectedUserId: string,
+      patch: Partial<Pick<AuthUser, "display_name">>,
+    ) => void;
     /** Best-effort: re-fetch /auth/me and update context. Swallows errors. */
     refreshMe: () => Promise<void>;
     ```
-  - `AuthProvider` 内部用 `useCallback` 实现两者:
-    - `updateUserProfile(patch)`:`setUser(prev => prev ? { ...prev, ...patch } : prev)` — 纯本地,同步,瞬时完成,无网络
-    - `refreshMe()`:重拉 `GET /auth/me`,成功则 `setUser(normalizeAuthUser(data))`,失败则保留现有 user 不动(不引入额外登出风险)
+  - `AuthProvider` 内部用 `useCallback` 实现两者,**两者都必须带身份 guard**:
+    - `updateUserProfile(expectedUserId, patch)`:
+      ```ts
+      setUser((prev) =>
+        prev && prev.user_id === expectedUserId
+          ? { ...prev, ...patch }
+          : prev,
+      );
+      ```
+      纯本地,瞬时完成。**guard**:prev null(已 logout)或 user_id 不一致(已切号)→ drop patch。回应 v6 P1-1。
+    - `refreshMe()`:重拉 `GET /auth/me`。**三层 guard**:
+      ```ts
+      const startedAtEpoch = authEpochRef.current;
+      const res = await fetch(...);
+      if (!res.ok) return;
+      if (authEpochRef.current !== startedAtEpoch) return; // ① fast-path bail
+      const json = await res.json();
+      const data = json?.data ?? json;
+      if (!data?.user_id || !data?.username || !data?.role) return;
+      setUser((prev) => {
+        if (authEpochRef.current !== startedAtEpoch) return prev; // ② updater 内 epoch check
+        if (!prev) return prev;                                    // ③ updater 内 null check
+        if (prev.user_id !== data.user_id) return prev;            // ④ updater 内 user_id check(切号护栏)
+        return normalizeAuthUser(data);
+      });
+      ```
+      失败则保留现有 user 不动(不引入额外登出风险)。回应 v4 P1-1 + v5 P1-1。
   - `AuthContext.Provider value` 加 `updateUserProfile` 与 `refreshMe`
 - **目的:**
-  - `updateUserProfile`:让 ProfileFormSection 在 updateMe 成功后,用 server response 立即本地 patch user.display_name,顶栏/sidebar **同步** 看到新名(零网络往返 = 真正的「立即同步」)
-  - `refreshMe`:后台校准(用户其它字段在别处可能也变了,或本地 patch 漏了字段),fire-and-forget
+  - `updateUserProfile`:让 ProfileFormSection 在 updateMe 成功后,用 server response 立即本地 patch user.display_name,顶栏/sidebar **同步** 看到新名(零网络往返 = 真正的「立即同步」)。`expectedUserId` guard 防 PATCH /auth/me 慢返回 + 切号期间,A 的 patch 写到 B 用户 context 上
+  - `refreshMe`:后台校准(用户其它字段在别处可能也变了,或本地 patch 漏了字段),fire-and-forget;guard 防 GET /auth/me 慢返回 + 切号/logout 期间复活旧用户
 - **AuthUser 类型不动:** 仍是 `{user_id, username, display_name, role, access_profile}`,无 email 字段。`updateUserProfile` 的 patch 类型限制为 `Pick<AuthUser, "display_name">`(本次只需 patch display_name;PATCH /auth/me response 也只提供 display_name 给前端用于 patch — email 留给各使用方的 local profile snapshot)。
+- **同源验证:** `updateUserProfile` 接收的 `expectedUserId` 必须来自该次 `updateMe()` 调用返回的 `result.user_id`(不是 `useAuth().user.user_id`),保证它代表「这次请求是针对哪个用户发出的」,而不是「触发更新时谁是当前用户」。
 
 ### 5.3 后端
 
