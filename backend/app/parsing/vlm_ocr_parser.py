@@ -1,9 +1,10 @@
-"""Selective VLM OCR parser.
+"""VLM OCR parser.
 
-The public parser first reads every PDF page with PyMuPDF blocks mode and only
-sends pages with weak text layers to the GLM-OCR layout_parsing endpoint.  The
-batch helper below keeps the old layout_parsing request/response contract, but
-it is no longer exposed as a whole-document strategy.
+The default public parser first reads every PDF page with PyMuPDF blocks mode
+and only sends pages with weak text layers to the GLM-OCR layout_parsing
+endpoint.  Callers that need source accuracy over speed can set
+``force_all_pages=True`` so every page is sent through GLM-OCR and partial OCR
+failure fails closed instead of silently falling back to the text layer.
 """
 from __future__ import annotations
 
@@ -34,8 +35,9 @@ def parse_pdf_with_vlm(
     *,
     on_page_limit: str = "fail",
     trace_context: dict | None = None,
+    force_all_pages: bool = False,
 ) -> ParseResult:
-    """Parse a PDF with text-layer extraction plus selective GLM-OCR fallback."""
+    """Parse a PDF with selective or forced GLM-OCR."""
     import fitz
 
     try:
@@ -53,7 +55,7 @@ def parse_pdf_with_vlm(
         for idx in range(total_pages):
             raw = _extract_page_text(doc[idx])
             stripped = raw.strip().replace("\n", "").replace(" ", "")
-            if len(stripped) >= PAGE_TEXT_THRESHOLD:
+            if not force_all_pages and len(stripped) >= PAGE_TEXT_THRESHOLD:
                 page_results.append({"page_no": idx + 1, "text": raw.strip(), "source": "pymupdf"})
             else:
                 page_results.append({"page_no": idx + 1, "text": "", "source": "pending_ocr"})
@@ -65,7 +67,7 @@ def parse_pdf_with_vlm(
             "vlm_ocr_parser %s: %d pages total, %d text, %d need OCR",
             path.name,
             total_pages,
-            total_pages - len(ocr_needed),
+            0 if force_all_pages else total_pages - len(ocr_needed),
             len(ocr_needed),
         )
 
@@ -75,6 +77,13 @@ def parse_pdf_with_vlm(
             s = get_settings()
             if not (s.vlm_ocr_enabled and s.vlm_ocr_internal_token):
                 logger.info("vlm_ocr_parser: VLM OCR not configured, skipping %d pages", len(ocr_needed))
+                if force_all_pages:
+                    _warn("force_ocr_not_configured", path, "VLM OCR is required but not configured")
+                    return _failed_result(
+                        total_pages=total_pages,
+                        parse_failed_pages=len(ocr_needed),
+                        parse_sources=["force_vlm_ocr"],
+                    )
                 ocr_fail = len(ocr_needed)
                 for idx, _ in ocr_needed:
                     page_results[idx]["source"] = "ocr_failed"
@@ -83,7 +92,10 @@ def parse_pdf_with_vlm(
                 if len(ocr_needed) > s.vlm_ocr_max_pages:
                     if on_page_limit == "fail":
                         _warn("page_limit_exceeded", path, f"{len(ocr_needed)} OCR pages > limit {s.vlm_ocr_max_pages}")
-                        return _failed_result(total_pages=total_pages)
+                        return _failed_result(
+                            total_pages=total_pages,
+                            parse_sources=["force_vlm_ocr"] if force_all_pages else None,
+                        )
                     pages_for_ocr = ocr_needed[: s.vlm_ocr_max_pages]
                     skipped = ocr_needed[s.vlm_ocr_max_pages :]
                     skipped_pages = len(skipped)
@@ -114,10 +126,25 @@ def parse_pdf_with_vlm(
                             page_results[idx]["source"] = "ocr_failed"
                             ocr_fail += 1
 
+        if force_all_pages and (ocr_fail > 0 or skipped_pages > 0):
+            _warn(
+                "force_ocr_incomplete",
+                path,
+                f"{ocr_fail} OCR pages failed, {skipped_pages} pages skipped",
+            )
+            return _failed_result(
+                total_pages=total_pages,
+                parse_failed_pages=ocr_fail,
+                skipped_pages=skipped_pages,
+                parse_sources=["force_vlm_ocr"],
+            )
+
         full_text = "\n\n".join(page["text"] for page in page_results if page["text"])
         sources = ["pymupdf"]
         if ocr_ok:
             sources.append("vlm_ocr")
+        if force_all_pages:
+            sources = ["force_vlm_ocr"]
         return ParseResult(
             text=full_text,
             pages=page_results,
@@ -439,16 +466,22 @@ def _build_batch_result(
     )
 
 
-def _failed_result(*, total_pages: int = 0) -> ParseResult:
+def _failed_result(
+    *,
+    total_pages: int = 0,
+    parse_failed_pages: int = 0,
+    skipped_pages: int = 0,
+    parse_sources: list[str] | None = None,
+) -> ParseResult:
     return ParseResult(
         text="",
         pages=[],
         total_pages=total_pages,
         ocr_pages=0,
         parse_status="failed",
-        parse_failed_pages=0,
-        skipped_pages=0,
-        parse_sources=["vlm_ocr"],
+        parse_failed_pages=parse_failed_pages,
+        skipped_pages=skipped_pages,
+        parse_sources=parse_sources or ["vlm_ocr"],
     )
 
 

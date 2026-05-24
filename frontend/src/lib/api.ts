@@ -1296,7 +1296,7 @@ export type KbDocument = {
   }>;
   created_at: string;
   // KB PDF engine upgrade
-  parse_strategy?: "fast" | "vlm_ocr" | null;
+  parse_strategy?: "fast" | "vlm_ocr" | "force_vlm_ocr" | null;
   last_parse_error_text?: string | null;
   last_index_error_text?: string | null;
 };
@@ -3832,6 +3832,7 @@ export type PdfParseEngineInfo = {
   default_engine: string;
   available_engines: string[];
   vlm_ocr_enabled: boolean;
+  vlm_ocr_internal_token_configured?: boolean;
 };
 
 export async function getPdfParseEngine(): Promise<PdfParseEngineInfo> {

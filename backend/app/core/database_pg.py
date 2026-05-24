@@ -2278,6 +2278,31 @@ def get_engine() -> Engine:
     )
 
 
+def _seed_default_pdf_parse_strategy_setting(conn, *, default_strategy: str) -> None:
+    """Seed or upgrade only system-owned default PDF parser settings."""
+    conn.execute(text(
+        "INSERT INTO system_settings (setting_key, setting_value_json, updated_at) "
+        "VALUES ('kb_default_pdf_parse_strategy', :val, NOW()::text) "
+        "ON CONFLICT (setting_key) DO NOTHING"
+    ), {"val": json.dumps(default_strategy)})
+    conn.execute(text("""
+        UPDATE system_settings
+        SET setting_value_json = :val,
+            updated_at = NOW()::text
+        WHERE setting_key = 'kb_default_pdf_parse_strategy'
+          AND setting_value_json IN ('"legacy"', '"adaptive"', '"opendataloader"', 'legacy', 'adaptive', 'opendataloader')
+          AND updated_by IS NULL
+    """), {"val": json.dumps("vlm_ocr")})
+    conn.execute(text("""
+        UPDATE system_settings
+        SET setting_value_json = :val,
+            updated_at = NOW()::text
+        WHERE setting_key = 'kb_default_pdf_parse_strategy'
+          AND setting_value_json IN ('"vlm_ocr"', 'vlm_ocr')
+          AND updated_by IS NULL
+    """), {"val": json.dumps("force_vlm_ocr")})
+
+
 def init_pg_tables() -> None:
     """Create all tables in the database if they don't exist."""
     engine = get_engine()
@@ -3757,7 +3782,7 @@ def init_pg_tables() -> None:
 
         # Backfill parse_strategy for PDF documents in new installs.
         conn.execute(text("""
-            UPDATE kb_documents AS d SET parse_strategy = 'vlm_ocr'
+            UPDATE kb_documents AS d SET parse_strategy = 'force_vlm_ocr'
             FROM files AS f
             WHERE d.parse_strategy IS NULL
               AND d.source_file_id = f.file_id
@@ -3786,22 +3811,11 @@ def init_pg_tables() -> None:
         _migrate_kb_parse_status(conn)
 
         # system_settings: seed default PDF parse engine from env config.
-        # Respects PDF_PARSE_ENGINE_DEFAULT if set; otherwise defaults to 'vlm_ocr'.
-        import json as _json
+        # Respects PDF_PARSE_ENGINE_DEFAULT if set; otherwise defaults to
+        # force_vlm_ocr so new case-review PDFs are parsed by Zhipu OCR on every page.
         from app.core.config import get_settings as _get_settings
-        _seed_engine = _get_settings().pdf_parse_engine_default or "vlm_ocr"
-        conn.execute(text(
-            "INSERT INTO system_settings (setting_key, setting_value_json, updated_at) "
-            "VALUES ('kb_default_pdf_parse_strategy', :val, NOW()::text) "
-            "ON CONFLICT (setting_key) DO NOTHING"
-        ), {"val": _json.dumps(_seed_engine)})
-        conn.execute(text("""
-            UPDATE system_settings
-            SET setting_value_json = :val,
-                updated_at = NOW()::text
-            WHERE setting_key = 'kb_default_pdf_parse_strategy'
-              AND setting_value_json IN ('"legacy"', '"adaptive"', '"opendataloader"', 'legacy', 'adaptive', 'opendataloader')
-        """), {"val": _json.dumps("vlm_ocr")})
+        _seed_engine = _get_settings().pdf_parse_engine_default or "force_vlm_ocr"
+        _seed_default_pdf_parse_strategy_setting(conn, default_strategy=_seed_engine)
 
         # system_settings: seed sandbox desired packages.
         from app.services.sandbox_package_metadata import (
@@ -3816,7 +3830,7 @@ def init_pg_tables() -> None:
             "INSERT INTO system_settings (setting_key, setting_value_json, updated_at) "
             "VALUES ('sandbox_desired_packages', :val, NOW()::text) "
             "ON CONFLICT (setting_key) DO NOTHING"
-        ), {"val": _json.dumps(_desired)})
+        ), {"val": json.dumps(_desired)})
         _sandbox_desired_updates = _ensure_sandbox_desired_packages_include_defaults(conn)
         if _sandbox_desired_updates:
             logger.info("Updated sandbox_desired_packages with current default runtime packages")
@@ -3827,7 +3841,7 @@ def init_pg_tables() -> None:
             "INSERT INTO system_settings (setting_key, setting_value_json, updated_at, updated_by) "
             "VALUES ('capability_family_registry', :val, NOW()::text, 'system') "
             "ON CONFLICT (setting_key) DO NOTHING"
-        ), {"val": _json.dumps({
+        ), {"val": json.dumps({
             "version": "1.0",
             "values": [
                 "utility",
@@ -3846,7 +3860,7 @@ def init_pg_tables() -> None:
             "INSERT INTO system_settings (setting_key, setting_value_json, updated_at, updated_by) "
             "VALUES ('launch_contract_schema_version', :val, NOW()::text, 'system') "
             "ON CONFLICT (setting_key) DO NOTHING"
-        ), {"val": _json.dumps({"version": "1.0"})})
+        ), {"val": json.dumps({"version": "1.0"})})
 
         # ── Phase 1: Unified permission — departments + review approval ──
         # users: is_department_head

@@ -15,7 +15,7 @@ from app.graph.state import GraphState
 from app.skills_runtime.validator import validate_compiled_skill
 
 
-def _build_sandbox_state(*, test_file: dict, review_type: str, skill_meta: dict, compiled_dsl: dict, run_mode: str, parse_strategy: str = "vlm_ocr") -> GraphState:
+def _build_sandbox_state(*, test_file: dict, review_type: str, skill_meta: dict, compiled_dsl: dict, run_mode: str, parse_strategy: str = "force_vlm_ocr") -> GraphState:
     from app.core.config import get_settings
 
     settings = get_settings()

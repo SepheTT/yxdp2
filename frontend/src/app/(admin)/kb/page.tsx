@@ -60,7 +60,8 @@ import { Input } from "@/components/ui/input";
 
 const STRATEGY_LABELS: Record<string, string> = {
   fast: "Fast",
-  vlm_ocr: "GLM-OCR",
+  vlm_ocr: "GLM-OCR（选择性）",
+  force_vlm_ocr: "智谱 OCR（强制全页）",
 };
 
 function MetricCard({
@@ -163,7 +164,11 @@ export default function KbPage(): JSX.Element {
   }
 
   async function handleEngineChange(engine: string): Promise<void> {
-    if (engine === "vlm_ocr") {
+    if (engine === "force_vlm_ocr") {
+      if (!confirm("切换到智谱 OCR（强制全页）\n\n系统会把 PDF 每一页都发送至智谱 OCR，不再因为文本层存在而跳过 OCR；若 OCR 未配置或部分页面失败，将失败闭环而不是退回文本层。\n\n此设置同时影响知识库新文档和新建的病例分析任务。\n\n确认切换？")) {
+        return;
+      }
+    } else if (engine === "vlm_ocr") {
       if (!confirm("切换到 GLM-OCR（在线模式）\n\n系统会先读取 PDF 文本层，仅将低文本页发送至智谱 OCR API，支持最多 100 个 OCR 页。\n\n此设置同时影响知识库新文档和新建的分析任务。\n\n确认切换？")) {
         return;
       }
@@ -463,7 +468,14 @@ export default function KbPage(): JSX.Element {
                       <SelectContent>
                         <SelectItem value="fast">Fast（文本层，无 OCR）</SelectItem>
                         <SelectItem value="vlm_ocr" disabled={!engineInfo.vlm_ocr_enabled}>
-                          GLM-OCR（在线）{!engineInfo.vlm_ocr_enabled ? " — 未配置" : ""}
+                          GLM-OCR（选择性在线）{!engineInfo.vlm_ocr_enabled ? " — 未配置" : ""}
+                        </SelectItem>
+                        <SelectItem
+                          value="force_vlm_ocr"
+                          disabled={!engineInfo.vlm_ocr_enabled || engineInfo.vlm_ocr_internal_token_configured === false}
+                        >
+                          智谱 OCR（强制全页）
+                          {!engineInfo.vlm_ocr_enabled || engineInfo.vlm_ocr_internal_token_configured === false ? " — 未配置" : ""}
                         </SelectItem>
                       </SelectContent>
                     </Select>
@@ -474,7 +486,7 @@ export default function KbPage(): JSX.Element {
                       切换说明
                     </div>
                     <p className="mt-2">
-                      Fast 只读取 PDF 文本层，不识别扫描件；GLM-OCR 只将低文本页送线上 OCR。已有文档若要切换策略，仍需在文档表里手动触发重解析。
+                      Fast 只读取 PDF 文本层，不识别扫描件；GLM-OCR（选择性）只将低文本页送线上 OCR；智谱 OCR（强制全页）会把每一页都送 OCR，失败时不会退回文本层。已有文档若要切换策略，仍需在文档表里手动触发重解析。
                     </p>
                     {savingEngine ? (
                       <div className="mt-3 flex items-center gap-2 text-badge text-muted-foreground">

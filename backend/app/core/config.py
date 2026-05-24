@@ -200,7 +200,7 @@ class Settings:
     # KB PDF engine upgrade
     kb_pdf_engine_router_enabled: bool
     pdf_engine_router_enabled: bool | None  # New: overrides kb_pdf_engine_router_enabled when set
-    pdf_parse_engine_default: str  # "fast" | "vlm_ocr"
+    pdf_parse_engine_default: str  # "fast" | "vlm_ocr" | "force_vlm_ocr"
     vlm_ocr_enabled: bool
     vlm_ocr_api_base: str
     vlm_ocr_internal_token: str
@@ -248,7 +248,7 @@ _VALID_CHART_QC_CATALOG_SHADOW_EVAL = {"off", "shadow_run"}
 _VALID_CHART_QC_COMPILER = {"legacy", "new_shadow", "new_primary"}
 _VALID_CHART_QC_READ_SOURCE = {"hybrid_w1", "qc_tables"}
 _VALID_MODEL_REGISTRY_ENABLED = {"false", "shadow", "true"}
-_VALID_PDF_PARSE_ENGINE_DEFAULTS = {"fast", "vlm_ocr"}
+_VALID_PDF_PARSE_ENGINE_DEFAULTS = {"fast", "vlm_ocr", "force_vlm_ocr"}
 _REMOVED_PDF_PARSE_ENGINE_DEFAULTS = {"legacy", "opendataloader", "adaptive"}
 
 
@@ -331,7 +331,7 @@ def _validated_enum_env(env_name: str, default: str, valid_values: set[str]) -> 
 def _validated_pdf_parse_engine_default() -> str:
     raw = os.getenv("PDF_PARSE_ENGINE_DEFAULT")
     if raw is None or raw.strip() == "":
-        return "vlm_ocr"
+        return "force_vlm_ocr"
     value = raw.strip().lower()
     if value in _REMOVED_PDF_PARSE_ENGINE_DEFAULTS:
         logging.getLogger("app.core.config").warning(

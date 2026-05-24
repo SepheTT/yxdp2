@@ -25,7 +25,7 @@ class TestGlmOcrConfigDefaults(unittest.TestCase):
             k: v for k, v in os.environ.items()
             if not k.startswith("VLM_OCR_") and k != "PDF_PARSE_ENGINE_DEFAULT"
         }
-        with patch.dict(os.environ, clean_env, clear=True):
+        with patch("app.core.config._load_env_file"), patch.dict(os.environ, clean_env, clear=True):
             # Force re-creation (bypass lru_cache)
             from app.core.config import get_settings
             get_settings.cache_clear()
@@ -57,7 +57,7 @@ class TestGlmOcrConfigDefaults(unittest.TestCase):
             if not k.startswith("VLM_OCR_") and k != "PDF_PARSE_ENGINE_DEFAULT"
         }
         clean_env["LLM_API_KEY"] = "llm-key"
-        with patch.dict(os.environ, clean_env, clear=True):
+        with patch("app.core.config._load_env_file"), patch.dict(os.environ, clean_env, clear=True):
             from app.core.config import get_settings
             get_settings.cache_clear()
             try:
@@ -77,9 +77,9 @@ class TestGlmOcrConfigDefaults(unittest.TestCase):
         self.assertFalse(hasattr(s, "odl_force_ocr"))
         self.assertFalse(hasattr(s, "odl_ocr_lang"))
 
-    def test_pdf_parse_engine_default_is_vlm_ocr_after_legacy_backfill(self):
+    def test_pdf_parse_engine_default_is_force_vlm_ocr_for_clinical_accuracy(self):
         s = self._get_clean_settings()
-        self.assertEqual(s.pdf_parse_engine_default, "vlm_ocr")
+        self.assertEqual(s.pdf_parse_engine_default, "force_vlm_ocr")
 
     def test_removed_pdf_parse_engine_env_falls_back_to_fast(self):
         clean_env = {
@@ -87,7 +87,7 @@ class TestGlmOcrConfigDefaults(unittest.TestCase):
             if not k.startswith("VLM_OCR_") and k != "PDF_PARSE_ENGINE_DEFAULT"
         }
         clean_env["PDF_PARSE_ENGINE_DEFAULT"] = "legacy"
-        with patch.dict(os.environ, clean_env, clear=True):
+        with patch("app.core.config._load_env_file"), patch.dict(os.environ, clean_env, clear=True):
             from app.core.config import get_settings
             get_settings.cache_clear()
             try:
@@ -101,7 +101,7 @@ class TestGlmOcrConfigDefaults(unittest.TestCase):
             if not k.startswith("VLM_OCR_") and k != "PDF_PARSE_ENGINE_DEFAULT"
         }
         clean_env["PDF_PARSE_ENGINE_DEFAULT"] = "adaptive"
-        with patch.dict(os.environ, clean_env, clear=True):
+        with patch("app.core.config._load_env_file"), patch.dict(os.environ, clean_env, clear=True):
             from app.core.config import get_settings
             get_settings.cache_clear()
             try:
@@ -115,7 +115,7 @@ class TestGlmOcrConfigDefaults(unittest.TestCase):
             if not k.startswith("VLM_OCR_") and k != "PDF_PARSE_ENGINE_DEFAULT"
         }
         clean_env["PDF_PARSE_ENGINE_DEFAULT"] = "bad_engine"
-        with patch.dict(os.environ, clean_env, clear=True):
+        with patch("app.core.config._load_env_file"), patch.dict(os.environ, clean_env, clear=True):
             from app.core.config import get_settings
             get_settings.cache_clear()
             try:

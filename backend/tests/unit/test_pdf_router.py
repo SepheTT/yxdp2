@@ -4,6 +4,7 @@ from __future__ import annotations
 import unittest
 import os
 import sys
+from tempfile import TemporaryDirectory
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -69,6 +70,7 @@ class TestPdfRouter(unittest.TestCase):
             Path("/tmp/test.pdf"),
             vlm_page_limit_mode="fail",
             trace_context=None,
+            force_all_pages=False,
         )
         self.assertEqual(result.parse_sources, ["vlm_ocr"])
 
@@ -84,7 +86,47 @@ class TestPdfRouter(unittest.TestCase):
             Path("/tmp/test.pdf"),
             vlm_page_limit_mode="truncate",
             trace_context=None,
+            force_all_pages=False,
         )
+
+    @patch("app.parsing.pdf_router._is_router_enabled", return_value=True)
+    @patch("app.parsing.pdf_router._route_vlm_ocr")
+    def test_strategy_force_vlm_ocr_requires_all_pages(self, mock_vlm, mock_enabled):
+        from app.parsing.pdf_router import parse_pdf_routed
+        mock_vlm.return_value = _make_parse_result(parse_sources=["force_vlm_ocr"])
+
+        result = parse_pdf_routed(
+            Path("/tmp/test.pdf"), parse_strategy="force_vlm_ocr", vlm_page_limit_mode="truncate"
+        )
+
+        mock_vlm.assert_called_once_with(
+            Path("/tmp/test.pdf"),
+            vlm_page_limit_mode="truncate",
+            trace_context=None,
+            force_all_pages=True,
+        )
+        self.assertEqual(result.parse_sources, ["force_vlm_ocr"])
+
+    @patch("app.parsing.pdf_router._is_router_enabled", return_value=False)
+    @patch("app.parsing.fast_parser.parse_pdf_fast")
+    def test_force_vlm_ocr_router_disabled_fails_closed(self, mock_fast, mock_enabled):
+        from app.parsing.pdf_router import parse_pdf_routed
+
+        result = parse_pdf_routed(Path("/tmp/test.pdf"), parse_strategy="force_vlm_ocr")
+
+        mock_fast.assert_not_called()
+        self.assertEqual(result.parse_status, "failed")
+        self.assertEqual(result.parse_sources, ["force_vlm_ocr_unavailable"])
+
+    @patch("app.parsing.pdf_router._is_router_enabled", return_value=True)
+    @patch("app.parsing.pdf_router._route_vlm_ocr")
+    def test_missing_strategy_defaults_to_force_vlm_ocr(self, mock_vlm, mock_enabled):
+        from app.parsing.pdf_router import parse_pdf_routed
+        mock_vlm.return_value = _make_parse_result(parse_sources=["force_vlm_ocr"])
+
+        parse_pdf_routed(Path("/tmp/test.pdf"), parse_strategy=None)
+
+        self.assertTrue(mock_vlm.call_args.kwargs["force_all_pages"])
 
     @patch("app.parsing.pdf_router._is_router_enabled", return_value=True)
     @patch("app.parsing.fast_parser.parse_pdf_fast")
@@ -609,6 +651,40 @@ class TestSelectiveVlmOcrParser(unittest.TestCase):
         self.assertEqual(result.ocr_pages, 1)
         self.assertEqual([page["source"] for page in result.pages], ["vlm_ocr", "ocr_failed", "ocr_failed"])
 
+    def test_force_vlm_ocr_calls_ocr_for_text_layer_pages(self):
+        import sys
+        from app.parsing.vlm_ocr_parser import parse_pdf_with_vlm
+
+        pages = [
+            self._page("第一页已有足够文本" * 8),
+            self._page("第二页也有足够文本" * 8),
+        ]
+        with patch("app.parsing.vlm_ocr_parser.get_settings", return_value=self._settings()), \
+             patch.dict(sys.modules, {"fitz": self._fitz_module(pages)}), \
+             patch("app.parsing.vlm_ocr_parser._ocr_batch", return_value=["第一页 OCR 文本", "第二页 OCR 文本"]) as mock_ocr:
+            result = parse_pdf_with_vlm(Path("/tmp/text.pdf"), force_all_pages=True)
+
+        self.assertEqual(mock_ocr.call_args.args[1], [0, 1])
+        self.assertEqual(result.parse_status, "success")
+        self.assertEqual(result.ocr_pages, 2)
+        self.assertEqual(result.parse_sources, ["force_vlm_ocr"])
+        self.assertEqual([page["source"] for page in result.pages], ["vlm_ocr", "vlm_ocr"])
+
+    def test_force_vlm_ocr_partial_ocr_failure_fails_closed(self):
+        import sys
+        from app.parsing.vlm_ocr_parser import parse_pdf_with_vlm
+
+        pages = [self._page("第一页已有足够文本" * 8), self._page("第二页已有足够文本" * 8)]
+        with patch("app.parsing.vlm_ocr_parser.get_settings", return_value=self._settings()), \
+             patch.dict(sys.modules, {"fitz": self._fitz_module(pages)}), \
+             patch("app.parsing.vlm_ocr_parser._ocr_batch", return_value=["第一页 OCR 文本", ""]):
+            result = parse_pdf_with_vlm(Path("/tmp/text.pdf"), force_all_pages=True)
+
+        self.assertEqual(result.parse_status, "failed")
+        self.assertEqual(result.text, "")
+        self.assertEqual(result.parse_failed_pages, 1)
+        self.assertEqual(result.parse_sources, ["force_vlm_ocr"])
+
 
 class TestFastParser(unittest.TestCase):
     def _page(self, text: str):
@@ -783,6 +859,47 @@ class TestParsePdfNodeAlerts(unittest.TestCase):
         # But parsed_text should still contain the manual notes
         self.assertIn("manual_notes", result["parsed_text"])
 
+    @patch("app.graph.nodes.parse_pdf._load_cached_pages_for_file")
+    @patch("app.graph.nodes.parse_pdf.parse_pdf_routed")
+    def test_force_vlm_ocr_failure_does_not_use_historical_page_cache(self, mock_router, mock_cache):
+        from app.graph.nodes.parse_pdf import parse_pdf
+
+        mock_router.return_value = _make_parse_result(
+            text="",
+            pages=[],
+            total_pages=3,
+            parse_status="failed",
+            parse_failed_pages=3,
+            parse_sources=["force_vlm_ocr"],
+        )
+        mock_cache.return_value = [
+            {
+                "file_id": "file-1",
+                "file_order": 1,
+                "page_no": 1,
+                "global_page_no": 1,
+                "text": "cached pymupdf text",
+                "source": "cached_pymupdf",
+                "file_name": "test.pdf",
+            },
+        ]
+
+        with TemporaryDirectory() as tmpdir:
+            pdf_path = Path(tmpdir) / "test.pdf"
+            pdf_path.write_bytes(b"%PDF-1.4\n")
+            state = self._make_state(
+                files=[{"file_id": "file-1", "stored_path": str(pdf_path), "original_name": "test.pdf"}],
+                runtime_options={"_parse_strategy": "force_vlm_ocr"},
+            )
+
+            result = parse_pdf(state)
+
+        mock_cache.assert_not_called()
+        self.assertTrue(any("解析失败" in e.get("message", "") for e in result.get("errors", [])))
+        self.assertNotIn("cached pymupdf text", result["parsed_text"])
+        self.assertEqual(result["parsed_pages"], [])
+        self.assertTrue(any("OCR 失败" in w.get("message", "") for w in result.get("warnings", [])))
+
     @patch("app.graph.nodes.parse_pdf.parse_pdf_routed")
     def test_skipped_pages_writes_warning(self, mock_router):
         from app.graph.nodes.parse_pdf import parse_pdf
@@ -922,13 +1039,13 @@ class TestParsePdfNodeAlerts(unittest.TestCase):
         self.assertEqual(call_args.kwargs["parse_strategy"], "vlm_ocr")
 
     @patch("app.graph.nodes.parse_pdf.parse_pdf_routed")
-    def test_missing_strategy_defaults_to_vlm_ocr(self, mock_router):
+    def test_missing_strategy_defaults_to_force_vlm_ocr(self, mock_router):
         from app.graph.nodes.parse_pdf import parse_pdf
         mock_router.return_value = _make_parse_result()
         state = self._make_state(files=[{"stored_path": "/tmp/test.pdf"}])
         parse_pdf(state)
         call_args = mock_router.call_args
-        self.assertEqual(call_args.kwargs["parse_strategy"], "vlm_ocr")
+        self.assertEqual(call_args.kwargs["parse_strategy"], "force_vlm_ocr")
 
 
 if __name__ == "__main__":

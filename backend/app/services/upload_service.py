@@ -494,7 +494,7 @@ def create_pending_kb_document(
 
     Args:
         parse_strategy_override: If provided, use this strategy instead of the
-            system default. Used by Chat uploads to force "vlm_ocr" for PDFs.
+            system default. Used by Chat uploads to force full-page OCR for PDFs.
 
     Returns the created row metadata (doc_id + statuses).
     """

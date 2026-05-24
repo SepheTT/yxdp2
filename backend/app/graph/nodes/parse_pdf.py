@@ -109,7 +109,7 @@ def parse_pdf(state: GraphState) -> GraphState:
     if state.get("runtime_adapter") == "clinical_table_batch":
         return state
 
-    strategy = state.get("runtime_options", {}).get("_parse_strategy", "vlm_ocr")
+    strategy = str(state.get("runtime_options", {}).get("_parse_strategy") or "force_vlm_ocr").strip().lower()
     files = state.get("files", [])
     file_texts: list[str] = []
     pages: list[dict] = []
@@ -181,7 +181,7 @@ def parse_pdf(state: GraphState) -> GraphState:
         )
         if parsed.text:
             file_texts.append(parsed.text)
-        else:
+        elif strategy != "force_vlm_ocr":
             cached_pages = _load_cached_pages_for_file(
                 file_item,
                 file_index=file_index,
@@ -200,6 +200,15 @@ def parse_pdf(state: GraphState) -> GraphState:
             if len(files) > 1:
                 # Track individual file failures in multi-file reviews
                 failed_file_names.append(file_item.get("original_name") or path.name)
+        elif len(files) > 1:
+            # force_vlm_ocr must fail closed. Do not use historical pdf_page
+            # cache here, because it may contain older text-layer output.
+            failed_file_names.append(file_item.get("original_name") or path.name)
+            total_real_failed += parsed.parse_failed_pages
+            total_skipped += parsed.skipped_pages
+            total_pages_all += parsed.total_pages
+            page_offset += max(1, parsed.total_pages)
+            continue
         for page in parsed.pages:
             page_no = int(page.get("page_no") or 0)
             if page_no <= 0:

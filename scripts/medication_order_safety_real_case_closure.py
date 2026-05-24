@@ -682,7 +682,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default="medication-order-safety-real-case.pdf",
         help="Sanitized filename passed into the parser. The value is not emitted.",
     )
-    parser.add_argument("--parse-strategy", default="fast", choices=["fast", "vlm_ocr"], help="PDF parse strategy.")
+    parser.add_argument(
+        "--parse-strategy",
+        default="force_vlm_ocr",
+        choices=["fast", "vlm_ocr", "force_vlm_ocr"],
+        help="PDF parse strategy. Default force_vlm_ocr requires a configured OCR adapter; pass fast for offline pilots.",
+    )
     parser.add_argument(
         "--allow-external-llm",
         action="store_true",
@@ -718,7 +723,7 @@ def main(argv: list[str] | None = None) -> int:
     report = run_pdf_closure(
         args.case_pdf.expanduser().resolve(strict=False),
         upload_filename=str(args.upload_filename or "medication-order-safety-real-case.pdf"),
-        parse_strategy=str(args.parse_strategy or "fast"),
+        parse_strategy=str(args.parse_strategy or "force_vlm_ocr"),
         allow_external_llm=bool(args.allow_external_llm),
         manual_weight_kg=manual_weight,
     )

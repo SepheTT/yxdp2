@@ -111,8 +111,8 @@ def extract_inline_context(
             callers should pass a Path or full file row instead.
         max_chars: Truncation limit.
         pdf_mode: PDF extraction strategy.
-            "legacy" (default) — selective VLM OCR extraction
-                (used by Library uploads).
+            "legacy" (default) — full-page VLM OCR extraction
+                (force_all_pages=True; used by Library uploads).
             "text_layer_only" — pymupdf text layer only, no OCR, sub-second
                 (used by Chat uploads; KB worker handles OCR asynchronously).
     """
@@ -143,7 +143,12 @@ def extract_inline_context(
                     "file_id": file_ref.get("file_id") or file_ref.get("source_file_id"),
                     "user_id": file_ref.get("owner_user_id"),
                 }
-            parsed = parse_pdf_with_vlm(p, on_page_limit="truncate", trace_context=trace_context)
+            parsed = parse_pdf_with_vlm(
+                p,
+                on_page_limit="truncate",
+                trace_context=trace_context,
+                force_all_pages=True,
+            )
             text = parsed.text
             if not text.strip():
                 text = "[PDF 内容提取失败]"

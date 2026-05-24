@@ -24,9 +24,9 @@ def parse_kb_document(
     Non-PDF files use non_pdf_parser, router-disabled forces fast PDF parsing,
     VLM OCR fails on overlimit OCR page counts.
     """
-    # vlm_page_limit_mode defaults to "fail" — KB behavior unchanged
+    # vlm_page_limit_mode defaults to "fail" — KB behavior unchanged.
     return parse_pdf_routed(
         path,
-        parse_strategy=parse_strategy or "vlm_ocr",
+        parse_strategy=parse_strategy or "force_vlm_ocr",
         trace_context=trace_context,
     )

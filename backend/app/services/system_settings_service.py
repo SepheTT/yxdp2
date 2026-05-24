@@ -12,7 +12,8 @@ from app.core.database import execute, fetch_one, utc_now_iso
 
 logger = logging.getLogger(__name__)
 
-_VALID_PDF_STRATEGIES = {"fast", "vlm_ocr"}
+_VALID_PDF_STRATEGIES = {"fast", "vlm_ocr", "force_vlm_ocr"}
+_OCR_PDF_STRATEGIES = {"vlm_ocr", "force_vlm_ocr"}
 _REMOVED_PDF_STRATEGIES = {"legacy", "opendataloader", "adaptive"}
 
 
@@ -34,7 +35,9 @@ def get_kb_default_pdf_parse_strategy(conn) -> str:
 
     Reads from system_settings table; falls back to env var if not set.
     Then validates the engine is actually usable given current feature flags.
-    Returns 'fast' if the configured OCR engine or router is disabled.
+    Returns 'fast' for the selective OCR strategy if OCR/router is unavailable.
+    ``force_vlm_ocr`` remains explicit so the parser can fail closed instead of
+    silently using a text-layer fallback.
     """
     row = fetch_one(
         conn,
@@ -58,7 +61,7 @@ def get_kb_default_pdf_parse_strategy(conn) -> str:
         return "fast"
     # Check router enabled: new flag overrides old when explicitly set
     from app.parsing.pdf_router import _is_router_enabled
-    if strategy in ("fast", "vlm_ocr") and not _is_router_enabled():
+    if strategy == "vlm_ocr" and not _is_router_enabled():
         return "fast"
 
     return strategy
@@ -73,7 +76,7 @@ def set_kb_default_pdf_parse_strategy(
     """Update the default PDF parse strategy.
 
     Args:
-        strategy: Must be 'fast' or 'vlm_ocr'.
+        strategy: Must be 'fast', 'vlm_ocr', or 'force_vlm_ocr'.
         updated_by: User ID making the change.
 
     Returns:
@@ -86,8 +89,15 @@ def set_kb_default_pdf_parse_strategy(
     if strategy not in _VALID_PDF_STRATEGIES:
         raise ValueError(f"Invalid strategy: {strategy}. Must be one of {_VALID_PDF_STRATEGIES}")
 
-    if strategy == "vlm_ocr" and not get_settings().vlm_ocr_enabled:
+    settings = get_settings()
+    if strategy in _OCR_PDF_STRATEGIES and not settings.vlm_ocr_enabled:
         raise ValueError("VLM OCR is not enabled. Set VLM_OCR_ENABLED=true first.")
+    if strategy == "force_vlm_ocr" and not settings.vlm_ocr_internal_token:
+        raise ValueError("VLM OCR internal token is not configured. Set VLM_OCR_INTERNAL_TOKEN first.")
+    if strategy in _OCR_PDF_STRATEGIES:
+        from app.parsing.pdf_router import _is_router_enabled
+        if not _is_router_enabled():
+            raise ValueError("PDF engine router is disabled. Set PDF_ENGINE_ROUTER_ENABLED=true first.")
 
     now = utc_now_iso()
     execute(
@@ -251,8 +261,9 @@ def get_pdf_engine_info(conn) -> dict:
 
     return {
         "default_engine": current,
-        "available_engines": ["fast", "vlm_ocr"],
+        "available_engines": ["fast", "vlm_ocr", "force_vlm_ocr"],
         "vlm_ocr_enabled": s.vlm_ocr_enabled,
+        "vlm_ocr_internal_token_configured": bool(s.vlm_ocr_internal_token),
     }
 
 

@@ -4,7 +4,8 @@ Routes PDF parsing to the appropriate engine based on parse_strategy.
 Non-PDF documents fall through to parse_non_pdf_document().
 
 Respects PDF_ENGINE_ROUTER_ENABLED (falls back to KB_PDF_ENGINE_ROUTER_ENABLED):
-when False, all PDFs use fast text-layer parsing regardless of parse_strategy.
+when False, ordinary PDFs use fast text-layer parsing; force_vlm_ocr refuses to
+parse so it cannot silently violate the forced-OCR contract.
 
 The vlm_page_limit_mode parameter controls VLM OCR behavior when selected OCR
 pages exceed the page limit: "fail" (default, KB behavior) returns failed;
@@ -49,7 +50,7 @@ def parse_pdf_routed(
 
     Args:
         path: Path to the file to parse.
-        parse_strategy: Required. One of "fast", "vlm_ocr".
+        parse_strategy: Required. One of "fast", "vlm_ocr", "force_vlm_ocr".
         vlm_page_limit_mode: "fail" (default, KB) or "truncate" (review).
             Controls VLM OCR behavior when selected OCR pages exceed vlm_ocr_max_pages.
 
@@ -58,10 +59,12 @@ def parse_pdf_routed(
     - PDF_ENGINE_ROUTER_ENABLED=false: force fast text-layer parsing for all PDFs.
     - "fast": PyMuPDF text layer only, no OCR fallback.
     - "vlm_ocr": selective GLM-OCR fallback for weak text-layer pages.
+    - "force_vlm_ocr": every page must be parsed by GLM-OCR; no text-layer fallback.
     - "legacy" / "opendataloader" / "adaptive" / unknown: fail closed.
 
     Degradation:
-    - VLM disabled: degrade to fast + logger.warning.
+    - VLM disabled: selective vlm_ocr degrades to fast + logger.warning;
+      force_vlm_ocr fails closed.
     - Removed or unknown strategies return a failed ParseResult.
     """
     if path.suffix.lower() != ".pdf":
@@ -72,6 +75,9 @@ def parse_pdf_routed(
         return _invalid_strategy_result(path, parse_strategy)
 
     if not _is_router_enabled():
+        if strategy == "force_vlm_ocr":
+            logger.warning("PDF engine router disabled; refusing force_vlm_ocr parse: %s", path.name)
+            return _unavailable_force_ocr_result(path)
         from app.parsing.fast_parser import parse_pdf_fast
         logger.warning("PDF engine router disabled; falling back to fast parser: %s", path.name)
         result = parse_pdf_fast(path)
@@ -82,22 +88,23 @@ def parse_pdf_routed(
         from app.parsing.fast_parser import parse_pdf_fast
         return parse_pdf_fast(path)
 
-    if strategy == "vlm_ocr":
+    if strategy in {"vlm_ocr", "force_vlm_ocr"}:
         return _route_vlm_ocr(
             path,
             vlm_page_limit_mode=vlm_page_limit_mode,
             trace_context=trace_context,
+            force_all_pages=(strategy == "force_vlm_ocr"),
         )
 
     return _invalid_strategy_result(path, parse_strategy)
 
 
 def _normalize_strategy(parse_strategy: str | None) -> str | None:
-    strategy = (parse_strategy or "vlm_ocr").strip().lower()
+    strategy = (parse_strategy or "force_vlm_ocr").strip().lower()
     if strategy in {"legacy", "opendataloader", "adaptive"}:
         logger.warning("PDF parse_strategy=%s has been removed after P1-B strategy backfill", strategy)
         return None
-    if strategy in {"fast", "vlm_ocr"}:
+    if strategy in {"fast", "vlm_ocr", "force_vlm_ocr"}:
         return strategy
     logger.warning("Unknown PDF parse_strategy=%s; refusing to parse", strategy)
     return None
@@ -116,24 +123,46 @@ def _invalid_strategy_result(path: Path, parse_strategy: str | None) -> ParseRes
     )
 
 
+def _unavailable_force_ocr_result(path: Path) -> ParseResult:
+    return ParseResult(
+        text="",
+        pages=[],
+        total_pages=0,
+        ocr_pages=0,
+        parse_status="failed",
+        parse_failed_pages=0,
+        skipped_pages=0,
+        parse_sources=["force_vlm_ocr_unavailable"],
+    )
+
+
 def _route_vlm_ocr(
     path: Path,
     *,
     vlm_page_limit_mode: str,
     trace_context: dict | None = None,
+    force_all_pages: bool = False,
 ) -> ParseResult:
-    """Route to VLM OCR; degrade to fast if VLM is disabled."""
+    """Route to VLM OCR; selective mode may degrade to fast, forced mode fails closed."""
     from app.core.config import get_settings
-    if not get_settings().vlm_ocr_enabled:
+    settings = get_settings()
+    if not settings.vlm_ocr_enabled:
+        if force_all_pages:
+            logger.warning("VLM OCR disabled; refusing force_vlm_ocr parse: %s", path.name)
+            return _unavailable_force_ocr_result(path)
         logger.warning("VLM OCR disabled but parse_strategy=vlm_ocr, falling back to fast: %s", path.name)
         from app.parsing.fast_parser import parse_pdf_fast
         result = parse_pdf_fast(path)
         result.parse_sources = ["fast_vlm_disabled"]
         return result
+    if force_all_pages and not settings.vlm_ocr_internal_token:
+        logger.warning("VLM OCR internal token missing; refusing force_vlm_ocr parse: %s", path.name)
+        return _unavailable_force_ocr_result(path)
 
     from app.parsing.vlm_ocr_parser import parse_pdf_with_vlm
     return parse_pdf_with_vlm(
         path,
         on_page_limit=vlm_page_limit_mode,
         trace_context=trace_context,
+        force_all_pages=force_all_pages,
     )

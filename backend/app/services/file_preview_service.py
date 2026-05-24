@@ -27,7 +27,7 @@ def _read_document_text(path: Path, *, max_chars: int = MAX_UNSTRUCTURED_CHARS) 
             from app.parsing.pdf_router import parse_pdf_routed
             result = parse_pdf_routed(
                 path,
-                parse_strategy="vlm_ocr",
+                parse_strategy="force_vlm_ocr",
                 vlm_page_limit_mode="truncate",
             )
         else:
