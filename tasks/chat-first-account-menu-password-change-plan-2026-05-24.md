@@ -1,16 +1,23 @@
-# chat_first 用户账户菜单 + 自助修改密码 — Implementation Plan
+# chat_first 用户账户菜单 + 自助修改密码 — Implementation Plan (v2)
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Spec:** `tasks/chat-first-account-menu-password-change-2026-05-24.md`(commit `6e271d55`)
+**Spec:** `tasks/chat-first-account-menu-password-change-2026-05-24.md`(v2,审阅后修订)
 
 **Goal:** 给 access_profile=chat_first 的用户在 `/chat` 顶栏增加账户菜单与对话框,使其可以自助修改登录密码、display_name 与 email,不离开 `/chat` 路由。
 
-**Architecture:** 后端零改动(API 已存在且 access_profile-agnostic)。前端抽出共享子组件 `<PasswordFormSection />` 与 `<ProfileFormSection />`,被 standard 用户的 `/settings` 页和 chat_first 用户的新 `<AccountDialog />` 共用,避免双份维护。`AccountDialog` 用 shadcn `<Dialog />` + `<Tabs />`,挂载在 `ChatShellHeader` 内、通过本地 state 控制开关 — 不触发路由变化,绕开 `auth-context` 的 chat_first 重定向。
+**Architecture:** 后端零改动(API 已存在且 access_profile-agnostic)。前端抽出共享子组件 `<PasswordFormSection />` 与 `<ProfileFormSection />`,被 standard 用户的 `/settings` 页和 chat_first 用户的新 `<AccountDialog />` 共用,避免双份维护。`AccountDialog` 用 shadcn `<Dialog />` + `<Tabs />`,挂载在 `ChatShellHeader` 内、通过本地 state 控制开关 — 不触发路由变化,绕开 `auth-context` 的 chat_first 重定向。本次同时给 `AuthContext` 加 `refreshMe()`,顺手修复 standard 用户 `/settings` 改完 display_name 后 sidebar 不同步的 pre-existing 问题。
 
-**Tech Stack:** Next.js 14 (App Router) + React 18 + TypeScript + shadcn/ui + sonner toast(前端);FastAPI + bcrypt + pytest(后端)。
+**Tech Stack:** Next.js 14 (App Router) + React 18 + TypeScript + shadcn/ui + sonner toast(前端);FastAPI + bcrypt + Python `unittest`(后端)。
 
-**Pre-existing limitation(本次不修):** `useAuth()` 没有 `refreshMe()` 方法,改 display_name 后 sidebar/header 显示的用户名不会自动同步,需要重登或硬刷新。本次保持与 `/settings` 现有行为一致,不引入新不一致。如果后续要修,作为独立 ticket。
+**Plan v2 修订摘要(回应 P1/P2 review):**
+- Task 1 后端测试骨架修正:用 `get_conn` / `create_jwt` / `sys.path.insert(...)` / `r.json()["data"]`(P1-1)
+- 新增 **Task 2:AuthContext 加 `refreshMe()`**,ProfileFormSection 内部 useAuth().refreshMe() 同步顶栏(P1-4)
+- Task 5 AccountDialog & Task 7 settings 重构:都加 `loadError` 状态 + 重试按钮,失败不再永久 spinner(P1-5)
+- Task 7 settings 重构:承认 4 处可见 UX 变化(dirty badge / 密码状态 badge / 3 grid 卡 / 侧边 live preview),不再宣称「无可察觉差异」;不反向暴露 dirty/status 回调(P1-3)
+- Task 8 验证:`npm run build` 作为前端 gate,不再仅靠 `tsc --noEmit \| grep \| head`(P2-2)
+- Task 8 QA:删去「无 e2e 框架」错误说法,改为「项目有 Playwright,本次范围小先手测」(P2-1)
+- §10 验收 + Spec §2:明确「不支持清空 email/display_name」为 pre-existing 限制(P2-3)
 
 ---
 
@@ -18,13 +25,14 @@
 
 **新增文件:**
 - `frontend/src/components/account/PasswordFormSection.tsx` — 密码修改表单(自包含 state + submit)
-- `frontend/src/components/account/ProfileFormSection.tsx` — 个人信息编辑表单(纯 controlled,从 props 接受初值)
-- `frontend/src/components/account/AccountDialog.tsx` — Dialog + Tabs 容器,负责拉 getMe 提供给子组件
+- `frontend/src/components/account/ProfileFormSection.tsx` — 个人信息编辑表单(controlled props + 内部调 useAuth().refreshMe())
+- `frontend/src/components/account/AccountDialog.tsx` — Dialog + Tabs 容器,负责拉 getMe + loadError 态
 - `backend/tests/integration/test_chat_first_self_service.py` — chat_first 用户自助 API 集成测试
 
 **修改文件:**
+- `frontend/src/lib/auth-context.tsx` — `AuthContextType` 加 `refreshMe`,`AuthProvider` 实现并挂到 context value
 - `frontend/src/components/chat/ChatShellHeader.tsx` — chat_first 分支加菜单项 + 挂 Dialog
-- `frontend/src/app/settings/page.tsx` — 用 ProfileFormSection / PasswordFormSection 替换内联表单逻辑
+- `frontend/src/app/settings/page.tsx` — 用 ProfileFormSection / PasswordFormSection 替换内联表单逻辑 + 加 loadError 态 + 承认 4 处 UX 变化
 
 ---
 
@@ -35,26 +43,15 @@
 **Files:**
 - Create: `backend/tests/integration/test_chat_first_self_service.py`
 
-**Reference patterns:**
-- 现有集成测试目录:`backend/tests/integration/` (见 `test_nl_authored_skill_publish.py` 等)
-- 后端 endpoints:`backend/app/api/v1/auth.py:31-150`(login / get_me / update_me / change_password)
-- 用户创建函数签名:`backend/app/services/auth_service.py:141-172`(`create_user(conn, *, username, password, role, ...)`)
-- 测试运行命令:`PYTHONPYCACHEPREFIX=/tmp/pycache python3 -m unittest backend.tests.integration.test_chat_first_self_service -v`(项目 CLAUDE.md 规定的命令)
+**Verified reference points(v2):**
+- DB helper:`from app.core.database import get_conn, init_db`(`backend/app/core/database.py:84` — `@contextmanager` 函数)
+- JWT helper:`from app.services.auth_service import create_jwt`(签名:`create_jwt(user_id, role, display_name)`,见 `backend/app/services/auth_service.py:45`)
+- 用户创建:`from app.services.auth_service import create_user`(`backend/app/services/auth_service.py:141`,kwargs:`username, password, role, access_profile, display_name, email, department`)
+- 响应包装:`ok(data) → {"success": True, "data": ..., "error": None}`(`backend/app/schemas/common.py:6`)— 测试用 `r.json()["data"]` 解析
+- sys.path 模式:现有 8 个 integration test 均在头部 `sys.path.insert(0, str(Path(__file__).resolve().parents[2]))`(`test_nl_authored_skill_publish.py:9` 等),本 plan 沿用
+- 运行命令(repo root,`module:`-style):`PYTHONPYCACHEPREFIX=/tmp/pycache python3 -m unittest backend.tests.integration.test_chat_first_self_service -v`(`CLAUDE.md` 既定命令)
 
-- [ ] **Step 1.1: 看一个现有 integration test 文件确认 fixture/客户端模式**
-
-Run:
-```bash
-ls backend/tests/integration/
-head -80 backend/tests/integration/test_nl_authored_skill_publish.py
-```
-
-确认:
-- 是否用 `unittest` 或 `pytest`(项目用 `unittest discover`,见 CLAUDE.md)
-- 如何获取 DB 连接(可能是 fixture 或直接 `init_db()` 创建)
-- 如何调 API(可能用 `TestClient(app)` 或直接调用 service 函数)
-
-- [ ] **Step 1.2: 写测试文件骨架**
+- [ ] **Step 1.1: 创建测试文件**
 
 Create `backend/tests/integration/test_chat_first_self_service.py`:
 
@@ -67,29 +64,49 @@ expected error cases. The backend has no access_profile check on these
 endpoints; these tests lock that contract in.
 """
 
+from __future__ import annotations
+
 import os
+import sys
 import unittest
+from pathlib import Path
 
-from fastapi.testclient import TestClient
+# Match the sys.path pattern used by all existing integration tests
+# (e.g. test_nl_authored_skill_publish.py:9). parents[2] resolves to backend/.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from app.main import app
-from app.core.database import get_db_connection, init_db
-from app.services.auth_service import create_user, create_access_token
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app.core.config import get_settings  # noqa: E402
+from app.core.database import get_conn, init_db  # noqa: E402
+from app.main import app  # noqa: E402
+from app.services.auth_service import create_jwt, create_user  # noqa: E402
 
 
 class ChatFirstSelfServiceTests(unittest.TestCase):
     @classmethod
-    def setUpClass(cls):
-        # Ensure tables exist; mock LLM mode keeps the test self-contained.
-        os.environ.setdefault("LLM_MOCK_MODE", "true")
+    def setUpClass(cls) -> None:
+        cls._orig_llm_mock_mode = os.environ.get("LLM_MOCK_MODE")
+        os.environ["LLM_MOCK_MODE"] = "true"
+        # Ensure JWT secret is present for create_jwt; existing tests rely on
+        # a value being set (config loads from .env or env vars).
+        get_settings.cache_clear()
         init_db()
         cls.client = TestClient(app)
 
-    def setUp(self):
-        # Create a fresh chat_first user per test.
+    @classmethod
+    def tearDownClass(cls) -> None:
+        if cls._orig_llm_mock_mode is None:
+            os.environ.pop("LLM_MOCK_MODE", None)
+        else:
+            os.environ["LLM_MOCK_MODE"] = cls._orig_llm_mock_mode
+        get_settings.cache_clear()
+
+    def setUp(self) -> None:
+        # Create a fresh chat_first user per test to avoid cross-test bleed.
         self.username = f"cf_user_{os.urandom(4).hex()}"
         self.old_password = "OldPwd!234"
-        with get_db_connection() as conn:
+        with get_conn() as conn:
             self.user_id = create_user(
                 conn,
                 username=self.username,
@@ -99,14 +116,20 @@ class ChatFirstSelfServiceTests(unittest.TestCase):
                 display_name="ChatFirst Tester",
                 email=f"{self.username}@example.com",
             )
-        self.token = create_access_token(
+        self.token = create_jwt(
             user_id=self.user_id,
             role="member",
             display_name="ChatFirst Tester",
         )
         self.headers = {"Authorization": f"Bearer {self.token}"}
 
-    def test_chat_first_user_can_change_own_password(self):
+    def _envelope(self, response) -> dict:
+        """Unwrap the standard `{"success": True, "data": ...}` envelope."""
+        body = response.json()
+        self.assertTrue(body.get("success"), msg=f"non-success body: {body}")
+        return body["data"]
+
+    def test_chat_first_user_can_change_own_password(self) -> None:
         new_password = "NewPwd!5678"
         # 1) Change password succeeds.
         r = self.client.post(
@@ -116,7 +139,7 @@ class ChatFirstSelfServiceTests(unittest.TestCase):
         )
         self.assertEqual(r.status_code, 200, r.text)
 
-        # 2) Logging in with the OLD password fails.
+        # 2) Logging in with the OLD password fails (400 invalid credentials).
         r2 = self.client.post(
             "/api/v1/auth/login",
             json={"username": self.username, "password": self.old_password},
@@ -129,8 +152,11 @@ class ChatFirstSelfServiceTests(unittest.TestCase):
             json={"username": self.username, "password": new_password},
         )
         self.assertEqual(r3.status_code, 200, r3.text)
+        data = self._envelope(r3)
+        self.assertEqual(data["username"], self.username)
+        self.assertEqual(data["access_profile"], "chat_first")
 
-    def test_change_password_rejects_wrong_old(self):
+    def test_change_password_rejects_wrong_old(self) -> None:
         r = self.client.post(
             "/api/v1/auth/change-password",
             json={"old_password": "wrong-old", "new_password": "NewPwd!5678"},
@@ -139,28 +165,30 @@ class ChatFirstSelfServiceTests(unittest.TestCase):
         self.assertEqual(r.status_code, 400, r.text)
         self.assertIn("incorrect current password", r.text)
 
-    def test_chat_first_user_can_update_own_profile(self):
+    def test_chat_first_user_can_update_own_profile(self) -> None:
+        new_email = f"updated_{self.username}@example.com"
         r = self.client.patch(
             "/api/v1/auth/me",
-            json={"display_name": "Updated Name", "email": f"updated_{self.username}@example.com"},
+            json={"display_name": "Updated Name", "email": new_email},
             headers=self.headers,
         )
         self.assertEqual(r.status_code, 200, r.text)
-        data = r.json().get("data", r.json())
+        data = self._envelope(r)
         self.assertEqual(data["display_name"], "Updated Name")
-        self.assertEqual(data["email"], f"updated_{self.username}@example.com")
+        self.assertEqual(data["email"], new_email)
 
         # Read-back via /auth/me reflects the change.
         r2 = self.client.get("/api/v1/auth/me", headers=self.headers)
         self.assertEqual(r2.status_code, 200, r2.text)
-        me = r2.json().get("data", r2.json())
+        me = self._envelope(r2)
         self.assertEqual(me["display_name"], "Updated Name")
+        self.assertEqual(me["email"], new_email)
 
-    def test_update_profile_email_unique_violation(self):
+    def test_update_profile_email_unique_violation(self) -> None:
         # Create a second user with a known email.
         other_username = f"other_{os.urandom(4).hex()}"
         other_email = f"taken_{other_username}@example.com"
-        with get_db_connection() as conn:
+        with get_conn() as conn:
             create_user(
                 conn,
                 username=other_username,
@@ -183,23 +211,24 @@ if __name__ == "__main__":
     unittest.main()
 ```
 
-- [ ] **Step 1.3: 跑测试,验证 4 个用例全过**
+- [ ] **Step 1.2: 跑测试,验证 4 个用例全过**
 
-Run:
+Run(from repo root):
 ```bash
-cd backend && PYTHONPYCACHEPREFIX=/tmp/pycache python3 -m unittest backend.tests.integration.test_chat_first_self_service -v
+PYTHONPYCACHEPREFIX=/tmp/pycache python3 -m unittest backend.tests.integration.test_chat_first_self_service -v
 ```
 
 Expected: `Ran 4 tests in X.Xs — OK`
 
 **若任何测试失败:**
-- Step 1.2 里 `create_user` 的 keyword 顺序与现有签名不一致:打开 `backend/app/services/auth_service.py:141` 核对真实签名后修正
-- `create_access_token` 不是这个名字:`grep -n "def create_access_token\|def create_token\|jwt" backend/app/services/auth_service.py`
+- `create_user` 实际 signature 不一致:打开 `backend/app/services/auth_service.py:141` 核对 kwargs 顺序与必填项
+- `create_jwt` 抛 `JWT_SECRET is not configured`:确保 `.env` 里有 `JWT_SECRET`,或 setUpClass 里设环境变量
 - API 路径不是 `/api/v1/auth/...`:在 `backend/app/main.py` 找 `app.include_router` 处确认 prefix
-- 响应包 `{"data": ...}` 包裹:看 `from app.utils.responses import ok`(或类似)的实际格式
+- 响应不是 `{"success": True, "data": ...}`:打开 `backend/app/api/v1/auth.py` 看具体 endpoint 是否真用 `ok()` 包,否则按实际结构调整 `_envelope` helper
+- DB 连接失败:确认 `docker-compose up -d` 已起 postgres,或 `.env` 的 `PG_DSN` 正确
 - 修正后再跑直到 OK
 
-- [ ] **Step 1.4: Commit**
+- [ ] **Step 1.3: Commit**
 
 ```bash
 git add backend/tests/integration/test_chat_first_self_service.py
@@ -208,7 +237,145 @@ git commit -m "test: lock backend contract for chat_first self-service (password
 
 ---
 
-## Task 2: 新建 `<PasswordFormSection />`
+## Task 2: AuthContext 加 `refreshMe()`
+
+**目的:** 给 `useAuth()` 加一个 `refreshMe()` 方法,用于在 display_name 改动后同步顶栏/sidebar 显示的用户名。本任务必须先于 ProfileFormSection(因为该子组件 useAuth().refreshMe)。同时修复 standard 用户改 display_name 后 sidebar 不同步的 pre-existing 问题。
+
+**Files:**
+- Modify: `frontend/src/lib/auth-context.tsx`
+
+**Verified reference points:**
+- 当前接口:`AuthContextType` 在 `auth-context.tsx:34-39`,只有 `user / loading / login / logout`
+- `AuthProvider` 内部 useEffect 已经会 `fetch(API_BASE + "/auth/me")` 并 `setUser(normalizeAuthUser(data))`(`auth-context.tsx:82-129`)— `refreshMe` 就是把这套逻辑抽出来手动可触发
+- `normalizeAuthUser(data)`(`auth-context.tsx:63-75`)只取 `user_id, username, display_name, role, access_profile` 5 个字段写回 AuthUser
+
+- [ ] **Step 2.1: 扩展 `AuthContextType` 接口**
+
+Edit `frontend/src/lib/auth-context.tsx`:
+
+`old_string`:
+```tsx
+interface AuthContextType {
+  user: AuthUser | null;
+  loading: boolean;
+  login: (token: string, user: AuthUser) => void;
+  logout: () => void;
+}
+```
+
+`new_string`:
+```tsx
+interface AuthContextType {
+  user: AuthUser | null;
+  loading: boolean;
+  login: (token: string, user: AuthUser) => void;
+  logout: () => void;
+  /**
+   * Re-fetch the current user from /auth/me and update context. Used after
+   * /settings or AccountDialog updates display_name so header/sidebar pick up
+   * the new value without requiring a re-login. Silently no-ops on failure
+   * (keeps existing user; the next natural refresh will retry).
+   */
+  refreshMe: () => Promise<void>;
+}
+```
+
+- [ ] **Step 2.2: 在 `AuthProvider` 内实现并挂载 `refreshMe`**
+
+Edit `frontend/src/lib/auth-context.tsx`:
+
+`old_string`:
+```tsx
+  const logout = useCallback(() => {
+    clearReviewDocumentSourceMetaCache();
+    setAuthToken("");
+    setUserId("");
+    setUser(null);
+    router.replace("/login");
+  }, [router]);
+
+  return (
+    <AuthContext.Provider value={{ user, loading, login, logout }}>
+      {children}
+    </AuthContext.Provider>
+  );
+}
+```
+
+`new_string`:
+```tsx
+  const logout = useCallback(() => {
+    clearReviewDocumentSourceMetaCache();
+    setAuthToken("");
+    setUserId("");
+    setUser(null);
+    router.replace("/login");
+  }, [router]);
+
+  const refreshMe = useCallback(async () => {
+    const token = getAuthToken();
+    const headers: Record<string, string> = {};
+    if (token) {
+      headers["Authorization"] = `Bearer ${token}`;
+    } else {
+      const uid = getUserId();
+      if (uid) headers["X-User-Id"] = uid;
+    }
+    try {
+      const res = await fetch(`${API_BASE}/auth/me`, { headers });
+      if (!res.ok) return;
+      const json = await res.json();
+      const data = json?.data ?? json;
+      if (!data?.user_id || !data?.username || !data?.role) return;
+      setUser(normalizeAuthUser(data));
+    } catch {
+      // Silently keep the current user; the next natural refresh will retry.
+    }
+  }, []);
+
+  return (
+    <AuthContext.Provider value={{ user, loading, login, logout, refreshMe }}>
+      {children}
+    </AuthContext.Provider>
+  );
+}
+```
+
+**说明:**
+- 沿用现有 `auth-context.tsx:82-129` 同款的 token / X-User-Id 头部协商逻辑,与初次加载保持一致
+- 失败时**不动 user state**(不主动登出),避免因临时网络抖动把用户踢出
+- `normalizeAuthUser` 已在文件顶部 import,直接复用
+
+- [ ] **Step 2.3: 验证 TypeScript 编译**
+
+Run:
+```bash
+cd frontend && npx tsc --noEmit
+```
+
+Expected: 退出码 0,无新增错误。如果有 pre-existing 错误,只关注 `auth-context.tsx` / 调用方相关的报错。
+
+- [ ] **Step 2.4: 手测 — refreshMe 实际能同步顶栏**
+
+启动 dev server(后端 + 前端),用 admin 登录,在浏览器 console 跑:
+
+```js
+// 模拟一次 refreshMe 调用
+const ctx = window.__nextAuthCtxForDebug;  // 没有暴露的话跳过本步,留到 Task 4/7 一起验
+```
+
+或者跳过本步,在 Task 4 完成后顺带验证(ProfileFormSection 保存 display_name 会自动触发)。
+
+- [ ] **Step 2.5: Commit**
+
+```bash
+git add frontend/src/lib/auth-context.tsx
+git commit -m "feat(auth): add refreshMe() to AuthContext for header/sidebar sync"
+```
+
+---
+
+## Task 3: 新建 `<PasswordFormSection />`
 
 **目的:** 把密码修改的核心表单与提交逻辑独立成可复用组件。本任务不动 settings/page.tsx,只新增组件。
 
@@ -221,7 +388,7 @@ git commit -m "test: lock backend contract for chat_first self-service (password
 - 用到的 shadcn 组件:`@/components/ui/{button,input,label,badge,alert}`
 - toast:`from "sonner"`,`toast.success/error(msg)`
 
-- [ ] **Step 2.1: 确认 components 目录约定**
+- [ ] **Step 3.1: 确认 components 目录约定**
 
 Run:
 ```bash
@@ -230,7 +397,7 @@ ls frontend/src/components/
 
 Expected: 看到 `chat/`、`layout/`、`shared/`、`ui/` 等目录。新建 `account/` 与项目惯例一致。
 
-- [ ] **Step 2.2: 创建文件**
+- [ ] **Step 3.2: 创建文件**
 
 Create `frontend/src/components/account/PasswordFormSection.tsx`:
 
@@ -391,20 +558,20 @@ export function PasswordFormSection({
 - `onSuccess` prop:可选;Dialog 不需要,settings 也不需要,但保留扩展点
 - `Badge` 的 `variant` 字段:沿用 `settings/page.tsx:141-155` 的 5 种语义。如果项目里 `<Badge variant="warning|danger|success|info">` 不存在,看 `frontend/src/components/ui/badge.tsx` 的 variant 定义,把不存在的 variant 改成存在的(常见替代:warning→outline、danger→destructive、info→secondary)
 
-- [ ] **Step 2.3: 验证 TypeScript 编译通过**
+- [ ] **Step 3.3: 验证 TypeScript 编译通过**
 
 Run:
 ```bash
-cd frontend && npx tsc --noEmit 2>&1 | head -30
+cd frontend && npx tsc --noEmit
 ```
 
-Expected: 无新增错误(若有 pre-existing 错误是 OK 的,只关注本次新增文件的错误)。
+Expected: 退出码 0(若有 pre-existing 错误,先 diff 它们是否本次新增 — 若否,可继续)。
 
 **若报错:**
-- `Badge variant` 不被接受:打开 `frontend/src/components/ui/badge.tsx`,查 `cva` 的 `variants.variant` 字段实际定义,把超出范围的 variant 名改为现有的(例:`warning`→`outline`)
+- `Badge variant` 不被接受:打开 `frontend/src/components/ui/badge.tsx`,查 `cva` 的 `variants.variant` 字段实际定义,把超出范围的 variant 名改为现有的(例:`warning`→`outline`、`danger`→`destructive`、`info`→`secondary`)
 - import 路径错误:确认 tsconfig 的 path alias `@/components/...`
 
-- [ ] **Step 2.4: Commit**
+- [ ] **Step 3.4: Commit**
 
 ```bash
 git add frontend/src/components/account/PasswordFormSection.tsx
@@ -413,7 +580,7 @@ git commit -m "feat(account): add shared PasswordFormSection component"
 
 ---
 
-## Task 3: 新建 `<ProfileFormSection />`
+## Task 4: 新建 `<ProfileFormSection />`(内部调 refreshMe)
 
 **目的:** 把个人信息编辑表单独立成 controlled 子组件。本任务不动 settings/page.tsx,只新增组件。
 
@@ -424,7 +591,7 @@ git commit -m "feat(account): add shared PasswordFormSection component"
 - 现有内联实现:`frontend/src/app/settings/page.tsx:61-63`(state)+ `:88-107`(handler)+ `:209-282`(JSX)
 - API:`frontend/src/lib/api.ts:6387-6397`(`updateMe({display_name?, email?})`)
 
-- [ ] **Step 3.1: 创建文件**
+- [ ] **Step 4.1: 创建文件**
 
 Create `frontend/src/components/account/ProfileFormSection.tsx`:
 
@@ -434,6 +601,7 @@ Create `frontend/src/components/account/ProfileFormSection.tsx`:
 import { useEffect, useMemo, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { updateMe } from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -468,6 +636,7 @@ export function ProfileFormSection({
   role,
   onSuccess,
 }: ProfileFormSectionProps): JSX.Element {
+  const { refreshMe } = useAuth();
   const [displayName, setDisplayName] = useState(initialDisplayName);
   const [email, setEmail] = useState(initialEmail);
   const [saving, setSaving] = useState(false);
@@ -490,11 +659,17 @@ export function ProfileFormSection({
     e.preventDefault();
     setSaving(true);
     try {
+      // Note: empty string → undefined → backend skips that field. This means
+      // users cannot clear an existing email/display_name; only change it to
+      // a new non-empty value. Pre-existing limitation, declared in spec §2.
       const result = await updateMe({
         display_name: displayName || undefined,
         email: email || undefined,
       });
       toast.success("个人信息已更新");
+      // Sync the global AuthContext so the header/sidebar username updates
+      // immediately. refreshMe silently no-ops on failure (auth-context.tsx).
+      await refreshMe();
       onSuccess?.({
         display_name: result.display_name,
         email: result.email,
@@ -564,7 +739,7 @@ export function ProfileFormSection({
 }
 ```
 
-- [ ] **Step 3.2: 验证 TypeScript 编译**
+- [ ] **Step 4.2: 验证 TypeScript 编译**
 
 Run:
 ```bash
@@ -573,7 +748,7 @@ cd frontend && npx tsc --noEmit 2>&1 | grep -E "ProfileFormSection|account/" | h
 
 Expected: 空或无错。
 
-- [ ] **Step 3.3: Commit**
+- [ ] **Step 4.3: Commit**
 
 ```bash
 git add frontend/src/components/account/ProfileFormSection.tsx
@@ -582,7 +757,7 @@ git commit -m "feat(account): add shared ProfileFormSection component"
 
 ---
 
-## Task 4: 新建 `<AccountDialog />`
+## Task 5: 新建 `<AccountDialog />`(含 loadError + 重试)
 
 **目的:** 组合两个子组件,作为 Dialog + Tabs 容器,供 ChatShellHeader 调用。
 
@@ -594,7 +769,7 @@ git commit -m "feat(account): add shared ProfileFormSection component"
 - shadcn Tabs:`frontend/src/components/ui/tabs.tsx`
 - API:`getMe()` 返回 `MeProfile`(看 `frontend/src/lib/api.ts:6318+` 的类型定义)
 
-- [ ] **Step 4.1: 确认 MeProfile 的字段**
+- [ ] **Step 5.1: 确认 MeProfile 的字段**
 
 Run:
 ```bash
@@ -603,16 +778,17 @@ sed -n '6315,6340p' frontend/src/lib/api.ts
 
 Expected: 看到 `export type MeProfile = { user_id, username, display_name, email, role, department, created_at, ... }`。如果字段名与下面用的不同,在 Step 4.2 里同步改。
 
-- [ ] **Step 4.2: 创建文件**
+- [ ] **Step 5.2: 创建文件**
 
 Create `frontend/src/components/account/AccountDialog.tsx`:
 
 ```tsx
 "use client";
 
-import { useEffect, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { AlertTriangle, Loader2 } from "lucide-react";
 import { getMe, type MeProfile } from "@/lib/api";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -621,7 +797,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { toast } from "sonner";
 import { ProfileFormSection } from "./ProfileFormSection";
 import { PasswordFormSection } from "./PasswordFormSection";
 
@@ -633,28 +808,41 @@ interface AccountDialogProps {
 export function AccountDialog({ open, onOpenChange }: AccountDialogProps): JSX.Element {
   const [profile, setProfile] = useState<MeProfile | null>(null);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
+  const loadProfile = useCallback(async (): Promise<void> => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const data = await getMe();
+      setProfile(data);
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : "加载个人信息失败");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  // Pull a fresh /auth/me each time the dialog opens. This is the only way to
+  // get the user's email (useAuth().user does not carry email).
   useEffect(() => {
     if (!open) {
       return;
     }
     let cancelled = false;
     setLoading(true);
+    setLoadError(null);
     getMe()
       .then((data) => {
-        if (!cancelled) {
-          setProfile(data);
-        }
+        if (!cancelled) setProfile(data);
       })
       .catch((error) => {
         if (!cancelled) {
-          toast.error(error instanceof Error ? error.message : "加载个人信息失败");
+          setLoadError(error instanceof Error ? error.message : "加载个人信息失败");
         }
       })
       .finally(() => {
-        if (!cancelled) {
-          setLoading(false);
-        }
+        if (!cancelled) setLoading(false);
       });
     return () => {
       cancelled = true;
@@ -669,11 +857,22 @@ export function AccountDialog({ open, onOpenChange }: AccountDialogProps): JSX.E
           <DialogDescription>更新个人信息或修改登录密码</DialogDescription>
         </DialogHeader>
 
-        {loading || !profile ? (
+        {loading ? (
           <div className="flex items-center justify-center py-12">
             <Loader2 className="size-6 animate-spin text-muted-foreground" />
           </div>
-        ) : (
+        ) : loadError ? (
+          <div className="flex flex-col items-center justify-center gap-3 py-12 text-center">
+            <AlertTriangle className="size-6 text-destructive" />
+            <div className="space-y-1">
+              <p className="text-sm font-medium text-foreground">无法加载个人信息</p>
+              <p className="text-xs text-muted-foreground">{loadError}</p>
+            </div>
+            <Button variant="outline" size="sm" onClick={() => void loadProfile()}>
+              重试
+            </Button>
+          </div>
+        ) : !profile ? null : (
           <Tabs defaultValue="profile" className="w-full">
             <TabsList className="grid w-full grid-cols-2">
               <TabsTrigger value="profile">个人信息</TabsTrigger>
@@ -707,12 +906,13 @@ export function AccountDialog({ open, onOpenChange }: AccountDialogProps): JSX.E
 }
 ```
 
-**说明:**
+**说明(v2):**
+- `loadError` state + 重试按钮取代旧 plan 的「失败 toast + 永久 spinner」(回应 P1-5)
 - `getMe()` 在 dialog 打开时拉一次,这样能拿到 email(`useAuth().user` 不含 email)
-- ProfileFormSection 的 `onSuccess` 把 dialog 本地的 `profile` 同步,确保第二次打开 Tab 时显示更新后的值(在 dialog 不重新挂载的情况下)
-- **Pre-existing 限制**:即便如此,sidebar/header 显示的 display_name 仍不会同步(`useAuth().user` 未刷新)。这是 known limitation,见 plan 顶部说明
+- ProfileFormSection 的 `onSuccess` 把 dialog 本地的 `profile` 同步,**同时该子组件内部已经调过 `useAuth().refreshMe()`**,chat 顶栏用户名会立刻同步刷新(不再是 known limitation)
+- 「重试」走 `loadProfile`(`useCallback`),不需要重新打开 Dialog;失败原因显示在按钮上方
 
-- [ ] **Step 4.3: 确认 Tabs 组件存在**
+- [ ] **Step 5.3: 确认 Tabs 组件存在**
 
 Run:
 ```bash
@@ -721,7 +921,7 @@ test -f frontend/src/components/ui/tabs.tsx && echo "tabs.tsx exists" || echo "M
 
 Expected: `tabs.tsx exists`(已在 Step 1 准备时确认过,这一步是 sanity check)
 
-- [ ] **Step 4.4: 验证 TypeScript 编译**
+- [ ] **Step 5.4: 验证 TypeScript 编译**
 
 Run:
 ```bash
@@ -730,7 +930,7 @@ cd frontend && npx tsc --noEmit 2>&1 | grep -E "AccountDialog|account/" | head -
 
 Expected: 空或无错。
 
-- [ ] **Step 4.5: Commit**
+- [ ] **Step 5.5: Commit**
 
 ```bash
 git add frontend/src/components/account/AccountDialog.tsx
@@ -739,7 +939,7 @@ git commit -m "feat(account): add AccountDialog with profile + security tabs"
 
 ---
 
-## Task 5: 修改 `ChatShellHeader` — chat_first 分支加菜单项 + 挂 Dialog
+## Task 6: 修改 `ChatShellHeader` — chat_first 分支加菜单项 + 挂 Dialog
 
 **目的:** 让 chat_first 用户在 `/chat` 顶栏的用户菜单里看到「账户设置」,点击后打开 AccountDialog。
 
@@ -752,7 +952,7 @@ git commit -m "feat(account): add AccountDialog with profile + security tabs"
   - `ChatShellHeader.tsx:27` — function 开头
   - `ChatShellHeader.tsx:70-94` — `isChatFirst` 分支(目前直通到退出登录)
 
-- [ ] **Step 5.1: 改 imports — 加 useState + AccountDialog 引用**
+- [ ] **Step 6.1: 改 imports — 加 useState + AccountDialog 引用**
 
 Edit `frontend/src/components/chat/ChatShellHeader.tsx`:
 
@@ -776,7 +976,7 @@ import { ThemeSwitch } from "@/components/theme-switch";
 import { AccountDialog } from "@/components/account/AccountDialog";
 ```
 
-- [ ] **Step 5.2: 在函数内加 dialog state**
+- [ ] **Step 6.2: 在函数内加 dialog state**
 
 Edit `frontend/src/components/chat/ChatShellHeader.tsx`:
 
@@ -807,7 +1007,7 @@ export function ChatShellHeader() {
   return (
 ```
 
-- [ ] **Step 5.3: 在 isChatFirst 分支添加「账户设置」菜单项**
+- [ ] **Step 6.3: 在 isChatFirst 分支添加「账户设置」菜单项**
 
 Edit `frontend/src/components/chat/ChatShellHeader.tsx`:
 
@@ -885,7 +1085,7 @@ Edit `frontend/src/components/chat/ChatShellHeader.tsx`:
 - 用 `onSelect`(DropdownMenu 推荐)而非 `onClick`,因为 `onSelect` 会在菜单关闭后才触发,避免与 Dialog 打开动画冲突
 - 加在 isChatFirst 分支里,放在用户信息卡和退出登录之间,顺序自然
 
-- [ ] **Step 5.4: 在 header 末尾挂载 AccountDialog**
+- [ ] **Step 6.4: 在 header 末尾挂载 AccountDialog**
 
 Edit `frontend/src/components/chat/ChatShellHeader.tsx`:
 
@@ -910,7 +1110,7 @@ Edit `frontend/src/components/chat/ChatShellHeader.tsx`:
 }
 ```
 
-- [ ] **Step 5.5: 验证 TypeScript 编译**
+- [ ] **Step 6.5: 验证 TypeScript 编译**
 
 Run:
 ```bash
@@ -919,7 +1119,7 @@ cd frontend && npx tsc --noEmit 2>&1 | grep -E "ChatShellHeader|account" | head 
 
 Expected: 空。
 
-- [ ] **Step 5.6: 启动 dev server 手测 chat_first 用户路径**
+- [ ] **Step 6.6: 启动 dev server 手测 chat_first 用户路径**
 
 **前置:** 后端在跑(`cd backend && source .venv/bin/activate && uvicorn app.main:app --reload`)。如果没有 chat_first 测试用户,通过 admin 账号(admin/admin123)在 `/users` 页面创建一个 access_profile=chat_first 的用户。
 
@@ -938,7 +1138,7 @@ cd frontend && npm run dev
 
 如果任一项失败,根据浏览器 console / network 调查并修复。
 
-- [ ] **Step 5.7: Commit**
+- [ ] **Step 6.7: Commit**
 
 ```bash
 git add frontend/src/components/chat/ChatShellHeader.tsx
@@ -947,7 +1147,7 @@ git commit -m "feat(chat): add account dialog entry point for chat_first users"
 
 ---
 
-## Task 6: 重构 `settings/page.tsx` 使用共享子组件
+## Task 7: 重构 `settings/page.tsx` 使用共享子组件(承认 4 处 UX 变化 + 加 loadError 态)
 
 **目的:** 让 standard 用户的 `/settings` 页面与 chat_first 用户的 AccountDialog 走同一份表单逻辑,避免双份维护。standard 用户**视觉与行为不应有可察觉差异**。
 
@@ -956,7 +1156,7 @@ git commit -m "feat(chat): add account dialog entry point for chat_first users"
 
 **Approach:** 替换"个人信息"卡的 `<form>` 为 `<ProfileFormSection />`,替换"安全设置"卡的 `<form>` 为 `<PasswordFormSection showAlert={true} />`。原有的 PageSectionCard 外壳、侧边的 Card 概览、3 张装饰性 grid 卡片(部门 / 创建时间 / 当前展示身份)保持不变。
 
-- [ ] **Step 6.1: 修改 imports**
+- [ ] **Step 7.1: 修改 imports**
 
 Edit `frontend/src/app/settings/page.tsx`:
 
@@ -1017,6 +1217,7 @@ import { PageSectionCard } from "@/components/shared/PageSectionCard";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { roleBadgeVariant } from "@/lib/badge-styles";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -1026,9 +1227,9 @@ import { ProfileFormSection } from "@/components/account/ProfileFormSection";
 import { PasswordFormSection } from "@/components/account/PasswordFormSection";
 ```
 
-**说明:** 移除 `useMemo`、`Loader2`、`ShieldCheck`、`changePassword`、`updateMe`、`Button`、`Input`、`Label` — 全都搬到子组件了。
+**说明:** 移除 `useMemo`、`Loader2`、`ShieldCheck`、`changePassword`、`updateMe`、`Input`、`Label` — 全都搬到子组件了。**保留** `Button`(错误分支的「重试」按钮要用,见 Step 7.3)。
 
-- [ ] **Step 6.2: 删掉表单 state 与 handlers,只保留 profile 拉取**
+- [ ] **Step 7.2: 删掉表单 state 与 handlers,只保留 profile 拉取**
 
 Edit `frontend/src/app/settings/page.tsx`:
 
@@ -1148,6 +1349,7 @@ export default function SettingsPage(): JSX.Element {
   const { user: authUser } = useAuth();
   const [profile, setProfile] = useState<MeProfile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     void loadProfile();
@@ -1155,11 +1357,14 @@ export default function SettingsPage(): JSX.Element {
 
   async function loadProfile(): Promise<void> {
     setLoading(true);
+    setLoadError(null);
     try {
       const data = await getMe();
       setProfile(data);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "加载个人信息失败");
+      const msg = error instanceof Error ? error.message : "加载个人信息失败";
+      setLoadError(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
@@ -1168,7 +1373,12 @@ export default function SettingsPage(): JSX.Element {
   const currentRole = profile?.role || authUser?.role || "member";
 ```
 
-- [ ] **Step 6.3: 替换"个人信息"卡的 form 内容**
+**说明(v2):**
+- 加 `loadError` state,避免「失败后 profile=null + loading=false → 永久 Skeleton」的 bug(回应 P1-5)
+- 保留 toast,但增加 inline 错误显示(Step 7.3 渲染时用)
+- 「重试」入口在 Step 7.3 的错误渲染分支提供
+
+- [ ] **Step 7.3: 替换"个人信息"卡的 form 内容**
 
 Edit `frontend/src/app/settings/page.tsx`:
 
@@ -1276,14 +1486,22 @@ Edit `frontend/src/app/settings/page.tsx`:
                 description="更新显示名与邮箱。用户名和角色仍保持只读。"
               >
                 <div className="px-6 py-6">
-                  {loading || !profile ? (
+                  {loading ? (
                     <div className="space-y-4">
                       <Skeleton className="h-10 w-full" />
                       <Skeleton className="h-10 w-full" />
                       <Skeleton className="h-10 w-full" />
                       <Skeleton className="h-32 w-full" />
                     </div>
-                  ) : (
+                  ) : loadError ? (
+                    <div className="flex flex-col items-center justify-center gap-3 py-8 text-center">
+                      <p className="text-sm font-medium text-foreground">无法加载个人信息</p>
+                      <p className="text-xs text-muted-foreground">{loadError}</p>
+                      <Button variant="outline" size="sm" onClick={() => void loadProfile()}>
+                        重试
+                      </Button>
+                    </div>
+                  ) : !profile ? null : (
                     <div className="space-y-6">
                       <ProfileFormSection
                         initialDisplayName={profile.display_name ?? ""}
@@ -1325,11 +1543,14 @@ Edit `frontend/src/app/settings/page.tsx`:
               </PageSectionCard>
 ```
 
-**说明:**
-- 删掉 `action={profileDirty ? ... : ...}` 因为 dirty 状态在子组件内部,settings 页面拿不到。这是 known 视觉差异:**保存按钮上方的"有未保存修改 / 已同步"badge 消失**。这是为了换 DRY 付出的小代价。如果觉得不能接受,Step 6.3 可以改为不抽 ProfileFormSection,只抽 PasswordFormSection。
-- 3 张 grid 卡片从子组件外面渲染,因为它们用 `profile` 数据(部门、创建时间),不属于表单内容
+**重要 import 调整:** 由于错误分支需要 `<Button />`,Step 7.1 的 import 清单要把 `Button` 加回来。同样地,本步骤的 `loadProfile` 引用要确认在作用域内(在 Step 7.2 中保留)。
 
-- [ ] **Step 6.4: 替换"安全设置"卡的 form 内容**
+**承认的 UX 变化(对应 spec §5.2.E):**
+1. 个人信息卡右上角的「未保存修改 / 已同步」action Badge **消失**(`profileDirty` 状态进到子组件内部)
+2. 侧边账户概览的「当前展示身份」字段从「跟随输入实时变化」(原 `displayName || profile.username`)改为「显示已保存的 profile.display_name」 — **不再 live preview**;保存后通过 `setProfile` 同步显示
+3. 3 张 grid 卡片(部门 / 账号创建时间 / 当前展示身份)在 ProfileFormSection 外渲染(用 `profile` 数据,不属于表单内容) — 视觉位置略不同,但信息保留
+
+- [ ] **Step 7.4: 替换"安全设置"卡的 form 内容**
 
 Edit `frontend/src/app/settings/page.tsx`:
 
@@ -1438,7 +1659,7 @@ Edit `frontend/src/app/settings/page.tsx`:
 
 **说明:** 与 Step 6.3 同样的取舍 — 卡片右上角的状态 Badge 消失(状态信息现在在子组件内部显示)。"当前状态 / 最小长度 / 提交前检查"3 张冗余 grid 卡片删除(信息冗余,核心状态已在子组件 Badge 里)。
 
-- [ ] **Step 6.5: 删未使用的 import 与变量(防 lint 报错)**
+- [ ] **Step 7.5: 删未使用的 import 与变量(防 lint 报错)**
 
 Run:
 ```bash
@@ -1459,7 +1680,7 @@ cd frontend && npx tsc --noEmit 2>&1 | grep "settings/page" | head -20
 - `formatDateTime`(创建时间格式化)
 - `BadgeCheck/Building2/CalendarDays/KeyRound/Mail/Sparkles/UserRound`(侧边卡 icons)
 
-- [ ] **Step 6.6: 启动 dev server 回归 standard 用户**
+- [ ] **Step 7.6: 启动 dev server 回归 standard 用户**
 
 Run:
 ```bash
@@ -1469,23 +1690,27 @@ cd frontend && npm run dev
 用 admin 账号(admin/admin123,access_profile=standard)登录:
 - [ ] Sidebar 用户菜单点「个人设置」→ 跳 `/settings` ✓
 - [ ] 个人信息卡显示 username/role(只读)+ display_name/email 输入框,初值正确 ✓
-- [ ] 修改 display_name → 点「保存修改」→ toast「个人信息已更新」✓
+- [ ] 修改 display_name → 点「保存修改」→ toast「个人信息已更新」 ✓
+- [ ] **修改 display_name 保存后,左侧 Sidebar 顶部的用户名同步刷新**(refreshMe 已生效;若不刷新,说明 Task 2 / Task 4 有问题) ✓
 - [ ] 安全设置卡显示 Alert + 三个密码输入框 + 状态 Badge + 修改密码按钮 ✓
 - [ ] 改密码:旧/新/确认输入 → 点「修改密码」→ toast「密码已修改」表单清空 ✓
 - [ ] 旧密码输错 → toast 显示后端返回的错误信息 ✓
 - [ ] 侧边账户概览卡、关于系统卡、两个使用建议 Alert 都还在 ✓
+- [ ] **失败态:** 关闭后端 → 访问 `/settings` → 错误文案 + 「重试」按钮出现(**不是永久 Skeleton**) ✓;重启后端 → 点重试 → 数据加载成功 ✓
 
-**视觉允许的差异(plan 已声明):**
-- 个人信息卡右上角不再有「有未保存修改 / 已同步」Badge
-- 安全设置卡右上角不再有「至少 6 个字符 / 长度不足 / ...」Badge,改为出现在表单内的 footer
-- 安全设置卡里"当前状态 / 最小长度 / 提交前检查"3 张冗余 grid 卡片消失
+**承认的 4 处 UX 变化(用户已 sign off,Spec §5.2.E):**
+1. ✓ 个人信息卡右上角不再有「有未保存修改 / 已同步」Badge
+2. ✓ 安全设置卡右上角不再有动态状态 Badge,改为出现在表单内的 footer
+3. ✓ 安全设置卡里"当前状态 / 最小长度 / 提交前检查"3 张冗余 grid 卡片消失
+4. ✓ 侧边账户概览的「当前展示身份」字段从「跟随输入 live preview」改为「显示已保存的 profile.display_name」(在 input 中编辑时不再实时变化,保存后通过 setProfile 同步)
 
 **不允许的差异(若出现说明有 bug):**
 - 提交后未 toast、密码未真正修改、字段值未持久化
 - 侧边账户概览卡或两个 Alert 消失
 - 页面 crash 或白屏
+- profile 拉取失败时持续显示 Skeleton(应该显示错误 + 重试)
 
-- [ ] **Step 6.7: Commit**
+- [ ] **Step 7.7: Commit**
 
 ```bash
 git add frontend/src/app/settings/page.tsx
@@ -1494,7 +1719,7 @@ git commit -m "refactor(settings): reuse shared ProfileFormSection / PasswordFor
 
 ---
 
-## Task 7: chat_first 用户端到端手测 + 跨用户回归
+## Task 8: chat_first 用户端到端手测 + 跨用户回归
 
 **目的:** 在真实环境跑一遍 chat_first 用户的全路径,确认 spec §10 的所有验收项;再回归 standard 用户。
 
@@ -1506,7 +1731,7 @@ git commit -m "refactor(settings): reuse shared ProfileFormSection / PasswordFor
 - 数据库里有至少一个 access_profile=chat_first 的测试用户(若没有,admin 创建 username=`cf_qa`,password=`Cf!Qa2026`,role=`member`,access_profile=`chat_first`)
 - 数据库里有 admin 用户(admin/admin123)
 
-- [ ] **Step 7.1: chat_first 用户改密码全路径**
+- [ ] **Step 8.1: chat_first 用户改密码全路径**
 
 用 `cf_qa` / `Cf!Qa2026` 登录:
 - [ ] 自动跳到 `/chat`
@@ -1519,60 +1744,69 @@ git commit -m "refactor(settings): reuse shared ProfileFormSection / PasswordFor
 - [ ] 用旧密码 `Cf!Qa2026` 登录 → 失败
 - [ ] 用新密码 `Cf!Qa2027` 登录 → 成功
 
-- [ ] **Step 7.2: chat_first 用户改 display_name/email**
+- [ ] **Step 8.2: chat_first 用户改 display_name/email**
 
 仍用 `cf_qa` 登录(此时密码已是 `Cf!Qa2027`):
 - [ ] 顶栏「账户设置」→ Dialog 默认「个人信息」Tab
 - [ ] 改 display_name 为 `Chat First QA`、email 为 `cfqa+1@example.com` → 点「保存修改」
 - [ ] toast「个人信息已更新」
 - [ ] 切到「安全」再切回「个人信息」Tab → 表单显示更新后的 display_name(local snapshot 已刷新)
-- [ ] **Known limitation 验证**:顶栏 DropdownMenuTrigger 上的用户名仍显示旧的 display_name(`useAuth().user` 未自动刷新)。这是 pre-existing 行为,不阻塞验收。
+- [ ] **顶栏 DropdownMenuTrigger 用户名按钮立即同步刷新为 `Chat First QA`**(refreshMe 已生效;若不刷新,说明 Task 2 / Task 4 有问题,**阻塞验收**)
 
-- [ ] **Step 7.3: chat_first 用户错误路径**
+- [ ] **Step 8.3: chat_first 用户错误路径 + 失败态**
 
 仍用 `cf_qa` 登录:
 - [ ] 「安全」Tab 旧密码输错 → toast 显示错误信息(如「incorrect current password」或对应中文)
 - [ ] 「安全」Tab 新密码长度 5 → 点提交 → toast「新密码至少 6 个字符」
 - [ ] 「安全」Tab 新密码与确认不一致 → 点提交 → toast「两次输入的密码不一致」
 - [ ] 「个人信息」Tab email 填一个已被其他用户占用的值 → 点保存 → toast 显示 409 错误信息
+- [ ] **profile 拉取失败态:** 关闭后端 → 用户菜单点「账户设置」→ Dialog 内显示「无法加载个人信息」+ 错误信息 + 「重试」按钮(**不是永久 spinner**)
+- [ ] 重启后端 → 点「重试」→ 数据加载成功,Tabs 出现
 
-- [ ] **Step 7.4: chat_first 路由守卫不被对话框打破**
+- [ ] **Step 8.4: chat_first 路由守卫不被对话框打破**
 
 仍用 `cf_qa` 登录:
 - [ ] 打开 Account Dialog 时,浏览器地址栏仍是 `/chat`(对话框不动 URL)
 - [ ] 关闭 Dialog,地址栏仍是 `/chat`,无重定向
 - [ ] 手动改地址为 `/settings` → 被强制弹回 `/chat`(原有路由守卫仍生效)
 
-- [ ] **Step 7.5: standard 用户回归**
+- [ ] **Step 8.5: standard 用户回归(含 refreshMe 验证)**
 
 登出,用 admin/admin123 登录:
 - [ ] 自动跳到工作台首页(不是 /chat)
 - [ ] Sidebar 用户菜单点「个人设置」→ 跳 `/settings`
 - [ ] `/settings` 页面渲染正常,无白屏/报错
-- [ ] 完成 Step 6.6 列出的所有 standard 用户行为检查
+- [ ] 完成 Step 7.6 列出的所有 standard 用户行为检查(含 Sidebar 用户名同步刷新 + 失败态 + 4 处承认的 UX 变化)
 - [ ] `/chat`(admin 也可以进)的顶栏看不到「账户设置」(因为 isChatFirst=false 走的是「个人设置」链接到 /settings)
 
-- [ ] **Step 7.6: 后端测试再跑一次**
+- [ ] **Step 8.6: 后端测试 + 前端 build 一次性 gate**
 
-Run:
+Run(from repo root):
 ```bash
-cd backend && PYTHONPYCACHEPREFIX=/tmp/pycache python3 -m unittest backend.tests.integration.test_chat_first_self_service -v
+PYTHONPYCACHEPREFIX=/tmp/pycache python3 -m unittest backend.tests.integration.test_chat_first_self_service -v
 ```
 
 Expected: `Ran 4 tests in X.Xs — OK`
 
-- [ ] **Step 7.7: 整理 PR 说明并 push**
+```bash
+cd frontend && npm run build
+```
+
+Expected: 退出码 0,产线构建成功。`tsc --noEmit` 在 build 流程内会被执行,作为前端最终 gate(取代旧 plan 的 `tsc --noEmit | grep | head` 不可靠模式;回应 P2-2)。
+
+- [ ] **Step 8.7: 整理 PR 说明并 push**
 
 PR 描述包含:
 - Spec link: `tasks/chat-first-account-menu-password-change-2026-05-24.md`
 - Plan link: `tasks/chat-first-account-menu-password-change-plan-2026-05-24.md`
 - 改动摘要:
   - 新增 3 个共享组件(`AccountDialog` + `PasswordFormSection` + `ProfileFormSection`)
-  - `ChatShellHeader` chat_first 分支加菜单项
-  - `/settings` 页面重构为引用共享子组件
+  - `AuthContext` 加 `refreshMe()`,顺手修 pre-existing display_name 不同步问题
+  - `ChatShellHeader` chat_first 分支加菜单项 + 挂 Dialog
+  - `/settings` 页面重构为引用共享子组件(**承认 4 处可见 UX 变化**)
   - 后端集成测试 4 个用例
-- Known limitation:改 display_name 后 sidebar/header 不自动同步(pre-existing,与 standard 用户行为一致)
-- 测试:Task 1 (后端 4 用例)+ Task 7 (手测 chat_first + standard 回归)
+- 不支持清空 email/display_name(pre-existing,沿用 `|| undefined` 模式)
+- 测试:Task 1 (后端 4 用例)+ Task 8 (手测 chat_first + standard 回归 + 失败态 + npm run build)
 
 ```bash
 git push -u origin <branch-name>
@@ -1580,59 +1814,90 @@ gh pr create --title "feat(account): self-service password change for chat_first
 ## Summary
 - Adds account dialog (profile + security tabs) to ChatShellHeader so chat_first users can change their own password and edit display_name/email without leaving /chat
 - Extracts shared `<ProfileFormSection />` and `<PasswordFormSection />` so /settings page and AccountDialog share one source of truth
+- Adds `AuthContext.refreshMe()`, so editing display_name immediately syncs the sidebar/header username (also fixes a pre-existing issue on /settings)
 - Backend: zero changes (APIs already access_profile-agnostic); adds 4 integration tests locking the contract
 
 ## Test plan
 - [x] Backend `test_chat_first_self_service.py` 4 cases pass
 - [x] chat_first user changes own password end-to-end (login with new password works, old fails)
-- [x] chat_first user updates display_name and email
+- [x] chat_first user updates display_name and email; chat header username syncs immediately
 - [x] chat_first user error paths (wrong old password, password mismatch, duplicate email)
-- [x] standard user `/settings` regression (visual + behavior)
+- [x] chat_first profile-load failure shows error + retry button, not a permanent spinner
+- [x] standard user `/settings` core flows pass; sidebar username syncs after display_name save
 - [x] chat_first route guard still bounces /settings → /chat
+- [x] `cd frontend && npm run build` passes
 
-## Known limitation
-- Changing display_name does not auto-sync the sidebar/header username display until next login (pre-existing; `useAuth()` has no `refreshMe()`). Same behavior as standard user on `/settings`.
+## Acknowledged UX changes on /settings (sign-off in Spec §5.2.E)
+- Profile card: top-right "未保存修改 / 已同步" badge removed
+- Security card: top-right password-status badge moved into form footer
+- Security card: 3 decorative grid cells (current status / min length / pre-submit check) removed (redundant with footer badge)
+- Sidebar account overview: "当前展示身份" no longer live-previews input; updates after save
+
+## Known limitations
+- Cannot clear email/display_name (only change to a new non-empty value). Pre-existing backend behavior (`if x is not None` skip), unchanged in this PR.
+
+## E2E
+- Project has Playwright (`npm run test:e2e`). Skipped for this PR (scope is small, manual QA covers the paths). A follow-up smoke test for `/settings` regression is welcome but not in scope.
 
 ## Spec / Plan
-- Spec: tasks/chat-first-account-menu-password-change-2026-05-24.md
-- Plan: tasks/chat-first-account-menu-password-change-plan-2026-05-24.md
+- Spec: tasks/chat-first-account-menu-password-change-2026-05-24.md (v2)
+- Plan: tasks/chat-first-account-menu-password-change-plan-2026-05-24.md (v2)
 EOF
 )"
 ```
 
 ---
 
-## Self-Review
+## Self-Review (v2)
 
-### 1. Spec coverage
+### 1. Spec coverage(对应 v2 Spec 与 v2 Plan 任务编号)
 | Spec 节 | 对应 Task | OK |
 |---|---|---|
-| §5.1.A AccountDialog | Task 4 | ✓ |
-| §5.1.B ProfileFormSection | Task 3 | ✓ |
-| §5.1.C PasswordFormSection | Task 2 | ✓ |
-| §5.2.D ChatShellHeader 改动 | Task 5 | ✓ |
-| §5.2.E settings 重构 | Task 6 | ✓ |
+| §5.1.A AccountDialog(含 loadError) | Task 5 | ✓ |
+| §5.1.B ProfileFormSection(内部 refreshMe) | Task 4 | ✓ |
+| §5.1.C PasswordFormSection | Task 3 | ✓ |
+| §5.2.D ChatShellHeader 改动 | Task 6 | ✓ |
+| §5.2.E settings 重构(承认 4 处 UX 变化 + loadError) | Task 7 | ✓ |
+| §5.2.F AuthContext.refreshMe() | Task 2 | ✓ |
 | §5.3 后端零改动验证 | Task 1 (contract test) | ✓ |
 | §5.4 后端 4 用例 | Task 1 (4 cases) | ✓ |
-| §5.4 前端手测 QA 表 | Task 7 | ✓ |
-| §10 验收项 1-7 | Task 7 Step 7.1-7.6 | ✓ |
+| §5.4 前端 build gate (`npm run build`) | Task 8 Step 8.6 | ✓ |
+| §5.4 失败态 QA | Task 8 Step 8.3, Task 7 Step 7.6 | ✓ |
+| §10 chat_first 验收 | Task 8 Step 8.1-8.4 | ✓ |
+| §10 standard 验收 | Task 7 Step 7.6 + Task 8 Step 8.5 | ✓ |
+| §10 不支持清空(pre-existing) | Task 4 注释 + Task 8 PR 描述 | ✓ |
 
 ### 2. Placeholder scan
 - 无 TBD / TODO / "implement later"
-- 所有代码块完整
-- 所有 commit message 完整
+- 所有代码块完整,所有 commit message 完整
+- 后端测试用 `get_conn / create_jwt / sys.path.insert / _envelope`(回应 P1-1)
 
 ### 3. Type consistency
-- `MeProfile` 字段名(display_name, email, role, username, department, created_at)在 Task 3/4/6 间一致
-- `PasswordFormSection` props (`showAlert?: boolean; onSuccess?: () => void`) — Task 2 定义,Task 4 与 Task 6 都不传 `onSuccess`,Task 6 传 `showAlert={true}`,Task 4 传 `showAlert={false}` ✓
-- `ProfileFormSection` props (`initialDisplayName, initialEmail, username, role, onSuccess?`) — Task 3 定义,Task 4 与 Task 6 都传完整 4 + 可选 onSuccess ✓
-- `AccountDialog` props (`open, onOpenChange`) — Task 4 定义,Task 5 传完整 ✓
-- `changePassword(oldPassword, newPassword)` 签名来自 api.ts:6399,Task 2 调用一致 ✓
-- `updateMe({display_name?, email?})` 签名来自 api.ts:6387,Task 3 调用一致 ✓
-- 后端 API 路径:Task 1 用 `/api/v1/auth/change-password` 与 `/api/v1/auth/me`(PATCH),与后端 router prefix 一致(Step 1.3 已 fallback 说明)
+- `MeProfile` 字段(`user_id, username, display_name, email, role, access_profile, department, created_at`)— Task 5 / Task 7 间一致(来源 `api.ts:6318`)
+- `PasswordFormSection` props (`showAlert?: boolean; onSuccess?: () => void`)— Task 3 定义,Task 5 传 `showAlert={false}`,Task 7 传 `showAlert={true}` ✓
+- `ProfileFormSection` props (`initialDisplayName, initialEmail, username, role, onSuccess?`)— Task 4 定义,Task 5 与 Task 7 都按完整 4 字段 + 可选 onSuccess 传 ✓
+- `AccountDialog` props (`open, onOpenChange`)— Task 5 定义,Task 6 传完整 ✓
+- `AuthContextType.refreshMe: () => Promise<void>` — Task 2 定义,Task 4 内通过 `useAuth().refreshMe` 消费 ✓
+- `changePassword(oldPassword, newPassword)` 签名来自 `api.ts:6399`,Task 3 调用一致 ✓
+- `updateMe({display_name?, email?})` 签名来自 `api.ts:6387`,Task 4 调用一致 ✓
+- 后端 API 路径:Task 1 用 `/api/v1/auth/change-password` 与 `/api/v1/auth/me`(PATCH),与后端 router prefix 一致;响应 envelope `{"success", "data", "error"}` 一致(`common.py:6`)
+- 测试 helper 名:Task 1 `get_conn` (database.py:84) / `create_jwt` (auth_service.py:45),与生产代码一致 ✓
+
+### 4. 修订对照 review 项
+
+| review 编号 | 解决方式 | 落地位置 |
+|---|---|---|
+| P1-1 测试骨架 helper 错 | 改用 `get_conn` / `create_jwt`,加 `sys.path.insert(...)` | Task 1 Step 1.1 |
+| P1-2 ProfileFormSection 契约冲突 | Spec §5.1.B 改为 controlled props;Plan 维持一致 | Spec §5.1.B + Plan Task 4 |
+| P1-3 settings UX 矛盾 | Spec §5.2.E 列明 4 处可见变化(含 live preview)+ §10 明确允许 | Spec §5.2.E §10 + Plan Task 7 Step 7.6 |
+| P1-4 display_name 同步矛盾 | 加 AuthContext.refreshMe(),ProfileFormSection 内部调用 | Spec §5.2.F + Plan Task 2 + Task 4 内部 |
+| P1-5 profile 失败永久 spinner | AccountDialog & settings 都加 `loadError` + 重试按钮 | Plan Task 5 + Task 7 Step 7.2/7.3 |
+| P2-1 e2e 框架错误说法 | 改 PR 描述:项目有 Playwright,本次手测覆盖 | Plan Task 8 Step 8.7 PR body |
+| P2-2 `tsc \| grep` 不能作 gate | 加 `npm run build` 为 gate | Plan Task 8 Step 8.6 |
+| P2-3 清空 email/display_name 边界 | Spec §2 非目标 + §10 验收 + Task 4 代码注释 | Spec §2/§10 + Plan Task 4 |
 
 ---
 
 ## Execution Handoff
 
-Plan 已完成,保存到 `tasks/chat-first-account-menu-password-change-plan-2026-05-24.md`。
+Plan v2 已完成,保存到 `tasks/chat-first-account-menu-password-change-plan-2026-05-24.md`。

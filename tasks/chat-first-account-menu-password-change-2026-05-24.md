@@ -2,7 +2,14 @@
 
 **日期:** 2026-05-24
 **作者:** Ryan
-**状态:** Design — 待用户审阅
+**状态:** Design v2 — 审阅后修订(回应 P1-1 ~ P2-3),待 re-review
+
+**修订摘要(v2 vs v1):**
+- §5.1.B ProfileFormSection 契约:从「Props 无 / useAuth + refreshMe」改为「controlled props + AccountDialog 负责 getMe」,与 Plan 实际实现对齐(回应 P1-2)
+- §2/§5/§10:`AuthContext` 加 `refreshMe()` 纳入本次范围,顺手修 pre-existing 的 header/sidebar 不同步问题(回应 P1-4)
+- §5.2.E + §10:承认 `/settings` 4 处可见 UX 变化(dirty badge、密码状态 badge、3 张 grid 卡、侧边账户概览 live preview),不再宣称「视觉无可察觉差异」(回应 P1-3)
+- §5.1.A + §10:AccountDialog / settings 加 profile 拉取失败态(loadError + 重试按钮)(回应 P1-5)
+- §2 + §10:明确「不支持清空 email/display_name」为 pre-existing 限制(回应 P2-3)
 
 ---
 
@@ -25,7 +32,8 @@
 - `chat_first` 用户可在 Chat 界面内修改自己的登录密码(需输入旧密码)
 - `chat_first` 用户可在 Chat 界面内修改自己的 display_name 与 email
 - 不离开 `/chat` 路由,不触发 `auth-context` 的强制重定向
-- `standard` 用户现有体验不变
+- `AuthContext` 加 `refreshMe()` 方法,使 `chat_first` 与 `standard` 用户改 display_name 后 header / sidebar 用户名自动同步(顺手修复 pre-existing 不同步问题)
+- `standard` 用户 `/settings` 的核心**交互能力**(密码修改、个人信息修改)**完全保留**;允许 4 处装饰性 UI 元素出现可见变化(§5.2.E 详细列出,§10 验收)
 - 后端零改动
 
 ### 非目标
@@ -34,6 +42,7 @@
 - 强制密码修改后重新登录(与 standard 用户 `/settings` 现有行为保持一致)
 - 密码强度策略变更(沿用现有 ≥6 字符 + 两次输入一致的前端校验)
 - API Token 管理(`/auth/api-tokens`)纳入新弹层
+- **允许清空 email / display_name**:现有后端 `update_user_profile` 用 `if x is not None` 判断,前端表单空字符串经 `|| undefined` 后省略字段,等于无法清空。这是 pre-existing 行为,本次不修;用户只能改成新值,不能改回空(`backend/app/services/auth_service.py:184-213`)。
 
 ## 3. 范围内的关键决策(已与用户对齐)
 
@@ -43,6 +52,8 @@
 | 弹层范围 | 个人信息(display_name/email)+ 安全(修改密码),双 Tab |
 | chat_only(Phase 2) | 本次不动 |
 | 改密码后行为 | 不强制 logout,只 toast 提示;与 `/settings` 现有行为一致 |
+| settings 视觉差异 | **承认有可见变化**(§5.2.E 列明 4 处);共享子组件保持纯,不反向暴露 dirty / status 回调 |
+| display_name 改完后 header 同步 | **顺手修**:`AuthContext.refreshMe()` 由 `ProfileFormSection` 在 onSuccess 内调用 |
 
 ## 4. 架构概览
 
@@ -55,13 +66,19 @@ ChatShellHeader (现有组件,新增菜单项)
       ├─ [新] 账户设置 → setAccountDialogOpen(true)
       └─ 退出登录 (现有)
 
-AccountDialog (新组件)
-  └─ Tabs (shadcn)
-      ├─ 个人信息: <ProfileFormSection /> → updateMe()
-      └─ 安全:     <PasswordFormSection /> → changePassword()
+AccountDialog (新组件,自己负责 getMe + loadError 态)
+  ├─ open=true → getMe() → 成功:setProfile;失败:setLoadError + 重试按钮
+  └─ profile 就绪后 → Tabs (shadcn)
+      ├─ 个人信息: <ProfileFormSection initial={...} onSuccess={syncProfile} />
+      │           → updateMe() → 内部 useAuth().refreshMe() → 顶栏同步
+      └─ 安全:     <PasswordFormSection showAlert={false} />
+                  → changePassword()
 
-ProfileFormSection / PasswordFormSection (新共享子组件)
-  ↑ 同时被 /settings 页面 与 AccountDialog 复用
+ProfileFormSection / PasswordFormSection (新共享子组件,controlled)
+  ↑ 同时被 /settings 页面(showAlert=true)与 AccountDialog(showAlert=false)复用
+
+AuthContext (扩展)
+  └─ [新] refreshMe(): Promise<void> — 重拉 /auth/me 并 setUser
 ```
 
 ## 5. 详细改动清单
@@ -80,29 +97,51 @@ ProfileFormSection / PasswordFormSection (新共享子组件)
   ```
 - **结构:**
   - shadcn `<Dialog />` + `<Tabs />`
-  - Tab 1「个人信息」:渲染 `<ProfileFormSection />`
-  - Tab 2「安全」:渲染 `<PasswordFormSection />`
-- **数据来源:** `useAuth()` context
+  - 打开时调 `getMe()` 拉完整 profile(`useAuth().user` 不含 email,无法仅靠 context 渲染表单)
+  - profile 成功:渲染 Tabs;profile 失败:渲染错误信息 + 「重试」按钮(回应 P1-5)
+  - Tab 1「个人信息」:渲染 `<ProfileFormSection initial...={profile} onSuccess={同步本地 profile 快照} />`
+  - Tab 2「安全」:渲染 `<PasswordFormSection showAlert={false} />`
+- **状态:**
+  - `profile: MeProfile | null`
+  - `loading: boolean`
+  - `loadError: string | null`(失败时填错误信息)
 - **关闭逻辑:** 表单成功后保留弹层不自动关(允许连续操作两个 Tab),关闭按钮在右上角(Dialog 自带)
 - **toast:** 成功后弹 sonner toast 提示
 
 #### B. `<ProfileFormSection />`(新共享文件)
 
 - **位置:** `frontend/src/components/account/ProfileFormSection.tsx`
-- **Props:** 无(从 `useAuth()` 取当前用户初值)
+- **Props(controlled,由父组件提供初值):**
+  ```ts
+  interface ProfileFormSectionProps {
+    initialDisplayName: string;
+    initialEmail: string;
+    username: string;
+    role: string;
+    onSuccess?: (result: { display_name: string | null; email: string | null }) => void;
+  }
+  ```
 - **行为:**
-  - 字段:`display_name`、`email`(`username` 与 `role` 只读展示)
-  - 提交:`api.updateMe({ display_name, email })` → 成功 toast「个人信息已更新」+ 调用 `refreshMe()`(若 auth-context 已有)或本地 set
-  - 错误处理:与现有 settings/page.tsx 一致(409 邮箱重复、400 校验错误的中文提示)
+  - 字段:`display_name`、`email` 可编辑;`username` 与 `role` 只读展示
+  - 提交:`api.updateMe({ display_name: dn || undefined, email: em || undefined })`(沿用现有 `|| undefined` 模式 → 不支持清空,与 pre-existing 行为一致)
+  - 成功后顺序:① toast「个人信息已更新」 ② 调用 `useAuth().refreshMe()` 同步顶栏/sidebar ③ 调用 `onSuccess?.(result)` 让父级同步自己的 local snapshot
+  - 错误处理:409 邮箱重复 / 400 校验错误的中文提示(透传后端 message)
 - **复用:** 同时被 `settings/page.tsx` 与 `AccountDialog` 引用
+- **依赖:** `useAuth()` 必须暴露 `refreshMe()`(§5.2 F 实现)
 
 #### C. `<PasswordFormSection />`(新共享文件)
 
 - **位置:** `frontend/src/components/account/PasswordFormSection.tsx`
-- **Props:** 无
+- **Props:**
+  ```ts
+  interface PasswordFormSectionProps {
+    showAlert?: boolean;  // settings 页传 true(保留教育性 Alert),Dialog 传 false
+    onSuccess?: () => void;
+  }
+  ```
 - **行为:**
   - 字段:旧密码、新密码、确认新密码
-  - 客户端校验:新密码 ≥ 6 字符、两次输入一致(沿用 `settings/page.tsx:113-131` 现有规则)
+  - 客户端校验:新密码 ≥ 6 字符、两次输入一致(沿用 `settings/page.tsx:109-131` 现有规则)
   - 提交:`api.changePassword(oldPassword, newPassword)` → 成功 toast「密码已修改」+ 清空表单
   - 错误处理:400「当前密码错误」按现有规则展示
 - **复用:** 同时被 `settings/page.tsx` 与 `AccountDialog` 引用
@@ -112,17 +151,34 @@ ProfileFormSection / PasswordFormSection (新共享子组件)
 #### D. `ChatShellHeader.tsx`
 
 - **文件:** `frontend/src/components/chat/ChatShellHeader.tsx`
-- **改动 1:** 在 `isChatFirst` 分支(`ChatShellHeader.tsx:70-94` 之外的 chat_first 路径)添加一个 `<DropdownMenuItem onClick={...}>账户设置</DropdownMenuItem>`,放在用户信息卡和退出登录之间。
+- **改动 1:** 在 `isChatFirst` 分支(`ChatShellHeader.tsx:70-94`)添加一个 `<DropdownMenuItem onSelect={...}>账户设置</DropdownMenuItem>`,放在用户信息卡和退出登录之间。用 `onSelect` 而非 `onClick`,让菜单关闭动画跑完再开 Dialog,避免动画撞车。
 - **改动 2:** 组件本地 state `const [accountDialogOpen, setAccountDialogOpen] = useState(false)`。
 - **改动 3:** 在 header 渲染末尾挂载 `<AccountDialog open={accountDialogOpen} onOpenChange={setAccountDialogOpen} />`。
 - **icon:** lucide `<Settings />`(与 sidebar 菜单「个人设置」入口的图标一致)。
 
-#### E. `settings/page.tsx`(重构,行为不变)
+#### E. `settings/page.tsx`(重构,承认 4 处可见 UX 变化)
 
 - **文件:** `frontend/src/app/settings/page.tsx`
-- **改动:** 把现有"个人信息"卡和"安全设置"卡内部的表单与提交逻辑**替换为**引用 `<ProfileFormSection />` 和 `<PasswordFormSection />`。
-- **目的:** 保证 chat_first 弹层与 standard `/settings` 页的密码/个人信息编辑行为**单一来源**,避免双份维护。
-- **要求:** 重构后 standard 用户视觉与交互**不可有可察觉差异**(QA 步骤会要求人工核对)。
+- **改动 1:** 把"个人信息"卡和"安全设置"卡内部的表单与提交逻辑**替换为**引用 `<ProfileFormSection />` 和 `<PasswordFormSection showAlert={true} />`。
+- **改动 2:** profile 拉取失败时显示错误提示 + 重试按钮(回应 P1-5),不再用 `loading || !profile` 假装 loading。
+- **改动 3:** ProfileFormSection 的 `onSuccess` 回调里更新本地 `profile` snapshot(保证账户概览侧边卡的 display_name/email 在保存后同步)。
+- **目的:** 保证 chat_first 弹层与 standard `/settings` 页的密码/个人信息编辑**核心行为**走同一份代码,避免双份维护。
+- **承认的可见 UX 变化(用户已批准):**
+  1. 个人信息卡右上角的「未保存修改 / 已同步」Badge **消失**(原 `settings/page.tsx:193,197` 的 `profileDirty` 状态搬到子组件内部,父级拿不到)
+  2. 安全设置卡右上角的密码状态 Badge **消失**,状态信息改到表单内 footer(原 `settings/page.tsx:287,290`)
+  3. 安全卡里"当前状态 / 最小长度 / 提交前检查"3 张装饰性 grid 卡片 **删除**(原 `settings/page.tsx:345-360`,与新表单内的状态 Badge 冗余)
+  4. 侧边「账户概览」卡从「跟随输入实时变化」改为「显示已保存的 profile 值」(原 `settings/page.tsx:389,409` 的 `displayName || profile?.display_name || ...` 简化为 `profile?.display_name`;输入中不预览,保存后通过 `setProfile` 同步显示)
+- **保留不变的:** PageSectionCard 外壳、底部 3 张静态信息卡(部门 / 创建时间 / 当前展示身份)、"账户概览"卡其它字段(role、email 显示、部门、创建时间)、底部两个 Alert(使用建议 / 账户功能)、Header 与 Main 布局、Skeleton 加载占位。
+
+#### F. `AuthContext` 扩展 — 新增 `refreshMe()`
+
+- **文件:** `frontend/src/lib/auth-context.tsx`
+- **改动:**
+  - `AuthContextType` 接口加 `refreshMe: () => Promise<void>`(`auth-context.tsx:34-39`)
+  - `AuthProvider` 内部加 `refreshMe`(`useCallback`):重拉 `GET /auth/me`,成功则 `setUser(normalizeAuthUser(data))`,失败则保留现有 user 不动(不引入额外登出风险)
+  - `AuthContext.Provider value` 加 `refreshMe`(`auth-context.tsx:147`)
+- **目的:** 给 `ProfileFormSection` 提供同步顶栏的能力,**同时修复 standard 用户 `/settings` 改完 display_name 后 sidebar 不同步的 pre-existing 问题**(顺手修)。
+- **AuthUser 类型不动:** 仍是 `{user_id, username, display_name, role, access_profile}`,无 email 字段。`refreshMe` 拉到的 email/department/created_at 信息**不进** AuthContext(仍由各使用方自己 getMe 拉),只把 AuthUser 关心的 5 个字段写回。
 
 ### 5.3 后端
 
@@ -130,28 +186,41 @@ ProfileFormSection / PasswordFormSection (新共享子组件)
 
 - `POST /auth/change-password`(`backend/app/api/v1/auth.py:137-150`)用 `Depends(get_current_user)`,不区分 access_profile ✓
 - `PATCH /auth/me`(`backend/app/api/v1/auth.py:105-134`)用 `Depends(get_current_user)`,不区分 access_profile ✓
+- 响应包装:统一走 `app.schemas.common.ok(data) → {"success": True, "data": ..., "error": None}`(`backend/app/schemas/common.py:6`)— Plan 的测试断言要按此结构解析
 
 ### 5.4 测试
 
 #### 后端集成测试(新增)
 
 - **文件:** `backend/tests/integration/test_chat_first_self_service.py`(目录已存在)
+- **导入模式(与现有 integration test 一致):**
+  - 文件头部加 `sys.path.insert(0, str(Path(__file__).resolve().parents[2]))`(参见 `backend/tests/integration/test_nl_authored_skill_publish.py:9`)
+  - 用 `from app.core.database import get_conn, init_db`(**不是** `get_db_connection`)
+  - 用 `from app.services.auth_service import create_user, create_jwt`(**不是** `create_access_token`)
+  - 响应解析按 `r.json()["data"]`(已用 `ok()` 包装,见 §5.3)
+- **运行命令(从 repo root):**
+  ```
+  PYTHONPYCACHEPREFIX=/tmp/pycache python3 -m unittest backend.tests.integration.test_chat_first_self_service -v
+  ```
 - **测试用例:**
   1. `test_chat_first_user_can_change_own_password`:创建 access_profile=chat_first 用户 → 用其 JWT 调 `/auth/change-password` → 200 → 旧密码再登失败 → 新密码再登成功
-  2. `test_chat_first_user_change_password_rejects_wrong_old`:旧密码错 → 400「incorrect current password」
+  2. `test_change_password_rejects_wrong_old`:旧密码错 → 400「incorrect current password」
   3. `test_chat_first_user_can_update_own_profile`:chat_first 用户 PATCH `/auth/me` 改 display_name/email → 200 → GET `/auth/me` 字段已更新
-  4. `test_chat_first_user_email_unique_violation`:已被他人占用的 email → 409
+  4. `test_update_profile_email_unique_violation`:已被他人占用的 email → 409
 
 #### 前端
 
-- **不新增** e2e(项目无 e2e 框架)。
+- **不新增 Playwright e2e**:项目 `package.json:14` 有 `test:e2e: playwright test`,但本次功能范围小,先靠人工 QA 覆盖。如果担心 `/settings` 回归,后续可补一条 Playwright smoke(out of scope of this PR)。
+- **TypeScript / build gate:** 实施完成后必跑 `cd frontend && npm run build`(完整产线构建)— 不可仅用 `tsc --noEmit | grep | head` 作通过判定。
 - **人工 QA 检查表**(在 PR 描述里列):
   - chat_first 用户登录后在 `/chat` 顶栏看到「账户设置」
   - 点击后弹层正常打开,两个 Tab 可切换
   - 修改密码成功后 toast,弹层保持打开,可继续操作
-  - 修改 display_name 成功后 toast,左侧用户名同步刷新
+  - 修改 display_name 成功后 toast,**chat 顶栏的用户名按钮立即同步刷新**(refreshMe 已生效)
   - 旧密码错时显示错误提示
-  - standard 用户的 `/settings` 页面**视觉与行为无变化**(重构 sanity check)
+  - **profile 拉取失败时,弹层显示错误信息 + 重试按钮,而非永久 spinner**
+  - standard 用户的 `/settings` 页面核心交互(改密码、改个人信息)正常,**承认 §5.2.E 列明的 4 处可见 UX 变化**
+  - standard 用户改 display_name 后 sidebar 用户名同步刷新(顺带验证 refreshMe 在 settings 页也生效)
 
 ## 6. 数据流
 
@@ -179,10 +248,13 @@ ChatShellHeader.DropdownMenuItem onClick
 
 | 风险/边角 | 影响 | 应对 |
 |---|---|---|
-| settings 页面重构引入回归 | 中 | 重构后人工 QA 表必查 standard 用户体验;两个子组件无 props,逻辑 1:1 平移 |
+| settings 页面 4 处可见 UX 变化(§5.2.E) | 中 | 用户已在 v2 修订中显式批准;PR 描述列出每一处变化以便审阅 |
+| `refreshMe()` 失败如何降级? | 低 | `refreshMe` catch 内不重置 user(避免误登出);只让 header/sidebar 显示停在旧值,下次自然刷新 |
+| profile 拉取失败永久 spinner | 高(原 plan 缺) | AccountDialog / settings 均加 `loadError` 状态 + 重试按钮(回应 P1-5);失败时不再显示 spinner |
 | 弹层在 `/chat` 内打开会被 auth-context 弹回吗? | 无 | 弹层是组件级 state,不动 URL,不触发 pathname 监听 ✓ |
-| chat_first 用户能否调 `PATCH /auth/me`? | 无 | 后端不区分 access_profile,已验证 ✓ |
+| chat_first 用户能否调 `PATCH /auth/me`? | 无 | 后端不区分 access_profile,已验证 ✓(回应 P1-1 后端测试锁契约) |
 | Admin 是否可能为 chat_first? | 无 | `(admin)/users/page.tsx` 强制 admin 必须 standard;chat_first 菜单不需要「平台配置」项 ✓ |
+| 清空 email/display_name | 设计已知限制 | 沿用现有 `\|\| undefined` + `if x is not None` 模式,**不支持清空**(§2 非目标)。PR 描述与验收均显式声明 |
 | 改完密码后 JWT 仍有效? | 低 | 与 `/settings` 现有行为一致;若未来需要"改密强制重登",作为独立 ticket |
 | 用户菜单视觉风格是否与 sidebar 一致? | 低 | ChatShellHeader 已用同一套 DropdownMenu primitives,新增 item 风格自然一致 |
 
@@ -190,28 +262,45 @@ ChatShellHeader.DropdownMenuItem onClick
 
 | 类目 | 文件 | 估算行数 |
 |---|---|---|
-| 新增 `AccountDialog.tsx` | 1 | ~80 |
-| 新增 `ProfileFormSection.tsx` | 1 | ~120(从 settings 平移) |
+| 新增 `AccountDialog.tsx`(含 loadError) | 1 | ~110 |
+| 新增 `ProfileFormSection.tsx` | 1 | ~120(从 settings 平移 + 加 refreshMe 调用) |
 | 新增 `PasswordFormSection.tsx` | 1 | ~120(从 settings 平移) |
 | 修改 `ChatShellHeader.tsx` | 1 | +~15 |
-| 重构 `settings/page.tsx` | 1 | -~200, +~30(替换为子组件引用) |
-| 新增后端测试 | 1 | ~150 |
-| **合计** | **6 个文件** | **~315 净增** |
+| 修改 `auth-context.tsx`(加 refreshMe) | 1 | +~25 |
+| 重构 `settings/page.tsx`(含 loadError + 4 处 UX 变化) | 1 | -~200, +~50 |
+| 新增后端测试 | 1 | ~180 |
+| **合计** | **7 个文件** | **~420 净增** |
 
 ## 9. 实施顺序
 
-1. 抽离共享子组件 `<ProfileFormSection />` + `<PasswordFormSection />`,先在 `settings/page.tsx` 里完成替换,确保 standard 用户行为不变(人工跑一次回归)
-2. 新增 `<AccountDialog />`,引用两个子组件
-3. 修改 `ChatShellHeader.tsx`,挂载 dialog 并加菜单项
-4. 后端集成测试
-5. 人工 QA 表
+1. **后端集成测试**(先,锁契约 + 验证 §5.3 后端零改动假设)
+2. **`AuthContext.refreshMe()`**(必须先于 ProfileFormSection,因为子组件 useAuth().refreshMe)
+3. **`<PasswordFormSection />`**(无外部依赖)
+4. **`<ProfileFormSection />`**(依赖 Step 2 的 refreshMe)
+5. **`<AccountDialog />`**(组合两个子组件 + getMe + loadError)
+6. **`ChatShellHeader.tsx`**(挂 Dialog,加菜单项)
+7. **`settings/page.tsx`** 重构(替换为子组件引用 + 加 loadError + 删 dirty badge / 状态 badge / 3 grid 卡 / live preview)
+8. **人工 QA 表 + 前端 `npm run build`**
 
 ## 10. 验收标准
 
-- [ ] chat_first 用户在 `/chat` 顶栏点用户菜单可看到「账户设置」
+**chat_first 用户:**
+- [ ] 登录后在 `/chat` 顶栏点用户菜单可看到「账户设置」
 - [ ] 「账户设置」弹层包含「个人信息」「安全」两个 Tab
-- [ ] chat_first 用户可成功修改自己的密码,新密码可登录,旧密码不可登录
-- [ ] chat_first 用户可成功修改自己的 display_name 与 email
-- [ ] 后端集成测试 4 个用例全部通过
-- [ ] standard 用户的 `/settings` 页面视觉与交互无可察觉差异(人工核对通过)
-- [ ] standard 用户的 Sidebar 用户菜单不受影响
+- [ ] 可成功修改自己的密码,新密码可登录,旧密码不可登录
+- [ ] 可成功修改自己的 display_name 与 email
+- [ ] **改 display_name 后,chat 顶栏用户名按钮立即同步刷新**(refreshMe 生效)
+- [ ] profile 拉取失败时显示错误 + 重试按钮,**不会永久 spinner**
+
+**standard 用户:**
+- [ ] `/settings` 页面核心交互(改密码、改个人信息)正常
+- [ ] 改 display_name 后 sidebar 用户名同步刷新(refreshMe 顺带修)
+- [ ] profile 拉取失败时显示错误 + 重试,不永久 Skeleton
+- [ ] **承认 4 处可见 UX 变化**(§5.2.E)— 用户已 sign off,不视作回归
+- [ ] Sidebar 用户菜单不受影响
+
+**契约/限制:**
+- [ ] 后端集成测试 4 个用例全部通过(`PYTHONPYCACHEPREFIX=/tmp/pycache python3 -m unittest backend.tests.integration.test_chat_first_self_service -v`)
+- [ ] `cd frontend && npm run build` 通过
+- [ ] **不支持清空** email / display_name(pre-existing 限制,PR 描述明确声明)
+- [ ] chat_first 路由守卫仍生效(手动访问 `/settings` 被弹回 `/chat`)
