@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app.core.config import get_settings  # noqa: E402
-from app.core.database import get_conn, init_db  # noqa: E402
+from app.core.database import execute, get_conn, init_db  # noqa: E402
 from app.main import app  # noqa: E402
 from app.services.auth_service import create_jwt, create_user  # noqa: E402
 
@@ -61,6 +61,16 @@ class ChatFirstSelfServiceTests(unittest.TestCase):
             display_name="ChatFirst Tester",
         )
         self.headers = {"Authorization": f"Bearer {self.token}"}
+        self._extra_user_ids: list[str] = []
+
+    def tearDown(self) -> None:
+        user_ids = [self.user_id, *self._extra_user_ids]
+        with get_conn() as conn:
+            execute(
+                conn,
+                "DELETE FROM users WHERE user_id = ANY(%s)",
+                (user_ids,),
+            )
 
     def _envelope(self, response) -> dict:
         """Unwrap the standard `{"success": True, "data": ...}` envelope."""
@@ -123,7 +133,7 @@ class ChatFirstSelfServiceTests(unittest.TestCase):
         other_username = f"other_{os.urandom(4).hex()}"
         other_email = f"taken_{other_username}@example.com"
         with get_conn() as conn:
-            create_user(
+            other_user_id = create_user(
                 conn,
                 username=other_username,
                 password="anything-1",
@@ -131,6 +141,7 @@ class ChatFirstSelfServiceTests(unittest.TestCase):
                 access_profile="standard",
                 email=other_email,
             )
+        self._extra_user_ids.append(other_user_id)
 
         r = self.client.patch(
             "/api/v1/auth/me",
