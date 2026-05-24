@@ -1,0 +1,193 @@
+{
+  "schema_version": "medication_order_safety_batch_preflight/v1",
+  "generated_at": "2026-05-24T11:18:01.023874+00:00",
+  "input": {
+    "manifest_path_omitted": true,
+    "input_paths_omitted": true,
+    "input_filenames_omitted": true,
+    "raw_pdfs_not_committed": true,
+    "case_count_requested": 2
+  },
+  "runtime": {
+    "parse_strategy": "vlm_ocr",
+    "external_llm_allowed": false,
+    "default_mode": "mock_llm_no_external_call",
+    "manual_context_mode": "source_backed_only"
+  },
+  "summary": {
+    "case_count": 2,
+    "completed_cases": 2,
+    "failed_cases": 0,
+    "manual_context_declared_cases": 0,
+    "manual_context_ignored_cases": 0,
+    "manual_context_used_cases": 0,
+    "order_strict_ready_cases": 0,
+    "order_subset_ready_cases": 2,
+    "parse_failed_cases": 0,
+    "pilot_ready_cases": 0,
+    "preflight_error_cases": 0,
+    "renal_blocked_cases": 2,
+    "renal_ready_cases": 0,
+    "runtime_smoke_passed_cases": 2,
+    "order_core_gap_totals": {
+      "orders_total": 80,
+      "complete_source_backed_orders": 26,
+      "incomplete_or_unsupported_orders": 54,
+      "missing_field_counts": {
+        "frequency": 54
+      },
+      "raw_order_details_omitted": true
+    },
+    "renal_context_gap_totals": {
+      "source_backed_renal_labs": 12,
+      "missing_field_counts": {
+        "weight": 2
+      },
+      "raw_lab_details_omitted": true
+    },
+    "source_availability_totals": {
+      "cases_with_source_availability": 2,
+      "weight_source_status_counts": {
+        "no_explicit_value_detected": 2
+      },
+      "counts": {
+        "explicit_weight_value_context_lines": 0,
+        "frequency_and_route_context_lines": 0,
+        "frequency_context_lines": 2,
+        "line_count": 1140,
+        "order_context_lines": 50,
+        "order_context_with_frequency_or_route_lines": 8,
+        "route_context_lines": 114,
+        "unknown_weight_context_lines": 4,
+        "weight_context_lines": 4
+      },
+      "source_text_omitted": true,
+      "source_values_omitted": true,
+      "source_line_examples_omitted": true
+    }
+  },
+  "cases": [
+    {
+      "case_index": 1,
+      "completed": true,
+      "pilot_ready": false,
+      "order_strict_ready": false,
+      "order_subset_ready": true,
+      "renal_ready": false,
+      "manual_context_declared": false,
+      "manual_context_ignored": false,
+      "manual_context_used": false,
+      "runtime_smoke_passed": true,
+      "preflight_error_count": 0,
+      "parse_error_count": 0,
+      "parse_warning_count": 0,
+      "checkpoint_summary": {
+        "order_core_fields_source_backed": "ready_for_complete_source_backed_subset_issue_check",
+        "renal_dose_context_source_backed": "insufficient_info_expected"
+      },
+      "source_availability": {
+        "available": true,
+        "weight_source_status": "no_explicit_value_detected",
+        "counts": {
+          "explicit_weight_value_context_lines": 0,
+          "frequency_and_route_context_lines": 0,
+          "frequency_context_lines": 1,
+          "line_count": 570,
+          "order_context_lines": 25,
+          "order_context_with_frequency_or_route_lines": 4,
+          "route_context_lines": 57,
+          "unknown_weight_context_lines": 2,
+          "weight_context_lines": 2
+        },
+        "source_text_omitted": true,
+        "source_values_omitted": true,
+        "source_line_examples_omitted": true
+      },
+      "order_core_gap": {
+        "orders_total": 40,
+        "complete_source_backed_orders": 13,
+        "incomplete_or_unsupported_orders": 27,
+        "missing_field_counts": {
+          "frequency": 27
+        },
+        "raw_order_details_omitted": true
+      },
+      "renal_context_gap": {
+        "source_backed_renal_labs": 6,
+        "missing_field_counts": {
+          "weight": 1
+        },
+        "raw_lab_details_omitted": true
+      },
+      "blocking_reasons": [
+        "renal_context_checkpoint_not_ready"
+      ],
+      "non_blocking_reasons": [
+        "order_subset_mode:missing_medication_order_core_fields"
+      ],
+      "raw_report_omitted": true
+    },
+    {
+      "case_index": 2,
+      "completed": true,
+      "pilot_ready": false,
+      "order_strict_ready": false,
+      "order_subset_ready": true,
+      "renal_ready": false,
+      "manual_context_declared": false,
+      "manual_context_ignored": false,
+      "manual_context_used": false,
+      "runtime_smoke_passed": true,
+      "preflight_error_count": 0,
+      "parse_error_count": 0,
+      "parse_warning_count": 0,
+      "checkpoint_summary": {
+        "order_core_fields_source_backed": "ready_for_complete_source_backed_subset_issue_check",
+        "renal_dose_context_source_backed": "insufficient_info_expected"
+      },
+      "source_availability": {
+        "available": true,
+        "weight_source_status": "no_explicit_value_detected",
+        "counts": {
+          "explicit_weight_value_context_lines": 0,
+          "frequency_and_route_context_lines": 0,
+          "frequency_context_lines": 1,
+          "line_count": 570,
+          "order_context_lines": 25,
+          "order_context_with_frequency_or_route_lines": 4,
+          "route_context_lines": 57,
+          "unknown_weight_context_lines": 2,
+          "weight_context_lines": 2
+        },
+        "source_text_omitted": true,
+        "source_values_omitted": true,
+        "source_line_examples_omitted": true
+      },
+      "order_core_gap": {
+        "orders_total": 40,
+        "complete_source_backed_orders": 13,
+        "incomplete_or_unsupported_orders": 27,
+        "missing_field_counts": {
+          "frequency": 27
+        },
+        "raw_order_details_omitted": true
+      },
+      "renal_context_gap": {
+        "source_backed_renal_labs": 6,
+        "missing_field_counts": {
+          "weight": 1
+        },
+        "raw_lab_details_omitted": true
+      },
+      "blocking_reasons": [
+        "renal_context_checkpoint_not_ready"
+      ],
+      "non_blocking_reasons": [
+        "order_subset_mode:missing_medication_order_core_fields"
+      ],
+      "raw_report_omitted": true
+    }
+  ],
+  "scope_note": "Batch pilot preflight only; no new L1 fields, graph branch, reasoning_mode, deterministic engine, PPI full review, DDI review, or clinical validation claim.",
+  "privacy_note": "Output intentionally omits manifest paths, input filenames, patient identifiers, drug names, lab names, source excerpts, original document contents, and original measurement/order values."
+}

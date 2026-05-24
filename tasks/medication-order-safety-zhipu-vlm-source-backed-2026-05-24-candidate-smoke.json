@@ -1,0 +1,94 @@
+{
+  "schema_version": "medication_order_safety_pilot_candidate_smoke/v1",
+  "generated_at": "2026-05-24T11:18:01.029923+00:00",
+  "input": {
+    "source_kind": "local_manifest_plus_sanitized_operations_pack",
+    "manifest_path_omitted": true,
+    "operations_pack_path_omitted": true,
+    "input_paths_omitted": true,
+    "input_filenames_omitted": true,
+    "raw_pdfs_not_committed": true,
+    "raw_patient_facts_not_committed": true,
+    "raw_reports_omitted": true
+  },
+  "runtime": {
+    "parse_strategy": "vlm_ocr",
+    "external_llm_allowed": false,
+    "default_mode": "mock_llm_no_external_call",
+    "manual_context_mode": "source_backed_only"
+  },
+  "decision": {
+    "decision": "blocked_by_operations_pack",
+    "all_selected_candidates_passed": false,
+    "blocking_reasons": [
+      "operations_pack_not_candidate_runnable"
+    ]
+  },
+  "summary": {
+    "manifest_case_count": 2,
+    "candidate_smoke_failed_cases": 0,
+    "candidate_smoke_passed_cases": 0,
+    "completed_candidate_cases": 0,
+    "manual_context_declared_cases": 0,
+    "manual_context_ignored_cases": 0,
+    "manual_context_used_cases": 0,
+    "parse_failed_cases": 0,
+    "preflight_error_cases": 0,
+    "runtime_smoke_passed_cases": 0,
+    "selected_candidate_cases": 0,
+    "skipped_cases": 2
+  },
+  "case_indexes": {
+    "selected_for_candidate_smoke": [],
+    "skipped_not_accepted": [
+      1,
+      2
+    ],
+    "candidate_smoke_passed": [],
+    "candidate_smoke_failed": []
+  },
+  "blocking_reason_counts": {},
+  "non_blocking_reason_counts": {},
+  "cases": [
+    {
+      "case_index": 1,
+      "selected_for_candidate_smoke": false,
+      "completed": false,
+      "candidate_smoke_passed": false,
+      "pilot_ready": false,
+      "runtime_smoke_passed": false,
+      "manual_context_declared": false,
+      "manual_context_ignored": false,
+      "manual_context_used": false,
+      "preflight_error_count": 0,
+      "parse_error_count": 0,
+      "parse_warning_count": 0,
+      "checkpoint_summary": {},
+      "blocking_reasons": [],
+      "non_blocking_reasons": [],
+      "skipped_reason": "not_in_accepted_candidate_indexes",
+      "raw_report_omitted": true
+    },
+    {
+      "case_index": 2,
+      "selected_for_candidate_smoke": false,
+      "completed": false,
+      "candidate_smoke_passed": false,
+      "pilot_ready": false,
+      "runtime_smoke_passed": false,
+      "manual_context_declared": false,
+      "manual_context_ignored": false,
+      "manual_context_used": false,
+      "preflight_error_count": 0,
+      "parse_error_count": 0,
+      "parse_warning_count": 0,
+      "checkpoint_summary": {},
+      "blocking_reasons": [],
+      "non_blocking_reasons": [],
+      "skipped_reason": "not_in_accepted_candidate_indexes",
+      "raw_report_omitted": true
+    }
+  ],
+  "scope_note": "Candidate smoke only; runs accepted case indexes from the sanitized operations pack and keeps the batch-level acceptance decision unchanged. It does not claim clinical validation, production launch readiness, or deterministic clinical rule evaluation.",
+  "privacy_note": "Output intentionally omits manifest paths, input filenames, patient identifiers, drug names, lab names, source excerpts, original document contents, and original measurement/order values."
+}
