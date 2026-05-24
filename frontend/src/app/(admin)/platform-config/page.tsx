@@ -8,6 +8,16 @@ import { ADMIN_ITEMS } from "@/components/layout/sidebar-data";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { ImageIcon } from "lucide-react";
+
+const PLATFORM_CONFIG_ITEMS = [
+  {
+    title: "品牌与登录页",
+    url: "/platform-config/branding",
+    icon: ImageIcon,
+  },
+  ...ADMIN_ITEMS,
+];
 
 export default function PlatformConfigPage() {
   const { user } = useAuth();
@@ -34,7 +44,7 @@ export default function PlatformConfigPage() {
       </Header>
       <Main>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {ADMIN_ITEMS.map((item) => {
+          {PLATFORM_CONFIG_ITEMS.map((item) => {
             const Icon = item.icon;
             return (
               <Link key={item.url} href={item.url}>
@@ -63,6 +73,7 @@ export default function PlatformConfigPage() {
 }
 
 const ADMIN_DESCRIPTIONS: Record<string, string> = {
+  "/platform-config/branding": "配置系统名称和登录页 Logo",
   "/users": "管理系统用户、角色和访问权限",
   "/departments": "管理科室与部门架构",
   "/skills": "查看、编辑和管理所有技能",

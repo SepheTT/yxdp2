@@ -29,6 +29,7 @@ from app.api.v1.skills_from_blueprint import router as skills_from_blueprint_rou
 from app.api.v1.review_artifacts import router as review_artifacts_router
 from app.api.v1.external import router as external_router
 from app.api.v1.external_admin import router as external_admin_router
+from app.api.v1.branding import router as branding_router
 from app.core.config import get_settings
 from app.core.database import close_pool, fetch_one, get_conn, init_db, init_pool
 from app.retrieval.pg_qdrant_stack import require_stack_or_raise
@@ -218,6 +219,7 @@ if generate_latest is not None and CONTENT_TYPE_LATEST is not None:
 
 
 app.include_router(auth_router, prefix=settings.api_prefix)
+app.include_router(branding_router, prefix=settings.api_prefix)
 app.include_router(users_router, prefix=settings.api_prefix)
 app.include_router(departments_router, prefix=settings.api_prefix)
 app.include_router(files_router, prefix=settings.api_prefix)

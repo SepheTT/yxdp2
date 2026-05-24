@@ -10,6 +10,7 @@ import {
   Shield,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
+import { useBranding } from "@/lib/branding-context";
 import {
   getChatFeatureUnavailableMessage,
   getFeatureFlagsResult,
@@ -58,6 +59,10 @@ function LoginPageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const auth = useAuth();
+  const { branding } = useBranding();
+  const appName = branding.app_name;
+  const appSubtitle = branding.app_subtitle;
+  const loginLogoUrl = branding.login_logo_url;
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -114,13 +119,26 @@ function LoginPageInner() {
         <div className="absolute bottom-[-72px] right-[-32px] size-72 rounded-full border border-primary/15 bg-primary/10 blur-3xl" />
 
         <div className="relative z-10 flex w-full flex-col justify-center gap-10 px-12 py-12 xl:px-20 xl:py-16 -mt-16">
-          <div className="flex items-center gap-3">
-            <div className="flex size-11 items-center justify-center rounded-md bg-primary text-primary-foreground shadow-sm">
-              <Activity className="size-5" />
-            </div>
-            <div>
-              <div className="text-lg font-semibold tracking-tight text-white">MedAI OS</div>
-              <div className="text-sm text-white/55">AI Skill Workspace</div>
+          <div className="space-y-5">
+            {loginLogoUrl ? (
+              <div className="max-w-[560px] rounded-md bg-white p-4 shadow-sm">
+                <img
+                  src={loginLogoUrl}
+                  alt={`${appName} Logo`}
+                  className="max-h-24 w-full object-contain"
+                />
+              </div>
+            ) : null}
+            <div className="flex items-center gap-3">
+              <div className="flex size-11 items-center justify-center rounded-md bg-primary text-primary-foreground shadow-sm">
+                <Activity className="size-5" />
+              </div>
+              <div>
+                <div className="text-lg font-semibold tracking-tight text-white">{appName}</div>
+                {appSubtitle ? (
+                  <div className="text-sm text-white/55">{appSubtitle}</div>
+                ) : null}
+              </div>
             </div>
           </div>
 
@@ -165,13 +183,24 @@ function LoginPageInner() {
 
       <section className="flex items-center justify-center px-6 py-10 sm:px-10 lg:px-14">
         <div className="w-full max-w-[440px]">
+          {loginLogoUrl ? (
+            <div className="mb-6 flex justify-center lg:hidden">
+              <img
+                src={loginLogoUrl}
+                alt={`${appName} Logo`}
+                className="max-h-16 max-w-full object-contain"
+              />
+            </div>
+          ) : null}
           <div className="mb-8 flex items-center gap-3 lg:hidden">
             <div className="flex size-10 items-center justify-center rounded-md bg-primary text-primary-foreground">
               <Activity className="size-5" />
             </div>
             <div>
-              <div className="text-lg font-semibold tracking-tight">MedAI OS</div>
-              <div className="text-sm text-muted-foreground">AI Skill Workspace</div>
+              <div className="text-lg font-semibold tracking-tight">{appName}</div>
+              {appSubtitle ? (
+                <div className="text-sm text-muted-foreground">{appSubtitle}</div>
+              ) : null}
             </div>
           </div>
 

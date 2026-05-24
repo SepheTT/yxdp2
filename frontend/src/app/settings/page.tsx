@@ -19,6 +19,7 @@ import {
   updateMe,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { useBranding } from "@/lib/branding-context";
 import { PageSectionCard } from "@/components/shared/PageSectionCard";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
@@ -55,6 +56,7 @@ function formatDateTime(value?: string | null): string {
 
 export default function SettingsPage(): JSX.Element {
   const { user: authUser } = useAuth();
+  const { branding } = useBranding();
   const [profile, setProfile] = useState<MeProfile | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -431,12 +433,12 @@ export default function SettingsPage(): JSX.Element {
                 <CardContent className="space-y-3 px-6 py-4">
                   <div className="rounded-lg border border-border-faint bg-secondary px-4 py-3">
                     <div className="text-badge text-muted-foreground">系统</div>
-                    <div className="mt-1 text-sm font-medium text-foreground">MedAI OS</div>
+                    <div className="mt-1 text-sm font-medium text-foreground">{branding.app_name}</div>
                   </div>
                   <div className="rounded-lg border border-border-faint bg-secondary px-4 py-3">
                     <div className="text-badge text-muted-foreground">描述</div>
                     <div className="mt-1 text-sm leading-6 text-foreground">
-                      AI 技能编排、知识增强、任务协同一体化平台
+                      {branding.app_subtitle || "AI 技能编排、知识增强、任务协同一体化平台"}
                     </div>
                   </div>
                   <div className="rounded-lg border border-border-faint bg-secondary px-4 py-3">

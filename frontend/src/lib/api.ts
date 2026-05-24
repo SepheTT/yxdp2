@@ -1592,6 +1592,76 @@ const API_BASE = (typeof window === "undefined" && process.env.API_INTERNAL_URL)
   : _publicBase;
 export { API_BASE };
 
+export type PlatformBranding = {
+  app_name: string;
+  app_subtitle: string;
+  login_logo_url: string | null;
+  login_logo_updated_at?: string | null;
+};
+
+export const DEFAULT_PLATFORM_BRANDING: PlatformBranding = {
+  app_name: "MedAI OS",
+  app_subtitle: "AI Skill Workspace",
+  login_logo_url: null,
+  login_logo_updated_at: null,
+};
+
+function resolveApiAssetUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  if (/^https?:\/\//i.test(url)) return url;
+  const apiOrigin = API_BASE.replace(/\/api\/v1$/, "");
+  if (url.startsWith("/")) {
+    return `${apiOrigin}${url}`;
+  }
+  return `${API_BASE}/${url.replace(/^\/+/, "")}`;
+}
+
+function normalizePlatformBranding(branding: PlatformBranding): PlatformBranding {
+  return {
+    app_name: branding.app_name?.trim() || DEFAULT_PLATFORM_BRANDING.app_name,
+    app_subtitle: branding.app_subtitle ?? DEFAULT_PLATFORM_BRANDING.app_subtitle,
+    login_logo_url: resolveApiAssetUrl(branding.login_logo_url),
+    login_logo_updated_at: branding.login_logo_updated_at ?? null,
+  };
+}
+
+export async function getPlatformBranding(): Promise<PlatformBranding> {
+  // Public endpoint: use raw fetch so a future accidental 401 does not trigger
+  // handleUnauthorized() while the login page is rendering.
+  // Client-only: do not call from Server Components, because API_INTERNAL_URL
+  // may be container-only and must not leak into rendered asset URLs.
+  const response = await fetch(`${API_BASE}/branding`, { cache: "no-store" });
+  let payload: ApiEnvelope<PlatformBranding> | PlatformBranding | null = null;
+  try {
+    payload = (await response.json()) as ApiEnvelope<PlatformBranding> | PlatformBranding;
+  } catch {
+    payload = null;
+  }
+  if (!response.ok || payload === null) {
+    throw new ApiRequestError(response.status, response.statusText || "request failed");
+  }
+  const data = isApiEnvelope<PlatformBranding>(payload) ? payload.data : payload;
+  return normalizePlatformBranding(data);
+}
+
+export async function updatePlatformBranding(payload: {
+  app_name?: string;
+  app_subtitle?: string;
+}): Promise<PlatformBranding> {
+  const data = await requestJson<PlatformBranding>("/settings/branding", {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+  return normalizePlatformBranding(data);
+}
+
+export async function uploadPlatformLoginLogo(file: File): Promise<PlatformBranding> {
+  const formData = new FormData();
+  formData.append("file", file);
+  const data = await requestFormData<PlatformBranding>("/settings/branding/login-logo", formData);
+  return normalizePlatformBranding(data);
+}
+
 /** @deprecated Use skill selector (listAnalysisSkills) instead. Kept for backward compat. */
 export const REVIEW_TYPE_OPTIONS: { label: string; value: ReviewType }[] = [
   { label: "脑卒中", value: "stroke_medication_review" },

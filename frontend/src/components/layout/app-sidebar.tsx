@@ -22,6 +22,7 @@ import { NavGroup } from './nav-group'
 import { buildSidebarData } from './sidebar-data'
 import { getFeatureFlags } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
+import { useBranding } from '@/lib/branding-context'
 import type { SidebarData } from './types'
 import { Button } from '@/components/ui/button'
 
@@ -33,6 +34,7 @@ const ROLE_LABELS: Record<string, string> = {
 
 export function AppSidebar() {
   const { user, logout } = useAuth()
+  const { branding } = useBranding()
   const { isMobile, setOpen, setOpenMobile, state } = useSidebar()
   const role = user?.role || 'member'
 
@@ -75,8 +77,8 @@ export function AppSidebar() {
             <div className='flex size-7 items-center justify-center rounded-sm bg-primary text-white text-badge font-bold'>
               M
             </div>
-            <span className='text-nav text-foreground font-semibold group-data-[collapsible=icon]:hidden'>
-              MedAI OS
+            <span className='truncate text-nav text-foreground font-semibold group-data-[collapsible=icon]:hidden'>
+              {branding.app_name}
             </span>
           </Link>
           <Button

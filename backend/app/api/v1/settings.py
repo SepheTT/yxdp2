@@ -4,7 +4,7 @@ from __future__ import annotations
 import logging
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel
 
@@ -22,6 +22,12 @@ from app.services.system_settings_service import (
     set_kb_default_pdf_parse_strategy,
     set_sandbox_desired_packages,
 )
+from app.services.branding_service import (
+    MAX_LOGO_SIZE_BYTES,
+    get_public_branding,
+    store_login_logo,
+    update_branding_text,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +36,70 @@ router = APIRouter(prefix="/settings", tags=["settings"])
 
 class PdfParseEngineUpdate(BaseModel):
     default_engine: str
+
+
+class BrandingUpdate(BaseModel):
+    app_name: str | None = None
+    app_subtitle: str | None = None
+
+
+def _raise_branding_error(exc: ValueError) -> None:
+    code = str(exc)
+    status = {
+        "logo_too_large": 413,
+        "unsupported_logo_type": 415,
+        "logo_empty": 400,
+        "app_name_required": 400,
+    }.get(code, 400)
+    detail = {
+        "logo_too_large": f"Logo 文件不能超过 {MAX_LOGO_SIZE_BYTES // (1024 * 1024)}MB",
+        "unsupported_logo_type": "仅支持 PNG、JPG/JPEG、WebP 格式的登录页 Logo",
+        "logo_empty": "Logo 文件为空",
+        "app_name_required": "系统名称不能为空",
+    }.get(code, code)
+    raise HTTPException(status_code=status, detail=detail) from exc
+
+
+@router.get("/branding")
+def get_platform_branding_settings(
+    conn=Depends(get_db),
+    _current_user: CurrentUser = Depends(require_role("admin")),
+):
+    """Get platform branding settings. Admin only."""
+    return ok(get_public_branding(conn))
+
+
+@router.patch("/branding")
+def update_platform_branding_settings(
+    payload: BrandingUpdate,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("admin")),
+):
+    """Update platform name/subtitle. Admin only."""
+    try:
+        result = update_branding_text(
+            conn,
+            app_name=payload.app_name,
+            app_subtitle=payload.app_subtitle,
+            updated_by=current_user.user_id,
+        )
+    except ValueError as exc:
+        _raise_branding_error(exc)
+    return ok(result)
+
+
+@router.post("/branding/login-logo")
+def upload_login_logo(
+    file: UploadFile = File(...),
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("admin")),
+):
+    """Upload the login-page logo. Admin only."""
+    try:
+        result = store_login_logo(conn, upload=file, updated_by=current_user.user_id)
+    except ValueError as exc:
+        _raise_branding_error(exc)
+    return ok(result)
 
 
 @router.get("/pdf-parse-engine")
