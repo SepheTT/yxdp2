@@ -42,6 +42,7 @@ interface AuthContextType {
    * right after a PATCH /auth/me succeeds, so header/sidebar reflect the new
    * display_name immediately without waiting on a /auth/me round-trip.
    *
+   * Caller MUST supply the new display_name value (string or null).
    * IMPORTANT: caller MUST pass `expectedUserId` (the user_id from the PATCH
    * /auth/me response). The patch is dropped if context.user is null or its
    * user_id no longer matches. This protects against a slow PATCH: if the
@@ -50,7 +51,7 @@ interface AuthContextType {
    */
   updateUserProfile: (
     expectedUserId: string,
-    patch: Partial<Pick<AuthUser, "display_name">>,
+    patch: Pick<AuthUser, "display_name">,
   ) => void;
   /**
    * Best-effort: re-fetch /auth/me and update context. Used as a
@@ -174,7 +175,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [router]);
 
   const updateUserProfile = useCallback(
-    (expectedUserId: string, patch: Partial<Pick<AuthUser, "display_name">>) => {
+    (expectedUserId: string, patch: Pick<AuthUser, "display_name">) => {
       // Drop the patch if user has logged out (prev null) or switched to a
       // different account (prev.user_id !== expectedUserId). This catches the
       // race where a slow PATCH /auth/me returns long after the user has
