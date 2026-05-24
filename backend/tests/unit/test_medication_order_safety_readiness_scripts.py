@@ -130,6 +130,8 @@ def _sanitized_batch_preflight_fixture(*, all_ready: bool = False, missing_senti
         "order_strict_ready_cases": 0,
         "order_subset_ready_cases": 2,
         "parse_failed_cases": 0,
+        "manual_context_declared_cases": 1,
+        "manual_context_ignored_cases": 0,
         "pilot_ready_cases": 2 if all_ready else 1,
         "preflight_error_cases": 0,
         "renal_blocked_cases": 0 if all_ready else 1,
@@ -156,6 +158,8 @@ def _sanitized_batch_preflight_fixture(*, all_ready: bool = False, missing_senti
             "order_strict_ready": False,
             "order_subset_ready": True,
             "renal_ready": all_ready,
+            "manual_context_declared": False,
+            "manual_context_ignored": False,
             "manual_context_used": False,
             "runtime_smoke_passed": True,
             "preflight_error_count": 0,
@@ -188,6 +192,8 @@ def _sanitized_batch_preflight_fixture(*, all_ready: bool = False, missing_senti
             "order_strict_ready": False,
             "order_subset_ready": True,
             "renal_ready": True,
+            "manual_context_declared": True,
+            "manual_context_ignored": False,
             "manual_context_used": True,
             "runtime_smoke_passed": True,
             "preflight_error_count": 0,
@@ -227,7 +233,7 @@ def _sanitized_batch_preflight_fixture(*, all_ready: bool = False, missing_senti
     return {
         "schema_version": "medication_order_safety_batch_preflight/v1",
         "input": input_meta,
-        "runtime": {"default_mode": "mock_llm_no_external_call"},
+        "runtime": {"default_mode": "mock_llm_no_external_call", "manual_context_mode": "allow_manual_context"},
         "summary": summary,
         "cases": cases,
         "privacy_note": "sanitized",
@@ -887,6 +893,8 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
             self.assertEqual(report["summary"]["pilot_ready_cases"], 1)
             self.assertEqual(report["summary"]["order_subset_ready_cases"], 2)
             self.assertEqual(report["summary"]["renal_blocked_cases"], 1)
+            self.assertEqual(report["summary"]["manual_context_declared_cases"], 1)
+            self.assertEqual(report["summary"]["manual_context_ignored_cases"], 0)
             self.assertEqual(report["summary"]["manual_context_used_cases"], 1)
             self.assertEqual(report["summary"]["runtime_smoke_passed_cases"], 2)
             self.assertEqual(report["cases"][2]["preflight_error_count"], 1)
@@ -948,6 +956,66 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
 
         self.assertIn("Batch Preflight", markdown)
         self.assertNotIn("raw_report", markdown)
+
+    def test_batch_preflight_source_backed_only_ignores_manual_context_sidecar(self) -> None:
+        def fake_run_pdf_closure(_case_pdf: Path, **kwargs: object) -> dict:
+            self.assertIsNone(kwargs.get("manual_weight_kg"))
+            return {
+                "pilot_gate": {
+                    "pilot_ready": False,
+                    "order_strict_ready": False,
+                    "order_subset_ready": True,
+                    "renal_ready": False,
+                    "blocking_reasons": ["renal_context_checkpoint_not_ready"],
+                    "non_blocking_reasons": ["order_subset_mode:missing_medication_order_core_fields"],
+                },
+                "real_case_runtime_smoke": {"passed": True},
+                "extraction_summary": {"parse_error_count": 0, "parse_warning_count": 0},
+                "manual_renal_context": {"manual_weight_provided": False},
+                "checkpoint_summary": {
+                    ORDER_CP_ID: "ready_for_complete_source_backed_subset_issue_check",
+                    RENAL_CP_ID: "insufficient_info_expected",
+                },
+                "gap_drilldown": {
+                    "order_core": {
+                        "orders_total": 1,
+                        "complete_source_backed_orders": 1,
+                        "incomplete_or_unsupported_orders": 0,
+                        "missing_field_counts": {},
+                    },
+                    "renal_context": {
+                        "source_backed_renal_labs": 0,
+                        "missing_field_counts": {"weight": 1},
+                    },
+                },
+            }
+
+        manifest = {
+            "schema_version": "medication_order_safety_batch_preflight_manifest/v1",
+            "cases": [{"case_pdf": "case-a.pdf", "manual_context_json": "/tmp/does-not-exist-manual-context.json"}],
+        }
+
+        with patch("scripts.medication_order_safety_batch_preflight.run_pdf_closure", side_effect=fake_run_pdf_closure):
+            report = build_batch_preflight_report(
+                manifest,
+                manifest_base_dir=Path("/tmp"),
+                parse_strategy="fast",
+                allow_external_llm=False,
+                manual_context_mode="source_backed_only",
+            )
+
+        serialized = json.dumps(report, ensure_ascii=False)
+        markdown = render_batch_preflight_markdown(report)
+        self.assertEqual(report["runtime"]["manual_context_mode"], "source_backed_only")
+        self.assertEqual(report["summary"]["manual_context_declared_cases"], 1)
+        self.assertEqual(report["summary"]["manual_context_ignored_cases"], 1)
+        self.assertEqual(report["summary"]["manual_context_used_cases"], 0)
+        self.assertTrue(report["cases"][0]["manual_context_declared"])
+        self.assertTrue(report["cases"][0]["manual_context_ignored"])
+        self.assertIn("Manual context ignored cases: `1`", markdown)
+        for forbidden in ("does-not-exist-manual-context.json", "case-a.pdf", "105", "raw text", "\"quote\""):
+            self.assertNotIn(forbidden, serialized)
+            self.assertNotIn(forbidden, markdown)
 
     def test_batch_preflight_summarizes_strict_order_and_renal_gap_counts(self) -> None:
         def fake_run_pdf_closure(_case_pdf: Path, **_kwargs: object) -> dict:
@@ -1408,6 +1476,8 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
             self.assertTrue(report["input"]["manifest_path_omitted"])
             self.assertTrue(report["input"]["operations_pack_path_omitted"])
             self.assertEqual(report["summary"]["candidate_smoke_passed_cases"], 1)
+            self.assertEqual(report["summary"]["manual_context_declared_cases"], 1)
+            self.assertEqual(report["summary"]["manual_context_ignored_cases"], 0)
             for forbidden in (
                 "韩吉华",
                 "脑卒中0447210",
@@ -1464,6 +1534,45 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
             self.assertNotIn(forbidden, json.dumps(report, ensure_ascii=False))
             self.assertNotIn(forbidden, markdown)
 
+    def test_pilot_candidate_smoke_source_backed_only_ignores_manual_context_sidecar(self) -> None:
+        batch = _sanitized_batch_preflight_fixture(all_ready=True)
+        operations = build_operations_pack(build_acceptance_report(batch), build_outcome_matrix(batch))
+        manifest = _candidate_manifest_fixture(
+            "/tmp/case-1.pdf",
+            "/tmp/case-2.pdf",
+            "/tmp/does-not-exist-manual-context.json",
+        )
+
+        def fake_run_pdf_closure(_case_pdf: Path, **kwargs: object) -> dict:
+            self.assertIsNone(kwargs.get("manual_weight_kg"))
+            report = _fake_candidate_closure_report()
+            report["manual_renal_context"] = {"manual_weight_provided": False}
+            return report
+
+        with patch(
+            "scripts.medication_order_safety_pilot_candidate_smoke.run_pdf_closure",
+            side_effect=fake_run_pdf_closure,
+        ):
+            report = build_candidate_smoke_report(
+                manifest,
+                operations,
+                manifest_base_dir=Path("/tmp"),
+                parse_strategy="fast",
+                allow_external_llm=False,
+                manual_context_mode="source_backed_only",
+            )
+
+        serialized = json.dumps(report, ensure_ascii=False)
+        markdown = render_pilot_candidate_smoke_markdown(report)
+        self.assertEqual(report["runtime"]["manual_context_mode"], "source_backed_only")
+        self.assertEqual(report["summary"]["manual_context_declared_cases"], 1)
+        self.assertEqual(report["summary"]["manual_context_ignored_cases"], 1)
+        self.assertEqual(report["summary"]["manual_context_used_cases"], 0)
+        self.assertTrue(report["cases"][1]["manual_context_ignored"])
+        for forbidden in ("does-not-exist-manual-context.json", "/tmp", "105", "raw text", "\"quote\""):
+            self.assertNotIn(forbidden, serialized)
+            self.assertNotIn(forbidden, markdown)
+
     def test_pilot_current_status_indexes_canonical_ready_snapshot(self) -> None:
         batch = _sanitized_batch_preflight_fixture(all_ready=True)
         acceptance = build_acceptance_report(batch)
@@ -1503,6 +1612,9 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         self.assertTrue(report["checkpoint_closeout"][RENAL_CP_ID]["closed_for_all_cases"])
         self.assertTrue(report["checkpoint_closeout"][RENAL_CP_ID]["manual_context_dependency_declared"])
         self.assertTrue(report["readiness_dependency"]["manual_context_dependency_declared"])
+        self.assertEqual(report["readiness_dependency"]["manual_context_mode"], "allow_manual_context")
+        self.assertEqual(report["readiness_dependency"]["manual_context_declared_cases"], 1)
+        self.assertEqual(report["readiness_dependency"]["manual_context_ignored_cases"], 0)
         self.assertEqual(report["readiness_dependency"]["manual_context_used_cases"], 1)
         self.assertTrue(report["readiness_dependency"]["order_core_gap_totals"]["available"])
         self.assertEqual(report["readiness_dependency"]["order_core_gap_totals"]["complete_source_backed_orders"], 2)
@@ -1549,6 +1661,45 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         self.assertEqual(report["decision"]["readiness_tier"], "pilot_smoke_ready_without_manual_context")
         self.assertFalse(report["readiness_dependency"]["manual_context_dependency_declared"])
         self.assertEqual(report["summary"]["source_backed_without_manual_context_cases"], 2)
+
+    def test_pilot_current_status_marks_source_backed_only_tier(self) -> None:
+        batch = _sanitized_batch_preflight_fixture(all_ready=True)
+        batch["runtime"]["manual_context_mode"] = "source_backed_only"
+        batch["summary"]["manual_context_declared_cases"] = 1
+        batch["summary"]["manual_context_ignored_cases"] = 1
+        batch["summary"]["manual_context_used_cases"] = 0
+        for case in batch["cases"]:
+            case["manual_context_used"] = False
+        batch["cases"][1]["manual_context_ignored"] = True
+        acceptance = build_acceptance_report(batch)
+        outcome = build_outcome_matrix(batch)
+        operations = build_operations_pack(acceptance, outcome)
+        guard = build_artifact_guard_report([])
+        guard["decision"] = {"decision": "passed", "passed": True, "blocking_reasons": []}
+        guard["summary"] = {
+            "artifact_count": 1,
+            "checked_artifacts": 1,
+            "failed_artifacts": 0,
+            "forbidden_content_hits": 0,
+            "raw_marker_hits": 0,
+            "read_error_count": 0,
+        }
+
+        report = build_current_status_report(
+            batch=batch,
+            acceptance=acceptance,
+            outcome=outcome,
+            operations=operations,
+            candidate_smoke=_candidate_smoke_fixture(passed=True),
+            pilot_smoke=_pilot_smoke_fixture(passed=True),
+            artifact_guard=guard,
+        )
+
+        self.assertEqual(report["decision"]["readiness_tier"], "pilot_smoke_ready_source_backed_only")
+        self.assertEqual(report["readiness_dependency"]["manual_context_mode"], "source_backed_only")
+        self.assertEqual(report["summary"]["manual_context_declared_cases"], 1)
+        self.assertEqual(report["summary"]["manual_context_ignored_cases"], 1)
+        self.assertFalse(report["readiness_dependency"]["manual_context_dependency_declared"])
 
     def test_pilot_current_status_omits_unrecognized_gap_count_keys(self) -> None:
         batch = _sanitized_batch_preflight_fixture(all_ready=True)
@@ -1706,6 +1857,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         self.assertFalse(report["decision"]["source_backed_closeout_ready"])
         self.assertEqual(report["decision"]["blocking_reasons"], [])
         self.assertIn("manual_context_dependency_present", report["decision"]["dependency_reasons"])
+        self.assertIn("source_backed_only_runtime_not_declared", report["decision"]["dependency_reasons"])
         self.assertIn("strict_all_order_readiness_not_claimed", report["decision"]["dependency_reasons"])
         self.assertIn("order_subset_policy_still_declared", report["decision"]["dependency_reasons"])
         self.assertTrue(report["requirements"]["pilot_smoke_chain_ready"])
@@ -1763,9 +1915,14 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
 
     def test_source_backed_closeout_can_pass_when_dependencies_are_absent(self) -> None:
         batch = _sanitized_batch_preflight_fixture(all_ready=True)
+        batch["runtime"]["manual_context_mode"] = "source_backed_only"
+        batch["summary"]["manual_context_declared_cases"] = 0
+        batch["summary"]["manual_context_ignored_cases"] = 0
         batch["summary"]["manual_context_used_cases"] = 0
         batch["summary"]["order_strict_ready_cases"] = 2
         for case in batch["cases"]:
+            case["manual_context_declared"] = False
+            case["manual_context_ignored"] = False
             case["manual_context_used"] = False
             case["order_strict_ready"] = True
             case["non_blocking_reasons"] = []
@@ -1810,8 +1967,12 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         self.assertTrue(report["decision"]["source_backed_closeout_ready"])
         self.assertEqual(report["decision"]["dependency_reasons"], [])
         self.assertTrue(report["requirements"]["manual_context_dependency_absent"])
+        self.assertTrue(report["requirements"]["source_backed_only_runtime_declared"])
         self.assertTrue(report["requirements"]["strict_all_order_readiness_claimed"])
         self.assertTrue(report["requirements"]["order_core_gap_totals_available"])
+        self.assertEqual(report["summary"]["manual_context_mode"], "source_backed_only")
+        self.assertEqual(report["summary"]["manual_context_declared_cases"], 0)
+        self.assertEqual(report["summary"]["manual_context_ignored_cases"], 0)
         self.assertEqual(report["summary"]["manual_context_used_cases"], 0)
 
     def test_source_backed_closeout_cli_writes_sanitized_artifact(self) -> None:

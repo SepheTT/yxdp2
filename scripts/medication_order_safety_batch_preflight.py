@@ -35,6 +35,8 @@ CASE_ALLOWED_KEYS = {"case_pdf", "manual_context_json"}
 ORDER_CORE_GAP_COUNT_KEYS = {"name", "dose", "frequency", "route", "source_refs"}
 RENAL_CONTEXT_GAP_COUNT_KEYS = {"age", "sex", "weight", "source_backed_renal_lab"}
 UNKNOWN_GAP_FIELD = "unrecognized_field_omitted"
+MANUAL_CONTEXT_ALLOW = "allow_manual_context"
+MANUAL_CONTEXT_SOURCE_ONLY = "source_backed_only"
 
 
 def _load_manifest(path: Path) -> dict[str, Any]:
@@ -112,7 +114,13 @@ def _renal_context_gap_summary(gap_drilldown: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _case_summary(case_index: int, report: dict[str, Any]) -> dict[str, Any]:
+def _case_summary(
+    case_index: int,
+    report: dict[str, Any],
+    *,
+    manual_context_declared: bool,
+    manual_context_mode: str,
+) -> dict[str, Any]:
     pilot_gate = report.get("pilot_gate") if isinstance(report.get("pilot_gate"), dict) else {}
     runtime_smoke = (
         report.get("real_case_runtime_smoke") if isinstance(report.get("real_case_runtime_smoke"), dict) else {}
@@ -130,6 +138,8 @@ def _case_summary(case_index: int, report: dict[str, Any]) -> dict[str, Any]:
         "order_strict_ready": bool(pilot_gate.get("order_strict_ready")),
         "order_subset_ready": bool(pilot_gate.get("order_subset_ready")),
         "renal_ready": bool(pilot_gate.get("renal_ready")),
+        "manual_context_declared": bool(manual_context_declared),
+        "manual_context_ignored": bool(manual_context_declared and manual_context_mode == MANUAL_CONTEXT_SOURCE_ONLY),
         "manual_context_used": bool(manual_context.get("manual_weight_provided")),
         "runtime_smoke_passed": bool(runtime_smoke.get("passed")),
         "preflight_error_count": 0,
@@ -147,7 +157,13 @@ def _case_summary(case_index: int, report: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _failed_case_summary(case_index: int, exc: Exception) -> dict[str, Any]:
+def _failed_case_summary(
+    case_index: int,
+    exc: Exception,
+    *,
+    manual_context_declared: bool = False,
+    manual_context_mode: str = MANUAL_CONTEXT_ALLOW,
+) -> dict[str, Any]:
     return {
         "case_index": case_index,
         "completed": False,
@@ -155,6 +171,8 @@ def _failed_case_summary(case_index: int, exc: Exception) -> dict[str, Any]:
         "order_strict_ready": False,
         "order_subset_ready": False,
         "renal_ready": False,
+        "manual_context_declared": bool(manual_context_declared),
+        "manual_context_ignored": bool(manual_context_declared and manual_context_mode == MANUAL_CONTEXT_SOURCE_ONLY),
         "manual_context_used": False,
         "runtime_smoke_passed": False,
         "preflight_error_count": 1,
@@ -185,6 +203,8 @@ def _summary(cases: list[dict[str, Any]]) -> dict[str, Any]:
         counters["order_subset_ready_cases"] += int(bool(item.get("order_subset_ready")))
         counters["renal_ready_cases"] += int(bool(item.get("renal_ready")))
         counters["renal_blocked_cases"] += int(bool(item.get("completed")) and not bool(item.get("renal_ready")))
+        counters["manual_context_declared_cases"] += int(bool(item.get("manual_context_declared")))
+        counters["manual_context_ignored_cases"] += int(bool(item.get("manual_context_ignored")))
         counters["manual_context_used_cases"] += int(bool(item.get("manual_context_used")))
         counters["runtime_smoke_passed_cases"] += int(bool(item.get("runtime_smoke_passed")))
         counters["preflight_error_cases"] += int(int(item.get("preflight_error_count") or 0) > 0)
@@ -225,18 +245,25 @@ def build_batch_preflight_report(
     manifest_base_dir: Path,
     parse_strategy: str,
     allow_external_llm: bool,
+    manual_context_mode: str = MANUAL_CONTEXT_ALLOW,
 ) -> dict[str, Any]:
+    if manual_context_mode not in {MANUAL_CONTEXT_ALLOW, MANUAL_CONTEXT_SOURCE_ONLY}:
+        raise ValueError("manual_context_mode must be allow_manual_context or source_backed_only")
     cases: list[dict[str, Any]] = []
     for index, item in enumerate(manifest.get("cases") or [], start=1):
+        manual_context_json = item.get("manual_context_json")
+        manual_context_declared = manual_context_json is not None
         try:
             case_pdf = _resolve_local_path(item.get("case_pdf"), base_dir=manifest_base_dir)
-            manual_context_json = item.get("manual_context_json")
-            manual_context_path = (
-                _resolve_local_path(manual_context_json, base_dir=manifest_base_dir)
-                if manual_context_json is not None
-                else None
-            )
-            manual_weight = resolve_manual_weight_kg(manual_context_json=manual_context_path)
+            manual_context_path = None
+            manual_weight = None
+            if manual_context_mode == MANUAL_CONTEXT_ALLOW:
+                manual_context_path = (
+                    _resolve_local_path(manual_context_json, base_dir=manifest_base_dir)
+                    if manual_context_json is not None
+                    else None
+                )
+                manual_weight = resolve_manual_weight_kg(manual_context_json=manual_context_path)
             report = run_pdf_closure(
                 case_pdf,
                 upload_filename=f"medication-order-safety-batch-case-{index}.pdf",
@@ -244,9 +271,23 @@ def build_batch_preflight_report(
                 allow_external_llm=allow_external_llm,
                 manual_weight_kg=manual_weight,
             )
-            cases.append(_case_summary(index, report))
+            cases.append(
+                _case_summary(
+                    index,
+                    report,
+                    manual_context_declared=manual_context_declared,
+                    manual_context_mode=manual_context_mode,
+                )
+            )
         except Exception as exc:  # Keep batch artifact sanitized and fail-closed per case.
-            cases.append(_failed_case_summary(index, exc))
+            cases.append(
+                _failed_case_summary(
+                    index,
+                    exc,
+                    manual_context_declared=manual_context_declared,
+                    manual_context_mode=manual_context_mode,
+                )
+            )
     summary = _summary(cases)
     return {
         "schema_version": "medication_order_safety_batch_preflight/v1",
@@ -262,6 +303,7 @@ def build_batch_preflight_report(
             "parse_strategy": parse_strategy,
             "external_llm_allowed": bool(allow_external_llm),
             "default_mode": "mock_llm_no_external_call" if not allow_external_llm else "external_llm_allowed_by_user",
+            "manual_context_mode": manual_context_mode,
         },
         "summary": summary,
         "cases": cases,
@@ -293,6 +335,8 @@ def render_markdown(report: dict[str, Any]) -> str:
         f"- Pilot ready cases: `{summary.get('pilot_ready_cases')}`",
         f"- Order subset ready cases: `{summary.get('order_subset_ready_cases')}`",
         f"- Renal blocked cases: `{summary.get('renal_blocked_cases')}`",
+        f"- Manual context declared cases: `{summary.get('manual_context_declared_cases')}`",
+        f"- Manual context ignored cases: `{summary.get('manual_context_ignored_cases')}`",
         f"- Manual context used cases: `{summary.get('manual_context_used_cases')}`",
         f"- Runtime smoke passed cases: `{summary.get('runtime_smoke_passed_cases')}`",
         f"- Complete source-backed orders: `{order_gap.get('complete_source_backed_orders')}`",
@@ -301,8 +345,8 @@ def render_markdown(report: dict[str, Any]) -> str:
         "",
         "## Readiness Matrix",
         "",
-        "| Case | Completed | Pilot ready | Order strict | Order subset | Renal ready | Manual context | Runtime smoke | Blocking reasons |",
-        "| ---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | --- |",
+        "| Case | Completed | Pilot ready | Order strict | Order subset | Renal ready | Manual declared | Manual ignored | Manual used | Runtime smoke | Blocking reasons |",
+        "| ---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | --- |",
     ]
     for item in report.get("cases") or []:
         lines.append(
@@ -312,6 +356,8 @@ def render_markdown(report: dict[str, Any]) -> str:
             f"| `{bool(item.get('order_strict_ready'))}` "
             f"| `{bool(item.get('order_subset_ready'))}` "
             f"| `{bool(item.get('renal_ready'))}` "
+            f"| `{bool(item.get('manual_context_declared'))}` "
+            f"| `{bool(item.get('manual_context_ignored'))}` "
             f"| `{bool(item.get('manual_context_used'))}` "
             f"| `{bool(item.get('runtime_smoke_passed'))}` "
             f"| `{json.dumps(item.get('blocking_reasons') or [], ensure_ascii=False)}` |"
@@ -355,6 +401,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Allow configured external LLM calls. Default keeps the closure runner in mock-LLM mode.",
     )
     parser.add_argument(
+        "--source-backed-only",
+        action="store_true",
+        help="Ignore manifest manual-context sidecars and evaluate only source-backed PDF facts.",
+    )
+    parser.add_argument(
         "--output-prefix",
         default=f"tasks/medication-order-safety-batch-preflight-{date.today().isoformat()}",
         help="Output path prefix. The script writes .json and .md files.",
@@ -372,6 +423,7 @@ def main(argv: list[str] | None = None) -> int:
         manifest_base_dir=manifest_path.parent,
         parse_strategy=str(args.parse_strategy or "fast"),
         allow_external_llm=bool(args.allow_external_llm),
+        manual_context_mode=MANUAL_CONTEXT_SOURCE_ONLY if args.source_backed_only else MANUAL_CONTEXT_ALLOW,
     )
     json_path, md_path = write_outputs(report, REPO_ROOT / args.output_prefix)
     if args.print_json:

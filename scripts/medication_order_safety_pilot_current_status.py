@@ -182,10 +182,16 @@ def build_current_status_report(
     outcome_summary = _as_dict(outcome.get("summary"))
     operations_summary = _as_dict(operations.get("summary"))
     candidate_summary = _as_dict(candidate_smoke.get("summary"))
+    batch_runtime = _as_dict(batch.get("runtime"))
     case_count = _int(batch_summary.get("case_count"))
     order_ready_count = _checkpoint_ready_count(outcome, ORDER_CP_ID)
     renal_ready_count = _checkpoint_ready_count(outcome, RENAL_CP_ID)
     manual_context_used_cases = _int(batch_summary.get("manual_context_used_cases"))
+    manual_context_declared_cases = _int(batch_summary.get("manual_context_declared_cases"))
+    if "manual_context_declared_cases" not in batch_summary:
+        manual_context_declared_cases = manual_context_used_cases
+    manual_context_ignored_cases = _int(batch_summary.get("manual_context_ignored_cases"))
+    manual_context_mode = str(batch_runtime.get("manual_context_mode") or "unknown")
     sanitization = _sanitization_summary(batch, acceptance, outcome, operations, candidate_smoke, artifact_guard)
     blocking = _blocking_reasons(
         case_count=case_count,
@@ -218,7 +224,11 @@ def build_current_status_report(
                 else (
                     "pilot_smoke_ready_with_manual_context"
                     if manual_context_used_cases > 0
-                    else "pilot_smoke_ready_without_manual_context"
+                    else (
+                        "pilot_smoke_ready_source_backed_only"
+                        if manual_context_mode == "source_backed_only"
+                        else "pilot_smoke_ready_without_manual_context"
+                    )
                 )
             ),
             "blocking_reasons": blocking,
@@ -239,6 +249,8 @@ def build_current_status_report(
             "accepted_candidate_cases": _int(operations_summary.get("accepted_candidate_cases")),
             "candidate_smoke_passed_cases": _int(candidate_summary.get("candidate_smoke_passed_cases")),
             "fail_closed_cases": _int(outcome_summary.get("fail_closed_cases")),
+            "manual_context_declared_cases": manual_context_declared_cases,
+            "manual_context_ignored_cases": manual_context_ignored_cases,
             "manual_context_used_cases": manual_context_used_cases,
             "source_backed_without_manual_context_cases": max(0, case_count - manual_context_used_cases),
             "synthetic_pilot_smoke_scenarios": _int(pilot_smoke.get("scenario_count")),
@@ -263,7 +275,10 @@ def build_current_status_report(
             },
         },
         "readiness_dependency": {
+            "manual_context_mode": manual_context_mode,
             "manual_context_dependency_declared": manual_context_used_cases > 0,
+            "manual_context_declared_cases": manual_context_declared_cases,
+            "manual_context_ignored_cases": manual_context_ignored_cases,
             "manual_context_used_cases": manual_context_used_cases,
             "source_backed_without_manual_context_cases": max(0, case_count - manual_context_used_cases),
             "order_core_gap_totals": _gap_totals(batch_summary, "order_core_gap_totals"),
@@ -327,6 +342,8 @@ def render_markdown(report: dict[str, Any]) -> str:
         f"- Candidate smoke passed cases: `{summary.get('candidate_smoke_passed_cases')}`",
         f"- Fail-closed cases: `{summary.get('fail_closed_cases')}`",
         f"- Manual context used cases: `{summary.get('manual_context_used_cases')}`",
+        f"- Manual context declared cases: `{summary.get('manual_context_declared_cases')}`",
+        f"- Manual context ignored cases: `{summary.get('manual_context_ignored_cases')}`",
         f"- Synthetic pilot smoke scenarios: `{summary.get('synthetic_pilot_smoke_scenarios')}`",
         "",
         "## Checkpoint Closeout",
@@ -343,7 +360,10 @@ def render_markdown(report: dict[str, Any]) -> str:
             "",
             "## Readiness Dependency",
             "",
+            f"- Manual context mode: `{dependency.get('manual_context_mode')}`",
             f"- Manual context dependency declared: `{bool(dependency.get('manual_context_dependency_declared'))}`",
+            f"- Manual context declared cases: `{dependency.get('manual_context_declared_cases')}`",
+            f"- Manual context ignored cases: `{dependency.get('manual_context_ignored_cases')}`",
             f"- Source-backed without manual context cases: `{dependency.get('source_backed_without_manual_context_cases')}`",
             f"- Order gap totals available: `{order_gap_available}`",
             f"- Complete source-backed orders: `{order_gap.get('complete_source_backed_orders') if order_gap_available else 'unavailable'}`",

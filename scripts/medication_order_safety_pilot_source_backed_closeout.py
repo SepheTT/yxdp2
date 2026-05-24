@@ -185,6 +185,7 @@ def _source_backed_requirements(
     integrity_checks: dict[str, bool],
 ) -> dict[str, bool]:
     batch_summary = _as_dict(batch.get("summary"))
+    batch_runtime = _as_dict(batch.get("runtime"))
     current_decision = _as_dict(current_status.get("decision"))
     current_summary = _as_dict(current_status.get("summary"))
     current_closeout = _as_dict(current_status.get("checkpoint_closeout"))
@@ -207,6 +208,8 @@ def _source_backed_requirements(
         "current_status_ready": bool(current_decision.get("ready_for_pilot_smoke")),
         "order_checkpoint_closed_for_all_cases": bool(order_closeout.get("closed_for_all_cases")),
         "renal_checkpoint_closed_for_all_cases": bool(renal_closeout.get("closed_for_all_cases")),
+        "source_backed_only_runtime_declared": str(batch_runtime.get("manual_context_mode") or "")
+        == "source_backed_only",
         "manual_context_dependency_absent": manual_context_used_cases == 0 and case_count > 0,
         "strict_all_order_readiness_claimed": order_strict_ready_cases == case_count and case_count > 0,
         "order_subset_policy_absent": not bool(order_closeout.get("subset_policy_still_declared")),
@@ -232,6 +235,7 @@ def _source_backed_requirements(
         bool(checks.get(key))
         for key in (
             "manual_context_dependency_absent",
+            "source_backed_only_runtime_declared",
             "strict_all_order_readiness_claimed",
             "order_subset_policy_absent",
             "order_core_gap_totals_available",
@@ -244,6 +248,7 @@ def _source_backed_requirements(
 def _dependency_reasons(requirements: dict[str, bool]) -> list[str]:
     mapping = {
         "manual_context_dependency_absent": "manual_context_dependency_present",
+        "source_backed_only_runtime_declared": "source_backed_only_runtime_not_declared",
         "strict_all_order_readiness_claimed": "strict_all_order_readiness_not_claimed",
         "order_subset_policy_absent": "order_subset_policy_still_declared",
         "order_core_gap_totals_available": "order_core_gap_totals_unavailable",
@@ -329,6 +334,7 @@ def build_source_backed_closeout_report(
         decision = "blocked"
 
     batch_summary = _as_dict(batch.get("summary"))
+    batch_runtime = _as_dict(batch.get("runtime"))
     current_summary = _as_dict(current_status.get("summary"))
     current_dependency = _as_dict(current_status.get("readiness_dependency"))
     return {
@@ -358,6 +364,9 @@ def build_source_backed_closeout_report(
             "order_strict_ready_cases": _int(batch_summary.get("order_strict_ready_cases")),
             "order_subset_ready_cases": _int(batch_summary.get("order_subset_ready_cases")),
             "renal_ready_cases": _int(batch_summary.get("renal_ready_cases")),
+            "manual_context_mode": str(batch_runtime.get("manual_context_mode") or "unknown"),
+            "manual_context_declared_cases": _int(current_summary.get("manual_context_declared_cases")),
+            "manual_context_ignored_cases": _int(current_summary.get("manual_context_ignored_cases")),
             "manual_context_used_cases": _int(current_summary.get("manual_context_used_cases")),
             "source_backed_without_manual_context_cases": _int(
                 current_summary.get("source_backed_without_manual_context_cases")
@@ -371,6 +380,9 @@ def build_source_backed_closeout_report(
         "artifact_integrity_checks": integrity_checks,
         "readiness_dependency": {
             "manual_context_dependency_declared": bool(current_dependency.get("manual_context_dependency_declared")),
+            "manual_context_mode": str(current_dependency.get("manual_context_mode") or "unknown"),
+            "manual_context_declared_cases": _int(current_dependency.get("manual_context_declared_cases")),
+            "manual_context_ignored_cases": _int(current_dependency.get("manual_context_ignored_cases")),
             "manual_context_used_cases": _int(current_dependency.get("manual_context_used_cases")),
             "source_backed_without_manual_context_cases": _int(
                 current_dependency.get("source_backed_without_manual_context_cases")
@@ -418,6 +430,9 @@ def render_markdown(report: dict[str, Any]) -> str:
         f"- Order strict ready cases: `{summary.get('order_strict_ready_cases')}`",
         f"- Order subset ready cases: `{summary.get('order_subset_ready_cases')}`",
         f"- Renal ready cases: `{summary.get('renal_ready_cases')}`",
+        f"- Manual context mode: `{summary.get('manual_context_mode')}`",
+        f"- Manual context declared cases: `{summary.get('manual_context_declared_cases')}`",
+        f"- Manual context ignored cases: `{summary.get('manual_context_ignored_cases')}`",
         f"- Manual context used cases: `{summary.get('manual_context_used_cases')}`",
         f"- Source-backed without manual context cases: `{summary.get('source_backed_without_manual_context_cases')}`",
         "",
@@ -426,8 +441,10 @@ def render_markdown(report: dict[str, Any]) -> str:
         f"- Order core gap totals available: `{order_gap_available}`",
         f"- Complete source-backed orders: `{order_gap.get('complete_source_backed_orders') if order_gap_available else 'unavailable'}`",
         f"- Incomplete or unsupported orders: `{order_gap.get('incomplete_or_unsupported_orders') if order_gap_available else 'unavailable'}`",
+        f"- Order missing field counts: `{json.dumps(order_gap.get('missing_field_counts') or {}, ensure_ascii=False) if order_gap_available else 'unavailable'}`",
         f"- Renal context gap totals available: `{renal_gap_available}`",
         f"- Source-backed renal labs: `{renal_gap.get('source_backed_renal_labs') if renal_gap_available else 'unavailable'}`",
+        f"- Renal missing field counts: `{json.dumps(renal_gap.get('missing_field_counts') or {}, ensure_ascii=False) if renal_gap_available else 'unavailable'}`",
         "",
         "## Scope",
         "",

@@ -113,6 +113,7 @@ PYTHONPATH=backend backend/.venv/bin/python scripts/medication_order_safety_batc
 ```
 
 The batch runner reuses the single-PDF closure preflight and emits an aggregate readiness matrix only: case indexes, strict/subset/renal readiness booleans, manual-context usage booleans, runtime-smoke pass counts, strict-order gap counts, renal-context gap counts, and fail-closed blocking reasons. It intentionally omits manifest paths, PDF filenames, sidecar filenames, patient identifiers, drug names, lab names, quotes, raw text, and raw values. It is a pilot operations preflight, not a clinical validation result.
+Use `--source-backed-only` when the same local manifest should be evaluated without consuming any manual-context sidecar. In that mode sidecars are ignored, `manual_context_mode=source_backed_only` is recorded in sanitized runtime metadata, and only source-backed PDF facts can close renal readiness.
 
 Pilot acceptance summary from sanitized batch output:
 
@@ -161,7 +162,7 @@ PYTHONPATH=backend backend/.venv/bin/python scripts/medication_order_safety_pilo
 ```
 
 The source-backed closeout validator reads only sanitized downstream artifacts and separates pilot-smoke readiness from stricter source-backed closeout. It can report `pilot_smoke_ready_with_disclosed_dependencies` when the batch is smoke-ready but still depends on manual renal context, subset order-core policy, or unavailable gap totals.
-Use `--require-source-backed-closeout` when this script should act as a strict gate and return non-zero until manual-context dependency is absent, strict all-order readiness is claimed, subset policy is absent, and gap totals are available.
+Use `--require-source-backed-closeout` when this script should act as a strict gate and return non-zero until manual-context dependency is absent, `manual_context_mode=source_backed_only` is declared by the upstream preflight runtime, strict all-order readiness is claimed, subset policy is absent, and gap totals are available.
 
 Pilot candidate smoke from a local manifest and sanitized operations pack:
 
@@ -173,6 +174,7 @@ PYTHONPATH=backend backend/.venv/bin/python scripts/medication_order_safety_pilo
 ```
 
 The candidate smoke runner uses the sanitized operations pack as the allow-list and runs only accepted case indexes from the local manifest. It skips fail-closed cases, keeps the batch-level acceptance decision unchanged, and writes only case indexes, counters, predefined statuses, and omitted sentinels. It intentionally omits manifest paths, filenames, patient identifiers, drug names, lab names, quotes, raw text, and raw values.
+Use `--source-backed-only` here as well when candidate smoke should ignore manual-context sidecars consistently with a source-backed-only preflight run.
 
 Current PDF parser compatibility note: these medication safety preflight scripts now default to `--parse-strategy fast`, matching the current PDF router's supported strategy set (`fast` / `vlm_ocr`). Removed strategies such as `legacy` and `docling` fail closed in the current parser.
 
@@ -204,11 +206,14 @@ Current local snapshots:
 - `tasks/medication-order-safety-deadline-pack-current-status-2026-05-24.{json,md}` — sanitized current-status refresh with `readiness_tier=pilot_smoke_ready_with_manual_context`; it remains ready for pilot smoke, but explicitly states that renal readiness still depends on manual context and strict all-order readiness is not claimed.
 - `tasks/medication-order-safety-source-backed-closeout-2026-05-24.{json,md}` — sanitized source-backed closeout validator over the current order-core/deadline-pack artifact set; the pilot smoke chain is ready, but the stricter source-backed closeout is not claimed because manual-context dependency, subset order-core policy, and unavailable full-chain gap totals remain disclosed dependencies.
 - `tasks/medication-order-safety-source-backed-closeout-artifact-guard-2026-05-24.{json,md}` — sanitized guard over the expanded source-backed closeout artifact set, including the new source-backed closeout report; forbidden-content and raw-marker hits remain zero.
+- `tasks/medication-order-safety-source-backed-completion-current-status-2026-05-24.{json,md}` — sanitized current-status refresh after adding source-backed-only runtime metadata support. It is derived from the existing committed order-core/deadline-pack artifacts, so `manual_context_mode` remains `unknown`, `manual_context_declared_cases=2`, `manual_context_used_cases=2`, and gap totals are still unavailable until a real source-backed-only batch rerun is executed from the local manifest.
+- `tasks/medication-order-safety-source-backed-completion-closeout-2026-05-24.{json,md}` — sanitized stricter closeout refresh over the same committed artifact set. It keeps `can_run_pilot_smoke=true` but leaves `source_backed_closeout_ready=false` because `source_backed_only_runtime_not_declared`, manual-context dependency, subset policy, strict all-order gap, and unavailable gap totals remain disclosed dependencies.
+- `tasks/medication-order-safety-source-backed-completion-artifact-guard-2026-05-24.{json,md}` — sanitized guard over the source-backed completion artifact set; 17 artifacts checked, zero forbidden-content hits, zero raw-marker hits.
 
 Closeout automation:
 
-- `scripts/medication_order_safety_pilot_closeout.py` chains batch preflight, acceptance, outcome matrix, operations pack, candidate smoke, synthetic pilot smoke, artifact guard, and current-status index behind one command. It still keeps local manifest paths out of committed artifacts.
-- `scripts/medication_order_safety_pilot_source_backed_closeout.py` validates sanitized pilot artifacts as a stricter source-backed closeout gate, while preserving the distinction between pilot-smoke readiness and source-backed/strict-all-order readiness.
+- `scripts/medication_order_safety_pilot_closeout.py` chains batch preflight, acceptance, outcome matrix, operations pack, candidate smoke, synthetic pilot smoke, artifact guard, current-status index, and source-backed closeout behind one command. `--source-backed-only` propagates to batch preflight and candidate smoke so manual-context sidecars are ignored consistently.
+- `scripts/medication_order_safety_pilot_source_backed_closeout.py` validates sanitized pilot artifacts as a stricter source-backed closeout gate, while preserving the distinction between pilot-smoke readiness and source-backed/strict-all-order readiness. The strict closeout now also requires upstream `manual_context_mode=source_backed_only`.
 - `scripts/medication_order_safety_pilot_artifact_guard.py` provides the reusable sanitized PHI/raw marker guard for committed pilot artifacts.
 - `scripts/medication_order_safety_pilot_current_status.py` provides the reusable artifact-only status index so the current canonical snapshot is explicit even while historical fail-closed snapshots remain in `tasks/`.
 - Deadline-pack extraction hardening now covers `体质量（kg）...` style body-weight headers and source-visible renal-function terms such as eGFR/肾小球滤过率/内生肌酐清除率/胱抑素 without adding new L1 fields or clinical rule logic.

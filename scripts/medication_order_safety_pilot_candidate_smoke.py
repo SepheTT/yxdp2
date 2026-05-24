@@ -35,6 +35,8 @@ OPERATIONS_SCHEMA_VERSION = "medication_order_safety_pilot_operations_pack/v1"
 CANDIDATE_SMOKE_SCHEMA_VERSION = "medication_order_safety_pilot_candidate_smoke/v1"
 MANIFEST_ALLOWED_KEYS = {"schema_version", "cases"}
 CASE_ALLOWED_KEYS = {"case_pdf", "manual_context_json"}
+MANUAL_CONTEXT_ALLOW = "allow_manual_context"
+MANUAL_CONTEXT_SOURCE_ONLY = "source_backed_only"
 ALLOWED_BLOCKING_REASONS = {
     "case_preflight_failed",
     "candidate_smoke_failed",
@@ -129,7 +131,13 @@ def _operations_allows_candidate_smoke(operations_pack: dict[str, Any]) -> bool:
     )
 
 
-def _summarize_closure_report(case_index: int, report: dict[str, Any]) -> dict[str, Any]:
+def _summarize_closure_report(
+    case_index: int,
+    report: dict[str, Any],
+    *,
+    manual_context_declared: bool,
+    manual_context_mode: str,
+) -> dict[str, Any]:
     pilot_gate = _as_dict(report.get("pilot_gate"))
     runtime_smoke = _as_dict(report.get("real_case_runtime_smoke"))
     extraction = _as_dict(report.get("extraction_summary"))
@@ -147,6 +155,8 @@ def _summarize_closure_report(case_index: int, report: dict[str, Any]) -> dict[s
         "candidate_smoke_passed": passed,
         "pilot_ready": pilot_ready,
         "runtime_smoke_passed": runtime_passed,
+        "manual_context_declared": bool(manual_context_declared),
+        "manual_context_ignored": bool(manual_context_declared and manual_context_mode == MANUAL_CONTEXT_SOURCE_ONLY),
         "manual_context_used": bool(manual_context.get("manual_weight_provided")),
         "preflight_error_count": 0,
         "parse_error_count": parse_errors,
@@ -161,7 +171,13 @@ def _summarize_closure_report(case_index: int, report: dict[str, Any]) -> dict[s
     }
 
 
-def _failed_candidate_summary(case_index: int, exc: Exception) -> dict[str, Any]:
+def _failed_candidate_summary(
+    case_index: int,
+    exc: Exception,
+    *,
+    manual_context_declared: bool = False,
+    manual_context_mode: str = MANUAL_CONTEXT_ALLOW,
+) -> dict[str, Any]:
     return {
         "case_index": case_index,
         "selected_for_candidate_smoke": True,
@@ -169,6 +185,8 @@ def _failed_candidate_summary(case_index: int, exc: Exception) -> dict[str, Any]
         "candidate_smoke_passed": False,
         "pilot_ready": False,
         "runtime_smoke_passed": False,
+        "manual_context_declared": bool(manual_context_declared),
+        "manual_context_ignored": bool(manual_context_declared and manual_context_mode == MANUAL_CONTEXT_SOURCE_ONLY),
         "manual_context_used": False,
         "preflight_error_count": 1,
         "parse_error_count": 0,
@@ -190,6 +208,8 @@ def _skipped_case_summary(case_index: int) -> dict[str, Any]:
         "candidate_smoke_passed": False,
         "pilot_ready": False,
         "runtime_smoke_passed": False,
+        "manual_context_declared": False,
+        "manual_context_ignored": False,
         "manual_context_used": False,
         "preflight_error_count": 0,
         "parse_error_count": 0,
@@ -211,6 +231,8 @@ def _summary(cases: list[dict[str, Any]]) -> dict[str, int]:
         counters["completed_candidate_cases"] += int(selected and bool(item.get("completed")))
         counters["candidate_smoke_passed_cases"] += int(bool(item.get("candidate_smoke_passed")))
         counters["candidate_smoke_failed_cases"] += int(selected and not bool(item.get("candidate_smoke_passed")))
+        counters["manual_context_declared_cases"] += int(selected and bool(item.get("manual_context_declared")))
+        counters["manual_context_ignored_cases"] += int(selected and bool(item.get("manual_context_ignored")))
         counters["manual_context_used_cases"] += int(selected and bool(item.get("manual_context_used")))
         counters["runtime_smoke_passed_cases"] += int(selected and bool(item.get("runtime_smoke_passed")))
         counters["preflight_error_cases"] += int(selected and _int(item.get("preflight_error_count")) > 0)
@@ -238,7 +260,10 @@ def build_candidate_smoke_report(
     manifest_base_dir: Path,
     parse_strategy: str,
     allow_external_llm: bool,
+    manual_context_mode: str = MANUAL_CONTEXT_ALLOW,
 ) -> dict[str, Any]:
+    if manual_context_mode not in {MANUAL_CONTEXT_ALLOW, MANUAL_CONTEXT_SOURCE_ONLY}:
+        raise ValueError("manual_context_mode must be allow_manual_context or source_backed_only")
     operations_allows = _operations_allows_candidate_smoke(operations_pack)
     accepted_indexes = _accepted_candidate_indexes(operations_pack) if operations_allows else []
     cases: list[dict[str, Any]] = []
@@ -251,12 +276,16 @@ def build_candidate_smoke_report(
             case = _as_dict(item)
             case_pdf = _resolve_local_path(case.get("case_pdf"), base_dir=manifest_base_dir)
             manual_context_json = case.get("manual_context_json")
-            manual_context_path = (
-                _resolve_local_path(manual_context_json, base_dir=manifest_base_dir)
-                if manual_context_json is not None
-                else None
-            )
-            manual_weight = resolve_manual_weight_kg(manual_context_json=manual_context_path)
+            manual_context_declared = manual_context_json is not None
+            manual_context_path = None
+            manual_weight = None
+            if manual_context_mode == MANUAL_CONTEXT_ALLOW:
+                manual_context_path = (
+                    _resolve_local_path(manual_context_json, base_dir=manifest_base_dir)
+                    if manual_context_json is not None
+                    else None
+                )
+                manual_weight = resolve_manual_weight_kg(manual_context_json=manual_context_path)
             closure_report = run_pdf_closure(
                 case_pdf,
                 upload_filename=f"medication-order-safety-candidate-smoke-case-{index}.pdf",
@@ -264,9 +293,23 @@ def build_candidate_smoke_report(
                 allow_external_llm=allow_external_llm,
                 manual_weight_kg=manual_weight,
             )
-            cases.append(_summarize_closure_report(index, closure_report))
+            cases.append(
+                _summarize_closure_report(
+                    index,
+                    closure_report,
+                    manual_context_declared=manual_context_declared,
+                    manual_context_mode=manual_context_mode,
+                )
+            )
         except Exception as exc:  # Keep output sanitized and fail-closed per candidate.
-            cases.append(_failed_candidate_summary(index, exc))
+            cases.append(
+                _failed_candidate_summary(
+                    index,
+                    exc,
+                    manual_context_declared=manual_context_declared,
+                    manual_context_mode=manual_context_mode,
+                )
+            )
 
     summary = _summary(cases)
     selected_count = _int(summary.get("selected_candidate_cases"))
@@ -303,6 +346,7 @@ def build_candidate_smoke_report(
             "parse_strategy": parse_strategy,
             "external_llm_allowed": bool(allow_external_llm),
             "default_mode": "mock_llm_no_external_call" if not allow_external_llm else "external_llm_allowed_by_user",
+            "manual_context_mode": manual_context_mode,
         },
         "decision": {
             "decision": decision,
@@ -358,13 +402,15 @@ def render_markdown(report: dict[str, Any]) -> str:
         f"- Skipped cases: `{summary.get('skipped_cases')}`",
         f"- Candidate smoke passed cases: `{summary.get('candidate_smoke_passed_cases')}`",
         f"- Candidate smoke failed cases: `{summary.get('candidate_smoke_failed_cases')}`",
+        f"- Manual context declared cases: `{summary.get('manual_context_declared_cases')}`",
+        f"- Manual context ignored cases: `{summary.get('manual_context_ignored_cases')}`",
         f"- Selected case indexes: `{json.dumps(indexes.get('selected_for_candidate_smoke') or [])}`",
         f"- Skipped case indexes: `{json.dumps(indexes.get('skipped_not_accepted') or [])}`",
         "",
         "## Case Matrix",
         "",
-        "| Case | Selected | Completed | Candidate passed | Pilot ready | Runtime smoke | Manual context | Blocking reasons |",
-        "| ---: | :---: | :---: | :---: | :---: | :---: | :---: | --- |",
+        "| Case | Selected | Completed | Candidate passed | Pilot ready | Runtime smoke | Manual declared | Manual ignored | Manual used | Blocking reasons |",
+        "| ---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | --- |",
     ]
     for item in _as_list(report.get("cases")):
         case = _as_dict(item)
@@ -375,6 +421,8 @@ def render_markdown(report: dict[str, Any]) -> str:
             f"| `{bool(case.get('candidate_smoke_passed'))}` "
             f"| `{bool(case.get('pilot_ready'))}` "
             f"| `{bool(case.get('runtime_smoke_passed'))}` "
+            f"| `{bool(case.get('manual_context_declared'))}` "
+            f"| `{bool(case.get('manual_context_ignored'))}` "
             f"| `{bool(case.get('manual_context_used'))}` "
             f"| `{json.dumps(case.get('blocking_reasons') or [], ensure_ascii=False)}` |"
         )
@@ -414,6 +462,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Allow configured external LLM calls. Default keeps the closure runner in mock-LLM mode.",
     )
     parser.add_argument(
+        "--source-backed-only",
+        action="store_true",
+        help="Ignore manifest manual-context sidecars and evaluate only source-backed PDF facts.",
+    )
+    parser.add_argument(
         "--output-prefix",
         default=f"tasks/medication-order-safety-pilot-candidate-smoke-{date.today().isoformat()}",
         help="Output path prefix. The script writes .json and .md files.",
@@ -434,6 +487,7 @@ def main(argv: list[str] | None = None) -> int:
         manifest_base_dir=manifest_path.parent,
         parse_strategy=str(args.parse_strategy or "fast"),
         allow_external_llm=bool(args.allow_external_llm),
+        manual_context_mode=MANUAL_CONTEXT_SOURCE_ONLY if args.source_backed_only else MANUAL_CONTEXT_ALLOW,
     )
     json_path, md_path = write_outputs(report, REPO_ROOT / args.output_prefix)
     if args.print_json:

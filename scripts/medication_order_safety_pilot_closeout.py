@@ -24,6 +24,8 @@ if str(BACKEND_ROOT) not in sys.path:
 
 
 from scripts.medication_order_safety_batch_preflight import (  # noqa: E402
+    MANUAL_CONTEXT_ALLOW,
+    MANUAL_CONTEXT_SOURCE_ONLY,
     _load_manifest,
     build_batch_preflight_report,
     write_outputs as write_batch_outputs,
@@ -91,6 +93,7 @@ def run_closeout(
     output_prefix_base: str,
     parse_strategy: str,
     allow_external_llm: bool,
+    manual_context_mode: str = MANUAL_CONTEXT_ALLOW,
 ) -> dict[str, Any]:
     manifest_path = manifest_path.expanduser().resolve(strict=False)
     manifest = _load_manifest(manifest_path)
@@ -101,6 +104,7 @@ def run_closeout(
         manifest_base_dir=manifest_path.parent,
         parse_strategy=parse_strategy,
         allow_external_llm=allow_external_llm,
+        manual_context_mode=manual_context_mode,
     )
     written_paths.extend(write_batch_outputs(batch_report, _output_prefix(output_prefix_base, "batch-preflight")))
 
@@ -119,6 +123,7 @@ def run_closeout(
         manifest_base_dir=manifest_path.parent,
         parse_strategy=parse_strategy,
         allow_external_llm=allow_external_llm,
+        manual_context_mode=manual_context_mode,
     )
     written_paths.extend(write_candidate_outputs(candidate_report, _output_prefix(output_prefix_base, "candidate-smoke")))
 
@@ -176,6 +181,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Allow configured external LLM calls. Default keeps the chain in mock-LLM mode.",
     )
     parser.add_argument(
+        "--source-backed-only",
+        action="store_true",
+        help="Ignore manifest manual-context sidecars and evaluate only source-backed PDF facts.",
+    )
+    parser.add_argument(
         "--output-prefix-base",
         default=f"tasks/medication-order-safety-pilot-closeout-{date.today().isoformat()}",
         help="Base output path prefix. Stage suffixes are appended before .json/.md.",
@@ -191,6 +201,7 @@ def main(argv: list[str] | None = None) -> int:
         output_prefix_base=str(args.output_prefix_base),
         parse_strategy=str(args.parse_strategy or "fast"),
         allow_external_llm=bool(args.allow_external_llm),
+        manual_context_mode=MANUAL_CONTEXT_SOURCE_ONLY if args.source_backed_only else MANUAL_CONTEXT_ALLOW,
     )
     current_status = result["current_status"]
     if args.print_json:
