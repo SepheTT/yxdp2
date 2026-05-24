@@ -17,6 +17,8 @@ class TestSystemSettingsPdfStrategy(unittest.TestCase):
         s.pdf_parse_engine_default = default
         s.vlm_ocr_enabled = vlm_enabled
         s.vlm_ocr_internal_token = internal_token
+        s.vlm_ocr_api_base = "https://example.invalid/api/paas/v4"
+        s.vlm_ocr_max_pages = 100
         return s
 
     @patch("app.parsing.pdf_router._is_router_enabled", return_value=True)
@@ -182,3 +184,114 @@ class TestSystemSettingsPdfStrategy(unittest.TestCase):
         self.assertEqual(len(update_sql), 2)
         for sql in update_sql:
             self.assertIn("AND updated_by IS NULL", sql)
+
+    @patch("app.parsing.pdf_router._is_router_enabled", return_value=False)
+    @patch("app.services.system_settings_service.get_settings")
+    @patch("app.services.system_settings_service.fetch_one")
+    def test_pdf_engine_health_reports_configuration_blockers_without_probe(self, mock_fetch, mock_settings, _mock_router):
+        from app.services.system_settings_service import build_pdf_engine_health_report
+
+        mock_fetch.return_value = {"setting_value_json": json.dumps("force_vlm_ocr")}
+        mock_settings.return_value = self._settings(default="force_vlm_ocr", vlm_enabled=False, internal_token="")
+
+        report = build_pdf_engine_health_report(MagicMock(), run_live_probe=True)
+
+        self.assertFalse(report["decision"]["ready_for_force_vlm_ocr"])
+        self.assertEqual(
+            report["decision"]["blocking_reasons"],
+            ["router_disabled", "vlm_ocr_disabled", "internal_token_missing"],
+        )
+        self.assertTrue(report["live_probe"]["requested"])
+        self.assertFalse(report["live_probe"]["ran"])
+        self.assertEqual(report["live_probe"]["skipped_reason"], "configuration_blocked")
+        self.assertFalse(report["sanitization"]["synthetic_pdf_used"])
+        self.assertTrue(report["sanitization"]["raw_text_omitted"])
+        self.assertTrue(report["sanitization"]["file_path_omitted"])
+        self.assertTrue(report["sanitization"]["token_omitted"])
+
+    @patch("app.parsing.pdf_router._is_router_enabled", return_value=True)
+    @patch("app.parsing.pdf_router.parse_pdf_routed")
+    @patch("app.services.system_settings_service._write_synthetic_pdf_engine_probe")
+    @patch("app.services.system_settings_service.get_settings")
+    @patch("app.services.system_settings_service.fetch_one")
+    def test_pdf_engine_health_live_probe_is_sanitized_success(
+        self,
+        mock_fetch,
+        mock_settings,
+        mock_write_probe,
+        mock_parse,
+        _mock_router,
+    ):
+        from app.parsing.types import ParseResult
+        from app.services.system_settings_service import build_pdf_engine_health_report
+
+        mock_fetch.return_value = {"setting_value_json": json.dumps("force_vlm_ocr")}
+        mock_settings.return_value = self._settings(default="force_vlm_ocr", vlm_enabled=True, internal_token="secret-token")
+        mock_write_probe.return_value = Path("/tmp/pdf-engine-health-synthetic.pdf")
+        mock_parse.return_value = ParseResult(
+            text="synthetic OCR text that must not leak",
+            pages=[{"page_no": 1, "text": "synthetic OCR text that must not leak", "source": "vlm_ocr"}],
+            total_pages=1,
+            ocr_pages=1,
+            parse_status="success",
+            parse_failed_pages=0,
+            skipped_pages=0,
+            parse_sources=["force_vlm_ocr"],
+        )
+
+        report = build_pdf_engine_health_report(MagicMock(), run_live_probe=True)
+
+        self.assertTrue(report["decision"]["ready_for_force_vlm_ocr"])
+        self.assertEqual(report["decision"]["blocking_reasons"], [])
+        self.assertTrue(report["live_probe"]["ran"])
+        self.assertTrue(report["live_probe"]["passed"])
+        self.assertEqual(report["live_probe"]["parse_sources"], ["force_vlm_ocr"])
+        self.assertTrue(report["sanitization"]["synthetic_pdf_used"])
+        mock_parse.assert_called_once()
+        _args, kwargs = mock_parse.call_args
+        self.assertEqual(kwargs["parse_strategy"], "force_vlm_ocr")
+        self.assertEqual(kwargs["vlm_page_limit_mode"], "fail")
+
+        serialized = json.dumps(report, ensure_ascii=False)
+        self.assertNotIn("synthetic OCR text", serialized)
+        self.assertNotIn("secret-token", serialized)
+        self.assertNotIn("/tmp/pdf-engine-health-synthetic.pdf", serialized)
+
+    @patch("app.parsing.pdf_router._is_router_enabled", return_value=True)
+    @patch("app.parsing.pdf_router.parse_pdf_routed")
+    @patch("app.services.system_settings_service._write_synthetic_pdf_engine_probe")
+    @patch("app.services.system_settings_service.get_settings")
+    @patch("app.services.system_settings_service.fetch_one")
+    def test_pdf_engine_health_omits_unrecognized_parse_sources(
+        self,
+        mock_fetch,
+        mock_settings,
+        mock_write_probe,
+        mock_parse,
+        _mock_router,
+    ):
+        from app.parsing.types import ParseResult
+        from app.services.system_settings_service import build_pdf_engine_health_report
+
+        mock_fetch.return_value = {"setting_value_json": json.dumps("force_vlm_ocr")}
+        mock_settings.return_value = self._settings(default="force_vlm_ocr", vlm_enabled=True, internal_token="token")
+        mock_write_probe.return_value = Path("/tmp/pdf-engine-health-synthetic.pdf")
+        mock_parse.return_value = ParseResult(
+            text="text",
+            pages=[],
+            total_pages=1,
+            ocr_pages=1,
+            parse_status="success",
+            parse_failed_pages=0,
+            skipped_pages=0,
+            parse_sources=["韩吉华_secret_source", "force_vlm_ocr"],
+        )
+
+        report = build_pdf_engine_health_report(MagicMock(), run_live_probe=True)
+
+        self.assertEqual(
+            report["live_probe"]["parse_sources"],
+            ["unrecognized_parse_source_omitted", "force_vlm_ocr"],
+        )
+        self.assertFalse(report["decision"]["ready_for_force_vlm_ocr"])
+        self.assertEqual(report["decision"]["blocking_reasons"], ["live_probe_failed"])

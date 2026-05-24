@@ -3835,6 +3835,44 @@ export type PdfParseEngineInfo = {
   vlm_ocr_internal_token_configured?: boolean;
 };
 
+export type PdfParseEngineHealthReport = {
+  schema_version: string;
+  decision: {
+    ready_for_force_vlm_ocr: boolean;
+    blocking_reasons: string[];
+  };
+  configuration: {
+    default_engine: string;
+    current_default_is_force_vlm_ocr: boolean;
+    router_enabled: boolean;
+    vlm_ocr_enabled: boolean;
+    vlm_ocr_internal_token_configured: boolean;
+    vlm_ocr_api_base_configured: boolean;
+    vlm_ocr_max_pages: number;
+  };
+  live_probe: {
+    requested: boolean;
+    ran: boolean;
+    passed: boolean | null;
+    parse_status: string | null;
+    total_pages: number;
+    ocr_pages: number;
+    failed_pages: number;
+    skipped_pages: number;
+    parse_sources: string[];
+    skipped_reason: string | null;
+    error_type: string | null;
+    error_message_omitted: boolean;
+  };
+  sanitization: {
+    synthetic_pdf_used: boolean;
+    raw_text_omitted: boolean;
+    file_path_omitted: boolean;
+    upload_filename_omitted: boolean;
+    token_omitted: boolean;
+  };
+};
+
 export async function getPdfParseEngine(): Promise<PdfParseEngineInfo> {
   return requestJson<PdfParseEngineInfo>("/settings/pdf-parse-engine");
 }
@@ -3845,6 +3883,15 @@ export async function updatePdfParseEngine(
   return requestJson<PdfParseEngineInfo>("/settings/pdf-parse-engine", {
     method: "PATCH",
     body: JSON.stringify({ default_engine: engine }),
+  });
+}
+
+export async function checkPdfParseEngineHealth(
+  runLiveProbe = true
+): Promise<PdfParseEngineHealthReport> {
+  return requestJson<PdfParseEngineHealthReport>("/settings/pdf-parse-engine/health-check", {
+    method: "POST",
+    body: JSON.stringify({ run_live_probe: runLiveProbe }),
   });
 }
 

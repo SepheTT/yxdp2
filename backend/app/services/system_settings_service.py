@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import json
 import logging
+import tempfile
+from pathlib import Path
 
 from app.core.config import get_settings
 from app.core.database import execute, fetch_one, utc_now_iso
@@ -15,6 +17,14 @@ logger = logging.getLogger(__name__)
 _VALID_PDF_STRATEGIES = {"fast", "vlm_ocr", "force_vlm_ocr"}
 _OCR_PDF_STRATEGIES = {"vlm_ocr", "force_vlm_ocr"}
 _REMOVED_PDF_STRATEGIES = {"legacy", "opendataloader", "adaptive"}
+_PDF_ENGINE_HEALTH_SCHEMA_VERSION = "pdf_engine_force_vlm_ocr_health/v1"
+_SAFE_PARSE_SOURCES = {
+    "force_vlm_ocr",
+    "force_vlm_ocr_unavailable",
+    "invalid_parse_strategy",
+    "vlm_ocr",
+    "pymupdf",
+}
 
 
 def _normalize_pdf_strategy(raw: object, *, source: str) -> str | None:
@@ -265,6 +275,183 @@ def get_pdf_engine_info(conn) -> dict:
         "vlm_ocr_enabled": s.vlm_ocr_enabled,
         "vlm_ocr_internal_token_configured": bool(s.vlm_ocr_internal_token),
     }
+
+
+def build_pdf_engine_health_report(conn, *, run_live_probe: bool = False) -> dict:
+    """Return a sanitized force-VLM-OCR readiness report.
+
+    The optional live probe uses a synthetic PDF and never returns OCR text,
+    temporary paths, API tokens, or uploaded filenames.
+    """
+    from app.parsing.pdf_router import _is_router_enabled
+
+    s = get_settings()
+    current = get_kb_default_pdf_parse_strategy(conn)
+    router_enabled = _is_router_enabled()
+
+    blocking_reasons: list[str] = []
+    if current != "force_vlm_ocr":
+        blocking_reasons.append("default_engine_not_force_vlm_ocr")
+    if not router_enabled:
+        blocking_reasons.append("router_disabled")
+    if not s.vlm_ocr_enabled:
+        blocking_reasons.append("vlm_ocr_disabled")
+    if not s.vlm_ocr_internal_token:
+        blocking_reasons.append("internal_token_missing")
+    if not s.vlm_ocr_api_base:
+        blocking_reasons.append("api_base_missing")
+
+    configured = (
+        router_enabled
+        and bool(s.vlm_ocr_enabled)
+        and bool(s.vlm_ocr_internal_token)
+        and bool(s.vlm_ocr_api_base)
+    )
+    live_probe = _empty_pdf_engine_live_probe(run_live_probe)
+    if run_live_probe and configured:
+        live_probe = _run_force_vlm_ocr_live_probe()
+        if live_probe.get("passed") is not True:
+            blocking_reasons.append("live_probe_failed")
+    elif run_live_probe:
+        live_probe["skipped_reason"] = "configuration_blocked"
+
+    ready = current == "force_vlm_ocr" and configured and (
+        not run_live_probe or live_probe.get("passed") is True
+    )
+    return {
+        "schema_version": _PDF_ENGINE_HEALTH_SCHEMA_VERSION,
+        "decision": {
+            "ready_for_force_vlm_ocr": ready,
+            "blocking_reasons": blocking_reasons,
+        },
+        "configuration": {
+            "default_engine": current,
+            "current_default_is_force_vlm_ocr": current == "force_vlm_ocr",
+            "router_enabled": router_enabled,
+            "vlm_ocr_enabled": bool(s.vlm_ocr_enabled),
+            "vlm_ocr_internal_token_configured": bool(s.vlm_ocr_internal_token),
+            "vlm_ocr_api_base_configured": bool(s.vlm_ocr_api_base),
+            "vlm_ocr_max_pages": int(getattr(s, "vlm_ocr_max_pages", 0) or 0),
+        },
+        "live_probe": live_probe,
+        "sanitization": {
+            "synthetic_pdf_used": bool(live_probe.get("ran")),
+            "raw_text_omitted": True,
+            "file_path_omitted": True,
+            "upload_filename_omitted": True,
+            "token_omitted": True,
+        },
+    }
+
+
+def _empty_pdf_engine_live_probe(requested: bool) -> dict:
+    return {
+        "requested": requested,
+        "ran": False,
+        "passed": None,
+        "parse_status": None,
+        "total_pages": 0,
+        "ocr_pages": 0,
+        "failed_pages": 0,
+        "skipped_pages": 0,
+        "parse_sources": [],
+        "skipped_reason": None,
+        "error_type": None,
+        "error_message_omitted": True,
+    }
+
+
+def _run_force_vlm_ocr_live_probe() -> dict:
+    from app.parsing.pdf_router import parse_pdf_routed
+
+    path: Path | None = None
+    try:
+        path = _write_synthetic_pdf_engine_probe()
+        parsed = parse_pdf_routed(
+            path,
+            parse_strategy="force_vlm_ocr",
+            vlm_page_limit_mode="fail",
+            trace_context={"purpose": "pdf_engine_health_check"},
+        )
+        passed = (
+            parsed.parse_status == "success"
+            and parsed.total_pages == 1
+            and parsed.ocr_pages == 1
+            and parsed.parse_failed_pages == 0
+            and parsed.skipped_pages == 0
+            and parsed.parse_sources == ["force_vlm_ocr"]
+        )
+        return {
+            "requested": True,
+            "ran": True,
+            "passed": passed,
+            "parse_status": parsed.parse_status,
+            "total_pages": int(parsed.total_pages or 0),
+            "ocr_pages": int(parsed.ocr_pages or 0),
+            "failed_pages": int(parsed.parse_failed_pages or 0),
+            "skipped_pages": int(parsed.skipped_pages or 0),
+            "parse_sources": _safe_parse_sources(parsed.parse_sources or []),
+            "skipped_reason": None,
+            "error_type": None,
+            "error_message_omitted": True,
+        }
+    except Exception as exc:
+        logger.warning("PDF engine force_vlm_ocr health probe failed", exc_info=True)
+        return {
+            "requested": True,
+            "ran": True,
+            "passed": False,
+            "parse_status": "failed",
+            "total_pages": 0,
+            "ocr_pages": 0,
+            "failed_pages": 0,
+            "skipped_pages": 0,
+            "parse_sources": [],
+            "skipped_reason": None,
+            "error_type": exc.__class__.__name__,
+            "error_message_omitted": True,
+        }
+    finally:
+        if path is not None:
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
+def _write_synthetic_pdf_engine_probe() -> Path:
+    import fitz
+
+    tmp = tempfile.NamedTemporaryFile(prefix="pdf-engine-health-", suffix=".pdf", delete=False)
+    path = Path(tmp.name)
+    tmp.close()
+    source_doc = fitz.open()
+    probe_doc = fitz.open()
+    try:
+        page = source_doc.new_page(width=595, height=842)
+        page.insert_text((72, 72), "OCR health check")
+        page.insert_text((72, 120), "Zhipu OCR synthetic probe")
+        pixmap = page.get_pixmap(matrix=fitz.Matrix(2, 2), alpha=False)
+        probe_page = probe_doc.new_page(width=595, height=842)
+        probe_page.insert_image(probe_page.rect, stream=pixmap.tobytes("png"))
+        probe_doc.save(str(path))
+    finally:
+        source_doc.close()
+        probe_doc.close()
+    return path
+
+
+def _safe_parse_sources(values: list[str]) -> list[str]:
+    safe: list[str] = []
+    for value in values:
+        text = str(value or "").strip()
+        if not text:
+            continue
+        if text in _SAFE_PARSE_SOURCES:
+            safe.append(text)
+        elif "unrecognized_parse_source_omitted" not in safe:
+            safe.append("unrecognized_parse_source_omitted")
+    return safe
 
 
 # ─── LLM Model ──────────────────────────────────────────────────

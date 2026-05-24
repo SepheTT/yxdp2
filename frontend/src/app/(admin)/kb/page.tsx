@@ -37,7 +37,9 @@ import { toast } from "sonner";
 import {
   KbDocument,
   PdfParseEngineInfo,
+  PdfParseEngineHealthReport,
   DepartmentItem,
+  checkPdfParseEngineHealth,
   getPdfParseEngine,
   listKbDocuments,
   listDepartments,
@@ -62,6 +64,15 @@ const STRATEGY_LABELS: Record<string, string> = {
   fast: "Fast",
   vlm_ocr: "GLM-OCR（选择性）",
   force_vlm_ocr: "智谱 OCR（强制全页）",
+};
+
+const HEALTH_BLOCKER_LABELS: Record<string, string> = {
+  default_engine_not_force_vlm_ocr: "默认引擎不是强制全页 OCR",
+  router_disabled: "PDF 解析路由未启用",
+  vlm_ocr_disabled: "VLM OCR 未启用",
+  internal_token_missing: "内部 OCR token 未配置",
+  api_base_missing: "OCR API Base 未配置",
+  live_probe_failed: "实时探测失败",
 };
 
 function MetricCard({
@@ -111,6 +122,8 @@ export default function KbPage(): JSX.Element {
   // PDF parse engine settings
   const [engineInfo, setEngineInfo] = useState<PdfParseEngineInfo | null>(null);
   const [savingEngine, setSavingEngine] = useState(false);
+  const [checkingEngine, setCheckingEngine] = useState(false);
+  const [engineHealth, setEngineHealth] = useState<PdfParseEngineHealthReport | null>(null);
 
   // Preview drawer state
   const [previewDocId, setPreviewDocId] = useState<string | null>(null);
@@ -174,6 +187,7 @@ export default function KbPage(): JSX.Element {
       }
     }
     setSavingEngine(true);
+    setEngineHealth(null);
     try {
       const info = await updatePdfParseEngine(engine);
       setEngineInfo(info);
@@ -189,6 +203,24 @@ export default function KbPage(): JSX.Element {
       toast.error(error instanceof Error ? error.message : "切换失败");
     } finally {
       setSavingEngine(false);
+    }
+  }
+
+  async function handleEngineHealthCheck(): Promise<void> {
+    setCheckingEngine(true);
+    try {
+      const report = await checkPdfParseEngineHealth(true);
+      setEngineHealth(report);
+      if (report.decision.ready_for_force_vlm_ocr) {
+        toast.success("智谱 OCR live probe 通过");
+      } else {
+        const firstReason = report.decision.blocking_reasons[0];
+        toast.error(firstReason ? (HEALTH_BLOCKER_LABELS[firstReason] || firstReason) : "智谱 OCR 尚未就绪");
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "OCR 探测失败");
+    } finally {
+      setCheckingEngine(false);
     }
   }
 
@@ -492,6 +524,74 @@ export default function KbPage(): JSX.Element {
                       <div className="mt-3 flex items-center gap-2 text-badge text-muted-foreground">
                         <Loader2 className="h-4 w-4 animate-spin" />
                         正在保存配置...
+                      </div>
+                    ) : null}
+                  </div>
+                  <div className="rounded-2xl border border-border-faint bg-background px-4 py-4">
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="min-w-0">
+                        <div className="text-caption font-medium text-foreground">智谱 OCR 可用性</div>
+                        <p className="mt-1 text-caption-light leading-6 text-muted-foreground">
+                          使用合成 PDF 执行一次强制全页 OCR 探测，仅返回页数、状态和安全枚举。
+                        </p>
+                      </div>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => void handleEngineHealthCheck()}
+                        disabled={checkingEngine || savingEngine}
+                      >
+                        {checkingEngine ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <FileSearch className="mr-2 h-4 w-4" />}
+                        测试智谱 OCR
+                      </Button>
+                    </div>
+                    {engineHealth ? (
+                      <div
+                        className={[
+                          "mt-4 rounded-xl border px-3 py-3",
+                          engineHealth.decision.ready_for_force_vlm_ocr
+                            ? "border-success-border/60 bg-success-bg/60"
+                            : "border-danger-border/60 bg-danger-bg/60",
+                        ].join(" ")}
+                      >
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Badge variant={engineHealth.decision.ready_for_force_vlm_ocr ? "success" : "danger"}>
+                            {engineHealth.decision.ready_for_force_vlm_ocr ? "可用" : "未就绪"}
+                          </Badge>
+                          <span className="text-caption font-medium text-foreground">
+                            {engineHealth.live_probe.ran
+                              ? `live probe: ${engineHealth.live_probe.parse_status || "unknown"}`
+                              : "live probe 未执行"}
+                          </span>
+                        </div>
+                        <div className="mt-3 grid grid-cols-2 gap-2">
+                          <MetricCard
+                            label="OCR 页"
+                            value={`${engineHealth.live_probe.ocr_pages}/${engineHealth.live_probe.total_pages}`}
+                            hint="合成 PDF 中完成 OCR 的页数"
+                            tone={engineHealth.live_probe.passed ? "success" : "default"}
+                          />
+                          <MetricCard
+                            label="失败页"
+                            value={`${engineHealth.live_probe.failed_pages}`}
+                            hint="强制 OCR 失败页数"
+                            tone={engineHealth.live_probe.failed_pages > 0 ? "danger" : "default"}
+                          />
+                        </div>
+                        {engineHealth.live_probe.parse_sources.length ? (
+                          <div className="mt-3 text-caption-light text-muted-foreground">
+                            sources: {engineHealth.live_probe.parse_sources.join(", ")}
+                          </div>
+                        ) : null}
+                        {engineHealth.decision.blocking_reasons.length ? (
+                          <div className="mt-3 flex flex-wrap gap-2">
+                            {engineHealth.decision.blocking_reasons.map((reason) => (
+                              <Badge key={reason} variant="warning">
+                                {HEALTH_BLOCKER_LABELS[reason] || reason}
+                              </Badge>
+                            ))}
+                          </div>
+                        ) : null}
                       </div>
                     ) : null}
                   </div>

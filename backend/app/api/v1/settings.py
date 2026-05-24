@@ -12,6 +12,7 @@ from app.api.deps import get_db, require_role
 from app.schemas.auth import CurrentUser
 from app.schemas.common import fail, ok
 from app.services.system_settings_service import (
+    build_pdf_engine_health_report,
     get_llm_model_info,
     get_pdf_engine_info,
     get_sandbox_active_manifest,
@@ -36,6 +37,10 @@ router = APIRouter(prefix="/settings", tags=["settings"])
 
 class PdfParseEngineUpdate(BaseModel):
     default_engine: str
+
+
+class PdfParseEngineHealthRequest(BaseModel):
+    run_live_probe: bool = False
 
 
 class BrandingUpdate(BaseModel):
@@ -128,6 +133,16 @@ def update_pdf_parse_engine(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     return ok(get_pdf_engine_info(conn))
+
+
+@router.post("/pdf-parse-engine/health-check")
+def check_pdf_parse_engine_health(
+    payload: PdfParseEngineHealthRequest,
+    conn=Depends(get_db),
+    _current_user: CurrentUser = Depends(require_role("admin")),
+):
+    """Run a sanitized force-VLM-OCR readiness check. Admin only."""
+    return ok(build_pdf_engine_health_report(conn, run_live_probe=payload.run_live_probe))
 
 
 # ─── Sandbox Package Management ──────────────────────────────────
