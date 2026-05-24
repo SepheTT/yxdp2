@@ -32,6 +32,9 @@ from scripts.medication_order_safety_real_case_readiness import ORDER_CP_ID, REN
 
 MANIFEST_ALLOWED_KEYS = {"schema_version", "cases"}
 CASE_ALLOWED_KEYS = {"case_pdf", "manual_context_json"}
+ORDER_CORE_GAP_COUNT_KEYS = {"name", "dose", "frequency", "route", "source_refs"}
+RENAL_CONTEXT_GAP_COUNT_KEYS = {"age", "sex", "weight", "source_backed_renal_lab"}
+UNKNOWN_GAP_FIELD = "unrecognized_field_omitted"
 
 
 def _load_manifest(path: Path) -> dict[str, Any]:
@@ -62,6 +65,53 @@ def _resolve_local_path(value: Any, *, base_dir: Path) -> Path:
     return (base_dir / path).resolve(strict=False)
 
 
+def _as_dict(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _int(value: Any) -> int:
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _safe_count_map(value: Any, *, allowed_keys: set[str]) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for key, raw_count in _as_dict(value).items():
+        count = _int(raw_count)
+        if count > 0:
+            safe_key = str(key) if str(key) in allowed_keys or str(key) == UNKNOWN_GAP_FIELD else UNKNOWN_GAP_FIELD
+            counts[safe_key] = counts.get(safe_key, 0) + count
+    return dict(sorted(counts.items()))
+
+
+def _order_core_gap_summary(gap_drilldown: dict[str, Any]) -> dict[str, Any]:
+    order_gap = _as_dict(gap_drilldown.get("order_core"))
+    return {
+        "orders_total": _int(order_gap.get("orders_total")),
+        "complete_source_backed_orders": _int(order_gap.get("complete_source_backed_orders")),
+        "incomplete_or_unsupported_orders": _int(order_gap.get("incomplete_or_unsupported_orders")),
+        "missing_field_counts": _safe_count_map(
+            order_gap.get("missing_field_counts"),
+            allowed_keys=ORDER_CORE_GAP_COUNT_KEYS,
+        ),
+        "raw_order_details_omitted": True,
+    }
+
+
+def _renal_context_gap_summary(gap_drilldown: dict[str, Any]) -> dict[str, Any]:
+    renal_gap = _as_dict(gap_drilldown.get("renal_context"))
+    return {
+        "source_backed_renal_labs": _int(renal_gap.get("source_backed_renal_labs")),
+        "missing_field_counts": _safe_count_map(
+            renal_gap.get("missing_field_counts"),
+            allowed_keys=RENAL_CONTEXT_GAP_COUNT_KEYS,
+        ),
+        "raw_lab_details_omitted": True,
+    }
+
+
 def _case_summary(case_index: int, report: dict[str, Any]) -> dict[str, Any]:
     pilot_gate = report.get("pilot_gate") if isinstance(report.get("pilot_gate"), dict) else {}
     runtime_smoke = (
@@ -72,6 +122,7 @@ def _case_summary(case_index: int, report: dict[str, Any]) -> dict[str, Any]:
     checkpoint_summary = (
         report.get("checkpoint_summary") if isinstance(report.get("checkpoint_summary"), dict) else {}
     )
+    gap_drilldown = _as_dict(report.get("gap_drilldown"))
     return {
         "case_index": case_index,
         "completed": True,
@@ -88,6 +139,8 @@ def _case_summary(case_index: int, report: dict[str, Any]) -> dict[str, Any]:
             ORDER_CP_ID: checkpoint_summary.get(ORDER_CP_ID),
             RENAL_CP_ID: checkpoint_summary.get(RENAL_CP_ID),
         },
+        "order_core_gap": _order_core_gap_summary(gap_drilldown),
+        "renal_context_gap": _renal_context_gap_summary(gap_drilldown),
         "blocking_reasons": sorted(str(item) for item in (pilot_gate.get("blocking_reasons") or [])),
         "non_blocking_reasons": sorted(str(item) for item in (pilot_gate.get("non_blocking_reasons") or [])),
         "raw_report_omitted": True,
@@ -108,6 +161,8 @@ def _failed_case_summary(case_index: int, exc: Exception) -> dict[str, Any]:
         "parse_error_count": 0,
         "parse_warning_count": 0,
         "checkpoint_summary": {},
+        "order_core_gap": _order_core_gap_summary({}),
+        "renal_context_gap": _renal_context_gap_summary({}),
         "blocking_reasons": ["case_preflight_failed"],
         "non_blocking_reasons": [],
         "error_type": type(exc).__name__,
@@ -118,6 +173,10 @@ def _failed_case_summary(case_index: int, exc: Exception) -> dict[str, Any]:
 
 def _summary(cases: list[dict[str, Any]]) -> dict[str, Any]:
     counters: Counter[str] = Counter()
+    order_missing_field_counts: Counter[str] = Counter()
+    renal_missing_field_counts: Counter[str] = Counter()
+    order_gap_totals: Counter[str] = Counter()
+    renal_gap_totals: Counter[str] = Counter()
     for item in cases:
         counters["completed_cases"] += int(bool(item.get("completed")))
         counters["failed_cases"] += int(not bool(item.get("completed")))
@@ -130,10 +189,34 @@ def _summary(cases: list[dict[str, Any]]) -> dict[str, Any]:
         counters["runtime_smoke_passed_cases"] += int(bool(item.get("runtime_smoke_passed")))
         counters["preflight_error_cases"] += int(int(item.get("preflight_error_count") or 0) > 0)
         counters["parse_failed_cases"] += int(int(item.get("parse_error_count") or 0) > 0)
-    return {
+        order_gap = _as_dict(item.get("order_core_gap"))
+        renal_gap = _as_dict(item.get("renal_context_gap"))
+        for key in ("orders_total", "complete_source_backed_orders", "incomplete_or_unsupported_orders"):
+            order_gap_totals[key] += _int(order_gap.get(key))
+        renal_gap_totals["source_backed_renal_labs"] += _int(renal_gap.get("source_backed_renal_labs"))
+        order_missing_field_counts.update(
+            _safe_count_map(order_gap.get("missing_field_counts"), allowed_keys=ORDER_CORE_GAP_COUNT_KEYS)
+        )
+        renal_missing_field_counts.update(
+            _safe_count_map(renal_gap.get("missing_field_counts"), allowed_keys=RENAL_CONTEXT_GAP_COUNT_KEYS)
+        )
+    summary = {
         "case_count": len(cases),
         **{key: int(counters.get(key, 0)) for key in sorted(counters)},
     }
+    summary["order_core_gap_totals"] = {
+        "orders_total": int(order_gap_totals.get("orders_total", 0)),
+        "complete_source_backed_orders": int(order_gap_totals.get("complete_source_backed_orders", 0)),
+        "incomplete_or_unsupported_orders": int(order_gap_totals.get("incomplete_or_unsupported_orders", 0)),
+        "missing_field_counts": dict(sorted(order_missing_field_counts.items())),
+        "raw_order_details_omitted": True,
+    }
+    summary["renal_context_gap_totals"] = {
+        "source_backed_renal_labs": int(renal_gap_totals.get("source_backed_renal_labs", 0)),
+        "missing_field_counts": dict(sorted(renal_missing_field_counts.items())),
+        "raw_lab_details_omitted": True,
+    }
+    return summary
 
 
 def build_batch_preflight_report(
@@ -195,6 +278,8 @@ def build_batch_preflight_report(
 
 def render_markdown(report: dict[str, Any]) -> str:
     summary = report.get("summary") if isinstance(report.get("summary"), dict) else {}
+    order_gap = _as_dict(summary.get("order_core_gap_totals"))
+    renal_gap = _as_dict(summary.get("renal_context_gap_totals"))
     lines = [
         "# Medication Order Safety v0 Batch Preflight",
         "",
@@ -210,6 +295,9 @@ def render_markdown(report: dict[str, Any]) -> str:
         f"- Renal blocked cases: `{summary.get('renal_blocked_cases')}`",
         f"- Manual context used cases: `{summary.get('manual_context_used_cases')}`",
         f"- Runtime smoke passed cases: `{summary.get('runtime_smoke_passed_cases')}`",
+        f"- Complete source-backed orders: `{order_gap.get('complete_source_backed_orders')}`",
+        f"- Incomplete or unsupported orders: `{order_gap.get('incomplete_or_unsupported_orders')}`",
+        f"- Source-backed renal labs: `{renal_gap.get('source_backed_renal_labs')}`",
         "",
         "## Readiness Matrix",
         "",

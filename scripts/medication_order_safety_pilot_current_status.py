@@ -18,6 +18,9 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 CURRENT_STATUS_SCHEMA_VERSION = "medication_order_safety_pilot_current_status/v1"
 ORDER_CP_ID = "order_core_fields_source_backed"
 RENAL_CP_ID = "renal_dose_context_source_backed"
+ORDER_CORE_GAP_COUNT_KEYS = {"name", "dose", "frequency", "route", "source_refs"}
+RENAL_CONTEXT_GAP_COUNT_KEYS = {"age", "sex", "weight", "source_backed_renal_lab"}
+UNKNOWN_GAP_FIELD = "unrecognized_field_omitted"
 
 
 def _as_dict(value: Any) -> dict[str, Any]:
@@ -29,6 +32,16 @@ def _int(value: Any) -> int:
         return int(value or 0)
     except (TypeError, ValueError):
         return 0
+
+
+def _safe_missing_field_counts(value: Any, *, allowed_keys: set[str]) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for field, count_value in _as_dict(value).items():
+        count = _int(count_value)
+        if count > 0:
+            safe_field = str(field) if str(field) in allowed_keys or str(field) == UNKNOWN_GAP_FIELD else UNKNOWN_GAP_FIELD
+            counts[safe_field] = counts.get(safe_field, 0) + count
+    return dict(sorted(counts.items()))
 
 
 def _load_json_object(path: Path, *, arg_name: str) -> dict[str, Any]:
@@ -51,6 +64,33 @@ def _checkpoint_ready_count(outcome: dict[str, Any], checkpoint_id: str) -> int:
     if checkpoint_id == RENAL_CP_ID:
         return _int(counts.get("ready_for_source_backed_renal_check"))
     return 0
+
+
+def _gap_totals(summary: dict[str, Any], key: str) -> dict[str, Any]:
+    value = _as_dict(summary.get(key))
+    if not value:
+        return {
+            "available": False,
+            "raw_details_omitted": True,
+        }
+    result = {
+        "available": True,
+        "raw_details_omitted": True,
+    }
+    for count_key in (
+        "orders_total",
+        "complete_source_backed_orders",
+        "incomplete_or_unsupported_orders",
+        "source_backed_renal_labs",
+    ):
+        if count_key in value:
+            result[count_key] = _int(value.get(count_key))
+    allowed_keys = ORDER_CORE_GAP_COUNT_KEYS if key == "order_core_gap_totals" else RENAL_CONTEXT_GAP_COUNT_KEYS
+    result["missing_field_counts"] = _safe_missing_field_counts(
+        value.get("missing_field_counts"),
+        allowed_keys=allowed_keys,
+    )
+    return result
 
 
 def _all_raw_reports_omitted(report: dict[str, Any]) -> bool:
@@ -145,6 +185,7 @@ def build_current_status_report(
     case_count = _int(batch_summary.get("case_count"))
     order_ready_count = _checkpoint_ready_count(outcome, ORDER_CP_ID)
     renal_ready_count = _checkpoint_ready_count(outcome, RENAL_CP_ID)
+    manual_context_used_cases = _int(batch_summary.get("manual_context_used_cases"))
     sanitization = _sanitization_summary(batch, acceptance, outcome, operations, candidate_smoke, artifact_guard)
     blocking = _blocking_reasons(
         case_count=case_count,
@@ -171,6 +212,15 @@ def build_current_status_report(
         "decision": {
             "decision": "current_pilot_closeout_ready" if not blocking else "blocked",
             "ready_for_pilot_smoke": not blocking,
+            "readiness_tier": (
+                "blocked"
+                if blocking
+                else (
+                    "pilot_smoke_ready_with_manual_context"
+                    if manual_context_used_cases > 0
+                    else "pilot_smoke_ready_without_manual_context"
+                )
+            ),
             "blocking_reasons": blocking,
         },
         "current_snapshot": {
@@ -189,7 +239,8 @@ def build_current_status_report(
             "accepted_candidate_cases": _int(operations_summary.get("accepted_candidate_cases")),
             "candidate_smoke_passed_cases": _int(candidate_summary.get("candidate_smoke_passed_cases")),
             "fail_closed_cases": _int(outcome_summary.get("fail_closed_cases")),
-            "manual_context_used_cases": _int(batch_summary.get("manual_context_used_cases")),
+            "manual_context_used_cases": manual_context_used_cases,
+            "source_backed_without_manual_context_cases": max(0, case_count - manual_context_used_cases),
             "synthetic_pilot_smoke_scenarios": _int(pilot_smoke.get("scenario_count")),
         },
         "checkpoint_closeout": {
@@ -203,11 +254,21 @@ def build_current_status_report(
                         "order_subset_mode:missing_medication_order_core_fields"
                     )
                 ),
+                "strict_gap_totals_available": bool(_as_dict(batch_summary.get("order_core_gap_totals"))),
             },
             RENAL_CP_ID: {
                 "ready_cases": renal_ready_count,
                 "closed_for_all_cases": case_count > 0 and renal_ready_count == case_count,
+                "manual_context_dependency_declared": manual_context_used_cases > 0,
             },
+        },
+        "readiness_dependency": {
+            "manual_context_dependency_declared": manual_context_used_cases > 0,
+            "manual_context_used_cases": manual_context_used_cases,
+            "source_backed_without_manual_context_cases": max(0, case_count - manual_context_used_cases),
+            "order_core_gap_totals": _gap_totals(batch_summary, "order_core_gap_totals"),
+            "renal_context_gap_totals": _gap_totals(batch_summary, "renal_context_gap_totals"),
+            "raw_details_omitted": True,
         },
         "upstream_decisions": {
             "acceptance": _as_dict(acceptance.get("decision")).get("decision"),
@@ -235,12 +296,16 @@ def render_markdown(report: dict[str, Any]) -> str:
     summary = _as_dict(report.get("summary"))
     closeout = _as_dict(report.get("checkpoint_closeout"))
     current = _as_dict(report.get("current_snapshot"))
+    dependency = _as_dict(report.get("readiness_dependency"))
+    order_gap = _as_dict(dependency.get("order_core_gap_totals"))
+    renal_gap = _as_dict(dependency.get("renal_context_gap_totals"))
     lines = [
         "# Medication Order Safety v0 Current Pilot Status",
         "",
         f"- Generated at: `{report.get('generated_at')}`",
         f"- Decision: `{decision.get('decision')}`",
         f"- Ready for pilot smoke: `{bool(decision.get('ready_for_pilot_smoke'))}`",
+        f"- Readiness tier: `{decision.get('readiness_tier')}`",
         f"- Blocking reasons: `{json.dumps(decision.get('blocking_reasons') or [], ensure_ascii=False)}`",
         "",
         "## Current Snapshot",
@@ -259,6 +324,7 @@ def render_markdown(report: dict[str, Any]) -> str:
         f"- Accepted for pilot smoke cases: `{summary.get('accepted_for_pilot_smoke_cases')}`",
         f"- Candidate smoke passed cases: `{summary.get('candidate_smoke_passed_cases')}`",
         f"- Fail-closed cases: `{summary.get('fail_closed_cases')}`",
+        f"- Manual context used cases: `{summary.get('manual_context_used_cases')}`",
         f"- Synthetic pilot smoke scenarios: `{summary.get('synthetic_pilot_smoke_scenarios')}`",
         "",
         "## Checkpoint Closeout",
@@ -270,6 +336,20 @@ def render_markdown(report: dict[str, Any]) -> str:
             f"- `{checkpoint_id}`: ready_cases=`{item.get('ready_cases')}`, "
             f"closed_for_all_cases=`{bool(item.get('closed_for_all_cases'))}`"
         )
+    lines.extend(
+        [
+            "",
+            "## Readiness Dependency",
+            "",
+            f"- Manual context dependency declared: `{bool(dependency.get('manual_context_dependency_declared'))}`",
+            f"- Source-backed without manual context cases: `{dependency.get('source_backed_without_manual_context_cases')}`",
+            f"- Order gap totals available: `{bool(order_gap.get('available'))}`",
+            f"- Complete source-backed orders: `{order_gap.get('complete_source_backed_orders')}`",
+            f"- Incomplete or unsupported orders: `{order_gap.get('incomplete_or_unsupported_orders')}`",
+            f"- Renal gap totals available: `{bool(renal_gap.get('available'))}`",
+            f"- Source-backed renal labs: `{renal_gap.get('source_backed_renal_labs')}`",
+        ]
+    )
     lines.extend(["", "## Scope", "", str(report.get("scope_note") or ""), "", f"Privacy: {report.get('privacy_note')}"])
     return "\n".join(lines) + "\n"
 

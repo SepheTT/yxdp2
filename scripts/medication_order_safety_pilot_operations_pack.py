@@ -192,11 +192,18 @@ def _next_actions(
     accepted_indexes: list[int],
     fail_closed_indexes: list[int],
     blocking_reasons: list[str],
+    manual_context_used_cases: int,
+    order_subset_declared: bool,
 ) -> list[str]:
     if decision == "artifact_blocked":
         return ["Regenerate sanitized acceptance and outcome matrix artifacts before making pilot operations decisions."]
     if decision == "batch_ready_for_pilot_smoke":
-        return ["Proceed with pilot smoke for the sanitized batch; keep clinical validation claims out of scope."]
+        actions = ["Proceed with pilot smoke for the sanitized batch; keep clinical validation claims out of scope."]
+        if manual_context_used_cases > 0:
+            actions.append("Track manual-context dependency separately; pilot smoke readiness does not mean every renal fact is source-backed from PDFs.")
+        if order_subset_declared:
+            actions.append("Keep strict all-order readiness out of scope until incomplete order-core gap counts reach zero.")
+        return actions
 
     actions: list[str] = []
     if accepted_indexes:
@@ -220,6 +227,9 @@ def build_operations_pack(acceptance: dict[str, Any], outcome: dict[str, Any]) -
     batch_blocking_reasons = _safe_reasons(acceptance_decision.get("blocking_reasons"), ALLOWED_BLOCKING_REASONS)
     accepted_indexes = _case_index_list(cases, "accepted_for_pilot_smoke")
     fail_closed_indexes = _fail_closed_case_indexes(cases)
+    non_blocking_counts = _reason_counts(cases, "non_blocking_reasons")
+    manual_context_used_cases = _int(outcome_summary.get("manual_context_used_cases"))
+    order_subset_declared = bool(non_blocking_counts.get("order_subset_mode:missing_medication_order_core_fields"))
 
     artifact_ok = bool(sanitization.get("all_required_sentinels_present")) and bool(
         integrity.get("all_integrity_checks_passed")
@@ -252,13 +262,20 @@ def build_operations_pack(acceptance: dict[str, Any], outcome: dict[str, Any]) -
                 accepted_indexes=accepted_indexes,
                 fail_closed_indexes=fail_closed_indexes,
                 blocking_reasons=batch_blocking_reasons,
+                manual_context_used_cases=manual_context_used_cases,
+                order_subset_declared=order_subset_declared,
             ),
         },
         "summary": {
             "case_count": _int(outcome_summary.get("case_count")),
             "accepted_candidate_cases": len(accepted_indexes),
             "fail_closed_cases": len(fail_closed_indexes),
-            "manual_context_used_cases": _int(outcome_summary.get("manual_context_used_cases")),
+            "manual_context_used_cases": manual_context_used_cases,
+            "order_subset_declared_cases": _int(
+                _as_dict(outcome.get("non_blocking_reason_counts")).get(
+                    "order_subset_mode:missing_medication_order_core_fields"
+                )
+            ),
             "runtime_smoke_passed_cases": _int(outcome_summary.get("runtime_smoke_passed_cases")),
             "preflight_error_cases": _int(outcome_summary.get("preflight_error_cases")),
             "parse_failed_cases": _int(outcome_summary.get("parse_failed_cases")),
@@ -270,7 +287,7 @@ def build_operations_pack(acceptance: dict[str, Any], outcome: dict[str, Any]) -
         },
         "checkpoint_status_counts": _as_dict(outcome.get("checkpoint_status_counts")),
         "blocking_reason_counts": _reason_counts(cases, "blocking_reasons"),
-        "non_blocking_reason_counts": _reason_counts(cases, "non_blocking_reasons"),
+        "non_blocking_reason_counts": non_blocking_counts,
         "sanitization_checks": sanitization,
         "artifact_integrity_checks": integrity,
         "cases": cases,
@@ -306,6 +323,7 @@ def render_markdown(report: dict[str, Any]) -> str:
         f"- Accepted candidates: `{summary.get('accepted_candidate_cases')}`",
         f"- Fail-closed cases: `{summary.get('fail_closed_cases')}`",
         f"- Manual context used cases: `{summary.get('manual_context_used_cases')}`",
+        f"- Order subset declared cases: `{summary.get('order_subset_declared_cases')}`",
         f"- Runtime smoke passed cases: `{summary.get('runtime_smoke_passed_cases')}`",
         f"- Accepted case indexes: `{json.dumps(indexes.get('accepted_for_pilot_smoke') or [])}`",
         f"- Fail-closed case indexes: `{json.dumps(indexes.get('fail_closed_hold') or [])}`",

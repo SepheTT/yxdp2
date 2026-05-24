@@ -286,6 +286,74 @@ class TestExtractPatientFactsSchema(unittest.TestCase):
         missing_keys = {item["key"] for item in pharmacy_core["missingness"]}
         self.assertNotIn("missing_medication_order_core_fields", missing_keys)
 
+    def test_extract_patient_facts_fallback_preserves_weight_header_unit_and_renal_context(self) -> None:
+        parsed_text = (
+            "患者女，72岁。\n"
+            "基本信息：体质量（kg）72.5。\n"
+            "2024-01-02 给予阿司匹林 100mg 口服qd。\n"
+            "肾功能：肾小球滤过率 65 ml/min/1.73m2，胱抑素C 1.2 mg/L。\n"
+        )
+        state = self._build_state(parsed_text=parsed_text)
+        state["chunks"] = [{"chunk_id": "chunk-renal-context", "text": parsed_text}]
+
+        with (
+            patch(
+                "app.core.config.get_settings",
+                return_value=self._mock_settings(),
+            ),
+            patch(
+                "app.graph.nodes.extract_patient_facts.search_chunks",
+                return_value=[{"chunk_id": "chunk-renal-context", "text": parsed_text}],
+            ),
+            patch(
+                "app.graph.nodes.extract_patient_facts.llm_extract_segment_facts",
+                return_value=({}, {"task": "extract_segment_facts"}),
+            ),
+        ):
+            result = extract_patient_facts(state)
+
+        pharmacy_core = result["patient_facts"]["pharmacy_core"]
+        basics = pharmacy_core["patient_basics"]
+        key_lab_names = {item["name"] for item in pharmacy_core["key_labs"]}
+        missing_keys = {item["key"] for item in pharmacy_core["missingness"]}
+
+        self.assertEqual(basics["weight_kg"], 72.5)
+        self.assertTrue(basics["source_refs_by_field"]["weight_kg"])
+        self.assertIn("肾小球滤过率", key_lab_names)
+        self.assertIn("胱抑素C", key_lab_names)
+        self.assertNotIn("missing_weight", missing_keys)
+        self.assertNotIn("missing_renal_function_lab", missing_keys)
+
+    def test_extract_patient_facts_weight_header_unit_ignores_non_patient_mass_context(self) -> None:
+        parsed_text = (
+            "患者女，30岁。\n"
+            "产科记录：胎儿体质量（kg）3.0，身体质量指数 22 kg/m2，干体质量（kg）3.1。\n"
+            "2024-01-02 给予阿司匹林 100mg 口服qd。\n"
+            "肾功能：肾小球滤过率 65 ml/min/1.73m2。\n"
+        )
+        state = self._build_state(parsed_text=parsed_text)
+        state["chunks"] = [{"chunk_id": "chunk-non-patient-weight", "text": parsed_text}]
+
+        with (
+            patch(
+                "app.core.config.get_settings",
+                return_value=self._mock_settings(),
+            ),
+            patch(
+                "app.graph.nodes.extract_patient_facts.search_chunks",
+                return_value=[{"chunk_id": "chunk-non-patient-weight", "text": parsed_text}],
+            ),
+            patch(
+                "app.graph.nodes.extract_patient_facts.llm_extract_segment_facts",
+                return_value=({}, {"task": "extract_segment_facts"}),
+            ),
+        ):
+            result = extract_patient_facts(state)
+
+        pharmacy_core = result["patient_facts"]["pharmacy_core"]
+        self.assertIsNone(pharmacy_core["patient_basics"]["weight_kg"])
+        self.assertIn("missing_weight", {item["key"] for item in pharmacy_core["missingness"]})
+
     def test_pharmacy_frequency_extracts_latin_token_after_chinese_route(self) -> None:
         self.assertEqual(_extract_frequency_text("阿司匹林 100 mg 口服qd"), "qd")
         self.assertEqual(_extract_frequency_text("头孢哌酮 2 g 静脉滴注q12h"), "q12h")

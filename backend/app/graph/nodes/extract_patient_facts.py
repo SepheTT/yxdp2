@@ -42,19 +42,28 @@ AGE_PATTERN = re.compile(r"(?:年龄|Age)\s*[:：]?\s*(\d{1,3})\s*岁?", re.IGNO
 AGE_SEX_PATTERN = re.compile(r"(\d{1,3})\s*岁\s*[，,、 ]{0,3}(男|女|男性|女性)")
 SEX_AGE_PATTERN = re.compile(r"(男|女|男性|女性)\s*[，,、 ]{0,3}(\d{1,3})\s*岁")
 SEX_PATTERN = re.compile(r"(?:性别|Sex)\s*[:：]?\s*(男|女|男性|女性|male|female)", re.IGNORECASE)
-WEIGHT_PATTERN = re.compile(r"(?:体重|Weight|BW)\s*[:：]?\s*(\d{1,3}(?:\.\d+)?)\s*(kg|KG|公斤|千克)", re.IGNORECASE)
+_WEIGHT_LABEL_RE = r"(?:体重|(?<!身)(?<!干)(?<!胎儿)体质量(?!指数)|\bWeight\b|\bBody\s*Weight\b|\bBW\b|\bWt\b)"
+WEIGHT_PATTERN = re.compile(
+    rf"{_WEIGHT_LABEL_RE}\s*[:：]?\s*(\d{{1,3}}(?:\.\d+)?)\s*(kg|KG|公斤|千克)",
+    re.IGNORECASE,
+)
+WEIGHT_HEADER_UNIT_PATTERN = re.compile(
+    rf"{_WEIGHT_LABEL_RE}\s*[\(（]\s*(kg|KG|公斤|千克)\s*[\)）]\s*[:：]?\s*(\d{{1,3}}(?:\.\d+)?)",
+    re.IGNORECASE,
+)
 ADMISSION_TIME_PATTERN = re.compile(r"(?:入院时间|入院日期|入院于)\s*[:：]?\s*([^\n，,；;。]{4,30})")
 DISCHARGE_TIME_PATTERN = re.compile(r"(?:出院时间|出院日期|出院于)\s*[:：]?\s*([^\n，,；;。]{4,30})")
 _MAX_PHARMACY_KEY_LABS = 100
 _PHARMACY_KEY_LAB_SUBSTRINGS = (
-    "肌酐", "血肌酐", "scr", "creatinine", "egfr", "e-gfr", "crcl", "尿素", "尿素氮", "bun",
+    "肌酐", "血肌酐", "scr", "creatinine", "egfr", "e-gfr", "crcl", "肾小球滤过率",
+    "内生肌酐清除率", "尿素", "尿素氮", "bun", "胱抑素", "cystatin", "cysc", "cys-c",
     "谷丙", "谷草", "胆红素", "bilirubin", "tbil", "白蛋白", "albumin", "alp", "ggt",
     "inr", "aptt", "凝血", "血小板", "plt", "血红蛋白",
     "血糖", "葡萄糖", "glucose", "glu",
     "白细胞", "wbc", "c反应蛋白", "crp", "降钙素原", "pct",
 )
 _PHARMACY_KEY_LAB_EXACT_TERMS = frozenset({
-    "cr", "scr", "egfr", "e-gfr", "crcl", "bun",
+    "cr", "scr", "egfr", "e-gfr", "crcl", "bun", "cysc", "cys-c",
     "alt", "ast", "alp", "ggt", "tbil", "dbil",
     "inr", "pt", "aptt", "plt", "hb", "hgb",
     "k", "k+", "na", "na+", "ca", "ca2+", "mg", "mg2+",
@@ -65,13 +74,17 @@ _CN_ELECTROLYTE_ALLOWED_PATTERNS = (
     "血{term}", "血清{term}", "尿{term}", "{term}离子", "血{term}离子",
     "血清{term}离子", "尿{term}离子", "血气分析{term}", "血气分析{term}离子",
 )
-_RENAL_LAB_TERMS = ("肌酐", "血肌酐", "scr", "creatinine", "egfr", "e-gfr", "crcl", "尿素氮", "bun")
+_RENAL_LAB_TERMS = (
+    "肌酐", "血肌酐", "scr", "creatinine", "egfr", "e-gfr", "crcl", "肾小球滤过率",
+    "内生肌酐清除率", "尿素氮", "bun", "胱抑素", "cystatin", "cysc", "cys-c",
+)
 _LAB_VALUE_UNIT_PATTERN = re.compile(
     r"(-?\d+(?:\.\d+)?)\s*([a-zA-Zμµ%/^*+\-.0-9]{0,16}(?:/[a-zA-Z]+)?)",
     re.IGNORECASE,
 )
 _LAB_LINE_TERMS = (
-    "肌酐", "血肌酐", "Scr", "Cr", "eGFR", "CrCl", "尿素氮", "BUN",
+    "肌酐", "血肌酐", "Scr", "Cr", "eGFR", "CrCl", "肾小球滤过率", "内生肌酐清除率",
+    "尿素氮", "BUN", "胱抑素C", "CysC", "Cys-C",
     "ALT", "AST", "ALP", "GGT", "TBil", "DBil", "白蛋白", "INR", "PT", "APTT",
     "血小板", "PLT", "血红蛋白", "Hb", "Hgb", "血糖", "葡萄糖", "Glu",
     "白细胞", "WBC", "CRP", "PCT", "钾", "钠", "钙", "镁",
@@ -1155,11 +1168,18 @@ def _extract_patient_basics(
 
     weight_value = _first_context_value(patient_context, case_basic, keys=("weight_kg", "weight", "body_weight"))
     weight_text = _compact_text(weight_value)
+    weight_ref_terms = [weight_text] if weight_text else []
     if weight_value in (None, ""):
-        weight_match = WEIGHT_PATTERN.search(parsed_text or "")
-        if weight_match:
+        header_unit_match = WEIGHT_HEADER_UNIT_PATTERN.search(parsed_text or "")
+        weight_match = header_unit_match or WEIGHT_PATTERN.search(parsed_text or "")
+        if weight_match and header_unit_match:
+            weight_value = header_unit_match.group(2)
+            weight_text = f"{header_unit_match.group(2)}{header_unit_match.group(1)}"
+            weight_ref_terms = [header_unit_match.group(0), weight_text]
+        elif weight_match:
             weight_value = weight_match.group(1)
             weight_text = f"{weight_match.group(1)}{weight_match.group(2)}"
+            weight_ref_terms = [weight_text]
     weight_kg = _extract_number(weight_value)
     if weight_kg is not None and not (0 < weight_kg < 400):
         weight_kg = None
@@ -1171,7 +1191,7 @@ def _extract_patient_basics(
     if sex != "unknown":
         refs_by_field["sex"] = _find_pharmacy_source_refs([str(sex_value or "")], chunks)
     if weight_text:
-        refs_by_field["weight_kg"] = _find_pharmacy_source_refs([weight_text], chunks)
+        refs_by_field["weight_kg"] = _find_pharmacy_source_refs(weight_ref_terms or [weight_text], chunks)
 
     return {
         "age_years": age_years,

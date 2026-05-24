@@ -112,7 +112,7 @@ PYTHONPATH=backend backend/.venv/bin/python scripts/medication_order_safety_batc
   --output-prefix tasks/medication-order-safety-batch-preflight-$(date +%F)
 ```
 
-The batch runner reuses the single-PDF closure preflight and emits an aggregate readiness matrix only: case indexes, strict/subset/renal readiness booleans, manual-context usage booleans, runtime-smoke pass counts, and fail-closed blocking reasons. It intentionally omits manifest paths, PDF filenames, sidecar filenames, patient identifiers, drug names, lab names, quotes, raw text, and raw values. It is a pilot operations preflight, not a clinical validation result.
+The batch runner reuses the single-PDF closure preflight and emits an aggregate readiness matrix only: case indexes, strict/subset/renal readiness booleans, manual-context usage booleans, runtime-smoke pass counts, strict-order gap counts, renal-context gap counts, and fail-closed blocking reasons. It intentionally omits manifest paths, PDF filenames, sidecar filenames, patient identifiers, drug names, lab names, quotes, raw text, and raw values. It is a pilot operations preflight, not a clinical validation result.
 
 Pilot acceptance summary from sanitized batch output:
 
@@ -143,7 +143,7 @@ PYTHONPATH=backend backend/.venv/bin/python scripts/medication_order_safety_pilo
   --output-prefix tasks/medication-order-safety-pilot-operations-pack-$(date +%F)
 ```
 
-The operations pack is a downstream pilot decision artifact. It reads only sanitized acceptance/outcome artifacts, reports whether the full batch can enter pilot smoke, whether accepted case indexes can be smoked while the batch remains on hold, and which fail-closed indexes need gap closure. It does not read PDFs, patient facts, DB rows, LLM outputs, filenames, quotes, raw text, or raw values.
+The operations pack is a downstream pilot decision artifact. It reads only sanitized acceptance/outcome artifacts, reports whether the full batch can enter pilot smoke, whether accepted case indexes can be smoked while the batch remains on hold, which fail-closed indexes need gap closure, whether order-subset policy is still declared, and whether manual renal context is still part of the current readiness tier. It does not read PDFs, patient facts, DB rows, LLM outputs, filenames, quotes, raw text, or raw values.
 
 Pilot candidate smoke from a local manifest and sanitized operations pack:
 
@@ -181,9 +181,13 @@ Current local snapshots:
 - `tasks/medication-order-safety-order-core-pilot-smoke-2026-05-23.json` — synthetic no-PHI package/runtime smoke rerun; all scenarios pass.
 - `tasks/medication-order-safety-pilot-artifact-guard-2026-05-23.{json,md}` — sanitized artifact guard over the order-core closeout artifact set; 11 artifacts checked, zero forbidden-content hits, zero raw-marker hits, and paths/filenames/matched values remain omitted.
 - `tasks/medication-order-safety-pilot-current-status-2026-05-23.{json,md}` — sanitized current-status index for the pilot closeout line; canonical artifact set is `medication-order-safety-order-core`, the older `medication-order-safety-full-batch` artifacts are retained as historical fail-closed snapshots, and the current decision is `current_pilot_closeout_ready`.
+- `tasks/medication-order-safety-deadline-pack-operations-pack-2026-05-24.{json,md}` — sanitized operations refresh derived from the existing order-core acceptance/outcome artifacts; it keeps `batch_ready_for_pilot_smoke=true` while explicitly surfacing `manual_context_used_cases=2` and `order_subset_declared_cases=2`.
+- `tasks/medication-order-safety-deadline-pack-artifact-guard-2026-05-24.{json,md}` — sanitized guard over the refreshed deadline-pack artifact set; 11 artifacts checked, zero forbidden-content hits, zero raw-marker hits.
+- `tasks/medication-order-safety-deadline-pack-current-status-2026-05-24.{json,md}` — sanitized current-status refresh with `readiness_tier=pilot_smoke_ready_with_manual_context`; it remains ready for pilot smoke, but explicitly states that renal readiness still depends on manual context and strict all-order readiness is not claimed.
 
 Closeout automation:
 
 - `scripts/medication_order_safety_pilot_closeout.py` chains batch preflight, acceptance, outcome matrix, operations pack, candidate smoke, synthetic pilot smoke, artifact guard, and current-status index behind one command. It still keeps local manifest paths out of committed artifacts.
 - `scripts/medication_order_safety_pilot_artifact_guard.py` provides the reusable sanitized PHI/raw marker guard for committed pilot artifacts.
 - `scripts/medication_order_safety_pilot_current_status.py` provides the reusable artifact-only status index so the current canonical snapshot is explicit even while historical fail-closed snapshots remain in `tasks/`.
+- Deadline-pack extraction hardening now covers `体质量（kg）...` style body-weight headers and source-visible renal-function terms such as eGFR/肾小球滤过率/内生肌酐清除率/胱抑素 without adding new L1 fields or clinical rule logic.
