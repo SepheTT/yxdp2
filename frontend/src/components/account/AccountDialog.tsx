@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { AlertTriangle, Loader2 } from "lucide-react";
 import { getMe, type MeProfile } from "@/lib/api";
 import { Button } from "@/components/ui/button";
@@ -24,24 +24,19 @@ export function AccountDialog({ open, onOpenChange }: AccountDialogProps): JSX.E
   const [profile, setProfile] = useState<MeProfile | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // Incrementing this triggers the load effect to re-run, so retry shares the
+  // same `cancelled` protection as the initial load path. Avoids a dual-path
+  // bug where retry's setProfile/setLoadError could land after the dialog
+  // was closed (or re-opened) mid-flight.
+  const [retryCount, setRetryCount] = useState(0);
 
-  const loadProfile = useCallback(async (): Promise<void> => {
-    setLoading(true);
-    setLoadError(null);
-    try {
-      const data = await getMe();
-      setProfile(data);
-    } catch (error) {
-      setLoadError(error instanceof Error ? error.message : "加载个人信息失败");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  // Pull a fresh /auth/me each time the dialog opens. This is the only way to
-  // get the user's email (useAuth().user does not carry email).
   useEffect(() => {
     if (!open) {
+      // Reset state on close so the next open does not briefly flash stale
+      // data before the fresh getMe resolves. Matches the pattern used by
+      // other Radix dialogs in this repo (see KbEvidenceChunkPreviewDialog).
+      setProfile(null);
+      setLoadError(null);
       return;
     }
     let cancelled = false;
@@ -62,7 +57,7 @@ export function AccountDialog({ open, onOpenChange }: AccountDialogProps): JSX.E
     return () => {
       cancelled = true;
     };
-  }, [open]);
+  }, [open, retryCount]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -83,7 +78,11 @@ export function AccountDialog({ open, onOpenChange }: AccountDialogProps): JSX.E
               <p className="text-sm font-medium text-foreground">无法加载个人信息</p>
               <p className="text-xs text-muted-foreground">{loadError}</p>
             </div>
-            <Button variant="outline" size="sm" onClick={() => void loadProfile()}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setRetryCount((n) => n + 1)}
+            >
               重试
             </Button>
           </div>
