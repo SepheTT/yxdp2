@@ -1,12 +1,12 @@
-# chat_first 用户账户菜单 + 自助修改密码 — Implementation Plan (v2.2)
+# chat_first 用户账户菜单 + 自助修改密码 — Implementation Plan (v2.3)
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Spec:** `tasks/chat-first-account-menu-password-change-2026-05-24.md`(v2.2,三轮 review 后修订)
+**Spec:** `tasks/chat-first-account-menu-password-change-2026-05-24.md`(v2.3,四轮 review 后修订)
 
 **Goal:** 给 access_profile=chat_first 的用户在 `/chat` 顶栏增加账户菜单与对话框,使其可以自助修改登录密码、display_name 与 email,不离开 `/chat` 路由。
 
-**Architecture:** 后端零改动(API 已存在且 access_profile-agnostic)。前端抽出共享子组件 `<PasswordFormSection />` 与 `<ProfileFormSection />`,被 standard 用户的 `/settings` 页和 chat_first 用户的新 `<AccountDialog />` 共用,避免双份维护。`AccountDialog` 用 shadcn `<Dialog />` + `<Tabs />`,挂载在 `ChatShellHeader` 内、通过本地 state 控制开关 — 不触发路由变化,绕开 `auth-context` 的 chat_first 重定向。本次同时给 `AuthContext` 加 `refreshMe()`,顺手修复 standard 用户 `/settings` 改完 display_name 后 sidebar 不同步的 pre-existing 问题。
+**Architecture:** 后端零改动(API 已存在且 access_profile-agnostic)。前端抽出共享子组件 `<PasswordFormSection />` 与 `<ProfileFormSection />`,被 standard 用户的 `/settings` 页和 chat_first 用户的新 `<AccountDialog />` 共用,避免双份维护。`AccountDialog` 用 shadcn `<Dialog />` + `<Tabs />`,挂载在 `ChatShellHeader` 内、通过本地 state 控制开关 — 不触发路由变化,绕开 `auth-context` 的 chat_first 重定向。本次同时给 `AuthContext` 加 `updateUserProfile(patch)`(本地同步 patch,「立即同步」硬保证)+ `refreshMe()`(后台 best-effort 校准,带 epoch guard 防止 logout/切号竞态写回旧用户),顺手修复 standard 用户 `/settings` 改完 display_name 后 sidebar 不同步的 pre-existing 问题。
 
 **Tech Stack:** Next.js 14 (App Router) + React 18 + TypeScript + shadcn/ui + sonner toast(前端);FastAPI + bcrypt + Python `unittest`(后端)。
 
@@ -32,18 +32,25 @@
 - Step 7.6 / Step 8.3 失败态 QA 顺序修正:必须先 navigate away + return(触发 useEffect 重跑 loadProfile),错误分支出现后才点重试按钮,不能在 success 态点不存在的重试按钮(v3 P2-2)
 - 全文档 v2 标注 → v2.1 已统一,本轮 v2.1 → v2.2(v3 P2-3)
 
+**Plan v2.3 修订摘要(回应 v4 review):**
+- **Task 2 加 `authEpochRef` 双重 guard**:login/logout 时递增 epoch;refreshMe 启动时记 epoch,setUser 前检查 epoch 仍一致 + `setUser((prev) => prev ? ... : prev)` 兜底。防 refreshMe 过期响应在 logout/切号后写回旧用户(v4 P1-1)
+- **Step 6.3 DropdownMenu 加 `setTimeout(..., 0)` defer**:沿用 `my-skills/page.tsx:796` 仓库现有 Radix workaround,防 scroll-lock 竞态留下 `body { pointer-events: none }` 残留(v4 P1-2)
+- 全文档 refreshMe 旧口径残留统一改:**显式提 `updateUserProfile` 保证「立即同步」**,refreshMe 是后台校准(PR body、Architecture、Step 8.2 QA、Self-Review)(v4 P2-1)
+- Spec §2 非目标的「清空」条目:标题反向(「不支持清空」),归因改为前端 `|| undefined` 省略空字符串(后端实际接受空字符串但 UI 不发);PR body 同步(v4 P2-2)
+- Task 2 Step 编号扩展到 2.1-2.7(原 2.2 拆成 2.2/2.3/2.4 给 epoch 实现腾位置)
+
 ---
 
 ## File Structure
 
 **新增文件:**
 - `frontend/src/components/account/PasswordFormSection.tsx` — 密码修改表单(自包含 state + submit)
-- `frontend/src/components/account/ProfileFormSection.tsx` — 个人信息编辑表单(controlled props + 内部调 useAuth().refreshMe())
+- `frontend/src/components/account/ProfileFormSection.tsx` — 个人信息编辑表单(controlled props + 内部调 useAuth().updateUserProfile + void refreshMe)
 - `frontend/src/components/account/AccountDialog.tsx` — Dialog + Tabs 容器,负责拉 getMe + loadError 态
 - `backend/tests/integration/test_chat_first_self_service.py` — chat_first 用户自助 API 集成测试
 
 **修改文件:**
-- `frontend/src/lib/auth-context.tsx` — `AuthContextType` 加 `refreshMe`,`AuthProvider` 实现并挂到 context value
+- `frontend/src/lib/auth-context.tsx` — `AuthContextType` 加 `updateUserProfile` + `refreshMe`,`AuthProvider` 加 `authEpochRef`(login/logout 递增,refreshMe 检查 epoch),实现并挂到 context value
 - `frontend/src/components/chat/ChatShellHeader.tsx` — chat_first 分支加菜单项 + 挂 Dialog
 - `frontend/src/app/settings/page.tsx` — 用 ProfileFormSection / PasswordFormSection 替换内联表单逻辑 + 加 loadError 态 + 承认 4 处 UX 变化
 
@@ -305,12 +312,47 @@ interface AuthContextType {
 }
 ```
 
-- [ ] **Step 2.2: 在 `AuthProvider` 内实现并挂载两者**
+- [ ] **Step 2.2: 加 `authEpochRef` 并在 login/logout 递增**
 
 Edit `frontend/src/lib/auth-context.tsx`:
 
 `old_string`:
 ```tsx
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [loading, setLoading] = useState(true);
+  const router = useRouter();
+```
+
+`new_string`:
+```tsx
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [loading, setLoading] = useState(true);
+  const router = useRouter();
+  // Identity epoch — incremented on every login/logout so that in-flight
+  // /auth/me responses fired against a now-stale credential can be discarded
+  // before they overwrite the current user. Prevents a "ghost user" coming
+  // back after logout, and prevents account-A's response from overwriting
+  // account-B's state after a quick re-login.
+  const authEpochRef = useRef(0);
+```
+
+**说明:** 需要把 `useRef` 加到顶部的 React import(`auth-context.tsx:3-10`)。
+
+- [ ] **Step 2.3: login/logout 时递增 epoch**
+
+Edit `frontend/src/lib/auth-context.tsx`:
+
+`old_string`:
+```tsx
+  const login = useCallback((token: string, u: AuthUser) => {
+    clearReviewDocumentSourceMetaCache();
+    setAuthToken(token);
+    setUserId(u.user_id);
+    setUser(normalizeAuthUser(u));
+  }, []);
+
   const logout = useCallback(() => {
     clearReviewDocumentSourceMetaCache();
     setAuthToken("");
@@ -318,7 +360,34 @@ Edit `frontend/src/lib/auth-context.tsx`:
     setUser(null);
     router.replace("/login");
   }, [router]);
+```
 
+`new_string`:
+```tsx
+  const login = useCallback((token: string, u: AuthUser) => {
+    authEpochRef.current += 1;
+    clearReviewDocumentSourceMetaCache();
+    setAuthToken(token);
+    setUserId(u.user_id);
+    setUser(normalizeAuthUser(u));
+  }, []);
+
+  const logout = useCallback(() => {
+    authEpochRef.current += 1;
+    clearReviewDocumentSourceMetaCache();
+    setAuthToken("");
+    setUserId("");
+    setUser(null);
+    router.replace("/login");
+  }, [router]);
+```
+
+- [ ] **Step 2.4: 实现并挂载 `updateUserProfile` + `refreshMe`(带 epoch guard)**
+
+Edit `frontend/src/lib/auth-context.tsx`:
+
+`old_string`:
+```tsx
   return (
     <AuthContext.Provider value={{ user, loading, login, logout }}>
       {children}
@@ -329,14 +398,6 @@ Edit `frontend/src/lib/auth-context.tsx`:
 
 `new_string`:
 ```tsx
-  const logout = useCallback(() => {
-    clearReviewDocumentSourceMetaCache();
-    setAuthToken("");
-    setUserId("");
-    setUser(null);
-    router.replace("/login");
-  }, [router]);
-
   const updateUserProfile = useCallback(
     (patch: Partial<Pick<AuthUser, "display_name">>) => {
       setUser((prev) => (prev ? { ...prev, ...patch } : prev));
@@ -345,6 +406,10 @@ Edit `frontend/src/lib/auth-context.tsx`:
   );
 
   const refreshMe = useCallback(async () => {
+    // Snapshot the current identity epoch. If login/logout happens while
+    // /auth/me is in flight, this guard discards the stale response instead
+    // of clobbering the new user (or resurrecting the logged-out user).
+    const startedAtEpoch = authEpochRef.current;
     const token = getAuthToken();
     const headers: Record<string, string> = {};
     if (token) {
@@ -356,10 +421,14 @@ Edit `frontend/src/lib/auth-context.tsx`:
     try {
       const res = await fetch(`${API_BASE}/auth/me`, { headers });
       if (!res.ok) return;
+      if (authEpochRef.current !== startedAtEpoch) return; // stale: identity changed
       const json = await res.json();
       const data = json?.data ?? json;
       if (!data?.user_id || !data?.username || !data?.role) return;
-      setUser(normalizeAuthUser(data));
+      // Double-guard with setUser updater: also discard if user is null
+      // (already logged out) — protects against a race where epoch hadn't
+      // been bumped yet at the exact moment of the check above.
+      setUser((prev) => (prev ? normalizeAuthUser(data) : prev));
     } catch {
       // Silently keep the current user; the next natural refresh will retry.
     }
@@ -374,12 +443,12 @@ Edit `frontend/src/lib/auth-context.tsx`:
 ```
 
 **说明:**
-- `updateUserProfile`:纯本地,瞬时完成。`setUser((prev) => prev ? {...prev, ...patch} : prev)` — 如果 user 已退出登录(null)则不动,避免在 logout 后误写回 user 状态
+- `updateUserProfile`:纯本地,瞬时完成。`setUser((prev) => prev ? {...prev, ...patch} : prev)` — 如果 user 已退出登录(null)则不动
+- `refreshMe` **双重 guard**:① 外层 `if (authEpochRef.current !== startedAtEpoch) return` 拦截最常见的 logout/切号竞态;② `setUser((prev) => prev ? ... : prev)` 兜底极端 race(epoch 还没递增就到 setUser)。这两层让 refreshMe 即便在 logout 之后才返回,也不会复活旧用户(回应 v4 P1-1)
 - `refreshMe` 沿用现有 `auth-context.tsx:82-129` 同款的 token / X-User-Id 头部协商逻辑,与初次加载一致
-- `refreshMe` 失败时**不动 user state**(不主动登出),避免因临时网络抖动把用户踢出
 - 两者都用 `useCallback` 防止每次 render 触发下游 useEffect 抖动
 
-- [ ] **Step 2.3: 验证 TypeScript 编译**
+- [ ] **Step 2.5: 验证 TypeScript 编译**
 
 Run:
 ```bash
@@ -388,22 +457,36 @@ cd frontend && npx tsc --noEmit
 
 Expected: 退出码 0,无新增错误。如果有 pre-existing 错误,只关注 `auth-context.tsx` / 调用方相关的报错。
 
-- [ ] **Step 2.4: 手测 — refreshMe 实际能同步顶栏**
+- [ ] **Step 2.6: 手测 — epoch guard 不让 stale refreshMe 写回旧用户**
 
-启动 dev server(后端 + 前端),用 admin 登录,在浏览器 console 跑:
+本步骤验证 v4 P1-1 的修复。需要 DevTools 配合制造竞态:
 
-```js
-// 模拟一次 refreshMe 调用
-const ctx = window.__nextAuthCtxForDebug;  // 没有暴露的话跳过本步,留到 Task 4/7 一起验
-```
+1. 启动 dev server(后端 + 前端),用 admin 登录,落到工作台首页(`/`)
+2. 打开 DevTools → Network tab → 选择「Slow 3G」profile **或** 右键最近的 `/auth/me` → Block(下一步还要 unblock 时序敏感,**推荐 Slow 3G**)
+3. 在「Console」执行:
+   ```js
+   // 触发一个 fire-and-forget refreshMe(模拟 ProfileFormSection 保存后会跑的逻辑)
+   // useAuth() 在 React tree 里;最简单是在 sidebar 用户菜单点「个人设置」→ /settings
+   // 然后保存 display_name(用 ProfileFormSection)。本任务还没做 ProfileFormSection,
+   // 所以这一步可以推迟到 Task 4 完成后再验证。
+   ```
+4. **Task 4 完成后真正验证:**
+   - 在 Slow 3G 下保存 display_name → `void refreshMe()` 在飞 → 立即点 Sidebar 用户菜单「退出登录」
+   - 跳到 `/login` 后,等 5-10 秒让被 throttle 的 /auth/me 响应回来
+   - 看 Console 应该**没有任何 "user revived" 痕迹**;`/login` 页面正常显示
+   - 重新登录后,如果 setUser 跑过 stale 数据,会看到「闪一下」前一个用户的名字 — 不应该发生
 
-或者跳过本步,在 Task 4 完成后顺带验证(ProfileFormSection 保存 display_name 会自动触发)。
+5. **切号竞态:**
+   - 用 user A 登录 → 保存 profile(Slow 3G)→ refreshMe 在飞 → 立即 logout → 登录 user B
+   - 等 stale 响应回来 → user B 的 user 状态不应被 user A 的 stale 响应覆盖
 
-- [ ] **Step 2.5: Commit**
+如果本步 Task 2 完成后没条件验证(因为 ProfileFormSection 还没有),允许推迟到 Task 4 完成后回头执行。**但 Task 4 PR 之前必须验过**。
+
+- [ ] **Step 2.7: Commit**
 
 ```bash
 git add frontend/src/lib/auth-context.tsx
-git commit -m "feat(auth): add refreshMe() to AuthContext for header/sidebar sync"
+git commit -m "feat(auth): add updateUserProfile + refreshMe with epoch guard"
 ```
 
 ---
@@ -1090,7 +1173,11 @@ Edit `frontend/src/components/chat/ChatShellHeader.tsx`:
               <DropdownMenuSeparator />
               {isChatFirst ? (
                 <>
-                  <DropdownMenuItem onSelect={() => setAccountDialogOpen(true)}>
+                  {/* Defer dialog open by one tick: opening a Radix Dialog inside
+                      DropdownMenu's onSelect (which closes the menu) causes their
+                      scroll-lock counters to race, leaving body `pointer-events:none`
+                      after dialog cancel. Same workaround as my-skills/page.tsx:796. */}
+                  <DropdownMenuItem onSelect={() => setTimeout(() => setAccountDialogOpen(true), 0)}>
                     <Settings className="mr-2 h-4 w-4" />
                     账户设置
                   </DropdownMenuItem>
@@ -1124,8 +1211,8 @@ Edit `frontend/src/components/chat/ChatShellHeader.tsx`:
               <DropdownMenuItem
 ```
 
-**说明:**
-- 用 `onSelect`(DropdownMenu 推荐)而非 `onClick`,因为 `onSelect` 会在菜单关闭后才触发,避免与 Dialog 打开动画冲突
+**说明(v4 修订):**
+- `onSelect` 必须配合 `setTimeout(..., 0)` defer 打开 Dialog — 这是仓库现存的 Radix workaround(参见 `frontend/src/app/my-skills/page.tsx:796-820` 同款注释)。直接同步 `setOpen(true)` 会让 DropdownMenu 关闭和 Dialog 打开的 scroll-lock counters 竞态,留下 `body { pointer-events: none }` 残留,导致 Dialog 取消后页面整体不可点击。
 - 加在 isChatFirst 分支里,放在用户信息卡和退出登录之间,顺序自然
 
 - [ ] **Step 6.4: 在 header 末尾挂载 AccountDialog**
@@ -1815,12 +1902,14 @@ git commit -m "refactor(settings): reuse shared ProfileFormSection / PasswordFor
   - 步骤 2:用户菜单点「账户设置」→ Dialog 打开 → 内部 `useEffect` 触发 `getMe()` 失败 → `setLoadError` → 看到「无法加载个人信息」+ 错误信息 + 「重试」按钮(**不是永久 spinner**)
   - 步骤 3:取消 block → 点 Dialog 内「重试」按钮(此时按钮存在因为还在 error 态)→ `loadProfile` 成功 → Tabs 出现
 
-- [ ] **Step 8.4: chat_first 路由守卫不被对话框打破**
+- [ ] **Step 8.4: chat_first 路由守卫 + Radix scroll-lock 不残留**
 
 仍用 `cf_qa` 登录:
 - [ ] 打开 Account Dialog 时,浏览器地址栏仍是 `/chat`(对话框不动 URL)
 - [ ] 关闭 Dialog,地址栏仍是 `/chat`,无重定向
 - [ ] 手动改地址为 `/settings` → 被强制弹回 `/chat`(原有路由守卫仍生效)
+- [ ] **打开「账户设置」对话框 → 直接 ESC 取消(或点 X 关闭)→ 页面仍可点击**;DevTools Elements 看 `<body>` 标签 `style` 不含 `pointer-events: none` 残留(回应 v4 P1-2 — DropdownMenu + Radix Dialog scroll-lock 竞态)
+- [ ] 反复开关「账户设置」3-5 次,页面始终可正常点击
 
 - [ ] **Step 8.5: standard 用户回归(含 refreshMe 验证)**
 
@@ -1866,7 +1955,7 @@ gh pr create --title "feat(account): self-service password change for chat_first
 ## Summary
 - Adds account dialog (profile + security tabs) to ChatShellHeader so chat_first users can change their own password and edit display_name/email without leaving /chat
 - Extracts shared `<ProfileFormSection />` and `<PasswordFormSection />` so /settings page and AccountDialog share one source of truth
-- Adds `AuthContext.refreshMe()`, so editing display_name immediately syncs the sidebar/header username (also fixes a pre-existing issue on /settings)
+- Adds `AuthContext.updateUserProfile(patch)` (synchronous local patch — provides the "instant sync") and `AuthContext.refreshMe()` (best-effort background calibration with an `authEpochRef` guard so a stale /auth/me response cannot resurrect a logged-out user or overwrite a switched account). After `updateMe()` succeeds, ProfileFormSection calls `updateUserProfile({ display_name })` immediately and `void refreshMe()` fire-and-forget. Header/sidebar username updates the moment the PATCH returns, regardless of network speed. Also fixes the pre-existing /settings issue where display_name updates didn't reflect in the sidebar.
 - Backend: zero changes (APIs already access_profile-agnostic); adds 4 integration tests locking the contract
 
 ## Test plan
@@ -1886,21 +1975,21 @@ gh pr create --title "feat(account): self-service password change for chat_first
 - Sidebar account overview: "当前展示身份" no longer live-previews input; updates after save
 
 ## Known limitations
-- Cannot clear email/display_name (only change to a new non-empty value). Pre-existing backend behavior (`if x is not None` skip), unchanged in this PR.
+- Cannot clear email/display_name (only change to a new non-empty value). The UI sends `display_name: dn || undefined`, so an empty string is omitted from the JSON, the backend sees `None`, and the field is skipped. The backend itself would accept empty strings (`""` is not `None`), but the existing settings form has never sent them, and this PR doesn't change that.
 
 ## E2E
 - Project has Playwright (`npm run test:e2e`). Skipped for this PR (scope is small, manual QA covers the paths). A follow-up smoke test for `/settings` regression is welcome but not in scope.
 
 ## Spec / Plan
-- Spec: tasks/chat-first-account-menu-password-change-2026-05-24.md (v2.2)
-- Plan: tasks/chat-first-account-menu-password-change-plan-2026-05-24.md (v2.2)
+- Spec: tasks/chat-first-account-menu-password-change-2026-05-24.md (v2.3)
+- Plan: tasks/chat-first-account-menu-password-change-plan-2026-05-24.md (v2.3)
 EOF
 )"
 ```
 
 ---
 
-## Self-Review (v2.2)
+## Self-Review (v2.3)
 
 ### 1. Spec coverage(对应 v2 Spec 与 v2 Plan 任务编号)
 | Spec 节 | 对应 Task | OK |
@@ -1910,7 +1999,7 @@ EOF
 | §5.1.C PasswordFormSection | Task 3 | ✓ |
 | §5.2.D ChatShellHeader 改动 | Task 6 | ✓ |
 | §5.2.E settings 重构(承认 4 处 UX 变化 + loadError) | Task 7 | ✓ |
-| §5.2.F AuthContext.refreshMe() | Task 2 | ✓ |
+| §5.2.F AuthContext.updateUserProfile() + refreshMe() (with epoch guard) | Task 2 | ✓ |
 | §5.3 后端零改动验证 | Task 1 (contract test) | ✓ |
 | §5.4 后端 4 用例 | Task 1 (4 cases) | ✓ |
 | §5.4 前端 build gate (`npm run build`) | Task 8 Step 8.6 | ✓ |
@@ -1970,8 +2059,17 @@ EOF
 | v3 P2-2 settings 失败态 QA 顺序不严谨 | 改成「Block URL → navigate away + return → 错误分支出现 → 此时才有重试按钮 → unblock → 点重试」 | Plan Step 7.6 + Step 8.3 |
 | v3 P2-3 v2/v2.1 标注混用 | 全文档统一为 v2.2(Plan 标题 + PR body + Execution Handoff + Spec 修订摘要) | 全文 |
 
+**v4 review(P1-1 + P1-2 + P2-1 + P2-2):**
+
+| review 编号 | 解决方式 | 落地位置 |
+|---|---|---|
+| **v4 P1-1 refreshMe 过期响应可能在 logout/切号后写回旧用户** | AuthProvider 加 `authEpochRef = useRef(0)`;login/logout 都递增;refreshMe 启动时记 epoch,setUser 前检查 epoch + `setUser((prev) => prev ? ... : prev)` 双重 guard。`Step 2.6` 手测描述用 Slow 3G + 立即 logout 验证 stale 响应不复活旧用户 | Plan Task 2 Step 2.2-2.4 + Step 2.6 |
+| **v4 P1-2 DropdownMenu 同步打开 Dialog 触发 Radix scroll-lock 竞态** | onSelect 改为 `setTimeout(() => setAccountDialogOpen(true), 0)` defer 一 tick,沿用 `my-skills/page.tsx:796-820` 仓库现有 workaround。Step 8.4 加「body pointer-events 不残留」+「反复开关 3-5 次」验证 | Plan Step 6.3 + Spec §5.2.D + Plan Step 8.4 |
+| v4 P2-1 refreshMe 旧口径多处残留 | 全文档(Architecture / Step 8.2 QA / PR body)统一显式提 `updateUserProfile` 提供立即同步,`refreshMe` 只是 best-effort 校准 | Plan 顶部 Architecture + Step 8.2 + PR body + Spec §2 目标 + §10 验收 |
+| v4 P2-2 清空字段标题误导 + 归因错 | Spec §2 非目标标题反向为「不支持清空」;归因改为前端 `displayName \|\| undefined` / `email \|\| undefined` 省略空字符串(后端实际接受空字符串但 UI 不发);PR body 同步 | Spec §2 非目标 + Plan PR body Known limitations |
+
 ---
 
 ## Execution Handoff
 
-Plan v2.2 已完成,保存到 `tasks/chat-first-account-menu-password-change-plan-2026-05-24.md`。
+Plan v2.3 已完成,保存到 `tasks/chat-first-account-menu-password-change-plan-2026-05-24.md`。

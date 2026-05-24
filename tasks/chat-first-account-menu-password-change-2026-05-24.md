@@ -2,7 +2,7 @@
 
 **日期:** 2026-05-24
 **作者:** Ryan
-**状态:** Design v2.2 — 三轮 review 后修订,待 re-review
+**状态:** Design v2.3 — 四轮 review 后修订,待 re-review
 
 **修订摘要(v2 vs v1):**
 - §5.1.B ProfileFormSection 契约:从「Props 无 / useAuth + refreshMe」改为「controlled props + AccountDialog 负责 getMe」,与 Plan 实际实现对齐(回应 v1 P1-2)
@@ -18,6 +18,12 @@
 **v2.2 修订(回应 v3 review):**
 - §5.2.F + §5.1.B:解决 refreshMe 「best-effort 异步」与验收「立即同步」的语义冲突 — 在 AuthContext 加一个**同步**方法 `updateUserProfile(patch)`,ProfileFormSection 保存成功后**先**用 PATCH /auth/me 的 response 立即本地 patch AuthContext.user(同步,瞬时完成,不依赖网络),**再** `void refreshMe()` 作为后台校准。验收「顶栏立即同步刷新」因此成为硬保证(本地 patch 保证),refreshMe 仍是 best-effort(回应 v3 P1-1)
 - §7 风险表 + §10:把残留「用户已显式批准」措辞软化为「与用户口径对齐」(回应 v3 P2-1)
+
+**v2.3 修订(回应 v4 review):**
+- §5.2.F + Plan Task 2:**refreshMe 加 `authEpochRef` 双重 guard** — login/logout 递增 epoch,refreshMe setUser 前检查 epoch + `prev ? ... : prev` 兜底,防过期响应在 logout/切号后复活旧用户(v4 P1-1)
+- §5.2.D + Plan Step 6.3:DropdownMenuItem onSelect **加 `setTimeout(..., 0)` defer** 打开 Dialog — 沿用 `my-skills/page.tsx:796` 仓库现有 Radix workaround,防 scroll-lock 竞态(v4 P1-2)
+- §2 目标 + §10 验收 + 全文:refreshMe 旧口径统一为 `updateUserProfile` 保证立即同步,refreshMe 只是后台校准(v4 P2-1)
+- §2 非目标「清空」标题反向 + 归因更正(前端 `|| undefined`,而非后端 `is not None`)(v4 P2-2)
 
 ---
 
@@ -40,7 +46,7 @@
 - `chat_first` 用户可在 Chat 界面内修改自己的登录密码(需输入旧密码)
 - `chat_first` 用户可在 Chat 界面内修改自己的 display_name 与 email
 - 不离开 `/chat` 路由,不触发 `auth-context` 的强制重定向
-- `AuthContext` 加 `refreshMe()` 方法,使 `chat_first` 与 `standard` 用户改 display_name 后 header / sidebar 用户名自动同步(顺手修复 pre-existing 不同步问题)
+- `AuthContext` 加 `updateUserProfile(patch)`(本地同步 patch,「立即同步」硬保证)与 `refreshMe()`(后台 best-effort 校准),使 `chat_first` 与 `standard` 用户改 display_name 后 header / sidebar 用户名自动同步(顺手修复 pre-existing 不同步问题)
 - `standard` 用户 `/settings` 的核心**交互能力**(密码修改、个人信息修改)**完全保留**;允许 4 处装饰性 UI 元素出现可见变化(§5.2.E 详细列出,§10 验收)
 - 后端零改动
 
@@ -50,7 +56,7 @@
 - 强制密码修改后重新登录(与 standard 用户 `/settings` 现有行为保持一致)
 - 密码强度策略变更(沿用现有 ≥6 字符 + 两次输入一致的前端校验)
 - API Token 管理(`/auth/api-tokens`)纳入新弹层
-- **允许清空 email / display_name**:现有后端 `update_user_profile` 用 `if x is not None` 判断,前端表单空字符串经 `|| undefined` 后省略字段,等于无法清空。这是 pre-existing 行为,本次不修;用户只能改成新值,不能改回空(`backend/app/services/auth_service.py:184-213`)。
+- **不支持清空 email / display_name**(本 PR 不提供清空路径):前端 `displayName || undefined` / `email || undefined` 把空字符串省略 → 请求 JSON 不包含该字段 → 后端 `req.display_name` / `req.email` 为 `None` → `update_user_profile` 的 `if x is not None` 跳过该字段。注意:**后端本身收到空字符串会写入数据库**(因为 `"" is not None`),所以这是个前端取舍 — UI 不发空字符串。沿用现有 settings 页面行为,本次不改(`backend/app/services/auth_service.py:184-213`、`frontend/src/app/settings/page.tsx:93-94` 原表单同款逻辑)。
 
 ## 3. 范围内的关键决策(已与用户对齐)
 
@@ -171,7 +177,7 @@ AuthContext (扩展,两个新方法)
 #### D. `ChatShellHeader.tsx`
 
 - **文件:** `frontend/src/components/chat/ChatShellHeader.tsx`
-- **改动 1:** 在 `isChatFirst` 分支(`ChatShellHeader.tsx:70-94`)添加一个 `<DropdownMenuItem onSelect={...}>账户设置</DropdownMenuItem>`,放在用户信息卡和退出登录之间。用 `onSelect` 而非 `onClick`,让菜单关闭动画跑完再开 Dialog,避免动画撞车。
+- **改动 1:** 在 `isChatFirst` 分支(`ChatShellHeader.tsx:70-94`)添加一个 `<DropdownMenuItem onSelect={() => setTimeout(() => setAccountDialogOpen(true), 0)}>账户设置</DropdownMenuItem>`,放在用户信息卡和退出登录之间。**必须 defer 一 tick**(`setTimeout(..., 0)`)— 这是仓库现存的 Radix workaround(见 `frontend/src/app/my-skills/page.tsx:796-820` 同款注释)。直接同步 `setOpen(true)` 会让 DropdownMenu 关闭和 Dialog 打开的 scroll-lock counters 竞态,留下 body `pointer-events: none` 残留,Dialog 取消后整页不可点击。
 - **改动 2:** 组件本地 state `const [accountDialogOpen, setAccountDialogOpen] = useState(false)`。
 - **改动 3:** 在 header 渲染末尾挂载 `<AccountDialog open={accountDialogOpen} onOpenChange={setAccountDialogOpen} />`。
 - **icon:** lucide `<Settings />`(与 sidebar 菜单「个人设置」入口的图标一致)。
@@ -246,11 +252,11 @@ AuthContext (扩展,两个新方法)
   - chat_first 用户登录后在 `/chat` 顶栏看到「账户设置」
   - 点击后弹层正常打开,两个 Tab 可切换
   - 修改密码成功后 toast,弹层保持打开,可继续操作
-  - 修改 display_name 成功后 toast,**chat 顶栏的用户名按钮立即同步刷新**(refreshMe 已生效)
+  - 修改 display_name 成功后 toast,**chat 顶栏的用户名按钮立即同步刷新**(由 `updateUserProfile` 本地 patch 保证;`refreshMe` 是后台 best-effort 校准)
   - 旧密码错时显示错误提示
   - **profile 拉取失败时,弹层显示错误信息 + 重试按钮,而非永久 spinner**
   - standard 用户的 `/settings` 页面核心交互(改密码、改个人信息)正常,**承认 §5.2.E 列明的 4 处可见 UX 变化**
-  - standard 用户改 display_name 后 sidebar 用户名同步刷新(顺带验证 refreshMe 在 settings 页也生效)
+  - standard 用户改 display_name 后 sidebar 用户名同步刷新(由 `updateUserProfile` 本地 patch 保证;同时也是 chat_first 和 standard 共享同款 ProfileFormSection 的副产品)
 
 ## 6. 数据流
 
