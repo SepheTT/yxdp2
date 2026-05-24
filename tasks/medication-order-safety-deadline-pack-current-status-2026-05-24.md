@@ -1,6 +1,6 @@
 # Medication Order Safety v0 Current Pilot Status
 
-- Generated at: `2026-05-24T04:33:05+00:00`
+- Generated at: `2026-05-24T05:50:05+00:00`
 - Decision: `current_pilot_closeout_ready`
 - Ready for pilot smoke: `True`
 - Readiness tier: `pilot_smoke_ready_with_manual_context`
@@ -35,10 +35,10 @@
 - Manual context dependency declared: `True`
 - Source-backed without manual context cases: `0`
 - Order gap totals available: `False`
-- Complete source-backed orders: `None`
-- Incomplete or unsupported orders: `None`
+- Complete source-backed orders: `unavailable`
+- Incomplete or unsupported orders: `unavailable`
 - Renal gap totals available: `False`
-- Source-backed renal labs: `None`
+- Source-backed renal labs: `unavailable`
 
 ## Scope
 

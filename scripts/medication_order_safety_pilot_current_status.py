@@ -299,6 +299,8 @@ def render_markdown(report: dict[str, Any]) -> str:
     dependency = _as_dict(report.get("readiness_dependency"))
     order_gap = _as_dict(dependency.get("order_core_gap_totals"))
     renal_gap = _as_dict(dependency.get("renal_context_gap_totals"))
+    order_gap_available = bool(order_gap.get("available"))
+    renal_gap_available = bool(renal_gap.get("available"))
     lines = [
         "# Medication Order Safety v0 Current Pilot Status",
         "",
@@ -343,11 +345,11 @@ def render_markdown(report: dict[str, Any]) -> str:
             "",
             f"- Manual context dependency declared: `{bool(dependency.get('manual_context_dependency_declared'))}`",
             f"- Source-backed without manual context cases: `{dependency.get('source_backed_without_manual_context_cases')}`",
-            f"- Order gap totals available: `{bool(order_gap.get('available'))}`",
-            f"- Complete source-backed orders: `{order_gap.get('complete_source_backed_orders')}`",
-            f"- Incomplete or unsupported orders: `{order_gap.get('incomplete_or_unsupported_orders')}`",
-            f"- Renal gap totals available: `{bool(renal_gap.get('available'))}`",
-            f"- Source-backed renal labs: `{renal_gap.get('source_backed_renal_labs')}`",
+            f"- Order gap totals available: `{order_gap_available}`",
+            f"- Complete source-backed orders: `{order_gap.get('complete_source_backed_orders') if order_gap_available else 'unavailable'}`",
+            f"- Incomplete or unsupported orders: `{order_gap.get('incomplete_or_unsupported_orders') if order_gap_available else 'unavailable'}`",
+            f"- Renal gap totals available: `{renal_gap_available}`",
+            f"- Source-backed renal labs: `{renal_gap.get('source_backed_renal_labs') if renal_gap_available else 'unavailable'}`",
         ]
     )
     lines.extend(["", "## Scope", "", str(report.get("scope_note") or ""), "", f"Privacy: {report.get('privacy_note')}"])

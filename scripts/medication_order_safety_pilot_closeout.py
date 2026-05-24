@@ -53,6 +53,10 @@ from scripts.medication_order_safety_pilot_outcome_matrix import (  # noqa: E402
     write_outputs as write_outcome_outputs,
 )
 from scripts.medication_order_safety_pilot_smoke import run_scenarios  # noqa: E402
+from scripts.medication_order_safety_pilot_source_backed_closeout import (  # noqa: E402
+    build_source_backed_closeout_report,
+    write_outputs as write_source_backed_closeout_outputs,
+)
 
 
 PILOT_SMOKE_SCENARIOS = [
@@ -138,8 +142,26 @@ def run_closeout(
         write_current_status_outputs(current_status_report, _output_prefix(output_prefix_base, "current-status"))
     )
 
+    source_backed_closeout_report = build_source_backed_closeout_report(
+        batch=batch_report,
+        acceptance=acceptance_report,
+        outcome=outcome_report,
+        operations=operations_report,
+        candidate_smoke=candidate_report,
+        pilot_smoke=pilot_smoke_report,
+        current_status=current_status_report,
+        artifact_guard=guard_report,
+    )
+    written_paths.extend(
+        write_source_backed_closeout_outputs(
+            source_backed_closeout_report,
+            _output_prefix(output_prefix_base, "source-backed-closeout"),
+        )
+    )
+
     return {
         "current_status": current_status_report,
+        "source_backed_closeout": source_backed_closeout_report,
         "written_paths": written_paths,
     }
 

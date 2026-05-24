@@ -1,0 +1,117 @@
+{
+  "schema_version": "medication_order_safety_source_backed_closeout/v1",
+  "generated_at": "2026-05-24T09:04:31+00:00",
+  "input": {
+    "source_kind": "sanitized_pilot_artifacts",
+    "artifact_paths_omitted": true,
+    "artifact_filenames_omitted": true,
+    "raw_pdfs_not_read": true,
+    "raw_patient_facts_not_read": true,
+    "db_not_used": true,
+    "llm_not_called": true
+  },
+  "decision": {
+    "decision": "pilot_smoke_ready_with_disclosed_dependencies",
+    "can_run_pilot_smoke": true,
+    "source_backed_closeout_ready": false,
+    "blocking_reasons": [],
+    "dependency_reasons": [
+      "manual_context_dependency_present",
+      "order_core_gap_totals_unavailable",
+      "order_subset_policy_still_declared",
+      "renal_context_gap_totals_unavailable",
+      "strict_all_order_readiness_not_claimed"
+    ]
+  },
+  "summary": {
+    "case_count": 2,
+    "pilot_ready_cases": 2,
+    "accepted_for_pilot_smoke_cases": 2,
+    "candidate_smoke_passed_cases": 2,
+    "order_strict_ready_cases": 0,
+    "order_subset_ready_cases": 2,
+    "renal_ready_cases": 2,
+    "manual_context_used_cases": 2,
+    "source_backed_without_manual_context_cases": 0,
+    "order_core_gap_totals_available": false,
+    "renal_context_gap_totals_available": false
+  },
+  "requirements": {
+    "artifact_schema_checks_passed": true,
+    "artifact_sanitization_checks_passed": true,
+    "artifact_integrity_checks_passed": true,
+    "acceptance_ready": true,
+    "operations_promotable": true,
+    "candidate_smoke_passed": true,
+    "synthetic_pilot_smoke_passed": true,
+    "current_status_ready": true,
+    "order_checkpoint_closed_for_all_cases": true,
+    "renal_checkpoint_closed_for_all_cases": true,
+    "manual_context_dependency_absent": false,
+    "strict_all_order_readiness_claimed": false,
+    "order_subset_policy_absent": false,
+    "order_core_gap_totals_available": false,
+    "renal_context_gap_totals_available": false,
+    "pilot_smoke_chain_ready": true,
+    "source_backed_closeout_ready": false
+  },
+  "schema_checks": {
+    "batch_schema_ok": true,
+    "acceptance_schema_ok": true,
+    "outcome_schema_ok": true,
+    "operations_schema_ok": true,
+    "candidate_smoke_schema_ok": true,
+    "pilot_smoke_schema_ok": true,
+    "current_status_schema_ok": true,
+    "artifact_guard_schema_ok": true,
+    "all_schema_checks_passed": true
+  },
+  "sanitization_checks": {
+    "batch_paths_omitted": true,
+    "batch_filenames_omitted": true,
+    "batch_manifest_path_omitted": true,
+    "batch_raw_reports_omitted": true,
+    "acceptance_sentinels_present": true,
+    "outcome_sentinels_present": true,
+    "operations_sentinels_present": true,
+    "candidate_paths_omitted": true,
+    "candidate_filenames_omitted": true,
+    "candidate_raw_reports_omitted": true,
+    "current_paths_omitted": true,
+    "current_filenames_omitted": true,
+    "current_raw_inputs_not_read": true,
+    "current_sentinels_present": true,
+    "artifact_guard_passed": true,
+    "all_required_sentinels_present": true
+  },
+  "artifact_integrity_checks": {
+    "acceptance_summary_matches_batch": true,
+    "outcome_summary_matches_batch": true,
+    "operations_summary_matches_batch": true,
+    "candidate_manifest_matches_batch": true,
+    "current_summary_matches_batch": true,
+    "pilot_ready_cases_match": true,
+    "accepted_cases_match": true,
+    "manual_context_cases_match": true,
+    "candidate_smoke_cases_match": true,
+    "acceptance_integrity_passed": true,
+    "operations_integrity_passed": true,
+    "all_integrity_checks_passed": true
+  },
+  "readiness_dependency": {
+    "manual_context_dependency_declared": true,
+    "manual_context_used_cases": 2,
+    "source_backed_without_manual_context_cases": 0,
+    "order_core_gap_totals": {
+      "available": false,
+      "raw_details_omitted": true
+    },
+    "renal_context_gap_totals": {
+      "available": false,
+      "raw_details_omitted": true
+    },
+    "raw_details_omitted": true
+  },
+  "scope_note": "Source-backed closeout report only; derived from sanitized pilot artifacts. It separates pilot-smoke readiness from source-backed closeout and does not claim clinical validation, production launch readiness, or deterministic clinical rule evaluation.",
+  "privacy_note": "Output intentionally omits artifact paths, filenames, patient identifiers, drug names, lab names, source excerpts, original document contents, and original measurement/order values."
+}
