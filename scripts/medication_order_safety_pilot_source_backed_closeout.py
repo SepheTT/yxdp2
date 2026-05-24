@@ -257,6 +257,27 @@ def _dependency_reasons(requirements: dict[str, bool]) -> list[str]:
     return sorted(reason for key, reason in mapping.items() if not bool(requirements.get(key)))
 
 
+def _source_blocker_reasons(current_status: dict[str, Any], requirements: dict[str, bool]) -> list[str]:
+    dependency = _as_dict(current_status.get("readiness_dependency"))
+    order_gap = _as_dict(dependency.get("order_core_gap_totals"))
+    renal_gap = _as_dict(dependency.get("renal_context_gap_totals"))
+    source_availability = _as_dict(dependency.get("source_availability_totals"))
+    source_weight_counts = _as_dict(source_availability.get("weight_source_status_counts"))
+    reasons: list[str] = []
+    renal_missing = _as_dict(renal_gap.get("missing_field_counts"))
+    order_missing = _as_dict(order_gap.get("missing_field_counts"))
+    if not bool(requirements.get("renal_checkpoint_closed_for_all_cases")) and _int(renal_missing.get("weight")) > 0:
+        if _int(source_weight_counts.get("no_explicit_value_detected")) > 0:
+            reasons.append("source_weight_value_not_detected")
+        elif _int(source_weight_counts.get("explicit_value_present")) > 0:
+            reasons.append("source_weight_extraction_gap_possible")
+        else:
+            reasons.append("source_weight_unavailable_or_unverified")
+    if not bool(requirements.get("strict_all_order_readiness_claimed")) and _int(order_missing.get("frequency")) > 0:
+        reasons.append("order_frequency_missing_for_strict_all_order_readiness")
+    return sorted(set(reasons))
+
+
 def _blocking_reasons(requirements: dict[str, bool]) -> list[str]:
     mapping = {
         "artifact_schema_checks_passed": "artifact_schema_checks_failed",
@@ -324,6 +345,7 @@ def build_source_backed_closeout_report(
     )
     blocking = _blocking_reasons(requirements)
     dependencies = _dependency_reasons(requirements)
+    source_blockers = _source_blocker_reasons(current_status, requirements)
     pilot_ready = bool(requirements.get("pilot_smoke_chain_ready"))
     source_backed_ready = bool(requirements.get("source_backed_closeout_ready"))
     if source_backed_ready:
@@ -355,6 +377,7 @@ def build_source_backed_closeout_report(
             "source_backed_closeout_ready": source_backed_ready,
             "blocking_reasons": blocking,
             "dependency_reasons": dependencies,
+            "source_blocker_reasons": source_blockers,
         },
         "summary": {
             "case_count": _int(batch_summary.get("case_count")),
@@ -389,6 +412,7 @@ def build_source_backed_closeout_report(
             ),
             "order_core_gap_totals": _as_dict(current_dependency.get("order_core_gap_totals")),
             "renal_context_gap_totals": _as_dict(current_dependency.get("renal_context_gap_totals")),
+            "source_availability_totals": _as_dict(current_dependency.get("source_availability_totals")),
             "raw_details_omitted": True,
         },
         "scope_note": (
@@ -409,6 +433,7 @@ def render_markdown(report: dict[str, Any]) -> str:
     dependency = _as_dict(report.get("readiness_dependency"))
     order_gap = _as_dict(dependency.get("order_core_gap_totals"))
     renal_gap = _as_dict(dependency.get("renal_context_gap_totals"))
+    source_availability = _as_dict(dependency.get("source_availability_totals"))
     order_gap_available = bool(order_gap.get("available"))
     renal_gap_available = bool(renal_gap.get("available"))
     lines = [
@@ -420,6 +445,7 @@ def render_markdown(report: dict[str, Any]) -> str:
         f"- Source-backed closeout ready: `{bool(decision.get('source_backed_closeout_ready'))}`",
         f"- Blocking reasons: `{json.dumps(decision.get('blocking_reasons') or [], ensure_ascii=False)}`",
         f"- Dependency reasons: `{json.dumps(decision.get('dependency_reasons') or [], ensure_ascii=False)}`",
+        f"- Source blocker reasons: `{json.dumps(decision.get('source_blocker_reasons') or [], ensure_ascii=False)}`",
         "",
         "## Summary",
         "",
@@ -445,6 +471,8 @@ def render_markdown(report: dict[str, Any]) -> str:
         f"- Renal context gap totals available: `{renal_gap_available}`",
         f"- Source-backed renal labs: `{renal_gap.get('source_backed_renal_labs') if renal_gap_available else 'unavailable'}`",
         f"- Renal missing field counts: `{json.dumps(renal_gap.get('missing_field_counts') or {}, ensure_ascii=False) if renal_gap_available else 'unavailable'}`",
+        f"- Source availability totals available: `{bool(source_availability.get('available'))}`",
+        f"- Weight source status counts: `{json.dumps(source_availability.get('weight_source_status_counts') or {}, ensure_ascii=False) if source_availability.get('available') else 'unavailable'}`",
         "",
         "## Scope",
         "",

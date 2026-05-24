@@ -21,6 +21,18 @@ RENAL_CP_ID = "renal_dose_context_source_backed"
 ORDER_CORE_GAP_COUNT_KEYS = {"name", "dose", "frequency", "route", "source_refs"}
 RENAL_CONTEXT_GAP_COUNT_KEYS = {"age", "sex", "weight", "source_backed_renal_lab"}
 UNKNOWN_GAP_FIELD = "unrecognized_field_omitted"
+SOURCE_WEIGHT_STATUS_KEYS = {"explicit_value_present", "no_explicit_value_detected", "unknown"}
+SOURCE_AVAILABILITY_COUNT_KEYS = {
+    "line_count",
+    "order_context_lines",
+    "frequency_context_lines",
+    "route_context_lines",
+    "frequency_and_route_context_lines",
+    "order_context_with_frequency_or_route_lines",
+    "weight_context_lines",
+    "explicit_weight_value_context_lines",
+    "unknown_weight_context_lines",
+}
 
 
 def _as_dict(value: Any) -> dict[str, Any]:
@@ -41,6 +53,16 @@ def _safe_missing_field_counts(value: Any, *, allowed_keys: set[str]) -> dict[st
         if count > 0:
             safe_field = str(field) if str(field) in allowed_keys or str(field) == UNKNOWN_GAP_FIELD else UNKNOWN_GAP_FIELD
             counts[safe_field] = counts.get(safe_field, 0) + count
+    return dict(sorted(counts.items()))
+
+
+def _safe_weight_source_status_counts(value: Any) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for status, count_value in _as_dict(value).items():
+        safe_status = str(status) if str(status) in SOURCE_WEIGHT_STATUS_KEYS else "unknown"
+        count = _int(count_value)
+        if count > 0:
+            counts[safe_status] = counts.get(safe_status, 0) + count
     return dict(sorted(counts.items()))
 
 
@@ -91,6 +113,31 @@ def _gap_totals(summary: dict[str, Any], key: str) -> dict[str, Any]:
         allowed_keys=allowed_keys,
     )
     return result
+
+
+def _source_availability_totals(summary: dict[str, Any]) -> dict[str, Any]:
+    value = _as_dict(summary.get("source_availability_totals"))
+    if not value:
+        return {
+            "available": False,
+            "source_text_omitted": True,
+            "source_values_omitted": True,
+            "source_line_examples_omitted": True,
+        }
+    raw_counts = _as_dict(value.get("counts"))
+    counts = {
+        key: _int(raw_counts.get(key))
+        for key in sorted(SOURCE_AVAILABILITY_COUNT_KEYS)
+    }
+    return {
+        "available": True,
+        "cases_with_source_availability": _int(value.get("cases_with_source_availability")),
+        "weight_source_status_counts": _safe_weight_source_status_counts(value.get("weight_source_status_counts")),
+        "counts": counts,
+        "source_text_omitted": True,
+        "source_values_omitted": True,
+        "source_line_examples_omitted": True,
+    }
 
 
 def _all_raw_reports_omitted(report: dict[str, Any]) -> bool:
@@ -283,6 +330,7 @@ def build_current_status_report(
             "source_backed_without_manual_context_cases": max(0, case_count - manual_context_used_cases),
             "order_core_gap_totals": _gap_totals(batch_summary, "order_core_gap_totals"),
             "renal_context_gap_totals": _gap_totals(batch_summary, "renal_context_gap_totals"),
+            "source_availability_totals": _source_availability_totals(batch_summary),
             "raw_details_omitted": True,
         },
         "upstream_decisions": {
@@ -314,6 +362,7 @@ def render_markdown(report: dict[str, Any]) -> str:
     dependency = _as_dict(report.get("readiness_dependency"))
     order_gap = _as_dict(dependency.get("order_core_gap_totals"))
     renal_gap = _as_dict(dependency.get("renal_context_gap_totals"))
+    source_availability = _as_dict(dependency.get("source_availability_totals"))
     order_gap_available = bool(order_gap.get("available"))
     renal_gap_available = bool(renal_gap.get("available"))
     lines = [
@@ -370,6 +419,8 @@ def render_markdown(report: dict[str, Any]) -> str:
             f"- Incomplete or unsupported orders: `{order_gap.get('incomplete_or_unsupported_orders') if order_gap_available else 'unavailable'}`",
             f"- Renal gap totals available: `{renal_gap_available}`",
             f"- Source-backed renal labs: `{renal_gap.get('source_backed_renal_labs') if renal_gap_available else 'unavailable'}`",
+            f"- Source availability totals available: `{bool(source_availability.get('available'))}`",
+            f"- Weight source status counts: `{json.dumps(source_availability.get('weight_source_status_counts') or {}, ensure_ascii=False) if source_availability.get('available') else 'unavailable'}`",
         ]
     )
     lines.extend(["", "## Scope", "", str(report.get("scope_note") or ""), "", f"Privacy: {report.get('privacy_note')}"])

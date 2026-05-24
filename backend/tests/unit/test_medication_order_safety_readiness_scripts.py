@@ -149,6 +149,28 @@ def _sanitized_batch_preflight_fixture(*, all_ready: bool = False, missing_senti
             "missing_field_counts": {} if all_ready else {"weight": 1},
             "raw_lab_details_omitted": True,
         },
+        "source_availability_totals": {
+            "cases_with_source_availability": 2,
+            "weight_source_status_counts": (
+                {"explicit_value_present": 2}
+                if all_ready
+                else {"explicit_value_present": 1, "no_explicit_value_detected": 1}
+            ),
+            "counts": {
+                "line_count": 20,
+                "order_context_lines": 6,
+                "frequency_context_lines": 2,
+                "route_context_lines": 4,
+                "frequency_and_route_context_lines": 2,
+                "order_context_with_frequency_or_route_lines": 2,
+                "weight_context_lines": 2,
+                "explicit_weight_value_context_lines": 2 if all_ready else 1,
+                "unknown_weight_context_lines": 0 if all_ready else 1,
+            },
+            "source_text_omitted": True,
+            "source_values_omitted": True,
+            "source_line_examples_omitted": True,
+        },
     }
     cases = [
         {
@@ -170,6 +192,24 @@ def _sanitized_batch_preflight_fixture(*, all_ready: bool = False, missing_senti
             "checkpoint_summary": {
                 ORDER_CP_ID: "ready_for_complete_source_backed_subset_issue_check",
                 RENAL_CP_ID: "ready_for_source_backed_renal_check" if all_ready else "insufficient_info_expected",
+            },
+            "source_availability": {
+                "available": True,
+                "weight_source_status": "explicit_value_present" if all_ready else "no_explicit_value_detected",
+                "counts": {
+                    "line_count": 10,
+                    "order_context_lines": 3,
+                    "frequency_context_lines": 1,
+                    "route_context_lines": 2,
+                    "frequency_and_route_context_lines": 1,
+                    "order_context_with_frequency_or_route_lines": 1,
+                    "weight_context_lines": 1,
+                    "explicit_weight_value_context_lines": 1 if all_ready else 0,
+                    "unknown_weight_context_lines": 0 if all_ready else 1,
+                },
+                "source_text_omitted": True,
+                "source_values_omitted": True,
+                "source_line_examples_omitted": True,
             },
             "order_core_gap": {
                 "orders_total": 2,
@@ -204,6 +244,24 @@ def _sanitized_batch_preflight_fixture(*, all_ready: bool = False, missing_senti
             "checkpoint_summary": {
                 ORDER_CP_ID: "ready_for_complete_source_backed_subset_issue_check",
                 RENAL_CP_ID: "ready_for_source_backed_renal_check",
+            },
+            "source_availability": {
+                "available": True,
+                "weight_source_status": "explicit_value_present",
+                "counts": {
+                    "line_count": 10,
+                    "order_context_lines": 3,
+                    "frequency_context_lines": 1,
+                    "route_context_lines": 2,
+                    "frequency_and_route_context_lines": 1,
+                    "order_context_with_frequency_or_route_lines": 1,
+                    "weight_context_lines": 1,
+                    "explicit_weight_value_context_lines": 1,
+                    "unknown_weight_context_lines": 0,
+                },
+                "source_text_omitted": True,
+                "source_values_omitted": True,
+                "source_line_examples_omitted": True,
             },
             "order_core_gap": {
                 "orders_total": 2,
@@ -1140,6 +1198,81 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         for forbidden in ("韩吉华", "/Users/ryan", "raw text", "manual-context.json", "case-a.pdf"):
             self.assertNotIn(forbidden, serialized)
 
+    def test_batch_preflight_summarizes_source_availability_without_raw_content(self) -> None:
+        def fake_run_pdf_closure(_case_pdf: Path, **_kwargs: object) -> dict:
+            return {
+                "pilot_gate": {
+                    "pilot_ready": False,
+                    "order_strict_ready": False,
+                    "order_subset_ready": True,
+                    "renal_ready": False,
+                    "blocking_reasons": ["renal_context_checkpoint_not_ready"],
+                    "non_blocking_reasons": ["order_subset_mode:missing_medication_order_core_fields"],
+                },
+                "real_case_runtime_smoke": {"passed": True},
+                "extraction_summary": {"parse_error_count": 0, "parse_warning_count": 0},
+                "manual_renal_context": {"manual_weight_provided": False},
+                "checkpoint_summary": {
+                    ORDER_CP_ID: "ready_for_complete_source_backed_subset_issue_check",
+                    RENAL_CP_ID: "insufficient_info_expected",
+                },
+                "source_availability": {
+                    "weight_source_status": "no_explicit_value_detected",
+                    "line_count": 9,
+                    "counts": {
+                        "order_context_lines": 3,
+                        "frequency_context_lines": 1,
+                        "route_context_lines": 3,
+                        "frequency_and_route_context_lines": 0,
+                        "order_context_with_frequency_or_route_lines": 1,
+                        "weight_context_lines": 2,
+                        "explicit_weight_value_context_lines": 0,
+                        "unknown_weight_context_lines": 2,
+                    },
+                    "source_text_omitted": True,
+                    "source_values_omitted": True,
+                    "source_line_examples_omitted": True,
+                },
+                "gap_drilldown": {
+                    "order_core": {
+                        "orders_total": 2,
+                        "complete_source_backed_orders": 1,
+                        "incomplete_or_unsupported_orders": 1,
+                        "missing_field_counts": {"frequency": 1},
+                    },
+                    "renal_context": {
+                        "source_backed_renal_labs": 1,
+                        "missing_field_counts": {"weight": 1},
+                    },
+                },
+            }
+
+        manifest = {
+            "schema_version": "medication_order_safety_batch_preflight_manifest/v1",
+            "cases": [{"case_pdf": "case-a-secret-name.pdf"}],
+        }
+
+        with patch("scripts.medication_order_safety_batch_preflight.run_pdf_closure", side_effect=fake_run_pdf_closure):
+            report = build_batch_preflight_report(
+                manifest,
+                manifest_base_dir=Path("/tmp"),
+                parse_strategy="fast",
+                allow_external_llm=False,
+            )
+
+        serialized = json.dumps(report, ensure_ascii=False)
+        markdown = render_batch_preflight_markdown(report)
+        self.assertEqual(report["cases"][0]["source_availability"]["weight_source_status"], "no_explicit_value_detected")
+        self.assertEqual(
+            report["summary"]["source_availability_totals"]["weight_source_status_counts"],
+            {"no_explicit_value_detected": 1},
+        )
+        self.assertEqual(report["summary"]["source_availability_totals"]["counts"]["unknown_weight_context_lines"], 2)
+        self.assertIn('Weight source status counts: `{"no_explicit_value_detected": 1}`', markdown)
+        for forbidden in ("case-a-secret-name.pdf", "韩吉华", "/Users/ryan", "raw text", "\"quote\""):
+            self.assertNotIn(forbidden, serialized)
+            self.assertNotIn(forbidden, markdown)
+
     def test_pilot_acceptance_all_ready_batch_can_enter_pilot_smoke(self) -> None:
         report = build_acceptance_report(_sanitized_batch_preflight_fixture(all_ready=True))
 
@@ -1618,10 +1751,15 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         self.assertEqual(report["readiness_dependency"]["manual_context_used_cases"], 1)
         self.assertTrue(report["readiness_dependency"]["order_core_gap_totals"]["available"])
         self.assertEqual(report["readiness_dependency"]["order_core_gap_totals"]["complete_source_backed_orders"], 2)
+        self.assertEqual(
+            report["readiness_dependency"]["source_availability_totals"]["weight_source_status_counts"],
+            {"explicit_value_present": 2},
+        )
         self.assertEqual(report["current_snapshot"]["canonical_artifact_set"], "medication-order-safety-order-core")
         self.assertEqual(report["current_snapshot"]["historical_artifact_set_retained"], "medication-order-safety-full-batch")
         self.assertIn("Readiness tier: `pilot_smoke_ready_with_manual_context`", markdown)
         self.assertIn("Readiness Dependency", markdown)
+        self.assertIn('Weight source status counts: `{"explicit_value_present": 2}`', markdown)
         self.assertIn("Canonical artifact set", markdown)
         for forbidden in ("105", "奥美拉唑", "阿司匹林", "肌酐", "/Users/ryan", "raw text", "\"quote\""):
             self.assertNotIn(forbidden, serialized)
@@ -1913,6 +2051,77 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         self.assertIn("artifact_schema_checks_failed", report["decision"]["blocking_reasons"])
         self.assertIn("artifact_integrity_checks_failed", report["decision"]["blocking_reasons"])
 
+    def test_source_backed_closeout_classifies_source_gap_blockers(self) -> None:
+        batch = _sanitized_batch_preflight_fixture(all_ready=False)
+        batch["runtime"]["manual_context_mode"] = "source_backed_only"
+        batch["summary"]["manual_context_declared_cases"] = 0
+        batch["summary"]["manual_context_ignored_cases"] = 0
+        batch["summary"]["manual_context_used_cases"] = 0
+        batch["summary"]["source_availability_totals"]["weight_source_status_counts"] = {
+            "no_explicit_value_detected": 2
+        }
+        batch["summary"]["source_availability_totals"]["counts"]["unknown_weight_context_lines"] = 2
+        for case in batch["cases"]:
+            case["manual_context_declared"] = False
+            case["manual_context_ignored"] = False
+            case["manual_context_used"] = False
+            case["source_availability"]["weight_source_status"] = "no_explicit_value_detected"
+        acceptance = build_acceptance_report(batch)
+        outcome = build_outcome_matrix(batch)
+        operations = build_operations_pack(acceptance, outcome)
+        candidate_smoke = _candidate_smoke_fixture(passed=False)
+        pilot_smoke = _pilot_smoke_fixture(passed=True)
+        guard = build_artifact_guard_report([])
+        guard["decision"] = {"decision": "passed", "passed": True, "blocking_reasons": []}
+        guard["summary"] = {
+            "artifact_count": 1,
+            "checked_artifacts": 1,
+            "failed_artifacts": 0,
+            "forbidden_content_hits": 0,
+            "raw_marker_hits": 0,
+            "read_error_count": 0,
+        }
+        current_status = build_current_status_report(
+            batch=batch,
+            acceptance=acceptance,
+            outcome=outcome,
+            operations=operations,
+            candidate_smoke=candidate_smoke,
+            pilot_smoke=pilot_smoke,
+            artifact_guard=guard,
+        )
+
+        report = build_source_backed_closeout_report(
+            batch=batch,
+            acceptance=acceptance,
+            outcome=outcome,
+            operations=operations,
+            candidate_smoke=candidate_smoke,
+            pilot_smoke=pilot_smoke,
+            current_status=current_status,
+            artifact_guard=guard,
+        )
+
+        serialized = json.dumps(report, ensure_ascii=False)
+        markdown = render_pilot_source_backed_closeout_markdown(report)
+        self.assertEqual(report["summary"]["manual_context_mode"], "source_backed_only")
+        self.assertIn("renal_checkpoint_not_closed_for_all_cases", report["decision"]["blocking_reasons"])
+        self.assertEqual(
+            report["decision"]["source_blocker_reasons"],
+            [
+                "order_frequency_missing_for_strict_all_order_readiness",
+                "source_weight_value_not_detected",
+            ],
+        )
+        self.assertEqual(
+            report["readiness_dependency"]["source_availability_totals"]["weight_source_status_counts"],
+            {"no_explicit_value_detected": 2},
+        )
+        self.assertIn("Source blocker reasons", markdown)
+        for forbidden in ("105", "韩吉华", "脑卒中0447210", "/Users/ryan", "raw text", "\"quote\""):
+            self.assertNotIn(forbidden, serialized)
+            self.assertNotIn(forbidden, markdown)
+
     def test_source_backed_closeout_can_pass_when_dependencies_are_absent(self) -> None:
         batch = _sanitized_batch_preflight_fixture(all_ready=True)
         batch["runtime"]["manual_context_mode"] = "source_backed_only"
@@ -1974,6 +2183,7 @@ class PharmacyReadinessScriptTests(unittest.TestCase):
         self.assertEqual(report["summary"]["manual_context_declared_cases"], 0)
         self.assertEqual(report["summary"]["manual_context_ignored_cases"], 0)
         self.assertEqual(report["summary"]["manual_context_used_cases"], 0)
+        self.assertEqual(report["decision"]["source_blocker_reasons"], [])
 
     def test_source_backed_closeout_cli_writes_sanitized_artifact(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
