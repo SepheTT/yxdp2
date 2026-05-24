@@ -2,7 +2,7 @@
 
 **日期:** 2026-05-24
 **作者:** Ryan
-**状态:** Design v2.1 — 二轮 review 后修订,待 re-review
+**状态:** Design v2.2 — 三轮 review 后修订,待 re-review
 
 **修订摘要(v2 vs v1):**
 - §5.1.B ProfileFormSection 契约:从「Props 无 / useAuth + refreshMe」改为「controlled props + AccountDialog 负责 getMe」,与 Plan 实际实现对齐(回应 v1 P1-2)
@@ -14,6 +14,10 @@
 **v2.1 修订(回应 v2 review):**
 - §5.1.B 行为顺序:`refreshMe` **不能 await** 在保存主链路 — 改为「① toast → ② 立即 `onSuccess?.()` 同步父级 → ③ `void refreshMe()` fire-and-forget」(回应 v2 P1-1,避免慢网络拖住按钮 saving 状态)
 - 软化措辞:「用户已批准 / 已 sign off」→「与用户口径对齐(brainstorming 期 AskUserQuestion 确认)」
+
+**v2.2 修订(回应 v3 review):**
+- §5.2.F + §5.1.B:解决 refreshMe 「best-effort 异步」与验收「立即同步」的语义冲突 — 在 AuthContext 加一个**同步**方法 `updateUserProfile(patch)`,ProfileFormSection 保存成功后**先**用 PATCH /auth/me 的 response 立即本地 patch AuthContext.user(同步,瞬时完成,不依赖网络),**再** `void refreshMe()` 作为后台校准。验收「顶栏立即同步刷新」因此成为硬保证(本地 patch 保证),refreshMe 仍是 best-effort(回应 v3 P1-1)
+- §7 风险表 + §10:把残留「用户已显式批准」措辞软化为「与用户口径对齐」(回应 v3 P2-1)
 
 ---
 
@@ -57,7 +61,7 @@
 | chat_only(Phase 2) | 本次不动 |
 | 改密码后行为 | 不强制 logout,只 toast 提示;与 `/settings` 现有行为一致 |
 | settings 视觉差异 | **承认有可见变化**(§5.2.E 列明 4 处);共享子组件保持纯,不反向暴露 dirty / status 回调 |
-| display_name 改完后 header 同步 | **顺手修**:`AuthContext.refreshMe()` 由 `ProfileFormSection` 在 onSuccess 内调用 |
+| display_name 改完后 header 同步 | **顺手修**:AuthContext 加 `updateUserProfile`(本地同步 patch,「立即同步」硬保证)+ `refreshMe`(后台 best-effort 校准);ProfileFormSection 在 updateMe 成功后顺序调两者 |
 
 ## 4. 架构概览
 
@@ -74,15 +78,20 @@ AccountDialog (新组件,自己负责 getMe + loadError 态)
   ├─ open=true → getMe() → 成功:setProfile;失败:setLoadError + 重试按钮
   └─ profile 就绪后 → Tabs (shadcn)
       ├─ 个人信息: <ProfileFormSection initial={...} onSuccess={syncProfile} />
-      │           → updateMe() → 内部 useAuth().refreshMe() → 顶栏同步
+      │           → updateMe() success →
+      │             ① toast
+      │             ② updateUserProfile({display_name})  ◄ 本地同步 patch,顶栏立即生效
+      │             ③ onSuccess(result) ◄ 父级 snapshot 同步
+      │             ④ void refreshMe()  ◄ 后台校准(best-effort,不 await)
       └─ 安全:     <PasswordFormSection showAlert={false} />
                   → changePassword()
 
 ProfileFormSection / PasswordFormSection (新共享子组件,controlled)
   ↑ 同时被 /settings 页面(showAlert=true)与 AccountDialog(showAlert=false)复用
 
-AuthContext (扩展)
-  └─ [新] refreshMe(): Promise<void> — 重拉 /auth/me 并 setUser
+AuthContext (扩展,两个新方法)
+  ├─ [新] updateUserProfile(patch): void   ◄ 同步,本地 setUser({...prev, ...patch})
+  └─ [新] refreshMe(): Promise<void>       ◄ 异步 best-effort 重拉 /auth/me
 ```
 
 ## 5. 详细改动清单
@@ -128,11 +137,17 @@ AuthContext (扩展)
 - **行为:**
   - 字段:`display_name`、`email` 可编辑;`username` 与 `role` 只读展示
   - 提交:`api.updateMe({ display_name: dn || undefined, email: em || undefined })`(沿用现有 `|| undefined` 模式 → 不支持清空,与 pre-existing 行为一致)
-  - 成功后顺序:① toast「个人信息已更新」 ② **立即** 调用 `onSuccess?.(result)` 让父级同步本地 snapshot(同步路径,不阻塞) ③ **fire-and-forget** `void refreshMe()` 触发全局 AuthContext 刷新顶栏/sidebar(异步路径,不 await — 若 /auth/me 卡顿不影响保存完成态)
-  - **关键约束:** `refreshMe` 不能 `await` 在保存主链路上,否则慢网络会让按钮卡在 saving 即便 PATCH 已成功
+  - 成功后顺序(v2.2 修订,4 步):
+    1. `toast.success("个人信息已更新")`
+    2. **同步本地 patch AuthContext** — `updateUserProfile({ display_name: result.display_name })`(用 PATCH 的 response,瞬时完成,顶栏/sidebar 立即生效;email 不进 AuthUser,只用于 onSuccess 反写父级)
+    3. **立即** `onSuccess?.(result)` 让父级同步本地 snapshot(同步路径)
+    4. **fire-and-forget** `void refreshMe()` 后台校准(异步路径,不 await — 若 /auth/me 卡顿不影响保存完成态,也不影响顶栏 — 顶栏已被步骤 2 同步更新)
+  - **关键约束:**
+    - `refreshMe` 不能 `await` 在保存主链路上,否则慢网络会让按钮卡在 saving 即便 PATCH 已成功
+    - 顶栏/sidebar 的「立即同步」靠步骤 2 的 `updateUserProfile`(本地),不靠 `refreshMe`(网络)
   - 错误处理:409 邮箱重复 / 400 校验错误的中文提示(透传后端 message)
 - **复用:** 同时被 `settings/page.tsx` 与 `AccountDialog` 引用
-- **依赖:** `useAuth()` 必须暴露 `refreshMe()`(§5.2 F 实现);该方法本身 silently no-op on failure,所以 fire-and-forget 安全
+- **依赖:** `useAuth()` 必须暴露 `updateUserProfile()` 与 `refreshMe()`(§5.2 F 实现);后者 silently no-op on failure,fire-and-forget 安全
 
 #### C. `<PasswordFormSection />`(新共享文件)
 
@@ -175,15 +190,25 @@ AuthContext (扩展)
   4. 侧边「账户概览」卡从「跟随输入实时变化」改为「显示已保存的 profile 值」(原 `settings/page.tsx:389,409` 的 `displayName || profile?.display_name || ...` 简化为 `profile?.display_name`;输入中不预览,保存后通过 `setProfile` 同步显示)
 - **保留不变的:** PageSectionCard 外壳、底部 3 张静态信息卡(部门 / 创建时间 / 当前展示身份)、"账户概览"卡其它字段(role、email 显示、部门、创建时间)、底部两个 Alert(使用建议 / 账户功能)、Header 与 Main 布局、Skeleton 加载占位。
 
-#### F. `AuthContext` 扩展 — 新增 `refreshMe()`
+#### F. `AuthContext` 扩展 — 新增 `updateUserProfile(patch)` 与 `refreshMe()`
 
 - **文件:** `frontend/src/lib/auth-context.tsx`
 - **改动:**
-  - `AuthContextType` 接口加 `refreshMe: () => Promise<void>`(`auth-context.tsx:34-39`)
-  - `AuthProvider` 内部加 `refreshMe`(`useCallback`):重拉 `GET /auth/me`,成功则 `setUser(normalizeAuthUser(data))`,失败则保留现有 user 不动(不引入额外登出风险)
-  - `AuthContext.Provider value` 加 `refreshMe`(`auth-context.tsx:147`)
-- **目的:** 给 `ProfileFormSection` 提供同步顶栏的能力,**同时修复 standard 用户 `/settings` 改完 display_name 后 sidebar 不同步的 pre-existing 问题**(顺手修)。
-- **AuthUser 类型不动:** 仍是 `{user_id, username, display_name, role, access_profile}`,无 email 字段。`refreshMe` 拉到的 email/department/created_at 信息**不进** AuthContext(仍由各使用方自己 getMe 拉),只把 AuthUser 关心的 5 个字段写回。
+  - `AuthContextType` 接口加两个方法:
+    ```ts
+    /** Synchronously patch the current user with locally-known fields. */
+    updateUserProfile: (patch: Partial<Pick<AuthUser, "display_name">>) => void;
+    /** Best-effort: re-fetch /auth/me and update context. Swallows errors. */
+    refreshMe: () => Promise<void>;
+    ```
+  - `AuthProvider` 内部用 `useCallback` 实现两者:
+    - `updateUserProfile(patch)`:`setUser(prev => prev ? { ...prev, ...patch } : prev)` — 纯本地,同步,瞬时完成,无网络
+    - `refreshMe()`:重拉 `GET /auth/me`,成功则 `setUser(normalizeAuthUser(data))`,失败则保留现有 user 不动(不引入额外登出风险)
+  - `AuthContext.Provider value` 加 `updateUserProfile` 与 `refreshMe`
+- **目的:**
+  - `updateUserProfile`:让 ProfileFormSection 在 updateMe 成功后,用 server response 立即本地 patch user.display_name,顶栏/sidebar **同步** 看到新名(零网络往返 = 真正的「立即同步」)
+  - `refreshMe`:后台校准(用户其它字段在别处可能也变了,或本地 patch 漏了字段),fire-and-forget
+- **AuthUser 类型不动:** 仍是 `{user_id, username, display_name, role, access_profile}`,无 email 字段。`updateUserProfile` 的 patch 类型限制为 `Pick<AuthUser, "display_name">`(本次只需 patch display_name;PATCH /auth/me response 也只提供 display_name 给前端用于 patch — email 留给各使用方的 local profile snapshot)。
 
 ### 5.3 后端
 
@@ -253,8 +278,8 @@ ChatShellHeader.DropdownMenuItem onClick
 
 | 风险/边角 | 影响 | 应对 |
 |---|---|---|
-| settings 页面 4 处可见 UX 变化(§5.2.E) | 中 | 用户已在 v2 修订中显式批准;PR 描述列出每一处变化以便审阅 |
-| `refreshMe()` 失败如何降级? | 低 | `refreshMe` catch 内不重置 user(避免误登出);只让 header/sidebar 显示停在旧值,下次自然刷新 |
+| settings 页面 4 处可见 UX 变化(§5.2.E) | 中 | 与用户在 brainstorming AskUserQuestion 中口径对齐;PR 描述列出每一处变化以便审阅 |
+| `refreshMe()` 失败如何降级? | **无影响** | 顶栏/sidebar 的「立即同步」靠 `updateUserProfile`(本地,无网络),已在 ProfileFormSection.handleSubmit 步骤 2 完成。`refreshMe` 只是后台校准,失败不影响 user 体验(用户只是没拿到 backend 后续可能变更的其它字段;下次自然刷新会校准) |
 | profile 拉取失败永久 spinner | 高(原 plan 缺) | AccountDialog / settings 均加 `loadError` 状态 + 重试按钮(回应 P1-5);失败时不再显示 spinner |
 | 弹层在 `/chat` 内打开会被 auth-context 弹回吗? | 无 | 弹层是组件级 state,不动 URL,不触发 pathname 监听 ✓ |
 | chat_first 用户能否调 `PATCH /auth/me`? | 无 | 后端不区分 access_profile,已验证 ✓(回应 P1-1 后端测试锁契约) |
@@ -271,7 +296,7 @@ ChatShellHeader.DropdownMenuItem onClick
 | 新增 `ProfileFormSection.tsx` | 1 | ~120(从 settings 平移 + 加 refreshMe 调用) |
 | 新增 `PasswordFormSection.tsx` | 1 | ~120(从 settings 平移) |
 | 修改 `ChatShellHeader.tsx` | 1 | +~15 |
-| 修改 `auth-context.tsx`(加 refreshMe) | 1 | +~25 |
+| 修改 `auth-context.tsx`(加 updateUserProfile + refreshMe) | 1 | +~30 |
 | 重构 `settings/page.tsx`(含 loadError + 4 处 UX 变化) | 1 | -~200, +~50 |
 | 新增后端测试 | 1 | ~180 |
 | **合计** | **7 个文件** | **~420 净增** |
@@ -279,9 +304,9 @@ ChatShellHeader.DropdownMenuItem onClick
 ## 9. 实施顺序
 
 1. **后端集成测试**(先,锁契约 + 验证 §5.3 后端零改动假设)
-2. **`AuthContext.refreshMe()`**(必须先于 ProfileFormSection,因为子组件 useAuth().refreshMe)
+2. **`AuthContext.updateUserProfile() + refreshMe()`**(必须先于 ProfileFormSection,因为子组件 useAuth() 两者都用)
 3. **`<PasswordFormSection />`**(无外部依赖)
-4. **`<ProfileFormSection />`**(依赖 Step 2 的 refreshMe)
+4. **`<ProfileFormSection />`**(依赖 Step 2 的 updateUserProfile + refreshMe)
 5. **`<AccountDialog />`**(组合两个子组件 + getMe + loadError)
 6. **`ChatShellHeader.tsx`**(挂 Dialog,加菜单项)
 7. **`settings/page.tsx`** 重构(替换为子组件引用 + 加 loadError + 删 dirty badge / 状态 badge / 3 grid 卡 / live preview)
@@ -294,7 +319,7 @@ ChatShellHeader.DropdownMenuItem onClick
 - [ ] 「账户设置」弹层包含「个人信息」「安全」两个 Tab
 - [ ] 可成功修改自己的密码,新密码可登录,旧密码不可登录
 - [ ] 可成功修改自己的 display_name 与 email
-- [ ] **改 display_name 后,chat 顶栏用户名按钮立即同步刷新**(refreshMe 生效)
+- [ ] **改 display_name 后,chat 顶栏用户名按钮立即同步刷新**(由 `updateUserProfile` 本地 patch 保证 — 与网络无关;后台 `refreshMe` 校准是 best-effort)
 - [ ] profile 拉取失败时显示错误 + 重试按钮,**不会永久 spinner**
 
 **standard 用户:**

@@ -1,8 +1,8 @@
-# chat_first 用户账户菜单 + 自助修改密码 — Implementation Plan (v2.1)
+# chat_first 用户账户菜单 + 自助修改密码 — Implementation Plan (v2.2)
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Spec:** `tasks/chat-first-account-menu-password-change-2026-05-24.md`(v2.1,二轮 review 后修订)
+**Spec:** `tasks/chat-first-account-menu-password-change-2026-05-24.md`(v2.2,三轮 review 后修订)
 
 **Goal:** 给 access_profile=chat_first 的用户在 `/chat` 顶栏增加账户菜单与对话框,使其可以自助修改登录密码、display_name 与 email,不离开 `/chat` 路由。
 
@@ -26,6 +26,11 @@
 - Task 1 reference points:`create_user` kwargs 修正,删 `department`(真实签名:`username, password, role, access_profile, display_name, email, user_id`)(v2 P2-3)
 - Step 7.6 / Step 8.3 失败态 QA 前置:精确到「已 hydrated + DevTools Block /auth/me」,避免 AuthGuard cold-start 把用户踢回 /login(v2 P2-4)
 - 措辞软化:「sign off」→「aligned with user during brainstorming」
+
+**Plan v2.2 修订摘要(回应 v3 review):**
+- **Task 2 + Task 4:`AuthContext` 加 `updateUserProfile(patch)`(同步本地 patch),ProfileFormSection 保存成功后 ① toast → ② updateUserProfile(本地立即同步)→ ③ onSuccess → ④ `void refreshMe()` 后台校准**。验收「顶栏立即同步」从依赖网络改为依赖本地 setUser,refreshMe 仍是 best-effort(v3 P1-1)
+- Step 7.6 / Step 8.3 失败态 QA 顺序修正:必须先 navigate away + return(触发 useEffect 重跑 loadProfile),错误分支出现后才点重试按钮,不能在 success 态点不存在的重试按钮(v3 P2-2)
+- 全文档 v2 标注 → v2.1 已统一,本轮 v2.1 → v2.2(v3 P2-3)
 
 ---
 
@@ -51,7 +56,7 @@
 **Files:**
 - Create: `backend/tests/integration/test_chat_first_self_service.py`
 
-**Verified reference points(v2):**
+**Verified reference points(v2.2):**
 - DB helper:`from app.core.database import get_conn, init_db`(`backend/app/core/database.py:84` — `@contextmanager` 函数)
 - JWT helper:`from app.services.auth_service import create_jwt`(签名:`create_jwt(user_id, role, display_name)`,见 `backend/app/services/auth_service.py:45`)
 - 用户创建:`from app.services.auth_service import create_user`(`backend/app/services/auth_service.py:141`,真实 kwargs:`username, password, role, access_profile, display_name, email, user_id` — **没有 `department`**)
@@ -245,15 +250,20 @@ git commit -m "test: lock backend contract for chat_first self-service (password
 
 ---
 
-## Task 2: AuthContext 加 `refreshMe()`
+## Task 2: AuthContext 加 `updateUserProfile()` 与 `refreshMe()`
 
-**目的:** 给 `useAuth()` 加一个 `refreshMe()` 方法,用于在 display_name 改动后同步顶栏/sidebar 显示的用户名。本任务必须先于 ProfileFormSection(因为该子组件 useAuth().refreshMe)。同时修复 standard 用户改 display_name 后 sidebar 不同步的 pre-existing 问题。
+**目的:** 给 `useAuth()` 加两个方法,让 display_name 改动能同步顶栏/sidebar:
+- `updateUserProfile(patch)`:**同步**本地 setUser patch(瞬时完成,「立即同步」硬保证)
+- `refreshMe()`:**异步** best-effort 重拉 /auth/me 校准(失败 no-op)
+
+本任务必须先于 ProfileFormSection(因为该子组件 useAuth() 两者都用)。同时顺手修复 standard 用户改 display_name 后 sidebar 不同步的 pre-existing 问题。
 
 **Files:**
 - Modify: `frontend/src/lib/auth-context.tsx`
 
 **Verified reference points:**
 - 当前接口:`AuthContextType` 在 `auth-context.tsx:34-39`,只有 `user / loading / login / logout`
+- `AuthUser` 类型在 `auth-context.tsx:26-32`,字段:`user_id, username, display_name, role, access_profile`
 - `AuthProvider` 内部 useEffect 已经会 `fetch(API_BASE + "/auth/me")` 并 `setUser(normalizeAuthUser(data))`(`auth-context.tsx:82-129`)— `refreshMe` 就是把这套逻辑抽出来手动可触发
 - `normalizeAuthUser(data)`(`auth-context.tsx:63-75`)只取 `user_id, username, display_name, role, access_profile` 5 个字段写回 AuthUser
 
@@ -279,16 +289,23 @@ interface AuthContextType {
   login: (token: string, user: AuthUser) => void;
   logout: () => void;
   /**
-   * Re-fetch the current user from /auth/me and update context. Used after
-   * /settings or AccountDialog updates display_name so header/sidebar pick up
-   * the new value without requiring a re-login. Silently no-ops on failure
+   * Synchronously patch the current user with locally-known fields. Use this
+   * right after a PATCH /auth/me succeeds, so header/sidebar reflect the new
+   * display_name immediately without waiting on a /auth/me round-trip.
+   * Currently scoped to display_name (the only field server-returned for
+   * AuthUser that the user can edit through this PR's UI).
+   */
+  updateUserProfile: (patch: Partial<Pick<AuthUser, "display_name">>) => void;
+  /**
+   * Best-effort: re-fetch /auth/me and replace context.user. Used as a
+   * calibration after updateUserProfile. Silently no-ops on failure
    * (keeps existing user; the next natural refresh will retry).
    */
   refreshMe: () => Promise<void>;
 }
 ```
 
-- [ ] **Step 2.2: 在 `AuthProvider` 内实现并挂载 `refreshMe`**
+- [ ] **Step 2.2: 在 `AuthProvider` 内实现并挂载两者**
 
 Edit `frontend/src/lib/auth-context.tsx`:
 
@@ -320,6 +337,13 @@ Edit `frontend/src/lib/auth-context.tsx`:
     router.replace("/login");
   }, [router]);
 
+  const updateUserProfile = useCallback(
+    (patch: Partial<Pick<AuthUser, "display_name">>) => {
+      setUser((prev) => (prev ? { ...prev, ...patch } : prev));
+    },
+    [],
+  );
+
   const refreshMe = useCallback(async () => {
     const token = getAuthToken();
     const headers: Record<string, string> = {};
@@ -342,7 +366,7 @@ Edit `frontend/src/lib/auth-context.tsx`:
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout, refreshMe }}>
+    <AuthContext.Provider value={{ user, loading, login, logout, updateUserProfile, refreshMe }}>
       {children}
     </AuthContext.Provider>
   );
@@ -350,9 +374,10 @@ Edit `frontend/src/lib/auth-context.tsx`:
 ```
 
 **说明:**
-- 沿用现有 `auth-context.tsx:82-129` 同款的 token / X-User-Id 头部协商逻辑,与初次加载保持一致
-- 失败时**不动 user state**(不主动登出),避免因临时网络抖动把用户踢出
-- `normalizeAuthUser` 已在文件顶部 import,直接复用
+- `updateUserProfile`:纯本地,瞬时完成。`setUser((prev) => prev ? {...prev, ...patch} : prev)` — 如果 user 已退出登录(null)则不动,避免在 logout 后误写回 user 状态
+- `refreshMe` 沿用现有 `auth-context.tsx:82-129` 同款的 token / X-User-Id 头部协商逻辑,与初次加载一致
+- `refreshMe` 失败时**不动 user state**(不主动登出),避免因临时网络抖动把用户踢出
+- 两者都用 `useCallback` 防止每次 render 触发下游 useEffect 抖动
 
 - [ ] **Step 2.3: 验证 TypeScript 编译**
 
@@ -644,7 +669,7 @@ export function ProfileFormSection({
   role,
   onSuccess,
 }: ProfileFormSectionProps): JSX.Element {
-  const { refreshMe } = useAuth();
+  const { updateUserProfile, refreshMe } = useAuth();
   const [displayName, setDisplayName] = useState(initialDisplayName);
   const [email, setEmail] = useState(initialEmail);
   const [saving, setSaving] = useState(false);
@@ -675,16 +700,22 @@ export function ProfileFormSection({
         email: email || undefined,
       });
       toast.success("个人信息已更新");
-      // 1) Notify parent immediately so its local snapshot reflects the new
-      //    values without waiting on the refreshMe round-trip.
+      // 1) Synchronously patch the global AuthContext with the server's
+      //    response. This is what makes "顶栏立即同步刷新" a hard guarantee:
+      //    setUser is sync, no network round-trip, so the header/sidebar
+      //    username updates the moment this line runs.
+      updateUserProfile({ display_name: result.display_name });
+      // 2) Notify parent immediately so its local snapshot reflects the new
+      //    values (email lives outside AuthUser; parent owns the snapshot).
       onSuccess?.({
         display_name: result.display_name,
         email: result.email,
       });
-      // 2) Fire-and-forget the global AuthContext refresh. We do NOT await it:
-      //    a slow /auth/me would otherwise keep the save button stuck on
-      //    "saving" even though the PATCH already succeeded. refreshMe
-      //    internally swallows errors and no-ops on failure.
+      // 3) Best-effort calibration: re-fetch /auth/me in the background. We
+      //    do NOT await this — a slow /auth/me would otherwise keep the save
+      //    button stuck on "saving" even though the PATCH already succeeded.
+      //    refreshMe internally swallows errors and no-ops on failure; even
+      //    if it never finishes, step 1 already synced the visible username.
       void refreshMe();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "更新失败");
@@ -918,7 +949,7 @@ export function AccountDialog({ open, onOpenChange }: AccountDialogProps): JSX.E
 }
 ```
 
-**说明(v2):**
+**说明:**
 - `loadError` state + 重试按钮取代旧 plan 的「失败 toast + 永久 spinner」(回应 P1-5)
 - `getMe()` 在 dialog 打开时拉一次,这样能拿到 email(`useAuth().user` 不含 email)
 - ProfileFormSection 的 `onSuccess` 把 dialog 本地的 `profile` 同步,**同时该子组件内部已经调过 `useAuth().refreshMe()`**,chat 顶栏用户名会立刻同步刷新(不再是 known limitation)
@@ -1385,7 +1416,7 @@ export default function SettingsPage(): JSX.Element {
   const currentRole = profile?.role || authUser?.role || "member";
 ```
 
-**说明(v2):**
+**说明:**
 - 加 `loadError` state,避免「失败后 profile=null + loading=false → 永久 Skeleton」的 bug(回应 P1-5)
 - 保留 toast,但增加 inline 错误显示(Step 7.3 渲染时用)
 - 「重试」入口在 Step 7.3 的错误渲染分支提供
@@ -1709,7 +1740,13 @@ cd frontend && npm run dev
 - [ ] 改密码:旧/新/确认输入 → 点「修改密码」→ toast「密码已修改」表单清空 ✓
 - [ ] 旧密码输错 → toast 显示后端返回的错误信息 ✓
 - [ ] 侧边账户概览卡、关于系统卡、两个使用建议 Alert 都还在 ✓
-- [ ] **失败态(精确路径):** 前置 — 已登录且 `/settings` 已成功加载过一次(避免 AuthProvider cold-start 时初次 /auth/me 失败把用户踢回 /login,见 `auth-context.tsx:122`)。然后打开浏览器 DevTools → Network tab → 右键 `/auth/me` 请求 → "Block request URL" → 在页面内点「重试」按钮 / 或导航离开再回到 `/settings`,触发 `loadProfile()` 失败 → 看到错误文案 + 「重试」按钮(**不是永久 Skeleton**) ✓;取消 block → 点重试 → 数据加载成功 ✓
+- [ ] **失败态(精确路径,v2.2 修订):** 前置 — 已登录且 `/settings` 已成功加载过一次(避免 AuthProvider cold-start 时初次 /auth/me 失败把用户踢回 /login,见 `auth-context.tsx:122`)。
+  - 步骤 1:打开浏览器 DevTools → Network tab → 右键最近的 `/auth/me` 请求 → "Block request URL"
+  - 步骤 2:**通过应用内导航离开** `/settings`(如点 Sidebar 切到别的页面),**再回到** `/settings`(useEffect 重跑 → `loadProfile()` 失败 → `loadError` 被 set)
+  - 步骤 3:此时**错误分支才出现** — 看到「无法加载个人信息」+ 错误信息 + 「重试」按钮(**不是永久 Skeleton**) ✓
+  - 步骤 4:取消 block(右键 → "Unblock") → 点「重试」按钮 → 数据加载成功,错误分支消失,form 出现 ✓
+
+  **不要**:页面已成功加载状态下直接点「重试」 — 那时候根本没有重试按钮(form 在显示,不是错误分支)。
 
 **与用户口径对齐的 4 处 UX 变化(Spec §5.2.E):**
 1. ✓ 个人信息卡右上角不再有「有未保存修改 / 已同步」Badge
@@ -1773,8 +1810,10 @@ git commit -m "refactor(settings): reuse shared ProfileFormSection / PasswordFor
 - [ ] 「安全」Tab 新密码长度 5 → 点提交 → toast「新密码至少 6 个字符」
 - [ ] 「安全」Tab 新密码与确认不一致 → 点提交 → toast「两次输入的密码不一致」
 - [ ] 「个人信息」Tab email 填一个已被其他用户占用的值 → 点保存 → toast 显示 409 错误信息
-- [ ] **profile 拉取失败态(精确路径):** 前置 — chat_first 用户已登录且 `/chat` 已 hydrated。打开 DevTools → Network tab → "Block request URL" 拦 `/auth/me` → 用户菜单点「账户设置」→ Dialog 内显示「无法加载个人信息」+ 错误信息 + 「重试」按钮(**不是永久 spinner**)
-- [ ] 取消 block → 点「重试」→ 数据加载成功,Tabs 出现
+- [ ] **profile 拉取失败态(精确路径,v2.2 修订):** 前置 — chat_first 用户已登录且 `/chat` 已 hydrated(避免 AuthProvider cold-start)。
+  - 步骤 1:打开 DevTools → Network tab → 右键最近的 `/auth/me` 请求 → "Block request URL"
+  - 步骤 2:用户菜单点「账户设置」→ Dialog 打开 → 内部 `useEffect` 触发 `getMe()` 失败 → `setLoadError` → 看到「无法加载个人信息」+ 错误信息 + 「重试」按钮(**不是永久 spinner**)
+  - 步骤 3:取消 block → 点 Dialog 内「重试」按钮(此时按钮存在因为还在 error 态)→ `loadProfile` 成功 → Tabs 出现
 
 - [ ] **Step 8.4: chat_first 路由守卫不被对话框打破**
 
@@ -1853,15 +1892,15 @@ gh pr create --title "feat(account): self-service password change for chat_first
 - Project has Playwright (`npm run test:e2e`). Skipped for this PR (scope is small, manual QA covers the paths). A follow-up smoke test for `/settings` regression is welcome but not in scope.
 
 ## Spec / Plan
-- Spec: tasks/chat-first-account-menu-password-change-2026-05-24.md (v2)
-- Plan: tasks/chat-first-account-menu-password-change-plan-2026-05-24.md (v2)
+- Spec: tasks/chat-first-account-menu-password-change-2026-05-24.md (v2.2)
+- Plan: tasks/chat-first-account-menu-password-change-plan-2026-05-24.md (v2.2)
 EOF
 )"
 ```
 
 ---
 
-## Self-Review (v2)
+## Self-Review (v2.2)
 
 ### 1. Spec coverage(对应 v2 Spec 与 v2 Plan 任务编号)
 | Spec 节 | 对应 Task | OK |
@@ -1922,8 +1961,17 @@ EOF
 | v2 P2-4 失败态 QA 前置不精确 | QA 写明「已 hydrated + DevTools Block /auth/me」,避免触发 AuthGuard cold-start 重定向 | Plan Task 7 Step 7.6 + Task 8 Step 8.3 |
 | 措辞 | 「sign off / 用户已批准」→ 「与用户口径对齐(brainstorming AskUserQuestion)」 | Spec §5.2.E §10 + Plan Task 7 Step 7.6 + PR body |
 
+**v3 review(P1-1 + P2-1 ~ P2-3):**
+
+| review 编号 | 解决方式 | 落地位置 |
+|---|---|---|
+| **v3 P1-1 refreshMe best-effort 与「立即同步」硬验收冲突** | AuthContext 加同步方法 `updateUserProfile(patch)`;ProfileFormSection.handleSubmit 第 2 步本地 patch(瞬时,不依赖网络),第 4 步 `void refreshMe()` 后台校准 best-effort。验收的「立即同步」改为由 `updateUserProfile` 保证,与 `refreshMe` 解耦 | Spec §5.2.F + §5.1.B 行为顺序 + Plan Task 2 Step 2.1/2.2 + Plan Task 4 handleSubmit |
+| v3 P2-1 Spec 风险表残留「用户已显式批准」 | §7 改为「与用户在 brainstorming AskUserQuestion 中口径对齐」 | Spec §7 风险表 |
+| v3 P2-2 settings 失败态 QA 顺序不严谨 | 改成「Block URL → navigate away + return → 错误分支出现 → 此时才有重试按钮 → unblock → 点重试」 | Plan Step 7.6 + Step 8.3 |
+| v3 P2-3 v2/v2.1 标注混用 | 全文档统一为 v2.2(Plan 标题 + PR body + Execution Handoff + Spec 修订摘要) | 全文 |
+
 ---
 
 ## Execution Handoff
 
-Plan v2 已完成,保存到 `tasks/chat-first-account-menu-password-change-plan-2026-05-24.md`。
+Plan v2.2 已完成,保存到 `tasks/chat-first-account-menu-password-change-plan-2026-05-24.md`。
