@@ -64,3 +64,18 @@ execution_protocol: tool_runtime_v1
 9. 校验通过后 `python3 /skill/scripts/assemble_comprehensive_report.py`
 
 约束：对账确定性字段只来自 `/work/reconciliation.json`，模型不得改写；非 insufficient_info 申诉点必须 ≥1 患者原文证据，excerpt 绑定其 evidence_id。
+
+## 文本源回落（无 ENC-*.sqlite，仅已解析病历文本 .txt/.md + 通知）
+
+当没有 sqlite、只有上游已解析的病历文本时（mode=appeal_text，能力降级）：
+
+1. `python3 /skill/scripts/resolve_context.py`（mode=appeal_text，source=text）
+2. `python3 /skill/scripts/text_source.py`
+3. `python3 /skill/scripts/notice_points.py`（match_status=text_only）
+4. `python3 /skill/scripts/reconcile.py`（文本源 → 空，无编码级对账）
+5. `python3 /skill/scripts/collect_evidence.py`（关键词在文本里取证）
+6. 模型形成 `/output/audit_result.json`（仅 appeal_items；无 findings/reconciliation）
+7. `python3 /skill/scripts/validate_result.py`
+8. `python3 /skill/scripts/assemble_comprehensive_report.py`（报告头标注"未做编码级核验"）
+
+约束：文本源下无确定性自查与编码级对账；申诉证据来自病历文本关键词检索；原始 PDF 需上游先解析为文本。
