@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+import sqlite3
+from pathlib import Path
+
+ENC_ID = "ENC-IP-FIXTURE0001"
+
+
+def build_enc(path: Path) -> None:
+    Path(path).unlink(missing_ok=True)
+    c = sqlite3.connect(path)
+    c.executescript(
+        """
+        CREATE TABLE patient(patient_id TEXT, gender TEXT, age INTEGER);
+        CREATE TABLE encounter(encounter_id TEXT, patient_id TEXT, encounter_type TEXT);
+        CREATE TABLE fee_item(fee_item_id TEXT, encounter_id TEXT, mi_code TEXT, item_name TEXT,
+            unit_price REAL, quantity REAL, amount REAL, occurrence_time TEXT, refund_flag INTEGER);
+        CREATE TABLE evidence_chunk(chunk_id TEXT, evidence_id TEXT, encounter_id TEXT,
+            chunk_type TEXT, chunk_title TEXT, chunk_text TEXT, source_table TEXT);
+        """
+    )
+    c.execute("INSERT INTO patient VALUES('PAT-FX','男',40)")
+    c.execute("INSERT INTO encounter VALUES(?, 'PAT-FX','IP')", (ENC_ID,))
+    rows = [
+        ("F1", ENC_ID, "P-OK", "彩超心脏", 240.0, 1, 240.0, "2026-03-28 10:00:00", 0),
+        ("F2", ENC_ID, "P-OVER", "超限检查项目", 300.0, 1, 300.0, "2026-03-28 11:00:00", 0),
+        ("F3", ENC_ID, "G-FEM", "产前常规检查", 50.0, 1, 50.0, "2026-03-28 12:00:00", 0),
+        ("F4a", ENC_ID, "R-DUP", "重复收费项目", 5.0, 1, 5.0, "2026-03-29 08:00:00", 0),
+        ("F4b", ENC_ID, "R-DUP", "重复收费项目", 5.0, 1, 5.0, "2026-03-29 09:00:00", 0),
+        ("F4c", ENC_ID, "R-DUP", "重复收费项目", 5.0, 1, 5.0, "2026-03-29 10:00:00", 0),
+        ("F5", ENC_ID, "C-CLIN", "C-反应蛋白测定", 9.0, 1, 9.0, "2026-03-28 13:00:00", 0),
+        ("F6", ENC_ID, "P-MULTI", "多阈值项目", 6.0, 1, 6.0, "2026-03-28 14:00:00", 0),  # 兄弟规则案例
+        ("F7", ENC_ID, "A-CHILD", "儿童专用项目", 20.0, 1, 20.0, "2026-03-28 15:00:00", 0),  # 年龄降级案例
+    ]
+    c.executemany("INSERT INTO fee_item VALUES(?,?,?,?,?,?,?,?,?)", rows)
+    chunks = [
+        ("CHK1", "EV-FEE-FX-POVER", ENC_ID, "fee_item", "超限检查项目", "费用；超限检查项目；检查费；300", "fee_item"),
+        ("CHK2", "EV-NOTE-FX-CRP", ENC_ID, "note_section", "现病史",
+         "患者入院，行C-反应蛋白测定，无感染或炎症性疾病普查指征。", "note_section"),
+        ("CHK3", "EV-FEE-FX-RDUP", ENC_ID, "fee_item", "重复收费项目", "费用；重复收费项目；治疗费；5", "fee_item"),
+        ("CHK4", "EV-NOTE-FX-SEX", ENC_ID, "note_section", "体格检查", "男性患者，产前常规检查与病情不符。", "note_section"),
+        ("CHK5", "EV-FEE-FX-MULTI", ENC_ID, "fee_item", "多阈值项目", "费用；多阈值项目；检查费；6", "fee_item"),
+    ]
+    c.executemany("INSERT INTO evidence_chunk VALUES(?,?,?,?,?,?,?)", chunks)
+    c.commit(); c.close()
+
+
+def build_rules(path: Path) -> None:
+    Path(path).unlink(missing_ok=True)
+    c = sqlite3.connect(path)
+    c.executescript(
+        """
+        CREATE TABLE medical_item(item_code TEXT, item_name TEXT, surcharge_type INTEGER,
+            level3_price REAL, level2_price REAL, level1_price REAL, pricing_unit TEXT,
+            region_code TEXT, status INTEGER);
+        CREATE TABLE medical_item_rule(id TEXT, medical_item_code TEXT, medical_item_name TEXT,
+            rule_name TEXT, violation_type TEXT, rule_content TEXT, basis TEXT,
+            violation_message TEXT, region_code TEXT, ref_rule_id TEXT, status INTEGER);
+        """
+    )
+    items = [
+        ("P-OK", "彩超心脏", 0, 240.0, 210.0, 190.0, "次", "371500", 1),
+        ("P-OK", "彩超心脏(重复码变体)", 0, 999.0, 999.0, 999.0, "次", "371500", 1),  # 非唯一
+        ("P-OVER", "超限检查项目", 0, 240.0, 210.0, 190.0, "次", "371500", 1),
+        ("G-FEM", "产前常规检查", 0, 50.0, 45.0, 40.0, "次", "371500", 1),
+        ("R-DUP", "重复收费项目", 0, 5.0, 5.0, 5.0, "次", "371500", 1),
+        ("C-CLIN", "C-反应蛋白测定", 0, 9.0, 9.0, 9.0, "项", "371500", 1),
+        ("P-MULTI", "多阈值项目", 0, 4.0, 4.0, 4.0, "项", "371500", 1),
+        ("A-CHILD", "儿童专用项目", 0, 20.0, 20.0, 20.0, "次", "371500", 1),
+    ]
+    c.executemany("INSERT INTO medical_item VALUES(?,?,?,?,?,?,?,?,?)", items)
+    rules = [
+        ("R-POK", "P-OK", "彩超心脏", "限价", "医疗服务项目限定单价收费", "聊城市限价：240元/次", "依据A", "超限", "371500", "", 1),
+        ("R-POVER", "P-OVER", "超限检查项目", "限价", "医疗服务项目限定单价收费", "聊城市限价：240元/次", "依据A", "超限", "371500", "", 1),
+        ("R-GFEM", "G-FEM", "产前常规检查", "限性别", "医疗服务项目限性别使用", "限女性使用", "依据B", "性别不符", "371500", "MI-0-GENDER-F", 1),
+        ("R-RDUP", "R-DUP", "重复收费项目", "重复", "一天内重复收费", "同日不可重复收费", "依据C", "重复", "000000", "MI-0-000000-REPEAT-6H", 1),
+        ("R-CLIN", "C-CLIN", "C-反应蛋白测定", "过度检查", "过度检查", "无指征普查", "依据D", "过度检查", "371500", "", 1),
+        # 兄弟规则：同项目同违规类型、阈值不同（4 vs 8.4），用于验证 validate 必须按精确 rule_id 复算
+        ("R-PM-A", "P-MULTI", "多阈值项目", "限价A", "医疗服务项目限定单价收费", "聊城市限价：4元", "依据E", "超限", "371500", "", 1),
+        ("R-PM-B", "P-MULTI", "多阈值项目", "限价B", "医疗服务项目限定单价收费", "聊城市限价：8.4元", "依据E", "超限", "371500", "", 1),
+        ("R-CHILD", "A-CHILD", "儿童专用项目", "限儿童", "医疗服务项目限儿童使用", "仅适用于7周岁以下儿童", "依据F", "非儿童使用儿童项目", "371500", "", 1),
+    ]
+    c.executemany("INSERT INTO medical_item_rule VALUES(?,?,?,?,?,?,?,?,?,?,?)", rules)
+    c.commit(); c.close()
