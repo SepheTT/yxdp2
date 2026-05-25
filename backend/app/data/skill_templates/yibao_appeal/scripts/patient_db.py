@@ -57,6 +57,35 @@ def over_limit_lines(conn: sqlite3.Connection, mi_code: str, limit: float) -> li
     return [dict(r) for r in rows]
 
 
+def count_lines(conn: sqlite3.Connection, mi_code: str, day: str | None = None) -> int:
+    """该 mi_code 计费行数（去退费）；day 给定则按当日，否则整次就诊总计。"""
+    if day:
+        row = conn.execute(
+            "SELECT COUNT(*) AS c FROM fee_item WHERE mi_code = ? "
+            "AND substr(occurrence_time,1,10) = ? AND COALESCE(refund_flag,0)=0",
+            (mi_code, day),
+        ).fetchone()
+    else:
+        row = conn.execute(
+            "SELECT COUNT(*) AS c FROM fee_item WHERE mi_code = ? AND COALESCE(refund_flag,0)=0",
+            (mi_code,),
+        ).fetchone()
+    return int(row["c"]) if row else 0
+
+
+def fee_item_ids(conn: sqlite3.Connection, mi_code: str, day: str | None = None) -> list[str]:
+    """该 mi_code 的实际收费行 ID（fee_item.fee_item_id，去退费）；day 给定则限当日。"""
+    if day:
+        rows = conn.execute(
+            "SELECT fee_item_id FROM fee_item WHERE mi_code=? AND substr(occurrence_time,1,10)=? "
+            "AND COALESCE(refund_flag,0)=0 ORDER BY fee_item_id", (mi_code, day)).fetchall()
+    else:
+        rows = conn.execute(
+            "SELECT fee_item_id FROM fee_item WHERE mi_code=? AND COALESCE(refund_flag,0)=0 "
+            "ORDER BY fee_item_id", (mi_code,)).fetchall()
+    return [r["fee_item_id"] for r in rows]
+
+
 def evidence_for_item(conn: sqlite3.Connection, mi_code: str, keywords: list[str], limit: int = 20) -> list[dict]:
     name_row = conn.execute("SELECT item_name FROM fee_item WHERE mi_code = ? LIMIT 1", (mi_code,)).fetchone()
     terms = list(dict.fromkeys([t for t in keywords if t] + ([name_row["item_name"]] if name_row else [])))

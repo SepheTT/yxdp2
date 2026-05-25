@@ -139,10 +139,12 @@ def source_texts_from_manifest() -> list[tuple[str, str]]:
     return result
 
 
-RULE_DB_PATH = Path(os.environ.get(
-    "APPEAL_RULE_DB",
-    str(Path(__file__).resolve().parent.parent / "references" / "rule_export.db"),
-))
+def _default_rule_db() -> Path:
+    for c in (Path("/input/rule_export.db"), Path(__file__).resolve().parent.parent / "references" / "rule_export.db"):
+        if c.exists():
+            return c
+    return Path("/input/rule_export.db")
+RULE_DB_PATH = Path(os.environ.get("APPEAL_RULE_DB", str(_default_rule_db())))
 DEFAULT_REGION = os.environ.get("APPEAL_REGION", "371500")
 NATIONAL_REGION = "000000"
 

@@ -86,3 +86,15 @@ def build_rules(path: Path) -> None:
     ]
     c.executemany("INSERT INTO medical_item_rule VALUES(?,?,?,?,?,?,?,?,?,?,?)", rules)
     c.commit(); c.close()
+
+
+NOTICE_TEXT = """医保违规认定通知
+1. 重复收费项目（项目编码：R-DUP）于2026-03-29当日收费10次，超合理频次，不予支付。
+2. CT平扫检查无适应症，属过度检查，应予扣款。
+3. 彩超心脏（编码P-OK）单价超标准收费。"""
+
+
+def write_notice(work_dir, text: str = NOTICE_TEXT) -> None:
+    from pathlib import Path
+    p = Path(work_dir) / "notice_from_user.txt"
+    p.write_text(text, encoding="utf-8")
