@@ -41,6 +41,27 @@ class TestTextValidateAssemble(SkillTestCase):
         rep = (self.output / "医保综合审核报告.md").read_text()
         self.assertIn("未做编码级核验", rep)
 
+    def test_text_notice_present_zero_points_blocked(self):
+        """text mode + notice_present=True + 0 parsed points → notice_unparsed error (fail-closed)."""
+        # Overwrite the notice with a non-actionable line that has no violation keywords,
+        # so notice_points.parse_points returns [].
+        fixtures.write_notice(self.work, text="请人工查看附件。")
+        import notice_points as np_mod
+        np_mod.main()
+        np_data = json.loads((self.work / "notice_points.json").read_text())
+        # Assert 0 points parsed — this is the precondition the test exercises.
+        self.assertEqual(len(np_data.get("points", [])), 0,
+                         "precondition: notice must parse to 0 points for this test to be meaningful")
+        # Submit a syntactically valid but empty appeal result.
+        (self.output / "audit_result.json").write_text(json.dumps(
+            {"mode": "appeal_text", "findings": [], "appeal_items": []}, ensure_ascii=False))
+        import validate_result
+        ret = validate_result.main()
+        val = json.loads((self.work / "validation.json").read_text())
+        self.assertEqual(ret, 1)
+        codes = [e["code"] for e in val["errors"]]
+        self.assertIn("notice_unparsed", codes)
+
     def test_text_low_confidence_point_strong_support_blocked(self):
         """text 模式下，parse_status==low_confidence 的争议点不得有 strong_support/partial_support（与 comprehensive 行为一致）。"""
         # 从 text_index 取一个真实 TXT- chunk 用于构造合法 evidence

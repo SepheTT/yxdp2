@@ -123,6 +123,12 @@ def main() -> int:
             errors.append({"code": "unauthorized_section_in_text_mode"})
         # 仅做：appeal_items 证据绑定 + support_status 校验（含 low_confidence gate + 争议点存在/覆盖，与 comprehensive 一致）
         points = load_json(WORK_DIR / "notice_points.json", {}).get("points", [])
+        # Defensive: text source must be appeal_text mode; any other mode is a misconfiguration.
+        if ctx_mode != "appeal_text":
+            errors.append({"code": "text_source_requires_appeal_text", "ctx_mode": ctx_mode})
+        # Fail-closed: if notice is present but 0 points parsed, the notice is unparseable → block.
+        if ctx_mode == "appeal_text" and ctx.get("notice_present") and not points:
+            errors.append({"code": "notice_unparsed"})
         low_conf_pids = {p.get("point_id") for p in points if p.get("parse_status") == "low_confidence"}
         notice_pids = {p.get("point_id") for p in points} if points else None
         _validate_appeal_items(payload, ev_text, errors, low_conf_pids, notice_pids)
