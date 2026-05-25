@@ -1,17 +1,44 @@
 #!/usr/bin/env python3
 from __future__ import annotations
+import sqlite3
 import patient_db
-from appeal_utils import DEFAULT_REGION, WORK_DIR, display_path, ensure_dirs, find_enc_sqlite, open_ro, write_json
+from appeal_utils import (DEFAULT_REGION, WORK_DIR, NOTICE_NAME_RE, display_path, ensure_dirs,
+                          find_enc_sqlite, list_input_files, open_ro, write_json)
+
+
+def _notice_present() -> bool:
+    if (WORK_DIR / "notice_from_user.txt").exists():
+        return True
+    for p in list_input_files():
+        if p.suffix.lower() in {".txt", ".md"} and NOTICE_NAME_RE.search(p.name):
+            return True
+    return False
+
+
+def _validate_enc(enc) -> tuple[object, str | None]:
+    """返回 (conn, error_code)。不可读/损坏/缺表 → (None, code)。"""
+    try:
+        conn = open_ro(enc)
+        names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    except sqlite3.DatabaseError:
+        return None, "enc_db_unreadable"
+    if not {"encounter", "fee_item"} <= names:
+        return None, "enc_db_schema_unexpected"
+    return conn, None
 
 
 def main() -> int:
     ensure_dirs()
     enc = find_enc_sqlite()
     if enc is None:
-        write_json(WORK_DIR / "audit_context.json", {"source_kind": "none", "error": "no_enc_sqlite"})
+        write_json(WORK_DIR / "audit_context.json", {"source_kind": "none", "error_code": "no_enc_sqlite"})
         return 2
-    conn = open_ro(enc)
+    conn, err = _validate_enc(enc)
+    if err:
+        write_json(WORK_DIR / "audit_context.json", {"source_kind": "invalid", "error_code": err, "enc_db_path": display_path(enc)})
+        return 2
     encounter = patient_db.get_encounter(conn)
+    notice = _notice_present()
     ctx = {
         "source_kind": "structured",
         "capabilities": {"rule_match": True, "deterministic_eval": True},
@@ -20,10 +47,11 @@ def main() -> int:
         "encounter_type": encounter.get("encounter_type"),
         "demographics": patient_db.get_demographics(conn),
         "region": DEFAULT_REGION,
-        "mode": "self_audit",
+        "notice_present": notice,
+        "mode": "comprehensive" if notice else "self_audit",
     }
     write_json(WORK_DIR / "audit_context.json", ctx)
-    print(f"wrote {WORK_DIR / 'audit_context.json'} source=structured mode=self_audit")
+    print(f"wrote {WORK_DIR / 'audit_context.json'} source=structured mode={ctx['mode']}")
     return 0
 
 
