@@ -100,8 +100,10 @@ def main() -> int:
         ev_text = {c["evidence_id"]: c["text"]
                    for c in load_json(WORK_DIR / "text_index.json", {}).get("chunks", [])}
         # 跳过：self-audit 数值复算（无 confirmed 自查）、对账 db 回查（reconciliation 为空）
-        # 仅做：appeal_items 证据绑定 + support_status 校验
-        _validate_appeal_items(payload, ev_text, errors)
+        # 仅做：appeal_items 证据绑定 + support_status 校验（含 low_confidence gate，与 comprehensive 一致）
+        points = load_json(WORK_DIR / "notice_points.json", {}).get("points", [])
+        low_conf_pids = {p.get("point_id") for p in points if p.get("parse_status") == "low_confidence"}
+        _validate_appeal_items(payload, ev_text, errors, low_conf_pids)
         result = {"valid": not errors, "errors": errors, "mode": payload.get("mode")}
         write_json(WORK_DIR / "validation.json", result)
         print(f"wrote {WORK_DIR / 'validation.json'} valid={result['valid']}")

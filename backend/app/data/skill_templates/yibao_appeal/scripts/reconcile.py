@@ -4,8 +4,6 @@ import patient_db
 import rule_db
 from appeal_utils import RULE_DB_PATH, WORK_DIR, load_json, open_ro, runtime_path_to_local, write_json
 
-PRICE_TYPES = {"医疗服务项目限定单价收费", "超标准收费"}
-
 
 def _evidence_for(enc, mi_code):
     if not mi_code:

@@ -37,3 +37,31 @@ class TestTextValidateAssemble(SkillTestCase):
         self.assertEqual(assemble_comprehensive_report.main(), 0)
         rep = (self.output / "医保综合审核报告.md").read_text()
         self.assertIn("未做编码级核验", rep)
+
+    def test_text_low_confidence_point_strong_support_blocked(self):
+        """text 模式下，parse_status==low_confidence 的争议点不得有 strong_support/partial_support（与 comprehensive 行为一致）。"""
+        # 从 text_index 取一个真实 TXT- chunk 用于构造合法 evidence
+        idx = json.loads((self.work / "text_index.json").read_text())["chunks"]
+        ev = idx[0]
+        # 覆盖 notice_points.json：P1 是 low_confidence 解析点
+        (self.work / "notice_points.json").write_text(json.dumps({
+            "points": [{"point_id": "P1", "parse_status": "low_confidence",
+                        "alleged_item": "重复收费项目", "alleged_code": None,
+                        "alleged_violation_type": None, "alleged_count": None,
+                        "alleged_date": None, "match_status": "not_found",
+                        "matched_mi_code": None, "rule_match_status": "no_rule"}]
+        }, ensure_ascii=False))
+        # 提交 appeal_text 结果：P1 用 strong_support + 真实 text_index 证据
+        (self.output / "audit_result.json").write_text(json.dumps({
+            "mode": "appeal_text",
+            "findings": [],
+            "appeal_items": [{"point_id": "P1", "support_status": "strong_support",
+                              "evidence": [{"evidence_id": ev["evidence_id"],
+                                            "excerpt": ev["text"][:20]}]}]
+        }, ensure_ascii=False))
+        import validate_result
+        ret = validate_result.main()
+        val = json.loads((self.work / "validation.json").read_text())
+        self.assertEqual(ret, 1)
+        codes = [e["code"] for e in val["errors"]]
+        self.assertIn("appeal_on_low_confidence_point", codes)
