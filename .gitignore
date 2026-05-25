@@ -102,3 +102,5 @@ data-export/
 # PHI / large binaries under docs/yibao (real patient data, not for VCS)
 docs/yibao/*.sqlite
 docs/yibao/*.db
+docs/yibao/*.sqlite-*
+docs/yibao/*.db-*

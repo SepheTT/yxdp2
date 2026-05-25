@@ -23,7 +23,8 @@ def _validate_enc(enc) -> tuple[object, str | None]:
         names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     except sqlite3.DatabaseError:
         return None, "enc_db_unreadable"
-    if not {"encounter", "fee_item"} <= names:
+    # 下游会读 patient（get_demographics）与 evidence_chunk（证据绑定），缺表则提前 clean error
+    if not {"encounter", "fee_item", "patient", "evidence_chunk"} <= names:
         return None, "enc_db_schema_unexpected"
     return conn, None
 

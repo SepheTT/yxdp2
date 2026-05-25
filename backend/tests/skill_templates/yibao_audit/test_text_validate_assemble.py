@@ -21,9 +21,12 @@ class TestTextValidateAssemble(SkillTestCase):
     def test_validate_text_appeal_binds_text_evidence(self):
         idx = json.loads((self.work / "text_index.json").read_text())["chunks"]
         ev = idx[0]
+        # 通知 fixture 产出 P1/P2/P3，覆盖度门禁在 text 模式同样生效；P2/P3 用 insufficient_info 覆盖
         (self.output / "audit_result.json").write_text(json.dumps({"mode": "appeal_text", "findings": [],
             "appeal_items": [{"point_id": "P1", "support_status": "partial_support",
-                              "evidence": [{"evidence_id": ev["evidence_id"], "excerpt": ev["text"][:20]}]}]}, ensure_ascii=False))
+                              "evidence": [{"evidence_id": ev["evidence_id"], "excerpt": ev["text"][:20]}]},
+                             {"point_id": "P2", "support_status": "insufficient_info", "evidence": []},
+                             {"point_id": "P3", "support_status": "insufficient_info", "evidence": []}]}, ensure_ascii=False))
         import reconcile, validate_result
         reconcile.main()
         self.assertEqual(validate_result.main(), 0)

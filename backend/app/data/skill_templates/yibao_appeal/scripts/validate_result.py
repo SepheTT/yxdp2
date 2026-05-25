@@ -58,23 +58,30 @@ def _recompute(enc, conn_rule, region, f, rule_row, gender):
     return False, "not_recomputable"
 
 
-def _validate_appeal_items(payload, ev_text, errors, low_conf_pids=None):
+def _validate_appeal_items(payload, ev_text, errors, low_conf_pids=None, notice_pids=None):
     """校验 appeal_items（申诉点）：support_status 合法性、evidence 绑定、low_confidence gate。
     ev_text 可以是 evidence_chunk 文本表（结构化），也可以是 text_index 文本表（文本源）。
+    notice_pids 非空时还校验：申诉点 point_id 必须属于通知争议点；且每个通知点须被 ≥1 申诉覆盖。
     """
     if low_conf_pids is None:
         low_conf_pids = set()
     APPEAL_NO_EVIDENCE_OK = {"insufficient_info"}
+    covered: set = set()
     for idx, a in enumerate(payload.get("appeal_items") or []):
         aid = str(a.get("point_id") or f"appeal_{idx}")
+        pid = a.get("point_id")
         support = str(a.get("support_status") or "")
         evidence = a.get("evidence") if isinstance(a.get("evidence"), list) else []
         if support not in {"strong_support", "partial_support", "insufficient_info", "risk_for_appeal"}:
             errors.append({"code": "appeal_support_status_invalid", "point_id": aid, "value": support})
         if support not in APPEAL_NO_EVIDENCE_OK and not evidence:
             errors.append({"code": "appeal_evidence_required", "point_id": aid})
-        if a.get("point_id") in low_conf_pids and support in {"strong_support", "partial_support"}:
+        if pid in low_conf_pids and support in {"strong_support", "partial_support"}:
             errors.append({"code": "appeal_on_low_confidence_point", "point_id": aid, "support_status": support})
+        # 申诉点必须是通知里真实存在的争议点（避免凭空捏造 point_id）
+        if notice_pids is not None and pid not in notice_pids:
+            errors.append({"code": "appeal_point_unknown", "point_id": aid})
+        covered.add(pid)
         for j, ev in enumerate(evidence):
             eid = str((ev or {}).get("evidence_id") or "")
             ex = compact_space(str((ev or {}).get("excerpt") or ""))
@@ -82,6 +89,11 @@ def _validate_appeal_items(payload, ev_text, errors, low_conf_pids=None):
                 errors.append({"code": "evidence_id_not_found", "point_id": aid, "index": j, "evidence_id": eid})
             elif not ex or ex not in compact_space(ev_text[eid]):
                 errors.append({"code": "excerpt_not_in_bound_evidence", "point_id": aid, "index": j})
+    # 覆盖度：每个通知争议点都必须被至少一条申诉覆盖（insufficient_info 可，缺失不可）
+    if notice_pids:
+        for pid in notice_pids:
+            if pid not in covered:
+                errors.append({"code": "appeal_point_uncovered", "point_id": pid})
 
 
 def main() -> int:
@@ -91,20 +103,30 @@ def main() -> int:
     if not isinstance(payload, dict):
         write_json(WORK_DIR / "validation.json", {"valid": False, "errors": [{"code": "result_not_json"}]})
         return 1
+    # source_kind / mode 以 ctx 为权威（payload.mode 由模型控制，不可信）
     source_kind = ctx.get("source_kind")
+    ctx_mode = ctx.get("mode")
     errors: list[dict] = []
+
+    # payload 若自带 mode 且与权威 ctx_mode 不一致 → 直接报错（防模型篡改 mode 绕过门禁）
+    payload_mode = payload.get("mode")
+    if payload_mode is not None and payload_mode != ctx_mode:
+        errors.append({"code": "mode_mismatch", "payload_mode": payload_mode, "ctx_mode": ctx_mode})
 
     if source_kind == "text":
         # ---- 文本源（appeal_text）：不开 enc/rule db ----
         # ev_text 取自 text_index（合成 TXT-*），findings 允许为空（mode=appeal_text），reconciliation 恒空
         ev_text = {c["evidence_id"]: c["text"]
                    for c in load_json(WORK_DIR / "text_index.json", {}).get("chunks", [])}
-        # 跳过：self-audit 数值复算（无 confirmed 自查）、对账 db 回查（reconciliation 为空）
-        # 仅做：appeal_items 证据绑定 + support_status 校验（含 low_confidence gate，与 comprehensive 一致）
+        # 文本源无结构化自查、无编码级对账：模型若塞入 findings/reconciliation 即越权（会被报告渲染），拒绝
+        if (payload.get("findings") or []) or (payload.get("reconciliation") or []):
+            errors.append({"code": "unauthorized_section_in_text_mode"})
+        # 仅做：appeal_items 证据绑定 + support_status 校验（含 low_confidence gate + 争议点存在/覆盖，与 comprehensive 一致）
         points = load_json(WORK_DIR / "notice_points.json", {}).get("points", [])
         low_conf_pids = {p.get("point_id") for p in points if p.get("parse_status") == "low_confidence"}
-        _validate_appeal_items(payload, ev_text, errors, low_conf_pids)
-        result = {"valid": not errors, "errors": errors, "mode": payload.get("mode")}
+        notice_pids = {p.get("point_id") for p in points} if points else None
+        _validate_appeal_items(payload, ev_text, errors, low_conf_pids, notice_pids)
+        result = {"valid": not errors, "errors": errors, "mode": ctx_mode}
         write_json(WORK_DIR / "validation.json", result)
         print(f"wrote {WORK_DIR / 'validation.json'} valid={result['valid']}")
         return 0 if result["valid"] else 1
@@ -117,7 +139,7 @@ def main() -> int:
     ev_text = _evidence_text_map(enc)
 
     findings = payload.get("findings") if isinstance(payload.get("findings"), list) else []
-    if not findings and str(payload.get("mode")) != "appeal_text":
+    if not findings and ctx_mode != "appeal_text":
         errors.append({"code": "findings_missing"})
     for idx, f in enumerate(findings):
         fid = str(f.get("item_id") or f"index_{idx}")
@@ -158,11 +180,12 @@ def main() -> int:
     # comprehensive 模式下，通知解析必须产出可用争议点；否则 block（不静默出报告）。
     points = load_json(WORK_DIR / "notice_points.json", {}).get("points", [])
     low_conf_pids = {p.get("point_id") for p in points if p.get("parse_status") == "low_confidence"}
-    if str(payload.get("mode")) == "comprehensive" and not points:
+    if ctx_mode == "comprehensive" and not points:
         errors.append({"code": "notice_unparsed"})  # 0 个争议点 → block，必须人工
 
     # ---- Phase 2: 申诉 + 对账校验 ----
-    _validate_appeal_items(payload, ev_text, errors, low_conf_pids)
+    notice_pids = {p.get("point_id") for p in points} if points else None
+    _validate_appeal_items(payload, ev_text, errors, low_conf_pids, notice_pids)
 
     recon_index = {(c.get("point_id"), c.get("check_id")): c
                    for c in load_json(WORK_DIR / "reconciliation.json", {}).get("checks", [])}

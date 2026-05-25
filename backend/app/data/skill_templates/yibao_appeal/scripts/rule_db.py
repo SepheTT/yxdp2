@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 import sqlite3
-from appeal_utils import NATIONAL_REGION, parse_price_limit, to_float
+from appeal_utils import NATIONAL_REGION, parse_price_limit
 
 
 def applicable_rules(conn: sqlite3.Connection, mi_code: str, region: str) -> list[dict]:
@@ -44,9 +44,5 @@ def surcharge_types(conn: sqlite3.Connection, mi_code: str) -> set[int]:
 
 
 def price_limit_for(rule: dict, conn: sqlite3.Connection, mi_code: str, region: str | None = None) -> float | None:
-    """优先 rule_content 限价，回落确定性 item_meta.level3_price。"""
-    limit = parse_price_limit(rule.get("rule_content"))
-    if limit is not None:
-        return limit
-    meta = item_meta(conn, mi_code, region)
-    return to_float(meta.get("level3_price")) if meta else None
+    """仅采纳显式"限价N元"（fail-closed，与 evaluate/validate 同口径）；无显式限价返回 None，不回落 level3_price。"""
+    return parse_price_limit(rule.get("rule_content"))

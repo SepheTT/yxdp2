@@ -18,17 +18,21 @@ def main() -> int:
     recon = {(c.get("point_id"), c.get("check_id")): c
              for c in load_json(WORK_DIR / "reconciliation.json", {}).get("checks", [])}
 
-    mode = esc(data.get("mode") or ctx.get("mode"))
+    # mode/source_kind 以 ctx 为权威（data.mode 由模型控制，不可信）
+    is_text = ctx.get("source_kind") == "text"
+    mode = esc(ctx.get("mode"))
     source_kind = esc(ctx.get("source_kind"))
     lines = ["# 医保综合审核报告", "", "> 结构与证据校验：通过", "",
              "## 一、就诊与数据源概要", "",
-             f"- 运行模式（mode）：{mode} ｜ 数据源类型（source_kind）：{source_kind}", "",
-             "## 二、自查结果", "",
-             "| 项目 | 违规类型 | 结论 | 说明 |", "| --- | --- | --- | --- |"]
-    if ctx.get("source_kind") == "text":
+             f"- 运行模式（mode）：{mode} ｜ 数据源类型（source_kind）：{source_kind}", ""]
+    if is_text:
         lines.insert(3, "> ⚠️ 基于文本源（已解析病历文本），**未做编码级核验**：无结构化自查与对账，申诉证据来自关键词检索。")
-    for f in data.get("findings") or []:
-        lines.append("| " + " | ".join(esc(f.get(k)) for k in ("item_name", "violation_type", "support_status", "reasoning")) + " |")
+    else:
+        # 自查仅在结构化源渲染；文本源无结构化自查，防御性跳过模型可能塞入的 findings
+        lines += ["## 二、自查结果", "",
+                  "| 项目 | 违规类型 | 结论 | 说明 |", "| --- | --- | --- | --- |"]
+        for f in data.get("findings") or []:
+            lines.append("| " + " | ".join(esc(f.get(k)) for k in ("item_name", "violation_type", "support_status", "reasoning")) + " |")
 
     lines += ["", "## 三、违规通知逐条申诉", ""]
     for a in data.get("appeal_items") or []:
@@ -44,23 +48,30 @@ def main() -> int:
             lines.append(f"- 政策依据：{esc(pb.get('rule_id'))} ｜ {esc(pb.get('basis'))}")
         lines.append("")
 
-    lines += ["## 四、对账差异（通知 vs 病历事实）", "",
-              "| 通知点 | 类型 | 通知主张 | 病历事实 | 证据/证明 | 说明 |", "| --- | --- | --- | --- | --- | --- |"]
-    for r in data.get("reconciliation") or []:
-        auth = recon.get((r.get("point_id"), r.get("check_id")), {})
-        claimed = auth.get("claimed_count", auth.get("claimed_mi_code", ""))
-        actual = auth.get("actual_count", auth.get("actual_mi_code", ""))
-        # 证据/证明：实物证据 ID（前 2）/ DB 重算证明 / 缺失证明，三者取其一展示
-        eids = auth.get("source_evidence_ids") or []
-        if eids:
-            proof = "、".join(eids[:2])
-        elif auth.get("db_proof"):
-            proof = esc(auth.get("db_proof"))
-        elif auth.get("absence_checked"):
-            proof = "缺项证明：DB 0 行"
-        else:
-            proof = ""
-        lines.append(f"| {esc(r.get('point_id'))} | {esc(auth.get('check_type'))} | {esc(claimed)} | {esc(actual)} | {proof} | {esc(r.get('reasoning'))} |")
+    if not is_text:
+        # 对账以权威 /work/reconciliation.json 为准：渲染所有 status!=invalid 且 discrepancy=True 的硬反驳，
+        # 不依赖模型是否引用（防模型漏引用导致权威反驳被丢）。模型 reasoning 按 (point_id, check_id) 合并。
+        model_reasoning = {(r.get("point_id"), r.get("check_id")): r.get("reasoning")
+                           for r in data.get("reconciliation") or []}
+        lines += ["## 四、对账差异（通知 vs 病历事实）", "",
+                  "| 通知点 | 类型 | 通知主张 | 病历事实 | 证据/证明 | 说明 |", "| --- | --- | --- | --- | --- | --- |"]
+        for auth in recon.values():
+            if auth.get("status") == "invalid" or not auth.get("discrepancy"):
+                continue
+            claimed = auth.get("claimed_count", auth.get("claimed_mi_code", ""))
+            actual = auth.get("actual_count", auth.get("actual_mi_code", ""))
+            # 证据/证明：实物证据 ID（前 2）/ DB 重算证明 / 缺失证明，三者取其一展示
+            eids = auth.get("source_evidence_ids") or []
+            if eids:
+                proof = "、".join(eids[:2])
+            elif auth.get("db_proof"):
+                proof = esc(auth.get("db_proof"))
+            elif auth.get("absence_checked"):
+                proof = "缺项证明：DB 0 行"
+            else:
+                proof = ""
+            reasoning = model_reasoning.get((auth.get("point_id"), auth.get("check_id")), "")
+            lines.append(f"| {esc(auth.get('point_id'))} | {esc(auth.get('check_type'))} | {esc(claimed)} | {esc(actual)} | {proof} | {esc(reasoning)} |")
 
     lines += ["", "## 五、人工复核提示", "", "政策口径、编码归属、地方医保与最终申诉策略请人工复核。", ""]
     (OUTPUT_DIR / REPORT).write_text("\n".join(lines), encoding="utf-8")

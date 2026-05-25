@@ -40,11 +40,14 @@ class TestPhase2Validate(SkillTestCase):
         # 取权威对账里一条真实 check
         recon = json.loads((self.work / "reconciliation.json").read_text())["checks"]
         c = next(c for c in recon if c["discrepancy"] and c.get("status") != "invalid")
+        # 通知 fixture 产出 P1/P2/P3，覆盖度门禁要求每个争议点都被申诉覆盖（P2/P3 用 insufficient_info 无需证据）
         self._write({"mode": "comprehensive",
                      "findings": [{"item_id": "F1", "mi_code": "P-OK", "violation_type": "医疗服务项目限定单价收费",
                                    "support_status": "compliant", "evidence": []}],  # compliant 无需证据（Phase1）
                      "appeal_items": [{"point_id": "P1", "support_status": "strong_support",
-                                       "evidence": [{"evidence_id": self.real["evidence_id"], "excerpt": self.real["chunk_text"][:40]}]}],
+                                       "evidence": [{"evidence_id": self.real["evidence_id"], "excerpt": self.real["chunk_text"][:40]}]},
+                                      {"point_id": "P2", "support_status": "insufficient_info", "evidence": []},
+                                      {"point_id": "P3", "support_status": "insufficient_info", "evidence": []}],
                      "reconciliation": [{"point_id": c["point_id"], "check_id": c["check_id"], "reasoning": "通知与事实不符"}]})
         import validate_result
         self.assertEqual(validate_result.main(), 0)
@@ -56,6 +59,8 @@ class TestPhase2Validate(SkillTestCase):
         self._write({"mode": "comprehensive",
                      "findings": [{"item_id": "F1", "mi_code": "P-OK", "violation_type": "医疗服务项目限定单价收费",
                                    "support_status": "compliant", "evidence": []}],
+                     "appeal_items": [{"point_id": p, "support_status": "insufficient_info", "evidence": []}
+                                      for p in ("P1", "P2", "P3")],  # 覆盖度门禁：每个通知争议点须被申诉覆盖
                      "reconciliation": [{"point_id": c["point_id"], "check_id": c["check_id"], "reasoning": "病历中无此项目"}]})
         import validate_result
         self.assertEqual(validate_result.main(), 0)
@@ -68,6 +73,8 @@ class TestPhase2Validate(SkillTestCase):
         self._write({"mode": "comprehensive",
                      "findings": [{"item_id": "F1", "mi_code": "P-OK", "violation_type": "医疗服务项目限定单价收费",
                                    "support_status": "compliant", "evidence": []}],
+                     "appeal_items": [{"point_id": p, "support_status": "insufficient_info", "evidence": []}
+                                      for p in ("P1", "P2", "P3")],  # 覆盖度门禁：每个通知争议点须被申诉覆盖
                      "reconciliation": [{"point_id": c["point_id"], "check_id": c["check_id"], "reasoning": "DB 重算判定合规，认定不成立"}]})
         import validate_result
         self.assertEqual(validate_result.main(), 0)
