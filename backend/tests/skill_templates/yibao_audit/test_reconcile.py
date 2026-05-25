@@ -1,0 +1,70 @@
+import sys, json
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _base import SkillTestCase
+import fixtures
+
+class TestReconcile(SkillTestCase):
+    def setUp(self):
+        super().setUp()
+        fixtures.write_notice(self.work)
+        # rule_applicability 依赖 evaluations.json，故对账前先跑评估流水线
+        import resolve_context, notice_points, match_rules, evaluate_deterministic
+        resolve_context.main(); notice_points.main()
+        match_rules.main(); evaluate_deterministic.main()
+
+    def _checks(self):
+        import reconcile
+        self.assertEqual(reconcile.main(), 0)
+        data = json.loads((self.work / "reconciliation.json").read_text())
+        return data["checks"]
+
+    def test_rdup_count_discrepancy(self):
+        c = next(c for c in self._checks() if c["check_type"] == "count" and "R-DUP" in c.get("claimed_mi_code", ""))
+        self.assertTrue(c["discrepancy"])
+        self.assertEqual(c["claimed_count"], 10)
+        self.assertEqual(c["actual_count"], 3)
+        self.assertEqual(c["count_scope"], "per_day")
+        # matched_fee_item_ids 是实际收费行 ID（非 mi_code）
+        self.assertEqual(sorted(c["matched_fee_item_ids"]), ["F4a", "F4b", "F4c"])
+
+    def test_ct_existence_discrepancy(self):
+        existence = [c for c in self._checks() if c["check_type"] == "existence" and c["discrepancy"]]
+        self.assertTrue(any(c.get("claimed_mi_code") in (None, "") or "CT" in (c.get("detail") or "") for c in existence))
+
+    def test_ct_existence_accepted_via_absence_proof(self):
+        # 项目不存在的反驳无实物证据，但 absence_checked=True → 自检合法（不因缺证据被判 invalid）
+        c = next(c for c in self._checks() if c["check_type"] == "existence" and c["discrepancy"])
+        self.assertEqual(c["source_evidence_ids"], [])
+        self.assertTrue(c["absence_checked"])
+        self.assertIn("0 行", c["db_proof"])
+        self.assertEqual(c.get("status"), "valid")
+
+    def test_pok_rule_applicability_not_applicable(self):
+        # P-OK 彩超限价 240==240 合规 → evaluation=compliant → 认定不成立
+        c = next(c for c in self._checks() if c["check_type"] == "rule_applicability" and c.get("actual_mi_code") == "P-OK")
+        self.assertEqual(c["rule_applicability_status"], "not_applicable")
+        self.assertTrue(c["discrepancy"])
+        # 合规反驳无患者证据，但 db_proof（DB 重算）即为证明 → 不因缺证据被判 invalid
+        self.assertTrue(c.get("db_proof"))
+        self.assertNotEqual(c.get("status"), "invalid")
+
+    def test_ambiguous_not_treated_as_absence(self):
+        # 多候选项目/多规则不得被当成"病历中不存在"（绝不产生 discrepancy=true / absence 反驳）
+        # setUp 已建好 audit_context.json（reconcile 需读 enc_db_path）；此处仅覆盖 notice_points.json
+        synthetic = {"points": [{"point_id": "PX", "alleged_item": "多阈值项目", "match_status": "ambiguous",
+                                 "candidate_mi_codes": ["P-MULTI", "X"], "rule_match_status": "multiple",
+                                 "alleged_violation_type": "医疗服务项目限定单价收费"}]}
+        (self.work / "notice_points.json").write_text(json.dumps(synthetic, ensure_ascii=False))
+        import reconcile
+        self.assertEqual(reconcile.main(), 0)
+        checks = json.loads((self.work / "reconciliation.json").read_text())["checks"]
+        c = next(c for c in checks if c["point_id"] == "PX")
+        self.assertEqual(c["status"], "needs_review")
+        self.assertIs(c["discrepancy"], False)
+        self.assertNotIn("absence_checked", c)
+
+    def test_all_checks_have_required_fields(self):
+        for c in self._checks():
+            self.assertIn("point_id", c); self.assertIn("check_id", c)
+            self.assertNotEqual(c.get("status"), "invalid")  # fixture 数据应全合法
