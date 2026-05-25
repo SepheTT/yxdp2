@@ -98,3 +98,14 @@ def write_notice(work_dir, text: str = NOTICE_TEXT) -> None:
     from pathlib import Path
     p = Path(work_dir) / "notice_from_user.txt"
     p.write_text(text, encoding="utf-8")
+
+
+CASE_TEXT = """入院记录
+现病史：患者因病情需要行重复收费项目相关监测，临床确有指征。
+辅助检查：彩超心脏检查，结果未见明显异常。
+诊断：待查。"""
+
+
+def write_case_text(input_dir, text: str = CASE_TEXT) -> None:
+    from pathlib import Path
+    (Path(input_dir) / "case.parsed.txt").write_text(text, encoding="utf-8")

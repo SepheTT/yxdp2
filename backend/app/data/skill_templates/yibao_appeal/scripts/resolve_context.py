@@ -2,6 +2,7 @@
 from __future__ import annotations
 import sqlite3
 import patient_db
+import text_source
 from appeal_utils import (DEFAULT_REGION, WORK_DIR, NOTICE_NAME_RE, display_path, ensure_dirs,
                           find_enc_sqlite, list_input_files, open_ro, write_json)
 
@@ -31,8 +32,22 @@ def main() -> int:
     ensure_dirs()
     enc = find_enc_sqlite()
     if enc is None:
-        write_json(WORK_DIR / "audit_context.json", {"source_kind": "none", "error_code": "no_enc_sqlite"})
-        return 2
+        case = text_source.find_case_text()
+        if case is None:
+            write_json(WORK_DIR / "audit_context.json", {"source_kind": "none", "error_code": "no_clinical_source"})
+            return 2
+        notice = _notice_present()
+        ctx = {
+            "source_kind": "text",
+            "capabilities": {"rule_match": False, "deterministic_eval": False},
+            "case_text_path": str(case),
+            "region": DEFAULT_REGION,
+            "notice_present": notice,
+            "mode": "appeal_text" if notice else "text_only_no_notice",
+        }
+        write_json(WORK_DIR / "audit_context.json", ctx)
+        print(f"wrote {WORK_DIR / 'audit_context.json'} source=text mode={ctx['mode']}")
+        return 0 if notice else 2
     conn, err = _validate_enc(enc)
     if err:
         write_json(WORK_DIR / "audit_context.json", {"source_kind": "invalid", "error_code": err, "enc_db_path": display_path(enc)})
