@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sqlite3
 from pathlib import Path
 from typing import Any
 
@@ -136,3 +137,40 @@ def source_texts_from_manifest() -> list[tuple[str, str]]:
         if local.exists() and local.is_file():
             result.append((runtime_path, read_text(local)))
     return result
+
+
+RULE_DB_PATH = Path(os.environ.get(
+    "APPEAL_RULE_DB",
+    str(Path(__file__).resolve().parent.parent / "references" / "rule_export.db"),
+))
+DEFAULT_REGION = os.environ.get("APPEAL_REGION", "371500")
+NATIONAL_REGION = "000000"
+
+_PRICE_RE = re.compile(r"限价[：:]\s*([0-9]+(?:\.[0-9]+)?)\s*元")
+
+
+def parse_price_limit(text):
+    if not text:
+        return None
+    m = _PRICE_RE.search(str(text))
+    return float(m.group(1)) if m else None
+
+
+def to_float(value):
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def open_ro(path):
+    conn = sqlite3.connect(f"file:{Path(path)}?mode=ro", uri=True)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def find_enc_sqlite():
+    if not INPUT_DIR.exists():
+        return None
+    found = sorted(INPUT_DIR.rglob("ENC-*.sqlite"))
+    return found[0] if found else None
