@@ -25,6 +25,8 @@ def main() -> int:
              f"- 运行模式（mode）：{mode} ｜ 数据源类型（source_kind）：{source_kind}", "",
              "## 二、自查结果", "",
              "| 项目 | 违规类型 | 结论 | 说明 |", "| --- | --- | --- | --- |"]
+    if ctx.get("source_kind") == "text":
+        lines.insert(3, "> ⚠️ 基于文本源（已解析病历文本），**未做编码级核验**：无结构化自查与对账，申诉证据来自关键词检索。")
     for f in data.get("findings") or []:
         lines.append("| " + " | ".join(esc(f.get(k)) for k in ("item_name", "violation_type", "support_status", "reasoning")) + " |")
 

@@ -58,19 +58,62 @@ def _recompute(enc, conn_rule, region, f, rule_row, gender):
     return False, "not_recomputable"
 
 
+def _validate_appeal_items(payload, ev_text, errors, low_conf_pids=None):
+    """校验 appeal_items（申诉点）：support_status 合法性、evidence 绑定、low_confidence gate。
+    ev_text 可以是 evidence_chunk 文本表（结构化），也可以是 text_index 文本表（文本源）。
+    """
+    if low_conf_pids is None:
+        low_conf_pids = set()
+    APPEAL_NO_EVIDENCE_OK = {"insufficient_info"}
+    for idx, a in enumerate(payload.get("appeal_items") or []):
+        aid = str(a.get("point_id") or f"appeal_{idx}")
+        support = str(a.get("support_status") or "")
+        evidence = a.get("evidence") if isinstance(a.get("evidence"), list) else []
+        if support not in {"strong_support", "partial_support", "insufficient_info", "risk_for_appeal"}:
+            errors.append({"code": "appeal_support_status_invalid", "point_id": aid, "value": support})
+        if support not in APPEAL_NO_EVIDENCE_OK and not evidence:
+            errors.append({"code": "appeal_evidence_required", "point_id": aid})
+        if a.get("point_id") in low_conf_pids and support in {"strong_support", "partial_support"}:
+            errors.append({"code": "appeal_on_low_confidence_point", "point_id": aid, "support_status": support})
+        for j, ev in enumerate(evidence):
+            eid = str((ev or {}).get("evidence_id") or "")
+            ex = compact_space(str((ev or {}).get("excerpt") or ""))
+            if eid not in ev_text:
+                errors.append({"code": "evidence_id_not_found", "point_id": aid, "index": j, "evidence_id": eid})
+            elif not ex or ex not in compact_space(ev_text[eid]):
+                errors.append({"code": "excerpt_not_in_bound_evidence", "point_id": aid, "index": j})
+
+
 def main() -> int:
+    # (1) 先读 payload + ctx + source_kind（任何 db 打开之前）
     payload = load_json(OUTPUT_DIR / "audit_result.json", None)
     ctx = load_json(WORK_DIR / "audit_context.json", {})
     if not isinstance(payload, dict):
         write_json(WORK_DIR / "validation.json", {"valid": False, "errors": [{"code": "result_not_json"}]})
         return 1
+    source_kind = ctx.get("source_kind")
+    errors: list[dict] = []
+
+    if source_kind == "text":
+        # ---- 文本源（appeal_text）：不开 enc/rule db ----
+        # ev_text 取自 text_index（合成 TXT-*），findings 允许为空（mode=appeal_text），reconciliation 恒空
+        ev_text = {c["evidence_id"]: c["text"]
+                   for c in load_json(WORK_DIR / "text_index.json", {}).get("chunks", [])}
+        # 跳过：self-audit 数值复算（无 confirmed 自查）、对账 db 回查（reconciliation 为空）
+        # 仅做：appeal_items 证据绑定 + support_status 校验
+        _validate_appeal_items(payload, ev_text, errors)
+        result = {"valid": not errors, "errors": errors, "mode": payload.get("mode")}
+        write_json(WORK_DIR / "validation.json", result)
+        print(f"wrote {WORK_DIR / 'validation.json'} valid={result['valid']}")
+        return 0 if result["valid"] else 1
+
+    # ---- 结构化源（self_audit / comprehensive）：现状行为 ----
     enc = open_ro(runtime_path_to_local(ctx["enc_db_path"]))
     conn_rule = open_ro(RULE_DB_PATH)
     region = ctx.get("region")
     gender = (ctx.get("demographics") or {}).get("gender")
     ev_text = _evidence_text_map(enc)
 
-    errors = []
     findings = payload.get("findings") if isinstance(payload.get("findings"), list) else []
     if not findings and str(payload.get("mode")) != "appeal_text":
         errors.append({"code": "findings_missing"})
@@ -117,25 +160,7 @@ def main() -> int:
         errors.append({"code": "notice_unparsed"})  # 0 个争议点 → block，必须人工
 
     # ---- Phase 2: 申诉 + 对账校验 ----
-    APPEAL_NO_EVIDENCE_OK = {"insufficient_info"}
-    for idx, a in enumerate(payload.get("appeal_items") or []):
-        aid = str(a.get("point_id") or f"appeal_{idx}")
-        support = str(a.get("support_status") or "")
-        evidence = a.get("evidence") if isinstance(a.get("evidence"), list) else []
-        if support not in {"strong_support", "partial_support", "insufficient_info", "risk_for_appeal"}:
-            errors.append({"code": "appeal_support_status_invalid", "point_id": aid, "value": support})
-        if support not in APPEAL_NO_EVIDENCE_OK and not evidence:
-            errors.append({"code": "appeal_evidence_required", "point_id": aid})
-        # low_confidence 通知点不得被据以做 strong/partial 申诉，只能 insufficient_info / needs_review-等价
-        if a.get("point_id") in low_conf_pids and support in {"strong_support", "partial_support"}:
-            errors.append({"code": "appeal_on_low_confidence_point", "point_id": aid, "support_status": support})
-        for j, ev in enumerate(evidence):
-            eid = str((ev or {}).get("evidence_id") or "")
-            ex = compact_space(str((ev or {}).get("excerpt") or ""))
-            if eid not in ev_text:
-                errors.append({"code": "evidence_id_not_found", "point_id": aid, "index": j, "evidence_id": eid})
-            elif not ex or ex not in compact_space(ev_text[eid]):
-                errors.append({"code": "excerpt_not_in_bound_evidence", "point_id": aid, "index": j})
+    _validate_appeal_items(payload, ev_text, errors, low_conf_pids)
 
     recon_index = {(c.get("point_id"), c.get("check_id")): c
                    for c in load_json(WORK_DIR / "reconciliation.json", {}).get("checks", [])}

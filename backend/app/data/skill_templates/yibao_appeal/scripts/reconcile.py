@@ -40,7 +40,7 @@ def main() -> int:
     ctx = load_json(WORK_DIR / "audit_context.json", {})
     points = load_json(WORK_DIR / "notice_points.json", {}).get("points", [])
     if ctx.get("source_kind") != "structured" or not points:
-        write_json(WORK_DIR / "reconciliation.json", {"checks": [], "skipped": "no_points"})
+        write_json(WORK_DIR / "reconciliation.json", {"checks": [], "skipped": "non_structured_or_no_points"})
         return 0
     enc = open_ro(runtime_path_to_local(ctx["enc_db_path"]))
     rule = open_ro(RULE_DB_PATH)
