@@ -62,6 +62,33 @@ class TestTextValidateAssemble(SkillTestCase):
         codes = [e["code"] for e in val["errors"]]
         self.assertIn("notice_unparsed", codes)
 
+    def test_text_source_without_appeal_text_mode_blocked(self):
+        """text source + no notice → mode==text_only_no_notice → validate must fail with text_source_requires_appeal_text."""
+        # Re-run setUp in text-only-no-notice configuration: enc already unlinked + case text written by setUp.
+        # Remove the notice that setUp wrote, so resolve_context picks text_only_no_notice.
+        (self.work / "notice_from_user.txt").unlink()
+        import resolve_context, sys as _sys
+        for m in ("resolve_context",):
+            _sys.modules.pop(m, None)
+        import resolve_context  # noqa: F811  fresh module after pop
+        rc_ret = resolve_context.main()
+        ctx = json.loads((self.work / "audit_context.json").read_text())
+        # Precondition: confirms the scenario (text source, no-notice mode).
+        self.assertEqual(ctx.get("source_kind"), "text")
+        self.assertEqual(ctx.get("mode"), "text_only_no_notice")
+        # resolve_context returns 2 for text_only_no_notice — that is expected and not this test's concern.
+        self.assertEqual(rc_ret, 2)
+        # Write a syntactically valid result that matches the (wrong) mode.
+        (self.output / "audit_result.json").write_text(
+            json.dumps({"mode": "text_only_no_notice", "findings": [], "appeal_items": []}, ensure_ascii=False)
+        )
+        import validate_result
+        ret = validate_result.main()
+        val = json.loads((self.work / "validation.json").read_text())
+        self.assertEqual(ret, 1)
+        codes = [e["code"] for e in val["errors"]]
+        self.assertIn("text_source_requires_appeal_text", codes)
+
     def test_text_low_confidence_point_strong_support_blocked(self):
         """text 模式下，parse_status==low_confidence 的争议点不得有 strong_support/partial_support（与 comprehensive 行为一致）。"""
         # 从 text_index 取一个真实 TXT- chunk 用于构造合法 evidence
