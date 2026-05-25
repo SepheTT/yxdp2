@@ -101,23 +101,40 @@ def _map_rules(point, mi_code, rule, region) -> tuple[str, list[str], str | None
 def main() -> int:
     ctx = load_json(WORK_DIR / "audit_context.json", {})
     text = find_notice_text()
-    if ctx.get("source_kind") != "structured" or not ctx.get("notice_present") or text is None:
-        write_json(WORK_DIR / "notice_points.json", {"points": [], "skipped": "no_notice_or_non_structured"})
+    if not ctx.get("notice_present") or text is None:
+        write_json(WORK_DIR / "notice_points.json", {"points": [], "skipped": "no_notice"})
         return 0
-    enc = open_ro(runtime_path_to_local(ctx["enc_db_path"]))
+    points = parse_points(text)
     rule = open_ro(RULE_DB_PATH)
     region = ctx.get("region")
 
-    points = parse_points(text)
-    for p in points:
-        ms, cand_codes, item_reason = _match_items(p, enc)
-        p["match_status"], p["candidate_mi_codes"], p["item_ambiguity_reason"] = ms, cand_codes, item_reason
-        matched_code = cand_codes[0] if ms == "matched" else None
-        p["matched_mi_code"] = matched_code
-        rms, cand_rules, rule_reason = _map_rules(p, matched_code, rule, region)
-        p["rule_match_status"], p["candidate_rule_ids"], p["rule_ambiguity_reason"] = rms, cand_rules, rule_reason
+    if ctx.get("source_kind") == "structured":
+        enc = open_ro(runtime_path_to_local(ctx["enc_db_path"]))
+        for p in points:
+            ms, cand_codes, item_reason = _match_items(p, enc)
+            p["match_status"], p["candidate_mi_codes"], p["item_ambiguity_reason"] = ms, cand_codes, item_reason
+            matched_code = cand_codes[0] if ms == "matched" else None
+            p["matched_mi_code"] = matched_code
+            rms, cand_rules, rule_reason = _map_rules(p, matched_code, rule, region)
+            p["rule_match_status"], p["candidate_rule_ids"], p["rule_ambiguity_reason"] = rms, cand_rules, rule_reason
+    else:  # 文本源：无结构化项目，按名称做尽力而为的规则 basis 查找
+        for p in points:
+            p["match_status"], p["candidate_mi_codes"], p["item_ambiguity_reason"] = "text_only", [], None
+            p["matched_mi_code"] = None
+            name = p.get("alleged_item")
+            ids = []
+            if name:
+                rows = rule.execute(
+                    "SELECT id FROM medical_item_rule WHERE medical_item_name LIKE ? AND status=1 LIMIT 5",
+                    (f"%{name}%",),
+                ).fetchall()
+                ids = [r[0] for r in rows]
+            p["rule_match_status"] = "multiple" if len(ids) > 1 else ("unique" if ids else "none")
+            p["candidate_rule_ids"] = ids
+            p["rule_ambiguity_reason"] = f"名称匹配 {len(ids)} 条规则" if len(ids) > 1 else None
+
     write_json(WORK_DIR / "notice_points.json", {"points": points})
-    print(f"wrote {WORK_DIR / 'notice_points.json'} points={len(points)}")
+    print(f"wrote {WORK_DIR / 'notice_points.json'} points={len(points)} source={ctx.get('source_kind')}")
     return 0
 
 

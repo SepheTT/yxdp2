@@ -8,10 +8,26 @@ NEEDS_EVIDENCE = {"confirmed", "needs_review", "needs_clinical_review"}
 
 def main() -> int:
     ctx = load_json(WORK_DIR / "audit_context.json", {})
-    evals = load_json(WORK_DIR / "evaluations.json", {})
-    if ctx.get("source_kind") != "structured":
+    source = ctx.get("source_kind")
+    if source == "text":
+        import text_source
+        idx = load_json(WORK_DIR / "text_index.json", {}).get("chunks", [])
+        appeal = []
+        for p in load_json(WORK_DIR / "notice_points.json", {}).get("points", []):
+            kws = extract_keywords(p.get("alleged_item") or "", p.get("raw_text") or "")
+            rows = text_source.search(idx, kws, limit=20)
+            appeal.append({
+                "point_id": p["point_id"], "alleged_item": p.get("alleged_item"), "mi_code": None,
+                "candidates": [{"evidence_id": r["evidence_id"], "evidence_type": "text",
+                                "location": r["location"], "excerpt": r["text"][:500]} for r in rows],
+            })
+        write_json(WORK_DIR / "evidence_candidates.json", {"items": [], "appeal_items": appeal, "source_kind": "text"})
+        print(f"wrote {WORK_DIR / 'evidence_candidates.json'} (text) appeal={len(appeal)}")
+        return 0
+    if source != "structured":
         write_json(WORK_DIR / "evidence_candidates.json", {"items": [], "appeal_items": [], "skipped": "non_structured"})
         return 0
+    evals = load_json(WORK_DIR / "evaluations.json", {})
     enc = open_ro(runtime_path_to_local(ctx["enc_db_path"]))
 
     out = []
