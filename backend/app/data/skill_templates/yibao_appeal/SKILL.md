@@ -28,3 +28,23 @@ execution_protocol: tool_runtime_v1
 6. 读取 `/work/evidence_candidates.json`，由模型形成 `/output/appeal_basis.json`。
 7. 执行 `python3 /skill/scripts/validate_appeal_basis.py`。
 8. 校验通过后执行 `python3 /skill/scripts/assemble_report.py`。
+
+## 流程分流（先判断输入）
+
+- **上传了 `ENC-*.sqlite` 就诊数据包** → 走「结构化自查流程」（下方）。
+- **没有 sqlite、只有病历 PDF/文本 + 违规通知** → 走 legacy「文本申诉流程」（`scan_inputs.py` → `parse_notice.py` → `index_case_text.py` → `search_evidence.py` → 模型 → `validate_appeal_basis.py` → `assemble_report.py`），该链路保持可用，待 Phase 2 文本源迁移后整合。
+
+## 结构化自查流程（推荐，需上传 ENC-*.sqlite 就诊数据包）
+
+1. `python3 /skill/scripts/resolve_context.py`
+2. `python3 /skill/scripts/match_rules.py`
+3. `python3 /skill/scripts/evaluate_deterministic.py`
+4. `python3 /skill/scripts/collect_evidence.py`
+5. 模型读取 `/work/*.json` 形成 `/output/audit_result.json`
+6. `python3 /skill/scripts/validate_result.py`
+7. 校验通过后 `python3 /skill/scripts/assemble_self_audit_report.py`
+
+约束：仅结构化源支持确定性实判；临床类（过度检查/虚记/限适应症等）只预警、需人工复核；
+非 `insufficient_info`/`compliant` 结论必须 ≥1 条原文证据，excerpt 须来自其声明 evidence_id 的原文。
+
+> legacy 文本申诉流程（`scan_inputs`→`parse_notice`→…）保留可用，待 Phase 2 文本源迁移后整合。
