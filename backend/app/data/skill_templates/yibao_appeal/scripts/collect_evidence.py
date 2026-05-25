@@ -10,7 +10,7 @@ def main() -> int:
     ctx = load_json(WORK_DIR / "audit_context.json", {})
     evals = load_json(WORK_DIR / "evaluations.json", {})
     if ctx.get("source_kind") != "structured":
-        write_json(WORK_DIR / "evidence_candidates.json", {"items": [], "skipped": "non_structured"})
+        write_json(WORK_DIR / "evidence_candidates.json", {"items": [], "appeal_items": [], "skipped": "non_structured"})
         return 0
     enc = open_ro(runtime_path_to_local(ctx["enc_db_path"]))
 
@@ -20,19 +20,28 @@ def main() -> int:
         if not need:
             continue
         rows = patient_db.evidence_for_item(enc, it["mi_code"], extract_keywords(it["item_name"]), limit=20)
-        candidates = [{
-            "evidence_id": r["evidence_id"],
-            "evidence_type": r["chunk_type"],
-            "location": f"{r['source_table']}:{r['evidence_id']}",
-            "excerpt": (r["chunk_text"] or "")[:500],
-        } for r in rows]
         out.append({
             "mi_code": it["mi_code"], "item_name": it["item_name"],
             "violation_types": sorted({e["violation_type"] for e in need}),
-            "candidates": candidates,
+            "candidates": [{"evidence_id": r["evidence_id"], "evidence_type": r["chunk_type"],
+                            "location": f"{r['source_table']}:{r['evidence_id']}", "excerpt": (r["chunk_text"] or "")[:500]}
+                           for r in rows],
         })
-    write_json(WORK_DIR / "evidence_candidates.json", {"items": out})
-    print(f"wrote {WORK_DIR / 'evidence_candidates.json'} items={len(out)}")
+
+    appeal = []
+    for p in load_json(WORK_DIR / "notice_points.json", {}).get("points", []):
+        mi = p.get("matched_mi_code") if p.get("match_status") == "matched" else None
+        kws = extract_keywords(p.get("alleged_item") or "", p.get("raw_text") or "")
+        rows = patient_db.evidence_for_item(enc, mi, kws, limit=20) if mi else []
+        appeal.append({
+            "point_id": p["point_id"], "alleged_item": p.get("alleged_item"), "mi_code": mi,
+            "candidates": [{"evidence_id": r["evidence_id"], "evidence_type": r["chunk_type"],
+                            "location": f"{r['source_table']}:{r['evidence_id']}", "excerpt": (r["chunk_text"] or "")[:500]}
+                           for r in rows],
+        })
+
+    write_json(WORK_DIR / "evidence_candidates.json", {"items": out, "appeal_items": appeal})
+    print(f"wrote {WORK_DIR / 'evidence_candidates.json'} items={len(out)} appeal={len(appeal)}")
     return 0
 
 
