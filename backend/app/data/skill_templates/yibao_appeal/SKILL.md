@@ -48,3 +48,19 @@ execution_protocol: tool_runtime_v1
 非 `insufficient_info`/`compliant` 结论必须 ≥1 条原文证据，excerpt 须来自其声明 evidence_id 的原文。
 
 > legacy 文本申诉流程（`scan_inputs`→`parse_notice`→…）保留可用，待 Phase 2 文本源迁移后整合。
+
+## 综合审核流程（有 ENC-*.sqlite + 违规通知文字时）
+
+当上传了 `ENC-*.sqlite` **且**提供了违规通知文字（运行时把 input_text 逐字写入 `/work/notice_from_user.txt`）：
+
+1. `python3 /skill/scripts/resolve_context.py`（mode=comprehensive）
+2. `python3 /skill/scripts/notice_points.py`
+3. `python3 /skill/scripts/match_rules.py`
+4. `python3 /skill/scripts/evaluate_deterministic.py`
+5. `python3 /skill/scripts/reconcile.py`
+6. `python3 /skill/scripts/collect_evidence.py`
+7. 模型读取 `/work/*.json` 形成 `/output/audit_result.json`（findings 自查 + appeal_items 申诉 + reconciliation 仅引用 point_id/check_id + 叙述）
+8. `python3 /skill/scripts/validate_result.py`
+9. 校验通过后 `python3 /skill/scripts/assemble_comprehensive_report.py`
+
+约束：对账确定性字段只来自 `/work/reconciliation.json`，模型不得改写；非 insufficient_info 申诉点必须 ≥1 患者原文证据，excerpt 绑定其 evidence_id。
