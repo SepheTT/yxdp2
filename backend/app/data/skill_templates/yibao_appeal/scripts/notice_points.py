@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+import re
+import patient_db
+import rule_db
+from appeal_utils import (NOTICE_NAME_RE, RULE_DB_PATH, WORK_DIR, list_input_files, load_json,
+                          open_ro, read_text, runtime_path_to_local, split_sentences, write_json)
+
+
+def find_notice_text() -> str | None:
+    """通知正文：优先 /work/notice_from_user.txt（运行时由 input_text 逐字写入）；
+    否则取 /input 下首个名字命中 NOTICE_NAME_RE 的 .txt/.md（用户上传的通知文件）。"""
+    p = WORK_DIR / "notice_from_user.txt"
+    if p.exists():
+        return read_text(p)
+    for f in list_input_files():
+        if f.suffix.lower() in {".txt", ".md"} and NOTICE_NAME_RE.search(f.name):
+            return read_text(f)
+    return None
+
+
+_VT_KEYWORDS = [
+    ("重复", "一天内重复收费"), ("超频次", "一天内重复收费"), ("频次", "一天内重复收费"),
+    ("过度检查", "过度检查"),
+    ("超标准", "医疗服务项目限定单价收费"), ("限价", "医疗服务项目限定单价收费"), ("单价", "医疗服务项目限定单价收费"),
+    ("性别", "医疗服务项目限性别使用"),
+    ("儿童", "医疗服务项目限儿童使用"), ("年龄", "医疗服务项目限儿童使用"),
+]
+_CODE_RE = re.compile(r"编码[：:]?\s*([A-Za-z0-9][A-Za-z0-9\-]{1,30})")
+_COUNT_RE = re.compile(r"(\d+)\s*次")
+_DATE_RE = re.compile(r"(20\d{2})[-/年.](\d{1,2})[-/月.](\d{1,2})")
+_NAME_RE = re.compile(r"^[0-9.、\s]*([一-鿿A-Za-z0-9]+?)(?:（|\(|编码|无|单价|于|属|，|,|。|$)")
+
+
+def _infer_vt(text: str) -> str | None:
+    for kw, vt in _VT_KEYWORDS:
+        if kw in text:
+            return vt
+    return None
+
+
+def _norm_date(m) -> str | None:
+    if not m:
+        return None
+    y, mo, d = m.group(1), int(m.group(2)), int(m.group(3))
+    return f"{y}-{mo:02d}-{d:02d}"
+
+
+def parse_points(text: str) -> list[dict]:
+    points = []
+    sentences = [s for s in split_sentences(text) if any(k in s for k, _ in _VT_KEYWORDS) or "不予支付" in s or "扣款" in s]
+    for idx, s in enumerate(sentences, start=1):
+        code_m = _CODE_RE.search(s)
+        count_m = _COUNT_RE.search(s)
+        name_m = _NAME_RE.search(s)
+        points.append({
+            "point_id": f"P{idx}", "raw_text": s,
+            "alleged_item": name_m.group(1).strip() if name_m else None,
+            "alleged_code": code_m.group(1) if code_m else None,
+            "alleged_count": int(count_m.group(1)) if count_m else None,
+            "alleged_date": _norm_date(_DATE_RE.search(s)),
+            "alleged_violation_type": _infer_vt(s),
+            "parse_status": "parsed" if _infer_vt(s) else "low_confidence",
+        })
+    return points
+
+
+def _match_items(point, enc) -> tuple[str, list[str], str | None]:
+    code = point.get("alleged_code")
+    if code:
+        rows = enc.execute("SELECT DISTINCT mi_code FROM fee_item WHERE mi_code = ?", (code,)).fetchall()
+        if rows:
+            return "matched", [code], None
+    name = point.get("alleged_item")
+    if name:
+        rows = enc.execute(
+            "SELECT DISTINCT mi_code FROM fee_item WHERE item_name LIKE ? AND mi_code IS NOT NULL",
+            (f"%{name}%",),
+        ).fetchall()
+        codes = [r["mi_code"] for r in rows]
+        if len(codes) == 1:
+            return "matched", codes, None
+        if len(codes) > 1:
+            return "ambiguous", codes, f"项目名 '{name}' 命中 {len(codes)} 个收费项"
+    return "not_found", [], None
+
+
+def _map_rules(point, mi_code, rule, region) -> tuple[str, list[str], str | None]:
+    if not mi_code:
+        return "none", [], None
+    vt = point.get("alleged_violation_type")
+    rules = rule_db.applicable_rules(rule, mi_code, region)
+    ids = [r["id"] for r in rules if not vt or r["violation_type"] == vt]
+    if len(ids) == 1:
+        return "unique", ids, None
+    if len(ids) > 1:
+        return "multiple", ids, f"{vt or '该类'} 在该项目下命中 {len(ids)} 条规则"
+    return "none", [], None
+
+
+def main() -> int:
+    ctx = load_json(WORK_DIR / "audit_context.json", {})
+    text = find_notice_text()
+    if ctx.get("source_kind") != "structured" or not ctx.get("notice_present") or text is None:
+        write_json(WORK_DIR / "notice_points.json", {"points": [], "skipped": "no_notice_or_non_structured"})
+        return 0
+    enc = open_ro(runtime_path_to_local(ctx["enc_db_path"]))
+    rule = open_ro(RULE_DB_PATH)
+    region = ctx.get("region")
+
+    points = parse_points(text)
+    for p in points:
+        ms, cand_codes, item_reason = _match_items(p, enc)
+        p["match_status"], p["candidate_mi_codes"], p["item_ambiguity_reason"] = ms, cand_codes, item_reason
+        matched_code = cand_codes[0] if ms == "matched" else None
+        p["matched_mi_code"] = matched_code
+        rms, cand_rules, rule_reason = _map_rules(p, matched_code, rule, region)
+        p["rule_match_status"], p["candidate_rule_ids"], p["rule_ambiguity_reason"] = rms, cand_rules, rule_reason
+    write_json(WORK_DIR / "notice_points.json", {"points": points})
+    print(f"wrote {WORK_DIR / 'notice_points.json'} points={len(points)}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

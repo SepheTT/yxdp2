@@ -1,0 +1,53 @@
+import sys, json
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _base import SkillTestCase
+import fixtures
+
+class TestNoticePoints(SkillTestCase):
+    def setUp(self):
+        super().setUp()
+        fixtures.write_notice(self.work)
+        import resolve_context; resolve_context.main()
+
+    def _points(self):
+        import notice_points
+        self.assertEqual(notice_points.main(), 0)
+        data = json.loads((self.work / "notice_points.json").read_text())
+        return {p["point_id"]: p for p in data["points"]}
+
+    def test_three_points_parsed(self):
+        pts = self._points()
+        self.assertEqual(len(pts), 3)
+
+    def test_rdup_matched_with_count_and_date(self):
+        p = next(p for p in self._points().values() if "R-DUP" in (p.get("alleged_code") or ""))
+        self.assertEqual(p["match_status"], "matched")
+        self.assertEqual(p["matched_mi_code"], "R-DUP")        # matched 时回写单一 mi_code
+        self.assertEqual(p["candidate_mi_codes"], ["R-DUP"])   # 候选 mi_code（非 fee_item_id）
+        self.assertEqual(p["alleged_count"], 10)
+        self.assertEqual(p["alleged_date"], "2026-03-29")
+        self.assertEqual(p["alleged_violation_type"], "一天内重复收费")
+
+    def test_ct_not_found(self):
+        p = next(p for p in self._points().values() if "CT" in (p.get("alleged_item") or ""))
+        self.assertEqual(p["match_status"], "not_found")
+        self.assertIsNone(p.get("alleged_code"))               # CT平扫无编码仍能解析
+        self.assertIsNone(p.get("matched_mi_code"))
+
+    def test_rule_match_status_can_be_none(self):
+        # 某点的违规类型在其命中项目下无对应规则 → rule_match_status=none
+        pts = self._points()
+        self.assertTrue(any(p["rule_match_status"] == "none" for p in pts.values()))
+
+    def test_every_point_has_status_keys(self):
+        for p in self._points().values():
+            self.assertIn("match_status", p)
+            self.assertIn("rule_match_status", p)
+
+    def test_notice_picked_up_from_uploaded_input_file(self):
+        # 无 /work/notice_from_user.txt，但 /input 有命中 NOTICE_NAME_RE 的上传通知文件 → 应被 find_notice_text 取到
+        (self.work / "notice_from_user.txt").unlink()
+        (self.input / "违规通知.txt").write_text(fixtures.NOTICE_TEXT, encoding="utf-8")
+        import resolve_context; resolve_context.main()  # 重新探测 notice_present
+        self.assertEqual(len(self._points()), 3)
