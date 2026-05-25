@@ -17,7 +17,7 @@ class TestPatientDb(SkillTestCase):
     def test_billed_items_dedup(self):
         import patient_db
         codes = [it["mi_code"] for it in patient_db.iter_billed_items(self._conn())]
-        self.assertEqual(sorted(codes), ["A-CHILD", "C-CLIN", "G-FEM", "P-MULTI", "P-OK", "P-OVER", "R-DUP"])  # R-DUP 去重为一项
+        self.assertEqual(sorted(codes), ["A-CHILD", "C-CLIN", "G-FEM", "P-MULTI", "P-OK", "P-OVER", "R-DUP", "S-ADDON"])  # R-DUP 去重为一项
 
     def test_daily_count_is_fee_lines(self):
         import patient_db

@@ -34,6 +34,15 @@ def item_meta(conn: sqlite3.Connection, mi_code: str, region: str | None = None)
     return dict(rows[0]) if rows else None
 
 
+def surcharge_types(conn: sqlite3.Connection, mi_code: str) -> set[int]:
+    """该 item_code 所有有效变体的 surcharge_type 集合（item_code 非唯一）。"""
+    rows = conn.execute(
+        "SELECT DISTINCT surcharge_type FROM medical_item WHERE item_code = ? AND status = 1",
+        (mi_code,),
+    ).fetchall()
+    return {int(r[0]) for r in rows if r[0] is not None}
+
+
 def price_limit_for(rule: dict, conn: sqlite3.Connection, mi_code: str, region: str | None = None) -> float | None:
     """优先 rule_content 限价，回落确定性 item_meta.level3_price。"""
     limit = parse_price_limit(rule.get("rule_content"))

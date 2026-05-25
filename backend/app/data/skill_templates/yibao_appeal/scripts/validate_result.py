@@ -47,6 +47,8 @@ def _recompute(enc, conn_rule, region, f, rule_row, gender):
         obs = to_float(f.get("observed"))
         return (obs == over[0]["unit_price"] and to_float(f.get("threshold")) == limit), "price"
     if vt in ev.REPEAT_FREQ_TYPES:
+        if 2 in rule_db.surcharge_types(conn_rule, mi):
+            return False, "surcharge_present_needs_review"
         counts = patient_db.daily_count(enc, mi)
         peak = max(counts.values() or [0])
         ok = peak > 1 and to_float(f.get("observed")) == peak and to_float(f.get("threshold")) == 1

@@ -24,6 +24,7 @@ def main() -> int:
             "mi_code": it["mi_code"],
             "item_name": it["item_name"],
             "surcharge_type": meta.get("surcharge_type", 0),
+            "surcharge_types": sorted(rule_db.surcharge_types(rule, it["mi_code"])),
             "rules": rules,
         })
         matched += 1

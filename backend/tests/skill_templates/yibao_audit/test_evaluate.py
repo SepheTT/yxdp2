@@ -51,3 +51,7 @@ class TestEvaluate(SkillTestCase):
     def test_age_degraded_to_needs_review(self):
         # 年龄类 Phase 1 降级：A-CHILD(限儿童,患者40岁) 不得 confirmed/compliant，应 needs_review
         self.assertEqual(self._evals()[("A-CHILD", "医疗服务项目限儿童使用")]["status"], "needs_review")
+
+    def test_addon_repeat_degraded_to_needs_review(self):
+        # S-ADDON 含加收变体(surcharge_type=2) → 重复类降级 needs_review，不得 confirmed
+        self.assertEqual(self._evals()[("S-ADDON", "一天内重复收费")]["status"], "needs_review")

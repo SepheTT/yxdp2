@@ -38,9 +38,9 @@ def _eval_gender(rule, gender):
     return "needs_review", gender, None, "性别限定方向未知"
 
 
-def _eval_repeat(enc, mi_code, surcharge_type):
-    if surcharge_type == 2:
-        return "compliant", 0, 1, "加收项不计重复"
+def _eval_repeat(enc, mi_code, surcharge_types):
+    if 2 in (surcharge_types or []):
+        return "needs_review", None, None, "项目含加收变体(surcharge_type=2)，加收项不计入重复/频次且无法从费用行区分基础/加收，需人工核对"
     counts = patient_db.daily_count(enc, mi_code)
     over = {d: c for d, c in counts.items() if c > 1}
     if over:
@@ -61,7 +61,7 @@ def main() -> int:
 
     out_items = []
     for it in matches.get("items", []):
-        mi_code, surcharge = it["mi_code"], it.get("surcharge_type", 0)
+        mi_code = it["mi_code"]
         groups: dict[str, list] = defaultdict(list)
         for rule in it["rules"]:
             groups[rule["violation_type"]].append(rule)
@@ -77,7 +77,7 @@ def main() -> int:
                 status, obs, thr, detail = "needs_review", age, None, "年龄阈值（如7周岁以下）需按规则解析，Phase 1 暂不实判"
                 rule_id = rep["id"]; layer = "deferred"
             elif vt in REPEAT_FREQ_TYPES:
-                status, obs, thr, detail = _eval_repeat(enc, mi_code, surcharge); rule_id = rep["id"]; layer = "deterministic"
+                status, obs, thr, detail = _eval_repeat(enc, mi_code, it.get("surcharge_types", [])); rule_id = rep["id"]; layer = "deterministic"
             else:
                 status, obs, thr, detail = "needs_clinical_review", None, None, "需临床判断"; rule_id = rep["id"]; layer = "clinical"
             evals.append({"rule_id": rule_id, "violation_type": vt, "layer": layer, "status": status,

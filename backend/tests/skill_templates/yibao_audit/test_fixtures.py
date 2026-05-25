@@ -11,7 +11,7 @@ class TestFixtures(unittest.TestCase):
         import sqlite3
         conn = sqlite3.connect(p); conn.row_factory = sqlite3.Row
         codes = {r["mi_code"] for r in conn.execute("SELECT DISTINCT mi_code FROM fee_item")}
-        self.assertSetEqual(codes, {"P-OK", "P-OVER", "G-FEM", "R-DUP", "C-CLIN", "P-MULTI", "A-CHILD"})
+        self.assertSetEqual(codes, {"P-OK", "P-OVER", "G-FEM", "R-DUP", "C-CLIN", "P-MULTI", "A-CHILD", "S-ADDON"})
         self.assertEqual(conn.execute("SELECT COUNT(*) c FROM fee_item WHERE mi_code='R-DUP'").fetchone()["c"], 3)
 
     def test_build_rules_has_duplicate_and_sibling_rules(self):

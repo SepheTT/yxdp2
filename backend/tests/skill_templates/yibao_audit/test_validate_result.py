@@ -102,3 +102,15 @@ class TestValidate(SkillTestCase):
         self.assertEqual(validate_result.main(), 1)
         v = json.loads((self.work / "validation.json").read_text())
         self.assertTrue(any(e["code"] == "confirmed_not_recomputable" for e in v["errors"]))
+
+    def test_addon_repeat_confirmed_rejected(self):
+        # 含加收变体的项目，confirmed 重复必须被 validate 拒绝（与 evaluate 同等 fail-closed）
+        self._write([{"item_id": "X1", "mi_code": "S-ADDON", "violation_type": "一天内重复收费",
+                      "support_status": "confirmed_violation", "rule_id": "R-ADDON",
+                      "observed": 2, "threshold": 1,
+                      "evidence": [{"evidence_id": "EV-FEE-FX-RDUP", "excerpt": "重复收费项目"}]}])
+        import validate_result
+        self.assertEqual(validate_result.main(), 1)
+        v = json.loads((self.work / "validation.json").read_text())
+        self.assertTrue(any(e["code"] == "numeric_claim_mismatch" and e.get("reason") == "surcharge_present_needs_review"
+                            for e in v["errors"]))
