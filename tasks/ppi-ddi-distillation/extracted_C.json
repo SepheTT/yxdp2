@@ -1,0 +1,2074 @@
+{
+  "agent_id": "C",
+  "assigned_aliases": [
+    "ppi_clinical_guideline_2020",
+    "antiplatelet_gi_2012"
+  ],
+  "extracted_candidates": [
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "requires_pharmacist_review",
+      "anchor_drug": null,
+      "anchor_class": "PPI",
+      "target_drug": "华法林",
+      "target_class": "anticoagulant",
+      "aliases": [
+        "warfarin"
+      ],
+      "interaction_type": "monitoring_required",
+      "severity_hint": "undetermined",
+      "mechanism": "PPI主要经CYP2C19和CYP3A4代谢；与同样经此通路代谢的药物或CYP2C19/3A4酶诱导剂、酶抑制剂、底物合用可能产生药代相互作用。",
+      "management": "如必须联合使用，宜选择相互作用最小的PPI品种，密切监测临床疗效和不良反应，必要时调整剂量和疗程。",
+      "monitoring": "监测目标药物的疗效与不良反应",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+        "chunk_order": 0,
+        "page_no": 1,
+        "paragraph_id": "sem_p1_0",
+        "section": "1.1.4 监测药物相关的不良反应",
+        "quote_text": "警惕质子泵抑制剂与其他药物合并使用引起的不良反应。质子泵抑制剂主要经过CYP2C19和CYP3A4代谢（见表1-3），与其他经CYP2C19和 CYP3A4代谢的药物或者酶诱导剂、酶抑制剂或底物合用可能会产生相互作用，如华法林、地西泮、苯妥英、茶碱、地高辛、卡马西平、氯吡格雷、硝苯地平、利巴韦林、甲氨蝶呤、人免疫缺陷病毒蛋白（HIV）蛋白酶抑制剂、伏立康唑和他克莫司等。",
+        "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::0",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "原文仅列出相互作用药物清单，未给出具体严重程度/管理建议，需药师按品种与底物特性进一步评估。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "requires_pharmacist_review",
+      "anchor_drug": null,
+      "anchor_class": "PPI",
+      "target_drug": "地西泮",
+      "target_class": "benzodiazepine",
+      "aliases": [
+        "diazepam"
+      ],
+      "interaction_type": "monitoring_required",
+      "severity_hint": "undetermined",
+      "mechanism": "PPI主要经CYP2C19和CYP3A4代谢；与同样经此通路代谢的药物或CYP2C19/3A4酶诱导剂、酶抑制剂、底物合用可能产生药代相互作用。",
+      "management": "如必须联合使用，宜选择相互作用最小的PPI品种，密切监测临床疗效和不良反应，必要时调整剂量和疗程。",
+      "monitoring": "监测目标药物的疗效与不良反应",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+        "chunk_order": 0,
+        "page_no": 1,
+        "paragraph_id": "sem_p1_0",
+        "section": "1.1.4 监测药物相关的不良反应",
+        "quote_text": "警惕质子泵抑制剂与其他药物合并使用引起的不良反应。质子泵抑制剂主要经过CYP2C19和CYP3A4代谢（见表1-3），与其他经CYP2C19和 CYP3A4代谢的药物或者酶诱导剂、酶抑制剂或底物合用可能会产生相互作用，如华法林、地西泮、苯妥英、茶碱、地高辛、卡马西平、氯吡格雷、硝苯地平、利巴韦林、甲氨蝶呤、人免疫缺陷病毒蛋白（HIV）蛋白酶抑制剂、伏立康唑和他克莫司等。",
+        "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::0",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "原文仅列出相互作用药物清单，未给出具体严重程度/管理建议，需药师按品种与底物特性进一步评估。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "requires_pharmacist_review",
+      "anchor_drug": null,
+      "anchor_class": "PPI",
+      "target_drug": "苯妥英",
+      "target_class": "antiepileptic",
+      "aliases": [
+        "phenytoin",
+        "苯妥英钠"
+      ],
+      "interaction_type": "monitoring_required",
+      "severity_hint": "undetermined",
+      "mechanism": "PPI主要经CYP2C19和CYP3A4代谢；与同样经此通路代谢的药物或CYP2C19/3A4酶诱导剂、酶抑制剂、底物合用可能产生药代相互作用。",
+      "management": "如必须联合使用，宜选择相互作用最小的PPI品种，密切监测临床疗效和不良反应，必要时调整剂量和疗程。",
+      "monitoring": "监测目标药物的疗效与不良反应",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+        "chunk_order": 0,
+        "page_no": 1,
+        "paragraph_id": "sem_p1_0",
+        "section": "1.1.4 监测药物相关的不良反应",
+        "quote_text": "警惕质子泵抑制剂与其他药物合并使用引起的不良反应。质子泵抑制剂主要经过CYP2C19和CYP3A4代谢（见表1-3），与其他经CYP2C19和 CYP3A4代谢的药物或者酶诱导剂、酶抑制剂或底物合用可能会产生相互作用，如华法林、地西泮、苯妥英、茶碱、地高辛、卡马西平、氯吡格雷、硝苯地平、利巴韦林、甲氨蝶呤、人免疫缺陷病毒蛋白（HIV）蛋白酶抑制剂、伏立康唑和他克莫司等。",
+        "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::0",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "原文仅列出相互作用药物清单，未给出具体严重程度/管理建议，需药师按品种与底物特性进一步评估。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "requires_pharmacist_review",
+      "anchor_drug": null,
+      "anchor_class": "PPI",
+      "target_drug": "茶碱",
+      "target_class": "xanthine",
+      "aliases": [
+        "theophylline"
+      ],
+      "interaction_type": "monitoring_required",
+      "severity_hint": "undetermined",
+      "mechanism": "PPI主要经CYP2C19和CYP3A4代谢；与同样经此通路代谢的药物或CYP2C19/3A4酶诱导剂、酶抑制剂、底物合用可能产生药代相互作用。",
+      "management": "如必须联合使用，宜选择相互作用最小的PPI品种，密切监测临床疗效和不良反应，必要时调整剂量和疗程。",
+      "monitoring": "监测目标药物的疗效与不良反应",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+        "chunk_order": 0,
+        "page_no": 1,
+        "paragraph_id": "sem_p1_0",
+        "section": "1.1.4 监测药物相关的不良反应",
+        "quote_text": "警惕质子泵抑制剂与其他药物合并使用引起的不良反应。质子泵抑制剂主要经过CYP2C19和CYP3A4代谢（见表1-3），与其他经CYP2C19和 CYP3A4代谢的药物或者酶诱导剂、酶抑制剂或底物合用可能会产生相互作用，如华法林、地西泮、苯妥英、茶碱、地高辛、卡马西平、氯吡格雷、硝苯地平、利巴韦林、甲氨蝶呤、人免疫缺陷病毒蛋白（HIV）蛋白酶抑制剂、伏立康唑和他克莫司等。",
+        "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::0",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "原文仅列出相互作用药物清单，未给出具体严重程度/管理建议，需药师按品种与底物特性进一步评估。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "requires_pharmacist_review",
+      "anchor_drug": null,
+      "anchor_class": "PPI",
+      "target_drug": "地高辛",
+      "target_class": "cardiac_glycoside",
+      "aliases": [
+        "digoxin"
+      ],
+      "interaction_type": "monitoring_required",
+      "severity_hint": "undetermined",
+      "mechanism": "PPI主要经CYP2C19和CYP3A4代谢；与同样经此通路代谢的药物或CYP2C19/3A4酶诱导剂、酶抑制剂、底物合用可能产生药代相互作用。",
+      "management": "如必须联合使用，宜选择相互作用最小的PPI品种，密切监测临床疗效和不良反应，必要时调整剂量和疗程。",
+      "monitoring": "监测目标药物的疗效与不良反应",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+        "chunk_order": 0,
+        "page_no": 1,
+        "paragraph_id": "sem_p1_0",
+        "section": "1.1.4 监测药物相关的不良反应",
+        "quote_text": "警惕质子泵抑制剂与其他药物合并使用引起的不良反应。质子泵抑制剂主要经过CYP2C19和CYP3A4代谢（见表1-3），与其他经CYP2C19和 CYP3A4代谢的药物或者酶诱导剂、酶抑制剂或底物合用可能会产生相互作用，如华法林、地西泮、苯妥英、茶碱、地高辛、卡马西平、氯吡格雷、硝苯地平、利巴韦林、甲氨蝶呤、人免疫缺陷病毒蛋白（HIV）蛋白酶抑制剂、伏立康唑和他克莫司等。",
+        "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::0",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "原文仅列出相互作用药物清单，未给出具体严重程度/管理建议，需药师按品种与底物特性进一步评估。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "requires_pharmacist_review",
+      "anchor_drug": null,
+      "anchor_class": "PPI",
+      "target_drug": "卡马西平",
+      "target_class": "antiepileptic",
+      "aliases": [
+        "carbamazepine"
+      ],
+      "interaction_type": "monitoring_required",
+      "severity_hint": "undetermined",
+      "mechanism": "PPI主要经CYP2C19和CYP3A4代谢；与同样经此通路代谢的药物或CYP2C19/3A4酶诱导剂、酶抑制剂、底物合用可能产生药代相互作用。",
+      "management": "如必须联合使用，宜选择相互作用最小的PPI品种，密切监测临床疗效和不良反应，必要时调整剂量和疗程。",
+      "monitoring": "监测目标药物的疗效与不良反应",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+        "chunk_order": 0,
+        "page_no": 1,
+        "paragraph_id": "sem_p1_0",
+        "section": "1.1.4 监测药物相关的不良反应",
+        "quote_text": "警惕质子泵抑制剂与其他药物合并使用引起的不良反应。质子泵抑制剂主要经过CYP2C19和CYP3A4代谢（见表1-3），与其他经CYP2C19和 CYP3A4代谢的药物或者酶诱导剂、酶抑制剂或底物合用可能会产生相互作用，如华法林、地西泮、苯妥英、茶碱、地高辛、卡马西平、氯吡格雷、硝苯地平、利巴韦林、甲氨蝶呤、人免疫缺陷病毒蛋白（HIV）蛋白酶抑制剂、伏立康唑和他克莫司等。",
+        "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::0",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "原文仅列出相互作用药物清单，未给出具体严重程度/管理建议，需药师按品种与底物特性进一步评估。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "requires_pharmacist_review",
+      "anchor_drug": null,
+      "anchor_class": "PPI",
+      "target_drug": "氯吡格雷",
+      "target_class": "antiplatelet",
+      "aliases": [
+        "clopidogrel"
+      ],
+      "interaction_type": "monitoring_required",
+      "severity_hint": "undetermined",
+      "mechanism": "PPI主要经CYP2C19和CYP3A4代谢；与同样经此通路代谢的药物或CYP2C19/3A4酶诱导剂、酶抑制剂、底物合用可能产生药代相互作用。",
+      "management": "如必须联合使用，宜选择相互作用最小的PPI品种，密切监测临床疗效和不良反应，必要时调整剂量和疗程。",
+      "monitoring": "监测目标药物的疗效与不良反应",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+        "chunk_order": 0,
+        "page_no": 1,
+        "paragraph_id": "sem_p1_0",
+        "section": "1.1.4 监测药物相关的不良反应",
+        "quote_text": "警惕质子泵抑制剂与其他药物合并使用引起的不良反应。质子泵抑制剂主要经过CYP2C19和CYP3A4代谢（见表1-3），与其他经CYP2C19和 CYP3A4代谢的药物或者酶诱导剂、酶抑制剂或底物合用可能会产生相互作用，如华法林、地西泮、苯妥英、茶碱、地高辛、卡马西平、氯吡格雷、硝苯地平、利巴韦林、甲氨蝶呤、人免疫缺陷病毒蛋白（HIV）蛋白酶抑制剂、伏立康唑和他克莫司等。",
+        "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::0",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "原文仅列出相互作用药物清单，未给出具体严重程度/管理建议，需药师按品种与底物特性进一步评估。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "requires_pharmacist_review",
+      "anchor_drug": null,
+      "anchor_class": "PPI",
+      "target_drug": "硝苯地平",
+      "target_class": null,
+      "aliases": [
+        "nifedipine"
+      ],
+      "interaction_type": "monitoring_required",
+      "severity_hint": "undetermined",
+      "mechanism": "PPI主要经CYP2C19和CYP3A4代谢；与同样经此通路代谢的药物或CYP2C19/3A4酶诱导剂、酶抑制剂、底物合用可能产生药代相互作用。",
+      "management": "如必须联合使用，宜选择相互作用最小的PPI品种，密切监测临床疗效和不良反应，必要时调整剂量和疗程。",
+      "monitoring": "监测目标药物的疗效与不良反应",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+        "chunk_order": 0,
+        "page_no": 1,
+        "paragraph_id": "sem_p1_0",
+        "section": "1.1.4 监测药物相关的不良反应",
+        "quote_text": "警惕质子泵抑制剂与其他药物合并使用引起的不良反应。质子泵抑制剂主要经过CYP2C19和CYP3A4代谢（见表1-3），与其他经CYP2C19和 CYP3A4代谢的药物或者酶诱导剂、酶抑制剂或底物合用可能会产生相互作用，如华法林、地西泮、苯妥英、茶碱、地高辛、卡马西平、氯吡格雷、硝苯地平、利巴韦林、甲氨蝶呤、人免疫缺陷病毒蛋白（HIV）蛋白酶抑制剂、伏立康唑和他克莫司等。",
+        "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::0",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "原文仅列出相互作用药物清单，未给出具体严重程度/管理建议，需药师按品种与底物特性进一步评估。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "requires_pharmacist_review",
+      "anchor_drug": null,
+      "anchor_class": "PPI",
+      "target_drug": "利巴韦林",
+      "target_class": null,
+      "aliases": [
+        "ribavirin"
+      ],
+      "interaction_type": "monitoring_required",
+      "severity_hint": "undetermined",
+      "mechanism": "PPI主要经CYP2C19和CYP3A4代谢；与同样经此通路代谢的药物或CYP2C19/3A4酶诱导剂、酶抑制剂、底物合用可能产生药代相互作用。",
+      "management": "如必须联合使用，宜选择相互作用最小的PPI品种，密切监测临床疗效和不良反应，必要时调整剂量和疗程。",
+      "monitoring": "监测目标药物的疗效与不良反应",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+        "chunk_order": 0,
+        "page_no": 1,
+        "paragraph_id": "sem_p1_0",
+        "section": "1.1.4 监测药物相关的不良反应",
+        "quote_text": "警惕质子泵抑制剂与其他药物合并使用引起的不良反应。质子泵抑制剂主要经过CYP2C19和CYP3A4代谢（见表1-3），与其他经CYP2C19和 CYP3A4代谢的药物或者酶诱导剂、酶抑制剂或底物合用可能会产生相互作用，如华法林、地西泮、苯妥英、茶碱、地高辛、卡马西平、氯吡格雷、硝苯地平、利巴韦林、甲氨蝶呤、人免疫缺陷病毒蛋白（HIV）蛋白酶抑制剂、伏立康唑和他克莫司等。",
+        "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::0",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "原文仅列出相互作用药物清单，未给出具体严重程度/管理建议，需药师按品种与底物特性进一步评估。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "requires_pharmacist_review",
+      "anchor_drug": null,
+      "anchor_class": "PPI",
+      "target_drug": "甲氨蝶呤",
+      "target_class": "antimetabolite",
+      "aliases": [
+        "methotrexate",
+        "MTX"
+      ],
+      "interaction_type": "monitoring_required",
+      "severity_hint": "undetermined",
+      "mechanism": "PPI主要经CYP2C19和CYP3A4代谢；与同样经此通路代谢的药物或CYP2C19/3A4酶诱导剂、酶抑制剂、底物合用可能产生药代相互作用。",
+      "management": "如必须联合使用，宜选择相互作用最小的PPI品种，密切监测临床疗效和不良反应，必要时调整剂量和疗程。",
+      "monitoring": "监测目标药物的疗效与不良反应",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+        "chunk_order": 0,
+        "page_no": 1,
+        "paragraph_id": "sem_p1_0",
+        "section": "1.1.4 监测药物相关的不良反应",
+        "quote_text": "警惕质子泵抑制剂与其他药物合并使用引起的不良反应。质子泵抑制剂主要经过CYP2C19和CYP3A4代谢（见表1-3），与其他经CYP2C19和 CYP3A4代谢的药物或者酶诱导剂、酶抑制剂或底物合用可能会产生相互作用，如华法林、地西泮、苯妥英、茶碱、地高辛、卡马西平、氯吡格雷、硝苯地平、利巴韦林、甲氨蝶呤、人免疫缺陷病毒蛋白（HIV）蛋白酶抑制剂、伏立康唑和他克莫司等。",
+        "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::0",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "原文仅列出相互作用药物清单，未给出具体严重程度/管理建议，需药师按品种与底物特性进一步评估。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "requires_pharmacist_review",
+      "anchor_drug": null,
+      "anchor_class": "PPI",
+      "target_drug": "人免疫缺陷病毒蛋白（HIV）蛋白酶抑制剂",
+      "target_class": "antiretroviral",
+      "aliases": [
+        "HIV PI",
+        "protease inhibitor",
+        "HIV蛋白酶抑制剂"
+      ],
+      "interaction_type": "monitoring_required",
+      "severity_hint": "undetermined",
+      "mechanism": "PPI主要经CYP2C19和CYP3A4代谢；与同样经此通路代谢的药物或CYP2C19/3A4酶诱导剂、酶抑制剂、底物合用可能产生药代相互作用。",
+      "management": "如必须联合使用，宜选择相互作用最小的PPI品种，密切监测临床疗效和不良反应，必要时调整剂量和疗程。",
+      "monitoring": "监测目标药物的疗效与不良反应",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+        "chunk_order": 0,
+        "page_no": 1,
+        "paragraph_id": "sem_p1_0",
+        "section": "1.1.4 监测药物相关的不良反应",
+        "quote_text": "警惕质子泵抑制剂与其他药物合并使用引起的不良反应。质子泵抑制剂主要经过CYP2C19和CYP3A4代谢（见表1-3），与其他经CYP2C19和 CYP3A4代谢的药物或者酶诱导剂、酶抑制剂或底物合用可能会产生相互作用，如华法林、地西泮、苯妥英、茶碱、地高辛、卡马西平、氯吡格雷、硝苯地平、利巴韦林、甲氨蝶呤、人免疫缺陷病毒蛋白（HIV）蛋白酶抑制剂、伏立康唑和他克莫司等。",
+        "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::0",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "原文仅列出相互作用药物清单，未给出具体严重程度/管理建议，需药师按品种与底物特性进一步评估。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "requires_pharmacist_review",
+      "anchor_drug": null,
+      "anchor_class": "PPI",
+      "target_drug": "伏立康唑",
+      "target_class": "antifungal_triazole",
+      "aliases": [
+        "voriconazole"
+      ],
+      "interaction_type": "monitoring_required",
+      "severity_hint": "undetermined",
+      "mechanism": "PPI主要经CYP2C19和CYP3A4代谢；与同样经此通路代谢的药物或CYP2C19/3A4酶诱导剂、酶抑制剂、底物合用可能产生药代相互作用。",
+      "management": "如必须联合使用，宜选择相互作用最小的PPI品种，密切监测临床疗效和不良反应，必要时调整剂量和疗程。",
+      "monitoring": "监测目标药物的疗效与不良反应",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+        "chunk_order": 0,
+        "page_no": 1,
+        "paragraph_id": "sem_p1_0",
+        "section": "1.1.4 监测药物相关的不良反应",
+        "quote_text": "警惕质子泵抑制剂与其他药物合并使用引起的不良反应。质子泵抑制剂主要经过CYP2C19和CYP3A4代谢（见表1-3），与其他经CYP2C19和 CYP3A4代谢的药物或者酶诱导剂、酶抑制剂或底物合用可能会产生相互作用，如华法林、地西泮、苯妥英、茶碱、地高辛、卡马西平、氯吡格雷、硝苯地平、利巴韦林、甲氨蝶呤、人免疫缺陷病毒蛋白（HIV）蛋白酶抑制剂、伏立康唑和他克莫司等。",
+        "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::0",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "原文仅列出相互作用药物清单，未给出具体严重程度/管理建议，需药师按品种与底物特性进一步评估。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "requires_pharmacist_review",
+      "anchor_drug": null,
+      "anchor_class": "PPI",
+      "target_drug": "他克莫司",
+      "target_class": "calcineurin_inhibitor",
+      "aliases": [
+        "tacrolimus",
+        "FK506"
+      ],
+      "interaction_type": "monitoring_required",
+      "severity_hint": "undetermined",
+      "mechanism": "PPI主要经CYP2C19和CYP3A4代谢；与同样经此通路代谢的药物或CYP2C19/3A4酶诱导剂、酶抑制剂、底物合用可能产生药代相互作用。",
+      "management": "如必须联合使用，宜选择相互作用最小的PPI品种，密切监测临床疗效和不良反应，必要时调整剂量和疗程。",
+      "monitoring": "监测目标药物的疗效与不良反应",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+        "chunk_order": 0,
+        "page_no": 1,
+        "paragraph_id": "sem_p1_0",
+        "section": "1.1.4 监测药物相关的不良反应",
+        "quote_text": "警惕质子泵抑制剂与其他药物合并使用引起的不良反应。质子泵抑制剂主要经过CYP2C19和CYP3A4代谢（见表1-3），与其他经CYP2C19和 CYP3A4代谢的药物或者酶诱导剂、酶抑制剂或底物合用可能会产生相互作用，如华法林、地西泮、苯妥英、茶碱、地高辛、卡马西平、氯吡格雷、硝苯地平、利巴韦林、甲氨蝶呤、人免疫缺陷病毒蛋白（HIV）蛋白酶抑制剂、伏立康唑和他克莫司等。",
+        "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::0",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "原文仅列出相互作用药物清单，未给出具体严重程度/管理建议，需药师按品种与底物特性进一步评估。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": null,
+      "anchor_class": "PPI",
+      "target_drug": "酮康唑",
+      "target_class": "azole_antifungal",
+      "aliases": [
+        "ketoconazole"
+      ],
+      "interaction_type": "use_with_caution",
+      "severity_hint": "medium",
+      "mechanism": "PPI升高胃内pH，影响该药物的溶解/吸收（吸收依赖酸性环境）。",
+      "management": "如必须联合，选择相互作用最小的PPI品种，密切监测临床疗效与不良反应，必要时调整剂量与疗程。",
+      "monitoring": "目标药物的临床疗效与血药/疗效指标",
+      "route_scope": [
+        "oral"
+      ],
+      "formulation_scope": [],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+        "chunk_order": 0,
+        "page_no": 1,
+        "paragraph_id": "sem_p1_0",
+        "section": "1.1.5 关注药物相互作用",
+        "quote_text": "质子泵抑制剂可改变胃内pH而影响其他药物的吸收和/或溶解，如酮康唑、伊曲康唑、卡培他滨等。如必须联合使用，宜选择相互作用最小的品种，密切监测临床疗效和不良反应，及时调整用药剂量和疗程。",
+        "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::0",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "明确pH吸收机制+管理建议，可执行。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": null,
+      "anchor_class": "PPI",
+      "target_drug": "伊曲康唑",
+      "target_class": "azole_antifungal",
+      "aliases": [
+        "itraconazole"
+      ],
+      "interaction_type": "use_with_caution",
+      "severity_hint": "medium",
+      "mechanism": "PPI升高胃内pH，影响该药物的溶解/吸收（吸收依赖酸性环境）。",
+      "management": "如必须联合，选择相互作用最小的PPI品种，密切监测临床疗效与不良反应，必要时调整剂量与疗程。",
+      "monitoring": "目标药物的临床疗效与血药/疗效指标",
+      "route_scope": [
+        "oral"
+      ],
+      "formulation_scope": [],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+        "chunk_order": 0,
+        "page_no": 1,
+        "paragraph_id": "sem_p1_0",
+        "section": "1.1.5 关注药物相互作用",
+        "quote_text": "质子泵抑制剂可改变胃内pH而影响其他药物的吸收和/或溶解，如酮康唑、伊曲康唑、卡培他滨等。如必须联合使用，宜选择相互作用最小的品种，密切监测临床疗效和不良反应，及时调整用药剂量和疗程。",
+        "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::0",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "明确pH吸收机制+管理建议，可执行。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": null,
+      "anchor_class": "PPI",
+      "target_drug": "卡培他滨",
+      "target_class": "antimetabolite",
+      "aliases": [
+        "capecitabine"
+      ],
+      "interaction_type": "use_with_caution",
+      "severity_hint": "medium",
+      "mechanism": "PPI升高胃内pH，影响该药物的溶解/吸收（吸收依赖酸性环境）。",
+      "management": "如必须联合，选择相互作用最小的PPI品种，密切监测临床疗效与不良反应，必要时调整剂量与疗程。",
+      "monitoring": "目标药物的临床疗效与血药/疗效指标",
+      "route_scope": [
+        "oral"
+      ],
+      "formulation_scope": [],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+        "chunk_order": 0,
+        "page_no": 1,
+        "paragraph_id": "sem_p1_0",
+        "section": "1.1.5 关注药物相互作用",
+        "quote_text": "质子泵抑制剂可改变胃内pH而影响其他药物的吸收和/或溶解，如酮康唑、伊曲康唑、卡培他滨等。如必须联合使用，宜选择相互作用最小的品种，密切监测临床疗效和不良反应，及时调整用药剂量和疗程。",
+        "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::0",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "明确pH吸收机制+管理建议，可执行。"
+    },
+    {
+      "candidate_kind": "compatibility",
+      "candidate_status": "executable",
+      "anchor_drug": null,
+      "anchor_class": "PPI",
+      "target_drug": null,
+      "target_class": null,
+      "aliases": [],
+      "interaction_type": "do_not_mix",
+      "severity_hint": "medium",
+      "mechanism": "大多数PPI为弱碱性，与酸性药物中和反应导致浑浊和沉淀。",
+      "management": "建议单独输注；选择适宜溶媒；输注前后冲管。",
+      "monitoring": "观察液体澄清度，发生浑浊/沉淀立即停用。",
+      "route_scope": [
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "injection",
+        "powder_for_injection"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+        "chunk_order": 0,
+        "page_no": 1,
+        "paragraph_id": "sem_p1_0",
+        "section": "1.1.5 关注药物相互作用（配伍）",
+        "quote_text": "大多数质子泵抑制剂为弱碱性药物，易与酸性药物发生中和反应，建议单独输注，并选择适宜溶媒。质子泵抑制剂输注前后也应冲管，避免配伍禁忌导致药液的浑浊和沉淀。",
+        "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::0",
+        "source_type": "guideline_compatibility_distillation"
+      },
+      "extraction_notes": "明确配伍约束、给出管理建议。"
+    },
+    {
+      "candidate_kind": "admin_constraint",
+      "candidate_status": "executable",
+      "anchor_drug": null,
+      "anchor_class": "PPI",
+      "target_drug": null,
+      "target_class": null,
+      "aliases": [],
+      "interaction_type": "route_specific",
+      "severity_hint": "medium",
+      "mechanism": "肠溶制剂破坏会被胃酸降解；整片吞服可保护肠溶包衣。",
+      "management": "整片/粒吞服，不可咀嚼或压碎；不能吞咽者改用肠溶颗粒、肠溶片或口崩片，口服或鼻胃管给药。",
+      "monitoring": "评估患者吞咽能力",
+      "route_scope": [
+        "oral"
+      ],
+      "formulation_scope": [
+        "enteric_coated",
+        "tablet",
+        "capsule",
+        "oral_disintegrating",
+        "granules"
+      ],
+      "population_scope": [
+        "adult",
+        "elderly"
+      ],
+      "source_ref": {
+        "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+        "chunk_order": 0,
+        "page_no": 1,
+        "paragraph_id": "sem_p1_0",
+        "section": "1.1.2.2 用法用量",
+        "quote_text": "口服用质子泵抑制剂多为肠溶制剂，必须整片/粒吞服，不可咀嚼或压碎；对于不能吞咽药片或胶囊的患者，宜选用可分散于液体中的肠溶颗粒、肠溶片或者口崩片，口服或者鼻胃管给药。",
+        "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::0",
+        "source_type": "guideline_admin_constraint_distillation"
+      },
+      "extraction_notes": "类级别口服给药约束，给药途径与剂型明确。"
+    },
+    {
+      "candidate_kind": "admin_constraint",
+      "candidate_status": "executable",
+      "anchor_drug": null,
+      "anchor_class": "PPI",
+      "target_drug": null,
+      "target_class": null,
+      "aliases": [],
+      "interaction_type": "route_specific",
+      "severity_hint": "low",
+      "mechanism": "长时间禁食后壁细胞H+/K+-ATP酶最多，PPI对食物刺激泌酸的抑制最有效。",
+      "management": "在早餐前30~60min服用。",
+      "monitoring": "症状控制",
+      "route_scope": [
+        "oral"
+      ],
+      "formulation_scope": [
+        "tablet",
+        "capsule",
+        "enteric_coated"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+        "chunk_order": 3,
+        "page_no": 3,
+        "paragraph_id": "sem_p3_3",
+        "section": "3 常用质子泵抑制剂的适应证和注意事项（服用时机）",
+        "quote_text": "质子泵抑制剂应在早餐前30~60min服用",
+        "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::3",
+        "source_type": "guideline_admin_constraint_distillation"
+      },
+      "extraction_notes": "明确服药时机，可执行。"
+    },
+    {
+      "candidate_kind": "admin_constraint",
+      "candidate_status": "executable",
+      "anchor_drug": "奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": null,
+      "target_class": null,
+      "aliases": [
+        "omeprazole"
+      ],
+      "interaction_type": "route_specific",
+      "severity_hint": "medium",
+      "mechanism": "肠溶片包衣保护，破坏后被胃酸降解。",
+      "management": "整片吞服，≥50 mL液体送服，不可咀嚼/压碎；分散液30 min内服完。",
+      "monitoring": "依从性",
+      "route_scope": [
+        "oral"
+      ],
+      "formulation_scope": [
+        "enteric_coated",
+        "tablet"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+        "chunk_order": 4,
+        "page_no": 4,
+        "paragraph_id": "sem_p4_4",
+        "section": "3.1.2.1 奥美拉唑 口服",
+        "quote_text": "口服肠溶片必须整片吞服，至少用半杯液体（ $ \\geqslant 5 0 \\mathrm{~ m L} $ ）送服。药片不可咀嚼或压碎，可将其分散于水或微酸液体中（如果汁），分散液必须在30min内服用。",
+        "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4",
+        "source_type": "guideline_admin_constraint_distillation"
+      },
+      "extraction_notes": "明确给药约束与30min分散时限。"
+    },
+    {
+      "candidate_kind": "compatibility",
+      "candidate_status": "executable",
+      "anchor_drug": "奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": null,
+      "target_class": null,
+      "aliases": [
+        "omeprazole"
+      ],
+      "interaction_type": "diluent_incompatible",
+      "severity_hint": "high",
+      "mechanism": "奥美拉唑钠对溶媒敏感；非专用溶媒会引起化学不稳定。",
+      "management": "用10 mL专用溶媒溶解，禁止用其他溶媒。",
+      "monitoring": "观察药液澄清度",
+      "route_scope": [
+        "iv"
+      ],
+      "formulation_scope": [
+        "powder_for_injection"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+        "chunk_order": 4,
+        "page_no": 4,
+        "paragraph_id": "sem_p4_4",
+        "section": "3.1.2.2 奥美拉唑 注射剂（静脉注射溶媒）",
+        "quote_text": "注射用奥美拉唑钠（仅供静脉注射）临用前将10 mL专用溶媒注入冻干粉小瓶内，禁止用其他溶媒溶解配制后应缓慢注射至少2.5 min，最大速率每分钟4 mL",
+        "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4",
+        "source_type": "guideline_compatibility_distillation"
+      },
+      "extraction_notes": "明确禁用其他溶媒，可执行。"
+    },
+    {
+      "candidate_kind": "admin_constraint",
+      "candidate_status": "executable",
+      "anchor_drug": "奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": null,
+      "target_class": null,
+      "aliases": [
+        "omeprazole"
+      ],
+      "interaction_type": "infusion_time_limit",
+      "severity_hint": "medium",
+      "mechanism": "静脉注射给药需控制速率以保证安全性。",
+      "management": "缓慢注射至少2.5 min，最大速率每分钟4 mL。",
+      "monitoring": "注射期间生命体征",
+      "route_scope": [
+        "iv"
+      ],
+      "formulation_scope": [
+        "powder_for_injection"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+        "chunk_order": 4,
+        "page_no": 4,
+        "paragraph_id": "sem_p4_4",
+        "section": "3.1.2.2 奥美拉唑 注射剂（静脉注射速率）",
+        "quote_text": "注射用奥美拉唑钠（仅供静脉注射）临用前将10 mL专用溶媒注入冻干粉小瓶内，禁止用其他溶媒溶解配制后应缓慢注射至少2.5 min，最大速率每分钟4 mL",
+        "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4",
+        "source_type": "guideline_admin_constraint_distillation"
+      },
+      "extraction_notes": "明确注射时长与最大速率。"
+    },
+    {
+      "candidate_kind": "compatibility",
+      "candidate_status": "executable",
+      "anchor_drug": "奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": null,
+      "target_class": null,
+      "aliases": [
+        "omeprazole"
+      ],
+      "interaction_type": "diluent_incompatible",
+      "severity_hint": "high",
+      "mechanism": "其他溶剂或药物会破坏药液稳定性。",
+      "management": "仅用100 mL 0.9%氯化钠或5%葡萄糖注射液溶解；禁止用其他溶剂或药物溶解和稀释。",
+      "monitoring": "观察药液澄清度",
+      "route_scope": [
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+        "chunk_order": 4,
+        "page_no": 4,
+        "paragraph_id": "sem_p4_4",
+        "section": "3.1.2.2 奥美拉唑 注射剂（滴注溶媒）",
+        "quote_text": "注射用奥美拉唑钠（仅供静脉滴注）粉针剂应溶于100 mL 0.9%氯化钠注射液或100 mL 5%葡萄糖注射液中，应至少在20~30 min或更长时间内静脉滴注。禁止用其他溶剂或药物溶解和稀释",
+        "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4",
+        "source_type": "guideline_compatibility_distillation"
+      },
+      "extraction_notes": "明确允许与禁止的溶媒。"
+    },
+    {
+      "candidate_kind": "admin_constraint",
+      "candidate_status": "executable",
+      "anchor_drug": "奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": null,
+      "target_class": null,
+      "aliases": [
+        "omeprazole"
+      ],
+      "interaction_type": "infusion_time_limit",
+      "severity_hint": "medium",
+      "mechanism": "缓慢静脉滴注可减少注射部位反应与速率相关风险。",
+      "management": "100 mL 0.9%氯化钠或5%葡萄糖注射液稀释，至少20~30 min或更长时间静脉滴注。",
+      "monitoring": "滴速、输注完成时间",
+      "route_scope": [
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+        "chunk_order": 4,
+        "page_no": 4,
+        "paragraph_id": "sem_p4_4",
+        "section": "3.1.2.2 奥美拉唑 注射剂（滴注时长）",
+        "quote_text": "注射用奥美拉唑钠（仅供静脉滴注）粉针剂应溶于100 mL 0.9%氯化钠注射液或100 mL 5%葡萄糖注射液中，应至少在20~30 min或更长时间内静脉滴注。禁止用其他溶剂或药物溶解和稀释",
+        "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4",
+        "source_type": "guideline_admin_constraint_distillation"
+      },
+      "extraction_notes": "明确稀释体积与滴注时长。"
+    },
+    {
+      "candidate_kind": "admin_constraint",
+      "candidate_status": "executable",
+      "anchor_drug": "奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": null,
+      "target_class": null,
+      "aliases": [
+        "omeprazole"
+      ],
+      "interaction_type": "reconstitution_time_limit",
+      "severity_hint": "medium",
+      "mechanism": "奥美拉唑钠溶液稳定性随溶媒不同而不同。",
+      "management": "静脉注射剂溶后4 h内用；静脉滴注溶于5%葡萄糖6 h内用，溶于0.9%氯化钠12 h内用。",
+      "monitoring": "配置时间记录",
+      "route_scope": [
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+        "chunk_order": 4,
+        "page_no": 4,
+        "paragraph_id": "sem_p4_4",
+        "section": "3.1.2.2 奥美拉唑 注射剂（配置后保存时间）",
+        "quote_text": "注射用奥美拉唑钠（仅供静脉注射）溶解后必须在4 h内使用。注射用奥美拉唑钠（仅供静脉滴注）溶于5%葡萄糖注射液后应在6 h内使用；溶于0.9%氯化钠注射液后可在12 h内使用。",
+        "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4",
+        "source_type": "guideline_admin_constraint_distillation"
+      },
+      "extraction_notes": "明确不同溶媒下配置后使用时限。"
+    },
+    {
+      "candidate_kind": "admin_constraint",
+      "candidate_status": "executable",
+      "anchor_drug": "兰索拉唑",
+      "anchor_class": "PPI",
+      "target_drug": null,
+      "target_class": null,
+      "aliases": [
+        "lansoprazole"
+      ],
+      "interaction_type": "route_specific",
+      "severity_hint": "medium",
+      "mechanism": "静脉给药仅限短期替代不宜口服情形。",
+      "management": "每次30 mg，2次/d，疗程不超过7 d；可口服后即转口服。",
+      "monitoring": "评估能否口服",
+      "route_scope": [
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "injection"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+        "chunk_order": 4,
+        "page_no": 4,
+        "paragraph_id": "sem_p4_4",
+        "section": "3.2.2 兰索拉唑 合理用药要点",
+        "quote_text": "注射剂通常成年人每次30mg，2次/d，疗程不超过7d。一旦患者可以口服药物，应改换为兰索拉唑口服剂型",
+        "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4",
+        "source_type": "guideline_admin_constraint_distillation"
+      },
+      "extraction_notes": "明确最长疗程与转口服。"
+    },
+    {
+      "candidate_kind": "admin_constraint",
+      "candidate_status": "executable",
+      "anchor_drug": "兰索拉唑",
+      "anchor_class": "PPI",
+      "target_drug": null,
+      "target_class": null,
+      "aliases": [
+        "lansoprazole"
+      ],
+      "interaction_type": "infusion_time_limit",
+      "severity_hint": "medium",
+      "mechanism": "缓慢滴注与正确稀释保证药效与减少反应。",
+      "management": "5 mL灭菌注射用水溶解后用100 mL 0.9%氯化钠稀释，静脉滴注时间≥30 min。",
+      "monitoring": "滴速",
+      "route_scope": [
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "injection"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+        "chunk_order": 4,
+        "page_no": 4,
+        "paragraph_id": "sem_p4_4",
+        "section": "3.2.2 兰索拉唑 注射剂（溶解/稀释/时长）",
+        "quote_text": "注射剂临用前将瓶中内容物用5mL灭菌注射用水溶解，再用100mL 0.9%氯化钠注射液稀释供静脉滴注，静脉滴注时间不少于30min",
+        "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4",
+        "source_type": "guideline_admin_constraint_distillation"
+      },
+      "extraction_notes": "明确溶媒与时长。"
+    },
+    {
+      "candidate_kind": "admin_constraint",
+      "candidate_status": "executable",
+      "anchor_drug": "兰索拉唑",
+      "anchor_class": "PPI",
+      "target_drug": null,
+      "target_class": null,
+      "aliases": [
+        "lansoprazole"
+      ],
+      "interaction_type": "route_specific",
+      "severity_hint": "high",
+      "mechanism": "输液可能产生沉淀，未过滤可致小血管栓塞。",
+      "management": "静脉滴注时配孔径1.2 μm过滤器。",
+      "monitoring": "输液器过滤完整性",
+      "route_scope": [
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "injection"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+        "chunk_order": 4,
+        "page_no": 4,
+        "paragraph_id": "sem_p4_4",
+        "section": "3.2.2 兰索拉唑 注射剂（过滤器）",
+        "quote_text": "静脉滴注时应配有孔径为1.2 $ \\mu\\mathrm{m} $的过滤器，以便去除输液过程中可能产生的沉淀物。这些沉淀物有可能引起小血管栓塞而产生严重后果",
+        "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4",
+        "source_type": "guideline_admin_constraint_distillation"
+      },
+      "extraction_notes": "明确过滤器要求，可执行。"
+    },
+    {
+      "candidate_kind": "admin_constraint",
+      "candidate_status": "executable",
+      "anchor_drug": "泮托拉唑",
+      "anchor_class": "PPI",
+      "target_drug": null,
+      "target_class": null,
+      "aliases": [
+        "pantoprazole"
+      ],
+      "interaction_type": "route_specific",
+      "severity_hint": "low",
+      "mechanism": "肠溶片需保护包衣；空腹给药增强抑酸效果。",
+      "management": "肠溶片不咀嚼或咬碎，早餐前1 h配水完整服用。",
+      "monitoring": "服药时机",
+      "route_scope": [
+        "oral"
+      ],
+      "formulation_scope": [
+        "enteric_coated",
+        "tablet"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+        "chunk_order": 4,
+        "page_no": 4,
+        "paragraph_id": "sem_p4_4",
+        "section": "3.3.2.1 泮托拉唑 口服",
+        "quote_text": "肠溶片不能咀嚼或咬碎，应在早餐前1h配水完整服用",
+        "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4",
+        "source_type": "guideline_admin_constraint_distillation"
+      },
+      "extraction_notes": "明确口服时机。"
+    },
+    {
+      "candidate_kind": "admin_constraint",
+      "candidate_status": "executable",
+      "anchor_drug": "泮托拉唑",
+      "anchor_class": "PPI",
+      "target_drug": null,
+      "target_class": null,
+      "aliases": [
+        "pantoprazole"
+      ],
+      "interaction_type": "route_specific",
+      "severity_hint": "medium",
+      "mechanism": "限制注射剂使用避免长期不必要静脉给药。",
+      "management": "短期使用，不超过7~10 d；可口服即停注射剂。",
+      "monitoring": "评估可否口服",
+      "route_scope": [
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "injection"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+        "chunk_order": 4,
+        "page_no": 4,
+        "paragraph_id": "sem_p4_4",
+        "section": "3.3.2.2 泮托拉唑 注射剂（疗程）",
+        "quote_text": "仅短期(不超过7~10d)用于不宜口服药物的患者。一旦患者可以口服药物，则不可继续使用注射用泮托拉唑",
+        "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4",
+        "source_type": "guideline_admin_constraint_distillation"
+      },
+      "extraction_notes": "明确最长疗程。"
+    },
+    {
+      "candidate_kind": "admin_constraint",
+      "candidate_status": "executable",
+      "anchor_drug": "泮托拉唑",
+      "anchor_class": "PPI",
+      "target_drug": null,
+      "target_class": null,
+      "aliases": [
+        "pantoprazole"
+      ],
+      "interaction_type": "infusion_time_limit",
+      "severity_hint": "medium",
+      "mechanism": "静脉给药时间与稀释要求保证药效与稳定性。",
+      "management": "10 mL 0.9%氯化钠溶解可直接静脉输注（>2 min），或加100 mL 0.9%氯化钠/5%葡萄糖稀释后静脉滴注15~60 min。",
+      "monitoring": "滴速记录",
+      "route_scope": [
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "injection"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+        "chunk_order": 5,
+        "page_no": 5,
+        "paragraph_id": "sem_p5_5",
+        "section": "3.3.2.2 泮托拉唑 注射剂（溶媒/时长）",
+        "quote_text": "临用前将10 mL 0.9%氯化钠注射液注入冻干粉小瓶内，此液可直接静脉输注，时间须超过2min；也可将溶解后的药液加入100mL 0.9%氯化钠注射液或5%葡萄糖注射液中稀释后静脉滴注，15~60min内滴完。",
+        "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::5",
+        "source_type": "guideline_admin_constraint_distillation"
+      },
+      "extraction_notes": "明确两种给药方式与时长。"
+    },
+    {
+      "candidate_kind": "admin_constraint",
+      "candidate_status": "executable",
+      "anchor_drug": "泮托拉唑",
+      "anchor_class": "PPI",
+      "target_drug": null,
+      "target_class": null,
+      "aliases": [
+        "pantoprazole"
+      ],
+      "interaction_type": "reconstitution_time_limit",
+      "severity_hint": "medium",
+      "mechanism": "配置后溶液稳定性受时间限制。",
+      "management": "配置后12 h内使用。",
+      "monitoring": "配置时间记录",
+      "route_scope": [
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "injection"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+        "chunk_order": 5,
+        "page_no": 5,
+        "paragraph_id": "sem_p5_5",
+        "section": "3.3.2.2 泮托拉唑 注射剂（保存时间）",
+        "quote_text": "配置后溶液保存时间：12h。",
+        "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::5",
+        "source_type": "guideline_admin_constraint_distillation"
+      },
+      "extraction_notes": "明确保存时限。"
+    },
+    {
+      "candidate_kind": "admin_constraint",
+      "candidate_status": "executable",
+      "anchor_drug": "雷贝拉唑",
+      "anchor_class": "PPI",
+      "target_drug": null,
+      "target_class": null,
+      "aliases": [
+        "rabeprazole"
+      ],
+      "interaction_type": "route_specific",
+      "severity_hint": "medium",
+      "mechanism": "仅作短期注射途径替代。",
+      "management": "仅供静脉滴注，疗程≤5 d，可口服即转口服。",
+      "monitoring": "评估口服可能性",
+      "route_scope": [
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "injection"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+        "chunk_order": 5,
+        "page_no": 5,
+        "paragraph_id": "sem_p5_5",
+        "section": "3.4.2 雷贝拉唑 注射剂（疗程）",
+        "quote_text": "注射剂仅供静脉滴注，疗程不超过5d。一旦患者可以口服给药，应改为雷贝拉唑钠口服剂型给药。",
+        "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::5",
+        "source_type": "guideline_admin_constraint_distillation"
+      },
+      "extraction_notes": "明确给药途径与疗程上限。"
+    },
+    {
+      "candidate_kind": "admin_constraint",
+      "candidate_status": "executable",
+      "anchor_drug": "雷贝拉唑",
+      "anchor_class": "PPI",
+      "target_drug": null,
+      "target_class": null,
+      "aliases": [
+        "rabeprazole"
+      ],
+      "interaction_type": "infusion_time_limit",
+      "severity_hint": "medium",
+      "mechanism": "稀释与滴注时长保证药液稳定与安全。",
+      "management": "5 mL 0.9%氯化钠溶解，再用100 mL 0.9%氯化钠稀释，15~30 min内滴完。",
+      "monitoring": "滴速",
+      "route_scope": [
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "injection"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+        "chunk_order": 5,
+        "page_no": 5,
+        "paragraph_id": "sem_p5_5",
+        "section": "3.4.2 雷贝拉唑 注射剂（溶媒/时长）",
+        "quote_text": "临用前以5mL0.9%氯化钠注射液溶解，溶解后的药液加入100mL0.9%氯化钠注射液中，稀释后供静脉滴注，静滴要求 15~30min内完成。",
+        "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::5",
+        "source_type": "guideline_admin_constraint_distillation"
+      },
+      "extraction_notes": "明确溶媒与滴注时长。"
+    },
+    {
+      "candidate_kind": "admin_constraint",
+      "candidate_status": "executable",
+      "anchor_drug": "雷贝拉唑",
+      "anchor_class": "PPI",
+      "target_drug": null,
+      "target_class": null,
+      "aliases": [
+        "rabeprazole"
+      ],
+      "interaction_type": "reconstitution_time_limit",
+      "severity_hint": "medium",
+      "mechanism": "配置后溶液稳定性较短。",
+      "management": "配置后2 h内使用。",
+      "monitoring": "配置时间记录",
+      "route_scope": [
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "injection"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+        "chunk_order": 5,
+        "page_no": 5,
+        "paragraph_id": "sem_p5_5",
+        "section": "3.4.2 雷贝拉唑 注射剂（保存时间）",
+        "quote_text": "配置后溶液保存时间：2h。",
+        "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::5",
+        "source_type": "guideline_admin_constraint_distillation"
+      },
+      "extraction_notes": "明确保存时限。"
+    },
+    {
+      "candidate_kind": "admin_constraint",
+      "candidate_status": "executable",
+      "anchor_drug": "艾司奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": null,
+      "target_class": null,
+      "aliases": [
+        "esomeprazole"
+      ],
+      "interaction_type": "route_specific",
+      "severity_hint": "medium",
+      "mechanism": "肠溶包衣需保护。",
+      "management": "整片吞服，不咀嚼或压碎。",
+      "monitoring": "依从性",
+      "route_scope": [
+        "oral"
+      ],
+      "formulation_scope": [
+        "enteric_coated",
+        "tablet"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+        "chunk_order": 5,
+        "page_no": 5,
+        "paragraph_id": "sem_p5_5",
+        "section": "3.5.2.1 艾司奥美拉唑 口服",
+        "quote_text": "药片应和液体一起整片吞服，而不应当咀嚼或压碎",
+        "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::5",
+        "source_type": "guideline_admin_constraint_distillation"
+      },
+      "extraction_notes": "口服给药约束。"
+    },
+    {
+      "candidate_kind": "admin_constraint",
+      "candidate_status": "executable",
+      "anchor_drug": "艾司奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": null,
+      "target_class": null,
+      "aliases": [
+        "esomeprazole"
+      ],
+      "interaction_type": "infusion_time_limit",
+      "severity_hint": "medium",
+      "mechanism": "静脉注射需要缓慢给药保证安全性。",
+      "management": "5 mL 0.9%氯化钠溶解，静脉注射时间≥3 min。",
+      "monitoring": "注射时长",
+      "route_scope": [
+        "iv"
+      ],
+      "formulation_scope": [
+        "injection",
+        "powder_for_injection"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+        "chunk_order": 5,
+        "page_no": 5,
+        "paragraph_id": "sem_p5_5",
+        "section": "3.5.2.2 艾司奥美拉唑 注射剂（静脉注射）",
+        "quote_text": "注射液的制备是通过加入5mL的0.9%氯化钠注射液至本品小瓶中供静脉注射使用，静脉注射时间应至少在3min以上。",
+        "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::5",
+        "source_type": "guideline_admin_constraint_distillation"
+      },
+      "extraction_notes": "明确溶媒与注射时长。"
+    },
+    {
+      "candidate_kind": "admin_constraint",
+      "candidate_status": "executable",
+      "anchor_drug": "艾司奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": null,
+      "target_class": null,
+      "aliases": [
+        "esomeprazole"
+      ],
+      "interaction_type": "infusion_time_limit",
+      "severity_hint": "medium",
+      "mechanism": "稀释与滴注时长保证安全性。",
+      "management": "100 mL 0.9%氯化钠稀释，静脉滴注10~30 min。",
+      "monitoring": "滴速",
+      "route_scope": [
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "injection",
+        "powder_for_injection"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+        "chunk_order": 5,
+        "page_no": 5,
+        "paragraph_id": "sem_p5_5",
+        "section": "3.5.2.2 艾司奥美拉唑 注射剂（静脉滴注）",
+        "quote_text": "滴注液的制备是溶解至100mL 0.9%氯化钠注射液中，供静脉滴注使用，静脉滴注时间应在10~30min。",
+        "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::5",
+        "source_type": "guideline_admin_constraint_distillation"
+      },
+      "extraction_notes": "明确稀释与滴注时长。"
+    },
+    {
+      "candidate_kind": "admin_constraint",
+      "candidate_status": "executable",
+      "anchor_drug": "艾司奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": null,
+      "target_class": null,
+      "aliases": [
+        "esomeprazole"
+      ],
+      "interaction_type": "reconstitution_time_limit",
+      "severity_hint": "medium",
+      "mechanism": "配置后溶液稳定性。",
+      "management": "配置后12 h内使用，保存温度<30°C。",
+      "monitoring": "配置时间记录",
+      "route_scope": [
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "injection",
+        "powder_for_injection"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+        "chunk_order": 5,
+        "page_no": 5,
+        "paragraph_id": "sem_p5_5",
+        "section": "3.5.2.2 艾司奥美拉唑 注射剂（保存时间）",
+        "quote_text": "配置后溶液保存时间： 12h，保存在 $ 30^{\\circ} \\mathrm{C} $以下。",
+        "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::5",
+        "source_type": "guideline_admin_constraint_distillation"
+      },
+      "extraction_notes": "明确保存时限与温度。"
+    },
+    {
+      "candidate_kind": "admin_constraint",
+      "candidate_status": "executable",
+      "anchor_drug": "艾普拉唑",
+      "anchor_class": "PPI",
+      "target_drug": null,
+      "target_class": null,
+      "aliases": [
+        "ilaprazole"
+      ],
+      "interaction_type": "route_specific",
+      "severity_hint": "low",
+      "mechanism": "片剂需整片吞服。",
+      "management": "片剂不咀嚼或压碎，整片吞服。",
+      "monitoring": "依从性",
+      "route_scope": [
+        "oral"
+      ],
+      "formulation_scope": [
+        "tablet"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+        "chunk_order": 6,
+        "page_no": 5,
+        "paragraph_id": "sem_p5_6",
+        "section": "3.6.2 艾普拉唑 口服",
+        "quote_text": "片剂不能咀嚼或压碎，应整片吞服",
+        "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::6",
+        "source_type": "guideline_admin_constraint_distillation"
+      },
+      "extraction_notes": "口服给药约束。"
+    },
+    {
+      "candidate_kind": "admin_constraint",
+      "candidate_status": "executable",
+      "anchor_drug": "艾普拉唑",
+      "anchor_class": "PPI",
+      "target_drug": null,
+      "target_class": null,
+      "aliases": [
+        "ilaprazole"
+      ],
+      "interaction_type": "infusion_time_limit",
+      "severity_hint": "medium",
+      "mechanism": "稀释与滴注时长保证药液稳定。",
+      "management": "10 mg溶于100 mL 0.9%氯化钠，带过滤装置输液器静脉滴注30 min滴完。",
+      "monitoring": "滴速、过滤器",
+      "route_scope": [
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "injection"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+        "chunk_order": 6,
+        "page_no": 5,
+        "paragraph_id": "sem_p5_6",
+        "section": "3.6.2 艾普拉唑 注射剂（溶媒/时长/过滤）",
+        "quote_text": "注射剂10 mg完全溶解于100 mL 0.9%氯化钠注射液中，用带过滤装置的输液器静脉滴注，30 min滴完。",
+        "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::6",
+        "source_type": "guideline_admin_constraint_distillation"
+      },
+      "extraction_notes": "明确溶媒、过滤、时长。"
+    },
+    {
+      "candidate_kind": "admin_constraint",
+      "candidate_status": "executable",
+      "anchor_drug": "艾普拉唑",
+      "anchor_class": "PPI",
+      "target_drug": null,
+      "target_class": null,
+      "aliases": [
+        "ilaprazole"
+      ],
+      "interaction_type": "reconstitution_time_limit",
+      "severity_hint": "medium",
+      "mechanism": "配置后溶液稳定性较短。",
+      "management": "配置后3 h内使用。",
+      "monitoring": "配置时间记录",
+      "route_scope": [
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "injection"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+        "chunk_order": 6,
+        "page_no": 5,
+        "paragraph_id": "sem_p5_6",
+        "section": "3.6.2 艾普拉唑 注射剂（保存时间）",
+        "quote_text": "配置后溶液保存时间：3 h。",
+        "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::6",
+        "source_type": "guideline_admin_constraint_distillation"
+      },
+      "extraction_notes": "明确保存时限。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": null,
+      "anchor_class": "PPI",
+      "target_drug": "双联抗血小板治疗(DAPT)",
+      "target_class": "antiplatelet",
+      "aliases": [
+        "DAPT",
+        "aspirin+clopidogrel",
+        "dual antiplatelet therapy",
+        "阿司匹林+氯吡格雷"
+      ],
+      "interaction_type": "use_with_caution",
+      "severity_hint": "medium",
+      "mechanism": "DAPT增加消化道出血风险，PPI抑制胃酸减少黏膜损伤。",
+      "management": "DAPT高出血风险患者联合PPI 3~6个月；6个月后改用H2RA或间断使用PPI。",
+      "monitoring": "粪便潜血、Hb、消化道症状",
+      "route_scope": [
+        "oral"
+      ],
+      "formulation_scope": [],
+      "population_scope": [
+        "adult",
+        "elderly"
+      ],
+      "source_ref": {
+        "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+        "chunk_order": 6,
+        "page_no": 5,
+        "paragraph_id": "sem_p5_6",
+        "section": "4.1.2 消化性溃疡中PPI应用(DAPT+PPI时程)",
+        "quote_text": "使用双联抗血小板治疗存在消化道出血风险高的患者，联合使用质子泵抑制剂3~6个月，6个月后可改为 $ \\mathrm{H}_{2} \\mathrm{RA} $或间断服用。",
+        "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::6",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "明确DAPT合并PPI的时程。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": null,
+      "anchor_class": "H2RA",
+      "target_drug": "氯吡格雷",
+      "target_class": "antiplatelet",
+      "aliases": [
+        "cimetidine",
+        "西咪替丁",
+        "clopidogrel"
+      ],
+      "interaction_type": "avoid_combination",
+      "severity_hint": "high",
+      "mechanism": "西咪替丁是CYP2C19强效抑制剂，可影响氯吡格雷活化代谢。",
+      "management": "服用氯吡格雷的患者应避免使用西咪替丁。",
+      "monitoring": "如必须合用，密切监测心血管事件",
+      "route_scope": [
+        "oral"
+      ],
+      "formulation_scope": [],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "50c0b733-ba69-4d1a-b4f2-a780ba012447",
+        "doc_title": "PPI相关指南-知识库上传/抗血小板药物消化道损伤的预防和治疗中国专家共识(2012更新版).pdf",
+        "chunk_order": 2,
+        "page_no": 2,
+        "paragraph_id": "sem_p2_2",
+        "section": "四、5 应用H2RA预防消化道损伤",
+        "quote_text": "应避免使用西咪替丁，因其为CYP2C19强效抑制剂，可影响氯吡格雷的活化。",
+        "source_chunk_id": "50c0b733-ba69-4d1a-b4f2-a780ba012447::kb::2",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "非PPI项；与PPI/clopidogrel机制类似，专家共识明确禁用建议。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": null,
+      "anchor_class": "H2RA",
+      "target_drug": "氯吡格雷",
+      "target_class": "antiplatelet",
+      "aliases": [
+        "famotidine",
+        "法莫替丁",
+        "clopidogrel"
+      ],
+      "interaction_type": "monitoring_required",
+      "severity_hint": "low",
+      "mechanism": "法莫替丁不抑制CYP2C19，不影响氯吡格雷活化。",
+      "management": "对不能使用PPI的抗血小板患者，可考虑法莫替丁。",
+      "monitoring": "粪便潜血",
+      "route_scope": [
+        "oral"
+      ],
+      "formulation_scope": [],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "50c0b733-ba69-4d1a-b4f2-a780ba012447",
+        "doc_title": "PPI相关指南-知识库上传/抗血小板药物消化道损伤的预防和治疗中国专家共识(2012更新版).pdf",
+        "chunk_order": 2,
+        "page_no": 2,
+        "paragraph_id": "sem_p2_2",
+        "section": "四、5 应用H2RA预防消化道损伤",
+        "quote_text": "法莫替丁与氯吡格雷之间无药物相互作用，且同时有保护胃黏膜的作用",
+        "source_chunk_id": "50c0b733-ba69-4d1a-b4f2-a780ba012447::kb::2",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "非PPI项，作为替代方案信息保留；severity=low(无相互作用)。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "华法林",
+      "anchor_class": null,
+      "target_drug": "阿司匹林+氯吡格雷",
+      "target_class": "antiplatelet",
+      "aliases": [
+        "warfarin",
+        "aspirin",
+        "clopidogrel",
+        "DAPT+warfarin"
+      ],
+      "interaction_type": "dose_adjustment",
+      "severity_hint": "high",
+      "mechanism": "抗凝+抗血小板联合增加消化道出血风险。",
+      "management": "阿司匹林75~100 mg/d，氯吡格雷75 mg/d，华法林调至INR 2.0~2.5（机械瓣膜置换术后可能更高）。",
+      "monitoring": "INR、粪便潜血、Hb",
+      "route_scope": [
+        "oral"
+      ],
+      "formulation_scope": [],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "50c0b733-ba69-4d1a-b4f2-a780ba012447",
+        "doc_title": "PPI相关指南-知识库上传/抗血小板药物消化道损伤的预防和治疗中国专家共识(2012更新版).pdf",
+        "chunk_order": 2,
+        "page_no": 2,
+        "paragraph_id": "sem_p2_2",
+        "section": "四、3 合理联合应用抗血栓药物",
+        "quote_text": "长期联合应用口服抗凝药物华法林及抗血小板药物时，应将药物剂量调整至最低有效剂量，即阿司匹林为 $75\\sim 100$ mg/d，氯吡格雷为 $75\\mathrm{mg / d}$ ，华法林剂量将国际标准化比值（INR）目标值定在2.0~2.5",
+        "source_chunk_id": "50c0b733-ba69-4d1a-b4f2-a780ba012447::kb::2",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "本条目非PPI但属抗血栓联合管理，作为关联信息保留供主流程合并。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": null,
+      "anchor_class": "PPI",
+      "target_drug": "氯吡格雷",
+      "target_class": "antiplatelet",
+      "aliases": [
+        "clopidogrel",
+        "P2Y12 inhibitor"
+      ],
+      "interaction_type": "use_with_caution",
+      "severity_hint": "medium",
+      "mechanism": "氯吡格雷需经CYP2C19/3A4活化；PPI竞争性抑制CYP2C19，可减弱氯吡格雷抗血小板作用。CYP2C19基因型(PM/EM)、PPI品种亲和力影响程度；泮托拉唑、雷贝拉唑抑制最低。",
+      "management": "高出血风险患者仍需PPI时，优先选择CYP2C19抑制最低的PPI（泮托拉唑/雷贝拉唑）。",
+      "monitoring": "心血管事件、CYP2C19基因型(必要时)",
+      "route_scope": [
+        "oral"
+      ],
+      "formulation_scope": [],
+      "population_scope": [
+        "adult",
+        "cyp2c19_pm",
+        "cyp2c19_em"
+      ],
+      "source_ref": {
+        "doc_id": "50c0b733-ba69-4d1a-b4f2-a780ba012447",
+        "doc_title": "PPI相关指南-知识库上传/抗血小板药物消化道损伤的预防和治疗中国专家共识(2012更新版).pdf",
+        "chunk_order": 3,
+        "page_no": 3,
+        "paragraph_id": "sem_p3_3",
+        "section": "五 PPI与氯吡格雷的联合应用(机制)",
+        "quote_text": "氯吡格雷在肝脏通过两个步骤转化，主要涉及CYP2C19，其次为CYP3A4。研究证实CYP2C19基因多态性和CYP2C19抑制剂可影响氯吡格雷的抗血小板作用。而CYP2C19也是多数PPI在肝脏的代谢酶，某些PPI可抑制CYP2C19通路而影响氯吡格雷的活化，其程度取决于PPI的代谢途径及其与CYP2C19的亲和力。研究发现5种PPI对CYP2C19均具有竞争性抑制作用，其中泮托拉唑和雷贝拉唑的抑制作用最低[59]。",
+        "source_chunk_id": "50c0b733-ba69-4d1a-b4f2-a780ba012447::kb::3",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "明确机制+品种偏好建议。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "氯吡格雷",
+      "target_class": "antiplatelet",
+      "aliases": [
+        "omeprazole",
+        "clopidogrel"
+      ],
+      "interaction_type": "avoid_combination",
+      "severity_hint": "high",
+      "mechanism": "奥美拉唑为CYP2C19强效抑制剂，可显著减弱氯吡格雷活化。",
+      "management": "服用氯吡格雷的患者需联合使用PPI时，尽量避免使用奥美拉唑。",
+      "monitoring": "心血管事件",
+      "route_scope": [
+        "oral"
+      ],
+      "formulation_scope": [],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "50c0b733-ba69-4d1a-b4f2-a780ba012447",
+        "doc_title": "PPI相关指南-知识库上传/抗血小板药物消化道损伤的预防和治疗中国专家共识(2012更新版).pdf",
+        "chunk_order": 4,
+        "page_no": 3,
+        "paragraph_id": "sem_p3_4",
+        "section": "五（二）PPI对服用氯吡格雷患者的影响-建议",
+        "quote_text": "建议避免使用对CYP2C19抑制作用强的PPI，如奥美拉唑和埃索美拉唑。",
+        "source_chunk_id": "50c0b733-ba69-4d1a-b4f2-a780ba012447::kb::4",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "FDA/EMA + 共识明确避免使用，可执行。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "艾司奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "氯吡格雷",
+      "target_class": "antiplatelet",
+      "aliases": [
+        "esomeprazole",
+        "埃索美拉唑",
+        "clopidogrel"
+      ],
+      "interaction_type": "avoid_combination",
+      "severity_hint": "high",
+      "mechanism": "艾司奥美拉唑(埃索美拉唑)为CYP2C19强效抑制剂，可减弱氯吡格雷活化。",
+      "management": "服用氯吡格雷的患者需联合使用PPI时，尽量避免使用艾司奥美拉唑(埃索美拉唑)。",
+      "monitoring": "心血管事件",
+      "route_scope": [
+        "oral"
+      ],
+      "formulation_scope": [],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "50c0b733-ba69-4d1a-b4f2-a780ba012447",
+        "doc_title": "PPI相关指南-知识库上传/抗血小板药物消化道损伤的预防和治疗中国专家共识(2012更新版).pdf",
+        "chunk_order": 4,
+        "page_no": 3,
+        "paragraph_id": "sem_p3_4",
+        "section": "五（二）PPI对服用氯吡格雷患者的影响-建议",
+        "quote_text": "建议避免使用对CYP2C19抑制作用强的PPI，如奥美拉唑和埃索美拉唑。",
+        "source_chunk_id": "50c0b733-ba69-4d1a-b4f2-a780ba012447::kb::4",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "FDA/EMA + 共识明确避免使用，可执行。注：埃索美拉唑即艾司奥美拉唑。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "氯吡格雷",
+      "target_class": "antiplatelet",
+      "aliases": [
+        "omeprazole",
+        "esomeprazole",
+        "clopidogrel"
+      ],
+      "interaction_type": "avoid_combination",
+      "severity_hint": "high",
+      "mechanism": "FDA/EMA基于CYP2C19药代相互作用的监管警示。",
+      "management": "依FDA/EMA警示，氯吡格雷不应与奥美拉唑或埃索美拉唑联合应用，其他PPI不在警示之列。",
+      "monitoring": "心血管事件",
+      "route_scope": [
+        "oral"
+      ],
+      "formulation_scope": [],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "50c0b733-ba69-4d1a-b4f2-a780ba012447",
+        "doc_title": "PPI相关指南-知识库上传/抗血小板药物消化道损伤的预防和治疗中国专家共识(2012更新版).pdf",
+        "chunk_order": 4,
+        "page_no": 3,
+        "paragraph_id": "sem_p3_4",
+        "section": "五 FDA/欧盟警示",
+        "quote_text": "2009年至今，美国FDA与欧盟相继警示氯吡格雷不要与奥美拉唑（及埃索美拉唑）联合应用，但是不包括其他PPI。",
+        "source_chunk_id": "50c0b733-ba69-4d1a-b4f2-a780ba012447::kb::4",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "监管来源支持避免合用。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "泮托拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "氯吡格雷",
+      "target_class": "antiplatelet",
+      "aliases": [
+        "pantoprazole",
+        "clopidogrel"
+      ],
+      "interaction_type": "use_with_caution",
+      "severity_hint": "low",
+      "mechanism": "泮托拉唑对CYP2C19抑制作用弱于奥美拉唑，对氯吡格雷活化影响小。",
+      "management": "氯吡格雷+PPI需联合时，优先选用泮托拉唑或雷贝拉唑。",
+      "monitoring": "心血管事件",
+      "route_scope": [
+        "oral"
+      ],
+      "formulation_scope": [],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "50c0b733-ba69-4d1a-b4f2-a780ba012447",
+        "doc_title": "PPI相关指南-知识库上传/抗血小板药物消化道损伤的预防和治疗中国专家共识(2012更新版).pdf",
+        "chunk_order": 3,
+        "page_no": 3,
+        "paragraph_id": "sem_p3_3",
+        "section": "五（一）PPI对氯吡格雷抗血小板作用的影响(对比)",
+        "quote_text": "冠状动脉支架植入后服用氯吡格雷 $ 150\\mathrm{mg / d} $ 的患者联合使用奥美拉唑或泮托拉唑1个月，泮托拉唑组较奥美拉唑组对氯吡格雷抗血小板作用影响小，奥美拉唑组 $ 44\\% $ 患者为氯吡格雷无反应者，而泮托拉唑组仅为 $ 23\\% ^{[61]} $",
+        "source_chunk_id": "50c0b733-ba69-4d1a-b4f2-a780ba012447::kb::3",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "明确品种偏好，可执行。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": null,
+      "anchor_class": "PPI",
+      "target_drug": "双联抗血小板治疗(DAPT)",
+      "target_class": "antiplatelet",
+      "aliases": [
+        "DAPT",
+        "dual antiplatelet therapy",
+        "aspirin+clopidogrel"
+      ],
+      "interaction_type": "use_with_caution",
+      "severity_hint": "medium",
+      "mechanism": "DAPT增加消化道出血风险；长期PPI存在潜在风险。",
+      "management": "DAPT合用PPI连续使用不超过6个月，之后换为H2RA或间断使用PPI。",
+      "monitoring": "粪便潜血、Hb、消化道症状",
+      "route_scope": [
+        "oral"
+      ],
+      "formulation_scope": [],
+      "population_scope": [
+        "adult",
+        "elderly"
+      ],
+      "source_ref": {
+        "doc_id": "50c0b733-ba69-4d1a-b4f2-a780ba012447",
+        "doc_title": "PPI相关指南-知识库上传/抗血小板药物消化道损伤的预防和治疗中国专家共识(2012更新版).pdf",
+        "chunk_order": 5,
+        "page_no": 4,
+        "paragraph_id": "sem_p4_5",
+        "section": "总结 9",
+        "quote_text": "双联抗血小板治疗时，如需合用PPI，建议连续使用不超过6个月，此后可换用 $ \\mathrm{H}_{2} \\mathrm{RA} $或间断使用PPI。",
+        "source_chunk_id": "50c0b733-ba69-4d1a-b4f2-a780ba012447::kb::5",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "明确时程上限。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "氯吡格雷",
+      "target_class": "antiplatelet",
+      "aliases": [
+        "omeprazole",
+        "esomeprazole",
+        "clopidogrel"
+      ],
+      "interaction_type": "avoid_combination",
+      "severity_hint": "high",
+      "mechanism": "奥美拉唑/埃索美拉唑均为CYP2C19强效抑制剂，减弱氯吡格雷活化。",
+      "management": "服用氯吡格雷的患者需联合PPI时，尽量避免使用奥美拉唑及埃索美拉唑。",
+      "monitoring": "心血管事件",
+      "route_scope": [
+        "oral"
+      ],
+      "formulation_scope": [],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "50c0b733-ba69-4d1a-b4f2-a780ba012447",
+        "doc_title": "PPI相关指南-知识库上传/抗血小板药物消化道损伤的预防和治疗中国专家共识(2012更新版).pdf",
+        "chunk_order": 5,
+        "page_no": 4,
+        "paragraph_id": "sem_p4_5",
+        "section": "总结 8",
+        "quote_text": "服用氯吡格雷的患者需联合使用PPI时，尽量避免使用奥美拉唑及埃索美拉唑。",
+        "source_chunk_id": "50c0b733-ba69-4d1a-b4f2-a780ba012447::kb::5",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "共识总结复述，作为补充证据源。"
+    }
+  ],
+  "doc_coverage": [
+    {
+      "alias": "ppi_clinical_guideline_2020",
+      "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+      "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+      "total_chunks": 11,
+      "candidate_chunks": 11,
+      "extracted_assets": 43,
+      "rejected_chunks": [
+        {
+          "chunk_order": 1,
+          "reason": "肝肾功能/老年/儿童/妊娠特殊人群剂量调整与适应证表，超出本次DDI/配伍/给药约束抽取范围"
+        },
+        {
+          "chunk_order": 2,
+          "reason": "PPI代谢途径表(class-level CYP)已在chunk 0 1.1.4机制陈述中覆盖；表1-1/1-2为适应证表，不在范围"
+        },
+        {
+          "chunk_order": 7,
+          "reason": "NSAIDs溃疡风险等级表与GERD治疗方案，临床路径建议而非药物间相互作用/配伍"
+        },
+        {
+          "chunk_order": 8,
+          "reason": "上消化道出血治疗方案表(表4-3)与SRMD危险因素，属用药指南而非DDI/配伍/给药约束"
+        },
+        {
+          "chunk_order": 9,
+          "reason": "SRMD与化疗后上消化道疾病治疗原则，未涉及具体DDI/配伍/给药约束"
+        },
+        {
+          "chunk_order": 10,
+          "reason": "SRMD危险因素表与刊物简介，非DDI/配伍/给药约束"
+        }
+      ]
+    },
+    {
+      "alias": "antiplatelet_gi_2012",
+      "doc_id": "50c0b733-ba69-4d1a-b4f2-a780ba012447",
+      "doc_title": "PPI相关指南-知识库上传/抗血小板药物消化道损伤的预防和治疗中国专家共识(2012更新版).pdf",
+      "total_chunks": 14,
+      "candidate_chunks": 14,
+      "extracted_assets": 10,
+      "rejected_chunks": [
+        {
+          "chunk_order": 0,
+          "reason": "流行病学与机制综述，未给出具体药对的执行建议（含背景AAP/clopidogrel关联但属epidemiology）"
+        },
+        {
+          "chunk_order": 1,
+          "reason": "剂量与剂型流行病学、年龄/Hp因素综述，无具体DDI管理"
+        },
+        {
+          "chunk_order": 6,
+          "reason": "参考文献列表"
+        },
+        {
+          "chunk_order": 7,
+          "reason": "参考文献列表"
+        },
+        {
+          "chunk_order": 8,
+          "reason": "参考文献列表"
+        },
+        {
+          "chunk_order": 9,
+          "reason": "参考文献列表"
+        },
+        {
+          "chunk_order": 10,
+          "reason": "参考文献列表"
+        },
+        {
+          "chunk_order": 11,
+          "reason": "参考文献列表"
+        },
+        {
+          "chunk_order": 12,
+          "reason": "参考文献列表"
+        },
+        {
+          "chunk_order": 13,
+          "reason": "参考文献列表"
+        }
+      ]
+    }
+  ]
+}
