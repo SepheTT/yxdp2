@@ -82,3 +82,40 @@ class TestReconcile(SkillTestCase):
         self.assertEqual(sorted(c["matched_fee_item_ids"]), ["FS1", "FS2", "FS3", "FS4"])
         self.assertIn("quantity=0.5", c["db_proof"])
         self.assertIn("肠粘连松解术", c["detail"])
+
+    def test_same_incision_discount_date_mismatch_needs_review(self):
+        fixtures.add_same_incision_discount_case(self.enc_path)
+        fixtures.write_notice(self.work, fixtures.SAME_INCISION_NOTICE.replace("2025-11-26", "2025-11-27"))
+        import resolve_context, notice_points
+        resolve_context.main(); notice_points.main()
+        c = next(c for c in self._checks() if c["check_type"] == "same_incision_discount")
+        self.assertEqual(c["discount_status"], "needs_review")
+        self.assertEqual(c["status"], "needs_review")
+        self.assertIsNone(c["actual_discount_applied"])
+        self.assertEqual(c["matched_fee_item_ids"], [])
+        self.assertEqual(c["date_range"], "2025-11-27")
+
+    def test_same_incision_discount_full_price_not_discounted(self):
+        fixtures.add_same_incision_full_price_case(self.enc_path)
+        fixtures.write_notice(self.work, fixtures.SAME_INCISION_NOTICE)
+        import resolve_context, notice_points
+        resolve_context.main(); notice_points.main()
+        c = next(c for c in self._checks() if c["check_type"] == "same_incision_discount")
+        self.assertEqual(c["discount_status"], "not_discounted")
+        self.assertFalse(c["actual_discount_applied"])
+        self.assertFalse(c["discrepancy"])
+        self.assertEqual(c["status"], "valid")
+        self.assertEqual(sorted(c["matched_fee_item_ids"]), ["FSF1", "FSF2", "FSF3", "FSF4"])
+        self.assertNotIn("quantity=0.5", c["db_proof"])
+
+    def test_same_incision_discount_single_item_needs_review(self):
+        fixtures.add_same_incision_discount_case(self.enc_path)
+        one_item_notice = "患者本次住院【2025-11-26】同时开具【胆囊切除术】属同切口手术，同台进行应折价收费。"
+        fixtures.write_notice(self.work, one_item_notice)
+        import resolve_context, notice_points
+        resolve_context.main(); notice_points.main()
+        c = next(c for c in self._checks() if c["check_type"] == "same_incision_discount")
+        self.assertEqual(c["discount_status"], "needs_review")
+        self.assertEqual(c["status"], "needs_review")
+        self.assertFalse(c["discrepancy"])
+        self.assertIn("未解析出至少两个组合手术项目", c["detail"])

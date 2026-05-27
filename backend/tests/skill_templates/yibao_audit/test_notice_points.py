@@ -60,6 +60,7 @@ class TestNoticePoints(SkillTestCase):
         self.assertEqual(len(pts), 1)
         p = next(iter(pts.values()))
         self.assertEqual(p["alleged_violation_type"], "same_incision_discount")
+        self.assertEqual(p["alleged_date"], "2025-11-26")
         self.assertEqual(p["involved_items"], ["肠粘连松解术", "胆囊切除术"])
         self.assertEqual(p["match_status"], "matched")
         self.assertIn("SURG-ADH", p["candidate_mi_codes"])

@@ -84,7 +84,9 @@ def main() -> int:
         pb = a.get("policy_basis") or {}
         if pb:
             lines.append(f"- 政策依据：{esc(pb.get('rule_id'))} ｜ {esc(pb.get('basis'))}")
-        sim = simulate_appeal.simulated_argument_for_item(a, notice_points.get(a.get("point_id")))
+        sim = None if same_discount else simulate_appeal.simulated_argument_for_item(
+            a, notice_points.get(a.get("point_id"))
+        )
         if sim:
             lines += [
                 f"- {esc(sim.get('label'))}：",
@@ -121,7 +123,10 @@ def main() -> int:
                 proof = "缺项证明：DB 0 行"
             else:
                 proof = ""
-            reasoning = model_reasoning.get((auth.get("point_id"), auth.get("check_id")), "") or auth.get("detail", "")
+            if auth.get("check_type") == "same_incision_discount":
+                reasoning = auth.get("detail") or auth.get("actual_discount_summary") or ""
+            else:
+                reasoning = model_reasoning.get((auth.get("point_id"), auth.get("check_id")), "") or auth.get("detail", "")
             lines.append(f"| {esc(auth.get('point_id'))} | {esc(auth.get('check_type'))} | {esc(claimed)} | {esc(actual)} | {proof} | {esc(reasoning)} |")
 
     lines += ["", "## 五、人工复核提示", "", "政策口径、编码归属、地方医保与最终申诉策略请人工复核。", ""]

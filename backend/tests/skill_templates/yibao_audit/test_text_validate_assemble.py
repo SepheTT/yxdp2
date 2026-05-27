@@ -64,8 +64,10 @@ class TestTextValidateAssemble(SkillTestCase):
         rep = (self.output / "医保综合审核报告.md").read_text()
         self.assertIn("未做编码级核验", rep)
         self.assertIn("模拟申诉理由，仅供医生训练/参考，不代表已核实事实", rep)
+        self.assertIn("可按以下方向核实", rep)
         self.assertIn("重复收费", rep)
         self.assertIn("真实证据不足，未生成正式申诉依据", rep)
+        self.assertNotIn("经核实，", rep)
 
     def test_text_notice_present_zero_points_blocked(self):
         """text mode + notice_present=True + 0 parsed points → notice_unparsed error (fail-closed)."""

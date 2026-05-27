@@ -166,7 +166,7 @@ def to_float(value):
 
 
 def open_ro(path):
-    conn = sqlite3.connect(f"file:{Path(path)}?mode=ro", uri=True)
+    conn = sqlite3.connect(f"file:{Path(path)}?mode=ro&immutable=1", uri=True)
     conn.row_factory = sqlite3.Row
     return conn
 

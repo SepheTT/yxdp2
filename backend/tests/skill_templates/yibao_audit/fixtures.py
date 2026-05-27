@@ -122,6 +122,25 @@ def add_same_incision_discount_case(enc_path: Path) -> None:
     c.commit(); c.close()
 
 
+def add_same_incision_full_price_case(enc_path: Path) -> None:
+    c = sqlite3.connect(enc_path)
+    rows = [
+        ("FSF1", ENC_ID, "SURG-GB", "胆囊切除术", 1560.0, 1.0, 1560.0, "2025-11-26 10:00:00", 0),
+        ("FSF2", ENC_ID, "SURG-GB-UP", "胆囊切除术(上浮10%)", 156.0, 1.0, 156.0, "2025-11-26 10:01:00", 0),
+        ("FSF3", ENC_ID, "SURG-ADH", "肠粘连松解术", 1730.0, 1.0, 1730.0, "2025-11-26 10:02:00", 0),
+        ("FSF4", ENC_ID, "SURG-ADH-UP", "肠粘连松解术(上浮10%)", 173.0, 1.0, 173.0, "2025-11-26 10:03:00", 0),
+    ]
+    c.executemany("INSERT INTO fee_item VALUES(?,?,?,?,?,?,?,?,?)", rows)
+    chunks = [
+        ("CHKFS1", "EV-FEE-SURG-FULL-GB", ENC_ID, "fee_item", "胆囊切除术",
+         "费用；胆囊切除术；手术费；数量1；单价1560；金额1560", "fee_item"),
+        ("CHKFS2", "EV-FEE-SURG-FULL-ADH", ENC_ID, "fee_item", "肠粘连松解术",
+         "费用；肠粘连松解术；手术费；数量1；单价1730；金额1730", "fee_item"),
+    ]
+    c.executemany("INSERT INTO evidence_chunk VALUES(?,?,?,?,?,?,?)", chunks)
+    c.commit(); c.close()
+
+
 def write_notice(work_dir, text: str = NOTICE_TEXT) -> None:
     from pathlib import Path
     p = Path(work_dir) / "notice_from_user.txt"

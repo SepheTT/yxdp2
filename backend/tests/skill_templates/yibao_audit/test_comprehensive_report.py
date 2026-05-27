@@ -66,9 +66,11 @@ class TestComprehensiveReport(SkillTestCase):
         rep = (self.output / "医保综合审核报告.md").read_text()
         self.assertIn("未找到可直接引用证据", rep)
         self.assertIn("模拟申诉理由，仅供医生训练/参考，不代表已核实事实", rep)
+        self.assertIn("可按以下方向核实", rep)
         self.assertIn("追溯码", rep)
         self.assertIn("模拟证明材料", rep)
         self.assertIn("真实证据不足，未生成正式申诉依据", rep)
+        self.assertNotIn("经核实，", rep)
 
     def test_simulated_argument_not_rendered_when_real_evidence_exists(self):
         (self.work / "validation.json").write_text(json.dumps({"valid": True, "errors": []}))
@@ -144,7 +146,7 @@ class TestComprehensiveReport(SkillTestCase):
                                             "excerpt": "肠粘连松解术",
                                             "location": "fee_item"}]}],
             "reconciliation": [{"point_id": "P1", "check_id": "P1-same-incision-discount",
-                                "reasoning": "模型叙述不应覆盖权威对账"}],
+                                "reasoning": "肠粘连松解术不应单独计收，应予纠正"}],
         }, ensure_ascii=False))
         import assemble_comprehensive_report
         self.assertEqual(assemble_comprehensive_report.main(), 0)
@@ -152,3 +154,49 @@ class TestComprehensiveReport(SkillTestCase):
         self.assertIn("已体现折价收费", rep)
         self.assertIn("医保初审认定未体现折价收费与实际收费记录不符", rep)
         self.assertNotIn("不应单独计收", rep)
+        self.assertNotIn("应予纠正", rep)
+
+    def test_same_incision_discount_does_not_add_generic_simulated_argument(self):
+        (self.work / "validation.json").write_text(json.dumps({"valid": True, "errors": []}))
+        (self.work / "audit_context.json").write_text(json.dumps({
+            "mode": "comprehensive",
+            "source_kind": "structured",
+        }, ensure_ascii=False))
+        (self.work / "notice_points.json").write_text(json.dumps({"points": [{
+            "point_id": "P1",
+            "raw_text": fixtures.SAME_INCISION_NOTICE,
+            "alleged_item": "肠粘连松解术 + 胆囊切除术",
+            "alleged_violation_type": "same_incision_discount",
+            "involved_items": ["肠粘连松解术", "胆囊切除术"],
+        }]}, ensure_ascii=False))
+        (self.work / "reconciliation.json").write_text(json.dumps({"checks": [{
+            "point_id": "P1",
+            "check_id": "P1-same-incision-discount",
+            "check_type": "same_incision_discount",
+            "discrepancy": True,
+            "status": "valid",
+            "discount_status": "already_discounted",
+            "actual_discount_applied": True,
+            "actual_discount_summary": "已按折价收费（主手术全额、至少一个同台手术数量小于1）",
+            "involved_items": ["肠粘连松解术", "胆囊切除术"],
+            "matched_fee_item_ids": ["FS1", "FS2", "FS3", "FS4"],
+            "source_evidence_ids": ["EV-FEE-SURG-ADH"],
+            "db_proof": "fee_item 同切口手术收费明细：胆囊切除术 quantity=1.0 amount=1560.0；肠粘连松解术 quantity=0.5 amount=865.0",
+            "detail": "通知称同切口同台手术应折价；收费明细显示胆囊切除术 quantity=1.0 amount=1560.0；肠粘连松解术 quantity=0.5 amount=865.0，已体现折价收费",
+        }]}, ensure_ascii=False))
+        (self.output / "audit_result.json").write_text(json.dumps({
+            "mode": "comprehensive",
+            "findings": [],
+            "appeal_items": [{"point_id": "P1", "alleged_item": "肠粘连松解术",
+                              "support_status": "insufficient_info",
+                              "reasoning": "未找到可直接引用证据",
+                              "suggested_argument": "不生成正式申诉依据",
+                              "evidence": []}],
+            "reconciliation": [],
+        }, ensure_ascii=False))
+        import assemble_comprehensive_report
+        self.assertEqual(assemble_comprehensive_report.main(), 0)
+        rep = (self.output / "医保综合审核报告.md").read_text()
+        self.assertIn("已体现折价收费", rep)
+        self.assertIn("医保初审认定未体现折价收费与实际收费记录不符", rep)
+        self.assertNotIn("模拟申诉理由，仅供医生训练/参考", rep)
