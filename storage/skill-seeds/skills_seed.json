@@ -229,7 +229,7 @@
           "/skill"
         ],
         "allow_code_execution": true,
-        "max_steps": 20,
+        "max_steps": 300,
         "timeout_seconds": 300
       },
       "execution_protocol": "tool_runtime_v1",
@@ -383,7 +383,7 @@
           "/skill"
         ],
         "allow_code_execution": true,
-        "max_steps": 20,
+        "max_steps": 300,
         "timeout_seconds": 300
       },
       "execution_protocol": "code_block_v1",
@@ -437,7 +437,7 @@
           "/skill"
         ],
         "allow_code_execution": true,
-        "max_steps": 20,
+        "max_steps": 300,
         "timeout_seconds": 300
       },
       "execution_protocol": "code_block_v1",
@@ -493,7 +493,7 @@
           "/output",
           "/skill"
         ],
-        "max_steps": 20,
+        "max_steps": 300,
         "timeout_seconds": 300
       },
       "execution_protocol": "tool_runtime_v1",
@@ -543,7 +543,7 @@
           "/skill"
         ],
         "allow_code_execution": true,
-        "max_steps": 20,
+        "max_steps": 300,
         "timeout_seconds": 300
       },
       "execution_protocol": "code_block_v1",
@@ -643,7 +643,7 @@
           "/skill"
         ],
         "allow_code_execution": true,
-        "max_steps": 100,
+        "max_steps": 300,
         "timeout_seconds": 600
       },
       "execution_protocol": "tool_runtime_v1",
@@ -700,7 +700,7 @@
           "/skill"
         ],
         "allow_code_execution": true,
-        "max_steps": 100,
+        "max_steps": 300,
         "timeout_seconds": 600
       },
       "execution_protocol": "tool_runtime_v1",
@@ -796,7 +796,7 @@
           "/skill"
         ],
         "allow_code_execution": true,
-        "max_steps": 20,
+        "max_steps": 300,
         "timeout_seconds": 300
       },
       "execution_protocol": "tool_runtime_v1",
@@ -904,7 +904,7 @@
           "/skill"
         ],
         "allow_code_execution": true,
-        "max_steps": 20,
+        "max_steps": 300,
         "timeout_seconds": 300
       },
       "execution_protocol": "code_block_v1",

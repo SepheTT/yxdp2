@@ -680,7 +680,7 @@ class TestAgentPolicy(unittest.TestCase):
         """Test 11a: No scripts, default mode → allow_code_execution=False."""
         policy = _build_agent_policy(has_scripts=False, runtime_mode="default")
         self.assertFalse(policy["allow_code_execution"])
-        self.assertEqual(policy["max_steps"], 20)
+        self.assertEqual(policy["max_steps"], 300)
         self.assertEqual(policy["timeout_seconds"], 300)
 
     def test_deep_agent_always_allows_execution(self):
@@ -704,13 +704,13 @@ class TestAgentPolicy(unittest.TestCase):
         self.assertTrue(policy["allow_code_execution"])
 
     def test_max_steps_clamped(self):
-        """max_steps over the upper cap (200) is clamped down."""
+        """max_steps over the upper cap (300) is clamped down."""
         policy = _build_agent_policy(
             has_scripts=True,
             runtime_mode="deep_agent",
             frontmatter_policy={"max_steps": 500},
         )
-        self.assertEqual(policy["max_steps"], 200)
+        self.assertEqual(policy["max_steps"], 300)
 
     def test_max_steps_min_clamped(self):
         policy = _build_agent_policy(
