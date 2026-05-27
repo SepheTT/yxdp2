@@ -20,6 +20,8 @@ CLINICAL_DICTIONARY_FILES = {
     "dose_table": "dose_table.json",
     "ddi_catalog": "ddi_catalog.json",
     "special_population_flags": "special_population_flags.json",
+    "conditional_indications": "conditional_indications.json",
+    "negative_boundaries": "negative_boundaries.json",
 }
 
 _BUILTIN_DICTIONARY_ROOT = Path(__file__).with_name("data") / "clinical_dictionaries"
@@ -360,51 +362,427 @@ def _age_value(value: Any) -> int | None:
     return int(match.group(1)) if match else None
 
 
+def _concept_tag_keyword_hits(
+    patient_rows: list[dict[str, Any]],
+    *,
+    clinical_dictionaries: dict[str, Any] | None = None,
+) -> dict[str, list[str]]:
+    """Return a tag → matched_keywords map for indication_concepts at the patient level.
+
+    Used purely for audit so every indication tag carries provenance back to the dictionary
+    keyword that triggered it. Mirrors the matching logic in `indication_tags(...)`.
+    """
+    dictionaries = _clinical_dictionaries(clinical_dictionaries)
+    payload = dictionaries.get("indication_concepts") if isinstance(dictionaries, dict) else None
+    concepts = payload.get("concepts") if isinstance(payload, dict) else None
+    if not isinstance(concepts, dict):
+        return {}
+    text = _lower(
+        " ".join(
+            _field(row, key)
+            for row in patient_rows
+            for key in ("diagnoses", "medications.raw_name")
+        )
+    )
+    out: dict[str, list[str]] = {}
+    for tag, concept in concepts.items():
+        if not isinstance(concept, dict):
+            continue
+        hits = _matched_keywords(text, concept.get("keywords") or [])
+        if hits:
+            out[str(tag)] = hits
+    return out
+
+
+def _matched_keywords(text: str, keywords: Any) -> list[str]:
+    if not isinstance(keywords, list):
+        return []
+    hits: list[str] = []
+    seen: set[str] = set()
+    for keyword in keywords:
+        candidate = str(keyword or "").strip()
+        if not candidate or candidate.lower() in seen:
+            continue
+        if candidate.lower() in text:
+            seen.add(candidate.lower())
+            hits.append(candidate)
+    return hits
+
+
+def _signal_keyword_any_match(text: str, keywords: Any) -> tuple[bool, list[str]]:
+    hits = _matched_keywords(text, keywords)
+    return bool(hits), hits
+
+
 def _structured_patient_tags(
     patient_rows: list[dict[str, Any]],
     prescriptions: list[dict[str, Any]],
     patient_meta: dict[str, str],
     *,
     clinical_dictionaries: dict[str, Any] | None = None,
-) -> set[str]:
-    text = _lower(
-        " ".join(
-            [
-                patient_meta.get("age_group", ""),
-                patient_meta.get("department", ""),
-                *(_field(row, "diagnoses") for row in patient_rows),
-                *(_field(row, "medications.raw_name") for row in patient_rows),
-            ]
-        )
-    )
+) -> tuple[set[str], list[dict[str, Any]]]:
+    """Derive structured indication tags + provenance decisions for a patient.
+
+    Returns (tags, decisions) where decisions is a list of dicts shaped like::
+
+        {
+          "kind": "positive" | "conditional" | "negative_blocked" | "informational",
+          "tag": "stress_ulcer_prophylaxis" | "antithrombotic_gastroprotection" | ...,
+          "source": "sup_risk_factors" | "conditional_indications" | "structured_combo" |
+                     "negative_boundaries",
+          "matched_factors": [...],
+          "source_refs": [...],
+          "notes": "free-form trace for audit"
+        }
+
+    Tag-addition rules (see tasks/ppi-conditional-indication-coverage-2026-05-27.md):
+      * stress_ulcer_prophylaxis (SUP): the underlying ``sup_risk_factors`` entries are
+        consulted by their ``risk_weight``. SUP is added iff ``major_count >= 1`` OR
+        ``minor_or_contextual_count >= 2``. A single minor/contextual factor by itself
+        records a ``single_minor_not_eligible`` informational decision but does NOT add
+        the tag — a single keyword like "地塞米松" or "NSAID" no longer broadcasts SUP.
+      * chemo_induced_gi_support: conditional_indications.json's all-of signals must
+        BOTH match (a chemotherapy keyword AND a GI pathology/symptom keyword).
+      * antithrombotic_gastroprotection / nsaid_gastroprotection: the same class-based
+        combination logic as before, preserved for back-compat.
+      * Negative boundaries are evaluated last; they never add or remove tags but emit
+        ``negative_blocked`` decisions used by finding recommendation text and audit.
+    """
+    diagnoses_text = " ".join(_field(row, "diagnoses") for row in patient_rows)
+    rx_name_text = " ".join(_field(row, "medications.raw_name") for row in patient_rows)
+    age_group = patient_meta.get("age_group", "")
+    department = patient_meta.get("department", "")
+    text = _lower(" ".join([age_group, department, diagnoses_text, rx_name_text]))
+    diagnoses_lower = _lower(diagnoses_text)
+    rx_name_lower = _lower(rx_name_text)
+    combined_diag_rx = _lower(" ".join([diagnoses_text, rx_name_text]))
+
     tags: set[str] = set()
-    for entry in _dictionary_entries(clinical_dictionaries, "sup_risk_factors"):
-        if _keyword_hit(text, entry.get("keywords")):
-            tags.add("stress_ulcer_prophylaxis")
+    decisions: list[dict[str, Any]] = []
+
+    # --- SUP weight-aware aggregation ---------------------------------
+    sup_entries = _dictionary_entries(clinical_dictionaries, "sup_risk_factors")
+    sup_matches: list[dict[str, Any]] = []
+    for entry in sup_entries:
+        keywords = entry.get("keywords") or []
+        hit_keywords = _matched_keywords(text, keywords)
+        if not hit_keywords:
+            continue
+        sup_matches.append(
+            {
+                "factor_id": _text(entry.get("factor_id")),
+                "display_name": _text(entry.get("display_name")),
+                "risk_weight": _text(entry.get("risk_weight")) or "unspecified",
+                "matched_keywords": hit_keywords,
+                "source_refs": entry.get("source_refs") or [],
+            }
+        )
+    major_factors = [m for m in sup_matches if m["risk_weight"] == "major"]
+    minor_factors = [m for m in sup_matches if m["risk_weight"] in {"minor_contextual", "contextual"}]
+    if major_factors:
+        tags.add("stress_ulcer_prophylaxis")
+        decisions.append(
+            {
+                "kind": "positive",
+                "tag": "stress_ulcer_prophylaxis",
+                "source": "sup_risk_factors",
+                "trigger": "major_factor",
+                "matched_factors": major_factors,
+                "source_refs": [ref for m in major_factors for ref in m.get("source_refs", [])],
+                "notes": "至少一项严重危险因素，符合 PPI 2020 指导原则表 4-4 严重危险因素一项即可预防",
+            }
+        )
+    elif len(minor_factors) >= 2:
+        tags.add("stress_ulcer_prophylaxis")
+        decisions.append(
+            {
+                "kind": "positive",
+                "tag": "stress_ulcer_prophylaxis",
+                "source": "sup_risk_factors",
+                "trigger": "two_or_more_minor",
+                "matched_factors": minor_factors,
+                "source_refs": [ref for m in minor_factors for ref in m.get("source_refs", [])],
+                "notes": "潜在危险因素 ≥ 2 项，符合 PPI 2020 指导原则表 4-4 两项可预防",
+            }
+        )
+    elif minor_factors:
+        decisions.append(
+            {
+                "kind": "informational",
+                "tag": "stress_ulcer_prophylaxis_candidate",
+                "source": "sup_risk_factors",
+                "trigger": "single_minor_not_eligible",
+                "matched_factors": minor_factors,
+                "source_refs": [ref for m in minor_factors for ref in m.get("source_refs", [])],
+                "notes": "仅命中一项潜在危险因素，按指南不可单独支持 SUP；不加入 indication_tags。",
+            }
+        )
+
+    # --- Conditional indications (e.g. chemo + GI injury) -------------
+    for entry in _dictionary_entries(clinical_dictionaries, "conditional_indications"):
+        signals = entry.get("required_signals") or []
+        if not isinstance(signals, list) or not signals:
+            continue
+        logic = _text(entry.get("logic") or "all")
+        signal_results: list[dict[str, Any]] = []
+        for signal in signals:
+            if not isinstance(signal, dict):
+                continue
+            signal_type = _text(signal.get("signal_type"))
+            keywords = signal.get("keywords") or []
+            if signal_type == "diagnosis_keyword_any":
+                ok, hits = _signal_keyword_any_match(diagnoses_lower, keywords)
+            elif signal_type == "gi_pathology_keyword_any":
+                # Pathology signals can appear in diagnoses OR notes that ride along; we
+                # restrict to diagnoses + raw name so we don't pick up unrelated drug aliases.
+                ok, hits = _signal_keyword_any_match(combined_diag_rx, keywords)
+            elif signal_type == "medication_class_any":
+                rx_classes = {
+                    _text((rx.get("normalized") or {}).get("drug_class_normalized"))
+                    for rx in prescriptions
+                    if isinstance(rx.get("normalized"), dict)
+                }
+                required_classes = {str(item) for item in keywords if str(item or "").strip()}
+                ok = bool(required_classes & rx_classes)
+                hits = sorted(required_classes & rx_classes)
+            else:
+                ok, hits = False, []
+            signal_results.append({"signal_type": signal_type, "matched": ok, "hits": hits})
+        all_matched = all(item["matched"] for item in signal_results) if signal_results else False
+        any_matched = any(item["matched"] for item in signal_results) if signal_results else False
+        condition_met = all_matched if logic != "any" else any_matched
+        if not condition_met:
+            continue
+        tag = _text(entry.get("indication_tag"))
+        if not tag:
+            continue
+        tags.add(tag)
+        decisions.append(
+            {
+                "kind": "conditional",
+                "tag": tag,
+                "source": "conditional_indications",
+                "condition_id": _text(entry.get("condition_id")),
+                "display_name": _text(entry.get("display_name")),
+                "matched_signals": signal_results,
+                "source_refs": entry.get("source_refs") or [],
+                "notes": _text(entry.get("rationale")),
+            }
+        )
+
+    # --- Structured combo paths (antithrombotic / NSAID) ---------------
     classes = [
         _text((rx.get("normalized") or {}).get("drug_class_normalized"))
         for rx in prescriptions
         if isinstance(rx.get("normalized"), dict)
     ]
     has_gi_risk_text = False
-    age = _age_value(patient_meta.get("age_group"))
+    age = _age_value(age_group)
     risk_model_payload = _clinical_dictionaries(clinical_dictionaries).get("gastroprotection_risk_model", {})
-    risk_factors = risk_model_payload.get("risk_factors") if isinstance(risk_model_payload, dict) else []
-    for factor in risk_factors if isinstance(risk_factors, list) else []:
+    risk_factors_table = risk_model_payload.get("risk_factors") if isinstance(risk_model_payload, dict) else []
+    gi_risk_matches: list[dict[str, Any]] = []
+    for factor in risk_factors_table if isinstance(risk_factors_table, list) else []:
         if not isinstance(factor, dict):
             continue
+        triggered = False
         if factor.get("age_min") and isinstance(age, int) and age >= int(factor.get("age_min")):
+            triggered = True
+        keyword_hits = _matched_keywords(text, factor.get("keywords"))
+        if keyword_hits:
+            triggered = True
+        if triggered:
             has_gi_risk_text = True
-        if _keyword_hit(text, factor.get("keywords")):
-            has_gi_risk_text = True
+            gi_risk_matches.append(
+                {
+                    "factor_id": _text(factor.get("factor_id")),
+                    "display_name": _text(factor.get("display_name")),
+                    "matched_keywords": keyword_hits,
+                    "age_trigger": factor.get("age_min") if isinstance(age, int) and factor.get("age_min") else None,
+                    "source_refs": factor.get("source_refs") or [],
+                }
+            )
     antithrombotic_count = sum(1 for class_id in classes if class_id in {"antiplatelet", "anticoagulant"})
     has_nsaid = "NSAID" in classes
     has_steroid = "glucocorticoid" in classes
     if antithrombotic_count >= 2 or (antithrombotic_count >= 1 and (has_gi_risk_text or has_nsaid or has_steroid)):
         tags.add("antithrombotic_gastroprotection")
+        decisions.append(
+            {
+                "kind": "positive",
+                "tag": "antithrombotic_gastroprotection",
+                "source": "structured_combo",
+                "trigger": "antithrombotic_combo",
+                "factors": {
+                    "antithrombotic_count": antithrombotic_count,
+                    "has_nsaid": has_nsaid,
+                    "has_steroid": has_steroid,
+                    "gi_risk_matches": gi_risk_matches,
+                },
+                "source_refs": [ref for m in gi_risk_matches for ref in m.get("source_refs", [])],
+                "notes": "抗血小板/抗凝胃保护：双抗血小板或单抗血小板/抗凝合并 NSAID/激素/GI 风险 即可纳入。",
+            }
+        )
     if has_nsaid and (has_gi_risk_text or antithrombotic_count >= 1 or has_steroid):
         tags.add("nsaid_gastroprotection")
-    return tags
+        decisions.append(
+            {
+                "kind": "positive",
+                "tag": "nsaid_gastroprotection",
+                "source": "structured_combo",
+                "trigger": "nsaid_with_secondary_risk",
+                "factors": {
+                    "has_nsaid": has_nsaid,
+                    "antithrombotic_count": antithrombotic_count,
+                    "has_steroid": has_steroid,
+                    "gi_risk_matches": gi_risk_matches,
+                },
+                "source_refs": [ref for m in gi_risk_matches for ref in m.get("source_refs", [])],
+                "notes": "NSAID 胃保护：NSAID 合并 GI 风险/抗血小板/抗凝/激素 即可纳入。",
+            }
+        )
+
+    # --- Negative boundaries (audit only, do not change tags) ---------
+    for entry in _dictionary_entries(clinical_dictionaries, "negative_boundaries"):
+        if not _evaluate_negative_boundary(
+            entry,
+            text=text,
+            diagnoses_lower=diagnoses_lower,
+            rx_name_lower=rx_name_lower,
+            combined_diag_rx=combined_diag_rx,
+            indication_tags=tags,
+            sup_matches=sup_matches,
+            prescriptions=prescriptions,
+        ):
+            continue
+        decisions.append(
+            {
+                "kind": "negative_blocked",
+                "boundary_id": _text(entry.get("boundary_id")),
+                "display_name": _text(entry.get("display_name")),
+                "source": "negative_boundaries",
+                "source_refs": _normalize_decision_source_refs(entry.get("source_refs") or []),
+                "notes": _text(entry.get("guidance_note")),
+            }
+        )
+
+    # --- Final normalization of source_refs across all decisions -----
+    for decision in decisions:
+        decision["source_refs"] = _normalize_decision_source_refs(decision.get("source_refs") or [])
+
+    return tags, decisions
+
+
+def _evaluate_negative_boundary(
+    entry: dict[str, Any],
+    *,
+    text: str,
+    diagnoses_lower: str,
+    rx_name_lower: str,
+    combined_diag_rx: str,
+    indication_tags: set[str],
+    sup_matches: list[dict[str, Any]],
+    prescriptions: list[dict[str, Any]] | None = None,
+) -> bool:
+    trigger = entry.get("trigger_logic") if isinstance(entry.get("trigger_logic"), dict) else {}
+    all_of = trigger.get("all_of") or []
+    if not isinstance(all_of, list):
+        return False
+    for signal in all_of:
+        if not isinstance(signal, dict):
+            return False
+        signal_type = _text(signal.get("signal_type"))
+        if signal_type == "diagnosis_keyword_any":
+            ok, _ = _signal_keyword_any_match(diagnoses_lower, signal.get("keywords") or [])
+            if not ok:
+                return False
+        elif signal_type == "gi_pathology_keyword_any":
+            ok, _ = _signal_keyword_any_match(combined_diag_rx, signal.get("keywords") or [])
+            if not ok:
+                return False
+        elif signal_type == "sup_risk_weight_count":
+            weight = _text(signal.get("weight"))
+            weights = set()
+            if weight:
+                weights.add(weight)
+            weight_in = signal.get("weight_in")
+            if isinstance(weight_in, list):
+                weights.update(str(item) for item in weight_in if str(item or "").strip())
+            count = sum(1 for m in sup_matches if m["risk_weight"] in weights)
+            min_count = signal.get("min_count")
+            max_count = signal.get("max_count")
+            if isinstance(min_count, int) and count < min_count:
+                return False
+            if isinstance(max_count, int) and count > max_count:
+                return False
+        elif signal_type == "medication_route_any":
+            # The boundary is route-gated: it only applies when at least one prescription
+            # of the listed drug_class (default PPI) has its normalized route in the
+            # `routes` allow-list. Crucial for "single-minor IV-PPI prophylaxis 不推荐":
+            # purely oral PPIs must NOT trigger the boundary.
+            allowed_routes = {str(r).strip().lower() for r in (signal.get("routes") or []) if str(r or "").strip()}
+            required_class = _text(signal.get("drug_class")) or "PPI"
+            if not prescriptions or not allowed_routes:
+                return False
+            matched_route = False
+            for rx in prescriptions:
+                normalized = rx.get("normalized") if isinstance(rx.get("normalized"), dict) else {}
+                rx_class = _text(normalized.get("drug_class_normalized"))
+                if required_class and rx_class != required_class:
+                    continue
+                rx_route = _text(normalized.get("route_normalized")).lower()
+                if rx_route and rx_route in allowed_routes:
+                    matched_route = True
+                    break
+            if not matched_route:
+                return False
+        else:
+            return False
+    none_of_tags = trigger.get("none_of_indication_tags") or []
+    if isinstance(none_of_tags, list):
+        for tag in none_of_tags:
+            if _text(tag) in indication_tags:
+                return False
+    return True
+
+
+def _normalize_decision_source_refs(raw_refs: Any) -> list[dict[str, Any]]:
+    """Apply provenance normalization (compute quote_hash, preserve retrieval_score etc.)
+    on raw source_refs[] before stitching them into patient.indication_decisions.
+
+    Without this the indication_decisions audit trail would expose JSON entries with no
+    quote_hash, contradicting the catalog contract that every source_ref must carry one.
+    """
+    if not raw_refs:
+        return []
+    from app.skills_runtime.structured_asset_provenance import normalize_source_refs
+
+    normalized = normalize_source_refs({"source_refs": list(raw_refs)})
+    # normalize_source_refs strips empty fields; re-attach optional fields the audit cares
+    # about (retrieval_score is dropped by normalize_source_refs because the catalog
+    # contract treats it as auxiliary). Map raw → normalized by (source_chunk_id, paragraph_id)
+    # which uniquely identifies a chunk-level evidence anchor across both representations.
+    def _ref_key(raw: dict[str, Any]) -> tuple[str, str, str]:
+        return (
+            str(raw.get("doc_id") or ""),
+            str(raw.get("source_chunk_id") or raw.get("chunk_id") or ""),
+            str(raw.get("paragraph_id") or ""),
+        )
+
+    raw_index: dict[tuple[str, str, str], dict[str, Any]] = {}
+    for raw in raw_refs:
+        if isinstance(raw, dict):
+            raw_index[_ref_key(raw)] = raw
+
+    enriched: list[dict[str, Any]] = []
+    for ref in normalized:
+        enriched_ref = dict(ref)
+        raw = raw_index.get(_ref_key(ref), {})
+        for key in ("retrieval_score", "doc_version"):
+            value = raw.get(key)
+            if value not in (None, "") and not enriched_ref.get(key):
+                enriched_ref[key] = value
+        enriched.append(enriched_ref)
+    return enriched
 
 
 def _field(row: dict[str, Any], key: str) -> str:
@@ -534,14 +912,32 @@ def build_table_patient_facts(
             "age_group": _field(first, "age"),
             "patient_external_id": _field(first, "patient_external_id"),
         }
-        patient_tags.update(
-            _structured_patient_tags(
-                patient_rows,
-                prescriptions,
-                patient_meta,
-                clinical_dictionaries=clinical_dictionaries,
-            )
+        structured_tags, indication_decisions = _structured_patient_tags(
+            patient_rows,
+            prescriptions,
+            patient_meta,
+            clinical_dictionaries=clinical_dictionaries,
         )
+        patient_tags.update(structured_tags)
+        # Also record concept-keyword decisions (from indication_tags() at the row level)
+        # so the patient-level audit trail explains every tag, not just the structured ones.
+        concept_tag_keywords = _concept_tag_keyword_hits(
+            patient_rows,
+            clinical_dictionaries=clinical_dictionaries,
+        )
+        for tag in sorted(patient_tags - set(d.get("tag") for d in indication_decisions if d.get("tag"))):
+            hits = concept_tag_keywords.get(tag, [])
+            indication_decisions.append(
+                {
+                    "kind": "positive",
+                    "tag": tag,
+                    "source": "indication_concepts",
+                    "trigger": "concept_keyword_match",
+                    "matched_keywords": hits,
+                    "source_refs": [],
+                    "notes": "诊断/药品名称命中 indication_concepts.keywords，按通用 PPI 适应证概念加入。",
+                }
+            )
         patients.append(
             {
                 "patient_id": patient_id or f"patient_{patient_index}",
@@ -550,6 +946,7 @@ def build_table_patient_facts(
                 "source_rows": [int(row.get("row_idx") or 0) for row in patient_rows if row.get("row_idx")],
                 "prescriptions": prescriptions,
                 "indication_tags": sorted(patient_tags),
+                "indication_decisions": indication_decisions,
                 "special_population_or_organ_dysfunction_present": is_special_population(
                     patient_meta.get("age_group"),
                     " ".join(_field(row, "diagnoses") for row in patient_rows),

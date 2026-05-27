@@ -3,367 +3,2340 @@
   "interacting_drugs": [
     {
       "aliases": [
-        "氯吡格雷",
-        "硫酸氢氯吡格雷",
-        "硫酸氢氯吡格雷片",
-        "clopidogrel"
+        "acetaminophen",
+        "paracetamol",
+        "对乙酰氨基酚",
+        "扑热息痛"
       ],
+      "anchor_ppis": [
+        "兰索拉唑"
+      ],
+      "applies_class_wide": false,
+      "category": "analgesic",
+      "drug": "acetaminophen",
+      "mechanism": "兰索拉唑使对乙酰氨基酚的血药浓度峰值升高、达峰时间缩短",
+      "monitoring": "肝功能（长期/超量联用）",
+      "ppi_management": "联用时关注对乙酰氨基酚峰浓度",
+      "severity": "low",
+      "source_refs": [
+        {
+          "doc_id": "8cd84b8d-1af3-461e-86fa-1b7aa27697e6",
+          "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑.md",
+          "page_no": 1,
+          "paragraph_id": "sem_p1_0",
+          "quote_text": "兰索拉唑会延迟地西泮（diazepam）及苯妥英钠（phenytoin）的代谢与排泄;使对乙酰氨基酚的血药浓度峰值升高，达峰时间缩短。",
+          "section": "#2 兰索拉唑片 - 药物相互作用",
+          "source_chunk_id": "8cd84b8d-1af3-461e-86fa-1b7aa27697e6::kb::0",
+          "source_type": "drug_label_ddi_distillation"
+        }
+      ]
+    },
+    {
+      "aliases": [
+        "quinidine",
+        "奎尼丁"
+      ],
+      "anchor_ppis": [
+        "奥美拉唑"
+      ],
+      "applies_class_wide": false,
+      "category": "antiarrhythmic",
+      "drug": "quinidine",
+      "mechanism": "胃酸抑制可能影响奎尼丁吸收，且经 CYP3A4 代谢",
+      "monitoring": "若合用监测心电图",
+      "ppi_management": "应避免与奎尼丁同时使用",
+      "severity": "medium",
+      "source_refs": [
+        {
+          "doc_id": "a83811ac-2069-432e-9267-a440c4461945",
+          "doc_title": "PPI_说明书包_精简版_20260511/奥美拉唑.md",
+          "page_no": 1,
+          "paragraph_id": "sem_p1_3",
+          "quote_text": "3.应避免与地西泮（安定）、苯妥英、华法林、硝苯地平、地高辛、西沙必利、奎尼丁、环孢素、咖啡因和茶碱同时使用。",
+          "section": "#8 奥美拉唑钠肠溶片 - 药物相互作用",
+          "source_chunk_id": "a83811ac-2069-432e-9267-a440c4461945::kb::3",
+          "source_type": "drug_label_ddi_distillation"
+        }
+      ]
+    },
+    {
+      "aliases": [
+        "warfarin",
+        "R-华法林",
+        "华法令",
+        "华法林"
+      ],
+      "anchor_ppis": [
+        "兰索拉唑",
+        "奥美拉唑",
+        "泮托拉唑",
+        "艾司奥美拉唑",
+        "艾普拉唑",
+        "雷贝拉唑"
+      ],
+      "applies_class_wide": true,
+      "category": "anticoagulant",
+      "drug": "warfarin",
+      "mechanism": "奥美拉唑通过 CYP 系统抑制肝脏代谢，延缓华法令清除；奥美拉唑经 CYP2C19 代谢，竞争性延长华法林（R-华法林）清除；PPIs 影响 CYP450 代谢底物，使治疗窗窄的华法林在体内消除减慢、蓄积，可能增加出血风险；PPI主要经CYP2C19和CYP3A4代谢；与同样经此通路代谢的药物或CY…",
+      "monitoring": "建议监测 INR/凝血时间；监测 INR/凝血时间，必要时减量；INR、PT、出血表现；监测目标药物的疗效与不良反应；INR、粪便潜血、Hb；INR、凝血酶原时间、出血表现；INR、出血表现；INR…",
+      "ppi_management": "合用时应减少华法令剂量；接受华法林治疗时应给予监测，必要时减低华法林剂量；联用时加强 INR 监测，必要时调整华法林剂量或选用对 CYP450 影响较小的 PPI（如雷贝拉唑、泮托拉唑）；如必须联合使用，宜选择相互作用最小的PPI品种，密切监测临床疗效和不良反应，必要时调整剂量和疗程；阿司匹林75~…",
+      "severity": "high",
+      "source_refs": [
+        {
+          "doc_id": "a83811ac-2069-432e-9267-a440c4461945",
+          "doc_title": "PPI_说明书包_精简版_20260511/奥美拉唑.md",
+          "page_no": 1,
+          "paragraph_id": "sem_p1_0",
+          "quote_text": "本品可延缓经肝脏代谢药物在体内的消除，如安定、苯妥英钠、华法令、硝苯啶等，当本品和上述药物一起使用时，应减少后者的用量。",
+          "section": "#1 奥美拉唑 - 药物相互作用",
+          "source_chunk_id": "a83811ac-2069-432e-9267-a440c4461945::kb::0",
+          "source_type": "drug_label_ddi_distillation"
+        },
+        {
+          "doc_id": "a83811ac-2069-432e-9267-a440c4461945",
+          "doc_title": "PPI_说明书包_精简版_20260511/奥美拉唑.md",
+          "page_no": 1,
+          "paragraph_id": "sem_p1_6",
+          "quote_text": "1.由于奥美拉唑在肝脏中通过细胞色素P4502C19（CYP2C19）代谢，会延长其它酶解物如地西泮、华法林（R一华法林）和苯妥英的清除。│(1)患者在接受华法林和苯妥英治疗时应给予监测，必要时应予减低华法林或苯妥英之剂量。",
+          "section": "#11 注射用奥美拉唑钠 - 药物相互作用",
+          "source_chunk_id": "a83811ac-2069-432e-9267-a440c4461945::kb::6",
+          "source_type": "drug_label_ddi_distillation"
+        },
+        {
+          "doc_id": "1aefe377-bf36-4a4a-a684-44394e18a16e",
+          "doc_title": "PPI相关指南-知识库上传/儿童质子泵抑制剂合理使用专家共识(2019年版)_王刚.pdf",
+          "page_no": 4,
+          "paragraph_id": "sem_p4_5",
+          "quote_text": "PPIs影响了经CYP450转化代谢底物，导致其在体内消除减慢、蓄积、发生潜在过量中毒，尤其对治疗窗窄的药物如地高辛、苯妥英、华法林等。联合使用势必增大治疗风险。",
+          "section": "药物相互作用-CYP450 底物",
+          "source_chunk_id": "1aefe377-bf36-4a4a-a684-44394e18a16e::kb::5",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page_no": 1,
+          "paragraph_id": "sem_p1_0",
+          "quote_text": "警惕质子泵抑制剂与其他药物合并使用引起的不良反应。质子泵抑制剂主要经过CYP2C19和CYP3A4代谢（见表1-3），与其他经CYP2C19和 CYP3A4代谢的药物或者酶诱导剂、酶抑制剂或底物合用可能会产生相互作用，如华法林、地西泮、苯妥英、茶碱、地高辛、卡马西平、氯吡格雷、硝苯地平、利巴韦林、甲氨蝶呤、人免疫缺陷病毒蛋白（HIV）蛋白酶抑制剂、伏立康唑和他克莫司等。",
+          "section": "1.1.4 监测药物相关的不良反应",
+          "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::0",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "50c0b733-ba69-4d1a-b4f2-a780ba012447",
+          "doc_title": "PPI相关指南-知识库上传/抗血小板药物消化道损伤的预防和治疗中国专家共识(2012更新版).pdf",
+          "page_no": 2,
+          "paragraph_id": "sem_p2_2",
+          "quote_text": "长期联合应用口服抗凝药物华法林及抗血小板药物时，应将药物剂量调整至最低有效剂量，即阿司匹林为 $75\\sim 100$ mg/d，氯吡格雷为 $75\\mathrm{mg / d}$ ，华法林剂量将国际标准化比值（INR）目标值定在2.0~2.5",
+          "section": "四、3 合理联合应用抗血栓药物",
+          "source_chunk_id": "50c0b733-ba69-4d1a-b4f2-a780ba012447::kb::2",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "70e46272-1a62-487c-adc9-3200d5fda3f5",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂优化应用专家共识.pdf",
+          "page_no": 7,
+          "paragraph_id": "sem_p7_11",
+          "quote_text": "3.5.2 PPIs 与华法林的相互作用【作用机制】不同的PPIs对CYP2C19有不同程度的抑制作用，且CYP2C19同时参与PPIs（艾普拉唑除外）和华法林的代谢，因此PPIs可能会干扰华法林的代谢，增强其抗凝效果和出血风险 $ ^{[127-129]} $但也有回顾性研究不支持该结论 $ ^{[130]} $。【优化建议】PPIs与华法林合用时注意监测 INR和凝血酶原时间。",
+          "section": "3.5.2 PPIs与华法林的相互作用",
+          "source_chunk_id": "70e46272-1a62-487c-adc9-3200d5fda3f5::kb::11",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 3,
+          "paragraph_id": "sem_p3_5",
+          "quote_text": "$\\textcircled{1}$苯妥英(监测血药浓度),西洛他唑(剂量降为50mg,每天2次),华法林[监测国际标准化比值(international normalized ratio,INR)和凝血酶原时间],西酞普兰(最大日剂量为20mg),艾司西酞普兰(减量50%)",
+          "section": "表4 奥美拉唑·相互作用·CYP2C19抑制",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::5",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 4,
+          "paragraph_id": "sem_p4_8",
+          "quote_text": "(4)艾司奥美拉唑抑制CYP2C19酶，影响其他药物代谢：$\\textcircled{1}$苯妥英(监测血药浓度)，西酞普兰(最大日剂量为20mg)，艾司西酞普兰(减量50%)，华法林(注意监测INR和凝血酶原时间)",
+          "section": "表6 艾司奥美拉唑·相互作用·CYP2C19抑制",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::8",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 5,
+          "paragraph_id": "sem_p5_10",
+          "quote_text": "(2)泮托拉唑抑制CYP2C19酶，影响其他药物代谢：$\\textcircled{1}$华法林(监测INR和凝血酶原时间)",
+          "section": "表8 泮托拉唑·相互作用·CYP2C19抑制",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::10",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 6,
+          "paragraph_id": "sem_p6_12",
+          "quote_text": "(4)兰索拉唑抑制CYP2C19酶,影响其他药物代谢:华法林(监测INR和凝血酶原时间),苯妥英(监测苯妥英血药浓度),氯吡格雷(与允许剂量的兰索拉唑联用时,无需调整氯吡格雷的剂量)",
+          "section": "表10 兰索拉唑·相互作用·CYP2C19抑制",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::12",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 7,
+          "paragraph_id": "sem_p7_14",
+          "quote_text": "(4)雷贝拉唑抑制CYP2C19酶,影响其他药物代谢:华法林(监测INR和凝血酶原时间),氯吡格雷(当使用允许剂量的雷贝拉唑时,不必调整氯吡格雷剂量)",
+          "section": "表12 雷贝拉唑·相互作用·CYP2C19抑制",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::14",
+          "source_type": "guideline_ddi_distillation"
+        }
+      ]
+    },
+    {
+      "aliases": [
+        "carbamazepine",
+        "卡马西平"
+      ],
+      "anchor_ppis": [],
+      "applies_class_wide": true,
+      "category": "antiepileptic",
+      "drug": "carbamazepine",
+      "mechanism": "PPI主要经CYP2C19和CYP3A4代谢；与同样经此通路代谢的药物或CYP2C19/3A4酶诱导剂、酶抑制剂、底物合用可能产生药代相互作用",
+      "monitoring": "监测目标药物的疗效与不良反应",
+      "ppi_management": "如必须联合使用，宜选择相互作用最小的PPI品种，密切监测临床疗效和不良反应，必要时调整剂量和疗程",
+      "severity": "medium",
+      "source_refs": [
+        {
+          "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page_no": 1,
+          "paragraph_id": "sem_p1_0",
+          "quote_text": "警惕质子泵抑制剂与其他药物合并使用引起的不良反应。质子泵抑制剂主要经过CYP2C19和CYP3A4代谢（见表1-3），与其他经CYP2C19和 CYP3A4代谢的药物或者酶诱导剂、酶抑制剂或底物合用可能会产生相互作用，如华法林、地西泮、苯妥英、茶碱、地高辛、卡马西平、氯吡格雷、硝苯地平、利巴韦林、甲氨蝶呤、人免疫缺陷病毒蛋白（HIV）蛋白酶抑制剂、伏立康唑和他克莫司等。",
+          "section": "1.1.4 监测药物相关的不良反应",
+          "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::0",
+          "source_type": "guideline_ddi_distillation"
+        }
+      ]
+    },
+    {
+      "aliases": [
+        "phenytoin",
+        "苯妥英钠",
+        "苯妥英"
+      ],
+      "anchor_ppis": [
+        "兰索拉唑",
+        "奥美拉唑",
+        "艾司奥美拉唑"
+      ],
+      "applies_class_wide": true,
+      "category": "antiepileptic",
+      "drug": "phenytoin",
+      "mechanism": "奥美拉唑通过抑制肝 CYP 系统延缓苯妥英钠在体内的清除，可使其血药浓度升高；奥美拉唑经 CYP2C19 代谢，延长苯妥英清除；兰索拉唑延迟苯妥英钠代谢与排泄，可能升高血药浓度；埃索美拉唑 40mg 与苯妥英合用可使癫患者血浆苯妥英谷浓度上升 13%；PPIs 影响 CYP450 代谢底物，使治疗窗…",
+      "monitoring": "建议监测苯妥英血药浓度；监测苯妥英血药浓度；苯妥英血药浓度；苯妥英血药浓度、神经系统毒性表现；监测目标药物的疗效与不良反应；苯妥英血药浓度、神经毒性表现",
+      "ppi_management": "合用时酌情减少苯妥英钠剂量；接受苯妥英治疗时应给予监测，必要时减低苯妥英剂量；联用时考虑减低苯妥英剂量；苯妥英治疗期间合用或停用埃索美拉唑时建议监测苯妥英血药浓度；联用时酌情减量、加强血药浓度监测；必要时选用对 CYP450 影响较小的 PPI；如必须联合使用，宜选择相互作用最小的PPI品种，密切监…",
+      "severity": "medium",
+      "source_refs": [
+        {
+          "doc_id": "a83811ac-2069-432e-9267-a440c4461945",
+          "doc_title": "PPI_说明书包_精简版_20260511/奥美拉唑.md",
+          "page_no": 1,
+          "paragraph_id": "sem_p1_0",
+          "quote_text": "本品可延缓经肝脏代谢药物在体内的消除，如安定、苯妥英钠、华法令、硝苯啶等，当本品和上述药物一起使用时，应减少后者的用量。",
+          "section": "#1 奥美拉唑 - 药物相互作用",
+          "source_chunk_id": "a83811ac-2069-432e-9267-a440c4461945::kb::0",
+          "source_type": "drug_label_ddi_distillation"
+        },
+        {
+          "doc_id": "a83811ac-2069-432e-9267-a440c4461945",
+          "doc_title": "PPI_说明书包_精简版_20260511/奥美拉唑.md",
+          "page_no": 1,
+          "paragraph_id": "sem_p1_6",
+          "quote_text": "1.由于奥美拉唑在肝脏中通过细胞色素P4502C19（CYP2C19）代谢，会延长其它酶解物如地西泮、华法林（R一华法林）和苯妥英的清除。│(1)患者在接受华法林和苯妥英治疗时应给予监测，必要时应予减低华法林或苯妥英之剂量。",
+          "section": "#11 注射用奥美拉唑钠 - 药物相互作用",
+          "source_chunk_id": "a83811ac-2069-432e-9267-a440c4461945::kb::6",
+          "source_type": "drug_label_ddi_distillation"
+        },
+        {
+          "doc_id": "8cd84b8d-1af3-461e-86fa-1b7aa27697e6",
+          "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑.md",
+          "page_no": 1,
+          "paragraph_id": "sem_p1_0",
+          "quote_text": "兰索拉唑会延迟地西泮（diazepam）及苯妥英钠（phenytoin）的代谢与排泄;使对乙酰氨基酚的血药浓度峰值升高，达峰时间缩短。",
+          "section": "#2 兰索拉唑片 - 药物相互作用",
+          "source_chunk_id": "8cd84b8d-1af3-461e-86fa-1b7aa27697e6::kb::0",
+          "source_type": "drug_label_ddi_distillation"
+        },
+        {
+          "doc_id": "d066dc3e-289a-4c86-af21-f93335d0fe28",
+          "doc_title": "PPI_说明书包_精简版_20260511/埃索美拉唑.md",
+          "page_no": 1,
+          "paragraph_id": "p1_7_1",
+          "quote_text": "合用埃索美拉唑镁40mg，可使癫患者血浆中苯妥英的谷浓度上升13%，因此，苯妥英治疗期间，当合用或停用埃索美拉唑镁时，建议监测苯妥英的血药浓度。",
+          "section": "#1 埃索美拉唑镁肠溶片 - 药物相互作用",
+          "source_chunk_id": "d066dc3e-289a-4c86-af21-f93335d0fe28::kb::7",
+          "source_type": "drug_label_ddi_distillation"
+        },
+        {
+          "doc_id": "1aefe377-bf36-4a4a-a684-44394e18a16e",
+          "doc_title": "PPI相关指南-知识库上传/儿童质子泵抑制剂合理使用专家共识(2019年版)_王刚.pdf",
+          "page_no": 4,
+          "paragraph_id": "sem_p4_5",
+          "quote_text": "PPIs影响了经CYP450转化代谢底物，导致其在体内消除减慢、蓄积、发生潜在过量中毒，尤其对治疗窗窄的药物如地高辛、苯妥英、华法林等。",
+          "section": "药物相互作用-CYP450 底物",
+          "source_chunk_id": "1aefe377-bf36-4a4a-a684-44394e18a16e::kb::5",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page_no": 1,
+          "paragraph_id": "sem_p1_0",
+          "quote_text": "警惕质子泵抑制剂与其他药物合并使用引起的不良反应。质子泵抑制剂主要经过CYP2C19和CYP3A4代谢（见表1-3），与其他经CYP2C19和 CYP3A4代谢的药物或者酶诱导剂、酶抑制剂或底物合用可能会产生相互作用，如华法林、地西泮、苯妥英、茶碱、地高辛、卡马西平、氯吡格雷、硝苯地平、利巴韦林、甲氨蝶呤、人免疫缺陷病毒蛋白（HIV）蛋白酶抑制剂、伏立康唑和他克莫司等。",
+          "section": "1.1.4 监测药物相关的不良反应",
+          "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::0",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "70e46272-1a62-487c-adc9-3200d5fda3f5",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂优化应用专家共识.pdf",
+          "page_no": 10,
+          "paragraph_id": "sem_p10_14",
+          "quote_text": "<td>苯妥英</td><td>监测苯妥英血药浓度</td><td>监测苯妥英血药浓度</td><td>-</td><td>-</td><td>监测苯妥英血药浓度</td><td>无明显影响</td>",
+          "section": "表9 其他可能与PPIs发生相互作用的药物及用药建议",
+          "source_chunk_id": "70e46272-1a62-487c-adc9-3200d5fda3f5::kb::14",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 3,
+          "paragraph_id": "sem_p3_5",
+          "quote_text": "$\\textcircled{1}$苯妥英(监测血药浓度),西洛他唑(剂量降为50mg,每天2次),华法林[监测国际标准化比值(international normalized ratio,INR)和凝血酶原时间],西酞普兰(最大日剂量为20mg),艾司西酞普兰(减量50%)",
+          "section": "表4 奥美拉唑·相互作用·CYP2C19抑制",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::5",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 4,
+          "paragraph_id": "sem_p4_8",
+          "quote_text": "(4)艾司奥美拉唑抑制CYP2C19酶，影响其他药物代谢：$\\textcircled{1}$苯妥英(监测血药浓度)，西酞普兰(最大日剂量为20mg)，艾司西酞普兰(减量50%)，华法林(注意监测INR和凝血酶原时间)",
+          "section": "表6 艾司奥美拉唑·相互作用·CYP2C19抑制",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::8",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 6,
+          "paragraph_id": "sem_p6_12",
+          "quote_text": "(4)兰索拉唑抑制CYP2C19酶,影响其他药物代谢:华法林(监测INR和凝血酶原时间),苯妥英(监测苯妥英血药浓度),氯吡格雷(与允许剂量的兰索拉唑联用时,无需调整氯吡格雷的剂量)",
+          "section": "表10 兰索拉唑·相互作用·CYP2C19抑制",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::12",
+          "source_type": "guideline_ddi_distillation"
+        }
+      ]
+    },
+    {
+      "aliases": [
+        "capecitabine",
+        "卡培他滨"
+      ],
+      "anchor_ppis": [],
+      "applies_class_wide": true,
+      "category": "antimetabolite",
+      "drug": "capecitabine",
+      "mechanism": "PPI升高胃内pH，影响该药物的溶解/吸收（吸收依赖酸性环境）",
+      "monitoring": "目标药物的临床疗效与血药/疗效指标",
+      "ppi_management": "如必须联合，选择相互作用最小的PPI品种，密切监测临床疗效与不良反应，必要时调整剂量与疗程",
+      "severity": "medium",
+      "source_refs": [
+        {
+          "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page_no": 1,
+          "paragraph_id": "sem_p1_0",
+          "quote_text": "质子泵抑制剂可改变胃内pH而影响其他药物的吸收和/或溶解，如酮康唑、伊曲康唑、卡培他滨等。如必须联合使用，宜选择相互作用最小的品种，密切监测临床疗效和不良反应，及时调整用药剂量和疗程。",
+          "section": "1.1.5 关注药物相互作用",
+          "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::0",
+          "source_type": "guideline_ddi_distillation"
+        }
+      ]
+    },
+    {
+      "aliases": [
+        "methotrexate",
+        "甲氨喋呤",
+        "甲氨蝶呤",
+        "MTX"
+      ],
+      "anchor_ppis": [
+        "兰索拉唑",
+        "奥美拉唑",
+        "泮托拉唑",
+        "艾司奥美拉唑",
+        "艾普拉唑",
+        "雷贝拉唑"
+      ],
+      "applies_class_wide": true,
+      "category": "antimetabolite",
+      "drug": "methotrexate",
+      "mechanism": "PPI主要经CYP2C19和CYP3A4代谢；与同样经此通路代谢的药物或CYP2C19/3A4酶诱导剂、酶抑制剂、底物合用可能产生药代相互作用；PPIs抑制肾小管OAT-3、BCRP等转运体，阻碍甲氨喋呤外排，大剂量MTX治疗时清除延缓、毒性增加；奥美拉唑降低甲氨蝶呤清除率,致MTX血药浓度升高伴毒…",
+      "monitoring": "监测目标药物的疗效与不良反应；MTX血药浓度、肾功能、骨髓抑制；甲氨蝶呤血药浓度;血常规/肝肾功能；MTX血药浓度;血常规;肝肾功能；MTX血药浓度;血常规",
+      "ppi_management": "如必须联合使用，宜选择相互作用最小的PPI品种，密切监测临床疗效和不良反应，必要时调整剂量和疗程；使用高剂量甲氨喋呤的患者应考虑暂时停用PPIs，或使用H2RA替代治疗；大剂量甲氨蝶呤(>500mg/m2)患者应暂停奥美拉唑,或改用H2受体阻滞剂；使用甲氨蝶呤的患者应暂停艾司奥美拉唑,或改用H2受体…",
+      "severity": "high",
+      "source_refs": [
+        {
+          "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page_no": 1,
+          "paragraph_id": "sem_p1_0",
+          "quote_text": "警惕质子泵抑制剂与其他药物合并使用引起的不良反应。质子泵抑制剂主要经过CYP2C19和CYP3A4代谢（见表1-3），与其他经CYP2C19和 CYP3A4代谢的药物或者酶诱导剂、酶抑制剂或底物合用可能会产生相互作用，如华法林、地西泮、苯妥英、茶碱、地高辛、卡马西平、氯吡格雷、硝苯地平、利巴韦林、甲氨蝶呤、人免疫缺陷病毒蛋白（HIV）蛋白酶抑制剂、伏立康唑和他克莫司等。",
+          "section": "1.1.4 监测药物相关的不良反应",
+          "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::0",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "70e46272-1a62-487c-adc9-3200d5fda3f5",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂优化应用专家共识.pdf",
+          "page_no": 8,
+          "paragraph_id": "sem_p8_12",
+          "quote_text": "3.5.6 PPIs与甲氨喋呤的相互作用【作用机制】PPIs可能通过抑制肾小管上皮细胞有机阴离子转运体（OAT-3）、乳腺癌耐药蛋白（BCRP）等转运体的活性，阻碍甲氨喋呤的外排 $ ^{[137-139]} $ ，致使大剂量甲氨喋呤治疗时，其清除延缓，毒性增加 $ ^{[140]} $ ，并有系列相关病例报道 $ ^{[141]} $ ，但有回顾性研究表明此相互作用的临床意义可能有限 $ ^{[142]} $ 。【优化建议】使用高剂量甲氨喋呤的患者应考虑暂时停用 PPIs，或使用 $ \\mathrm{H}_{2} \\mathrm{RA} $替代治疗。推荐强度：弱推荐同意率：81.48%证据质量：D",
+          "section": "3.5.6 PPIs与甲氨喋呤的相互作用",
+          "source_chunk_id": "70e46272-1a62-487c-adc9-3200d5fda3f5::kb::12",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 3,
+          "paragraph_id": "sem_p3_5",
+          "quote_text": "(3)奥美拉唑与甲氨蝶呤联用会降低甲氨蝶呤的清除率,导致甲氨蝶呤血浆水平升高并伴有毒性反应。使用大剂量甲氨蝶呤(&gt;500mg/m2)的患者应暂停使用奥美拉唑,或使用H2受体阻滞剂替代治疗",
+          "section": "表4 奥美拉唑·相互作用·奥美拉唑对其他药物的影响",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::5",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 4,
+          "paragraph_id": "sem_p4_8",
+          "quote_text": "艾司奥美拉唑与甲氨蝶呤联用：艾司奥美拉唑可抑制肾小管上皮细胞有机离子转运体、乳腺癌耐药蛋白等转运体的活性，阻碍甲氨蝶呤外排，与大剂量甲氨蝶呤联用时，后者的清除延缓，毒性增加。使用甲氨蝶呤的患者应暂停使用艾司奥美拉唑，或使用H2受体阻滞剂替代治疗",
+          "section": "表6 艾司奥美拉唑·相互作用·艾司奥美拉唑与甲氨蝶呤",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::8",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 5,
+          "paragraph_id": "sem_p5_10",
+          "quote_text": "(3)泮托拉唑与甲氨蝶呤联用会降低甲氨蝶呤的清除率，导致甲氨蝶呤血浆水平升高并伴有毒性反应。使用大剂量甲氨蝶呤(＞500mg/m²)的患者应暂停使用泮托拉唑，或使用H2受体阻滞剂替代治疗",
+          "section": "表8 泮托拉唑·相互作用·与甲氨蝶呤",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::10",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 6,
+          "paragraph_id": "sem_p6_12",
+          "quote_text": "(3)兰索拉唑与甲氨蝶呤联用会降低甲氨蝶呤的清除率,导致甲氨蝶呤血浆水平升高并伴有毒性反应。使用大剂量甲氨蝶呤(＞500mg/m²)的患者应暂停使用兰索拉唑,或使用H2受体阻滞剂替代治疗",
+          "section": "表10 兰索拉唑·相互作用·与甲氨蝶呤",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::12",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 7,
+          "paragraph_id": "sem_p7_14",
+          "quote_text": "(3)雷贝拉唑与甲氨蝶呤联用会降低甲氨蝶呤的清除率,导致甲氨蝶呤血浆水平升高并伴有毒性反应。使用大剂量甲氨蝶呤(＞500mg/m²)的患者应暂停使用雷贝拉唑,或使用H2受体阻滞剂替代治疗",
+          "section": "表12 雷贝拉唑·相互作用·与甲氨蝶呤",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::14",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 8,
+          "paragraph_id": "sem_p8_16",
+          "quote_text": "(4)艾普拉唑与甲氨蝶呤联用会降低甲氨蝶呤的清除率,导致甲氨蝶呤血浆水平升高并伴有毒性反应。使用大剂量甲氨蝶呤(&gt;500mg/m2)的患者应暂停使用艾普拉唑,或使用H2受体阻滞剂替代治疗",
+          "section": "表14 艾普拉唑·相互作用·与甲氨蝶呤",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::16",
+          "source_type": "guideline_ddi_distillation"
+        }
+      ]
+    },
+    {
+      "aliases": [
+        "cilostazol",
+        "西洛他唑"
+      ],
+      "anchor_ppis": [
+        "奥美拉唑"
+      ],
+      "applies_class_wide": false,
+      "category": "antiplatelet",
+      "drug": "cilostazol",
+      "mechanism": "奥美拉唑抑制CYP2C19活性，导致西洛他唑及活性代谢产物3,4-2氢-西洛他唑AUC分别增加26%和69%；奥美拉唑抑制CYP2C19,升高西洛他唑及其活性代谢物血药浓度",
+      "monitoring": "关注头痛、心悸等不良反应；出血迹象;头痛/心悸",
+      "ppi_management": "西洛他唑与奥美拉唑合用时，西洛他唑剂量应降为1次50mg，1日2次；合用时西洛他唑剂量降为50mg,每天2次",
+      "severity": "medium",
+      "source_refs": [
+        {
+          "doc_id": "70e46272-1a62-487c-adc9-3200d5fda3f5",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂优化应用专家共识.pdf",
+          "page_no": 8,
+          "paragraph_id": "sem_p8_12",
+          "quote_text": "3.5.3 PPIs与西洛他唑的相互作用【作用机制】奥美拉唑抑制 CYP2C19 活性，导致西洛他唑及其活性代谢产物（3，4-2氢-西洛他唑） AUC分别增加 26%和  $ 69\\% $ $ ^{[131]} $ 。【优化建议】西洛他唑与奥美拉唑合用时，西洛他唑的剂量应降为1次 50mg，1日2次。推荐强度：强推荐同意率：88.89%证据质量：不适用",
+          "section": "3.5.3 PPIs与西洛他唑的相互作用",
+          "source_chunk_id": "70e46272-1a62-487c-adc9-3200d5fda3f5::kb::12",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 3,
+          "paragraph_id": "sem_p3_5",
+          "quote_text": "$\\textcircled{1}$苯妥英(监测血药浓度),西洛他唑(剂量降为50mg,每天2次),华法林[监测国际标准化比值(international normalized ratio,INR)和凝血酶原时间],西酞普兰(最大日剂量为20mg),艾司西酞普兰(减量50%)",
+          "section": "表4 奥美拉唑·相互作用·CYP2C19抑制",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::5",
+          "source_type": "guideline_ddi_distillation"
+        }
+      ]
+    },
+    {
+      "aliases": [
+        "clopidogrel",
+        "硫酸氢氯吡格雷",
+        "氯吡格雷"
+      ],
+      "anchor_ppis": [
+        "兰索拉唑",
+        "奥美拉唑",
+        "泮托拉唑",
+        "艾司奥美拉唑",
+        "雷贝拉唑"
+      ],
+      "applies_class_wide": true,
       "category": "antiplatelet",
       "drug": "clopidogrel",
-      "mechanism": "CYP2C19 activation concern with omeprazole/esomeprazole",
-      "monitoring": "Monitor antiplatelet treatment context and document rationale.",
-      "ppi_management": "Prefer pantoprazole/rabeprazole or reassess gastroprotection need when clopidogrel is essential.",
+      "mechanism": "氯吡格雷为前体药，须经 CYP450 2B6/3A4 氧化为活性硫醇代谢物，2C19 亦参与；说明书载明 2C19 有调节作用，提示 CYP2C19 抑制剂（含 PPIs）可能影响活化；奥美拉唑为 CYP2C19 强效抑制剂，竞争性抑制氯吡格雷经 CYP2C19 活化为活性硫醇代谢物，减弱其抗血小板…",
+      "monitoring": "联用 CYP2C19 抑制剂时关注抗血小板作用减弱或心血管事件复发；关注血栓事件、必要时进行血小板功能或抗血小板药物效价评估；随访血栓事件，必要时进行抗血小板药效评估；常规随访出血/血栓事件即可；常规…",
+      "ppi_management": "说明书未直接命名 PPI，需药师结合外部指南判断是否调整 PPI 选择或分时给药；高出血风险患者优先选用对 CYP2C19 抑制较弱的雷贝拉唑或泮托拉唑联合氯吡格雷；如必须联用奥美拉唑/艾司奥美拉唑应权衡心血管事件风险；联合用药时优先改用雷贝拉唑或泮托拉唑等弱 CYP2C19 抑制剂；如必须使用艾司…",
       "severity": "high",
       "source_refs": [
         {
           "doc_id": "3b2818c7-6698-4af7-a14d-6c5f1e0046f8",
           "doc_title": "PPI_说明书包_精简版_20260511/氯吡格雷.md",
           "page_no": 1,
-          "paragraph_id": "p1_5_1",
-          "quote_hash": "sha256:a38e2c2b35a7790b91b324dfb73b2be14b3488d9a98177335aaf60ead996982f",
-          "quote_text": "### 不良反应 偶见胃肠道反应（如腹痛、消化不良、便秘或腹泻），皮疹，皮肤粘膜出血。罕见白细胞减少和粒细胞缺乏。 ### 药物相互作用 1.阿司匹林：本品增加阿司匹林对胶原引起的血小板聚集的抑制效果，长期合并用药的安全性无进一步的研究资料。 2.肝素：健康志愿者研究表明，本品与肝素无相互作用。但合并用药时应小心。 3.非甾体抗炎药(NSAIDs)：健康志愿者同时服用本品和萘普生，胃肠潜血损失增加，故本品与NSAIDs合用时应小心。 4.华法林：无合并用药的安全性研究",
-          "retrieval_score": 0.4111729728333333,
-          "section": "药物相互作用",
-          "source_chunk_id": "3b2818c7-6698-4af7-a14d-6c5f1e0046f8::kb::5",
-          "source_type": "ddi_kb_distillation"
+          "paragraph_id": "p1_9_1",
+          "quote_text": "氯吡格雷是一种前体药。氯吡格雷经氧化生成2-氧基-氯吡格雷，继之水解形成活性代谢物（一种硫醇衍生物）。氧化作用主要由细胞色素P450同功酶2B6和3A4调节，1A1，1A2和2C19也有一定的调节作用。体外已经分离出这种活性硫醇代谢物，它可迅速、不可逆地与血小板受体结合，从而抑制血小板聚集。",
+          "section": "药代动力学（CYP450 活化通路）",
+          "source_chunk_id": "3b2818c7-6698-4af7-a14d-6c5f1e0046f8::kb::10",
+          "source_type": "drug_label_ddi_distillation"
+        },
+        {
+          "doc_id": "0fcadd8f-4cfe-4fa9-ac50-b1cc3cc21b9b",
+          "doc_title": "PPI相关指南-知识库上传/口服抗栓药物相关消化道损伤防治专家共识.pdf",
+          "page_no": 3,
+          "paragraph_id": "sem_p3_3",
+          "quote_text": "19，CYP2C19）的亲和力决定了竞争性抑制作用，进而影响氯吡格雷的抗血小板作用。奥美拉唑和艾司奥美拉唑是CYP2C19的强效抑制剂，可通过抑制氯吡格雷的活化而减弱抗血小板作用 $ ^{[28]} $ 。雷贝拉唑和泮托拉唑对CYP2C19的抑制作用较弱，较少影响氯吡格雷的代谢。",
+          "section": "常用胃肠道保护药物-PPI 与 CYP2C19",
+          "source_chunk_id": "0fcadd8f-4cfe-4fa9-ac50-b1cc3cc21b9b::kb::3",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page_no": 1,
+          "paragraph_id": "sem_p1_0",
+          "quote_text": "警惕质子泵抑制剂与其他药物合并使用引起的不良反应。质子泵抑制剂主要经过CYP2C19和CYP3A4代谢（见表1-3），与其他经CYP2C19和 CYP3A4代谢的药物或者酶诱导剂、酶抑制剂或底物合用可能会产生相互作用，如华法林、地西泮、苯妥英、茶碱、地高辛、卡马西平、氯吡格雷、硝苯地平、利巴韦林、甲氨蝶呤、人免疫缺陷病毒蛋白（HIV）蛋白酶抑制剂、伏立康唑和他克莫司等。",
+          "section": "1.1.4 监测药物相关的不良反应",
+          "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::0",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "50c0b733-ba69-4d1a-b4f2-a780ba012447",
+          "doc_title": "PPI相关指南-知识库上传/抗血小板药物消化道损伤的预防和治疗中国专家共识(2012更新版).pdf",
+          "page_no": 2,
+          "paragraph_id": "sem_p2_2",
+          "quote_text": "应避免使用西咪替丁，因其为CYP2C19强效抑制剂，可影响氯吡格雷的活化。",
+          "section": "四、5 应用H2RA预防消化道损伤",
+          "source_chunk_id": "50c0b733-ba69-4d1a-b4f2-a780ba012447::kb::2",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "50c0b733-ba69-4d1a-b4f2-a780ba012447",
+          "doc_title": "PPI相关指南-知识库上传/抗血小板药物消化道损伤的预防和治疗中国专家共识(2012更新版).pdf",
+          "page_no": 3,
+          "paragraph_id": "sem_p3_3",
+          "quote_text": "氯吡格雷在肝脏通过两个步骤转化，主要涉及CYP2C19，其次为CYP3A4。研究证实CYP2C19基因多态性和CYP2C19抑制剂可影响氯吡格雷的抗血小板作用。而CYP2C19也是多数PPI在肝脏的代谢酶，某些PPI可抑制CYP2C19通路而影响氯吡格雷的活化，其程度取决于PPI的代谢途径及其与CYP2C19的亲和力。研究发现5种PPI对CYP2C19均具有竞争性抑制作用，其中泮托拉唑和雷贝拉唑的抑制作用最低[59]。",
+          "section": "五 PPI与氯吡格雷的联合应用(机制)",
+          "source_chunk_id": "50c0b733-ba69-4d1a-b4f2-a780ba012447::kb::3",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "50c0b733-ba69-4d1a-b4f2-a780ba012447",
+          "doc_title": "PPI相关指南-知识库上传/抗血小板药物消化道损伤的预防和治疗中国专家共识(2012更新版).pdf",
+          "page_no": 3,
+          "paragraph_id": "sem_p3_4",
+          "quote_text": "建议避免使用对CYP2C19抑制作用强的PPI，如奥美拉唑和埃索美拉唑。",
+          "section": "五（二）PPI对服用氯吡格雷患者的影响-建议",
+          "source_chunk_id": "50c0b733-ba69-4d1a-b4f2-a780ba012447::kb::4",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "50c0b733-ba69-4d1a-b4f2-a780ba012447",
+          "doc_title": "PPI相关指南-知识库上传/抗血小板药物消化道损伤的预防和治疗中国专家共识(2012更新版).pdf",
+          "page_no": 4,
+          "paragraph_id": "sem_p4_5",
+          "quote_text": "服用氯吡格雷的患者需联合使用PPI时，尽量避免使用奥美拉唑及埃索美拉唑。",
+          "section": "总结 8",
+          "source_chunk_id": "50c0b733-ba69-4d1a-b4f2-a780ba012447::kb::5",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "70e46272-1a62-487c-adc9-3200d5fda3f5",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂优化应用专家共识.pdf",
+          "page_no": 11,
+          "paragraph_id": "sem_p11_16",
+          "quote_text": "1 PPIs与氯吡格雷的相互作用【作用机制】PPIs尤其是奥美拉唑、艾司奥美拉唑可能通过抑制CYP2C19活性，使氯吡格雷活性代谢产物生成减少，但这种基于药动学/药效学的相互作用在主要心血管事件等临床结局方面的影响，目前研究结果并不一致，其对临床事件的影响尚无定论。【优化建议】基于目前证据暂时认为 PPIs可以与氯吡格雷合用。否决一一同意率：55.56%【修改后优化建议】基于目前的循证证据，PPIs与氯吡格雷合用并无有临床意义的相互作用发生，与氯吡格雷合用时，不推荐因为潜在的相互作用特殊选择某种 $ \\mathrm{P P I}^{[206-214]} $。否决一一同意率：66.67%",
+          "section": "4.1 PPIs与氯吡格雷的相互作用（被否决的优化建议）",
+          "source_chunk_id": "70e46272-1a62-487c-adc9-3200d5fda3f5::kb::16",
+          "source_type": "guideline_ddi_distillation"
         },
         {
           "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
           "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
-          "page_no": 9,
-          "paragraph_id": "sem_p9_19",
-          "quote_hash": "sha256:723cd8b103b8488d2513c2795dedb677ae212096316b8ccb4c87c1f22efe7046",
-          "quote_text": "<table border=\"1\"><tr><td>序号</td><td>临床应用</td><td>推荐意见</td><td>推荐强度/证据质量</td></tr><tr><td rowspan=\"7\">5</td><td rowspan=\"7\">用于肿瘤患者</td><td>(1)用药指征:治疗由化疗药或使用糖皮质激素进行化疗预处理等所致的胃黏膜损伤及出血[34-35]</td><td>1/A</td></tr><tr><td>药物选择及用法用量:所有PPIs注射剂都可使用,具体用法用量详见表19[36]</td><td>说明书和指南推荐,不适用证据质量分级</td></tr><tr><td>(2)用药指征:改善因化疗呕吐所致的贲门撕裂、反流性食管炎等[37]</td><td>1/B</td></tr><tr><td>药物选择及用法用量:所有PPIs口服制剂及奥美拉唑、艾司奥美拉唑、泮托拉唑注射剂均可使用,具体用法用量详见表20。治疗反流性食管炎时,单用PPIs治疗无效可改用双倍剂量,一种PPIs无效可尝试换用另一种[38]</td><td>说明书和指南推荐,不适用证据质量分级</td></tr><tr><td>(3)用药指征:改善肿瘤患者化疗后出现的因胃酸增多所致的胃灼热等症状[39]</td><td>2/C</td></tr><tr><td>药物选择及用法用量:奥美拉唑20mg,口服,每天1次[39]</td><td>说明书和指南推荐,不适用证据质量分级</td></tr><tr><td>(4)用药指征:预防有应激性溃疡高危因素的肿瘤患者出现黏膜损伤、应激性溃疡和出血[40]</td><td>1/C</td></tr><tr><td rowspan=\"9\">6</td><td rowspan=\"9\">用于儿童酸相关疾病</td><td>(1)用药指征:用于儿童胃食管反流病及反流性食管炎治疗或症状缓解[41-42]</td><td>1/C</td></tr><tr><td>药物选择及用法用量详见表21[43-44]</td><td>指南推荐,不适用证据质量分级</t",
-          "retrieval_score": 0.627414895,
-          "section": "DDI/审方规则",
-          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::19",
-          "source_type": "ddi_guideline_kb_distillation"
+          "page_no": 3,
+          "paragraph_id": "sem_p3_5",
+          "quote_text": "$\\textcircled{2}$氯吡格雷(避免联用;当使用奥美拉唑时,应考虑使用其他药物进行抗血小板治疗)",
+          "section": "表4 奥美拉唑·相互作用·CYP2C19抑制",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::5",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 5,
+          "paragraph_id": "sem_p5_10",
+          "quote_text": "(2)氯吡格雷(当使用允许剂量的泮托拉唑时，不必调整氯吡格雷的剂量)",
+          "section": "表8 泮托拉唑·相互作用·CYP2C19抑制",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::10",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 6,
+          "paragraph_id": "sem_p6_12",
+          "quote_text": "(4)兰索拉唑抑制CYP2C19酶,影响其他药物代谢:华法林(监测INR和凝血酶原时间),苯妥英(监测苯妥英血药浓度),氯吡格雷(与允许剂量的兰索拉唑联用时,无需调整氯吡格雷的剂量)",
+          "section": "表10 兰索拉唑·相互作用·CYP2C19抑制",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::12",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 7,
+          "paragraph_id": "sem_p7_14",
+          "quote_text": "(4)雷贝拉唑抑制CYP2C19酶,影响其他药物代谢:华法林(监测INR和凝血酶原时间),氯吡格雷(当使用允许剂量的雷贝拉唑时,不必调整氯吡格雷剂量)",
+          "section": "表12 雷贝拉唑·相互作用·CYP2C19抑制",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::14",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "b3b7892d-c716-4bbd-9649-d5073a778d2a",
+          "doc_title": "PPI相关指南-知识库上传/咽喉反流性疾病诊断与治疗专家共识.pdf",
+          "page_no": 12,
+          "paragraph_id": "sem_p12_13",
+          "quote_text": "部分PPI和抗血小板药物都是通过肝细胞色素P450同工酶CYP2C19代谢。因此早期研究认为部分PPI可能降低氯吡格雷的抗血小板活性作用而增加心血管不良事件的发生 $ ^{[248]} $ 。但近期的一些 Meta分析和回顾性研究显示PPI与氯吡格雷联用并未增加心血管事件（心肌梗死、心源性猝死等）的发生 $ ^{[249-251]} $ 。2013年美国GERD诊治指南也指出PPI与氯吡格雷联用不增加心血管事件的发生 $ ^{[166]} $",
+          "section": "6.3.7 长期抗反流药不良反应·PPI与氯吡格雷",
+          "source_chunk_id": "b3b7892d-c716-4bbd-9649-d5073a778d2a::kb::13",
+          "source_type": "guideline_ddi_distillation"
         }
       ]
     },
     {
       "aliases": [
-        "华法林",
-        "华法林钠",
-        "华法林钠片",
-        "warfarin"
+        "rilpivirine",
+        "利匹韦林"
       ],
-      "category": "anticoagulant",
-      "drug": "warfarin",
-      "mechanism": "Possible anticoagulation/bleeding monitoring concern",
-      "monitoring": "INR, bleeding signs.",
-      "ppi_management": "Verify INR monitoring and bleeding risk; adjust monitoring or acid suppression plan as needed.",
+      "anchor_ppis": [
+        "兰索拉唑",
+        "奥美拉唑",
+        "雷贝拉唑"
+      ],
+      "applies_class_wide": false,
+      "category": "antiretroviral",
+      "drug": "rilpivirine",
+      "mechanism": "PPIs升高胃内pH降低利匹韦林吸收，造成HIV治疗失败风险。表9奥美拉唑/兰索拉唑/雷贝拉唑标'禁止合用'；PPIs升高pH降低利匹韦林吸收；PPIs升高pH降低利匹韦林吸收。表9雷贝拉唑列'禁止合用'；奥美拉唑升高胃pH大幅降低利匹韦林溶出/吸收,影响HIV病毒抑制；兰索拉唑大幅降低利匹韦林血药…",
+      "monitoring": "审方系统强制拦截；审方强制拦截",
+      "ppi_management": "奥美拉唑与利匹韦林禁止合用；兰索拉唑与利匹韦林禁止合用；雷贝拉唑与利匹韦林禁止合用；禁止合用；禁与利匹韦林合用",
+      "severity": "critical",
+      "source_refs": [
+        {
+          "doc_id": "70e46272-1a62-487c-adc9-3200d5fda3f5",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂优化应用专家共识.pdf",
+          "page_no": 10,
+          "paragraph_id": "sem_p10_14",
+          "quote_text": "<tr><td>利匹韦林</td><td>禁止合用</td><td>禁止合用</td><td>NA</td><td>禁止合用</td><td>NA</td><td>NA</td></tr>",
+          "section": "表9 其他可能与PPIs发生相互作用的药物及用药建议",
+          "source_chunk_id": "70e46272-1a62-487c-adc9-3200d5fda3f5::kb::14",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 3,
+          "paragraph_id": "sem_p3_5",
+          "quote_text": "(1)已知对奥美拉唑、其他苯并咪唑类化合物或本品中任一成分过敏者;(2)禁与奈非那韦、利匹韦林合用",
+          "section": "表4 奥美拉唑（注射剂）·禁忌",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::5",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 6,
+          "paragraph_id": "sem_p6_12",
+          "quote_text": "(1)对兰索拉唑及本品中任一成分过敏的患者禁用;(2)正在使用阿扎那韦、利匹韦林的患者禁用",
+          "section": "表10 兰索拉唑（注射剂）·禁忌",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::12",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 7,
+          "paragraph_id": "sem_p7_14",
+          "quote_text": "(1)已知对雷贝拉唑、其他苯并咪唑类化合物或本品中任一成分过敏者禁用;(2)禁止与阿扎那韦、利匹韦林合用",
+          "section": "表12 雷贝拉唑（注射剂）·禁忌",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::14",
+          "source_type": "guideline_ddi_distillation"
+        }
+      ]
+    },
+    {
+      "aliases": [
+        "saquinavir",
+        "沙奎那韦"
+      ],
+      "anchor_ppis": [
+        "奥美拉唑",
+        "艾司奥美拉唑"
+      ],
+      "applies_class_wide": false,
+      "category": "antiretroviral",
+      "drug": "saquinavir",
+      "mechanism": "PPIs可能影响沙奎那韦暴露。表9奥美拉唑/艾司奥美拉唑列'沙奎那韦需减量'，其他PPIs无数据；艾司奥美拉唑列对应'沙奎那韦需减量'；机制不明,但奥美拉唑可升高沙奎那韦血浆浓度；艾司奥美拉唑可能影响沙奎那韦血药浓度",
+      "monitoring": "HIV病毒载量、沙奎那韦不良反应；HIV病毒载量、不良反应；沙奎那韦相关不良反应；HIV病毒载量;不良反应",
+      "ppi_management": "奥美拉唑与沙奎那韦合用时沙奎那韦需减量；艾司奥美拉唑与沙奎那韦合用时沙奎那韦需减量；联用时沙奎那韦应减量；不推荐联用",
       "severity": "medium",
       "source_refs": [
         {
-          "doc_id": "d3112ad1-3cb1-447f-979d-81103a35c311",
-          "doc_title": "PPI_说明书包_精简版_20260511/华法林.md",
+          "doc_id": "70e46272-1a62-487c-adc9-3200d5fda3f5",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂优化应用专家共识.pdf",
+          "page_no": 10,
+          "paragraph_id": "sem_p10_14",
+          "quote_text": "<tr><td>沙奎那韦</td><td>沙奎那韦需减量</td><td>NA</td><td>NA</td><td>NA</td><td>沙奎那韦需减量</td><td>NA</td></tr>",
+          "section": "表9 其他可能与PPIs发生相互作用的药物及用药建议（CYP3A/2C19诱导剂行下属）",
+          "source_chunk_id": "70e46272-1a62-487c-adc9-3200d5fda3f5::kb::14",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 3,
+          "paragraph_id": "sem_p3_5",
+          "quote_text": "(6)作用机制不明:沙奎那韦(减量)",
+          "section": "表4 奥美拉唑·相互作用·机制不明",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::5",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 4,
+          "paragraph_id": "sem_p4_7",
+          "quote_text": "(1)已知对艾司奥美拉唑、其他苯并咪唑类化合物或本品中任何其他成分过敏者禁用；(2)禁与奈非那韦联用，不推荐与阿扎那韦、沙奎那韦联用",
+          "section": "表6 艾司奥美拉唑（注射剂）·禁忌",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::7",
+          "source_type": "guideline_ddi_distillation"
+        }
+      ]
+    },
+    {
+      "aliases": [
+        "rifampicin",
+        "rifampin",
+        "利福平"
+      ],
+      "anchor_ppis": [
+        "兰索拉唑",
+        "奥美拉唑",
+        "艾司奥美拉唑"
+      ],
+      "applies_class_wide": false,
+      "category": "antitubercular",
+      "drug": "rifampicin",
+      "mechanism": "利福平为CYP3A/2C19强诱导剂，可显著降低PPIs暴露。表9奥美拉唑/兰索拉唑/艾司奥美拉唑标'避免合用'，其他PPIs无数据；利福平诱导CYP3A/2C19，降低PPIs暴露；利福平诱导CYP3A/2C19，显著降低艾司奥美拉唑暴露；利福平为CYP3A4/CYP2C19强诱导剂,显著加速奥美…",
+      "monitoring": "症状反复;胃酸抑制效果；症状反复;抑酸效果；抑酸效果",
+      "ppi_management": "奥美拉唑应避免与利福平合用；兰索拉唑应避免与利福平合用；艾司奥美拉唑应避免与利福平合用；避免联用;若需抗结核通常需更换抑酸方案；避免联用",
+      "severity": "high",
+      "source_refs": [
+        {
+          "doc_id": "70e46272-1a62-487c-adc9-3200d5fda3f5",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂优化应用专家共识.pdf",
+          "page_no": 10,
+          "paragraph_id": "sem_p10_14",
+          "quote_text": "<tr><td rowspan=\"3\">CYP3A/2C19诱导药,影响PPIs的代谢作用机制不明</td><td>利福平/圣约翰草</td><td>避免合用</td><td>避免合用</td><td>NA</td><td>NA</td><td>避免合用</td><td>NA</td></tr>",
+          "section": "表9 其他可能与PPIs发生相互作用的药物及用药建议（CYP3A/2C19诱导剂）",
+          "source_chunk_id": "70e46272-1a62-487c-adc9-3200d5fda3f5::kb::14",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 3,
+          "paragraph_id": "sem_p3_5",
+          "quote_text": "(2)CYP3A4/CYP2C19酶诱导药,影响奥美拉唑代谢:利福平(避免联用)",
+          "section": "表4 奥美拉唑·相互作用·其他药物对奥美拉唑的影响",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::5",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 4,
+          "paragraph_id": "sem_p4_8",
+          "quote_text": "(2)CYP3A4/CYP2C19酶诱导药，影响艾司奥美拉唑的代谢：利福平(避免联用)",
+          "section": "表6 艾司奥美拉唑·其他药物对艾司奥美拉唑的影响",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::8",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 6,
+          "paragraph_id": "sem_p6_12",
+          "quote_text": "CYP3A4/CYP2C19酶诱导剂,影响兰索拉唑的代谢:利福平(避免联用)",
+          "section": "表10 兰索拉唑·其他药物对兰索拉唑的影响",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::12",
+          "source_type": "guideline_ddi_distillation"
+        }
+      ]
+    },
+    {
+      "aliases": [
+        "atazanavir",
+        "硫酸阿扎那韦",
+        "阿扎那韦"
+      ],
+      "anchor_ppis": [
+        "兰索拉唑",
+        "奥美拉唑",
+        "艾司奥美拉唑",
+        "艾普拉唑",
+        "雷贝拉唑"
+      ],
+      "applies_class_wide": true,
+      "category": "antiviral",
+      "drug": "atazanavir",
+      "mechanism": "胃酸抑制显著降低阿扎那韦吸收，导致抗 HIV 失败；阿扎那韦吸收依赖低pH，PPIs显著降低其暴露。表9与其他唑类抗真菌药共行，统一建议避免合用；奥美拉唑抑制胃酸,显著降低阿扎那韦溶出/吸收,可能导致HIV治疗失败；口服奥美拉唑升高胃pH大幅降低阿扎那韦溶出/吸收,致HIV治疗失败；艾司奥美拉唑升高…",
+      "monitoring": "HIV 病毒载量；HIV病毒载量、阿扎那韦血药浓度；HIV病毒载量；审方强制拦截(口服剂型)；若必须联用需密切监测HIV病毒载量；审方强制拦截；HIV病毒载量;耐药监测",
+      "ppi_management": "正在服用硫酸阿扎那韦的患者禁用兰索拉唑；避免合用；必要时调整阿扎那韦给药策略或用酸性饮料协助吸收；不推荐联用(注射剂);口服奥美拉唑表5将其升级为\"禁忌\"；口服奥美拉唑禁与阿扎那韦联用；不推荐联用；禁与阿扎那韦合用；不建议将艾普拉唑和阿扎那韦联用",
+      "severity": "high",
+      "source_refs": [
+        {
+          "doc_id": "8cd84b8d-1af3-461e-86fa-1b7aa27697e6",
+          "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑.md",
+          "page_no": 1,
+          "paragraph_id": "sem_p1_1",
+          "quote_text": "2.正在服用硫酸阿扎那韦的患者(见【药物相互作用】)。",
+          "section": "#4 兰索拉唑肠溶胶囊 - 禁忌",
+          "source_chunk_id": "8cd84b8d-1af3-461e-86fa-1b7aa27697e6::kb::1",
+          "source_type": "drug_label_ddi_distillation"
+        },
+        {
+          "doc_id": "70e46272-1a62-487c-adc9-3200d5fda3f5",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂优化应用专家共识.pdf",
+          "page_no": 10,
+          "paragraph_id": "sem_p10_14",
+          "quote_text": "酮康唑/伊曲康唑/伏立康唑阿扎那韦</td><td colspan=\"6\">避免合用,注意监测,必要时调整酮康唑/伊曲康唑剂量,或使用酸性饮料(如,可乐)送服,增加药物吸收</td>",
+          "section": "表9 其他可能与PPIs发生相互作用的药物及用药建议（吸收）",
+          "source_chunk_id": "70e46272-1a62-487c-adc9-3200d5fda3f5::kb::14",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 3,
+          "paragraph_id": "sem_p3_5",
+          "quote_text": "$\\textcircled{1}$达沙替尼、厄洛替尼、吉非替尼、阿扎那韦、酮康唑、伊曲康唑、泊沙康唑",
+          "section": "表4 奥美拉唑（注射剂）·相互作用·吸收减少",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::5",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 3,
+          "paragraph_id": "sem_p3_6",
+          "quote_text": "(1)已知对奥美拉唑、其他苯并咪唑类化合物或本品中任一成分过敏者；(2)禁与奈非那韦、阿扎那韦、利匹韦林联用",
+          "section": "表5 奥美拉唑（口服制剂）·禁忌",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::6",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 4,
+          "paragraph_id": "sem_p4_7",
+          "quote_text": "(1)已知对艾司奥美拉唑、其他苯并咪唑类化合物或本品中任何其他成分过敏者禁用；(2)禁与奈非那韦联用，不推荐与阿扎那韦、沙奎那韦联用",
+          "section": "表6 艾司奥美拉唑（注射剂）·禁忌",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::7",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 6,
+          "paragraph_id": "sem_p6_12",
+          "quote_text": "(1)对兰索拉唑及本品中任一成分过敏的患者禁用;(2)正在使用阿扎那韦、利匹韦林的患者禁用",
+          "section": "表10 兰索拉唑（注射剂）·禁忌",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::12",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 7,
+          "paragraph_id": "sem_p7_14",
+          "quote_text": "(1)已知对雷贝拉唑、其他苯并咪唑类化合物或本品中任一成分过敏者禁用;(2)禁止与阿扎那韦、利匹韦林合用",
+          "section": "表12 雷贝拉唑（注射剂）·禁忌",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::14",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 8,
+          "paragraph_id": "sem_p8_16",
+          "quote_text": "(3)不建议将艾普拉唑和阿扎那韦或奈非那韦联用,可能将大幅降低阿扎那韦或奈非那韦的血药浓度,使其疗效降低,产生耐药性",
+          "section": "表14 艾普拉唑·相互作用",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::16",
+          "source_type": "guideline_ddi_distillation"
+        }
+      ]
+    },
+    {
+      "aliases": [
+        "nelfinavir",
+        "奈非那韦"
+      ],
+      "anchor_ppis": [
+        "兰索拉唑",
+        "奥美拉唑",
+        "泮托拉唑",
+        "艾司奥美拉唑",
+        "艾普拉唑"
+      ],
+      "applies_class_wide": true,
+      "category": "antiviral",
+      "drug": "nelfinavir",
+      "mechanism": "PPIs抑制胃酸分泌并抑制CYP2C19，使奈非那韦吸收下降及代谢受影响。表9中奥美拉唑与兰索拉唑标注'禁止合用'；PPIs抑制胃酸分泌及CYP2C19，影响奈非那韦吸收和代谢；PPIs抑制胃酸分泌及CYP2C19代谢，降低奈非那韦疗效。表9泮托拉唑、雷贝拉唑、艾司奥美拉唑均标'不建议合用'；奥美拉…",
+      "monitoring": "审方系统强制拦截；审方强制拦截；HIV病毒载量；HIV病毒载量;耐药监测",
+      "ppi_management": "奥美拉唑与奈非那韦禁止合用；其他PPIs不建议合用；兰索拉唑与奈非那韦禁止合用；泮托拉唑、雷贝拉唑、艾司奥美拉唑与奈非那韦均不建议合用；艾普拉唑无数据；禁止合用；不推荐联用；不建议将艾普拉唑和奈非那韦联用",
+      "severity": "high",
+      "source_refs": [
+        {
+          "doc_id": "70e46272-1a62-487c-adc9-3200d5fda3f5",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂优化应用专家共识.pdf",
+          "page_no": 10,
+          "paragraph_id": "sem_p10_14",
+          "quote_text": "<tr><td rowspan=\"2\">PPIs抑制胃酸分泌,药物吸收降低,同时PPIs抑制CYP2C19,影响其他药物代谢</td><td>奈非那韦</td><td>禁止合用</td><td>禁止合用</td><td>不建议合用</td><td>不建议合用</td><td>不建议合用</td><td>NA</td></tr>",
+          "section": "表9 其他可能与PPIs发生相互作用的药物及用药建议（吸收+代谢）",
+          "source_chunk_id": "70e46272-1a62-487c-adc9-3200d5fda3f5::kb::14",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 3,
+          "paragraph_id": "sem_p3_5",
+          "quote_text": "(1)已知对奥美拉唑、其他苯并咪唑类化合物或本品中任一成分过敏者;(2)禁与奈非那韦、利匹韦林合用",
+          "section": "表4 奥美拉唑（注射剂）·禁忌",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::5",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 4,
+          "paragraph_id": "sem_p4_7",
+          "quote_text": "(1)已知对艾司奥美拉唑、其他苯并咪唑类化合物或本品中任何其他成分过敏者禁用；(2)禁与奈非那韦联用，不推荐与阿扎那韦、沙奎那韦联用",
+          "section": "表6 艾司奥美拉唑（注射剂）·禁忌",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::7",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 5,
+          "paragraph_id": "sem_p5_10",
+          "quote_text": "(5)泮托拉唑与奈非那韦合用：不推荐联用",
+          "section": "表8 泮托拉唑·相互作用",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::10",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 8,
+          "paragraph_id": "sem_p8_16",
+          "quote_text": "(3)不建议将艾普拉唑和阿扎那韦或奈非那韦联用,可能将大幅降低阿扎那韦或奈非那韦的血药浓度,使其疗效降低,产生耐药性",
+          "section": "表14 艾普拉唑·相互作用",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::16",
+          "source_type": "guideline_ddi_distillation"
+        }
+      ]
+    },
+    {
+      "aliases": [
+        "ribavirin",
+        "利巴韦林"
+      ],
+      "anchor_ppis": [],
+      "applies_class_wide": true,
+      "category": "antiviral",
+      "drug": "ribavirin",
+      "mechanism": "PPI主要经CYP2C19和CYP3A4代谢；与同样经此通路代谢的药物或CYP2C19/3A4酶诱导剂、酶抑制剂、底物合用可能产生药代相互作用",
+      "monitoring": "监测目标药物的疗效与不良反应",
+      "ppi_management": "如必须联合使用，宜选择相互作用最小的PPI品种，密切监测临床疗效和不良反应，必要时调整剂量和疗程",
+      "severity": "medium",
+      "source_refs": [
+        {
+          "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page_no": 1,
+          "paragraph_id": "sem_p1_0",
+          "quote_text": "警惕质子泵抑制剂与其他药物合并使用引起的不良反应。质子泵抑制剂主要经过CYP2C19和CYP3A4代谢（见表1-3），与其他经CYP2C19和 CYP3A4代谢的药物或者酶诱导剂、酶抑制剂或底物合用可能会产生相互作用，如华法林、地西泮、苯妥英、茶碱、地高辛、卡马西平、氯吡格雷、硝苯地平、利巴韦林、甲氨蝶呤、人免疫缺陷病毒蛋白（HIV）蛋白酶抑制剂、伏立康唑和他克莫司等。",
+          "section": "1.1.4 监测药物相关的不良反应",
+          "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::0",
+          "source_type": "guideline_ddi_distillation"
+        }
+      ]
+    },
+    {
+      "aliases": [
+        "itraconazole",
+        "伊曲康唑",
+        "依曲康唑"
+      ],
+      "anchor_ppis": [
+        "兰索拉唑",
+        "奥美拉唑",
+        "泮托拉唑",
+        "艾司奥美拉唑",
+        "艾普拉唑",
+        "雷贝拉唑"
+      ],
+      "applies_class_wide": true,
+      "category": "azole_antifungal",
+      "drug": "itraconazole",
+      "mechanism": "胃酸抑制导致依赖胃酸吸收的伊曲康唑吸收减少；艾普拉唑升高胃 pH，使伊曲康唑等吸收下降；胃酸抑制导致伊曲康唑吸收降低；PPI升高胃内pH，影响该药物的溶解/吸收（吸收依赖酸性环境）；伊曲康唑溶解依赖胃酸性环境，PPIs升高胃内pH降低伊曲康唑吸收；奥美拉唑升高胃内pH,使依赖酸性溶出的伊曲康唑生物利…",
+      "monitoring": "如必须合用应评估抗真菌疗效或测血药浓度；抗真菌疗效；目标药物的临床疗效与血药/疗效指标；抗真菌疗效、血药浓度；抗真菌疗效;血药浓度",
+      "ppi_management": "应避免与口服伊曲康唑同时使用；合用时应注意调整剂量或避免合用；联用时关注抗真菌疗效；如必须联合，选择相互作用最小的PPI品种，密切监测临床疗效与不良反应，必要时调整剂量与疗程；避免合用，必要时调整伊曲康唑剂量，或使用酸性饮料（如可乐）送服增加吸收；不推荐联用;考虑改用静脉伊曲康唑或其他抗真菌药；不推…",
+      "severity": "high",
+      "source_refs": [
+        {
+          "doc_id": "a83811ac-2069-432e-9267-a440c4461945",
+          "doc_title": "PPI_说明书包_精简版_20260511/奥美拉唑.md",
+          "page_no": 1,
+          "paragraph_id": "sem_p1_3",
+          "quote_text": "1.应避免与口服咪唑类抗真菌药如酮康唑、伊曲康唑、咪康唑及氟康唑等同时使用。",
+          "section": "#8 奥美拉唑钠肠溶片 - 药物相互作用",
+          "source_chunk_id": "a83811ac-2069-432e-9267-a440c4461945::kb::3",
+          "source_type": "drug_label_ddi_distillation"
+        },
+        {
+          "doc_id": "f2941a8f-3a7e-48e2-acb6-a2eac57b902e",
+          "doc_title": "PPI_说明书包_精简版_20260511/艾普拉唑.md",
+          "page_no": 1,
+          "paragraph_id": "p1_5_1",
+          "quote_text": "1. 由于艾普拉唑抑制胃酸分泌，可影响依赖于胃内pH值吸收的药物（如酮康唑，伊曲康唑等）的生物利用度，合用时应注意调整剂量或避免合用。",
+          "section": "#1 艾普拉唑肠溶片 - 药物相互作用",
+          "source_chunk_id": "f2941a8f-3a7e-48e2-acb6-a2eac57b902e::kb::4",
+          "source_type": "drug_label_ddi_distillation"
+        },
+        {
+          "doc_id": "d066dc3e-289a-4c86-af21-f93335d0fe28",
+          "doc_title": "PPI_说明书包_精简版_20260511/埃索美拉唑.md",
           "page_no": 1,
           "paragraph_id": "p1_7_1",
-          "quote_hash": "sha256:84355429a0cee6489ebbef0f8ef34907b4bcaa44a188029effc7050b44512708",
-          "quote_text": "### 药物相互作用 1. 增强本品抗凝作用的药物有:阿司匹林、水杨酸钠、胰高血糖素、奎尼丁、吲哚美辛、保泰松、奎宁、利尿酸、甲磺丁脲、甲硝唑、别嘌呤醇、红霉素、氯霉素、某些氨基糖苷类抗生素、头孢菌素类、苯碘达隆、西米替丁、氯贝丁酯、右旋甲状腺素、对乙酰氨基酚等。 2. 降低本品抗凝作用的药物:苯妥英钠、巴比妥类、口服避孕药、雌激素、考来烯胺、利福平、维生素K类、氯噻酮、螺内酯、扑痛酮、皮质激素等。不能与本品合用的药物:盐酸肾上腺素、阿米卡星、维生素B12、间羟胺、缩宫素、盐酸氯丙嗪、盐酸万古霉素等。 3. 本品与水合氯醛合用,其药效和毒性均增强,应减量慎用。维生素K的吸收障碍或合成下降也影响本品的抗凝作用。",
-          "retrieval_score": 0.48776073950000004,
-          "section": "药物相互作用",
-          "source_chunk_id": "d3112ad1-3cb1-447f-979d-81103a35c311::kb::6",
-          "source_type": "ddi_kb_distillation"
+          "quote_text": "对于那些吸收过程受胃酸影响的药物，在埃索美拉唑镁治疗期间，由于胃酸下降，可增加或减少这些药物的吸收，与使用其他泌酸抑制剂或抗酸药一样，埃索美拉唑治疗期间酮唑和依曲康唑的吸收会降低。",
+          "section": "#1 埃索美拉唑镁肠溶片 - 药物相互作用",
+          "source_chunk_id": "d066dc3e-289a-4c86-af21-f93335d0fe28::kb::7",
+          "source_type": "drug_label_ddi_distillation"
+        },
+        {
+          "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page_no": 1,
+          "paragraph_id": "sem_p1_0",
+          "quote_text": "质子泵抑制剂可改变胃内pH而影响其他药物的吸收和/或溶解，如酮康唑、伊曲康唑、卡培他滨等。如必须联合使用，宜选择相互作用最小的品种，密切监测临床疗效和不良反应，及时调整用药剂量和疗程。",
+          "section": "1.1.5 关注药物相互作用",
+          "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::0",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "70e46272-1a62-487c-adc9-3200d5fda3f5",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂优化应用专家共识.pdf",
+          "page_no": 10,
+          "paragraph_id": "sem_p10_14",
+          "quote_text": "酮康唑/伊曲康唑/伏立康唑阿扎那韦</td><td colspan=\"6\">避免合用,注意监测,必要时调整酮康唑/伊曲康唑剂量,或使用酸性饮料(如,可乐)送服,增加药物吸收</td>",
+          "section": "表9 其他可能与PPIs发生相互作用的药物及用药建议",
+          "source_chunk_id": "70e46272-1a62-487c-adc9-3200d5fda3f5::kb::14",
+          "source_type": "guideline_ddi_distillation"
         },
         {
           "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
           "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
-          "page_no": 9,
-          "paragraph_id": "sem_p9_19",
-          "quote_hash": "sha256:723cd8b103b8488d2513c2795dedb677ae212096316b8ccb4c87c1f22efe7046",
-          "quote_text": "<table border=\"1\"><tr><td>序号</td><td>临床应用</td><td>推荐意见</td><td>推荐强度/证据质量</td></tr><tr><td rowspan=\"7\">5</td><td rowspan=\"7\">用于肿瘤患者</td><td>(1)用药指征:治疗由化疗药或使用糖皮质激素进行化疗预处理等所致的胃黏膜损伤及出血[34-35]</td><td>1/A</td></tr><tr><td>药物选择及用法用量:所有PPIs注射剂都可使用,具体用法用量详见表19[36]</td><td>说明书和指南推荐,不适用证据质量分级</td></tr><tr><td>(2)用药指征:改善因化疗呕吐所致的贲门撕裂、反流性食管炎等[37]</td><td>1/B</td></tr><tr><td>药物选择及用法用量:所有PPIs口服制剂及奥美拉唑、艾司奥美拉唑、泮托拉唑注射剂均可使用,具体用法用量详见表20。治疗反流性食管炎时,单用PPIs治疗无效可改用双倍剂量,一种PPIs无效可尝试换用另一种[38]</td><td>说明书和指南推荐,不适用证据质量分级</td></tr><tr><td>(3)用药指征:改善肿瘤患者化疗后出现的因胃酸增多所致的胃灼热等症状[39]</td><td>2/C</td></tr><tr><td>药物选择及用法用量:奥美拉唑20mg,口服,每天1次[39]</td><td>说明书和指南推荐,不适用证据质量分级</td></tr><tr><td>(4)用药指征:预防有应激性溃疡高危因素的肿瘤患者出现黏膜损伤、应激性溃疡和出血[40]</td><td>1/C</td></tr><tr><td rowspan=\"9\">6</td><td rowspan=\"9\">用于儿童酸相关疾病</td><td>(1)用药指征:用于儿童胃食管反流病及反流性食管炎治疗或症状缓解[41-42]</td><td>1/C</td></tr><tr><td>药物选择及用法用量详见表21[43-44]</td><td>指南推荐,不适用证据质量分级</t",
-          "retrieval_score": 0.6374957775000001,
-          "section": "DDI/审方规则",
-          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::19",
-          "source_type": "ddi_guideline_kb_distillation"
-        }
-      ]
-    },
-    {
-      "aliases": [
-        "地高辛",
-        "地高辛片",
-        "地高辛口服溶液",
-        "地高辛注射液",
-        "digoxin"
-      ],
-      "category": "cardiac_glycoside",
-      "drug": "digoxin",
-      "mechanism": "Gastric pH and exposure/toxicity concern",
-      "monitoring": "Digoxin concentration, heart rate, ECG, GI/CNS symptoms.",
-      "ppi_management": "Assess toxicity risk and monitoring need.",
-      "severity": "medium",
-      "source_refs": [
-        {
-          "doc_id": "e2996455-9faa-4600-bdd7-b37aa796e1e2",
-          "doc_title": "PPI_说明书包_精简版_20260511/地高辛.md",
-          "page_no": 1,
-          "paragraph_id": "sem_p1_1",
-          "quote_hash": "sha256:fbfd5f6a192142f65fbd1cc907e52a9940e4492e9c6ccd2d62f8924779568543",
-          "quote_text": "负性频率作用：由于其正性肌力作用，使衰竭心脏心输出量增加，血流动力学状态改善，消除交感神经张力的反射性增高，并增强迷走神经张力，因而减慢心率。此外，小剂量时提高窦房结对迷走神经冲动的敏感性，可增强其减慢心率作用。大剂量（通常接近中毒量）则可直接抑制窦房结、房室结和希氏束而呈现窦性心动过缓和不同程度的房室传导阻滞。3?心脏电生理作用：通过对心肌电活动的直接作用和对迷走神经的间接作用，降低窦房结自律性；提高普肯野氏纤维自律性；减慢房室结传导速度，延长其有效不应期，导致房室结隐匿性传导增加，可减慢心房纤颤或心房扑动的心室率；由于本药缩短心房有效不应期，当用于房性心动过速和房扑时，可能导致心房率的加速和心房扑动转为心房纤颤；缩短普肯野氏纤维有效不应期。### 主要成分本品化学名称为：3β-［［O-2，O-二脱氧-β-D-核-己吡喃糖基-(1→4)-O-2，6-二脱氧-β-D-核-己吡喃糖基-(1→4)-2，6-二脱氧-β-D-核-己吡喃糖基氧代］-12β，14β-二羟基-5β-心甾-20(22)烯内酯。其分子式：C41H64O14，分子量：780.95。### 贮藏密封保存。## #2 地高辛注射液（参考规格：2ml:0.5mg。/ 厂家：杭州民生药业有限公司）### 适应症1.用于急性和慢性心功能不全。│2.用于控制伴有快速心室率的心房颤动?心房扑动患者的心室率及室上性心动过速。### 用法用量1.用于急性和慢性心功能不全。│2.用于控制伴有快速心室率的心房颤动?心房扑动患者的心室率及静脉给药：│(1)成人常用量静脉注射，0.25～0.5mg，用5%葡萄糖注射液稀释后缓慢注射，以后可用0.25mg，每隔4～6小时按需注射，但每日总量不超过1mg;不能口服者需静脉注射，维持量，0.125～0.5mg，每日一次。│(2)小儿常用量静脉注射，按下列剂量分3次或每6～8小时给予。│①早产新生儿按体重0.015－0.025mg／kg；│②足月新生儿按体重0.02－0.03mg／kg；│③1月－2岁按体重0.04－0.05mg／kg；│④2－5岁按体重0.025－0.035mg／kg；│",
-          "retrieval_score": 0.5400075591666667,
-          "section": "药物相互作用",
-          "source_chunk_id": "e2996455-9faa-4600-bdd7-b37aa796e1e2::kb::1",
-          "source_type": "ddi_kb_distillation"
+          "page_no": 3,
+          "paragraph_id": "sem_p3_5",
+          "quote_text": "$\\textcircled{1}$达沙替尼、厄洛替尼、吉非替尼、阿扎那韦、酮康唑、伊曲康唑、泊沙康唑",
+          "section": "表4 奥美拉唑·相互作用·吸收减少",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::5",
+          "source_type": "guideline_ddi_distillation"
         },
         {
           "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
           "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
-          "page_no": 9,
-          "paragraph_id": "sem_p9_19",
-          "quote_hash": "sha256:723cd8b103b8488d2513c2795dedb677ae212096316b8ccb4c87c1f22efe7046",
-          "quote_text": "<table border=\"1\"><tr><td>序号</td><td>临床应用</td><td>推荐意见</td><td>推荐强度/证据质量</td></tr><tr><td rowspan=\"7\">5</td><td rowspan=\"7\">用于肿瘤患者</td><td>(1)用药指征:治疗由化疗药或使用糖皮质激素进行化疗预处理等所致的胃黏膜损伤及出血[34-35]</td><td>1/A</td></tr><tr><td>药物选择及用法用量:所有PPIs注射剂都可使用,具体用法用量详见表19[36]</td><td>说明书和指南推荐,不适用证据质量分级</td></tr><tr><td>(2)用药指征:改善因化疗呕吐所致的贲门撕裂、反流性食管炎等[37]</td><td>1/B</td></tr><tr><td>药物选择及用法用量:所有PPIs口服制剂及奥美拉唑、艾司奥美拉唑、泮托拉唑注射剂均可使用,具体用法用量详见表20。治疗反流性食管炎时,单用PPIs治疗无效可改用双倍剂量,一种PPIs无效可尝试换用另一种[38]</td><td>说明书和指南推荐,不适用证据质量分级</td></tr><tr><td>(3)用药指征:改善肿瘤患者化疗后出现的因胃酸增多所致的胃灼热等症状[39]</td><td>2/C</td></tr><tr><td>药物选择及用法用量:奥美拉唑20mg,口服,每天1次[39]</td><td>说明书和指南推荐,不适用证据质量分级</td></tr><tr><td>(4)用药指征:预防有应激性溃疡高危因素的肿瘤患者出现黏膜损伤、应激性溃疡和出血[40]</td><td>1/C</td></tr><tr><td rowspan=\"9\">6</td><td rowspan=\"9\">用于儿童酸相关疾病</td><td>(1)用药指征:用于儿童胃食管反流病及反流性食管炎治疗或症状缓解[41-42]</td><td>1/C</td></tr><tr><td>药物选择及用法用量详见表21[43-44]</td><td>指南推荐,不适用证据质量分级</t",
-          "retrieval_score": 0.62072151,
-          "section": "DDI/审方规则",
-          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::19",
-          "source_type": "ddi_guideline_kb_distillation"
-        }
-      ]
-    },
-    {
-      "aliases": [
-        "苯妥英",
-        "苯妥英钠",
-        "phenytoin"
-      ],
-      "category": "antiepileptic",
-      "drug": "phenytoin",
-      "mechanism": "Metabolism/exposure concern reported for some PPIs",
-      "monitoring": "Phenytoin concentration and neurologic toxicity.",
-      "ppi_management": "Assess level monitoring and CNS toxicity risk.",
-      "severity": "medium",
-      "source_refs": [
+          "page_no": 4,
+          "paragraph_id": "sem_p4_7",
+          "quote_text": "(2)艾司奥美拉唑抑制胃酸分泌，联用使药物吸收减少：$\\textcircled{1}$厄洛替尼、达沙替尼、吉非替尼、阿扎那韦、酮康唑、伊曲康唑、泊沙康唑、多西环素",
+          "section": "表6 艾司奥美拉唑·相互作用·吸收减少",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::7",
+          "source_type": "guideline_ddi_distillation"
+        },
         {
           "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
           "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
-          "page_no": 1,
-          "paragraph_id": "sem_p1_1",
-          "quote_hash": "sha256:eb951c485b026f0c2ec08cb890e8a7f0d52111c998280541613eb9e6863c3a07",
-          "quote_text": "Pharmaceutical Administration Committee of Chongqing Hospital AssociationABSTRACT In order to further standardize the clinical application of proton pump inhibitors and provide reference for prescription suitability review, under the guidance of Guiding Principles for Clinical Use of Proton Pump Inhibitor which was promulgated by the General Office of National Health Commission of the People's Republic of China, Pharmaceutical Administration Committee of Chongqing Hospital Association initiates \"the formulation Project on Prescription Review Rules for Proton Pump Inhibitors\".The First Affiliated Hospital of the Army Medical University takes the lead and cooperates with clinical experts, pharmaceutical experts and evidence-based experts from many domestic medical institutions to discuss the indications, usage and dosage, medication for special groups and drug interactions of proton pump i",
-          "retrieval_score": 0.6706103866666667,
-          "section": "药物相互作用",
-          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::1",
-          "source_type": "ddi_kb_distillation"
+          "page_no": 5,
+          "paragraph_id": "sem_p5_10",
+          "quote_text": "(1)泮托拉唑抑制胃酸分泌，联用使药物吸收减少：$\\textcircled{1}$吉非替尼、达沙替尼、厄洛替尼、酮康唑、伊曲康唑、泊沙康唑$\\textcircled{2}$吗替麦考酚酯(慎用，或使用肠溶剂型的吗替麦考酚酯)",
+          "section": "表8 泮托拉唑·相互作用·吸收减少",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::10",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 6,
+          "paragraph_id": "sem_p6_12",
+          "quote_text": "$\\textcircled{1}$吉非替尼、达沙替尼、厄洛替尼、酮康唑、伊曲康唑、泊沙康唑",
+          "section": "表10 兰索拉唑·相互作用·吸收减少",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::12",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 7,
+          "paragraph_id": "sem_p7_14",
+          "quote_text": "(2)雷贝拉唑抑制胃酸分泌,联用使药物吸收减少:$\\textcircled{1}$吉非替尼、达沙替尼、厄洛替尼、酮康唑、伊曲康唑、泊沙康唑",
+          "section": "表12 雷贝拉唑·相互作用·吸收减少",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::14",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 8,
+          "paragraph_id": "sem_p8_16",
+          "quote_text": "(1)由于艾普拉唑可抑制胃酸分泌,影响依赖于胃内pH吸收的药物(如酮康唑、伊曲康唑、泊沙康唑、厄洛替尼、吉非替尼等)的生物利用度,联用时应注意调整剂量或避免合用",
+          "section": "表14 艾普拉唑·相互作用·吸收减少",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::16",
+          "source_type": "guideline_ddi_distillation"
         }
       ]
     },
     {
       "aliases": [
+        "ketoconazole",
+        "酮康唑"
+      ],
+      "anchor_ppis": [
+        "兰索拉唑",
+        "奥美拉唑",
+        "泮托拉唑",
+        "艾司奥美拉唑",
+        "艾普拉唑",
+        "雷贝拉唑"
+      ],
+      "applies_class_wide": true,
+      "category": "azole_antifungal",
+      "drug": "ketoconazole",
+      "mechanism": "奥美拉唑抑制胃酸分泌升高胃内 pH，依赖胃酸吸收的咪唑类抗真菌药（酮康唑等）吸收下降；泮托拉唑抑酸升高胃 pH，降低依赖胃酸吸收的酮康唑等药物生物利用度；雷贝拉唑可降低酮康唑 Cmax，但酮康唑不影响雷贝拉唑代谢；艾普拉唑抑酸升高胃内 pH，降低依赖胃酸吸收的酮康唑/伊曲康唑等的生物利用度；埃索美拉…",
+      "monitoring": "如必须合用应评估抗真菌疗效；抗真菌疗效/血药浓度；抗真菌疗效；抗真菌临床效应/血药浓度（若可测）；目标药物的临床疗效与血药/疗效指标；抗真菌疗效、血药浓度（如可测）；抗真菌疗效;考虑替代药物",
+      "ppi_management": "应避免与口服咪唑类抗真菌药如酮康唑、伊曲康唑、咪康唑及氟康唑等同时使用；合用时关注酮康唑等抗真菌药疗效，必要时调整剂量；本提示也适用于口服泮托拉唑前短时间内的用药；应用酮康唑时应停用雷贝拉唑；合用时应注意调整剂量或避免合用；联用时关注抗真菌疗效；需要与酮康唑联用时考虑改用酸性饮料送服或选择其他抗真菌…",
+      "severity": "high",
+      "source_refs": [
+        {
+          "doc_id": "a83811ac-2069-432e-9267-a440c4461945",
+          "doc_title": "PPI_说明书包_精简版_20260511/奥美拉唑.md",
+          "page_no": 1,
+          "paragraph_id": "sem_p1_3",
+          "quote_text": "1.应避免与口服咪唑类抗真菌药如酮康唑、伊曲康唑、咪康唑及氟康唑等同时使用。",
+          "section": "#8 奥美拉唑钠肠溶片 - 药物相互作用",
+          "source_chunk_id": "a83811ac-2069-432e-9267-a440c4461945::kb::3",
+          "source_type": "drug_label_ddi_distillation"
+        },
+        {
+          "doc_id": "c817a47e-fb48-4bdd-a4b8-ec621682c5ff",
+          "doc_title": "PPI_说明书包_精简版_20260511/泮托拉唑.md",
+          "page_no": 1,
+          "paragraph_id": "sem_p1_1",
+          "quote_text": "1.本品可能减少生物利用度取决于胃内PH值的药物(如酮康唑)的吸收。请注意?这也适用于口服本品之前的短暂时间内所应用的药物。",
+          "section": "#2 泮托拉唑肠溶片 - 药物相互作用",
+          "source_chunk_id": "c817a47e-fb48-4bdd-a4b8-ec621682c5ff::kb::1",
+          "source_type": "drug_label_ddi_distillation"
+        },
+        {
+          "doc_id": "bc341c63-f3f0-4e1a-b706-6c8460ab15e1",
+          "doc_title": "PPI_说明书包_精简版_20260511/雷贝拉唑.md",
+          "page_no": 1,
+          "paragraph_id": "sem_p1_0",
+          "quote_text": "3.酮康唑不影响本药代谢，但本药可降低酮康唑的Cmax故在应用酮康唑时，应停用本药。",
+          "section": "#1 雷贝拉唑钠片 - 药物相互作用",
+          "source_chunk_id": "bc341c63-f3f0-4e1a-b706-6c8460ab15e1::kb::0",
+          "source_type": "drug_label_ddi_distillation"
+        },
+        {
+          "doc_id": "f2941a8f-3a7e-48e2-acb6-a2eac57b902e",
+          "doc_title": "PPI_说明书包_精简版_20260511/艾普拉唑.md",
+          "page_no": 1,
+          "paragraph_id": "p1_5_1",
+          "quote_text": "1. 由于艾普拉唑抑制胃酸分泌，可影响依赖于胃内pH值吸收的药物（如酮康唑，伊曲康唑等）的生物利用度，合用时应注意调整剂量或避免合用。",
+          "section": "#1 艾普拉唑肠溶片 - 药物相互作用",
+          "source_chunk_id": "f2941a8f-3a7e-48e2-acb6-a2eac57b902e::kb::4",
+          "source_type": "drug_label_ddi_distillation"
+        },
+        {
+          "doc_id": "d066dc3e-289a-4c86-af21-f93335d0fe28",
+          "doc_title": "PPI_说明书包_精简版_20260511/埃索美拉唑.md",
+          "page_no": 1,
+          "paragraph_id": "p1_7_1",
+          "quote_text": "对于那些吸收过程受胃酸影响的药物，在埃索美拉唑镁治疗期间，由于胃酸下降，可增加或减少这些药物的吸收，与使用其他泌酸抑制剂或抗酸药一样，埃索美拉唑治疗期间酮唑和依曲康唑的吸收会降低。",
+          "section": "#1 埃索美拉唑镁肠溶片 - 药物相互作用",
+          "source_chunk_id": "d066dc3e-289a-4c86-af21-f93335d0fe28::kb::7",
+          "source_type": "drug_label_ddi_distillation"
+        },
+        {
+          "doc_id": "1aefe377-bf36-4a4a-a684-44394e18a16e",
+          "doc_title": "PPI相关指南-知识库上传/儿童质子泵抑制剂合理使用专家共识(2019年版)_王刚.pdf",
+          "page_no": 4,
+          "paragraph_id": "sem_p4_5",
+          "quote_text": "因PPI抑制胃酸分泌而影响弱酸性、弱碱性药物的离子化、溶解度和吸收等。如PPIs可影响弱酸性药物地西泮、阿司匹林、呋塞米等离子化增加，溶解度和吸收增加；弱碱性药物如酮康唑、吲哚美辛、氨苄西林等离子化减少，溶解和吸收减少；使铁剂、铋盐、钙盐、维生素B等离子化减少，溶解和吸收减少甚至缺乏等。",
+          "section": "药物相互作用-pH 依赖吸收",
+          "source_chunk_id": "1aefe377-bf36-4a4a-a684-44394e18a16e::kb::5",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page_no": 1,
+          "paragraph_id": "sem_p1_0",
+          "quote_text": "质子泵抑制剂可改变胃内pH而影响其他药物的吸收和/或溶解，如酮康唑、伊曲康唑、卡培他滨等。如必须联合使用，宜选择相互作用最小的品种，密切监测临床疗效和不良反应，及时调整用药剂量和疗程。",
+          "section": "1.1.5 关注药物相互作用",
+          "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::0",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "70e46272-1a62-487c-adc9-3200d5fda3f5",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂优化应用专家共识.pdf",
+          "page_no": 10,
+          "paragraph_id": "sem_p10_14",
+          "quote_text": "<tr><td>PPIs抑制胃酸分泌,药物吸收降低</td><td>酮康唑/伊曲康唑/伏立康唑阿扎那韦</td><td colspan=\"6\">避免合用,注意监测,必要时调整酮康唑/伊曲康唑剂量,或使用酸性饮料(如,可乐)送服,增加药物吸收</td></tr>",
+          "section": "表9 其他可能与PPIs发生相互作用的药物及用药建议",
+          "source_chunk_id": "70e46272-1a62-487c-adc9-3200d5fda3f5::kb::14",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 3,
+          "paragraph_id": "sem_p3_5",
+          "quote_text": "(2)奥美拉唑抑制胃酸分泌,联用使药物吸收减少:</td><td></td></tr><tr><td>$\\textcircled{1}$达沙替尼、厄洛替尼、吉非替尼、阿扎那韦、酮康唑、伊曲康唑、泊沙康唑",
+          "section": "表4 奥美拉唑·相互作用·奥美拉唑对其他药物的影响（吸收减少）",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::5",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 4,
+          "paragraph_id": "sem_p4_7",
+          "quote_text": "(2)艾司奥美拉唑抑制胃酸分泌，联用使药物吸收减少：$\\textcircled{1}$厄洛替尼、达沙替尼、吉非替尼、阿扎那韦、酮康唑、伊曲康唑、泊沙康唑、多西环素",
+          "section": "表6 艾司奥美拉唑·相互作用·吸收减少",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::7",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 5,
+          "paragraph_id": "sem_p5_10",
+          "quote_text": "(1)泮托拉唑抑制胃酸分泌，联用使药物吸收减少：$\\textcircled{1}$吉非替尼、达沙替尼、厄洛替尼、酮康唑、伊曲康唑、泊沙康唑$\\textcircled{2}$吗替麦考酚酯(慎用，或使用肠溶剂型的吗替麦考酚酯)",
+          "section": "表8 泮托拉唑·相互作用·吸收减少",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::10",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 6,
+          "paragraph_id": "sem_p6_12",
+          "quote_text": "$\\textcircled{1}$吉非替尼、达沙替尼、厄洛替尼、酮康唑、伊曲康唑、泊沙康唑",
+          "section": "表10 兰索拉唑·相互作用·吸收减少",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::12",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 7,
+          "paragraph_id": "sem_p7_14",
+          "quote_text": "(2)雷贝拉唑抑制胃酸分泌,联用使药物吸收减少:$\\textcircled{1}$吉非替尼、达沙替尼、厄洛替尼、酮康唑、伊曲康唑、泊沙康唑",
+          "section": "表12 雷贝拉唑·相互作用·吸收减少",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::14",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 8,
+          "paragraph_id": "sem_p8_16",
+          "quote_text": "(1)由于艾普拉唑可抑制胃酸分泌,影响依赖于胃内pH吸收的药物(如酮康唑、伊曲康唑、泊沙康唑、厄洛替尼、吉非替尼等)的生物利用度,联用时应注意调整剂量或避免合用",
+          "section": "表14 艾普拉唑·相互作用·吸收减少",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::16",
+          "source_type": "guideline_ddi_distillation"
+        }
+      ]
+    },
+    {
+      "aliases": [
+        "voriconazole",
+        "伏立康唑"
+      ],
+      "anchor_ppis": [
+        "奥美拉唑",
+        "泮托拉唑",
+        "艾司奥美拉唑",
+        "雷贝拉唑"
+      ],
+      "applies_class_wide": true,
+      "category": "azole_antifungal",
+      "drug": "voriconazole",
+      "mechanism": "PPI主要经CYP2C19和CYP3A4代谢；与同样经此通路代谢的药物或CYP2C19/3A4酶诱导剂、酶抑制剂、底物合用可能产生药代相互作用；PPIs升高胃内pH，使伏立康唑吸收降低。表9中伏立康唑作为受PPIs胃酸抑制影响吸收的药物；伏立康唑为CYP3A4/CYP2C19抑制剂，可升高奥美拉唑暴…",
+      "monitoring": "监测目标药物的疗效与不良反应；伏立康唑血药浓度；肝功能、不良反应；伏立康唑血药浓度;肝功能；伏立康唑血药浓度;不良反应",
+      "ppi_management": "如必须联合使用，宜选择相互作用最小的PPI品种，密切监测临床疗效和不良反应，必要时调整剂量和疗程；避免合用，注意监测，必要时调整剂量或酸性饮料送服；卓-艾综合征、重度肝功能不全或长期治疗时合用伏立康唑考虑调整奥美拉唑剂量；卓-艾综合征、重度肝功能不全或长期治疗时合用伏立康唑考虑调整艾司奥美拉唑剂量…",
+      "severity": "high",
+      "source_refs": [
+        {
+          "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page_no": 1,
+          "paragraph_id": "sem_p1_0",
+          "quote_text": "警惕质子泵抑制剂与其他药物合并使用引起的不良反应。质子泵抑制剂主要经过CYP2C19和CYP3A4代谢（见表1-3），与其他经CYP2C19和 CYP3A4代谢的药物或者酶诱导剂、酶抑制剂或底物合用可能会产生相互作用，如华法林、地西泮、苯妥英、茶碱、地高辛、卡马西平、氯吡格雷、硝苯地平、利巴韦林、甲氨蝶呤、人免疫缺陷病毒蛋白（HIV）蛋白酶抑制剂、伏立康唑和他克莫司等。",
+          "section": "1.1.4 监测药物相关的不良反应",
+          "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::0",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "70e46272-1a62-487c-adc9-3200d5fda3f5",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂优化应用专家共识.pdf",
+          "page_no": 10,
+          "paragraph_id": "sem_p10_14",
+          "quote_text": "酮康唑/伊曲康唑/伏立康唑阿扎那韦</td><td colspan=\"6\">避免合用,注意监测,必要时调整酮康唑/伊曲康唑剂量,或使用酸性饮料(如,可乐)送服,增加药物吸收</td>",
+          "section": "表9 其他可能与PPIs发生相互作用的药物及用药建议（吸收）",
+          "source_chunk_id": "70e46272-1a62-487c-adc9-3200d5fda3f5::kb::14",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 3,
+          "paragraph_id": "sem_p3_5",
+          "quote_text": "(1)CYP3A4/CYP2C19酶抑制剂,影响奥美拉唑代谢:克拉霉素、伏立康唑(卓-艾综合征、重度肝功能不全或长期治疗时可能需要调整奥美拉唑剂量)",
+          "section": "表4 奥美拉唑·相互作用·其他药物对奥美拉唑的影响",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::5",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 4,
+          "paragraph_id": "sem_p4_8",
+          "quote_text": "(1)CYP3A4/CYP2C19酶抑制剂，影响艾司奥美拉唑的代谢：克拉霉素/伏立康唑(卓-艾综合征、重度肝功能不全或长期治疗时可能需调整艾司奥美拉唑剂量)",
+          "section": "表6 艾司奥美拉唑·其他药物对艾司奥美拉唑的影响",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::8",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 5,
+          "paragraph_id": "sem_p5_10",
+          "quote_text": "(4)泮托拉唑通过CYP3A4酶代谢，竞争性抑制其他药物代谢：他克莫司、伏立康唑(监测血药浓度)",
+          "section": "表8 泮托拉唑·相互作用·CYP3A4竞争抑制",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::10",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 7,
+          "paragraph_id": "sem_p7_14",
+          "quote_text": "(5)雷贝拉唑通过CYP3A4酶代谢,竞争性抑制其他药物代谢:他克莫司、伏立康唑(监测血药浓度)",
+          "section": "表12 雷贝拉唑·相互作用·CYP3A4竞争抑制",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::14",
+          "source_type": "guideline_ddi_distillation"
+        }
+      ]
+    },
+    {
+      "aliases": [
+        "diazepam",
         "地西泮",
-        "diazepam"
+        "安定"
       ],
+      "anchor_ppis": [
+        "兰索拉唑",
+        "奥美拉唑",
+        "艾司奥美拉唑",
+        "雷贝拉唑"
+      ],
+      "applies_class_wide": true,
       "category": "benzodiazepine",
       "drug": "diazepam",
-      "mechanism": "Metabolism/exposure concern reported for some PPIs",
-      "monitoring": "Sedation and respiratory risk.",
-      "ppi_management": "Assess sedation risk and alternative sedative plan if clinically relevant.",
+      "mechanism": "奥美拉唑抑制肝脏 CYP（细胞色素 P450）系统，延缓经肝代谢药物（含安定/地西泮）的清除；奥美拉唑通过 CYP2C19 代谢，会延长地西泮等酶底物的清除；兰索拉唑延迟地西泮代谢与排泄，可导致地西泮血药浓度升高、作用延长；埃索美拉唑抑制 CYP2C19（地西泮主要代谢酶），合用 30mg 时可使地…",
+      "monitoring": "观察镇静加深、嗜睡等中枢抑制症状；嗜睡、肌力下降等；嗜睡、共济失调等；镇静程度；嗜睡、呼吸抑制等不良反应；监测目标药物的疗效与不良反应；镇静程度、跌倒风险、CNS抑制表现；镇静程度、CNS抑制",
+      "ppi_management": "联合应用安定/地西泮时，应酌情减少安定/地西泮的剂量；联用时观察镇静加深，必要时减量；联用时观察镇静加深，必要时减地西泮剂量；联用时可能需要降低地西泮剂量；联用时关注地西泮中枢抑制相关不良反应；必要时调整剂量；如必须联合使用，宜选择相互作用最小的PPI品种，密切监测临床疗效和不良反应，必要时调整剂量…",
+      "severity": "medium",
+      "source_refs": [
+        {
+          "doc_id": "a83811ac-2069-432e-9267-a440c4461945",
+          "doc_title": "PPI_说明书包_精简版_20260511/奥美拉唑.md",
+          "page_no": 1,
+          "paragraph_id": "sem_p1_0",
+          "quote_text": "本品可延缓经肝脏代谢药物在体内的消除，如安定、苯妥英钠、华法令、硝苯啶等，当本品和上述药物一起使用时，应减少后者的用量。",
+          "section": "#1 奥美拉唑 - 药物相互作用",
+          "source_chunk_id": "a83811ac-2069-432e-9267-a440c4461945::kb::0",
+          "source_type": "drug_label_ddi_distillation"
+        },
+        {
+          "doc_id": "a83811ac-2069-432e-9267-a440c4461945",
+          "doc_title": "PPI_说明书包_精简版_20260511/奥美拉唑.md",
+          "page_no": 1,
+          "paragraph_id": "sem_p1_6",
+          "quote_text": "1.由于奥美拉唑在肝脏中通过细胞色素P4502C19（CYP2C19）代谢，会延长其它酶解物如地西泮、华法林（R一华法林）和苯妥英的清除。",
+          "section": "#11 注射用奥美拉唑钠 - 药物相互作用",
+          "source_chunk_id": "a83811ac-2069-432e-9267-a440c4461945::kb::6",
+          "source_type": "drug_label_ddi_distillation"
+        },
+        {
+          "doc_id": "8cd84b8d-1af3-461e-86fa-1b7aa27697e6",
+          "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑.md",
+          "page_no": 1,
+          "paragraph_id": "sem_p1_0",
+          "quote_text": "兰索拉唑会延迟地西泮（diazepam）及苯妥英钠（phenytoin）的代谢与排泄;使对乙酰氨基酚的血药浓度峰值升高，达峰时间缩短。",
+          "section": "#2 兰索拉唑片 - 药物相互作用",
+          "source_chunk_id": "8cd84b8d-1af3-461e-86fa-1b7aa27697e6::kb::0",
+          "source_type": "drug_label_ddi_distillation"
+        },
+        {
+          "doc_id": "d066dc3e-289a-4c86-af21-f93335d0fe28",
+          "doc_title": "PPI_说明书包_精简版_20260511/埃索美拉唑.md",
+          "page_no": 1,
+          "paragraph_id": "p1_7_1",
+          "quote_text": "埃索美拉唑镁抑制CYP2C19，后者为埃索美拉唑镁的主要代谢酶，因此，当埃索美拉唑镁与经CYP2C19代谢的药物（如地西泮、西酞普兰、丙米嗪、氧米帕明、苯妥英等）合用时，这些药物的血浆浓度可被升高，可能需要降低剂量，合用埃索美拉唑镁30mg可使CYP2C19降解的地西泮的清除下降45%。",
+          "section": "#1 埃索美拉唑镁肠溶片 - 药物相互作用",
+          "source_chunk_id": "d066dc3e-289a-4c86-af21-f93335d0fe28::kb::7",
+          "source_type": "drug_label_ddi_distillation"
+        },
+        {
+          "doc_id": "1aefe377-bf36-4a4a-a684-44394e18a16e",
+          "doc_title": "PPI相关指南-知识库上传/儿童质子泵抑制剂合理使用专家共识(2019年版)_王刚.pdf",
+          "page_no": 4,
+          "paragraph_id": "sem_p4_5",
+          "quote_text": "PPIs可影响弱酸性药物地西泮、阿司匹林、呋塞米等离子化增加，溶解度和吸收增加",
+          "section": "药物相互作用-pH 依赖吸收",
+          "source_chunk_id": "1aefe377-bf36-4a4a-a684-44394e18a16e::kb::5",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page_no": 1,
+          "paragraph_id": "sem_p1_0",
+          "quote_text": "警惕质子泵抑制剂与其他药物合并使用引起的不良反应。质子泵抑制剂主要经过CYP2C19和CYP3A4代谢（见表1-3），与其他经CYP2C19和 CYP3A4代谢的药物或者酶诱导剂、酶抑制剂或底物合用可能会产生相互作用，如华法林、地西泮、苯妥英、茶碱、地高辛、卡马西平、氯吡格雷、硝苯地平、利巴韦林、甲氨蝶呤、人免疫缺陷病毒蛋白（HIV）蛋白酶抑制剂、伏立康唑和他克莫司等。",
+          "section": "1.1.4 监测药物相关的不良反应",
+          "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::0",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "70e46272-1a62-487c-adc9-3200d5fda3f5",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂优化应用专家共识.pdf",
+          "page_no": 10,
+          "paragraph_id": "sem_p10_14",
+          "quote_text": "<td>地西泮</td><td>相互作用可能不具临床意义[151]</td><td>-[152]</td><td>-[153]</td><td>-</td><td>注意监测是否需调整地西泮剂量</td><td>无明显影响</td>",
+          "section": "表9 其他可能与PPIs发生相互作用的药物及用药建议",
+          "source_chunk_id": "70e46272-1a62-487c-adc9-3200d5fda3f5::kb::14",
+          "source_type": "guideline_ddi_distillation"
+        }
+      ]
+    },
+    {
+      "aliases": [
+        "midazolam",
+        "咪达唑仑"
+      ],
+      "anchor_ppis": [
+        "艾普拉唑"
+      ],
+      "applies_class_wide": false,
+      "category": "benzodiazepine",
+      "drug": "midazolam",
+      "mechanism": "艾普拉唑为 CYP3A4 弱抑制剂，可使咪达唑仑血浆浓度升高 31–41%；艾普拉唑作为CYP3A4酶弱抑制剂,可升高咪达唑仑血药浓度",
+      "monitoring": "镇静程度、呼吸抑制；镇静程度;呼吸功能",
+      "ppi_management": "联用时建议减量或观察镇静加深；联用时关注咪达唑仑过度镇静风险,必要时减量",
+      "severity": "medium",
+      "source_refs": [
+        {
+          "doc_id": "f2941a8f-3a7e-48e2-acb6-a2eac57b902e",
+          "doc_title": "PPI_说明书包_精简版_20260511/艾普拉唑.md",
+          "page_no": 1,
+          "paragraph_id": "p1_5_1",
+          "quote_text": "国外研究结果显示，24例健康受试者口服艾普拉唑40mg/次，每天1次，用药5天，使CYP3A4酶的特异性底物咪达唑仑的血浆浓度升高31～41%，提示艾普拉唑属于CYP3A4酶的弱抑制剂",
+          "section": "#1 艾普拉唑肠溶片 - 药物相互作用",
+          "source_chunk_id": "f2941a8f-3a7e-48e2-acb6-a2eac57b902e::kb::4",
+          "source_type": "drug_label_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 8,
+          "paragraph_id": "sem_p8_16",
+          "quote_text": "(2)艾普拉唑属于CYP3A4酶的弱抑制剂,可影响其他药物代谢:可升高咪达唑仑的血药浓度",
+          "section": "表14 艾普拉唑·相互作用·CYP3A4弱抑制",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::16",
+          "source_type": "guideline_ddi_distillation"
+        }
+      ]
+    },
+    {
+      "aliases": [
+        "cyclosporine",
+        "ciclosporin",
+        "环孢菌素",
+        "环孢素"
+      ],
+      "anchor_ppis": [
+        "奥美拉唑"
+      ],
+      "applies_class_wide": false,
+      "category": "calcineurin_inhibitor",
+      "drug": "cyclosporine",
+      "mechanism": "奥美拉唑可能影响经 CYP 系统代谢的环孢素",
+      "monitoring": "如合用应监测环孢素血药浓度",
+      "ppi_management": "应避免与环孢素同时使用",
+      "severity": "medium",
+      "source_refs": [
+        {
+          "doc_id": "a83811ac-2069-432e-9267-a440c4461945",
+          "doc_title": "PPI_说明书包_精简版_20260511/奥美拉唑.md",
+          "page_no": 1,
+          "paragraph_id": "sem_p1_3",
+          "quote_text": "3.应避免与地西泮（安定）、苯妥英、华法林、硝苯地平、地高辛、西沙必利、奎尼丁、环孢素、咖啡因和茶碱同时使用。",
+          "section": "#8 奥美拉唑钠肠溶片 - 药物相互作用",
+          "source_chunk_id": "a83811ac-2069-432e-9267-a440c4461945::kb::3",
+          "source_type": "drug_label_ddi_distillation"
+        }
+      ]
+    },
+    {
+      "aliases": [
+        "tacrolimus",
+        "FK506",
+        "他克莫司"
+      ],
+      "anchor_ppis": [
+        "奥美拉唑",
+        "泮托拉唑",
+        "艾司奥美拉唑",
+        "雷贝拉唑"
+      ],
+      "applies_class_wide": true,
+      "category": "calcineurin_inhibitor",
+      "drug": "tacrolimus",
+      "mechanism": "PPI主要经CYP2C19和CYP3A4代谢；与同样经此通路代谢的药物或CYP2C19/3A4酶诱导剂、酶抑制剂、底物合用可能产生药代相互作用；PPIs通过CYP3A4代谢与他克莫司存在代谢竞争。表9奥美拉唑/兰索拉唑/艾司奥美拉唑标'监测他克莫司血药浓度'，泮托拉唑/雷贝拉唑标'-'，艾普拉唑无明…",
+      "monitoring": "监测目标药物的疗效与不良反应；他克莫司血药谷浓度、肾功能；他克莫司C0谷浓度;肾功能",
+      "ppi_management": "如必须联合使用，宜选择相互作用最小的PPI品种，密切监测临床疗效和不良反应，必要时调整剂量和疗程；奥美拉唑/兰索拉唑/艾司奥美拉唑与他克莫司合用时监测他克莫司血药浓度；联用监测他克莫司血药浓度,必要时减量；联用时注意监测他克莫司血药浓度；联用时监测他克莫司血药浓度",
+      "severity": "medium",
+      "source_refs": [
+        {
+          "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page_no": 1,
+          "paragraph_id": "sem_p1_0",
+          "quote_text": "警惕质子泵抑制剂与其他药物合并使用引起的不良反应。质子泵抑制剂主要经过CYP2C19和CYP3A4代谢（见表1-3），与其他经CYP2C19和 CYP3A4代谢的药物或者酶诱导剂、酶抑制剂或底物合用可能会产生相互作用，如华法林、地西泮、苯妥英、茶碱、地高辛、卡马西平、氯吡格雷、硝苯地平、利巴韦林、甲氨蝶呤、人免疫缺陷病毒蛋白（HIV）蛋白酶抑制剂、伏立康唑和他克莫司等。",
+          "section": "1.1.4 监测药物相关的不良反应",
+          "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::0",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "70e46272-1a62-487c-adc9-3200d5fda3f5",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂优化应用专家共识.pdf",
+          "page_no": 10,
+          "paragraph_id": "sem_p10_14",
+          "quote_text": "<td>他克莫司</td><td>监测他克莫司血药浓度</td><td>监测他克莫司血药浓度</td><td>-[154-155]</td><td>-[156]</td><td>监测他克莫司血药浓度</td><td>无明显影响</td>",
+          "section": "表9 其他可能与PPIs发生相互作用的药物及用药建议",
+          "source_chunk_id": "70e46272-1a62-487c-adc9-3200d5fda3f5::kb::14",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 3,
+          "paragraph_id": "sem_p3_5",
+          "quote_text": "(5)奥美拉唑通过CYP3A4酶代谢,竞争性抑制其他药物代谢:他克莫司、伏立康唑(监测血药浓度)",
+          "section": "表4 奥美拉唑·相互作用·CYP3A4竞争抑制",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::5",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 4,
+          "paragraph_id": "sem_p4_8",
+          "quote_text": "(5)艾司奥美拉唑通过CYP3A4酶代谢，竞争性抑制他克莫司代谢(注意监测他克莫司血药浓度)",
+          "section": "表6 艾司奥美拉唑·相互作用·CYP3A4竞争抑制",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::8",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 5,
+          "paragraph_id": "sem_p5_10",
+          "quote_text": "(4)泮托拉唑通过CYP3A4酶代谢，竞争性抑制其他药物代谢：他克莫司、伏立康唑(监测血药浓度)",
+          "section": "表8 泮托拉唑·相互作用·CYP3A4竞争抑制",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::10",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 7,
+          "paragraph_id": "sem_p7_14",
+          "quote_text": "(5)雷贝拉唑通过CYP3A4酶代谢,竞争性抑制其他药物代谢:他克莫司、伏立康唑(监测血药浓度)",
+          "section": "表12 雷贝拉唑·相互作用·CYP3A4竞争抑制",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::14",
+          "source_type": "guideline_ddi_distillation"
+        }
+      ]
+    },
+    {
+      "aliases": [
+        "nifedipine",
+        "硝苯地平",
+        "硝苯啶"
+      ],
+      "anchor_ppis": [
+        "奥美拉唑",
+        "雷贝拉唑"
+      ],
+      "applies_class_wide": true,
+      "category": "calcium_channel_blocker",
+      "drug": "nifedipine",
+      "mechanism": "奥美拉唑通过抑制肝 CYP 系统延缓硝苯啶（硝苯地平）清除；PPI主要经CYP2C19和CYP3A4代谢；与同样经此通路代谢的药物或CYP2C19/3A4酶诱导剂、酶抑制剂、底物合用可能产生药代相互作用；PPIs抑制胃酸分泌可影响硝苯地平吸收。表9：奥美拉唑标'有相互作用但无临床意义'，雷贝拉唑标'…",
+      "monitoring": "观察低血压等钙拮抗剂相关不良反应；监测目标药物的疗效与不良反应；血压、心率、外周水肿等",
+      "ppi_management": "合用时酌减硝苯啶剂量；如必须联合使用，宜选择相互作用最小的PPI品种，密切监测临床疗效和不良反应，必要时调整剂量和疗程；雷贝拉唑与硝苯地平合用时需监测疗效并考虑剂量调整",
+      "severity": "medium",
+      "source_refs": [
+        {
+          "doc_id": "a83811ac-2069-432e-9267-a440c4461945",
+          "doc_title": "PPI_说明书包_精简版_20260511/奥美拉唑.md",
+          "page_no": 1,
+          "paragraph_id": "sem_p1_0",
+          "quote_text": "本品可延缓经肝脏代谢药物在体内的消除，如安定、苯妥英钠、华法令、硝苯啶等，当本品和上述药物一起使用时，应减少后者的用量。",
+          "section": "#1 奥美拉唑 - 药物相互作用",
+          "source_chunk_id": "a83811ac-2069-432e-9267-a440c4461945::kb::0",
+          "source_type": "drug_label_ddi_distillation"
+        },
+        {
+          "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page_no": 1,
+          "paragraph_id": "sem_p1_0",
+          "quote_text": "警惕质子泵抑制剂与其他药物合并使用引起的不良反应。质子泵抑制剂主要经过CYP2C19和CYP3A4代谢（见表1-3），与其他经CYP2C19和 CYP3A4代谢的药物或者酶诱导剂、酶抑制剂或底物合用可能会产生相互作用，如华法林、地西泮、苯妥英、茶碱、地高辛、卡马西平、氯吡格雷、硝苯地平、利巴韦林、甲氨蝶呤、人免疫缺陷病毒蛋白（HIV）蛋白酶抑制剂、伏立康唑和他克莫司等。",
+          "section": "1.1.4 监测药物相关的不良反应",
+          "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::0",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "70e46272-1a62-487c-adc9-3200d5fda3f5",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂优化应用专家共识.pdf",
+          "page_no": 10,
+          "paragraph_id": "sem_p10_14",
+          "quote_text": "<tr><td>硝苯地平</td><td>有相互作用,但无临床意义</td><td>NA</td><td>-</td><td>注意监测是否需调整硝苯地平剂量</td><td>NA</td><td>NA</td></tr>",
+          "section": "表9 其他可能与PPIs发生相互作用的药物及用药建议",
+          "source_chunk_id": "70e46272-1a62-487c-adc9-3200d5fda3f5::kb::14",
+          "source_type": "guideline_ddi_distillation"
+        }
+      ]
+    },
+    {
+      "aliases": [
+        "digoxin",
+        "地高辛"
+      ],
+      "anchor_ppis": [
+        "兰索拉唑",
+        "奥美拉唑",
+        "艾司奥美拉唑",
+        "雷贝拉唑"
+      ],
+      "applies_class_wide": true,
+      "category": "cardiac_glycoside",
+      "drug": "digoxin",
+      "mechanism": "胃酸抑制改变地高辛的吸收，与奥美拉唑合用可能影响地高辛血药浓度；雷贝拉唑升高胃内 pH，促进地高辛吸收使其血药浓度升高；PPIs 影响 CYP450 代谢底物，使治疗窗窄的地高辛在体内消除减慢、蓄积，发生潜在过量中毒；PPI主要经CYP2C19和CYP3A4代谢；与同样经此通路代谢的药物或CYP2C…",
+      "monitoring": "如合用监测地高辛血药浓度；地高辛血药浓度（窄治疗指数）；地高辛血药浓度、心电图、电解质（钾镁钙）；监测目标药物的疗效与不良反应；地高辛血药浓度、心率、电解质；地高辛血药浓度;心电图/心率；地高辛血药浓…",
+      "ppi_management": "应避免与地高辛同时使用；合用时应监测地高辛浓度，必要时减量；联用时酌情减量或加强血药浓度监测，必要时改用对 CYP450 影响较小的 PPI（雷贝拉唑等）；如必须联合使用，宜选择相互作用最小的PPI品种，密切监测临床疗效和不良反应，必要时调整剂量和疗程；PPIs（奥美拉唑、兰索拉唑、艾司奥美拉唑）与…",
+      "severity": "high",
+      "source_refs": [
+        {
+          "doc_id": "a83811ac-2069-432e-9267-a440c4461945",
+          "doc_title": "PPI_说明书包_精简版_20260511/奥美拉唑.md",
+          "page_no": 1,
+          "paragraph_id": "sem_p1_3",
+          "quote_text": "3.应避免与地西泮（安定）、苯妥英、华法林、硝苯地平、地高辛、西沙必利、奎尼丁、环孢素、咖啡因和茶碱同时使用。",
+          "section": "#8 奥美拉唑钠肠溶片 - 药物相互作用",
+          "source_chunk_id": "a83811ac-2069-432e-9267-a440c4461945::kb::3",
+          "source_type": "drug_label_ddi_distillation"
+        },
+        {
+          "doc_id": "bc341c63-f3f0-4e1a-b706-6c8460ab15e1",
+          "doc_title": "PPI_说明书包_精简版_20260511/雷贝拉唑.md",
+          "page_no": 1,
+          "paragraph_id": "sem_p1_0",
+          "quote_text": "1.由于本药可升高胃内pH值，与地高辛合用时，可促进地高辛的吸收并导致其血中浓度升高，故合用时应监测地高辛的浓度。",
+          "section": "#1 雷贝拉唑钠片 - 药物相互作用",
+          "source_chunk_id": "bc341c63-f3f0-4e1a-b706-6c8460ab15e1::kb::0",
+          "source_type": "drug_label_ddi_distillation"
+        },
+        {
+          "doc_id": "1aefe377-bf36-4a4a-a684-44394e18a16e",
+          "doc_title": "PPI相关指南-知识库上传/儿童质子泵抑制剂合理使用专家共识(2019年版)_王刚.pdf",
+          "page_no": 4,
+          "paragraph_id": "sem_p4_5",
+          "quote_text": "PPIs影响了经CYP450转化代谢底物，导致其在体内消除减慢、蓄积、发生潜在过量中毒，尤其对治疗窗窄的药物如地高辛、苯妥英、华法林等。联合使用势必增大治疗风险。",
+          "section": "药物相互作用-CYP450 底物",
+          "source_chunk_id": "1aefe377-bf36-4a4a-a684-44394e18a16e::kb::5",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page_no": 1,
+          "paragraph_id": "sem_p1_0",
+          "quote_text": "警惕质子泵抑制剂与其他药物合并使用引起的不良反应。质子泵抑制剂主要经过CYP2C19和CYP3A4代谢（见表1-3），与其他经CYP2C19和 CYP3A4代谢的药物或者酶诱导剂、酶抑制剂或底物合用可能会产生相互作用，如华法林、地西泮、苯妥英、茶碱、地高辛、卡马西平、氯吡格雷、硝苯地平、利巴韦林、甲氨蝶呤、人免疫缺陷病毒蛋白（HIV）蛋白酶抑制剂、伏立康唑和他克莫司等。",
+          "section": "1.1.4 监测药物相关的不良反应",
+          "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::0",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "70e46272-1a62-487c-adc9-3200d5fda3f5",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂优化应用专家共识.pdf",
+          "page_no": 10,
+          "paragraph_id": "sem_p10_14",
+          "quote_text": "<tr><td rowspan=\"2\">PPIs抑制胃酸分泌,药物吸收增加</td><td>地高辛</td><td>注意监测地高辛浓度</td><td>注意监测地高辛浓度</td><td>NA</td><td>NA</td><td>注意监测地高辛浓度</td><td>NA</td></tr>",
+          "section": "表9 其他可能与PPIs发生相互作用的药物及用药建议",
+          "source_chunk_id": "70e46272-1a62-487c-adc9-3200d5fda3f5::kb::14",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 3,
+          "paragraph_id": "sem_p3_5",
+          "quote_text": "(1)奥美拉唑抑制胃酸分泌,联用使药物吸收增加:地高辛(合用浓度增加,应监测地高辛血药浓度)",
+          "section": "表4 奥美拉唑（注射剂）·相互作用·奥美拉唑对其他药物的影响",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::5",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 4,
+          "paragraph_id": "sem_p4_7",
+          "quote_text": "(1)艾司奥美拉唑抑制胃酸分泌，联用使药物吸收增加：地高辛(注意监测地高辛血药浓度)",
+          "section": "表6 艾司奥美拉唑（注射剂）·相互作用",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::7",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 6,
+          "paragraph_id": "sem_p6_12",
+          "quote_text": "(1)兰索拉唑抑制胃酸分泌,联用使药物吸收增加:地高辛(监测地高辛血药浓度)",
+          "section": "表10 兰索拉唑·相互作用",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::12",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 7,
+          "paragraph_id": "sem_p7_14",
+          "quote_text": "(1)雷贝拉唑抑制胃酸分泌,联用使药物吸收增加:地高辛(注意监测血药浓度)",
+          "section": "表12 雷贝拉唑·相互作用",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::14",
+          "source_type": "guideline_ddi_distillation"
+        }
+      ]
+    },
+    {
+      "aliases": [
+        "St John's wort",
+        "st_johns_wort",
+        "Hypericum perforatum",
+        "圣约翰草"
+      ],
+      "anchor_ppis": [
+        "奥美拉唑"
+      ],
+      "applies_class_wide": false,
+      "category": "herbal_supplement",
+      "drug": "st_johns_wort",
+      "mechanism": "圣约翰草诱导CYP3A/2C19，降低PPIs暴露",
+      "monitoring": "结合该药物的治疗窗与监测要求随访。",
+      "ppi_management": "奥美拉唑/兰索拉唑/艾司奥美拉唑应避免与圣约翰草合用",
+      "severity": "high",
+      "source_refs": [
+        {
+          "doc_id": "70e46272-1a62-487c-adc9-3200d5fda3f5",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂优化应用专家共识.pdf",
+          "page_no": 10,
+          "paragraph_id": "sem_p10_14",
+          "quote_text": "利福平/圣约翰草</td><td>避免合用</td><td>避免合用</td><td>NA</td><td>NA</td><td>避免合用</td><td>NA</td>",
+          "section": "表9 其他可能与PPIs发生相互作用的药物及用药建议（CYP3A/2C19诱导剂）",
+          "source_chunk_id": "70e46272-1a62-487c-adc9-3200d5fda3f5::kb::14",
+          "source_type": "guideline_ddi_distillation"
+        }
+      ]
+    },
+    {
+      "aliases": [
+        "mycophenolate mofetil",
+        "mycophenolate_mofetil",
+        "吗替麦考酚酯",
+        "MMF"
+      ],
+      "anchor_ppis": [
+        "兰索拉唑",
+        "奥美拉唑",
+        "泮托拉唑",
+        "艾司奥美拉唑"
+      ],
+      "applies_class_wide": true,
+      "category": "immunosuppressant",
+      "drug": "mycophenolate_mofetil",
+      "mechanism": "PPIs升高胃内pH，降低吗替麦考酚酯的吸收和生物利用度，可能导致急性排斥反应；奥美拉唑升高胃pH影响MMF的非肠溶剂型(普通胶囊)溶出/吸收；艾司奥美拉唑升高胃pH影响MMF非肠溶剂型吸收；泮托拉唑升高胃pH影响非肠溶剂型MMF吸收；兰索拉唑升高胃pH影响非肠溶剂型MMF吸收",
+      "monitoring": "移植受者关注排斥反应及MPA血药浓度；免疫抑制疗效;血药浓度(若可行)；免疫抑制疗效",
+      "ppi_management": "PPIs与吗替麦考酚酯合用时应谨慎，可使用肠溶剂型的吗替麦考酚酯以减少PPIs对其吸收的影响；慎用;可改用肠溶剂型MMF",
+      "severity": "medium",
+      "source_refs": [
+        {
+          "doc_id": "70e46272-1a62-487c-adc9-3200d5fda3f5",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂优化应用专家共识.pdf",
+          "page_no": 8,
+          "paragraph_id": "sem_p8_12",
+          "quote_text": "3.5.5 PPIs与吗替麦考酚酯的相互作用【作用机制】PPIs增加胃内 pH值，降低吗替麦考酚酯的吸收和生物利用度，可能导致急性排斥反应的发生 $ ^{[134-136]} $。【优化建议】PPIs与吗替麦考酚酯合用时应谨慎，可使用肠溶剂型的吗替麦考酚酯，以减少PPIs对其吸收的影响。推荐强度：弱推荐同意率：85.19%证据质量：不适用",
+          "section": "3.5.5 PPIs与吗替麦考酚酯的相互作用",
+          "source_chunk_id": "70e46272-1a62-487c-adc9-3200d5fda3f5::kb::12",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 3,
+          "paragraph_id": "sem_p3_5",
+          "quote_text": "$\\textcircled{2}$吗替麦考酚酯(慎用,或使用肠溶剂型的吗替麦考酚酯)",
+          "section": "表4 奥美拉唑·相互作用·吸收减少",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::5",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 4,
+          "paragraph_id": "sem_p4_7",
+          "quote_text": "$\\textcircled{2}$吗替麦考酚酯(慎用，或使用肠溶剂型的吗替麦考酚酯)",
+          "section": "表6 艾司奥美拉唑·相互作用·吸收减少",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::7",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 5,
+          "paragraph_id": "sem_p5_10",
+          "quote_text": "$\\textcircled{2}$吗替麦考酚酯(慎用，或使用肠溶剂型的吗替麦考酚酯)",
+          "section": "表8 泮托拉唑·相互作用·吸收减少",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::10",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 6,
+          "paragraph_id": "sem_p6_12",
+          "quote_text": "$\\textcircled{2}$吗替麦考酚酯(慎用,或使用肠溶剂型的吗替麦考酚酯)",
+          "section": "表10 兰索拉唑·相互作用·吸收减少",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::12",
+          "source_type": "guideline_ddi_distillation"
+        }
+      ]
+    },
+    {
+      "aliases": [
+        "clarithromycin",
+        "克拉霉素"
+      ],
+      "anchor_ppis": [
+        "奥美拉唑",
+        "艾司奥美拉唑"
+      ],
+      "applies_class_wide": false,
+      "category": "macrolide",
+      "drug": "clarithromycin",
+      "mechanism": "奥美拉唑与克拉霉素联合用药可增加中枢神经系统（主要是头痛）及胃肠道不良反应发生率；血药浓度相互升高；奥美拉唑与克拉霉素合用时双方血药浓度均上升；但用于根除幽门螺杆菌时可联用；克拉霉素 CYP3A4 抑制使埃索美拉唑 AUC 加倍；克拉霉素同时为 CYP3A4 强抑制剂，对同服 CYP3A4 底物如西…",
+      "monitoring": "监测头痛、胃肠道不良反应；监测中枢/胃肠道不良反应；心电图（如同服西沙必利）；肝功能、奥美拉唑血药浓度（如可测）；肝功能、不良反应；奥美拉唑不良反应；艾司奥美拉唑不良反应",
+      "ppi_management": "用于幽门螺杆菌根除时可联用，注意监测不良反应；用于幽门螺杆菌根除时可联用；注意监测不良反应；埃索美拉唑剂量无需调整；用于幽门螺杆菌根治时注意克拉霉素与其他 CYP3A4 底物的相互作用与禁忌；卓-艾综合征、重度肝功能不全或长期治疗合用克拉霉素时考虑调整奥美拉唑剂量；卓-艾综合征、重度肝功能不全或长期…",
+      "severity": "medium",
+      "source_refs": [
+        {
+          "doc_id": "a83811ac-2069-432e-9267-a440c4461945",
+          "doc_title": "PPI_说明书包_精简版_20260511/奥美拉唑.md",
+          "page_no": 1,
+          "paragraph_id": "sem_p1_3",
+          "quote_text": "2.奥美拉唑与克拉霉素联合用药可增加中枢神经系统（主要是头痛）及胃肠道不良反应的发生率。",
+          "section": "#8 奥美拉唑钠肠溶片 - 药物相互作用",
+          "source_chunk_id": "a83811ac-2069-432e-9267-a440c4461945::kb::3",
+          "source_type": "drug_label_ddi_distillation"
+        },
+        {
+          "doc_id": "a83811ac-2069-432e-9267-a440c4461945",
+          "doc_title": "PPI_说明书包_精简版_20260511/奥美拉唑.md",
+          "page_no": 1,
+          "paragraph_id": "sem_p1_6",
+          "quote_text": "2.当奥美拉唑与克拉霉素合用时，它们的血药浓度会上升。但与甲硝唑或阿莫西林合用时，无相互作用。这些抗生素与奥美拉唑合用可根除幽门螺杆菌。",
+          "section": "#11 注射用奥美拉唑钠 - 药物相互作用",
+          "source_chunk_id": "a83811ac-2069-432e-9267-a440c4461945::kb::6",
+          "source_type": "drug_label_ddi_distillation"
+        },
+        {
+          "doc_id": "d066dc3e-289a-4c86-af21-f93335d0fe28",
+          "doc_title": "PPI_说明书包_精简版_20260511/埃索美拉唑.md",
+          "page_no": 1,
+          "paragraph_id": "p1_7_1",
+          "quote_text": "其他药物对埃索美拉唑镁药代动力学的影响：埃索美拉唑镁经CYP2C19和CYP3A4代谢，埃索美拉唑镁与CYP3A4抑制剂克拉霉素（500mg每日二次）合同，可使机体对埃索美拉唑镁的血药浓度-时间曲线下面积（AUC）加倍，但埃索美拉唑没的剂量无需调整。",
+          "section": "#1 埃索美拉唑镁肠溶片 - 药物相互作用",
+          "source_chunk_id": "d066dc3e-289a-4c86-af21-f93335d0fe28::kb::7",
+          "source_type": "drug_label_ddi_distillation"
+        },
+        {
+          "doc_id": "70e46272-1a62-487c-adc9-3200d5fda3f5",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂优化应用专家共识.pdf",
+          "page_no": 10,
+          "paragraph_id": "sem_p10_14",
+          "quote_text": "<tr><td>CYP3A4/2C19抑制药,影响PPIs的代谢</td><td>克拉霉素/伏立康唑</td><td>卓艾综合征、重度肝功能不全或长期治疗时可能需调整奥美拉唑剂量</td><td>NA</td><td>NA</td><td>NA</td><td>卓艾综合征、重度肝功能不全或长期治疗时可能需调整艾司奥美拉唑剂量</td><td>NA</td></tr>",
+          "section": "表9 其他可能与PPIs发生相互作用的药物及用药建议（CYP3A4/2C19抑制剂）",
+          "source_chunk_id": "70e46272-1a62-487c-adc9-3200d5fda3f5::kb::14",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 3,
+          "paragraph_id": "sem_p3_5",
+          "quote_text": "(1)CYP3A4/CYP2C19酶抑制剂,影响奥美拉唑代谢:克拉霉素、伏立康唑(卓-艾综合征、重度肝功能不全或长期治疗时可能需要调整奥美拉唑剂量)",
+          "section": "表4 奥美拉唑·相互作用·其他药物对奥美拉唑的影响",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::5",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 4,
+          "paragraph_id": "sem_p4_8",
+          "quote_text": "(1)CYP3A4/CYP2C19酶抑制剂，影响艾司奥美拉唑的代谢：克拉霉素/伏立康唑(卓-艾综合征、重度肝功能不全或长期治疗时可能需调整艾司奥美拉唑剂量)",
+          "section": "表6 艾司奥美拉唑·其他药物对艾司奥美拉唑的影响",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::8",
+          "source_type": "guideline_ddi_distillation"
+        }
+      ]
+    },
+    {
+      "aliases": [
+        "cisapride",
+        "西沙必利"
+      ],
+      "anchor_ppis": [
+        "奥美拉唑",
+        "艾司奥美拉唑"
+      ],
+      "applies_class_wide": false,
+      "category": "prokinetic",
+      "drug": "cisapride",
+      "mechanism": "西沙必利经 CYP3A4 代谢，与奥美拉唑/克拉霉素联用风险增加（QT 间期/室性心律失常）；埃索美拉唑 40mg 合用可使西沙必利 AUC 增加 32%，半衰期延长 31%，但不显著升高峰浓度",
+      "monitoring": "心电图、QT 间期；心电图/QT 间期",
+      "ppi_management": "应避免与西沙必利同时使用；联用克拉霉素三联根治幽门螺杆菌时尤其需注意西沙必利的禁忌（QT 延长）",
+      "severity": "high",
+      "source_refs": [
+        {
+          "doc_id": "a83811ac-2069-432e-9267-a440c4461945",
+          "doc_title": "PPI_说明书包_精简版_20260511/奥美拉唑.md",
+          "page_no": 1,
+          "paragraph_id": "sem_p1_3",
+          "quote_text": "3.应避免与地西泮（安定）、苯妥英、华法林、硝苯地平、地高辛、西沙必利、奎尼丁、环孢素、咖啡因和茶碱同时使用。",
+          "section": "#8 奥美拉唑钠肠溶片 - 药物相互作用",
+          "source_chunk_id": "a83811ac-2069-432e-9267-a440c4461945::kb::3",
+          "source_type": "drug_label_ddi_distillation"
+        },
+        {
+          "doc_id": "d066dc3e-289a-4c86-af21-f93335d0fe28",
+          "doc_title": "PPI_说明书包_精简版_20260511/埃索美拉唑.md",
+          "page_no": 1,
+          "paragraph_id": "p1_7_1",
+          "quote_text": "在健康志愿者中，合用埃索美拉唑镁40mg，可使西沙必利的血药浓-时间曲下面积（AUC）增加32%，消除半衰期ttR）延长31%，但并不显著性增高西沙必利的血浆峰浓度，这种相互作用不改变西沙必利对心脏电生理的影响。",
+          "section": "#1 埃索美拉唑镁肠溶片 - 药物相互作用",
+          "source_chunk_id": "d066dc3e-289a-4c86-af21-f93335d0fe28::kb::7",
+          "source_type": "drug_label_ddi_distillation"
+        }
+      ]
+    },
+    {
+      "aliases": [
+        "citalopram",
+        "西酞普兰"
+      ],
+      "anchor_ppis": [
+        "奥美拉唑",
+        "艾司奥美拉唑"
+      ],
+      "applies_class_wide": false,
+      "category": "ssri",
+      "drug": "citalopram",
+      "mechanism": "埃索美拉唑抑制 CYP2C19，使西酞普兰血浆浓度升高；奥美拉唑和艾司奥美拉唑均可抑制CYP2C19活性，导致西酞普兰血药浓度分别增加35.3%和32.8%；艾司奥美拉唑抑制CYP2C19活性，导致西酞普兰血药浓度增加；奥美拉唑抑制CYP2C19,升高西酞普兰血药浓度,有QT延长/尖端扭转风险；艾司…",
+      "monitoring": "5-HT 综合征/QT 延长风险；关注QT间期延长、5-HT综合征等不良反应；关注QT间期、5-HT综合征；心电图QTc;心律失常征象；心电图QTc",
+      "ppi_management": "联用时可能需要降低西酞普兰剂量；与奥美拉唑或艾司奥美拉唑合用时，西酞普兰最大剂量为20mg·d-1；与艾司奥美拉唑合用时，西酞普兰最大剂量为20mg·d-1；合用时西酞普兰最大日剂量限为20mg",
+      "severity": "medium",
+      "source_refs": [
+        {
+          "doc_id": "d066dc3e-289a-4c86-af21-f93335d0fe28",
+          "doc_title": "PPI_说明书包_精简版_20260511/埃索美拉唑.md",
+          "page_no": 1,
+          "paragraph_id": "p1_7_1",
+          "quote_text": "埃索美拉唑镁抑制CYP2C19，后者为埃索美拉唑镁的主要代谢酶，因此，当埃索美拉唑镁与经CYP2C19代谢的药物（如地西泮、西酞普兰、丙米嗪、氧米帕明、苯妥英等）合用时，这些药物的血浆浓度可被升高，可能需要降低剂量",
+          "section": "#1 埃索美拉唑镁肠溶片 - 药物相互作用",
+          "source_chunk_id": "d066dc3e-289a-4c86-af21-f93335d0fe28::kb::7",
+          "source_type": "drug_label_ddi_distillation"
+        },
+        {
+          "doc_id": "70e46272-1a62-487c-adc9-3200d5fda3f5",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂优化应用专家共识.pdf",
+          "page_no": 8,
+          "paragraph_id": "sem_p8_12",
+          "quote_text": "3.5.4 PPIs与西酞普兰或艾司西酞普兰的相互作用【作用机制】奥美拉唑和艾司奥美拉唑均可抑制CYP2C19活性，导致西酞普兰血药浓度分别增加 35.3%和 32.8%，艾司西酞普兰血药浓度分别增加 93.9%和 81.8% $ ^{[132-133]} $ 。【优化建议】与奥美拉唑或艾司奥美拉唑合用时，西酞普兰的最大剂量为 $ 2 0 \\mathrm{~ m g} \\cdot \\mathrm{d}^{-1} $ ，艾司西酞普兰应减量 50%。推荐强度：强推荐同意率：88.89%证据质量：D",
+          "section": "3.5.4 PPIs与西酞普兰或艾司西酞普兰的相互作用",
+          "source_chunk_id": "70e46272-1a62-487c-adc9-3200d5fda3f5::kb::12",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 3,
+          "paragraph_id": "sem_p3_5",
+          "quote_text": "$\\textcircled{1}$苯妥英(监测血药浓度),西洛他唑(剂量降为50mg,每天2次),华法林[监测国际标准化比值(international normalized ratio,INR)和凝血酶原时间],西酞普兰(最大日剂量为20mg),艾司西酞普兰(减量50%)",
+          "section": "表4 奥美拉唑·相互作用·CYP2C19抑制",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::5",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 4,
+          "paragraph_id": "sem_p4_8",
+          "quote_text": "(4)艾司奥美拉唑抑制CYP2C19酶，影响其他药物代谢：$\\textcircled{1}$苯妥英(监测血药浓度)，西酞普兰(最大日剂量为20mg)，艾司西酞普兰(减量50%)，华法林(注意监测INR和凝血酶原时间)",
+          "section": "表6 艾司奥美拉唑·相互作用·CYP2C19抑制",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::8",
+          "source_type": "guideline_ddi_distillation"
+        }
+      ]
+    },
+    {
+      "aliases": [
+        "escitalopram",
+        "艾司西酞普兰"
+      ],
+      "anchor_ppis": [
+        "奥美拉唑",
+        "艾司奥美拉唑"
+      ],
+      "applies_class_wide": false,
+      "category": "ssri",
+      "drug": "escitalopram",
+      "mechanism": "奥美拉唑抑制CYP2C19活性，导致艾司西酞普兰血药浓度增加93.9%；艾司奥美拉唑抑制CYP2C19活性，导致艾司西酞普兰血药浓度增加81.8%；奥美拉唑抑制CYP2C19,升高艾司西酞普兰血药浓度；艾司奥美拉唑抑制CYP2C19,升高艾司西酞普兰血药浓度",
+      "monitoring": "关注QT间期延长、5-HT综合征；心电图QTc;不良反应；心电图QTc",
+      "ppi_management": "与奥美拉唑合用时，艾司西酞普兰应减量50%；与艾司奥美拉唑合用时，艾司西酞普兰应减量50%；合用时艾司西酞普兰剂量减半(50%)；合用时艾司西酞普兰减量50%",
+      "severity": "medium",
+      "source_refs": [
+        {
+          "doc_id": "70e46272-1a62-487c-adc9-3200d5fda3f5",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂优化应用专家共识.pdf",
+          "page_no": 8,
+          "paragraph_id": "sem_p8_12",
+          "quote_text": "奥美拉唑和艾司奥美拉唑均可抑制CYP2C19活性，导致西酞普兰血药浓度分别增加 35.3%和 32.8%，艾司西酞普兰血药浓度分别增加 93.9%和 81.8% $ ^{[132-133]} $ 。【优化建议】与奥美拉唑或艾司奥美拉唑合用时，西酞普兰的最大剂量为 $ 2 0 \\mathrm{~ m g} \\cdot \\mathrm{d}^{-1} $ ，艾司西酞普兰应减量 50%。",
+          "section": "3.5.4 PPIs与西酞普兰或艾司西酞普兰的相互作用",
+          "source_chunk_id": "70e46272-1a62-487c-adc9-3200d5fda3f5::kb::12",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 3,
+          "paragraph_id": "sem_p3_5",
+          "quote_text": "$\\textcircled{1}$苯妥英(监测血药浓度),西洛他唑(剂量降为50mg,每天2次),华法林[监测国际标准化比值(international normalized ratio,INR)和凝血酶原时间],西酞普兰(最大日剂量为20mg),艾司西酞普兰(减量50%)",
+          "section": "表4 奥美拉唑·相互作用·CYP2C19抑制",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::5",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 4,
+          "paragraph_id": "sem_p4_8",
+          "quote_text": "(4)艾司奥美拉唑抑制CYP2C19酶，影响其他药物代谢：$\\textcircled{1}$苯妥英(监测血药浓度)，西酞普兰(最大日剂量为20mg)，艾司西酞普兰(减量50%)，华法林(注意监测INR和凝血酶原时间)",
+          "section": "表6 艾司奥美拉唑·相互作用·CYP2C19抑制",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::8",
+          "source_type": "guideline_ddi_distillation"
+        }
+      ]
+    },
+    {
+      "aliases": [
+        "imipramine",
+        "丙米嗪"
+      ],
+      "anchor_ppis": [
+        "艾司奥美拉唑"
+      ],
+      "applies_class_wide": false,
+      "category": "tricyclic_antidepressant",
+      "drug": "imipramine",
+      "mechanism": "埃索美拉唑抑制 CYP2C19，可升高丙米嗪血浆浓度",
+      "monitoring": "TCA 不良反应",
+      "ppi_management": "联用时可能需要降低丙米嗪剂量",
+      "severity": "medium",
+      "source_refs": [
+        {
+          "doc_id": "d066dc3e-289a-4c86-af21-f93335d0fe28",
+          "doc_title": "PPI_说明书包_精简版_20260511/埃索美拉唑.md",
+          "page_no": 1,
+          "paragraph_id": "p1_7_1",
+          "quote_text": "埃索美拉唑镁抑制CYP2C19，后者为埃索美拉唑镁的主要代谢酶，因此，当埃索美拉唑镁与经CYP2C19代谢的药物（如地西泮、西酞普兰、丙米嗪、氧米帕明、苯妥英等）合用时，这些药物的血浆浓度可被升高，可能需要降低剂量",
+          "section": "#1 埃索美拉唑镁肠溶片 - 药物相互作用",
+          "source_chunk_id": "d066dc3e-289a-4c86-af21-f93335d0fe28::kb::7",
+          "source_type": "drug_label_ddi_distillation"
+        }
+      ]
+    },
+    {
+      "aliases": [
+        "dasatinib",
+        "达沙替尼"
+      ],
+      "anchor_ppis": [],
+      "applies_class_wide": true,
+      "category": "tyrosine_kinase_inhibitor",
+      "drug": "dasatinib",
+      "mechanism": "TKI溶解呈pH依赖性，PPIs升高胃内pH降低达沙替尼吸收，生物利用度可下降35%~47%",
+      "monitoring": "若联用关注TKI疗效",
+      "ppi_management": "达沙替尼尽量避免与PPIs合用",
+      "severity": "medium",
+      "source_refs": [
+        {
+          "doc_id": "70e46272-1a62-487c-adc9-3200d5fda3f5",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂优化应用专家共识.pdf",
+          "page_no": 7,
+          "paragraph_id": "sem_p7_11",
+          "quote_text": "建议吉非替尼 $ ^{[123]} $ 、达沙替尼 $ ^{[124]} $ 、厄洛替尼 $ ^{[125-126]} $ 尽量避免与 PPIs 合用。推荐强度：强推荐同意率：96.15%证据质量：不适用",
+          "section": "3.5.1 PPIs与酪氨酸激酶抑制剂的相互作用",
+          "source_chunk_id": "70e46272-1a62-487c-adc9-3200d5fda3f5::kb::11",
+          "source_type": "guideline_ddi_distillation"
+        }
+      ]
+    },
+    {
+      "aliases": [
+        "erlotinib",
+        "厄洛替尼"
+      ],
+      "anchor_ppis": [
+        "艾司奥美拉唑"
+      ],
+      "applies_class_wide": true,
+      "category": "tyrosine_kinase_inhibitor",
+      "drug": "erlotinib",
+      "mechanism": "厄洛替尼为弱碱性药物，溶解度具有pH依赖，与PPIs合用导致吸收减少和生物利用度降低35%~47%；艾司奥美拉唑升高胃pH降低厄洛替尼溶出/吸收,致疗效降低",
+      "monitoring": "联用时关注疗效降低风险；抗肿瘤疗效",
+      "ppi_management": "厄洛替尼尽量避免与PPIs合用；不推荐联用;考虑改用其他抗肿瘤治疗方案",
+      "severity": "high",
+      "source_refs": [
+        {
+          "doc_id": "70e46272-1a62-487c-adc9-3200d5fda3f5",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂优化应用专家共识.pdf",
+          "page_no": 7,
+          "paragraph_id": "sem_p7_11",
+          "quote_text": "建议吉非替尼 $ ^{[123]} $ 、达沙替尼 $ ^{[124]} $ 、厄洛替尼 $ ^{[125-126]} $ 尽量避免与 PPIs 合用。推荐强度：强推荐同意率：96.15%证据质量：不适用",
+          "section": "3.5.1 PPIs与酪氨酸激酶抑制剂的相互作用",
+          "source_chunk_id": "70e46272-1a62-487c-adc9-3200d5fda3f5::kb::11",
+          "source_type": "guideline_ddi_distillation"
+        },
+        {
+          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "page_no": 4,
+          "paragraph_id": "sem_p4_7",
+          "quote_text": "(2)艾司奥美拉唑抑制胃酸分泌，联用使药物吸收减少：$\\textcircled{1}$厄洛替尼、达沙替尼、吉非替尼、阿扎那韦、酮康唑、伊曲康唑、泊沙康唑、多西环素",
+          "section": "表6 艾司奥美拉唑·相互作用·吸收减少",
+          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::7",
+          "source_type": "guideline_ddi_distillation"
+        }
+      ]
+    },
+    {
+      "aliases": [
+        "gefitinib",
+        "吉非替尼"
+      ],
+      "anchor_ppis": [],
+      "applies_class_wide": true,
+      "category": "tyrosine_kinase_inhibitor",
+      "drug": "gefitinib",
+      "mechanism": "部分TKIs的溶解呈pH依赖性，与PPIs合用可能导致吸收减少，生物利用度降低达35%~47%",
+      "monitoring": "如必须合用，需关注疗效降低风险",
+      "ppi_management": "建议吉非替尼尽量避免与PPIs合用",
+      "severity": "medium",
+      "source_refs": [
+        {
+          "doc_id": "70e46272-1a62-487c-adc9-3200d5fda3f5",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂优化应用专家共识.pdf",
+          "page_no": 7,
+          "paragraph_id": "sem_p7_11",
+          "quote_text": "3.5.1 PPIs与酪氨酸激酶抑制剂（tyrosine kinase inhibitors，TKIs）的相互作用【作用机制】部分TKIs的溶解呈 pH 依赖性，与PPIs合用可能导致吸收减少，生物利用度降低达 $ 35\\% \\sim 47\\% ^{[121-122]}。$【优化建议】建议吉非替尼 $ ^{[123]} $ 、达沙替尼 $ ^{[124]} $ 、厄洛替尼 $ ^{[125-126]} $ 尽量避免与 PPIs 合用。推荐强度：强推荐同意率：96.15%证据质量：不适用",
+          "section": "3.5.1 PPIs与酪氨酸激酶抑制剂的相互作用",
+          "source_chunk_id": "70e46272-1a62-487c-adc9-3200d5fda3f5::kb::11",
+          "source_type": "guideline_ddi_distillation"
+        }
+      ]
+    },
+    {
+      "aliases": [
+        "caffeine",
+        "咖啡因"
+      ],
+      "anchor_ppis": [
+        "奥美拉唑"
+      ],
+      "applies_class_wide": false,
+      "category": "xanthine",
+      "drug": "caffeine",
+      "mechanism": "经 CYP1A2 代谢，奥美拉唑钠肠溶片说明书列入避免合用清单",
+      "monitoring": "无特别监测项",
+      "ppi_management": "应避免与咖啡因同时使用",
       "severity": "low",
       "source_refs": [
         {
-          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
-          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "doc_id": "a83811ac-2069-432e-9267-a440c4461945",
+          "doc_title": "PPI_说明书包_精简版_20260511/奥美拉唑.md",
           "page_no": 1,
-          "paragraph_id": "sem_p1_1",
-          "quote_hash": "sha256:eb951c485b026f0c2ec08cb890e8a7f0d52111c998280541613eb9e6863c3a07",
-          "quote_text": "Pharmaceutical Administration Committee of Chongqing Hospital AssociationABSTRACT In order to further standardize the clinical application of proton pump inhibitors and provide reference for prescription suitability review, under the guidance of Guiding Principles for Clinical Use of Proton Pump Inhibitor which was promulgated by the General Office of National Health Commission of the People's Republic of China, Pharmaceutical Administration Committee of Chongqing Hospital Association initiates \"the formulation Project on Prescription Review Rules for Proton Pump Inhibitors\".The First Affiliated Hospital of the Army Medical University takes the lead and cooperates with clinical experts, pharmaceutical experts and evidence-based experts from many domestic medical institutions to discuss the indications, usage and dosage, medication for special groups and drug interactions of proton pump i",
-          "retrieval_score": 0.6621874037619049,
-          "section": "药物相互作用",
-          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::1",
-          "source_type": "ddi_kb_distillation"
+          "paragraph_id": "sem_p1_3",
+          "quote_text": "3.应避免与地西泮（安定）、苯妥英、华法林、硝苯地平、地高辛、西沙必利、奎尼丁、环孢素、咖啡因和茶碱同时使用。",
+          "section": "#8 奥美拉唑钠肠溶片 - 药物相互作用",
+          "source_chunk_id": "a83811ac-2069-432e-9267-a440c4461945::kb::3",
+          "source_type": "drug_label_ddi_distillation"
         }
       ]
     },
     {
       "aliases": [
-        "酮康唑",
-        "ketoconazole"
+        "theophylline",
+        "茶碱"
       ],
-      "category": "azole_antifungal",
-      "drug": "ketoconazole",
-      "mechanism": "Acid-dependent absorption reduction",
-      "monitoring": "Antifungal efficacy.",
-      "ppi_management": "Avoid combination or choose an antifungal/formulation not dependent on gastric acidity.",
+      "anchor_ppis": [
+        "奥美拉唑"
+      ],
+      "applies_class_wide": true,
+      "category": "xanthine",
+      "drug": "theophylline",
+      "mechanism": "奥美拉唑对部分 CYP 同工酶的影响可能改变茶碱代谢；PPI主要经CYP2C19和CYP3A4代谢；与同样经此通路代谢的药物或CYP2C19/3A4酶诱导剂、酶抑制剂、底物合用可能产生药代相互作用",
+      "monitoring": "若合用监测茶碱血药浓度；监测目标药物的疗效与不良反应",
+      "ppi_management": "应避免与茶碱同时使用；如必须联合使用，宜选择相互作用最小的PPI品种，密切监测临床疗效和不良反应，必要时调整剂量和疗程",
       "severity": "medium",
       "source_refs": [
         {
-          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
-          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "doc_id": "a83811ac-2069-432e-9267-a440c4461945",
+          "doc_title": "PPI_说明书包_精简版_20260511/奥美拉唑.md",
           "page_no": 1,
-          "paragraph_id": "sem_p1_1",
-          "quote_hash": "sha256:eb951c485b026f0c2ec08cb890e8a7f0d52111c998280541613eb9e6863c3a07",
-          "quote_text": "Pharmaceutical Administration Committee of Chongqing Hospital AssociationABSTRACT In order to further standardize the clinical application of proton pump inhibitors and provide reference for prescription suitability review, under the guidance of Guiding Principles for Clinical Use of Proton Pump Inhibitor which was promulgated by the General Office of National Health Commission of the People's Republic of China, Pharmaceutical Administration Committee of Chongqing Hospital Association initiates \"the formulation Project on Prescription Review Rules for Proton Pump Inhibitors\".The First Affiliated Hospital of the Army Medical University takes the lead and cooperates with clinical experts, pharmaceutical experts and evidence-based experts from many domestic medical institutions to discuss the indications, usage and dosage, medication for special groups and drug interactions of proton pump i",
-          "retrieval_score": 0.6577291120000001,
-          "section": "药物相互作用",
-          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::1",
-          "source_type": "ddi_kb_distillation"
-        }
-      ]
-    },
-    {
-      "aliases": [
-        "伊曲康唑",
-        "itraconazole"
-      ],
-      "category": "azole_antifungal",
-      "drug": "itraconazole",
-      "mechanism": "Acid-dependent absorption reduction",
-      "monitoring": "Antifungal efficacy.",
-      "ppi_management": "Review formulation and timing; consider alternative antifungal if needed.",
-      "severity": "medium",
-      "source_refs": [
+          "paragraph_id": "sem_p1_3",
+          "quote_text": "3.应避免与地西泮（安定）、苯妥英、华法林、硝苯地平、地高辛、西沙必利、奎尼丁、环孢素、咖啡因和茶碱同时使用。",
+          "section": "#8 奥美拉唑钠肠溶片 - 药物相互作用",
+          "source_chunk_id": "a83811ac-2069-432e-9267-a440c4461945::kb::3",
+          "source_type": "drug_label_ddi_distillation"
+        },
         {
-          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
-          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+          "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
           "page_no": 1,
-          "paragraph_id": "sem_p1_1",
-          "quote_hash": "sha256:eb951c485b026f0c2ec08cb890e8a7f0d52111c998280541613eb9e6863c3a07",
-          "quote_text": "Pharmaceutical Administration Committee of Chongqing Hospital AssociationABSTRACT In order to further standardize the clinical application of proton pump inhibitors and provide reference for prescription suitability review, under the guidance of Guiding Principles for Clinical Use of Proton Pump Inhibitor which was promulgated by the General Office of National Health Commission of the People's Republic of China, Pharmaceutical Administration Committee of Chongqing Hospital Association initiates \"the formulation Project on Prescription Review Rules for Proton Pump Inhibitors\".The First Affiliated Hospital of the Army Medical University takes the lead and cooperates with clinical experts, pharmaceutical experts and evidence-based experts from many domestic medical institutions to discuss the indications, usage and dosage, medication for special groups and drug interactions of proton pump i",
-          "retrieval_score": 0.6681540725454547,
-          "section": "药物相互作用",
-          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::1",
-          "source_type": "ddi_kb_distillation"
-        }
-      ]
-    },
-    {
-      "aliases": [
-        "奈非那韦",
-        "nelfinavir"
-      ],
-      "category": "antiviral",
-      "drug": "nelfinavir",
-      "mechanism": "Gastric pH increase can reduce antiviral exposure",
-      "monitoring": "Virologic control and specialist plan.",
-      "ppi_management": "Avoid unless specialist rationale is documented.",
-      "severity": "high",
-      "source_refs": [
-        {
-          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
-          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
-          "page_no": 1,
-          "paragraph_id": "sem_p1_1",
-          "quote_hash": "sha256:eb951c485b026f0c2ec08cb890e8a7f0d52111c998280541613eb9e6863c3a07",
-          "quote_text": "Pharmaceutical Administration Committee of Chongqing Hospital AssociationABSTRACT In order to further standardize the clinical application of proton pump inhibitors and provide reference for prescription suitability review, under the guidance of Guiding Principles for Clinical Use of Proton Pump Inhibitor which was promulgated by the General Office of National Health Commission of the People's Republic of China, Pharmaceutical Administration Committee of Chongqing Hospital Association initiates \"the formulation Project on Prescription Review Rules for Proton Pump Inhibitors\".The First Affiliated Hospital of the Army Medical University takes the lead and cooperates with clinical experts, pharmaceutical experts and evidence-based experts from many domestic medical institutions to discuss the indications, usage and dosage, medication for special groups and drug interactions of proton pump i",
-          "retrieval_score": 0.5145284110714285,
-          "section": "药物相互作用",
-          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::1",
-          "source_type": "ddi_kb_distillation"
-        }
-      ]
-    },
-    {
-      "aliases": [
-        "阿扎那韦",
-        "atazanavir"
-      ],
-      "category": "antiviral",
-      "drug": "atazanavir",
-      "mechanism": "Gastric pH increase can reduce antiviral exposure",
-      "monitoring": "Virologic control and specialist plan.",
-      "ppi_management": "Avoid or follow specialist dosing guidance if unavoidable.",
-      "severity": "high",
-      "source_refs": [
-        {
-          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
-          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
-          "page_no": 1,
-          "paragraph_id": "sem_p1_1",
-          "quote_hash": "sha256:eb951c485b026f0c2ec08cb890e8a7f0d52111c998280541613eb9e6863c3a07",
-          "quote_text": "Pharmaceutical Administration Committee of Chongqing Hospital AssociationABSTRACT In order to further standardize the clinical application of proton pump inhibitors and provide reference for prescription suitability review, under the guidance of Guiding Principles for Clinical Use of Proton Pump Inhibitor which was promulgated by the General Office of National Health Commission of the People's Republic of China, Pharmaceutical Administration Committee of Chongqing Hospital Association initiates \"the formulation Project on Prescription Review Rules for Proton Pump Inhibitors\".The First Affiliated Hospital of the Army Medical University takes the lead and cooperates with clinical experts, pharmaceutical experts and evidence-based experts from many domestic medical institutions to discuss the indications, usage and dosage, medication for special groups and drug interactions of proton pump i",
-          "retrieval_score": 0.5783333946666667,
-          "section": "药物相互作用",
-          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::1",
-          "source_type": "ddi_kb_distillation"
-        }
-      ]
-    },
-    {
-      "aliases": [
-        "甲氨蝶呤",
-        "methotrexate"
-      ],
-      "category": "antimetabolite",
-      "drug": "methotrexate",
-      "mechanism": "Possible delayed methotrexate clearance/toxicity",
-      "monitoring": "Methotrexate concentration, renal function, mucositis/myelosuppression.",
-      "ppi_management": "Avoid unnecessary PPI during high-dose methotrexate or use specialist monitoring plan.",
-      "severity": "high",
-      "source_refs": [
-        {
-          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
-          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
-          "page_no": 11,
-          "paragraph_id": "sem_p11_25",
-          "quote_hash": "sha256:d3a90781e9cff786bdb9048b4a388e08f7df4ed3723899d03aa062707b87333f",
-          "quote_text": "Am J Gastroenterol, 2019, 114(3):437-445.[25] FALLONE C A, CHIBA N, VAN ZANTEN S V, et al.The Toronto consensus for the treatment of Helicobacter pylori infection in adults[J].Gastroenterology, 2016, 151 (1):51-69.[26] World Gastroenterology Organisation.World gastroenterology organisation global guideline: Helicobacter pylori in developing countries[J].J Clin Gastroenterol, 2011, 45 (5):383-388.[27] CHEY W D, LEONTIADIS G I, HOWDEN C W, et al.ACG clinical guideline: treatment of Helicobacter pylori infection[J].Am J Gastroenterol, 2017, 112(2):212-239.[28] LIMA J J, THOMAS C D, BARBARINO J, et al.Clinical Pharmacogenetics Implementation Consortium (CPIC) guideline for CYP2C19 and proton pump inhibitor dosing[J].Clin Pharmacol Ther, 2021, 109(6):1417-1423.[29] SHIRAI N, SUGIMOTO M, KODAIRA C, et al.Dual therapy with high doses of rabeprazole and amoxicillin versus triple therapy with rab",
-          "retrieval_score": 0.5579656997619048,
-          "section": "药物相互作用",
-          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::25",
-          "source_type": "ddi_kb_distillation"
-        }
-      ]
-    },
-    {
-      "aliases": [
-        "西酞普兰",
-        "citalopram"
-      ],
-      "category": "ssri",
-      "drug": "citalopram",
-      "mechanism": "Exposure/QT-risk concern, especially CYP2C19 inhibition",
-      "monitoring": "ECG/QT risk and adverse reactions.",
-      "ppi_management": "Assess dose, QT risk, and lower-interaction PPI option.",
-      "severity": "medium",
-      "source_refs": [
-        {
-          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
-          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
-          "page_no": 1,
-          "paragraph_id": "sem_p1_1",
-          "quote_hash": "sha256:eb951c485b026f0c2ec08cb890e8a7f0d52111c998280541613eb9e6863c3a07",
-          "quote_text": "Pharmaceutical Administration Committee of Chongqing Hospital AssociationABSTRACT In order to further standardize the clinical application of proton pump inhibitors and provide reference for prescription suitability review, under the guidance of Guiding Principles for Clinical Use of Proton Pump Inhibitor which was promulgated by the General Office of National Health Commission of the People's Republic of China, Pharmaceutical Administration Committee of Chongqing Hospital Association initiates \"the formulation Project on Prescription Review Rules for Proton Pump Inhibitors\".The First Affiliated Hospital of the Army Medical University takes the lead and cooperates with clinical experts, pharmaceutical experts and evidence-based experts from many domestic medical institutions to discuss the indications, usage and dosage, medication for special groups and drug interactions of proton pump i",
-          "retrieval_score": 0.624045675,
-          "section": "药物相互作用",
-          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::1",
-          "source_type": "ddi_kb_distillation"
-        }
-      ]
-    },
-    {
-      "aliases": [
-        "丙米嗪",
-        "imipramine"
-      ],
-      "category": "tricyclic_antidepressant",
-      "drug": "imipramine",
-      "mechanism": "Exposure/adverse reaction concern",
-      "monitoring": "Anticholinergic/CNS/cardiac adverse reactions.",
-      "ppi_management": "Assess adverse reaction monitoring and alternative acid suppression if needed.",
-      "severity": "medium",
-      "source_refs": [
-        {
-          "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
-          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
-          "page_no": 1,
-          "paragraph_id": "sem_p1_1",
-          "quote_hash": "sha256:eb951c485b026f0c2ec08cb890e8a7f0d52111c998280541613eb9e6863c3a07",
-          "quote_text": "Pharmaceutical Administration Committee of Chongqing Hospital AssociationABSTRACT In order to further standardize the clinical application of proton pump inhibitors and provide reference for prescription suitability review, under the guidance of Guiding Principles for Clinical Use of Proton Pump Inhibitor which was promulgated by the General Office of National Health Commission of the People's Republic of China, Pharmaceutical Administration Committee of Chongqing Hospital Association initiates \"the formulation Project on Prescription Review Rules for Proton Pump Inhibitors\".The First Affiliated Hospital of the Army Medical University takes the lead and cooperates with clinical experts, pharmaceutical experts and evidence-based experts from many domestic medical institutions to discuss the indications, usage and dosage, medication for special groups and drug interactions of proton pump i",
-          "retrieval_score": 0.6105549845454545,
-          "section": "药物相互作用",
-          "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::1",
-          "source_type": "ddi_kb_distillation"
+          "paragraph_id": "sem_p1_0",
+          "quote_text": "警惕质子泵抑制剂与其他药物合并使用引起的不良反应。质子泵抑制剂主要经过CYP2C19和CYP3A4代谢（见表1-3），与其他经CYP2C19和 CYP3A4代谢的药物或者酶诱导剂、酶抑制剂或底物合用可能会产生相互作用，如华法林、地西泮、苯妥英、茶碱、地高辛、卡马西平、氯吡格雷、硝苯地平、利巴韦林、甲氨蝶呤、人免疫缺陷病毒蛋白（HIV）蛋白酶抑制剂、伏立康唑和他克莫司等。",
+          "section": "1.1.4 监测药物相关的不良反应",
+          "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::0",
+          "source_type": "guideline_ddi_distillation"
         }
       ]
     }
   ],
   "known_limits": [
-    "DDI catalog is a curated PPI-focused watchlist, not an exhaustive interaction database.",
-    "Severity and management text remain screening-level and require pharmacist validation before supported release.",
-    "Indication-specific benefit-risk, dose, route, timing, and monitoring details are not yet encoded as executable rules.",
-    "DDI severity and management are screening-level KB distillation and need pharmacist validation against the institution formulary and latest interaction database."
+    "DDI catalog is a curated PPI-focused watchlist sourced from the 11 PPI labels + 7 PPI consensus PDFs bound to the table-batch skill (skill_id 59cbeef4-3b3a-431c-a314-eb18b4ef4d16).",
+    "Each interacting_drugs entry is anchored to one or more bound documents via source_refs; severity, mechanism, management, and monitoring are KB-distilled and require pharmacist validation before high-stakes clinical release.",
+    "When the bound documents conflict (e.g., omeprazole magnesium label says 'no interaction' with NSAIDs/caffeine while sodium-tablet label says 'avoid combination'), this catalog adopts the more cautious statement; pharmacist review can mark entries as deactivated per institution.",
+    "Class-level statements (e.g., 'PPIs vs HIV protease inhibitors') are encoded only via the specific named drugs (atazanavir, nelfinavir, rilpivirine, saquinavir); unnamed class members are not flagged.",
+    "Catalog is not an exhaustive interaction database; absence of an entry does not imply safety. Pharmacist should consult an interaction database for prescriptions outside the watchlist.",
+    "Withdrawn/restricted drugs (e.g., cisapride) remain in the catalog because PPI labels still cite them; consider deactivating per institution formulary."
   ],
   "schema_version": "clinical-ddi-catalog/v1",
-  "source": "distilled_from_bound_kb_labels_and_ppi_guidelines_2026_05_20"
+  "source": "distilled_from_18_bound_PPI_labels_and_guidelines_2026_05_27"
 }

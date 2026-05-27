@@ -58,6 +58,9 @@ PPI_TABLE_BATCH_CLINICAL_DICTIONARY_FILES = frozenset({
     "source/clinical_dictionaries/dose_table.json",
     "source/clinical_dictionaries/ddi_catalog.json",
     "source/clinical_dictionaries/special_population_flags.json",
+    # 2026-05-27 distillation: chemo+GI conditional indication + negative boundaries.
+    "source/clinical_dictionaries/conditional_indications.json",
+    "source/clinical_dictionaries/negative_boundaries.json",
 })
 
 # Runtime currently consumes sheet_name; user_select is reserved for V2+ UI semantics.
@@ -641,6 +644,8 @@ def _validate_v2_ppi_dictionary_files(
         ("hp_eradication_regimens.json", "clinical-hp-eradication-regimens/v1", "ppi_hp_eradication_regimens"),
         ("special_population_guidance.json", "clinical-special-population-guidance/v1", "ppi_special_population_guidance"),
         ("administration_constraints.json", "clinical-administration-constraints/v1", "ppi_administration_constraints"),
+        ("conditional_indications.json", "clinical-conditional-indications/v1", "ppi_conditional_indications"),
+        ("negative_boundaries.json", "clinical-negative-boundaries/v1", "ppi_negative_boundaries"),
     ):
         path = f"source/clinical_dictionaries/{file_name}"
         payload, value_issues = _loads_package_json(normalized_files, path, code_prefix)

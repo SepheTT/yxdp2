@@ -1,0 +1,70 @@
+{
+  "schema_version": "clinical-conditional-indications/v1",
+  "coverage_status": "kb_distilled_v0",
+  "source": "distilled_from_PPI_clinical_guideline_2020_section_4_6_2026_05_27",
+  "source_skill_id": "59cbeef4-3b3a-431c-a314-eb18b4ef4d16",
+  "entries": [
+    {
+      "condition_id": "chemo_induced_gi_injury_or_symptoms",
+      "display_name": "肿瘤化疗 + 胃黏膜损伤/上消化道出血/化疗后胃酸相关症状",
+      "indication_tag": "chemo_induced_gi_support",
+      "logic": "all",
+      "required_signals": [
+        {
+          "signal_type": "diagnosis_keyword_any",
+          "keywords": [
+            "化疗",
+            "化疗后",
+            "化学治疗",
+            "化学药物治疗",
+            "放化疗",
+            "肿瘤化疗",
+            "新辅助化疗",
+            "辅助化疗"
+          ]
+        },
+        {
+          "signal_type": "gi_pathology_keyword_any",
+          "keywords": [
+            "胃黏膜损伤",
+            "胃黏膜损害",
+            "急性胃黏膜损害",
+            "急性胃黏膜病变",
+            "上消化道出血",
+            "消化道出血",
+            "胃灼热",
+            "烧心",
+            "胃酸增高",
+            "反流性食管炎",
+            "贲门撕裂",
+            "应激性溃疡",
+            "胃溃疡",
+            "十二指肠溃疡",
+            "黑便",
+            "呕血",
+            "粪便潜血阳性"
+          ]
+        }
+      ],
+      "rationale": "PPI 临床应用指导原则 2020 §4.6.1 ② 治疗化疗药/化疗预处理使用糖皮质激素等导致的胃黏膜损伤及出血；③ 改善化疗后胃酸增高引起的胃灼热；④ 改善呕吐导致的贲门撕裂、反流性食管炎。逻辑要求'化疗'与'GI 病理/症状'同时存在，避免对单纯化疗处方过度放行。",
+      "source_refs": [
+        {
+          "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page_no": 8,
+          "paragraph_id": "sem_p8_9",
+          "section": "4.6 肿瘤化疗后的上消化道疾病 / 4.6.1 治疗原则",
+          "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::9",
+          "source_type": "guideline_conditional_indication_distillation",
+          "quote_text": "4.6 肿瘤化疗后的上消化道疾病 肿瘤化疗患者常出现恶心、呕吐、胃灼热及胃不适等症状。化疗药及糖皮质激素亦可引起患者黏膜损伤、消化不良、应激性溃疡的发生。4.6.1 治疗原则 ① 不建议常规化疗前的预防性使用质子泵抑制剂。 ② 治疗由化疗药、化疗预处理使用糖皮质激素等药物使用导致的胃黏膜损伤及出血。 ③ 改善化疗患者化疗后出现的因胃酸增高引起的胃灼热等症状。 ④ 改善化疗后患者因呕吐导致的贲门撕裂、反流性食管炎等。 ⑤ 质子泵抑制剂可用于预防有应激性溃疡高危因素的肿瘤患者出现黏膜损伤、应激性溃疡和出血等。",
+          "retrieval_score": 0.55
+        }
+      ]
+    }
+  ],
+  "known_limits": [
+    "Conditional logic requires BOTH a chemotherapy signal and a GI pathology / symptom signal. Plain 化疗+糖皮质激素 without GI injury does NOT pass this conditional indication.",
+    "Signals are keyword-based and read from diagnoses + raw_name only; clinician notes outside the uploaded table are unavailable.",
+    "Chemo + SRMD high-risk falls back to the stress_ulcer_prophylaxis structured path (sup_risk_factors weight rules), not this conditional indication."
+  ]
+}

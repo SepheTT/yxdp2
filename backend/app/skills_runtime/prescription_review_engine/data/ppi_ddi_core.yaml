@@ -90,11 +90,35 @@ rules:
               - diazepam
               - ketoconazole
               - itraconazole
+              - voriconazole
               - nelfinavir
               - atazanavir
+              - rilpivirine
+              - saquinavir
               - methotrexate
               - citalopram
+              - escitalopram
               - imipramine
+              - clarithromycin
+              - tacrolimus
+              - cyclosporine
+              - rifampicin
+              - carbamazepine
+              - cisapride
+              - quinidine
+              - nifedipine
+              - midazolam
+              - theophylline
+              - cilostazol
+              - capecitabine
+              - mycophenolate_mofetil
+              - gefitinib
+              - dasatinib
+              - erlotinib
+              - st_johns_wort
+              - acetaminophen
+              - caffeine
+              - ribavirin
     watchlist:
       - warfarin
       - digoxin
@@ -102,11 +126,35 @@ rules:
       - diazepam
       - ketoconazole
       - itraconazole
+      - voriconazole
       - nelfinavir
       - atazanavir
+      - rilpivirine
+      - saquinavir
       - methotrexate
       - citalopram
+      - escitalopram
       - imipramine
+      - clarithromycin
+      - tacrolimus
+      - cyclosporine
+      - rifampicin
+      - carbamazepine
+      - cisapride
+      - quinidine
+      - nifedipine
+      - midazolam
+      - theophylline
+      - cilostazol
+      - capecitabine
+      - mycophenolate_mofetil
+      - gefitinib
+      - dasatinib
+      - erlotinib
+      - st_johns_wort
+      - acetaminophen
+      - caffeine
+      - ribavirin
     evidence_requirements:
       case_fields:
         - medication_name
@@ -115,4 +163,4 @@ rules:
     recommendation:
       action: verify_interaction_management
       text: 请结合相互作用严重度、发生机制和患者用药目的，复核是否需要调整给药时间、加强监测、替代治疗或更换药物。
-    source_text: KB-distilled PPI DDI watchlist for clinically meaningful interaction screening.
+    source_text: KB-distilled PPI DDI watchlist expanded from 18 bound PPI labels and guidelines (2026-05-27).

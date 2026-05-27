@@ -92,7 +92,9 @@ def _record_key(record: dict[str, Any], record_index: int) -> str:
 def _diagnosis_text(record: dict[str, Any]) -> str:
     raw = record.get("diagnosis")
     if isinstance(raw, list):
-        return "；".join(_text(item) for item in raw if _text(item))
+        # Use "、" (中文顿号) to match engine._diagnoses_text and record_findings projection
+        # _record_diagnosis_text, keeping diagnosis joins consistent across runtime + output.
+        return "、".join(_text(item) for item in raw if _text(item))
     return _text(raw)
 
 

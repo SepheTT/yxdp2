@@ -1,0 +1,4236 @@
+{
+  "agent_id": "E",
+  "assigned_aliases": [
+    "ppi_prescription_review_consensus",
+    "laryngopharyngeal_reflux"
+  ],
+  "extracted_candidates": [
+    {
+      "candidate_kind": "admin_constraint",
+      "candidate_status": "executable",
+      "anchor_drug": "奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": null,
+      "target_class": null,
+      "aliases": [
+        "奥美拉唑",
+        "omeprazole",
+        "洛赛克"
+      ],
+      "interaction_type": "route_specific",
+      "severity_hint": "high",
+      "mechanism": "注射用奥美拉唑钠规定:静脉滴注用0.9%NS或5%GS 100mL;静脉注射用专用溶媒10mL(含PEG400+枸橼酸)。",
+      "management": "严格按规定溶媒;静脉滴注20~30min,单日剂量>60mg分两次;静脉注射缓慢≥2.5min(最大4mL/min)。",
+      "monitoring": "审方系统强制按规定溶媒/路径;输注时间足够。",
+      "route_scope": [
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 4,
+        "page_no": 2,
+        "paragraph_id": "sem_p2_4",
+        "section": "表4 奥美拉唑（注射剂）的审方规则·给药途径/溶媒/溶媒配制/输注时间",
+        "quote_text": "<td>给药途径</td><td>静脉滴注或静脉注射</td><td></td><td>禁用</td></tr><tr><td>溶媒</td><td>静脉滴注：0.9%氯化钠注射液或5%葡萄糖注射液静脉注射：10mL专用溶媒(助溶剂聚乙二醇400和pH调节剂枸橼酸)</td><td></td><td>禁用</td></tr><tr><td>溶媒配制</td><td>静脉滴注：溶于100mL的0.9%氯化钠注射液或100mL的5%葡萄糖注射液静脉注射：将10mL专用溶媒注入本品小瓶内</td><td></td><td>不推荐</td></tr><tr><td>输注时间</td><td>静脉滴注：20~30min或更长时间，当单日剂量超过60mg时应分2次给予静脉注射：缓慢注射至少2.5min，最大速率为4mL/min",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::4",
+        "source_type": "guideline_admin_constraint_distillation"
+      },
+      "extraction_notes": "注射用奥美拉唑钠路径/溶媒/配制/输注时间均明确,警示级别\"禁用/不推荐\",可直接进入审方逻辑。"
+    },
+    {
+      "candidate_kind": "admin_constraint",
+      "candidate_status": "executable",
+      "anchor_drug": "奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": null,
+      "target_class": null,
+      "aliases": [
+        "奥美拉唑",
+        "omeprazole"
+      ],
+      "interaction_type": "reconstitution_time_limit",
+      "severity_hint": "medium",
+      "mechanism": "配置溶液稳定性受溶媒影响:0.9%NS 比 5%GS 稳定期长一倍;静推专用溶媒后限4h。",
+      "management": "静脉滴注:0.9%氯化钠12h内;5%葡萄糖6h内;静脉注射:4h内使用。",
+      "monitoring": "过期溶液弃用。",
+      "route_scope": [
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 4,
+        "page_no": 2,
+        "paragraph_id": "sem_p2_4",
+        "section": "表4 奥美拉唑（注射剂）的审方规则·配制后存放时间",
+        "quote_text": "配制后存放时间</td><td>静脉滴注：由0.9%氯化钠注射液配制的，12h内使用；由5%葡萄糖注射液配制的，6h内使用静脉注射：4h",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::4",
+        "source_type": "guideline_admin_constraint_distillation"
+      },
+      "extraction_notes": "0.9%NS 12h/5%GS 6h/静推4h 三段稳定性窗口,明确可量化。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "奈非那韦",
+      "target_class": "antiretroviral",
+      "aliases": [
+        "nelfinavir",
+        "奈非那韦"
+      ],
+      "interaction_type": "contraindicated",
+      "severity_hint": "critical",
+      "mechanism": "奥美拉唑显著降低奈非那韦血药浓度,致HIV治疗失败;明确列为\"禁忌\"项。",
+      "management": "禁止合用。",
+      "monitoring": "审方系统强制拦截。",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated",
+        "capsule"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 5,
+        "page_no": 3,
+        "paragraph_id": "sem_p3_5",
+        "section": "表4 奥美拉唑（注射剂）·禁忌",
+        "quote_text": "(1)已知对奥美拉唑、其他苯并咪唑类化合物或本品中任一成分过敏者;(2)禁与奈非那韦、利匹韦林合用",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::5",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "\"禁忌\"项,警示级别\"禁用\",审方强制拦截。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "利匹韦林",
+      "target_class": "antiretroviral",
+      "aliases": [
+        "rilpivirine",
+        "利匹韦林"
+      ],
+      "interaction_type": "contraindicated",
+      "severity_hint": "critical",
+      "mechanism": "奥美拉唑升高胃pH大幅降低利匹韦林溶出/吸收,影响HIV病毒抑制。",
+      "management": "禁止合用。",
+      "monitoring": "审方系统强制拦截。",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated",
+        "capsule"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 5,
+        "page_no": 3,
+        "paragraph_id": "sem_p3_5",
+        "section": "表4 奥美拉唑（注射剂）·禁忌",
+        "quote_text": "(1)已知对奥美拉唑、其他苯并咪唑类化合物或本品中任一成分过敏者;(2)禁与奈非那韦、利匹韦林合用",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::5",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "与奈非那韦同列\"禁忌\";警示级别\"禁用\"。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "地高辛",
+      "target_class": "cardiac_glycoside",
+      "aliases": [
+        "digoxin",
+        "地高辛"
+      ],
+      "interaction_type": "monitoring_required",
+      "severity_hint": "medium",
+      "mechanism": "奥美拉唑抑制胃酸分泌,使地高辛吸收增加,血药浓度升高。",
+      "management": "合用时密切监测地高辛血药浓度;必要时下调剂量。",
+      "monitoring": "地高辛血药浓度;心电图/心率。",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated",
+        "capsule"
+      ],
+      "population_scope": [
+        "adult",
+        "elderly"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 5,
+        "page_no": 3,
+        "paragraph_id": "sem_p3_5",
+        "section": "表4 奥美拉唑（注射剂）·相互作用·奥美拉唑对其他药物的影响",
+        "quote_text": "(1)奥美拉唑抑制胃酸分泌,联用使药物吸收增加:地高辛(合用浓度增加,应监测地高辛血药浓度)",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::5",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"慎用\",机制明确,管理动作可执行。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "酮康唑",
+      "target_class": "antifungal_triazole",
+      "aliases": [
+        "ketoconazole",
+        "酮康唑"
+      ],
+      "interaction_type": "avoid_combination",
+      "severity_hint": "high",
+      "mechanism": "奥美拉唑抑制胃酸,升高胃内pH,使依赖酸性吸收的酮康唑生物利用度下降。",
+      "management": "不推荐联用;若必须联用须改用其他抗真菌药。",
+      "monitoring": "抗真菌疗效;考虑替代药物。",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated",
+        "capsule"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 5,
+        "page_no": 3,
+        "paragraph_id": "sem_p3_5",
+        "section": "表4 奥美拉唑·相互作用·奥美拉唑对其他药物的影响（吸收减少）",
+        "quote_text": "(2)奥美拉唑抑制胃酸分泌,联用使药物吸收减少:</td><td></td></tr><tr><td>$\\textcircled{1}$达沙替尼、厄洛替尼、吉非替尼、阿扎那韦、酮康唑、伊曲康唑、泊沙康唑",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::5",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"不推荐\";per-drug paragraph(非abstract sem_p1_1)。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "伊曲康唑",
+      "target_class": "antifungal_triazole",
+      "aliases": [
+        "itraconazole",
+        "伊曲康唑"
+      ],
+      "interaction_type": "avoid_combination",
+      "severity_hint": "high",
+      "mechanism": "奥美拉唑升高胃内pH,使依赖酸性溶出的伊曲康唑生物利用度下降。",
+      "management": "不推荐联用;考虑改用静脉伊曲康唑或其他抗真菌药。",
+      "monitoring": "抗真菌疗效;血药浓度。",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated",
+        "capsule"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 5,
+        "page_no": 3,
+        "paragraph_id": "sem_p3_5",
+        "section": "表4 奥美拉唑·相互作用·吸收减少",
+        "quote_text": "$\\textcircled{1}$达沙替尼、厄洛替尼、吉非替尼、阿扎那韦、酮康唑、伊曲康唑、泊沙康唑",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::5",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"不推荐\";per-drug paragraph(非abstract);替换 abstract-only 引用。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "阿扎那韦",
+      "target_class": "antiretroviral",
+      "aliases": [
+        "atazanavir",
+        "阿扎那韦"
+      ],
+      "interaction_type": "avoid_combination",
+      "severity_hint": "high",
+      "mechanism": "奥美拉唑抑制胃酸,显著降低阿扎那韦溶出/吸收,可能导致HIV治疗失败。",
+      "management": "不推荐联用(注射剂);口服奥美拉唑表5将其升级为\"禁忌\"。",
+      "monitoring": "HIV病毒载量。",
+      "route_scope": [
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 5,
+        "page_no": 3,
+        "paragraph_id": "sem_p3_5",
+        "section": "表4 奥美拉唑（注射剂）·相互作用·吸收减少",
+        "quote_text": "$\\textcircled{1}$达沙替尼、厄洛替尼、吉非替尼、阿扎那韦、酮康唑、伊曲康唑、泊沙康唑",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::5",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"不推荐\"(注射剂);口服奥美拉唑表5将阿扎那韦升级为\"禁忌\"。剂型差异显著。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "甲氨蝶呤",
+      "target_class": "antimetabolite",
+      "aliases": [
+        "methotrexate",
+        "MTX",
+        "甲氨蝶呤"
+      ],
+      "interaction_type": "avoid_combination",
+      "severity_hint": "high",
+      "mechanism": "奥美拉唑降低甲氨蝶呤清除率,致MTX血药浓度升高伴毒性。",
+      "management": "大剂量甲氨蝶呤(>500mg/m2)患者应暂停奥美拉唑,或改用H2受体阻滞剂。",
+      "monitoring": "甲氨蝶呤血药浓度;血常规/肝肾功能。",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated",
+        "capsule"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 5,
+        "page_no": 3,
+        "paragraph_id": "sem_p3_5",
+        "section": "表4 奥美拉唑·相互作用·奥美拉唑对其他药物的影响",
+        "quote_text": "(3)奥美拉唑与甲氨蝶呤联用会降低甲氨蝶呤的清除率,导致甲氨蝶呤血浆水平升高并伴有毒性反应。使用大剂量甲氨蝶呤(&gt;500mg/m2)的患者应暂停使用奥美拉唑,或使用H2受体阻滞剂替代治疗",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::5",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"不推荐\";阈值(>500mg/m2)与替代方案明确。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "苯妥英",
+      "target_class": "antiepileptic",
+      "aliases": [
+        "phenytoin",
+        "苯妥英",
+        "苯妥英钠"
+      ],
+      "interaction_type": "monitoring_required",
+      "severity_hint": "medium",
+      "mechanism": "奥美拉唑抑制CYP2C19,减少苯妥英代谢,血药浓度可能升高伴毒性。",
+      "management": "联用需监测苯妥英血药浓度,必要时减量。",
+      "monitoring": "苯妥英血药浓度。",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated",
+        "capsule"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 5,
+        "page_no": 3,
+        "paragraph_id": "sem_p3_5",
+        "section": "表4 奥美拉唑·相互作用·CYP2C19抑制",
+        "quote_text": "$\\textcircled{1}$苯妥英(监测血药浓度),西洛他唑(剂量降为50mg,每天2次),华法林[监测国际标准化比值(international normalized ratio,INR)和凝血酶原时间],西酞普兰(最大日剂量为20mg),艾司西酞普兰(减量50%)",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::5",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"慎用\";per-drug paragraph(非abstract);替代之前 abstract-only entry。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "华法林",
+      "target_class": "anticoagulant",
+      "aliases": [
+        "warfarin",
+        "华法林"
+      ],
+      "interaction_type": "monitoring_required",
+      "severity_hint": "high",
+      "mechanism": "奥美拉唑抑制CYP2C19,减少华法林代谢,INR可能延长。",
+      "management": "联用监测INR和凝血酶原时间;根据INR调整华法林剂量。",
+      "monitoring": "INR;凝血酶原时间。",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated",
+        "capsule"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 5,
+        "page_no": 3,
+        "paragraph_id": "sem_p3_5",
+        "section": "表4 奥美拉唑·相互作用·CYP2C19抑制",
+        "quote_text": "$\\textcircled{1}$苯妥英(监测血药浓度),西洛他唑(剂量降为50mg,每天2次),华法林[监测国际标准化比值(international normalized ratio,INR)和凝血酶原时间],西酞普兰(最大日剂量为20mg),艾司西酞普兰(减量50%)",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::5",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"慎用\";per-drug paragraph(非abstract)。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "西酞普兰",
+      "target_class": "ssri",
+      "aliases": [
+        "citalopram",
+        "西酞普兰"
+      ],
+      "interaction_type": "dose_adjustment",
+      "severity_hint": "medium",
+      "mechanism": "奥美拉唑抑制CYP2C19,升高西酞普兰血药浓度,有QT延长/尖端扭转风险。",
+      "management": "合用时西酞普兰最大日剂量限为20mg。",
+      "monitoring": "心电图QTc;心律失常征象。",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated",
+        "capsule"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 5,
+        "page_no": 3,
+        "paragraph_id": "sem_p3_5",
+        "section": "表4 奥美拉唑·相互作用·CYP2C19抑制",
+        "quote_text": "$\\textcircled{1}$苯妥英(监测血药浓度),西洛他唑(剂量降为50mg,每天2次),华法林[监测国际标准化比值(international normalized ratio,INR)和凝血酶原时间],西酞普兰(最大日剂量为20mg),艾司西酞普兰(减量50%)",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::5",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"慎用\";剂量上限明确(20mg/d);per-drug paragraph替代 abstract。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "艾司西酞普兰",
+      "target_class": "ssri",
+      "aliases": [
+        "escitalopram",
+        "艾司西酞普兰"
+      ],
+      "interaction_type": "dose_adjustment",
+      "severity_hint": "medium",
+      "mechanism": "奥美拉唑抑制CYP2C19,升高艾司西酞普兰血药浓度。",
+      "management": "合用时艾司西酞普兰剂量减半(50%)。",
+      "monitoring": "心电图QTc;不良反应。",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated",
+        "capsule"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 5,
+        "page_no": 3,
+        "paragraph_id": "sem_p3_5",
+        "section": "表4 奥美拉唑·相互作用·CYP2C19抑制",
+        "quote_text": "$\\textcircled{1}$苯妥英(监测血药浓度),西洛他唑(剂量降为50mg,每天2次),华法林[监测国际标准化比值(international normalized ratio,INR)和凝血酶原时间],西酞普兰(最大日剂量为20mg),艾司西酞普兰(减量50%)",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::5",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"慎用\";剂量减半;per-drug paragraph。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "氯吡格雷",
+      "target_class": "antiplatelet",
+      "aliases": [
+        "clopidogrel",
+        "氯吡格雷"
+      ],
+      "interaction_type": "avoid_combination",
+      "severity_hint": "high",
+      "mechanism": "奥美拉唑通过抑制CYP2C19影响氯吡格雷活化,可能降低其抗血小板效果。",
+      "management": "避免联用;若使用奥美拉唑,考虑改用其他抗血小板药。",
+      "monitoring": "心血管事件;血小板聚集功能(如可行)。",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated",
+        "capsule"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 5,
+        "page_no": 3,
+        "paragraph_id": "sem_p3_5",
+        "section": "表4 奥美拉唑·相互作用·CYP2C19抑制",
+        "quote_text": "$\\textcircled{2}$氯吡格雷(避免联用;当使用奥美拉唑时,应考虑使用其他药物进行抗血小板治疗)",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::5",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"不推荐\";明确\"避免联用\"+替代方案。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "他克莫司",
+      "target_class": "calcineurin_inhibitor",
+      "aliases": [
+        "tacrolimus",
+        "FK506",
+        "他克莫司"
+      ],
+      "interaction_type": "monitoring_required",
+      "severity_hint": "medium",
+      "mechanism": "奥美拉唑通过CYP3A4代谢,竞争性抑制他克莫司代谢,血药浓度可能升高。",
+      "management": "联用监测他克莫司血药浓度,必要时减量。",
+      "monitoring": "他克莫司C0谷浓度;肾功能。",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated",
+        "capsule"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 5,
+        "page_no": 3,
+        "paragraph_id": "sem_p3_5",
+        "section": "表4 奥美拉唑·相互作用·CYP3A4竞争抑制",
+        "quote_text": "(5)奥美拉唑通过CYP3A4酶代谢,竞争性抑制其他药物代谢:他克莫司、伏立康唑(监测血药浓度)",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::5",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"慎用\";per-drug paragraph;监测项明确。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "伏立康唑",
+      "target_class": "antifungal_triazole",
+      "aliases": [
+        "voriconazole",
+        "伏立康唑"
+      ],
+      "interaction_type": "monitoring_required",
+      "severity_hint": "medium",
+      "mechanism": "双向相互作用:伏立康唑作为 CYP2C19/CYP3A4 强抑制剂可升高奥美拉唑暴露;奥美拉唑亦可升高伏立康唑浓度。",
+      "management": "卓-艾综合征、重度肝功能不全或长期治疗时调整奥美拉唑剂量;监测伏立康唑血药浓度。",
+      "monitoring": "伏立康唑血药浓度;肝功能。",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated",
+        "capsule"
+      ],
+      "population_scope": [
+        "adult",
+        "hepatic_impairment"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 5,
+        "page_no": 3,
+        "paragraph_id": "sem_p3_5",
+        "section": "表4 奥美拉唑·相互作用·其他药物对奥美拉唑的影响",
+        "quote_text": "(1)CYP3A4/CYP2C19酶抑制剂,影响奥美拉唑代谢:克拉霉素、伏立康唑(卓-艾综合征、重度肝功能不全或长期治疗时可能需要调整奥美拉唑剂量)",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::5",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"慎用\";双向作用,需联合监测。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "克拉霉素",
+      "target_class": "macrolide",
+      "aliases": [
+        "clarithromycin",
+        "克拉霉素"
+      ],
+      "interaction_type": "monitoring_required",
+      "severity_hint": "low",
+      "mechanism": "克拉霉素作为CYP3A4/CYP2C19抑制剂,影响奥美拉唑代谢,可能升高奥美拉唑暴露。",
+      "management": "卓-艾综合征、重度肝功能不全或长期治疗时可能需调整奥美拉唑剂量;在Hp根除三联疗法中可常规联用。",
+      "monitoring": "奥美拉唑不良反应。",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated",
+        "capsule"
+      ],
+      "population_scope": [
+        "adult",
+        "hepatic_impairment"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 5,
+        "page_no": 3,
+        "paragraph_id": "sem_p3_5",
+        "section": "表4 奥美拉唑·相互作用·其他药物对奥美拉唑的影响",
+        "quote_text": "(1)CYP3A4/CYP2C19酶抑制剂,影响奥美拉唑代谢:克拉霉素、伏立康唑(卓-艾综合征、重度肝功能不全或长期治疗时可能需要调整奥美拉唑剂量)",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::5",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"慎用\";Hp根除疗法中常规组合,只需在长期/肝功能不全时调整。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "利福平",
+      "target_class": "antitubercular",
+      "aliases": [
+        "rifampin",
+        "rifampicin",
+        "利福平"
+      ],
+      "interaction_type": "avoid_combination",
+      "severity_hint": "high",
+      "mechanism": "利福平为CYP3A4/CYP2C19强诱导剂,显著加速奥美拉唑代谢,致疗效下降。",
+      "management": "避免联用;若需抗结核通常需更换抑酸方案。",
+      "monitoring": "症状反复;胃酸抑制效果。",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated",
+        "capsule"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 5,
+        "page_no": 3,
+        "paragraph_id": "sem_p3_5",
+        "section": "表4 奥美拉唑·相互作用·其他药物对奥美拉唑的影响",
+        "quote_text": "(2)CYP3A4/CYP2C19酶诱导药,影响奥美拉唑代谢:利福平(避免联用)",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::5",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"不推荐\";\"避免联用\"。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "沙奎那韦",
+      "target_class": "antiretroviral",
+      "aliases": [
+        "saquinavir",
+        "沙奎那韦"
+      ],
+      "interaction_type": "dose_adjustment",
+      "severity_hint": "medium",
+      "mechanism": "机制不明,但奥美拉唑可升高沙奎那韦血浆浓度。",
+      "management": "联用时沙奎那韦应减量。",
+      "monitoring": "沙奎那韦相关不良反应。",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated",
+        "capsule"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 5,
+        "page_no": 3,
+        "paragraph_id": "sem_p3_5",
+        "section": "表4 奥美拉唑·相互作用·机制不明",
+        "quote_text": "(6)作用机制不明:沙奎那韦(减量)",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::5",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"不推荐\";剂量动作明确;机制未阐明。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "吗替麦考酚酯",
+      "target_class": "immunosuppressant",
+      "aliases": [
+        "mycophenolate mofetil",
+        "MMF",
+        "吗替麦考酚酯"
+      ],
+      "interaction_type": "use_with_caution",
+      "severity_hint": "medium",
+      "mechanism": "奥美拉唑升高胃pH影响MMF的非肠溶剂型(普通胶囊)溶出/吸收。",
+      "management": "慎用;可改用肠溶剂型MMF。",
+      "monitoring": "免疫抑制疗效;血药浓度(若可行)。",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated",
+        "capsule"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 5,
+        "page_no": 3,
+        "paragraph_id": "sem_p3_5",
+        "section": "表4 奥美拉唑·相互作用·吸收减少",
+        "quote_text": "$\\textcircled{2}$吗替麦考酚酯(慎用,或使用肠溶剂型的吗替麦考酚酯)",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::5",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"慎用\";替代方案(肠溶剂型);per-drug paragraph。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "西洛他唑",
+      "target_class": "antiplatelet",
+      "aliases": [
+        "cilostazol",
+        "西洛他唑"
+      ],
+      "interaction_type": "dose_adjustment",
+      "severity_hint": "medium",
+      "mechanism": "奥美拉唑抑制CYP2C19,升高西洛他唑及其活性代谢物血药浓度。",
+      "management": "合用时西洛他唑剂量降为50mg,每天2次。",
+      "monitoring": "出血迹象;头痛/心悸。",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated",
+        "capsule"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 5,
+        "page_no": 3,
+        "paragraph_id": "sem_p3_5",
+        "section": "表4 奥美拉唑·相互作用·CYP2C19抑制",
+        "quote_text": "$\\textcircled{1}$苯妥英(监测血药浓度),西洛他唑(剂量降为50mg,每天2次),华法林[监测国际标准化比值(international normalized ratio,INR)和凝血酶原时间],西酞普兰(最大日剂量为20mg),艾司西酞普兰(减量50%)",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::5",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"慎用\";剂量明确(50mg bid);per-drug paragraph。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "阿扎那韦",
+      "target_class": "antiretroviral",
+      "aliases": [
+        "atazanavir",
+        "阿扎那韦"
+      ],
+      "interaction_type": "contraindicated",
+      "severity_hint": "critical",
+      "mechanism": "口服奥美拉唑升高胃pH大幅降低阿扎那韦溶出/吸收,致HIV治疗失败。",
+      "management": "口服奥美拉唑禁与阿扎那韦联用。",
+      "monitoring": "审方强制拦截(口服剂型)。",
+      "route_scope": [
+        "oral"
+      ],
+      "formulation_scope": [
+        "enteric_coated",
+        "capsule"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 6,
+        "page_no": 3,
+        "paragraph_id": "sem_p3_6",
+        "section": "表5 奥美拉唑（口服制剂）·禁忌",
+        "quote_text": "(1)已知对奥美拉唑、其他苯并咪唑类化合物或本品中任一成分过敏者；(2)禁与奈非那韦、阿扎那韦、利匹韦林联用",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::6",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "注意:口服剂型(表5)将阿扎那韦提升为\"禁忌\";注射剂型(表4)仅\"不推荐\"。"
+    },
+    {
+      "candidate_kind": "admin_constraint",
+      "candidate_status": "executable",
+      "anchor_drug": null,
+      "anchor_class": "PPI",
+      "target_drug": null,
+      "target_class": null,
+      "aliases": [
+        "PPI 口服分剂量",
+        "儿童拆药"
+      ],
+      "interaction_type": "route_specific",
+      "severity_hint": "medium",
+      "mechanism": "低年龄段儿童无法整粒吞服胶囊/肠溶片;微囊系统PPI去壳后可分取微囊颗粒。",
+      "management": "采用微囊或多单元微囊系统制剂的肠溶颗粒/片/胶囊,去壳后分取微囊颗粒伴水或果汁吞服;不得粉碎、咀嚼或溶解后服用。",
+      "monitoring": "吞咽情况;肠溶包衣完整性。",
+      "route_scope": [
+        "oral"
+      ],
+      "formulation_scope": [
+        "enteric_coated",
+        "capsule",
+        "granules",
+        "oral_disintegrating"
+      ],
+      "population_scope": [
+        "pediatric"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 6,
+        "page_no": 3,
+        "paragraph_id": "sem_p3_6",
+        "section": "表5 奥美拉唑（口服制剂）·口服分剂量(儿童)",
+        "quote_text": "对于无法整粒(胶囊或肠溶片剂)吞服的低年龄段儿童，可选择采用微囊或多单元微囊系统制剂工艺所制的PPIs肠溶颗粒、肠溶片或肠溶胶囊，去壳后准确分取所需剂量的内容物伴水或果汁吞服，分取的微囊颗粒不得粉碎、咀嚼或溶解后服用",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::6",
+        "source_type": "guideline_admin_constraint_distillation"
+      },
+      "extraction_notes": "警示级别\"不推荐\";儿童分剂量场景;操作约束明确。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": null,
+      "target_class": "antiplatelet",
+      "aliases": [
+        "DAPT",
+        "双联抗血小板"
+      ],
+      "interaction_type": "monitoring_required",
+      "severity_hint": "high",
+      "mechanism": "双联抗血小板治疗(DAPT)患者上消化道出血高风险,联合奥美拉唑预防。",
+      "management": "使用DAPT存在GI出血高风险者,联合奥美拉唑20mg口服每天1次,3~6个月;6个月后改为H2受体阻滞剂或间断服用。",
+      "monitoring": "GI出血迹象;切换计划。",
+      "route_scope": [
+        "oral"
+      ],
+      "formulation_scope": [
+        "enteric_coated",
+        "capsule"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 6,
+        "page_no": 3,
+        "paragraph_id": "sem_p3_6",
+        "section": "表5 奥美拉唑（口服制剂）·用法用量·NSAIDs相关性溃疡预防",
+        "quote_text": "使用双联抗血小板治疗存在上消化道出血高风险的患者，联合使用奥美拉唑3~6个月，6个月后改为H2受体阻滞剂或间断服用",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::6",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"不推荐\"(超出审方规则即升级);DAPT+PPI 防护;3~6个月切换 H2RA。"
+    },
+    {
+      "candidate_kind": "admin_constraint",
+      "candidate_status": "executable",
+      "anchor_drug": "艾司奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": null,
+      "target_class": null,
+      "aliases": [
+        "艾司奥美拉唑",
+        "esomeprazole",
+        "耐信"
+      ],
+      "interaction_type": "route_specific",
+      "severity_hint": "high",
+      "mechanism": "注射用艾司奥美拉唑钠仅允许0.9%氯化钠为溶媒。",
+      "management": "只能用0.9%氯化钠注射液;给药途径限静脉注射或静脉滴注。",
+      "monitoring": "审方强制拦截非NS溶媒。",
+      "route_scope": [
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 7,
+        "page_no": 4,
+        "paragraph_id": "sem_p4_7",
+        "section": "表6 艾司奥美拉唑（注射剂）·给药途径/溶媒",
+        "quote_text": "给药途径</td><td>静脉注射或静脉滴注</td><td>禁用</td></tr><tr><td>溶媒</td><td>0.9%氯化钠注射液</td><td>禁用</td></tr>",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::7",
+        "source_type": "guideline_admin_constraint_distillation"
+      },
+      "extraction_notes": "警示级别\"禁用\",仅限NS。注意与奥美拉唑(NS或5%GS)对比。"
+    },
+    {
+      "candidate_kind": "admin_constraint",
+      "candidate_status": "executable",
+      "anchor_drug": "艾司奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": null,
+      "target_class": null,
+      "aliases": [
+        "艾司奥美拉唑",
+        "esomeprazole"
+      ],
+      "interaction_type": "reconstitution_time_limit",
+      "severity_hint": "medium",
+      "mechanism": "艾司奥美拉唑配制后稳定性受温度限制。",
+      "management": "配制后30°C以下保存,12h内使用。",
+      "monitoring": "过期溶液弃用。",
+      "route_scope": [
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 7,
+        "page_no": 4,
+        "paragraph_id": "sem_p4_7",
+        "section": "表6 艾司奥美拉唑（注射剂）·配制后存放时间",
+        "quote_text": "30℃以下保存，12h内使用",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::7",
+        "source_type": "guideline_admin_constraint_distillation"
+      },
+      "extraction_notes": "警示级别\"不推荐\";12h稳定性+30°C限温;明确。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "艾司奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "奈非那韦",
+      "target_class": "antiretroviral",
+      "aliases": [
+        "nelfinavir",
+        "奈非那韦"
+      ],
+      "interaction_type": "contraindicated",
+      "severity_hint": "critical",
+      "mechanism": "艾司奥美拉唑显著降低奈非那韦血药浓度,致HIV治疗失败。",
+      "management": "禁止合用。",
+      "monitoring": "审方强制拦截。",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 7,
+        "page_no": 4,
+        "paragraph_id": "sem_p4_7",
+        "section": "表6 艾司奥美拉唑（注射剂）·禁忌",
+        "quote_text": "(1)已知对艾司奥美拉唑、其他苯并咪唑类化合物或本品中任何其他成分过敏者禁用；(2)禁与奈非那韦联用，不推荐与阿扎那韦、沙奎那韦联用",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::7",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "\"禁忌\";警示级别\"禁用\"。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "艾司奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "阿扎那韦",
+      "target_class": "antiretroviral",
+      "aliases": [
+        "atazanavir",
+        "阿扎那韦"
+      ],
+      "interaction_type": "avoid_combination",
+      "severity_hint": "high",
+      "mechanism": "艾司奥美拉唑升高胃pH大幅降低阿扎那韦血药浓度。",
+      "management": "不推荐联用。",
+      "monitoring": "若必须联用需密切监测HIV病毒载量。",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 7,
+        "page_no": 4,
+        "paragraph_id": "sem_p4_7",
+        "section": "表6 艾司奥美拉唑（注射剂）·禁忌",
+        "quote_text": "(1)已知对艾司奥美拉唑、其他苯并咪唑类化合物或本品中任何其他成分过敏者禁用；(2)禁与奈非那韦联用，不推荐与阿扎那韦、沙奎那韦联用",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::7",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "\"禁忌\"段中将阿扎那韦标\"不推荐\"(与奥美拉唑口服剂\"禁忌\"不同)。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "艾司奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "沙奎那韦",
+      "target_class": "antiretroviral",
+      "aliases": [
+        "saquinavir",
+        "沙奎那韦"
+      ],
+      "interaction_type": "avoid_combination",
+      "severity_hint": "medium",
+      "mechanism": "艾司奥美拉唑可能影响沙奎那韦血药浓度。",
+      "management": "不推荐联用。",
+      "monitoring": "HIV病毒载量;不良反应。",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 7,
+        "page_no": 4,
+        "paragraph_id": "sem_p4_7",
+        "section": "表6 艾司奥美拉唑（注射剂）·禁忌",
+        "quote_text": "(1)已知对艾司奥美拉唑、其他苯并咪唑类化合物或本品中任何其他成分过敏者禁用；(2)禁与奈非那韦联用，不推荐与阿扎那韦、沙奎那韦联用",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::7",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "\"不推荐\";per-drug paragraph。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "艾司奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "地高辛",
+      "target_class": "cardiac_glycoside",
+      "aliases": [
+        "digoxin",
+        "地高辛"
+      ],
+      "interaction_type": "monitoring_required",
+      "severity_hint": "medium",
+      "mechanism": "艾司奥美拉唑抑制胃酸,使地高辛吸收增加。",
+      "management": "联用时注意监测地高辛血药浓度。",
+      "monitoring": "地高辛血药浓度;心率/心电图。",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated"
+      ],
+      "population_scope": [
+        "adult",
+        "elderly"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 7,
+        "page_no": 4,
+        "paragraph_id": "sem_p4_7",
+        "section": "表6 艾司奥美拉唑（注射剂）·相互作用",
+        "quote_text": "(1)艾司奥美拉唑抑制胃酸分泌，联用使药物吸收增加：地高辛(注意监测地高辛血药浓度)",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::7",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"慎用\";per-drug paragraph。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "艾司奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "酮康唑",
+      "target_class": "antifungal_triazole",
+      "aliases": [
+        "ketoconazole",
+        "酮康唑"
+      ],
+      "interaction_type": "avoid_combination",
+      "severity_hint": "high",
+      "mechanism": "升高胃pH降低酮康唑溶出/吸收。",
+      "management": "不推荐联用;考虑改用其他抗真菌药。",
+      "monitoring": "抗真菌疗效。",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 7,
+        "page_no": 4,
+        "paragraph_id": "sem_p4_7",
+        "section": "表6 艾司奥美拉唑·相互作用·吸收减少",
+        "quote_text": "(2)艾司奥美拉唑抑制胃酸分泌，联用使药物吸收减少：$\\textcircled{1}$厄洛替尼、达沙替尼、吉非替尼、阿扎那韦、酮康唑、伊曲康唑、泊沙康唑、多西环素",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::7",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"不推荐\";per-drug paragraph。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "艾司奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "伊曲康唑",
+      "target_class": "antifungal_triazole",
+      "aliases": [
+        "itraconazole",
+        "伊曲康唑"
+      ],
+      "interaction_type": "avoid_combination",
+      "severity_hint": "high",
+      "mechanism": "升高胃pH降低伊曲康唑溶出/吸收。",
+      "management": "不推荐联用;考虑静脉伊曲康唑或其他抗真菌药。",
+      "monitoring": "抗真菌疗效;血药浓度。",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 7,
+        "page_no": 4,
+        "paragraph_id": "sem_p4_7",
+        "section": "表6 艾司奥美拉唑·相互作用·吸收减少",
+        "quote_text": "(2)艾司奥美拉唑抑制胃酸分泌，联用使药物吸收减少：$\\textcircled{1}$厄洛替尼、达沙替尼、吉非替尼、阿扎那韦、酮康唑、伊曲康唑、泊沙康唑、多西环素",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::7",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"不推荐\";per-drug paragraph,替换 abstract-only。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "艾司奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "甲氨蝶呤",
+      "target_class": "antimetabolite",
+      "aliases": [
+        "methotrexate",
+        "MTX"
+      ],
+      "interaction_type": "avoid_combination",
+      "severity_hint": "high",
+      "mechanism": "艾司奥美拉唑抑制肾小管上皮细胞有机离子转运体、乳腺癌耐药蛋白等转运体活性,阻碍MTX外排,与大剂量MTX联用时清除延缓,毒性增加。",
+      "management": "使用甲氨蝶呤的患者应暂停艾司奥美拉唑,或改用H2受体阻滞剂。",
+      "monitoring": "MTX血药浓度;血常规;肝肾功能。",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 8,
+        "page_no": 4,
+        "paragraph_id": "sem_p4_8",
+        "section": "表6 艾司奥美拉唑·相互作用·艾司奥美拉唑与甲氨蝶呤",
+        "quote_text": "艾司奥美拉唑与甲氨蝶呤联用：艾司奥美拉唑可抑制肾小管上皮细胞有机离子转运体、乳腺癌耐药蛋白等转运体的活性，阻碍甲氨蝶呤外排，与大剂量甲氨蝶呤联用时，后者的清除延缓，毒性增加。使用甲氨蝶呤的患者应暂停使用艾司奥美拉唑，或使用H2受体阻滞剂替代治疗",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::8",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"不推荐\";机制更详细(转运体抑制);独立段落。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "艾司奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "苯妥英",
+      "target_class": "antiepileptic",
+      "aliases": [
+        "phenytoin",
+        "苯妥英"
+      ],
+      "interaction_type": "monitoring_required",
+      "severity_hint": "medium",
+      "mechanism": "艾司奥美拉唑抑制CYP2C19,影响苯妥英代谢。",
+      "management": "联用时监测苯妥英血药浓度。",
+      "monitoring": "苯妥英血药浓度。",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 8,
+        "page_no": 4,
+        "paragraph_id": "sem_p4_8",
+        "section": "表6 艾司奥美拉唑·相互作用·CYP2C19抑制",
+        "quote_text": "(4)艾司奥美拉唑抑制CYP2C19酶，影响其他药物代谢：$\\textcircled{1}$苯妥英(监测血药浓度)，西酞普兰(最大日剂量为20mg)，艾司西酞普兰(减量50%)，华法林(注意监测INR和凝血酶原时间)",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::8",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"慎用\";per-drug paragraph;替换 abstract-only。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "艾司奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "华法林",
+      "target_class": "anticoagulant",
+      "aliases": [
+        "warfarin",
+        "华法林"
+      ],
+      "interaction_type": "monitoring_required",
+      "severity_hint": "high",
+      "mechanism": "艾司奥美拉唑抑制CYP2C19,延缓华法林代谢。",
+      "management": "联用时监测INR和凝血酶原时间;根据INR调整华法林剂量。",
+      "monitoring": "INR;凝血酶原时间。",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 8,
+        "page_no": 4,
+        "paragraph_id": "sem_p4_8",
+        "section": "表6 艾司奥美拉唑·相互作用·CYP2C19抑制",
+        "quote_text": "(4)艾司奥美拉唑抑制CYP2C19酶，影响其他药物代谢：$\\textcircled{1}$苯妥英(监测血药浓度)，西酞普兰(最大日剂量为20mg)，艾司西酞普兰(减量50%)，华法林(注意监测INR和凝血酶原时间)",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::8",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"慎用\";per-drug paragraph。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "艾司奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "西酞普兰",
+      "target_class": "ssri",
+      "aliases": [
+        "citalopram",
+        "西酞普兰"
+      ],
+      "interaction_type": "dose_adjustment",
+      "severity_hint": "medium",
+      "mechanism": "艾司奥美拉唑抑制CYP2C19,升高西酞普兰血药浓度,有QT延长/尖端扭转风险。",
+      "management": "合用时西酞普兰最大日剂量限为20mg。",
+      "monitoring": "心电图QTc。",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 8,
+        "page_no": 4,
+        "paragraph_id": "sem_p4_8",
+        "section": "表6 艾司奥美拉唑·相互作用·CYP2C19抑制",
+        "quote_text": "(4)艾司奥美拉唑抑制CYP2C19酶，影响其他药物代谢：$\\textcircled{1}$苯妥英(监测血药浓度)，西酞普兰(最大日剂量为20mg)，艾司西酞普兰(减量50%)，华法林(注意监测INR和凝血酶原时间)",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::8",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"慎用\";剂量上限明确;per-drug paragraph。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "艾司奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "艾司西酞普兰",
+      "target_class": "ssri",
+      "aliases": [
+        "escitalopram",
+        "艾司西酞普兰"
+      ],
+      "interaction_type": "dose_adjustment",
+      "severity_hint": "medium",
+      "mechanism": "艾司奥美拉唑抑制CYP2C19,升高艾司西酞普兰血药浓度。",
+      "management": "合用时艾司西酞普兰减量50%。",
+      "monitoring": "心电图QTc。",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 8,
+        "page_no": 4,
+        "paragraph_id": "sem_p4_8",
+        "section": "表6 艾司奥美拉唑·相互作用·CYP2C19抑制",
+        "quote_text": "(4)艾司奥美拉唑抑制CYP2C19酶，影响其他药物代谢：$\\textcircled{1}$苯妥英(监测血药浓度)，西酞普兰(最大日剂量为20mg)，艾司西酞普兰(减量50%)，华法林(注意监测INR和凝血酶原时间)",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::8",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"慎用\";剂量调整明确;per-drug paragraph。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "艾司奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "他克莫司",
+      "target_class": "calcineurin_inhibitor",
+      "aliases": [
+        "tacrolimus",
+        "FK506"
+      ],
+      "interaction_type": "monitoring_required",
+      "severity_hint": "medium",
+      "mechanism": "艾司奥美拉唑通过CYP3A4代谢,竞争性抑制他克莫司代谢。",
+      "management": "联用时注意监测他克莫司血药浓度。",
+      "monitoring": "他克莫司C0谷浓度;肾功能。",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 8,
+        "page_no": 4,
+        "paragraph_id": "sem_p4_8",
+        "section": "表6 艾司奥美拉唑·相互作用·CYP3A4竞争抑制",
+        "quote_text": "(5)艾司奥美拉唑通过CYP3A4酶代谢，竞争性抑制他克莫司代谢(注意监测他克莫司血药浓度)",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::8",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"慎用\";per-drug paragraph。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "艾司奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "伏立康唑",
+      "target_class": "antifungal_triazole",
+      "aliases": [
+        "voriconazole"
+      ],
+      "interaction_type": "monitoring_required",
+      "severity_hint": "medium",
+      "mechanism": "伏立康唑作为CYP3A4/CYP2C19抑制剂影响艾司奥美拉唑代谢。",
+      "management": "卓-艾综合征、重度肝功能不全或长期治疗时可能需要调整艾司奥美拉唑剂量。",
+      "monitoring": "伏立康唑血药浓度;不良反应。",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated"
+      ],
+      "population_scope": [
+        "adult",
+        "hepatic_impairment"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 8,
+        "page_no": 4,
+        "paragraph_id": "sem_p4_8",
+        "section": "表6 艾司奥美拉唑·其他药物对艾司奥美拉唑的影响",
+        "quote_text": "(1)CYP3A4/CYP2C19酶抑制剂，影响艾司奥美拉唑的代谢：克拉霉素/伏立康唑(卓-艾综合征、重度肝功能不全或长期治疗时可能需调整艾司奥美拉唑剂量)",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::8",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"慎用\";per-drug paragraph。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "艾司奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "克拉霉素",
+      "target_class": "macrolide",
+      "aliases": [
+        "clarithromycin"
+      ],
+      "interaction_type": "monitoring_required",
+      "severity_hint": "low",
+      "mechanism": "克拉霉素抑制CYP3A4/CYP2C19,影响艾司奥美拉唑代谢。",
+      "management": "卓-艾综合征、重度肝功能不全或长期治疗时可能需调整艾司奥美拉唑剂量;Hp根除三联疗法中可常规联用。",
+      "monitoring": "艾司奥美拉唑不良反应。",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated"
+      ],
+      "population_scope": [
+        "adult",
+        "hepatic_impairment"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 8,
+        "page_no": 4,
+        "paragraph_id": "sem_p4_8",
+        "section": "表6 艾司奥美拉唑·其他药物对艾司奥美拉唑的影响",
+        "quote_text": "(1)CYP3A4/CYP2C19酶抑制剂，影响艾司奥美拉唑的代谢：克拉霉素/伏立康唑(卓-艾综合征、重度肝功能不全或长期治疗时可能需调整艾司奥美拉唑剂量)",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::8",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"慎用\";Hp根除疗法常规组合。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "艾司奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "利福平",
+      "target_class": "antitubercular",
+      "aliases": [
+        "rifampin",
+        "rifampicin"
+      ],
+      "interaction_type": "avoid_combination",
+      "severity_hint": "high",
+      "mechanism": "利福平为CYP3A4/CYP2C19强诱导剂,显著加速艾司奥美拉唑代谢。",
+      "management": "避免联用。",
+      "monitoring": "症状反复;抑酸效果。",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 8,
+        "page_no": 4,
+        "paragraph_id": "sem_p4_8",
+        "section": "表6 艾司奥美拉唑·其他药物对艾司奥美拉唑的影响",
+        "quote_text": "(2)CYP3A4/CYP2C19酶诱导药，影响艾司奥美拉唑的代谢：利福平(避免联用)",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::8",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"不推荐\";\"避免联用\"。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "艾司奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "吗替麦考酚酯",
+      "target_class": "immunosuppressant",
+      "aliases": [
+        "mycophenolate mofetil",
+        "MMF"
+      ],
+      "interaction_type": "use_with_caution",
+      "severity_hint": "medium",
+      "mechanism": "艾司奥美拉唑升高胃pH影响MMF非肠溶剂型吸收。",
+      "management": "慎用;可改用肠溶剂型MMF。",
+      "monitoring": "免疫抑制疗效。",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 7,
+        "page_no": 4,
+        "paragraph_id": "sem_p4_7",
+        "section": "表6 艾司奥美拉唑·相互作用·吸收减少",
+        "quote_text": "$\\textcircled{2}$吗替麦考酚酯(慎用，或使用肠溶剂型的吗替麦考酚酯)",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::7",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"慎用\";per-drug paragraph。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "艾司奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "厄洛替尼",
+      "target_class": null,
+      "aliases": [
+        "erlotinib",
+        "厄洛替尼"
+      ],
+      "interaction_type": "avoid_combination",
+      "severity_hint": "high",
+      "mechanism": "艾司奥美拉唑升高胃pH降低厄洛替尼溶出/吸收,致疗效降低。",
+      "management": "不推荐联用;考虑改用其他抗肿瘤治疗方案。",
+      "monitoring": "抗肿瘤疗效。",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 7,
+        "page_no": 4,
+        "paragraph_id": "sem_p4_7",
+        "section": "表6 艾司奥美拉唑·相互作用·吸收减少",
+        "quote_text": "(2)艾司奥美拉唑抑制胃酸分泌，联用使药物吸收减少：$\\textcircled{1}$厄洛替尼、达沙替尼、吉非替尼、阿扎那韦、酮康唑、伊曲康唑、泊沙康唑、多西环素",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::7",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"不推荐\";胃酸依赖性吸收。"
+    },
+    {
+      "candidate_kind": "admin_constraint",
+      "candidate_status": "executable",
+      "anchor_drug": "艾司奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": null,
+      "target_class": null,
+      "aliases": [
+        "艾司奥美拉唑",
+        "esomeprazole",
+        "耐信"
+      ],
+      "interaction_type": "route_specific",
+      "severity_hint": "medium",
+      "mechanism": "肠溶包衣保护活性成分不被胃酸破坏;不可咀嚼或压碎;非碳酸液体可短时间溶解肠溶片(微丸保留)。",
+      "management": "整片吞服;吞咽困难时溶于半杯非碳酸水,搅拌至崩解,立即或30min内服用,半杯水漂洗后饮用;微丸不应嚼碎/压破;胃管给药用非碳酸水。",
+      "monitoring": "吞咽情况;颗粒完整性。",
+      "route_scope": [
+        "oral"
+      ],
+      "formulation_scope": [
+        "enteric_coated"
+      ],
+      "population_scope": [
+        "adult",
+        "pediatric"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 9,
+        "page_no": 5,
+        "paragraph_id": "sem_p5_9",
+        "section": "表7 艾司奥美拉唑（口服制剂）·服用方法",
+        "quote_text": "(1)药片应和液体一起并整片吞服,而不应当咀嚼或压碎(2)对于存在吞咽困难的患者,可将片剂溶于半杯不含碳酸盐的水中(不应使用其他液体,因肠溶包衣可能被溶解),搅拌，直至片剂完全崩解,立即或在30min内服用,再加入半杯水漂洗后饮用。微丸绝不应被嚼碎或压破。对于不能吞咽的患者,可将片剂溶于不含碳酸盐的水中,并通过胃管给药",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::9",
+        "source_type": "guideline_admin_constraint_distillation"
+      },
+      "extraction_notes": "警示级别\"不推荐\";给药操作约束明确;特别强调非碳酸水。"
+    },
+    {
+      "candidate_kind": "admin_constraint",
+      "candidate_status": "executable",
+      "anchor_drug": "泮托拉唑",
+      "anchor_class": "PPI",
+      "target_drug": null,
+      "target_class": null,
+      "aliases": [
+        "泮托拉唑",
+        "pantoprazole",
+        "潘妥洛克"
+      ],
+      "interaction_type": "route_specific",
+      "severity_hint": "high",
+      "mechanism": "注射用泮托拉唑钠可用0.9%氯化钠或5%葡萄糖为溶媒。",
+      "management": "静脉注射:40mg溶于10mL 0.9%NS,注射时间>2min;静脉滴注:40mg溶于100~250mL 0.9%NS或5%GS,15~60min滴完。",
+      "monitoring": "严格按规定溶媒;滴注时间足够。",
+      "route_scope": [
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 10,
+        "page_no": 5,
+        "paragraph_id": "sem_p5_10",
+        "section": "表8 泮托拉唑（注射剂）·溶媒/溶媒配制及输注时间",
+        "quote_text": "给药途径</td><td>静脉注射或静脉滴注</td><td>禁用</td></tr><tr><td>溶媒</td><td>0.9%氯化钠注射液或5%葡萄糖注射液</td><td>禁用</td></tr><tr><td>溶媒配制及输注时间</td><td>静脉注射：40mg溶于10mL的0.9%氯化钠注射液中，注射时间&gt;2min静脉滴注：40mg溶于100~250mL的0.9%氯化钠注射液或5%葡萄糖注射液中，15~60min内滴完",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::10",
+        "source_type": "guideline_admin_constraint_distillation"
+      },
+      "extraction_notes": "警示级别\"禁用\"(给药途径/溶媒)+\"不推荐\"(配制/时间)。"
+    },
+    {
+      "candidate_kind": "admin_constraint",
+      "candidate_status": "executable",
+      "anchor_drug": "泮托拉唑",
+      "anchor_class": "PPI",
+      "target_drug": null,
+      "target_class": null,
+      "aliases": [
+        "泮托拉唑",
+        "pantoprazole"
+      ],
+      "interaction_type": "reconstitution_time_limit",
+      "severity_hint": "medium",
+      "mechanism": "配制后稳定性有限。",
+      "management": "配制后3h内使用。",
+      "monitoring": "过期溶液弃用。",
+      "route_scope": [
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 10,
+        "page_no": 5,
+        "paragraph_id": "sem_p5_10",
+        "section": "表8 泮托拉唑（注射剂）·配制后存放时间",
+        "quote_text": "<td>配制后存放时间</td><td>配制后3h内使用</td>",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::10",
+        "source_type": "guideline_admin_constraint_distillation"
+      },
+      "extraction_notes": "警示级别\"不推荐\";3h窗口明确。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "泮托拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "酮康唑",
+      "target_class": "antifungal_triazole",
+      "aliases": [
+        "ketoconazole"
+      ],
+      "interaction_type": "avoid_combination",
+      "severity_hint": "high",
+      "mechanism": "泮托拉唑升高胃pH降低酮康唑溶出/吸收。",
+      "management": "不推荐联用。",
+      "monitoring": "抗真菌疗效。",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 10,
+        "page_no": 5,
+        "paragraph_id": "sem_p5_10",
+        "section": "表8 泮托拉唑·相互作用·吸收减少",
+        "quote_text": "(1)泮托拉唑抑制胃酸分泌，联用使药物吸收减少：$\\textcircled{1}$吉非替尼、达沙替尼、厄洛替尼、酮康唑、伊曲康唑、泊沙康唑$\\textcircled{2}$吗替麦考酚酯(慎用，或使用肠溶剂型的吗替麦考酚酯)",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::10",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"不推荐\";per-drug paragraph。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "泮托拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "伊曲康唑",
+      "target_class": "antifungal_triazole",
+      "aliases": [
+        "itraconazole"
+      ],
+      "interaction_type": "avoid_combination",
+      "severity_hint": "high",
+      "mechanism": "泮托拉唑升高胃pH降低伊曲康唑溶出/吸收。",
+      "management": "不推荐联用;考虑静脉伊曲康唑或其他抗真菌药。",
+      "monitoring": "抗真菌疗效。",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 10,
+        "page_no": 5,
+        "paragraph_id": "sem_p5_10",
+        "section": "表8 泮托拉唑·相互作用·吸收减少",
+        "quote_text": "(1)泮托拉唑抑制胃酸分泌，联用使药物吸收减少：$\\textcircled{1}$吉非替尼、达沙替尼、厄洛替尼、酮康唑、伊曲康唑、泊沙康唑$\\textcircled{2}$吗替麦考酚酯(慎用，或使用肠溶剂型的吗替麦考酚酯)",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::10",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"不推荐\";per-drug paragraph;替换 abstract-only。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "泮托拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "吗替麦考酚酯",
+      "target_class": "immunosuppressant",
+      "aliases": [
+        "mycophenolate mofetil",
+        "MMF"
+      ],
+      "interaction_type": "use_with_caution",
+      "severity_hint": "medium",
+      "mechanism": "泮托拉唑升高胃pH影响非肠溶剂型MMF吸收。",
+      "management": "慎用;可改用肠溶剂型MMF。",
+      "monitoring": "免疫抑制疗效。",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 10,
+        "page_no": 5,
+        "paragraph_id": "sem_p5_10",
+        "section": "表8 泮托拉唑·相互作用·吸收减少",
+        "quote_text": "$\\textcircled{2}$吗替麦考酚酯(慎用，或使用肠溶剂型的吗替麦考酚酯)",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::10",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"慎用\";per-drug paragraph。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "泮托拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "华法林",
+      "target_class": "anticoagulant",
+      "aliases": [
+        "warfarin"
+      ],
+      "interaction_type": "monitoring_required",
+      "severity_hint": "high",
+      "mechanism": "泮托拉唑抑制CYP2C19,影响华法林代谢。",
+      "management": "联用时监测INR和凝血酶原时间。",
+      "monitoring": "INR;凝血酶原时间。",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 10,
+        "page_no": 5,
+        "paragraph_id": "sem_p5_10",
+        "section": "表8 泮托拉唑·相互作用·CYP2C19抑制",
+        "quote_text": "(2)泮托拉唑抑制CYP2C19酶，影响其他药物代谢：$\\textcircled{1}$华法林(监测INR和凝血酶原时间)",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::10",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"慎用\";per-drug paragraph;管理动作明确。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "泮托拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "氯吡格雷",
+      "target_class": "antiplatelet",
+      "aliases": [
+        "clopidogrel"
+      ],
+      "interaction_type": "monitoring_required",
+      "severity_hint": "low",
+      "mechanism": "泮托拉唑对CYP2C19抑制较弱,临床上未明显影响氯吡格雷活性。",
+      "management": "使用允许剂量的泮托拉唑时不必调整氯吡格雷剂量。",
+      "monitoring": "心血管事件(关注)。",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 10,
+        "page_no": 5,
+        "paragraph_id": "sem_p5_10",
+        "section": "表8 泮托拉唑·相互作用·CYP2C19抑制",
+        "quote_text": "(2)氯吡格雷(当使用允许剂量的泮托拉唑时，不必调整氯吡格雷的剂量)",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::10",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"关注\";与奥美拉唑(\"不推荐\")形成对比;泮托拉唑被允许联用。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "泮托拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "甲氨蝶呤",
+      "target_class": "antimetabolite",
+      "aliases": [
+        "methotrexate",
+        "MTX"
+      ],
+      "interaction_type": "avoid_combination",
+      "severity_hint": "high",
+      "mechanism": "泮托拉唑降低甲氨蝶呤清除率,MTX血药浓度升高伴毒性。",
+      "management": "大剂量甲氨蝶呤(>500mg/m²)患者暂停泮托拉唑,或改用H2受体阻滞剂。",
+      "monitoring": "MTX血药浓度;血常规。",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 10,
+        "page_no": 5,
+        "paragraph_id": "sem_p5_10",
+        "section": "表8 泮托拉唑·相互作用·与甲氨蝶呤",
+        "quote_text": "(3)泮托拉唑与甲氨蝶呤联用会降低甲氨蝶呤的清除率，导致甲氨蝶呤血浆水平升高并伴有毒性反应。使用大剂量甲氨蝶呤(＞500mg/m²)的患者应暂停使用泮托拉唑，或使用H2受体阻滞剂替代治疗",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::10",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"不推荐\";per-drug paragraph;阈值明确。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "泮托拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "他克莫司",
+      "target_class": "calcineurin_inhibitor",
+      "aliases": [
+        "tacrolimus"
+      ],
+      "interaction_type": "monitoring_required",
+      "severity_hint": "medium",
+      "mechanism": "泮托拉唑通过CYP3A4酶代谢,竞争性抑制他克莫司代谢。",
+      "management": "联用时注意监测他克莫司血药浓度。",
+      "monitoring": "他克莫司C0谷浓度;肾功能。",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 10,
+        "page_no": 5,
+        "paragraph_id": "sem_p5_10",
+        "section": "表8 泮托拉唑·相互作用·CYP3A4竞争抑制",
+        "quote_text": "(4)泮托拉唑通过CYP3A4酶代谢，竞争性抑制其他药物代谢：他克莫司、伏立康唑(监测血药浓度)",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::10",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"慎用\";per-drug paragraph。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "泮托拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "伏立康唑",
+      "target_class": "antifungal_triazole",
+      "aliases": [
+        "voriconazole"
+      ],
+      "interaction_type": "monitoring_required",
+      "severity_hint": "medium",
+      "mechanism": "泮托拉唑通过CYP3A4酶代谢,竞争性抑制伏立康唑代谢。",
+      "management": "联用时监测伏立康唑血药浓度。",
+      "monitoring": "伏立康唑血药浓度;肝功能。",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated"
+      ],
+      "population_scope": [
+        "adult",
+        "hepatic_impairment"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 10,
+        "page_no": 5,
+        "paragraph_id": "sem_p5_10",
+        "section": "表8 泮托拉唑·相互作用·CYP3A4竞争抑制",
+        "quote_text": "(4)泮托拉唑通过CYP3A4酶代谢，竞争性抑制其他药物代谢：他克莫司、伏立康唑(监测血药浓度)",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::10",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"慎用\";per-drug paragraph。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "泮托拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "奈非那韦",
+      "target_class": "antiretroviral",
+      "aliases": [
+        "nelfinavir"
+      ],
+      "interaction_type": "avoid_combination",
+      "severity_hint": "high",
+      "mechanism": "泮托拉唑降低奈非那韦血药浓度。",
+      "management": "不推荐联用。",
+      "monitoring": "HIV病毒载量。",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 10,
+        "page_no": 5,
+        "paragraph_id": "sem_p5_10",
+        "section": "表8 泮托拉唑·相互作用",
+        "quote_text": "(5)泮托拉唑与奈非那韦合用：不推荐联用",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::10",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"不推荐\";注意:泮托拉唑对奈非那韦未列\"禁忌\"(与奥美/艾司不同)。"
+    },
+    {
+      "candidate_kind": "admin_constraint",
+      "candidate_status": "executable",
+      "anchor_drug": "兰索拉唑",
+      "anchor_class": "PPI",
+      "target_drug": null,
+      "target_class": null,
+      "aliases": [
+        "兰索拉唑",
+        "lansoprazole",
+        "奥维加"
+      ],
+      "interaction_type": "route_specific",
+      "severity_hint": "high",
+      "mechanism": "注射用兰索拉唑易产生沉淀,需1.2μm过滤器;仅0.9%NS为溶媒。",
+      "management": "只能用0.9%氯化钠注射液;30mg用100mL 0.9%NS稀释,静脉滴注≥30min;配置1.2μm过滤器输液器;尽快使用,勿保存。",
+      "monitoring": "过滤器到位;输注速度;颗粒目视检查。",
+      "route_scope": [
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 12,
+        "page_no": 6,
+        "paragraph_id": "sem_p6_12",
+        "section": "表10 兰索拉唑（注射剂）·给药途径/溶媒/溶媒配制及输注时间/配制后存放时间",
+        "quote_text": "给药途径</td><td>静脉滴注(使用时应配有孔径为1.2μm的过滤器,以便去除输液过程中可能产生的沉淀物)</td><td>禁用</td></tr><tr><td>溶媒</td><td>0.9%氯化钠注射液</td><td>禁用</td></tr><tr><td>溶媒配制及输注时间</td><td>30mg用100mL的0.9%氯化钠注射液稀释,静脉滴注时间不少于30min</td><td>不推荐</td></tr><tr><td>配制后存放时间</td><td>尽快使用,勿保存</td>",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::12",
+        "source_type": "guideline_admin_constraint_distillation"
+      },
+      "extraction_notes": "唯一要求过滤器的PPI;无明确稳定时限,需现配现用。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "兰索拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "阿扎那韦",
+      "target_class": "antiretroviral",
+      "aliases": [
+        "atazanavir"
+      ],
+      "interaction_type": "contraindicated",
+      "severity_hint": "critical",
+      "mechanism": "兰索拉唑大幅降低阿扎那韦血药浓度,致HIV治疗失败。",
+      "management": "禁与阿扎那韦合用。",
+      "monitoring": "审方强制拦截。",
+      "route_scope": [
+        "oral",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "capsule"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 12,
+        "page_no": 6,
+        "paragraph_id": "sem_p6_12",
+        "section": "表10 兰索拉唑（注射剂）·禁忌",
+        "quote_text": "(1)对兰索拉唑及本品中任一成分过敏的患者禁用;(2)正在使用阿扎那韦、利匹韦林的患者禁用",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::12",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "\"禁忌\";警示级别\"禁用\";per-drug paragraph。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "兰索拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "利匹韦林",
+      "target_class": "antiretroviral",
+      "aliases": [
+        "rilpivirine"
+      ],
+      "interaction_type": "contraindicated",
+      "severity_hint": "critical",
+      "mechanism": "兰索拉唑大幅降低利匹韦林血药浓度。",
+      "management": "禁与利匹韦林合用。",
+      "monitoring": "审方强制拦截。",
+      "route_scope": [
+        "oral",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "capsule"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 12,
+        "page_no": 6,
+        "paragraph_id": "sem_p6_12",
+        "section": "表10 兰索拉唑（注射剂）·禁忌",
+        "quote_text": "(1)对兰索拉唑及本品中任一成分过敏的患者禁用;(2)正在使用阿扎那韦、利匹韦林的患者禁用",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::12",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "\"禁忌\";警示级别\"禁用\"。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "兰索拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "地高辛",
+      "target_class": "cardiac_glycoside",
+      "aliases": [
+        "digoxin"
+      ],
+      "interaction_type": "monitoring_required",
+      "severity_hint": "medium",
+      "mechanism": "兰索拉唑抑制胃酸,使地高辛吸收增加。",
+      "management": "联用时监测地高辛血药浓度。",
+      "monitoring": "地高辛血药浓度;心电图。",
+      "route_scope": [
+        "oral",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "capsule"
+      ],
+      "population_scope": [
+        "adult",
+        "elderly"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 12,
+        "page_no": 6,
+        "paragraph_id": "sem_p6_12",
+        "section": "表10 兰索拉唑·相互作用",
+        "quote_text": "(1)兰索拉唑抑制胃酸分泌,联用使药物吸收增加:地高辛(监测地高辛血药浓度)",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::12",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"慎用\";per-drug paragraph。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "兰索拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "酮康唑",
+      "target_class": "antifungal_triazole",
+      "aliases": [
+        "ketoconazole"
+      ],
+      "interaction_type": "avoid_combination",
+      "severity_hint": "high",
+      "mechanism": "兰索拉唑升高胃pH降低酮康唑溶出/吸收。",
+      "management": "不推荐联用。",
+      "monitoring": "抗真菌疗效。",
+      "route_scope": [
+        "oral",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "capsule"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 12,
+        "page_no": 6,
+        "paragraph_id": "sem_p6_12",
+        "section": "表10 兰索拉唑·相互作用·吸收减少",
+        "quote_text": "$\\textcircled{1}$吉非替尼、达沙替尼、厄洛替尼、酮康唑、伊曲康唑、泊沙康唑",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::12",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"不推荐\";per-drug paragraph。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "兰索拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "伊曲康唑",
+      "target_class": "antifungal_triazole",
+      "aliases": [
+        "itraconazole"
+      ],
+      "interaction_type": "avoid_combination",
+      "severity_hint": "high",
+      "mechanism": "兰索拉唑升高胃pH降低伊曲康唑溶出/吸收。",
+      "management": "不推荐联用;考虑静脉伊曲康唑或其他抗真菌药。",
+      "monitoring": "抗真菌疗效。",
+      "route_scope": [
+        "oral",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "capsule"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 12,
+        "page_no": 6,
+        "paragraph_id": "sem_p6_12",
+        "section": "表10 兰索拉唑·相互作用·吸收减少",
+        "quote_text": "$\\textcircled{1}$吉非替尼、达沙替尼、厄洛替尼、酮康唑、伊曲康唑、泊沙康唑",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::12",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"不推荐\";per-drug paragraph,替换 abstract-only。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "兰索拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "甲氨蝶呤",
+      "target_class": "antimetabolite",
+      "aliases": [
+        "methotrexate",
+        "MTX"
+      ],
+      "interaction_type": "avoid_combination",
+      "severity_hint": "high",
+      "mechanism": "兰索拉唑降低甲氨蝶呤清除率,致MTX浓度升高伴毒性。",
+      "management": "大剂量MTX(>500mg/m²)患者暂停兰索拉唑,或改用H2受体阻滞剂。",
+      "monitoring": "MTX血药浓度;血常规。",
+      "route_scope": [
+        "oral",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "capsule"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 12,
+        "page_no": 6,
+        "paragraph_id": "sem_p6_12",
+        "section": "表10 兰索拉唑·相互作用·与甲氨蝶呤",
+        "quote_text": "(3)兰索拉唑与甲氨蝶呤联用会降低甲氨蝶呤的清除率,导致甲氨蝶呤血浆水平升高并伴有毒性反应。使用大剂量甲氨蝶呤(＞500mg/m²)的患者应暂停使用兰索拉唑,或使用H2受体阻滞剂替代治疗",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::12",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"不推荐\";per-drug paragraph;阈值明确。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "兰索拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "华法林",
+      "target_class": "anticoagulant",
+      "aliases": [
+        "warfarin"
+      ],
+      "interaction_type": "monitoring_required",
+      "severity_hint": "high",
+      "mechanism": "兰索拉唑抑制CYP2C19,影响华法林代谢。",
+      "management": "联用时监测INR和凝血酶原时间。",
+      "monitoring": "INR;凝血酶原时间。",
+      "route_scope": [
+        "oral",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "capsule"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 12,
+        "page_no": 6,
+        "paragraph_id": "sem_p6_12",
+        "section": "表10 兰索拉唑·相互作用·CYP2C19抑制",
+        "quote_text": "(4)兰索拉唑抑制CYP2C19酶,影响其他药物代谢:华法林(监测INR和凝血酶原时间),苯妥英(监测苯妥英血药浓度),氯吡格雷(与允许剂量的兰索拉唑联用时,无需调整氯吡格雷的剂量)",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::12",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"慎用\";per-drug paragraph。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "兰索拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "苯妥英",
+      "target_class": "antiepileptic",
+      "aliases": [
+        "phenytoin"
+      ],
+      "interaction_type": "monitoring_required",
+      "severity_hint": "medium",
+      "mechanism": "兰索拉唑抑制CYP2C19,影响苯妥英代谢。",
+      "management": "联用时监测苯妥英血药浓度。",
+      "monitoring": "苯妥英血药浓度。",
+      "route_scope": [
+        "oral",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "capsule"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 12,
+        "page_no": 6,
+        "paragraph_id": "sem_p6_12",
+        "section": "表10 兰索拉唑·相互作用·CYP2C19抑制",
+        "quote_text": "(4)兰索拉唑抑制CYP2C19酶,影响其他药物代谢:华法林(监测INR和凝血酶原时间),苯妥英(监测苯妥英血药浓度),氯吡格雷(与允许剂量的兰索拉唑联用时,无需调整氯吡格雷的剂量)",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::12",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"慎用\";per-drug paragraph;监测项明确。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "兰索拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "氯吡格雷",
+      "target_class": "antiplatelet",
+      "aliases": [
+        "clopidogrel"
+      ],
+      "interaction_type": "monitoring_required",
+      "severity_hint": "low",
+      "mechanism": "兰索拉唑对CYP2C19抑制较弱,临床上未明显影响氯吡格雷活性。",
+      "management": "使用允许剂量的兰索拉唑时,无需调整氯吡格雷剂量。",
+      "monitoring": "心血管事件(关注)。",
+      "route_scope": [
+        "oral",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "capsule"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 12,
+        "page_no": 6,
+        "paragraph_id": "sem_p6_12",
+        "section": "表10 兰索拉唑·相互作用·CYP2C19抑制",
+        "quote_text": "(4)兰索拉唑抑制CYP2C19酶,影响其他药物代谢:华法林(监测INR和凝血酶原时间),苯妥英(监测苯妥英血药浓度),氯吡格雷(与允许剂量的兰索拉唑联用时,无需调整氯吡格雷的剂量)",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::12",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"慎用\";per-drug paragraph;允许联用。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "兰索拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "利福平",
+      "target_class": "antitubercular",
+      "aliases": [
+        "rifampin",
+        "rifampicin"
+      ],
+      "interaction_type": "avoid_combination",
+      "severity_hint": "high",
+      "mechanism": "利福平诱导CYP3A4/CYP2C19,加速兰索拉唑代谢。",
+      "management": "避免联用。",
+      "monitoring": "抑酸效果。",
+      "route_scope": [
+        "oral",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "capsule"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 12,
+        "page_no": 6,
+        "paragraph_id": "sem_p6_12",
+        "section": "表10 兰索拉唑·其他药物对兰索拉唑的影响",
+        "quote_text": "CYP3A4/CYP2C19酶诱导剂,影响兰索拉唑的代谢:利福平(避免联用)",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::12",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"不推荐\";\"避免联用\"。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "兰索拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "吗替麦考酚酯",
+      "target_class": "immunosuppressant",
+      "aliases": [
+        "mycophenolate mofetil",
+        "MMF"
+      ],
+      "interaction_type": "use_with_caution",
+      "severity_hint": "medium",
+      "mechanism": "兰索拉唑升高胃pH影响非肠溶剂型MMF吸收。",
+      "management": "慎用;可改用肠溶剂型MMF。",
+      "monitoring": "免疫抑制疗效。",
+      "route_scope": [
+        "oral",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "capsule"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 12,
+        "page_no": 6,
+        "paragraph_id": "sem_p6_12",
+        "section": "表10 兰索拉唑·相互作用·吸收减少",
+        "quote_text": "$\\textcircled{2}$吗替麦考酚酯(慎用,或使用肠溶剂型的吗替麦考酚酯)",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::12",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"慎用\";per-drug paragraph。"
+    },
+    {
+      "candidate_kind": "admin_constraint",
+      "candidate_status": "executable",
+      "anchor_drug": "雷贝拉唑",
+      "anchor_class": "PPI",
+      "target_drug": null,
+      "target_class": null,
+      "aliases": [
+        "雷贝拉唑",
+        "rabeprazole"
+      ],
+      "interaction_type": "route_specific",
+      "severity_hint": "high",
+      "mechanism": "注射用雷贝拉唑钠仅允许0.9%氯化钠为溶媒;需两步稀释。",
+      "management": "只能用0.9%氯化钠注射液;以5mL 0.9%NS溶解后加至100mL 0.9%NS,15~30min滴注完毕。",
+      "monitoring": "严格按规定溶媒。",
+      "route_scope": [
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 14,
+        "page_no": 7,
+        "paragraph_id": "sem_p7_14",
+        "section": "表12 雷贝拉唑（注射剂）·给药途径/溶媒/溶媒配制及输注时间",
+        "quote_text": "给药途径</td><td>静脉滴注</td><td>禁用</td></tr><tr><td>溶媒</td><td>0.9%氯化钠注射液</td><td>禁用</td></tr><tr><td>溶媒配制及输注时间</td><td>以5mL的0.9%氯化钠注射液溶解,再将溶解后的药液加至100mL的0.9%氯化钠注射液中,15~30min内滴注完毕",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::14",
+        "source_type": "guideline_admin_constraint_distillation"
+      },
+      "extraction_notes": "警示级别\"禁用\"(溶媒)+\"不推荐\"(配制时间)。"
+    },
+    {
+      "candidate_kind": "admin_constraint",
+      "candidate_status": "executable",
+      "anchor_drug": "雷贝拉唑",
+      "anchor_class": "PPI",
+      "target_drug": null,
+      "target_class": null,
+      "aliases": [
+        "雷贝拉唑",
+        "rabeprazole"
+      ],
+      "interaction_type": "reconstitution_time_limit",
+      "severity_hint": "medium",
+      "mechanism": "配制后稳定性较短。",
+      "management": "配制后2h内使用。",
+      "monitoring": "过期溶液弃用。",
+      "route_scope": [
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 14,
+        "page_no": 7,
+        "paragraph_id": "sem_p7_14",
+        "section": "表12 雷贝拉唑（注射剂）·配制后存放时间",
+        "quote_text": "<td>配制后存放时间</td><td>2h内使用</td>",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::14",
+        "source_type": "guideline_admin_constraint_distillation"
+      },
+      "extraction_notes": "警示级别\"不推荐\";2h窗口(最短窗口之一)。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "雷贝拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "阿扎那韦",
+      "target_class": "antiretroviral",
+      "aliases": [
+        "atazanavir"
+      ],
+      "interaction_type": "contraindicated",
+      "severity_hint": "critical",
+      "mechanism": "雷贝拉唑大幅降低阿扎那韦血药浓度,致HIV治疗失败。",
+      "management": "禁与阿扎那韦合用。",
+      "monitoring": "审方强制拦截。",
+      "route_scope": [
+        "oral",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 14,
+        "page_no": 7,
+        "paragraph_id": "sem_p7_14",
+        "section": "表12 雷贝拉唑（注射剂）·禁忌",
+        "quote_text": "(1)已知对雷贝拉唑、其他苯并咪唑类化合物或本品中任一成分过敏者禁用;(2)禁止与阿扎那韦、利匹韦林合用",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::14",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "\"禁忌\";警示级别\"禁用\";per-drug paragraph。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "雷贝拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "利匹韦林",
+      "target_class": "antiretroviral",
+      "aliases": [
+        "rilpivirine"
+      ],
+      "interaction_type": "contraindicated",
+      "severity_hint": "critical",
+      "mechanism": "雷贝拉唑大幅降低利匹韦林血药浓度。",
+      "management": "禁与利匹韦林合用。",
+      "monitoring": "审方强制拦截。",
+      "route_scope": [
+        "oral",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 14,
+        "page_no": 7,
+        "paragraph_id": "sem_p7_14",
+        "section": "表12 雷贝拉唑（注射剂）·禁忌",
+        "quote_text": "(1)已知对雷贝拉唑、其他苯并咪唑类化合物或本品中任一成分过敏者禁用;(2)禁止与阿扎那韦、利匹韦林合用",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::14",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "\"禁忌\";警示级别\"禁用\"。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "雷贝拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "地高辛",
+      "target_class": "cardiac_glycoside",
+      "aliases": [
+        "digoxin"
+      ],
+      "interaction_type": "monitoring_required",
+      "severity_hint": "low",
+      "mechanism": "雷贝拉唑抑制胃酸,使地高辛吸收增加。",
+      "management": "联用时注意监测血药浓度。",
+      "monitoring": "地高辛血药浓度;心电图。",
+      "route_scope": [
+        "oral",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated"
+      ],
+      "population_scope": [
+        "adult",
+        "elderly"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 14,
+        "page_no": 7,
+        "paragraph_id": "sem_p7_14",
+        "section": "表12 雷贝拉唑·相互作用",
+        "quote_text": "(1)雷贝拉唑抑制胃酸分泌,联用使药物吸收增加:地高辛(注意监测血药浓度)",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::14",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"关注\"(雷贝拉唑此处为\"关注\"非\"慎用\");per-drug paragraph。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "雷贝拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "酮康唑",
+      "target_class": "antifungal_triazole",
+      "aliases": [
+        "ketoconazole"
+      ],
+      "interaction_type": "avoid_combination",
+      "severity_hint": "high",
+      "mechanism": "雷贝拉唑升高胃pH降低酮康唑溶出/吸收。",
+      "management": "不推荐联用。",
+      "monitoring": "抗真菌疗效。",
+      "route_scope": [
+        "oral",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 14,
+        "page_no": 7,
+        "paragraph_id": "sem_p7_14",
+        "section": "表12 雷贝拉唑·相互作用·吸收减少",
+        "quote_text": "(2)雷贝拉唑抑制胃酸分泌,联用使药物吸收减少:$\\textcircled{1}$吉非替尼、达沙替尼、厄洛替尼、酮康唑、伊曲康唑、泊沙康唑",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::14",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"不推荐\";per-drug paragraph。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "雷贝拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "伊曲康唑",
+      "target_class": "antifungal_triazole",
+      "aliases": [
+        "itraconazole"
+      ],
+      "interaction_type": "avoid_combination",
+      "severity_hint": "high",
+      "mechanism": "雷贝拉唑升高胃pH降低伊曲康唑溶出/吸收。",
+      "management": "不推荐联用;考虑静脉伊曲康唑或其他抗真菌药。",
+      "monitoring": "抗真菌疗效。",
+      "route_scope": [
+        "oral",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 14,
+        "page_no": 7,
+        "paragraph_id": "sem_p7_14",
+        "section": "表12 雷贝拉唑·相互作用·吸收减少",
+        "quote_text": "(2)雷贝拉唑抑制胃酸分泌,联用使药物吸收减少:$\\textcircled{1}$吉非替尼、达沙替尼、厄洛替尼、酮康唑、伊曲康唑、泊沙康唑",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::14",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"不推荐\";per-drug paragraph;替换 abstract-only。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "雷贝拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "甲氨蝶呤",
+      "target_class": "antimetabolite",
+      "aliases": [
+        "methotrexate",
+        "MTX"
+      ],
+      "interaction_type": "avoid_combination",
+      "severity_hint": "high",
+      "mechanism": "雷贝拉唑降低甲氨蝶呤清除率,致MTX浓度升高伴毒性。",
+      "management": "大剂量MTX(>500mg/m²)患者暂停雷贝拉唑,或改用H2受体阻滞剂。",
+      "monitoring": "MTX血药浓度;血常规;肝肾功能。",
+      "route_scope": [
+        "oral",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 14,
+        "page_no": 7,
+        "paragraph_id": "sem_p7_14",
+        "section": "表12 雷贝拉唑·相互作用·与甲氨蝶呤",
+        "quote_text": "(3)雷贝拉唑与甲氨蝶呤联用会降低甲氨蝶呤的清除率,导致甲氨蝶呤血浆水平升高并伴有毒性反应。使用大剂量甲氨蝶呤(＞500mg/m²)的患者应暂停使用雷贝拉唑,或使用H2受体阻滞剂替代治疗",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::14",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"不推荐\";per-drug paragraph;阈值明确。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "雷贝拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "华法林",
+      "target_class": "anticoagulant",
+      "aliases": [
+        "warfarin"
+      ],
+      "interaction_type": "monitoring_required",
+      "severity_hint": "high",
+      "mechanism": "雷贝拉唑抑制CYP2C19,影响华法林代谢。",
+      "management": "联用时监测INR和凝血酶原时间。",
+      "monitoring": "INR;凝血酶原时间。",
+      "route_scope": [
+        "oral",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 14,
+        "page_no": 7,
+        "paragraph_id": "sem_p7_14",
+        "section": "表12 雷贝拉唑·相互作用·CYP2C19抑制",
+        "quote_text": "(4)雷贝拉唑抑制CYP2C19酶,影响其他药物代谢:华法林(监测INR和凝血酶原时间),氯吡格雷(当使用允许剂量的雷贝拉唑时,不必调整氯吡格雷剂量)",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::14",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"关注\";per-drug paragraph。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "雷贝拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "氯吡格雷",
+      "target_class": "antiplatelet",
+      "aliases": [
+        "clopidogrel"
+      ],
+      "interaction_type": "monitoring_required",
+      "severity_hint": "low",
+      "mechanism": "雷贝拉唑对CYP2C19抑制较弱,临床上未明显影响氯吡格雷活性。",
+      "management": "使用允许剂量的雷贝拉唑时,不必调整氯吡格雷剂量。",
+      "monitoring": "心血管事件(关注)。",
+      "route_scope": [
+        "oral",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 14,
+        "page_no": 7,
+        "paragraph_id": "sem_p7_14",
+        "section": "表12 雷贝拉唑·相互作用·CYP2C19抑制",
+        "quote_text": "(4)雷贝拉唑抑制CYP2C19酶,影响其他药物代谢:华法林(监测INR和凝血酶原时间),氯吡格雷(当使用允许剂量的雷贝拉唑时,不必调整氯吡格雷剂量)",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::14",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"关注\";per-drug paragraph;允许联用。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "雷贝拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "他克莫司",
+      "target_class": "calcineurin_inhibitor",
+      "aliases": [
+        "tacrolimus"
+      ],
+      "interaction_type": "monitoring_required",
+      "severity_hint": "medium",
+      "mechanism": "雷贝拉唑通过CYP3A4酶代谢,竞争性抑制他克莫司代谢。",
+      "management": "联用时监测他克莫司血药浓度。",
+      "monitoring": "他克莫司C0谷浓度;肾功能。",
+      "route_scope": [
+        "oral",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 14,
+        "page_no": 7,
+        "paragraph_id": "sem_p7_14",
+        "section": "表12 雷贝拉唑·相互作用·CYP3A4竞争抑制",
+        "quote_text": "(5)雷贝拉唑通过CYP3A4酶代谢,竞争性抑制其他药物代谢:他克莫司、伏立康唑(监测血药浓度)",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::14",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"慎用\";per-drug paragraph。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "雷贝拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "伏立康唑",
+      "target_class": "antifungal_triazole",
+      "aliases": [
+        "voriconazole"
+      ],
+      "interaction_type": "monitoring_required",
+      "severity_hint": "medium",
+      "mechanism": "雷贝拉唑通过CYP3A4酶代谢,竞争性抑制伏立康唑代谢。",
+      "management": "联用时监测伏立康唑血药浓度。",
+      "monitoring": "伏立康唑血药浓度;肝功能。",
+      "route_scope": [
+        "oral",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated"
+      ],
+      "population_scope": [
+        "adult",
+        "hepatic_impairment"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 14,
+        "page_no": 7,
+        "paragraph_id": "sem_p7_14",
+        "section": "表12 雷贝拉唑·相互作用·CYP3A4竞争抑制",
+        "quote_text": "(5)雷贝拉唑通过CYP3A4酶代谢,竞争性抑制其他药物代谢:他克莫司、伏立康唑(监测血药浓度)",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::14",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"慎用\";per-drug paragraph。"
+    },
+    {
+      "candidate_kind": "admin_constraint",
+      "candidate_status": "executable",
+      "anchor_drug": "艾普拉唑",
+      "anchor_class": "PPI",
+      "target_drug": null,
+      "target_class": null,
+      "aliases": [
+        "艾普拉唑",
+        "ilaprazole",
+        "壹丽安"
+      ],
+      "interaction_type": "route_specific",
+      "severity_hint": "high",
+      "mechanism": "注射用艾普拉唑钠仅允许0.9%氯化钠为溶媒;需配置过滤器输液器。",
+      "management": "只能用0.9%氯化钠注射液;10mg完全溶解于100mL 0.9%NS;起始剂量20mg时用200mL 0.9%NS,30min内滴注完毕;用带过滤装置输液器静脉滴注。",
+      "monitoring": "严格按规定溶媒;输液器过滤功能。",
+      "route_scope": [
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 15,
+        "page_no": 7,
+        "paragraph_id": "sem_p7_15",
+        "section": "表14 艾普拉唑（注射剂）·给药途径/溶媒/溶媒配制及输注时间",
+        "quote_text": "给药途径</td><td>静脉滴注</td><td>禁用</td></tr><tr><td>溶媒</td><td>0.9%氯化钠注射液</td><td>禁用</td></tr><tr><td>溶媒配制及输注时间</td><td>本品10mg完全溶解于100mL的0.9%氯化钠注射液中,用带有过滤装置的输液器静脉滴注。当起始剂量为20mg时,用200mL的0.9%氯化钠注射液溶解,30min内滴注完毕",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::15",
+        "source_type": "guideline_admin_constraint_distillation"
+      },
+      "extraction_notes": "警示级别\"禁用\"(三项);需过滤装置;30min严格上限。"
+    },
+    {
+      "candidate_kind": "admin_constraint",
+      "candidate_status": "executable",
+      "anchor_drug": "艾普拉唑",
+      "anchor_class": "PPI",
+      "target_drug": null,
+      "target_class": null,
+      "aliases": [
+        "艾普拉唑",
+        "ilaprazole"
+      ],
+      "interaction_type": "reconstitution_time_limit",
+      "severity_hint": "medium",
+      "mechanism": "配制后稳定性有限。",
+      "management": "配制好的溶液需在3h内用完。",
+      "monitoring": "过期溶液弃用。",
+      "route_scope": [
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 15,
+        "page_no": 7,
+        "paragraph_id": "sem_p7_15",
+        "section": "表14 艾普拉唑（注射剂）·配制后存放时间",
+        "quote_text": "<td>配制后存放时间</td><td>配制好的溶液需在3h内用完</td>",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::15",
+        "source_type": "guideline_admin_constraint_distillation"
+      },
+      "extraction_notes": "警示级别\"不推荐\";3h窗口明确。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "艾普拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "酮康唑",
+      "target_class": "antifungal_triazole",
+      "aliases": [
+        "ketoconazole"
+      ],
+      "interaction_type": "avoid_combination",
+      "severity_hint": "high",
+      "mechanism": "艾普拉唑升高胃pH降低酮康唑(及伊曲康唑/泊沙康唑/厄洛替尼/吉非替尼)生物利用度。",
+      "management": "联用时应注意调整剂量或避免合用。",
+      "monitoring": "抗真菌疗效。",
+      "route_scope": [
+        "oral",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 16,
+        "page_no": 8,
+        "paragraph_id": "sem_p8_16",
+        "section": "表14 艾普拉唑·相互作用·吸收减少",
+        "quote_text": "(1)由于艾普拉唑可抑制胃酸分泌,影响依赖于胃内pH吸收的药物(如酮康唑、伊曲康唑、泊沙康唑、厄洛替尼、吉非替尼等)的生物利用度,联用时应注意调整剂量或避免合用",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::16",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"不推荐\";per-drug paragraph。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "艾普拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "伊曲康唑",
+      "target_class": "antifungal_triazole",
+      "aliases": [
+        "itraconazole"
+      ],
+      "interaction_type": "avoid_combination",
+      "severity_hint": "high",
+      "mechanism": "艾普拉唑升高胃pH降低伊曲康唑溶出/吸收。",
+      "management": "联用时应注意调整剂量或避免合用。",
+      "monitoring": "抗真菌疗效。",
+      "route_scope": [
+        "oral",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 16,
+        "page_no": 8,
+        "paragraph_id": "sem_p8_16",
+        "section": "表14 艾普拉唑·相互作用·吸收减少",
+        "quote_text": "(1)由于艾普拉唑可抑制胃酸分泌,影响依赖于胃内pH吸收的药物(如酮康唑、伊曲康唑、泊沙康唑、厄洛替尼、吉非替尼等)的生物利用度,联用时应注意调整剂量或避免合用",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::16",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"不推荐\";per-drug paragraph;替换 abstract-only。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "艾普拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "咪达唑仑",
+      "target_class": "benzodiazepine",
+      "aliases": [
+        "midazolam",
+        "咪达唑仑"
+      ],
+      "interaction_type": "monitoring_required",
+      "severity_hint": "medium",
+      "mechanism": "艾普拉唑作为CYP3A4酶弱抑制剂,可升高咪达唑仑血药浓度。",
+      "management": "联用时关注咪达唑仑过度镇静风险,必要时减量。",
+      "monitoring": "镇静程度;呼吸功能。",
+      "route_scope": [
+        "oral",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated"
+      ],
+      "population_scope": [
+        "adult",
+        "elderly"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 16,
+        "page_no": 8,
+        "paragraph_id": "sem_p8_16",
+        "section": "表14 艾普拉唑·相互作用·CYP3A4弱抑制",
+        "quote_text": "(2)艾普拉唑属于CYP3A4酶的弱抑制剂,可影响其他药物代谢:可升高咪达唑仑的血药浓度",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::16",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"慎用\";艾普拉唑独有的CYP3A4相互作用;per-drug paragraph。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "艾普拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "阿扎那韦",
+      "target_class": "antiretroviral",
+      "aliases": [
+        "atazanavir"
+      ],
+      "interaction_type": "avoid_combination",
+      "severity_hint": "high",
+      "mechanism": "艾普拉唑可能大幅降低阿扎那韦血药浓度,使其疗效降低,产生耐药性。",
+      "management": "不建议将艾普拉唑和阿扎那韦联用。",
+      "monitoring": "HIV病毒载量;耐药监测。",
+      "route_scope": [
+        "oral",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 16,
+        "page_no": 8,
+        "paragraph_id": "sem_p8_16",
+        "section": "表14 艾普拉唑·相互作用",
+        "quote_text": "(3)不建议将艾普拉唑和阿扎那韦或奈非那韦联用,可能将大幅降低阿扎那韦或奈非那韦的血药浓度,使其疗效降低,产生耐药性",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::16",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"不推荐\";per-drug paragraph;耐药风险明示。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "艾普拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "奈非那韦",
+      "target_class": "antiretroviral",
+      "aliases": [
+        "nelfinavir"
+      ],
+      "interaction_type": "avoid_combination",
+      "severity_hint": "high",
+      "mechanism": "艾普拉唑可能大幅降低奈非那韦血药浓度,使其疗效降低,产生耐药性。",
+      "management": "不建议将艾普拉唑和奈非那韦联用。",
+      "monitoring": "HIV病毒载量;耐药监测。",
+      "route_scope": [
+        "oral",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 16,
+        "page_no": 8,
+        "paragraph_id": "sem_p8_16",
+        "section": "表14 艾普拉唑·相互作用",
+        "quote_text": "(3)不建议将艾普拉唑和阿扎那韦或奈非那韦联用,可能将大幅降低阿扎那韦或奈非那韦的血药浓度,使其疗效降低,产生耐药性",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::16",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"不推荐\";注意:艾普拉唑此处仅为\"不推荐\"非\"禁忌\"(与奥美/艾司/兰索/雷贝不同)。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "艾普拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "甲氨蝶呤",
+      "target_class": "antimetabolite",
+      "aliases": [
+        "methotrexate",
+        "MTX"
+      ],
+      "interaction_type": "avoid_combination",
+      "severity_hint": "high",
+      "mechanism": "艾普拉唑降低甲氨蝶呤清除率,致MTX血药浓度升高伴毒性。",
+      "management": "大剂量MTX(>500mg/m²)患者应暂停艾普拉唑,或改用H2受体阻滞剂。",
+      "monitoring": "MTX血药浓度;血常规;肝肾功能。",
+      "route_scope": [
+        "oral",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 16,
+        "page_no": 8,
+        "paragraph_id": "sem_p8_16",
+        "section": "表14 艾普拉唑·相互作用·与甲氨蝶呤",
+        "quote_text": "(4)艾普拉唑与甲氨蝶呤联用会降低甲氨蝶呤的清除率,导致甲氨蝶呤血浆水平升高并伴有毒性反应。使用大剂量甲氨蝶呤(&gt;500mg/m2)的患者应暂停使用艾普拉唑,或使用H2受体阻滞剂替代治疗",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::16",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "警示级别\"不推荐\";per-drug paragraph;阈值明确。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": null,
+      "anchor_class": "PPI",
+      "target_drug": null,
+      "target_class": "nsaid",
+      "aliases": [
+        "NSAIDs",
+        "非甾体抗炎药"
+      ],
+      "interaction_type": "monitoring_required",
+      "severity_hint": "high",
+      "mechanism": "NSAIDs相关性溃疡风险分层指导;中、高风险者使用PPI预防。",
+      "management": "NSAIDs溃疡并发症中、高风险时使用PPI预防;具体风险分级和措施详见表22。",
+      "monitoring": "消化道出血/穿孔症状。",
+      "route_scope": [
+        "oral"
+      ],
+      "formulation_scope": [
+        "enteric_coated",
+        "capsule"
+      ],
+      "population_scope": [
+        "adult",
+        "elderly"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 20,
+        "page_no": 9,
+        "paragraph_id": "sem_p9_20",
+        "section": "表16 推荐意见8 预防NSAIDs相关性溃疡",
+        "quote_text": ">8</td><td>预防NSAIDs相关性溃疡</td><td>用药指征:当NSAIDs溃疡并发症的风险等级为中、高风险时,可使用PPIs预防。NSAIDs溃疡并发症的风险等级及预防建议详见表22[56-61]</td><td>1/A</td>",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::20",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "推荐强度1/A;class-level;PPIs用于NSAIDs胃肠风险防治。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": null,
+      "anchor_class": "PPI",
+      "target_drug": null,
+      "target_class": "nsaid",
+      "aliases": [
+        "NSAIDs",
+        "aspirin",
+        "阿司匹林",
+        "抗凝剂",
+        "糖皮质激素"
+      ],
+      "interaction_type": "monitoring_required",
+      "severity_hint": "high",
+      "mechanism": "联合使用NSAIDs+阿司匹林、抗凝剂或糖皮质激素显著增加溃疡并发症风险;PPI预防分层。",
+      "management": "高风险(≥2危险因素):停用NSAIDs和阿司匹林;不能停则优先COX-2抑制剂+PPI。中风险(1-2危险因素):选择性COX-2抑制剂/非选择性NSAIDs+PPI。低风险(无危险因素):非选择性NSAIDs可用。",
+      "monitoring": "消化道出血;溃疡复发。",
+      "route_scope": [
+        "oral"
+      ],
+      "formulation_scope": [
+        "enteric_coated",
+        "capsule"
+      ],
+      "population_scope": [
+        "adult",
+        "elderly"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 22,
+        "page_no": 10,
+        "paragraph_id": "sem_p10_22",
+        "section": "表22 NSAIDs溃疡并发症的风险等级及预防建议",
+        "quote_text": "<table border=\"1\"><tr><td>风险等级</td><td>危险因素a</td><td>预防建议</td></tr><tr><td>高风险</td><td>曾有、特别是近期发生过溃疡并发症，或存在≥2个危险因素</td><td>停用NSAIDs和阿司匹林；如不能停用，则需优先使用选择性环氧化酶2(cyclooxygenase-2,COX-2)抑制剂+PPIs</td></tr><tr><td>中风险</td><td>存在1~2个危险因素</td><td>单独选用选择性COX-2抑制剂/非选择性NSAIDs+PPIs</td></tr><tr><td>低风险</td><td>无危险因素</td><td>可以使用非选择性NSAIDs</td></tr></table>a：危险因素包括——（1）年龄>65岁；（2）高剂量NSAIDs和阿司匹林治疗，或联用2种以上的NSAIDs；（3）有溃疡病史但无并发症；（4）合并使用NSAIDs和阿司匹林、抗凝剂或糖皮质激素",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::22",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "表22 风险分级及预防建议;危险因素清单可入审方逻辑;antithrombotic+NSAID 联用相关。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": null,
+      "anchor_class": "PPI",
+      "target_drug": null,
+      "target_class": null,
+      "aliases": [
+        "H2受体阻滞剂",
+        "H2RA"
+      ],
+      "interaction_type": "monitoring_required",
+      "severity_hint": "low",
+      "mechanism": "PPI 白天抑酸但夜间酸突破时,加用 H2RA 可改善。",
+      "management": "仅在患者出现夜间酸突破现象时,可与H2受体阻滞剂联用。",
+      "monitoring": "夜间酸突破症状。",
+      "route_scope": [
+        "oral"
+      ],
+      "formulation_scope": [
+        "enteric_coated",
+        "capsule"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 20,
+        "page_no": 9,
+        "paragraph_id": "sem_p9_20",
+        "section": "表16 推荐意见10 与H2受体阻滞剂联合使用",
+        "quote_text": "(2)与H2受体阻滞剂联用指征:仅在患者出现夜间酸突破现象时,可与H2受体阻滞剂联用[64-70]",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::20",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "推荐强度2/C;仅夜间酸突破时联用;class-level。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": null,
+      "anchor_class": "PPI",
+      "target_drug": null,
+      "target_class": null,
+      "aliases": [
+        "抗酸药",
+        "碳酸钙",
+        "氢氧化铝"
+      ],
+      "interaction_type": "monitoring_required",
+      "severity_hint": "low",
+      "mechanism": "单纯中和胃酸的抗酸药与PPI机制重叠,无叠加获益;多作用抗酸药可联用。",
+      "management": "不推荐与单纯中和胃酸的抗酸药联用;推荐与具有保护胃黏膜、抑制胆汁反流等多作用的抗酸药联用。",
+      "monitoring": "症状反复。",
+      "route_scope": [
+        "oral"
+      ],
+      "formulation_scope": [
+        "enteric_coated",
+        "capsule"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 20,
+        "page_no": 9,
+        "paragraph_id": "sem_p9_20",
+        "section": "表16 推荐意见10 与抗酸药联用",
+        "quote_text": "(1)与抗酸药联用指征:PPIs不推荐与单纯具有中和胃酸作用的抗酸药联用,推荐与除中和胃酸外还具有保护胃黏膜、抑制胆汁反流等作用的抗酸药联用[64]",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::20",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "指南推荐;class-level;明确\"不推荐\"与\"推荐\"两类抗酸药区分。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": null,
+      "anchor_class": "PPI",
+      "target_drug": null,
+      "target_class": "antiplatelet",
+      "aliases": [
+        "抗血栓药",
+        "antithrombotic",
+        "ESD",
+        "EMR"
+      ],
+      "interaction_type": "monitoring_required",
+      "severity_hint": "high",
+      "mechanism": "近贲门食管部位、胃部疾病的内镜下常见手术或操作(ESD/EMR等)若存在迟发性出血/人工溃疡延迟愈合危险因素时,服用抗栓药物(尤其≥2种)显著增加风险。",
+      "management": "存在术后迟发性出血或人工溃疡延迟愈合危险因素时,使用PPIs预防;尤其服用≥2种抗血栓药物属高危。",
+      "monitoring": "GI出血;溃疡愈合情况。",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated",
+        "capsule"
+      ],
+      "population_scope": [
+        "adult",
+        "elderly"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 20,
+        "page_no": 9,
+        "paragraph_id": "sem_p9_20",
+        "section": "表16 推荐意见12 近贲门食管部位/胃部内镜术 PPI 预防",
+        "quote_text": "上述手术术后迟发性出血的危险因素包括:操作时间长(>60min),剥离范围大(切除标本直径>40mm或面积>10mm2或肿瘤直径>20mm),病变位于胃中下2/3处,使用与胃损伤/出血潜在相关的药物,服用抗栓药物(尤其是≥2种抗血栓药)",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::20",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "指南推荐;antithrombotic 联用相关;ESD/EMR 围术期PPI用药指征。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "艾司奥美拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "阿莫西林",
+      "target_class": null,
+      "aliases": [
+        "amoxicillin",
+        "阿莫西林",
+        "Hp",
+        "幽门螺杆菌"
+      ],
+      "interaction_type": "monitoring_required",
+      "severity_hint": "medium",
+      "mechanism": "Hp根除补救治疗的高剂量二联疗法(高剂量PPI+阿莫西林);CYP2C19基因多态性影响较小的艾司奥美拉唑、雷贝拉唑更适合。",
+      "management": "艾司奥美拉唑20mg口服每天4次+阿莫西林0.75g口服每天4次,疗程14d。",
+      "monitoring": "根除率;过敏反应;肝肾功能。",
+      "route_scope": [
+        "oral"
+      ],
+      "formulation_scope": [
+        "enteric_coated"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 18,
+        "page_no": 8,
+        "paragraph_id": "sem_p8_18",
+        "section": "表16 推荐意见4 高剂量二联疗法Hp根除补救",
+        "quote_text": "药物选择及用法用量：高剂量二联疗法中的PPIs现多选用受肝药酶基因多态性影响较小的艾司奥美拉唑和雷贝拉唑。推荐艾司奥美拉唑(20mg，口服，每天4次)，或雷贝拉唑(10或20mg，口服，每天4次)",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::18",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "CYP2C19多态性敏感性提示;艾司奥美拉唑被指定为优选;具体剂量明确。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "executable",
+      "anchor_drug": "雷贝拉唑",
+      "anchor_class": "PPI",
+      "target_drug": "阿莫西林",
+      "target_class": null,
+      "aliases": [
+        "amoxicillin",
+        "阿莫西林",
+        "Hp根除"
+      ],
+      "interaction_type": "monitoring_required",
+      "severity_hint": "medium",
+      "mechanism": "雷贝拉唑因受CYP2C19基因多态性影响较小,适用于Hp根除高剂量二联疗法。",
+      "management": "雷贝拉唑10或20mg口服每天4次+阿莫西林0.75g口服每天4次,疗程14d。",
+      "monitoring": "根除率;过敏反应。",
+      "route_scope": [
+        "oral"
+      ],
+      "formulation_scope": [
+        "enteric_coated"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 18,
+        "page_no": 8,
+        "paragraph_id": "sem_p8_18",
+        "section": "表16 推荐意见4 高剂量二联疗法Hp根除",
+        "quote_text": "药物选择及用法用量：高剂量二联疗法中的PPIs现多选用受肝药酶基因多态性影响较小的艾司奥美拉唑和雷贝拉唑。推荐艾司奥美拉唑(20mg，口服，每天4次)，或雷贝拉唑(10或20mg，口服，每天4次)",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::18",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "CYP2C19多态性敏感性提示;雷贝拉唑剂量明确。"
+    },
+    {
+      "candidate_kind": "admin_constraint",
+      "candidate_status": "executable",
+      "anchor_drug": null,
+      "anchor_class": "PPI",
+      "target_drug": null,
+      "target_class": null,
+      "aliases": [
+        "PPI",
+        "肝功能不全",
+        "Child-Pugh C"
+      ],
+      "interaction_type": "dose_adjustment",
+      "severity_hint": "medium",
+      "mechanism": "肝功能Child-Pugh C级时PPI代谢显著减慢。",
+      "management": "Child-Pugh A、B级不需调整;C级时奥美拉唑、泮托拉唑、艾司奥美拉唑剂量≤20mg/d,兰索拉唑≤15mg/d,雷贝拉唑和艾普拉唑应慎用。",
+      "monitoring": "肝功能;药物不良反应。",
+      "route_scope": [
+        "oral",
+        "iv",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "enteric_coated",
+        "capsule"
+      ],
+      "population_scope": [
+        "hepatic_impairment"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 20,
+        "page_no": 9,
+        "paragraph_id": "sem_p9_20",
+        "section": "表16 推荐意见11 肝功能异常患者",
+        "quote_text": "(1)肝功能异常患者:当Child-Pugh分级为A、B级时,不需调整PPIs剂量;当Child-Pugh分级为C级时,应调整奥美拉唑、泮托拉唑、艾司奥美拉唑剂量至≤20mg/d,兰索拉唑剂量至≤15mg/d,雷贝拉唑和艾普拉唑应慎用[11,71]",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::20",
+        "source_type": "guideline_admin_constraint_distillation"
+      },
+      "extraction_notes": "弱推荐(2/D);肝功能Child-Pugh分级具体剂量调整;按PPI区分。"
+    },
+    {
+      "candidate_kind": "admin_constraint",
+      "candidate_status": "executable",
+      "anchor_drug": "兰索拉唑",
+      "anchor_class": "PPI",
+      "target_drug": null,
+      "target_class": null,
+      "aliases": [
+        "兰索拉唑",
+        "lansoprazole"
+      ],
+      "interaction_type": "dose_adjustment",
+      "severity_hint": "medium",
+      "mechanism": "肾功能2期患者(GFR 60-89 mL/min)兰索拉唑清除减慢。",
+      "management": "肾功能2期(GFR 60-89 mL/min)时兰索拉唑剂量调整为15mg/d;其他PPIs剂量不需调整。",
+      "monitoring": "肾功能。",
+      "route_scope": [
+        "oral",
+        "iv_drip"
+      ],
+      "formulation_scope": [
+        "powder_for_injection",
+        "capsule"
+      ],
+      "population_scope": [
+        "renal_impairment"
+      ],
+      "source_ref": {
+        "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+        "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+        "chunk_order": 20,
+        "page_no": 9,
+        "paragraph_id": "sem_p9_20",
+        "section": "表16 推荐意见11 肾功能异常患者",
+        "quote_text": "(2)肾功能异常患者:当肾功能分期为2期(肾小球滤过率为60~89mL/min)时,患者存在肾功能异常,兰索拉唑剂量需调整为15mg/d,其他PPIs剂量不需调整[11,63,72-73]",
+        "source_chunk_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399::kb::20",
+        "source_type": "guideline_admin_constraint_distillation"
+      },
+      "extraction_notes": "弱推荐(2/D);仅兰索拉唑在GFR 60-89时需调整。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "requires_pharmacist_review",
+      "anchor_drug": null,
+      "anchor_class": "PPI",
+      "target_drug": "氯吡格雷",
+      "target_class": "antiplatelet",
+      "aliases": [
+        "clopidogrel",
+        "氯吡格雷"
+      ],
+      "interaction_type": "monitoring_required",
+      "severity_hint": "low",
+      "mechanism": "部分PPI和氯吡格雷均经CYP2C19代谢;早期研究提示可能降低氯吡格雷活性,但近期Meta分析和2013 美国GERD诊治指南指出PPI与氯吡格雷联用未增加心血管事件。",
+      "management": "此为LPR共识对PPI+氯吡格雷的现状综述;具体PPI选择(避奥美/优选泮托/雷贝/兰索)以审方共识为准。",
+      "monitoring": "心血管事件。",
+      "route_scope": [
+        "oral"
+      ],
+      "formulation_scope": [
+        "enteric_coated",
+        "capsule"
+      ],
+      "population_scope": [
+        "adult"
+      ],
+      "source_ref": {
+        "doc_id": "b3b7892d-c716-4bbd-9649-d5073a778d2a",
+        "doc_title": "PPI相关指南-知识库上传/咽喉反流性疾病诊断与治疗专家共识.pdf",
+        "chunk_order": 13,
+        "page_no": 12,
+        "paragraph_id": "sem_p12_13",
+        "section": "6.3.7 长期抗反流药不良反应·PPI与氯吡格雷",
+        "quote_text": "部分PPI和抗血小板药物都是通过肝细胞色素P450同工酶CYP2C19代谢。因此早期研究认为部分PPI可能降低氯吡格雷的抗血小板活性作用而增加心血管不良事件的发生 $ ^{[248]} $ 。但近期的一些 Meta分析和回顾性研究显示PPI与氯吡格雷联用并未增加心血管事件（心肌梗死、心源性猝死等）的发生 $ ^{[249-251]} $ 。2013年美国GERD诊治指南也指出PPI与氯吡格雷联用不增加心血管事件的发生 $ ^{[166]} $",
+        "source_chunk_id": "b3b7892d-c716-4bbd-9649-d5073a778d2a::kb::13",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "LPR共识对PPI+氯吡格雷争议的总结(无 per-PPI 区分);需药师审核与审方共识中\"奥美拉唑避免、泮托拉唑/雷贝拉唑/兰索拉唑允许\"差异化处理。"
+    },
+    {
+      "candidate_kind": "ddi",
+      "candidate_status": "requires_pharmacist_review",
+      "anchor_drug": null,
+      "anchor_class": "PPI",
+      "target_drug": null,
+      "target_class": null,
+      "aliases": [
+        "CYP2C19",
+        "伏诺拉生",
+        "P-CAB"
+      ],
+      "interaction_type": "dose_adjustment",
+      "severity_hint": "medium",
+      "mechanism": "PPI代谢酶CYP2C19基因多态性影响抑酸效果;CYP2C19快代谢型者PPI效果弱;伏诺拉生(P-CAB)在所有CYP2C19基因型人群中抑酸作用优于PPI。",
+      "management": "CYP2C19快代谢型(EM)患者可改用P-CAB(如伏诺拉生);慢代谢/中间代谢型治疗不佳者可单倍改双倍剂量或更换PPI种类。",
+      "monitoring": "抑酸疗效;CYP2C19基因分型(如可行)。",
+      "route_scope": [
+        "oral"
+      ],
+      "formulation_scope": [
+        "enteric_coated",
+        "capsule"
+      ],
+      "population_scope": [
+        "adult",
+        "cyp2c19_em",
+        "cyp2c19_pm"
+      ],
+      "source_ref": {
+        "doc_id": "b3b7892d-c716-4bbd-9649-d5073a778d2a",
+        "doc_title": "PPI相关指南-知识库上传/咽喉反流性疾病诊断与治疗专家共识.pdf",
+        "chunk_order": 12,
+        "page_no": 11,
+        "paragraph_id": "sem_p11_12",
+        "section": "6.3.6 LPRD治疗·CYP2C19多态性",
+        "quote_text": "此外还应考虑PPI代谢酶的基因多态性对血药浓度的影响。CYP2C19快代谢型患者的PPI抑酸效果显著弱于慢代谢和中间代谢型者 $ ^{[230]} $ 。对于快代谢C型患者则可改用P-CAB。",
+        "source_chunk_id": "b3b7892d-c716-4bbd-9649-d5073a778d2a::kb::12",
+        "source_type": "guideline_ddi_distillation"
+      },
+      "extraction_notes": "CYP2C19基因多态性指导PPI/P-CAB选择;需药师审核;LPR共识中class-level建议。"
+    }
+  ],
+  "doc_coverage": [
+    {
+      "alias": "ppi_prescription_review_consensus",
+      "doc_id": "d3d17a37-748b-4102-ad7d-bb31a63fa399",
+      "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂审方规则专家共识.pdf",
+      "total_chunks": 31,
+      "candidate_chunks": 30,
+      "extracted_assets": 96,
+      "rejected_chunks": [
+        {
+          "chunk_order": 0,
+          "reason": "abstract/preface only — no executable DDI or admin constraint; sem_p1_1 was previously cited by ddi_catalog incorrectly"
+        },
+        {
+          "chunk_order": 1,
+          "reason": "abstract/preface only — no executable DDI or admin constraint; sem_p1_1 was previously cited by ddi_catalog incorrectly"
+        },
+        {
+          "chunk_order": 2,
+          "reason": "abstract/preface only — no executable DDI or admin constraint; sem_p1_1 was previously cited by ddi_catalog incorrectly"
+        },
+        {
+          "chunk_order": 3,
+          "reason": "表4 奥美拉唑（注射剂）的header row only — adjacent content extracted from chunks 4/5"
+        },
+        {
+          "chunk_order": 13,
+          "reason": "表11 兰索拉唑（口服制剂）DDI 同表10已提取;此 chunk 仅 references table 10"
+        },
+        {
+          "chunk_order": 17,
+          "reason": "表15 艾普拉唑（口服制剂）DDI 同表14已提取;此 chunk 仅 references table 14"
+        },
+        {
+          "chunk_order": 11,
+          "reason": "表9 泮托拉唑（口服制剂）DDI 同表8已提取;此 chunk DDI references table 8"
+        },
+        {
+          "chunk_order": 19,
+          "reason": "表16 推荐意见5/6 肿瘤/儿童用药·剂量表 — 适应证/剂量类,非 DDI/admin constraint scope"
+        },
+        {
+          "chunk_order": 21,
+          "reason": "表17/18/19/20 剂量表 — 剂量范围信息(out of scope)"
+        },
+        {
+          "chunk_order": 23,
+          "reason": "references/parameter list/expert roster — non-actionable"
+        },
+        {
+          "chunk_order": 24,
+          "reason": "references/parameter list/expert roster — non-actionable"
+        },
+        {
+          "chunk_order": 25,
+          "reason": "references/parameter list/expert roster — non-actionable"
+        },
+        {
+          "chunk_order": 26,
+          "reason": "references/parameter list/expert roster — non-actionable"
+        },
+        {
+          "chunk_order": 27,
+          "reason": "references/parameter list/expert roster — non-actionable"
+        },
+        {
+          "chunk_order": 28,
+          "reason": "references/parameter list/expert roster — non-actionable"
+        },
+        {
+          "chunk_order": 29,
+          "reason": "references/parameter list/expert roster — non-actionable"
+        },
+        {
+          "chunk_order": 30,
+          "reason": "references/parameter list/expert roster — non-actionable"
+        }
+      ]
+    },
+    {
+      "alias": "laryngopharyngeal_reflux",
+      "doc_id": "b3b7892d-c716-4bbd-9649-d5073a778d2a",
+      "doc_title": "PPI相关指南-知识库上传/咽喉反流性疾病诊断与治疗专家共识.pdf",
+      "total_chunks": 45,
+      "candidate_chunks": 23,
+      "extracted_assets": 2,
+      "rejected_chunks": [
+        {
+          "chunk_order": 0,
+          "reason": "LPRD 摘要/定义 — non-DDI"
+        },
+        {
+          "chunk_order": 1,
+          "reason": "LPRD 摘要/定义 — non-DDI"
+        },
+        {
+          "chunk_order": 2,
+          "reason": "LPRD 摘要/定义 — non-DDI"
+        },
+        {
+          "chunk_order": 3,
+          "reason": "LPRD 流行病学/临床表现/诊断 — non-DDI"
+        },
+        {
+          "chunk_order": 4,
+          "reason": "LPRD 流行病学/临床表现/诊断 — non-DDI"
+        },
+        {
+          "chunk_order": 5,
+          "reason": "LPRD 流行病学/临床表现/诊断 — non-DDI"
+        },
+        {
+          "chunk_order": 6,
+          "reason": "LPRD 流行病学/临床表现/诊断 — non-DDI"
+        },
+        {
+          "chunk_order": 7,
+          "reason": "LPRD 流行病学/临床表现/诊断 — non-DDI"
+        },
+        {
+          "chunk_order": 8,
+          "reason": "LPRD 流行病学/临床表现/诊断 — non-DDI"
+        },
+        {
+          "chunk_order": 9,
+          "reason": "LPRD 诊断(胃蛋白酶检测,HRM,与GERD区别) — non-DDI"
+        },
+        {
+          "chunk_order": 10,
+          "reason": "LPRD 治疗概述+生活方式/药物清单 — class-level背景,无具体DDI约束"
+        },
+        {
+          "chunk_order": 11,
+          "reason": "PPI+促胃肠动力药 combination = LPRD 疗效叠加(非 DDI约束);P-CAB对比 — class-level疗效,非DDI"
+        },
+        {
+          "chunk_order": 14,
+          "reason": "胆汁结合剂/藻酸盐用于LPR(class-level adjuvant)+中医中药+抗反流手术 — non-DDI约束"
+        },
+        {
+          "chunk_order": 15,
+          "reason": "专家组名单/未提及DDI"
+        },
+        {
+          "chunk_order": 16,
+          "reason": "专家组名单/未提及DDI"
+        },
+        {
+          "chunk_order": 17,
+          "reason": "参考文献条目 — non-actionable"
+        },
+        {
+          "chunk_order": 18,
+          "reason": "参考文献条目 — non-actionable"
+        },
+        {
+          "chunk_order": 19,
+          "reason": "参考文献条目 — non-actionable"
+        },
+        {
+          "chunk_order": 20,
+          "reason": "参考文献条目 — non-actionable"
+        },
+        {
+          "chunk_order": 21,
+          "reason": "参考文献条目 — non-actionable"
+        },
+        {
+          "chunk_order": 22,
+          "reason": "参考文献条目 — non-actionable"
+        },
+        {
+          "chunk_order": 23,
+          "reason": "参考文献条目 — non-actionable"
+        },
+        {
+          "chunk_order": 24,
+          "reason": "参考文献条目 — non-actionable"
+        },
+        {
+          "chunk_order": 25,
+          "reason": "参考文献条目 — non-actionable"
+        },
+        {
+          "chunk_order": 26,
+          "reason": "参考文献条目 — non-actionable"
+        },
+        {
+          "chunk_order": 27,
+          "reason": "参考文献条目 — non-actionable"
+        },
+        {
+          "chunk_order": 28,
+          "reason": "参考文献条目 — non-actionable"
+        },
+        {
+          "chunk_order": 29,
+          "reason": "参考文献条目 — non-actionable"
+        },
+        {
+          "chunk_order": 30,
+          "reason": "参考文献条目 — non-actionable"
+        },
+        {
+          "chunk_order": 31,
+          "reason": "参考文献条目 — non-actionable"
+        },
+        {
+          "chunk_order": 32,
+          "reason": "参考文献条目 — non-actionable"
+        },
+        {
+          "chunk_order": 33,
+          "reason": "参考文献条目 — non-actionable"
+        },
+        {
+          "chunk_order": 34,
+          "reason": "参考文献条目 — non-actionable"
+        },
+        {
+          "chunk_order": 35,
+          "reason": "参考文献条目 — non-actionable"
+        },
+        {
+          "chunk_order": 36,
+          "reason": "参考文献条目 — non-actionable"
+        },
+        {
+          "chunk_order": 37,
+          "reason": "参考文献条目 — non-actionable"
+        },
+        {
+          "chunk_order": 38,
+          "reason": "参考文献条目 — non-actionable"
+        },
+        {
+          "chunk_order": 39,
+          "reason": "参考文献条目 — non-actionable"
+        },
+        {
+          "chunk_order": 40,
+          "reason": "参考文献条目 — non-actionable"
+        },
+        {
+          "chunk_order": 41,
+          "reason": "参考文献条目 — non-actionable"
+        },
+        {
+          "chunk_order": 42,
+          "reason": "参考文献条目 — non-actionable"
+        },
+        {
+          "chunk_order": 43,
+          "reason": "参考文献条目 — non-actionable"
+        },
+        {
+          "chunk_order": 44,
+          "reason": "参考文献条目 — non-actionable"
+        }
+      ]
+    }
+  ]
+}
