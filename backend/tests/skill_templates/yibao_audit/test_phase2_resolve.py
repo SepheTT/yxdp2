@@ -1,0 +1,30 @@
+import sys, json
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _base import SkillTestCase
+import fixtures
+
+class TestPhase2Resolve(SkillTestCase):
+    def test_comprehensive_when_notice_present(self):
+        fixtures.write_notice(self.work)
+        import resolve_context
+        self.assertEqual(resolve_context.main(), 0)
+        ctx = json.loads((self.work / "audit_context.json").read_text())
+        self.assertEqual(ctx["mode"], "comprehensive")
+        self.assertTrue(ctx["notice_present"])
+
+    def test_self_audit_when_no_notice(self):  # 向后兼容
+        import resolve_context
+        self.assertEqual(resolve_context.main(), 0)
+        ctx = json.loads((self.work / "audit_context.json").read_text())
+        self.assertEqual(ctx["mode"], "self_audit")
+
+    def test_invalid_sqlite_error_code(self):
+        (self.input / "ENC-IP-BROKEN.sqlite").write_text("not a sqlite file")
+        # 删除有效 fixture，使 BROKEN 成为唯一/首选 ENC
+        (self.enc_path).unlink()
+        import resolve_context
+        rc = resolve_context.main()
+        ctx = json.loads((self.work / "audit_context.json").read_text())
+        self.assertEqual(ctx.get("error_code"), "enc_db_unreadable")
+        self.assertNotEqual(rc, 0)

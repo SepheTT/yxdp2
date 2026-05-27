@@ -1,0 +1,106 @@
+import sys, json
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _base import SkillTestCase
+import fixtures
+
+class TestPhase2Validate(SkillTestCase):
+    def setUp(self):
+        super().setUp()
+        fixtures.write_notice(self.work)
+        # reconcile 的 rule_applicability 依赖 evaluations.json，故先跑评估流水线
+        import resolve_context, notice_points, match_rules, evaluate_deterministic, reconcile
+        resolve_context.main(); notice_points.main()
+        match_rules.main(); evaluate_deterministic.main(); reconcile.main()
+        # 取一条真实证据文本做合法申诉 excerpt
+        import appeal_utils as au
+        conn = au.open_ro(self.enc_path)
+        self.real = conn.execute("SELECT evidence_id, chunk_text FROM evidence_chunk WHERE chunk_text!='' LIMIT 1").fetchone()
+
+    def _write(self, payload):
+        (self.output / "audit_result.json").write_text(json.dumps(payload, ensure_ascii=False))
+
+    def test_reconciliation_ref_must_exist(self):
+        self._write({"mode": "comprehensive", "findings": [],
+                     "reconciliation": [{"point_id": "P9", "check_id": "P9-count", "reasoning": "x"}]})
+        import validate_result
+        self.assertEqual(validate_result.main(), 1)
+        v = json.loads((self.work / "validation.json").read_text())
+        self.assertTrue(any(e["code"] == "reconciliation_ref_not_found" for e in v["errors"]))
+
+    def test_appeal_evidence_required(self):
+        self._write({"mode": "comprehensive", "findings": [],
+                     "appeal_items": [{"point_id": "P1", "support_status": "strong_support", "evidence": []}]})
+        import validate_result
+        self.assertEqual(validate_result.main(), 1)
+        v = json.loads((self.work / "validation.json").read_text())
+        self.assertTrue(any(e["code"] == "appeal_evidence_required" for e in v["errors"]))
+
+    def test_valid_comprehensive_passes(self):
+        # 取权威对账里一条真实 check
+        recon = json.loads((self.work / "reconciliation.json").read_text())["checks"]
+        c = next(c for c in recon if c["discrepancy"] and c.get("status") != "invalid")
+        # 通知 fixture 产出 P1/P2/P3，覆盖度门禁要求每个争议点都被申诉覆盖（P2/P3 用 insufficient_info 无需证据）
+        self._write({"mode": "comprehensive",
+                     "findings": [{"item_id": "F1", "mi_code": "P-OK", "violation_type": "医疗服务项目限定单价收费",
+                                   "support_status": "compliant", "evidence": []}],  # compliant 无需证据（Phase1）
+                     "appeal_items": [{"point_id": "P1", "support_status": "strong_support",
+                                       "evidence": [{"evidence_id": self.real["evidence_id"], "excerpt": self.real["chunk_text"][:40]}]},
+                                      {"point_id": "P2", "support_status": "insufficient_info", "evidence": []},
+                                      {"point_id": "P3", "support_status": "insufficient_info", "evidence": []}],
+                     "reconciliation": [{"point_id": c["point_id"], "check_id": c["check_id"], "reasoning": "通知与事实不符"}]})
+        import validate_result
+        self.assertEqual(validate_result.main(), 0)
+
+    def test_reconciliation_absence_proof_accepted(self):
+        # CT existence(not_found) 无实物证据，但 absence_checked=True → 引用应被接受（不报 evidence_missing）
+        recon = json.loads((self.work / "reconciliation.json").read_text())["checks"]
+        c = next(c for c in recon if c["check_type"] == "existence" and c["discrepancy"] and c.get("absence_checked"))
+        self._write({"mode": "comprehensive",
+                     "findings": [{"item_id": "F1", "mi_code": "P-OK", "violation_type": "医疗服务项目限定单价收费",
+                                   "support_status": "compliant", "evidence": []}],
+                     "appeal_items": [{"point_id": p, "support_status": "insufficient_info", "evidence": []}
+                                      for p in ("P1", "P2", "P3")],  # 覆盖度门禁：每个通知争议点须被申诉覆盖
+                     "reconciliation": [{"point_id": c["point_id"], "check_id": c["check_id"], "reasoning": "病历中无此项目"}]})
+        import validate_result
+        self.assertEqual(validate_result.main(), 0)
+
+    def test_reconciliation_db_proof_accepted(self):
+        # P-OK rule_applicability 仅有 db_proof（无患者证据、非 absence）→ 引用应被接受
+        recon = json.loads((self.work / "reconciliation.json").read_text())["checks"]
+        c = next(c for c in recon if c["check_type"] == "rule_applicability" and c["discrepancy"]
+                 and c.get("db_proof") and not c.get("source_evidence_ids") and not c.get("absence_checked"))
+        self._write({"mode": "comprehensive",
+                     "findings": [{"item_id": "F1", "mi_code": "P-OK", "violation_type": "医疗服务项目限定单价收费",
+                                   "support_status": "compliant", "evidence": []}],
+                     "appeal_items": [{"point_id": p, "support_status": "insufficient_info", "evidence": []}
+                                      for p in ("P1", "P2", "P3")],  # 覆盖度门禁：每个通知争议点须被申诉覆盖
+                     "reconciliation": [{"point_id": c["point_id"], "check_id": c["check_id"], "reasoning": "DB 重算判定合规，认定不成立"}]})
+        import validate_result
+        self.assertEqual(validate_result.main(), 0)
+
+    def test_empty_notice_blocks_notice_unparsed(self):
+        # comprehensive 但通知 0 个争议点 → block（notice_unparsed）
+        (self.work / "notice_points.json").write_text(json.dumps({"points": []}, ensure_ascii=False))
+        self._write({"mode": "comprehensive",
+                     "findings": [{"item_id": "F1", "mi_code": "P-OK", "violation_type": "医疗服务项目限定单价收费",
+                                   "support_status": "compliant", "evidence": []}]})
+        import validate_result
+        self.assertEqual(validate_result.main(), 1)
+        v = json.loads((self.work / "validation.json").read_text())
+        self.assertTrue(any(e["code"] == "notice_unparsed" for e in v["errors"]))
+
+    def test_low_confidence_point_strong_support_blocked(self):
+        # low_confidence 通知点被据以做 strong_support → block（appeal_on_low_confidence_point）
+        (self.work / "notice_points.json").write_text(json.dumps(
+            {"points": [{"point_id": "PLC", "parse_status": "low_confidence", "match_status": "not_found"}]},
+            ensure_ascii=False))
+        self._write({"mode": "comprehensive",
+                     "findings": [{"item_id": "F1", "mi_code": "P-OK", "violation_type": "医疗服务项目限定单价收费",
+                                   "support_status": "compliant", "evidence": []}],
+                     "appeal_items": [{"point_id": "PLC", "support_status": "strong_support",
+                                       "evidence": [{"evidence_id": self.real["evidence_id"], "excerpt": self.real["chunk_text"][:40]}]}]})
+        import validate_result
+        self.assertEqual(validate_result.main(), 1)
+        v = json.loads((self.work / "validation.json").read_text())
+        self.assertTrue(any(e["code"] == "appeal_on_low_confidence_point" for e in v["errors"]))

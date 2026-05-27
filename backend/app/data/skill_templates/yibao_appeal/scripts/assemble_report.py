@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import simulate_appeal
 from appeal_utils import OUTPUT_DIR, WORK_DIR, load_json
 
 
@@ -73,6 +74,12 @@ def main() -> int:
 
     lines.extend(["## 四、申诉依据分析", ""])
     for item in data.get("appeal_items") or []:
+        no_real_basis = simulate_appeal.should_generate_for(item)
+        suggested_argument = (
+            "真实证据不足，未生成正式申诉依据"
+            if no_real_basis
+            else esc(item.get("suggested_argument") or "未填写")
+        )
         lines.extend([
             f"### {esc(item.get('item_id'))}：{esc(item.get('support_status'))}",
             "",
@@ -80,9 +87,20 @@ def main() -> int:
             "",
             "建议表述：",
             "",
-            esc(item.get("suggested_argument") or "未填写"),
+            suggested_argument,
             "",
         ])
+        sim = simulate_appeal.simulated_argument_for_item(item)
+        if sim:
+            lines.extend([
+                f"{esc(sim.get('label'))}：",
+                "",
+                esc(sim.get("text")),
+                "",
+            ])
+            materials = [esc(m) for m in (sim.get("materials") or []) if esc(m)]
+            if materials:
+                lines.extend(["模拟证明材料：", "", "；".join(materials), ""])
 
     lines.extend(["## 五、证据不足与补充材料建议", ""])
     for item in data.get("appeal_items") or []:
@@ -94,7 +112,10 @@ def main() -> int:
 
     lines.extend(["## 六、申诉文本草稿", ""])
     for item in data.get("appeal_items") or []:
-        lines.append(f"{esc(item.get('item_id'))}：{esc(item.get('suggested_argument') or '')}")
+        if simulate_appeal.should_generate_for(item):
+            lines.append(f"{esc(item.get('item_id'))}：真实证据不足，未生成正式申诉文本；可参考上方模拟申诉理由")
+        else:
+            lines.append(f"{esc(item.get('item_id'))}：{esc(item.get('suggested_argument') or '')}")
         lines.append("")
 
     lines.extend(["## 七、人工复核提示", "", *bullet_lines(data.get("manual_review_required")), ""])
