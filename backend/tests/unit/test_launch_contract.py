@@ -4,6 +4,7 @@ from app.services.launch_contract_service import (
     infer_launch_contract,
     validate_launch_contract,
 )
+from app.services.skill_service import resolve_preferred_entry_shell
 
 
 class TestValidateLaunchContract(unittest.TestCase):
@@ -211,8 +212,8 @@ class TestInferLaunchContract(unittest.TestCase):
         self.assertEqual(c["mode"], "chat")
         self.assertEqual(c["result_surface"], "chat_session")
 
-    def test_general_flexible_ignores_legacy_job_launch_contract(self):
-        """General skills always normalize to chat even if a legacy job contract is stored."""
+    def test_general_flexible_ignores_generic_legacy_job_launch_contract(self):
+        """General skills stay chat-first when only a generic legacy job contract is stored."""
         c = infer_launch_contract(
             skill=self._skill(execution_profile="general_flexible"),
             version=self._version(
@@ -221,6 +222,25 @@ class TestInferLaunchContract(unittest.TestCase):
         )
         self.assertEqual(c["mode"], "chat")
         self.assertEqual(c["result_surface"], "chat_session")
+
+    def test_general_flexible_honors_explicit_general_file_job_contract(self):
+        """General file skills can opt into the run form with an explicit contract."""
+        c = infer_launch_contract(
+            skill=self._skill(execution_profile="general_flexible"),
+            version=self._version(
+                launch_contract_json=(
+                    '{"mode":"job","result_surface":"artifact_preview",'
+                    '"runner_scope":"general","accepts_file_types":["sqlite","txt"],'
+                    '"requires_upload":true,"max_files_per_run":2}'
+                ),
+            ),
+        )
+        self.assertEqual(c["mode"], "job")
+        self.assertEqual(c["result_surface"], "artifact_preview")
+        self.assertEqual(c["runner_scope"], "general")
+        self.assertEqual(c["accepts_file_types"], ["sqlite", "txt"])
+        self.assertTrue(c["requires_upload"])
+        self.assertEqual(c["max_files_per_run"], 2)
 
     def test_general_flexible_with_reasoning_schema_is_chat(self):
         """Non-case skills stay chat-first even when reasoning_schema is present."""
@@ -334,6 +354,28 @@ class TestLaunchContractInListContext(unittest.TestCase):
         c = infer_launch_contract(skill=skill, version=None)
         self.assertEqual(c["mode"], "job")
         self.assertEqual(c["result_surface"], "review_detail")
+
+
+class TestPreferredEntryShell(unittest.TestCase):
+    def test_general_job_contract_uses_run_page_fallback(self):
+        shell = resolve_preferred_entry_shell(
+            {"skill_id": "s1", "execution_profile": "general_flexible", "skill_scope": "general"},
+            {"skill_version_id": "v1", "runtime_adapter": "deep_agent"},
+            launch_contract={
+                "mode": "job",
+                "runner_scope": "general",
+                "result_surface": "artifact_preview",
+            },
+        )
+        self.assertIsNone(shell)
+
+    def test_general_chat_contract_prefers_chat(self):
+        shell = resolve_preferred_entry_shell(
+            {"skill_id": "s1", "execution_profile": "general_flexible", "skill_scope": "general"},
+            {"skill_version_id": "v1", "runtime_adapter": "deep_agent"},
+            launch_contract={"mode": "chat", "runner_scope": "general", "result_surface": "chat_session"},
+        )
+        self.assertEqual(shell, "chat")
 
 
 if __name__ == "__main__":

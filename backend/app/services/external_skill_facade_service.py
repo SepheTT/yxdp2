@@ -40,6 +40,7 @@ DEFAULT_ALLOWED_MODES = ["production", "sandbox"]
 DEFAULT_MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024
 DEFAULT_GENERAL_FILE_SKILL_MAX_FILES = 5
 DEFAULT_GENERAL_FILE_SKILL_ALLOWED_CONTENT_TYPES = {"application/pdf"}
+PDF_ONLY_ADAPTER_KINDS = {"case_review_pdf"}
 TABLE_BATCH_ALLOWED_CONTENT_TYPES = {
     "text/csv",
     "application/csv",
@@ -350,9 +351,9 @@ def _validate_file_policy(
     if adapter_kind == CLINICAL_PRESCRIPTION_REVIEW_ADAPTER_KIND and files:
         raise ExternalFacadeError(400, "REQUEST_VALIDATION_FAILED", "clinical_prescription_review does not accept files")
     if adapter_kind == "general_file_skill" and not files:
-        raise ExternalFacadeError(400, "REQUEST_VALIDATION_FAILED", "general_file_skill requires 1-5 PDF files")
+        raise ExternalFacadeError(400, "REQUEST_VALIDATION_FAILED", "general_file_skill requires 1-5 files")
     if adapter_kind == "general_file_skill" and len(files) > DEFAULT_GENERAL_FILE_SKILL_MAX_FILES:
-        raise ExternalFacadeError(400, "REQUEST_VALIDATION_FAILED", "general_file_skill accepts at most 5 PDF files")
+        raise ExternalFacadeError(400, "REQUEST_VALIDATION_FAILED", "general_file_skill accepts at most 5 files")
     if adapter_kind == "clinical_table_batch" and len(files) != 1:
         raise ExternalFacadeError(400, "REQUEST_VALIDATION_FAILED", "clinical_table_batch requires exactly one Excel/CSV file")
     if max_files and len(files) > max_files:
@@ -365,7 +366,7 @@ def _validate_file_policy(
             raise ExternalFacadeError(400, "REQUEST_VALIDATION_FAILED", "file content type is not allowed")
         if max_file_size and len(file_payload.data) > max_file_size:
             raise ExternalFacadeError(400, "REQUEST_VALIDATION_FAILED", "file is too large")
-        if adapter_kind in {"case_review_pdf", "general_file_skill"} and not file_payload.data.startswith(b"%PDF"):
+        if adapter_kind in PDF_ONLY_ADAPTER_KINDS and not file_payload.data.startswith(b"%PDF"):
             raise ExternalFacadeError(400, "REQUEST_VALIDATION_FAILED", "PDF magic bytes are invalid")
 
 

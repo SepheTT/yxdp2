@@ -339,10 +339,12 @@ def resolve_preferred_entry_shell(
     version: dict[str, Any] | None = None,
     *,
     launch_contract: dict[str, Any] | None = None,
-) -> str:
+) -> str | None:
     runner_scope = _resolve_runner_scope_for_skill(skill, version=version)
     if runner_scope == "case":
         return "case_workspace"
+    if launch_contract and str(launch_contract.get("mode") or "").strip() != "chat":
+        return None
     return "chat"
 
 

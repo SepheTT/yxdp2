@@ -20,7 +20,8 @@ class GeneralFileSkillCreateRunTests(unittest.TestCase):
             scopes=[],
         )
 
-    def _general_file_exposure(self):
+    def _general_file_exposure(self, allowed_content_types: list[str] | None = None):
+        allowed = allowed_content_types or ["application/pdf"]
         return {
             "exposure_id": "exp-file-1",
             "tenant_id": "tenant-1",
@@ -31,7 +32,7 @@ class GeneralFileSkillCreateRunTests(unittest.TestCase):
             "adapter_kind": "general_file_skill",
             "input_schema_json": "{}",
             "output_schema_json": "{}",
-            "file_policy_json": '{"max_files":5,"allowed_content_types":["application/pdf"]}',
+            "file_policy_json": json.dumps({"max_files": 5, "allowed_content_types": allowed}),
             "runtime_options_json": "{}",
         }
 
@@ -72,6 +73,46 @@ class GeneralFileSkillCreateRunTests(unittest.TestCase):
             ]
             self.assertEqual(len(artifact_inserts), 2)
             self.assertEqual(len([path for path in Path(tmpdir).rglob("*") if path.is_file()]), 2)
+
+    @patch("app.services.external_skill_facade_service.execute")
+    @patch("app.services.external_skill_facade_service.fetch_one")
+    def test_general_file_skill_accepts_non_pdf_when_file_policy_allows_it(self, mock_fetch_one, mock_execute):
+        from app.services.external_skill_facade_service import ExternalFilePayload, create_external_run
+
+        mock_fetch_one.side_effect = [
+            None,
+            self._general_file_exposure(allowed_content_types=["application/vnd.sqlite3", "text/plain"]),
+        ]
+        with tempfile.TemporaryDirectory() as tmpdir, patch(
+            "app.services.external_skill_facade_service.get_settings",
+            return_value=SimpleNamespace(
+                external_artifact_root=Path(tmpdir),
+                external_facade_global_active_run_limit=0,
+                external_facade_active_freshness_minutes=30,
+            ),
+        ):
+            response = create_external_run(
+                MagicMock(),
+                self._ctx(),
+                idempotency_key="idem-sqlite-task",
+                envelope={
+                    "external_skill_id": "insurance_appeal.v1",
+                    "input": {"text": "违规通知：一次性耗材收费数量不符"},
+                    "options": {"mode": "production"},
+                },
+                files=[
+                    ExternalFilePayload("enc-db", "ENC-001.sqlite", "application/vnd.sqlite3", b"SQLite format 3\x00"),
+                    ExternalFilePayload("notice", "notice.txt", "text/plain", b"notice text"),
+                ],
+            )
+
+            self.assertEqual(response["status"], "accepted")
+            artifact_inserts = [
+                call
+                for call in mock_execute.call_args_list
+                if "INSERT INTO external_run_artifacts" in call.args[1]
+            ]
+            self.assertEqual(len(artifact_inserts), 2)
 
     @patch("app.services.external_skill_facade_service.fetch_one")
     def test_general_file_skill_rejects_more_than_five_files_before_staging(self, mock_fetch_one):
@@ -184,7 +225,7 @@ class GeneralFileSkillAdapterTests(unittest.TestCase):
 
     @patch("app.services.general_task_service.submit_external_general_file_task")
     @patch("app.external.adapters._import_external_artifact_as_file")
-    def test_submit_imports_pdfs_and_calls_single_general_helper(self, mock_import, mock_submit):
+    def test_submit_imports_files_and_calls_single_general_helper(self, mock_import, mock_submit):
         from app.external.adapters import GeneralFileSkillAdapter
 
         mock_import.side_effect = [
@@ -197,8 +238,8 @@ class GeneralFileSkillAdapterTests(unittest.TestCase):
             MagicMock(),
             self._run_row(),
             [
-                {"artifact_id": "artifact-1", "content_type": "application/pdf", "storage_key": "runs/a.pdf"},
-                {"artifact_id": "artifact-2", "content_type": "application/pdf", "storage_key": "runs/b.pdf"},
+                {"artifact_id": "artifact-1", "content_type": "application/vnd.sqlite3", "storage_key": "runs/a.sqlite"},
+                {"artifact_id": "artifact-2", "content_type": "text/plain", "storage_key": "runs/b.txt"},
             ],
         )
 

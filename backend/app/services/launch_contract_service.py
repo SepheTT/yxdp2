@@ -88,15 +88,6 @@ def infer_launch_contract(
 
     runtime_adapter = _resolve_runtime_adapter(skill, version)
     runner_scope = _resolve_runner_scope(skill, version)
-    if runner_scope != "case":
-        return _enrich_v2_fields(
-            _chat_contract(),
-            skill=skill,
-            version=version,
-            runtime_adapter=runtime_adapter,
-            runner_scope=runner_scope,
-            reasoning_schema=reasoning_schema,
-        )
 
     # 1. Explicit contract on version
     if version:
@@ -104,6 +95,27 @@ def infer_launch_contract(
         if isinstance(explicit, dict):
             validated = validate_launch_contract(explicit)
             if validated:
+                if _should_honor_explicit_contract(explicit, validated, runner_scope):
+                    return _enrich_v2_fields(
+                        validated,
+                        skill=skill,
+                        version=version,
+                        runtime_adapter=runtime_adapter,
+                        runner_scope=runner_scope,
+                        reasoning_schema=reasoning_schema,
+                    )
+            else:
+                logger.warning(
+                    "Skill %s has invalid explicit launch_contract, falling back to inference",
+                    skill.get("skill_id"),
+                )
+
+    # 2. Explicit default contract on skill
+    explicit_default = loads_json(skill.get("default_launch_contract_json"), None)
+    if isinstance(explicit_default, dict):
+        validated = validate_launch_contract(explicit_default)
+        if validated:
+            if _should_honor_explicit_contract(explicit_default, validated, runner_scope):
                 return _enrich_v2_fields(
                     validated,
                     skill=skill,
@@ -112,27 +124,20 @@ def infer_launch_contract(
                     runner_scope=runner_scope,
                     reasoning_schema=reasoning_schema,
                 )
+        else:
             logger.warning(
-                "Skill %s has invalid explicit launch_contract, falling back to inference",
+                "Skill %s has invalid default_launch_contract, falling back to inference",
                 skill.get("skill_id"),
             )
 
-    # 2. Explicit default contract on skill
-    explicit_default = loads_json(skill.get("default_launch_contract_json"), None)
-    if isinstance(explicit_default, dict):
-        validated = validate_launch_contract(explicit_default)
-        if validated:
-            return _enrich_v2_fields(
-                validated,
-                skill=skill,
-                version=version,
-                runtime_adapter=runtime_adapter,
-                runner_scope=runner_scope,
-                reasoning_schema=reasoning_schema,
-            )
-        logger.warning(
-            "Skill %s has invalid default_launch_contract, falling back to inference",
-            skill.get("skill_id"),
+    if runner_scope != "case":
+        return _enrich_v2_fields(
+            _chat_contract(),
+            skill=skill,
+            version=version,
+            runtime_adapter=runtime_adapter,
+            runner_scope=runner_scope,
+            reasoning_schema=reasoning_schema,
         )
 
     # 3. Infer from runtime_mode / runtime_adapter
@@ -226,6 +231,30 @@ def _has_document_units(reasoning_schema: Optional[dict[str, Any]]) -> bool:
         isinstance(u, dict) and u.get("unit_type") in ("summary", "education")
         for u in units
     )
+
+
+def _should_honor_explicit_contract(
+    raw: dict[str, Any],
+    validated: dict[str, Any],
+    runner_scope: str,
+) -> bool:
+    """Keep general skills chat-first unless they intentionally declare file/job IO.
+
+    Older general skills may have inherited generic job launch_contract rows. Those
+    should not silently move from chat to the run form. A contract that explicitly
+    opts into general runner scope, upload requirements, or accepted file types is
+    treated as intentional and honored.
+    """
+    if runner_scope == "case":
+        return True
+    if validated.get("mode") == "chat":
+        return True
+    raw_runner_scope = str(raw.get("runner_scope") or "").strip().lower()
+    if raw_runner_scope == "general":
+        return True
+    if "accepts_file_types" in raw or "requires_upload" in raw or "input_mode" in raw:
+        return True
+    return False
 
 
 def _resolve_runner_scope(skill: dict[str, Any], version: Optional[dict[str, Any]]) -> str:

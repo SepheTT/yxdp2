@@ -220,12 +220,9 @@ class GeneralFileSkillAdapter(GeneralJsonSkillAdapter):
 
     def submit_or_run(self, conn: Any, run_row: dict[str, Any], artifacts: list[dict[str, Any]]) -> AdapterRunRef:
         if not artifacts:
-            raise ValueError("general_file_skill requires PDF artifacts")
+            raise ValueError("general_file_skill requires file artifacts")
         if len(artifacts) > 5:
-            raise ValueError("general_file_skill accepts at most 5 PDF artifacts")
-        for artifact in artifacts:
-            if str(artifact.get("content_type") or "").lower() != "application/pdf":
-                raise ValueError("general_file_skill accepts PDF artifacts only")
+            raise ValueError("general_file_skill accepts at most 5 file artifacts")
         runtime_options = _loads_json(run_row.get("runtime_options_json"), {})
         if isinstance(runtime_options, dict) and runtime_options.get("kb_doc_ids"):
             raise ValueError("general_file_skill does not support kb_doc_ids in V0")

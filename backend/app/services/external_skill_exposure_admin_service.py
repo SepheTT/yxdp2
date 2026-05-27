@@ -840,7 +840,7 @@ def _validate_file_descriptors(exposure: dict[str, Any], files: list[Any]) -> li
     if adapter_kind == "clinical_table_batch" and len(files) != 1:
         errors.append({"code": "FILE_COUNT_INVALID", "message": "This exposure requires exactly one Excel/CSV file."})
     if adapter_kind == "general_file_skill" and not 1 <= len(files) <= 5:
-        errors.append({"code": "FILE_COUNT_INVALID", "message": "This exposure requires 1-5 PDF files."})
+        errors.append({"code": "FILE_COUNT_INVALID", "message": "This exposure requires 1-5 files."})
     if max_files and len(files) > max_files:
         errors.append({"code": "FILE_COUNT_INVALID", "message": "Too many files for this exposure policy."})
     seen: set[str] = set()
