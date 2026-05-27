@@ -291,17 +291,63 @@ def _ddi_target_drugs_from_condition(op: str, args: dict[str, Any]) -> set[str]:
     return targets
 
 
+_DDI_SEVERITY_RANK = {"critical": 4, "high": 3, "medium": 2, "low": 1, "undetermined": 0, "": 0}
+
+
+def _ddi_severity_rank(value: Any) -> int:
+    return _DDI_SEVERITY_RANK.get(_text(value).lower(), 0)
+
+
+def _rx_canonical_ppi_names(
+    prescriptions: list[dict[str, Any]],
+    *,
+    clinical_dictionaries: dict[str, Any],
+) -> set[str]:
+    """Canonical PPI names actually present in the prescriptions."""
+    names: set[str] = set()
+    for rx in prescriptions:
+        if _rx_drug_class(rx, clinical_dictionaries=clinical_dictionaries) != "PPI":
+            continue
+        canonical = _normalized_name(rx, clinical_dictionaries=clinical_dictionaries)
+        if canonical:
+            names.add(canonical)
+    return names
+
+
+def _entry_anchor_applies(entry: dict[str, Any], rx_ppi_canonicals: set[str] | None) -> bool:
+    """Return True if the catalog entry applies to the actual PPI(s) in the prescription.
+
+    Class-wide entries (`applies_class_wide=True` or missing anchor metadata) always apply.
+    Per-PPI entries require at least one of their `anchor_ppis` to be present in the
+    prescription's PPI set; this prevents per-PPI evidence from being broadcast to other
+    PPI subtypes.
+    """
+    if rx_ppi_canonicals is None:
+        return True
+    if entry.get("applies_class_wide") is True:
+        return True
+    anchor_ppis = entry.get("anchor_ppis")
+    if not anchor_ppis:
+        # Back-compat: legacy catalog entry with no anchor metadata → class-wide.
+        return True
+    entry_anchors = {_text(item) for item in anchor_ppis if _text(item)}
+    return bool(entry_anchors & rx_ppi_canonicals)
+
+
 def _matching_ddi_entries(
     prescriptions: list[dict[str, Any]],
     *,
     clinical_dictionaries: dict[str, Any],
     target_drugs: set[str] | None = None,
+    rx_ppi_canonicals: set[str] | None = None,
 ) -> list[dict[str, Any]]:
     matches: list[dict[str, Any]] = []
     for entry in _ddi_catalog_entries(clinical_dictionaries):
         drug = _text(entry.get("drug"))
         aliases = [drug, *list(entry.get("aliases") or [])]
         if target_drugs and not any(_text(alias) in target_drugs for alias in aliases):
+            continue
+        if not _entry_anchor_applies(entry, rx_ppi_canonicals):
             continue
         if any(_rx_matches_alias(rx, aliases, clinical_dictionaries=clinical_dictionaries) for rx in prescriptions):
             matches.append(entry)
@@ -352,11 +398,17 @@ def _clinical_action_from_assets(assets: list[dict[str, Any]]) -> dict[str, Any]
     if not ddi_assets:
         return None
     severities = [_text(asset.get("severity")) for asset in ddi_assets if _text(asset.get("severity"))]
+    max_severity = max(severities, key=_ddi_severity_rank, default="") if severities else ""
     return {
-        "severity": severities[0] if severities else "medium",
+        "severity": max_severity or "medium",
         "mechanism": "；".join(_text(asset.get("mechanism")) for asset in ddi_assets if _text(asset.get("mechanism"))),
         "management": "；".join(_text(asset.get("management")) for asset in ddi_assets if _text(asset.get("management"))),
         "monitoring": "；".join(_text(asset.get("monitoring")) for asset in ddi_assets if _text(asset.get("monitoring"))),
+        "per_asset_severity": {
+            _text(asset.get("asset_id")): _text(asset.get("severity"))
+            for asset in ddi_assets
+            if _text(asset.get("asset_id"))
+        },
     }
 
 
@@ -402,6 +454,17 @@ def _finding(
     prescription_ids = [_text(rx.get("prescription_id")) for rx in involved_rx if _text(rx.get("prescription_id"))]
     clinical_action = _clinical_action_from_assets(matched_assets or [])
     recommendation = _rule_recommendation(rule)
+    # For DDI findings, escalate finding severity to the max severity among matched assets so
+    # downstream projection surfaces critical/contraindicated DDI without being clamped by the
+    # watchlist rule's medium default. Use the rule's own rule_group ("ddi_pair_hit") rather
+    # than the caller-supplied rule_group parameter (which may be a fallback dimension code).
+    base_severity = _severity(rule)
+    severity = base_severity
+    rule_group_self = _text(rule.get("rule_group"))
+    if rule_group_self == "ddi_pair_hit" and isinstance(clinical_action, dict):
+        asset_severity = _text(clinical_action.get("severity"))
+        if asset_severity and _ddi_severity_rank(asset_severity) > _ddi_severity_rank(base_severity):
+            severity = asset_severity
     return {
         "finding_id": finding_id,
         "finding_type": "issue",
@@ -413,8 +476,8 @@ def _finding(
         "_rule_refs": [rule_id],
         "rule_group": rule_group,
         "dimension": _text(rule.get("dimension")),
-        "risk_level": _severity(rule),
-        "severity": _severity(rule),
+        "risk_level": severity,
+        "severity": severity,
         "title": f"rule_id={rule_id} 触发",
         "trigger_description": trigger_explanation or f"rule_id={rule_id} 触发",
         "reasoning_path": "deterministic_table_rule_screening",
@@ -1082,15 +1145,74 @@ def _condition_detail(
 
     elif op in {"ddi_pair_in_catalog", "has_drug_pair"}:
         target_drugs = _ddi_target_drugs_from_condition(op, args)
+        rx_ppi_canonicals = _rx_canonical_ppi_names(prescriptions, clinical_dictionaries=clinical_dictionaries)
         entries = _matching_ddi_entries(
             prescriptions,
             clinical_dictionaries=clinical_dictionaries,
             target_drugs=target_drugs or None,
+            rx_ppi_canonicals=rx_ppi_canonicals,
         )
-        assets.extend(_ddi_asset(item) for item in entries[:3])
-        actual = {"drug_pair": " + ".join(_normalized_name(rx, clinical_dictionaries=clinical_dictionaries) for rx in matched)}
+        # Sort applicable entries by severity (max first) so high/critical pairs surface first in actual + assets.
+        entries.sort(key=lambda e: _ddi_severity_rank(e.get("severity")), reverse=True)
+        assets.extend(_ddi_asset(item) for item in entries[:6])
+        ppi_names = [name for name in sorted(rx_ppi_canonicals)] if rx_ppi_canonicals else [
+            _normalized_name(rx, clinical_dictionaries=clinical_dictionaries)
+            for rx in matched
+            if _rx_drug_class(rx, clinical_dictionaries=clinical_dictionaries) == "PPI"
+        ]
+        target_names = [
+            _normalized_name(rx, clinical_dictionaries=clinical_dictionaries) or _raw_name(rx)
+            for rx in matched
+            if _rx_drug_class(rx, clinical_dictionaries=clinical_dictionaries) != "PPI"
+        ]
+        primary_anchor = ppi_names[0] if ppi_names else ""
+        pair_strings: list[str] = []
+        for target in target_names:
+            if not target:
+                continue
+            if primary_anchor:
+                pair_strings.append(f"{primary_anchor} + {target}")
+            else:
+                pair_strings.append(target)
+        if not pair_strings and ppi_names and target_names:
+            pair_strings.append(" + ".join(filter(None, [primary_anchor, target_names[0]])))
+        actual = {
+            "drug_pair": "；".join(pair_strings) or " + ".join(
+                _normalized_name(rx, clinical_dictionaries=clinical_dictionaries) for rx in matched
+            ),
+            "anchor_ppi": primary_anchor,
+            "ppis_in_prescription": sorted(ppi_names),
+            "ddi_targets": [
+                {
+                    "drug": _text(entry.get("drug")),
+                    "severity": _text(entry.get("severity")),
+                    "anchor_ppis": list(entry.get("anchor_ppis") or []),
+                    "applies_class_wide": bool(entry.get("applies_class_wide")),
+                }
+                for entry in entries[:6]
+            ],
+        }
         if assets:
-            expected = {"management": "；".join(_text(asset.get("management")) for asset in assets if _text(asset.get("management")))}
+            asset_severities = [_text(asset.get("severity")) for asset in assets if _text(asset.get("severity"))]
+            severity_max = max(asset_severities, key=_ddi_severity_rank, default="") if asset_severities else ""
+            expected = {
+                "management": "；".join(
+                    _text(asset.get("management"))
+                    for asset in assets
+                    if _text(asset.get("management"))
+                ),
+                "mechanism": "；".join(
+                    _text(asset.get("mechanism"))
+                    for asset in assets
+                    if _text(asset.get("mechanism"))
+                ),
+                "monitoring": "；".join(
+                    _text(asset.get("monitoring"))
+                    for asset in assets
+                    if _text(asset.get("monitoring"))
+                ),
+                "severity": severity_max,
+            }
             reason_parts.append("药物组合命中 PPI DDI 结构化目录")
 
     elif op == "hp_regimen_incomplete":
@@ -1382,14 +1504,30 @@ def _condition_match(
             clinical_dictionaries=clinical_dictionaries,
         )
         target_drugs = {_text(item) for item in args.get("interacting_drugs") or [] if _text(item)}
-        aliases = _ddi_aliases_for_drugs(clinical_dictionaries, target_drugs)
-        target_items = [
-            rx for rx in prescriptions
-            if _rx_matches_alias(rx, aliases, clinical_dictionaries=clinical_dictionaries)
-        ]
-        if not anchor_items or not target_items:
+        rx_ppi_canonicals = _rx_canonical_ppi_names(prescriptions, clinical_dictionaries=clinical_dictionaries)
+        applicable_entries = _matching_ddi_entries(
+            prescriptions,
+            clinical_dictionaries=clinical_dictionaries,
+            target_drugs=target_drugs or None,
+            rx_ppi_canonicals=rx_ppi_canonicals,
+        )
+        if not anchor_items or not applicable_entries:
             return []
-        return _merge_rx_items(anchor_items[:1] + target_items[:1])
+        # Collect all prescription items that match at least one applicable catalog entry's aliases.
+        target_items: list[dict[str, Any]] = []
+        seen_ids: set[int] = set()
+        for entry in applicable_entries:
+            drug = _text(entry.get("drug"))
+            entry_aliases = [drug, *list(entry.get("aliases") or [])]
+            for rx in prescriptions:
+                if id(rx) in seen_ids:
+                    continue
+                if _rx_matches_alias(rx, entry_aliases, clinical_dictionaries=clinical_dictionaries):
+                    seen_ids.add(id(rx))
+                    target_items.append(rx)
+        if not target_items:
+            return []
+        return _merge_rx_items(anchor_items[:1] + target_items)
     return []
 
 

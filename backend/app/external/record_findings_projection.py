@@ -551,11 +551,35 @@ def _conclusion_text(
 
     if rule_id in {"ppi_omeprazole_clopidogrel_ddi_v1", "ppi_high_risk_ddi_watchlist_v1"}:
         pair_text = _text(actual.get("drug_pair")) or drug_text
-        management = _PPI_RULE_RECOMMENDATIONS_ZH.get(rule_id) or _text(expected.get("management"))
-        conclusion = f"处方药物组合「{pair_text or '未命名组合'}」命中 PPI 相关相互作用规则"
+        payload_local = _as_dict(finding.get("payload") or finding.get("payload_json"))
+        clinical_action = _as_dict(payload_local.get("clinical_action"))
+        asset_severity = _text(clinical_action.get("severity") or expected.get("severity") or finding.get("severity"))
+        # Prefer asset-derived management/mechanism so critical/contraindicated DDI surface as
+        # specific clinical actions ("禁止合用", "避免合用", "监测 INR" …) instead of the rule-level
+        # generic recommendation. Rule recommendation is fallback only.
+        asset_management = _text(clinical_action.get("management") or expected.get("management"))
+        asset_mechanism = _text(clinical_action.get("mechanism") or expected.get("mechanism"))
+        asset_monitoring = _text(clinical_action.get("monitoring") or expected.get("monitoring"))
+        management = asset_management or _PPI_RULE_RECOMMENDATIONS_ZH.get(rule_id, "")
+        severity_label_zh = {
+            "critical": "高危禁忌",
+            "high": "高风险",
+            "medium": "需复核",
+            "low": "轻度",
+        }
+        severity_label = severity_label_zh.get(asset_severity.lower(), "")
+        parts: list[str] = []
+        prefix = f"处方药物组合「{pair_text or '未命名组合'}」命中 PPI 相关相互作用"
+        if severity_label:
+            prefix += f"（{severity_label}）"
+        parts.append(prefix)
+        if asset_mechanism:
+            parts.append(f"机制：{asset_mechanism}")
         if management:
-            conclusion += f"，建议处理方向为：{management}"
-        return _ensure_terminal_punctuation(conclusion)
+            parts.append(f"建议处理：{management}")
+        if asset_monitoring:
+            parts.append(f"监测：{asset_monitoring}")
+        return _ensure_terminal_punctuation("；".join(parts))
 
     if rule_id == "ppi_hp_eradication_regimen_incomplete_v1":
         missing = _missing_hp_components(actual)

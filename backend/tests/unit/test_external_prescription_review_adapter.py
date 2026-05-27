@@ -699,10 +699,19 @@ class PrescriptionRecordFindingsProjectionTests(unittest.TestCase):
         self.assertIn("PPI 相关相互作用", ddi["conclusion"])
         self.assertIn("氯吡格雷", ddi["conclusion"])
         self.assertIn("奥美拉唑", ddi["conclusion"])
-        self.assertIn("请优先评估换用 CYP2C19", ddi["conclusion"])
+        # Conclusion now prefers asset-specific management/mechanism so it surfaces concrete
+        # clinical action rather than the rule-level generic recommendation. The asset text
+        # carries the same intent (prefer weak CYP2C19 inhibitor PPIs for clopidogrel users).
+        self.assertIn("CYP2C19", ddi["conclusion"])
+        self.assertTrue(
+            "雷贝拉唑" in ddi["conclusion"] or "泮托拉唑" in ddi["conclusion"],
+            msg=f"expected asset-derived alternative PPI in conclusion: {ddi['conclusion']}",
+        )
         self.assertNotIn("Prefer pantoprazole/rabeprazole", ddi["conclusion"])
         self.assertNotIn("。。", ddi["conclusion"])
         self.assertTrue(ddi["conclusion"].endswith("。"))
+        # action_recommendation continues to surface the rule-level generic recommendation
+        # so callers can show both the high-level guidance and the specific evidence text.
         self.assertIn("请优先评估换用 CYP2C19", ddi["action_recommendation"])
         self.assertEqual(ddi["recommendation"], ddi["conclusion"])
 

@@ -8,6 +8,10 @@
         "对乙酰氨基酚",
         "扑热息痛"
       ],
+      "anchor_ppis": [
+        "兰索拉唑"
+      ],
+      "applies_class_wide": false,
       "category": "analgesic",
       "drug": "acetaminophen",
       "mechanism": "兰索拉唑使对乙酰氨基酚的血药浓度峰值升高、达峰时间缩短",
@@ -32,6 +36,10 @@
         "quinidine",
         "奎尼丁"
       ],
+      "anchor_ppis": [
+        "奥美拉唑"
+      ],
+      "applies_class_wide": false,
       "category": "antiarrhythmic",
       "drug": "quinidine",
       "mechanism": "胃酸抑制可能影响奎尼丁吸收，且经 CYP3A4 代谢",
@@ -58,6 +66,15 @@
         "华法令",
         "华法林"
       ],
+      "anchor_ppis": [
+        "兰索拉唑",
+        "奥美拉唑",
+        "泮托拉唑",
+        "艾司奥美拉唑",
+        "艾普拉唑",
+        "雷贝拉唑"
+      ],
+      "applies_class_wide": true,
       "category": "anticoagulant",
       "drug": "warfarin",
       "mechanism": "奥美拉唑通过 CYP 系统抑制肝脏代谢，延缓华法令清除；奥美拉唑经 CYP2C19 代谢，竞争性延长华法林（R-华法林）清除；PPIs 影响 CYP450 代谢底物，使治疗窗窄的华法林在体内消除减慢、蓄积，可能增加出血风险；PPI主要经CYP2C19和CYP3A4代谢；与同样经此通路代谢的药物或CY…",
@@ -182,6 +199,8 @@
         "carbamazepine",
         "卡马西平"
       ],
+      "anchor_ppis": [],
+      "applies_class_wide": true,
       "category": "antiepileptic",
       "drug": "carbamazepine",
       "mechanism": "PPI主要经CYP2C19和CYP3A4代谢；与同样经此通路代谢的药物或CYP2C19/3A4酶诱导剂、酶抑制剂、底物合用可能产生药代相互作用",
@@ -207,6 +226,12 @@
         "苯妥英钠",
         "苯妥英"
       ],
+      "anchor_ppis": [
+        "兰索拉唑",
+        "奥美拉唑",
+        "艾司奥美拉唑"
+      ],
+      "applies_class_wide": true,
       "category": "antiepileptic",
       "drug": "phenytoin",
       "mechanism": "奥美拉唑通过抑制肝 CYP 系统延缓苯妥英钠在体内的清除，可使其血药浓度升高；奥美拉唑经 CYP2C19 代谢，延长苯妥英清除；兰索拉唑延迟苯妥英钠代谢与排泄，可能升高血药浓度；埃索美拉唑 40mg 与苯妥英合用可使癫患者血浆苯妥英谷浓度上升 13%；PPIs 影响 CYP450 代谢底物，使治疗窗…",
@@ -321,6 +346,8 @@
         "capecitabine",
         "卡培他滨"
       ],
+      "anchor_ppis": [],
+      "applies_class_wide": true,
       "category": "antimetabolite",
       "drug": "capecitabine",
       "mechanism": "PPI升高胃内pH，影响该药物的溶解/吸收（吸收依赖酸性环境）",
@@ -347,6 +374,15 @@
         "甲氨蝶呤",
         "MTX"
       ],
+      "anchor_ppis": [
+        "兰索拉唑",
+        "奥美拉唑",
+        "泮托拉唑",
+        "艾司奥美拉唑",
+        "艾普拉唑",
+        "雷贝拉唑"
+      ],
+      "applies_class_wide": true,
       "category": "antimetabolite",
       "drug": "methotrexate",
       "mechanism": "PPI主要经CYP2C19和CYP3A4代谢；与同样经此通路代谢的药物或CYP2C19/3A4酶诱导剂、酶抑制剂、底物合用可能产生药代相互作用；PPIs抑制肾小管OAT-3、BCRP等转运体，阻碍甲氨喋呤外排，大剂量MTX治疗时清除延缓、毒性增加；奥美拉唑降低甲氨蝶呤清除率,致MTX血药浓度升高伴毒…",
@@ -441,6 +477,10 @@
         "cilostazol",
         "西洛他唑"
       ],
+      "anchor_ppis": [
+        "奥美拉唑"
+      ],
+      "applies_class_wide": false,
       "category": "antiplatelet",
       "drug": "cilostazol",
       "mechanism": "奥美拉唑抑制CYP2C19活性，导致西洛他唑及活性代谢产物3,4-2氢-西洛他唑AUC分别增加26%和69%；奥美拉唑抑制CYP2C19,升高西洛他唑及其活性代谢物血药浓度",
@@ -476,6 +516,14 @@
         "硫酸氢氯吡格雷",
         "氯吡格雷"
       ],
+      "anchor_ppis": [
+        "兰索拉唑",
+        "奥美拉唑",
+        "泮托拉唑",
+        "艾司奥美拉唑",
+        "雷贝拉唑"
+      ],
+      "applies_class_wide": true,
       "category": "antiplatelet",
       "drug": "clopidogrel",
       "mechanism": "氯吡格雷为前体药，须经 CYP450 2B6/3A4 氧化为活性硫醇代谢物，2C19 亦参与；说明书载明 2C19 有调节作用，提示 CYP2C19 抑制剂（含 PPIs）可能影响活化；奥美拉唑为 CYP2C19 强效抑制剂，竞争性抑制氯吡格雷经 CYP2C19 活化为活性硫醇代谢物，减弱其抗血小板…",
@@ -620,6 +668,12 @@
         "rilpivirine",
         "利匹韦林"
       ],
+      "anchor_ppis": [
+        "兰索拉唑",
+        "奥美拉唑",
+        "雷贝拉唑"
+      ],
+      "applies_class_wide": false,
       "category": "antiretroviral",
       "drug": "rilpivirine",
       "mechanism": "PPIs升高胃内pH降低利匹韦林吸收，造成HIV治疗失败风险。表9奥美拉唑/兰索拉唑/雷贝拉唑标'禁止合用'；PPIs升高pH降低利匹韦林吸收；PPIs升高pH降低利匹韦林吸收。表9雷贝拉唑列'禁止合用'；奥美拉唑升高胃pH大幅降低利匹韦林溶出/吸收,影响HIV病毒抑制；兰索拉唑大幅降低利匹韦林血药…",
@@ -674,6 +728,11 @@
         "saquinavir",
         "沙奎那韦"
       ],
+      "anchor_ppis": [
+        "奥美拉唑",
+        "艾司奥美拉唑"
+      ],
+      "applies_class_wide": false,
       "category": "antiretroviral",
       "drug": "saquinavir",
       "mechanism": "PPIs可能影响沙奎那韦暴露。表9奥美拉唑/艾司奥美拉唑列'沙奎那韦需减量'，其他PPIs无数据；艾司奥美拉唑列对应'沙奎那韦需减量'；机制不明,但奥美拉唑可升高沙奎那韦血浆浓度；艾司奥美拉唑可能影响沙奎那韦血药浓度",
@@ -719,6 +778,12 @@
         "rifampin",
         "利福平"
       ],
+      "anchor_ppis": [
+        "兰索拉唑",
+        "奥美拉唑",
+        "艾司奥美拉唑"
+      ],
+      "applies_class_wide": false,
       "category": "antitubercular",
       "drug": "rifampicin",
       "mechanism": "利福平为CYP3A/2C19强诱导剂，可显著降低PPIs暴露。表9奥美拉唑/兰索拉唑/艾司奥美拉唑标'避免合用'，其他PPIs无数据；利福平诱导CYP3A/2C19，降低PPIs暴露；利福平诱导CYP3A/2C19，显著降低艾司奥美拉唑暴露；利福平为CYP3A4/CYP2C19强诱导剂,显著加速奥美…",
@@ -774,6 +839,14 @@
         "硫酸阿扎那韦",
         "阿扎那韦"
       ],
+      "anchor_ppis": [
+        "兰索拉唑",
+        "奥美拉唑",
+        "艾司奥美拉唑",
+        "艾普拉唑",
+        "雷贝拉唑"
+      ],
+      "applies_class_wide": true,
       "category": "antiviral",
       "drug": "atazanavir",
       "mechanism": "胃酸抑制显著降低阿扎那韦吸收，导致抗 HIV 失败；阿扎那韦吸收依赖低pH，PPIs显著降低其暴露。表9与其他唑类抗真菌药共行，统一建议避免合用；奥美拉唑抑制胃酸,显著降低阿扎那韦溶出/吸收,可能导致HIV治疗失败；口服奥美拉唑升高胃pH大幅降低阿扎那韦溶出/吸收,致HIV治疗失败；艾司奥美拉唑升高…",
@@ -868,6 +941,14 @@
         "nelfinavir",
         "奈非那韦"
       ],
+      "anchor_ppis": [
+        "兰索拉唑",
+        "奥美拉唑",
+        "泮托拉唑",
+        "艾司奥美拉唑",
+        "艾普拉唑"
+      ],
+      "applies_class_wide": true,
       "category": "antiviral",
       "drug": "nelfinavir",
       "mechanism": "PPIs抑制胃酸分泌并抑制CYP2C19，使奈非那韦吸收下降及代谢受影响。表9中奥美拉唑与兰索拉唑标注'禁止合用'；PPIs抑制胃酸分泌及CYP2C19，影响奈非那韦吸收和代谢；PPIs抑制胃酸分泌及CYP2C19代谢，降低奈非那韦疗效。表9泮托拉唑、雷贝拉唑、艾司奥美拉唑均标'不建议合用'；奥美拉…",
@@ -932,6 +1013,8 @@
         "ribavirin",
         "利巴韦林"
       ],
+      "anchor_ppis": [],
+      "applies_class_wide": true,
       "category": "antiviral",
       "drug": "ribavirin",
       "mechanism": "PPI主要经CYP2C19和CYP3A4代谢；与同样经此通路代谢的药物或CYP2C19/3A4酶诱导剂、酶抑制剂、底物合用可能产生药代相互作用",
@@ -957,6 +1040,15 @@
         "伊曲康唑",
         "依曲康唑"
       ],
+      "anchor_ppis": [
+        "兰索拉唑",
+        "奥美拉唑",
+        "泮托拉唑",
+        "艾司奥美拉唑",
+        "艾普拉唑",
+        "雷贝拉唑"
+      ],
+      "applies_class_wide": true,
       "category": "azole_antifungal",
       "drug": "itraconazole",
       "mechanism": "胃酸抑制导致依赖胃酸吸收的伊曲康唑吸收减少；艾普拉唑升高胃 pH，使伊曲康唑等吸收下降；胃酸抑制导致伊曲康唑吸收降低；PPI升高胃内pH，影响该药物的溶解/吸收（吸收依赖酸性环境）；伊曲康唑溶解依赖胃酸性环境，PPIs升高胃内pH降低伊曲康唑吸收；奥美拉唑升高胃内pH,使依赖酸性溶出的伊曲康唑生物利…",
@@ -1081,6 +1173,15 @@
         "ketoconazole",
         "酮康唑"
       ],
+      "anchor_ppis": [
+        "兰索拉唑",
+        "奥美拉唑",
+        "泮托拉唑",
+        "艾司奥美拉唑",
+        "艾普拉唑",
+        "雷贝拉唑"
+      ],
+      "applies_class_wide": true,
       "category": "azole_antifungal",
       "drug": "ketoconazole",
       "mechanism": "奥美拉唑抑制胃酸分泌升高胃内 pH，依赖胃酸吸收的咪唑类抗真菌药（酮康唑等）吸收下降；泮托拉唑抑酸升高胃 pH，降低依赖胃酸吸收的酮康唑等药物生物利用度；雷贝拉唑可降低酮康唑 Cmax，但酮康唑不影响雷贝拉唑代谢；艾普拉唑抑酸升高胃内 pH，降低依赖胃酸吸收的酮康唑/伊曲康唑等的生物利用度；埃索美拉…",
@@ -1235,6 +1336,13 @@
         "voriconazole",
         "伏立康唑"
       ],
+      "anchor_ppis": [
+        "奥美拉唑",
+        "泮托拉唑",
+        "艾司奥美拉唑",
+        "雷贝拉唑"
+      ],
+      "applies_class_wide": true,
       "category": "azole_antifungal",
       "drug": "voriconazole",
       "mechanism": "PPI主要经CYP2C19和CYP3A4代谢；与同样经此通路代谢的药物或CYP2C19/3A4酶诱导剂、酶抑制剂、底物合用可能产生药代相互作用；PPIs升高胃内pH，使伏立康唑吸收降低。表9中伏立康唑作为受PPIs胃酸抑制影响吸收的药物；伏立康唑为CYP3A4/CYP2C19抑制剂，可升高奥美拉唑暴…",
@@ -1310,6 +1418,13 @@
         "地西泮",
         "安定"
       ],
+      "anchor_ppis": [
+        "兰索拉唑",
+        "奥美拉唑",
+        "艾司奥美拉唑",
+        "雷贝拉唑"
+      ],
+      "applies_class_wide": true,
       "category": "benzodiazepine",
       "drug": "diazepam",
       "mechanism": "奥美拉唑抑制肝脏 CYP（细胞色素 P450）系统，延缓经肝代谢药物（含安定/地西泮）的清除；奥美拉唑通过 CYP2C19 代谢，会延长地西泮等酶底物的清除；兰索拉唑延迟地西泮代谢与排泄，可导致地西泮血药浓度升高、作用延长；埃索美拉唑抑制 CYP2C19（地西泮主要代谢酶），合用 30mg 时可使地…",
@@ -1394,6 +1509,10 @@
         "midazolam",
         "咪达唑仑"
       ],
+      "anchor_ppis": [
+        "艾普拉唑"
+      ],
+      "applies_class_wide": false,
       "category": "benzodiazepine",
       "drug": "midazolam",
       "mechanism": "艾普拉唑为 CYP3A4 弱抑制剂，可使咪达唑仑血浆浓度升高 31–41%；艾普拉唑作为CYP3A4酶弱抑制剂,可升高咪达唑仑血药浓度",
@@ -1430,6 +1549,10 @@
         "环孢菌素",
         "环孢素"
       ],
+      "anchor_ppis": [
+        "奥美拉唑"
+      ],
+      "applies_class_wide": false,
       "category": "calcineurin_inhibitor",
       "drug": "cyclosporine",
       "mechanism": "奥美拉唑可能影响经 CYP 系统代谢的环孢素",
@@ -1455,6 +1578,13 @@
         "FK506",
         "他克莫司"
       ],
+      "anchor_ppis": [
+        "奥美拉唑",
+        "泮托拉唑",
+        "艾司奥美拉唑",
+        "雷贝拉唑"
+      ],
+      "applies_class_wide": true,
       "category": "calcineurin_inhibitor",
       "drug": "tacrolimus",
       "mechanism": "PPI主要经CYP2C19和CYP3A4代谢；与同样经此通路代谢的药物或CYP2C19/3A4酶诱导剂、酶抑制剂、底物合用可能产生药代相互作用；PPIs通过CYP3A4代谢与他克莫司存在代谢竞争。表9奥美拉唑/兰索拉唑/艾司奥美拉唑标'监测他克莫司血药浓度'，泮托拉唑/雷贝拉唑标'-'，艾普拉唑无明…",
@@ -1530,6 +1660,11 @@
         "硝苯地平",
         "硝苯啶"
       ],
+      "anchor_ppis": [
+        "奥美拉唑",
+        "雷贝拉唑"
+      ],
+      "applies_class_wide": true,
       "category": "calcium_channel_blocker",
       "drug": "nifedipine",
       "mechanism": "奥美拉唑通过抑制肝 CYP 系统延缓硝苯啶（硝苯地平）清除；PPI主要经CYP2C19和CYP3A4代谢；与同样经此通路代谢的药物或CYP2C19/3A4酶诱导剂、酶抑制剂、底物合用可能产生药代相互作用；PPIs抑制胃酸分泌可影响硝苯地平吸收。表9：奥美拉唑标'有相互作用但无临床意义'，雷贝拉唑标'…",
@@ -1574,6 +1709,13 @@
         "digoxin",
         "地高辛"
       ],
+      "anchor_ppis": [
+        "兰索拉唑",
+        "奥美拉唑",
+        "艾司奥美拉唑",
+        "雷贝拉唑"
+      ],
+      "applies_class_wide": true,
       "category": "cardiac_glycoside",
       "drug": "digoxin",
       "mechanism": "胃酸抑制改变地高辛的吸收，与奥美拉唑合用可能影响地高辛血药浓度；雷贝拉唑升高胃内 pH，促进地高辛吸收使其血药浓度升高；PPIs 影响 CYP450 代谢底物，使治疗窗窄的地高辛在体内消除减慢、蓄积，发生潜在过量中毒；PPI主要经CYP2C19和CYP3A4代谢；与同样经此通路代谢的药物或CYP2C…",
@@ -1680,6 +1822,10 @@
         "Hypericum perforatum",
         "圣约翰草"
       ],
+      "anchor_ppis": [
+        "奥美拉唑"
+      ],
+      "applies_class_wide": false,
       "category": "herbal_supplement",
       "drug": "st_johns_wort",
       "mechanism": "圣约翰草诱导CYP3A/2C19，降低PPIs暴露",
@@ -1706,6 +1852,13 @@
         "吗替麦考酚酯",
         "MMF"
       ],
+      "anchor_ppis": [
+        "兰索拉唑",
+        "奥美拉唑",
+        "泮托拉唑",
+        "艾司奥美拉唑"
+      ],
+      "applies_class_wide": true,
       "category": "immunosuppressant",
       "drug": "mycophenolate_mofetil",
       "mechanism": "PPIs升高胃内pH，降低吗替麦考酚酯的吸收和生物利用度，可能导致急性排斥反应；奥美拉唑升高胃pH影响MMF的非肠溶剂型(普通胶囊)溶出/吸收；艾司奥美拉唑升高胃pH影响MMF非肠溶剂型吸收；泮托拉唑升高胃pH影响非肠溶剂型MMF吸收；兰索拉唑升高胃pH影响非肠溶剂型MMF吸收",
@@ -1770,6 +1923,11 @@
         "clarithromycin",
         "克拉霉素"
       ],
+      "anchor_ppis": [
+        "奥美拉唑",
+        "艾司奥美拉唑"
+      ],
+      "applies_class_wide": false,
       "category": "macrolide",
       "drug": "clarithromycin",
       "mechanism": "奥美拉唑与克拉霉素联合用药可增加中枢神经系统（主要是头痛）及胃肠道不良反应发生率；血药浓度相互升高；奥美拉唑与克拉霉素合用时双方血药浓度均上升；但用于根除幽门螺杆菌时可联用；克拉霉素 CYP3A4 抑制使埃索美拉唑 AUC 加倍；克拉霉素同时为 CYP3A4 强抑制剂，对同服 CYP3A4 底物如西…",
@@ -1844,6 +2002,11 @@
         "cisapride",
         "西沙必利"
       ],
+      "anchor_ppis": [
+        "奥美拉唑",
+        "艾司奥美拉唑"
+      ],
+      "applies_class_wide": false,
       "category": "prokinetic",
       "drug": "cisapride",
       "mechanism": "西沙必利经 CYP3A4 代谢，与奥美拉唑/克拉霉素联用风险增加（QT 间期/室性心律失常）；埃索美拉唑 40mg 合用可使西沙必利 AUC 增加 32%，半衰期延长 31%，但不显著升高峰浓度",
@@ -1878,6 +2041,11 @@
         "citalopram",
         "西酞普兰"
       ],
+      "anchor_ppis": [
+        "奥美拉唑",
+        "艾司奥美拉唑"
+      ],
+      "applies_class_wide": false,
       "category": "ssri",
       "drug": "citalopram",
       "mechanism": "埃索美拉唑抑制 CYP2C19，使西酞普兰血浆浓度升高；奥美拉唑和艾司奥美拉唑均可抑制CYP2C19活性，导致西酞普兰血药浓度分别增加35.3%和32.8%；艾司奥美拉唑抑制CYP2C19活性，导致西酞普兰血药浓度增加；奥美拉唑抑制CYP2C19,升高西酞普兰血药浓度,有QT延长/尖端扭转风险；艾司…",
@@ -1932,6 +2100,11 @@
         "escitalopram",
         "艾司西酞普兰"
       ],
+      "anchor_ppis": [
+        "奥美拉唑",
+        "艾司奥美拉唑"
+      ],
+      "applies_class_wide": false,
       "category": "ssri",
       "drug": "escitalopram",
       "mechanism": "奥美拉唑抑制CYP2C19活性，导致艾司西酞普兰血药浓度增加93.9%；艾司奥美拉唑抑制CYP2C19活性，导致艾司西酞普兰血药浓度增加81.8%；奥美拉唑抑制CYP2C19,升高艾司西酞普兰血药浓度；艾司奥美拉唑抑制CYP2C19,升高艾司西酞普兰血药浓度",
@@ -1976,6 +2149,10 @@
         "imipramine",
         "丙米嗪"
       ],
+      "anchor_ppis": [
+        "艾司奥美拉唑"
+      ],
+      "applies_class_wide": false,
       "category": "tricyclic_antidepressant",
       "drug": "imipramine",
       "mechanism": "埃索美拉唑抑制 CYP2C19，可升高丙米嗪血浆浓度",
@@ -2000,6 +2177,8 @@
         "dasatinib",
         "达沙替尼"
       ],
+      "anchor_ppis": [],
+      "applies_class_wide": true,
       "category": "tyrosine_kinase_inhibitor",
       "drug": "dasatinib",
       "mechanism": "TKI溶解呈pH依赖性，PPIs升高胃内pH降低达沙替尼吸收，生物利用度可下降35%~47%",
@@ -2024,6 +2203,10 @@
         "erlotinib",
         "厄洛替尼"
       ],
+      "anchor_ppis": [
+        "艾司奥美拉唑"
+      ],
+      "applies_class_wide": true,
       "category": "tyrosine_kinase_inhibitor",
       "drug": "erlotinib",
       "mechanism": "厄洛替尼为弱碱性药物，溶解度具有pH依赖，与PPIs合用导致吸收减少和生物利用度降低35%~47%；艾司奥美拉唑升高胃pH降低厄洛替尼溶出/吸收,致疗效降低",
@@ -2058,6 +2241,8 @@
         "gefitinib",
         "吉非替尼"
       ],
+      "anchor_ppis": [],
+      "applies_class_wide": true,
       "category": "tyrosine_kinase_inhibitor",
       "drug": "gefitinib",
       "mechanism": "部分TKIs的溶解呈pH依赖性，与PPIs合用可能导致吸收减少，生物利用度降低达35%~47%",
@@ -2082,6 +2267,10 @@
         "caffeine",
         "咖啡因"
       ],
+      "anchor_ppis": [
+        "奥美拉唑"
+      ],
+      "applies_class_wide": false,
       "category": "xanthine",
       "drug": "caffeine",
       "mechanism": "经 CYP1A2 代谢，奥美拉唑钠肠溶片说明书列入避免合用清单",
@@ -2106,6 +2295,10 @@
         "theophylline",
         "茶碱"
       ],
+      "anchor_ppis": [
+        "奥美拉唑"
+      ],
+      "applies_class_wide": true,
       "category": "xanthine",
       "drug": "theophylline",
       "mechanism": "奥美拉唑对部分 CYP 同工酶的影响可能改变茶碱代谢；PPI主要经CYP2C19和CYP3A4代谢；与同样经此通路代谢的药物或CYP2C19/3A4酶诱导剂、酶抑制剂、底物合用可能产生药代相互作用",

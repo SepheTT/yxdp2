@@ -16,6 +16,96 @@ AUDIT = json.loads((ROOT / "merged_assets_audit.json").read_text(encoding="utf-8
 OUTPUT_DDI = ROOT / "ddi_catalog.final.json"
 OUTPUT_ADMIN = ROOT / "administration_constraints.final.json"
 
+# Canonical PPI names (must match drug_master.json canonical_name values so the runtime
+# engine's _normalized_name comparison succeeds).
+PPI_CANONICALS = {
+    "奥美拉唑": "奥美拉唑",
+    "注射用奥美拉唑钠": "奥美拉唑",
+    "奥美拉唑钠": "奥美拉唑",
+    "omeprazole": "奥美拉唑",
+    "兰索拉唑": "兰索拉唑",
+    "注射用兰索拉唑": "兰索拉唑",
+    "右兰索拉唑": "兰索拉唑",
+    "lansoprazole": "兰索拉唑",
+    "泮托拉唑": "泮托拉唑",
+    "注射用泮托拉唑钠": "泮托拉唑",
+    "泮托拉唑钠": "泮托拉唑",
+    "pantoprazole": "泮托拉唑",
+    "雷贝拉唑": "雷贝拉唑",
+    "注射用雷贝拉唑钠": "雷贝拉唑",
+    "雷贝拉唑钠": "雷贝拉唑",
+    "rabeprazole": "雷贝拉唑",
+    "艾司奥美拉唑": "艾司奥美拉唑",
+    "埃索美拉唑": "艾司奥美拉唑",
+    "esomeprazole": "艾司奥美拉唑",
+    "注射用艾司奥美拉唑钠": "艾司奥美拉唑",
+    "注射用埃索美拉唑钠": "艾司奥美拉唑",
+    "艾普拉唑": "艾普拉唑",
+    "注射用艾普拉唑钠": "艾普拉唑",
+    "ilaprazole": "艾普拉唑",
+    "伏诺拉生": "伏诺拉生",
+    "vonoprazan": "伏诺拉生",
+}
+
+
+def _ppi_canonical(name: str | None) -> str | None:
+    if not name:
+        return None
+    return PPI_CANONICALS.get(name) or PPI_CANONICALS.get(name.strip().lower())
+
+
+def _load_anchor_index() -> dict[str, dict]:
+    """Map each catalog drug_key → {anchor_ppis: set, applies_class_wide: bool, severity_by_anchor: dict}.
+
+    Built from the raw extracted_{A..E}.json files, NOT from merged_assets_audit.json,
+    so we preserve each agent candidate's anchor_drug (per-PPI) vs anchor_class (class-level).
+    """
+    from importlib import util as _ilu
+    spec = _ilu.spec_from_file_location("build_assets_inline", ROOT / "build_assets.py")
+    mod = _ilu.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    drug_key_map = mod.DRUG_KEY_MAP
+    skip_drugs = mod.SKIP_DRUGS
+
+    SEVERITY_RANK = {"critical": 4, "high": 3, "medium": 2, "low": 1, "undetermined": 0, "": 0, None: 0}
+
+    def canonical_target(name):
+        if not name:
+            return None
+        return drug_key_map.get(name) or drug_key_map.get(str(name).strip().lower())
+
+    index: dict[str, dict] = {}
+    for agent in ("A", "B", "C", "D", "E"):
+        path = ROOT / f"extracted_{agent}.json"
+        if not path.exists():
+            continue
+        data = json.loads(path.read_text(encoding="utf-8"))
+        for cand in data.get("extracted_candidates", []) or []:
+            if cand.get("candidate_kind") != "ddi":
+                continue
+            drug = canonical_target(cand.get("target_drug")) or canonical_target((cand.get("aliases") or [None])[0])
+            if not drug or (cand.get("target_drug") or "").strip() in skip_drugs or drug in skip_drugs:
+                continue
+            anchor = cand.get("anchor_drug")
+            anchor_class = cand.get("anchor_class")
+            severity = cand.get("severity_hint") or "undetermined"
+            entry = index.setdefault(drug, {"anchor_ppis": set(), "applies_class_wide": False, "severity_by_anchor": {}})
+            if anchor:
+                canon = _ppi_canonical(anchor)
+                if canon:
+                    entry["anchor_ppis"].add(canon)
+                    rank = SEVERITY_RANK.get(severity, 0)
+                    if rank > SEVERITY_RANK.get(entry["severity_by_anchor"].get(canon, ""), 0):
+                        entry["severity_by_anchor"][canon] = severity
+            else:
+                # anchor_drug == null AND anchor_class == "PPI" → class-level statement.
+                if (anchor_class or "PPI") == "PPI":
+                    entry["applies_class_wide"] = True
+    return index
+
+
+_ANCHOR_INDEX = _load_anchor_index()
+
 # Canonical Chinese names for drug field — preserving consistency with prescription text matching.
 DRUG_PRIMARY_CN = {
     "clopidogrel": "clopidogrel",
@@ -184,6 +274,13 @@ def build_ddi_catalog() -> dict:
     for entry in AUDIT["ddi_entries"]:
         drug_key = entry["drug"]
         primary_cn = DRUG_PRIMARY_CN.get(drug_key, drug_key)
+        anchor_info = _ANCHOR_INDEX.get(drug_key, {})
+        anchor_ppis = sorted(anchor_info.get("anchor_ppis") or set())
+        applies_class_wide = bool(anchor_info.get("applies_class_wide"))
+        # If no anchor info was extracted (e.g., catalog drug not seen by any agent), be cautious
+        # and treat as class-wide so we don't regress legacy entries; safer-side default.
+        if not anchor_ppis and not applies_class_wide:
+            applies_class_wide = True
         severity = SEVERITY_OVERRIDES.get(drug_key, entry["severity"] if entry["severity"] != "undetermined" else "medium")
         aliases = _normalize_aliases(entry["aliases"], drug_key, primary_cn)
         source_refs = [_normalize_source_ref(sr) for sr in entry["source_refs"]]
@@ -192,6 +289,8 @@ def build_ddi_catalog() -> dict:
             "category": entry["category"],
             "aliases": aliases,
             "severity": severity,
+            "anchor_ppis": anchor_ppis,
+            "applies_class_wide": applies_class_wide,
             "mechanism": _truncate(entry["mechanism"] or "PPI 抑酸/CYP 代谢可能影响该药物的吸收或暴露。"),
             "ppi_management": _truncate(entry["ppi_management"] or "结合临床情况评估是否需要调整 PPI 品种、剂量或分时给药。"),
             "monitoring": _truncate(entry["monitoring"] or "结合该药物的治疗窗与监测要求随访。", limit=100),

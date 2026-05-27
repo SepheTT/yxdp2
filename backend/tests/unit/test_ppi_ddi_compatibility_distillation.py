@@ -431,6 +431,212 @@ class PpiDdiCompatibilityDistillationTests(unittest.TestCase):
         self.assertEqual(candidates, [])
 
     # ---------------------------------------------------------------------
+    # P1-1: per-PPI catalog scoping must not broadcast to other PPI subtypes
+    # ---------------------------------------------------------------------
+    def test_pantoprazole_with_acetaminophen_does_not_misfire(self) -> None:
+        """acetaminophen's evidence comes only from the lansoprazole label; pantoprazole + 对乙酰氨基酚
+        must NOT trigger the watchlist (no per-PPI source supports it)."""
+        findings, _ = _run_engine([
+            ["p-ace-neg", "测试一", "泮托拉唑钠肠溶片", "40mg", "qd", "口服", "胃食管反流"],
+            ["p-ace-neg", "测试一", "对乙酰氨基酚片", "0.5g", "tid", "口服", "发热"],
+        ])
+        ddi_hits = [
+            f for f in findings
+            if f["rule_id"] == "ppi_high_risk_ddi_watchlist_v1"
+            and any(
+                a.get("asset_id") == "acetaminophen"
+                for a in f["payload"]["matched_assets"]
+                if a.get("asset_type") == "ddi_catalog_entry"
+            )
+        ]
+        self.assertFalse(
+            ddi_hits,
+            msg="acetaminophen evidence is lansoprazole-only; pantoprazole must not pick it up",
+        )
+
+    def test_rabeprazole_with_caffeine_does_not_misfire(self) -> None:
+        """caffeine evidence is omeprazole-sodium-tablet-only; rabeprazole must NOT trigger."""
+        findings, _ = _run_engine([
+            ["p-caf-neg", "测试二", "雷贝拉唑钠肠溶片", "20mg", "qd", "口服", "反流性食管炎"],
+            ["p-caf-neg", "测试二", "咖啡因注射液", "100mg", "qd", "iv", "新生儿呼吸暂停"],
+        ])
+        ddi_hits = [
+            f for f in findings
+            if f["rule_id"] == "ppi_high_risk_ddi_watchlist_v1"
+            and any(
+                a.get("asset_id") == "caffeine"
+                for a in f["payload"]["matched_assets"]
+                if a.get("asset_type") == "ddi_catalog_entry"
+            )
+        ]
+        self.assertFalse(
+            ddi_hits,
+            msg="caffeine evidence is omeprazole-only; rabeprazole must not pick it up",
+        )
+
+    def test_pantoprazole_with_rifampicin_does_not_misfire(self) -> None:
+        """rifampicin evidence is omeprazole/lansoprazole/esomeprazole-only (优化共识 + label);
+        pantoprazole + 利福平 must NOT trigger via the watchlist."""
+        findings, _ = _run_engine([
+            ["p-rif-neg", "测试三", "泮托拉唑钠肠溶片", "40mg", "qd", "口服", "上消化道出血"],
+            ["p-rif-neg", "测试三", "利福平胶囊", "450mg", "qd", "口服", "结核病"],
+        ])
+        ddi_hits = [
+            f for f in findings
+            if f["rule_id"] == "ppi_high_risk_ddi_watchlist_v1"
+            and any(
+                a.get("asset_id") == "rifampicin"
+                for a in f["payload"]["matched_assets"]
+                if a.get("asset_type") == "ddi_catalog_entry"
+            )
+        ]
+        self.assertFalse(
+            ddi_hits,
+            msg="rifampicin evidence does not include pantoprazole; must not broadcast",
+        )
+
+    def test_omeprazole_with_rifampicin_triggers_high(self) -> None:
+        """rifampicin evidence is anchored to omeprazole; omeprazole + 利福平 must trigger."""
+        findings, _ = _run_engine([
+            ["p-rif-pos", "测试四", "奥美拉唑肠溶胶囊", "20mg", "qd", "口服", "上消化道出血"],
+            ["p-rif-pos", "测试四", "利福平胶囊", "450mg", "qd", "口服", "结核病"],
+        ])
+        hits = [f for f in findings if f["rule_id"] == "ppi_high_risk_ddi_watchlist_v1"]
+        self.assertEqual(len(hits), 1)
+        self.assertIn("rifampicin", {a["asset_id"] for a in _ddi_assets(hits[0])})
+        # Asset severity is "high" and propagates to finding-level severity (P1-2).
+        self.assertEqual(hits[0]["payload"]["clinical_action"]["severity"], "high")
+        self.assertEqual(hits[0]["severity"], "high")
+
+    def test_class_wide_catalog_entry_triggers_regardless_of_ppi_subtype(self) -> None:
+        """class-wide entries (e.g., methotrexate, atazanavir) must still fire on any PPI."""
+        findings, _ = _run_engine([
+            ["p-mtx-cw", "测试五", "雷贝拉唑钠肠溶片", "20mg", "qd", "口服", "胃食管反流"],
+            ["p-mtx-cw", "测试五", "甲氨蝶呤片", "10mg", "qw", "口服", "类风湿关节炎"],
+        ])
+        hits = [f for f in findings if f["rule_id"] == "ppi_high_risk_ddi_watchlist_v1"]
+        self.assertEqual(len(hits), 1)
+        self.assertIn("methotrexate", {a["asset_id"] for a in _ddi_assets(hits[0])})
+
+    # ---------------------------------------------------------------------
+    # P1-2 + P1-3: finding severity propagation and multi-target aggregation
+    # ---------------------------------------------------------------------
+    def test_omeprazole_with_warfarin_and_rilpivirine_promotes_to_critical(self) -> None:
+        """Multiple DDI targets in one prescription: severity must lift to max (critical),
+        actual.drug_pair must enumerate all matched targets, matched_assets must include all."""
+        findings, _ = _run_engine([
+            ["p-multi", "测试六", "奥美拉唑肠溶胶囊", "20mg", "qd", "口服", "胃食管反流；HIV"],
+            ["p-multi", "测试六", "华法林片", "2.5mg", "qd", "口服", "房颤"],
+            ["p-multi", "测试六", "利匹韦林片", "25mg", "qd", "口服", "HIV感染"],
+        ])
+        hits = [f for f in findings if f["rule_id"] == "ppi_high_risk_ddi_watchlist_v1"]
+        self.assertEqual(len(hits), 1, msg=f"expected single multi-target watchlist hit, got {[h['rule_id'] for h in hits]}")
+        asset_ids = {a["asset_id"] for a in _ddi_assets(hits[0])}
+        self.assertIn("warfarin", asset_ids)
+        self.assertIn("rilpivirine", asset_ids)
+        # Severity must be max (critical from rilpivirine), not first or rule-default medium.
+        clinical = hits[0]["payload"]["clinical_action"]
+        self.assertEqual(clinical["severity"], "critical")
+        self.assertEqual(hits[0]["severity"], "critical")
+        # actual.drug_pair must enumerate both targets.
+        pair = hits[0]["payload"]["expected_vs_actual"]["actual"]["drug_pair"]
+        self.assertIn("华法林", pair)
+        self.assertIn("利匹韦林", pair)
+
+    def test_finding_severity_picks_up_critical_for_rilpivirine_alone(self) -> None:
+        """Single critical asset must still elevate finding.severity above rule's medium default."""
+        findings, _ = _run_engine([
+            ["p-rilp-sev", "测试七", "奥美拉唑肠溶胶囊", "20mg", "qd", "口服", "HIV"],
+            ["p-rilp-sev", "测试七", "利匹韦林片", "25mg", "qd", "口服", "HIV感染"],
+        ])
+        hits = [f for f in findings if f["rule_id"] == "ppi_high_risk_ddi_watchlist_v1"]
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0]["severity"], "critical")
+        self.assertEqual(hits[0]["risk_level"], "critical")
+
+    # ---------------------------------------------------------------------
+    # P1-4: external projection conclusion surfaces specific clinical action
+    # ---------------------------------------------------------------------
+    def test_external_projection_rilpivirine_conclusion_includes_avoidance_wording(self) -> None:
+        """External record_findings conclusion for a contraindicated DDI must contain the
+        specific clinical wording (禁止合用/禁用/避免合用) from the catalog management, not just
+        the generic rule-level recommendation."""
+        from app.external.record_findings_projection import project_prescription_review_to_record_findings
+
+        rule_pack = _load_rule_pack()
+        from app.skills_runtime.prescription_review_engine.engine import run_ppi_rule_engine
+        from app.skills_runtime.prescription_review_engine.facts import build_table_patient_facts
+
+        sheet = {
+            "rows": [
+                {
+                    "row_idx": 2,
+                    "mapped_values": {
+                        "patient_id": "rec-rilp",
+                        "medications.raw_name": "奥美拉唑肠溶胶囊",
+                        "medications.dose": "20mg",
+                        "medications.frequency": "qd",
+                        "medications.route": "口服",
+                        "diagnoses": "胃食管反流；HIV感染",
+                    },
+                    "cell_evidence": {
+                        "medications.raw_name": {
+                            "source_kind": "table_cell",
+                            "source_scope": "case",
+                            "source_id": "rec-rilp:omep",
+                            "text": "奥美拉唑肠溶胶囊",
+                        }
+                    },
+                },
+                {
+                    "row_idx": 3,
+                    "mapped_values": {
+                        "patient_id": "rec-rilp",
+                        "medications.raw_name": "利匹韦林片",
+                        "medications.dose": "25mg",
+                        "medications.frequency": "qd",
+                        "medications.route": "口服",
+                        "diagnoses": "HIV感染",
+                    },
+                    "cell_evidence": {
+                        "medications.raw_name": {
+                            "source_kind": "table_cell",
+                            "source_scope": "case",
+                            "source_id": "rec-rilp:rilp",
+                            "text": "利匹韦林片",
+                        }
+                    },
+                },
+            ]
+        }
+        patients, _ = build_table_patient_facts(sheet)
+        findings, _ = run_ppi_rule_engine({
+            "table_patient_facts": patients,
+            "skill_dsl_bundle": {"ppi_medication_review": {"rules": rule_pack["rules"]}},
+        })
+        analysis = {
+            "table_batch_report": {"patients": [{"patient_id": "rec-rilp", "patient_meta": {}}]},
+            "findings": findings,
+        }
+        request_input = {"records": [{"record_id": "rec-rilp", "patient": {"id": "rec-rilp"}, "drugs": [{"drug_name": "x"}]}]}
+        run_row = {"external_run_id": "run-1", "created_at": "2026-05-27T00:00:00"}
+        result = project_prescription_review_to_record_findings(analysis, request_input, run_row)
+
+        ddi_records = [r for r in result["records"] if r["record_id"] == "rec-rilp"][0]
+        ddi_findings = [f for f in ddi_records["findings"] if (f.get("rule_id") or "") == "ppi_high_risk_ddi_watchlist_v1"]
+        self.assertEqual(len(ddi_findings), 1)
+        ddi = ddi_findings[0]
+        # External severity must reflect catalog asset severity, not rule default.
+        self.assertEqual(ddi["severity"], "critical")
+        # Conclusion must contain a specific contraindication wording from the asset management.
+        self.assertTrue(
+            any(token in ddi["conclusion"] for token in ("禁止合用", "禁用", "避免合用")),
+            msg=f"expected explicit contraindication wording in conclusion: {ddi['conclusion']}",
+        )
+        # Conclusion should also include 高危禁忌 label to indicate critical severity.
+        self.assertIn("高危禁忌", ddi["conclusion"])
+
+    # ---------------------------------------------------------------------
     # Package source ↔ runtime fallback parity (regression on PR29/30 invariant)
     # ---------------------------------------------------------------------
     def test_package_source_matches_runtime_fallback(self) -> None:

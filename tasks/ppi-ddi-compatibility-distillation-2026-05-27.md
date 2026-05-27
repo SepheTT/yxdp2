@@ -152,6 +152,55 @@ Downstream consumer: `PPI-Single点评` (`skill_id = 42406ece-ea88-46bb-b681-52d
 - H2RA 替代决策（cimetidine/famotidine）— 不属于 PPI DDI 范围
 - 阿莫西林 + PPI（Hp 根除组合方案，单独维护在 `hp_eradication_regimens.json`）
 
+## P1 修复（2026-05-27 后续）
+
+针对首轮 review 反馈的四个 P1 问题，按"目标药物级 → PPI-anchor + target-drug 关系级"重构：
+
+### P1-1：per-PPI 证据不再 class-wide 广播
+
+- `ddi_catalog.interacting_drugs[]` 每条新增 `anchor_ppis: ["奥美拉唑", ...]`（规范 PPI 名集合）与 `applies_class_wide: bool`。
+- 抽取自药品说明书的证据（acetaminophen 兰索拉唑 only、caffeine 奥美拉唑 only、midazolam 艾普拉唑 only、rifampicin 奥美拉唑/兰索拉唑/艾司奥美拉唑 only、rilpivirine 奥美拉唑/兰索拉唑/雷贝拉唑 only 等）的 `applies_class_wide=false`。
+- 抽取自 PPI 优化共识 / 临床应用 2020 §1.1.4 等 class-level 段（任一 candidate 的 `anchor_drug == null && anchor_class == "PPI"`）的 entry 设 `applies_class_wide=true`，沿用既有行为。
+- `engine.py` 新增 `_entry_anchor_applies(entry, rx_ppi_canonicals)`：当 `applies_class_wide` 为 False 时，必须有 `entry.anchor_ppis ∩ rx_ppi_canonicals` 不为空才命中。`_matching_ddi_entries(...)` 接收 `rx_ppi_canonicals` 集合，`_condition_match` 与 `_condition_detail` 在调用前统一用 `_rx_canonical_ppi_names(prescriptions, ...)` 计算。
+- 兜底：缺 anchor 元数据（旧 catalog 格式）时按 class-wide 处理，保持回退兼容。
+
+### P1-2：DDI finding severity 取 matched asset 最大值
+
+- `_clinical_action_from_assets(...)` 改为按 `_DDI_SEVERITY_RANK` 排序取 `max(severities)`，并附 `per_asset_severity: {asset_id: severity}` 便于审计。
+- `_finding(...)` 检测 `rule.rule_group == "ddi_pair_hit"` 时，把 `risk_level/severity` 提升到 `max(rule severity, asset severity)`。watchlist 规则的 medium 不会再 clamp critical/high 资产。
+- `record_findings_projection.py` 既有从 `finding.severity` 取值的路径自动获益，外部 record_findings 输出与 catalog asset severity 一致。
+
+### P1-3：多 DDI 目标全部进入 actual / matched_assets / severity
+
+- `_condition_match` 对 `ddi_pair_in_catalog` 改为：使用 `_matching_ddi_entries(... rx_ppi_canonicals=...)` 得到所有 anchor-applicable 目录条目，然后遍历所有处方匹配其 aliases，收集 `target_items`（去重，不再 `[:1]` 截断），并仍只保留首条 PPI 作 anchor。
+- `_condition_detail` 对 DDI 把 `entries` 按 `_ddi_severity_rank` 排序后 `[:6]` 进 `matched_assets`，`expected.severity` 取最高，`actual.drug_pair` 形如 `奥美拉唑 + 华法林；奥美拉唑 + 利匹韦林`，`actual.ddi_targets[]` 暴露每条命中的 `drug/severity/anchor_ppis/applies_class_wide` 元数据。
+
+### P1-4：DDI conclusion 优先使用 asset specifics
+
+- `record_findings_projection._conclusion_text` 对两条 DDI rule 分支：先取 `clinical_action.management/mechanism/monitoring` 与 `clinical_action.severity`（来源于 catalog asset 文本），再回退 `_PPI_RULE_RECOMMENDATIONS_ZH[rule_id]`。
+- conclusion 现在形如 `处方药物组合「奥美拉唑 + 利匹韦林」命中 PPI 相关相互作用（高危禁忌）；机制：…；建议处理：禁止与利匹韦林合用；监测：HIV 病毒载量。`，调用方能直接读出 severity label 与具体临床动作。
+- `action_recommendation` 字段仍保留 rule-level 通用文案（保留既有 `test_ppi_projection_recommendations_match_builtin_yaml` 期望）。
+
+### 测试增量
+
+`backend/tests/unit/test_ppi_ddi_compatibility_distillation.py` 新增 8 条用例覆盖 P1-1 ~ P1-4：
+
+- 负例：`test_pantoprazole_with_acetaminophen_does_not_misfire`、`test_rabeprazole_with_caffeine_does_not_misfire`、`test_pantoprazole_with_rifampicin_does_not_misfire`
+- 正例：`test_omeprazole_with_rifampicin_triggers_high`（同时验证 finding.severity == "high"）、`test_class_wide_catalog_entry_triggers_regardless_of_ppi_subtype`（methotrexate）
+- 多目标 + max severity：`test_omeprazole_with_warfarin_and_rilpivirine_promotes_to_critical`、`test_finding_severity_picks_up_critical_for_rilpivirine_alone`
+- PPI-Single projection 具体性：`test_external_projection_rilpivirine_conclusion_includes_avoidance_wording`（断言含"禁止合用/禁用/避免合用"与"高危禁忌"标签）
+
+`test_ppi_single_json_omeprazole_clopidogrel_ddi_conclusion_is_specific` 的 assertion 同步更新：保留 "PPI 相关相互作用 + 奥美拉唑 + 氯吡格雷 + CYP2C19 + 雷贝拉唑/泮托拉唑" 的具体性检查，把已过时的"请优先评估换用 CYP2C19"断言迁移到 action_recommendation（依旧保留 rule-level 文案）。
+
+### 测试运行结果（P1 修复后）
+
+| 套件 | 测试数 | 结果 |
+| --- | --- | --- |
+| test_ppi_ddi_compatibility_distillation（含 8 条 P1 新增） | 25 | OK |
+| PPI 相关 9 个套件总计 | 157 | OK |
+| test_chart_qc_*（discover） | 116 | OK（无回归） |
+| test_review_*（discover） | 80 | OK（无回归） |
+
 ## 仍由药师审核（标 candidate / requires_review）
 
 - 雷贝拉唑 + 含 Al/Mg 制酸剂：6–8% AUC 下降，临床意义有限，无明确管理建议（rabeprazole 说明书）
