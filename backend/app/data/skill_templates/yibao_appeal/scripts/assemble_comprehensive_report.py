@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 from __future__ import annotations
+import simulate_appeal
 from appeal_utils import OUTPUT_DIR, WORK_DIR, load_json
 
 REPORT = "医保综合审核报告.md"
@@ -15,6 +16,8 @@ def main() -> int:
         return 1
     data = load_json(OUTPUT_DIR / "audit_result.json", {})
     ctx = load_json(WORK_DIR / "audit_context.json", {})
+    notice_points = {p.get("point_id"): p
+                     for p in load_json(WORK_DIR / "notice_points.json", {}).get("points", [])}
     recon = {(c.get("point_id"), c.get("check_id")): c
              for c in load_json(WORK_DIR / "reconciliation.json", {}).get("checks", [])}
 
@@ -36,16 +39,34 @@ def main() -> int:
 
     lines += ["", "## 三、违规通知逐条申诉", ""]
     for a in data.get("appeal_items") or []:
+        no_real_basis = simulate_appeal.should_generate_for(a)
+        suggested_argument = (
+            "真实证据不足，未生成正式申诉依据"
+            if no_real_basis
+            else esc(a.get("suggested_argument"))
+        )
         lines += [f"### {esc(a.get('point_id'))} {esc(a.get('alleged_item'))}", "",
                   f"- 结论：{esc(a.get('support_status'))}",
                   f"- 论证：{esc(a.get('reasoning'))}",
-                  f"- 建议申诉表述：{esc(a.get('suggested_argument'))}",
+                  f"- 建议申诉表述：{suggested_argument}",
                   "- 患者证据："]
-        for ev in a.get("evidence") or []:
+        evidence = a.get("evidence") if isinstance(a.get("evidence"), list) else []
+        for ev in evidence:
             lines.append(f"  - [{esc(ev.get('evidence_id'))}] {esc(ev.get('excerpt'))}")
+        if not evidence:
+            lines.append("  - 未找到可直接引用证据")
         pb = a.get("policy_basis") or {}
         if pb:
             lines.append(f"- 政策依据：{esc(pb.get('rule_id'))} ｜ {esc(pb.get('basis'))}")
+        sim = simulate_appeal.simulated_argument_for_item(a, notice_points.get(a.get("point_id")))
+        if sim:
+            lines += [
+                f"- {esc(sim.get('label'))}：",
+                f"  {esc(sim.get('text'))}",
+            ]
+            materials = [esc(m) for m in (sim.get("materials") or []) if esc(m)]
+            if materials:
+                lines.append(f"- 模拟证明材料：{'；'.join(materials)}")
         lines.append("")
 
     if not is_text:

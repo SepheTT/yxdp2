@@ -16,6 +16,7 @@ execution_protocol: tool_runtime_v1
 - 禁止跳过脚本直接撰写申诉材料。
 - 非 `insufficient_info` 的争议点必须至少有一条原文证据。
 - `excerpt` 必须来自病历、违规通知或政策文件原文，不得改写成总结句。
+- 当真实证据不足只能输出 `insufficient_info` 时，可以额外写 `simulated_argument`，用于医生训练/启发；该字段必须明确为模拟，不得作为真实证据或正式申诉依据。
 - 校验脚本未通过时，不得生成最终报告。
 
 建议流程：
@@ -59,11 +60,11 @@ execution_protocol: tool_runtime_v1
 4. `python3 /skill/scripts/evaluate_deterministic.py`
 5. `python3 /skill/scripts/reconcile.py`
 6. `python3 /skill/scripts/collect_evidence.py`
-7. 模型读取 `/work/*.json` 形成 `/output/audit_result.json`（findings 自查 + appeal_items 申诉 + reconciliation 仅引用 point_id/check_id + 叙述）
+7. 模型读取 `/work/*.json` 形成 `/output/audit_result.json`（findings 自查 + appeal_items 申诉 + reconciliation 仅引用 point_id/check_id + 叙述；若某申诉点只能判定 `insufficient_info`，可补充 `simulated_argument` 作为训练参考）
 8. `python3 /skill/scripts/validate_result.py`
 9. 校验通过后 `python3 /skill/scripts/assemble_comprehensive_report.py`
 
-约束：对账确定性字段只来自 `/work/reconciliation.json`，模型不得改写；非 insufficient_info 申诉点必须 ≥1 患者原文证据，excerpt 绑定其 evidence_id。
+约束：对账确定性字段只来自 `/work/reconciliation.json`，模型不得改写；非 insufficient_info 申诉点必须 ≥1 患者原文证据，excerpt 绑定其 evidence_id。`simulated_argument` 只能在真实证据不足时作为“模拟申诉理由，仅供医生训练/参考”，不得放入 evidence。
 
 ## 文本源回落（无 ENC-*.sqlite，仅已解析病历文本 .txt/.md + 通知）
 
@@ -74,8 +75,19 @@ execution_protocol: tool_runtime_v1
 3. `python3 /skill/scripts/notice_points.py`（match_status=text_only）
 4. `python3 /skill/scripts/reconcile.py`（文本源 → 空，无编码级对账）
 5. `python3 /skill/scripts/collect_evidence.py`（关键词在文本里取证）
-6. 模型形成 `/output/audit_result.json`（仅 appeal_items；无 findings/reconciliation）
+6. 模型形成 `/output/audit_result.json`（仅 appeal_items；无 findings/reconciliation；真实证据不足时可补充 `simulated_argument`）
 7. `python3 /skill/scripts/validate_result.py`
 8. `python3 /skill/scripts/assemble_comprehensive_report.py`（报告头标注"未做编码级核验"）
 
 约束：文本源下无确定性自查与编码级对账；申诉证据来自病历文本关键词检索；原始 PDF 需上游先解析为文本。
+
+`simulated_argument` 建议格式：
+
+```json
+{
+  "label": "模拟申诉理由，仅供医生训练/参考，不代表已核实事实",
+  "template_type": "trace_code_upload",
+  "text": "经核实，……故申请予以复核。",
+  "materials": ["模拟平台查询截图", "模拟上传流水截图"]
+}
+```

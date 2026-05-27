@@ -41,6 +41,32 @@ class TestTextValidateAssemble(SkillTestCase):
         rep = (self.output / "医保综合审核报告.md").read_text()
         self.assertIn("未做编码级核验", rep)
 
+    def test_assemble_text_insufficient_info_adds_simulated_training_argument(self):
+        (self.work / "notice_points.json").write_text(json.dumps({"points": [{
+            "point_id": "P1",
+            "raw_text": "重复收费项目多次计费，初审认定为重复收费。",
+            "alleged_item": "重复收费项目",
+            "alleged_violation_type": "重复收费",
+        }]}, ensure_ascii=False))
+        (self.work / "validation.json").write_text(json.dumps({"valid": True, "errors": []}))
+        (self.output / "audit_result.json").write_text(json.dumps({
+            "mode": "appeal_text",
+            "findings": [],
+            "appeal_items": [{"point_id": "P1", "alleged_item": "重复收费项目",
+                              "support_status": "insufficient_info",
+                              "reasoning": "文本源未召回可直接引用证据",
+                              "suggested_argument": "不生成正式申诉依据",
+                              "evidence": []}],
+            "reconciliation": [],
+        }, ensure_ascii=False))
+        import assemble_comprehensive_report
+        self.assertEqual(assemble_comprehensive_report.main(), 0)
+        rep = (self.output / "医保综合审核报告.md").read_text()
+        self.assertIn("未做编码级核验", rep)
+        self.assertIn("模拟申诉理由，仅供医生训练/参考，不代表已核实事实", rep)
+        self.assertIn("重复收费", rep)
+        self.assertIn("真实证据不足，未生成正式申诉依据", rep)
+
     def test_text_notice_present_zero_points_blocked(self):
         """text mode + notice_present=True + 0 parsed points → notice_unparsed error (fail-closed)."""
         # Overwrite the notice with a non-actionable line that has no violation keywords,

@@ -12,7 +12,8 @@ import fixtures  # noqa: E402  (backend/tests/skill_templates/yibao_audit/fixtur
 SKILL_MODULES = ["appeal_utils", "patient_db", "rule_db", "resolve_context",
                  "match_rules", "evaluate_deterministic", "collect_evidence",
                  "validate_result", "assemble_self_audit_report",
-                 "notice_points", "reconcile", "text_source", "assemble_comprehensive_report"]
+                 "notice_points", "reconcile", "text_source", "simulate_appeal",
+                 "assemble_comprehensive_report"]
 
 
 class SkillTestCase(unittest.TestCase):
