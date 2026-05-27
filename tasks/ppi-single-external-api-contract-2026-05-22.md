@@ -1,6 +1,6 @@
 # PPI-Single 点评外部 API 输入输出协议
 
-文档版本：2026-05-22
+文档版本：2026-05-22 rev.2
 适用技能：PPI-Single点评
 适配器：`clinical_prescription_review`
 结果协议：`record_findings_v1`
@@ -20,6 +20,20 @@ PPI-Single 点评用于接收外部系统提交的结构化处方 JSON。一次�
 | 返回方式 | 异步受理 + 轮询查询 |
 | 结果粒度 | 按 `record_id` 返回每条处方的点评结果 |
 | 证据约束 | 非 `insufficient_info` 问题必须有证据；缺证据的问题会以 `finding_status=blocked` 返回 |
+
+### 1.1 本版输出字段变化
+
+本版重点调整 `findings[]` 中“结论/建议”相关字段，方便调用方直接展示明确判断：
+
+| 字段 | 展示建议 | 说明 |
+|---|---|---|
+| `conclusion` | 主展示字段，建议标签为“结论” | 明确判断结论，例如“患者诊断为 xxx，处方含 PPI yyy；当前诊断/医嘱与 PPI 支持适应证未匹配，判定为 PPI 适应证需复核”。 |
+| `recommendation` | 兼容旧字段，不建议再显示为“建议” | 对 PPI-Single 内置规则，该字段与 `conclusion` 保持一致，用于兼容已经读取 `recommendation` 的旧调用方。 |
+| `action_recommendation` | 可选展示，标签可为“建议动作” | 原先泛化的复核/处理建议，例如“请结合说明书蒸馏的给药方案复核剂量、频次、疗程”。 |
+| `trigger_reason` | 可选展示，标签可为“触发原因” | 更细粒度说明规则为什么触发，通常包含实际值、期望值或命中条件。 |
+| `actual` / `expected` / `violations` | 适合结构化详情页展示 | 保存实际处方、规则期望值和具体超界/缺失项。 |
+
+当 `finding_status=blocked` 时，系统不会输出明确临床结论：`summary`、`conclusion`、`recommendation`、`trigger_reason` 只返回证据不足阻断文本，`actual`、`expected`、`violations` 置空。
 
 ## 2. 地址、认证与公共 Header
 
@@ -462,7 +476,27 @@ curl --max-time 300 -X GET "$API_BASE/external/skill-runs/4c55ef21-12f2-4f66-bcc
   ],
   "recommendation": "处方含 PPI「艾司奥美拉唑镁肠溶片」；实际为药品艾司奥美拉唑镁肠溶片，归一化药品艾司奥美拉唑，单次剂量20mg，频次qd，给药途径口服，疗程28天；期望为单次剂量40mg；命中原因：单次剂量20mg超出期望40mg；日剂量20mg超出期望40mg，判定为 PPI 用法用量需复核。",
   "action_recommendation": "请结合说明书蒸馏的给药方案，复核给药途径、单次剂量、频次、日剂量、疗程及注射给药约束后，再判断 PPI 用法用量是否合理。",
-  "evidence": [],
+  "evidence": [
+    {
+      "source_type": "table_cell",
+      "doc_title": "table_cell",
+      "doc_version": "uploaded",
+      "quote_text": "20mg"
+    },
+    {
+      "source_type": "kb",
+      "doc_title": "PPI_说明书包_精简版_20260511/埃索美拉唑.md",
+      "doc_version": "structured_asset",
+      "paragraph_id": "用法用量",
+      "section": "用法用量",
+      "quote_text": "艾司奥美拉唑 糜烂性反流性食管炎治疗：单次剂量40mg，频次每日1次，途径oral，疗程4周；未愈或持续症状可再治疗4周",
+      "quote_hash": "sha256:6faa6bb24ad3bdab829bf718e74ea20fa8b9337f8cace1ffb8d899e073557a47",
+      "structured_asset_ref": {
+        "asset_type": "dose_regimen",
+        "asset_id": "esomeprazole_oral_erosive_reflux_adult_v1"
+      }
+    }
+  ],
   "error_code": null,
   "error_message": null
 }
@@ -538,6 +572,30 @@ curl --max-time 300 -X GET "$API_BASE/external/skill-runs/4c55ef21-12f2-4f66-bcc
 - `error_code` 为 `EVIDENCE_BLOCKED`。
 - `error_message` 为阻断原因。
 - `summary`、`conclusion`、`recommendation` 仅返回“证据不足已阻断”类非临床判断文本；`actual`、`expected`、`violations` 会置空，避免缺证据问题输出黑盒结论。
+
+blocked 问题示例：
+
+```json
+{
+  "finding_id": "finding-002",
+  "finding_status": "blocked",
+  "dimension": "适应证",
+  "rule_id": "ppi_indication_required_v1",
+  "severity": "high",
+  "title": "证据不足已阻断",
+  "summary": "该问题缺少必要证据锚点，已按证据约束阻断。",
+  "conclusion": "该问题缺少必要证据锚点，已按证据约束阻断。",
+  "trigger_reason": "该问题缺少必要证据锚点，已按证据约束阻断。",
+  "actual": {},
+  "expected": {},
+  "violations": [],
+  "recommendation": "该问题缺少必要证据锚点，已按证据约束阻断。",
+  "action_recommendation": null,
+  "evidence": [],
+  "error_code": "EVIDENCE_BLOCKED",
+  "error_message": "该问题缺少必要证据锚点，已按证据约束阻断。"
+}
+```
 
 ## 10. 证据结构 `evidence[]`
 
@@ -679,6 +737,7 @@ Authorization: Bearer <external-api-key>
 9. 展示点评问题时，优先展示 `conclusion`，不要把 `action_recommendation` 当成问题结论。
 10. `recommendation` 是兼容字段，PPI-Single 内置规则中与 `conclusion` 一致；新接入方建议直接读取 `conclusion`，并把 `action_recommendation` 作为建议动作展示。
 11. `recommendation = conclusion` 仅为过渡兼容策略；下一次结果协议大版本或正式 deprecation 公告后，`recommendation` 可恢复为建议动作语义。
+12. 当 `finding_status=blocked` 时，不要把 `conclusion/recommendation` 当成临床结论；此时它们只是证据不足阻断提示。
 
 ## 14. 完整成功返回示例
 
@@ -828,6 +887,8 @@ Authorization: Bearer <external-api-key>
 - 保存 `external_run_id`、`job_id`、`record_id`、`prescription_no`、`Idempotency-Key` 以便对账。
 - 按 `result.status` 判断是否继续轮询。
 - 按 `records[].findings[]` 展示点评问题。
+- 展示问题结论时优先读取 `conclusion`；若旧页面只能读取 `recommendation`，PPI-Single 内置规则中该字段也会返回同一结论。
+- 若需要展示“建议动作”，读取 `action_recommendation`，不要继续把 `recommendation` 标成“建议”。
 - 对 `actual`、`expected`、`violations` 使用 JSON object/array 解析。
 - 对 `evidence[]` 区分 `table_cell` 与 `kb`。
 - 把 `blocked` 视为“命中但证据不足被阻断”，不要当成“无问题”。

@@ -1,0 +1,7 @@
+{
+  "asset": "rule_export.db",
+  "bytes": 26546176,
+  "sha256": "3902522918b4e26a5cf12c8bd67b09c0440339bb1f6bc1b35ed52c03236c3441",
+  "purpose": "医保审核 skill 的医保规则参考库，用于 rule_db、match_rules、notice_points、reconcile、validate_result 等脚本的确定性规则匹配与校验。",
+  "versioning_note": "该 SQLite 规则库随 yibao_appeal skill 模板版本化；发布 staging 时复制到 bundle references/rule_export.db。"
+}

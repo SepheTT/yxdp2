@@ -83,7 +83,6 @@ def ensure_pg_schema(conn: Any | None = None) -> bool:
     );
 
     CREATE INDEX IF NOT EXISTS idx_retrieval_chunks_scope_run ON {table_name}(source_scope, run_id);
-    CREATE INDEX IF NOT EXISTS idx_retrieval_chunks_scope_case ON {table_name}(source_scope, case_id, case_version);
     CREATE INDEX IF NOT EXISTS idx_retrieval_chunks_scope_doc ON {table_name}(source_scope, doc_id);
     CREATE INDEX IF NOT EXISTS idx_retrieval_chunks_doc ON {table_name}(doc_id);
     CREATE INDEX IF NOT EXISTS idx_retrieval_chunks_tsv ON {table_name} USING GIN(chunk_tsv);

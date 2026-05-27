@@ -11,6 +11,14 @@ ENV HF_HOME=/opt/medai/hf_cache \
 
 WORKDIR /deps
 COPY pyproject.toml ./
+# Tsinghua mirror for apt (trixie / Debian 13)
+RUN rm -f /etc/apt/sources.list /etc/apt/sources.list.d/debian.sources && \
+    echo "deb https://mirrors.tuna.tsinghua.edu.cn/debian/ trixie main contrib non-free non-free-firmware" > /etc/apt/sources.list.d/tuna.list && \
+    echo "deb https://mirrors.tuna.tsinghua.edu.cn/debian/ trixie-updates main contrib non-free non-free-firmware" >> /etc/apt/sources.list.d/tuna.list && \
+    echo "deb https://mirrors.tuna.tsinghua.edu.cn/debian-security trixie-security main contrib non-free non-free-firmware" >> /etc/apt/sources.list.d/tuna.list && \
+    apt-get update && \
+    apt-get install -y --no-install-recommends build-essential zlib1g-dev && \
+    rm -rf /var/lib/apt/lists/*
 RUN --mount=type=cache,target=/root/.cache/pip \
     python3 -c "import tomllib; \
 deps = tomllib.load(open('pyproject.toml','rb'))['project']['dependencies']; \
