@@ -86,6 +86,42 @@ def fee_item_ids(conn: sqlite3.Connection, mi_code: str, day: str | None = None)
     return [r["fee_item_id"] for r in rows]
 
 
+def fee_lines_for_item_names(conn: sqlite3.Connection, item_names: list[str], day: str | None = None) -> list[dict]:
+    """按项目名称召回收费行（去退费），用于组合型通知点的收费事实对账。"""
+    out: list[dict] = []
+    seen: set[str] = set()
+    for name in item_names:
+        if not name:
+            continue
+        if day:
+            rows = conn.execute(
+                """
+                SELECT fee_item_id, mi_code, item_name, unit_price, quantity, amount, occurrence_time
+                FROM fee_item
+                WHERE item_name LIKE ? AND substr(occurrence_time,1,10)=? AND COALESCE(refund_flag,0)=0
+                ORDER BY occurrence_time, fee_item_id
+                """,
+                (f"%{name}%", day),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                """
+                SELECT fee_item_id, mi_code, item_name, unit_price, quantity, amount, occurrence_time
+                FROM fee_item
+                WHERE item_name LIKE ? AND COALESCE(refund_flag,0)=0
+                ORDER BY occurrence_time, fee_item_id
+                """,
+                (f"%{name}%",),
+            ).fetchall()
+        for r in rows:
+            fid = r["fee_item_id"]
+            if fid in seen:
+                continue
+            seen.add(fid)
+            out.append(dict(r))
+    return out
+
+
 def evidence_for_item(conn: sqlite3.Connection, mi_code: str, keywords: list[str], limit: int = 20) -> list[dict]:
     name_row = conn.execute("SELECT item_name FROM fee_item WHERE mi_code = ? LIMIT 1", (mi_code,)).fetchone()
     terms = list(dict.fromkeys([t for t in keywords if t] + ([name_row["item_name"]] if name_row else [])))
@@ -94,6 +130,26 @@ def evidence_for_item(conn: sqlite3.Connection, mi_code: str, keywords: list[str
         for r in conn.execute(
             "SELECT evidence_id, chunk_type, chunk_title, chunk_text, source_table "
             "FROM evidence_chunk WHERE chunk_text LIKE ? LIMIT ?", (f"%{term}%", limit),
+        ).fetchall():
+            if r["evidence_id"] in seen:
+                continue
+            seen.add(r["evidence_id"])
+            results.append(dict(r))
+            if len(results) >= limit:
+                return results
+    return results
+
+
+def evidence_for_item_names(conn: sqlite3.Connection, item_names: list[str], limit: int = 20) -> list[dict]:
+    """按项目名称从 evidence_chunk 召回证据，供组合收费对账点使用。"""
+    results, seen = [], set()
+    for name in item_names:
+        if not name:
+            continue
+        for r in conn.execute(
+            "SELECT evidence_id, chunk_type, chunk_title, chunk_text, source_table "
+            "FROM evidence_chunk WHERE chunk_text LIKE ? LIMIT ?",
+            (f"%{name}%", limit),
         ).fetchall():
             if r["evidence_id"] in seen:
                 continue

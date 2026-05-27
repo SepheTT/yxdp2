@@ -68,3 +68,17 @@ class TestReconcile(SkillTestCase):
         for c in self._checks():
             self.assertIn("point_id", c); self.assertIn("check_id", c)
             self.assertNotEqual(c.get("status"), "invalid")  # fixture 数据应全合法
+
+    def test_same_incision_discount_already_discounted_is_authoritative_discrepancy(self):
+        fixtures.add_same_incision_discount_case(self.enc_path)
+        fixtures.write_notice(self.work, fixtures.SAME_INCISION_NOTICE)
+        import resolve_context, notice_points
+        resolve_context.main(); notice_points.main()
+        c = next(c for c in self._checks() if c["check_type"] == "same_incision_discount")
+        self.assertEqual(c["discount_status"], "already_discounted")
+        self.assertTrue(c["actual_discount_applied"])
+        self.assertTrue(c["discrepancy"])  # 初审“应折价”与实际已折价事实冲突
+        self.assertEqual(c["status"], "valid")
+        self.assertEqual(sorted(c["matched_fee_item_ids"]), ["FS1", "FS2", "FS3", "FS4"])
+        self.assertIn("quantity=0.5", c["db_proof"])
+        self.assertIn("肠粘连松解术", c["detail"])

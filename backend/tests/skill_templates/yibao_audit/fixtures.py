@@ -93,6 +93,34 @@ NOTICE_TEXT = """医保违规认定通知
 2. CT平扫检查无适应症，属过度检查，应予扣款。
 3. 彩超心脏（编码P-OK）单价超标准收费。"""
 
+SAME_INCISION_NOTICE = (
+    "患者本次住院【2025-11-26】同时开具【肠粘连松解术,胆囊切除术,"
+    "肠粘连松解术,胆囊切除术/肠粘连松解术,胆囊切除术,"
+    "肠粘连松解术(上浮10%),胆囊切除术(上浮10%)】属同切口手术，"
+    "同台进行应折价收费。"
+)
+
+
+def add_same_incision_discount_case(enc_path: Path) -> None:
+    c = sqlite3.connect(enc_path)
+    rows = [
+        ("FS1", ENC_ID, "SURG-GB", "胆囊切除术", 1560.0, 1.0, 1560.0, "2025-11-26 10:00:00", 0),
+        ("FS2", ENC_ID, "SURG-GB-UP", "胆囊切除术(上浮10%)", 156.0, 1.0, 156.0, "2025-11-26 10:01:00", 0),
+        ("FS3", ENC_ID, "SURG-ADH", "肠粘连松解术", 1730.0, 0.5, 865.0, "2025-11-26 10:02:00", 0),
+        ("FS4", ENC_ID, "SURG-ADH-UP", "肠粘连松解术(上浮10%)", 173.0, 0.5, 86.5, "2025-11-26 10:03:00", 0),
+    ]
+    c.executemany("INSERT INTO fee_item VALUES(?,?,?,?,?,?,?,?,?)", rows)
+    chunks = [
+        ("CHKS1", "EV-FEE-SURG-GB", ENC_ID, "fee_item", "胆囊切除术",
+         "费用；胆囊切除术；手术费；数量1；单价1560；金额1560", "fee_item"),
+        ("CHKS2", "EV-FEE-SURG-ADH", ENC_ID, "fee_item", "肠粘连松解术",
+         "费用；肠粘连松解术；手术费；数量0.5；单价1730；金额865", "fee_item"),
+        ("CHKS3", "EV-FEE-SURG-ADH-UP", ENC_ID, "fee_item", "肠粘连松解术(上浮10%)",
+         "费用；肠粘连松解术(上浮10%)；数量0.5；单价173；金额86.5", "fee_item"),
+    ]
+    c.executemany("INSERT INTO evidence_chunk VALUES(?,?,?,?,?,?,?)", chunks)
+    c.commit(); c.close()
+
 
 def write_notice(work_dir, text: str = NOTICE_TEXT) -> None:
     from pathlib import Path

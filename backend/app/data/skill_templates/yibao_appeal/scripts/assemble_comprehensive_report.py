@@ -10,6 +10,27 @@ def esc(v) -> str:
     return str(v or "").replace("\n", " ").strip()
 
 
+def _same_discount_check(recon: dict, point_id: str | None) -> dict | None:
+    for auth in recon.values():
+        if (
+            auth.get("point_id") == point_id
+            and auth.get("check_type") == "same_incision_discount"
+            and auth.get("discount_status") == "already_discounted"
+            and auth.get("discrepancy")
+            and auth.get("status") != "invalid"
+        ):
+            return auth
+    return None
+
+
+def _same_discount_argument(auth: dict) -> str:
+    detail = esc(auth.get("detail"))
+    items = "、".join(esc(i) for i in (auth.get("involved_items") or []) if esc(i))
+    if detail:
+        return f"经核对收费明细，{detail}。医保初审认定未体现折价收费与实际收费记录不符，申请予以复核。"
+    return f"经核对收费明细，{items}同切口同台手术已按折价口径计费，医保初审认定不成立，申请予以复核。"
+
+
 def main() -> int:
     if load_json(WORK_DIR / "validation.json", {}).get("valid") is not True:
         print("validation.json not valid; refusing to assemble report")
@@ -40,14 +61,19 @@ def main() -> int:
     lines += ["", "## 三、违规通知逐条申诉", ""]
     for a in data.get("appeal_items") or []:
         no_real_basis = simulate_appeal.should_generate_for(a)
+        same_discount = _same_discount_check(recon, a.get("point_id"))
+        display_support = "strong_support" if same_discount else esc(a.get("support_status"))
+        display_reasoning = esc(same_discount.get("detail")) if same_discount else esc(a.get("reasoning"))
         suggested_argument = (
+            _same_discount_argument(same_discount)
+            if same_discount else
             "真实证据不足，未生成正式申诉依据"
             if no_real_basis
             else esc(a.get("suggested_argument"))
         )
         lines += [f"### {esc(a.get('point_id'))} {esc(a.get('alleged_item'))}", "",
-                  f"- 结论：{esc(a.get('support_status'))}",
-                  f"- 论证：{esc(a.get('reasoning'))}",
+                  f"- 结论：{display_support}",
+                  f"- 论证：{display_reasoning}",
                   f"- 建议申诉表述：{suggested_argument}",
                   "- 患者证据："]
         evidence = a.get("evidence") if isinstance(a.get("evidence"), list) else []
@@ -79,8 +105,12 @@ def main() -> int:
         for auth in recon.values():
             if auth.get("status") == "invalid" or not auth.get("discrepancy"):
                 continue
-            claimed = auth.get("claimed_count", auth.get("claimed_mi_code", ""))
-            actual = auth.get("actual_count", auth.get("actual_mi_code", ""))
+            if auth.get("check_type") == "same_incision_discount":
+                claimed = "同切口同台手术应折价"
+                actual = auth.get("actual_discount_summary") or "已按折价收费"
+            else:
+                claimed = auth.get("claimed_count", auth.get("claimed_mi_code", ""))
+                actual = auth.get("actual_count", auth.get("actual_mi_code", ""))
             # 证据/证明：实物证据 ID（前 2）/ DB 重算证明 / 缺失证明，三者取其一展示
             eids = auth.get("source_evidence_ids") or []
             if eids:
@@ -91,7 +121,7 @@ def main() -> int:
                 proof = "缺项证明：DB 0 行"
             else:
                 proof = ""
-            reasoning = model_reasoning.get((auth.get("point_id"), auth.get("check_id")), "")
+            reasoning = model_reasoning.get((auth.get("point_id"), auth.get("check_id")), "") or auth.get("detail", "")
             lines.append(f"| {esc(auth.get('point_id'))} | {esc(auth.get('check_type'))} | {esc(claimed)} | {esc(actual)} | {proof} | {esc(reasoning)} |")
 
     lines += ["", "## 五、人工复核提示", "", "政策口径、编码归属、地方医保与最终申诉策略请人工复核。", ""]

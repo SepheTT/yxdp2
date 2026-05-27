@@ -51,3 +51,17 @@ class TestNoticePoints(SkillTestCase):
         (self.input / "违规通知.txt").write_text(fixtures.NOTICE_TEXT, encoding="utf-8")
         import resolve_context; resolve_context.main()  # 重新探测 notice_present
         self.assertEqual(len(self._points()), 3)
+
+    def test_same_incision_discount_kept_as_combo_point(self):
+        fixtures.add_same_incision_discount_case(self.enc_path)
+        fixtures.write_notice(self.work, fixtures.SAME_INCISION_NOTICE)
+        import resolve_context; resolve_context.main()
+        pts = self._points()
+        self.assertEqual(len(pts), 1)
+        p = next(iter(pts.values()))
+        self.assertEqual(p["alleged_violation_type"], "same_incision_discount")
+        self.assertEqual(p["involved_items"], ["肠粘连松解术", "胆囊切除术"])
+        self.assertEqual(p["match_status"], "matched")
+        self.assertIn("SURG-ADH", p["candidate_mi_codes"])
+        self.assertIn("SURG-GB", p["candidate_mi_codes"])
+        self.assertEqual(p["rule_match_status"], "none")

@@ -48,9 +48,14 @@ def main() -> int:
     for p in load_json(WORK_DIR / "notice_points.json", {}).get("points", []):
         mi = p.get("matched_mi_code") if p.get("match_status") == "matched" else None
         kws = extract_keywords(p.get("alleged_item") or "", p.get("raw_text") or "")
-        rows = patient_db.evidence_for_item(enc, mi, kws, limit=20) if mi else []
+        if p.get("alleged_violation_type") == "same_incision_discount":
+            names = p.get("involved_items") or []
+            rows = patient_db.evidence_for_item_names(enc, names, limit=20)
+        else:
+            rows = patient_db.evidence_for_item(enc, mi, kws, limit=20) if mi else []
         appeal.append({
             "point_id": p["point_id"], "alleged_item": p.get("alleged_item"), "mi_code": mi,
+            "involved_items": p.get("involved_items") or [],
             "candidates": [{"evidence_id": r["evidence_id"], "evidence_type": r["chunk_type"],
                             "location": f"{r['source_table']}:{r['evidence_id']}", "excerpt": (r["chunk_text"] or "")[:500]}
                            for r in rows],

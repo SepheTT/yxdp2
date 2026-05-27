@@ -4,6 +4,8 @@ import patient_db
 import rule_db
 from appeal_utils import RULE_DB_PATH, WORK_DIR, load_json, open_ro, runtime_path_to_local, write_json
 
+SAME_INCISION_VT = "same_incision_discount"
+
 
 def _evidence_for(enc, mi_code):
     if not mi_code:
@@ -19,6 +21,90 @@ def _load_eval_status() -> dict:
         for e in it.get("evaluations", []):
             out[(it.get("mi_code"), e.get("violation_type"))] = e.get("status")
     return out
+
+
+def _qty(value) -> float | None:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _is_surcharge_line(row: dict) -> bool:
+    return "上浮" in str(row.get("item_name") or "")
+
+
+def _line_summary(lines: list[dict]) -> str:
+    parts = []
+    for row in lines:
+        qty = row.get("quantity")
+        amount = row.get("amount")
+        parts.append(f"{row.get('item_name')} quantity={qty} amount={amount}")
+    return "；".join(parts)
+
+
+def _same_incision_discount_check(enc, point: dict) -> dict:
+    pid = point["point_id"]
+    names = [n for n in (point.get("involved_items") or []) if n]
+    day = point.get("alleged_date")
+    if len(names) < 2:
+        return {
+            "point_id": pid, "check_id": f"{pid}-same-incision-discount",
+            "check_type": "same_incision_discount", "discrepancy": False,
+            "discount_status": "needs_review", "status": "needs_review",
+            "detail": "同切口折价通知未解析出至少两个组合手术项目",
+            "matched_fee_item_ids": [], "source_evidence_ids": [],
+        }
+
+    lines = patient_db.fee_lines_for_item_names(enc, names, day)
+    ev = patient_db.evidence_for_item_names(enc, names, limit=5)
+    eids = [r["evidence_id"] for r in ev]
+    fee_ids = [r["fee_item_id"] for r in lines]
+    base_lines = [r for r in lines if not _is_surcharge_line(r)]
+    quantities = [_qty(r.get("quantity")) for r in base_lines]
+    quantities = [q for q in quantities if q is not None]
+    discounted = any(0 < q < 1 - 1e-6 for q in quantities)
+    has_full_primary = any(abs(q - 1) <= 1e-6 for q in quantities)
+    summary = _line_summary(lines)
+
+    if not lines or not base_lines:
+        return {
+            "point_id": pid, "check_id": f"{pid}-same-incision-discount",
+            "check_type": "same_incision_discount", "discrepancy": False,
+            "discount_status": "needs_review", "status": "needs_review",
+            "claimed_discount_required": True, "actual_discount_applied": None,
+            "date_range": day, "involved_items": names,
+            "matched_fee_item_ids": fee_ids, "source_evidence_ids": eids,
+            "detail": "未召回足够的手术收费明细，需人工核对是否已折价",
+        }
+
+    if discounted:
+        actual_summary = "已按折价收费"
+        if has_full_primary:
+            actual_summary += "（主手术全额、至少一个同台手术数量小于1）"
+        return _finalize({
+            "point_id": pid, "check_id": f"{pid}-same-incision-discount",
+            "check_type": "same_incision_discount", "discrepancy": True,
+            "discount_status": "already_discounted",
+            "claimed_discount_required": True, "actual_discount_applied": True,
+            "date_range": day, "involved_items": names,
+            "actual_discount_summary": actual_summary,
+            "matched_fee_item_ids": fee_ids, "source_evidence_ids": eids,
+            "db_proof": f"fee_item 同切口手术收费明细：{summary}",
+            "detail": f"通知称同切口同台手术应折价；收费明细显示{summary}，已体现折价收费",
+        })
+
+    return _finalize({
+        "point_id": pid, "check_id": f"{pid}-same-incision-discount",
+        "check_type": "same_incision_discount", "discrepancy": False,
+        "discount_status": "not_discounted",
+        "claimed_discount_required": True, "actual_discount_applied": False,
+        "date_range": day, "involved_items": names,
+        "actual_discount_summary": "未见数量小于1的同台手术折价收费行",
+        "matched_fee_item_ids": fee_ids, "source_evidence_ids": eids,
+        "db_proof": f"fee_item 同切口手术收费明细：{summary}",
+        "detail": f"通知称同切口同台手术应折价；收费明细显示{summary}，未见折价收费",
+    })
 
 
 def _self_check(c) -> str:
@@ -52,6 +138,10 @@ def main() -> int:
         matched = ms == "matched"
         mi = p.get("matched_mi_code") if matched else None
         ev = _evidence_for(enc, mi)
+
+        if p.get("alleged_violation_type") == SAME_INCISION_VT:
+            checks.append(_same_incision_discount_check(enc, p))
+            continue
 
         # ambiguous（多候选项目）/ rule_match_status=multiple（多规则）→ 不作硬反驳，转人工复核
         if ms == "ambiguous" or p.get("rule_match_status") == "multiple":

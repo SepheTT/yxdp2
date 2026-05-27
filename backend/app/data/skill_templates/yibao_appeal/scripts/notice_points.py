@@ -30,13 +30,53 @@ _CODE_RE = re.compile(r"编码[：:]?\s*([A-Za-z0-9][A-Za-z0-9\-]{1,30})")
 _COUNT_RE = re.compile(r"(\d+)\s*次")
 _DATE_RE = re.compile(r"(20\d{2})[-/年.](\d{1,2})[-/月.](\d{1,2})")
 _NAME_RE = re.compile(r"^[0-9.、\s]*([一-鿿A-Za-z0-9]+?)(?:（|\(|编码|无|单价|于|属|，|,|。|$)")
+_BRACKET_RE = re.compile(r"[【\[]([^【】\[\]]+)[】\]]")
+_SAME_INCISION_VT = "same_incision_discount"
 
 
 def _infer_vt(text: str) -> str | None:
+    if _is_same_incision_discount(text):
+        return _SAME_INCISION_VT
     for kw, vt in _VT_KEYWORDS:
         if kw in text:
             return vt
     return None
+
+
+def _is_same_incision_discount(text: str) -> bool:
+    return (
+        any(k in text for k in ("同切口", "同台"))
+        and any(k in text for k in ("折价", "手术", "上浮"))
+    )
+
+
+def _base_surgery_name(value: str) -> str:
+    text = str(value or "").strip()
+    text = re.sub(r"[（(]\s*上浮\s*\d+(?:\.\d+)?%\s*[）)]", "", text)
+    return text.strip("，,、/ ;；")
+
+
+def _extract_same_incision_items(text: str) -> list[str]:
+    raw_parts: list[str] = []
+    for content in _BRACKET_RE.findall(text):
+        if _DATE_RE.search(content) and not any(sep in content for sep in (",", "，", "、", "/")):
+            continue
+        if "术" not in content and "上浮" not in content:
+            continue
+        raw_parts.extend(re.split(r"[/,，、;；]+", content))
+    if not raw_parts:
+        m = re.search(r"开具(.+?)属同切口", text)
+        if m:
+            raw_parts.extend(re.split(r"[/,，、;；]+", m.group(1)))
+    out: list[str] = []
+    seen: set[str] = set()
+    for part in raw_parts:
+        name = _base_surgery_name(part)
+        if not name or "术" not in name or name in seen:
+            continue
+        seen.add(name)
+        out.append(name)
+    return out
 
 
 def _norm_date(m) -> str | None:
@@ -48,19 +88,27 @@ def _norm_date(m) -> str | None:
 
 def parse_points(text: str) -> list[dict]:
     points = []
-    sentences = [s for s in split_sentences(text) if any(k in s for k, _ in _VT_KEYWORDS) or "不予支付" in s or "扣款" in s]
+    sentences = [s for s in split_sentences(text)
+                 if any(k in s for k, _ in _VT_KEYWORDS)
+                 or _is_same_incision_discount(s)
+                 or "不予支付" in s
+                 or "扣款" in s]
     for idx, s in enumerate(sentences, start=1):
         code_m = _CODE_RE.search(s)
         count_m = _COUNT_RE.search(s)
         name_m = _NAME_RE.search(s)
+        vt = _infer_vt(s)
+        involved = _extract_same_incision_items(s) if vt == _SAME_INCISION_VT else []
+        alleged_item = " + ".join(involved) if involved else (name_m.group(1).strip() if name_m else None)
         points.append({
             "point_id": f"P{idx}", "raw_text": s,
-            "alleged_item": name_m.group(1).strip() if name_m else None,
+            "alleged_item": alleged_item,
             "alleged_code": code_m.group(1) if code_m else None,
             "alleged_count": int(count_m.group(1)) if count_m else None,
             "alleged_date": _norm_date(_DATE_RE.search(s)),
-            "alleged_violation_type": _infer_vt(s),
-            "parse_status": "parsed" if _infer_vt(s) else "low_confidence",
+            "alleged_violation_type": vt,
+            "involved_items": involved,
+            "parse_status": "parsed" if vt else "low_confidence",
         })
     return points
 
@@ -83,6 +131,33 @@ def _match_items(point, enc) -> tuple[str, list[str], str | None]:
         if len(codes) > 1:
             return "ambiguous", codes, f"项目名 '{name}' 命中 {len(codes)} 个收费项"
     return "not_found", [], None
+
+
+def _match_same_incision_items(point, enc) -> tuple[str, list[str], str | None, list[dict]]:
+    matches: list[dict] = []
+    all_codes: list[str] = []
+    seen_codes: set[str] = set()
+    missing: list[str] = []
+    for name in point.get("involved_items") or []:
+        rows = enc.execute(
+            "SELECT DISTINCT mi_code FROM fee_item WHERE item_name LIKE ? "
+            "AND mi_code IS NOT NULL AND mi_code != '' AND COALESCE(refund_flag,0)=0",
+            (f"%{name}%",),
+        ).fetchall()
+        codes = [r["mi_code"] for r in rows]
+        for code in codes:
+            if code not in seen_codes:
+                seen_codes.add(code)
+                all_codes.append(code)
+        status = "matched" if codes else "not_found"
+        if not codes:
+            missing.append(name)
+        matches.append({"alleged_item": name, "match_status": status, "candidate_mi_codes": codes})
+    if not matches:
+        return "ambiguous", [], "同切口折价通知未解析出组合手术项目", matches
+    if missing:
+        return "not_found", all_codes, f"组合手术项目未全部命中收费项：{', '.join(missing)}", matches
+    return "matched", all_codes, None, matches
 
 
 def _map_rules(point, mi_code, rule, region) -> tuple[str, list[str], str | None]:
@@ -111,6 +186,13 @@ def main() -> int:
     if ctx.get("source_kind") == "structured":
         enc = open_ro(runtime_path_to_local(ctx["enc_db_path"]))
         for p in points:
+            if p.get("alleged_violation_type") == _SAME_INCISION_VT:
+                ms, cand_codes, item_reason, item_matches = _match_same_incision_items(p, enc)
+                p["match_status"], p["candidate_mi_codes"], p["item_ambiguity_reason"] = ms, cand_codes, item_reason
+                p["item_matches"] = item_matches
+                p["matched_mi_code"] = cand_codes[0] if len(cand_codes) == 1 else None
+                p["rule_match_status"], p["candidate_rule_ids"], p["rule_ambiguity_reason"] = "none", [], None
+                continue
             ms, cand_codes, item_reason = _match_items(p, enc)
             p["match_status"], p["candidate_mi_codes"], p["item_ambiguity_reason"] = ms, cand_codes, item_reason
             matched_code = cand_codes[0] if ms == "matched" else None
