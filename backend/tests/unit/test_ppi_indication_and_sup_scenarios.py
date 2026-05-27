@@ -307,6 +307,144 @@ class PpiIndicationAndSupScenariosTests(unittest.TestCase):
         tags = indication_tags("机械通气超过48h", "雷贝拉唑")
         self.assertNotIn("stress_ulcer_prophylaxis", tags)
 
+    # =====================================================================
+    # F. Route-gated negative boundaries (post-review hotfix)
+    # =====================================================================
+    def test_oral_ppi_single_minor_does_not_fire_iv_boundary(self) -> None:
+        """口服 PPI + 单条 minor (糖皮质激素 only) MUST NOT trigger the IV-PPI boundary.
+
+        Reviewer complaint: previously the boundary 'single_minor_sup_risk_iv_ppi_not_recommended'
+        was emitted for purely oral PPI prescriptions because route was ignored. The boundary
+        now carries a medication_route_any signal so it only fires when at least one PPI in
+        the prescription has route_normalized in {iv, iv_drip, intravenous}.
+        """
+        _, _, patients = _run_engine([
+            ["p-oral-single-minor", "口服阴性", "55岁", "泮托拉唑钠肠溶片", "40mg", "qd", "口服", "肺炎"],
+            ["p-oral-single-minor", "口服阴性", "55岁", "地塞米松片", "10mg", "qd", "口服", "肺炎"],
+        ])
+        patient = patients[0]
+        iv_boundary = [
+            d
+            for d in patient.get("indication_decisions") or []
+            if d.get("boundary_id") == "single_minor_sup_risk_iv_ppi_not_recommended"
+        ]
+        self.assertFalse(
+            iv_boundary,
+            msg=f"oral PPI must not trigger the IV-PPI single-minor boundary; got {iv_boundary}",
+        )
+
+    def test_iv_ppi_single_minor_fires_iv_boundary(self) -> None:
+        """静脉 PPI + 单条 minor (糖皮质激素) MUST trigger the IV-PPI boundary."""
+        from app.skills_runtime.prescription_review_engine.engine import run_ppi_rule_engine
+        from app.skills_runtime.prescription_review_engine.facts import build_table_patient_facts
+
+        rule_pack = _load_rule_pack()
+        sheet = {
+            "rows": [
+                {
+                    "row_idx": 2,
+                    "mapped_values": {
+                        "patient_id": "p-iv-single-minor",
+                        "medications.raw_name": "注射用泮托拉唑钠",
+                        "medications.dose": "40mg",
+                        "medications.frequency": "qd",
+                        "medications.route": "静脉滴注",
+                        "diagnoses": "肺炎",
+                    },
+                    "cell_evidence": {
+                        "medications.raw_name": {
+                            "source_kind": "table_cell",
+                            "source_scope": "case",
+                            "source_id": "iv:p1",
+                            "text": "注射用泮托拉唑钠",
+                        }
+                    },
+                },
+                {
+                    "row_idx": 3,
+                    "mapped_values": {
+                        "patient_id": "p-iv-single-minor",
+                        "medications.raw_name": "地塞米松片",
+                        "medications.dose": "10mg",
+                        "medications.frequency": "qd",
+                        "medications.route": "口服",
+                        "diagnoses": "肺炎",
+                    },
+                    "cell_evidence": {
+                        "medications.raw_name": {
+                            "source_kind": "table_cell",
+                            "source_scope": "case",
+                            "source_id": "iv:steroid",
+                            "text": "地塞米松片",
+                        }
+                    },
+                },
+            ]
+        }
+        patients, _ = build_table_patient_facts(sheet)
+        # Run the engine through the standard wiring so its summary path is exercised.
+        findings, summary = run_ppi_rule_engine({
+            "table_patient_facts": patients,
+            "skill_dsl_bundle": {"ppi_medication_review": {"rules": rule_pack["rules"]}},
+        })
+        del findings, summary  # not asserted here; boundary is recorded on patient decisions
+        iv_boundary = [
+            d
+            for d in patients[0].get("indication_decisions") or []
+            if d.get("boundary_id") == "single_minor_sup_risk_iv_ppi_not_recommended"
+        ]
+        self.assertEqual(
+            len(iv_boundary),
+            1,
+            msg=f"IV PPI + single-minor MUST fire the boundary exactly once; got {iv_boundary}",
+        )
+
+    # =====================================================================
+    # G. Source-ref normalization (quote_hash + retrieval_score)
+    # =====================================================================
+    def test_indication_decision_source_refs_carry_quote_hash_and_retrieval_score(self) -> None:
+        """Every source_ref attached to an indication decision must carry quote_hash
+        (computed via structured_asset_provenance.quote_hash) plus retrieval_score
+        when the raw entry provides one. Without this, downstream audit cannot trace
+        each tag back to a hashed guideline passage."""
+        _, _, patients = _run_engine([
+            ["p-prov", "证据测试", "60岁", "奥美拉唑肠溶胶囊", "20mg", "qd", "口服", "肺癌化疗；化疗药引起急性胃黏膜损伤"],
+        ])
+        patient = patients[0]
+        decisions = patient.get("indication_decisions") or []
+        # Check the conditional decision picked up provenance.
+        conditional = next(
+            (d for d in decisions if d.get("source") == "conditional_indications"),
+            None,
+        )
+        self.assertIsNotNone(conditional, msg="expected a conditional_indications decision")
+        refs = conditional.get("source_refs") or []
+        self.assertTrue(refs, msg="conditional decision must carry source_refs")
+        for ref in refs:
+            self.assertTrue(ref.get("quote_hash", "").startswith("sha256:"),
+                            msg=f"quote_hash missing/malformed on conditional decision: {ref}")
+            # retrieval_score is preserved through normalization when present in raw JSON.
+            self.assertIn("retrieval_score", ref,
+                          msg=f"retrieval_score must be preserved on normalized ref: {ref}")
+            self.assertGreater(float(ref["retrieval_score"]), 0.0)
+            self.assertTrue(ref.get("doc_id"))
+            self.assertTrue(ref.get("source_chunk_id"))
+
+    def test_negative_boundary_source_refs_carry_quote_hash(self) -> None:
+        """Negative-boundary decisions must surface normalized source_refs the same way
+        positive/conditional decisions do."""
+        _, _, patients = _run_engine([
+            ["p-neg-prov", "负向证据", "60岁", "奥美拉唑肠溶胶囊", "20mg", "qd", "口服", "肺癌化疗"],
+        ])
+        decisions = patients[0].get("indication_decisions") or []
+        negative = [d for d in decisions if d.get("source") == "negative_boundaries"]
+        self.assertTrue(negative, msg="negative_blocked decision should fire for chemo-without-support")
+        for decision in negative:
+            for ref in decision.get("source_refs") or []:
+                self.assertTrue(ref.get("quote_hash", "").startswith("sha256:"),
+                                msg=f"negative boundary ref missing quote_hash: {ref}")
+                self.assertTrue(ref.get("source_chunk_id") or ref.get("paragraph_id"))
+
 
 if __name__ == "__main__":
     unittest.main()

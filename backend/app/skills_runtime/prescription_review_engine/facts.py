@@ -651,6 +651,7 @@ def _structured_patient_tags(
             combined_diag_rx=combined_diag_rx,
             indication_tags=tags,
             sup_matches=sup_matches,
+            prescriptions=prescriptions,
         ):
             continue
         decisions.append(
@@ -659,10 +660,14 @@ def _structured_patient_tags(
                 "boundary_id": _text(entry.get("boundary_id")),
                 "display_name": _text(entry.get("display_name")),
                 "source": "negative_boundaries",
-                "source_refs": entry.get("source_refs") or [],
+                "source_refs": _normalize_decision_source_refs(entry.get("source_refs") or []),
                 "notes": _text(entry.get("guidance_note")),
             }
         )
+
+    # --- Final normalization of source_refs across all decisions -----
+    for decision in decisions:
+        decision["source_refs"] = _normalize_decision_source_refs(decision.get("source_refs") or [])
 
     return tags, decisions
 
@@ -676,6 +681,7 @@ def _evaluate_negative_boundary(
     combined_diag_rx: str,
     indication_tags: set[str],
     sup_matches: list[dict[str, Any]],
+    prescriptions: list[dict[str, Any]] | None = None,
 ) -> bool:
     trigger = entry.get("trigger_logic") if isinstance(entry.get("trigger_logic"), dict) else {}
     all_of = trigger.get("all_of") or []
@@ -708,6 +714,27 @@ def _evaluate_negative_boundary(
                 return False
             if isinstance(max_count, int) and count > max_count:
                 return False
+        elif signal_type == "medication_route_any":
+            # The boundary is route-gated: it only applies when at least one prescription
+            # of the listed drug_class (default PPI) has its normalized route in the
+            # `routes` allow-list. Crucial for "single-minor IV-PPI prophylaxis 不推荐":
+            # purely oral PPIs must NOT trigger the boundary.
+            allowed_routes = {str(r).strip().lower() for r in (signal.get("routes") or []) if str(r or "").strip()}
+            required_class = _text(signal.get("drug_class")) or "PPI"
+            if not prescriptions or not allowed_routes:
+                return False
+            matched_route = False
+            for rx in prescriptions:
+                normalized = rx.get("normalized") if isinstance(rx.get("normalized"), dict) else {}
+                rx_class = _text(normalized.get("drug_class_normalized"))
+                if required_class and rx_class != required_class:
+                    continue
+                rx_route = _text(normalized.get("route_normalized")).lower()
+                if rx_route and rx_route in allowed_routes:
+                    matched_route = True
+                    break
+            if not matched_route:
+                return False
         else:
             return False
     none_of_tags = trigger.get("none_of_indication_tags") or []
@@ -716,6 +743,46 @@ def _evaluate_negative_boundary(
             if _text(tag) in indication_tags:
                 return False
     return True
+
+
+def _normalize_decision_source_refs(raw_refs: Any) -> list[dict[str, Any]]:
+    """Apply provenance normalization (compute quote_hash, preserve retrieval_score etc.)
+    on raw source_refs[] before stitching them into patient.indication_decisions.
+
+    Without this the indication_decisions audit trail would expose JSON entries with no
+    quote_hash, contradicting the catalog contract that every source_ref must carry one.
+    """
+    if not raw_refs:
+        return []
+    from app.skills_runtime.structured_asset_provenance import normalize_source_refs
+
+    normalized = normalize_source_refs({"source_refs": list(raw_refs)})
+    # normalize_source_refs strips empty fields; re-attach optional fields the audit cares
+    # about (retrieval_score is dropped by normalize_source_refs because the catalog
+    # contract treats it as auxiliary). Map raw → normalized by (source_chunk_id, paragraph_id)
+    # which uniquely identifies a chunk-level evidence anchor across both representations.
+    def _ref_key(raw: dict[str, Any]) -> tuple[str, str, str]:
+        return (
+            str(raw.get("doc_id") or ""),
+            str(raw.get("source_chunk_id") or raw.get("chunk_id") or ""),
+            str(raw.get("paragraph_id") or ""),
+        )
+
+    raw_index: dict[tuple[str, str, str], dict[str, Any]] = {}
+    for raw in raw_refs:
+        if isinstance(raw, dict):
+            raw_index[_ref_key(raw)] = raw
+
+    enriched: list[dict[str, Any]] = []
+    for ref in normalized:
+        enriched_ref = dict(ref)
+        raw = raw_index.get(_ref_key(ref), {})
+        for key in ("retrieval_score", "doc_version"):
+            value = raw.get(key)
+            if value not in (None, "") and not enriched_ref.get(key):
+                enriched_ref[key] = value
+        enriched.append(enriched_ref)
+    return enriched
 
 
 def _field(row: dict[str, Any], key: str) -> str:

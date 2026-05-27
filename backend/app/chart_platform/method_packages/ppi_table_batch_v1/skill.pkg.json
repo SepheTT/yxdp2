@@ -15,7 +15,7 @@
     },
     {
       "path": "compiled/authoring_bundle.json",
-      "sha256": "sha256:0ba6ec62ad3f34c7b17fd603a992a04f9034ef5a3d377a0e15160cf268936764"
+      "sha256": "sha256:bad35889e7a226b72d569dcf9757832704d1272b021d0573d392e343c7fa1375"
     },
     {
       "path": "compiled/compiled_dsl.json",
@@ -27,7 +27,7 @@
     },
     {
       "path": "compiled/runtime_bundle.json",
-      "sha256": "sha256:990d7bb95092fde495661d47e0e454bd6be6f30b65e55fb348d614ea29feb136"
+      "sha256": "sha256:43ee86b11cb87d69b908d43877e2342e738fc178ec2b91c4741ef2f0e5849655"
     },
     {
       "path": "dependencies/capabilities.json",
@@ -66,6 +66,10 @@
       "sha256": "sha256:110d9d5e090ad0db769758249438a7bec91d374987e0ff4600caef1ea7909d43"
     },
     {
+      "path": "source/clinical_dictionaries/conditional_indications.json",
+      "sha256": "sha256:39dfaa3dcb928502553e6f06ebc2eac1d9a709f2754628966afe27b8de156c4d"
+    },
+    {
       "path": "source/clinical_dictionaries/ddi_catalog.json",
       "sha256": "sha256:97f34b3085bc59903fe8906c1c7540e58001ef967e96f435485b023bcfe50989"
     },
@@ -96,6 +100,10 @@
     {
       "path": "source/clinical_dictionaries/indication_concepts.json",
       "sha256": "sha256:fc3db0e99fde4c9431bd96b5b9abd2543a62ad4930fc54f07026886416558646"
+    },
+    {
+      "path": "source/clinical_dictionaries/negative_boundaries.json",
+      "sha256": "sha256:cb28af474de4cf3fc0de5b10216d79879c33a65eacd29dc8e84cf78eb10b8395"
     },
     {
       "path": "source/clinical_dictionaries/special_population_flags.json",
@@ -150,7 +158,7 @@
     "runtime_adapter": "clinical_table_batch"
   },
   "pack_format": "clinical_method_bundle",
-  "package_hash": "sha256:d8fd7b2a6b292e45fa6c5a245b5f37fadaf279fe13b69b5877608bb070e87bf7",
+  "package_hash": "sha256:45dbb100355f8c97add8dad73fe4cee83a262873e1cdc0e0adbcd6036e1c3e68",
   "platform_capabilities": [
     "structured_asset_provenance/v1",
     "explainable_rule_hit/v1",

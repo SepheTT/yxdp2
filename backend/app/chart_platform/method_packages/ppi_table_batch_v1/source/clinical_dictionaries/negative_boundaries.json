@@ -13,6 +13,7 @@
           "page_no": 8,
           "paragraph_id": "sem_p8_9",
           "quote_text": "4.6.1 治疗原则 ① 不建议常规化疗前的预防性使用质子泵抑制剂。",
+          "retrieval_score": 0.6,
           "section": "4.6.1 肿瘤化疗 PPI 治疗原则",
           "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::9",
           "source_type": "guideline_negative_boundary_distillation"
@@ -51,7 +52,7 @@
     {
       "boundary_id": "single_minor_sup_risk_iv_ppi_not_recommended",
       "display_name": "单条潜在 SRMD 风险因素不推荐静脉 PPI 预防",
-      "guidance_note": "PPI 临床应用指导原则 2020 §4.5 ③ 针对单纯具备一项潜在危险因素的患者，预防用药不推荐静脉用质子泵抑制剂。Engine 暂未对 IV 给药途径与 SUP 预防做端到端阻断；本边界供 finding payload 与药师审核引用。",
+      "guidance_note": "PPI 临床应用指导原则 2020 §4.5 ③ 针对单纯具备一项潜在危险因素的患者，预防用药不推荐静脉用质子泵抑制剂。仅在处方含静脉 PPI（iv/iv_drip）时命中；纯口服 PPI 不触发本边界。",
       "kind": "negative_blocked",
       "source_refs": [
         {
@@ -60,6 +61,7 @@
           "page_no": 8,
           "paragraph_id": "sem_p8_9",
           "quote_text": "③ 针对单纯具备一项潜在危险因素的患者，预防用药不推荐静脉用质子泵抑制剂。",
+          "retrieval_score": 0.58,
           "section": "4.5 应激性溃疡 PPI 应用",
           "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::9",
           "source_type": "guideline_negative_boundary_distillation"
@@ -80,6 +82,15 @@
               "minor_contextual",
               "contextual"
             ]
+          },
+          {
+            "drug_class": "PPI",
+            "routes": [
+              "iv",
+              "iv_drip",
+              "intravenous"
+            ],
+            "signal_type": "medication_route_any"
           }
         ]
       }
@@ -87,7 +98,7 @@
   ],
   "known_limits": [
     "Negative boundaries are evaluated AFTER all positive/conditional indication tags are determined. They surface in patient.indication_decisions and may be referenced by finding recommendation text; they do not by themselves create new findings.",
-    "Single-minor-IV-PPI boundary depends on prescription-level IV route detection; current runtime emits the boundary signal for pharmacist review whenever the sup_risk weight precondition holds, regardless of PPI route."
+    "single_minor_sup_risk_iv_ppi_not_recommended is route-gated via medication_route_any: only PPIs with route_normalized in {iv, iv_drip, intravenous} cause the boundary to fire. Oral PPI orders never trigger it."
   ],
   "schema_version": "clinical-negative-boundaries/v1",
   "source": "distilled_from_PPI_clinical_guideline_2020_section_4_5_4_6_2026_05_27",

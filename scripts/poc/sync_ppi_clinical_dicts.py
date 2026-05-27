@@ -151,15 +151,34 @@ def regenerate_checksums(*, apply: bool) -> list[str]:
 
     # 2) Build the prospective skill.pkg.json with updated files[] (drop package_hash for a moment).
     candidate_manifest = dict(manifest_before)
+    existing_paths_in_manifest: set[str] = set()
     new_manifest_files = []
     for entry in manifest_before.get("files") or []:
         rel_path = entry.get("path")
+        existing_paths_in_manifest.add(rel_path)
         new_hash = file_hash_by_path.get(rel_path)
         if new_hash and new_hash != entry.get("sha256"):
             diffs.append(f"skill.pkg.json#/files/{rel_path}")
             new_manifest_files.append({**entry, "sha256": new_hash})
         else:
             new_manifest_files.append(entry)
+    # Auto-add any on-disk source/clinical_dictionaries/*.json (or other tracked files in
+    # the manifest's expected scope) that the existing manifest has not yet listed. Keeps
+    # the package manifest in sync with the contract's PPI_TABLE_BATCH_CLINICAL_DICTIONARY_FILES
+    # registry whenever a new structured asset is dropped into the source tree.
+    for rel_path in sorted(file_hash_by_path.keys()):
+        if rel_path in existing_paths_in_manifest:
+            continue
+        if rel_path in {"skill.pkg.json", "checksums.json"}:
+            continue
+        if not rel_path.startswith("source/clinical_dictionaries/"):
+            # Only auto-register clinical_dictionaries assets for now; other file kinds
+            # (e.g. examples/, signoff/) should be added explicitly to avoid surprises.
+            continue
+        new_manifest_files.append({"path": rel_path, "sha256": file_hash_by_path[rel_path]})
+        diffs.append(f"skill.pkg.json#/files/{rel_path}+added")
+    # Keep the manifest deterministic — sort entries by path for stable diffs.
+    new_manifest_files.sort(key=lambda e: e.get("path", ""))
     candidate_manifest["files"] = new_manifest_files
     candidate_manifest.pop("package_hash", None)
 
