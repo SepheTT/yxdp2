@@ -186,7 +186,10 @@ def _diagnoses_text(patient: dict[str, Any], prescriptions: list[dict[str, Any]]
         for rx in prescriptions
         if isinstance(rx.get("raw_columns"), dict)
     ]
-    text = "；".join(_unique_texts(diagnoses))
+    # Use "、" (中文顿号) so the downstream record_findings projection ('_record_diagnosis_text'
+    # joins with "、") and engine output stay consistent. Switching from "；" to "、" matches the
+    # natural Chinese list separator used in PPI-Single conclusion templates.
+    text = "、".join(_unique_texts(diagnoses))
     if text:
         return text
     meta = patient.get("patient_meta") if isinstance(patient.get("patient_meta"), dict) else {}
@@ -1052,6 +1055,9 @@ def _condition_detail(
         actual.update({
             "diagnoses": _diagnoses_text(patient, prescriptions),
             "indication_tags": [_text(item) for item in patient.get("indication_tags") or [] if _text(item)],
+            "indication_decisions": [
+                d for d in (patient.get("indication_decisions") or []) if isinstance(d, dict)
+            ],
         })
         expected = {
             "supported_indications": "GERD/反流性食管炎、消化性溃疡、Hp 根除、上消化道出血、应激性溃疡预防等 PPI 支持适应证"
@@ -1061,6 +1067,17 @@ def _condition_detail(
             f"处方含PPI「{actual.get('drug') or actual.get('normalized_drug') or '未命名药品'}」，"
             f"{diagnosis_part}未识别到{expected['supported_indications']}"
         )
+        # If indication_decisions captured a negative_blocked boundary (e.g. routine chemo
+        # prophylaxis), surface it as part of the explanation so reviewers see the explicit
+        # guideline rationale rather than just "no positive indication".
+        for decision in actual.get("indication_decisions") or []:
+            if decision.get("kind") != "negative_blocked":
+                continue
+            display = _text(decision.get("display_name"))
+            note = _text(decision.get("notes"))
+            tag_label = display or _text(decision.get("boundary_id"))
+            extra = note or "见 PPI 临床应用指导原则。"
+            reason_parts.append(f"指南负向边界：{tag_label}；{extra}")
 
     elif op == "special_population_flag":
         rx = matched[0]
@@ -1282,9 +1299,20 @@ def _rule_hit_context(
         for item in matched_results
     ]
     reasons = [_text(item.get("reason")) for item in matched_results if _text(item.get("reason"))]
+    # Merge actual/expected across all matched conditions so audit-only fields surfaced by
+    # one condition (e.g., `indication_decisions` from missing_indication_tag) are not hidden
+    # by an earlier guard condition (e.g., has_drug_class) becoming `first`. Later conditions
+    # win for keys they explicitly set; absent keys keep the earlier value.
+    merged_actual: dict[str, Any] = {}
+    merged_expected: dict[str, Any] = {}
+    for item in matched_results:
+        if isinstance(item.get("actual"), dict):
+            merged_actual.update(item["actual"])
+        if isinstance(item.get("expected"), dict):
+            merged_expected.update(item["expected"])
     expected_vs_actual = {
-        "actual": first.get("actual") or {},
-        "expected": first.get("expected") or {},
+        "actual": merged_actual or first.get("actual") or {},
+        "expected": merged_expected or first.get("expected") or {},
         "reason": "；".join(reasons),
         "violations": violations,
     }
@@ -1624,6 +1652,15 @@ def run_ppi_rule_engine(state: dict[str, Any]) -> tuple[list[dict[str, Any]], di
                     1 for finding in findings if finding.get("patient_id") == (patient.get("patient_id") or patient.get("patient_key"))
                 ),
                 "summary_status": "deterministic_screened",
+                "indication_tags": [_text(item) for item in patient.get("indication_tags") or [] if _text(item)],
+                # Internal audit-only payload — explains WHY each indication tag was added or
+                # withheld (including negative_blocked boundaries surfaced by the guideline).
+                # Not exposed via the external record_findings projection unless callers opt in.
+                "indication_decisions": [
+                    decision
+                    for decision in (patient.get("indication_decisions") or [])
+                    if isinstance(decision, dict)
+                ],
             }
             for patient in patients
         ],

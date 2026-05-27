@@ -1,0 +1,95 @@
+{
+  "coverage_status": "kb_distilled_v0",
+  "entries": [
+    {
+      "boundary_id": "chemo_routine_prophylaxis_not_recommended",
+      "display_name": "常规化疗前预防性使用 PPI 不推荐",
+      "guidance_note": "PPI 临床应用指导原则 2020 §4.6.1 ① 不建议常规化疗前预防性使用 PPI。本场景未识别到胃黏膜损伤/出血、SRMD 高危因素或其他指南支持适应证；如有相关情况请补充诊断或风险因素，否则按通用 PPI 适应证规则处理。",
+      "kind": "negative_blocked",
+      "source_refs": [
+        {
+          "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page_no": 8,
+          "paragraph_id": "sem_p8_9",
+          "quote_text": "4.6.1 治疗原则 ① 不建议常规化疗前的预防性使用质子泵抑制剂。",
+          "section": "4.6.1 肿瘤化疗 PPI 治疗原则",
+          "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::9",
+          "source_type": "guideline_negative_boundary_distillation"
+        }
+      ],
+      "trigger_logic": {
+        "all_of": [
+          {
+            "keywords": [
+              "化疗",
+              "化疗后",
+              "化学治疗",
+              "化学药物治疗",
+              "放化疗",
+              "肿瘤化疗",
+              "新辅助化疗",
+              "辅助化疗"
+            ],
+            "signal_type": "diagnosis_keyword_any"
+          }
+        ],
+        "none_of_indication_tags": [
+          "chemo_induced_gi_support",
+          "stress_ulcer_prophylaxis",
+          "upper_gi_bleeding",
+          "gi_bleeding_or_ulcer_history",
+          "peptic_ulcer",
+          "gastric_ulcer",
+          "duodenal_ulcer",
+          "GERD",
+          "reflux_esophagitis",
+          "erosive_esophagitis"
+        ]
+      }
+    },
+    {
+      "boundary_id": "single_minor_sup_risk_iv_ppi_not_recommended",
+      "display_name": "单条潜在 SRMD 风险因素不推荐静脉 PPI 预防",
+      "guidance_note": "PPI 临床应用指导原则 2020 §4.5 ③ 针对单纯具备一项潜在危险因素的患者，预防用药不推荐静脉用质子泵抑制剂。Engine 暂未对 IV 给药途径与 SUP 预防做端到端阻断；本边界供 finding payload 与药师审核引用。",
+      "kind": "negative_blocked",
+      "source_refs": [
+        {
+          "doc_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page_no": 8,
+          "paragraph_id": "sem_p8_9",
+          "quote_text": "③ 针对单纯具备一项潜在危险因素的患者，预防用药不推荐静脉用质子泵抑制剂。",
+          "section": "4.5 应激性溃疡 PPI 应用",
+          "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::9",
+          "source_type": "guideline_negative_boundary_distillation"
+        }
+      ],
+      "trigger_logic": {
+        "all_of": [
+          {
+            "max_count": 0,
+            "signal_type": "sup_risk_weight_count",
+            "weight": "major"
+          },
+          {
+            "max_count": 1,
+            "min_count": 1,
+            "signal_type": "sup_risk_weight_count",
+            "weight_in": [
+              "minor_contextual",
+              "contextual"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "known_limits": [
+    "Negative boundaries are evaluated AFTER all positive/conditional indication tags are determined. They surface in patient.indication_decisions and may be referenced by finding recommendation text; they do not by themselves create new findings.",
+    "Single-minor-IV-PPI boundary depends on prescription-level IV route detection; current runtime emits the boundary signal for pharmacist review whenever the sup_risk weight precondition holds, regardless of PPI route."
+  ],
+  "schema_version": "clinical-negative-boundaries/v1",
+  "source": "distilled_from_PPI_clinical_guideline_2020_section_4_5_4_6_2026_05_27",
+  "source_skill_id": "59cbeef4-3b3a-431c-a314-eb18b4ef4d16"
+}
