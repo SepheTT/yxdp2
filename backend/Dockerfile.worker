@@ -34,6 +34,31 @@ RUN mkdir -p /opt/medai/models /opt/medai/hf_cache && \
       RERANKER_MODEL_REPO="$RERANKER_MODEL_REPO" RERANKER_MODEL_LOCAL_PATH="$RERANKER_MODEL_LOCAL_PATH" python3 -c "import os; from huggingface_hub import snapshot_download; repo=os.environ.get('RERANKER_MODEL_REPO','BAAI/bge-reranker-v2-m3'); local_path=os.environ.get('RERANKER_MODEL_LOCAL_PATH','/opt/medai/models/bge-reranker-v2-m3'); snapshot_download(repo_id=repo, local_dir=local_path, local_dir_use_symlinks=False); print(f'prefetched reranker model {repo} -> {local_path}')" ; \
     fi
 
+# Docker CLI is required by worker-family services that execute deep_agent
+# tool-runtime skills with SANDBOX_BACKEND=docker.
+ARG TARGETARCH
+COPY docker-cli-bin* /tmp/
+RUN if [ -f /tmp/docker-cli-bin ]; then \
+      mv /tmp/docker-cli-bin /usr/local/bin/docker; \
+    else \
+      ARCH=$(case ${TARGETARCH:-$(dpkg --print-architecture)} in \
+        amd64) echo x86_64 ;; \
+        arm64) echo aarch64 ;; \
+        *) echo x86_64 ;; \
+      esac) && \
+      pip install -i https://pypi.tuna.tsinghua.edu.cn/simple \
+        --trusted-host pypi.tuna.tsinghua.edu.cn httpx && \
+      python3 -c "import httpx,sys,tarfile,io; \
+        url=f'https://mirrors.aliyun.com/docker-ce/linux/static/stable/{sys.argv[1]}/docker-27.5.1.tgz'; \
+        r=httpx.get(url,follow_redirects=True,timeout=120); \
+        r.raise_for_status(); \
+        t=tarfile.open(fileobj=io.BytesIO(r.content)); \
+        m=t.getmember('docker/docker'); \
+        m.name='docker'; \
+        t.extract(m,'/usr/local/bin')" "$ARCH"; \
+    fi && \
+    chmod +x /usr/local/bin/docker
+
 # Stage 2: Final image — clean /app with only source code
 FROM python:3.11-slim
 
