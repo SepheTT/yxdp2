@@ -570,7 +570,7 @@ def _verification(conn: Any, *, skill_id: str, version_id: str) -> dict[str, Any
         SELECT skill_version_id, version_label, is_published, runtime_mode,
                runtime_adapter,
                execution_protocol, bundle_root_path, bundle_status, runtime_status,
-               compatibility_status
+               compatibility_status, launch_contract_json
           FROM skill_versions
          WHERE skill_version_id = %s
         """,
