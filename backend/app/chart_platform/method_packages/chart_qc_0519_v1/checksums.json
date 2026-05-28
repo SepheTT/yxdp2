@@ -6,7 +6,7 @@
     },
     {
       "path": "compiled/authoring_bundle.json",
-      "sha256": "sha256:3e120baebda2426b67904b7261ab46b2d1ac02f89057e7f619c5870521d78ccd"
+      "sha256": "sha256:f276febf662fa553b3fadb1d27632fcfc8d0bbfb5a4f8da8fa93e9ca3ab3f36a"
     },
     {
       "path": "compiled/compiled_dsl.json",
@@ -14,7 +14,7 @@
     },
     {
       "path": "compiled/formal_rules.json",
-      "sha256": "sha256:8b84ba7d12d422cec6a0a07998d65e8fe7333cc5eadcadc4a0a2daf26e28b5f3"
+      "sha256": "sha256:07b9e146bbfb61f4e53bd1061700c88e62a64cbf1b363ff920d73ef9da269078"
     },
     {
       "path": "compiled/launch_contract.json",
@@ -22,7 +22,7 @@
     },
     {
       "path": "compiled/runtime_bundle.json",
-      "sha256": "sha256:8c454852a39eff14cb2501b39b0dba422bf0f213f5d71f1ad7a55665dcb928e1"
+      "sha256": "sha256:61b38bcb1b1afeb073774bd5cb27f6f06f19eb234438b7825832261c59124076"
     },
     {
       "path": "dependencies/capabilities.json",
@@ -54,11 +54,15 @@
     },
     {
       "path": "skill.pkg.json",
-      "sha256": "sha256:2f47563ecac441aece2466cf5c43634527b896de734592e26265cde5a1078447"
+      "sha256": "sha256:e4ceedb3c94786389e7c24c749d2c1c61619a2e95f91fd61c16d06836abac1eb"
     },
     {
       "path": "source/authoring_meta.json",
-      "sha256": "sha256:8efdfbeb298d7fcf47febfb1b5a4c2bb0120bfc3e643d7a26e55d2b7083e69cf"
+      "sha256": "sha256:93035d66725f797a00c9daca3818b6957428382e0147c474369e92764dbc5d68"
+    },
+    {
+      "path": "source/check_field_mapping_audit.json",
+      "sha256": "sha256:33212190e4cf8026e0a4781d8c9784ab60aa604653fff88f4db33f342499fbd9"
     },
     {
       "path": "source/facts_contract.json",
@@ -66,7 +70,7 @@
     },
     {
       "path": "source/formal_rules.json",
-      "sha256": "sha256:635980f806a20ce2ae6c4044f13bbdb5712e131f88beea08ef969819b79091fc"
+      "sha256": "sha256:9a91aee3532b8bc27d52c3c6b905da19f6fb14e184511f95972cd3d935f63032"
     },
     {
       "path": "source/input_contract.json",
@@ -74,7 +78,7 @@
     },
     {
       "path": "source/known_limits.md",
-      "sha256": "sha256:f6ceccc3b8d6a02f5227736b6cc24b405748414007909209027259b0be2296f8"
+      "sha256": "sha256:fc8d04b144cda7e687db2da86f7660130d7341127729f74ddaa86bc90c127686"
     },
     {
       "path": "source/output_contract.json",
@@ -86,7 +90,7 @@
     },
     {
       "path": "source/reasoning_schema.json",
-      "sha256": "sha256:e4f3b9303fd76f9ceabb775c66021bceba91a8fada049b11e69d20456490c233"
+      "sha256": "sha256:d72efda3ae7f7687ab270a3a9a18c7939391f98d313df6a31eecda0fe5bfb3c4"
     },
     {
       "path": "source/report_template.json",
@@ -94,11 +98,11 @@
     },
     {
       "path": "source/rule_pack.json",
-      "sha256": "sha256:6f007308d99e6693a47bd43ce02a9987deec22527bcd874a6c6628498010a984"
+      "sha256": "sha256:e3cfc34fa99cfed07f09ceee7a4f78cb2860438bbd6deae47b650898a2351d42"
     },
     {
       "path": "source/rules_0519.json",
-      "sha256": "sha256:9fe1f4d45be9b2ba2c4f423fbf0764a7fec9c56a132316fc7836e4a8d24f9d0a"
+      "sha256": "sha256:8efc9a19f701c32178745ded67bfcd39bd07478b5959ea9853fbe3c91b0da1e3"
     },
     {
       "path": "source/section_schema.json",

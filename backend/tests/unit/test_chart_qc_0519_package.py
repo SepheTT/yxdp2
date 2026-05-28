@@ -50,6 +50,11 @@ class ChartQc0519PackageTests(unittest.TestCase):
         self.assertEqual(rule_by_code["1.10.1"]["rule_group_code"], "1.10")
         self.assertEqual(rule_by_code["1.10.1"]["source_columns"]["STD_EVALUATION_CODE"], "1.1")
         self.assertEqual(rule_by_code["1.10.1"]["rule_group_name"], "会诊")
+        self.assertEqual(rule_by_code["1.1.1"]["check_field"], "入院记录")
+        self.assertIn("主诉", rule_by_code["1.1.1"]["check_rule"])
+        self.assertTrue(rule_by_code["1.1.3"]["default_pass"])
+        self.assertEqual(rule_by_code["1.1.3"]["default_outcome"]["source"], "rule_table_default")
+        self.assertEqual(rule_by_code["1.1.3"]["default_outcome"]["conclusion"], "默认符合（未实际核查）")
 
     def test_rules_are_split_into_formal_content_and_core_system_lanes(self) -> None:
         rules = _package_json("source/rules_0519.json")["rules"]
@@ -61,6 +66,8 @@ class ChartQc0519PackageTests(unittest.TestCase):
         self.assertTrue(all(rule["qc_category"] == "形式质控" for rule in rules if rule["qc_lane"] == "formal_qc"))
         self.assertTrue(all(rule["qc_category"] == "内涵质控" for rule in rules if rule["qc_lane"] != "formal_qc"))
         self.assertTrue(all(rule["requires_system_data"] is True for rule in rules if rule["qc_lane"] == "core_system_qc"))
+        self.assertEqual(sum(1 for rule in rules if rule.get("default_pass")), 26)
+        self.assertEqual(sum(1 for rule in rules if str(rule.get("check_rule") or "").strip()), 42)
 
     def test_reasoning_schema_has_one_checkpoint_per_rule_and_formal_subset(self) -> None:
         schema = _package_json("source/reasoning_schema.json")
@@ -80,24 +87,50 @@ class ChartQc0519PackageTests(unittest.TestCase):
         schema = _package_json("source/reasoning_schema.json")
         checkpoints = [checkpoint for unit in schema["reasoning_units"] for checkpoint in unit["checkpoints"]]
         semantic = [checkpoint for checkpoint in checkpoints if checkpoint.get("qc_lane") != "formal_qc"]
+        semantic_needs_review = [
+            checkpoint
+            for checkpoint in semantic
+            if not checkpoint.get("default_pass")
+        ]
+        semantic_default = [
+            checkpoint
+            for checkpoint in semantic
+            if checkpoint.get("default_pass")
+        ]
         formal = [checkpoint for checkpoint in checkpoints if checkpoint.get("qc_lane") == "formal_qc"]
 
         self.assertEqual(schema["evidence_selection_policy"]["enabled"], True)
         self.assertEqual(schema["evidence_selection_policy"]["mode"], "checkpoint_snippets_v1")
+        self.assertEqual(schema["evidence_selection_policy"]["seed_source"], "rule_table_check_field_and_check_rule_v1")
         self.assertEqual(
             schema["evidence_selection_policy"]["fallback_policy"],
             "batch_section_text_when_any_checkpoint_misses",
         )
         self.assertEqual(len(semantic), 55)
-        self.assertTrue(all(checkpoint.get("evidence_selectors") for checkpoint in semantic))
+        self.assertEqual(len(semantic_default), 25)
+        self.assertEqual(len(semantic_needs_review), 30)
+        self.assertTrue(all(checkpoint.get("evidence_selectors") for checkpoint in semantic_needs_review))
+        self.assertTrue(all("evidence_selectors" not in checkpoint for checkpoint in semantic_default))
         self.assertTrue(all("evidence_selectors" not in checkpoint for checkpoint in formal))
         self.assertTrue(
             all(
-                selector.get("seed_source") == "rule_metadata_plus_section_schema_keywords_v1"
-                for checkpoint in semantic
+                selector.get("seed_source") == "rule_table_check_field_and_check_rule_v1"
+                for checkpoint in semantic_needs_review
                 for selector in checkpoint.get("evidence_selectors", [])
             )
         )
+
+    def test_check_field_mapping_audit_is_packaged(self) -> None:
+        audit = _package_json("source/check_field_mapping_audit.json")
+        entries = audit["entries"]
+        by_code = {entry["rule_code"]: entry for entry in entries}
+
+        self.assertEqual(audit["summary"]["rule_count"], 68)
+        self.assertEqual(audit["summary"]["default_pass_count"], 26)
+        self.assertEqual(audit["summary"]["check_rule_count"], 42)
+        self.assertEqual(by_code["1.2.2"]["section_roles"], ["discharge_summary", "orders"])
+        self.assertEqual(by_code["1.3.2"]["scope_kind"], "all_chart")
+        self.assertEqual(by_code["1.1.3"]["mapping_status"], "default_pass")
 
     def test_optimized_selectors_gates_and_formal_direct_policy_are_packaged(self) -> None:
         schema = _package_json("source/reasoning_schema.json")
@@ -105,6 +138,7 @@ class ChartQc0519PackageTests(unittest.TestCase):
 
         self.assertEqual(schema["deterministic_hint_policy"]["unresolved_action"], "fallback_to_llm")
         self.assertEqual(schema["formal_qc_deterministic_subset"]["unresolved_action"], "insufficient_info")
+        self.assertEqual(schema["default_outcome_policy"]["checkpoint_count"], 26)
 
         all_formal = [
             checkpoint

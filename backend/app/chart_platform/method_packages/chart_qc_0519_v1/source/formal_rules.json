@@ -11,8 +11,11 @@
       "check": "形式质控规则 3.1.1：诊疗记录完整：住院病案首页、入院记录、病程记录、出院记录、术前讨论记录、手术同意书、麻醉同意书、麻醉术前访视记录、手术安全核查记录、手术清点记录、麻醉记录、手术记录、麻醉术后访视记录、术后病程记录、输血治疗知情同意书、特殊检查（特殊治疗）同意书、病危（重）通知书、体温单、医嘱单等齐全",
       "checkpoint": {
         "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
-        "check": "形式质控规则 3.1.1：诊疗记录完整：住院病案首页、入院记录、病程记录、出院记录、术前讨论记录、手术同意书、麻醉同意书、麻醉术前访视记录、手术安全核查记录、手术清点记录、麻醉记录、手术记录、麻醉术后访视记录、术后病程记录、输血治疗知情同意书、特殊检查（特殊治疗）同意书、病危（重）通知书、体温单、医嘱单等齐全",
+        "check": "形式质控规则 3.1.1：诊疗记录完整：住院病案首页、入院记录、病程记录、出院记录、术前讨论记录、手术同意书、麻醉同意书、麻醉术前访视记录、手术安全核查记录、手术清点记录、麻醉记录、手术记录、麻醉术后访视记录、术后病程记录、输血治疗知情同意书、特殊检查（特殊治疗）同意书、病危（重）通知书、体温单、医嘱单等齐全；检查文书：全病历；检查规则：1.所有病历均应该有：病案首页、体温单、医嘱单；2.出院时间-入院时间>1天且必须有入院记录、病程记录；3）出院时间-入院时间>1天，如果离院方式为死亡，需要有死亡记录；如果是其他的离院方式，应该有出院记录；4）出院时间-入院时间<1天并且离院方式不是死亡，必须有24小时内入出院记录或者可以分成入院记录和出院记录；5）出院时间-入院时间<1天并且离院方式为死亡，必须有24小时内入院死亡记录或者分成入院记录和死亡记录；6）如果首页中有手术操作，则必须有手术记录或在病程记录中记录操作过程；7）如果首页中有手术操作，则必须有手术同意书或操作同意书；8）如果首页中麻醉方式为全麻，则必须有麻醉记录、麻醉术前访视记录、麻醉术后访视记录；9）如果手术记录则应该有手术安全核查记录、手术清点记录",
+        "check_field": "全病历",
+        "check_rule": "1.所有病历均应该有：病案首页、体温单、医嘱单；2.出院时间-入院时间>1天且必须有入院记录、病程记录；3）出院时间-入院时间>1天，如果离院方式为死亡，需要有死亡记录；如果是其他的离院方式，应该有出院记录；4）出院时间-入院时间<1天并且离院方式不是死亡，必须有24小时内入出院记录或者可以分成入院记录和出院记录；5）出院时间-入院时间<1天并且离院方式为死亡，必须有24小时内入院死亡记录或者分成入院记录和死亡记录；6）如果首页中有手术操作，则必须有手术记录或在病程记录中记录操作过程；7）如果首页中有手术操作，则必须有手术同意书或操作同意书；8）如果首页中麻醉方式为全麻，则必须有麻醉记录、麻醉术前访视记录、麻醉术后访视记录；9）如果手术记录则应该有手术安全核查记录、手术清点记录",
         "deduct_points": 0,
+        "default_pass": false,
         "deterministic_formal_qc": {
           "checker_type": "formal_qc",
           "clinical_meaning_inference_allowed": false,
@@ -36,6 +39,15 @@
         "formal_rule_id": "chart_qc_0519_formal_3_1_1",
         "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_1_1",
         "id": "3.1.1",
+        "inspection_scope": {
+          "check_field": "全病历",
+          "default_pass": false,
+          "mapping_source": "xlsx_check_field_v1",
+          "mapping_status": "all_chart",
+          "normalized_check_field": "全病历",
+          "scope_kind": "all_chart",
+          "section_roles": []
+        },
         "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
         "qc_category": "形式质控",
         "qc_lane": "formal_qc",
@@ -53,8 +65,8 @@
         "source": "formal_rules",
         "source_row_id": "56",
         "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
-        "suggestion": "请围绕「病历资料完整性」核对并补充/修正：诊疗记录完整：住院病案首页、入院记录、病程记录、出院记录、术前讨论记录、手术同意书、麻醉同意书、麻醉术前访视记录、手术安全核查记录、手术清点记录、麻醉记录、手术记录、麻醉术后访视记录、术后病程记录、输血治疗知情同意书、特殊检查（特殊治疗）同意书、病危（重）通知书、体温单、医嘱单等齐全",
-        "trigger_condition": "病历证据显示不符合规则 3.1.1「诊疗记录完整：住院病案首页、入院记录、病程记录、出院记录、术前讨论记录、手术同意书、麻醉同意书、麻醉术前访视记录、手术安全核查记录、手术清点记录、麻醉记录、手术记录、麻醉术后访视记录、术后病程记录、输血治疗知情同意书、特殊检查（特殊治疗）同意书、病危（重）通知书、体温单、医嘱单等齐全」，或必需证据缺失导致无法判断。"
+        "suggestion": "请围绕「病历资料完整性」核对并补充/修正：1.所有病历均应该有：病案首页、体温单、医嘱单；2.出院时间-入院时间>1天且必须有入院记录、病程记录；3）出院时间-入院时间>1天，如果离院方式为死亡，需要有死亡记录；如果是其他的离院方式，应该有出院记录；4）出院时间-入院时间<1天并且离院方式不是死亡，必须有24小时内入出院记录或者可以分成入院记录和出院记录；5）出院时间-入院时间<1天并且离院方式为死亡，必须有24小时内入院死亡记录或者分成入院记录和死亡记录；6）如果首页中有手术操作，则必须有手术记录或在病程记录中记录操作过程；7）如果首页中有手术操作，则必须有手术同意书或操作同意书；8）如果首页中麻醉方式为全麻，则必须有麻醉记录、麻醉术前访视记录、麻醉术后访视记录；9）如果手术记录则应该有手术安全核查记录、手术清点记录",
+        "trigger_condition": "病历证据显示不符合规则 3.1.1「诊疗记录完整：住院病案首页、入院记录、病程记录、出院记录、术前讨论记录、手术同意书、麻醉同意书、麻醉术前访视记录、手术安全核查记录、手术清点记录、麻醉记录、手术记录、麻醉术后访视记录、术后病程记录、输血治疗知情同意书、特殊检查（特殊治疗）同意书、病危（重）通知书、体温单、医嘱单等齐全」。检查规则：1.所有病历均应该有：病案首页、体温单、医嘱单；2.出院时间-入院时间>1天且必须有入院记录、病程记录；3）出院时间-入院时间>1天，如果离院方式为死亡，需要有死亡记录；如果是其他的离院方式，应该有出院记录；4）出院时间-入院时间<1天并且离院方式不是死亡，必须有24小时内入出院记录或者可以分成入院记录和出院记录；5）出院时间-入院时间<1天并且离院方式为死亡，必须有24小时内入院死亡记录或者分成入院记录和死亡记录；6）如果首页中有手术操作，则必须有手术记录或在病程记录中记录操作过程；7）如果首页中有手术操作，则必须有手术同意书或操作同意书；8）如果首页中麻醉方式为全麻，则必须有麻醉记录、麻醉术前访视记录、麻醉术后访视记录；9）如果手术记录则应该有手术安全核查记录、手术清点记录"
       },
       "checkpoint_id": "3.1.1",
       "execution": {
@@ -80,7 +92,7 @@
       "severity": "一般缺陷",
       "single_reject": false,
       "source": "chart_qc_0519_xlsx",
-      "suggestion": "请围绕「病历资料完整性」核对并补充/修正：诊疗记录完整：住院病案首页、入院记录、病程记录、出院记录、术前讨论记录、手术同意书、麻醉同意书、麻醉术前访视记录、手术安全核查记录、手术清点记录、麻醉记录、手术记录、麻醉术后访视记录、术后病程记录、输血治疗知情同意书、特殊检查（特殊治疗）同意书、病危（重）通知书、体温单、医嘱单等齐全",
+      "suggestion": "请围绕「病历资料完整性」核对并补充/修正：1.所有病历均应该有：病案首页、体温单、医嘱单；2.出院时间-入院时间>1天且必须有入院记录、病程记录；3）出院时间-入院时间>1天，如果离院方式为死亡，需要有死亡记录；如果是其他的离院方式，应该有出院记录；4）出院时间-入院时间<1天并且离院方式不是死亡，必须有24小时内入出院记录或者可以分成入院记录和出院记录；5）出院时间-入院时间<1天并且离院方式为死亡，必须有24小时内入院死亡记录或者分成入院记录和死亡记录；6）如果首页中有手术操作，则必须有手术记录或在病程记录中记录操作过程；7）如果首页中有手术操作，则必须有手术同意书或操作同意书；8）如果首页中麻醉方式为全麻，则必须有麻醉记录、麻醉术前访视记录、麻醉术后访视记录；9）如果手术记录则应该有手术安全核查记录、手术清点记录",
       "unit_id": "chart_qc_0519_unit_3_1",
       "unit_name": "0519·病历资料完整性"
     },
@@ -88,8 +100,11 @@
       "check": "形式质控规则 3.1.2：检查检验等报告单齐全，粘贴格式规范",
       "checkpoint": {
         "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
-        "check": "形式质控规则 3.1.2：检查检验等报告单齐全，粘贴格式规范",
+        "check": "形式质控规则 3.1.2：检查检验等报告单齐全，粘贴格式规范；检查文书：检查检验报告单、医嘱；检查规则：医嘱中有的检验检查项目，均可以查见相应的报告单",
+        "check_field": "检查检验报告单、医嘱",
+        "check_rule": "医嘱中有的检验检查项目，均可以查见相应的报告单",
         "deduct_points": 0,
+        "default_pass": false,
         "deterministic_formal_qc": {
           "checker_type": "formal_qc",
           "clinical_meaning_inference_allowed": false,
@@ -113,6 +128,18 @@
         "formal_rule_id": "chart_qc_0519_formal_3_1_2",
         "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_1_2",
         "id": "3.1.2",
+        "inspection_scope": {
+          "check_field": "检查检验报告单、医嘱",
+          "default_pass": false,
+          "mapping_source": "xlsx_check_field_v1",
+          "mapping_status": "mapped",
+          "normalized_check_field": "检查检验报告单、医嘱",
+          "scope_kind": "document_roles",
+          "section_roles": [
+            "diagnostic_report",
+            "orders"
+          ]
+        },
         "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
         "qc_category": "形式质控",
         "qc_lane": "formal_qc",
@@ -130,8 +157,8 @@
         "source": "formal_rules",
         "source_row_id": "57",
         "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
-        "suggestion": "请围绕「病历资料完整性」核对并补充/修正：检查检验等报告单齐全，粘贴格式规范",
-        "trigger_condition": "病历证据显示不符合规则 3.1.2「检查检验等报告单齐全，粘贴格式规范」，或必需证据缺失导致无法判断。"
+        "suggestion": "请围绕「病历资料完整性」核对并补充/修正：医嘱中有的检验检查项目，均可以查见相应的报告单",
+        "trigger_condition": "病历证据显示不符合规则 3.1.2「检查检验等报告单齐全，粘贴格式规范」。检查规则：医嘱中有的检验检查项目，均可以查见相应的报告单"
       },
       "checkpoint_id": "3.1.2",
       "execution": {
@@ -157,7 +184,7 @@
       "severity": "一般缺陷",
       "single_reject": false,
       "source": "chart_qc_0519_xlsx",
-      "suggestion": "请围绕「病历资料完整性」核对并补充/修正：检查检验等报告单齐全，粘贴格式规范",
+      "suggestion": "请围绕「病历资料完整性」核对并补充/修正：医嘱中有的检验检查项目，均可以查见相应的报告单",
       "unit_id": "chart_qc_0519_unit_3_1",
       "unit_name": "0519·病历资料完整性"
     },
@@ -165,8 +192,21 @@
       "check": "形式质控规则 3.1.3：患者出现疾病变化、死亡等客观判定资料（如心电图）齐全",
       "checkpoint": {
         "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
-        "check": "形式质控规则 3.1.3：患者出现疾病变化、死亡等客观判定资料（如心电图）齐全",
+        "check": "形式质控规则 3.1.3：患者出现疾病变化、死亡等客观判定资料（如心电图）齐全；规则表检查字段=默认符合，本检查点按配置直接通过（未实际核查病历内容）。",
+        "check_field": "默认“符合”",
+        "check_rule": "",
         "deduct_points": 0,
+        "default_outcome": {
+          "conclusion": "默认符合（未实际核查）",
+          "confidence": null,
+          "enabled": true,
+          "policy_source": "xlsx_check_field_default_pass_v1",
+          "raw_result": "pass",
+          "reason": "规则表“检查字段”为“默认符合”，按 0519 规则配置直接判定通过；本项未进行病历内容核查。",
+          "source": "rule_table_default",
+          "status": "pass"
+        },
+        "default_pass": true,
         "deterministic_formal_qc": {
           "checker_type": "formal_qc",
           "clinical_meaning_inference_allowed": false,
@@ -190,6 +230,15 @@
         "formal_rule_id": "chart_qc_0519_formal_3_1_3",
         "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_1_3",
         "id": "3.1.3",
+        "inspection_scope": {
+          "check_field": "默认“符合”",
+          "default_pass": true,
+          "mapping_source": "xlsx_check_field_v1",
+          "mapping_status": "default_pass",
+          "normalized_check_field": "默认符合",
+          "scope_kind": "default_pass",
+          "section_roles": []
+        },
         "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
         "qc_category": "形式质控",
         "qc_lane": "formal_qc",
@@ -208,7 +257,7 @@
         "source_row_id": "58",
         "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
         "suggestion": "请围绕「病历资料完整性」核对并补充/修正：患者出现疾病变化、死亡等客观判定资料（如心电图）齐全",
-        "trigger_condition": "病历证据显示不符合规则 3.1.3「患者出现疾病变化、死亡等客观判定资料（如心电图）齐全」，或必需证据缺失导致无法判断。"
+        "trigger_condition": "病历证据显示不符合规则 3.1.3「患者出现疾病变化、死亡等客观判定资料（如心电图）齐全」。检查规则：患者出现疾病变化、死亡等客观判定资料（如心电图）齐全"
       },
       "checkpoint_id": "3.1.3",
       "execution": {
@@ -242,8 +291,11 @@
       "check": "形式质控规则 3.1.4：医师、患者或家属签字无遗漏",
       "checkpoint": {
         "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
-        "check": "形式质控规则 3.1.4：医师、患者或家属签字无遗漏",
+        "check": "形式质控规则 3.1.4：医师、患者或家属签字无遗漏；检查文书：出院记录、入院记录、病程记录、会诊记录、知情同意书；检查规则：出院记录、入院记录、病程记录、会诊记录、知情同意书均应有医师签字；入院记录、知情同意书应有患方签字",
+        "check_field": "出院记录、入院记录、病程记录、会诊记录、知情同意书",
+        "check_rule": "出院记录、入院记录、病程记录、会诊记录、知情同意书均应有医师签字；入院记录、知情同意书应有患方签字",
         "deduct_points": 0,
+        "default_pass": false,
         "deterministic_formal_qc": {
           "checker_type": "formal_qc",
           "clinical_meaning_inference_allowed": false,
@@ -267,6 +319,22 @@
         "formal_rule_id": "chart_qc_0519_formal_3_1_4",
         "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_1_4",
         "id": "3.1.4",
+        "inspection_scope": {
+          "check_field": "出院记录、入院记录、病程记录、会诊记录、知情同意书",
+          "default_pass": false,
+          "mapping_source": "xlsx_check_field_v1",
+          "mapping_status": "mapped",
+          "normalized_check_field": "出院记录、入院记录、病程记录、会诊记录、知情同意书",
+          "scope_kind": "document_roles",
+          "section_roles": [
+            "admission_record",
+            "history_and_physical",
+            "daily_progress_note",
+            "discharge_summary",
+            "consultation_note",
+            "consent_form"
+          ]
+        },
         "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
         "qc_category": "形式质控",
         "qc_lane": "formal_qc",
@@ -284,8 +352,8 @@
         "source": "formal_rules",
         "source_row_id": "59",
         "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
-        "suggestion": "请围绕「病历资料完整性」核对并补充/修正：医师、患者或家属签字无遗漏",
-        "trigger_condition": "病历证据显示不符合规则 3.1.4「医师、患者或家属签字无遗漏」，或必需证据缺失导致无法判断。"
+        "suggestion": "请围绕「病历资料完整性」核对并补充/修正：出院记录、入院记录、病程记录、会诊记录、知情同意书均应有医师签字；入院记录、知情同意书应有患方签字",
+        "trigger_condition": "病历证据显示不符合规则 3.1.4「医师、患者或家属签字无遗漏」。检查规则：出院记录、入院记录、病程记录、会诊记录、知情同意书均应有医师签字；入院记录、知情同意书应有患方签字"
       },
       "checkpoint_id": "3.1.4",
       "execution": {
@@ -311,7 +379,7 @@
       "severity": "一般缺陷",
       "single_reject": false,
       "source": "chart_qc_0519_xlsx",
-      "suggestion": "请围绕「病历资料完整性」核对并补充/修正：医师、患者或家属签字无遗漏",
+      "suggestion": "请围绕「病历资料完整性」核对并补充/修正：出院记录、入院记录、病程记录、会诊记录、知情同意书均应有医师签字；入院记录、知情同意书应有患方签字",
       "unit_id": "chart_qc_0519_unit_3_1",
       "unit_name": "0519·病历资料完整性"
     },
@@ -319,8 +387,11 @@
       "check": "形式质控规则 3.2.1：病历书写及时：入院记录在患者入院后24小时内完成；首次病程记录在入院后8小时内完成；病危患者至少1天、病重患者至少2天、病情稳定患者至少3天记录一次病程",
       "checkpoint": {
         "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
-        "check": "形式质控规则 3.2.1：病历书写及时：入院记录在患者入院后24小时内完成；首次病程记录在入院后8小时内完成；病危患者至少1天、病重患者至少2天、病情稳定患者至少3天记录一次病程",
+        "check": "形式质控规则 3.2.1：病历书写及时：入院记录在患者入院后24小时内完成；首次病程记录在入院后8小时内完成；病危患者至少1天、病重患者至少2天、病情稳定患者至少3天记录一次病程；检查文书：病程记录，医嘱；检查规则：1.入院记录记录时间-入院时间<24小时；2.首次病程记录记录时间-入院时间<8小时；3.至少3天有一次病程记录；4，如果医嘱中下“病危”在“停病危”之前，每天至少一次病程记录；5.如果在医嘱中下“病重”，在停“病重”之前至少2天一次病程",
+        "check_field": "病程记录，医嘱",
+        "check_rule": "1.入院记录记录时间-入院时间<24小时；2.首次病程记录记录时间-入院时间<8小时；3.至少3天有一次病程记录；4，如果医嘱中下“病危”在“停病危”之前，每天至少一次病程记录；5.如果在医嘱中下“病重”，在停“病重”之前至少2天一次病程",
         "deduct_points": 0,
+        "default_pass": false,
         "deterministic_formal_qc": {
           "checker_type": "formal_qc",
           "clinical_meaning_inference_allowed": false,
@@ -344,6 +415,18 @@
         "formal_rule_id": "chart_qc_0519_formal_3_2_1",
         "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_2_1",
         "id": "3.2.1",
+        "inspection_scope": {
+          "check_field": "病程记录，医嘱",
+          "default_pass": false,
+          "mapping_source": "xlsx_check_field_v1",
+          "mapping_status": "mapped",
+          "normalized_check_field": "病程记录,医嘱",
+          "scope_kind": "document_roles",
+          "section_roles": [
+            "daily_progress_note",
+            "orders"
+          ]
+        },
         "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
         "qc_category": "形式质控",
         "qc_lane": "formal_qc",
@@ -361,8 +444,8 @@
         "source": "formal_rules",
         "source_row_id": "60",
         "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
-        "suggestion": "请围绕「病历书写」核对并补充/修正：病历书写及时：入院记录在患者入院后24小时内完成；首次病程记录在入院后8小时内完成；病危患者至少1天、病重患者至少2天、病情稳定患者至少3天记录一次病程",
-        "trigger_condition": "病历证据显示不符合规则 3.2.1「病历书写及时：入院记录在患者入院后24小时内完成；首次病程记录在入院后8小时内完成；病危患者至少1天、病重患者至少2天、病情稳定患者至少3天记录一次病程」，或必需证据缺失导致无法判断。"
+        "suggestion": "请围绕「病历书写」核对并补充/修正：1.入院记录记录时间-入院时间<24小时；2.首次病程记录记录时间-入院时间<8小时；3.至少3天有一次病程记录；4，如果医嘱中下“病危”在“停病危”之前，每天至少一次病程记录；5.如果在医嘱中下“病重”，在停“病重”之前至少2天一次病程",
+        "trigger_condition": "病历证据显示不符合规则 3.2.1「病历书写及时：入院记录在患者入院后24小时内完成；首次病程记录在入院后8小时内完成；病危患者至少1天、病重患者至少2天、病情稳定患者至少3天记录一次病程」。检查规则：1.入院记录记录时间-入院时间<24小时；2.首次病程记录记录时间-入院时间<8小时；3.至少3天有一次病程记录；4，如果医嘱中下“病危”在“停病危”之前，每天至少一次病程记录；5.如果在医嘱中下“病重”，在停“病重”之前至少2天一次病程"
       },
       "checkpoint_id": "3.2.1",
       "execution": {
@@ -388,7 +471,7 @@
       "severity": "一般缺陷",
       "single_reject": false,
       "source": "chart_qc_0519_xlsx",
-      "suggestion": "请围绕「病历书写」核对并补充/修正：病历书写及时：入院记录在患者入院后24小时内完成；首次病程记录在入院后8小时内完成；病危患者至少1天、病重患者至少2天、病情稳定患者至少3天记录一次病程",
+      "suggestion": "请围绕「病历书写」核对并补充/修正：1.入院记录记录时间-入院时间<24小时；2.首次病程记录记录时间-入院时间<8小时；3.至少3天有一次病程记录；4，如果医嘱中下“病危”在“停病危”之前，每天至少一次病程记录；5.如果在医嘱中下“病重”，在停“病重”之前至少2天一次病程",
       "unit_id": "chart_qc_0519_unit_3_2",
       "unit_name": "0519·病历书写"
     },
@@ -396,8 +479,11 @@
       "check": "形式质控规则 3.2.2：病程记录完整，无粘贴复制情况，体现对病情的分析与思考，及时记录病情变化",
       "checkpoint": {
         "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
-        "check": "形式质控规则 3.2.2：病程记录完整，无粘贴复制情况，体现对病情的分析与思考，及时记录病情变化",
+        "check": "形式质控规则 3.2.2：病程记录完整，无粘贴复制情况，体现对病情的分析与思考，及时记录病情变化；检查文书：病程记录；检查规则：两次及以上病程记录内容相似度≥95%，则认为存在复制粘贴问题",
+        "check_field": "病程记录",
+        "check_rule": "两次及以上病程记录内容相似度≥95%，则认为存在复制粘贴问题",
         "deduct_points": 0,
+        "default_pass": false,
         "deterministic_formal_qc": {
           "checker_type": "formal_qc",
           "clinical_meaning_inference_allowed": false,
@@ -421,6 +507,17 @@
         "formal_rule_id": "chart_qc_0519_formal_3_2_2",
         "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_2_2",
         "id": "3.2.2",
+        "inspection_scope": {
+          "check_field": "病程记录",
+          "default_pass": false,
+          "mapping_source": "xlsx_check_field_v1",
+          "mapping_status": "mapped",
+          "normalized_check_field": "病程记录",
+          "scope_kind": "document_roles",
+          "section_roles": [
+            "daily_progress_note"
+          ]
+        },
         "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
         "qc_category": "形式质控",
         "qc_lane": "formal_qc",
@@ -438,8 +535,8 @@
         "source": "formal_rules",
         "source_row_id": "61",
         "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
-        "suggestion": "请围绕「病历书写」核对并补充/修正：病程记录完整，无粘贴复制情况，体现对病情的分析与思考，及时记录病情变化",
-        "trigger_condition": "病历证据显示不符合规则 3.2.2「病程记录完整，无粘贴复制情况，体现对病情的分析与思考，及时记录病情变化」，或必需证据缺失导致无法判断。"
+        "suggestion": "请围绕「病历书写」核对并补充/修正：两次及以上病程记录内容相似度≥95%，则认为存在复制粘贴问题",
+        "trigger_condition": "病历证据显示不符合规则 3.2.2「病程记录完整，无粘贴复制情况，体现对病情的分析与思考，及时记录病情变化」。检查规则：两次及以上病程记录内容相似度≥95%，则认为存在复制粘贴问题"
       },
       "checkpoint_id": "3.2.2",
       "execution": {
@@ -465,7 +562,7 @@
       "severity": "一般缺陷",
       "single_reject": false,
       "source": "chart_qc_0519_xlsx",
-      "suggestion": "请围绕「病历书写」核对并补充/修正：病程记录完整，无粘贴复制情况，体现对病情的分析与思考，及时记录病情变化",
+      "suggestion": "请围绕「病历书写」核对并补充/修正：两次及以上病程记录内容相似度≥95%，则认为存在复制粘贴问题",
       "unit_id": "chart_qc_0519_unit_3_2",
       "unit_name": "0519·病历书写"
     },
@@ -473,8 +570,11 @@
       "check": "形式质控规则 3.2.3：病历书写无明显、低级错误，不存在前后矛盾情况",
       "checkpoint": {
         "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
-        "check": "形式质控规则 3.2.3：病历书写无明显、低级错误，不存在前后矛盾情况",
+        "check": "形式质控规则 3.2.3：病历书写无明显、低级错误，不存在前后矛盾情况；检查文书：病程记录；检查规则：前后重要信息矛盾？？？",
+        "check_field": "病程记录",
+        "check_rule": "前后重要信息矛盾？？？",
         "deduct_points": 0,
+        "default_pass": false,
         "deterministic_formal_qc": {
           "checker_type": "formal_qc",
           "clinical_meaning_inference_allowed": false,
@@ -498,6 +598,17 @@
         "formal_rule_id": "chart_qc_0519_formal_3_2_3",
         "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_2_3",
         "id": "3.2.3",
+        "inspection_scope": {
+          "check_field": "病程记录",
+          "default_pass": false,
+          "mapping_source": "xlsx_check_field_v1",
+          "mapping_status": "mapped",
+          "normalized_check_field": "病程记录",
+          "scope_kind": "document_roles",
+          "section_roles": [
+            "daily_progress_note"
+          ]
+        },
         "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
         "qc_category": "形式质控",
         "qc_lane": "formal_qc",
@@ -515,8 +626,8 @@
         "source": "formal_rules",
         "source_row_id": "62",
         "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
-        "suggestion": "请围绕「病历书写」核对并补充/修正：病历书写无明显、低级错误，不存在前后矛盾情况",
-        "trigger_condition": "病历证据显示不符合规则 3.2.3「病历书写无明显、低级错误，不存在前后矛盾情况」，或必需证据缺失导致无法判断。"
+        "suggestion": "请围绕「病历书写」核对并补充/修正：前后重要信息矛盾？？？",
+        "trigger_condition": "病历证据显示不符合规则 3.2.3「病历书写无明显、低级错误，不存在前后矛盾情况」。检查规则：前后重要信息矛盾？？？"
       },
       "checkpoint_id": "3.2.3",
       "execution": {
@@ -542,7 +653,7 @@
       "severity": "一般缺陷",
       "single_reject": false,
       "source": "chart_qc_0519_xlsx",
-      "suggestion": "请围绕「病历书写」核对并补充/修正：病历书写无明显、低级错误，不存在前后矛盾情况",
+      "suggestion": "请围绕「病历书写」核对并补充/修正：前后重要信息矛盾？？？",
       "unit_id": "chart_qc_0519_unit_3_2",
       "unit_name": "0519·病历书写"
     },
@@ -550,8 +661,11 @@
       "check": "形式质控规则 3.3.1：首页填写完整、准确",
       "checkpoint": {
         "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
-        "check": "形式质控规则 3.3.1：首页填写完整、准确",
+        "check": "形式质控规则 3.3.1：首页填写完整、准确；检查文书：病案首页；检查规则：重点检查：1.有入院时间；2.有出院时间；3.有主要诊断；4.有住院天数",
+        "check_field": "病案首页",
+        "check_rule": "重点检查：1.有入院时间；2.有出院时间；3.有主要诊断；4.有住院天数",
         "deduct_points": 0,
+        "default_pass": false,
         "deterministic_formal_qc": {
           "checker_type": "formal_qc",
           "clinical_meaning_inference_allowed": false,
@@ -575,6 +689,18 @@
         "formal_rule_id": "chart_qc_0519_formal_3_3_1",
         "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_3_1",
         "id": "3.3.1",
+        "inspection_scope": {
+          "check_field": "病案首页",
+          "default_pass": false,
+          "mapping_source": "xlsx_check_field_v1",
+          "mapping_status": "mapped",
+          "normalized_check_field": "病案首页",
+          "scope_kind": "document_roles",
+          "section_roles": [
+            "cover_sheet",
+            "administrative_summary"
+          ]
+        },
         "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
         "qc_category": "形式质控",
         "qc_lane": "formal_qc",
@@ -592,8 +718,8 @@
         "source": "formal_rules",
         "source_row_id": "63",
         "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
-        "suggestion": "请围绕「病历首页管理」核对并补充/修正：首页填写完整、准确",
-        "trigger_condition": "病历证据显示不符合规则 3.3.1「首页填写完整、准确」，或必需证据缺失导致无法判断。"
+        "suggestion": "请围绕「病历首页管理」核对并补充/修正：重点检查：1.有入院时间；2.有出院时间；3.有主要诊断；4.有住院天数",
+        "trigger_condition": "病历证据显示不符合规则 3.3.1「首页填写完整、准确」。检查规则：重点检查：1.有入院时间；2.有出院时间；3.有主要诊断；4.有住院天数"
       },
       "checkpoint_id": "3.3.1",
       "execution": {
@@ -619,7 +745,7 @@
       "severity": "一般缺陷",
       "single_reject": false,
       "source": "chart_qc_0519_xlsx",
-      "suggestion": "请围绕「病历首页管理」核对并补充/修正：首页填写完整、准确",
+      "suggestion": "请围绕「病历首页管理」核对并补充/修正：重点检查：1.有入院时间；2.有出院时间；3.有主要诊断；4.有住院天数",
       "unit_id": "chart_qc_0519_unit_3_3",
       "unit_name": "0519·病历首页管理"
     },
@@ -627,8 +753,11 @@
       "check": "形式质控规则 3.3.2：主要诊断编码选择正确，与病历书写相符",
       "checkpoint": {
         "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
-        "check": "形式质控规则 3.3.2：主要诊断编码选择正确，与病历书写相符",
+        "check": "形式质控规则 3.3.2：主要诊断编码选择正确，与病历书写相符；检查文书：病案首页，出院记录（或死亡记录或24小时内入出院记录、24小时内入院死亡记录）；检查规则：首页中主要诊断与出院记录一致",
+        "check_field": "病案首页，出院记录（或死亡记录或24小时内入出院记录、24小时内入院死亡记录）",
+        "check_rule": "首页中主要诊断与出院记录一致",
         "deduct_points": 0,
+        "default_pass": false,
         "deterministic_formal_qc": {
           "checker_type": "formal_qc",
           "clinical_meaning_inference_allowed": false,
@@ -652,6 +781,20 @@
         "formal_rule_id": "chart_qc_0519_formal_3_3_2",
         "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_3_2",
         "id": "3.3.2",
+        "inspection_scope": {
+          "check_field": "病案首页，出院记录（或死亡记录或24小时内入出院记录、24小时内入院死亡记录）",
+          "default_pass": false,
+          "mapping_source": "xlsx_check_field_v1",
+          "mapping_status": "mapped",
+          "normalized_check_field": "病案首页,出院记录(或死亡记录或24小时内入出院记录、24小时内入院死亡记录)",
+          "scope_kind": "document_roles",
+          "section_roles": [
+            "cover_sheet",
+            "administrative_summary",
+            "discharge_summary",
+            "death_note"
+          ]
+        },
         "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
         "qc_category": "形式质控",
         "qc_lane": "formal_qc",
@@ -669,8 +812,8 @@
         "source": "formal_rules",
         "source_row_id": "64",
         "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
-        "suggestion": "请围绕「病历首页管理」核对并补充/修正：主要诊断编码选择正确，与病历书写相符",
-        "trigger_condition": "病历证据显示不符合规则 3.3.2「主要诊断编码选择正确，与病历书写相符」，或必需证据缺失导致无法判断。"
+        "suggestion": "请围绕「病历首页管理」核对并补充/修正：首页中主要诊断与出院记录一致",
+        "trigger_condition": "病历证据显示不符合规则 3.3.2「主要诊断编码选择正确，与病历书写相符」。检查规则：首页中主要诊断与出院记录一致"
       },
       "checkpoint_id": "3.3.2",
       "execution": {
@@ -696,7 +839,7 @@
       "severity": "一般缺陷",
       "single_reject": false,
       "source": "chart_qc_0519_xlsx",
-      "suggestion": "请围绕「病历首页管理」核对并补充/修正：主要诊断编码选择正确，与病历书写相符",
+      "suggestion": "请围绕「病历首页管理」核对并补充/修正：首页中主要诊断与出院记录一致",
       "unit_id": "chart_qc_0519_unit_3_3",
       "unit_name": "0519·病历首页管理"
     },
@@ -704,8 +847,11 @@
       "check": "形式质控规则 3.3.3：手术操作项目及编码填写准确、规范",
       "checkpoint": {
         "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
-        "check": "形式质控规则 3.3.3：手术操作项目及编码填写准确、规范",
+        "check": "形式质控规则 3.3.3：手术操作项目及编码填写准确、规范；检查文书：病案首页，手术记录，病程记录；检查规则：1.首页中手术级别高的应该在级别低的手术前面；2有手术记录或者病程记录中有操作记录则在首页上应该有手术操作",
+        "check_field": "病案首页，手术记录，病程记录",
+        "check_rule": "1.首页中手术级别高的应该在级别低的手术前面；2有手术记录或者病程记录中有操作记录则在首页上应该有手术操作",
         "deduct_points": 0,
+        "default_pass": false,
         "deterministic_formal_qc": {
           "checker_type": "formal_qc",
           "clinical_meaning_inference_allowed": false,
@@ -729,6 +875,20 @@
         "formal_rule_id": "chart_qc_0519_formal_3_3_3",
         "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_3_3",
         "id": "3.3.3",
+        "inspection_scope": {
+          "check_field": "病案首页，手术记录，病程记录",
+          "default_pass": false,
+          "mapping_source": "xlsx_check_field_v1",
+          "mapping_status": "mapped",
+          "normalized_check_field": "病案首页,手术记录,病程记录",
+          "scope_kind": "document_roles",
+          "section_roles": [
+            "cover_sheet",
+            "administrative_summary",
+            "daily_progress_note",
+            "procedure_note"
+          ]
+        },
         "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
         "qc_category": "形式质控",
         "qc_lane": "formal_qc",
@@ -746,8 +906,8 @@
         "source": "formal_rules",
         "source_row_id": "65",
         "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
-        "suggestion": "请围绕「病历首页管理」核对并补充/修正：手术操作项目及编码填写准确、规范",
-        "trigger_condition": "病历证据显示不符合规则 3.3.3「手术操作项目及编码填写准确、规范」，或必需证据缺失导致无法判断。"
+        "suggestion": "请围绕「病历首页管理」核对并补充/修正：1.首页中手术级别高的应该在级别低的手术前面；2有手术记录或者病程记录中有操作记录则在首页上应该有手术操作",
+        "trigger_condition": "病历证据显示不符合规则 3.3.3「手术操作项目及编码填写准确、规范」。检查规则：1.首页中手术级别高的应该在级别低的手术前面；2有手术记录或者病程记录中有操作记录则在首页上应该有手术操作"
       },
       "checkpoint_id": "3.3.3",
       "execution": {
@@ -773,7 +933,7 @@
       "severity": "一般缺陷",
       "single_reject": false,
       "source": "chart_qc_0519_xlsx",
-      "suggestion": "请围绕「病历首页管理」核对并补充/修正：手术操作项目及编码填写准确、规范",
+      "suggestion": "请围绕「病历首页管理」核对并补充/修正：1.首页中手术级别高的应该在级别低的手术前面；2有手术记录或者病程记录中有操作记录则在首页上应该有手术操作",
       "unit_id": "chart_qc_0519_unit_3_3",
       "unit_name": "0519·病历首页管理"
     },
@@ -781,8 +941,11 @@
       "check": "形式质控规则 3.4.1：家属签字时有授权同意书和知情同意书，签署或填写规范",
       "checkpoint": {
         "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
-        "check": "形式质控规则 3.4.1：家属签字时有授权同意书和知情同意书，签署或填写规范",
+        "check": "形式质控规则 3.4.1：家属签字时有授权同意书和知情同意书，签署或填写规范；检查文书：知情同意书；检查规则：如果知情同意书中患方签字不是患者本人，则应该有授权委托书，且授权委托书中被授权人与签字人员一致。",
+        "check_field": "知情同意书",
+        "check_rule": "如果知情同意书中患方签字不是患者本人，则应该有授权委托书，且授权委托书中被授权人与签字人员一致。",
         "deduct_points": 0,
+        "default_pass": false,
         "deterministic_formal_qc": {
           "checker_type": "formal_qc",
           "clinical_meaning_inference_allowed": false,
@@ -806,6 +969,17 @@
         "formal_rule_id": "chart_qc_0519_formal_3_4_1",
         "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_4_1",
         "id": "3.4.1",
+        "inspection_scope": {
+          "check_field": "知情同意书",
+          "default_pass": false,
+          "mapping_source": "xlsx_check_field_v1",
+          "mapping_status": "mapped",
+          "normalized_check_field": "知情同意书",
+          "scope_kind": "document_roles",
+          "section_roles": [
+            "consent_form"
+          ]
+        },
         "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
         "qc_category": "形式质控",
         "qc_lane": "formal_qc",
@@ -823,8 +997,8 @@
         "source": "formal_rules",
         "source_row_id": "66",
         "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
-        "suggestion": "请围绕「知情告知」核对并补充/修正：家属签字时有授权同意书和知情同意书，签署或填写规范",
-        "trigger_condition": "病历证据显示不符合规则 3.4.1「家属签字时有授权同意书和知情同意书，签署或填写规范」，或必需证据缺失导致无法判断。"
+        "suggestion": "请围绕「知情告知」核对并补充/修正：如果知情同意书中患方签字不是患者本人，则应该有授权委托书，且授权委托书中被授权人与签字人员一致。",
+        "trigger_condition": "病历证据显示不符合规则 3.4.1「家属签字时有授权同意书和知情同意书，签署或填写规范」。检查规则：如果知情同意书中患方签字不是患者本人，则应该有授权委托书，且授权委托书中被授权人与签字人员一致。"
       },
       "checkpoint_id": "3.4.1",
       "execution": {
@@ -850,7 +1024,7 @@
       "severity": "一般缺陷",
       "single_reject": false,
       "source": "chart_qc_0519_xlsx",
-      "suggestion": "请围绕「知情告知」核对并补充/修正：家属签字时有授权同意书和知情同意书，签署或填写规范",
+      "suggestion": "请围绕「知情告知」核对并补充/修正：如果知情同意书中患方签字不是患者本人，则应该有授权委托书，且授权委托书中被授权人与签字人员一致。",
       "unit_id": "chart_qc_0519_unit_3_4",
       "unit_name": "0519·知情告知"
     },
@@ -858,8 +1032,11 @@
       "check": "形式质控规则 3.4.2：手术、麻醉、有创操作、输血、自费药品、病危病重、尸检等重要事项履行告知义务",
       "checkpoint": {
         "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
-        "check": "形式质控规则 3.4.2：手术、麻醉、有创操作、输血、自费药品、病危病重、尸检等重要事项履行告知义务",
+        "check": "形式质控规则 3.4.2：手术、麻醉、有创操作、输血、自费药品、病危病重、尸检等重要事项履行告知义务；检查文书：知情同意书；检查规则：1.有手术记录则应该有手术知情同意书；2.首页中麻醉方式为非局部麻醉时应该有麻醉知情同意书；3.病程记录中有输血记录，则应该有书写知情同意书；4.所有知情同意书应该有医师签字和患方签字；5.如果患方签字不是患者本人，应该有授权委托书。",
+        "check_field": "知情同意书",
+        "check_rule": "1.有手术记录则应该有手术知情同意书；2.首页中麻醉方式为非局部麻醉时应该有麻醉知情同意书；3.病程记录中有输血记录，则应该有书写知情同意书；4.所有知情同意书应该有医师签字和患方签字；5.如果患方签字不是患者本人，应该有授权委托书。",
         "deduct_points": 0,
+        "default_pass": false,
         "deterministic_formal_qc": {
           "checker_type": "formal_qc",
           "clinical_meaning_inference_allowed": false,
@@ -883,6 +1060,17 @@
         "formal_rule_id": "chart_qc_0519_formal_3_4_2",
         "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_4_2",
         "id": "3.4.2",
+        "inspection_scope": {
+          "check_field": "知情同意书",
+          "default_pass": false,
+          "mapping_source": "xlsx_check_field_v1",
+          "mapping_status": "mapped",
+          "normalized_check_field": "知情同意书",
+          "scope_kind": "document_roles",
+          "section_roles": [
+            "consent_form"
+          ]
+        },
         "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
         "qc_category": "形式质控",
         "qc_lane": "formal_qc",
@@ -900,8 +1088,8 @@
         "source": "formal_rules",
         "source_row_id": "67",
         "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
-        "suggestion": "请围绕「知情告知」核对并补充/修正：手术、麻醉、有创操作、输血、自费药品、病危病重、尸检等重要事项履行告知义务",
-        "trigger_condition": "病历证据显示不符合规则 3.4.2「手术、麻醉、有创操作、输血、自费药品、病危病重、尸检等重要事项履行告知义务」，或必需证据缺失导致无法判断。"
+        "suggestion": "请围绕「知情告知」核对并补充/修正：1.有手术记录则应该有手术知情同意书；2.首页中麻醉方式为非局部麻醉时应该有麻醉知情同意书；3.病程记录中有输血记录，则应该有书写知情同意书；4.所有知情同意书应该有医师签字和患方签字；5.如果患方签字不是患者本人，应该有授权委托书。",
+        "trigger_condition": "病历证据显示不符合规则 3.4.2「手术、麻醉、有创操作、输血、自费药品、病危病重、尸检等重要事项履行告知义务」。检查规则：1.有手术记录则应该有手术知情同意书；2.首页中麻醉方式为非局部麻醉时应该有麻醉知情同意书；3.病程记录中有输血记录，则应该有书写知情同意书；4.所有知情同意书应该有医师签字和患方签字；5.如果患方签字不是患者本人，应该有授权委托书。"
       },
       "checkpoint_id": "3.4.2",
       "execution": {
@@ -927,7 +1115,7 @@
       "severity": "一般缺陷",
       "single_reject": false,
       "source": "chart_qc_0519_xlsx",
-      "suggestion": "请围绕「知情告知」核对并补充/修正：手术、麻醉、有创操作、输血、自费药品、病危病重、尸检等重要事项履行告知义务",
+      "suggestion": "请围绕「知情告知」核对并补充/修正：1.有手术记录则应该有手术知情同意书；2.首页中麻醉方式为非局部麻醉时应该有麻醉知情同意书；3.病程记录中有输血记录，则应该有书写知情同意书；4.所有知情同意书应该有医师签字和患方签字；5.如果患方签字不是患者本人，应该有授权委托书。",
       "unit_id": "chart_qc_0519_unit_3_4",
       "unit_name": "0519·知情告知"
     },
@@ -935,8 +1123,11 @@
       "check": "形式质控规则 3.4.3：及时告知手术或输血治疗替代方案",
       "checkpoint": {
         "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
-        "check": "形式质控规则 3.4.3：及时告知手术或输血治疗替代方案",
+        "check": "形式质控规则 3.4.3：及时告知手术或输血治疗替代方案；检查文书：手术知情同意书，输血知情同意书；检查规则：1.手术知情同意书中有“替代方案”；2.输血治疗知情同意书中 有替代医疗方案",
+        "check_field": "手术知情同意书，输血知情同意书",
+        "check_rule": "1.手术知情同意书中有“替代方案”；2.输血治疗知情同意书中 有替代医疗方案",
         "deduct_points": 0,
+        "default_pass": false,
         "deterministic_formal_qc": {
           "checker_type": "formal_qc",
           "clinical_meaning_inference_allowed": false,
@@ -960,6 +1151,17 @@
         "formal_rule_id": "chart_qc_0519_formal_3_4_3",
         "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_4_3",
         "id": "3.4.3",
+        "inspection_scope": {
+          "check_field": "手术知情同意书，输血知情同意书",
+          "default_pass": false,
+          "mapping_source": "xlsx_check_field_v1",
+          "mapping_status": "mapped",
+          "normalized_check_field": "手术知情同意书,输血知情同意书",
+          "scope_kind": "document_roles",
+          "section_roles": [
+            "consent_form"
+          ]
+        },
         "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
         "qc_category": "形式质控",
         "qc_lane": "formal_qc",
@@ -977,8 +1179,8 @@
         "source": "formal_rules",
         "source_row_id": "68",
         "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
-        "suggestion": "请围绕「知情告知」核对并补充/修正：及时告知手术或输血治疗替代方案",
-        "trigger_condition": "病历证据显示不符合规则 3.4.3「及时告知手术或输血治疗替代方案」，或必需证据缺失导致无法判断。"
+        "suggestion": "请围绕「知情告知」核对并补充/修正：1.手术知情同意书中有“替代方案”；2.输血治疗知情同意书中 有替代医疗方案",
+        "trigger_condition": "病历证据显示不符合规则 3.4.3「及时告知手术或输血治疗替代方案」。检查规则：1.手术知情同意书中有“替代方案”；2.输血治疗知情同意书中 有替代医疗方案"
       },
       "checkpoint_id": "3.4.3",
       "execution": {
@@ -1004,7 +1206,7 @@
       "severity": "一般缺陷",
       "single_reject": false,
       "source": "chart_qc_0519_xlsx",
-      "suggestion": "请围绕「知情告知」核对并补充/修正：及时告知手术或输血治疗替代方案",
+      "suggestion": "请围绕「知情告知」核对并补充/修正：1.手术知情同意书中有“替代方案”；2.输血治疗知情同意书中 有替代医疗方案",
       "unit_id": "chart_qc_0519_unit_3_4",
       "unit_name": "0519·知情告知"
     }

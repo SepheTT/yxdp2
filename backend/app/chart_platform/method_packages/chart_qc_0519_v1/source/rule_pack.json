@@ -15,6 +15,7 @@
   "notes": [
     "0519 uses source/reasoning_schema.json as the runtime checklist.",
     "source/rules_0519.json keeps the original Excel CODE/NAME rows and display metadata.",
+    "Rules marked 默认符合 in 检查字段 are emitted by runtime default_outcome with source=rule_table_default.",
     "source/output_contract.json documents the rule_results public projection expected by external callers."
   ],
   "review_type": "chart_qc_case_review",
@@ -31,6 +32,7 @@
   "rules": [
     {
       "deduct_points": 0,
+      "default_pass": false,
       "qc_category": "内涵质控",
       "qc_lane": "content_qc",
       "rule_code": "1.1.1",
@@ -45,6 +47,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": false,
       "qc_category": "内涵质控",
       "qc_lane": "content_qc",
       "rule_code": "1.1.2",
@@ -59,6 +62,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": true,
       "qc_category": "内涵质控",
       "qc_lane": "content_qc",
       "rule_code": "1.1.3",
@@ -73,6 +77,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": true,
       "qc_category": "内涵质控",
       "qc_lane": "content_qc",
       "rule_code": "1.2.1",
@@ -87,6 +92,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": false,
       "qc_category": "内涵质控",
       "qc_lane": "content_qc",
       "rule_code": "1.2.2",
@@ -101,6 +107,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": false,
       "qc_category": "内涵质控",
       "qc_lane": "content_qc",
       "rule_code": "1.2.3",
@@ -115,6 +122,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": false,
       "qc_category": "内涵质控",
       "qc_lane": "content_qc",
       "rule_code": "1.3.1",
@@ -129,6 +137,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": false,
       "qc_category": "内涵质控",
       "qc_lane": "content_qc",
       "rule_code": "1.3.2",
@@ -143,6 +152,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": false,
       "qc_category": "内涵质控",
       "qc_lane": "content_qc",
       "rule_code": "1.3.3",
@@ -157,6 +167,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": true,
       "qc_category": "内涵质控",
       "qc_lane": "content_qc",
       "rule_code": "1.4.1",
@@ -171,6 +182,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": false,
       "qc_category": "内涵质控",
       "qc_lane": "content_qc",
       "rule_code": "1.4.2",
@@ -185,6 +197,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": false,
       "qc_category": "内涵质控",
       "qc_lane": "content_qc",
       "rule_code": "1.4.3",
@@ -199,6 +212,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": false,
       "qc_category": "内涵质控",
       "qc_lane": "content_qc",
       "rule_code": "1.5.1",
@@ -213,6 +227,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": false,
       "qc_category": "内涵质控",
       "qc_lane": "content_qc",
       "rule_code": "1.5.2",
@@ -227,6 +242,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": false,
       "qc_category": "内涵质控",
       "qc_lane": "content_qc",
       "rule_code": "1.5.3",
@@ -241,6 +257,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": true,
       "qc_category": "内涵质控",
       "qc_lane": "content_qc",
       "rule_code": "1.6.1",
@@ -255,6 +272,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": true,
       "qc_category": "内涵质控",
       "qc_lane": "content_qc",
       "rule_code": "1.6.2",
@@ -269,6 +287,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": true,
       "qc_category": "内涵质控",
       "qc_lane": "content_qc",
       "rule_code": "1.6.3",
@@ -283,6 +302,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": false,
       "qc_category": "内涵质控",
       "qc_lane": "content_qc",
       "rule_code": "1.7.1",
@@ -297,6 +317,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": true,
       "qc_category": "内涵质控",
       "qc_lane": "content_qc",
       "rule_code": "1.7.2",
@@ -311,6 +332,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": false,
       "qc_category": "内涵质控",
       "qc_lane": "content_qc",
       "rule_code": "1.7.3",
@@ -325,6 +347,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": false,
       "qc_category": "内涵质控",
       "qc_lane": "content_qc",
       "rule_code": "1.7.4",
@@ -339,6 +362,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": true,
       "qc_category": "内涵质控",
       "qc_lane": "content_qc",
       "rule_code": "1.8.1",
@@ -353,6 +377,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": true,
       "qc_category": "内涵质控",
       "qc_lane": "content_qc",
       "rule_code": "1.8.2",
@@ -367,6 +392,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": false,
       "qc_category": "内涵质控",
       "qc_lane": "content_qc",
       "rule_code": "1.8.3",
@@ -381,6 +407,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": true,
       "qc_category": "内涵质控",
       "qc_lane": "content_qc",
       "rule_code": "1.9.1",
@@ -395,6 +422,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": false,
       "qc_category": "内涵质控",
       "qc_lane": "content_qc",
       "rule_code": "1.9.2",
@@ -409,6 +437,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": true,
       "qc_category": "内涵质控",
       "qc_lane": "content_qc",
       "rule_code": "1.9.3",
@@ -423,6 +452,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": true,
       "qc_category": "内涵质控",
       "qc_lane": "content_qc",
       "rule_code": "1.10.1",
@@ -437,6 +467,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": false,
       "qc_category": "内涵质控",
       "qc_lane": "content_qc",
       "rule_code": "1.10.2",
@@ -451,6 +482,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": false,
       "qc_category": "内涵质控",
       "qc_lane": "content_qc",
       "rule_code": "1.10.3",
@@ -465,6 +497,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": false,
       "qc_category": "内涵质控",
       "qc_lane": "content_qc",
       "rule_code": "1.11.1",
@@ -479,6 +512,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": false,
       "qc_category": "内涵质控",
       "qc_lane": "content_qc",
       "rule_code": "1.11.2",
@@ -493,6 +527,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": false,
       "qc_category": "内涵质控",
       "qc_lane": "content_qc",
       "rule_code": "1.11.3",
@@ -507,6 +542,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": true,
       "qc_category": "内涵质控",
       "qc_lane": "core_system_qc",
       "rule_code": "2.1.1",
@@ -521,6 +557,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": false,
       "qc_category": "内涵质控",
       "qc_lane": "core_system_qc",
       "rule_code": "2.1.2",
@@ -535,6 +572,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": true,
       "qc_category": "内涵质控",
       "qc_lane": "core_system_qc",
       "rule_code": "2.1.3",
@@ -549,6 +587,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": false,
       "qc_category": "内涵质控",
       "qc_lane": "core_system_qc",
       "rule_code": "2.2.1",
@@ -563,6 +602,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": false,
       "qc_category": "内涵质控",
       "qc_lane": "core_system_qc",
       "rule_code": "2.2.2",
@@ -577,6 +617,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": false,
       "qc_category": "内涵质控",
       "qc_lane": "core_system_qc",
       "rule_code": "2.2.3",
@@ -591,6 +632,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": true,
       "qc_category": "内涵质控",
       "qc_lane": "core_system_qc",
       "rule_code": "2.3.1",
@@ -605,6 +647,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": true,
       "qc_category": "内涵质控",
       "qc_lane": "core_system_qc",
       "rule_code": "2.3.2",
@@ -619,6 +662,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": true,
       "qc_category": "内涵质控",
       "qc_lane": "core_system_qc",
       "rule_code": "2.3.3",
@@ -633,6 +677,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": true,
       "qc_category": "内涵质控",
       "qc_lane": "core_system_qc",
       "rule_code": "2.4.1",
@@ -647,6 +692,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": false,
       "qc_category": "内涵质控",
       "qc_lane": "core_system_qc",
       "rule_code": "2.4.2",
@@ -661,6 +707,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": true,
       "qc_category": "内涵质控",
       "qc_lane": "core_system_qc",
       "rule_code": "2.4.3",
@@ -675,6 +722,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": true,
       "qc_category": "内涵质控",
       "qc_lane": "core_system_qc",
       "rule_code": "2.5.1",
@@ -689,6 +737,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": false,
       "qc_category": "内涵质控",
       "qc_lane": "core_system_qc",
       "rule_code": "2.5.2",
@@ -703,6 +752,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": false,
       "qc_category": "内涵质控",
       "qc_lane": "core_system_qc",
       "rule_code": "2.6.1",
@@ -717,6 +767,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": true,
       "qc_category": "内涵质控",
       "qc_lane": "core_system_qc",
       "rule_code": "2.6.2",
@@ -731,6 +782,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": true,
       "qc_category": "内涵质控",
       "qc_lane": "core_system_qc",
       "rule_code": "2.7.1",
@@ -745,6 +797,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": false,
       "qc_category": "内涵质控",
       "qc_lane": "core_system_qc",
       "rule_code": "2.7.2",
@@ -759,6 +812,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": true,
       "qc_category": "内涵质控",
       "qc_lane": "core_system_qc",
       "rule_code": "2.8.1",
@@ -773,6 +827,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": true,
       "qc_category": "内涵质控",
       "qc_lane": "core_system_qc",
       "rule_code": "2.8.2",
@@ -787,6 +842,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": true,
       "qc_category": "内涵质控",
       "qc_lane": "core_system_qc",
       "rule_code": "2.8.3",
@@ -801,6 +857,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": false,
       "qc_category": "形式质控",
       "qc_lane": "formal_qc",
       "rule_code": "3.1.1",
@@ -815,6 +872,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": false,
       "qc_category": "形式质控",
       "qc_lane": "formal_qc",
       "rule_code": "3.1.2",
@@ -829,6 +887,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": true,
       "qc_category": "形式质控",
       "qc_lane": "formal_qc",
       "rule_code": "3.1.3",
@@ -843,6 +902,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": false,
       "qc_category": "形式质控",
       "qc_lane": "formal_qc",
       "rule_code": "3.1.4",
@@ -857,6 +917,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": false,
       "qc_category": "形式质控",
       "qc_lane": "formal_qc",
       "rule_code": "3.2.1",
@@ -871,6 +932,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": false,
       "qc_category": "形式质控",
       "qc_lane": "formal_qc",
       "rule_code": "3.2.2",
@@ -885,6 +947,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": false,
       "qc_category": "形式质控",
       "qc_lane": "formal_qc",
       "rule_code": "3.2.3",
@@ -899,6 +962,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": false,
       "qc_category": "形式质控",
       "qc_lane": "formal_qc",
       "rule_code": "3.3.1",
@@ -913,6 +977,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": false,
       "qc_category": "形式质控",
       "qc_lane": "formal_qc",
       "rule_code": "3.3.2",
@@ -927,6 +992,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": false,
       "qc_category": "形式质控",
       "qc_lane": "formal_qc",
       "rule_code": "3.3.3",
@@ -941,6 +1007,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": false,
       "qc_category": "形式质控",
       "qc_lane": "formal_qc",
       "rule_code": "3.4.1",
@@ -955,6 +1022,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": false,
       "qc_category": "形式质控",
       "qc_lane": "formal_qc",
       "rule_code": "3.4.2",
@@ -969,6 +1037,7 @@
     },
     {
       "deduct_points": 0,
+      "default_pass": false,
       "qc_category": "形式质控",
       "qc_lane": "formal_qc",
       "rule_code": "3.4.3",

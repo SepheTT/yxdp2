@@ -200,6 +200,31 @@ class CaseReviewPdfAdapterTests(unittest.TestCase):
                         {
                             "unit_id": "u1",
                             "unit_name": "入院",
+                            "checkpoint_id": "1.1.3",
+                            "checkpoint_text": "既往辅助检查情况全面，无遗漏",
+                            "rule_id": "chart_qc_0519_rule_1_1_3",
+                            "rule_code": "1.1.3",
+                            "rule_name": "既往辅助检查情况全面，无遗漏",
+                            "rule_group_code": "1.1",
+                            "rule_group_name": "入院",
+                            "qc_category": "内涵质控",
+                            "qc_lane": "content_qc",
+                            "deduct_points": 0,
+                            "single_reject": False,
+                            "source_row_id": "3",
+                            "checkpoint_severity": "一般缺陷",
+                            "raw_result": "pass",
+                            "status": "pass",
+                            "source": "rule_table_default",
+                            "confidence": None,
+                            "clinician_visible": True,
+                            "reason": "规则表“检查字段”为“默认符合”，按 0519 规则配置直接判定通过；本项未进行病历内容核查。",
+                            "conclusion": "默认符合（未实际核查）",
+                            "rationale": "规则表“检查字段”为“默认符合”，按 0519 规则配置直接判定通过；本项未进行病历内容核查。",
+                        },
+                        {
+                            "unit_id": "u1",
+                            "unit_name": "入院",
                             "checkpoint_id": "cp-1",
                             "checkpoint_text": "问题规则",
                             "rule_code": "cp-1",
@@ -270,8 +295,8 @@ class CaseReviewPdfAdapterTests(unittest.TestCase):
         self.assertEqual(result.result_json["findings"], result.result_json["actionable_findings"])
         self.assertEqual(result.result_json["findings"][0]["checkpoint_id"], "cp-1")
         self.assertEqual(result.result_json["findings"][0]["evidence"], [{"doc_title": "Guideline", "page_no": 2, "quote_text": "quote"}])
-        self.assertEqual([item["status"] for item in result.result_json["rule_results"]], ["pass", "issue", "na", "insufficient_info"])
-        self.assertEqual([item["result"] for item in result.result_json["rule_results"]], ["1", "0", "NULL", "NULL"])
+        self.assertEqual([item["status"] for item in result.result_json["rule_results"]], ["pass", "pass", "issue", "na", "insufficient_info"])
+        self.assertEqual([item["result"] for item in result.result_json["rule_results"]], ["1", "1", "0", "NULL", "NULL"])
         self.assertEqual(result.result_json["rule_results"][0]["rule_code"], "1.1.1")
         self.assertEqual(result.result_json["rule_results"][0]["evaluationId"], "1.1")
         self.assertEqual(result.result_json["rule_results"][0]["evaluationName"], "入院")
@@ -283,9 +308,15 @@ class CaseReviewPdfAdapterTests(unittest.TestCase):
         self.assertEqual(result.result_json["rule_results"][0]["qc_category"], "内涵质控")
         self.assertEqual(result.result_json["rule_results"][0]["deduct_points"], 0)
         self.assertEqual(result.result_json["rule_results"][0]["result_label"], "通过")
-        self.assertEqual(result.result_json["rule_results"][1]["evaluationId"], "u1")
-        self.assertEqual(result.result_json["rule_results"][1]["standardId"], "cp-1")
-        self.assertEqual(result.result_json["rule_results"][1]["evidence"], [{"doc_title": "Guideline", "page_no": 2, "quote_text": "quote"}])
+        self.assertEqual(result.result_json["rule_results"][1]["standardId"], "1.1.3")
+        self.assertEqual(result.result_json["rule_results"][1]["source"], "rule_table_default")
+        self.assertEqual(result.result_json["rule_results"][1]["conclusion"], "默认符合（未实际核查）")
+        self.assertNotIn("confidence", result.result_json["rule_results"][1])
+        self.assertNotIn("check_field", result.result_json["rule_results"][1])
+        self.assertNotIn("check_rule", result.result_json["rule_results"][1])
+        self.assertEqual(result.result_json["rule_results"][2]["evaluationId"], "u1")
+        self.assertEqual(result.result_json["rule_results"][2]["standardId"], "cp-1")
+        self.assertEqual(result.result_json["rule_results"][2]["evidence"], [{"doc_title": "Guideline", "page_no": 2, "quote_text": "quote"}])
         self.assertEqual(result.result_json["artifacts"], [{"artifact_kind": "doctor_report", "title": "Report", "status": "published"}])
         self.assertNotIn("review_run_id", json.dumps(result.result_json))
         for internal_key in (

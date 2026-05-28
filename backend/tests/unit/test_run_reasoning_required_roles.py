@@ -15,6 +15,7 @@ from unittest.mock import patch
 from app.graph.cancellation import ReviewRunCancelled
 from app.graph.nodes.run_reasoning_units import (
     _assemble_prompt,
+    _reconcile_expected_checkpoint_outcomes,
     _resolve_reasoning_max_parallel,
     _resolve_standalone_deterministic_policy,
     _select_sections,
@@ -464,6 +465,148 @@ class ExecuteReviewUnitMissingRolesTests(unittest.TestCase):
         )
         self.assertIn("质控单元 1/1", events[0].label)
         self.assertIn("缺少必看病历类别", events[1].detail)
+
+    def test_default_outcome_pass_skips_llm_and_keeps_distinct_conclusion(self):
+        unit = {
+            "unit_id": "chart_qc_0519_unit_1_1",
+            "unit_name": "0519·病历资料",
+            "unit_type": "review",
+            "task_template": "检查两个质控点",
+            "section_selectors": [
+                {"by": "semantic_role", "values": ["orders"], "required": True, "display_name": "医嘱单"},
+            ],
+            "fact_selectors": [],
+            "checkpoints": [
+                {
+                    "id": "1.1.3",
+                    "check": "默认符合规则",
+                    "severity": "一般缺陷",
+                    "rule_code": "1.1.3",
+                    "rule_name": "规则表默认符合",
+                    "default_outcome": {
+                        "enabled": True,
+                        "status": "pass",
+                        "raw_result": "pass",
+                        "source": "rule_table_default",
+                        "reason": "规则表检查字段为默认符合。",
+                        "conclusion": "默认符合（未实际核查）",
+                        "confidence": None,
+                        "policy_source": "xlsx_check_field_default_pass_v1",
+                    },
+                },
+                {
+                    "id": "1.1.1",
+                    "check": "需要 LLM 核查",
+                    "severity": "一般缺陷",
+                    "rule_code": "1.1.1",
+                    "rule_name": "入院记录完整性",
+                },
+            ],
+            "completion_policy": {
+                "all_checkpoints_required": True,
+                "allow_insufficient_info": True,
+                "missing_evidence_action": "downgrade_to_insufficient",
+            },
+        }
+        sections = [{"section_type": "医嘱单", "text": "长期医嘱"}]
+
+        with patch("app.graph.nodes.run_reasoning_units._call_llm") as mock_llm:
+            mock_llm.return_value = (
+                '{"results":[{"id":"1.1.1","result":"pass","reasoning":"ok","recommendation":""}]}',
+                {"parse_ok": True, "checkpoint_ids": ["1.1.1"], "batch_id": "1/1"},
+            )
+            _findings, outcomes, _events = execute_review_unit_standalone(
+                unit_idx=0,
+                unit=unit,
+                section_files=sections,
+                role_map={"医嘱单": ["orders"]},
+                patient_facts={},
+                clinical_facts={},
+                clinical_intent="病历质控",
+                logic_notes="",
+                review_type="chart_qc_case_review",
+                state={},
+                settings=object(),
+                total_units=1,
+            )
+
+        self.assertEqual(mock_llm.call_count, 1)
+        batch_unit = mock_llm.call_args.args[1]
+        self.assertEqual([cp["id"] for cp in batch_unit["checkpoints"]], ["1.1.1"])
+        by_id = {outcome["checkpoint_id"]: outcome for outcome in outcomes}
+        self.assertEqual(by_id["1.1.3"]["source"], "rule_table_default")
+        self.assertEqual(by_id["1.1.3"]["status"], "pass")
+        self.assertIsNone(by_id["1.1.3"]["confidence"])
+        self.assertEqual(by_id["1.1.3"]["conclusion"], "默认符合（未实际核查）")
+        self.assertEqual(by_id["1.1.1"]["source"], "llm")
+
+    def test_missing_required_role_preserves_default_pass_for_default_checkpoint(self):
+        unit = self._unit()
+        unit["checkpoints"].append({
+            "id": "CL-DEFAULT",
+            "check": "默认符合规则",
+            "severity": "一般缺陷",
+            "default_outcome": {
+                "enabled": True,
+                "status": "pass",
+                "source": "rule_table_default",
+                "reason": "规则表检查字段为默认符合。",
+                "conclusion": "默认符合（未实际核查）",
+            },
+        })
+
+        with patch("app.graph.nodes.run_reasoning_units._call_llm") as mock_llm:
+            _findings, outcomes, _llm_events = execute_review_unit_standalone(
+                unit_idx=0,
+                unit=unit,
+                section_files=_orders_only_sections(),
+                role_map=_role_map(),
+                patient_facts={},
+                clinical_facts={},
+                clinical_intent="卒中住院药学点评",
+                logic_notes="",
+                review_type="clinical_review",
+                state={},
+                settings=object(),
+                total_units=1,
+            )
+
+        mock_llm.assert_not_called()
+        by_id = {outcome["checkpoint_id"]: outcome for outcome in outcomes}
+        self.assertEqual(by_id["CL-DEFAULT"]["source"], "rule_table_default")
+        self.assertEqual(by_id["CL-DEFAULT"]["status"], "pass")
+        self.assertEqual(by_id["CL-01"]["status"], "insufficient")
+
+    def test_reconcile_expected_checkpoint_outcomes_fills_catalog_gap(self):
+        units = [
+            {
+                "unit_id": "u1",
+                "unit_name": "单元1",
+                "unit_type": "review",
+                "checkpoints": [
+                    {"id": "R-1", "check": "已返回", "rule_code": "R-1"},
+                    {"id": "R-2", "check": "遗漏", "rule_code": "R-2", "rule_name": "遗漏规则"},
+                ],
+            }
+        ]
+        existing = [
+            {
+                "unit_id": "u1",
+                "unit_name": "单元1",
+                "checkpoint_id": "R-1",
+                "status": "pass",
+                "source": "llm",
+                "rule_code": "R-1",
+            }
+        ]
+
+        reconciled = _reconcile_expected_checkpoint_outcomes(units=units, checkpoint_outcomes=existing)
+
+        self.assertEqual({outcome["checkpoint_id"] for outcome in reconciled}, {"R-1", "R-2"})
+        added = [outcome for outcome in reconciled if outcome["checkpoint_id"] == "R-2"][0]
+        self.assertEqual(added["source"], "completion_policy")
+        self.assertEqual(added["status"], "insufficient")
+        self.assertTrue(added["completion_reconciled"])
 
     def test_all_required_roles_present_still_runs_llm(self):
         """所有必看 role 都命中时，不应被这个短路挡住。"""

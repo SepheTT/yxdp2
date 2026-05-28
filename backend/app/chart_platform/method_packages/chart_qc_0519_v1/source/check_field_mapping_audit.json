@@ -1,0 +1,957 @@
+{
+  "entries": [
+    {
+      "check_field": "入院记录",
+      "check_rule_present": true,
+      "default_pass": false,
+      "mapping_status": "mapped",
+      "normalized_check_field": "入院记录",
+      "qc_lane": "content_qc",
+      "rule_code": "1.1.1",
+      "rule_name": "入院记录完整，既往诊疗情况描述全面、准确",
+      "scope_kind": "document_roles",
+      "section_roles": [
+        "admission_record",
+        "history_and_physical"
+      ]
+    },
+    {
+      "check_field": "入院记录",
+      "check_rule_present": true,
+      "default_pass": false,
+      "mapping_status": "mapped",
+      "normalized_check_field": "入院记录",
+      "qc_lane": "content_qc",
+      "rule_code": "1.1.2",
+      "rule_name": "及时开展入院评估，对入院患者全面、规范查体，特殊部位查体描述清晰、准确",
+      "scope_kind": "document_roles",
+      "section_roles": [
+        "admission_record",
+        "history_and_physical"
+      ]
+    },
+    {
+      "check_field": "默认“符合”",
+      "check_rule_present": false,
+      "default_pass": true,
+      "mapping_status": "default_pass",
+      "normalized_check_field": "默认符合",
+      "qc_lane": "content_qc",
+      "rule_code": "1.1.3",
+      "rule_name": "既往辅助检查情况全面，无遗漏",
+      "scope_kind": "default_pass",
+      "section_roles": []
+    },
+    {
+      "check_field": "默认“符合”",
+      "check_rule_present": false,
+      "default_pass": true,
+      "mapping_status": "default_pass",
+      "normalized_check_field": "默认符合",
+      "qc_lane": "content_qc",
+      "rule_code": "1.2.1",
+      "rule_name": "出院症状、体征、疾病转归等描述清晰、准确",
+      "scope_kind": "default_pass",
+      "section_roles": []
+    },
+    {
+      "check_field": "出院记录（包括24小时内入出院记录）：出院医嘱",
+      "check_rule_present": true,
+      "default_pass": false,
+      "mapping_status": "mapped",
+      "normalized_check_field": "出院记录(包括24小时内入出院记录):出院医嘱",
+      "qc_lane": "content_qc",
+      "rule_code": "1.2.2",
+      "rule_name": "出院医嘱规范、系统、全面，出院带药用法、用量明确",
+      "scope_kind": "document_roles",
+      "section_roles": [
+        "discharge_summary",
+        "orders"
+      ]
+    },
+    {
+      "check_field": "出院记录（包括24小时内入出院记录）：出院医嘱",
+      "check_rule_present": true,
+      "default_pass": false,
+      "mapping_status": "mapped",
+      "normalized_check_field": "出院记录(包括24小时内入出院记录):出院医嘱",
+      "qc_lane": "content_qc",
+      "rule_code": "1.2.3",
+      "rule_name": "预后、复诊、随访等告知事项详细、完整",
+      "scope_kind": "document_roles",
+      "section_roles": [
+        "discharge_summary",
+        "orders"
+      ]
+    },
+    {
+      "check_field": "入院记录",
+      "check_rule_present": true,
+      "default_pass": false,
+      "mapping_status": "mapped",
+      "normalized_check_field": "入院记录",
+      "qc_lane": "content_qc",
+      "rule_code": "1.3.1",
+      "rule_name": "入院诊断准确、全面，诊断依据明确，无漏诊或误诊",
+      "scope_kind": "document_roles",
+      "section_roles": [
+        "admission_record",
+        "history_and_physical"
+      ]
+    },
+    {
+      "check_field": "全病历",
+      "check_rule_present": true,
+      "default_pass": false,
+      "mapping_status": "all_chart",
+      "normalized_check_field": "全病历",
+      "qc_lane": "content_qc",
+      "rule_code": "1.3.2",
+      "rule_name": "出院诊断准确、全面，诊断依据明确，无漏诊或误诊，符合疾病转归",
+      "scope_kind": "all_chart",
+      "section_roles": []
+    },
+    {
+      "check_field": "首次病程记录",
+      "check_rule_present": true,
+      "default_pass": false,
+      "mapping_status": "mapped",
+      "normalized_check_field": "首次病程记录",
+      "qc_lane": "content_qc",
+      "rule_code": "1.3.3",
+      "rule_name": "诊断和鉴别诊断区分准确，诊疗思路清晰",
+      "scope_kind": "document_roles",
+      "section_roles": [
+        "initial_progress_note",
+        "daily_progress_note"
+      ]
+    },
+    {
+      "check_field": "默认“符合”",
+      "check_rule_present": false,
+      "default_pass": true,
+      "mapping_status": "default_pass",
+      "normalized_check_field": "默认符合",
+      "qc_lane": "content_qc",
+      "rule_code": "1.4.1",
+      "rule_name": "穿刺、活检、置管、诊刮等有创性操作符合适应症，获取的标本及组织根据病情及时送检并出具检测报告",
+      "scope_kind": "default_pass",
+      "section_roles": []
+    },
+    {
+      "check_field": "病案首页，病程记录，手术记录",
+      "check_rule_present": true,
+      "default_pass": false,
+      "mapping_status": "mapped",
+      "normalized_check_field": "病案首页,病程记录,手术记录",
+      "qc_lane": "content_qc",
+      "rule_code": "1.4.2",
+      "rule_name": "病程中完整记录操作过程，与医嘱、出院记录等信息一致",
+      "scope_kind": "document_roles",
+      "section_roles": [
+        "cover_sheet",
+        "administrative_summary",
+        "daily_progress_note",
+        "procedure_note"
+      ]
+    },
+    {
+      "check_field": "病案首页",
+      "check_rule_present": true,
+      "default_pass": false,
+      "mapping_status": "mapped",
+      "normalized_check_field": "病案首页",
+      "qc_lane": "content_qc",
+      "rule_code": "1.4.3",
+      "rule_name": "有充分风险评估，未造成患者明显损害",
+      "scope_kind": "document_roles",
+      "section_roles": [
+        "cover_sheet",
+        "administrative_summary"
+      ]
+    },
+    {
+      "check_field": "病程记录、医嘱、知情同意书",
+      "check_rule_present": true,
+      "default_pass": false,
+      "mapping_status": "mapped",
+      "normalized_check_field": "病程记录、医嘱、知情同意书",
+      "qc_lane": "content_qc",
+      "rule_code": "1.5.1",
+      "rule_name": "开展术前讨论，术前讨论完成后开具手术医嘱，签署手术知情同意书",
+      "scope_kind": "document_roles",
+      "section_roles": [
+        "daily_progress_note",
+        "consent_form",
+        "orders"
+      ]
+    },
+    {
+      "check_field": "手术记录，手术安全核查表、病程记录",
+      "check_rule_present": true,
+      "default_pass": false,
+      "mapping_status": "mapped",
+      "normalized_check_field": "手术记录,手术安全核查表、病程记录",
+      "qc_lane": "content_qc",
+      "rule_code": "1.5.2",
+      "rule_name": "落实手术安全核查制度，手术指征充分，手术风险评估充分，不存在越权手术情况",
+      "scope_kind": "document_roles",
+      "section_roles": [
+        "daily_progress_note",
+        "surgical_safety_checklist",
+        "procedure_note"
+      ]
+    },
+    {
+      "check_field": "病案首页、麻醉术前访视、麻醉术后访视、麻醉记录单",
+      "check_rule_present": true,
+      "default_pass": false,
+      "mapping_status": "mapped",
+      "normalized_check_field": "病案首页、麻醉术前访视、麻醉术后访视、麻醉记录单",
+      "qc_lane": "content_qc",
+      "rule_code": "1.5.3",
+      "rule_name": "麻醉方式、用药等合理，麻醉风险及应对措施评估充分",
+      "scope_kind": "document_roles",
+      "section_roles": [
+        "cover_sheet",
+        "administrative_summary",
+        "anesthesia_preop_visit",
+        "anesthesia_postop_visit",
+        "anesthesia_record"
+      ]
+    },
+    {
+      "check_field": "默认“符合”",
+      "check_rule_present": false,
+      "default_pass": true,
+      "mapping_status": "default_pass",
+      "normalized_check_field": "默认符合",
+      "qc_lane": "content_qc",
+      "rule_code": "1.6.1",
+      "rule_name": "治疗方式选择具有循证医学证据，参照国内外最新临床治疗指南、共识、规范等开展治疗",
+      "scope_kind": "default_pass",
+      "section_roles": []
+    },
+    {
+      "check_field": "默认“符合”",
+      "check_rule_present": false,
+      "default_pass": true,
+      "mapping_status": "default_pass",
+      "normalized_check_field": "默认符合",
+      "qc_lane": "content_qc",
+      "rule_code": "1.6.2",
+      "rule_name": "治疗符合规范，根据患者病情变化及相关风险因素处置及时，不存在延误患者病情的情况",
+      "scope_kind": "default_pass",
+      "section_roles": []
+    },
+    {
+      "check_field": "默认“符合”",
+      "check_rule_present": false,
+      "default_pass": true,
+      "mapping_status": "default_pass",
+      "normalized_check_field": "默认符合",
+      "qc_lane": "content_qc",
+      "rule_code": "1.6.3",
+      "rule_name": "无过度治疗",
+      "scope_kind": "default_pass",
+      "section_roles": []
+    },
+    {
+      "check_field": "入院记录、医嘱",
+      "check_rule_present": true,
+      "default_pass": false,
+      "mapping_status": "mapped",
+      "normalized_check_field": "入院记录、医嘱",
+      "qc_lane": "content_qc",
+      "rule_code": "1.7.1",
+      "rule_name": "药物使用指征明确，药物类型、给药方式、用药时间等合理，无超范围使用情况",
+      "scope_kind": "document_roles",
+      "section_roles": [
+        "admission_record",
+        "history_and_physical",
+        "orders"
+      ]
+    },
+    {
+      "check_field": "默认“符合”",
+      "check_rule_present": false,
+      "default_pass": true,
+      "mapping_status": "default_pass",
+      "normalized_check_field": "默认符合",
+      "qc_lane": "content_qc",
+      "rule_code": "1.7.2",
+      "rule_name": "不良反应较多的药物及时调整剂量、控制用药时间、监测血药浓度等，确保用药安全",
+      "scope_kind": "default_pass",
+      "section_roles": []
+    },
+    {
+      "check_field": "医嘱，知情同意书",
+      "check_rule_present": true,
+      "default_pass": false,
+      "mapping_status": "mapped",
+      "normalized_check_field": "医嘱,知情同意书",
+      "qc_lane": "content_qc",
+      "rule_code": "1.7.3",
+      "rule_name": "特殊使用级抗生素、抗肿瘤药物、免疫制剂、靶向药物、大剂量激素、贵重药品等特殊药物使用合理、规范，并签署知情同意书",
+      "scope_kind": "document_roles",
+      "section_roles": [
+        "consent_form",
+        "orders"
+      ]
+    },
+    {
+      "check_field": "医嘱，会诊记录单，病程",
+      "check_rule_present": true,
+      "default_pass": false,
+      "mapping_status": "mapped",
+      "normalized_check_field": "医嘱,会诊记录单,病程",
+      "qc_lane": "content_qc",
+      "rule_code": "1.7.4",
+      "rule_name": "实行抗菌药物分级管理，落实处方授权管理、特殊使用级抗菌药物应用会诊制度",
+      "scope_kind": "document_roles",
+      "section_roles": [
+        "daily_progress_note",
+        "consultation_note",
+        "orders"
+      ]
+    },
+    {
+      "check_field": "默认“符合”",
+      "check_rule_present": false,
+      "default_pass": true,
+      "mapping_status": "default_pass",
+      "normalized_check_field": "默认符合",
+      "qc_lane": "content_qc",
+      "rule_code": "1.8.1",
+      "rule_name": "入院护理级别评估合理，开展入院宣教",
+      "scope_kind": "default_pass",
+      "section_roles": []
+    },
+    {
+      "check_field": "默认“符合”",
+      "check_rule_present": false,
+      "default_pass": true,
+      "mapping_status": "default_pass",
+      "normalized_check_field": "默认符合",
+      "qc_lane": "content_qc",
+      "rule_code": "1.8.2",
+      "rule_name": "落实分级护理制度，根据患者病情及时调整护理级别",
+      "scope_kind": "default_pass",
+      "section_roles": []
+    },
+    {
+      "check_field": "护理记录单、医嘱",
+      "check_rule_present": true,
+      "default_pass": false,
+      "mapping_status": "mapped",
+      "normalized_check_field": "护理记录单、医嘱",
+      "qc_lane": "content_qc",
+      "rule_code": "1.8.3",
+      "rule_name": "护理措施落实到位，危重患者护理记录单齐全",
+      "scope_kind": "document_roles",
+      "section_roles": [
+        "nursing_note",
+        "critical_nursing_note",
+        "orders"
+      ]
+    },
+    {
+      "check_field": "默认“符合”",
+      "check_rule_present": false,
+      "default_pass": true,
+      "mapping_status": "default_pass",
+      "normalized_check_field": "默认符合",
+      "qc_lane": "content_qc",
+      "rule_code": "1.9.1",
+      "rule_name": "检查检验符合疾病诊断、治疗需要，无遗漏，具有循证医学证据",
+      "scope_kind": "default_pass",
+      "section_roles": []
+    },
+    {
+      "check_field": "检验检查记录单、病程记录",
+      "check_rule_present": true,
+      "default_pass": false,
+      "mapping_status": "mapped",
+      "normalized_check_field": "检验检查记录单、病程记录",
+      "qc_lane": "content_qc",
+      "rule_code": "1.9.2",
+      "rule_name": "异常检查检验结果及时处置",
+      "scope_kind": "document_roles",
+      "section_roles": [
+        "daily_progress_note",
+        "diagnostic_report"
+      ]
+    },
+    {
+      "check_field": "默认“符合”",
+      "check_rule_present": false,
+      "default_pass": true,
+      "mapping_status": "default_pass",
+      "normalized_check_field": "默认符合",
+      "qc_lane": "content_qc",
+      "rule_code": "1.9.3",
+      "rule_name": "无过度检查检验，进行大型检查、有创性检查检验时依据充分，有评估分析记录",
+      "scope_kind": "default_pass",
+      "section_roles": []
+    },
+    {
+      "check_field": "默认“符合”",
+      "check_rule_present": false,
+      "default_pass": true,
+      "mapping_status": "default_pass",
+      "normalized_check_field": "默认符合",
+      "qc_lane": "content_qc",
+      "rule_code": "1.10.1",
+      "rule_name": "根据患者病情需要及时安排会诊，前往或邀请机构外会诊，严格遵照国家有关规定执行",
+      "scope_kind": "default_pass",
+      "section_roles": []
+    },
+    {
+      "check_field": "会诊记录单",
+      "check_rule_present": true,
+      "default_pass": false,
+      "mapping_status": "mapped",
+      "normalized_check_field": "会诊记录单",
+      "qc_lane": "content_qc",
+      "rule_code": "1.10.2",
+      "rule_name": "机构内急会诊在会诊请求发出后10分钟内到位，普通会诊在会诊发出后24小时内完成",
+      "scope_kind": "document_roles",
+      "section_roles": [
+        "consultation_note"
+      ]
+    },
+    {
+      "check_field": "病程记录",
+      "check_rule_present": true,
+      "default_pass": false,
+      "mapping_status": "mapped",
+      "normalized_check_field": "病程记录",
+      "qc_lane": "content_qc",
+      "rule_code": "1.10.3",
+      "rule_name": "会诊及处置情况在病程中记录",
+      "scope_kind": "document_roles",
+      "section_roles": [
+        "daily_progress_note"
+      ]
+    },
+    {
+      "check_field": "医嘱、输血记录单、知情同意书、病程",
+      "check_rule_present": true,
+      "default_pass": false,
+      "mapping_status": "mapped",
+      "normalized_check_field": "医嘱、输血记录单、知情同意书、病程",
+      "qc_lane": "content_qc",
+      "rule_code": "1.11.1",
+      "rule_name": "严格临床用血审核，输血方式、成分选择合理，输血效果评估及时、全面",
+      "scope_kind": "document_roles",
+      "section_roles": [
+        "daily_progress_note",
+        "consent_form",
+        "transfusion_nursing_note",
+        "orders"
+      ]
+    },
+    {
+      "check_field": "输血记录单、输血病程记录",
+      "check_rule_present": true,
+      "default_pass": false,
+      "mapping_status": "mapped",
+      "normalized_check_field": "输血记录单、输血病程记录",
+      "qc_lane": "content_qc",
+      "rule_code": "1.11.2",
+      "rule_name": "各类病历记录中出血与输血量一致、输血量与发血量一致，输血治疗病程记录完整详细",
+      "scope_kind": "document_roles",
+      "section_roles": [
+        "daily_progress_note",
+        "transfusion_nursing_note"
+      ]
+    },
+    {
+      "check_field": "病程记录",
+      "check_rule_present": true,
+      "default_pass": false,
+      "mapping_status": "mapped",
+      "normalized_check_field": "病程记录",
+      "qc_lane": "content_qc",
+      "rule_code": "1.11.3",
+      "rule_name": "对输血不良反应进行监测，发生时处置及时",
+      "scope_kind": "document_roles",
+      "section_roles": [
+        "daily_progress_note"
+      ]
+    },
+    {
+      "check_field": "默认符合",
+      "check_rule_present": false,
+      "default_pass": true,
+      "mapping_status": "default_pass",
+      "normalized_check_field": "默认符合",
+      "qc_lane": "core_system_qc",
+      "rule_code": "2.1.1",
+      "rule_name": "首诊医师在一次就诊过程结束前或由其他医师接诊前，负责该患者全程诊疗管理",
+      "scope_kind": "default_pass",
+      "section_roles": []
+    },
+    {
+      "check_field": "首次病程记录",
+      "check_rule_present": true,
+      "default_pass": false,
+      "mapping_status": "mapped",
+      "normalized_check_field": "首次病程记录",
+      "qc_lane": "core_system_qc",
+      "rule_code": "2.1.2",
+      "rule_name": "首诊医师做好医疗记录，保障医疗行为可追溯",
+      "scope_kind": "document_roles",
+      "section_roles": [
+        "initial_progress_note",
+        "daily_progress_note"
+      ]
+    },
+    {
+      "check_field": "默认符合",
+      "check_rule_present": false,
+      "default_pass": true,
+      "mapping_status": "default_pass",
+      "normalized_check_field": "默认符合",
+      "qc_lane": "core_system_qc",
+      "rule_code": "2.1.3",
+      "rule_name": "非本医疗机构诊疗科目范围内疾病，告知患者或其法定代理人，并建议患者前往相应医疗机构就诊",
+      "scope_kind": "default_pass",
+      "section_roles": []
+    },
+    {
+      "check_field": "手术记录，病程记录",
+      "check_rule_present": true,
+      "default_pass": false,
+      "mapping_status": "mapped",
+      "normalized_check_field": "手术记录,病程记录",
+      "qc_lane": "core_system_qc",
+      "rule_code": "2.2.1",
+      "rule_name": "严格落实三级医师查房制度，术者必须亲自在术前和术后24小时内查房",
+      "scope_kind": "document_roles",
+      "section_roles": [
+        "daily_progress_note",
+        "procedure_note"
+      ]
+    },
+    {
+      "check_field": "病程记录",
+      "check_rule_present": true,
+      "default_pass": false,
+      "mapping_status": "mapped",
+      "normalized_check_field": "病程记录",
+      "qc_lane": "core_system_qc",
+      "rule_code": "2.2.2",
+      "rule_name": "查房频次符合要求：工作日每天至少查房2次，非工作日每天至少查房1次，三级医师中最高级别的医师每周至少查房2次，中间级别的医师每周至少查房3次",
+      "scope_kind": "document_roles",
+      "section_roles": [
+        "daily_progress_note"
+      ]
+    },
+    {
+      "check_field": "病程记录",
+      "check_rule_present": true,
+      "default_pass": false,
+      "mapping_status": "mapped",
+      "normalized_check_field": "病程记录",
+      "qc_lane": "core_system_qc",
+      "rule_code": "2.2.3",
+      "rule_name": "上级医师查房体现对病情的分析和诊疗计划的指导",
+      "scope_kind": "document_roles",
+      "section_roles": [
+        "daily_progress_note"
+      ]
+    },
+    {
+      "check_field": "默认“符合”",
+      "check_rule_present": false,
+      "default_pass": true,
+      "mapping_status": "default_pass",
+      "normalized_check_field": "默认符合",
+      "qc_lane": "core_system_qc",
+      "rule_code": "2.3.1",
+      "rule_name": "当值医务人员中必须有本机构执业的医务人员，非本机构执业医务人员不得单独值班，当值人员不得擅自离岗",
+      "scope_kind": "default_pass",
+      "section_roles": []
+    },
+    {
+      "check_field": "默认“符合”",
+      "check_rule_present": false,
+      "default_pass": true,
+      "mapping_status": "default_pass",
+      "normalized_check_field": "默认符合",
+      "qc_lane": "core_system_qc",
+      "rule_code": "2.3.2",
+      "rule_name": "四级手术患者手术当日和急危重患者必须床旁交班",
+      "scope_kind": "default_pass",
+      "section_roles": []
+    },
+    {
+      "check_field": "默认“符合”",
+      "check_rule_present": false,
+      "default_pass": true,
+      "mapping_status": "default_pass",
+      "normalized_check_field": "默认符合",
+      "qc_lane": "core_system_qc",
+      "rule_code": "2.3.3",
+      "rule_name": "值班期间所有诊疗活动及时记入病历",
+      "scope_kind": "default_pass",
+      "section_roles": []
+    },
+    {
+      "check_field": "默认“符合”",
+      "check_rule_present": false,
+      "default_pass": true,
+      "mapping_status": "default_pass",
+      "normalized_check_field": "默认符合",
+      "qc_lane": "core_system_qc",
+      "rule_code": "2.4.1",
+      "rule_name": "及时开展疑难病例讨论，根据病情组织多学科会诊",
+      "scope_kind": "default_pass",
+      "section_roles": []
+    },
+    {
+      "check_field": "疑难病例讨论结论记录",
+      "check_rule_present": true,
+      "default_pass": false,
+      "mapping_status": "mapped",
+      "normalized_check_field": "疑难病例讨论结论记录",
+      "qc_lane": "core_system_qc",
+      "rule_code": "2.4.2",
+      "rule_name": "参加讨论成员至少2人具有主治及以上职称，讨论内容主持人审核签字，记入病历",
+      "scope_kind": "document_roles",
+      "section_roles": [
+        "case_discussion_note"
+      ]
+    },
+    {
+      "check_field": "默认“符合”",
+      "check_rule_present": false,
+      "default_pass": true,
+      "mapping_status": "default_pass",
+      "normalized_check_field": "默认符合",
+      "qc_lane": "core_system_qc",
+      "rule_code": "2.4.3",
+      "rule_name": "不流于形式，及时解决患者面临的诊疗难题",
+      "scope_kind": "default_pass",
+      "section_roles": []
+    },
+    {
+      "check_field": "默认“符合”",
+      "check_rule_present": false,
+      "default_pass": true,
+      "mapping_status": "default_pass",
+      "normalized_check_field": "默认符合",
+      "qc_lane": "core_system_qc",
+      "rule_code": "2.5.1",
+      "rule_name": "急危重患者抢救及时，诊疗符合规范，未延误患者病情",
+      "scope_kind": "default_pass",
+      "section_roles": []
+    },
+    {
+      "check_field": "病程记录-抢救记录",
+      "check_rule_present": true,
+      "default_pass": false,
+      "mapping_status": "mapped",
+      "normalized_check_field": "病程记录-抢救记录",
+      "qc_lane": "core_system_qc",
+      "rule_code": "2.5.2",
+      "rule_name": "抢救完成后6小时内将抢救记录记入病历，记录时间具体到分钟，主持抢救人员签字",
+      "scope_kind": "document_roles",
+      "section_roles": [
+        "daily_progress_note",
+        "resuscitation_note"
+      ]
+    },
+    {
+      "check_field": "病程记录",
+      "check_rule_present": true,
+      "default_pass": false,
+      "mapping_status": "mapped",
+      "normalized_check_field": "病程记录",
+      "qc_lane": "core_system_qc",
+      "rule_code": "2.6.1",
+      "rule_name": "死亡病例讨论在患者死亡1周内完成，尸检病例在尸检报告出具后1周内必须再次讨论，讨论结果记入病历",
+      "scope_kind": "document_roles",
+      "section_roles": [
+        "daily_progress_note"
+      ]
+    },
+    {
+      "check_field": "默认“符合”",
+      "check_rule_present": false,
+      "default_pass": true,
+      "mapping_status": "default_pass",
+      "normalized_check_field": "默认符合",
+      "qc_lane": "core_system_qc",
+      "rule_code": "2.6.2",
+      "rule_name": "不流于形式，全面梳理诊疗过程，深刻分析患者死亡原因",
+      "scope_kind": "default_pass",
+      "section_roles": []
+    },
+    {
+      "check_field": "默认“符合”",
+      "check_rule_present": false,
+      "default_pass": true,
+      "mapping_status": "default_pass",
+      "normalized_check_field": "默认符合",
+      "qc_lane": "core_system_qc",
+      "rule_code": "2.7.1",
+      "rule_name": "无检查、检验、输血、输液、出入量、麻醉等记录前后不一致情况",
+      "scope_kind": "default_pass",
+      "section_roles": []
+    },
+    {
+      "check_field": "全病历",
+      "check_rule_present": true,
+      "default_pass": false,
+      "mapping_status": "all_chart",
+      "normalized_check_field": "全病历",
+      "qc_lane": "core_system_qc",
+      "rule_code": "2.7.2",
+      "rule_name": "无患者姓名、年龄、性别等个人信息前后不一致的情况",
+      "scope_kind": "all_chart",
+      "section_roles": []
+    },
+    {
+      "check_field": "默认“符合”",
+      "check_rule_present": false,
+      "default_pass": true,
+      "mapping_status": "default_pass",
+      "normalized_check_field": "默认符合",
+      "qc_lane": "core_system_qc",
+      "rule_code": "2.8.1",
+      "rule_name": "危急值信息传递及时、无缝衔接且可追溯",
+      "scope_kind": "default_pass",
+      "section_roles": []
+    },
+    {
+      "check_field": "默认“符合”",
+      "check_rule_present": false,
+      "default_pass": true,
+      "mapping_status": "default_pass",
+      "normalized_check_field": "默认符合",
+      "qc_lane": "core_system_qc",
+      "rule_code": "2.8.2",
+      "rule_name": "接诊医师对上报的危急值及时处理，处理过程记录在病历里",
+      "scope_kind": "default_pass",
+      "section_roles": []
+    },
+    {
+      "check_field": "默认“符合”",
+      "check_rule_present": false,
+      "default_pass": true,
+      "mapping_status": "default_pass",
+      "normalized_check_field": "默认符合",
+      "qc_lane": "core_system_qc",
+      "rule_code": "2.8.3",
+      "rule_name": "涉及危急值的指标根据诊疗情况及时复查",
+      "scope_kind": "default_pass",
+      "section_roles": []
+    },
+    {
+      "check_field": "全病历",
+      "check_rule_present": true,
+      "default_pass": false,
+      "mapping_status": "all_chart",
+      "normalized_check_field": "全病历",
+      "qc_lane": "formal_qc",
+      "rule_code": "3.1.1",
+      "rule_name": "诊疗记录完整：住院病案首页、入院记录、病程记录、出院记录、术前讨论记录、手术同意书、麻醉同意书、麻醉术前访视记录、手术安全核查记录、手术清点记录、麻醉记录、手术记录、麻醉术后访视记录、术后病程记录、输血治疗知情同意书、特殊检查（特殊治疗）同意书、病危（重）通知书、体温单、医嘱单等齐全",
+      "scope_kind": "all_chart",
+      "section_roles": []
+    },
+    {
+      "check_field": "检查检验报告单、医嘱",
+      "check_rule_present": true,
+      "default_pass": false,
+      "mapping_status": "mapped",
+      "normalized_check_field": "检查检验报告单、医嘱",
+      "qc_lane": "formal_qc",
+      "rule_code": "3.1.2",
+      "rule_name": "检查检验等报告单齐全，粘贴格式规范",
+      "scope_kind": "document_roles",
+      "section_roles": [
+        "diagnostic_report",
+        "orders"
+      ]
+    },
+    {
+      "check_field": "默认“符合”",
+      "check_rule_present": false,
+      "default_pass": true,
+      "mapping_status": "default_pass",
+      "normalized_check_field": "默认符合",
+      "qc_lane": "formal_qc",
+      "rule_code": "3.1.3",
+      "rule_name": "患者出现疾病变化、死亡等客观判定资料（如心电图）齐全",
+      "scope_kind": "default_pass",
+      "section_roles": []
+    },
+    {
+      "check_field": "出院记录、入院记录、病程记录、会诊记录、知情同意书",
+      "check_rule_present": true,
+      "default_pass": false,
+      "mapping_status": "mapped",
+      "normalized_check_field": "出院记录、入院记录、病程记录、会诊记录、知情同意书",
+      "qc_lane": "formal_qc",
+      "rule_code": "3.1.4",
+      "rule_name": "医师、患者或家属签字无遗漏",
+      "scope_kind": "document_roles",
+      "section_roles": [
+        "admission_record",
+        "history_and_physical",
+        "daily_progress_note",
+        "discharge_summary",
+        "consultation_note",
+        "consent_form"
+      ]
+    },
+    {
+      "check_field": "病程记录，医嘱",
+      "check_rule_present": true,
+      "default_pass": false,
+      "mapping_status": "mapped",
+      "normalized_check_field": "病程记录,医嘱",
+      "qc_lane": "formal_qc",
+      "rule_code": "3.2.1",
+      "rule_name": "病历书写及时：入院记录在患者入院后24小时内完成；首次病程记录在入院后8小时内完成；病危患者至少1天、病重患者至少2天、病情稳定患者至少3天记录一次病程",
+      "scope_kind": "document_roles",
+      "section_roles": [
+        "daily_progress_note",
+        "orders"
+      ]
+    },
+    {
+      "check_field": "病程记录",
+      "check_rule_present": true,
+      "default_pass": false,
+      "mapping_status": "mapped",
+      "normalized_check_field": "病程记录",
+      "qc_lane": "formal_qc",
+      "rule_code": "3.2.2",
+      "rule_name": "病程记录完整，无粘贴复制情况，体现对病情的分析与思考，及时记录病情变化",
+      "scope_kind": "document_roles",
+      "section_roles": [
+        "daily_progress_note"
+      ]
+    },
+    {
+      "check_field": "病程记录",
+      "check_rule_present": true,
+      "default_pass": false,
+      "mapping_status": "mapped",
+      "normalized_check_field": "病程记录",
+      "qc_lane": "formal_qc",
+      "rule_code": "3.2.3",
+      "rule_name": "病历书写无明显、低级错误，不存在前后矛盾情况",
+      "scope_kind": "document_roles",
+      "section_roles": [
+        "daily_progress_note"
+      ]
+    },
+    {
+      "check_field": "病案首页",
+      "check_rule_present": true,
+      "default_pass": false,
+      "mapping_status": "mapped",
+      "normalized_check_field": "病案首页",
+      "qc_lane": "formal_qc",
+      "rule_code": "3.3.1",
+      "rule_name": "首页填写完整、准确",
+      "scope_kind": "document_roles",
+      "section_roles": [
+        "cover_sheet",
+        "administrative_summary"
+      ]
+    },
+    {
+      "check_field": "病案首页，出院记录（或死亡记录或24小时内入出院记录、24小时内入院死亡记录）",
+      "check_rule_present": true,
+      "default_pass": false,
+      "mapping_status": "mapped",
+      "normalized_check_field": "病案首页,出院记录(或死亡记录或24小时内入出院记录、24小时内入院死亡记录)",
+      "qc_lane": "formal_qc",
+      "rule_code": "3.3.2",
+      "rule_name": "主要诊断编码选择正确，与病历书写相符",
+      "scope_kind": "document_roles",
+      "section_roles": [
+        "cover_sheet",
+        "administrative_summary",
+        "discharge_summary",
+        "death_note"
+      ]
+    },
+    {
+      "check_field": "病案首页，手术记录，病程记录",
+      "check_rule_present": true,
+      "default_pass": false,
+      "mapping_status": "mapped",
+      "normalized_check_field": "病案首页,手术记录,病程记录",
+      "qc_lane": "formal_qc",
+      "rule_code": "3.3.3",
+      "rule_name": "手术操作项目及编码填写准确、规范",
+      "scope_kind": "document_roles",
+      "section_roles": [
+        "cover_sheet",
+        "administrative_summary",
+        "daily_progress_note",
+        "procedure_note"
+      ]
+    },
+    {
+      "check_field": "知情同意书",
+      "check_rule_present": true,
+      "default_pass": false,
+      "mapping_status": "mapped",
+      "normalized_check_field": "知情同意书",
+      "qc_lane": "formal_qc",
+      "rule_code": "3.4.1",
+      "rule_name": "家属签字时有授权同意书和知情同意书，签署或填写规范",
+      "scope_kind": "document_roles",
+      "section_roles": [
+        "consent_form"
+      ]
+    },
+    {
+      "check_field": "知情同意书",
+      "check_rule_present": true,
+      "default_pass": false,
+      "mapping_status": "mapped",
+      "normalized_check_field": "知情同意书",
+      "qc_lane": "formal_qc",
+      "rule_code": "3.4.2",
+      "rule_name": "手术、麻醉、有创操作、输血、自费药品、病危病重、尸检等重要事项履行告知义务",
+      "scope_kind": "document_roles",
+      "section_roles": [
+        "consent_form"
+      ]
+    },
+    {
+      "check_field": "手术知情同意书，输血知情同意书",
+      "check_rule_present": true,
+      "default_pass": false,
+      "mapping_status": "mapped",
+      "normalized_check_field": "手术知情同意书,输血知情同意书",
+      "qc_lane": "formal_qc",
+      "rule_code": "3.4.3",
+      "rule_name": "及时告知手术或输血治疗替代方案",
+      "scope_kind": "document_roles",
+      "section_roles": [
+        "consent_form"
+      ]
+    }
+  ],
+  "schema_version": "chart-qc-0519-check-field-mapping-audit/v1",
+  "source": {
+    "mapping_source": "xlsx_check_field_v1",
+    "sheet": "STD_EVALUATION_STANDARD-标准评价子表字",
+    "workbook": "重点病案质量评价系统-质控规则表.xlsx"
+  },
+  "summary": {
+    "check_rule_count": 42,
+    "default_pass_count": 26,
+    "fallback_group_selector_count": 0,
+    "rule_count": 68
+  }
+}

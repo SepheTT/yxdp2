@@ -1175,6 +1175,61 @@ def _resolve_unresolved_formal_qc_results(
     return normalized_results, direct_by_id
 
 
+def _resolve_default_checkpoint_outcomes(
+    *,
+    unit: dict[str, Any],
+    checkpoints: list[dict[str, Any]],
+    selected_section_ids: list[str] | None,
+) -> tuple[list[dict[str, Any]], dict[str, str]]:
+    """Emit declarative default outcomes before deterministic/LLM paths.
+
+    This is intentionally narrow: it supports conservative pass/na/insufficient
+    declarations, and refuses direct issue outcomes so a rule table cannot
+    silently create fail findings without evidence.
+    """
+    outcomes: list[dict[str, Any]] = []
+    resolved_by_id: dict[str, str] = {}
+    allowed_public_statuses = {"pass", "na", "insufficient_info", "insufficient"}
+    for checkpoint in checkpoints:
+        config = checkpoint.get("default_outcome")
+        if not isinstance(config, dict) or not bool(config.get("enabled")):
+            continue
+        cp_id = str(checkpoint.get("id") or checkpoint.get("checkpoint_id") or "").strip()
+        if not cp_id:
+            continue
+        raw_status = str(config.get("status") or config.get("raw_result") or "pass").strip().lower()
+        if raw_status not in allowed_public_statuses:
+            logger.warning("Ignoring unsafe default_outcome status=%s checkpoint=%s", raw_status, cp_id)
+            continue
+        raw_result = str(config.get("raw_result") or raw_status).strip().lower()
+        if raw_result not in allowed_public_statuses:
+            raw_result = raw_status
+        internal_status = map_raw_result_to_status(raw_status)
+        source = str(config.get("source") or "rule_table_default").strip() or "rule_table_default"
+        reason = str(
+            config.get("reason")
+            or "规则配置声明该检查点可直接给出默认结论；本项未调用 LLM。"
+        ).strip()
+        outcome = emit_outcome(
+            unit=unit,
+            checkpoint=checkpoint,
+            raw_result=raw_result,
+            status=internal_status,
+            source=source,
+            confidence=None,
+            rationale=reason,
+            selected_section_ids=selected_section_ids,
+        )
+        conclusion = str(config.get("conclusion") or "").strip()
+        if conclusion:
+            outcome["conclusion"] = conclusion
+        outcome["reason"] = reason
+        outcome["default_outcome_policy_source"] = str(config.get("policy_source") or "").strip()
+        outcomes.append(outcome)
+        resolved_by_id[cp_id] = raw_result
+    return outcomes, resolved_by_id
+
+
 def _runtime_deterministic_policy_from_legacy_bool(enabled: bool) -> dict[str, Any]:
     defaults = HYBRID_DETERMINISTIC_HINT_POLICY
     return {
@@ -1317,6 +1372,23 @@ def execute_review_unit_standalone(
         unit, section_files, role_map,
     )
     qc_verifier_context = state.get("qc_verifier_context") if isinstance(state, dict) else None
+    checkpoint_outcomes: list[dict] = []
+
+    default_outcomes, default_by_id = _resolve_default_checkpoint_outcomes(
+        unit=unit,
+        checkpoints=all_cp,
+        selected_section_ids=section_ids,
+    )
+    if default_outcomes:
+        checkpoint_outcomes.extend(default_outcomes)
+        all_cp = [
+            cp for cp in all_cp
+            if str(cp.get("id") or cp.get("checkpoint_id") or "").strip() not in default_by_id
+        ]
+        logger.info(
+            "  [%s] default_outcome resolved %d checkpoints before section-role gating",
+            unit_name[:10], len(default_outcomes),
+        )
 
     # --- Phase E: required section roles must all be covered (role-wise AND) ---
     # Configuration errors (unknown role) are caught at compile time by the
@@ -1334,7 +1406,7 @@ def execute_review_unit_standalone(
             f"section:{m['semantic_role']}:{m['display_name']}"
             for m in missing_required_roles
         ]
-        for cp in (all_cp or [{"id": "", "check": ""}]):
+        for cp in all_cp:
             insufficient_outcomes.append(emit_outcome(
                 unit=unit, checkpoint=cp,
                 raw_result="insufficient",
@@ -1358,7 +1430,8 @@ def execute_review_unit_standalone(
             unit_idx=unit_idx,
             total_units=total_units,
         )
-        return [], insufficient_outcomes, []
+        checkpoint_outcomes.extend(insufficient_outcomes)
+        return [], checkpoint_outcomes, []
 
     fact_data, matched_fact_paths, missing_required_facts = _select_facts(unit, patient_facts, clinical_facts)
     unit_fact_pack = _build_unit_fact_pack(unit, patient_facts, clinical_facts, state)
@@ -1366,7 +1439,6 @@ def execute_review_unit_standalone(
     _MAX_CPS_PER_BATCH = 3
     merged_results: list[dict] = []
     merged_findings: list[dict] = []
-    checkpoint_outcomes: list[dict] = []
     batch_id_map: dict[str, str] = {}
 
     lookup_missing_cps = [
@@ -1720,6 +1792,51 @@ def execute_review_unit_standalone(
     return unit_findings, checkpoint_outcomes, unit_llm_events
 
 
+def _reconcile_expected_checkpoint_outcomes(
+    *,
+    units: list[dict[str, Any]],
+    checkpoint_outcomes: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Left-join runtime outcomes against the package checkpoint catalog.
+
+    Unit-level completion only works after a unit starts. This final pass
+    protects external rule_results from missing rows if a whole unit is skipped
+    or fails before its local completion policy runs.
+    """
+    expected: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {}
+    for unit in units:
+        if not isinstance(unit, dict) or unit.get("unit_type", "review") != "review":
+            continue
+        for checkpoint in unit.get("checkpoints") or []:
+            if not isinstance(checkpoint, dict):
+                continue
+            cp_id = str(checkpoint.get("id") or checkpoint.get("checkpoint_id") or "").strip()
+            if cp_id:
+                expected.setdefault(cp_id, (unit, checkpoint))
+
+    seen = {
+        str(outcome.get("checkpoint_id") or outcome.get("rule_code") or "").strip()
+        for outcome in checkpoint_outcomes
+        if isinstance(outcome, dict)
+    }
+    reconciled = list(checkpoint_outcomes)
+    for cp_id, (unit, checkpoint) in expected.items():
+        if cp_id in seen:
+            continue
+        outcome = emit_outcome(
+            unit=unit,
+            checkpoint=checkpoint,
+            raw_result="missing",
+            status="insufficient",
+            source="completion_policy",
+            rationale="运行完成后未获得该检查点判定结果，按完整性保护补齐为证据不足。",
+        )
+        outcome["completion_reconciled"] = True
+        reconciled.append(outcome)
+        seen.add(cp_id)
+    return reconciled
+
+
 def run_reasoning_units(state: GraphState) -> GraphState:
     """Execute reasoning_units from the platform workbench."""
     from app.core.config import get_settings
@@ -1744,6 +1861,7 @@ def run_reasoning_units(state: GraphState) -> GraphState:
         if meta.get("reasoning_mode") != "platform_prompt":
             continue
         executed_platform_review = True
+        review_outcome_start = len(all_checkpoint_outcomes)
 
         reasoning_schema = meta.get("reasoning_schema") or {}
         units = reasoning_schema.get("reasoning_units") or []
@@ -1997,6 +2115,19 @@ def run_reasoning_units(state: GraphState) -> GraphState:
                         "node": "run_reasoning_units",
                         "message": f"unit {unit.get('unit_name', idx)} execution failed: {exc}",
                     })
+
+        review_outcomes = all_checkpoint_outcomes[review_outcome_start:]
+        reconciled_outcomes = _reconcile_expected_checkpoint_outcomes(
+            units=units,
+            checkpoint_outcomes=review_outcomes,
+        )
+        if len(reconciled_outcomes) != len(review_outcomes):
+            all_checkpoint_outcomes[review_outcome_start:] = reconciled_outcomes
+            logger.info(
+                "Reconciled %d missing checkpoint outcomes for review_type=%s",
+                len(reconciled_outcomes) - len(review_outcomes),
+                review_type,
+            )
 
     duration_ms = int((time.monotonic() - t0) * 1000)
     logger.info("Platform reasoning completed: %d findings, %d report sections in %dms",

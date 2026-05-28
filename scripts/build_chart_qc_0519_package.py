@@ -4,8 +4,10 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import shutil
+import unicodedata
 import zipfile
 from datetime import datetime, timezone
 from functools import lru_cache
@@ -21,7 +23,12 @@ from app.services.portable_method_package_contract import (
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_SOURCE_XLSX = Path("/Volumes/ryantt/Docs/重点病案质量评价系统-质控规则表.xlsx")
+DEFAULT_SOURCE_XLSX = Path(
+    os.environ.get(
+        "CHART_QC_0519_SOURCE_XLSX",
+        "/Volumes/ryantt/Docs/重点病案质量评价系统-质控规则表.xlsx",
+    )
+)
 BASE_PACKAGE_ROOT = ROOT / "backend" / "app" / "chart_platform" / "method_packages" / "chart_qc_0516_v1"
 PACKAGE_ROOT = ROOT / "backend" / "app" / "chart_platform" / "method_packages" / "chart_qc_0519_v1"
 
@@ -41,6 +48,66 @@ NS = {
 
 EVIDENCE_FIELDS = ["case_quote", "section_type", "page", "fact_path", "reference_rule"]
 STATUS_ENUM = ["pass", "issue", "na", "insufficient_info", "skipped", "error"]
+EXPECTED_RULE_CODES_0519 = [
+    "1.1.1", "1.1.2", "1.1.3", "1.2.1", "1.2.2", "1.2.3", "1.3.1", "1.3.2", "1.3.3",
+    "1.4.1", "1.4.2", "1.4.3", "1.5.1", "1.5.2", "1.5.3", "1.6.1", "1.6.2", "1.6.3",
+    "1.7.1", "1.7.2", "1.7.3", "1.7.4", "1.8.1", "1.8.2", "1.8.3", "1.9.1", "1.9.2",
+    "1.9.3", "1.10.1", "1.10.2", "1.10.3", "1.11.1", "1.11.2", "1.11.3", "2.1.1",
+    "2.1.2", "2.1.3", "2.2.1", "2.2.2", "2.2.3", "2.3.1", "2.3.2", "2.3.3",
+    "2.4.1", "2.4.2", "2.4.3", "2.5.1", "2.5.2", "2.6.1", "2.6.2", "2.7.1",
+    "2.7.2", "2.8.1", "2.8.2", "2.8.3", "3.1.1", "3.1.2", "3.1.3", "3.1.4",
+    "3.2.1", "3.2.2", "3.2.3", "3.3.1", "3.3.2", "3.3.3", "3.4.1", "3.4.2", "3.4.3",
+]
+EXPECTED_DEFAULT_PASS_COUNT = 26
+EXPECTED_CHECK_RULE_COUNT = 42
+
+CHECK_FIELD_ROLE_PATTERNS: list[tuple[str, list[str]]] = [
+    ("病案首页", ["cover_sheet", "administrative_summary"]),
+    ("住院病案首页", ["cover_sheet", "administrative_summary"]),
+    ("入院记录", ["admission_record", "history_and_physical"]),
+    ("首次病程记录", ["initial_progress_note"]),
+    ("术后首次病程记录", ["postoperative_initial_note"]),
+    ("上级医师查房", ["attending_round_note"]),
+    ("三级查房", ["attending_round_note"]),
+    ("查房", ["attending_round_note", "daily_progress_note"]),
+    ("病程记录-抢救记录", ["daily_progress_note", "resuscitation_note"]),
+    ("抢救记录", ["resuscitation_note"]),
+    ("病程", ["daily_progress_note"]),
+    ("病程记录", ["daily_progress_note"]),
+    ("出院记录", ["discharge_summary"]),
+    ("24小时内入出院记录", ["discharge_summary"]),
+    ("24小时内入院死亡记录", ["death_note", "discharge_summary"]),
+    ("死亡记录", ["death_note"]),
+    ("死亡病例讨论", ["death_discussion_note"]),
+    ("疑难病例讨论", ["case_discussion_note"]),
+    ("会诊记录单", ["consultation_note"]),
+    ("会诊记录", ["consultation_note"]),
+    ("手术安全核查表", ["surgical_safety_checklist"]),
+    ("手术知情同意书", ["consent_form"]),
+    ("输血知情同意书", ["consent_form"]),
+    ("知情同意书", ["consent_form"]),
+    ("麻醉术前访视", ["anesthesia_preop_visit"]),
+    ("麻醉术后访视", ["anesthesia_postop_visit"]),
+    ("麻醉记录单", ["anesthesia_record"]),
+    ("麻醉记录", ["anesthesia_record"]),
+    ("手术物品清点", ["surgical_count_sheet"]),
+    ("手术记录", ["procedure_note"]),
+    ("有创诊疗操作", ["invasive_procedure_note"]),
+    ("术前讨论", ["preop_discussion_note"]),
+    ("输血记录单", ["transfusion_nursing_note"]),
+    ("输血护理记录", ["transfusion_nursing_note"]),
+    ("输血病程记录", ["daily_progress_note", "transfusion_nursing_note"]),
+    ("护理记录单", ["nursing_note", "critical_nursing_note"]),
+    ("护理记录", ["nursing_note", "critical_nursing_note"]),
+    ("体温单", ["nursing_temperature_sheet"]),
+    ("检查检验报告单", ["diagnostic_report"]),
+    ("检验检查记录单", ["diagnostic_report"]),
+    ("检验检查报告", ["diagnostic_report"]),
+    ("检验检查", ["diagnostic_report"]),
+    ("检查检验", ["diagnostic_report"]),
+    ("报告单", ["diagnostic_report"]),
+    ("医嘱", ["orders"]),
+]
 
 SECTION_SELECTORS_BY_GROUP: dict[str, list[str]] = {
     "1.1": ["admission_record", "history_and_physical", "initial_progress_note"],
@@ -162,6 +229,83 @@ def _selector_norm(value: Any) -> str:
     return re.sub(r"\s+", "", str(value or "").casefold())
 
 
+def _check_field_norm(value: Any) -> str:
+    normalized = unicodedata.normalize("NFKC", str(value or ""))
+    normalized = normalized.replace("“", "").replace("”", "").replace('"', "").replace("'", "")
+    return re.sub(r"\s+", "", normalized).strip()
+
+
+def _is_default_check_field(value: Any) -> bool:
+    return _check_field_norm(value) == "默认符合"
+
+
+def _dedupe_roles(roles: list[str]) -> list[str]:
+    valid_roles = set(_section_keyword_seeds_by_role())
+    result: list[str] = []
+    seen: set[str] = set()
+    for role in roles:
+        role_text = str(role or "").strip()
+        if not role_text or role_text in seen or role_text not in valid_roles:
+            continue
+        seen.add(role_text)
+        result.append(role_text)
+    return result
+
+
+def _roles_from_check_field(value: Any) -> list[str]:
+    normalized = _check_field_norm(value)
+    roles: list[str] = []
+    for pattern, mapped_roles in CHECK_FIELD_ROLE_PATTERNS:
+        if _check_field_norm(pattern) in normalized:
+            roles.extend(mapped_roles)
+    return _dedupe_roles(roles)
+
+
+def _inspection_scope(check_field: str, group_code: str) -> dict[str, Any]:
+    normalized = _check_field_norm(check_field)
+    if _is_default_check_field(check_field):
+        return {
+            "check_field": check_field,
+            "normalized_check_field": normalized,
+            "default_pass": True,
+            "scope_kind": "default_pass",
+            "section_roles": [],
+            "mapping_source": "xlsx_check_field_v1",
+            "mapping_status": "default_pass",
+        }
+    if normalized == "全病历":
+        return {
+            "check_field": check_field,
+            "normalized_check_field": normalized,
+            "default_pass": False,
+            "scope_kind": "all_chart",
+            "section_roles": [],
+            "mapping_source": "xlsx_check_field_v1",
+            "mapping_status": "all_chart",
+        }
+    roles = _roles_from_check_field(check_field)
+    if roles:
+        return {
+            "check_field": check_field,
+            "normalized_check_field": normalized,
+            "default_pass": False,
+            "scope_kind": "document_roles",
+            "section_roles": roles,
+            "mapping_source": "xlsx_check_field_v1",
+            "mapping_status": "mapped",
+        }
+    fallback_roles = _dedupe_roles(SECTION_SELECTORS_BY_GROUP.get(str(group_code), []))
+    return {
+        "check_field": check_field,
+        "normalized_check_field": normalized,
+        "default_pass": False,
+        "scope_kind": "group_fallback",
+        "section_roles": fallback_roles,
+        "mapping_source": "xlsx_check_field_v1",
+        "mapping_status": "fallback_group_selector",
+    }
+
+
 def _selector_terms_from_text(value: Any) -> list[str]:
     text = _selector_norm(value)
     terms: list[str] = []
@@ -215,12 +359,12 @@ def _dedupe_selector_terms(values: list[str], *, limit: int = 24) -> list[str]:
 
 
 def _checkpoint_evidence_selectors(rule: dict[str, Any]) -> list[dict[str, Any]]:
-    if rule.get("qc_lane") == "formal_qc":
+    if rule.get("qc_lane") == "formal_qc" or rule.get("default_pass"):
         return []
-    group_code = str(rule.get("rule_group_code") or "")
-    roles = SECTION_SELECTORS_BY_GROUP.get(group_code, [])
+    scope = rule.get("inspection_scope") if isinstance(rule.get("inspection_scope"), dict) else {}
+    roles = list(scope.get("section_roles") or [])
     seed_terms: list[str] = []
-    for key in ("rule_group_name", "rule_name", "trigger_condition"):
+    for key in ("rule_group_name", "rule_name", "trigger_condition", "check_field", "check_rule"):
         seed_terms.extend(_selector_terms_from_text(rule.get(key)))
     role_keywords = _section_keyword_seeds_by_role()
     for role in roles:
@@ -232,7 +376,7 @@ def _checkpoint_evidence_selectors(rule: dict[str, Any]) -> list[dict[str, Any]]
         {
             "type": "keyword_window",
             "version": "checkpoint_snippets_v1",
-            "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+            "seed_source": "rule_table_check_field_and_check_rule_v1",
             "keywords": keywords,
             "section_roles": roles,
             "max_snippets": 3,
@@ -339,47 +483,68 @@ def _normalize_rows(rows: list[dict[str, str]]) -> list[dict[str, Any]]:
             continue
         group_code = _group_code(code)
         group_name = str(row.get("STD_EVALUATION_NAME") or "").strip()
+        check_field = str(row.get("检查字段") or "").strip()
+        check_rule = str(row.get("检查规则") or "").strip()
+        default_pass = _is_default_check_field(check_field)
+        inspection_scope = _inspection_scope(check_field, group_code)
+        rule_requirement = check_rule or name
         qc_category, qc_lane = _classify_rule(code)
         requires_system_data = _requires_system_data(code, name)
-        rules.append(
-            {
-                "source_row_id": row_id,
-                "source_workbook": SOURCE_WORKBOOK_NAME,
-                "source_sheet": SHEET_NAME,
-                "source_columns": {
-                    "ID": row_id,
-                    "STD_EVALUATION_CODE": str(row.get("STD_EVALUATION_CODE") or "").strip(),
-                    "STD_EVALUATION_NAME": group_name,
-                    "CODE": code,
-                    "NAME": name,
-                },
-                "rule_id": f"chart_qc_0519_rule_{_safe_id(code)}",
-                "rule_code": code,
-                "rule_name": name,
-                "rule_group_code": group_code,
-                "rule_group_name": group_name,
-                "parent_number": str(row.get("PARENT_NUMBER") or "").strip(),
-                "qc_category": qc_category,
-                "qc_lane": qc_lane,
-                "severity": "一般缺陷",
-                "risk_level": "medium",
-                "deduct_points": 0,
-                "scoring_source": "default_not_scored",
-                "single_reject": False,
-                "trigger_condition": f"病历证据显示不符合规则 {code}「{name}」，或必需证据缺失导致无法判断。",
-                "evidence_required": True,
-                "evidence_fields": EVIDENCE_FIELDS,
-                "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
-                "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
-                "missing_evidence_action": "insufficient_info",
-                "requires_system_data": requires_system_data,
-                "default_result_when_unjudged": "insufficient_info",
-                "result_status_enum": STATUS_ENUM,
-                "reference": f"{SOURCE_WORKBOOK_NAME} / {group_code} {group_name}",
-                "rule_ref": f"0519规则{code}",
-                "suggestion": f"请围绕「{group_name}」核对并补充/修正：{name}",
+        rule = {
+            "source_row_id": row_id,
+            "source_workbook": SOURCE_WORKBOOK_NAME,
+            "source_sheet": SHEET_NAME,
+            "source_columns": {
+                "ID": row_id,
+                "STD_EVALUATION_CODE": str(row.get("STD_EVALUATION_CODE") or "").strip(),
+                "STD_EVALUATION_NAME": group_name,
+                "CODE": code,
+                "NAME": name,
+                "检查字段": check_field,
+                "检查规则": check_rule,
+            },
+            "rule_id": f"chart_qc_0519_rule_{_safe_id(code)}",
+            "rule_code": code,
+            "rule_name": name,
+            "rule_group_code": group_code,
+            "rule_group_name": group_name,
+            "parent_number": str(row.get("PARENT_NUMBER") or "").strip(),
+            "qc_category": qc_category,
+            "qc_lane": qc_lane,
+            "severity": "一般缺陷",
+            "risk_level": "medium",
+            "deduct_points": 0,
+            "scoring_source": "default_not_scored",
+            "single_reject": False,
+            "check_field": check_field,
+            "check_rule": check_rule,
+            "default_pass": default_pass,
+            "inspection_scope": inspection_scope,
+            "trigger_condition": f"病历证据显示不符合规则 {code}「{name}」。检查规则：{rule_requirement}",
+            "evidence_required": True,
+            "evidence_fields": EVIDENCE_FIELDS,
+            "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+            "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+            "missing_evidence_action": "insufficient_info",
+            "requires_system_data": requires_system_data,
+            "default_result_when_unjudged": "insufficient_info",
+            "result_status_enum": STATUS_ENUM,
+            "reference": f"{SOURCE_WORKBOOK_NAME} / {group_code} {group_name}",
+            "rule_ref": f"0519规则{code}",
+            "suggestion": f"请围绕「{group_name}」核对并补充/修正：{rule_requirement}",
+        }
+        if default_pass:
+            rule["default_outcome"] = {
+                "enabled": True,
+                "status": "pass",
+                "raw_result": "pass",
+                "source": "rule_table_default",
+                "reason": "规则表“检查字段”为“默认符合”，按 0519 规则配置直接判定通过；本项未进行病历内容核查。",
+                "conclusion": "默认符合（未实际核查）",
+                "confidence": None,
+                "policy_source": "xlsx_check_field_default_pass_v1",
             }
-        )
+        rules.append(rule)
     return rules
 
 
@@ -419,9 +584,20 @@ def _section_selectors(group_code: str) -> list[dict[str, Any]]:
 
 
 def _base_checkpoint(rule: dict[str, Any], *, source: str) -> dict[str, Any]:
+    if rule.get("default_pass"):
+        check_text = (
+            f"{rule['qc_category']}规则 {rule['rule_code']}：{rule['rule_name']}；"
+            "规则表检查字段=默认符合，本检查点按配置直接通过（未实际核查病历内容）。"
+        )
+    else:
+        check_text = (
+            f"{rule['qc_category']}规则 {rule['rule_code']}：{rule['rule_name']}；"
+            f"检查文书：{rule.get('check_field') or '未指定'}；"
+            f"检查规则：{rule.get('check_rule') or rule['rule_name']}"
+        )
     checkpoint = {
         "id": rule["rule_code"],
-        "check": f"{rule['qc_category']}规则 {rule['rule_code']}：{rule['rule_name']}",
+        "check": check_text,
         "severity": rule["severity"],
         "source": source,
         "rule_id": rule["rule_id"],
@@ -445,7 +621,13 @@ def _base_checkpoint(rule: dict[str, Any], *, source: str) -> dict[str, Any]:
         "rule_ref": rule["rule_ref"],
         "reference": rule["reference"],
         "suggestion": rule["suggestion"],
+        "check_field": rule.get("check_field") or "",
+        "check_rule": rule.get("check_rule") or "",
+        "default_pass": bool(rule.get("default_pass")),
+        "inspection_scope": rule.get("inspection_scope") or {},
     }
+    if isinstance(rule.get("default_outcome"), dict):
+        checkpoint["default_outcome"] = dict(rule["default_outcome"])
     selectors = _checkpoint_evidence_selectors(rule)
     if selectors:
         checkpoint["evidence_selectors"] = selectors
@@ -458,11 +640,8 @@ def _formal_rule_id(rule_code: str) -> str:
 
 def _formal_checkpoint_stub(rule: dict[str, Any]) -> dict[str, Any]:
     formal_rule_id = _formal_rule_id(str(rule["rule_code"]))
-    return {
-        "id": rule["rule_code"],
-        "check": f"形式质控代码规则：{rule['rule_code']}",
-        "severity": rule["severity"],
-        "source": "formal_rules",
+    checkpoint = _base_checkpoint(rule, source="formal_rules")
+    checkpoint.update({
         "formal_rule_id": formal_rule_id,
         "formal_rules_ref": f"source/formal_rules.json#{formal_rule_id}",
         "deterministic_formal_qc": {
@@ -471,15 +650,8 @@ def _formal_checkpoint_stub(rule: dict[str, Any]) -> dict[str, Any]:
             "formal_rule_id": formal_rule_id,
             "unresolved_action": "insufficient_info",
         },
-        "rule_code": rule["rule_code"],
-        "rule_name": rule["rule_name"],
-        "rule_group_code": rule["rule_group_code"],
-        "rule_group_name": rule["rule_group_name"],
-        "qc_category": rule["qc_category"],
-        "qc_lane": rule["qc_lane"],
-        "deduct_points": rule["deduct_points"],
-        "single_reject": rule["single_reject"],
-    }
+    })
+    return checkpoint
 
 
 def _full_formal_checkpoint(rule: dict[str, Any]) -> dict[str, Any]:
@@ -625,6 +797,7 @@ def _reasoning_schema(rules: list[dict[str, Any]], formal_rules: dict[str, Any])
     units = [_reasoning_unit(code, name, group_rules) for code, name, group_rules in _group_rules(rules)]
     formal_rule_count = len(formal_rules["rules"])
     formal_unit_count = len(formal_rules["units"])
+    default_pass_count = sum(1 for rule in rules if rule.get("default_pass"))
     return {
         "schema_version": "reasoning_schema_v0",
         "schema_id": "chart_qc_0519_v1",
@@ -648,14 +821,23 @@ def _reasoning_schema(rules: list[dict[str, Any]], formal_rules: dict[str, Any])
             "max_selected_chars_per_batch": 4200,
             "fallback_policy": "batch_section_text_when_any_checkpoint_misses",
             "trace_max_chars": 4000,
-            "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+            "seed_source": "rule_table_check_field_and_check_rule_v1",
             "clinical_meaning_inference_allowed": False,
+        },
+        "default_outcome_policy": {
+            "enabled": True,
+            "directive_field": "checkpoint.default_outcome",
+            "default_source": "rule_table_default",
+            "checkpoint_count": default_pass_count,
+            "result_semantics": "Rules marked 默认符合 in the workbook emit pass without LLM; conclusion must remain distinguishable as 默认符合（未实际核查）.",
         },
         "rule_catalog": {
             "source_file": "source/rules_0519.json",
             "rule_count": len(rules),
             "group_count": len(units),
             "rule_code_is_authoritative": True,
+            "default_pass_count": default_pass_count,
+            "check_rule_count": sum(1 for rule in rules if str(rule.get("check_rule") or "").strip()),
             "note": "Do not derive group identity from STD_EVALUATION_CODE because Excel stores 1.10 as numeric 1.1.",
         },
         "formal_rules": formal_rules,
@@ -701,6 +883,8 @@ def _rules_payload(rules: list[dict[str, Any]]) -> dict[str, Any]:
             "workbook": SOURCE_WORKBOOK_NAME,
             "sheet": SHEET_NAME,
             "effective_rule_rows": len(rules),
+            "default_pass_rows": sum(1 for rule in rules if rule.get("default_pass")),
+            "check_rule_rows": sum(1 for rule in rules if str(rule.get("check_rule") or "").strip()),
             "generated_at": datetime.now(timezone.utc).isoformat(),
         },
         "defaults": {
@@ -710,6 +894,7 @@ def _rules_payload(rules: list[dict[str, Any]]) -> dict[str, Any]:
             "single_reject": False,
             "missing_evidence_action": "insufficient_info",
             "result_status_enum": STATUS_ENUM,
+            "default_outcome_source": "rule_table_default",
         },
         "groups": groups,
         "rules": rules,
@@ -795,12 +980,14 @@ def _rule_pack(rules: list[dict[str, Any]], formal_rules: dict[str, Any]) -> dic
                 "single_reject": rule["single_reject"],
                 "runtime_enabled": False,
                 "runtime_source": "source/reasoning_schema.json",
+                "default_pass": bool(rule.get("default_pass")),
             }
             for rule in rules
         ],
         "notes": [
             "0519 uses source/reasoning_schema.json as the runtime checklist.",
             "source/rules_0519.json keeps the original Excel CODE/NAME rows and display metadata.",
+            "Rules marked 默认符合 in 检查字段 are emitted by runtime default_outcome with source=rule_table_default.",
             "source/output_contract.json documents the rule_results public projection expected by external callers.",
         ],
     }
@@ -925,7 +1112,12 @@ def _authoring_meta(source_path: Path) -> dict[str, Any]:
 
 def _source_compile_hash(files: dict[str, bytes]) -> str:
     digest = hashlib.sha256()
-    for path in ("source/rules_0519.json", "source/reasoning_schema.json", "source/output_contract.json"):
+    for path in (
+        "source/rules_0519.json",
+        "source/reasoning_schema.json",
+        "source/output_contract.json",
+        "source/check_field_mapping_audit.json",
+    ):
         digest.update(path.encode("utf-8"))
         digest.update(b"\0")
         digest.update(files[path])
@@ -989,11 +1181,79 @@ def _skill_manifest(
     }
 
 
+def _validate_rule_table_v2(rules: list[dict[str, Any]]) -> None:
+    codes = [str(rule.get("rule_code") or "") for rule in rules]
+    if codes != EXPECTED_RULE_CODES_0519:
+        raise RuntimeError("0519 rule CODE set/order changed; rebuild requires an explicit migration decision")
+    default_rules = [rule for rule in rules if rule.get("default_pass")]
+    if len(default_rules) != EXPECTED_DEFAULT_PASS_COUNT:
+        raise RuntimeError(
+            f"expected {EXPECTED_DEFAULT_PASS_COUNT} 默认符合 rules, got {len(default_rules)}"
+        )
+    check_rule_rules = [rule for rule in rules if str(rule.get("check_rule") or "").strip()]
+    if len(check_rule_rules) != EXPECTED_CHECK_RULE_COUNT:
+        raise RuntimeError(
+            f"expected {EXPECTED_CHECK_RULE_COUNT} rules with 检查规则, got {len(check_rule_rules)}"
+        )
+    non_default_without_rule = [
+        str(rule.get("rule_code"))
+        for rule in rules
+        if not rule.get("default_pass") and not str(rule.get("check_rule") or "").strip()
+    ]
+    if non_default_without_rule:
+        raise RuntimeError(
+            "non-default rules missing 检查规则: " + ", ".join(non_default_without_rule)
+        )
+    missing_check_field = [
+        str(rule.get("rule_code"))
+        for rule in rules
+        if not str(rule.get("check_field") or "").strip()
+    ]
+    if missing_check_field:
+        raise RuntimeError("rules missing 检查字段: " + ", ".join(missing_check_field))
+
+
+def _check_field_mapping_audit(rules: list[dict[str, Any]]) -> dict[str, Any]:
+    entries = []
+    for rule in rules:
+        scope = rule.get("inspection_scope") if isinstance(rule.get("inspection_scope"), dict) else {}
+        entries.append({
+            "rule_code": rule.get("rule_code"),
+            "rule_name": rule.get("rule_name"),
+            "qc_lane": rule.get("qc_lane"),
+            "check_field": rule.get("check_field"),
+            "normalized_check_field": scope.get("normalized_check_field"),
+            "default_pass": bool(rule.get("default_pass")),
+            "check_rule_present": bool(str(rule.get("check_rule") or "").strip()),
+            "scope_kind": scope.get("scope_kind"),
+            "section_roles": scope.get("section_roles") or [],
+            "mapping_status": scope.get("mapping_status"),
+        })
+    return {
+        "schema_version": "chart-qc-0519-check-field-mapping-audit/v1",
+        "source": {
+            "workbook": SOURCE_WORKBOOK_NAME,
+            "sheet": SHEET_NAME,
+            "mapping_source": "xlsx_check_field_v1",
+        },
+        "summary": {
+            "rule_count": len(entries),
+            "default_pass_count": sum(1 for item in entries if item["default_pass"]),
+            "check_rule_count": sum(1 for item in entries if item["check_rule_present"]),
+            "fallback_group_selector_count": sum(
+                1 for item in entries if item["mapping_status"] == "fallback_group_selector"
+            ),
+        },
+        "entries": entries,
+    }
+
+
 def _build_files(source_path: Path) -> dict[str, bytes]:
     rows = _read_xlsx_rows(source_path)
     rules = _normalize_rows(rows)
     if len(rules) != 68:
         raise RuntimeError(f"expected 68 effective rules, got {len(rules)}")
+    _validate_rule_table_v2(rules)
 
     formal_rules = _formal_rules(rules)
     compiled_formal_rules = {
@@ -1015,6 +1275,7 @@ def _build_files(source_path: Path) -> dict[str, bytes]:
             "外部调用方完整展示应使用 `rule_results`；`actionable_findings` 仍只表示问题项/待核查项。\n"
         ).encode("utf-8"),
         "source/rules_0519.json": _json_bytes(rules_payload),
+        "source/check_field_mapping_audit.json": _json_bytes(_check_field_mapping_audit(rules)),
         "source/output_contract.json": _json_bytes(output_contract),
         "source/formal_rules.json": _json_bytes(formal_rules),
         "compiled/formal_rules.json": _json_bytes(compiled_formal_rules),
@@ -1034,6 +1295,8 @@ def _build_files(source_path: Path) -> dict[str, bytes]:
         "source/known_limits.md": (
             "# Known Limits\n\n"
             "- 0519 规则来自 Excel 表，未包含正式扣分、严重程度、单项否决配置；本包先采用保守默认值。\n"
+            "- Excel `检查字段` 为 `默认符合` 的规则会以 `source=rule_table_default` 直出通过，并在结论中标注未实际核查。\n"
+            "- Excel `检查字段` 到病历文书 role 的映射见 `source/check_field_mapping_audit.json`；未知映射只能回退到规则组既有 selectors。\n"
             "- `2.*` 核心制度类规则多依赖 HIS/医嘱/时间轴等系统数据。PDF 证据不足时必须返回 `insufficient_info`。\n"
             "- `STD_EVALUATION_CODE` 在 Excel 中为数值字段，`1.10` 会显示为 `1.1`；规则编号必须以 `CODE` 为准。\n"
             "- 本包为可发布试点资产，正式评分前需要临床和质控管理方 signoff。\n"
@@ -1133,6 +1396,8 @@ def write_package(source_path: Path, package_root: Path = PACKAGE_ROOT) -> dict[
         "formal_rule_count": sum(1 for rule in rules_payload["rules"] if rule["qc_lane"] == "formal_qc"),
         "content_rule_count": sum(1 for rule in rules_payload["rules"] if rule["qc_lane"] == "content_qc"),
         "core_system_rule_count": sum(1 for rule in rules_payload["rules"] if rule["qc_lane"] == "core_system_qc"),
+        "default_pass_count": sum(1 for rule in rules_payload["rules"] if rule.get("default_pass")),
+        "check_rule_count": sum(1 for rule in rules_payload["rules"] if str(rule.get("check_rule") or "").strip()),
         "package_hash": manifest["package_hash"],
     }
 
