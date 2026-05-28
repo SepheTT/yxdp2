@@ -53,6 +53,8 @@ class ExternalArtifactJsonSchemaTests(unittest.TestCase):
             {"result_artifact_path": None},
             {"result_artifact_path": "/tmp/result.json"},
             {"result_artifact_path": "../result.json"},
+            {"result_artifact_path": "..\\result.json"},
+            {"result_artifact_path": "nested\\result.json"},
             {"result_artifact_path": "result.txt"},
             {"result_schema_version": None},
         ):

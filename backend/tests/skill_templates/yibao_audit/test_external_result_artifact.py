@@ -91,6 +91,7 @@ class TestExternalResultArtifact(SkillTestCase):
 
         self.assertEqual(assemble_comprehensive_report.main(), 0)
         artifact = json.loads((self.output / "yibao_appeal_result.json").read_text())
+        self.assertEqual(artifact["source_kind"], "text")
         item = artifact["appeal_items"][0]
         self.assertTrue(item["simulated"])
         self.assertNotIn("suggested_argument", item)

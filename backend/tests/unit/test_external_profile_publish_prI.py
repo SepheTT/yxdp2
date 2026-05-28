@@ -100,6 +100,20 @@ class ExternalProfileDriftReportTests(unittest.TestCase):
         self.assertEqual(report["items"][0]["profile_version_known"], True)
 
     @patch("app.services.external_interface_profile_drift_service.fetch_all")
+    def test_drift_report_treats_null_optional_fields_as_missing(self, mock_fetch_all):
+        from app.services.external_interface_profile_drift_service import build_external_interface_profile_drift_report
+
+        payload = dict(_profile_row()["interface_json"])
+        payload["result_artifact_path"] = None
+        payload["result_schema_version"] = None
+        mock_fetch_all.return_value = [_profile_row(interface_json=payload)]
+
+        report = build_external_interface_profile_drift_report(MagicMock())
+
+        self.assertEqual(report["counts"], {"in_sync": 1})
+        self.assertEqual(report["items"][0]["reasons"], [])
+
+    @patch("app.services.external_interface_profile_drift_service.fetch_all")
     def test_drift_report_detects_contract_and_profile_id_drift(self, mock_fetch_all):
         from app.services.external_interface_profile_drift_service import build_external_interface_profile_drift_report
 
