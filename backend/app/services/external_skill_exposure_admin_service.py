@@ -132,9 +132,12 @@ def create_admin_exposure(
         "interface": interface,
         "contract": readiness.get("contract"),
     }
+    contract = readiness.get("contract") if isinstance(readiness.get("contract"), dict) else {}
     output_schema = external_output_schema_for_result_shape(
-        (readiness.get("contract") or {}).get("result_shape"),
+        contract.get("result_shape"),
         adapter_kind=adapter_kind,
+        result_artifact_path=contract.get("result_artifact_path"),
+        result_schema_version=contract.get("result_schema_version"),
     )
     row = fetch_one(
         conn,

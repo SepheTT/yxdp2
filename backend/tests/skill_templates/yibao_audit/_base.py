@@ -13,7 +13,7 @@ SKILL_MODULES = ["appeal_utils", "patient_db", "rule_db", "resolve_context",
                  "match_rules", "evaluate_deterministic", "collect_evidence",
                  "validate_result", "assemble_self_audit_report",
                  "notice_points", "reconcile", "text_source", "simulate_appeal",
-                 "assemble_comprehensive_report"]
+                 "assemble_external_result", "assemble_comprehensive_report"]
 
 
 class SkillTestCase(unittest.TestCase):

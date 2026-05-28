@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 from __future__ import annotations
+from assemble_external_result import write_external_result
 from appeal_utils import OUTPUT_DIR, WORK_DIR, load_json
 
 REPORT = "医保自查报告.md"
@@ -40,7 +41,9 @@ def main() -> int:
     for f in findings:
         lines.append(f"- {esc(f.get('item_name'))}：{esc(f.get('suggested_argument'))}")
     lines.append("")
-    (OUTPUT_DIR / REPORT).write_text("\n".join(lines), encoding="utf-8")
+    report_text = "\n".join(lines)
+    (OUTPUT_DIR / REPORT).write_text(report_text, encoding="utf-8")
+    write_external_result(report_text)
     print(f"wrote {OUTPUT_DIR / REPORT}")
     return 0
 

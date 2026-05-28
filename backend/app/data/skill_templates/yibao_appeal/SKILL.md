@@ -44,7 +44,7 @@ execution_protocol: tool_runtime_v1
 4. `python3 /skill/scripts/collect_evidence.py`
 5. 模型读取 `/work/*.json` 形成 `/output/audit_result.json`
 6. `python3 /skill/scripts/validate_result.py`
-7. 校验通过后 `python3 /skill/scripts/assemble_self_audit_report.py`
+7. 校验通过后 `python3 /skill/scripts/assemble_self_audit_report.py`（同时写出 `/output/yibao_appeal_result.json` 供外部 API 使用）
 
 约束：仅结构化源支持确定性实判；临床类（过度检查/虚记/限适应症等）只预警、需人工复核；
 非 `insufficient_info`/`compliant` 结论必须 ≥1 条原文证据，excerpt 须来自其声明 evidence_id 的原文。
@@ -63,7 +63,7 @@ execution_protocol: tool_runtime_v1
 6. `python3 /skill/scripts/collect_evidence.py`
 7. 模型读取 `/work/*.json` 形成 `/output/audit_result.json`（findings 自查 + appeal_items 申诉 + reconciliation 仅引用 point_id/check_id + 叙述；若某申诉点只能判定 `insufficient_info`，可补充 `simulated_argument` 作为训练参考）
 8. `python3 /skill/scripts/validate_result.py`
-9. 校验通过后 `python3 /skill/scripts/assemble_comprehensive_report.py`
+9. 校验通过后 `python3 /skill/scripts/assemble_comprehensive_report.py`（同时写出 `/output/yibao_appeal_result.json` 供外部 API 使用）
 
 约束：对账确定性字段只来自 `/work/reconciliation.json`，模型不得改写；非 insufficient_info 申诉点必须 ≥1 患者原文证据，excerpt 绑定其 evidence_id。`same_incision_discount` 以收费明细中的 `quantity/amount` 对账结论为准，模型不得把“已折价”改写成“应纠正单独计费”。`simulated_argument` 只能在真实证据不足时作为“模拟申诉理由，仅供医生训练/参考”，必须是假设式核实方向，不得放入 evidence。
 
@@ -78,7 +78,7 @@ execution_protocol: tool_runtime_v1
 5. `python3 /skill/scripts/collect_evidence.py`（关键词在文本里取证）
 6. 模型形成 `/output/audit_result.json`（仅 appeal_items；无 findings/reconciliation；真实证据不足时可补充 `simulated_argument`）
 7. `python3 /skill/scripts/validate_result.py`
-8. `python3 /skill/scripts/assemble_comprehensive_report.py`（报告头标注"未做编码级核验"）
+8. `python3 /skill/scripts/assemble_comprehensive_report.py`（报告头标注"未做编码级核验"，同时写出 `/output/yibao_appeal_result.json` 供外部 API 使用）
 
 约束：文本源下无确定性自查与编码级对账；申诉证据来自病历文本关键词检索；原始 PDF 需上游先解析为文本。
 

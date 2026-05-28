@@ -65,6 +65,7 @@ excerpt 必须来自病历、违规通知或政策文件原文，不得改写成
 → 模型 → validate_result → assemble_self_audit_report。\
 综合审核（有 ENC-*.sqlite + 违规通知文字）扩展 notice_points → reconcile 两步。\
 文本源回落时无编码级对账，仅 appeal_items 输出；insufficient_info 可带 simulated_argument 训练样本。\
+校验通过后报告脚本同时写出 /output/yibao_appeal_result.json，供外部 API 读取 artifact_json 结构化结果。\
 """
 
 CLINICAL_INTENT = (
@@ -91,7 +92,7 @@ YIBAO_LAUNCH_CONTRACT: dict[str, Any] = {
     "needs_case_pdf": False,
 }
 
-YIBAO_EXTERNAL_INTERFACE_SOURCE = "manual:yibao_appeal.general_file_sqlite.v1"
+YIBAO_EXTERNAL_INTERFACE_SOURCE = "manual:yibao_appeal.artifact_json.v2"
 
 
 def _yibao_external_interface_payload() -> dict[str, Any]:
@@ -112,7 +113,9 @@ def _yibao_external_interface_payload() -> dict[str, Any]:
         },
         "domain_shape": "general_task",
         "runtime_file_purpose": "task_materials",
-        "result_shape": "general_result",
+        "result_shape": "artifact_json",
+        "result_artifact_path": "yibao_appeal_result.json",
+        "result_schema_version": "yibao_appeal_result/v1",
         "caller_supplied_fields": ["input.input_text", "files"],
         "admin_fixed_fields": ["skill_id", "skill_version_id"],
     }
@@ -306,6 +309,10 @@ def print_dry_run_plan(*, bundle_root: str) -> None:
     print("    adapter inferred by readiness: general_file_skill")
     print("    accepts: input_text + 1-2 files")
     print("    allowed file content types include: application/vnd.sqlite3, application/octet-stream, text/plain")
+    print(f"    source: {YIBAO_EXTERNAL_INTERFACE_SOURCE}")
+    print("    result_shape: artifact_json")
+    print("    result_artifact_path: yibao_appeal_result.json")
+    print("    result_schema_version: yibao_appeal_result/v1")
     print()
 
     print("STEP 5 — skills UPDATE")
@@ -675,6 +682,12 @@ def publish(*, dsn: str, bundle_root: str, output: Path) -> dict[str, Any]:
         allowed_types = set(file_policy.get("allowed_content_types") or [])
         if "application/vnd.sqlite3" not in allowed_types:
             blockers.append("external_interface_sqlite_content_type")
+        if interface_json.get("result_shape") != "artifact_json":
+            blockers.append("external_interface_result_shape")
+        if interface_json.get("result_artifact_path") != "yibao_appeal_result.json":
+            blockers.append("external_interface_result_artifact_path")
+        if interface_json.get("result_schema_version") != "yibao_appeal_result/v1":
+            blockers.append("external_interface_result_schema_version")
 
         report.update(
             {

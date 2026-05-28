@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from pathlib import PurePosixPath
 from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -65,6 +66,8 @@ class ExternalInterfaceV1(BaseModel):
     domain_shape: Literal["general_task", "case_review"]
     runtime_file_purpose: Optional[str] = None
     result_shape: str
+    result_artifact_path: Optional[str] = None
+    result_schema_version: Optional[str] = None
     caller_supplied_fields: list[str] = Field(default_factory=list)
     admin_fixed_fields: list[str] = Field(default_factory=list)
 
@@ -76,7 +79,7 @@ class ExternalInterfaceV1(BaseModel):
         normalized = str(value or "").strip().lower()
         return normalized or None
 
-    @field_validator("runtime_file_purpose", mode="before")
+    @field_validator("runtime_file_purpose", "result_artifact_path", "result_schema_version", mode="before")
     @classmethod
     def _normalize_optional_string(cls, value: Any) -> Optional[str]:
         if value is None:
@@ -107,6 +110,24 @@ class ExternalInterfaceV1(BaseModel):
             raise ValueError("result_shape is required")
         if not self.accepts_text and not self.accepts_files:
             raise ValueError("external interface must accept text, files, or both")
+        if self.result_artifact_path:
+            normalized_path = str(PurePosixPath(self.result_artifact_path))
+            path_parts = PurePosixPath(normalized_path).parts
+            if (
+                self.result_artifact_path.startswith("/")
+                or normalized_path in {"", "."}
+                or ".." in path_parts
+                or not normalized_path.endswith(".json")
+            ):
+                raise ValueError("result_artifact_path must be a relative .json path without '..'")
+            self.result_artifact_path = normalized_path
+        if self.result_shape == "artifact_json":
+            if self.domain_shape != "general_task":
+                raise ValueError("artifact_json result_shape is only supported for general_task interfaces")
+            if not self.result_artifact_path:
+                raise ValueError("result_artifact_path is required when result_shape is artifact_json")
+            if not self.result_schema_version:
+                raise ValueError("result_schema_version is required when result_shape is artifact_json")
         if not self.accepts_files:
             if self.files_required:
                 raise ValueError("files_required cannot be true when accepts_files is false")
@@ -122,4 +143,4 @@ class ExternalInterfaceV1(BaseModel):
         return self
 
     def public_contract(self) -> dict[str, Any]:
-        return self.model_dump(mode="json")
+        return self.model_dump(mode="json", exclude_none=True)

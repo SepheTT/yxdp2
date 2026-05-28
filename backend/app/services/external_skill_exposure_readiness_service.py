@@ -572,6 +572,13 @@ def _derive_interface(contract: ExternalInterfaceV1) -> dict[str, Any] | None:
         contract.domain_shape == "general_task"
         and contract.accepts_text
         and contract.accepts_files
+        and contract.result_shape == "artifact_json"
+    ):
+        return {"label": "File Task Artifact JSON API", "adapter_kind": "general_file_skill", "implemented": False}
+    if (
+        contract.domain_shape == "general_task"
+        and contract.accepts_text
+        and contract.accepts_files
         and contract.result_shape == "general_result"
     ):
         return {"label": "File Task API", "adapter_kind": "general_file_skill", "implemented": False}

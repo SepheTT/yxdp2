@@ -36,7 +36,8 @@ def load_external_run_for_worker(conn: Any, external_run_id: str) -> dict[str, A
                r.internal_run_ref_json, r.facade_user_id, r.created_at,
                r.started_at, r.completed_at, r.cancel_requested_at,
                r.worker_id, r.worker_claimed_at, r.worker_heartbeat_at,
-               e.adapter_kind, e.skill_id, e.skill_version_id, e.runtime_options_json
+               e.adapter_kind, e.skill_id, e.skill_version_id, e.runtime_options_json,
+               e.output_schema_json
         FROM external_skill_runs r
         JOIN external_skill_exposures e ON e.exposure_id = r.exposure_id
         WHERE r.external_run_id = %s

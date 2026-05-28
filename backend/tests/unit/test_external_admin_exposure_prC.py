@@ -31,6 +31,18 @@ def _ready_file_task() -> dict:
     }
 
 
+def _ready_artifact_file_task() -> dict:
+    readiness = _ready_file_task()
+    readiness["interface"] = {"label": "File Task Artifact JSON API", "adapter_kind": "general_file_skill", "implemented": True}
+    readiness["contract"] = {
+        **readiness["contract"],
+        "result_shape": "artifact_json",
+        "result_artifact_path": "yibao_appeal_result.json",
+        "result_schema_version": "yibao_appeal_result/v1",
+    }
+    return readiness
+
+
 def _setup_required_case_review() -> dict:
     return {
         "status": "setup_required",
@@ -158,6 +170,60 @@ class AdminExposureApiServiceTests(unittest.TestCase):
             skill_version_id="version-1",
             tenant_id="tenant-1",
         )
+
+    @patch(
+        "app.services.external_skill_exposure_admin_service.generate_external_api_key",
+        return_value=("esk_plain", "esk_prefix", "hash"),
+    )
+    @patch("app.services.external_skill_exposure_admin_service.resolve_external_exposure_readiness")
+    @patch("app.services.external_skill_exposure_admin_service.fetch_one")
+    def test_create_artifact_json_exposure_persists_output_contract(
+        self,
+        mock_fetch_one,
+        mock_readiness,
+        _mock_key,
+    ):
+        from app.services.external_skill_exposure_admin_service import create_admin_exposure
+
+        mock_readiness.return_value = _ready_artifact_file_task()
+        mock_fetch_one.side_effect = [
+            {"tenant_id": "tenant-1", "status": "active"},
+            None,
+            _exposure_row(
+                adapter_kind="general_file_skill",
+                output_schema_json=json.dumps(
+                    {
+                        "schema_version": "external-output/v1",
+                        "result_shape": "artifact_json",
+                        "result_artifact_path": "yibao_appeal_result.json",
+                        "result_schema_version": "yibao_appeal_result/v1",
+                    }
+                ),
+            ),
+            None,
+            {"api_key_id": "key-1"},
+        ]
+
+        result = create_admin_exposure(
+            MagicMock(),
+            {
+                "tenant_id": "tenant-1",
+                "skill_id": "skill-1",
+                "skill_version_id": "version-1",
+                "external_skill_id": "insurance_appeal.v2",
+                "display_name": "医保申诉",
+            },
+            actor_user_id="admin-1",
+        )
+
+        self.assertEqual(result["exposure"]["output_schema"]["result_shape"], "artifact_json")
+        self.assertEqual(result["exposure"]["output_schema"]["result_artifact_path"], "yibao_appeal_result.json")
+        self.assertEqual(result["exposure"]["output_schema"]["result_schema_version"], "yibao_appeal_result/v1")
+        insert_params = mock_fetch_one.call_args_list[2].args[2]
+        inserted_output_schema = json.loads(insert_params[8])
+        self.assertEqual(inserted_output_schema["result_shape"], "artifact_json")
+        self.assertEqual(inserted_output_schema["result_artifact_path"], "yibao_appeal_result.json")
+        self.assertEqual(inserted_output_schema["result_schema_version"], "yibao_appeal_result/v1")
 
     @patch("app.services.external_skill_exposure_admin_service.generate_external_api_key")
     @patch("app.services.external_skill_exposure_admin_service.resolve_external_exposure_readiness")

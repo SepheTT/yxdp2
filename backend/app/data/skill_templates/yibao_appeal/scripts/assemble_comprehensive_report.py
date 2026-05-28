@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 from __future__ import annotations
+from assemble_external_result import write_external_result
 import simulate_appeal
 from appeal_utils import OUTPUT_DIR, WORK_DIR, load_json
 
@@ -130,7 +131,9 @@ def main() -> int:
             lines.append(f"| {esc(auth.get('point_id'))} | {esc(auth.get('check_type'))} | {esc(claimed)} | {esc(actual)} | {proof} | {esc(reasoning)} |")
 
     lines += ["", "## 五、人工复核提示", "", "政策口径、编码归属、地方医保与最终申诉策略请人工复核。", ""]
-    (OUTPUT_DIR / REPORT).write_text("\n".join(lines), encoding="utf-8")
+    report_text = "\n".join(lines)
+    (OUTPUT_DIR / REPORT).write_text(report_text, encoding="utf-8")
+    write_external_result(report_text)
     print(f"wrote {OUTPUT_DIR / REPORT}")
     return 0
 

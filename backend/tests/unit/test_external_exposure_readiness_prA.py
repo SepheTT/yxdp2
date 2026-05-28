@@ -42,6 +42,22 @@ def _text_general_contract():
     }
 
 
+def _artifact_general_file_contract():
+    return {
+        "schema_version": "external-interface/v1",
+        "accepts_text": True,
+        "accepts_files": True,
+        "files_required": True,
+        "file_count": {"min": 1, "max": 2},
+        "file_policy": {"allowed_content_types": ["application/vnd.sqlite3", "text/plain"], "max_file_size_bytes": 100},
+        "domain_shape": "general_task",
+        "runtime_file_purpose": "task_materials",
+        "result_shape": "artifact_json",
+        "result_artifact_path": "yibao_appeal_result.json",
+        "result_schema_version": "yibao_appeal_result/v1",
+    }
+
+
 def _case_review_contract():
     return {
         "schema_version": "external-interface/v1",
@@ -204,6 +220,24 @@ class ExternalExposureReadinessResolverTests(unittest.TestCase):
         self.assertEqual(result["blockers"], [])
         self.assertEqual(result["suggested_file_policy"]["max_files"], 5)
         self.assertEqual(result["suggested_file_policy"]["allowed_content_types"], ["application/pdf"])
+
+    @patch("app.services.external_skill_exposure_readiness_service.fetch_one")
+    def test_artifact_json_general_file_contract_maps_to_ready_file_task_api(self, mock_fetch_one):
+        from app.services.external_skill_exposure_readiness_service import resolve_external_exposure_readiness
+
+        mock_fetch_one.return_value = _skill_row(_artifact_general_file_contract())
+
+        result = resolve_external_exposure_readiness(
+            MagicMock(),
+            skill_id="skill-1",
+            skill_version_id="version-1",
+        )
+
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual(result["interface"]["label"], "File Task Artifact JSON API")
+        self.assertEqual(result["interface"]["adapter_kind"], "general_file_skill")
+        self.assertEqual(result["contract"]["result_shape"], "artifact_json")
+        self.assertNotIn("EXECUTION_PROFILE_MISMATCH", [blocker["code"] for blocker in result["blockers"]])
 
     @patch("app.services.external_skill_exposure_readiness_service.fetch_one")
     def test_missing_external_interface_is_unsupported_without_capability_inference(self, mock_fetch_one):

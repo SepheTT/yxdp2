@@ -10,6 +10,7 @@ from typing import Any, Protocol
 
 from app.core.database import dumps_json, execute, fetch_one, utc_now_iso
 from app.external.projection import (
+    ARTIFACT_JSON_RESULT_SHAPE,
     CASE_REVIEW_REPORT_SCHEMA_VERSION,
     INTERNAL_RESULT_PROJECTION_DENYLIST,
     is_case_review_actionable_finding,
@@ -22,6 +23,8 @@ from app.external.record_findings_projection import (
 from app.services.general_task_service import EXTERNAL_GENERAL_SKILL_OPTION_DENYLIST, create_general_task
 
 logger = logging.getLogger(__name__)
+
+ARTIFACT_JSON_MAX_BYTES = 5 * 1024 * 1024
 
 
 def _loads_json(value: Any, default: Any) -> Any:
@@ -113,6 +116,92 @@ def _public_general_result(general: dict[str, Any]) -> dict[str, Any]:
     return {"output": general.get("output") or ""}
 
 
+def _artifact_json_contract(run_row: dict[str, Any]) -> dict[str, str] | None:
+    output_schema = _loads_json(run_row.get("output_schema_json"), {})
+    if not isinstance(output_schema, dict):
+        return None
+    if str(output_schema.get("result_shape") or "").strip() != ARTIFACT_JSON_RESULT_SHAPE:
+        return None
+    artifact_path = str(output_schema.get("result_artifact_path") or "").strip()
+    schema_version = str(output_schema.get("result_schema_version") or "").strip()
+    return {
+        "result_artifact_path": artifact_path,
+        "result_schema_version": schema_version,
+    }
+
+
+def _artifact_error(code: str, message: str) -> dict[str, str]:
+    return {"code": code, "message": message}
+
+
+def _find_output_artifact(general: dict[str, Any], artifact_path: str) -> dict[str, Any] | None:
+    artifacts = _loads_json(general.get("output_artifacts_json"), [])
+    if not isinstance(artifacts, list):
+        return None
+    for artifact in artifacts:
+        if isinstance(artifact, dict) and str(artifact.get("path") or "").strip() == artifact_path:
+            return artifact
+    return None
+
+
+def _artifact_file_path(run_id: str, artifact: dict[str, Any]) -> Path | None:
+    stored_path = str(artifact.get("stored_path") or "").strip()
+    if stored_path:
+        path = Path(stored_path)
+        if path.is_file():
+            return path
+    relative_path = str(artifact.get("path") or "").strip()
+    if not relative_path:
+        return None
+    try:
+        from app.services.general_agent_runtime_service import _get_artifacts_dir
+
+        fallback = _get_artifacts_dir() / run_id / relative_path
+    except Exception:
+        logger.warning("Failed to reconstruct general artifact path", exc_info=True)
+        return None
+    return fallback if fallback.is_file() else None
+
+
+def _public_artifact_json_result(general: dict[str, Any], run_row: dict[str, Any], run_id: str) -> tuple[dict[str, Any] | None, dict[str, str] | None]:
+    contract = _artifact_json_contract(run_row)
+    if not contract:
+        return None, _artifact_error("RESULT_ARTIFACT_SCHEMA_MISMATCH", "artifact_json output schema is incomplete")
+    artifact_path = contract.get("result_artifact_path") or ""
+    expected_schema_version = contract.get("result_schema_version") or ""
+    if not artifact_path or not expected_schema_version:
+        return None, _artifact_error("RESULT_ARTIFACT_SCHEMA_MISMATCH", "artifact_json output schema is incomplete")
+    artifact = _find_output_artifact(general, artifact_path)
+    if not artifact:
+        return None, _artifact_error("RESULT_ARTIFACT_MISSING", f"result artifact not found: {artifact_path}")
+    path = _artifact_file_path(run_id, artifact)
+    if not path:
+        return None, _artifact_error("RESULT_ARTIFACT_MISSING", f"result artifact file is not readable: {artifact_path}")
+    try:
+        size_bytes = path.stat().st_size
+    except OSError:
+        return None, _artifact_error("RESULT_ARTIFACT_MISSING", f"result artifact file is not readable: {artifact_path}")
+    if size_bytes > ARTIFACT_JSON_MAX_BYTES:
+        return None, _artifact_error("RESULT_ARTIFACT_TOO_LARGE", "result artifact JSON exceeds 5MB")
+    try:
+        raw_text = path.read_text(encoding="utf-8")
+        parsed = json.loads(raw_text)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None, _artifact_error("RESULT_ARTIFACT_INVALID_JSON", "result artifact is not valid UTF-8 JSON")
+    if not isinstance(parsed, dict):
+        return None, _artifact_error("RESULT_ARTIFACT_NOT_OBJECT", "result artifact JSON must be an object")
+    projected = _strip_internal_result_keys(parsed)
+    if not isinstance(projected, dict) or not projected:
+        return None, _artifact_error("RESULT_ARTIFACT_EMPTY", "result artifact JSON object is empty")
+    actual_schema_version = str(projected.get("schema_version") or "").strip()
+    if actual_schema_version != expected_schema_version:
+        return None, _artifact_error(
+            "RESULT_ARTIFACT_SCHEMA_MISMATCH",
+            "result artifact schema_version does not match exposure contract",
+        )
+    return projected, None
+
+
 def _strip_internal_result_keys(value: Any) -> Any:
     if isinstance(value, dict):
         projected: dict[str, Any] = {}
@@ -162,7 +251,7 @@ class GeneralJsonSkillAdapter:
             conn,
             """
             SELECT run_id, status, output, output_object_json, output_file_id,
-                   output_file_name, error_text, ended_at
+                   output_file_name, output_artifacts_json, error_text, ended_at
             FROM general_runs
             WHERE run_id = %s
             """,
@@ -178,7 +267,16 @@ class GeneralJsonSkillAdapter:
         if status in {"queued", "running"}:
             return AdapterSyncResult(status="running")
         if status == "success":
-            result = _public_general_result(general)
+            if _artifact_json_contract(run_row):
+                result, error = _public_artifact_json_result(general, run_row, str(ref["run_id"]))
+                if error:
+                    return AdapterSyncResult(
+                        status="failed",
+                        error_json=error,
+                        completed_at=general.get("ended_at") or utc_now_iso(),
+                    )
+            else:
+                result = _public_general_result(general)
             return AdapterSyncResult(status="succeeded", result_json=result, completed_at=general.get("ended_at"))
         if status == "cancelled":
             return AdapterSyncResult(status="cancelled", completed_at=general.get("ended_at") or utc_now_iso())

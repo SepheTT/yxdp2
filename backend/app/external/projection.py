@@ -15,6 +15,8 @@ INTERNAL_RESULT_PROJECTION_DENYLIST = frozenset(
 
 CASE_REVIEW_REPORT_SCHEMA_VERSION = "case_review_report/v1"
 RECORD_FINDINGS_SCHEMA_VERSION = "record_findings_v1"
+ARTIFACT_JSON_RESULT_SHAPE = "artifact_json"
+ARTIFACT_JSON_OUTPUT_SCHEMA_VERSION = "external-output/v1"
 CASE_REVIEW_ACTIONABLE_FINDING_TYPES = frozenset(
     {
         "issue",
@@ -36,8 +38,32 @@ def is_case_review_actionable_finding(finding: dict) -> bool:
     return finding_type in CASE_REVIEW_ACTIONABLE_FINDING_TYPES or bool(finding.get("blocked"))
 
 
-def external_output_schema_for_result_shape(result_shape: object, *, adapter_kind: str = "") -> dict:
+def external_output_schema_for_result_shape(
+    result_shape: object,
+    *,
+    adapter_kind: str = "",
+    result_artifact_path: object = None,
+    result_schema_version: object = None,
+) -> dict:
     shape = str(result_shape or "").strip()
+    if shape == ARTIFACT_JSON_RESULT_SHAPE:
+        schema = {
+            "schema_version": ARTIFACT_JSON_OUTPUT_SCHEMA_VERSION,
+            "result_shape": ARTIFACT_JSON_RESULT_SHAPE,
+            "default_projection": ARTIFACT_JSON_RESULT_SHAPE,
+            "includes_markdown": True,
+            "fields": {
+                "schema_version": "string",
+                "warnings": "array<object>",
+            },
+        }
+        artifact_path = str(result_artifact_path or "").strip()
+        schema_version = str(result_schema_version or "").strip()
+        if artifact_path:
+            schema["result_artifact_path"] = artifact_path
+        if schema_version:
+            schema["result_schema_version"] = schema_version
+        return schema
     if adapter_kind == "clinical_table_batch" or shape == "table_batch_report":
         return {
             "schema_version": "external-output/v1",
@@ -113,9 +139,14 @@ def normalize_external_output_schema(raw: object, *, adapter_kind: str = "") -> 
         result_shape = raw.get("result_shape")
         if (
             adapter_kind in {"case_review_pdf", "clinical_table_batch", "clinical_prescription_review"}
-            or result_shape in {"case_review_report", "table_batch_report", "record_findings"}
+            or result_shape in {"case_review_report", "table_batch_report", "record_findings", ARTIFACT_JSON_RESULT_SHAPE}
         ):
-            normalized = external_output_schema_for_result_shape(result_shape, adapter_kind=adapter_kind)
+            normalized = external_output_schema_for_result_shape(
+                result_shape,
+                adapter_kind=adapter_kind,
+                result_artifact_path=raw.get("result_artifact_path"),
+                result_schema_version=raw.get("result_schema_version"),
+            )
             # Preserve unknown metadata while letting the current contract fix the public shape.
             return {**raw, **normalized}
         return raw
