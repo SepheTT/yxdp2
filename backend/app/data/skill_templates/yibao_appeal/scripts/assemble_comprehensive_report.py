@@ -133,7 +133,10 @@ def main() -> int:
     lines += ["", "## 五、人工复核提示", "", "政策口径、编码归属、地方医保与最终申诉策略请人工复核。", ""]
     report_text = "\n".join(lines)
     (OUTPUT_DIR / REPORT).write_text(report_text, encoding="utf-8")
-    write_external_result(report_text)
+    try:
+        write_external_result(report_text)
+    except Exception as exc:
+        print(f"warning: failed to write external result artifact: {exc}")
     print(f"wrote {OUTPUT_DIR / REPORT}")
     return 0
 

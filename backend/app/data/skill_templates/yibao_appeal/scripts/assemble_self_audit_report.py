@@ -43,7 +43,10 @@ def main() -> int:
     lines.append("")
     report_text = "\n".join(lines)
     (OUTPUT_DIR / REPORT).write_text(report_text, encoding="utf-8")
-    write_external_result(report_text)
+    try:
+        write_external_result(report_text)
+    except Exception as exc:
+        print(f"warning: failed to write external result artifact: {exc}")
     print(f"wrote {OUTPUT_DIR / REPORT}")
     return 0
 

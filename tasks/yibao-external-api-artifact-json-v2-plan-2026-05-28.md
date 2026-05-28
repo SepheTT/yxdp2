@@ -161,10 +161,12 @@ result_schema_version: Optional[str] = None
   "schema_version": "yibao_appeal_result/v1",
   "mode": "self_audit|comprehensive|appeal_text",
   "case_summary": {
+    "encounter_id": "string|null",
+    "encounter_type": "string|null",
     "patient_name": "string|null",
-    "admission_date": "YYYY-MM-DD|null",
-    "discharge_date": "YYYY-MM-DD|null",
-    "enc_db_status": "ok|missing|unreadable|schema_unexpected|not_used"
+    "gender": "string|null",
+    "age": "number|null",
+    "region": "string|null"
   },
   "notice_points": [
     {
@@ -380,7 +382,7 @@ adapter_kind = "general_file_skill"
 测试：
 
 - comprehensive 模式生成 `yibao_appeal_result.json`
-- appeal_text 模式生成 `yibao_appeal_result.json`，且 `enc_db_status=not_used`
+- appeal_text 模式生成 `yibao_appeal_result.json`，且 `source_kind=text`
 - self_audit 模式生成 `yibao_appeal_result.json`，无 notice 时 `notice_points=[]`
 - `appeal_items[].evidence_ids` 都能在 `evidence[]` 中找到，除非 `conclusion=insufficient_info`
 - simulated argument 必须 `simulated=true`，不得混入 `evidence`

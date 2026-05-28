@@ -1,5 +1,6 @@
 import sys, json
 from pathlib import Path
+from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _base import SkillTestCase
 import fixtures
@@ -35,6 +36,15 @@ class TestComprehensiveReport(SkillTestCase):
         import assemble_comprehensive_report
         self.assertEqual(assemble_comprehensive_report.main(), 1)
         self.assertFalse((self.output / "医保综合审核报告.md").exists())
+
+    def test_report_survives_external_artifact_failure(self):
+        self._setup()
+        import assemble_comprehensive_report
+        with patch.object(assemble_comprehensive_report, "write_external_result", side_effect=RuntimeError("artifact boom")):
+            self.assertEqual(assemble_comprehensive_report.main(), 0)
+        report = self.output / "医保综合审核报告.md"
+        self.assertTrue(report.exists())
+        self.assertIn("医保综合审核报告", report.read_text())
 
     def test_insufficient_info_without_evidence_adds_simulated_training_argument(self):
         (self.work / "validation.json").write_text(json.dumps({"valid": True, "errors": []}))

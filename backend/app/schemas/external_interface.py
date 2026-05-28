@@ -115,6 +115,7 @@ class ExternalInterfaceV1(BaseModel):
             path_parts = PurePosixPath(normalized_path).parts
             if (
                 self.result_artifact_path.startswith("/")
+                or "\\" in self.result_artifact_path
                 or normalized_path in {"", "."}
                 or ".." in path_parts
                 or not normalized_path.endswith(".json")

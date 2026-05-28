@@ -549,7 +549,15 @@ def _profile_contract_drifted(row: dict[str, Any], contract: ExternalInterfaceV1
 
 
 def _canonical_contract(value: dict[str, Any]) -> str:
-    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return json.dumps(_strip_none(value), ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def _strip_none(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {key: _strip_none(item) for key, item in value.items() if item is not None}
+    if isinstance(value, list):
+        return [_strip_none(item) for item in value]
+    return value
 
 
 def _profile_id_from_source(source: Any) -> str | None:

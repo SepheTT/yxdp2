@@ -1,5 +1,6 @@
 import sys, json
 from pathlib import Path
+from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _base import SkillTestCase
 
@@ -29,3 +30,12 @@ class TestAssemble(SkillTestCase):
         import assemble_self_audit_report
         self.assertEqual(assemble_self_audit_report.main(), 1)
         self.assertFalse((self.output / "医保自查报告.md").exists())
+
+    def test_report_survives_external_artifact_failure(self):
+        self._setup_result()
+        import assemble_self_audit_report
+        with patch.object(assemble_self_audit_report, "write_external_result", side_effect=RuntimeError("artifact boom")):
+            self.assertEqual(assemble_self_audit_report.main(), 0)
+        report = self.output / "医保自查报告.md"
+        self.assertTrue(report.exists())
+        self.assertIn("超限检查项目", report.read_text())
