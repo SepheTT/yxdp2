@@ -376,7 +376,12 @@ assemble_package() {
 
   # scripts/
   mkdir -p "$pkg_dir/scripts"
-  for script in deploy.sh backup.sh restore.sh healthcheck.sh post-deploy-check.sh smoke-test.sh validate-bundles.sh sync-bundles.sh prepare-reranker-offline-assets.sh install-reranker-offline-assets.sh; do
+  for script in deploy.sh deploy-main-fast.sh backup.sh restore.sh healthcheck.sh post-deploy-check.sh smoke-test.sh validate-bundles.sh sync-bundles.sh prepare-reranker-offline-assets.sh install-reranker-offline-assets.sh; do
+    if [[ -f "$ROOT_DIR/scripts/$script" ]]; then
+      cp "$ROOT_DIR/scripts/$script" "$pkg_dir/scripts/"
+    fi
+  done
+  for script in import_seed.py reindex_kb.py; do
     if [[ -f "$ROOT_DIR/scripts/$script" ]]; then
       cp "$ROOT_DIR/scripts/$script" "$pkg_dir/scripts/"
     fi
