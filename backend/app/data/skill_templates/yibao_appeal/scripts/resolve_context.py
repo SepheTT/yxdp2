@@ -4,14 +4,51 @@ import sqlite3
 import patient_db
 import text_source
 from appeal_utils import (DEFAULT_REGION, WORK_DIR, NOTICE_NAME_RE, display_path, ensure_dirs,
-                          find_enc_sqlite, list_input_files, open_ro, write_json)
+                          find_enc_sqlite, list_input_files, open_ro, read_text, write_json)
+
+
+NOTICE_CONTENT_TOKENS = (
+    "违规",
+    "违规描述",
+    "违规类型",
+    "扣款",
+    "拒付",
+    "不予支付",
+    "限定支付",
+    "支付范围",
+    "超出",
+    "折价",
+    "同切口",
+    "同台",
+)
+
+
+def _looks_like_notice_text(text: str) -> bool:
+    return any(token in str(text or "") for token in NOTICE_CONTENT_TOKENS)
+
+
+def _is_work_path(path) -> bool:
+    try:
+        path.resolve(strict=False).relative_to(WORK_DIR.resolve(strict=False))
+        return True
+    except ValueError:
+        return False
 
 
 def _notice_present() -> bool:
-    if (WORK_DIR / "notice_from_user.txt").exists():
+    user_notice = WORK_DIR / "notice_from_user.txt"
+    if user_notice.exists() and _looks_like_notice_text(read_text(user_notice, max_chars=40000)):
         return True
     for p in list_input_files():
+        if p == user_notice:
+            continue
+        if _is_work_path(p):
+            if p.suffix.lower() in {".txt", ".md"} and _looks_like_notice_text(read_text(p, max_chars=40000)):
+                return True
+            continue
         if p.suffix.lower() in {".txt", ".md"} and NOTICE_NAME_RE.search(p.name):
+            return True
+        if p.suffix.lower() in {".txt", ".md"} and _looks_like_notice_text(read_text(p, max_chars=40000)):
             return True
     return False
 

@@ -7,16 +7,58 @@ from appeal_utils import (NOTICE_NAME_RE, RULE_DB_PATH, WORK_DIR, list_input_fil
                           open_ro, read_text, runtime_path_to_local, split_sentences, write_json)
 
 
+NOTICE_CONTENT_TOKENS = (
+    "违规",
+    "违规描述",
+    "违规类型",
+    "扣款",
+    "拒付",
+    "不予支付",
+    "限定支付",
+    "支付范围",
+    "超出",
+    "折价",
+    "同切口",
+    "同台",
+)
+
+
+def _notice_score(path, text: str) -> int:
+    score = 0
+    try:
+        is_work_path = path.resolve(strict=False).is_relative_to(WORK_DIR.resolve(strict=False))
+    except AttributeError:
+        try:
+            path.resolve(strict=False).relative_to(WORK_DIR.resolve(strict=False))
+            is_work_path = True
+        except ValueError:
+            is_work_path = False
+    if not is_work_path and NOTICE_NAME_RE.search(path.name):
+        score += 30
+    score += sum(10 for token in NOTICE_CONTENT_TOKENS if token in str(text or ""))
+    return score
+
+
 def find_notice_text() -> str | None:
-    """通知正文：优先 /work/notice_from_user.txt（运行时由 input_text 逐字写入）；
-    否则取 /input 下首个名字命中 NOTICE_NAME_RE 的 .txt/.md（用户上传的通知文件）。"""
+    """通知正文：选择最像违规通知的文本，避免把泛化任务指令误当通知。"""
+    candidates: list[tuple[int, str]] = []
     p = WORK_DIR / "notice_from_user.txt"
     if p.exists():
-        return read_text(p)
+        text = read_text(p)
+        score = _notice_score(p, text)
+        if score > 0:
+            candidates.append((score + 5, text))
     for f in list_input_files():
-        if f.suffix.lower() in {".txt", ".md"} and NOTICE_NAME_RE.search(f.name):
-            return read_text(f)
-    return None
+        if f.suffix.lower() not in {".txt", ".md"}:
+            continue
+        text = read_text(f)
+        score = _notice_score(f, text)
+        if score > 0:
+            candidates.append((score, text))
+    if not candidates:
+        return None
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    return candidates[0][1]
 
 
 _VT_KEYWORDS = [

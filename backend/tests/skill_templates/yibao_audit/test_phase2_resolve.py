@@ -19,6 +19,14 @@ class TestPhase2Resolve(SkillTestCase):
         ctx = json.loads((self.work / "audit_context.json").read_text())
         self.assertEqual(ctx["mode"], "self_audit")
 
+    def test_generic_input_text_is_not_notice(self):
+        (self.work / "notice_from_user.txt").write_text("请基于上传材料生成医保申诉要点。", encoding="utf-8")
+        import resolve_context
+        self.assertEqual(resolve_context.main(), 0)
+        ctx = json.loads((self.work / "audit_context.json").read_text())
+        self.assertFalse(ctx["notice_present"])
+        self.assertEqual(ctx["mode"], "self_audit")
+
     def test_invalid_sqlite_error_code(self):
         (self.input / "ENC-IP-BROKEN.sqlite").write_text("not a sqlite file")
         # 删除有效 fixture，使 BROKEN 成为唯一/首选 ENC

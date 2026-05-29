@@ -52,6 +52,14 @@ class TestNoticePoints(SkillTestCase):
         import resolve_context; resolve_context.main()  # 重新探测 notice_present
         self.assertEqual(len(self._points()), 3)
 
+    def test_uploaded_notice_wins_over_generic_input_text(self):
+        (self.work / "notice_from_user.txt").write_text("请基于上传材料生成医保申诉要点。", encoding="utf-8")
+        (self.input / "notice.txt").write_text(fixtures.NOTICE_TEXT, encoding="utf-8")
+        import resolve_context; resolve_context.main()
+        ctx = json.loads((self.work / "audit_context.json").read_text())
+        self.assertTrue(ctx["notice_present"])
+        self.assertEqual(len(self._points()), 3)
+
     def test_same_incision_discount_kept_as_combo_point(self):
         fixtures.add_same_incision_discount_case(self.enc_path)
         fixtures.write_notice(self.work, fixtures.SAME_INCISION_NOTICE)
