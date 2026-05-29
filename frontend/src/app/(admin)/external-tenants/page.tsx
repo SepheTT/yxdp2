@@ -139,8 +139,8 @@ export default function ExternalTenantsPage(): JSX.Element {
     [detail?.tenant, selectedTenantId, tenants],
   );
 
-  function setSelectedTenant(tenantId: string) {
-    setRevealedKey(null);
+  function setSelectedTenant(tenantId: string, options?: { preserveRevealedKey?: boolean }) {
+    if (!options?.preserveRevealedKey) setRevealedKey(null);
     setSelectedTenantId(tenantId);
     const params = new URLSearchParams(searchParams.toString());
     if (tenantId) params.set("tenant_id", tenantId);
@@ -215,7 +215,7 @@ export default function ExternalTenantsPage(): JSX.Element {
       });
       setRevealedKey(response.api_key?.plaintext_key || null);
       setCreateOpen(false);
-      setSelectedTenant(response.tenant.tenant_id);
+      setSelectedTenant(response.tenant.tenant_id, { preserveRevealedKey: true });
       await loadTenants();
       await loadDetail(response.tenant.tenant_id);
       toast.success("租户已创建");
