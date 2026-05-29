@@ -259,6 +259,21 @@ class PpiIndicationAndSupScenariosTests(unittest.TestCase):
         self.assertIsNone(_ppi_indication_finding(findings))
         self.assertIn("GERD", _patient_tags(patients[0]))
 
+    def test_chronic_gastritis_with_heartburn_still_requires_indication_review(self) -> None:
+        """慢性胃炎 + 烧心: 烧心只能作为症状线索，不能单独放行 PPI 适应证。"""
+        findings, _, patients = _run_engine([
+            ["p-gastritis-heartburn", "症状线索", "30岁", "注射用泮托拉唑钠", "40mg", "qd", "静脉滴注", "慢性胃炎伴烧心"],
+        ])
+        finding = _ppi_indication_finding(findings)
+        self.assertIsNotNone(finding)
+        patient = patients[0]
+        self.assertIn("symptomatic_gerd", _patient_tags(patient))
+        actual = finding["payload"]["expected_vs_actual"]["actual"]
+        self.assertEqual(actual["supporting_indication_tags"], [])
+        self.assertEqual(actual["symptom_only_indication_tags"], ["symptomatic_gerd"])
+        self.assertIn("症状线索", finding["payload"]["expected_vs_actual"]["reason"])
+        self.assertIn("慢性胃炎伴烧心", finding["payload"]["expected_vs_actual"]["reason"])
+
     def test_antithrombotic_combo_still_triggers_gastroprotection_tag(self) -> None:
         findings, _, patients = _run_engine([
             ["p-anti", "测试癸", "75岁", "泮托拉唑钠肠溶片", "40mg", "qd", "口服", "冠心病双联抗血小板"],

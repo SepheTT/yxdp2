@@ -631,6 +631,39 @@ class PrescriptionRecordFindingsProjectionTests(unittest.TestCase):
         self.assertIn("复核所选 PPI 品种", special_population["action_recommendation"])
         self.assertNotIn("PPI selection should", special_population["trigger_reason"])
 
+    def test_ppi_single_json_chronic_gastritis_heartburn_requires_indication_review(self):
+        result = _project_ppi_records([
+            {
+                "record_id": "rec-gastritis-heartburn",
+                "row_index": 13,
+                "prescription_no": "RX20260526013",
+                "patient": {"id": "P20260526013", "name": "杨五", "gender": "男", "age": 30},
+                "department": "消化内科",
+                "doctor_name": "朱医师",
+                "diagnosis": ["慢性胃炎伴烧心"],
+                "drugs": [
+                    {
+                        "drug_id": "drug-pantoprazole",
+                        "drug_name": "注射用泮托拉唑钠",
+                        "dose": 40,
+                        "dose_unit": "mg",
+                        "frequency": "qd",
+                        "route": "静脉滴注",
+                        "days": 3,
+                    }
+                ],
+            }
+        ])
+
+        findings = result["records"][0]["findings"]
+        by_rule = {finding["rule_id"]: finding for finding in findings}
+        indication = by_rule["ppi_indication_required_v1"]
+        self.assertEqual(indication["title"], "PPI 适应证需复核")
+        self.assertIn("慢性胃炎伴烧心", indication["conclusion"])
+        self.assertIn("未匹配", indication["conclusion"])
+        self.assertEqual(indication["actual"]["supporting_indication_tags"], [])
+        self.assertEqual(indication["actual"]["symptom_only_indication_tags"], ["symptomatic_gerd"])
+
     def test_ppi_single_json_duplicate_conclusion_names_both_acid_suppressors(self):
         result = _project_ppi_records([
             {

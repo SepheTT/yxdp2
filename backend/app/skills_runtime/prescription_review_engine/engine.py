@@ -36,6 +36,7 @@ ALLOWED_RULE_OPS = frozenset({
     "ddi_pair_in_catalog",
 })
 _BROAD_REGIMEN_TAGS = frozenset({"GERD", "peptic_ulcer"})
+_SYMPTOM_ONLY_INDICATION_TAGS = frozenset({"symptomatic_gerd"})
 
 
 def _text(value: Any) -> str:
@@ -665,6 +666,32 @@ def _patient_indication_tags(patient: dict[str, Any], rx: dict[str, Any]) -> set
     return tags
 
 
+def _patient_supporting_indication_tags(patient: dict[str, Any]) -> set[str]:
+    tags = {_text(item) for item in patient.get("indication_tags") or [] if _text(item)}
+    return tags - _SYMPTOM_ONLY_INDICATION_TAGS
+
+
+def _patient_symptom_only_indication_tags(patient: dict[str, Any]) -> set[str]:
+    tags = {_text(item) for item in patient.get("indication_tags") or [] if _text(item)}
+    return tags & _SYMPTOM_ONLY_INDICATION_TAGS
+
+
+def _symptom_only_indication_summary(patient: dict[str, Any]) -> str:
+    symptom_tags = _patient_symptom_only_indication_tags(patient)
+    if not symptom_tags:
+        return ""
+    parts: list[str] = []
+    for decision in patient.get("indication_decisions") or []:
+        if not isinstance(decision, dict) or _text(decision.get("tag")) not in symptom_tags:
+            continue
+        hits = [_text(item) for item in decision.get("matched_keywords") or [] if _text(item)]
+        tag = _text(decision.get("tag"))
+        parts.append(f"{tag}（{'、'.join(hits)}）" if hits else tag)
+    if parts:
+        return "、".join(_unique_texts(parts))
+    return "、".join(sorted(symptom_tags))
+
+
 def _regimen_drug_matches(
     entry: dict[str, Any],
     rx: dict[str, Any],
@@ -1051,21 +1078,31 @@ def _condition_detail(
 
     elif op == "missing_indication_tag":
         rx = matched[0]
+        indication_tags = [_text(item) for item in patient.get("indication_tags") or [] if _text(item)]
+        supporting_tags = sorted(_patient_supporting_indication_tags(patient))
+        symptom_only_tags = sorted(_patient_symptom_only_indication_tags(patient))
         actual = _rx_actual_summary(rx)
         actual.update({
             "diagnoses": _diagnoses_text(patient, prescriptions),
-            "indication_tags": [_text(item) for item in patient.get("indication_tags") or [] if _text(item)],
+            "indication_tags": indication_tags,
+            "supporting_indication_tags": supporting_tags,
+            "symptom_only_indication_tags": symptom_only_tags,
             "indication_decisions": [
                 d for d in (patient.get("indication_decisions") or []) if isinstance(d, dict)
             ],
         })
         expected = {
-            "supported_indications": "GERD/反流性食管炎、消化性溃疡、Hp 根除、上消化道出血、应激性溃疡预防等 PPI 支持适应证"
+            "supported_indications": "GERD/反流性食管炎、消化性溃疡、Hp 根除、上消化道出血、应激性溃疡预防等 PPI 支持适应证",
+            "symptom_only_tags_not_sufficient": sorted(_SYMPTOM_ONLY_INDICATION_TAGS),
         }
         diagnosis_part = f"当前诊断「{actual['diagnoses']}」" if actual.get("diagnoses") else "当前诊断/医嘱"
+        symptom_part = ""
+        if symptom_only_tags and not supporting_tags:
+            symptom_summary = _symptom_only_indication_summary(patient)
+            symptom_part = f"仅命中症状线索「{symptom_summary}」，"
         reason_parts.append(
             f"处方含PPI「{actual.get('drug') or actual.get('normalized_drug') or '未命名药品'}」，"
-            f"{diagnosis_part}未识别到{expected['supported_indications']}"
+            f"{diagnosis_part}{symptom_part}未识别到{expected['supported_indications']}"
         )
         # If indication_decisions captured a negative_blocked boundary (e.g. routine chemo
         # prophylaxis), surface it as part of the explanation so reviewers see the explicit
@@ -1366,7 +1403,7 @@ def _condition_match(
             {"drug_class": args.get("drug_class") or "PPI"},
             clinical_dictionaries=clinical_dictionaries,
         )
-        return selected if selected and not (patient.get("indication_tags") or []) else []
+        return selected if selected and not _patient_supporting_indication_tags(patient) else []
     if op == "dose_outside_range":
         selected = _select_rx(
             prescriptions,
