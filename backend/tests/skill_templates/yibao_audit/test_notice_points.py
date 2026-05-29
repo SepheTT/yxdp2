@@ -60,6 +60,21 @@ class TestNoticePoints(SkillTestCase):
         self.assertTrue(ctx["notice_present"])
         self.assertEqual(len(self._points()), 3)
 
+    def test_drug_indication_notice_is_parsed_and_mapped(self):
+        fixtures.add_drug_indication_case(self.enc_path, self.rule_path)
+        fixtures.write_notice(self.work, fixtures.DRUG_INDICATION_NOTICE)
+        import resolve_context; resolve_context.main()
+        pts = self._points()
+        self.assertEqual(len(pts), 1)
+        p = next(iter(pts.values()))
+        self.assertEqual(p["alleged_item"], "重组人碱性成纤维细胞生长因子")
+        self.assertEqual(p["alleged_violation_type"], "药品限适应症")
+        self.assertEqual(p["policy_limit"], "限Ⅱ度烧伤")
+        self.assertEqual(p["match_status"], "matched")
+        self.assertEqual(p["matched_mi_code"], "XD03-505-2025")
+        self.assertEqual(p["rule_match_status"], "unique")
+        self.assertEqual(p["candidate_rule_ids"], ["DR-IND-XD03-505-2025"])
+
     def test_same_incision_discount_kept_as_combo_point(self):
         fixtures.add_same_incision_discount_case(self.enc_path)
         fixtures.write_notice(self.work, fixtures.SAME_INCISION_NOTICE)

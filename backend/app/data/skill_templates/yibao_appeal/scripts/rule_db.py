@@ -4,6 +4,14 @@ import sqlite3
 from appeal_utils import NATIONAL_REGION, parse_price_limit
 
 
+def _table_exists(conn: sqlite3.Connection, table_name: str) -> bool:
+    row = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=? LIMIT 1",
+        (table_name,),
+    ).fetchone()
+    return row is not None
+
+
 def applicable_rules(conn: sqlite3.Connection, mi_code: str, region: str) -> list[dict]:
     """规则适用性：市级(region) + 全国(000000) 并取（全国规则普适）。"""
     rows = conn.execute(
@@ -16,7 +24,29 @@ def applicable_rules(conn: sqlite3.Connection, mi_code: str, region: str) -> lis
         """,
         (mi_code, region, NATIONAL_REGION, region),
     ).fetchall()
-    return [dict(r) for r in rows]
+    out = [dict(r) for r in rows]
+    if _table_exists(conn, "drug_rule"):
+        drug_rows = conn.execute(
+            """
+            SELECT id,
+                   drug_code AS medical_item_code,
+                   drug_name AS medical_item_name,
+                   rule_name,
+                   violation_type,
+                   rule_content,
+                   basis,
+                   violation_message,
+                   region_code,
+                   ref_rule_id,
+                   status
+            FROM drug_rule
+            WHERE drug_code = ? AND CAST(status AS TEXT) = '1' AND region_code IN (?, ?)
+            ORDER BY (region_code = ?) DESC, violation_type ASC, id ASC
+            """,
+            (mi_code, region, NATIONAL_REGION, region),
+        ).fetchall()
+        out.extend(dict(r) for r in drug_rows)
+    return out
 
 
 def item_meta(conn: sqlite3.Connection, mi_code: str, region: str | None = None) -> dict | None:

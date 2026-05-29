@@ -62,12 +62,18 @@ def find_notice_text() -> str | None:
 
 
 _VT_KEYWORDS = [
+    ("药品限适应症", "药品限适应症"), ("限适应症", "药品限适应症"),
+    ("限定支付范围", "药品限适应症"), ("限定支付", "药品限适应症"),
     ("重复", "一天内重复收费"), ("超频次", "一天内重复收费"), ("频次", "一天内重复收费"),
     ("过度检查", "过度检查"),
     ("超标准", "医疗服务项目限定单价收费"), ("限价", "医疗服务项目限定单价收费"), ("单价", "医疗服务项目限定单价收费"),
     ("性别", "医疗服务项目限性别使用"),
     ("儿童", "医疗服务项目限儿童使用"), ("年龄", "医疗服务项目限儿童使用"),
 ]
+_DRUG_INDICATION_VT = "药品限适应症"
+_VT_ALIASES = {
+    _DRUG_INDICATION_VT: {_DRUG_INDICATION_VT, "超适应症用药"},
+}
 _CODE_RE = re.compile(r"编码[：:]?\s*([A-Za-z0-9][A-Za-z0-9\-]{1,30})")
 _COUNT_RE = re.compile(r"(\d+)\s*次")
 _DATE_RE = re.compile(r"(20\d{2})[-/年.](\d{1,2})[-/月.](\d{1,2})")
@@ -90,6 +96,57 @@ def _is_same_incision_discount(text: str) -> bool:
         any(k in text for k in ("同切口", "同台"))
         and any(k in text for k in ("折价", "手术", "上浮"))
     )
+
+
+def _is_drug_indication_notice(text: str) -> bool:
+    return any(k in str(text or "") for k in ("药品限适应症", "限适应症", "限定支付范围", "超出医保限定", "支付范围"))
+
+
+def _extract_drug_indication_item(text: str) -> str | None:
+    cleaned = re.sub(r"《[^》]+》", "", str(text or ""))
+    patterns = [
+        r"(?:^|[，,；;。\n])\s*([一-鿿A-Za-z0-9（）()·\-]{2,80}?)(?:限[ⅠⅡⅢIVX一二三四0-9].{0,30})",
+        r"涉及[：:]?\s*([一-鿿A-Za-z0-9（）()·\-]{2,80})",
+        r"药品[：:]?\s*([一-鿿A-Za-z0-9（）()·\-]{2,80})",
+    ]
+    for pattern in patterns:
+        m = re.search(pattern, cleaned)
+        if not m:
+            continue
+        name = m.group(1).strip(" ，,；;。:：")
+        name = re.sub(r"^(根据|现开具的|开具的|本次|患者)", "", name).strip(" ，,；;。:：")
+        if name and name not in {"药品", "医保", "违规描述", "违规类型说明"}:
+            return name
+    return None
+
+
+def _extract_drug_policy_limit(text: str, item: str | None) -> str | None:
+    if not item:
+        return None
+    m = re.search(re.escape(item) + r"(?P<limit>限[^。；;\n]+)", str(text or ""))
+    if m:
+        return m.group("limit").strip()
+    return None
+
+
+def _drug_indication_point(text: str, point_id: str) -> dict | None:
+    if not _is_drug_indication_notice(text):
+        return None
+    item = _extract_drug_indication_item(text)
+    if not item:
+        return None
+    return {
+        "point_id": point_id,
+        "raw_text": str(text or "").strip(),
+        "alleged_item": item,
+        "alleged_code": None,
+        "alleged_count": None,
+        "alleged_date": _norm_date(_DATE_RE.search(str(text or ""))),
+        "alleged_violation_type": _DRUG_INDICATION_VT,
+        "involved_items": [],
+        "policy_limit": _extract_drug_policy_limit(str(text or ""), item),
+        "parse_status": "parsed",
+    }
 
 
 def _base_surgery_name(value: str) -> str:
@@ -130,12 +187,17 @@ def _norm_date(m) -> str | None:
 
 def parse_points(text: str) -> list[dict]:
     points = []
+    drug_point = _drug_indication_point(text, "P1")
+    if drug_point:
+        points.append(drug_point)
     sentences = [s for s in split_sentences(text)
                  if any(k in s for k, _ in _VT_KEYWORDS)
                  or _is_same_incision_discount(s)
                  or "不予支付" in s
                  or "扣款" in s]
-    for idx, s in enumerate(sentences, start=1):
+    for s in sentences:
+        if drug_point and _is_drug_indication_notice(s):
+            continue
         code_m = _CODE_RE.search(s)
         count_m = _COUNT_RE.search(s)
         name_m = _NAME_RE.search(s)
@@ -143,7 +205,7 @@ def parse_points(text: str) -> list[dict]:
         involved = _extract_same_incision_items(s) if vt == _SAME_INCISION_VT else []
         alleged_item = " + ".join(involved) if involved else (name_m.group(1).strip() if name_m else None)
         points.append({
-            "point_id": f"P{idx}", "raw_text": s,
+            "point_id": f"P{len(points) + 1}", "raw_text": s,
             "alleged_item": alleged_item,
             "alleged_code": code_m.group(1) if code_m else None,
             "alleged_count": int(count_m.group(1)) if count_m else None,
@@ -207,7 +269,8 @@ def _map_rules(point, mi_code, rule, region) -> tuple[str, list[str], str | None
         return "none", [], None
     vt = point.get("alleged_violation_type")
     rules = rule_db.applicable_rules(rule, mi_code, region)
-    ids = [r["id"] for r in rules if not vt or r["violation_type"] == vt]
+    accepted_types = _VT_ALIASES.get(vt, {vt} if vt else set())
+    ids = [r["id"] for r in rules if not vt or r["violation_type"] in accepted_types]
     if len(ids) == 1:
         return "unique", ids, None
     if len(ids) > 1:

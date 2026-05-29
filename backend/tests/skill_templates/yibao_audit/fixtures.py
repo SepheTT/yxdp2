@@ -58,6 +58,12 @@ def build_rules(path: Path) -> None:
         CREATE TABLE medical_item_rule(id TEXT, medical_item_code TEXT, medical_item_name TEXT,
             rule_name TEXT, violation_type TEXT, rule_content TEXT, basis TEXT,
             violation_message TEXT, region_code TEXT, ref_rule_id TEXT, status INTEGER);
+        CREATE TABLE drug_rule(id TEXT, rule_name TEXT, drug_code TEXT, drug_name TEXT,
+            version TEXT, object_type TEXT, rule_type TEXT, rule_category TEXT,
+            region_type TEXT, region_code TEXT, violation_type TEXT, violation_strategy TEXT,
+            rule_content TEXT, basis TEXT, violation_message TEXT, effective_date TEXT,
+            expiry_date TEXT, drl_file_path TEXT, ref_rule_id TEXT, pre_phase_available TEXT,
+            status TEXT, created_at TEXT, updated_at TEXT, prompt TEXT, flag TEXT, batch_no TEXT);
         """
     )
     items = [
@@ -145,6 +151,62 @@ def write_notice(work_dir, text: str = NOTICE_TEXT) -> None:
     from pathlib import Path
     p = Path(work_dir) / "notice_from_user.txt"
     p.write_text(text, encoding="utf-8")
+
+
+DRUG_INDICATION_NOTICE = (
+    "违规描述：根据《国家基本医疗保险、工伤保险和生育保险药品目录》，"
+    "重组人碱性成纤维细胞生长因子限Ⅱ度烧伤。"
+    "现开具的药品超出医保限定支付范围。\n"
+    "违规类型说明：药品限适应症2026_异地-事中"
+)
+
+
+def add_drug_indication_case(enc_path: Path, rule_path: Path) -> None:
+    enc = sqlite3.connect(enc_path)
+    enc.execute(
+        "INSERT INTO fee_item VALUES(?,?,?,?,?,?,?,?,?)",
+        ("FD1", ENC_ID, "XD03-505-2025", "外用重组人碱性成纤维细胞生长因子", 82.35, 1, 82.35, "2026-01-07 09:50:00", 0),
+    )
+    enc.execute(
+        "INSERT INTO evidence_chunk VALUES(?,?,?,?,?,?,?)",
+        ("CHKD1", "EV-FEE-DRUG", ENC_ID, "fee_item", "外用重组人碱性成纤维细胞生长因子",
+         "费用；外用重组人碱性成纤维细胞生长因子；数量1；单价82.35；金额82.35", "fee_item"),
+    )
+    enc.commit(); enc.close()
+
+    rule = sqlite3.connect(rule_path)
+    rule.execute(
+        "INSERT INTO drug_rule VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (
+            "DR-IND-XD03-505-2025",
+            "重组人碱性成纤维细胞生长因子-超适应症用药",
+            "XD03-505-2025",
+            "重组人碱性成纤维细胞生长因子",
+            "2025",
+            "1",
+            "1",
+            "限适应症",
+            "1",
+            "000000",
+            "超适应症用药",
+            "BLOCK",
+            "限Ⅱ度烧伤。",
+            "国家基本医疗保险、工伤保险和生育保险药品目录（2025年）",
+            "限Ⅱ度烧伤。",
+            "2026-01-01",
+            "2026-12-31",
+            "",
+            "DR-IND-XD03-484",
+            "1",
+            "1",
+            "2026-02-05",
+            "2026-02-05",
+            "限Ⅱ度烧伤。",
+            "fixture",
+            "fixture",
+        ),
+    )
+    rule.commit(); rule.close()
 
 
 CASE_TEXT = """入院记录
