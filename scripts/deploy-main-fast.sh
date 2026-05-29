@@ -381,6 +381,7 @@ add_backend_restart_set() {
   service_enabled scheduler && add_restart_service scheduler
   service_enabled scheduled-worker && add_restart_service scheduled-worker
   service_enabled sandbox-build-worker && add_restart_service sandbox-build-worker
+  return 0
 }
 
 add_worker_restart_set() {
@@ -388,6 +389,7 @@ add_worker_restart_set() {
   add_restart_service kb-worker
   add_restart_service external-worker
   service_enabled scheduler && add_restart_service scheduler
+  return 0
 }
 
 add_all_application_services() {
