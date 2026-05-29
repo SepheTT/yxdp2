@@ -16,6 +16,27 @@ def _text(value: Any) -> str:
     return str(value or "").replace("\n", " ").strip()
 
 
+def _text_or_none(value: Any) -> str | None:
+    text = _text(value)
+    return text or None
+
+
+def _first_text(raw: dict[str, Any], *keys: str) -> str | None:
+    for key in keys:
+        text = _text_or_none(raw.get(key))
+        if text is not None:
+            return text
+    return None
+
+
+def _as_list(value: Any) -> list[Any]:
+    return value if isinstance(value, list) else []
+
+
+def _text_list(value: Any) -> list[str]:
+    return [_text(item) for item in _as_list(value) if _text(item)]
+
+
 def _strip_internal(value: Any) -> Any:
     if isinstance(value, dict):
         return {
@@ -52,18 +73,17 @@ def _same_discount_argument(check: dict[str, Any]) -> str:
 
 
 def _evidence_record(raw: dict[str, Any]) -> dict[str, Any] | None:
-    evidence_id = _text(raw.get("evidence_id") or raw.get("id") or raw.get("chunk_id") or raw.get("item_id"))
-    excerpt = _text(raw.get("excerpt") or raw.get("chunk_text") or raw.get("text") or raw.get("detail"))
+    evidence_id = _first_text(raw, "evidence_id", "id", "chunk_id", "item_id")
+    excerpt = _first_text(raw, "excerpt", "chunk_text", "text", "detail")
     if not evidence_id and not excerpt:
         return None
-    record = {
+    return {
         "evidence_id": evidence_id,
+        "evidence_type": _first_text(raw, "evidence_type", "type", "source_type", "table_name"),
         "excerpt": excerpt,
-        "location": _text(raw.get("location") or raw.get("source") or raw.get("table_name")),
+        "location": _first_text(raw, "location", "source", "table_name"),
+        "metadata": _strip_internal(raw.get("metadata")) if isinstance(raw.get("metadata"), dict) else {},
     }
-    if raw.get("metadata") is not None:
-        record["metadata"] = _strip_internal(raw.get("metadata"))
-    return {key: value for key, value in record.items() if value not in ("", None, [])}
 
 
 def _collect_evidence(audit_result: dict[str, Any], evidence_candidates: dict[str, Any]) -> list[dict[str, Any]]:
@@ -84,6 +104,8 @@ def _collect_evidence(audit_result: dict[str, Any], evidence_candidates: dict[st
             add(item)
             if isinstance(item, dict):
                 for ev in item.get("evidence") or []:
+                    add(ev)
+                for ev in item.get("candidates") or []:
                     add(ev)
     for finding in audit_result.get("findings") or []:
         for ev in finding.get("evidence") or []:
@@ -117,23 +139,33 @@ def _appeal_items(
         elif simulated:
             suggested_argument = None
         else:
-            suggested_argument = _text(raw.get("suggested_argument"))
+            suggested_argument = _text_or_none(raw.get("suggested_argument"))
+        policy_basis = raw.get("policy_basis") if isinstance(raw.get("policy_basis"), dict) else {}
+        evidence = [
+            record
+            for ev in _as_list(raw.get("evidence"))
+            if isinstance(ev, dict) and (record := _evidence_record(ev)) is not None
+        ]
         item = {
             "point_id": point_id,
-            "alleged_item": _text(raw.get("alleged_item") or raw.get("target_item")),
-            "support_status": "strong_support" if same_discount else _text(raw.get("support_status")),
-            "reasoning": _text(same_discount.get("detail")) if same_discount else _text(raw.get("reasoning")),
+            "alleged_item": _first_text(raw, "alleged_item", "target_item", "item_name"),
+            "support_status": "strong_support" if same_discount else _text_or_none(raw.get("support_status")),
+            "reasoning": _text_or_none(same_discount.get("detail")) if same_discount else _text_or_none(raw.get("reasoning")),
             "suggested_argument": suggested_argument,
             "simulated": bool(simulated),
             "simulated_argument": (simulated or {}).get("text") if simulated else None,
             "simulation_notice": SIMULATION_WARNING if simulated else None,
             "evidence_ids": evidence_ids,
-            "policy_basis": _strip_internal(raw.get("policy_basis")) if isinstance(raw.get("policy_basis"), dict) else None,
+            "evidence": evidence,
+            "policy_basis": {
+                "rule_id": _text_or_none(policy_basis.get("rule_id")),
+                "basis": _text_or_none(policy_basis.get("basis")),
+            },
+            "simulated_materials": (simulated or {}).get("materials") or [],
         }
         if simulated:
-            item["simulated_materials"] = (simulated or {}).get("materials") or []
             warnings.append({"code": "SIMULATED_ARGUMENT_PRESENT", "point_id": point_id, "message": SIMULATION_WARNING})
-        items.append({key: value for key, value in item.items() if value not in ("", None, [])})
+        items.append(item)
     return items, warnings
 
 
@@ -141,7 +173,171 @@ def _notice_points(raw: dict[str, Any]) -> list[dict[str, Any]]:
     points = raw.get("points") if isinstance(raw, dict) else []
     if not isinstance(points, list):
         points = []
-    return [_strip_internal(point) for point in points if isinstance(point, dict)]
+    return [_notice_point(point) for point in points if isinstance(point, dict)]
+
+
+def _notice_point(raw: dict[str, Any]) -> dict[str, Any]:
+    raw_text = _first_text(raw, "raw_text", "notice_text", "text")
+    violation_type = _first_text(raw, "alleged_violation_type", "violation_type", "dispute_label")
+    return {
+        "point_id": _first_text(raw, "point_id", "id"),
+        "raw_text": raw_text,
+        "notice_text": raw_text,
+        "alleged_item": _first_text(raw, "alleged_item", "item_name", "target_item"),
+        "alleged_code": _first_text(raw, "alleged_code", "item_code", "mi_code", "medical_item_code"),
+        "alleged_count": raw.get("alleged_count") if "alleged_count" in raw else None,
+        "alleged_date": _text_or_none(raw.get("alleged_date")),
+        "alleged_violation_type": violation_type,
+        "dispute_label": violation_type,
+        "parse_status": _text_or_none(raw.get("parse_status")),
+        "involved_items": _text_list(raw.get("involved_items")),
+        "matched_items": _text_list(raw.get("matched_items")),
+        "keywords": _text_list(raw.get("keywords")),
+        "note": _text_or_none(raw.get("note")),
+    }
+
+
+def _finding(raw: dict[str, Any]) -> dict[str, Any]:
+    item_code = _first_text(raw, "item_code", "mi_code", "medical_item_code")
+    evidence = [
+        record
+        for ev in _as_list(raw.get("evidence"))
+        if isinstance(ev, dict) and (record := _evidence_record(ev)) is not None
+    ]
+    evidence_ids = [_text(ev.get("evidence_id")) for ev in evidence if _text(ev.get("evidence_id"))]
+    return {
+        "point_id": _first_text(raw, "point_id", "item_id", "finding_id"),
+        "item_id": _first_text(raw, "item_id", "point_id", "finding_id"),
+        "item_code": item_code,
+        "mi_code": item_code,
+        "item_name": _first_text(raw, "item_name", "alleged_item", "target_item"),
+        "category": _text_or_none(raw.get("category")),
+        "violation_type": _text_or_none(raw.get("violation_type")),
+        "support_status": _text_or_none(raw.get("support_status")),
+        "determination": _text_or_none(raw.get("determination")),
+        "reasoning": _text_or_none(raw.get("reasoning")),
+        "note": _text_or_none(raw.get("note")),
+        "rule_id": _text_or_none(raw.get("rule_id")),
+        "basis": _text_or_none(raw.get("basis")),
+        "observed": raw.get("observed") if "observed" in raw else None,
+        "threshold": raw.get("threshold") if "threshold" in raw else None,
+        "suggested_argument": _text_or_none(raw.get("suggested_argument")),
+        "evidence_ids": evidence_ids,
+        "evidence": evidence,
+    }
+
+
+def _candidate_evidence_for_item(evidence_candidates: dict[str, Any], item: dict[str, Any]) -> list[dict[str, Any]]:
+    mi_code = _text(item.get("mi_code"))
+    item_name = _text(item.get("item_name"))
+    evidence: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for raw in _as_list(evidence_candidates.get("items")):
+        if not isinstance(raw, dict):
+            continue
+        if mi_code and _text(raw.get("mi_code")) != mi_code:
+            continue
+        if not mi_code and item_name and _text(raw.get("item_name")) != item_name:
+            continue
+        for candidate in _as_list(raw.get("candidates")):
+            if not isinstance(candidate, dict):
+                continue
+            record = _evidence_record(candidate)
+            if not record:
+                continue
+            evidence_id = _text(record.get("evidence_id"))
+            if evidence_id and evidence_id in seen:
+                continue
+            if evidence_id:
+                seen.add(evidence_id)
+            evidence.append(record)
+    return evidence
+
+
+def _support_status_from_evaluation(status: str | None) -> str | None:
+    if status == "confirmed":
+        return "confirmed_violation"
+    if status == "compliant":
+        return "compliant"
+    if status == "needs_clinical_review":
+        return "needs_clinical_review"
+    if status in {"needs_review", "deferred"}:
+        return "insufficient_info"
+    return status
+
+
+def _findings_from_evaluations(
+    evaluations: dict[str, Any],
+    evidence_candidates: dict[str, Any],
+) -> list[dict[str, Any]]:
+    items = evaluations.get("items") if isinstance(evaluations, dict) else []
+    if not isinstance(items, list) or not items:
+        return []
+    findings: list[dict[str, Any]] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        item_evidence = _candidate_evidence_for_item(evidence_candidates, item)
+        item_code = _text_or_none(item.get("mi_code"))
+        item_name = _text_or_none(item.get("item_name"))
+        for evaluation in _as_list(item.get("evaluations")):
+            if not isinstance(evaluation, dict):
+                continue
+            rule_id = _text_or_none(evaluation.get("rule_id"))
+            violation_type = _text_or_none(evaluation.get("violation_type"))
+            status = _text_or_none(evaluation.get("status"))
+            evidence = item_evidence if status not in {"compliant"} else []
+            evidence_ids = [_text(ev.get("evidence_id")) for ev in evidence if _text(ev.get("evidence_id"))]
+            point_id = ":".join(part for part in ("eval", item_code, rule_id or violation_type) if part)
+            findings.append({
+                "point_id": point_id or None,
+                "item_id": point_id or None,
+                "item_code": item_code,
+                "mi_code": item_code,
+                "item_name": item_name,
+                "category": _text_or_none(evaluation.get("layer")) or "deterministic",
+                "violation_type": violation_type,
+                "support_status": _support_status_from_evaluation(status),
+                "determination": status,
+                "reasoning": _text_or_none(evaluation.get("detail")),
+                "note": _text_or_none(evaluation.get("detail")),
+                "rule_id": rule_id,
+                "basis": _text_or_none(evaluation.get("basis")),
+                "observed": evaluation.get("observed") if "observed" in evaluation else None,
+                "threshold": evaluation.get("threshold") if "threshold" in evaluation else None,
+                "suggested_argument": None,
+                "evidence_ids": evidence_ids,
+                "evidence": evidence,
+            })
+    return findings
+
+
+def _reconciliation_check(raw: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "point_id": _text_or_none(raw.get("point_id")),
+        "check_id": _text_or_none(raw.get("check_id")),
+        "check_type": _text_or_none(raw.get("check_type")),
+        "status": _text_or_none(raw.get("status")),
+        "discrepancy": raw.get("discrepancy") if "discrepancy" in raw else None,
+        "claimed_count": raw.get("claimed_count") if "claimed_count" in raw else None,
+        "actual_count": raw.get("actual_count") if "actual_count" in raw else None,
+        "count_scope": _text_or_none(raw.get("count_scope")),
+        "date_range": _strip_internal(raw.get("date_range")) if "date_range" in raw else None,
+        "claimed_mi_code": _text_or_none(raw.get("claimed_mi_code")),
+        "actual_mi_code": _text_or_none(raw.get("actual_mi_code")),
+        "rule_id": _text_or_none(raw.get("rule_id")),
+        "rule_applicability_status": _text_or_none(raw.get("rule_applicability_status")),
+        "matched_fee_item_ids": _text_list(raw.get("matched_fee_item_ids")),
+        "source_evidence_ids": _text_list(raw.get("source_evidence_ids")),
+        "db_proof": _text_or_none(raw.get("db_proof")),
+        "absence_checked": raw.get("absence_checked") if "absence_checked" in raw else None,
+        "match_criteria": _strip_internal(raw.get("match_criteria")) if "match_criteria" in raw else None,
+        "detail": _text_or_none(raw.get("detail")),
+        "discount_status": _text_or_none(raw.get("discount_status")),
+        "actual_discount_applied": raw.get("actual_discount_applied") if "actual_discount_applied" in raw else None,
+        "actual_discount_summary": _text_or_none(raw.get("actual_discount_summary")),
+        "involved_items": _text_list(raw.get("involved_items")),
+    }
 
 
 def build_external_result(report_markdown: str) -> dict[str, Any]:
@@ -154,17 +350,21 @@ def build_external_result(report_markdown: str) -> dict[str, Any]:
     raw_notice_points = load_json(WORK_DIR / "notice_points.json", {})
     raw_reconciliation = load_json(WORK_DIR / "reconciliation.json", {})
     evidence_candidates = load_json(WORK_DIR / "evidence_candidates.json", {})
+    evaluations = load_json(WORK_DIR / "evaluations.json", {})
 
     notice_points = _notice_points(raw_notice_points)
     notice_by_point = {_text(point.get("point_id")): point for point in notice_points if _text(point.get("point_id"))}
-    reconciliation = [
-        _strip_internal(check)
+    raw_reconciliation_checks = [
+        check
         for check in (raw_reconciliation.get("checks") if isinstance(raw_reconciliation, dict) else []) or []
         if isinstance(check, dict)
     ]
-    appeal_items, warnings = _appeal_items(audit_result, notice_by_point, _same_discount_checks(reconciliation))
+    reconciliation = [_reconciliation_check(check) for check in raw_reconciliation_checks]
+    appeal_items, warnings = _appeal_items(audit_result, notice_by_point, _same_discount_checks(raw_reconciliation_checks))
     evidence = _collect_evidence(audit_result, evidence_candidates)
-    findings = [_strip_internal(item) for item in audit_result.get("findings") or [] if isinstance(item, dict)]
+    findings = _findings_from_evaluations(evaluations, evidence_candidates)
+    if not findings:
+        findings = [_finding(item) for item in audit_result.get("findings") or [] if isinstance(item, dict)]
 
     if not _text(report_markdown) and not appeal_items and not reconciliation and not notice_points:
         raise RuntimeError("empty yibao external result; refusing to write success artifact")

@@ -94,7 +94,7 @@ class TestExternalResultArtifact(SkillTestCase):
         self.assertEqual(artifact["source_kind"], "text")
         item = artifact["appeal_items"][0]
         self.assertTrue(item["simulated"])
-        self.assertNotIn("suggested_argument", item)
+        self.assertIsNone(item["suggested_argument"])
         self.assertIn("可按以下方向核实", item["simulated_argument"])
         self.assertIn("SIMULATED_ARGUMENT_PRESENT", [warning["code"] for warning in artifact["warnings"]])
 
@@ -157,3 +157,112 @@ class TestExternalResultArtifact(SkillTestCase):
         with self.assertRaises(RuntimeError):
             assemble_external_result.write_external_result("")
         self.assertFalse((self.output / "yibao_appeal_result.json").exists())
+
+    def test_external_result_normalizes_model_field_drift(self):
+        import assemble_external_result
+
+        (self.work / "validation.json").write_text(json.dumps({"valid": True, "errors": []}))
+        (self.work / "audit_context.json").write_text(json.dumps({
+            "mode": "comprehensive",
+            "source_kind": "structured",
+        }, ensure_ascii=False))
+        (self.work / "reconciliation.json").write_text(json.dumps({"checks": []}, ensure_ascii=False))
+        (self.work / "evaluations.json").write_text(json.dumps({"items": [{
+            "mi_code": "011102030010000",
+            "item_name": "住院诊查费（普通）",
+            "evaluations": [{
+                "rule_id": "R-STABLE",
+                "violation_type": "超住院天数限定",
+                "layer": "deterministic",
+                "status": "needs_review",
+                "observed": 10,
+                "threshold": 9,
+                "detail": "需人工复核计费天数",
+                "basis": "规则依据",
+            }],
+        }]}, ensure_ascii=False))
+        (self.work / "evidence_candidates.json").write_text(json.dumps({"items": [{
+            "mi_code": "011102030010000",
+            "item_name": "住院诊查费（普通）",
+            "candidates": [{
+                "evidence_id": "EV-FEE-STABLE",
+                "evidence_type": "fee_item",
+                "location": "fee_item:EV-FEE-STABLE",
+                "excerpt": "费用；住院诊查费",
+            }],
+        }], "appeal_items": []}, ensure_ascii=False))
+
+        (self.work / "notice_points.json").write_text(json.dumps({"points": [{
+            "point_id": "drug_indication_bFGF",
+            "notice_text": "药品超出医保限定支付范围。",
+            "dispute_label": "药品超限定支付范围",
+            "matched_items": ["XD03-505-2025"],
+            "keywords": ["生长因子"],
+        }]}, ensure_ascii=False))
+        (self.output / "audit_result.json").write_text(json.dumps({
+            "mode": "comprehensive",
+            "findings": [{
+                "item_id": "drug_indication_bFGF",
+                "item_name": "外用重组人碱性成纤维细胞生长因子",
+                "mi_code": "XD03-505-2025",
+                "violation_type": "药品限适应症",
+                "support_status": "compliant",
+                "reasoning": "包含二度烧伤诊断",
+                "evidence": [],
+            }],
+            "appeal_items": [{
+                "point_id": "drug_indication_bFGF",
+                "alleged_item": "外用重组人碱性成纤维细胞生长因子",
+                "support_status": "strong_support",
+                "reasoning": "包含二度烧伤诊断",
+                "suggested_argument": "申请复核",
+                "policy_basis": {"rule_id": "国家医保药品目录", "basis": "限Ⅱ度烧伤"},
+                "evidence": [{"evidence_id": "EV-DIAG", "excerpt": "下肢烧伤(三度、二度)"}],
+            }],
+            "reconciliation": [],
+        }, ensure_ascii=False))
+        first = assemble_external_result.build_external_result("report")
+
+        (self.work / "notice_points.json").write_text(json.dumps({"points": [{
+            "point_id": "A1",
+            "raw_text": "违规描述：药品超出医保限定支付范围。",
+            "alleged_item": "外用重组人碱性成纤维细胞生长因子",
+            "alleged_violation_type": "药品限适应症",
+            "note": "手动识别",
+        }]}, ensure_ascii=False))
+        (self.output / "audit_result.json").write_text(json.dumps({
+            "mode": "comprehensive",
+            "findings": [{
+                "point_id": "F1",
+                "item_code": "011102030010000",
+                "item_name": "住院诊查费（普通）",
+                "category": "deterministic_self_check",
+                "determination": "insufficient_info",
+                "support_status": "insufficient_info",
+                "note": "需人工复核",
+                "evidence": [{
+                    "evidence_id": "EV-FEE",
+                    "evidence_type": "fee_item",
+                    "excerpt": "费用；住院诊查费",
+                    "location": "fee_item:EV-FEE",
+                }],
+            }],
+            "appeal_items": [{
+                "point_id": "A1",
+                "alleged_item": "外用重组人碱性成纤维细胞生长因子",
+                "support_status": "strong_support",
+                "evidence": [{"evidence_id": "EV-DIAG", "excerpt": "下肢烧伤(三度、二度)"}],
+            }],
+            "reconciliation": [],
+        }, ensure_ascii=False))
+        second = assemble_external_result.build_external_result("report")
+
+        self.assertEqual(set(first["notice_points"][0].keys()), set(second["notice_points"][0].keys()))
+        self.assertEqual(set(first["findings"][0].keys()), set(second["findings"][0].keys()))
+        self.assertEqual(set(first["appeal_items"][0].keys()), set(second["appeal_items"][0].keys()))
+        self.assertEqual(first["findings"], second["findings"])
+        self.assertEqual(first["findings"][0]["item_code"], "011102030010000")
+        self.assertEqual(first["findings"][0]["support_status"], "insufficient_info")
+        self.assertEqual(second["appeal_items"][0]["policy_basis"], {"rule_id": None, "basis": None})
+        self.assertIsNone(second["appeal_items"][0]["suggested_argument"])
+        self.assertIn("evidence", second["appeal_items"][0])
