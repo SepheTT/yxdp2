@@ -37,14 +37,13 @@ class TestComprehensiveReport(SkillTestCase):
         self.assertEqual(assemble_comprehensive_report.main(), 1)
         self.assertFalse((self.output / "医保综合审核报告.md").exists())
 
-    def test_report_survives_external_artifact_failure(self):
+    def test_external_artifact_failure_refuses_report(self):
         self._setup()
         import assemble_comprehensive_report
         with patch.object(assemble_comprehensive_report, "write_external_result", side_effect=RuntimeError("artifact boom")):
-            self.assertEqual(assemble_comprehensive_report.main(), 0)
+            self.assertEqual(assemble_comprehensive_report.main(), 1)
         report = self.output / "医保综合审核报告.md"
-        self.assertTrue(report.exists())
-        self.assertIn("医保综合审核报告", report.read_text())
+        self.assertFalse(report.exists())
 
     def test_insufficient_info_without_evidence_adds_simulated_training_argument(self):
         (self.work / "validation.json").write_text(json.dumps({"valid": True, "errors": []}))

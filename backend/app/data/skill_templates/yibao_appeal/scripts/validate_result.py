@@ -13,6 +13,21 @@ NO_EVIDENCE_OK = {"insufficient_info", "compliant"}
 RECOMPUTABLE = ev.PRICE_TYPES | ev.REPEAT_FREQ_TYPES | ev.GENDER_TYPES
 
 
+def _load_audit_result_payload():
+    output_path = OUTPUT_DIR / "audit_result.json"
+    work_path = WORK_DIR / "audit_result.json"
+    payload = load_json(output_path, None)
+    if isinstance(payload, dict):
+        return payload
+    work_payload = load_json(work_path, None)
+    if isinstance(work_payload, dict):
+        # Some agent runs incorrectly write the model result under /work. Keep the
+        # canonical contract strict while recovering this common path drift.
+        write_json(output_path, work_payload)
+        return work_payload
+    return payload
+
+
 def _evidence_text_map(enc):
     """同一 evidence_id 可能对应多个 chunk（schema 只建索引非唯一），聚合拼接其文本。"""
     acc: dict[str, list[str]] = {}
@@ -98,7 +113,7 @@ def _validate_appeal_items(payload, ev_text, errors, low_conf_pids=None, notice_
 
 def main() -> int:
     # (1) 先读 payload + ctx + source_kind（任何 db 打开之前）
-    payload = load_json(OUTPUT_DIR / "audit_result.json", None)
+    payload = _load_audit_result_payload()
     ctx = load_json(WORK_DIR / "audit_context.json", {})
     if not isinstance(payload, dict):
         write_json(WORK_DIR / "validation.json", {"valid": False, "errors": [{"code": "result_not_json"}]})

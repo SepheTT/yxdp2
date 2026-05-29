@@ -19,6 +19,9 @@ execution_protocol: tool_runtime_v1
 - 当真实证据不足只能输出 `insufficient_info` 时，可以额外写 `simulated_argument`，用于医生训练/启发；该字段必须明确为模拟，只能使用“若能补充材料则可主张/可按方向核实”的假设式表述，不得写成已核实事实，不得作为真实证据或正式申诉依据。
 - 对 `same_incision_discount`（同切口/同台手术折价）争议点，收费事实以 `/work/reconciliation.json` 的 `same_incision_discount` check 为权威；若 `discount_status=already_discounted`，必须表述为“已按折价收费，初审认定与收费事实不符”，不得改写成“手术内涵拆分收费/不应单独计收”。
 - 校验脚本未通过时，不得生成最终报告。
+- `audit_result.json` 必须写入 `/output/audit_result.json`；不要写到 `/work/audit_result.json`。
+- 不得手工写入 `/output/yibao_appeal_result.json`、`/output/医保自查报告.md`、`/output/医保综合审核报告.md` 或 `/output/医保申诉报告.md`；这些最终文件只能由 `assemble_self_audit_report.py` 或 `assemble_comprehensive_report.py` 在校验通过后生成。
+- 如果 `validate_result.py` 失败，必须停止并说明失败原因，不得改写、补写或伪造最终 artifact。
 
 建议流程：
 
@@ -42,7 +45,7 @@ execution_protocol: tool_runtime_v1
 2. `python3 /skill/scripts/match_rules.py`
 3. `python3 /skill/scripts/evaluate_deterministic.py`
 4. `python3 /skill/scripts/collect_evidence.py`
-5. 模型读取 `/work/*.json` 形成 `/output/audit_result.json`
+5. 模型读取 `/work/*.json` 形成 `/output/audit_result.json`（禁止写到 `/work/audit_result.json`）
 6. `python3 /skill/scripts/validate_result.py`
 7. 校验通过后 `python3 /skill/scripts/assemble_self_audit_report.py`（同时写出 `/output/yibao_appeal_result.json` 供外部 API 使用）
 
@@ -61,7 +64,7 @@ execution_protocol: tool_runtime_v1
 4. `python3 /skill/scripts/evaluate_deterministic.py`
 5. `python3 /skill/scripts/reconcile.py`
 6. `python3 /skill/scripts/collect_evidence.py`
-7. 模型读取 `/work/*.json` 形成 `/output/audit_result.json`（findings 自查 + appeal_items 申诉 + reconciliation 仅引用 point_id/check_id + 叙述；若某申诉点只能判定 `insufficient_info`，可补充 `simulated_argument` 作为训练参考）
+7. 模型读取 `/work/*.json` 形成 `/output/audit_result.json`（禁止写到 `/work/audit_result.json`；findings 自查 + appeal_items 申诉 + reconciliation 仅引用 point_id/check_id + 叙述；若某申诉点只能判定 `insufficient_info`，可补充 `simulated_argument` 作为训练参考）
 8. `python3 /skill/scripts/validate_result.py`
 9. 校验通过后 `python3 /skill/scripts/assemble_comprehensive_report.py`（同时写出 `/output/yibao_appeal_result.json` 供外部 API 使用）
 
@@ -76,7 +79,7 @@ execution_protocol: tool_runtime_v1
 3. `python3 /skill/scripts/notice_points.py`（match_status=text_only）
 4. `python3 /skill/scripts/reconcile.py`（文本源 → 空，无编码级对账）
 5. `python3 /skill/scripts/collect_evidence.py`（关键词在文本里取证）
-6. 模型形成 `/output/audit_result.json`（仅 appeal_items；无 findings/reconciliation；真实证据不足时可补充 `simulated_argument`）
+6. 模型形成 `/output/audit_result.json`（禁止写到 `/work/audit_result.json`；仅 appeal_items；无 findings/reconciliation；真实证据不足时可补充 `simulated_argument`）
 7. `python3 /skill/scripts/validate_result.py`
 8. `python3 /skill/scripts/assemble_comprehensive_report.py`（报告头标注"未做编码级核验"，同时写出 `/output/yibao_appeal_result.json` 供外部 API 使用）
 

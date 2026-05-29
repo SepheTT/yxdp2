@@ -42,12 +42,16 @@ def main() -> int:
         lines.append(f"- {esc(f.get('item_name'))}：{esc(f.get('suggested_argument'))}")
     lines.append("")
     report_text = "\n".join(lines)
-    (OUTPUT_DIR / REPORT).write_text(report_text, encoding="utf-8")
+    report_path = OUTPUT_DIR / REPORT
+    report_path.write_text(report_text, encoding="utf-8")
     try:
         write_external_result(report_text)
     except Exception as exc:
-        print(f"warning: failed to write external result artifact: {exc}")
-    print(f"wrote {OUTPUT_DIR / REPORT}")
+        print(f"failed to write external result artifact: {exc}")
+        report_path.unlink(missing_ok=True)
+        (OUTPUT_DIR / "yibao_appeal_result.json").unlink(missing_ok=True)
+        return 1
+    print(f"wrote {report_path}")
     return 0
 
 

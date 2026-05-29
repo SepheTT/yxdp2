@@ -20,6 +20,25 @@ class TestValidate(SkillTestCase):
         import validate_result
         self.assertEqual(validate_result.main(), 0)
 
+    def test_work_audit_result_is_normalized_to_output(self):
+        (self.output / "audit_result.json").unlink(missing_ok=True)
+        (self.work / "audit_result.json").write_text(json.dumps({
+            "mode": "self_audit",
+            "findings": [{
+                "item_id": "X1",
+                "mi_code": "C-CLIN",
+                "violation_type": "过度检查",
+                "support_status": "needs_clinical_review",
+                "evidence": [{
+                    "evidence_id": "EV-NOTE-FX-CRP",
+                    "excerpt": "无感染或炎症性疾病普查指征",
+                }],
+            }],
+        }, ensure_ascii=False))
+        import validate_result
+        self.assertEqual(validate_result.main(), 0)
+        self.assertTrue((self.output / "audit_result.json").exists())
+
     def test_excerpt_from_wrong_evidence_id_blocked(self):
         # excerpt 文本真实存在，但绑定到不含该文本的 evidence_id
         self._write([{"item_id": "X1", "mi_code": "C-CLIN", "violation_type": "过度检查",
