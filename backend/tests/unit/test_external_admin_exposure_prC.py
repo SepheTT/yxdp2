@@ -344,6 +344,69 @@ class AdminExposureApiServiceTests(unittest.TestCase):
         )
 
     @patch("app.services.external_skill_exposure_admin_service._validated_runtime_options_for_adapter")
+    @patch("app.services.external_skill_exposure_admin_service.generate_external_api_key")
+    @patch("app.services.external_skill_exposure_admin_service.resolve_external_exposure_readiness")
+    @patch("app.services.external_skill_exposure_admin_service.fetch_one")
+    def test_create_reactivates_archived_exposure_for_same_tenant_external_id(
+        self,
+        mock_fetch_one,
+        mock_readiness,
+        mock_key,
+        mock_validate_runtime_options,
+    ):
+        from app.services.external_skill_exposure_admin_service import create_admin_exposure
+
+        sanitized_options = {"selected_skill_ids": ["skill-chart-qc"], "kb_doc_ids": ["doc-1"]}
+        mock_validate_runtime_options.return_value = sanitized_options
+        mock_readiness.return_value = _setup_required_case_review()
+        mock_fetch_one.side_effect = [
+            {"tenant_id": "hospital-a", "status": "active"},
+            _exposure_row(
+                exposure_id="archived-exposure",
+                tenant_id="hospital-a",
+                external_skill_id="chart_qc.v1",
+                status="archived",
+            ),
+            _exposure_row(
+                exposure_id="archived-exposure",
+                tenant_id="hospital-a",
+                external_skill_id="chart_qc.v1",
+                display_name="病历质控0514",
+                skill_id="skill-chart-qc",
+                skill_version_id="version-chart-qc",
+                adapter_kind="case_review_pdf",
+                status="active",
+                runtime_options_json=json.dumps(sanitized_options),
+            ),
+            {"api_key_id": "key-existing", "key_prefix": "esk_existing"},
+        ]
+
+        result = create_admin_exposure(
+            MagicMock(),
+            {
+                "tenant_id": "hospital-a",
+                "skill_id": "skill-chart-qc",
+                "skill_version_id": "version-chart-qc",
+                "external_skill_id": "chart_qc.v1",
+                "display_name": "病历质控0514",
+                "runtime_options": sanitized_options,
+            },
+            actor_user_id="admin-1",
+        )
+
+        self.assertEqual(result["exposure"]["exposure_id"], "archived-exposure")
+        self.assertEqual(result["exposure"]["status"], "active")
+        self.assertEqual(result["exposure"]["runtime_options"], sanitized_options)
+        self.assertTrue(result["api_key"]["reuse_existing"])
+        mock_key.assert_not_called()
+        update_sql = mock_fetch_one.call_args_list[2].args[1]
+        self.assertIn("UPDATE external_skill_exposures", update_sql)
+        self.assertIn("status = 'active'", update_sql)
+        self.assertNotIn("INSERT INTO external_skill_exposures", update_sql)
+        update_params = mock_fetch_one.call_args_list[2].args[2]
+        self.assertEqual(update_params[-1], "archived-exposure")
+
+    @patch("app.services.external_skill_exposure_admin_service._validated_runtime_options_for_adapter")
     @patch("app.services.external_skill_exposure_admin_service.resolve_external_exposure_readiness")
     @patch("app.services.external_skill_exposure_admin_service.fetch_one")
     def test_create_allows_custom_external_skill_id_when_suggested_id_is_taken(

@@ -123,10 +123,15 @@ def create_admin_exposure(
         skill_id=skill_id,
         runtime_options=raw_runtime_options,
     )
-    _reject_external_skill_collision(conn, tenant_id=tenant_id, external_skill_id=external_skill_id)
+    existing_exposure = _load_external_skill_collision(
+        conn,
+        tenant_id=tenant_id,
+        external_skill_id=external_skill_id,
+    )
+    if existing_exposure and str(existing_exposure.get("status") or "") != "archived":
+        _raise_external_skill_collision(existing_exposure)
     file_policy = _tightened_file_policy(readiness, payload.get("file_policy") or None)
     now = utc_now_iso()
-    exposure_id = str(uuid.uuid4())
     input_schema = {
         "schema_version": "external-input/v1",
         "interface": interface,
@@ -139,38 +144,75 @@ def create_admin_exposure(
         result_artifact_path=contract.get("result_artifact_path"),
         result_schema_version=contract.get("result_schema_version"),
     )
-    row = fetch_one(
-        conn,
-        """
-        INSERT INTO external_skill_exposures(
-            exposure_id, tenant_id, external_skill_id, display_name, skill_id,
-            skill_version_id, adapter_kind, status, input_schema_json,
-            output_schema_json, file_policy_json, runtime_options_json,
-            created_by, created_at, updated_at
+    if existing_exposure:
+        exposure_id = str(existing_exposure["exposure_id"])
+        row = fetch_one(
+            conn,
+            """
+            UPDATE external_skill_exposures
+               SET display_name = %s,
+                   skill_id = %s,
+                   skill_version_id = %s,
+                   adapter_kind = %s,
+                   status = 'active',
+                   input_schema_json = %s,
+                   output_schema_json = %s,
+                   file_policy_json = %s,
+                   runtime_options_json = %s,
+                   updated_at = %s
+             WHERE exposure_id = %s
+             RETURNING exposure_id, tenant_id, external_skill_id, display_name,
+                       skill_id, skill_version_id, adapter_kind, status,
+                       input_schema_json, output_schema_json, file_policy_json,
+                       runtime_options_json, created_by, created_at, updated_at
+            """,
+            (
+                display_name,
+                skill_id,
+                skill_version_id,
+                adapter_kind,
+                _dumps_json(input_schema),
+                _dumps_json(output_schema),
+                _dumps_json(file_policy),
+                _dumps_json(runtime_options),
+                now,
+                exposure_id,
+            ),
         )
-        VALUES (%s, %s, %s, %s, %s, %s, %s, 'active', %s, %s, %s, %s, %s, %s, %s)
-        RETURNING exposure_id, tenant_id, external_skill_id, display_name,
-                  skill_id, skill_version_id, adapter_kind, status,
-                  input_schema_json, output_schema_json, file_policy_json,
-                  runtime_options_json, created_by, created_at, updated_at
-        """,
-        (
-            exposure_id,
-            tenant_id,
-            external_skill_id,
-            display_name,
-            skill_id,
-            skill_version_id,
-            adapter_kind,
-            _dumps_json(input_schema),
-            _dumps_json(output_schema),
-            _dumps_json(file_policy),
-            _dumps_json(runtime_options),
-            actor_user_id,
-            now,
-            now,
-        ),
-    )
+    else:
+        exposure_id = str(uuid.uuid4())
+        row = fetch_one(
+            conn,
+            """
+            INSERT INTO external_skill_exposures(
+                exposure_id, tenant_id, external_skill_id, display_name, skill_id,
+                skill_version_id, adapter_kind, status, input_schema_json,
+                output_schema_json, file_policy_json, runtime_options_json,
+                created_by, created_at, updated_at
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s, 'active', %s, %s, %s, %s, %s, %s, %s)
+            RETURNING exposure_id, tenant_id, external_skill_id, display_name,
+                      skill_id, skill_version_id, adapter_kind, status,
+                      input_schema_json, output_schema_json, file_policy_json,
+                      runtime_options_json, created_by, created_at, updated_at
+            """,
+            (
+                exposure_id,
+                tenant_id,
+                external_skill_id,
+                display_name,
+                skill_id,
+                skill_version_id,
+                adapter_kind,
+                _dumps_json(input_schema),
+                _dumps_json(output_schema),
+                _dumps_json(file_policy),
+                _dumps_json(runtime_options),
+                actor_user_id,
+                now,
+                now,
+            ),
+        )
     response: dict[str, Any] = {"exposure": _project_exposure(row or {"exposure_id": exposure_id})}
     if tenant_id:
         response["api_key"] = _get_or_create_tenant_key(
@@ -476,16 +518,15 @@ def _readiness_for_requested_external_skill_id(readiness: dict[str, Any], extern
     return normalized
 
 
-def _reject_external_skill_collision(conn: Any, *, tenant_id: str | None, external_skill_id: str) -> None:
+def _load_external_skill_collision(conn: Any, *, tenant_id: str | None, external_skill_id: str) -> dict[str, Any] | None:
     if tenant_id:
         row = fetch_one(
             conn,
             """
-            SELECT exposure_id
+            SELECT exposure_id, status
             FROM external_skill_exposures
             WHERE tenant_id = %s
               AND external_skill_id = %s
-              AND status <> 'archived'
             LIMIT 1
             """,
             (tenant_id, external_skill_id),
@@ -494,21 +535,27 @@ def _reject_external_skill_collision(conn: Any, *, tenant_id: str | None, extern
         row = fetch_one(
             conn,
             """
-            SELECT exposure_id
+            SELECT exposure_id, status
             FROM external_skill_exposures
             WHERE tenant_id IS NULL
               AND external_skill_id = %s
-              AND status <> 'archived'
             LIMIT 1
             """,
             (external_skill_id,),
         )
-    if row:
-        raise ExternalExposureAdminError(
-            409,
-            "EXTERNAL_SKILL_ID_COLLISION",
-            "An exposure already uses this external_skill_id for the tenant.",
-        )
+    return dict(row) if row else None
+
+
+def _raise_external_skill_collision(existing: dict[str, Any]) -> None:
+    raise ExternalExposureAdminError(
+        409,
+        "EXTERNAL_SKILL_ID_COLLISION",
+        "An exposure already uses this external_skill_id for the tenant.",
+        details={
+            "exposure_id": existing.get("exposure_id"),
+            "status": existing.get("status"),
+        },
+    )
 
 
 def _create_tenant_key(conn: Any, *, tenant_id: str, display_name: str) -> dict[str, Any]:
