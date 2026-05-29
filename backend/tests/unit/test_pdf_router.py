@@ -677,12 +677,35 @@ class TestSelectiveVlmOcrParser(unittest.TestCase):
         pages = [self._page("第一页已有足够文本" * 8), self._page("第二页已有足够文本" * 8)]
         with patch("app.parsing.vlm_ocr_parser.get_settings", return_value=self._settings()), \
              patch.dict(sys.modules, {"fitz": self._fitz_module(pages)}), \
-             patch("app.parsing.vlm_ocr_parser._ocr_batch", return_value=["第一页 OCR 文本", ""]):
+             patch("app.parsing.vlm_ocr_parser._ocr_batch", return_value=["第一页 OCR 文本", ""]), \
+             patch("app.parsing.vlm_ocr_parser._retry_empty_ocr_pages_with_rotations", return_value=["第一页 OCR 文本", ""]):
             result = parse_pdf_with_vlm(Path("/tmp/text.pdf"), force_all_pages=True)
 
         self.assertEqual(result.parse_status, "failed")
         self.assertEqual(result.text, "")
         self.assertEqual(result.parse_failed_pages, 1)
+        self.assertEqual(result.parse_sources, ["force_vlm_ocr"])
+
+    def test_force_vlm_ocr_recovers_empty_rotated_page(self):
+        import sys
+        from app.parsing.vlm_ocr_parser import parse_pdf_with_vlm
+
+        pages = [self._page("第一页已有足够文本" * 8), self._page("第二页已有足够文本" * 8)]
+        with patch("app.parsing.vlm_ocr_parser.get_settings", return_value=self._settings()), \
+             patch.dict(sys.modules, {"fitz": self._fitz_module(pages)}), \
+             patch("app.parsing.vlm_ocr_parser._ocr_batch", return_value=["第一页 OCR 文本", ""]) as mock_ocr, \
+             patch(
+                 "app.parsing.vlm_ocr_parser._retry_empty_ocr_pages_with_rotations",
+                 return_value=["第一页 OCR 文本", "第二页旋转 OCR 文本"],
+             ) as mock_retry:
+            result = parse_pdf_with_vlm(Path("/tmp/text.pdf"), force_all_pages=True)
+
+        self.assertEqual(mock_ocr.call_args.args[1], [0, 1])
+        mock_retry.assert_called_once()
+        self.assertEqual(result.parse_status, "success")
+        self.assertEqual(result.parse_failed_pages, 0)
+        self.assertEqual(result.ocr_pages, 2)
+        self.assertEqual([page["text"] for page in result.pages], ["第一页 OCR 文本", "第二页旋转 OCR 文本"])
         self.assertEqual(result.parse_sources, ["force_vlm_ocr"])
 
 

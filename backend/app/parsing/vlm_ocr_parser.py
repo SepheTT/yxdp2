@@ -116,6 +116,13 @@ def parse_pdf_with_vlm(
                         for idx in batch_indices:
                             page_results[idx]["source"] = "ocr_failed"
                         continue
+                    texts = _retry_empty_ocr_pages_with_rotations(
+                        doc,
+                        batch_indices,
+                        texts,
+                        path,
+                        trace_context=trace_context,
+                    )
                     for offset, idx in enumerate(batch_indices):
                         text = texts[offset] if offset < len(texts) else ""
                         if text.strip():
@@ -247,6 +254,95 @@ def _ocr_batch(
             Path(tmp.name).unlink(missing_ok=True)
         except OSError:
             pass
+
+
+def _retry_empty_ocr_pages_with_rotations(
+    doc,
+    page_indices: list[int],
+    texts: list[str],
+    original_path: Path,
+    *,
+    trace_context: dict | None = None,
+) -> list[str]:
+    """Retry pages that came back empty after batch OCR with rotated single-page PDFs."""
+    if not texts:
+        return texts
+    resolved = list(texts)
+    for offset, page_idx in enumerate(page_indices):
+        if offset < len(resolved) and str(resolved[offset] or "").strip():
+            continue
+        retry_text = _retry_single_page_rotations(
+            doc,
+            page_idx,
+            original_path,
+            trace_context=trace_context,
+        )
+        if retry_text.strip():
+            logger.info(
+                "vlm_ocr_parser: rotated OCR retry recovered text for %s page %d (%d chars)",
+                original_path.name,
+                page_idx + 1,
+                len(retry_text.strip()),
+            )
+            while len(resolved) <= offset:
+                resolved.append("")
+            resolved[offset] = retry_text
+    return resolved
+
+
+def _retry_single_page_rotations(
+    doc,
+    page_idx: int,
+    original_path: Path,
+    *,
+    trace_context: dict | None = None,
+) -> str:
+    import fitz
+
+    for rotation in (90, 270, 180):
+        tmp = tempfile.NamedTemporaryFile(suffix=f"-rot{rotation}.pdf", delete=False)
+        tmp_path = Path(tmp.name)
+        tmp.close()
+        new_doc = fitz.open()
+        try:
+            new_doc.insert_pdf(doc, from_page=page_idx, to_page=page_idx)
+            page = new_doc[0]
+            page.set_rotation((int(page.rotation or 0) + rotation) % 360)
+            new_doc.save(str(tmp_path))
+        except Exception:
+            logger.warning(
+                "vlm_ocr_parser: failed to prepare rotated retry for %s page %d rotation %d",
+                original_path.name,
+                page_idx + 1,
+                rotation,
+                exc_info=True,
+            )
+            continue
+        finally:
+            new_doc.close()
+
+        try:
+            result = _parse_pdf_batch_with_vlm(
+                tmp_path,
+                on_page_limit="fail",
+                trace_context=trace_context,
+            )
+            if result.parse_status == "success" and str(result.text or "").strip():
+                return str(result.text or "")
+        except Exception:
+            logger.warning(
+                "vlm_ocr_parser: rotated OCR retry failed for %s page %d rotation %d",
+                original_path.name,
+                page_idx + 1,
+                rotation,
+                exc_info=True,
+            )
+        finally:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+    return ""
 
 
 def _parse_pdf_batch_with_vlm(
