@@ -74,6 +74,38 @@ def _project_ppi_records(records: list[dict]) -> dict:
     )
 
 
+def _project_ppi_records_from_table_report(records: list[dict]) -> dict:
+    from app.external.record_findings_projection import project_prescription_review_to_record_findings
+    from app.graph.nodes.generate_table_batch_report import generate_table_batch_report
+    from app.skills_runtime.prescription_review_engine.engine import run_ppi_rule_engine
+    from app.skills_runtime.prescription_review_engine.facts import build_table_patient_facts
+    from app.skills_runtime.prescription_review_engine.json_parser import parse_prescription_json_payload
+    from app.tools.bind_evidence import bind_evidence
+
+    request_input = _ppi_input(records=records)
+    sheet = parse_prescription_json_payload(request_input)
+    patients, _ = build_table_patient_facts(sheet)
+    findings, _ = run_ppi_rule_engine({"table_patient_facts": patients})
+    for finding in findings:
+        finding["evidence"] = bind_evidence(finding, finding["_evidence_candidates"])
+    state = generate_table_batch_report({
+        "run_id": "table-report-projection-test",
+        "expanded_table_sheet": sheet,
+        "table_patient_facts": patients,
+        "findings": findings,
+        "runtime_adapter": "clinical_prescription_json",
+        "product_id": "ppi_single_review",
+    })
+    return project_prescription_review_to_record_findings(
+        {
+            "findings": [],
+            "table_batch_report": state["table_batch_report"],
+        },
+        request_input,
+        {"external_run_id": "task-ppi-table-report", "completed_at": "done"},
+    )
+
+
 class ExternalPrescriptionReviewFacadeTests(unittest.TestCase):
     def _ctx(self):
         from app.services.external_skill_facade_service import ExternalAuthContext
@@ -467,6 +499,56 @@ class PrescriptionRecordFindingsProjectionTests(unittest.TestCase):
         self.assertEqual(result["finding_count"], 0)
         self.assertEqual(result["completed_count"], 1)
         self.assertEqual(result["records"][0]["status"], "completed")
+
+    def test_projection_uses_table_batch_rule_hits_for_multi_record_ppi_single(self):
+        result = _project_ppi_records_from_table_report([
+            {
+                "record_id": "RX20260526001",
+                "row_index": 1,
+                "prescription_no": "RX20260526001",
+                "patient": {"id": "P20260526001", "name": "张三", "gender": "男", "age": 35},
+                "department": "呼吸内科",
+                "diagnosis": ["上呼吸道感染"],
+                "drugs": [
+                    {
+                        "drug_id": "drug-1",
+                        "drug_name": "奥美拉唑肠溶片",
+                        "dose": 20,
+                        "dose_unit": "mg",
+                        "frequency": "qd",
+                        "route": "口服",
+                        "days": 7,
+                    }
+                ],
+            },
+            {
+                "record_id": "RX20260526002",
+                "row_index": 2,
+                "prescription_no": "RX20260526002",
+                "patient": {"id": "P20260526002", "name": "李四", "gender": "女", "age": 42},
+                "department": "消化内科",
+                "diagnosis": ["胃溃疡"],
+                "drugs": [
+                    {
+                        "drug_id": "drug-2",
+                        "drug_name": "雷贝拉唑钠肠溶片",
+                        "dose": 20,
+                        "dose_unit": "mg",
+                        "frequency": "qd",
+                        "route": "口服",
+                        "days": 84,
+                    }
+                ],
+            },
+        ])
+
+        self.assertEqual(result["record_count"], 2)
+        self.assertEqual(result["finding_count"], 2)
+        by_record = {record["record_id"]: record for record in result["records"]}
+        self.assertEqual(by_record["RX20260526001"]["findings"][0]["rule_id"], "ppi_indication_required_v1")
+        self.assertEqual(by_record["RX20260526002"]["findings"][0]["rule_id"], "ppi_dose_route_frequency_required_v1")
+        self.assertIn("上呼吸道感染", by_record["RX20260526001"]["findings"][0]["conclusion"])
+        self.assertIn("84天", by_record["RX20260526002"]["findings"][0]["trigger_reason"])
 
     def test_ppi_single_json_dose_hit_projects_explainable_payload(self):
         from app.external.record_findings_projection import project_prescription_review_to_record_findings

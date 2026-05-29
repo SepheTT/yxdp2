@@ -421,6 +421,35 @@ def _findings_by_record(
     return by_record
 
 
+def _table_batch_rule_hit_findings(report: dict[str, Any]) -> list[dict[str, Any]]:
+    """Flatten table-batch rule hits into finding-like records for PPI-Single.
+
+    The clinical prescription JSON workflow exposes the per-record screening truth in
+    `table_batch_report.patients[].rule_hits`. The top-level `analysis_result.findings`
+    can be summarized or missing record ids after report generation, so external
+    record_findings must prefer the table report when it is available.
+    """
+    findings: list[dict[str, Any]] = []
+    for patient in _as_list(report.get("patients")):
+        if not isinstance(patient, dict):
+            continue
+        patient_id = _text(patient.get("patient_id") or patient.get("patient_key"))
+        rule_hits = _as_dict(patient.get("rule_hits"))
+        for hits in rule_hits.values():
+            for hit in _as_list(hits):
+                if not isinstance(hit, dict):
+                    continue
+                item = dict(hit)
+                if patient_id and not _text(item.get("patient_id")):
+                    item["patient_id"] = patient_id
+                if patient_id and not _text(item.get("patient_key")):
+                    item["patient_key"] = patient_id
+                if not _text(item.get("finding_type")):
+                    item["finding_type"] = "issue"
+                findings.append(item)
+    return findings
+
+
 def _dimension_label(finding: dict[str, Any]) -> str:
     payload = _as_dict(finding.get("payload") or finding.get("payload_json"))
     generic_finding_types = {"issue", "ok", "needs_plan", "insufficient", "insufficient_info"}
@@ -732,7 +761,11 @@ def project_prescription_review_to_record_findings(
     records_in = _input_records(request_input)
     table_batch_report = _as_dict(analysis_result.get("table_batch_report"))
     patients_by_id = _patient_reports_by_id(table_batch_report)
-    findings_by_record = _findings_by_record(_as_list(analysis_result.get("findings")), records=records_in)
+    report_findings = _table_batch_rule_hit_findings(table_batch_report)
+    findings_by_record = _findings_by_record(
+        report_findings or _as_list(analysis_result.get("findings")),
+        records=records_in,
+    )
     records_out: list[dict[str, Any]] = []
 
     for record in records_in:
