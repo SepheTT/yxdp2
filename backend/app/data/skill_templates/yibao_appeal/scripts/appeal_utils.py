@@ -174,5 +174,12 @@ def open_ro(path):
 def find_enc_sqlite():
     if not INPUT_DIR.exists():
         return None
-    found = sorted(INPUT_DIR.rglob("ENC-*.sqlite"))
-    return found[0] if found else None
+    preferred = sorted(INPUT_DIR.rglob("ENC-*.sqlite"))
+    if preferred:
+        return preferred[0]
+    candidates = []
+    for path in sorted(INPUT_DIR.rglob("*.sqlite")):
+        if path.name == "rule_export.db" or path.name.startswith("rule_export."):
+            continue
+        candidates.append(path)
+    return candidates[0] if candidates else None

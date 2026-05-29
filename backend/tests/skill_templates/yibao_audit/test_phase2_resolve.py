@@ -27,6 +27,17 @@ class TestPhase2Resolve(SkillTestCase):
         self.assertFalse(ctx["notice_present"])
         self.assertEqual(ctx["mode"], "self_audit")
 
+    def test_non_enc_named_sqlite_is_accepted(self):
+        renamed = self.input / "EXP-20260529T102527.168736914Z.sqlite"
+        self.enc_path.rename(renamed)
+        fixtures.write_notice(self.work, fixtures.DRUG_INDICATION_NOTICE)
+        import resolve_context
+        self.assertEqual(resolve_context.main(), 0)
+        ctx = json.loads((self.work / "audit_context.json").read_text())
+        self.assertEqual(ctx["source_kind"], "structured")
+        self.assertEqual(ctx["mode"], "comprehensive")
+        self.assertEqual(ctx["enc_db_path"], "/input/EXP-20260529T102527.168736914Z.sqlite")
+
     def test_invalid_sqlite_error_code(self):
         (self.input / "ENC-IP-BROKEN.sqlite").write_text("not a sqlite file")
         # 删除有效 fixture，使 BROKEN 成为唯一/首选 ENC
