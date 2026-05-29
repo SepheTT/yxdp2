@@ -67,13 +67,50 @@ def claim_one_external_run(conn: Any, worker_id: str) -> dict[str, Any] | None:
     claimed = fetch_one(
         conn,
         """
-        WITH candidate AS (
-            SELECT r.external_run_id
+        WITH candidate_pool AS (
+            SELECT r.external_run_id,
+                   r.tenant_id,
+                   r.external_skill_id,
+                   r.created_at,
+                   NULLIF(
+                       COALESCE(
+                           NULLIF(NULLIF(e.runtime_options_json, '')::jsonb ->> 'external_concurrency_limit', ''),
+                           NULLIF(NULLIF(e.runtime_options_json, '')::jsonb ->> 'max_concurrent_runs', '')
+                       ),
+                       ''
+                   ) AS raw_concurrency_limit
             FROM external_skill_runs r
+            JOIN external_skill_exposures e ON e.exposure_id = r.exposure_id
             WHERE r.status = 'accepted'
             ORDER BY r.created_at, r.external_run_id
+            LIMIT 50
+            FOR UPDATE OF r SKIP LOCKED
+        ),
+        limited_candidate_pool AS (
+            SELECT external_run_id,
+                   tenant_id,
+                   external_skill_id,
+                   created_at,
+                   CASE
+                     WHEN raw_concurrency_limit ~ '^[0-9]+$'
+                       THEN GREATEST(1, LEAST(100, raw_concurrency_limit::integer))
+                     ELSE NULL
+                   END AS concurrency_limit
+            FROM candidate_pool
+        ),
+        candidate AS (
+            SELECT p.external_run_id
+            FROM limited_candidate_pool p
+            WHERE p.concurrency_limit IS NULL
+               OR (
+                    SELECT COUNT(1)
+                    FROM external_skill_runs active
+                    WHERE active.status = 'running'
+                      AND active.tenant_id IS NOT DISTINCT FROM p.tenant_id
+                      AND active.external_skill_id = p.external_skill_id
+                  ) < p.concurrency_limit
+            ORDER BY p.created_at, p.external_run_id
             LIMIT 1
-            FOR UPDATE SKIP LOCKED
         )
         UPDATE external_skill_runs r
         SET status = 'running',

@@ -117,9 +117,25 @@ class ExternalFacadeWorkerTests(unittest.TestCase):
 
         self.assertEqual(row["external_run_id"], "ext-1")
         sql = mock_fetch_one.call_args.args[1]
-        self.assertIn("FOR UPDATE SKIP LOCKED", sql)
+        self.assertIn("FOR UPDATE OF r SKIP LOCKED", sql)
         self.assertIn("worker_heartbeat_at", sql)
         self.assertIn("status = 'running'", sql)
+        self.assertIn("external_concurrency_limit", sql)
+        self.assertIn("active.status = 'running'", sql)
+
+    def test_claim_respects_per_external_skill_concurrency_limit(self):
+        from app.external.worker import claim_one_external_run
+
+        with patch("app.external.worker.fetch_one", return_value=None) as mock_fetch_one, patch(
+            "app.external.worker.load_external_run_for_worker"
+        ) as mock_load:
+            row = claim_one_external_run(MagicMock(), "worker-1")
+
+        self.assertIsNone(row)
+        mock_load.assert_not_called()
+        sql = mock_fetch_one.call_args.args[1]
+        self.assertIn("max_concurrent_runs", sql)
+        self.assertIn("COUNT(1)", sql)
 
     def test_unknown_adapter_kind_fails_fast(self):
         from app.external.worker import submit_claimed_run
