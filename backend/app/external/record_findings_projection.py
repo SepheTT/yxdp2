@@ -569,7 +569,7 @@ def _conclusion_text(
         if actual_text:
             parts.append(f"实际为{actual_text}")
         if expected_text:
-            parts.append(f"期望为{expected_text}")
+            parts.append(f"推荐为{expected_text}")
         if detail:
             parts.append(f"命中原因：{detail}")
         return "；".join(parts) + "，判定为 PPI 用法用量需复核。"

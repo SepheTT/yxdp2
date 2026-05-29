@@ -617,11 +617,12 @@ class PrescriptionRecordFindingsProjectionTests(unittest.TestCase):
         self.assertEqual(finding["actual"]["dose"], "20mg")
         self.assertEqual(finding["expected"]["single_dose"], "40mg")
         self.assertGreaterEqual(len(finding["violations"]), 2)
-        self.assertIn("单次剂量20mg超出期望40mg", finding["trigger_reason"])
+        self.assertIn("实际单次剂量20mg，低于推荐单次剂量40mg", finding["trigger_reason"])
         self.assertNotIn("PPI route", finding["trigger_reason"])
         self.assertIn("艾司奥美拉唑镁肠溶片", finding["conclusion"])
         self.assertIn("单次剂量20mg", finding["conclusion"])
         self.assertIn("单次剂量40mg", finding["conclusion"])
+        self.assertIn("推荐为", finding["conclusion"])
         self.assertIn("给药途径口服", finding["conclusion"])
         self.assertNotIn("给药途径oral", finding["conclusion"])
         self.assertEqual(finding["recommendation"], finding["conclusion"])
@@ -1101,7 +1102,7 @@ def _analysis_result_fixture() -> dict:
                 "conclusion_text": "PPI 用法用量需复核",
                 "payload": {
                     "rule_dimension": "dose_out_of_range",
-                    "trigger_explanation": "命中 regimen，实际疗程短于期望。",
+                    "trigger_explanation": "命中 regimen，实际疗程短于推荐疗程。",
                     "expected_vs_actual": {
                         "actual": {"drug_name": "奥美拉唑肠溶胶囊", "dose": "20mg", "duration": "7天"},
                         "expected": {"dose": "20mg", "duration": "14-28天"},

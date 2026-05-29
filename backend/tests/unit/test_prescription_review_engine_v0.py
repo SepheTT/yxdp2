@@ -543,6 +543,7 @@ class PrescriptionReviewEngineV0Tests(unittest.TestCase):
         self.assertEqual(findings[0]["rule_group"], "dose_out_of_range")
         payload = findings[0]["payload"]
         self.assertIn("expected_vs_actual", payload)
+        self.assertIn("实际疗程7天，短于推荐疗程范围28天-56天", payload["expected_vs_actual"]["reason"])
         self.assertTrue(payload["matched_assets"])
         self.assertTrue([
             item for item in findings[0]["_evidence_candidates"]

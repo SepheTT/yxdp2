@@ -37,6 +37,13 @@ ALLOWED_RULE_OPS = frozenset({
 })
 _BROAD_REGIMEN_TAGS = frozenset({"GERD", "peptic_ulcer"})
 _SYMPTOM_ONLY_INDICATION_TAGS = frozenset({"symptomatic_gerd"})
+_ROUTE_DISPLAY_LABELS = {
+    "oral": "口服",
+    "po": "口服",
+    "iv_drip": "静脉滴注",
+    "ivdrip": "静脉滴注",
+    "iv": "静脉给药",
+}
 
 
 def _text(value: Any) -> str:
@@ -147,6 +154,46 @@ def _number_text(value: Any, unit: str = "") -> str:
     if isinstance(value, (int, float)):
         return f"{float(value):g}{unit}"
     return ""
+
+
+def _recommended_value_text(field_label: str, min_value: Any, max_value: Any, unit: str = "") -> str:
+    value = _range_text(min_value, max_value, unit)
+    if not value:
+        return f"推荐{field_label}"
+    if isinstance(min_value, (int, float)) and isinstance(max_value, (int, float)) and float(min_value) == float(max_value):
+        return f"推荐{field_label}{value}"
+    return f"推荐{field_label}范围{value}"
+
+
+def _comparison_reason(
+    field_label: str,
+    actual_value: Any,
+    min_value: Any,
+    max_value: Any,
+    unit: str = "",
+    *,
+    below_word: str = "低于",
+    above_word: str = "高于",
+) -> str:
+    actual_text = _number_text(actual_value, unit) or "缺失"
+    recommended_text = _recommended_value_text(field_label, min_value, max_value, unit)
+    if not isinstance(actual_value, (int, float)):
+        return f"实际{field_label}{actual_text}，无法与{recommended_text}核对"
+    if isinstance(min_value, (int, float)) and actual_value < min_value:
+        return f"实际{field_label}{actual_text}，{below_word}{recommended_text}"
+    if isinstance(max_value, (int, float)) and actual_value > max_value:
+        return f"实际{field_label}{actual_text}，{above_word}{recommended_text}"
+    return f"实际{field_label}{actual_text}，不在{recommended_text}内"
+
+
+def _route_display_text(value: Any) -> str:
+    text = _text(value)
+    if not text:
+        return ""
+    parts = [part.strip() for part in re.split(r"\s*/\s*", text) if part.strip()]
+    if len(parts) > 1:
+        return " / ".join(_ROUTE_DISPLAY_LABELS.get(part.lower(), part) for part in parts)
+    return _ROUTE_DISPLAY_LABELS.get(text.lower(), text)
 
 
 def _rx_actual_summary(rx: dict[str, Any]) -> dict[str, Any]:
@@ -912,7 +959,7 @@ def _administration_constraint_violations(
             "field": "route",
             "actual": route,
             "expected": required_route,
-            "reason": f"给药途径{route}不符合期望{required_route}",
+            "reason": f"实际给药途径为{_route_display_text(route)}，不符合推荐途径{_route_display_text(required_route)}",
         })
 
     max_duration_days = constraint.get("max_duration_days")
@@ -921,7 +968,15 @@ def _administration_constraint_violations(
             "field": "duration",
             "actual": _number_text(duration, "天"),
             "expected": _number_text(max_duration_days, "天"),
-            "reason": f"注射疗程{_number_text(duration, '天')}超过期望{_number_text(max_duration_days, '天')}",
+            "reason": _comparison_reason(
+                "注射疗程",
+                duration,
+                None,
+                max_duration_days,
+                "天",
+                below_word="短于",
+                above_word="长于",
+            ),
         })
 
     diluents = [_text(item) for item in constraint.get("diluents") or [] if _text(item)]
@@ -931,7 +986,7 @@ def _administration_constraint_violations(
             "field": "diluent",
             "actual": diluent,
             "expected": expected,
-            "reason": f"溶媒{diluent}不在期望范围{expected}",
+            "reason": f"实际溶媒为{diluent}，不在推荐溶媒范围{expected}内",
         })
 
     min_infusion = constraint.get("min_infusion_minutes")
@@ -941,14 +996,30 @@ def _administration_constraint_violations(
             "field": "infusion_minutes",
             "actual": _number_text(infusion_minutes, "分钟"),
             "expected": _range_text(min_infusion, max_infusion, "分钟"),
-            "reason": f"滴注时间{_number_text(infusion_minutes, '分钟')}短于期望{_range_text(min_infusion, max_infusion, '分钟')}",
+            "reason": _comparison_reason(
+                "滴注时间",
+                infusion_minutes,
+                min_infusion,
+                max_infusion,
+                "分钟",
+                below_word="短于",
+                above_word="长于",
+            ),
         })
     if isinstance(infusion_minutes, (int, float)) and isinstance(max_infusion, (int, float)) and infusion_minutes > max_infusion:
         violations.append({
             "field": "infusion_minutes",
             "actual": _number_text(infusion_minutes, "分钟"),
             "expected": _range_text(min_infusion, max_infusion, "分钟"),
-            "reason": f"滴注时间{_number_text(infusion_minutes, '分钟')}长于期望{_range_text(min_infusion, max_infusion, '分钟')}",
+            "reason": _comparison_reason(
+                "滴注时间",
+                infusion_minutes,
+                min_infusion,
+                max_infusion,
+                "分钟",
+                below_word="短于",
+                above_word="长于",
+            ),
         })
 
     max_reconstitution = constraint.get("max_reconstituted_solution_hours")
@@ -961,7 +1032,15 @@ def _administration_constraint_violations(
             "field": "reconstitution_elapsed_hours",
             "actual": _number_text(reconstitution_elapsed_hours, "小时"),
             "expected": _number_text(max_reconstitution, "小时"),
-            "reason": f"复溶/配制后时间{_number_text(reconstitution_elapsed_hours, '小时')}超过期望{_number_text(max_reconstitution, '小时')}",
+            "reason": _comparison_reason(
+                "复溶/配制后时间",
+                reconstitution_elapsed_hours,
+                None,
+                max_reconstitution,
+                "小时",
+                below_word="短于",
+                above_word="长于",
+            ),
         })
 
     return violations
@@ -1143,33 +1222,63 @@ def _condition_detail(
             require_route_match=op not in {"route_not_allowed", "frequency_not_allowed"},
         )
         assets.extend(_regimen_asset(item) for item in regimens)
+        normalized = rx.get("normalized") if isinstance(rx.get("normalized"), dict) else {}
         if op == "dose_outside_range":
             min_value, max_value = _dose_limits_for_rx(rx, patient=patient, args=args, clinical_dictionaries=clinical_dictionaries)
-            expected = {"single_dose": _range_text(min_value, max_value, _text((rx.get("normalized") or {}).get("dose_unit")))}
-            reason_parts.append(f"单次剂量{actual.get('dose') or '缺失'}超出期望{expected['single_dose']}")
+            dose_unit = _text(normalized.get("dose_unit"))
+            expected = {"single_dose": _range_text(min_value, max_value, dose_unit)}
+            reason_parts.append(
+                _comparison_reason(
+                    "单次剂量",
+                    normalized.get("dose_value"),
+                    min_value,
+                    max_value,
+                    dose_unit,
+                )
+            )
         elif op == "daily_dose_outside_range":
-            normalized = rx.get("normalized") if isinstance(rx.get("normalized"), dict) else {}
             dose = normalized.get("dose_value")
             multiplier = _frequency_multiplier(_normalized_value(rx, "frequency_normalized"))
             daily = float(dose) * float(multiplier) if isinstance(dose, (int, float)) and isinstance(multiplier, (int, float)) else None
             min_value, max_value = _regimen_daily_dose_limits_for_rx(rx, patient, clinical_dictionaries=clinical_dictionaries)
             expected = {"daily_dose": _range_text(min_value, max_value, _text(normalized.get("dose_unit")))}
             actual["daily_dose"] = _number_text(daily, _text(normalized.get("dose_unit")))
-            reason_parts.append(f"日剂量{actual.get('daily_dose') or '缺失'}超出期望{expected['daily_dose']}")
+            reason_parts.append(
+                _comparison_reason(
+                    "日剂量",
+                    daily,
+                    min_value,
+                    max_value,
+                    _text(normalized.get("dose_unit")),
+                )
+            )
         elif op == "duration_outside_range":
             min_days, max_days = _regimen_duration_limits_for_rx(rx, patient, clinical_dictionaries=clinical_dictionaries)
             expected = {"duration": _range_text(min_days, max_days, "天")}
-            reason_parts.append(f"疗程{actual.get('duration') or '缺失'}超出期望{expected['duration']}")
+            reason_parts.append(
+                _comparison_reason(
+                    "疗程",
+                    normalized.get("duration_days"),
+                    min_days,
+                    max_days,
+                    "天",
+                    below_word="短于",
+                    above_word="长于",
+                )
+            )
         elif op == "route_not_allowed":
             regimen_allowed = _regimen_allowed_values(rx, patient, key="route", clinical_dictionaries=clinical_dictionaries)
             allowed = regimen_allowed or {_text(item) for item in args.get("allowed") or [] if _text(item)}
             expected = {"route": " / ".join(sorted(allowed))}
-            reason_parts.append(f"给药途径{actual.get('route') or '缺失'}不在期望范围{expected['route']}")
+            reason_parts.append(
+                f"实际给药途径为{_route_display_text(actual.get('route')) or '缺失'}，"
+                f"不在推荐途径范围{_route_display_text(expected['route'])}内"
+            )
         elif op == "frequency_not_allowed":
             regimen_allowed = _regimen_allowed_values(rx, patient, key="frequency", clinical_dictionaries=clinical_dictionaries)
             allowed = regimen_allowed or {_text(item) for item in args.get("allowed") or [] if _text(item)}
             expected = {"frequency": " / ".join(sorted(allowed))}
-            reason_parts.append(f"频次{actual.get('frequency') or '缺失'}不在期望范围{expected['frequency']}")
+            reason_parts.append(f"实际频次为{actual.get('frequency') or '缺失'}，不在推荐频次范围{expected['frequency']}内")
 
     elif op == "administration_constraint_violation":
         rx = matched[0]
