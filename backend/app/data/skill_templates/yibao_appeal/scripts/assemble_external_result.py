@@ -10,6 +10,7 @@ from appeal_utils import OUTPUT_DIR, WORK_DIR, load_json, write_json
 SCHEMA_VERSION = "yibao_appeal_result/v1"
 RESULT_FILE = "yibao_appeal_result.json"
 SIMULATION_WARNING = "simulated_argument 仅供医生训练/参考，不代表已核实事实，不得作为真实证据或正式申诉依据。"
+OFFICIAL_ARGUMENT_SUPPORT_STATUSES = {"strong_support", "partial_support"}
 
 
 def _text(value: Any) -> str:
@@ -70,6 +71,54 @@ def _same_discount_argument(check: dict[str, Any]) -> str:
     if detail:
         return f"经核对收费明细，{detail}。医保初审认定未体现折价收费与实际收费记录不符，申请予以复核。"
     return f"经核对收费明细，{items}同切口同台手术已按折价口径计费，医保初审认定不成立，申请予以复核。"
+
+
+def _sentence(text: str) -> str:
+    return text if text.endswith(("。", "！", "？", ".", "!", "?")) else f"{text}。"
+
+
+def _real_evidence(raw: dict[str, Any]) -> list[dict[str, Any]]:
+    return [
+        ev
+        for ev in _as_list(raw.get("evidence"))
+        if isinstance(ev, dict) and (_text(ev.get("evidence_id")) or _text(ev.get("excerpt")))
+    ]
+
+
+def _fallback_suggested_argument(raw: dict[str, Any], notice_point: dict[str, Any] | None) -> str | None:
+    support_status = _text(raw.get("support_status"))
+    if support_status not in OFFICIAL_ARGUMENT_SUPPORT_STATUSES:
+        return None
+    evidence = _real_evidence(raw)
+    if not evidence:
+        return None
+
+    notice_point = notice_point or {}
+    alleged_item = (
+        _first_text(raw, "alleged_item", "target_item", "item_name")
+        or _first_text(notice_point, "alleged_item", "target_item", "item_name")
+        or "相关项目"
+    )
+    policy_reference = raw.get("policy_reference") if isinstance(raw.get("policy_reference"), dict) else {}
+    policy_limit = (
+        _first_text(raw, "policy_limit", "limit", "limited_payment_condition")
+        or _first_text(policy_reference, "rule_content", "basis", "policy_limit")
+    )
+    excerpts = [_text(ev.get("excerpt")) for ev in evidence if _text(ev.get("excerpt"))]
+    reasoning = _text_or_none(raw.get("reasoning"))
+
+    parts = [f"针对{alleged_item}的审核意见，经核查病历资料，发现可用于申诉复核的客观依据。"]
+    if policy_limit:
+        parts.append(f"相关医保限制条件为：{policy_limit}。")
+    if excerpts:
+        parts.append(f"相关病历证据显示：{'；'.join(excerpts[:2])}。")
+    if reasoning:
+        parts.append(f"系统分析意见：{_sentence(reasoning)}")
+    if support_status == "strong_support":
+        parts.append("现有证据支持申诉，请求医保部门结合病历证据予以复核。")
+    else:
+        parts.append("现有证据对申诉理由形成部分支持，但仍需结合医保口径、诊断编码和完整原始材料复核；建议将上述证据作为补充申诉依据，请求医保部门重新审核。")
+    return "".join(parts)
 
 
 def _evidence_record(raw: dict[str, Any]) -> dict[str, Any] | None:
@@ -139,7 +188,10 @@ def _appeal_items(
         elif simulated:
             suggested_argument = None
         else:
-            suggested_argument = _text_or_none(raw.get("suggested_argument"))
+            suggested_argument = _text_or_none(raw.get("suggested_argument")) or _fallback_suggested_argument(
+                raw,
+                notice_points.get(point_id),
+            )
         policy_basis = raw.get("policy_basis") if isinstance(raw.get("policy_basis"), dict) else {}
         evidence = [
             record

@@ -98,6 +98,45 @@ class TestExternalResultArtifact(SkillTestCase):
         self.assertIn("可按以下方向核实", item["simulated_argument"])
         self.assertIn("SIMULATED_ARGUMENT_PRESENT", [warning["code"] for warning in artifact["warnings"]])
 
+    def test_partial_support_backfills_missing_suggested_argument(self):
+        (self.work / "validation.json").write_text(json.dumps({"valid": True, "errors": []}))
+        (self.work / "audit_context.json").write_text(json.dumps({
+            "mode": "comprehensive",
+            "source_kind": "structured",
+        }, ensure_ascii=False))
+        (self.work / "notice_points.json").write_text(json.dumps({"points": [{
+            "point_id": "P1",
+            "alleged_item": "重组人碱性成纤维细胞生长因子",
+            "raw_text": "重组人碱性成纤维细胞生长因子限Ⅱ度烧伤。",
+        }]}, ensure_ascii=False))
+        (self.work / "reconciliation.json").write_text(json.dumps({"checks": []}, ensure_ascii=False))
+        (self.output / "audit_result.json").write_text(json.dumps({
+            "mode": "comprehensive",
+            "findings": [],
+            "appeal_items": [{
+                "point_id": "P1",
+                "alleged_item": "重组人碱性成纤维细胞生长因子",
+                "policy_limit": "限Ⅱ度烧伤",
+                "support_status": "partial_support",
+                "reasoning": "患者同时存在Ⅱ度烧伤成分，但不足以直接推翻违规认定",
+                "evidence": [{
+                    "evidence_id": "EV-DIAG",
+                    "evidence_type": "diagnosis",
+                    "excerpt": "诊断；下肢烧伤(三度、二度)",
+                }],
+            }],
+            "reconciliation": [],
+        }, ensure_ascii=False))
+
+        import assemble_external_result
+
+        artifact = assemble_external_result.build_external_result("report")
+        item = artifact["appeal_items"][0]
+        self.assertFalse(item["simulated"])
+        self.assertIsNotNone(item["suggested_argument"])
+        self.assertIn("限Ⅱ度烧伤", item["suggested_argument"])
+        self.assertIn("补充申诉依据", item["suggested_argument"])
+
     def test_same_incision_discount_external_artifact_uses_authoritative_wording(self):
         (self.work / "validation.json").write_text(json.dumps({"valid": True, "errors": []}))
         (self.work / "audit_context.json").write_text(json.dumps({
@@ -264,5 +303,6 @@ class TestExternalResultArtifact(SkillTestCase):
         self.assertEqual(first["findings"][0]["item_code"], "011102030010000")
         self.assertEqual(first["findings"][0]["support_status"], "insufficient_info")
         self.assertEqual(second["appeal_items"][0]["policy_basis"], {"rule_id": None, "basis": None})
-        self.assertIsNone(second["appeal_items"][0]["suggested_argument"])
+        self.assertIsNotNone(second["appeal_items"][0]["suggested_argument"])
+        self.assertIn("现有证据支持申诉", second["appeal_items"][0]["suggested_argument"])
         self.assertIn("evidence", second["appeal_items"][0])
