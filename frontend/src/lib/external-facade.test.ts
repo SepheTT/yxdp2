@@ -205,6 +205,10 @@ test("case review setup controls collect kb_doc_ids into admin runtime_options",
   assert.doesNotMatch(source, /<div className="font-semibold">\{blocker\.code\}<\/div>/);
   assert.match(source, /parsePatientContextJson/);
   assert.match(source, /hasFileContractError/);
+  assert.match(source, /external-api-panel:selected-tenant/);
+  assert.match(source, /readStoredExternalTenantId/);
+  assert.match(source, /writeStoredExternalTenantId/);
+  assert.match(source, /handleTenantIdChange/);
 });
 
 test("external api management page uses batch list readiness instead of per-row resolver calls", () => {

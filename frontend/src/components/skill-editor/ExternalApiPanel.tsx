@@ -54,6 +54,31 @@ type ExternalApiPanelProps = {
 
 const READINESS_DEBOUNCE_MS = 300;
 const BYTES_PER_MB = 1024 * 1024;
+const DEFAULT_EXTERNAL_TENANT_ID = "hospital-a";
+
+function tenantStorageKey(skillId: string): string {
+  return `external-api-panel:selected-tenant:${skillId}`;
+}
+
+function readStoredExternalTenantId(skillId: string): string {
+  if (typeof window === "undefined") return DEFAULT_EXTERNAL_TENANT_ID;
+  try {
+    return window.localStorage.getItem(tenantStorageKey(skillId)) || DEFAULT_EXTERNAL_TENANT_ID;
+  } catch {
+    return DEFAULT_EXTERNAL_TENANT_ID;
+  }
+}
+
+function writeStoredExternalTenantId(skillId: string, tenantId: string): void {
+  if (typeof window === "undefined") return;
+  const normalized = tenantId.trim();
+  if (!normalized) return;
+  try {
+    window.localStorage.setItem(tenantStorageKey(skillId), normalized);
+  } catch {
+    // Ignore storage failures; the input still works for the current session.
+  }
+}
 
 function statusBadgeVariant(status: string | undefined): "default" | "secondary" | "destructive" | "outline" {
   if (status === "ready") return "default";
@@ -252,8 +277,8 @@ function defaultPrescriptionJsonForSkill(skill: SkillItem): string {
 export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelProps) {
   const exampleSlug = skillExampleSlug(skill);
   const defaultIdempotencyKey = `${exampleSlug}-case-001`;
-  const [tenantId, setTenantId] = useState("hospital-a");
-  const [debouncedTenantId, setDebouncedTenantId] = useState("hospital-a");
+  const [tenantId, setTenantId] = useState(() => readStoredExternalTenantId(skill.skill_id));
+  const [debouncedTenantId, setDebouncedTenantId] = useState(() => readStoredExternalTenantId(skill.skill_id));
   const [readiness, setReadiness] = useState<ExternalExposureReadiness | null>(null);
   const [loading, setLoading] = useState(false);
   const [readinessError, setReadinessError] = useState<string | null>(null);
@@ -291,6 +316,19 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
   const [failReason, setFailReason] = useState("管理员手动标记失败");
 
   useEffect(() => {
+    const storedTenantId = readStoredExternalTenantId(skill.skill_id);
+    setTenantId(storedTenantId);
+    setDebouncedTenantId(storedTenantId);
+    setExposure(null);
+    setReadiness(null);
+    setApiKey(null);
+    setApiKeyNotice(null);
+    setValidationResult(null);
+    setRunResult(null);
+    setRunInspection(null);
+  }, [skill.skill_id]);
+
+  useEffect(() => {
     setInputText(defaultInputTextForSkill(skill));
     setCaseName(defaultCaseNameForSkill(skill));
     setPrescriptionJson(defaultPrescriptionJsonForSkill(skill));
@@ -304,6 +342,10 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
     }, READINESS_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
   }, [tenantId]);
+
+  useEffect(() => {
+    writeStoredExternalTenantId(skill.skill_id, debouncedTenantId);
+  }, [debouncedTenantId, skill.skill_id]);
 
   useEffect(() => {
     if (!selectedVersion?.skill_version_id) {
@@ -561,6 +603,18 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
       }
       return current.filter((item) => item !== docId);
     });
+  }
+
+  function handleTenantIdChange(value: string): void {
+    setTenantId(value);
+    setReadiness(null);
+    setReadinessError(null);
+    setExposure(null);
+    setApiKey(null);
+    setApiKeyNotice(null);
+    setValidationResult(null);
+    setRunResult(null);
+    setRunInspection(null);
   }
 
   function currentRequestPayload(): Record<string, unknown> {
@@ -1166,7 +1220,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
               </div>
               <div className="space-y-2">
                 <Label className="text-xs" htmlFor="external-tenant-id">租户 ID</Label>
-                <Input id="external-tenant-id" value={tenantId} onChange={(event) => setTenantId(event.target.value)} />
+                <Input id="external-tenant-id" value={tenantId} onChange={(event) => handleTenantIdChange(event.target.value)} />
               </div>
               <div className="space-y-2">
                 <Label className="text-xs" htmlFor="external-skill-id">外部技能 ID</Label>
