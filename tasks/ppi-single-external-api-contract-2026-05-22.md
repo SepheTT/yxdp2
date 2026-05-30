@@ -641,6 +641,9 @@ blocked 问题示例：
 - `source_type="kb"` 表示证据来自知识库、说明书蒸馏资产或临床规则资产。
 - `quote_hash` 通常只在结构化资产证据中出现，普通 KB 证据可能没有。
 - `structured_asset_ref` 仅在证据可追溯到结构化资产时出现，例如 dose regimen、DDI catalog、Hp regimen 等。
+- `source_label`、`citation_label`、`location_text` 是展示辅助字段；当前后端不保证产出，管理端外部调用结果页会由 `source_type`、`doc_title`、`page_no`、`paragraph_id`、`section` 和 `structured_asset_ref` 派生展示文本。
+- 管理端外部调用结果页会过滤既没有标题/来源、也没有原文或定位信息的空证据对象，避免展示 `{ "source_type": "kb" }` 这类无审计价值的占位项；原始 API JSON 当前仍按后端结果返回，调用方自行渲染时也应忽略这类空对象。
+- 在不改后端投影的当前版本中，`table_cell` 证据通常只能展示处方字段原值，不保证包含上传表格的行号、列号或 sheet 名。
 - 如果只剩 seed 规则兜底证据，对外标题会使用中性名称 `PPI 规则筛查参考依据`。
 - 对外结果不应出现旧批量技能的参考依据名称。
 
@@ -652,6 +655,9 @@ blocked 问题示例：
 | `doc_id` | string/null | 知识库文档 ID。可能为空或缺省。 |
 | `doc_title` | string/null | 知识库文档标题或证据来源名称。 |
 | `doc_version` | string/null | 文档版本或证据类型标记。 |
+| `source_label` | string/null | 可选展示标签，例如 `说明书/指南/文献依据`、`处方原始输入`。当前后端不保证产出，缺省时调用方可由 `source_type` 派生。 |
+| `citation_label` | string/null | 可选引用标题。当前后端不保证产出，缺省时调用方可使用 `doc_title` 或结构化资产标题。 |
+| `location_text` | string/null | 可选人类可读定位，例如章节、页码、段落或处方表格行列。当前后端不保证产出，缺省时调用方可由定位字段派生。 |
 | `source_chunk_id` | string/null | 来源 chunk ID。可能为空或缺省。 |
 | `page_no` | number/null | 页码。 |
 | `paragraph_id` | string/null | 段落 ID。 |

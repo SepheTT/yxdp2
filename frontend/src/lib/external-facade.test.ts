@@ -12,7 +12,15 @@ import {
 import {
   caseReviewActionableFindings,
   caseReviewCountEntries,
+  evidenceItems,
+  evidenceLocationText,
+  evidenceQuoteText,
+  evidenceSourceLabel,
+  evidenceSourceTitle,
   externalResultDebugString,
+  isRecordFindingsResult,
+  recordFindingsForRecord,
+  recordFindingsRecords,
 } from "../components/external-runs/result-utils";
 
 let passed = 0;
@@ -305,6 +313,99 @@ test("case review helpers do not assume risk bucket keys or non-empty findings",
   };
   assert.deepEqual(caseReviewCountEntries(result).map(([key]) => key), ["issue", "needs_plan"]);
   assert.deepEqual(caseReviewActionableFindings(result), []);
+});
+
+test("case review evidence helpers show KB provenance before table cells and hide empty shells", () => {
+  const finding = {
+    evidence: [
+      { source_type: "kb" },
+      {
+        source_type: "table_cell",
+        doc_title: "table_cell",
+        quote_text: "静脉滴注",
+      },
+      {
+        source_type: "kb",
+        doc_title: "PPI_说明书包_精简版_20260511/埃索美拉唑.md",
+        page_no: 1,
+        paragraph_id: "p1_3_1",
+        structured_asset_ref: { section: "用法用量" },
+        quote_text: "艾司奥美拉唑 糜烂性反流性食管炎治疗：单次剂量40mg。",
+      },
+    ],
+  };
+
+  const items = evidenceItems(finding);
+  assert.equal(items.length, 2);
+  assert.equal(evidenceSourceLabel(items[0]), "说明书/指南/文献依据");
+  assert.equal(evidenceSourceTitle(items[0]), "PPI_说明书包_精简版_20260511/埃索美拉唑.md");
+  assert.equal(evidenceLocationText(items[0]), "用法用量 / 第 1 页 / 段落 p1_3_1");
+  assert.equal(evidenceQuoteText(items[0]), "艾司奥美拉唑 糜烂性反流性食管炎治疗：单次剂量40mg。");
+  assert.equal(evidenceSourceLabel(items[1]), "处方原始输入");
+  assert.equal(evidenceSourceTitle(items[1]), "");
+  assert.equal(evidenceLocationText(items[1]), "");
+  assert.equal(evidenceQuoteText(items[1]), "静脉滴注");
+});
+
+test("record findings helpers match PPI-Single result shape", () => {
+  const result = {
+    schema_version: "unversioned",
+    result_schema_version: "record_findings_v1",
+    record_count: 1,
+    finding_count: 1,
+    records: [
+      {
+        record_id: "RX20260526013",
+        prescription_no: "RX20260526013",
+        status: "completed",
+        findings: [
+          {
+            title: "PPI 适应证需复核",
+            evidence: [
+              { source_type: "kb" },
+              { source_type: "kb" },
+              {
+                source_type: "kb",
+                doc_title: "PPI_说明书包_精简版_20260511/泮托拉唑.md",
+                page_no: 2,
+                paragraph_id: "p2_1",
+                structured_asset_ref: { section: "适应症" },
+                quote_text: "泮托拉唑用于胃食管反流病、消化性溃疡等酸相关疾病。",
+              },
+              {
+                source_type: "table_cell",
+                doc_title: "table_cell",
+                quote_text: "慢性胃炎伴烧心",
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+
+  assert.equal(isRecordFindingsResult(result), true);
+  const records = recordFindingsRecords(result);
+  assert.equal(records.length, 1);
+  const findings = recordFindingsForRecord(records[0]);
+  assert.equal(findings.length, 1);
+  const items = evidenceItems(findings[0]);
+  assert.equal(items.length, 2);
+  assert.equal(evidenceSourceLabel(items[0]), "说明书/指南/文献依据");
+  assert.equal(evidenceSourceTitle(items[0]), "PPI_说明书包_精简版_20260511/泮托拉唑.md");
+  assert.equal(evidenceLocationText(items[0]), "适应症 / 第 2 页 / 段落 p2_1");
+  assert.equal(evidenceQuoteText(items[0]), "泮托拉唑用于胃食管反流病、消化性溃疡等酸相关疾病。");
+  assert.equal(evidenceSourceLabel(items[1]), "处方原始输入");
+  assert.equal(evidenceSourceTitle(items[1]), "");
+  assert.equal(evidenceQuoteText(items[1]), "慢性胃炎伴烧心");
+  assert.equal(isRecordFindingsResult({ schema_version: "unversioned", records: [] }), false);
+});
+
+test("external run result view routes record_findings_v1 to the rich renderer", () => {
+  const source = readFileSync(new URL("../components/external-runs/ExternalRunResultView.tsx", import.meta.url), "utf8");
+  assert.match(source, /isRecordFindingsResult/);
+  assert.match(source, /RecordFindingsResultView/);
+  assert.match(source, /RecordFindingsReportV1/);
 });
 
 test("chart skill workbench exposes external api setup dialog", () => {

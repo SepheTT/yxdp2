@@ -186,13 +186,20 @@ export type EvidenceItem = {
   doc_version?: string | null;
   page_no?: number | null;
   paragraph_id?: string | null;
+  section?: string | null;
   quote_text: string;
+  quote_hash?: string | null;
+  source_type?: ReviewDocumentSourceKind | string | null;
+  source_label?: string | null;
+  citation_label?: string | null;
+  location_text?: string | null;
   source_scope?: "kb" | "case" | string | null;
   source_kind?: ReviewDocumentSourceKind | string | null;
   source_id?: string | null;
   source_chunk_id?: string | null;
   retrieval_score?: number | null;
   provenance?: Record<string, unknown> | null;
+  structured_asset_ref?: Record<string, unknown> | null;
 };
 
 export type ReviewDocumentSourceKind = "kb" | "case" | "table_cell";
@@ -3079,8 +3086,60 @@ export type CaseReviewReportV1 = {
   } | null;
 };
 
+export type RecordFindingsFinding = {
+  finding_id?: string | null;
+  finding_status?: string | null;
+  dimension?: string | null;
+  rule_id?: string | null;
+  severity?: string | null;
+  title?: string | null;
+  summary?: string | null;
+  conclusion?: string | null;
+  trigger_reason?: string | null;
+  recommendation?: string | null;
+  action_recommendation?: string | null;
+  evidence?: Array<(Partial<EvidenceItem> & Record<string, unknown>) | Record<string, unknown>>;
+  error_code?: string | null;
+  error_message?: string | null;
+  [key: string]: unknown;
+};
+
+export type RecordFindingsRecord = {
+  record_id?: string | null;
+  row_index?: number | string | null;
+  prescription_no?: string | null;
+  patient_id?: string | null;
+  status?: string | null;
+  findings?: RecordFindingsFinding[];
+  error_code?: string | null;
+  error_message?: string | null;
+  retryable?: boolean | null;
+  [key: string]: unknown;
+};
+
+export type RecordFindingsReportV1 = {
+  schema_version?: string | null;
+  result_schema_version: "record_findings_v1";
+  task_id?: string | null;
+  job_id?: string | null;
+  user_id?: string | null;
+  status?: string | null;
+  progress?: number | null;
+  record_count?: number | null;
+  completed_count?: number | null;
+  failed_count?: number | null;
+  finding_count?: number | null;
+  records?: RecordFindingsRecord[];
+  error_code?: string | null;
+  error_message?: string | null;
+  retryable?: boolean | null;
+  updated_at?: string | null;
+  [key: string]: unknown;
+};
+
 export type ExternalRunResult =
   | CaseReviewReportV1
+  | RecordFindingsReportV1
   | { schema_version: "unknown"; raw_unavailable: true }
   | { schema_version: "unversioned"; [key: string]: unknown }
   | { schema_version: string; [key: string]: unknown };

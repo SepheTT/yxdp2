@@ -1,9 +1,10 @@
 "use client";
 
 import { FileWarning } from "lucide-react";
-import type { CaseReviewReportV1, ExternalRunResult } from "@/lib/api";
+import type { CaseReviewReportV1, ExternalRunResult, RecordFindingsReportV1 } from "@/lib/api";
 import { CaseReviewReportResultView } from "./CaseReviewReportResultView";
-import { externalResultDebugString } from "./result-utils";
+import { RecordFindingsResultView } from "./RecordFindingsResultView";
+import { externalResultDebugString, isRecordFindingsResult } from "./result-utils";
 
 type Props = {
   result: ExternalRunResult | null | undefined;
@@ -33,6 +34,10 @@ export function ExternalRunResultView({ result }: Props): JSX.Element {
 
   if (result.schema_version === "case_review_report/v1") {
     return <CaseReviewReportResultView result={result as CaseReviewReportV1} />;
+  }
+
+  if (isRecordFindingsResult(result)) {
+    return <RecordFindingsResultView result={result as RecordFindingsReportV1} />;
   }
 
   return (

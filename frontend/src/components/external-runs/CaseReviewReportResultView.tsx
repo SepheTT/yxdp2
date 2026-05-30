@@ -10,6 +10,10 @@ import {
   caseReviewCountEntries,
   displayText,
   evidenceItems,
+  evidenceLocationText,
+  evidenceQuoteText,
+  evidenceSourceLabel,
+  evidenceSourceTitle,
   externalResultDebugString,
 } from "./result-utils";
 
@@ -56,6 +60,8 @@ export function CaseReviewReportResultView({ result }: Props): JSX.Element {
         <div className="space-y-3">
           {findings.map((finding, index) => {
             const evidence = evidenceItems(finding);
+            const displayedEvidence = evidence.slice(0, 3);
+            const hiddenEvidenceCount = evidence.length - displayedEvidence.length;
             return (
               <div key={`${findingTitle(finding, index)}:${index}`} className="rounded-md border border-border-faint bg-background p-3">
                 <div className="flex items-start gap-2">
@@ -72,14 +78,27 @@ export function CaseReviewReportResultView({ result }: Props): JSX.Element {
                     ) : null}
                     {evidence.length ? (
                       <details className="mt-3">
-                        <summary className="cursor-pointer text-xs font-medium text-foreground">查看依据摘录 ({evidence.length})</summary>
+                        <summary className="cursor-pointer text-xs font-medium text-foreground">查看原文依据 ({evidence.length})</summary>
                         <div className="mt-2 space-y-2">
-                          {evidence.map((item, evidenceIndex) => (
-                            <div key={evidenceIndex} className="rounded border border-border-faint bg-muted p-2 text-xs">
-                              {item.source ? <div className="mb-1 text-muted-foreground">{displayText(item.source)}</div> : null}
-                              <div className="whitespace-pre-wrap text-foreground">{displayText(item.quote ?? item.text ?? item.content)}</div>
-                            </div>
-                          ))}
+                          {displayedEvidence.map((item, evidenceIndex) => {
+                            const sourceLabel = evidenceSourceLabel(item);
+                            const sourceTitle = evidenceSourceTitle(item);
+                            const locationText = evidenceLocationText(item);
+                            const quoteText = evidenceQuoteText(item);
+                            return (
+                              <div key={evidenceIndex} className="rounded border border-border-faint bg-muted p-2 text-xs">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <Badge variant="outline">{sourceLabel}</Badge>
+                                  {sourceTitle ? <span className="font-medium text-foreground">{sourceTitle}</span> : null}
+                                </div>
+                                {locationText ? <div className="mt-1 text-muted-foreground">{locationText}</div> : null}
+                                {quoteText ? <div className="mt-2 whitespace-pre-wrap text-foreground">{quoteText}</div> : null}
+                              </div>
+                            );
+                          })}
+                          {hiddenEvidenceCount > 0 ? (
+                            <div className="text-xs text-muted-foreground">仅显示前 3 条，另有 {hiddenEvidenceCount} 条可在 JSON 中查看。</div>
+                          ) : null}
                         </div>
                       </details>
                     ) : null}
