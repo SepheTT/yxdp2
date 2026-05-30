@@ -3,8 +3,9 @@
 The default public parser first reads every PDF page with PyMuPDF blocks mode
 and only sends pages with weak text layers to the GLM-OCR layout_parsing
 endpoint.  Callers that need source accuracy over speed can set
-``force_all_pages=True`` so every page is sent through GLM-OCR and partial OCR
-failure fails closed instead of silently falling back to the text layer.
+``force_all_pages=True`` so every page is sent through GLM-OCR.  Forced OCR
+still fails closed for skipped pages or broad OCR failure, but tolerates a
+single empty OCR page when the rest of the document parsed successfully.
 """
 from __future__ import annotations
 
@@ -28,6 +29,9 @@ BATCH_MAX_SIZE_MB = 40
 _MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 _TRACE_CONTEXT_MAX_HEADER_BYTES = 4096
 _TRACE_CONTEXT_SENSITIVE_KEY_PARTS = ("token", "key", "password", "secret")
+_FORCE_OCR_MAX_TOLERATED_FAILED_PAGES = 1
+_API_RETRY_STATUS_CODES = {429, 502, 503, 504}
+_API_RETRY_DELAYS_SECONDS = (2.0, 6.0, 12.0)
 
 
 def parse_pdf_with_vlm(
@@ -133,7 +137,8 @@ def parse_pdf_with_vlm(
                             page_results[idx]["source"] = "ocr_failed"
                             ocr_fail += 1
 
-        if force_all_pages and (ocr_fail > 0 or skipped_pages > 0):
+        full_text = "\n\n".join(page["text"] for page in page_results if page["text"])
+        if force_all_pages and skipped_pages > 0:
             _warn(
                 "force_ocr_incomplete",
                 path,
@@ -145,8 +150,25 @@ def parse_pdf_with_vlm(
                 skipped_pages=skipped_pages,
                 parse_sources=["force_vlm_ocr"],
             )
+        if force_all_pages and ocr_fail > 0:
+            if not full_text.strip() or ocr_fail > _FORCE_OCR_MAX_TOLERATED_FAILED_PAGES:
+                _warn(
+                    "force_ocr_incomplete",
+                    path,
+                    f"{ocr_fail} OCR pages failed, {skipped_pages} pages skipped",
+                )
+                return _failed_result(
+                    total_pages=total_pages,
+                    parse_failed_pages=ocr_fail,
+                    skipped_pages=skipped_pages,
+                    parse_sources=["force_vlm_ocr"],
+                )
+            _warn(
+                "force_ocr_partial_page_loss",
+                path,
+                f"{ocr_fail} OCR page failed; continuing with {ocr_ok} parsed OCR pages",
+            )
 
-        full_text = "\n\n".join(page["text"] for page in page_results if page["text"])
         sources = ["pymupdf"]
         if ocr_ok:
             sources.append("vlm_ocr")
@@ -400,14 +422,14 @@ def _parse_pdf_batch_with_vlm(
         }
 
         started = time.monotonic()
-        try:
-            with httpx.Client(timeout=httpx.Timeout(s.vlm_ocr_timeout_seconds)) as client:
-                response = client.post(api_url, json=payload, headers=headers)
-        except httpx.TimeoutException:
-            _warn("api_timeout", path, f"timeout after {s.vlm_ocr_timeout_seconds}s")
-            return _failed_result(total_pages=total_pages)
-        except httpx.HTTPError as exc:
-            _warn("api_error", path, str(exc))
+        response = _post_layout_parsing_with_retries(
+            api_url=api_url,
+            payload=payload,
+            headers=headers,
+            timeout_seconds=s.vlm_ocr_timeout_seconds,
+            path=path,
+        )
+        if response is None:
             return _failed_result(total_pages=total_pages)
 
         elapsed_ms = int((time.monotonic() - started) * 1000)
@@ -439,6 +461,62 @@ def _parse_pdf_batch_with_vlm(
                 tmp_path.unlink(missing_ok=True)
             except OSError:
                 pass
+
+
+def _post_layout_parsing_with_retries(
+    *,
+    api_url: str,
+    payload: dict,
+    headers: dict[str, str],
+    timeout_seconds: int,
+    path: Path,
+) -> httpx.Response | None:
+    attempts = len(_API_RETRY_DELAYS_SECONDS) + 1
+    with httpx.Client(timeout=httpx.Timeout(timeout_seconds)) as client:
+        for attempt in range(attempts):
+            try:
+                response = client.post(api_url, json=payload, headers=headers)
+            except httpx.TimeoutException:
+                if attempt < attempts - 1:
+                    _warn("api_timeout_retry", path, f"attempt {attempt + 1}/{attempts} timeout after {timeout_seconds}s")
+                    time.sleep(_API_RETRY_DELAYS_SECONDS[attempt])
+                    continue
+                _warn("api_timeout", path, f"timeout after {timeout_seconds}s")
+                return None
+            except httpx.HTTPError as exc:
+                if attempt < attempts - 1:
+                    _warn("api_error_retry", path, f"attempt {attempt + 1}/{attempts}: {exc}")
+                    time.sleep(_API_RETRY_DELAYS_SECONDS[attempt])
+                    continue
+                _warn("api_error", path, str(exc))
+                return None
+
+            if response.status_code in _API_RETRY_STATUS_CODES and attempt < attempts - 1:
+                delay = _response_retry_delay(response, _API_RETRY_DELAYS_SECONDS[attempt])
+                _warn(
+                    "api_retryable_status",
+                    path,
+                    f"attempt {attempt + 1}/{attempts} HTTP {response.status_code}; retrying in {delay:g}s",
+                )
+                time.sleep(delay)
+                continue
+            return response
+    return None
+
+
+def _response_retry_delay(response: httpx.Response, default_delay: float) -> float:
+    raw = ""
+    try:
+        raw = str((getattr(response, "headers", {}) or {}).get("Retry-After") or "").strip()
+    except Exception:
+        raw = ""
+    if not raw:
+        return default_delay
+    try:
+        delay = float(raw)
+    except ValueError:
+        return default_delay
+    return max(0.0, min(delay, 30.0))
 
 
 def _trace_context_header(trace_context: dict | None) -> str | None:

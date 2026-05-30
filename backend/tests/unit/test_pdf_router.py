@@ -433,6 +433,35 @@ class TestVlmOcrLayoutParsing(unittest.TestCase):
         result, _ = self._run_vlm(total_pages=3, response=resp)
         self.assertEqual(result.parse_status, "failed")
 
+    def test_502_retries_then_succeeds(self):
+        import sys
+        from app.parsing.vlm_ocr_parser import _parse_pdf_batch_with_vlm
+
+        s = self._mock_settings()
+        mock_fitz = MagicMock()
+        mock_fitz.open.return_value = self._mock_fitz_doc(3)
+        mock_stat = MagicMock()
+        mock_stat.st_size = 1024
+        mock_client = MagicMock()
+        mock_client.__enter__ = MagicMock(return_value=mock_client)
+        mock_client.__exit__ = MagicMock(return_value=False)
+        mock_client.post.side_effect = [
+            self._api_response(status_code=502),
+            self._api_response(pages=3),
+        ]
+
+        with patch("app.parsing.vlm_ocr_parser.get_settings", return_value=s), \
+             patch.dict(sys.modules, {"fitz": mock_fitz}), \
+             patch("app.parsing.vlm_ocr_parser.httpx.Client", return_value=mock_client), \
+             patch("app.parsing.vlm_ocr_parser.time.sleep") as mock_sleep, \
+             patch("pathlib.Path.stat", return_value=mock_stat), \
+             patch("pathlib.Path.read_bytes", return_value=b"%PDF"):
+            result = _parse_pdf_batch_with_vlm(Path("/tmp/test.pdf"))
+
+        self.assertEqual(result.parse_status, "success")
+        self.assertEqual(mock_client.post.call_count, 2)
+        mock_sleep.assert_called_once()
+
     def test_timeout_returns_failed(self):
         import sys
         from app.parsing.vlm_ocr_parser import _parse_pdf_batch_with_vlm
@@ -452,6 +481,7 @@ class TestVlmOcrLayoutParsing(unittest.TestCase):
         with patch("app.parsing.vlm_ocr_parser.get_settings", return_value=s), \
              patch.dict(sys.modules, {"fitz": mock_fitz}), \
              patch("app.parsing.vlm_ocr_parser.httpx.Client", return_value=mock_client), \
+             patch("app.parsing.vlm_ocr_parser.time.sleep"), \
              patch("pathlib.Path.stat", return_value=mock_stat), \
              patch("pathlib.Path.read_bytes", return_value=b"%PDF"):
             result = _parse_pdf_batch_with_vlm(Path("/tmp/test.pdf"))
@@ -670,7 +700,7 @@ class TestSelectiveVlmOcrParser(unittest.TestCase):
         self.assertEqual(result.parse_sources, ["force_vlm_ocr"])
         self.assertEqual([page["source"] for page in result.pages], ["vlm_ocr", "vlm_ocr"])
 
-    def test_force_vlm_ocr_partial_ocr_failure_fails_closed(self):
+    def test_force_vlm_ocr_single_page_failure_continues_with_warning_count(self):
         import sys
         from app.parsing.vlm_ocr_parser import parse_pdf_with_vlm
 
@@ -681,9 +711,31 @@ class TestSelectiveVlmOcrParser(unittest.TestCase):
              patch("app.parsing.vlm_ocr_parser._retry_empty_ocr_pages_with_rotations", return_value=["第一页 OCR 文本", ""]):
             result = parse_pdf_with_vlm(Path("/tmp/text.pdf"), force_all_pages=True)
 
+        self.assertEqual(result.parse_status, "success")
+        self.assertEqual(result.text, "第一页 OCR 文本")
+        self.assertEqual(result.parse_failed_pages, 1)
+        self.assertEqual(result.ocr_pages, 1)
+        self.assertEqual([page["source"] for page in result.pages], ["vlm_ocr", "ocr_failed"])
+        self.assertEqual(result.parse_sources, ["force_vlm_ocr"])
+
+    def test_force_vlm_ocr_multiple_page_failures_still_fails_closed(self):
+        import sys
+        from app.parsing.vlm_ocr_parser import parse_pdf_with_vlm
+
+        pages = [
+            self._page("第一页已有足够文本" * 8),
+            self._page("第二页已有足够文本" * 8),
+            self._page("第三页已有足够文本" * 8),
+        ]
+        with patch("app.parsing.vlm_ocr_parser.get_settings", return_value=self._settings()), \
+             patch.dict(sys.modules, {"fitz": self._fitz_module(pages)}), \
+             patch("app.parsing.vlm_ocr_parser._ocr_batch", return_value=["第一页 OCR 文本", "", ""]), \
+             patch("app.parsing.vlm_ocr_parser._retry_empty_ocr_pages_with_rotations", return_value=["第一页 OCR 文本", "", ""]):
+            result = parse_pdf_with_vlm(Path("/tmp/text.pdf"), force_all_pages=True)
+
         self.assertEqual(result.parse_status, "failed")
         self.assertEqual(result.text, "")
-        self.assertEqual(result.parse_failed_pages, 1)
+        self.assertEqual(result.parse_failed_pages, 2)
         self.assertEqual(result.parse_sources, ["force_vlm_ocr"])
 
     def test_force_vlm_ocr_recovers_empty_rotated_page(self):
