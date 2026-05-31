@@ -59,3 +59,11 @@ When network is restricted and dependencies cannot be installed, you can still r
 ```bash
 PYTHONPYCACHEPREFIX=/tmp/pycache python3 -m unittest discover -s backend/tests -p 'test_*.py' -v
 ```
+
+Skill asset import has opt-in PostgreSQL integration coverage for the real
+export -> import -> verified activation path. Run it when PostgreSQL is
+available and the asset import flow changes:
+
+```bash
+SKILL_ASSET_IMPORT_PG_INTEGRATION=1 PYTHONPYCACHEPREFIX=/tmp/pycache python3 -m unittest backend.tests.integration.test_skill_asset_import_service -v
+```
