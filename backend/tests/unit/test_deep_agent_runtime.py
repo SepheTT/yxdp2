@@ -933,15 +933,16 @@ class TestPreflight(unittest.TestCase):
 
         mock_subprocess.return_value = MagicMock(returncode=0)
 
-        version = {
-            "execution_protocol": "tool_runtime_v1",
-            "bundle_root_path": "/tmp/bundle",
-            "agent_policy_json": json.dumps({
-                "max_steps": 12,
-                "sandbox_image": "skill-runtime:latest",
-            }),
-        }
-        status, error = _run_deep_agent_preflight(MagicMock(), "vid-1", version)
+        with tempfile.TemporaryDirectory() as bundle_root:
+            version = {
+                "execution_protocol": "tool_runtime_v1",
+                "bundle_root_path": bundle_root,
+                "agent_policy_json": json.dumps({
+                    "max_steps": 12,
+                    "sandbox_image": "skill-runtime:latest",
+                }),
+            }
+            status, error = _run_deep_agent_preflight(MagicMock(), "vid-1", version)
         self.assertEqual(status, "ready")
         self.assertIsNone(error)
 
