@@ -228,8 +228,14 @@ class TestSkillAssetImportService(unittest.TestCase):
         with tempfile.TemporaryDirectory() as repo_tmp:
             repo = Path(repo_tmp)
             _write_valid_asset_package(repo)
-            row = {"import_id": "import-1", "manifest_path": "manifest.json", "status": "pending"}
             with patch.object(service, "get_settings", return_value=_settings(repo)):
+                manifest = json.loads((repo / "manifest.json").read_text(encoding="utf-8"))
+                row = {
+                    "import_id": "import-1",
+                    "manifest_path": "manifest.json",
+                    "package_hash": manifest["package_hash"],
+                    "status": "pending",
+                }
                 with patch.object(service, "fetch_one", return_value=row):
                     with patch.object(service, "validate_portable_package_files", return_value=[]):
                         summary = service.preflight_skill_asset_import(object(), "import-1")
@@ -239,6 +245,24 @@ class TestSkillAssetImportService(unittest.TestCase):
         self.assertEqual(summary["source_export_id"], "export-1")
         self.assertEqual(summary["skills"][0]["skill_code"], "demo_skill")
         self.assertEqual(summary["skills"][0]["kb_doc_count"], 0)
+
+    def test_preflight_fails_closed_when_pinned_package_hash_changes(self):
+        from app.services import skill_asset_import_service as service
+
+        with tempfile.TemporaryDirectory() as repo_tmp:
+            repo = Path(repo_tmp)
+            _write_valid_asset_package(repo)
+            row = {
+                "import_id": "import-1",
+                "manifest_path": "manifest.json",
+                "package_hash": "sha256:old-package",
+                "status": "pending",
+            }
+            with patch.object(service, "get_settings", return_value=_settings(repo)):
+                with patch.object(service, "fetch_one", return_value=row):
+                    with patch.object(service, "validate_portable_package_files", return_value=[]):
+                        with self.assertRaisesRegex(service.SkillAssetImportError, "import_package_hash_mismatch"):
+                            service.preflight_skill_asset_import(object(), "import-1")
 
     def test_mark_import_failed_autocommit_preserves_installed_checkpoint(self):
         from app.services import skill_asset_import_service as service
@@ -317,6 +341,53 @@ class TestSkillAssetImportService(unittest.TestCase):
                     skill_id="skill-1",
                     version_id="version-1",
                 )
+
+    def test_activate_verified_package_rejects_publish_restricted_skill(self):
+        from app.services import skill_asset_import_service as service
+
+        conn = _RecordingConn()
+        import_row = {
+            "status": "installed",
+            "result_json": json.dumps({"skills": [{"skill_id": "skill-1", "skill_version_id": "version-1"}]}),
+        }
+        version = {
+            "skill_version_id": "version-1",
+            "package_id": "package-1",
+            "source_type": "skill_asset_import",
+            "launch_contract_json": json.dumps({"schema_version": "launch-contract/v1"}),
+            "logic_notes": "",
+            "runtime_mode": "default",
+        }
+        skill = {
+            "skill_id": "skill-1",
+            "skill_code": "demo_skill",
+            "status": "draft",
+            "execution_profile": "medical_strict",
+            "publish_restricted": True,
+        }
+
+        def fake_fetch_one(conn_arg, query, params=()):
+            del conn_arg, params
+            if "FROM skill_asset_imports" in query:
+                return import_row
+            if "FROM skill_versions" in query:
+                return version
+            if "FROM skills" in query:
+                return skill
+            return None
+
+        with patch.object(service, "fetch_one", side_effect=fake_fetch_one):
+            with self.assertRaisesRegex(service.SkillAssetImportError, "verified_activation_publish_restricted"):
+                service.activate_verified_package_version(
+                    conn,
+                    import_id="import-1",
+                    skill_id="skill-1",
+                    version_id="version-1",
+                    activated_by="admin",
+                )
+
+        sql = "\n".join(call[0] for call in conn.calls)
+        self.assertNotIn("UPDATE skill_versions SET is_published = 0", sql)
 
     def test_activate_verified_package_uses_internal_publish_side_effects(self):
         from app.services import skill_asset_import_service as service

@@ -456,12 +456,13 @@ class SkillAssetImportServiceIntegrationTests(unittest.TestCase):
         self.assertTrue(json.loads(version_row["launch_contract_json"]))
 
         import_row = self.conn.execute(
-            "SELECT status, result_json FROM skill_asset_imports WHERE import_id = %s",
+            "SELECT status, package_hash, result_json FROM skill_asset_imports WHERE import_id = %s",
             (import_id,),
         ).fetchone()
         self.assertEqual(import_row["status"], "activated")
         persisted_result = json.loads(import_row["result_json"])
         self.assertTrue(persisted_result["activated"])
+        self.assertEqual(import_row["package_hash"], persisted_result["package_hash"])
 
         kb_row = self.conn.execute(
             """

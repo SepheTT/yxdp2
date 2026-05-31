@@ -94,6 +94,11 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e ./backend
 
+      - name: Run skill asset import PG integration
+        env:
+          SKILL_ASSET_IMPORT_PG_INTEGRATION: "1"
+        run: python3 -m unittest backend.tests.integration.test_skill_asset_import_service -v
+
       - name: Install frontend dependencies
         run: npm ci --prefix frontend
 

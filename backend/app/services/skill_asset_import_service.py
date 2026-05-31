@@ -257,6 +257,23 @@ def _load_verified_package(manifest_path: str) -> dict[str, Any]:
     }
 
 
+def _verified_package_hash(package: Mapping[str, Any]) -> str:
+    manifest = package.get("manifest") if isinstance(package.get("manifest"), dict) else {}
+    package_hash = str(manifest.get("package_hash") or "").strip()
+    if not package_hash:
+        raise SkillAssetImportError("import_package_hash_missing")
+    return package_hash
+
+
+def _assert_import_package_hash_matches(import_row: Mapping[str, Any], package: Mapping[str, Any]) -> None:
+    expected = str(import_row.get("package_hash") or "").strip()
+    if not expected:
+        raise SkillAssetImportError("import_package_hash_missing")
+    actual = _verified_package_hash(package)
+    if actual != expected:
+        raise SkillAssetImportError("import_package_hash_mismatch")
+
+
 def _load_import_row(conn: Any, import_id: str) -> dict[str, Any]:
     row = fetch_one(conn, "SELECT * FROM skill_asset_imports WHERE import_id = %s", (import_id,))
     if not row:
@@ -271,6 +288,7 @@ def _project_import_row(row: Mapping[str, Any]) -> dict[str, Any]:
         "source_git_repo": row.get("source_git_repo"),
         "source_git_commit_sha": row.get("source_git_commit_sha"),
         "manifest_path": row.get("manifest_path"),
+        "package_hash": row.get("package_hash"),
         "status": row.get("status"),
         "result": loads_json(row.get("result_json"), None),
         "created_by": row.get("created_by"),
@@ -335,9 +353,9 @@ def create_skill_asset_import(
         """
         INSERT INTO skill_asset_imports(
           import_id, source_export_id, source_git_repo, source_git_commit_sha,
-          manifest_path, status, result_json, created_by, created_at, updated_at
+          manifest_path, package_hash, status, result_json, created_by, created_at, updated_at
         )
-        VALUES (%s, %s, %s, %s, %s, 'pending', NULL, %s, %s, %s)
+        VALUES (%s, %s, %s, %s, %s, %s, 'pending', NULL, %s, %s, %s)
         """,
         (
             import_id,
@@ -345,6 +363,7 @@ def create_skill_asset_import(
             str(source_git_repo or "").strip() or None,
             str(source_git_commit_sha or "").strip() or None,
             _relative_repo_path(package["manifest_path"]),
+            _verified_package_hash(package),
             created_by,
             now,
             now,
@@ -359,7 +378,9 @@ def get_skill_asset_import(conn: Any, import_id: str) -> dict[str, Any]:
 
 def preflight_skill_asset_import(conn: Any, import_id: str) -> dict[str, Any]:
     row = _load_import_row(conn, import_id)
-    return _summarize_verified_package(_load_verified_package(str(row.get("manifest_path") or "")))
+    package = _load_verified_package(str(row.get("manifest_path") or ""))
+    _assert_import_package_hash_matches(row, package)
+    return _summarize_verified_package(package)
 
 
 def _mark_import_failed_autocommit(import_id: str, error_text: str) -> None:
@@ -904,6 +925,8 @@ def activate_verified_package_version(
         (skill_id,),
     )
     _assert_can_transition_to_published(skill_row)
+    if bool((skill_row or {}).get("publish_restricted")):
+        raise SkillAssetImportError("verified_activation_publish_restricted")
     _validate_referenced_skill_scripts(conn, version)
 
     conn.execute("SELECT skill_id FROM skills WHERE skill_id = %s FOR UPDATE", (skill_id,)).fetchone()
@@ -1107,6 +1130,7 @@ def import_skill_asset_import(conn: Any, import_id: str, *, activate: bool = Fal
                 raise SkillAssetImportError("installed_import_result_missing")
         else:
             package = _load_verified_package(str(row.get("manifest_path") or ""))
+            _assert_import_package_hash_matches(row, package)
             resources_disabled_for: set[str] = set()
             installed = [
                 _install_skill_item(
