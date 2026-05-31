@@ -2001,6 +2001,46 @@ skill_version_external_interfaces = Table(
     Index("idx_skill_version_external_interfaces_schema_version", "schema_version"),
 )
 
+skill_asset_exports = Table(
+    "skill_asset_exports",
+    metadata,
+    Column("export_id", String, primary_key=True),
+    Column("export_type", String, nullable=False),
+    Column("source_env", String, nullable=False),
+    Column("target_env", String),
+    Column("status", String, nullable=False, server_default="draft"),
+    Column("git_repo", Text),
+    Column("git_branch", Text),
+    Column("git_commit_sha", Text),
+    Column("manifest_path", Text),
+    Column("strict", Boolean, nullable=False, server_default="true"),
+    Column("items_json", Text, nullable=False),
+    Column("result_json", Text),
+    Column("error_text", Text),
+    Column("created_by", String),
+    Column("created_at", String, nullable=False),
+    Column("updated_at", String, nullable=False),
+    Index("idx_skill_asset_exports_status", "status", "updated_at"),
+    Index("idx_skill_asset_exports_created_by", "created_by", "updated_at"),
+)
+
+skill_asset_imports = Table(
+    "skill_asset_imports",
+    metadata,
+    Column("import_id", String, primary_key=True),
+    Column("source_export_id", String),
+    Column("source_git_repo", Text),
+    Column("source_git_commit_sha", Text),
+    Column("manifest_path", Text),
+    Column("status", String, nullable=False, server_default="pending"),
+    Column("result_json", Text),
+    Column("created_by", String),
+    Column("created_at", String, nullable=False),
+    Column("updated_at", String, nullable=False),
+    Index("idx_skill_asset_imports_status", "status", "updated_at"),
+    Index("idx_skill_asset_imports_source", "source_export_id", "source_git_commit_sha"),
+)
+
 # ─── Scheduled Tasks ──────────────────────────────────────────────────
 
 scheduled_tasks = Table(
@@ -2434,6 +2474,40 @@ def init_pg_tables() -> None:
         "CREATE INDEX IF NOT EXISTS idx_skill_packages_owner_status ON skill_packages (owner_user_id, import_status, updated_at)",
         "CREATE INDEX IF NOT EXISTS idx_skill_packages_materialized_skill ON skill_packages (materialized_skill_id)",
         "CREATE INDEX IF NOT EXISTS idx_skill_packages_source_type ON skill_packages (source_type, updated_at)",
+        """CREATE TABLE IF NOT EXISTS skill_asset_exports (
+           export_id VARCHAR PRIMARY KEY,
+           export_type VARCHAR NOT NULL,
+           source_env VARCHAR NOT NULL,
+           target_env VARCHAR,
+           status VARCHAR NOT NULL DEFAULT 'draft',
+           git_repo TEXT,
+           git_branch TEXT,
+           git_commit_sha TEXT,
+           manifest_path TEXT,
+           strict BOOLEAN NOT NULL DEFAULT TRUE,
+           items_json TEXT NOT NULL,
+           result_json TEXT,
+           error_text TEXT,
+           created_by VARCHAR,
+           created_at VARCHAR NOT NULL,
+           updated_at VARCHAR NOT NULL
+        )""",
+        "CREATE INDEX IF NOT EXISTS idx_skill_asset_exports_status ON skill_asset_exports (status, updated_at)",
+        "CREATE INDEX IF NOT EXISTS idx_skill_asset_exports_created_by ON skill_asset_exports (created_by, updated_at)",
+        """CREATE TABLE IF NOT EXISTS skill_asset_imports (
+           import_id VARCHAR PRIMARY KEY,
+           source_export_id VARCHAR,
+           source_git_repo TEXT,
+           source_git_commit_sha TEXT,
+           manifest_path TEXT,
+           status VARCHAR NOT NULL DEFAULT 'pending',
+           result_json TEXT,
+           created_by VARCHAR,
+           created_at VARCHAR NOT NULL,
+           updated_at VARCHAR NOT NULL
+        )""",
+        "CREATE INDEX IF NOT EXISTS idx_skill_asset_imports_status ON skill_asset_imports (status, updated_at)",
+        "CREATE INDEX IF NOT EXISTS idx_skill_asset_imports_source ON skill_asset_imports (source_export_id, source_git_commit_sha)",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS package_id VARCHAR REFERENCES skill_packages(package_id)",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS runtime_adapter VARCHAR",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS runtime_bundle_json TEXT",

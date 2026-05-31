@@ -245,6 +245,7 @@ def export_portable_method_package(
     *,
     skill_id: str,
     version_id: str,
+    exported_at: str | None = None,
 ) -> PortableMethodPackageExport:
     skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,))
     if not skill:
@@ -286,7 +287,7 @@ def export_portable_method_package(
             "Target environments must re-run dependency checks and dry-run approval before publish.\n"
         ).encode("utf-8"),
     }
-    exported_at = utc_now_iso()
+    exported_at = exported_at or utc_now_iso()
     provisional_manifest = _build_manifest(
         skill=skill,
         version=version,

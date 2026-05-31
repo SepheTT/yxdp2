@@ -89,6 +89,34 @@ class TestPortableMethodPackageExportService(unittest.TestCase):
         runtime_bundle = json.loads(result.files["compiled/runtime_bundle.json"].decode("utf-8"))
         self.assertEqual(runtime_bundle, existing_bundle)
 
+    @patch("app.services.portable_method_package_export_service.fetch_all")
+    @patch("app.services.portable_method_package_export_service.fetch_one")
+    def test_export_accepts_fixed_exported_at_for_stable_hash(self, mock_fetch_one, mock_fetch_all) -> None:
+        mock_fetch_one.side_effect = [
+            skill_row(),
+            version_row(source_doc_ids_json=json_text([])),
+            skill_row(),
+            version_row(source_doc_ids_json=json_text([])),
+        ]
+        mock_fetch_all.return_value = []
+
+        first = export_portable_method_package(
+            MagicMock(),
+            skill_id="skill-1",
+            version_id="ver-1",
+            exported_at="2026-05-31T00:00:00+00:00",
+        )
+        second = export_portable_method_package(
+            MagicMock(),
+            skill_id="skill-1",
+            version_id="ver-1",
+            exported_at="2026-05-31T00:00:00+00:00",
+        )
+
+        self.assertEqual(first.package_hash, second.package_hash)
+        self.assertEqual(first.files, second.files)
+        self.assertEqual(first.manifest["exported_at"], "2026-05-31T00:00:00+00:00")
+
 
 if __name__ == "__main__":
     unittest.main()

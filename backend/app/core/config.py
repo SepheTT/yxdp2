@@ -53,6 +53,10 @@ class Settings:
     repo_root: Path
     storage_root: Path
     external_artifact_root: Path
+    skill_asset_repo_root: Path
+    skill_asset_max_file_bytes: int
+    skill_asset_max_total_bytes: int
+    skill_asset_max_file_count: int
     external_facade_global_active_run_limit: int
     external_facade_active_freshness_minutes: int
     file_resolver_mode: str
@@ -440,6 +444,10 @@ def _get_settings_cached() -> Settings:
         os.getenv("EXTERNAL_ARTIFACT_ROOT", "").strip()
         or str(storage_root / "external")
     )
+    skill_asset_repo_root = Path(
+        os.getenv("SKILL_ASSET_REPO_ROOT", "").strip()
+        or str(storage_root / "skill-assets")
+    )
 
     s = Settings(
         app_name="MedAI OS",
@@ -447,6 +455,10 @@ def _get_settings_cached() -> Settings:
         repo_root=repo_root,
         storage_root=storage_root,
         external_artifact_root=external_artifact_root,
+        skill_asset_repo_root=skill_asset_repo_root,
+        skill_asset_max_file_bytes=int(os.getenv("SKILL_ASSET_MAX_FILE_BYTES", str(50 * 1024 * 1024))),
+        skill_asset_max_total_bytes=int(os.getenv("SKILL_ASSET_MAX_TOTAL_BYTES", str(500 * 1024 * 1024))),
+        skill_asset_max_file_count=int(os.getenv("SKILL_ASSET_MAX_FILE_COUNT", "2000")),
         external_facade_global_active_run_limit=int(os.getenv("EXTERNAL_FACADE_GLOBAL_ACTIVE_RUN_LIMIT", "50")),
         external_facade_active_freshness_minutes=int(os.getenv("EXTERNAL_FACADE_ACTIVE_FRESHNESS_MINUTES", "30")),
         file_resolver_mode=file_resolver_mode,

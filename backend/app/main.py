@@ -22,6 +22,7 @@ from app.api.v1.sandbox import router as sandbox_router
 from app.api.v1.skill_test import router as skill_test_router
 from app.api.v1.skill_runs import router as skill_runs_router
 from app.api.v1.skill_normalizer import router as skill_normalizer_router
+from app.api.v1.skill_assets import router as skill_assets_router
 from app.api.v1.llm_registry import router as llm_registry_router
 from app.api.v1.settings import router as settings_router
 from app.api.v1.skills import router as skills_router
@@ -243,6 +244,7 @@ app.include_router(market_router, prefix=settings.api_prefix)
 app.include_router(general_tasks_router, prefix=settings.api_prefix)
 app.include_router(skill_runs_router, prefix=settings.api_prefix)
 app.include_router(skill_normalizer_router, prefix=settings.api_prefix)
+app.include_router(skill_assets_router, prefix=settings.api_prefix)
 if settings.feature_scheduler:
     app.include_router(scheduled_tasks_router, prefix=settings.api_prefix)
 app.include_router(skill_test_router, prefix=settings.api_prefix)
