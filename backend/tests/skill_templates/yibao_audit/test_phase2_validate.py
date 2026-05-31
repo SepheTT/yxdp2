@@ -110,6 +110,33 @@ class TestPhase2Validate(SkillTestCase):
         import validate_result
         self.assertEqual(validate_result.main(), 0)
 
+    def test_reconciliation_check_evidence_is_bound_to_check_id(self):
+        recon = json.loads((self.work / "reconciliation.json").read_text())["checks"]
+        c = next(c for c in recon if c["check_type"] == "existence" and c["discrepancy"] and c.get("db_proof"))
+        notice_pids = [
+            p["point_id"]
+            for p in json.loads((self.work / "notice_points.json").read_text())["points"]
+            if p["point_id"] != c["point_id"]
+        ]
+        self._write({"mode": "comprehensive",
+                     "findings": [],
+                     "appeal_items": [{"point_id": c["point_id"],
+                                       "support_status": "strong_support",
+                                       "reasoning": "通知项目在收费明细中不存在。",
+                                       "suggested_argument": "请按实际收费明细撤销认定。",
+                                       "evidence": [{"evidence_id": c["check_id"],
+                                                     "evidence_type": "reconciliation",
+                                                     "source": "reconciliation",
+                                                     "binding": "check_id",
+                                                     "excerpt": c["db_proof"]}]},
+                                      *[
+                                          {"point_id": pid, "support_status": "insufficient_info", "evidence": []}
+                                          for pid in notice_pids
+                                      ]],
+                     "reconciliation": []})
+        import validate_result
+        self.assertEqual(validate_result.main(), 0)
+
     def test_reconciliation_db_proof_accepted(self):
         # P-OK rule_applicability 仅有 db_proof（无患者证据、非 absence）→ 引用应被接受
         recon = json.loads((self.work / "reconciliation.json").read_text())["checks"]

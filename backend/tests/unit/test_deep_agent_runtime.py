@@ -1039,6 +1039,12 @@ class _FakeToolRuntimeSession:
             self.files[runtime_path] = content
         return True, ""
 
+    def copy_from_runtime(self, container_path: str, host_path: str) -> bool:
+        if container_path not in self.files:
+            return False
+        Path(host_path).write_text(self.files[container_path], encoding="utf-8")
+        return True
+
     def list_directory(self, runtime_path: str, *, recursive: bool = False, max_entries: int = 200):
         base = runtime_path.rstrip("/") or "/"
         if base not in {"/skill", "/input", "/work", "/output", "/tmp"}:
@@ -1325,6 +1331,23 @@ class TestToolRuntimeRunner(unittest.TestCase):
         self.assertIn("python3 /skill/scripts/validate_result.py", commands[0])
         self.assertIn("python3 /skill/scripts/assemble_comprehensive_report.py", commands[1])
         self.assertTrue(any(step["tool"] == "yibao_finalize_schema_check" for step in trace_steps))
+
+    def test_yibao_runtime_json_copy_fallback_handles_truncated_stdout(self):
+        from app.services.deep_agent_tool_runtime_service import _read_yibao_runtime_json
+
+        payload = {
+            "schema_version": "yibao_appeal_result/v1",
+            "mode": "comprehensive",
+            "appeal_items": [{"point_id": "P1", "reasoning": "x" * 20000}],
+        }
+        session = _FakeToolRuntimeSession(files={
+            "/output/yibao_appeal_result.json": json.dumps(payload),
+        })
+
+        parsed = _read_yibao_runtime_json(session, "/output/yibao_appeal_result.json", max_chars=200)
+
+        self.assertEqual(parsed["schema_version"], "yibao_appeal_result/v1")
+        self.assertEqual(parsed["appeal_items"][0]["point_id"], "P1")
 
     @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
     @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")

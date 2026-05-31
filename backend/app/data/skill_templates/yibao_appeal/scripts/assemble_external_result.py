@@ -229,6 +229,20 @@ def _reconciliation_evidence(checks: list[dict[str, Any]]) -> list[dict[str, Any
                 copy = dict(ev)
                 copy.setdefault("source", "reconciliation")
                 records.append(copy)
+        check_id = _text(check.get("check_id"))
+        proof = _text_or_none(check.get("db_proof")) or _text_or_none(check.get("detail"))
+        if check_id and proof:
+            records.append({
+                "evidence_id": check_id,
+                "evidence_type": "reconciliation",
+                "excerpt": proof,
+                "location": f"reconciliation.json[{check_id}]",
+                "source": "reconciliation",
+                "metadata": {
+                    "check_type": _text_or_none(check.get("check_type")),
+                    "absence_checked": check.get("absence_checked") if "absence_checked" in check else None,
+                },
+            })
     return _dedupe_records(records)
 
 
@@ -318,6 +332,18 @@ def _derive_risk_note(support_status: str | None, reasoning: str | None) -> str 
     return "当前证据提示医保初审可能成立，直接申诉风险较高。"
 
 
+def _check_supports_appeal(check: dict[str, Any] | None) -> bool:
+    if not check or check.get("status") == "invalid":
+        return False
+    return bool(check.get("discrepancy")) and _text(check.get("check_type")) in {
+        "existence",
+        "code",
+        "count",
+        "rule_applicability",
+        "same_incision_discount",
+    }
+
+
 def _appeal_items(
     audit_result: dict[str, Any],
     notice_points: dict[str, dict[str, Any]],
@@ -334,6 +360,8 @@ def _appeal_items(
         best_check = _best_check(point_checks)
         same_discount = same_discount_by_point.get(point_id)
         support_status = "strong_support" if same_discount else _support_status(raw)
+        if support_status in {None, "", "insufficient_info"} and _check_supports_appeal(best_check):
+            support_status = "strong_support"
         raw_evidence = [
             ev
             for ev in _as_list(raw.get("evidence"))
@@ -342,6 +370,7 @@ def _appeal_items(
         evidence = _dedupe_records(raw_evidence + _reconciliation_evidence(point_checks))
         evidence_ids = [_text(ev.get("evidence_id")) for ev in evidence if _text(ev.get("evidence_id"))]
         raw_for_argument = dict(raw)
+        raw_for_argument["support_status"] = support_status
         raw_for_argument["evidence"] = evidence
         simulated = None if same_discount else simulate_appeal.simulated_argument_for_item(raw_for_argument, notice_points.get(point_id))
         if same_discount:

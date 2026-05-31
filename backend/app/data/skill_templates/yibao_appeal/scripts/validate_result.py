@@ -103,6 +103,32 @@ def _is_structured_table_evidence(ev: dict) -> bool:
     return source == "structured" and bool(source_table)
 
 
+def _reconciliation_evidence_valid(ev: dict, point_checks: list[dict]) -> tuple[bool, str]:
+    marker = " ".join(str(ev.get(key) or "") for key in ("evidence_type", "source", "binding", "location"))
+    if "reconciliation" not in marker and str(ev.get("binding") or "") != "check_id":
+        return False, "not_reconciliation_evidence"
+    eid = str(ev.get("evidence_id") or "").strip()
+    excerpt = compact_space(str(ev.get("excerpt") or ""))
+    if not excerpt:
+        return False, "excerpt_missing"
+    for check in point_checks:
+        check_id = str(check.get("check_id") or "").strip()
+        if eid and check_id and eid != check_id:
+            continue
+        if not eid and check_id and check_id not in marker:
+            continue
+        texts = [
+            compact_space(str(check.get("db_proof") or "")),
+            compact_space(str(check.get("detail") or "")),
+        ]
+        for source_ev in check.get("source_evidence") or []:
+            if isinstance(source_ev, dict):
+                texts.append(compact_space(str(source_ev.get("excerpt") or source_ev.get("chunk_text") or source_ev.get("text") or "")))
+        if any(text and (excerpt in text or text in excerpt) for text in texts):
+            return True, "ok"
+    return False, "check_not_found_or_excerpt_mismatch"
+
+
 def _appeal_support_status(raw: dict) -> str:
     evaluation = raw.get("evaluation") if isinstance(raw.get("evaluation"), dict) else {}
     return str(
@@ -217,6 +243,13 @@ def _validate_appeal_items(
                 if not ex:
                     errors.append({"code": "structured_table_evidence_excerpt_missing", "point_id": aid, "index": j})
                 continue
+            if isinstance(ev, dict):
+                ok, reason = _reconciliation_evidence_valid(ev, point_checks)
+                if ok:
+                    continue
+                if reason != "not_reconciliation_evidence":
+                    errors.append({"code": "reconciliation_evidence_invalid", "point_id": aid, "index": j, "reason": reason})
+                    continue
             if eid not in ev_text:
                 errors.append({"code": "evidence_id_not_found", "point_id": aid, "index": j, "evidence_id": eid})
             elif not ex or ex not in compact_space(ev_text[eid]):

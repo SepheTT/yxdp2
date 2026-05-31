@@ -9,6 +9,7 @@ import json
 import logging
 import re
 import shlex
+import tempfile
 import time
 import uuid
 from pathlib import Path, PurePosixPath
@@ -1264,7 +1265,29 @@ def _read_yibao_runtime_json(session: Any, path: str, *, max_chars: int = 512 * 
     try:
         parsed = json.loads(raw)
     except json.JSONDecodeError as exc:
-        raise DeepAgentError(f"yibao appeal finalize failed: {path} is invalid JSON: {exc}") from exc
+        copier = getattr(session, "copy_from_runtime", None)
+        if path.startswith("/output/") and callable(copier):
+            tmp_path: str | None = None
+            try:
+                with tempfile.NamedTemporaryFile(mode="w+b", suffix=".json", delete=False) as tmp:
+                    tmp_path = tmp.name
+                if copier(path, tmp_path):
+                    full_raw = Path(tmp_path).read_text(encoding="utf-8", errors="replace")
+                    parsed = json.loads(full_raw)
+                else:
+                    raise exc
+            except json.JSONDecodeError as full_exc:
+                raise DeepAgentError(f"yibao appeal finalize failed: {path} is invalid JSON: {full_exc}") from full_exc
+            except Exception:
+                raise DeepAgentError(f"yibao appeal finalize failed: {path} is invalid JSON: {exc}") from exc
+            finally:
+                if tmp_path:
+                    try:
+                        Path(tmp_path).unlink(missing_ok=True)
+                    except OSError:
+                        pass
+        else:
+            raise DeepAgentError(f"yibao appeal finalize failed: {path} is invalid JSON: {exc}") from exc
     if not isinstance(parsed, dict):
         raise DeepAgentError(f"yibao appeal finalize failed: {path} must be a JSON object")
     return parsed
