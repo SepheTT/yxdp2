@@ -103,19 +103,33 @@ def _is_structured_table_evidence(ev: dict) -> bool:
     return source == "structured" and bool(source_table)
 
 
-def _reconciliation_evidence_valid(ev: dict, point_checks: list[dict]) -> tuple[bool, str]:
+def _reconciliation_evidence_valid(
+    ev: dict,
+    point_checks: list[dict],
+    *,
+    reconciliation_ref: str | None = None,
+) -> tuple[bool, str]:
     marker = " ".join(str(ev.get(key) or "") for key in ("evidence_type", "source", "binding", "location"))
-    if "reconciliation" not in marker and str(ev.get("binding") or "") != "check_id":
+    evidence_id = str(ev.get("evidence_id") or "").strip()
+    proof_like = (
+        "reconciliation" in marker
+        or str(ev.get("binding") or "") == "check_id"
+        or str(ev.get("evidence_type") or "") in {"db_query", "fee_item"}
+        or evidence_id.startswith(("EV-REC-", "REC-"))
+        or bool(reconciliation_ref)
+    )
+    if not proof_like:
         return False, "not_reconciliation_evidence"
-    eid = str(ev.get("evidence_id") or "").strip()
     excerpt = compact_space(str(ev.get("excerpt") or ""))
     if not excerpt:
         return False, "excerpt_missing"
     for check in point_checks:
         check_id = str(check.get("check_id") or "").strip()
-        if eid and check_id and eid != check_id:
+        if reconciliation_ref and check_id and reconciliation_ref != check_id:
             continue
-        if not eid and check_id and check_id not in marker:
+        if not reconciliation_ref and "reconciliation" in marker and evidence_id and check_id and evidence_id != check_id and check_id not in marker:
+            continue
+        if not reconciliation_ref and "reconciliation" in marker and not evidence_id and check_id and check_id not in marker:
             continue
         texts = [
             compact_space(str(check.get("db_proof") or "")),
@@ -131,6 +145,16 @@ def _reconciliation_evidence_valid(ev: dict, point_checks: list[dict]) -> tuple[
 
 def _appeal_support_status(raw: dict) -> str:
     evaluation = raw.get("evaluation") if isinstance(raw.get("evaluation"), dict) else {}
+    appeal_conclusion = str(raw.get("appeal_conclusion") or raw.get("appeal_result") or raw.get("conclusion") or "")
+    if appeal_conclusion:
+        if any(token in appeal_conclusion for token in ("申诉成立", "支持申诉", "认定错误", "应予撤销")):
+            return "strong_support"
+        if "部分" in appeal_conclusion:
+            return "partial_support"
+        if any(token in appeal_conclusion for token in ("风险", "不建议", "不成立")):
+            return "risk_for_appeal"
+        if any(token in appeal_conclusion for token in ("信息不足", "无法判断", "待补充")):
+            return "insufficient_info"
     return str(
         raw.get("support_status")
         or raw.get("verdict")
@@ -214,7 +238,7 @@ def _validate_appeal_items(
         if support not in APPEAL_NO_EVIDENCE_OK and not evidence and not has_recon_proof:
             errors.append({"code": "appeal_evidence_required", "point_id": aid})
         if support not in APPEAL_NO_EVIDENCE_OK:
-            has_reasoning = bool(_agent_text(a, "reasoning", "description", "verdict_rationale", "assessment", "appeal_argument"))
+            has_reasoning = bool(_agent_text(a, "reasoning", "description", "verdict_rationale", "assessment", "appeal_argument", "appeal_reason"))
             has_recon_detail = any(compact_space(str(c.get("detail") or "")) for c in point_checks)
             if not has_reasoning and not has_recon_detail:
                 errors.append({"code": "appeal_reasoning_required", "point_id": aid})
@@ -223,6 +247,7 @@ def _validate_appeal_items(
             "suggested_argument",
             "appeal_argument",
             "verdict_rationale",
+            "appeal_reason",
         ):
             errors.append({"code": "appeal_suggested_argument_required", "point_id": aid})
         if pid in low_conf_pids and support in {"strong_support", "partial_support"}:
@@ -244,7 +269,11 @@ def _validate_appeal_items(
                     errors.append({"code": "structured_table_evidence_excerpt_missing", "point_id": aid, "index": j})
                 continue
             if isinstance(ev, dict):
-                ok, reason = _reconciliation_evidence_valid(ev, point_checks)
+                ok, reason = _reconciliation_evidence_valid(
+                    ev,
+                    point_checks,
+                    reconciliation_ref=str(a.get("reconciliation_ref") or "").strip() or None,
+                )
                 if ok:
                     continue
                 if reason != "not_reconciliation_evidence":
@@ -315,6 +344,11 @@ def main() -> int:
     region = ctx.get("region")
     gender = (ctx.get("demographics") or {}).get("gender")
     ev_text = _evidence_text_map(enc)
+    recon_raw = load_json(WORK_DIR / "reconciliation.json", {}).get("checks", [])
+    recon_index = {(c.get("point_id"), c.get("check_id")): c for c in recon_raw}
+    recon_by_point: dict = {}
+    for c in recon_raw:
+        recon_by_point.setdefault(c.get("point_id"), []).append(c)
 
     findings = payload.get("findings") if isinstance(payload.get("findings"), list) else []
     appeal_items = payload.get("appeal_items") if isinstance(payload.get("appeal_items"), list) else []
@@ -331,6 +365,17 @@ def main() -> int:
         for j, ev_item in enumerate(evidence):
             eid = str((ev_item or {}).get("evidence_id") or "")
             excerpt = compact_space(str((ev_item or {}).get("excerpt") or ""))
+            if isinstance(ev_item, dict):
+                ok, reason = _reconciliation_evidence_valid(
+                    ev_item,
+                    recon_by_point.get(f.get("point_id"), []),
+                    reconciliation_ref=str(f.get("reconciliation_ref") or "").strip() or None,
+                )
+                if ok:
+                    continue
+                if reason != "not_reconciliation_evidence":
+                    errors.append({"code": "reconciliation_evidence_invalid", "item_id": fid, "index": j, "reason": reason})
+                    continue
             if eid not in ev_text:
                 errors.append({"code": "evidence_id_not_found", "item_id": fid, "index": j, "evidence_id": eid})
             elif not excerpt:
@@ -361,12 +406,6 @@ def main() -> int:
     low_conf_pids = {p.get("point_id") for p in points if p.get("parse_status") == "low_confidence"}
     if ctx_mode == "comprehensive" and not points:
         errors.append({"code": "notice_unparsed"})  # 0 个争议点 → block，必须人工
-
-    recon_raw = load_json(WORK_DIR / "reconciliation.json", {}).get("checks", [])
-    recon_index = {(c.get("point_id"), c.get("check_id")): c for c in recon_raw}
-    recon_by_point: dict = {}
-    for c in recon_raw:
-        recon_by_point.setdefault(c.get("point_id"), []).append(c)
 
     # ---- Phase 2: 申诉 + 对账校验 ----
     notice_pids = {p.get("point_id") for p in points} if points else None

@@ -232,6 +232,52 @@ class TestExternalResultArtifact(SkillTestCase):
         self.assertIn("0 行", item["evidence"][0]["excerpt"])
         self.assertIn("现有证据支持申诉", item["suggested_argument"])
 
+    def test_appeal_conclusion_success_maps_to_strong_support(self):
+        (self.work / "validation.json").write_text(json.dumps({"valid": True, "errors": []}))
+        (self.work / "audit_context.json").write_text(json.dumps({
+            "mode": "comprehensive",
+            "source_kind": "structured",
+        }, ensure_ascii=False))
+        (self.work / "notice_points.json").write_text(json.dumps({"points": [{
+            "point_id": "P1",
+            "alleged_item": "贝米肝素钠注射液",
+            "raw_text": "儿童禁用药品贝米肝素钠注射液。",
+        }]}, ensure_ascii=False))
+        (self.work / "reconciliation.json").write_text(json.dumps({"checks": [{
+            "point_id": "P1",
+            "check_id": "P1-existence",
+            "check_type": "existence",
+            "discrepancy": True,
+            "status": "valid",
+            "absence_checked": True,
+            "detail": "认定项目在病历中不存在（贝米肝素钠注射液）",
+            "db_proof": "fee_item WHERE item_name LIKE '%贝米肝素钠注射液%' AND refund_flag=0 → 0 行",
+        }]}, ensure_ascii=False))
+        (self.output / "audit_result.json").write_text(json.dumps({
+            "mode": "comprehensive",
+            "findings": [],
+            "appeal_items": [{
+                "point_id": "P1",
+                "appeal_conclusion": "申诉成立",
+                "appeal_reason": "违规通知认定的违规事实与实际收费记录不符。",
+                "reconciliation_ref": "P1-existence",
+                "evidence": [{
+                    "evidence_id": "EV-REC-P1",
+                    "evidence_type": "fee_item",
+                    "excerpt": "fee_item WHERE item_name LIKE '%贝米肝素钠注射液%' AND refund_flag=0 → 0 行",
+                }],
+            }],
+            "reconciliation": [],
+        }, ensure_ascii=False))
+
+        import assemble_external_result
+
+        artifact = assemble_external_result.build_external_result("report")
+        item = artifact["appeal_items"][0]
+        self.assertEqual(item["support_status"], "strong_support")
+        self.assertIn("违规事实与实际收费记录不符", item["suggested_argument"])
+        self.assertIn("EV-REC-P1", item["evidence_ids"])
+
     def test_risk_for_appeal_uses_derived_next_action_and_reconciliation_evidence(self):
         (self.work / "validation.json").write_text(json.dumps({"valid": True, "errors": []}))
         (self.work / "audit_context.json").write_text(json.dumps({

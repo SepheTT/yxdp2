@@ -50,7 +50,7 @@ def _appeal_strategy_text(raw: dict[str, Any]) -> str | None:
 def _reasoning_text(raw: dict[str, Any], check: dict[str, Any] | None = None) -> str | None:
     evaluation = raw.get("evaluation") if isinstance(raw.get("evaluation"), dict) else {}
     return (
-        _first_text(raw, "reasoning", "description", "verdict_rationale", "assessment", "appeal_argument")
+        _first_text(raw, "reasoning", "description", "verdict_rationale", "assessment", "appeal_argument", "appeal_reason")
         or _first_text(evaluation, "reasoning", "reason", "detail")
         or _appeal_strategy_text(raw)
         or (_text_or_none((check or {}).get("detail")) if check else None)
@@ -59,13 +59,23 @@ def _reasoning_text(raw: dict[str, Any], check: dict[str, Any] | None = None) ->
 
 def _raw_argument_text(raw: dict[str, Any]) -> str | None:
     return (
-        _first_text(raw, "suggested_argument", "appeal_argument", "verdict_rationale")
+        _first_text(raw, "suggested_argument", "appeal_argument", "verdict_rationale", "appeal_reason")
         or _appeal_strategy_text(raw)
     )
 
 
 def _support_status(raw: dict[str, Any]) -> str | None:
     evaluation = raw.get("evaluation") if isinstance(raw.get("evaluation"), dict) else {}
+    appeal_conclusion = _first_text(raw, "appeal_conclusion", "appeal_result", "conclusion")
+    if appeal_conclusion:
+        if any(token in appeal_conclusion for token in ("申诉成立", "支持申诉", "认定错误", "应予撤销")):
+            return "strong_support"
+        if "部分" in appeal_conclusion:
+            return "partial_support"
+        if any(token in appeal_conclusion for token in ("风险", "不建议", "不成立")):
+            return "risk_for_appeal"
+        if any(token in appeal_conclusion for token in ("信息不足", "无法判断", "待补充")):
+            return "insufficient_info"
     return (
         _text_or_none(raw.get("support_status"))
         or _text_or_none(raw.get("verdict"))

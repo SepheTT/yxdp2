@@ -137,6 +137,35 @@ class TestPhase2Validate(SkillTestCase):
         import validate_result
         self.assertEqual(validate_result.main(), 0)
 
+    def test_model_named_reconciliation_evidence_matches_db_proof(self):
+        recon = json.loads((self.work / "reconciliation.json").read_text())["checks"]
+        c = next(c for c in recon if c["check_type"] == "existence" and c["discrepancy"] and c.get("db_proof"))
+        notice_pids = [
+            p["point_id"]
+            for p in json.loads((self.work / "notice_points.json").read_text())["points"]
+            if p["point_id"] != c["point_id"]
+        ]
+        self._write({"mode": "comprehensive",
+                     "findings": [{"point_id": c["point_id"],
+                                   "status": "compliant",
+                                   "evidence": [{"evidence_id": f"{c['check_id']}-check",
+                                                 "evidence_type": "db_query",
+                                                 "excerpt": c["db_proof"]}]}],
+                     "appeal_items": [{"point_id": c["point_id"],
+                                       "appeal_conclusion": "申诉成立",
+                                       "appeal_reason": "违规通知认定的违规事实与实际收费记录不符。",
+                                       "reconciliation_ref": c["check_id"],
+                                       "evidence": [{"evidence_id": "EV-REC-P1",
+                                                     "evidence_type": "fee_item",
+                                                     "excerpt": c["db_proof"]}]},
+                                      *[
+                                          {"point_id": pid, "support_status": "insufficient_info", "evidence": []}
+                                          for pid in notice_pids
+                                      ]],
+                     "reconciliation": []})
+        import validate_result
+        self.assertEqual(validate_result.main(), 0)
+
     def test_reconciliation_db_proof_accepted(self):
         # P-OK rule_applicability 仅有 db_proof（无患者证据、非 absence）→ 引用应被接受
         recon = json.loads((self.work / "reconciliation.json").read_text())["checks"]
