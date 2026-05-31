@@ -9,6 +9,7 @@ import json
 import logging
 import re
 import shlex
+import tempfile
 import time
 import uuid
 from pathlib import Path, PurePosixPath
@@ -44,6 +45,18 @@ _MAX_CONSTRAINED_PREWRITE_ROUNDS = 3
 _EXECUTE_COMMAND_MAX_SECONDS = 30
 _LEGACY_ASSEMBLE_REPORT_RE = re.compile(r"(?:^|[\s;&|])(?:python(?:3)?\s+)?(?:/skill/scripts/)?assemble_report\.py(?:\s|$)")
 _LEGACY_SCAN_STRUCTURE_RE = re.compile(r"(?:^|[\s;&|])(?:python(?:3)?\s+)?(?:/skill/scripts/)?scan_structure\.py(?:\s|$)")
+_YIBAO_APPEAL_REVIEW_TYPES = {"insurance_appeal", "yibao_compliance"}
+_YIBAO_ASSEMBLE_RE = re.compile(
+    r"(?:^|[\s;&|])(?:python(?:3)?\s+)?(?:/skill/scripts/)?"
+    r"(?:assemble_self_audit_report|assemble_comprehensive_report)\.py(?:\s|$)"
+)
+_YIBAO_PROTECTED_WRITE_PATHS = {
+    "/work/validation.json",
+    "/output/yibao_appeal_result.json",
+    "/output/医保自查报告.md",
+    "/output/医保综合审核报告.md",
+    "/output/医保申诉报告.md",
+}
 
 
 def _shell_quote(value: str) -> str:
@@ -81,6 +94,29 @@ def _document_runtime_contract_active(version_meta: dict[str, Any] | None) -> bo
     return any(item.endswith("/facts_contract_summary.json") for item in work_files)
 
 
+def _yibao_appeal_review_type_active(version_meta: dict[str, Any] | None) -> bool:
+    if not isinstance(version_meta, dict):
+        return False
+    review_type = str(
+        version_meta.get("applicable_review_type")
+        or version_meta.get("review_type")
+        or ""
+    ).strip()
+    return review_type in _YIBAO_APPEAL_REVIEW_TYPES
+
+
+def _sandbox_file_exists(session: Any, runtime_path: str) -> bool:
+    ok, _payload = session.read_text_file(runtime_path, max_chars=1, offset=0)
+    return bool(ok)
+
+
+def _yibao_appeal_runtime_active(version_meta: dict[str, Any] | None, session: Any) -> bool:
+    return (
+        _yibao_appeal_review_type_active(version_meta)
+        and _sandbox_file_exists(session, "/skill/scripts/assemble_external_result.py")
+    )
+
+
 def _is_blocked_legacy_assemble_report_command(command: str, version_meta: dict[str, Any] | None) -> bool:
     normalized = " ".join(str(command or "").split()).strip()
     if not normalized or not _document_runtime_contract_active(version_meta):
@@ -93,6 +129,13 @@ def _is_blocked_legacy_scan_structure_command(command: str, version_meta: dict[s
     if not normalized or not _document_runtime_contract_active(version_meta):
         return False
     return bool(_LEGACY_SCAN_STRUCTURE_RE.search(normalized))
+
+
+def _is_blocked_yibao_assemble_command(command: str, yibao_runtime_active: bool) -> bool:
+    normalized = " ".join(str(command or "").split()).strip()
+    if not normalized or not yibao_runtime_active:
+        return False
+    return bool(_YIBAO_ASSEMBLE_RE.search(normalized))
 
 
 def _is_blocked_direct_report_write(path: str, version_meta: dict[str, Any] | None) -> bool:
@@ -115,6 +158,19 @@ def _is_blocked_direct_report_write(path: str, version_meta: dict[str, Any] | No
     except (TypeError, ValueError):
         return False
     return resolved == "/output/report.md"
+
+
+def _is_blocked_yibao_final_artifact_write(path: str, yibao_runtime_active: bool) -> bool:
+    if not yibao_runtime_active:
+        return False
+    normalized = str(path or "").strip()
+    if not normalized:
+        return False
+    try:
+        resolved = str(PurePosixPath(normalized))
+    except (TypeError, ValueError):
+        return False
+    return resolved in _YIBAO_PROTECTED_WRITE_PATHS
 
 
 def _is_result_json_write_path(path: str, version_meta: dict[str, Any] | None) -> bool:
@@ -1130,6 +1186,252 @@ def _build_tool_schemas() -> list[dict[str, Any]]:
     ]
 
 
+def _trace_tool_runtime_step(
+    trace_steps: list[dict[str, Any]],
+    *,
+    step: int,
+    tool: str,
+    payload: dict[str, Any],
+) -> None:
+    trace_steps.append(
+        {
+            "step": step,
+            "tool": tool,
+            **payload,
+            "timestamp": utc_now_iso(),
+        }
+    )
+
+
+def _write_yibao_explicit_notice(
+    *,
+    session: Any,
+    user_input: str,
+    trace_steps: list[dict[str, Any]],
+    warnings: list[str],
+    emit: Callable[..., None],
+) -> None:
+    text = str(user_input or "").strip()
+    if not text:
+        return
+    ok, err = session.write_text_file("/work/notice_from_user.txt", text + "\n", append=False)
+    meta_ok, meta_err = session.write_text_file(
+        "/work/notice_from_user.meta.json",
+        json.dumps(
+            {
+                "source": "explicit_input_text",
+                "notice_present": True,
+                "written_by": "runtime",
+            },
+            ensure_ascii=False,
+        ),
+        append=False,
+    )
+    if ok and meta_ok:
+        warnings.append("tool_runtime_yibao_explicit_notice_written")
+        _trace_tool_runtime_step(
+            trace_steps,
+            step=0,
+            tool="yibao_explicit_notice_prewarm",
+            payload={"path": "/work/notice_from_user.txt", "chars": len(text)},
+        )
+        emit(
+            "yibao_explicit_notice_prewarm_finished",
+            "done",
+            "医保申诉通知已落盘",
+            payload={"chars": len(text)},
+        )
+        return
+    warnings.append("tool_runtime_yibao_explicit_notice_failed")
+    detail = err or meta_err or "unknown error"
+    _trace_tool_runtime_step(
+        trace_steps,
+        step=0,
+        tool="yibao_explicit_notice_prewarm",
+        payload={"error": detail[:300]},
+    )
+    emit(
+        "yibao_explicit_notice_prewarm_failed",
+        "error",
+        "医保申诉通知落盘失败",
+        detail=detail[:200],
+    )
+
+
+def _read_yibao_runtime_json(session: Any, path: str, *, max_chars: int = 512 * 1024) -> dict[str, Any]:
+    ok, raw = session.read_text_file(path, max_chars=max_chars)
+    if not ok:
+        raise DeepAgentError(f"yibao appeal finalize failed: {path} is missing ({raw})")
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        copier = getattr(session, "copy_from_runtime", None)
+        if path.startswith("/output/") and callable(copier):
+            tmp_path: str | None = None
+            try:
+                with tempfile.NamedTemporaryFile(mode="w+b", suffix=".json", delete=False) as tmp:
+                    tmp_path = tmp.name
+                if copier(path, tmp_path):
+                    full_raw = Path(tmp_path).read_text(encoding="utf-8", errors="replace")
+                    parsed = json.loads(full_raw)
+                else:
+                    raise exc
+            except json.JSONDecodeError as full_exc:
+                raise DeepAgentError(f"yibao appeal finalize failed: {path} is invalid JSON: {full_exc}") from full_exc
+            except Exception:
+                raise DeepAgentError(f"yibao appeal finalize failed: {path} is invalid JSON: {exc}") from exc
+            finally:
+                if tmp_path:
+                    try:
+                        Path(tmp_path).unlink(missing_ok=True)
+                    except OSError:
+                        pass
+        else:
+            raise DeepAgentError(f"yibao appeal finalize failed: {path} is invalid JSON: {exc}") from exc
+    if not isinstance(parsed, dict):
+        raise DeepAgentError(f"yibao appeal finalize failed: {path} must be a JSON object")
+    return parsed
+
+
+def _run_yibao_finalize_command(
+    *,
+    session: Any,
+    command: str,
+    label: str,
+    timeout_seconds: int,
+    trace_steps: list[dict[str, Any]],
+    step: int,
+    emit: Callable[..., None],
+) -> None:
+    emit(
+        "yibao_finalize_step_started",
+        "running",
+        label,
+        payload={"command": command[:200]},
+    )
+    start = time.monotonic()
+    exit_code, stdout, stderr = session.execute_command(
+        f"cd /work && {command}",
+        timeout=timeout_seconds,
+    )
+    duration_ms = int((time.monotonic() - start) * 1000)
+    payload = {
+        "command": command[:200],
+        "exit_code": exit_code,
+        "duration_ms": duration_ms,
+        "stdout": stdout[:2000],
+        "stderr": stderr[:1000],
+    }
+    _trace_tool_runtime_step(trace_steps, step=step, tool=label, payload=payload)
+    if exit_code != 0:
+        detail = (stderr or stdout or "unknown error").strip()
+        emit(
+            "yibao_finalize_step_failed",
+            "error",
+            label,
+            detail=detail[:200],
+            payload={"exit_code": exit_code},
+        )
+        raise DeepAgentError(
+            f"yibao appeal finalize failed during {label}: exit_code={exit_code}; {detail[:600]}",
+            partial_trace={"steps": trace_steps},
+        )
+    emit(
+        "yibao_finalize_step_finished",
+        "done",
+        label,
+        payload={"duration_ms": duration_ms},
+    )
+
+
+def _finalize_yibao_appeal_result(
+    *,
+    session: Any,
+    trace_steps: list[dict[str, Any]],
+    warnings: list[str],
+    emit: Callable[..., None],
+    next_step: int,
+) -> int:
+    ok_output, output_probe = session.read_text_file("/output/audit_result.json", max_chars=1)
+    if not ok_output:
+        ok_work, _work_probe = session.read_text_file("/work/audit_result.json", max_chars=1)
+        if not ok_work:
+            raise DeepAgentError(
+                "yibao appeal finalize failed: /output/audit_result.json is required",
+                partial_trace={"steps": trace_steps},
+            )
+        warnings.append("tool_runtime_yibao_audit_result_recovered_from_work")
+        output_probe = "recoverable from /work/audit_result.json"
+    _trace_tool_runtime_step(
+        trace_steps,
+        step=next_step,
+        tool="yibao_finalize_probe",
+        payload={"audit_result": "present", "probe": str(output_probe)[:80]},
+    )
+    next_step += 1
+
+    ctx = _read_yibao_runtime_json(session, "/work/audit_context.json")
+    source_kind = str(ctx.get("source_kind") or "").strip()
+    ctx_mode = str(ctx.get("mode") or "").strip()
+    if source_kind in {"none", "invalid"}:
+        raise DeepAgentError(
+            f"yibao appeal finalize failed: clinical source is {source_kind or 'missing'} "
+            f"({ctx.get('error_code') or 'no_error_code'})",
+            partial_trace={"steps": trace_steps},
+        )
+
+    if ctx_mode == "self_audit":
+        assembler = "python3 /skill/scripts/assemble_self_audit_report.py"
+    elif ctx_mode in {"comprehensive", "appeal_text"}:
+        assembler = "python3 /skill/scripts/assemble_comprehensive_report.py"
+    else:
+        raise DeepAgentError(
+            f"yibao appeal finalize failed: unsupported mode for external artifact: {ctx_mode or 'missing'}",
+            partial_trace={"steps": trace_steps},
+        )
+
+    warnings.append("tool_runtime_yibao_finalize_started")
+    _run_yibao_finalize_command(
+        session=session,
+        command="python3 /skill/scripts/validate_result.py",
+        label="yibao_validate_result_finalize",
+        timeout_seconds=120,
+        trace_steps=trace_steps,
+        step=next_step,
+        emit=emit,
+    )
+    next_step += 1
+    _run_yibao_finalize_command(
+        session=session,
+        command=assembler,
+        label="yibao_assemble_result_finalize",
+        timeout_seconds=120,
+        trace_steps=trace_steps,
+        step=next_step,
+        emit=emit,
+    )
+    next_step += 1
+
+    result = _read_yibao_runtime_json(session, "/output/yibao_appeal_result.json", max_chars=6 * 1024 * 1024)
+    if result.get("schema_version") != "yibao_appeal_result/v1":
+        raise DeepAgentError(
+            "yibao appeal finalize failed: /output/yibao_appeal_result.json schema_version mismatch",
+            partial_trace={"steps": trace_steps},
+        )
+    warnings.append("tool_runtime_yibao_finalize_finished")
+    _trace_tool_runtime_step(
+        trace_steps,
+        step=next_step,
+        tool="yibao_finalize_schema_check",
+        payload={
+            "schema_version": result.get("schema_version"),
+            "mode": result.get("mode"),
+            "appeal_item_count": len(result.get("appeal_items") or []),
+        },
+    )
+    return next_step + 1
+
+
 def run_tool_runtime_agent(
     *,
     run_id: str,
@@ -1208,6 +1510,15 @@ def run_tool_runtime_agent(
             timeout=agent_policy.get("timeout_override") or timeout,
             network_disabled=not agent_policy.get("network_enabled", True),
         ) as session:
+            yibao_runtime_active = _yibao_appeal_runtime_active(version_meta, session)
+            if yibao_runtime_active:
+                _write_yibao_explicit_notice(
+                    session=session,
+                    user_input=user_input,
+                    trace_steps=trace_steps,
+                    warnings=warnings,
+                    emit=emit,
+                )
             prewarm = _build_document_runtime_prewarm(version_meta, input_dir)
             if prewarm:
                 emit(
@@ -1557,7 +1868,19 @@ def run_tool_runtime_agent(
                             content_to_write = str(tool_args.get("content") or "")
                             overwrite = bool(tool_args.get("overwrite", True))
                             append_mode = bool(tool_args.get("append", False))
-                            if _is_blocked_direct_report_write(path, version_meta):
+                            if _is_blocked_yibao_final_artifact_write(path, yibao_runtime_active):
+                                warnings.append("tool_runtime_yibao_final_artifact_write_blocked")
+                                tool_payload = {
+                                    "ok": False,
+                                    "path": path,
+                                    "blocked": True,
+                                    "error": (
+                                        "医保申诉最终 artifact 与 validation.json 由运行时确定性收尾生成，"
+                                        "禁止通过 write_file 手工写入。请只写 `/output/audit_result.json`，"
+                                        "可通过 execute_command 运行 `python3 /skill/scripts/validate_result.py` 自检并迭代。"
+                                    ),
+                                }
+                            elif _is_blocked_direct_report_write(path, version_meta):
                                 warnings.append("tool_runtime_direct_report_write_blocked")
                                 tool_payload = {
                                     "ok": False,
@@ -1624,6 +1947,19 @@ def run_tool_runtime_agent(
                             timeout_seconds = max(1, min(timeout_seconds, _EXECUTE_COMMAND_MAX_SECONDS))
                             if not command:
                                 tool_payload = {"ok": False, "error": "command is required"}
+                            elif _is_blocked_yibao_assemble_command(command, yibao_runtime_active):
+                                warnings.append("tool_runtime_yibao_agent_assemble_blocked")
+                                tool_payload = {
+                                    "ok": False,
+                                    "cwd": cwd,
+                                    "command": command[:200],
+                                    "blocked": True,
+                                    "error": (
+                                        "医保申诉最终报告与 `yibao_appeal_result.json` 由运行时在最后自动执行 "
+                                        "`validate_result.py -> assemble_*` 生成。你可以运行 validate_result.py 自检，"
+                                        "但不要自行运行 assemble_*；请修正 `/output/audit_result.json` 后结束。"
+                                    ),
+                                }
                             elif _is_blocked_legacy_assemble_report_command(command, version_meta):
                                 warnings.append("tool_runtime_legacy_assemble_report_blocked")
                                 tool_payload = {
@@ -1986,6 +2322,15 @@ def run_tool_runtime_agent(
                             "自动补全报告失败",
                             detail=str(exc)[:200],
                         )
+
+            if yibao_runtime_active:
+                tool_calls_executed = _finalize_yibao_appeal_result(
+                    session=session,
+                    trace_steps=trace_steps,
+                    warnings=warnings,
+                    emit=emit,
+                    next_step=tool_calls_executed + 1,
+                )
 
             artifacts = session.collect_output_artifacts(str(output_dir))
 

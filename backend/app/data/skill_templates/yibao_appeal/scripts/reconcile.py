@@ -5,13 +5,48 @@ import rule_db
 from appeal_utils import RULE_DB_PATH, WORK_DIR, load_json, open_ro, runtime_path_to_local, write_json
 
 SAME_INCISION_VT = "same_incision_discount"
+AGE_LIMIT_TOKENS = ("年龄", "儿童", "未成年人", "age")
 
 
-def _evidence_for(enc, mi_code):
+def _evidence_records_for(enc, mi_code):
     if not mi_code:
         return []
-    rows = patient_db.evidence_for_item(enc, mi_code, [], limit=3)
-    return [r["evidence_id"] for r in rows]
+    return patient_db.evidence_records_for_item(enc, mi_code, [], limit=3)
+
+
+def _rule_evidence_records(rules: list[dict]) -> list[dict]:
+    records: list[dict] = []
+    for rule in rules[:3]:
+        rule_id = str(rule.get("id") or "").strip()
+        content = str(rule.get("rule_content") or "").strip()
+        basis = str(rule.get("basis") or "").strip()
+        if not rule_id or not content:
+            continue
+        excerpt = content if not basis else f"{content}；依据：{basis}"
+        is_drug_rule = "药品" in str(rule.get("violation_type") or "") or bool(rule.get("drug_code"))
+        records.append({
+            "evidence_id": f"RULE-{rule_id}",
+            "evidence_type": "drug_rule" if is_drug_rule else "policy_rule",
+            "excerpt": excerpt,
+            "location": f"rule_db[{rule_id}]",
+            "source_table": "drug_rule" if is_drug_rule else "medical_item_rule",
+            "source": "reconciliation",
+            "metadata": {
+                "rule_id": rule_id,
+                "violation_type": rule.get("violation_type"),
+                "basis": basis or None,
+            },
+        })
+    return records
+
+
+def _evidence_ids(records: list[dict]) -> list[str]:
+    return [str(r.get("evidence_id") or "") for r in records if str(r.get("evidence_id") or "")]
+
+
+def _is_age_violation_type(value) -> bool:
+    text = str(value or "").lower()
+    return any(token.lower() in text for token in AGE_LIMIT_TOKENS)
 
 
 def _load_eval_status() -> dict:
@@ -57,8 +92,8 @@ def _same_incision_discount_check(enc, point: dict) -> dict:
         }
 
     lines = patient_db.fee_lines_for_item_names(enc, names, day)
-    ev = patient_db.evidence_for_item_names(enc, names, limit=5)
-    eids = [r["evidence_id"] for r in ev]
+    ev = patient_db.evidence_records_for_item_names(enc, names, limit=5)
+    eids = _evidence_ids(ev)
     fee_ids = [r["fee_item_id"] for r in lines]
     base_lines = [r for r in lines if not _is_surcharge_line(r)]
     quantities = [_qty(r.get("quantity")) for r in base_lines]
@@ -75,6 +110,7 @@ def _same_incision_discount_check(enc, point: dict) -> dict:
             "claimed_discount_required": True, "actual_discount_applied": None,
             "date_range": day, "involved_items": names,
             "matched_fee_item_ids": fee_ids, "source_evidence_ids": eids,
+            "source_evidence": ev,
             "detail": "未召回足够的手术收费明细，需人工核对是否已折价",
         }
 
@@ -90,6 +126,7 @@ def _same_incision_discount_check(enc, point: dict) -> dict:
             "date_range": day, "involved_items": names,
             "actual_discount_summary": actual_summary,
             "matched_fee_item_ids": fee_ids, "source_evidence_ids": eids,
+            "source_evidence": ev,
             "db_proof": f"fee_item 同切口手术收费明细：{summary}",
             "detail": f"通知称同切口同台手术应折价；收费明细显示{summary}，已体现折价收费",
         })
@@ -102,6 +139,7 @@ def _same_incision_discount_check(enc, point: dict) -> dict:
         "date_range": day, "involved_items": names,
         "actual_discount_summary": "未见数量小于1的同台手术折价收费行",
         "matched_fee_item_ids": fee_ids, "source_evidence_ids": eids,
+        "source_evidence": ev,
         "db_proof": f"fee_item 同切口手术收费明细：{summary}",
         "detail": f"通知称同切口同台手术应折价；收费明细显示{summary}，未见折价收费",
     })
@@ -135,9 +173,18 @@ def main() -> int:
     for p in points:
         pid = p["point_id"]
         ms = p.get("match_status")
-        matched = ms == "matched"
+        matched = ms in {"matched", "matched_order"}
         mi = p.get("matched_mi_code") if matched else None
-        ev = _evidence_for(enc, mi)
+        ev = _evidence_records_for(enc, mi)
+        if not ev and p.get("alleged_item"):
+            ev = patient_db.evidence_records_for_item_names(enc, [p.get("alleged_item")], limit=3)
+        if _is_age_violation_type(p.get("alleged_violation_type")):
+            ev = ev + [
+                row
+                for row in patient_db.demographic_evidence_records(enc)
+                if row.get("evidence_id") not in set(_evidence_ids(ev))
+            ]
+        eids = _evidence_ids(ev)
 
         if p.get("alleged_violation_type") == SAME_INCISION_VT:
             checks.append(_same_incision_discount_check(enc, p))
@@ -150,6 +197,7 @@ def main() -> int:
                 "discrepancy": False, "status": "needs_review",
                 "detail": "多候选项目/多规则，需人工核对，不作硬反驳",
                 "matched_fee_item_ids": [], "source_evidence_ids": [],
+                "source_evidence": [],
             })
             continue
 
@@ -166,25 +214,51 @@ def main() -> int:
                 "point_id": pid, "check_id": f"{pid}-existence", "check_type": "existence",
                 "discrepancy": True, "claimed_mi_code": code, "actual_mi_code": None,
                 "matched_fee_item_ids": [], "source_evidence_ids": [], "absence_checked": True,
+                "source_evidence": [],
                 "match_criteria": match_criteria,
                 "db_proof": f"fee_item WHERE {match_criteria} AND refund_flag=0 → 0 行",
                 "detail": f"认定项目在病历中不存在（{name}）",
             }))
             continue
-        fee_ids = patient_db.fee_item_ids(enc, mi, None)
-        checks.append(_finalize({
-            "point_id": pid, "check_id": f"{pid}-existence", "check_type": "existence",
-            "discrepancy": False, "claimed_mi_code": p.get("alleged_code"), "actual_mi_code": mi,
-            "matched_fee_item_ids": fee_ids, "source_evidence_ids": ev,
-            "detail": f"项目存在（{p.get('alleged_item') or ''}）",
-        }))
+        fee_ids = patient_db.fee_item_ids(enc, mi, None) if mi else []
+        if ms == "matched_order" and not fee_ids:
+            order_rows = patient_db.order_lines_for_item_name(enc, p.get("alleged_item") or "")
+            checks.append(_finalize({
+                "point_id": pid, "check_id": f"{pid}-existence", "check_type": "existence",
+                "discrepancy": False, "claimed_mi_code": p.get("alleged_code"), "actual_mi_code": mi,
+                "matched_fee_item_ids": [],
+                "matched_order_item_ids": [str(row.get("order_item_id") or "") for row in order_rows if row.get("order_item_id")],
+                "source_evidence_ids": eids,
+                "source_evidence": ev,
+                "detail": f"项目存在于医嘱（{p.get('alleged_item') or ''}），但未召回对应收费明细",
+            }))
+        else:
+            checks.append(_finalize({
+                "point_id": pid, "check_id": f"{pid}-existence", "check_type": "existence",
+                "discrepancy": False, "claimed_mi_code": p.get("alleged_code"), "actual_mi_code": mi,
+                "matched_fee_item_ids": fee_ids, "source_evidence_ids": eids,
+                "source_evidence": ev,
+                "detail": f"项目存在（{p.get('alleged_item') or ''}）",
+            }))
+        if matched and not mi and p.get("alleged_violation_type"):
+            checks.append(_finalize({
+                "point_id": pid, "check_id": f"{pid}-rule", "check_type": "rule_applicability",
+                "discrepancy": False, "rule_id": None, "rule_applicability_status": "needs_review",
+                "evaluation_status": None, "db_proof": "医嘱命中但缺少医保/药品编码，无法匹配本地规则库",
+                "claimed_mi_code": None, "actual_mi_code": None,
+                "matched_fee_item_ids": fee_ids, "source_evidence_ids": eids,
+                "source_evidence": ev,
+                "detail": "需补充药品医保编码、说明书或医保限制规则依据后再判断",
+            }))
+            continue
 
         # code
         if p.get("alleged_code"):
             checks.append(_finalize({
                 "point_id": pid, "check_id": f"{pid}-code", "check_type": "code",
                 "discrepancy": p["alleged_code"] != mi, "claimed_mi_code": p["alleged_code"],
-                "actual_mi_code": mi, "matched_fee_item_ids": fee_ids, "source_evidence_ids": ev,
+                "actual_mi_code": mi, "matched_fee_item_ids": fee_ids, "source_evidence_ids": eids,
+                "source_evidence": ev,
                 "detail": f"通知编码 {p['alleged_code']} vs 病历 {mi}",
             }))
         # count
@@ -197,7 +271,8 @@ def main() -> int:
                 "discrepancy": int(p["alleged_count"]) != actual,
                 "claimed_count": int(p["alleged_count"]), "actual_count": actual,
                 "count_scope": scope, "date_range": day, "claimed_mi_code": mi, "actual_mi_code": mi,
-                "matched_fee_item_ids": patient_db.fee_item_ids(enc, mi, day), "source_evidence_ids": ev,
+                "matched_fee_item_ids": patient_db.fee_item_ids(enc, mi, day), "source_evidence_ids": eids,
+                "source_evidence": ev,
                 "detail": f"通知称{scope} {p['alleged_count']}次，病历 {actual}次",
             }))
         # rule_applicability —— 以 evaluations.json 实际判定为准（非仅看规则存在）
@@ -207,21 +282,33 @@ def main() -> int:
             rid = rules[0]["id"] if rules else None
             ev_st = eval_status.get((mi, vt))
             if not rules:
-                ra_status, discrepancy = "not_applicable", True          # 认定无依据
+                ra_status, discrepancy = "needs_review", False
             elif ev_st == "compliant":
                 ra_status, discrepancy = "not_applicable", True          # 实际合规 → 认定不成立（强反驳）
-            elif ev_st in ("needs_review", "needs_clinical_review"):
+            elif ev_st in ("needs_review", "needs_clinical_review") or ev_st is None:
                 ra_status, discrepancy = "needs_review", False
             else:  # confirmed 等 → 认定成立
                 ra_status, discrepancy = "applicable", False
             # 合规反驳的"证明"是确定性 DB 重算本身（evaluate(mi,vt) → status），非患者原文证据
-            db_proof = f"evaluate({mi},{vt}) → {ev_st}" if ev_st else f"applicable_rules({mi},{vt}) → 0 条规则"
+            rule_ev = _rule_evidence_records(rules)
+            merged_ev = ev + [
+                row
+                for row in rule_ev
+                if row.get("evidence_id") not in set(_evidence_ids(ev))
+            ]
+            merged_eids = _evidence_ids(merged_ev)
+            db_proof = f"evaluate({mi},{vt}) → {ev_st}" if ev_st else f"applicable_rules({mi},{vt}) → {len(rules)} 条规则"
+            if not rules:
+                detail = f"通知援引 {vt}，但本地规则库未命中该药品/项目的限制依据；需补充医保政策或药品说明书"
+            else:
+                detail = f"通知援引 {vt}：规则{'有' if rules else '无'}、判定={ev_st or 'n/a'} → {ra_status}"
             checks.append(_finalize({
                 "point_id": pid, "check_id": f"{pid}-rule", "check_type": "rule_applicability",
                 "discrepancy": discrepancy, "rule_id": rid, "rule_applicability_status": ra_status,
                 "evaluation_status": ev_st, "db_proof": db_proof, "claimed_mi_code": mi, "actual_mi_code": mi,
-                "matched_fee_item_ids": fee_ids, "source_evidence_ids": ev,
-                "detail": f"通知援引 {vt}：规则{'有' if rules else '无'}、判定={ev_st or 'n/a'} → {ra_status}",
+                "matched_fee_item_ids": fee_ids, "source_evidence_ids": merged_eids,
+                "source_evidence": merged_ev,
+                "detail": detail,
             }))
 
     write_json(WORK_DIR / "reconciliation.json", {"checks": checks})

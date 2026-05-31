@@ -3,6 +3,31 @@ from __future__ import annotations
 import sqlite3
 
 
+def _table_exists(conn: sqlite3.Connection, table_name: str) -> bool:
+    row = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=? LIMIT 1",
+        (table_name,),
+    ).fetchone()
+    return row is not None
+
+
+def _columns(conn: sqlite3.Connection, table_name: str) -> set[str]:
+    if not _table_exists(conn, table_name):
+        return set()
+    return {str(r["name"]) for r in conn.execute(f"PRAGMA table_info({table_name})").fetchall()}
+
+
+def _q(identifier: str) -> str:
+    return '"' + identifier.replace('"', '""') + '"'
+
+
+def _first_col(cols: set[str], names: tuple[str, ...]) -> str | None:
+    for name in names:
+        if name in cols:
+            return name
+    return None
+
+
 def get_encounter(conn: sqlite3.Connection) -> dict:
     row = conn.execute("SELECT * FROM encounter LIMIT 1").fetchone()
     return dict(row) if row else {}
@@ -16,6 +41,14 @@ def get_demographics(conn: sqlite3.Connection) -> dict:
     return {"gender": row["gender"], "age": int(age) if age is not None else None}
 
 
+def _patient_row(conn: sqlite3.Connection) -> dict:
+    try:
+        row = conn.execute("SELECT * FROM patient LIMIT 1").fetchone()
+    except sqlite3.DatabaseError:
+        return {}
+    return dict(row) if row else {}
+
+
 def iter_billed_items(conn: sqlite3.Connection) -> list[dict]:
     """按 mi_code 去重的计费项（剔除退费）。不在此处做价格比较，价格按 fee-line 单独取。"""
     rows = conn.execute(
@@ -27,6 +60,36 @@ def iter_billed_items(conn: sqlite3.Connection) -> list[dict]:
         """
     ).fetchall()
     return [dict(r) for r in rows]
+
+
+def iter_order_items(conn: sqlite3.Connection) -> list[dict]:
+    """按 mi_code 去重的医嘱药品/项目，用于未落费用但已开具的药品争议点。"""
+    cols = _columns(conn, "order_item")
+    if not cols:
+        return []
+    code_col = _first_col(cols, ("mi_code", "item_code", "drug_code", "medical_item_code", "code"))
+    name_col = _first_col(cols, ("item_name", "mi_name", "drug_name", "order_name", "name"))
+    if not code_col or not name_col:
+        return []
+    status_col = _first_col(cols, ("status", "order_status", "order_state"))
+    cancel_filter = ""
+    if status_col:
+        cancel_filter = (
+            f" AND COALESCE({_q(status_col)}, '') NOT LIKE '%取消%'"
+            f" AND COALESCE({_q(status_col)}, '') NOT LIKE '%作废%'"
+            f" AND COALESCE({_q(status_col)}, '') NOT LIKE '%停%'"
+        )
+    rows = conn.execute(
+        f"""
+        SELECT {_q(code_col)} AS mi_code, MIN({_q(name_col)}) AS item_name, COUNT(*) AS line_count
+        FROM order_item
+        WHERE {_q(code_col)} IS NOT NULL AND {_q(code_col)} != ''
+          AND {_q(name_col)} IS NOT NULL AND {_q(name_col)} != ''
+          {cancel_filter}
+        GROUP BY {_q(code_col)}
+        """
+    ).fetchall()
+    return [dict(r) | {"source_table": "order_item"} for r in rows]
 
 
 def daily_count(conn: sqlite3.Connection, mi_code: str) -> dict[str, int]:
@@ -122,6 +185,52 @@ def fee_lines_for_item_names(conn: sqlite3.Connection, item_names: list[str], da
     return out
 
 
+def order_lines_for_item_name(conn: sqlite3.Connection, item_name: str, limit: int = 20) -> list[dict]:
+    """按药品/项目名召回医嘱行。不同 ENC 导出字段名会有差异，这里做保守字段探测。"""
+    name = str(item_name or "").strip()
+    cols = _columns(conn, "order_item")
+    if not name or not cols:
+        return []
+    id_col = _first_col(cols, ("order_item_id", "order_id", "id"))
+    code_col = _first_col(cols, ("mi_code", "item_code", "drug_code", "medical_item_code", "code"))
+    name_cols = [
+        col
+        for col in ("item_name", "mi_name", "drug_name", "order_name", "name")
+        if col in cols
+    ]
+    time_col = _first_col(cols, ("order_time", "ordered_at", "start_time", "created_at"))
+    status_col = _first_col(cols, ("status", "order_status", "order_state"))
+    if not name_cols:
+        return []
+
+    select_parts = []
+    select_parts.append(f"{_q(id_col)} AS order_item_id" if id_col else "rowid AS order_item_id")
+    select_parts.append(f"{_q(code_col)} AS mi_code" if code_col else "NULL AS mi_code")
+    select_parts.append(f"{_q(name_cols[0])} AS item_name")
+    select_parts.append(f"{_q(time_col)} AS order_time" if time_col else "NULL AS order_time")
+    select_parts.append(f"{_q(status_col)} AS status" if status_col else "NULL AS status")
+    where = " OR ".join(f"{_q(col)} LIKE ?" for col in name_cols)
+    params = [f"%{name}%" for _ in name_cols]
+    rows = conn.execute(
+        f"""
+        SELECT {", ".join(select_parts)}
+        FROM order_item
+        WHERE ({where})
+        ORDER BY order_item_id
+        LIMIT ?
+        """,
+        (*params, int(limit)),
+    ).fetchall()
+    out: list[dict] = []
+    for row in rows:
+        item = dict(row)
+        status = str(item.get("status") or "")
+        if any(token in status for token in ("取消", "作废", "停")):
+            continue
+        out.append(item)
+    return out
+
+
 def evidence_for_item(conn: sqlite3.Connection, mi_code: str, keywords: list[str], limit: int = 20) -> list[dict]:
     name_row = conn.execute("SELECT item_name FROM fee_item WHERE mi_code = ? LIMIT 1", (mi_code,)).fetchone()
     terms = list(dict.fromkeys([t for t in keywords if t] + ([name_row["item_name"]] if name_row else [])))
@@ -158,3 +267,84 @@ def evidence_for_item_names(conn: sqlite3.Connection, item_names: list[str], lim
             if len(results) >= limit:
                 return results
     return results
+
+
+def evidence_record(row: dict, *, source: str | None = None) -> dict:
+    return {
+        "evidence_id": row.get("evidence_id"),
+        "evidence_type": row.get("chunk_type") or row.get("evidence_type"),
+        "excerpt": row.get("chunk_text") or row.get("excerpt") or "",
+        "location": row.get("chunk_title") or row.get("location"),
+        "source_table": row.get("source_table"),
+        "source": source or row.get("source"),
+        "metadata": {
+            "chunk_title": row.get("chunk_title"),
+            "source_table": row.get("source_table"),
+        },
+    }
+
+
+def evidence_records_for_item(conn: sqlite3.Connection, mi_code: str, keywords: list[str], limit: int = 20) -> list[dict]:
+    return [evidence_record(row, source="reconciliation") for row in evidence_for_item(conn, mi_code, keywords, limit)]
+
+
+def evidence_records_for_item_names(conn: sqlite3.Connection, item_names: list[str], limit: int = 20) -> list[dict]:
+    return [evidence_record(row, source="reconciliation") for row in evidence_for_item_names(conn, item_names, limit)]
+
+
+def demographic_evidence_records(conn: sqlite3.Connection, limit: int = 3) -> list[dict]:
+    """Return deterministic age/gender evidence, preferring bound evidence_chunk text.
+
+    Some ENC exports contain age only in the patient table, not as a document
+    chunk. In that case emit one structured evidence record that validators can
+    check against patient demographics without pretending it came from text.
+    """
+    patient = _patient_row(conn)
+    age = patient.get("age")
+    gender = patient.get("gender")
+    birth_date = patient.get("birth_date")
+    terms = []
+    if age is not None:
+        terms.extend([f"{age}岁", f"年龄：{age}", f"年龄 {age}", str(age)])
+    if birth_date:
+        terms.append(str(birth_date).split(" ")[0])
+    terms.extend(["年龄", "出生日期"])
+    results: list[dict] = []
+    seen: set[str] = set()
+    for term in terms:
+        if not term:
+            continue
+        for row in conn.execute(
+            "SELECT evidence_id, chunk_type, chunk_title, chunk_text, source_table "
+            "FROM evidence_chunk WHERE chunk_text LIKE ? LIMIT ?",
+            (f"%{term}%", limit),
+        ).fetchall():
+            eid = row["evidence_id"]
+            if eid in seen:
+                continue
+            seen.add(eid)
+            results.append(evidence_record(dict(row), source="reconciliation"))
+            if len(results) >= limit:
+                return results
+    parts = []
+    if gender:
+        parts.append(f"患者性别：{gender}")
+    if age is not None:
+        parts.append(f"患者年龄：{int(age)}岁")
+    if birth_date:
+        parts.append(f"出生日期：{str(birth_date).split(' ')[0]}")
+    if not parts:
+        return []
+    return [{
+        "evidence_id": "STRUCT-PATIENT-DEMOGRAPHICS",
+        "evidence_type": "structured_patient_demographics",
+        "excerpt": "；".join(parts),
+        "location": "patient",
+        "source_table": "patient",
+        "source": "structured_patient_demographics",
+        "metadata": {
+            "age": int(age) if age is not None else None,
+            "gender": gender,
+            "birth_date": str(birth_date).split(" ")[0] if birth_date else None,
+        },
+    }]

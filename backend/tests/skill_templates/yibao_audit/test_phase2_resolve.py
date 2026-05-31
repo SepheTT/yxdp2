@@ -27,6 +27,18 @@ class TestPhase2Resolve(SkillTestCase):
         self.assertFalse(ctx["notice_present"])
         self.assertEqual(ctx["mode"], "self_audit")
 
+    def test_explicit_runtime_notice_meta_trusts_input_text_channel(self):
+        (self.work / "notice_from_user.txt").write_text("患者实际年龄40岁，但开具0~7岁儿童项目。", encoding="utf-8")
+        (self.work / "notice_from_user.meta.json").write_text(json.dumps({
+            "source": "explicit_input_text",
+            "notice_present": True,
+        }, ensure_ascii=False), encoding="utf-8")
+        import resolve_context
+        self.assertEqual(resolve_context.main(), 0)
+        ctx = json.loads((self.work / "audit_context.json").read_text())
+        self.assertTrue(ctx["notice_present"])
+        self.assertEqual(ctx["mode"], "comprehensive")
+
     def test_non_enc_named_sqlite_is_accepted(self):
         renamed = self.input / "EXP-20260529T102527.168736914Z.sqlite"
         self.enc_path.rename(renamed)

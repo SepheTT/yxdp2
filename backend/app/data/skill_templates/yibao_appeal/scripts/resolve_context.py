@@ -4,7 +4,7 @@ import sqlite3
 import patient_db
 import text_source
 from appeal_utils import (DEFAULT_REGION, WORK_DIR, NOTICE_NAME_RE, display_path, ensure_dirs,
-                          find_enc_sqlite, list_input_files, open_ro, read_text, write_json)
+                          find_enc_sqlite, list_input_files, load_json, open_ro, read_text, write_json)
 
 
 NOTICE_CONTENT_TOKENS = (
@@ -37,6 +37,14 @@ def _is_work_path(path) -> bool:
 
 def _notice_present() -> bool:
     user_notice = WORK_DIR / "notice_from_user.txt"
+    notice_meta = load_json(WORK_DIR / "notice_from_user.meta.json", {})
+    if (
+        user_notice.exists()
+        and isinstance(notice_meta, dict)
+        and notice_meta.get("notice_present") is True
+        and notice_meta.get("source") == "explicit_input_text"
+    ):
+        return True
     if user_notice.exists() and _looks_like_notice_text(read_text(user_notice, max_chars=40000)):
         return True
     for p in list_input_files():

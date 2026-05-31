@@ -137,6 +137,241 @@ class TestExternalResultArtifact(SkillTestCase):
         self.assertIn("限Ⅱ度烧伤", item["suggested_argument"])
         self.assertIn("补充申诉依据", item["suggested_argument"])
 
+    def test_appeal_item_uses_nested_evaluation_status_and_strategy(self):
+        (self.work / "validation.json").write_text(json.dumps({"valid": True, "errors": []}))
+        (self.work / "audit_context.json").write_text(json.dumps({
+            "mode": "comprehensive",
+            "source_kind": "structured",
+        }, ensure_ascii=False))
+        (self.work / "notice_points.json").write_text(json.dumps({"points": [{
+            "point_id": "P1",
+            "alleged_item": "贝米肝素钠注射液",
+            "raw_text": "儿童禁用药品贝米肝素钠注射液。",
+        }]}, ensure_ascii=False))
+        (self.work / "reconciliation.json").write_text(json.dumps({"checks": [{
+            "point_id": "P1",
+            "check_id": "P1-existence",
+            "check_type": "existence",
+            "discrepancy": True,
+            "status": "valid",
+            "detail": "认定项目在收费明细中不存在",
+            "db_proof": "fee_item LIKE 贝米肝素钠注射液 -> 0",
+        }]}, ensure_ascii=False))
+        (self.output / "audit_result.json").write_text(json.dumps({
+            "mode": "comprehensive",
+            "findings": [],
+            "appeal_items": [{
+                "point_id": "P1",
+                "target_item": "贝米肝素钠注射液",
+                "evaluation": {
+                    "status": "strong_support",
+                    "reasoning": "医嘱已取消且无收费。",
+                },
+                "appeal_strategy": {
+                    "suggested_argument": "该药品未实际收费，请予撤销违规认定。",
+                },
+                "evidence": [{
+                    "evidence_id": "EV-ORDER",
+                    "evidence_type": "order",
+                    "source": "structured",
+                    "source_table": "order_item",
+                    "excerpt": "医嘱状态为已取消，未实际收费。",
+                }],
+            }],
+            "reconciliation": [],
+        }, ensure_ascii=False))
+
+        import assemble_external_result
+
+        artifact = assemble_external_result.build_external_result("report")
+        item = artifact["appeal_items"][0]
+        self.assertEqual(item["support_status"], "strong_support")
+        self.assertEqual(item["suggested_argument"], "该药品未实际收费，请予撤销违规认定。")
+        self.assertIn("医嘱已取消", item["reasoning"])
+
+    def test_reconciliation_absence_proof_promotes_insufficient_info_to_support(self):
+        (self.work / "validation.json").write_text(json.dumps({"valid": True, "errors": []}))
+        (self.work / "audit_context.json").write_text(json.dumps({
+            "mode": "comprehensive",
+            "source_kind": "structured",
+        }, ensure_ascii=False))
+        (self.work / "notice_points.json").write_text(json.dumps({"points": [{
+            "point_id": "P1",
+            "alleged_item": "贝米肝素钠注射液",
+            "raw_text": "儿童禁用药品贝米肝素钠注射液。",
+        }]}, ensure_ascii=False))
+        (self.work / "reconciliation.json").write_text(json.dumps({"checks": [{
+            "point_id": "P1",
+            "check_id": "P1-existence",
+            "check_type": "existence",
+            "discrepancy": True,
+            "status": "valid",
+            "absence_checked": True,
+            "detail": "认定项目在病历中不存在（贝米肝素钠注射液）",
+            "db_proof": "fee_item WHERE item_name LIKE '%贝米肝素钠注射液%' AND refund_flag=0 → 0 行",
+        }]}, ensure_ascii=False))
+        (self.output / "audit_result.json").write_text(json.dumps({
+            "mode": "comprehensive",
+            "findings": [],
+            "appeal_items": [{
+                "point_id": "P1",
+                "alleged_item": "贝米肝素钠注射液",
+                "verdict": "insufficient_info",
+                "rationale": "模型未能自行形成申诉结论。",
+                "evidence": [],
+            }],
+            "reconciliation": [],
+        }, ensure_ascii=False))
+
+        import assemble_external_result
+
+        artifact = assemble_external_result.build_external_result("report")
+        item = artifact["appeal_items"][0]
+        self.assertEqual(item["support_status"], "strong_support")
+        self.assertIn("P1-existence", item["evidence_ids"])
+        self.assertIn("0 行", item["evidence"][0]["excerpt"])
+        self.assertIn("现有证据支持申诉", item["suggested_argument"])
+
+    def test_missing_drug_policy_rule_does_not_promote_to_support(self):
+        (self.work / "validation.json").write_text(json.dumps({"valid": True, "errors": []}))
+        (self.work / "audit_context.json").write_text(json.dumps({
+            "mode": "comprehensive",
+            "source_kind": "structured",
+        }, ensure_ascii=False))
+        (self.work / "notice_points.json").write_text(json.dumps({"points": [{
+            "point_id": "P1",
+            "alleged_item": "氨糖美辛肠溶片",
+            "alleged_violation_type": "药品儿童禁用",
+            "raw_text": "儿童禁用的药品氨糖美辛肠溶片。",
+        }]}, ensure_ascii=False))
+        (self.work / "reconciliation.json").write_text(json.dumps({"checks": [{
+            "point_id": "P1",
+            "check_id": "P1-rule",
+            "check_type": "rule_applicability",
+            "discrepancy": False,
+            "status": "valid",
+            "rule_applicability_status": "needs_review",
+            "rule_id": None,
+            "db_proof": "applicable_rules(DRUG-AMX,药品儿童禁用) → 0 条规则",
+            "detail": "本地规则库未命中该药品禁用依据，需补充说明书或医保规则",
+        }]}, ensure_ascii=False))
+        (self.output / "audit_result.json").write_text(json.dumps({
+            "mode": "comprehensive",
+            "findings": [],
+            "appeal_items": [{
+                "point_id": "P1",
+                "alleged_item": "氨糖美辛肠溶片",
+                "support_status": "insufficient_info",
+                "reasoning": "缺少药品禁用依据。",
+                "evidence": [],
+            }],
+            "reconciliation": [],
+        }, ensure_ascii=False))
+
+        import assemble_external_result
+
+        artifact = assemble_external_result.build_external_result("report")
+        item = artifact["appeal_items"][0]
+        self.assertEqual(item["support_status"], "insufficient_info")
+        self.assertIsNone(item["suggested_argument"])
+        self.assertIn("药品说明书、医保药品目录或限制用药规则依据", item["required_materials"])
+
+    def test_appeal_conclusion_success_maps_to_strong_support(self):
+        (self.work / "validation.json").write_text(json.dumps({"valid": True, "errors": []}))
+        (self.work / "audit_context.json").write_text(json.dumps({
+            "mode": "comprehensive",
+            "source_kind": "structured",
+        }, ensure_ascii=False))
+        (self.work / "notice_points.json").write_text(json.dumps({"points": [{
+            "point_id": "P1",
+            "alleged_item": "贝米肝素钠注射液",
+            "raw_text": "儿童禁用药品贝米肝素钠注射液。",
+        }]}, ensure_ascii=False))
+        (self.work / "reconciliation.json").write_text(json.dumps({"checks": [{
+            "point_id": "P1",
+            "check_id": "P1-existence",
+            "check_type": "existence",
+            "discrepancy": True,
+            "status": "valid",
+            "absence_checked": True,
+            "detail": "认定项目在病历中不存在（贝米肝素钠注射液）",
+            "db_proof": "fee_item WHERE item_name LIKE '%贝米肝素钠注射液%' AND refund_flag=0 → 0 行",
+        }]}, ensure_ascii=False))
+        (self.output / "audit_result.json").write_text(json.dumps({
+            "mode": "comprehensive",
+            "findings": [],
+            "appeal_items": [{
+                "point_id": "P1",
+                "appeal_conclusion": "申诉成立",
+                "appeal_reason": "违规通知认定的违规事实与实际收费记录不符。",
+                "reconciliation_ref": "P1-existence",
+                "evidence": [{
+                    "evidence_id": "EV-REC-P1",
+                    "evidence_type": "fee_item",
+                    "excerpt": "fee_item WHERE item_name LIKE '%贝米肝素钠注射液%' AND refund_flag=0 → 0 行",
+                }],
+            }],
+            "reconciliation": [],
+        }, ensure_ascii=False))
+
+        import assemble_external_result
+
+        artifact = assemble_external_result.build_external_result("report")
+        item = artifact["appeal_items"][0]
+        self.assertEqual(item["support_status"], "strong_support")
+        self.assertIn("违规事实与实际收费记录不符", item["suggested_argument"])
+        self.assertIn("EV-REC-P1", item["evidence_ids"])
+
+    def test_risk_for_appeal_uses_derived_next_action_and_reconciliation_evidence(self):
+        (self.work / "validation.json").write_text(json.dumps({"valid": True, "errors": []}))
+        (self.work / "audit_context.json").write_text(json.dumps({
+            "mode": "comprehensive",
+            "source_kind": "structured",
+        }, ensure_ascii=False))
+        (self.work / "notice_points.json").write_text(json.dumps({"points": [{
+            "point_id": "P1",
+            "alleged_item": "一级护理-儿童（加收）",
+            "raw_text": "患者13岁但开具0~7岁儿童护理加收。",
+        }]}, ensure_ascii=False))
+        (self.work / "reconciliation.json").write_text(json.dumps({"checks": [{
+            "point_id": "P1",
+            "check_id": "P1-rule",
+            "check_type": "rule_applicability",
+            "discrepancy": False,
+            "status": "valid",
+            "detail": "患者年龄13岁，限制条件为0~7岁，直接申诉风险较高",
+            "source_evidence_ids": ["EV-AGE"],
+            "source_evidence": [{
+                "evidence_id": "EV-AGE",
+                "evidence_type": "clinical_note",
+                "excerpt": "年龄：13岁9月",
+                "source": "reconciliation",
+            }],
+        }]}, ensure_ascii=False))
+        (self.output / "audit_result.json").write_text(json.dumps({
+            "mode": "comprehensive",
+            "findings": [],
+            "appeal_items": [{
+                "point_id": "P1",
+                "target_item": "一级护理-儿童（加收）",
+                "support_status": "risk_for_appeal",
+                "description": "患者年龄13岁，项目限制为0~7岁。",
+                "evidence": [],
+            }],
+            "reconciliation": [],
+        }, ensure_ascii=False))
+
+        import assemble_external_result
+
+        artifact = assemble_external_result.build_external_result("report")
+        item = artifact["appeal_items"][0]
+        self.assertEqual(item["support_status"], "risk_for_appeal")
+        self.assertIsNone(item["suggested_argument"])
+        self.assertIn("不建议直接形成正式申诉", item["next_action"])
+        self.assertIn("患者年龄/出生日期证明材料", item["required_materials"])
+        self.assertIn("EV-AGE", item["evidence_ids"])
+        self.assertEqual(item["evidence"][0]["source"], "reconciliation")
+
     def test_same_incision_discount_external_artifact_uses_authoritative_wording(self):
         (self.work / "validation.json").write_text(json.dumps({"valid": True, "errors": []}))
         (self.work / "audit_context.json").write_text(json.dumps({

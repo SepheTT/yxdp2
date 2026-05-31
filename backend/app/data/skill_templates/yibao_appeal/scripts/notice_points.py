@@ -45,7 +45,15 @@ def find_notice_text() -> str | None:
     p = WORK_DIR / "notice_from_user.txt"
     if p.exists():
         text = read_text(p)
-        score = _notice_score(p, text)
+        meta = load_json(WORK_DIR / "notice_from_user.meta.json", {})
+        if (
+            isinstance(meta, dict)
+            and meta.get("source") == "explicit_input_text"
+            and meta.get("notice_present") is True
+        ):
+            score = 100
+        else:
+            score = _notice_score(p, text)
         if score > 0:
             candidates.append((score + 5, text))
     for f in list_input_files():
@@ -71,20 +79,26 @@ _VT_KEYWORDS = [
     ("儿童", "医疗服务项目限儿童使用"), ("年龄", "医疗服务项目限儿童使用"),
 ]
 _DRUG_INDICATION_VT = "药品限适应症"
+_DRUG_CHILD_FORBIDDEN_VT = "药品儿童禁用"
+_DRUG_AGE_VTS = {_DRUG_CHILD_FORBIDDEN_VT, "药品年龄禁忌"}
+_DRUG_ORDER_VTS = {_DRUG_INDICATION_VT, *_DRUG_AGE_VTS}
 _VT_ALIASES = {
     _DRUG_INDICATION_VT: {_DRUG_INDICATION_VT, "超适应症用药"},
+    _DRUG_CHILD_FORBIDDEN_VT: {_DRUG_CHILD_FORBIDDEN_VT, "药品年龄禁忌", "儿童禁用药品", "禁忌用药"},
 }
 _CODE_RE = re.compile(r"编码[：:]?\s*([A-Za-z0-9][A-Za-z0-9\-]{1,30})")
 _COUNT_RE = re.compile(r"(\d+)\s*次")
 _DATE_RE = re.compile(r"(20\d{2})[-/年.](\d{1,2})[-/月.](\d{1,2})")
 _NAME_RE = re.compile(r"^[0-9.、\s]*([一-鿿A-Za-z0-9]+?)(?:（|\(|编码|无|单价|于|属|，|,|。|$)")
-_BRACKET_RE = re.compile(r"[【\[]([^【】\[\]]+)[】\]]")
+_BRACKET_RE = re.compile(r"[【\[\u3016]([^【】\[\]\u3016\u3017]+)[】\]\u3017]")
 _SAME_INCISION_VT = "same_incision_discount"
 
 
 def _infer_vt(text: str) -> str | None:
     if _is_same_incision_discount(text):
         return _SAME_INCISION_VT
+    if _is_drug_child_forbidden_notice(text):
+        return _DRUG_CHILD_FORBIDDEN_VT
     for kw, vt in _VT_KEYWORDS:
         if kw in text:
             return vt
@@ -100,6 +114,15 @@ def _is_same_incision_discount(text: str) -> bool:
 
 def _is_drug_indication_notice(text: str) -> bool:
     return any(k in str(text or "") for k in ("药品限适应症", "限适应症", "限定支付范围", "超出医保限定", "支付范围"))
+
+
+def _is_drug_child_forbidden_notice(text: str) -> bool:
+    raw = str(text or "")
+    return (
+        "儿童禁用的药品" in raw
+        or ("儿童" in raw and "禁用" in raw and any(token in raw for token in ("药品", "处方", "开具")))
+        or ("未成年人" in raw and "禁用" in raw and any(token in raw for token in ("药品", "处方", "开具")))
+    )
 
 
 def _extract_drug_indication_item(text: str) -> str | None:
@@ -127,6 +150,55 @@ def _extract_drug_policy_limit(text: str, item: str | None) -> str | None:
     if m:
         return m.group("limit").strip()
     return None
+
+
+def _clean_item_name(value: str | None) -> str | None:
+    name = str(value or "").strip(" \t\r\n，,；;。:：、/[]【】〖〗")
+    if not name:
+        return None
+    name = re.sub(r"^(诊疗项目|药品|项目|处方中存在儿童禁用的药品)", "", name).strip(" ，,；;。:：")
+    if "/" in name:
+        parts = [p.strip(" ，,；;。:：") for p in name.split("/") if p.strip(" ，,；;。:：")]
+        if parts:
+            name = parts[0]
+    return name or None
+
+
+def _extract_notice_item(text: str, vt: str | None, fallback_match) -> str | None:
+    raw = str(text or "")
+    brackets = [_clean_item_name(item) for item in _BRACKET_RE.findall(raw)]
+    brackets = [item for item in brackets if item]
+    if brackets:
+        if vt == "一天内重复收费" and "与" in raw and len(brackets) >= 2:
+            return " + ".join(dict.fromkeys(brackets))
+        return brackets[0]
+
+    patterns = []
+    if vt in {"医疗服务项目限儿童使用", _DRUG_CHILD_FORBIDDEN_VT}:
+        patterns.extend(
+            [
+                r"儿童禁用的药品\s*([一-鿿A-Za-z0-9（）()·\-_/]+)",
+                r"未成年人禁用的药品\s*([一-鿿A-Za-z0-9（）()·\-_/]+)",
+                r"存在儿童禁用的药品\s*([一-鿿A-Za-z0-9（）()·\-_/]+)",
+                r"开具了\s*[0-9~～\-至岁月日\s]*使用的\s*([^，,；;。]+)",
+                r"开具了\s*([^，,；;。]+)",
+            ]
+        )
+    if vt == "一天内重复收费":
+        patterns.extend(
+            [
+                r"诊疗项目\s*([^，,；;。]+?)\s*实际开具",
+                r"项目\s*([^，,；;。]+?)\s*实际开具",
+            ]
+        )
+    for pattern in patterns:
+        m = re.search(pattern, raw)
+        if m:
+            item = _clean_item_name(m.group(1))
+            if item:
+                return item
+
+    return _clean_item_name(fallback_match.group(1)) if fallback_match else None
 
 
 def _drug_indication_point(text: str, point_id: str) -> dict | None:
@@ -203,7 +275,7 @@ def parse_points(text: str) -> list[dict]:
         name_m = _NAME_RE.search(s)
         vt = _infer_vt(s)
         involved = _extract_same_incision_items(s) if vt == _SAME_INCISION_VT else []
-        alleged_item = " + ".join(involved) if involved else (name_m.group(1).strip() if name_m else None)
+        alleged_item = " + ".join(involved) if involved else _extract_notice_item(s, vt, name_m)
         points.append({
             "point_id": f"P{len(points) + 1}", "raw_text": s,
             "alleged_item": alleged_item,
@@ -234,6 +306,19 @@ def _match_items(point, enc) -> tuple[str, list[str], str | None]:
             return "matched", codes, None
         if len(codes) > 1:
             return "ambiguous", codes, f"项目名 '{name}' 命中 {len(codes)} 个收费项"
+        if point.get("alleged_violation_type") in _DRUG_ORDER_VTS:
+            order_rows = patient_db.order_lines_for_item_name(enc, name)
+            order_codes = list(dict.fromkeys([
+                str(row.get("mi_code") or "").strip()
+                for row in order_rows
+                if str(row.get("mi_code") or "").strip()
+            ]))
+            if len(order_codes) == 1:
+                return "matched_order", order_codes, None
+            if len(order_codes) > 1:
+                return "ambiguous", order_codes, f"药品名 '{name}' 命中 {len(order_codes)} 个医嘱编码"
+            if order_rows:
+                return "matched_order", [], f"药品 '{name}' 存在于医嘱，但医嘱未提供医保/药品编码"
     return "not_found", [], None
 
 
@@ -300,7 +385,7 @@ def main() -> int:
                 continue
             ms, cand_codes, item_reason = _match_items(p, enc)
             p["match_status"], p["candidate_mi_codes"], p["item_ambiguity_reason"] = ms, cand_codes, item_reason
-            matched_code = cand_codes[0] if ms == "matched" else None
+            matched_code = cand_codes[0] if ms in {"matched", "matched_order"} and cand_codes else None
             p["matched_mi_code"] = matched_code
             rms, cand_rules, rule_reason = _map_rules(p, matched_code, rule, region)
             p["rule_match_status"], p["candidate_rule_ids"], p["rule_ambiguity_reason"] = rms, cand_rules, rule_reason

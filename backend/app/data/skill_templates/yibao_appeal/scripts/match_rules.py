@@ -15,7 +15,15 @@ def main() -> int:
     region = ctx.get("region")
 
     items, matched = [], 0
+    patient_items: dict[str, dict] = {}
     for it in patient_db.iter_billed_items(enc):  # 已按 mi_code 去重
+        if it.get("mi_code"):
+            patient_items.setdefault(it["mi_code"], dict(it) | {"source_table": "fee_item"})
+    for it in patient_db.iter_order_items(enc):  # 药品可能只有医嘱、尚未形成 fee_item
+        if it.get("mi_code") and it["mi_code"] not in patient_items:
+            patient_items[it["mi_code"]] = dict(it)
+
+    for it in patient_items.values():
         rules = rule_db.applicable_rules(rule, it["mi_code"], region)
         if not rules:
             continue

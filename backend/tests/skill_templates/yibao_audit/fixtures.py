@@ -15,6 +15,8 @@ def build_enc(path: Path) -> None:
         CREATE TABLE encounter(encounter_id TEXT, patient_id TEXT, encounter_type TEXT);
         CREATE TABLE fee_item(fee_item_id TEXT, encounter_id TEXT, mi_code TEXT, item_name TEXT,
             unit_price REAL, quantity REAL, amount REAL, occurrence_time TEXT, refund_flag INTEGER);
+        CREATE TABLE order_item(order_item_id TEXT, encounter_id TEXT, mi_code TEXT, item_name TEXT,
+            order_time TEXT, status TEXT);
         CREATE TABLE evidence_chunk(chunk_id TEXT, evidence_id TEXT, encounter_id TEXT,
             chunk_type TEXT, chunk_title TEXT, chunk_text TEXT, source_table TEXT);
         """
@@ -202,6 +204,64 @@ def add_drug_indication_case(enc_path: Path, rule_path: Path) -> None:
             "2026-02-05",
             "2026-02-05",
             "限Ⅱ度烧伤。",
+            "fixture",
+            "fixture",
+        ),
+    )
+    rule.commit(); rule.close()
+
+
+DRUG_CHILD_NOTICE = "违规描述：当前患者信息显示属于儿童人群，处方中存在儿童禁用的药品氨糖美辛肠溶片/氨糖美辛肠溶片"
+
+
+def add_drug_child_order_case(enc_path: Path, rule_path: Path | None = None, *, include_rule: bool = False) -> None:
+    enc = sqlite3.connect(enc_path)
+    enc.execute("UPDATE patient SET age = 17 WHERE patient_id = 'PAT-FX'")
+    enc.execute(
+        "INSERT INTO order_item VALUES(?,?,?,?,?,?)",
+        ("OD1", ENC_ID, "DRUG-AMX", "氨糖美辛肠溶片", "2026-03-28 09:00:00", "已开立"),
+    )
+    enc.executemany(
+        "INSERT INTO evidence_chunk VALUES(?,?,?,?,?,?,?)",
+        [
+            ("CHKDR1", "EV-ORDER-AMX", ENC_ID, "order_item", "医嘱",
+             "医嘱；氨糖美辛肠溶片；口服；已开立", "order_item"),
+            ("CHKDR2", "EV-NOTE-AGE17", ENC_ID, "note_section", "基本信息",
+             "患者年龄17岁，儿童人群。", "note_section"),
+        ],
+    )
+    enc.commit(); enc.close()
+
+    if not include_rule or rule_path is None:
+        return
+    rule = sqlite3.connect(rule_path)
+    rule.execute(
+        "INSERT INTO drug_rule VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (
+            "DR-AGE-AMX",
+            "氨糖美辛肠溶片-儿童禁用",
+            "DRUG-AMX",
+            "氨糖美辛肠溶片",
+            "2025",
+            "1",
+            "1",
+            "年龄禁忌",
+            "1",
+            "000000",
+            "药品儿童禁用",
+            "BLOCK",
+            "儿童禁用，18岁以下禁用。",
+            "氨糖美辛肠溶片药品说明书",
+            "儿童禁用。",
+            "2026-01-01",
+            "2026-12-31",
+            "",
+            "DR-AGE-AMX",
+            "1",
+            "1",
+            "2026-02-05",
+            "2026-02-05",
+            "儿童禁用，18岁以下禁用。",
             "fixture",
             "fixture",
         ),
