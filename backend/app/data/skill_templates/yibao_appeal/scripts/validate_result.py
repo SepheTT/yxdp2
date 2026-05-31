@@ -45,6 +45,19 @@ def _agent_text(raw: dict, *keys: str) -> str:
             text = compact_space(str(value or ""))
         if text:
             return text
+    evaluation = raw.get("evaluation")
+    if isinstance(evaluation, dict):
+        eval_keys = list(keys)
+        if "reasoning" in keys:
+            eval_keys.extend(["reason", "detail"])
+        for key in eval_keys:
+            value = evaluation.get(key)
+            if isinstance(value, list):
+                text = compact_space("；".join(str(item or "") for item in value))
+            else:
+                text = compact_space(str(value or ""))
+            if text:
+                return text
     strategy = raw.get("appeal_strategy")
     if isinstance(strategy, dict):
         for key in ("suggested_argument", "argument", "possible_arguments", "next_action"):
@@ -82,6 +95,23 @@ def _is_structured_demographics_evidence(ev: dict) -> bool:
         for key in ("evidence_type", "source", "source_table")
     )
     return "structured_patient_demographics" in marker or str(ev.get("source_table") or "") == "patient"
+
+
+def _is_structured_table_evidence(ev: dict) -> bool:
+    source = str(ev.get("source") or "").strip()
+    source_table = str(ev.get("source_table") or "").strip()
+    return source == "structured" and bool(source_table)
+
+
+def _appeal_support_status(raw: dict) -> str:
+    evaluation = raw.get("evaluation") if isinstance(raw.get("evaluation"), dict) else {}
+    return str(
+        raw.get("support_status")
+        or raw.get("verdict")
+        or evaluation.get("support_status")
+        or evaluation.get("status")
+        or ""
+    )
 
 
 def _rule_row(conn_rule, rule_id):
@@ -143,15 +173,23 @@ def _validate_appeal_items(
     for idx, a in enumerate(payload.get("appeal_items") or []):
         aid = str(a.get("point_id") or f"appeal_{idx}")
         pid = a.get("point_id")
-        support = str(a.get("support_status") or "")
+        support = _appeal_support_status(a)
         evidence = a.get("evidence") if isinstance(a.get("evidence"), list) else []
         if support not in {"strong_support", "partial_support", "insufficient_info", "risk_for_appeal"}:
             errors.append({"code": "appeal_support_status_invalid", "point_id": aid, "value": support})
-        if support not in APPEAL_NO_EVIDENCE_OK and not evidence:
+        point_checks = recon_by_point.get(pid, [])
+        has_recon_proof = any(
+            c.get("source_evidence_ids")
+            or c.get("source_evidence")
+            or c.get("absence_checked")
+            or c.get("db_proof")
+            for c in point_checks
+        )
+        if support not in APPEAL_NO_EVIDENCE_OK and not evidence and not has_recon_proof:
             errors.append({"code": "appeal_evidence_required", "point_id": aid})
         if support not in APPEAL_NO_EVIDENCE_OK:
             has_reasoning = bool(_agent_text(a, "reasoning", "description", "verdict_rationale", "assessment", "appeal_argument"))
-            has_recon_detail = any(compact_space(str(c.get("detail") or "")) for c in recon_by_point.get(pid, []))
+            has_recon_detail = any(compact_space(str(c.get("detail") or "")) for c in point_checks)
             if not has_reasoning and not has_recon_detail:
                 errors.append({"code": "appeal_reasoning_required", "point_id": aid})
         if support in {"strong_support", "partial_support"} and not _agent_text(
@@ -174,6 +212,10 @@ def _validate_appeal_items(
                 ok, reason = _structured_demographics_valid(ev, ctx)
                 if not ok:
                     errors.append({"code": "structured_demographics_evidence_invalid", "point_id": aid, "index": j, "reason": reason})
+                continue
+            if isinstance(ev, dict) and _is_structured_table_evidence(ev):
+                if not ex:
+                    errors.append({"code": "structured_table_evidence_excerpt_missing", "point_id": aid, "index": j})
                 continue
             if eid not in ev_text:
                 errors.append({"code": "evidence_id_not_found", "point_id": aid, "index": j, "evidence_id": eid})
@@ -242,7 +284,8 @@ def main() -> int:
     ev_text = _evidence_text_map(enc)
 
     findings = payload.get("findings") if isinstance(payload.get("findings"), list) else []
-    if not findings and ctx_mode != "appeal_text":
+    appeal_items = payload.get("appeal_items") if isinstance(payload.get("appeal_items"), list) else []
+    if not findings and not appeal_items and ctx_mode != "appeal_text":
         errors.append({"code": "findings_missing"})
     for idx, f in enumerate(findings):
         fid = str(f.get("item_id") or f"index_{idx}")

@@ -48,8 +48,10 @@ def _appeal_strategy_text(raw: dict[str, Any]) -> str | None:
 
 
 def _reasoning_text(raw: dict[str, Any], check: dict[str, Any] | None = None) -> str | None:
+    evaluation = raw.get("evaluation") if isinstance(raw.get("evaluation"), dict) else {}
     return (
         _first_text(raw, "reasoning", "description", "verdict_rationale", "assessment", "appeal_argument")
+        or _first_text(evaluation, "reasoning", "reason", "detail")
         or _appeal_strategy_text(raw)
         or (_text_or_none((check or {}).get("detail")) if check else None)
     )
@@ -63,7 +65,13 @@ def _raw_argument_text(raw: dict[str, Any]) -> str | None:
 
 
 def _support_status(raw: dict[str, Any]) -> str | None:
-    return _text_or_none(raw.get("support_status")) or _text_or_none(raw.get("verdict"))
+    evaluation = raw.get("evaluation") if isinstance(raw.get("evaluation"), dict) else {}
+    return (
+        _text_or_none(raw.get("support_status"))
+        or _text_or_none(raw.get("verdict"))
+        or _text_or_none(evaluation.get("support_status"))
+        or _text_or_none(evaluation.get("status"))
+    )
 
 
 def _alleged_item_text(raw: dict[str, Any], notice_point: dict[str, Any] | None = None) -> str | None:

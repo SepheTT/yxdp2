@@ -29,6 +29,7 @@ class TestPhase2Validate(SkillTestCase):
         self.assertTrue(any(e["code"] == "reconciliation_ref_not_found" for e in v["errors"]))
 
     def test_appeal_evidence_required(self):
+        (self.work / "reconciliation.json").write_text(json.dumps({"checks": []}, ensure_ascii=False))
         self._write({"mode": "comprehensive", "findings": [],
                      "appeal_items": [{"point_id": "P1", "support_status": "strong_support", "evidence": []}]})
         import validate_result
@@ -59,6 +60,39 @@ class TestPhase2Validate(SkillTestCase):
                                    "status": "compliant", "evidence": []}],
                      "appeal_items": [{"point_id": p, "support_status": "insufficient_info", "evidence": []}
                                       for p in ("P1", "P2", "P3")],
+                     "reconciliation": []})
+        import validate_result
+        self.assertEqual(validate_result.main(), 0)
+
+    def test_appeal_nested_evaluation_status_and_structured_table_evidence_pass(self):
+        self._write({"mode": "comprehensive",
+                     "findings": [],
+                     "appeal_items": [{"point_id": "P1",
+                                       "evaluation": {"status": "strong_support",
+                                                      "reasoning": "收费明细与通知不一致。"},
+                                       "appeal_strategy": {"suggested_argument": "请按实际收费明细复核。"},
+                                       "evidence": [{"evidence_id": self.real["evidence_id"],
+                                                     "source": "structured",
+                                                     "source_table": "order_item",
+                                                     "excerpt": "结构化医嘱表显示该项目已取消。"}]},
+                                      {"point_id": "P2", "support_status": "insufficient_info", "evidence": []},
+                                      {"point_id": "P3", "support_status": "insufficient_info", "evidence": []}],
+                     "reconciliation": []})
+        import validate_result
+        self.assertEqual(validate_result.main(), 0)
+
+    def test_appeal_nested_evaluation_reasoning_counts_as_reasoning(self):
+        self._write({"mode": "comprehensive",
+                     "findings": [],
+                     "appeal_items": [{"point_id": "P1",
+                                       "evaluation": {"status": "risk_for_appeal",
+                                                      "reasoning": "患者年龄与限制年龄段不匹配，申诉风险较高。"},
+                                       "evidence": [{"evidence_id": self.real["evidence_id"],
+                                                     "source": "structured",
+                                                     "source_table": "order_item",
+                                                     "excerpt": "结构化记录显示患者实际年龄为13岁。"}]},
+                                      {"point_id": "P2", "support_status": "insufficient_info", "evidence": []},
+                                      {"point_id": "P3", "support_status": "insufficient_info", "evidence": []}],
                      "reconciliation": []})
         import validate_result
         self.assertEqual(validate_result.main(), 0)
