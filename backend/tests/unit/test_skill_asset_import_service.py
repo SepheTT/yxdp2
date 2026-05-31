@@ -1,0 +1,263 @@
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+
+class _Cursor:
+    def __init__(self, row=None):
+        self._row = row
+
+    def fetchone(self):
+        return self._row
+
+
+class _RecordingConn:
+    def __init__(self):
+        self.calls: list[tuple[str, tuple]] = []
+
+    def execute(self, query, params=()):
+        self.calls.append((str(query), tuple(params)))
+        return _Cursor({"ok": True})
+
+
+def _settings(root: Path):
+    return SimpleNamespace(
+        skill_asset_repo_root=root,
+        uploads_dir=root / "uploads",
+        storage_root=root / "storage",
+    )
+
+
+def _json_bytes(value):
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+
+
+def _write_file(root: Path, rel_path: str, payload: bytes) -> None:
+    path = root / rel_path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(payload)
+
+
+def _write_valid_asset_package(root: Path) -> Path:
+    from app.services import skill_asset_import_service as service
+    from app.services.portable_method_package_contract import build_checksums_manifest
+
+    method_manifest = {
+        "schema_version": "portable-skill-package/v1",
+        "export_kind": "portable_method_package",
+        "pack_format": "clinical_method_bundle",
+        "source_skill": {
+            "skill_id": "source-skill",
+            "skill_code": "demo_skill",
+            "skill_name": "Demo Skill",
+            "execution_profile": "medical_strict",
+            "skill_kind": "package",
+            "domain_engine": "clinical",
+        },
+        "source_version": {
+            "skill_version_id": "source-version",
+            "version_label": "v1",
+            "method_version": "m1",
+            "method_compile_hash": "sha256:method",
+        },
+        "method": {
+            "method_type": "demo_review",
+            "runtime_adapter": "clinical_case",
+            "capability_type": "evaluate",
+        },
+        "package_hash": "sha256:method-package",
+    }
+    skill_md = "\n".join(
+        [
+            "---",
+            'name: "Demo Skill"',
+            'description: "Demo"',
+            'execution_profile: "medical_strict"',
+            'category: "general"',
+            'review_type: "demo_review"',
+            "---",
+            "",
+            "# Demo Skill",
+            "",
+        ]
+    ).encode("utf-8")
+    method_files = {
+        "SKILL.md": skill_md,
+        "skill.pkg.json": _json_bytes(method_manifest),
+    }
+    method_files["checksums.json"] = _json_bytes(build_checksums_manifest(method_files))
+
+    asset_path = "skills/demo_skill/v1"
+    files = {
+        f"{asset_path}/method/{path}": payload
+        for path, payload in method_files.items()
+    }
+    skill_checksums = build_checksums_manifest(
+        {path.removeprefix(f"{asset_path}/"): payload for path, payload in files.items()}
+    )
+    files[f"{asset_path}/checksums.json"] = _json_bytes(skill_checksums)
+    manifest = {
+        "schema_version": "skill-asset-export/v1",
+        "export_type": "release",
+        "export_id": "export-1",
+        "source_env": "prod",
+        "target_env": "test",
+        "created_at": "2026-05-31T00:00:00+00:00",
+        "created_by": "admin",
+        "package_hash": "sha256:pending",
+        "skills": [
+            {
+                "skill_id": "source-skill",
+                "skill_code": "demo_skill",
+                "skill_version_id": "source-version",
+                "version_label": "v1",
+                "asset_path": asset_path,
+                "asset_skill_hash": service._asset_skill_hash(skill_checksums),
+                "external_interface_exported": False,
+                "kb_docs": [],
+                "data_tables": [],
+                "method_package_hash": "sha256:method-package",
+                "required": True,
+            }
+        ],
+    }
+    manifest["package_hash"] = service._manifest_package_hash(manifest)
+    files["manifest.json"] = _json_bytes(manifest)
+    files["checksums.json"] = _json_bytes(build_checksums_manifest(files))
+    for rel_path, payload in files.items():
+        _write_file(root, rel_path, payload)
+    return root / "manifest.json"
+
+
+class TestSkillAssetImportService(unittest.TestCase):
+    def test_manifest_path_must_stay_under_asset_repo(self):
+        from app.services import skill_asset_import_service as service
+
+        with tempfile.TemporaryDirectory() as repo_tmp:
+            with tempfile.TemporaryDirectory() as outside_tmp:
+                outside = Path(outside_tmp) / "manifest.json"
+                outside.write_text("{}", encoding="utf-8")
+                with patch.object(service, "get_settings", return_value=_settings(Path(repo_tmp))):
+                    with self.assertRaisesRegex(service.SkillAssetImportError, "manifest_path_outside_asset_repo"):
+                        service._resolve_manifest_path(str(outside))
+
+    def test_manifest_path_rejects_symlink(self):
+        from app.services import skill_asset_import_service as service
+
+        with tempfile.TemporaryDirectory() as repo_tmp:
+            repo = Path(repo_tmp)
+            real = repo / "real.json"
+            link = repo / "manifest.json"
+            real.write_text("{}", encoding="utf-8")
+            try:
+                link.symlink_to(real)
+            except OSError:
+                self.skipTest("symlink creation is not available")
+            with patch.object(service, "get_settings", return_value=_settings(repo)):
+                with self.assertRaisesRegex(service.SkillAssetImportError, "manifest_path_symlink_not_allowed"):
+                    service._resolve_manifest_path(str(link))
+
+    def test_root_checksum_mismatch_fails_closed(self):
+        from app.services import skill_asset_import_service as service
+
+        with tempfile.TemporaryDirectory() as repo_tmp:
+            repo = Path(repo_tmp)
+            manifest_path = _write_valid_asset_package(repo)
+            (repo / "checksums.json").write_text('{"schema_version":"portable-package-checksums/v1","files":[]}', encoding="utf-8")
+            with patch.object(service, "get_settings", return_value=_settings(repo)):
+                with self.assertRaisesRegex(service.SkillAssetImportError, "package_checksum_invalid"):
+                    service._load_verified_package(str(manifest_path))
+
+    def test_preflight_summarizes_verified_package_without_writes(self):
+        from app.services import skill_asset_import_service as service
+
+        with tempfile.TemporaryDirectory() as repo_tmp:
+            repo = Path(repo_tmp)
+            _write_valid_asset_package(repo)
+            row = {"import_id": "import-1", "manifest_path": "manifest.json", "status": "pending"}
+            with patch.object(service, "get_settings", return_value=_settings(repo)):
+                with patch.object(service, "fetch_one", return_value=row):
+                    with patch.object(service, "validate_portable_package_files", return_value=[]):
+                        summary = service.preflight_skill_asset_import(object(), "import-1")
+
+        self.assertTrue(summary["ok"])
+        self.assertTrue(summary["dry_run"])
+        self.assertEqual(summary["source_export_id"], "export-1")
+        self.assertEqual(summary["skills"][0]["skill_code"], "demo_skill")
+        self.assertEqual(summary["skills"][0]["kb_doc_count"], 0)
+
+    def test_activate_verified_package_requires_installed_import(self):
+        from app.services import skill_asset_import_service as service
+
+        with patch.object(service, "_load_import_row", return_value={"status": "pending", "result_json": None}):
+            with self.assertRaisesRegex(service.SkillAssetImportError, "verified_activation_requires_installed_import"):
+                service.activate_verified_package_version(
+                    object(),
+                    import_id="import-1",
+                    skill_id="skill-1",
+                    version_id="version-1",
+                )
+
+    def test_activate_verified_package_uses_internal_publish_side_effects(self):
+        from app.services import skill_asset_import_service as service
+
+        conn = _RecordingConn()
+        import_row = {
+            "status": "installed",
+            "result_json": json.dumps({"skills": [{"skill_id": "skill-1", "skill_version_id": "version-1"}]}),
+        }
+        version = {
+            "skill_version_id": "version-1",
+            "package_id": "package-1",
+            "source_type": "skill_asset_import",
+            "launch_contract_json": json.dumps({"schema_version": "launch-contract/v1"}),
+            "logic_notes": "",
+            "runtime_mode": "default",
+        }
+        skill = {
+            "skill_id": "skill-1",
+            "skill_code": "demo_skill",
+            "status": "draft",
+            "execution_profile": "medical_strict",
+        }
+
+        def fake_fetch_one(conn_arg, query, params=()):
+            del conn_arg, params
+            if "FROM skill_asset_imports" in query:
+                return import_row
+            if "FROM skill_versions" in query:
+                return version
+            if "FROM skills" in query:
+                return skill
+            if "COUNT(1)" in query:
+                return {"cnt": 1}
+            return None
+
+        with patch.object(service, "fetch_one", side_effect=fake_fetch_one):
+            with patch("app.services.skill_snapshot_service.create_version_snapshot", return_value={}):
+                with patch.object(service, "_run_external_interface_profile_publish_hook", return_value=None):
+                    warnings = service.activate_verified_package_version(
+                        conn,
+                        import_id="import-1",
+                        skill_id="skill-1",
+                        version_id="version-1",
+                        activated_by="admin",
+                    )
+
+        self.assertEqual(warnings, [])
+        sql = "\n".join(call[0] for call in conn.calls)
+        self.assertIn("UPDATE skill_versions SET is_published = 0", sql)
+        self.assertIn("SET is_published = 1", sql)
+        self.assertIn("UPDATE skills SET status", sql)
+
+
+if __name__ == "__main__":
+    unittest.main()

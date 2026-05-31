@@ -14,6 +14,13 @@ from app.services.skill_asset_export_service import (
     get_skill_asset_export,
     preflight_skill_asset_export,
 )
+from app.services.skill_asset_import_service import (
+    SkillAssetImportError,
+    create_skill_asset_import,
+    get_skill_asset_import,
+    import_skill_asset_import,
+    preflight_skill_asset_import,
+)
 
 
 router = APIRouter(prefix="/skill-assets", tags=["skill-assets"])
@@ -32,11 +39,30 @@ class SkillAssetExportCreateRequest(BaseModel):
     items: list[SkillAssetExportItemRequest] = Field(min_length=1)
 
 
+class SkillAssetImportCreateRequest(BaseModel):
+    manifest_path: str = Field(min_length=1)
+    source_git_repo: Optional[str] = None
+    source_git_commit_sha: Optional[str] = None
+
+
 def _raise_asset_error(exc: Exception) -> None:
     message = str(exc) or exc.__class__.__name__
     if "not_found" in message or "not found" in message:
         raise HTTPException(status_code=404, detail=message) from exc
-    if "not_published" in message or "invalid_" in message or "required" in message or "duplicate" in message:
+    bad_request_markers = (
+        "not_published",
+        "invalid",
+        "required",
+        "duplicate",
+        "missing",
+        "mismatch",
+        "outside",
+        "unsafe",
+        "unsupported",
+        "not_file",
+        "not_object",
+    )
+    if any(marker in message for marker in bad_request_markers):
         raise HTTPException(status_code=400, detail=message) from exc
     raise HTTPException(status_code=409, detail=message) from exc
 
@@ -86,4 +112,52 @@ def run_skill_asset_export_endpoint(
             return preflight_skill_asset_export(conn, export_id)
         return export_skill_asset_export(conn, export_id)
     except (SkillAssetExportError, ValueError) as exc:
+        _raise_asset_error(exc)
+
+
+@router.post("/imports")
+def create_skill_asset_import_endpoint(
+    payload: SkillAssetImportCreateRequest,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("admin")),
+):
+    try:
+        return create_skill_asset_import(
+            conn,
+            manifest_path=payload.manifest_path,
+            source_git_repo=payload.source_git_repo,
+            source_git_commit_sha=payload.source_git_commit_sha,
+            created_by=current_user.user_id,
+        )
+    except (SkillAssetImportError, ValueError) as exc:
+        _raise_asset_error(exc)
+
+
+@router.get("/imports/{import_id}")
+def get_skill_asset_import_endpoint(
+    import_id: str,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("admin")),
+):
+    del current_user
+    try:
+        return get_skill_asset_import(conn, import_id)
+    except (SkillAssetImportError, ValueError) as exc:
+        _raise_asset_error(exc)
+
+
+@router.post("/imports/{import_id}/import")
+def run_skill_asset_import_endpoint(
+    import_id: str,
+    dry_run: bool = Query(default=True),
+    activate: bool = Query(default=False),
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("admin")),
+):
+    del current_user
+    try:
+        if dry_run:
+            return preflight_skill_asset_import(conn, import_id)
+        return import_skill_asset_import(conn, import_id, activate=activate)
+    except (SkillAssetImportError, ValueError) as exc:
         _raise_asset_error(exc)
