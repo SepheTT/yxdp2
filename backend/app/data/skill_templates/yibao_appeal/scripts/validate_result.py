@@ -246,7 +246,7 @@ def main() -> int:
         errors.append({"code": "findings_missing"})
     for idx, f in enumerate(findings):
         fid = str(f.get("item_id") or f"index_{idx}")
-        support = str(f.get("support_status") or "")
+        support = str(f.get("support_status") or f.get("status") or "")
         if support not in ALLOWED:
             errors.append({"code": "support_status_invalid", "item_id": fid, "value": support})
         evidence = f.get("evidence") if isinstance(f.get("evidence"), list) else []

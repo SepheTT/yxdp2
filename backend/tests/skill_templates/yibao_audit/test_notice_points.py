@@ -89,3 +89,31 @@ class TestNoticePoints(SkillTestCase):
         self.assertIn("SURG-ADH", p["candidate_mi_codes"])
         self.assertIn("SURG-GB", p["candidate_mi_codes"])
         self.assertEqual(p["rule_match_status"], "none")
+
+    def test_explicit_runtime_notice_text_is_trusted_without_keyword_score(self):
+        text = "当前患者信息显示属于儿童人群，处方中存在儿童禁用的药品贝米肝素钠注射液/贝米肝素钠注射液"
+        (self.work / "notice_from_user.txt").write_text(text, encoding="utf-8")
+        (self.work / "notice_from_user.meta.json").write_text(
+            json.dumps({"source": "explicit_input_text", "notice_present": True}, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        import resolve_context; resolve_context.main()
+        pts = self._points()
+        self.assertEqual(len(pts), 1)
+        p = next(iter(pts.values()))
+        self.assertEqual(p["alleged_violation_type"], "医疗服务项目限儿童使用")
+        self.assertEqual(p["alleged_item"], "贝米肝素钠注射液")
+
+    def test_freeform_age_notice_extracts_age_limited_item(self):
+        import notice_points
+        pts = notice_points.parse_points("患者的实际年龄为13岁9月3日，但开具了0~7岁使用的Ⅰ级护理-儿童（加收）")
+        self.assertEqual(len(pts), 1)
+        self.assertEqual(pts[0]["alleged_violation_type"], "医疗服务项目限儿童使用")
+        self.assertEqual(pts[0]["alleged_item"], "Ⅰ级护理-儿童（加收）")
+
+    def test_freeform_count_notice_extracts_bracket_item(self):
+        import notice_points
+        pts = notice_points.parse_points("单次就诊中，诊疗项目【住院诊查费（普通）】实际开具6次，其上限为5，超出限定频次")
+        self.assertEqual(len(pts), 1)
+        self.assertEqual(pts[0]["alleged_violation_type"], "一天内重复收费")
+        self.assertEqual(pts[0]["alleged_item"], "住院诊查费（普通）")

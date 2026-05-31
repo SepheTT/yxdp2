@@ -53,6 +53,16 @@ class TestPhase2Validate(SkillTestCase):
         import validate_result
         self.assertEqual(validate_result.main(), 0)
 
+    def test_findings_status_field_is_accepted_for_legacy_agent_output(self):
+        self._write({"mode": "comprehensive",
+                     "findings": [{"item_id": "F1", "mi_code": "P-OK", "violation_type": "医疗服务项目限定单价收费",
+                                   "status": "compliant", "evidence": []}],
+                     "appeal_items": [{"point_id": p, "support_status": "insufficient_info", "evidence": []}
+                                      for p in ("P1", "P2", "P3")],
+                     "reconciliation": []})
+        import validate_result
+        self.assertEqual(validate_result.main(), 0)
+
     def test_reconciliation_absence_proof_accepted(self):
         # CT existence(not_found) 无实物证据，但 absence_checked=True → 引用应被接受（不报 evidence_missing）
         recon = json.loads((self.work / "reconciliation.json").read_text())["checks"]

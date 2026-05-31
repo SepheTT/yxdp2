@@ -45,7 +45,15 @@ def find_notice_text() -> str | None:
     p = WORK_DIR / "notice_from_user.txt"
     if p.exists():
         text = read_text(p)
-        score = _notice_score(p, text)
+        meta = load_json(WORK_DIR / "notice_from_user.meta.json", {})
+        if (
+            isinstance(meta, dict)
+            and meta.get("source") == "explicit_input_text"
+            and meta.get("notice_present") is True
+        ):
+            score = 100
+        else:
+            score = _notice_score(p, text)
         if score > 0:
             candidates.append((score + 5, text))
     for f in list_input_files():
@@ -78,7 +86,7 @@ _CODE_RE = re.compile(r"编码[：:]?\s*([A-Za-z0-9][A-Za-z0-9\-]{1,30})")
 _COUNT_RE = re.compile(r"(\d+)\s*次")
 _DATE_RE = re.compile(r"(20\d{2})[-/年.](\d{1,2})[-/月.](\d{1,2})")
 _NAME_RE = re.compile(r"^[0-9.、\s]*([一-鿿A-Za-z0-9]+?)(?:（|\(|编码|无|单价|于|属|，|,|。|$)")
-_BRACKET_RE = re.compile(r"[【\[]([^【】\[\]]+)[】\]]")
+_BRACKET_RE = re.compile(r"[【\[\u3016]([^【】\[\]\u3016\u3017]+)[】\]\u3017]")
 _SAME_INCISION_VT = "same_incision_discount"
 
 
@@ -127,6 +135,53 @@ def _extract_drug_policy_limit(text: str, item: str | None) -> str | None:
     if m:
         return m.group("limit").strip()
     return None
+
+
+def _clean_item_name(value: str | None) -> str | None:
+    name = str(value or "").strip(" \t\r\n，,；;。:：、/[]【】〖〗")
+    if not name:
+        return None
+    name = re.sub(r"^(诊疗项目|药品|项目|处方中存在儿童禁用的药品)", "", name).strip(" ，,；;。:：")
+    if "/" in name:
+        parts = [p.strip(" ，,；;。:：") for p in name.split("/") if p.strip(" ，,；;。:：")]
+        if parts:
+            name = parts[0]
+    return name or None
+
+
+def _extract_notice_item(text: str, vt: str | None, fallback_match) -> str | None:
+    raw = str(text or "")
+    brackets = [_clean_item_name(item) for item in _BRACKET_RE.findall(raw)]
+    brackets = [item for item in brackets if item]
+    if brackets:
+        if vt == "一天内重复收费" and "与" in raw and len(brackets) >= 2:
+            return " + ".join(dict.fromkeys(brackets))
+        return brackets[0]
+
+    patterns = []
+    if vt == "医疗服务项目限儿童使用":
+        patterns.extend(
+            [
+                r"儿童禁用的药品\s*([一-鿿A-Za-z0-9（）()·\-_/]+)",
+                r"开具了\s*[0-9~～\-至岁月日\s]*使用的\s*([^，,；;。]+)",
+                r"开具了\s*([^，,；;。]+)",
+            ]
+        )
+    if vt == "一天内重复收费":
+        patterns.extend(
+            [
+                r"诊疗项目\s*([^，,；;。]+?)\s*实际开具",
+                r"项目\s*([^，,；;。]+?)\s*实际开具",
+            ]
+        )
+    for pattern in patterns:
+        m = re.search(pattern, raw)
+        if m:
+            item = _clean_item_name(m.group(1))
+            if item:
+                return item
+
+    return _clean_item_name(fallback_match.group(1)) if fallback_match else None
 
 
 def _drug_indication_point(text: str, point_id: str) -> dict | None:
@@ -203,7 +258,7 @@ def parse_points(text: str) -> list[dict]:
         name_m = _NAME_RE.search(s)
         vt = _infer_vt(s)
         involved = _extract_same_incision_items(s) if vt == _SAME_INCISION_VT else []
-        alleged_item = " + ".join(involved) if involved else (name_m.group(1).strip() if name_m else None)
+        alleged_item = " + ".join(involved) if involved else _extract_notice_item(s, vt, name_m)
         points.append({
             "point_id": f"P{len(points) + 1}", "raw_text": s,
             "alleged_item": alleged_item,
