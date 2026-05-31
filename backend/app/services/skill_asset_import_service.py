@@ -110,10 +110,10 @@ def _resolve_manifest_path(manifest_path: str) -> Path:
     else:
         probe = candidate.parent
         while True:
-            if probe.exists() and probe.is_symlink():
-                raise SkillAssetImportError("manifest_path_symlink_not_allowed")
             if probe == raw_repo_root or probe == probe.parent:
                 break
+            if probe.exists() and probe.is_symlink():
+                raise SkillAssetImportError("manifest_path_symlink_not_allowed")
             probe = probe.parent
     try:
         resolved = candidate.resolve(strict=True)
@@ -376,7 +376,7 @@ def _mark_import_failed_autocommit(import_id: str, error_text: str) -> None:
                     result_json = %s,
                     updated_at = %s
                 WHERE import_id = %s
-                  AND status <> 'activated'
+                  AND status NOT IN ('installed', 'activated')
                 """,
                 (
                     dumps_json(
@@ -984,6 +984,104 @@ def _persist_import_result(conn: Any, import_id: str, *, status: str, result: Ma
     )
 
 
+def _imported_kb_doc_ids(result: Mapping[str, Any]) -> list[str]:
+    doc_ids: list[str] = []
+    seen: set[str] = set()
+    for skill in result.get("skills") or []:
+        if not isinstance(skill, dict):
+            continue
+        for doc in skill.get("kb_docs") or []:
+            if not isinstance(doc, dict):
+                continue
+            doc_id = str(doc.get("doc_id") or "").strip()
+            if not doc_id or doc_id in seen:
+                continue
+            seen.add(doc_id)
+            doc_ids.append(doc_id)
+    return doc_ids
+
+
+def _enqueue_imported_kb_docs(conn: Any, result: Mapping[str, Any]) -> list[str]:
+    doc_ids = _imported_kb_doc_ids(result)
+    if not doc_ids:
+        return []
+
+    from app.services.kb_service import _generate_job_id, _sync_enqueue
+
+    warnings: list[str] = []
+    for doc_id in doc_ids:
+        row = fetch_one(
+            conn,
+            "SELECT doc_id, index_status, is_searchable, active_job_id FROM kb_documents WHERE doc_id = %s",
+            (doc_id,),
+        )
+        if not row:
+            warnings.append(f"imported KB document missing before enqueue: {doc_id}")
+            continue
+        if bool(row.get("is_searchable")) or str(row.get("index_status") or "") == "success":
+            continue
+        if str(row.get("active_job_id") or "").strip():
+            continue
+        job_id = _generate_job_id(doc_id, "asset-import")
+        try:
+            execute(
+                conn,
+                """
+                UPDATE kb_documents
+                SET active_job_id = %s,
+                    status_updated_at = NOW()
+                WHERE doc_id = %s
+                  AND index_status = 'pending'
+                  AND active_job_id IS NULL
+                """,
+                (job_id, doc_id),
+            )
+            conn.commit()
+            _sync_enqueue("index_kb_document", doc_id, _job_id=job_id, _queue_name="arq:kb_ingest")
+        except Exception as exc:  # noqa: BLE001
+            try:
+                execute(
+                    conn,
+                    """
+                    UPDATE kb_documents
+                    SET active_job_id = NULL,
+                        status_updated_at = NOW()
+                    WHERE doc_id = %s
+                      AND active_job_id = %s
+                    """,
+                    (doc_id, job_id),
+                )
+                conn.commit()
+            except Exception:
+                logger.warning("Failed to clear failed import KB enqueue job id", exc_info=True)
+            warnings.append(f"imported KB enqueue failed: {doc_id}: {exc}")
+    return warnings
+
+
+def _append_import_warnings(conn: Any, import_id: str, result: Mapping[str, Any], warnings: list[str]) -> dict[str, Any]:
+    if not warnings:
+        return dict(result)
+    updated = {
+        **dict(result),
+        "warnings": list(result.get("warnings") or []) + warnings,
+    }
+    try:
+        _persist_import_result(
+            conn,
+            import_id,
+            status="activated" if bool(updated.get("activated")) else "installed",
+            result=updated,
+        )
+        conn.commit()
+    except Exception:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        logger.warning("Failed to persist post-commit import KB enqueue warnings", exc_info=True)
+    return updated
+
+
 def import_skill_asset_import(conn: Any, import_id: str, *, activate: bool = False) -> dict[str, Any]:
     try:
         row = _load_import_row(conn, import_id)
@@ -1059,6 +1157,17 @@ def import_skill_asset_import(conn: Any, import_id: str, *, activate: bool = Fal
             _persist_import_result(conn, import_id, status="activated", result=installed_result)
 
         conn.commit()
+        try:
+            enqueue_warnings = _enqueue_imported_kb_docs(conn, installed_result)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Failed to enqueue imported KB documents", exc_info=True)
+            enqueue_warnings = [f"imported KB enqueue failed: {exc}"]
+        installed_result = _append_import_warnings(
+            conn,
+            import_id,
+            installed_result,
+            enqueue_warnings,
+        )
         return installed_result
     except Exception as exc:
         try:

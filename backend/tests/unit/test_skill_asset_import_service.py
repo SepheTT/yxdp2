@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
@@ -26,6 +26,35 @@ class _RecordingConn:
     def execute(self, query, params=()):
         self.calls.append((str(query), tuple(params)))
         return _Cursor({"ok": True})
+
+
+class _AutocommitConn:
+    def __init__(self):
+        self.autocommit = False
+        self.calls: list[tuple[str, tuple]] = []
+
+    def execute(self, query, params=()):
+        self.calls.append((str(query), tuple(params)))
+        return _Cursor()
+
+
+class _ConnectionContext:
+    def __init__(self, conn):
+        self.conn = conn
+
+    def __enter__(self):
+        return self.conn
+
+    def __exit__(self, exc_type, exc, tb):
+        return False
+
+
+class _FakePool:
+    def __init__(self, conn):
+        self.conn = conn
+
+    def connection(self):
+        return _ConnectionContext(self.conn)
 
 
 def _settings(root: Path):
@@ -165,6 +194,23 @@ class TestSkillAssetImportService(unittest.TestCase):
                 with self.assertRaisesRegex(service.SkillAssetImportError, "manifest_path_symlink_not_allowed"):
                     service._resolve_manifest_path(str(link))
 
+    def test_manifest_path_allows_symlink_repo_root(self):
+        from app.services import skill_asset_import_service as service
+
+        with tempfile.TemporaryDirectory() as real_tmp:
+            with tempfile.TemporaryDirectory() as link_parent_tmp:
+                real_root = Path(real_tmp)
+                link_root = Path(link_parent_tmp) / "asset-repo"
+                (real_root / "manifest.json").write_text("{}", encoding="utf-8")
+                try:
+                    link_root.symlink_to(real_root, target_is_directory=True)
+                except OSError:
+                    self.skipTest("symlink creation is not available")
+                with patch.object(service, "get_settings", return_value=_settings(link_root)):
+                    resolved = service._resolve_manifest_path("manifest.json")
+
+        self.assertEqual(resolved.name, "manifest.json")
+
     def test_root_checksum_mismatch_fails_closed(self):
         from app.services import skill_asset_import_service as service
 
@@ -193,6 +239,72 @@ class TestSkillAssetImportService(unittest.TestCase):
         self.assertEqual(summary["source_export_id"], "export-1")
         self.assertEqual(summary["skills"][0]["skill_code"], "demo_skill")
         self.assertEqual(summary["skills"][0]["kb_doc_count"], 0)
+
+    def test_mark_import_failed_autocommit_preserves_installed_checkpoint(self):
+        from app.services import skill_asset_import_service as service
+
+        conn = _AutocommitConn()
+        with patch.object(service, "get_pool", return_value=_FakePool(conn)):
+            with patch.object(service, "utc_now_iso", return_value="2026-05-31T00:00:00+00:00"):
+                service._mark_import_failed_autocommit("import-1", "activate failed")
+
+        self.assertFalse(conn.autocommit)
+        self.assertEqual(len(conn.calls), 1)
+        sql, params = conn.calls[0]
+        self.assertIn("status = 'failed'", sql)
+        self.assertIn("status NOT IN ('installed', 'activated')", sql)
+        self.assertEqual(params[1:], ("2026-05-31T00:00:00+00:00", "import-1"))
+
+    def test_enqueue_imported_kb_docs_sets_active_job_and_enqueues(self):
+        from app.services import skill_asset_import_service as service
+
+        conn = MagicMock()
+        result = {"skills": [{"kb_docs": [{"doc_id": "doc-1"}]}]}
+        row = {"doc_id": "doc-1", "index_status": "pending", "is_searchable": False, "active_job_id": None}
+        with patch.object(service, "fetch_one", return_value=row):
+            with patch.object(service, "execute") as mock_execute:
+                with patch("app.services.kb_service._generate_job_id", return_value="job-1"):
+                    with patch("app.services.kb_service._sync_enqueue") as mock_enqueue:
+                        warnings = service._enqueue_imported_kb_docs(conn, result)
+
+        self.assertEqual(warnings, [])
+        self.assertIn("active_job_id = %s", mock_execute.call_args[0][1])
+        conn.commit.assert_called_once()
+        mock_enqueue.assert_called_once_with(
+            "index_kb_document",
+            "doc-1",
+            _job_id="job-1",
+            _queue_name="arq:kb_ingest",
+        )
+
+    def test_import_enqueue_runs_after_activation_commit_without_failed_downgrade(self):
+        from app.services import skill_asset_import_service as service
+
+        conn = MagicMock()
+        installed_result = {
+            "schema_version": "skill-asset-import-result/v1",
+            "ok": True,
+            "activated": False,
+            "skills": [{"skill_id": "skill-1", "skill_version_id": "version-1", "kb_docs": [{"doc_id": "doc-1"}]}],
+            "warnings": [],
+        }
+        row = {
+            "import_id": "import-1",
+            "status": "installed",
+            "created_by": "admin",
+            "result_json": json.dumps(installed_result),
+        }
+
+        with patch.object(service, "_load_import_row", return_value=row):
+            with patch.object(service, "activate_verified_package_version", return_value=[]):
+                with patch.object(service, "_enqueue_imported_kb_docs", return_value=["imported KB enqueue failed: doc-1"]):
+                    with patch.object(service, "_persist_import_result") as mock_persist:
+                        result = service.import_skill_asset_import(conn, "import-1", activate=True)
+
+        self.assertTrue(result["activated"])
+        self.assertEqual(result["warnings"], ["imported KB enqueue failed: doc-1"])
+        self.assertEqual(mock_persist.call_count, 2)
+        self.assertGreaterEqual(conn.commit.call_count, 2)
 
     def test_activate_verified_package_requires_installed_import(self):
         from app.services import skill_asset_import_service as service
