@@ -49,6 +49,21 @@ class TestReconcile(SkillTestCase):
         self.assertTrue(c.get("db_proof"))
         self.assertNotEqual(c.get("status"), "invalid")
 
+    def test_age_limit_reconciliation_materializes_demographic_evidence(self):
+        synthetic = {"points": [{
+            "point_id": "PAGE",
+            "alleged_item": "儿童专用项目",
+            "matched_mi_code": "A-CHILD",
+            "match_status": "matched",
+            "alleged_violation_type": "医疗服务项目限儿童使用",
+        }]}
+        (self.work / "notice_points.json").write_text(json.dumps(synthetic, ensure_ascii=False))
+        c = next(c for c in self._checks() if c["point_id"] == "PAGE" and c["check_type"] == "rule_applicability")
+        source_evidence = c.get("source_evidence") or []
+        self.assertTrue(source_evidence)
+        self.assertTrue(any(ev.get("evidence_type") == "structured_patient_demographics" for ev in source_evidence))
+        self.assertIn("STRUCT-PATIENT-DEMOGRAPHICS", c.get("source_evidence_ids"))
+
     def test_ambiguous_not_treated_as_absence(self):
         # 多候选项目/多规则不得被当成"病历中不存在"（绝不产生 discrepancy=true / absence 反驳）
         # setUp 已建好 audit_context.json（reconcile 需读 enc_db_path）；此处仅覆盖 notice_points.json

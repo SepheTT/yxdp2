@@ -36,6 +36,54 @@ def _evidence_text_map(enc):
     return {eid: "".join(texts) for eid, texts in acc.items()}
 
 
+def _agent_text(raw: dict, *keys: str) -> str:
+    for key in keys:
+        value = raw.get(key)
+        if isinstance(value, list):
+            text = compact_space("；".join(str(item or "") for item in value))
+        else:
+            text = compact_space(str(value or ""))
+        if text:
+            return text
+    strategy = raw.get("appeal_strategy")
+    if isinstance(strategy, dict):
+        for key in ("suggested_argument", "argument", "possible_arguments", "next_action"):
+            value = strategy.get(key)
+            if isinstance(value, list):
+                text = compact_space("；".join(str(item or "") for item in value))
+            else:
+                text = compact_space(str(value or ""))
+            if text:
+                return text
+    return ""
+
+
+def _structured_demographics_valid(ev: dict, ctx: dict) -> tuple[bool, str]:
+    demographics = ctx.get("demographics") if isinstance(ctx.get("demographics"), dict) else {}
+    if not demographics:
+        return False, "demographics_missing"
+    excerpt = compact_space(str(ev.get("excerpt") or ""))
+    metadata = ev.get("metadata") if isinstance(ev.get("metadata"), dict) else {}
+    age = demographics.get("age")
+    gender = str(demographics.get("gender") or "").strip()
+    matched = False
+    if age is not None:
+        age_text = str(int(age)) if isinstance(age, (int, float)) else str(age)
+        if age_text and (age_text in excerpt or str(metadata.get("age") or "") == age_text):
+            matched = True
+    if gender and (gender in excerpt or str(metadata.get("gender") or "").strip() == gender):
+        matched = True
+    return (matched, "ok" if matched else "demographics_mismatch")
+
+
+def _is_structured_demographics_evidence(ev: dict) -> bool:
+    marker = " ".join(
+        str(ev.get(key) or "")
+        for key in ("evidence_type", "source", "source_table")
+    )
+    return "structured_patient_demographics" in marker or str(ev.get("source_table") or "") == "patient"
+
+
 def _rule_row(conn_rule, rule_id):
     row = conn_rule.execute(
         "SELECT id, medical_item_code, violation_type, rule_content, basis "
@@ -73,13 +121,23 @@ def _recompute(enc, conn_rule, region, f, rule_row, gender):
     return False, "not_recomputable"
 
 
-def _validate_appeal_items(payload, ev_text, errors, low_conf_pids=None, notice_pids=None):
+def _validate_appeal_items(
+    payload,
+    ev_text,
+    errors,
+    low_conf_pids=None,
+    notice_pids=None,
+    ctx=None,
+    recon_by_point=None,
+):
     """校验 appeal_items（申诉点）：support_status 合法性、evidence 绑定、low_confidence gate。
     ev_text 可以是 evidence_chunk 文本表（结构化），也可以是 text_index 文本表（文本源）。
     notice_pids 非空时还校验：申诉点 point_id 必须属于通知争议点；且每个通知点须被 ≥1 申诉覆盖。
     """
     if low_conf_pids is None:
         low_conf_pids = set()
+    ctx = ctx or {}
+    recon_by_point = recon_by_point or {}
     APPEAL_NO_EVIDENCE_OK = {"insufficient_info"}
     covered: set = set()
     for idx, a in enumerate(payload.get("appeal_items") or []):
@@ -91,6 +149,18 @@ def _validate_appeal_items(payload, ev_text, errors, low_conf_pids=None, notice_
             errors.append({"code": "appeal_support_status_invalid", "point_id": aid, "value": support})
         if support not in APPEAL_NO_EVIDENCE_OK and not evidence:
             errors.append({"code": "appeal_evidence_required", "point_id": aid})
+        if support not in APPEAL_NO_EVIDENCE_OK:
+            has_reasoning = bool(_agent_text(a, "reasoning", "description", "verdict_rationale", "assessment", "appeal_argument"))
+            has_recon_detail = any(compact_space(str(c.get("detail") or "")) for c in recon_by_point.get(pid, []))
+            if not has_reasoning and not has_recon_detail:
+                errors.append({"code": "appeal_reasoning_required", "point_id": aid})
+        if support in {"strong_support", "partial_support"} and not _agent_text(
+            a,
+            "suggested_argument",
+            "appeal_argument",
+            "verdict_rationale",
+        ):
+            errors.append({"code": "appeal_suggested_argument_required", "point_id": aid})
         if pid in low_conf_pids and support in {"strong_support", "partial_support"}:
             errors.append({"code": "appeal_on_low_confidence_point", "point_id": aid, "support_status": support})
         # 申诉点必须是通知里真实存在的争议点（避免凭空捏造 point_id）
@@ -100,6 +170,11 @@ def _validate_appeal_items(payload, ev_text, errors, low_conf_pids=None, notice_
         for j, ev in enumerate(evidence):
             eid = str((ev or {}).get("evidence_id") or "")
             ex = compact_space(str((ev or {}).get("excerpt") or ""))
+            if isinstance(ev, dict) and _is_structured_demographics_evidence(ev):
+                ok, reason = _structured_demographics_valid(ev, ctx)
+                if not ok:
+                    errors.append({"code": "structured_demographics_evidence_invalid", "point_id": aid, "index": j, "reason": reason})
+                continue
             if eid not in ev_text:
                 errors.append({"code": "evidence_id_not_found", "point_id": aid, "index": j, "evidence_id": eid})
             elif not ex or ex not in compact_space(ev_text[eid]):
@@ -146,14 +221,21 @@ def main() -> int:
             errors.append({"code": "notice_unparsed"})
         low_conf_pids = {p.get("point_id") for p in points if p.get("parse_status") == "low_confidence"}
         notice_pids = {p.get("point_id") for p in points} if points else None
-        _validate_appeal_items(payload, ev_text, errors, low_conf_pids, notice_pids)
+        _validate_appeal_items(payload, ev_text, errors, low_conf_pids, notice_pids, ctx=ctx, recon_by_point={})
         result = {"valid": not errors, "errors": errors, "mode": ctx_mode}
         write_json(WORK_DIR / "validation.json", result)
         print(f"wrote {WORK_DIR / 'validation.json'} valid={result['valid']}")
         return 0 if result["valid"] else 1
 
     # ---- 结构化源（self_audit / comprehensive）：现状行为 ----
-    enc = open_ro(runtime_path_to_local(ctx["enc_db_path"]))
+    enc_db_path = ctx.get("enc_db_path")
+    if not enc_db_path:
+        errors.append({"code": "enc_db_path_missing"})
+        result = {"valid": False, "errors": errors}
+        write_json(WORK_DIR / "validation.json", result)
+        print(f"wrote {WORK_DIR / 'validation.json'} valid={result['valid']}")
+        return 1
+    enc = open_ro(runtime_path_to_local(enc_db_path))
     conn_rule = open_ro(RULE_DB_PATH)
     region = ctx.get("region")
     gender = (ctx.get("demographics") or {}).get("gender")
@@ -204,12 +286,16 @@ def main() -> int:
     if ctx_mode == "comprehensive" and not points:
         errors.append({"code": "notice_unparsed"})  # 0 个争议点 → block，必须人工
 
+    recon_raw = load_json(WORK_DIR / "reconciliation.json", {}).get("checks", [])
+    recon_index = {(c.get("point_id"), c.get("check_id")): c for c in recon_raw}
+    recon_by_point: dict = {}
+    for c in recon_raw:
+        recon_by_point.setdefault(c.get("point_id"), []).append(c)
+
     # ---- Phase 2: 申诉 + 对账校验 ----
     notice_pids = {p.get("point_id") for p in points} if points else None
-    _validate_appeal_items(payload, ev_text, errors, low_conf_pids, notice_pids)
+    _validate_appeal_items(payload, ev_text, errors, low_conf_pids, notice_pids, ctx=ctx, recon_by_point=recon_by_point)
 
-    recon_index = {(c.get("point_id"), c.get("check_id")): c
-                   for c in load_json(WORK_DIR / "reconciliation.json", {}).get("checks", [])}
     for idx, r in enumerate(payload.get("reconciliation") or []):
         key = (r.get("point_id"), r.get("check_id"))
         auth = recon_index.get(key)

@@ -16,6 +16,14 @@ def get_demographics(conn: sqlite3.Connection) -> dict:
     return {"gender": row["gender"], "age": int(age) if age is not None else None}
 
 
+def _patient_row(conn: sqlite3.Connection) -> dict:
+    try:
+        row = conn.execute("SELECT * FROM patient LIMIT 1").fetchone()
+    except sqlite3.DatabaseError:
+        return {}
+    return dict(row) if row else {}
+
+
 def iter_billed_items(conn: sqlite3.Connection) -> list[dict]:
     """按 mi_code 去重的计费项（剔除退费）。不在此处做价格比较，价格按 fee-line 单独取。"""
     rows = conn.execute(
@@ -158,3 +166,84 @@ def evidence_for_item_names(conn: sqlite3.Connection, item_names: list[str], lim
             if len(results) >= limit:
                 return results
     return results
+
+
+def evidence_record(row: dict, *, source: str | None = None) -> dict:
+    return {
+        "evidence_id": row.get("evidence_id"),
+        "evidence_type": row.get("chunk_type") or row.get("evidence_type"),
+        "excerpt": row.get("chunk_text") or row.get("excerpt") or "",
+        "location": row.get("chunk_title") or row.get("location"),
+        "source_table": row.get("source_table"),
+        "source": source or row.get("source"),
+        "metadata": {
+            "chunk_title": row.get("chunk_title"),
+            "source_table": row.get("source_table"),
+        },
+    }
+
+
+def evidence_records_for_item(conn: sqlite3.Connection, mi_code: str, keywords: list[str], limit: int = 20) -> list[dict]:
+    return [evidence_record(row, source="reconciliation") for row in evidence_for_item(conn, mi_code, keywords, limit)]
+
+
+def evidence_records_for_item_names(conn: sqlite3.Connection, item_names: list[str], limit: int = 20) -> list[dict]:
+    return [evidence_record(row, source="reconciliation") for row in evidence_for_item_names(conn, item_names, limit)]
+
+
+def demographic_evidence_records(conn: sqlite3.Connection, limit: int = 3) -> list[dict]:
+    """Return deterministic age/gender evidence, preferring bound evidence_chunk text.
+
+    Some ENC exports contain age only in the patient table, not as a document
+    chunk. In that case emit one structured evidence record that validators can
+    check against patient demographics without pretending it came from text.
+    """
+    patient = _patient_row(conn)
+    age = patient.get("age")
+    gender = patient.get("gender")
+    birth_date = patient.get("birth_date")
+    terms = []
+    if age is not None:
+        terms.extend([f"{age}岁", f"年龄：{age}", f"年龄 {age}", str(age)])
+    if birth_date:
+        terms.append(str(birth_date).split(" ")[0])
+    terms.extend(["年龄", "出生日期"])
+    results: list[dict] = []
+    seen: set[str] = set()
+    for term in terms:
+        if not term:
+            continue
+        for row in conn.execute(
+            "SELECT evidence_id, chunk_type, chunk_title, chunk_text, source_table "
+            "FROM evidence_chunk WHERE chunk_text LIKE ? LIMIT ?",
+            (f"%{term}%", limit),
+        ).fetchall():
+            eid = row["evidence_id"]
+            if eid in seen:
+                continue
+            seen.add(eid)
+            results.append(evidence_record(dict(row), source="reconciliation"))
+            if len(results) >= limit:
+                return results
+    parts = []
+    if gender:
+        parts.append(f"患者性别：{gender}")
+    if age is not None:
+        parts.append(f"患者年龄：{int(age)}岁")
+    if birth_date:
+        parts.append(f"出生日期：{str(birth_date).split(' ')[0]}")
+    if not parts:
+        return []
+    return [{
+        "evidence_id": "STRUCT-PATIENT-DEMOGRAPHICS",
+        "evidence_type": "structured_patient_demographics",
+        "excerpt": "；".join(parts),
+        "location": "patient",
+        "source_table": "patient",
+        "source": "structured_patient_demographics",
+        "metadata": {
+            "age": int(age) if age is not None else None,
+            "gender": gender,
+            "birth_date": str(birth_date).split(" ")[0] if birth_date else None,
+        },
+    }]

@@ -137,6 +137,56 @@ class TestExternalResultArtifact(SkillTestCase):
         self.assertIn("限Ⅱ度烧伤", item["suggested_argument"])
         self.assertIn("补充申诉依据", item["suggested_argument"])
 
+    def test_risk_for_appeal_uses_derived_next_action_and_reconciliation_evidence(self):
+        (self.work / "validation.json").write_text(json.dumps({"valid": True, "errors": []}))
+        (self.work / "audit_context.json").write_text(json.dumps({
+            "mode": "comprehensive",
+            "source_kind": "structured",
+        }, ensure_ascii=False))
+        (self.work / "notice_points.json").write_text(json.dumps({"points": [{
+            "point_id": "P1",
+            "alleged_item": "一级护理-儿童（加收）",
+            "raw_text": "患者13岁但开具0~7岁儿童护理加收。",
+        }]}, ensure_ascii=False))
+        (self.work / "reconciliation.json").write_text(json.dumps({"checks": [{
+            "point_id": "P1",
+            "check_id": "P1-rule",
+            "check_type": "rule_applicability",
+            "discrepancy": False,
+            "status": "valid",
+            "detail": "患者年龄13岁，限制条件为0~7岁，直接申诉风险较高",
+            "source_evidence_ids": ["EV-AGE"],
+            "source_evidence": [{
+                "evidence_id": "EV-AGE",
+                "evidence_type": "clinical_note",
+                "excerpt": "年龄：13岁9月",
+                "source": "reconciliation",
+            }],
+        }]}, ensure_ascii=False))
+        (self.output / "audit_result.json").write_text(json.dumps({
+            "mode": "comprehensive",
+            "findings": [],
+            "appeal_items": [{
+                "point_id": "P1",
+                "target_item": "一级护理-儿童（加收）",
+                "support_status": "risk_for_appeal",
+                "description": "患者年龄13岁，项目限制为0~7岁。",
+                "evidence": [],
+            }],
+            "reconciliation": [],
+        }, ensure_ascii=False))
+
+        import assemble_external_result
+
+        artifact = assemble_external_result.build_external_result("report")
+        item = artifact["appeal_items"][0]
+        self.assertEqual(item["support_status"], "risk_for_appeal")
+        self.assertIsNone(item["suggested_argument"])
+        self.assertIn("不建议直接形成正式申诉", item["next_action"])
+        self.assertIn("患者年龄/出生日期证明材料", item["required_materials"])
+        self.assertIn("EV-AGE", item["evidence_ids"])
+        self.assertEqual(item["evidence"][0]["source"], "reconciliation")
+
     def test_same_incision_discount_external_artifact_uses_authoritative_wording(self):
         (self.work / "validation.json").write_text(json.dumps({"valid": True, "errors": []}))
         (self.work / "audit_context.json").write_text(json.dumps({

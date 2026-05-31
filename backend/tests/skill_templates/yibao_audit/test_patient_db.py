@@ -29,3 +29,9 @@ class TestPatientDb(SkillTestCase):
         self.assertEqual(len(over), 1)
         self.assertEqual(over[0]["unit_price"], 300.0)
         self.assertEqual(patient_db.over_limit_lines(self._conn(), "P-OK", 240.0), [])  # 240==240 不超
+
+    def test_demographic_evidence_falls_back_to_structured_patient_row(self):
+        import patient_db
+        records = patient_db.demographic_evidence_records(self._conn())
+        self.assertEqual(records[0]["evidence_type"], "structured_patient_demographics")
+        self.assertIn("患者年龄：40岁", records[0]["excerpt"])

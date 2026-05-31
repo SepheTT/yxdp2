@@ -30,6 +30,51 @@ def _first_text(raw: dict[str, Any], *keys: str) -> str | None:
     return None
 
 
+def _appeal_strategy_text(raw: dict[str, Any]) -> str | None:
+    strategy = raw.get("appeal_strategy")
+    if isinstance(strategy, dict):
+        for key in ("suggested_argument", "argument", "possible_arguments", "next_action"):
+            value = strategy.get(key)
+            if isinstance(value, list):
+                text = "；".join(_text(item) for item in value if _text(item))
+            else:
+                text = _text(value)
+            if text:
+                return text
+    if isinstance(strategy, list):
+        text = "；".join(_text(item) for item in strategy if _text(item))
+        return text or None
+    return None
+
+
+def _reasoning_text(raw: dict[str, Any], check: dict[str, Any] | None = None) -> str | None:
+    return (
+        _first_text(raw, "reasoning", "description", "verdict_rationale", "assessment", "appeal_argument")
+        or _appeal_strategy_text(raw)
+        or (_text_or_none((check or {}).get("detail")) if check else None)
+    )
+
+
+def _raw_argument_text(raw: dict[str, Any]) -> str | None:
+    return (
+        _first_text(raw, "suggested_argument", "appeal_argument", "verdict_rationale")
+        or _appeal_strategy_text(raw)
+    )
+
+
+def _support_status(raw: dict[str, Any]) -> str | None:
+    return _text_or_none(raw.get("support_status")) or _text_or_none(raw.get("verdict"))
+
+
+def _alleged_item_text(raw: dict[str, Any], notice_point: dict[str, Any] | None = None) -> str | None:
+    disputed_item = raw.get("disputed_item") if isinstance(raw.get("disputed_item"), dict) else {}
+    return (
+        _first_text(raw, "alleged_item", "target_item", "item_name", "violation_point")
+        or _first_text(disputed_item, "item_name", "name")
+        or _first_text(notice_point or {}, "alleged_item", "target_item", "item_name")
+    )
+
+
 def _as_list(value: Any) -> list[Any]:
     return value if isinstance(value, list) else []
 
@@ -65,6 +110,24 @@ def _same_discount_checks(reconciliation_checks: list[dict[str, Any]]) -> dict[s
     return out
 
 
+def _checks_by_point(reconciliation_checks: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    out: dict[str, list[dict[str, Any]]] = {}
+    for check in reconciliation_checks:
+        if check.get("status") == "invalid":
+            continue
+        point_id = _text(check.get("point_id"))
+        if point_id:
+            out.setdefault(point_id, []).append(check)
+    return out
+
+
+def _best_check(checks: list[dict[str, Any]]) -> dict[str, Any] | None:
+    for check in checks:
+        if check.get("discrepancy"):
+            return check
+    return checks[0] if checks else None
+
+
 def _same_discount_argument(check: dict[str, Any]) -> str:
     detail = _text(check.get("detail"))
     items = "、".join(_text(item) for item in (check.get("involved_items") or []) if _text(item))
@@ -86,7 +149,7 @@ def _real_evidence(raw: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _fallback_suggested_argument(raw: dict[str, Any], notice_point: dict[str, Any] | None) -> str | None:
-    support_status = _text(raw.get("support_status"))
+    support_status = _text(_support_status(raw))
     if support_status not in OFFICIAL_ARGUMENT_SUPPORT_STATUSES:
         return None
     evidence = _real_evidence(raw)
@@ -94,18 +157,14 @@ def _fallback_suggested_argument(raw: dict[str, Any], notice_point: dict[str, An
         return None
 
     notice_point = notice_point or {}
-    alleged_item = (
-        _first_text(raw, "alleged_item", "target_item", "item_name")
-        or _first_text(notice_point, "alleged_item", "target_item", "item_name")
-        or "相关项目"
-    )
+    alleged_item = _alleged_item_text(raw, notice_point) or "相关项目"
     policy_reference = raw.get("policy_reference") if isinstance(raw.get("policy_reference"), dict) else {}
     policy_limit = (
         _first_text(raw, "policy_limit", "limit", "limited_payment_condition")
         or _first_text(policy_reference, "rule_content", "basis", "policy_limit")
     )
     excerpts = [_text(ev.get("excerpt")) for ev in evidence if _text(ev.get("excerpt"))]
-    reasoning = _text_or_none(raw.get("reasoning"))
+    reasoning = _reasoning_text(raw)
 
     parts = [f"针对{alleged_item}的审核意见，经核查病历资料，发现可用于申诉复核的客观依据。"]
     if policy_limit:
@@ -131,11 +190,45 @@ def _evidence_record(raw: dict[str, Any]) -> dict[str, Any] | None:
         "evidence_type": _first_text(raw, "evidence_type", "type", "source_type", "table_name"),
         "excerpt": excerpt,
         "location": _first_text(raw, "location", "source", "table_name"),
+        "source_table": _first_text(raw, "source_table", "table_name"),
+        "source": _first_text(raw, "source"),
         "metadata": _strip_internal(raw.get("metadata")) if isinstance(raw.get("metadata"), dict) else {},
     }
 
 
-def _collect_evidence(audit_result: dict[str, Any], evidence_candidates: dict[str, Any]) -> list[dict[str, Any]]:
+def _dedupe_records(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for raw in records:
+        record = _evidence_record(raw)
+        if not record:
+            continue
+        evidence_id = _text(record.get("evidence_id"))
+        key = evidence_id or _text(record.get("excerpt"))
+        if key and key in seen:
+            continue
+        if key:
+            seen.add(key)
+        out.append(record)
+    return out
+
+
+def _reconciliation_evidence(checks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    records: list[dict[str, Any]] = []
+    for check in checks:
+        for ev in _as_list(check.get("source_evidence")):
+            if isinstance(ev, dict):
+                copy = dict(ev)
+                copy.setdefault("source", "reconciliation")
+                records.append(copy)
+    return _dedupe_records(records)
+
+
+def _collect_evidence(
+    audit_result: dict[str, Any],
+    evidence_candidates: dict[str, Any],
+    reconciliation_checks: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
     by_id: dict[str, dict[str, Any]] = {}
 
     def add(raw: Any) -> None:
@@ -162,13 +255,66 @@ def _collect_evidence(audit_result: dict[str, Any], evidence_candidates: dict[st
     for item in audit_result.get("appeal_items") or []:
         for ev in item.get("evidence") or []:
             add(ev)
+    for ev in _reconciliation_evidence(reconciliation_checks):
+        add(ev)
     return sorted(by_id.values(), key=lambda item: _text(item.get("evidence_id")))
+
+
+def _policy_limit_text(raw: dict[str, Any]) -> str | None:
+    policy_reference = raw.get("policy_reference") if isinstance(raw.get("policy_reference"), dict) else {}
+    return (
+        _first_text(raw, "policy_limit", "limit", "limited_payment_condition", "specified_age_range")
+        or _first_text(policy_reference, "rule_content", "basis", "policy_limit")
+    )
+
+
+def _derive_next_action(support_status: str | None) -> str | None:
+    if support_status == "risk_for_appeal":
+        return "不建议直接形成正式申诉；先补充或复核限制条件、患者事实与计费依据，确认不存在不利事实后再提交。"
+    if support_status == "insufficient_info":
+        return "补充原始病历、收费明细、医嘱执行记录或政策依据后再判断是否申诉。"
+    if support_status == "partial_support":
+        return "可作为补充申诉线索提交，但需同步补齐关键材料并请人工复核。"
+    if support_status == "strong_support":
+        return "可结合已绑定证据形成正式申诉依据并申请复核。"
+    return None
+
+
+def _derive_required_materials(
+    *,
+    support_status: str | None,
+    policy_limit: str | None,
+    evidence: list[dict[str, Any]],
+    check: dict[str, Any] | None,
+) -> list[str]:
+    materials: list[str] = []
+    text = " ".join([
+        policy_limit or "",
+        _text((check or {}).get("detail")),
+        " ".join(_text(ev.get("excerpt")) for ev in evidence),
+    ])
+    if any(token in text for token in ("年龄", "儿童", "岁", "出生")):
+        materials.append("患者年龄/出生日期证明材料")
+    if any(token in text for token in ("0~", "0-", "限", "医保", "支付范围")):
+        materials.append("医保限制支付条件或目录政策依据")
+    if support_status in {"risk_for_appeal", "insufficient_info", "partial_support"}:
+        materials.append("对应项目收费明细、医嘱执行记录和原始病历段落")
+    return list(dict.fromkeys(materials))
+
+
+def _derive_risk_note(support_status: str | None, reasoning: str | None) -> str | None:
+    if support_status != "risk_for_appeal":
+        return None
+    if reasoning:
+        return f"当前事实对申诉不利：{_sentence(reasoning)}"
+    return "当前证据提示医保初审可能成立，直接申诉风险较高。"
 
 
 def _appeal_items(
     audit_result: dict[str, Any],
     notice_points: dict[str, dict[str, Any]],
     same_discount_by_point: dict[str, dict[str, Any]],
+    checks_by_point: dict[str, list[dict[str, Any]]],
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     items: list[dict[str, Any]] = []
     warnings: list[dict[str, Any]] = []
@@ -176,33 +322,39 @@ def _appeal_items(
         if not isinstance(raw, dict):
             continue
         point_id = _text(raw.get("point_id"))
-        evidence_ids = [
-            _text(ev.get("evidence_id"))
-            for ev in (raw.get("evidence") or [])
-            if isinstance(ev, dict) and _text(ev.get("evidence_id"))
-        ]
+        point_checks = checks_by_point.get(point_id, [])
+        best_check = _best_check(point_checks)
         same_discount = same_discount_by_point.get(point_id)
-        simulated = None if same_discount else simulate_appeal.simulated_argument_for_item(raw, notice_points.get(point_id))
+        support_status = "strong_support" if same_discount else _support_status(raw)
+        raw_evidence = [
+            ev
+            for ev in _as_list(raw.get("evidence"))
+            if isinstance(ev, dict)
+        ]
+        evidence = _dedupe_records(raw_evidence + _reconciliation_evidence(point_checks))
+        evidence_ids = [_text(ev.get("evidence_id")) for ev in evidence if _text(ev.get("evidence_id"))]
+        raw_for_argument = dict(raw)
+        raw_for_argument["evidence"] = evidence
+        simulated = None if same_discount else simulate_appeal.simulated_argument_for_item(raw_for_argument, notice_points.get(point_id))
         if same_discount:
             suggested_argument = _same_discount_argument(same_discount)
         elif simulated:
             suggested_argument = None
+        elif support_status == "risk_for_appeal":
+            suggested_argument = None
         else:
-            suggested_argument = _text_or_none(raw.get("suggested_argument")) or _fallback_suggested_argument(
-                raw,
+            suggested_argument = _raw_argument_text(raw) or _fallback_suggested_argument(
+                raw_for_argument,
                 notice_points.get(point_id),
             )
         policy_basis = raw.get("policy_basis") if isinstance(raw.get("policy_basis"), dict) else {}
-        evidence = [
-            record
-            for ev in _as_list(raw.get("evidence"))
-            if isinstance(ev, dict) and (record := _evidence_record(ev)) is not None
-        ]
+        reasoning = _text_or_none(same_discount.get("detail")) if same_discount else _reasoning_text(raw, best_check)
+        policy_limit = _policy_limit_text(raw)
         item = {
             "point_id": point_id,
-            "alleged_item": _first_text(raw, "alleged_item", "target_item", "item_name"),
-            "support_status": "strong_support" if same_discount else _text_or_none(raw.get("support_status")),
-            "reasoning": _text_or_none(same_discount.get("detail")) if same_discount else _text_or_none(raw.get("reasoning")),
+            "alleged_item": _alleged_item_text(raw, notice_points.get(point_id)),
+            "support_status": support_status,
+            "reasoning": reasoning,
             "suggested_argument": suggested_argument,
             "simulated": bool(simulated),
             "simulated_argument": (simulated or {}).get("text") if simulated else None,
@@ -213,6 +365,15 @@ def _appeal_items(
                 "rule_id": _text_or_none(policy_basis.get("rule_id")),
                 "basis": _text_or_none(policy_basis.get("basis")),
             },
+            "policy_limit": policy_limit,
+            "next_action": _derive_next_action(support_status),
+            "required_materials": _derive_required_materials(
+                support_status=support_status,
+                policy_limit=policy_limit,
+                evidence=evidence,
+                check=best_check,
+            ),
+            "risk_note": _derive_risk_note(support_status, reasoning),
             "simulated_materials": (simulated or {}).get("materials") or [],
         }
         if simulated:
@@ -267,7 +428,7 @@ def _finding(raw: dict[str, Any]) -> dict[str, Any]:
         "violation_type": _text_or_none(raw.get("violation_type")),
         "support_status": _text_or_none(raw.get("support_status")),
         "determination": _text_or_none(raw.get("determination")),
-        "reasoning": _text_or_none(raw.get("reasoning")),
+        "reasoning": _reasoning_text(raw),
         "note": _text_or_none(raw.get("note")),
         "rule_id": _text_or_none(raw.get("rule_id")),
         "basis": _text_or_none(raw.get("basis")),
@@ -381,6 +542,7 @@ def _reconciliation_check(raw: dict[str, Any]) -> dict[str, Any]:
         "rule_applicability_status": _text_or_none(raw.get("rule_applicability_status")),
         "matched_fee_item_ids": _text_list(raw.get("matched_fee_item_ids")),
         "source_evidence_ids": _text_list(raw.get("source_evidence_ids")),
+        "source_evidence": _reconciliation_evidence([raw]),
         "db_proof": _text_or_none(raw.get("db_proof")),
         "absence_checked": raw.get("absence_checked") if "absence_checked" in raw else None,
         "match_criteria": _strip_internal(raw.get("match_criteria")) if "match_criteria" in raw else None,
@@ -412,8 +574,13 @@ def build_external_result(report_markdown: str) -> dict[str, Any]:
         if isinstance(check, dict)
     ]
     reconciliation = [_reconciliation_check(check) for check in raw_reconciliation_checks]
-    appeal_items, warnings = _appeal_items(audit_result, notice_by_point, _same_discount_checks(raw_reconciliation_checks))
-    evidence = _collect_evidence(audit_result, evidence_candidates)
+    appeal_items, warnings = _appeal_items(
+        audit_result,
+        notice_by_point,
+        _same_discount_checks(raw_reconciliation_checks),
+        _checks_by_point(raw_reconciliation_checks),
+    )
+    evidence = _collect_evidence(audit_result, evidence_candidates, raw_reconciliation_checks)
     findings = _findings_from_evaluations(evaluations, evidence_candidates)
     if not findings:
         findings = [_finding(item) for item in audit_result.get("findings") or [] if isinstance(item, dict)]

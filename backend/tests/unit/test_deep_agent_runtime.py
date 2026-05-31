@@ -1276,6 +1276,56 @@ class TestToolRuntimeRunner(unittest.TestCase):
         execute_schema = next(item for item in schemas if item["function"]["name"] == "execute_command")
         self.assertIn("capped at 30", execute_schema["function"]["description"])
 
+    def test_yibao_runtime_guards_are_review_type_scoped(self):
+        from app.services.deep_agent_tool_runtime_service import (
+            _is_blocked_yibao_assemble_command,
+            _is_blocked_yibao_final_artifact_write,
+            _yibao_appeal_review_type_active,
+        )
+
+        self.assertTrue(_yibao_appeal_review_type_active({"applicable_review_type": "yibao_compliance"}))
+        self.assertTrue(_yibao_appeal_review_type_active({"applicable_review_type": "insurance_appeal"}))
+        self.assertFalse(_yibao_appeal_review_type_active({"applicable_review_type": "chart_qc_case_review"}))
+        self.assertTrue(_is_blocked_yibao_final_artifact_write("/output/yibao_appeal_result.json", True))
+        self.assertTrue(_is_blocked_yibao_final_artifact_write("/work/validation.json", True))
+        self.assertFalse(_is_blocked_yibao_final_artifact_write("/output/audit_result.json", True))
+        self.assertTrue(_is_blocked_yibao_assemble_command("python3 /skill/scripts/assemble_comprehensive_report.py", True))
+        self.assertFalse(_is_blocked_yibao_assemble_command("python3 /skill/scripts/validate_result.py", True))
+
+    def test_yibao_finalize_runs_validate_then_assembler_and_checks_schema(self):
+        from app.services.deep_agent_tool_runtime_service import _finalize_yibao_appeal_result
+
+        session = _FakeToolRuntimeSession(files={
+            "/work/audit_context.json": json.dumps({"source_kind": "structured", "mode": "comprehensive"}),
+            "/output/audit_result.json": "{}",
+            "/output/yibao_appeal_result.json": json.dumps({
+                "schema_version": "yibao_appeal_result/v1",
+                "mode": "comprehensive",
+                "appeal_items": [],
+            }),
+        })
+        trace_steps: list[dict] = []
+        events: list[dict] = []
+
+        next_step = _finalize_yibao_appeal_result(
+            session=session,
+            trace_steps=trace_steps,
+            warnings=[],
+            emit=lambda event_type, status, label, **kwargs: events.append({
+                "event_type": event_type,
+                "status": status,
+                "label": label,
+                **kwargs,
+            }),
+            next_step=1,
+        )
+
+        self.assertGreater(next_step, 1)
+        commands = [cmd for cmd, _timeout in session.command_calls]
+        self.assertIn("python3 /skill/scripts/validate_result.py", commands[0])
+        self.assertIn("python3 /skill/scripts/assemble_comprehensive_report.py", commands[1])
+        self.assertTrue(any(step["tool"] == "yibao_finalize_schema_check" for step in trace_steps))
+
     @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
     @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
     @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")

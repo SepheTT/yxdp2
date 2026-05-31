@@ -1,6 +1,19 @@
 #!/usr/bin/env python3
 from __future__ import annotations
-from assemble_external_result import write_external_result
+from assemble_external_result import (
+    _alleged_item_text,
+    _best_check,
+    _checks_by_point,
+    _dedupe_records,
+    _derive_next_action,
+    _derive_required_materials,
+    _policy_limit_text,
+    _raw_argument_text,
+    _reasoning_text,
+    _reconciliation_evidence,
+    _support_status,
+    write_external_result,
+)
 import simulate_appeal
 from appeal_utils import OUTPUT_DIR, WORK_DIR, load_json
 
@@ -40,8 +53,9 @@ def main() -> int:
     ctx = load_json(WORK_DIR / "audit_context.json", {})
     notice_points = {p.get("point_id"): p
                      for p in load_json(WORK_DIR / "notice_points.json", {}).get("points", [])}
-    recon = {(c.get("point_id"), c.get("check_id")): c
-             for c in load_json(WORK_DIR / "reconciliation.json", {}).get("checks", [])}
+    recon_checks = load_json(WORK_DIR / "reconciliation.json", {}).get("checks", [])
+    recon = {(c.get("point_id"), c.get("check_id")): c for c in recon_checks}
+    recon_by_point = _checks_by_point(recon_checks)
 
     # mode/source_kind 以 ctx 为权威（data.mode 由模型控制，不可信）
     is_text = ctx.get("source_kind") == "text"
@@ -61,27 +75,50 @@ def main() -> int:
 
     lines += ["", "## 三、违规通知逐条申诉", ""]
     for a in data.get("appeal_items") or []:
-        no_real_basis = simulate_appeal.should_generate_for(a)
+        point_checks = recon_by_point.get(a.get("point_id"), [])
+        best_check = _best_check(point_checks)
+        evidence = _dedupe_records(
+            [ev for ev in (a.get("evidence") if isinstance(a.get("evidence"), list) else []) if isinstance(ev, dict)]
+            + _reconciliation_evidence(point_checks)
+        )
+        enriched = dict(a)
+        enriched["evidence"] = evidence
+        no_real_basis = simulate_appeal.should_generate_for(enriched)
         same_discount = _same_discount_check(recon, a.get("point_id"))
-        display_support = "strong_support" if same_discount else esc(a.get("support_status"))
-        display_reasoning = esc(same_discount.get("detail")) if same_discount else esc(a.get("reasoning"))
+        display_support = "strong_support" if same_discount else esc(_support_status(a))
+        display_reasoning = esc(same_discount.get("detail")) if same_discount else esc(_reasoning_text(a, best_check))
+        policy_limit = _policy_limit_text(a)
+        next_action = _derive_next_action(_support_status(a))
+        materials = _derive_required_materials(
+            support_status=_support_status(a),
+            policy_limit=policy_limit,
+            evidence=evidence,
+            check=best_check,
+        )
         suggested_argument = (
             _same_discount_argument(same_discount)
             if same_discount else
             "真实证据不足，未生成正式申诉依据"
             if no_real_basis
-            else esc(a.get("suggested_argument"))
+            else esc(_raw_argument_text(a))
+            or next_action
+            or "需人工复核后形成正式申诉表述"
         )
-        lines += [f"### {esc(a.get('point_id'))} {esc(a.get('alleged_item'))}", "",
+        lines += [f"### {esc(a.get('point_id'))} {esc(_alleged_item_text(a, notice_points.get(a.get('point_id'))))}", "",
                   f"- 结论：{display_support}",
                   f"- 论证：{display_reasoning}",
                   f"- 建议申诉表述：{suggested_argument}",
                   "- 患者证据："]
-        evidence = a.get("evidence") if isinstance(a.get("evidence"), list) else []
         for ev in evidence:
             lines.append(f"  - [{esc(ev.get('evidence_id'))}] {esc(ev.get('excerpt'))}")
         if not evidence:
             lines.append("  - 未找到可直接引用证据")
+        if policy_limit:
+            lines.append(f"- 限制条件：{esc(policy_limit)}")
+        if next_action:
+            lines.append(f"- 下一步动作：{esc(next_action)}")
+        if materials:
+            lines.append(f"- 待补/核验材料：{'；'.join(esc(m) for m in materials)}")
         pb = a.get("policy_basis") or {}
         if pb:
             lines.append(f"- 政策依据：{esc(pb.get('rule_id'))} ｜ {esc(pb.get('basis'))}")

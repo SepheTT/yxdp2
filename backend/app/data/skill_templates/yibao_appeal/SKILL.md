@@ -20,19 +20,21 @@ execution_protocol: tool_runtime_v1
 - 对 `same_incision_discount`（同切口/同台手术折价）争议点，收费事实以 `/work/reconciliation.json` 的 `same_incision_discount` check 为权威；若 `discount_status=already_discounted`，必须表述为“已按折价收费，初审认定与收费事实不符”，不得改写成“手术内涵拆分收费/不应单独计收”。
 - 校验脚本未通过时，不得生成最终报告。
 - `audit_result.json` 必须写入 `/output/audit_result.json`；不要写到 `/work/audit_result.json`。
-- 不得手工写入 `/output/yibao_appeal_result.json`、`/output/医保自查报告.md`、`/output/医保综合审核报告.md` 或 `/output/医保申诉报告.md`；这些最终文件只能由 `assemble_self_audit_report.py` 或 `assemble_comprehensive_report.py` 在校验通过后生成。
-- 如果 `validate_result.py` 失败，必须停止并说明失败原因，不得改写、补写或伪造最终 artifact。
+- 可以通过 `execute_command` 运行 `python3 /skill/scripts/validate_result.py` 自检，并根据错误迭代 `/output/audit_result.json` 直到校验通过。
+- 不得手工写入 `/work/validation.json`、`/output/yibao_appeal_result.json`、`/output/医保自查报告.md`、`/output/医保综合审核报告.md` 或 `/output/医保申诉报告.md`。
+- 不要自行运行 `assemble_self_audit_report.py` 或 `assemble_comprehensive_report.py`；最终校验与报告生成由运行时在收尾阶段确定性执行。
+- 如果 `validate_result.py` 自检失败，必须修正 `/output/audit_result.json` 后再自检，不得改写、补写或伪造 validation/final artifact。
 
 建议流程：
 
-1. 如通知来自用户消息，先逐字写入 `/work/notice_from_user.txt`。
+1. 如通知来自用户消息，运行时会逐字写入 `/work/notice_from_user.txt`；不要重复改写。
 2. 执行 `python3 /skill/scripts/scan_inputs.py`。
 3. 执行 `python3 /skill/scripts/parse_notice.py`。
 4. 执行 `python3 /skill/scripts/index_case_text.py`。
 5. 执行 `python3 /skill/scripts/search_evidence.py`。
 6. 读取 `/work/evidence_candidates.json`，由模型形成 `/output/appeal_basis.json`。
 7. 执行 `python3 /skill/scripts/validate_appeal_basis.py`。
-8. 校验通过后执行 `python3 /skill/scripts/assemble_report.py`。
+8. 校验通过后停止；最终 artifact 由运行时收尾生成。
 
 ## 流程分流（先判断输入）
 
@@ -46,8 +48,8 @@ execution_protocol: tool_runtime_v1
 3. `python3 /skill/scripts/evaluate_deterministic.py`
 4. `python3 /skill/scripts/collect_evidence.py`
 5. 模型读取 `/work/*.json` 形成 `/output/audit_result.json`（禁止写到 `/work/audit_result.json`）
-6. `python3 /skill/scripts/validate_result.py`
-7. 校验通过后 `python3 /skill/scripts/assemble_self_audit_report.py`（同时写出 `/output/yibao_appeal_result.json` 供外部 API 使用）
+6. `python3 /skill/scripts/validate_result.py` 自检并根据错误迭代 `/output/audit_result.json`
+7. 校验通过后停止；运行时会自动执行最终校验并生成 `/output/医保自查报告.md` 与 `/output/yibao_appeal_result.json`
 
 约束：仅结构化源支持确定性实判；临床类（过度检查/虚记/限适应症等）只预警、需人工复核；
 非 `insufficient_info`/`compliant` 结论必须 ≥1 条原文证据，excerpt 须来自其声明 evidence_id 的原文。
@@ -65,8 +67,8 @@ execution_protocol: tool_runtime_v1
 5. `python3 /skill/scripts/reconcile.py`
 6. `python3 /skill/scripts/collect_evidence.py`
 7. 模型读取 `/work/*.json` 形成 `/output/audit_result.json`（禁止写到 `/work/audit_result.json`；findings 自查 + appeal_items 申诉 + reconciliation 仅引用 point_id/check_id + 叙述；若某申诉点只能判定 `insufficient_info`，可补充 `simulated_argument` 作为训练参考）
-8. `python3 /skill/scripts/validate_result.py`
-9. 校验通过后 `python3 /skill/scripts/assemble_comprehensive_report.py`（同时写出 `/output/yibao_appeal_result.json` 供外部 API 使用）
+8. `python3 /skill/scripts/validate_result.py` 自检并根据错误迭代 `/output/audit_result.json`
+9. 校验通过后停止；运行时会自动执行最终校验并生成 `/output/医保综合审核报告.md` 与 `/output/yibao_appeal_result.json`
 
 约束：对账确定性字段只来自 `/work/reconciliation.json`，模型不得改写；非 insufficient_info 申诉点必须 ≥1 患者原文证据，excerpt 绑定其 evidence_id。`same_incision_discount` 以收费明细中的 `quantity/amount` 对账结论为准，模型不得把“已折价”改写成“应纠正单独计费”。`simulated_argument` 只能在真实证据不足时作为“模拟申诉理由，仅供医生训练/参考”，必须是假设式核实方向，不得放入 evidence。
 
@@ -80,8 +82,8 @@ execution_protocol: tool_runtime_v1
 4. `python3 /skill/scripts/reconcile.py`（文本源 → 空，无编码级对账）
 5. `python3 /skill/scripts/collect_evidence.py`（关键词在文本里取证）
 6. 模型形成 `/output/audit_result.json`（禁止写到 `/work/audit_result.json`；仅 appeal_items；无 findings/reconciliation；真实证据不足时可补充 `simulated_argument`）
-7. `python3 /skill/scripts/validate_result.py`
-8. `python3 /skill/scripts/assemble_comprehensive_report.py`（报告头标注"未做编码级核验"，同时写出 `/output/yibao_appeal_result.json` 供外部 API 使用）
+7. `python3 /skill/scripts/validate_result.py` 自检并根据错误迭代 `/output/audit_result.json`
+8. 校验通过后停止；运行时会自动执行最终校验并生成报告与 `/output/yibao_appeal_result.json`
 
 约束：文本源下无确定性自查与编码级对账；申诉证据来自病历文本关键词检索；原始 PDF 需上游先解析为文本。
 

@@ -5,13 +5,22 @@ import rule_db
 from appeal_utils import RULE_DB_PATH, WORK_DIR, load_json, open_ro, runtime_path_to_local, write_json
 
 SAME_INCISION_VT = "same_incision_discount"
+AGE_LIMIT_TOKENS = ("年龄", "儿童", "未成年人", "age")
 
 
-def _evidence_for(enc, mi_code):
+def _evidence_records_for(enc, mi_code):
     if not mi_code:
         return []
-    rows = patient_db.evidence_for_item(enc, mi_code, [], limit=3)
-    return [r["evidence_id"] for r in rows]
+    return patient_db.evidence_records_for_item(enc, mi_code, [], limit=3)
+
+
+def _evidence_ids(records: list[dict]) -> list[str]:
+    return [str(r.get("evidence_id") or "") for r in records if str(r.get("evidence_id") or "")]
+
+
+def _is_age_violation_type(value) -> bool:
+    text = str(value or "").lower()
+    return any(token.lower() in text for token in AGE_LIMIT_TOKENS)
 
 
 def _load_eval_status() -> dict:
@@ -57,8 +66,8 @@ def _same_incision_discount_check(enc, point: dict) -> dict:
         }
 
     lines = patient_db.fee_lines_for_item_names(enc, names, day)
-    ev = patient_db.evidence_for_item_names(enc, names, limit=5)
-    eids = [r["evidence_id"] for r in ev]
+    ev = patient_db.evidence_records_for_item_names(enc, names, limit=5)
+    eids = _evidence_ids(ev)
     fee_ids = [r["fee_item_id"] for r in lines]
     base_lines = [r for r in lines if not _is_surcharge_line(r)]
     quantities = [_qty(r.get("quantity")) for r in base_lines]
@@ -75,6 +84,7 @@ def _same_incision_discount_check(enc, point: dict) -> dict:
             "claimed_discount_required": True, "actual_discount_applied": None,
             "date_range": day, "involved_items": names,
             "matched_fee_item_ids": fee_ids, "source_evidence_ids": eids,
+            "source_evidence": ev,
             "detail": "未召回足够的手术收费明细，需人工核对是否已折价",
         }
 
@@ -90,6 +100,7 @@ def _same_incision_discount_check(enc, point: dict) -> dict:
             "date_range": day, "involved_items": names,
             "actual_discount_summary": actual_summary,
             "matched_fee_item_ids": fee_ids, "source_evidence_ids": eids,
+            "source_evidence": ev,
             "db_proof": f"fee_item 同切口手术收费明细：{summary}",
             "detail": f"通知称同切口同台手术应折价；收费明细显示{summary}，已体现折价收费",
         })
@@ -102,6 +113,7 @@ def _same_incision_discount_check(enc, point: dict) -> dict:
         "date_range": day, "involved_items": names,
         "actual_discount_summary": "未见数量小于1的同台手术折价收费行",
         "matched_fee_item_ids": fee_ids, "source_evidence_ids": eids,
+        "source_evidence": ev,
         "db_proof": f"fee_item 同切口手术收费明细：{summary}",
         "detail": f"通知称同切口同台手术应折价；收费明细显示{summary}，未见折价收费",
     })
@@ -137,7 +149,14 @@ def main() -> int:
         ms = p.get("match_status")
         matched = ms == "matched"
         mi = p.get("matched_mi_code") if matched else None
-        ev = _evidence_for(enc, mi)
+        ev = _evidence_records_for(enc, mi)
+        if _is_age_violation_type(p.get("alleged_violation_type")):
+            ev = ev + [
+                row
+                for row in patient_db.demographic_evidence_records(enc)
+                if row.get("evidence_id") not in set(_evidence_ids(ev))
+            ]
+        eids = _evidence_ids(ev)
 
         if p.get("alleged_violation_type") == SAME_INCISION_VT:
             checks.append(_same_incision_discount_check(enc, p))
@@ -150,6 +169,7 @@ def main() -> int:
                 "discrepancy": False, "status": "needs_review",
                 "detail": "多候选项目/多规则，需人工核对，不作硬反驳",
                 "matched_fee_item_ids": [], "source_evidence_ids": [],
+                "source_evidence": [],
             })
             continue
 
@@ -166,6 +186,7 @@ def main() -> int:
                 "point_id": pid, "check_id": f"{pid}-existence", "check_type": "existence",
                 "discrepancy": True, "claimed_mi_code": code, "actual_mi_code": None,
                 "matched_fee_item_ids": [], "source_evidence_ids": [], "absence_checked": True,
+                "source_evidence": [],
                 "match_criteria": match_criteria,
                 "db_proof": f"fee_item WHERE {match_criteria} AND refund_flag=0 → 0 行",
                 "detail": f"认定项目在病历中不存在（{name}）",
@@ -175,7 +196,8 @@ def main() -> int:
         checks.append(_finalize({
             "point_id": pid, "check_id": f"{pid}-existence", "check_type": "existence",
             "discrepancy": False, "claimed_mi_code": p.get("alleged_code"), "actual_mi_code": mi,
-            "matched_fee_item_ids": fee_ids, "source_evidence_ids": ev,
+            "matched_fee_item_ids": fee_ids, "source_evidence_ids": eids,
+            "source_evidence": ev,
             "detail": f"项目存在（{p.get('alleged_item') or ''}）",
         }))
 
@@ -184,7 +206,8 @@ def main() -> int:
             checks.append(_finalize({
                 "point_id": pid, "check_id": f"{pid}-code", "check_type": "code",
                 "discrepancy": p["alleged_code"] != mi, "claimed_mi_code": p["alleged_code"],
-                "actual_mi_code": mi, "matched_fee_item_ids": fee_ids, "source_evidence_ids": ev,
+                "actual_mi_code": mi, "matched_fee_item_ids": fee_ids, "source_evidence_ids": eids,
+                "source_evidence": ev,
                 "detail": f"通知编码 {p['alleged_code']} vs 病历 {mi}",
             }))
         # count
@@ -197,7 +220,8 @@ def main() -> int:
                 "discrepancy": int(p["alleged_count"]) != actual,
                 "claimed_count": int(p["alleged_count"]), "actual_count": actual,
                 "count_scope": scope, "date_range": day, "claimed_mi_code": mi, "actual_mi_code": mi,
-                "matched_fee_item_ids": patient_db.fee_item_ids(enc, mi, day), "source_evidence_ids": ev,
+                "matched_fee_item_ids": patient_db.fee_item_ids(enc, mi, day), "source_evidence_ids": eids,
+                "source_evidence": ev,
                 "detail": f"通知称{scope} {p['alleged_count']}次，病历 {actual}次",
             }))
         # rule_applicability —— 以 evaluations.json 实际判定为准（非仅看规则存在）
@@ -220,7 +244,8 @@ def main() -> int:
                 "point_id": pid, "check_id": f"{pid}-rule", "check_type": "rule_applicability",
                 "discrepancy": discrepancy, "rule_id": rid, "rule_applicability_status": ra_status,
                 "evaluation_status": ev_st, "db_proof": db_proof, "claimed_mi_code": mi, "actual_mi_code": mi,
-                "matched_fee_item_ids": fee_ids, "source_evidence_ids": ev,
+                "matched_fee_item_ids": fee_ids, "source_evidence_ids": eids,
+                "source_evidence": ev,
                 "detail": f"通知援引 {vt}：规则{'有' if rules else '无'}、判定={ev_st or 'n/a'} → {ra_status}",
             }))
 
