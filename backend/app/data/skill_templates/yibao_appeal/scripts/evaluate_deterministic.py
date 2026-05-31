@@ -11,6 +11,7 @@ PRICE_TYPES = {"医疗服务项目限定单价收费"}
 GENDER_TYPES = {"医疗服务项目限性别使用"}
 # 限儿童/限年龄 阈值不统一（"7周岁以下"等），Phase 1 仅降级 needs_review，不实判（design §10.4）
 AGE_TYPES = {"医疗服务项目限儿童使用", "医疗服务项目限儿童专用", "医疗服务项目限年龄"}
+DRUG_AGE_TYPES = {"药品儿童禁用", "药品年龄禁忌"}
 REPEAT_FREQ_TYPES = {"一天内重复收费", "医疗服务项目限定频次-单日"}
 
 
@@ -49,6 +50,25 @@ def _eval_repeat(enc, mi_code, surcharge_types):
     return "compliant", max(counts.values() or [0]), 1, "无单日重复"
 
 
+def _eval_drug_age(rule, age):
+    content = str(rule.get("rule_content") or "")
+    if age is None:
+        return "needs_review", None, None, "缺少患者年龄，无法核对药品年龄禁忌"
+    age_value = int(age)
+    child_forbidden = (
+        "儿童禁用" in content
+        or "儿童禁忌" in content
+        or "未成年人禁用" in content
+        or "18岁以下禁用" in content
+        or "18周岁以下禁用" in content
+        or "未满18" in content
+    )
+    if child_forbidden:
+        status = "confirmed" if age_value < 18 else "compliant"
+        return status, age_value, "18岁以下/儿童禁用", f"患者年龄{age_value}岁；规则载明儿童/18岁以下禁用"
+    return "needs_review", age_value, None, "药品年龄禁忌规则未解析出明确年龄阈值"
+
+
 def main() -> int:
     ctx = load_json(WORK_DIR / "audit_context.json", {})
     matches = load_json(WORK_DIR / "rule_matches.json", {})
@@ -76,6 +96,9 @@ def main() -> int:
             elif vt in AGE_TYPES:
                 status, obs, thr, detail = "needs_review", age, None, "年龄阈值（如7周岁以下）需按规则解析，Phase 1 暂不实判"
                 rule_id = rep["id"]; layer = "deferred"
+            elif vt in DRUG_AGE_TYPES:
+                status, obs, thr, detail = _eval_drug_age(rep, age)
+                rule_id = rep["id"]; layer = "deterministic" if status in {"confirmed", "compliant"} else "deferred"
             elif vt in REPEAT_FREQ_TYPES:
                 status, obs, thr, detail = _eval_repeat(enc, mi_code, it.get("surcharge_types", [])); rule_id = rep["id"]; layer = "deterministic"
             else:

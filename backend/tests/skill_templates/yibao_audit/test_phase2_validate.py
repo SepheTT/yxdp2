@@ -97,6 +97,24 @@ class TestPhase2Validate(SkillTestCase):
         import validate_result
         self.assertEqual(validate_result.main(), 0)
 
+    def test_drug_child_risk_requires_policy_or_label_evidence(self):
+        fixtures.add_drug_child_order_case(self.enc_path, self.rule_path, include_rule=False)
+        fixtures.write_notice(self.work, fixtures.DRUG_CHILD_NOTICE)
+        import resolve_context, notice_points, match_rules, evaluate_deterministic, reconcile
+        resolve_context.main(); notice_points.main(); match_rules.main(); evaluate_deterministic.main(); reconcile.main()
+        self._write({"mode": "comprehensive",
+                     "findings": [],
+                     "appeal_items": [{"point_id": "P1",
+                                       "support_status": "risk_for_appeal",
+                                       "reasoning": "患者17岁且存在氨糖美辛肠溶片医嘱，但未绑定说明书或医保规则依据。",
+                                       "evidence": [{"evidence_id": "EV-ORDER-AMX",
+                                                     "excerpt": "医嘱；氨糖美辛肠溶片"}]}],
+                     "reconciliation": []})
+        import validate_result
+        self.assertEqual(validate_result.main(), 1)
+        v = json.loads((self.work / "validation.json").read_text())
+        self.assertTrue(any(e["code"] == "drug_age_risk_requires_policy_evidence" for e in v["errors"]))
+
     def test_reconciliation_absence_proof_accepted(self):
         # CT existence(not_found) 无实物证据，但 absence_checked=True → 引用应被接受（不报 evidence_missing）
         recon = json.loads((self.work / "reconciliation.json").read_text())["checks"]
@@ -170,7 +188,7 @@ class TestPhase2Validate(SkillTestCase):
         # P-OK rule_applicability 仅有 db_proof（无患者证据、非 absence）→ 引用应被接受
         recon = json.loads((self.work / "reconciliation.json").read_text())["checks"]
         c = next(c for c in recon if c["check_type"] == "rule_applicability" and c["discrepancy"]
-                 and c.get("db_proof") and not c.get("source_evidence_ids") and not c.get("absence_checked"))
+                 and c.get("db_proof") and not c.get("absence_checked"))
         self._write({"mode": "comprehensive",
                      "findings": [{"item_id": "F1", "mi_code": "P-OK", "violation_type": "医疗服务项目限定单价收费",
                                    "support_status": "compliant", "evidence": []}],

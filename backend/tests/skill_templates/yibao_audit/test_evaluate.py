@@ -2,6 +2,7 @@ import sys, json
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _base import SkillTestCase
+import fixtures
 
 class TestEvaluate(SkillTestCase):
     def setUp(self):
@@ -51,6 +52,16 @@ class TestEvaluate(SkillTestCase):
     def test_age_degraded_to_needs_review(self):
         # 年龄类 Phase 1 降级：A-CHILD(限儿童,患者40岁) 不得 confirmed/compliant，应 needs_review
         self.assertEqual(self._evals()[("A-CHILD", "医疗服务项目限儿童使用")]["status"], "needs_review")
+
+    def test_drug_child_forbidden_rule_confirmed_from_order_item(self):
+        fixtures.add_drug_child_order_case(self.enc_path, self.rule_path, include_rule=True)
+        import resolve_context, match_rules
+        resolve_context.main()
+        match_rules.main()
+        e = self._evals()[("DRUG-AMX", "药品儿童禁用")]
+        self.assertEqual(e["status"], "confirmed")
+        self.assertEqual(e["observed"], 17)
+        self.assertIn("儿童", e["threshold"])
 
     def test_addon_repeat_degraded_to_needs_review(self):
         # S-ADDON 含加收变体(surcharge_type=2) → 重复类降级 needs_review，不得 confirmed

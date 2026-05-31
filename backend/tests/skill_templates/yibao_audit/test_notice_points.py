@@ -101,8 +101,22 @@ class TestNoticePoints(SkillTestCase):
         pts = self._points()
         self.assertEqual(len(pts), 1)
         p = next(iter(pts.values()))
-        self.assertEqual(p["alleged_violation_type"], "医疗服务项目限儿童使用")
+        self.assertEqual(p["alleged_violation_type"], "药品儿童禁用")
         self.assertEqual(p["alleged_item"], "贝米肝素钠注射液")
+
+    def test_drug_child_forbidden_notice_matches_order_item(self):
+        fixtures.add_drug_child_order_case(self.enc_path, self.rule_path, include_rule=True)
+        fixtures.write_notice(self.work, fixtures.DRUG_CHILD_NOTICE)
+        import resolve_context; resolve_context.main()
+        pts = self._points()
+        self.assertEqual(len(pts), 1)
+        p = next(iter(pts.values()))
+        self.assertEqual(p["alleged_violation_type"], "药品儿童禁用")
+        self.assertEqual(p["alleged_item"], "氨糖美辛肠溶片")
+        self.assertEqual(p["match_status"], "matched_order")
+        self.assertEqual(p["matched_mi_code"], "DRUG-AMX")
+        self.assertEqual(p["rule_match_status"], "unique")
+        self.assertEqual(p["candidate_rule_ids"], ["DR-AGE-AMX"])
 
     def test_freeform_age_notice_extracts_age_limited_item(self):
         import notice_points

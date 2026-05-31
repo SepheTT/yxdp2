@@ -18,6 +18,7 @@ execution_protocol: tool_runtime_v1
 - `excerpt` 必须来自病历、违规通知或政策文件原文，不得改写成总结句。
 - 当真实证据不足只能输出 `insufficient_info` 时，可以额外写 `simulated_argument`，用于医生训练/启发；该字段必须明确为模拟，只能使用“若能补充材料则可主张/可按方向核实”的假设式表述，不得写成已核实事实，不得作为真实证据或正式申诉依据。
 - 对 `same_incision_discount`（同切口/同台手术折价）争议点，收费事实以 `/work/reconciliation.json` 的 `same_incision_discount` check 为权威；若 `discount_status=already_discounted`，必须表述为“已按折价收费，初审认定与收费事实不符”，不得改写成“手术内涵拆分收费/不应单独计收”。
+- 对“儿童禁用药品/药品年龄禁忌”等药品禁忌争议点，不能仅凭患者年龄和医嘱存在就认定医保初审成立；必须绑定药品说明书、医保药品目录或本地规则库中的禁用依据。若未命中该依据，申诉点输出 `insufficient_info`，并说明需补充药品说明书/医保规则材料。
 - 校验脚本未通过时，不得生成最终报告。
 - `audit_result.json` 必须写入 `/output/audit_result.json`；不要写到 `/work/audit_result.json`。
 - 可以通过 `execute_command` 运行 `python3 /skill/scripts/validate_result.py` 自检，并根据错误迭代 `/output/audit_result.json` 直到校验通过。

@@ -329,6 +329,8 @@ def _derive_required_materials(
         materials.append("患者年龄/出生日期证明材料")
     if any(token in text for token in ("0~", "0-", "限", "医保", "支付范围")):
         materials.append("医保限制支付条件或目录政策依据")
+    if any(token in text for token in ("药品", "禁用", "禁忌", "说明书", "临床用药规范")):
+        materials.append("药品说明书、医保药品目录或限制用药规则依据")
     if support_status in {"risk_for_appeal", "insufficient_info", "partial_support"}:
         materials.append("对应项目收费明细、医嘱执行记录和原始病历段落")
     return list(dict.fromkeys(materials))
@@ -345,13 +347,12 @@ def _derive_risk_note(support_status: str | None, reasoning: str | None) -> str 
 def _check_supports_appeal(check: dict[str, Any] | None) -> bool:
     if not check or check.get("status") == "invalid":
         return False
-    return bool(check.get("discrepancy")) and _text(check.get("check_type")) in {
-        "existence",
-        "code",
-        "count",
-        "rule_applicability",
-        "same_incision_discount",
-    }
+    if not check.get("discrepancy"):
+        return False
+    check_type = _text(check.get("check_type"))
+    if check_type == "rule_applicability":
+        return bool(check.get("rule_id")) and _text(check.get("evaluation_status")) == "compliant"
+    return check_type in {"existence", "code", "count", "same_incision_discount"}
 
 
 def _appeal_items(

@@ -232,6 +232,50 @@ class TestExternalResultArtifact(SkillTestCase):
         self.assertIn("0 行", item["evidence"][0]["excerpt"])
         self.assertIn("现有证据支持申诉", item["suggested_argument"])
 
+    def test_missing_drug_policy_rule_does_not_promote_to_support(self):
+        (self.work / "validation.json").write_text(json.dumps({"valid": True, "errors": []}))
+        (self.work / "audit_context.json").write_text(json.dumps({
+            "mode": "comprehensive",
+            "source_kind": "structured",
+        }, ensure_ascii=False))
+        (self.work / "notice_points.json").write_text(json.dumps({"points": [{
+            "point_id": "P1",
+            "alleged_item": "氨糖美辛肠溶片",
+            "alleged_violation_type": "药品儿童禁用",
+            "raw_text": "儿童禁用的药品氨糖美辛肠溶片。",
+        }]}, ensure_ascii=False))
+        (self.work / "reconciliation.json").write_text(json.dumps({"checks": [{
+            "point_id": "P1",
+            "check_id": "P1-rule",
+            "check_type": "rule_applicability",
+            "discrepancy": False,
+            "status": "valid",
+            "rule_applicability_status": "needs_review",
+            "rule_id": None,
+            "db_proof": "applicable_rules(DRUG-AMX,药品儿童禁用) → 0 条规则",
+            "detail": "本地规则库未命中该药品禁用依据，需补充说明书或医保规则",
+        }]}, ensure_ascii=False))
+        (self.output / "audit_result.json").write_text(json.dumps({
+            "mode": "comprehensive",
+            "findings": [],
+            "appeal_items": [{
+                "point_id": "P1",
+                "alleged_item": "氨糖美辛肠溶片",
+                "support_status": "insufficient_info",
+                "reasoning": "缺少药品禁用依据。",
+                "evidence": [],
+            }],
+            "reconciliation": [],
+        }, ensure_ascii=False))
+
+        import assemble_external_result
+
+        artifact = assemble_external_result.build_external_result("report")
+        item = artifact["appeal_items"][0]
+        self.assertEqual(item["support_status"], "insufficient_info")
+        self.assertIsNone(item["suggested_argument"])
+        self.assertIn("药品说明书、医保药品目录或限制用药规则依据", item["required_materials"])
+
     def test_appeal_conclusion_success_maps_to_strong_support(self):
         (self.work / "validation.json").write_text(json.dumps({"valid": True, "errors": []}))
         (self.work / "audit_context.json").write_text(json.dumps({

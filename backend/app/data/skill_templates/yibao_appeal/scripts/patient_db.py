@@ -3,6 +3,31 @@ from __future__ import annotations
 import sqlite3
 
 
+def _table_exists(conn: sqlite3.Connection, table_name: str) -> bool:
+    row = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=? LIMIT 1",
+        (table_name,),
+    ).fetchone()
+    return row is not None
+
+
+def _columns(conn: sqlite3.Connection, table_name: str) -> set[str]:
+    if not _table_exists(conn, table_name):
+        return set()
+    return {str(r["name"]) for r in conn.execute(f"PRAGMA table_info({table_name})").fetchall()}
+
+
+def _q(identifier: str) -> str:
+    return '"' + identifier.replace('"', '""') + '"'
+
+
+def _first_col(cols: set[str], names: tuple[str, ...]) -> str | None:
+    for name in names:
+        if name in cols:
+            return name
+    return None
+
+
 def get_encounter(conn: sqlite3.Connection) -> dict:
     row = conn.execute("SELECT * FROM encounter LIMIT 1").fetchone()
     return dict(row) if row else {}
@@ -35,6 +60,36 @@ def iter_billed_items(conn: sqlite3.Connection) -> list[dict]:
         """
     ).fetchall()
     return [dict(r) for r in rows]
+
+
+def iter_order_items(conn: sqlite3.Connection) -> list[dict]:
+    """按 mi_code 去重的医嘱药品/项目，用于未落费用但已开具的药品争议点。"""
+    cols = _columns(conn, "order_item")
+    if not cols:
+        return []
+    code_col = _first_col(cols, ("mi_code", "item_code", "drug_code", "medical_item_code", "code"))
+    name_col = _first_col(cols, ("item_name", "mi_name", "drug_name", "order_name", "name"))
+    if not code_col or not name_col:
+        return []
+    status_col = _first_col(cols, ("status", "order_status", "order_state"))
+    cancel_filter = ""
+    if status_col:
+        cancel_filter = (
+            f" AND COALESCE({_q(status_col)}, '') NOT LIKE '%取消%'"
+            f" AND COALESCE({_q(status_col)}, '') NOT LIKE '%作废%'"
+            f" AND COALESCE({_q(status_col)}, '') NOT LIKE '%停%'"
+        )
+    rows = conn.execute(
+        f"""
+        SELECT {_q(code_col)} AS mi_code, MIN({_q(name_col)}) AS item_name, COUNT(*) AS line_count
+        FROM order_item
+        WHERE {_q(code_col)} IS NOT NULL AND {_q(code_col)} != ''
+          AND {_q(name_col)} IS NOT NULL AND {_q(name_col)} != ''
+          {cancel_filter}
+        GROUP BY {_q(code_col)}
+        """
+    ).fetchall()
+    return [dict(r) | {"source_table": "order_item"} for r in rows]
 
 
 def daily_count(conn: sqlite3.Connection, mi_code: str) -> dict[str, int]:
@@ -127,6 +182,52 @@ def fee_lines_for_item_names(conn: sqlite3.Connection, item_names: list[str], da
                 continue
             seen.add(fid)
             out.append(dict(r))
+    return out
+
+
+def order_lines_for_item_name(conn: sqlite3.Connection, item_name: str, limit: int = 20) -> list[dict]:
+    """按药品/项目名召回医嘱行。不同 ENC 导出字段名会有差异，这里做保守字段探测。"""
+    name = str(item_name or "").strip()
+    cols = _columns(conn, "order_item")
+    if not name or not cols:
+        return []
+    id_col = _first_col(cols, ("order_item_id", "order_id", "id"))
+    code_col = _first_col(cols, ("mi_code", "item_code", "drug_code", "medical_item_code", "code"))
+    name_cols = [
+        col
+        for col in ("item_name", "mi_name", "drug_name", "order_name", "name")
+        if col in cols
+    ]
+    time_col = _first_col(cols, ("order_time", "ordered_at", "start_time", "created_at"))
+    status_col = _first_col(cols, ("status", "order_status", "order_state"))
+    if not name_cols:
+        return []
+
+    select_parts = []
+    select_parts.append(f"{_q(id_col)} AS order_item_id" if id_col else "rowid AS order_item_id")
+    select_parts.append(f"{_q(code_col)} AS mi_code" if code_col else "NULL AS mi_code")
+    select_parts.append(f"{_q(name_cols[0])} AS item_name")
+    select_parts.append(f"{_q(time_col)} AS order_time" if time_col else "NULL AS order_time")
+    select_parts.append(f"{_q(status_col)} AS status" if status_col else "NULL AS status")
+    where = " OR ".join(f"{_q(col)} LIKE ?" for col in name_cols)
+    params = [f"%{name}%" for _ in name_cols]
+    rows = conn.execute(
+        f"""
+        SELECT {", ".join(select_parts)}
+        FROM order_item
+        WHERE ({where})
+        ORDER BY order_item_id
+        LIMIT ?
+        """,
+        (*params, int(limit)),
+    ).fetchall()
+    out: list[dict] = []
+    for row in rows:
+        item = dict(row)
+        status = str(item.get("status") or "")
+        if any(token in status for token in ("取消", "作废", "停")):
+            continue
+        out.append(item)
     return out
 
 

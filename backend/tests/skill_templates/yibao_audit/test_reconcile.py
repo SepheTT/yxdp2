@@ -64,6 +64,34 @@ class TestReconcile(SkillTestCase):
         self.assertTrue(any(ev.get("evidence_type") == "structured_patient_demographics" for ev in source_evidence))
         self.assertIn("STRUCT-PATIENT-DEMOGRAPHICS", c.get("source_evidence_ids"))
 
+    def test_drug_child_forbidden_without_rule_needs_materials_not_discrepancy(self):
+        fixtures.add_drug_child_order_case(self.enc_path, self.rule_path, include_rule=False)
+        fixtures.write_notice(self.work, fixtures.DRUG_CHILD_NOTICE)
+        import resolve_context, notice_points, match_rules, evaluate_deterministic
+        resolve_context.main(); notice_points.main(); match_rules.main(); evaluate_deterministic.main()
+        checks = [c for c in self._checks() if c["point_id"] == "P1"]
+        existence = next(c for c in checks if c["check_type"] == "existence")
+        rule = next(c for c in checks if c["check_type"] == "rule_applicability")
+        self.assertFalse(existence["discrepancy"])
+        self.assertEqual(existence.get("matched_fee_item_ids"), [])
+        self.assertIn("医嘱", existence.get("detail"))
+        self.assertFalse(rule["discrepancy"])
+        self.assertEqual(rule["rule_applicability_status"], "needs_review")
+        self.assertIsNone(rule.get("rule_id"))
+        self.assertIn("0 条规则", rule.get("db_proof"))
+
+    def test_drug_child_forbidden_with_rule_materializes_rule_evidence(self):
+        fixtures.add_drug_child_order_case(self.enc_path, self.rule_path, include_rule=True)
+        fixtures.write_notice(self.work, fixtures.DRUG_CHILD_NOTICE)
+        import resolve_context, notice_points, match_rules, evaluate_deterministic
+        resolve_context.main(); notice_points.main(); match_rules.main(); evaluate_deterministic.main()
+        rule = next(c for c in self._checks() if c["point_id"] == "P1" and c["check_type"] == "rule_applicability")
+        self.assertFalse(rule["discrepancy"])
+        self.assertEqual(rule["rule_applicability_status"], "applicable")
+        self.assertEqual(rule["evaluation_status"], "confirmed")
+        self.assertEqual(rule["rule_id"], "DR-AGE-AMX")
+        self.assertTrue(any(ev.get("evidence_type") == "drug_rule" for ev in rule.get("source_evidence") or []))
+
     def test_ambiguous_not_treated_as_absence(self):
         # 多候选项目/多规则不得被当成"病历中不存在"（绝不产生 discrepancy=true / absence 反驳）
         # setUp 已建好 audit_context.json（reconcile 需读 enc_db_path）；此处仅覆盖 notice_points.json

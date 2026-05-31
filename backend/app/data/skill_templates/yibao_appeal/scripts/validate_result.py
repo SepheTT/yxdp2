@@ -10,7 +10,8 @@ ALLOWED = {"strong_support", "partial_support", "insufficient_info", "risk_for_a
            "needs_clinical_review", "confirmed_violation", "compliant"}
 NO_EVIDENCE_OK = {"insufficient_info", "compliant"}
 # 仅这些类型可独立复算，confirmed_violation 必须属于其中（design §10.2）；年龄类已降级，不在内
-RECOMPUTABLE = ev.PRICE_TYPES | ev.REPEAT_FREQ_TYPES | ev.GENDER_TYPES
+RECOMPUTABLE = ev.PRICE_TYPES | ev.REPEAT_FREQ_TYPES | ev.GENDER_TYPES | ev.DRUG_AGE_TYPES
+DRUG_POLICY_EVIDENCE_TYPES = {"drug_rule", "policy_rule", "drug_label", "drug_instruction", "医保规则", "说明书"}
 
 
 def _load_audit_result_payload():
@@ -164,12 +165,69 @@ def _appeal_support_status(raw: dict) -> str:
     )
 
 
+def _is_drug_age_notice(point: dict | None, item: dict | None = None) -> bool:
+    point = point or {}
+    item = item or {}
+    text = " ".join(
+        str(value or "")
+        for value in (
+            point.get("alleged_violation_type"),
+            point.get("raw_text"),
+            point.get("notice_text"),
+            item.get("alleged_item"),
+            item.get("reasoning"),
+            item.get("appeal_reason"),
+        )
+    )
+    return (
+        any(token in text for token in ("药品儿童禁用", "药品年龄禁忌", "儿童禁用的药品", "未成年人禁用"))
+        or ("儿童" in text and "禁用" in text and "药" in text)
+    )
+
+
+def _has_policy_or_label_basis(item: dict, evidence: list[dict], point_checks: list[dict]) -> bool:
+    policy_basis = item.get("policy_basis") if isinstance(item.get("policy_basis"), dict) else {}
+    if str(policy_basis.get("rule_id") or "").strip() or str(policy_basis.get("basis") or "").strip():
+        return True
+    for check in point_checks:
+        if (
+            str(check.get("check_type") or "") == "rule_applicability"
+            and str(check.get("rule_id") or "").strip()
+            and str(check.get("evaluation_status") or "") in {"confirmed", "compliant", "needs_review", "needs_clinical_review"}
+        ):
+            return True
+        for source_ev in check.get("source_evidence") or []:
+            if isinstance(source_ev, dict) and _evidence_is_policy_or_label(source_ev):
+                return True
+    return any(_evidence_is_policy_or_label(ev_item) for ev_item in evidence if isinstance(ev_item, dict))
+
+
+def _evidence_is_policy_or_label(ev_item: dict) -> bool:
+    marker = " ".join(
+        str(ev_item.get(key) or "")
+        for key in ("evidence_type", "source", "source_table", "location")
+    )
+    if any(token in marker for token in DRUG_POLICY_EVIDENCE_TYPES):
+        return True
+    excerpt = compact_space(str(ev_item.get("excerpt") or ""))
+    return bool(excerpt) and any(token in excerpt for token in ("说明书", "禁用", "禁忌", "医保药品目录", "限制用药规则"))
+
+
 def _rule_row(conn_rule, rule_id):
     row = conn_rule.execute(
         "SELECT id, medical_item_code, violation_type, rule_content, basis "
         "FROM medical_item_rule WHERE id = ? AND status = 1", (str(rule_id),)
     ).fetchone()
-    return dict(row) if row else None
+    if row:
+        return dict(row)
+    try:
+        drug_row = conn_rule.execute(
+            "SELECT id, drug_code AS medical_item_code, violation_type, rule_content, basis "
+            "FROM drug_rule WHERE id = ? AND CAST(status AS TEXT) = '1'", (str(rule_id),)
+        ).fetchone()
+    except Exception:
+        drug_row = None
+    return dict(drug_row) if drug_row else None
 
 
 def _recompute(enc, conn_rule, region, f, rule_row, gender):
@@ -198,6 +256,14 @@ def _recompute(enc, conn_rule, region, f, rule_row, gender):
         return ok, "repeat"
     if vt in ev.GENDER_TYPES:
         return ev._eval_gender(rule_row, gender)[0] == "confirmed", "gender"
+    if vt in ev.DRUG_AGE_TYPES:
+        age = None
+        try:
+            row = enc.execute("SELECT age FROM patient LIMIT 1").fetchone()
+            age = row["age"] if row else None
+        except Exception:
+            age = None
+        return ev._eval_drug_age(rule_row, age)[0] == "confirmed", "drug_age"
     return False, "not_recomputable"
 
 
@@ -209,6 +275,7 @@ def _validate_appeal_items(
     notice_pids=None,
     ctx=None,
     recon_by_point=None,
+    notice_by_point=None,
 ):
     """校验 appeal_items（申诉点）：support_status 合法性、evidence 绑定、low_confidence gate。
     ev_text 可以是 evidence_chunk 文本表（结构化），也可以是 text_index 文本表（文本源）。
@@ -218,6 +285,7 @@ def _validate_appeal_items(
         low_conf_pids = set()
     ctx = ctx or {}
     recon_by_point = recon_by_point or {}
+    notice_by_point = notice_by_point or {}
     APPEAL_NO_EVIDENCE_OK = {"insufficient_info"}
     covered: set = set()
     for idx, a in enumerate(payload.get("appeal_items") or []):
@@ -250,6 +318,9 @@ def _validate_appeal_items(
             "appeal_reason",
         ):
             errors.append({"code": "appeal_suggested_argument_required", "point_id": aid})
+        if support == "risk_for_appeal" and _is_drug_age_notice(notice_by_point.get(pid), a):
+            if not _has_policy_or_label_basis(a, evidence, point_checks):
+                errors.append({"code": "drug_age_risk_requires_policy_evidence", "point_id": aid})
         if pid in low_conf_pids and support in {"strong_support", "partial_support"}:
             errors.append({"code": "appeal_on_low_confidence_point", "point_id": aid, "support_status": support})
         # 申诉点必须是通知里真实存在的争议点（避免凭空捏造 point_id）
@@ -325,7 +396,17 @@ def main() -> int:
             errors.append({"code": "notice_unparsed"})
         low_conf_pids = {p.get("point_id") for p in points if p.get("parse_status") == "low_confidence"}
         notice_pids = {p.get("point_id") for p in points} if points else None
-        _validate_appeal_items(payload, ev_text, errors, low_conf_pids, notice_pids, ctx=ctx, recon_by_point={})
+        notice_by_point = {p.get("point_id"): p for p in points if p.get("point_id")}
+        _validate_appeal_items(
+            payload,
+            ev_text,
+            errors,
+            low_conf_pids,
+            notice_pids,
+            ctx=ctx,
+            recon_by_point={},
+            notice_by_point=notice_by_point,
+        )
         result = {"valid": not errors, "errors": errors, "mode": ctx_mode}
         write_json(WORK_DIR / "validation.json", result)
         print(f"wrote {WORK_DIR / 'validation.json'} valid={result['valid']}")
@@ -404,12 +485,22 @@ def main() -> int:
     # comprehensive 模式下，通知解析必须产出可用争议点；否则 block（不静默出报告）。
     points = load_json(WORK_DIR / "notice_points.json", {}).get("points", [])
     low_conf_pids = {p.get("point_id") for p in points if p.get("parse_status") == "low_confidence"}
+    notice_by_point = {p.get("point_id"): p for p in points if p.get("point_id")}
     if ctx_mode == "comprehensive" and not points:
         errors.append({"code": "notice_unparsed"})  # 0 个争议点 → block，必须人工
 
     # ---- Phase 2: 申诉 + 对账校验 ----
     notice_pids = {p.get("point_id") for p in points} if points else None
-    _validate_appeal_items(payload, ev_text, errors, low_conf_pids, notice_pids, ctx=ctx, recon_by_point=recon_by_point)
+    _validate_appeal_items(
+        payload,
+        ev_text,
+        errors,
+        low_conf_pids,
+        notice_pids,
+        ctx=ctx,
+        recon_by_point=recon_by_point,
+        notice_by_point=notice_by_point,
+    )
 
     for idx, r in enumerate(payload.get("reconciliation") or []):
         key = (r.get("point_id"), r.get("check_id"))
