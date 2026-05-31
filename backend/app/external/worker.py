@@ -11,6 +11,7 @@ from typing import Any
 
 from app.core.database import dumps_json, fetch_all, fetch_one, get_conn, utc_now_iso
 from app.external.adapters import AdapterRunRef, AdapterSyncResult, get_adapter
+from app.external.projection import wrap_external_result_if_requested
 
 logger = logging.getLogger(__name__)
 
@@ -183,7 +184,12 @@ def submit_claimed_run(conn: Any, run_row: dict[str, Any]) -> bool:
         return False
 
 
-def _project_sync_result(conn: Any, external_run_id: str, sync_result: AdapterSyncResult) -> None:
+def _project_sync_result(
+    conn: Any,
+    external_run_id: str,
+    sync_result: AdapterSyncResult,
+    output_schema_json: Any = None,
+) -> None:
     now = utc_now_iso()
     status = sync_result.status
     if status == "running":
@@ -198,6 +204,18 @@ def _project_sync_result(conn: Any, external_run_id: str, sync_result: AdapterSy
             (now, external_run_id),
         )
         return
+    result_json = sync_result.result_json
+    error_json = sync_result.error_json
+    if result_json is not None:
+        try:
+            result_json = wrap_external_result_if_requested(result_json, output_schema_json)
+        except ValueError as exc:
+            status = "failed"
+            result_json = None
+            error_json = {
+                "code": "RESULT_ENVELOPE_INVALID_RESULT",
+                "message": str(exc) or "external result envelope projection failed",
+            }
     fetch_one(
         conn,
         """
@@ -212,8 +230,8 @@ def _project_sync_result(conn: Any, external_run_id: str, sync_result: AdapterSy
         """,
         (
             status,
-            dumps_json(sync_result.result_json) if sync_result.result_json is not None else None,
-            dumps_json(sync_result.error_json) if sync_result.error_json is not None else None,
+            dumps_json(result_json) if result_json is not None else None,
+            dumps_json(error_json) if error_json is not None else None,
             sync_result.completed_at or now,
             now,
             external_run_id,
@@ -228,7 +246,7 @@ def sync_one_external_run(conn: Any, run_row: dict[str, Any]) -> bool:
         _mark_external_failed(conn, external_run_id, "UNKNOWN_ADAPTER_KIND", "unknown adapter kind")
         return False
     try:
-        _project_sync_result(conn, external_run_id, adapter.sync_status(conn, run_row))
+        _project_sync_result(conn, external_run_id, adapter.sync_status(conn, run_row), run_row.get("output_schema_json"))
         return True
     except Exception:
         logger.exception("External facade status sync failed", extra={"external_run_id": external_run_id})

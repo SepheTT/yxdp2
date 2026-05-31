@@ -18,7 +18,7 @@ from typing import Any
 from app.core.config import get_settings
 from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
 from app.core.storage import StorageKeyError, build_storage_key
-from app.external.projection import normalize_external_output_schema
+from app.external.projection import normalize_external_output_schema, wrap_external_result_if_requested
 from app.external.record_findings_projection import (
     CLINICAL_PRESCRIPTION_REVIEW_ADAPTER_KIND,
     public_error_for_prescription_review,
@@ -683,7 +683,7 @@ def _load_run(conn: Any, ctx: ExternalAuthContext, external_run_id: str) -> dict
         """
         SELECT r.external_run_id, r.tenant_id, r.external_skill_id, r.status,
                r.request_json, r.result_json, r.error_json, r.created_at, r.started_at, r.completed_at,
-               r.cancel_requested_at, r.mode, e.adapter_kind
+               r.cancel_requested_at, r.mode, e.adapter_kind, e.output_schema_json
         FROM external_skill_runs r
         JOIN external_skill_exposures e ON e.exposure_id = r.exposure_id
         WHERE r.external_run_id = %s AND r.tenant_id = %s
@@ -704,6 +704,15 @@ def project_external_run(row: dict[str, Any]) -> dict[str, Any]:
             result = status_result_for_run_row(row)
         if error is not None:
             error = public_error_for_prescription_review(row) or error
+    try:
+        result = wrap_external_result_if_requested(result, row.get("output_schema_json"))
+    except ValueError as exc:
+        logger.exception("External facade result envelope projection failed", extra={"external_run_id": row.get("external_run_id")})
+        result = None
+        error = error or {
+            "code": "RESULT_ENVELOPE_INVALID_RESULT",
+            "message": str(exc) or "external result envelope projection failed",
+        }
     return {
         "external_run_id": row.get("external_run_id"),
         "external_skill_id": row.get("external_skill_id"),

@@ -6,7 +6,11 @@ from typing import Any
 
 from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
 from app.external.record_findings_projection import validate_prescription_review_input
-from app.external.projection import external_output_schema_for_result_shape, normalize_external_output_schema
+from app.external.projection import (
+    EXTERNAL_RESULT_ENVELOPE_VERSION,
+    external_output_schema_for_result_shape,
+    normalize_external_output_schema,
+)
 from app.services.external_skill_exposure_readiness_service import resolve_external_exposure_readiness
 from app.services.external_skill_facade_admin_service import (
     facade_user_id_for_tenant,
@@ -104,6 +108,7 @@ def create_admin_exposure(
     skill_version_id = _required_string(payload.get("skill_version_id"), "skill_version_id")
     external_skill_id = _validate_external_skill_id(payload.get("external_skill_id"))
     display_name = _required_string(payload.get("display_name"), "display_name")
+    result_envelope_version = _optional_result_envelope_version(payload.get("result_envelope_version"))
     raw_runtime_options = validate_runtime_options_no_internal_keys(payload.get("runtime_options") or {})
 
     readiness = resolve_external_exposure_readiness(
@@ -143,6 +148,7 @@ def create_admin_exposure(
         adapter_kind=adapter_kind,
         result_artifact_path=contract.get("result_artifact_path"),
         result_schema_version=contract.get("result_schema_version"),
+        result_envelope_version=result_envelope_version,
     )
     if existing_exposure:
         exposure_id = str(existing_exposure["exposure_id"])
@@ -948,6 +954,21 @@ def _validate_external_skill_id(raw: Any) -> str:
         return validate_external_skill_id(str(raw or ""))
     except ValueError as exc:
         raise ExternalExposureAdminError(400, "INVALID_EXTERNAL_SKILL_ID", "external_skill_id is invalid") from exc
+
+
+def _optional_result_envelope_version(raw: Any) -> str | None:
+    if raw is None:
+        return None
+    value = str(raw or "").strip()
+    if not value:
+        return None
+    if value != EXTERNAL_RESULT_ENVELOPE_VERSION:
+        raise ExternalExposureAdminError(
+            400,
+            "INVALID_RESULT_ENVELOPE_VERSION",
+            "result_envelope_version is invalid",
+        )
+    return value
 
 
 def _required_string(raw: Any, field_name: str) -> str:

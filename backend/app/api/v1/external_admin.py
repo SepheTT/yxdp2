@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
@@ -69,6 +69,7 @@ class AdminExposureCreateRequest(BaseModel):
     skill_version_id: str
     external_skill_id: str
     display_name: str
+    result_envelope_version: Optional[Literal["external_result_envelope/v1"]] = None
     file_policy: Optional[dict[str, Any]] = None
     runtime_options: dict[str, Any] = Field(default_factory=dict)
 
@@ -381,7 +382,7 @@ def update_external_tenant_endpoint(
 @router.post("/tenants/{tenant_id}/ensure-facade-user")
 def ensure_external_tenant_facade_user_endpoint(
     tenant_id: str,
-    body: AdminExternalTenantEnsureFacadeRequest | None = None,
+    body: Optional[AdminExternalTenantEnsureFacadeRequest] = None,
     conn=Depends(get_db),
     _current_user: CurrentUser = Depends(require_role("admin")),
 ) -> dict[str, Any]:

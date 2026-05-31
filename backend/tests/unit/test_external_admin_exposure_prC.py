@@ -5,6 +5,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import ANY, MagicMock, patch
 
+from pydantic import ValidationError
+
 
 def _ready_file_task() -> dict:
     return {
@@ -120,6 +122,14 @@ def _exposure_row(**overrides) -> dict:
 
 
 class AdminExposureApiServiceTests(unittest.TestCase):
+    def test_exposure_update_request_rejects_result_envelope_version(self):
+        from app.api.v1.external_admin import AdminExposureUpdateRequest
+
+        with self.assertRaises(ValidationError):
+            AdminExposureUpdateRequest.model_validate(
+                {"display_name": "医保申诉0601", "result_envelope_version": "external_result_envelope/v1"}
+            )
+
     @patch(
         "app.services.external_skill_exposure_admin_service.generate_external_api_key",
         return_value=("esk_plain", "esk_prefix", "hash"),
@@ -224,6 +234,79 @@ class AdminExposureApiServiceTests(unittest.TestCase):
         self.assertEqual(inserted_output_schema["result_shape"], "artifact_json")
         self.assertEqual(inserted_output_schema["result_artifact_path"], "yibao_appeal_result.json")
         self.assertEqual(inserted_output_schema["result_schema_version"], "yibao_appeal_result/v1")
+
+    @patch(
+        "app.services.external_skill_exposure_admin_service.generate_external_api_key",
+        return_value=("esk_plain", "esk_prefix", "hash"),
+    )
+    @patch("app.services.external_skill_exposure_admin_service.resolve_external_exposure_readiness")
+    @patch("app.services.external_skill_exposure_admin_service.fetch_one")
+    def test_create_exposure_persists_envelope_opt_in_to_output_schema(
+        self,
+        mock_fetch_one,
+        mock_readiness,
+        _mock_key,
+    ):
+        from app.services.external_skill_exposure_admin_service import create_admin_exposure
+
+        mock_readiness.return_value = _ready_artifact_file_task()
+        mock_fetch_one.side_effect = [
+            {"tenant_id": "tenant-1", "status": "active"},
+            None,
+            _exposure_row(
+                adapter_kind="general_file_skill",
+                external_skill_id="insurance_appeal.v2",
+                display_name="医保申诉0601",
+                output_schema_json=json.dumps(
+                    {
+                        "schema_version": "external-output/v1",
+                        "result_shape": "artifact_json",
+                        "result_artifact_path": "yibao_appeal_result.json",
+                        "result_schema_version": "yibao_appeal_result/v1",
+                        "result_envelope_version": "external_result_envelope/v1",
+                    }
+                ),
+            ),
+            None,
+            {"api_key_id": "key-1"},
+        ]
+
+        result = create_admin_exposure(
+            MagicMock(),
+            {
+                "tenant_id": "tenant-1",
+                "skill_id": "skill-1",
+                "skill_version_id": "version-1",
+                "external_skill_id": "insurance_appeal.v2",
+                "display_name": "医保申诉0601",
+                "result_envelope_version": "external_result_envelope/v1",
+            },
+            actor_user_id="admin-1",
+        )
+
+        self.assertEqual(result["exposure"]["output_schema"]["result_envelope_version"], "external_result_envelope/v1")
+        insert_params = mock_fetch_one.call_args_list[2].args[2]
+        inserted_output_schema = json.loads(insert_params[8])
+        self.assertEqual(inserted_output_schema["result_envelope_version"], "external_result_envelope/v1")
+        self.assertEqual(inserted_output_schema["result_schema_version"], "yibao_appeal_result/v1")
+
+    def test_create_exposure_rejects_invalid_envelope_version(self):
+        from app.services.external_skill_exposure_admin_service import ExternalExposureAdminError, create_admin_exposure
+
+        with self.assertRaises(ExternalExposureAdminError) as ctx:
+            create_admin_exposure(
+                MagicMock(),
+                {
+                    "skill_id": "skill-1",
+                    "skill_version_id": "version-1",
+                    "external_skill_id": "insurance_appeal.v2",
+                    "display_name": "医保申诉0601",
+                    "result_envelope_version": "external_result_envelope/v2",
+                },
+                actor_user_id="admin-1",
+            )
+
+        self.assertEqual(ctx.exception.code, "INVALID_RESULT_ENVELOPE_VERSION")
 
     @patch("app.services.external_skill_exposure_admin_service.generate_external_api_key")
     @patch("app.services.external_skill_exposure_admin_service.resolve_external_exposure_readiness")

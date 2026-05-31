@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import json
+from typing import Any
+
 INTERNAL_RESULT_PROJECTION_DENYLIST = frozenset(
     {
         "general_run_id",
@@ -17,6 +20,7 @@ CASE_REVIEW_REPORT_SCHEMA_VERSION = "case_review_report/v1"
 RECORD_FINDINGS_SCHEMA_VERSION = "record_findings_v1"
 ARTIFACT_JSON_RESULT_SHAPE = "artifact_json"
 ARTIFACT_JSON_OUTPUT_SCHEMA_VERSION = "external-output/v1"
+EXTERNAL_RESULT_ENVELOPE_VERSION = "external_result_envelope/v1"
 CASE_REVIEW_ACTIONABLE_FINDING_TYPES = frozenset(
     {
         "issue",
@@ -44,7 +48,14 @@ def external_output_schema_for_result_shape(
     adapter_kind: str = "",
     result_artifact_path: object = None,
     result_schema_version: object = None,
+    result_envelope_version: object = None,
 ) -> dict:
+    def with_envelope(schema: dict) -> dict:
+        envelope_version = str(result_envelope_version or "").strip()
+        if envelope_version:
+            schema["result_envelope_version"] = envelope_version
+        return schema
+
     shape = str(result_shape or "").strip()
     if shape == ARTIFACT_JSON_RESULT_SHAPE:
         schema = {
@@ -63,9 +74,9 @@ def external_output_schema_for_result_shape(
             schema["result_artifact_path"] = artifact_path
         if schema_version:
             schema["result_schema_version"] = schema_version
-        return schema
+        return with_envelope(schema)
     if adapter_kind == "clinical_table_batch" or shape == "table_batch_report":
-        return {
+        return with_envelope({
             "schema_version": "external-output/v1",
             "result_shape": "table_batch_report",
             "result_schema_version": "table_batch_report_v2",
@@ -77,9 +88,9 @@ def external_output_schema_for_result_shape(
                 "human_facing_views": "object",
                 "table_batch_report": "object",
             },
-        }
+        })
     if adapter_kind == "case_review_pdf" or shape == "case_review_report":
-        return {
+        return with_envelope({
             "schema_version": "external-output/v1",
             "result_shape": "case_review_report",
             "result_schema_version": CASE_REVIEW_REPORT_SCHEMA_VERSION,
@@ -102,9 +113,9 @@ def external_output_schema_for_result_shape(
                 "doctor_report": "object|null; structured summary only, markdown omitted",
                 "artifacts": "array<object>",
             },
-        }
+        })
     if adapter_kind == "clinical_prescription_review" or shape == "record_findings":
-        return {
+        return with_envelope({
             "schema_version": "external-output/v1",
             "result_shape": "record_findings",
             "result_schema_version": RECORD_FINDINGS_SCHEMA_VERSION,
@@ -127,10 +138,52 @@ def external_output_schema_for_result_shape(
                 "retryable": "boolean",
                 "updated_at": "string|null",
             },
-        }
-    return {
+        })
+    return with_envelope({
         "schema_version": "external-output/v1",
         "result_shape": shape or None,
+    })
+
+
+def _loads_json_object(value: Any) -> dict:
+    if isinstance(value, dict):
+        return value
+    if value is None:
+        return {}
+    try:
+        parsed = json.loads(str(value))
+    except (json.JSONDecodeError, TypeError):
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def _non_empty_string(value: Any) -> str:
+    return str(value or "").strip()
+
+
+def _output_schema_version_for_result(result_json: dict[str, Any], output_schema: dict) -> str:
+    for key in ("result_schema_version", "schema_version"):
+        version = _non_empty_string(result_json.get(key))
+        if version:
+            return version
+    schema_version = _non_empty_string(output_schema.get("result_schema_version"))
+    return schema_version or "unversioned"
+
+
+def wrap_external_result_if_requested(result_json: Any, output_schema_json: Any) -> Any:
+    output_schema = _loads_json_object(output_schema_json)
+    if output_schema.get("result_envelope_version") != EXTERNAL_RESULT_ENVELOPE_VERSION:
+        return result_json
+    if result_json is None:
+        return None
+    if not isinstance(result_json, dict):
+        raise ValueError("enveloped external result must be a JSON object")
+    if result_json.get("schema_version") == EXTERNAL_RESULT_ENVELOPE_VERSION:
+        return result_json
+    return {
+        "schema_version": EXTERNAL_RESULT_ENVELOPE_VERSION,
+        "output_schema_version": _output_schema_version_for_result(result_json, output_schema),
+        "output_json": result_json,
     }
 
 
@@ -146,6 +199,7 @@ def normalize_external_output_schema(raw: object, *, adapter_kind: str = "") -> 
                 adapter_kind=adapter_kind,
                 result_artifact_path=raw.get("result_artifact_path"),
                 result_schema_version=raw.get("result_schema_version"),
+                result_envelope_version=raw.get("result_envelope_version"),
             )
             # Preserve unknown metadata while letting the current contract fix the public shape.
             return {**raw, **normalized}

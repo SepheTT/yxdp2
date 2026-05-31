@@ -72,14 +72,90 @@ class ExternalArtifactJsonSchemaTests(unittest.TestCase):
             adapter_kind="general_file_skill",
             result_artifact_path="yibao_appeal_result.json",
             result_schema_version="yibao_appeal_result/v1",
+            result_envelope_version="external_result_envelope/v1",
         )
 
         self.assertEqual(schema["result_shape"], "artifact_json")
         self.assertEqual(schema["result_artifact_path"], "yibao_appeal_result.json")
         self.assertEqual(schema["result_schema_version"], "yibao_appeal_result/v1")
+        self.assertEqual(schema["result_envelope_version"], "external_result_envelope/v1")
         normalized = normalize_external_output_schema({**schema, "x-extra": True}, adapter_kind="general_file_skill")
         self.assertEqual(normalized["result_artifact_path"], "yibao_appeal_result.json")
+        self.assertEqual(normalized["result_envelope_version"], "external_result_envelope/v1")
         self.assertTrue(normalized["x-extra"])
+
+    def test_envelope_wrapper_is_opt_in_and_preserves_none(self):
+        from app.external.projection import wrap_external_result_if_requested
+
+        raw = {"schema_version": "yibao_appeal_result/v1", "report_markdown": "# report"}
+
+        self.assertIs(wrap_external_result_if_requested(raw, {"result_shape": "artifact_json"}), raw)
+        self.assertIsNone(
+            wrap_external_result_if_requested(
+                None,
+                {"result_envelope_version": "external_result_envelope/v1"},
+            )
+        )
+
+    def test_envelope_wrapper_derives_version_and_avoids_double_wrap(self):
+        from app.external.projection import wrap_external_result_if_requested
+
+        schema = {
+            "result_envelope_version": "external_result_envelope/v1",
+            "result_schema_version": "fallback/v1",
+        }
+        record = {"schema_version": "ignored/v1", "result_schema_version": "record_findings_v1", "records": []}
+
+        wrapped = wrap_external_result_if_requested(record, json.dumps(schema))
+
+        self.assertEqual(wrapped["schema_version"], "external_result_envelope/v1")
+        self.assertEqual(wrapped["output_schema_version"], "record_findings_v1")
+        self.assertEqual(wrapped["output_json"], record)
+        self.assertIs(wrap_external_result_if_requested(wrapped, schema), wrapped)
+
+    def test_envelope_wrapper_falls_back_to_output_schema_version(self):
+        from app.external.projection import wrap_external_result_if_requested
+
+        wrapped = wrap_external_result_if_requested(
+            {"answer": "ok"},
+            {
+                "result_envelope_version": "external_result_envelope/v1",
+                "result_schema_version": "yibao_appeal_result/v1",
+            },
+        )
+
+        self.assertEqual(wrapped["output_schema_version"], "yibao_appeal_result/v1")
+
+    def test_envelope_wrapper_uses_schema_version_when_result_schema_version_absent(self):
+        from app.external.projection import wrap_external_result_if_requested
+
+        wrapped = wrap_external_result_if_requested(
+            {"schema_version": "case_review_report/v1", "actionable_findings": []},
+            {"result_envelope_version": "external_result_envelope/v1"},
+        )
+
+        self.assertEqual(wrapped["output_schema_version"], "case_review_report/v1")
+
+    def test_projection_omits_envelope_version_when_not_requested(self):
+        from app.external.projection import external_output_schema_for_result_shape
+
+        schema = external_output_schema_for_result_shape(
+            "artifact_json",
+            adapter_kind="general_file_skill",
+            result_artifact_path="yibao_appeal_result.json",
+            result_schema_version="yibao_appeal_result/v1",
+        )
+
+        self.assertNotIn("result_envelope_version", schema)
+
+    def test_envelope_wrapper_rejects_non_object_result(self):
+        from app.external.projection import wrap_external_result_if_requested
+
+        with self.assertRaises(ValueError):
+            wrap_external_result_if_requested(
+                ["not", "object"],
+                {"result_envelope_version": "external_result_envelope/v1"},
+            )
 
 
 class ExternalArtifactJsonAdapterTests(unittest.TestCase):
@@ -235,6 +311,92 @@ class ExternalArtifactJsonWorkerTests(unittest.TestCase):
 
         self.assertEqual(row["output_schema_json"], "{}")
         self.assertIn("e.output_schema_json", mock_fetch_one.call_args.args[1])
+
+    @patch("app.external.worker.fetch_one")
+    def test_worker_wraps_terminal_result_before_persisting(self, mock_fetch_one):
+        from app.external.adapters import AdapterSyncResult
+        from app.external.worker import _project_sync_result
+
+        _project_sync_result(
+            MagicMock(),
+            "ext-1",
+            AdapterSyncResult(status="succeeded", result_json={"schema_version": "yibao_appeal_result/v1"}),
+            json.dumps(
+                {
+                    "result_envelope_version": "external_result_envelope/v1",
+                    "result_schema_version": "yibao_appeal_result/v1",
+                }
+            ),
+        )
+
+        params = mock_fetch_one.call_args.args[2]
+        persisted = json.loads(params[1])
+        self.assertEqual(params[0], "succeeded")
+        self.assertEqual(persisted["schema_version"], "external_result_envelope/v1")
+        self.assertEqual(persisted["output_schema_version"], "yibao_appeal_result/v1")
+        self.assertEqual(persisted["output_json"]["schema_version"], "yibao_appeal_result/v1")
+
+    @patch("app.external.worker.fetch_one")
+    def test_worker_does_not_wrap_none_failed_result(self, mock_fetch_one):
+        from app.external.adapters import AdapterSyncResult
+        from app.external.worker import _project_sync_result
+
+        _project_sync_result(
+            MagicMock(),
+            "ext-1",
+            AdapterSyncResult(status="failed", error_json={"code": "INTERNAL_RUN_FAILED", "message": "failed"}),
+            {"result_envelope_version": "external_result_envelope/v1"},
+        )
+
+        params = mock_fetch_one.call_args.args[2]
+        self.assertEqual(params[0], "failed")
+        self.assertIsNone(params[1])
+        self.assertEqual(json.loads(params[2])["code"], "INTERNAL_RUN_FAILED")
+
+    @patch("app.external.worker.fetch_one")
+    def test_worker_fail_closes_non_object_enveloped_result(self, mock_fetch_one):
+        from app.external.adapters import AdapterSyncResult
+        from app.external.worker import _project_sync_result
+
+        _project_sync_result(
+            MagicMock(),
+            "ext-1",
+            AdapterSyncResult(status="succeeded", result_json={"schema_version": "ok/v1"}),
+            {"result_envelope_version": "external_result_envelope/v1"},
+        )
+        self.assertEqual(mock_fetch_one.call_args.args[2][0], "succeeded")
+
+        _project_sync_result(
+            MagicMock(),
+            "ext-2",
+            AdapterSyncResult(status="succeeded", result_json=[]),  # type: ignore[arg-type]
+            {"result_envelope_version": "external_result_envelope/v1"},
+        )
+
+        params = mock_fetch_one.call_args.args[2]
+        self.assertEqual(params[0], "failed")
+        self.assertIsNone(params[1])
+        self.assertEqual(json.loads(params[2])["code"], "RESULT_ENVELOPE_INVALID_RESULT")
+
+    @patch("app.external.worker._project_sync_result")
+    @patch("app.external.worker.get_adapter")
+    def test_sync_one_external_run_passes_output_schema_to_projection(self, mock_get_adapter, mock_project):
+        from app.external.adapters import AdapterSyncResult
+        from app.external.worker import sync_one_external_run
+
+        adapter = MagicMock()
+        adapter.sync_status.return_value = AdapterSyncResult(status="succeeded", result_json={"answer": "ok"})
+        mock_get_adapter.return_value = adapter
+        run_row = {
+            "external_run_id": "ext-1",
+            "adapter_kind": "general_file_skill",
+            "output_schema_json": '{"result_envelope_version":"external_result_envelope/v1"}',
+        }
+
+        self.assertTrue(sync_one_external_run(MagicMock(), run_row))
+
+        mock_project.assert_called_once()
+        self.assertEqual(mock_project.call_args.args[3], run_row["output_schema_json"])
 
 
 if __name__ == "__main__":

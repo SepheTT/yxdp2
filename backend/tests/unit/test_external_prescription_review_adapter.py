@@ -239,6 +239,156 @@ class ExternalPrescriptionReviewFacadeTests(unittest.TestCase):
         self.assertEqual(response["result"]["error_code"], "TASK_EXPIRED")
         self.assertEqual(response["result"]["records"][0]["status"], "expired")
 
+    def test_project_external_run_keeps_prescription_status_fallback_raw_without_envelope(self):
+        from app.services.external_skill_facade_service import project_external_run
+
+        response = project_external_run(
+            {
+                "external_run_id": "11111111-1111-1111-1111-111111111111",
+                "external_skill_id": "ppi_single.v1",
+                "adapter_kind": "clinical_prescription_review",
+                "status": "running",
+                "request_json": json.dumps({"input": _ppi_input()}, ensure_ascii=False),
+                "result_json": None,
+                "error_json": None,
+                "output_schema_json": json.dumps({"result_shape": "record_findings"}),
+                "created_at": "created",
+                "started_at": "started",
+                "completed_at": None,
+            }
+        )
+
+        self.assertEqual(response["result"]["result_schema_version"], "record_findings_v1")
+        self.assertEqual(response["result"]["status"], "processing")
+        self.assertNotEqual(response["result"].get("schema_version"), "external_result_envelope/v1")
+        self.assertNotIn("output_json", response["result"])
+
+    def test_project_external_run_wraps_prescription_status_fallback_for_envelope_exposure(self):
+        from app.services.external_skill_facade_service import project_external_run
+
+        response = project_external_run(
+            {
+                "external_run_id": "11111111-1111-1111-1111-111111111111",
+                "external_skill_id": "ppi_single_0601.v1",
+                "adapter_kind": "clinical_prescription_review",
+                "status": "running",
+                "request_json": json.dumps({"input": _ppi_input()}, ensure_ascii=False),
+                "result_json": None,
+                "error_json": None,
+                "output_schema_json": json.dumps(
+                    {
+                        "result_shape": "record_findings",
+                        "result_schema_version": "record_findings_v1",
+                        "result_envelope_version": "external_result_envelope/v1",
+                    }
+                ),
+                "created_at": "created",
+                "started_at": "started",
+                "completed_at": None,
+            }
+        )
+
+        self.assertEqual(response["result"]["schema_version"], "external_result_envelope/v1")
+        self.assertEqual(response["result"]["output_schema_version"], "record_findings_v1")
+        self.assertEqual(response["result"]["output_json"]["status"], "processing")
+        self.assertEqual(response["result"]["output_json"]["result_schema_version"], "record_findings_v1")
+        self.assertEqual(response["result"]["output_json"]["records"][0]["status"], "processing")
+
+    def test_project_external_run_wraps_prescription_worker_lost_fallback_for_envelope_exposure(self):
+        from app.services.external_skill_facade_service import project_external_run
+
+        response = project_external_run(
+            {
+                "external_run_id": "11111111-1111-1111-1111-111111111111",
+                "external_skill_id": "ppi_single_0601.v1",
+                "adapter_kind": "clinical_prescription_review",
+                "status": "failed",
+                "request_json": json.dumps({"input": _ppi_input()}, ensure_ascii=False),
+                "result_json": None,
+                "error_json": '{"code":"EXTERNAL_WORKER_LOST","message":"external facade worker heartbeat timed out"}',
+                "output_schema_json": {
+                    "result_shape": "record_findings",
+                    "result_schema_version": "record_findings_v1",
+                    "result_envelope_version": "external_result_envelope/v1",
+                },
+                "created_at": "created",
+                "started_at": "started",
+                "completed_at": "done",
+            }
+        )
+
+        self.assertEqual(response["error"]["code"], "TASK_EXPIRED")
+        self.assertEqual(response["result"]["schema_version"], "external_result_envelope/v1")
+        self.assertEqual(response["result"]["output_schema_version"], "record_findings_v1")
+        self.assertEqual(response["result"]["output_json"]["status"], "expired")
+        self.assertEqual(response["result"]["output_json"]["error_code"], "TASK_EXPIRED")
+
+    def test_project_external_run_wraps_persisted_result_and_avoids_double_wrap(self):
+        from app.services.external_skill_facade_service import project_external_run
+
+        output_schema_json = {
+            "result_shape": "record_findings",
+            "result_schema_version": "record_findings_v1",
+            "result_envelope_version": "external_result_envelope/v1",
+        }
+        raw_result = {"result_schema_version": "record_findings_v1", "status": "completed", "records": []}
+
+        response = project_external_run(
+            {
+                "external_run_id": "11111111-1111-1111-1111-111111111111",
+                "external_skill_id": "ppi_single_0601.v1",
+                "adapter_kind": "clinical_prescription_review",
+                "status": "succeeded",
+                "request_json": json.dumps({"input": _ppi_input()}, ensure_ascii=False),
+                "result_json": json.dumps(raw_result),
+                "error_json": None,
+                "output_schema_json": output_schema_json,
+                "created_at": "created",
+                "started_at": "started",
+                "completed_at": "done",
+            }
+        )
+
+        self.assertEqual(response["result"]["schema_version"], "external_result_envelope/v1")
+        self.assertEqual(response["result"]["output_json"], raw_result)
+
+        already_wrapped = response["result"]
+        second = project_external_run(
+            {
+                "external_run_id": "11111111-1111-1111-1111-111111111111",
+                "external_skill_id": "ppi_single_0601.v1",
+                "adapter_kind": "clinical_prescription_review",
+                "status": "succeeded",
+                "request_json": json.dumps({"input": _ppi_input()}, ensure_ascii=False),
+                "result_json": json.dumps(already_wrapped),
+                "error_json": None,
+                "output_schema_json": output_schema_json,
+                "created_at": "created",
+                "started_at": "started",
+                "completed_at": "done",
+            }
+        )
+
+        self.assertEqual(second["result"], already_wrapped)
+
+    @patch("app.services.external_skill_facade_service.fetch_one")
+    def test_load_run_fetches_output_schema_for_get_projection(self, mock_fetch_one):
+        from app.services.external_skill_facade_service import _load_run
+
+        mock_fetch_one.return_value = {
+            "external_run_id": "11111111-1111-1111-1111-111111111111",
+            "tenant_id": "tenant-1",
+            "external_skill_id": "ppi_single_0601.v1",
+            "status": "running",
+            "adapter_kind": "clinical_prescription_review",
+            "output_schema_json": "{}",
+        }
+
+        row = _load_run(MagicMock(), self._ctx(), "11111111-1111-1111-1111-111111111111")
+
+        self.assertEqual(row["output_schema_json"], "{}")
+        self.assertIn("e.output_schema_json", mock_fetch_one.call_args.args[1])
+
 
 class ClinicalPrescriptionReviewAdapterTests(unittest.TestCase):
     def _run_row(self) -> dict:
