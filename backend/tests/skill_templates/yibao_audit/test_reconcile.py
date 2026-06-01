@@ -162,3 +162,26 @@ class TestReconcile(SkillTestCase):
         self.assertEqual(c["status"], "needs_review")
         self.assertFalse(c["discrepancy"])
         self.assertIn("未解析出至少两个组合手术项目", c["detail"])
+
+    def test_same_type_overlap_materializes_charge_summary(self):
+        fixtures.add_same_type_nursing_reversal_case(self.enc_path)
+        fixtures.write_notice(self.work, fixtures.SAME_TYPE_NURSING_NOTICE)
+        import resolve_context, notice_points
+        resolve_context.main(); notice_points.main()
+        c = next(c for c in self._checks() if c["check_type"] == "same_type_overlap")
+        self.assertEqual(c["status"], "valid")
+        self.assertTrue(c["discrepancy"])
+        self.assertEqual(c["charge_summary"]["overlap_dates"], ["2025-08-24", "2025-08-25"])
+        self.assertIn("会阴护理已全额冲销", c["detail"])
+        self.assertIn("最终净额0", c["detail"])
+
+    def test_count_check_preserves_missing_policy_basis(self):
+        fixtures.write_notice(self.work, "单次就诊中，诊疗项目【儿童专用项目】实际开具1次，其上限为2次，超出限定频次")
+        import resolve_context, notice_points
+        resolve_context.main(); notice_points.main()
+        c = next(c for c in self._checks() if c["check_type"] == "count")
+        self.assertEqual(c["claimed_count"], 1)
+        self.assertEqual(c["actual_count"], 1)
+        self.assertEqual(c["policy_limit_count"], 2)
+        self.assertEqual(c["policy_basis_status"], "basis_missing")
+        self.assertIn("本地规则库未命中该上限依据", c["detail"])

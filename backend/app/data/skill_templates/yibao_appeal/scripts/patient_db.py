@@ -185,6 +185,140 @@ def fee_lines_for_item_names(conn: sqlite3.Connection, item_names: list[str], da
     return out
 
 
+def _amount(value) -> float:
+    try:
+        return float(value or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _fee_line_select_columns(cols: set[str]) -> str:
+    parts = []
+    for name in ("fee_item_id", "mi_code", "item_name", "unit_price", "quantity", "amount", "occurrence_time", "refund_flag"):
+        parts.append(f"{_q(name)} AS {name}" if name in cols else f"NULL AS {name}")
+    return ", ".join(parts)
+
+
+def fee_amount_summary(
+    conn: sqlite3.Connection,
+    item_name_or_code: str,
+    *,
+    by: str = "name",
+    day: str | None = None,
+) -> dict:
+    """Return signed fee summary without filtering refunds/reversals."""
+    target = str(item_name_or_code or "").strip()
+    cols = _columns(conn, "fee_item")
+    if not target or not cols:
+        return {
+            "target": target,
+            "match_by": by,
+            "line_count": 0,
+            "positive_count": 0,
+            "negative_count": 0,
+            "positive_amount": 0.0,
+            "negative_amount": 0.0,
+            "net_amount": 0.0,
+            "reversal_status": "unknown" if not cols else "not_found",
+            "dates": [],
+            "positive_dates": [],
+            "negative_dates": [],
+            "fee_item_ids": [],
+            "positive_fee_item_ids": [],
+            "negative_fee_item_ids": [],
+            "sample_lines": [],
+        }
+
+    select_cols = _fee_line_select_columns(cols)
+    params: list[object]
+    if by == "mi_code":
+        where = "mi_code = ?"
+        params = [target]
+    else:
+        where = "item_name LIKE ?"
+        params = [f"%{target}%"]
+    if day:
+        where += " AND substr(occurrence_time,1,10) = ?"
+        params.append(day)
+    rows = [
+        dict(row)
+        for row in conn.execute(
+            f"""
+            SELECT {select_cols}
+            FROM fee_item
+            WHERE {where}
+            ORDER BY occurrence_time, fee_item_id
+            """,
+            tuple(params),
+        ).fetchall()
+    ]
+
+    positive = [row for row in rows if _amount(row.get("amount")) > 0]
+    negative = [row for row in rows if _amount(row.get("amount")) < 0]
+    positive_amount = sum(_amount(row.get("amount")) for row in positive)
+    negative_amount = sum(_amount(row.get("amount")) for row in negative)
+    net_amount = positive_amount + negative_amount
+    dates = sorted({str(row.get("occurrence_time") or "")[:10] for row in rows if row.get("occurrence_time")})
+    positive_dates = sorted({str(row.get("occurrence_time") or "")[:10] for row in positive if row.get("occurrence_time")})
+    negative_dates = sorted({str(row.get("occurrence_time") or "")[:10] for row in negative if row.get("occurrence_time")})
+    if rows and positive_amount > 0 and abs(net_amount) <= 1e-6:
+        reversal_status = "fully_reversed"
+    elif rows and negative:
+        reversal_status = "partially_reversed"
+    elif rows:
+        reversal_status = "not_reversed"
+    else:
+        reversal_status = "not_found"
+
+    def ids(items: list[dict]) -> list[str]:
+        return [str(row.get("fee_item_id") or "") for row in items if row.get("fee_item_id")]
+
+    return {
+        "target": target,
+        "match_by": by,
+        "line_count": len(rows),
+        "positive_count": len(positive),
+        "negative_count": len(negative),
+        "positive_amount": round(positive_amount, 6),
+        "negative_amount": round(negative_amount, 6),
+        "net_amount": round(net_amount, 6),
+        "reversal_status": reversal_status,
+        "dates": dates,
+        "positive_dates": positive_dates,
+        "negative_dates": negative_dates,
+        "fee_item_ids": ids(rows),
+        "positive_fee_item_ids": ids(positive),
+        "negative_fee_item_ids": ids(negative),
+        "sample_lines": [
+            {
+                "fee_item_id": row.get("fee_item_id"),
+                "mi_code": row.get("mi_code"),
+                "item_name": row.get("item_name"),
+                "amount": row.get("amount"),
+                "occurrence_time": row.get("occurrence_time"),
+            }
+            for row in rows[:8]
+        ],
+    }
+
+
+def overlap_summary_for_items(conn: sqlite3.Connection, item_names: list[str], *, day: str | None = None) -> dict:
+    """Summarize same-day positive overlaps and per-item signed amounts."""
+    clean_names = [str(name or "").strip() for name in item_names if str(name or "").strip()]
+    item_summaries = [fee_amount_summary(conn, name, by="name", day=day) for name in clean_names]
+    if item_summaries:
+        positive_sets = [set(item.get("positive_dates") or []) for item in item_summaries]
+        overlap_dates = sorted(set.intersection(*positive_sets)) if all(positive_sets) else []
+    else:
+        overlap_dates = []
+    return {
+        "items": item_summaries,
+        "overlap_dates": overlap_dates,
+        "has_positive_overlap": bool(overlap_dates),
+        "all_net_zero": bool(item_summaries) and all(abs(_amount(item.get("net_amount"))) <= 1e-6 for item in item_summaries),
+    }
+
+
 def order_lines_for_item_name(conn: sqlite3.Connection, item_name: str, limit: int = 20) -> list[dict]:
     """按药品/项目名召回医嘱行。不同 ENC 导出字段名会有差异，这里做保守字段探测。"""
     name = str(item_name or "").strip()

@@ -88,10 +88,12 @@ _VT_ALIASES = {
 }
 _CODE_RE = re.compile(r"编码[：:]?\s*([A-Za-z0-9][A-Za-z0-9\-]{1,30})")
 _COUNT_RE = re.compile(r"(\d+)\s*次")
+_COUNT_LIMIT_RE = re.compile(r"(?:上限|限|限定|不超过|最多)[^0-9]{0,6}(\d+)\s*次?")
 _DATE_RE = re.compile(r"(20\d{2})[-/年.](\d{1,2})[-/月.](\d{1,2})")
 _NAME_RE = re.compile(r"^[0-9.、\s]*([一-鿿A-Za-z0-9]+?)(?:（|\(|编码|无|单价|于|属|，|,|。|$)")
 _BRACKET_RE = re.compile(r"[【\[\u3016]([^【】\[\]\u3016\u3017]+)[】\]\u3017]")
 _SAME_INCISION_VT = "same_incision_discount"
+_MULTI_ITEM_RELATION_TOKENS = ("与", "和", "+", "＋", "属同类型项目", "同类型项目", "重复使用")
 
 
 def _infer_vt(text: str) -> str | None:
@@ -169,7 +171,7 @@ def _extract_notice_item(text: str, vt: str | None, fallback_match) -> str | Non
     brackets = [_clean_item_name(item) for item in _BRACKET_RE.findall(raw)]
     brackets = [item for item in brackets if item]
     if brackets:
-        if vt == "一天内重复收费" and "与" in raw and len(brackets) >= 2:
+        if vt == "一天内重复收费" and _extract_related_items(raw, vt):
             return " + ".join(dict.fromkeys(brackets))
         return brackets[0]
 
@@ -199,6 +201,28 @@ def _extract_notice_item(text: str, vt: str | None, fallback_match) -> str | Non
                 return item
 
     return _clean_item_name(fallback_match.group(1)) if fallback_match else None
+
+
+def _extract_related_items(text: str, vt: str | None) -> list[str]:
+    """Extract non-surgical multi-item relationships from a notice sentence.
+
+    Same-incision surgery keeps its existing parser; this helper covers ordinary
+    repeated/same-type project notices such as "会阴护理/会阴护理 与 一级护理/一级护理".
+    """
+    raw = str(text or "")
+    if vt != "一天内重复收费":
+        return []
+    if not any(token in raw for token in _MULTI_ITEM_RELATION_TOKENS):
+        return []
+    brackets = [_clean_item_name(item) for item in _BRACKET_RE.findall(raw)]
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in brackets:
+        if not item or item in seen:
+            continue
+        seen.add(item)
+        out.append(item)
+    return out if len(out) >= 2 else []
 
 
 def _drug_indication_point(text: str, point_id: str) -> dict | None:
@@ -257,6 +281,11 @@ def _norm_date(m) -> str | None:
     return f"{y}-{mo:02d}-{d:02d}"
 
 
+def _count_limit(text: str) -> int | None:
+    m = _COUNT_LIMIT_RE.search(str(text or ""))
+    return int(m.group(1)) if m else None
+
+
 def parse_points(text: str) -> list[dict]:
     points = []
     drug_point = _drug_indication_point(text, "P1")
@@ -274,13 +303,17 @@ def parse_points(text: str) -> list[dict]:
         count_m = _COUNT_RE.search(s)
         name_m = _NAME_RE.search(s)
         vt = _infer_vt(s)
-        involved = _extract_same_incision_items(s) if vt == _SAME_INCISION_VT else []
+        if vt == _SAME_INCISION_VT:
+            involved = _extract_same_incision_items(s)
+        else:
+            involved = _extract_related_items(s, vt)
         alleged_item = " + ".join(involved) if involved else _extract_notice_item(s, vt, name_m)
         points.append({
             "point_id": f"P{len(points) + 1}", "raw_text": s,
             "alleged_item": alleged_item,
             "alleged_code": code_m.group(1) if code_m else None,
             "alleged_count": int(count_m.group(1)) if count_m else None,
+            "policy_limit_count": _count_limit(s),
             "alleged_date": _norm_date(_DATE_RE.search(s)),
             "alleged_violation_type": vt,
             "involved_items": involved,
@@ -320,6 +353,40 @@ def _match_items(point, enc) -> tuple[str, list[str], str | None]:
             if order_rows:
                 return "matched_order", [], f"药品 '{name}' 存在于医嘱，但医嘱未提供医保/药品编码"
     return "not_found", [], None
+
+
+def _match_involved_items(point, enc) -> tuple[str, list[str], str | None, list[dict]]:
+    matches: list[dict] = []
+    all_codes: list[str] = []
+    seen_codes: set[str] = set()
+    missing: list[str] = []
+    for name in point.get("involved_items") or []:
+        rows = enc.execute(
+            "SELECT DISTINCT mi_code FROM fee_item WHERE item_name LIKE ? "
+            "AND mi_code IS NOT NULL AND mi_code != ''",
+            (f"%{name}%",),
+        ).fetchall()
+        codes = [r["mi_code"] for r in rows]
+        for code in codes:
+            if code not in seen_codes:
+                seen_codes.add(code)
+                all_codes.append(code)
+        status = "matched" if codes else "not_found"
+        if not codes:
+            missing.append(name)
+        matches.append({
+            "alleged_item": name,
+            "match_status": status,
+            "candidate_mi_codes": codes,
+            "match_criteria": f"item_name LIKE '%{name}%'",
+        })
+    if not matches:
+        return "not_found", [], "多项目通知未解析出独立项目", matches
+    if len(missing) == len(matches):
+        return "not_found", [], f"多项目通知逐项查询均未命中收费项：{', '.join(missing)}", matches
+    if missing:
+        return "ambiguous", all_codes, f"多项目通知部分项目未命中收费项：{', '.join(missing)}", matches
+    return "matched", all_codes, None, matches
 
 
 def _match_same_incision_items(point, enc) -> tuple[str, list[str], str | None, list[dict]]:
@@ -378,6 +445,13 @@ def main() -> int:
         for p in points:
             if p.get("alleged_violation_type") == _SAME_INCISION_VT:
                 ms, cand_codes, item_reason, item_matches = _match_same_incision_items(p, enc)
+                p["match_status"], p["candidate_mi_codes"], p["item_ambiguity_reason"] = ms, cand_codes, item_reason
+                p["item_matches"] = item_matches
+                p["matched_mi_code"] = cand_codes[0] if len(cand_codes) == 1 else None
+                p["rule_match_status"], p["candidate_rule_ids"], p["rule_ambiguity_reason"] = "none", [], None
+                continue
+            if p.get("involved_items"):
+                ms, cand_codes, item_reason, item_matches = _match_involved_items(p, enc)
                 p["match_status"], p["candidate_mi_codes"], p["item_ambiguity_reason"] = ms, cand_codes, item_reason
                 p["item_matches"] = item_matches
                 p["matched_mi_code"] = cand_codes[0] if len(cand_codes) == 1 else None

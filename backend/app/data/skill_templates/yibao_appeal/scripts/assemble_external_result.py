@@ -143,6 +143,10 @@ def _best_check(checks: list[dict[str, Any]]) -> dict[str, Any] | None:
     for check in checks:
         if check.get("discrepancy"):
             return check
+    preferred = {"same_type_overlap", "charge_summary", "count", "rule_applicability"}
+    for check in checks:
+        if _text(check.get("check_type")) in preferred and _text(check.get("detail")):
+            return check
     return checks[0] if checks else None
 
 
@@ -352,6 +356,8 @@ def _check_supports_appeal(check: dict[str, Any] | None) -> bool:
     check_type = _text(check.get("check_type"))
     if check_type == "rule_applicability":
         return bool(check.get("rule_id")) and _text(check.get("evaluation_status")) == "compliant"
+    if check_type == "count" and check.get("policy_limit_count") is not None:
+        return _text(check.get("policy_basis_status")) == "basis_found"
     return check_type in {"existence", "code", "count", "same_incision_discount"}
 
 
@@ -582,6 +588,8 @@ def _reconciliation_check(raw: dict[str, Any]) -> dict[str, Any]:
         "discrepancy": raw.get("discrepancy") if "discrepancy" in raw else None,
         "claimed_count": raw.get("claimed_count") if "claimed_count" in raw else None,
         "actual_count": raw.get("actual_count") if "actual_count" in raw else None,
+        "policy_limit_count": raw.get("policy_limit_count") if "policy_limit_count" in raw else None,
+        "policy_basis_status": _text_or_none(raw.get("policy_basis_status")),
         "count_scope": _text_or_none(raw.get("count_scope")),
         "date_range": _strip_internal(raw.get("date_range")) if "date_range" in raw else None,
         "claimed_mi_code": _text_or_none(raw.get("claimed_mi_code")),
@@ -594,6 +602,7 @@ def _reconciliation_check(raw: dict[str, Any]) -> dict[str, Any]:
         "db_proof": _text_or_none(raw.get("db_proof")),
         "absence_checked": raw.get("absence_checked") if "absence_checked" in raw else None,
         "match_criteria": _strip_internal(raw.get("match_criteria")) if "match_criteria" in raw else None,
+        "charge_summary": _strip_internal(raw.get("charge_summary")) if "charge_summary" in raw else None,
         "detail": _text_or_none(raw.get("detail")),
         "discount_status": _text_or_none(raw.get("discount_status")),
         "actual_discount_applied": raw.get("actual_discount_applied") if "actual_discount_applied" in raw else None,

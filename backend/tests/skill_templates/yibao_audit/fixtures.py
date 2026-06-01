@@ -108,6 +108,28 @@ SAME_INCISION_NOTICE = (
     "同台进行应折价收费。"
 )
 
+SAME_TYPE_NURSING_NOTICE = "违规描述：〖会阴护理/会阴护理〗与〖一级护理/一级护理〗属同类型项目，已构成项目重复使用。"
+
+
+def add_same_type_nursing_reversal_case(enc_path: Path) -> None:
+    c = sqlite3.connect(enc_path)
+    rows = [
+        ("FN1", ENC_ID, "N-PERINEAL", "会阴护理", 10.0, 1, 10.0, "2025-08-24 08:00:00", 0),
+        ("FN2", ENC_ID, "N-PERINEAL", "会阴护理", 10.0, 1, 10.0, "2025-08-25 08:00:00", 0),
+        ("FN3", ENC_ID, "N-PERINEAL", "会阴护理", 10.0, -2, -20.0, "2025-09-03 15:00:00", 1),
+        ("FN4", ENC_ID, "N-LEVEL1", "一级护理", 63.0, 1, 63.0, "2025-08-24 09:00:00", 0),
+        ("FN5", ENC_ID, "N-LEVEL1", "一级护理", 63.0, 1, 63.0, "2025-08-25 09:00:00", 0),
+    ]
+    c.executemany("INSERT INTO fee_item VALUES(?,?,?,?,?,?,?,?,?)", rows)
+    chunks = [
+        ("CHKN1", "EV-FEE-PERINEAL", ENC_ID, "fee_item", "会阴护理",
+         "费用；会阴护理；护理费；金额10；后续负向冲销", "fee_item"),
+        ("CHKN2", "EV-FEE-LEVEL1", ENC_ID, "fee_item", "一级护理",
+         "费用；一级护理；护理费；金额63", "fee_item"),
+    ]
+    c.executemany("INSERT INTO evidence_chunk VALUES(?,?,?,?,?,?,?)", chunks)
+    c.commit(); c.close()
+
 
 def add_same_incision_discount_case(enc_path: Path) -> None:
     c = sqlite3.connect(enc_path)

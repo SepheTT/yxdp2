@@ -133,3 +133,31 @@ class TestValidate(SkillTestCase):
         v = json.loads((self.work / "validation.json").read_text())
         self.assertTrue(any(e["code"] == "numeric_claim_mismatch" and e.get("reason") == "surcharge_present_needs_review"
                             for e in v["errors"]))
+
+    def test_drug_age_strong_support_requires_policy_or_label_basis(self):
+        (self.work / "notice_points.json").write_text(json.dumps({"points": [{
+            "point_id": "P1",
+            "alleged_item": "氨糖美辛肠溶片",
+            "alleged_violation_type": "药品儿童禁用",
+            "raw_text": "儿童禁用的药品氨糖美辛肠溶片。",
+        }]}, ensure_ascii=False))
+        (self.work / "reconciliation.json").write_text(json.dumps({"checks": []}, ensure_ascii=False))
+        (self.output / "audit_result.json").write_text(json.dumps({
+            "mode": "self_audit",
+            "findings": [],
+            "appeal_items": [{
+                "point_id": "P1",
+                "alleged_item": "氨糖美辛肠溶片",
+                "support_status": "strong_support",
+                "reasoning": "仅凭通知文字判断可申诉。",
+                "suggested_argument": "建议申诉。",
+                "evidence": [{
+                    "evidence_id": "EV-FEE-FX-RDUP",
+                    "excerpt": "重复收费项目",
+                }],
+            }],
+        }, ensure_ascii=False))
+        import validate_result
+        self.assertEqual(validate_result.main(), 1)
+        v = json.loads((self.work / "validation.json").read_text())
+        self.assertTrue(any(e["code"] == "drug_age_requires_policy_evidence" for e in v["errors"]))

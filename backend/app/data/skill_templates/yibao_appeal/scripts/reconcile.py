@@ -78,6 +78,102 @@ def _line_summary(lines: list[dict]) -> str:
     return "；".join(parts)
 
 
+def _fmt_amount(value) -> str:
+    try:
+        num = float(value or 0)
+    except (TypeError, ValueError):
+        return str(value)
+    if abs(num - round(num)) <= 1e-6:
+        return str(int(round(num)))
+    return f"{num:.2f}".rstrip("0").rstrip(".")
+
+
+def _charge_summary_text(summary: dict) -> str:
+    return (
+        f"正向金额{_fmt_amount(summary.get('positive_amount'))}，"
+        f"负向金额{_fmt_amount(summary.get('negative_amount'))}，"
+        f"最终净额{_fmt_amount(summary.get('net_amount'))}"
+    )
+
+
+def _charge_summary_check(enc, point: dict, mi_code: str | None) -> dict | None:
+    if mi_code:
+        target = mi_code
+        match_by = "mi_code"
+        label = point.get("alleged_item") or mi_code
+    else:
+        target = point.get("alleged_item")
+        match_by = "name"
+        label = target
+    if not target:
+        return None
+    summary = patient_db.fee_amount_summary(enc, target, by=match_by)
+    if not summary.get("line_count") or not summary.get("negative_count"):
+        return None
+    reversal = summary.get("reversal_status")
+    detail = f"{label}收费汇总：{_charge_summary_text(summary)}"
+    if reversal == "fully_reversed":
+        detail += "，正向收费已被负向记录全额冲销；若扣款依据为最终结算支付，可主张未形成实际支付。"
+    elif reversal == "partially_reversed":
+        detail += "，存在负向冲销记录但未全额冲销，需按最终结算金额复核。"
+    else:
+        detail += "，存在负向记录，需人工复核冲销关系。"
+    return _finalize({
+        "point_id": point["point_id"],
+        "check_id": f"{point['point_id']}-charge-summary",
+        "check_type": "charge_summary",
+        "discrepancy": reversal == "fully_reversed",
+        "matched_fee_item_ids": summary.get("fee_item_ids") or [],
+        "source_evidence_ids": [],
+        "source_evidence": [],
+        "charge_summary": summary,
+        "db_proof": f"fee_item signed amount summary for {match_by}={target}: {_charge_summary_text(summary)}",
+        "detail": detail,
+    })
+
+
+def _same_type_overlap_check(enc, point: dict) -> dict:
+    pid = point["point_id"]
+    names = [n for n in (point.get("involved_items") or []) if n]
+    summary = patient_db.overlap_summary_for_items(enc, names, day=point.get("alleged_date"))
+    ev = patient_db.evidence_records_for_item_names(enc, names, limit=5)
+    eids = _evidence_ids(ev)
+    item_bits = []
+    fully_reversed = []
+    for item in summary.get("items") or []:
+        item_bits.append(f"{item.get('target')}({_charge_summary_text(item)})")
+        if item.get("reversal_status") == "fully_reversed":
+            fully_reversed.append(str(item.get("target") or ""))
+    overlap_dates = summary.get("overlap_dates") or []
+    if overlap_dates:
+        detail = f"{'、'.join(names)}存在同日正向收费重叠，重叠日期：{', '.join(overlap_dates)}"
+    else:
+        detail = f"未见{'、'.join(names)}同日正向收费重叠"
+    if item_bits:
+        detail += f"；费用净额：{'；'.join(item_bits)}"
+    if fully_reversed:
+        detail += f"；其中{', '.join([n for n in fully_reversed if n])}已全额冲销，若扣款依据为最终结算支付，需按净额复核。"
+    return _finalize({
+        "point_id": pid,
+        "check_id": f"{pid}-same-type-overlap",
+        "check_type": "same_type_overlap",
+        "discrepancy": bool(fully_reversed),
+        "status": "valid",
+        "date_range": point.get("alleged_date"),
+        "involved_items": names,
+        "matched_fee_item_ids": [
+            fid
+            for item in summary.get("items") or []
+            for fid in (item.get("fee_item_ids") or [])
+        ],
+        "source_evidence_ids": eids,
+        "source_evidence": ev,
+        "charge_summary": summary,
+        "db_proof": f"fee_item same-type overlap summary: {detail}",
+        "detail": detail,
+    })
+
+
 def _same_incision_discount_check(enc, point: dict) -> dict:
     pid = point["point_id"]
     names = [n for n in (point.get("involved_items") or []) if n]
@@ -190,6 +286,10 @@ def main() -> int:
             checks.append(_same_incision_discount_check(enc, p))
             continue
 
+        if p.get("involved_items") and p.get("alleged_violation_type") == "一天内重复收费" and ms != "not_found":
+            checks.append(_same_type_overlap_check(enc, p))
+            continue
+
         # ambiguous（多候选项目）/ rule_match_status=multiple（多规则）→ 不作硬反驳，转人工复核
         if ms == "ambiguous" or p.get("rule_match_status") == "multiple":
             checks.append({
@@ -206,18 +306,28 @@ def main() -> int:
         if ms == "not_found":
             code = p.get("alleged_code")
             name = p.get("alleged_item") or ""
-            if code:
+            involved = [item for item in (p.get("involved_items") or []) if item]
+            if involved:
+                criteria = [f"item_name LIKE '%{item}%'" for item in involved]
+                match_criteria = criteria
+                proof_criteria = " AND ".join(f"({criterion}) → 0 行" for criterion in criteria)
+                detail_name = "、".join(involved)
+            elif code:
                 match_criteria = f"mi_code='{code}'"
+                proof_criteria = match_criteria
+                detail_name = name
             else:
                 match_criteria = f"item_name LIKE '%{name}%'"
+                proof_criteria = match_criteria
+                detail_name = name
             checks.append(_finalize({
                 "point_id": pid, "check_id": f"{pid}-existence", "check_type": "existence",
                 "discrepancy": True, "claimed_mi_code": code, "actual_mi_code": None,
                 "matched_fee_item_ids": [], "source_evidence_ids": [], "absence_checked": True,
                 "source_evidence": [],
                 "match_criteria": match_criteria,
-                "db_proof": f"fee_item WHERE {match_criteria} AND refund_flag=0 → 0 行",
-                "detail": f"认定项目在病历中不存在（{name}）",
+                "db_proof": f"fee_item WHERE {proof_criteria} AND refund_flag=0 → 0 行",
+                "detail": f"认定项目在病历中不存在（{detail_name}）",
             }))
             continue
         fee_ids = patient_db.fee_item_ids(enc, mi, None) if mi else []
@@ -240,6 +350,9 @@ def main() -> int:
                 "source_evidence": ev,
                 "detail": f"项目存在（{p.get('alleged_item') or ''}）",
             }))
+        charge_check = _charge_summary_check(enc, p, mi)
+        if charge_check:
+            checks.append(charge_check)
         if matched and not mi and p.get("alleged_violation_type"):
             checks.append(_finalize({
                 "point_id": pid, "check_id": f"{pid}-rule", "check_type": "rule_applicability",
@@ -266,14 +379,25 @@ def main() -> int:
             day = p.get("alleged_date")
             scope = "per_day" if day else "per_visit"
             actual = patient_db.count_lines(enc, mi, day)
+            policy_limit = p.get("policy_limit_count")
+            basis_status = None
+            basis_text = ""
+            if policy_limit is not None:
+                basis_status = "basis_found" if p.get("candidate_rule_ids") else "basis_missing"
+                basis_text = (
+                    f"；通知同时声称政策上限为{policy_limit}次，"
+                    f"{'本地规则库已命中依据' if basis_status == 'basis_found' else '但本地规则库未命中该上限依据'}"
+                )
             checks.append(_finalize({
                 "point_id": pid, "check_id": f"{pid}-count", "check_type": "count",
                 "discrepancy": int(p["alleged_count"]) != actual,
                 "claimed_count": int(p["alleged_count"]), "actual_count": actual,
                 "count_scope": scope, "date_range": day, "claimed_mi_code": mi, "actual_mi_code": mi,
+                "policy_limit_count": policy_limit,
+                "policy_basis_status": basis_status,
                 "matched_fee_item_ids": patient_db.fee_item_ids(enc, mi, day), "source_evidence_ids": eids,
                 "source_evidence": ev,
-                "detail": f"通知称{scope} {p['alleged_count']}次，病历 {actual}次",
+                "detail": f"通知称{scope} {p['alleged_count']}次，病历 {actual}次{basis_text}",
             }))
         # rule_applicability —— 以 evaluations.json 实际判定为准（非仅看规则存在）
         vt = p.get("alleged_violation_type")
@@ -300,12 +424,15 @@ def main() -> int:
             db_proof = f"evaluate({mi},{vt}) → {ev_st}" if ev_st else f"applicable_rules({mi},{vt}) → {len(rules)} 条规则"
             if not rules:
                 detail = f"通知援引 {vt}，但本地规则库未命中该药品/项目的限制依据；需补充医保政策或药品说明书"
+                policy_basis_status = "basis_missing"
             else:
                 detail = f"通知援引 {vt}：规则{'有' if rules else '无'}、判定={ev_st or 'n/a'} → {ra_status}"
+                policy_basis_status = "basis_found"
             checks.append(_finalize({
                 "point_id": pid, "check_id": f"{pid}-rule", "check_type": "rule_applicability",
                 "discrepancy": discrepancy, "rule_id": rid, "rule_applicability_status": ra_status,
                 "evaluation_status": ev_st, "db_proof": db_proof, "claimed_mi_code": mi, "actual_mi_code": mi,
+                "policy_basis_status": policy_basis_status,
                 "matched_fee_item_ids": fee_ids, "source_evidence_ids": merged_eids,
                 "source_evidence": merged_ev,
                 "detail": detail,

@@ -318,9 +318,10 @@ def _validate_appeal_items(
             "appeal_reason",
         ):
             errors.append({"code": "appeal_suggested_argument_required", "point_id": aid})
-        if support == "risk_for_appeal" and _is_drug_age_notice(notice_by_point.get(pid), a):
+        if support in {"strong_support", "partial_support", "risk_for_appeal"} and _is_drug_age_notice(notice_by_point.get(pid), a):
             if not _has_policy_or_label_basis(a, evidence, point_checks):
-                errors.append({"code": "drug_age_risk_requires_policy_evidence", "point_id": aid})
+                code = "drug_age_risk_requires_policy_evidence" if support == "risk_for_appeal" else "drug_age_requires_policy_evidence"
+                errors.append({"code": code, "point_id": aid, "support_status": support})
         if pid in low_conf_pids and support in {"strong_support", "partial_support"}:
             errors.append({"code": "appeal_on_low_confidence_point", "point_id": aid, "support_status": support})
         # 申诉点必须是通知里真实存在的争议点（避免凭空捏造 point_id）
