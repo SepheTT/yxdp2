@@ -185,3 +185,19 @@ class TestReconcile(SkillTestCase):
         self.assertEqual(c["policy_limit_count"], 2)
         self.assertEqual(c["policy_basis_status"], "basis_missing")
         self.assertIn("本地规则库未命中该上限依据", c["detail"])
+
+    def test_count_policy_basis_ignores_non_frequency_candidate_rule(self):
+        synthetic = {"points": [{
+            "point_id": "P-LIMIT",
+            "alleged_item": "儿童专用项目",
+            "matched_mi_code": "A-CHILD",
+            "match_status": "matched",
+            "candidate_rule_ids": ["R-CHILD"],
+            "alleged_count": 1,
+            "policy_limit_count": 2,
+            "alleged_violation_type": "一天内重复收费",
+        }]}
+        (self.work / "notice_points.json").write_text(json.dumps(synthetic, ensure_ascii=False))
+        c = next(c for c in self._checks() if c["point_id"] == "P-LIMIT" and c["check_type"] == "count")
+        self.assertEqual(c["policy_basis_status"], "basis_missing")
+        self.assertIn("本地规则库未命中该上限依据", c["detail"])

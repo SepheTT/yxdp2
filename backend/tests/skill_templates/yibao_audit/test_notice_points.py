@@ -127,11 +127,18 @@ class TestNoticePoints(SkillTestCase):
 
     def test_freeform_count_notice_extracts_bracket_item(self):
         import notice_points
-        pts = notice_points.parse_points("单次就诊中，诊疗项目【住院诊查费（普通）】实际开具6次，其上限为5，超出限定频次")
+        pts = notice_points.parse_points("单次就诊中，诊疗项目【住院诊查费（普通）】实际开具6次，其上限为5次，超出限定频次")
         self.assertEqual(len(pts), 1)
         self.assertEqual(pts[0]["alleged_violation_type"], "一天内重复收费")
         self.assertEqual(pts[0]["alleged_item"], "住院诊查费（普通）")
         self.assertEqual(pts[0]["policy_limit_count"], 5)
+
+    def test_count_limit_does_not_parse_price_limit_as_frequency(self):
+        import notice_points
+        pts = notice_points.parse_points("诊疗项目【超限检查项目】实际开具6次，限价5元/次，疑似超标准收费")
+        self.assertEqual(len(pts), 1)
+        self.assertEqual(pts[0]["alleged_count"], 6)
+        self.assertIsNone(pts[0]["policy_limit_count"])
 
     def test_same_type_repeated_items_are_kept_as_involved_items(self):
         fixtures.add_same_type_nursing_reversal_case(self.enc_path)

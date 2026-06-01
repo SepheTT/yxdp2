@@ -140,8 +140,9 @@ def _checks_by_point(reconciliation_checks: list[dict[str, Any]]) -> dict[str, l
 
 
 def _best_check(checks: list[dict[str, Any]]) -> dict[str, Any] | None:
+    fact_only_checks = {"charge_summary", "same_type_overlap"}
     for check in checks:
-        if check.get("discrepancy"):
+        if check.get("discrepancy") and _text(check.get("check_type")) not in fact_only_checks:
             return check
     preferred = {"same_type_overlap", "charge_summary", "count", "rule_applicability"}
     for check in checks:

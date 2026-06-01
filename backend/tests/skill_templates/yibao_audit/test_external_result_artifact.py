@@ -321,6 +321,61 @@ class TestExternalResultArtifact(SkillTestCase):
         self.assertIn("上限5次政策依据", item["reasoning"])
         self.assertIn("P1-count", item["evidence_ids"])
 
+    def test_charge_summary_discrepancy_does_not_hide_count_support_check(self):
+        (self.work / "validation.json").write_text(json.dumps({"valid": True, "errors": []}))
+        (self.work / "audit_context.json").write_text(json.dumps({
+            "mode": "comprehensive",
+            "source_kind": "structured",
+        }, ensure_ascii=False))
+        (self.work / "notice_points.json").write_text(json.dumps({"points": [{
+            "point_id": "P1",
+            "alleged_item": "住院诊查费（普通）",
+            "raw_text": "住院诊查费（普通）实际开具6次，其上限为5次。",
+        }]}, ensure_ascii=False))
+        (self.work / "reconciliation.json").write_text(json.dumps({"checks": [
+            {
+                "point_id": "P1",
+                "check_id": "P1-charge-summary",
+                "check_type": "charge_summary",
+                "discrepancy": True,
+                "status": "valid",
+                "detail": "住院诊查费收费汇总：正向金额60，负向金额-60，最终净额0",
+                "db_proof": "fee_item signed amount summary: net=0",
+            },
+            {
+                "point_id": "P1",
+                "check_id": "P1-count",
+                "check_type": "count",
+                "discrepancy": True,
+                "status": "valid",
+                "claimed_count": 5,
+                "actual_count": 6,
+                "policy_limit_count": 5,
+                "policy_basis_status": "basis_found",
+                "detail": "通知称上限5次，病历6次，本地规则库已命中依据",
+                "db_proof": "count(住院诊查费)=6; policy_limit=5; basis_found",
+            },
+        ]}, ensure_ascii=False))
+        (self.output / "audit_result.json").write_text(json.dumps({
+            "mode": "comprehensive",
+            "findings": [],
+            "appeal_items": [{
+                "point_id": "P1",
+                "alleged_item": "住院诊查费（普通）",
+                "support_status": "insufficient_info",
+                "reasoning": "",
+                "evidence": [],
+            }],
+            "reconciliation": [],
+        }, ensure_ascii=False))
+
+        import assemble_external_result
+
+        artifact = assemble_external_result.build_external_result("report")
+        item = artifact["appeal_items"][0]
+        self.assertEqual(item["support_status"], "strong_support")
+        self.assertIn("本地规则库已命中依据", item["reasoning"])
+
     def test_non_discrepant_count_policy_detail_beats_existence_fallback(self):
         (self.work / "validation.json").write_text(json.dumps({"valid": True, "errors": []}))
         (self.work / "audit_context.json").write_text(json.dumps({

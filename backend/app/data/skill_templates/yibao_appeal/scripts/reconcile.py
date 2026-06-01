@@ -78,6 +78,26 @@ def _line_summary(lines: list[dict]) -> str:
     return "；".join(parts)
 
 
+def _is_count_policy_rule(rule: dict) -> bool:
+    text = " ".join(
+        str(rule.get(key) or "")
+        for key in ("rule_name", "violation_type", "rule_content", "basis", "violation_message", "ref_rule_id")
+    )
+    return any(token in text for token in ("频次", "次数", "重复", "多次", "上限", "不超过", "最多", "每日", "每天", "每次", "每疗程"))
+
+
+def _count_policy_basis_status(rule_conn, mi_code: str | None, region: str, candidate_rule_ids: list[str] | None) -> str:
+    ids = {str(item or "") for item in (candidate_rule_ids or []) if str(item or "")}
+    if not ids or not mi_code:
+        return "basis_missing"
+    rules = [
+        rule
+        for rule in rule_db.applicable_rules(rule_conn, mi_code, region)
+        if str(rule.get("id") or "") in ids
+    ]
+    return "basis_found" if any(_is_count_policy_rule(rule) for rule in rules) else "basis_missing"
+
+
 def _fmt_amount(value) -> str:
     try:
         num = float(value or 0)
@@ -383,7 +403,7 @@ def main() -> int:
             basis_status = None
             basis_text = ""
             if policy_limit is not None:
-                basis_status = "basis_found" if p.get("candidate_rule_ids") else "basis_missing"
+                basis_status = _count_policy_basis_status(rule, mi, region, p.get("candidate_rule_ids"))
                 basis_text = (
                     f"；通知同时声称政策上限为{policy_limit}次，"
                     f"{'本地规则库已命中依据' if basis_status == 'basis_found' else '但本地规则库未命中该上限依据'}"
