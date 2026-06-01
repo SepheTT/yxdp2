@@ -12,6 +12,37 @@ if str(_BACKEND_DIR) not in sys.path:
 
 
 class TestLlmModelSwitchSettings(unittest.TestCase):
+    def test_llm_registry_tls_allows_debug_loopback_http(self):
+        from app.api.v1 import llm_registry
+
+        request = SimpleNamespace(
+            headers={},
+            url=SimpleNamespace(scheme="http"),
+            client=SimpleNamespace(host="127.0.0.1"),
+        )
+        settings = SimpleNamespace(llm_mock_mode=False, auth_debug_mode=True)
+
+        with patch.object(llm_registry, "get_settings", return_value=settings):
+            llm_registry._require_tls(request)
+
+    def test_llm_registry_tls_rejects_debug_non_loopback_http(self):
+        from fastapi import HTTPException
+
+        from app.api.v1 import llm_registry
+
+        request = SimpleNamespace(
+            headers={},
+            url=SimpleNamespace(scheme="http"),
+            client=SimpleNamespace(host="203.0.113.10"),
+        )
+        settings = SimpleNamespace(llm_mock_mode=False, auth_debug_mode=True)
+
+        with patch.object(llm_registry, "get_settings", return_value=settings):
+            with self.assertRaises(HTTPException) as raised:
+                llm_registry._require_tls(request)
+
+        self.assertEqual(raised.exception.status_code, 426)
+
     def test_sync_registry_models_adds_deepseek_to_existing_provider(self):
         from app.services import llm_registry_service as service
 

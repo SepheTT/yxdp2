@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from ipaddress import ip_address
 from typing import Any, Optional
 
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Request
@@ -103,11 +104,27 @@ def _require_phase0(conn) -> None:
 
 
 def _require_tls(request: Request) -> None:
-    if get_settings().llm_mock_mode:
+    settings = get_settings()
+    if settings.llm_mock_mode:
+        return
+    if getattr(settings, "auth_debug_mode", False) and _is_loopback_client(request):
         return
     proto = request.headers.get("x-forwarded-proto") or request.url.scheme
     if proto != "https":
         raise HTTPException(status_code=426, detail={"code": "https_required"})
+
+
+def _is_loopback_client(request: Request) -> bool:
+    client_host = getattr(getattr(request, "client", None), "host", None)
+    if not client_host:
+        return False
+    host = str(client_host).strip().lower().strip("[]")
+    if host == "localhost":
+        return True
+    try:
+        return ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 def _check_etag(conn, if_match: Optional[str]) -> None:
