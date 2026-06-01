@@ -36,7 +36,40 @@ Content-Type: multipart/form-data
 Idempotency-Key: <唯一请求键>
 ```
 
-`Idempotency-Key` 必填。建议每次新病例调用生成一个 UUID。同一个 `Idempotency-Key` 重复提交时，平台会返回第一次创建任务的响应。
+`Idempotency-Key` 必填。它表示“本次创建任务请求”的幂等键，不是病例号，也不是患者 ID。
+
+调用方必须按下面规则使用：
+
+- 同一次请求因为网络超时、连接中断等原因需要重试时，可以复用同一个 `Idempotency-Key`。
+- 只要希望平台重新创建并执行一个新任务，就必须使用新的 `Idempotency-Key`。
+- 同一个病例、同一个患者、同一个文件，如果要重新跑一次，也必须使用新的 `Idempotency-Key`。
+- 不要只用病例号作为 `Idempotency-Key`，例如不要固定使用 `appeal-ZY0010000008371`。
+
+推荐格式：
+
+```text
+insurance-appeal-<uuid>
+```
+
+或：
+
+```text
+appeal-<病例号>-<请求时间戳>-<uuid短串>
+```
+
+示例：
+
+```text
+appeal-ZY0010000008371-20260601T193500Z-a1b2c3
+```
+
+如果相同 `Idempotency-Key` 被重复提交，平台会返回第一次创建任务的响应；这意味着返回的 `external_run_id` 可能是旧任务 ID，不会触发新的执行。如果同一个 `Idempotency-Key` 搭配了不同请求内容，响应头可能包含：
+
+```http
+X-Idempotency-Mismatch: true
+```
+
+调用方看到该响应头时，应认为本次请求没有创建新任务，需要更换新的 `Idempotency-Key` 后重新提交。
 
 ### 3.1 multipart 字段
 
@@ -122,7 +155,7 @@ curl -s -X POST "https://myclaw.chocwell.com/api/v1/external/skill-runs" \
 | `external_run_id` | 外部任务 ID，用于查询任务状态和结果 |
 | `external_skill_id` | 本次调用的接口 ID |
 | `status` | 创建后的初始状态，通常为 `accepted` |
-| `idempotent_replay` | 是否为幂等重放返回 |
+| `idempotent_replay` | 是否为幂等重放返回。若为 `true`，表示本次创建请求复用了旧 `Idempotency-Key`，平台返回的是第一次创建任务的响应，没有创建新任务 |
 | `created_at` | 任务创建时间 |
 
 ## 5. 查询任务结果
@@ -443,17 +476,18 @@ POST /external/skill-runs/{external_run_id}/cancel
 
 1. 固定使用 `external_skill_id = insurance_appeal.v2`。
 2. 不要使用旧的 `insurance_appeal.v1`。
-3. 每次新病例提交使用新的 `Idempotency-Key`。
-4. 轮询间隔建议 2-5 秒。
-5. 成功时主要消费：
+3. 每次希望重新执行任务时，都必须使用新的 `Idempotency-Key`；同一病例重跑也不能复用旧 key。
+4. `Idempotency-Key` 不能只填病例号或患者 ID；推荐使用 `insurance-appeal-<uuid>`，或 `appeal-<病例号>-<时间戳>-<uuid短串>`。
+5. 轮询间隔建议 2-5 秒。
+6. 成功时主要消费：
    - `result.appeal_items`
    - `result.reconciliation`
    - `result.evidence`
    - `result.report_markdown`
-6. `suggested_argument = null` 不代表任务失败，应结合 `support_status`、`reasoning`、`next_action`、`required_materials` 判断下一步动作。
-7. 正式申诉材料优先使用 `support_status = strong_support` 或 `partial_support` 且已绑定证据的条目。
-8. `risk_for_appeal` 表示当前事实对申诉不利，不建议直接形成正式申诉。
-9. `insufficient_info` 表示信息不足，应补充材料后再判断。
+7. `suggested_argument = null` 不代表任务失败，应结合 `support_status`、`reasoning`、`next_action`、`required_materials` 判断下一步动作。
+8. 正式申诉材料优先使用 `support_status = strong_support` 或 `partial_support` 且已绑定证据的条目。
+9. `risk_for_appeal` 表示当前事实对申诉不利，不建议直接形成正式申诉。
+10. `insufficient_info` 表示信息不足，应补充材料后再判断。
 
 ## 17. 与其他 skill 的统一返回关系
 
