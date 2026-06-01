@@ -22,9 +22,11 @@ import logging
 from datetime import datetime, timezone
 from typing import Any, Callable
 
+from app.core.config import get_settings
 from app.core.database import fetch_one, get_conn
 from app.graph.cancellation import ReviewRunCancelled
 from app.graph.progress import ProgressCallback
+from app.services.llm_registry_service import register_run_resolver_context
 from app.skills_runtime.dispatch import (
     EXECUTION_PATH_V2_DECLARATIVE,
     V2RouteDecision,
@@ -311,6 +313,12 @@ def _make_before_step_boundary(
     return _before_step
 
 
+def _registry_mode_needs_run_config_version(conn: Any) -> bool:
+    if not _supports_cancel_query(conn):
+        return False
+    return getattr(get_settings(), "model_registry_enabled", "false") in {"shadow", "true"}
+
+
 def execute_v2_declarative(
     conn: Any,
     state: dict[str, Any],
@@ -368,6 +376,14 @@ def execute_v2_declarative(
     # covers parse / reason / retrieve, not just the finalize step itself.
     initial_state = dict(state or {})
     initial_state.setdefault("_v2_started_at", datetime.now(timezone.utc))
+    if _registry_mode_needs_run_config_version(conn):
+        resolver_context = register_run_resolver_context(
+            conn,
+            source_kind="review_run",
+            source_id=review_run_id,
+            config_version=initial_state.get("llm_config_version"),
+        )
+        initial_state["llm_config_version"] = resolver_context.config_version
 
     halt_cb, skip_cb = _make_blocked_gate_callbacks()
     savepoint_active = (

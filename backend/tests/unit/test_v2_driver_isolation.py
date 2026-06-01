@@ -3,6 +3,7 @@ from __future__ import annotations
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -258,6 +259,41 @@ class V2SavepointTests(unittest.TestCase):
         self.assertNotIn("SAVEPOINT v2_run_savepoint", conn.calls)
         self.assertNotIn("RELEASE SAVEPOINT v2_run_savepoint", conn.calls)
         self.assertGreaterEqual(conn.calls.count("COMMIT"), 2)
+
+    def test_registry_mode_stamps_llm_config_version_for_v2_run(self) -> None:
+        from app.skills_runtime import v2_driver
+        from app.skills_runtime.pipeline_plan import compile_pipeline_plan
+        from app.skills_runtime.pipeline_runner import PipelineStepRegistry
+        from app.skills_runtime.v2_driver import execute_v2_declarative
+
+        seen_versions: list[int | None] = []
+        registry = PipelineStepRegistry()
+        registry.register(
+            "extract_patient_facts",
+            lambda s, *a, **k: seen_versions.append(s.get("llm_config_version")) or s,
+        )
+        plan = compile_pipeline_plan(["extract_patient_facts"], capability_type="pharma_analysis")
+
+        with patch.object(
+            v2_driver,
+            "_registry_mode_needs_run_config_version",
+            return_value=True,
+        ), patch.object(
+            v2_driver,
+            "register_run_resolver_context",
+            return_value=SimpleNamespace(config_version=42),
+        ) as register_context, patch.object(
+            v2_driver,
+            "build_legacy_graph_step_registry",
+            return_value=registry,
+        ):
+            result = execute_v2_declarative(object(), _state(), decision=_decision(plan=plan))
+
+        register_context.assert_called_once()
+        self.assertEqual(register_context.call_args.kwargs["source_kind"], "review_run")
+        self.assertEqual(register_context.call_args.kwargs["source_id"], "rr-1")
+        self.assertEqual(result["llm_config_version"], 42)
+        self.assertEqual(seen_versions, [42])
 
     def test_chart_qc_closes_transaction_before_reasoning_units(self) -> None:
         from app.skills_runtime import v2_driver
