@@ -20,6 +20,7 @@ CAPABILITIES = {"chat", "reasoning"}
 PROVIDER_TYPES = {"openai_compatible"}
 STATUSES = {"enabled", "disabled", "archived"}
 RESOLVED_CACHE_MAXSIZE = 256
+DEEPSEEK_V4_FLASH_MODEL_NAME = "deepseek-v4-flash"
 logger = logging.getLogger(__name__)
 
 
@@ -118,6 +119,23 @@ def _capability_json(value: Any) -> list[str]:
 def _alias_from_model_name(value: str) -> str:
     alias = re.sub(r"[^A-Za-z0-9_.:-]+", "-", str(value or "").strip()).strip("-._:")
     return alias[:128] or f"model-{uuid.uuid4().hex[:8]}"
+
+
+def _ordered_unique(values: list[str]) -> list[str]:
+    seen: set[str] = set()
+    result: list[str] = []
+    for value in values:
+        item = str(value or "").strip()
+        if not item or item in seen:
+            continue
+        seen.add(item)
+        result.append(item)
+    return result
+
+
+def _settings_model_candidates(settings: Settings) -> list[str]:
+    env_models = [m.strip() for m in str(settings.chat_available_models or "").split(",") if m.strip()]
+    return _ordered_unique([*env_models, settings.llm_model_name, DEEPSEEK_V4_FLASH_MODEL_NAME])
 
 
 def _fingerprint_api_base(value: str) -> str:
@@ -310,6 +328,102 @@ def bootstrap_llm_registry(conn) -> dict[str, Any]:
     seed_task_routing_from_code(conn, allow_single_bootstrap_fallback=True)
     _after_config_write(conn, get_config_version(conn))
     return {"seeded": True, "provider_id": provider_id, "model_id": model_id}
+
+
+def _select_registry_sync_provider(conn) -> dict[str, Any] | None:
+    return fetch_one(
+        conn,
+        """
+        SELECT p.provider_id
+        FROM llm_model_registry m
+        JOIN llm_provider p ON p.provider_id = m.provider_id
+        WHERE p.status = 'enabled'
+          AND m.status = 'enabled'
+        ORDER BY m.is_default_chat DESC, p.is_bootstrap DESC, m.is_bootstrap DESC, m.sort_order ASC
+        LIMIT 1
+        """,
+    ) or fetch_one(
+        conn,
+        """
+        SELECT provider_id
+        FROM llm_provider
+        WHERE status = 'enabled'
+        ORDER BY is_bootstrap DESC, created_at ASC
+        LIMIT 1
+        """,
+    )
+
+
+def _unique_model_alias(conn, model_name: str) -> str:
+    base = _alias_from_model_name(model_name)
+    alias = base
+    for index in range(2, 100):
+        row = fetch_one(conn, "SELECT model_id FROM llm_model_registry WHERE model_alias = %s", (alias,))
+        if not row:
+            return alias
+        alias = f"{base[:124]}-{index}"
+    return f"{base[:119]}-{uuid.uuid4().hex[:8]}"
+
+
+def sync_registry_models_from_settings(conn) -> dict[str, Any]:
+    """Ensure env-declared chat models and deepseek-v4-flash exist in the registry.
+
+    The sync reuses the currently active/bootstrap provider so URL and key stay
+    unchanged. Existing rows, including disabled or archived rows, are left untouched.
+    Synced models are ordinary registry rows; only the original seeded env model
+    keeps bootstrap identity.
+    """
+    settings = get_settings()
+    candidates = _settings_model_candidates(settings)
+    provider = _select_registry_sync_provider(conn)
+    if not provider or not candidates:
+        return {"created_models": [], "global_config_version": get_config_version(conn)}
+
+    sort_row = fetch_one(conn, "SELECT COALESCE(MAX(sort_order), 0) + 10 AS next_sort_order FROM llm_model_registry")
+    next_sort_order = int((sort_row or {}).get("next_sort_order") or 10)
+    created: list[str] = []
+    provider_id = str(provider["provider_id"])
+    for model_name in candidates:
+        existing = fetch_one(
+            conn,
+            """
+            SELECT model_id
+            FROM llm_model_registry
+            WHERE model_name = %s
+            LIMIT 1
+            """,
+            (model_name,),
+        )
+        if existing:
+            continue
+        model_id = f"llmm_{uuid.uuid4().hex}"
+        alias = _unique_model_alias(conn, model_name)
+        execute(
+            conn,
+            """
+            INSERT INTO llm_model_registry (
+              model_id, provider_id, model_alias, model_name, display_name, capabilities,
+              status, is_default_chat, is_bootstrap, sort_order, created_at, updated_at
+            )
+            VALUES (%s, %s, %s, %s, %s, %s::jsonb, 'enabled', false, false, %s, now(), now())
+            """,
+            (
+                model_id,
+                provider_id,
+                alias,
+                model_name,
+                model_name,
+                json.dumps(["chat", "reasoning"]),
+                next_sort_order,
+            ),
+        )
+        created.append(model_name)
+        next_sort_order += 10
+    if not created:
+        return {"created_models": [], "global_config_version": get_config_version(conn)}
+    version = _bump_config_version(conn)
+    _after_config_write(conn, version)
+    return {"created_models": created, "global_config_version": version}
 
 
 def seed_task_routing_from_code(conn, *, allow_single_bootstrap_fallback: bool = False) -> None:
@@ -813,8 +927,13 @@ def phase0_status(conn) -> dict[str, Any]:
 
 
 def list_registry(conn) -> dict[str, Any]:
+    forced_row = fetch_one(conn, "SELECT registry_forced_disabled FROM llm_config_version WHERE singleton = true")
+    settings = get_settings()
     return {
         "global_config_version": get_config_version(conn),
+        "model_registry_enabled": settings.model_registry_enabled,
+        "effective_model_registry_mode": effective_model_registry_mode(conn, settings),
+        "registry_forced_disabled": bool(forced_row and forced_row.get("registry_forced_disabled")),
         "providers": fetch_all(conn, "SELECT provider_id, provider_name, display_name, provider_type, api_base, api_key_kid, status, is_bootstrap, created_at, updated_at FROM llm_provider ORDER BY provider_name"),
         "models": fetch_all(conn, "SELECT model_id, provider_id, model_alias, model_name, display_name, capabilities, status, is_default_chat, is_bootstrap, sort_order, created_at, updated_at FROM llm_model_registry ORDER BY sort_order, model_alias"),
         "task_routing": fetch_all(conn, "SELECT task_name, capability, model_id, description, is_bootstrap, created_at, updated_at FROM llm_task_routing ORDER BY task_name"),
@@ -947,25 +1066,45 @@ def update_model(conn, model_id: str, **fields: Any) -> dict[str, Any]:
     return {"model_id": model_id, "global_config_version": version}
 
 
-def promote_default_model(conn, model_id: str) -> dict[str, Any]:
-    model = fetch_one(
+def _sync_bootstrap_task_routes_without_version(conn, model_id: str) -> int:
+    row = fetch_one(
         conn,
         """
-        SELECT m.model_id
-        FROM llm_model_registry m
-        JOIN llm_provider p ON p.provider_id = m.provider_id
-        WHERE m.model_id = %s AND m.status = 'enabled' AND p.status = 'enabled'
+        WITH updated AS (
+            UPDATE llm_task_routing
+            SET model_id = %s,
+                updated_at = now()
+            WHERE is_bootstrap = true
+              AND model_id != %s
+            RETURNING 1
+        )
+        SELECT count(*) AS c FROM updated
         """,
-        (model_id,),
+        (model_id, model_id),
     )
-    if not model:
-        raise ValueError("model_not_active")
-    execute(conn, "UPDATE llm_model_registry SET is_default_chat = false WHERE is_default_chat = true")
-    execute(conn, "UPDATE llm_model_registry SET is_default_chat = true, updated_at = now() WHERE model_id = %s", (model_id,))
+    return int((row or {}).get("c") or 0)
+
+
+def promote_default_model(conn, model_id: str) -> dict[str, Any]:
+    return promote_default_model_and_sync_bootstrap_routes(conn, model_id)
+
+
+def promote_default_model_and_sync_bootstrap_routes(conn, model_id: str) -> dict[str, Any]:
+    try:
+        _promote_default_model_without_version(conn, model_id)
+    except ValueError as exc:
+        if str(exc) == "fallback_default_model_not_active":
+            raise ValueError("model_not_active") from exc
+        raise
+    route_count = _sync_bootstrap_task_routes_without_version(conn, model_id)
     ensure_exactly_one_active_default(conn)
     version = _bump_config_version(conn)
     _after_config_write(conn, version)
-    return {"model_id": model_id, "global_config_version": version}
+    return {
+        "model_id": model_id,
+        "bootstrap_task_routes_synced": route_count,
+        "global_config_version": version,
+    }
 
 
 def _promote_default_model_without_version(conn, model_id: str, *, excluded_provider_id: str | None = None, excluded_model_id: str | None = None) -> None:
@@ -1048,6 +1187,7 @@ def upsert_task_route(conn, *, task_name: str, model_id: str, capability: str = 
         SET capability = EXCLUDED.capability,
             model_id = EXCLUDED.model_id,
             description = EXCLUDED.description,
+            is_bootstrap = false,
             updated_at = now()
         """,
         (task_name, capability, model_id, description),

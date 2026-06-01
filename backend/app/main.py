@@ -134,9 +134,22 @@ async def startup() -> None:
                 bootstrap_llm_registry,
                 ensure_exactly_one_active_default,
                 phase0_status,
+                sync_registry_models_from_settings,
             )
             try:
                 bootstrap_llm_registry(conn)
+                try:
+                    with conn.transaction():
+                        sync_registry_models_from_settings(conn)
+                except Exception as exc:
+                    if settings.model_registry_enabled in {"shadow", "true"}:
+                        if not isinstance(exc, RuntimeError):
+                            logger.error(
+                                "startup_failed",
+                                extra={"event": "startup_failed", "code": type(exc).__name__, "stage": "stage2_model_sync"},
+                            )
+                        raise
+                    logger.warning("LLM registry model sync skipped: %s", exc)
                 registry_row = fetch_one(conn, "SELECT count(*) AS c FROM llm_provider")
                 registry_count = (registry_row or {}).get("c")
                 if int(registry_count or 0) > 0:

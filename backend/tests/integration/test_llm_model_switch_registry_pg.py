@@ -1,0 +1,255 @@
+"""Opt-in PG integration coverage for LLM model registry switching.
+
+Run with:
+    LLM_MODEL_SWITCH_PG_INTEGRATION=1 python3 -m unittest \
+        backend.tests.integration.test_llm_model_switch_registry_pg -v
+"""
+from __future__ import annotations
+
+import os
+import sys
+import unittest
+import uuid
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+PG_DSN = os.environ.get(
+    "PG_DSN",
+    "postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review",
+)
+RUN_INTEGRATION = os.environ.get("LLM_MODEL_SWITCH_PG_INTEGRATION", "") == "1"
+
+
+def _pg_available() -> bool:
+    if not RUN_INTEGRATION:
+        return False
+    try:
+        import psycopg
+
+        with psycopg.connect(PG_DSN, connect_timeout=3) as conn:
+            conn.execute("SELECT 1")
+        return True
+    except Exception:
+        return False
+
+
+def _dsn_with_search_path(dsn: str, schema: str) -> str:
+    parts = urlsplit(dsn)
+    query = parse_qsl(parts.query, keep_blank_values=True)
+    query.append(("options", f"-csearch_path={schema}"))
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment))
+
+
+@unittest.skipUnless(_pg_available(), "Set LLM_MODEL_SWITCH_PG_INTEGRATION=1 + PG available")
+class LlmModelSwitchRegistryPgTests(unittest.TestCase):
+    def setUp(self) -> None:
+        import psycopg
+        from psycopg import sql
+        from psycopg.rows import dict_row
+
+        self.schema = f"test_llm_switch_{uuid.uuid4().hex[:12]}"
+        self.schema_dsn = _dsn_with_search_path(PG_DSN, self.schema)
+        with psycopg.connect(PG_DSN, autocommit=True) as conn:
+            conn.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(self.schema)))
+        self.conn = psycopg.connect(self.schema_dsn, row_factory=dict_row)
+        self._create_registry_tables()
+        self._seed_registry_rows()
+
+    def tearDown(self) -> None:
+        import psycopg
+        from psycopg import sql
+
+        try:
+            self.conn.close()
+        finally:
+            with psycopg.connect(PG_DSN, autocommit=True) as conn:
+                conn.execute(sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(self.schema)))
+
+    def _create_registry_tables(self) -> None:
+        self.conn.execute(
+            """
+            CREATE TABLE llm_provider (
+                provider_id TEXT PRIMARY KEY,
+                provider_name TEXT NOT NULL,
+                display_name TEXT NOT NULL,
+                provider_type TEXT NOT NULL,
+                api_base TEXT NOT NULL,
+                api_key_cipher TEXT NOT NULL,
+                api_key_kid TEXT NOT NULL,
+                status TEXT NOT NULL,
+                is_bootstrap BOOLEAN NOT NULL DEFAULT FALSE,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+            )
+            """
+        )
+        self.conn.execute(
+            """
+            CREATE TABLE llm_model_registry (
+                model_id TEXT PRIMARY KEY,
+                provider_id TEXT NOT NULL REFERENCES llm_provider(provider_id),
+                model_alias TEXT NOT NULL UNIQUE,
+                model_name TEXT NOT NULL,
+                display_name TEXT NOT NULL,
+                capabilities JSONB NOT NULL DEFAULT '["chat", "reasoning"]'::jsonb,
+                status TEXT NOT NULL DEFAULT 'enabled',
+                is_default_chat BOOLEAN NOT NULL DEFAULT FALSE,
+                is_bootstrap BOOLEAN NOT NULL DEFAULT FALSE,
+                sort_order INTEGER NOT NULL DEFAULT 0,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                UNIQUE (provider_id, model_name)
+            )
+            """
+        )
+        self.conn.execute(
+            """
+            CREATE TABLE llm_task_routing (
+                task_name TEXT PRIMARY KEY,
+                capability TEXT NOT NULL DEFAULT 'chat',
+                model_id TEXT NOT NULL REFERENCES llm_model_registry(model_id),
+                description TEXT,
+                is_bootstrap BOOLEAN NOT NULL DEFAULT FALSE,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+            )
+            """
+        )
+        self.conn.execute(
+            """
+            CREATE TABLE llm_config_version (
+                singleton BOOLEAN PRIMARY KEY DEFAULT TRUE,
+                version BIGINT NOT NULL DEFAULT 1,
+                audit_readonly BOOLEAN NOT NULL DEFAULT FALSE,
+                registry_forced_disabled BOOLEAN NOT NULL DEFAULT FALSE,
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+            )
+            """
+        )
+        self.conn.execute(
+            """
+            CREATE TABLE llm_config_snapshot (
+                config_version BIGINT PRIMARY KEY,
+                snapshot_json JSONB NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+            )
+            """
+        )
+        self.conn.execute("INSERT INTO llm_config_version (singleton, version) VALUES (true, 1)")
+        self.conn.commit()
+
+    def _seed_registry_rows(self, *, include_archived_deepseek: bool = False) -> None:
+        self.conn.execute(
+            """
+            INSERT INTO llm_provider (
+                provider_id, provider_name, display_name, provider_type,
+                api_base, api_key_cipher, api_key_kid, status, is_bootstrap
+            )
+            VALUES ('provider-1', 'bootstrap', 'Bootstrap Provider', 'openai_compatible',
+                    'https://gateway.example/v1', 'cipher', 'kid', 'enabled', true)
+            """
+        )
+        self.conn.execute(
+            """
+            INSERT INTO llm_model_registry (
+                model_id, provider_id, model_alias, model_name, display_name,
+                capabilities, status, is_default_chat, is_bootstrap, sort_order
+            )
+            VALUES
+                ('model-m2', 'provider-1', 'MiniMax-M2.7', 'MiniMax-M2.7', 'MiniMax-M2.7',
+                 '["chat", "reasoning"]'::jsonb, 'enabled', true, true, 0),
+                ('model-deepseek', 'provider-1', 'deepseek-v4-flash', 'deepseek-v4-flash', 'deepseek-v4-flash',
+                 '["chat", "reasoning"]'::jsonb, 'enabled', false, false, 10),
+                ('model-custom', 'provider-1', 'custom-pinned', 'custom-pinned', 'custom-pinned',
+                 '["chat", "reasoning"]'::jsonb, 'enabled', false, false, 20)
+            """
+        )
+        if include_archived_deepseek:
+            self.conn.execute(
+                """
+                UPDATE llm_model_registry
+                SET status = 'archived'
+                WHERE model_id = 'model-deepseek'
+                """
+            )
+        self.conn.execute(
+            """
+            INSERT INTO llm_task_routing (task_name, capability, model_id, description, is_bootstrap)
+            VALUES
+                ('extract_patient_facts', 'chat', 'model-m2', 'seed route', true),
+                ('generate_report', 'chat', 'model-m2', 'seed route', true),
+                ('custom_review', 'chat', 'model-m2', 'manual route', false)
+            """
+        )
+        self.conn.commit()
+
+    def _model_for_task(self, task_name: str) -> dict:
+        row = self.conn.execute(
+            "SELECT model_id, is_bootstrap FROM llm_task_routing WHERE task_name = %s",
+            (task_name,),
+        ).fetchone()
+        self.assertIsNotNone(row)
+        return dict(row)
+
+    def test_manual_seed_route_edit_survives_global_switch_roundtrip(self) -> None:
+        from app.services.llm_registry_service import (
+            promote_default_model_and_sync_bootstrap_routes,
+            upsert_task_route,
+        )
+
+        upsert_task_route(
+            self.conn,
+            task_name="extract_patient_facts",
+            model_id="model-custom",
+            description="manual pin",
+        )
+        manual_route = self._model_for_task("extract_patient_facts")
+        self.assertEqual(manual_route["model_id"], "model-custom")
+        self.assertFalse(manual_route["is_bootstrap"])
+
+        promote_default_model_and_sync_bootstrap_routes(self.conn, "model-deepseek")
+        self.assertEqual(self._model_for_task("extract_patient_facts")["model_id"], "model-custom")
+        self.assertEqual(self._model_for_task("generate_report")["model_id"], "model-deepseek")
+        self.assertEqual(self._model_for_task("custom_review")["model_id"], "model-m2")
+
+        promote_default_model_and_sync_bootstrap_routes(self.conn, "model-m2")
+        self.assertEqual(self._model_for_task("extract_patient_facts")["model_id"], "model-custom")
+        self.assertEqual(self._model_for_task("generate_report")["model_id"], "model-m2")
+        self.assertEqual(self._model_for_task("custom_review")["model_id"], "model-m2")
+
+    def test_sync_is_idempotent_and_does_not_revive_archived_deepseek(self) -> None:
+        from app.services import llm_registry_service, system_settings_service
+
+        self.conn.execute("UPDATE llm_model_registry SET status = 'archived' WHERE model_id = 'model-deepseek'")
+        self.conn.commit()
+        settings = SimpleNamespace(
+            chat_available_models="MiniMax-M2.7",
+            llm_model_name="MiniMax-M2.7",
+        )
+        with patch.object(llm_registry_service, "get_settings", return_value=settings), patch.object(
+            system_settings_service,
+            "get_settings",
+            return_value=settings,
+        ):
+            before_version = self.conn.execute("SELECT version FROM llm_config_version").fetchone()["version"]
+            first = llm_registry_service.sync_registry_models_from_settings(self.conn)
+            second = llm_registry_service.sync_registry_models_from_settings(self.conn)
+            after_version = self.conn.execute("SELECT version FROM llm_config_version").fetchone()["version"]
+            available = system_settings_service.get_available_llm_models(self.conn)
+
+        self.assertEqual(first["created_models"], [])
+        self.assertEqual(second["created_models"], [])
+        self.assertEqual(after_version, before_version)
+        self.assertEqual(available, ["MiniMax-M2.7", "custom-pinned"])
+        deepseek = self.conn.execute(
+            "SELECT status FROM llm_model_registry WHERE model_id = 'model-deepseek'"
+        ).fetchone()
+        self.assertEqual(deepseek["status"], "archived")
+
+
+if __name__ == "__main__":
+    unittest.main()

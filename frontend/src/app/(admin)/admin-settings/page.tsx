@@ -64,7 +64,9 @@ export default function AdminSettingsPage() {
   // KB upload approval mode
   const [kbApprovalMode, setKbApprovalMode] = useState<KbUploadApprovalMode>("disabled");
   const [savingKbMode, setSavingKbMode] = useState(false);
-  const modelRegistryMode = modelInfo?.model_registry_enabled ?? "false";
+  const configuredRegistryMode = modelInfo?.model_registry_enabled ?? registry?.model_registry_enabled ?? "false";
+  const modelRegistryMode = modelInfo?.effective_model_registry_mode ?? registry?.effective_model_registry_mode ?? configuredRegistryMode;
+  const registryForcedDisabled = Boolean(modelInfo?.registry_forced_disabled ?? registry?.registry_forced_disabled);
 
   const loadModelInfo = useCallback(async () => {
     try {
@@ -95,25 +97,6 @@ export default function AdminSettingsPage() {
     void getKbUploadApprovalMode().then((r) => setKbApprovalMode(r.mode)).catch(() => {});
   }, [loadModelInfo]);
 
-  const handleSelectModel = useCallback(
-    async (modelName: string) => {
-      if (!modelInfo || modelName === modelInfo.current_model) return;
-      setSaving(true);
-      try {
-        const result = await updateLlmModel(modelName);
-        setModelInfo((prev) =>
-          prev ? { ...prev, current_model: result.current_model } : prev
-        );
-        toast.success(`默认模型已切换为 ${result.current_model}`);
-      } catch {
-        toast.error("切换模型失败");
-      } finally {
-        setSaving(false);
-      }
-    },
-    [modelInfo]
-  );
-
   const reloadRegistry = useCallback(async () => {
     const [info, registryInfo] = await Promise.all([getLlmModelInfo(), getLlmRegistry()]);
     setModelInfo(info);
@@ -121,6 +104,27 @@ export default function AdminSettingsPage() {
     setFallbackModelId((prev) => prev || registryInfo.models.find((m) => m.status === "enabled" && !m.is_default_chat)?.model_id || "");
     return registryInfo;
   }, []);
+
+  const handleSelectModel = useCallback(
+    async (modelName: string) => {
+      if (!modelInfo || modelName === modelInfo.current_model) return;
+      setSaving(true);
+      try {
+        const result = await updateLlmModel(modelName);
+        await reloadRegistry();
+        const routeText =
+          result.source === "registry"
+            ? `，已同步 ${result.bootstrap_task_routes_synced ?? 0} 个系统任务路由`
+            : "";
+        toast.success(`全局运行模型已切换为 ${result.current_model}${routeText}`);
+      } catch {
+        toast.error("切换模型失败");
+      } finally {
+        setSaving(false);
+      }
+    },
+    [modelInfo, reloadRegistry]
+  );
 
   const showWarnings = useCallback((warnings?: string[]) => {
     if (warnings?.includes("temporary-key-data-volatile-after-restart")) {
@@ -195,9 +199,9 @@ export default function AdminSettingsPage() {
   const handlePromoteModel = useCallback(async (modelId: string) => {
     setSaving(true);
     try {
-      await promoteRegistryModel(modelId, registry?.global_config_version);
+      const result = await promoteRegistryModel(modelId, registry?.global_config_version);
       await reloadRegistry();
-      toast.success("默认模型已切换");
+      toast.success(`默认模型已切换，已同步 ${result.bootstrap_task_routes_synced ?? 0} 个系统任务路由`);
     } catch (error) {
       await handleRegistryError(error, "切换默认模型失败");
     } finally {
@@ -297,8 +301,8 @@ export default function AdminSettingsPage() {
 
       <Main>
         <PageSectionCard
-          title="默认 LLM 模型"
-          description="选择全局默认的大语言模型。所有新会话和技能执行将使用此模型，除非单独指定。"
+          title="全局运行模型"
+          description="选择系统运行时默认使用的大语言模型；模型服务接管后会同步系统任务路由。"
         >
           {loading ? (
             <div className="space-y-3">
@@ -309,7 +313,7 @@ export default function AdminSettingsPage() {
             <p className="text-sm text-muted-foreground">无法加载模型配置</p>
           ) : modelInfo.available_models.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              未配置可用模型。请在环境变量 CHAT_AVAILABLE_MODELS 中设置。
+              未配置可用模型。请先在模型服务中新增模型，或配置环境变量候选模型。
             </p>
           ) : (
             <div className="space-y-3">
@@ -353,7 +357,7 @@ export default function AdminSettingsPage() {
               })}
 
               <p className="text-xs text-muted-foreground pt-2">
-                切换后同进程生效，跨进程最多 30 秒生效。已有会话如果单独指定了模型，不受此设置影响。
+                切换后同进程生效，跨进程最多 30 秒生效。模型服务接管时，全局选择会覆盖系统任务路由；历史会话的单独模型选择不作为接管模式下的优先承诺。
               </p>
             </div>
           )}
@@ -378,6 +382,9 @@ export default function AdminSettingsPage() {
                 <Badge variant={modelRegistryMode === "true" ? "success" : modelRegistryMode === "shadow" ? "warning" : "secondary"}>
                   运行路由 {modelRegistryMode === "true" ? "已接管" : modelRegistryMode === "shadow" ? "观察中" : "未接管"}
                 </Badge>
+                {registryForcedDisabled && (
+                  <Badge variant="destructive">DB 已强制关闭接管</Badge>
+                )}
                 {registry.temporary_key_data_volatile && (
                   <span className="text-xs text-amber-700">
                     临时密钥已启用，本次新增或修改的 provider 密钥重启后失效。
@@ -385,7 +392,7 @@ export default function AdminSettingsPage() {
                 )}
                 {modelRegistryMode !== "true" ? (
                   <span className="text-xs text-muted-foreground">
-                  模型服务当前不接管运行时路由；模型执行仍以环境默认配置为准。
+                  模型服务当前不完全接管运行时路由；部分执行路径仍可能使用 legacy 或环境默认配置。
                   </span>
                 ) : null}
               </div>

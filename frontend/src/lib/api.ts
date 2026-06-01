@@ -3961,16 +3961,25 @@ export type LlmModelInfo = {
   available_models: string[];
   env_default: string;
   model_registry_enabled?: "false" | "shadow" | "true";
+  effective_model_registry_mode?: "false" | "shadow" | "true";
+  registry_forced_disabled?: boolean;
 };
 
 export async function getLlmModelInfo(): Promise<LlmModelInfo> {
   return requestJson<LlmModelInfo>("/settings/llm-model");
 }
 
+export type LlmModelUpdateResult = {
+  current_model: string;
+  source?: "registry" | "legacy";
+  bootstrap_task_routes_synced?: number;
+  global_config_version?: number;
+};
+
 export async function updateLlmModel(
   modelName: string
-): Promise<{ current_model: string }> {
-  return requestJson<{ current_model: string }>("/settings/llm-model", {
+): Promise<LlmModelUpdateResult> {
+  return requestJson<LlmModelUpdateResult>("/settings/llm-model", {
     method: "PUT",
     body: JSON.stringify({ model_name: modelName }),
   });
@@ -4014,6 +4023,9 @@ export type LlmTaskRouteRow = {
 
 export type LlmRegistryInfo = {
   global_config_version: number;
+  model_registry_enabled?: "false" | "shadow" | "true";
+  effective_model_registry_mode?: "false" | "shadow" | "true";
+  registry_forced_disabled?: boolean;
   providers: LlmProviderRow[];
   models: LlmRegistryModelRow[];
   task_routing: LlmTaskRouteRow[];
@@ -4030,6 +4042,7 @@ export type LlmRegistryMutationResult = {
   provider_id?: string;
   model_id?: string;
   task_name?: string;
+  bootstrap_task_routes_synced?: number;
   warnings?: string[];
   temporary_key_data_volatile?: boolean;
 };

@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 
 from app.core.config import get_settings
-from app.core.database import execute, fetch_one, utc_now_iso
+from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -459,10 +459,65 @@ def _safe_parse_sources(values: list[str]) -> list[str]:
 _SETTING_KEY_DEFAULT_MODEL = "default_llm_model"
 
 
+def _ordered_unique_models(values: list[str]) -> list[str]:
+    seen: set[str] = set()
+    result: list[str] = []
+    for value in values:
+        model = str(value or "").strip()
+        if not model or model in seen:
+            continue
+        seen.add(model)
+        result.append(model)
+    return result
+
+
+def _env_available_models() -> list[str]:
+    s = get_settings()
+    env_models = [m.strip() for m in s.chat_available_models.split(",") if m.strip()]
+    return _ordered_unique_models([*env_models, s.llm_model_name])
+
+
+def get_available_llm_models(conn) -> list[str]:
+    """Return enabled registry models when present, otherwise env fallback models."""
+    registry_rows = []
+    try:
+        registry_rows = fetch_all(
+            conn,
+            """
+            SELECT m.model_name, MIN(m.sort_order) AS sort_order
+            FROM llm_model_registry m
+            JOIN llm_provider p ON p.provider_id = m.provider_id
+            WHERE m.status = 'enabled' AND p.status = 'enabled'
+            GROUP BY m.model_name
+            ORDER BY MIN(m.sort_order), m.model_name
+            """,
+        )
+    except Exception:
+        registry_rows = []
+    registry_models = _ordered_unique_models([str(row["model_name"]) for row in registry_rows if row.get("model_name")])
+    return registry_models or _env_available_models()
+
+
+def validate_llm_model_name(conn, model_name: str | None) -> None:
+    if model_name is None:
+        return
+    available = get_available_llm_models(conn)
+    if available and model_name not in available:
+        raise ValueError(f"不支持的模型: {model_name}。可选: {', '.join(available)}")
+
+
+def _registry_forced_disabled(conn) -> bool:
+    try:
+        row = fetch_one(conn, "SELECT registry_forced_disabled FROM llm_config_version WHERE singleton = true")
+    except Exception:
+        return False
+    return bool(row and row.get("registry_forced_disabled"))
+
+
 def get_effective_llm_model(conn) -> str:
     """Return the effective default LLM model name.
 
-    Priority: system_settings > env LLM_MODEL_NAME.
+    Priority: active registry default > system_settings > env LLM_MODEL_NAME.
     """
     try:
         row = fetch_one(
@@ -490,12 +545,12 @@ def get_effective_llm_model(conn) -> str:
     return get_settings().llm_model_name
 
 
-def set_default_llm_model(conn, *, model_name: str, updated_by: str) -> str:
+def set_default_llm_model(conn, *, model_name: str, updated_by: str) -> dict[str, object]:
     """Update the global default LLM model.
 
-    Validates against CHAT_AVAILABLE_MODELS whitelist.
+    Validates against registry models first, then env fallback models.
     """
-    s = get_settings()
+    row = None
     try:
         row = fetch_one(
             conn,
@@ -511,48 +566,42 @@ def set_default_llm_model(conn, *, model_name: str, updated_by: str) -> str:
             """,
             (model_name,),
         )
-        if row:
-            from app.services.llm_registry_service import promote_default_model
-
-            promote_default_model(conn, str(row["model_id"]))
-            logger.info("Default LLM model changed through registry to '%s' by %s", model_name, updated_by)
-            return model_name
     except Exception:
-        logger.exception("Registry default model update failed; falling back to legacy setting")
-    allowed = [m.strip() for m in s.chat_available_models.split(",") if m.strip()]
-    if allowed and model_name not in allowed:
-        raise ValueError(
-            f"不支持的模型: {model_name}。可选: {', '.join(allowed)}"
-        )
+        logger.exception("Registry default model lookup failed; falling back to legacy setting")
+    if row:
+        from app.services.llm_registry_service import promote_default_model_and_sync_bootstrap_routes
+
+        result = promote_default_model_and_sync_bootstrap_routes(conn, str(row["model_id"]))
+        logger.info("Default LLM model changed through registry to '%s' by %s", model_name, updated_by)
+        return {
+            "current_model": model_name,
+            "source": "registry",
+            "global_config_version": result.get("global_config_version"),
+            "bootstrap_task_routes_synced": result.get("bootstrap_task_routes_synced", 0),
+        }
+    validate_llm_model_name(conn, model_name)
     _write_setting(conn, _SETTING_KEY_DEFAULT_MODEL, model_name, updated_by=updated_by)
     logger.info("Default LLM model changed to '%s' by %s", model_name, updated_by)
-    return model_name
+    return {"current_model": model_name, "source": "legacy", "bootstrap_task_routes_synced": 0}
 
 
 def get_llm_model_info(conn) -> dict:
     """Return LLM model configuration summary for API responses."""
     s = get_settings()
-    registry_rows = []
-    try:
-        registry_rows = fetch_all(
-            conn,
-            """
-            SELECT DISTINCT m.model_name
-            FROM llm_model_registry m
-            JOIN llm_provider p ON p.provider_id = m.provider_id
-            WHERE m.status = 'enabled' AND p.status = 'enabled'
-            ORDER BY m.model_name
-            """,
-        )
-    except Exception:
-        registry_rows = []
-    available = [str(row["model_name"]) for row in registry_rows if row.get("model_name")]
-    if not available:
-        available = [m.strip() for m in s.chat_available_models.split(",") if m.strip()]
     current = get_effective_llm_model(conn)
+    available = _ordered_unique_models([*get_available_llm_models(conn), current])
+    effective_mode = s.model_registry_enabled
+    try:
+        from app.services.llm_registry_service import effective_model_registry_mode
+
+        effective_mode = effective_model_registry_mode(conn, s)
+    except Exception:
+        effective_mode = "false"
     return {
         "current_model": current,
         "available_models": available,
         "env_default": s.llm_model_name,
         "model_registry_enabled": s.model_registry_enabled,
+        "effective_model_registry_mode": effective_mode,
+        "registry_forced_disabled": _registry_forced_disabled(conn),
     }

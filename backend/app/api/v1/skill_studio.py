@@ -1672,8 +1672,12 @@ def _execute_test_skill_prompt(args: Dict[str, Any], *, context: Any = None) -> 
 
     # Model whitelist validation
     if model_name:
-        allowed = [m.strip() for m in settings.chat_available_models.split(",") if m.strip()]
-        if allowed and model_name not in allowed:
+        from app.services.system_settings_service import validate_llm_model_name
+
+        try:
+            with get_conn() as conn:
+                validate_llm_model_name(conn, model_name)
+        except ValueError:
             return json.dumps(
                 {"ok": False, "error": f"不支持的模型: {model_name}"},
                 ensure_ascii=False,

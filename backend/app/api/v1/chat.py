@@ -1167,10 +1167,13 @@ def _append_generation_metrics(session_id: str, metrics: dict) -> None:
 def _validate_model_name(model_name: Optional[str]) -> None:
     if model_name is None:
         return
-    settings = get_settings()
-    allowed = [m.strip() for m in settings.chat_available_models.split(",") if m.strip()]
-    if allowed and model_name not in allowed:
-        raise HTTPException(422, f"不支持的模型: {model_name}")
+    from app.services.system_settings_service import validate_llm_model_name
+
+    with get_conn() as conn:
+        try:
+            validate_llm_model_name(conn, model_name)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
 
 
 def _require_session_owner(conn, session_id: str, user_id: str) -> dict:
@@ -2543,10 +2546,10 @@ async def api_send_message(session_id: str, req: SendMessageRequest, request: Re
 
 @router.get("/models")
 def api_list_models():
-    from app.services.system_settings_service import get_effective_llm_model
-    settings = get_settings()
-    models = [m.strip() for m in settings.chat_available_models.split(",") if m.strip()]
+    from app.services.system_settings_service import get_available_llm_models, get_effective_llm_model
+
     with get_conn() as conn:
+        models = get_available_llm_models(conn)
         default_model = get_effective_llm_model(conn)
     return [{"id": m, "name": m, "default": m == default_model} for m in models]
 

@@ -233,10 +233,14 @@ async def api_test_prompt(
         max_tokens = min(mc.get("max_tokens", settings.llm_max_tokens), 4096)
 
         # Validate model whitelist
-        allowed = [m.strip() for m in settings.chat_available_models.split(",") if m.strip()]
-        if allowed and model not in allowed:
-            _release_test_slot(user_id)
-            raise HTTPException(422, f"不支持的模型: {model}")
+        from app.services.system_settings_service import validate_llm_model_name
+
+        with get_conn() as conn:
+            try:
+                validate_llm_model_name(conn, model)
+            except ValueError as exc:
+                _release_test_slot(user_id)
+                raise HTTPException(422, str(exc)) from exc
 
         bound_files: list[dict] = []
         version_meta: dict = {}
@@ -489,9 +493,11 @@ def api_list_models(
     user_id: str = Depends(get_user_id),
     _current_user: CurrentUser = Depends(require_role("member")),
 ):
-    settings = get_settings()
-    models = [m.strip() for m in settings.chat_available_models.split(",") if m.strip()]
-    default_model = settings.llm_model_name
+    from app.services.system_settings_service import get_available_llm_models, get_effective_llm_model
+
+    with get_conn() as conn:
+        models = get_available_llm_models(conn)
+        default_model = get_effective_llm_model(conn)
     return [{"id": m, "name": m, "default": m == default_model} for m in models]
 
 

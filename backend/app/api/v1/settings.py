@@ -348,9 +348,9 @@ def api_set_llm_model(
 ):
     """Update the global default LLM model. Admin only."""
     try:
-        model = set_default_llm_model(
+        result = set_default_llm_model(
             conn, model_name=body.model_name, updated_by=current_user.user_id,
         )
     except ValueError as e:
         return JSONResponse(status_code=422, content=fail(str(e), "invalid_model"))
-    return ok({"current_model": model})
+    return ok(result)
