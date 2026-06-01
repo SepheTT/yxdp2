@@ -47,6 +47,17 @@ class TestPatientDb(SkillTestCase):
         self.assertEqual(summary["reversal_status"], "fully_reversed")
         self.assertEqual(summary["positive_dates"], ["2025-08-24", "2025-08-25"])
 
+    def test_fee_amount_summary_matches_roman_and_chinese_grade_variants(self):
+        fixtures.add_child_surcharge_reversal_case(self.enc_path, self.rule_path)
+        import patient_db
+        self.assertIn("一级护理-儿童（加收）", patient_db.item_name_variants("Ⅰ级护理-儿童（加收）"))
+        summary = patient_db.fee_amount_summary(self._conn(), "Ⅰ级护理-儿童（加收）", by="name")
+        self.assertEqual(summary["line_count"], 4)
+        self.assertEqual(summary["positive_amount"], 24.0)
+        self.assertEqual(summary["negative_amount"], -24.0)
+        self.assertEqual(summary["net_amount"], 0.0)
+        self.assertEqual(summary["reversal_status"], "fully_reversed")
+
     def test_overlap_summary_reports_same_day_overlap_and_net_amounts(self):
         fixtures.add_same_type_nursing_reversal_case(self.enc_path)
         import patient_db

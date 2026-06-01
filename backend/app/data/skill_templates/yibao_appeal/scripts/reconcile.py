@@ -116,6 +116,11 @@ def _charge_summary_text(summary: dict) -> str:
     )
 
 
+def _item_name_criteria(name: str) -> str:
+    variants = patient_db.item_name_variants(name)
+    return " OR ".join(f"item_name LIKE '%{variant}%'" for variant in variants) or f"item_name LIKE '%{name}%'"
+
+
 def _charge_summary_check(enc, point: dict, mi_code: str | None) -> dict | None:
     if mi_code:
         target = mi_code
@@ -328,7 +333,7 @@ def main() -> int:
             name = p.get("alleged_item") or ""
             involved = [item for item in (p.get("involved_items") or []) if item]
             if involved:
-                criteria = [f"item_name LIKE '%{item}%'" for item in involved]
+                criteria = [_item_name_criteria(item) for item in involved]
                 match_criteria = criteria
                 proof_criteria = " AND ".join(f"({criterion}) → 0 行" for criterion in criteria)
                 detail_name = "、".join(involved)
@@ -337,7 +342,7 @@ def main() -> int:
                 proof_criteria = match_criteria
                 detail_name = name
             else:
-                match_criteria = f"item_name LIKE '%{name}%'"
+                match_criteria = _item_name_criteria(name)
                 proof_criteria = match_criteria
                 detail_name = name
             checks.append(_finalize({

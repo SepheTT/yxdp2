@@ -349,6 +349,16 @@ def _derive_risk_note(support_status: str | None, reasoning: str | None) -> str 
     return "当前证据提示医保初审可能成立，直接申诉风险较高。"
 
 
+def _fully_reversed_charge_check(checks: list[dict[str, Any]]) -> dict[str, Any] | None:
+    for check in checks:
+        if check.get("status") == "invalid" or _text(check.get("check_type")) != "charge_summary":
+            continue
+        summary = check.get("charge_summary") if isinstance(check.get("charge_summary"), dict) else {}
+        if check.get("discrepancy") and _text(summary.get("reversal_status")) == "fully_reversed":
+            return check
+    return None
+
+
 def _check_supports_appeal(check: dict[str, Any] | None) -> bool:
     if not check or check.get("status") == "invalid":
         return False
@@ -378,6 +388,10 @@ def _appeal_items(
         best_check = _best_check(point_checks)
         same_discount = same_discount_by_point.get(point_id)
         support_status = "strong_support" if same_discount else _support_status(raw)
+        fully_reversed_charge = _fully_reversed_charge_check(point_checks)
+        if support_status in {"risk_for_appeal", "insufficient_info", None, ""} and fully_reversed_charge:
+            support_status = "partial_support"
+            best_check = fully_reversed_charge
         if support_status in {None, "", "insufficient_info"} and _check_supports_appeal(best_check):
             support_status = "strong_support"
         raw_evidence = [
@@ -403,7 +417,12 @@ def _appeal_items(
                 notice_points.get(point_id),
             )
         policy_basis = raw.get("policy_basis") if isinstance(raw.get("policy_basis"), dict) else {}
-        reasoning = _text_or_none(same_discount.get("detail")) if same_discount else _reasoning_text(raw, best_check)
+        if same_discount:
+            reasoning = _text_or_none(same_discount.get("detail"))
+        elif fully_reversed_charge and support_status == "partial_support":
+            reasoning = _text_or_none(fully_reversed_charge.get("detail")) or _reasoning_text(raw, best_check)
+        else:
+            reasoning = _reasoning_text(raw, best_check)
         policy_limit = _policy_limit_text(raw)
         item = {
             "point_id": point_id,

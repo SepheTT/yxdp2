@@ -175,6 +175,20 @@ class TestReconcile(SkillTestCase):
         self.assertIn("会阴护理已全额冲销", c["detail"])
         self.assertIn("最终净额0", c["detail"])
 
+    def test_child_surcharge_alias_materializes_charge_summary(self):
+        fixtures.add_child_surcharge_reversal_case(self.enc_path, self.rule_path)
+        fixtures.write_notice(self.work, fixtures.CHILD_SURCHARGE_ALIAS_NOTICE)
+        import resolve_context, notice_points, match_rules, evaluate_deterministic
+        resolve_context.main(); notice_points.main(); match_rules.main(); evaluate_deterministic.main()
+        checks = [c for c in self._checks() if c["point_id"] == "P1"]
+        existence = next(c for c in checks if c["check_type"] == "existence")
+        charge = next(c for c in checks if c["check_type"] == "charge_summary")
+        self.assertFalse(existence["discrepancy"])
+        self.assertEqual(existence["actual_mi_code"], "N-CHILD-SUR")
+        self.assertEqual(charge["charge_summary"]["reversal_status"], "fully_reversed")
+        self.assertEqual(charge["charge_summary"]["net_amount"], 0.0)
+        self.assertIn("全额冲销", charge["detail"])
+
     def test_count_check_preserves_missing_policy_basis(self):
         fixtures.write_notice(self.work, "单次就诊中，诊疗项目【儿童专用项目】实际开具1次，其上限为2次，超出限定频次")
         import resolve_context, notice_points

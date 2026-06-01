@@ -1,6 +1,26 @@
 #!/usr/bin/env python3
 from __future__ import annotations
+import re
 import sqlite3
+import unicodedata
+
+
+_GRADE_STYLE = {
+    "1": ("一", "1", "I"),
+    "2": ("二", "2", "II"),
+    "3": ("三", "3", "III"),
+    "4": ("四", "4", "IV"),
+}
+_GRADE_MARKER_TO_KEY = {
+    "一": "1", "1": "1", "Ⅰ": "1", "I": "1", "ⅰ": "1", "i": "1",
+    "二": "2", "2": "2", "Ⅱ": "2", "II": "2", "ⅱ": "2", "ii": "2",
+    "三": "3", "3": "3", "Ⅲ": "3", "III": "3", "ⅲ": "3", "iii": "3",
+    "四": "4", "4": "4", "Ⅳ": "4", "IV": "4", "ⅳ": "4", "iv": "4",
+}
+_GRADE_MARKER_RE = re.compile(
+    "(" + "|".join(sorted((re.escape(k) for k in _GRADE_MARKER_TO_KEY), key=len, reverse=True)) + ")"
+    r"(?=(?:级|类|型|度|期))"
+)
 
 
 def _table_exists(conn: sqlite3.Connection, table_name: str) -> bool:
@@ -26,6 +46,54 @@ def _first_col(cols: set[str], names: tuple[str, ...]) -> str | None:
         if name in cols:
             return name
     return None
+
+
+def item_name_variants(value: str | None, *, limit: int = 12) -> list[str]:
+    """Return conservative name variants for matching exported medical item text.
+
+    The goal is not to enumerate every possible character. We normalize common
+    Unicode presentation forms, then expand only grade markers that are common in
+    medical item names, e.g. Ⅰ级/I级/1级/一级.
+    """
+    raw = str(value or "").strip()
+    if not raw:
+        return []
+    out: list[str] = []
+    seen: set[str] = set()
+
+    def add(text: str | None) -> None:
+        item = str(text or "").strip()
+        if not item or item in seen or len(out) >= limit:
+            return
+        seen.add(item)
+        out.append(item)
+
+    add(raw)
+    add(unicodedata.normalize("NFKC", raw))
+    for seed in list(out):
+        compact = re.sub(r"\s+", "", seed)
+        add(compact)
+
+    seeds = list(out)
+    for seed in seeds:
+        def repl(style_index: int):
+            def _inner(match: re.Match[str]) -> str:
+                key = _GRADE_MARKER_TO_KEY.get(match.group(1), _GRADE_MARKER_TO_KEY.get(match.group(1).upper()))
+                if not key:
+                    return match.group(1)
+                return _GRADE_STYLE[key][style_index]
+            return _inner
+
+        for style_index in range(3):
+            add(_GRADE_MARKER_RE.sub(repl(style_index), seed))
+    return out
+
+
+def item_name_like_sql(column: str, item_name: str | None) -> tuple[str, list[str]]:
+    variants = item_name_variants(item_name)
+    if not variants:
+        return "1=0", []
+    return "(" + " OR ".join(f"{column} LIKE ?" for _ in variants) + ")", [f"%{item}%" for item in variants]
 
 
 def get_encounter(conn: sqlite3.Connection) -> dict:
@@ -156,25 +224,26 @@ def fee_lines_for_item_names(conn: sqlite3.Connection, item_names: list[str], da
     for name in item_names:
         if not name:
             continue
+        where, params = item_name_like_sql("item_name", name)
         if day:
             rows = conn.execute(
-                """
+                f"""
                 SELECT fee_item_id, mi_code, item_name, unit_price, quantity, amount, occurrence_time
                 FROM fee_item
-                WHERE item_name LIKE ? AND substr(occurrence_time,1,10)=? AND COALESCE(refund_flag,0)=0
+                WHERE {where} AND substr(occurrence_time,1,10)=? AND COALESCE(refund_flag,0)=0
                 ORDER BY occurrence_time, fee_item_id
                 """,
-                (f"%{name}%", day),
+                (*params, day),
             ).fetchall()
         else:
             rows = conn.execute(
-                """
+                f"""
                 SELECT fee_item_id, mi_code, item_name, unit_price, quantity, amount, occurrence_time
                 FROM fee_item
-                WHERE item_name LIKE ? AND COALESCE(refund_flag,0)=0
+                WHERE {where} AND COALESCE(refund_flag,0)=0
                 ORDER BY occurrence_time, fee_item_id
                 """,
-                (f"%{name}%",),
+                tuple(params),
             ).fetchall()
         for r in rows:
             fid = r["fee_item_id"]
@@ -235,8 +304,7 @@ def fee_amount_summary(
         where = "mi_code = ?"
         params = [target]
     else:
-        where = "item_name LIKE ?"
-        params = [f"%{target}%"]
+        where, params = item_name_like_sql("item_name", target)
     if day:
         where += " AND substr(occurrence_time,1,10) = ?"
         params.append(day)
@@ -343,8 +411,9 @@ def order_lines_for_item_name(conn: sqlite3.Connection, item_name: str, limit: i
     select_parts.append(f"{_q(name_cols[0])} AS item_name")
     select_parts.append(f"{_q(time_col)} AS order_time" if time_col else "NULL AS order_time")
     select_parts.append(f"{_q(status_col)} AS status" if status_col else "NULL AS status")
-    where = " OR ".join(f"{_q(col)} LIKE ?" for col in name_cols)
-    params = [f"%{name}%" for _ in name_cols]
+    variants = item_name_variants(name)
+    where = " OR ".join(f"{_q(col)} LIKE ?" for col in name_cols for _ in variants)
+    params = [f"%{variant}%" for _col in name_cols for variant in variants]
     rows = conn.execute(
         f"""
         SELECT {", ".join(select_parts)}
@@ -389,10 +458,11 @@ def evidence_for_item_names(conn: sqlite3.Connection, item_names: list[str], lim
     for name in item_names:
         if not name:
             continue
+        where, params = item_name_like_sql("chunk_text", name)
         for r in conn.execute(
             "SELECT evidence_id, chunk_type, chunk_title, chunk_text, source_table "
-            "FROM evidence_chunk WHERE chunk_text LIKE ? LIMIT ?",
-            (f"%{name}%", limit),
+            f"FROM evidence_chunk WHERE {where} LIMIT ?",
+            (*params, limit),
         ).fetchall():
             if r["evidence_id"] in seen:
                 continue

@@ -330,9 +330,10 @@ def _match_items(point, enc) -> tuple[str, list[str], str | None]:
             return "matched", [code], None
     name = point.get("alleged_item")
     if name:
+        where, params = patient_db.item_name_like_sql("item_name", name)
         rows = enc.execute(
-            "SELECT DISTINCT mi_code FROM fee_item WHERE item_name LIKE ? AND mi_code IS NOT NULL",
-            (f"%{name}%",),
+            f"SELECT DISTINCT mi_code FROM fee_item WHERE {where} AND mi_code IS NOT NULL",
+            tuple(params),
         ).fetchall()
         codes = [r["mi_code"] for r in rows]
         if len(codes) == 1:
@@ -361,10 +362,11 @@ def _match_involved_items(point, enc) -> tuple[str, list[str], str | None, list[
     seen_codes: set[str] = set()
     missing: list[str] = []
     for name in point.get("involved_items") or []:
+        where, params = patient_db.item_name_like_sql("item_name", name)
         rows = enc.execute(
-            "SELECT DISTINCT mi_code FROM fee_item WHERE item_name LIKE ? "
+            f"SELECT DISTINCT mi_code FROM fee_item WHERE {where} "
             "AND mi_code IS NOT NULL AND mi_code != ''",
-            (f"%{name}%",),
+            tuple(params),
         ).fetchall()
         codes = [r["mi_code"] for r in rows]
         for code in codes:
@@ -378,7 +380,7 @@ def _match_involved_items(point, enc) -> tuple[str, list[str], str | None, list[
             "alleged_item": name,
             "match_status": status,
             "candidate_mi_codes": codes,
-            "match_criteria": f"item_name LIKE '%{name}%'",
+            "match_criteria": " OR ".join(f"item_name LIKE '%{variant}%'" for variant in patient_db.item_name_variants(name)),
         })
     if not matches:
         return "not_found", [], "多项目通知未解析出独立项目", matches
@@ -395,10 +397,11 @@ def _match_same_incision_items(point, enc) -> tuple[str, list[str], str | None, 
     seen_codes: set[str] = set()
     missing: list[str] = []
     for name in point.get("involved_items") or []:
+        where, params = patient_db.item_name_like_sql("item_name", name)
         rows = enc.execute(
-            "SELECT DISTINCT mi_code FROM fee_item WHERE item_name LIKE ? "
+            f"SELECT DISTINCT mi_code FROM fee_item WHERE {where} "
             "AND mi_code IS NOT NULL AND mi_code != '' AND COALESCE(refund_flag,0)=0",
-            (f"%{name}%",),
+            tuple(params),
         ).fetchall()
         codes = [r["mi_code"] for r in rows]
         for code in codes:
@@ -470,9 +473,10 @@ def main() -> int:
             name = p.get("alleged_item")
             ids = []
             if name:
+                where, params = patient_db.item_name_like_sql("medical_item_name", name)
                 rows = rule.execute(
-                    "SELECT id FROM medical_item_rule WHERE medical_item_name LIKE ? AND status=1 LIMIT 5",
-                    (f"%{name}%",),
+                    f"SELECT id FROM medical_item_rule WHERE {where} AND status=1 LIMIT 5",
+                    tuple(params),
                 ).fetchall()
                 ids = [r[0] for r in rows]
             p["rule_match_status"] = "multiple" if len(ids) > 1 else ("unique" if ids else "none")

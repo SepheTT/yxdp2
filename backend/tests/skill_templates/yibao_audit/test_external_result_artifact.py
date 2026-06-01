@@ -524,6 +524,66 @@ class TestExternalResultArtifact(SkillTestCase):
         self.assertIn("EV-AGE", item["evidence_ids"])
         self.assertEqual(item["evidence"][0]["source"], "reconciliation")
 
+    def test_fully_reversed_charge_summary_softens_risk_for_appeal(self):
+        (self.work / "validation.json").write_text(json.dumps({"valid": True, "errors": []}))
+        (self.work / "audit_context.json").write_text(json.dumps({
+            "mode": "comprehensive",
+            "source_kind": "structured",
+        }, ensure_ascii=False))
+        (self.work / "notice_points.json").write_text(json.dumps({"points": [{
+            "point_id": "P1",
+            "alleged_item": "Ⅰ级护理-儿童（加收）",
+            "raw_text": "患者13岁但开具0~7岁儿童护理加收。",
+        }]}, ensure_ascii=False))
+        (self.work / "reconciliation.json").write_text(json.dumps({"checks": [
+            {
+                "point_id": "P1",
+                "check_id": "P1-rule",
+                "check_type": "rule_applicability",
+                "discrepancy": False,
+                "status": "valid",
+                "detail": "患者年龄13岁，限制条件为0~7岁，直接申诉风险较高",
+                "source_evidence": [{"evidence_id": "EV-AGE", "excerpt": "年龄：13岁"}],
+            },
+            {
+                "point_id": "P1",
+                "check_id": "P1-charge-summary",
+                "check_type": "charge_summary",
+                "discrepancy": True,
+                "status": "valid",
+                "detail": "一级护理-儿童（加收）收费汇总：正向金额24，负向金额-24，最终净额0，正向收费已被负向记录全额冲销",
+                "db_proof": "fee_item signed amount summary: net=0",
+                "charge_summary": {
+                    "reversal_status": "fully_reversed",
+                    "positive_amount": 24,
+                    "negative_amount": -24,
+                    "net_amount": 0,
+                },
+            },
+        ]}, ensure_ascii=False))
+        (self.output / "audit_result.json").write_text(json.dumps({
+            "mode": "comprehensive",
+            "findings": [],
+            "appeal_items": [{
+                "point_id": "P1",
+                "target_item": "Ⅰ级护理-儿童（加收）",
+                "support_status": "risk_for_appeal",
+                "description": "患者年龄13岁，项目限制为0~7岁。",
+                "evidence": [],
+            }],
+            "reconciliation": [],
+        }, ensure_ascii=False))
+
+        import assemble_external_result
+
+        artifact = assemble_external_result.build_external_result("report")
+        item = artifact["appeal_items"][0]
+        self.assertEqual(item["support_status"], "partial_support")
+        self.assertIn("最终净额0", item["reasoning"])
+        self.assertIn("P1-charge-summary", item["evidence_ids"])
+        self.assertIsNone(item["risk_note"])
+        self.assertIn("补充申诉线索", item["next_action"])
+
     def test_same_incision_discount_external_artifact_uses_authoritative_wording(self):
         (self.work / "validation.json").write_text(json.dumps({"valid": True, "errors": []}))
         (self.work / "audit_context.json").write_text(json.dumps({

@@ -109,6 +109,7 @@ SAME_INCISION_NOTICE = (
 )
 
 SAME_TYPE_NURSING_NOTICE = "违规描述：〖会阴护理/会阴护理〗与〖一级护理/一级护理〗属同类型项目，已构成项目重复使用。"
+CHILD_SURCHARGE_ALIAS_NOTICE = "违规描述：患者的实际年龄为13岁9月3日，但开具了0~7岁使用的Ⅰ级护理-儿童（加收）"
 
 
 def add_same_type_nursing_reversal_case(enc_path: Path) -> None:
@@ -129,6 +130,48 @@ def add_same_type_nursing_reversal_case(enc_path: Path) -> None:
     ]
     c.executemany("INSERT INTO evidence_chunk VALUES(?,?,?,?,?,?,?)", chunks)
     c.commit(); c.close()
+
+
+def add_child_surcharge_reversal_case(enc_path: Path, rule_path: Path) -> None:
+    enc = sqlite3.connect(enc_path)
+    rows = [
+        ("FNC1", ENC_ID, "N-CHILD-SUR", "一级护理-儿童（加收）", 12.0, 1, 12.0, "2025-08-07 13:00:00", 0),
+        ("FNC2", ENC_ID, "N-CHILD-SUR", "一级护理-儿童（加收）", 12.0, 1, 12.0, "2025-08-08 09:00:00", 0),
+        ("FNC3", ENC_ID, "N-CHILD-SUR", "一级护理-儿童（加收）", 12.0, -1, -12.0, "2025-08-09 09:00:00", 0),
+        ("FNC4", ENC_ID, "N-CHILD-SUR", "一级护理-儿童（加收）", 12.0, -1, -12.0, "2025-08-09 09:05:00", 0),
+    ]
+    enc.executemany("INSERT INTO fee_item VALUES(?,?,?,?,?,?,?,?,?)", rows)
+    chunks = [
+        ("CHKC1", "EV-FEE-CHILD-SUR-POS", ENC_ID, "fee_item", "一级护理-儿童（加收）",
+         "费用；一级护理-儿童（加收）；护理级别；12", "fee_item"),
+        ("CHKC2", "EV-FEE-CHILD-SUR-NEG", ENC_ID, "fee_item", "一级护理-儿童（加收）",
+         "费用；一级护理-儿童（加收）；护理级别；-12", "fee_item"),
+    ]
+    enc.executemany("INSERT INTO evidence_chunk VALUES(?,?,?,?,?,?,?)", chunks)
+    enc.commit(); enc.close()
+
+    rule = sqlite3.connect(rule_path)
+    rule.execute(
+        "INSERT INTO medical_item VALUES(?,?,?,?,?,?,?,?,?)",
+        ("N-CHILD-SUR", "一级护理-儿童（加收）", 0, 12.0, 12.0, 12.0, "次", "371500", 1),
+    )
+    rule.execute(
+        "INSERT INTO medical_item_rule VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+        (
+            "R-CHILD-SUR",
+            "N-CHILD-SUR",
+            "一级护理-儿童（加收）",
+            "儿童护理加收",
+            "医疗服务项目限儿童使用",
+            "仅适用于7周岁以下儿童",
+            "聊城市护理类医疗服务价格项目表",
+            "非7周岁以下儿童使用儿童护理加收",
+            "371500",
+            "",
+            1,
+        ),
+    )
+    rule.commit(); rule.close()
 
 
 def add_same_incision_discount_case(enc_path: Path) -> None:

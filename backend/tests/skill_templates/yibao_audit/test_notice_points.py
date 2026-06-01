@@ -125,6 +125,18 @@ class TestNoticePoints(SkillTestCase):
         self.assertEqual(pts[0]["alleged_violation_type"], "医疗服务项目限儿童使用")
         self.assertEqual(pts[0]["alleged_item"], "Ⅰ级护理-儿童（加收）")
 
+    def test_roman_grade_notice_matches_chinese_grade_fee_item(self):
+        fixtures.add_child_surcharge_reversal_case(self.enc_path, self.rule_path)
+        fixtures.write_notice(self.work, fixtures.CHILD_SURCHARGE_ALIAS_NOTICE)
+        import resolve_context; resolve_context.main()
+        pts = self._points()
+        self.assertEqual(len(pts), 1)
+        p = next(iter(pts.values()))
+        self.assertEqual(p["alleged_item"], "Ⅰ级护理-儿童（加收）")
+        self.assertEqual(p["match_status"], "matched")
+        self.assertEqual(p["matched_mi_code"], "N-CHILD-SUR")
+        self.assertEqual(p["rule_match_status"], "unique")
+
     def test_freeform_count_notice_extracts_bracket_item(self):
         import notice_points
         pts = notice_points.parse_points("单次就诊中，诊疗项目【住院诊查费（普通）】实际开具6次，其上限为5次，超出限定频次")
