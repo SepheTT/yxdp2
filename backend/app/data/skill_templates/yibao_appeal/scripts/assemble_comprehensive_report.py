@@ -24,6 +24,21 @@ def esc(v) -> str:
     return str(v or "").replace("\n", " ").strip()
 
 
+def _policy_basis_text(value) -> str:
+    if not value:
+        return ""
+    if isinstance(value, dict):
+        rule_id = esc(value.get("rule_id"))
+        basis = esc(value.get("basis"))
+        if rule_id or basis:
+            return f"{rule_id} ｜ {basis}".strip(" ｜")
+        return "；".join(esc(v) for v in value.values() if esc(v))
+    if isinstance(value, list):
+        parts = [_policy_basis_text(item) for item in value]
+        return "；".join(part for part in parts if part)
+    return esc(value)
+
+
 def _same_discount_check(recon: dict, point_id: str | None) -> dict | None:
     for auth in recon.values():
         if (
@@ -119,9 +134,9 @@ def main() -> int:
             lines.append(f"- 下一步动作：{esc(next_action)}")
         if materials:
             lines.append(f"- 待补/核验材料：{'；'.join(esc(m) for m in materials)}")
-        pb = a.get("policy_basis") or {}
-        if pb:
-            lines.append(f"- 政策依据：{esc(pb.get('rule_id'))} ｜ {esc(pb.get('basis'))}")
+        policy_basis = _policy_basis_text(a.get("policy_basis"))
+        if policy_basis:
+            lines.append(f"- 政策依据：{policy_basis}")
         sim = None if same_discount else simulate_appeal.simulated_argument_for_item(
             a, notice_points.get(a.get("point_id"))
         )

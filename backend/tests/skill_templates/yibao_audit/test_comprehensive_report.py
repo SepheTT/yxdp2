@@ -31,6 +31,17 @@ class TestComprehensiveReport(SkillTestCase):
         self.assertIn("10", rep); self.assertIn("3", rep)  # 权威事实
         self.assertIn("EV-FEE-FX-RDUP", rep)       # 对账行展示证据/证明（evidence_id 或 db_proof）
 
+    def test_string_policy_basis_does_not_crash_report(self):
+        self._setup()
+        audit_result = json.loads((self.output / "audit_result.json").read_text())
+        audit_result["appeal_items"][0]["policy_basis"] = "地方医保规则：同类型项目不得重复收费"
+        (self.output / "audit_result.json").write_text(json.dumps(audit_result, ensure_ascii=False))
+
+        import assemble_comprehensive_report
+        self.assertEqual(assemble_comprehensive_report.main(), 0)
+        rep = (self.output / "医保综合审核报告.md").read_text()
+        self.assertIn("地方医保规则：同类型项目不得重复收费", rep)
+
     def test_invalid_refuses(self):
         self._setup(valid=False)
         import assemble_comprehensive_report
