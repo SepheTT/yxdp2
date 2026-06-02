@@ -857,7 +857,7 @@ run_db_migrations() {
   log "running database migrations"
   compose up -d postgres
   wait_for_service postgres 180
-  compose run --rm --no-deps backend alembic -c /app/alembic.ini upgrade head
+  compose run --rm --no-deps backend sh -lc "PYTHONPATH=/app alembic -c /app/alembic.ini upgrade head"
 }
 
 run_seed_import() {
