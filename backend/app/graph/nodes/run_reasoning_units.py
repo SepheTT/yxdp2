@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
@@ -1132,12 +1133,408 @@ def _formal_qc_unresolved_direct_action(checkpoint: dict[str, Any]) -> str:
     return ""
 
 
+def _dedupe_nonempty_text(values: list[str], *, limit: int = 12) -> list[str]:
+    result: list[str] = []
+    seen: set[str] = set()
+    for value in values:
+        text = re.sub(r"\s+", " ", str(value or "")).strip(" ;；。")
+        if not text or text in seen:
+            continue
+        seen.add(text)
+        result.append(text)
+        if len(result) >= limit:
+            break
+    return result
+
+
+def _split_formal_qc_check_rule(value: Any, *, limit: int = 20) -> list[str]:
+    text = re.sub(r"\s+", " ", str(value or "")).strip()
+    if not text:
+        return []
+    normalized = text.replace("\n", "；")
+    parts = re.split(r"[；;。]\s*", normalized)
+    cleaned: list[str] = []
+    for part in parts:
+        item = re.sub(r"^\s*\d+\s*[.）、，,、]\s*", "", part).strip(" ;；。")
+        if item:
+            cleaned.append(item)
+    return _dedupe_nonempty_text(cleaned, limit=limit)
+
+
+_FORMAL_QC_IGNORED_FIELD_ITEMS = frozenset({"全病历", "默认符合", "默认“符合”", "默认\"符合\""})
+_FORMAL_QC_ROLE_DISPLAY_LABELS = {
+    "cover_sheet": ["病案首页", "住院病案首页"],
+    "administrative_summary": ["病案首页", "住院病案首页"],
+    "admission_record": ["入院记录"],
+    "history_and_physical": ["入院记录"],
+    "initial_progress_note": ["首次病程记录", "病程记录"],
+    "daily_progress_note": ["病程记录"],
+    "discharge_summary": ["出院记录"],
+    "death_note": ["死亡记录"],
+    "orders": ["医嘱单", "医嘱"],
+    "diagnostic_report": ["检查检验报告单", "检查报告单", "检验报告单", "报告单"],
+    "consent_form": ["知情同意书"],
+    "procedure_note": ["手术记录", "操作记录"],
+    "anesthesia_record": ["麻醉记录"],
+    "anesthesia_preop_visit": ["麻醉术前访视记录"],
+    "anesthesia_postop_visit": ["麻醉术后访视记录"],
+    "surgical_safety_checklist": ["手术安全核查记录"],
+    "surgical_count_sheet": ["手术清点记录"],
+    "consultation_note": ["会诊记录"],
+    "case_discussion_note": ["疑难病例讨论记录"],
+    "transfusion_nursing_note": ["输血记录单", "输血护理记录"],
+    "nursing_temperature_sheet": ["体温单"],
+}
+
+
+def _split_formal_qc_item_list(value: Any) -> list[str]:
+    text = re.sub(r"[（(].*?[）)]", "", str(value or ""))
+    text = re.sub(r"\s+", "", text).strip(" ;；。，,")
+    if not text:
+        return []
+    text = (
+        text.replace("或者可以分成", "、")
+        .replace("可以分成", "、")
+        .replace("分成", "")
+        .replace("或者", "、")
+        .replace("或", "、")
+        .replace("和", "、")
+        .replace("，", "、")
+        .replace(",", "、")
+        .replace("/", "、")
+    )
+    items: list[str] = []
+    for raw in re.split(r"[、；;]+", text):
+        item = raw.strip(" ;；。，,（）()")
+        if item and item not in _FORMAL_QC_IGNORED_FIELD_ITEMS:
+            items.append(item)
+    return _dedupe_nonempty_text(items)
+
+
+def _formal_qc_context_text(section_files: list[dict[str, Any]] | None) -> str:
+    return "\n".join(
+        str(section.get("text") or "")
+        for section in section_files or []
+        if isinstance(section, dict) and str(section.get("text") or "").strip()
+    )
+
+
+def _formal_qc_clause_triggered(
+    clause: str,
+    *,
+    context_text: str,
+    present_labels: set[str],
+) -> bool:
+    text = re.sub(r"\s+", "", str(clause or ""))
+    context = re.sub(r"\s+", "", context_text)
+    labels_text = "".join(present_labels)
+    requirement_markers = ("应该有", "必须有", "需要有", "均应有", "应有")
+    conditional_requirement = (
+        "如果" in text
+        or "<1天" in text
+        or ("则" in text and any(marker in text for marker in requirement_markers))
+        or ("时应该有" in text)
+    )
+    if not conditional_requirement:
+        return True
+    if "死亡" in text:
+        return "死亡" in context or "死亡记录" in labels_text or "入院死亡" in labels_text
+    if "手术" in text or "操作" in text:
+        return bool(re.search(r"手术|操作", context + labels_text))
+    if "麻醉" in text:
+        return bool(re.search(r"全麻|全身麻醉|麻醉方式.*全|非局部麻醉", context))
+    if "输血" in text:
+        return "输血" in context + labels_text
+    if "患方签字不是患者本人" in text:
+        return "授权" in context or "委托" in context or "非患者本人" in context
+    return False
+
+
+def _formal_qc_clause_missing_items(
+    clause: str,
+    *,
+    context_text: str,
+    present_labels: set[str],
+) -> list[str]:
+    if not _formal_qc_clause_triggered(
+        clause,
+        context_text=context_text,
+        present_labels=present_labels,
+    ):
+        return []
+    text = re.sub(r"\s+", "", str(clause or "")).strip(" ;；。")
+    if not text:
+        return []
+    if "入院记录记录时间-入院时间<24小时" in text:
+        return ["入院记录未在入院后24小时内完成"]
+    if "首次病程记录记录时间-入院时间<8小时" in text:
+        return ["首次病程记录未在入院后8小时内完成"]
+    if "至少3天有一次病程记录" in text:
+        return ["病程记录间隔超过3天"]
+    if "病危" in text and "每天至少一次病程记录" in text:
+        return ["病危期间未每天记录病程"]
+    if "病重" in text and "至少2天一次病程" in text:
+        return ["病重期间未至少每2天记录一次病程"]
+    if "相似度≥95%" in text:
+        return ["病程记录存在复制粘贴"]
+    if "前后重要信息矛盾" in text:
+        return ["病历前后重要信息矛盾"]
+    if "首页中主要诊断与出院记录一致" in text:
+        return ["首页主要诊断与出院记录不一致"]
+    if "手术级别高的应该在级别低的手术前面" in text:
+        return ["首页手术操作排序不规范"]
+    if "手术知情同意书" in text and "替代方案" in text:
+        return ["手术知情同意书缺少替代方案"]
+    if "输血治疗知情同意书" in text and "替代医疗方案" in text:
+        return ["输血治疗知情同意书缺少替代医疗方案"]
+    if "均可以查见相应的报告单" in text:
+        return ["检查检验报告单"]
+
+    present_field_items: list[str] = []
+    for label in ("入院时间", "出院时间", "主要诊断", "住院天数"):
+        if f"有{label}" in text:
+            present_field_items.append(label)
+    if present_field_items:
+        return present_field_items
+
+    signature_items: list[str] = []
+    if "医师签字" in text:
+        signature_items.append("医师签字")
+    if "患方签字" in text:
+        signature_items.append("患方签字")
+    if "授权委托书" in text:
+        signature_items.append("授权委托书")
+    if signature_items:
+        return _dedupe_nonempty_text(signature_items)
+
+    if text.startswith("有") and 2 <= len(text) <= 12:
+        return [text[1:]]
+
+    for marker in ("应该有：", "必须有", "需要有", "应该有", "均应有", "应有"):
+        if marker not in text:
+            continue
+        requirement = text.split(marker, 1)[1]
+        requirement = requirement.replace("在病程记录中记录操作过程", "病程记录中的操作过程")
+        return _split_formal_qc_item_list(requirement)
+    return []
+
+
+def _formal_qc_present_section_labels(section_files: list[dict[str, Any]] | None) -> set[str]:
+    labels: set[str] = set()
+    for section in section_files or []:
+        if not isinstance(section, dict) or not str(section.get("text") or "").strip():
+            continue
+        for key in ("section_type", "instance_name", "semantic_role"):
+            value = str(section.get(key) or "").strip()
+            if value:
+                compact = re.sub(r"\s+", "", value)
+                labels.add(compact)
+                for display in _FORMAL_QC_ROLE_DISPLAY_LABELS.get(value, []):
+                    labels.add(re.sub(r"\s+", "", display))
+    return labels
+
+
+def _formal_qc_item_is_present(item: str, present_labels: set[str]) -> bool:
+    compact_item = re.sub(r"\s+", "", str(item or ""))
+    if not compact_item:
+        return False
+    for label in present_labels:
+        if compact_item == label or compact_item in label or label in compact_item:
+            return True
+    return False
+
+
+def _formal_qc_missing_items(
+    checkpoint: dict[str, Any],
+    *,
+    section_files: list[dict[str, Any]] | None,
+) -> list[str]:
+    explicit = checkpoint.get("formal_qc_missing_items") or checkpoint.get("formal_qc_required_items") or checkpoint.get("required_formal_qc_items")
+    if isinstance(explicit, list):
+        items = [str(item or "").strip() for item in explicit]
+        if items:
+            return _dedupe_nonempty_text(items)
+
+    field_items: list[str] = []
+    rule_items: list[str] = []
+    check_field = str(checkpoint.get("check_field") or checkpoint.get("field") or "").strip()
+    if check_field:
+        field_items.extend(_split_formal_qc_item_list(check_field))
+
+    present_labels = _formal_qc_present_section_labels(section_files)
+    context_text = _formal_qc_context_text(section_files)
+    for clause in _split_formal_qc_check_rule(checkpoint.get("check_rule")):
+        rule_items.extend(
+            _formal_qc_clause_missing_items(
+                clause,
+                context_text=context_text,
+                present_labels=present_labels,
+            )
+        )
+    items: list[str] = [
+        item for item in field_items
+        if not any(str(rule_item).startswith(item) for rule_item in rule_items)
+    ]
+    items.extend(rule_items)
+
+    if not items:
+        rule_name = str(checkpoint.get("rule_name") or checkpoint.get("check") or "").strip()
+        if rule_name:
+            items.append(rule_name)
+
+    missing_items = [
+        item for item in _dedupe_nonempty_text(items, limit=40)
+        if not _formal_qc_item_is_present(item, present_labels)
+    ]
+    return _dedupe_nonempty_text(missing_items, limit=40)
+
+
+def _format_formal_qc_missing_list(items: list[str], *, limit: int = 8) -> str:
+    visible = items[:limit]
+    if not visible:
+        return "未发现明确缺失"
+    lines = ["缺失：", *[f"- {item}" for item in visible]]
+    if len(items) > limit:
+        lines.append(f"- 另有 {len(items) - limit} 项缺失")
+    return "\n".join(lines)
+
+
+_CONDITIONAL_DEFAULT_PASS_PHRASES = (
+    "否则默认符合",
+    "其他情况默认符合",
+    "否则默认为符合",
+    "其他情况默认为符合",
+)
+
+
+def _conditional_default_pass_phrase(checkpoint: dict[str, Any]) -> str:
+    text = str(checkpoint.get("check_rule") or checkpoint.get("check") or "")
+    normalized = re.sub(r"\s+", "", text)
+    normalized = normalized.replace("“", "").replace("”", "").replace('"', "").replace("'", "")
+    for phrase in _CONDITIONAL_DEFAULT_PASS_PHRASES:
+        if phrase in normalized:
+            return phrase
+    return ""
+
+
+def _apply_conditional_default_pass_result(
+    *,
+    checkpoint: dict[str, Any],
+    result: str,
+    reasoning: str,
+    recommendation: str,
+) -> tuple[str, str, str, str | None]:
+    """Apply rules whose table text explicitly says non-trigger cases pass.
+
+    These checkpoints define only their fail conditions. If LLM cannot prove a
+    fail condition and returns insufficient, the rule's own fallback is pass.
+    """
+    phrase = _conditional_default_pass_phrase(checkpoint)
+    if not phrase or not _result_is_insufficient(result):
+        return result, reasoning, recommendation, None
+    return (
+        "pass",
+        f"结论：[pass] 未发现规则列出的不符合情形，按规则“{phrase}”处理。",
+        "",
+        "conditional_rule_default",
+    )
+
+
+def _compact_qc_text(value: Any) -> str:
+    return re.sub(r"\s+", "", str(value or ""))
+
+
+def _condition_obligation_not_triggered_reason(
+    *,
+    checkpoint: dict[str, Any],
+    reasoning: str,
+) -> str:
+    rule_text = _compact_qc_text(
+        " ".join(
+            str(checkpoint.get(key) or "")
+            for key in ("check_rule", "rule_name", "check")
+        )
+    )
+    reason_text = _compact_qc_text(reasoning)
+    if not rule_text or not reason_text:
+        return ""
+
+    if "全麻患者" in rule_text and "麻醉术前访视" in rule_text:
+        if any(marker in reason_text for marker in ("局部麻醉", "非全麻", "不是全麻", "未采用全麻", "未行全麻")):
+            return "患者非全麻，未触发全麻患者相关文书要求"
+
+    negative_prefixes = ("未见", "未发现", "未使用", "未记录", "无", "没有", "不存在")
+
+    def _has_negated_term(terms: tuple[str, ...]) -> bool:
+        return any(f"{prefix}{term}" in reason_text for prefix in negative_prefixes for term in terms)
+
+    if "诊断中有手术并发症" in rule_text and _has_negated_term(("手术并发症", "并发症相关诊断")):
+        return "未见手术并发症诊断，未触发并发症风险评估缺陷条件"
+
+    special_drug_terms = (
+        "特殊使用级抗生素",
+        "特殊使用级抗菌药",
+        "特殊药物",
+        "抗肿瘤药物",
+        "免疫制剂",
+        "靶向药物",
+        "大剂量激素",
+        "贵重药品",
+    )
+    if (
+        any(term in rule_text for term in special_drug_terms)
+        and ("知情同意书" in rule_text or "会诊" in rule_text or "病程记录" in rule_text)
+        and _has_negated_term(special_drug_terms)
+    ):
+        return "未见规则列出的特殊药物使用，未触发相应知情同意或会诊记录要求"
+
+    return ""
+
+
+def _apply_condition_obligation_na_as_pass_result(
+    *,
+    checkpoint: dict[str, Any],
+    result: str,
+    reasoning: str,
+    recommendation: str,
+) -> tuple[str, str, str, str | None]:
+    if str(result or "").strip().lower() != "na":
+        return result, reasoning, recommendation, None
+    not_triggered_reason = _condition_obligation_not_triggered_reason(
+        checkpoint=checkpoint,
+        reasoning=reasoning,
+    )
+    if not not_triggered_reason:
+        return result, reasoning, recommendation, None
+    check_rule = str(checkpoint.get("check_rule") or checkpoint.get("check") or "").strip()
+    basis = f"规则={check_rule}" if check_rule else "规则为条件义务检查"
+    return (
+        "pass",
+        (
+            f"结论：[pass] {not_triggered_reason}，按符合处理。\n"
+            "人话解释：该检查点属于“满足特定条件时必须具备相应记录/文书”的条件义务；"
+            "当前病历显示触发条件不存在，因此不是不适用，而是未发现该项缺陷。\n"
+            f"判定依据：{basis}\n"
+            f"病历具体情况：{reasoning}"
+        ),
+        "",
+        "conditional_na_as_pass",
+    )
+
+
 def _resolve_unresolved_formal_qc_results(
     *,
     checkpoints: list[dict[str, Any]],
     unit_name: str,
-) -> tuple[list[dict[str, Any]], dict[str, str]]:
+    review_type: str,
+    unit_idx: int,
+    section_files: list[dict[str, Any]] | None = None,
+    selected_section_ids: list[str] | None = None,
+    qc_verifier_context: dict[str, Any] | None = None,
+    state: dict[str, Any] | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, str]]:
     normalized_results: list[dict[str, Any]] = []
+    findings: list[dict[str, Any]] = []
     direct_by_id: dict[str, str] = {}
     for checkpoint in checkpoints:
         if _formal_qc_unresolved_direct_action(checkpoint) != "insufficient_info":
@@ -1145,34 +1542,47 @@ def _resolve_unresolved_formal_qc_results(
         cp_id = str(checkpoint.get("id") or "").strip()
         if not cp_id:
             continue
-        field_name = str(
-            checkpoint.get("field")
-            or checkpoint.get("rule_name")
-            or checkpoint.get("check")
-            or cp_id
-        ).strip()
-        reasoning = (
-            "结论：[insufficient] 形式质控字段提示未能形成高置信度结论\n"
-            "人话解释：该检查点配置为形式质控优先直出；当前未命中可直接判定的结构化字段证据，"
-            "因此不再调用 LLM 做主观补判。\n"
-            f"判定依据：检查点={cp_id}；字段/规则={field_name}；质控单元={unit_name}。\n"
-            "病历具体情况：未获得可直接复用的结构化字段提示。\n"
-            "建议：请人工复核对应文书字段或补充更稳定的字段抽取规则。"
-        )
+        missing_items = _formal_qc_missing_items(checkpoint, section_files=section_files)
+        missing_text = _format_formal_qc_missing_list(missing_items)
+        has_missing = bool(missing_items)
+        result = "fail" if has_missing else "insufficient_info"
+        label = "issue" if has_missing else "insufficient"
+        reasoning = f"结论：[{label}] {missing_text}"
+        if has_missing:
+            reasoning = f"{reasoning}\n病历具体情况：未找到上述必需形式质控内容。"
+        recommendation = "请补充上述缺失内容。" if missing_items else "未发现明确缺失。"
         normalized_results.append(
             _build_normalized_result(
                 cp_id=cp_id,
-                result="insufficient_info",
+                result=result,
                 reasoning=reasoning,
-                recommendation="请人工复核对应形式质控字段。",
+                recommendation=recommendation,
                 severity=str(checkpoint.get("severity") or "").strip(),
-                source="deterministic_formal_qc_unresolved",
-                confidence=_default_platform_confidence("insufficient_info", str(checkpoint.get("severity") or "")),
+                source="deterministic_formal_qc_missing" if has_missing else "deterministic_formal_qc_unresolved",
+                confidence=_default_platform_confidence(result, str(checkpoint.get("severity") or "")),
                 kb_query_hints=[],
+                missing_required_inputs=missing_items,
             )
         )
-        direct_by_id[cp_id] = "insufficient_info"
-    return normalized_results, direct_by_id
+        direct_by_id[cp_id] = result
+        if has_missing:
+            finding = _build_platform_finding(
+                cp_id=cp_id,
+                result=result,
+                reasoning=reasoning,
+                recommendation=recommendation,
+                kb_query_hints=[],
+                cp_info=checkpoint,
+                review_type=review_type,
+                unit_name=unit_name,
+                unit_idx=unit_idx,
+                selected_section_ids=selected_section_ids,
+                qc_verifier_context=qc_verifier_context,
+                state=state,
+            )
+            if finding is not None:
+                findings.append(finding)
+    return normalized_results, findings, direct_by_id
 
 
 def _resolve_default_checkpoint_outcomes(
@@ -1493,12 +1903,19 @@ def execute_review_unit_standalone(
                 unit_name[:10], len(deterministic_results), len(all_cp),
             )
 
-    formal_unresolved_results, formal_unresolved_by_id = _resolve_unresolved_formal_qc_results(
+    formal_unresolved_results, formal_unresolved_findings, formal_unresolved_by_id = _resolve_unresolved_formal_qc_results(
         checkpoints=llm_checkpoints,
         unit_name=str(unit_name),
+        review_type=review_type,
+        unit_idx=unit_idx,
+        section_files=section_files,
+        selected_section_ids=section_ids,
+        qc_verifier_context=qc_verifier_context,
+        state=state,
     )
     if formal_unresolved_results:
         merged_results.extend(formal_unresolved_results)
+        merged_findings.extend(formal_unresolved_findings)
         llm_checkpoints = [
             cp for cp in llm_checkpoints
             if str(cp.get("id") or "").strip() not in formal_unresolved_by_id
@@ -1714,7 +2131,11 @@ def execute_review_unit_standalone(
             kb_query_hints=r.get("kb_query_hints") if isinstance(r.get("kb_query_hints"), list) else [],
             selected_section_ids=section_ids,
             selected_fact_paths=matched_fact_paths,
-            missing_required_inputs=missing_required_facts,
+            missing_required_inputs=(
+                [str(item) for item in r.get("missing_required_inputs") if str(item).strip()]
+                if isinstance(r.get("missing_required_inputs"), list)
+                else missing_required_facts
+            ),
             batch_id=batch_id_map.get(cp_id) if result_source == "llm" else None,
         ))
 
@@ -2801,8 +3222,9 @@ def _build_normalized_result(
     source: str,
     confidence: float | None = None,
     kb_query_hints: list[str] | None = None,
+    missing_required_inputs: list[str] | None = None,
 ) -> dict[str, Any]:
-    return {
+    result_dict = {
         "id": cp_id,
         "result": result,
         "reasoning": reasoning,
@@ -2812,6 +3234,13 @@ def _build_normalized_result(
         "confidence": confidence,
         "kb_query_hints": list(kb_query_hints or []),
     }
+    if missing_required_inputs:
+        result_dict["missing_required_inputs"] = [
+            str(item).strip()
+            for item in missing_required_inputs
+            if str(item).strip()
+        ][:20]
+    return result_dict
 
 
 def _parse_review_response(
@@ -2945,6 +3374,24 @@ def _parse_review_response(
             # Last resort: keyword fallback
             result = _keyword_fallback(reasoning)
 
+        result_source = "llm"
+        result, reasoning, recommendation, source_override = _apply_conditional_default_pass_result(
+            checkpoint=cp_info,
+            result=result,
+            reasoning=reasoning,
+            recommendation=recommendation,
+        )
+        if source_override:
+            result_source = source_override
+        result, reasoning, recommendation, source_override = _apply_condition_obligation_na_as_pass_result(
+            checkpoint=cp_info,
+            result=result,
+            reasoning=reasoning,
+            recommendation=recommendation,
+        )
+        if source_override:
+            result_source = source_override
+
         kb_query_hints = item.get("kb_query_hints") or []
         if isinstance(kb_query_hints, str):
             kb_query_hints = [kb_query_hints]
@@ -2955,7 +3402,7 @@ def _parse_review_response(
             reasoning=reasoning,
             recommendation=recommendation,
             severity=cp_severity,
-            source="llm",
+            source=result_source,
             confidence=_default_platform_confidence(result, cp_severity),
             kb_query_hints=[str(h) for h in kb_query_hints if str(h).strip()],
         )

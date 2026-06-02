@@ -540,6 +540,302 @@ class ExecuteReviewUnitMissingRolesTests(unittest.TestCase):
         self.assertEqual(by_id["1.1.3"]["conclusion"], "默认符合（未实际核查）")
         self.assertEqual(by_id["1.1.1"]["source"], "llm")
 
+    def test_conditional_default_rule_converts_insufficient_to_pass(self):
+        unit = {
+            "unit_id": "chart_qc_0519_unit_1_7",
+            "unit_name": "0519·合理用药",
+            "unit_type": "review",
+            "task_template": "检查合理用药",
+            "section_selectors": [
+                {"by": "semantic_role", "values": ["orders"], "required": True, "display_name": "医嘱单"},
+            ],
+            "fact_selectors": [],
+            "checkpoints": [
+                {
+                    "id": "1.7.1",
+                    "check": "药物使用指征明确",
+                    "severity": "一般缺陷",
+                    "rule_code": "1.7.1",
+                    "rule_name": "药物使用指征明确，药物类型、给药方式、用药时间等合理，无超范围使用情况",
+                    "check_rule": (
+                        "1）入院记录中如果有过敏药物，但是医嘱中有相关的医嘱，认为不符合。"
+                        "2）如果医嘱中有抗生素，需要在病程记录中记录抗生素的适用征，"
+                        "如果没有则认为不符合；否则默认符合"
+                    ),
+                },
+            ],
+            "completion_policy": {
+                "all_checkpoints_required": True,
+                "allow_insufficient_info": True,
+                "missing_evidence_action": "downgrade_to_insufficient",
+            },
+        }
+        sections = [{"section_type": "医嘱单", "text": "长期医嘱"}]
+
+        with patch("app.graph.nodes.run_reasoning_units._call_llm") as mock_llm:
+            mock_llm.return_value = (
+                '{"results":[{"id":"1.7.1","result":"insufficient_info","reasoning":"无法确认是否存在用药问题","recommendation":""}]}',
+                {"parse_ok": True, "checkpoint_ids": ["1.7.1"], "batch_id": "1/1"},
+            )
+            findings, outcomes, _events = execute_review_unit_standalone(
+                unit_idx=0,
+                unit=unit,
+                section_files=sections,
+                role_map={"医嘱单": ["orders"]},
+                patient_facts={},
+                clinical_facts={},
+                clinical_intent="病历质控",
+                logic_notes="",
+                review_type="chart_qc_case_review",
+                state={},
+                settings=object(),
+                total_units=1,
+            )
+
+        self.assertEqual(findings, [])
+        self.assertEqual(len(outcomes), 1)
+        self.assertEqual(outcomes[0]["checkpoint_id"], "1.7.1")
+        self.assertEqual(outcomes[0]["status"], "pass")
+        self.assertEqual(outcomes[0]["raw_result"], "pass")
+        self.assertEqual(outcomes[0]["source"], "conditional_rule_default")
+        self.assertIn("否则默认符合", outcomes[0]["rationale"])
+
+    def test_conditional_default_rule_keeps_explicit_fail(self):
+        unit = {
+            "unit_id": "chart_qc_0519_unit_2_1",
+            "unit_name": "0519·首诊负责制度",
+            "unit_type": "review",
+            "task_template": "检查首诊记录时限",
+            "section_selectors": [
+                {"by": "semantic_role", "values": ["initial_progress_note"], "required": True, "display_name": "首次病程记录"},
+            ],
+            "fact_selectors": [],
+            "checkpoints": [
+                {
+                    "id": "2.1.2",
+                    "check": "首次病程记录及时完成",
+                    "severity": "一般缺陷",
+                    "rule_code": "2.1.2",
+                    "rule_name": "首诊医师做好医疗记录，保障医疗行为可追溯",
+                    "check_rule": "首次病程记录的记录时间-入院时间>8小时则认为是不符合，其他情况默认符合",
+                },
+            ],
+            "completion_policy": {
+                "all_checkpoints_required": True,
+                "allow_insufficient_info": True,
+                "missing_evidence_action": "downgrade_to_insufficient",
+            },
+        }
+        sections = [{"section_type": "首次病程记录", "text": "首次病程记录记录时间超过入院后8小时"}]
+
+        with patch("app.graph.nodes.run_reasoning_units._call_llm") as mock_llm:
+            mock_llm.return_value = (
+                '{"results":[{"id":"2.1.2","result":"fail","reasoning":"病历具体情况：首次病程记录记录时间超过入院后8小时","recommendation":"补记原因"}]}',
+                {"parse_ok": True, "checkpoint_ids": ["2.1.2"], "batch_id": "1/1"},
+            )
+            findings, outcomes, _events = execute_review_unit_standalone(
+                unit_idx=0,
+                unit=unit,
+                section_files=sections,
+                role_map={"首次病程记录": ["initial_progress_note"]},
+                patient_facts={},
+                clinical_facts={},
+                clinical_intent="病历质控",
+                logic_notes="",
+                review_type="chart_qc_case_review",
+                state={},
+                settings=object(),
+                total_units=1,
+            )
+
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0]["finding_type"], "issue")
+        self.assertEqual(outcomes[0]["status"], "issue")
+        self.assertEqual(outcomes[0]["raw_result"], "fail")
+        self.assertEqual(outcomes[0]["source"], "llm")
+
+    def test_condition_obligation_na_for_non_full_anesthesia_converts_to_pass(self):
+        unit = {
+            "unit_id": "chart_qc_0519_unit_1_5",
+            "unit_name": "0519·手术",
+            "unit_type": "review",
+            "task_template": "检查手术麻醉记录",
+            "section_selectors": [
+                {"by": "semantic_role", "values": ["procedure_note"], "required": True, "display_name": "手术记录"},
+            ],
+            "fact_selectors": [],
+            "checkpoints": [
+                {
+                    "id": "1.5.3",
+                    "check": "麻醉方式、用药等合理，麻醉风险及应对措施评估充分",
+                    "severity": "一般缺陷",
+                    "rule_code": "1.5.3",
+                    "rule_name": "麻醉方式、用药等合理，麻醉风险及应对措施评估充分",
+                    "check_rule": "全麻患者有麻醉术前访视和麻醉术后访视、麻醉记录单",
+                },
+            ],
+            "completion_policy": {
+                "all_checkpoints_required": True,
+                "allow_insufficient_info": True,
+                "missing_evidence_action": "downgrade_to_insufficient",
+            },
+        }
+        sections = [{"section_type": "手术记录", "text": "麻醉方法：局部麻醉"}]
+
+        with patch("app.graph.nodes.run_reasoning_units._call_llm") as mock_llm:
+            mock_llm.return_value = (
+                '{"results":[{"id":"1.5.3","result":"na","reasoning":"结论：[na] 患者手术采用局部麻醉，非全麻，本检查点不适用。","recommendation":""}]}',
+                {"parse_ok": True, "checkpoint_ids": ["1.5.3"], "batch_id": "1/1"},
+            )
+            findings, outcomes, _events = execute_review_unit_standalone(
+                unit_idx=0,
+                unit=unit,
+                section_files=sections,
+                role_map={"手术记录": ["procedure_note"]},
+                patient_facts={},
+                clinical_facts={},
+                clinical_intent="病历质控",
+                logic_notes="",
+                review_type="chart_qc_case_review",
+                state={},
+                settings=object(),
+                total_units=1,
+            )
+
+        self.assertEqual(findings, [])
+        self.assertEqual(outcomes[0]["status"], "pass")
+        self.assertEqual(outcomes[0]["raw_result"], "pass")
+        self.assertEqual(outcomes[0]["source"], "conditional_na_as_pass")
+        self.assertIn("非全麻", outcomes[0]["rationale"])
+
+    def test_condition_obligation_na_for_absent_triggers_converts_to_pass(self):
+        unit = {
+            "unit_id": "chart_qc_0519_condition_obligations",
+            "unit_name": "0519·条件义务",
+            "unit_type": "review",
+            "task_template": "检查条件义务",
+            "section_selectors": [
+                {"by": "semantic_role", "values": ["orders"], "required": True, "display_name": "医嘱"},
+            ],
+            "fact_selectors": [],
+            "checkpoints": [
+                {
+                    "id": "1.4.3",
+                    "check": "有充分风险评估，未造成患者明显损害",
+                    "severity": "一般缺陷",
+                    "rule_code": "1.4.3",
+                    "rule_name": "有充分风险评估，未造成患者明显损害",
+                    "check_rule": "诊断中有手术并发症的诊断并且入院病情为“无”",
+                },
+                {
+                    "id": "1.7.3",
+                    "check": "特殊药物使用合理、规范，并签署知情同意书",
+                    "severity": "一般缺陷",
+                    "rule_code": "1.7.3",
+                    "rule_name": "特殊使用级抗生素、抗肿瘤药物、免疫制剂、靶向药物、大剂量激素、贵重药品等特殊药物使用合理、规范，并签署知情同意书",
+                    "check_rule": "医嘱中有特殊使用级抗生素、抗肿瘤药物、免疫制剂、靶向药物时，有知情同意书",
+                },
+                {
+                    "id": "1.7.4",
+                    "check": "落实特殊使用级抗菌药物应用会诊制度",
+                    "severity": "一般缺陷",
+                    "rule_code": "1.7.4",
+                    "rule_name": "实行抗菌药物分级管理，落实处方授权管理、特殊使用级抗菌药物应用会诊制度",
+                    "check_rule": "医嘱中有特殊使用级抗生素，在会诊记录中有关于抗生素的会诊意见或者在病程记录中记录特殊使用级抗菌药使用的意见",
+                },
+            ],
+            "completion_policy": {
+                "all_checkpoints_required": True,
+                "allow_insufficient_info": True,
+                "missing_evidence_action": "downgrade_to_insufficient",
+            },
+        }
+        sections = [{"section_type": "医嘱", "text": "长期医嘱"}]
+
+        with patch("app.graph.nodes.run_reasoning_units._call_llm") as mock_llm:
+            mock_llm.return_value = (
+                '{"results":['
+                '{"id":"1.4.3","result":"na","reasoning":"结论：[na] 诊断中无手术并发症诊断，因此该检查点不适用。","recommendation":""},'
+                '{"id":"1.7.3","result":"na","reasoning":"结论：[na] 病历中未见特殊使用级抗生素、抗肿瘤药物、免疫制剂、靶向药物等特殊药物使用记录。","recommendation":""},'
+                '{"id":"1.7.4","result":"na","reasoning":"结论：[na] 病历中未见特殊使用级抗生素的使用。","recommendation":""}'
+                ']}',
+                {"parse_ok": True, "checkpoint_ids": ["1.4.3", "1.7.3", "1.7.4"], "batch_id": "1/1"},
+            )
+            findings, outcomes, _events = execute_review_unit_standalone(
+                unit_idx=0,
+                unit=unit,
+                section_files=sections,
+                role_map={"医嘱": ["orders"]},
+                patient_facts={},
+                clinical_facts={},
+                clinical_intent="病历质控",
+                logic_notes="",
+                review_type="chart_qc_case_review",
+                state={},
+                settings=object(),
+                total_units=1,
+            )
+
+        self.assertEqual(findings, [])
+        by_id = {outcome["checkpoint_id"]: outcome for outcome in outcomes}
+        for checkpoint_id in ("1.4.3", "1.7.3", "1.7.4"):
+            self.assertEqual(by_id[checkpoint_id]["status"], "pass")
+            self.assertEqual(by_id[checkpoint_id]["raw_result"], "pass")
+            self.assertEqual(by_id[checkpoint_id]["source"], "conditional_na_as_pass")
+
+    def test_true_not_applicable_death_discharge_keeps_na(self):
+        unit = {
+            "unit_id": "chart_qc_0519_unit_1_2",
+            "unit_name": "0519·出院",
+            "unit_type": "review",
+            "task_template": "检查出院医嘱",
+            "section_selectors": [
+                {"by": "semantic_role", "values": ["discharge_summary"], "required": True, "display_name": "出院记录"},
+            ],
+            "fact_selectors": [],
+            "checkpoints": [
+                {
+                    "id": "1.2.2",
+                    "check": "出院医嘱规范、系统、全面，出院带药用法、用量明确",
+                    "severity": "一般缺陷",
+                    "rule_code": "1.2.2",
+                    "rule_name": "出院医嘱规范、系统、全面，出院带药用法、用量明确",
+                    "check_rule": "有出院医嘱，如有药物注明用法和用量。",
+                },
+            ],
+            "completion_policy": {
+                "all_checkpoints_required": True,
+                "allow_insufficient_info": True,
+                "missing_evidence_action": "downgrade_to_insufficient",
+            },
+        }
+        sections = [{"section_type": "出院记录", "text": "患者抢救无效临床死亡。"}]
+
+        with patch("app.graph.nodes.run_reasoning_units._call_llm") as mock_llm:
+            mock_llm.return_value = (
+                '{"results":[{"id":"1.2.2","result":"na","reasoning":"结论：[na] 患者死亡，无出院医嘱，故该检查点不适用。","recommendation":""}]}',
+                {"parse_ok": True, "checkpoint_ids": ["1.2.2"], "batch_id": "1/1"},
+            )
+            findings, outcomes, _events = execute_review_unit_standalone(
+                unit_idx=0,
+                unit=unit,
+                section_files=sections,
+                role_map={"出院记录": ["discharge_summary"]},
+                patient_facts={},
+                clinical_facts={},
+                clinical_intent="病历质控",
+                logic_notes="",
+                review_type="chart_qc_case_review",
+                state={},
+                settings=object(),
+                total_units=1,
+            )
+
+        self.assertEqual(findings, [])
+        self.assertEqual(outcomes[0]["status"], "na")
+        self.assertEqual(outcomes[0]["raw_result"], "na")
+        self.assertEqual(outcomes[0]["source"], "llm")
+
     def test_missing_required_role_preserves_default_pass_for_default_checkpoint(self):
         unit = self._unit()
         unit["checkpoints"].append({
@@ -1420,7 +1716,7 @@ class ExecuteReviewUnitMissingRolesTests(unittest.TestCase):
         self.assertEqual(findings[0]["finding_type"], "insufficient_info")
         self.assertEqual(outcomes[0]["source"], "llm")
 
-    def test_formal_qc_unresolved_direct_insufficient_skips_llm(self):
+    def test_formal_qc_unresolved_direct_missing_items_becomes_issue_without_llm(self):
         unit = {
             "unit_id": "formal_marker",
             "unit_name": "显式形式质控",
@@ -1437,6 +1733,8 @@ class ExecuteReviewUnitMissingRolesTests(unittest.TestCase):
                     "severity": "一般缺陷",
                     "source": "chart_qc_0516_formal_qc",
                     "field": "出院时间",
+                    "check_field": "出院记录、入院记录",
+                    "check_rule": "1.出院记录应有医师签字；2.入院记录应有患方签字",
                     "deterministic_formal_qc": {
                         "enabled": True,
                         "engine": "document_field_hints_v1",
@@ -1485,12 +1783,24 @@ class ExecuteReviewUnitMissingRolesTests(unittest.TestCase):
             )
 
         mock_llm.assert_not_called()
-        self.assertEqual(findings, [])
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0]["finding_type"], "issue")
+        self.assertIn("缺失：", findings[0]["reasoning_path"])
         self.assertEqual(len(outcomes), 1)
         self.assertEqual(outcomes[0]["checkpoint_id"], "FORMAL-UNRESOLVED")
-        self.assertEqual(outcomes[0]["status"], "insufficient")
-        self.assertEqual(outcomes[0]["raw_result"], "insufficient_info")
-        self.assertEqual(outcomes[0]["source"], "deterministic_formal_qc_unresolved")
+        self.assertEqual(outcomes[0]["status"], "issue")
+        self.assertEqual(outcomes[0]["raw_result"], "fail")
+        self.assertEqual(outcomes[0]["source"], "deterministic_formal_qc_missing")
+        self.assertIn("缺失：", outcomes[0]["rationale"])
+        self.assertIn("- 出院记录", outcomes[0]["rationale"])
+        self.assertIn("- 入院记录", outcomes[0]["rationale"])
+        self.assertIn("- 医师签字", outcomes[0]["rationale"])
+        self.assertNotIn("未确认", outcomes[0]["rationale"])
+        self.assertNotIn("结构化字段", outcomes[0]["rationale"])
+        self.assertIn("出院记录", outcomes[0]["missing_required_inputs"])
+        self.assertIn("入院记录", outcomes[0]["missing_required_inputs"])
+        self.assertIn("医师签字", outcomes[0]["missing_required_inputs"])
+        self.assertIn("患方签字", outcomes[0]["missing_required_inputs"])
 
     def test_formal_rule_lookup_missing_fails_closed_without_llm(self):
         unit = {
