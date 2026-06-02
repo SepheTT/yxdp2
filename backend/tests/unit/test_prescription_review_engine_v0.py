@@ -583,6 +583,45 @@ class PrescriptionReviewEngineV0Tests(unittest.TestCase):
         self.assertIn("疗程", reasons)
         self.assertGreaterEqual(len(expected_vs_actual["violations"]), 2)
 
+    def test_ppi_duration_violation_survives_route_mismatch(self) -> None:
+        from app.skills_runtime.prescription_review_engine.engine import run_ppi_rule_engine
+        from app.skills_runtime.prescription_review_engine.facts import build_table_patient_facts
+        from app.skills_runtime.prescription_review_engine.table_parser import parse_table_file
+
+        rule_pack = json.loads((PACKAGE_ROOT / "source" / "rule_pack.json").read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "ppi-duration-route-mismatch.xlsx"
+            workbook = Workbook()
+            sheet_page = workbook.active
+            sheet_page.title = "PPI明细"
+            sheet_page.append(["住院号", "患者姓名", "药品名称", "剂量", "频次", "给药途径", "诊断", "疗程"])
+            sheet_page.append(["p-duration-route", "李四", "雷贝拉唑钠肠溶片", "20mg", "qd", "注射", "胃溃疡", "840天"])
+            workbook.save(path)
+            sheet = parse_table_file(
+                path,
+                file_id="file-duration-route-mismatch",
+                file_name="ppi-duration-route-mismatch.xlsx",
+                parser_preset={},
+            )
+        patients, _ = build_table_patient_facts(sheet)
+
+        findings, _ = run_ppi_rule_engine({
+            "table_patient_facts": patients,
+            "skill_dsl_bundle": {
+                "ppi_medication_review": {
+                    "rules": rule_pack["rules"],
+                },
+            },
+        })
+
+        dose_hit = [finding for finding in findings if finding["rule_id"] == "ppi_dose_route_frequency_required_v1"][0]
+        expected_vs_actual = dose_hit["payload"]["expected_vs_actual"]
+        ops = {item["op"] for item in expected_vs_actual["violations"]}
+        self.assertIn("route_not_allowed", ops)
+        self.assertIn("duration_outside_range", ops)
+        self.assertIn("实际疗程840天，长于推荐疗程56天", expected_vs_actual["reason"])
+        self.assertIn("实际给药途径为注射", expected_vs_actual["reason"])
+
     def test_table_patient_facts_use_structured_sup_risk_factor_tag(self) -> None:
         from app.skills_runtime.prescription_review_engine.engine import run_ppi_rule_engine
         from app.skills_runtime.prescription_review_engine.facts import build_table_patient_facts

@@ -887,11 +887,20 @@ def _regimen_allowed_values(
     return {value for value in values if value}
 
 
+def _regimens_have_numeric_duration_limit(regimens: list[dict[str, Any]]) -> bool:
+    for regimen in regimens:
+        duration = regimen.get("duration") if isinstance(regimen.get("duration"), dict) else {}
+        if isinstance(duration.get("min_days"), (int, float)) or isinstance(duration.get("max_days"), (int, float)):
+            return True
+    return False
+
+
 def _regimen_duration_limits_for_rx(
     rx: dict[str, Any],
     patient: dict[str, Any],
     *,
     clinical_dictionaries: dict[str, Any],
+    allow_route_mismatch_fallback: bool = False,
 ) -> tuple[float | None, float | None]:
     regimens = _matching_dose_regimens(
         rx,
@@ -900,6 +909,14 @@ def _regimen_duration_limits_for_rx(
         require_indication_match=True,
         require_route_match=True,
     )
+    if allow_route_mismatch_fallback and not _regimens_have_numeric_duration_limit(regimens):
+        regimens = _matching_dose_regimens(
+            rx,
+            patient,
+            clinical_dictionaries=clinical_dictionaries,
+            require_indication_match=True,
+            require_route_match=False,
+        )
     mins: list[float] = []
     maxes: list[float] = []
     for regimen in regimens:
@@ -1093,14 +1110,25 @@ def _source_regimens_for_rx(
     clinical_dictionaries: dict[str, Any],
     require_indication_match: bool = True,
     require_route_match: bool = True,
+    allow_route_mismatch_fallback: bool = False,
 ) -> list[dict[str, Any]]:
-    return _matching_dose_regimens(
+    regimens = _matching_dose_regimens(
         rx,
         patient,
         clinical_dictionaries=clinical_dictionaries,
         require_indication_match=require_indication_match,
         require_route_match=require_route_match,
-    )[:3]
+    )
+    if allow_route_mismatch_fallback and require_route_match:
+        if not _regimens_have_numeric_duration_limit(regimens):
+            regimens = _matching_dose_regimens(
+                rx,
+                patient,
+                clinical_dictionaries=clinical_dictionaries,
+                require_indication_match=require_indication_match,
+                require_route_match=False,
+            )
+    return regimens[:3]
 
 
 def _condition_detail(
@@ -1220,6 +1248,7 @@ def _condition_detail(
             clinical_dictionaries=clinical_dictionaries,
             require_indication_match=op != "dose_outside_range",
             require_route_match=op not in {"route_not_allowed", "frequency_not_allowed"},
+            allow_route_mismatch_fallback=op == "duration_outside_range",
         )
         assets.extend(_regimen_asset(item) for item in regimens)
         normalized = rx.get("normalized") if isinstance(rx.get("normalized"), dict) else {}
@@ -1253,7 +1282,12 @@ def _condition_detail(
                 )
             )
         elif op == "duration_outside_range":
-            min_days, max_days = _regimen_duration_limits_for_rx(rx, patient, clinical_dictionaries=clinical_dictionaries)
+            min_days, max_days = _regimen_duration_limits_for_rx(
+                rx,
+                patient,
+                clinical_dictionaries=clinical_dictionaries,
+                allow_route_mismatch_fallback=True,
+            )
             expected = {"duration": _range_text(min_days, max_days, "天")}
             reason_parts.append(
                 _comparison_reason(
@@ -1658,6 +1692,7 @@ def _condition_match(
                 rx,
                 patient,
                 clinical_dictionaries=clinical_dictionaries,
+                allow_route_mismatch_fallback=True,
             )
             if (isinstance(min_days, (int, float)) and duration < min_days) or (
                 isinstance(max_days, (int, float)) and duration > max_days
