@@ -1299,7 +1299,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
         self.assertTrue(_is_blocked_yibao_assemble_command("python3 /skill/scripts/assemble_comprehensive_report.py", True))
         self.assertFalse(_is_blocked_yibao_assemble_command("python3 /skill/scripts/validate_result.py", True))
 
-    def test_yibao_finalize_runs_validate_then_assembler_and_checks_schema(self):
+    def test_yibao_finalize_refreshes_structured_reconciliation_then_validates_and_assembles(self):
         from app.services.deep_agent_tool_runtime_service import _finalize_yibao_appeal_result
 
         session = _FakeToolRuntimeSession(files={
@@ -1313,11 +1313,12 @@ class TestToolRuntimeRunner(unittest.TestCase):
         })
         trace_steps: list[dict] = []
         events: list[dict] = []
+        warnings: list[str] = []
 
         next_step = _finalize_yibao_appeal_result(
             session=session,
             trace_steps=trace_steps,
-            warnings=[],
+            warnings=warnings,
             emit=lambda event_type, status, label, **kwargs: events.append({
                 "event_type": event_type,
                 "status": status,
@@ -1329,8 +1330,15 @@ class TestToolRuntimeRunner(unittest.TestCase):
 
         self.assertGreater(next_step, 1)
         commands = [cmd for cmd, _timeout in session.command_calls]
-        self.assertIn("python3 /skill/scripts/validate_result.py", commands[0])
-        self.assertIn("python3 /skill/scripts/assemble_comprehensive_report.py", commands[1])
+        self.assertEqual(commands, [
+            "cd /work && python3 /skill/scripts/notice_points.py",
+            "cd /work && python3 /skill/scripts/match_rules.py",
+            "cd /work && python3 /skill/scripts/evaluate_deterministic.py",
+            "cd /work && python3 /skill/scripts/reconcile.py",
+            "cd /work && python3 /skill/scripts/validate_result.py",
+            "cd /work && python3 /skill/scripts/assemble_comprehensive_report.py",
+        ])
+        self.assertIn("tool_runtime_yibao_reconciliation_refreshed", warnings)
         self.assertTrue(any(step["tool"] == "yibao_finalize_schema_check" for step in trace_steps))
 
     def test_yibao_runtime_json_copy_fallback_handles_truncated_stdout(self):

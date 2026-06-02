@@ -405,24 +405,28 @@ def main() -> int:
             scope = "per_day" if day else "per_visit"
             actual = patient_db.count_lines(enc, mi, day)
             policy_limit = p.get("policy_limit_count")
+            claimed_count = int(p["alleged_count"])
+            policy_limit_int = int(policy_limit) if policy_limit is not None else None
+            claimed_mismatch = claimed_count != actual
+            limit_exceeded = policy_limit_int is not None and actual > policy_limit_int
             basis_status = None
             basis_text = ""
-            if policy_limit is not None:
+            if policy_limit_int is not None:
                 basis_status = _count_policy_basis_status(rule, mi, region, p.get("candidate_rule_ids"))
                 basis_text = (
-                    f"；通知同时声称政策上限为{policy_limit}次，"
+                    f"；通知同时声称政策上限为{policy_limit_int}次，"
                     f"{'本地规则库已命中依据' if basis_status == 'basis_found' else '但本地规则库未命中该上限依据'}"
                 )
             checks.append(_finalize({
                 "point_id": pid, "check_id": f"{pid}-count", "check_type": "count",
-                "discrepancy": int(p["alleged_count"]) != actual,
-                "claimed_count": int(p["alleged_count"]), "actual_count": actual,
+                "discrepancy": claimed_mismatch or limit_exceeded,
+                "claimed_count": claimed_count, "actual_count": actual,
                 "count_scope": scope, "date_range": day, "claimed_mi_code": mi, "actual_mi_code": mi,
-                "policy_limit_count": policy_limit,
+                "policy_limit_count": policy_limit_int,
                 "policy_basis_status": basis_status,
                 "matched_fee_item_ids": patient_db.fee_item_ids(enc, mi, day), "source_evidence_ids": eids,
                 "source_evidence": ev,
-                "detail": f"通知称{scope} {p['alleged_count']}次，病历 {actual}次{basis_text}",
+                "detail": f"通知称{scope} {claimed_count}次，病历 {actual}次{basis_text}",
             }))
         # rule_applicability —— 以 evaluations.json 实际判定为准（非仅看规则存在）
         vt = p.get("alleged_violation_type")

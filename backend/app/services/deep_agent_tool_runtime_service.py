@@ -1391,6 +1391,24 @@ def _finalize_yibao_appeal_result(
         )
 
     warnings.append("tool_runtime_yibao_finalize_started")
+    if source_kind == "structured" and ctx_mode == "comprehensive":
+        for label, command in (
+            ("yibao_notice_points_finalize", "python3 /skill/scripts/notice_points.py"),
+            ("yibao_match_rules_finalize", "python3 /skill/scripts/match_rules.py"),
+            ("yibao_evaluate_deterministic_finalize", "python3 /skill/scripts/evaluate_deterministic.py"),
+            ("yibao_reconcile_finalize", "python3 /skill/scripts/reconcile.py"),
+        ):
+            _run_yibao_finalize_command(
+                session=session,
+                command=command,
+                label=label,
+                timeout_seconds=120,
+                trace_steps=trace_steps,
+                step=next_step,
+                emit=emit,
+            )
+            next_step += 1
+        warnings.append("tool_runtime_yibao_reconciliation_refreshed")
     _run_yibao_finalize_command(
         session=session,
         command="python3 /skill/scripts/validate_result.py",

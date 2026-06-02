@@ -145,6 +145,15 @@ class TestNoticePoints(SkillTestCase):
         self.assertEqual(pts[0]["alleged_item"], "住院诊查费（普通）")
         self.assertEqual(pts[0]["policy_limit_count"], 5)
 
+    def test_count_limit_parses_bare_limit_in_frequency_context(self):
+        import notice_points
+        pts = notice_points.parse_points("单次就诊中，诊疗项目【床位费（多人间）】实际开具2次，其上限为1，超出限定频次")
+        self.assertEqual(len(pts), 1)
+        self.assertEqual(pts[0]["alleged_violation_type"], "一天内重复收费")
+        self.assertEqual(pts[0]["alleged_item"], "床位费（多人间）")
+        self.assertEqual(pts[0]["alleged_count"], 2)
+        self.assertEqual(pts[0]["policy_limit_count"], 1)
+
     def test_count_limit_does_not_parse_price_limit_as_frequency(self):
         import notice_points
         pts = notice_points.parse_points("诊疗项目【超限检查项目】实际开具6次，限价5元/次，疑似超标准收费")

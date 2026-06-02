@@ -89,6 +89,7 @@ _VT_ALIASES = {
 _CODE_RE = re.compile(r"编码[：:]?\s*([A-Za-z0-9][A-Za-z0-9\-]{1,30})")
 _COUNT_RE = re.compile(r"(\d+)\s*次")
 _COUNT_LIMIT_RE = re.compile(r"(?:上限|限定|不超过|最多|限(?:制)?(?:为|定)?)\D{0,6}(\d+)\s*次")
+_COUNT_LIMIT_FREQUENCY_CONTEXT_RE = re.compile(r"(?:上限|限定|不超过|最多|限(?:制)?(?:为|定)?)\D{0,6}(\d+)(?=\D{0,12}(?:频次|次数|开具|超出限定频次))")
 _DATE_RE = re.compile(r"(20\d{2})[-/年.](\d{1,2})[-/月.](\d{1,2})")
 _NAME_RE = re.compile(r"^[0-9.、\s]*([一-鿿A-Za-z0-9]+?)(?:（|\(|编码|无|单价|于|属|，|,|。|$)")
 _BRACKET_RE = re.compile(r"[【\[\u3016]([^【】\[\]\u3016\u3017]+)[】\]\u3017]")
@@ -282,7 +283,10 @@ def _norm_date(m) -> str | None:
 
 
 def _count_limit(text: str) -> int | None:
-    m = _COUNT_LIMIT_RE.search(str(text or ""))
+    raw = str(text or "")
+    m = _COUNT_LIMIT_RE.search(raw)
+    if not m and any(token in raw for token in ("频次", "次数", "开具")):
+        m = _COUNT_LIMIT_FREQUENCY_CONTEXT_RE.search(raw)
     return int(m.group(1)) if m else None
 
 
