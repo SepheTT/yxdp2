@@ -60,6 +60,7 @@ EXPECTED_RULE_CODES_0519 = [
 ]
 EXPECTED_DEFAULT_PASS_COUNT = 26
 EXPECTED_CHECK_RULE_COUNT = 42
+FULL_RELEVANT_SECTION_CHECKPOINTS = frozenset({"1.1.1", "1.1.2", "1.3.3", "2.6.1"})
 
 CHECK_FIELD_ROLE_PATTERNS: list[tuple[str, list[str]]] = [
     ("病案首页", ["cover_sheet", "administrative_summary"]),
@@ -154,6 +155,9 @@ SELECTOR_STOP_TERMS = {
     "质量",
     "制度",
     "重点",
+    "规则",
+    "检查规则",
+    "检查字段",
 }
 
 SELECTOR_CORE_TERMS = [
@@ -249,7 +253,7 @@ def _roles_from_check_field(value: Any) -> list[str]:
     return _dedupe_roles(roles)
 
 
-def _inspection_scope(check_field: str, group_code: str) -> dict[str, Any]:
+def _inspection_scope(check_field: str, group_code: str, *, rule_code: str = "") -> dict[str, Any]:
     normalized = _check_field_norm(check_field)
     if _is_default_check_field(check_field):
         return {
@@ -270,6 +274,16 @@ def _inspection_scope(check_field: str, group_code: str) -> dict[str, Any]:
             "section_roles": [],
             "mapping_source": "xlsx_check_field_v1",
             "mapping_status": "all_chart",
+        }
+    if str(rule_code).strip() == "2.6.1":
+        return {
+            "check_field": check_field,
+            "normalized_check_field": normalized,
+            "default_pass": False,
+            "scope_kind": "document_roles",
+            "section_roles": _dedupe_roles(["death_note", "death_discussion_note"]),
+            "mapping_source": "xlsx_check_field_group_semantic_override_v1",
+            "mapping_status": "mapped_2_6_1_death_discussion_override",
         }
     roles = _roles_from_check_field(check_field)
     if roles:
@@ -351,6 +365,19 @@ def _checkpoint_evidence_selectors(rule: dict[str, Any]) -> list[dict[str, Any]]
         return []
     scope = rule.get("inspection_scope") if isinstance(rule.get("inspection_scope"), dict) else {}
     roles = list(scope.get("section_roles") or [])
+    if str(rule.get("rule_code") or "").strip() in FULL_RELEVANT_SECTION_CHECKPOINTS:
+        if not roles:
+            return []
+        return [
+            {
+                "type": "full_relevant_sections",
+                "version": "checkpoint_full_relevant_sections_v1",
+                "seed_source": "rule_table_scope_full_section_v1",
+                "section_roles": roles,
+                "max_sections": 4,
+                "max_section_chars": 6000,
+            }
+        ]
     seed_terms: list[str] = []
     for key in ("rule_group_name", "rule_name", "trigger_condition", "check_field", "check_rule"):
         seed_terms.extend(_selector_terms_from_text(rule.get(key)))
@@ -474,7 +501,7 @@ def _normalize_rows(rows: list[dict[str, str]]) -> list[dict[str, Any]]:
         check_field = str(row.get("检查字段") or "").strip()
         check_rule = str(row.get("检查规则") or "").strip()
         default_pass = _is_default_check_field(check_field)
-        inspection_scope = _inspection_scope(check_field, group_code)
+        inspection_scope = _inspection_scope(check_field, group_code, rule_code=code)
         rule_requirement = check_rule or name
         qc_category, qc_lane = _classify_rule(code)
         requires_system_data = _requires_system_data(code, name)

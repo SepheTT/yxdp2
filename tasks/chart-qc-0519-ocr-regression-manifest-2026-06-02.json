@@ -1,0 +1,49 @@
+{
+  "schema_version": "chart_qc_0519_ocr_regression_manifest/v1",
+  "created_at": "2026-06-02",
+  "source_plan": "tasks/chart-qc-0519-ocr-document-recognition-remediation-plan-2026-06-02.md",
+  "case_pdf": {
+    "path": "<local_real_case_pdf>",
+    "upload_filename": "chart-qc-0519-ocr-regression.pdf"
+  },
+  "baseline_run_id": "a41790ff-5da4-4bbb-99ed-49adbe799001",
+  "checkpoints": [
+    {
+      "id": "1.1.1",
+      "expectation": "入院记录续页不应被有创操作关键词截断；不得因漏看既往史/个人史/家族史/体格检查而报缺失。"
+    },
+    {
+      "id": "1.1.2",
+      "expectation": "应能看到入院记录体格检查，包含 T/P/R/BP 等字段。"
+    },
+    {
+      "id": "1.3.3",
+      "expectation": "证据输入应包含“鉴别诊断：病理诊断明确，无需鉴别”。"
+    },
+    {
+      "id": "1.10.2",
+      "expectation": "两次急会诊应输出分钟差：2024-09-10 16:56->17:00 为 4 分钟，2024-09-17 14:47->14:50 为 3 分钟。"
+    },
+    {
+      "id": "2.2.3",
+      "expectation": "应定位首次病程记录之后第一次上级医师查房记录，并看到病情分析和诊疗计划/嘱托。"
+    },
+    {
+      "id": "2.6.1",
+      "expectation": "应基于死亡记录和死亡病例讨论记录判断；死亡 2024-09-18 06:30，讨论 2024-09-18 09:00，应在 1 周内。"
+    },
+    {
+      "id": "3.3.1",
+      "expectation": "首页字段只允许从病案首页 section 或首页页文本抽取；不得用入院记录/出院记录/死亡记录 cross-fill 后判定首页 PASS。若首页 OCR 文本缺上半区，应返回 extraction_gap，而不是假 pass。"
+    },
+    {
+      "id": "3.2.2",
+      "expectation": "只有实际计算出两次及以上病程记录相似度 >= 95% 时才报复制粘贴。"
+    }
+  ],
+  "implementation_notes": {
+    "extraction_gap_policy": "字段抽取失败时记录 extraction_gap，不把抽取缺口写成病历事实缺陷。",
+    "cover_sheet_policy": "3.3.1 不使用其它文书补齐首页字段并判定 PASS；其它文书只能作为人工复核线索，不作为自动通过依据。",
+    "cache_policy": "section splitter version bump 后 case_document_sections 会使用新 section_schema_hash，避免复用旧切分缓存。"
+  }
+}

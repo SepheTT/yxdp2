@@ -667,14 +667,15 @@
       "check_field": "病程记录",
       "check_rule_present": true,
       "default_pass": false,
-      "mapping_status": "mapped",
+      "mapping_status": "mapped_2_6_1_death_discussion_override",
       "normalized_check_field": "病程记录",
       "qc_lane": "core_system_qc",
       "rule_code": "2.6.1",
       "rule_name": "死亡病例讨论在患者死亡1周内完成，尸检病例在尸检报告出具后1周内必须再次讨论，讨论结果记入病历",
       "scope_kind": "document_roles",
       "section_roles": [
-        "daily_progress_note"
+        "death_note",
+        "death_discussion_note"
       ]
     },
     {

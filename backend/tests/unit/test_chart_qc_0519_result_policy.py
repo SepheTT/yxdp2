@@ -115,6 +115,29 @@ class ChartQc0519ResultPolicyTests(unittest.TestCase):
         self.assertEqual(normalized["rule_results"][0]["original_status"], "insufficient_info")
         self.assertEqual(normalized["findings"][0]["finding_type"], "issue")
 
+    def test_extraction_gap_public_text_does_not_claim_chart_content_missing(self) -> None:
+        from app.services.chart_qc_0519_result_policy import normalize_chart_qc_0519_external_result
+
+        normalized = normalize_chart_qc_0519_external_result(
+            {
+                "schema_version": "case_review_report/v1",
+                "rule_results": [
+                    {
+                        "rule_id": "chart_qc_0519_rule_2_6_1",
+                        "rule_code": "2.6.1",
+                        "status": "insufficient_info",
+                        "missing_required_inputs": ["extraction_gap:2.6.1:缺死亡病例讨论时间"],
+                    }
+                ],
+            }
+        )
+
+        item = normalized["rule_results"][0]
+        self.assertEqual(item["status"], "issue")
+        self.assertIn("自动质控抽取缺口", item["reason"])
+        self.assertIn("缺死亡病例讨论时间", item["reason"])
+        self.assertNotIn("缺少必需病历内容", item["reason"])
+
     def test_normalizes_unified_skill_run_case_detail_trace(self) -> None:
         from app.services.chart_qc_0519_result_policy import CHART_QC_0519_PUBLIC_POLICY
         from app.services.skill_run_router_service import _normalize_case_run_detail

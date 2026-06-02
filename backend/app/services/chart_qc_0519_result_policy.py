@@ -39,6 +39,7 @@ _SECTION_ROLE_LABELS = {
 }
 
 _SECTION_MISSING_RE = re.compile(r"^section:([^:]+):(.+)$")
+_EXTRACTION_GAP_RE = re.compile(r"^extraction_gap:([^:]+):(.+)$")
 
 
 def is_chart_qc_0519_detail(detail: Mapping[str, Any] | None) -> bool:
@@ -390,6 +391,8 @@ def _missing_labels(outcome: Mapping[str, Any]) -> list[str]:
         if text.startswith("formal_rule:"):
             labels.append("形式质控代码规则")
             continue
+        if _EXTRACTION_GAP_RE.match(text):
+            continue
         labels.append(text)
     deduped: list[str] = []
     seen: set[str] = set()
@@ -400,7 +403,32 @@ def _missing_labels(outcome: Mapping[str, Any]) -> list[str]:
     return deduped
 
 
+def _extraction_gap_reasons(outcome: Mapping[str, Any]) -> list[str]:
+    reasons: list[str] = []
+    for raw in outcome.get("missing_required_inputs") or []:
+        text = str(raw or "").strip()
+        match = _EXTRACTION_GAP_RE.match(text)
+        if match:
+            reasons.append(match.group(2).strip())
+    deduped: list[str] = []
+    seen: set[str] = set()
+    for reason in reasons:
+        if reason and reason not in seen:
+            seen.add(reason)
+            deduped.append(reason)
+    return deduped
+
+
 def _issue_rationale_for_outcome(outcome: Mapping[str, Any]) -> str:
+    extraction_gaps = _extraction_gap_reasons(outcome)
+    if extraction_gaps:
+        lines = ["结论：[issue] 自动质控抽取缺口：系统未能抽取该质控项所需字段，不能证明该项符合要求。", "抽取缺口："]
+        lines.extend(f"- {label}" for label in extraction_gaps[:12])
+        if len(extraction_gaps) > 12:
+            lines.append(f"- 另有 {len(extraction_gaps) - 12} 项抽取缺口")
+        lines.append("说明：这表示 OCR/文书识别/字段抽取需要复核，不应解读为病历原文一定缺少上述内容。")
+        return "\n".join(lines)
+
     missing = _missing_labels(outcome)
     if missing:
         lines = ["结论：[issue] 不符合：缺少必需病历内容，无法证明该质控项符合要求。", "缺失内容："]

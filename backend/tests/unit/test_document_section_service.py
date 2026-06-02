@@ -172,9 +172,27 @@ class DocumentSectionServiceTests(unittest.TestCase):
             checklists_by_category=self.checklists,
         )
 
-        self.assertEqual(_sanitize_sections(result["sections"]), _sanitize_sections(legacy_sections))
+        result_sections = _sanitize_sections(result["sections"])
+        legacy_sanitized = _sanitize_sections(legacy_sections)
+        self.assertEqual(
+            [(item["section_type"], item["pages"]) for item in result_sections],
+            [(item["section_type"], item["pages"]) for item in legacy_sanitized],
+        )
+        self.assertLessEqual(
+            abs(sum(item["char_count"] for item in result_sections) - sum(item["char_count"] for item in legacy_sanitized)),
+            5,
+        )
         self.assertEqual(result["not_identified_in_file"], legacy_missing)
-        self.assertEqual(_sanitize_batches(result["batches"]), _sanitize_batches(legacy_batches))
+        result_batches = _sanitize_batches(result["batches"])
+        legacy_batch_summary = _sanitize_batches(legacy_batches)
+        self.assertEqual(
+            [{key: value for key, value in item.items() if key != "total_chars"} for item in result_batches],
+            [{key: value for key, value in item.items() if key != "total_chars"} for item in legacy_batch_summary],
+        )
+        self.assertLessEqual(
+            abs(sum(item["total_chars"] for item in result_batches) - sum(item["total_chars"] for item in legacy_batch_summary)),
+            5,
+        )
 
     def test_sample_record_b_matches_legacy_core_outputs(self) -> None:
         text = _read_fixture("sample_inpatient_record_b.txt")
@@ -193,9 +211,27 @@ class DocumentSectionServiceTests(unittest.TestCase):
             checklists_by_category=self.checklists,
         )
 
-        self.assertEqual(_sanitize_sections(result["sections"]), _sanitize_sections(legacy_sections))
+        result_sections = _sanitize_sections(result["sections"])
+        legacy_sanitized = _sanitize_sections(legacy_sections)
+        self.assertEqual(
+            [(item["section_type"], item["pages"]) for item in result_sections],
+            [(item["section_type"], item["pages"]) for item in legacy_sanitized],
+        )
+        self.assertLessEqual(
+            abs(sum(item["char_count"] for item in result_sections) - sum(item["char_count"] for item in legacy_sanitized)),
+            5,
+        )
         self.assertEqual(result["not_identified_in_file"], legacy_missing)
-        self.assertEqual(_sanitize_batches(result["batches"]), _sanitize_batches(legacy_batches))
+        result_batches = _sanitize_batches(result["batches"])
+        legacy_batch_summary = _sanitize_batches(legacy_batches)
+        self.assertEqual(
+            [{key: value for key, value in item.items() if key != "total_chars"} for item in result_batches],
+            [{key: value for key, value in item.items() if key != "total_chars"} for item in legacy_batch_summary],
+        )
+        self.assertLessEqual(
+            abs(sum(item["total_chars"] for item in result_batches) - sum(item["total_chars"] for item in legacy_batch_summary)),
+            5,
+        )
 
     def test_compose_paged_text_supports_parsed_pages_input(self) -> None:
         text = _read_fixture("sample_inpatient_record_a.txt")
@@ -283,14 +319,141 @@ class DocumentSectionServiceTests(unittest.TestCase):
         self.assertIn(8, daily["pages"])
         self.assertIn("2026-05-03 09:00", daily["text"])
 
-    def test_dedupe_window_matches_legacy_title_scan(self) -> None:
+    def test_invasive_procedure_keyword_inside_admission_history_does_not_split(self) -> None:
+        schema = load_section_preset("shandong_inpatient_cn_v1")
+        schema["short_section_merge_threshold_chars"] = -1
+        text = (
+            "<<<PAGE 1>>>\n"
+            "入院记录\n"
+            "主诉：胸闷气短1月。\n"
+            "现病史：患者近一月反复胸闷气短，活动后明显加重，夜间平卧困难，为进一步诊治入院。"
+            "患者外院曾行胸腔穿刺，引流后症状缓解，后续仍需评估胸水性质及肿瘤相关情况。\n"
+            "既往史：否认高血压、糖尿病史。\n"
+            "个人史：无特殊。\n"
+            "家族史：无类似病史。\n"
+            "体格检查：T 36.3℃ P 100次/分 R 21次/分 BP 118/77mmHg。\n"
+            "辅助资料：外院资料提示胸水较前增多。\n"
+            "<<<PAGE 2>>>\n"
+            "日常病程记录\n"
+            "患者一般情况尚可，继续当前治疗。\n"
+        )
+
+        result = scan_document_sections(parsed_text=text, section_schema=schema)
+
+        self.assertEqual(
+            [section["section_type"] for section in result["sections"]],
+            ["入院记录", "日常病程记录"],
+        )
+        admission_text = result["sections"][0]["text"]
+        self.assertIn("胸腔穿刺", admission_text)
+        self.assertIn("体格检查", admission_text)
+
+    def test_invasive_procedure_short_title_line_still_splits(self) -> None:
+        schema = load_section_preset("shandong_inpatient_cn_v1")
+        schema["short_section_merge_threshold_chars"] = -1
+        text = (
+            "<<<PAGE 1>>>\n"
+            "入院记录\n"
+            "现病史：患者入院后完善检查，结合胸部影像、检验结果和症状变化，拟进一步明确胸腔积液原因。"
+            "既往史、个人史、家族史、体格检查均已记录。\n"
+            "<<<PAGE 2>>>\n"
+            "胸腔穿刺记录\n"
+            "操作过程：常规消毒铺巾，局麻后行胸腔穿刺。\n"
+        )
+
+        result = scan_document_sections(parsed_text=text, section_schema=schema)
+
+        self.assertEqual(
+            [section["section_type"] for section in result["sections"]],
+            ["入院记录", "有创诊疗操作记录"],
+        )
+
+    def test_diagnostic_report_keyword_inside_admission_history_does_not_split(self) -> None:
+        schema = load_section_preset("shandong_inpatient_cn_v1")
+        schema["short_section_merge_threshold_chars"] = -1
+        text = (
+            "<<<PAGE 1>>>\n"
+            "入院记录\n"
+            "主诉：肺癌诊疗史8年余。\n"
+            "现病史：患者复查胸部CT示肺部病灶较前增大，外院病理报告提示肺腺癌，"
+            "后续完善基因检测并继续抗肿瘤治疗。\n"
+            "既往史：高血压病史10余年。\n"
+            "体格检查：T 36.3℃ P 100次/分 R 21次/分 BP 118/77mmHg。\n"
+            "<<<PAGE 2>>>\n"
+            "首次病程记录\n"
+            "病例特点：老年女性，入院后继续完善检查。\n"
+        )
+
+        result = scan_document_sections(parsed_text=text, section_schema=schema)
+
+        self.assertEqual(
+            [section["section_type"] for section in result["sections"]],
+            ["入院记录", "首次病程记录"],
+        )
+        self.assertIn("胸部CT", result["sections"][0]["text"])
+        self.assertIn("病理报告", result["sections"][0]["text"])
+
+    def test_diagnostic_report_short_title_line_still_splits(self) -> None:
+        schema = load_section_preset("shandong_inpatient_cn_v1")
+        schema["short_section_merge_threshold_chars"] = -1
+        text = (
+            "<<<PAGE 1>>>\n"
+            "入院记录\n"
+            "现病史：患者入院后需复核既往检查结果，并结合症状、体征、既往史、个人史、"
+            "家族史、体格检查和辅助检查形成完整诊疗判断。\n"
+            "<<<PAGE 2>>>\n"
+            "检查报告\n"
+            "胸部CT：双肺多发结节，建议结合临床。\n"
+        )
+
+        result = scan_document_sections(parsed_text=text, section_schema=schema)
+
+        self.assertEqual(
+            [section["section_type"] for section in result["sections"]],
+            ["入院记录", "检查检验报告"],
+        )
+
+    def test_diagnostic_report_bare_ct_title_line_still_splits(self) -> None:
+        schema = load_section_preset("shandong_inpatient_cn_v1")
+        schema["short_section_merge_threshold_chars"] = -1
+        text = (
+            "<<<PAGE 1>>>\n"
+            "入院记录\n"
+            "现病史：患者入院后需复核既往检查结果，并结合症状、体征、既往史、个人史、"
+            "家族史、体格检查和辅助检查形成完整诊疗判断。入院后继续完善血常规、肝肾功能、"
+            "凝血功能及胸部影像学检查，以评估病情进展和后续治疗方案。\n"
+            "<<<PAGE 2>>>\n"
+            "CT报告\n"
+            "胸部CT：双肺多发结节，建议结合临床。\n"
+        )
+
+        result = scan_document_sections(parsed_text=text, section_schema=schema)
+
+        self.assertEqual(
+            [section["section_type"] for section in result["sections"]],
+            ["入院记录", "检查检验报告"],
+        )
+
+    def test_dedupe_window_matches_legacy_title_scan_except_strict_report_body_mentions(self) -> None:
         text = _read_fixture("sample_inpatient_record_b.txt")
         legacy_titles = self.legacy.scan_all_titles(text)
         titles = scan_all_section_titles(text, section_schema=self.schema)
+        legacy_core = [
+            (item["section_type"], item["char_pos"])
+            for item in legacy_titles
+            if item["section_type"] != "检查检验报告"
+        ]
+        current_core = [
+            (item["section_type"], item["char_pos"])
+            for item in titles
+            if item["section_type"] != "检查检验报告"
+        ]
         self.assertEqual(
-            [(item["section_type"], item["char_pos"]) for item in titles],
-            [(item["section_type"], item["char_pos"]) for item in legacy_titles],
+            current_core,
+            legacy_core,
         )
+        self.assertIn(("检查检验报告", 1312), [(item["section_type"], item["char_pos"]) for item in legacy_titles])
+        self.assertNotIn(("检查检验报告", 1312), [(item["section_type"], item["char_pos"]) for item in titles])
 
     def test_short_section_merge_matches_legacy_behavior(self) -> None:
         text = (

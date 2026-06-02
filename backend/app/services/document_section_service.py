@@ -10,8 +10,9 @@ from typing import Any
 
 _PAGE_MARKER = re.compile(r"^<<<PAGE\s+(\d+)>>>$", re.MULTILINE)
 _PRESET_DIR = Path(__file__).resolve().parents[1] / "chart_platform" / "presets" / "sections"
-_SECTION_SPLITTER_ALGORITHM_VERSION = "section_splitter_v2_progress_page_continuation"
+_SECTION_SPLITTER_ALGORITHM_VERSION = "section_splitter_v4_0519_title_line_guard"
 _GENERIC_PROGRESS_PAGE_TITLE_KEYWORDS = frozenset({"病程记录", "病程录"})
+_STRICT_TITLE_LINE_ROLES = frozenset({"diagnostic_report", "invasive_procedure_note"})
 _CONTINUABLE_PROGRESS_ROLES = frozenset(
     {
         "daily_progress_note",
@@ -26,6 +27,8 @@ _CONTINUABLE_PROGRESS_ROLES = frozenset(
         "death_note",
     }
 )
+_TITLE_LINE_PUNCTUATION_RE = re.compile(r"[。；;，,、]")
+_TITLE_LINE_EDGE_RE = re.compile(r"^[#＃\s:：\-—–·•]+|[\s:：\-—–·•]+$")
 _PROGRESS_RECORD_START_RE = re.compile(
     r"^(?:"
     r"\d{4}[-年/.]\d{1,2}[-月/.]\d{1,2}"
@@ -209,6 +212,7 @@ def scan_all_section_titles(
                         "is_required": bool(section_def.get("is_required")),
                         "is_multi_instance": bool(section_def.get("is_multi_instance")),
                         "matched_keyword": pattern_text,
+                        "matched_text": match.group(0),
                         "instance_name": context,
                         "char_pos": match.start(),
                     }
@@ -251,6 +255,55 @@ def _is_page_start_title_line(text: str, title: dict[str, Any]) -> bool:
     line = re.sub(r"^[#＃\s:：\-—–·•]+", "", line)
     line = re.sub(r"[\s:：\-—–·•]+$", "", line)
     return line in _GENERIC_PROGRESS_PAGE_TITLE_KEYWORDS
+
+
+def _title_semantic_roles(title: dict[str, Any] | None) -> set[str]:
+    if not title:
+        return set()
+    return {
+        str(role or "").strip()
+        for role in title.get("semantic_roles") or []
+        if str(role or "").strip()
+    }
+
+
+def _compact_title_line(value: str) -> str:
+    line = _TITLE_LINE_EDGE_RE.sub("", str(value or "").strip())
+    return re.sub(r"\s+", "", line)
+
+
+def _is_strict_title_line_match(text: str, title: dict[str, Any]) -> bool:
+    """Reject body mentions for high-risk section keywords.
+
+    Some 0519 section presets intentionally include clinical terms such as
+    "胸腔穿刺" so titled operation notes can be found.  Those same terms are
+    common inside admission histories.  For the high-risk roles, only short
+    heading-like lines are allowed to create a new section.
+    """
+    roles = _title_semantic_roles(title)
+    if not (roles & _STRICT_TITLE_LINE_ROLES):
+        return True
+
+    pos = int(title.get("char_pos") or 0)
+    line_start, line_end = _line_bounds_at(text, pos)
+    line = text[line_start:line_end].strip()
+    compact_line = _compact_title_line(line)
+    keyword = _compact_title_line(str(title.get("matched_text") or title.get("matched_keyword") or ""))
+    if not compact_line or not keyword:
+        return False
+    if _TITLE_LINE_PUNCTUATION_RE.search(line):
+        return False
+    if len(compact_line) > 32:
+        return False
+    if keyword not in compact_line:
+        return False
+    if compact_line == keyword:
+        return True
+    if "diagnostic_report" in roles and compact_line.endswith(("报告", "报告单", "结果", "诊断")):
+        return True
+    if compact_line.endswith("记录") and keyword in compact_line:
+        return True
+    return compact_line.startswith(keyword)
 
 
 def _first_nonempty_line_after(text: str, pos: int) -> str:
@@ -315,6 +368,8 @@ def _filter_page_continuation_titles(
 ) -> list[dict[str, Any]]:
     filtered: list[dict[str, Any]] = []
     for title in titles:
+        if not _is_strict_title_line_match(text, title):
+            continue
         previous = filtered[-1] if filtered else None
         if _is_generic_progress_page_continuation(text, title, previous):
             continue

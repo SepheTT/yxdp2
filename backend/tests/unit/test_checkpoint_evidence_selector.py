@@ -176,6 +176,76 @@ class CheckpointEvidenceSelectorTests(unittest.TestCase):
 
         self.assertEqual(sections, before)
 
+    def test_full_relevant_sections_mode_does_not_depend_on_keyword_window(self) -> None:
+        checkpoint = {
+            "id": "1.3.3",
+            "qc_lane": "content_qc",
+            "rule_name": "首次病程记录中有鉴别诊断",
+            "evidence_selectors": [
+                {
+                    "type": "full_relevant_sections",
+                    "section_roles": ["initial_progress_note"],
+                }
+            ],
+        }
+        sections = [
+            {
+                "section_type": "首次病程记录",
+                "text": "病例特点：患者恶性肿瘤诊断明确。\n鉴别诊断：病理诊断明确，无需鉴别。",
+            },
+            {
+                "section_type": "日常病程记录",
+                "text": "日常记录不应进入首次病程 full section 选择。",
+            },
+        ]
+
+        result = select_checkpoint_evidence_snippets(
+            unit=self._unit([checkpoint]),
+            checkpoints=[checkpoint],
+            section_files=sections,
+            role_map={
+                "首次病程记录": ["initial_progress_note"],
+                "日常病程记录": ["daily_progress_note"],
+            },
+            policy=self._policy(),
+            fallback_section_texts="完整原文",
+        )
+
+        self.assertTrue(result["use_selected_evidence"])
+        self.assertIn("鉴别诊断：病理诊断明确，无需鉴别", result["prompt_text"])
+        self.assertNotIn("日常记录不应进入", result["prompt_text"])
+        self.assertEqual(result["trace"]["by_checkpoint"][0]["evidence_mode"], "full_relevant_sections")
+        self.assertEqual(result["trace"]["by_checkpoint"][0]["keywords"], ["full_section"])
+
+    def test_full_relevant_sections_uses_selector_limits(self) -> None:
+        checkpoint = {
+            "id": "1.1.1",
+            "qc_lane": "content_qc",
+            "rule_name": "入院记录完整",
+            "evidence_selectors": [
+                {
+                    "type": "full_relevant_sections",
+                    "section_roles": ["admission_record"],
+                    "max_sections": 1,
+                    "max_section_chars": 12,
+                }
+            ],
+        }
+
+        result = select_checkpoint_evidence_snippets(
+            unit=self._unit([checkpoint]),
+            checkpoints=[checkpoint],
+            section_files=[{"section_type": "入院记录", "text": "ABCDEFGHIJKLMN入院记录后续正文"}],
+            role_map={"入院记录": ["admission_record"]},
+            policy=self._policy(),
+            fallback_section_texts="完整原文",
+        )
+
+        self.assertTrue(result["use_selected_evidence"])
+        self.assertIn("ABCDEFGHIJKL", result["prompt_text"])
+        self.assertNotIn("MN入院记录", result["prompt_text"])
+        self.assertIn("full_relevant_sections 截断", result["prompt_text"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -117,7 +117,15 @@ class ChartQc0519PackageTests(unittest.TestCase):
                 selector.get("seed_source") == "rule_table_check_field_and_check_rule_v1"
                 for checkpoint in semantic_needs_review
                 for selector in checkpoint.get("evidence_selectors", [])
+                if selector.get("type") == "keyword_window"
             )
+        )
+        by_id = {checkpoint["id"]: checkpoint for checkpoint in semantic_needs_review}
+        self.assertEqual(by_id["1.3.3"]["evidence_selectors"][0]["type"], "full_relevant_sections")
+        self.assertEqual(by_id["2.6.1"]["evidence_selectors"][0]["type"], "full_relevant_sections")
+        self.assertEqual(
+            by_id["2.6.1"]["evidence_selectors"][0]["section_roles"],
+            ["death_note", "death_discussion_note"],
         )
 
     def test_check_field_mapping_audit_is_packaged(self) -> None:
@@ -131,6 +139,8 @@ class ChartQc0519PackageTests(unittest.TestCase):
         self.assertEqual(by_code["1.2.2"]["section_roles"], ["discharge_summary", "orders"])
         self.assertEqual(by_code["1.3.2"]["scope_kind"], "all_chart")
         self.assertEqual(by_code["1.1.3"]["mapping_status"], "default_pass")
+        self.assertEqual(by_code["2.6.1"]["section_roles"], ["death_note", "death_discussion_note"])
+        self.assertEqual(by_code["2.6.1"]["mapping_status"], "mapped_2_6_1_death_discussion_override")
 
     def test_optimized_selectors_gates_and_formal_direct_policy_are_packaged(self) -> None:
         schema = _package_json("source/reasoning_schema.json")
@@ -139,6 +149,10 @@ class ChartQc0519PackageTests(unittest.TestCase):
         self.assertEqual(schema["deterministic_hint_policy"]["unresolved_action"], "fallback_to_llm")
         self.assertEqual(schema["formal_qc_deterministic_subset"]["unresolved_action"], "insufficient_info")
         self.assertEqual(schema["default_outcome_policy"]["checkpoint_count"], 26)
+        self.assertTrue(
+            all((unit.get("completion_policy") or {}).get("allow_insufficient_info") is True for unit in units.values()),
+            "0519 extraction_gap relies on raw insufficient_info remaining available before public projection",
+        )
 
         all_formal = [
             checkpoint

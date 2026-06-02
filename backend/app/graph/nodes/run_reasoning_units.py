@@ -35,6 +35,7 @@ from app.services.clinical_method_bundle_service import (
     HYBRID_DETERMINISTIC_HINT_POLICY,
     resolve_deterministic_hint_policy,
 )
+from app.services.chart_qc_0519_deterministic import resolve_chart_qc_0519_checkpoint
 
 logger = logging.getLogger(__name__)
 audit_logger = logging.getLogger("audit.deterministic_hint_policy")
@@ -1614,6 +1615,121 @@ def _resolve_unresolved_formal_qc_results(
     return normalized_results, findings, direct_by_id
 
 
+def _resolve_chart_qc_0519_deterministic_results(
+    *,
+    unit: dict[str, Any],
+    checkpoints: list[dict[str, Any]],
+    section_files: list[dict[str, Any]],
+    role_map: dict[str, list[str]],
+    review_type: str,
+    unit_name: str,
+    unit_idx: int,
+    selected_section_ids: list[str] | None = None,
+    qc_verifier_context: dict[str, Any] | None = None,
+    state: dict[str, Any] | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, str]]:
+    normalized_results: list[dict[str, Any]] = []
+    findings: list[dict[str, Any]] = []
+    resolved_by_id: dict[str, str] = {}
+    for checkpoint in checkpoints:
+        deterministic = resolve_chart_qc_0519_checkpoint(
+            unit=unit,
+            checkpoint=checkpoint,
+            section_files=section_files,
+            role_map=role_map,
+            state=state,
+        )
+        if not deterministic:
+            continue
+        cp_id = str(deterministic.get("id") or checkpoint.get("id") or "").strip()
+        if not cp_id:
+            continue
+        result = str(deterministic.get("result") or "insufficient_info").strip()
+        reasoning = str(deterministic.get("reasoning") or "").strip()
+        recommendation = str(deterministic.get("recommendation") or "").strip()
+        source = str(deterministic.get("source") or "deterministic_0519").strip()
+        missing_inputs = [
+            str(item).strip()
+            for item in deterministic.get("missing_required_inputs") or []
+            if str(item).strip()
+        ]
+        normalized_results.append(
+            _build_normalized_result(
+                cp_id=cp_id,
+                result=result,
+                reasoning=reasoning,
+                recommendation=recommendation,
+                severity=str(checkpoint.get("severity") or "").strip(),
+                source=source,
+                confidence=(
+                    float(deterministic["confidence"])
+                    if isinstance(deterministic.get("confidence"), (int, float))
+                    else _default_platform_confidence(result, str(checkpoint.get("severity") or ""))
+                ),
+                kb_query_hints=[],
+                missing_required_inputs=missing_inputs,
+            )
+        )
+        resolved_by_id[cp_id] = result
+        finding = _build_platform_finding(
+            cp_id=cp_id,
+            result=result,
+            reasoning=reasoning,
+            recommendation=recommendation,
+            kb_query_hints=[],
+            cp_info=checkpoint,
+            review_type=review_type,
+            unit_name=unit_name,
+            unit_idx=unit_idx,
+            selected_section_ids=selected_section_ids,
+            qc_verifier_context=qc_verifier_context,
+            state=state,
+            case_evidence_quote=str(deterministic.get("evidence") or ""),
+        )
+        if finding is not None:
+            if missing_inputs:
+                finding["missing_required_inputs"] = missing_inputs[:20]
+            findings.append(finding)
+    return normalized_results, findings, resolved_by_id
+
+
+def _checkpoint_uses_full_relevant_sections(checkpoint: dict[str, Any]) -> bool:
+    for selector in checkpoint.get("evidence_selectors") or []:
+        if isinstance(selector, dict) and str(selector.get("type") or "").strip() == "full_relevant_sections":
+            return True
+    return False
+
+
+def _build_llm_checkpoint_batches(
+    checkpoints: list[dict[str, Any]],
+    *,
+    max_checkpoints_per_batch: int,
+) -> list[list[dict[str, Any]]]:
+    """Build LLM batches while isolating full-section evidence checkpoints.
+
+    full_relevant_sections checkpoints need their own prompt budget; otherwise
+    nearby keyword-window checkpoints can consume the shared cap and make the
+    full-section path fall back to the old whole-unit context.
+    """
+    batches: list[list[dict[str, Any]]] = []
+    current: list[dict[str, Any]] = []
+    cap = max(1, int(max_checkpoints_per_batch or 1))
+    for checkpoint in checkpoints:
+        if _checkpoint_uses_full_relevant_sections(checkpoint):
+            if current:
+                batches.append(current)
+                current = []
+            batches.append([checkpoint])
+            continue
+        current.append(checkpoint)
+        if len(current) >= cap:
+            batches.append(current)
+            current = []
+    if current:
+        batches.append(current)
+    return batches
+
+
 def _resolve_default_checkpoint_outcomes(
     *,
     unit: dict[str, Any],
@@ -1906,10 +2022,35 @@ def execute_review_unit_standalone(
         ]
 
     llm_checkpoints = list(all_cp)
+    chart_0519_results, chart_0519_findings, chart_0519_by_id = _resolve_chart_qc_0519_deterministic_results(
+        unit=unit,
+        checkpoints=llm_checkpoints,
+        section_files=section_files,
+        role_map=role_map,
+        review_type=review_type,
+        unit_name=unit_name,
+        unit_idx=unit_idx,
+        selected_section_ids=section_ids,
+        qc_verifier_context=qc_verifier_context,
+        state=state,
+    )
+    if chart_0519_results:
+        merged_results.extend(chart_0519_results)
+        merged_findings.extend(chart_0519_findings)
+        llm_checkpoints = [
+            cp for cp in llm_checkpoints
+            if str(cp.get("id") or "").strip() not in chart_0519_by_id
+        ]
+        logger.info(
+            "  [%s] chart_qc_0519 deterministic resolved %d checkpoints before generic hints/LLM",
+            unit_name[:10],
+            len(chart_0519_results),
+        )
+
     if bool(deterministic_policy.get("enabled")):
         deterministic_results, deterministic_findings, deterministic_by_id = (
             _resolve_deterministic_checkpoint_results(
-                checkpoints=all_cp,
+                checkpoints=llm_checkpoints,
                 section_files=section_files,
                 selected_section_ids=section_ids,
                 review_type=review_type,
@@ -1924,7 +2065,7 @@ def execute_review_unit_standalone(
             merged_results.extend(deterministic_results)
             merged_findings.extend(deterministic_findings)
             llm_checkpoints = [
-                cp for cp in all_cp
+                cp for cp in llm_checkpoints
                 if str(cp.get("id") or "").strip() not in deterministic_by_id
             ]
             logger.info(
@@ -1969,10 +2110,10 @@ def execute_review_unit_standalone(
             total_units=total_units,
         )
 
-    batch_list = [
-        llm_checkpoints[i:i + _MAX_CPS_PER_BATCH]
-        for i in range(0, len(llm_checkpoints), _MAX_CPS_PER_BATCH)
-    ] if llm_checkpoints else []
+    batch_list = _build_llm_checkpoint_batches(
+        llm_checkpoints,
+        max_checkpoints_per_batch=_MAX_CPS_PER_BATCH,
+    ) if llm_checkpoints else []
 
     for batch_idx, batch_cps in enumerate(batch_list):
         _raise_if_cancel_requested(state)

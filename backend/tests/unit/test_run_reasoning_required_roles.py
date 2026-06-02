@@ -15,6 +15,7 @@ from unittest.mock import patch
 from app.graph.cancellation import ReviewRunCancelled
 from app.graph.nodes.run_reasoning_units import (
     _assemble_prompt,
+    _build_llm_checkpoint_batches,
     _reconcile_expected_checkpoint_outcomes,
     _resolve_reasoning_max_parallel,
     _resolve_standalone_deterministic_policy,
@@ -94,6 +95,27 @@ class ReasoningMaxParallelResolutionTests(unittest.TestCase):
                     ),
                     1,
                 )
+
+
+class CheckpointBatchingTests(unittest.TestCase):
+    def test_full_relevant_section_checkpoints_are_isolated_into_own_batches(self):
+        checkpoints = [
+            {"id": "1.3.1", "evidence_selectors": [{"keywords": ["诊断"]}]},
+            {
+                "id": "1.3.3",
+                "evidence_selectors": [
+                    {"type": "full_relevant_sections", "section_roles": ["initial_progress_note"]}
+                ],
+            },
+            {"id": "1.3.4", "evidence_selectors": [{"keywords": ["计划"]}]},
+        ]
+
+        batches = _build_llm_checkpoint_batches(checkpoints, max_checkpoints_per_batch=3)
+
+        self.assertEqual(
+            [[cp["id"] for cp in batch] for batch in batches],
+            [["1.3.1"], ["1.3.3"], ["1.3.4"]],
+        )
 
 
 class RunReasoningUnitsMaxParallelIntegrationTests(unittest.TestCase):
@@ -1799,7 +1821,7 @@ class ExecuteReviewUnitMissingRolesTests(unittest.TestCase):
         self.assertIn("出院记录", outcomes[0]["missing_required_inputs"])
         self.assertIn("入院记录", outcomes[0]["missing_required_inputs"])
 
-    def test_formal_qc_comparison_and_timing_rules_defer_to_llm(self):
+    def test_formal_qc_comparison_and_timing_rules_defer_to_llm_or_scoped_calculators(self):
         unit = {
             "unit_id": "chart_qc_0519_unit_3_x",
             "unit_name": "0519·病历书写",
@@ -1875,10 +1897,9 @@ class ExecuteReviewUnitMissingRolesTests(unittest.TestCase):
             mock_llm.return_value = (
                 '{"results":['
                 '{"id":"3.2.1","result":"pass","reasoning":"LLM checked timing","recommendation":""},'
-                '{"id":"3.2.2","result":"insufficient_info","reasoning":"LLM needs similarity evidence","recommendation":""},'
                 '{"id":"3.3.2","result":"pass","reasoning":"LLM checked diagnosis consistency","recommendation":""}'
                 ']}',
-                {"parse_ok": True, "checkpoint_ids": ["3.2.1", "3.2.2", "3.3.2"], "batch_id": "1/1"},
+                {"parse_ok": True, "checkpoint_ids": ["3.2.1", "3.3.2"], "batch_id": "1/1"},
             )
             _findings, outcomes, _events = execute_review_unit_standalone(
                 unit_idx=0,
@@ -1897,10 +1918,95 @@ class ExecuteReviewUnitMissingRolesTests(unittest.TestCase):
             )
 
         mock_llm.assert_called_once()
-        self.assertEqual([outcome["checkpoint_id"] for outcome in outcomes], ["3.2.1", "3.2.2", "3.3.2"])
-        self.assertEqual({outcome["source"] for outcome in outcomes}, {"llm"})
+        self.assertEqual([outcome["checkpoint_id"] for outcome in outcomes], ["3.2.2", "3.2.1", "3.3.2"])
+        self.assertEqual(outcomes[0]["source"], "deterministic_0519_progress_similarity")
+        self.assertEqual(outcomes[0]["status"], "pass")
+        self.assertEqual({outcome["source"] for outcome in outcomes[1:]}, {"llm"})
         self.assertNotIn("deterministic_formal_qc_missing", {outcome["source"] for outcome in outcomes})
         self.assertFalse(any("缺失：" in str(outcome.get("rationale") or "") for outcome in outcomes))
+
+    def test_chart_qc_0519_scoped_calculator_runs_before_generic_formal_hint(self):
+        unit = {
+            "unit_id": "chart_qc_0519_unit_3_x",
+            "unit_name": "0519·病历书写",
+            "unit_type": "review",
+            "task_template": "检查形式质控规则",
+            "section_selectors": [
+                {"by": "semantic_role", "values": ["daily_progress_note"], "required": True, "display_name": "病程记录"},
+            ],
+            "fact_selectors": [],
+            "checkpoints": [
+                {
+                    "id": "3.2.2",
+                    "check": "病程记录完整，无粘贴复制情况",
+                    "severity": "一般缺陷",
+                    "source": "chart_qc_0519_xlsx",
+                    "check_field": "病程记录",
+                    "check_rule": "两次及以上病程记录内容相似度≥95%，则认为存在复制粘贴问题",
+                    "deterministic_formal_qc": {
+                        "enabled": True,
+                        "engine": "document_field_hints_v1",
+                        "checker_type": "formal_qc",
+                        "unresolved_action": "insufficient_info",
+                    },
+                },
+            ],
+            "completion_policy": {
+                "all_checkpoints_required": True,
+                "allow_insufficient_info": True,
+                "missing_evidence_action": "downgrade_to_insufficient",
+            },
+        }
+        sections = [
+            {
+                "section_type": "病程记录",
+                "text": "2026-05-01 日常病程记录：患者病情平稳。\n2026-05-04 日常病程记录：继续观察。",
+                "field_hints": [
+                    {
+                        "item_id": "3.2.2",
+                        "suggested_result": "fail",
+                        "confidence": "high",
+                        "reason": "legacy_hint_should_not_win",
+                        "evidence": "旧字段提示误报复制粘贴",
+                    }
+                ],
+            }
+        ]
+        policy = {
+            "enabled": True,
+            "hint_source": "document_field_hints",
+            "fail_confidence_min": "high",
+            "pass_confidence_min": "medium",
+            "unresolved_action": "fallback_to_llm",
+            "policy_source": "policy",
+            "warnings": [],
+            "audit_events": [],
+        }
+
+        with patch("app.graph.nodes.run_reasoning_units._call_llm") as mock_llm:
+            _findings, outcomes, _events = execute_review_unit_standalone(
+                unit_idx=0,
+                unit=unit,
+                section_files=sections,
+                role_map=_role_map(),
+                patient_facts={},
+                clinical_facts={},
+                clinical_intent="病历质控0519",
+                logic_notes="",
+                review_type="chart_qc_case_review",
+                state={},
+                settings=object(),
+                total_units=1,
+                hybrid_deterministic_first=True,
+                deterministic_hint_policy=policy,
+            )
+
+        mock_llm.assert_not_called()
+        self.assertEqual(len(outcomes), 1)
+        self.assertEqual(outcomes[0]["checkpoint_id"], "3.2.2")
+        self.assertEqual(outcomes[0]["source"], "deterministic_0519_progress_similarity")
+        self.assertEqual(outcomes[0]["status"], "pass")
+        self.assertNotEqual(outcomes[0]["source"], "deterministic_formal_qc")
 
     def test_formal_rule_lookup_missing_fails_closed_without_llm(self):
         unit = {

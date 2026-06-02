@@ -3694,12 +3694,13 @@
       "inspection_scope": {
         "check_field": "病程记录",
         "default_pass": false,
-        "mapping_source": "xlsx_check_field_v1",
-        "mapping_status": "mapped",
+        "mapping_source": "xlsx_check_field_group_semantic_override_v1",
+        "mapping_status": "mapped_2_6_1_death_discussion_override",
         "normalized_check_field": "病程记录",
         "scope_kind": "document_roles",
         "section_roles": [
-          "daily_progress_note"
+          "death_note",
+          "death_discussion_note"
         ]
       },
       "missing_evidence_action": "insufficient_info",
@@ -5060,7 +5061,7 @@
     "check_rule_rows": 42,
     "default_pass_rows": 26,
     "effective_rule_rows": 68,
-    "generated_at": "2026-06-02T03:53:13.242180+00:00",
+    "generated_at": "2026-06-02T11:41:27.614384+00:00",
     "kind": "xlsx",
     "sheet": "STD_EVALUATION_STANDARD-标准评价子表字",
     "workbook": "重点病案质量评价系统-质控规则表.xlsx"

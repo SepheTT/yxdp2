@@ -15,6 +15,8 @@ DEFAULT_MAX_SNIPPETS_PER_CHECKPOINT = 3
 DEFAULT_SNIPPET_WINDOW_CHARS = 520
 DEFAULT_MAX_SELECTED_CHARS_PER_BATCH = 4200
 DEFAULT_TRACE_MAX_CHARS = 4000
+DEFAULT_FULL_SECTION_MAX_CHARS = 6000
+DEFAULT_FULL_SECTION_MAX_SECTIONS = 4
 
 _STOP_TERMS = frozenset({
     "准确",
@@ -130,21 +132,41 @@ def select_checkpoint_evidence_snippets(
 
     for cp in semantic_checkpoints:
         checkpoint_id = str(cp.get("id") or cp.get("rule_code") or "").strip()
-        snippets = _snippets_for_checkpoint(
-            unit=unit,
-            checkpoint=cp,
-            section_pool=section_pool,
-            role_map=role_map,
-            max_snippets=int(normalized_policy["max_snippets_per_checkpoint"]),
-            window_chars=int(normalized_policy["snippet_window_chars"]),
-            max_selected_chars=(
-                int(normalized_policy["max_selected_chars_per_batch"])
-                - total_selected_chars
-            ),
+        full_section_selector = _checkpoint_full_section_selector(cp)
+        evidence_mode = "full_relevant_sections" if full_section_selector else "keyword_window"
+        remaining_chars = (
+            int(normalized_policy["max_selected_chars_per_batch"])
+            - total_selected_chars
         )
+        if full_section_selector:
+            snippets = _full_section_snippets_for_checkpoint(
+                checkpoint=cp,
+                section_pool=section_pool,
+                role_map=role_map,
+                max_sections=_selector_positive_int(
+                    full_section_selector.get("max_sections"),
+                    DEFAULT_FULL_SECTION_MAX_SECTIONS,
+                ),
+                max_section_chars=_selector_positive_int(
+                    full_section_selector.get("max_section_chars"),
+                    DEFAULT_FULL_SECTION_MAX_CHARS,
+                ),
+                max_selected_chars=remaining_chars,
+            )
+        else:
+            snippets = _snippets_for_checkpoint(
+                unit=unit,
+                checkpoint=cp,
+                section_pool=section_pool,
+                role_map=role_map,
+                max_snippets=int(normalized_policy["max_snippets_per_checkpoint"]),
+                window_chars=int(normalized_policy["snippet_window_chars"]),
+                max_selected_chars=remaining_chars,
+            )
         total_selected_chars += sum(len(s["text"]) for s in snippets)
         by_checkpoint.append({
             "checkpoint_id": checkpoint_id,
+            "evidence_mode": evidence_mode,
             "hit": bool(snippets),
             "snippet_count": len(snippets),
             "section_ids": [s["section_id"] for s in snippets],
@@ -312,6 +334,60 @@ def _snippets_for_checkpoint(
             max_selected_chars -= len(snippet_text)
             break
         if len(snippets) >= max_snippets or max_selected_chars <= 0:
+            break
+    return snippets
+
+
+def _checkpoint_full_section_selector(checkpoint: dict[str, Any]) -> dict[str, Any] | None:
+    for selector in checkpoint.get("evidence_selectors") or []:
+        if not isinstance(selector, dict):
+            continue
+        selector_type = str(selector.get("type") or "").strip()
+        if selector_type == "full_relevant_sections":
+            return selector
+    return None
+
+
+def _selector_positive_int(value: Any, default: int) -> int:
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError):
+        return default
+    return parsed if parsed > 0 else default
+
+
+def _full_section_snippets_for_checkpoint(
+    *,
+    checkpoint: dict[str, Any],
+    section_pool: list[dict[str, Any]],
+    role_map: dict[str, list[str]],
+    max_sections: int,
+    max_section_chars: int,
+    max_selected_chars: int,
+) -> list[dict[str, Any]]:
+    if max_selected_chars <= 0:
+        return []
+    snippets: list[dict[str, Any]] = []
+    for section in _filter_checkpoint_sections(checkpoint, section_pool, role_map):
+        text = str(section.get("text") or "").strip()
+        if not text:
+            continue
+        selected_text = text[: min(max_section_chars, max_selected_chars)]
+        if len(text) > len(selected_text):
+            selected_text = selected_text.rstrip() + "\n……（文书过长，已按 full_relevant_sections 截断）"
+        if not selected_text.strip():
+            continue
+        section_type = str(section.get("section_type") or "")
+        section_id = f"{section_type}#{section.get('_selector_index', 0)}"
+        snippets.append({
+            "checkpoint_id": str(checkpoint.get("id") or checkpoint.get("rule_code") or ""),
+            "section_id": section_id,
+            "section_type": section_type,
+            "keyword": "full_section",
+            "text": selected_text.strip(),
+        })
+        max_selected_chars -= len(selected_text)
+        if len(snippets) >= max_sections or max_selected_chars <= 0:
             break
     return snippets
 
