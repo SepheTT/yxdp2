@@ -71,6 +71,32 @@ _FORMAL_QC_DIRECT_INSUFFICIENT_ACTIONS = frozenset({
     "emit_insufficient",
     "skip_llm_insufficient",
 })
+_FORMAL_QC_LLM_REQUIRED_PATTERNS = (
+    "记录时间-入院时间",
+    "记录时间－入院时间",
+    "完成时间距",
+    "至少3天有一次病程记录",
+    "每天至少一次病程记录",
+    "至少2天一次病程",
+    "相似度",
+    "复制粘贴",
+    "雷同",
+    "前后重要信息矛盾",
+    "前后矛盾",
+    "不一致",
+    "一致",
+    "手术级别高",
+    "签字",
+    "签名",
+    "入院时间",
+    "出院时间",
+    "主要诊断",
+    "住院天数",
+    "替代方案",
+    "替代医疗方案",
+    "操作过程",
+    "相应的报告单",
+)
 _LLM_FAILURE_ERROR_CODES = frozenset({
     "llm_call_failed",
     "llm_provider_insufficient_balance",
@@ -1133,6 +1159,33 @@ def _formal_qc_unresolved_direct_action(checkpoint: dict[str, Any]) -> str:
     return ""
 
 
+def _formal_qc_requires_llm_semantic_judgment(checkpoint: dict[str, Any]) -> bool:
+    if _explicit_formal_qc_engine(checkpoint) is None:
+        return False
+    explicit = (
+        checkpoint.get("formal_qc_missing_items")
+        or checkpoint.get("formal_qc_required_items")
+        or checkpoint.get("required_formal_qc_items")
+    )
+    if isinstance(explicit, list) and any(str(item or "").strip() for item in explicit):
+        return False
+
+    text = " ".join(
+        str(checkpoint.get(key) or "")
+        for key in ("check_rule", "rule_name", "check", "field")
+    )
+    normalized = re.sub(r"\s+", "", text)
+    normalized = (
+        normalized.replace(">=", "≥")
+        .replace("<=", "≤")
+        .replace("＞=", "≥")
+        .replace("＜=", "≤")
+        .replace("－", "-")
+        .replace("—", "-")
+    )
+    return any(pattern in normalized for pattern in _FORMAL_QC_LLM_REQUIRED_PATTERNS)
+
+
 def _dedupe_nonempty_text(values: list[str], *, limit: int = 12) -> list[str]:
     result: list[str] = []
     seen: set[str] = set()
@@ -1265,30 +1318,6 @@ def _formal_qc_clause_missing_items(
     text = re.sub(r"\s+", "", str(clause or "")).strip(" ;；。")
     if not text:
         return []
-    if "入院记录记录时间-入院时间<24小时" in text:
-        return ["入院记录未在入院后24小时内完成"]
-    if "首次病程记录记录时间-入院时间<8小时" in text:
-        return ["首次病程记录未在入院后8小时内完成"]
-    if "至少3天有一次病程记录" in text:
-        return ["病程记录间隔超过3天"]
-    if "病危" in text and "每天至少一次病程记录" in text:
-        return ["病危期间未每天记录病程"]
-    if "病重" in text and "至少2天一次病程" in text:
-        return ["病重期间未至少每2天记录一次病程"]
-    if "相似度≥95%" in text:
-        return ["病程记录存在复制粘贴"]
-    if "前后重要信息矛盾" in text:
-        return ["病历前后重要信息矛盾"]
-    if "首页中主要诊断与出院记录一致" in text:
-        return ["首页主要诊断与出院记录不一致"]
-    if "手术级别高的应该在级别低的手术前面" in text:
-        return ["首页手术操作排序不规范"]
-    if "手术知情同意书" in text and "替代方案" in text:
-        return ["手术知情同意书缺少替代方案"]
-    if "输血治疗知情同意书" in text and "替代医疗方案" in text:
-        return ["输血治疗知情同意书缺少替代医疗方案"]
-    if "均可以查见相应的报告单" in text:
-        return ["检查检验报告单"]
 
     present_field_items: list[str] = []
     for label in ("入院时间", "出院时间", "主要诊断", "住院天数"):
@@ -1349,6 +1378,9 @@ def _formal_qc_missing_items(
     *,
     section_files: list[dict[str, Any]] | None,
 ) -> list[str]:
+    if _formal_qc_requires_llm_semantic_judgment(checkpoint):
+        return []
+
     explicit = checkpoint.get("formal_qc_missing_items") or checkpoint.get("formal_qc_required_items") or checkpoint.get("required_formal_qc_items")
     if isinstance(explicit, list):
         items = [str(item or "").strip() for item in explicit]
@@ -1376,11 +1408,6 @@ def _formal_qc_missing_items(
         if not any(str(rule_item).startswith(item) for rule_item in rule_items)
     ]
     items.extend(rule_items)
-
-    if not items:
-        rule_name = str(checkpoint.get("rule_name") or checkpoint.get("check") or "").strip()
-        if rule_name:
-            items.append(rule_name)
 
     missing_items = [
         item for item in _dedupe_nonempty_text(items, limit=40)
@@ -1538,6 +1565,8 @@ def _resolve_unresolved_formal_qc_results(
     direct_by_id: dict[str, str] = {}
     for checkpoint in checkpoints:
         if _formal_qc_unresolved_direct_action(checkpoint) != "insufficient_info":
+            continue
+        if _formal_qc_requires_llm_semantic_judgment(checkpoint):
             continue
         cp_id = str(checkpoint.get("id") or "").strip()
         if not cp_id:

@@ -1729,12 +1729,12 @@ class ExecuteReviewUnitMissingRolesTests(unittest.TestCase):
             "checkpoints": [
                 {
                     "id": "FORMAL-UNRESOLVED",
-                    "check": "出院时间是否完整",
+                    "check": "核心文书是否齐全",
                     "severity": "一般缺陷",
                     "source": "chart_qc_0516_formal_qc",
-                    "field": "出院时间",
+                    "field": "核心文书",
                     "check_field": "出院记录、入院记录",
-                    "check_rule": "1.出院记录应有医师签字；2.入院记录应有患方签字",
+                    "check_rule": "1.应该有出院记录；2.应该有入院记录",
                     "deterministic_formal_qc": {
                         "enabled": True,
                         "engine": "document_field_hints_v1",
@@ -1794,13 +1794,113 @@ class ExecuteReviewUnitMissingRolesTests(unittest.TestCase):
         self.assertIn("缺失：", outcomes[0]["rationale"])
         self.assertIn("- 出院记录", outcomes[0]["rationale"])
         self.assertIn("- 入院记录", outcomes[0]["rationale"])
-        self.assertIn("- 医师签字", outcomes[0]["rationale"])
         self.assertNotIn("未确认", outcomes[0]["rationale"])
         self.assertNotIn("结构化字段", outcomes[0]["rationale"])
         self.assertIn("出院记录", outcomes[0]["missing_required_inputs"])
         self.assertIn("入院记录", outcomes[0]["missing_required_inputs"])
-        self.assertIn("医师签字", outcomes[0]["missing_required_inputs"])
-        self.assertIn("患方签字", outcomes[0]["missing_required_inputs"])
+
+    def test_formal_qc_comparison_and_timing_rules_defer_to_llm(self):
+        unit = {
+            "unit_id": "chart_qc_0519_unit_3_x",
+            "unit_name": "0519·病历书写",
+            "unit_type": "review",
+            "task_template": "检查形式质控规则",
+            "section_selectors": [
+                {"by": "semantic_role", "values": ["daily_progress_note"], "required": True, "display_name": "病程记录"},
+            ],
+            "fact_selectors": [],
+            "checkpoints": [
+                {
+                    "id": "3.2.1",
+                    "check": "病历书写及时",
+                    "severity": "一般缺陷",
+                    "source": "chart_qc_0519_xlsx",
+                    "check_field": "病程记录，医嘱",
+                    "check_rule": (
+                        "1.入院记录记录时间-入院时间<24小时；"
+                        "2.首次病程记录记录时间-入院时间<8小时；"
+                        "3.至少3天有一次病程记录；"
+                        "4，如果医嘱中下“病危”在“停病危”之前，每天至少一次病程记录"
+                    ),
+                    "deterministic_formal_qc": {
+                        "enabled": True,
+                        "engine": "document_field_hints_v1",
+                        "checker_type": "formal_qc",
+                        "unresolved_action": "insufficient_info",
+                    },
+                },
+                {
+                    "id": "3.2.2",
+                    "check": "病程记录完整，无粘贴复制情况",
+                    "severity": "一般缺陷",
+                    "source": "chart_qc_0519_xlsx",
+                    "check_field": "病程记录",
+                    "check_rule": "两次及以上病程记录内容相似度≥95%，则认为存在复制粘贴问题",
+                    "deterministic_formal_qc": {
+                        "enabled": True,
+                        "engine": "document_field_hints_v1",
+                        "checker_type": "formal_qc",
+                        "unresolved_action": "insufficient_info",
+                    },
+                },
+                {
+                    "id": "3.3.2",
+                    "check": "主要诊断编码选择正确，与病历书写相符",
+                    "severity": "一般缺陷",
+                    "source": "chart_qc_0519_xlsx",
+                    "check_field": "病案首页，出院记录",
+                    "check_rule": "首页中主要诊断与出院记录一致",
+                    "deterministic_formal_qc": {
+                        "enabled": True,
+                        "engine": "document_field_hints_v1",
+                        "checker_type": "formal_qc",
+                        "unresolved_action": "insufficient_info",
+                    },
+                },
+            ],
+            "completion_policy": {
+                "all_checkpoints_required": True,
+                "allow_insufficient_info": True,
+                "missing_evidence_action": "downgrade_to_insufficient",
+            },
+        }
+        sections = [
+            {
+                "section_type": "病程记录",
+                "text": "2026-05-01 日常病程记录：患者病情平稳。\n2026-05-04 日常病程记录：继续观察。",
+            }
+        ]
+
+        with patch("app.graph.nodes.run_reasoning_units._call_llm") as mock_llm:
+            mock_llm.return_value = (
+                '{"results":['
+                '{"id":"3.2.1","result":"pass","reasoning":"LLM checked timing","recommendation":""},'
+                '{"id":"3.2.2","result":"insufficient_info","reasoning":"LLM needs similarity evidence","recommendation":""},'
+                '{"id":"3.3.2","result":"pass","reasoning":"LLM checked diagnosis consistency","recommendation":""}'
+                ']}',
+                {"parse_ok": True, "checkpoint_ids": ["3.2.1", "3.2.2", "3.3.2"], "batch_id": "1/1"},
+            )
+            _findings, outcomes, _events = execute_review_unit_standalone(
+                unit_idx=0,
+                unit=unit,
+                section_files=sections,
+                role_map=_role_map(),
+                patient_facts={},
+                clinical_facts={},
+                clinical_intent="病历质控0519",
+                logic_notes="",
+                review_type="chart_qc_case_review",
+                state={},
+                settings=object(),
+                total_units=1,
+                hybrid_deterministic_first=True,
+            )
+
+        mock_llm.assert_called_once()
+        self.assertEqual([outcome["checkpoint_id"] for outcome in outcomes], ["3.2.1", "3.2.2", "3.3.2"])
+        self.assertEqual({outcome["source"] for outcome in outcomes}, {"llm"})
+        self.assertNotIn("deterministic_formal_qc_missing", {outcome["source"] for outcome in outcomes})
+        self.assertFalse(any("缺失：" in str(outcome.get("rationale") or "") for outcome in outcomes))
 
     def test_formal_rule_lookup_missing_fails_closed_without_llm(self):
         unit = {
