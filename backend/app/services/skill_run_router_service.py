@@ -32,6 +32,7 @@ from app.services.review_evidence_preview_service import (
     resolve_review_document_source,
     resolve_review_kb_evidence_chunk,
 )
+from app.services.chart_qc_0519_result_policy import normalize_chart_qc_0519_public_detail
 from app.services.review_service import (
     _abort_review_workflow_job,
     _enqueue_review_workflow_job,
@@ -1194,7 +1195,7 @@ def _normalize_case_run_detail(
 
     trace, trace_version = parse_review_run_trace_view(review_row, audit_row=audit_row)
 
-    return {
+    detail = {
         "run_id": review_row["run_id"],
         "runner_scope": str(review_row.get("runner_scope") or "case"),
         "status": _derive_case_detail_status(review_row, progress),
@@ -1219,6 +1220,7 @@ def _normalize_case_run_detail(
         "trace_version": trace_version,
         "events": normalized_events,
     }
+    return normalize_chart_qc_0519_public_detail(detail)
 
 
 async def cancel_skill_run(

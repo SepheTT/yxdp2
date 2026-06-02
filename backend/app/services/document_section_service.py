@@ -10,6 +10,34 @@ from typing import Any
 
 _PAGE_MARKER = re.compile(r"^<<<PAGE\s+(\d+)>>>$", re.MULTILINE)
 _PRESET_DIR = Path(__file__).resolve().parents[1] / "chart_platform" / "presets" / "sections"
+_SECTION_SPLITTER_ALGORITHM_VERSION = "section_splitter_v2_progress_page_continuation"
+_GENERIC_PROGRESS_PAGE_TITLE_KEYWORDS = frozenset({"病程记录", "病程录"})
+_CONTINUABLE_PROGRESS_ROLES = frozenset(
+    {
+        "daily_progress_note",
+        "attending_round_note",
+        "initial_progress_note",
+        "postoperative_initial_note",
+        "resuscitation_note",
+        "handoff_note",
+        "case_discussion_note",
+        "preop_discussion_note",
+        "death_discussion_note",
+        "death_note",
+    }
+)
+_PROGRESS_RECORD_START_RE = re.compile(
+    r"^(?:"
+    r"\d{4}[-年/.]\d{1,2}[-月/.]\d{1,2}"
+    r"|[12]\d{3}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日"
+    r"|记录时间\s*[:：]"
+    r"|日常病程记录"
+    r"|首次病程记录"
+    r"|术后首次病程记录"
+    r"|病程记录\s*[:：]"
+    r"|(?:主任|副主任|主治|上级)医师查房"
+    r")"
+)
 
 
 def load_section_preset(preset_id: str) -> dict[str, Any]:
@@ -194,7 +222,104 @@ def scan_all_section_titles(
         if deduped and abs(item["char_pos"] - deduped[-1]["char_pos"]) < dedupe_window_chars:
             continue
         deduped.append(item)
-    return deduped
+    return _filter_page_continuation_titles(text, deduped)
+
+
+def _line_bounds_at(text: str, pos: int) -> tuple[int, int]:
+    line_start = text.rfind("\n", 0, max(0, pos)) + 1
+    line_end = text.find("\n", pos)
+    if line_end == -1:
+        line_end = len(text)
+    return line_start, line_end
+
+
+def _page_marker_before(text: str, pos: int) -> re.Match[str] | None:
+    previous: re.Match[str] | None = None
+    for match in _PAGE_MARKER.finditer(text, 0, max(0, pos)):
+        previous = match
+    return previous
+
+
+def _is_page_start_title_line(text: str, title: dict[str, Any]) -> bool:
+    pos = int(title.get("char_pos") or 0)
+    line_start, line_end = _line_bounds_at(text, pos)
+    marker = _page_marker_before(text, line_start)
+    if marker is None or text[marker.end():line_start].strip():
+        return False
+
+    line = text[line_start:line_end].strip()
+    line = re.sub(r"^[#＃\s:：\-—–·•]+", "", line)
+    line = re.sub(r"[\s:：\-—–·•]+$", "", line)
+    return line in _GENERIC_PROGRESS_PAGE_TITLE_KEYWORDS
+
+
+def _first_nonempty_line_after(text: str, pos: int) -> str:
+    _line_start, line_end = _line_bounds_at(text, pos)
+    cursor = line_end + 1 if line_end < len(text) else line_end
+    for raw_line in text[cursor:].splitlines():
+        line = raw_line.strip()
+        if not line or _PAGE_MARKER.match(line):
+            continue
+        return line
+    return ""
+
+
+def _previous_fragment_looks_incomplete(text: str, pos: int) -> bool:
+    marker = _page_marker_before(text, pos)
+    prefix_end = marker.start() if marker is not None else pos
+    tail = strip_page_markers(text[:prefix_end]).rstrip()
+    tail = tail[-40:]
+    return bool(re.search(r"[-－—–/（(]$", tail))
+
+
+def _has_continuable_progress_role(title: dict[str, Any] | None) -> bool:
+    if not title:
+        return False
+    roles = {str(role or "").strip() for role in title.get("semantic_roles") or []}
+    return bool(roles & _CONTINUABLE_PROGRESS_ROLES)
+
+
+def _starts_new_progress_record(line: str) -> bool:
+    return bool(_PROGRESS_RECORD_START_RE.match(str(line or "").strip()))
+
+
+def _line_looks_like_fragment_continuation(line: str) -> bool:
+    normalized = str(line or "").strip()
+    if not normalized or _starts_new_progress_record(normalized):
+        return False
+    return bool(re.match(r"^(?:[A-Za-z][A-Za-z0-9+\-]*[)）]|[)）,，.;；:：/])", normalized))
+
+
+def _is_generic_progress_page_continuation(
+    text: str,
+    title: dict[str, Any],
+    previous_title: dict[str, Any] | None,
+) -> bool:
+    if str(title.get("section_type") or "") != "日常病程记录":
+        return False
+    if str(title.get("matched_keyword") or "").strip() not in _GENERIC_PROGRESS_PAGE_TITLE_KEYWORDS:
+        return False
+    if not _has_continuable_progress_role(previous_title):
+        return False
+    if not _is_page_start_title_line(text, title):
+        return False
+    pos = int(title.get("char_pos") or 0)
+    if _previous_fragment_looks_incomplete(text, pos):
+        return True
+    return _line_looks_like_fragment_continuation(_first_nonempty_line_after(text, pos))
+
+
+def _filter_page_continuation_titles(
+    text: str,
+    titles: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    filtered: list[dict[str, Any]] = []
+    for title in titles:
+        previous = filtered[-1] if filtered else None
+        if _is_generic_progress_page_continuation(text, title, previous):
+            continue
+        filtered.append(title)
+    return filtered
 
 
 def split_document_sections(
@@ -395,6 +520,7 @@ def _scan_titles_with_classifier(
         llm_titles = classify_sections_with_llm(
             source_text, section_schema=resolved_schema
         )
+        llm_titles = _filter_page_continuation_titles(source_text, llm_titles)
         if llm_titles and len(llm_titles) >= recall_floor:
             return llm_titles, "llm"
         _logger.warning(
@@ -490,6 +616,7 @@ def compute_section_schema_hash(
     sharing a schema but differing in contract must not share a cache row.
     """
     parts: list[str] = []
+    parts.append(_SECTION_SPLITTER_ALGORITHM_VERSION)
     for obj in (section_schema, facts_contract):
         if isinstance(obj, dict):
             parts.append(json.dumps(obj, sort_keys=True, ensure_ascii=False, separators=(",", ":")))

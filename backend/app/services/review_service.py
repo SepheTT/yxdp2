@@ -29,6 +29,7 @@ from app.graph.state import GraphState
 from app.schemas.reviews import CreateReviewRequest, PatientContext, RuntimeOptions
 from app.services.launch_input_validator import validate_launch_input_files
 from app.services.launch_contract_service import infer_launch_contract
+from app.services.chart_qc_0519_result_policy import normalize_chart_qc_0519_public_detail
 from app.services.review_run_event_service import append_review_run_event, record_review_cancelled_broadcast
 from app.services.trace_view_service import (
     PHASE1_TRACE_VERSION,
@@ -3419,6 +3420,7 @@ def get_review_detail(
     trace_view, trace_version = parse_review_run_trace_view(run, audit_row=audit)
     detail["trace"] = trace_view
     detail["trace_version"] = trace_version
+    detail = normalize_chart_qc_0519_public_detail(detail)
     detail["clinical_outcome"] = _derive_clinical_outcome(detail)
     detail["doctor_report"] = _build_doctor_report(detail)
 

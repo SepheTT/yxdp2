@@ -1338,26 +1338,28 @@
   "logic_notes": "0519版保留每条规则的编号、分类和保守默认扣分/否决元数据；全量质控结果通过 rule_results 返回。",
   "output_contract": {
     "compatibility": {
-      "actionable_findings": "issue/needs_plan/insufficient only",
+      "actionable_findings": "issue/needs_plan only after 0519 public projection; internal raw diagnostics may still preserve insufficient_info",
       "findings": "compatibility alias of actionable_findings",
-      "rule_results": "all checkpoint outcomes, including pass, issue, na, insufficient_info, skipped, and error"
+      "rule_results": "all checkpoint outcomes; pass/issue/na/skipped/error are public statuses, and internal insufficient_info is converted to issue with original_status preserved"
     },
     "public_full_result_field": "rule_results",
     "result_shape": "case_review_report",
     "rule_result_fields": {
       "applicable_when": "string",
       "conclusion": "string; caller-facing status label",
+      "conversion_policy": "string|null; chart_qc_0519_insufficient_as_issue_v1 when converted",
       "deduct_points": "number; default 0",
       "evaluationId": "string; caller alias of rule_group_code, derived from CODE parent such as 1.10",
       "evaluationName": "string; caller alias of rule_group_name",
       "evidence": "array<object>",
       "not_applicable_when": "string",
+      "original_status": "string|null; present when a raw internal insufficient_info/insufficient outcome was publicly converted to issue",
       "qc_category": "形式质控|内涵质控",
       "qc_lane": "formal_qc|content_qc|core_system_qc",
       "rationale": "string",
       "reason": "string; caller alias of rationale",
       "recommendation": "string",
-      "result": "1|0|NULL; pass=1, issue/needs_plan=0, na/insufficient_info/skipped/error=NULL",
+      "result": "1|0|NULL; pass=1, issue/needs_plan=0, na/skipped/error=NULL; internal insufficient_info is publicly exposed as issue=0 for 0519",
       "result_label": "string",
       "rule_code": "string; original CODE from workbook",
       "rule_group_code": "string",
@@ -1369,11 +1371,11 @@
       "standardId": "string; caller alias of rule_code, original CODE from workbook",
       "standardName": "string; caller alias of rule_name, original NAME from workbook",
       "standardOriginalId": "string; original workbook ID row value when available",
-      "status": "pass|issue|na|insufficient_info|skipped|error",
+      "status": "pass|issue|needs_plan|na|skipped|error; 0519 public projection maps internal insufficient_info to issue",
       "trigger_condition": "string"
     },
     "schema_version": "chart-qc-output-contract/v1",
-    "summary": "External callers should use rule_results for full rule display and actionable_findings for issue-only workflows."
+    "summary": "External callers should use rule_results for full rule display and actionable_findings for issue-only workflows. For 0519, internal insufficient_info outcomes are publicly projected as issue/result=0 because an unmatched or unprovable checkpoint is a QC problem."
   },
   "reasoning_mode": "platform_prompt",
   "reasoning_schema": {
@@ -3609,8 +3611,10 @@
             "required": false,
             "values": [
               "admission_record",
-              "discharge_summary",
-              "initial_progress_note"
+              "history_and_physical",
+              "initial_progress_note",
+              "daily_progress_note",
+              "discharge_summary"
             ]
           }
         ],
@@ -3913,17 +3917,14 @@
         "section_selectors": [
           {
             "by": "semantic_role",
-            "display_name": "1.4必看文书：invasive_procedure_note",
-            "required": true,
-            "values": [
-              "invasive_procedure_note"
-            ]
-          },
-          {
-            "by": "semantic_role",
             "display_name": "1.4相关文书",
             "required": false,
             "values": [
+              "cover_sheet",
+              "administrative_summary",
+              "daily_progress_note",
+              "procedure_note",
+              "invasive_procedure_note",
               "diagnostic_report"
             ]
           }
@@ -4270,21 +4271,20 @@
         "section_selectors": [
           {
             "by": "semantic_role",
-            "display_name": "1.5必看文书：procedure_note",
-            "required": true,
-            "values": [
-              "procedure_note"
-            ]
-          },
-          {
-            "by": "semantic_role",
             "display_name": "1.5相关文书",
             "required": false,
             "values": [
-              "preop_discussion_note",
+              "daily_progress_note",
               "consent_form",
+              "orders",
               "surgical_safety_checklist",
-              "anesthesia_record"
+              "procedure_note",
+              "cover_sheet",
+              "administrative_summary",
+              "anesthesia_preop_visit",
+              "anesthesia_postop_visit",
+              "anesthesia_record",
+              "preop_discussion_note"
             ]
           }
         ],
@@ -4937,9 +4937,12 @@
             "display_name": "1.7相关文书",
             "required": false,
             "values": [
+              "admission_record",
+              "history_and_physical",
               "orders",
+              "consent_form",
               "daily_progress_note",
-              "consent_form"
+              "consultation_note"
             ]
           }
         ],
@@ -5221,6 +5224,7 @@
             "values": [
               "nursing_note",
               "critical_nursing_note",
+              "orders",
               "nursing_temperature_sheet"
             ]
           }
@@ -5499,9 +5503,10 @@
         "section_selectors": [
           {
             "by": "semantic_role",
-            "display_name": "1.9必看文书：diagnostic_report",
-            "required": true,
+            "display_name": "1.9相关文书",
+            "required": false,
             "values": [
+              "daily_progress_note",
               "diagnostic_report"
             ]
           }
@@ -5789,10 +5794,11 @@
         "section_selectors": [
           {
             "by": "semantic_role",
-            "display_name": "1.10必看文书：consultation_note",
-            "required": true,
+            "display_name": "1.10相关文书",
+            "required": false,
             "values": [
-              "consultation_note"
+              "consultation_note",
+              "daily_progress_note"
             ]
           }
         ],
@@ -6122,18 +6128,13 @@
         "section_selectors": [
           {
             "by": "semantic_role",
-            "display_name": "1.11必看文书：transfusion_nursing_note",
-            "required": true,
-            "values": [
-              "transfusion_nursing_note"
-            ]
-          },
-          {
-            "by": "semantic_role",
             "display_name": "1.11相关文书",
             "required": false,
             "values": [
-              "consent_form"
+              "daily_progress_note",
+              "consent_form",
+              "transfusion_nursing_note",
+              "orders"
             ]
           }
         ],
@@ -6406,8 +6407,9 @@
             "display_name": "2.1相关文书",
             "required": false,
             "values": [
-              "admission_record",
-              "initial_progress_note"
+              "initial_progress_note",
+              "daily_progress_note",
+              "admission_record"
             ]
           }
         ],
@@ -6741,6 +6743,8 @@
             "display_name": "2.2相关文书",
             "required": false,
             "values": [
+              "daily_progress_note",
+              "procedure_note",
               "attending_round_note"
             ]
           }
@@ -6988,8 +6992,8 @@
         "section_selectors": [
           {
             "by": "semantic_role",
-            "display_name": "2.3必看文书：handoff_note",
-            "required": true,
+            "display_name": "2.3相关文书",
+            "required": false,
             "values": [
               "handoff_note"
             ]
@@ -7253,17 +7257,10 @@
         "section_selectors": [
           {
             "by": "semantic_role",
-            "display_name": "2.4必看文书：case_discussion_note",
-            "required": true,
-            "values": [
-              "case_discussion_note"
-            ]
-          },
-          {
-            "by": "semantic_role",
             "display_name": "2.4相关文书",
             "required": false,
             "values": [
+              "case_discussion_note",
               "consultation_note"
             ]
           }
@@ -7487,17 +7484,11 @@
         "section_selectors": [
           {
             "by": "semantic_role",
-            "display_name": "2.5必看文书：resuscitation_note",
-            "required": true,
-            "values": [
-              "resuscitation_note"
-            ]
-          },
-          {
-            "by": "semantic_role",
             "display_name": "2.5相关文书",
             "required": false,
             "values": [
+              "daily_progress_note",
+              "resuscitation_note",
               "critical_nursing_note"
             ]
           }
@@ -7709,17 +7700,11 @@
         "section_selectors": [
           {
             "by": "semantic_role",
-            "display_name": "2.6必看文书：death_note",
-            "required": true,
-            "values": [
-              "death_note"
-            ]
-          },
-          {
-            "by": "semantic_role",
             "display_name": "2.6相关文书",
             "required": false,
             "values": [
+              "daily_progress_note",
+              "death_note",
               "death_discussion_note"
             ]
           }
@@ -8494,13 +8479,16 @@
             "display_name": "3.1相关文书",
             "required": false,
             "values": [
-              "cover_sheet",
-              "admission_record",
-              "initial_progress_note",
-              "discharge_summary",
-              "orders",
               "diagnostic_report",
-              "consent_form"
+              "orders",
+              "admission_record",
+              "history_and_physical",
+              "daily_progress_note",
+              "discharge_summary",
+              "consultation_note",
+              "consent_form",
+              "cover_sheet",
+              "initial_progress_note"
             ]
           }
         ],
@@ -8751,9 +8739,10 @@
             "display_name": "3.2相关文书",
             "required": false,
             "values": [
+              "daily_progress_note",
+              "orders",
               "admission_record",
-              "initial_progress_note",
-              "daily_progress_note"
+              "initial_progress_note"
             ]
           }
         ],
@@ -9011,7 +9000,11 @@
             "required": false,
             "values": [
               "cover_sheet",
-              "administrative_summary"
+              "administrative_summary",
+              "discharge_summary",
+              "death_note",
+              "daily_progress_note",
+              "procedure_note"
             ]
           }
         ],
@@ -14453,7 +14446,7 @@
       "check_rule_rows": 42,
       "default_pass_rows": 26,
       "effective_rule_rows": 68,
-      "generated_at": "2026-05-28T03:37:30.351722+00:00",
+      "generated_at": "2026-06-02T03:53:13.242180+00:00",
       "kind": "xlsx",
       "sheet": "STD_EVALUATION_STANDARD-标准评价子表字",
       "workbook": "重点病案质量评价系统-质控规则表.xlsx"

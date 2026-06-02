@@ -1,25 +1,27 @@
 {
   "compatibility": {
-    "actionable_findings": "issue/needs_plan/insufficient only",
+    "actionable_findings": "issue/needs_plan only after 0519 public projection; internal raw diagnostics may still preserve insufficient_info",
     "findings": "compatibility alias of actionable_findings",
-    "rule_results": "all checkpoint outcomes, including pass, issue, na, insufficient_info, skipped, and error"
+    "rule_results": "all checkpoint outcomes; pass/issue/na/skipped/error are public statuses, and internal insufficient_info is converted to issue with original_status preserved"
   },
   "public_full_result_field": "rule_results",
   "result_shape": "case_review_report",
   "rule_result_fields": {
     "applicable_when": "string",
     "conclusion": "string; caller-facing status label",
+    "conversion_policy": "string|null; chart_qc_0519_insufficient_as_issue_v1 when converted",
     "deduct_points": "number; default 0",
     "evaluationId": "string; caller alias of rule_group_code, derived from CODE parent such as 1.10",
     "evaluationName": "string; caller alias of rule_group_name",
     "evidence": "array<object>",
     "not_applicable_when": "string",
+    "original_status": "string|null; present when a raw internal insufficient_info/insufficient outcome was publicly converted to issue",
     "qc_category": "形式质控|内涵质控",
     "qc_lane": "formal_qc|content_qc|core_system_qc",
     "rationale": "string",
     "reason": "string; caller alias of rationale",
     "recommendation": "string",
-    "result": "1|0|NULL; pass=1, issue/needs_plan=0, na/insufficient_info/skipped/error=NULL",
+    "result": "1|0|NULL; pass=1, issue/needs_plan=0, na/skipped/error=NULL; internal insufficient_info is publicly exposed as issue=0 for 0519",
     "result_label": "string",
     "rule_code": "string; original CODE from workbook",
     "rule_group_code": "string",
@@ -31,9 +33,9 @@
     "standardId": "string; caller alias of rule_code, original CODE from workbook",
     "standardName": "string; caller alias of rule_name, original NAME from workbook",
     "standardOriginalId": "string; original workbook ID row value when available",
-    "status": "pass|issue|na|insufficient_info|skipped|error",
+    "status": "pass|issue|needs_plan|na|skipped|error; 0519 public projection maps internal insufficient_info to issue",
     "trigger_condition": "string"
   },
   "schema_version": "chart-qc-output-contract/v1",
-  "summary": "External callers should use rule_results for full rule display and actionable_findings for issue-only workflows."
+  "summary": "External callers should use rule_results for full rule display and actionable_findings for issue-only workflows. For 0519, internal insufficient_info outcomes are publicly projected as issue/result=0 because an unmatched or unprovable checkpoint is a QC problem."
 }

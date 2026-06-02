@@ -2231,8 +2231,10 @@
           "required": false,
           "values": [
             "admission_record",
-            "discharge_summary",
-            "initial_progress_note"
+            "history_and_physical",
+            "initial_progress_note",
+            "daily_progress_note",
+            "discharge_summary"
           ]
         }
       ],
@@ -2535,17 +2537,14 @@
       "section_selectors": [
         {
           "by": "semantic_role",
-          "display_name": "1.4必看文书：invasive_procedure_note",
-          "required": true,
-          "values": [
-            "invasive_procedure_note"
-          ]
-        },
-        {
-          "by": "semantic_role",
           "display_name": "1.4相关文书",
           "required": false,
           "values": [
+            "cover_sheet",
+            "administrative_summary",
+            "daily_progress_note",
+            "procedure_note",
+            "invasive_procedure_note",
             "diagnostic_report"
           ]
         }
@@ -2892,21 +2891,20 @@
       "section_selectors": [
         {
           "by": "semantic_role",
-          "display_name": "1.5必看文书：procedure_note",
-          "required": true,
-          "values": [
-            "procedure_note"
-          ]
-        },
-        {
-          "by": "semantic_role",
           "display_name": "1.5相关文书",
           "required": false,
           "values": [
-            "preop_discussion_note",
+            "daily_progress_note",
             "consent_form",
+            "orders",
             "surgical_safety_checklist",
-            "anesthesia_record"
+            "procedure_note",
+            "cover_sheet",
+            "administrative_summary",
+            "anesthesia_preop_visit",
+            "anesthesia_postop_visit",
+            "anesthesia_record",
+            "preop_discussion_note"
           ]
         }
       ],
@@ -3559,9 +3557,12 @@
           "display_name": "1.7相关文书",
           "required": false,
           "values": [
+            "admission_record",
+            "history_and_physical",
             "orders",
+            "consent_form",
             "daily_progress_note",
-            "consent_form"
+            "consultation_note"
           ]
         }
       ],
@@ -3843,6 +3844,7 @@
           "values": [
             "nursing_note",
             "critical_nursing_note",
+            "orders",
             "nursing_temperature_sheet"
           ]
         }
@@ -4121,9 +4123,10 @@
       "section_selectors": [
         {
           "by": "semantic_role",
-          "display_name": "1.9必看文书：diagnostic_report",
-          "required": true,
+          "display_name": "1.9相关文书",
+          "required": false,
           "values": [
+            "daily_progress_note",
             "diagnostic_report"
           ]
         }
@@ -4411,10 +4414,11 @@
       "section_selectors": [
         {
           "by": "semantic_role",
-          "display_name": "1.10必看文书：consultation_note",
-          "required": true,
+          "display_name": "1.10相关文书",
+          "required": false,
           "values": [
-            "consultation_note"
+            "consultation_note",
+            "daily_progress_note"
           ]
         }
       ],
@@ -4744,18 +4748,13 @@
       "section_selectors": [
         {
           "by": "semantic_role",
-          "display_name": "1.11必看文书：transfusion_nursing_note",
-          "required": true,
-          "values": [
-            "transfusion_nursing_note"
-          ]
-        },
-        {
-          "by": "semantic_role",
           "display_name": "1.11相关文书",
           "required": false,
           "values": [
-            "consent_form"
+            "daily_progress_note",
+            "consent_form",
+            "transfusion_nursing_note",
+            "orders"
           ]
         }
       ],
@@ -5028,8 +5027,9 @@
           "display_name": "2.1相关文书",
           "required": false,
           "values": [
-            "admission_record",
-            "initial_progress_note"
+            "initial_progress_note",
+            "daily_progress_note",
+            "admission_record"
           ]
         }
       ],
@@ -5363,6 +5363,8 @@
           "display_name": "2.2相关文书",
           "required": false,
           "values": [
+            "daily_progress_note",
+            "procedure_note",
             "attending_round_note"
           ]
         }
@@ -5610,8 +5612,8 @@
       "section_selectors": [
         {
           "by": "semantic_role",
-          "display_name": "2.3必看文书：handoff_note",
-          "required": true,
+          "display_name": "2.3相关文书",
+          "required": false,
           "values": [
             "handoff_note"
           ]
@@ -5875,17 +5877,10 @@
       "section_selectors": [
         {
           "by": "semantic_role",
-          "display_name": "2.4必看文书：case_discussion_note",
-          "required": true,
-          "values": [
-            "case_discussion_note"
-          ]
-        },
-        {
-          "by": "semantic_role",
           "display_name": "2.4相关文书",
           "required": false,
           "values": [
+            "case_discussion_note",
             "consultation_note"
           ]
         }
@@ -6109,17 +6104,11 @@
       "section_selectors": [
         {
           "by": "semantic_role",
-          "display_name": "2.5必看文书：resuscitation_note",
-          "required": true,
-          "values": [
-            "resuscitation_note"
-          ]
-        },
-        {
-          "by": "semantic_role",
           "display_name": "2.5相关文书",
           "required": false,
           "values": [
+            "daily_progress_note",
+            "resuscitation_note",
             "critical_nursing_note"
           ]
         }
@@ -6331,17 +6320,11 @@
       "section_selectors": [
         {
           "by": "semantic_role",
-          "display_name": "2.6必看文书：death_note",
-          "required": true,
-          "values": [
-            "death_note"
-          ]
-        },
-        {
-          "by": "semantic_role",
           "display_name": "2.6相关文书",
           "required": false,
           "values": [
+            "daily_progress_note",
+            "death_note",
             "death_discussion_note"
           ]
         }
@@ -7116,13 +7099,16 @@
           "display_name": "3.1相关文书",
           "required": false,
           "values": [
-            "cover_sheet",
-            "admission_record",
-            "initial_progress_note",
-            "discharge_summary",
-            "orders",
             "diagnostic_report",
-            "consent_form"
+            "orders",
+            "admission_record",
+            "history_and_physical",
+            "daily_progress_note",
+            "discharge_summary",
+            "consultation_note",
+            "consent_form",
+            "cover_sheet",
+            "initial_progress_note"
           ]
         }
       ],
@@ -7373,9 +7359,10 @@
           "display_name": "3.2相关文书",
           "required": false,
           "values": [
+            "daily_progress_note",
+            "orders",
             "admission_record",
-            "initial_progress_note",
-            "daily_progress_note"
+            "initial_progress_note"
           ]
         }
       ],
@@ -7633,7 +7620,11 @@
           "required": false,
           "values": [
             "cover_sheet",
-            "administrative_summary"
+            "administrative_summary",
+            "discharge_summary",
+            "death_note",
+            "daily_progress_note",
+            "procedure_note"
           ]
         }
       ],

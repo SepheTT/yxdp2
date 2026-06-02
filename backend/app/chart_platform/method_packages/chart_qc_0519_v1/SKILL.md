@@ -4,4 +4,4 @@
 
 本包采用保守默认评分元数据：严重程度=一般缺陷，扣分=0，单项否决=false。这些字段用于发布和调用方展示，不代表最终评分标准已经完成临床/管理确认。
 
-外部调用方完整展示应使用 `rule_results`；`actionable_findings` 仍只表示问题项/待核查项。
+外部调用方完整展示应使用 `rule_results`；`actionable_findings` 只表示问题项/待处理项。0519 公开结果会将内部 raw insufficient_info 投影为 issue/result=0，并保留 original_status 供排障。

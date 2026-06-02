@@ -135,18 +135,6 @@ SECTION_SELECTORS_BY_GROUP: dict[str, list[str]] = {
     "3.4": ["consent_form"],
 }
 
-REQUIRED_SECTION_ROLES_BY_GROUP: dict[str, list[str]] = {
-    "1.4": ["invasive_procedure_note"],
-    "1.5": ["procedure_note"],
-    "1.9": ["diagnostic_report"],
-    "1.10": ["consultation_note"],
-    "1.11": ["transfusion_nursing_note"],
-    "2.3": ["handoff_note"],
-    "2.4": ["case_discussion_note"],
-    "2.5": ["resuscitation_note"],
-    "2.6": ["death_note"],
-}
-
 SELECTOR_STOP_TERMS = {
     "准确",
     "病案",
@@ -557,30 +545,27 @@ def _group_rules(rules: list[dict[str, Any]]) -> list[tuple[str, str, list[dict[
     return [(code, names[code], grouped[code]) for code in sorted(grouped, key=lambda c: [int(p) for p in c.split(".")])]
 
 
-def _section_selectors(group_code: str) -> list[dict[str, Any]]:
-    roles = SECTION_SELECTORS_BY_GROUP.get(group_code, [])
+def _section_roles_for_group(group_code: str, group_rules: list[dict[str, Any]]) -> list[str]:
+    roles: list[str] = []
+    for rule in group_rules:
+        scope = rule.get("inspection_scope") if isinstance(rule.get("inspection_scope"), dict) else {}
+        roles.extend(str(role) for role in scope.get("section_roles") or [])
+    roles.extend(SECTION_SELECTORS_BY_GROUP.get(group_code, []))
+    return _dedupe_roles(roles)
+
+
+def _section_selectors(group_code: str, group_rules: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    roles = _section_roles_for_group(group_code, group_rules)
     if not roles:
         return []
-    required_roles = set(REQUIRED_SECTION_ROLES_BY_GROUP.get(group_code, []))
-    selectors: list[dict[str, Any]] = [
+    return [
         {
-            "by": "semantic_role",
-            "display_name": f"{group_code}必看文书：{role}",
-            "required": True,
-            "values": [role],
-        }
-        for role in roles
-        if role in required_roles
-    ]
-    optional_roles = [role for role in roles if role not in required_roles]
-    if optional_roles:
-        selectors.append({
             "by": "semantic_role",
             "display_name": f"{group_code}相关文书",
             "required": False,
-            "values": optional_roles,
-        })
-    return selectors
+            "values": roles,
+        }
+    ]
 
 
 def _base_checkpoint(rule: dict[str, Any], *, source: str) -> dict[str, Any]:
@@ -689,7 +674,7 @@ def _reasoning_unit(group_code: str, group_name: str, group_rules: list[dict[str
         "method_version": METHOD_VERSION,
         "qc_category": "形式质控" if lanes == ["formal_qc"] else "内涵质控",
         "qc_lanes": lanes,
-        "section_selectors": _section_selectors(group_code),
+        "section_selectors": _section_selectors(group_code, group_rules),
         "fact_selectors": [
             {"alias": "诊断", "path": "patient_facts.diagnoses", "required": False},
             {"alias": "手术/操作", "path": "patient_facts.procedures", "required": False},
@@ -906,18 +891,18 @@ def _output_contract() -> dict[str, Any]:
         "schema_version": "chart-qc-output-contract/v1",
         "result_shape": "case_review_report",
         "public_full_result_field": "rule_results",
-        "summary": "External callers should use rule_results for full rule display and actionable_findings for issue-only workflows.",
+        "summary": "External callers should use rule_results for full rule display and actionable_findings for issue-only workflows. For 0519, internal insufficient_info outcomes are publicly projected as issue/result=0 because an unmatched or unprovable checkpoint is a QC problem.",
         "compatibility": {
-            "actionable_findings": "issue/needs_plan/insufficient only",
+            "actionable_findings": "issue/needs_plan only after 0519 public projection; internal raw diagnostics may still preserve insufficient_info",
             "findings": "compatibility alias of actionable_findings",
-            "rule_results": "all checkpoint outcomes, including pass, issue, na, insufficient_info, skipped, and error",
+            "rule_results": "all checkpoint outcomes; pass/issue/na/skipped/error are public statuses, and internal insufficient_info is converted to issue with original_status preserved",
         },
         "rule_result_fields": {
             "evaluationId": "string; caller alias of rule_group_code, derived from CODE parent such as 1.10",
             "evaluationName": "string; caller alias of rule_group_name",
             "standardId": "string; caller alias of rule_code, original CODE from workbook",
             "standardName": "string; caller alias of rule_name, original NAME from workbook",
-            "result": "1|0|NULL; pass=1, issue/needs_plan=0, na/insufficient_info/skipped/error=NULL",
+            "result": "1|0|NULL; pass=1, issue/needs_plan=0, na/skipped/error=NULL; internal insufficient_info is publicly exposed as issue=0 for 0519",
             "reason": "string; caller alias of rationale",
             "conclusion": "string; caller-facing status label",
             "standardOriginalId": "string; original workbook ID row value when available",
@@ -931,8 +916,10 @@ def _output_contract() -> dict[str, Any]:
             "severity": "string; default 一般缺陷",
             "deduct_points": "number; default 0",
             "single_reject": "boolean; default false",
-            "status": "|".join(STATUS_ENUM),
+            "status": "pass|issue|needs_plan|na|skipped|error; 0519 public projection maps internal insufficient_info to issue",
             "result_label": "string",
+            "original_status": "string|null; present when a raw internal insufficient_info/insufficient outcome was publicly converted to issue",
+            "conversion_policy": "string|null; chart_qc_0519_insufficient_as_issue_v1 when converted",
             "trigger_condition": "string",
             "applicable_when": "string",
             "not_applicable_when": "string",
@@ -1272,7 +1259,8 @@ def _build_files(source_path: Path) -> dict[str, bytes]:
             "有效规则 68 条，按原始 `CODE` 保留编号，并区分形式质控、内涵质控和核心制度质控。\n\n"
             "本包采用保守默认评分元数据：严重程度=一般缺陷，扣分=0，单项否决=false。"
             "这些字段用于发布和调用方展示，不代表最终评分标准已经完成临床/管理确认。\n\n"
-            "外部调用方完整展示应使用 `rule_results`；`actionable_findings` 仍只表示问题项/待核查项。\n"
+            "外部调用方完整展示应使用 `rule_results`；`actionable_findings` 只表示问题项/待处理项。"
+            "0519 公开结果会将内部 raw insufficient_info 投影为 issue/result=0，并保留 original_status 供排障。\n"
         ).encode("utf-8"),
         "source/rules_0519.json": _json_bytes(rules_payload),
         "source/check_field_mapping_audit.json": _json_bytes(_check_field_mapping_audit(rules)),
@@ -1297,7 +1285,7 @@ def _build_files(source_path: Path) -> dict[str, bytes]:
             "- 0519 规则来自 Excel 表，未包含正式扣分、严重程度、单项否决配置；本包先采用保守默认值。\n"
             "- Excel `检查字段` 为 `默认符合` 的规则会以 `source=rule_table_default` 直出通过，并在结论中标注未实际核查。\n"
             "- Excel `检查字段` 到病历文书 role 的映射见 `source/check_field_mapping_audit.json`；未知映射只能回退到规则组既有 selectors。\n"
-            "- `2.*` 核心制度类规则多依赖 HIS/医嘱/时间轴等系统数据。PDF 证据不足时必须返回 `insufficient_info`。\n"
+            "- `2.*` 核心制度类规则多依赖 HIS/医嘱/时间轴等系统数据；运行内部可保留 raw `insufficient_info` 供诊断，公开 0519 结果会投影为 `issue/result=0`。\n"
             "- `STD_EVALUATION_CODE` 在 Excel 中为数值字段，`1.10` 会显示为 `1.1`；规则编号必须以 `CODE` 为准。\n"
             "- 本包为可发布试点资产，正式评分前需要临床和质控管理方 signoff。\n"
         ).encode("utf-8"),
@@ -1323,7 +1311,7 @@ def _build_files(source_path: Path) -> dict[str, bytes]:
                 "blocking": [],
                 "warnings": [
                     "正式扣分、严重程度和单项否决标准未在源表给出，当前使用保守默认值。",
-                    "核心制度类规则可能需要系统数据；仅凭 PDF 证据不足时返回 insufficient_info。",
+                    "核心制度类规则可能需要系统数据；运行内部可保留 raw insufficient_info，公开 0519 结果投影为 issue/result=0。",
                 ],
             }
         ),

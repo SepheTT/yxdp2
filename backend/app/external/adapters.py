@@ -20,6 +20,7 @@ from app.external.record_findings_projection import (
     project_prescription_review_to_record_findings,
     validate_prescription_review_input,
 )
+from app.services.chart_qc_0519_result_policy import normalize_chart_qc_0519_public_detail
 from app.services.general_task_service import EXTERNAL_GENERAL_SKILL_OPTION_DENYLIST, create_general_task
 
 logger = logging.getLogger(__name__)
@@ -763,6 +764,10 @@ def _project_external_rule_results(detail: dict[str, Any]) -> list[dict[str, Any
             value = outcome.get(key)
             if value not in (None, "", []):
                 item[key] = value
+        for key in ("original_status", "conversion_policy"):
+            value = outcome.get(key)
+            if value not in (None, ""):
+                item[key] = value
         projected.append({key: value for key, value in item.items() if value is not None})
     return projected
 
@@ -902,6 +907,7 @@ class CaseReviewPdfAdapter:
                 current_user_id=str(review.get("owner_user_id") or "system"),
                 current_user_role="member",
             ) or {}
+            detail = normalize_chart_qc_0519_public_detail(detail)
             actionable_findings = _project_external_findings(detail.get("findings") or [], actionable_only=True)
             rule_results = _project_external_rule_results(detail)
             result = {

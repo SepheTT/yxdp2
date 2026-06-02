@@ -223,6 +223,66 @@ class DocumentSectionServiceTests(unittest.TestCase):
         )
         self.assertEqual(via_pages["total_pages"], direct["total_pages"])
 
+    def test_generic_progress_page_header_does_not_split_attending_round_continuation(self) -> None:
+        schema = load_section_preset("shandong_inpatient_cn_v1")
+        schema["short_section_merge_threshold_chars"] = -1
+        plan_text = "继续抗心衰治疗，复查电解质，调整利尿剂剂量，记录诊疗计划和随访安排。" * 4
+        discharge_text = "患者好转出院，出院医嘱完整，已交代复诊、用药、饮食和症状加重时及时就诊。" * 4
+        text = (
+            "<<<PAGE 7>>>\n"
+            "上级医师查房记录\n"
+            "2026-05-02 10:00 主治医师查房。患者心功能不全，完善B型钠尿肽前体（PRO-\n"
+            "<<<PAGE 8>>>\n"
+            "# 病程记录\n"
+            f"BNP)测定，{plan_text}诊疗计划：复查电解质，调整利尿剂剂量。\n"
+            "医师签名：张三。\n"
+            "<<<PAGE 9>>>\n"
+            "出院记录\n"
+            f"{discharge_text}\n"
+        )
+
+        result = scan_document_sections(parsed_text=text, section_schema=schema)
+
+        self.assertEqual(
+            [section["section_type"] for section in result["sections"]],
+            ["上级医师查房记录", "出院记录"],
+        )
+        attending = result["sections"][0]
+        self.assertIn(7, attending["pages"])
+        self.assertIn(8, attending["pages"])
+        self.assertIn("PRO-", attending["text"])
+        self.assertIn("BNP)测定", attending["text"])
+        self.assertIn("诊疗计划", attending["text"])
+
+    def test_generic_progress_page_header_still_starts_new_dated_progress_note(self) -> None:
+        schema = load_section_preset("shandong_inpatient_cn_v1")
+        schema["short_section_merge_threshold_chars"] = -1
+        round_text = "上级医师已完成病情分析，提出继续观察、动态复查检验并调整治疗计划。" * 4
+        daily_text = "患者精神可，继续当前治疗，记录症状变化、查体情况、辅助检查结果和医嘱调整理由。" * 4
+        discharge_text = "患者好转出院，出院医嘱完整，已交代复诊、用药、饮食和症状加重时及时就诊。" * 4
+        text = (
+            "<<<PAGE 7>>>\n"
+            "上级医师查房记录\n"
+            f"2026-05-02 10:00 主治医师查房。诊疗计划：继续观察。{round_text}\n"
+            "医师签名：张三。\n"
+            "<<<PAGE 8>>>\n"
+            "# 病程记录\n"
+            f"2026-05-03 09:00 日常病程记录：{daily_text}\n"
+            "<<<PAGE 9>>>\n"
+            "出院记录\n"
+            f"{discharge_text}\n"
+        )
+
+        result = scan_document_sections(parsed_text=text, section_schema=schema)
+
+        self.assertEqual(
+            [section["section_type"] for section in result["sections"]],
+            ["上级医师查房记录", "日常病程记录", "出院记录"],
+        )
+        daily = result["sections"][1]
+        self.assertIn(8, daily["pages"])
+        self.assertIn("2026-05-03 09:00", daily["text"])
+
     def test_dedupe_window_matches_legacy_title_scan(self) -> None:
         text = _read_fixture("sample_inpatient_record_b.txt")
         legacy_titles = self.legacy.scan_all_titles(text)

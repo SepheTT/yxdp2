@@ -160,13 +160,38 @@ class ChartQc0519PackageTests(unittest.TestCase):
             for selector in unit_1_10["section_selectors"]
             if selector.get("required")
         ]
-        self.assertEqual(required_roles, ["consultation_note"])
+        self.assertEqual(required_roles, [])
         selected_roles = {
             role
             for selector in unit_1_10["section_selectors"]
             for role in selector.get("values", [])
         }
-        self.assertNotIn("daily_progress_note", selected_roles)
+        self.assertIn("consultation_note", selected_roles)
+        self.assertIn("daily_progress_note", selected_roles)
+
+        for unit_id in ("chart_qc_0519_unit_1_4", "chart_qc_0519_unit_1_5"):
+            self.assertFalse(
+                any(selector.get("required") for selector in units[unit_id]["section_selectors"]),
+                f"{unit_id} must not short-circuit before checkpoint-specific evidence selection",
+            )
+
+        unit_1_4_roles = {
+            role
+            for selector in units["chart_qc_0519_unit_1_4"]["section_selectors"]
+            for role in selector.get("values", [])
+        }
+        self.assertIn("cover_sheet", unit_1_4_roles)
+        self.assertIn("daily_progress_note", unit_1_4_roles)
+        self.assertIn("procedure_note", unit_1_4_roles)
+
+        unit_1_5_roles = {
+            role
+            for selector in units["chart_qc_0519_unit_1_5"]["section_selectors"]
+            for role in selector.get("values", [])
+        }
+        self.assertIn("daily_progress_note", unit_1_5_roles)
+        self.assertIn("consent_form", unit_1_5_roles)
+        self.assertIn("procedure_note", unit_1_5_roles)
 
         unit_3_1_roles = {
             role
@@ -186,8 +211,11 @@ class ChartQc0519PackageTests(unittest.TestCase):
         self.assertIn("caller alias of rule_group_code", output_contract["rule_result_fields"]["evaluationId"])
         self.assertIn("caller alias of rule_code", output_contract["rule_result_fields"]["standardId"])
         self.assertIn("1|0|NULL", output_contract["rule_result_fields"]["result"])
+        self.assertIn("issue=0", output_contract["rule_result_fields"]["result"])
         self.assertIn("original workbook ID", output_contract["rule_result_fields"]["standardOriginalId"])
-        self.assertIn("insufficient_info", output_contract["rule_result_fields"]["status"])
+        self.assertIn("maps internal insufficient_info to issue", output_contract["rule_result_fields"]["status"])
+        self.assertIn("original_status", output_contract["rule_result_fields"])
+        self.assertIn("conversion_policy", output_contract["rule_result_fields"])
 
 
 if __name__ == "__main__":
