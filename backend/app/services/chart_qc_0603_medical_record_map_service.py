@@ -180,6 +180,26 @@ def _compact_preview(text: str, limit: int = 600) -> str:
     return normalized[:limit].rstrip() + "..."
 
 
+def _looks_like_title_line(line: str, title: str) -> bool:
+    compact = _norm_text(re.sub(r"<[^>]+>", " ", line).replace("#", " "))
+    title_compact = _norm_text(title)
+    if not compact or not title_compact:
+        return False
+    if compact == title_compact:
+        return True
+    if compact.endswith(title_compact) and len(compact) <= len(title_compact) + 18:
+        return True
+    return bool(re.fullmatch(rf"第\d+次{re.escape(title_compact)}", compact))
+
+
+def _effective_section_type(section_type: str, text: str) -> tuple[str, str | None]:
+    if section_type in {"日常病程记录", "病程记录"}:
+        for line in str(text or "")[:700].splitlines()[:8]:
+            if _looks_like_title_line(line, "首次病程记录") or _looks_like_title_line(line, "首次病程"):
+                return "首次病程记录", section_type
+    return section_type, None
+
+
 def build_medical_record_map_from_sections(
     *,
     case_id: str,
@@ -213,10 +233,14 @@ def build_medical_record_map_from_sections(
     docs: list[dict[str, Any]] = []
     combined_text_parts: list[str] = []
     for index, section in enumerate(section_files):
-        section_type = str(section.get("section_type") or section.get("instance_name") or "").strip()
-        definition = role_defs.get(section_type) or {}
+        raw_section_type = str(section.get("section_type") or section.get("instance_name") or "").strip()
         text = str(section.get("text") or "")
+        section_type, original_section_type = _effective_section_type(raw_section_type, text)
+        definition = role_defs.get(section_type) or {}
         combined_text_parts.append(text)
+        classification_reason = "文书切分命中标题" if section_type else "文书切分未识别标题"
+        if original_section_type:
+            classification_reason = f"0603 地图按页首强标题从“{original_section_type}”纠正为“{section_type}”。"
         doc = {
             "doc_id": f"doc_{index + 1:04d}",
             "source_section_index": section.get("index", index),
@@ -230,7 +254,8 @@ def build_medical_record_map_from_sections(
             "classification": {
                 "status": "present",
                 "confidence_level": "high" if section_type else "low",
-                "reason": "文书切分命中标题" if section_type else "文书切分未识别标题",
+                "reason": classification_reason,
+                "original_section_type": original_section_type,
             },
         }
         docs.append(doc)

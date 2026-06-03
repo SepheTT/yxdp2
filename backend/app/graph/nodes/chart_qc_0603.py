@@ -23,6 +23,8 @@ from app.services.document_section_service import compute_section_schema_hash, g
 MAX_RULES_PER_LLM_CALL = 1
 MAX_CONTEXT_DOCS = 12
 MAX_DOC_PREVIEW_CHARS = 6000
+MAX_TARGETED_SNIPPET_CHARS = 1800
+TARGETED_SNIPPET_RADIUS = 420
 _DATETIME_RE = re.compile(
     r"(?P<date>20\d{2}\s*(?:[-/.年]\s*)\d{1,2}\s*(?:[-/.月]\s*)\d{1,2}\s*日?)"
     r"\s*(?P<time>\d{1,2}\s*(?:[:：时])\s*\d{1,2}\s*分?)?"
@@ -410,6 +412,78 @@ def _desired_document_labels(rules: list[dict[str, Any]] | None) -> list[str]:
     return labels
 
 
+def _snippet_keywords_for_rules(rules: list[dict[str, Any]] | None) -> list[str]:
+    text = _rule_text_for_selection(rules)
+    keywords: list[str] = []
+
+    def add(*items: str) -> None:
+        for item in items:
+            if item and item not in keywords:
+                keywords.append(item)
+
+    if any(token in text for token in ("出院医嘱", "出院指导", "随诊", "随访", "复诊", "复查")):
+        add("出院医嘱", "出院指导", "不适随诊", "随诊", "随访", "复诊", "复查")
+    if "鉴别诊断" in text or ("鉴别" in text and "诊断" in text):
+        add("鉴别诊断", "无需鉴别", "无须鉴别")
+    if any(token in text for token in ("漏诊", "误诊", "诊断")):
+        add("入院诊断", "初步诊断", "主要诊断", "出院诊断", "诊断依据", "鉴别诊断")
+    return keywords
+
+
+def _keyword_pattern(keyword: str) -> re.Pattern[str] | None:
+    compact = _compact(keyword)
+    if len(compact) < 2:
+        return None
+    return re.compile(r"\s*".join(re.escape(char) for char in compact))
+
+
+def _targeted_snippets(text: str, keywords: list[str]) -> list[str]:
+    if not text or not keywords:
+        return []
+    snippets: list[str] = []
+    seen: set[str] = set()
+    for keyword in keywords:
+        pattern = _keyword_pattern(keyword)
+        if pattern is None:
+            continue
+        for match in pattern.finditer(text):
+            start = max(0, match.start() - TARGETED_SNIPPET_RADIUS)
+            end = min(len(text), match.end() + TARGETED_SNIPPET_RADIUS)
+            snippet = _clean_preview_text(text[start:end])
+            compact = _compact(snippet)
+            if not compact or compact in seen:
+                continue
+            seen.add(compact)
+            snippets.append(snippet)
+            if len(" ".join(snippets)) >= MAX_TARGETED_SNIPPET_CHARS:
+                return snippets
+            break
+    return snippets
+
+
+def _preview_with_targeted_snippets(text: str, keywords: list[str]) -> str:
+    cleaned = _clean_preview_text(text)
+    if not cleaned:
+        return ""
+    preview = cleaned
+    truncated = False
+    if len(preview) > MAX_DOC_PREVIEW_CHARS:
+        preview = preview[:MAX_DOC_PREVIEW_CHARS].rstrip() + "..."
+        truncated = True
+    snippets = [
+        snippet
+        for snippet in _targeted_snippets(text, keywords)
+        if _compact(snippet) and _compact(snippet) not in _compact(preview)
+    ]
+    if not snippets:
+        return preview
+    snippet_block = " 【相关证据片段，仅用于召回】 " + " / ".join(snippets)
+    if not truncated and len(preview) + len(snippet_block) <= MAX_DOC_PREVIEW_CHARS:
+        return preview + snippet_block
+    keep = max(800, MAX_DOC_PREVIEW_CHARS - len(snippet_block) - 4)
+    return preview[:keep].rstrip() + "..." + snippet_block
+
+
 def _document_matches_label(doc: dict[str, Any], label: str) -> bool:
     display = _compact(doc.get("display_name"))
     section_type = _compact(doc.get("section_type"))
@@ -432,6 +506,7 @@ def _document_context(
     rules: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     desired_labels = _desired_document_labels(rules)
+    snippet_keywords = _snippet_keywords_for_rules(rules)
     source_docs = [doc for doc in medical_record_map.get("documents") or [] if isinstance(doc, dict)]
     if desired_labels:
         selected = [
@@ -450,9 +525,7 @@ def _document_context(
             continue
         doc_id = str(doc.get("doc_id") or "")
         preview = str((doc_text or {}).get(doc_id) or doc.get("text_preview") or "")
-        preview = _clean_preview_text(preview)
-        if len(preview) > MAX_DOC_PREVIEW_CHARS:
-            preview = preview[:MAX_DOC_PREVIEW_CHARS].rstrip() + "..."
+        preview = _preview_with_targeted_snippets(preview, snippet_keywords)
         docs.append(
             {
                 "doc_id": doc.get("doc_id"),
@@ -850,6 +923,91 @@ def _resolve_0603_deterministic_rule(
     return None
 
 
+_GENERIC_MISSING_TARGETS = {
+    "诊断",
+    "入院诊断",
+    "出院诊断",
+    "主要诊断",
+    "初步诊断",
+    "鉴别诊断",
+}
+
+
+def _missing_targets_from_result(item: dict[str, Any]) -> list[str]:
+    targets: list[str] = []
+
+    def add(value: Any) -> None:
+        text = str(value or "").strip()
+        if not text:
+            return
+        compact = _compact(text)
+        if len(compact) < 2 or compact in {_compact(value) for value in _GENERIC_MISSING_TARGETS}:
+            return
+        if text not in targets:
+            targets.append(text)
+
+    for key in ("missing_target", "claimed_absent_term"):
+        add(item.get(key))
+    for problem in item.get("problem_items") or []:
+        if not isinstance(problem, dict):
+            continue
+        for key in ("missing_target", "claimed_absent_term"):
+            add(problem.get(key))
+    return targets
+
+
+def _looks_like_diagnosis_absence_claim(item: dict[str, Any], rule: dict[str, Any]) -> bool:
+    text = " ".join(
+        str(value or "")
+        for value in (
+            rule.get("check_rule"),
+            rule.get("rule_requirement"),
+            rule.get("rule_name"),
+            item.get("summary"),
+            item.get("reasoning"),
+            item.get("missing_target"),
+            item.get("claimed_absent_term"),
+        )
+    )
+    for problem in item.get("problem_items") or []:
+        if isinstance(problem, dict):
+            text += " " + " ".join(str(problem.get(key) or "") for key in ("label", "detail", "missing_target", "claimed_absent_term"))
+    return any(token in text for token in ("漏诊", "误诊", "诊断不", "缺少诊断", "未列入诊断", "未记录诊断"))
+
+
+def _diagnosis_source_text(medical_record_map: dict[str, Any], doc_text: dict[str, str]) -> str:
+    doc_ids: list[str] = []
+    for label in ("病案首页", "入院记录", "首次病程记录"):
+        for doc in _docs_matching_label(medical_record_map, label):
+            doc_id = str(doc.get("doc_id") or "")
+            if doc_id and doc_id not in doc_ids:
+                doc_ids.append(doc_id)
+    for doc_id, text in doc_text.items():
+        compact = _compact(text)
+        if any(anchor in compact for anchor in ("入院诊断", "初步诊断", "主要诊断", "诊断依据")) and doc_id not in doc_ids:
+            doc_ids.append(doc_id)
+    return "\n".join(doc_text.get(doc_id, "") for doc_id in doc_ids if doc_text.get(doc_id)).strip()
+
+
+def _diagnosis_missing_target_already_present(
+    item: dict[str, Any],
+    *,
+    rule: dict[str, Any],
+    medical_record_map: dict[str, Any],
+    doc_text: dict[str, str],
+) -> str | None:
+    if not _looks_like_diagnosis_absence_claim(item, rule):
+        return None
+    source_text = _compact(_diagnosis_source_text(medical_record_map, doc_text))
+    if not source_text:
+        return None
+    for target in _missing_targets_from_result(item):
+        compact_target = _compact(target)
+        if compact_target and compact_target in source_text:
+            return target
+    return None
+
+
 def _normalize_llm_result(
     item: dict[str, Any],
     *,
@@ -889,6 +1047,22 @@ def _normalize_llm_result(
             for problem in problem_items
         ]
         landed = True
+    existing_missing_target = _diagnosis_missing_target_already_present(
+        item,
+        rule=rule,
+        medical_record_map=medical_record_map,
+        doc_text=doc_text,
+    )
+    if status == "issue" and existing_missing_target:
+        status = "review_needed"
+        validated_problem_items = []
+        validated_refs = []
+        validation_errors.append(f"claimed_missing_target_present_in_diagnosis_sources:{existing_missing_target}")
+        item = {
+            **item,
+            "summary": f"需复核：模型声称缺少“{existing_missing_target}”，但诊断来源文书中已出现该内容，未自动判为明确缺陷。",
+            "reasoning": "0603 对漏诊/缺诊类 issue 进行全源复核；被声称缺失的诊断已在诊断来源中出现。",
+        }
     if status == "issue" and (not validated_problem_items or not landed):
         status = "review_needed"
         item = {
@@ -1012,6 +1186,8 @@ def run_chart_qc_0603(state: GraphState, conn: Any) -> GraphState:
                 "must_return_one_result_per_code": expected_codes,
                 "issue_requires_landed_evidence": True,
                 "unknown_or_unverified_must_be_review_needed": True,
+                "uncertain_map_blocks_missing_issue_not_landed_pass": True,
+                "targeted_snippets_are_recall_only": True,
                 "name_is_display_only": True,
                 "check_rule_is_executable_requirement": True,
             },

@@ -138,6 +138,8 @@ class ChartQc0603EvidenceRef(BaseModel):
 class ChartQc0603ProblemItem(BaseModel):
     label: str = ""
     detail: str = ""
+    missing_target: Optional[str] = None
+    claimed_absent_term: Optional[str] = None
     evidence_refs: List[ChartQc0603EvidenceRef] = Field(default_factory=list)
 
     @field_validator("evidence_refs", mode="before")
@@ -151,6 +153,8 @@ class ChartQc0603RuleResult(BaseModel):
     status: Literal["pass", "issue", "na", "review_needed"] = "review_needed"
     summary: str = ""
     reasoning: str = ""
+    missing_target: Optional[str] = None
+    claimed_absent_term: Optional[str] = None
     problem_items: List[ChartQc0603ProblemItem] = Field(default_factory=list)
     evidence_refs: List[ChartQc0603EvidenceRef] = Field(default_factory=list)
     confidence: float = 0.5

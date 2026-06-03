@@ -17,6 +17,7 @@
 - summary: 直接说人话。若不符合，要说清楚具体问题；若需复核，要说明为什么不能自动确认。
 - reasoning: 简短说明判断依据。
 - problem_items: status=issue 时必须填写，逐项列出具体缺陷。
+- missing_target / claimed_absent_term: 当你判断“漏诊、缺少某诊断、缺少某具体字段/文书/签名”时，尽量把被声称缺失的具体对象填入对应字段；不要只写笼统的“诊断”。
 - evidence_refs: status=issue 时必须能落到真实证据。
 - confidence: 0 到 1。
 
@@ -24,6 +25,8 @@
 - 如果问题来自病历原文，请使用 source_kind=document_quote，填写 doc_id 和 quote。quote 必须来自输入文书摘录，不要编造。
 - 如果问题来自高可信文书地图缺失，请使用 source_kind=medical_record_map，填写 inventory_label。只有病历地图里 status=absent 且 confidence_level=high 的文书，才可作为明确缺失证据。
 - 只要证据无法落地，必须返回 review_needed，不要为了满足 issue 格式而编造缺陷。
+- 文书地图里的 uncertain/边界不稳，只限制你作出“缺失/不符合”的明确 issue；如果可见原文 quote 已经正向支持检查规则满足，即使对应文书边界 uncertain，也应该返回 pass，并引用该 quote。
+- 输入文书里标注“相关证据片段”的内容只用于帮助你看到原文证据，不是系统结论；仍然必须按检查规则自行判断。
 
 状态含义：
 - pass: 根据可见证据或规则空白默认通过。

@@ -134,6 +134,39 @@ class ChartQc0603MapTests(unittest.TestCase):
 
         self.assertFalse(features["has_transfusion"])
 
+    def test_initial_progress_heading_corrects_daily_progress_map_doc(self) -> None:
+        from app.services.chart_qc_0603_medical_record_map_service import build_medical_record_map_from_sections
+
+        medical_map, _warnings = build_medical_record_map_from_sections(
+            case_id="case-1",
+            case_version=1,
+            run_id="run-1",
+            section_schema_hash="schema",
+            section_schema={
+                "sections": [
+                    {"section_type": "首次病程记录", "is_required": True, "semantic_roles": ["initial_progress_note"], "keywords": ["首次病程记录"]},
+                    {"section_type": "日常病程记录", "is_required": True, "semantic_roles": ["daily_progress_note"], "keywords": ["日常病程记录", "病程记录"]},
+                ]
+            },
+            document_sections={
+                "scan_summary": {"total_chars": 100, "total_pages": 1, "sections_found": 1},
+                "section_files": [
+                    {
+                        "index": 0,
+                        "section_type": "日常病程记录",
+                        "pages": [1],
+                        "text": "# 首次病程记录\n病例特点：患者入院。鉴别诊断：病理诊断明确，无需鉴别。",
+                        "char_count": 50,
+                    }
+                ],
+            },
+            source="test",
+        )
+
+        self.assertEqual(medical_map["documents"][0]["section_type"], "首次病程记录")
+        inventory = {item["label"]: item for item in medical_map["document_inventory"]}
+        self.assertEqual(inventory["首次病程记录"]["status"], "present")
+
 
 class ChartQc0603RunnerTests(unittest.TestCase):
     def test_llm_jsonish_code_fence_is_parsed(self) -> None:
@@ -180,6 +213,28 @@ class ChartQc0603RunnerTests(unittest.TestCase):
         self.assertEqual(parsed["results"][0]["problem_items"][0]["label"], "既往史")
         self.assertEqual(parsed["results"][0]["evidence_refs"][0]["quote"], "未见既往史")
 
+    def test_structured_output_preserves_missing_target_fields(self) -> None:
+        from app.llm.structured_output import ChartQc0603ReviewResult
+
+        parsed = ChartQc0603ReviewResult.model_validate(
+            {
+                "results": [
+                    {
+                        "code": "1.3.1",
+                        "status": "issue",
+                        "summary": "漏诊化疗后骨髓抑制",
+                        "missing_target": "化疗后骨髓抑制",
+                        "problem_items": [
+                            {"label": "漏诊", "missing_target": "化疗后骨髓抑制"}
+                        ],
+                    }
+                ]
+            }
+        ).model_dump()
+
+        self.assertEqual(parsed["results"][0]["missing_target"], "化疗后骨髓抑制")
+        self.assertEqual(parsed["results"][0]["problem_items"][0]["missing_target"], "化疗后骨髓抑制")
+
     def test_structured_output_accepts_single_top_level_rule_result(self) -> None:
         from app.llm.structured_output import ChartQc0603ReviewResult
 
@@ -215,6 +270,23 @@ class ChartQc0603RunnerTests(unittest.TestCase):
         self.assertIn("完整既往史", docs[0]["text_preview"])
         self.assertIn("医师签名", docs[0]["text_preview"])
         self.assertNotIn("短预览", docs[0]["text_preview"])
+
+    def test_document_context_adds_targeted_tail_snippet_for_visible_evidence(self) -> None:
+        from app.graph.nodes.chart_qc_0603 import _document_context
+
+        tail_evidence = "乙" * 6500 + " 出院医嘱：患者不适随诊，定期复查。"
+        docs = _document_context(
+            {
+                "documents": [
+                    {"doc_id": "doc_out", "display_name": "出院记录", "section_type": "出院记录", "text_preview": "短预览"},
+                ]
+            },
+            doc_text={"doc_out": tail_evidence},
+            rules=[{"rule_code": "1.2.3", "rule_group_name": "出院", "check_rule": "出院记录中应有出院医嘱，注明不适随诊。"}],
+        )
+
+        self.assertIn("相关证据片段", docs[0]["text_preview"])
+        self.assertIn("不适随诊", docs[0]["text_preview"])
 
     def test_cover_sheet_doc_text_includes_original_page_text(self) -> None:
         from app.graph.nodes.chart_qc_0603 import _doc_text_by_id
@@ -255,6 +327,33 @@ class ChartQc0603RunnerTests(unittest.TestCase):
         )
         self.assertEqual(result["status"], "review_needed")
         self.assertEqual(result["problem_items"], [])
+
+    def test_missing_diagnosis_claim_is_downgraded_when_target_exists_in_sources(self) -> None:
+        from app.graph.nodes.chart_qc_0603 import _normalize_llm_result
+
+        result = _normalize_llm_result(
+            {
+                "code": "1.3.1",
+                "status": "issue",
+                "summary": "不符合：入院诊断漏诊化疗后骨髓抑制。",
+                "missing_target": "化疗后骨髓抑制",
+                "problem_items": [
+                    {
+                        "label": "漏诊",
+                        "missing_target": "化疗后骨髓抑制",
+                        "evidence_refs": [{"source_kind": "document_quote", "doc_id": "doc_0001", "quote": "入院诊断：肺癌，化疗后骨髓抑制"}],
+                    }
+                ],
+                "evidence_refs": [],
+            },
+            rule_by_code={"1.3.1": {"rule_title": "诊断完整", "check_rule": "入院诊断不能漏诊"}},
+            medical_record_map={"document_inventory": [], "documents": [{"doc_id": "doc_0001", "display_name": "入院记录", "section_type": "入院记录"}]},
+            doc_text={"doc_0001": "入院记录 入院诊断：肺癌，化疗后骨髓抑制。"},
+        )
+
+        self.assertEqual(result["status"], "review_needed")
+        self.assertIn("化疗后骨髓抑制", result["summary"])
+        self.assertTrue(any("claimed_missing_target_present" in error for error in result["evidence_validation_errors"]))
 
     def test_problem_items_keep_only_validated_evidence(self) -> None:
         from app.graph.nodes.chart_qc_0603 import _normalize_llm_result
@@ -391,6 +490,13 @@ class ChartQc0603RunnerTests(unittest.TestCase):
         with patch("app.graph.nodes.chart_qc_0603.fetch_one", return_value={"cancel_requested_at": "2026-06-03T10:39:12Z"}):
             with self.assertRaises(ReviewRunCancelled):
                 _raise_if_cancel_requested(object(), {"run_id": "run-cancel"})
+
+    def test_prompt_allows_landed_pass_when_map_boundary_is_uncertain(self) -> None:
+        root = Path(__file__).resolve().parents[3]
+        prompt = (root / "backend/app/llm/prompts/tasks/chart_qc_0603_review.md").read_text(encoding="utf-8")
+
+        self.assertIn("即使对应文书边界 uncertain，也应该返回 pass", prompt)
+        self.assertIn("相关证据片段", prompt)
 
 
 class ChartQc0603FinalizeTests(unittest.TestCase):
