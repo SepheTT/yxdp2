@@ -1,0 +1,8 @@
+{
+  "clinical_decision_status": "pending",
+  "notes": "0603 为 LLM-first 试点技能，正式评分前需要临床和质控管理方 signoff。",
+  "product_validation_status": "pending",
+  "schema_version": "clinical-signoff/v1",
+  "signed_at": null,
+  "signed_by": null
+}

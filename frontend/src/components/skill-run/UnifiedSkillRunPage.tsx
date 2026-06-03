@@ -55,6 +55,7 @@ import { PilotStatusBanner, isTableBatchPilotReport, isTableBatchPilotSchema } f
 import { RunReportTableBatch } from "@/components/RunReportTableBatch";
 import { WorkflowTracePanel } from "@/components/workflow/WorkflowTracePanel";
 import { CheckpointOutcomesPanel, type CheckpointOutcome, type OutcomeSummary } from "@/components/observation/CheckpointOutcomesPanel";
+import { ChartQc0603ResultPanel } from "@/components/skill-run/ChartQc0603ResultPanel";
 import { SkillRunsMaintenanceNotice, useSkillRunsMaintenanceStatus } from "./SkillRunsMaintenanceNotice";
 import {
   getSkillRunEventStatusMeta,
@@ -223,8 +224,13 @@ function outcomeBadgeVariant(
   outcome?: string | null,
 ): "secondary" | "success" | "warning" | "danger" | "info" | "outline" {
   switch (outcome) {
+    case "ok":
     case "normal":
       return "success";
+    case "issue":
+      return "danger";
+    case "review_needed":
+      return "warning";
     case "blocked":
       return "warning";
     case "insufficient_info":
@@ -236,6 +242,12 @@ function outcomeBadgeVariant(
 
 function outcomeLabel(outcome?: string | null): string {
   switch (outcome) {
+    case "ok":
+      return "全部符合";
+    case "issue":
+      return "存在问题";
+    case "review_needed":
+      return "需人工复核";
     case "normal":
       return "正常完成";
     case "blocked":
@@ -245,6 +257,10 @@ function outcomeLabel(outcome?: string | null): string {
     default:
       return outcome || "-";
   }
+}
+
+function isChartQc0603Config(config: SkillRunConfigV2 | null): boolean {
+  return String(config?.skill_code || "").trim() === "chart_qc_0603";
 }
 
 function riskBadgeVariant(
@@ -382,6 +398,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
   const [comorbiditiesText, setComorbiditiesText] = useState("");
   const [manualNotes, setManualNotes] = useState("");
   const [safeMode, setSafeMode] = useState(false);
+  const [rebuildMedicalRecordMap, setRebuildMedicalRecordMap] = useState(false);
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [ruleCollections, setRuleCollections] = useState<RuleCollectionOption[]>([]);
   const [ruleCollectionsLoading, setRuleCollectionsLoading] = useState(false);
@@ -924,6 +941,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
           strict_mode: true,
           evidence_detail_level: "full",
           allow_insufficient_judgement: true,
+          ...(isChartQc0603Config(config) ? { rebuild_medical_record_map: rebuildMedicalRecordMap } : {}),
           inline_input: supportsInlineCaseInput ? normalizedInputs : undefined,
         },
       },
@@ -933,10 +951,12 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
     caseName,
     chiefComplaint,
     comorbiditiesText,
+    config,
     hasExistingCase,
     knownAllergies,
     manualNotes,
     patientIdMasked,
+    rebuildMedicalRecordMap,
     selectedKbCollectionIds,
     selectedKbDocIds,
     selectedCompanionSkillIds,
@@ -1287,6 +1307,8 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
   }
 
   const analysisResult = asRecord(runDetail?.analysis_result);
+  const chartQc0603Result = asRecord(analysisResult.chart_qc_0603_result);
+  const hasChartQc0603Result = Object.keys(chartQc0603Result).length > 0;
   const generalOutput = analysisResult.output;
   const hasGeneralOutput = generalOutput !== undefined && generalOutput !== null
     && (typeof generalOutput !== "string" || generalOutput.trim().length > 0);
@@ -1307,6 +1329,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
   const platformDocumentOutputs = asRecordArray(analysisResult.platform_document_outputs);
   const platformWarnings = caseWarnings.filter((warning) => asRecord(warning).node === "run_reasoning_units");
   const otherCaseWarnings = caseWarnings.filter((warning) => asRecord(warning).node !== "run_reasoning_units");
+  const isChartQc0603 = isChartQc0603Config(config);
   const needsCase = !supportsInlineCaseInput && (
     launchContract.runner_scope === "case" || Boolean(runContract.needs_case)
   );
@@ -1644,6 +1667,25 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                       </AlertDescription>
                     </Alert>
 
+                    {isChartQc0603 ? (
+                      <div className="space-y-3">
+                        <Alert>
+                          <AlertDescription>
+                            如果病例需要 VLM OCR 但当前环境未启用，运行会在解析阶段停止；启用 OCR 后重新运行即可。
+                          </AlertDescription>
+                        </Alert>
+                        <div className="flex items-center justify-between rounded-[12px] border border-border-faint bg-secondary px-4 py-3">
+                          <div className="space-y-1">
+                            <div className="text-sm font-medium">重新生成病历地图</div>
+                            <p className="text-xs leading-5 text-muted-foreground">
+                              关闭时优先复用当前病例已保存的病历地图；打开时会重新切分并覆盖当前地图。
+                            </p>
+                          </div>
+                          <Switch checked={rebuildMedicalRecordMap} onCheckedChange={setRebuildMedicalRecordMap} />
+                        </div>
+                      </div>
+                    ) : null}
+
                     {supportsInlineCaseInput ? (
                       <div className="grid gap-4" data-testid="case-inline-input-fields">
                         {generalFields.map((field) => (
@@ -1968,7 +2010,14 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                   </Alert>
                 ) : null}
 
-                {runDetail?.runner_scope === "case" && (caseOverallSummary || caseFinalOutcome || caseOverallRisk) ? (
+                {hasChartQc0603Result ? (
+                  <div className="space-y-3">
+                    <Label>0603 质控结果</Label>
+                    <ChartQc0603ResultPanel result={chartQc0603Result} compact />
+                  </div>
+                ) : null}
+
+                {runDetail?.runner_scope === "case" && !hasChartQc0603Result && (caseOverallSummary || caseFinalOutcome || caseOverallRisk) ? (
                   <div className="space-y-3">
                     <Label>病例结论总览</Label>
                     <div className="grid gap-4 md:grid-cols-3">

@@ -1003,6 +1003,22 @@ case_document_sections = Table(
     Index("idx_case_doc_sections_source_run", "source_run_id"),
 )
 
+case_medical_record_maps = Table(
+    "case_medical_record_maps",
+    metadata,
+    Column("case_id", String, ForeignKey("review_cases.case_id"), primary_key=True),
+    Column("status", String, nullable=False, server_default="building"),
+    Column("map_json", Text, nullable=False, server_default="{}"),
+    Column("warnings_json", Text),
+    Column("source_run_id", String, ForeignKey("review_runs.run_id")),
+    Column("error_text", Text),
+    Column("updated_by_user_id", String),
+    Column("created_at", String, nullable=False),
+    Column("updated_at", String, nullable=False),
+    Index("idx_case_medical_record_maps_status", "status"),
+    Index("idx_case_medical_record_maps_source_run", "source_run_id"),
+)
+
 rule_collections = Table(
     "rule_collections",
     metadata,
@@ -3057,6 +3073,22 @@ def init_pg_tables() -> None:
            ON case_document_sections (section_status)""",
         """CREATE INDEX IF NOT EXISTS idx_case_doc_sections_source_run
            ON case_document_sections (source_run_id)""",
+        # Chart-QC 0603: one current medical-record map per case.
+        """CREATE TABLE IF NOT EXISTS case_medical_record_maps (
+           case_id VARCHAR PRIMARY KEY REFERENCES review_cases(case_id),
+           status VARCHAR NOT NULL DEFAULT 'building',
+           map_json TEXT NOT NULL DEFAULT '{}',
+           warnings_json TEXT,
+           source_run_id VARCHAR REFERENCES review_runs(run_id),
+           error_text TEXT,
+           updated_by_user_id VARCHAR,
+           created_at VARCHAR NOT NULL,
+           updated_at VARCHAR NOT NULL
+        )""",
+        """CREATE INDEX IF NOT EXISTS idx_case_medical_record_maps_status
+           ON case_medical_record_maps (status)""",
+        """CREATE INDEX IF NOT EXISTS idx_case_medical_record_maps_source_run
+           ON case_medical_record_maps (source_run_id)""",
         """CREATE INDEX IF NOT EXISTS idx_case_structured_facts_source_run
            ON case_structured_facts (source_run_id)""",
         # Migrate existing single-key case_document_sections to composite key

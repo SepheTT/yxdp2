@@ -49,6 +49,7 @@ class SkillRunDetailResponse(BaseModel):
     run_id: str
     runner_scope: Literal["case", "general"]
     status: str
+    final_outcome: Optional[str] = None
     primary_skill_id: Optional[str] = None
     skill_scope: Optional[Literal["case", "general"]] = None
     capability_type: Optional[str] = None

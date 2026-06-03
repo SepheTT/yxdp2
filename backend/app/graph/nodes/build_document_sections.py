@@ -23,6 +23,7 @@ from app.services.document_section_service import (
     get_cached_document_sections,
     persist_document_sections_cache,
 )
+from app.services.chart_qc_0603_medical_record_map_service import CHART_QC_0603_CONTRACT_ID
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +76,11 @@ def build_document_sections(state: GraphState, conn: Any) -> GraphState:
         facts_contract = authoring.get("facts_contract")
         if not section_schema:
             continue
+        facts_contract_id = str((facts_contract or {}).get("contract_id") or "").strip()
+        force_rebuild = (
+            facts_contract_id == CHART_QC_0603_CONTRACT_ID
+            and bool((state.get("runtime_options") or {}).get("rebuild_medical_record_map"))
+        )
 
         # Already built (e.g. by a prior node or retry)
         if review_type in document_sections_bundle:
@@ -83,7 +89,7 @@ def build_document_sections(state: GraphState, conn: Any) -> GraphState:
         schema_hash = compute_section_schema_hash(section_schema, facts_contract)
 
         # 1. Try cache
-        if case_id:
+        if case_id and not force_rebuild:
             try:
                 cached = get_cached_document_sections(
                     conn,

@@ -1,0 +1,8 @@
+{
+  "blocking": [],
+  "schema_version": "package-dependency-report/v1",
+  "status": "ready",
+  "warnings": [
+    "0603 第一版不导出、不走外部 facade；质控结果请在运行详情查看。"
+  ]
+}

@@ -1,0 +1,244 @@
+from __future__ import annotations
+
+import json
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+
+class ChartQc0603PackageTests(unittest.TestCase):
+    def test_generated_package_uses_check_rule_contract(self) -> None:
+        root = Path(__file__).resolve().parents[3] / "backend/app/chart_platform/method_packages/chart_qc_0603_v1"
+        rules = json.loads((root / "source/rules_0603.json").read_text(encoding="utf-8"))["rules"]
+        self.assertEqual(len(rules), 68)
+        self.assertEqual(sum(1 for rule in rules if rule.get("default_pass")), 26)
+        self.assertEqual(sum(1 for rule in rules if str(rule.get("check_rule") or "").strip()), 42)
+        rule_111 = next(rule for rule in rules if rule["rule_code"] == "1.1.1")
+        self.assertIn("入院记录包括", rule_111["rule_name"])
+        self.assertNotEqual(rule_111["rule_name"], rule_111["rule_title"])
+        rule_161 = next(rule for rule in rules if rule["rule_code"] == "1.6.1")
+        self.assertTrue(rule_161["default_pass"])
+        self.assertEqual(rule_161["rule_name"], "默认符合（检查规则为空，未实际核查）")
+        facts_contract = json.loads((root / "source/facts_contract.json").read_text(encoding="utf-8"))
+        self.assertEqual(facts_contract["contract_id"], "chart_qc_0603_v1")
+
+    def test_package_does_not_declare_legacy_v2_pipeline_or_reference_kb(self) -> None:
+        root = Path(__file__).resolve().parents[3] / "backend/app/chart_platform/method_packages/chart_qc_0603_v1"
+        config = json.loads((root / "source/skill_config.json").read_text(encoding="utf-8"))
+        self.assertNotIn("pipeline", config)
+        self.assertNotIn("pipeline_plan", config)
+        self.assertNotIn("pipeline_plan_status", config)
+        self.assertNotIn("required_assets", config)
+        self.assertEqual(config.get("evidence_policy"), {"priority": ["case_chunk"]})
+
+        from app.skills_runtime.dispatch import should_use_v2_runner
+
+        decision = should_use_v2_runner(
+            skill_id="skill-0603",
+            capability_type="chart_qc",
+            skill_version={"skill_config_json": json.dumps(config)},
+            settings=SimpleNamespace(
+                v2_runner_enabled=True,
+                v2_runner_skill_allowlist=("skill-0603",),
+                v2_runner_capability_allowlist=("chart_qc",),
+            ),
+        )
+        self.assertFalse(decision.use_v2)
+        self.assertEqual(decision.reason, "no_pipeline_plan")
+
+
+class ChartQc0603MapTests(unittest.TestCase):
+    def _schema(self) -> dict:
+        return {
+            "sections": [
+                {"section_type": "病案首页", "is_required": True, "semantic_roles": ["cover_sheet"], "keywords": ["病案首页"]},
+                {"section_type": "入院记录", "is_required": True, "semantic_roles": ["admission_record"], "keywords": ["入院记录"]},
+                {"section_type": "出院记录", "is_required": True, "semantic_roles": ["discharge_summary"], "keywords": ["出院记录"]},
+            ]
+        }
+
+    def test_core_document_absent_requires_clean_map(self) -> None:
+        from app.services.chart_qc_0603_medical_record_map_service import build_medical_record_map_from_sections
+
+        medical_map, warnings = build_medical_record_map_from_sections(
+            case_id="case-1",
+            case_version=1,
+            run_id="run-1",
+            section_schema_hash="schema",
+            section_schema=self._schema(),
+            document_sections={
+                "scan_summary": {"total_chars": 100, "total_pages": 2, "sections_found": 2},
+                "section_files": [
+                    {"index": 0, "section_type": "病案首页", "pages": [1], "text": "住院病案首页 入院时间 2024-01-01", "char_count": 30},
+                    {"index": 1, "section_type": "入院记录", "pages": [2], "text": "入院记录 主诉 现病史", "char_count": 20},
+                ],
+            },
+            source="test",
+        )
+        self.assertEqual(warnings, [])
+        inventory = {item["label"]: item for item in medical_map["document_inventory"]}
+        self.assertEqual(inventory["出院记录"]["status"], "absent")
+        self.assertEqual(inventory["出院记录"]["confidence_level"], "high")
+
+    def test_suspicious_anchor_downgrades_absent_to_uncertain(self) -> None:
+        from app.services.chart_qc_0603_medical_record_map_service import build_medical_record_map_from_sections
+
+        medical_map, _warnings = build_medical_record_map_from_sections(
+            case_id="case-1",
+            case_version=1,
+            run_id="run-1",
+            section_schema_hash="schema",
+            section_schema=self._schema(),
+            document_sections={
+                "scan_summary": {"total_chars": 100, "total_pages": 2, "sections_found": 2},
+                "section_files": [
+                    {"index": 0, "section_type": "病案首页", "pages": [1], "text": "住院病案首页", "char_count": 10},
+                    {"index": 1, "section_type": "入院记录", "pages": [2], "text": "入院记录 出院诊断 出院医嘱", "char_count": 30},
+                ],
+            },
+            source="test",
+        )
+        inventory = {item["label"]: item for item in medical_map["document_inventory"]}
+        self.assertEqual(inventory["出院记录"]["status"], "uncertain")
+
+    def test_cover_sheet_field_anchor_downgrades_absent_to_uncertain(self) -> None:
+        from app.services.chart_qc_0603_medical_record_map_service import build_medical_record_map_from_sections
+
+        medical_map, _warnings = build_medical_record_map_from_sections(
+            case_id="case-1",
+            case_version=1,
+            run_id="run-1",
+            section_schema_hash="schema",
+            section_schema=self._schema(),
+            document_sections={
+                "scan_summary": {"total_chars": 100, "total_pages": 2, "sections_found": 2},
+                "section_files": [
+                    {"index": 0, "section_type": "入院记录", "pages": [1], "text": "住院号 123 入院时间 2024-01-01 出院诊断 肺炎", "char_count": 40},
+                    {"index": 1, "section_type": "出院记录", "pages": [2], "text": "出院记录 出院诊断 出院医嘱", "char_count": 30},
+                ],
+            },
+            source="test",
+        )
+        inventory = {item["label"]: item for item in medical_map["document_inventory"]}
+        self.assertEqual(inventory["病案首页"]["status"], "uncertain")
+
+
+class ChartQc0603RunnerTests(unittest.TestCase):
+    def test_structured_output_coerces_loose_problem_items(self) -> None:
+        from app.llm.structured_output import ChartQc0603ReviewResult
+
+        parsed = ChartQc0603ReviewResult.model_validate(
+            {
+                "results": {
+                    "1.1.1": {
+                        "status": "issue",
+                        "summary": "缺少既往史",
+                        "problem_items": ["既往史"],
+                        "evidence_refs": ["未见既往史"],
+                    }
+                }
+            }
+        ).model_dump()
+
+        self.assertEqual(parsed["results"][0]["code"], "1.1.1")
+        self.assertEqual(parsed["results"][0]["problem_items"][0]["label"], "既往史")
+        self.assertEqual(parsed["results"][0]["evidence_refs"][0]["quote"], "未见既往史")
+
+    def test_review_runtime_options_preserve_rebuild_flag(self) -> None:
+        from app.schemas.reviews import RuntimeOptions
+
+        options = RuntimeOptions(rebuild_medical_record_map=True)
+        self.assertTrue(options.model_dump()["rebuild_medical_record_map"])
+
+    def test_document_context_uses_relevant_full_section_text(self) -> None:
+        from app.graph.nodes.chart_qc_0603 import _document_context
+
+        docs = _document_context(
+            {
+                "documents": [
+                    {"doc_id": "doc_in", "display_name": "入院记录", "section_type": "入院记录", "text_preview": "短预览"},
+                    {"doc_id": "doc_out", "display_name": "出院记录", "section_type": "出院记录", "text_preview": "出院短预览"},
+                ]
+            },
+            doc_text={"doc_in": "入院记录 完整既往史 个人史 家族史 体格检查", "doc_out": "出院记录 出院医嘱"},
+            rules=[{"rule_code": "1.1.1", "rule_group_name": "入院", "check_rule": "入院记录包括既往史和体格检查"}],
+        )
+
+        self.assertEqual([doc["doc_id"] for doc in docs], ["doc_in"])
+        self.assertIn("完整既往史", docs[0]["text_preview"])
+        self.assertNotIn("短预览", docs[0]["text_preview"])
+
+    def test_issue_without_landed_evidence_becomes_review_needed(self) -> None:
+        from app.graph.nodes.chart_qc_0603 import _normalize_llm_result
+
+        result = _normalize_llm_result(
+            {
+                "code": "1.1.1",
+                "status": "issue",
+                "summary": "缺少既往史",
+                "problem_items": [{"label": "既往史", "evidence_refs": []}],
+                "evidence_refs": [],
+            },
+            rule_by_code={"1.1.1": {"rule_title": "入院记录完整", "check_rule": "入院记录包括既往史"}},
+            medical_record_map={"document_inventory": [], "documents": []},
+            doc_text={},
+        )
+        self.assertEqual(result["status"], "review_needed")
+        self.assertEqual(result["problem_items"], [])
+
+    def test_problem_items_keep_only_validated_evidence(self) -> None:
+        from app.graph.nodes.chart_qc_0603 import _normalize_llm_result
+
+        result = _normalize_llm_result(
+            {
+                "code": "1.1.1",
+                "status": "issue",
+                "summary": "缺少既往史并疑似缺少家族史",
+                "problem_items": [
+                    {"label": "既往史", "evidence_refs": [{"source_kind": "document_quote", "doc_id": "doc_0001", "quote": "未见既往史"}]},
+                    {"label": "家族史", "evidence_refs": [{"source_kind": "document_quote", "doc_id": "doc_0001", "quote": "不存在的引文"}]},
+                ],
+                "evidence_refs": [],
+            },
+            rule_by_code={"1.1.1": {"rule_title": "入院记录完整", "check_rule": "入院记录包括既往史"}},
+            medical_record_map={"document_inventory": [], "documents": [{"doc_id": "doc_0001"}]},
+            doc_text={"doc_0001": "入院记录：未见既往史。"},
+        )
+        self.assertEqual(result["status"], "issue")
+        self.assertEqual([item["label"] for item in result["problem_items"]], ["既往史"])
+        self.assertEqual(len(result["evidence_refs"]), 1)
+
+
+class ChartQc0603FinalizeTests(unittest.TestCase):
+    def test_finalize_persists_0603_payload_and_schema(self) -> None:
+        from app.graph.nodes.finalize_run import finalize_run
+
+        calls = []
+
+        def _record_execute(_conn, _sql, params=()):
+            calls.append(params)
+
+        state = {
+            "run_id": "run-1",
+            "case_id": "case-1",
+            "case_version": 1,
+            "flags": {},
+            "errors": [],
+            "warnings": [],
+            "report": {"final_outcome": "review_needed", "overall_summary": "0603 done"},
+            "result_schema_version": "chart_qc_0603_v1",
+            "chart_qc_0603_result": {"schema_version": "chart_qc_0603_v1", "counts": {"review_needed": 1}},
+        }
+        with patch("app.graph.nodes.finalize_run.execute", side_effect=_record_execute):
+            finalize_run(state, object(), datetime.now(timezone.utc))
+        self.assertTrue(calls)
+        params = calls[-1]
+        self.assertEqual(params[6], "chart_qc_0603_v1")
+        payload = json.loads(params[7])
+        self.assertIn("chart_qc_0603_result", payload)
+
+
+if __name__ == "__main__":
+    unittest.main()
