@@ -143,7 +143,11 @@ def _group_rules(rules: list[dict[str, Any]]) -> list[tuple[str, str, list[dict[
 
 
 def _section_schema() -> dict[str, Any]:
-    schema = _load_base_json("source/section_schema.json")
+    source_schema_path = PACKAGE_ROOT / "source" / "section_schema.json"
+    if source_schema_path.exists():
+        schema = json.loads(source_schema_path.read_text(encoding="utf-8"))
+    else:
+        schema = _load_base_json("source/section_schema.json")
     schema["schema_id"] = SECTION_SCHEMA_ID
     schema["schema_name"] = "病历质控0603住院病历文书切分方案 V1"
     schema["description"] = "0603 使用独立 schema_id 形成独立 section cache；规则判断不复用 0519 reasoning 后段。"

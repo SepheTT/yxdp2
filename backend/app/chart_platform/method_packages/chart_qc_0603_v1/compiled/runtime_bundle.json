@@ -4663,7 +4663,7 @@
       "check_rule_rows": 42,
       "default_pass_rows": 26,
       "effective_rule_rows": 68,
-      "generated_at": "2026-06-03T09:54:00.547630+00:00",
+      "generated_at": "2026-06-03T16:36:03.628366+00:00",
       "kind": "xlsx",
       "sheet": "STD_EVALUATION_STANDARD-标准评价子表字",
       "workbook": "重点病案质量评价系统-质控规则表(1).xlsx"
@@ -4683,6 +4683,7 @@
       "手术物品清点记录": "shoushuqingdian",
       "手术记录": "shoushujilu",
       "抢救记录": "qiangjiujilu",
+      "授权委托书": "shouquanweituoshu",
       "日常病程记录": "richangbingcheng",
       "有创诊疗操作记录": "youchuangcaozuo",
       "术前讨论及小结记录": "shuqiantao_lun",
@@ -4700,6 +4701,37 @@
       "麻醉术前访视记录": "mazuiqianfangshi",
       "麻醉术后访视记录": "mazuihoufangshi",
       "麻醉记录": "mazuijilu"
+    },
+    "boundary_strategy": {
+      "enabled": true,
+      "head_region_chars": 700,
+      "mode": "title_form_v1",
+      "title_form_guard_section_types": [
+        "病案首页",
+        "入院记录",
+        "首次病程记录",
+        "术后首次病程记录",
+        "上级医师查房记录",
+        "疑难病例讨论记录",
+        "会诊记录",
+        "抢救记录",
+        "术前讨论及小结记录",
+        "麻醉术前访视记录",
+        "麻醉记录",
+        "麻醉术后访视记录",
+        "手术安全核查表",
+        "手术物品清点记录",
+        "手术记录",
+        "死亡病例讨论记录",
+        "死亡记录",
+        "出院记录",
+        "知情同意书",
+        "授权委托书",
+        "病重（病危）患者护理记录",
+        "输血护理记录",
+        "交接班/转科/阶段小结",
+        "日常病程记录"
+      ]
     },
     "dedupe_window_chars": 50,
     "description": "0603 使用独立 schema_id 形成独立 section cache；规则判断不复用 0519 reasoning 后段。",
@@ -4980,6 +5012,20 @@
         ]
       },
       {
+        "checklist_category": "授权委托书",
+        "is_multi_instance": true,
+        "is_required": false,
+        "keywords": [
+          "授权委托书",
+          "患者授权委托书",
+          "法定监护人授权委托书"
+        ],
+        "section_type": "授权委托书",
+        "semantic_roles": [
+          "authorization_form"
+        ]
+      },
+      {
         "checklist_category": "体温单",
         "is_multi_instance": true,
         "is_required": false,
@@ -5122,7 +5168,7 @@
         ]
       }
     ],
-    "short_section_merge_threshold_chars": 200
+    "short_section_merge_threshold_chars": 0
   },
   "skill_config": {
     "clinical_domains": [

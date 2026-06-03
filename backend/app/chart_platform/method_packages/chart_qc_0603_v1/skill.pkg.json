@@ -7,7 +7,7 @@
   },
   "export_kind": "portable_method_package",
   "export_mode": "portable",
-  "exported_at": "2026-06-03T09:54:00Z",
+  "exported_at": "2026-06-03T16:36:03Z",
   "files": [
     {
       "path": "SKILL.md",
@@ -15,7 +15,7 @@
     },
     {
       "path": "compiled/authoring_bundle.json",
-      "sha256": "sha256:e5ec93b20b259dba6d0c8c3825aee868c38815b665fde11e4ee89bc476f9d572"
+      "sha256": "sha256:dc8edd1fcf652764de58c70ee6f38ec675a127df5ddfdbdfba4ec8e706c39bf8"
     },
     {
       "path": "compiled/compiled_dsl.json",
@@ -27,7 +27,7 @@
     },
     {
       "path": "compiled/runtime_bundle.json",
-      "sha256": "sha256:b7420a0eaebcb12927401d7323df893a6b73bbd84db29f21807176d9a2b2f2cd"
+      "sha256": "sha256:00934447b4d0eea2c397a9328ea1ef2b6ad427f64c5d5a9caacc07fd7fdbd46f"
     },
     {
       "path": "dependencies/capabilities.json",
@@ -95,11 +95,11 @@
     },
     {
       "path": "source/rules_0603.json",
-      "sha256": "sha256:b4949bbc93e9bae33a21dc0c0228928687960eec09a517317b04591cdca5af64"
+      "sha256": "sha256:758de5621ebce6700b860a795eca2a3db6e584926aa3aea605012a956638d1b5"
     },
     {
       "path": "source/section_schema.json",
-      "sha256": "sha256:1018696a1a96ca3361cca43e8312b12fd8c22186681037d0c98a25d4d7f7bb52"
+      "sha256": "sha256:64952bdb6f73d5d095a638d685463b401663d36072df64ab79d3fff84d58a912"
     },
     {
       "path": "source/skill_config.json",
@@ -115,7 +115,7 @@
     "runtime_adapter": "clinical_case"
   },
   "pack_format": "clinical_method_bundle",
-  "package_hash": "sha256:b1243430226d13a378e51bda39278b6c1615602a56163dce7450fb287a9a5760",
+  "package_hash": "sha256:a0eba48da42510afcfcd686a6eed110e489f33c556323df20d4a8f01c9673866",
   "schema_version": "portable-skill-package/v2",
   "source_environment": {
     "app": "yxdp2",
@@ -135,7 +135,7 @@
   },
   "source_version": {
     "is_published": false,
-    "method_compile_hash": "sha256:499516376eb75a7513c934c1b05e45bc2e3ef9b9ea70b69ad639835fb4d06f91",
+    "method_compile_hash": "sha256:20eed919cd95d276c8fa28668389407617190aa20489a8e19904ae007c23451b",
     "method_version": "chart-qc-0603-llm-first/v1.0.0",
     "skill_version_id": "canonical-chart-qc-0603-package-v1",
     "source_version_label": "重点病案质量评价系统-质控规则表-0603",

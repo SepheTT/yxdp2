@@ -13,6 +13,7 @@ from app.services.document_section_service import (  # noqa: E402
     build_section_batches,
     compose_paged_text,
     load_section_preset,
+    normalize_section_schema,
     scan_all_section_titles,
     scan_document_sections,
     split_document_sections,
@@ -141,6 +142,89 @@ def _split_fixture_pages(text: str) -> list[dict[str, Any]]:
     return pages
 
 
+def _title_form_0603_test_schema() -> dict[str, Any]:
+    return normalize_section_schema(
+        {
+            "schema_id": "chart_qc_0603_inpatient_cn_v1",
+            "schema_name": "0603 title form test schema",
+            "dedupe_window_chars": 50,
+            "short_section_merge_threshold_chars": 0,
+            "boundary_strategy": {
+                "enabled": True,
+                "mode": "title_form_v1",
+                "head_region_chars": 700,
+                "title_form_guard_section_types": [
+                    "病案首页",
+                    "入院记录",
+                    "首次病程记录",
+                    "日常病程记录",
+                    "出院记录",
+                    "授权委托书",
+                    "知情同意书",
+                ],
+            },
+            "sections": [
+                {
+                    "section_type": "病案首页",
+                    "checklist_category": "病案首页",
+                    "semantic_roles": ["cover_sheet"],
+                    "keywords": ["病案首页", "住院病案首页"],
+                    "is_required": True,
+                    "is_multi_instance": False,
+                },
+                {
+                    "section_type": "入院记录",
+                    "checklist_category": "入院记录",
+                    "semantic_roles": ["admission_record"],
+                    "keywords": ["入院记录"],
+                    "is_required": True,
+                    "is_multi_instance": False,
+                },
+                {
+                    "section_type": "首次病程记录",
+                    "checklist_category": "首次病程记录",
+                    "semantic_roles": ["initial_progress_note"],
+                    "keywords": ["首次病程记录", "首次病程"],
+                    "is_required": True,
+                    "is_multi_instance": False,
+                },
+                {
+                    "section_type": "日常病程记录",
+                    "checklist_category": "日常病程记录",
+                    "semantic_roles": ["daily_progress_note"],
+                    "keywords": ["日常病程记录", "病程记录"],
+                    "is_required": True,
+                    "is_multi_instance": True,
+                },
+                {
+                    "section_type": "出院记录",
+                    "checklist_category": "出院记录",
+                    "semantic_roles": ["discharge_summary"],
+                    "keywords": ["出院记录"],
+                    "is_required": True,
+                    "is_multi_instance": False,
+                },
+                {
+                    "section_type": "授权委托书",
+                    "checklist_category": "授权委托书",
+                    "semantic_roles": ["authorization_form"],
+                    "keywords": ["授权委托书"],
+                    "is_required": False,
+                    "is_multi_instance": True,
+                },
+                {
+                    "section_type": "知情同意书",
+                    "checklist_category": "知情同意书",
+                    "semantic_roles": ["consent_form"],
+                    "keywords": ["知情同意书"],
+                    "is_required": False,
+                    "is_multi_instance": True,
+                },
+            ],
+        }
+    )
+
+
 class DocumentSectionServiceTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -258,6 +342,75 @@ class DocumentSectionServiceTests(unittest.TestCase):
             ],
         )
         self.assertEqual(via_pages["total_pages"], direct["total_pages"])
+
+    def test_0603_title_form_blocks_admission_body_mention_and_keeps_multiline_title_start(self) -> None:
+        schema = _title_form_0603_test_schema()
+        text = (
+            "<<<PAGE 1>>>\n"
+            "山东省住院病案首页\n"
+            "出院医嘱：注意休息与饮食，注意预防感冒，不适随诊。\n"
+            "<<<PAGE 2>>>\n"
+            "现病史：第1次入院记录患者因发热入院，既往诊疗记录详见病案。\n"
+            "<div align=\"center\">\n"
+            "# 第6次\n"
+            "入院记录\n"
+            "</div>\n"
+            "主诉：咳嗽、发热3天。\n"
+        )
+
+        result = scan_document_sections(parsed_text=text, section_schema=schema)
+
+        self.assertEqual(
+            [section["section_type"] for section in result["sections"]],
+            ["病案首页", "入院记录"],
+        )
+        admission = result["sections"][1]
+        self.assertTrue(admission["text"].startswith("<div align=\"center\">\n# 第6次\n入院记录"))
+        self.assertIn("现病史：第1次入院记录", result["sections"][0]["text"])
+        self.assertIn("主诉：咳嗽", admission["text"])
+
+    def test_0603_head_region_reclassifies_generic_progress_to_initial_progress(self) -> None:
+        schema = _title_form_0603_test_schema()
+        text = (
+            "<<<PAGE 1>>>\n"
+            "病程记录\n"
+            "# 首次病程记录\n"
+            "病例特点：患者入院后完善相关检查。\n"
+            "鉴别诊断：病理诊断明确，无需鉴别。\n"
+            "<<<PAGE 2>>>\n"
+            "日常病程记录\n"
+            "患者一般情况可，继续观察。\n"
+        )
+
+        result = scan_document_sections(parsed_text=text, section_schema=schema)
+
+        self.assertEqual(
+            [section["section_type"] for section in result["sections"]],
+            ["首次病程记录", "日常病程记录"],
+        )
+        self.assertIn("鉴别诊断", result["sections"][0]["text"])
+
+    def test_0603_authorization_form_is_independent_section(self) -> None:
+        schema = _title_form_0603_test_schema()
+        text = (
+            "<<<PAGE 1>>>\n"
+            "会诊记录\n"
+            "请肿瘤科会诊协助诊疗。\n"
+            "<<<PAGE 2>>>\n"
+            "# 授权委托书\n"
+            "委托人授权家属代为签署相关知情同意书。\n"
+            "<<<PAGE 3>>>\n"
+            "# 知情同意书\n"
+            "患者家属已阅读并签署。\n"
+        )
+
+        result = scan_document_sections(parsed_text=text, section_schema=schema)
+
+        self.assertEqual(
+            [section["section_type"] for section in result["sections"]],
+            ["授权委托书", "知情同意书"],
+        )
+        self.assertIn("委托人授权", result["sections"][0]["text"])
 
     def test_generic_progress_page_header_does_not_split_attending_round_continuation(self) -> None:
         schema = load_section_preset("shandong_inpatient_cn_v1")

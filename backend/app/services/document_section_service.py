@@ -29,6 +29,27 @@ _CONTINUABLE_PROGRESS_ROLES = frozenset(
 )
 _TITLE_LINE_PUNCTUATION_RE = re.compile(r"[。；;，,、]")
 _TITLE_LINE_EDGE_RE = re.compile(r"^[#＃\s:：\-—–·•]+|[\s:：\-—–·•]+$")
+_TITLE_BLOCK_PREFIX_RE = re.compile(r"^(?:[#＃]\s*)?第\s*[一二三四五六七八九十百千万\d]+\s*次$")
+_HTML_TAG_RE = re.compile(r"<[^>]+>")
+_TITLE_FORM_PREFIX_EDGE_RE = re.compile(r"^[#＃\s:：\-—–·•]+|[\s:：\-—–·•]+$")
+_TITLE_FORM_SENTENCE_PREFIX_RE = re.compile(
+    r"(?:"
+    r"主诉|现病史|既往史|个人史|家族史|体格检查|辅助检查|专科检查|初步诊断|入院诊断"
+    r"|出院诊断|出院医嘱|诊疗计划|鉴别诊断|诊断依据|病情摘要|治疗经过"
+    r"|患者|家属|本人|外院|曾|于|提示|详见|参见|见|上述|本次|上次|记录中"
+    r")"
+)
+_TITLE_FORM_SPECIFICITY_KEYWORDS = (
+    "首次",
+    "术后首次",
+    "副主任",
+    "主任",
+    "主治",
+    "上级",
+    "死亡病例讨论",
+    "授权委托书",
+    "知情同意书",
+)
 _PROGRESS_RECORD_START_RE = re.compile(
     r"^(?:"
     r"\d{4}[-年/.]\d{1,2}[-月/.]\d{1,2}"
@@ -105,14 +126,40 @@ def normalize_section_schema(raw_schema: Any) -> dict[str, Any]:
     if not isinstance(batch_category_keys, dict):
         batch_category_keys = {}
 
-    return {
+    boundary_strategy = raw_schema.get("boundary_strategy")
+    normalized_boundary_strategy: dict[str, Any] = {}
+    if isinstance(boundary_strategy, dict):
+        for key, value in boundary_strategy.items():
+            normalized_key = str(key or "").strip()
+            if not normalized_key:
+                continue
+            if isinstance(value, (str, int, float, bool)) or value is None:
+                normalized_boundary_strategy[normalized_key] = value
+            elif isinstance(value, list):
+                normalized_boundary_strategy[normalized_key] = [
+                    str(item).strip()
+                    for item in value
+                    if str(item or "").strip()
+                ]
+            elif isinstance(value, dict):
+                normalized_boundary_strategy[normalized_key] = {
+                    str(child_key).strip(): child_value
+                    for child_key, child_value in value.items()
+                    if str(child_key or "").strip()
+                    and isinstance(child_value, (str, int, float, bool, type(None)))
+                }
+
+    short_threshold_raw = raw_schema.get("short_section_merge_threshold_chars")
+    if short_threshold_raw is None or str(short_threshold_raw).strip() == "":
+        short_threshold = 200
+    else:
+        short_threshold = int(short_threshold_raw)
+
+    normalized = {
         "schema_id": str(raw_schema.get("schema_id") or "").strip() or "custom_section_schema",
         "schema_name": str(raw_schema.get("schema_name") or "").strip() or "Custom Section Schema",
         "dedupe_window_chars": max(1, int(raw_schema.get("dedupe_window_chars") or 50)),
-        "short_section_merge_threshold_chars": max(
-            0,
-            int(raw_schema.get("short_section_merge_threshold_chars") or 200),
-        ),
+        "short_section_merge_threshold_chars": max(0, short_threshold),
         "max_sections_per_batch": max(1, int(raw_schema.get("max_sections_per_batch") or 3)),
         "batch_category_keys": {
             str(key).strip(): str(value).strip()
@@ -121,6 +168,9 @@ def normalize_section_schema(raw_schema: Any) -> dict[str, Any]:
         },
         "sections": sections,
     }
+    if normalized_boundary_strategy:
+        normalized["boundary_strategy"] = normalized_boundary_strategy
+    return normalized
 
 
 def resolve_section_schema(
@@ -191,41 +241,269 @@ def strip_page_markers(text: str) -> str:
     return _PAGE_MARKER.sub("", text)
 
 
+def _boundary_strategy(section_schema: dict[str, Any] | None) -> dict[str, Any]:
+    if not isinstance(section_schema, dict):
+        return {}
+    strategy = section_schema.get("boundary_strategy")
+    return strategy if isinstance(strategy, dict) else {}
+
+
+def _title_form_strategy_enabled(strategy: dict[str, Any] | None) -> bool:
+    if not isinstance(strategy, dict):
+        return False
+    if strategy.get("enabled") is False:
+        return False
+    return str(strategy.get("mode") or "").strip() == "title_form_v1"
+
+
+def _title_form_applies_to_section(section_def: dict[str, Any], strategy: dict[str, Any]) -> bool:
+    configured_types = {
+        str(item or "").strip()
+        for item in (strategy.get("title_form_guard_section_types") or [])
+        if str(item or "").strip()
+    }
+    if not configured_types:
+        return True
+    return str(section_def.get("section_type") or "").strip() in configured_types
+
+
+def _strip_title_form_edges(value: str) -> str:
+    text = _HTML_TAG_RE.sub("", str(value or ""))
+    text = _TITLE_FORM_PREFIX_EDGE_RE.sub("", text.strip())
+    text = re.sub(r"\s+", "", text)
+    text = re.sub(r"^第[一二三四五六七八九十百千万\d]+次", "", text)
+    return text
+
+
+def _title_form_allows_nonempty_prefix(section_type: str, prefix_compact: str) -> bool:
+    if not prefix_compact:
+        return True
+    if section_type == "病案首页":
+        normalized = prefix_compact.removesuffix("住院")
+        return bool(
+            re.fullmatch(r"[\u4e00-\u9fff]{1,14}(?:省|市|县|区|医院|人民医院)?", normalized)
+        )
+    return False
+
+
+def _previous_nonempty_lines(
+    text: str,
+    *,
+    line_start: int,
+    max_lines: int = 3,
+) -> list[tuple[int, int, str]]:
+    result: list[tuple[int, int, str]] = []
+    cursor = max(0, line_start - 1)
+    while cursor >= 0 and len(result) < max_lines:
+        prev_end = cursor + 1
+        prev_start = text.rfind("\n", 0, cursor) + 1
+        raw_line = text[prev_start:prev_end].rstrip("\n")
+        cursor = prev_start - 2
+        if not raw_line.strip() or _PAGE_MARKER.match(raw_line.strip()):
+            continue
+        result.append((prev_start, prev_end, raw_line))
+    return result
+
+
+def _title_block_start(text: str, *, line_start: int) -> int:
+    block_start = line_start
+    for prev_start, _prev_end, raw_line in _previous_nonempty_lines(text, line_start=line_start):
+        compact = _compact_title_line(_HTML_TAG_RE.sub("", raw_line).replace("#", ""))
+        raw_compact = _compact_title_line(raw_line)
+        if not compact and "<" in raw_line and ">" in raw_line:
+            block_start = prev_start
+            continue
+        if _TITLE_BLOCK_PREFIX_RE.match(compact) or raw_compact in {"<divalign=\"center\">", "<divalign=center>"}:
+            block_start = prev_start
+            continue
+        break
+    return block_start
+
+
+def _classify_title_form_match(
+    text: str,
+    *,
+    match_start: int,
+    match_end: int,
+    matched_text: str,
+    section_type: str = "",
+) -> dict[str, Any]:
+    line_start, line_end = _line_bounds_at(text, match_start)
+    line = text[line_start:line_end]
+    prefix = line[: max(0, match_start - line_start)]
+    prefix_compact = _strip_title_form_edges(prefix)
+    marker_prefix = prefix.strip()
+
+    # The critical distinction is prefix content, not whether the line is short:
+    # true headings often carry timestamps or patient metadata after the title.
+    if prefix_compact:
+        if _title_form_allows_nonempty_prefix(section_type, prefix_compact):
+            boundary_start = _title_block_start(text, line_start=line_start)
+            return {
+                "is_title": True,
+                "strength": "strong",
+                "strength_score": 3,
+                "boundary_start": boundary_start,
+                "title_line_start": line_start,
+                "title_line_end": line_end,
+                "reason": "heading_allowed_prefix",
+            }
+        if _TITLE_LINE_PUNCTUATION_RE.search(prefix) or _TITLE_FORM_SENTENCE_PREFIX_RE.search(prefix_compact):
+            return {
+                "is_title": False,
+                "strength": "mention",
+                "strength_score": 0,
+                "boundary_start": match_start,
+                "title_line_start": line_start,
+                "title_line_end": line_end,
+                "reason": "keyword_has_sentence_prefix",
+            }
+        return {
+            "is_title": False,
+            "strength": "mention",
+            "strength_score": 0,
+            "boundary_start": match_start,
+            "title_line_start": line_start,
+            "title_line_end": line_end,
+            "reason": "keyword_has_non_heading_prefix",
+        }
+
+    boundary_start = _title_block_start(text, line_start=line_start)
+    compact_line = _compact_title_line(_HTML_TAG_RE.sub("", line).replace("#", ""))
+    compact_keyword = _compact_title_line(matched_text)
+    has_marker = bool(marker_prefix.startswith(("#", "＃"))) or boundary_start != line_start
+    strength = "strong" if has_marker or compact_line.startswith(compact_keyword) else "medium"
+    return {
+        "is_title": True,
+        "strength": strength,
+        "strength_score": 3 if strength == "strong" else 2,
+        "boundary_start": boundary_start,
+        "title_line_start": line_start,
+        "title_line_end": line_end,
+        "reason": "heading_prefix_clear",
+    }
+
+
+def _title_specificity_score(title: dict[str, Any]) -> int:
+    keyword = str(title.get("matched_text") or title.get("matched_keyword") or "")
+    compact_keyword = _compact_title_line(keyword)
+    score = len(compact_keyword)
+    if any(token in compact_keyword for token in _TITLE_FORM_SPECIFICITY_KEYWORDS):
+        score += 20
+    return score
+
+
+def _body_between_title_form_matches(text: str, previous: dict[str, Any], current: dict[str, Any]) -> bool:
+    prev_end = int(previous.get("title_line_end") or previous.get("char_pos") or 0)
+    current_start = int(current.get("char_pos") or 0)
+    if current_start <= prev_end:
+        return False
+    between = strip_page_markers(text[prev_end:current_start])
+    between = _HTML_TAG_RE.sub("", between)
+    between = re.sub(r"^[\s#＃\-—–·•:：]+|[\s#＃\-—–·•:：]+$", "", between.strip())
+    if not between:
+        return False
+    return bool(_TITLE_LINE_PUNCTUATION_RE.search(between) or len(_compact_title_line(between)) > 12)
+
+
+def _dedupe_title_form_matches(
+    text: str,
+    matches: list[dict[str, Any]],
+    dedupe_window_chars: int,
+) -> list[dict[str, Any]]:
+    deduped: list[dict[str, Any]] = []
+    for item in matches:
+        if deduped and abs(int(item["char_pos"]) - int(deduped[-1]["char_pos"])) < dedupe_window_chars:
+            previous = deduped[-1]
+            if (
+                str(item.get("section_type") or "") != str(previous.get("section_type") or "")
+                and int(item.get("boundary_strength_score") or 0) >= 3
+                and int(previous.get("boundary_strength_score") or 0) >= 3
+                and _body_between_title_form_matches(text, previous, item)
+            ):
+                deduped.append(item)
+                continue
+            current_rank = (
+                int(item.get("boundary_strength_score") or 1),
+                _title_specificity_score(item),
+                -int(item.get("match_char_pos") or item.get("char_pos") or 0),
+            )
+            previous_rank = (
+                int(previous.get("boundary_strength_score") or 1),
+                _title_specificity_score(previous),
+                -int(previous.get("match_char_pos") or previous.get("char_pos") or 0),
+            )
+            if current_rank > previous_rank:
+                deduped[-1] = item
+            continue
+        deduped.append(item)
+    return deduped
+
+
 def scan_all_section_titles(
     text: str,
     *,
     section_schema: dict[str, Any],
 ) -> list[dict[str, Any]]:
     matches: list[dict[str, Any]] = []
+    strategy = _boundary_strategy(section_schema)
+    title_form_enabled = _title_form_strategy_enabled(strategy)
     for section_def in section_schema.get("sections") or []:
         for pattern_text in section_def.get("keywords") or []:
             pattern = re.compile(pattern_text)
             for match in pattern.finditer(text):
+                char_pos = match.start()
+                title_form: dict[str, Any] | None = None
+                if title_form_enabled and _title_form_applies_to_section(section_def, strategy):
+                    title_form = _classify_title_form_match(
+                        text,
+                        match_start=match.start(),
+                        match_end=match.end(),
+                        matched_text=match.group(0),
+                        section_type=str(section_def.get("section_type") or ""),
+                    )
+                    if not title_form.get("is_title"):
+                        continue
+                    char_pos = int(title_form.get("boundary_start") or match.start())
                 ctx_start = max(0, match.start() - 10)
                 ctx_end = min(len(text), match.end() + 40)
                 context = text[ctx_start:ctx_end].replace("\n", " ").strip()
-                matches.append(
-                    {
-                        "section_type": section_def["section_type"],
-                        "checklist_category": section_def.get("checklist_category"),
-                        "semantic_roles": list(section_def.get("semantic_roles") or []),
-                        "is_required": bool(section_def.get("is_required")),
-                        "is_multi_instance": bool(section_def.get("is_multi_instance")),
-                        "matched_keyword": pattern_text,
-                        "matched_text": match.group(0),
-                        "instance_name": context,
-                        "char_pos": match.start(),
-                    }
-                )
+                title_item = {
+                    "section_type": section_def["section_type"],
+                    "checklist_category": section_def.get("checklist_category"),
+                    "semantic_roles": list(section_def.get("semantic_roles") or []),
+                    "is_required": bool(section_def.get("is_required")),
+                    "is_multi_instance": bool(section_def.get("is_multi_instance")),
+                    "matched_keyword": pattern_text,
+                    "matched_text": match.group(0),
+                    "instance_name": context,
+                    "char_pos": char_pos,
+                }
+                if title_form:
+                    title_item.update(
+                        {
+                            "match_char_pos": match.start(),
+                            "boundary_strategy": "title_form_v1",
+                            "boundary_strength": title_form.get("strength"),
+                            "boundary_strength_score": int(title_form.get("strength_score") or 0),
+                            "title_form_reason": title_form.get("reason"),
+                            "title_line_start": int(title_form.get("title_line_start") or match.start()),
+                            "title_line_end": int(title_form.get("title_line_end") or match.end()),
+                        }
+                    )
+                matches.append(title_item)
 
     matches.sort(key=lambda item: item["char_pos"])
 
     dedupe_window_chars = int(section_schema.get("dedupe_window_chars") or 50)
-    deduped: list[dict[str, Any]] = []
-    for item in matches:
-        if deduped and abs(item["char_pos"] - deduped[-1]["char_pos"]) < dedupe_window_chars:
-            continue
-        deduped.append(item)
+    if title_form_enabled:
+        deduped = _dedupe_title_form_matches(text, matches, dedupe_window_chars)
+    else:
+        deduped: list[dict[str, Any]] = []
+        for item in matches:
+            if deduped and abs(item["char_pos"] - deduped[-1]["char_pos"]) < dedupe_window_chars:
+                continue
+            deduped.append(item)
     return _filter_page_continuation_titles(text, deduped)
 
 
@@ -377,6 +655,68 @@ def _filter_page_continuation_titles(
     return filtered
 
 
+def _best_head_region_section_def(
+    section_text: str,
+    *,
+    current_title: dict[str, Any],
+    section_schema: dict[str, Any],
+) -> tuple[dict[str, Any], str | None]:
+    strategy = _boundary_strategy(section_schema)
+    if not _title_form_strategy_enabled(strategy):
+        return current_title, None
+
+    head_chars = max(80, int(strategy.get("head_region_chars") or 500))
+    head = str(section_text or "")[:head_chars]
+    best_def: dict[str, Any] | None = None
+    best_rank: tuple[int, int, int, int] | None = None
+    for section_def in section_schema.get("sections") or []:
+        if not _title_form_applies_to_section(section_def, strategy):
+            continue
+        for pattern_text in section_def.get("keywords") or []:
+            pattern = re.compile(pattern_text)
+            for match in pattern.finditer(head):
+                title_form = _classify_title_form_match(
+                    head,
+                    match_start=match.start(),
+                    match_end=match.end(),
+                    matched_text=match.group(0),
+                    section_type=str(section_def.get("section_type") or ""),
+                )
+                if not title_form.get("is_title"):
+                    continue
+                probe = {
+                    "matched_keyword": pattern_text,
+                    "matched_text": match.group(0),
+                    "char_pos": match.start(),
+                    "match_char_pos": match.start(),
+                    "boundary_strength_score": int(title_form.get("strength_score") or 0),
+                }
+                rank = (
+                    _title_specificity_score(probe),
+                    int(title_form.get("strength_score") or 0),
+                    -int(match.start()),
+                    len(str(section_def.get("section_type") or "")),
+                )
+                if best_rank is None or rank > best_rank:
+                    best_rank = rank
+                    best_def = dict(section_def)
+                    best_def.update(
+                        {
+                            "matched_keyword": pattern_text,
+                            "matched_text": match.group(0),
+                            "char_pos": int(current_title.get("char_pos") or 0) + int(match.start()),
+                        }
+                    )
+
+    if not best_def:
+        return current_title, None
+    current_type = str(current_title.get("section_type") or "")
+    best_type = str(best_def.get("section_type") or "")
+    if best_type and best_type != current_type:
+        return best_def, f"head_region_title_form_reclassified_from:{current_type}"
+    return current_title, None
+
+
 def split_document_sections(
     text: str,
     titles: list[dict[str, Any]],
@@ -390,18 +730,26 @@ def split_document_sections(
         end = int(titles[idx + 1]["char_pos"]) if idx + 1 < len(titles) else len(text)
         section_text = _PAGE_MARKER.sub("", text[start:end]).strip()
         pages = pos_to_pages(start, end, page_map)
+        resolved_title, reclassify_reason = _best_head_region_section_def(
+            section_text,
+            current_title=title,
+            section_schema=section_schema,
+        )
+        evidence = f"关键词匹配：'{title['matched_keyword']}' 在第 {pages[0]} 页"
+        if reclassify_reason:
+            evidence += f"；0603页首标题复核：{resolved_title.get('section_type')}"
         sections.append(
             {
-                "section_type": title["section_type"],
-                "checklist_category": title.get("checklist_category"),
-                "semantic_roles": list(title.get("semantic_roles") or []),
-                "is_required": bool(title.get("is_required")),
-                "is_multi_instance": bool(title.get("is_multi_instance")),
+                "section_type": resolved_title["section_type"],
+                "checklist_category": resolved_title.get("checklist_category"),
+                "semantic_roles": list(resolved_title.get("semantic_roles") or []),
+                "is_required": bool(resolved_title.get("is_required")),
+                "is_multi_instance": bool(resolved_title.get("is_multi_instance")),
                 "instance_name": title["instance_name"],
                 "pages": pages,
                 "text": section_text,
                 "char_count": len(section_text),
-                "evidence": f"关键词匹配：'{title['matched_keyword']}' 在第 {pages[0]} 页",
+                "evidence": evidence,
             }
         )
 

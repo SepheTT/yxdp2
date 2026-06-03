@@ -24,6 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from app.services.document_section_service import (  # noqa: E402
     compute_section_schema_hash,
     load_section_preset,
+    normalize_section_schema,
     scan_document_sections,
 )
 
@@ -168,6 +169,29 @@ class SchemaHashTests(unittest.TestCase):
         h_none = compute_section_schema_hash(schema, None)
         h_dict = compute_section_schema_hash(schema, {"contract_id": "c"})
         self.assertNotEqual(h_none, h_dict)
+
+    def test_boundary_strategy_is_preserved_and_changes_hash(self) -> None:
+        base = {
+            "schema_id": "test",
+            "sections": [{"section_type": "入院记录", "keywords": ["入院记录"]}],
+        }
+        with_strategy = {
+            **base,
+            "boundary_strategy": {
+                "enabled": True,
+                "mode": "title_form_v1",
+                "title_form_guard_section_types": ["入院记录"],
+            },
+        }
+
+        normalized = normalize_section_schema(with_strategy)
+
+        self.assertIn("boundary_strategy", normalized)
+        self.assertEqual(normalized["boundary_strategy"]["mode"], "title_form_v1")
+        self.assertNotEqual(
+            compute_section_schema_hash(normalize_section_schema(base)),
+            compute_section_schema_hash(normalized),
+        )
 
 
 # ─── Cache Service Tests (mocked DB) ────────────────────────────────
