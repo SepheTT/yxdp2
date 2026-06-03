@@ -175,7 +175,8 @@ class CaseReviewPdfAdapterTests(unittest.TestCase):
                             "checkpoint_text": "入院记录完整",
                             "rule_id": "chart_qc_0519_rule_1_1_1",
                             "rule_code": "1.1.1",
-                            "rule_name": "入院记录完整",
+                            "rule_name": "入院记录包括一般项目、主诉、现病史",
+                            "rule_title": "入院记录完整",
                             "rule_group_code": "1.1",
                             "rule_group_name": "入院",
                             "qc_category": "内涵质控",
@@ -205,7 +206,8 @@ class CaseReviewPdfAdapterTests(unittest.TestCase):
                             "checkpoint_text": "既往辅助检查情况全面，无遗漏",
                             "rule_id": "chart_qc_0519_rule_1_1_3",
                             "rule_code": "1.1.3",
-                            "rule_name": "既往辅助检查情况全面，无遗漏",
+                            "rule_name": "检查规则为空，按 0519 规则配置默认符合",
+                            "rule_title": "既往辅助检查情况全面，无遗漏",
                             "rule_group_code": "1.1",
                             "rule_group_name": "入院",
                             "qc_category": "内涵质控",
@@ -219,9 +221,9 @@ class CaseReviewPdfAdapterTests(unittest.TestCase):
                             "source": "rule_table_default",
                             "confidence": None,
                             "clinician_visible": True,
-                            "reason": "规则表“检查字段”为“默认符合”，按 0519 规则配置直接判定通过；本项未进行病历内容核查。",
-                            "conclusion": "默认符合（未实际核查）",
-                            "rationale": "规则表“检查字段”为“默认符合”，按 0519 规则配置直接判定通过；本项未进行病历内容核查。",
+                            "reason": "规则表“检查规则”为空，按 0519 规则配置直接判定通过；本项未进行病历内容核查。",
+                            "conclusion": "默认符合（检查规则为空，未实际核查）",
+                            "rationale": "规则表“检查规则”为空，按 0519 规则配置直接判定通过；本项未进行病历内容核查。",
                         },
                         {
                             "unit_id": "u1",
@@ -303,7 +305,8 @@ class CaseReviewPdfAdapterTests(unittest.TestCase):
         self.assertEqual(result.result_json["rule_results"][0]["evaluationId"], "1.1")
         self.assertEqual(result.result_json["rule_results"][0]["evaluationName"], "入院")
         self.assertEqual(result.result_json["rule_results"][0]["standardId"], "1.1.1")
-        self.assertEqual(result.result_json["rule_results"][0]["standardName"], "入院记录完整")
+        self.assertEqual(result.result_json["rule_results"][0]["standardName"], "入院记录包括一般项目、主诉、现病史")
+        self.assertEqual(result.result_json["rule_results"][0]["rule_title"], "入院记录完整")
         self.assertEqual(result.result_json["rule_results"][0]["standardOriginalId"], "1")
         self.assertEqual(result.result_json["rule_results"][0]["reason"], "通过")
         self.assertEqual(result.result_json["rule_results"][0]["conclusion"], "通过")
@@ -312,7 +315,9 @@ class CaseReviewPdfAdapterTests(unittest.TestCase):
         self.assertEqual(result.result_json["rule_results"][0]["result_label"], "通过")
         self.assertEqual(result.result_json["rule_results"][1]["standardId"], "1.1.3")
         self.assertEqual(result.result_json["rule_results"][1]["source"], "rule_table_default")
-        self.assertEqual(result.result_json["rule_results"][1]["conclusion"], "默认符合（未实际核查）")
+        self.assertEqual(result.result_json["rule_results"][1]["standardName"], "检查规则为空，按 0519 规则配置默认符合")
+        self.assertEqual(result.result_json["rule_results"][1]["rule_title"], "既往辅助检查情况全面，无遗漏")
+        self.assertEqual(result.result_json["rule_results"][1]["conclusion"], "默认符合（检查规则为空，未实际核查）")
         self.assertNotIn("confidence", result.result_json["rule_results"][1])
         self.assertNotIn("check_field", result.result_json["rule_results"][1])
         self.assertNotIn("check_rule", result.result_json["rule_results"][1])

@@ -52,9 +52,15 @@ class ChartQc0519PackageTests(unittest.TestCase):
         self.assertEqual(rule_by_code["1.10.1"]["rule_group_name"], "会诊")
         self.assertEqual(rule_by_code["1.1.1"]["check_field"], "入院记录")
         self.assertIn("主诉", rule_by_code["1.1.1"]["check_rule"])
+        self.assertEqual(rule_by_code["1.1.1"]["rule_name"], rule_by_code["1.1.1"]["check_rule"])
+        self.assertEqual(rule_by_code["1.1.1"]["rule_title"], rule_by_code["1.1.1"]["source_columns"]["NAME"])
+        self.assertNotEqual(rule_by_code["1.1.1"]["rule_name"], rule_by_code["1.1.1"]["source_columns"]["NAME"])
         self.assertTrue(rule_by_code["1.1.3"]["default_pass"])
+        self.assertEqual(rule_by_code["1.1.3"]["rule_name"], "检查规则为空，按 0519 规则配置默认符合")
+        self.assertEqual(rule_by_code["1.1.3"]["rule_title"], rule_by_code["1.1.3"]["source_columns"]["NAME"])
         self.assertEqual(rule_by_code["1.1.3"]["default_outcome"]["source"], "rule_table_default")
-        self.assertEqual(rule_by_code["1.1.3"]["default_outcome"]["conclusion"], "默认符合（未实际核查）")
+        self.assertEqual(rule_by_code["1.1.3"]["default_outcome"]["policy_source"], "xlsx_blank_check_rule_default_pass_v1")
+        self.assertEqual(rule_by_code["1.1.3"]["default_outcome"]["conclusion"], "默认符合（检查规则为空，未实际核查）")
 
     def test_rules_are_split_into_formal_content_and_core_system_lanes(self) -> None:
         rules = _package_json("source/rules_0519.json")["rules"]
@@ -71,8 +77,11 @@ class ChartQc0519PackageTests(unittest.TestCase):
 
     def test_reasoning_schema_has_one_checkpoint_per_rule_and_formal_subset(self) -> None:
         schema = _package_json("source/reasoning_schema.json")
+        rules = _package_json("source/rules_0519.json")["rules"]
+        rule_by_code = {rule["rule_code"]: rule for rule in rules}
         units = schema["reasoning_units"]
         checkpoints = [checkpoint for unit in units for checkpoint in unit["checkpoints"]]
+        checkpoint_by_id = {checkpoint["id"]: checkpoint for checkpoint in checkpoints}
         formal_marked = [checkpoint for checkpoint in checkpoints if checkpoint.get("source") == "formal_rules"]
 
         self.assertEqual(len(units), 23)
@@ -82,6 +91,11 @@ class ChartQc0519PackageTests(unittest.TestCase):
         self.assertEqual(schema["formal_qc_deterministic_subset"]["checkpoint_count"], 13)
         self.assertEqual(schema["formal_qc_deterministic_subset"]["unit_count"], 4)
         self.assertEqual(len(schema["formal_rules"]["rules"]), 13)
+        self.assertEqual(checkpoint_by_id["1.1.1"]["rule_name"], rule_by_code["1.1.1"]["check_rule"])
+        self.assertEqual(checkpoint_by_id["1.1.1"]["rule_title"], rule_by_code["1.1.1"]["source_columns"]["NAME"])
+        self.assertIn(rule_by_code["1.1.1"]["check_rule"], checkpoint_by_id["1.1.1"]["check"])
+        self.assertNotIn(rule_by_code["1.1.1"]["source_columns"]["NAME"], checkpoint_by_id["1.1.1"]["check"])
+        self.assertIn("检查规则为空", checkpoint_by_id["1.1.3"]["check"])
 
     def test_checkpoint_evidence_selector_policy_is_0519_opt_in(self) -> None:
         schema = _package_json("source/reasoning_schema.json")
@@ -224,6 +238,9 @@ class ChartQc0519PackageTests(unittest.TestCase):
         self.assertEqual(output_contract["rule_result_fields"]["rule_code"], "string; original CODE from workbook")
         self.assertIn("caller alias of rule_group_code", output_contract["rule_result_fields"]["evaluationId"])
         self.assertIn("caller alias of rule_code", output_contract["rule_result_fields"]["standardId"])
+        self.assertIn("executable 检查规则", output_contract["rule_result_fields"]["rule_name"])
+        self.assertIn("executable 检查规则", output_contract["rule_result_fields"]["standardName"])
+        self.assertIn("not used as executable QC requirement", output_contract["rule_result_fields"]["rule_title"])
         self.assertIn("1|0|NULL", output_contract["rule_result_fields"]["result"])
         self.assertIn("issue=0", output_contract["rule_result_fields"]["result"])
         self.assertIn("original workbook ID", output_contract["rule_result_fields"]["standardOriginalId"])

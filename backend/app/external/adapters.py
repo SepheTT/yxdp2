@@ -707,6 +707,12 @@ def _project_external_rule_results(detail: dict[str, Any]) -> list[dict[str, Any
             metadata.get("standardName"),
             rule_name,
         )
+        rule_title = _first_text(
+            outcome.get("rule_title"),
+            metadata.get("rule_title"),
+            outcome.get("source_name"),
+            metadata.get("source_name"),
+        )
         reason = _first_text(outcome.get("reason"), outcome.get("rationale"))
         conclusion = _first_text(
             outcome.get("conclusion"),
@@ -718,6 +724,7 @@ def _project_external_rule_results(detail: dict[str, Any]) -> list[dict[str, Any
             "rule_id": outcome.get("rule_id") or metadata.get("rule_id") or rule_code or checkpoint_id,
             "rule_code": rule_code or checkpoint_id,
             "rule_name": rule_name,
+            "rule_title": rule_title,
             "evaluationId": rule_group_code,
             "evaluationName": rule_group_name,
             "standardId": standard_id,
