@@ -1,8 +1,12 @@
 from __future__ import annotations
 
 import re
+from datetime import date, datetime
+from difflib import SequenceMatcher
 from typing import Any
 
+from app.core.database import fetch_one
+from app.graph.cancellation import ReviewRunCancelled
 from app.graph.state import GraphState
 from app.llm.client import get_llm_client
 from app.llm.structured_output import ChartQc0603ReviewResult
@@ -16,9 +20,20 @@ from app.services.chart_qc_0603_medical_record_map_service import (
 from app.services.document_section_service import compute_section_schema_hash, get_cached_document_sections
 
 
-MAX_RULES_PER_LLM_CALL = 3
-MAX_CONTEXT_DOCS = 8
-MAX_DOC_PREVIEW_CHARS = 1800
+MAX_RULES_PER_LLM_CALL = 1
+MAX_CONTEXT_DOCS = 12
+MAX_DOC_PREVIEW_CHARS = 6000
+_DATETIME_RE = re.compile(
+    r"(?P<date>20\d{2}\s*(?:[-/.年]\s*)\d{1,2}\s*(?:[-/.月]\s*)\d{1,2}\s*日?)"
+    r"\s*(?P<time>\d{1,2}\s*(?:[:：时])\s*\d{1,2}\s*分?)?"
+)
+_DATETIME_WITH_TIME_RE = re.compile(
+    r"(?P<value>20\d{2}\s*(?:[-/.年]\s*)\d{1,2}\s*(?:[-/.月]\s*)\d{1,2}\s*日?\D{0,8}"
+    r"\d{1,2}\s*(?:[:：时])\s*\d{1,2}\s*分?)"
+)
+_TIME_RE = re.compile(r"(?P<hour>\d{1,2})\s*(?:[:：时])\s*(?P<minute>\d{1,2})\s*分?")
+_PROGRESS_TEMPLATE_HEADER_LABELS = ("患者姓名", "姓名", "科室", "床号", "住院号", "性别", "年龄")
+_PROGRESS_TEMPLATE_TITLE_LINES = {"病程记录", "日常病程记录", "首次病程记录"}
 
 
 def _compact(value: Any) -> str:
@@ -33,6 +48,89 @@ def _clean_preview_text(value: Any) -> str:
     text = re.sub(r"<[^>]+>", " ", str(value or ""))
     text = re.sub(r"[#|]+", " ", text)
     return re.sub(r"\s+", " ", text).strip()
+
+
+def _quote_around(text: str, start: int, end: int, *, radius: int = 36) -> str:
+    return re.sub(r"\s+", " ", str(text or "")[max(0, start - radius): min(len(text), end + radius)]).strip()
+
+
+def _parse_date_text(value: str) -> date | None:
+    match = re.search(r"(20\d{2})\D+(\d{1,2})\D+(\d{1,2})", str(value or ""))
+    if not match:
+        return None
+    try:
+        return date(int(match.group(1)), int(match.group(2)), int(match.group(3)))
+    except ValueError:
+        return None
+
+
+def _parse_datetime_parts(value: str, *, default_date: date | None = None) -> datetime | None:
+    text = str(value or "")
+    date_match = _DATETIME_RE.search(text)
+    parsed_date = _parse_date_text(date_match.group("date")) if date_match else default_date
+    time_match = _TIME_RE.search(text)
+    if parsed_date is None or time_match is None:
+        return None
+    try:
+        return datetime(parsed_date.year, parsed_date.month, parsed_date.day, int(time_match.group("hour")), int(time_match.group("minute")))
+    except ValueError:
+        return None
+
+
+def _datetime_to_text(value: datetime | None) -> str:
+    return value.strftime("%Y-%m-%d %H:%M") if value else ""
+
+
+def _extract_datetime_after_labels(text: str, labels: tuple[str, ...], *, default_date: date | None = None) -> dict[str, Any] | None:
+    for label in labels:
+        pattern = re.compile(
+            re.escape(label)
+            + r"\s*[:：]?\s*"
+            + r"(?P<value>(?:20\d{2}\D+\d{1,2}\D+\d{1,2}\D*)?\s*\d{1,2}\s*(?:[:：时])\s*\d{1,2}\s*分?)"
+        )
+        match = pattern.search(text)
+        if not match:
+            continue
+        parsed = _parse_datetime_parts(match.group("value"), default_date=default_date)
+        if parsed is None:
+            continue
+        return {"value": parsed, "quote": _quote_around(text, match.start(), match.end()), "label": label}
+    return None
+
+
+def _extract_timed_datetimes(text: str) -> list[dict[str, Any]]:
+    values: list[dict[str, Any]] = []
+    seen: set[datetime] = set()
+    for match in _DATETIME_WITH_TIME_RE.finditer(str(text or "")):
+        parsed = _parse_datetime_parts(match.group("value"))
+        if parsed is None or parsed in seen:
+            continue
+        seen.add(parsed)
+        values.append({"value": parsed, "quote": _quote_around(text, match.start(), match.end())})
+    return values
+
+
+def _extract_stay_days(text: str) -> dict[str, Any] | None:
+    for pattern in (
+        r"实际住院\s*(?P<value>\d{1,4})\s*天",
+        r"住院天数\s*[:：]?\s*(?P<value>\d{1,4})\s*天?",
+        r"住院\s*(?P<value>\d{1,4})\s*天",
+    ):
+        match = re.search(pattern, str(text or ""))
+        if match:
+            return {"value": int(match.group("value")), "quote": _quote_around(text, match.start(), match.end())}
+    return None
+
+
+def _extract_primary_diagnosis(text: str) -> dict[str, Any] | None:
+    match = re.search(r"主要诊断\s*[:：]?\s*(?P<value>[^<\n\r。；;]{2,50})", str(text or ""))
+    if not match:
+        return None
+    value = re.sub(r"<[^>]+>", "", match.group("value"))
+    value = re.sub(r"\s+", " ", value).strip(" ：:，,")
+    if not value:
+        return None
+    return {"value": value, "quote": _quote_around(text, match.start(), match.end())}
 
 
 def _chunks(items: list[dict[str, Any]], size: int) -> list[list[dict[str, Any]]]:
@@ -78,8 +176,29 @@ def _section_text_by_index(document_sections: dict[str, Any]) -> dict[int, str]:
     return result
 
 
-def _doc_text_by_id(medical_record_map: dict[str, Any], document_sections: dict[str, Any]) -> dict[str, str]:
+def _parsed_page_text_by_global_page(parsed_pages: list[dict[str, Any]] | None) -> dict[int, str]:
+    result: dict[int, str] = {}
+    for page in parsed_pages or []:
+        if not isinstance(page, dict):
+            continue
+        try:
+            page_no = int(page.get("global_page_no") or page.get("page_no") or 0)
+        except (TypeError, ValueError):
+            continue
+        text = str(page.get("text") or "").strip()
+        if page_no > 0 and text:
+            result[page_no] = text
+    return result
+
+
+def _doc_text_by_id(
+    medical_record_map: dict[str, Any],
+    document_sections: dict[str, Any],
+    *,
+    parsed_pages: list[dict[str, Any]] | None = None,
+) -> dict[str, str]:
     section_text = _section_text_by_index(document_sections)
+    page_text = _parsed_page_text_by_global_page(parsed_pages)
     result: dict[str, str] = {}
     for doc in medical_record_map.get("documents") or []:
         if not isinstance(doc, dict):
@@ -91,7 +210,18 @@ def _doc_text_by_id(medical_record_map: dict[str, Any], document_sections: dict[
             section_index = int(doc.get("source_section_index"))
         except (TypeError, ValueError):
             section_index = -1
-        result[doc_id] = section_text.get(section_index, "")
+        text_parts = [section_text.get(section_index, "")]
+        display_name = str(doc.get("display_name") or doc.get("section_type") or "")
+        if "病案首页" in display_name or "首页" == display_name.strip():
+            for page_no in doc.get("pages") or []:
+                try:
+                    page_index = int(page_no)
+                except (TypeError, ValueError):
+                    continue
+                page_value = page_text.get(page_index)
+                if page_value:
+                    text_parts.append(f"【病案首页原页{page_index}】\n{page_value}")
+        result[doc_id] = "\n".join(part for part in text_parts if part)
     return result
 
 
@@ -338,6 +468,28 @@ def _document_context(
     return docs
 
 
+def _docs_matching_label(medical_record_map: dict[str, Any], label: str) -> list[dict[str, Any]]:
+    return [
+        doc
+        for doc in medical_record_map.get("documents") or []
+        if isinstance(doc, dict) and _document_matches_label(doc, label)
+    ]
+
+
+def _combined_doc_text(
+    medical_record_map: dict[str, Any],
+    doc_text: dict[str, str],
+    labels: list[str],
+) -> str:
+    doc_ids: list[str] = []
+    for label in labels:
+        for doc in _docs_matching_label(medical_record_map, label):
+            doc_id = str(doc.get("doc_id") or "")
+            if doc_id and doc_id not in doc_ids:
+                doc_ids.append(doc_id)
+    return "\n".join(doc_text.get(doc_id, "") for doc_id in doc_ids if doc_text.get(doc_id)).strip()
+
+
 def _medical_record_map_summary(medical_record_map: dict[str, Any], *, documents: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     selected_ids = {
         str(doc.get("doc_id") or "")
@@ -370,7 +522,19 @@ def _quote_lands(quote: str, text: str) -> bool:
     compact_quote = _compact(quote)
     if not compact_quote:
         return False
-    return compact_quote in _compact(text)
+    compact_text = _compact(text)
+    if compact_quote in compact_text:
+        return True
+    if len(compact_quote) < 12 or not compact_text:
+        return False
+    probe = compact_quote[:240]
+    window_size = min(len(compact_text), max(len(probe) + 40, int(len(probe) * 1.35)))
+    step = max(8, len(probe) // 4)
+    for start in range(0, max(1, len(compact_text) - window_size + 1), step):
+        window = compact_text[start:start + window_size]
+        if SequenceMatcher(None, probe, window).ratio() >= 0.86:
+            return True
+    return False
 
 
 def _validate_evidence_refs(
@@ -410,6 +574,282 @@ def _validate_evidence_refs(
     return bool(validated), validated, errors
 
 
+def _result_for_rule(
+    rule: dict[str, Any],
+    *,
+    status: str,
+    summary: str,
+    reasoning: str,
+    source: str,
+    problem_items: list[dict[str, Any]] | None = None,
+    evidence_refs: list[dict[str, Any]] | None = None,
+    confidence: float | None = None,
+) -> dict[str, Any]:
+    code = _rule_code(rule)
+    return {
+        "code": code,
+        "rule_code": code,
+        "rule_title": str(rule.get("rule_title") or rule.get("source_name") or ""),
+        "rule_requirement": str(rule.get("check_rule") or rule.get("rule_requirement") or rule.get("rule_name") or ""),
+        "status": status,
+        "summary": summary,
+        "reasoning": reasoning,
+        "problem_items": list(problem_items or []),
+        "evidence_refs": list(evidence_refs or []),
+        "confidence": confidence,
+        "source": source,
+    }
+
+
+def _inventory_item(medical_record_map: dict[str, Any], label: str) -> dict[str, Any] | None:
+    for item in medical_record_map.get("document_inventory") or []:
+        if isinstance(item, dict) and str(item.get("label") or "") == label:
+            return item
+    return None
+
+
+def _normalize_progress_text(text: str) -> str:
+    lines: list[str] = []
+    for line in str(text or "").splitlines():
+        compact = re.sub(r"\s+", "", line)
+        if not compact:
+            continue
+        if compact in _PROGRESS_TEMPLATE_TITLE_LINES:
+            continue
+        if any(compact.startswith(label) for label in _PROGRESS_TEMPLATE_HEADER_LABELS):
+            continue
+        if re.fullmatch(r"20\d{2}\D+\d{1,2}\D+\d{1,2}\D*\d{0,2}\D*\d{0,2}\D*", compact):
+            continue
+        lines.append(compact)
+    normalized = "".join(lines)
+    normalized = re.sub(r"(患者姓名|科室|床号|住院号|性别|年龄)[^，。；;\n]{0,30}", "", normalized)
+    normalized = re.sub(r"(医师签名|记录医师|签名|签字)[:：]?[^，。；;\n]{0,20}", "", normalized)
+    return normalized
+
+
+def _resolve_0603_progress_similarity(rule: dict[str, Any], medical_record_map: dict[str, Any], doc_text: dict[str, str]) -> dict[str, Any] | None:
+    progress_docs = [
+        doc
+        for doc in medical_record_map.get("documents") or []
+        if isinstance(doc, dict)
+        and any(_document_matches_label(doc, label) for label in ("首次病程记录", "日常病程记录", "病程记录"))
+    ]
+    normalized: list[tuple[str, str, str]] = []
+    for doc in progress_docs:
+        doc_id = str(doc.get("doc_id") or "")
+        text = doc_text.get(doc_id, "")
+        norm = _normalize_progress_text(text)
+        if len(norm) >= 40:
+            normalized.append((doc_id, str(doc.get("display_name") or doc_id), norm))
+    if len(normalized) < 2:
+        return _result_for_rule(
+            rule,
+            status="pass",
+            summary="符合：可比较的病程记录少于两份，未触发两次及以上病程记录相似度≥95%的缺陷条件。",
+            reasoning="3.2.2 采用确定性相似度计算；样本数不足时不判复制粘贴。",
+            source="deterministic_0603_progress_similarity",
+            confidence=0.82,
+        )
+    best_pair = ("", "")
+    best_ratio = 0.0
+    for left in range(len(normalized)):
+        for right in range(left + 1, len(normalized)):
+            ratio = SequenceMatcher(None, normalized[left][2], normalized[right][2]).ratio()
+            if ratio > best_ratio:
+                best_ratio = ratio
+                best_pair = (normalized[left][0], normalized[right][0])
+    if best_ratio < 0.95:
+        return _result_for_rule(
+            rule,
+            status="pass",
+            summary=f"符合：病程记录最高相似度 {best_ratio:.3f}，未达到≥95%的复制粘贴判定阈值。",
+            reasoning=f"确定性计算比较了 {len(normalized)} 份病程/查房记录；最高相似度对应 {best_pair[0]} 与 {best_pair[1]}。",
+            source="deterministic_0603_progress_similarity",
+            confidence=0.82,
+        )
+    return _result_for_rule(
+        rule,
+        status="issue",
+        summary=f"不符合：两份病程记录相似度 {best_ratio:.3f}，达到≥95%的复制粘贴判定阈值。",
+        reasoning=f"确定性相似度计算命中 {best_pair[0]} 与 {best_pair[1]}。",
+        source="deterministic_0603_progress_similarity",
+        problem_items=[{"label": "病程记录相似度过高", "detail": f"{best_pair[0]} 与 {best_pair[1]} 最高相似度 {best_ratio:.3f}"}],
+        evidence_refs=[
+            {"source_kind": "document_quote", "doc_id": best_pair[0], "quote": (doc_text.get(best_pair[0], "")[:120]).strip()},
+            {"source_kind": "document_quote", "doc_id": best_pair[1], "quote": (doc_text.get(best_pair[1], "")[:120]).strip()},
+        ],
+        confidence=0.86,
+    )
+
+
+def _resolve_0603_cover_sheet_fields(rule: dict[str, Any], medical_record_map: dict[str, Any], doc_text: dict[str, str]) -> dict[str, Any] | None:
+    text = _combined_doc_text(medical_record_map, doc_text, ["病案首页"])
+    if not text:
+        return None
+    extracted = {
+        "admission_time": _extract_datetime_after_labels(text, ("入院时间", "入院日期", "入院")),
+        "discharge_time": _extract_datetime_after_labels(text, ("出院时间", "出院日期", "出院")),
+        "actual_stay_days": _extract_stay_days(text),
+        "primary_diagnosis": _extract_primary_diagnosis(text),
+    }
+    if not all(extracted.values()):
+        return None
+    summary = (
+        f"符合：首页关键字段齐全：入院时间 {_datetime_to_text(extracted['admission_time']['value'])}，"
+        f"出院时间 {_datetime_to_text(extracted['discharge_time']['value'])}，"
+        f"住院天数 {extracted['actual_stay_days']['value']} 天，"
+        f"主要诊断 {extracted['primary_diagnosis']['value']}。"
+    )
+    return _result_for_rule(
+        rule,
+        status="pass",
+        summary=summary,
+        reasoning="3.3.1 只使用病案首页文书及其原页文本抽取，不使用入院记录、出院记录或死亡记录跨文书补齐。",
+        source="deterministic_0603_cover_sheet_fields",
+        confidence=0.86,
+    )
+
+
+def _resolve_0603_first_course_traceability(rule: dict[str, Any], medical_record_map: dict[str, Any], doc_text: dict[str, str]) -> dict[str, Any] | None:
+    admission_docs = _docs_matching_label(medical_record_map, "入院记录") or _docs_matching_label(medical_record_map, "病案首页")
+    progress_docs = _docs_matching_label(medical_record_map, "首次病程记录")
+    admission_doc_id = str((admission_docs[0] or {}).get("doc_id") or "") if admission_docs else ""
+    progress_doc_id = str((progress_docs[0] or {}).get("doc_id") or "") if progress_docs else ""
+    admission_text = _combined_doc_text(medical_record_map, doc_text, ["病案首页", "入院记录"])
+    progress_text = _combined_doc_text(medical_record_map, doc_text, ["首次病程记录"])
+    admission = _extract_datetime_after_labels(admission_text, ("入院时间", "入院日期", "入院"))
+    first_progress = _extract_datetime_after_labels(progress_text, ("记录时间", "首次病程记录时间", "记录日期"))
+    if admission and first_progress:
+        delta_hours = (first_progress["value"] - admission["value"]).total_seconds() / 3600.0
+        if delta_hours > 8:
+            evidence_refs = [
+                {"source_kind": "document_quote", "doc_id": admission_doc_id, "quote": admission["quote"]},
+                {"source_kind": "document_quote", "doc_id": progress_doc_id, "quote": first_progress["quote"]},
+            ]
+            evidence_refs = [ref for ref in evidence_refs if ref.get("doc_id") and ref.get("quote")]
+            if len(evidence_refs) < 2:
+                return None
+            return _result_for_rule(
+                rule,
+                status="issue",
+                summary=f"不符合：首次病程记录距入院时间约 {delta_hours:.1f} 小时，超过8小时。",
+                reasoning="2.1.2 规则要求首次病程记录时间-入院时间>8小时才判不符合。",
+                source="deterministic_0603_first_course_traceability",
+                problem_items=[{"label": "首次病程记录超8小时", "detail": f"入院 {_datetime_to_text(admission['value'])}，首程 {_datetime_to_text(first_progress['value'])}"}],
+                evidence_refs=evidence_refs,
+                confidence=0.84,
+            )
+    return _result_for_rule(
+        rule,
+        status="pass",
+        summary="符合：未取得首次病程记录晚于入院8小时的明确证据，按规则“其他情况默认符合”处理。",
+        reasoning="2.1.2 明确只有首次病程记录时间-入院时间>8小时才判不符合；不能证明超时则默认符合。",
+        source="deterministic_0603_first_course_traceability_default_pass",
+        confidence=0.78,
+    )
+
+
+def _resolve_0603_death_discharge_instruction_na(rule: dict[str, Any], medical_record_map: dict[str, Any]) -> dict[str, Any] | None:
+    features = medical_record_map.get("possible_case_features") or {}
+    if features.get("has_death") is not True:
+        return None
+    return _result_for_rule(
+        rule,
+        status="na",
+        summary="不适用：病历地图提示本次住院为死亡病例，未形成出院带药或常规出院医嘱场景。",
+        reasoning="1.2.2 检查出院医嘱及出院带药用法用量；死亡病例没有带药出院业务场景，因此不作为缺陷或需复核项。",
+        source="deterministic_0603_death_no_discharge_instruction",
+        confidence=0.82,
+    )
+
+
+def _resolve_0603_progress_interval(rule: dict[str, Any], medical_record_map: dict[str, Any], doc_text: dict[str, str]) -> dict[str, Any] | None:
+    progress_docs = [
+        doc
+        for doc in medical_record_map.get("documents") or []
+        if isinstance(doc, dict)
+        and any(_document_matches_label(doc, label) for label in ("首次病程记录", "日常病程记录", "病程记录", "上级医师查房记录"))
+    ]
+    if not progress_docs:
+        return None
+    all_text = "\n".join(doc_text.values())
+    admission = _extract_datetime_after_labels(all_text, ("入院时间", "入院日期", "入院"))
+    endpoint = _extract_datetime_after_labels(all_text, ("死亡时间", "出院时间", "出院日期", "出院"))
+    if not admission or not endpoint:
+        return None
+    start_date = admission["value"].date()
+    end_date = endpoint["value"].date()
+    if end_date < start_date:
+        return None
+
+    dated_items: list[dict[str, Any]] = []
+    for doc in progress_docs:
+        doc_id = str(doc.get("doc_id") or "")
+        for item in _extract_timed_datetimes(doc_text.get(doc_id, "")):
+            item_date = item["value"].date()
+            if start_date <= item_date <= end_date:
+                dated_items.append({**item, "doc_id": doc_id, "date": item_date})
+    if len(dated_items) < 2:
+        return None
+
+    by_date: dict[date, dict[str, Any]] = {}
+    for item in sorted(dated_items, key=lambda value: value["value"]):
+        by_date.setdefault(item["date"], item)
+    dates = sorted(by_date)
+    if (dates[0] - start_date).days > 3:
+        return None
+    if (end_date - dates[-1]).days > 1:
+        return None
+    max_gap = max((right - left).days for left, right in zip(dates, dates[1:])) if len(dates) > 1 else 0
+    if max_gap > 3:
+        return None
+    return _result_for_rule(
+        rule,
+        status="pass",
+        summary=f"符合：病程/查房记录日期覆盖 {start_date.isoformat()} 至 {end_date.isoformat()}，相邻记录最大间隔 {max_gap} 天，未超过3天。",
+        reasoning="2.2.2 采用确定性日期间隔计算；仅使用病程记录/查房记录中带日期和时间的记录时间，避免把检验日期误当作病程日期。",
+        source="deterministic_0603_progress_interval",
+        confidence=0.84,
+    )
+
+
+def _resolve_0603_conditional_na(rule: dict[str, Any], medical_record_map: dict[str, Any]) -> dict[str, Any] | None:
+    code = _rule_code(rule)
+    features = medical_record_map.get("possible_case_features") if isinstance(medical_record_map.get("possible_case_features"), dict) else {}
+    if code in {"1.11.2", "1.11.3"} and not bool(features.get("has_transfusion")):
+        return _result_for_rule(
+            rule,
+            status="na",
+            summary="不适用：病历地图和全文未提示本次住院存在输血治疗，本输血相关检查点不适用。",
+            reasoning="输血一致性、输血记录完整性和输血不良反应监测均以存在输血治疗为前提。",
+            source="deterministic_0603_transfusion_not_applicable",
+            confidence=0.82,
+        )
+    return None
+
+
+def _resolve_0603_deterministic_rule(
+    rule: dict[str, Any],
+    *,
+    medical_record_map: dict[str, Any],
+    doc_text: dict[str, str],
+) -> dict[str, Any] | None:
+    code = _rule_code(rule)
+    if code == "1.2.2":
+        return _resolve_0603_death_discharge_instruction_na(rule, medical_record_map)
+    if code == "2.1.2":
+        return _resolve_0603_first_course_traceability(rule, medical_record_map, doc_text)
+    if code == "2.2.2":
+        return _resolve_0603_progress_interval(rule, medical_record_map, doc_text)
+    if code in {"1.11.2", "1.11.3"}:
+        return _resolve_0603_conditional_na(rule, medical_record_map)
+    if code == "3.2.2":
+        return _resolve_0603_progress_similarity(rule, medical_record_map, doc_text)
+    if code == "3.3.1":
+        return _resolve_0603_cover_sheet_fields(rule, medical_record_map, doc_text)
+    return None
+
+
 def _normalize_llm_result(
     item: dict[str, Any],
     *,
@@ -443,6 +883,12 @@ def _normalize_llm_result(
         else:
             validation_errors.extend(f"problem_{index}:{error}" for error in problem_errors or ["missing_problem_evidence"])
     landed = top_landed or bool(validated_problem_items)
+    if status == "issue" and problem_items and top_landed and not validated_problem_items:
+        validated_problem_items = [
+            {**problem, "evidence_refs": list(validated_refs)}
+            for problem in problem_items
+        ]
+        landed = True
     if status == "issue" and (not validated_problem_items or not landed):
         status = "review_needed"
         item = {
@@ -483,6 +929,36 @@ def _review_needed_missing_result(rule: dict[str, Any], reason: str) -> dict[str
     }
 
 
+def _raise_if_cancel_requested(conn: Any, state: GraphState) -> None:
+    run_id = str(state.get("run_id") or "").strip()
+    if not run_id:
+        return
+    row = fetch_one(conn, "SELECT cancel_requested_at FROM review_runs WHERE run_id = %s", (run_id,))
+    if row and str(row.get("cancel_requested_at") or "").strip():
+        raise ReviewRunCancelled(run_id)
+
+
+def _results_by_code(raw_results: list[Any], expected_codes: list[str]) -> dict[str, dict[str, Any]]:
+    returned: dict[str, dict[str, Any]] = {}
+    loose_items: list[dict[str, Any]] = []
+    for item in raw_results or []:
+        if not isinstance(item, dict):
+            continue
+        code = str(item.get("code") or "").strip()
+        if code:
+            returned[code] = item
+        else:
+            loose_items.append(item)
+    if len(expected_codes) == 1:
+        expected = expected_codes[0]
+        if expected not in returned and len(returned) == 1:
+            only_item = next(iter(returned.values()))
+            returned = {expected: {**only_item, "code": expected}}
+        elif expected not in returned and len(loose_items) == 1:
+            returned[expected] = {**loose_items[0], "code": expected}
+    return returned
+
+
 def run_chart_qc_0603(state: GraphState, conn: Any) -> GraphState:
     review_type, authoring = _0603_authoring(state)
     rules = _0603_rules(state, authoring)
@@ -496,7 +972,7 @@ def run_chart_qc_0603(state: GraphState, conn: Any) -> GraphState:
             case_version=int(state.get("case_version") or 1),
             schema_hash=schema_hash,
         ) or {}
-    doc_text = _doc_text_by_id(medical_record_map, document_sections)
+    doc_text = _doc_text_by_id(medical_record_map, document_sections, parsed_pages=state.get("parsed_pages") or [])
     rule_by_code = {_rule_code(rule): rule for rule in rules if _rule_code(rule)}
 
     results: list[dict[str, Any]] = []
@@ -506,8 +982,16 @@ def run_chart_qc_0603(state: GraphState, conn: Any) -> GraphState:
             continue
         if _is_default_pass(rule):
             results.append(_default_pass_result(rule))
-        else:
-            llm_rules.append(rule)
+            continue
+        deterministic_result = _resolve_0603_deterministic_rule(
+            rule,
+            medical_record_map=medical_record_map,
+            doc_text=doc_text,
+        )
+        if deterministic_result:
+            results.append(deterministic_result)
+            continue
+        llm_rules.append(rule)
 
     llm_errors: list[dict[str, Any]] = []
 
@@ -516,6 +1000,10 @@ def run_chart_qc_0603(state: GraphState, conn: Any) -> GraphState:
         documents = _document_context(medical_record_map, doc_text=doc_text, rules=batch_rules)
         return {
             "schema_version": CHART_QC_0603_RESULT_SCHEMA_VERSION,
+            "runtime_context": {
+                "run_id": state.get("run_id"),
+                "case_id": state.get("case_id"),
+            },
             "expected_result_codes": expected_codes,
             "rules": [_llm_rule_payload(rule) for rule in batch_rules],
             "medical_record_map": _medical_record_map_summary(medical_record_map, documents=documents),
@@ -536,11 +1024,7 @@ def run_chart_qc_0603(state: GraphState, conn: Any) -> GraphState:
             output_model=ChartQc0603ReviewResult,
             deterministic=True,
         )
-        returned = {
-            str(item.get("code") or "").strip(): item
-            for item in raw.get("results") or []
-            if isinstance(item, dict)
-        }
+        returned = _results_by_code(raw.get("results") or [], [_rule_code(rule) for rule in batch_rules if _rule_code(rule)])
         return returned, meta
 
     def _append_normalized_result(rule: dict[str, Any], item: dict[str, Any], meta: dict[str, Any]) -> None:
@@ -550,11 +1034,18 @@ def run_chart_qc_0603(state: GraphState, conn: Any) -> GraphState:
             medical_record_map=medical_record_map,
             doc_text=doc_text,
         )
-        normalized["llm_meta"] = {"elapsed_ms": meta.get("elapsed_ms"), "model": meta.get("model") or meta.get("model_name")}
+        normalized["llm_meta"] = {
+            "elapsed_ms": meta.get("elapsed_ms"),
+            "model": meta.get("model") or meta.get("model_name"),
+            "llm_mode": meta.get("llm_mode"),
+            "validation_error": meta.get("validation_error"),
+            "remote_error": meta.get("remote_error"),
+        }
         results.append(normalized)
 
     for batch in _chunks(llm_rules, MAX_RULES_PER_LLM_CALL):
         try:
+            _raise_if_cancel_requested(conn, state)
             returned, meta = _call_llm_batch(batch)
             missing_rules: list[dict[str, Any]] = []
             for rule in batch:
@@ -566,6 +1057,7 @@ def run_chart_qc_0603(state: GraphState, conn: Any) -> GraphState:
                     missing_rules.append(rule)
             if missing_rules:
                 try:
+                    _raise_if_cancel_requested(conn, state)
                     retry_returned, retry_meta = _call_llm_batch(missing_rules)
                     for rule in missing_rules:
                         code = _rule_code(rule)

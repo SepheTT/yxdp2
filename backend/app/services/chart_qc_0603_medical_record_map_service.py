@@ -323,6 +323,6 @@ def derive_possible_case_features(text: str, docs: list[dict[str, Any]]) -> dict
         "has_surgery": has_any(["手术记录", "手术名称", "术前讨论", "手术安全核查"]) or "手术记录" in labels,
         "has_anesthesia": has_any(["麻醉记录", "麻醉方法", "麻醉术前访视", "麻醉术后访视"]) or "麻醉记录" in labels,
         "has_death": has_any(["死亡记录", "死亡病例讨论", "死亡时间", "死亡原因"]) or "死亡记录" in labels,
-        "has_transfusion": has_any(["输血", "输血记录", "输血知情同意书"]),
+        "has_transfusion": has_any(["输血记录", "输血记录单", "输血治疗", "输血医嘱", "输注红细胞", "输注血浆", "悬浮红细胞", "血浆输注", "输血反应"]),
         "has_consultation": has_any(["会诊记录", "会诊申请", "会诊意见"]) or "会诊记录" in labels,
     }

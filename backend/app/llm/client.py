@@ -67,6 +67,29 @@ def _strip_think_blocks(text: str) -> str:
     return re.sub(r"<think>[\s\S]*?</think>", "", text).strip()
 
 
+def _loads_jsonish_object(text: str) -> dict[str, Any]:
+    """Parse common JSON-object variants returned by chat models."""
+    content = _strip_think_blocks(str(text or "")).strip()
+    candidates = [content]
+    fenced = re.search(r"```(?:json)?\s*([\s\S]*?)```", content, flags=re.IGNORECASE)
+    if fenced:
+        candidates.append(fenced.group(1).strip())
+    first = content.find("{")
+    last = content.rfind("}")
+    if 0 <= first < last:
+        candidates.append(content[first:last + 1])
+    for candidate in candidates:
+        if not candidate:
+            continue
+        try:
+            parsed = json.loads(candidate)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(parsed, dict):
+            return parsed
+    raise json.JSONDecodeError("No JSON object found", content, 0)
+
+
 def _task_max_tokens(task_name: str, default_value: int) -> int:
     caps = {
         "extract_patient_facts": 1200,
@@ -447,9 +470,8 @@ class LLMClient:
         content = message.get("content")
         parsed: Dict[str, Any] = {}
         if isinstance(content, str):
-            content = _strip_think_blocks(content)
             try:
-                parsed = json.loads(content)
+                parsed = _loads_jsonish_object(content)
             except json.JSONDecodeError:
                 parsed = {"overall_summary": content, "overall_risk_level": "medium"}
 

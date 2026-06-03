@@ -124,8 +124,42 @@ class ChartQc0603MapTests(unittest.TestCase):
         inventory = {item["label"]: item for item in medical_map["document_inventory"]}
         self.assertEqual(inventory["病案首页"]["status"], "uncertain")
 
+    def test_transfusion_feature_ignores_safety_checklist_option_word(self) -> None:
+        from app.services.chart_qc_0603_medical_record_map_service import derive_possible_case_features
+
+        features = derive_possible_case_features(
+            "手术安全核查表：是否需要输血，是□否□。术前备血：是□否□。",
+            [{"section_type": "手术安全核查表"}],
+        )
+
+        self.assertFalse(features["has_transfusion"])
+
 
 class ChartQc0603RunnerTests(unittest.TestCase):
+    def test_llm_jsonish_code_fence_is_parsed(self) -> None:
+        from app.llm.client import _loads_jsonish_object
+
+        parsed = _loads_jsonish_object(
+            '好的，结果如下：\n```json\n{"results":[{"code":"1.1.1","status":"pass"}]}\n```'
+        )
+
+        self.assertEqual(parsed["results"][0]["code"], "1.1.1")
+
+    def test_single_rule_result_recovers_missing_or_wrong_code(self) -> None:
+        from app.graph.nodes.chart_qc_0603 import _results_by_code
+
+        wrong_code = _results_by_code(
+            [{"code": "入院记录完整", "status": "pass", "summary": "符合"}],
+            ["1.1.1"],
+        )
+        missing_code = _results_by_code(
+            [{"status": "pass", "summary": "符合"}],
+            ["1.1.1"],
+        )
+
+        self.assertEqual(wrong_code["1.1.1"]["code"], "1.1.1")
+        self.assertEqual(missing_code["1.1.1"]["code"], "1.1.1")
+
     def test_structured_output_coerces_loose_problem_items(self) -> None:
         from app.llm.structured_output import ChartQc0603ReviewResult
 
@@ -146,6 +180,16 @@ class ChartQc0603RunnerTests(unittest.TestCase):
         self.assertEqual(parsed["results"][0]["problem_items"][0]["label"], "既往史")
         self.assertEqual(parsed["results"][0]["evidence_refs"][0]["quote"], "未见既往史")
 
+    def test_structured_output_accepts_single_top_level_rule_result(self) -> None:
+        from app.llm.structured_output import ChartQc0603ReviewResult
+
+        parsed = ChartQc0603ReviewResult.model_validate(
+            {"code": "2.2.2", "status": "pass", "summary": "符合", "reasoning": "已核查"}
+        ).model_dump()
+
+        self.assertEqual(parsed["results"][0]["code"], "2.2.2")
+        self.assertEqual(parsed["results"][0]["status"], "pass")
+
     def test_review_runtime_options_preserve_rebuild_flag(self) -> None:
         from app.schemas.reviews import RuntimeOptions
 
@@ -155,6 +199,7 @@ class ChartQc0603RunnerTests(unittest.TestCase):
     def test_document_context_uses_relevant_full_section_text(self) -> None:
         from app.graph.nodes.chart_qc_0603 import _document_context
 
+        long_tail = "甲" * 1900 + " 末尾字段 医师签名"
         docs = _document_context(
             {
                 "documents": [
@@ -162,13 +207,36 @@ class ChartQc0603RunnerTests(unittest.TestCase):
                     {"doc_id": "doc_out", "display_name": "出院记录", "section_type": "出院记录", "text_preview": "出院短预览"},
                 ]
             },
-            doc_text={"doc_in": "入院记录 完整既往史 个人史 家族史 体格检查", "doc_out": "出院记录 出院医嘱"},
+            doc_text={"doc_in": f"入院记录 完整既往史 个人史 家族史 体格检查 {long_tail}", "doc_out": "出院记录 出院医嘱"},
             rules=[{"rule_code": "1.1.1", "rule_group_name": "入院", "check_rule": "入院记录包括既往史和体格检查"}],
         )
 
         self.assertEqual([doc["doc_id"] for doc in docs], ["doc_in"])
         self.assertIn("完整既往史", docs[0]["text_preview"])
+        self.assertIn("医师签名", docs[0]["text_preview"])
         self.assertNotIn("短预览", docs[0]["text_preview"])
+
+    def test_cover_sheet_doc_text_includes_original_page_text(self) -> None:
+        from app.graph.nodes.chart_qc_0603 import _doc_text_by_id
+
+        doc_text = _doc_text_by_id(
+            {
+                "documents": [
+                    {
+                        "doc_id": "doc_0001",
+                        "source_section_index": 0,
+                        "display_name": "病案首页",
+                        "section_type": "病案首页",
+                        "pages": [1],
+                    }
+                ]
+            },
+            {"section_files": [{"index": 0, "text": "病案首页 表格诊断"}]},
+            parsed_pages=[{"global_page_no": 1, "text": "首页原页 入院 2024-09-05 出院 2024-09-18 实际住院13天"}],
+        )
+
+        self.assertIn("病案首页 表格诊断", doc_text["doc_0001"])
+        self.assertIn("实际住院13天", doc_text["doc_0001"])
 
     def test_issue_without_landed_evidence_becomes_review_needed(self) -> None:
         from app.graph.nodes.chart_qc_0603 import _normalize_llm_result
@@ -209,6 +277,120 @@ class ChartQc0603RunnerTests(unittest.TestCase):
         self.assertEqual(result["status"], "issue")
         self.assertEqual([item["label"] for item in result["problem_items"]], ["既往史"])
         self.assertEqual(len(result["evidence_refs"]), 1)
+
+    def test_top_level_landed_evidence_can_support_problem_item(self) -> None:
+        from app.graph.nodes.chart_qc_0603 import _normalize_llm_result
+
+        result = _normalize_llm_result(
+            {
+                "code": "1.1.1",
+                "status": "issue",
+                "summary": "缺少既往史",
+                "problem_items": [{"label": "既往史", "detail": "入院记录未见既往史"}],
+                "evidence_refs": [{"source_kind": "document_quote", "doc_id": "doc_0001", "quote": "未见既往史"}],
+            },
+            rule_by_code={"1.1.1": {"rule_title": "入院记录完整", "check_rule": "入院记录包括既往史"}},
+            medical_record_map={"document_inventory": [], "documents": [{"doc_id": "doc_0001"}]},
+            doc_text={"doc_0001": "入院记录：未见既往史。"},
+        )
+
+        self.assertEqual(result["status"], "issue")
+        self.assertEqual(result["problem_items"][0]["evidence_refs"][0]["doc_id"], "doc_0001")
+
+    def test_first_course_traceability_defaults_to_pass_when_not_proven_late(self) -> None:
+        from app.graph.nodes.chart_qc_0603 import _resolve_0603_deterministic_rule
+
+        result = _resolve_0603_deterministic_rule(
+            {"rule_code": "2.1.2", "rule_title": "首诊记录", "check_rule": "首次病程记录的记录时间-入院时间>8小时则认为是不符合，其他情况默认符合"},
+            medical_record_map={
+                "documents": [
+                    {"doc_id": "doc_0001", "display_name": "入院记录", "section_type": "入院记录"},
+                    {"doc_id": "doc_0002", "display_name": "首次病程记录", "section_type": "首次病程记录"},
+                ]
+            },
+            doc_text={"doc_0001": "入院时间：2024-09-05 16:21", "doc_0002": "首次病程记录 未见记录时间"},
+        )
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result["status"], "pass")
+        self.assertIn("默认符合", result["summary"])
+
+    def test_transfusion_followups_are_na_when_no_transfusion_feature(self) -> None:
+        from app.graph.nodes.chart_qc_0603 import _resolve_0603_deterministic_rule
+
+        result = _resolve_0603_deterministic_rule(
+            {"rule_code": "1.11.2", "rule_title": "输血记录", "check_rule": "有输血记录单"},
+            medical_record_map={"documents": [], "possible_case_features": {"has_transfusion": False}},
+            doc_text={},
+        )
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result["status"], "na")
+
+    def test_death_case_discharge_instruction_is_na(self) -> None:
+        from app.graph.nodes.chart_qc_0603 import _resolve_0603_deterministic_rule
+
+        result = _resolve_0603_deterministic_rule(
+            {"rule_code": "1.2.2", "rule_title": "出院医嘱", "check_rule": "有出院医嘱，如有药物注明用法和用量。"},
+            medical_record_map={"documents": [], "possible_case_features": {"has_death": True}},
+            doc_text={},
+        )
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result["status"], "na")
+        self.assertIn("死亡病例", result["summary"])
+
+    def test_progress_interval_passes_when_max_gap_not_over_three_days(self) -> None:
+        from app.graph.nodes.chart_qc_0603 import _resolve_0603_deterministic_rule
+
+        result = _resolve_0603_deterministic_rule(
+            {"rule_code": "2.2.2", "rule_title": "查房频次", "check_rule": "超过3天没有病程记录，即认为不符合"},
+            medical_record_map={
+                "documents": [
+                    {"doc_id": "doc_0001", "display_name": "首次病程记录", "section_type": "首次病程记录"},
+                    {"doc_id": "doc_0002", "display_name": "日常病程记录", "section_type": "日常病程记录"},
+                    {"doc_id": "doc_0003", "display_name": "日常病程记录", "section_type": "日常病程记录"},
+                ]
+            },
+            doc_text={
+                "doc_0001": "首次病程记录 2024-09-06 11:09 入院时间：2024-09-05 16:21",
+                "doc_0002": "病程记录 2024-09-08 15:44 继续治疗。病程记录 2024-09-10 17:30 处理便血。",
+                "doc_0003": "病程记录 2024-09-13 08:08 复查。病程记录 2024-09-16 10:19 观察。病程记录 2024-09-18 06:30 死亡时间：2024-09-18 06:30",
+            },
+        )
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result["status"], "pass")
+        self.assertEqual(result["source"], "deterministic_0603_progress_interval")
+
+    def test_progress_similarity_deterministic_pass_below_threshold(self) -> None:
+        from app.graph.nodes.chart_qc_0603 import _resolve_0603_deterministic_rule
+
+        result = _resolve_0603_deterministic_rule(
+            {"rule_code": "3.2.2", "rule_title": "病程记录复制粘贴", "check_rule": "两次及以上病程记录内容相似度≥95%"},
+            medical_record_map={
+                "documents": [
+                    {"doc_id": "doc_0001", "display_name": "首次病程记录", "section_type": "首次病程记录"},
+                    {"doc_id": "doc_0002", "display_name": "日常病程记录", "section_type": "日常病程记录"},
+                ]
+            },
+            doc_text={
+                "doc_0001": "首次病程记录 患者肺癌病史多年，本次因进食差入院，计划完善检查。",
+                "doc_0002": "病程记录 患者今日出现便血，已请肛肠科会诊并予对症处理。",
+            },
+        )
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result["status"], "pass")
+        self.assertEqual(result["source"], "deterministic_0603_progress_similarity")
+
+    def test_runner_cancel_check_raises_inside_long_loop(self) -> None:
+        from app.graph.cancellation import ReviewRunCancelled
+        from app.graph.nodes.chart_qc_0603 import _raise_if_cancel_requested
+
+        with patch("app.graph.nodes.chart_qc_0603.fetch_one", return_value={"cancel_requested_at": "2026-06-03T10:39:12Z"}):
+            with self.assertRaises(ReviewRunCancelled):
+                _raise_if_cancel_requested(object(), {"run_id": "run-cancel"})
 
 
 class ChartQc0603FinalizeTests(unittest.TestCase):

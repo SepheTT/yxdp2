@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Literal, Optional
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class ExtractPatientFactsResult(BaseModel):
@@ -181,6 +181,20 @@ class ChartQc0603RuleResult(BaseModel):
 
 class ChartQc0603ReviewResult(BaseModel):
     results: List[ChartQc0603RuleResult] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_top_level_result(cls, value: Any) -> Any:
+        if isinstance(value, dict) and "results" not in value:
+            if any(key in value for key in ("code", "status", "summary", "reasoning")):
+                return {"results": [value]}
+            normalized = []
+            for code, result in value.items():
+                if isinstance(result, dict):
+                    normalized.append({"code": str(code), **result})
+            if normalized:
+                return {"results": normalized}
+        return value
 
     @field_validator("results", mode="before")
     @classmethod
