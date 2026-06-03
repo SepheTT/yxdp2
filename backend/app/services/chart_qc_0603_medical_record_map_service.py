@@ -201,6 +201,16 @@ def _effective_section_type(section_type: str, text: str) -> tuple[str, str | No
     return section_type, None
 
 
+def _source_section_index(section: dict[str, Any], fallback_index: int) -> int:
+    try:
+        value = section.get("index")
+        if value is not None:
+            return int(value)
+    except (TypeError, ValueError):
+        pass
+    return fallback_index
+
+
 def build_medical_record_map_from_sections(
     *,
     case_id: str,
@@ -244,7 +254,7 @@ def build_medical_record_map_from_sections(
             classification_reason = f"0603 地图按页首强标题从“{original_section_type}”纠正为“{section_type}”。"
         doc = {
             "doc_id": f"doc_{index + 1:04d}",
-            "source_section_index": section.get("index", index),
+            "source_section_index": _source_section_index(section, index),
             "section_type": section_type,
             "display_name": section_type or f"文书 {index + 1}",
             "semantic_roles": definition.get("roles") or [],

@@ -193,6 +193,16 @@ def _parsed_page_text_by_global_page(parsed_pages: list[dict[str, Any]] | None) 
     return result
 
 
+def _section_index_from_doc_id(doc_id: str) -> int | None:
+    match = re.fullmatch(r"doc_(\d{4,})", str(doc_id or ""))
+    if not match:
+        return None
+    try:
+        return int(match.group(1)) - 1
+    except ValueError:
+        return None
+
+
 def _doc_text_by_id(
     medical_record_map: dict[str, Any],
     document_sections: dict[str, Any],
@@ -211,7 +221,8 @@ def _doc_text_by_id(
         try:
             section_index = int(doc.get("source_section_index"))
         except (TypeError, ValueError):
-            section_index = -1
+            fallback_index = _section_index_from_doc_id(doc_id)
+            section_index = fallback_index if fallback_index is not None else -1
         text_parts = [section_text.get(section_index, "")]
         display_name = str(doc.get("display_name") or doc.get("section_type") or "")
         if "病案首页" in display_name or "首页" == display_name.strip():
@@ -499,6 +510,13 @@ def _document_matches_label(doc: dict[str, Any], label: str) -> bool:
     return normalized in section_type
 
 
+def _document_label_rank(doc: dict[str, Any], desired_labels: list[str]) -> int:
+    for index, label in enumerate(desired_labels):
+        if _document_matches_label(doc, label):
+            return index
+    return len(desired_labels)
+
+
 def _document_context(
     medical_record_map: dict[str, Any],
     *,
@@ -509,10 +527,17 @@ def _document_context(
     snippet_keywords = _snippet_keywords_for_rules(rules)
     source_docs = [doc for doc in medical_record_map.get("documents") or [] if isinstance(doc, dict)]
     if desired_labels:
+        selected_with_index = [
+            (index, doc)
+            for index, doc in enumerate(source_docs)
+            if any(_document_matches_label(doc, label) for label in desired_labels)
+        ]
         selected = [
             doc
-            for doc in source_docs
-            if any(_document_matches_label(doc, label) for label in desired_labels)
+            for _index, doc in sorted(
+                selected_with_index,
+                key=lambda item: (_document_label_rank(item[1], desired_labels), item[0]),
+            )
         ]
         if not selected:
             selected = source_docs
@@ -953,6 +978,12 @@ def _missing_targets_from_result(item: dict[str, Any]) -> list[str]:
             continue
         for key in ("missing_target", "claimed_absent_term"):
             add(problem.get(key))
+        for key in ("label", "detail"):
+            for match in re.finditer(r"[\"'“‘《](?P<target>[^\"'”’》]{2,40})[\"'”’》]", str(problem.get(key) or "")):
+                add(match.group("target"))
+    for key in ("summary", "reasoning"):
+        for match in re.finditer(r"[\"'“‘《](?P<target>[^\"'”’》]{2,40})[\"'”’》]", str(item.get(key) or "")):
+            add(match.group("target"))
     return targets
 
 
@@ -1006,6 +1037,10 @@ def _diagnosis_missing_target_already_present(
         if compact_target and compact_target in source_text:
             return target
     return None
+
+
+def _has_stable_document(medical_record_map: dict[str, Any], label: str) -> bool:
+    return bool(_docs_matching_label(medical_record_map, label))
 
 
 def _normalize_llm_result(
@@ -1062,6 +1097,16 @@ def _normalize_llm_result(
             **item,
             "summary": f"需复核：模型声称缺少“{existing_missing_target}”，但诊断来源文书中已出现该内容，未自动判为明确缺陷。",
             "reasoning": "0603 对漏诊/缺诊类 issue 进行全源复核；被声称缺失的诊断已在诊断来源中出现。",
+        }
+    if status == "issue" and code == "3.3.2" and not _has_stable_document(medical_record_map, "出院记录"):
+        status = "review_needed"
+        validated_problem_items = []
+        validated_refs = []
+        validation_errors.append("stable_discharge_record_required_for_3_3_2_issue")
+        item = {
+            **item,
+            "summary": "需复核：出院记录未被稳定识别，不能仅用病案首页内的出院诊断字段判定首页主要诊断与出院记录不一致。",
+            "reasoning": "3.3.2 比对对象是病案首页主要诊断与出院记录；当前没有稳定的出院记录文书，因此不输出高置信 issue。",
         }
     if status == "issue" and (not validated_problem_items or not landed):
         status = "review_needed"

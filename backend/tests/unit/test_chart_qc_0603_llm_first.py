@@ -167,6 +167,36 @@ class ChartQc0603MapTests(unittest.TestCase):
         inventory = {item["label"]: item for item in medical_map["document_inventory"]}
         self.assertEqual(inventory["首次病程记录"]["status"], "present")
 
+    def test_map_source_section_index_falls_back_when_input_index_is_none(self) -> None:
+        from app.services.chart_qc_0603_medical_record_map_service import build_medical_record_map_from_sections
+
+        medical_map, _warnings = build_medical_record_map_from_sections(
+            case_id="case-1",
+            case_version=1,
+            run_id="run-1",
+            section_schema_hash="schema",
+            section_schema={
+                "sections": [
+                    {"section_type": "会诊记录", "is_required": False, "semantic_roles": ["consultation_note"], "keywords": ["会诊记录"]},
+                ]
+            },
+            document_sections={
+                "scan_summary": {"total_chars": 100, "total_pages": 1, "sections_found": 1},
+                "section_files": [
+                    {
+                        "index": None,
+                        "section_type": "会诊记录",
+                        "pages": [1],
+                        "text": "会诊记录 申请时间：2024-02-25 09:00 会诊时间：2024-02-25 09:05",
+                        "char_count": 45,
+                    }
+                ],
+            },
+            source="test",
+        )
+
+        self.assertEqual(medical_map["documents"][0]["source_section_index"], 0)
+
 
 class ChartQc0603RunnerTests(unittest.TestCase):
     def test_llm_jsonish_code_fence_is_parsed(self) -> None:
@@ -288,6 +318,24 @@ class ChartQc0603RunnerTests(unittest.TestCase):
         self.assertIn("相关证据片段", docs[0]["text_preview"])
         self.assertIn("不适随诊", docs[0]["text_preview"])
 
+    def test_document_context_prioritizes_specific_required_document_before_generic_progress(self) -> None:
+        from app.graph.nodes.chart_qc_0603 import _document_context
+
+        source_docs = [
+            {"doc_id": f"doc_{index:04d}", "display_name": "日常病程记录", "section_type": "日常病程记录", "text_preview": "病程"}
+            for index in range(1, 14)
+        ]
+        source_docs.append({"doc_id": "doc_0014", "display_name": "会诊记录", "section_type": "会诊记录", "text_preview": "会诊记录原文"})
+
+        docs = _document_context(
+            {"documents": source_docs},
+            doc_text={doc["doc_id"]: doc["text_preview"] for doc in source_docs},
+            rules=[{"rule_code": "1.10.2", "rule_group_name": "会诊", "check_rule": "会诊类型为急会诊时检查申请时间和到达时间"}],
+        )
+
+        self.assertEqual(docs[0]["doc_id"], "doc_0014")
+        self.assertIn("doc_0014", [doc["doc_id"] for doc in docs])
+
     def test_cover_sheet_doc_text_includes_original_page_text(self) -> None:
         from app.graph.nodes.chart_qc_0603 import _doc_text_by_id
 
@@ -309,6 +357,27 @@ class ChartQc0603RunnerTests(unittest.TestCase):
 
         self.assertIn("病案首页 表格诊断", doc_text["doc_0001"])
         self.assertIn("实际住院13天", doc_text["doc_0001"])
+
+    def test_doc_text_by_id_falls_back_to_doc_ordinal_for_legacy_maps(self) -> None:
+        from app.graph.nodes.chart_qc_0603 import _doc_text_by_id
+
+        doc_text = _doc_text_by_id(
+            {
+                "documents": [
+                    {"doc_id": "doc_0001", "display_name": "病案首页", "section_type": "病案首页"},
+                    {"doc_id": "doc_0002", "display_name": "会诊记录", "section_type": "会诊记录"},
+                ]
+            },
+            {
+                "section_files": [
+                    {"index": 0, "text": "病案首页"},
+                    {"index": 1, "text": "会诊记录 申请时间：2024-02-25 09:00 会诊时间：2024-02-25 09:05"},
+                ]
+            },
+        )
+
+        self.assertIn("会诊记录", doc_text["doc_0002"])
+        self.assertIn("09:05", doc_text["doc_0002"])
 
     def test_issue_without_landed_evidence_becomes_review_needed(self) -> None:
         from app.graph.nodes.chart_qc_0603 import _normalize_llm_result
@@ -354,6 +423,90 @@ class ChartQc0603RunnerTests(unittest.TestCase):
         self.assertEqual(result["status"], "review_needed")
         self.assertIn("化疗后骨髓抑制", result["summary"])
         self.assertTrue(any("claimed_missing_target_present" in error for error in result["evidence_validation_errors"]))
+
+    def test_missing_diagnosis_claim_uses_quoted_target_when_structured_field_missing(self) -> None:
+        from app.graph.nodes.chart_qc_0603 import _normalize_llm_result
+
+        result = _normalize_llm_result(
+            {
+                "code": "1.3.1",
+                "status": "issue",
+                "summary": "入院诊断未包含'化疗后骨髓抑制'，存在漏诊。",
+                "reasoning": "入院记录和首次病程记录均未列出该诊断。",
+                "problem_items": [
+                    {
+                        "label": "入院诊断遗漏'化疗后骨髓抑制'",
+                        "evidence_refs": [
+                            {
+                                "source_kind": "document_quote",
+                                "doc_id": "doc_0002",
+                                "quote": "白细胞1.59，中性粒细胞绝对数0.37",
+                            }
+                        ],
+                    }
+                ],
+            },
+            rule_by_code={
+                "1.3.1": {
+                    "rule_title": "入院诊断准确、全面",
+                    "check_rule": "根据入院记录的现病史和疾病史，推断是否存在漏诊断的情况",
+                }
+            },
+            medical_record_map={
+                "document_inventory": [],
+                "documents": [
+                    {"doc_id": "doc_0001", "display_name": "病案首页", "section_type": "病案首页"},
+                    {"doc_id": "doc_0002", "display_name": "入院记录", "section_type": "入院记录"},
+                ],
+            },
+            doc_text={
+                "doc_0001": "入院诊断：食管恶性肿瘤 化疗后骨髓抑制",
+                "doc_0002": "白细胞1.59，中性粒细胞绝对数0.37",
+            },
+        )
+
+        self.assertEqual(result["status"], "review_needed")
+        self.assertIn("化疗后骨髓抑制", result["summary"])
+
+    def test_3_3_2_issue_requires_stable_discharge_record(self) -> None:
+        from app.graph.nodes.chart_qc_0603 import _normalize_llm_result
+
+        result = _normalize_llm_result(
+            {
+                "code": "3.3.2",
+                "status": "issue",
+                "summary": "首页主要诊断与出院记录不一致。",
+                "problem_items": [
+                    {
+                        "label": "诊断不一致",
+                        "evidence_refs": [
+                            {"source_kind": "document_quote", "doc_id": "doc_0001", "quote": "主要诊断：恶性肿瘤支持治疗"},
+                            {"source_kind": "document_quote", "doc_id": "doc_0001", "quote": "出院诊断：食管恶性肿瘤"},
+                        ],
+                    }
+                ],
+            },
+            rule_by_code={
+                "3.3.2": {
+                    "rule_title": "诊断信息准确",
+                    "check_rule": "首页主要诊断与出院记录一致",
+                }
+            },
+            medical_record_map={
+                "document_inventory": [
+                    {"label": "出院记录", "status": "uncertain", "confidence_level": "low", "doc_ids": []},
+                ],
+                "documents": [
+                    {"doc_id": "doc_0001", "display_name": "病案首页", "section_type": "病案首页"},
+                ],
+            },
+            doc_text={
+                "doc_0001": "主要诊断：恶性肿瘤支持治疗\n出院诊断：食管恶性肿瘤",
+            },
+        )
+
+        self.assertEqual(result["status"], "review_needed")
+        self.assertIn("出院记录未被稳定识别", result["summary"])
 
     def test_problem_items_keep_only_validated_evidence(self) -> None:
         from app.graph.nodes.chart_qc_0603 import _normalize_llm_result
