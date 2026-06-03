@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class ExtractPatientFactsResult(BaseModel):
@@ -124,6 +124,123 @@ class SkillFinding(BaseModel):
 
 class SkillReasoningResult(BaseModel):
     findings: List[SkillFinding] = Field(default_factory=list)
+
+
+class ChartQc0603EvidenceRef(BaseModel):
+    source_kind: Literal["document_quote", "medical_record_map"] = "document_quote"
+    doc_id: Optional[str] = None
+    quote: Optional[str] = None
+    inventory_label: Optional[str] = None
+    page: Optional[int] = None
+    note: Optional[str] = None
+
+
+class ChartQc0603ProblemItem(BaseModel):
+    label: str = ""
+    detail: str = ""
+    evidence_refs: List[ChartQc0603EvidenceRef] = Field(default_factory=list)
+
+    @field_validator("evidence_refs", mode="before")
+    @classmethod
+    def _coerce_evidence_refs(cls, value: Any) -> Any:
+        return _coerce_chart_qc_0603_evidence_refs(value)
+
+
+class ChartQc0603RuleResult(BaseModel):
+    code: str = ""
+    status: Literal["pass", "issue", "na", "review_needed"] = "review_needed"
+    summary: str = ""
+    reasoning: str = ""
+    problem_items: List[ChartQc0603ProblemItem] = Field(default_factory=list)
+    evidence_refs: List[ChartQc0603EvidenceRef] = Field(default_factory=list)
+    confidence: float = 0.5
+
+    @field_validator("problem_items", mode="before")
+    @classmethod
+    def _coerce_problem_items(cls, value: Any) -> Any:
+        if value in (None, ""):
+            return []
+        if isinstance(value, list):
+            return [_coerce_chart_qc_0603_problem_item(item) for item in value]
+        if isinstance(value, str):
+            return [_coerce_chart_qc_0603_problem_item(value)]
+        if isinstance(value, dict):
+            if any(key in value for key in ("label", "detail", "evidence_refs")):
+                return [value]
+            return [
+                _coerce_chart_qc_0603_problem_item({"label": str(label), "detail": str(detail)})
+                for label, detail in value.items()
+            ]
+        return []
+
+    @field_validator("evidence_refs", mode="before")
+    @classmethod
+    def _coerce_evidence_refs(cls, value: Any) -> Any:
+        return _coerce_chart_qc_0603_evidence_refs(value)
+
+
+class ChartQc0603ReviewResult(BaseModel):
+    results: List[ChartQc0603RuleResult] = Field(default_factory=list)
+
+    @field_validator("results", mode="before")
+    @classmethod
+    def _coerce_results(cls, value: Any) -> Any:
+        if value in (None, ""):
+            return []
+        if isinstance(value, list):
+            return value
+        if isinstance(value, dict):
+            if any(key in value for key in ("code", "status", "summary", "reasoning")):
+                return [value]
+            normalized = []
+            for code, result in value.items():
+                if isinstance(result, dict):
+                    normalized.append({"code": str(code), **result})
+                else:
+                    normalized.append({"code": str(code), "status": "review_needed", "summary": str(result)})
+            return normalized
+        return []
+
+
+def _coerce_chart_qc_0603_evidence_refs(value: Any) -> Any:
+    if value in (None, ""):
+        return []
+    if isinstance(value, list):
+        return [
+            item
+            for item in (_coerce_chart_qc_0603_evidence_ref(item) for item in value)
+            if item is not None
+        ]
+    if isinstance(value, str):
+        return [_coerce_chart_qc_0603_evidence_ref(value)]
+    if isinstance(value, dict):
+        return [value]
+    return []
+
+
+def _coerce_chart_qc_0603_evidence_ref(value: Any) -> dict[str, Any] | None:
+    if value in (None, ""):
+        return None
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, str):
+        return {"source_kind": "document_quote", "quote": value}
+    return {"source_kind": "document_quote", "quote": str(value)}
+
+
+def _coerce_chart_qc_0603_problem_item(value: Any) -> dict[str, Any]:
+    if isinstance(value, dict):
+        label = str(value.get("label") or value.get("name") or value.get("title") or value.get("detail") or "").strip()
+        detail = str(value.get("detail") or value.get("description") or label).strip()
+        refs = _coerce_chart_qc_0603_evidence_refs(value.get("evidence_refs"))
+        return {
+            **value,
+            "label": label or detail,
+            "detail": detail or label,
+            "evidence_refs": refs,
+        }
+    text = str(value or "").strip()
+    return {"label": text, "detail": text, "evidence_refs": []}
 
 
 class StrategyReviewResult(BaseModel):

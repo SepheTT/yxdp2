@@ -641,7 +641,7 @@ def _ensure_version(conn: Any, *, skill_id: str, manifest: dict[str, Any]) -> di
 
     release_note = (
         "Chart-QC 0519 package-backed materialization from canonical-chart-qc-0519-package; "
-        "Excel 默认符合 rules emit pass without LLM."
+        "blank Excel 检查规则 rows emit pass without LLM."
     )
     execute(conn, "UPDATE skill_versions SET is_published = 0 WHERE skill_id = %s", (skill_id,))
     execute(

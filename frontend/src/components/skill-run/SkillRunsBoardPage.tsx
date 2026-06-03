@@ -79,6 +79,9 @@ const OUTCOME_META: Record<
   normal: { badge: "success", label: "正常输出" },
   insufficient_info: { badge: "warning", label: "信息不足" },
   blocked: { badge: "warning", label: "阻断" },
+  issue: { badge: "warning", label: "存在问题" },
+  review_needed: { badge: "warning", label: "需复核" },
+  ok: { badge: "success", label: "全部符合" },
 };
 
 const ALL_VALUE = "__all__";

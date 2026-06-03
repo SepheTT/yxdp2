@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any, Literal, TypedDict
 
 RunStatus = Literal["enqueueing", "queued", "running", "success", "failed", "blocked", "cancelled", "partial_failed"]
-FinalOutcome = Literal["normal", "insufficient_info", "blocked"]
+FinalOutcome = Literal["normal", "insufficient_info", "blocked", "issue", "review_needed", "ok"]
 
 
 class GraphFlags(TypedDict, total=False):
@@ -89,6 +89,9 @@ class GraphState(TypedDict, total=False):
     platform_reasoning_executed: bool
     unit_outcomes: list[dict[str, Any]]
     outcome_summary: dict[str, Any]
+    chart_qc_0603_result: dict[str, Any]
+    chart_qc_0603_medical_record_map: dict[str, Any]
+    result_schema_version: str
     aggregator_version: str
     missing_facts: list[str]
     missing_facts_raw: dict[str, list[str]]

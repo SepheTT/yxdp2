@@ -30,6 +30,7 @@ from app.graph.nodes.extract_table_facts import extract_table_facts
 from app.graph.nodes.finalize_run import finalize_run
 from app.graph.nodes.aggregate_findings import aggregate_findings
 from app.graph.nodes.build_document_sections import build_document_sections
+from app.graph.nodes.chart_qc_0603 import ensure_current_medical_record_map, run_chart_qc_0603
 from app.graph.nodes.build_extension_facts import build_extension_facts
 from app.graph.nodes.build_report_inputs import build_report_inputs
 from app.graph.nodes.compile_chart_qc_report import compile_chart_qc_report
@@ -58,6 +59,7 @@ from app.graph.nodes.synth_clinical_facts_for_table import synth_clinical_facts_
 from app.graph.progress import ProgressCallback, make_node_wrapper, noop_callback
 from app.graph.state import GraphState
 from app.services.case_structured_facts_service import persist_case_structured_facts_snapshot
+from app.services.chart_qc_0603_medical_record_map_service import CHART_QC_0603_CONTRACT_ID
 from app.services.llm_registry_service import register_run_resolver_context
 
 logger = logging.getLogger(__name__)
@@ -188,6 +190,8 @@ def _select_skill_path(state: GraphState) -> str:
     """
     if _is_table_batch_runtime(state):
         return "table_batch"
+    if str(state.get("facts_contract_id") or "").strip() == CHART_QC_0603_CONTRACT_ID:
+        return "chart_qc_0603"
 
     meta_bundle = state.get("skill_meta_bundle") or {}
     review_types = state.get("review_types") or []
@@ -385,6 +389,12 @@ class ReviewWorkflow:
         def node_build_extension_facts(state: GraphState) -> GraphState:
             return build_extension_facts(state)
 
+        def node_ensure_current_medical_record_map(state: GraphState) -> GraphState:
+            return ensure_current_medical_record_map(state, conn)
+
+        def node_run_chart_qc_0603(state: GraphState) -> GraphState:
+            return run_chart_qc_0603(state, conn)
+
         def node_project_compiler_shadow(state: GraphState) -> GraphState:
             return project_compiler_shadow(state, conn)
 
@@ -449,6 +459,11 @@ class ReviewWorkflow:
         graph.add_node("populate_chart_assets", _wrap("populate_chart_assets", node_populate_chart_assets))
         graph.add_node("build_extension_facts", _wrap("build_extension_facts", node_build_extension_facts))
         graph.add_node("derive_skill_views", _wrap("derive_skill_views", derive_skill_views))
+        graph.add_node(
+            "ensure_current_medical_record_map",
+            _wrap("ensure_current_medical_record_map", node_ensure_current_medical_record_map),
+        )
+        graph.add_node("run_chart_qc_0603", _wrap("run_chart_qc_0603", node_run_chart_qc_0603))
         graph.add_node("blocked_skills", _node_set_blocked_skills)
         graph.add_node("blocked_compiler_mismatch", _node_set_blocked_compiler_mismatch)
         graph.add_node("blocked_structured_facts", _node_set_blocked_structured_facts)
@@ -560,8 +575,11 @@ class ReviewWorkflow:
                 "rules_only": "run_skill_reasoning",
                 "platform_then_rules": "run_reasoning_units",
                 "table_batch": "run_prescription_review_engine",
+                "chart_qc_0603": "ensure_current_medical_record_map",
             },
         )
+        graph.add_edge("ensure_current_medical_record_map", "run_chart_qc_0603")
+        graph.add_edge("run_chart_qc_0603", "finalize")
         graph.add_edge("generate_artifact_from_blueprint", "finalize")
 
         # Platform path: units first, then rules (rules appends, skips platform_prompt review_types)

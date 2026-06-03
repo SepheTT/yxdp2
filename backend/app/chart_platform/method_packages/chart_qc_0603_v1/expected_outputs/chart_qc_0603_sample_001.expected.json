@@ -1,0 +1,14 @@
+{
+  "assertions": [
+    {
+      "args": {
+        "finding_type": "issue"
+      },
+      "assertion_id": "finding_count_non_negative",
+      "expected": 0,
+      "kind": "finding_count_at_least"
+    }
+  ],
+  "example_id": "chart_qc_0603_sample_001",
+  "schema_version": "clinical-expected-output/v1"
+}

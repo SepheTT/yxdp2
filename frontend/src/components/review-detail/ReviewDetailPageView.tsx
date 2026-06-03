@@ -83,7 +83,10 @@ const isIssueFinding = (item: { finding_type: string }) => ISSUE_TYPES.has(item.
 const FINAL_OUTCOME_LABEL: Record<string, string> = {
   normal: "正常输出",
   insufficient_info: "信息不足",
-  blocked: "阻断"
+  blocked: "阻断",
+  issue: "存在问题",
+  review_needed: "需复核",
+  ok: "全部符合"
 };
 
 const CLINICAL_OUTCOME_LABEL: Record<string, string> = {

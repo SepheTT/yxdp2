@@ -1,0 +1,45 @@
+{
+  "clinical_domains": [
+    "chart_qc",
+    "medical_record_quality",
+    "inpatient_record_quality"
+  ],
+  "derived_views": {
+    "enabled": true,
+    "optional_views": [
+      "clinical_phase_draft"
+    ],
+    "persistence": "run_local",
+    "required_local_views": []
+  },
+  "evidence_policy": {
+    "priority": [
+      "case_chunk"
+    ]
+  },
+  "execution_model": {
+    "notes": "UI case runs must fall through V2 dispatch and enter the Graph 0603 branch.",
+    "runner": "graph_chart_qc_0603",
+    "uses_declarative_v2": false
+  },
+  "launch_contract": {},
+  "required_case_views": [],
+  "run_contract": {
+    "needs_case": true,
+    "needs_data_source": false,
+    "needs_kb_selector": false,
+    "needs_rule_selector": false,
+    "supports_case_upload": true
+  },
+  "ui_manifest": {
+    "badges": [
+      "病历质控",
+      "0603",
+      "LLM-first",
+      "review_needed"
+    ],
+    "display_name": "病历质控0603",
+    "empty_state_hint": "上传或选择住院病历后运行。可选择重新生成病历地图。",
+    "short_description": "LLM-first 病历质控：先生成当前病历地图，再按 Excel 检查规则输出 pass/issue/na/review_needed。"
+  }
+}

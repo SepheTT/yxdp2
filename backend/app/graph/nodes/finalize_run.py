@@ -218,14 +218,20 @@ def finalize_run(state: GraphState, conn, started_at: datetime) -> GraphState:
     }
     if isinstance(table_batch_report, dict) and table_batch_report:
         analysis_result["table_batch_report"] = table_batch_report
+    chart_qc_0603_result = state.get("chart_qc_0603_result")
+    if isinstance(chart_qc_0603_result, dict) and chart_qc_0603_result:
+        analysis_result["chart_qc_0603_result"] = chart_qc_0603_result
 
     # Build platform context snapshot for result page display
     platform_context = _build_platform_context(state)
-    result_schema_version = (
-        "table_batch_report_v2"
-        if isinstance(table_batch_report, dict) and table_batch_report.get("schema_version") == "v2"
-        else "case_platform_v1"
-    )
+    if isinstance(chart_qc_0603_result, dict) and chart_qc_0603_result:
+        result_schema_version = str(state.get("result_schema_version") or "chart_qc_0603_v1")
+    else:
+        result_schema_version = (
+            "table_batch_report_v2"
+            if isinstance(table_batch_report, dict) and table_batch_report.get("schema_version") == "v2"
+            else "case_platform_v1"
+        )
     analysis_result_json = dumps_json(analysis_result)
     if (
         isinstance(table_batch_report, dict)

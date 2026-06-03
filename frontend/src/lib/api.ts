@@ -27,7 +27,7 @@ export type RunStatus =
   | "failed"
   | "blocked"
   | "cancelled";
-export type FinalOutcome = "normal" | "insufficient_info" | "blocked";
+export type FinalOutcome = "normal" | "insufficient_info" | "blocked" | "issue" | "review_needed" | "ok";
 
 export type ApiError = {
   code?: string;
@@ -1018,6 +1018,7 @@ export type SkillRunDetail = {
   run_id: string;
   runner_scope: SkillScope;
   status: RunStatus | string;
+  final_outcome?: FinalOutcome | string | null;
   primary_skill_id?: string | null;
   skill_scope?: SkillScope | null;
   capability_type?: string | null;

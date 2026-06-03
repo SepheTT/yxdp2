@@ -77,6 +77,7 @@ def _task_max_tokens(task_name: str, default_value: int) -> int:
         "generate_report": 1200,
         "generate_artifact_from_blueprint": 4000,
         "skill_platform_product_intent_resolution": 600,
+        "chart_qc_0603_review": 5000,
     }
     cap = caps.get(task_name, default_value)
     return max(200, min(default_value, cap))
@@ -536,6 +537,25 @@ class LLMClient:
                 "rationale": "mock mode does not resolve product intent",
                 "unsupported_segments": [],
             }
+
+        if task_name == "chart_qc_0603_review":
+            results = []
+            for rule in context.get("rules") or []:
+                code = str((rule or {}).get("code") or (rule or {}).get("rule_code") or "")
+                if not code:
+                    continue
+                results.append(
+                    {
+                        "code": code,
+                        "status": "review_needed",
+                        "summary": "mock mode 未执行病历质控判断，需要人工复核。",
+                        "reasoning": "LLM_MOCK_MODE=true，0603 runner 保守返回 review_needed。",
+                        "problem_items": [],
+                        "evidence_refs": [],
+                        "confidence": 0.0,
+                    }
+                )
+            return {"results": results}
 
         if task_name == "generate_artifact_from_blueprint":
             blueprint = context.get("artifact_blueprint") or {}

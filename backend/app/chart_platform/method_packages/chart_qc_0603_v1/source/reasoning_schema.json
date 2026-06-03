@@ -1,0 +1,8 @@
+{
+  "method_version": "chart-qc-0603-llm-first/v1.0.0",
+  "notes": "0603 does not use platform reasoning_schema; workflow routes by facts_contract_id to the dedicated 0603 runner.",
+  "reasoning_units": [],
+  "review_type": "chart_qc_case_review",
+  "schema_id": "chart_qc_0603_v1",
+  "schema_version": "reasoning_schema_v0"
+}

@@ -1,0 +1,16 @@
+{
+  "accepts_file_types": [
+    "pdf"
+  ],
+  "max_files_per_run": 1,
+  "mode": "case_review",
+  "needs_case_pdf": true,
+  "needs_table_file": false,
+  "result_surface": "chart_qc_0603_result",
+  "runner_scope": "case",
+  "runtime_options": {
+    "rebuild_medical_record_map": true
+  },
+  "schema_version": "clinical-launch-contract/v1",
+  "supports_case_upload": true
+}

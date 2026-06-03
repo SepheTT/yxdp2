@@ -493,18 +493,32 @@ def _normalize_rows(rows: list[dict[str, str]]) -> list[dict[str, Any]]:
     for row in rows:
         row_id = str(row.get("ID") or "").strip()
         code = str(row.get("CODE") or "").strip()
-        name = str(row.get("NAME") or "").strip()
-        if not row_id.isdigit() or not code or not name:
+        source_name = str(row.get("NAME") or "").strip()
+        if not row_id.isdigit() or not code or not source_name:
             continue
         group_code = _group_code(code)
         group_name = str(row.get("STD_EVALUATION_NAME") or "").strip()
         check_field = str(row.get("检查字段") or "").strip()
         check_rule = str(row.get("检查规则") or "").strip()
-        default_pass = _is_default_check_field(check_field)
+        default_pass = not bool(check_rule)
         inspection_scope = _inspection_scope(check_field, group_code, rule_code=code)
-        rule_requirement = check_rule or name
+        if default_pass:
+            inspection_scope = {
+                **inspection_scope,
+                "default_pass": True,
+                "scope_kind": "default_pass",
+                "section_roles": [],
+                "mapping_source": "xlsx_blank_check_rule_v1",
+                "mapping_status": "default_pass",
+            }
+        rule_requirement = check_rule or "检查规则为空，按 0519 规则配置默认符合"
         qc_category, qc_lane = _classify_rule(code)
-        requires_system_data = _requires_system_data(code, name)
+        requires_system_data = _requires_system_data(code, check_rule)
+        trigger_condition = (
+            f"病历证据显示不符合规则 {code}。检查规则：{check_rule}"
+            if check_rule
+            else f"规则 {code} 检查规则为空，按配置默认符合。"
+        )
         rule = {
             "source_row_id": row_id,
             "source_workbook": SOURCE_WORKBOOK_NAME,
@@ -514,13 +528,16 @@ def _normalize_rows(rows: list[dict[str, str]]) -> list[dict[str, Any]]:
                 "STD_EVALUATION_CODE": str(row.get("STD_EVALUATION_CODE") or "").strip(),
                 "STD_EVALUATION_NAME": group_name,
                 "CODE": code,
-                "NAME": name,
+                "NAME": source_name,
                 "检查字段": check_field,
                 "检查规则": check_rule,
             },
             "rule_id": f"chart_qc_0519_rule_{_safe_id(code)}",
             "rule_code": code,
-            "rule_name": name,
+            "rule_name": rule_requirement,
+            "rule_title": source_name,
+            "source_name": source_name,
+            "rule_requirement": rule_requirement,
             "rule_group_code": group_code,
             "rule_group_name": group_name,
             "parent_number": str(row.get("PARENT_NUMBER") or "").strip(),
@@ -535,7 +552,7 @@ def _normalize_rows(rows: list[dict[str, str]]) -> list[dict[str, Any]]:
             "check_rule": check_rule,
             "default_pass": default_pass,
             "inspection_scope": inspection_scope,
-            "trigger_condition": f"病历证据显示不符合规则 {code}「{name}」。检查规则：{rule_requirement}",
+            "trigger_condition": trigger_condition,
             "evidence_required": True,
             "evidence_fields": EVIDENCE_FIELDS,
             "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
@@ -554,10 +571,10 @@ def _normalize_rows(rows: list[dict[str, str]]) -> list[dict[str, Any]]:
                 "status": "pass",
                 "raw_result": "pass",
                 "source": "rule_table_default",
-                "reason": "规则表“检查字段”为“默认符合”，按 0519 规则配置直接判定通过；本项未进行病历内容核查。",
-                "conclusion": "默认符合（未实际核查）",
+                "reason": "规则表“检查规则”为空，按 0519 规则配置直接判定通过；本项未进行病历内容核查。",
+                "conclusion": "默认符合（检查规则为空，未实际核查）",
                 "confidence": None,
-                "policy_source": "xlsx_check_field_default_pass_v1",
+                "policy_source": "xlsx_blank_check_rule_default_pass_v1",
             }
         rules.append(rule)
     return rules
@@ -598,14 +615,14 @@ def _section_selectors(group_code: str, group_rules: list[dict[str, Any]]) -> li
 def _base_checkpoint(rule: dict[str, Any], *, source: str) -> dict[str, Any]:
     if rule.get("default_pass"):
         check_text = (
-            f"{rule['qc_category']}规则 {rule['rule_code']}：{rule['rule_name']}；"
-            "规则表检查字段=默认符合，本检查点按配置直接通过（未实际核查病历内容）。"
+            f"{rule['qc_category']}规则 {rule['rule_code']}；"
+            "规则表检查规则为空，本检查点按配置直接通过（未实际核查病历内容）。"
         )
     else:
         check_text = (
-            f"{rule['qc_category']}规则 {rule['rule_code']}：{rule['rule_name']}；"
+            f"{rule['qc_category']}规则 {rule['rule_code']}；"
             f"检查文书：{rule.get('check_field') or '未指定'}；"
-            f"检查规则：{rule.get('check_rule') or rule['rule_name']}"
+            f"检查规则：{rule['rule_name']}"
         )
     checkpoint = {
         "id": rule["rule_code"],
@@ -615,6 +632,9 @@ def _base_checkpoint(rule: dict[str, Any], *, source: str) -> dict[str, Any]:
         "rule_id": rule["rule_id"],
         "rule_code": rule["rule_code"],
         "rule_name": rule["rule_name"],
+        "rule_title": rule["rule_title"],
+        "source_name": rule["source_name"],
+        "rule_requirement": rule["rule_requirement"],
         "rule_group_code": rule["rule_group_code"],
         "rule_group_name": rule["rule_group_name"],
         "qc_category": rule["qc_category"],
@@ -780,7 +800,7 @@ def _formal_rules(rules: list[dict[str, Any]]) -> dict[str, Any]:
                 "checkpoint_id": rule["rule_code"],
                 "unit_id": f"chart_qc_0519_unit_{_safe_id(str(rule['rule_group_code']))}",
                 "unit_name": f"0519·{rule['rule_group_name']}",
-                "field": rule["rule_name"],
+                "field": rule.get("check_rule") or rule["rule_name"],
                 "check": f"形式质控规则 {rule['rule_code']}：{rule['rule_name']}",
                 "severity": rule["severity"],
                 "single_reject": rule["single_reject"],
@@ -841,7 +861,7 @@ def _reasoning_schema(rules: list[dict[str, Any]], formal_rules: dict[str, Any])
             "directive_field": "checkpoint.default_outcome",
             "default_source": "rule_table_default",
             "checkpoint_count": default_pass_count,
-            "result_semantics": "Rules marked 默认符合 in the workbook emit pass without LLM; conclusion must remain distinguishable as 默认符合（未实际核查）.",
+            "result_semantics": "Rules with blank 检查规则 in the workbook emit pass without LLM; conclusion must remain distinguishable as 默认符合（检查规则为空，未实际核查）.",
         },
         "rule_catalog": {
             "source_file": "source/rules_0519.json",
@@ -928,14 +948,15 @@ def _output_contract() -> dict[str, Any]:
             "evaluationId": "string; caller alias of rule_group_code, derived from CODE parent such as 1.10",
             "evaluationName": "string; caller alias of rule_group_name",
             "standardId": "string; caller alias of rule_code, original CODE from workbook",
-            "standardName": "string; caller alias of rule_name, original NAME from workbook",
+            "standardName": "string; caller alias of rule_name, executable 检查规则 from workbook; blank 检查规则 rows use the default-pass label",
             "result": "1|0|NULL; pass=1, issue/needs_plan=0, na/skipped/error=NULL; internal insufficient_info is publicly exposed as issue=0 for 0519",
             "reason": "string; caller alias of rationale",
             "conclusion": "string; caller-facing status label",
             "standardOriginalId": "string; original workbook ID row value when available",
             "rule_id": "string",
             "rule_code": "string; original CODE from workbook",
-            "rule_name": "string; original NAME from workbook",
+            "rule_name": "string; executable 检查规则 from workbook; blank 检查规则 rows use the default-pass label",
+            "rule_title": "string; original NAME from workbook, retained only as source/display title and not used as executable QC requirement",
             "rule_group_code": "string",
             "rule_group_name": "string",
             "qc_category": "形式质控|内涵质控",
@@ -985,6 +1006,7 @@ def _rule_pack(rules: list[dict[str, Any]], formal_rules: dict[str, Any]) -> dic
                 "rule_id": rule["rule_id"],
                 "rule_code": rule["rule_code"],
                 "rule_name": rule["rule_name"],
+                "rule_title": rule["rule_title"],
                 "rule_group_code": rule["rule_group_code"],
                 "rule_group_name": rule["rule_group_name"],
                 "qc_category": rule["qc_category"],
@@ -1000,8 +1022,8 @@ def _rule_pack(rules: list[dict[str, Any]], formal_rules: dict[str, Any]) -> dic
         ],
         "notes": [
             "0519 uses source/reasoning_schema.json as the runtime checklist.",
-            "source/rules_0519.json keeps the original Excel CODE/NAME rows and display metadata.",
-            "Rules marked 默认符合 in 检查字段 are emitted by runtime default_outcome with source=rule_table_default.",
+            "source/rules_0519.json keeps the original Excel CODE/NAME rows; executable rule_name is compiled from 检查规则.",
+            "Rules with blank 检查规则 are emitted by runtime default_outcome with source=rule_table_default.",
             "source/output_contract.json documents the rule_results public projection expected by external callers.",
         ],
     }
@@ -1017,6 +1039,7 @@ def _compiled_dsl(rules: list[dict[str, Any]]) -> dict[str, Any]:
                 "rule_id": rule["rule_id"],
                 "rule_code": rule["rule_code"],
                 "rule_name": rule["rule_name"],
+                "rule_title": rule["rule_title"],
                 "qc_lane": rule["qc_lane"],
                 "runtime_source": "reasoning_schema",
             }
@@ -1209,6 +1232,15 @@ def _validate_rule_table_v2(rules: list[dict[str, Any]]) -> None:
         raise RuntimeError(
             f"expected {EXPECTED_CHECK_RULE_COUNT} rules with 检查规则, got {len(check_rule_rules)}"
         )
+    default_with_rule = [
+        str(rule.get("rule_code"))
+        for rule in rules
+        if rule.get("default_pass") and str(rule.get("check_rule") or "").strip()
+    ]
+    if default_with_rule:
+        raise RuntimeError(
+            "default-pass rules must have blank 检查规则: " + ", ".join(default_with_rule)
+        )
     non_default_without_rule = [
         str(rule.get("rule_code"))
         for rule in rules
@@ -1234,6 +1266,7 @@ def _check_field_mapping_audit(rules: list[dict[str, Any]]) -> dict[str, Any]:
         entries.append({
             "rule_code": rule.get("rule_code"),
             "rule_name": rule.get("rule_name"),
+            "rule_title": rule.get("rule_title"),
             "qc_lane": rule.get("qc_lane"),
             "check_field": rule.get("check_field"),
             "normalized_check_field": scope.get("normalized_check_field"),
@@ -1249,6 +1282,7 @@ def _check_field_mapping_audit(rules: list[dict[str, Any]]) -> dict[str, Any]:
             "workbook": SOURCE_WORKBOOK_NAME,
             "sheet": SHEET_NAME,
             "mapping_source": "xlsx_check_field_v1",
+            "default_pass_source": "xlsx_blank_check_rule_v1",
         },
         "summary": {
             "rule_count": len(entries),
@@ -1310,7 +1344,8 @@ def _build_files(source_path: Path) -> dict[str, bytes]:
         "source/known_limits.md": (
             "# Known Limits\n\n"
             "- 0519 规则来自 Excel 表，未包含正式扣分、严重程度、单项否决配置；本包先采用保守默认值。\n"
-            "- Excel `检查字段` 为 `默认符合` 的规则会以 `source=rule_table_default` 直出通过，并在结论中标注未实际核查。\n"
+            "- Excel `检查规则` 为空的规则会以 `source=rule_table_default` 直出通过，并在结论中标注未实际核查。\n"
+            "- 运行时质控要求以 Excel `检查规则` 为准；`NAME` 仅作为 `rule_title`/来源标题保留，不作为可执行判定规则。\n"
             "- Excel `检查字段` 到病历文书 role 的映射见 `source/check_field_mapping_audit.json`；未知映射只能回退到规则组既有 selectors。\n"
             "- `2.*` 核心制度类规则多依赖 HIS/医嘱/时间轴等系统数据；运行内部可保留 raw `insufficient_info` 供诊断，公开 0519 结果会投影为 `issue/result=0`。\n"
             "- `STD_EVALUATION_CODE` 在 Excel 中为数值字段，`1.10` 会显示为 `1.1`；规则编号必须以 `CODE` 为准。\n"

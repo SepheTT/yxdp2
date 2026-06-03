@@ -40,6 +40,7 @@ class RuntimeOptions(BaseModel):
     evidence_detail_level: Literal["brief", "full"] = "full"
     allow_insufficient_judgement: bool = True
     allow_case_only: bool = False
+    rebuild_medical_record_map: bool = False
     strict_high_risk_gate: bool = True
     cross_bucket_dedup: bool = True
     selected_skill_ids: list[str] = Field(default_factory=list)
