@@ -151,6 +151,7 @@ def _title_form_0603_test_schema() -> dict[str, Any]:
             "short_section_merge_threshold_chars": 0,
             "boundary_strategy": {
                 "enabled": True,
+                "enable_generic_progress_continuation": True,
                 "mode": "title_form_v1",
                 "head_region_chars": 700,
                 "title_form_guard_section_types": [
@@ -158,6 +159,7 @@ def _title_form_0603_test_schema() -> dict[str, Any]:
                     "入院记录",
                     "首次病程记录",
                     "日常病程记录",
+                    "上级医师查房记录",
                     "出院记录",
                     "授权委托书",
                     "知情同意书",
@@ -193,6 +195,14 @@ def _title_form_0603_test_schema() -> dict[str, Any]:
                     "checklist_category": "日常病程记录",
                     "semantic_roles": ["daily_progress_note"],
                     "keywords": ["日常病程记录", "病程记录"],
+                    "is_required": True,
+                    "is_multi_instance": True,
+                },
+                {
+                    "section_type": "上级医师查房记录",
+                    "checklist_category": "上级医师查房记录",
+                    "semantic_roles": ["attending_round_note"],
+                    "keywords": ["主任医师查房", "副主任医师查房", "主治医师查房", "上级医师查房"],
                     "is_required": True,
                     "is_multi_instance": True,
                 },
@@ -390,6 +400,35 @@ class DocumentSectionServiceTests(unittest.TestCase):
         )
         self.assertIn("鉴别诊断", result["sections"][0]["text"])
 
+    def test_0603_generic_progress_template_before_specific_title_is_dropped(self) -> None:
+        schema = _title_form_0603_test_schema()
+        text = (
+            "<<<PAGE 1>>>\n"
+            "山东省住院病案首页\n"
+            "患者基本信息。\n"
+            "<<<PAGE 2>>>\n"
+            "<div align=\"center\">\n"
+            "# 阳谷县人民医院\n"
+            "</div>\n"
+            "<div align=\"center\">\n"
+            "# 病程记录\n"
+            "</div>\n"
+            "2024-02-23 11:15\n"
+            "病历号：574118\n"
+            "首次病程记录\n"
+            "病例特点：患者入院后完善相关检查。\n"
+            "鉴别诊断：病理诊断明确，无需鉴别。\n"
+        )
+
+        result = scan_document_sections(parsed_text=text, section_schema=schema)
+
+        self.assertEqual(
+            [section["section_type"] for section in result["sections"]],
+            ["病案首页", "首次病程记录"],
+        )
+        self.assertTrue(result["sections"][1]["text"].startswith("首次病程记录"))
+        self.assertIn("鉴别诊断", result["sections"][1]["text"])
+
     def test_0603_authorization_form_is_independent_section(self) -> None:
         schema = _title_form_0603_test_schema()
         text = (
@@ -411,6 +450,134 @@ class DocumentSectionServiceTests(unittest.TestCase):
             ["授权委托书", "知情同意书"],
         )
         self.assertIn("委托人授权", result["sections"][0]["text"])
+
+    def test_0603_generic_progress_template_header_continues_attending_round(self) -> None:
+        schema = _title_form_0603_test_schema()
+        round_text = "王彦文副主任医师查房后分析病情，考虑感染及心功能不全，调整抗感染及利尿治疗。"
+        continuation_text = "结合尿培养及BNP结果，继续口服抗感染治疗，加用螺内酯并密切观察尿量及电解质变化。"
+        discharge_text = "患者好转出院，出院医嘱完整，已交代复诊、用药、饮食和症状加重时及时就诊。" * 3
+        text = (
+            "<<<PAGE 7>>>\n"
+            "# 主治医师查房记录\n"
+            f"2026-05-02 10:00 {round_text}\n"
+            "诊疗计划：完善尿培养药敏，复查电解质。\n"
+            "<<<PAGE 8>>>\n"
+            "</div>\n"
+            "<div align=\"center\">\n"
+            "# 病程记录\n"
+            "</div>\n"
+            "## 姓名：张三\n"
+            "病历号：574118\n"
+            "床号：12床\n"
+            "科室：肿瘤科\n"
+            f"{continuation_text}\n"
+            "医师签名：李四。\n"
+            "<<<PAGE 9>>>\n"
+            "# 出院记录\n"
+            f"{discharge_text}\n"
+        )
+
+        result = scan_document_sections(parsed_text=text, section_schema=schema)
+
+        self.assertEqual(
+            [section["section_type"] for section in result["sections"]],
+            ["上级医师查房记录", "出院记录"],
+        )
+        attending = result["sections"][0]
+        self.assertIn(8, attending["pages"])
+        self.assertIn(round_text, attending["text"])
+        self.assertIn(continuation_text, attending["text"])
+        self.assertNotIn("# 出院记录", attending["text"])
+
+    def test_0603_generic_progress_template_header_allows_hospital_page_header(self) -> None:
+        schema = _title_form_0603_test_schema()
+        initial_text = "首次病程记录：患者入院后完善相关检查，拟进一步治疗。"
+        continuation_text = "垂直切缘未见肿瘤；脉管内未见癌栓。鉴别诊断：病理诊断明确，无需鉴别。"
+        text = (
+            "<<<PAGE 8>>>\n"
+            "# 首次病程记录\n"
+            f"{initial_text}\n"
+            "<<<PAGE 9>>>\n"
+            "<div align=\"center\">\n"
+            "# 阳谷县人民医院\n"
+            "</div>\n"
+            "<div align=\"center\">\n"
+            "# 病程记录\n"
+            "</div>\n"
+            "## 姓名：\n"
+            "病历号：574118\n"
+            f"{continuation_text}\n"
+            "<<<PAGE 10>>>\n"
+            "2024-02-23 20:36\n"
+            "日常病程记录\n"
+            "患者夜间诉喘憋，予平喘对症治疗。\n"
+        )
+
+        result = scan_document_sections(parsed_text=text, section_schema=schema)
+
+        self.assertEqual(
+            [section["section_type"] for section in result["sections"]],
+            ["首次病程记录", "日常病程记录"],
+        )
+        initial = result["sections"][0]
+        self.assertIn(9, initial["pages"])
+        self.assertIn(initial_text, initial["text"])
+        self.assertIn(continuation_text, initial["text"])
+
+    def test_0603_generic_progress_template_header_starts_new_dated_progress_note(self) -> None:
+        schema = _title_form_0603_test_schema()
+        round_text = "上级医师查房后提出继续观察、动态复查检验并调整治疗计划。" * 3
+        daily_text = "患者精神可，继续当前治疗，记录症状变化、查体情况、辅助检查结果和医嘱调整理由。" * 3
+        discharge_text = "患者好转出院，出院医嘱完整，已交代复诊、用药、饮食和症状加重时及时就诊。" * 3
+        text = (
+            "<<<PAGE 7>>>\n"
+            "# 主治医师查房记录\n"
+            f"2026-05-02 10:00 {round_text}\n"
+            "<<<PAGE 8>>>\n"
+            "# 病程记录\n"
+            "姓名：张三\n"
+            "病历号：574118\n"
+            "床号：12床\n"
+            "科室：肿瘤科\n"
+            f"2026-05-03 09:00 日常病程记录：{daily_text}\n"
+            "<<<PAGE 9>>>\n"
+            "# 出院记录\n"
+            f"{discharge_text}\n"
+        )
+
+        result = scan_document_sections(parsed_text=text, section_schema=schema)
+
+        self.assertEqual(
+            [section["section_type"] for section in result["sections"]],
+            ["上级医师查房记录", "日常病程记录", "出院记录"],
+        )
+        daily = result["sections"][1]
+        self.assertIn(8, daily["pages"])
+        self.assertIn("2026-05-03 09:00", daily["text"])
+        self.assertNotIn("# 出院记录", daily["text"])
+
+    def test_0603_generic_progress_template_continuation_is_schema_gated(self) -> None:
+        schema = _title_form_0603_test_schema()
+        schema["boundary_strategy"]["enable_generic_progress_continuation"] = False
+        text = (
+            "<<<PAGE 7>>>\n"
+            "# 主治医师查房记录\n"
+            "2026-05-02 10:00 上级医师查房并提出诊疗计划。\n"
+            "<<<PAGE 8>>>\n"
+            "# 病程记录\n"
+            "姓名：张三\n"
+            "病历号：574118\n"
+            "床号：12床\n"
+            "科室：肿瘤科\n"
+            "继续观察尿量及电解质变化。\n"
+        )
+
+        result = scan_document_sections(parsed_text=text, section_schema=schema)
+
+        self.assertEqual(
+            [section["section_type"] for section in result["sections"]],
+            ["上级医师查房记录", "日常病程记录"],
+        )
 
     def test_generic_progress_page_header_does_not_split_attending_round_continuation(self) -> None:
         schema = load_section_preset("shandong_inpatient_cn_v1")

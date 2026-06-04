@@ -861,6 +861,36 @@ def _resolve_0603_death_discharge_instruction_na(rule: dict[str, Any], medical_r
     )
 
 
+def _find_discharge_followup_instruction(doc_text: dict[str, str]) -> tuple[str, str] | None:
+    for doc_id, text in doc_text.items():
+        raw_text = str(text or "")
+        if not raw_text:
+            continue
+        for match in re.finditer(r"出院医嘱\s*[:：]?", raw_text):
+            window = raw_text[match.start(): match.start() + 260]
+            if any(token in window for token in ("复诊", "复查", "随诊", "随访")):
+                quote = window.strip()
+                quote = quote[:180].strip()
+                return str(doc_id), quote
+    return None
+
+
+def _resolve_0603_discharge_followup_instruction(rule: dict[str, Any], doc_text: dict[str, str]) -> dict[str, Any] | None:
+    found = _find_discharge_followup_instruction(doc_text)
+    if not found:
+        return None
+    doc_id, quote = found
+    return _result_for_rule(
+        rule,
+        status="pass",
+        summary="符合：原文出院医嘱中已出现复诊/复查/随诊类告知。",
+        reasoning="1.2.3 检查规则为“有复诊、复查、随诊医嘱即算符合”；本条只在出院医嘱附近找到复诊/复查/随诊/随访字样时直出符合，未找到时不据此判不符合。",
+        source="deterministic_0603_discharge_followup_instruction",
+        evidence_refs=[{"source_kind": "document_quote", "doc_id": doc_id, "quote": quote}],
+        confidence=0.84,
+    )
+
+
 def _resolve_0603_progress_interval(rule: dict[str, Any], medical_record_map: dict[str, Any], doc_text: dict[str, str]) -> dict[str, Any] | None:
     progress_docs = [
         doc
@@ -935,6 +965,8 @@ def _resolve_0603_deterministic_rule(
     code = _rule_code(rule)
     if code == "1.2.2":
         return _resolve_0603_death_discharge_instruction_na(rule, medical_record_map)
+    if code == "1.2.3":
+        return _resolve_0603_discharge_followup_instruction(rule, doc_text)
     if code == "2.1.2":
         return _resolve_0603_first_course_traceability(rule, medical_record_map, doc_text)
     if code == "2.2.2":
@@ -1039,6 +1071,100 @@ def _diagnosis_missing_target_already_present(
     return None
 
 
+_ABSENCE_TARGET_RE = re.compile(
+    r"(?:缺少|缺乏|未见|未找到|未记录|未提供|没有|无)"
+    r"(?P<target>[\u4e00-\u9fffA-Za-z0-9（）()、/]{2,30})"
+)
+_TARGET_SUFFIXES = ("相关内容", "内容", "记录", "项目", "信息", "字段", "描述", "要素")
+_NEGATIVE_TARGET_PREFIXES = ("未见", "未记录", "未找到", "未提供", "没有", "缺少", "缺乏", "无")
+
+
+def _claimed_absence_targets_from_text(text: str) -> list[str]:
+    targets: list[str] = []
+    for match in _ABSENCE_TARGET_RE.finditer(str(text or "")):
+        target = match.group("target")
+        target = re.split(r"[，。；;、\s]", target, maxsplit=1)[0]
+        target = target.strip("：:，。；;、. ")
+        if len(_compact(target)) < 2:
+            continue
+        if target not in targets:
+            targets.append(target)
+    return targets
+
+
+def _claimed_absence_targets_from_result(item: dict[str, Any]) -> list[str]:
+    targets: list[str] = []
+
+    def add(value: Any) -> None:
+        text = str(value or "").strip()
+        if text and text not in targets:
+            targets.append(text)
+
+    for key in ("missing_target", "claimed_absent_term"):
+        add(item.get(key))
+    for key in ("summary", "reasoning"):
+        for target in _claimed_absence_targets_from_text(str(item.get(key) or "")):
+            add(target)
+    for problem in item.get("problem_items") or []:
+        if not isinstance(problem, dict):
+            continue
+        for key in ("missing_target", "claimed_absent_term"):
+            add(problem.get(key))
+        for key in ("label", "detail"):
+            for target in _claimed_absence_targets_from_text(str(problem.get(key) or "")):
+                add(target)
+    return targets
+
+
+def _target_variants(target: str) -> list[str]:
+    compact_target = _compact(target)
+    variants = {compact_target} if compact_target else set()
+    for suffix in _TARGET_SUFFIXES:
+        compact_suffix = _compact(suffix)
+        if compact_target.endswith(compact_suffix) and len(compact_target) > len(compact_suffix) + 1:
+            variants.add(compact_target[: -len(compact_suffix)])
+    return sorted((item for item in variants if item), key=len, reverse=True)
+
+
+def _quote_negates_target(compact_quote: str, compact_target: str) -> bool:
+    if not compact_quote or not compact_target:
+        return False
+    if any(f"{prefix}{compact_target}" in compact_quote for prefix in _NEGATIVE_TARGET_PREFIXES):
+        return True
+    return any(
+        phrase in compact_quote
+        for phrase in (
+            f"{compact_target}缺失",
+            f"{compact_target}缺如",
+            f"{compact_target}未见",
+            f"{compact_target}未记录",
+            f"{compact_target}未提供",
+        )
+    )
+
+
+def _claimed_missing_target_present_in_validated_quote(
+    item: dict[str, Any],
+    validated_refs: list[dict[str, Any]],
+) -> str | None:
+    quote_texts = [
+        str(ref.get("quote") or "")
+        for ref in validated_refs
+        if isinstance(ref, dict) and str(ref.get("source_kind") or "document_quote") != "medical_record_map"
+    ]
+    if not quote_texts:
+        return None
+    compact_quotes = [_compact(text) for text in quote_texts if _compact(text)]
+    if not compact_quotes:
+        return None
+    for target in _claimed_absence_targets_from_result(item):
+        for variant in _target_variants(target):
+            for compact_quote in compact_quotes:
+                if variant in compact_quote and not _quote_negates_target(compact_quote, variant):
+                    return target
+    return None
+
+
 def _has_stable_document(medical_record_map: dict[str, Any], label: str) -> bool:
     return bool(_docs_matching_label(medical_record_map, label))
 
@@ -1097,6 +1223,17 @@ def _normalize_llm_result(
             **item,
             "summary": f"需复核：模型声称缺少“{existing_missing_target}”，但诊断来源文书中已出现该内容，未自动判为明确缺陷。",
             "reasoning": "0603 对漏诊/缺诊类 issue 进行全源复核；被声称缺失的诊断已在诊断来源中出现。",
+        }
+    contradictory_quote_target = _claimed_missing_target_present_in_validated_quote(item, validated_refs)
+    if status == "issue" and contradictory_quote_target:
+        status = "review_needed"
+        validated_problem_items = []
+        validated_refs = []
+        validation_errors.append(f"claimed_missing_target_present_in_validated_quote:{contradictory_quote_target}")
+        item = {
+            **item,
+            "summary": f"需复核：模型声称缺少“{contradictory_quote_target}”，但其引用的原文证据已出现该内容，未自动判为明确缺陷。",
+            "reasoning": "0603 对 issue 的落地证据做一致性校验；本条缺失结论与其引用的原文证据相互矛盾。",
         }
     if status == "issue" and code == "3.3.2" and not _has_stable_document(medical_record_map, "出院记录"):
         status = "review_needed"

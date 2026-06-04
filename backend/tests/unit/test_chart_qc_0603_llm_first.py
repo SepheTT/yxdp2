@@ -468,6 +468,48 @@ class ChartQc0603RunnerTests(unittest.TestCase):
         self.assertEqual(result["status"], "review_needed")
         self.assertIn("化疗后骨髓抑制", result["summary"])
 
+    def test_issue_claiming_missing_target_is_downgraded_when_validated_quote_contains_it(self) -> None:
+        from app.graph.nodes.chart_qc_0603 import _normalize_llm_result
+
+        result = _normalize_llm_result(
+            {
+                "code": "1.3.3",
+                "status": "issue",
+                "summary": "首次病程记录中缺少鉴别诊断内容。",
+                "problem_items": [
+                    {
+                        "label": "首次病程记录缺少鉴别诊断",
+                        "detail": "首次病程记录缺少鉴别诊断",
+                        "evidence_refs": [
+                            {
+                                "source_kind": "document_quote",
+                                "doc_id": "doc_0004",
+                                "quote": "鉴别诊断：病理诊断明确，无需鉴别。",
+                            }
+                        ],
+                    }
+                ],
+                "evidence_refs": [],
+            },
+            rule_by_code={
+                "1.3.3": {
+                    "rule_title": "首次病程记录中有鉴别诊断",
+                    "check_rule": "首次病程记录中有鉴别诊断",
+                }
+            },
+            medical_record_map={
+                "document_inventory": [],
+                "documents": [{"doc_id": "doc_0004", "display_name": "首次病程记录", "section_type": "首次病程记录"}],
+            },
+            doc_text={"doc_0004": "首次病程记录\n鉴别诊断：病理诊断明确，无需鉴别。\n诊疗计划：继续治疗。"},
+        )
+
+        self.assertEqual(result["status"], "review_needed")
+        self.assertIn("鉴别诊断", result["summary"])
+        self.assertTrue(
+            any("claimed_missing_target_present_in_validated_quote" in error for error in result["evidence_validation_errors"])
+        )
+
     def test_3_3_2_issue_requires_stable_discharge_record(self) -> None:
         from app.graph.nodes.chart_qc_0603 import _normalize_llm_result
 
@@ -591,6 +633,20 @@ class ChartQc0603RunnerTests(unittest.TestCase):
         self.assertIsNotNone(result)
         self.assertEqual(result["status"], "na")
         self.assertIn("死亡病例", result["summary"])
+
+    def test_discharge_followup_instruction_passes_when_discharge_advice_has_followup(self) -> None:
+        from app.graph.nodes.chart_qc_0603 import _resolve_0603_deterministic_rule
+
+        result = _resolve_0603_deterministic_rule(
+            {"rule_code": "1.2.3", "rule_title": "预后随访告知", "check_rule": "有复诊、复查、随诊医嘱即算符合"},
+            medical_record_map={"documents": [{"doc_id": "doc_0001", "display_name": "日常病程记录", "section_type": "日常病程记录"}]},
+            doc_text={"doc_0001": "患者家属要求出院，自动出院，出院医嘱：注意休息与饮食，注意预防感冒，不适随诊。"},
+        )
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result["status"], "pass")
+        self.assertEqual(result["source"], "deterministic_0603_discharge_followup_instruction")
+        self.assertIn("不适随诊", result["evidence_refs"][0]["quote"])
 
     def test_progress_interval_passes_when_max_gap_not_over_three_days(self) -> None:
         from app.graph.nodes.chart_qc_0603 import _resolve_0603_deterministic_rule

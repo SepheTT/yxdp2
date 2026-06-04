@@ -12,6 +12,7 @@ _PAGE_MARKER = re.compile(r"^<<<PAGE\s+(\d+)>>>$", re.MULTILINE)
 _PRESET_DIR = Path(__file__).resolve().parents[1] / "chart_platform" / "presets" / "sections"
 _SECTION_SPLITTER_ALGORITHM_VERSION = "section_splitter_v4_0519_title_line_guard"
 _GENERIC_PROGRESS_PAGE_TITLE_KEYWORDS = frozenset({"病程记录", "病程录"})
+_GENERIC_PROGRESS_CONTINUATION_FLAG = "enable_generic_progress_continuation"
 _STRICT_TITLE_LINE_ROLES = frozenset({"diagnostic_report", "invasive_procedure_note"})
 _CONTINUABLE_PROGRESS_ROLES = frozenset(
     {
@@ -61,6 +62,13 @@ _PROGRESS_RECORD_START_RE = re.compile(
     r"|病程记录\s*[:：]"
     r"|(?:主任|副主任|主治|上级)医师查房"
     r")"
+)
+_PROGRESS_PAGE_METADATA_RE = re.compile(
+    r"^(?:"
+    r"姓名|患者姓名|性别|年龄|科室|病区|床号|床位|病历号|病案号|住院号|住院病历号|"
+    r"入院日期|入院时间|记录日期|记录时间|页码|第\s*\d+\s*页"
+    r")\s*[:：]?\s*.{0,40}$|"
+    r"^\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}日?(?:\s*\d{1,2}[:：]\d{2})?$"
 )
 
 
@@ -504,7 +512,7 @@ def scan_all_section_titles(
             if deduped and abs(item["char_pos"] - deduped[-1]["char_pos"]) < dedupe_window_chars:
                 continue
             deduped.append(item)
-    return _filter_page_continuation_titles(text, deduped)
+    return _filter_page_continuation_titles(text, deduped, section_schema=section_schema)
 
 
 def _line_bounds_at(text: str, pos: int) -> tuple[int, int]:
@@ -523,16 +531,44 @@ def _page_marker_before(text: str, pos: int) -> re.Match[str] | None:
 
 
 def _is_page_start_title_line(text: str, title: dict[str, Any]) -> bool:
-    pos = int(title.get("char_pos") or 0)
+    pos = int(title.get("match_char_pos") or title.get("char_pos") or 0)
     line_start, line_end = _line_bounds_at(text, pos)
     marker = _page_marker_before(text, line_start)
-    if marker is None or text[marker.end():line_start].strip():
+    leading = text[marker.end():line_start] if marker is not None else ""
+    if marker is None or not _leading_before_generic_progress_title_is_page_header_noise(leading):
         return False
 
     line = text[line_start:line_end].strip()
+    line = _HTML_TAG_RE.sub("", line)
     line = re.sub(r"^[#＃\s:：\-—–·•]+", "", line)
     line = re.sub(r"[\s:：\-—–·•]+$", "", line)
     return line in _GENERIC_PROGRESS_PAGE_TITLE_KEYWORDS
+
+
+def _leading_before_generic_progress_title_is_page_header_noise(leading: str) -> bool:
+    """Allow OCR page headers before generic progress template titles.
+
+    Real records often render a page as hospital name + generic "病程记录" header
+    before the actual clinical content.  That hospital header should not prevent
+    us from treating the generic title as a page template.
+    """
+
+    for raw_line in str(leading or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        without_tags = _HTML_TAG_RE.sub("", line).strip()
+        if not without_tags:
+            continue
+        compact = _compact_title_line(without_tags.replace("#", ""))
+        if not compact:
+            continue
+        if _PROGRESS_PAGE_METADATA_RE.match(compact):
+            continue
+        if re.fullmatch(r"[\u4e00-\u9fff]{1,20}(?:医院|人民医院)", compact):
+            continue
+        return False
+    return True
 
 
 def _title_semantic_roles(title: dict[str, Any] | None) -> set[str]:
@@ -610,6 +646,11 @@ def _has_continuable_progress_role(title: dict[str, Any] | None) -> bool:
     return bool(roles & _CONTINUABLE_PROGRESS_ROLES)
 
 
+def _is_generic_progress_title(title: dict[str, Any]) -> bool:
+    value = str(title.get("matched_text") or title.get("matched_keyword") or "").strip()
+    return value in _GENERIC_PROGRESS_PAGE_TITLE_KEYWORDS
+
+
 def _starts_new_progress_record(line: str) -> bool:
     return bool(_PROGRESS_RECORD_START_RE.match(str(line or "").strip()))
 
@@ -621,14 +662,110 @@ def _line_looks_like_fragment_continuation(line: str) -> bool:
     return bool(re.match(r"^(?:[A-Za-z][A-Za-z0-9+\-]*[)）]|[)）,，.;；:：/])", normalized))
 
 
+def _generic_progress_template_continuation_enabled(
+    section_schema: dict[str, Any] | None,
+) -> bool:
+    strategy = _boundary_strategy(section_schema)
+    return bool(strategy.get(_GENERIC_PROGRESS_CONTINUATION_FLAG))
+
+
+def _nonmetadata_line_after_generic_progress_header(
+    text: str,
+    title: dict[str, Any],
+) -> tuple[str, int, int]:
+    line_end = int(title.get("title_line_end") or 0)
+    if line_end <= 0:
+        _line_start, line_end = _line_bounds_at(text, int(title.get("char_pos") or 0))
+    cursor = line_end + 1 if line_end < len(text) else line_end
+    metadata_count = 0
+    line_start = cursor
+    for raw_line in text[cursor:].splitlines():
+        line = raw_line.strip()
+        if not line or _PAGE_MARKER.match(line):
+            line_start += len(raw_line) + 1
+            continue
+        without_tags = _HTML_TAG_RE.sub("", line).strip()
+        if not without_tags:
+            line_start += len(raw_line) + 1
+            continue
+        without_tags = re.sub(r"^[#＃\s:：\-—–·•]+", "", without_tags)
+        compact = re.sub(r"\s+", "", without_tags)
+        if _PROGRESS_PAGE_METADATA_RE.match(compact):
+            metadata_count += 1
+            line_start += len(raw_line) + 1
+            continue
+        return line, metadata_count, line_start
+    return "", metadata_count, -1
+
+
+def _nearby_specific_title_after_generic(
+    current_title: dict[str, Any],
+    next_title: dict[str, Any] | None,
+    *,
+    max_distance: int = 700,
+    before_pos: int | None = None,
+) -> bool:
+    if not next_title:
+        return False
+    current_pos = int(current_title.get("char_pos") or 0)
+    next_pos = int(next_title.get("char_pos") or 0)
+    if next_pos <= current_pos or next_pos - current_pos > max_distance:
+        return False
+    if before_pos is not None and before_pos >= 0 and next_pos > before_pos:
+        return False
+    if str(next_title.get("section_type") or "") != "日常病程记录":
+        return True
+    next_keyword = str(next_title.get("matched_keyword") or "").strip()
+    if next_keyword not in _GENERIC_PROGRESS_PAGE_TITLE_KEYWORDS:
+        return True
+    return int(next_title.get("boundary_strength_score") or 0) > int(
+        current_title.get("boundary_strength_score") or 0
+    )
+
+
+def _generic_progress_template_before_specific_title(
+    text: str,
+    current_title: dict[str, Any],
+    next_title: dict[str, Any] | None,
+    *,
+    section_schema: dict[str, Any] | None = None,
+) -> bool:
+    strategy = _boundary_strategy(section_schema)
+    if not _title_form_strategy_enabled(strategy):
+        return False
+    if str(current_title.get("section_type") or "") != "日常病程记录":
+        return False
+    if not _is_generic_progress_title(current_title):
+        return False
+    if not _is_page_start_title_line(text, current_title):
+        return False
+    meaningful_line, _metadata_count, meaningful_pos = _nonmetadata_line_after_generic_progress_header(
+        text,
+        current_title,
+    )
+    if _nearby_specific_title_after_generic(
+        current_title,
+        next_title,
+        max_distance=700,
+        before_pos=meaningful_pos,
+    ):
+        return True
+    if meaningful_line and _starts_new_progress_record(meaningful_line):
+        return False
+    return False
+
+
 def _is_generic_progress_page_continuation(
     text: str,
     title: dict[str, Any],
     previous_title: dict[str, Any] | None,
+    *,
+    next_title: dict[str, Any] | None = None,
+    section_schema: dict[str, Any] | None = None,
 ) -> bool:
     if str(title.get("section_type") or "") != "日常病程记录":
         return False
-    if str(title.get("matched_keyword") or "").strip() not in _GENERIC_PROGRESS_PAGE_TITLE_KEYWORDS:
+    if not _is_generic_progress_title(title):
         return False
     if not _has_continuable_progress_role(previous_title):
         return False
@@ -637,19 +774,47 @@ def _is_generic_progress_page_continuation(
     pos = int(title.get("char_pos") or 0)
     if _previous_fragment_looks_incomplete(text, pos):
         return True
-    return _line_looks_like_fragment_continuation(_first_nonempty_line_after(text, pos))
+    first_line = _first_nonempty_line_after(text, pos)
+    if _line_looks_like_fragment_continuation(first_line):
+        return True
+    if not _generic_progress_template_continuation_enabled(section_schema):
+        return False
+    meaningful_line, metadata_count, meaningful_pos = _nonmetadata_line_after_generic_progress_header(text, title)
+    if _nearby_specific_title_after_generic(title, next_title, before_pos=meaningful_pos):
+        return False
+    if metadata_count < 2:
+        return False
+    if not meaningful_line or _starts_new_progress_record(meaningful_line):
+        return False
+    return True
 
 
 def _filter_page_continuation_titles(
     text: str,
     titles: list[dict[str, Any]],
+    *,
+    section_schema: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     filtered: list[dict[str, Any]] = []
-    for title in titles:
+    for idx, title in enumerate(titles):
         if not _is_strict_title_line_match(text, title):
             continue
         previous = filtered[-1] if filtered else None
-        if _is_generic_progress_page_continuation(text, title, previous):
+        next_title = titles[idx + 1] if idx + 1 < len(titles) else None
+        if _generic_progress_template_before_specific_title(
+            text,
+            title,
+            next_title,
+            section_schema=section_schema,
+        ):
+            continue
+        if _is_generic_progress_page_continuation(
+            text,
+            title,
+            previous,
+            next_title=next_title,
+            section_schema=section_schema,
+        ):
             continue
         filtered.append(title)
     return filtered
@@ -923,7 +1088,11 @@ def _scan_titles_with_classifier(
         llm_titles = classify_sections_with_llm(
             source_text, section_schema=resolved_schema
         )
-        llm_titles = _filter_page_continuation_titles(source_text, llm_titles)
+        llm_titles = _filter_page_continuation_titles(
+            source_text,
+            llm_titles,
+            section_schema=resolved_schema,
+        )
         if llm_titles and len(llm_titles) >= recall_floor:
             return llm_titles, "llm"
         _logger.warning(

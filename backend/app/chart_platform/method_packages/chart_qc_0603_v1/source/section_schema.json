@@ -31,6 +31,7 @@
     "麻醉记录": "mazuijilu"
   },
   "boundary_strategy": {
+    "enable_generic_progress_continuation": true,
     "enabled": true,
     "head_region_chars": 700,
     "mode": "title_form_v1",
