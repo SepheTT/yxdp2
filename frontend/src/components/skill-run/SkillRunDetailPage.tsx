@@ -1,10 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { RefreshCcw } from "lucide-react";
+import { Database, FileText, Layers, RefreshCcw } from "lucide-react";
 import {
+  type CaseProcessingPagesResponse,
+  type ChartQc0603RecognitionDetail,
   type SkillRunDetail,
   type SkillRunEvent,
+  getCaseProcessingPages,
+  getChartQc0603RecognitionDetail,
   getUnifiedSkillRunDetail,
   getUnifiedSkillRunEvents,
 } from "@/lib/api";
@@ -79,6 +83,363 @@ function chartQc0603Result(detail: SkillRunDetail | null): Record<string, unknow
   return result as Record<string, unknown>;
 }
 
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+}
+
+function asRecordArray(value: unknown): Array<Record<string, unknown>> {
+  return Array.isArray(value)
+    ? value.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object" && !Array.isArray(item))
+    : [];
+}
+
+function asText(value: unknown): string {
+  if (value == null) return "";
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return String(value);
+  }
+}
+
+function displayValue(value: unknown): string {
+  const text = asText(value).trim();
+  return text || "-";
+}
+
+function rangeText(value: unknown): string {
+  if (Array.isArray(value)) {
+    const pages = value
+      .map((item) => Number(item))
+      .filter((item) => Number.isFinite(item))
+      .sort((a, b) => a - b);
+    if (pages.length === 1) return `P${pages[0]}`;
+    if (pages.length > 1) return `P${pages[0]}-${pages[pages.length - 1]}`;
+  }
+  const range = asRecord(value);
+  const start = range.start_page ?? range.start;
+  const end = range.end_page ?? range.end;
+  if (start != null || end != null) {
+    return `P${displayValue(start)}-${displayValue(end)}`;
+  }
+  return "-";
+}
+
+type RecognitionTab = "ocr" | "documents" | "facts";
+
+function ChartQc0603RecognitionPanel({ runId, onRefresh }: { runId: string; onRefresh: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<RecognitionTab>("documents");
+  const [recognition, setRecognition] = useState<ChartQc0603RecognitionDetail | null>(null);
+  const [pages, setPages] = useState<CaseProcessingPagesResponse | null>(null);
+  const [page, setPage] = useState(1);
+  const [loading, setLoading] = useState(false);
+  const [pagesLoading, setPagesLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadRecognition = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await getChartQc0603RecognitionDetail(runId);
+      setRecognition(data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "加载 0603 病历识别结果失败");
+    } finally {
+      setLoading(false);
+    }
+  }, [runId]);
+
+  useEffect(() => {
+    if (!open || recognition) return;
+    void loadRecognition();
+  }, [loadRecognition, open, recognition]);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    setPagesLoading(true);
+    getCaseProcessingPages(runId, { page, page_size: 8 })
+      .then((data) => {
+        if (!cancelled) setPages(data);
+      })
+      .catch(() => {
+        if (!cancelled) setPages(null);
+      })
+      .finally(() => {
+        if (!cancelled) setPagesLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, page, runId]);
+
+  const map = recognition?.medical_record_map || {};
+  const documents = asRecordArray(map.documents);
+  const inventory = asRecordArray(map.document_inventory);
+  const qcReadyFacts = asRecordArray(map.qc_ready_facts);
+  const extractedFacts = asRecordArray(map.extracted_facts);
+  const timeline = asRecordArray(map.timeline);
+  const factCount = qcReadyFacts.length + extractedFacts.length + timeline.length;
+  const maxPage = Math.max(1, Math.ceil((pages?.total || 0) / (pages?.page_size || 8)));
+
+  const navItems: Array<{ key: RecognitionTab; label: string; count: number; icon: JSX.Element }> = [
+    { key: "ocr", label: "OCR页文本", count: pages?.total || 0, icon: <FileText className="h-4 w-4" /> },
+    { key: "documents", label: "识别文书", count: documents.length, icon: <Layers className="h-4 w-4" /> },
+    { key: "facts", label: "病历事实", count: factCount, icon: <Database className="h-4 w-4" /> },
+  ];
+
+  return (
+    <Card className="gap-0">
+      <CardHeader className="border-b border-border-faint pb-4">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+          <div>
+            <CardTitle className="text-base">病历拆解结果</CardTitle>
+            <p className="mt-1 text-sm text-muted-foreground">查看本次 run 使用的 OCR 页文本、0603 文书地图和后置事实层。</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {open ? (
+              <Button
+                variant="outline"
+                onClick={() => {
+                  onRefresh();
+                  setRecognition(null);
+                  void loadRecognition();
+                }}
+                disabled={loading}
+              >
+                <RefreshCcw className="h-4 w-4" />
+                刷新识别结果
+              </Button>
+            ) : null}
+            <Button variant={open ? "secondary" : "outline"} onClick={() => setOpen((value) => !value)}>
+              {open ? "收起" : "查看病历拆解"}
+            </Button>
+          </div>
+        </div>
+      </CardHeader>
+      {open ? (
+        <CardContent className="space-y-4 px-6 py-5">
+          {error ? (
+            <Alert variant="destructive">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          ) : null}
+          {loading && !recognition ? (
+            <div className="space-y-3">
+              <Skeleton className="h-10 w-64" />
+              <Skeleton className="h-72 w-full" />
+            </div>
+          ) : (
+            <>
+              <div className="grid gap-3 md:grid-cols-4">
+                <div className="rounded-[8px] border border-border-faint bg-secondary px-4 py-3">
+                  <div className="text-xs text-muted-foreground">地图状态</div>
+                  <div className="mt-1 text-sm font-medium">{displayValue(recognition?.map_record.status)}</div>
+                </div>
+                <div className="rounded-[8px] border border-border-faint bg-secondary px-4 py-3">
+                  <div className="text-xs text-muted-foreground">地图来源</div>
+                  <div className="mt-1 text-sm font-medium">{displayValue(map.source)}</div>
+                </div>
+                <div className="rounded-[8px] border border-border-faint bg-secondary px-4 py-3">
+                  <div className="text-xs text-muted-foreground">更新时间</div>
+                  <div className="mt-1 text-sm font-medium">{formatDateTime(recognition?.map_record.updated_at)}</div>
+                </div>
+                <div className="rounded-[8px] border border-border-faint bg-secondary px-4 py-3">
+                  <div className="text-xs text-muted-foreground">事实层</div>
+                  <div className="mt-1 text-sm font-medium">{factCount} 条</div>
+                </div>
+              </div>
+
+              <div className="grid gap-4 lg:grid-cols-[220px_minmax(0,1fr)]">
+                <div className="space-y-2">
+                  {navItems.map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => setActiveTab(item.key)}
+                      className={`flex w-full items-center justify-between rounded-[8px] border px-3 py-2 text-left text-sm transition ${
+                        activeTab === item.key ? "border-primary bg-primary/5 text-primary" : "border-border-faint bg-background hover:bg-secondary"
+                      }`}
+                    >
+                      <span className="flex items-center gap-2">
+                        {item.icon}
+                        {item.label}
+                      </span>
+                      <Badge variant={activeTab === item.key ? "info" : "secondary"}>{item.count}</Badge>
+                    </button>
+                  ))}
+                </div>
+                <div className="min-w-0 rounded-[8px] border border-border-faint bg-background">
+                  {activeTab === "ocr" ? (
+                    <OcrPagesPane pages={pages} loading={pagesLoading} page={page} maxPage={maxPage} onPageChange={setPage} />
+                  ) : activeTab === "documents" ? (
+                    <DocumentsPane documents={documents} inventory={inventory} />
+                  ) : (
+                    <FactsPane qcReadyFacts={qcReadyFacts} extractedFacts={extractedFacts} timeline={timeline} caseFeatures={asRecord(map.case_features)} possibleCaseFeatures={asRecord(map.possible_case_features)} />
+                  )}
+                </div>
+              </div>
+            </>
+          )}
+        </CardContent>
+      ) : null}
+    </Card>
+  );
+}
+
+function OcrPagesPane({
+  pages,
+  loading,
+  page,
+  maxPage,
+  onPageChange,
+}: {
+  pages: CaseProcessingPagesResponse | null;
+  loading: boolean;
+  page: number;
+  maxPage: number;
+  onPageChange: (page: number) => void;
+}) {
+  if (loading) {
+    return <div className="p-4"><Skeleton className="h-72 w-full" /></div>;
+  }
+  const items = pages?.items || [];
+  return (
+    <div className="space-y-4 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div className="text-sm font-medium">OCR页文本</div>
+          <p className="mt-1 text-xs text-muted-foreground">按页展示本次 run 的主文本，不在这里重新 OCR。</p>
+        </div>
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+          第 {page} / {maxPage} 页
+          <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => onPageChange(page - 1)}>上一页</Button>
+          <Button variant="outline" size="sm" disabled={page >= maxPage} onClick={() => onPageChange(page + 1)}>下一页</Button>
+        </div>
+      </div>
+      {items.length === 0 ? (
+        <div className="rounded-[8px] border border-dashed border-border-faint px-4 py-8 text-center text-sm text-muted-foreground">暂无 OCR 页文本。</div>
+      ) : (
+        <div className="space-y-3">
+          {items.map((item) => (
+            <div key={item.pdf_page_id || `${item.source_file_id}-${item.page_number}`} className="rounded-[8px] border border-border-faint">
+              <div className="flex flex-wrap items-center gap-2 border-b border-border-faint px-3 py-2">
+                <Badge variant="outline">P{item.page_number ?? "-"}</Badge>
+                <span className="text-sm font-medium">{item.display_name || item.source_file_id || "-"}</span>
+                <Badge variant="secondary">{item.text_source || "unknown"}</Badge>
+              </div>
+              <pre className="max-h-72 overflow-auto whitespace-pre-wrap bg-secondary p-3 text-xs leading-6">{item.main_text || ""}</pre>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function DocumentsPane({ documents, inventory }: { documents: Array<Record<string, unknown>>; inventory: Array<Record<string, unknown>> }) {
+  return (
+    <div className="space-y-4 p-4">
+      <div>
+        <div className="text-sm font-medium">识别出的文书</div>
+        <p className="mt-1 text-xs text-muted-foreground">显示 0603 当前病历地图中的文书实例和文书类状态。</p>
+      </div>
+      {inventory.length > 0 ? (
+        <div className="flex flex-wrap gap-2">
+          {inventory.map((item, index) => (
+            <Badge key={`${displayValue(item.label)}-${index}`} variant={displayValue(item.status) === "present" ? "success" : displayValue(item.status) === "uncertain" ? "warning" : "secondary"}>
+              {displayValue(item.label)} · {displayValue(item.status)}
+            </Badge>
+          ))}
+        </div>
+      ) : null}
+      {documents.length === 0 ? (
+        <div className="rounded-[8px] border border-dashed border-border-faint px-4 py-8 text-center text-sm text-muted-foreground">暂无文书地图。</div>
+      ) : (
+        <div className="space-y-3">
+          {documents.map((doc, index) => (
+            <div key={displayValue(doc.doc_id) || `doc-${index}`} className="rounded-[8px] border border-border-faint bg-secondary px-4 py-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="outline">{displayValue(doc.doc_id) || `doc_${index + 1}`}</Badge>
+                <span className="text-sm font-semibold">{displayValue(doc.doc_type || doc.label || doc.section_type)}</span>
+                <Badge variant={displayValue(doc.status) === "uncertain" ? "warning" : "secondary"}>{displayValue(doc.status || doc.source)}</Badge>
+                <span className="text-xs text-muted-foreground">{rangeText(doc.source_pages || doc.page_range || doc.pages)}</span>
+              </div>
+              <div className="mt-2 text-sm">{displayValue(doc.title || doc.instance_name)}</div>
+              {doc.evidence_quote ? <p className="mt-2 text-xs leading-5 text-muted-foreground">quote：{displayValue(doc.evidence_quote)}</p> : null}
+              {doc.uncertain_reason ? <p className="mt-2 text-xs leading-5 text-amber-700">不稳原因：{displayValue(doc.uncertain_reason)}</p> : null}
+              {doc.text_preview ? <pre className="mt-3 max-h-44 overflow-auto whitespace-pre-wrap rounded-[8px] bg-background p-3 text-xs leading-6">{displayValue(doc.text_preview)}</pre> : null}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function FactGroup({ title, items }: { title: string; items: Array<Record<string, unknown>> }) {
+  if (items.length === 0) return null;
+  return (
+    <div className="space-y-2">
+      <div className="text-sm font-medium">{title}</div>
+      <div className="space-y-2">
+        {items.map((fact, index) => (
+          <div key={`${displayValue(fact.fact_key || fact.key || fact.event_type)}-${index}`} className="rounded-[8px] border border-border-faint bg-secondary px-4 py-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant="outline">{displayValue(fact.fact_key || fact.key || fact.event_type || fact.type)}</Badge>
+              {fact.validation_status || fact.status ? <Badge variant={displayValue(fact.validation_status || fact.status) === "validated" ? "success" : "warning"}>{displayValue(fact.validation_status || fact.status)}</Badge> : null}
+              {fact.doc_id ? <span className="text-xs text-muted-foreground">{displayValue(fact.doc_id)}</span> : null}
+            </div>
+            <div className="mt-2 text-sm">{displayValue(fact.value ?? fact.fact_value ?? fact.time ?? fact.summary)}</div>
+            {fact.quote || fact.evidence_quote ? <p className="mt-2 text-xs leading-5 text-muted-foreground">quote：{displayValue(fact.quote || fact.evidence_quote)}</p> : null}
+            {fact.uncertain_reason ? <p className="mt-2 text-xs leading-5 text-amber-700">不稳原因：{displayValue(fact.uncertain_reason)}</p> : null}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function FactsPane({
+  qcReadyFacts,
+  extractedFacts,
+  timeline,
+  caseFeatures,
+  possibleCaseFeatures,
+}: {
+  qcReadyFacts: Array<Record<string, unknown>>;
+  extractedFacts: Array<Record<string, unknown>>;
+  timeline: Array<Record<string, unknown>>;
+  caseFeatures: Record<string, unknown>;
+  possibleCaseFeatures: Record<string, unknown>;
+}) {
+  const hasFacts = qcReadyFacts.length > 0 || extractedFacts.length > 0 || timeline.length > 0;
+  return (
+    <div className="space-y-4 p-4">
+      <div>
+        <div className="text-sm font-medium">病历事实</div>
+        <p className="mt-1 text-xs text-muted-foreground">显示 0603 后置事实层；这些事实用于减少逐项质控 LLM 判断。</p>
+      </div>
+      <div className="grid gap-3 md:grid-cols-2">
+        <pre className="max-h-52 overflow-auto whitespace-pre-wrap rounded-[8px] border border-border-faint bg-secondary p-3 text-xs leading-6">case_features{"\n"}{JSON.stringify(caseFeatures, null, 2)}</pre>
+        <pre className="max-h-52 overflow-auto whitespace-pre-wrap rounded-[8px] border border-border-faint bg-secondary p-3 text-xs leading-6">possible_case_features{"\n"}{JSON.stringify(possibleCaseFeatures, null, 2)}</pre>
+      </div>
+      {hasFacts ? (
+        <>
+          <FactGroup title="qc_ready_facts" items={qcReadyFacts} />
+          <FactGroup title="extracted_facts" items={extractedFacts} />
+          <FactGroup title="timeline" items={timeline} />
+        </>
+      ) : (
+        <div className="rounded-[8px] border border-dashed border-border-faint px-4 py-8 text-center text-sm text-muted-foreground">暂无病历事实。</div>
+      )}
+    </div>
+  );
+}
+
 function ChartQc0603SkillRunDetailView({
   detail,
   events,
@@ -133,6 +494,7 @@ function ChartQc0603SkillRunDetailView({
                   <AlertDescription>{detail.error}</AlertDescription>
                 </Alert>
               ) : null}
+              <ChartQc0603RecognitionPanel runId={detail.run_id} onRefresh={onRefresh} />
               {result ? <ChartQc0603ResultPanel result={result} /> : <StructuredResultPreview value={detail.analysis_result} label="分析结果" />}
               <DebugInfoPanel title="运行信息" items={runInfoItems} />
               {events.length > 0 ? (

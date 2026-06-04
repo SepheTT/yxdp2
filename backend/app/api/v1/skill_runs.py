@@ -29,6 +29,7 @@ from app.services.skill_run_router_service import (
     create_skill_run,
     create_skill_run_stream,
     export_case_skill_run_report,
+    get_chart_qc_0603_recognition_detail,
     get_case_skill_run_review_detail,
     get_skill_run_events,
     get_skill_run_detail,
@@ -222,6 +223,26 @@ def get_skill_run_events_endpoint(
             conn,
             run_id,
             after_seq=after_seq,
+            user_id=current_user.user_id,
+            role=current_user.role,
+            department=current_user.department,
+            is_department_head=current_user.is_department_head,
+        )
+    except SkillRunRouteError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    return ok(result)
+
+
+@router.get("/{run_id}/chart-qc-0603/recognition")
+def get_chart_qc_0603_recognition_endpoint(
+    run_id: str,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("viewer")),
+):
+    try:
+        result = get_chart_qc_0603_recognition_detail(
+            conn,
+            run_id,
             user_id=current_user.user_id,
             role=current_user.role,
             department=current_user.department,

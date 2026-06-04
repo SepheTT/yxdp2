@@ -33,6 +33,7 @@ from app.services.review_evidence_preview_service import (
     resolve_review_kb_evidence_chunk,
 )
 from app.services.chart_qc_0519_result_policy import normalize_chart_qc_0519_public_detail
+from app.services.chart_qc_0603_medical_record_map_service import load_current_medical_record_map
 from app.services.review_service import (
     _abort_review_workflow_job,
     _enqueue_review_workflow_job,
@@ -1626,6 +1627,72 @@ def export_case_skill_run_report(
     except ValueError as exc:
         status = 501 if "not yet implemented" in str(exc) else 404
         raise SkillRunRouteError(status, str(exc)) from exc
+
+
+def _as_record(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def get_chart_qc_0603_recognition_detail(
+    conn: Any,
+    run_id: str,
+    *,
+    user_id: str,
+    role: str,
+    department: str | None,
+    is_department_head: bool,
+) -> dict[str, Any]:
+    review_row = _ensure_case_skill_run_access(
+        conn,
+        run_id,
+        user_id=user_id,
+        role=role,
+        department=department,
+        is_department_head=is_department_head,
+    )
+    analysis_result = _as_record(loads_json(review_row.get("analysis_result_json"), {}))
+    chart_result = _as_record(analysis_result.get("chart_qc_0603_result"))
+    case_id = str(review_row.get("case_id") or "")
+    map_record = load_current_medical_record_map(conn, case_id=case_id) if case_id else None
+    map_json = _as_record((map_record or {}).get("map_json"))
+    map_meta = {
+        "status": (map_record or {}).get("status") or "not_found",
+        "source_run_id": (map_record or {}).get("source_run_id"),
+        "updated_at": (map_record or {}).get("updated_at"),
+        "created_at": (map_record or {}).get("created_at"),
+        "error_text": (map_record or {}).get("error_text"),
+        "warnings": (map_record or {}).get("warnings") or [],
+        "is_current_run_source": bool(map_record and str(map_record.get("source_run_id") or "") == run_id),
+    }
+    return {
+        "run_id": run_id,
+        "case_id": case_id or None,
+        "result_schema_version": review_row.get("result_schema_version"),
+        "final_outcome": review_row.get("final_outcome"),
+        "map_record": map_meta,
+        "medical_record_map": {
+            "schema_version": map_json.get("schema_version"),
+            "contract_id": map_json.get("contract_id"),
+            "source": map_json.get("source"),
+            "generated_at": map_json.get("generated_at"),
+            "section_schema_hash": map_json.get("section_schema_hash"),
+            "counts": map_json.get("counts") or {},
+            "generation_stats": map_json.get("generation_stats") or {},
+            "documents": map_json.get("documents") or [],
+            "document_inventory": map_json.get("document_inventory") or [],
+            "possible_case_features": map_json.get("possible_case_features") or {},
+            "case_features": map_json.get("case_features") or {},
+            "extracted_facts": map_json.get("extracted_facts") or [],
+            "qc_ready_facts": map_json.get("qc_ready_facts") or [],
+            "timeline": map_json.get("timeline") or [],
+            "warnings": map_json.get("warnings") or [],
+        },
+        "chart_qc_0603_result": {
+            "counts": chart_result.get("counts") or {},
+            "performance": chart_result.get("performance") or {},
+            "overall_summary": chart_result.get("overall_summary"),
+        },
+    }
 
 
 def get_skill_run_detail(

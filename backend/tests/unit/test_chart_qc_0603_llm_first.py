@@ -853,6 +853,62 @@ class ChartQc0603MapTests(unittest.TestCase):
 
         self.assertEqual(medical_map["documents"][0]["source_section_index"], 0)
 
+    def test_recognition_detail_returns_current_map_for_run(self) -> None:
+        from app.services.skill_run_router_service import get_chart_qc_0603_recognition_detail
+
+        review_row = {
+            "run_id": "run-0603",
+            "case_id": "case-1",
+            "result_schema_version": "chart_qc_0603_v1",
+            "final_outcome": "review_needed",
+            "analysis_result_json": json.dumps(
+                {
+                    "chart_qc_0603_result": {
+                        "counts": {"review_needed": 1},
+                        "performance": {"map_source": "llm"},
+                        "overall_summary": "0603完成",
+                    }
+                }
+            ),
+        }
+        map_record = {
+            "case_id": "case-1",
+            "status": "ready",
+            "source_run_id": "run-0603",
+            "updated_at": "2026-06-04T10:00:00Z",
+            "created_at": "2026-06-04T09:59:00Z",
+            "error_text": None,
+            "warnings": [],
+            "map_json": {
+                "schema_version": "chart_qc_0603_medical_record_map_v1",
+                "source": "llm_candidate_augmented",
+                "documents": [{"doc_id": "doc_0001", "doc_type": "病案首页"}],
+                "document_inventory": [{"label": "病案首页", "status": "present"}],
+                "qc_ready_facts": [{"fact_key": "cover_sheet_admission_time", "value_text": "2024-09-05 16:21"}],
+                "timeline": [{"event_type": "admission", "time": "2024-09-05 16:21"}],
+                "counts": {"documents": 1},
+            },
+        }
+
+        with patch("app.services.skill_run_router_service._ensure_case_skill_run_access", return_value=review_row), patch(
+            "app.services.skill_run_router_service.load_current_medical_record_map",
+            return_value=map_record,
+        ):
+            detail = get_chart_qc_0603_recognition_detail(
+                conn=None,
+                run_id="run-0603",
+                user_id="user-1",
+                role="admin",
+                department=None,
+                is_department_head=False,
+            )
+
+        self.assertEqual(detail["map_record"]["status"], "ready")
+        self.assertTrue(detail["map_record"]["is_current_run_source"])
+        self.assertEqual(detail["medical_record_map"]["documents"][0]["doc_type"], "病案首页")
+        self.assertEqual(detail["medical_record_map"]["qc_ready_facts"][0]["fact_key"], "cover_sheet_admission_time")
+        self.assertEqual(detail["chart_qc_0603_result"]["counts"], {"review_needed": 1})
+
 
 class ChartQc0603RunnerTests(unittest.TestCase):
     def test_llm_jsonish_code_fence_is_parsed(self) -> None:
