@@ -127,7 +127,7 @@ function rangeText(value: unknown): string {
   return "-";
 }
 
-type RecognitionTab = "ocr" | "documents" | "facts";
+type RecognitionTab = "ocr" | "normalization" | "documents" | "facts";
 
 function ChartQc0603RecognitionPanel({ runId, onRefresh }: { runId: string; onRefresh: () => void }) {
   const [open, setOpen] = useState(false);
@@ -182,11 +182,15 @@ function ChartQc0603RecognitionPanel({ runId, onRefresh }: { runId: string; onRe
   const qcReadyFacts = asRecordArray(map.qc_ready_facts);
   const extractedFacts = asRecordArray(map.extracted_facts);
   const timeline = asRecordArray(map.timeline);
+  const normalizationDebug = asRecord(map.normalization_debug);
+  const normalizationCounts = asRecord(normalizationDebug.counts);
   const factCount = qcReadyFacts.length + extractedFacts.length + timeline.length;
   const maxPage = Math.max(1, Math.ceil((pages?.total || 0) / (pages?.page_size || 8)));
+  const normalizationHintCount = Number(normalizationCounts.candidate_hints || 0);
 
   const navItems: Array<{ key: RecognitionTab; label: string; count: number; icon: JSX.Element }> = [
     { key: "ocr", label: "OCR页文本", count: pages?.total || 0, icon: <FileText className="h-4 w-4" /> },
+    { key: "normalization", label: "标题规范化", count: normalizationHintCount, icon: <FileText className="h-4 w-4" /> },
     { key: "documents", label: "识别文书", count: documents.length, icon: <Layers className="h-4 w-4" /> },
     { key: "facts", label: "病历事实", count: factCount, icon: <Database className="h-4 w-4" /> },
   ];
@@ -275,6 +279,8 @@ function ChartQc0603RecognitionPanel({ runId, onRefresh }: { runId: string; onRe
                 <div className="min-w-0 rounded-[8px] border border-border-faint bg-background">
                   {activeTab === "ocr" ? (
                     <OcrPagesPane pages={pages} loading={pagesLoading} page={page} maxPage={maxPage} onPageChange={setPage} />
+                  ) : activeTab === "normalization" ? (
+                    <NormalizationPane normalizationDebug={normalizationDebug} />
                   ) : activeTab === "documents" ? (
                     <DocumentsPane documents={documents} inventory={inventory} />
                   ) : (
@@ -336,6 +342,99 @@ function OcrPagesPane({
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+function NormalizationPane({ normalizationDebug }: { normalizationDebug: Record<string, unknown> }) {
+  const counts = asRecord(normalizationDebug.counts);
+  const pages = asRecordArray(normalizationDebug.pages);
+  const candidates = asRecordArray(normalizationDebug.candidate_hints);
+  const weakHints = asRecordArray(normalizationDebug.weak_or_rejected_hints);
+  const hasDebug = pages.length > 0 || candidates.length > 0 || weakHints.length > 0;
+
+  if (!hasDebug) {
+    return (
+      <div className="space-y-3 p-4">
+        <div>
+          <div className="text-sm font-medium">标题规范化</div>
+          <p className="mt-1 text-xs text-muted-foreground">当前地图未保存标题规范化调试信息。重新生成病历地图后会展示。</p>
+        </div>
+        <div className="rounded-[8px] border border-dashed border-border-faint px-4 py-8 text-center text-sm text-muted-foreground">暂无标题规范化结果。</div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4 p-4">
+      <div>
+        <div className="text-sm font-medium">标题规范化</div>
+        <p className="mt-1 text-xs text-muted-foreground">对比 OCR 原始行、去 HTML 后的标题行，以及后端生成的文书候选。</p>
+      </div>
+      <div className="grid gap-3 md:grid-cols-4">
+        <div className="rounded-[8px] border border-border-faint bg-secondary px-3 py-2">
+          <div className="text-xs text-muted-foreground">页数</div>
+          <div className="mt-1 text-sm font-medium">{displayValue(counts.pages ?? pages.length)}</div>
+        </div>
+        <div className="rounded-[8px] border border-border-faint bg-secondary px-3 py-2">
+          <div className="text-xs text-muted-foreground">候选</div>
+          <div className="mt-1 text-sm font-medium">{displayValue(counts.candidate_hints ?? candidates.length)}</div>
+        </div>
+        <div className="rounded-[8px] border border-border-faint bg-secondary px-3 py-2">
+          <div className="text-xs text-muted-foreground">强命中</div>
+          <div className="mt-1 text-sm font-medium">{displayValue(counts.strong_hints)}</div>
+        </div>
+        <div className="rounded-[8px] border border-border-faint bg-secondary px-3 py-2">
+          <div className="text-xs text-muted-foreground">弱/拒绝</div>
+          <div className="mt-1 text-sm font-medium">{displayValue(counts.weak_hints ?? weakHints.length)}</div>
+        </div>
+      </div>
+
+      {candidates.length > 0 ? (
+        <div className="space-y-2">
+          <div className="text-sm font-medium">文书候选命中</div>
+          <div className="space-y-2">
+            {candidates.slice(0, 60).map((hint, index) => (
+              <div key={`${displayValue(hint.line_id)}-${displayValue(hint.doc_type)}-${index}`} className="rounded-[8px] border border-border-faint bg-secondary px-3 py-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant={displayValue(hint.strength) === "strong" ? "success" : displayValue(hint.strength) === "medium" ? "info" : "warning"}>{displayValue(hint.strength)}</Badge>
+                  <Badge variant="outline">{displayValue(hint.doc_type)}</Badge>
+                  <span className="text-xs text-muted-foreground">{displayValue(hint.line_id)} · title_rank {displayValue(hint.title_rank)}</span>
+                  <span className="text-xs text-muted-foreground">keyword：{displayValue(hint.matched_keyword)}</span>
+                </div>
+                <div className="mt-2 grid gap-2 text-xs lg:grid-cols-2">
+                  <pre className="max-h-28 overflow-auto whitespace-pre-wrap rounded-[8px] bg-background p-2 leading-5">raw: {displayValue(hint.line_text)}</pre>
+                  <pre className="max-h-28 overflow-auto whitespace-pre-wrap rounded-[8px] bg-background p-2 leading-5">title: {displayValue(hint.title_text || hint.plain_text)}</pre>
+                </div>
+                {hint.reason ? <div className="mt-2 text-xs text-muted-foreground">原因：{displayValue(hint.reason)}</div> : null}
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
+      {pages.length > 0 ? (
+        <div className="space-y-3">
+          <div className="text-sm font-medium">页首清洗结果</div>
+          {pages.slice(0, 12).map((pageItem, index) => {
+            const rawHeadLines = asRecordArray(pageItem.raw_head_lines);
+            return (
+              <div key={`${displayValue(pageItem.page)}-${index}`} className="rounded-[8px] border border-border-faint">
+                <div className="border-b border-border-faint px-3 py-2 text-sm font-medium">P{displayValue(pageItem.page)}</div>
+                <div className="divide-y divide-border-faint">
+                  {rawHeadLines.slice(0, 12).map((line, lineIndex) => (
+                    <div key={`${displayValue(line.line_id)}-${lineIndex}`} className="grid gap-2 px-3 py-2 text-xs lg:grid-cols-[120px_minmax(0,1fr)_minmax(0,1fr)]">
+                      <div className="text-muted-foreground">{displayValue(line.line_id)} · rank {displayValue(line.title_rank)}</div>
+                      <pre className="max-h-24 overflow-auto whitespace-pre-wrap rounded-[8px] bg-secondary p-2 leading-5">raw: {displayValue(line.raw_text)}</pre>
+                      <pre className="max-h-24 overflow-auto whitespace-pre-wrap rounded-[8px] bg-secondary p-2 leading-5">title: {displayValue(line.title_text || line.plain_text)}</pre>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
     </div>
   );
 }

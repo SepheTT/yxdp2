@@ -1070,6 +1070,7 @@ export type ChartQc0603RecognitionDetail = {
     extracted_facts?: Array<Record<string, unknown>>;
     qc_ready_facts?: Array<Record<string, unknown>>;
     timeline?: Array<Record<string, unknown>>;
+    normalization_debug?: Record<string, unknown>;
     warnings?: Array<unknown>;
   };
   chart_qc_0603_result?: {

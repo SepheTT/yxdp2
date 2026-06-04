@@ -265,6 +265,8 @@ class ChartQc0603MapTests(unittest.TestCase):
         self.assertEqual(stats["fact_extractor_llm_calls"], 1)
         self.assertEqual(medical_map["documents"][0]["classification"]["status"], "present")
         self.assertEqual(medical_map["qc_ready_facts"][0]["validation_status"], "validated")
+        self.assertEqual(medical_map["normalization_debug"]["schema_version"], "chart_qc_0603_normalization_debug_v1")
+        self.assertGreaterEqual(medical_map["normalization_debug"]["counts"]["candidate_hints"], 1)
         self.assertEqual(warnings, [])
 
     def test_fact_extractor_quote_failure_downgrades_fact_to_uncertain(self) -> None:
@@ -757,6 +759,85 @@ class ChartQc0603MapTests(unittest.TestCase):
         self.assertIn("手术记录", doc_types)
         self.assertIn("体温单", doc_types)
         self.assertNotIn("麻醉记录", doc_types)
+
+    def test_candidate_document_hints_use_normalized_title_rank_after_html_noise(self) -> None:
+        from app.services.chart_qc_0603_medical_record_map_service import (
+            _allowed_document_types,
+            _candidate_document_hints,
+            build_ocr_line_index,
+        )
+
+        line_index = build_ocr_line_index(
+            [
+                {
+                    "global_page_no": 3,
+                    "text": "\n".join(
+                        [
+                            "<div>聊城市人民医院</div>",
+                            "<div>住院号：123</div>",
+                            "<div>姓名：张三</div>",
+                            "<div>科室：肿瘤科</div>",
+                            "<div>第 1 页</div>",
+                            "<div>打印时间：2024-09-05</div>",
+                            "<div>床号：12</div>",
+                            "<div>医师：王某</div>",
+                            "<div align=\"center\"># 入院记录</div>",
+                            "主诉：进食差半月。",
+                        ]
+                    ),
+                }
+            ]
+        )
+        hints = _candidate_document_hints(
+            line_index["lines"],
+            _allowed_document_types({"sections": [{"section_type": "入院记录", "keywords": ["入院记录"], "semantic_roles": ["admission_record"]}]}),
+        )
+
+        self.assertEqual(len(hints), 1)
+        self.assertEqual(hints[0]["doc_type"], "入院记录")
+        self.assertEqual(hints[0]["line"], 9)
+        self.assertEqual(hints[0]["title_rank"], 9)
+        self.assertEqual(hints[0]["title_text"], "# 入院记录")
+        self.assertEqual(hints[0]["strength"], "strong")
+
+    def test_candidate_document_hints_accept_numbered_and_hospital_title_prefixes(self) -> None:
+        from app.services.chart_qc_0603_medical_record_map_service import (
+            _allowed_document_types,
+            _candidate_document_hints,
+            build_ocr_line_index,
+        )
+
+        line_index = build_ocr_line_index(
+            [
+                {
+                    "global_page_no": 11,
+                    "text": "\n".join(
+                        [
+                            "## 4. 手术记录",
+                            "手术名称：深静脉置管术。",
+                            "聊城市人民医院东昌府院区聊城市东昌府人民医院知情同意书",
+                            "# 深静脉置管术知情同意书",
+                            "患者签字：",
+                        ]
+                    ),
+                }
+            ]
+        )
+        hints = _candidate_document_hints(
+            line_index["lines"],
+            _allowed_document_types(
+                {
+                    "sections": [
+                        {"section_type": "手术记录", "keywords": ["手术记录"], "semantic_roles": ["procedure_note"]},
+                        {"section_type": "知情同意书", "keywords": ["知情同意书"], "semantic_roles": ["consent"]},
+                    ]
+                }
+            ),
+        )
+        by_type = {hint["doc_type"]: hint for hint in hints}
+
+        self.assertEqual(by_type["手术记录"]["strength"], "strong")
+        self.assertEqual(by_type["知情同意书"]["strength"], "strong")
 
     def test_candidate_document_hints_prefer_long_title_aliases(self) -> None:
         from app.services.chart_qc_0603_medical_record_map_service import (

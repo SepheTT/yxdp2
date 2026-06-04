@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import html
 import re
 import time
 import unicodedata
@@ -18,6 +19,9 @@ MAP_STATUSES = {"building", "ready", "failed"}
 
 CORE_REQUIRED_DOC_LABELS = {"病案首页", "入院记录", "出院记录"}
 PAGE_TITLE_REGION_LINE_LIMIT = 4
+NORMALIZED_TITLE_REGION_LINE_LIMIT = 16
+NORMALIZATION_DEBUG_HEAD_LINE_LIMIT = 20
+NORMALIZATION_DEBUG_HINT_LIMIT = 120
 MAX_CANDIDATE_SUPPLEMENT_PAGES = 2
 
 FACT_EXTRACTOR_DOC_LIMITS: dict[str, int] = {
@@ -260,9 +264,31 @@ def quote_lands_in_text(quote: str, text: str) -> bool:
     return False
 
 
+def _ocr_html_to_plain_line(value: Any) -> str:
+    text = unicodedata.normalize("NFKC", html.unescape(str(value or "")))
+    text = re.sub(r"</(?:tr|p|div|h[1-6])\s*>", "\n", text, flags=re.IGNORECASE)
+    text = re.sub(r"</(?:td|th)\s*>", " ", text, flags=re.IGNORECASE)
+    text = re.sub(r"<br\s*/?>", "\n", text, flags=re.IGNORECASE)
+    text = re.sub(r"<[^>]+>", " ", text)
+    text = re.sub(r"[ \t\u3000]+", " ", text)
+    text = re.sub(r"\n+", "\n", text)
+    return text.strip()
+
+
+def _ocr_html_to_title_line(value: Any) -> str:
+    text = _ocr_html_to_plain_line(value)
+    if not text:
+        return ""
+    compact = _norm_text(text)
+    if compact in {"div", "table", "thead", "tbody", "tr", "td", "th"}:
+        return ""
+    return text
+
+
 def build_ocr_line_index(parsed_pages: list[dict[str, Any]] | None) -> dict[str, Any]:
     lines: list[dict[str, Any]] = []
     page_text: dict[int, str] = {}
+    title_ranks: dict[int, int] = {}
     for page_index, page in enumerate(parsed_pages or [], start=1):
         if not isinstance(page, dict):
             continue
@@ -279,12 +305,21 @@ def build_ocr_line_index(parsed_pages: list[dict[str, Any]] | None) -> dict[str,
             if not text:
                 continue
             line_no += 1
+            title_text = _ocr_html_to_title_line(text)
+            plain_text = _ocr_html_to_plain_line(text)
+            title_rank = None
+            if title_text:
+                title_ranks[page_no] = title_ranks.get(page_no, 0) + 1
+                title_rank = title_ranks[page_no]
             lines.append(
                 {
                     "line_id": f"P{page_no:02d}-L{line_no:03d}",
                     "page": page_no,
                     "line": line_no,
                     "text": text,
+                    "title_text": title_text,
+                    "plain_text": plain_text,
+                    "title_rank": title_rank,
                 }
             )
     return {
@@ -586,11 +621,19 @@ def _is_page_title_region(line_no: Any) -> bool:
         return False
 
 
+def _is_normalized_title_region(title_rank: Any) -> bool:
+    try:
+        return 1 <= int(title_rank) <= NORMALIZED_TITLE_REGION_LINE_LIMIT
+    except (TypeError, ValueError):
+        return False
+
+
 def _page_title_signal_text(lines: list[dict[str, Any]]) -> str:
     return "\n".join(
-        str(item.get("text") or "")
+        str(item.get("title_text") or item.get("plain_text") or item.get("text") or "")
         for item in lines
-        if isinstance(item, dict) and _is_page_title_region(item.get("line"))
+        if isinstance(item, dict)
+        and (_is_normalized_title_region(item.get("title_rank")) or _is_page_title_region(item.get("line")))
     )
 
 
@@ -632,28 +675,45 @@ def _prefix_is_title_intro(prefix: str) -> bool:
         return True
     if "：" in compact or ":" in compact:
         return False
+    if re.fullmatch(r"(?:[一二三四五六七八九十百千万\d]+[.、．]?)", compact):
+        return True
     if re.fullmatch(r"第[一二三四五六七八九十百千万\d]+次", compact):
+        return True
+    if re.fullmatch(r"(?:[一二三四五六七八九十百千万\d]+[.、．]?)?第[一二三四五六七八九十百千万\d]+次", compact):
         return True
     if re.search(r"(医院|院区|卫生院|中医院|人民医院|中心医院|省|市|县|区)$", compact) and len(compact) <= 40:
         return True
     return False
 
 
-def _candidate_strength(line_text: str, keyword: str, *, line_no: int) -> tuple[str, str]:
-    if not _is_page_title_region(line_no):
+def _candidate_strength(
+    line_text: str,
+    keyword: str,
+    *,
+    line_no: int,
+    title_rank: Any = None,
+    title_text: str | None = None,
+) -> tuple[str, str]:
+    in_title_region = _is_normalized_title_region(title_rank) or _is_page_title_region(line_no)
+    if not in_title_region:
         return "none", "不在页首标题区"
-    compact_line = _norm_text(re.sub(r"<[^>]+>", " ", str(line_text or "")).replace("#", " "))
+    candidate_text = str(title_text or line_text or "")
+    compact_line = _norm_text(re.sub(r"<[^>]+>", " ", candidate_text).replace("#", " "))
     compact_keyword = _norm_text(keyword)
     if not compact_line or not compact_keyword or compact_keyword not in compact_line:
         return "none", "未命中关键词"
     keyword_pos = compact_line.find(compact_keyword)
     prefix = compact_line[:keyword_pos]
-    if prefix and not _prefix_is_title_intro(prefix):
+    heading_marked = str(candidate_text or "").lstrip().startswith("#") or str(line_text or "").lstrip().startswith("#")
+    heading_subject_prefix = heading_marked and prefix and ("：" not in prefix and ":" not in prefix) and len(prefix) <= 120
+    if prefix and not (_prefix_is_title_intro(prefix) or heading_subject_prefix):
         return "weak", "关键词前存在正文内容，不作为文书标题"
     if prefix and any(prefix.endswith(_norm_text(marker)) or _norm_text(marker) in prefix[-12:] for marker in _BODY_MENTION_PREFIXES):
         return "weak", "关键词前存在正文语境，可能只是正文提及"
+    if heading_subject_prefix:
+        return "strong", "标题行命中文书标题，关键词前为标题主题"
     if keyword_pos <= 8:
-        if _is_page_title_region(line_no):
+        if in_title_region:
             return "strong", "页首标题区命中文书标题"
         if len(compact_line) <= len(compact_keyword) + 28:
             return "strong", "短标题行命中文书标题"
@@ -677,6 +737,9 @@ def _candidate_document_hints(
         if not isinstance(item, dict):
             continue
         line_text = str(item.get("text") or "")
+        title_text = str(item.get("title_text") or "")
+        plain_text = str(item.get("plain_text") or "")
+        title_rank = item.get("title_rank")
         try:
             page_no = int(item.get("page") or 0)
             line_no = int(item.get("line") or 0)
@@ -690,7 +753,13 @@ def _candidate_document_hints(
                 keyword_text = str(keyword or "").strip()
                 if not keyword_text:
                     continue
-                strength, reason = _candidate_strength(line_text, keyword_text, line_no=line_no)
+                strength, reason = _candidate_strength(
+                    line_text,
+                    keyword_text,
+                    line_no=line_no,
+                    title_rank=title_rank,
+                    title_text=title_text,
+                )
                 if strength == "none":
                     continue
                 identity = (page_no, line_no, label)
@@ -705,6 +774,9 @@ def _candidate_document_hints(
                         "doc_type": label,
                         "matched_keyword": keyword_text,
                         "line_text": line_text[:260],
+                        "plain_text": plain_text[:260],
+                        "title_text": title_text[:260],
+                        "title_rank": title_rank,
                         "strength": strength,
                         "reason": reason,
                     }
@@ -713,6 +785,70 @@ def _candidate_document_hints(
     strength_order = {"strong": 0, "medium": 1, "weak": 2}
     candidates.sort(key=lambda row: (strength_order.get(str(row.get("strength")), 9), int(row.get("page") or 0), int(row.get("line") or 0)))
     return candidates[:limit]
+
+
+def _build_normalization_debug(line_index: dict[str, Any], candidate_hints: list[dict[str, Any]]) -> dict[str, Any]:
+    pages: dict[int, dict[str, Any]] = {}
+    for item in line_index.get("lines") or []:
+        if not isinstance(item, dict):
+            continue
+        page_no = _safe_int(item.get("page"))
+        if page_no is None:
+            continue
+        page = pages.setdefault(
+            page_no,
+            {
+                "page": page_no,
+                "raw_head_lines": [],
+                "title_lines": [],
+            },
+        )
+        line_entry = {
+            "line_id": item.get("line_id"),
+            "line": item.get("line"),
+            "raw_text": str(item.get("text") or "")[:320],
+            "plain_text": str(item.get("plain_text") or "")[:320],
+            "title_text": str(item.get("title_text") or "")[:320],
+            "title_rank": item.get("title_rank"),
+        }
+        if len(page["raw_head_lines"]) < NORMALIZATION_DEBUG_HEAD_LINE_LIMIT:
+            page["raw_head_lines"].append(line_entry)
+        if _is_normalized_title_region(item.get("title_rank")) and len(page["title_lines"]) < NORMALIZATION_DEBUG_HEAD_LINE_LIMIT:
+            page["title_lines"].append(line_entry)
+
+    strength_order = {"strong": 0, "medium": 1, "weak": 2}
+    ordered_hints = sorted(
+        [item for item in candidate_hints if isinstance(item, dict)],
+        key=lambda row: (
+            strength_order.get(str(row.get("strength")), 9),
+            int(row.get("page") or 0),
+            int(row.get("line") or 0),
+            str(row.get("doc_type") or ""),
+        ),
+    )
+    candidate_preview = ordered_hints[:NORMALIZATION_DEBUG_HINT_LIMIT]
+    weak_preview = [
+        item
+        for item in ordered_hints
+        if str(item.get("strength") or "") == "weak"
+    ][:NORMALIZATION_DEBUG_HINT_LIMIT]
+    return {
+        "schema_version": "chart_qc_0603_normalization_debug_v1",
+        "source": "ocr_line_normalization",
+        "head_line_limit": NORMALIZATION_DEBUG_HEAD_LINE_LIMIT,
+        "title_region_line_limit": NORMALIZED_TITLE_REGION_LINE_LIMIT,
+        "raw_page_title_region_line_limit": PAGE_TITLE_REGION_LINE_LIMIT,
+        "pages": [pages[key] for key in sorted(pages)],
+        "candidate_hints": candidate_preview,
+        "weak_or_rejected_hints": weak_preview,
+        "counts": {
+            "pages": len(pages),
+            "candidate_hints": len(ordered_hints),
+            "strong_hints": sum(1 for item in ordered_hints if str(item.get("strength") or "") == "strong"),
+            "medium_hints": sum(1 for item in ordered_hints if str(item.get("strength") or "") == "medium"),
+            "weak_hints": sum(1 for item in ordered_hints if str(item.get("strength") or "") == "weak"),
+        },
+    }
 
 
 def _line_position_index(line_index: dict[str, Any]) -> dict[tuple[int, int], int]:
@@ -830,7 +966,7 @@ def _raw_documents_from_candidate_hints(
                 "start_line": int(item.get("line") or 0),
                 "end_page": int(end_item.get("page") or item.get("page") or 0),
                 "end_line": int(end_item.get("line") or item.get("line") or 0),
-                "evidence_quote": str(item.get("matched_keyword") or item.get("line_text") or item.get("doc_type") or "").strip(),
+                "evidence_quote": str(item.get("matched_keyword") or item.get("title_text") or item.get("plain_text") or item.get("line_text") or item.get("doc_type") or "").strip(),
                 "confidence": 0.74 if str(item.get("strength") or "") == "strong" else 0.66,
                 "uncertain_reason": None if str(item.get("strength") or "") == "strong" else "候选标题为中等强度，边界需复核。",
             }
@@ -1734,6 +1870,7 @@ def build_medical_record_map_with_llm(
         **fact_stats,
         "deterministic_fact_candidates": len(raw_candidate_facts),
     }
+    normalization_debug = _build_normalization_debug(line_index, all_candidate_hints)
     medical_record_map = {
         "schema_version": "chart_qc_0603_medical_record_map_v1",
         "case_id": case_id,
@@ -1751,6 +1888,7 @@ def build_medical_record_map_with_llm(
         "extracted_facts": extracted_facts,
         "qc_ready_facts": qc_ready_facts,
         "timeline": timeline,
+        "normalization_debug": normalization_debug,
         "scan_summary": {
             "sections_found": len(docs),
             "total_chars": int(line_index.get("total_chars") or len(full_ocr_text)),
