@@ -45,6 +45,8 @@ export function ChartQc0603ResultPanel({ result, compact = false }: ChartQc0603R
   const llmErrors = asRecordArray(result.llm_errors);
   const map = asRecord(result.medical_record_map);
   const mapCounts = asRecord(map.counts);
+  const performance = asRecord(result.performance);
+  const mapSource = asString(performance.map_source || map.source);
   const summary = asString(result.overall_summary);
   const visibleResults = compact ? results.slice(0, 12) : results;
 
@@ -93,6 +95,21 @@ export function ChartQc0603ResultPanel({ result, compact = false }: ChartQc0603R
           <div className="mt-1 font-medium">{countValue(mapCounts, "inventory_uncertain")} 类</div>
         </div>
       </div>
+      {mapSource || Object.keys(performance).length > 0 ? (
+        <div className="rounded-[8px] border border-border-faint bg-background px-4 py-3 text-xs leading-5 text-muted-foreground">
+          地图来源：
+          {mapSource === "llm"
+            ? "LLM-first"
+            : mapSource === "llm_candidate_repair"
+              ? "LLM 候选修复"
+              : mapSource === "fallback_rule"
+                ? "规则切分 fallback"
+                : mapSource || "-"}
+          {performance.map_generation_ms ? `；地图生成 ${performance.map_generation_ms}ms` : ""}
+          {performance.map_llm_calls != null ? `；地图 LLM ${performance.map_llm_calls} 次` : ""}
+          {performance.review_llm_calls != null ? `；质控 LLM ${performance.review_llm_calls} 次` : ""}
+        </div>
+      ) : null}
 
       {visibleResults.length > 0 ? (
         <div className="space-y-3">

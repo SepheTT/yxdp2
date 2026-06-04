@@ -100,6 +100,7 @@ def _task_max_tokens(task_name: str, default_value: int) -> int:
         "generate_report": 1200,
         "generate_artifact_from_blueprint": 4000,
         "skill_platform_product_intent_resolution": 600,
+        "chart_qc_0603_map_builder": 6000,
         "chart_qc_0603_review": 5000,
     }
     cap = caps.get(task_name, default_value)
@@ -578,6 +579,18 @@ class LLMClient:
                     }
                 )
             return {"results": results}
+
+        if task_name == "chart_qc_0603_map_builder":
+            return {
+                "documents": [],
+                "document_inventory": [],
+                "possible_case_features": {},
+                "case_features": {},
+                "extracted_facts": [],
+                "qc_ready_facts": [],
+                "timeline": [],
+                "warnings": [{"code": "mock_mode", "message": "mock mode 未生成 LLM-first 病历地图"}],
+            }
 
         if task_name == "generate_artifact_from_blueprint":
             blueprint = context.get("artifact_blueprint") or {}

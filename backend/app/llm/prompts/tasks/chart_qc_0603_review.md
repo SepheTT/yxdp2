@@ -21,6 +21,11 @@
 - evidence_refs: status=issue 时必须能落到真实证据。
 - confidence: 0 到 1。
 
+输入说明：
+- medical_record_map.qc_ready_facts / timeline / case_features 是病历地图阶段抽取并由后端校验 quote 的可复用事实层。优先使用 validation_status=validated 的事实。
+- 不要把 validation_status 不是 validated 的事实当作明确依据。
+- facts/timeline 仍然不是最终质控结论；你必须根据检查规则判断。
+
 证据要求：
 - 如果问题来自病历原文，请使用 source_kind=document_quote，填写 doc_id 和 quote。quote 必须来自输入文书摘录，不要编造。
 - 如果问题来自高可信文书地图缺失，请使用 source_kind=medical_record_map，填写 inventory_label。只有病历地图里 status=absent 且 confidence_level=high 的文书，才可作为明确缺失证据。

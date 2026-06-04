@@ -1,9 +1,13 @@
 from __future__ import annotations
 
 import re
+import time
+import unicodedata
+from difflib import SequenceMatcher
 from typing import Any
 
 from app.core.database import dumps_json, execute, fetch_one, loads_json, utc_now_iso
+from app.llm.structured_output import ChartQc0603MapBuilderResult
 
 
 CHART_QC_0603_CONTRACT_ID = "chart_qc_0603_v1"
@@ -181,6 +185,113 @@ def _compact_preview(text: str, limit: int = 600) -> str:
     return normalized[:limit].rstrip() + "..."
 
 
+def _normalize_quote_text(value: Any) -> str:
+    text = unicodedata.normalize("NFKC", str(value or ""))
+    text = re.sub(r"<[^>]+>", " ", text)
+    text = re.sub(r"[\s\u3000]+", "", text)
+    return text.strip()
+
+
+def quote_lands_in_text(quote: str, text: str) -> bool:
+    compact_quote = _normalize_quote_text(quote)
+    if not compact_quote:
+        return False
+    compact_text = _normalize_quote_text(text)
+    if compact_quote in compact_text:
+        return True
+    if len(compact_quote) < 10 or not compact_text:
+        return False
+    probe = compact_quote[:240]
+    window_size = min(len(compact_text), max(len(probe) + 32, int(len(probe) * 1.35)))
+    step = max(8, len(probe) // 4)
+    for start in range(0, max(1, len(compact_text) - window_size + 1), step):
+        window = compact_text[start:start + window_size]
+        if SequenceMatcher(None, probe, window).ratio() >= 0.86:
+            return True
+    return False
+
+
+def build_ocr_line_index(parsed_pages: list[dict[str, Any]] | None) -> dict[str, Any]:
+    lines: list[dict[str, Any]] = []
+    page_text: dict[int, str] = {}
+    for page_index, page in enumerate(parsed_pages or [], start=1):
+        if not isinstance(page, dict):
+            continue
+        try:
+            page_no = int(page.get("global_page_no") or page.get("page_no") or page_index)
+        except (TypeError, ValueError):
+            page_no = page_index
+        raw_text = str(page.get("text") or "")
+        if raw_text.strip():
+            page_text[page_no] = raw_text
+        line_no = 0
+        for raw_line in raw_text.splitlines():
+            text = str(raw_line or "").strip()
+            if not text:
+                continue
+            line_no += 1
+            lines.append(
+                {
+                    "line_id": f"P{page_no:02d}-L{line_no:03d}",
+                    "page": page_no,
+                    "line": line_no,
+                    "text": text,
+                }
+            )
+    return {
+        "lines": lines,
+        "page_text": page_text,
+        "rendered_text": "\n".join(f"{item['line_id']} {item['text']}" for item in lines),
+        "total_pages": len(page_text),
+        "total_lines": len(lines),
+        "total_chars": sum(len(str(item.get("text") or "")) for item in lines),
+    }
+
+
+def text_from_ocr_range(
+    line_index: dict[str, Any],
+    *,
+    start_page: Any,
+    start_line: Any,
+    end_page: Any,
+    end_line: Any,
+) -> str:
+    try:
+        sp = int(start_page)
+        sl = int(start_line)
+        ep = int(end_page)
+        el = int(end_line)
+    except (TypeError, ValueError):
+        return ""
+    if ep < sp or (ep == sp and el < sl):
+        return ""
+    parts: list[str] = []
+    for item in line_index.get("lines") or []:
+        if not isinstance(item, dict):
+            continue
+        page = int(item.get("page") or 0)
+        line = int(item.get("line") or 0)
+        if (page > sp or (page == sp and line >= sl)) and (page < ep or (page == ep and line <= el)):
+            parts.append(str(item.get("text") or ""))
+    return "\n".join(parts).strip()
+
+
+def _line_windows(lines: list[dict[str, Any]], *, max_lines: int = 260, overlap: int = 20) -> list[list[dict[str, Any]]]:
+    if not lines:
+        return []
+    if len(lines) <= max_lines:
+        return [lines]
+    windows: list[list[dict[str, Any]]] = []
+    step = max(1, max_lines - overlap)
+    for start in range(0, len(lines), step):
+        window = lines[start:start + max_lines]
+        if window:
+            windows.append(window)
+        if start + max_lines >= len(lines):
+            break
+    return windows
+
+
 def _looks_like_title_line(line: str, title: str) -> bool:
     compact = _norm_text(re.sub(r"<[^>]+>", " ", line).replace("#", " "))
     title_compact = _norm_text(title)
@@ -346,6 +457,730 @@ def build_medical_record_map_from_sections(
         },
     }
     return medical_record_map, warnings
+
+
+def _allowed_document_types(section_schema: dict[str, Any] | None) -> list[dict[str, Any]]:
+    return [
+        {
+            "label": item["label"],
+            "required": item["required"],
+            "keywords": item["keywords"],
+            "roles": item["roles"],
+        }
+        for item in _schema_section_defs(section_schema)
+    ]
+
+
+def _window_text(window: list[dict[str, Any]]) -> str:
+    return "\n".join(f"{item['line_id']} {item['text']}" for item in window)
+
+
+_BODY_MENTION_PREFIXES = (
+    "现病史",
+    "既往史",
+    "个人史",
+    "家族史",
+    "诊疗计划",
+    "病程中",
+    "记录中",
+    "详见",
+    "提示",
+)
+
+
+def _candidate_strength(line_text: str, keyword: str, *, line_no: int) -> tuple[str, str]:
+    compact_line = _norm_text(re.sub(r"<[^>]+>", " ", str(line_text or "")).replace("#", " "))
+    compact_keyword = _norm_text(keyword)
+    if not compact_line or not compact_keyword or compact_keyword not in compact_line:
+        return "none", "未命中关键词"
+    keyword_pos = compact_line.find(compact_keyword)
+    prefix = compact_line[:keyword_pos]
+    if prefix and any(prefix.endswith(_norm_text(marker)) or _norm_text(marker) in prefix[-12:] for marker in _BODY_MENTION_PREFIXES):
+        return "weak", "关键词前存在正文语境，可能只是正文提及"
+    if keyword_pos <= 8:
+        if line_no <= 8:
+            return "strong", "页首/表头附近命中文书标题"
+        if len(compact_line) <= len(compact_keyword) + 28:
+            return "strong", "短标题行命中文书标题"
+        return "medium", "行首命中文书标题，行尾可能带元数据或正文"
+    if compact_line.startswith("山东省") and compact_keyword in compact_line[:18]:
+        return "strong", "病案首页常见机构表头命中"
+    if len(compact_line) <= len(compact_keyword) + 18:
+        return "medium", "短行内命中文书标题"
+    return "weak", "长行中命中文书关键词"
+
+
+def _candidate_document_hints(
+    window: list[dict[str, Any]],
+    allowed_types: list[dict[str, Any]],
+    *,
+    limit: int = 80,
+) -> list[dict[str, Any]]:
+    candidates: list[dict[str, Any]] = []
+    seen: set[tuple[int, int, str]] = set()
+    for item in window:
+        if not isinstance(item, dict):
+            continue
+        line_text = str(item.get("text") or "")
+        try:
+            page_no = int(item.get("page") or 0)
+            line_no = int(item.get("line") or 0)
+        except (TypeError, ValueError):
+            page_no = 0
+            line_no = 0
+        for doc_def in allowed_types:
+            label = str(doc_def.get("label") or "").strip()
+            keywords = [label, *(doc_def.get("keywords") or [])]
+            for keyword in keywords:
+                keyword_text = str(keyword or "").strip()
+                if not keyword_text:
+                    continue
+                strength, reason = _candidate_strength(line_text, keyword_text, line_no=line_no)
+                if strength == "none":
+                    continue
+                identity = (page_no, line_no, label)
+                if identity in seen:
+                    continue
+                seen.add(identity)
+                candidates.append(
+                    {
+                        "line_id": item.get("line_id"),
+                        "page": page_no,
+                        "line": line_no,
+                        "doc_type": label,
+                        "matched_keyword": keyword_text,
+                        "line_text": line_text[:260],
+                        "strength": strength,
+                        "reason": reason,
+                    }
+                )
+                break
+    strength_order = {"strong": 0, "medium": 1, "weak": 2}
+    candidates.sort(key=lambda row: (strength_order.get(str(row.get("strength")), 9), int(row.get("page") or 0), int(row.get("line") or 0)))
+    return candidates[:limit]
+
+
+def _line_position_index(line_index: dict[str, Any]) -> dict[tuple[int, int], int]:
+    positions: dict[tuple[int, int], int] = {}
+    for idx, item in enumerate(line_index.get("lines") or []):
+        try:
+            positions[(int(item.get("page") or 0), int(item.get("line") or 0))] = idx
+        except (TypeError, ValueError):
+            continue
+    return positions
+
+
+def _line_at_position(line_index: dict[str, Any], position: int) -> dict[str, Any] | None:
+    lines = [item for item in line_index.get("lines") or [] if isinstance(item, dict)]
+    if not lines:
+        return None
+    index = min(max(0, position), len(lines) - 1)
+    return lines[index]
+
+
+def _candidate_doc_priority(label: str) -> int:
+    if label in {"病案首页", "入院记录", "首次病程记录", "出院记录"}:
+        return 0
+    if "首次" in label or "死亡" in label or "会诊" in label or "授权" in label or "同意" in label:
+        return 1
+    return 2
+
+
+def _raw_documents_from_candidate_hints(
+    candidates: list[dict[str, Any]],
+    line_index: dict[str, Any],
+) -> list[dict[str, Any]]:
+    positions = _line_position_index(line_index)
+    usable: list[dict[str, Any]] = []
+    for item in candidates:
+        if str(item.get("strength") or "") not in {"strong", "medium"}:
+            continue
+        page = _safe_int(item.get("page"))
+        line = _safe_int(item.get("line"))
+        if page is None or line is None or (page, line) not in positions:
+            continue
+        usable.append(item)
+    usable.sort(
+        key=lambda item: (
+            positions.get((int(item.get("page") or 0), int(item.get("line") or 0)), 999999),
+            _candidate_doc_priority(str(item.get("doc_type") or "")),
+            -len(_norm_text(item.get("doc_type"))),
+        )
+    )
+
+    by_position: dict[tuple[int, int], dict[str, Any]] = {}
+    for item in usable:
+        key = (int(item.get("page") or 0), int(item.get("line") or 0))
+        existing = by_position.get(key)
+        if existing is None or _candidate_doc_priority(str(item.get("doc_type") or "")) < _candidate_doc_priority(str(existing.get("doc_type") or "")):
+            by_position[key] = item
+    ordered = sorted(
+        by_position.values(),
+        key=lambda item: positions.get((int(item.get("page") or 0), int(item.get("line") or 0)), 999999),
+    )
+
+    raw_docs: list[dict[str, Any]] = []
+    for idx, item in enumerate(ordered):
+        start_pos = positions.get((int(item.get("page") or 0), int(item.get("line") or 0)), 0)
+        next_pos = None
+        for later in ordered[idx + 1:]:
+            candidate_pos = positions.get((int(later.get("page") or 0), int(later.get("line") or 0)))
+            if candidate_pos is not None and candidate_pos > start_pos:
+                next_pos = candidate_pos
+                break
+        end_item = _line_at_position(line_index, (next_pos - 1) if next_pos is not None else len(line_index.get("lines") or []) - 1)
+        if not end_item:
+            continue
+        raw_docs.append(
+            {
+                "doc_id": f"candidate_{idx + 1:04d}",
+                "doc_type": str(item.get("doc_type") or "").strip(),
+                "title": str(item.get("matched_keyword") or item.get("doc_type") or "").strip(),
+                "start_page": int(item.get("page") or 0),
+                "start_line": int(item.get("line") or 0),
+                "end_page": int(end_item.get("page") or item.get("page") or 0),
+                "end_line": int(end_item.get("line") or item.get("line") or 0),
+                "evidence_quote": str(item.get("matched_keyword") or item.get("line_text") or item.get("doc_type") or "").strip(),
+                "confidence": 0.74 if str(item.get("strength") or "") == "strong" else 0.66,
+                "uncertain_reason": None if str(item.get("strength") or "") == "strong" else "候选标题为中等强度，边界需复核。",
+            }
+        )
+    return raw_docs
+
+
+def _quote_around(text: str, anchors: tuple[str, ...], *, limit: int = 180) -> str:
+    raw = str(text or "").strip()
+    if len(raw) <= limit:
+        return raw
+    compact_raw = _norm_text(raw)
+    for anchor in anchors:
+        normalized_anchor = _norm_text(anchor)
+        if not normalized_anchor:
+            continue
+        compact_pos = compact_raw.find(normalized_anchor)
+        if compact_pos < 0:
+            continue
+        raw_pos = raw.find(anchor)
+        if raw_pos < 0:
+            raw_pos = max(0, min(len(raw), compact_pos))
+        start = max(0, raw_pos)
+        return raw[start:start + limit].strip()
+    return raw[:limit].strip()
+
+
+def _line_quote_item(
+    line: dict[str, Any],
+    *,
+    key: str,
+    label: str,
+    value: Any = True,
+    confidence: float = 0.78,
+    anchors: tuple[str, ...] = (),
+) -> dict[str, Any]:
+    raw_text = str(line.get("text") or "").strip()
+    return {
+        "fact_key": key,
+        "label": label,
+        "value": value,
+        "value_text": str(value if not isinstance(value, bool) else ("true" if value else "false")),
+        "page": _safe_int(line.get("page")),
+        "line": _safe_int(line.get("line")),
+        "evidence_quote": _quote_around(raw_text, anchors or (label, key), limit=180),
+        "confidence": confidence,
+        "uncertain_reason": None,
+    }
+
+
+def _candidate_fact_items(line_index: dict[str, Any]) -> list[dict[str, Any]]:
+    facts: list[dict[str, Any]] = []
+    lines = [item for item in line_index.get("lines") or [] if isinstance(item, dict)]
+    for item in lines:
+        text = str(item.get("text") or "")
+        compact = _norm_text(text)
+        if "出院医嘱" in compact and any(token in compact for token in ("不适随诊", "随诊", "复诊", "复查")):
+            facts.append(_line_quote_item(item, key="discharge_followup_instruction_present", label="出院医嘱含复诊/复查/随诊告知", anchors=("出院医嘱", "不适随诊", "随诊")))
+        if "鉴别诊断" in compact:
+            facts.append(_line_quote_item(item, key="first_progress_differential_diagnosis_present", label="首次病程记录含鉴别诊断", anchors=("鉴别诊断",)))
+        if "入院时间" in compact or re.search(r"入院[:：]?\d{4}[-年./]\d{1,2}", text):
+            facts.append(_line_quote_item(item, key="cover_sheet_admission_time", label="病案首页入院时间", value=text, confidence=0.72, anchors=("入院时间", "入院")))
+        if "出院时间" in compact or re.search(r"出院[:：]?\d{4}[-年./]\d{1,2}", text):
+            facts.append(_line_quote_item(item, key="cover_sheet_discharge_time", label="病案首页出院时间", value=text, confidence=0.72, anchors=("出院时间", "出院")))
+        if "实际住院" in compact or "住院天数" in compact:
+            facts.append(_line_quote_item(item, key="cover_sheet_actual_stay_days", label="病案首页实际住院天数", value=text, confidence=0.72, anchors=("实际住院", "住院天数")))
+        if "主要诊断" in compact:
+            facts.append(_line_quote_item(item, key="cover_sheet_primary_diagnosis", label="病案首页主要诊断", value=text, confidence=0.72, anchors=("主要诊断",)))
+    return _dedupe_dicts(facts, ("fact_key", "page", "line"))
+
+
+def _coerce_confidence(value: Any) -> float:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return 0.5
+    return max(0.0, min(1.0, number))
+
+
+def _normalized_doc_type(value: Any, section_schema: dict[str, Any] | None) -> str:
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    labels = [item["label"] for item in _schema_section_defs(section_schema)]
+    compact = _norm_text(text)
+    for label in labels:
+        label_compact = _norm_text(label)
+        if compact == label_compact:
+            return label
+    for label in labels:
+        label_compact = _norm_text(label)
+        if label_compact and (label_compact in compact or compact in label_compact):
+            return label
+    return text
+
+
+def _stable_doc_sort_key(doc: dict[str, Any]) -> tuple[int, int, str]:
+    try:
+        page = int(doc.get("start_page") or 999999)
+    except (TypeError, ValueError):
+        page = 999999
+    try:
+        line = int(doc.get("start_line") or 999999)
+    except (TypeError, ValueError):
+        line = 999999
+    return page, line, str(doc.get("title") or doc.get("doc_type") or "")
+
+
+def _document_from_llm_item(
+    item: dict[str, Any],
+    *,
+    index: int,
+    section_schema: dict[str, Any] | None,
+    line_index: dict[str, Any],
+    full_ocr_text: str,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    doc_type = _normalized_doc_type(item.get("doc_type") or item.get("display_name") or item.get("title"), section_schema)
+    title = str(item.get("title") or doc_type or f"文书 {index + 1}").strip()
+    range_text = text_from_ocr_range(
+        line_index,
+        start_page=item.get("start_page"),
+        start_line=item.get("start_line"),
+        end_page=item.get("end_page"),
+        end_line=item.get("end_line"),
+    )
+    quote = str(item.get("evidence_quote") or "").strip()
+    quote_candidates = [quote, title, doc_type]
+    landed_quote = next(
+        (
+            candidate
+            for candidate in quote_candidates
+            if str(candidate or "").strip() and range_text and quote_lands_in_text(str(candidate), range_text)
+        ),
+        "",
+    )
+    quote_valid = bool(landed_quote)
+    quote_lands_elsewhere = quote_lands_in_text(quote, full_ocr_text) if quote and not quote_valid else False
+    if quote_valid:
+        quote = landed_quote
+    confidence = _coerce_confidence(item.get("confidence"))
+    uncertain_reason = str(item.get("uncertain_reason") or "").strip()
+    validation_status = "validated" if quote_valid else "failed"
+    classification_status = "present" if quote_valid and confidence >= 0.7 and doc_type else "uncertain"
+    if not quote:
+        uncertain_reason = uncertain_reason or "LLM 未提供可校验的文书 quote。"
+    elif not quote_valid:
+        if quote_lands_elsewhere:
+            uncertain_reason = uncertain_reason or "文书 quote 能在 OCR 中找到，但页码/行号范围不匹配。"
+        else:
+            uncertain_reason = uncertain_reason or "文书 quote 未能在 OCR 原文中校验通过。"
+    if not range_text:
+        uncertain_reason = uncertain_reason or "文书页码/行号范围无效，无法回取正文。"
+    doc = {
+        "doc_id": f"doc_{index + 1:04d}",
+        "source_doc_id": str(item.get("doc_id") or "").strip() or None,
+        "source_section_index": None,
+        "section_type": doc_type,
+        "display_name": doc_type or title,
+        "title": title,
+        "semantic_roles": (_role_index(section_schema).get(doc_type) or {}).get("roles") or [],
+        "pages": sorted(
+            {
+                page
+                for page in (
+                    _safe_int(item.get("start_page")),
+                    _safe_int(item.get("end_page")),
+                )
+                if page is not None
+            }
+        ),
+        "page_range": {"start": _safe_int(item.get("start_page")), "end": _safe_int(item.get("end_page"))},
+        "source_ranges": [
+            {
+                "start_page": _safe_int(item.get("start_page")),
+                "start_line": _safe_int(item.get("start_line")),
+                "end_page": _safe_int(item.get("end_page")),
+                "end_line": _safe_int(item.get("end_line")),
+            }
+        ],
+        "char_count": len(range_text),
+        "text_preview": _compact_preview(range_text),
+        "evidence_quote": quote,
+        "classification": {
+            "status": classification_status,
+            "confidence_level": "high" if classification_status == "present" else "low",
+            "confidence": confidence,
+            "reason": "LLM-first 地图识别并通过 quote 校验。" if classification_status == "present" else uncertain_reason,
+            "quote_validation_status": validation_status,
+        },
+    }
+    warning = {
+        "code": "llm_document_quote_validation_failed",
+        "doc_id": doc["doc_id"],
+        "message": uncertain_reason,
+    } if classification_status != "present" else {}
+    return doc, warning
+
+
+def _safe_int(value: Any) -> int | None:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _fact_from_llm_item(
+    item: dict[str, Any],
+    *,
+    kind: str,
+    full_ocr_text: str,
+    doc_id_map: dict[str, str],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    quote = str(item.get("evidence_quote") or "").strip()
+    quote_valid = quote_lands_in_text(quote, full_ocr_text)
+    confidence = _coerce_confidence(item.get("confidence"))
+    uncertain_reason = str(item.get("uncertain_reason") or "").strip()
+    if not quote_valid:
+        uncertain_reason = uncertain_reason or "事实 quote 未能在 OCR 原文中校验通过。"
+    raw_doc_id = str(item.get("doc_id") or "").strip()
+    fact = {
+        "kind": kind,
+        "fact_key": str(item.get("fact_key") or item.get("event_key") or "").strip(),
+        "event_key": str(item.get("event_key") or item.get("fact_key") or "").strip(),
+        "label": str(item.get("label") or "").strip(),
+        "value": item.get("value"),
+        "value_text": str(item.get("value_text") or item.get("time_text") or item.get("value") or "").strip(),
+        "time_text": str(item.get("time_text") or item.get("value_text") or "").strip(),
+        "doc_id": doc_id_map.get(raw_doc_id, raw_doc_id or None),
+        "page": _safe_int(item.get("page")),
+        "line": _safe_int(item.get("line")),
+        "evidence_quote": quote,
+        "confidence": confidence,
+        "validation_status": "validated" if quote_valid and confidence >= 0.6 else "uncertain",
+        "uncertain_reason": None if quote_valid and confidence >= 0.6 else uncertain_reason,
+    }
+    warning = {
+        "code": "llm_fact_quote_validation_failed",
+        "fact_key": fact["fact_key"] or fact["event_key"],
+        "message": uncertain_reason,
+    } if fact["validation_status"] != "validated" else {}
+    return fact, warning
+
+
+def _inventory_from_documents(
+    *,
+    section_schema: dict[str, Any] | None,
+    docs: list[dict[str, Any]],
+    all_text: str,
+    warnings: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    inventory: list[dict[str, Any]] = []
+    for definition in _schema_section_defs(section_schema):
+        label = definition["label"]
+        present_docs = [
+            doc
+            for doc in docs
+            if doc.get("section_type") == label
+            and (doc.get("classification") or {}).get("status") == "present"
+        ]
+        uncertain_docs = [
+            doc
+            for doc in docs
+            if doc.get("section_type") == label
+            and (doc.get("classification") or {}).get("status") != "present"
+        ]
+        if present_docs:
+            inventory.append(
+                {
+                    "label": label,
+                    "status": "present",
+                    "required": bool(definition.get("required")),
+                    "confidence_level": "high",
+                    "doc_ids": [doc["doc_id"] for doc in present_docs],
+                    "reason": "LLM-first 地图识别该文书，且 quote/范围已通过后端校验。",
+                }
+            )
+            continue
+        aliases = list(definition.get("keywords") or []) + LABEL_ALIASES.get(label, [])
+        suspected = bool(uncertain_docs) or _contains_any(all_text, aliases)
+        if suspected:
+            status = "uncertain"
+            confidence = "low"
+            reason = "OCR 中存在疑似该文书的信号，但 LLM 地图未能稳定校验文书边界。"
+        elif label in CORE_REQUIRED_DOC_LABELS and not warnings:
+            status = "absent"
+            confidence = "high"
+            reason = "核心必需文书未被 LLM-first 地图识别，且未发现解析告警或疑似锚词。"
+        else:
+            status = "uncertain" if definition.get("required") else "absent"
+            confidence = "low" if definition.get("required") else "medium"
+            reason = "当前地图未稳定识别该类文书；不自动作为明确缺陷。"
+        inventory.append(
+            {
+                "label": label,
+                "status": status,
+                "required": bool(definition.get("required")),
+                "confidence_level": confidence,
+                "doc_ids": [doc["doc_id"] for doc in uncertain_docs],
+                "reason": reason,
+            }
+        )
+    return inventory
+
+
+def _merge_features(*features: dict[str, Any]) -> dict[str, Any]:
+    merged: dict[str, Any] = {}
+    for item in features:
+        if not isinstance(item, dict):
+            continue
+        for key, value in item.items():
+            if key not in merged:
+                merged[key] = value
+            elif isinstance(value, bool):
+                merged[key] = bool(merged.get(key)) or value
+            elif value not in (None, "", [], {}):
+                merged[key] = value
+    return merged
+
+
+def _dedupe_dicts(items: list[dict[str, Any]], keys: tuple[str, ...]) -> list[dict[str, Any]]:
+    result: list[dict[str, Any]] = []
+    seen: set[tuple[str, ...]] = set()
+    for item in items:
+        identity = tuple(_norm_text(item.get(key)) for key in keys)
+        if identity in seen:
+            continue
+        seen.add(identity)
+        result.append(item)
+    return result
+
+
+def build_medical_record_map_with_llm(
+    *,
+    case_id: str,
+    case_version: int,
+    run_id: str,
+    section_schema_hash: str,
+    section_schema: dict[str, Any] | None,
+    parsed_pages: list[dict[str, Any]] | None,
+) -> tuple[dict[str, Any], list[dict[str, Any]], dict[str, Any]]:
+    from app.llm.client import get_llm_client
+
+    started = time.monotonic()
+    line_index = build_ocr_line_index(parsed_pages)
+    lines = list(line_index.get("lines") or [])
+    full_ocr_text = "\n".join(str(item.get("text") or "") for item in lines)
+    if not lines:
+        raise ValueError("llm_map_no_ocr_lines")
+
+    allowed_types = _allowed_document_types(section_schema)
+    windows = _line_windows(lines)
+    client = get_llm_client()
+    raw_docs: list[dict[str, Any]] = []
+    raw_extracted: list[dict[str, Any]] = []
+    raw_qc_ready: list[dict[str, Any]] = []
+    raw_timeline: list[dict[str, Any]] = []
+    warnings: list[dict[str, Any]] = []
+    features: list[dict[str, Any]] = []
+    llm_calls = 0
+    llm_elapsed_ms = 0
+    llm_meta: list[dict[str, Any]] = []
+    all_candidate_hints: list[dict[str, Any]] = []
+    map_source = "llm"
+
+    for index, window in enumerate(windows):
+        candidate_hints = _candidate_document_hints(window, allowed_types)
+        all_candidate_hints.extend(candidate_hints)
+        context = {
+            "schema_version": "chart_qc_0603_medical_record_map_v1",
+            "run_id": run_id,
+            "case_id": case_id,
+            "window_index": index,
+            "window_count": len(windows),
+            "strict_output_contract": {
+                "task": "medical_record_map_builder",
+                "required_top_level_keys": [
+                    "documents",
+                    "document_inventory",
+                    "possible_case_features",
+                    "case_features",
+                    "extracted_facts",
+                    "qc_ready_facts",
+                    "timeline",
+                    "warnings",
+                ],
+                "forbidden_top_level_keys": ["overall_summary", "overall_risk_level", "findings", "results"],
+                "documents_must_be_non_empty_when_candidate_hints_present": True,
+                "do_not_emit_final_qc_status": True,
+            },
+            "allowed_document_types": allowed_types,
+            "candidate_document_hints": candidate_hints,
+            "ocr_text_with_line_ids": _window_text(window),
+            "policy": {
+                "do_not_return_full_document_text": True,
+                "quote_required_for_documents_and_facts": True,
+                "backend_will_validate_quotes": True,
+                "uncertain_when_boundary_or_quote_is_unstable": True,
+            },
+        }
+        raw, meta = client.call_structured(
+            task_name="chart_qc_0603_map_builder",
+            context=context,
+            output_model=ChartQc0603MapBuilderResult,
+            deterministic=True,
+        )
+        llm_calls += 1
+        try:
+            llm_elapsed_ms += int(meta.get("elapsed_ms") or 0)
+        except (TypeError, ValueError):
+            pass
+        llm_meta.append(
+            {
+                "llm_mode": meta.get("llm_mode"),
+                "model": meta.get("model") or meta.get("model_name"),
+                "validation_error": meta.get("validation_error"),
+                "remote_error": meta.get("remote_error"),
+            }
+        )
+        raw_docs.extend([item for item in raw.get("documents") or [] if isinstance(item, dict)])
+        raw_extracted.extend([item for item in raw.get("extracted_facts") or [] if isinstance(item, dict)])
+        raw_qc_ready.extend([item for item in raw.get("qc_ready_facts") or [] if isinstance(item, dict)])
+        raw_timeline.extend([item for item in raw.get("timeline") or [] if isinstance(item, dict)])
+        for key in ("possible_case_features", "case_features"):
+            if isinstance(raw.get(key), dict):
+                features.append(raw[key])
+        warnings.extend([item for item in raw.get("warnings") or [] if isinstance(item, dict)])
+
+    if not raw_docs and all_candidate_hints:
+        raw_docs = _raw_documents_from_candidate_hints(all_candidate_hints, line_index)
+        candidate_facts = _candidate_fact_items(line_index)
+        raw_qc_ready.extend(candidate_facts)
+        raw_extracted.extend(candidate_facts)
+        map_source = "llm_candidate_repair"
+        warnings.append(
+            {
+                "code": "llm_map_empty_repaired_from_candidates",
+                "message": "LLM 地图任务返回空文书，已使用 OCR 行号候选生成可校验地图；仍按 quote 校验，不直接生成质控结论。",
+            }
+        )
+
+    raw_docs = _dedupe_dicts(sorted(raw_docs, key=_stable_doc_sort_key), ("doc_type", "title", "start_page", "start_line"))
+    docs: list[dict[str, Any]] = []
+    doc_warnings: list[dict[str, Any]] = []
+    source_doc_id_map: dict[str, str] = {}
+    for index, item in enumerate(raw_docs):
+        doc, warning = _document_from_llm_item(
+            item,
+            index=index,
+            section_schema=section_schema,
+            line_index=line_index,
+            full_ocr_text=full_ocr_text,
+        )
+        docs.append(doc)
+        raw_source_id = str(item.get("doc_id") or "").strip()
+        if raw_source_id:
+            source_doc_id_map[raw_source_id] = doc["doc_id"]
+        if warning:
+            doc_warnings.append(warning)
+    warnings.extend(doc_warnings)
+
+    extracted_facts: list[dict[str, Any]] = []
+    qc_ready_facts: list[dict[str, Any]] = []
+    timeline: list[dict[str, Any]] = []
+    for item in raw_extracted:
+        fact, warning = _fact_from_llm_item(item, kind="extracted_fact", full_ocr_text=full_ocr_text, doc_id_map=source_doc_id_map)
+        extracted_facts.append(fact)
+        if warning:
+            warnings.append(warning)
+    for item in raw_qc_ready:
+        fact, warning = _fact_from_llm_item(item, kind="qc_ready_fact", full_ocr_text=full_ocr_text, doc_id_map=source_doc_id_map)
+        qc_ready_facts.append(fact)
+        if warning:
+            warnings.append(warning)
+    for item in raw_timeline:
+        fact, warning = _fact_from_llm_item(item, kind="timeline", full_ocr_text=full_ocr_text, doc_id_map=source_doc_id_map)
+        timeline.append(fact)
+        if warning:
+            warnings.append(warning)
+
+    validated_docs = [doc for doc in docs if (doc.get("classification") or {}).get("status") == "present"]
+    if not validated_docs:
+        raise ValueError("llm_map_no_validated_documents")
+    validation_failures = len([doc for doc in docs if (doc.get("classification") or {}).get("status") != "present"])
+    if len(docs) >= 3 and validation_failures / max(1, len(docs)) > 0.65:
+        raise ValueError("llm_map_too_many_quote_validation_failures")
+
+    derived_features = derive_possible_case_features(full_ocr_text, docs)
+    possible_case_features = _merge_features(derived_features, *features)
+    inventory = _inventory_from_documents(
+        section_schema=section_schema,
+        docs=docs,
+        all_text=full_ocr_text,
+        warnings=warnings,
+    )
+    counts = {
+        "documents": len(docs),
+        "inventory_present": sum(1 for item in inventory if item.get("status") == "present"),
+        "inventory_absent": sum(1 for item in inventory if item.get("status") == "absent"),
+        "inventory_uncertain": sum(1 for item in inventory if item.get("status") == "uncertain"),
+        "validated_documents": len(validated_docs),
+        "validated_qc_ready_facts": sum(1 for item in qc_ready_facts if item.get("validation_status") == "validated"),
+    }
+    stats = {
+        "source": map_source,
+        "llm_calls": llm_calls,
+        "llm_elapsed_ms": llm_elapsed_ms,
+        "elapsed_ms": int((time.monotonic() - started) * 1000),
+        "windows": len(windows),
+        "candidate_hints": len(all_candidate_hints),
+        "candidate_repair_used": map_source == "llm_candidate_repair",
+        "llm_meta": llm_meta,
+        "quote_validation_failures": validation_failures,
+    }
+    medical_record_map = {
+        "schema_version": "chart_qc_0603_medical_record_map_v1",
+        "case_id": case_id,
+        "case_version": int(case_version or 1),
+        "source_run_id": run_id,
+        "source": map_source,
+        "section_schema_hash": section_schema_hash,
+        "contract_id": CHART_QC_0603_CONTRACT_ID,
+        "generated_at": utc_now_iso(),
+        "counts": counts,
+        "documents": docs,
+        "document_inventory": inventory,
+        "possible_case_features": possible_case_features,
+        "case_features": _merge_features(possible_case_features, *features),
+        "extracted_facts": extracted_facts,
+        "qc_ready_facts": qc_ready_facts,
+        "timeline": timeline,
+        "scan_summary": {
+            "sections_found": len(docs),
+            "total_chars": int(line_index.get("total_chars") or len(full_ocr_text)),
+            "total_pages": int(line_index.get("total_pages") or 0),
+            "total_lines": int(line_index.get("total_lines") or 0),
+            "classifier_backend_used": "llm_first_map_builder",
+        },
+        "generation_stats": stats,
+    }
+    return medical_record_map, warnings, stats
 
 
 def derive_possible_case_features(text: str, docs: list[dict[str, Any]]) -> dict[str, Any]:

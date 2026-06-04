@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import time
 from datetime import date, datetime
 from difflib import SequenceMatcher
 from typing import Any
@@ -13,14 +14,17 @@ from app.llm.structured_output import ChartQc0603ReviewResult
 from app.services.chart_qc_0603_medical_record_map_service import (
     CHART_QC_0603_CONTRACT_ID,
     CHART_QC_0603_RESULT_SCHEMA_VERSION,
+    build_medical_record_map_with_llm,
     build_medical_record_map_from_sections,
+    build_ocr_line_index,
     load_current_medical_record_map,
     persist_current_medical_record_map,
+    text_from_ocr_range,
 )
 from app.services.document_section_service import compute_section_schema_hash, get_cached_document_sections
 
 
-MAX_RULES_PER_LLM_CALL = 1
+MAX_RULES_PER_LLM_CALL = 4
 MAX_CONTEXT_DOCS = 12
 MAX_DOC_PREVIEW_CHARS = 6000
 MAX_TARGETED_SNIPPET_CHARS = 1800
@@ -211,12 +215,29 @@ def _doc_text_by_id(
 ) -> dict[str, str]:
     section_text = _section_text_by_index(document_sections)
     page_text = _parsed_page_text_by_global_page(parsed_pages)
+    line_index = build_ocr_line_index(parsed_pages)
     result: dict[str, str] = {}
     for doc in medical_record_map.get("documents") or []:
         if not isinstance(doc, dict):
             continue
         doc_id = str(doc.get("doc_id") or "")
         if not doc_id:
+            continue
+        range_parts: list[str] = []
+        for source_range in doc.get("source_ranges") or []:
+            if not isinstance(source_range, dict):
+                continue
+            range_text = text_from_ocr_range(
+                line_index,
+                start_page=source_range.get("start_page"),
+                start_line=source_range.get("start_line"),
+                end_page=source_range.get("end_page"),
+                end_line=source_range.get("end_line"),
+            )
+            if range_text:
+                range_parts.append(range_text)
+        if range_parts:
+            result[doc_id] = "\n".join(range_parts).strip()
             continue
         try:
             section_index = int(doc.get("source_section_index"))
@@ -291,6 +312,43 @@ def ensure_current_medical_record_map(state: GraphState, conn: Any) -> GraphStat
                 state.setdefault("warnings", []).extend(current.get("warnings") or [])
                 return state
 
+    map_started = time.monotonic()
+    llm_map_warnings: list[dict[str, Any]] = []
+    try:
+        parsed_pages = state.get("parsed_pages") if isinstance(state.get("parsed_pages"), list) else []
+        if parsed_pages:
+            medical_record_map, warnings, stats = build_medical_record_map_with_llm(
+                case_id=case_id,
+                case_version=case_version,
+                run_id=run_id,
+                section_schema_hash=schema_hash,
+                section_schema=section_schema,
+                parsed_pages=parsed_pages,
+            )
+            state["chart_qc_0603_map_generation_stats"] = stats
+            if case_id:
+                persist_current_medical_record_map(
+                    conn,
+                    case_id=case_id,
+                    status="ready",
+                    map_json=medical_record_map,
+                    warnings=warnings,
+                    source_run_id=run_id or None,
+                    updated_by_user_id=str(state.get("user_id") or "") or None,
+                )
+            state["chart_qc_0603_medical_record_map"] = medical_record_map
+            if warnings:
+                state.setdefault("warnings", []).extend({"node": "chart_qc_0603", **warning} for warning in warnings)
+            return state
+        llm_map_warnings.append({"code": "llm_map_no_parsed_pages", "message": "未取得 OCR 分页文本，回退规则切分地图。"})
+    except Exception as exc:  # noqa: BLE001
+        llm_map_warnings.append(
+            {
+                "code": "llm_map_builder_failed",
+                "message": f"LLM-first 病历地图生成失败，已回退规则切分地图：{type(exc).__name__}: {str(exc)[:240]}",
+            }
+        )
+
     bundle = (state.get("document_sections_bundle") or {}).get(review_type)
     if not isinstance(bundle, dict):
         message = "0603 未取得可用文书切分结果，无法生成病历地图。"
@@ -301,7 +359,7 @@ def ensure_current_medical_record_map(state: GraphState, conn: Any) -> GraphStat
                 case_id=case_id,
                 status="failed",
                 map_json={},
-                warnings=[{"code": "missing_document_sections", "message": message}],
+                warnings=[*llm_map_warnings, {"code": "missing_document_sections", "message": message}],
                 source_run_id=run_id or None,
                 updated_by_user_id=str(state.get("user_id") or "") or None,
                 error_text=message,
@@ -312,13 +370,13 @@ def ensure_current_medical_record_map(state: GraphState, conn: Any) -> GraphStat
             "case_version": case_version,
             "contract_id": CHART_QC_0603_CONTRACT_ID,
             "section_schema_hash": schema_hash,
+            "source": "failed",
             "documents": [],
             "document_inventory": [],
-            "warnings": [{"code": "missing_document_sections", "message": message}],
+            "warnings": [*llm_map_warnings, {"code": "missing_document_sections", "message": message}],
         }
         return state
 
-    source = "rebuilt" if rebuild else "generated"
     medical_record_map, warnings = build_medical_record_map_from_sections(
         case_id=case_id,
         case_version=case_version,
@@ -326,8 +384,17 @@ def ensure_current_medical_record_map(state: GraphState, conn: Any) -> GraphStat
         section_schema_hash=schema_hash,
         section_schema=section_schema,
         document_sections=bundle,
-        source=source,
+        source="fallback_rule",
     )
+    warnings = [*llm_map_warnings, *warnings]
+    medical_record_map["source"] = "fallback_rule"
+    medical_record_map["generation_stats"] = {
+        "source": "fallback_rule",
+        "elapsed_ms": int((time.monotonic() - map_started) * 1000),
+        "llm_attempted": bool(llm_map_warnings),
+        "fallback_reason": llm_map_warnings[0]["code"] if llm_map_warnings else "llm_map_not_used",
+    }
+    state["chart_qc_0603_map_generation_stats"] = medical_record_map["generation_stats"]
     if case_id:
         persist_current_medical_record_map(
             conn,
@@ -598,9 +665,36 @@ def _medical_record_map_summary(medical_record_map: dict[str, Any], *, documents
         "schema_version": medical_record_map.get("schema_version"),
         "generated_at": medical_record_map.get("generated_at"),
         "section_schema_hash": medical_record_map.get("section_schema_hash"),
+        "source": medical_record_map.get("source"),
         "counts": medical_record_map.get("counts") or {},
         "possible_case_features": medical_record_map.get("possible_case_features") or {},
+        "case_features": medical_record_map.get("case_features") or {},
         "document_inventory": medical_record_map.get("document_inventory") or [],
+        "qc_ready_facts": [
+            {
+                "fact_key": fact.get("fact_key"),
+                "label": fact.get("label"),
+                "value": fact.get("value"),
+                "value_text": fact.get("value_text"),
+                "doc_id": fact.get("doc_id"),
+                "evidence_quote": fact.get("evidence_quote"),
+                "validation_status": fact.get("validation_status"),
+            }
+            for fact in medical_record_map.get("qc_ready_facts") or []
+            if isinstance(fact, dict)
+        ][:40],
+        "timeline": [
+            {
+                "event_key": item.get("event_key"),
+                "label": item.get("label"),
+                "time_text": item.get("time_text"),
+                "doc_id": item.get("doc_id"),
+                "evidence_quote": item.get("evidence_quote"),
+                "validation_status": item.get("validation_status"),
+            }
+            for item in medical_record_map.get("timeline") or []
+            if isinstance(item, dict)
+        ][:40],
         "documents": [
             {
                 "doc_id": doc.get("doc_id"),
@@ -697,6 +791,136 @@ def _result_for_rule(
         "confidence": confidence,
         "source": source,
     }
+
+
+def _fact_truthy(fact: dict[str, Any]) -> bool:
+    value = fact.get("value")
+    if isinstance(value, bool):
+        return value
+    text = _compact(fact.get("value_text") or value)
+    if not text:
+        return False
+    return text.lower() in {"true", "yes", "present", "pass", "符合"} or any(token in text for token in ("存在", "已见", "已记录", "符合", "有"))
+
+
+def _facts_by_key(medical_record_map: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
+    result: dict[str, list[dict[str, Any]]] = {}
+    for group in ("qc_ready_facts", "extracted_facts", "timeline"):
+        for fact in medical_record_map.get(group) or []:
+            if not isinstance(fact, dict):
+                continue
+            key = str(fact.get("fact_key") or fact.get("event_key") or "").strip()
+            if not key:
+                continue
+            result.setdefault(key, []).append(fact)
+    return result
+
+
+def _fact_evidence_ref(fact: dict[str, Any], doc_text: dict[str, str]) -> dict[str, Any] | None:
+    quote = str(fact.get("evidence_quote") or "").strip()
+    if not quote:
+        return None
+    doc_id = str(fact.get("doc_id") or "").strip()
+    if doc_id and doc_id in doc_text:
+        return {"source_kind": "document_quote", "doc_id": doc_id, "quote": quote, "page": fact.get("page")}
+    for candidate_doc_id, text in doc_text.items():
+        if _quote_lands(quote, text):
+            return {"source_kind": "document_quote", "doc_id": candidate_doc_id, "quote": quote, "page": fact.get("page")}
+    return None
+
+
+def _validated_fact_refs(
+    facts: list[dict[str, Any]],
+    *,
+    medical_record_map: dict[str, Any],
+    doc_text: dict[str, str],
+) -> list[dict[str, Any]]:
+    refs = [
+        ref
+        for fact in facts
+        if isinstance(fact, dict) and str(fact.get("validation_status") or "") == "validated"
+        for ref in [_fact_evidence_ref(fact, doc_text)]
+        if ref
+    ]
+    landed, validated, _errors = _validate_evidence_refs(refs, medical_record_map=medical_record_map, doc_text=doc_text)
+    return validated if landed else []
+
+
+def _resolve_0603_fact_layer_rule(
+    rule: dict[str, Any],
+    *,
+    medical_record_map: dict[str, Any],
+    doc_text: dict[str, str],
+) -> dict[str, Any] | None:
+    code = _rule_code(rule)
+    facts = _facts_by_key(medical_record_map)
+
+    def first_truthy(key: str) -> dict[str, Any] | None:
+        for fact in facts.get(key) or []:
+            if str(fact.get("validation_status") or "") == "validated" and _fact_truthy(fact):
+                return fact
+        return None
+
+    if code == "1.2.3":
+        fact = first_truthy("discharge_followup_instruction_present")
+        refs = _validated_fact_refs([fact] if fact else [], medical_record_map=medical_record_map, doc_text=doc_text)
+        if refs:
+            return _result_for_rule(
+                rule,
+                status="pass",
+                summary="符合：事实层已校验到出院医嘱中存在复诊/复查/随诊类告知。",
+                reasoning="0603 优先复用 LLM-first 病历地图的 qc_ready_facts；该事实 quote 已由后端在 OCR 原文中校验通过。",
+                source="llm_map_fact_verified",
+                evidence_refs=refs,
+                confidence=0.86,
+            )
+    if code == "1.3.3":
+        fact = first_truthy("first_progress_differential_diagnosis_present")
+        refs = _validated_fact_refs([fact] if fact else [], medical_record_map=medical_record_map, doc_text=doc_text)
+        if refs:
+            return _result_for_rule(
+                rule,
+                status="pass",
+                summary="符合：事实层已校验到首次病程记录中存在鉴别诊断相关内容。",
+                reasoning="0603 优先复用 LLM-first 病历地图的 qc_ready_facts；该事实 quote 已由后端在 OCR 原文中校验通过。",
+                source="llm_map_fact_verified",
+                evidence_refs=refs,
+                confidence=0.86,
+            )
+    if code == "2.2.3":
+        fact = first_truthy("first_superior_round_with_plan_within_48h")
+        refs = _validated_fact_refs([fact] if fact else [], medical_record_map=medical_record_map, doc_text=doc_text)
+        if refs:
+            return _result_for_rule(
+                rule,
+                status="pass",
+                summary="符合：事实层已校验到首次上级医师查房在规定时间内且包含诊疗计划/嘱托。",
+                reasoning="0603 优先复用 LLM-first 病历地图的 qc_ready_facts；该事实 quote 已由后端在 OCR 原文中校验通过。",
+                source="llm_map_fact_verified",
+                evidence_refs=refs,
+                confidence=0.84,
+            )
+    if code == "3.3.1":
+        required_keys = [
+            "cover_sheet_admission_time",
+            "cover_sheet_discharge_time",
+            "cover_sheet_actual_stay_days",
+            "cover_sheet_primary_diagnosis",
+        ]
+        selected = [first_truthy(key) for key in required_keys]
+        if all(selected):
+            refs = _validated_fact_refs([fact for fact in selected if fact], medical_record_map=medical_record_map, doc_text=doc_text)
+            if len(refs) >= 3:
+                return _result_for_rule(
+                    rule,
+                    status="pass",
+                    summary="符合：事实层已校验到病案首页入院时间、出院时间、住院天数和主要诊断等关键字段。",
+                    reasoning="0603 优先复用 LLM-first 病历地图的 qc_ready_facts；关键字段 quote 已由后端在 OCR 原文中校验通过。",
+                    source="llm_map_fact_verified",
+                    evidence_refs=refs,
+                    confidence=0.86,
+                )
+    return None
 
 
 def _inventory_item(medical_record_map: dict[str, Any], label: str) -> dict[str, Any] | None:
@@ -1316,6 +1540,7 @@ def _results_by_code(raw_results: list[Any], expected_codes: list[str]) -> dict[
 
 
 def run_chart_qc_0603(state: GraphState, conn: Any) -> GraphState:
+    run_started = time.monotonic()
     review_type, authoring = _0603_authoring(state)
     rules = _0603_rules(state, authoring)
     medical_record_map = state.get("chart_qc_0603_medical_record_map") or {}
@@ -1333,11 +1558,22 @@ def run_chart_qc_0603(state: GraphState, conn: Any) -> GraphState:
 
     results: list[dict[str, Any]] = []
     llm_rules = []
+    fact_layer_result_count = 0
+    deterministic_result_count = 0
     for rule in rules:
         if not _rule_code(rule):
             continue
         if _is_default_pass(rule):
             results.append(_default_pass_result(rule))
+            continue
+        fact_layer_result = _resolve_0603_fact_layer_rule(
+            rule,
+            medical_record_map=medical_record_map,
+            doc_text=doc_text,
+        )
+        if fact_layer_result:
+            results.append(fact_layer_result)
+            fact_layer_result_count += 1
             continue
         deterministic_result = _resolve_0603_deterministic_rule(
             rule,
@@ -1346,10 +1582,13 @@ def run_chart_qc_0603(state: GraphState, conn: Any) -> GraphState:
         )
         if deterministic_result:
             results.append(deterministic_result)
+            deterministic_result_count += 1
             continue
         llm_rules.append(rule)
 
     llm_errors: list[dict[str, Any]] = []
+    llm_review_calls = 0
+    llm_review_elapsed_ms = 0
 
     def _llm_context(batch_rules: list[dict[str, Any]]) -> dict[str, Any]:
         expected_codes = [_rule_code(rule) for rule in batch_rules if _rule_code(rule)]
@@ -1376,12 +1615,16 @@ def run_chart_qc_0603(state: GraphState, conn: Any) -> GraphState:
         }
 
     def _call_llm_batch(batch_rules: list[dict[str, Any]]) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
+        nonlocal llm_review_calls, llm_review_elapsed_ms
+        started = time.monotonic()
         raw, meta = get_llm_client().call_structured(
             task_name="chart_qc_0603_review",
             context=_llm_context(batch_rules),
             output_model=ChartQc0603ReviewResult,
             deterministic=True,
         )
+        llm_review_calls += 1
+        llm_review_elapsed_ms += int((time.monotonic() - started) * 1000)
         returned = _results_by_code(raw.get("results") or [], [_rule_code(rule) for rule in batch_rules if _rule_code(rule)])
         return returned, meta
 
@@ -1446,6 +1689,20 @@ def run_chart_qc_0603(state: GraphState, conn: Any) -> GraphState:
         f"病历质控0603完成：符合 {counts['pass']} 项，问题 {counts['issue']} 项，"
         f"不适用 {counts['na']} 项，需复核 {counts['review_needed']} 项。"
     )
+    state_map_stats = state.get("chart_qc_0603_map_generation_stats") if isinstance(state.get("chart_qc_0603_map_generation_stats"), dict) else {}
+    embedded_map_stats = medical_record_map.get("generation_stats") if isinstance(medical_record_map.get("generation_stats"), dict) else {}
+    map_stats = state_map_stats or embedded_map_stats
+    performance = {
+        "map_source": (medical_record_map.get("source") or map_stats.get("source") or "unknown"),
+        "map_generation_ms": map_stats.get("elapsed_ms"),
+        "map_llm_calls": int(map_stats.get("llm_calls") or 0),
+        "review_llm_calls": llm_review_calls,
+        "review_llm_elapsed_ms": llm_review_elapsed_ms,
+        "total_runner_ms": int((time.monotonic() - run_started) * 1000),
+        "fact_layer_result_count": fact_layer_result_count,
+        "deterministic_result_count": deterministic_result_count,
+        "llm_rule_count": len(llm_rules),
+    }
     chart_qc_0603_result = {
         "schema_version": CHART_QC_0603_RESULT_SCHEMA_VERSION,
         "result_schema_version": CHART_QC_0603_RESULT_SCHEMA_VERSION,
@@ -1458,6 +1715,7 @@ def run_chart_qc_0603(state: GraphState, conn: Any) -> GraphState:
         "medical_record_map": _medical_record_map_summary(medical_record_map),
         "results": results,
         "llm_errors": llm_errors,
+        "performance": performance,
         "known_limits": [
             "0603 第一版采用 LLM-first；无可落地证据的缺陷会转为需复核。",
             "疑似文书锚词只用于把缺失降级为需复核，不用于判定文书存在或规则不符合。",

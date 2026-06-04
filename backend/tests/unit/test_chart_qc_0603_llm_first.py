@@ -59,6 +59,239 @@ class ChartQc0603MapTests(unittest.TestCase):
             ]
         }
 
+    def test_quote_validation_accepts_normalized_ocr_text(self) -> None:
+        from app.services.chart_qc_0603_medical_record_map_service import quote_lands_in_text
+
+        self.assertTrue(quote_lands_in_text("出院医嘱：不适随诊", "出 院 医 嘱 ：\n 不适 随诊。"))
+        self.assertFalse(quote_lands_in_text("授权委托书", "入院记录 主诉 现病史"))
+
+    def test_structured_output_coerces_map_builder_wrappers(self) -> None:
+        from app.llm.structured_output import ChartQc0603MapBuilderResult
+
+        parsed = ChartQc0603MapBuilderResult.model_validate(
+            {
+                "medical_record_map": {
+                    "documents": {
+                        "a": {
+                            "doc_type": "出院记录",
+                            "title": "出院记录",
+                            "start_page": "2",
+                            "start_line": "1",
+                            "end_page": "2",
+                            "end_line": "3",
+                            "evidence_quote": "出院记录",
+                        }
+                    },
+                    "qc_ready_facts": {
+                        "discharge_followup_instruction_present": {
+                            "value": True,
+                            "evidence_quote": "出院医嘱：不适随诊",
+                        }
+                    },
+                }
+            }
+        ).model_dump()
+
+        self.assertEqual(parsed["documents"][0]["doc_type"], "出院记录")
+        self.assertEqual(parsed["qc_ready_facts"][0]["fact_key"], "discharge_followup_instruction_present")
+
+    def test_llm_map_builder_validates_quotes_and_facts(self) -> None:
+        from app.services.chart_qc_0603_medical_record_map_service import build_medical_record_map_with_llm
+
+        class FakeClient:
+            def call_structured(self, **_kwargs):
+                return (
+                    {
+                        "documents": [
+                            {
+                                "doc_id": "out",
+                                "doc_type": "出院记录",
+                                "title": "出院记录",
+                                "start_page": 2,
+                                "start_line": 1,
+                                "end_page": 2,
+                                "end_line": 3,
+                                "evidence_quote": "出院记录",
+                                "confidence": 0.92,
+                            }
+                        ],
+                        "qc_ready_facts": [
+                            {
+                                "fact_key": "discharge_followup_instruction_present",
+                                "value": True,
+                                "value_text": "存在",
+                                "doc_id": "out",
+                                "page": 2,
+                                "line": 3,
+                                "evidence_quote": "出院医嘱：不适随诊",
+                                "confidence": 0.9,
+                            }
+                        ],
+                    },
+                    {"llm_mode": "test"},
+                )
+
+        with patch("app.llm.client.get_llm_client", return_value=FakeClient()):
+            medical_map, warnings, stats = build_medical_record_map_with_llm(
+                case_id="case-1",
+                case_version=1,
+                run_id="run-1",
+                section_schema_hash="schema",
+                section_schema=self._schema(),
+                parsed_pages=[
+                    {"global_page_no": 2, "text": "出院记录\n出院诊断：肺炎\n出院医嘱：不适随诊。"}
+                ],
+            )
+
+        self.assertEqual(medical_map["source"], "llm")
+        self.assertEqual(stats["llm_calls"], 1)
+        self.assertEqual(medical_map["documents"][0]["classification"]["status"], "present")
+        self.assertEqual(medical_map["qc_ready_facts"][0]["validation_status"], "validated")
+        self.assertEqual(warnings, [])
+
+    def test_llm_map_empty_response_repairs_from_candidate_hints(self) -> None:
+        from app.services.chart_qc_0603_medical_record_map_service import build_medical_record_map_with_llm
+
+        class FakeClient:
+            def call_structured(self, **_kwargs):
+                return (
+                    {
+                        "documents": [],
+                        "document_inventory": [],
+                        "possible_case_features": {},
+                        "case_features": {},
+                        "extracted_facts": [],
+                        "qc_ready_facts": [],
+                        "timeline": [],
+                        "warnings": [],
+                    },
+                    {"llm_mode": "test"},
+                )
+
+        with patch("app.llm.client.get_llm_client", return_value=FakeClient()):
+            medical_map, warnings, stats = build_medical_record_map_with_llm(
+                case_id="case-1",
+                case_version=1,
+                run_id="run-1",
+                section_schema_hash="schema",
+                section_schema=self._schema(),
+                parsed_pages=[
+                    {
+                        "global_page_no": 2,
+                        "text": "# 出院记录\n出院诊断：肺炎\n出院医嘱：注意休息，不适随诊。",
+                    }
+                ],
+            )
+
+        self.assertEqual(medical_map["source"], "llm_candidate_repair")
+        self.assertTrue(stats["candidate_repair_used"])
+        self.assertGreaterEqual(medical_map["counts"]["validated_documents"], 1)
+        self.assertEqual(medical_map["qc_ready_facts"][0]["fact_key"], "discharge_followup_instruction_present")
+        self.assertEqual(medical_map["qc_ready_facts"][0]["validation_status"], "validated")
+        self.assertEqual(warnings[0]["code"], "llm_map_empty_repaired_from_candidates")
+
+    def test_llm_map_quote_failure_raises_for_fallback(self) -> None:
+        from app.services.chart_qc_0603_medical_record_map_service import build_medical_record_map_with_llm
+
+        class FakeClient:
+            def call_structured(self, **_kwargs):
+                return (
+                    {
+                        "documents": [
+                            {
+                                "doc_type": "出院记录",
+                                "title": "出院记录",
+                                "start_page": 1,
+                                "start_line": 1,
+                                "end_page": 1,
+                                "end_line": 1,
+                                "evidence_quote": "不存在的标题",
+                                "confidence": 0.95,
+                            }
+                        ]
+                    },
+                    {"llm_mode": "test"},
+                )
+
+        with patch("app.llm.client.get_llm_client", return_value=FakeClient()):
+            with self.assertRaises(ValueError):
+                build_medical_record_map_with_llm(
+                    case_id="case-1",
+                    case_version=1,
+                    run_id="run-1",
+                    section_schema_hash="schema",
+                    section_schema=self._schema(),
+                    parsed_pages=[{"global_page_no": 1, "text": "入院记录 主诉 现病史"}],
+                )
+
+    def test_llm_map_document_validation_can_use_title_when_quote_drifts(self) -> None:
+        from app.services.chart_qc_0603_medical_record_map_service import build_medical_record_map_with_llm
+
+        class FakeClient:
+            def call_structured(self, **_kwargs):
+                return (
+                    {
+                        "documents": [
+                            {
+                                "doc_type": "出院记录",
+                                "title": "出院记录",
+                                "start_page": 2,
+                                "start_line": 1,
+                                "end_page": 2,
+                                "end_line": 3,
+                                "evidence_quote": "模型给了不存在的长quote",
+                                "confidence": 0.9,
+                            }
+                        ]
+                    },
+                    {"llm_mode": "test"},
+                )
+
+        with patch("app.llm.client.get_llm_client", return_value=FakeClient()):
+            medical_map, warnings, _stats = build_medical_record_map_with_llm(
+                case_id="case-1",
+                case_version=1,
+                run_id="run-1",
+                section_schema_hash="schema",
+                section_schema=self._schema(),
+                parsed_pages=[{"global_page_no": 2, "text": "出院记录\n出院诊断：肺炎\n出院医嘱：不适随诊。"}],
+            )
+
+        self.assertEqual(medical_map["documents"][0]["classification"]["status"], "present")
+        self.assertEqual(medical_map["documents"][0]["evidence_quote"], "出院记录")
+        self.assertEqual(warnings, [])
+
+    def test_ensure_map_falls_back_to_rule_sections_when_llm_map_fails(self) -> None:
+        from app.graph.nodes.chart_qc_0603 import ensure_current_medical_record_map
+
+        state = {
+            "case_id": "",
+            "case_version": 1,
+            "run_id": "run-1",
+            "runtime_options": {"rebuild_medical_record_map": True},
+            "parsed_pages": [{"global_page_no": 1, "text": "病案首页"}],
+            "review_types": ["chart_qc_case_review"],
+            "skill_authoring_bundle": {
+                "chart_qc_case_review": {
+                    "facts_contract": {"contract_id": "chart_qc_0603_v1"},
+                    "section_schema": self._schema(),
+                }
+            },
+            "document_sections_bundle": {
+                "chart_qc_case_review": {
+                    "scan_summary": {"total_chars": 20, "total_pages": 1, "sections_found": 1},
+                    "section_files": [
+                        {"index": 0, "section_type": "病案首页", "pages": [1], "text": "病案首页 入院时间", "char_count": 20}
+                    ],
+                }
+            },
+        }
+        with patch("app.graph.nodes.chart_qc_0603.build_medical_record_map_with_llm", side_effect=ValueError("bad-map")):
+            new_state = ensure_current_medical_record_map(state, conn=None)
+
+        self.assertEqual(new_state["chart_qc_0603_medical_record_map"]["source"], "fallback_rule")
+        self.assertEqual(new_state["chart_qc_0603_map_generation_stats"]["source"], "fallback_rule")
+
     def test_core_document_absent_requires_clean_map(self) -> None:
         from app.services.chart_qc_0603_medical_record_map_service import build_medical_record_map_from_sections
 
@@ -378,6 +611,77 @@ class ChartQc0603RunnerTests(unittest.TestCase):
 
         self.assertIn("会诊记录", doc_text["doc_0002"])
         self.assertIn("09:05", doc_text["doc_0002"])
+
+    def test_llm_map_doc_text_uses_source_ranges_from_ocr_pages(self) -> None:
+        from app.graph.nodes.chart_qc_0603 import _doc_text_by_id
+
+        doc_text = _doc_text_by_id(
+            {
+                "documents": [
+                    {
+                        "doc_id": "doc_0001",
+                        "display_name": "出院记录",
+                        "section_type": "出院记录",
+                        "source_ranges": [{"start_page": 2, "start_line": 1, "end_page": 2, "end_line": 3}],
+                    }
+                ]
+            },
+            {"section_files": []},
+            parsed_pages=[{"global_page_no": 2, "text": "出院记录\n出院诊断：肺炎\n出院医嘱：不适随诊。"}],
+        )
+
+        self.assertIn("出院记录", doc_text["doc_0001"])
+        self.assertIn("不适随诊", doc_text["doc_0001"])
+
+    def test_qc_ready_fact_can_resolve_rule_without_review_llm(self) -> None:
+        from app.graph.nodes.chart_qc_0603 import _resolve_0603_fact_layer_rule
+
+        result = _resolve_0603_fact_layer_rule(
+            {"rule_code": "1.2.3", "rule_title": "预后随访告知", "check_rule": "有复诊、复查、随诊医嘱即算符合"},
+            medical_record_map={
+                "documents": [{"doc_id": "doc_0001", "display_name": "出院记录", "section_type": "出院记录"}],
+                "document_inventory": [],
+                "qc_ready_facts": [
+                    {
+                        "fact_key": "discharge_followup_instruction_present",
+                        "value": True,
+                        "value_text": "存在",
+                        "doc_id": "doc_0001",
+                        "evidence_quote": "出院医嘱：不适随诊",
+                        "validation_status": "validated",
+                    }
+                ],
+            },
+            doc_text={"doc_0001": "出院记录\n出院医嘱：不适随诊。"},
+        )
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result["status"], "pass")
+        self.assertEqual(result["source"], "llm_map_fact_verified")
+        self.assertIn("不适随诊", result["evidence_refs"][0]["quote"])
+
+    def test_qc_ready_fact_with_bad_quote_does_not_resolve_rule(self) -> None:
+        from app.graph.nodes.chart_qc_0603 import _resolve_0603_fact_layer_rule
+
+        result = _resolve_0603_fact_layer_rule(
+            {"rule_code": "1.2.3", "rule_title": "预后随访告知", "check_rule": "有复诊、复查、随诊医嘱即算符合"},
+            medical_record_map={
+                "documents": [{"doc_id": "doc_0001", "display_name": "出院记录", "section_type": "出院记录"}],
+                "document_inventory": [],
+                "qc_ready_facts": [
+                    {
+                        "fact_key": "discharge_followup_instruction_present",
+                        "value": True,
+                        "doc_id": "doc_0001",
+                        "evidence_quote": "不存在的随诊",
+                        "validation_status": "validated",
+                    }
+                ],
+            },
+            doc_text={"doc_0001": "出院记录\n出院医嘱：注意休息。"},
+        )
+
+        self.assertIsNone(result)
 
     def test_issue_without_landed_evidence_becomes_review_needed(self) -> None:
         from app.graph.nodes.chart_qc_0603 import _normalize_llm_result

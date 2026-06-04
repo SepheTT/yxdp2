@@ -220,6 +220,104 @@ class ChartQc0603ReviewResult(BaseModel):
         return []
 
 
+class ChartQc0603MapDocument(BaseModel):
+    doc_id: str = ""
+    doc_type: str = ""
+    title: str = ""
+    start_page: Optional[int] = None
+    start_line: Optional[int] = None
+    end_page: Optional[int] = None
+    end_line: Optional[int] = None
+    evidence_quote: str = ""
+    confidence: float = 0.5
+    uncertain_reason: Optional[str] = None
+
+
+class ChartQc0603MapFact(BaseModel):
+    fact_key: str = ""
+    label: str = ""
+    value: Any = None
+    value_text: str = ""
+    doc_id: Optional[str] = None
+    page: Optional[int] = None
+    line: Optional[int] = None
+    evidence_quote: str = ""
+    confidence: float = 0.5
+    uncertain_reason: Optional[str] = None
+
+
+class ChartQc0603MapTimelineEvent(BaseModel):
+    event_key: str = ""
+    label: str = ""
+    time_text: str = ""
+    doc_id: Optional[str] = None
+    page: Optional[int] = None
+    line: Optional[int] = None
+    evidence_quote: str = ""
+    confidence: float = 0.5
+    uncertain_reason: Optional[str] = None
+
+
+class ChartQc0603MapBuilderResult(BaseModel):
+    documents: List[ChartQc0603MapDocument] = Field(default_factory=list)
+    document_inventory: List[Dict[str, Any]] = Field(default_factory=list)
+    possible_case_features: Dict[str, Any] = Field(default_factory=dict)
+    case_features: Dict[str, Any] = Field(default_factory=dict)
+    extracted_facts: List[ChartQc0603MapFact] = Field(default_factory=list)
+    qc_ready_facts: List[ChartQc0603MapFact] = Field(default_factory=list)
+    timeline: List[ChartQc0603MapTimelineEvent] = Field(default_factory=list)
+    warnings: List[Dict[str, Any]] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_common_wrappers(cls, value: Any) -> Any:
+        if not isinstance(value, dict):
+            return {}
+        for key in ("medical_record_map", "map", "result"):
+            nested = value.get(key)
+            if isinstance(nested, dict) and any(
+                field in nested
+                for field in ("documents", "document_inventory", "extracted_facts", "qc_ready_facts", "timeline")
+            ):
+                merged = {**nested}
+                for passthrough in ("warnings",):
+                    if passthrough in value and passthrough not in merged:
+                        merged[passthrough] = value[passthrough]
+                return merged
+        return value
+
+    @field_validator("documents", mode="before")
+    @classmethod
+    def _coerce_documents(cls, value: Any) -> Any:
+        if value in (None, ""):
+            return []
+        if isinstance(value, list):
+            return value
+        if isinstance(value, dict):
+            return [
+                {"doc_id": str(key), **item} if isinstance(item, dict) else {"doc_id": str(key), "title": str(item)}
+                for key, item in value.items()
+            ]
+        return []
+
+    @field_validator("extracted_facts", "qc_ready_facts", "timeline", mode="before")
+    @classmethod
+    def _coerce_named_items(cls, value: Any) -> Any:
+        if value in (None, ""):
+            return []
+        if isinstance(value, list):
+            return value
+        if isinstance(value, dict):
+            normalized = []
+            for key, item in value.items():
+                if isinstance(item, dict):
+                    normalized.append({"fact_key": str(key), "event_key": str(key), **item})
+                else:
+                    normalized.append({"fact_key": str(key), "event_key": str(key), "value": item, "value_text": str(item)})
+            return normalized
+        return []
+
+
 def _coerce_chart_qc_0603_evidence_refs(value: Any) -> Any:
     if value in (None, ""):
         return []
