@@ -17,6 +17,42 @@ CHART_QC_0603_REVIEW_TYPE = "chart_qc_case_review"
 MAP_STATUSES = {"building", "ready", "failed"}
 
 CORE_REQUIRED_DOC_LABELS = {"病案首页", "入院记录", "出院记录"}
+PAGE_TITLE_REGION_LINE_LIMIT = 4
+MAX_CANDIDATE_SUPPLEMENT_PAGES = 2
+
+FACT_EXTRACTOR_DOC_LIMITS: dict[str, int] = {
+    "病案首页": 1,
+    "入院记录": 2,
+    "首次病程记录": 2,
+    "上级医师查房记录": 2,
+    "出院记录": 2,
+    "会诊记录": 4,
+    "死亡记录": 1,
+    "死亡病例讨论记录": 1,
+    "授权委托书": 2,
+    "知情同意书": 4,
+}
+
+FACT_EXTRACTOR_ALLOWED_LABELS = set(FACT_EXTRACTOR_DOC_LIMITS)
+
+DOCUMENT_TITLE_ALIASES: dict[str, list[str]] = {
+    "病案首页": ["病案首页", "病历首页", "住院病案首页", "出院病案首页"],
+    "入院记录": ["入院记录", "住院记录", "入院病历"],
+    "出院记录": ["出院记录", "出院小结", "出院摘要"],
+    "首次病程记录": ["首次病程记录", "首次病程"],
+    "日常病程记录": ["日常病程记录", "病程记录", "病程录"],
+    "上级医师查房记录": ["上级医师查房记录", "主任医师查房记录", "副主任医师查房记录", "主治医师查房记录"],
+    "手术记录": ["手术记录"],
+    "有创诊疗操作记录": ["有创诊疗操作记录", "穿刺记录", "置管记录", "胸腔穿刺记录", "腹腔穿刺记录", "腰椎穿刺记录", "骨髓穿刺记录"],
+    "麻醉记录": ["麻醉记录"],
+    "知情同意书": ["知情同意书"],
+    "授权委托书": ["授权委托书", "患者授权委托书", "法定监护人授权委托书"],
+    "会诊记录": ["会诊记录", "会诊单"],
+    "死亡记录": ["死亡记录"],
+    "死亡病例讨论记录": ["死亡病例讨论", "死亡病例讨论记录", "死亡病例讨论结论记录"],
+    "体温单": ["体温单"],
+    "医嘱单": ["医嘱单", "长期医嘱单", "临时医嘱单"],
+}
 
 LABEL_ALIASES: dict[str, list[str]] = {
     "病案首页": [
@@ -56,6 +92,19 @@ def _norm_text(value: Any) -> str:
 def _contains_any(text: str, needles: list[str]) -> bool:
     compact = _norm_text(text)
     return any(_norm_text(needle) and _norm_text(needle) in compact for needle in needles)
+
+
+def _dedupe_texts(values: list[Any]) -> list[str]:
+    result: list[str] = []
+    seen: set[str] = set()
+    for value in values:
+        text = str(value or "").strip()
+        key = _norm_text(text)
+        if not text or not key or key in seen:
+            continue
+        seen.add(key)
+        result.append(text)
+    return result
 
 
 def _normalize_status(value: Any) -> str:
@@ -276,7 +325,62 @@ def text_from_ocr_range(
     return "\n".join(parts).strip()
 
 
-def _line_windows(lines: list[dict[str, Any]], *, max_lines: int = 260, overlap: int = 20) -> list[list[dict[str, Any]]]:
+def _line_items_from_ocr_range(
+    line_index: dict[str, Any],
+    *,
+    start_page: Any,
+    start_line: Any,
+    end_page: Any,
+    end_line: Any,
+) -> list[dict[str, Any]]:
+    try:
+        sp = int(start_page)
+        sl = int(start_line)
+        ep = int(end_page)
+        el = int(end_line)
+    except (TypeError, ValueError):
+        return []
+    if ep < sp or (ep == sp and el < sl):
+        return []
+    result: list[dict[str, Any]] = []
+    for item in line_index.get("lines") or []:
+        if not isinstance(item, dict):
+            continue
+        page = int(item.get("page") or 0)
+        line = int(item.get("line") or 0)
+        if (page > sp or (page == sp and line >= sl)) and (page < ep or (page == ep and line <= el)):
+            result.append(item)
+    return result
+
+
+def _doc_text_with_line_ids(
+    doc: dict[str, Any],
+    line_index: dict[str, Any],
+    *,
+    max_chars: int = 5200,
+) -> str:
+    lines: list[dict[str, Any]] = []
+    for source_range in doc.get("source_ranges") or []:
+        if not isinstance(source_range, dict):
+            continue
+        lines.extend(
+            _line_items_from_ocr_range(
+                line_index,
+                start_page=source_range.get("start_page"),
+                start_line=source_range.get("start_line"),
+                end_page=source_range.get("end_page"),
+                end_line=source_range.get("end_line"),
+            )
+        )
+    rendered = "\n".join(f"{item.get('line_id')} {item.get('text')}" for item in lines if item.get("text"))
+    if len(rendered) <= max_chars:
+        return rendered
+    head = rendered[: int(max_chars * 0.68)].rstrip()
+    tail = rendered[-int(max_chars * 0.27):].lstrip()
+    return f"{head}\n...[中间长文书已省略，事实抽取只可引用可见原文]...\n{tail}"
+
+
+def _line_windows(lines: list[dict[str, Any]], *, max_lines: int = 220, overlap: int = 18) -> list[list[dict[str, Any]]]:
     if not lines:
         return []
     if len(lines) <= max_lines:
@@ -383,6 +487,7 @@ def build_medical_record_map_from_sections(
         docs.append(doc)
 
     all_text = "\n".join(combined_text_parts)
+    title_signal_text = _section_title_signal_text(section_files)
     inventory: list[dict[str, Any]] = []
     for definition in _schema_section_defs(section_schema):
         label = definition["label"]
@@ -405,16 +510,15 @@ def build_medical_record_map_from_sections(
             )
             continue
 
-        aliases = list(definition.get("keywords") or []) + LABEL_ALIASES.get(label, [])
-        suspected = _contains_any(all_text, aliases)
+        suspected = _contains_any(title_signal_text, _document_title_keywords(label, definition.get("keywords") or []))
         if suspected:
             status = "uncertain"
             confidence = "low"
-            reason = "全文出现疑似该文书的锚词，但标题切分未稳定命中。"
+            reason = "页首标题区出现疑似该文书的标题信号，但文书地图未稳定命中。"
         elif label in CORE_REQUIRED_DOC_LABELS and not warnings:
             status = "absent"
             confidence = "high"
-            reason = "核心必需文书未被识别，且未发现解析告警或疑似锚词。"
+            reason = "核心必需文书未被识别，且未发现解析告警或页首标题信号。"
         else:
             status = "uncertain" if definition.get("required") else "absent"
             confidence = "low" if definition.get("required") else "medium"
@@ -475,6 +579,40 @@ def _window_text(window: list[dict[str, Any]]) -> str:
     return "\n".join(f"{item['line_id']} {item['text']}" for item in window)
 
 
+def _is_page_title_region(line_no: Any) -> bool:
+    try:
+        return 1 <= int(line_no) <= PAGE_TITLE_REGION_LINE_LIMIT
+    except (TypeError, ValueError):
+        return False
+
+
+def _page_title_signal_text(lines: list[dict[str, Any]]) -> str:
+    return "\n".join(
+        str(item.get("text") or "")
+        for item in lines
+        if isinstance(item, dict) and _is_page_title_region(item.get("line"))
+    )
+
+
+def _section_title_signal_text(section_files: list[dict[str, Any]]) -> str:
+    parts: list[str] = []
+    for section in section_files:
+        if not isinstance(section, dict):
+            continue
+        non_empty = [line.strip() for line in str(section.get("text") or "").splitlines() if line.strip()]
+        parts.extend(non_empty[:PAGE_TITLE_REGION_LINE_LIMIT])
+    return "\n".join(parts)
+
+
+def _document_title_keywords(label: str, keywords: list[Any] | None = None) -> list[str]:
+    title_aliases = DOCUMENT_TITLE_ALIASES.get(label)
+    if title_aliases:
+        values = _dedupe_texts(title_aliases)
+    else:
+        values = _dedupe_texts([label, *(keywords or [])])
+    return sorted(values, key=lambda item: len(_norm_text(item)), reverse=True)
+
+
 _BODY_MENTION_PREFIXES = (
     "现病史",
     "既往史",
@@ -488,23 +626,40 @@ _BODY_MENTION_PREFIXES = (
 )
 
 
+def _prefix_is_title_intro(prefix: str) -> bool:
+    compact = _norm_text(re.sub(r"<[^>]+>", " ", str(prefix or "")).replace("#", " "))
+    if not compact:
+        return True
+    if "：" in compact or ":" in compact:
+        return False
+    if re.fullmatch(r"第[一二三四五六七八九十百千万\d]+次", compact):
+        return True
+    if re.search(r"(医院|院区|卫生院|中医院|人民医院|中心医院|省|市|县|区)$", compact) and len(compact) <= 40:
+        return True
+    return False
+
+
 def _candidate_strength(line_text: str, keyword: str, *, line_no: int) -> tuple[str, str]:
+    if not _is_page_title_region(line_no):
+        return "none", "不在页首标题区"
     compact_line = _norm_text(re.sub(r"<[^>]+>", " ", str(line_text or "")).replace("#", " "))
     compact_keyword = _norm_text(keyword)
     if not compact_line or not compact_keyword or compact_keyword not in compact_line:
         return "none", "未命中关键词"
     keyword_pos = compact_line.find(compact_keyword)
     prefix = compact_line[:keyword_pos]
+    if prefix and not _prefix_is_title_intro(prefix):
+        return "weak", "关键词前存在正文内容，不作为文书标题"
     if prefix and any(prefix.endswith(_norm_text(marker)) or _norm_text(marker) in prefix[-12:] for marker in _BODY_MENTION_PREFIXES):
         return "weak", "关键词前存在正文语境，可能只是正文提及"
     if keyword_pos <= 8:
-        if line_no <= 8:
-            return "strong", "页首/表头附近命中文书标题"
+        if _is_page_title_region(line_no):
+            return "strong", "页首标题区命中文书标题"
         if len(compact_line) <= len(compact_keyword) + 28:
             return "strong", "短标题行命中文书标题"
         return "medium", "行首命中文书标题，行尾可能带元数据或正文"
-    if compact_line.startswith("山东省") and compact_keyword in compact_line[:18]:
-        return "strong", "病案首页常见机构表头命中"
+    if _prefix_is_title_intro(prefix):
+        return "strong", "页首标题区命中文书标题"
     if len(compact_line) <= len(compact_keyword) + 18:
         return "medium", "短行内命中文书标题"
     return "weak", "长行中命中文书关键词"
@@ -530,7 +685,7 @@ def _candidate_document_hints(
             line_no = 0
         for doc_def in allowed_types:
             label = str(doc_def.get("label") or "").strip()
-            keywords = [label, *(doc_def.get("keywords") or [])]
+            keywords = _document_title_keywords(label, doc_def.get("keywords") or [])
             for keyword in keywords:
                 keyword_text = str(keyword or "").strip()
                 if not keyword_text:
@@ -578,6 +733,16 @@ def _line_at_position(line_index: dict[str, Any], position: int) -> dict[str, An
     return lines[index]
 
 
+def _first_position_after_page(line_index: dict[str, Any], page_no: int) -> int | None:
+    for idx, item in enumerate(line_index.get("lines") or []):
+        if not isinstance(item, dict):
+            continue
+        page = _safe_int(item.get("page"))
+        if page is not None and page > page_no:
+            return idx
+    return None
+
+
 def _candidate_doc_priority(label: str) -> int:
     if label in {"病案首页", "入院记录", "首次病程记录", "出院记录"}:
         return 0
@@ -589,8 +754,23 @@ def _candidate_doc_priority(label: str) -> int:
 def _raw_documents_from_candidate_hints(
     candidates: list[dict[str, Any]],
     line_index: dict[str, Any],
+    *,
+    boundary_docs: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     positions = _line_position_index(line_index)
+    existing_start_positions: list[int] = []
+    for doc in boundary_docs or []:
+        if not isinstance(doc, dict):
+            continue
+        start_page = _safe_int(doc.get("start_page"))
+        start_line = _safe_int(doc.get("start_line"))
+        if start_page is None or start_line is None:
+            continue
+        position = positions.get((start_page, start_line))
+        if position is not None:
+            existing_start_positions.append(position)
+    existing_start_positions = sorted(set(existing_start_positions))
+
     usable: list[dict[str, Any]] = []
     for item in candidates:
         if str(item.get("strength") or "") not in {"strong", "medium"}:
@@ -628,6 +808,16 @@ def _raw_documents_from_candidate_hints(
             if candidate_pos is not None and candidate_pos > start_pos:
                 next_pos = candidate_pos
                 break
+        for boundary_pos in existing_start_positions:
+            if boundary_pos <= start_pos:
+                continue
+            if next_pos is None or boundary_pos < next_pos:
+                next_pos = boundary_pos
+                break
+        max_page = int(item.get("page") or 0) + MAX_CANDIDATE_SUPPLEMENT_PAGES - 1
+        max_pos = _first_position_after_page(line_index, max_page)
+        if max_pos is not None and max_pos > start_pos and (next_pos is None or max_pos < next_pos):
+            next_pos = max_pos
         end_item = _line_at_position(line_index, (next_pos - 1) if next_pos is not None else len(line_index.get("lines") or []) - 1)
         if not end_item:
             continue
@@ -646,6 +836,49 @@ def _raw_documents_from_candidate_hints(
             }
         )
     return raw_docs
+
+
+def _raw_doc_matches_existing_candidate(
+    candidate: dict[str, Any],
+    existing: dict[str, Any],
+    *,
+    section_schema: dict[str, Any] | None,
+) -> bool:
+    candidate_type = _normalized_doc_type(candidate.get("doc_type") or candidate.get("title"), section_schema)
+    existing_type = _normalized_doc_type(existing.get("doc_type") or existing.get("display_name") or existing.get("title"), section_schema)
+    if candidate_type and existing_type and candidate_type != existing_type:
+        return False
+
+    candidate_page = _safe_int(candidate.get("start_page"))
+    candidate_line = _safe_int(candidate.get("start_line"))
+    existing_page = _safe_int(existing.get("start_page"))
+    existing_line = _safe_int(existing.get("start_line"))
+    if None not in (candidate_page, candidate_line, existing_page, existing_line):
+        return candidate_page == existing_page and abs(int(candidate_line) - int(existing_line)) <= 2
+
+    candidate_quote = _norm_text(candidate.get("evidence_quote") or candidate.get("title"))
+    existing_quote = _norm_text(existing.get("evidence_quote") or existing.get("title"))
+    if candidate_quote and existing_quote:
+        return candidate_quote in existing_quote or existing_quote in candidate_quote
+    return False
+
+
+def _supplement_raw_documents_from_candidates(
+    raw_docs: list[dict[str, Any]],
+    candidates: list[dict[str, Any]],
+    line_index: dict[str, Any],
+    *,
+    section_schema: dict[str, Any] | None,
+) -> list[dict[str, Any]]:
+    supplements: list[dict[str, Any]] = []
+    for candidate_doc in _raw_documents_from_candidate_hints(candidates, line_index, boundary_docs=raw_docs):
+        if any(
+            _raw_doc_matches_existing_candidate(candidate_doc, existing, section_schema=section_schema)
+            for existing in [*raw_docs, *supplements]
+        ):
+            continue
+        supplements.append(candidate_doc)
+    return supplements
 
 
 def _quote_around(text: str, anchors: tuple[str, ...], *, limit: int = 180) -> str:
@@ -691,24 +924,192 @@ def _line_quote_item(
     }
 
 
+_CANDIDATE_DATETIME_PATTERN = re.compile(
+    r"20\d{2}\s*[-年./]\s*\d{1,2}\s*[-月./]\s*\d{1,2}\s*日?\s*"
+    r"\d{1,2}\s*[:：时]\s*\d{1,2}(?:\s*[:：]\s*\d{1,2})?\s*分?"
+)
+
+_ADMISSION_REQUIRED_FIELD_ALIASES: dict[str, tuple[str, str, tuple[str, ...]]] = {
+    "admission_record_general_info_present": ("一般项目", "入院记录一般项目", ("患者姓名", "性别", "年龄", "民族", "婚姻", "入院时间", "记录时间", "病史陈述者")),
+    "admission_record_chief_complaint_present": ("主诉", "入院记录主诉", ("主诉",)),
+    "admission_record_present_illness_present": ("现病史", "入院记录现病史", ("现病史",)),
+    "admission_record_past_history_present": ("既往史", "入院记录既往史", ("既往史",)),
+    "admission_record_personal_history_present": ("个人史", "入院记录个人史", ("个人史",)),
+    "admission_record_marriage_history_present": ("婚姻史", "入院记录婚姻史", ("婚姻史", "婚育史", "月经及婚姻史")),
+    "admission_record_menstrual_reproductive_history_present": ("月经生育史", "入院记录月经生育史", ("月经", "生育史", "月经及婚姻史")),
+    "admission_record_family_history_present": ("家族史", "入院记录家族史", ("家族史",)),
+    "admission_record_physical_exam_present": ("体格检查", "入院记录体格检查", ("体格检查",)),
+    "admission_record_specialty_exam_present": ("专科情况", "入院记录专科情况", ("专科情况", "专科检查")),
+    "admission_record_auxiliary_exam_present": ("辅助检查", "入院记录辅助检查", ("辅助检查",)),
+    "admission_record_initial_diagnosis_present": ("初步诊断", "入院记录初步诊断", ("初步诊断",)),
+    "admission_record_doctor_signature_present": ("医师签名", "入院记录医师签名", ("医师签名", "记录医师", "签名")),
+}
+
+_PHYSICAL_EXAM_FIELD_ALIASES: dict[str, tuple[str, str, tuple[str, ...]]] = {
+    "admission_physical_vitals_present": ("生命体征", "体格检查生命体征", ("T", "P", "R", "BP", "Bp")),
+    "admission_physical_general_condition_present": ("一般情况", "体格检查一般情况", ("患者老年", "发育", "营养", "意识", "精神")),
+    "admission_physical_skin_mucosa_present": ("皮肤黏膜", "体格检查皮肤黏膜", ("皮肤", "黏膜", "粘膜")),
+    "admission_physical_lymph_nodes_present": ("全身浅表淋巴结", "体格检查全身浅表淋巴结", ("浅表淋巴结", "淋巴结")),
+    "admission_physical_head_organs_present": ("头部及器官", "体格检查头部及器官", ("头颅", "眼", "耳", "鼻", "口", "咽")),
+    "admission_physical_neck_present": ("颈部", "体格检查颈部", ("颈部", "颈软", "气管", "甲状腺")),
+    "admission_physical_chest_present": ("胸部", "体格检查胸部", ("胸廓", "双肺", "心前区", "心率", "瓣膜")),
+    "admission_physical_abdomen_present": ("腹部", "体格检查腹部", ("腹部", "肝", "脾", "Murphy", "肠鸣音")),
+    "admission_physical_rectum_anus_present": ("直肠肛门", "体格检查直肠肛门", ("直肠", "肛门")),
+    "admission_physical_external_genitalia_present": ("外生殖器", "体格检查外生殖器", ("外生殖器",)),
+    "admission_physical_spine_present": ("脊柱", "体格检查脊柱", ("脊柱",)),
+    "admission_physical_limbs_present": ("四肢", "体格检查四肢", ("四肢", "双下肢")),
+    "admission_physical_neurology_present": ("神经系统", "体格检查神经系统", ("肌力", "反射", "巴彬斯基", "脑膜刺激征")),
+}
+
+
+def _datetime_text_after_label(text: str, labels: tuple[str, ...]) -> str | None:
+    raw = str(text or "")
+    for label in labels:
+        pattern = re.compile(re.escape(label) + r"\s*[:：]?\s*(?P<value>" + _CANDIDATE_DATETIME_PATTERN.pattern + ")")
+        match = pattern.search(raw)
+        if match:
+            return re.sub(r"\s+", " ", match.group("value")).strip()
+    fallback = _CANDIDATE_DATETIME_PATTERN.search(raw)
+    return re.sub(r"\s+", " ", fallback.group(0)).strip() if fallback else None
+
+
 def _candidate_fact_items(line_index: dict[str, Any]) -> list[dict[str, Any]]:
     facts: list[dict[str, Any]] = []
     lines = [item for item in line_index.get("lines") or [] if isinstance(item, dict)]
+    admission_hits: set[str] = set()
+    physical_hits: set[str] = set()
+    admission_active = False
+    admission_general_alias_hits: set[str] = set()
+    admission_general_line: dict[str, Any] | None = None
+    admission_stop_markers = (
+        "首次病程记录",
+        "病程记录",
+        "出院记录",
+        "手术记录",
+        "麻醉记录",
+        "会诊记录",
+        "抢救记录",
+        "死亡记录",
+        "死亡病例讨论",
+        "医嘱单",
+        "知情同意书",
+        "授权委托书",
+    )
     for item in lines:
         text = str(item.get("text") or "")
         compact = _norm_text(text)
+        if "入院记录" in compact:
+            admission_active = True
+        elif admission_active and any(marker in compact for marker in admission_stop_markers):
+            admission_active = False
+        if admission_active:
+            for key, (_field_label, fact_label, aliases) in _ADMISSION_REQUIRED_FIELD_ALIASES.items():
+                if key in admission_hits:
+                    continue
+                if key == "admission_record_general_info_present":
+                    for alias in aliases:
+                        if _norm_text(alias) in compact:
+                            admission_general_alias_hits.add(alias)
+                            if admission_general_line is None or "入院" in compact or "记录时间" in compact:
+                                admission_general_line = item
+                    continue
+                if not any(_norm_text(alias) in compact for alias in aliases):
+                    continue
+                facts.append(_line_quote_item(item, key=key, label=fact_label, confidence=0.74, anchors=aliases))
+                admission_hits.add(key)
+            for key, (_field_label, fact_label, aliases) in _PHYSICAL_EXAM_FIELD_ALIASES.items():
+                if key in physical_hits:
+                    continue
+                if key == "admission_physical_vitals_present":
+                    if not re.search(r"\bT\s*\d", text) or not re.search(r"\bP\s*\d", text) or not re.search(r"\bR\s*\d", text) or not re.search(r"\bB[Pp]\s*\d", text):
+                        continue
+                elif not any(_norm_text(alias) in compact for alias in aliases):
+                    continue
+                facts.append(_line_quote_item(item, key=key, label=fact_label, confidence=0.74, anchors=aliases))
+                physical_hits.add(key)
         if "出院医嘱" in compact and any(token in compact for token in ("不适随诊", "随诊", "复诊", "复查")):
             facts.append(_line_quote_item(item, key="discharge_followup_instruction_present", label="出院医嘱含复诊/复查/随诊告知", anchors=("出院医嘱", "不适随诊", "随诊")))
         if "鉴别诊断" in compact:
             facts.append(_line_quote_item(item, key="first_progress_differential_diagnosis_present", label="首次病程记录含鉴别诊断", anchors=("鉴别诊断",)))
-        if "入院时间" in compact or re.search(r"入院[:：]?\d{4}[-年./]\d{1,2}", text):
+        if "入院时间" in compact or "入院日期" in compact or re.search(r"入院(?:时间|日期)?[:：]?\d{4}[-年./]\d{1,2}", text):
             facts.append(_line_quote_item(item, key="cover_sheet_admission_time", label="病案首页入院时间", value=text, confidence=0.72, anchors=("入院时间", "入院")))
-        if "出院时间" in compact or re.search(r"出院[:：]?\d{4}[-年./]\d{1,2}", text):
+        if "出院时间" in compact or "出院日期" in compact or re.search(r"出院(?:时间|日期)?[:：]?\d{4}[-年./]\d{1,2}", text):
             facts.append(_line_quote_item(item, key="cover_sheet_discharge_time", label="病案首页出院时间", value=text, confidence=0.72, anchors=("出院时间", "出院")))
         if "实际住院" in compact or "住院天数" in compact:
             facts.append(_line_quote_item(item, key="cover_sheet_actual_stay_days", label="病案首页实际住院天数", value=text, confidence=0.72, anchors=("实际住院", "住院天数")))
         if "主要诊断" in compact:
             facts.append(_line_quote_item(item, key="cover_sheet_primary_diagnosis", label="病案首页主要诊断", value=text, confidence=0.72, anchors=("主要诊断",)))
+        if "申请时间" in compact:
+            value = _datetime_text_after_label(text, ("申请时间",))
+            if value:
+                facts.append(_line_quote_item(item, key="consultation_request_time", label="会诊申请时间", value=value, confidence=0.76, anchors=("申请时间", value)))
+        if "会诊" in compact and ("到达时间" in compact or "会诊时间" in compact):
+            value = _datetime_text_after_label(text, ("急会诊到达时间", "会诊到达时间", "到达时间", "会诊时间"))
+            if value:
+                facts.append(_line_quote_item(item, key="consultation_arrival_time", label="会诊到达时间", value=value, confidence=0.76, anchors=("到达时间", value)))
+        if "会诊" in compact and "记录时间" in compact:
+            value = _datetime_text_after_label(text, ("记录时间",))
+            if value:
+                facts.append(_line_quote_item(item, key="consultation_opinion_time", label="会诊意见/记录时间", value=value, confidence=0.72, anchors=("记录时间", value)))
+        if "死亡时间" in compact:
+            value = _datetime_text_after_label(text, ("死亡时间",))
+            if value:
+                facts.append(_line_quote_item(item, key="death_time", label="死亡时间", value=value, confidence=0.78, anchors=("死亡时间", value)))
+        if "讨论日期" in compact:
+            value = _datetime_text_after_label(text, ("讨论日期",))
+            if value:
+                facts.append(_line_quote_item(item, key="death_discussion_time", label="死亡病例讨论时间", value=value, confidence=0.78, anchors=("讨论日期", value)))
+
+    upper_round_markers = ("主任医师查房", "副主任医师查房", "主治医师查房", "上级医师查房", "三级查房")
+    plan_markers = ("诊疗计划", "治疗计划", "继续", "完善", "予以", "给予", "治疗", "观察", "嘱")
+    datetime_pattern = re.compile(r"20\d{2}\D{1,3}\d{1,2}\D{1,3}\d{1,2}\D{0,8}\d{1,2}\s*[:：时]\s*\d{1,2}")
+    for index, item in enumerate(lines):
+        text = str(item.get("text") or "")
+        compact = _norm_text(text)
+        if not any(marker in compact for marker in upper_round_markers):
+            continue
+        nearby = lines[max(0, index - 2): min(len(lines), index + 8)]
+        for neighbor in nearby[:5]:
+            neighbor_text = str(neighbor.get("text") or "")
+            match = datetime_pattern.search(neighbor_text)
+            if match:
+                facts.append(
+                    _line_quote_item(
+                        neighbor,
+                        key="first_superior_round_time",
+                        label="首次上级医师查房时间",
+                        value=match.group(0),
+                        confidence=0.74,
+                        anchors=(match.group(0),),
+                    )
+                )
+                break
+        for neighbor in nearby:
+            neighbor_text = str(neighbor.get("text") or "")
+            neighbor_compact = _norm_text(neighbor_text)
+            if len(neighbor_compact) >= 12 and any(marker in neighbor_compact for marker in plan_markers):
+                facts.append(
+                    _line_quote_item(
+                        neighbor,
+                        key="first_superior_round_has_plan",
+                        label="首次上级医师查房含诊疗计划或嘱托",
+                        value=True,
+                        confidence=0.72,
+                        anchors=plan_markers,
+                    )
+                )
+                break
+    if "admission_record_general_info_present" not in admission_hits and admission_general_line and len(admission_general_alias_hits) >= 4:
+        _field_label, fact_label, aliases = _ADMISSION_REQUIRED_FIELD_ALIASES["admission_record_general_info_present"]
+        facts.append(
+            _line_quote_item(
+                admission_general_line,
+                key="admission_record_general_info_present",
+                label=fact_label,
+                confidence=0.74,
+                anchors=aliases,
+            )
+        )
     return _dedupe_dicts(facts, ("fact_key", "page", "line"))
 
 
@@ -889,6 +1290,7 @@ def _inventory_from_documents(
     section_schema: dict[str, Any] | None,
     docs: list[dict[str, Any]],
     all_text: str,
+    title_signal_text: str,
     warnings: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
     inventory: list[dict[str, Any]] = []
@@ -918,16 +1320,15 @@ def _inventory_from_documents(
                 }
             )
             continue
-        aliases = list(definition.get("keywords") or []) + LABEL_ALIASES.get(label, [])
-        suspected = bool(uncertain_docs) or _contains_any(all_text, aliases)
+        suspected = bool(uncertain_docs) or _contains_any(title_signal_text, _document_title_keywords(label, definition.get("keywords") or []))
         if suspected:
             status = "uncertain"
             confidence = "low"
-            reason = "OCR 中存在疑似该文书的信号，但 LLM 地图未能稳定校验文书边界。"
+            reason = "OCR 页首标题区存在疑似该文书的标题信号，但 LLM 地图未能稳定校验文书边界。"
         elif label in CORE_REQUIRED_DOC_LABELS and not warnings:
             status = "absent"
             confidence = "high"
-            reason = "核心必需文书未被 LLM-first 地图识别，且未发现解析告警或疑似锚词。"
+            reason = "核心必需文书未被 LLM-first 地图识别，且未发现解析告警或页首标题信号。"
         else:
             status = "uncertain" if definition.get("required") else "absent"
             confidence = "low" if definition.get("required") else "medium"
@@ -972,6 +1373,152 @@ def _dedupe_dicts(items: list[dict[str, Any]], keys: tuple[str, ...]) -> list[di
     return result
 
 
+def _fact_extractor_documents(docs: list[dict[str, Any]], line_index: dict[str, Any]) -> list[dict[str, Any]]:
+    selected: list[dict[str, Any]] = []
+    seen_by_label: dict[str, int] = {}
+    for doc in sorted(docs, key=lambda item: (_safe_int((item.get("page_range") or {}).get("start")) or 999999, str(item.get("doc_id") or ""))):
+        if (doc.get("classification") or {}).get("status") != "present":
+            continue
+        label = str(doc.get("section_type") or doc.get("display_name") or "").strip()
+        if label not in FACT_EXTRACTOR_ALLOWED_LABELS:
+            continue
+        count = seen_by_label.get(label, 0)
+        if count >= FACT_EXTRACTOR_DOC_LIMITS.get(label, 1):
+            continue
+        text = _doc_text_with_line_ids(doc, line_index)
+        if not text.strip():
+            continue
+        selected.append(
+            {
+                "doc_id": doc.get("doc_id"),
+                "doc_type": label,
+                "title": doc.get("title") or doc.get("display_name") or label,
+                "pages": doc.get("pages") or [],
+                "source_ranges": doc.get("source_ranges") or [],
+                "text_with_line_ids": text,
+            }
+        )
+        seen_by_label[label] = count + 1
+    return selected
+
+
+def _fact_extractor_batches(
+    docs: list[dict[str, Any]],
+    *,
+    max_docs: int = 3,
+    max_chars: int = 11500,
+) -> list[list[dict[str, Any]]]:
+    batches: list[list[dict[str, Any]]] = []
+    current: list[dict[str, Any]] = []
+    current_chars = 0
+    for doc in docs:
+        doc_chars = len(str(doc.get("text_with_line_ids") or ""))
+        if current and (len(current) >= max_docs or current_chars + doc_chars > max_chars):
+            batches.append(current)
+            current = []
+            current_chars = 0
+        current.append(doc)
+        current_chars += doc_chars
+    if current:
+        batches.append(current)
+    return batches
+
+
+def _extract_fact_layer_with_llm(
+    *,
+    client: Any,
+    case_id: str,
+    run_id: str,
+    docs: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
+    started = time.monotonic()
+    raw_extracted: list[dict[str, Any]] = []
+    raw_qc_ready: list[dict[str, Any]] = []
+    raw_timeline: list[dict[str, Any]] = []
+    features: list[dict[str, Any]] = []
+    warnings: list[dict[str, Any]] = []
+    llm_calls = 0
+    llm_elapsed_ms = 0
+    llm_meta: list[dict[str, Any]] = []
+    batches = _fact_extractor_batches(docs)
+    for index, batch in enumerate(batches):
+        context = {
+            "schema_version": "chart_qc_0603_fact_layer_v1",
+            "run_id": run_id,
+            "case_id": case_id,
+            "batch_index": index,
+            "batch_count": len(batches),
+            "documents": batch,
+            "requested_fact_keys": [
+                "cover_sheet_admission_time",
+                "cover_sheet_discharge_time",
+                "cover_sheet_actual_stay_days",
+                "cover_sheet_primary_diagnosis",
+                "admission_record_has_required_fields",
+                "discharge_followup_instruction_present",
+                "first_progress_differential_diagnosis_present",
+                "first_progress_record_time",
+                "first_superior_round_time",
+                "first_superior_round_has_plan",
+                "first_superior_round_with_plan_within_48h",
+                "consultation_request_time",
+                "consultation_arrival_time",
+                "consultation_opinion_time",
+                "death_time",
+                "death_discussion_time",
+                "authorization_form_present",
+                "informed_consent_present",
+                "surgery_consent_present",
+                "anesthesia_consent_present",
+                "transfusion_consent_present",
+            ],
+            "policy": {
+                "quote_required": True,
+                "backend_will_validate_quotes": True,
+                "do_not_emit_qc_status": True,
+                "unknown_facts_may_be_omitted": True,
+                "max_facts_per_batch": 12,
+                "max_timeline_events_per_batch": 8,
+                "max_quote_chars": 100,
+            },
+        }
+        raw, meta = client.call_structured(
+            task_name="chart_qc_0603_fact_extractor",
+            context=context,
+            output_model=ChartQc0603MapBuilderResult,
+            deterministic=True,
+        )
+        llm_calls += 1
+        try:
+            llm_elapsed_ms += int(meta.get("elapsed_ms") or 0)
+        except (TypeError, ValueError):
+            pass
+        llm_meta.append(
+            {
+                "llm_mode": meta.get("llm_mode"),
+                "model": meta.get("model") or meta.get("model_name"),
+                "validation_error": meta.get("validation_error"),
+                "remote_error": meta.get("remote_error"),
+            }
+        )
+        raw_extracted.extend([item for item in raw.get("extracted_facts") or [] if isinstance(item, dict)])
+        raw_qc_ready.extend([item for item in raw.get("qc_ready_facts") or [] if isinstance(item, dict)])
+        raw_timeline.extend([item for item in raw.get("timeline") or [] if isinstance(item, dict)])
+        for key in ("possible_case_features", "case_features"):
+            if isinstance(raw.get(key), dict):
+                features.append(raw[key])
+        warnings.extend([item for item in raw.get("warnings") or [] if isinstance(item, dict)])
+    stats = {
+        "fact_extractor_llm_calls": llm_calls,
+        "fact_extractor_llm_elapsed_ms": llm_elapsed_ms,
+        "fact_extractor_elapsed_ms": int((time.monotonic() - started) * 1000),
+        "fact_extractor_batches": len(batches),
+        "fact_extractor_docs": len(docs),
+        "fact_extractor_llm_meta": llm_meta,
+    }
+    return raw_extracted, raw_qc_ready, raw_timeline, features, warnings, stats
+
+
 def build_medical_record_map_with_llm(
     *,
     case_id: str,
@@ -987,6 +1534,7 @@ def build_medical_record_map_with_llm(
     line_index = build_ocr_line_index(parsed_pages)
     lines = list(line_index.get("lines") or [])
     full_ocr_text = "\n".join(str(item.get("text") or "") for item in lines)
+    title_signal_text = _page_title_signal_text(lines)
     if not lines:
         raise ValueError("llm_map_no_ocr_lines")
 
@@ -994,11 +1542,7 @@ def build_medical_record_map_with_llm(
     windows = _line_windows(lines)
     client = get_llm_client()
     raw_docs: list[dict[str, Any]] = []
-    raw_extracted: list[dict[str, Any]] = []
-    raw_qc_ready: list[dict[str, Any]] = []
-    raw_timeline: list[dict[str, Any]] = []
     warnings: list[dict[str, Any]] = []
-    features: list[dict[str, Any]] = []
     llm_calls = 0
     llm_elapsed_ms = 0
     llm_meta: list[dict[str, Any]] = []
@@ -1018,26 +1562,28 @@ def build_medical_record_map_with_llm(
                 "task": "medical_record_map_builder",
                 "required_top_level_keys": [
                     "documents",
-                    "document_inventory",
-                    "possible_case_features",
-                    "case_features",
-                    "extracted_facts",
-                    "qc_ready_facts",
-                    "timeline",
                     "warnings",
                 ],
                 "forbidden_top_level_keys": ["overall_summary", "overall_risk_level", "findings", "results"],
                 "documents_must_be_non_empty_when_candidate_hints_present": True,
                 "do_not_emit_final_qc_status": True,
+                "documents_only": True,
             },
             "allowed_document_types": allowed_types,
             "candidate_document_hints": candidate_hints,
             "ocr_text_with_line_ids": _window_text(window),
             "policy": {
                 "do_not_return_full_document_text": True,
-                "quote_required_for_documents_and_facts": True,
+                "quote_required_for_documents": True,
                 "backend_will_validate_quotes": True,
+                "document_boundaries_from_page_title_region": True,
+                "ignore_body_mentions_for_document_inventory": True,
                 "uncertain_when_boundary_or_quote_is_unstable": True,
+                "output_priority": "documents_first",
+                "do_not_extract_facts": True,
+                "do_not_extract_timeline": True,
+                "do_not_extract_case_features": True,
+                "max_quote_chars": 80,
             },
         }
         raw, meta = client.call_structured(
@@ -1060,24 +1606,37 @@ def build_medical_record_map_with_llm(
             }
         )
         raw_docs.extend([item for item in raw.get("documents") or [] if isinstance(item, dict)])
-        raw_extracted.extend([item for item in raw.get("extracted_facts") or [] if isinstance(item, dict)])
-        raw_qc_ready.extend([item for item in raw.get("qc_ready_facts") or [] if isinstance(item, dict)])
-        raw_timeline.extend([item for item in raw.get("timeline") or [] if isinstance(item, dict)])
-        for key in ("possible_case_features", "case_features"):
-            if isinstance(raw.get(key), dict):
-                features.append(raw[key])
         warnings.extend([item for item in raw.get("warnings") or [] if isinstance(item, dict)])
 
-    if not raw_docs and all_candidate_hints:
-        raw_docs = _raw_documents_from_candidate_hints(all_candidate_hints, line_index)
-        candidate_facts = _candidate_fact_items(line_index)
-        raw_qc_ready.extend(candidate_facts)
-        raw_extracted.extend(candidate_facts)
+    candidate_supplement_count = 0
+    if all_candidate_hints:
+        candidate_supplements = _supplement_raw_documents_from_candidates(
+            raw_docs,
+            all_candidate_hints,
+            line_index,
+            section_schema=section_schema,
+        )
+    else:
+        candidate_supplements = []
+
+    if not raw_docs and candidate_supplements:
+        raw_docs = candidate_supplements
+        candidate_supplement_count = len(candidate_supplements)
         map_source = "llm_candidate_repair"
         warnings.append(
             {
                 "code": "llm_map_empty_repaired_from_candidates",
                 "message": "LLM 地图任务返回空文书，已使用 OCR 行号候选生成可校验地图；仍按 quote 校验，不直接生成质控结论。",
+            }
+        )
+    elif candidate_supplements:
+        raw_docs.extend(candidate_supplements)
+        candidate_supplement_count = len(candidate_supplements)
+        map_source = "llm_candidate_augmented"
+        warnings.append(
+            {
+                "code": "llm_map_augmented_from_candidates",
+                "message": f"LLM 地图遗漏 {candidate_supplement_count} 个可校验候选文书，已由后端 OCR 行号候选补全；补全文书只作为地图依据，不直接生成质控结论。",
             }
         )
 
@@ -1097,9 +1656,32 @@ def build_medical_record_map_with_llm(
         raw_source_id = str(item.get("doc_id") or "").strip()
         if raw_source_id:
             source_doc_id_map[raw_source_id] = doc["doc_id"]
+        source_doc_id_map[doc["doc_id"]] = doc["doc_id"]
         if warning:
             doc_warnings.append(warning)
     warnings.extend(doc_warnings)
+
+    validated_docs = [doc for doc in docs if (doc.get("classification") or {}).get("status") == "present"]
+    if not validated_docs:
+        raise ValueError("llm_map_no_validated_documents")
+    validation_failures = len([doc for doc in docs if (doc.get("classification") or {}).get("status") != "present"])
+    if len(docs) >= 3 and validation_failures / max(1, len(docs)) > 0.65:
+        raise ValueError("llm_map_too_many_quote_validation_failures")
+
+    fact_docs = _fact_extractor_documents(validated_docs, line_index)
+    raw_extracted, raw_qc_ready, raw_timeline, fact_features, fact_warnings, fact_stats = _extract_fact_layer_with_llm(
+        client=client,
+        case_id=case_id,
+        run_id=run_id,
+        docs=fact_docs,
+    )
+    raw_candidate_facts = _candidate_fact_items(line_index)
+    raw_extracted.extend(raw_candidate_facts)
+    raw_qc_ready.extend(raw_candidate_facts)
+    raw_extracted = _dedupe_dicts(raw_extracted, ("fact_key", "page", "line", "evidence_quote"))
+    raw_qc_ready = _dedupe_dicts(raw_qc_ready, ("fact_key", "page", "line", "evidence_quote"))
+    raw_timeline = _dedupe_dicts(raw_timeline, ("event_key", "page", "line", "evidence_quote"))
+    warnings.extend(fact_warnings)
 
     extracted_facts: list[dict[str, Any]] = []
     qc_ready_facts: list[dict[str, Any]] = []
@@ -1120,19 +1702,13 @@ def build_medical_record_map_with_llm(
         if warning:
             warnings.append(warning)
 
-    validated_docs = [doc for doc in docs if (doc.get("classification") or {}).get("status") == "present"]
-    if not validated_docs:
-        raise ValueError("llm_map_no_validated_documents")
-    validation_failures = len([doc for doc in docs if (doc.get("classification") or {}).get("status") != "present"])
-    if len(docs) >= 3 and validation_failures / max(1, len(docs)) > 0.65:
-        raise ValueError("llm_map_too_many_quote_validation_failures")
-
     derived_features = derive_possible_case_features(full_ocr_text, docs)
-    possible_case_features = _merge_features(derived_features, *features)
+    possible_case_features = _merge_features(derived_features, *fact_features)
     inventory = _inventory_from_documents(
         section_schema=section_schema,
         docs=docs,
         all_text=full_ocr_text,
+        title_signal_text=title_signal_text,
         warnings=warnings,
     )
     counts = {
@@ -1151,8 +1727,12 @@ def build_medical_record_map_with_llm(
         "windows": len(windows),
         "candidate_hints": len(all_candidate_hints),
         "candidate_repair_used": map_source == "llm_candidate_repair",
+        "candidate_augmented_used": map_source == "llm_candidate_augmented",
+        "candidate_supplement_count": candidate_supplement_count,
         "llm_meta": llm_meta,
         "quote_validation_failures": validation_failures,
+        **fact_stats,
+        "deterministic_fact_candidates": len(raw_candidate_facts),
     }
     medical_record_map = {
         "schema_version": "chart_qc_0603_medical_record_map_v1",
@@ -1167,7 +1747,7 @@ def build_medical_record_map_with_llm(
         "documents": docs,
         "document_inventory": inventory,
         "possible_case_features": possible_case_features,
-        "case_features": _merge_features(possible_case_features, *features),
+        "case_features": _merge_features(possible_case_features, *fact_features),
         "extracted_facts": extracted_facts,
         "qc_ready_facts": qc_ready_facts,
         "timeline": timeline,

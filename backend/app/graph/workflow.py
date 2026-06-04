@@ -121,6 +121,34 @@ def _is_table_batch_runtime(state: GraphState) -> bool:
     return str(state.get("runtime_adapter") or "").strip() in PPI_PRESCRIPTION_REVIEW_RUNTIME_ADAPTERS
 
 
+def _contract_id_from_bundle(bundle: Any) -> str:
+    if not isinstance(bundle, dict):
+        return ""
+    facts_contract = bundle.get("facts_contract")
+    if isinstance(facts_contract, dict):
+        contract_id = str(facts_contract.get("contract_id") or facts_contract.get("facts_contract_id") or "").strip()
+        if contract_id:
+            return contract_id
+    return str(bundle.get("facts_contract_id") or "").strip()
+
+
+def _is_chart_qc_0603_runtime(state: GraphState) -> bool:
+    if str(state.get("facts_contract_id") or "").strip() == CHART_QC_0603_CONTRACT_ID:
+        return True
+
+    if _contract_id_from_bundle(state.get("preloaded_skill_config")) == CHART_QC_0603_CONTRACT_ID:
+        return True
+
+    for snapshot in state.get("selected_skills") or []:
+        if not isinstance(snapshot, dict):
+            continue
+        if str(snapshot.get("facts_contract_id") or "").strip() == CHART_QC_0603_CONTRACT_ID:
+            return True
+        if _contract_id_from_bundle(snapshot.get("authoring_bundle_snapshot")) == CHART_QC_0603_CONTRACT_ID:
+            return True
+    return False
+
+
 def _select_input_kind(state: GraphState) -> str:
     runtime_adapter = str(state.get("runtime_adapter") or "").strip()
     if runtime_adapter == CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER:
@@ -139,6 +167,12 @@ def _select_input_kind(state: GraphState) -> str:
         }
     )
     return "blocked"
+
+
+def _select_after_chunk_path(state: GraphState) -> str:
+    if _is_chart_qc_0603_runtime(state):
+        return "chart_qc_0603"
+    return "default"
 
 
 def _select_loaded_skill_path(state: GraphState) -> str:
@@ -190,7 +224,7 @@ def _select_skill_path(state: GraphState) -> str:
     """
     if _is_table_batch_runtime(state):
         return "table_batch"
-    if str(state.get("facts_contract_id") or "").strip() == CHART_QC_0603_CONTRACT_ID:
+    if _is_chart_qc_0603_runtime(state):
         return "chart_qc_0603"
 
     meta_bundle = state.get("skill_meta_bundle") or {}
@@ -522,7 +556,11 @@ class ReviewWorkflow:
         graph.add_edge("blocked_route", "finalize")
 
         graph.add_edge("parse_pdf", "chunk_and_index")
-        graph.add_edge("chunk_and_index", "extract_patient_facts")
+        graph.add_conditional_edges(
+            "chunk_and_index",
+            _select_after_chunk_path,
+            {"chart_qc_0603": "load_skill_version", "default": "extract_patient_facts"},
+        )
         graph.add_edge("extract_patient_facts", "extract_clinical_facts_v1")
         graph.add_conditional_edges(
             "extract_clinical_facts_v1",

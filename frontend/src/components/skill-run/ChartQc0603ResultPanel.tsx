@@ -102,11 +102,14 @@ export function ChartQc0603ResultPanel({ result, compact = false }: ChartQc0603R
             ? "LLM-first"
             : mapSource === "llm_candidate_repair"
               ? "LLM 候选修复"
-              : mapSource === "fallback_rule"
-                ? "规则切分 fallback"
-                : mapSource || "-"}
+              : mapSource === "llm_candidate_augmented"
+                ? "LLM 候选补全"
+                : mapSource === "fallback_rule"
+                  ? "规则切分 fallback"
+                  : mapSource || "-"}
           {performance.map_generation_ms ? `；地图生成 ${performance.map_generation_ms}ms` : ""}
           {performance.map_llm_calls != null ? `；地图 LLM ${performance.map_llm_calls} 次` : ""}
+          {performance.fact_extractor_llm_calls != null ? `；事实抽取 LLM ${performance.fact_extractor_llm_calls} 次` : ""}
           {performance.review_llm_calls != null ? `；质控 LLM ${performance.review_llm_calls} 次` : ""}
         </div>
       ) : null}

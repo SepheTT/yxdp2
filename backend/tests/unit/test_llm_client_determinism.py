@@ -82,6 +82,52 @@ class TestLLMClientDeterminism(unittest.TestCase):
         self.assertEqual(fake_http.payload["top_p"], 1.0)
         self.assertEqual(fake_http.payload["seed"], 0)
 
+    def test_chart_qc_0603_map_builder_uses_task_output_budget(self) -> None:
+        from app.llm.client import LLMClient, _generation_controls
+
+        fake_http = _FakeHttp()
+        client = LLMClient.__new__(LLMClient)
+        client.settings = _settings()
+        client._http = fake_http
+
+        client._remote_response(
+            task_name="chart_qc_0603_map_builder",
+            context={"facts_contract_id": "chart_qc_0603_v1"},
+            system_prompt="system",
+            task_prompt="task",
+            template_prompt="template",
+            allowed_tools=[],
+            source_context={"source_kind": "review_run", "run_id": "run-1"},
+            generation_controls=_generation_controls(client.settings, deterministic=True),
+        )
+
+        self.assertIsNotNone(fake_http.payload)
+        assert fake_http.payload is not None
+        self.assertEqual(fake_http.payload["max_tokens"], 4000)
+
+    def test_chart_qc_0603_fact_extractor_uses_task_output_budget(self) -> None:
+        from app.llm.client import LLMClient, _generation_controls
+
+        fake_http = _FakeHttp()
+        client = LLMClient.__new__(LLMClient)
+        client.settings = _settings()
+        client._http = fake_http
+
+        client._remote_response(
+            task_name="chart_qc_0603_fact_extractor",
+            context={"facts_contract_id": "chart_qc_0603_v1"},
+            system_prompt="system",
+            task_prompt="task",
+            template_prompt="template",
+            allowed_tools=[],
+            source_context={"source_kind": "review_run", "run_id": "run-1"},
+            generation_controls=_generation_controls(client.settings, deterministic=True),
+        )
+
+        self.assertIsNotNone(fake_http.payload)
+        assert fake_http.payload is not None
+        self.assertEqual(fake_http.payload["max_tokens"], 3000)
+
     def test_remote_payload_can_use_per_call_overrides_without_deterministic_mode(self) -> None:
         from app.llm.client import LLMClient, _generation_controls
 

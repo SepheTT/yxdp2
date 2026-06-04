@@ -31,6 +31,10 @@ class TableBatchWorkflowTopologyTests(unittest.TestCase):
             },
         )
         self.assertEqual(
+            graph.branches["chunk_and_index"]["_select_after_chunk_path"].ends,
+            {"chart_qc_0603": "load_skill_version", "default": "extract_patient_facts"},
+        )
+        self.assertEqual(
             graph.branches["route_loaded_skill_path"]["_select_loaded_skill_path"].ends,
             {"case_review": "build_document_sections", "table_batch": "run_prescription_review_engine"},
         )
@@ -71,6 +75,28 @@ class TableBatchWorkflowTopologyTests(unittest.TestCase):
         state = {"runtime_adapter": "clinical_prescription_json", "flags": {}, "errors": []}
         self.assertEqual(_select_input_kind(state), "prescription_json")
         self.assertFalse(state["flags"].get("blocked"))
+
+    def test_select_after_chunk_path_skips_generic_fact_extraction_for_0603_snapshot(self) -> None:
+        from app.graph.workflow import _select_after_chunk_path
+
+        state = {
+            "preloaded_skill_config": {
+                "facts_contract": {"contract_id": "chart_qc_0603_v1"},
+            },
+            "selected_skills": [
+                {
+                    "authoring_bundle_snapshot": {
+                        "facts_contract": {"contract_id": "chart_qc_0603_v1"},
+                    }
+                }
+            ],
+        }
+        self.assertEqual(_select_after_chunk_path(state), "chart_qc_0603")
+
+    def test_select_after_chunk_path_keeps_default_pdf_fact_extraction(self) -> None:
+        from app.graph.workflow import _select_after_chunk_path
+
+        self.assertEqual(_select_after_chunk_path({"runtime_adapter": "clinical_case"}), "default")
 
     def test_select_input_kind_blocks_unknown_runtime_adapter(self) -> None:
         from app.graph.workflow import _select_input_kind

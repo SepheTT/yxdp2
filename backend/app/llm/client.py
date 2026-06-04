@@ -91,6 +91,17 @@ def _loads_jsonish_object(text: str) -> dict[str, Any]:
 
 
 def _task_max_tokens(task_name: str, default_value: int) -> int:
+    # Some structured extraction tasks intentionally need more completion space
+    # than the global default. Treat these as explicit per-task budgets rather
+    # than caps, otherwise a default like 2000 silently truncates long JSON maps.
+    explicit_budgets = {
+        "chart_qc_0603_map_builder": 4000,
+        "chart_qc_0603_fact_extractor": 3000,
+        "chart_qc_0603_review": 5000,
+    }
+    if task_name in explicit_budgets:
+        return max(200, explicit_budgets[task_name])
+
     caps = {
         "extract_patient_facts": 1200,
         "extract_segment_facts": 1500,
@@ -100,8 +111,6 @@ def _task_max_tokens(task_name: str, default_value: int) -> int:
         "generate_report": 1200,
         "generate_artifact_from_blueprint": 4000,
         "skill_platform_product_intent_resolution": 600,
-        "chart_qc_0603_map_builder": 6000,
-        "chart_qc_0603_review": 5000,
     }
     cap = caps.get(task_name, default_value)
     return max(200, min(default_value, cap))
@@ -307,6 +316,7 @@ class LLMClient:
                 "top_p": generation_controls["top_p"],
                 "seed": generation_controls["seed"],
                 "deterministic": generation_controls["deterministic"],
+                "max_tokens": _task_max_tokens(task_name, self.settings.llm_max_tokens),
             },
             "llm_seed_support": "unknown" if generation_controls["seed"] is not None else "not_requested",
         }
@@ -343,6 +353,7 @@ class LLMClient:
         ]
 
         controls = generation_controls or _generation_controls(self.settings)
+        max_tokens = _task_max_tokens(task_name, self.settings.llm_max_tokens)
         payload: Dict[str, Any] = {
             "model": resolved.model_name if resolved else (model_override or self.settings.llm_model_name),
             "messages": [
@@ -354,7 +365,7 @@ class LLMClient:
             ],
             "temperature": controls["temperature"],
             "top_p": controls["top_p"],
-            "max_tokens": _task_max_tokens(task_name, self.settings.llm_max_tokens),
+            "max_tokens": max_tokens,
             "response_format": {"type": "json_object"},
         }
         if controls.get("seed") is not None:
@@ -408,7 +419,7 @@ class LLMClient:
                     error=None,
                     api_base=api_base,
                     model_name=payload["model"],
-                    generation_controls=controls,
+                    generation_controls={**controls, "max_tokens": max_tokens},
                 )
                 last_error = None
                 break
@@ -432,7 +443,7 @@ class LLMClient:
                     error=exc,
                     api_base=api_base,
                     model_name=payload["model"],
-                    generation_controls=controls,
+                    generation_controls={**controls, "max_tokens": max_tokens},
                 )
                 if attempt >= attempts - 1:
                     break
@@ -453,7 +464,7 @@ class LLMClient:
                     error=exc,
                     api_base=api_base,
                     model_name=payload["model"],
-                    generation_controls=controls,
+                    generation_controls={**controls, "max_tokens": max_tokens},
                 )
                 if exc.response.status_code >= 500:
                     last_error = exc
@@ -542,6 +553,7 @@ class LLMClient:
                         "top_p": generation_controls.get("top_p"),
                         "seed": generation_controls.get("seed"),
                         "deterministic": bool(generation_controls.get("deterministic")),
+                        "max_tokens": generation_controls.get("max_tokens"),
                     },
                     llm_seed_support="unknown" if generation_controls.get("seed") is not None else "not_requested",
                 )
@@ -583,13 +595,17 @@ class LLMClient:
         if task_name == "chart_qc_0603_map_builder":
             return {
                 "documents": [],
-                "document_inventory": [],
+                "warnings": [{"code": "mock_mode", "message": "mock mode 未生成 LLM-first 病历地图"}],
+            }
+
+        if task_name == "chart_qc_0603_fact_extractor":
+            return {
                 "possible_case_features": {},
                 "case_features": {},
                 "extracted_facts": [],
                 "qc_ready_facts": [],
                 "timeline": [],
-                "warnings": [{"code": "mock_mode", "message": "mock mode 未生成 LLM-first 病历地图"}],
+                "warnings": [{"code": "mock_mode", "message": "mock mode 未生成 0603 后置事实层"}],
             }
 
         if task_name == "generate_artifact_from_blueprint":

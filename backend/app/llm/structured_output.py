@@ -232,6 +232,13 @@ class ChartQc0603MapDocument(BaseModel):
     confidence: float = 0.5
     uncertain_reason: Optional[str] = None
 
+    @field_validator("doc_id", "doc_type", "title", "evidence_quote", mode="before")
+    @classmethod
+    def _coerce_text_fields(cls, value: Any) -> Any:
+        if value is None:
+            return ""
+        return str(value)
+
 
 class ChartQc0603MapFact(BaseModel):
     fact_key: str = ""
@@ -245,6 +252,13 @@ class ChartQc0603MapFact(BaseModel):
     confidence: float = 0.5
     uncertain_reason: Optional[str] = None
 
+    @field_validator("fact_key", "label", "value_text", "doc_id", "evidence_quote", mode="before")
+    @classmethod
+    def _coerce_text_fields(cls, value: Any) -> Any:
+        if value is None:
+            return ""
+        return str(value)
+
 
 class ChartQc0603MapTimelineEvent(BaseModel):
     event_key: str = ""
@@ -256,6 +270,13 @@ class ChartQc0603MapTimelineEvent(BaseModel):
     evidence_quote: str = ""
     confidence: float = 0.5
     uncertain_reason: Optional[str] = None
+
+    @field_validator("event_key", "label", "time_text", "doc_id", "evidence_quote", mode="before")
+    @classmethod
+    def _coerce_text_fields(cls, value: Any) -> Any:
+        if value is None:
+            return ""
+        return str(value)
 
 
 class ChartQc0603MapBuilderResult(BaseModel):
@@ -300,6 +321,41 @@ class ChartQc0603MapBuilderResult(BaseModel):
             ]
         return []
 
+    @field_validator("document_inventory", mode="before")
+    @classmethod
+    def _coerce_document_inventory(cls, value: Any) -> Any:
+        if value in (None, ""):
+            return []
+        if isinstance(value, list):
+            normalized = []
+            for item in value:
+                if isinstance(item, dict):
+                    normalized.append(item)
+                    continue
+                text = str(item or "").strip()
+                if text:
+                    normalized.append(
+                        {
+                            "label": text,
+                            "status": "uncertain",
+                            "confidence": 0.5,
+                            "uncertain_reason": "LLM 以字符串返回文书清单项，已降级为不确定。",
+                        }
+                    )
+            return normalized
+        if isinstance(value, dict):
+            normalized = []
+            for key, item in value.items():
+                if isinstance(item, dict):
+                    normalized.append({"label": str(key), **item})
+                else:
+                    normalized.append({"label": str(key), "status": str(item), "confidence": 0.5})
+            return normalized
+        text = str(value or "").strip()
+        if text:
+            return [{"label": text, "status": "uncertain", "confidence": 0.5}]
+        return []
+
     @field_validator("extracted_facts", "qc_ready_facts", "timeline", mode="before")
     @classmethod
     def _coerce_named_items(cls, value: Any) -> Any:
@@ -315,6 +371,28 @@ class ChartQc0603MapBuilderResult(BaseModel):
                 else:
                     normalized.append({"fact_key": str(key), "event_key": str(key), "value": item, "value_text": str(item)})
             return normalized
+        return []
+
+    @field_validator("warnings", mode="before")
+    @classmethod
+    def _coerce_warnings(cls, value: Any) -> Any:
+        if value in (None, ""):
+            return []
+        if isinstance(value, list):
+            normalized = []
+            for item in value:
+                if isinstance(item, dict):
+                    normalized.append(item)
+                    continue
+                text = str(item or "").strip()
+                if text:
+                    normalized.append({"code": "llm_warning", "message": text})
+            return normalized
+        if isinstance(value, dict):
+            return [value]
+        text = str(value or "").strip()
+        if text:
+            return [{"code": "llm_warning", "message": text}]
         return []
 
 

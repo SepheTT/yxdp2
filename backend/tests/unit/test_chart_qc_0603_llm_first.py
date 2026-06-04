@@ -65,6 +65,40 @@ class ChartQc0603MapTests(unittest.TestCase):
         self.assertTrue(quote_lands_in_text("出院医嘱：不适随诊", "出 院 医 嘱 ：\n 不适 随诊。"))
         self.assertFalse(quote_lands_in_text("授权委托书", "入院记录 主诉 现病史"))
 
+    def test_candidate_fact_items_extracts_admission_record_fields(self) -> None:
+        from app.services.chart_qc_0603_medical_record_map_service import _candidate_fact_items, build_ocr_line_index
+
+        line_index = build_ocr_line_index(
+            [
+                {
+                    "global_page_no": 1,
+                    "text": "\n".join(
+                        [
+                            "# 入院记录",
+                            "患者姓名：张三 性别：女 年龄：84岁 民族：汉族 婚姻：已婚 入院时间：2024-09-05 16:21 记录时间：2024-09-05 16:31 病史陈述者：家属",
+                            "主诉：肺癌诊疗史8年余，进食差半月。",
+                            "现病史：患者半月前食欲下降。",
+                            "既往史：高血压病史10余年。",
+                            "个人史：久居当地，无烟酒嗜好。",
+                            "月经及婚姻史：已绝经，适龄结婚。",
+                            "家族史：否认遗传疾病。",
+                            "## 体格检查",
+                            "T 36.3℃ P 100次/分 R 21次/分 BP 118/77mmHg",
+                        ]
+                    ),
+                }
+            ]
+        )
+
+        facts = _candidate_fact_items(line_index)
+        keys = {fact["fact_key"] for fact in facts}
+
+        self.assertIn("admission_record_general_info_present", keys)
+        self.assertIn("admission_record_chief_complaint_present", keys)
+        self.assertIn("admission_record_past_history_present", keys)
+        self.assertIn("admission_record_menstrual_reproductive_history_present", keys)
+        self.assertIn("admission_physical_vitals_present", keys)
+
     def test_structured_output_coerces_map_builder_wrappers(self) -> None:
         from app.llm.structured_output import ChartQc0603MapBuilderResult
 
@@ -95,11 +129,105 @@ class ChartQc0603MapTests(unittest.TestCase):
         self.assertEqual(parsed["documents"][0]["doc_type"], "出院记录")
         self.assertEqual(parsed["qc_ready_facts"][0]["fact_key"], "discharge_followup_instruction_present")
 
+    def test_structured_output_coerces_map_builder_scalar_ids(self) -> None:
+        from app.llm.structured_output import ChartQc0603MapBuilderResult
+
+        parsed = ChartQc0603MapBuilderResult.model_validate(
+            {
+                "documents": [
+                    {
+                        "doc_id": 1,
+                        "doc_type": "入院记录",
+                        "title": "入院记录",
+                        "start_page": "3",
+                        "start_line": "5",
+                        "end_page": "4",
+                        "end_line": "9",
+                        "evidence_quote": "入院记录",
+                    }
+                ],
+                "qc_ready_facts": [
+                    {
+                        "fact_key": 123,
+                        "doc_id": 1,
+                        "page": "3",
+                        "line": "8",
+                        "evidence_quote": "主诉：肺癌诊疗史8年余",
+                    }
+                ],
+            }
+        ).model_dump()
+
+        self.assertEqual(parsed["documents"][0]["doc_id"], "1")
+        self.assertEqual(parsed["documents"][0]["start_page"], 3)
+        self.assertEqual(parsed["qc_ready_facts"][0]["fact_key"], "123")
+        self.assertEqual(parsed["qc_ready_facts"][0]["doc_id"], "1")
+
+    def test_structured_output_coerces_map_builder_warning_strings(self) -> None:
+        from app.llm.structured_output import ChartQc0603MapBuilderResult
+
+        parsed = ChartQc0603MapBuilderResult.model_validate(
+            {
+                "documents": [],
+                "warnings": ["窗口截断不确定", {"code": "partial", "message": "部分识别"}],
+            }
+        ).model_dump()
+
+        self.assertEqual(parsed["warnings"][0]["code"], "llm_warning")
+        self.assertEqual(parsed["warnings"][0]["message"], "窗口截断不确定")
+        self.assertEqual(parsed["warnings"][1]["code"], "partial")
+
+    def test_structured_output_coerces_map_builder_inventory_strings(self) -> None:
+        from app.llm.structured_output import ChartQc0603MapBuilderResult
+
+        parsed = ChartQc0603MapBuilderResult.model_validate(
+            {
+                "documents": [],
+                "document_inventory": ["病案首页", {"label": "入院记录", "status": "present"}],
+            }
+        ).model_dump()
+
+        self.assertEqual(parsed["document_inventory"][0]["label"], "病案首页")
+        self.assertEqual(parsed["document_inventory"][0]["status"], "uncertain")
+        self.assertEqual(parsed["document_inventory"][1]["label"], "入院记录")
+
     def test_llm_map_builder_validates_quotes_and_facts(self) -> None:
         from app.services.chart_qc_0603_medical_record_map_service import build_medical_record_map_with_llm
 
         class FakeClient:
-            def call_structured(self, **_kwargs):
+            def call_structured(self, **kwargs):
+                if kwargs.get("task_name") == "chart_qc_0603_fact_extractor":
+                    return (
+                        {
+                            "extracted_facts": [
+                                {
+                                    "fact_key": "discharge_followup_instruction_present",
+                                    "value": True,
+                                    "value_text": "存在",
+                                    "doc_id": "doc_0001",
+                                    "page": 2,
+                                    "line": 3,
+                                    "evidence_quote": "出院医嘱：不适随诊",
+                                    "confidence": 0.9,
+                                }
+                            ],
+                            "qc_ready_facts": [
+                                {
+                                    "fact_key": "discharge_followup_instruction_present",
+                                    "value": True,
+                                    "value_text": "存在",
+                                    "doc_id": "doc_0001",
+                                    "page": 2,
+                                    "line": 3,
+                                    "evidence_quote": "出院医嘱：不适随诊",
+                                    "confidence": 0.9,
+                                }
+                            ],
+                            "timeline": [],
+                            "warnings": [],
+                        },
+                        {"llm_mode": "test"},
+                    )
                 return (
                     {
                         "documents": [
@@ -115,18 +243,7 @@ class ChartQc0603MapTests(unittest.TestCase):
                                 "confidence": 0.92,
                             }
                         ],
-                        "qc_ready_facts": [
-                            {
-                                "fact_key": "discharge_followup_instruction_present",
-                                "value": True,
-                                "value_text": "存在",
-                                "doc_id": "out",
-                                "page": 2,
-                                "line": 3,
-                                "evidence_quote": "出院医嘱：不适随诊",
-                                "confidence": 0.9,
-                            }
-                        ],
+                        "warnings": [],
                     },
                     {"llm_mode": "test"},
                 )
@@ -145,9 +262,72 @@ class ChartQc0603MapTests(unittest.TestCase):
 
         self.assertEqual(medical_map["source"], "llm")
         self.assertEqual(stats["llm_calls"], 1)
+        self.assertEqual(stats["fact_extractor_llm_calls"], 1)
         self.assertEqual(medical_map["documents"][0]["classification"]["status"], "present")
         self.assertEqual(medical_map["qc_ready_facts"][0]["validation_status"], "validated")
         self.assertEqual(warnings, [])
+
+    def test_fact_extractor_quote_failure_downgrades_fact_to_uncertain(self) -> None:
+        from app.services.chart_qc_0603_medical_record_map_service import build_medical_record_map_with_llm
+
+        class FakeClient:
+            def call_structured(self, **kwargs):
+                if kwargs.get("task_name") == "chart_qc_0603_fact_extractor":
+                    return (
+                        {
+                            "extracted_facts": [],
+                            "qc_ready_facts": [
+                                {
+                                    "fact_key": "discharge_followup_instruction_present",
+                                    "value": True,
+                                    "value_text": "存在",
+                                    "doc_id": "doc_0001",
+                                    "page": 2,
+                                    "line": 3,
+                                    "evidence_quote": "模型编造的随诊告知",
+                                    "confidence": 0.9,
+                                }
+                            ],
+                            "timeline": [],
+                            "warnings": [],
+                        },
+                        {"llm_mode": "test"},
+                    )
+                return (
+                    {
+                        "documents": [
+                            {
+                                "doc_id": "out",
+                                "doc_type": "出院记录",
+                                "title": "出院记录",
+                                "start_page": 2,
+                                "start_line": 1,
+                                "end_page": 2,
+                                "end_line": 3,
+                                "evidence_quote": "出院记录",
+                                "confidence": 0.92,
+                            }
+                        ],
+                        "warnings": [],
+                    },
+                    {"llm_mode": "test"},
+                )
+
+        with patch("app.llm.client.get_llm_client", return_value=FakeClient()):
+            medical_map, warnings, stats = build_medical_record_map_with_llm(
+                case_id="case-1",
+                case_version=1,
+                run_id="run-1",
+                section_schema_hash="schema",
+                section_schema=self._schema(),
+                parsed_pages=[
+                    {"global_page_no": 2, "text": "出院记录\n出院诊断：肺炎\n出院医嘱：注意休息。"}
+                ],
+            )
+
+        self.assertEqual(stats["fact_extractor_llm_calls"], 1)
+        self.assertEqual(medical_map["qc_ready_facts"][0]["validation_status"], "uncertain")
+        self.assertTrue(any(warning.get("code") == "llm_fact_quote_validation_failed" for warning in warnings))
 
     def test_llm_map_empty_response_repairs_from_candidate_hints(self) -> None:
         from app.services.chart_qc_0603_medical_record_map_service import build_medical_record_map_with_llm
@@ -190,6 +370,163 @@ class ChartQc0603MapTests(unittest.TestCase):
         self.assertEqual(medical_map["qc_ready_facts"][0]["validation_status"], "validated")
         self.assertEqual(warnings[0]["code"], "llm_map_empty_repaired_from_candidates")
 
+    def test_candidate_facts_extract_upper_round_time_and_plan(self) -> None:
+        from app.services.chart_qc_0603_medical_record_map_service import _candidate_fact_items, build_ocr_line_index
+
+        line_index = build_ocr_line_index(
+            [
+                {
+                    "global_page_no": 5,
+                    "text": "2024-09-06 08:30\n副主任医师查房记录\n分析病情后嘱继续抗感染治疗，完善尿培养，密切观察病情变化。",
+                }
+            ]
+        )
+
+        facts = _candidate_fact_items(line_index)
+        by_key = {item["fact_key"]: item for item in facts}
+
+        self.assertIn("first_superior_round_time", by_key)
+        self.assertIn("first_superior_round_has_plan", by_key)
+        self.assertIn("2024-09-06 08:30", by_key["first_superior_round_time"]["evidence_quote"])
+        self.assertIn("继续抗感染治疗", by_key["first_superior_round_has_plan"]["evidence_quote"])
+
+    def test_candidate_facts_extract_consultation_and_death_times(self) -> None:
+        from app.services.chart_qc_0603_medical_record_map_service import _candidate_fact_items, build_ocr_line_index
+
+        line_index = build_ocr_line_index(
+            [
+                {
+                    "global_page_no": 13,
+                    "text": "会诊类型：急会诊\n申请时间：2024-09-10 16:56\n急会诊到达时间：2024-09-10 17:00:00 记录时间：2024-09-10 17:00",
+                },
+                {
+                    "global_page_no": 46,
+                    "text": "死亡时间：2024-09-18 06:30\n死亡病例讨论结论记录\n讨论日期：2024-9-18 09:00",
+                },
+            ]
+        )
+
+        facts = _candidate_fact_items(line_index)
+        by_key = {item["fact_key"]: item for item in facts}
+
+        self.assertIn("consultation_request_time", by_key)
+        self.assertIn("consultation_arrival_time", by_key)
+        self.assertIn("consultation_opinion_time", by_key)
+        self.assertIn("death_time", by_key)
+        self.assertIn("death_discussion_time", by_key)
+        self.assertIn("2024-09-10 16:56", by_key["consultation_request_time"]["value_text"])
+        self.assertIn("2024-9-18 09:00", by_key["death_discussion_time"]["value_text"])
+
+    def test_llm_map_partial_documents_are_augmented_from_candidate_hints(self) -> None:
+        from app.services.chart_qc_0603_medical_record_map_service import build_medical_record_map_with_llm
+
+        class FakeClient:
+            def call_structured(self, **_kwargs):
+                return (
+                    {
+                        "documents": [
+                            {
+                                "doc_id": "out",
+                                "doc_type": "出院记录",
+                                "title": "出院记录",
+                                "start_page": 3,
+                                "start_line": 1,
+                                "end_page": 3,
+                                "end_line": 2,
+                                "evidence_quote": "出院记录",
+                                "confidence": 0.92,
+                            }
+                        ],
+                        "warnings": [],
+                    },
+                    {"llm_mode": "test"},
+                )
+
+        with patch("app.llm.client.get_llm_client", return_value=FakeClient()):
+            medical_map, warnings, stats = build_medical_record_map_with_llm(
+                case_id="case-1",
+                case_version=1,
+                run_id="run-1",
+                section_schema_hash="schema",
+                section_schema=self._schema(),
+                parsed_pages=[
+                    {"global_page_no": 1, "text": "病案首页\n入院时间 2024-01-01"},
+                    {"global_page_no": 2, "text": "入院记录\n主诉：咳嗽"},
+                    {"global_page_no": 3, "text": "出院记录\n出院医嘱：不适随诊。"},
+                ],
+            )
+
+        self.assertEqual(medical_map["source"], "llm_candidate_augmented")
+        self.assertTrue(stats["candidate_augmented_used"])
+        self.assertGreaterEqual(stats["candidate_supplement_count"], 2)
+        self.assertGreaterEqual(medical_map["counts"]["validated_documents"], 3)
+        self.assertEqual(warnings[0]["code"], "llm_map_augmented_from_candidates")
+
+    def test_candidate_supplement_stops_before_existing_llm_document(self) -> None:
+        from app.services.chart_qc_0603_medical_record_map_service import (
+            _candidate_document_hints,
+            _raw_documents_from_candidate_hints,
+            build_ocr_line_index,
+        )
+
+        line_index = build_ocr_line_index(
+            [
+                {"global_page_no": 7, "text": "病程记录\n患者今日一般情况尚可。"},
+                {"global_page_no": 8, "text": "继续病程内容。"},
+                {"global_page_no": 9, "text": "手术记录\n手术名称：深静脉置管术。"},
+                {"global_page_no": 10, "text": "术后记录内容。"},
+            ]
+        )
+        allowed_types = [
+            {"label": "日常病程记录", "keywords": ["病程记录"]},
+            {"label": "手术记录", "keywords": ["手术记录"]},
+        ]
+        hints = _candidate_document_hints(line_index["lines"], allowed_types)
+        docs = _raw_documents_from_candidate_hints(
+            hints,
+            line_index,
+            boundary_docs=[
+                {
+                    "doc_id": "llm_surgery",
+                    "doc_type": "手术记录",
+                    "start_page": 9,
+                    "start_line": 1,
+                    "end_page": 10,
+                    "end_line": 1,
+                    "evidence_quote": "手术记录",
+                }
+            ],
+        )
+
+        progress_doc = next(doc for doc in docs if doc["doc_type"] == "日常病程记录")
+        self.assertEqual(progress_doc["start_page"], 7)
+        self.assertEqual(progress_doc["end_page"], 8)
+
+    def test_candidate_supplement_is_capped_when_no_next_boundary_exists(self) -> None:
+        from app.services.chart_qc_0603_medical_record_map_service import (
+            _candidate_document_hints,
+            _raw_documents_from_candidate_hints,
+            build_ocr_line_index,
+        )
+
+        line_index = build_ocr_line_index(
+            [
+                {"global_page_no": 7, "text": "病程记录\n患者今日一般情况尚可。"},
+                {"global_page_no": 8, "text": "继续病程内容。"},
+                {"global_page_no": 9, "text": "检查报告内容。"},
+                {"global_page_no": 10, "text": "医嘱单内容。"},
+            ]
+        )
+        hints = _candidate_document_hints(
+            line_index["lines"],
+            [{"label": "日常病程记录", "keywords": ["病程记录"]}],
+        )
+        docs = _raw_documents_from_candidate_hints(hints, line_index)
+
+        self.assertEqual(len(docs), 1)
+        self.assertEqual(docs[0]["start_page"], 7)
+        self.assertEqual(docs[0]["end_page"], 8)
+
     def test_llm_map_quote_failure_raises_for_fallback(self) -> None:
         from app.services.chart_qc_0603_medical_record_map_service import build_medical_record_map_with_llm
 
@@ -221,7 +558,7 @@ class ChartQc0603MapTests(unittest.TestCase):
                     run_id="run-1",
                     section_schema_hash="schema",
                     section_schema=self._schema(),
-                    parsed_pages=[{"global_page_no": 1, "text": "入院记录 主诉 现病史"}],
+                    parsed_pages=[{"global_page_no": 1, "text": "主诉：咳嗽。现病史：发热三天。"}],
                 )
 
     def test_llm_map_document_validation_can_use_title_when_quote_drifts(self) -> None:
@@ -315,7 +652,7 @@ class ChartQc0603MapTests(unittest.TestCase):
         self.assertEqual(inventory["出院记录"]["status"], "absent")
         self.assertEqual(inventory["出院记录"]["confidence_level"], "high")
 
-    def test_suspicious_anchor_downgrades_absent_to_uncertain(self) -> None:
+    def test_body_field_anchor_does_not_downgrade_absent_to_uncertain(self) -> None:
         from app.services.chart_qc_0603_medical_record_map_service import build_medical_record_map_from_sections
 
         medical_map, _warnings = build_medical_record_map_from_sections(
@@ -334,9 +671,31 @@ class ChartQc0603MapTests(unittest.TestCase):
             source="test",
         )
         inventory = {item["label"]: item for item in medical_map["document_inventory"]}
+        self.assertEqual(inventory["出院记录"]["status"], "absent")
+        self.assertEqual(inventory["出院记录"]["confidence_level"], "high")
+
+    def test_page_title_anchor_downgrades_absent_to_uncertain(self) -> None:
+        from app.services.chart_qc_0603_medical_record_map_service import build_medical_record_map_from_sections
+
+        medical_map, _warnings = build_medical_record_map_from_sections(
+            case_id="case-1",
+            case_version=1,
+            run_id="run-1",
+            section_schema_hash="schema",
+            section_schema=self._schema(),
+            document_sections={
+                "scan_summary": {"total_chars": 100, "total_pages": 2, "sections_found": 2},
+                "section_files": [
+                    {"index": 0, "section_type": "病案首页", "pages": [1], "text": "住院病案首页", "char_count": 10},
+                    {"index": 1, "section_type": "入院记录", "pages": [2], "text": "# 出院记录\n出院诊断 出院医嘱", "char_count": 30},
+                ],
+            },
+            source="test",
+        )
+        inventory = {item["label"]: item for item in medical_map["document_inventory"]}
         self.assertEqual(inventory["出院记录"]["status"], "uncertain")
 
-    def test_cover_sheet_field_anchor_downgrades_absent_to_uncertain(self) -> None:
+    def test_cover_sheet_body_field_anchor_does_not_downgrade_absent_to_uncertain(self) -> None:
         from app.services.chart_qc_0603_medical_record_map_service import build_medical_record_map_from_sections
 
         medical_map, _warnings = build_medical_record_map_from_sections(
@@ -355,7 +714,71 @@ class ChartQc0603MapTests(unittest.TestCase):
             source="test",
         )
         inventory = {item["label"]: item for item in medical_map["document_inventory"]}
-        self.assertEqual(inventory["病案首页"]["status"], "uncertain")
+        self.assertEqual(inventory["病案首页"]["status"], "absent")
+        self.assertEqual(inventory["病案首页"]["confidence_level"], "high")
+
+    def test_candidate_document_hints_only_use_page_title_region(self) -> None:
+        from app.services.chart_qc_0603_medical_record_map_service import (
+            _allowed_document_types,
+            _candidate_document_hints,
+            build_ocr_line_index,
+        )
+
+        line_index = build_ocr_line_index(
+            [
+                {
+                    "global_page_no": 1,
+                    "text": "\n".join(
+                        [
+                            "# 手术记录",
+                            "患者姓名：张三",
+                            "手术经过：顺利。",
+                            "麻醉方法：局部麻醉。",
+                            "体格检查：体温36.5℃，血压120/80mmHg。",
+                        ]
+                    ),
+                },
+                {"global_page_no": 2, "text": "# 体温单\n体温 脉搏 呼吸 血压"},
+            ]
+        )
+        hints = _candidate_document_hints(
+            line_index["lines"],
+            _allowed_document_types(
+                {
+                    "sections": [
+                        {"section_type": "手术记录", "keywords": ["手术记录"], "semantic_roles": ["procedure_note"]},
+                        {"section_type": "麻醉记录", "keywords": ["麻醉记录"], "semantic_roles": ["anesthesia_record"]},
+                        {"section_type": "体温单", "keywords": ["体温单"], "semantic_roles": ["temperature_chart"]},
+                    ]
+                }
+            ),
+        )
+        doc_types = {hint["doc_type"] for hint in hints}
+        self.assertIn("手术记录", doc_types)
+        self.assertIn("体温单", doc_types)
+        self.assertNotIn("麻醉记录", doc_types)
+
+    def test_candidate_document_hints_prefer_long_title_aliases(self) -> None:
+        from app.services.chart_qc_0603_medical_record_map_service import (
+            _allowed_document_types,
+            _candidate_document_hints,
+            build_ocr_line_index,
+        )
+
+        line_index = build_ocr_line_index(
+            [
+                {
+                    "global_page_no": 1,
+                    "text": "聊城市人民医院东昌府院区聊城市东昌府人民医院出院病案首页\n主要诊断：肺恶性肿瘤",
+                }
+            ]
+        )
+        hints = _candidate_document_hints(line_index["lines"], _allowed_document_types(self._schema()))
+
+        self.assertEqual(len(hints), 1)
+        self.assertEqual(hints[0]["doc_type"], "病案首页")
+        self.assertEqual(hints[0]["matched_keyword"], "出院病案首页")
+        self.assertEqual(hints[0]["strength"], "strong")
 
     def test_transfusion_feature_ignores_safety_checklist_option_word(self) -> None:
         from app.services.chart_qc_0603_medical_record_map_service import derive_possible_case_features
@@ -660,6 +1083,67 @@ class ChartQc0603RunnerTests(unittest.TestCase):
         self.assertEqual(result["source"], "llm_map_fact_verified")
         self.assertIn("不适随诊", result["evidence_refs"][0]["quote"])
 
+    def test_runner_reuses_qc_ready_fact_without_review_llm_call(self) -> None:
+        from app.graph.nodes.chart_qc_0603 import run_chart_qc_0603
+
+        state = {
+            "case_id": "case-1",
+            "case_version": 1,
+            "run_id": "run-1",
+            "review_types": ["chart_qc_case_review"],
+            "skill_authoring_bundle": {
+                "chart_qc_case_review": {
+                    "facts_contract": {"contract_id": "chart_qc_0603_v1"},
+                    "rules_catalog": {
+                        "rules": [
+                            {
+                                "rule_code": "1.2.3",
+                                "rule_title": "出院随诊告知",
+                                "rule_group_name": "出院",
+                                "check_rule": "出院记录中应有出院医嘱，注明不适随诊。",
+                            }
+                        ]
+                    },
+                }
+            },
+            "chart_qc_0603_medical_record_map": {
+                "source": "llm",
+                "documents": [
+                    {
+                        "doc_id": "doc_0001",
+                        "display_name": "出院记录",
+                        "section_type": "出院记录",
+                        "source_ranges": [{"start_page": 2, "start_line": 1, "end_page": 2, "end_line": 3}],
+                    }
+                ],
+                "document_inventory": [],
+                "qc_ready_facts": [
+                    {
+                        "fact_key": "discharge_followup_instruction_present",
+                        "value": True,
+                        "value_text": "存在",
+                        "doc_id": "doc_0001",
+                        "page": 2,
+                        "line": 3,
+                        "evidence_quote": "出院医嘱：不适随诊",
+                        "validation_status": "validated",
+                    }
+                ],
+                "generation_stats": {"llm_calls": 1, "fact_extractor_llm_calls": 1},
+            },
+            "document_sections_bundle": {"chart_qc_case_review": {"section_files": []}},
+            "parsed_pages": [{"global_page_no": 2, "text": "出院记录\n出院诊断：肺炎\n出院医嘱：不适随诊。"}],
+        }
+
+        with patch("app.graph.nodes.chart_qc_0603.get_llm_client", side_effect=AssertionError("review LLM should not be called")):
+            new_state = run_chart_qc_0603(state, conn=None)
+
+        result = new_state["chart_qc_0603_result"]
+        self.assertEqual(result["counts"]["pass"], 1)
+        self.assertEqual(result["performance"]["review_llm_calls"], 0)
+        self.assertEqual(result["performance"]["fact_layer_result_count"], 1)
+        self.assertEqual(result["performance"]["fact_extractor_llm_calls"], 1)
+
     def test_qc_ready_fact_with_bad_quote_does_not_resolve_rule(self) -> None:
         from app.graph.nodes.chart_qc_0603 import _resolve_0603_fact_layer_rule
 
@@ -682,6 +1166,369 @@ class ChartQc0603RunnerTests(unittest.TestCase):
         )
 
         self.assertIsNone(result)
+
+    def test_admission_record_complete_fields_can_resolve_without_review_llm(self) -> None:
+        from app.graph.nodes.chart_qc_0603 import _resolve_0603_fact_layer_rule
+
+        facts = [
+            ("admission_record_general_info_present", "患者姓名：张三 性别：女 年龄：84岁 民族：汉族 婚姻：已婚 入院时间：2024-09-05 16:21"),
+            ("admission_record_chief_complaint_present", "主诉：肺癌诊疗史8年余，进食差半月。"),
+            ("admission_record_present_illness_present", "现病史：患者半月前食欲下降。"),
+            ("admission_record_past_history_present", "既往史：高血压病史10余年。"),
+            ("admission_record_personal_history_present", "个人史：久居当地，无烟酒嗜好。"),
+            ("admission_record_marriage_history_present", "月经及婚姻史：已绝经，适龄结婚。"),
+            ("admission_record_menstrual_reproductive_history_present", "月经及婚姻史：已绝经，适龄结婚。"),
+            ("admission_record_family_history_present", "家族史：否认遗传疾病。"),
+            ("admission_record_physical_exam_present", "体格检查：T 36.3℃ P 100次/分 R 21次/分 BP 118/77mmHg。"),
+            ("admission_record_specialty_exam_present", "专科情况：安宁疗护评估。"),
+            ("admission_record_auxiliary_exam_present", "辅助检查：胸水细胞块病理检查：肺腺癌。"),
+            ("admission_record_initial_diagnosis_present", "初步诊断：肺恶性肿瘤。"),
+            ("admission_record_doctor_signature_present", "医师签名：吴医生"),
+        ]
+        result = _resolve_0603_fact_layer_rule(
+            {"rule_code": "1.1.1", "rule_title": "入院记录完整", "check_rule": "入院记录包括所有必要项目"},
+            medical_record_map={
+                "documents": [{"doc_id": "doc_in", "display_name": "入院记录", "section_type": "入院记录"}],
+                "document_inventory": [],
+                "qc_ready_facts": [
+                    {
+                        "fact_key": key,
+                        "value": True,
+                        "value_text": "存在",
+                        "doc_id": "doc_in",
+                        "evidence_quote": quote,
+                        "validation_status": "validated",
+                    }
+                    for key, quote in facts
+                ],
+            },
+            doc_text={"doc_in": "\n".join(quote for _key, quote in facts)},
+        )
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result["status"], "pass")
+        self.assertEqual(result["source"], "llm_map_fact_verified")
+
+    def test_admission_record_partial_fields_return_fact_gap(self) -> None:
+        from app.graph.nodes.chart_qc_0603 import _resolve_0603_fact_layer_rule
+
+        facts = [
+            ("admission_record_chief_complaint_present", "主诉：肺癌诊疗史8年余，进食差半月。"),
+            ("admission_record_past_history_present", "既往史：高血压病史10余年。"),
+            ("admission_record_physical_exam_present", "体格检查：T 36.3℃ P 100次/分 R 21次/分 BP 118/77mmHg。"),
+        ]
+        result = _resolve_0603_fact_layer_rule(
+            {"rule_code": "1.1.1", "rule_title": "入院记录完整", "check_rule": "入院记录包括所有必要项目"},
+            medical_record_map={
+                "documents": [{"doc_id": "doc_in", "display_name": "入院记录", "section_type": "入院记录"}],
+                "document_inventory": [],
+                "qc_ready_facts": [
+                    {
+                        "fact_key": key,
+                        "value": True,
+                        "value_text": "存在",
+                        "doc_id": "doc_in",
+                        "evidence_quote": quote,
+                        "validation_status": "validated",
+                    }
+                    for key, quote in facts
+                ],
+            },
+            doc_text={"doc_in": "\n".join(quote for _key, quote in facts)},
+        )
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result["status"], "review_needed")
+        self.assertEqual(result["source"], "llm_map_fact_gap")
+        self.assertIn("医师签名", result["summary"])
+
+    def test_superior_round_fact_layer_computes_within_48_hours(self) -> None:
+        from app.graph.nodes.chart_qc_0603 import _resolve_0603_fact_layer_rule
+
+        result = _resolve_0603_fact_layer_rule(
+            {"rule_code": "2.2.3", "rule_title": "首次上级医师查房", "check_rule": "首次上级医师查房应在入院48小时内完成且有诊疗计划"},
+            medical_record_map={
+                "documents": [
+                    {"doc_id": "doc_cover", "display_name": "病案首页", "section_type": "病案首页"},
+                    {"doc_id": "doc_round", "display_name": "上级医师查房记录", "section_type": "上级医师查房记录"},
+                ],
+                "document_inventory": [],
+                "timeline": [
+                    {
+                        "event_key": "admission_time",
+                        "time_text": "2024-09-05 16:21",
+                        "doc_id": "doc_cover",
+                        "evidence_quote": "入院日期：2024-09-05 16:21",
+                        "validation_status": "validated",
+                    }
+                ],
+                "qc_ready_facts": [
+                    {
+                        "fact_key": "first_superior_round_time",
+                        "value_text": "2024-09-06 08:30",
+                        "doc_id": "doc_round",
+                        "evidence_quote": "2024-09-06 08:30",
+                        "validation_status": "validated",
+                    },
+                    {
+                        "fact_key": "first_superior_round_has_plan",
+                        "value": True,
+                        "value_text": "继续抗感染治疗，密切观察。",
+                        "doc_id": "doc_round",
+                        "evidence_quote": "继续抗感染治疗，密切观察。",
+                        "validation_status": "validated",
+                    },
+                ],
+            },
+            doc_text={
+                "doc_cover": "病案首页\n入院日期：2024-09-05 16:21",
+                "doc_round": "上级医师查房记录\n2024-09-06 08:30\n继续抗感染治疗，密切观察。",
+            },
+        )
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result["status"], "pass")
+        self.assertEqual(result["source"], "llm_map_fact_verified")
+
+    def test_superior_round_fact_layer_uses_earliest_validated_round_after_admission(self) -> None:
+        from app.graph.nodes.chart_qc_0603 import _resolve_0603_fact_layer_rule
+
+        result = _resolve_0603_fact_layer_rule(
+            {"rule_code": "2.2.3", "rule_title": "首次上级医师查房", "check_rule": "首次上级医师查房应在入院48小时内完成且有诊疗计划"},
+            medical_record_map={
+                "documents": [
+                    {"doc_id": "doc_cover", "display_name": "病案首页", "section_type": "病案首页"},
+                    {"doc_id": "doc_round", "display_name": "上级医师查房记录", "section_type": "上级医师查房记录"},
+                ],
+                "document_inventory": [],
+                "timeline": [
+                    {
+                        "event_key": "admission_time",
+                        "time_text": "2024-09-05 16:21",
+                        "doc_id": "doc_cover",
+                        "evidence_quote": "入院日期：2024-09-05 16:21",
+                        "validation_status": "validated",
+                    }
+                ],
+                "qc_ready_facts": [
+                    {
+                        "fact_key": "first_superior_round_time",
+                        "value_text": "2024-09-08 15:44",
+                        "doc_id": "doc_round",
+                        "evidence_quote": "2024-09-08 15:44",
+                        "validation_status": "validated",
+                    },
+                    {
+                        "fact_key": "first_superior_round_time",
+                        "value_text": "2024-09-06 11:09",
+                        "doc_id": "doc_round",
+                        "evidence_quote": "2024-09-06 11:09",
+                        "validation_status": "validated",
+                    },
+                    {
+                        "fact_key": "first_superior_round_has_plan",
+                        "value": True,
+                        "value_text": "完善尿培养药敏，口服头孢克肟。",
+                        "doc_id": "doc_round",
+                        "evidence_quote": "完善尿培养药敏，口服头孢克肟。",
+                        "validation_status": "validated",
+                    },
+                ],
+            },
+            doc_text={
+                "doc_cover": "病案首页\n入院日期：2024-09-05 16:21",
+                "doc_round": "上级医师查房记录\n2024-09-08 15:44\n2024-09-06 11:09\n完善尿培养药敏，口服头孢克肟。",
+            },
+        )
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result["status"], "pass")
+        self.assertIn("18.8 小时", result["summary"])
+
+    def test_consultation_fact_layer_computes_urgent_arrival_minutes(self) -> None:
+        from app.graph.nodes.chart_qc_0603 import _resolve_0603_fact_layer_rule
+
+        result = _resolve_0603_fact_layer_rule(
+            {"rule_code": "1.10.2", "rule_title": "会诊时限", "check_rule": "急会诊在会诊请求发出后10分钟内到位，普通会诊24小时内完成"},
+            medical_record_map={
+                "documents": [
+                    {"doc_id": "doc_consult_1", "display_name": "会诊记录", "section_type": "会诊记录"},
+                    {"doc_id": "doc_consult_2", "display_name": "会诊记录", "section_type": "会诊记录"},
+                ],
+                "document_inventory": [],
+                "qc_ready_facts": [
+                    {
+                        "fact_key": "consultation_request_time",
+                        "value_text": "2024-09-10 16:56",
+                        "doc_id": "doc_consult_1",
+                        "page": 13,
+                        "evidence_quote": "申请时间：2024-09-10 16:56",
+                        "validation_status": "validated",
+                    },
+                    {
+                        "fact_key": "consultation_arrival_time",
+                        "value_text": "2024-09-10 17:00:00",
+                        "doc_id": "doc_consult_1",
+                        "page": 13,
+                        "evidence_quote": "急会诊到达时间：2024-09-10 17:00:00",
+                        "validation_status": "validated",
+                    },
+                    {
+                        "fact_key": "consultation_request_time",
+                        "value_text": "2024-09-17 14:47",
+                        "doc_id": "doc_consult_2",
+                        "page": 14,
+                        "evidence_quote": "申请时间：2024-09-17 14:47",
+                        "validation_status": "validated",
+                    },
+                    {
+                        "fact_key": "consultation_arrival_time",
+                        "value_text": "2024-09-17 14:50:00",
+                        "doc_id": "doc_consult_2",
+                        "page": 14,
+                        "evidence_quote": "急会诊到达时间：2024-09-17 14:50:00",
+                        "validation_status": "validated",
+                    },
+                ],
+            },
+            doc_text={
+                "doc_consult_1": "申请时间：2024-09-10 16:56\n急会诊到达时间：2024-09-10 17:00:00",
+                "doc_consult_2": "申请时间：2024-09-17 14:47\n急会诊到达时间：2024-09-17 14:50:00",
+            },
+        )
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result["status"], "pass")
+        self.assertEqual(result["source"], "llm_map_fact_verified")
+        self.assertIn("2 次会诊", result["summary"])
+
+    def test_death_discussion_fact_layer_computes_within_seven_days(self) -> None:
+        from app.graph.nodes.chart_qc_0603 import _resolve_0603_fact_layer_rule
+
+        result = _resolve_0603_fact_layer_rule(
+            {"rule_code": "2.6.1", "rule_title": "死亡病例讨论", "check_rule": "死亡病例讨论在患者死亡1周内完成"},
+            medical_record_map={
+                "documents": [
+                    {"doc_id": "doc_death", "display_name": "死亡记录", "section_type": "死亡记录"},
+                    {"doc_id": "doc_discussion", "display_name": "死亡病例讨论记录", "section_type": "死亡病例讨论记录"},
+                ],
+                "document_inventory": [],
+                "qc_ready_facts": [
+                    {
+                        "fact_key": "death_time",
+                        "value_text": "2024-09-18 06:30",
+                        "doc_id": "doc_death",
+                        "evidence_quote": "死亡时间：2024-09-18 06:30",
+                        "validation_status": "validated",
+                    },
+                    {
+                        "fact_key": "death_discussion_time",
+                        "value_text": "2024-09-18 09:00",
+                        "doc_id": "doc_discussion",
+                        "evidence_quote": "讨论日期：2024-9-18 09:00",
+                        "validation_status": "validated",
+                    },
+                ],
+            },
+            doc_text={
+                "doc_death": "死亡记录\n死亡时间：2024-09-18 06:30",
+                "doc_discussion": "死亡病例讨论结论记录\n讨论日期：2024-9-18 09:00",
+            },
+        )
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result["status"], "pass")
+        self.assertEqual(result["source"], "llm_map_fact_verified")
+
+    def test_cover_sheet_fact_layer_uses_validated_field_facts_not_truthy(self) -> None:
+        from app.graph.nodes.chart_qc_0603 import _resolve_0603_fact_layer_rule
+
+        facts = [
+            ("cover_sheet_admission_time", "入院日期：2024-09-05 16:21"),
+            ("cover_sheet_discharge_time", "出院日期：2024-09-18 06:30"),
+            ("cover_sheet_actual_stay_days", "住院天数：13"),
+            ("cover_sheet_primary_diagnosis", "主要诊断：肺恶性肿瘤"),
+        ]
+        result = _resolve_0603_fact_layer_rule(
+            {"rule_code": "3.3.1", "rule_title": "首页填写完整", "check_rule": "首页填写完整、准确"},
+            medical_record_map={
+                "documents": [{"doc_id": "doc_cover", "display_name": "病案首页", "section_type": "病案首页"}],
+                "document_inventory": [],
+                "qc_ready_facts": [
+                    {
+                        "fact_key": key,
+                        "value_text": quote,
+                        "doc_id": "doc_cover",
+                        "evidence_quote": quote,
+                        "validation_status": "validated",
+                    }
+                    for key, quote in facts
+                ],
+            },
+            doc_text={"doc_cover": "\n".join(quote for _key, quote in facts)},
+        )
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result["status"], "pass")
+        self.assertEqual(result["source"], "llm_map_fact_verified")
+
+    def test_cover_sheet_fact_gap_returns_review_needed_without_review_llm(self) -> None:
+        from app.graph.nodes.chart_qc_0603 import _resolve_0603_fact_layer_rule
+
+        result = _resolve_0603_fact_layer_rule(
+            {"rule_code": "3.3.1", "rule_title": "首页填写完整", "check_rule": "病案首页填写完整准确"},
+            medical_record_map={
+                "documents": [{"doc_id": "doc_cover", "display_name": "病案首页", "section_type": "病案首页"}],
+                "document_inventory": [],
+                "qc_ready_facts": [
+                    {
+                        "fact_key": "cover_sheet_admission_time",
+                        "value_text": "入院日期：2024-09-05 16:21",
+                        "doc_id": "doc_cover",
+                        "evidence_quote": "入院日期：2024-09-05 16:21",
+                        "validation_status": "validated",
+                    },
+                    {
+                        "fact_key": "cover_sheet_actual_stay_days",
+                        "value_text": "住院天数：13",
+                        "doc_id": "doc_cover",
+                        "evidence_quote": "住院天数：13",
+                        "validation_status": "validated",
+                    },
+                ],
+            },
+            doc_text={"doc_cover": "病案首页\n入院日期：2024-09-05 16:21\n住院天数：13"},
+        )
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result["status"], "review_needed")
+        self.assertEqual(result["source"], "llm_map_fact_gap")
+        self.assertIn("出院时间", result["summary"])
+
+    def test_diagnosis_consistency_gap_returns_review_needed_without_review_llm(self) -> None:
+        from app.graph.nodes.chart_qc_0603 import _resolve_0603_fact_layer_rule
+
+        result = _resolve_0603_fact_layer_rule(
+            {"rule_code": "3.3.2", "rule_title": "诊断一致", "check_rule": "首页主要诊断与出院诊断一致"},
+            medical_record_map={
+                "documents": [{"doc_id": "doc_cover", "display_name": "病案首页", "section_type": "病案首页"}],
+                "document_inventory": [{"label": "出院记录", "status": "uncertain"}],
+                "qc_ready_facts": [
+                    {
+                        "fact_key": "cover_sheet_primary_diagnosis",
+                        "value_text": "主要诊断：肺恶性肿瘤",
+                        "doc_id": "doc_cover",
+                        "evidence_quote": "主要诊断：肺恶性肿瘤",
+                        "validation_status": "validated",
+                    }
+                ],
+            },
+            doc_text={"doc_cover": "病案首页\n主要诊断：肺恶性肿瘤"},
+        )
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result["status"], "review_needed")
+        self.assertEqual(result["source"], "llm_map_fact_gap")
 
     def test_issue_without_landed_evidence_becomes_review_needed(self) -> None:
         from app.graph.nodes.chart_qc_0603 import _normalize_llm_result
@@ -937,6 +1784,19 @@ class ChartQc0603RunnerTests(unittest.TestCase):
         self.assertIsNotNone(result)
         self.assertEqual(result["status"], "na")
         self.assertIn("死亡病例", result["summary"])
+
+    def test_death_case_followup_instruction_is_na(self) -> None:
+        from app.graph.nodes.chart_qc_0603 import _resolve_0603_deterministic_rule
+
+        result = _resolve_0603_deterministic_rule(
+            {"rule_code": "1.2.3", "rule_title": "预后随访告知", "check_rule": "有复诊、复查、随诊医嘱即算符合"},
+            medical_record_map={"documents": [], "possible_case_features": {"has_death": True}},
+            doc_text={},
+        )
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result["status"], "na")
+        self.assertEqual(result["source"], "deterministic_0603_death_no_discharge_instruction")
 
     def test_discharge_followup_instruction_passes_when_discharge_advice_has_followup(self) -> None:
         from app.graph.nodes.chart_qc_0603 import _resolve_0603_deterministic_rule

@@ -861,6 +861,140 @@ def _resolve_0603_fact_layer_rule(
                 return fact
         return None
 
+    def first_validated(key: str) -> dict[str, Any] | None:
+        for fact in facts.get(key) or []:
+            if str(fact.get("validation_status") or "") == "validated":
+                return fact
+        return None
+
+    def validated_facts(key: str) -> list[dict[str, Any]]:
+        return [
+            fact
+            for fact in facts.get(key) or []
+            if str(fact.get("validation_status") or "") == "validated"
+        ]
+
+    def fact_datetime(fact: dict[str, Any] | None) -> datetime | None:
+        if not fact:
+            return None
+        for key in ("time_text", "value_text", "value", "evidence_quote"):
+            parsed = _parse_datetime_parts(str(fact.get(key) or ""))
+            if parsed:
+                return parsed
+        return None
+
+    def earliest_validated_datetime_fact(
+        key: str,
+        *,
+        not_before: datetime | None = None,
+    ) -> tuple[dict[str, Any] | None, datetime | None]:
+        selected_fact: dict[str, Any] | None = None
+        selected_at: datetime | None = None
+        for fact in validated_facts(key):
+            parsed = fact_datetime(fact)
+            if not parsed:
+                continue
+            if not_before and parsed < not_before:
+                continue
+            if selected_at is None or parsed < selected_at:
+                selected_fact = fact
+                selected_at = parsed
+        return selected_fact, selected_at
+
+    def validated_datetime_facts(key: str) -> list[tuple[dict[str, Any], datetime]]:
+        items: list[tuple[dict[str, Any], datetime]] = []
+        for fact in validated_facts(key):
+            parsed = fact_datetime(fact)
+            if parsed:
+                items.append((fact, parsed))
+        return sorted(items, key=lambda item: item[1])
+
+    def inventory_status(label: str) -> str | None:
+        item = _inventory_item(medical_record_map, label)
+        if not item:
+            return None
+        return str(item.get("status") or item.get("state") or "").strip().lower() or None
+
+    if code == "1.1.1":
+        required_fields = [
+            ("admission_record_general_info_present", "一般项目"),
+            ("admission_record_chief_complaint_present", "主诉"),
+            ("admission_record_present_illness_present", "现病史"),
+            ("admission_record_past_history_present", "既往史"),
+            ("admission_record_personal_history_present", "个人史"),
+            ("admission_record_marriage_history_present", "婚姻史"),
+            ("admission_record_menstrual_reproductive_history_present", "月经生育史"),
+            ("admission_record_family_history_present", "家族史"),
+            ("admission_record_physical_exam_present", "体格检查"),
+            ("admission_record_specialty_exam_present", "专科情况"),
+            ("admission_record_auxiliary_exam_present", "辅助检查"),
+            ("admission_record_initial_diagnosis_present", "初步诊断"),
+            ("admission_record_doctor_signature_present", "医师签名"),
+        ]
+        selected = [(label, first_validated(key)) for key, label in required_fields]
+        present = [fact for _label, fact in selected if fact]
+        refs = _validated_fact_refs(present, medical_record_map=medical_record_map, doc_text=doc_text)
+        if len(present) == len(required_fields) and len(refs) >= 6:
+            return _result_for_rule(
+                rule,
+                status="pass",
+                summary="符合：事实层已校验入院记录包含规则要求的主要项目。",
+                reasoning="0603 使用已校验的入院记录字段存在性事实判断完整性；字段 quote 已由后端在 OCR 原文中校验通过。",
+                source="llm_map_fact_verified",
+                evidence_refs=refs,
+                confidence=0.84,
+            )
+        if refs:
+            missing_labels = [label for label, fact in selected if fact is None]
+            return _result_for_rule(
+                rule,
+                status="review_needed",
+                summary=f"需复核：事实层已校验入院记录部分项目，但未校验到{', '.join(missing_labels)}，不能自动确认入院记录完整。",
+                reasoning="0603 只在规则要求字段均有可落地 quote 时自动判符合；当前属于字段抽取缺口，不等同于病历原文一定缺少。",
+                source="llm_map_fact_gap",
+                evidence_refs=refs,
+                confidence=0.2,
+            )
+    if code == "1.1.2":
+        physical_fields = [
+            ("admission_physical_vitals_present", "体温/脉搏/呼吸/血压"),
+            ("admission_physical_general_condition_present", "一般情况"),
+            ("admission_physical_skin_mucosa_present", "皮肤黏膜"),
+            ("admission_physical_lymph_nodes_present", "全身浅表淋巴结"),
+            ("admission_physical_head_organs_present", "头部及器官"),
+            ("admission_physical_neck_present", "颈部"),
+            ("admission_physical_chest_present", "胸部"),
+            ("admission_physical_abdomen_present", "腹部"),
+            ("admission_physical_rectum_anus_present", "直肠肛门"),
+            ("admission_physical_external_genitalia_present", "外生殖器"),
+            ("admission_physical_spine_present", "脊柱"),
+            ("admission_physical_limbs_present", "四肢"),
+            ("admission_physical_neurology_present", "神经系统"),
+        ]
+        selected = [(label, first_validated(key)) for key, label in physical_fields]
+        present = [fact for _label, fact in selected if fact]
+        refs = _validated_fact_refs(present, medical_record_map=medical_record_map, doc_text=doc_text)
+        if len(present) == len(physical_fields) and len(refs) >= 6:
+            return _result_for_rule(
+                rule,
+                status="pass",
+                summary="符合：事实层已校验入院记录体格检查覆盖规则要求的主要部位和生命体征。",
+                reasoning="0603 使用已校验的体格检查字段存在性事实判断完整性；字段 quote 已由后端在 OCR 原文中校验通过。",
+                source="llm_map_fact_verified",
+                evidence_refs=refs,
+                confidence=0.84,
+            )
+        if refs:
+            missing_labels = [label for label, fact in selected if fact is None]
+            return _result_for_rule(
+                rule,
+                status="review_needed",
+                summary=f"需复核：事实层已校验体格检查部分内容，但未校验到{', '.join(missing_labels)}，不能自动确认查体完整规范。",
+                reasoning="0603 只在规则要求查体项目均有可落地 quote 时自动判符合；当前属于字段抽取缺口，不等同于病历原文一定缺少。",
+                source="llm_map_fact_gap",
+                evidence_refs=refs,
+                confidence=0.2,
+            )
     if code == "1.2.3":
         fact = first_truthy("discharge_followup_instruction_present")
         refs = _validated_fact_refs([fact] if fact else [], medical_record_map=medical_record_map, doc_text=doc_text)
@@ -887,6 +1021,65 @@ def _resolve_0603_fact_layer_rule(
                 evidence_refs=refs,
                 confidence=0.86,
             )
+    if code == "1.10.2":
+        requests = validated_datetime_facts("consultation_request_time")
+        arrivals = validated_datetime_facts("consultation_arrival_time") or validated_datetime_facts("consultation_opinion_time")
+        pairs: list[tuple[dict[str, Any], dict[str, Any], datetime, datetime, float]] = []
+        used_arrival_ids: set[int] = set()
+        for request_fact, request_at in requests:
+            same_page = [
+                (idx, fact, at)
+                for idx, (fact, at) in enumerate(arrivals)
+                if idx not in used_arrival_ids
+                and fact.get("page") == request_fact.get("page")
+                and at >= request_at
+            ]
+            candidates = same_page or [
+                (idx, fact, at)
+                for idx, (fact, at) in enumerate(arrivals)
+                if idx not in used_arrival_ids and at >= request_at
+            ]
+            if not candidates:
+                continue
+            idx, arrival_fact, arrival_at = min(candidates, key=lambda item: item[2] - request_at)
+            used_arrival_ids.add(idx)
+            pairs.append((request_fact, arrival_fact, request_at, arrival_at, (arrival_at - request_at).total_seconds() / 60.0))
+        if pairs and len(pairs) == len(requests):
+            refs = _validated_fact_refs(
+                [fact for pair in pairs for fact in (pair[0], pair[1])],
+                medical_record_map=medical_record_map,
+                doc_text=doc_text,
+            )
+            if len(refs) >= 2:
+                def limit_minutes(pair: tuple[dict[str, Any], dict[str, Any], datetime, datetime, float]) -> int:
+                    quote_text = _compact(" ".join(str(fact.get("evidence_quote") or "") for fact in (pair[0], pair[1])))
+                    return 10 if "急会诊" in quote_text or "急诊会诊" in quote_text else 24 * 60
+
+                over_limit = [pair for pair in pairs if pair[4] < 0 or pair[4] > limit_minutes(pair)]
+                if over_limit:
+                    worst = max(over_limit, key=lambda pair: pair[4] - limit_minutes(pair))
+                    threshold = limit_minutes(worst)
+                    threshold_label = "10分钟" if threshold == 10 else "24小时"
+                    return _result_for_rule(
+                        rule,
+                        status="issue",
+                        summary=f"不符合：事实层校验到会诊申请至到达/意见约 {worst[4]:.0f} 分钟，超过{threshold_label}要求。",
+                        reasoning="0603 使用已校验的会诊申请时间和到达/意见时间计算会诊时限；急会诊按10分钟，普通会诊按24小时。",
+                        source="llm_map_fact_verified",
+                        problem_items=[{"label": "会诊完成超时", "detail": f"申请 {_datetime_to_text(worst[2])}，到达/意见 {_datetime_to_text(worst[3])}"}],
+                        evidence_refs=refs,
+                        confidence=0.86,
+                    )
+                max_minutes = max(pair[4] for pair in pairs)
+                return _result_for_rule(
+                    rule,
+                    status="pass",
+                    summary=f"符合：事实层已校验 {len(pairs)} 次会诊申请和到达/意见时间，最大间隔约 {max_minutes:.0f} 分钟，未超过对应时限要求。",
+                    reasoning="0603 使用已校验的会诊申请时间和到达/意见时间做确定性时限计算；急会诊按10分钟，普通会诊按24小时。",
+                    source="llm_map_fact_verified",
+                    evidence_refs=refs,
+                    confidence=0.86,
+                )
     if code == "2.2.3":
         fact = first_truthy("first_superior_round_with_plan_within_48h")
         refs = _validated_fact_refs([fact] if fact else [], medical_record_map=medical_record_map, doc_text=doc_text)
@@ -900,6 +1093,60 @@ def _resolve_0603_fact_layer_rule(
                 evidence_refs=refs,
                 confidence=0.84,
             )
+        admission_fact = first_validated("admission_time") or first_validated("cover_sheet_admission_time")
+        plan_fact = first_truthy("first_superior_round_has_plan")
+        admission_at = fact_datetime(admission_fact)
+        round_fact, round_at = earliest_validated_datetime_fact(
+            "first_superior_round_time",
+            not_before=admission_at,
+        )
+        refs = _validated_fact_refs(
+            [fact for fact in (admission_fact, round_fact, plan_fact) if fact],
+            medical_record_map=medical_record_map,
+            doc_text=doc_text,
+        )
+        if admission_at and round_at and plan_fact and len(refs) >= 2:
+            delta_hours = (round_at - admission_at).total_seconds() / 3600.0
+            if 0 <= delta_hours <= 48:
+                return _result_for_rule(
+                    rule,
+                    status="pass",
+                    summary=f"符合：事实层已校验到首次上级医师查房距入院约 {delta_hours:.1f} 小时，且包含诊疗计划/嘱托。",
+                    reasoning="0603 使用已校验的入院时间、上级医师查房时间和查房计划事实做确定性时间差计算。",
+                    source="llm_map_fact_verified",
+                    evidence_refs=refs,
+                    confidence=0.84,
+                )
+    if code == "2.6.1":
+        death_fact, death_at = earliest_validated_datetime_fact("death_time")
+        discussion_fact, discussion_at = earliest_validated_datetime_fact("death_discussion_time", not_before=death_at)
+        refs = _validated_fact_refs(
+            [fact for fact in (death_fact, discussion_fact) if fact],
+            medical_record_map=medical_record_map,
+            doc_text=doc_text,
+        )
+        if death_at and discussion_at and len(refs) >= 2:
+            delta_days = (discussion_at.date() - death_at.date()).days
+            if 0 <= delta_days <= 7:
+                return _result_for_rule(
+                    rule,
+                    status="pass",
+                    summary=f"符合：事实层已校验死亡时间和死亡病例讨论时间，讨论在死亡后 {delta_days} 天内完成。",
+                    reasoning="0603 使用已校验的死亡时间和死亡病例讨论时间做确定性日期差计算。",
+                    source="llm_map_fact_verified",
+                    evidence_refs=refs,
+                    confidence=0.86,
+                )
+            return _result_for_rule(
+                rule,
+                status="issue",
+                summary=f"不符合：事实层校验到死亡病例讨论距死亡 {delta_days} 天，超过1周要求。",
+                reasoning="0603 使用已校验的死亡时间和死亡病例讨论时间做确定性日期差计算。",
+                source="llm_map_fact_verified",
+                problem_items=[{"label": "死亡病例讨论超时", "detail": f"死亡 {_datetime_to_text(death_at)}，讨论 {_datetime_to_text(discussion_at)}"}],
+                evidence_refs=refs,
+                confidence=0.86,
+            )
     if code == "3.3.1":
         required_keys = [
             "cover_sheet_admission_time",
@@ -907,7 +1154,7 @@ def _resolve_0603_fact_layer_rule(
             "cover_sheet_actual_stay_days",
             "cover_sheet_primary_diagnosis",
         ]
-        selected = [first_truthy(key) for key in required_keys]
+        selected = [first_validated(key) for key in required_keys]
         if all(selected):
             refs = _validated_fact_refs([fact for fact in selected if fact], medical_record_map=medical_record_map, doc_text=doc_text)
             if len(refs) >= 3:
@@ -920,6 +1167,35 @@ def _resolve_0603_fact_layer_rule(
                     evidence_refs=refs,
                     confidence=0.86,
                 )
+        present_facts = [fact for fact in selected if fact]
+        if present_facts:
+            labels = ("入院时间", "出院时间", "住院天数", "主要诊断")
+            missing_labels = [label for label, fact in zip(labels, selected) if fact is None]
+            refs = _validated_fact_refs(present_facts, medical_record_map=medical_record_map, doc_text=doc_text)
+            if refs:
+                return _result_for_rule(
+                    rule,
+                    status="review_needed",
+                    summary=f"需复核：事实层已校验到部分首页字段，但未校验到{', '.join(missing_labels)}，不能自动确认首页填写完整。",
+                    reasoning="0603 使用已校验事实层做首页字段完整性预判；未校验到的字段属于自动抽取缺口，不等同于病历原文一定缺少。",
+                    source="llm_map_fact_gap",
+                    evidence_refs=refs,
+                    confidence=0.2,
+                )
+    if code == "3.3.2":
+        primary_fact = first_validated("cover_sheet_primary_diagnosis")
+        discharge_status = inventory_status("出院记录") or inventory_status("死亡记录")
+        refs = _validated_fact_refs([primary_fact] if primary_fact else [], medical_record_map=medical_record_map, doc_text=doc_text)
+        if primary_fact and discharge_status in {"uncertain", "absent", "missing", "not_found"}:
+            return _result_for_rule(
+                rule,
+                status="review_needed",
+                summary="需复核：首页主要诊断已校验，但出院/死亡相关记录在病历地图中不稳定，不能自动核对诊断一致性。",
+                reasoning="0603 只在两侧诊断来源都稳定且有可落地 quote 时自动判断一致性；当前缺少稳定的对照文书。",
+                source="llm_map_fact_gap",
+                evidence_refs=refs,
+                confidence=0.2,
+            )
     return None
 
 
@@ -1190,7 +1466,7 @@ def _resolve_0603_deterministic_rule(
     if code == "1.2.2":
         return _resolve_0603_death_discharge_instruction_na(rule, medical_record_map)
     if code == "1.2.3":
-        return _resolve_0603_discharge_followup_instruction(rule, doc_text)
+        return _resolve_0603_death_discharge_instruction_na(rule, medical_record_map) or _resolve_0603_discharge_followup_instruction(rule, doc_text)
     if code == "2.1.2":
         return _resolve_0603_first_course_traceability(rule, medical_record_map, doc_text)
     if code == "2.2.2":
@@ -1696,6 +1972,8 @@ def run_chart_qc_0603(state: GraphState, conn: Any) -> GraphState:
         "map_source": (medical_record_map.get("source") or map_stats.get("source") or "unknown"),
         "map_generation_ms": map_stats.get("elapsed_ms"),
         "map_llm_calls": int(map_stats.get("llm_calls") or 0),
+        "fact_extractor_llm_calls": int(map_stats.get("fact_extractor_llm_calls") or 0),
+        "fact_extractor_elapsed_ms": map_stats.get("fact_extractor_elapsed_ms"),
         "review_llm_calls": llm_review_calls,
         "review_llm_elapsed_ms": llm_review_elapsed_ms,
         "total_runner_ms": int((time.monotonic() - run_started) * 1000),
