@@ -735,7 +735,7 @@ def _ppi_single_agentic_launch_contract(manifest: dict[str, Any]) -> dict[str, A
         return copy.deepcopy(value)
     return {
         "contract_schema_version": "v2",
-        "mode": "chat",
+        "mode": "job",
         "entry_label": "开始 PPI-Single Agentic 点评",
         "result_surface": "artifact_preview",
         "runner_scope": "general",

@@ -162,6 +162,9 @@ export default function SkillPackageDetailPage(): JSX.Element {
   const canMaterialize = Boolean(
     item && (!item.materialized_skill_id || !item.materialized_version_id) && !materializeBlocked,
   );
+  const isDeepAgentPackage = Boolean(
+    item?.pack_format === "deep_agent_bundle" || item?.manifest?.suggested_runtime_mode === "deep_agent",
+  );
 
   async function handleMaterialize(): Promise<void> {
     if (!packageId) return;
@@ -243,16 +246,24 @@ export default function SkillPackageDetailPage(): JSX.Element {
                   {kv("Updated At", formatDateTime(item.updated_at))}
                 </div>
 
-	                {item.materialized_skill_id ? (
-	                  <div className="flex flex-wrap gap-3">
-	                    <Button variant="outline" size="sm" asChild>
-	                      <Link href={`/skill-studio/chart/${item.materialized_skill_id}`}>打开表格批量工作台</Link>
-	                    </Button>
-	                    <Button variant="ghost" size="sm" asChild>
-	                      <Link href={`/skills/${item.materialized_skill_id}/edit`}>打开通用编辑页</Link>
-	                    </Button>
-	                  </div>
-	                ) : (
+                {item.materialized_skill_id ? (
+                  <div className="flex flex-wrap gap-3">
+                    <Button variant="outline" size="sm" asChild>
+                      <Link
+                        href={
+                          isDeepAgentPackage
+                            ? `/skills/${item.materialized_skill_id}/run`
+                            : `/skill-studio/chart/${item.materialized_skill_id}`
+                        }
+                      >
+                        {isDeepAgentPackage ? "打开通用运行页" : "打开表格批量工作台"}
+                      </Link>
+                    </Button>
+                    <Button variant="ghost" size="sm" asChild>
+                      <Link href={`/skills/${item.materialized_skill_id}/edit`}>打开通用编辑页</Link>
+                    </Button>
+                  </div>
+                ) : (
                   <div className="flex flex-wrap gap-3">
                     <Button
                       size="sm"

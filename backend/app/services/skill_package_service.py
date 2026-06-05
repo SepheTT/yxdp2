@@ -9,6 +9,7 @@ from app.core.database import dumps_json, execute, fetch_all, fetch_one, loads_j
 
 
 _APP_ROOT = Path(__file__).resolve().parents[1]
+_REPO_ROOT = Path(__file__).resolve().parents[3]
 _MAX_PREVIEW_BYTES = 1024 * 1024
 
 
@@ -236,7 +237,11 @@ def _is_relative_to(path: Path, root: Path) -> bool:
 
 def _allowed_package_roots() -> list[Path]:
     settings = get_settings()
-    roots = [_APP_ROOT.resolve(), settings.storage_root.resolve()]
+    roots = [
+        _APP_ROOT.resolve(),
+        settings.storage_root.resolve(),
+        (_REPO_ROOT / "storage" / "skill-templates").resolve(),
+    ]
     return list(dict.fromkeys(roots))
 
 
