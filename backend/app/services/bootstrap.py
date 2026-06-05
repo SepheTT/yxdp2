@@ -4,6 +4,7 @@ import json
 import logging
 import uuid
 import copy
+import hashlib
 from pathlib import Path
 from typing import Any
 
@@ -629,6 +630,62 @@ PLATFORM_DEMO_SKILL_FILES = [
     "ppi_single_json_v1.json",
 ]
 
+PPI_SINGLE_AGENTIC_SKILL_CODE = "platform-ppi-single-agentic-v1"
+PPI_SINGLE_AGENTIC_SKILL_NAME = "PPI-Single Agentic点评"
+PPI_SINGLE_AGENTIC_PACKAGE_ID = "canonical-ppi-single-agentic-package"
+PPI_SINGLE_AGENTIC_RELEASE_NOTE = "ppi_single_agentic_seed"
+PPI_SINGLE_AGENTIC_TEMPLATE_DIR = Path(__file__).resolve().parents[3] / "storage" / "skill-templates" / "ppi-single-agentic"
+
+PPI_SINGLE_AGENTIC_INPUT_SCHEMA = {
+    "source": "skill_md",
+    "fields": [
+        {
+            "key": "prescription_json",
+            "label": "处方 JSON",
+            "type": "textarea",
+            "required": True,
+            "span": 2,
+            "placeholder": "粘贴单张或多张 PPI 处方 JSON，支持中文字段名。",
+            "description": "支持扁平处方数组，或包含 drugs[] 的单处方对象。字段可包含处方号、患者信息、疾病诊断、药品名称、剂量、频次、给药途径、疗程/天数等。",
+        }
+    ],
+}
+
+PPI_SINGLE_AGENTIC_OUTPUT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "schema_version": {"const": "ppi_single_agentic_findings_v1"},
+        "records": {"type": "array", "items": {"type": "object"}},
+    },
+}
+
+PPI_SINGLE_AGENTIC_SKILL_CONFIG = {
+    "required_case_views": [],
+    "required_assets": [],
+    "run_contract": {
+        "needs_case": False,
+        "supports_case_upload": False,
+        "needs_data_source": False,
+        "needs_kb_selector": False,
+        "needs_rule_selector": False,
+    },
+    "derived_views": {
+        "enabled": False,
+        "optional_views": [],
+        "persistence": "run_local",
+    },
+    "ui_manifest": {
+        "display_name": PPI_SINGLE_AGENTIC_SKILL_NAME,
+        "short_description": "用标准 Agent Skill 流程点评结构化 PPI 处方，输出说明书/指南/文献原文依据。",
+        "badges": ["PPI", "处方点评", "Agentic", "证据约束"],
+        "empty_state_hint": "粘贴结构化处方 JSON 后运行。",
+    },
+    "evidence_policy": {
+        "requires_source_backed_evidence_for": ["needs_review", "unreasonable"],
+        "source_fields": ["doc_title", "page_no", "paragraph_id", "section", "quote_text"],
+    },
+}
+
 
 def _read_json_file(path: Path, default: Any | None = None) -> Any:
     try:
@@ -636,6 +693,343 @@ def _read_json_file(path: Path, default: Any | None = None) -> Any:
             return json.load(fp)
     except Exception:
         return {} if default is None else default
+
+
+def _ppi_single_agentic_bundle_files(bundle_root: Path) -> list[Path]:
+    if not bundle_root.exists() or not bundle_root.is_dir():
+        return []
+    return sorted(path for path in bundle_root.rglob("*") if path.is_file())
+
+
+def _ppi_single_agentic_file_manifest(bundle_root: Path) -> list[dict[str, Any]]:
+    files: list[dict[str, Any]] = []
+    for path in _ppi_single_agentic_bundle_files(bundle_root):
+        rel_path = path.relative_to(bundle_root).as_posix()
+        payload = path.read_bytes()
+        files.append(
+            {
+                "path": rel_path,
+                "role": "entrypoint" if rel_path == "SKILL.md" else "bundle_file",
+                "media_type": "application/octet-stream" if path.suffix == ".sqlite" else "text/plain",
+                "size_bytes": len(payload),
+                "sha256": hashlib.sha256(payload).hexdigest(),
+            }
+        )
+    return files
+
+
+def _ppi_single_agentic_package_hash(bundle_root: Path) -> str:
+    digest = hashlib.sha256()
+    for path in _ppi_single_agentic_bundle_files(bundle_root):
+        rel_path = path.relative_to(bundle_root).as_posix()
+        digest.update(rel_path.encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(path.read_bytes())
+        digest.update(b"\0")
+    return "sha256:" + digest.hexdigest()
+
+
+def _ppi_single_agentic_launch_contract(manifest: dict[str, Any]) -> dict[str, Any]:
+    value = manifest.get("launch_contract") if isinstance(manifest, dict) else None
+    if isinstance(value, dict) and value:
+        return copy.deepcopy(value)
+    return {
+        "contract_schema_version": "v2",
+        "mode": "chat",
+        "entry_label": "开始 PPI-Single Agentic 点评",
+        "result_surface": "artifact_preview",
+        "runner_scope": "general",
+        "requires_upload": False,
+        "accepts_file_types": ["json"],
+        "max_files_per_run": 1,
+        "max_file_size_mb": 5,
+        "needs_case_pdf": False,
+        "needs_kb_docs": False,
+        "needs_rule_assets": False,
+        "supports_inline_edit": False,
+        "export_formats": [],
+        "history_mode": "runs",
+    }
+
+
+def _ensure_ppi_single_agentic_skill(conn, *, now: str) -> str | None:
+    bundle_root = PPI_SINGLE_AGENTIC_TEMPLATE_DIR
+    skill_md_path = bundle_root / "SKILL.md"
+    sqlite_path = bundle_root / "references" / "ppi_distilled_kb.sqlite"
+    if not skill_md_path.exists() or not sqlite_path.exists():
+        logger.warning("bootstrap: PPI-Single Agentic template missing under %s", bundle_root)
+        return None
+
+    skill_md = skill_md_path.read_text(encoding="utf-8")
+    manifest = _read_json_file(bundle_root / "skill.pkg.json", {})
+    package_hash = _ppi_single_agentic_package_hash(bundle_root)
+    file_manifest = _ppi_single_agentic_file_manifest(bundle_root)
+    launch_contract = _ppi_single_agentic_launch_contract(manifest)
+    agent_policy = manifest.get("agent_policy") if isinstance(manifest.get("agent_policy"), dict) else {}
+    agent_policy = {
+        "max_steps": int(agent_policy.get("max_steps") or 80),
+        "sandbox_image": str(agent_policy.get("sandbox_image") or "skill-runtime:latest"),
+        "network_enabled": bool(agent_policy.get("network_enabled", False)),
+    }
+    compatibility_report = {
+        "status": "compatible",
+        "source": "bootstrap_ppi_single_agentic",
+        "package_hash": package_hash,
+        "suggested_runtime_mode": "deep_agent",
+        "suggested_execution_protocol": "tool_runtime_v1",
+    }
+
+    package = fetch_one(
+        conn,
+        "SELECT package_id FROM skill_packages WHERE package_id = %s",
+        (PPI_SINGLE_AGENTIC_PACKAGE_ID,),
+    )
+    package_params = (
+        "system",
+        "repo_seed_skill_template",
+        "ppi_single_agentic",
+        "storage/skill-templates/ppi-single-agentic",
+        str(manifest.get("pack_format") or "deep_agent_bundle"),
+        str(bundle_root),
+        dumps_json({**manifest, "package_hash": package_hash}),
+        dumps_json(file_manifest),
+        "compatible",
+        dumps_json(compatibility_report),
+        "materialized",
+        now,
+        PPI_SINGLE_AGENTIC_PACKAGE_ID,
+    )
+    if package:
+        execute(
+            conn,
+            """
+            UPDATE skill_packages
+               SET owner_user_id = %s,
+                   source_type = %s,
+                   source_ref = %s,
+                   source_path = %s,
+                   pack_format = %s,
+                   bundle_root_path = %s,
+                   manifest_json = %s,
+                   file_manifest_json = %s,
+                   compatibility_status = %s,
+                   compatibility_report_json = %s,
+                   import_status = %s,
+                   updated_at = %s
+             WHERE package_id = %s
+            """,
+            package_params,
+        )
+    else:
+        execute(
+            conn,
+            """
+            INSERT INTO skill_packages(
+              owner_user_id, source_type, source_ref, source_path, pack_format,
+              bundle_root_path, manifest_json, file_manifest_json, compatibility_status,
+              compatibility_report_json, import_status, updated_at, package_id, created_at
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            package_params + (now,),
+        )
+
+    skill = fetch_one(conn, "SELECT skill_id FROM skills WHERE skill_code = %s", (PPI_SINGLE_AGENTIC_SKILL_CODE,))
+    if not skill:
+        skill_id = str(uuid.uuid4())
+        execute(
+            conn,
+            """
+            INSERT INTO skills(
+              skill_id, skill_name, skill_code, skill_category, applicable_review_type,
+              skill_scope, capability_type, status, updated_by, created_at, updated_at,
+              execution_profile, owner_user_id, visibility_scope, skill_kind, domain_engine,
+              capability_family, default_launch_contract_json
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                skill_id,
+                PPI_SINGLE_AGENTIC_SKILL_NAME,
+                PPI_SINGLE_AGENTIC_SKILL_CODE,
+                "drug",
+                "general_task",
+                "general",
+                "ppi_prescription_review",
+                "published",
+                "system",
+                now,
+                now,
+                "general_flexible",
+                "system",
+                "system",
+                "package",
+                "general",
+                "ppi_prescription_review",
+                dumps_json(launch_contract),
+            ),
+        )
+    else:
+        skill_id = str(skill["skill_id"])
+        execute(
+            conn,
+            """
+            UPDATE skills
+               SET skill_name = %s,
+                   skill_category = %s,
+                   applicable_review_type = %s,
+                   skill_scope = %s,
+                   capability_type = %s,
+                   status = %s,
+                   updated_by = %s,
+                   updated_at = %s,
+                   execution_profile = %s,
+                   owner_user_id = %s,
+                   visibility_scope = %s,
+                   skill_kind = %s,
+                   domain_engine = %s,
+                   capability_family = %s,
+                   default_launch_contract_json = %s
+             WHERE skill_id = %s
+            """,
+            (
+                PPI_SINGLE_AGENTIC_SKILL_NAME,
+                "drug",
+                "general_task",
+                "general",
+                "ppi_prescription_review",
+                "published",
+                "system",
+                now,
+                "general_flexible",
+                "system",
+                "system",
+                "package",
+                "general",
+                "ppi_prescription_review",
+                dumps_json(launch_contract),
+                skill_id,
+            ),
+        )
+
+    version = fetch_one(
+        conn,
+        """
+        SELECT skill_version_id
+        FROM skill_versions
+        WHERE skill_id = %s AND release_note = %s
+        ORDER BY created_at DESC, skill_version_id DESC
+        LIMIT 1
+        """,
+        (skill_id, PPI_SINGLE_AGENTIC_RELEASE_NOTE),
+    )
+    version_id = str(version["skill_version_id"]) if version else str(uuid.uuid4())
+    version_values = (
+        "v1.0.0",
+        "标准 Agent Skill 版 PPI-Single 处方点评；使用蒸馏 SQLite 知识库和只读查询工具，输出说明书/指南/文献原文依据。",
+        skill_md,
+        dumps_json(PPI_SINGLE_AGENTIC_INPUT_SCHEMA),
+        dumps_json(PPI_SINGLE_AGENTIC_OUTPUT_SCHEMA),
+        dumps_json(PPI_SINGLE_AGENTIC_SKILL_CONFIG),
+        dumps_json({"rules": [], "compile_meta": {"general_skill": True, "package_hash": package_hash}}),
+        "pass",
+        dumps_json(["ppi_single_agentic_seed_bundle"]),
+        1,
+        PPI_SINGLE_AGENTIC_RELEASE_NOTE,
+        "deep_agent",
+        "deep_agent",
+        "tool_runtime_v1",
+        dumps_json(agent_policy),
+        str(manifest.get("pack_format") or "deep_agent_bundle"),
+        str(skill_md_path),
+        PPI_SINGLE_AGENTIC_PACKAGE_ID,
+        "ppi_single_agentic",
+        str(bundle_root),
+        "ready",
+        "ready",
+        "compatible",
+        dumps_json(compatibility_report),
+        dumps_json(launch_contract),
+        "chat",
+        dumps_json(["ppi_single_agentic_findings_v1"]),
+        "ppi-single-agentic/v1.0.0",
+        package_hash,
+        "repo_seed_skill_template",
+        "platform_seed",
+        now,
+    )
+    if version:
+        execute(
+            conn,
+            """
+            UPDATE skill_versions
+               SET version_label = %s,
+                   clinical_intent = %s,
+                   logic_notes = %s,
+                   input_schema_json = %s,
+                   output_schema_json = %s,
+                   skill_config_json = %s,
+                   compiled_dsl_json = %s,
+                   validation_result = %s,
+                   validation_messages_json = %s,
+                   is_published = %s,
+                   release_note = %s,
+                   runtime_adapter = %s,
+                   runtime_mode = %s,
+                   execution_protocol = %s,
+                   agent_policy_json = %s,
+                   pack_format = %s,
+                   skill_md_path = %s,
+                   package_id = %s,
+                   source_ref = %s,
+                   bundle_root_path = %s,
+                   bundle_status = %s,
+                   runtime_status = %s,
+                   compatibility_status = %s,
+                   compatibility_report_json = %s,
+                   launch_contract_json = %s,
+                   entry_shell_policy = %s,
+                   output_object_types_json = %s,
+                   method_version = %s,
+                   method_compile_hash = %s,
+                   source_type = %s,
+                   authoring_source = %s,
+                   created_at = %s
+             WHERE skill_version_id = %s
+            """,
+            version_values + (version_id,),
+        )
+    else:
+        execute(
+            conn,
+            """
+            INSERT INTO skill_versions(
+              skill_version_id, skill_id, version_label, clinical_intent, logic_notes,
+              input_schema_json, output_schema_json, skill_config_json, compiled_dsl_json,
+              validation_result, validation_messages_json, is_published, release_note,
+              runtime_adapter, runtime_mode, execution_protocol, agent_policy_json,
+              pack_format, skill_md_path, package_id, source_ref, bundle_root_path,
+              bundle_status, runtime_status, compatibility_status, compatibility_report_json,
+              launch_contract_json, entry_shell_policy, output_object_types_json,
+              method_version, method_compile_hash, source_type, authoring_source, created_at
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (version_id, skill_id) + version_values,
+        )
+
+    execute(
+        conn,
+        """
+        UPDATE skill_packages
+           SET materialized_skill_id = %s,
+               materialized_version_id = %s,
+               import_status = 'materialized',
+               updated_at = %s
+         WHERE package_id = %s
+        """,
+        (skill_id, version_id, now, PPI_SINGLE_AGENTIC_PACKAGE_ID),
+    )
+    return skill_id
 
 
 def _overlay_ppi_single_package_asset(value: Any, *, skill_def: dict[str, Any], source_package: dict[str, Any]) -> Any:
@@ -1746,6 +2140,7 @@ def ensure_seed_data(conn, *, ensure_retrieval_schema: bool = True) -> None:
         kb_doc_id_by_key=PPI_RULE_KB_DOC_KEYS,
         strict_sources=True,
     )
+    _ensure_ppi_single_agentic_skill(conn, now=now)
 
     _ensure_seed_chart_qc_rule_assets(conn, now=now)
     _ensure_seed_directory_table(

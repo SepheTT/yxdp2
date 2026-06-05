@@ -43,6 +43,7 @@ storage/**/*.db
 storage/**/*.db-wal
 storage/**/*.db-shm
 storage/**/*.sqlite
+!storage/skill-templates/ppi-single-agentic/references/ppi_distilled_kb.sqlite
 storage/storage/
 storage/uploads/*
 storage/parsed/*
