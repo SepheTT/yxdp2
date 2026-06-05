@@ -700,6 +700,13 @@ class TestSelectiveVlmOcrParser(unittest.TestCase):
         self.assertEqual(result.parse_sources, ["force_vlm_ocr"])
         self.assertEqual([page["source"] for page in result.pages], ["vlm_ocr", "vlm_ocr"])
 
+    def test_force_vlm_ocr_batches_large_documents_conservatively(self):
+        from app.parsing.vlm_ocr_parser import _split_batches
+
+        pages = [(idx, 100) for idx in range(48)]
+
+        self.assertEqual(_split_batches(pages), [list(range(24)), list(range(24, 48))])
+
     def test_force_vlm_ocr_single_page_failure_continues_with_warning_count(self):
         import sys
         from app.parsing.vlm_ocr_parser import parse_pdf_with_vlm

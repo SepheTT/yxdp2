@@ -24,8 +24,8 @@ from app.parsing.types import ParseResult
 logger = logging.getLogger(__name__)
 
 PAGE_TEXT_THRESHOLD = 50
-BATCH_MAX_PAGES = 80
-BATCH_MAX_SIZE_MB = 40
+BATCH_MAX_PAGES = 24
+BATCH_MAX_SIZE_MB = 8
 _MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 _TRACE_CONTEXT_MAX_HEADER_BYTES = 4096
 _TRACE_CONTEXT_SENSITIVE_KEY_PARTS = ("token", "key", "password", "secret")
@@ -246,6 +246,29 @@ def _ocr_batch(
         tmp.close()
 
         file_size = Path(tmp.name).stat().st_size
+        max_batch_bytes = BATCH_MAX_SIZE_MB * 1024 * 1024
+        if len(page_indices) > 1 and file_size > max_batch_bytes:
+            midpoint = max(1, len(page_indices) // 2)
+            logger.info(
+                "vlm_ocr_parser: splitting OCR batch for %s: %d pages, %.2fMB > %dMB",
+                original_path.name,
+                len(page_indices),
+                file_size / 1024 / 1024,
+                BATCH_MAX_SIZE_MB,
+            )
+            first = _ocr_batch(
+                doc,
+                page_indices[:midpoint],
+                original_path,
+                trace_context=trace_context,
+            )
+            second = _ocr_batch(
+                doc,
+                page_indices[midpoint:],
+                original_path,
+                trace_context=trace_context,
+            )
+            return first + second
         if file_size > _MAX_UPLOAD_BYTES:
             raise ValueError(f"Batch PDF too large: {file_size} bytes (limit {_MAX_UPLOAD_BYTES})")
 
@@ -437,7 +460,7 @@ def _parse_pdf_batch_with_vlm(
             _warn("api_client_error", path, f"HTTP {response.status_code}: {response.text[:200]}")
             return _failed_result(total_pages=total_pages)
         if response.status_code >= 500:
-            _warn("api_server_error", path, f"HTTP {response.status_code}")
+            _warn("api_server_error", path, f"HTTP {response.status_code}: {response.text[:500]}")
             return _failed_result(total_pages=total_pages)
 
         try:
