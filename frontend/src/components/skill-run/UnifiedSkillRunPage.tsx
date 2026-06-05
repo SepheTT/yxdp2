@@ -494,9 +494,19 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
   );
   const hasExistingCase = Boolean(caseId.trim());
   const uploadedFileNames = useMemo(() => selectedFiles.map((file) => file.name), [selectedFiles]);
+  const generalInputCanUseFile = Boolean(
+    config?.skill_scope === "general"
+      && acceptsFileTypes.length > 0
+      && launchContract.requires_upload === false,
+  );
+  const generalInputSatisfiedByFile = generalInputCanUseFile && selectedFiles.length > 0;
   const missingGeneralFields = useMemo(
-    () => generalFields.filter((field) => field.required && !isGeneralInputFilled(generalInputs[field.key])),
-    [generalFields, generalInputs],
+    () => generalFields.filter(
+      (field) => field.required
+        && !generalInputSatisfiedByFile
+        && !isGeneralInputFilled(generalInputs[field.key]),
+    ),
+    [generalFields, generalInputSatisfiedByFile, generalInputs],
   );
   const matchingRuleCollections = useMemo(
     () => filterRuleCollectionsForSkill(ruleCollections, {
@@ -836,6 +846,8 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
   }, []);
 
   const buildGeneralPayload = useCallback(async () => {
+    validateFilesForLaunchContract(selectedFiles);
+
     if (missingGeneralFields.length > 0) {
       throw new Error(
         `请先填写必填项：${missingGeneralFields.map((field) => field.label || field.key).join("、")}`,
@@ -843,19 +855,20 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
     }
 
     const normalizedInputs = normalizeFieldInputs(generalFields, generalInputs);
+    const hasNormalizedInputs = Object.keys(normalizedInputs).length > 0;
+    const trimmedFallbackText = generalFallbackText.trim();
 
-    if (Object.keys(normalizedInputs).length === 0 && !generalFallbackText.trim()) {
-      throw new Error("请先填写本次 general skill 的输入内容");
+    if (!hasNormalizedInputs && !trimmedFallbackText && selectedFiles.length === 0) {
+      throw new Error("请先填写输入内容，或上传本次运行需要的文件");
     }
 
-    validateFilesForLaunchContract(selectedFiles);
     const uploadedFileIds = selectedFiles.length > 0 ? await uploadCaseFiles(selectedFiles) : [];
 
     return {
       skill_id: skillId,
-      input_files: uploadedFileIds,
-      general_input: Object.keys(normalizedInputs).length > 0 ? normalizedInputs : undefined,
-      input_text: Object.keys(normalizedInputs).length === 0 ? generalFallbackText.trim() : undefined,
+      input_files: uploadedFileIds.length > 0 ? uploadedFileIds : undefined,
+      general_input: hasNormalizedInputs ? normalizedInputs : undefined,
+      input_text: !hasNormalizedInputs && trimmedFallbackText ? trimmedFallbackText : undefined,
       kb_scope: selectedKbCollectionIds.length > 0 || selectedKbDocIds.length > 0
         ? {
             collection_ids: selectedKbCollectionIds,
@@ -1360,6 +1373,8 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
   const unitOutcomes = runTrace && Array.isArray(runTrace.unit_outcomes) ? runTrace.unit_outcomes as CheckpointOutcome[] : null;
   const outcomeSummary = runTrace && isObjectRecord(runTrace.outcome_summary) ? runTrace.outcome_summary as unknown as OutcomeSummary : null;
   const runPrefersWorkspace = config.preferred_entry_shell === "chat";
+  const generalPrimaryInputLabel = generalFields[0]?.label || "输入内容";
+  const generalUploadTypeLabel = acceptsFileTypes.length > 0 ? acceptsFileTypes.join(", ") : "文件";
   const configDebugItems = [
     { label: "技能代码", value: config.skill_code },
     { label: "能力类型", value: config.capability_type },
@@ -1550,7 +1565,9 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                     ? "填写处方 JSON 后创建点评运行。"
                     : config.skill_scope === "case"
                       ? "可以复用已有病例，也可以上传新病例文件。"
-                      : "填写必要输入后创建通用任务运行。"}
+                      : generalInputCanUseFile
+                        ? `${generalPrimaryInputLabel} 与上传 ${generalUploadTypeLabel} 文件可任选其一。`
+                        : "填写必要输入后创建通用任务运行。"}
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-5">
@@ -1565,7 +1582,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                           >
                             <Label htmlFor={field.key}>
                               {field.label}
-                              {field.required ? " *" : ""}
+                              {field.required && !generalInputSatisfiedByFile ? " *" : ""}
                             </Label>
                             {field.type === "textarea" ? (
                               <Textarea
@@ -1625,7 +1642,9 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                     )}
 
                     <div className="space-y-2">
-                      <Label htmlFor="general-files">附加文件</Label>
+                      <Label htmlFor="general-files">
+                        {generalInputCanUseFile ? "输入文件" : "附加文件"}
+                      </Label>
                       <Input
                         id="general-files"
                         type="file"

@@ -91,6 +91,54 @@ class PpiSingleAgenticSkillBundleTest(unittest.TestCase):
             "chemo_routine_prophylaxis_not_recommended",
             negative["negative_boundary_matches"][0]["boundary_id"],
         )
+        self.assertNotIn("evidence", negative["conditional_misses"][0])
+
+    def test_indication_concept_returns_matched_label_evidence(self):
+        result = self._run_json(
+            TOOLS_SCRIPT,
+            "query-indication",
+            "--db",
+            str(self.db_path),
+            "--diagnosis",
+            "食管炎",
+            "--department",
+            "消化内科门诊",
+            "--drug-name",
+            "雷贝拉唑钠肠溶片",
+            "--include-misses",
+        )
+
+        self.assertEqual(["GERD"], result["matched_indication_tags"])
+        match = result["concept_matches"][0]
+        self.assertEqual("GERD", match["concept_id"])
+        evidence = match["evidence"][0]
+        self.assertEqual("PPI_说明书包_精简版_20260511/雷贝拉唑.md", evidence["doc_title"])
+        self.assertIn("反流性食管炎", evidence["quote_text"])
+        self.assertNotIn("肿瘤化疗后的上消化道疾病", evidence["quote_text"])
+        self.assertNotIn("evidence", result["conditional_misses"][0])
+
+    def test_indication_miss_exposes_scope_evidence_without_conditional_miss_evidence(self):
+        result = self._run_json(
+            TOOLS_SCRIPT,
+            "query-indication",
+            "--db",
+            str(self.db_path),
+            "--diagnosis",
+            "腹痛、慢性胃炎（可疑）",
+            "--department",
+            "消化内科门诊",
+            "--drug-name",
+            "奥美拉唑",
+            "--include-misses",
+        )
+
+        self.assertEqual([], result["matched_indication_tags"])
+        self.assertEqual([], result["concept_matches"])
+        self.assertNotIn("evidence", result["conditional_misses"][0])
+        scope_evidence = result["indication_scope_evidence"][0]
+        self.assertEqual("PPI_说明书包_精简版_20260511/奥美拉唑.md", scope_evidence["doc_title"])
+        self.assertIn("适应症", scope_evidence["quote_text"])
+        self.assertNotIn("肿瘤化疗后的上消化道疾病", scope_evidence["quote_text"])
 
     def test_dose_regimen_returns_duration_and_source_evidence(self):
         result = self._run_json(

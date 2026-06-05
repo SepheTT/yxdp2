@@ -375,6 +375,33 @@ def _load_version_meta_object(version_meta: dict[str, Any], field_name: str) -> 
     return None
 
 
+def _resolve_bundle_root_path(raw_path: Any) -> str:
+    """Resolve a bundle root without rebasing an already-valid local path.
+
+    Seeded repo bundles may be stored as absolute paths under the repository's
+    storage/ directory while STORAGE_ROOT points at a durable user data dir.
+    normalize_stored_path() is still useful for stale persisted storage paths,
+    but using it first can incorrectly redirect a live bundle to an empty dir.
+    """
+    raw = str(raw_path or "").strip()
+    if not raw:
+        return ""
+
+    raw_candidate = Path(raw).expanduser()
+    if raw_candidate.is_dir():
+        return str(raw_candidate)
+
+    from app.core.config import normalize_stored_path
+
+    normalized = str(normalize_stored_path(raw) or "").strip()
+    if normalized and normalized != raw:
+        normalized_candidate = Path(normalized).expanduser()
+        if normalized_candidate.is_dir():
+            return str(normalized_candidate)
+        return normalized
+    return raw
+
+
 def _resolve_runtime_authoring_bundle(version_meta: dict[str, Any] | None) -> dict[str, Any] | None:
     if not isinstance(version_meta, dict):
         return None
@@ -664,8 +691,10 @@ def _infer_tool_runtime_strategy(
     if not runtime_files or not version_meta:
         return strategy
 
-    from app.core.config import normalize_stored_path
-    bundle_root = Path(normalize_stored_path(str(version_meta.get("bundle_root_path") or ""))).resolve()
+    bundle_root_raw = _resolve_bundle_root_path(version_meta.get("bundle_root_path"))
+    if not bundle_root_raw:
+        return strategy
+    bundle_root = Path(bundle_root_raw).resolve()
     extract_script = bundle_root / "scripts" / "extract-pptx.py"
     if not extract_script.is_file():
         return strategy
@@ -915,8 +944,7 @@ def _should_block_skill_read_after_bootstrap(
 def _build_bundle_file_hints(version_meta: dict | None) -> str:
     if not version_meta:
         return ""
-    from app.core.config import normalize_stored_path
-    bundle_root = normalize_stored_path(str(version_meta.get("bundle_root_path") or "").strip())
+    bundle_root = _resolve_bundle_root_path(version_meta.get("bundle_root_path"))
     if not bundle_root:
         return ""
     root = Path(bundle_root)
@@ -948,8 +976,7 @@ def _build_bundle_file_hints(version_meta: dict | None) -> str:
 def _build_relative_path_hints(version_meta: dict | None) -> str:
     if not version_meta:
         return ""
-    from app.core.config import normalize_stored_path
-    bundle_root = normalize_stored_path(str(version_meta.get("bundle_root_path") or "").strip())
+    bundle_root = _resolve_bundle_root_path(version_meta.get("bundle_root_path"))
     if not bundle_root:
         return ""
     root = Path(bundle_root)
@@ -1041,9 +1068,8 @@ def _build_tool_runtime_prompt(
     relative_path_section = _build_relative_path_hints(version_meta)
     prewarmed_work_section = _build_prewarmed_work_file_section(version_meta)
 
-    from app.core.config import normalize_stored_path as _nsp
     _raw_skill_dir = version_meta.get("bundle_root_path") if version_meta else None
-    skill_dir = _nsp(_raw_skill_dir) if _raw_skill_dir else None
+    skill_dir = _resolve_bundle_root_path(_raw_skill_dir) if _raw_skill_dir else None
     skill_section = "- 技能资源在 /skill 目录下（只读），包含脚本、参考文件和资源\n" if skill_dir else ""
 
     runtime_line = "- 已预装：Python 3.11\n"
@@ -1518,9 +1544,8 @@ def run_tool_runtime_agent(
         from app.services.general_task_service import _call_llm_with_tools
         from app.services.sandbox_backend_adapter import create_sandbox_session
 
-        from app.core.config import normalize_stored_path as _norm_path
         _raw_skill_dir = version_meta.get("bundle_root_path")
-        _skill_dir = _norm_path(_raw_skill_dir) if _raw_skill_dir else None
+        _skill_dir = _resolve_bundle_root_path(_raw_skill_dir) if _raw_skill_dir else None
         with create_sandbox_session(
             image=image,
             input_dir=str(input_dir),

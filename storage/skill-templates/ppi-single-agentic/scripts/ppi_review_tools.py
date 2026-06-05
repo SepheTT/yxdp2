@@ -15,6 +15,22 @@ SCRIPT_PATH = Path(__file__).resolve()
 SKILL_DIR = SCRIPT_PATH.parent.parent
 DEFAULT_DB = SKILL_DIR / "references/ppi_distilled_kb.sqlite"
 
+INDICATION_TAG_ALIASES = {
+    "GERD": {"GERD", "reflux_esophagitis", "erosive_esophagitis", "symptomatic_gerd"},
+    "reflux_esophagitis": {"GERD", "reflux_esophagitis", "erosive_esophagitis"},
+    "erosive_esophagitis": {"GERD", "reflux_esophagitis", "erosive_esophagitis"},
+    "symptomatic_gerd": {"GERD", "reflux_esophagitis", "symptomatic_gerd"},
+    "peptic_ulcer": {
+        "peptic_ulcer",
+        "gastric_ulcer",
+        "duodenal_ulcer",
+        "anastomotic_ulcer",
+    },
+    "gastric_ulcer": {"peptic_ulcer", "gastric_ulcer"},
+    "duodenal_ulcer": {"peptic_ulcer", "duodenal_ulcer"},
+    "anastomotic_ulcer": {"peptic_ulcer", "anastomotic_ulcer"},
+}
+
 
 def _connect(db_path: Path) -> sqlite3.Connection:
     conn = sqlite3.connect(str(db_path))
@@ -182,11 +198,88 @@ def evidence_for_owner(conn: sqlite3.Connection, owner_type: str, owner_id: str)
     return [dict(row) for row in rows]
 
 
+def _evidence_rank(item: dict[str, Any]) -> int:
+    text = _text(item.get("quote_text"))
+    section = _text(item.get("section"))
+    if "适应症" in text or "适用于" in text:
+        return 0
+    if "适应症" in section:
+        return 1
+    if "用法用量" in section:
+        return 2
+    return 3
+
+
+def _dedupe_evidence(items: Iterable[dict[str, Any]], limit: int = 3) -> list[dict[str, Any]]:
+    deduped = []
+    seen: set[tuple[str, str, str]] = set()
+    ranked_items = sorted(enumerate(items), key=lambda pair: (_evidence_rank(pair[1]), pair[0]))
+    for _idx, item in ranked_items:
+        key = (
+            _text(item.get("doc_title")),
+            _text(item.get("paragraph_id")),
+            _text(item.get("quote_text")),
+        )
+        if not key[0] or not key[2] or key in seen:
+            continue
+        seen.add(key)
+        deduped.append(dict(item))
+        if len(deduped) >= limit:
+            break
+    return deduped
+
+
+def _dose_rows_for_drug(conn: sqlite3.Connection, canonical_drug: str) -> list[sqlite3.Row]:
+    if canonical_drug:
+        rows = conn.execute(
+            "SELECT * FROM dose_regimens WHERE drug_name = ? ORDER BY regimen_id",
+            (canonical_drug,),
+        ).fetchall()
+        if rows:
+            return rows
+    return conn.execute("SELECT * FROM dose_regimens ORDER BY regimen_id").fetchall()
+
+
+def _row_indication_tags(row: sqlite3.Row) -> set[str]:
+    return set(_loads(row["indication_tags_json"], []))
+
+
+def _concept_evidence_tags(concept_id: str) -> set[str]:
+    return set(INDICATION_TAG_ALIASES.get(concept_id, {concept_id}))
+
+
+def evidence_for_indication_concept(
+    conn: sqlite3.Connection,
+    concept_id: str,
+    canonical_drug: str,
+    limit: int = 3,
+) -> list[dict[str, Any]]:
+    evidence: list[dict[str, Any]] = []
+    evidence_tags = _concept_evidence_tags(concept_id)
+    for row in _dose_rows_for_drug(conn, canonical_drug):
+        if not (evidence_tags & _row_indication_tags(row)):
+            continue
+        evidence.extend(evidence_for_owner(conn, "dose_regimen", row["regimen_id"]))
+    return _dedupe_evidence(evidence, limit=limit)
+
+
+def indication_scope_evidence(
+    conn: sqlite3.Connection,
+    canonical_drug: str,
+    limit: int = 3,
+) -> list[dict[str, Any]]:
+    evidence: list[dict[str, Any]] = []
+    for row in _dose_rows_for_drug(conn, canonical_drug):
+        evidence.extend(evidence_for_owner(conn, "dose_regimen", row["regimen_id"]))
+    return _dedupe_evidence(evidence, limit=limit)
+
+
 def query_indication(args: argparse.Namespace) -> int:
     conn = _connect(args.db)
     try:
         text = " ".join([_text(args.diagnosis), _text(args.department)])
         drug = canonicalize_drug(conn, args.drug_name or "")
+        canonical_drug = drug["canonical_name"] if drug else ""
 
         concept_matches: list[dict[str, Any]] = []
         matched_tags: set[str] = set()
@@ -194,9 +287,18 @@ def query_indication(args: argparse.Namespace) -> int:
             keywords = _loads(row["keywords_json"], [])
             hits = _contains_any(text, keywords)
             if hits:
+                concept_id = row["concept_id"]
                 matched_tags.add(row["concept_id"])
                 concept_matches.append(
-                    {"concept_id": row["concept_id"], "matched_keywords": hits[:8]}
+                    {
+                        "concept_id": concept_id,
+                        "matched_keywords": hits[:8],
+                        "evidence": evidence_for_indication_concept(
+                            conn,
+                            concept_id,
+                            canonical_drug,
+                        ),
+                    }
                 )
 
         conditional_matches = []
@@ -229,7 +331,7 @@ def query_indication(args: argparse.Namespace) -> int:
                 matched_tags.add(row["indication_tag"])
                 conditional_matches.append(item)
             elif args.include_misses:
-                conditional_misses.append(item)
+                conditional_misses.append({key: value for key, value in item.items() if key != "evidence"})
 
         negative_matches = []
         for row in conn.execute(
@@ -271,6 +373,7 @@ def query_indication(args: argparse.Namespace) -> int:
                 "drug": drug,
                 "matched_indication_tags": sorted(matched_tags),
                 "concept_matches": concept_matches,
+                "indication_scope_evidence": indication_scope_evidence(conn, canonical_drug),
                 "conditional_matches": conditional_matches,
                 "conditional_misses": conditional_misses,
                 "negative_boundary_matches": negative_matches,

@@ -142,3 +142,11 @@ PPI 药品别名表，用于把商品名、通用名、英文名规范为 canoni
 - `query-ddi`
 - `query-administration`
 - `get-evidence`
+
+`query-indication` 返回中：
+
+- `concept_matches[].evidence` 是命中普通适应证概念时可引用的说明书/指南依据。
+- `conditional_matches[].evidence` 是命中条件适应证时可引用的依据。
+- `negative_boundary_matches[].evidence` 是命中负向边界时可引用的依据。
+- `indication_scope_evidence` 是当前药品说明书/知识库中的适应证范围依据，可用于“未命中充分适应证，需复核”的说明。
+- `conditional_misses` 只描述未满足的条件，不携带、也不得替代 finding evidence。

@@ -462,6 +462,40 @@ class TestCreateSkillRuns(_SkillRunsApiBase):
         self.assertEqual(payload["options"]["skill_run_context"]["rule_scope"]["rule_ids"], ["rule-1"])
         self.assertEqual(payload["options"]["skill_run_context"]["data_source_scope"]["table_ids"], ["table-1"])
 
+    @patch("app.services.skill_run_router_service.create_general_task")
+    @patch("app.services.skill_run_router_service.fetch_one")
+    @patch("app.services.skill_run_router_service.get_settings")
+    def test_post_skill_runs_general_accepts_file_only_input(
+        self,
+        mock_settings,
+        mock_fetch_one,
+        mock_create_general_task,
+    ):
+        mock_settings.return_value.feature_general_engine = True
+        mock_fetch_one.return_value = {
+            "skill_id": "sk-general-file",
+            "skill_scope": "general",
+            "capability_type": "prescription_review",
+            "execution_profile": "general_flexible",
+        }
+        mock_create_general_task.return_value = {"run_id": "run-general-file-1", "status": "queued"}
+
+        resp = self.client.post(
+            "/api/v1/skill-runs",
+            json={
+                "skill_id": "sk-general-file",
+                "input_files": ["file-json-1"],
+            },
+        )
+
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()["data"]
+        self.assertEqual(body["runner_scope"], "general")
+        self.assertEqual(body["run_id"], "run-general-file-1")
+        payload = mock_create_general_task.call_args.args[1]
+        self.assertEqual(payload["input_text"], "")
+        self.assertEqual(payload["input_files"], ["file-json-1"])
+
     @patch("app.services.skill_run_router_service.subscribe")
     @patch("app.services.skill_run_router_service.create_review_queued", new_callable=AsyncMock)
     @patch("app.services.skill_run_router_service.fetch_one")

@@ -91,6 +91,9 @@ python /skill/scripts/ppi_review_tools.py get-evidence \
 2. 执行 `normalize-prescription`，得到标准化 records 和 drugs。
 3. 对每个 record 中的每个 PPI 药品执行点评：
    - 先执行 `query-indication`。记录命中的通用适应证、条件适应证、负向边界和未命中的条件。
+   - 通用适应证只引用 `concept_matches[].evidence`；条件适应证只引用 `conditional_matches[].evidence`；负向边界只引用 `negative_boundary_matches[].evidence`。
+   - `conditional_misses` 只用于理解“哪些条件没有满足”，不得作为 finding 的 evidence 来源。
+   - 若没有任何适应证命中而需要提示复核，可引用 `indication_scope_evidence` 中的药品说明书适应证范围作为依据，不得引用无关的条件适应证原文。
    - 若存在适应证标签，执行 `query-dose-regimen`，按药品、route、适应证标签查询说明书中的剂量、频次和疗程。
    - 对整张处方执行 `query-ddi`，检查 PPI 与其他药品相互作用。
    - 对注射、静滴或途径异常场景执行 `query-administration`。
@@ -122,6 +125,7 @@ python /skill/scripts/validate_result.py --input /output/result.json
 - 不合理或需要复核的 finding 必须至少包含一条 source-backed evidence。
 - source-backed evidence 至少包含 `doc_title` 和 `quote_text`；有 `page_no`、`paragraph_id`、`section` 时必须保留。
 - 可以引用处方原始输入作为辅助证据，但处方原始输入不能替代说明书/指南/文献依据。
+- evidence 必须与当前 finding 的结论语义一致；例如“食管炎/GERD 合理”不能引用“肿瘤化疗后上消化道疾病”的条件适应证证据，除非该处方同时命中肿瘤化疗和 GI 损伤/症状条件。
 - 不要输出只有 `source_type`、没有标题和原文的空证据。
 
 # 禁止事项

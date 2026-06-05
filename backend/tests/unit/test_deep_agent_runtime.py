@@ -1114,6 +1114,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
         from app.services.deep_agent_tool_runtime_service import (
             _build_bundle_file_hints,
             _build_relative_path_hints,
+            _resolve_bundle_root_path,
         )
 
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -1129,6 +1130,27 @@ class TestToolRuntimeRunner(unittest.TestCase):
         self.assertIn("/skill/viewport-base.css", hints)
         self.assertIn("/skill/scripts/extract-pptx.py", hints)
         self.assertIn("`viewport-base.css` 表示 `/skill/viewport-base.css`", rel_hints)
+        self.assertEqual(_resolve_bundle_root_path(str(root)), str(root))
+
+    def test_bundle_root_resolution_prefers_existing_repo_storage_path(self):
+        from app.services.deep_agent_tool_runtime_service import (
+            _build_bundle_file_hints,
+            _resolve_bundle_root_path,
+        )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir) / "repo" / "storage" / "skill-templates" / "ppi-agentic"
+            references = root / "references"
+            references.mkdir(parents=True)
+            (root / "SKILL.md").write_text("skill", encoding="utf-8")
+            (references / "output_contract.md").write_text("contract", encoding="utf-8")
+
+            resolved = _resolve_bundle_root_path(str(root))
+            hints = _build_bundle_file_hints({"bundle_root_path": str(root)})
+
+        self.assertEqual(resolved, str(root))
+        self.assertIn("/skill/SKILL.md", hints)
+        self.assertIn("/skill/references/output_contract.md", hints)
 
     @patch("app.services.sandbox_build_service.get_active_packages_for_prompt", return_value={"python": [], "npm": []})
     def test_tool_runtime_prompt_prefers_exact_root_paths(self, _mock_pkgs):
@@ -1420,6 +1442,55 @@ class TestToolRuntimeRunner(unittest.TestCase):
 
         self.assertEqual(result["output"], "done")
         self.assertEqual(fake_session.read_calls, [("/work/data.txt", 4, 3)])
+
+    @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_tool_runtime_mounts_existing_repo_storage_bundle_path(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_create_session,
+        mock_stage_input,
+        mock_cleanup,
+        mock_persist,
+    ):
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir) / "runtime-storage"
+            input_dir = staged_root / "input"
+            input_dir.mkdir(parents=True)
+            bundle_root = Path(tmpdir) / "repo" / "storage" / "skill-templates" / "ppi-agentic"
+            (bundle_root / "references").mkdir(parents=True)
+            (bundle_root / "scripts").mkdir()
+            (bundle_root / "SKILL.md").write_text("skill", encoding="utf-8")
+            (bundle_root / "references" / "output_contract.md").write_text("contract", encoding="utf-8")
+
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
+                sandbox_staged_dir=staged_root,
+            )
+            mock_stage_input.return_value = input_dir
+            mock_create_session.return_value = _FakeToolRuntimeSession()
+            mock_call_llm.return_value = {"content": "done", "tool_calls": []}
+
+            result = run_tool_runtime_agent(
+                run_id="run-existing-repo-storage-bundle",
+                system_prompt="system",
+                user_input="review",
+                bound_files=[],
+                agent_policy={"max_steps": 4},
+                version_meta={"bundle_root_path": str(bundle_root)},
+            )
+
+        self.assertEqual(result["output"], "done")
+        self.assertEqual(mock_create_session.call_args.kwargs["skill_dir"], str(bundle_root))
 
     @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
     @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")

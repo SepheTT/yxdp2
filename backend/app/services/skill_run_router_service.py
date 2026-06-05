@@ -295,6 +295,10 @@ def _build_general_input_text(payload: SkillRunCreateRequest) -> str:
     return "\n".join(lines).strip()
 
 
+def _has_uploaded_input_files(payload: SkillRunCreateRequest) -> bool:
+    return any(str(file_id or "").strip() for file_id in (payload.input_files or []))
+
+
 def _validate_general_request(payload: SkillRunCreateRequest) -> None:
     if str(payload.case_id or "").strip():
         raise SkillRunRouteError(
@@ -353,10 +357,10 @@ def _create_general_skill_run(
     _validate_general_request(payload)
 
     input_text = _build_general_input_text(payload)
-    if not input_text:
+    if not input_text and not _has_uploaded_input_files(payload):
         raise SkillRunRouteError(
             422,
-            _error_detail("missing_general_input", "general scope 的 /skill-runs 请求需要 input_text 或 general_input"),
+            _error_detail("missing_general_input", "general scope 的 /skill-runs 请求需要 input_text、general_input 或 input_files"),
         )
 
     task_options = dict(payload.runtime_options.options or {})
