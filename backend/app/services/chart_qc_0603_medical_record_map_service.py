@@ -39,6 +39,26 @@ FACT_EXTRACTOR_DOC_LIMITS: dict[str, int] = {
 
 FACT_EXTRACTOR_ALLOWED_LABELS = set(FACT_EXTRACTOR_DOC_LIMITS)
 
+CANDIDATE_FACT_ALLOWED_DOC_LABELS: dict[str, tuple[str, ...]] = {
+    "cover_sheet_admission_time": ("病案首页",),
+    "cover_sheet_discharge_time": ("病案首页",),
+    "cover_sheet_actual_stay_days": ("病案首页",),
+    "cover_sheet_primary_diagnosis": ("病案首页",),
+    "consultation_request_time": ("会诊记录",),
+    "consultation_arrival_time": ("会诊记录",),
+    "consultation_opinion_time": ("会诊记录",),
+    "death_time": ("死亡记录",),
+    "death_discussion_time": ("死亡病例讨论记录",),
+    "discharge_followup_instruction_present": ("出院记录",),
+    "first_progress_differential_diagnosis_present": ("首次病程记录",),
+}
+
+CANDIDATE_FACT_ALLOWED_DOC_PREFIXES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("admission_record_", ("入院记录",)),
+    ("admission_physical_", ("入院记录",)),
+    ("first_superior_round_", ("上级医师查房记录", "首次病程记录", "日常病程记录", "病程记录")),
+)
+
 DOCUMENT_TITLE_ALIASES: dict[str, list[str]] = {
     "病案首页": ["病案首页", "病历首页", "住院病案首页", "出院病案首页"],
     "入院记录": ["入院记录", "住院记录", "入院病历"],
@@ -1060,6 +1080,112 @@ def _line_quote_item(
     }
 
 
+def _line_in_source_range(page: int | None, line: int | None, source_range: dict[str, Any]) -> bool:
+    if page is None or line is None:
+        return False
+    sp = _safe_int(source_range.get("start_page"))
+    ep = _safe_int(source_range.get("end_page"))
+    if sp is None or ep is None:
+        return False
+    sl = _safe_int(source_range.get("start_line"))
+    el = _safe_int(source_range.get("end_line"))
+    if page < sp or page > ep:
+        return False
+    if page == sp and sl is not None and line < sl:
+        return False
+    if page == ep and el is not None and line > el:
+        return False
+    return True
+
+
+def _doc_contains_line(doc: dict[str, Any], *, page: int | None, line: int | None) -> bool:
+    return any(
+        isinstance(source_range, dict) and _line_in_source_range(page, line, source_range)
+        for source_range in doc.get("source_ranges") or []
+    )
+
+
+def _doc_label_matches(doc: dict[str, Any], labels: tuple[str, ...]) -> bool:
+    compact_doc = _norm_text(" ".join(str(doc.get(key) or "") for key in ("section_type", "display_name", "title")))
+    if not compact_doc:
+        return False
+    for label in labels:
+        compact_label = _norm_text(label)
+        if compact_label and (compact_label in compact_doc or compact_doc in compact_label):
+            return True
+    return False
+
+
+def _candidate_fact_allowed_labels(fact_key: str) -> tuple[str, ...]:
+    if fact_key in CANDIDATE_FACT_ALLOWED_DOC_LABELS:
+        return CANDIDATE_FACT_ALLOWED_DOC_LABELS[fact_key]
+    for prefix, labels in CANDIDATE_FACT_ALLOWED_DOC_PREFIXES:
+        if fact_key.startswith(prefix):
+            return labels
+    return ()
+
+
+def _candidate_fact_doc_for_line(fact: dict[str, Any], docs: list[dict[str, Any]]) -> dict[str, Any] | None:
+    page = _safe_int(fact.get("page"))
+    line = _safe_int(fact.get("line"))
+    candidates = [
+        doc
+        for doc in docs
+        if isinstance(doc, dict)
+        and (doc.get("classification") or {}).get("status") == "present"
+        and _doc_contains_line(doc, page=page, line=line)
+    ]
+    if not candidates:
+        return None
+    allowed = _candidate_fact_allowed_labels(str(fact.get("fact_key") or ""))
+    allowed_candidates = [doc for doc in candidates if allowed and _doc_label_matches(doc, allowed)]
+    selected = allowed_candidates or candidates
+    return sorted(
+        selected,
+        key=lambda doc: (
+            len(doc.get("pages") or []),
+            int(doc.get("char_count") or 0),
+            str(doc.get("doc_id") or ""),
+        ),
+    )[0]
+
+
+def _scope_candidate_fact_items(raw_facts: list[dict[str, Any]], docs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    scoped: list[dict[str, Any]] = []
+    for fact in raw_facts:
+        if not isinstance(fact, dict):
+            continue
+        fact_key = str(fact.get("fact_key") or "").strip()
+        allowed = _candidate_fact_allowed_labels(fact_key)
+        doc = _candidate_fact_doc_for_line(fact, docs)
+        item = dict(fact)
+        if doc:
+            item["doc_id"] = doc.get("doc_id")
+            item["doc_type"] = doc.get("section_type") or doc.get("display_name")
+        if not allowed:
+            item["source_scope_status"] = "validated" if doc else "doc_boundary_uncertain"
+            if not doc:
+                item["uncertain_reason"] = item.get("uncertain_reason") or "候选事实无法映射到稳定文书边界。"
+            scoped.append(item)
+            continue
+        if not doc:
+            item["source_scope_status"] = "doc_boundary_uncertain"
+            item["allowed_doc_labels"] = list(allowed)
+            item["uncertain_reason"] = item.get("uncertain_reason") or f"候选事实未能映射到{', '.join(allowed)}文书范围。"
+        elif not _doc_label_matches(doc, allowed):
+            item["source_scope_status"] = "source_scope_mismatch"
+            item["allowed_doc_labels"] = list(allowed)
+            item["uncertain_reason"] = item.get("uncertain_reason") or (
+                f"候选事实落在“{doc.get('section_type') or doc.get('display_name') or doc.get('doc_id')}”，"
+                f"不属于要求来源：{', '.join(allowed)}。"
+            )
+        else:
+            item["source_scope_status"] = "validated"
+            item["allowed_doc_labels"] = list(allowed)
+        scoped.append(item)
+    return scoped
+
+
 _CANDIDATE_DATETIME_PATTERN = re.compile(
     r"20\d{2}\s*[-年./]\s*\d{1,2}\s*[-月./]\s*\d{1,2}\s*日?\s*"
     r"\d{1,2}\s*[:：时]\s*\d{1,2}(?:\s*[:：]\s*\d{1,2})?\s*分?"
@@ -1388,15 +1514,29 @@ def _fact_from_llm_item(
     *,
     kind: str,
     full_ocr_text: str,
+    doc_text_by_id: dict[str, str],
     doc_id_map: dict[str, str],
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     quote = str(item.get("evidence_quote") or "").strip()
-    quote_valid = quote_lands_in_text(quote, full_ocr_text)
     confidence = _coerce_confidence(item.get("confidence"))
     uncertain_reason = str(item.get("uncertain_reason") or "").strip()
+    raw_doc_id = str(item.get("doc_id") or "").strip()
+    resolved_doc_id = doc_id_map.get(raw_doc_id, raw_doc_id or None)
+    source_scope_status = str(item.get("source_scope_status") or "").strip() or None
+    if resolved_doc_id and resolved_doc_id in doc_text_by_id:
+        quote_valid = quote_lands_in_text(quote, doc_text_by_id.get(resolved_doc_id) or "")
+    else:
+        quote_valid = quote_lands_in_text(quote, full_ocr_text)
+    force_uncertain_reason = ""
+    if source_scope_status in {"source_scope_mismatch", "doc_boundary_uncertain"}:
+        force_uncertain_reason = uncertain_reason or source_scope_status
+    elif kind == "qc_ready_fact" and not resolved_doc_id:
+        force_uncertain_reason = "质控可用事实缺少来源文书 doc_id。"
     if not quote_valid:
         uncertain_reason = uncertain_reason or "事实 quote 未能在 OCR 原文中校验通过。"
-    raw_doc_id = str(item.get("doc_id") or "").strip()
+    if force_uncertain_reason:
+        uncertain_reason = force_uncertain_reason
+    validation_status = "validated" if quote_valid and confidence >= 0.6 and not force_uncertain_reason else "uncertain"
     fact = {
         "kind": kind,
         "fact_key": str(item.get("fact_key") or item.get("event_key") or "").strip(),
@@ -1405,13 +1545,15 @@ def _fact_from_llm_item(
         "value": item.get("value"),
         "value_text": str(item.get("value_text") or item.get("time_text") or item.get("value") or "").strip(),
         "time_text": str(item.get("time_text") or item.get("value_text") or "").strip(),
-        "doc_id": doc_id_map.get(raw_doc_id, raw_doc_id or None),
+        "doc_id": resolved_doc_id,
+        "doc_type": str(item.get("doc_type") or "").strip() or None,
         "page": _safe_int(item.get("page")),
         "line": _safe_int(item.get("line")),
         "evidence_quote": quote,
         "confidence": confidence,
-        "validation_status": "validated" if quote_valid and confidence >= 0.6 else "uncertain",
-        "uncertain_reason": None if quote_valid and confidence >= 0.6 else uncertain_reason,
+        "validation_status": validation_status,
+        "source_scope_status": source_scope_status,
+        "uncertain_reason": None if validation_status == "validated" else uncertain_reason,
     }
     warning = {
         "code": "llm_fact_quote_validation_failed",
@@ -1811,7 +1953,7 @@ def build_medical_record_map_with_llm(
         run_id=run_id,
         docs=fact_docs,
     )
-    raw_candidate_facts = _candidate_fact_items(line_index)
+    raw_candidate_facts = _scope_candidate_fact_items(_candidate_fact_items(line_index), validated_docs)
     raw_extracted.extend(raw_candidate_facts)
     raw_qc_ready.extend(raw_candidate_facts)
     raw_extracted = _dedupe_dicts(raw_extracted, ("fact_key", "page", "line", "evidence_quote"))
@@ -1822,18 +1964,37 @@ def build_medical_record_map_with_llm(
     extracted_facts: list[dict[str, Any]] = []
     qc_ready_facts: list[dict[str, Any]] = []
     timeline: list[dict[str, Any]] = []
+    doc_text_by_id = {str(doc.get("doc_id") or ""): _doc_text_with_line_ids(doc, line_index, max_chars=20000) for doc in docs}
     for item in raw_extracted:
-        fact, warning = _fact_from_llm_item(item, kind="extracted_fact", full_ocr_text=full_ocr_text, doc_id_map=source_doc_id_map)
+        fact, warning = _fact_from_llm_item(
+            item,
+            kind="extracted_fact",
+            full_ocr_text=full_ocr_text,
+            doc_text_by_id=doc_text_by_id,
+            doc_id_map=source_doc_id_map,
+        )
         extracted_facts.append(fact)
         if warning:
             warnings.append(warning)
     for item in raw_qc_ready:
-        fact, warning = _fact_from_llm_item(item, kind="qc_ready_fact", full_ocr_text=full_ocr_text, doc_id_map=source_doc_id_map)
+        fact, warning = _fact_from_llm_item(
+            item,
+            kind="qc_ready_fact",
+            full_ocr_text=full_ocr_text,
+            doc_text_by_id=doc_text_by_id,
+            doc_id_map=source_doc_id_map,
+        )
         qc_ready_facts.append(fact)
         if warning:
             warnings.append(warning)
     for item in raw_timeline:
-        fact, warning = _fact_from_llm_item(item, kind="timeline", full_ocr_text=full_ocr_text, doc_id_map=source_doc_id_map)
+        fact, warning = _fact_from_llm_item(
+            item,
+            kind="timeline",
+            full_ocr_text=full_ocr_text,
+            doc_text_by_id=doc_text_by_id,
+            doc_id_map=source_doc_id_map,
+        )
         timeline.append(fact)
         if warning:
             warnings.append(warning)
@@ -1914,4 +2075,6 @@ def derive_possible_case_features(text: str, docs: list[dict[str, Any]]) -> dict
         "has_death": has_any(["死亡记录", "死亡病例讨论", "死亡时间", "死亡原因"]) or "死亡记录" in labels,
         "has_transfusion": has_any(["输血记录", "输血记录单", "输血治疗", "输血医嘱", "输注红细胞", "输注血浆", "悬浮红细胞", "血浆输注", "输血反应"]),
         "has_consultation": has_any(["会诊记录", "会诊申请", "会诊意见"]) or "会诊记录" in labels,
+        "has_rescue": has_any(["抢救记录", "抢救时间", "抢救过程", "抢救医嘱"]) or "抢救记录" in labels,
+        "has_critical_notice": has_any(["病危通知书", "病重通知书", "病危", "病重"]),
     }

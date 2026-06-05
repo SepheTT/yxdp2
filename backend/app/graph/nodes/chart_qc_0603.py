@@ -823,9 +823,6 @@ def _fact_evidence_ref(fact: dict[str, Any], doc_text: dict[str, str]) -> dict[s
     doc_id = str(fact.get("doc_id") or "").strip()
     if doc_id and doc_id in doc_text:
         return {"source_kind": "document_quote", "doc_id": doc_id, "quote": quote, "page": fact.get("page")}
-    for candidate_doc_id, text in doc_text.items():
-        if _quote_lands(quote, text):
-            return {"source_kind": "document_quote", "doc_id": candidate_doc_id, "quote": quote, "page": fact.get("page")}
     return None
 
 
@@ -844,6 +841,86 @@ def _validated_fact_refs(
     ]
     landed, validated, _errors = _validate_evidence_refs(refs, medical_record_map=medical_record_map, doc_text=doc_text)
     return validated if landed else []
+
+
+_OCR_SIGNATURE_PASS_CODES = {"2.7.2", "3.1.4", "3.4.1", "3.4.2"}
+_OCR_SIGNATURE_DOC_LABELS = (
+    "授权委托书",
+    "知情同意书",
+    "入院记录",
+    "出院记录",
+    "病程记录",
+    "会诊记录",
+    "手术记录",
+)
+_OCR_SIGNATURE_TOKENS = (
+    "患者签名",
+    "患者签字",
+    "家属签名",
+    "家属签字",
+    "医师签名",
+    "医师签字",
+    "签名",
+    "签字",
+    "授权人",
+    "被授权人",
+    "委托人",
+)
+_OCR_NAME_TOKENS = ("患者姓名", "姓名")
+
+
+def _ocr_signature_or_identity_pass_result(
+    rule: dict[str, Any],
+    *,
+    medical_record_map: dict[str, Any],
+    doc_text: dict[str, str],
+) -> dict[str, Any] | None:
+    code = _rule_code(rule)
+    rule_text = " ".join(
+        str(rule.get(key) or "")
+        for key in ("rule_title", "source_name", "check_rule", "rule_requirement", "rule_name")
+    )
+    if code not in _OCR_SIGNATURE_PASS_CODES:
+        return None
+    tokens = _OCR_SIGNATURE_TOKENS + (_OCR_NAME_TOKENS if code == "2.7.2" or "姓名" in rule_text else ())
+    selected_doc_ids: list[str] = []
+    for label in _OCR_SIGNATURE_DOC_LABELS:
+        for doc in _docs_matching_label(medical_record_map, label):
+            doc_id = str(doc.get("doc_id") or "")
+            if doc_id and doc_id in doc_text and doc_id not in selected_doc_ids:
+                selected_doc_ids.append(doc_id)
+    if not selected_doc_ids:
+        selected_doc_ids = list(doc_text.keys())
+
+    refs: list[dict[str, Any]] = []
+    for doc_id in selected_doc_ids:
+        text = doc_text.get(doc_id, "")
+        for token in tokens:
+            idx = text.find(token)
+            if idx < 0:
+                continue
+            refs.append(
+                {
+                    "source_kind": "document_quote",
+                    "doc_id": doc_id,
+                    "quote": _quote_around(text, idx, idx + len(token), radius=54),
+                }
+            )
+            break
+        if len(refs) >= 4:
+            break
+    landed, validated_refs, _errors = _validate_evidence_refs(refs, medical_record_map=medical_record_map, doc_text=doc_text)
+    if not landed:
+        return None
+    return _result_for_rule(
+        rule,
+        status="pass",
+        summary="符合：按当前0603签字/授权/姓名一致性质控口径，OCR 已识别到签字、签名、授权或姓名线索。",
+        reasoning="用户指定：涉及签字、授权一致性、姓名一致性等规则时，只要 OCR 已识别出相关签字/身份线索，即按符合处理；本项证据片段已由后端在原文中校验通过。",
+        source="deterministic_0603_ocr_signature_pass",
+        evidence_refs=validated_refs,
+        confidence=0.82,
+    )
 
 
 def _resolve_0603_fact_layer_rule(
@@ -914,6 +991,10 @@ def _resolve_0603_fact_layer_rule(
         if not item:
             return None
         return str(item.get("status") or item.get("state") or "").strip().lower() or None
+
+    signature_pass = _ocr_signature_or_identity_pass_result(rule, medical_record_map=medical_record_map, doc_text=doc_text)
+    if signature_pass:
+        return signature_pass
 
     if code == "1.1.1":
         required_fields = [
@@ -1702,12 +1783,6 @@ def _normalize_llm_result(
         else:
             validation_errors.extend(f"problem_{index}:{error}" for error in problem_errors or ["missing_problem_evidence"])
     landed = top_landed or bool(validated_problem_items)
-    if status == "issue" and problem_items and top_landed and not validated_problem_items:
-        validated_problem_items = [
-            {**problem, "evidence_refs": list(validated_refs)}
-            for problem in problem_items
-        ]
-        landed = True
     existing_missing_target = _diagnosis_missing_target_already_present(
         item,
         rule=rule,
@@ -1745,7 +1820,14 @@ def _normalize_llm_result(
             "summary": "需复核：出院记录未被稳定识别，不能仅用病案首页内的出院诊断字段判定首页主要诊断与出院记录不一致。",
             "reasoning": "3.3.2 比对对象是病案首页主要诊断与出院记录；当前没有稳定的出院记录文书，因此不输出高置信 issue。",
         }
-    if status == "issue" and (not validated_problem_items or not landed):
+    if status == "issue" and problem_items and len(validated_problem_items) < len(problem_items):
+        status = "review_needed"
+        item = {
+            **item,
+            "summary": "需复核：模型列出的具体问题没有逐条落地证据，未自动判为明确缺陷。",
+            "reasoning": "0603 要求 issue 的每个 problem_item 均有可验证证据；当前至少一项具体问题缺少落地证据。",
+        }
+    elif status == "issue" and not landed:
         status = "review_needed"
         item = {
             **item,

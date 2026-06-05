@@ -419,6 +419,49 @@ class ChartQc0603MapTests(unittest.TestCase):
         self.assertIn("2024-09-10 16:56", by_key["consultation_request_time"]["value_text"])
         self.assertIn("2024-9-18 09:00", by_key["death_discussion_time"]["value_text"])
 
+    def test_candidate_facts_are_scoped_to_required_document_type(self) -> None:
+        from app.services.chart_qc_0603_medical_record_map_service import (
+            _candidate_fact_items,
+            _scope_candidate_fact_items,
+            build_ocr_line_index,
+        )
+
+        line_index = build_ocr_line_index(
+            [
+                {"global_page_no": 1, "text": "病案首页\n入院日期：2024-09-05 16:21"},
+                {"global_page_no": 2, "text": "入院记录\n入院时间：2024-09-05 16:21"},
+            ]
+        )
+        docs = [
+            {
+                "doc_id": "doc_cover",
+                "section_type": "病案首页",
+                "display_name": "病案首页",
+                "source_ranges": [{"start_page": 1, "start_line": 1, "end_page": 1, "end_line": 2}],
+                "classification": {"status": "present"},
+            },
+            {
+                "doc_id": "doc_admission",
+                "section_type": "入院记录",
+                "display_name": "入院记录",
+                "source_ranges": [{"start_page": 2, "start_line": 1, "end_page": 2, "end_line": 2}],
+                "classification": {"status": "present"},
+            },
+        ]
+
+        scoped = _scope_candidate_fact_items(_candidate_fact_items(line_index), docs)
+        cover_facts = [item for item in scoped if item.get("fact_key") == "cover_sheet_admission_time"]
+
+        self.assertTrue(any(item.get("doc_id") == "doc_cover" and item.get("source_scope_status") == "validated" for item in cover_facts))
+        self.assertTrue(any(item.get("doc_id") == "doc_admission" and item.get("source_scope_status") == "source_scope_mismatch" for item in cover_facts))
+
+    def test_derive_case_features_includes_rescue_inventory_signal(self) -> None:
+        from app.services.chart_qc_0603_medical_record_map_service import derive_possible_case_features
+
+        features = derive_possible_case_features("", [{"section_type": "抢救记录"}])
+
+        self.assertTrue(features["has_rescue"])
+
     def test_llm_map_partial_documents_are_augmented_from_candidate_hints(self) -> None:
         from app.services.chart_qc_0603_medical_record_map_service import build_medical_record_map_with_llm
 
@@ -1838,7 +1881,7 @@ class ChartQc0603RunnerTests(unittest.TestCase):
         self.assertEqual(result["status"], "review_needed")
         self.assertIn("出院记录未被稳定识别", result["summary"])
 
-    def test_problem_items_keep_only_validated_evidence(self) -> None:
+    def test_issue_with_any_problem_item_missing_evidence_becomes_review_needed(self) -> None:
         from app.graph.nodes.chart_qc_0603 import _normalize_llm_result
 
         result = _normalize_llm_result(
@@ -1856,11 +1899,11 @@ class ChartQc0603RunnerTests(unittest.TestCase):
             medical_record_map={"document_inventory": [], "documents": [{"doc_id": "doc_0001"}]},
             doc_text={"doc_0001": "入院记录：未见既往史。"},
         )
-        self.assertEqual(result["status"], "issue")
-        self.assertEqual([item["label"] for item in result["problem_items"]], ["既往史"])
-        self.assertEqual(len(result["evidence_refs"]), 1)
+        self.assertEqual(result["status"], "review_needed")
+        self.assertEqual(result["problem_items"], [])
+        self.assertTrue(any("problem_1" in error for error in result["evidence_validation_errors"]))
 
-    def test_top_level_landed_evidence_can_support_problem_item(self) -> None:
+    def test_top_level_landed_evidence_no_longer_supports_problem_item(self) -> None:
         from app.graph.nodes.chart_qc_0603 import _normalize_llm_result
 
         result = _normalize_llm_result(
@@ -1876,8 +1919,75 @@ class ChartQc0603RunnerTests(unittest.TestCase):
             doc_text={"doc_0001": "入院记录：未见既往史。"},
         )
 
-        self.assertEqual(result["status"], "issue")
-        self.assertEqual(result["problem_items"][0]["evidence_refs"][0]["doc_id"], "doc_0001")
+        self.assertEqual(result["status"], "review_needed")
+        self.assertEqual(result["problem_items"], [])
+
+    def test_signature_rules_pass_when_ocr_signature_is_present(self) -> None:
+        from app.graph.nodes.chart_qc_0603 import _resolve_0603_fact_layer_rule
+
+        result = _resolve_0603_fact_layer_rule(
+            {
+                "rule_code": "3.4.2",
+                "rule_title": "重要事项履行告知义务",
+                "check_rule": "所有知情同意书应该有医师签字和患方签字；如果患方签字不是患者本人，应该有授权委托书。",
+            },
+            medical_record_map={
+                "documents": [
+                    {"doc_id": "doc_consent", "display_name": "知情同意书", "section_type": "知情同意书"},
+                    {"doc_id": "doc_auth", "display_name": "授权委托书", "section_type": "授权委托书"},
+                ],
+                "document_inventory": [],
+                "qc_ready_facts": [],
+            },
+            doc_text={
+                "doc_consent": "知情同意书\n医师签名：王医生\n患者签名：张三家属",
+                "doc_auth": "授权委托书\n被授权人：张三家属\n委托人签字：张三",
+            },
+        )
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result["status"], "pass")
+        self.assertEqual(result["source"], "deterministic_0603_ocr_signature_pass")
+
+    def test_fact_without_doc_id_does_not_fallback_to_all_documents(self) -> None:
+        from app.graph.nodes.chart_qc_0603 import _resolve_0603_fact_layer_rule
+
+        result = _resolve_0603_fact_layer_rule(
+            {"rule_code": "3.3.1", "rule_title": "首页填写完整", "check_rule": "首页填写完整、准确"},
+            medical_record_map={
+                "documents": [{"doc_id": "doc_cover", "display_name": "病案首页", "section_type": "病案首页"}],
+                "document_inventory": [],
+                "qc_ready_facts": [
+                    {
+                        "fact_key": "cover_sheet_admission_time",
+                        "value_text": "入院日期：2024-09-05 16:21",
+                        "evidence_quote": "入院日期：2024-09-05 16:21",
+                        "validation_status": "validated",
+                    },
+                    {
+                        "fact_key": "cover_sheet_discharge_time",
+                        "value_text": "出院日期：2024-09-18 06:30",
+                        "evidence_quote": "出院日期：2024-09-18 06:30",
+                        "validation_status": "validated",
+                    },
+                    {
+                        "fact_key": "cover_sheet_actual_stay_days",
+                        "value_text": "住院天数：13",
+                        "evidence_quote": "住院天数：13",
+                        "validation_status": "validated",
+                    },
+                    {
+                        "fact_key": "cover_sheet_primary_diagnosis",
+                        "value_text": "主要诊断：肺恶性肿瘤",
+                        "evidence_quote": "主要诊断：肺恶性肿瘤",
+                        "validation_status": "validated",
+                    },
+                ],
+            },
+            doc_text={"doc_cover": "病案首页\n入院日期：2024-09-05 16:21\n出院日期：2024-09-18 06:30\n住院天数：13\n主要诊断：肺恶性肿瘤"},
+        )
+
+        self.assertIsNone(result)
 
     def test_first_course_traceability_defaults_to_pass_when_not_proven_late(self) -> None:
         from app.graph.nodes.chart_qc_0603 import _resolve_0603_deterministic_rule
