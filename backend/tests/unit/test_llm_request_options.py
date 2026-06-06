@@ -28,7 +28,7 @@ class TestApplyLlmRequestOptions(unittest.TestCase):
         self.assertNotIn("enable_thinking", payload)
         self.assertNotIn("extra_body", payload)
 
-    def test_disabled_writes_chat_template_kwargs_for_qwen36(self):
+    def test_disabled_writes_top_level_enable_thinking_for_qwen36(self):
         payload = {"model": "Qwen3.6-27B", "messages": []}
         apply_llm_request_options(
             payload,
@@ -36,12 +36,10 @@ class TestApplyLlmRequestOptions(unittest.TestCase):
             qwen36_thinking_mode="disabled",
             reasoning_split=False,
         )
-        self.assertEqual(
-            payload["extra_body"]["chat_template_kwargs"]["enable_thinking"],
-            False,
-        )
+        self.assertFalse(payload["enable_thinking"])
+        self.assertNotIn("extra_body", payload)
 
-    def test_enabled_writes_chat_template_kwargs_for_qwen36(self):
+    def test_enabled_writes_top_level_enable_thinking_for_qwen36(self):
         payload = {"model": "Qwen/Qwen3.6-27B", "messages": []}
         apply_llm_request_options(
             payload,
@@ -49,12 +47,10 @@ class TestApplyLlmRequestOptions(unittest.TestCase):
             qwen36_thinking_mode="enabled",
             reasoning_split=False,
         )
-        self.assertEqual(
-            payload["extra_body"]["chat_template_kwargs"]["enable_thinking"],
-            True,
-        )
+        self.assertTrue(payload["enable_thinking"])
+        self.assertNotIn("extra_body", payload)
 
-    def test_reasoning_split_deep_merges_with_chat_template_kwargs(self):
+    def test_reasoning_split_preserves_extra_body_and_writes_top_level_thinking(self):
         payload = {"extra_body": {"existing": {"keep": True}}}
         apply_llm_request_options(
             payload,
@@ -64,7 +60,7 @@ class TestApplyLlmRequestOptions(unittest.TestCase):
         )
         self.assertEqual(payload["extra_body"]["existing"], {"keep": True})
         self.assertTrue(payload["extra_body"]["reasoning_split"])
-        self.assertFalse(payload["extra_body"]["chat_template_kwargs"]["enable_thinking"])
+        self.assertFalse(payload["enable_thinking"])
 
     def test_non_qwen36_does_not_write_qwen36_disable(self):
         payload = {"model": "MiniMax-M2.7", "messages": []}

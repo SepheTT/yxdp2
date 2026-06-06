@@ -585,10 +585,13 @@ class TestRegistryRuntimeAuditGuard(unittest.TestCase):
             )
 
         payload = captured_payloads[0]
-        self.assertFalse(payload["extra_body"]["chat_template_kwargs"]["enable_thinking"])
-        self.assertTrue(payload["extra_body"]["reasoning_split"])
+        self.assertFalse(payload["enable_thinking"])
         self.assertEqual(captured_audits[0]["request_hash_value"], request_hash(payload))
         self.assertTrue(captured_audits[0]["generation_params"]["qwen36_thinking_injected"])
+        self.assertEqual(
+            captured_audits[0]["generation_params"]["qwen36_thinking_transport"],
+            "top_level_enable_thinking",
+        )
 
     def test_llm_5xx_and_audit_write_failed_preserves_original_error(self):
         from app.core.config import get_settings

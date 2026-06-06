@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from typing import Any
 
-QWEN36_THINKING_TRANSPORT = "extra_body.chat_template_kwargs"
+# The current OpenAI-compatible gateway only honors Qwen3.6 thinking control
+# as a top-level field. Nested extra_body/chat_template_kwargs is ignored.
+QWEN36_THINKING_TRANSPORT = "top_level_enable_thinking"
 QWEN36_THINKING_MODES = ("provider_default", "enabled", "disabled")
 QWEN36_THINKING_MODE_SET = frozenset(QWEN36_THINKING_MODES)
 
