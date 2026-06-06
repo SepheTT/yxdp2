@@ -44,7 +44,7 @@ services:
       context: ./ocr-adapter
       dockerfile: Dockerfile
     environment:
-      OCR_BACKEND: ${OCR_BACKEND:-zhipu_cloud}
+      OCR_BACKEND: ${OCR_BACKEND:-mineru_api}
       ADAPTER_INTERNAL_TOKEN: ${ADAPTER_INTERNAL_TOKEN:?ADAPTER_INTERNAL_TOKEN required}
       ZHIPU_API_BASE: ${ZHIPU_API_BASE:-https://open.bigmodel.cn/api/paas/v4}
       ZHIPU_API_KEY: ${ZHIPU_API_KEY:-}
@@ -56,6 +56,20 @@ services:
       VLLM_CONCURRENCY: ${VLLM_CONCURRENCY:-2}
       VLLM_PAGE_TIMEOUT_SECONDS: ${VLLM_PAGE_TIMEOUT_SECONDS:-60}
       VLLM_TOTAL_TIMEOUT_SECONDS: ${VLLM_TOTAL_TIMEOUT_SECONDS:-150}
+      MINERU_API_BASE: ${MINERU_API_BASE:-https://mineru.net}
+      MINERU_API_TOKEN: ${MINERU_API_TOKEN:-}
+      MINERU_MODEL_VERSION: ${MINERU_MODEL_VERSION:-vlm}
+      MINERU_LANGUAGE: ${MINERU_LANGUAGE:-ch}
+      MINERU_IS_OCR: ${MINERU_IS_OCR:-true}
+      MINERU_ENABLE_TABLE: ${MINERU_ENABLE_TABLE:-true}
+      MINERU_ENABLE_FORMULA: ${MINERU_ENABLE_FORMULA:-true}
+      MINERU_APPLY_TIMEOUT_SECONDS: ${MINERU_APPLY_TIMEOUT_SECONDS:-15}
+      MINERU_UPLOAD_TIMEOUT_SECONDS: ${MINERU_UPLOAD_TIMEOUT_SECONDS:-25}
+      MINERU_POLL_TIMEOUT_SECONDS: ${MINERU_POLL_TIMEOUT_SECONDS:-100}
+      MINERU_POLL_INTERVAL_SECONDS: ${MINERU_POLL_INTERVAL_SECONDS:-2}
+      MINERU_DOWNLOAD_TIMEOUT_SECONDS: ${MINERU_DOWNLOAD_TIMEOUT_SECONDS:-20}
+      MINERU_ZIP_MAX_COMPRESSED_MB: ${MINERU_ZIP_MAX_COMPRESSED_MB:-80}
+      MINERU_ZIP_MAX_UNCOMPRESSED_MB: ${MINERU_ZIP_MAX_UNCOMPRESSED_MB:-80}
       ADAPTER_BACKEND_TIMEOUT: ${ADAPTER_BACKEND_TIMEOUT:-160}
       ADAPTER_LOG_LEVEL: ${ADAPTER_LOG_LEVEL:-INFO}
     command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8090", "--workers", "4"]
@@ -124,8 +138,10 @@ services:
       MCP_HMAC_SECRET: ${MCP_HMAC_SECRET:-}
       VLM_OCR_ENABLED: ${VLM_OCR_ENABLED:-true}
       VLM_OCR_API_BASE: ${VLM_OCR_API_BASE:-http://ocr-adapter:8090/api/paas/v4}
+      OCR_ADAPTER_READY_URL: ${OCR_ADAPTER_READY_URL:-http://ocr-adapter:8090/ready}
       VLM_OCR_INTERNAL_TOKEN: ${ADAPTER_INTERNAL_TOKEN:?ADAPTER_INTERNAL_TOKEN required}
       VLM_OCR_MODEL: ${VLM_OCR_MODEL:-glm-ocr}
+      VLM_OCR_RETRY_LOCAL_TIMEOUT: ${VLM_OCR_RETRY_LOCAL_TIMEOUT:-false}
       DOCKER_HOST: "unix:///var/run/docker.sock"
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
       EMBEDDING_API_BASE: "https://aiapi.chocwell.com/v1"
@@ -163,6 +179,12 @@ services:
       QDRANT_URL: http://qdrant:6333
       STORAGE_ROOT: /data/storage
       SANDBOX_HOST_STORAGE_ROOT: ${HOST_STORAGE_ROOT:-${HOME}/.yxdp2/storage}
+      VLM_OCR_ENABLED: ${VLM_OCR_ENABLED:-true}
+      VLM_OCR_API_BASE: ${VLM_OCR_API_BASE:-http://ocr-adapter:8090/api/paas/v4}
+      OCR_ADAPTER_READY_URL: ${OCR_ADAPTER_READY_URL:-http://ocr-adapter:8090/ready}
+      VLM_OCR_INTERNAL_TOKEN: ${ADAPTER_INTERNAL_TOKEN:?ADAPTER_INTERNAL_TOKEN required}
+      VLM_OCR_MODEL: ${VLM_OCR_MODEL:-glm-ocr}
+      VLM_OCR_RETRY_LOCAL_TIMEOUT: ${VLM_OCR_RETRY_LOCAL_TIMEOUT:-false}
     volumes:
       - ${HOST_STORAGE_ROOT:-${HOME}/.yxdp2/storage}:/data/storage
       - /var/run/docker.sock:/var/run/docker.sock:ro
@@ -322,8 +344,10 @@ services:
       TRANSFORMERS_OFFLINE: ${TRANSFORMERS_OFFLINE:-1}
       VLM_OCR_ENABLED: ${VLM_OCR_ENABLED:-true}
       VLM_OCR_API_BASE: ${VLM_OCR_API_BASE:-http://ocr-adapter:8090/api/paas/v4}
+      OCR_ADAPTER_READY_URL: ${OCR_ADAPTER_READY_URL:-http://ocr-adapter:8090/ready}
       VLM_OCR_INTERNAL_TOKEN: ${ADAPTER_INTERNAL_TOKEN:?ADAPTER_INTERNAL_TOKEN required}
       VLM_OCR_MODEL: ${VLM_OCR_MODEL:-glm-ocr}
+      VLM_OCR_RETRY_LOCAL_TIMEOUT: ${VLM_OCR_RETRY_LOCAL_TIMEOUT:-false}
     expose:
       - "8001"
     volumes:
@@ -350,6 +374,12 @@ services:
       QDRANT_URL: http://qdrant:6333
       STORAGE_ROOT: /data/storage
       SANDBOX_HOST_STORAGE_ROOT: ${HOST_STORAGE_ROOT:-${HOME}/.yxdp2/storage}
+      VLM_OCR_ENABLED: ${VLM_OCR_ENABLED:-true}
+      VLM_OCR_API_BASE: ${VLM_OCR_API_BASE:-http://ocr-adapter:8090/api/paas/v4}
+      OCR_ADAPTER_READY_URL: ${OCR_ADAPTER_READY_URL:-http://ocr-adapter:8090/ready}
+      VLM_OCR_INTERNAL_TOKEN: ${ADAPTER_INTERNAL_TOKEN:?ADAPTER_INTERNAL_TOKEN required}
+      VLM_OCR_MODEL: ${VLM_OCR_MODEL:-glm-ocr}
+      VLM_OCR_RETRY_LOCAL_TIMEOUT: ${VLM_OCR_RETRY_LOCAL_TIMEOUT:-false}
       RERANKER_ENABLED: ${RERANKER_ENABLED:-true}
       RERANKER_MODEL_NAME: ${RERANKER_MODEL_NAME:-/opt/medai/models/bge-reranker-v2-m3}
       RERANKER_USE_FP16: ${RERANKER_USE_FP16:-false}
@@ -397,8 +427,10 @@ services:
       TRANSFORMERS_OFFLINE: ${TRANSFORMERS_OFFLINE:-1}
       VLM_OCR_ENABLED: ${VLM_OCR_ENABLED:-true}
       VLM_OCR_API_BASE: ${VLM_OCR_API_BASE:-http://ocr-adapter:8090/api/paas/v4}
+      OCR_ADAPTER_READY_URL: ${OCR_ADAPTER_READY_URL:-http://ocr-adapter:8090/ready}
       VLM_OCR_INTERNAL_TOKEN: ${ADAPTER_INTERNAL_TOKEN:?ADAPTER_INTERNAL_TOKEN required}
       VLM_OCR_MODEL: ${VLM_OCR_MODEL:-glm-ocr}
+      VLM_OCR_RETRY_LOCAL_TIMEOUT: ${VLM_OCR_RETRY_LOCAL_TIMEOUT:-false}
     volumes:
       - ${HOST_STORAGE_ROOT:-${HOME}/.yxdp2/storage}:/data/storage
     restart: unless-stopped

@@ -27,12 +27,32 @@ class OcrAdapterDeploymentTests(unittest.TestCase):
 
         self.assertIn("image: medai-ocr-adapter:${IMAGE_TAG:-latest}", section)
         self.assertIn("pull_policy: never", section)
+        self.assertIn("OCR_BACKEND: ${OCR_BACKEND:-mineru_api}", section)
         self.assertIn('expose:\n      - "8090"', section)
         self.assertIn("ADAPTER_INTERNAL_TOKEN:", section)
         self.assertIn("ZHIPU_API_KEY:", section)
+        self.assertIn("MINERU_API_TOKEN:", section)
+        self.assertIn("MINERU_MODEL_VERSION:", section)
+        self.assertIn("MINERU_ZIP_MAX_COMPRESSED_MB:", section)
+        self.assertIn("MINERU_ZIP_MAX_UNCOMPRESSED_MB:", section)
         self.assertIn("VLLM_URL:", section)
         self.assertIn("VLLM_TOTAL_TIMEOUT_SECONDS:", section)
         self.assertNotIn("build:", section)
+
+    def test_backend_worker_services_receive_timeout_retry_env(self) -> None:
+        compose = _read("docker-compose.yml")
+        prod = _read("docker-compose.prod.yml")
+
+        self.assertIn("OCR_BACKEND: ${OCR_BACKEND:-mineru_api}", _compose_service_section(compose, "ocr-adapter"))
+
+        for service in ("backend", "worker", "external-worker", "kb-worker", "scheduled-worker"):
+            with self.subTest(compose="local", service=service):
+                section = _compose_service_section(compose, service)
+                self.assertIn("VLM_OCR_RETRY_LOCAL_TIMEOUT: ${VLM_OCR_RETRY_LOCAL_TIMEOUT:-false}", section)
+                self.assertIn("OCR_ADAPTER_READY_URL:", section)
+
+        self.assertIn("VLM_OCR_RETRY_LOCAL_TIMEOUT: ${VLM_OCR_RETRY_LOCAL_TIMEOUT:-false}", prod)
+        self.assertIn("OCR_ADAPTER_READY_URL:", prod)
 
     def test_build_script_builds_saves_and_records_adapter_image(self) -> None:
         build = _read("scripts/build.sh")
@@ -46,9 +66,13 @@ class OcrAdapterDeploymentTests(unittest.TestCase):
 
         self.assertIn("validate_ocr_adapter_env", deploy)
         self.assertIn("ADAPTER_INTERNAL_TOKEN 不能为空", deploy)
+        self.assertIn("OCR_BACKEND=mineru_api 时 MINERU_API_TOKEN 不能为空", deploy)
+        self.assertIn("VLM_OCR_RETRY_LOCAL_TIMEOUT 必须为 false", deploy)
+        self.assertIn("OCR_BACKEND=zhipu_cloud 回滚旧 provider 时 VLM_OCR_RETRY_LOCAL_TIMEOUT 必须为 true", deploy)
+        self.assertIn("OCR_BACKEND=vllm 回滚旧 provider 时 VLM_OCR_RETRY_LOCAL_TIMEOUT 必须为 true", deploy)
         self.assertIn("ZHIPU_API_KEY 不能为空", deploy)
         self.assertIn("OCR_BACKEND=vllm 时 VLLM_URL 不能为空", deploy)
-        self.assertIn("OCR_BACKEND=glmocr_sdk 尚未在当前发布切片实现", deploy)
+        self.assertIn("允许 mineru_api / zhipu_cloud / vllm", deploy)
         self.assertIn("ocr-adapter) printf 'medai-ocr-adapter:%s\\n' \"$tag\" ;;", deploy)
         self.assertIn("compose up -d ocr-adapter", deploy)
         self.assertIn("check_ocr_adapter_ready", deploy)
@@ -58,6 +82,12 @@ class OcrAdapterDeploymentTests(unittest.TestCase):
             with self.subTest(script=script_path):
                 self.assertIn("ocr-adapter", script)
                 self.assertIn("8090/ready", script)
+
+        self.assertIn("OCR_BACKEND=mineru_api 时 VLM_OCR_RETRY_LOCAL_TIMEOUT 必须为 false", _read("scripts/post-deploy-check.sh"))
+        self.assertIn("OCR_BACKEND=mineru_api 时 VLM_OCR_RETRY_LOCAL_TIMEOUT 必须为 false", _read("scripts/deploy-main-fast.sh"))
+        self.assertIn("回滚旧 provider 时 VLM_OCR_RETRY_LOCAL_TIMEOUT 必须为 true", _read("scripts/healthcheck.sh"))
+        self.assertIn("回滚旧 provider 时 VLM_OCR_RETRY_LOCAL_TIMEOUT 必须为 true", _read("scripts/post-deploy-check.sh"))
+        self.assertIn("回滚旧 provider 时 VLM_OCR_RETRY_LOCAL_TIMEOUT 必须为 true", _read("scripts/deploy-main-fast.sh"))
 
 
 if __name__ == "__main__":

@@ -197,12 +197,21 @@ PY
 validate_ocr_adapter_env() {
   [[ -n "${ADAPTER_INTERNAL_TOKEN:-}" ]] || die "ADAPTER_INTERNAL_TOKEN 不能为空（backend/worker 调用 OCR Adapter 的内部令牌）"
 
-  case "${OCR_BACKEND:-zhipu_cloud}" in
+  case "${OCR_BACKEND:-mineru_api}" in
+    mineru_api)
+      [[ -n "${MINERU_API_TOKEN:-}" ]] || die "OCR_BACKEND=mineru_api 时 MINERU_API_TOKEN 不能为空"
+      [[ "${VLM_OCR_RETRY_LOCAL_TIMEOUT:-true}" == "false" ]] \
+        || die "OCR_BACKEND=mineru_api 时 VLM_OCR_RETRY_LOCAL_TIMEOUT 必须为 false，避免本地 timeout 后重复提交 MinerU"
+      ;;
     zhipu_cloud)
       [[ -n "${ZHIPU_API_KEY:-}" ]] || die "OCR_BACKEND=zhipu_cloud 时 ZHIPU_API_KEY 不能为空"
+      [[ "${VLM_OCR_RETRY_LOCAL_TIMEOUT:-true}" == "true" ]] \
+        || die "OCR_BACKEND=zhipu_cloud 回滚旧 provider 时 VLM_OCR_RETRY_LOCAL_TIMEOUT 必须为 true，保留旧 timeout retry 行为"
       ;;
     vllm)
       [[ -n "${VLLM_URL:-}" ]] || die "OCR_BACKEND=vllm 时 VLLM_URL 不能为空"
+      [[ "${VLM_OCR_RETRY_LOCAL_TIMEOUT:-true}" == "true" ]] \
+        || die "OCR_BACKEND=vllm 回滚旧 provider 时 VLM_OCR_RETRY_LOCAL_TIMEOUT 必须为 true，保留旧 timeout retry 行为"
       if [[ -n "${VLM_OCR_MAX_PAGES:-}" && -n "${VLLM_MAX_PAGES:-}" ]] \
         && [[ "${VLM_OCR_MAX_PAGES}" =~ ^[0-9]+$ ]] \
         && [[ "${VLLM_MAX_PAGES}" =~ ^[0-9]+$ ]] \
@@ -211,10 +220,10 @@ validate_ocr_adapter_env() {
       fi
       ;;
     glmocr_sdk)
-      die "OCR_BACKEND=glmocr_sdk 尚未在当前发布切片实现，请保持 OCR_BACKEND=zhipu_cloud 或 vllm"
+      die "OCR_BACKEND=glmocr_sdk 尚未在当前发布切片实现，请使用 mineru_api / zhipu_cloud / vllm"
       ;;
     *)
-      die "OCR_BACKEND 取值非法（允许 zhipu_cloud / vllm；glmocr_sdk 待后续切片实现）：${OCR_BACKEND:-}"
+      die "OCR_BACKEND 取值非法（允许 mineru_api / zhipu_cloud / vllm；glmocr_sdk 待后续切片实现）：${OCR_BACKEND:-}"
       ;;
   esac
 }

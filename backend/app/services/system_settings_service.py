@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 _VALID_PDF_STRATEGIES = {"fast", "vlm_ocr", "force_vlm_ocr"}
 _OCR_PDF_STRATEGIES = {"vlm_ocr", "force_vlm_ocr"}
 _REMOVED_PDF_STRATEGIES = {"legacy", "opendataloader", "adaptive"}
-_PDF_ENGINE_HEALTH_SCHEMA_VERSION = "pdf_engine_force_vlm_ocr_health/v1"
+_PDF_ENGINE_HEALTH_SCHEMA_VERSION = "pdf_engine_force_vlm_ocr_health/v2"
 _SAFE_PARSE_SOURCES = {
     "force_vlm_ocr",
     "force_vlm_ocr_unavailable",
@@ -268,12 +268,17 @@ def get_pdf_engine_info(conn) -> dict:
     """
     s = get_settings()
     current = get_kb_default_pdf_parse_strategy(conn)
+    from app.services.ocr_adapter_status_service import get_ocr_adapter_status
+
+    adapter_status = get_ocr_adapter_status()
 
     return {
         "default_engine": current,
         "available_engines": ["fast", "vlm_ocr", "force_vlm_ocr"],
         "vlm_ocr_enabled": s.vlm_ocr_enabled,
         "vlm_ocr_internal_token_configured": bool(s.vlm_ocr_internal_token),
+        "vlm_ocr_api_base_configured": bool(s.vlm_ocr_api_base),
+        **adapter_status,
     }
 
 
@@ -307,15 +312,22 @@ def build_pdf_engine_health_report(conn, *, run_live_probe: bool = False) -> dic
         and bool(s.vlm_ocr_internal_token)
         and bool(s.vlm_ocr_api_base)
     )
+    adapter_status = _empty_ocr_adapter_status()
+    if configured:
+        from app.services.ocr_adapter_status_service import get_ocr_adapter_status
+
+        adapter_status = get_ocr_adapter_status()
+        if adapter_status.get("ocr_adapter_ready") is not True:
+            blocking_reasons.append("adapter_not_ready")
     live_probe = _empty_pdf_engine_live_probe(run_live_probe)
-    if run_live_probe and configured:
+    if run_live_probe and configured and adapter_status.get("ocr_adapter_ready") is True:
         live_probe = _run_force_vlm_ocr_live_probe()
         if live_probe.get("passed") is not True:
             blocking_reasons.append("live_probe_failed")
     elif run_live_probe:
         live_probe["skipped_reason"] = "configuration_blocked"
 
-    ready = current == "force_vlm_ocr" and configured and (
+    ready = current == "force_vlm_ocr" and configured and adapter_status.get("ocr_adapter_ready") is True and (
         not run_live_probe or live_probe.get("passed") is True
     )
     return {
@@ -332,6 +344,13 @@ def build_pdf_engine_health_report(conn, *, run_live_probe: bool = False) -> dic
             "vlm_ocr_internal_token_configured": bool(s.vlm_ocr_internal_token),
             "vlm_ocr_api_base_configured": bool(s.vlm_ocr_api_base),
             "vlm_ocr_max_pages": int(getattr(s, "vlm_ocr_max_pages", 0) or 0),
+            "ocr_provider": adapter_status["ocr_provider"],
+            "ocr_provider_label": adapter_status["ocr_provider_label"],
+            "ocr_provider_configured": bool(adapter_status["ocr_provider_configured"]),
+            "ocr_adapter_ready": bool(adapter_status["ocr_adapter_ready"]),
+            "ocr_adapter_reachable": bool(adapter_status["ocr_adapter_reachable"]),
+            "ocr_adapter_error": adapter_status["ocr_adapter_error"],
+            "ocr_provider_runtime_switchable": False,
         },
         "live_probe": live_probe,
         "sanitization": {
@@ -341,6 +360,18 @@ def build_pdf_engine_health_report(conn, *, run_live_probe: bool = False) -> dic
             "upload_filename_omitted": True,
             "token_omitted": True,
         },
+    }
+
+
+def _empty_ocr_adapter_status() -> dict:
+    return {
+        "ocr_provider": "unknown",
+        "ocr_provider_label": "未知 OCR provider",
+        "ocr_provider_configured": False,
+        "ocr_adapter_ready": False,
+        "ocr_adapter_reachable": False,
+        "ocr_adapter_error": None,
+        "ocr_provider_runtime_switchable": False,
     }
 
 
@@ -430,7 +461,7 @@ def _write_synthetic_pdf_engine_probe() -> Path:
     try:
         page = source_doc.new_page(width=595, height=842)
         page.insert_text((72, 72), "OCR health check")
-        page.insert_text((72, 120), "Zhipu OCR synthetic probe")
+        page.insert_text((72, 120), "OCR adapter synthetic probe")
         pixmap = page.get_pixmap(matrix=fitz.Matrix(2, 2), alpha=False)
         probe_page = probe_doc.new_page(width=595, height=842)
         probe_page.insert_image(probe_page.rect, stream=pixmap.tobytes("png"))

@@ -11,6 +11,7 @@ class OcrBackendError(Exception):
     status_code: int
     error_type: str
     message: str
+    retryable: bool | None = None
 
 
 class OcrBackend(Protocol):

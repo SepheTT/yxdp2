@@ -6,7 +6,7 @@ from functools import lru_cache
 from urllib.parse import urlsplit
 
 
-VALID_BACKENDS = {"zhipu_cloud", "glmocr_sdk", "vllm"}
+VALID_BACKENDS = {"zhipu_cloud", "glmocr_sdk", "vllm", "mineru_api"}
 
 
 class AdapterConfigError(RuntimeError):
@@ -30,6 +30,20 @@ class Settings:
     vllm_page_timeout_seconds: float
     vllm_total_timeout_seconds: float
     vllm_prompt: str
+    mineru_api_base: str
+    mineru_api_token: str
+    mineru_model_version: str
+    mineru_language: str
+    mineru_is_ocr: bool
+    mineru_enable_table: bool
+    mineru_enable_formula: bool
+    mineru_apply_timeout_seconds: float
+    mineru_upload_timeout_seconds: float
+    mineru_poll_timeout_seconds: float
+    mineru_poll_interval_seconds: float
+    mineru_download_timeout_seconds: float
+    mineru_zip_max_compressed_mb: int
+    mineru_zip_max_uncompressed_mb: int
     adapter_backend_timeout: float
     adapter_log_level: str
 
@@ -50,6 +64,14 @@ class Settings:
                 raise AdapterConfigError("VLLM_URL must be an http(s) URL")
             if not parts.path.rstrip("/").endswith("/v1/chat/completions"):
                 raise AdapterConfigError("VLLM_URL must point at /v1/chat/completions")
+        if self.ocr_backend == "mineru_api":
+            if not self.mineru_api_token:
+                raise AdapterConfigError("MINERU_API_TOKEN is required when OCR_BACKEND=mineru_api")
+            parts = urlsplit(self.mineru_api_base)
+            if parts.scheme not in {"http", "https"} or not parts.netloc:
+                raise AdapterConfigError("MINERU_API_BASE must be an http(s) URL")
+            if self.mineru_model_version not in {"pipeline", "vlm"}:
+                raise AdapterConfigError("MINERU_MODEL_VERSION must be pipeline or vlm for the PDF adapter")
 
 
 def _float_env(name: str, default: float) -> float:
@@ -76,10 +98,17 @@ def _clamp(value: int, low: int, high: int) -> int:
     return max(low, min(high, value))
 
 
+def _bool_env(name: str, default: bool) -> bool:
+    raw = os.getenv(name, "").strip().lower()
+    if not raw:
+        return default
+    return raw in {"1", "true", "yes", "on"}
+
+
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
     return Settings(
-        ocr_backend=os.getenv("OCR_BACKEND", "zhipu_cloud").strip().lower() or "zhipu_cloud",
+        ocr_backend=os.getenv("OCR_BACKEND", "mineru_api").strip().lower() or "mineru_api",
         adapter_internal_token=os.getenv("ADAPTER_INTERNAL_TOKEN", "").strip(),
         zhipu_api_base=os.getenv("ZHIPU_API_BASE", "").strip() or "https://open.bigmodel.cn/api/paas/v4",
         zhipu_api_key=(
@@ -103,6 +132,20 @@ def get_settings() -> Settings:
             ).strip()
             or "请对这张病历/医学文档页面进行 OCR。只输出页面中的文字，保持阅读顺序。不要解释，不要总结，不要编造缺失内容。表格可用 Markdown 表格或按行输出。"
         ),
+        mineru_api_base=os.getenv("MINERU_API_BASE", "https://mineru.net").strip().rstrip("/") or "https://mineru.net",
+        mineru_api_token=os.getenv("MINERU_API_TOKEN", "").strip(),
+        mineru_model_version=os.getenv("MINERU_MODEL_VERSION", "vlm").strip() or "vlm",
+        mineru_language=os.getenv("MINERU_LANGUAGE", "ch").strip() or "ch",
+        mineru_is_ocr=_bool_env("MINERU_IS_OCR", True),
+        mineru_enable_table=_bool_env("MINERU_ENABLE_TABLE", True),
+        mineru_enable_formula=_bool_env("MINERU_ENABLE_FORMULA", True),
+        mineru_apply_timeout_seconds=max(0.001, _float_env("MINERU_APPLY_TIMEOUT_SECONDS", 15.0)),
+        mineru_upload_timeout_seconds=max(0.001, _float_env("MINERU_UPLOAD_TIMEOUT_SECONDS", 25.0)),
+        mineru_poll_timeout_seconds=max(0.001, _float_env("MINERU_POLL_TIMEOUT_SECONDS", 100.0)),
+        mineru_poll_interval_seconds=max(0.2, _float_env("MINERU_POLL_INTERVAL_SECONDS", 2.0)),
+        mineru_download_timeout_seconds=max(0.001, _float_env("MINERU_DOWNLOAD_TIMEOUT_SECONDS", 20.0)),
+        mineru_zip_max_compressed_mb=max(1, _int_env("MINERU_ZIP_MAX_COMPRESSED_MB", 80)),
+        mineru_zip_max_uncompressed_mb=max(1, _int_env("MINERU_ZIP_MAX_UNCOMPRESSED_MB", 80)),
         adapter_backend_timeout=_float_env("ADAPTER_BACKEND_TIMEOUT", 160.0),
         adapter_log_level=os.getenv("ADAPTER_LOG_LEVEL", "INFO").strip() or "INFO",
     )

@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 
 from app.backends.base import OcrBackendError
 from app.backends.glmocr_sdk import GlmocrSdkBackend
+from app.backends.mineru_api import MineruApiBackend
 from app.backends.vllm import VllmBackend
 from app.backends.zhipu_cloud import ZhipuCloudBackend
 from app.config import AdapterConfigError, Settings, get_settings
@@ -36,6 +37,8 @@ def _backend(settings: Settings):
         return GlmocrSdkBackend()
     if settings.ocr_backend == "vllm":
         return VllmBackend(settings)
+    if settings.ocr_backend == "mineru_api":
+        return MineruApiBackend(settings)
     raise AdapterConfigError(f"unsupported OCR_BACKEND={settings.ocr_backend}")
 
 
@@ -47,9 +50,12 @@ def _require_internal_token(authorization: str | None, settings: Settings) -> No
 
 @app.exception_handler(OcrBackendError)
 async def backend_error_handler(_request: Request, exc: OcrBackendError):
+    error = {"type": exc.error_type, "message": exc.message}
+    if exc.retryable is not None:
+        error["retryable"] = exc.retryable
     return JSONResponse(
         status_code=exc.status_code,
-        content={"error": {"type": exc.error_type, "message": exc.message}},
+        content={"error": error},
     )
 
 
@@ -72,7 +78,12 @@ async def ready() -> dict[str, Any]:
                 "error": str(exc),
             },
         )
-    return {"status": "ready", "backend": settings.ocr_backend}
+    return {
+        "status": "ready",
+        "backend": settings.ocr_backend,
+        "provider": settings.ocr_backend,
+        "configured": True,
+    }
 
 
 @app.post("/api/paas/v4/layout_parsing")

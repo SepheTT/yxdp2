@@ -207,10 +207,12 @@ class Settings:
     pdf_parse_engine_default: str  # "fast" | "vlm_ocr" | "force_vlm_ocr"
     vlm_ocr_enabled: bool
     vlm_ocr_api_base: str
+    ocr_adapter_ready_url: str
     vlm_ocr_internal_token: str
     vlm_ocr_model: str
     vlm_ocr_max_pages: int
     vlm_ocr_timeout_seconds: int
+    vlm_ocr_retry_local_timeout: bool
     # Skill matching
     skill_match_semantic_rerank: bool  # True = enable embedding-based semantic rerank for skill auto-matching
     # Auth
@@ -631,10 +633,12 @@ def _get_settings_cached() -> Settings:
         pdf_parse_engine_default=_validated_pdf_parse_engine_default(),
         vlm_ocr_enabled=os.getenv("VLM_OCR_ENABLED", "false").lower() in {"1", "true", "yes", "on"},
         vlm_ocr_api_base=os.getenv("VLM_OCR_API_BASE", "").strip() or "http://ocr-adapter:8090/api/paas/v4",
+        ocr_adapter_ready_url=os.getenv("OCR_ADAPTER_READY_URL", "").strip(),
         vlm_ocr_internal_token=os.getenv("VLM_OCR_INTERNAL_TOKEN", "").strip(),
         vlm_ocr_model=os.getenv("VLM_OCR_MODEL", "glm-ocr").strip(),
         vlm_ocr_max_pages=int(os.getenv("VLM_OCR_MAX_PAGES", "100")),
         vlm_ocr_timeout_seconds=int(os.getenv("VLM_OCR_TIMEOUT_SECONDS", "180")),
+        vlm_ocr_retry_local_timeout=_parse_bool_env("VLM_OCR_RETRY_LOCAL_TIMEOUT", True),
         skill_match_semantic_rerank=os.getenv("SKILL_MATCH_SEMANTIC_RERANK", "true").lower() in {"1", "true", "yes", "on"},
         auth_user_tokens=os.getenv("AUTH_USER_TOKENS", "").strip(),
         auth_debug_mode=os.getenv("AUTH_DEBUG_MODE", "false").lower() in {"1", "true", "yes", "on"},

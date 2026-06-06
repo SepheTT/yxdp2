@@ -1,9 +1,9 @@
-"""VLM OCR parser.
+"""OCR adapter parser.
 
 The default public parser first reads every PDF page with PyMuPDF blocks mode
-and only sends pages with weak text layers to the GLM-OCR layout_parsing
+and only sends pages with weak text layers to the OCR adapter layout_parsing
 endpoint.  Callers that need source accuracy over speed can set
-``force_all_pages=True`` so every page is sent through GLM-OCR.  Forced OCR
+``force_all_pages=True`` so every page is sent through the OCR adapter.  Forced OCR
 still fails closed for skipped pages or broad OCR failure, but tolerates a
 single empty OCR page when the rest of the document parsed successfully.
 """
@@ -41,7 +41,7 @@ def parse_pdf_with_vlm(
     trace_context: dict | None = None,
     force_all_pages: bool = False,
 ) -> ParseResult:
-    """Parse a PDF with selective or forced GLM-OCR."""
+    """Parse a PDF with selective or forced OCR adapter calls."""
     import fitz
 
     try:
@@ -396,7 +396,7 @@ def _parse_pdf_batch_with_vlm(
     on_page_limit: str = "fail",
     trace_context: dict | None = None,
 ) -> ParseResult:
-    """Send a prepared PDF batch to GLM-OCR layout_parsing."""
+    """Send a prepared PDF batch to the OCR adapter layout_parsing."""
     s = get_settings()
     try:
         import fitz
@@ -450,6 +450,7 @@ def _parse_pdf_batch_with_vlm(
             payload=payload,
             headers=headers,
             timeout_seconds=s.vlm_ocr_timeout_seconds,
+            retry_local_timeout=s.vlm_ocr_retry_local_timeout,
             path=path,
         )
         if response is None:
@@ -492,6 +493,7 @@ def _post_layout_parsing_with_retries(
     payload: dict,
     headers: dict[str, str],
     timeout_seconds: int,
+    retry_local_timeout: bool = True,
     path: Path,
 ) -> httpx.Response | None:
     attempts = len(_API_RETRY_DELAYS_SECONDS) + 1
@@ -500,7 +502,7 @@ def _post_layout_parsing_with_retries(
             try:
                 response = client.post(api_url, json=payload, headers=headers)
             except httpx.TimeoutException:
-                if attempt < attempts - 1:
+                if retry_local_timeout and attempt < attempts - 1:
                     _warn("api_timeout_retry", path, f"attempt {attempt + 1}/{attempts} timeout after {timeout_seconds}s")
                     time.sleep(_API_RETRY_DELAYS_SECONDS[attempt])
                     continue
@@ -514,7 +516,7 @@ def _post_layout_parsing_with_retries(
                 _warn("api_error", path, str(exc))
                 return None
 
-            if response.status_code in _API_RETRY_STATUS_CODES and attempt < attempts - 1:
+            if response.status_code in _API_RETRY_STATUS_CODES and _response_allows_retry(response) and attempt < attempts - 1:
                 delay = _response_retry_delay(response, _API_RETRY_DELAYS_SECONDS[attempt])
                 _warn(
                     "api_retryable_status",
@@ -525,6 +527,21 @@ def _post_layout_parsing_with_retries(
                 continue
             return response
     return None
+
+
+def _response_allows_retry(response: httpx.Response) -> bool:
+    try:
+        data = response.json()
+    except Exception:
+        return True
+    if not isinstance(data, dict):
+        return True
+    error = data.get("error")
+    if not isinstance(error, dict):
+        return True
+    if error.get("retryable") is False:
+        return False
+    return True
 
 
 def _response_retry_delay(response: httpx.Response, default_delay: float) -> float:

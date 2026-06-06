@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import {
   Eye,
   FileClock,
@@ -8,7 +9,6 @@ import {
   Info,
   Loader2,
   RefreshCcw,
-  Settings2,
   ShieldAlert,
   UploadCloud,
 } from "lucide-react";
@@ -37,15 +37,12 @@ import { toast } from "sonner";
 import {
   KbDocument,
   PdfParseEngineInfo,
-  PdfParseEngineHealthReport,
   DepartmentItem,
-  checkPdfParseEngineHealth,
   getPdfParseEngine,
   listKbDocuments,
   listDepartments,
   reindexKbDocument,
   reparseKbDocument,
-  updatePdfParseEngine,
   uploadKbLibraryDocuments,
 } from "@/lib/api";
 import { Header } from "@/components/layout/header";
@@ -62,17 +59,8 @@ import { Input } from "@/components/ui/input";
 
 const STRATEGY_LABELS: Record<string, string> = {
   fast: "Fast",
-  vlm_ocr: "GLM-OCR（选择性）",
-  force_vlm_ocr: "智谱 OCR（强制全页）",
-};
-
-const HEALTH_BLOCKER_LABELS: Record<string, string> = {
-  default_engine_not_force_vlm_ocr: "默认引擎不是强制全页 OCR",
-  router_disabled: "PDF 解析路由未启用",
-  vlm_ocr_disabled: "VLM OCR 未启用",
-  internal_token_missing: "内部 OCR token 未配置",
-  api_base_missing: "OCR API Base 未配置",
-  live_probe_failed: "实时探测失败",
+  vlm_ocr: "选择性 OCR",
+  force_vlm_ocr: "强制全页 OCR",
 };
 
 function MetricCard({
@@ -121,9 +109,6 @@ export default function KbPage(): JSX.Element {
 
   // PDF parse engine settings
   const [engineInfo, setEngineInfo] = useState<PdfParseEngineInfo | null>(null);
-  const [savingEngine, setSavingEngine] = useState(false);
-  const [checkingEngine, setCheckingEngine] = useState(false);
-  const [engineHealth, setEngineHealth] = useState<PdfParseEngineHealthReport | null>(null);
 
   // Preview drawer state
   const [previewDocId, setPreviewDocId] = useState<string | null>(null);
@@ -174,54 +159,6 @@ export default function KbPage(): JSX.Element {
 
   async function loadAll(): Promise<void> {
     await Promise.all([loadDocumentsOnly(), loadEngineSettings()]);
-  }
-
-  async function handleEngineChange(engine: string): Promise<void> {
-    if (engine === "force_vlm_ocr") {
-      if (!confirm("切换到智谱 OCR（强制全页）\n\n系统会把 PDF 每一页都发送至智谱 OCR，不再因为文本层存在而跳过 OCR；若 OCR 未配置或部分页面失败，将失败闭环而不是退回文本层。\n\n此设置同时影响知识库新文档和新建的病例分析任务。\n\n确认切换？")) {
-        return;
-      }
-    } else if (engine === "vlm_ocr") {
-      if (!confirm("切换到 GLM-OCR（在线模式）\n\n系统会先读取 PDF 文本层，仅将低文本页发送至智谱 OCR API，支持最多 100 个 OCR 页。\n\n此设置同时影响知识库新文档和新建的分析任务。\n\n确认切换？")) {
-        return;
-      }
-    }
-    setSavingEngine(true);
-    setEngineHealth(null);
-    try {
-      const info = await updatePdfParseEngine(engine);
-      setEngineInfo(info);
-      const effectiveEngine = info.default_engine;
-      if (effectiveEngine === engine) {
-        toast.success(`默认解析引擎已切换为 ${STRATEGY_LABELS[effectiveEngine] || effectiveEngine}`);
-      } else {
-        toast.warning(
-          `设置已保存，但当前实际生效为 ${STRATEGY_LABELS[effectiveEngine] || effectiveEngine}`
-        );
-      }
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "切换失败");
-    } finally {
-      setSavingEngine(false);
-    }
-  }
-
-  async function handleEngineHealthCheck(): Promise<void> {
-    setCheckingEngine(true);
-    try {
-      const report = await checkPdfParseEngineHealth(true);
-      setEngineHealth(report);
-      if (report.decision.ready_for_force_vlm_ocr) {
-        toast.success("智谱 OCR live probe 通过");
-      } else {
-        const firstReason = report.decision.blocking_reasons[0];
-        toast.error(firstReason ? (HEALTH_BLOCKER_LABELS[firstReason] || firstReason) : "智谱 OCR 尚未就绪");
-      }
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "OCR 探测失败");
-    } finally {
-      setCheckingEngine(false);
-    }
   }
 
   async function handleUpload(e: React.FormEvent): Promise<void> {
@@ -362,9 +299,9 @@ export default function KbPage(): JSX.Element {
         {engineInfo && !engineInfo.vlm_ocr_enabled ? (
           <Alert>
             <Info className="h-4 w-4" />
-            <AlertTitle>GLM-OCR 当前未配置</AlertTitle>
+            <AlertTitle>OCR adapter 当前未启用</AlertTitle>
             <AlertDescription>
-              你仍然可以继续使用当前可用的解析方式；启用线上 OCR 后这里会自动开放切换入口。
+              你仍然可以继续使用当前可用的解析方式；OCR provider 和默认策略请在系统设置中统一维护。
             </AlertDescription>
           </Alert>
         ) : null}
@@ -484,117 +421,29 @@ export default function KbPage(): JSX.Element {
             {engineInfo ? (
               <PageSectionCard
                 title="PDF 解析配置"
-                description="影响新上传文档与新建审核任务，不影响历史文档记录的解析引擎。"
+                description="这里展示当前生效设置；默认策略请在系统设置中统一维护。"
               >
                 <div className="space-y-4 px-6 py-5">
-                  <div className="space-y-2">
-                    <div className="text-badge text-muted-foreground">默认解析引擎</div>
-                    <Select
-                      value={engineInfo.default_engine}
-                      onValueChange={(value) => void handleEngineChange(value)}
-                      disabled={savingEngine}
-                    >
-                      <SelectTrigger className="h-10">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="fast">Fast（文本层，无 OCR）</SelectItem>
-                        <SelectItem value="vlm_ocr" disabled={!engineInfo.vlm_ocr_enabled}>
-                          GLM-OCR（选择性在线）{!engineInfo.vlm_ocr_enabled ? " — 未配置" : ""}
-                        </SelectItem>
-                        <SelectItem
-                          value="force_vlm_ocr"
-                          disabled={!engineInfo.vlm_ocr_enabled || engineInfo.vlm_ocr_internal_token_configured === false}
-                        >
-                          智谱 OCR（强制全页）
-                          {!engineInfo.vlm_ocr_enabled || engineInfo.vlm_ocr_internal_token_configured === false ? " — 未配置" : ""}
-                        </SelectItem>
-                      </SelectContent>
-                    </Select>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant="outline">
+                      默认 {STRATEGY_LABELS[engineInfo.default_engine] || engineInfo.default_engine}
+                    </Badge>
+                    <Badge variant={engineInfo.ocr_adapter_ready ? "success" : "secondary"}>
+                      {engineInfo.ocr_provider_label || "未知 OCR provider"}
+                    </Badge>
+                    <Badge variant={engineInfo.vlm_ocr_enabled ? "success" : "secondary"}>
+                      OCR {engineInfo.vlm_ocr_enabled ? "enabled" : "disabled"}
+                    </Badge>
                   </div>
                   <div className="rounded-2xl border border-border-faint bg-secondary px-4 py-4 text-caption-light leading-6 text-muted-foreground">
-                    <div className="flex items-center gap-2 text-caption font-medium text-foreground">
-                      <Settings2 className="h-4 w-4 text-muted-foreground" />
-                      切换说明
-                    </div>
-                    <p className="mt-2">
-                      Fast 只读取 PDF 文本层，不识别扫描件；GLM-OCR（选择性）只将低文本页送线上 OCR；智谱 OCR（强制全页）会把每一页都送 OCR，失败时不会退回文本层。已有文档若要切换策略，仍需在文档表里手动触发重解析。
-                    </p>
-                    {savingEngine ? (
-                      <div className="mt-3 flex items-center gap-2 text-badge text-muted-foreground">
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                        正在保存配置...
-                      </div>
-                    ) : null}
+                    Fast 只读取 PDF 文本层；选择性 OCR 只将低文本页发送给当前 provider；强制全页 OCR 会把每一页都发送给当前 provider。已有文档若要切换策略，仍需在文档表里手动触发重解析。
                   </div>
-                  <div className="rounded-2xl border border-border-faint bg-background px-4 py-4">
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                      <div className="min-w-0">
-                        <div className="text-caption font-medium text-foreground">智谱 OCR 可用性</div>
-                        <p className="mt-1 text-caption-light leading-6 text-muted-foreground">
-                          使用合成 PDF 执行一次强制全页 OCR 探测，仅返回页数、状态和安全枚举。
-                        </p>
-                      </div>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => void handleEngineHealthCheck()}
-                        disabled={checkingEngine || savingEngine}
-                      >
-                        {checkingEngine ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <FileSearch className="mr-2 h-4 w-4" />}
-                        测试智谱 OCR
-                      </Button>
-                    </div>
-                    {engineHealth ? (
-                      <div
-                        className={[
-                          "mt-4 rounded-xl border px-3 py-3",
-                          engineHealth.decision.ready_for_force_vlm_ocr
-                            ? "border-success-border/60 bg-success-bg/60"
-                            : "border-danger-border/60 bg-danger-bg/60",
-                        ].join(" ")}
-                      >
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Badge variant={engineHealth.decision.ready_for_force_vlm_ocr ? "success" : "danger"}>
-                            {engineHealth.decision.ready_for_force_vlm_ocr ? "可用" : "未就绪"}
-                          </Badge>
-                          <span className="text-caption font-medium text-foreground">
-                            {engineHealth.live_probe.ran
-                              ? `live probe: ${engineHealth.live_probe.parse_status || "unknown"}`
-                              : "live probe 未执行"}
-                          </span>
-                        </div>
-                        <div className="mt-3 grid grid-cols-2 gap-2">
-                          <MetricCard
-                            label="OCR 页"
-                            value={`${engineHealth.live_probe.ocr_pages}/${engineHealth.live_probe.total_pages}`}
-                            hint="合成 PDF 中完成 OCR 的页数"
-                            tone={engineHealth.live_probe.passed ? "success" : "default"}
-                          />
-                          <MetricCard
-                            label="失败页"
-                            value={`${engineHealth.live_probe.failed_pages}`}
-                            hint="强制 OCR 失败页数"
-                            tone={engineHealth.live_probe.failed_pages > 0 ? "danger" : "default"}
-                          />
-                        </div>
-                        {engineHealth.live_probe.parse_sources.length ? (
-                          <div className="mt-3 text-caption-light text-muted-foreground">
-                            sources: {engineHealth.live_probe.parse_sources.join(", ")}
-                          </div>
-                        ) : null}
-                        {engineHealth.decision.blocking_reasons.length ? (
-                          <div className="mt-3 flex flex-wrap gap-2">
-                            {engineHealth.decision.blocking_reasons.map((reason) => (
-                              <Badge key={reason} variant="warning">
-                                {HEALTH_BLOCKER_LABELS[reason] || reason}
-                              </Badge>
-                            ))}
-                          </div>
-                        ) : null}
-                      </div>
-                    ) : null}
-                  </div>
+                  <Button variant="outline" size="sm" asChild>
+                    <Link href="/admin-settings">
+                      <FileSearch className="mr-2 h-4 w-4" />
+                      打开系统设置
+                    </Link>
+                  </Button>
                 </div>
               </PageSectionCard>
             ) : (
@@ -706,12 +555,14 @@ export default function KbPage(): JSX.Element {
                               <Badge variant="secondary" className="text-xs">{record.upload_status}</Badge>
                               <Tooltip>
                                 <TooltipTrigger asChild>
-                                  <Badge
-                                    variant={record.parse_status === "failed" ? "danger" : record.parse_status === "success" ? "success" : "secondary"}
-                                    className="cursor-default text-xs"
-                                  >
-                                    {record.parse_status}
-                                  </Badge>
+                                  <span>
+                                    <Badge
+                                      variant={record.parse_status === "failed" ? "danger" : record.parse_status === "success" ? "success" : "secondary"}
+                                      className="cursor-default text-xs"
+                                    >
+                                      {record.parse_status}
+                                    </Badge>
+                                  </span>
                                 </TooltipTrigger>
                                 {record.last_parse_error_text ? (
                                   <TooltipContent className="max-w-xs">
@@ -721,12 +572,14 @@ export default function KbPage(): JSX.Element {
                               </Tooltip>
                               <Tooltip>
                                 <TooltipTrigger asChild>
-                                  <Badge
-                                    variant={record.index_status === "failed" ? "danger" : record.index_status === "success" ? "success" : "secondary"}
-                                    className="cursor-default text-xs"
-                                  >
-                                    {record.index_status}
-                                  </Badge>
+                                  <span>
+                                    <Badge
+                                      variant={record.index_status === "failed" ? "danger" : record.index_status === "success" ? "success" : "secondary"}
+                                      className="cursor-default text-xs"
+                                    >
+                                      {record.index_status}
+                                    </Badge>
+                                  </span>
                                 </TooltipTrigger>
                                 {record.last_index_error_text ? (
                                   <TooltipContent className="max-w-xs">
@@ -744,9 +597,11 @@ export default function KbPage(): JSX.Element {
                                 {record.bound_skills.map((skill) => (
                                   <Tooltip key={`${skill.skill_id}-${skill.skill_code}`}>
                                     <TooltipTrigger asChild>
-                                      <Badge variant="info" className="cursor-default text-xs">
-                                        {skill.skill_name}
-                                      </Badge>
+                                      <span>
+                                        <Badge variant="info" className="cursor-default text-xs">
+                                          {skill.skill_name}
+                                        </Badge>
+                                      </span>
                                     </TooltipTrigger>
                                     <TooltipContent>
                                       <p>{skill.skill_id}</p>

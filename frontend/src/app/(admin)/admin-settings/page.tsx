@@ -9,6 +9,8 @@ import {
   type LlmRegistryModelRow,
   type LlmProviderHealthResult,
   type KbUploadApprovalMode,
+  type PdfParseEngineInfo,
+  type PdfParseEngineHealthReport,
   getLlmModelInfo,
   updateLlmModel,
   getLlmRegistry,
@@ -21,6 +23,9 @@ import {
   upsertLlmTaskRoute,
   getKbUploadApprovalMode,
   setKbUploadApprovalMode,
+  getPdfParseEngine,
+  updatePdfParseEngine,
+  checkPdfParseEngineHealth,
 } from "@/lib/api";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
@@ -30,14 +35,34 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PageSectionCard } from "@/components/shared/PageSectionCard";
 import { getStatusLabel } from "@/lib/i18n/status-map";
-import { Activity, Archive, BrainCircuit, Check, KeyRound, Power, PowerOff, Route, ShieldCheck } from "lucide-react";
+import { Activity, Archive, BrainCircuit, Check, FileSearch, KeyRound, Loader2, Power, PowerOff, Route, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
+
+const PDF_STRATEGY_LABELS: Record<string, string> = {
+  fast: "Fast",
+  vlm_ocr: "选择性 OCR",
+  force_vlm_ocr: "强制全页 OCR",
+};
+
+const HEALTH_BLOCKER_LABELS: Record<string, string> = {
+  default_engine_not_force_vlm_ocr: "默认引擎不是强制全页 OCR",
+  router_disabled: "PDF 解析路由未启用",
+  vlm_ocr_disabled: "OCR adapter 未启用",
+  internal_token_missing: "内部 OCR token 未配置",
+  api_base_missing: "OCR adapter API Base 未配置",
+  adapter_not_ready: "OCR adapter 未就绪",
+  live_probe_failed: "实时探测失败",
+};
 
 export default function AdminSettingsPage() {
   const [modelInfo, setModelInfo] = useState<LlmModelInfo | null>(null);
   const [registry, setRegistry] = useState<LlmRegistryInfo | null>(null);
+  const [pdfEngineInfo, setPdfEngineInfo] = useState<PdfParseEngineInfo | null>(null);
+  const [pdfEngineHealth, setPdfEngineHealth] = useState<PdfParseEngineHealthReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [savingPdfEngine, setSavingPdfEngine] = useState(false);
+  const [checkingPdfEngine, setCheckingPdfEngine] = useState(false);
   const [testingProviderId, setTestingProviderId] = useState<string | null>(null);
   const [providerHealth, setProviderHealth] = useState<Record<string, LlmProviderHealthResult>>({});
   const [fallbackModelId, setFallbackModelId] = useState("");
@@ -70,12 +95,14 @@ export default function AdminSettingsPage() {
 
   const loadModelInfo = useCallback(async () => {
     try {
-      const [info, registryInfo] = await Promise.all([
+      const [info, registryInfo, pdfInfo] = await Promise.all([
         getLlmModelInfo(),
         getLlmRegistry().catch(() => null),
+        getPdfParseEngine().catch(() => null),
       ]);
       setModelInfo(info);
       setRegistry(registryInfo);
+      setPdfEngineInfo(pdfInfo);
       setModelForm((prev) => ({
         ...prev,
         provider_id: prev.provider_id || registryInfo?.providers[0]?.provider_id || "",
@@ -103,6 +130,51 @@ export default function AdminSettingsPage() {
     setRegistry(registryInfo);
     setFallbackModelId((prev) => prev || registryInfo.models.find((m) => m.status === "enabled" && !m.is_default_chat)?.model_id || "");
     return registryInfo;
+  }, []);
+
+  const handlePdfEngineChange = useCallback(async (engine: string) => {
+    if (!pdfEngineInfo || engine === pdfEngineInfo.default_engine) return;
+    const providerLabel = pdfEngineInfo.ocr_provider_label || "当前 OCR provider";
+    if (engine === "force_vlm_ocr") {
+      const confirmed = confirm(
+        `切换到强制全页 OCR\n\n系统会把 PDF 每一页发送给 ${providerLabel}，不再因为文本层存在而跳过 OCR；如果 OCR 未配置或页面失败，解析会失败闭环。\n\n此设置影响新上传知识库文档和新建病例分析任务。\n\n确认切换？`
+      );
+      if (!confirmed) return;
+    } else if (engine === "vlm_ocr") {
+      const confirmed = confirm(
+        `切换到选择性 OCR\n\n系统会先读取 PDF 文本层，仅将低文本页发送给 ${providerLabel}。此设置影响新上传知识库文档和新建病例分析任务。\n\n确认切换？`
+      );
+      if (!confirmed) return;
+    }
+    setSavingPdfEngine(true);
+    setPdfEngineHealth(null);
+    try {
+      const info = await updatePdfParseEngine(engine);
+      setPdfEngineInfo(info);
+      toast.success(`默认解析引擎已切换为 ${PDF_STRATEGY_LABELS[info.default_engine] || info.default_engine}`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "切换 PDF 解析引擎失败");
+    } finally {
+      setSavingPdfEngine(false);
+    }
+  }, [pdfEngineInfo]);
+
+  const handlePdfEngineHealthCheck = useCallback(async () => {
+    setCheckingPdfEngine(true);
+    try {
+      const report = await checkPdfParseEngineHealth(true);
+      setPdfEngineHealth(report);
+      if (report.decision.ready_for_force_vlm_ocr) {
+        toast.success("OCR adapter live probe 通过");
+      } else {
+        const firstReason = report.decision.blocking_reasons[0];
+        toast.error(firstReason ? (HEALTH_BLOCKER_LABELS[firstReason] || firstReason) : "OCR adapter 尚未就绪");
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "OCR 探测失败");
+    } finally {
+      setCheckingPdfEngine(false);
+    }
   }, []);
 
   const handleSelectModel = useCallback(
@@ -380,6 +452,111 @@ export default function AdminSettingsPage() {
               <p className="border-t pt-3 text-xs text-muted-foreground">
                 切换后同进程生效，跨进程最多 30 秒生效。模型服务接管时，全局选择会覆盖系统任务路由；历史会话的单独模型选择不作为接管模式下的优先承诺。
               </p>
+            </div>
+          )}
+        </PageSectionCard>
+
+        <PageSectionCard
+          title="PDF 解析引擎"
+          description="配置新上传知识库文档和新建病例分析任务的 PDF 解析策略；真实 OCR provider 来自 adapter 环境。"
+        >
+          {loading ? (
+            <div className="space-y-3 p-5">
+              <Skeleton className="h-14 w-full" />
+              <Skeleton className="h-20 w-full" />
+            </div>
+          ) : !pdfEngineInfo ? (
+            <p className="px-5 py-4 text-sm text-muted-foreground">无法加载 PDF 解析配置</p>
+          ) : (
+            <div className="space-y-5 px-5 py-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant={pdfEngineInfo.ocr_adapter_ready ? "success" : "secondary"}>
+                  {pdfEngineInfo.ocr_provider_label || "未知 OCR provider"}
+                </Badge>
+                <Badge variant={pdfEngineInfo.ocr_adapter_ready ? "success" : "warning"}>
+                  adapter {pdfEngineInfo.ocr_adapter_ready ? "ready" : "not ready"}
+                </Badge>
+                <Badge variant={pdfEngineInfo.vlm_ocr_enabled ? "success" : "secondary"}>
+                  OCR {pdfEngineInfo.vlm_ocr_enabled ? "enabled" : "disabled"}
+                </Badge>
+                <Badge variant="outline">默认 {PDF_STRATEGY_LABELS[pdfEngineInfo.default_engine] || pdfEngineInfo.default_engine}</Badge>
+              </div>
+
+              <div className="grid gap-2 md:grid-cols-3">
+                {(pdfEngineInfo.available_engines || ["fast", "vlm_ocr", "force_vlm_ocr"]).map((engine) => {
+                  const selected = engine === pdfEngineInfo.default_engine;
+                  const needsOcr = engine !== "fast";
+                  const disabled = savingPdfEngine || (needsOcr && (!pdfEngineInfo.vlm_ocr_enabled || pdfEngineInfo.vlm_ocr_internal_token_configured === false));
+                  return (
+                    <button
+                      key={engine}
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => void handlePdfEngineChange(engine)}
+                      className={`min-h-[72px] rounded-md border px-3 py-3 text-left transition-colors ${
+                        selected
+                          ? "border-primary/50 bg-primary/5"
+                          : "border-border bg-background hover:border-primary/30 hover:bg-secondary/60"
+                      } disabled:cursor-not-allowed disabled:opacity-55`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-sm font-medium">{PDF_STRATEGY_LABELS[engine] || engine}</div>
+                          <div className="mt-1 text-xs leading-5 text-muted-foreground">
+                            {engine === "fast"
+                              ? "只读取文本层，不调用 OCR。"
+                              : engine === "vlm_ocr"
+                                ? "低文本页才发送给当前 OCR provider。"
+                                : "每一页都发送给当前 OCR provider。"}
+                          </div>
+                        </div>
+                        {selected ? <Check className="size-4 shrink-0 text-primary" /> : null}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex flex-col gap-3 border-t pt-4 lg:flex-row lg:items-center lg:justify-between">
+                <div className="min-w-0 text-xs leading-5 text-muted-foreground">
+                  当前入口仍沿用 50MB adapter 上传限制和业务 parser 的批次限制；切换 provider 需要改部署环境变量，不在 UI 运行时切换。
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void handlePdfEngineHealthCheck()}
+                  disabled={checkingPdfEngine || savingPdfEngine}
+                >
+                  {checkingPdfEngine ? <Loader2 className="size-4 animate-spin" /> : <FileSearch className="size-4" />}
+                  测试 OCR
+                </Button>
+              </div>
+
+              {pdfEngineHealth ? (
+                <div className="space-y-3 border-t pt-4">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant={pdfEngineHealth.decision.ready_for_force_vlm_ocr ? "success" : "danger"}>
+                      {pdfEngineHealth.decision.ready_for_force_vlm_ocr ? "可用于强制 OCR" : "未就绪"}
+                    </Badge>
+                    <span className="text-xs text-muted-foreground">
+                      live probe {pdfEngineHealth.live_probe.ran ? (pdfEngineHealth.live_probe.parse_status || "unknown") : "未执行"}
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      OCR 页 {pdfEngineHealth.live_probe.ocr_pages}/{pdfEngineHealth.live_probe.total_pages}
+                    </span>
+                  </div>
+                  {pdfEngineHealth.decision.blocking_reasons.length ? (
+                    <div className="flex flex-wrap gap-2">
+                      {pdfEngineHealth.decision.blocking_reasons.map((reason) => (
+                        <Badge key={reason} variant="warning">
+                          {HEALTH_BLOCKER_LABELS[reason] || reason}
+                        </Badge>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
           )}
         </PageSectionCard>

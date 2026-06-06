@@ -236,6 +236,20 @@ load_env() {
   set +a
 }
 
+validate_ocr_backend_env() {
+  case "${OCR_BACKEND:-mineru_api}" in
+    mineru_api)
+      [[ -n "${MINERU_API_TOKEN:-}" ]] || die "OCR_BACKEND=mineru_api 时 MINERU_API_TOKEN 不能为空"
+      [[ "${VLM_OCR_RETRY_LOCAL_TIMEOUT:-true}" == "false" ]] \
+        || die "OCR_BACKEND=mineru_api 时 VLM_OCR_RETRY_LOCAL_TIMEOUT 必须为 false，避免本地 timeout 后重复提交 MinerU"
+      ;;
+    zhipu_cloud|vllm)
+      [[ "${VLM_OCR_RETRY_LOCAL_TIMEOUT:-true}" == "true" ]] \
+        || die "OCR_BACKEND=${OCR_BACKEND} 回滚旧 provider 时 VLM_OCR_RETRY_LOCAL_TIMEOUT 必须为 true，保留旧 timeout retry 行为"
+      ;;
+  esac
+}
+
 ensure_clean_checkout() {
   if [[ "$ALLOW_DIRTY" == "true" ]]; then
     return 0
@@ -409,6 +423,7 @@ add_all_application_services() {
 
 derive_work_from_scope() {
   load_env
+  validate_ocr_backend_env
 
   case "$SCOPE" in
     all)
@@ -1006,6 +1021,7 @@ main() {
 
   copy_deploy_files
   load_env
+  validate_ocr_backend_env
   export IMAGE_TAG="$SHA_SHORT"
   run_db_migrations
   run_seed_import

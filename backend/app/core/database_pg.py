@@ -3921,7 +3921,7 @@ def init_pg_tables() -> None:
 
         # system_settings: seed default PDF parse engine from env config.
         # Respects PDF_PARSE_ENGINE_DEFAULT if set; otherwise defaults to
-        # force_vlm_ocr so new case-review PDFs are parsed by Zhipu OCR on every page.
+        # force_vlm_ocr so new case-review PDFs are parsed by the configured OCR provider on every page.
         from app.core.config import get_settings as _get_settings
         _seed_engine = _get_settings().pdf_parse_engine_default or "force_vlm_ocr"
         _seed_default_pdf_parse_strategy_setting(conn, default_strategy=_seed_engine)

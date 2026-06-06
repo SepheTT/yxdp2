@@ -46,6 +46,24 @@ class TestGlmOcrConfigDefaults(unittest.TestCase):
         s = self._get_clean_settings()
         self.assertEqual(s.vlm_ocr_timeout_seconds, 180)
 
+    def test_vlm_ocr_retry_local_timeout_defaults_true(self):
+        s = self._get_clean_settings()
+        self.assertTrue(s.vlm_ocr_retry_local_timeout)
+
+    def test_vlm_ocr_retry_local_timeout_can_be_disabled(self):
+        clean_env = {
+            k: v for k, v in os.environ.items()
+            if not k.startswith("VLM_OCR_") and k != "PDF_PARSE_ENGINE_DEFAULT"
+        }
+        clean_env["VLM_OCR_RETRY_LOCAL_TIMEOUT"] = "false"
+        with patch("app.core.config._load_env_file"), patch.dict(os.environ, clean_env, clear=True):
+            from app.core.config import get_settings
+            get_settings.cache_clear()
+            try:
+                self.assertFalse(get_settings().vlm_ocr_retry_local_timeout)
+            finally:
+                get_settings.cache_clear()
+
     def test_vlm_ocr_api_base_defaults_to_adapter(self):
         """api_base must default to the internal adapter, not a vendor endpoint."""
         s = self._get_clean_settings()

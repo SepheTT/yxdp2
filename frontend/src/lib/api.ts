@@ -3932,6 +3932,14 @@ export type PdfParseEngineInfo = {
   available_engines: string[];
   vlm_ocr_enabled: boolean;
   vlm_ocr_internal_token_configured?: boolean;
+  vlm_ocr_api_base_configured?: boolean;
+  ocr_provider?: string;
+  ocr_provider_label?: string;
+  ocr_provider_configured?: boolean;
+  ocr_adapter_ready?: boolean;
+  ocr_adapter_reachable?: boolean;
+  ocr_adapter_error?: string | null;
+  ocr_provider_runtime_switchable?: boolean;
 };
 
 export type PdfParseEngineHealthReport = {
@@ -3948,6 +3956,13 @@ export type PdfParseEngineHealthReport = {
     vlm_ocr_internal_token_configured: boolean;
     vlm_ocr_api_base_configured: boolean;
     vlm_ocr_max_pages: number;
+    ocr_provider?: string;
+    ocr_provider_label?: string;
+    ocr_provider_configured?: boolean;
+    ocr_adapter_ready?: boolean;
+    ocr_adapter_reachable?: boolean;
+    ocr_adapter_error?: string | null;
+    ocr_provider_runtime_switchable?: boolean;
   };
   live_probe: {
     requested: boolean;

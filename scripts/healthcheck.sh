@@ -297,17 +297,36 @@ fi
 
 # check_var 会累加 FAIL；保留 `|| true` 让 healthcheck 汇总所有失败项后统一退出。
 check_var "ADAPTER_INTERNAL_TOKEN" "OCR Adapter 内部调用令牌" || true
-case "${OCR_BACKEND:-zhipu_cloud}" in
+case "${OCR_BACKEND:-mineru_api}" in
+  mineru_api)
+    pass "OCR_BACKEND=mineru_api"
+    check_var "MINERU_API_TOKEN" "MinerU API token" || true
+    if [[ "${VLM_OCR_RETRY_LOCAL_TIMEOUT:-true}" == "false" ]]; then
+      pass "VLM_OCR_RETRY_LOCAL_TIMEOUT=false"
+    else
+      fail "OCR_BACKEND=mineru_api 时 VLM_OCR_RETRY_LOCAL_TIMEOUT 必须为 false，避免本地 timeout 后重复提交"
+    fi
+    ;;
   zhipu_cloud)
     pass "OCR_BACKEND=zhipu_cloud"
-    check_var "ZHIPU_API_KEY" "智谱 OCR API key" || true
+    check_var "ZHIPU_API_KEY" "旧云 OCR provider API key" || true
+    if [[ "${VLM_OCR_RETRY_LOCAL_TIMEOUT:-true}" == "true" ]]; then
+      pass "VLM_OCR_RETRY_LOCAL_TIMEOUT=true"
+    else
+      fail "OCR_BACKEND=zhipu_cloud 回滚旧 provider 时 VLM_OCR_RETRY_LOCAL_TIMEOUT 必须为 true，保留旧 timeout retry 行为"
+    fi
     ;;
   vllm)
     pass "OCR_BACKEND=vllm"
     check_var "VLLM_URL" "院内 VLM OCR chat completions URL" || true
+    if [[ "${VLM_OCR_RETRY_LOCAL_TIMEOUT:-true}" == "true" ]]; then
+      pass "VLM_OCR_RETRY_LOCAL_TIMEOUT=true"
+    else
+      fail "OCR_BACKEND=vllm 回滚旧 provider 时 VLM_OCR_RETRY_LOCAL_TIMEOUT 必须为 true，保留旧 timeout retry 行为"
+    fi
     ;;
   glmocr_sdk)
-    fail "OCR_BACKEND=glmocr_sdk 尚未在当前发布切片实现，请保持 OCR_BACKEND=zhipu_cloud 或 vllm"
+    fail "OCR_BACKEND=glmocr_sdk 尚未在当前发布切片实现，请使用 mineru_api / zhipu_cloud / vllm"
     ;;
   *)
     fail "OCR_BACKEND 取值非法: ${OCR_BACKEND:-}"

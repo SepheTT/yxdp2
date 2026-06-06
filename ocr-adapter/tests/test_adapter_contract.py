@@ -4,7 +4,10 @@ import importlib
 import os
 import base64
 import asyncio
+import io
+import json
 import unittest
+import zipfile
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from fastapi.testclient import TestClient
@@ -30,6 +33,18 @@ def _pdf_payload(*, pages: int = 2) -> dict:
         "model": "glm-ocr",
         "file": "data:application/pdf;base64," + base64.b64encode(data).decode("ascii"),
     }
+
+
+class _AsyncStreamResponse:
+    def __init__(self, content: bytes, *, status_code: int = 200, headers: dict | None = None, chunk_size: int = 65536):
+        self.status_code = status_code
+        self.headers = headers or {}
+        self._content = content
+        self._chunk_size = chunk_size
+
+    async def aiter_bytes(self):
+        for idx in range(0, len(self._content), self._chunk_size):
+            yield self._content[idx:idx + self._chunk_size]
 
 
 class AdapterContractTests(unittest.TestCase):
@@ -203,6 +218,86 @@ class AdapterContractTests(unittest.TestCase):
             "usage": usage or {"prompt_tokens": 1, "completion_tokens": 2, "total_tokens": 3},
         }
         return response
+
+    def _use_mineru_env(self, **overrides):
+        from app.config import get_settings
+
+        env = {
+            "OCR_BACKEND": "mineru_api",
+            "ADAPTER_INTERNAL_TOKEN": "internal-token",
+            "MINERU_API_BASE": "https://mineru.example",
+            "MINERU_API_TOKEN": "mineru-token",
+            "MINERU_MODEL_VERSION": "vlm",
+            "MINERU_IS_OCR": "true",
+            "MINERU_ENABLE_TABLE": "true",
+            "MINERU_ENABLE_FORMULA": "true",
+            "MINERU_APPLY_TIMEOUT_SECONDS": "15",
+            "MINERU_UPLOAD_TIMEOUT_SECONDS": "25",
+            "MINERU_POLL_TIMEOUT_SECONDS": "5",
+            "MINERU_POLL_INTERVAL_SECONDS": "1",
+            "MINERU_DOWNLOAD_TIMEOUT_SECONDS": "20",
+        }
+        env.update(overrides)
+        get_settings.cache_clear()
+        return patch.dict(os.environ, env, clear=True)
+
+    def _json_response(self, body: dict, *, status_code: int = 200, content: bytes | None = None) -> MagicMock:
+        response = MagicMock()
+        response.status_code = status_code
+        response.json.return_value = body
+        response.text = json.dumps(body, ensure_ascii=False)
+        response.content = content or b""
+        return response
+
+    def _zip_stream(self, content: bytes, *, status_code: int = 200, headers: dict | None = None):
+        stream_cm = AsyncMock()
+        stream_cm.__aenter__.return_value = _AsyncStreamResponse(content, status_code=status_code, headers=headers)
+        stream_cm.__aexit__.return_value = False
+        return stream_cm
+
+    def _mineru_zip(
+        self,
+        *,
+        legacy: bool = True,
+        unsafe_name: str | None = None,
+        duplicate_member: bool = False,
+        large_uncompressed: bool = False,
+    ) -> bytes:
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("full.md", "# 病历\n\n第一页文本\n\n第二页文本")
+            if duplicate_member:
+                zf.writestr("full.md", "# duplicate")
+            if large_uncompressed:
+                zf.writestr("large.txt", "x" * (1024 * 1024 + 1))
+            if legacy:
+                zf.writestr(
+                    "content_list.json",
+                    json.dumps(
+                        [
+                            {"type": "title", "text": "病历", "page_idx": 0},
+                            {"type": "text", "text": "第一页文本", "page_idx": 0},
+                            {"type": "table", "table_body": "<table><tr><td>项目</td><td>值</td></tr></table>", "page_idx": 1},
+                        ],
+                        ensure_ascii=False,
+                    ),
+                )
+            else:
+                zf.writestr(
+                    "content_list_v2.json",
+                    json.dumps(
+                        {
+                            "pages": [
+                                {"page_idx": 0, "paragraphs": [{"type": "paragraph", "paragraph_content": "第一页文本"}]},
+                                {"page_idx": 1, "paragraphs": [{"type": "table", "table_body": "<table><tr><td>二页</td></tr></table>"}]},
+                            ]
+                        },
+                        ensure_ascii=False,
+                    ),
+                )
+            if unsafe_name:
+                zf.writestr(unsafe_name, "bad")
+        return buf.getvalue()
 
     def test_vllm_ready_requires_valid_url(self):
         from app.config import AdapterConfigError, get_settings
@@ -389,6 +484,315 @@ class AdapterContractTests(unittest.TestCase):
         with self._use_vllm_env(VLLM_RENDER_DPI="1"):
             get_settings.cache_clear()
             self.assertEqual(get_settings().vllm_render_dpi, 96)
+
+    def test_mineru_ready_requires_token(self):
+        from app.config import AdapterConfigError, get_settings
+
+        with self._use_mineru_env(MINERU_API_TOKEN=""):
+            client = self._client()
+            try:
+                resp = client.get("/ready")
+            finally:
+                client.close()
+            self.assertEqual(resp.status_code, 503)
+            self.assertIn("MINERU_API_TOKEN is required", resp.json()["error"])
+            with self.assertRaises(AdapterConfigError):
+                with self._client():
+                    pass
+
+    def test_mineru_ready_rejects_html_model_for_pdf_adapter(self):
+        from app.config import AdapterConfigError
+
+        with self._use_mineru_env(MINERU_MODEL_VERSION="MinerU-HTML"):
+            client = self._client()
+            try:
+                resp = client.get("/ready")
+            finally:
+                client.close()
+            self.assertEqual(resp.status_code, 503)
+            self.assertIn("MINERU_MODEL_VERSION must be pipeline or vlm", resp.json()["error"])
+            with self.assertRaises(AdapterConfigError):
+                with self._client():
+                    pass
+
+    def test_mineru_data_id_is_sanitized_bounded_and_unique(self):
+        from app.backends.mineru_api import _make_data_id, _sanitize_data_id
+
+        sanitized = _sanitize_data_id(" run:abc/中文?value.. ")
+        self.assertEqual(sanitized, "run-abc-value")
+
+        with patch("app.backends.mineru_api.time.time", return_value=1700000000.123), \
+             patch("app.backends.mineru_api.secrets.token_hex", return_value="abcdef"):
+            data_id = _make_data_id("run:abc/中文?value", local_sequence=7)
+
+        self.assertLessEqual(len(data_id), 128)
+        self.assertEqual(data_id, "run-abc-value-1700000000123-abcdef-b7")
+        self.assertNotRegex(data_id, r"[^A-Za-z0-9_.-]")
+
+        first = _make_data_id("same-run", local_sequence=0)
+        second = _make_data_id("same-run", local_sequence=0)
+        self.assertNotEqual(first, second)
+
+    def test_mineru_batch_flow_uploads_file_and_normalizes_zip(self):
+        data_id = "run-1-1700000000000-abcdef-b0"
+        upload_resp = self._json_response({
+            "code": 0,
+            "data": {"batch_id": "batch-1", "file_urls": ["https://upload.example/signed"]},
+        })
+        result_resp = self._json_response({
+            "code": 0,
+            "data": {
+                "extract_result": [
+                    {
+                        "data_id": data_id,
+                        "file_name": f"{data_id}.pdf",
+                        "state": "done",
+                        "full_zip_url": "https://download.example/full.zip",
+                    }
+                ]
+            },
+        })
+        mock_client = AsyncMock()
+        mock_client.post.return_value = upload_resp
+        mock_client.put.return_value = self._json_response({})
+        mock_client.get.return_value = result_resp
+        mock_client.stream = MagicMock(return_value=self._zip_stream(self._mineru_zip()))
+        mock_cm = AsyncMock()
+        mock_cm.__aenter__.return_value = mock_client
+        mock_cm.__aexit__.return_value = False
+
+        with self._use_mineru_env():
+            with patch("app.backends.mineru_api._make_data_id", return_value=data_id):
+                with patch("app.backends.mineru_api.httpx.AsyncClient", return_value=mock_cm):
+                    with self._client() as client:
+                        resp = client.post(
+                            "/api/paas/v4/layout_parsing",
+                            json=_payload(),
+                            headers={
+                                "Authorization": "Bearer internal-token",
+                                "X-Trace-Context": '{"run_id":"run-1","user_id":"u-1"}',
+                            },
+                        )
+
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertEqual(body["data_info"]["backend"], "mineru_api")
+        self.assertEqual(body["data_info"]["batch_id"], "batch-1")
+        self.assertEqual(body["data_info"]["data_id"], data_id)
+        self.assertIn("第一页文本", body["md_results"])
+        self.assertEqual(len(body["layout_details"]), 2)
+
+        post_call = mock_client.post.call_args
+        self.assertEqual(post_call.args[0], "https://mineru.example/api/v4/file-urls/batch")
+        request_json = post_call.kwargs["json"]
+        self.assertEqual(request_json["model_version"], "vlm")
+        self.assertEqual(request_json["files"][0]["name"], f"{data_id}.pdf")
+        self.assertEqual(request_json["files"][0]["data_id"], data_id)
+        self.assertIs(request_json["files"][0]["is_ocr"], True)
+        self.assertEqual(post_call.kwargs["headers"]["Authorization"], "Bearer mineru-token")
+
+        put_call = mock_client.put.call_args
+        self.assertEqual(put_call.args[0], "https://upload.example/signed")
+        self.assertNotIn("headers", put_call.kwargs)
+
+    def test_mineru_content_list_v2_fallback_succeeds(self):
+        data_id = "run-1-1700000000000-abcdef-b0"
+        mock_client = AsyncMock()
+        mock_client.post.return_value = self._json_response({
+            "code": 0,
+            "data": {"batch_id": "batch-1", "file_urls": ["https://upload.example/signed"]},
+        })
+        mock_client.put.return_value = self._json_response({})
+        mock_client.get.return_value = self._json_response({
+            "code": 0,
+            "data": {"extract_result": [{"data_id": data_id, "state": "done", "full_zip_url": "https://download.example/full.zip"}]},
+        })
+        mock_client.stream = MagicMock(return_value=self._zip_stream(self._mineru_zip(legacy=False)))
+        mock_cm = AsyncMock()
+        mock_cm.__aenter__.return_value = mock_client
+        mock_cm.__aexit__.return_value = False
+
+        with self._use_mineru_env():
+            with patch("app.backends.mineru_api._make_data_id", return_value=data_id):
+                with patch("app.backends.mineru_api.httpx.AsyncClient", return_value=mock_cm):
+                    with self._client() as client:
+                        resp = client.post(
+                            "/api/paas/v4/layout_parsing",
+                            json=_payload(),
+                            headers={"Authorization": "Bearer internal-token"},
+                        )
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["data_info"]["content_list_version"], "v2")
+        self.assertEqual(len(resp.json()["layout_details"]), 2)
+
+    def test_mineru_poll_timeout_is_not_retryable(self):
+        data_id = "run-1-1700000000000-abcdef-b0"
+        mock_client = AsyncMock()
+        mock_client.post.return_value = self._json_response({
+            "code": 0,
+            "data": {"batch_id": "batch-1", "file_urls": ["https://upload.example/signed"]},
+        })
+        mock_client.put.return_value = self._json_response({})
+        mock_client.get.return_value = self._json_response({
+            "code": 0,
+            "data": {"extract_result": [{"data_id": data_id, "state": "running"}]},
+        })
+        mock_cm = AsyncMock()
+        mock_cm.__aenter__.return_value = mock_client
+        mock_cm.__aexit__.return_value = False
+
+        with self._use_mineru_env(MINERU_POLL_TIMEOUT_SECONDS="0.001", MINERU_POLL_INTERVAL_SECONDS="0.001"):
+            with patch("app.backends.mineru_api._make_data_id", return_value=data_id):
+                with patch("app.backends.mineru_api.httpx.AsyncClient", return_value=mock_cm):
+                    with self._client() as client:
+                        resp = client.post(
+                            "/api/paas/v4/layout_parsing",
+                            json=_payload(),
+                            headers={"Authorization": "Bearer internal-token"},
+                        )
+
+        self.assertEqual(resp.status_code, 504)
+        self.assertEqual(resp.json()["error"]["type"], "backend_timeout")
+        self.assertIs(resp.json()["error"]["retryable"], False)
+
+    def test_mineru_result_5xx_after_batch_is_not_backend_retryable(self):
+        data_id = "run-1-1700000000000-abcdef-b0"
+        mock_client = AsyncMock()
+        mock_client.post.return_value = self._json_response({
+            "code": 0,
+            "data": {"batch_id": "batch-1", "file_urls": ["https://upload.example/signed"]},
+        })
+        mock_client.put.return_value = self._json_response({})
+        mock_client.get.return_value = self._json_response({"error": "temporary"}, status_code=500)
+        mock_client.stream = MagicMock()
+        mock_cm = AsyncMock()
+        mock_cm.__aenter__.return_value = mock_client
+        mock_cm.__aexit__.return_value = False
+
+        with self._use_mineru_env():
+            with patch("app.backends.mineru_api._make_data_id", return_value=data_id):
+                with patch("app.backends.mineru_api.httpx.AsyncClient", return_value=mock_cm):
+                    with self._client() as client:
+                        resp = client.post(
+                            "/api/paas/v4/layout_parsing",
+                            json=_payload(),
+                            headers={"Authorization": "Bearer internal-token"},
+                        )
+
+        self.assertEqual(resp.status_code, 502)
+        self.assertEqual(resp.json()["error"]["type"], "backend_server_error")
+        self.assertIs(resp.json()["error"]["retryable"], False)
+        mock_client.stream.assert_not_called()
+
+    def test_mineru_zip_download_failure_after_batch_is_not_backend_retryable(self):
+        data_id = "run-1-1700000000000-abcdef-b0"
+        mock_client = AsyncMock()
+        mock_client.post.return_value = self._json_response({
+            "code": 0,
+            "data": {"batch_id": "batch-1", "file_urls": ["https://upload.example/signed"]},
+        })
+        mock_client.put.return_value = self._json_response({})
+        mock_client.get.return_value = self._json_response({
+            "code": 0,
+            "data": {"extract_result": [{"data_id": data_id, "state": "done", "full_zip_url": "https://download.example/full.zip"}]},
+        })
+        mock_client.stream = MagicMock(return_value=self._zip_stream(b"server error", status_code=502))
+        mock_cm = AsyncMock()
+        mock_cm.__aenter__.return_value = mock_client
+        mock_cm.__aexit__.return_value = False
+
+        with self._use_mineru_env():
+            with patch("app.backends.mineru_api._make_data_id", return_value=data_id):
+                with patch("app.backends.mineru_api.httpx.AsyncClient", return_value=mock_cm):
+                    with self._client() as client:
+                        resp = client.post(
+                            "/api/paas/v4/layout_parsing",
+                            json=_payload(),
+                            headers={"Authorization": "Bearer internal-token"},
+                        )
+
+        self.assertEqual(resp.status_code, 502)
+        self.assertEqual(resp.json()["error"]["type"], "backend_download_failed")
+        self.assertIs(resp.json()["error"]["retryable"], False)
+
+    def _post_mineru_done_with_zip(
+        self,
+        zip_bytes: bytes,
+        *,
+        env_overrides: dict | None = None,
+        stream_headers: dict | None = None,
+    ):
+        data_id = "run-1-1700000000000-abcdef-b0"
+        mock_client = AsyncMock()
+        mock_client.post.return_value = self._json_response({
+            "code": 0,
+            "data": {"batch_id": "batch-1", "file_urls": ["https://upload.example/signed"]},
+        })
+        mock_client.put.return_value = self._json_response({})
+        mock_client.get.return_value = self._json_response({
+            "code": 0,
+            "data": {"extract_result": [{"data_id": data_id, "state": "done", "full_zip_url": "https://download.example/full.zip"}]},
+        })
+        mock_client.stream = MagicMock(return_value=self._zip_stream(zip_bytes, headers=stream_headers))
+        mock_cm = AsyncMock()
+        mock_cm.__aenter__.return_value = mock_client
+        mock_cm.__aexit__.return_value = False
+
+        with self._use_mineru_env(**(env_overrides or {})):
+            with patch("app.backends.mineru_api._make_data_id", return_value=data_id):
+                with patch("app.backends.mineru_api.httpx.AsyncClient", return_value=mock_cm):
+                    with self._client() as client:
+                        return client.post(
+                            "/api/paas/v4/layout_parsing",
+                            json=_payload(),
+                            headers={"Authorization": "Bearer internal-token"},
+                        )
+
+    def test_mineru_rejects_unsafe_zip_member(self):
+        resp = self._post_mineru_done_with_zip(self._mineru_zip(unsafe_name="../evil.txt"))
+
+        self.assertEqual(resp.status_code, 502)
+        self.assertEqual(resp.json()["error"]["type"], "backend_invalid_zip")
+        self.assertIs(resp.json()["error"]["retryable"], False)
+
+    def test_mineru_rejects_duplicate_zip_member(self):
+        resp = self._post_mineru_done_with_zip(self._mineru_zip(duplicate_member=True))
+
+        self.assertEqual(resp.status_code, 502)
+        self.assertEqual(resp.json()["error"]["type"], "backend_invalid_zip")
+        self.assertIs(resp.json()["error"]["retryable"], False)
+
+    def test_mineru_rejects_uncompressed_zip_over_limit(self):
+        resp = self._post_mineru_done_with_zip(
+            self._mineru_zip(large_uncompressed=True),
+            env_overrides={"MINERU_ZIP_MAX_UNCOMPRESSED_MB": "1"},
+        )
+
+        self.assertEqual(resp.status_code, 502)
+        self.assertEqual(resp.json()["error"]["type"], "backend_invalid_zip")
+        self.assertIs(resp.json()["error"]["retryable"], False)
+
+    def test_mineru_rejects_compressed_zip_download_over_limit(self):
+        resp = self._post_mineru_done_with_zip(
+            b"x" * (1024 * 1024 + 1),
+            env_overrides={"MINERU_ZIP_MAX_COMPRESSED_MB": "1"},
+            stream_headers={"Content-Length": str(1024 * 1024 + 1)},
+        )
+
+        self.assertEqual(resp.status_code, 502)
+        self.assertEqual(resp.json()["error"]["type"], "backend_download_too_large")
+        self.assertIs(resp.json()["error"]["retryable"], False)
+
+    def test_mineru_rejects_streamed_zip_over_limit_without_content_length(self):
+        resp = self._post_mineru_done_with_zip(
+            b"x" * (1024 * 1024 + 1),
+            env_overrides={"MINERU_ZIP_MAX_COMPRESSED_MB": "1"},
+        )
+
+        self.assertEqual(resp.status_code, 502)
+        self.assertEqual(resp.json()["error"]["type"], "backend_download_too_large")
+        self.assertIs(resp.json()["error"]["retryable"], False)
 
 
 if __name__ == "__main__":

@@ -58,8 +58,8 @@ def parse_pdf_routed(
     - Non-PDF files: always use parse_non_pdf_document() regardless of strategy.
     - PDF_ENGINE_ROUTER_ENABLED=false: force fast text-layer parsing for all PDFs.
     - "fast": PyMuPDF text layer only, no OCR fallback.
-    - "vlm_ocr": selective GLM-OCR fallback for weak text-layer pages.
-    - "force_vlm_ocr": every page must be parsed by GLM-OCR; no text-layer fallback.
+    - "vlm_ocr": selective OCR adapter fallback for weak text-layer pages.
+    - "force_vlm_ocr": every page must be parsed by the OCR adapter; no text-layer fallback.
     - "legacy" / "opendataloader" / "adaptive" / unknown: fail closed.
 
     Degradation:

@@ -16,7 +16,14 @@ The service is intended to be reachable only inside the Docker network. Use
 ## Required Environment
 
 - `ADAPTER_INTERNAL_TOKEN`: shared internal token for business callers.
-- `OCR_BACKEND`: `zhipu_cloud` or `vllm`.
+- `OCR_BACKEND`: defaults to `mineru_api`; `zhipu_cloud` and `vllm` remain explicit rollback/private-provider options.
+- `MINERU_API_BASE`: defaults to `https://mineru.net`.
+- `MINERU_API_TOKEN`: required when `OCR_BACKEND=mineru_api`.
+- `MINERU_MODEL_VERSION`: defaults to `vlm`; the PDF adapter supports `pipeline` or `vlm`.
+- `MINERU_IS_OCR`: defaults to `true`.
+- `MINERU_ENABLE_TABLE` / `MINERU_ENABLE_FORMULA`: default to `true`.
+- `MINERU_POLL_TIMEOUT_SECONDS`: batch result polling budget, defaults to `100`.
+- `MINERU_ZIP_MAX_COMPRESSED_MB` / `MINERU_ZIP_MAX_UNCOMPRESSED_MB`: zip download and extraction limits, both default to `80`.
 - `ZHIPU_API_BASE`: defaults to `https://open.bigmodel.cn/api/paas/v4`.
 - `ZHIPU_API_KEY`: vendor key used only by the adapter.
 - `VLLM_URL`: required when `OCR_BACKEND=vllm`; must point to `/v1/chat/completions`.
@@ -29,8 +36,9 @@ The service is intended to be reachable only inside the Docker network. Use
 - `VLLM_TOTAL_TIMEOUT_SECONDS`: timeout for the whole OCR batch.
 - `ADAPTER_BACKEND_TIMEOUT`: defaults to `160`.
 
-For hospital private deployment, the business backend still calls
-`/api/paas/v4/layout_parsing` on this adapter. The adapter decodes the received
-OCR batch PDF, renders each page to PNG, calls the private
-OpenAI-compatible `/v1/chat/completions` endpoint once per page, and returns a
-zhipu-like layout parsing envelope.
+For MinerU deployment, the business backend still calls
+`/api/paas/v4/layout_parsing` on this adapter. The adapter submits a signed
+upload batch to MinerU, uploads the received OCR batch PDF, polls the batch
+result, downloads the output zip, and returns the same layout parsing envelope
+that the business backend already consumes. The business parser still enforces
+its current batch limits; this adapter does not turn on MinerU large-file mode.

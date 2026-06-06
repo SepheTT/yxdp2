@@ -72,9 +72,9 @@ def _assert_skill_active_published(skill: dict | None) -> None:
 def _clean_ocr_html(text: str) -> str:
     """Strip HTML artifacts from OCR output for cleaner LLM consumption.
 
-    GLM-OCR returns Markdown mixed with HTML tables/divs. This converts
-    HTML tables to tab-separated text and strips remaining tags, making
-    the content much easier for LLMs to parse and identify structure.
+    OCR providers may return Markdown mixed with HTML tables/divs. This converts
+    HTML tables to tab-separated text and strips remaining tags, making the
+    content much easier for LLMs to parse and identify structure.
     """
     if "<" not in text:
         return text

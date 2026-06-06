@@ -4,6 +4,7 @@ from __future__ import annotations
 import unittest
 import os
 import sys
+import json
 from tempfile import TemporaryDirectory
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -192,7 +193,7 @@ class TestRouterEnabledFlag(unittest.TestCase):
 
 
 class TestVlmOcrLayoutParsing(unittest.TestCase):
-    """Tests for GLM-OCR layout_parsing integration (_parse_pdf_batch_with_vlm)."""
+    """Tests for OCR adapter layout_parsing integration (_parse_pdf_batch_with_vlm)."""
 
     def _mock_settings(self, **overrides):
         s = MagicMock()
@@ -201,6 +202,7 @@ class TestVlmOcrLayoutParsing(unittest.TestCase):
         s.vlm_ocr_api_base = overrides.get("api_base", "https://api.example.com/v4")
         s.vlm_ocr_internal_token = overrides.get("internal_token", "internal-token")
         s.vlm_ocr_model = overrides.get("model", "glm-ocr")
+        s.vlm_ocr_retry_local_timeout = overrides.get("retry_local_timeout", True)
         return s
 
     def _mock_fitz_doc(self, total_pages: int):
@@ -487,6 +489,128 @@ class TestVlmOcrLayoutParsing(unittest.TestCase):
             result = _parse_pdf_batch_with_vlm(Path("/tmp/test.pdf"))
 
         self.assertEqual(result.parse_status, "failed")
+        self.assertEqual(mock_client.post.call_count, 4)
+
+    def test_timeout_retry_can_be_disabled(self):
+        import sys
+        from app.parsing.vlm_ocr_parser import _parse_pdf_batch_with_vlm
+
+        s = self._mock_settings(retry_local_timeout=False)
+        mock_fitz = MagicMock()
+        mock_fitz.open.return_value = self._mock_fitz_doc(3)
+
+        mock_client = MagicMock()
+        mock_client.__enter__ = MagicMock(return_value=mock_client)
+        mock_client.__exit__ = MagicMock(return_value=False)
+        mock_client.post.side_effect = httpx.TimeoutException("timeout")
+
+        mock_stat = MagicMock()
+        mock_stat.st_size = 1024
+
+        with patch("app.parsing.vlm_ocr_parser.get_settings", return_value=s), \
+             patch.dict(sys.modules, {"fitz": mock_fitz}), \
+             patch("app.parsing.vlm_ocr_parser.httpx.Client", return_value=mock_client), \
+             patch("app.parsing.vlm_ocr_parser.time.sleep") as mock_sleep, \
+             patch("pathlib.Path.stat", return_value=mock_stat), \
+             patch("pathlib.Path.read_bytes", return_value=b"%PDF"):
+            result = _parse_pdf_batch_with_vlm(Path("/tmp/test.pdf"))
+
+        self.assertEqual(result.parse_status, "failed")
+        self.assertEqual(mock_client.post.call_count, 1)
+        mock_sleep.assert_not_called()
+
+    def test_structured_backend_timeout_504_does_not_retry(self):
+        import sys
+        from app.parsing.vlm_ocr_parser import _parse_pdf_batch_with_vlm
+
+        s = self._mock_settings()
+        mock_fitz = MagicMock()
+        mock_fitz.open.return_value = self._mock_fitz_doc(3)
+        mock_stat = MagicMock()
+        mock_stat.st_size = 1024
+        mock_client = MagicMock()
+        mock_client.__enter__ = MagicMock(return_value=mock_client)
+        mock_client.__exit__ = MagicMock(return_value=False)
+        response = self._api_response(status_code=504)
+        response.json.return_value = {
+            "error": {"type": "backend_timeout", "message": "MinerU timed out", "retryable": False}
+        }
+        response.text = json.dumps(response.json.return_value)
+        mock_client.post.return_value = response
+
+        with patch("app.parsing.vlm_ocr_parser.get_settings", return_value=s), \
+             patch.dict(sys.modules, {"fitz": mock_fitz}), \
+             patch("app.parsing.vlm_ocr_parser.httpx.Client", return_value=mock_client), \
+             patch("app.parsing.vlm_ocr_parser.time.sleep") as mock_sleep, \
+             patch("pathlib.Path.stat", return_value=mock_stat), \
+             patch("pathlib.Path.read_bytes", return_value=b"%PDF"):
+            result = _parse_pdf_batch_with_vlm(Path("/tmp/test.pdf"))
+
+        self.assertEqual(result.parse_status, "failed")
+        self.assertEqual(mock_client.post.call_count, 1)
+        mock_sleep.assert_not_called()
+
+    def test_post_submission_502_retryable_false_does_not_retry(self):
+        import sys
+        from app.parsing.vlm_ocr_parser import _parse_pdf_batch_with_vlm
+
+        s = self._mock_settings()
+        mock_fitz = MagicMock()
+        mock_fitz.open.return_value = self._mock_fitz_doc(3)
+        mock_stat = MagicMock()
+        mock_stat.st_size = 1024
+        mock_client = MagicMock()
+        mock_client.__enter__ = MagicMock(return_value=mock_client)
+        mock_client.__exit__ = MagicMock(return_value=False)
+        response = self._api_response(status_code=502)
+        response.json.return_value = {
+            "error": {"type": "backend_invalid_zip", "message": "MinerU returned invalid zip", "retryable": False}
+        }
+        response.text = json.dumps(response.json.return_value)
+        mock_client.post.return_value = response
+
+        with patch("app.parsing.vlm_ocr_parser.get_settings", return_value=s), \
+             patch.dict(sys.modules, {"fitz": mock_fitz}), \
+             patch("app.parsing.vlm_ocr_parser.httpx.Client", return_value=mock_client), \
+             patch("app.parsing.vlm_ocr_parser.time.sleep") as mock_sleep, \
+             patch("pathlib.Path.stat", return_value=mock_stat), \
+             patch("pathlib.Path.read_bytes", return_value=b"%PDF"):
+            result = _parse_pdf_batch_with_vlm(Path("/tmp/test.pdf"))
+
+        self.assertEqual(result.parse_status, "failed")
+        self.assertEqual(mock_client.post.call_count, 1)
+        mock_sleep.assert_not_called()
+
+    def test_backend_timeout_504_without_retryable_false_still_retries(self):
+        import sys
+        from app.parsing.vlm_ocr_parser import _parse_pdf_batch_with_vlm
+
+        s = self._mock_settings()
+        mock_fitz = MagicMock()
+        mock_fitz.open.return_value = self._mock_fitz_doc(3)
+        mock_stat = MagicMock()
+        mock_stat.st_size = 1024
+        mock_client = MagicMock()
+        mock_client.__enter__ = MagicMock(return_value=mock_client)
+        mock_client.__exit__ = MagicMock(return_value=False)
+        response = self._api_response(status_code=504)
+        response.json.return_value = {
+            "error": {"type": "backend_timeout", "message": "legacy provider timed out"}
+        }
+        response.text = json.dumps(response.json.return_value)
+        mock_client.post.return_value = response
+
+        with patch("app.parsing.vlm_ocr_parser.get_settings", return_value=s), \
+             patch.dict(sys.modules, {"fitz": mock_fitz}), \
+             patch("app.parsing.vlm_ocr_parser.httpx.Client", return_value=mock_client), \
+             patch("app.parsing.vlm_ocr_parser.time.sleep") as mock_sleep, \
+             patch("pathlib.Path.stat", return_value=mock_stat), \
+             patch("pathlib.Path.read_bytes", return_value=b"%PDF"):
+            result = _parse_pdf_batch_with_vlm(Path("/tmp/test.pdf"))
+
+        self.assertEqual(result.parse_status, "failed")
+        self.assertEqual(mock_client.post.call_count, 4)
+        self.assertEqual(mock_sleep.call_count, 3)
 
     # --- Response parsing edge cases ---
 

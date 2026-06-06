@@ -21,6 +21,17 @@ class TestSystemSettingsPdfStrategy(unittest.TestCase):
         s.vlm_ocr_max_pages = 100
         return s
 
+    def _adapter_status(self, *, ready=True, provider="mineru_api"):
+        return {
+            "ocr_provider": provider,
+            "ocr_provider_label": "MinerU 精准解析" if provider == "mineru_api" else provider,
+            "ocr_provider_configured": ready,
+            "ocr_adapter_ready": ready,
+            "ocr_adapter_reachable": ready,
+            "ocr_adapter_error": None if ready else "adapter_not_ready",
+            "ocr_provider_runtime_switchable": False,
+        }
+
     @patch("app.parsing.pdf_router._is_router_enabled", return_value=True)
     @patch("app.services.system_settings_service.get_settings")
     @patch("app.services.system_settings_service.fetch_one")
@@ -74,17 +85,22 @@ class TestSystemSettingsPdfStrategy(unittest.TestCase):
             )
 
     @patch("app.parsing.pdf_router._is_router_enabled", return_value=True)
+    @patch("app.services.ocr_adapter_status_service.get_ocr_adapter_status")
     @patch("app.services.system_settings_service.get_settings")
     @patch("app.services.system_settings_service.fetch_one")
-    def test_engine_info_lists_current_strategies(self, mock_fetch, mock_settings, _mock_router):
+    def test_engine_info_lists_current_strategies(self, mock_fetch, mock_settings, mock_adapter_status, _mock_router):
         from app.services.system_settings_service import get_pdf_engine_info
 
         mock_fetch.return_value = {"setting_value_json": json.dumps("fast")}
         mock_settings.return_value = self._settings()
+        mock_adapter_status.return_value = self._adapter_status()
 
         info = get_pdf_engine_info(MagicMock())
         self.assertEqual(info["default_engine"], "fast")
         self.assertEqual(info["available_engines"], ["fast", "vlm_ocr", "force_vlm_ocr"])
+        self.assertEqual(info["ocr_provider"], "mineru_api")
+        self.assertEqual(info["ocr_provider_label"], "MinerU 精准解析")
+        self.assertTrue(info["ocr_adapter_ready"])
 
     @patch("app.parsing.pdf_router._is_router_enabled", return_value=True)
     @patch("app.services.system_settings_service.get_settings")
@@ -212,12 +228,14 @@ class TestSystemSettingsPdfStrategy(unittest.TestCase):
     @patch("app.parsing.pdf_router._is_router_enabled", return_value=True)
     @patch("app.parsing.pdf_router.parse_pdf_routed")
     @patch("app.services.system_settings_service._write_synthetic_pdf_engine_probe")
+    @patch("app.services.ocr_adapter_status_service.get_ocr_adapter_status")
     @patch("app.services.system_settings_service.get_settings")
     @patch("app.services.system_settings_service.fetch_one")
     def test_pdf_engine_health_live_probe_is_sanitized_success(
         self,
         mock_fetch,
         mock_settings,
+        mock_adapter_status,
         mock_write_probe,
         mock_parse,
         _mock_router,
@@ -227,6 +245,7 @@ class TestSystemSettingsPdfStrategy(unittest.TestCase):
 
         mock_fetch.return_value = {"setting_value_json": json.dumps("force_vlm_ocr")}
         mock_settings.return_value = self._settings(default="force_vlm_ocr", vlm_enabled=True, internal_token="secret-token")
+        mock_adapter_status.return_value = self._adapter_status()
         mock_write_probe.return_value = Path("/tmp/pdf-engine-health-synthetic.pdf")
         mock_parse.return_value = ParseResult(
             text="synthetic OCR text that must not leak",
@@ -243,6 +262,11 @@ class TestSystemSettingsPdfStrategy(unittest.TestCase):
 
         self.assertTrue(report["decision"]["ready_for_force_vlm_ocr"])
         self.assertEqual(report["decision"]["blocking_reasons"], [])
+        self.assertEqual(report["schema_version"], "pdf_engine_force_vlm_ocr_health/v2")
+        self.assertEqual(report["configuration"]["default_engine"], "force_vlm_ocr")
+        self.assertIn("router_enabled", report["configuration"])
+        self.assertEqual(report["configuration"]["ocr_provider"], "mineru_api")
+        self.assertTrue(report["configuration"]["ocr_adapter_ready"])
         self.assertTrue(report["live_probe"]["ran"])
         self.assertTrue(report["live_probe"]["passed"])
         self.assertEqual(report["live_probe"]["parse_sources"], ["force_vlm_ocr"])
@@ -260,12 +284,14 @@ class TestSystemSettingsPdfStrategy(unittest.TestCase):
     @patch("app.parsing.pdf_router._is_router_enabled", return_value=True)
     @patch("app.parsing.pdf_router.parse_pdf_routed")
     @patch("app.services.system_settings_service._write_synthetic_pdf_engine_probe")
+    @patch("app.services.ocr_adapter_status_service.get_ocr_adapter_status")
     @patch("app.services.system_settings_service.get_settings")
     @patch("app.services.system_settings_service.fetch_one")
     def test_pdf_engine_health_omits_unrecognized_parse_sources(
         self,
         mock_fetch,
         mock_settings,
+        mock_adapter_status,
         mock_write_probe,
         mock_parse,
         _mock_router,
@@ -275,6 +301,7 @@ class TestSystemSettingsPdfStrategy(unittest.TestCase):
 
         mock_fetch.return_value = {"setting_value_json": json.dumps("force_vlm_ocr")}
         mock_settings.return_value = self._settings(default="force_vlm_ocr", vlm_enabled=True, internal_token="token")
+        mock_adapter_status.return_value = self._adapter_status()
         mock_write_probe.return_value = Path("/tmp/pdf-engine-health-synthetic.pdf")
         mock_parse.return_value = ParseResult(
             text="text",
