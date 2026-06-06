@@ -2569,6 +2569,19 @@ def _external_selected_skill_snapshots(
     ]
 
 
+def _external_case_review_kb_docs_required(conn: Any, skill_version_id: str) -> bool:
+    version_id = str(skill_version_id or "").strip()
+    if not version_id:
+        return True
+    row = fetch_one(
+        conn,
+        "SELECT launch_contract_json FROM skill_versions WHERE skill_version_id = %s LIMIT 1",
+        (version_id,),
+    )
+    launch_contract = loads_json((row or {}).get("launch_contract_json"), {})
+    return not (isinstance(launch_contract, dict) and launch_contract.get("needs_kb_docs") is False)
+
+
 async def submit_external_review(
     conn: Any,
     *,
@@ -2592,11 +2605,13 @@ async def submit_external_review(
     """
     if not selected_skill_ids:
         raise ValueError("case_review_pdf requires selected_skill_ids")
+    request_options = request_options if isinstance(request_options, dict) else {}
+    skill_version_id = str(request_options.get("skill_version_id") or "").strip()
+    kb_docs_required = _external_case_review_kb_docs_required(conn, skill_version_id)
     configured_kb_doc_ids = [str(doc_id or "").strip() for doc_id in (kb_doc_ids or []) if str(doc_id or "").strip()]
-    if not configured_kb_doc_ids:
+    if kb_docs_required and not configured_kb_doc_ids:
         raise ValueError("case_review_pdf requires kb_doc_ids")
 
-    request_options = request_options if isinstance(request_options, dict) else {}
     runtime_options_raw = request_options.get("runtime_options")
     runtime_options_model = _external_review_runtime_options(runtime_options_raw if isinstance(runtime_options_raw, dict) else {})
     payload = CreateReviewRequest(
@@ -2610,7 +2625,6 @@ async def submit_external_review(
     )
 
     review_types, selected_skill_ids = _resolve_review_input(conn, payload, user_id=facade_user_id, role="member")
-    skill_version_id = str(request_options.get("skill_version_id") or "").strip()
     selected_skill_snapshots = _external_selected_skill_snapshots(conn, selected_skill_ids, skill_version_id)
     _load_external_facade_artifact_file(
         conn,
@@ -2629,16 +2643,18 @@ async def submit_external_review(
     from app.services.library_access_service import resolve_readable_doc_ids
     from app.services.system_settings_service import get_kb_default_pdf_parse_strategy
 
-    readable_doc_ids = set(
-        str(doc_id)
-        for doc_id in resolve_readable_doc_ids(conn, user_id=facade_user_id, is_admin=False)
-    )
-    bound_doc_ids = _bound_reference_doc_ids(conn, selected_skill_ids)
-    allowed_doc_ids = [
-        doc_id for doc_id in configured_kb_doc_ids if doc_id in readable_doc_ids and doc_id in bound_doc_ids
-    ]
-    if not allowed_doc_ids:
-        raise ValueError("case_review_pdf KB scope is empty")
+    allowed_doc_ids: list[str] = []
+    if kb_docs_required:
+        readable_doc_ids = set(
+            str(doc_id)
+            for doc_id in resolve_readable_doc_ids(conn, user_id=facade_user_id, is_admin=False)
+        )
+        bound_doc_ids = _bound_reference_doc_ids(conn, selected_skill_ids)
+        allowed_doc_ids = [
+            doc_id for doc_id in configured_kb_doc_ids if doc_id in readable_doc_ids and doc_id in bound_doc_ids
+        ]
+        if not allowed_doc_ids:
+            raise ValueError("case_review_pdf KB scope is empty")
 
     now = utc_now_iso()
     run_id = str(uuid.uuid4())
@@ -2650,13 +2666,14 @@ async def submit_external_review(
     runtime_options["version_id_for_run"] = skill_version_id
     runtime_options = _sanitize_debug_override_runtime(runtime_options)
 
-    _assert_kb_bindings_ready(
-        conn,
-        selected_skill_ids,
-        review_types,
-        strict_mode=bool(runtime_options.get("strict_mode", True)),
-        allow_case_only=bool(runtime_options.get("allow_case_only", False)),
-    )
+    if kb_docs_required:
+        _assert_kb_bindings_ready(
+            conn,
+            selected_skill_ids,
+            review_types,
+            strict_mode=bool(runtime_options.get("strict_mode", True)),
+            allow_case_only=bool(runtime_options.get("allow_case_only", False)),
+        )
     _approval_status, _dept_id = _resolve_review_approval_and_dept(conn, selected_skill_ids, facade_user_id)
     case_id, case_version = _ensure_review_case(
         conn,

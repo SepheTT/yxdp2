@@ -64,6 +64,36 @@ class CaseReviewPdfAdapterTests(unittest.TestCase):
         self.assertEqual(captured["request_options"]["skill_version_id"], "review-version-1")
         self.assertEqual(captured["request_options"]["patient_context"], {"chief_complaint": "fever"})
 
+    @patch("app.external.adapters._case_review_kb_docs_required", return_value=False)
+    @patch("app.external.adapters._import_external_artifact_as_file", return_value={"file_id": "file-1"})
+    def test_submit_allows_empty_kb_doc_ids_when_launch_contract_does_not_need_kb(
+        self,
+        mock_import,
+        _mock_kb_required,
+    ):
+        from app.external.adapters import CaseReviewPdfAdapter
+
+        captured: dict = {}
+
+        async def fake_submit_external_review(conn, **kwargs):
+            captured.update(kwargs)
+            return {"kind": "review_run", "run_id": "review-run-1", "case_id": "case-1"}
+
+        row = self._run_row()
+        row["runtime_options_json"] = json.dumps({"selected_skill_ids": ["review-skill-1"], "kb_doc_ids": []})
+        artifact = {
+            "artifact_id": "artifact-1",
+            "storage_key": "runs/tenant-1/ext/artifact-1",
+            "original_name": "case.pdf",
+        }
+        with patch("app.services.review_service.submit_external_review", side_effect=fake_submit_external_review):
+            ref = CaseReviewPdfAdapter().submit_or_run(MagicMock(), row, [artifact])
+
+        self.assertEqual(ref.kind, "review_run")
+        mock_import.assert_called_once()
+        self.assertEqual(captured["selected_skill_ids"], ["review-skill-1"])
+        self.assertEqual(captured["kb_doc_ids"], [])
+
     def test_submit_rejects_missing_kb_doc_ids(self):
         from app.external.adapters import CaseReviewPdfAdapter
 

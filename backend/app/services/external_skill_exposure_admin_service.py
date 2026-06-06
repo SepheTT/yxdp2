@@ -360,6 +360,7 @@ def validate_admin_exposure_request(
         skill_version_id=str(exposure["skill_version_id"]),
         tenant_id=_optional_string(exposure.get("tenant_id")),
     )
+    readiness = _readiness_for_existing_exposure(conn, readiness, exposure)
     errors: list[dict[str, str]] = []
     exposure_runtime_options = _loads_json(exposure.get("runtime_options_json"), {})
     readiness_accepted = False
@@ -510,10 +511,39 @@ def _readiness_for_requested_external_skill_id(readiness: dict[str, Any], extern
     if not suggested_external_skill_id or external_skill_id == suggested_external_skill_id:
         return readiness
 
+    return _readiness_without_blocker(readiness, "EXTERNAL_SKILL_ID_ALREADY_EXPOSED")
+
+
+def _readiness_for_existing_exposure(
+    conn: Any,
+    readiness: dict[str, Any],
+    exposure: dict[str, Any],
+) -> dict[str, Any]:
+    blocker_codes = {
+        str((blocker or {}).get("code") or "").strip()
+        for blocker in (readiness.get("blockers") or [])
+        if isinstance(blocker, dict)
+    }
+    if "EXTERNAL_SKILL_ID_ALREADY_EXPOSED" not in blocker_codes:
+        return readiness
+    external_skill_id = str(exposure.get("external_skill_id") or "").strip()
+    if not external_skill_id:
+        return readiness
+    collision = _load_external_skill_collision(
+        conn,
+        tenant_id=_optional_string(exposure.get("tenant_id")),
+        external_skill_id=external_skill_id,
+    )
+    if str((collision or {}).get("exposure_id") or "") != str(exposure.get("exposure_id") or ""):
+        return readiness
+    return _readiness_without_blocker(readiness, "EXTERNAL_SKILL_ID_ALREADY_EXPOSED")
+
+
+def _readiness_without_blocker(readiness: dict[str, Any], blocker_code: str) -> dict[str, Any]:
     blockers = [
         blocker
         for blocker in (readiness.get("blockers") or [])
-        if str((blocker or {}).get("code") or "").strip() != "EXTERNAL_SKILL_ID_ALREADY_EXPOSED"
+        if str((blocker or {}).get("code") or "").strip() != blocker_code
     ]
     if len(blockers) == len(readiness.get("blockers") or []):
         return readiness

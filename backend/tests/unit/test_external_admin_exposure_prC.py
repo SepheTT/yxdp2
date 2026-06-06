@@ -689,6 +689,87 @@ class AdminExposureApiServiceTests(unittest.TestCase):
         mock_execute.assert_not_called()
 
     @patch("app.services.external_skill_exposure_admin_service.resolve_external_exposure_readiness")
+    @patch("app.services.external_skill_exposure_admin_service.execute")
+    @patch("app.services.external_skill_exposure_admin_service.fetch_one")
+    def test_validate_request_ignores_current_exposure_suggested_id_collision(
+        self,
+        mock_fetch_one,
+        mock_execute,
+        mock_readiness,
+    ):
+        from app.services.external_skill_exposure_admin_service import validate_admin_exposure_request
+
+        exposure = _exposure_row(
+            exposure_id="exposure-0603",
+            external_skill_id="chart_qc_0603.v1",
+            skill_id="skill-0603",
+            skill_version_id="version-0603",
+            adapter_kind="case_review_pdf",
+            runtime_options_json=json.dumps({"selected_skill_ids": ["skill-0603"], "kb_doc_ids": []}),
+            file_policy_json=json.dumps(
+                {
+                    "max_files": 1,
+                    "allowed_content_types": ["application/pdf"],
+                    "max_file_size_bytes": 50 * 1024 * 1024,
+                }
+            ),
+        )
+        mock_fetch_one.side_effect = [
+            exposure,
+            {"exposure_id": "exposure-0603", "status": "active"},
+        ]
+        mock_readiness.return_value = {
+            "status": "setup_required",
+            "suggested_external_skill_id": "chart_qc_0603.v1",
+            "kb_docs_required": False,
+            "interface": {"label": "Single PDF Case Review API", "adapter_kind": "case_review_pdf", "implemented": True},
+            "contract": {
+                "accepts_text": False,
+                "accepts_files": True,
+                "files_required": True,
+                "file_count": {"min": 1, "max": 1},
+                "domain_shape": "case_review",
+                "result_shape": "case_review_report",
+            },
+            "blockers": [
+                {
+                    "code": "EXTERNAL_SKILL_ID_ALREADY_EXPOSED",
+                    "message": "An active exposure already uses the suggested external skill id for this tenant.",
+                }
+            ],
+            "suggested_file_policy": {
+                "max_files": 1,
+                "allowed_content_types": ["application/pdf"],
+                "max_file_size_bytes": 50 * 1024 * 1024,
+            },
+        }
+
+        result = validate_admin_exposure_request(
+            MagicMock(),
+            "exposure-0603",
+            {
+                "idempotency_key": "idem-0603",
+                "request": {
+                    "external_skill_id": "chart_qc_0603.v1",
+                    "input": {"case_name": "0603开放API本地测试"},
+                    "options": {"mode": "sandbox"},
+                },
+                "files": [
+                    {
+                        "client_file_id": "case_pdf",
+                        "original_name": "case.pdf",
+                        "content_type": "application/pdf",
+                        "size_bytes": 1024,
+                    }
+                ],
+            },
+        )
+
+        self.assertTrue(result["valid"])
+        self.assertEqual(result["checks"]["readiness_status"], "ready")
+        mock_execute.assert_not_called()
+
+    @patch("app.services.external_skill_exposure_admin_service.resolve_external_exposure_readiness")
     @patch("app.services.external_skill_exposure_admin_service.fetch_one")
     def test_validate_request_reports_format_errors_without_creating_run(self, mock_fetch_one, mock_readiness):
         from app.services.external_skill_exposure_admin_service import validate_admin_exposure_request

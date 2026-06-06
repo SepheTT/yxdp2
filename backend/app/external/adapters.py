@@ -413,6 +413,23 @@ def _case_review_request_options(run_row: dict[str, Any], runtime_options: dict[
     }
 
 
+def _case_review_kb_docs_required(conn: Any, run_row: dict[str, Any]) -> bool:
+    skill_version_id = str(run_row.get("skill_version_id") or "").strip()
+    if not skill_version_id:
+        return True
+    try:
+        row = fetch_one(
+            conn,
+            "SELECT launch_contract_json FROM skill_versions WHERE skill_version_id = %s LIMIT 1",
+            (skill_version_id,),
+        )
+    except Exception:
+        logger.warning("Failed to load skill launch contract for external case review", exc_info=True)
+        return True
+    launch_contract = _loads_json((row or {}).get("launch_contract_json"), {})
+    return not (isinstance(launch_contract, dict) and launch_contract.get("needs_kb_docs") is False)
+
+
 def _import_external_artifact_as_file(conn: Any, run_row: dict[str, Any], artifact: dict[str, Any]) -> dict[str, Any]:
     from app.services.external_skill_facade_service import _external_artifact_root, _resolve_artifact_path
     from app.services.upload_service import register_copied_file
@@ -846,7 +863,7 @@ class CaseReviewPdfAdapter:
         if not selected_skill_ids and run_row.get("skill_id"):
             selected_skill_ids = [str(run_row.get("skill_id"))]
         kb_doc_ids = _normalize_string_list(runtime_options.get("kb_doc_ids"))
-        if not kb_doc_ids:
+        if not kb_doc_ids and _case_review_kb_docs_required(conn, run_row):
             raise ValueError("case_review_pdf requires kb_doc_ids")
         if not str(run_row.get("skill_version_id") or "").strip():
             raise ValueError("case_review_pdf requires skill_version_id")
