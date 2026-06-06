@@ -50,6 +50,45 @@ def _display_text(value: Any) -> str:
     return "\n".join(line.strip() for line in str(value or "").splitlines() if line.strip())
 
 
+def _join_cn(items: list[Any]) -> str:
+    values: list[str] = []
+    seen: set[str] = set()
+    for item in items:
+        text = _display_text(item)
+        if text and text not in seen:
+            values.append(text)
+            seen.add(text)
+    return "、".join(values)
+
+
+def _brief_rule_requirement(rule: dict[str, Any]) -> str:
+    text = _display_text(rule.get("check_rule") or rule.get("rule_requirement") or rule.get("rule_name") or rule.get("rule_title") or "")
+    if not text:
+        return "本项质控要求"
+    text = re.sub(r"\s+", " ", text).strip()
+    if len(text) > 180:
+        return text[:180].rstrip("，。；、 ") + "..."
+    return text
+
+
+def _fact_gap_summary(
+    *,
+    requirement: str,
+    found_labels: list[Any],
+    missing_labels: list[Any],
+    target: str,
+    source_label: str,
+) -> str:
+    found = _join_cn(found_labels) or "暂无可校验项目"
+    missing = _join_cn(missing_labels) or "暂无"
+    return (
+        f"需复核：规则要求{requirement}。"
+        f"已在{source_label}中找到：{found}。"
+        f"还没有自动确认：{missing}。"
+        f"因此暂时不能自动判断{target}是否完整；这表示系统还没拿到可落地证据，不等同于病历一定缺少。"
+    )
+
+
 def _clean_preview_text(value: Any) -> str:
     text = re.sub(r"<[^>]+>", " ", str(value or ""))
     text = re.sub(r"[#|]+", " ", text)
@@ -959,8 +998,8 @@ def _diagnosis_consistency_for_death_case(
     return _result_for_rule(
         rule,
         status="review_needed",
-        summary="需复核：首页主要诊断已校验，且本例有死亡记录/死亡病例讨论，但自动程序未能稳定抽出可比对的死亡诊断文本。",
-        reasoning="死亡病例不再因普通出院记录缺失而卡住；但只有在首页主要诊断能与死亡诊断原文明确匹配时，才自动判符合。",
+        summary="需复核：已找到病案首页主要诊断，也找到了死亡记录/死亡病例讨论，但还没有自动确认可直接比对的死亡诊断文本。",
+        reasoning="死亡病例可用死亡记录或死亡病例讨论作为诊断一致性的对照；但只有两边诊断原文能明确匹配时，系统才自动判为符合。",
         source="llm_map_fact_gap",
         evidence_refs=refs,
         confidence=0.2,
@@ -1143,19 +1182,26 @@ def _resolve_0603_fact_layer_rule(
             return _result_for_rule(
                 rule,
                 status="pass",
-                summary="符合：事实层已校验入院记录包含规则要求的主要项目。",
-                reasoning="0603 使用已校验的入院记录字段存在性事实判断完整性；字段 quote 已由后端在 OCR 原文中校验通过。",
+                summary=f"符合：入院记录已自动确认包含规则要求的主要项目，包括：{_join_cn([label for _key, label in required_fields])}。",
+                reasoning="这些项目都有可落地的原文证据，系统可以直接判断入院记录完整。",
                 source="llm_map_fact_verified",
                 evidence_refs=refs,
                 confidence=0.84,
             )
         if refs:
             missing_labels = [label for label, fact in selected if fact is None]
+            found_labels = [label for label, fact in selected if fact]
             return _result_for_rule(
                 rule,
                 status="review_needed",
-                summary=f"需复核：事实层已校验入院记录部分项目，但未校验到{', '.join(missing_labels)}，不能自动确认入院记录完整。",
-                reasoning="0603 只在规则要求字段均有可落地 quote 时自动判符合；当前属于字段抽取缺口，不等同于病历原文一定缺少。",
+                summary=_fact_gap_summary(
+                    requirement="入院记录包含一般项目、主诉、现病史、既往史、个人史、婚姻史、月经生育史、家族史、体格检查、专科情况、辅助检查、初步诊断和医师签名",
+                    found_labels=found_labels,
+                    missing_labels=missing_labels,
+                    target="入院记录",
+                    source_label="入院记录",
+                ),
+                reasoning="只有规则要求的所有项目都有可落地原文证据时，系统才自动判为符合；当前缺少上述项目的可校验证据，所以需要人工复核。",
                 source="llm_map_fact_gap",
                 evidence_refs=refs,
                 confidence=0.2,
@@ -1183,19 +1229,26 @@ def _resolve_0603_fact_layer_rule(
             return _result_for_rule(
                 rule,
                 status="pass",
-                summary="符合：事实层已校验入院记录体格检查覆盖规则要求的主要部位和生命体征。",
-                reasoning="0603 使用已校验的体格检查字段存在性事实判断完整性；字段 quote 已由后端在 OCR 原文中校验通过。",
+                summary=f"符合：体格检查已自动确认覆盖规则要求的主要项目，包括：{_join_cn([label for _key, label in physical_fields])}。",
+                reasoning="这些体格检查项目都有可落地的原文证据，系统可以直接判断查体完整规范。",
                 source="llm_map_fact_verified",
                 evidence_refs=refs,
                 confidence=0.84,
             )
         if refs:
             missing_labels = [label for label, fact in selected if fact is None]
+            found_labels = [label for label, fact in selected if fact]
             return _result_for_rule(
                 rule,
                 status="review_needed",
-                summary=f"需复核：事实层已校验体格检查部分内容，但未校验到{', '.join(missing_labels)}，不能自动确认查体完整规范。",
-                reasoning="0603 只在规则要求查体项目均有可落地 quote 时自动判符合；当前属于字段抽取缺口，不等同于病历原文一定缺少。",
+                summary=_fact_gap_summary(
+                    requirement="体格检查覆盖生命体征、一般情况、皮肤黏膜、全身浅表淋巴结、头颈胸腹、肛门外生殖器、脊柱四肢和神经系统等项目",
+                    found_labels=found_labels,
+                    missing_labels=missing_labels,
+                    target="体格检查",
+                    source_label="体格检查",
+                ),
+                reasoning="只有规则要求的查体项目都有可落地原文证据时，系统才自动判为符合；当前缺少上述项目的可校验证据，所以需要人工复核。",
                 source="llm_map_fact_gap",
                 evidence_refs=refs,
                 confidence=0.2,
@@ -1207,8 +1260,8 @@ def _resolve_0603_fact_layer_rule(
             return _result_for_rule(
                 rule,
                 status="pass",
-                summary="符合：事实层已校验到出院医嘱中存在复诊/复查/随诊类告知。",
-                reasoning="0603 优先复用 LLM-first 病历地图的 qc_ready_facts；该事实 quote 已由后端在 OCR 原文中校验通过。",
+                summary="符合：出院医嘱中已找到复诊、复查或随诊类告知。",
+                reasoning="该告知内容有可落地的原文证据，系统可以直接判断本项符合。",
                 source="llm_map_fact_verified",
                 evidence_refs=refs,
                 confidence=0.86,
@@ -1220,8 +1273,8 @@ def _resolve_0603_fact_layer_rule(
             return _result_for_rule(
                 rule,
                 status="pass",
-                summary="符合：事实层已校验到首次病程记录中存在鉴别诊断相关内容。",
-                reasoning="0603 优先复用 LLM-first 病历地图的 qc_ready_facts；该事实 quote 已由后端在 OCR 原文中校验通过。",
+                summary="符合：首次病程记录中已找到鉴别诊断相关内容。",
+                reasoning="鉴别诊断内容有可落地的原文证据，系统可以直接判断本项符合。",
                 source="llm_map_fact_verified",
                 evidence_refs=refs,
                 confidence=0.86,
@@ -1268,8 +1321,8 @@ def _resolve_0603_fact_layer_rule(
                     return _result_for_rule(
                         rule,
                         status="issue",
-                        summary=f"不符合：事实层校验到会诊申请至到达/意见约 {worst[4]:.0f} 分钟，超过{threshold_label}要求。",
-                        reasoning="0603 使用已校验的会诊申请时间和到达/意见时间计算会诊时限；急会诊按10分钟，普通会诊按24小时。",
+                        summary=f"不符合：已找到会诊申请时间和到达/意见时间，间隔约 {worst[4]:.0f} 分钟，超过{threshold_label}要求。",
+                        reasoning="系统用原文中可校验的会诊时间计算时限；急会诊按10分钟，普通会诊按24小时。",
                         source="llm_map_fact_verified",
                         problem_items=[{"label": "会诊完成超时", "detail": f"申请 {_datetime_to_text(worst[2])}，到达/意见 {_datetime_to_text(worst[3])}"}],
                         evidence_refs=refs,
@@ -1279,8 +1332,8 @@ def _resolve_0603_fact_layer_rule(
                 return _result_for_rule(
                     rule,
                     status="pass",
-                    summary=f"符合：事实层已校验 {len(pairs)} 次会诊申请和到达/意见时间，最大间隔约 {max_minutes:.0f} 分钟，未超过对应时限要求。",
-                    reasoning="0603 使用已校验的会诊申请时间和到达/意见时间做确定性时限计算；急会诊按10分钟，普通会诊按24小时。",
+                    summary=f"符合：已找到 {len(pairs)} 次会诊申请时间和到达/意见时间，最大间隔约 {max_minutes:.0f} 分钟，未超过对应时限要求。",
+                    reasoning="系统用原文中可校验的会诊时间计算时限；急会诊按10分钟，普通会诊按24小时。",
                     source="llm_map_fact_verified",
                     evidence_refs=refs,
                     confidence=0.86,
@@ -1292,8 +1345,8 @@ def _resolve_0603_fact_layer_rule(
             return _result_for_rule(
                 rule,
                 status="pass",
-                summary="符合：事实层已校验到首次上级医师查房在规定时间内且包含诊疗计划/嘱托。",
-                reasoning="0603 优先复用 LLM-first 病历地图的 qc_ready_facts；该事实 quote 已由后端在 OCR 原文中校验通过。",
+                summary="符合：首次上级医师查房在规定时间内完成，并已找到诊疗计划或嘱托。",
+                reasoning="查房时间和计划内容都有可落地的原文证据，系统可以直接判断本项符合。",
                 source="llm_map_fact_verified",
                 evidence_refs=refs,
                 confidence=0.84,
@@ -1316,8 +1369,8 @@ def _resolve_0603_fact_layer_rule(
                 return _result_for_rule(
                     rule,
                     status="pass",
-                    summary=f"符合：事实层已校验到首次上级医师查房距入院约 {delta_hours:.1f} 小时，且包含诊疗计划/嘱托。",
-                    reasoning="0603 使用已校验的入院时间、上级医师查房时间和查房计划事实做确定性时间差计算。",
+                    summary=f"符合：已找到入院时间和首次上级医师查房时间，查房距入院约 {delta_hours:.1f} 小时，并包含诊疗计划或嘱托。",
+                    reasoning="系统用原文中可校验的入院时间、查房时间和计划内容判断本项符合。",
                     source="llm_map_fact_verified",
                     evidence_refs=refs,
                     confidence=0.84,
@@ -1336,8 +1389,8 @@ def _resolve_0603_fact_layer_rule(
                 return _result_for_rule(
                     rule,
                     status="pass",
-                    summary=f"符合：事实层已校验死亡时间和死亡病例讨论时间，讨论在死亡后 {delta_days} 天内完成。",
-                    reasoning="0603 使用已校验的死亡时间和死亡病例讨论时间做确定性日期差计算。",
+                    summary=f"符合：已找到死亡时间和死亡病例讨论时间，讨论在死亡后 {delta_days} 天内完成。",
+                    reasoning="系统用原文中可校验的死亡时间和讨论时间计算日期差，结果在1周要求内。",
                     source="llm_map_fact_verified",
                     evidence_refs=refs,
                     confidence=0.86,
@@ -1345,8 +1398,8 @@ def _resolve_0603_fact_layer_rule(
             return _result_for_rule(
                 rule,
                 status="issue",
-                summary=f"不符合：事实层校验到死亡病例讨论距死亡 {delta_days} 天，超过1周要求。",
-                reasoning="0603 使用已校验的死亡时间和死亡病例讨论时间做确定性日期差计算。",
+                summary=f"不符合：已找到死亡时间和死亡病例讨论时间，讨论距死亡 {delta_days} 天，超过1周要求。",
+                reasoning="系统用原文中可校验的死亡时间和讨论时间计算日期差，结果超过规则时限。",
                 source="llm_map_fact_verified",
                 problem_items=[{"label": "死亡病例讨论超时", "detail": f"死亡 {_datetime_to_text(death_at)}，讨论 {_datetime_to_text(discussion_at)}"}],
                 evidence_refs=refs,
@@ -1366,8 +1419,8 @@ def _resolve_0603_fact_layer_rule(
                 return _result_for_rule(
                     rule,
                     status="pass",
-                    summary="符合：事实层已校验到病案首页入院时间、出院时间、住院天数和主要诊断等关键字段。",
-                    reasoning="0603 优先复用 LLM-first 病历地图的 qc_ready_facts；关键字段 quote 已由后端在 OCR 原文中校验通过。",
+                    summary="符合：病案首页已自动确认包含入院时间、出院时间、住院天数和主要诊断等关键字段。",
+                    reasoning="这些首页关键字段都有可落地的原文证据，系统可以直接判断首页关键字段完整。",
                     source="llm_map_fact_verified",
                     evidence_refs=refs,
                     confidence=0.86,
@@ -1376,13 +1429,20 @@ def _resolve_0603_fact_layer_rule(
         if present_facts:
             labels = ("入院时间", "出院时间", "住院天数", "主要诊断")
             missing_labels = [label for label, fact in zip(labels, selected) if fact is None]
+            found_labels = [label for label, fact in zip(labels, selected) if fact]
             refs = _validated_fact_refs(present_facts, medical_record_map=medical_record_map, doc_text=doc_text)
             if refs:
                 return _result_for_rule(
                     rule,
                     status="review_needed",
-                    summary=f"需复核：事实层已校验到部分首页字段，但未校验到{', '.join(missing_labels)}，不能自动确认首页填写完整。",
-                    reasoning="0603 使用已校验事实层做首页字段完整性预判；未校验到的字段属于自动抽取缺口，不等同于病历原文一定缺少。",
+                    summary=_fact_gap_summary(
+                        requirement="病案首页填写完整、准确，至少能确认入院时间、出院时间、住院天数和主要诊断等关键字段",
+                        found_labels=found_labels,
+                        missing_labels=missing_labels,
+                        target="病案首页关键字段",
+                        source_label="病案首页",
+                    ),
+                    reasoning="只有首页关键字段都有可落地原文证据时，系统才自动判为符合；当前缺少上述字段的可校验证据，所以需要人工复核。",
                     source="llm_map_fact_gap",
                     evidence_refs=refs,
                     confidence=0.2,
@@ -1403,8 +1463,8 @@ def _resolve_0603_fact_layer_rule(
             return _result_for_rule(
                 rule,
                 status="review_needed",
-                summary="需复核：首页主要诊断已校验，但出院/死亡相关记录在病历地图中不稳定，不能自动核对诊断一致性。",
-                reasoning="0603 只在两侧诊断来源都稳定且有可落地 quote 时自动判断一致性；当前缺少稳定的对照文书。",
+                summary="需复核：已找到病案首页主要诊断，但出院记录或死亡相关记录没有被稳定识别，暂时不能自动核对诊断是否一致。",
+                reasoning="诊断一致性需要两侧都有稳定文书和可落地原文证据；当前缺少稳定的对照文书，所以需要人工复核。",
                 source="llm_map_fact_gap",
                 evidence_refs=refs,
                 confidence=0.2,
@@ -1993,7 +2053,7 @@ def _looks_like_diagnosis_absence_claim(item: dict[str, Any], rule: dict[str, An
     return any(token in text for token in ("漏诊", "误诊", "诊断不", "缺少诊断", "未列入诊断", "未记录诊断"))
 
 
-def _diagnosis_source_text(medical_record_map: dict[str, Any], doc_text: dict[str, str]) -> str:
+def _diagnosis_source_doc_ids(medical_record_map: dict[str, Any], doc_text: dict[str, str]) -> list[str]:
     doc_ids: list[str] = []
     for label in ("病案首页", "入院记录", "首次病程记录"):
         for doc in _docs_matching_label(medical_record_map, label):
@@ -2004,7 +2064,43 @@ def _diagnosis_source_text(medical_record_map: dict[str, Any], doc_text: dict[st
         compact = _compact(text)
         if any(anchor in compact for anchor in ("入院诊断", "初步诊断", "主要诊断", "诊断依据")) and doc_id not in doc_ids:
             doc_ids.append(doc_id)
+    return doc_ids
+
+
+def _diagnosis_source_text(medical_record_map: dict[str, Any], doc_text: dict[str, str]) -> str:
+    doc_ids = _diagnosis_source_doc_ids(medical_record_map, doc_text)
     return "\n".join(doc_text.get(doc_id, "") for doc_id in doc_ids if doc_text.get(doc_id)).strip()
+
+
+def _diagnosis_missing_target_present_ref(
+    item: dict[str, Any],
+    *,
+    rule: dict[str, Any],
+    medical_record_map: dict[str, Any],
+    doc_text: dict[str, str],
+) -> tuple[str | None, dict[str, Any] | None]:
+    if not _looks_like_diagnosis_absence_claim(item, rule):
+        return None, None
+    doc_ids = _diagnosis_source_doc_ids(medical_record_map, doc_text)
+    if not doc_ids:
+        return None, None
+    for target in _missing_targets_from_result(item):
+        compact_target = _compact(target)
+        if not compact_target:
+            continue
+        for doc_id in doc_ids:
+            text = doc_text.get(doc_id, "")
+            if compact_target not in _compact(text):
+                continue
+            ref = _validated_text_ref_for_doc(
+                doc_id,
+                text,
+                target,
+                medical_record_map=medical_record_map,
+                doc_text=doc_text,
+            )
+            return target, ref
+    return None, None
 
 
 def _diagnosis_missing_target_already_present(
@@ -2014,16 +2110,13 @@ def _diagnosis_missing_target_already_present(
     medical_record_map: dict[str, Any],
     doc_text: dict[str, str],
 ) -> str | None:
-    if not _looks_like_diagnosis_absence_claim(item, rule):
-        return None
-    source_text = _compact(_diagnosis_source_text(medical_record_map, doc_text))
-    if not source_text:
-        return None
-    for target in _missing_targets_from_result(item):
-        compact_target = _compact(target)
-        if compact_target and compact_target in source_text:
-            return target
-    return None
+    target, _ref = _diagnosis_missing_target_present_ref(
+        item,
+        rule=rule,
+        medical_record_map=medical_record_map,
+        doc_text=doc_text,
+    )
+    return target
 
 
 _ABSENCE_TARGET_RE = re.compile(
@@ -2120,6 +2213,26 @@ def _claimed_missing_target_present_in_validated_quote(
     return None
 
 
+def _issue_only_claims_absence_of_target(item: dict[str, Any], target: str) -> bool:
+    problem_items = [problem for problem in item.get("problem_items") or [] if isinstance(problem, dict)]
+    if not problem_items:
+        return True
+    variants = _target_variants(target)
+    if not variants:
+        return False
+    for problem in problem_items:
+        text = " ".join(
+            str(problem.get(key) or "")
+            for key in ("label", "detail", "missing_target", "claimed_absent_term")
+        )
+        compact_text = _compact(text)
+        if not any(variant in compact_text for variant in variants):
+            return False
+        if not any(token in text for token in ("缺", "漏", "未", "无", "没有", "遗漏")):
+            return False
+    return True
+
+
 def _has_stable_document(medical_record_map: dict[str, Any], label: str) -> bool:
     return bool(_docs_matching_label(medical_record_map, label))
 
@@ -2157,33 +2270,58 @@ def _normalize_llm_result(
         else:
             validation_errors.extend(f"problem_{index}:{error}" for error in problem_errors or ["missing_problem_evidence"])
     landed = top_landed or bool(validated_problem_items)
-    existing_missing_target = _diagnosis_missing_target_already_present(
+    existing_missing_target, existing_target_ref = _diagnosis_missing_target_present_ref(
         item,
         rule=rule,
         medical_record_map=medical_record_map,
         doc_text=doc_text,
     )
     if status == "issue" and existing_missing_target:
-        status = "review_needed"
         validated_problem_items = []
-        validated_refs = []
         validation_errors.append(f"claimed_missing_target_present_in_diagnosis_sources:{existing_missing_target}")
-        item = {
-            **item,
-            "summary": f"需复核：模型声称缺少“{existing_missing_target}”，但诊断来源文书中已出现该内容，未自动判为明确缺陷。",
-            "reasoning": "0603 对漏诊/缺诊类 issue 进行全源复核；被声称缺失的诊断已在诊断来源中出现。",
-        }
+        if _issue_only_claims_absence_of_target(item, existing_missing_target) and existing_target_ref:
+            status = "pass"
+            validated_refs = [existing_target_ref]
+            item = {
+                **item,
+                "summary": f"符合：本项检查诊断是否完整。已在诊断来源文书中找到“{existing_missing_target}”，未发现该诊断漏记。",
+                "reasoning": "漏诊/缺诊类结论必须核对所有诊断来源；该诊断已在原文中出现，因此撤销不符合结论并判为符合。",
+            }
+        else:
+            status = "review_needed"
+            validated_refs = []
+            requirement = _brief_rule_requirement(rule)
+            item = {
+                **item,
+                "summary": (
+                    f"需复核：规则要求：{requirement}。"
+                    "当前没有足够原文证据支持“不符合”结论，系统不能直接判为不符合，需要人工复核。"
+                ),
+                "reasoning": "漏诊/缺诊类结论必须核对所有诊断来源；当前证据不足以支持不符合，也不足以安全改判为符合。",
+            }
     contradictory_quote_target = _claimed_missing_target_present_in_validated_quote(item, validated_refs)
     if status == "issue" and contradictory_quote_target:
-        status = "review_needed"
         validated_problem_items = []
-        validated_refs = []
         validation_errors.append(f"claimed_missing_target_present_in_validated_quote:{contradictory_quote_target}")
-        item = {
-            **item,
-            "summary": f"需复核：模型声称缺少“{contradictory_quote_target}”，但其引用的原文证据已出现该内容，未自动判为明确缺陷。",
-            "reasoning": "0603 对 issue 的落地证据做一致性校验；本条缺失结论与其引用的原文证据相互矛盾。",
-        }
+        if _issue_only_claims_absence_of_target(item, contradictory_quote_target):
+            status = "pass"
+            item = {
+                **item,
+                "summary": f"符合：本项检查是否记录“{contradictory_quote_target}”。已在原文证据中找到相关内容，未发现该项缺失。",
+                "reasoning": "不符合结论必须和引用证据一致；引用证据已经包含被认为缺失的内容，因此撤销不符合结论并判为符合。",
+            }
+        else:
+            status = "review_needed"
+            validated_refs = []
+            requirement = _brief_rule_requirement(rule)
+            item = {
+                **item,
+                "summary": (
+                    f"需复核：规则要求：{requirement}。"
+                    "当前没有足够原文证据支持“不符合”结论，系统不能直接判为不符合，需要人工复核。"
+                ),
+                "reasoning": "不符合结论必须和引用证据一致；当前证据不足以支持不符合，也不足以安全改判为符合。",
+            }
     if status == "issue" and code == "3.3.2" and not _has_stable_document(medical_record_map, "出院记录"):
         status = "review_needed"
         validated_problem_items = []
@@ -2196,17 +2334,27 @@ def _normalize_llm_result(
         }
     if status == "issue" and problem_items and len(validated_problem_items) < len(problem_items):
         status = "review_needed"
+        requirement = _brief_rule_requirement(rule)
         item = {
             **item,
-            "summary": "需复核：模型列出的具体问题没有逐条落地证据，未自动判为明确缺陷。",
-            "reasoning": "0603 要求 issue 的每个 problem_item 均有可验证证据；当前至少一项具体问题缺少落地证据。",
+            "summary": (
+                f"需复核：规则要求：{requirement}。"
+                "本项列出的具体问题中，至少一个没有可落地的原文证据。"
+                "系统不能把没有证据的问题当成不符合，需要人工复核。"
+            ),
+            "reasoning": "不符合结论中的每个具体问题都必须有可验证证据；当前至少一项具体问题缺少落地证据。",
         }
     elif status == "issue" and not landed:
         status = "review_needed"
+        requirement = _brief_rule_requirement(rule)
         item = {
             **item,
-            "summary": "需复核：模型给出的缺陷证据无法落到当前病历地图或原文摘录，未自动判为明确缺陷。",
-            "reasoning": "0603 要求 issue 必须有可验证证据；本条证据校验未通过。",
+            "summary": (
+                f"需复核：规则要求：{requirement}。"
+                "本项暂时没有找到能落到当前病历地图或原文摘录的证据。"
+                "系统不能把没有可验证证据的问题当成不符合，需要人工复核。"
+            ),
+            "reasoning": "不符合结论必须有可验证证据；本条证据校验未通过。",
         }
     return {
         "code": code,
@@ -2217,9 +2365,9 @@ def _normalize_llm_result(
         "summary": _display_text(item.get("summary") or ""),
         "reasoning": _display_text(item.get("reasoning") or ""),
         "problem_items": validated_problem_items if status == "issue" else [],
-        "evidence_refs": validated_refs if status == "issue" else [],
+        "evidence_refs": validated_refs if status in {"pass", "issue"} else [],
         "confidence": item.get("confidence"),
-        "source": "llm_structured_verified" if status == "issue" else "llm_structured",
+        "source": "llm_structured_verified" if status in {"pass", "issue"} and validated_refs else "llm_structured",
         "evidence_validation_errors": validation_errors,
     }
 
@@ -2398,15 +2546,15 @@ def run_chart_qc_0603(state: GraphState, conn: Any) -> GraphState:
                         if retry_item:
                             _append_normalized_result(rule, retry_item, retry_meta)
                         else:
-                            results.append(_review_needed_missing_result(rule, "需复核：LLM 未返回该检查点的结构化结果。"))
+                            results.append(_review_needed_missing_result(rule, "需复核：自动质控暂未形成本检查点的结构化结果。"))
                 except Exception as exc:  # noqa: BLE001
                     llm_errors.append({"message": str(exc), "rule_codes": [_rule_code(rule) for rule in missing_rules], "retry": "missing_batch"})
                     for rule in missing_rules:
-                        results.append(_review_needed_missing_result(rule, "需复核：LLM 调用失败，未自动判定。"))
+                        results.append(_review_needed_missing_result(rule, "需复核：自动质控暂未完成本检查点判断。"))
         except Exception as exc:  # noqa: BLE001
             llm_errors.append({"message": str(exc), "rule_codes": [_rule_code(rule) for rule in batch]})
             for rule in batch:
-                results.append(_review_needed_missing_result(rule, "需复核：LLM 调用失败，未自动判定。"))
+                results.append(_review_needed_missing_result(rule, "需复核：自动质控暂未完成本检查点判断。"))
 
     order = {code: index for index, code in enumerate(rule_by_code.keys())}
     results.sort(key=lambda item: order.get(str(item.get("code") or ""), 9999))

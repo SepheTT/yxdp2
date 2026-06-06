@@ -1475,7 +1475,47 @@ class ChartQc0603RunnerTests(unittest.TestCase):
         self.assertIsNotNone(result)
         self.assertEqual(result["status"], "review_needed")
         self.assertEqual(result["source"], "llm_map_fact_gap")
+        self.assertIn("规则要求", result["summary"])
+        self.assertIn("已在入院记录中找到", result["summary"])
+        self.assertIn("还没有自动确认", result["summary"])
         self.assertIn("医师签名", result["summary"])
+        self.assertNotIn("事实层", result["summary"])
+
+    def test_physical_exam_partial_fields_return_plain_review_summary(self) -> None:
+        from app.graph.nodes.chart_qc_0603 import _resolve_0603_fact_layer_rule
+
+        facts = [
+            ("admission_physical_vitals_present", "T 36.3℃ P 100次/分 R 21次/分 BP 118/77mmHg"),
+            ("admission_physical_general_condition_present", "一般情况：慢性病容。"),
+            ("admission_physical_chest_present", "胸部：胸廓对称。"),
+        ]
+        result = _resolve_0603_fact_layer_rule(
+            {"rule_code": "1.1.2", "rule_title": "体格检查完整", "check_rule": "体格检查完整规范"},
+            medical_record_map={
+                "documents": [{"doc_id": "doc_in", "display_name": "入院记录", "section_type": "入院记录"}],
+                "document_inventory": [],
+                "qc_ready_facts": [
+                    {
+                        "fact_key": key,
+                        "value": True,
+                        "value_text": "存在",
+                        "doc_id": "doc_in",
+                        "evidence_quote": quote,
+                        "validation_status": "validated",
+                    }
+                    for key, quote in facts
+                ],
+            },
+            doc_text={"doc_in": "\n".join(quote for _key, quote in facts)},
+        )
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result["status"], "review_needed")
+        self.assertIn("规则要求", result["summary"])
+        self.assertIn("已在体格检查中找到", result["summary"])
+        self.assertIn("还没有自动确认", result["summary"])
+        self.assertIn("全身浅表淋巴结", result["summary"])
+        self.assertNotIn("事实层", result["summary"])
 
     def test_superior_round_fact_layer_computes_within_48_hours(self) -> None:
         from app.graph.nodes.chart_qc_0603 import _resolve_0603_fact_layer_rule
@@ -1962,8 +2002,13 @@ class ChartQc0603RunnerTests(unittest.TestCase):
             doc_text={"doc_0001": "入院记录 入院诊断：肺癌，化疗后骨髓抑制。"},
         )
 
-        self.assertEqual(result["status"], "review_needed")
+        self.assertEqual(result["status"], "pass")
+        self.assertIn("符合", result["summary"])
+        self.assertIn("诊断来源文书中找到", result["summary"])
+        self.assertNotIn("模型声称", result["summary"])
+        self.assertNotIn("需复核", result["summary"])
         self.assertIn("化疗后骨髓抑制", result["summary"])
+        self.assertTrue(result["evidence_refs"])
         self.assertTrue(any("claimed_missing_target_present" in error for error in result["evidence_validation_errors"]))
 
     def test_missing_diagnosis_claim_uses_quoted_target_when_structured_field_missing(self) -> None:
@@ -2007,8 +2052,13 @@ class ChartQc0603RunnerTests(unittest.TestCase):
             },
         )
 
-        self.assertEqual(result["status"], "review_needed")
+        self.assertEqual(result["status"], "pass")
+        self.assertIn("符合", result["summary"])
+        self.assertIn("诊断来源文书中找到", result["summary"])
+        self.assertNotIn("模型声称", result["summary"])
+        self.assertNotIn("需复核", result["summary"])
         self.assertIn("化疗后骨髓抑制", result["summary"])
+        self.assertTrue(result["evidence_refs"])
 
     def test_issue_claiming_missing_target_is_downgraded_when_validated_quote_contains_it(self) -> None:
         from app.graph.nodes.chart_qc_0603 import _normalize_llm_result
@@ -2046,8 +2096,13 @@ class ChartQc0603RunnerTests(unittest.TestCase):
             doc_text={"doc_0004": "首次病程记录\n鉴别诊断：病理诊断明确，无需鉴别。\n诊疗计划：继续治疗。"},
         )
 
-        self.assertEqual(result["status"], "review_needed")
+        self.assertEqual(result["status"], "pass")
+        self.assertIn("符合", result["summary"])
+        self.assertIn("原文证据中找到", result["summary"])
         self.assertIn("鉴别诊断", result["summary"])
+        self.assertNotIn("模型声称", result["summary"])
+        self.assertNotIn("需复核", result["summary"])
+        self.assertTrue(result["evidence_refs"])
         self.assertTrue(
             any("claimed_missing_target_present_in_validated_quote" in error for error in result["evidence_validation_errors"])
         )
@@ -2112,6 +2167,8 @@ class ChartQc0603RunnerTests(unittest.TestCase):
         )
         self.assertEqual(result["status"], "review_needed")
         self.assertEqual(result["problem_items"], [])
+        self.assertIn("没有可落地的原文证据", result["summary"])
+        self.assertNotIn("模型列出的具体问题", result["summary"])
         self.assertTrue(any("problem_1" in error for error in result["evidence_validation_errors"]))
 
     def test_top_level_landed_evidence_no_longer_supports_problem_item(self) -> None:
@@ -2132,6 +2189,7 @@ class ChartQc0603RunnerTests(unittest.TestCase):
 
         self.assertEqual(result["status"], "review_needed")
         self.assertEqual(result["problem_items"], [])
+        self.assertIn("没有可落地的原文证据", result["summary"])
 
     def test_signature_rules_pass_when_ocr_signature_is_present(self) -> None:
         from app.graph.nodes.chart_qc_0603 import _resolve_0603_fact_layer_rule
