@@ -843,6 +843,56 @@ class TestPinnedSkillSessionRecovery(unittest.TestCase):
         self.assertEqual(progress["tc-pending"]["status"], "running")
         self.assertEqual(progress["tc-pending"]["events"][0]["seq"], 30)
 
+    def test_list_session_general_runs_reads_chat_tool_rows_from_general_runs(self):
+        from app.api.v1.chat import _list_session_general_runs
+
+        conn = MagicMock()
+        candidate_runs = [
+            {
+                "run_id": "run-chat",
+                "status": "running",
+                "runtime_mode": "deep_agent",
+                "created_at": "2026-03-25T00:04:01+00:00",
+                "started_at": "2026-03-25T00:04:01+00:00",
+                "ended_at": None,
+                "duration_ms": None,
+                "error_text": None,
+                "output": "",
+                "output_artifacts_json": None,
+                "warnings_json": None,
+                "options_json": '{"_source":"chat_tool","chat_session_id":"s1"}',
+                "last_heartbeat_at": None,
+            },
+            {
+                "run_id": "run-other-session",
+                "status": "running",
+                "runtime_mode": "deep_agent",
+                "created_at": "2026-03-25T00:04:02+00:00",
+                "started_at": "2026-03-25T00:04:02+00:00",
+                "ended_at": None,
+                "duration_ms": None,
+                "error_text": None,
+                "output": "",
+                "output_artifacts_json": None,
+                "warnings_json": None,
+                "options_json": '{"_source":"chat_tool","chat_session_id":"s2"}',
+                "last_heartbeat_at": None,
+            },
+        ]
+
+        with patch("app.api.v1.chat.fetch_all", return_value=candidate_runs) as mock_fetch_all:
+            runs = _list_session_general_runs(
+                conn,
+                session_id="s1",
+                user_id="u1",
+                oldest_created_at="2026-03-25T00:04:00+00:00",
+            )
+
+        query = mock_fetch_all.call_args[0][1]
+        self.assertIn("FROM general_runs gr", query)
+        self.assertNotIn("production_skill_runs_view", query)
+        self.assertEqual([run["run_id"] for run in runs], ["run-chat"])
+
     def test_api_get_session_includes_run_progress_mapping(self):
         from app.api.v1.chat import api_get_session
 

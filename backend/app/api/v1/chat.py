@@ -324,19 +324,20 @@ def _list_session_general_runs(
     if not oldest_created_at:
         return []
 
+    # Chat tool executions are persisted in general_runs with run_purpose='chat_tool'.
+    # production_skill_runs_view intentionally filters to production_review, so it
+    # cannot be used for replaying active chat progress after refresh/polling.
     candidate_runs = fetch_all(
         conn,
         """
-        SELECT srv.run_id, srv.status, srv.runtime_mode, srv.created_at, srv.started_at, srv.ended_at,
-               srv.duration_ms, gr.error_text, gr.output, gr.output_artifacts_json, gr.warnings_json,
+        SELECT gr.run_id, gr.status, gr.runtime_mode, gr.created_at, gr.started_at, gr.ended_at,
+               gr.duration_ms, gr.error_text, gr.output, gr.output_artifacts_json, gr.warnings_json,
                gr.options_json, gr.last_heartbeat_at
-        FROM production_skill_runs_view srv
-        LEFT JOIN general_runs gr ON gr.run_id = srv.run_id
-        WHERE srv.runner_scope = 'general'
-          AND gr.external_run_id IS NULL
-          AND srv.user_id = %s
-          AND srv.created_at >= %s
-        ORDER BY srv.created_at ASC
+        FROM general_runs gr
+        WHERE gr.external_run_id IS NULL
+          AND gr.user_id = %s
+          AND gr.created_at >= %s
+        ORDER BY gr.created_at ASC
         """,
         (user_id, oldest_created_at),
     )
@@ -478,18 +479,16 @@ def _recover_pinned_skill_pending_tool_results(conn, session: dict) -> int:
     candidate_runs = fetch_all(
         conn,
         """
-        SELECT srv.run_id, srv.status, srv.runtime_mode, srv.created_at, srv.started_at, srv.ended_at,
-               srv.duration_ms, gr.error_text, gr.output, gr.output_artifacts_json, gr.warnings_json,
+        SELECT gr.run_id, gr.status, gr.runtime_mode, gr.created_at, gr.started_at, gr.ended_at,
+               gr.duration_ms, gr.error_text, gr.output, gr.output_artifacts_json, gr.warnings_json,
                gr.options_json
-        FROM production_skill_runs_view srv
-        LEFT JOIN general_runs gr ON gr.run_id = srv.run_id
-        WHERE srv.runner_scope = 'general'
-          AND gr.external_run_id IS NULL
-          AND srv.user_id = %s
-          AND srv.skill_id = %s
-          AND srv.created_at >= %s
-          AND srv.parent_run_id IS NULL
-        ORDER BY srv.created_at ASC
+        FROM general_runs gr
+        WHERE gr.external_run_id IS NULL
+          AND gr.user_id = %s
+          AND gr.skill_id = %s
+          AND gr.created_at >= %s
+          AND gr.parent_run_id IS NULL
+        ORDER BY gr.created_at ASC
         """,
         (user_id, skill_id, oldest_created_at),
     )
