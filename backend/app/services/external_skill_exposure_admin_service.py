@@ -15,6 +15,7 @@ from app.services.external_skill_exposure_readiness_service import resolve_exter
 from app.services.external_skill_facade_admin_service import (
     facade_user_id_for_tenant,
     generate_external_api_key,
+    validate_facade_user,
     validate_external_skill_id,
     validate_runtime_options_no_internal_keys,
 )
@@ -127,6 +128,7 @@ def create_admin_exposure(
         tenant_id=tenant_id,
         skill_id=skill_id,
         runtime_options=raw_runtime_options,
+        readiness=readiness,
     )
     existing_exposure = _load_external_skill_collision(
         conn,
@@ -275,12 +277,19 @@ def update_admin_exposure(
         params.append(_dumps_json(file_policy))
     if "runtime_options" in payload:
         raw_runtime_options = validate_runtime_options_no_internal_keys(payload.get("runtime_options") or {})
+        readiness = resolve_external_exposure_readiness(
+            conn,
+            skill_id=str(existing["skill_id"]),
+            skill_version_id=str(existing["skill_version_id"]),
+            tenant_id=_optional_string(existing.get("tenant_id")),
+        )
         runtime_options = _validated_runtime_options_for_adapter(
             conn,
             adapter_kind=str(existing.get("adapter_kind") or ""),
             tenant_id=_optional_string(existing.get("tenant_id")),
             skill_id=str(existing.get("skill_id") or ""),
             runtime_options=raw_runtime_options,
+            readiness=readiness,
         )
         updates.append("runtime_options_json = %s")
         params.append(_dumps_json(runtime_options))
@@ -664,6 +673,7 @@ def _validated_runtime_options_for_adapter(
     tenant_id: str | None,
     skill_id: str,
     runtime_options: dict[str, Any],
+    readiness: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     if adapter_kind not in _CLINICAL_REVIEW_ADAPTERS:
         return runtime_options
@@ -673,6 +683,7 @@ def _validated_runtime_options_for_adapter(
         tenant_id=tenant_id,
         skill_id=skill_id,
         runtime_options=runtime_options,
+        kb_docs_required=_readiness_requires_kb_docs(readiness),
     )
 
 
@@ -683,6 +694,7 @@ def _validate_case_review_runtime_options(
     skill_id: str,
     runtime_options: dict[str, Any],
     adapter_kind: str = "case_review_pdf",
+    kb_docs_required: bool = True,
 ) -> dict[str, Any]:
     adapter_label = adapter_kind or "case_review_pdf"
     if not tenant_id:
@@ -700,6 +712,19 @@ def _validate_case_review_runtime_options(
             f"{adapter_label} selected_skill_ids must pin the exposed skill.",
         )
     kb_doc_ids = _normalize_string_list(runtime_options.get("kb_doc_ids"))
+    if not kb_docs_required:
+        user = validate_facade_user(conn, facade_user_id)
+        if not user.get("is_active"):
+            raise ExternalExposureAdminError(
+                400,
+                "FACADE_USER_INACTIVE",
+                "The tenant facade user is inactive.",
+            )
+        sanitized = dict(runtime_options)
+        sanitized["selected_skill_ids"] = selected_skill_ids
+        sanitized["kb_doc_ids"] = []
+        return sanitized
+
     if not kb_doc_ids:
         raise ExternalExposureAdminError(
             400,
@@ -757,6 +782,12 @@ def _validate_case_review_runtime_options(
     sanitized["selected_skill_ids"] = selected_skill_ids
     sanitized["kb_doc_ids"] = kb_doc_ids
     return sanitized
+
+
+def _readiness_requires_kb_docs(readiness: dict[str, Any] | None) -> bool:
+    if isinstance(readiness, dict) and readiness.get("kb_docs_required") is False:
+        return False
+    return True
 
 
 def _load_bound_reference_doc_ids(conn: Any, skill_ids: list[str]) -> set[str]:

@@ -424,6 +424,7 @@ class AdminExposureApiServiceTests(unittest.TestCase):
             tenant_id="hospital-a",
             skill_id="skill-chart-qc",
             runtime_options=sanitized_options,
+            readiness=mock_readiness.return_value,
         )
 
     @patch("app.services.external_skill_exposure_admin_service._validated_runtime_options_for_adapter")

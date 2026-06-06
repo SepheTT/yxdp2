@@ -116,6 +116,7 @@ def resolve_external_exposure_readiness_batch(
                     "skill_id": str(row.get("skill_id") or ""),
                     "adapter_kind": adapter_kind,
                     "suggested_external_skill_id": str(response.get("suggested_external_skill_id") or ""),
+                    "kb_docs_required": _clinical_kb_docs_required(row, adapter_kind),
                 }
             )
 
@@ -170,6 +171,7 @@ def list_external_exposure_readiness(
                         "skill_id": str(response.get("skill_id") or ""),
                         "adapter_kind": str(interface.get("adapter_kind") or ""),
                         "suggested_external_skill_id": str(response.get("suggested_external_skill_id") or ""),
+                        "kb_docs_required": bool(response.get("kb_docs_required", True)),
                     }
                 )
         tenant_blockers_by_index = _tenant_setup_blockers_batch(
@@ -337,6 +339,9 @@ def _resolve_external_exposure_readiness_from_row(
         status = BLOCKED_STATUS
         blockers.append(profile_blocker_from_drift)
 
+    kb_docs_required = _clinical_kb_docs_required(row, adapter_kind)
+    base["kb_docs_required"] = kb_docs_required
+
     if tenant_id and implemented and not profile_blocker and not profile_blocker_from_drift:
         tenant_blockers = _tenant_setup_blockers(
             conn,
@@ -344,15 +349,20 @@ def _resolve_external_exposure_readiness_from_row(
             skill_id=str(row.get("skill_id") or ""),
             suggested_external_skill_id=str(base.get("suggested_external_skill_id") or ""),
             adapter_kind=adapter_kind,
+            kb_docs_required=kb_docs_required,
         )
         if tenant_blockers:
             status = SETUP_REQUIRED_STATUS
             blockers.extend(tenant_blockers)
-        setup_options = _case_review_setup_options(
-            conn,
-            tenant_id=tenant_id,
-            skill_id=str(row.get("skill_id") or ""),
-            adapter_kind=adapter_kind,
+        setup_options = (
+            _case_review_setup_options(
+                conn,
+                tenant_id=tenant_id,
+                skill_id=str(row.get("skill_id") or ""),
+                adapter_kind=adapter_kind,
+            )
+            if kb_docs_required
+            else None
         )
         if setup_options is not None:
             base["setup_options"] = setup_options
@@ -380,6 +390,7 @@ def _load_skill_version_interface(conn: Any, *, skill_id: str, skill_version_id:
             sv.runtime_adapter,
             sv.runtime_status,
             sv.bundle_status,
+            sv.launch_contract_json,
             ei.schema_version AS external_interface_schema_version,
             ei.interface_json,
             ei.source AS external_interface_source,
@@ -427,6 +438,7 @@ def _load_skill_version_interfaces(conn: Any, *, items: list[dict[str, str]]) ->
             sv.runtime_adapter,
             sv.runtime_status,
             sv.bundle_status,
+            sv.launch_contract_json,
             ei.schema_version AS external_interface_schema_version,
             ei.interface_json,
             ei.source AS external_interface_source,
@@ -489,6 +501,7 @@ def _load_published_skill_version_interfaces(
             latest.runtime_adapter,
             latest.runtime_status,
             latest.bundle_status,
+            latest.launch_contract_json,
             ei.schema_version AS external_interface_schema_version,
             ei.interface_json,
             ei.source AS external_interface_source,
@@ -523,6 +536,7 @@ def _base_response(row: dict[str, Any]) -> dict[str, Any]:
         "suggested_external_skill_id": _suggested_external_skill_id(row),
         "suggested_file_policy": None,
         "setup_options": None,
+        "kb_docs_required": None,
     }
 
 
@@ -647,6 +661,15 @@ def _interface_profile_blocker(row: dict[str, Any], adapter_kind: str) -> dict[s
     return None
 
 
+def _clinical_kb_docs_required(row: dict[str, Any], adapter_kind: str) -> bool:
+    if adapter_kind != "case_review_pdf":
+        return adapter_kind in {"clinical_table_batch", "clinical_prescription_review"}
+    launch_contract = _loads_json(row.get("launch_contract_json"), {})
+    if isinstance(launch_contract, dict) and launch_contract.get("needs_kb_docs") is False:
+        return False
+    return True
+
+
 def _suggested_file_policy(contract: ExternalInterfaceV1) -> dict[str, Any] | None:
     if not contract.accepts_files:
         return None
@@ -664,6 +687,7 @@ def _tenant_setup_blockers(
     skill_id: str,
     suggested_external_skill_id: str,
     adapter_kind: str,
+    kb_docs_required: bool = True,
 ) -> list[dict[str, str]]:
     blockers: list[dict[str, str]] = []
     facade_user_id = facade_user_id_for_tenant(tenant_id)
@@ -690,7 +714,7 @@ def _tenant_setup_blockers(
                 )
             )
 
-    if adapter_kind in {"case_review_pdf", "clinical_table_batch", "clinical_prescription_review"}:
+    if adapter_kind in {"case_review_pdf", "clinical_table_batch", "clinical_prescription_review"} and kb_docs_required:
         blocker = _blocker(
             "CASE_REVIEW_KB_ALLOWLIST_REQUIRED",
             "Configure a tenant KB allowlist before creating this clinical exposure.",
@@ -805,7 +829,10 @@ def _tenant_setup_blockers_batch(
                 )
 
     for descriptor in descriptors:
-        if descriptor.get("adapter_kind") in {"case_review_pdf", "clinical_table_batch", "clinical_prescription_review"}:
+        if (
+            descriptor.get("adapter_kind") in {"case_review_pdf", "clinical_table_batch", "clinical_prescription_review"}
+            and descriptor.get("kb_docs_required", True)
+        ):
             blocker = _blocker(
                 "CASE_REVIEW_KB_ALLOWLIST_REQUIRED",
                 "Configure a tenant KB allowlist before creating this clinical exposure.",
@@ -903,10 +930,13 @@ def _attach_existing_exposures(
 
 def _suggested_external_skill_id(row: dict[str, Any]) -> str:
     capability = str(row.get("capability_type") or "").strip().lower()
-    if capability:
+    skill_code = str(row.get("skill_code") or "").strip().lower()
+    if capability == "chart_qc" and skill_code:
+        slug = re.sub(r"[^a-z0-9_]+", "_", skill_code).strip("_")
+    elif capability:
         slug = capability
     else:
-        slug = str(row.get("skill_code") or "skill").strip().lower()
+        slug = skill_code or "skill"
         slug = re.sub(r"[^a-z0-9_]+", "_", slug).strip("_")
         if not slug:
             digest = hashlib.sha256(str(row.get("skill_id") or "skill").encode("utf-8")).hexdigest()[:8]

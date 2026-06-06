@@ -83,6 +83,38 @@ class CaseReviewExposureSetupTests(unittest.TestCase):
         self.assertIn("skill_kb_bindings", mock_fetch_all.call_args.args[1])
         self.assertIn("binding_role = 'reference'", mock_fetch_all.call_args.args[1])
 
+    @patch("app.services.external_skill_exposure_admin_service.validate_facade_user")
+    @patch("app.services.external_skill_exposure_admin_service.fetch_all")
+    @patch("app.services.library_access_service.resolve_readable_doc_ids")
+    @patch("app.services.review_service.assert_kb_bindings_ready")
+    @patch("app.services.review_service.validate_and_prepare_graph_input")
+    def test_kb_setup_validator_allows_no_kb_when_contract_does_not_need_kb(
+        self,
+        mock_validate_graph_input,
+        mock_assert_bindings,
+        mock_readable_doc_ids,
+        mock_fetch_all,
+        mock_facade_user,
+    ):
+        from app.services.external_skill_exposure_admin_service import _validate_case_review_runtime_options
+
+        mock_facade_user.return_value = {"user_id": "external_facade:hospital-a", "is_active": True}
+
+        result = _validate_case_review_runtime_options(
+            MagicMock(),
+            tenant_id="hospital-a",
+            skill_id="skill-0603",
+            runtime_options={"selected_skill_ids": ["skill-0603"]},
+            kb_docs_required=False,
+        )
+
+        self.assertEqual(result["selected_skill_ids"], ["skill-0603"])
+        self.assertEqual(result["kb_doc_ids"], [])
+        mock_validate_graph_input.assert_not_called()
+        mock_assert_bindings.assert_not_called()
+        mock_readable_doc_ids.assert_not_called()
+        mock_fetch_all.assert_not_called()
+
     @patch("app.services.external_skill_exposure_admin_service.fetch_all")
     @patch("app.services.library_access_service.resolve_readable_doc_ids")
     @patch("app.services.review_service.assert_kb_bindings_ready")

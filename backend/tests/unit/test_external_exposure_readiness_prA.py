@@ -457,6 +457,45 @@ class ExternalExposureReadinessResolverTests(unittest.TestCase):
             skill_id="skill-1",
         )
 
+    @patch("app.services.library_access_service.resolve_readable_reference_doc_options_for_skill")
+    @patch("app.services.external_skill_exposure_readiness_service.fetch_one")
+    @patch("app.services.external_skill_exposure_readiness_service.validate_facade_user")
+    def test_case_review_tenant_readiness_skips_kb_allowlist_when_launch_contract_does_not_need_kb(
+        self,
+        mock_facade_user,
+        mock_fetch_one,
+        mock_kb_options,
+    ):
+        from app.services.external_skill_exposure_readiness_service import resolve_external_exposure_readiness
+
+        mock_fetch_one.side_effect = [
+            _skill_row(
+                _chart_qc_profile_contract(),
+                skill_id="skill-0603",
+                skill_code="chart_qc_0603",
+                capability_type="chart_qc",
+                execution_profile="medical_strict",
+                runtime_adapter="clinical_case",
+                launch_contract_json='{"needs_kb_docs": false}',
+            ),
+            None,
+        ]
+        mock_facade_user.return_value = {"user_id": "external_facade:hospital-a", "is_active": True}
+
+        result = resolve_external_exposure_readiness(
+            MagicMock(),
+            skill_id="skill-0603",
+            skill_version_id="version-0603",
+            tenant_id="hospital-a",
+        )
+
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual(result["blockers"], [])
+        self.assertFalse(result["kb_docs_required"])
+        self.assertIsNone(result["setup_options"])
+        self.assertEqual(result["suggested_external_skill_id"], "chart_qc_0603.v1")
+        mock_kb_options.assert_not_called()
+
     @patch("app.services.external_skill_exposure_readiness_service.fetch_one")
     @patch("app.services.external_skill_exposure_readiness_service.validate_general_skill_install_gate")
     @patch("app.services.external_skill_exposure_readiness_service.validate_facade_user")
