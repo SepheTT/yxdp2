@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
   Activity,
+  ArchiveRestore,
   BookOpen,
   ClipboardList,
   FileText,
@@ -78,6 +79,7 @@ const QUICK_LINKS: DashboardLink[] = [
 const ADMIN_SHORTCUTS = [
   { label: "沙箱测试", href: "/sandbox", icon: FlaskConical },
   { label: "发布中心", href: "/releases", icon: Rocket },
+  { label: "Skill 资产", href: "/skill-assets", icon: ArchiveRestore },
   { label: "运行审计", href: "/audits", icon: Activity },
 ];
 

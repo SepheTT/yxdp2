@@ -1149,6 +1149,198 @@ export type SkillVersion = {
   output_object_types?: string[] | null;
 };
 
+export type SkillAssetExportType = "release" | "backup";
+
+export type SkillAssetExportCreateItem = {
+  skill_id: string;
+  skill_version_id: string;
+  required?: boolean;
+};
+
+export type SkillAssetExportCreatePayload = {
+  export_type: SkillAssetExportType;
+  source_env: string;
+  target_env?: string | null;
+  items: SkillAssetExportCreateItem[];
+};
+
+export type SkillAssetSkippedKbDoc = {
+  doc_id?: string | null;
+  title?: string | null;
+  file_name?: string | null;
+  reason?: string | null;
+  [key: string]: unknown;
+};
+
+export type SkillAssetExportManifestSkill = {
+  skill_id?: string | null;
+  skill_code?: string | null;
+  skill_version_id?: string | null;
+  version_label?: string | null;
+  snapshot_digest?: string | null;
+  asset_path?: string | null;
+  asset_skill_hash?: string | null;
+  method_package_hash?: string | null;
+  external_exposed?: boolean | null;
+  external_interface_exported?: boolean | null;
+  kb_docs?: unknown[];
+  skipped_kb_docs?: SkillAssetSkippedKbDoc[];
+  data_tables?: unknown[];
+  required?: boolean;
+  [key: string]: unknown;
+};
+
+export type SkillAssetExportManifest = {
+  schema_version?: string | null;
+  export_id?: string | null;
+  export_type?: SkillAssetExportType | string | null;
+  source_env?: string | null;
+  target_env?: string | null;
+  created_by?: string | null;
+  package_hash?: string | null;
+  skills?: SkillAssetExportManifestSkill[];
+  [key: string]: unknown;
+};
+
+export type SkillAssetExportSummary = {
+  file_count?: number;
+  total_size_bytes?: number;
+  skill_count?: number;
+  asset_skill_hashes?: Array<{
+    skill_code?: string | null;
+    version_label?: string | null;
+    asset_skill_hash?: string | null;
+  }>;
+  [key: string]: unknown;
+};
+
+export type SkillAssetExportRecord = {
+  export_id: string;
+  export_type: SkillAssetExportType | string;
+  source_env: string;
+  target_env?: string | null;
+  status: string;
+  git_repo?: string | null;
+  git_branch?: string | null;
+  git_commit_sha?: string | null;
+  manifest_path?: string | null;
+  strict?: boolean;
+  items?: unknown[];
+  result?: SkillAssetExportRunResult | null;
+  error_text?: string | null;
+  created_by?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+};
+
+export type SkillAssetExportDryRunSuccess = {
+  ok: true;
+  export_id: string;
+  manifest: SkillAssetExportManifest;
+  summary: SkillAssetExportSummary;
+};
+
+export type SkillAssetExportDryRunFailure = {
+  ok: false;
+  export_id: string;
+  error: string;
+};
+
+export type SkillAssetExportDryRunResult = SkillAssetExportDryRunSuccess | SkillAssetExportDryRunFailure;
+
+export type SkillAssetExportRunResult = {
+  ok: true;
+  export_id: string;
+  manifest_path: string;
+  relative_manifest_path?: string | null;
+  summary?: SkillAssetExportSummary;
+  package_hash?: string | null;
+  [key: string]: unknown;
+};
+
+export type SkillAssetImportCreatePayload = {
+  manifest_path: string;
+  source_git_repo?: string | null;
+  source_git_commit_sha?: string | null;
+};
+
+export type SkillAssetImportPackageSkill = {
+  skill_code?: string | null;
+  skill_name?: string | null;
+  source_skill_id?: string | null;
+  source_version_id?: string | null;
+  version_label?: string | null;
+  asset_path?: string | null;
+  asset_skill_hash?: string | null;
+  method_package_hash?: string | null;
+  external_interface_exported?: boolean | null;
+  kb_doc_count?: number;
+  data_table_count?: number;
+  [key: string]: unknown;
+};
+
+export type SkillAssetImportDryRunResult = {
+  ok: true;
+  dry_run: true;
+  schema_version?: string | null;
+  manifest_path?: string | null;
+  source_export_id?: string | null;
+  export_type?: SkillAssetExportType | string | null;
+  source_env?: string | null;
+  target_env?: string | null;
+  package_hash?: string | null;
+  skill_count?: number;
+  skills?: SkillAssetImportPackageSkill[];
+  [key: string]: unknown;
+};
+
+export type SkillAssetImportedSkill = {
+  skill_id: string;
+  skill_version_id: string;
+  skill_code?: string | null;
+  skill_name?: string | null;
+  version_label?: string | null;
+  package_id?: string | null;
+  created_skill?: boolean;
+  asset_path?: string | null;
+  asset_skill_hash?: string | null;
+  method_package_hash?: string | null;
+  kb_docs?: unknown[];
+  data_tables?: unknown[];
+  external_interface?: unknown;
+  activation_warnings?: string[];
+  [key: string]: unknown;
+};
+
+export type SkillAssetImportRunResult = {
+  schema_version?: string | null;
+  ok: true;
+  import_id: string;
+  source_export_id?: string | null;
+  source_git_repo?: string | null;
+  source_git_commit_sha?: string | null;
+  manifest_path?: string | null;
+  package_hash?: string | null;
+  activated?: boolean;
+  skills?: SkillAssetImportedSkill[];
+  warnings?: string[];
+  [key: string]: unknown;
+};
+
+export type SkillAssetImportRecord = {
+  import_id: string;
+  source_export_id?: string | null;
+  source_git_repo?: string | null;
+  source_git_commit_sha?: string | null;
+  manifest_path?: string | null;
+  package_hash?: string | null;
+  status: string;
+  result?: SkillAssetImportRunResult | null;
+  created_by?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+};
+
 export type SkillPackage = {
   package_id: string;
   owner_user_id: string;
@@ -2976,6 +3168,57 @@ export async function materializeSkillPackage(
 
 export async function listSkillVersions(skillId: string): Promise<SkillVersion[]> {
   return requestJson<SkillVersion[]>(`/skills/${skillId}/versions`);
+}
+
+export async function createSkillAssetExport(
+  payload: SkillAssetExportCreatePayload,
+): Promise<SkillAssetExportRecord> {
+  return requestJson<SkillAssetExportRecord>("/skill-assets/exports", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function getSkillAssetExport(exportId: string): Promise<SkillAssetExportRecord> {
+  return requestJson<SkillAssetExportRecord>(`/skill-assets/exports/${encodeURIComponent(exportId)}`);
+}
+
+export async function runSkillAssetExport(
+  exportId: string,
+  options?: { dry_run?: boolean },
+): Promise<SkillAssetExportDryRunResult | SkillAssetExportRunResult> {
+  return requestJson<SkillAssetExportDryRunResult | SkillAssetExportRunResult>(
+    withQuery(`/skill-assets/exports/${encodeURIComponent(exportId)}/export`, {
+      dry_run: options?.dry_run === false ? "false" : "true",
+    }),
+    { method: "POST" },
+  );
+}
+
+export async function createSkillAssetImport(
+  payload: SkillAssetImportCreatePayload,
+): Promise<SkillAssetImportRecord> {
+  return requestJson<SkillAssetImportRecord>("/skill-assets/imports", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function getSkillAssetImport(importId: string): Promise<SkillAssetImportRecord> {
+  return requestJson<SkillAssetImportRecord>(`/skill-assets/imports/${encodeURIComponent(importId)}`);
+}
+
+export async function runSkillAssetImport(
+  importId: string,
+  options?: { dry_run?: boolean; activate?: boolean },
+): Promise<SkillAssetImportDryRunResult | SkillAssetImportRunResult> {
+  return requestJson<SkillAssetImportDryRunResult | SkillAssetImportRunResult>(
+    withQuery(`/skill-assets/imports/${encodeURIComponent(importId)}/import`, {
+      dry_run: options?.dry_run === false ? "false" : "true",
+      activate: options?.activate ? "true" : "false",
+    }),
+    { method: "POST" },
+  );
 }
 
 export type ExternalExposureReadiness = {

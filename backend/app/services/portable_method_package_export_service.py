@@ -4,6 +4,7 @@ import io
 import json
 import zipfile
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Mapping
 
 from app.core.database import fetch_all, fetch_one, loads_json, utc_now_iso
@@ -46,8 +47,24 @@ def _load_json_field(row: Mapping[str, Any], column: str, default: Any = None) -
     return loads_json(row.get(column), default)
 
 
+def _load_bundle_source_json(row: Mapping[str, Any], label: str) -> Any:
+    bundle_root = str(row.get("bundle_root_path") or "").strip()
+    if not bundle_root:
+        return None
+    path = Path(bundle_root) / "source" / f"{label}.json"
+    if not path.is_file():
+        return None
+    try:
+        with path.open("r", encoding="utf-8") as handle:
+            return json.load(handle)
+    except (OSError, json.JSONDecodeError) as exc:
+        raise PortablePackageExportError(f"invalid bundle source field: {label}") from exc
+
+
 def _require_json_field(row: Mapping[str, Any], column: str, label: str) -> Any:
     value = _load_json_field(row, column, None)
+    if value is None:
+        value = _load_bundle_source_json(row, label)
     if value is None:
         raise PortablePackageExportError(f"missing required portable package field: {label}")
     return value
