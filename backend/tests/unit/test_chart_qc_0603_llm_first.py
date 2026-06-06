@@ -2145,7 +2145,8 @@ class ChartQc0603RunnerTests(unittest.TestCase):
         )
 
         self.assertEqual(result["status"], "review_needed")
-        self.assertIn("出院记录未被稳定识别", result["summary"])
+        self.assertIn("没有稳定识别到正式出院记录文书", result["summary"])
+        self.assertIn("出院记录在病历地图中为", result["reasoning"])
 
     def test_issue_with_any_problem_item_missing_evidence_becomes_review_needed(self) -> None:
         from app.graph.nodes.chart_qc_0603 import _normalize_llm_result
@@ -2168,8 +2169,8 @@ class ChartQc0603RunnerTests(unittest.TestCase):
         self.assertEqual(result["status"], "review_needed")
         self.assertEqual(result["problem_items"], [])
         self.assertIn("没有可落地的原文证据", result["summary"])
-        self.assertNotIn("模型列出的具体问题", result["summary"])
-        self.assertTrue(any("problem_1" in error for error in result["evidence_validation_errors"]))
+        self.assertIn("家族史", result["summary"])
+        self.assertTrue(any("problem_1" in error and "家族史" in error for error in result["evidence_validation_errors"]))
 
     def test_top_level_landed_evidence_no_longer_supports_problem_item(self) -> None:
         from app.graph.nodes.chart_qc_0603 import _normalize_llm_result
@@ -2190,6 +2191,7 @@ class ChartQc0603RunnerTests(unittest.TestCase):
         self.assertEqual(result["status"], "review_needed")
         self.assertEqual(result["problem_items"], [])
         self.assertIn("没有可落地的原文证据", result["summary"])
+        self.assertIn("既往史", result["summary"])
 
     def test_signature_rules_pass_when_ocr_signature_is_present(self) -> None:
         from app.graph.nodes.chart_qc_0603 import _resolve_0603_fact_layer_rule
@@ -2350,6 +2352,107 @@ class ChartQc0603RunnerTests(unittest.TestCase):
         self.assertIsNotNone(result)
         self.assertEqual(result["status"], "pass")
         self.assertEqual(result["source"], "deterministic_0603_progress_interval")
+
+    def test_common_condition_rules_become_na_when_not_applicable(self) -> None:
+        from app.graph.nodes.chart_qc_0603 import _resolve_0603_deterministic_rule
+
+        result = _resolve_0603_deterministic_rule(
+            {"rule_code": "1.5.1", "rule_title": "术前讨论", "check_rule": "术前讨论记录时间<手术医嘱时间"},
+            medical_record_map={"documents": [], "possible_case_features": {"has_surgery": False}},
+            doc_text={"doc_in": "入院记录 主诉：咳嗽。诊疗计划：内科保守治疗。"},
+        )
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result["status"], "na")
+        self.assertEqual(result["source"], "deterministic_0603_no_surgery_not_applicable")
+
+    def test_consultation_recorded_in_progress_can_pass_without_review_llm(self) -> None:
+        from app.graph.nodes.chart_qc_0603 import _resolve_0603_deterministic_rule
+
+        result = _resolve_0603_deterministic_rule(
+            {"rule_code": "1.10.3", "rule_title": "会诊记入病程", "check_rule": "病程记录中有会诊记录则认为符合，次数与会诊记录单次数应保持一致。"},
+            medical_record_map={
+                "documents": [
+                    {"doc_id": "doc_consult", "display_name": "会诊记录", "section_type": "会诊记录"},
+                    {"doc_id": "doc_progress", "display_name": "日常病程记录", "section_type": "日常病程记录"},
+                ],
+                "possible_case_features": {"has_consultation": True},
+            },
+            doc_text={
+                "doc_consult": "会诊记录\n申请时间：2024-09-10 16:56\n会诊意见：建议对症处理。",
+                "doc_progress": "日常病程记录\n2024-09-10 17:30 已请肛肠科会诊，会诊意见已执行。",
+            },
+        )
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result["status"], "pass")
+        self.assertEqual(result["source"], "deterministic_0603_consultation_recorded_in_progress")
+
+    def test_discharge_diagnosis_consistency_can_pass_against_discharge_record(self) -> None:
+        from app.graph.nodes.chart_qc_0603 import _resolve_0603_deterministic_rule
+
+        result = _resolve_0603_deterministic_rule(
+            {"rule_code": "3.3.2", "rule_title": "主要诊断一致", "check_rule": "首页中主要诊断与出院记录一致"},
+            medical_record_map={
+                "documents": [
+                    {"doc_id": "doc_cover", "display_name": "病案首页", "section_type": "病案首页"},
+                    {"doc_id": "doc_discharge", "display_name": "出院记录", "section_type": "出院记录"},
+                ],
+                "document_inventory": [],
+                "qc_ready_facts": [
+                    {
+                        "fact_key": "cover_sheet_primary_diagnosis",
+                        "value_text": "肺恶性肿瘤",
+                        "doc_id": "doc_cover",
+                        "evidence_quote": "主要诊断：肺恶性肿瘤",
+                        "validation_status": "validated",
+                    }
+                ],
+            },
+            doc_text={
+                "doc_cover": "病案首页\n主要诊断：肺恶性肿瘤",
+                "doc_discharge": "出院记录\n出院诊断：肺恶性肿瘤；高血压病。",
+            },
+        )
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result["status"], "pass")
+        self.assertEqual(result["source"], "deterministic_0603_discharge_diagnosis_consistency")
+
+    def test_special_drug_rules_are_na_when_no_special_drug_signal(self) -> None:
+        from app.graph.nodes.chart_qc_0603 import _resolve_0603_deterministic_rule
+
+        result = _resolve_0603_deterministic_rule(
+            {"rule_code": "1.7.4", "rule_title": "特殊级抗菌药会诊", "check_rule": "医嘱中有特殊使用级抗生素，在会诊记录中有关于抗生素的会诊意见"},
+            medical_record_map={"documents": [], "possible_case_features": {}},
+            doc_text={"doc_order": "医嘱单\n0.9%氯化钠注射液 静滴。"},
+        )
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result["status"], "na")
+        self.assertEqual(result["source"], "deterministic_0603_no_special_drug_not_applicable")
+
+    def test_special_drug_condition_ignores_non_order_template_mentions(self) -> None:
+        from app.graph.nodes.chart_qc_0603 import _resolve_0603_deterministic_rule
+
+        result = _resolve_0603_deterministic_rule(
+            {"rule_code": "1.7.3", "rule_title": "特殊药物知情同意", "check_rule": "医嘱中有特殊使用级抗生素、抗肿瘤药物时，有知情同意书"},
+            medical_record_map={
+                "documents": [
+                    {"doc_id": "doc_order", "display_name": "医嘱单", "section_type": "医嘱单"},
+                    {"doc_id": "doc_progress", "display_name": "病程记录", "section_type": "病程记录"},
+                ],
+                "possible_case_features": {},
+            },
+            doc_text={
+                "doc_order": "医嘱单\n0.9%氯化钠注射液 静滴。",
+                "doc_progress": "病程记录\n既往有化疗后骨髓抑制病史。知情同意模板列有万古霉素、靶向药物等选项。",
+            },
+        )
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result["status"], "na")
+        self.assertEqual(result["source"], "deterministic_0603_no_special_drug_not_applicable")
 
     def test_progress_similarity_deterministic_pass_below_threshold(self) -> None:
         from app.graph.nodes.chart_qc_0603 import _resolve_0603_deterministic_rule

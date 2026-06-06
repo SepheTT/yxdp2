@@ -1031,6 +1031,54 @@ _OCR_SIGNATURE_TOKENS = (
 )
 _OCR_NAME_TOKENS = ("患者姓名", "姓名")
 
+_ADMISSION_REQUIRED_TEXT_FIELDS: list[tuple[str, str, tuple[str, ...]]] = [
+    ("admission_record_general_info_present", "一般项目", ("患者姓名", "性别", "年龄", "民族", "婚姻", "入院时间", "记录时间", "病史陈述者")),
+    ("admission_record_chief_complaint_present", "主诉", ("主诉",)),
+    ("admission_record_present_illness_present", "现病史", ("现病史",)),
+    ("admission_record_past_history_present", "既往史", ("既往史",)),
+    ("admission_record_personal_history_present", "个人史", ("个人史",)),
+    ("admission_record_marriage_history_present", "婚姻史", ("婚姻史", "婚育史", "月经及婚姻史")),
+    ("admission_record_menstrual_reproductive_history_present", "月经生育史", ("月经", "生育史", "月经及婚姻史")),
+    ("admission_record_family_history_present", "家族史", ("家族史",)),
+    ("admission_record_physical_exam_present", "体格检查", ("体格检查",)),
+    ("admission_record_specialty_exam_present", "专科情况", ("专科情况", "专科检查")),
+    ("admission_record_auxiliary_exam_present", "辅助检查", ("辅助检查",)),
+    ("admission_record_initial_diagnosis_present", "初步诊断", ("初步诊断",)),
+    ("admission_record_doctor_signature_present", "医师签名", ("医师签名", "记录医师", "签名")),
+]
+
+_PHYSICAL_EXAM_TEXT_FIELDS: list[tuple[str, str, tuple[str, ...]]] = [
+    ("admission_physical_vitals_present", "体温/脉搏/呼吸/血压", ("T", "P", "R", "BP")),
+    ("admission_physical_general_condition_present", "一般情况", ("发育", "营养", "意识", "精神", "一般情况")),
+    ("admission_physical_skin_mucosa_present", "皮肤黏膜", ("皮肤", "黏膜", "粘膜")),
+    ("admission_physical_lymph_nodes_present", "全身浅表淋巴结", ("浅表淋巴结", "淋巴结")),
+    ("admission_physical_head_organs_present", "头部及器官", ("头颅", "眼", "耳", "鼻", "口", "咽")),
+    ("admission_physical_neck_present", "颈部", ("颈部", "颈软", "气管", "甲状腺")),
+    ("admission_physical_chest_present", "胸部", ("胸廓", "双肺", "心前区", "心率", "瓣膜", "心脏")),
+    ("admission_physical_abdomen_present", "腹部", ("腹部", "肝", "脾", "Murphy", "肠鸣音")),
+    ("admission_physical_rectum_anus_present", "直肠肛门", ("直肠", "肛门")),
+    ("admission_physical_external_genitalia_present", "外生殖器", ("外生殖器",)),
+    ("admission_physical_spine_present", "脊柱", ("脊柱",)),
+    ("admission_physical_limbs_present", "四肢", ("四肢", "双下肢")),
+    ("admission_physical_neurology_present", "神经系统", ("肌力", "反射", "巴彬斯基", "脑膜刺激征", "神经系统")),
+]
+
+_SPECIAL_DRUG_TOKENS = (
+    "万古霉素",
+    "亚胺培南",
+    "美罗培南",
+    "替加环素",
+    "利奈唑胺",
+    "伏立康唑",
+    "特殊使用级",
+    "抗肿瘤",
+    "化疗医嘱",
+    "化疗药物",
+    "靶向",
+    "免疫制剂",
+    "大剂量激素",
+)
+
 
 def _ocr_signature_or_identity_pass_result(
     rule: dict[str, Any],
@@ -1155,34 +1203,35 @@ def _resolve_0603_fact_layer_rule(
             return None
         return str(item.get("status") or item.get("state") or "").strip().lower() or None
 
+    def field_fact_from_text(fact_key: str, label: str, patterns: tuple[str, ...], preferred_labels: tuple[str, ...]) -> dict[str, Any] | None:
+        ref = _validated_pattern_ref(
+            medical_record_map=medical_record_map,
+            doc_text=doc_text,
+            patterns=patterns,
+            preferred_labels=preferred_labels,
+        )
+        return _fact_from_validated_ref(fact_key=fact_key, label=label, ref=ref)
+
+    def first_validated_or_text(fact_key: str, label: str, patterns: tuple[str, ...], preferred_labels: tuple[str, ...]) -> dict[str, Any] | None:
+        return first_validated(fact_key) or field_fact_from_text(fact_key, label, patterns, preferred_labels)
+
     signature_pass = _ocr_signature_or_identity_pass_result(rule, medical_record_map=medical_record_map, doc_text=doc_text)
     if signature_pass:
         return signature_pass
 
     if code == "1.1.1":
-        required_fields = [
-            ("admission_record_general_info_present", "一般项目"),
-            ("admission_record_chief_complaint_present", "主诉"),
-            ("admission_record_present_illness_present", "现病史"),
-            ("admission_record_past_history_present", "既往史"),
-            ("admission_record_personal_history_present", "个人史"),
-            ("admission_record_marriage_history_present", "婚姻史"),
-            ("admission_record_menstrual_reproductive_history_present", "月经生育史"),
-            ("admission_record_family_history_present", "家族史"),
-            ("admission_record_physical_exam_present", "体格检查"),
-            ("admission_record_specialty_exam_present", "专科情况"),
-            ("admission_record_auxiliary_exam_present", "辅助检查"),
-            ("admission_record_initial_diagnosis_present", "初步诊断"),
-            ("admission_record_doctor_signature_present", "医师签名"),
+        required_fields = _ADMISSION_REQUIRED_TEXT_FIELDS
+        selected = [
+            (label, first_validated_or_text(key, label, patterns, ("入院记录",)))
+            for key, label, patterns in required_fields
         ]
-        selected = [(label, first_validated(key)) for key, label in required_fields]
         present = [fact for _label, fact in selected if fact]
         refs = _validated_fact_refs(present, medical_record_map=medical_record_map, doc_text=doc_text)
         if len(present) == len(required_fields) and len(refs) >= 6:
             return _result_for_rule(
                 rule,
                 status="pass",
-                summary=f"符合：入院记录已自动确认包含规则要求的主要项目，包括：{_join_cn([label for _key, label in required_fields])}。",
+                summary=f"符合：入院记录已自动确认包含规则要求的主要项目，包括：{_join_cn([label for _key, label, _patterns in required_fields])}。",
                 reasoning="这些项目都有可落地的原文证据，系统可以直接判断入院记录完整。",
                 source="llm_map_fact_verified",
                 evidence_refs=refs,
@@ -1207,29 +1256,18 @@ def _resolve_0603_fact_layer_rule(
                 confidence=0.2,
             )
     if code == "1.1.2":
-        physical_fields = [
-            ("admission_physical_vitals_present", "体温/脉搏/呼吸/血压"),
-            ("admission_physical_general_condition_present", "一般情况"),
-            ("admission_physical_skin_mucosa_present", "皮肤黏膜"),
-            ("admission_physical_lymph_nodes_present", "全身浅表淋巴结"),
-            ("admission_physical_head_organs_present", "头部及器官"),
-            ("admission_physical_neck_present", "颈部"),
-            ("admission_physical_chest_present", "胸部"),
-            ("admission_physical_abdomen_present", "腹部"),
-            ("admission_physical_rectum_anus_present", "直肠肛门"),
-            ("admission_physical_external_genitalia_present", "外生殖器"),
-            ("admission_physical_spine_present", "脊柱"),
-            ("admission_physical_limbs_present", "四肢"),
-            ("admission_physical_neurology_present", "神经系统"),
+        physical_fields = _PHYSICAL_EXAM_TEXT_FIELDS
+        selected = [
+            (label, first_validated_or_text(key, label, patterns, ("入院记录",)))
+            for key, label, patterns in physical_fields
         ]
-        selected = [(label, first_validated(key)) for key, label in physical_fields]
         present = [fact for _label, fact in selected if fact]
         refs = _validated_fact_refs(present, medical_record_map=medical_record_map, doc_text=doc_text)
         if len(present) == len(physical_fields) and len(refs) >= 6:
             return _result_for_rule(
                 rule,
                 status="pass",
-                summary=f"符合：体格检查已自动确认覆盖规则要求的主要项目，包括：{_join_cn([label for _key, label in physical_fields])}。",
+                summary=f"符合：体格检查已自动确认覆盖规则要求的主要项目，包括：{_join_cn([label for _key, label, _patterns in physical_fields])}。",
                 reasoning="这些体格检查项目都有可落地的原文证据，系统可以直接判断查体完整规范。",
                 source="llm_map_fact_verified",
                 evidence_refs=refs,
@@ -1406,13 +1444,51 @@ def _resolve_0603_fact_layer_rule(
                 confidence=0.86,
             )
     if code == "3.3.1":
+        cover_text = _combined_doc_text(medical_record_map, doc_text, ["病案首页"])
+        cover_doc = (_docs_matching_label(medical_record_map, "病案首页") or [{}])[0]
+        cover_doc_id = str(cover_doc.get("doc_id") or "")
+
+        def cover_fact_from_text(key: str, label: str, extracted: dict[str, Any] | None) -> dict[str, Any] | None:
+            if not extracted or not cover_doc_id:
+                return None
+            quote = str(extracted.get("quote") or "")
+            if not quote:
+                return None
+            landed, refs, _errors = _validate_evidence_refs(
+                [{"source_kind": "document_quote", "doc_id": cover_doc_id, "quote": quote}],
+                medical_record_map=medical_record_map,
+                doc_text=doc_text,
+            )
+            if not landed or not refs:
+                return None
+            value = extracted.get("value")
+            if isinstance(value, datetime):
+                value_text = _datetime_to_text(value)
+            else:
+                value_text = str(value)
+            return {
+                "fact_key": key,
+                "label": label,
+                "value": value,
+                "value_text": value_text,
+                "doc_id": cover_doc_id,
+                "evidence_quote": refs[0].get("quote"),
+                "validation_status": "validated",
+            }
+
+        extracted_cover = {
+            "cover_sheet_admission_time": cover_fact_from_text("cover_sheet_admission_time", "病案首页入院时间", _extract_datetime_after_labels(cover_text, ("入院时间", "入院日期", "入院"))),
+            "cover_sheet_discharge_time": cover_fact_from_text("cover_sheet_discharge_time", "病案首页出院时间", _extract_datetime_after_labels(cover_text, ("出院时间", "出院日期", "出院"))),
+            "cover_sheet_actual_stay_days": cover_fact_from_text("cover_sheet_actual_stay_days", "病案首页实际住院天数", _extract_stay_days(cover_text)),
+            "cover_sheet_primary_diagnosis": cover_fact_from_text("cover_sheet_primary_diagnosis", "病案首页主要诊断", _extract_primary_diagnosis(cover_text)),
+        }
         required_keys = [
             "cover_sheet_admission_time",
             "cover_sheet_discharge_time",
             "cover_sheet_actual_stay_days",
             "cover_sheet_primary_diagnosis",
         ]
-        selected = [first_validated(key) for key in required_keys]
+        selected = [first_validated(key) or extracted_cover.get(key) for key in required_keys]
         if all(selected):
             refs = _validated_fact_refs([fact for fact in selected if fact], medical_record_map=medical_record_map, doc_text=doc_text)
             if len(refs) >= 3:
@@ -1637,6 +1713,71 @@ def _validated_pattern_ref(
             if ref:
                 return ref
     return None
+
+
+def _validated_pattern_refs(
+    *,
+    medical_record_map: dict[str, Any],
+    doc_text: dict[str, str],
+    patterns: tuple[str, ...],
+    preferred_labels: tuple[str, ...] = (),
+    max_refs: int = 4,
+) -> list[dict[str, Any]]:
+    refs: list[dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+    preferred_doc_ids: list[str] = []
+    for label in preferred_labels:
+        for doc in _docs_matching_label(medical_record_map, label):
+            doc_id = str(doc.get("doc_id") or "")
+            if doc_id and doc_id in doc_text and doc_id not in preferred_doc_ids:
+                preferred_doc_ids.append(doc_id)
+    doc_ids = preferred_doc_ids + [doc_id for doc_id in doc_text if doc_id not in preferred_doc_ids]
+    for doc_id in doc_ids:
+        text = doc_text.get(doc_id, "")
+        compact_text = _compact(text)
+        if not compact_text:
+            continue
+        for pattern in patterns:
+            compact_pattern = _compact(pattern)
+            if not compact_pattern or compact_pattern not in compact_text:
+                continue
+            ref = _validated_text_ref_for_doc(
+                doc_id,
+                text,
+                pattern,
+                medical_record_map=medical_record_map,
+                doc_text=doc_text,
+            )
+            if not ref:
+                continue
+            key = (str(ref.get("doc_id") or ""), _compact(ref.get("quote")))
+            if key in seen:
+                continue
+            seen.add(key)
+            refs.append(ref)
+            if len(refs) >= max_refs:
+                return refs
+    return refs
+
+
+def _fact_from_validated_ref(
+    *,
+    fact_key: str,
+    label: str,
+    ref: dict[str, Any] | None,
+    value: Any = True,
+) -> dict[str, Any] | None:
+    if not ref:
+        return None
+    return {
+        "fact_key": fact_key,
+        "label": label,
+        "value": value,
+        "value_text": "存在" if value is True else str(value),
+        "doc_id": ref.get("doc_id"),
+        "evidence_quote": ref.get("quote"),
+        "validation_status": "validated",
+    }
 
 
 def _map_feature(medical_record_map: dict[str, Any], key: str) -> bool:
@@ -1874,6 +2015,121 @@ def _resolve_0603_death_discharge_instruction_na(rule: dict[str, Any], medical_r
     )
 
 
+def _all_case_text(doc_text: dict[str, str]) -> str:
+    return "\n".join(str(text or "") for text in doc_text.values())
+
+
+def _has_any_text(text: str, tokens: tuple[str, ...]) -> bool:
+    compact_text = _compact(text)
+    return any(_compact(token) and _compact(token) in compact_text for token in tokens)
+
+
+def _has_surgery_or_operation(medical_record_map: dict[str, Any], doc_text: dict[str, str]) -> bool:
+    all_text = _all_case_text(doc_text)
+    return (
+        _map_feature(medical_record_map, "has_surgery")
+        or bool(_docs_matching_label(medical_record_map, "手术记录"))
+        or bool(_docs_matching_label(medical_record_map, "有创诊疗操作记录"))
+        or _has_any_text(all_text, ("手术名称", "手术记录", "手术安全核查", "有创诊疗操作", "穿刺记录", "置管记录", "治疗性操作", "诊断性操作"))
+    )
+
+
+def _has_critical_or_serious(medical_record_map: dict[str, Any], doc_text: dict[str, str]) -> bool:
+    return _map_feature(medical_record_map, "has_critical_notice") or _has_any_text(_all_case_text(doc_text), ("病危", "病重"))
+
+
+def _has_rescue_case(medical_record_map: dict[str, Any], doc_text: dict[str, str]) -> bool:
+    return _map_feature(medical_record_map, "has_rescue") or bool(_docs_matching_label(medical_record_map, "抢救记录")) or _has_any_text(_all_case_text(doc_text), ("抢救记录", "抢救时间", "抢救过程"))
+
+
+def _has_special_drug_case(medical_record_map: dict[str, Any], doc_text: dict[str, str]) -> bool:
+    # 1.7.3/1.7.4 的触发条件是“医嘱中有特殊药物/特殊使用级抗菌药”。
+    # 诊断里出现“化疗后”等病史词不能单独触发该规则，否则会把不适用项送进 LLM 复核。
+    scoped_text = _combined_doc_text(
+        medical_record_map,
+        doc_text,
+        ["医嘱单", "医嘱"],
+    )
+    return bool(scoped_text and _has_any_text(scoped_text, _SPECIAL_DRUG_TOKENS))
+
+
+def _has_difficult_discussion_case(medical_record_map: dict[str, Any], doc_text: dict[str, str]) -> bool:
+    return bool(_docs_matching_label(medical_record_map, "疑难病例讨论记录")) or _has_any_text(_all_case_text(doc_text), ("疑难病例讨论", "疑难讨论"))
+
+
+def _na_result(rule: dict[str, Any], *, summary: str, reasoning: str, source: str) -> dict[str, Any]:
+    return _result_for_rule(
+        rule,
+        status="na",
+        summary=summary,
+        reasoning=reasoning,
+        source=source,
+        confidence=0.82,
+    )
+
+
+def _resolve_0603_condition_not_applicable(rule: dict[str, Any], medical_record_map: dict[str, Any], doc_text: dict[str, str]) -> dict[str, Any] | None:
+    code = _rule_code(rule)
+    has_surgery = _has_surgery_or_operation(medical_record_map, doc_text)
+    if code in {"1.4.2", "1.4.3"} and not has_surgery:
+        return _na_result(
+            rule,
+            summary="不适用：病历地图和原文未提示本次住院存在手术或有创操作，本操作相关检查点不适用。",
+            reasoning="1.4 类规则以存在治疗性/诊断性操作为前提；未见操作证据时不作为缺陷或需复核项。",
+            source="deterministic_0603_no_operation_not_applicable",
+        )
+    if code in {"1.5.1", "1.5.2", "2.2.1", "3.3.3"} and not has_surgery:
+        return _na_result(
+            rule,
+            summary="不适用：病历地图和原文未提示本次住院存在手术，本手术相关检查点不适用。",
+            reasoning="手术讨论、安全核查、术者查房和首页手术操作填写均以存在手术为前提；未见手术证据时不作为缺陷或需复核项。",
+            source="deterministic_0603_no_surgery_not_applicable",
+        )
+    if code == "1.5.3" and not _has_general_anesthesia_recorded(_all_case_text(doc_text)):
+        return _na_result(
+            rule,
+            summary="不适用：原文未见全麻或椎管内麻醉记录，麻醉术前/术后访视及麻醉记录检查点不适用。",
+            reasoning="1.5.3 以全麻或椎管内麻醉患者为适用前提；未见该类麻醉方式时不作为缺陷或需复核项。",
+            source="deterministic_0603_no_general_anesthesia_not_applicable",
+        )
+    if code == "1.8.3" and not _has_critical_or_serious(medical_record_map, doc_text):
+        return _na_result(
+            rule,
+            summary="不适用：病历地图和原文未提示本次住院下达病危或病重，本危重护理记录检查点不适用。",
+            reasoning="1.8.3 以存在病危/病重医嘱或通知为前提；未见相关证据时不作为缺陷或需复核项。",
+            source="deterministic_0603_no_critical_notice_not_applicable",
+        )
+    if code == "2.4.2" and not _has_difficult_discussion_case(medical_record_map, doc_text):
+        return _na_result(
+            rule,
+            summary="不适用：病历地图和原文未提示本次住院存在疑难病例讨论记录，本讨论成员和主持签字检查点不适用。",
+            reasoning="2.4.2 针对疑难病例讨论记录进行核查；未见疑难讨论场景时不作为缺陷或需复核项。",
+            source="deterministic_0603_no_difficult_discussion_not_applicable",
+        )
+    if code == "2.5.2" and not _has_rescue_case(medical_record_map, doc_text):
+        return _na_result(
+            rule,
+            summary="不适用：病历地图和原文未提示本次住院存在抢救记录，本抢救记录时限检查点不适用。",
+            reasoning="2.5.2 以存在抢救记录为前提；未见抢救场景时不作为缺陷或需复核项。",
+            source="deterministic_0603_no_rescue_not_applicable",
+        )
+    if code in {"1.7.3", "1.7.4"} and not _has_special_drug_case(medical_record_map, doc_text):
+        return _na_result(
+            rule,
+            summary="不适用：医嘱和病程原文未提示特殊使用级抗菌药物、抗肿瘤药物、靶向药物等特殊药物使用，本特殊药物相关检查点不适用。",
+            reasoning="1.7.3/1.7.4 以存在特殊药物或特殊使用级抗菌药物为前提；未见相关药物证据时不作为缺陷或需复核项。",
+            source="deterministic_0603_no_special_drug_not_applicable",
+        )
+    if code == "3.4.3" and not has_surgery and not _map_feature(medical_record_map, "has_transfusion"):
+        return _na_result(
+            rule,
+            summary="不适用：病历地图和原文未提示本次住院存在手术或输血治疗，本替代方案告知检查点不适用。",
+            reasoning="3.4.3 以手术或输血治疗知情同意为前提；未见手术或输血治疗证据时不作为缺陷或需复核项。",
+            source="deterministic_0603_no_surgery_or_transfusion_not_applicable",
+        )
+    return None
+
+
 def _find_discharge_followup_instruction(doc_text: dict[str, str]) -> tuple[str, str] | None:
     for doc_id, text in doc_text.items():
         raw_text = str(text or "")
@@ -1904,6 +2160,153 @@ def _resolve_0603_discharge_followup_instruction(rule: dict[str, Any], doc_text:
     )
 
 
+def _consultation_docs(medical_record_map: dict[str, Any]) -> list[dict[str, Any]]:
+    return _docs_matching_label(medical_record_map, "会诊记录")
+
+
+def _progress_docs(medical_record_map: dict[str, Any]) -> list[dict[str, Any]]:
+    docs: list[dict[str, Any]] = []
+    for label in ("首次病程记录", "日常病程记录", "上级医师查房记录", "病程记录"):
+        for doc in _docs_matching_label(medical_record_map, label):
+            doc_id = str(doc.get("doc_id") or "")
+            if doc_id and all(str(existing.get("doc_id") or "") != doc_id for existing in docs):
+                docs.append(doc)
+    return docs
+
+
+def _resolve_0603_consultation_recorded_in_progress(rule: dict[str, Any], medical_record_map: dict[str, Any], doc_text: dict[str, str]) -> dict[str, Any] | None:
+    consultation_docs = _consultation_docs(medical_record_map)
+    if not consultation_docs and not _map_feature(medical_record_map, "has_consultation"):
+        return _na_result(
+            rule,
+            summary="不适用：病历地图和原文未提示本次住院存在会诊记录，本会诊记入病程检查点不适用。",
+            reasoning="1.10.3 以存在会诊为前提；未见会诊记录时不作为缺陷或需复核项。",
+            source="deterministic_0603_no_consultation_not_applicable",
+        )
+    progress_docs = _progress_docs(medical_record_map)
+    if not progress_docs:
+        refs = [
+            ref
+            for doc in consultation_docs[:2]
+            for ref in [_validated_doc_ref(doc, medical_record_map=medical_record_map, doc_text=doc_text)]
+            if ref
+        ]
+        return _result_for_rule(
+            rule,
+            status="review_needed",
+            summary=f"需复核：已找到 {len(consultation_docs)} 份会诊记录，但未稳定识别到可用于核对的病程记录全文，不能自动确认会诊是否记入病程。",
+            reasoning="1.10.3 需要同时看到会诊记录和病程记录；当前缺少病程记录来源，系统不输出符合或不符合。",
+            source="deterministic_0603_consultation_progress_gap",
+            evidence_refs=refs,
+            confidence=0.25,
+        )
+    progress_refs = _validated_pattern_refs(
+        medical_record_map=medical_record_map,
+        doc_text=doc_text,
+        patterns=("会诊", "请会诊", "会诊意见"),
+        preferred_labels=("首次病程记录", "日常病程记录", "上级医师查房记录", "病程记录"),
+        max_refs=8,
+    )
+    consult_refs = [
+        ref
+        for doc in consultation_docs[:4]
+        for ref in [_validated_doc_ref(doc, medical_record_map=medical_record_map, doc_text=doc_text)]
+        if ref
+    ]
+    if consultation_docs and progress_refs and len(progress_refs) >= min(len(consultation_docs), 1):
+        return _result_for_rule(
+            rule,
+            status="pass",
+            summary=f"符合：已找到 {len(consultation_docs)} 份会诊记录，并在病程记录中找到会诊处置相关记录。",
+            reasoning="系统用会诊记录文书数量和病程记录中的会诊关键词/处置片段进行核对；当前可落地证据显示会诊已记入病程。",
+            source="deterministic_0603_consultation_recorded_in_progress",
+            evidence_refs=[*consult_refs[:3], *progress_refs[:4]],
+            confidence=0.78,
+        )
+    return _result_for_rule(
+        rule,
+        status="review_needed",
+        summary=f"需复核：已找到 {len(consultation_docs)} 份会诊记录，但没有在病程记录中自动找到可校验的会诊处置片段。",
+        reasoning="1.10.3 需要核对会诊记录是否同步记入病程；当前不能证明已记录，也不能仅凭未召回片段判定不符合。",
+        source="deterministic_0603_consultation_progress_gap",
+        evidence_refs=consult_refs[:4],
+        confidence=0.25,
+    )
+
+
+def _resolve_0603_diagnosis_consistency(rule: dict[str, Any], medical_record_map: dict[str, Any], doc_text: dict[str, str]) -> dict[str, Any] | None:
+    facts = _facts_by_key(medical_record_map)
+    primary_fact = next(
+        (
+            fact
+            for fact in facts.get("cover_sheet_primary_diagnosis") or []
+            if str(fact.get("validation_status") or "") == "validated"
+        ),
+        None,
+    )
+    death_case_result = _diagnosis_consistency_for_death_case(
+        rule,
+        primary_fact=primary_fact,
+        medical_record_map=medical_record_map,
+        doc_text=doc_text,
+    )
+    if death_case_result:
+        return death_case_result
+    cover_text = _combined_doc_text(medical_record_map, doc_text, ["病案首页"])
+    discharge_text = _combined_doc_text(medical_record_map, doc_text, ["出院记录"])
+    primary_sources = [cover_text, str((primary_fact or {}).get("value_text") or ""), str((primary_fact or {}).get("evidence_quote") or "")]
+    primary_terms: list[str] = []
+    for source in primary_sources:
+        for term in _primary_diagnosis_terms_from_text(source):
+            if term not in primary_terms:
+                primary_terms.append(term)
+    if not primary_terms:
+        return None
+    primary_refs = _validated_fact_refs([primary_fact] if primary_fact else [], medical_record_map=medical_record_map, doc_text=doc_text)
+    compact_discharge = _compact(discharge_text)
+    if not compact_discharge:
+        refs = primary_refs
+        return _result_for_rule(
+            rule,
+            status="review_needed",
+            summary="需复核：已找到病案首页主要诊断，但未稳定取得出院记录全文，不能自动核对首页主要诊断与出院诊断是否一致。",
+            reasoning="3.3.2 需要病案首页和出院记录两侧都有可落地原文证据；当前缺少出院记录来源。",
+            source="llm_map_fact_gap",
+            evidence_refs=refs,
+            confidence=0.2,
+        )
+    for term in primary_terms:
+        if _compact(term) not in compact_discharge:
+            continue
+        discharge_doc = _docs_matching_label(medical_record_map, "出院记录")
+        discharge_ref = None
+        for doc in discharge_doc:
+            doc_id = str(doc.get("doc_id") or "")
+            discharge_ref = _validated_text_ref_for_doc(doc_id, doc_text.get(doc_id, ""), term, medical_record_map=medical_record_map, doc_text=doc_text)
+            if discharge_ref:
+                break
+        refs = [*primary_refs, *([discharge_ref] if discharge_ref else [])]
+        if len(refs) >= 2:
+            return _result_for_rule(
+                rule,
+                status="pass",
+                summary=f"符合：病案首页主要诊断“{term}”可在出院记录诊断中找到。",
+                reasoning="系统用病案首页主要诊断与出院记录诊断原文进行比对；两侧诊断文本可落地且匹配。",
+                source="deterministic_0603_discharge_diagnosis_consistency",
+                evidence_refs=refs,
+                confidence=0.84,
+            )
+    return _result_for_rule(
+        rule,
+        status="review_needed",
+        summary=f"需复核：已找到病案首页主要诊断（{_join_cn(primary_terms)}），也取得了出院记录全文，但没有自动确认两侧诊断文本完全匹配。",
+        reasoning="诊断一致性需要临床语义和编码选择判断；当前未形成可直接判为符合或不符合的稳定证据。",
+        source="deterministic_0603_diagnosis_consistency_gap",
+        evidence_refs=primary_refs,
+        confidence=0.25,
+    )
+
+
 def _resolve_0603_progress_interval(rule: dict[str, Any], medical_record_map: dict[str, Any], doc_text: dict[str, str]) -> dict[str, Any] | None:
     progress_docs = [
         doc
@@ -1912,12 +2315,26 @@ def _resolve_0603_progress_interval(rule: dict[str, Any], medical_record_map: di
         and any(_document_matches_label(doc, label) for label in ("首次病程记录", "日常病程记录", "病程记录", "上级医师查房记录"))
     ]
     if not progress_docs:
-        return None
+        return _result_for_rule(
+            rule,
+            status="review_needed",
+            summary="需复核：未稳定识别到病程记录全文，不能自动计算病程记录间隔。",
+            reasoning="病程记录频次和间隔必须基于完整病程记录时间序列计算；当前缺少病程记录来源。",
+            source="deterministic_0603_progress_interval_gap",
+            confidence=0.2,
+        )
     all_text = "\n".join(doc_text.values())
     admission = _extract_datetime_after_labels(all_text, ("入院时间", "入院日期", "入院"))
     endpoint = _extract_datetime_after_labels(all_text, ("死亡时间", "出院时间", "出院日期", "出院"))
     if not admission or not endpoint:
-        return None
+        return _result_for_rule(
+            rule,
+            status="review_needed",
+            summary="需复核：未同时自动找到入院时间和出院/死亡时间，不能确定病程记录检查区间。",
+            reasoning="病程记录间隔计算需要入院时间、离院/死亡时间和病程记录时间序列；当前时间边界不完整。",
+            source="deterministic_0603_progress_interval_gap",
+            confidence=0.2,
+        )
     start_date = admission["value"].date()
     end_date = endpoint["value"].date()
     if end_date < start_date:
@@ -1931,27 +2348,248 @@ def _resolve_0603_progress_interval(rule: dict[str, Any], medical_record_map: di
             if start_date <= item_date <= end_date:
                 dated_items.append({**item, "doc_id": doc_id, "date": item_date})
     if len(dated_items) < 2:
-        return None
+        return _result_for_rule(
+            rule,
+            status="review_needed",
+            summary="需复核：已找到住院时间边界，但可校验的病程记录时间少于2个，不能自动计算最大间隔。",
+            reasoning="病程记录间隔计算需要至少两个可落地的病程记录时间点。",
+            source="deterministic_0603_progress_interval_gap",
+            confidence=0.2,
+        )
 
     by_date: dict[date, dict[str, Any]] = {}
     for item in sorted(dated_items, key=lambda value: value["value"]):
         by_date.setdefault(item["date"], item)
     dates = sorted(by_date)
+    def refs_for_dates(selected_dates: list[date]) -> list[dict[str, Any]]:
+        refs: list[dict[str, Any]] = []
+        for selected_date in selected_dates:
+            item = by_date.get(selected_date)
+            if not item:
+                continue
+            doc_id = str(item.get("doc_id") or "")
+            quote = str(item.get("quote") or "")
+            if not doc_id or not quote:
+                continue
+            landed, validated, _errors = _validate_evidence_refs(
+                [{"source_kind": "document_quote", "doc_id": doc_id, "quote": quote}],
+                medical_record_map=medical_record_map,
+                doc_text=doc_text,
+            )
+            if landed:
+                refs.extend(validated)
+        return refs
+
     if (dates[0] - start_date).days > 3:
-        return None
+        return _result_for_rule(
+            rule,
+            status="issue",
+            summary=f"不符合：入院后首个可校验病程记录日期为 {dates[0].isoformat()}，距入院日期超过3天。",
+            reasoning="2.2.2/3.2.1 采用确定性日期间隔计算；入院后超过3天无病程记录时判为不符合。",
+            source="deterministic_0603_progress_interval",
+            problem_items=[{"label": "入院后病程记录间隔超过3天", "detail": f"入院 {start_date.isoformat()}，首个病程记录 {dates[0].isoformat()}"}],
+            evidence_refs=refs_for_dates([dates[0]]),
+            confidence=0.82,
+        )
     if (end_date - dates[-1]).days > 1:
-        return None
+        return _result_for_rule(
+            rule,
+            status="issue",
+            summary=f"不符合：离院/死亡前最后一个可校验病程记录日期为 {dates[-1].isoformat()}，距结束日期超过1天。",
+            reasoning="2.2.2/3.2.1 采用确定性日期间隔计算；出院前一日或当日无病程记录时判为不符合。",
+            source="deterministic_0603_progress_interval",
+            problem_items=[{"label": "出院前一日或当日无病程记录", "detail": f"最后病程记录 {dates[-1].isoformat()}，结束 {end_date.isoformat()}"}],
+            evidence_refs=refs_for_dates([dates[-1]]),
+            confidence=0.82,
+        )
     max_gap = max((right - left).days for left, right in zip(dates, dates[1:])) if len(dates) > 1 else 0
     if max_gap > 3:
-        return None
+        left, right = max(zip(dates, dates[1:]), key=lambda pair: (pair[1] - pair[0]).days)
+        return _result_for_rule(
+            rule,
+            status="issue",
+            summary=f"不符合：病程记录相邻日期最大间隔 {max_gap} 天，超过3天要求。",
+            reasoning="2.2.2/3.2.1 采用确定性日期间隔计算；相邻病程记录超过3天时判为不符合。",
+            source="deterministic_0603_progress_interval",
+            problem_items=[{"label": "病程记录间隔超过3天", "detail": f"{left.isoformat()} 至 {right.isoformat()} 间隔 {max_gap} 天"}],
+            evidence_refs=refs_for_dates([left, right]),
+            confidence=0.84,
+        )
     return _result_for_rule(
         rule,
         status="pass",
         summary=f"符合：病程/查房记录日期覆盖 {start_date.isoformat()} 至 {end_date.isoformat()}，相邻记录最大间隔 {max_gap} 天，未超过3天。",
         reasoning="2.2.2 采用确定性日期间隔计算；仅使用病程记录/查房记录中带日期和时间的记录时间，避免把检验日期误当作病程日期。",
         source="deterministic_0603_progress_interval",
+        evidence_refs=refs_for_dates([dates[0], dates[-1]]),
         confidence=0.84,
     )
+
+
+def _resolve_0603_progress_timeliness(rule: dict[str, Any], medical_record_map: dict[str, Any], doc_text: dict[str, str]) -> dict[str, Any] | None:
+    all_text = _all_case_text(doc_text)
+    admission_text = _combined_doc_text(medical_record_map, doc_text, ["病案首页", "入院记录"])
+    first_progress_text = _combined_doc_text(medical_record_map, doc_text, ["首次病程记录"])
+    admission = _extract_datetime_after_labels(admission_text or all_text, ("入院时间", "入院日期", "入院"))
+    admission_record = _extract_datetime_after_labels(admission_text, ("记录时间", "记录日期"))
+    first_progress = _extract_datetime_after_labels(first_progress_text, ("记录时间", "首次病程记录时间", "记录日期"))
+    if not admission:
+        return _result_for_rule(
+            rule,
+            status="review_needed",
+            summary="需复核：未自动找到入院时间，不能计算入院记录和首次病程记录是否及时。",
+            reasoning="3.2.1 需要入院时间作为计算起点；当前缺少可落地入院时间。",
+            source="deterministic_0603_progress_timeliness_gap",
+            confidence=0.2,
+        )
+    refs: list[dict[str, Any]] = []
+    for label, item in (("入院时间", admission), ("入院记录记录时间", admission_record), ("首次病程记录时间", first_progress)):
+        if not item:
+            continue
+        ref = _validated_pattern_ref(
+            medical_record_map=medical_record_map,
+            doc_text=doc_text,
+            patterns=(str(item.get("quote") or item.get("label") or label),),
+            preferred_labels=("病案首页", "入院记录", "首次病程记录"),
+        )
+        if ref:
+            refs.append(ref)
+    problems: list[dict[str, Any]] = []
+    if admission_record:
+        admission_delta = (admission_record["value"] - admission["value"]).total_seconds() / 3600.0
+        if admission_delta > 24:
+            problems.append({"label": "入院记录完成超过24小时", "detail": f"入院 {_datetime_to_text(admission['value'])}，入院记录 {_datetime_to_text(admission_record['value'])}"})
+    if first_progress:
+        first_delta = (first_progress["value"] - admission["value"]).total_seconds() / 3600.0
+        if first_delta > 8:
+            problems.append({"label": "首次病程记录超过8小时", "detail": f"入院 {_datetime_to_text(admission['value'])}，首程 {_datetime_to_text(first_progress['value'])}"})
+    interval_result = _resolve_0603_progress_interval(rule, medical_record_map, doc_text)
+    if interval_result and interval_result.get("status") == "issue":
+        problems.extend([item for item in interval_result.get("problem_items") or [] if isinstance(item, dict)])
+        refs.extend([ref for ref in interval_result.get("evidence_refs") or [] if isinstance(ref, dict)])
+    if problems:
+        return _result_for_rule(
+            rule,
+            status="issue",
+            summary="不符合：" + "；".join(str(item.get("detail") or item.get("label") or "") for item in problems),
+            reasoning="3.2.1 采用确定性时间计算：入院记录需24小时内完成，首次病程记录需8小时内完成，病程记录间隔按日期序列计算。",
+            source="deterministic_0603_progress_timeliness",
+            problem_items=problems,
+            evidence_refs=refs,
+            confidence=0.82,
+        )
+    if admission_record and first_progress and interval_result and interval_result.get("status") == "pass":
+        return _result_for_rule(
+            rule,
+            status="pass",
+            summary="符合：已自动核对入院记录、首次病程记录和病程记录间隔，未发现超时或超过3天无病程记录。",
+            reasoning="3.2.1 采用确定性时间计算；当前入院记录、首次病程记录和病程记录间隔均符合规则要求。",
+            source="deterministic_0603_progress_timeliness",
+            evidence_refs=refs + [ref for ref in interval_result.get("evidence_refs") or [] if isinstance(ref, dict)],
+            confidence=0.84,
+        )
+    return _result_for_rule(
+        rule,
+        status="review_needed",
+        summary="需复核：已找到部分时间信息，但未能同时确认入院记录时间、首次病程记录时间和完整病程记录时间序列。",
+        reasoning="3.2.1 需要多个时间点同时可落地；当前只能完成部分校验。",
+        source="deterministic_0603_progress_timeliness_gap",
+        evidence_refs=refs,
+        confidence=0.25,
+    )
+
+
+def _resolve_0603_rescue_record_timeliness(rule: dict[str, Any], medical_record_map: dict[str, Any], doc_text: dict[str, str]) -> dict[str, Any] | None:
+    if not _has_rescue_case(medical_record_map, doc_text):
+        return None
+    rescue_text = _combined_doc_text(medical_record_map, doc_text, ["抢救记录"])
+    if not rescue_text:
+        return _result_for_rule(
+            rule,
+            status="review_needed",
+            summary="需复核：病历提示存在抢救，但未稳定取得抢救记录全文，不能自动计算抢救记录时限。",
+            reasoning="2.5.2 需要抢救记录原文中的记录时间、抢救时间点和签名信息。",
+            source="deterministic_0603_rescue_record_gap",
+            confidence=0.25,
+        )
+    record_time = _extract_datetime_after_labels(rescue_text, ("记录时间", "记录日期"))
+    timed_items = _extract_timed_datetimes(rescue_text)
+    end_item = _extract_datetime_after_labels(rescue_text, ("死亡时间",)) or (timed_items[-1] if timed_items else None)
+    signature_ref = _validated_pattern_ref(
+        medical_record_map=medical_record_map,
+        doc_text=doc_text,
+        patterns=("签名", "签字", "记录医师", "主持抢救"),
+        preferred_labels=("抢救记录",),
+    )
+    if not record_time or not end_item:
+        return _result_for_rule(
+            rule,
+            status="review_needed",
+            summary="需复核：已取得抢救记录，但未同时自动确认记录时间和抢救结束/死亡/最后时间点，不能计算是否6小时内补记。",
+            reasoning="2.5.2 的6小时判断必须有两个可落地时间点。",
+            source="deterministic_0603_rescue_record_gap",
+            confidence=0.25,
+        )
+    delta_hours = abs((record_time["value"] - end_item["value"]).total_seconds()) / 3600.0
+    refs = _validated_pattern_refs(
+        medical_record_map=medical_record_map,
+        doc_text=doc_text,
+        patterns=(str(record_time.get("quote") or ""), str(end_item.get("quote") or "")),
+        preferred_labels=("抢救记录",),
+        max_refs=3,
+    )
+    if signature_ref:
+        refs.append(signature_ref)
+    if delta_hours <= 6 and signature_ref:
+        return _result_for_rule(
+            rule,
+            status="pass",
+            summary=f"符合：抢救记录记录时间具体到分钟，记录时间与抢救/死亡相关时间点相差约 {delta_hours:.1f} 小时，且已找到签名线索。",
+            reasoning="系统用抢救记录原文中的时间点计算6小时要求，并检查记录中是否有签名/记录医师线索。",
+            source="deterministic_0603_rescue_record_timeliness",
+            evidence_refs=refs,
+            confidence=0.82,
+        )
+    if delta_hours > 6:
+        return _result_for_rule(
+            rule,
+            status="issue",
+            summary=f"不符合：抢救记录记录时间与抢救/死亡相关时间点相差约 {delta_hours:.1f} 小时，超过6小时要求。",
+            reasoning="系统用抢救记录原文中的时间点计算6小时要求。",
+            source="deterministic_0603_rescue_record_timeliness",
+            problem_items=[{"label": "抢救记录超过6小时补记", "detail": f"时间差约 {delta_hours:.1f} 小时"}],
+            evidence_refs=refs,
+            confidence=0.82,
+        )
+    return _result_for_rule(
+        rule,
+        status="review_needed",
+        summary="需复核：抢救记录时间在6小时内，但未自动找到主持抢救人员或记录人员签名线索。",
+        reasoning="2.5.2 同时要求记录时间和签名；当前时间可计算，签名部分仍需人工核对。",
+        source="deterministic_0603_rescue_record_gap",
+        evidence_refs=refs,
+        confidence=0.25,
+    )
+
+
+def _resolve_0603_alternative_plan(rule: dict[str, Any], medical_record_map: dict[str, Any], doc_text: dict[str, str]) -> dict[str, Any] | None:
+    ref = _validated_pattern_ref(
+        medical_record_map=medical_record_map,
+        doc_text=doc_text,
+        patterns=("替代方案", "替代医疗方案", "其他治疗方案"),
+        preferred_labels=("知情同意书", "授权委托书"),
+    )
+    if ref:
+        return _result_for_rule(
+            rule,
+            status="pass",
+            summary="符合：知情同意相关文书中已找到“替代方案”或“替代医疗方案”告知内容。",
+            reasoning="3.4.3 只在手术或输血知情同意场景下检查替代方案；当前替代方案文字有可落地原文证据。",
+            source="deterministic_0603_alternative_plan",
+            evidence_refs=[ref],
+            confidence=0.82,
+        )
+    return None
 
 
 def _resolve_0603_conditional_na(rule: dict[str, Any], medical_record_map: dict[str, Any]) -> dict[str, Any] | None:
@@ -1976,22 +2614,35 @@ def _resolve_0603_deterministic_rule(
     doc_text: dict[str, str],
 ) -> dict[str, Any] | None:
     code = _rule_code(rule)
+    conditional = _resolve_0603_condition_not_applicable(rule, medical_record_map, doc_text)
+    if conditional:
+        return conditional
     if code == "3.1.1":
         return _resolve_0603_record_completeness(rule, medical_record_map, doc_text)
     if code == "1.2.2":
         return _resolve_0603_death_discharge_instruction_na(rule, medical_record_map)
     if code == "1.2.3":
         return _resolve_0603_death_discharge_instruction_na(rule, medical_record_map) or _resolve_0603_discharge_followup_instruction(rule, doc_text)
+    if code == "1.10.3":
+        return _resolve_0603_consultation_recorded_in_progress(rule, medical_record_map, doc_text)
     if code == "2.1.2":
         return _resolve_0603_first_course_traceability(rule, medical_record_map, doc_text)
     if code == "2.2.2":
         return _resolve_0603_progress_interval(rule, medical_record_map, doc_text)
+    if code == "2.5.2":
+        return _resolve_0603_rescue_record_timeliness(rule, medical_record_map, doc_text)
     if code in {"1.11.2", "1.11.3"}:
         return _resolve_0603_conditional_na(rule, medical_record_map)
+    if code == "3.2.1":
+        return _resolve_0603_progress_timeliness(rule, medical_record_map, doc_text)
     if code == "3.2.2":
         return _resolve_0603_progress_similarity(rule, medical_record_map, doc_text)
     if code == "3.3.1":
         return _resolve_0603_cover_sheet_fields(rule, medical_record_map, doc_text)
+    if code == "3.3.2":
+        return _resolve_0603_diagnosis_consistency(rule, medical_record_map, doc_text)
+    if code == "3.4.3":
+        return _resolve_0603_alternative_plan(rule, medical_record_map, doc_text)
     return None
 
 
@@ -2237,6 +2888,26 @@ def _has_stable_document(medical_record_map: dict[str, Any], label: str) -> bool
     return bool(_docs_matching_label(medical_record_map, label))
 
 
+def _inventory_item_for_label(medical_record_map: dict[str, Any], label: str) -> dict[str, Any] | None:
+    for item in medical_record_map.get("document_inventory") or []:
+        if isinstance(item, dict) and str(item.get("label") or "").strip() == label:
+            return item
+    return None
+
+
+def _problem_item_label(problem: dict[str, Any], index: int) -> str:
+    for key in ("label", "missing_target", "claimed_absent_term", "detail"):
+        text = str(problem.get(key) or "").strip()
+        if text:
+            return text[:80]
+    return f"第{index + 1}项问题"
+
+
+def _invalid_problem_items_text(invalid_problem_items: list[tuple[int, dict[str, Any], list[str]]]) -> str:
+    labels = [_problem_item_label(problem, index) for index, problem, _errors in invalid_problem_items]
+    return _join_cn(labels) if labels else "未命名问题"
+
+
 def _normalize_llm_result(
     item: dict[str, Any],
     *,
@@ -2257,6 +2928,7 @@ def _normalize_llm_result(
         doc_text=doc_text,
     )
     validated_problem_items: list[dict[str, Any]] = []
+    invalid_problem_items: list[tuple[int, dict[str, Any], list[str]]] = []
     for index, problem in enumerate(problem_items):
         problem_refs = [ref for ref in problem.get("evidence_refs") or [] if isinstance(ref, dict)]
         problem_landed, problem_validated_refs, problem_errors = _validate_evidence_refs(
@@ -2268,7 +2940,10 @@ def _normalize_llm_result(
             validated_problem_items.append({**problem, "evidence_refs": problem_validated_refs})
             validated_refs.extend(problem_validated_refs)
         else:
-            validation_errors.extend(f"problem_{index}:{error}" for error in problem_errors or ["missing_problem_evidence"])
+            errors = problem_errors or ["missing_problem_evidence"]
+            invalid_problem_items.append((index, problem, errors))
+            label = _problem_item_label(problem, index)
+            validation_errors.extend(f"problem_{index}:{error}:label={label}" for error in errors)
     landed = top_landed or bool(validated_problem_items)
     existing_missing_target, existing_target_ref = _diagnosis_missing_target_present_ref(
         item,
@@ -2322,27 +2997,35 @@ def _normalize_llm_result(
                 ),
                 "reasoning": "不符合结论必须和引用证据一致；当前证据不足以支持不符合，也不足以安全改判为符合。",
             }
-    if status == "issue" and code == "3.3.2" and not _has_stable_document(medical_record_map, "出院记录"):
+    if status in {"issue", "review_needed"} and code == "3.3.2" and not _has_stable_document(medical_record_map, "出院记录"):
         status = "review_needed"
         validated_problem_items = []
         validated_refs = []
         validation_errors.append("stable_discharge_record_required_for_3_3_2_issue")
+        discharge_inventory = _inventory_item_for_label(medical_record_map, "出院记录") or {}
+        inventory_status = str(discharge_inventory.get("status") or "未识别").strip()
+        inventory_reason = str(discharge_inventory.get("reason") or "").strip()
+        reason_text = f"出院记录在病历地图中为“{inventory_status}”"
+        if inventory_reason:
+            reason_text += f"，原因：{inventory_reason.rstrip('。；;')}"
+        reason_text += "；地图中没有可引用的正式出院记录文书。"
         item = {
             **item,
-            "summary": "需复核：出院记录未被稳定识别，不能仅用病案首页内的出院诊断字段判定首页主要诊断与出院记录不一致。",
-            "reasoning": "3.3.2 比对对象是病案首页主要诊断与出院记录；当前没有稳定的出院记录文书，因此不输出高置信 issue。",
+            "summary": "需复核：没有稳定识别到正式出院记录文书，不能自动比对病案首页主要诊断与出院记录是否一致。",
+            "reasoning": f"3.3.2 的比对对象是病案首页主要诊断和出院记录。{reason_text}因此系统不把病案首页内部字段或其他文书当作正式出院记录来判定一致或不一致。",
         }
     if status == "issue" and problem_items and len(validated_problem_items) < len(problem_items):
         status = "review_needed"
         requirement = _brief_rule_requirement(rule)
+        invalid_text = _invalid_problem_items_text(invalid_problem_items)
         item = {
             **item,
             "summary": (
                 f"需复核：规则要求：{requirement}。"
-                "本项列出的具体问题中，至少一个没有可落地的原文证据。"
+                f"模型列出的这些问题没有可落地的原文证据：{invalid_text}。"
                 "系统不能把没有证据的问题当成不符合，需要人工复核。"
             ),
-            "reasoning": "不符合结论中的每个具体问题都必须有可验证证据；当前至少一项具体问题缺少落地证据。",
+            "reasoning": f"不符合结论中的每个具体问题都必须有可验证证据；当前未通过证据校验的问题包括：{invalid_text}。",
         }
     elif status == "issue" and not landed:
         status = "review_needed"

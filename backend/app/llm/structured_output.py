@@ -416,7 +416,49 @@ def _coerce_chart_qc_0603_evidence_ref(value: Any) -> dict[str, Any] | None:
     if value in (None, ""):
         return None
     if isinstance(value, dict):
-        return value
+        normalized = dict(value)
+        for alias in ("source_kin", "sourceKind", "kind", "type", "source"):
+            if "source_kind" not in normalized and alias in normalized:
+                normalized["source_kind"] = normalized.get(alias)
+        for alias in ("document_id", "documentId", "doc", "section_id", "sectionId"):
+            if "doc_id" not in normalized and alias in normalized:
+                normalized["doc_id"] = normalized.get(alias)
+        for alias in ("quote_text", "quoteText", "evidence_quote", "evidenceQuote", "text"):
+            if "quote" not in normalized and alias in normalized:
+                normalized["quote"] = normalized.get(alias)
+        for alias in ("inventory", "inventoryLabel", "label", "document_label", "documentLabel"):
+            if "inventory_label" not in normalized and alias in normalized:
+                normalized["inventory_label"] = normalized.get(alias)
+
+        raw_kind = str(normalized.get("source_kind") or "").strip().lower()
+        raw_kind = raw_kind.replace("-", "_").replace(" ", "_")
+        if raw_kind in {
+            "",
+            "document",
+            "doc",
+            "text",
+            "quote",
+            "document_text",
+            "document_quote",
+            "ocr_quote",
+            "section_quote",
+        }:
+            normalized["source_kind"] = "document_quote"
+        elif raw_kind in {
+            "map",
+            "medical_map",
+            "medical_record_map",
+            "inventory",
+            "document_inventory",
+            "record_map",
+        }:
+            normalized["source_kind"] = "medical_record_map"
+        elif raw_kind not in {"document_quote", "medical_record_map"}:
+            if normalized.get("inventory_label") and not normalized.get("quote"):
+                normalized["source_kind"] = "medical_record_map"
+            else:
+                normalized["source_kind"] = "document_quote"
+        return normalized
     if isinstance(value, str):
         return {"source_kind": "document_quote", "quote": value}
     return {"source_kind": "document_quote", "quote": str(value)}

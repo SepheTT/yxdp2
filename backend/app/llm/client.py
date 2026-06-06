@@ -292,7 +292,7 @@ class LLMClient:
                 task_name, validation_error[:100],
                 list(raw.keys()) if isinstance(raw, dict) else type(raw).__name__,
             )
-            fallback = self._mock_response(task_name, context)
+            fallback = self._schema_validation_fallback_response(task_name, context) or self._mock_response(task_name, context)
             try:
                 parsed = output_model.model_validate(fallback).model_dump()
             except (ValidationError, TypeError, ValueError):
@@ -893,6 +893,27 @@ class LLMClient:
             }
 
         return {}
+
+    def _schema_validation_fallback_response(self, task_name: str, context: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        if task_name != "chart_qc_0603_review":
+            return None
+        results = []
+        for rule in context.get("rules") or []:
+            code = str((rule or {}).get("code") or (rule or {}).get("rule_code") or "")
+            if not code:
+                continue
+            results.append(
+                {
+                    "code": code,
+                    "status": "review_needed",
+                    "summary": "模型返回格式不完整，系统未采信本批自动判断，需要人工复核。",
+                    "reasoning": "真实模型调用已返回，但结构化校验失败；为避免伪造符合或不符合结论，本批规则保守标记为需复核。",
+                    "problem_items": [],
+                    "evidence_refs": [],
+                    "confidence": 0.0,
+                }
+            )
+        return {"results": results}
 
 
 @lru_cache(maxsize=1)
