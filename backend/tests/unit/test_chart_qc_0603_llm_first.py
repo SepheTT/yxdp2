@@ -1840,10 +1840,14 @@ class ChartQc0603RunnerTests(unittest.TestCase):
             ("doc_cover", "病案首页", "病案首页 入院时间2024-09-05"),
             ("doc_in", "入院记录", "入院记录 主诉 现病史"),
             ("doc_progress", "首次病程记录", "首次病程记录"),
+            ("doc_discharge", "出院记录", "出院记录"),
             ("doc_order", "医嘱单", "医嘱单"),
             ("doc_death", "死亡记录", "死亡记录 死亡时间：2024-09-18 06:30"),
             ("doc_discussion", "死亡病例讨论记录", "死亡病例讨论记录"),
             ("doc_surgery", "手术记录", "手术记录 麻醉方法：局部麻醉"),
+            ("doc_safety", "手术安全核查表", "手术安全核查表 手术知情同意：是"),
+            ("doc_count", "手术物品清点记录", "手术物品清点记录"),
+            ("doc_critical", "病危病重通知书", "病危病重通知书"),
         ]
         medical_map = {
             "possible_case_features": {"has_death": True, "has_surgery": True},
@@ -1854,9 +1858,10 @@ class ChartQc0603RunnerTests(unittest.TestCase):
             "document_inventory": [
                 {"label": label, "status": "present", "confidence_level": "high"}
                 for _doc_id, label, _text in documents
-            ],
+            ] + [{"label": "体温单", "status": "absent", "confidence_level": "medium"}],
         }
         doc_text = {doc_id: text for doc_id, _label, text in documents}
+        doc_text["source_section_0039"] = "检查检验报告\n入住重症医学科（ICU）知情同意书\n深静脉置管术知情同意书\n气管插管和机械通气知情同意书"
 
         result = _resolve_0603_deterministic_rule(
             {"rule_code": "3.1.1", "rule_title": "病历资料完整性", "check_rule": "诊疗记录完整齐全"},
@@ -1865,11 +1870,56 @@ class ChartQc0603RunnerTests(unittest.TestCase):
         )
 
         self.assertIsNotNone(result)
-        self.assertEqual(result["status"], "review_needed")
-        self.assertIn("体温单", result["summary"])
+        self.assertEqual(result["status"], "issue")
+        self.assertIn("不符合", result["summary"])
+        self.assertIn("未找到：体温单", result["summary"])
+        self.assertTrue(any("体温单" in item.get("label", "") for item in result["problem_items"]))
         missing_part = result["summary"].split("。", 1)[0]
         self.assertNotIn("出院记录", missing_part)
         self.assertNotIn("麻醉记录", missing_part)
+        self.assertIn("手术/操作知情同意书", result["summary"])
+        self.assertIn("已找到", result["summary"])
+
+    def test_record_completeness_does_not_treat_unchecked_anesthesia_options_as_general_anesthesia(self) -> None:
+        from app.graph.nodes.chart_qc_0603 import _resolve_0603_deterministic_rule
+
+        documents = [
+            ("doc_cover", "病案首页", "病案首页 入院时间2024-09-05"),
+            ("doc_in", "入院记录", "入院记录 主诉 现病史"),
+            ("doc_progress", "首次病程记录", "首次病程记录"),
+            ("doc_discharge", "出院记录", "出院记录"),
+            ("doc_order", "医嘱单", "医嘱单"),
+            ("doc_temp", "体温单", "体温单"),
+            ("doc_surgery", "手术记录", "手术记录 麻醉方法：局部麻醉"),
+            (
+                "doc_safety",
+                "手术安全核查表",
+                "手术安全核查表 麻醉方式：局部麻醉 ☐全麻 ☐硬膜外麻醉 手术知情同意：是",
+            ),
+            ("doc_count", "手术物品清点记录", "手术物品清点记录"),
+            ("doc_consent", "手术/操作知情同意书", "深静脉置管术知情同意书"),
+        ]
+        medical_map = {
+            "possible_case_features": {"has_surgery": True},
+            "documents": [
+                {"doc_id": doc_id, "display_name": label, "section_type": label}
+                for doc_id, label, _text in documents
+            ],
+            "document_inventory": [
+                {"label": label, "status": "present", "confidence_level": "high"}
+                for _doc_id, label, _text in documents
+            ],
+        }
+        result = _resolve_0603_deterministic_rule(
+            {"rule_code": "3.1.1", "rule_title": "病历资料完整性", "check_rule": "诊疗记录完整齐全"},
+            medical_record_map=medical_map,
+            doc_text={doc_id: text for doc_id, _label, text in documents},
+        )
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result["status"], "pass")
+        self.assertIn("符合", result["summary"])
+        self.assertNotIn("麻醉记录", result["summary"])
 
     def test_issue_without_landed_evidence_becomes_review_needed(self) -> None:
         from app.graph.nodes.chart_qc_0603 import _normalize_llm_result

@@ -256,6 +256,13 @@ def _doc_text_by_id(
                 if page_value:
                     text_parts.append(f"【病案首页原页{page_index}】\n{page_value}")
         result[doc_id] = "\n".join(part for part in text_parts if part)
+    # 0603 的病历地图仍可能漏掉被错误合并在长 section 里的同意书。
+    # 这些原始 section 只作为 quote 落地兜底，不进入文书 inventory。
+    for section_index, text in section_text.items():
+        if not text:
+            continue
+        source_doc_id = f"source_section_{section_index:04d}"
+        result.setdefault(source_doc_id, text)
     return result
 
 
@@ -1580,19 +1587,36 @@ def _map_feature(medical_record_map: dict[str, Any], key: str) -> bool:
     return False
 
 
+def _pattern_exists_in_text(text: str, patterns: tuple[str, ...]) -> bool:
+    compact_text = _compact(text)
+    return any(_compact(pattern) and _compact(pattern) in compact_text for pattern in patterns)
+
+
+def _has_general_anesthesia_recorded(text: str) -> bool:
+    for line in str(text or "").splitlines():
+        compact_line = _compact(line)
+        if not compact_line or not any(token in compact_line for token in ("麻醉方法", "麻醉方式")):
+            continue
+        if any(token in compact_line for token in ("局部麻醉", "局麻")):
+            continue
+        if any(token in compact_line for token in ("全麻", "全身麻醉", "椎管内麻醉")):
+            return True
+    return False
+
+
 def _resolve_0603_record_completeness(rule: dict[str, Any], medical_record_map: dict[str, Any], doc_text: dict[str, str]) -> dict[str, Any] | None:
     all_text = "\n".join(doc_text.values())
     has_death = _map_feature(medical_record_map, "has_death") or bool(_docs_matching_label(medical_record_map, "死亡记录"))
     has_surgery = _map_feature(medical_record_map, "has_surgery") or bool(_docs_matching_label(medical_record_map, "手术记录"))
     has_rescue = _map_feature(medical_record_map, "has_rescue") or bool(_docs_matching_label(medical_record_map, "抢救记录"))
-    has_general_anesthesia = bool(re.search(r"(?:全麻|全身麻醉|椎管内麻醉)", all_text))
+    has_general_anesthesia = _has_general_anesthesia_recorded(all_text)
 
     required: list[dict[str, Any]] = [
         {"name": "病案首页", "labels": ("病案首页",)},
         {"name": "入院记录", "labels": ("入院记录",)},
         {"name": "病程记录", "labels": ("首次病程记录", "日常病程记录", "上级医师查房记录", "病程记录")},
         {"name": "医嘱单", "labels": ("医嘱单",)},
-        {"name": "体温单", "labels": ("体温单",)},
+        {"name": "体温单", "labels": ("体温单",), "absent_if_no_patterns": ("体温单",)},
     ]
     if has_death:
         required.extend(
@@ -1620,6 +1644,7 @@ def _resolve_0603_record_completeness(rule: dict[str, Any], medical_record_map: 
                         "手术同意书",
                         "操作同意书",
                         "操作知情同意书",
+                        "入住重症医学科（ICU）知情同意书",
                         "深静脉置管术知情同意书",
                         "气管插管和机械通气知情同意书",
                     ),
@@ -1638,8 +1663,10 @@ def _resolve_0603_record_completeness(rule: dict[str, Any], medical_record_map: 
         )
 
     present_refs: list[dict[str, Any]] = []
+    present_names: list[str] = []
     missing: list[str] = []
     uncertain: list[str] = []
+    review_notes: list[str] = []
     for item in required:
         name = str(item.get("name") or "")
         ref: dict[str, Any] | None = None
@@ -1658,34 +1685,76 @@ def _resolve_0603_record_completeness(rule: dict[str, Any], medical_record_map: 
             )
         if ref:
             present_refs.append(ref)
+            present_names.append(name)
             continue
         inventory = _inventory_item(medical_record_map, labels[0]) if labels else None
-        if inventory and inventory.get("status") == "absent" and inventory.get("confidence_level") == "high":
+        absent_patterns = tuple(str(pattern) for pattern in item.get("absent_if_no_patterns") or ())
+        if inventory and inventory.get("status") == "absent" and (
+            inventory.get("confidence_level") == "high"
+            or (absent_patterns and not _pattern_exists_in_text(all_text, absent_patterns))
+        ):
             missing.append(name)
         else:
             uncertain.append(name)
+
+    if has_surgery:
+        surgery_consent_ref = _validated_pattern_ref(
+            medical_record_map=medical_record_map,
+            doc_text=doc_text,
+            patterns=("手术知情同意书", "手术同意书"),
+            preferred_labels=("知情同意书",),
+        )
+        safety_check_ref = _validated_pattern_ref(
+            medical_record_map=medical_record_map,
+            doc_text=doc_text,
+            patterns=("手术知情同意:是", "手术知情同意：是"),
+            preferred_labels=("手术安全核查表", "手术安全核查记录"),
+        )
+        if not surgery_consent_ref and safety_check_ref:
+            present_refs.append(safety_check_ref)
+            review_notes.append("未找到肛门病损切除术对应的独立手术同意书；手术安全核查表显示“手术知情同意：是”。")
 
     evidence_refs = present_refs[:10]
     if not missing and not uncertain and len(evidence_refs) >= 4:
         return _result_for_rule(
             rule,
             status="pass",
-            summary="符合：0603 按病例类型裁剪后，已稳定识别本例必需的诊疗记录文书。",
-            reasoning="3.1.1 不再机械要求所有规则文本列出的文书：死亡病例不要求普通出院记录，局麻病例不要求全麻相关麻醉文书；仅对当前病例实际适用的必需文书做完整性判断。",
+            summary=(
+                "符合：已找到本例适用的必需诊疗记录文书："
+                + "、".join(dict.fromkeys(present_names))
+                + "。"
+            ),
+            reasoning="3.1.1 按病例类型裁剪必需文书：死亡病例不要求普通出院记录，局麻病例不要求全麻相关麻醉文书；仅对当前病例实际适用的文书判断完整性。",
             source="deterministic_0603_record_completeness",
             evidence_refs=evidence_refs,
             confidence=0.82,
         )
-    details = []
+    excluded_notes = []
+    if has_death:
+        excluded_notes.append("本例为死亡病例，普通出院记录不作为必需项")
+    if not has_general_anesthesia:
+        excluded_notes.append("本例未见全麻/椎管内麻醉，麻醉记录和麻醉术前/术后访视不作为必需项")
+    found_text = "已找到：" + "、".join(dict.fromkeys(present_names)) + "。" if present_names else ""
+    missing_text = "未找到：" + "、".join(missing) + "。" if missing else ""
+    uncertain_text = "需复核：" + "、".join(uncertain) + "。" if uncertain else ""
+    review_note_text = "".join(review_notes)
+    excluded_text = "不适用项：" + "；".join(excluded_notes) + "。" if excluded_notes else ""
     if missing:
-        details.append("高置信未识别：" + "、".join(missing))
-    if uncertain:
-        details.append("未稳定确认：" + "、".join(uncertain))
+        return _result_for_rule(
+            rule,
+            status="issue",
+            summary="不符合：" + missing_text + found_text + uncertain_text + review_note_text + excluded_text,
+            reasoning="3.1.1 已按病例类型裁剪必需文书清单；对已找到的文书给出正向说明，对未找到的适用文书直接列明，不把不适用文书算作缺陷。",
+            source="deterministic_0603_record_completeness_missing",
+            problem_items=[{"label": f"缺少{name}", "detail": f"未在病历地图、OCR 文本或原始切分 section 中找到独立{name}文书。"} for name in missing],
+            evidence_refs=evidence_refs,
+            confidence=0.68,
+        )
     return _result_for_rule(
         rule,
         status="review_needed",
-        summary="需复核：" + "；".join(details) + "。已排除死亡病例普通出院记录和局麻病例麻醉记录等不适用拖累项。",
-        reasoning="0603 按病例类型裁剪 3.1.1 必需文书清单；当前只报告仍未确认的适用文书，不把不适用的麻醉/出院文书作为缺陷。",
+        summary="需复核：" + found_text + uncertain_text + review_note_text + excluded_text,
+        reasoning="3.1.1 已按病例类型裁剪必需文书清单；当前没有明确缺失证据，但仍有适用文书未被自动稳定确认。",
         source="deterministic_0603_record_completeness_gap",
         evidence_refs=evidence_refs,
         confidence=0.25,
