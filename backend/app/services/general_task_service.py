@@ -3071,6 +3071,7 @@ def _call_llm_with_tools(
         request_hash,
         resolve_chat_completion_target,
     )
+    from app.llm.request_options import apply_llm_request_options, qwen36_thinking_metadata
 
     target = resolve_chat_completion_target(
         task_name="general_task",
@@ -3085,14 +3086,28 @@ def _call_llm_with_tools(
         "top_p": settings.llm_top_p,
         "max_tokens": max_tokens if max_tokens is not None else settings.llm_max_tokens,
     }
-    if getattr(settings, "llm_enable_thinking", False):
-        payload["enable_thinking"] = True
-    if settings.llm_reasoning_split:
-        payload["extra_body"] = {"reasoning_split": True}
     if tools:
         payload["tools"] = tools
         payload["tool_choice"] = "auto"
         payload["stream"] = True  # some models (kimi) only return tool arguments in streaming mode
+    apply_llm_request_options(
+        payload,
+        model_name=target.model_name,
+        qwen36_thinking_mode=target.qwen36_thinking_mode,
+        reasoning_split=settings.llm_reasoning_split,
+        legacy_enable_thinking=getattr(settings, "llm_enable_thinking", False),
+    )
+    generation_params = {
+        "temperature": payload.get("temperature"),
+        "top_p": payload.get("top_p"),
+        "max_tokens": payload.get("max_tokens"),
+        "stream": bool(payload.get("stream")),
+        **qwen36_thinking_metadata(
+            model_name=target.model_name,
+            qwen36_thinking_mode=target.qwen36_thinking_mode,
+            qwen36_thinking_source=target.qwen36_thinking_source,
+        ),
+    }
 
     attempts = max(1, settings.llm_retry_attempts + 1)
     resp: Optional[httpx.Response] = None
@@ -3128,6 +3143,7 @@ def _call_llm_with_tools(
                     elapsed_ms=int((time.monotonic() - started) * 1000),
                     usage=usage,
                     error=None,
+                    generation_params=generation_params,
                 )
                 last_error = None
                 break
@@ -3147,6 +3163,7 @@ def _call_llm_with_tools(
                     elapsed_ms=int((time.monotonic() - started) * 1000),
                     usage={},
                     error=exc,
+                    generation_params=generation_params,
                 )
                 if attempt >= attempts - 1:
                     break
@@ -3163,6 +3180,7 @@ def _call_llm_with_tools(
                     elapsed_ms=int((time.monotonic() - started) * 1000),
                     usage={},
                     error=exc,
+                    generation_params=generation_params,
                 )
                 if exc.response.status_code >= 500:
                     last_error = exc
@@ -4403,11 +4421,7 @@ def _call_llm_raw(
         ],
         temperature=temperature if temperature is not None else settings.llm_temperature,
         max_tokens=max_tokens if max_tokens is not None else settings.llm_max_tokens,
-        extra_payload={
-            **({"enable_thinking": True} if getattr(settings, "llm_enable_thinking", False) else {}),
-            **({"extra_body": {"reasoning_split": True}} if settings.llm_reasoning_split else {}),
-            "top_p": settings.llm_top_p,
-        },
+        extra_payload={"top_p": settings.llm_top_p},
     )
     text = data["choices"][0]["message"]["content"] or ""
     text = _sanitize_user_visible_llm_text(text, strip_think=settings.llm_reasoning_split)
@@ -4476,11 +4490,7 @@ def _call_llm_raw_messages(
             messages=messages,
             temperature=effective_temperature,
             max_tokens=effective_max_tokens,
-            extra_payload={
-                **({"enable_thinking": True} if getattr(settings, "llm_enable_thinking", False) else {}),
-                **({"extra_body": {"reasoning_split": True}} if settings.llm_reasoning_split else {}),
-                "top_p": settings.llm_top_p,
-            },
+            extra_payload={"top_p": settings.llm_top_p},
         )
         text = data["choices"][0]["message"]["content"] or ""
         return _sanitize_user_visible_llm_text(text, strip_think=settings.llm_reasoning_split).strip()

@@ -4011,6 +4011,8 @@ export async function checkPdfParseEngineHealth(
 
 // ─── LLM Model Settings ─────────────────────────────────────────
 
+export type Qwen36ThinkingMode = "provider_default" | "enabled" | "disabled";
+
 export type LlmModelInfo = {
   current_model: string;
   available_models: string[];
@@ -4018,6 +4020,9 @@ export type LlmModelInfo = {
   model_registry_enabled?: "false" | "shadow" | "true";
   effective_model_registry_mode?: "false" | "shadow" | "true";
   registry_forced_disabled?: boolean;
+  qwen36_thinking_mode?: Qwen36ThinkingMode;
+  qwen36_thinking_source?: "system_settings" | "env" | "legacy_env" | "default";
+  qwen36_thinking_allowed_modes?: Qwen36ThinkingMode[];
 };
 
 export async function getLlmModelInfo(): Promise<LlmModelInfo> {
@@ -4037,6 +4042,15 @@ export async function updateLlmModel(
   return requestJson<LlmModelUpdateResult>("/settings/llm-model", {
     method: "PUT",
     body: JSON.stringify({ model_name: modelName }),
+  });
+}
+
+export async function updateQwen36ThinkingMode(
+  mode: Qwen36ThinkingMode
+): Promise<LlmModelInfo> {
+  return requestJson<LlmModelInfo>("/settings/llm-model/qwen36-thinking", {
+    method: "PATCH",
+    body: JSON.stringify({ mode }),
   });
 }
 

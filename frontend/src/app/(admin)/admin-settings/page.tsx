@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback } from "react";
 import {
   ApiRequestError,
   type LlmModelInfo,
+  type Qwen36ThinkingMode,
   type LlmRegistryInfo,
   type LlmProviderRow,
   type LlmRegistryModelRow,
@@ -13,6 +14,7 @@ import {
   type PdfParseEngineHealthReport,
   getLlmModelInfo,
   updateLlmModel,
+  updateQwen36ThinkingMode,
   getLlmRegistry,
   createLlmProvider,
   testLlmProvider,
@@ -44,6 +46,21 @@ const PDF_STRATEGY_LABELS: Record<string, string> = {
   force_vlm_ocr: "强制全页 OCR",
 };
 
+const QWEN36_THINKING_LABELS: Record<Qwen36ThinkingMode, string> = {
+  provider_default: "沿用上游默认",
+  enabled: "开启",
+  disabled: "关闭",
+};
+
+const QWEN36_THINKING_MODES: Qwen36ThinkingMode[] = ["provider_default", "enabled", "disabled"];
+
+const QWEN36_THINKING_SOURCE_LABELS: Record<string, string> = {
+  system_settings: "系统设置",
+  env: "环境变量",
+  legacy_env: "旧变量",
+  default: "默认",
+};
+
 const HEALTH_BLOCKER_LABELS: Record<string, string> = {
   default_engine_not_force_vlm_ocr: "默认引擎不是强制全页 OCR",
   router_disabled: "PDF 解析路由未启用",
@@ -61,6 +78,7 @@ export default function AdminSettingsPage() {
   const [pdfEngineHealth, setPdfEngineHealth] = useState<PdfParseEngineHealthReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [savingThinking, setSavingThinking] = useState(false);
   const [savingPdfEngine, setSavingPdfEngine] = useState(false);
   const [checkingPdfEngine, setCheckingPdfEngine] = useState(false);
   const [testingProviderId, setTestingProviderId] = useState<string | null>(null);
@@ -196,6 +214,23 @@ export default function AdminSettingsPage() {
       }
     },
     [modelInfo, reloadRegistry]
+  );
+
+  const handleQwen36ThinkingChange = useCallback(
+    async (mode: Qwen36ThinkingMode) => {
+      if (!modelInfo || mode === (modelInfo.qwen36_thinking_mode ?? "provider_default")) return;
+      setSavingThinking(true);
+      try {
+        const info = await updateQwen36ThinkingMode(mode);
+        setModelInfo(info);
+        toast.success(`Qwen3.6 思考模式已切换为 ${QWEN36_THINKING_LABELS[info.qwen36_thinking_mode ?? mode]}`);
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "保存 Qwen3.6 思考模式失败");
+      } finally {
+        setSavingThinking(false);
+      }
+    },
+    [modelInfo]
   );
 
   const showWarnings = useCallback((warnings?: string[]) => {
@@ -447,6 +482,34 @@ export default function AdminSettingsPage() {
                     </button>
                   );
                 })}
+              </div>
+
+              <div className="rounded-md border border-border bg-background px-4 py-3">
+                <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+                  <div className="min-w-0">
+                    <div className="text-sm font-medium">Qwen3.6 思考模式</div>
+                    <div className="mt-1 text-xs text-muted-foreground">
+                      仅对 qwen3.6-27b / Qwen3.6-27B 请求生效
+                    </div>
+                  </div>
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                    <Badge variant="outline">
+                      {QWEN36_THINKING_SOURCE_LABELS[modelInfo.qwen36_thinking_source ?? "default"] ?? "默认"}
+                    </Badge>
+                    <select
+                      value={modelInfo.qwen36_thinking_mode ?? "provider_default"}
+                      onChange={(event) => void handleQwen36ThinkingChange(event.target.value as Qwen36ThinkingMode)}
+                      disabled={savingThinking}
+                      className="h-9 min-w-40 rounded-md border border-input bg-background px-3 text-sm shadow-sm outline-none transition-colors focus:border-ring focus:ring-2 focus:ring-ring/20 disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {(modelInfo.qwen36_thinking_allowed_modes ?? QWEN36_THINKING_MODES).map((mode) => (
+                        <option key={mode} value={mode}>
+                          {QWEN36_THINKING_LABELS[mode]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
               </div>
 
               <p className="border-t pt-3 text-xs text-muted-foreground">

@@ -521,10 +521,74 @@ class TestRegistryRuntimeAuditGuard(unittest.TestCase):
         self.assertEqual(captured_payloads[0]["top_p"], 1.0)
         self.assertEqual(captured_payloads[0]["seed"], 0)
         self.assertEqual(captured_audits[0]["llm_seed_support"], "unknown")
-        self.assertEqual(
-            captured_audits[0]["generation_params"],
-            {"temperature": 0.0, "top_p": 1.0, "seed": 0, "deterministic": True},
+        generation_params = captured_audits[0]["generation_params"]
+        self.assertEqual(generation_params["temperature"], 0.0)
+        self.assertEqual(generation_params["top_p"], 1.0)
+        self.assertEqual(generation_params["seed"], 0)
+        self.assertTrue(generation_params["deterministic"])
+        self.assertFalse(generation_params["qwen36_thinking_injected"])
+
+    def test_qwen36_thinking_disabled_injects_before_request_hash(self):
+        from app.core.config import get_settings
+        from app.llm.registry_runtime import ChatCompletionTarget, post_chat_completion_to_target, request_hash
+
+        captured_payloads: list[dict] = []
+        captured_audits: list[dict] = []
+
+        class FakeResponse:
+            status_code = 200
+
+            def raise_for_status(self):
+                return None
+
+            def json(self):
+                return {"choices": [{"message": {"content": "ok"}}], "usage": {"prompt_tokens": 1}}
+
+        class FakeClient:
+            def __init__(self, *args, **kwargs):
+                return None
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+            def post(self, *args, **kwargs):
+                captured_payloads.append(kwargs["json"])
+                return FakeResponse()
+
+        target = ChatCompletionTarget(
+            settings=get_settings(),
+            task_name="run_reasoning_units",
+            source_context={"source_kind": "review_run", "run_id": "run-1", "review_type": "chart_qc_case_review"},
+            model_name="Qwen3.6-27B",
+            api_base="https://example.test/v1",
+            api_key="sk-test",
+            registry_mode="false",
+            qwen36_thinking_mode="disabled",
+            qwen36_thinking_source="system_settings",
+            resolved=None,
         )
+
+        def capture_audit(*args, **kwargs):
+            captured_audits.append(kwargs)
+
+        with patch("app.llm.registry_runtime.httpx.Client", return_value=FakeClient()), patch(
+            "app.llm.registry_runtime.record_chat_completion_attempt",
+            side_effect=capture_audit,
+        ):
+            post_chat_completion_to_target(
+                target,
+                messages=[{"role": "user", "content": "hello"}],
+                max_tokens=8,
+            )
+
+        payload = captured_payloads[0]
+        self.assertFalse(payload["extra_body"]["chat_template_kwargs"]["enable_thinking"])
+        self.assertTrue(payload["extra_body"]["reasoning_split"])
+        self.assertEqual(captured_audits[0]["request_hash_value"], request_hash(payload))
+        self.assertTrue(captured_audits[0]["generation_params"]["qwen36_thinking_injected"])
 
     def test_llm_5xx_and_audit_write_failed_preserves_original_error(self):
         from app.core.config import get_settings

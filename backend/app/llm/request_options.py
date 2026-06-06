@@ -1,0 +1,95 @@
+from __future__ import annotations
+
+from typing import Any
+
+QWEN36_THINKING_TRANSPORT = "extra_body.chat_template_kwargs"
+QWEN36_THINKING_MODES = ("provider_default", "enabled", "disabled")
+QWEN36_THINKING_MODE_SET = frozenset(QWEN36_THINKING_MODES)
+
+
+def coerce_qwen36_thinking_mode(raw: object) -> str | None:
+    value: object = raw
+    if isinstance(raw, dict):
+        value = raw.get("mode")
+    mode = str(value or "").strip().lower()
+    return mode if mode in QWEN36_THINKING_MODE_SET else None
+
+
+def normalize_qwen36_thinking_mode(mode: str | None) -> str:
+    return coerce_qwen36_thinking_mode(mode) or "provider_default"
+
+
+def is_qwen36_model(model_name: str | None) -> bool:
+    name = str(model_name or "").strip().lower()
+    if "/" in name:
+        name = name.rsplit("/", 1)[-1]
+    return name == "qwen3.6-27b"
+
+
+def _ensure_dict(parent: dict[str, Any], key: str) -> dict[str, Any]:
+    current = parent.get(key)
+    if isinstance(current, dict):
+        return current
+    current = {}
+    parent[key] = current
+    return current
+
+
+def _set_qwen36_thinking(payload: dict[str, Any], enabled: bool) -> None:
+    if QWEN36_THINKING_TRANSPORT == "extra_body.chat_template_kwargs":
+        payload.pop("enable_thinking", None)
+        extra_body = _ensure_dict(payload, "extra_body")
+        chat_template_kwargs = _ensure_dict(extra_body, "chat_template_kwargs")
+        chat_template_kwargs["enable_thinking"] = bool(enabled)
+        return
+    if QWEN36_THINKING_TRANSPORT == "chat_template_kwargs":
+        payload.pop("enable_thinking", None)
+        chat_template_kwargs = _ensure_dict(payload, "chat_template_kwargs")
+        chat_template_kwargs["enable_thinking"] = bool(enabled)
+        return
+    if QWEN36_THINKING_TRANSPORT == "top_level_enable_thinking":
+        payload["enable_thinking"] = bool(enabled)
+        return
+    raise RuntimeError(f"unsupported Qwen3.6 thinking transport: {QWEN36_THINKING_TRANSPORT}")
+
+
+def apply_llm_request_options(
+    payload: dict[str, Any],
+    *,
+    model_name: str,
+    qwen36_thinking_mode: str,
+    reasoning_split: bool,
+    legacy_enable_thinking: bool = False,
+) -> dict[str, Any]:
+    """Apply shared LLM payload options without clobbering existing extra_body keys."""
+    if reasoning_split:
+        extra_body = _ensure_dict(payload, "extra_body")
+        extra_body["reasoning_split"] = True
+
+    mode = normalize_qwen36_thinking_mode(qwen36_thinking_mode)
+    if is_qwen36_model(model_name):
+        if mode == "enabled":
+            _set_qwen36_thinking(payload, True)
+        elif mode == "disabled":
+            _set_qwen36_thinking(payload, False)
+        return payload
+
+    if legacy_enable_thinking:
+        payload["enable_thinking"] = True
+    return payload
+
+
+def qwen36_thinking_metadata(
+    *,
+    model_name: str,
+    qwen36_thinking_mode: str,
+    qwen36_thinking_source: str,
+) -> dict[str, Any]:
+    mode = normalize_qwen36_thinking_mode(qwen36_thinking_mode)
+    injected = is_qwen36_model(model_name) and mode in {"enabled", "disabled"}
+    return {
+        "qwen36_thinking_mode": mode,
+        "qwen36_thinking_source": qwen36_thinking_source,
+        "qwen36_thinking_injected": injected,
+        "qwen36_thinking_transport": QWEN36_THINKING_TRANSPORT if injected else None,
+    }

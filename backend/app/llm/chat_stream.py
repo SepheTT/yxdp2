@@ -13,6 +13,7 @@ import httpx
 
 from app.core.config import get_settings
 from app.llm.output_sanitizer import sanitize_llm_text
+from app.llm.request_options import apply_llm_request_options, qwen36_thinking_metadata
 from app.llm.registry_runtime import (
     AuditWriteFailed,
     new_logical_call_id,
@@ -90,6 +91,23 @@ async def stream_chat_completion(
     if tools:
         payload["tools"] = tools
         payload["tool_choice"] = "auto"
+    apply_llm_request_options(
+        payload,
+        model_name=target.model_name,
+        qwen36_thinking_mode=target.qwen36_thinking_mode,
+        reasoning_split=settings.llm_reasoning_split,
+        legacy_enable_thinking=getattr(settings, "llm_enable_thinking", False),
+    )
+    generation_params = {
+        "temperature": payload.get("temperature"),
+        "qwen36_thinking_mode": target.qwen36_thinking_mode,
+        "qwen36_thinking_source": target.qwen36_thinking_source,
+        **qwen36_thinking_metadata(
+            model_name=target.model_name,
+            qwen36_thinking_mode=target.qwen36_thinking_mode,
+            qwen36_thinking_source=target.qwen36_thinking_source,
+        ),
+    }
 
     headers = {"Authorization": f"Bearer {target.api_key}"} if target.api_key else {}
     logical_call_id = new_logical_call_id()
@@ -188,6 +206,7 @@ async def stream_chat_completion(
             elapsed_ms=int((time.monotonic() - started) * 1000),
             usage={},
             error=None,
+            generation_params=generation_params,
         )
     except AuditWriteFailed:
         raise
@@ -201,6 +220,7 @@ async def stream_chat_completion(
             elapsed_ms=int((time.monotonic() - started) * 1000),
             usage={},
             error=exc,
+            generation_params=generation_params,
         )
         raise
 

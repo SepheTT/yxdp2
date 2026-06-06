@@ -6,11 +6,14 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import time
 import tempfile
 from pathlib import Path
 
 from app.core.config import get_settings
-from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
+from app.core.database import execute, fetch_all, fetch_one, get_conn, utc_now_iso
+from app.llm.request_options import QWEN36_THINKING_MODES, coerce_qwen36_thinking_mode
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +28,12 @@ _SAFE_PARSE_SOURCES = {
     "vlm_ocr",
     "pymupdf",
 }
+_SETTING_KEY_QWEN36_THINKING_MODE = "llm_qwen36_thinking_mode"
+_QWEN36_THINKING_CACHE_TTL_SECONDS = 30.0
+_qwen36_thinking_cache: dict[str, object] = {
+    "expires_at": 0.0,
+    "value": ("provider_default", "default"),
+}
 
 
 def _normalize_pdf_strategy(raw: object, *, source: str) -> str | None:
@@ -38,6 +47,91 @@ def _normalize_pdf_strategy(raw: object, *, source: str) -> str | None:
         return value
     logger.warning("%s PDF parse strategy '%s' is invalid", source, value)
     return None
+
+
+def _normalize_qwen36_thinking_mode(raw: object, *, source: str) -> str | None:
+    mode = coerce_qwen36_thinking_mode(raw)
+    if mode is not None:
+        return mode
+    value = raw.get("mode") if isinstance(raw, dict) else raw
+    if str(value or "").strip() == "":
+        return None
+    logger.warning("%s Qwen3.6 thinking mode '%s' is invalid", source, value)
+    return None
+
+
+def _env_qwen36_thinking_mode(settings=None) -> tuple[str, str]:
+    settings = settings or get_settings()
+    raw = os.getenv("LLM_QWEN36_THINKING_MODE")
+    if raw is not None and raw.strip():
+        mode = _normalize_qwen36_thinking_mode(raw, source="env")
+        if mode is not None:
+            return mode, "env"
+        return "provider_default", "default"
+    if getattr(settings, "llm_enable_thinking", False):
+        return "enabled", "legacy_env"
+    return "provider_default", "default"
+
+
+def _uncached_qwen36_thinking_mode(conn, settings=None) -> tuple[str, str]:
+    raw = _read_setting(conn, _SETTING_KEY_QWEN36_THINKING_MODE)
+    mode = _normalize_qwen36_thinking_mode(raw, source="system_settings")
+    if mode is not None:
+        return mode, "system_settings"
+    return _env_qwen36_thinking_mode(settings)
+
+
+def invalidate_qwen36_thinking_mode_cache() -> None:
+    _qwen36_thinking_cache["expires_at"] = 0.0
+
+
+def get_effective_qwen36_thinking_mode(
+    conn=None,
+    settings=None,
+    *,
+    force_refresh: bool = False,
+) -> tuple[str, str]:
+    """Return effective Qwen3.6 thinking mode and source with a short TTL cache."""
+    now = time.monotonic()
+    cached = _qwen36_thinking_cache.get("value")
+    expires_at = float(_qwen36_thinking_cache.get("expires_at") or 0.0)
+    if not force_refresh and isinstance(cached, tuple) and now < expires_at:
+        return str(cached[0]), str(cached[1])
+
+    try:
+        if conn is not None:
+            value = _uncached_qwen36_thinking_mode(conn, settings=settings)
+        else:
+            with get_conn() as managed_conn:
+                value = _uncached_qwen36_thinking_mode(managed_conn, settings=settings)
+        _qwen36_thinking_cache["value"] = value
+        _qwen36_thinking_cache["expires_at"] = now + _QWEN36_THINKING_CACHE_TTL_SECONDS
+        return value
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Failed to read Qwen3.6 thinking mode from system_settings: %s", exc)
+        value = _env_qwen36_thinking_mode(settings)
+        _qwen36_thinking_cache["value"] = value
+        _qwen36_thinking_cache["expires_at"] = now + _QWEN36_THINKING_CACHE_TTL_SECONDS
+        return value
+
+
+def get_qwen36_thinking_mode_info(conn) -> dict[str, object]:
+    mode, source = get_effective_qwen36_thinking_mode(conn, force_refresh=True)
+    return {
+        "mode": mode,
+        "source": source,
+        "allowed_modes": list(QWEN36_THINKING_MODES),
+    }
+
+
+def set_qwen36_thinking_mode(conn, *, mode: str, updated_by: str) -> dict[str, object]:
+    normalized = _normalize_qwen36_thinking_mode(mode, source="api")
+    if normalized is None:
+        raise ValueError(f"Invalid Qwen3.6 thinking mode: {mode}")
+    _write_setting(conn, _SETTING_KEY_QWEN36_THINKING_MODE, {"mode": normalized}, updated_by=updated_by)
+    invalidate_qwen36_thinking_mode_cache()
+    logger.info("Qwen3.6 thinking mode changed to '%s' by %s", normalized, updated_by)
+    return get_qwen36_thinking_mode_info(conn)
 
 
 def get_kb_default_pdf_parse_strategy(conn) -> str:
@@ -628,6 +722,7 @@ def get_llm_model_info(conn) -> dict:
         effective_mode = effective_model_registry_mode(conn, s)
     except Exception:
         effective_mode = "false"
+    qwen36_thinking = get_qwen36_thinking_mode_info(conn)
     return {
         "current_model": current,
         "available_models": available,
@@ -635,4 +730,7 @@ def get_llm_model_info(conn) -> dict:
         "model_registry_enabled": s.model_registry_enabled,
         "effective_model_registry_mode": effective_mode,
         "registry_forced_disabled": _registry_forced_disabled(conn),
+        "qwen36_thinking_mode": qwen36_thinking["mode"],
+        "qwen36_thinking_source": qwen36_thinking["source"],
+        "qwen36_thinking_allowed_modes": qwen36_thinking["allowed_modes"],
     }

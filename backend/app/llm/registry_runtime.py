@@ -18,6 +18,7 @@ from app.llm.client import (
     DETERMINISTIC_TOP_P,
     _chat_completions_url,
 )
+from app.llm.request_options import apply_llm_request_options, qwen36_thinking_metadata
 from app.services.llm_registry_service import (
     AuditWriteFailed,
     ProviderNotConfigured,
@@ -31,6 +32,7 @@ from app.services.llm_registry_service import (
     record_shadow_diff,
     resolve_provider_for_task,
 )
+from app.services.system_settings_service import get_effective_qwen36_thinking_mode
 
 logger = logging.getLogger(__name__)
 _CHART_QC_INPATIENT_V2 = "chart_qc_inpatient_v2"
@@ -114,6 +116,8 @@ class ChatCompletionTarget:
     api_base: str
     api_key: str
     registry_mode: str
+    qwen36_thinking_mode: str = "provider_default"
+    qwen36_thinking_source: str = "default"
     resolved: Optional[ResolvedProvider] = None
 
     @property
@@ -167,11 +171,19 @@ def resolve_chat_completion_target(
     model_name = model_override or settings.llm_model_name
     api_base = settings.llm_api_base
     api_key = settings.llm_api_key
+    qwen36_thinking_mode = "provider_default"
+    qwen36_thinking_source = "default"
+    qwen36_thinking_loaded = False
 
     if registry_mode in {"shadow", "true"}:
         try:
             with get_conn() as conn:
                 registry_mode = effective_model_registry_mode(conn, settings)
+                qwen36_thinking_mode, qwen36_thinking_source = get_effective_qwen36_thinking_mode(
+                    conn,
+                    settings=settings,
+                )
+                qwen36_thinking_loaded = True
                 if registry_mode not in {"shadow", "true"}:
                     raise ProviderResolverNotInitialized("registry_forced_disabled")
                 resolved = resolve_provider_for_task(conn, task_name=task_name, capability="chat", source_context=source)
@@ -219,6 +231,9 @@ def resolve_chat_completion_target(
         api_base = resolved.api_base
         api_key = resolved.api_key
 
+    if not qwen36_thinking_loaded:
+        qwen36_thinking_mode, qwen36_thinking_source = get_effective_qwen36_thinking_mode(settings=settings)
+
     return ChatCompletionTarget(
         settings=settings,
         task_name=task_name,
@@ -227,6 +242,8 @@ def resolve_chat_completion_target(
         api_base=api_base,
         api_key=api_key,
         registry_mode=registry_mode,
+        qwen36_thinking_mode=qwen36_thinking_mode,
+        qwen36_thinking_source=qwen36_thinking_source,
         resolved=resolved if registry_mode == "true" else None,
     )
 
@@ -388,12 +405,24 @@ def post_chat_completion_to_target(
         payload["temperature"] = DETERMINISTIC_TEMPERATURE
         payload["top_p"] = DETERMINISTIC_TOP_P
         payload["seed"] = DETERMINISTIC_SEED
+    apply_llm_request_options(
+        payload,
+        model_name=target.model_name,
+        qwen36_thinking_mode=target.qwen36_thinking_mode,
+        reasoning_split=target.settings.llm_reasoning_split,
+        legacy_enable_thinking=getattr(target.settings, "llm_enable_thinking", False),
+    )
 
     generation_params = {
         "temperature": payload.get("temperature"),
         "top_p": payload.get("top_p"),
         "seed": payload.get("seed"),
         "deterministic": bool(deterministic),
+        **qwen36_thinking_metadata(
+            model_name=target.model_name,
+            qwen36_thinking_mode=target.qwen36_thinking_mode,
+            qwen36_thinking_source=target.qwen36_thinking_source,
+        ),
     }
     llm_seed_support = "unknown" if deterministic else "not_requested"
 

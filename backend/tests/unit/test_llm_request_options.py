@@ -1,0 +1,105 @@
+import unittest
+
+from app.llm.request_options import apply_llm_request_options, is_qwen36_model
+
+
+class TestQwen36ModelMatch(unittest.TestCase):
+    def test_matches_qwen36_27b_case_insensitive(self):
+        self.assertTrue(is_qwen36_model("qwen3.6-27b"))
+        self.assertTrue(is_qwen36_model("Qwen3.6-27B"))
+        self.assertTrue(is_qwen36_model("Qwen/Qwen3.6-27B"))
+
+    def test_does_not_match_other_models(self):
+        self.assertFalse(is_qwen36_model("qwen3.5-27b"))
+        self.assertFalse(is_qwen36_model("qwen3-32b"))
+        self.assertFalse(is_qwen36_model("MiniMax-M2.7"))
+        self.assertFalse(is_qwen36_model("deepseek-v4-flash"))
+
+
+class TestApplyLlmRequestOptions(unittest.TestCase):
+    def test_provider_default_does_not_write_thinking_for_qwen36(self):
+        payload = {"model": "qwen3.6-27b", "messages": []}
+        apply_llm_request_options(
+            payload,
+            model_name="qwen3.6-27b",
+            qwen36_thinking_mode="provider_default",
+            reasoning_split=False,
+        )
+        self.assertNotIn("enable_thinking", payload)
+        self.assertNotIn("extra_body", payload)
+
+    def test_disabled_writes_chat_template_kwargs_for_qwen36(self):
+        payload = {"model": "Qwen3.6-27B", "messages": []}
+        apply_llm_request_options(
+            payload,
+            model_name="Qwen3.6-27B",
+            qwen36_thinking_mode="disabled",
+            reasoning_split=False,
+        )
+        self.assertEqual(
+            payload["extra_body"]["chat_template_kwargs"]["enable_thinking"],
+            False,
+        )
+
+    def test_enabled_writes_chat_template_kwargs_for_qwen36(self):
+        payload = {"model": "Qwen/Qwen3.6-27B", "messages": []}
+        apply_llm_request_options(
+            payload,
+            model_name="Qwen/Qwen3.6-27B",
+            qwen36_thinking_mode="enabled",
+            reasoning_split=False,
+        )
+        self.assertEqual(
+            payload["extra_body"]["chat_template_kwargs"]["enable_thinking"],
+            True,
+        )
+
+    def test_reasoning_split_deep_merges_with_chat_template_kwargs(self):
+        payload = {"extra_body": {"existing": {"keep": True}}}
+        apply_llm_request_options(
+            payload,
+            model_name="qwen3.6-27b",
+            qwen36_thinking_mode="disabled",
+            reasoning_split=True,
+        )
+        self.assertEqual(payload["extra_body"]["existing"], {"keep": True})
+        self.assertTrue(payload["extra_body"]["reasoning_split"])
+        self.assertFalse(payload["extra_body"]["chat_template_kwargs"]["enable_thinking"])
+
+    def test_non_qwen36_does_not_write_qwen36_disable(self):
+        payload = {"model": "MiniMax-M2.7", "messages": []}
+        apply_llm_request_options(
+            payload,
+            model_name="MiniMax-M2.7",
+            qwen36_thinking_mode="disabled",
+            reasoning_split=False,
+        )
+        self.assertNotIn("enable_thinking", payload)
+        self.assertNotIn("extra_body", payload)
+
+    def test_legacy_enable_thinking_true_is_kept_for_non_qwen36(self):
+        payload = {"model": "MiniMax-M2.7", "messages": []}
+        apply_llm_request_options(
+            payload,
+            model_name="MiniMax-M2.7",
+            qwen36_thinking_mode="provider_default",
+            reasoning_split=False,
+            legacy_enable_thinking=True,
+        )
+        self.assertTrue(payload["enable_thinking"])
+
+    def test_helper_is_idempotent(self):
+        payload = {"model": "qwen3.6-27b", "messages": []}
+        kwargs = {
+            "model_name": "qwen3.6-27b",
+            "qwen36_thinking_mode": "disabled",
+            "reasoning_split": True,
+        }
+        apply_llm_request_options(payload, **kwargs)
+        once = dict(payload)
+        apply_llm_request_options(payload, **kwargs)
+        self.assertEqual(payload, once)
+
+
+if __name__ == "__main__":
+    unittest.main()

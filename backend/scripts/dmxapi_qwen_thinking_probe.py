@@ -5,6 +5,7 @@ import json
 import statistics
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -18,6 +19,9 @@ class ProbeRecord:
     status_code: int
     reasoning_tokens: int
     completion_tokens: int
+    has_think_tag: bool = False
+    has_reasoning_field: bool = False
+    response_preview: str = ""
     error: str = ""
 
 
@@ -51,8 +55,14 @@ def _build_payload(
         "max_tokens": max_tokens,
     }
 
-    # DMX 文档（thinking-qwen）给出的方式：extra_body.enable_thinking + thinking_budget
-    if mode == "extra_disable":
+    if mode == "extra_chat_template_disable":
+        payload["extra_body"] = {"chat_template_kwargs": {"enable_thinking": False}}
+    elif mode == "top_chat_template_disable":
+        payload["chat_template_kwargs"] = {"enable_thinking": False}
+    elif mode == "top_enable_disable":
+        payload["enable_thinking"] = False
+    # Legacy DMX modes kept for comparison/backward compatibility.
+    elif mode == "extra_disable":
         payload["extra_body"] = {"enable_thinking": False}
     elif mode == "extra_enable_budget50":
         payload["extra_body"] = {"enable_thinking": True, "thinking_budget": 50}
@@ -61,6 +71,36 @@ def _build_payload(
         payload["enable_thinking"] = False
 
     return payload
+
+
+def _payload_summary(payload: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "model": payload.get("model"),
+        "extra_body": payload.get("extra_body"),
+        "chat_template_kwargs": payload.get("chat_template_kwargs"),
+        "enable_thinking": payload.get("enable_thinking"),
+        "temperature": payload.get("temperature"),
+        "top_p": payload.get("top_p"),
+        "max_tokens": payload.get("max_tokens"),
+    }
+
+
+def _response_signals(data: dict[str, Any]) -> tuple[bool, bool, str]:
+    preview = json.dumps(data, ensure_ascii=False)[:800]
+    has_think = "<think>" in preview or "</think>" in preview
+    choices = data.get("choices") if isinstance(data, dict) else None
+    message = {}
+    if isinstance(choices, list) and choices:
+        first = choices[0]
+        if isinstance(first, dict) and isinstance(first.get("message"), dict):
+            message = first["message"]
+    usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+    details = usage.get("completion_tokens_details") if isinstance(usage.get("completion_tokens_details"), dict) else {}
+    has_reasoning_field = any(
+        key in message
+        for key in ("reasoning", "reasoning_content", "reasoning_details")
+    ) or int(details.get("reasoning_tokens") or 0) > 0
+    return has_think, has_reasoning_field, preview
 
 
 def _call_once(
@@ -86,6 +126,7 @@ def _call_once(
         completion_tokens = int(usage.get("completion_tokens") or 0)
         details = usage.get("completion_tokens_details") or {}
         reasoning_tokens = int(details.get("reasoning_tokens") or 0)
+        has_think, has_reasoning_field, preview = _response_signals(data)
         return ProbeRecord(
             mode=mode,
             ok=True,
@@ -93,6 +134,9 @@ def _call_once(
             status_code=status,
             reasoning_tokens=reasoning_tokens,
             completion_tokens=completion_tokens,
+            has_think_tag=has_think,
+            has_reasoning_field=has_reasoning_field,
+            response_preview=preview,
         )
     except Exception as exc:  # noqa: BLE001
         elapsed = time.perf_counter() - started
@@ -134,16 +178,106 @@ def _print_summary(mode: str, records: list[ProbeRecord]) -> None:
             f"reasoning_avg={statistics.mean(reasoning):.1f} "
             f"reasoning_min={min(reasoning)} reasoning_max={max(reasoning)}"
         )
+        print(
+            "signals "
+            f"has_think_runs={sum(1 for r in ok_records if r.has_think_tag)} "
+            f"has_reasoning_field_runs={sum(1 for r in ok_records if r.has_reasoning_field)}"
+        )
     first_error = next((r.error for r in records if not r.ok and r.error), "")
     if first_error:
         print(f"first_error={first_error}")
+
+
+def _write_outputs(
+    *,
+    output_prefix: str,
+    config: dict[str, Any],
+    payload_summaries: dict[str, dict[str, Any]],
+    records: list[ProbeRecord],
+) -> None:
+    if not output_prefix:
+        return
+    prefix = Path(output_prefix)
+    prefix.parent.mkdir(parents=True, exist_ok=True)
+    serializable = [
+        {
+            "mode": r.mode,
+            "ok": r.ok,
+            "elapsed_sec": round(r.elapsed_sec, 4),
+            "status_code": r.status_code,
+            "reasoning_tokens": r.reasoning_tokens,
+            "completion_tokens": r.completion_tokens,
+            "has_think_tag": r.has_think_tag,
+            "has_reasoning_field": r.has_reasoning_field,
+            "response_preview": r.response_preview,
+            "error": r.error,
+        }
+        for r in records
+    ]
+    result = {
+        "config": config,
+        "payload_summaries": payload_summaries,
+        "records": serializable,
+    }
+    json_path = prefix.with_suffix(".json")
+    json_path.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    lines = [
+        "# Qwen3.6 Thinking Contract Probe",
+        "",
+        "## Config",
+        "",
+        f"- endpoint: {config['endpoint']}",
+        f"- model: {config['model']}",
+        f"- modes: {', '.join(config['modes'])}",
+        f"- runs: {config['runs']}",
+        "",
+        "## Payloads",
+        "",
+    ]
+    for mode, summary in payload_summaries.items():
+        lines.append(f"### {mode}")
+        lines.append("")
+        lines.append("```json")
+        lines.append(json.dumps(summary, ensure_ascii=False, indent=2))
+        lines.append("```")
+        lines.append("")
+    lines.extend(["## Results", ""])
+    for mode in config["modes"]:
+        mode_records = [r for r in records if r.mode == mode]
+        ok_records = [r for r in mode_records if r.ok]
+        lines.append(f"### {mode}")
+        lines.append("")
+        lines.append(f"- runs: {len(mode_records)}")
+        lines.append(f"- success: {len(ok_records)}")
+        lines.append(f"- has_think_tag_runs: {sum(1 for r in ok_records if r.has_think_tag)}")
+        lines.append(f"- has_reasoning_field_runs: {sum(1 for r in ok_records if r.has_reasoning_field)}")
+        if ok_records:
+            lines.append(
+                f"- reasoning_tokens: min={min(r.reasoning_tokens for r in ok_records)}, "
+                f"max={max(r.reasoning_tokens for r in ok_records)}"
+            )
+        first_error = next((r.error for r in mode_records if r.error), "")
+        if first_error:
+            lines.append(f"- first_error: {first_error}")
+        lines.append("")
+    lines.extend([
+        "## Conclusion",
+        "",
+        "Fill this section after comparing default vs disabled modes. Freeze the first disabled mode accepted by the current gateway that suppresses visible thinking output.",
+        "",
+    ])
+    md_path = prefix.with_suffix(".md")
+    md_path.write_text("\n".join(lines), encoding="utf-8")
+    print(f"\nwrote {json_path}")
+    print(f"wrote {md_path}")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Probe DMX Qwen thinking switch and latency.")
     parser.add_argument("--endpoint", required=True, help="Chat completions endpoint")
     parser.add_argument("--api-key", required=True, help="API key")
-    parser.add_argument("--model", default="qwen3.5-27b", help="Model name")
+    parser.add_argument("--model", default="qwen3.6-27b", help="Model name")
     parser.add_argument("--runs", type=int, default=3, help="Measured runs per mode")
     parser.add_argument("--warmup", type=int, default=0, help="Warmup runs per mode")
     parser.add_argument("--timeout", type=float, default=90.0, help="Request timeout seconds")
@@ -158,8 +292,17 @@ def main() -> int:
     )
     parser.add_argument(
         "--modes",
-        default="default,extra_disable,extra_enable_budget50,top_disable",
-        help="Comma-separated modes: default|extra_disable|extra_enable_budget50|top_disable",
+        default="default,extra_chat_template_disable,top_chat_template_disable,top_enable_disable",
+        help=(
+            "Comma-separated modes: "
+            "default|extra_chat_template_disable|top_chat_template_disable|top_enable_disable|"
+            "extra_disable|extra_enable_budget50|top_disable"
+        ),
+    )
+    parser.add_argument(
+        "--output-prefix",
+        default="",
+        help="Optional output prefix, e.g. tasks/qwen36-thinking-contract-probe-2026-06-06",
     )
     args = parser.parse_args()
 
@@ -176,6 +319,7 @@ def main() -> int:
     print(f"max_tokens={args.max_tokens} temperature={args.temperature} top_p={args.top_p}")
 
     all_records: list[ProbeRecord] = []
+    payload_summaries: dict[str, dict[str, Any]] = {}
     for mode in modes:
         payload = _build_payload(
             mode=mode,
@@ -185,6 +329,7 @@ def main() -> int:
             top_p=float(args.top_p),
             prompt=args.prompt,
         )
+        payload_summaries[mode] = _payload_summary(payload)
         # warmup
         for _ in range(max(0, int(args.warmup))):
             _call_once(
@@ -226,11 +371,31 @@ def main() -> int:
             "status_code": r.status_code,
             "reasoning_tokens": r.reasoning_tokens,
             "completion_tokens": r.completion_tokens,
+            "has_think_tag": r.has_think_tag,
+            "has_reasoning_field": r.has_reasoning_field,
+            "response_preview": r.response_preview,
             "error": r.error,
         }
         for r in all_records
     ]
     print(json.dumps(serializable, ensure_ascii=False, indent=2))
+    _write_outputs(
+        output_prefix=args.output_prefix,
+        config={
+            "endpoint": args.endpoint,
+            "model": args.model,
+            "modes": modes,
+            "runs": args.runs,
+            "warmup": args.warmup,
+            "timeout": args.timeout,
+            "connect_timeout": args.connect_timeout,
+            "max_tokens": args.max_tokens,
+            "temperature": args.temperature,
+            "top_p": args.top_p,
+        },
+        payload_summaries=payload_summaries,
+        records=all_records,
+    )
 
     failed = any(not r.ok for r in all_records)
     return 1 if failed else 0

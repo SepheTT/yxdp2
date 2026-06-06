@@ -21,6 +21,7 @@ from app.services.system_settings_service import (
     is_sandbox_packages_dirty,
     set_default_llm_model,
     set_kb_default_pdf_parse_strategy,
+    set_qwen36_thinking_mode,
     set_sandbox_desired_packages,
 )
 from app.services.branding_service import (
@@ -331,6 +332,10 @@ class LlmModelUpdate(BaseModel):
     model_name: str
 
 
+class Qwen36ThinkingModeUpdate(BaseModel):
+    mode: str
+
+
 @router.get("/llm-model")
 def api_get_llm_model(
     conn=Depends(get_db),
@@ -354,3 +359,17 @@ def api_set_llm_model(
     except ValueError as e:
         return JSONResponse(status_code=422, content=fail(str(e), "invalid_model"))
     return ok(result)
+
+
+@router.patch("/llm-model/qwen36-thinking")
+def api_set_qwen36_thinking_mode(
+    body: Qwen36ThinkingModeUpdate,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("admin")),
+):
+    """Update Qwen3.6-only thinking mode. Admin only."""
+    try:
+        set_qwen36_thinking_mode(conn, mode=body.mode, updated_by=current_user.user_id)
+    except ValueError as e:
+        return JSONResponse(status_code=422, content=fail(str(e), "invalid_qwen36_thinking_mode"))
+    return ok(get_llm_model_info(conn))

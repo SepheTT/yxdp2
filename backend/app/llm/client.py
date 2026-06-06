@@ -14,6 +14,7 @@ from pydantic import BaseModel, ValidationError
 from app.core.config import get_settings
 from app.core.database import get_conn
 from app.llm.prompt_loader import load_prompt
+from app.llm.request_options import apply_llm_request_options, qwen36_thinking_metadata
 from app.services.llm_registry_service import (
     AuditWriteFailed,
     ProviderNotConfigured,
@@ -27,6 +28,7 @@ from app.services.llm_registry_service import (
     record_shadow_diff,
     resolve_provider_for_task,
 )
+from app.services.system_settings_service import get_effective_qwen36_thinking_mode
 
 DETERMINISTIC_TEMPERATURE = 0.0
 DETERMINISTIC_TOP_P = 1.0
@@ -370,13 +372,22 @@ class LLMClient:
         }
         if controls.get("seed") is not None:
             payload["seed"] = controls["seed"]
-        if getattr(self.settings, "llm_enable_thinking", False):
-            payload["enable_thinking"] = True
-        if self.settings.llm_reasoning_split:
-            payload["extra_body"] = {"reasoning_split": True}
         if tools:
             payload["tools"] = tools
             payload["tool_choice"] = "auto"
+        qwen36_mode, qwen36_source = get_effective_qwen36_thinking_mode(settings=self.settings)
+        apply_llm_request_options(
+            payload,
+            model_name=str(payload["model"]),
+            qwen36_thinking_mode=qwen36_mode,
+            reasoning_split=self.settings.llm_reasoning_split,
+            legacy_enable_thinking=getattr(self.settings, "llm_enable_thinking", False),
+        )
+        qwen36_meta = qwen36_thinking_metadata(
+            model_name=str(payload["model"]),
+            qwen36_thinking_mode=qwen36_mode,
+            qwen36_thinking_source=qwen36_source,
+        )
 
         api_base = resolved.api_base if resolved else self.settings.llm_api_base
         api_key = resolved.api_key if resolved else self.settings.llm_api_key
@@ -419,7 +430,7 @@ class LLMClient:
                     error=None,
                     api_base=api_base,
                     model_name=payload["model"],
-                    generation_controls={**controls, "max_tokens": max_tokens},
+                    generation_controls={**controls, "max_tokens": max_tokens, **qwen36_meta},
                 )
                 last_error = None
                 break
@@ -443,7 +454,7 @@ class LLMClient:
                     error=exc,
                     api_base=api_base,
                     model_name=payload["model"],
-                    generation_controls={**controls, "max_tokens": max_tokens},
+                    generation_controls={**controls, "max_tokens": max_tokens, **qwen36_meta},
                 )
                 if attempt >= attempts - 1:
                     break
@@ -464,7 +475,7 @@ class LLMClient:
                     error=exc,
                     api_base=api_base,
                     model_name=payload["model"],
-                    generation_controls={**controls, "max_tokens": max_tokens},
+                    generation_controls={**controls, "max_tokens": max_tokens, **qwen36_meta},
                 )
                 if exc.response.status_code >= 500:
                     last_error = exc
@@ -554,6 +565,10 @@ class LLMClient:
                         "seed": generation_controls.get("seed"),
                         "deterministic": bool(generation_controls.get("deterministic")),
                         "max_tokens": generation_controls.get("max_tokens"),
+                        "qwen36_thinking_mode": generation_controls.get("qwen36_thinking_mode"),
+                        "qwen36_thinking_source": generation_controls.get("qwen36_thinking_source"),
+                        "qwen36_thinking_injected": generation_controls.get("qwen36_thinking_injected"),
+                        "qwen36_thinking_transport": generation_controls.get("qwen36_thinking_transport"),
                     },
                     llm_seed_support="unknown" if generation_controls.get("seed") is not None else "not_requested",
                 )
