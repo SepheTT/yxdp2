@@ -23,6 +23,18 @@ NORMALIZED_TITLE_REGION_LINE_LIMIT = 16
 NORMALIZATION_DEBUG_HEAD_LINE_LIMIT = 20
 NORMALIZATION_DEBUG_HINT_LIMIT = 120
 MAX_CANDIDATE_SUPPLEMENT_PAGES = 2
+COVER_SHEET_PAGE1_ANCHORS = (
+    "住院号",
+    "入院时间",
+    "出院时间",
+    "实际住院",
+    "住院天数",
+    "门(急)诊诊断",
+    "门急诊诊断",
+    "主要诊断",
+    "入院科别",
+    "出院科别",
+)
 
 FACT_EXTRACTOR_DOC_LIMITS: dict[str, int] = {
     "病案首页": 1,
@@ -994,6 +1006,106 @@ def _raw_documents_from_candidate_hints(
     return raw_docs
 
 
+def _has_raw_document_type(raw_docs: list[dict[str, Any]], label: str, section_schema: dict[str, Any] | None) -> bool:
+    for doc in raw_docs:
+        if not isinstance(doc, dict):
+            continue
+        doc_type = _normalized_doc_type(doc.get("doc_type") or doc.get("display_name") or doc.get("title"), section_schema)
+        if _norm_text(doc_type) == _norm_text(label):
+            return True
+    return False
+
+
+def _page1_cover_sheet_raw_document(
+    line_index: dict[str, Any],
+    candidates: list[dict[str, Any]],
+    existing_docs: list[dict[str, Any]],
+    *,
+    section_schema: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    if _has_raw_document_type(existing_docs, "病案首页", section_schema):
+        return None
+    lines = [item for item in line_index.get("lines") or [] if isinstance(item, dict)]
+    if not lines:
+        return None
+    first_page = min((_safe_int(item.get("page")) or 999999) for item in lines)
+    first_page_lines = [item for item in lines if _safe_int(item.get("page")) == first_page]
+    if not first_page_lines:
+        return None
+    first_line = first_page_lines[0]
+    start_page = _safe_int(first_line.get("page"))
+    start_line = _safe_int(first_line.get("line"))
+    if start_page is None or start_line is None:
+        return None
+    head_text = "\n".join(
+        str(item.get("plain_text") or item.get("title_text") or item.get("text") or "")
+        for item in lines
+        if (_safe_int(item.get("page")) or 0) in {start_page, start_page + 1}
+    )
+    anchor_hits = [anchor for anchor in COVER_SHEET_PAGE1_ANCHORS if _norm_text(anchor) in _norm_text(head_text)]
+    if len(set(anchor_hits)) < 3:
+        return None
+
+    positions = _line_position_index(line_index)
+    start_pos = positions.get((start_page, start_line))
+    if start_pos is None:
+        return None
+    boundary_positions: list[int] = []
+    for candidate in candidates:
+        if str(candidate.get("strength") or "") not in {"strong", "medium"}:
+            continue
+        if _norm_text(candidate.get("doc_type")) == _norm_text("病案首页"):
+            continue
+        page = _safe_int(candidate.get("page"))
+        line = _safe_int(candidate.get("line"))
+        if page is None or line is None:
+            continue
+        pos = positions.get((page, line))
+        if pos is not None and pos > start_pos:
+            boundary_positions.append(pos)
+    for doc in existing_docs:
+        if not isinstance(doc, dict):
+            continue
+        if _normalized_doc_type(doc.get("doc_type") or doc.get("display_name") or doc.get("title"), section_schema) == "病案首页":
+            continue
+        page = _safe_int(doc.get("start_page"))
+        line = _safe_int(doc.get("start_line"))
+        if page is None or line is None:
+            continue
+        pos = positions.get((page, line))
+        if pos is not None and pos > start_pos:
+            boundary_positions.append(pos)
+
+    next_pos = min(boundary_positions) if boundary_positions else None
+    if next_pos is None:
+        next_pos = _first_position_after_page(line_index, start_page + 1)
+    end_item = _line_at_position(line_index, (next_pos - 1) if next_pos is not None else len(lines) - 1)
+    if not end_item:
+        return None
+    quote_line = next(
+        (
+            item
+            for item in lines
+            if (_safe_int(item.get("page")) or 0) in {start_page, start_page + 1}
+            and any(_norm_text(anchor) in _norm_text(item.get("text")) for anchor in anchor_hits)
+        ),
+        first_line,
+    )
+    quote = _quote_around(str(quote_line.get("text") or ""), tuple(anchor_hits), limit=120)
+    return {
+        "doc_id": "candidate_cover_sheet_page1",
+        "doc_type": "病案首页",
+        "title": "病案首页",
+        "start_page": start_page,
+        "start_line": start_line,
+        "end_page": _safe_int(end_item.get("page")) or start_page,
+        "end_line": _safe_int(end_item.get("line")) or start_line,
+        "evidence_quote": quote,
+        "confidence": 0.86,
+        "uncertain_reason": None,
+    }
+
+
 def _raw_doc_matches_existing_candidate(
     candidate: dict[str, Any],
     existing: dict[str, Any],
@@ -1896,6 +2008,22 @@ def build_medical_record_map_with_llm(
         )
     else:
         candidate_supplements = []
+    cover_sheet_fallback = _page1_cover_sheet_raw_document(
+        line_index,
+        all_candidate_hints,
+        [*raw_docs, *candidate_supplements],
+        section_schema=section_schema,
+    )
+    cover_sheet_page1_fallback_used = False
+    if cover_sheet_fallback:
+        candidate_supplements.append(cover_sheet_fallback)
+        cover_sheet_page1_fallback_used = True
+        warnings.append(
+            {
+                "code": "cover_sheet_page1_fallback",
+                "message": "OCR 首页未出现稳定的病案首页标题，但第一页起始区域包含首页结构化字段，已按第一页起始到首个强文书标题生成病案首页文书。",
+            }
+        )
 
     if not raw_docs and candidate_supplements:
         raw_docs = candidate_supplements
@@ -2026,6 +2154,7 @@ def build_medical_record_map_with_llm(
         "candidate_repair_used": map_source == "llm_candidate_repair",
         "candidate_augmented_used": map_source == "llm_candidate_augmented",
         "candidate_supplement_count": candidate_supplement_count,
+        "cover_sheet_page1_fallback_used": cover_sheet_page1_fallback_used,
         "llm_meta": llm_meta,
         "quote_validation_failures": validation_failures,
         **fact_stats,

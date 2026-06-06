@@ -572,6 +572,61 @@ class ChartQc0603MapTests(unittest.TestCase):
         self.assertEqual(docs[0]["start_page"], 7)
         self.assertEqual(docs[0]["end_page"], 8)
 
+    def test_page1_cover_sheet_fallback_creates_homepage_document_and_scopes_facts(self) -> None:
+        from app.services.chart_qc_0603_medical_record_map_service import build_medical_record_map_with_llm
+
+        class FakeClient:
+            def call_structured(self, **kwargs):
+                if kwargs.get("task_name") == "chart_qc_0603_fact_extractor":
+                    return ({"extracted_facts": [], "qc_ready_facts": [], "timeline": [], "warnings": []}, {"llm_mode": "test"})
+                return (
+                    {
+                        "documents": [
+                            {
+                                "doc_id": "admission",
+                                "doc_type": "入院记录",
+                                "title": "入院记录",
+                                "start_page": 3,
+                                "start_line": 1,
+                                "end_page": 3,
+                                "end_line": 2,
+                                "evidence_quote": "入院记录",
+                                "confidence": 0.9,
+                            }
+                        ],
+                        "warnings": [],
+                    },
+                    {"llm_mode": "test"},
+                )
+
+        with patch("app.llm.client.get_llm_client", return_value=FakeClient()):
+            medical_map, warnings, stats = build_medical_record_map_with_llm(
+                case_id="case-1",
+                case_version=1,
+                run_id="run-1",
+                section_schema_hash="schema",
+                section_schema=self._schema(),
+                parsed_pages=[
+                    {
+                        "global_page_no": 1,
+                        "text": "住院号 123 入院时间2024-09-05 16:21 出院时间2024-09-18 06:30 实际住院13天\n肺恶性肿瘤主要诊断：C34.900x001",
+                    },
+                    {"global_page_no": 2, "text": "手术及操作编码 肛门病损切除术 离院方式：死亡"},
+                    {"global_page_no": 3, "text": "入院记录\n主诉：进食差半月。"},
+                ],
+            )
+
+        cover_doc = next(doc for doc in medical_map["documents"] if doc["section_type"] == "病案首页")
+        self.assertEqual(cover_doc["source_ranges"][0]["start_page"], 1)
+        self.assertEqual(cover_doc["source_ranges"][0]["end_page"], 2)
+        inventory = {item["label"]: item for item in medical_map["document_inventory"]}
+        self.assertEqual(inventory["病案首页"]["status"], "present")
+        cover_facts = [fact for fact in medical_map["qc_ready_facts"] if str(fact.get("fact_key") or "").startswith("cover_sheet_")]
+        self.assertTrue(cover_facts)
+        self.assertTrue(all(fact.get("validation_status") == "validated" for fact in cover_facts))
+        self.assertTrue(stats["cover_sheet_page1_fallback_used"])
+        self.assertTrue(any(warning.get("code") == "cover_sheet_page1_fallback" for warning in warnings))
+
     def test_llm_map_quote_failure_raises_for_fallback(self) -> None:
         from app.services.chart_qc_0603_medical_record_map_service import build_medical_record_map_with_llm
 
@@ -1709,6 +1764,112 @@ class ChartQc0603RunnerTests(unittest.TestCase):
         self.assertIsNotNone(result)
         self.assertEqual(result["status"], "review_needed")
         self.assertEqual(result["source"], "llm_map_fact_gap")
+
+    def test_diagnosis_consistency_death_case_can_pass_against_death_diagnosis(self) -> None:
+        from app.graph.nodes.chart_qc_0603 import _resolve_0603_fact_layer_rule
+
+        result = _resolve_0603_fact_layer_rule(
+            {"rule_code": "3.3.2", "rule_title": "诊断一致", "check_rule": "首页主要诊断与出院记录一致"},
+            medical_record_map={
+                "documents": [
+                    {"doc_id": "doc_cover", "display_name": "病案首页", "section_type": "病案首页"},
+                    {"doc_id": "doc_death", "display_name": "死亡病例讨论记录", "section_type": "死亡病例讨论记录"},
+                ],
+                "document_inventory": [{"label": "出院记录", "status": "uncertain"}],
+                "qc_ready_facts": [
+                    {
+                        "fact_key": "cover_sheet_primary_diagnosis",
+                        "value_text": "肺恶性肿瘤主要诊断：C34.900x001",
+                        "doc_id": "doc_cover",
+                        "evidence_quote": "肺恶性肿瘤主要诊断：C34.900x001",
+                        "validation_status": "validated",
+                    }
+                ],
+            },
+            doc_text={
+                "doc_cover": "病案首页\n肺恶性肿瘤主要诊断：C34.900x001",
+                "doc_death": "死亡病例讨论记录\n死亡诊断为：1. 肺恶性肿瘤 肝继发恶性肿瘤。",
+            },
+        )
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result["status"], "pass")
+        self.assertEqual(result["source"], "deterministic_0603_death_diagnosis_consistency")
+
+    def test_record_completeness_excludes_death_discharge_and_local_anesthesia_docs(self) -> None:
+        from app.graph.nodes.chart_qc_0603 import _resolve_0603_deterministic_rule
+
+        documents = [
+            ("doc_cover", "病案首页", "病案首页 入院时间2024-09-05 出院时间2024-09-18 实际住院13天"),
+            ("doc_in", "入院记录", "入院记录 主诉 现病史"),
+            ("doc_progress", "首次病程记录", "首次病程记录 鉴别诊断"),
+            ("doc_order", "医嘱单", "医嘱单 长期医嘱 临时医嘱"),
+            ("doc_temp", "体温单", "体温单 体温 脉搏 呼吸 血压"),
+            ("doc_death", "死亡记录", "死亡记录 死亡时间：2024-09-18 06:30"),
+            ("doc_discussion", "死亡病例讨论记录", "死亡病例讨论记录 死亡诊断：肺恶性肿瘤"),
+            ("doc_rescue", "抢救记录", "抢救记录 心肺复苏"),
+            ("doc_surgery", "手术记录", "手术记录 麻醉方法：局部麻醉 手术名称：肛门病损切除术"),
+            ("doc_safety", "手术安全核查表", "手术安全核查表"),
+            ("doc_count", "手术物品清点记录", "手术物品清点记录"),
+            ("doc_consent", "知情同意书", "深静脉置管术知情同意书\n病危病重通知书"),
+        ]
+        medical_map = {
+            "possible_case_features": {"has_death": True, "has_surgery": True, "has_rescue": True},
+            "documents": [
+                {"doc_id": doc_id, "display_name": label, "section_type": label}
+                for doc_id, label, _text in documents
+            ],
+            "document_inventory": [{"label": label, "status": "present", "confidence_level": "high"} for _doc_id, label, _text in documents],
+        }
+        doc_text = {doc_id: text for doc_id, _label, text in documents}
+
+        result = _resolve_0603_deterministic_rule(
+            {"rule_code": "3.1.1", "rule_title": "病历资料完整性", "check_rule": "诊疗记录完整齐全"},
+            medical_record_map=medical_map,
+            doc_text=doc_text,
+        )
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result["status"], "pass")
+        self.assertEqual(result["source"], "deterministic_0603_record_completeness")
+
+    def test_record_completeness_gap_lists_remaining_applicable_documents_only(self) -> None:
+        from app.graph.nodes.chart_qc_0603 import _resolve_0603_deterministic_rule
+
+        documents = [
+            ("doc_cover", "病案首页", "病案首页 入院时间2024-09-05"),
+            ("doc_in", "入院记录", "入院记录 主诉 现病史"),
+            ("doc_progress", "首次病程记录", "首次病程记录"),
+            ("doc_order", "医嘱单", "医嘱单"),
+            ("doc_death", "死亡记录", "死亡记录 死亡时间：2024-09-18 06:30"),
+            ("doc_discussion", "死亡病例讨论记录", "死亡病例讨论记录"),
+            ("doc_surgery", "手术记录", "手术记录 麻醉方法：局部麻醉"),
+        ]
+        medical_map = {
+            "possible_case_features": {"has_death": True, "has_surgery": True},
+            "documents": [
+                {"doc_id": doc_id, "display_name": label, "section_type": label}
+                for doc_id, label, _text in documents
+            ],
+            "document_inventory": [
+                {"label": label, "status": "present", "confidence_level": "high"}
+                for _doc_id, label, _text in documents
+            ],
+        }
+        doc_text = {doc_id: text for doc_id, _label, text in documents}
+
+        result = _resolve_0603_deterministic_rule(
+            {"rule_code": "3.1.1", "rule_title": "病历资料完整性", "check_rule": "诊疗记录完整齐全"},
+            medical_record_map=medical_map,
+            doc_text=doc_text,
+        )
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result["status"], "review_needed")
+        self.assertIn("体温单", result["summary"])
+        missing_part = result["summary"].split("。", 1)[0]
+        self.assertNotIn("出院记录", missing_part)
+        self.assertNotIn("麻醉记录", missing_part)
 
     def test_issue_without_landed_evidence_becomes_review_needed(self) -> None:
         from app.graph.nodes.chart_qc_0603 import _normalize_llm_result

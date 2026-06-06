@@ -843,6 +843,123 @@ def _validated_fact_refs(
     return validated if landed else []
 
 
+def _primary_diagnosis_terms_from_text(text: str) -> list[str]:
+    terms: list[str] = []
+    for pattern in (
+        r"(?P<value>[\u4e00-\u9fff][\u4e00-\u9fffA-Za-z0-9（）()、，,]{1,40})\s*主要诊断",
+        r"主要诊断\s*[:：]?\s*(?P<value>[\u4e00-\u9fff][^\n\r。；;]{1,50})",
+    ):
+        for match in re.finditer(pattern, str(text or "")):
+            value = re.sub(r"<[^>]+>", "", match.group("value"))
+            value = re.split(r"(?:其他诊断|入院诊断|出院诊断|门诊诊断|损伤|中毒|病理诊断)", value)[0]
+            value = re.sub(r"\b[A-Z]\d{1,3}(?:\.\w+)?\b", "", value)
+            value = re.sub(r"\s+", "", value).strip(" ：:，,、.。；;0123456789")
+            if len(re.findall(r"[\u4e00-\u9fff]", value)) >= 2 and value not in terms:
+                terms.append(value)
+    return terms
+
+
+def _validated_text_ref_for_doc(doc_id: str, text: str, token: str, *, medical_record_map: dict[str, Any], doc_text: dict[str, str]) -> dict[str, Any] | None:
+    if not doc_id or not token:
+        return None
+    idx = str(text or "").find(token)
+    if idx >= 0:
+        quote = _quote_around(text, idx, idx + len(token), radius=70)
+    else:
+        quote = ""
+        compact_token = _compact(token)
+        for line in str(text or "").splitlines():
+            if compact_token and compact_token in _compact(line):
+                quote = line.strip()
+                break
+    if not quote:
+        return None
+    landed, refs, _errors = _validate_evidence_refs(
+        [{"source_kind": "document_quote", "doc_id": doc_id, "quote": quote}],
+        medical_record_map=medical_record_map,
+        doc_text=doc_text,
+    )
+    return refs[0] if landed and refs else None
+
+
+def _diagnosis_consistency_for_death_case(
+    rule: dict[str, Any],
+    *,
+    primary_fact: dict[str, Any] | None,
+    medical_record_map: dict[str, Any],
+    doc_text: dict[str, str],
+) -> dict[str, Any] | None:
+    if not primary_fact:
+        return None
+    death_docs = [
+        doc
+        for label in ("死亡记录", "死亡病例讨论记录")
+        for doc in _docs_matching_label(medical_record_map, label)
+    ]
+    if not death_docs:
+        return None
+    primary_sources = [
+        str(primary_fact.get("evidence_quote") or ""),
+        str(primary_fact.get("value_text") or ""),
+        str(primary_fact.get("value") or ""),
+        _combined_doc_text(medical_record_map, doc_text, ["病案首页"]),
+    ]
+    primary_terms: list[str] = []
+    for source in primary_sources:
+        for term in _primary_diagnosis_terms_from_text(source):
+            if term not in primary_terms:
+                primary_terms.append(term)
+    if not primary_terms:
+        return None
+    primary_refs = _validated_fact_refs([primary_fact], medical_record_map=medical_record_map, doc_text=doc_text)
+    for doc in death_docs:
+        doc_id = str(doc.get("doc_id") or "")
+        text = doc_text.get(doc_id, "")
+        compact_text = _compact(text)
+        if not compact_text:
+            continue
+        for term in primary_terms:
+            if _compact(term) not in compact_text:
+                continue
+            death_ref = _validated_text_ref_for_doc(
+                doc_id,
+                text,
+                term,
+                medical_record_map=medical_record_map,
+                doc_text=doc_text,
+            )
+            refs = [*primary_refs, *([death_ref] if death_ref else [])]
+            if len(refs) >= 2:
+                return _result_for_rule(
+                    rule,
+                    status="pass",
+                    summary=f"符合：本例为死亡病例，病案首页主要诊断“{term}”可在死亡记录/死亡病例讨论诊断中找到。",
+                    reasoning="3.3.2 在死亡病例中不强求普通出院记录作为对照；0603 使用病案首页主要诊断与死亡记录/死亡病例讨论中的死亡诊断进行一致性核对。",
+                    source="deterministic_0603_death_diagnosis_consistency",
+                    evidence_refs=refs,
+                    confidence=0.84,
+                )
+    death_refs: list[dict[str, Any]] = []
+    for doc in death_docs:
+        doc_id = str(doc.get("doc_id") or "")
+        text = doc_text.get(doc_id, "")
+        for token in ("死亡诊断", "死亡原因", "讨论意见"):
+            ref = _validated_text_ref_for_doc(doc_id, text, token, medical_record_map=medical_record_map, doc_text=doc_text)
+            if ref:
+                death_refs.append(ref)
+                break
+    refs = [*primary_refs, *death_refs[:1]]
+    return _result_for_rule(
+        rule,
+        status="review_needed",
+        summary="需复核：首页主要诊断已校验，且本例有死亡记录/死亡病例讨论，但自动程序未能稳定抽出可比对的死亡诊断文本。",
+        reasoning="死亡病例不再因普通出院记录缺失而卡住；但只有在首页主要诊断能与死亡诊断原文明确匹配时，才自动判符合。",
+        source="llm_map_fact_gap",
+        evidence_refs=refs,
+        confidence=0.2,
+    )
+
+
 _OCR_SIGNATURE_PASS_CODES = {"2.7.2", "3.1.4", "3.4.1", "3.4.2"}
 _OCR_SIGNATURE_DOC_LABELS = (
     "授权委托书",
@@ -1265,6 +1382,14 @@ def _resolve_0603_fact_layer_rule(
                 )
     if code == "3.3.2":
         primary_fact = first_validated("cover_sheet_primary_diagnosis")
+        death_case_result = _diagnosis_consistency_for_death_case(
+            rule,
+            primary_fact=primary_fact,
+            medical_record_map=medical_record_map,
+            doc_text=doc_text,
+        )
+        if death_case_result:
+            return death_case_result
         discharge_status = inventory_status("出院记录") or inventory_status("死亡记录")
         refs = _validated_fact_refs([primary_fact] if primary_fact else [], medical_record_map=medical_record_map, doc_text=doc_text)
         if primary_fact and discharge_status in {"uncertain", "absent", "missing", "not_found"}:
@@ -1386,6 +1511,184 @@ def _resolve_0603_cover_sheet_fields(rule: dict[str, Any], medical_record_map: d
         reasoning="3.3.1 只使用病案首页文书及其原页文本抽取，不使用入院记录、出院记录或死亡记录跨文书补齐。",
         source="deterministic_0603_cover_sheet_fields",
         confidence=0.86,
+    )
+
+
+def _validated_doc_ref(doc: dict[str, Any], *, medical_record_map: dict[str, Any], doc_text: dict[str, str]) -> dict[str, Any] | None:
+    doc_id = str(doc.get("doc_id") or "")
+    text = doc_text.get(doc_id, "")
+    if not doc_id or not text:
+        return None
+    quote = next((line.strip() for line in str(text).splitlines() if line.strip()), "")[:160]
+    if not quote:
+        quote = str(doc.get("display_name") or doc.get("section_type") or doc_id)
+    landed, refs, _errors = _validate_evidence_refs(
+        [{"source_kind": "document_quote", "doc_id": doc_id, "quote": quote}],
+        medical_record_map=medical_record_map,
+        doc_text=doc_text,
+    )
+    return refs[0] if landed and refs else None
+
+
+def _first_present_doc_for_labels(medical_record_map: dict[str, Any], labels: tuple[str, ...]) -> dict[str, Any] | None:
+    for label in labels:
+        docs = _docs_matching_label(medical_record_map, label)
+        if docs:
+            return docs[0]
+    return None
+
+
+def _validated_pattern_ref(
+    *,
+    medical_record_map: dict[str, Any],
+    doc_text: dict[str, str],
+    patterns: tuple[str, ...],
+    preferred_labels: tuple[str, ...] = (),
+) -> dict[str, Any] | None:
+    preferred_doc_ids: list[str] = []
+    for label in preferred_labels:
+        for doc in _docs_matching_label(medical_record_map, label):
+            doc_id = str(doc.get("doc_id") or "")
+            if doc_id and doc_id in doc_text and doc_id not in preferred_doc_ids:
+                preferred_doc_ids.append(doc_id)
+    doc_ids = preferred_doc_ids + [doc_id for doc_id in doc_text if doc_id not in preferred_doc_ids]
+    for doc_id in doc_ids:
+        text = doc_text.get(doc_id, "")
+        compact_text = _compact(text)
+        if not compact_text:
+            continue
+        for pattern in patterns:
+            if _compact(pattern) not in compact_text:
+                continue
+            ref = _validated_text_ref_for_doc(
+                doc_id,
+                text,
+                pattern,
+                medical_record_map=medical_record_map,
+                doc_text=doc_text,
+            )
+            if ref:
+                return ref
+    return None
+
+
+def _map_feature(medical_record_map: dict[str, Any], key: str) -> bool:
+    for group in ("possible_case_features", "case_features"):
+        features = medical_record_map.get(group)
+        if isinstance(features, dict) and features.get(key) is True:
+            return True
+    return False
+
+
+def _resolve_0603_record_completeness(rule: dict[str, Any], medical_record_map: dict[str, Any], doc_text: dict[str, str]) -> dict[str, Any] | None:
+    all_text = "\n".join(doc_text.values())
+    has_death = _map_feature(medical_record_map, "has_death") or bool(_docs_matching_label(medical_record_map, "死亡记录"))
+    has_surgery = _map_feature(medical_record_map, "has_surgery") or bool(_docs_matching_label(medical_record_map, "手术记录"))
+    has_rescue = _map_feature(medical_record_map, "has_rescue") or bool(_docs_matching_label(medical_record_map, "抢救记录"))
+    has_general_anesthesia = bool(re.search(r"(?:全麻|全身麻醉|椎管内麻醉)", all_text))
+
+    required: list[dict[str, Any]] = [
+        {"name": "病案首页", "labels": ("病案首页",)},
+        {"name": "入院记录", "labels": ("入院记录",)},
+        {"name": "病程记录", "labels": ("首次病程记录", "日常病程记录", "上级医师查房记录", "病程记录")},
+        {"name": "医嘱单", "labels": ("医嘱单",)},
+        {"name": "体温单", "labels": ("体温单",)},
+    ]
+    if has_death:
+        required.extend(
+            [
+                {"name": "死亡记录", "labels": ("死亡记录",)},
+                {"name": "死亡病例讨论记录", "labels": ("死亡病例讨论记录",)},
+            ]
+        )
+    else:
+        required.append({"name": "出院记录", "labels": ("出院记录",)})
+    if has_rescue:
+        required.append({"name": "抢救记录", "labels": ("抢救记录",)})
+    if has_death or has_rescue or any(token in _compact(all_text) for token in ("病危", "病重")):
+        required.append({"name": "病危（重）通知书", "patterns": ("病危病重通知书", "病危通知书", "病重通知书"), "preferred_labels": ("知情同意书",)})
+    if has_surgery:
+        required.extend(
+            [
+                {"name": "手术记录", "labels": ("手术记录",)},
+                {"name": "手术安全核查记录", "labels": ("手术安全核查表", "手术安全核查记录")},
+                {"name": "手术清点记录", "labels": ("手术物品清点记录", "手术清点记录")},
+                {
+                    "name": "手术/操作知情同意书",
+                    "patterns": (
+                        "手术知情同意书",
+                        "手术同意书",
+                        "操作同意书",
+                        "操作知情同意书",
+                        "深静脉置管术知情同意书",
+                        "气管插管和机械通气知情同意书",
+                    ),
+                    "preferred_labels": ("知情同意书", "授权委托书"),
+                },
+            ]
+        )
+    if has_general_anesthesia:
+        required.extend(
+            [
+                {"name": "麻醉同意书", "patterns": ("麻醉同意书", "麻醉知情同意书"), "preferred_labels": ("知情同意书",)},
+                {"name": "麻醉术前访视记录", "labels": ("麻醉术前访视记录",)},
+                {"name": "麻醉记录", "labels": ("麻醉记录",)},
+                {"name": "麻醉术后访视记录", "labels": ("麻醉术后访视记录",)},
+            ]
+        )
+
+    present_refs: list[dict[str, Any]] = []
+    missing: list[str] = []
+    uncertain: list[str] = []
+    for item in required:
+        name = str(item.get("name") or "")
+        ref: dict[str, Any] | None = None
+        labels = tuple(str(label) for label in item.get("labels") or ())
+        if labels:
+            doc = _first_present_doc_for_labels(medical_record_map, labels)
+            if doc:
+                ref = _validated_doc_ref(doc, medical_record_map=medical_record_map, doc_text=doc_text)
+        patterns = tuple(str(pattern) for pattern in item.get("patterns") or ())
+        if ref is None and patterns:
+            ref = _validated_pattern_ref(
+                medical_record_map=medical_record_map,
+                doc_text=doc_text,
+                patterns=patterns,
+                preferred_labels=tuple(str(label) for label in item.get("preferred_labels") or ()),
+            )
+        if ref:
+            present_refs.append(ref)
+            continue
+        inventory = _inventory_item(medical_record_map, labels[0]) if labels else None
+        if inventory and inventory.get("status") == "absent" and inventory.get("confidence_level") == "high":
+            missing.append(name)
+        else:
+            uncertain.append(name)
+
+    evidence_refs = present_refs[:10]
+    if not missing and not uncertain and len(evidence_refs) >= 4:
+        return _result_for_rule(
+            rule,
+            status="pass",
+            summary="符合：0603 按病例类型裁剪后，已稳定识别本例必需的诊疗记录文书。",
+            reasoning="3.1.1 不再机械要求所有规则文本列出的文书：死亡病例不要求普通出院记录，局麻病例不要求全麻相关麻醉文书；仅对当前病例实际适用的必需文书做完整性判断。",
+            source="deterministic_0603_record_completeness",
+            evidence_refs=evidence_refs,
+            confidence=0.82,
+        )
+    details = []
+    if missing:
+        details.append("高置信未识别：" + "、".join(missing))
+    if uncertain:
+        details.append("未稳定确认：" + "、".join(uncertain))
+    return _result_for_rule(
+        rule,
+        status="review_needed",
+        summary="需复核：" + "；".join(details) + "。已排除死亡病例普通出院记录和局麻病例麻醉记录等不适用拖累项。",
+        reasoning="0603 按病例类型裁剪 3.1.1 必需文书清单；当前只报告仍未确认的适用文书，不把不适用的麻醉/出院文书作为缺陷。",
+        source="deterministic_0603_record_completeness_gap",
+        evidence_refs=evidence_refs,
+        confidence=0.25,
     )
 
 
@@ -1544,6 +1847,8 @@ def _resolve_0603_deterministic_rule(
     doc_text: dict[str, str],
 ) -> dict[str, Any] | None:
     code = _rule_code(rule)
+    if code == "3.1.1":
+        return _resolve_0603_record_completeness(rule, medical_record_map, doc_text)
     if code == "1.2.2":
         return _resolve_0603_death_discharge_instruction_na(rule, medical_record_map)
     if code == "1.2.3":
