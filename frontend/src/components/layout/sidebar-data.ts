@@ -20,6 +20,7 @@ import {
   Boxes,
   Network,
   Wrench,
+  ArchiveRestore,
 } from 'lucide-react'
 import type { SidebarData } from './types'
 
@@ -135,6 +136,11 @@ export const ADMIN_ITEMS = [
     title: '技能管理',
     url: '/skills',
     icon: BarChart3,
+  },
+  {
+    title: 'Skill 资产',
+    url: '/skill-assets',
+    icon: ArchiveRestore,
   },
   EXTERNAL_APIS_ITEM,
   EXTERNAL_TENANTS_ITEM,

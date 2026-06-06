@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import json
+import tempfile
 import unittest
 import zipfile
 from io import BytesIO
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from app.services.portable_method_package_contract import validate_portable_package_files
@@ -88,6 +90,36 @@ class TestPortableMethodPackageExportService(unittest.TestCase):
 
         runtime_bundle = json.loads(result.files["compiled/runtime_bundle.json"].decode("utf-8"))
         self.assertEqual(runtime_bundle, existing_bundle)
+
+    @patch("app.services.portable_method_package_export_service.fetch_all")
+    @patch("app.services.portable_method_package_export_service.fetch_one")
+    def test_export_falls_back_to_bundle_source_json_when_db_field_missing(self, mock_fetch_one, mock_fetch_all) -> None:
+        reasoning_schema = {
+            "schema_version": "reasoning_schema_v0",
+            "reasoning_units": [],
+            "notes": "bundle-backed method",
+        }
+        with tempfile.TemporaryDirectory() as tmpdir:
+            source_dir = Path(tmpdir) / "source"
+            source_dir.mkdir(parents=True)
+            (source_dir / "reasoning_schema.json").write_text(
+                json.dumps(reasoning_schema, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            mock_fetch_one.side_effect = [
+                skill_row(),
+                version_row(
+                    reasoning_schema_json=None,
+                    bundle_root_path=tmpdir,
+                    source_doc_ids_json=json_text([]),
+                ),
+            ]
+            mock_fetch_all.return_value = []
+
+            result = export_portable_method_package(MagicMock(), skill_id="skill-1", version_id="ver-1")
+
+        exported_schema = json.loads(result.files["source/reasoning_schema.json"].decode("utf-8"))
+        self.assertEqual(exported_schema, reasoning_schema)
 
     @patch("app.services.portable_method_package_export_service.fetch_all")
     @patch("app.services.portable_method_package_export_service.fetch_one")

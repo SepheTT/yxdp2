@@ -6,6 +6,7 @@ import {
   ArchiveRestore,
   GitBranch,
   Loader2,
+  PackageCheck,
   Rocket,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -187,6 +188,14 @@ export default function ReleasesPage(): JSX.Element {
                 <Badge variant="secondary" className="bg-card">Skill 数量 {skills.length}</Badge>
                 <Badge variant="secondary" className="bg-card">当前版本数 {versions.length}</Badge>
                 <Badge variant="secondary" className="bg-card">已发布版本 {publishedVersionCount}</Badge>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button asChild variant="outline">
+                  <Link href="/skill-assets">
+                    <PackageCheck className="mr-2 size-4" />
+                    Skill 资产
+                  </Link>
+                </Button>
               </div>
             </div>
 

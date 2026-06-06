@@ -236,7 +236,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
 // Admin-only route prefixes — viewers/members are redirected to "/"
 const ADMIN_ROUTES = [
-  "/users", "/departments", "/skills", "/sandbox", "/releases",
+  "/users", "/departments", "/skills", "/skill-assets", "/sandbox", "/releases",
   "/admin-market", "/admin-settings", "/audits", "/nanobot-config",
   "/external-apis", "/external-tenants", "/platform-config", "/skill-packages", "/skill-platform",
   "/skill-studio", "/sandbox-settings",
