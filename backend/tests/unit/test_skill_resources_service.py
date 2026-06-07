@@ -110,6 +110,8 @@ class SkillResourcesServiceTests(unittest.TestCase):
                         "rule_name": "Indication check",
                         "capability_type": "clinical_rule",
                         "scope": "system",
+                        "severity": "medium",
+                        "rule_card_json": json.dumps({"judgment_instruction": "check indication"}),
                         "status": "published",
                     }
                 ],
@@ -154,7 +156,11 @@ class SkillResourcesServiceTests(unittest.TestCase):
         rule_group = groups["rule_asset"]
         self.assertEqual(rule_group["state"], "ready")
         self.assertEqual(rule_group["items"][0]["rule_id"], "rule-1")
+        self.assertEqual(rule_group["items"][0]["severity"], "medium")
+        self.assertEqual(rule_group["items"][0]["rule_card_json"]["judgment_instruction"], "check indication")
         self.assertEqual(rule_group["items"][0]["actions"]["read"]["state"], "ready")
+        self.assertEqual(rule_group["items"][0]["actions"]["preview"]["state"], "ready")
+        self.assertEqual(rule_group["actions"]["preview"]["state"], "ready")
         self.assertEqual(rule_group["items"][0]["actions"]["edit"]["reason_code"], "read_only_resource")
 
     def test_private_skill_hidden_from_non_owner(self) -> None:

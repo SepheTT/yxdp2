@@ -412,7 +412,7 @@ def _rule_asset_group(conn: Any, *, version: dict[str, Any] | None) -> dict[str,
         conn,
         """
         SELECT ra.rule_id, ra.collection_id, ra.rule_code, ra.rule_name, ra.capability_type,
-               ra.scope, ra.status, rc.collection_name
+               ra.scope, ra.severity, ra.rule_card_json, ra.status, rc.collection_name
         FROM rule_assets ra
         LEFT JOIN rule_collections rc ON rc.collection_id = ra.collection_id
         WHERE ra.rule_id = ANY(%s)
@@ -432,9 +432,15 @@ def _rule_asset_group(conn: Any, *, version: dict[str, Any] | None) -> dict[str,
             "rule_name": row.get("rule_name"),
             "capability_type": row.get("capability_type"),
             "scope": row.get("scope"),
+            "severity": row.get("severity"),
             "status": row.get("status"),
+            "rule_card_json": loads_json(row.get("rule_card_json"), {}),
             "actions": {
                 "read": _action(
+                    "ready" if row.get("status") == "published" else "blocked",
+                    reason_code=None if row.get("status") == "published" else "rule_not_published",
+                ),
+                "preview": _action(
                     "ready" if row.get("status") == "published" else "blocked",
                     reason_code=None if row.get("status") == "published" else "rule_not_published",
                 ),
@@ -452,6 +458,10 @@ def _rule_asset_group(conn: Any, *, version: dict[str, Any] | None) -> dict[str,
             "read": _action(
                 "ready" if not missing_ids else "blocked",
                 reason_code=None if not missing_ids else "rule_asset_missing",
+            ),
+            "preview": _action(
+                "ready" if items and not missing_ids else "blocked",
+                reason_code=None if items and not missing_ids else "rule_asset_missing",
             ),
             "edit": _action("disabled", reason_code="read_only_resource"),
         },

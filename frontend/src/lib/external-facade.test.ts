@@ -435,6 +435,9 @@ test("skill resources overview exposes full resource lists", () => {
   assert.match(source, /getLibraryFile/);
   assert.match(source, /预览随包文件/);
   assert.match(source, /预览原始文档/);
+  assert.match(source, /预览规则资产/);
+  assert.match(source, /ruleAssetPreview/);
+  assert.match(source, /rule_card_json/);
   assert.match(source, /max-h-\[90vh\]/);
   assert.match(source, /sm:max-w-\[1120px\]/);
   assert.match(source, /overflow-auto/);

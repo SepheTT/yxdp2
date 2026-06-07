@@ -207,12 +207,21 @@ function resourceString(item: SkillResourceItem, key: string): string {
   return String(item[key] ?? "").trim();
 }
 
+function formatJson(value: unknown): string {
+  try {
+    return JSON.stringify(value ?? {}, null, 2);
+  } catch {
+    return String(value ?? "");
+  }
+}
+
 function canPreviewResource(groupKind: string, item: SkillResourceItem): boolean {
   if (item.actions?.preview?.state !== "ready") return false;
   if (groupKind === "kb_document") return Boolean(resourceString(item, "file_id"));
   if (groupKind === "package_file") {
     return Boolean(resourceString(item, "package_id") && resourceString(item, "path"));
   }
+  if (groupKind === "rule_asset") return Boolean(resourceString(item, "rule_id"));
   return false;
 }
 
@@ -307,7 +316,13 @@ function ResourceItemRow({
         <div className="flex items-start justify-end gap-1.5">
           {previewable && onPreviewItem ? (
             <ResourcePreviewButton
-              label={groupKind === "kb_document" ? "预览原始文档" : "预览随包文件"}
+              label={
+                groupKind === "kb_document"
+                  ? "预览原始文档"
+                  : groupKind === "rule_asset"
+                    ? "预览规则资产"
+                    : "预览随包文件"
+              }
               onClick={() => onPreviewItem(groupKind, item)}
             />
           ) : null}
@@ -487,6 +502,7 @@ export function SkillResourcesOverviewPanel({
   const [packageFilePreviewLoading, setPackageFilePreviewLoading] = useState(false);
   const [libraryFilePreview, setLibraryFilePreview] = useState<LibraryFile | null>(null);
   const [libraryFilePreviewLoading, setLibraryFilePreviewLoading] = useState(false);
+  const [ruleAssetPreview, setRuleAssetPreview] = useState<SkillResourceItem | null>(null);
 
   const loadResources = useCallback(async () => {
     setLoading(true);
@@ -561,6 +577,11 @@ export function SkillResourcesOverviewPanel({
       } finally {
         setPackageFilePreviewLoading(false);
       }
+      return;
+    }
+
+    if (groupKind === "rule_asset") {
+      setRuleAssetPreview(item);
     }
   }, []);
 
@@ -672,6 +693,47 @@ export function SkillResourcesOverviewPanel({
               }}
               file={libraryFilePreview}
             />
+            <Dialog
+              open={Boolean(ruleAssetPreview)}
+              onOpenChange={(open) => {
+                if (!open) setRuleAssetPreview(null);
+              }}
+            >
+              <DialogContent className="flex max-h-[90vh] w-[96vw] max-w-none flex-col overflow-hidden sm:max-w-[1120px]">
+                <DialogHeader>
+                  <DialogTitle className="break-all text-base">
+                    {ruleAssetPreview ? itemTitle("rule_asset", ruleAssetPreview) : "规则资产"}
+                  </DialogTitle>
+                  <DialogDescription>
+                    {ruleAssetPreview
+                      ? `${valueText(ruleAssetPreview.collection_name, "规则集")} · ${valueText(ruleAssetPreview.rule_id)}`
+                      : "结构化规则卡预览。"}
+                  </DialogDescription>
+                </DialogHeader>
+                {ruleAssetPreview ? (
+                  <div className="min-h-0 flex-1 space-y-4 overflow-auto pr-1">
+                    <div className="grid gap-2 text-xs sm:grid-cols-2 lg:grid-cols-4">
+                      {[
+                        ["规则编码", valueText(ruleAssetPreview.rule_code)],
+                        ["严重程度", valueText(ruleAssetPreview.severity)],
+                        ["能力类型", valueText(ruleAssetPreview.capability_type)],
+                        ["范围", valueText(ruleAssetPreview.scope)],
+                        ["状态", valueText(ruleAssetPreview.status)],
+                        ["规则集", valueText(ruleAssetPreview.collection_name)],
+                      ].map(([label, value]) => (
+                        <div key={label} className="rounded-md border border-border-faint bg-background px-3 py-2">
+                          <div className="text-muted-foreground">{label}</div>
+                          <div className="mt-1 break-words font-medium text-foreground">{value}</div>
+                        </div>
+                      ))}
+                    </div>
+                    <pre className="min-h-[360px] overflow-auto whitespace-pre-wrap break-words rounded-md bg-secondary p-4 font-mono text-xs leading-5">
+                      {formatJson(ruleAssetPreview.rule_card_json)}
+                    </pre>
+                  </div>
+                ) : null}
+              </DialogContent>
+            </Dialog>
           </>
         ) : null}
       </CardContent>
