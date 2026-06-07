@@ -112,6 +112,56 @@ const REASON_LABELS: Record<string, string> = {
   source_file_missing: "原始文件未关联",
 };
 
+const PACKAGE_FILE_DESCRIPTIONS: Record<string, string> = {
+  "SKILL.md": "技能运行说明，告诉执行器如何按 PPI 表格点评流程工作。",
+  "checksums.json": "文件校验清单，用来确认包内文件没有缺失或被改动。",
+  "compiled/authoring_bundle.json": "编辑端汇总包，给 Skill Studio 还原作者侧配置和资源关系。",
+  "compiled/compiled_dsl.json": "已编译的规则 DSL，是运行时可以直接读取的规则结构。",
+  "compiled/launch_contract.json": "启动契约，说明运行这个技能需要什么输入、资源和能力。",
+  "compiled/runtime_bundle.json": "运行时总包，实际执行点评时读取的核心配置集合。",
+  "dependencies/capabilities.json": "能力依赖清单，说明技能需要哪些平台能力。",
+  "dependencies/kb_dependencies.json": "知识库依赖清单，说明需要哪些指南或证据文档支持。",
+  "dependencies/package_dependency_report.json": "打包依赖报告，用来排查资源是否齐全、是否可发布。",
+  "dependencies/runtime_dependencies.json": "运行时依赖清单，说明执行时需要加载哪些资源。",
+  "examples/ppi_table_batch_sample_001.input.json": "示例输入，展示表格批量 PPI 点评要传什么数据。",
+  "expected_outputs/ppi_table_batch_sample_001.expected.json": "示例预期输出，用来对照运行结果是否符合预期。",
+  "signoff/clinical_signoff.json": "临床确认记录，说明这版规则经过了哪些签署或确认。",
+  "skill.pkg.json": "技能包清单，记录包的基本信息、版本和入口文件。",
+  "source/authoring_meta.json": "作者侧元数据，记录创建、编辑和来源信息。",
+  "source/clinical_dictionaries/administration_constraints.json": "给药限制字典，记录口服、静脉等给药方式的约束。",
+  "source/clinical_dictionaries/conditional_indications.json": "条件性适应证字典，描述需要结合病情才能判断的用药理由。",
+  "source/clinical_dictionaries/ddi_catalog.json": "药物相互作用字典，列出 PPI 需要重点复核的联用药。",
+  "source/clinical_dictionaries/dose_regimens.json": "给药方案字典，整理不同 PPI 的常见剂量、频次和疗程。",
+  "source/clinical_dictionaries/dose_table.json": "剂量表，给剂量范围判断提供结构化依据。",
+  "source/clinical_dictionaries/drug_classes.json": "药物分类字典，用来识别 PPI、P-CAB 等药物类别。",
+  "source/clinical_dictionaries/drug_master.json": "药品主数据，维护药品名称、别名和标准化信息。",
+  "source/clinical_dictionaries/gastroprotection_risk_model.json": "胃保护风险模型，帮助判断是否需要预防性抑酸治疗。",
+  "source/clinical_dictionaries/hp_eradication_regimens.json": "Hp 根除方案字典，定义抑酸药、铋剂和抗菌药组合要求。",
+  "source/clinical_dictionaries/indication_concepts.json": "适应证概念字典，用来识别 GERD、溃疡、出血等用药理由。",
+  "source/clinical_dictionaries/negative_boundaries.json": "负向边界字典，说明哪些情况不能误判成合理适应证。",
+  "source/clinical_dictionaries/special_population_flags.json": "特殊人群标记，用来识别老人、肝肾功能异常、妊娠哺乳等风险。",
+  "source/clinical_dictionaries/special_population_guidance.json": "特殊人群用药建议，辅助判断选药、剂量和监测是否合适。",
+  "source/clinical_dictionaries/sup_risk_factors.json": "应激性溃疡预防风险因素，用来判断 SUP 预防是否有依据。",
+  "source/facts_contract.json": "事实字段契约，定义运行前要抽取或接收哪些病例事实。",
+  "source/input_contract.json": "输入契约，定义外部调用或表格导入需要提供哪些字段。",
+  "source/known_limits.md": "已知限制，说明这版技能在哪些场景下不能过度解读。",
+  "source/parser_preset.json": "解析预设，配置输入表格或病例字段的解析方式。",
+  "source/reasoning_schema.json": "推理结构，规定规则判断时按哪些单元和步骤执行。",
+  "source/report_template.json": "报告模板，定义点评结果输出的字段和展示结构。",
+  "source/rule_pack.json": "源规则包，汇总 PPI 点评规则、触发条件和建议动作。",
+  "source/skill_config.json": "技能配置，定义名称、运行模式、所需资源和产品能力。",
+};
+
+const RULE_ASSET_DESCRIPTIONS: Record<string, string> = {
+  "PPI-DDI-001": "检查氯吡格雷是否与奥美拉唑或艾司奥美拉唑同用，提示可能影响抗血小板疗效。",
+  "PPI-DDI-002": "检查 PPI 是否与华法林、地高辛、甲氨蝶呤等重点药物同用，提醒复核相互作用管理。",
+  "PPI-DOSE-001": "检查 PPI 的剂量、途径、频次、疗程和给药限制是否完整且合理。",
+  "PPI-DUP-001": "检查是否重复使用多个 PPI，或 PPI 与 P-CAB 联合导致重复抑酸。",
+  "PPI-HP-001": "Hp 根除场景下检查方案是否包含抑酸药、铋剂和两种合适抗菌药。",
+  "PPI-IND-001": "检查使用 PPI 时病历里是否有明确适应证或用药理由。",
+  "PPI-SEL-001": "针对老人、肝肾功能异常等特殊人群，提醒复核 PPI 选药、剂量和监测要求。",
+};
+
 function stateLabel(state: string | undefined | null): string {
   const normalized = String(state || "").trim();
   return STATE_LABELS[normalized] || normalized || "未知";
@@ -207,12 +257,52 @@ function resourceString(item: SkillResourceItem, key: string): string {
   return String(item[key] ?? "").trim();
 }
 
+function resourceRecord(item: SkillResourceItem, key: string): Record<string, unknown> {
+  const value = item[key];
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+}
+
 function formatJson(value: unknown): string {
   try {
     return JSON.stringify(value ?? {}, null, 2);
   } catch {
     return String(value ?? "");
   }
+}
+
+function packageFileDescription(item: SkillResourceItem): string {
+  const path = resourceString(item, "path");
+  const directory = resourceString(item, "directory");
+  const extension = resourceString(item, "extension");
+  if (PACKAGE_FILE_DESCRIPTIONS[path]) return PACKAGE_FILE_DESCRIPTIONS[path];
+  if (path.startsWith("source/clinical_dictionaries/")) return "临床字典资源，给规则判断提供结构化医学概念和边界。";
+  if (path.startsWith("compiled/")) return "编译产物，供运行时或编辑端直接读取。";
+  if (path.startsWith("dependencies/")) return "依赖说明文件，用来说明这个技能运行前需要哪些资源。";
+  if (path.startsWith("examples/")) return "示例输入文件，用来演示调用这个技能时的数据格式。";
+  if (path.startsWith("expected_outputs/")) return "示例输出文件，用来校验技能运行结果是否稳定。";
+  if (directory === "source") return "源配置文件，定义技能的输入、规则、推理或报告结构。";
+  if (extension) return `${extension.toUpperCase()} 文件，是这个技能包的一部分。`;
+  return "随包资源文件，供技能编辑、发布或运行时读取。";
+}
+
+function ruleAssetDescription(item: SkillResourceItem): string {
+  const ruleCode = resourceString(item, "rule_code");
+  if (RULE_ASSET_DESCRIPTIONS[ruleCode]) return RULE_ASSET_DESCRIPTIONS[ruleCode];
+
+  const ruleCard = resourceRecord(item, "rule_card_json");
+  const dimension = String(ruleCard.dimension || "").trim();
+  if (dimension === "indication") return "适应证规则，用来判断当前 PPI 用药是否有明确临床理由。";
+  if (dimension === "dose_route_frequency") return "用法用量规则，用来判断 PPI 医嘱细节是否完整且合理。";
+  if (dimension === "duplicate_medication") return "重复用药规则，用来发现重复抑酸或不必要联用。";
+  if (dimension === "ddi") return "相互作用规则，用来发现 PPI 与其他药物的重点联用风险。";
+  if (dimension === "drug_selection") return "选药规则，用来复核具体 PPI 品种和用药方案是否适合患者。";
+  return "结构化点评规则，运行时按它的触发条件、证据要求和建议动作生成判断。";
+}
+
+function itemDescription(kind: string, item: SkillResourceItem): string | null {
+  if (kind === "package_file") return packageFileDescription(item);
+  if (kind === "rule_asset") return ruleAssetDescription(item);
+  return null;
 }
 
 function canPreviewResource(groupKind: string, item: SkillResourceItem): boolean {
@@ -271,6 +361,7 @@ function ResourceItemRow({
   const title = itemTitle(groupKind, item);
   const metaItems = itemMeta(groupKind, item);
   const identity = itemIdentity(groupKind, item, title);
+  const description = itemDescription(groupKind, item);
   const previewable = canPreviewResource(groupKind, item);
   const actions = actionSummary(item.actions).filter(
     ([name]) => !(detailed && (name === "read" || (previewable && name === "preview"))),
@@ -286,6 +377,11 @@ function ResourceItemRow({
           <div className="mt-1 break-all font-mono text-[11px] leading-4 text-muted-foreground">
             {identity}
           </div>
+        ) : null}
+        {description ? (
+          <p className="mt-1 max-w-4xl text-xs leading-5 text-muted-foreground">
+            {description}
+          </p>
         ) : null}
         {metaItems.length > 0 ? (
           <div className="mt-1 flex flex-wrap gap-x-2 gap-y-1 text-xs text-muted-foreground">

@@ -438,6 +438,10 @@ test("skill resources overview exposes full resource lists", () => {
   assert.match(source, /预览规则资产/);
   assert.match(source, /ruleAssetPreview/);
   assert.match(source, /rule_card_json/);
+  assert.match(source, /PACKAGE_FILE_DESCRIPTIONS/);
+  assert.match(source, /RULE_ASSET_DESCRIPTIONS/);
+  assert.match(source, /技能运行说明，告诉执行器如何按 PPI 表格点评流程工作/);
+  assert.match(source, /检查 PPI 的剂量、途径、频次、疗程和给药限制是否完整且合理/);
   assert.match(source, /max-h-\[90vh\]/);
   assert.match(source, /sm:max-w-\[1120px\]/);
   assert.match(source, /overflow-auto/);
