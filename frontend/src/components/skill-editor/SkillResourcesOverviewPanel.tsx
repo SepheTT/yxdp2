@@ -5,6 +5,7 @@ import type { ComponentProps, ComponentType } from "react";
 import {
   BookOpenText,
   Database,
+  Eye,
   FileText,
   FolderArchive,
   Loader2,
@@ -13,6 +14,7 @@ import {
   ShieldCheck,
   TriangleAlert,
 } from "lucide-react";
+import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -30,14 +32,22 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { getSkillResources } from "@/lib/api";
+import { getLibraryFile, getSkillResources, readSkillPackageFile } from "@/lib/api";
 import type {
+  LibraryFile,
+  SkillPackageFile,
   SkillResourceAction,
   SkillResourceGroup,
   SkillResourceItem,
   SkillResourcesResponse,
 } from "@/lib/api";
+import { LibraryFilePreviewDialog } from "@/components/library/LibraryFilePreviewDialog";
 
 type SkillResourcesOverviewPanelProps = {
   skillId: string;
@@ -99,6 +109,7 @@ const REASON_LABELS: Record<string, string> = {
   read_only_resource: "只读资源",
   rule_asset_missing: "规则资产缺失",
   rule_not_published: "规则未发布",
+  source_file_missing: "原始文件未关联",
 };
 
 function stateLabel(state: string | undefined | null): string {
@@ -192,22 +203,69 @@ function itemIdentity(kind: string, item: SkillResourceItem, title: string): str
   return null;
 }
 
+function resourceString(item: SkillResourceItem, key: string): string {
+  return String(item[key] ?? "").trim();
+}
+
+function canPreviewResource(groupKind: string, item: SkillResourceItem): boolean {
+  if (item.actions?.preview?.state !== "ready") return false;
+  if (groupKind === "kb_document") return Boolean(resourceString(item, "file_id"));
+  if (groupKind === "package_file") {
+    return Boolean(resourceString(item, "package_id") && resourceString(item, "path"));
+  }
+  return false;
+}
+
+function ResourcePreviewButton({
+  disabled,
+  onClick,
+  label = "预览文件",
+}: {
+  disabled?: boolean;
+  onClick: () => void;
+  label?: string;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="h-7 w-7 shrink-0 p-0"
+          disabled={disabled}
+          aria-label={label}
+          onClick={onClick}
+        >
+          <Eye className="h-3.5 w-3.5" />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent side="top">{label}</TooltipContent>
+    </Tooltip>
+  );
+}
+
 function ResourceItemRow({
   groupKind,
   item,
   index,
   detailed = false,
+  onPreviewItem,
 }: {
   groupKind: string;
   item: SkillResourceItem;
   index: number;
   detailed?: boolean;
+  onPreviewItem?: (groupKind: string, item: SkillResourceItem) => void;
 }) {
   const readAction = item.actions?.read;
   const title = itemTitle(groupKind, item);
   const metaItems = itemMeta(groupKind, item);
   const identity = itemIdentity(groupKind, item, title);
-  const actions = actionSummary(item.actions).filter(([name]) => !(detailed && name === "read"));
+  const previewable = canPreviewResource(groupKind, item);
+  const actions = actionSummary(item.actions).filter(
+    ([name]) => !(detailed && (name === "read" || (previewable && name === "preview"))),
+  );
 
   return (
     <div className="grid gap-3 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_auto]">
@@ -245,11 +303,19 @@ function ResourceItemRow({
           </div>
         ) : null}
       </div>
-      {readAction ? (
-        <div className="flex items-start justify-end">
-          <Badge variant={stateVariant(readAction.state)} className="text-[10px]">
-            {stateLabel(readAction.state)}
-          </Badge>
+      {readAction || previewable ? (
+        <div className="flex items-start justify-end gap-1.5">
+          {previewable && onPreviewItem ? (
+            <ResourcePreviewButton
+              label={groupKind === "kb_document" ? "预览原始文档" : "预览随包文件"}
+              onClick={() => onPreviewItem(groupKind, item)}
+            />
+          ) : null}
+          {readAction ? (
+            <Badge variant={stateVariant(readAction.state)} className="text-[10px]">
+              {stateLabel(readAction.state)}
+            </Badge>
+          ) : null}
         </div>
       ) : null}
     </div>
@@ -260,10 +326,12 @@ function ResourcesGroupDialog({
   group,
   open,
   onOpenChange,
+  onPreviewItem,
 }: {
   group: SkillResourceGroup | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onPreviewItem: (groupKind: string, item: SkillResourceItem) => void;
 }) {
   const [lastGroup, setLastGroup] = useState<SkillResourceGroup | null>(group);
 
@@ -301,6 +369,7 @@ function ResourcesGroupDialog({
                   item={item}
                   index={index}
                   detailed
+                  onPreviewItem={onPreviewItem}
                 />
               ))}
             </div>
@@ -315,10 +384,12 @@ function GroupRows({
   group,
   compact,
   onOpenAll,
+  onPreviewItem,
 }: {
   group: SkillResourceGroup;
   compact?: boolean;
   onOpenAll: (group: SkillResourceGroup) => void;
+  onPreviewItem: (groupKind: string, item: SkillResourceItem) => void;
 }) {
   const meta = GROUP_META[group.kind] || {
     label: group.kind,
@@ -382,6 +453,7 @@ function GroupRows({
               groupKind={group.kind}
               item={item}
               index={index}
+              onPreviewItem={onPreviewItem}
             />
           ))}
           {hiddenCount > 0 ? (
@@ -409,6 +481,12 @@ export function SkillResourcesOverviewPanel({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedGroup, setSelectedGroup] = useState<SkillResourceGroup | null>(null);
+  const [packageFilePreview, setPackageFilePreview] = useState<(SkillPackageFile & { content: string }) | null>(
+    null,
+  );
+  const [packageFilePreviewLoading, setPackageFilePreviewLoading] = useState(false);
+  const [libraryFilePreview, setLibraryFilePreview] = useState<LibraryFile | null>(null);
+  const [libraryFilePreviewLoading, setLibraryFilePreviewLoading] = useState(false);
 
   const loadResources = useCallback(async () => {
     setLoading(true);
@@ -445,6 +523,46 @@ export function SkillResourcesOverviewPanel({
       cancelled = true;
     };
   }, [skillId]);
+
+  const handlePreviewItem = useCallback(async (groupKind: string, item: SkillResourceItem) => {
+    if (groupKind === "kb_document") {
+      const fileId = resourceString(item, "file_id");
+      if (!fileId) {
+        toast.warning("这条 KB 文档没有关联原始文件，暂时不能预览。");
+        return;
+      }
+      setLibraryFilePreview(null);
+      setLibraryFilePreviewLoading(true);
+      try {
+        const file = await getLibraryFile(fileId);
+        setLibraryFilePreview(file);
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "加载原始文档预览失败");
+      } finally {
+        setLibraryFilePreviewLoading(false);
+      }
+      return;
+    }
+
+    if (groupKind === "package_file") {
+      const packageId = resourceString(item, "package_id");
+      const path = resourceString(item, "path");
+      if (!packageId || !path) {
+        toast.warning("这条随包文件缺少可读取定位，暂时不能预览。");
+        return;
+      }
+      setPackageFilePreview(null);
+      setPackageFilePreviewLoading(true);
+      try {
+        const file = await readSkillPackageFile(packageId, path);
+        setPackageFilePreview(file);
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "读取随包文件失败");
+      } finally {
+        setPackageFilePreviewLoading(false);
+      }
+    }
+  }, []);
 
   const totalCount = useMemo(
     () => (resources?.groups || []).reduce((sum, group) => sum + group.count, 0),
@@ -502,6 +620,7 @@ export function SkillResourcesOverviewPanel({
                   group={group}
                   compact={compact}
                   onOpenAll={setSelectedGroup}
+                  onPreviewItem={handlePreviewItem}
                 />
               ))}
             </div>
@@ -511,6 +630,47 @@ export function SkillResourcesOverviewPanel({
               onOpenChange={(open) => {
                 if (!open) setSelectedGroup(null);
               }}
+              onPreviewItem={handlePreviewItem}
+            />
+            <Dialog
+              open={Boolean(packageFilePreview) || packageFilePreviewLoading}
+              onOpenChange={(open) => {
+                if (!open) {
+                  setPackageFilePreview(null);
+                  setPackageFilePreviewLoading(false);
+                }
+              }}
+            >
+              <DialogContent className="flex max-h-[90vh] w-[96vw] max-w-none flex-col overflow-hidden sm:max-w-[1100px]">
+                <DialogHeader>
+                  <DialogTitle className="break-all text-base">{packageFilePreview?.path || "随包文件"}</DialogTitle>
+                  <DialogDescription>
+                    {packageFilePreview
+                      ? `${valueText(packageFilePreview.directory, "root")} · ${formatBytes(packageFilePreview.size_bytes)}`
+                      : "正在读取随包文件内容。"}
+                  </DialogDescription>
+                </DialogHeader>
+                {packageFilePreviewLoading && !packageFilePreview ? (
+                  <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground">
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    正在读取文件内容...
+                  </div>
+                ) : (
+                  <pre className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words rounded-md bg-secondary p-4 font-mono text-xs leading-5">
+                    {packageFilePreview?.content || ""}
+                  </pre>
+                )}
+              </DialogContent>
+            </Dialog>
+            <LibraryFilePreviewDialog
+              open={Boolean(libraryFilePreview) || libraryFilePreviewLoading}
+              onOpenChange={(open) => {
+                if (!open) {
+                  setLibraryFilePreview(null);
+                  setLibraryFilePreviewLoading(false);
+                }
+              }}
+              file={libraryFilePreview}
             />
           </>
         ) : null}

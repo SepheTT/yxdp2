@@ -62,6 +62,7 @@ class SkillResourcesServiceTests(unittest.TestCase):
                         "index_status": "success",
                         "binding_role": "reference",
                         "enabled": True,
+                        "source_file_id": "file-1",
                     }
                 ],
             ), \
@@ -82,6 +83,8 @@ class SkillResourcesServiceTests(unittest.TestCase):
         self.assertEqual(kb_group["actions"]["bind"]["state"], "disabled")
         self.assertEqual(kb_group["actions"]["bind"]["reason_code"], "feature_disabled")
         self.assertEqual(kb_group["items"][0]["actions"]["read"]["state"], "ready")
+        self.assertEqual(kb_group["items"][0]["file_id"], "file-1")
+        self.assertEqual(kb_group["items"][0]["actions"]["preview"]["state"], "ready")
         self.assertEqual(kb_group["items"][0]["actions"]["bind"]["reason_code"], "feature_disabled")
 
     def test_package_files_and_published_rule_assets_are_ready_read_only(self) -> None:

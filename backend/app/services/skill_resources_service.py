@@ -168,6 +168,7 @@ def _kb_document_group(
         {
             "resource_id": str(row.get("doc_id") or ""),
             "binding_id": row.get("binding_id"),
+            "file_id": row.get("source_file_id"),
             "title": row.get("doc_title") or row.get("doc_id"),
             "doc_type": row.get("doc_type"),
             "version_label": row.get("version_label"),
@@ -178,6 +179,10 @@ def _kb_document_group(
                 "read": _action(
                     "ready" if row.get("index_status") == "success" else "blocked",
                     reason_code=None if row.get("index_status") == "success" else "index_not_ready",
+                ),
+                "preview": _action(
+                    "ready" if row.get("source_file_id") else "blocked",
+                    reason_code=None if row.get("source_file_id") else "source_file_missing",
                 ),
                 "bind": _action(
                     "ready" if can_bind and kb_flex_enabled else "disabled",
@@ -205,6 +210,10 @@ def _kb_document_group(
         items=items,
         actions={
             "read": _action("ready"),
+            "preview": _action(
+                "ready" if any(item.get("file_id") for item in items) else "disabled",
+                reason_code=None if any(item.get("file_id") for item in items) else "source_file_missing",
+            ),
             "bind": bind_action,
         },
     )

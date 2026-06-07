@@ -1439,7 +1439,7 @@ def list_skill_bindings(conn, skill_id: str) -> list[dict]:
         SELECT skb.binding_id, skb.skill_id, skb.doc_id,
                skb.binding_scope, skb.enabled, skb.priority, skb.created_at,
                skb.binding_role,
-               d.doc_title, d.doc_type, d.version_label, d.index_status,
+               d.doc_title, d.doc_type, d.version_label, d.index_status, d.source_file_id,
                f.folder_id, lf.folder_name
         FROM skill_kb_bindings skb
         JOIN kb_documents d ON d.doc_id = skb.doc_id
