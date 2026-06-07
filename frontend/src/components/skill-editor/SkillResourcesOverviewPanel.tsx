@@ -152,6 +152,19 @@ const PACKAGE_FILE_DESCRIPTIONS: Record<string, string> = {
   "source/skill_config.json": "技能配置，定义名称、运行模式、所需资源和产品能力。",
 };
 
+const PPI_SINGLE_AGENTIC_PACKAGE_FILE_DESCRIPTIONS: Record<string, string> = {
+  "SKILL.md": "Agentic 技能操作手册，规定如何接收处方 JSON、调用查询工具、生成结果并完成校验。",
+  "references/database_schema.md": "SQLite 知识库结构说明，解释适应证、剂量、相互作用和证据表如何组织。",
+  "references/evidence_policy.md": "证据使用规则，约束哪些结论必须引用说明书、指南或文献原文。",
+  "references/output_contract.md": "输出 JSON 契约，定义最终 result.json 的字段、状态和证据结构。",
+  "references/ppi_distilled_kb.sqlite": "已蒸馏的 PPI 知识库，保存适应证、剂量、相互作用、给药约束和证据原文。",
+  "references/review_dimensions.md": "点评维度和边界说明，定义适应证、用法用量、相互作用和特殊人群如何判断。",
+  "scripts/build_ppi_distilled_kb.py": "知识库构建脚本，用源数据重建 ppi_distilled_kb.sqlite，供维护和更新知识库使用。",
+  "scripts/ppi_review_tools.py": "运行时查询工具，agent 通过它查询适应证、剂量方案、DDI、给药约束和完整证据。",
+  "scripts/validate_result.py": "结果校验脚本，检查 result.json 是否符合输出契约和证据要求。",
+  "skill.pkg.json": "Agentic PPI 技能包清单，记录入口文件、版本和打包元信息。",
+};
+
 const RULE_ASSET_DESCRIPTIONS: Record<string, string> = {
   "PPI-DDI-001": "检查氯吡格雷是否与奥美拉唑或艾司奥美拉唑同用，提示可能影响抗血小板疗效。",
   "PPI-DDI-002": "检查 PPI 是否与华法林、地高辛、甲氨蝶呤等重点药物同用，提醒复核相互作用管理。",
@@ -272,17 +285,27 @@ function formatJson(value: unknown): string {
 
 function packageFileDescription(item: SkillResourceItem): string {
   const path = resourceString(item, "path");
+  const packageId = resourceString(item, "package_id");
   const directory = resourceString(item, "directory");
   const extension = resourceString(item, "extension");
+  if (packageId.includes("ppi-single-agentic")) {
+    const agenticDescription = PPI_SINGLE_AGENTIC_PACKAGE_FILE_DESCRIPTIONS[path];
+    if (agenticDescription) return agenticDescription;
+  }
   if (PACKAGE_FILE_DESCRIPTIONS[path]) return PACKAGE_FILE_DESCRIPTIONS[path];
   if (path.startsWith("source/clinical_dictionaries/")) return "临床字典资源，给规则判断提供结构化医学概念和边界。";
+  if (path.startsWith("references/") && extension === "sqlite") {
+    return "本地 SQLite 知识库，供技能运行时查询结构化知识和证据。";
+  }
+  if (path.startsWith("references/")) return "参考说明文档，解释运行流程、证据边界或知识库结构。";
+  if (path.startsWith("scripts/")) return "工具脚本，供技能运行、结果校验或资源维护时调用。";
   if (path.startsWith("compiled/")) return "编译产物，供运行时或编辑端直接读取。";
   if (path.startsWith("dependencies/")) return "依赖说明文件，用来说明这个技能运行前需要哪些资源。";
   if (path.startsWith("examples/")) return "示例输入文件，用来演示调用这个技能时的数据格式。";
   if (path.startsWith("expected_outputs/")) return "示例输出文件，用来校验技能运行结果是否稳定。";
   if (directory === "source") return "源配置文件，定义技能的输入、规则、推理或报告结构。";
-  if (extension) return `${extension.toUpperCase()} 文件，是这个技能包的一部分。`;
-  return "随包资源文件，供技能编辑、发布或运行时读取。";
+  if (extension) return `${extension.toUpperCase()} 资源文件，供技能按当前路径约定读取对应配置或数据。`;
+  return "随包资源文件，供技能编辑、发布或运行时读取对应配置或数据。";
 }
 
 function ruleAssetDescription(item: SkillResourceItem): string {

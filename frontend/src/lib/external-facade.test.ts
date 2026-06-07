@@ -441,10 +441,14 @@ test("skill resources overview exposes full resource lists", () => {
   assert.match(source, /PACKAGE_FILE_DESCRIPTIONS/);
   assert.match(source, /RULE_ASSET_DESCRIPTIONS/);
   assert.match(source, /技能运行说明，告诉执行器如何按 PPI 表格点评流程工作/);
+  assert.match(source, /Agentic 技能操作手册，规定如何接收处方 JSON、调用查询工具、生成结果并完成校验/);
+  assert.match(source, /已蒸馏的 PPI 知识库，保存适应证、剂量、相互作用、给药约束和证据原文/);
+  assert.match(source, /运行时查询工具，agent 通过它查询适应证、剂量方案、DDI、给药约束和完整证据/);
   assert.match(source, /检查 PPI 的剂量、途径、频次、疗程和给药限制是否完整且合理/);
   assert.match(source, /max-h-\[90vh\]/);
   assert.match(source, /sm:max-w-\[1120px\]/);
   assert.match(source, /overflow-auto/);
+  assert.doesNotMatch(source, /文件，是这个技能包的一部分/);
   assert.doesNotMatch(source, /xl:grid-cols-3/);
   assert.doesNotMatch(source, /未展开展示/);
 });
