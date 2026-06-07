@@ -344,14 +344,20 @@ def _list_session_general_runs(
 
     runs_for_session: list[dict] = []
     for row in candidate_runs:
-        try:
-            options = json.loads(row.get("options_json") or "{}")
-        except (json.JSONDecodeError, TypeError):
-            continue
-        if options.get("chat_session_id") != session_id:
+        if _run_chat_session_id(row) != session_id:
             continue
         runs_for_session.append(dict(row))
     return runs_for_session
+
+
+def _run_chat_session_id(row: dict) -> str:
+    try:
+        options = json.loads(row.get("options_json") or "{}")
+    except (json.JSONDecodeError, TypeError):
+        return ""
+    if not isinstance(options, dict):
+        return ""
+    return str(options.get("chat_session_id") or "")
 
 
 def _match_session_tool_calls_to_runs(tool_calls: list[dict], runs_for_session: list[dict]) -> list[tuple[dict, Optional[dict]]]:
@@ -1699,19 +1705,18 @@ async def _handle_pinned_skill_turn(
         if runtime_mode == "deep_agent":
             try:
                 with get_conn() as conn:
-                    prev_run = fetch_one(
+                    prev_runs = fetch_all(
                         conn,
-                        """SELECT srv.run_id, gr.output_artifacts_json
-                           FROM production_skill_runs_view srv
-                           LEFT JOIN general_runs gr ON gr.run_id = srv.run_id
-                           WHERE srv.runner_scope = 'general'
-                             AND gr.external_run_id IS NULL
-                             AND srv.skill_id = %s
-                             AND srv.status = 'success'
-                             AND gr.options_json::text LIKE %s
-                           ORDER BY srv.created_at DESC LIMIT 1""",
-                        (skill["skill_id"], f'%"chat_session_id": "{session_id}"%'),
+                        """SELECT gr.run_id, gr.output_artifacts_json, gr.options_json
+                           FROM general_runs gr
+                           WHERE gr.external_run_id IS NULL
+                             AND gr.skill_id = %s
+                             AND gr.status = 'success'
+                             AND gr.options_json LIKE %s
+                           ORDER BY gr.created_at DESC LIMIT 10""",
+                        (skill["skill_id"], f"%{session_id}%"),
                     )
+                    prev_run = next((dict(row) for row in prev_runs if _run_chat_session_id(row) == session_id), None)
                 if prev_run and prev_run.get("output_artifacts_json"):
                     import json as _json
                     arts = _json.loads(prev_run["output_artifacts_json"]) if isinstance(prev_run["output_artifacts_json"], str) else prev_run["output_artifacts_json"]
@@ -2618,21 +2623,20 @@ def download_artifact(
 
 def _fetch_runs_for_session(conn, session_id: str) -> list[dict]:
     """Fetch general_runs whose options_json contains this session_id."""
-    pattern = f'%"chat_session_id": "{session_id}"%'
-    return fetch_all(
+    candidate_runs = fetch_all(
         conn,
-        """SELECT srv.run_id, srv.skill_id, srv.status, srv.duration_ms,
-                  gr.output_artifacts_json, gr.error_text, srv.created_at,
-                  gr.skill_snapshot_json, srv.runtime_mode, gr.workflow_trace_json
-           FROM production_skill_runs_view srv
-           LEFT JOIN general_runs gr ON gr.run_id = srv.run_id
-           WHERE srv.runner_scope = 'general'
-             AND gr.external_run_id IS NULL
+        """SELECT gr.run_id, gr.skill_id, gr.status, gr.duration_ms,
+                  gr.output_artifacts_json, gr.error_text, gr.created_at,
+                  gr.skill_snapshot_json, gr.runtime_mode, gr.workflow_trace_json,
+                  gr.options_json
+           FROM general_runs gr
+           WHERE gr.external_run_id IS NULL
              AND gr.options_json LIKE %s
-             AND srv.parent_run_id IS NULL
-           ORDER BY srv.created_at DESC""",
-        (pattern,),
+             AND gr.parent_run_id IS NULL
+           ORDER BY gr.created_at DESC""",
+        (f"%{session_id}%",),
     )
+    return [dict(row) for row in candidate_runs if _run_chat_session_id(row) == session_id]
 
 
 def _get_skill_name_from_run(run: dict, skills_cache: dict[str, str]) -> str:

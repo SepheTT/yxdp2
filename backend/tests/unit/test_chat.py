@@ -893,6 +893,47 @@ class TestPinnedSkillSessionRecovery(unittest.TestCase):
         self.assertNotIn("production_skill_runs_view", query)
         self.assertEqual([run["run_id"] for run in runs], ["run-chat"])
 
+    def test_fetch_runs_for_session_reads_chat_tool_rows_from_general_runs(self):
+        from app.api.v1.chat import _fetch_runs_for_session
+
+        conn = MagicMock()
+        candidate_runs = [
+            {
+                "run_id": "run-chat",
+                "skill_id": "sk-1",
+                "status": "success",
+                "duration_ms": 1200,
+                "output_artifacts_json": "[]",
+                "error_text": None,
+                "created_at": "2026-03-25T00:04:01+00:00",
+                "skill_snapshot_json": None,
+                "runtime_mode": "deep_agent",
+                "workflow_trace_json": None,
+                "options_json": '{"_source":"chat_tool","chat_session_id":"s1"}',
+            },
+            {
+                "run_id": "run-other-session",
+                "skill_id": "sk-1",
+                "status": "success",
+                "duration_ms": 1300,
+                "output_artifacts_json": "[]",
+                "error_text": None,
+                "created_at": "2026-03-25T00:04:02+00:00",
+                "skill_snapshot_json": None,
+                "runtime_mode": "deep_agent",
+                "workflow_trace_json": None,
+                "options_json": '{"_source":"chat_tool","chat_session_id":"s2"}',
+            },
+        ]
+
+        with patch("app.api.v1.chat.fetch_all", return_value=candidate_runs) as mock_fetch_all:
+            runs = _fetch_runs_for_session(conn, "s1")
+
+        query = mock_fetch_all.call_args[0][1]
+        self.assertIn("FROM general_runs gr", query)
+        self.assertNotIn("production_skill_runs_view", query)
+        self.assertEqual([run["run_id"] for run in runs], ["run-chat"])
+
     def test_api_get_session_includes_run_progress_mapping(self):
         from app.api.v1.chat import api_get_session
 
