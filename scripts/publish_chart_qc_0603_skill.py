@@ -371,13 +371,42 @@ def _verification(conn: Any, *, skill_id: str, version_id: str) -> dict[str, Any
         """
         SELECT package_id, runtime_adapter, runtime_mode, is_published,
                method_compile_hash, facts_contract_id, output_object_types_json,
-               runtime_status, bundle_status
+               runtime_status, bundle_status,
+               EXISTS (
+                   SELECT 1
+                     FROM skill_version_external_interfaces ei
+                    WHERE ei.skill_version_id = skill_versions.skill_version_id
+               ) AS external_interface_materialized
           FROM skill_versions
          WHERE skill_version_id = %s
         """,
         (version_id,),
     )
     return {"skill_id": skill_id, "version_id": version_id, "version": version}
+
+
+def _materialize_external_interface(conn: Any, *, skill_id: str, version_id: str) -> dict[str, Any]:
+    from app.services.external_interface_profile_materialization_service import (
+        materialize_matching_external_interface_profile_for_version,
+    )
+
+    return materialize_matching_external_interface_profile_for_version(
+        conn,
+        skill_id=skill_id,
+        skill_version_id=version_id,
+        dry_run=False,
+    )
+
+
+def _readiness(conn: Any, *, skill_id: str, version_id: str) -> dict[str, Any]:
+    from app.services.external_skill_exposure_readiness_service import resolve_external_exposure_readiness
+
+    return resolve_external_exposure_readiness(
+        conn,
+        skill_id=skill_id,
+        skill_version_id=version_id,
+        tenant_id=None,
+    )
 
 
 def publish(dsn: str) -> dict[str, Any]:
@@ -389,6 +418,16 @@ def publish(dsn: str) -> dict[str, Any]:
         package = _ensure_package_row(conn, manifest)
         skill = _ensure_skill(conn)
         version = _ensure_version(conn, skill_id=str(skill["skill_id"]), manifest=manifest)
+        external_interface = _materialize_external_interface(
+            conn,
+            skill_id=str(skill["skill_id"]),
+            version_id=str(version["skill_version_id"]),
+        )
+        readiness = _readiness(
+            conn,
+            skill_id=str(skill["skill_id"]),
+            version_id=str(version["skill_version_id"]),
+        )
         verification = _verification(conn, skill_id=str(skill["skill_id"]), version_id=str(version["skill_version_id"]))
         conn.commit()
     report = {
@@ -396,6 +435,8 @@ def publish(dsn: str) -> dict[str, Any]:
         "package": package,
         "skill": skill,
         "version": version,
+        "external_interface": external_interface,
+        "external_readiness": readiness,
         "verification": verification,
     }
     REPORT_PATH.parent.mkdir(parents=True, exist_ok=True)
