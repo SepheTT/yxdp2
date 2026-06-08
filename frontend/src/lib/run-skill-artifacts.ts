@@ -36,6 +36,8 @@ export type RunSkillPanelData = {
   };
 };
 
+export type RunSkillOutputDisplayType = "html" | "markdown" | "text";
+
 export function parseRunSkillResult(result: unknown): RunSkillResultPayload | null {
   if (!result) return null;
   if (typeof result === "string") {
@@ -47,6 +49,25 @@ export function parseRunSkillResult(result: unknown): RunSkillResultPayload | nu
   }
   if (typeof result === "object") {
     return result as RunSkillResultPayload;
+  }
+  return null;
+}
+
+export function getRunSkillOutputDisplayType(
+  parsedResult: RunSkillResultPayload | null,
+): RunSkillOutputDisplayType | null {
+  if (!parsedResult || typeof parsedResult.output !== "string" || !parsedResult.output) {
+    return null;
+  }
+  if (
+    parsedResult.output_format === "html"
+    || parsedResult.output_format === "markdown"
+    || parsedResult.output_format === "text"
+  ) {
+    return parsedResult.output_format;
+  }
+  if (!parsedResult.output_format) {
+    return "text";
   }
   return null;
 }

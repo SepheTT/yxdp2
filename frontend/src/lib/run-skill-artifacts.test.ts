@@ -5,6 +5,7 @@
 import {
   buildRunSkillPanelData,
   formatArtifactSize,
+  getRunSkillOutputDisplayType,
   isStoredHtmlArtifact,
   parseRunSkillResult,
 } from "./run-skill-artifacts";
@@ -86,6 +87,18 @@ test("buildRunSkillPanelData returns null for plain text output", () => {
     output_format: "text",
   }, "tool-3");
   assert(panel === null);
+});
+
+test("getRunSkillOutputDisplayType treats plain text output as directly displayable", () => {
+  assert(getRunSkillOutputDisplayType({
+    skill_name: "demo",
+    output: "plain text",
+    output_format: "text",
+  }) === "text");
+  assert(getRunSkillOutputDisplayType({
+    skill_name: "demo",
+    output: "legacy plain text",
+  }) === "text");
 });
 
 test("formatArtifactSize formats kilobytes and ignores empty values", () => {

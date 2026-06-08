@@ -191,3 +191,27 @@ SQL 一查全反了：`skill_kb_bindings` = 0 行，`skill_data_tables` = 4 行�
 - 前端为了"避免重复询问"在 user message 里注入元信息（"[用户已选]"、"[用户已确认]"、"[用户已标注]"）时，LLM 会把它当成用户的明确陈述对待，跳过 system prompt 里相应的追问步骤。这种"前端便利层"必须和 system prompt 的强约束语义对齐——要么前端不注入，要么 system prompt 明确告知"该前缀只是 picker 默认值，仍需逐项确认"。
 - 用 default 值（如"默认 role=reference"）+ 隐藏注入做 UX，远比让用户在 picker 里显式选择更危险：默认值在 UI 上看起来"灰色未决定"，但发给 LLM 的字符串是"已决定"。
 - 解决"AI 跳过沟通"类问题不要只调 system prompt（它是软约束），优先用工具调用顺序的硬 gate（如 propose_plan + 用户 ack 才能 confirm_requirements）。后端 gate 才是真的强制。
+
+## 2026-06-06: 重复 "再次review 同一文件" 时必须重读（skill-asset-frontend-flow-plan review）
+
+### 用户反复对同一路径下达相同指令 = 文件大概率被改过，必须重新 Read（L-08）
+
+**问题**: 用户连续 4 次发"`tasks/xxx.md`，再次review，不要盲从"。我只在第 1 次 Read 了文件，后 3 轮全部基于首次读取的内容做评审——而用户其实在每轮之间按我的意见改了文档（顶部已有"评审/二轮/三轮/四轮修订"段）。结果我反复提已被采纳的旧意见、并过早宣布"设计收敛"，全是空谈。直到用户点破"这个 plan 改过了，重新读取"。
+
+**规则**:
+- 同一文件路径 + 重复的"再次 review / 再看一下 / 重新检查"指令，**默认文件已被修改**。动笔评审前**无条件重新 Read**，不要复用上一轮的记忆内容。Edit/Write 有 freshness 保护，但 Read 没有——是否重读全靠自觉。
+- "不盲从"在 review 场景有三层，缺一不可：① 不盲从被评审对象；② 不盲从自己上一轮的结论（要回代码复验，我这次就发现第三轮"前端无权限门"的判断是错的——漏看了 `auth-context.tsx` 的 `AuthGuard`）；③ 不盲从计划"吸收意见后"新写进去的断言（要逐条回代码验，它可能引用了不存在的 API/错误码/CI 文件）。
+- 反复收到同一指令而无新信息时，正确反应不是"再凑一轮发现"或继续追问，而是**先怀疑自己的输入是否过时**（文件、context），再决定下一步。我那轮还用 AskUserQuestion 追问方向，其实根因是我没重读文件。
+- grep 缺角验证有假阴性风险：第三轮我只查了 `(admin)/layout.tsx` 和 `middleware.ts` 就断言"无权限门"，漏了根 layout 挂载的 `AuthGuard`。否定性结论（"没有 X"）要比肯定性结论搜得更宽。
+
+## 2026-06-06: 配置梳理文档 — 别把 subagent 报告直接写进交付物（L-09）
+
+### subagent 的"清单/默认值/服务表"是线索不是事实，写进文档前必须回权威源逐条核验（L-09）
+
+**问题**: 用户要我把配置分析写成 `docs/configuration-guide.md`。我基于三个并行 Explore subagent 的报告直接成文,用户随即要求"重新读代码核对"。亲自读 `config.py` / `docker-compose.yml` / `next.config.js` 后发现 4 处失真:① 把 `SANDBOX_BACKEND` 写成"docker-compose 全功能档切 nsjail"——实际 nsjail 只在 `profiles:[nsjail-dev]` 可选档,默认栈用 docker;② 漏了 2 条启动硬校验(SANDBOX_BACKEND / FILE_RESOLVER_MODE 的 RuntimeError);③ 服务表漏 `backend-nsjail`/`nsjail-verify`(profile 门控),且 `worker` 的 8001 是内部 metrics 非发布端口;④ 前端 `NEXT_DIST_DIR` 默认写成 `.next-build`,实际 next.config.js 兜底是 `.next`(`.next-build` 来自 package.json 脚本)。
+
+**规则**:
+- subagent 报告里的"默认值、行号、服务清单、profile/端口"属于**易错且会被读者当事实引用**的内容。写进任何交付文档前,必须亲自 Read 权威源逐条比对:开关默认值→`config.py` 的 `os.getenv(...)` 行;服务/端口/profile→`docker-compose.yml`;前端 env→`next.config.js`+`src/lib/api.ts`+组件源。
+- 特别警惕"代码默认 vs 部署值"的混淆:`config.py` 默认保守(多 false),`docker-compose.yml` 才是全功能档,二者**不同且都要分别核对**。subagent 容易把某服务/某 profile 里的值当成"全局默认"(本次 SANDBOX_BACKEND 就是这么错的)。
+- profile 门控的 compose 服务(`profiles: [...]`)默认 `up` 不启动,列服务表时必须区分"默认起"与"profile 才起",否则误导部署。
+- 文档里写行号要在核对当下回读确认(本次 4 处行号经复核仍准:config.py 652/692/697 等),并保留"如与代码不一致以 config.py 为准 + 核对日期"的免责行。

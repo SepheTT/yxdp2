@@ -63,6 +63,7 @@ import { cn } from "@/lib/utils";
 import {
   buildRunSkillPanelData,
   formatArtifactSize,
+  getRunSkillOutputDisplayType,
   isStoredHtmlArtifact,
   openRunSkillArtifact,
   parseRunSkillResult,
@@ -1212,8 +1213,22 @@ const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifac
     }
     if (pp.type === "tool-invocation" && np.type === "tool-invocation"
         && "toolInvocation" in pp && "toolInvocation" in np) {
-      if (pp.toolInvocation?.state !== np.toolInvocation?.state) return false;
-      if (pp.toolInvocation?.toolCallId !== np.toolInvocation?.toolCallId) return false;
+      const prevInv = pp.toolInvocation as {
+        state?: string;
+        toolCallId?: string;
+        toolName?: string;
+        result?: unknown;
+      } | undefined;
+      const nextInv = np.toolInvocation as {
+        state?: string;
+        toolCallId?: string;
+        toolName?: string;
+        result?: unknown;
+      } | undefined;
+      if (prevInv?.state !== nextInv?.state) return false;
+      if (prevInv?.toolCallId !== nextInv?.toolCallId) return false;
+      if (prevInv?.toolName !== nextInv?.toolName) return false;
+      if (prevInv?.result !== nextInv?.result) return false;
     }
   }
 
@@ -1278,9 +1293,7 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
     ? parsedResult.inline_artifact
     : null;
   const formattedOutput = typeof parsedResult?.output === "string" ? parsedResult.output : null;
-  const formattedOutputType = parsedResult?.output_format === "html" || parsedResult?.output_format === "markdown"
-    ? parsedResult.output_format
-    : null;
+  const formattedOutputType = getRunSkillOutputDisplayType(parsedResult);
   const resultWarnings = parsedResult?.warnings ?? [];
   const resultArtifacts = parsedResult?.artifacts ?? [];
   const resultRunId = parsedResult?.run_id ?? null;
@@ -1428,6 +1441,10 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
           <div className="border-t border-border-faint px-3 py-3">
             {formattedOutputType === "markdown" ? (
               <MarkdownRenderer content={formattedOutput ?? ""} />
+            ) : formattedOutputType === "text" ? (
+              <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words text-sm leading-6 text-foreground">
+                {formattedOutput ?? ""}
+              </pre>
             ) : (
               <p className="text-xs text-muted-foreground">HTML 文档，共 {formattedOutput?.length ?? 0} 字符</p>
             )}
