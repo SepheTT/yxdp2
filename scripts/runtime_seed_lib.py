@@ -579,6 +579,14 @@ def _load_runtime_rows(conn: Any, options: ExportOptions) -> tuple[dict[str, lis
     return rows, stats
 
 
+def _db_truthy(value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return value != 0
+    return str(value or "").strip().lower() in {"1", "true", "t", "yes", "y"}
+
+
 def _build_asset_manifest(
     *,
     rows: dict[str, list[dict[str, Any]]],
@@ -656,12 +664,15 @@ def _build_asset_manifest(
     for table in ("skill_versions", "skill_packages"):
         for row in rows.get(table, []):
             if table == "skill_versions":
+                version_published = _db_truthy(row.get("is_published"))
+                bundle_ready = str(row.get("bundle_status") or "").strip().lower() == "ready"
+                runtime_ready = (
+                    str(row.get("runtime_status") or "").strip().lower() == "ready"
+                    and bool(row.get("runtime_adapter"))
+                )
                 required_bundle = (
-                    str(row.get("bundle_status") or "").strip().lower() == "ready"
-                    or (
-                        str(row.get("runtime_status") or "").strip().lower() == "ready"
-                        and bool(row.get("runtime_adapter"))
-                    )
+                    (version_published and bundle_ready)
+                    or runtime_ready
                 )
                 add_bundle_ref(row.get("bundle_root_path"), required=required_bundle)
                 # Snapshot paths are useful for audit if present, but old rows may
