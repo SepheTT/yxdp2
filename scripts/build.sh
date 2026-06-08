@@ -381,7 +381,7 @@ assemble_package() {
       cp "$ROOT_DIR/scripts/$script" "$pkg_dir/scripts/"
     fi
   done
-  for script in import_seed.py reindex_kb.py; do
+  for script in import_seed.py reindex_kb.py runtime_seed_lib.py export_runtime_seed.py import_runtime_seed.py validate_runtime_seed.py report_runtime_seed_gaps.py; do
     if [[ -f "$ROOT_DIR/scripts/$script" ]]; then
       cp "$ROOT_DIR/scripts/$script" "$pkg_dir/scripts/"
     fi

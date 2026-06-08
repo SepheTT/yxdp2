@@ -65,6 +65,58 @@ JSON_TEXT_HINTS = (
     "capabilities",
 )
 
+UNIQUE_FALLBACK_KEYS = {
+    "users": ("username",),
+}
+
+UNIQUE_FALLBACK_PRESERVE_COLUMNS = {
+    "users": {"password_hash"},
+}
+
+REFERENCE_KEY_COLUMNS = {
+    "users": "user_id",
+    "files": "file_id",
+    "skills": "skill_id",
+    "skill_packages": "package_id",
+    "skill_versions": "skill_version_id",
+    "skill_market_listings": "listing_id",
+    "external_tenants": "tenant_id",
+    "external_api_keys": "api_key_id",
+    "external_skill_exposures": "exposure_id",
+    "llm_provider": "provider_id",
+    "llm_model_registry": "model_id",
+    "rule_collections": "collection_id",
+    "rule_assets": "rule_id",
+    "kb_documents": "doc_id",
+}
+
+REFERENCE_CHECKS = (
+    ("skill_packages", "materialized_skill_id", "skills"),
+    ("skill_versions", "skill_id", "skills"),
+    ("skill_versions", "package_id", "skill_packages"),
+    ("skill_market_listings", "skill_id", "skills"),
+    ("skill_market_listings", "version_id", "skill_versions"),
+    ("skill_installs", "listing_id", "skill_market_listings"),
+    ("skill_installs", "installed_skill_id", "skills"),
+    ("skill_installs", "installed_version_id", "skill_versions"),
+    ("skill_version_external_interfaces", "skill_id", "skills"),
+    ("skill_version_external_interfaces", "skill_version_id", "skill_versions"),
+    ("external_api_keys", "tenant_id", "external_tenants"),
+    ("external_skill_exposures", "tenant_id", "external_tenants"),
+    ("external_skill_exposures", "skill_id", "skills"),
+    ("external_skill_exposures", "skill_version_id", "skill_versions"),
+    ("external_skill_exposures", "created_by", "users"),
+    ("llm_model_registry", "provider_id", "llm_provider"),
+    ("llm_task_routing", "model_id", "llm_model_registry"),
+    ("rule_assets", "collection_id", "rule_collections"),
+    ("kb_documents", "source_file_id", "files"),
+    ("rule_asset_sources", "rule_id", "rule_assets"),
+    ("rule_asset_sources", "source_file_id", "files"),
+    ("rule_asset_sources", "kb_doc_id", "kb_documents"),
+    ("skill_kb_bindings", "skill_id", "skills"),
+    ("skill_kb_bindings", "doc_id", "kb_documents"),
+)
+
 STORAGE_KEY_RE = re.compile(
     r"(?P<key>(?:branding|uploads|bundles|skill-assets|skill-snapshots|skill-templates|external|artifacts)/"
     r"[A-Za-z0-9._/@=:+,%\-\u4e00-\u9fff]+)"
@@ -327,7 +379,12 @@ def _load_runtime_rows(conn: Any, options: ExportOptions) -> tuple[dict[str, lis
     rows["skills"] = skills
     skill_ids = {str(row["skill_id"]) for row in skills if row.get("skill_id")}
     exposure_version_ids = _fetch_scalar_set(conn, "SELECT DISTINCT skill_version_id FROM external_skill_exposures WHERE skill_version_id IS NOT NULL") if _table_exists(conn, "external_skill_exposures") else set()
-    listing_version_ids = _fetch_scalar_set(conn, "SELECT DISTINCT version_id FROM skill_market_listings WHERE version_id IS NOT NULL") if _table_exists(conn, "skill_market_listings") else set()
+    listing_version_ids = set()
+    if _table_exists(conn, "skill_market_listings"):
+        listing_version_ids.update(_fetch_scalar_set(conn, "SELECT DISTINCT version_id FROM skill_market_listings WHERE version_id IS NOT NULL"))
+        listing_version_ids.update(_fetch_scalar_set(conn, "SELECT DISTINCT latest_imported_version_id FROM skill_market_listings WHERE latest_imported_version_id IS NOT NULL"))
+    install_version_ids = _fetch_scalar_set(conn, "SELECT DISTINCT installed_version_id FROM skill_installs WHERE installed_version_id IS NOT NULL") if _table_exists(conn, "skill_installs") else set()
+    referenced_version_ids = exposure_version_ids | listing_version_ids | install_version_ids
 
     if skill_ids:
         placeholders = ",".join(["%s"] * len(skill_ids))
@@ -342,7 +399,7 @@ def _load_runtime_rows(conn: Any, options: ExportOptions) -> tuple[dict[str, lis
                   )
                 ORDER BY skill_id, created_at
             """
-            rows["skill_versions"] = _fetch_all(conn, version_sql, [*sorted(skill_ids), sorted(exposure_version_ids | listing_version_ids)])
+            rows["skill_versions"] = _fetch_all(conn, version_sql, [*sorted(skill_ids), sorted(referenced_version_ids)])
         else:
             version_sql = f"""
                 SELECT DISTINCT ON (skill_id) *
@@ -354,7 +411,7 @@ def _load_runtime_rows(conn: Any, options: ExportOptions) -> tuple[dict[str, lis
                   )
                 ORDER BY skill_id, COALESCE(is_published, 0) DESC, created_at DESC
             """
-            rows["skill_versions"] = _fetch_all(conn, version_sql, [*sorted(skill_ids), sorted(exposure_version_ids | listing_version_ids)])
+            rows["skill_versions"] = _fetch_all(conn, version_sql, [*sorted(skill_ids), sorted(referenced_version_ids)])
 
     version_ids = {str(row["skill_version_id"]) for row in rows["skill_versions"] if row.get("skill_version_id")}
     version_skill_ids = {str(row["skill_id"]) for row in rows["skill_versions"] if row.get("skill_id")}
@@ -723,6 +780,31 @@ def _load_package(package_path: Path) -> tuple[dict[str, Any], Path, tempfile.Te
     return json.loads(seed_file.read_text(encoding="utf-8")), target, tmp
 
 
+def _runtime_reference_errors(manifest: dict[str, Any]) -> list[str]:
+    tables = manifest.get("tables") or {}
+    key_sets: dict[str, set[str]] = {}
+    for table, key_col in REFERENCE_KEY_COLUMNS.items():
+        key_sets[table] = {
+            str(row.get(key_col))
+            for row in tables.get(table, []) or []
+            if row.get(key_col)
+        }
+
+    errors: list[str] = []
+    for table, source_col, target_table in REFERENCE_CHECKS:
+        target_keys = key_sets.get(target_table, set())
+        missing: set[str] = set()
+        for row in tables.get(table, []) or []:
+            value = row.get(source_col)
+            if value and str(value) not in target_keys:
+                missing.add(str(value))
+        if missing:
+            sample = ", ".join(sorted(missing)[:10])
+            suffix = "" if len(missing) <= 10 else f", ... (+{len(missing) - 10})"
+            errors.append(f"{table}.{source_col} references missing {target_table}: {sample}{suffix}")
+    return errors
+
+
 def validate_runtime_seed_package(package_path: Path) -> dict[str, Any]:
     manifest, root, tmp = _load_package(package_path)
     try:
@@ -739,13 +821,15 @@ def validate_runtime_seed_package(package_path: Path) -> dict[str, Any]:
             if digest != asset.get("sha256"):
                 mismatched.append(str(asset.get("archive_path")))
         table_counts = {table: len(items or []) for table, items in (manifest.get("tables") or {}).items()}
+        reference_errors = _runtime_reference_errors(manifest)
         return {
-            "ok": not missing and not mismatched,
+            "ok": not missing and not mismatched and not reference_errors,
             "schema_version": manifest.get("schema_version"),
             "table_counts": table_counts,
             "asset_count": len(manifest.get("assets") or []),
             "missing_assets": missing,
             "mismatched_assets": mismatched,
+            "reference_errors": reference_errors,
             "warnings": (manifest.get("stats") or {}).get("warnings") or [],
         }
     finally:
@@ -799,7 +883,22 @@ def _upsert_row(conn: Any, table: str, row: dict[str, Any], *, force: bool, dry_
     exists = conn.execute(f"SELECT 1 FROM {_quote_ident(table)} WHERE {where} LIMIT 1", pk_values).fetchone()
     if exists and not force:
         return "skipped"
+    unique_cols = UNIQUE_FALLBACK_KEYS.get(table)
+    unique_values: list[Any] = []
+    unique_where = ""
+    unique_exists = None
+    if not exists and unique_cols and all(row.get(col) not in {None, ""} for col in unique_cols):
+        unique_where = " AND ".join([f"{_quote_ident(col)} = %s" for col in unique_cols])
+        unique_values = [row.get(col) for col in unique_cols]
+        unique_exists = conn.execute(
+            f"SELECT 1 FROM {_quote_ident(table)} WHERE {unique_where} LIMIT 1",
+            unique_values,
+        ).fetchone()
+        if unique_exists and not force:
+            return "skipped"
     if dry_run:
+        if unique_exists:
+            return "would_update_by_unique"
         return "would_update" if exists else "would_insert"
     values = [_maybe_json_db_value(row.get(col)) for col in columns]
     if exists:
@@ -810,10 +909,28 @@ def _upsert_row(conn: Any, table: str, row: dict[str, Any], *, force: bool, dry_
         params = [_maybe_json_db_value(row.get(col)) for col in update_cols] + pk_values
         conn.execute(f"UPDATE {_quote_ident(table)} SET {assignments} WHERE {where}", params)
         return "updated"
+    if unique_exists:
+        preserve_cols = set(UNIQUE_FALLBACK_PRESERVE_COLUMNS.get(table, set()))
+        update_cols = [col for col in columns if col not in preserve_cols]
+        if not update_cols:
+            return "skipped"
+        assignments = ", ".join([f"{_quote_ident(col)} = %s" for col in update_cols])
+        params = [_maybe_json_db_value(row.get(col)) for col in update_cols] + unique_values
+        conn.execute(f"UPDATE {_quote_ident(table)} SET {assignments} WHERE {unique_where}", params)
+        return "updated_by_unique"
     placeholders = ", ".join(["%s"] * len(columns))
     col_sql = ", ".join(_quote_ident(col) for col in columns)
     conn.execute(f"INSERT INTO {_quote_ident(table)} ({col_sql}) VALUES ({placeholders})", values)
     return "inserted"
+
+
+def _replace_runtime_tables(conn: Any) -> list[str]:
+    tables = [table for table in reversed(TABLE_ORDER) if table != "users" and _table_exists(conn, table)]
+    if not tables:
+        return []
+    table_sql = ", ".join(_quote_ident(table) for table in tables)
+    conn.execute(f"TRUNCATE TABLE {table_sql} CASCADE")
+    return tables
 
 
 def import_runtime_seed(
@@ -821,6 +938,7 @@ def import_runtime_seed(
     package_path: Path,
     force: bool,
     dry_run: bool,
+    replace_runtime: bool,
 ) -> dict[str, Any]:
     import psycopg
     from psycopg.rows import dict_row
@@ -854,6 +972,12 @@ def import_runtime_seed(
 
         table_results: dict[str, dict[str, int]] = {}
         with psycopg.connect(settings.pg_dsn, row_factory=dict_row) as conn:
+            if replace_runtime:
+                if dry_run:
+                    table_results["_replace_runtime"] = {"would_truncate": len([table for table in TABLE_ORDER if table != "users"])}
+                else:
+                    truncated = _replace_runtime_tables(conn)
+                    table_results["_replace_runtime"] = {"truncated": len(truncated)}
             for table in TABLE_ORDER:
                 items = (manifest.get("tables") or {}).get(table) or []
                 if not items:
@@ -938,8 +1062,18 @@ def import_main(argv: list[str] | None = None) -> int:
     parser.add_argument("--package", required=True)
     parser.add_argument("--force", action="store_true", help="Update existing rows.")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument(
+        "--replace-runtime",
+        action="store_true",
+        help="Dangerous: truncate imported runtime tables before import; intended for fresh offline installs.",
+    )
     args = parser.parse_args(argv)
-    result = import_runtime_seed(package_path=Path(args.package), force=args.force, dry_run=args.dry_run)
+    result = import_runtime_seed(
+        package_path=Path(args.package),
+        force=args.force,
+        dry_run=args.dry_run,
+        replace_runtime=args.replace_runtime,
+    )
     print(json.dumps(result, ensure_ascii=False, indent=2, default=_json_default))
     return 0
 

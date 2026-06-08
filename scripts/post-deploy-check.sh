@@ -320,7 +320,11 @@ PY
 check_optional_modules() {
   if env_true "${FEATURE_MCP:-false}"; then
     log "检查 MCP 代理健康状态"
-    curl -fsS "$PROXY_URL/health" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d.get('status') == 'ok', d"
+    if compose ps -q hmac-proxy >/dev/null 2>&1; then
+      compose exec -T hmac-proxy python -c "import json,urllib.request; d=json.load(urllib.request.urlopen('http://127.0.0.1:9000/health', timeout=2)); assert d.get('status') == 'ok', d"
+    else
+      curl -fsS "$PROXY_URL/health" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d.get('status') == 'ok', d"
+    fi
   fi
 }
 
