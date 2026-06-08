@@ -1,0 +1,76 @@
+{
+  "ok": true,
+  "dry_run": true,
+  "copied_assets": 0,
+  "table_results": {
+    "departments": {
+      "would_update": 4
+    },
+    "users": {
+      "would_update": 6
+    },
+    "files": {
+      "would_update": 5
+    },
+    "system_settings": {
+      "would_update": 8
+    },
+    "skills": {
+      "would_update": 375
+    },
+    "skill_packages": {
+      "would_update": 7
+    },
+    "skill_versions": {
+      "would_update": 120
+    },
+    "skill_market_listings": {
+      "would_update": 53
+    },
+    "skill_installs": {
+      "would_update": 33
+    },
+    "skill_version_external_interfaces": {
+      "would_update": 6
+    },
+    "external_tenants": {
+      "would_update": 5
+    },
+    "external_api_keys": {
+      "would_update": 22
+    },
+    "external_skill_exposures": {
+      "would_update": 15
+    },
+    "llm_provider": {
+      "would_update": 1
+    },
+    "llm_model_registry": {
+      "would_update": 2
+    },
+    "llm_task_routing": {
+      "would_update": 10
+    },
+    "llm_config_version": {
+      "would_update": 1
+    },
+    "rule_collections": {
+      "would_update": 3
+    },
+    "rule_assets": {
+      "would_update": 93
+    },
+    "kb_documents": {
+      "would_update": 7
+    },
+    "rule_asset_sources": {
+      "would_update": 96
+    },
+    "skill_kb_bindings": {
+      "would_update": 27
+    }
+  },
+  "warnings": [
+    "llm_provider exported in skeleton mode; provider keys must be re-entered after import"
+  ]
+}

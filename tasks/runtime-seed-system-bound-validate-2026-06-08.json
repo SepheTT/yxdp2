@@ -1,0 +1,34 @@
+{
+  "ok": true,
+  "schema_version": "runtime-seed/v1",
+  "table_counts": {
+    "departments": 4,
+    "users": 6,
+    "files": 5,
+    "system_settings": 8,
+    "skills": 375,
+    "skill_packages": 7,
+    "skill_versions": 120,
+    "skill_market_listings": 53,
+    "skill_installs": 33,
+    "skill_version_external_interfaces": 6,
+    "external_tenants": 5,
+    "external_api_keys": 22,
+    "external_skill_exposures": 15,
+    "llm_provider": 1,
+    "llm_model_registry": 2,
+    "llm_task_routing": 10,
+    "llm_config_version": 1,
+    "rule_collections": 3,
+    "rule_assets": 93,
+    "kb_documents": 7,
+    "rule_asset_sources": 96,
+    "skill_kb_bindings": 27
+  },
+  "asset_count": 740,
+  "missing_assets": [],
+  "mismatched_assets": [],
+  "warnings": [
+    "llm_provider exported in skeleton mode; provider keys must be re-entered after import"
+  ]
+}
