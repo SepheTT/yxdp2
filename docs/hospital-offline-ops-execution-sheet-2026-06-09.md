@@ -1,0 +1,406 @@
+# 院内离线部署执行单
+
+适用对象：医院内网部署运维同事  
+适用版本：2026-06-09 离线交付包  
+目标：把中间机已验证通过的系统、运行数据、skill、资源文件部署到医院内网，并让 `病历质控0519`、`病历质控0603` 自动处于 API 可调用状态。
+
+> 请优先按本文档执行。除非脚本报错，否则不需要手工进入容器、不需要手工执行 SQL、不需要手工运行 seed 的 Python 命令。
+
+## 1. 运维需要拿到什么
+
+研发或交付人员会在中间机生成一个完整交付目录：
+
+```text
+/opt/yxdp2-main.new/offline-delivery/medai-offline-20260609
+```
+
+请把整个目录交给运维，不要只给两个 `.tar.gz` 文件。目录应包含：
+
+```text
+medai-offline-20260609/
+  medai-release-fbf076d5.tar.gz
+  runtime-seed-949668df-20260609-bound.tar.gz
+  DEPLOYMENT_MANIFEST.json
+  hospital.env.example
+  check-env.sh
+  install.sh
+  import-seed.sh
+  verify.sh
+  scripts/
+```
+
+其中：
+
+| 文件 | 用途 |
+|---|---|
+| `medai-release-fbf076d5.tar.gz` | 程序离线包，包含 Docker 镜像、compose、部署脚本。 |
+| `runtime-seed-949668df-20260609-bound.tar.gz` | 运行数据包，包含 skill、发布版本、API 暴露配置、资源文件。 |
+| `hospital.env.example` | 医院配置模板。 |
+| `check-env.sh` | 校验医院配置是否填完整。 |
+| `install.sh` | 安装或升级程序。 |
+| `import-seed.sh` | 导入运行数据、skill、API 暴露配置和资源文件。 |
+| `verify.sh` | 验证部署是否成功。 |
+
+## 2. 中间机生成交付目录
+
+如果交付目录还没有生成，请在中间机执行：
+
+```bash
+cd /opt/yxdp2-main.new
+bash scripts/prepare_hospital_offline_delivery.sh
+```
+
+生成后检查：
+
+```bash
+ls -lh /opt/yxdp2-main.new/offline-delivery/medai-offline-20260609
+cat /opt/yxdp2-main.new/offline-delivery/medai-offline-20260609/DEPLOYMENT_MANIFEST.json
+```
+
+本次默认使用的两个源文件是：
+
+```text
+程序包:
+/opt/yxdp2-main.new/releases/medai-release-fbf076d5.tar.gz
+
+运行数据包:
+/var/lib/docker/volumes/medai-os-prod_storage_data/_data/offline-seed/2026-06-09-949668df-bound-strict/runtime-seed-949668df-20260609-bound.tar.gz
+```
+
+## 3. 把交付目录传到医院服务器
+
+目标路径建议固定为：
+
+```text
+/opt/medai-offline/medai-offline-20260609
+```
+
+如果中间机能 SSH 到医院服务器，在中间机执行：
+
+```bash
+HOSPITAL_HOST='<院内服务器IP>'
+HOSPITAL_USER='root'
+HOSPITAL_PORT='22'
+
+ssh -p "$HOSPITAL_PORT" "$HOSPITAL_USER@$HOSPITAL_HOST" \
+  'mkdir -p /opt/medai-offline'
+
+rsync -aP -e "ssh -p $HOSPITAL_PORT" \
+  /opt/yxdp2-main.new/offline-delivery/medai-offline-20260609 \
+  "$HOSPITAL_USER@$HOSPITAL_HOST:/opt/medai-offline/"
+```
+
+如果医院服务器不能直连中间机，可以用 U 盘、堡垒机、内网文件交换区等方式传输。最终医院服务器上必须存在：
+
+```text
+/opt/medai-offline/medai-offline-20260609
+```
+
+## 4. 医院服务器基础检查
+
+在医院服务器上执行：
+
+```bash
+docker --version
+docker compose version
+python3 --version
+df -h
+```
+
+要求：
+
+| 项目 | 要求 |
+|---|---|
+| 系统 | Linux x86_64 |
+| Docker | 已安装 |
+| Docker Compose | V2 可用 |
+| Python | 3.9+ |
+| 磁盘 | 建议至少 50GB 可用 |
+| 端口 | 默认使用 80 端口 |
+
+创建默认目录：
+
+```bash
+mkdir -p /opt/medai
+mkdir -p /opt/medai-offline
+mkdir -p /var/yxdp2/storage
+chmod 755 /opt/medai /opt/medai-offline /var/yxdp2/storage
+```
+
+默认路径说明：
+
+| 路径 | 说明 |
+|---|---|
+| `/opt/medai` | 程序部署目录。 |
+| `/opt/medai-offline` | 离线交付目录。 |
+| `/var/yxdp2/storage` | 业务文件、skill bundle、API 产物、资源文件持久化目录。 |
+
+## 5. 校验包完整性
+
+进入交付目录：
+
+```bash
+cd /opt/medai-offline/medai-offline-20260609
+```
+
+校验 SHA256：
+
+```bash
+sha256sum medai-release-fbf076d5.tar.gz
+sha256sum runtime-seed-949668df-20260609-bound.tar.gz
+```
+
+期望输出：
+
+```text
+e8827396a76f6b9017049ace10d774dceaea0f5ba3a20b44672b0df9278e62fd  medai-release-fbf076d5.tar.gz
+12d8a9c6da2ac82d643870502f831d1152640b9d3e3defbead0893f60527d016  runtime-seed-949668df-20260609-bound.tar.gz
+```
+
+如果 SHA 不一致，不要继续部署，请重新传包。
+
+## 6. 填写医院配置 hospital.env
+
+复制模板：
+
+```bash
+cd /opt/medai-offline/medai-offline-20260609
+cp -n hospital.env.example hospital.env
+chmod 600 hospital.env
+vi hospital.env
+```
+
+必须填写以下字段：
+
+| 变量 | 示例/生成方式 | 说明 |
+|---|---|---|
+| `DOMAIN_NAME` | `10.10.10.20` 或 `medai.hospital.local` | 院内访问 IP 或域名。 |
+| `JWT_SECRET` | `openssl rand -hex 32` | 登录 token 签名密钥。 |
+| `INITIAL_ADMIN_PASSWORD` | 运维自定强密码 | 首次管理员密码。 |
+| `POSTGRES_PASSWORD` | `openssl rand -hex 32` | PostgreSQL 密码。 |
+| `REDIS_PASSWORD` | `openssl rand -hex 32` | Redis 密码。 |
+| `SETTINGS_ENCRYPTION_KEY` | `openssl rand -base64 32` | 加密模型 provider key，必须长期保存。 |
+| `LLM_API_BASE` | `http://<llm-gateway>/v1` | 院内 OpenAI-compatible LLM 地址。 |
+| `LLM_API_KEY` | 院内模型网关 key | 网关无鉴权时也按医院要求填固定值。 |
+| `LLM_MODEL_NAME` | `deepseek-chat` / `MiniMax-M2.7` | 默认 LLM 模型名。 |
+| `EMBEDDING_API_BASE` | `http://<embedding-gateway>/v1` | 院内 embedding 地址。 |
+| `EMBEDDING_API_KEY` | 院内 embedding key | 网关无鉴权时也按医院要求填固定值。 |
+| `EMBEDDING_MODEL_NAME` | `bge-m3` | embedding 模型名。 |
+| `EMBEDDING_DIM` | `1024` | 必须与 embedding 模型真实维度一致。 |
+| `ADAPTER_INTERNAL_TOKEN` | `openssl rand -hex 32` | backend/worker 调 OCR adapter 的内部 token。 |
+
+生成随机值：
+
+```bash
+openssl rand -hex 32
+openssl rand -base64 32
+```
+
+建议保持默认的字段：
+
+```text
+STORAGE_HOST_PATH=/var/yxdp2/storage
+MODEL_REGISTRY_ENABLED=false
+LLM_MOCK_MODE=false
+VLM_OCR_ENABLED=true
+OCR_BACKEND=vllm
+VLLM_MODEL=glm-ocr
+VLLM_MAX_PAGES=4
+VLM_OCR_MAX_PAGES=4
+VLM_OCR_RETRY_LOCAL_TIMEOUT=true
+```
+
+如果医院使用院内 vLLM OCR，填写：
+
+```text
+OCR_BACKEND=vllm
+VLLM_URL=http://<院内-vllm-ocr>/v1
+VLLM_KEY=<如无鉴权可按医院网关要求填固定值>
+VLLM_MODEL=glm-ocr
+VLLM_MAX_PAGES=4
+VLM_OCR_MAX_PAGES=4
+VLM_OCR_RETRY_LOCAL_TIMEOUT=true
+```
+
+如果医院使用 MinerU，改成：
+
+```text
+OCR_BACKEND=mineru_api
+MINERU_API_TOKEN=<MinerU token>
+VLM_OCR_RETRY_LOCAL_TIMEOUT=false
+```
+
+可选：如果需要验证调用方原 external API token 是否可用，在 `hospital.env` 里临时填写：
+
+```text
+EXTERNAL_API_TOKEN=<调用方原 Bearer token>
+```
+
+说明：`EXTERNAL_API_TOKEN` 只用于 `verify.sh` 做接口验证，不会写入系统生产配置。
+
+## 7. 执行部署
+
+### 7.1 校验配置
+
+```bash
+cd /opt/medai-offline/medai-offline-20260609
+./check-env.sh
+```
+
+成功示例：
+
+```text
+[check-env] OK: /opt/medai-offline/medai-offline-20260609/hospital.env
+[check-env] OCR_BACKEND=vllm MODEL_REGISTRY_ENABLED=false
+```
+
+如果失败，按提示补齐 `hospital.env`，不要继续执行安装。
+
+### 7.2 安装或升级程序
+
+```bash
+cd /opt/medai-offline/medai-offline-20260609
+./install.sh
+```
+
+脚本会自动：
+
+1. 校验 `hospital.env`。
+2. 校验 release 包 SHA256。
+3. 把 release 包和 seed 包复制到 `/opt/medai-offline/`。
+4. 解出部署脚本到 `/opt/medai`。
+5. 用 `hospital.env` 生成 `/opt/medai/.env.production`。
+6. 自动判断首次安装还是升级。
+7. 调用 `/opt/medai/scripts/deploy.sh install|update` 导入镜像并启动服务。
+
+如果明确是全新机器，也可以执行：
+
+```bash
+./install.sh --mode install
+```
+
+如果明确是升级已有机器，也可以执行：
+
+```bash
+./install.sh --mode update
+```
+
+### 7.3 导入运行数据、skill 和 API 暴露配置
+
+先 dry-run：
+
+```bash
+cd /opt/medai-offline/medai-offline-20260609
+./import-seed.sh
+```
+
+确认 dry-run 没有报错后，执行真实导入：
+
+```bash
+./import-seed.sh --execute
+```
+
+脚本会自动：
+
+1. 找到 backend 容器。
+2. 把 seed 包复制进 backend 容器。
+3. 运行 seed 校验。
+4. dry-run 导入。
+5. 真实导入。
+6. 重启 backend、worker、external-worker、kb-worker、frontend、nginx、ocr-adapter。
+
+注意：默认会使用 `--replace-runtime`，适合全新院内部署。若这是已有生产数据环境，请先联系研发确认，不要直接覆盖。
+
+### 7.4 验证部署结果
+
+```bash
+cd /opt/medai-offline/medai-offline-20260609
+./verify.sh
+```
+
+成功示例：
+
+```text
+[offline-verify] verification passed
+```
+
+`verify.sh` 会检查：
+
+1. 服务状态。
+2. `/health`。
+3. `病历质控0519` 是否已发布且 ready。
+4. `病历质控0603` 是否已发布且 ready。
+5. `chart_qc_0519.v1` 是否 active。
+6. `chart_qc_0603.v1` 是否 active。
+7. 如果填写了 `EXTERNAL_API_TOKEN`，会用调用方 token 请求 `/api/v1/external/skills`。
+
+## 8. 部署完成后的预期状态
+
+| 检查项 | 期望 |
+|---|---|
+| Web 入口 | `http://<DOMAIN_NAME>/` 可访问。 |
+| 健康检查 | `http://<DOMAIN_NAME>/health` 正常。 |
+| `病历质控0519` | 已发布，runtime ready，bundle ready。 |
+| `病历质控0603` | 已发布，runtime ready，bundle ready。 |
+| external API | `chart_qc_0519.v1` 和 `chart_qc_0603.v1` active。 |
+| 调用方 token | 可以继续使用原 `Authorization: Bearer <token>`。 |
+
+## 9. 出错时怎么收集信息
+
+如果 `install.sh` 失败：
+
+```bash
+cd /opt/medai
+./scripts/deploy.sh status
+docker compose -f docker-compose.prod.yml --env-file .env.production logs --tail=200 backend
+docker compose -f docker-compose.prod.yml --env-file .env.production logs --tail=200 ocr-adapter
+```
+
+如果 `import-seed.sh` 失败：
+
+```bash
+cd /opt/medai-offline/medai-offline-20260609
+./import-seed.sh
+```
+
+如果 `verify.sh` 失败：
+
+```bash
+cd /opt/medai
+./scripts/deploy.sh status
+docker compose -f docker-compose.prod.yml --env-file .env.production ps
+docker compose -f docker-compose.prod.yml --env-file .env.production logs --tail=200 backend
+docker compose -f docker-compose.prod.yml --env-file .env.production logs --tail=200 external-worker
+```
+
+把以上输出发给研发排查。
+
+## 10. 最短操作清单
+
+中间机：
+
+```bash
+cd /opt/yxdp2-main.new
+bash scripts/prepare_hospital_offline_delivery.sh
+```
+
+传输目录：
+
+```text
+/opt/yxdp2-main.new/offline-delivery/medai-offline-20260609
+  -> /opt/medai-offline/medai-offline-20260609
+```
+
+医院服务器：
+
+```bash
+cd /opt/medai-offline/medai-offline-20260609
+cp -n hospital.env.example hospital.env
+vi hospital.env
+./check-env.sh
+./install.sh
+./import-seed.sh --execute
+./verify.sh
+```
+
+执行到 `./verify.sh` 显示 `verification passed`，本次院内离线部署完成。
