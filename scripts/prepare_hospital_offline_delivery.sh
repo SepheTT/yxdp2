@@ -135,6 +135,10 @@ write_readme() {
 
 This directory is intended to be copied to the hospital server.
 
+Start with:
+
+- `hospital-offline-ops-execution-sheet-2026-06-09.md`
+
 ## Operator flow
 
 1. Copy this directory to the hospital server.
@@ -222,6 +226,8 @@ chmod +x "$OUTPUT_DIR/install.sh" "$OUTPUT_DIR/check-env.sh" "$OUTPUT_DIR/import
 
 write_hospital_env_example "$OUTPUT_DIR/hospital.env.example"
 write_readme "$OUTPUT_DIR/README.md"
+cp "$ROOT_DIR/docs/hospital-offline-ops-execution-sheet-2026-06-09.md" "$OUTPUT_DIR/hospital-offline-ops-execution-sheet-2026-06-09.md"
+cp "$ROOT_DIR/docs/hospital-offline-deployment-runbook-2026-06-09.md" "$OUTPUT_DIR/hospital-offline-deployment-runbook-2026-06-09.md"
 
 release_sha="$(sha256sum "$release_dest" | awk '{print $1}')"
 seed_sha="$(sha256sum "$seed_dest" | awk '{print $1}')"
