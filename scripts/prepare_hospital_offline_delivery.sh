@@ -118,11 +118,24 @@ VLM_OCR_MAX_PAGES=4
 VLM_OCR_RETRY_LOCAL_TIMEOUT=true
 ADAPTER_INTERNAL_TOKEN=
 
-# If the hospital can access MinerU instead, switch to:
+# If the hospital can access cloud MinerU instead, switch to:
 # OCR_BACKEND=mineru_api
 # MINERU_API_BASE=https://mineru.net
 # MINERU_API_TOKEN=<token>
 # VLM_OCR_RETRY_LOCAL_TIMEOUT=false
+
+# === Option: hospital self-hosted MinerU (open-source /tasks protocol) ===
+# Uncomment the WHOLE block (do not drop the timeout lines — compose defaults
+# 100/180 are too low for the selfhost 3-stage budget).
+# OCR_BACKEND=mineru_selfhost
+# MINERU_SELFHOST_API_BASE=http://<hospital-mineru-api>:8000
+# MINERU_SELFHOST_TOKEN=
+# MINERU_SELFHOST_BACKEND=hybrid-auto-engine
+# VLM_OCR_RETRY_LOCAL_TIMEOUT=false
+# MINERU_APPLY_TIMEOUT_SECONDS=15
+# MINERU_POLL_TIMEOUT_SECONDS=300
+# MINERU_DOWNLOAD_TIMEOUT_SECONDS=20
+# VLM_OCR_TIMEOUT_SECONDS=360   # must be >= APPLY+POLL+DOWNLOAD+20
 
 # Optional: put a caller token here to let verify.sh check /api/v1/external/skills.
 EXTERNAL_API_TOKEN=
