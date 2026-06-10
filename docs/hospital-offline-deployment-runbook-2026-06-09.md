@@ -241,9 +241,12 @@ VLM_OCR_RETRY_LOCAL_TIMEOUT=true
 
 ```text
 OCR_BACKEND=mineru_api
+MINERU_API_BASE=https://mineru.net
 MINERU_API_TOKEN=<MinerU token>
 VLM_OCR_RETRY_LOCAL_TIMEOUT=false
 ```
+
+如果医院使用私有 MinerU 服务，把 `MINERU_API_BASE` 改成医院实际地址。
 
 ### 5.4 可选：external API token 验证
 
@@ -391,6 +394,7 @@ cd /opt/medai-offline/medai-offline-20260609
 - `EMBEDDING_API_KEY`
 - `ADAPTER_INTERNAL_TOKEN`
 - `VLLM_URL` 或 `MINERU_API_TOKEN`
+- 私有 MinerU 场景下的 `MINERU_API_BASE`
 
 ### 8.2 `install.sh` 卡在 backend health
 

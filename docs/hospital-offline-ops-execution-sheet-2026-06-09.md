@@ -226,9 +226,12 @@ VLM_OCR_RETRY_LOCAL_TIMEOUT=true
 
 ```text
 OCR_BACKEND=mineru_api
+MINERU_API_BASE=https://mineru.net
 MINERU_API_TOKEN=<MinerU token>
 VLM_OCR_RETRY_LOCAL_TIMEOUT=false
 ```
+
+如果医院提供的是私有 MinerU 地址，把 `MINERU_API_BASE` 改成医院实际地址。
 
 可选：如果需要验证调用方原 external API token 是否可用，在 `hospital.env` 里临时填写：
 

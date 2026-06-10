@@ -120,6 +120,7 @@ ADAPTER_INTERNAL_TOKEN=
 
 # If the hospital can access MinerU instead, switch to:
 # OCR_BACKEND=mineru_api
+# MINERU_API_BASE=https://mineru.net
 # MINERU_API_TOKEN=<token>
 # VLM_OCR_RETRY_LOCAL_TIMEOUT=false
 
