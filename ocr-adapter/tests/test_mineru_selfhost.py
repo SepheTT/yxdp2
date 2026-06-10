@@ -1,0 +1,307 @@
+from __future__ import annotations
+
+import asyncio
+import base64
+import importlib
+import os
+import unittest
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import fitz
+
+from app.backends.base import OcrBackendError
+from app.backends.mineru_selfhost import MineruSelfhostBackend
+from app.models.schemas import LayoutParsingRequest
+
+_BASE_ENV = {
+    "OCR_BACKEND": "mineru_selfhost",
+    "ADAPTER_INTERNAL_TOKEN": "internal-token",
+    "MINERU_SELFHOST_API_BASE": "http://10.35.0.2:8000",
+    "MINERU_POLL_INTERVAL_SECONDS": "0.001",
+}
+
+
+def _settings(**extra):
+    env = {**_BASE_ENV, **extra}
+    with patch.dict(os.environ, env, clear=True):
+        import app.config as cfg
+
+        importlib.reload(cfg)
+        cfg.get_settings.cache_clear()
+        return cfg.get_settings()
+
+
+def _pdf_b64(pages: int) -> str:
+    doc = fitz.open()
+    for i in range(pages):
+        p = doc.new_page(width=120, height=120)
+        p.insert_text((20, 60), f"page {i + 1}")
+    data = doc.tobytes()
+    doc.close()
+    return "data:application/pdf;base64," + base64.b64encode(data).decode("ascii")
+
+
+def _resp(status_code: int, payload: dict):
+    r = MagicMock()
+    r.status_code = status_code
+    r.json = MagicMock(return_value=payload)
+    r.headers = {}
+    return r
+
+
+def _client_cm(post_resp, get_side_effect):
+    client = MagicMock()
+    client.post = AsyncMock(return_value=post_resp)
+    client.get = AsyncMock(side_effect=get_side_effect)
+    cm = MagicMock()
+    cm.__aenter__ = AsyncMock(return_value=client)
+    cm.__aexit__ = AsyncMock(return_value=False)
+    return cm, client
+
+
+class SelfhostCallTest(unittest.TestCase):
+    def test_multipage_md_only_builds_n_pages(self):
+        s = _settings()
+        backend = MineruSelfhostBackend(s)
+        req = LayoutParsingRequest(model="x", file=_pdf_b64(3))
+        submit = _resp(200, {"task_id": "t1", "status": "pending"})
+        gets = [
+            _resp(200, {"status": "completed"}),
+            _resp(200, {
+                "backend": "hybrid-auto-engine",
+                "version": "3.2.3",
+                "results": {"sample": {"md_content": "全文ABC"}},
+            }),
+        ]
+        cm, _ = _client_cm(submit, gets)
+        with patch("app.backends.mineru_selfhost.httpx.AsyncClient", return_value=cm):
+            out = asyncio.run(backend.call(req, trace_headers={"X-Request-Id": "r1"}))
+        self.assertEqual(out["md_results"], "全文ABC")
+        self.assertEqual(len(out["layout_details"]), 3)  # == 物理页数
+        self.assertTrue(all(isinstance(p, list) for p in out["layout_details"]))
+        self.assertEqual(out["layout_details"][0][0]["content"], "全文ABC")  # 纯A: 全文归page1
+        self.assertEqual(out["layout_details"][1], [])
+        self.assertEqual(out["layout_details"][2], [])
+        self.assertEqual(out["data_info"]["backend"], "mineru_selfhost")
+        self.assertEqual(out["data_info"]["task_id"], "t1")
+        self.assertEqual(out["data_info"]["physical_page_count"], 3)
+        self.assertEqual(out["data_info"]["pagination_mode"], "pure_a")
+
+    def test_failed_status_raises(self):
+        s = _settings()
+        backend = MineruSelfhostBackend(s)
+        req = LayoutParsingRequest(model="x", file=_pdf_b64(1))
+        cm, _ = _client_cm(
+            _resp(200, {"task_id": "t", "status": "pending"}),
+            [_resp(200, {"status": "failed", "error": "boom"})],
+        )
+        with patch("app.backends.mineru_selfhost.httpx.AsyncClient", return_value=cm):
+            with self.assertRaises(OcrBackendError):
+                asyncio.run(backend.call(req, trace_headers={}))
+
+    def test_poll_timeout_raises_504(self):
+        # status 始终 processing → 轮询超时 → 504 backend_timeout, retryable=False
+        s = _settings(MINERU_POLL_TIMEOUT_SECONDS="0.001")
+        backend = MineruSelfhostBackend(s)
+        req = LayoutParsingRequest(model="x", file=_pdf_b64(1))
+        cm, _ = _client_cm(
+            _resp(200, {"task_id": "t", "status": "pending"}),
+            [_resp(200, {"status": "processing"})] * 50,
+        )
+        with patch("app.backends.mineru_selfhost.httpx.AsyncClient", return_value=cm):
+            with self.assertRaises(OcrBackendError) as ctx:
+                asyncio.run(backend.call(req, trace_headers={}))
+        self.assertEqual(ctx.exception.status_code, 504)
+        self.assertIs(ctx.exception.retryable, False)
+
+    def test_auth_header_present_and_absent(self):
+        # 设 token → 请求带 Authorization；不设 → 不带
+        req = LayoutParsingRequest(model="x", file=_pdf_b64(1))
+        gets = [
+            _resp(200, {"status": "completed"}),
+            _resp(200, {"results": {"sample": {"md_content": "x"}}}),
+        ]
+
+        s_tok = _settings(MINERU_SELFHOST_TOKEN="secret-token")
+        cm, client = _client_cm(_resp(200, {"task_id": "t", "status": "pending"}), list(gets))
+        with patch("app.backends.mineru_selfhost.httpx.AsyncClient", return_value=cm):
+            asyncio.run(MineruSelfhostBackend(s_tok).call(req, trace_headers={}))
+        self.assertEqual(client.post.call_args.kwargs["headers"]["Authorization"], "Bearer secret-token")
+        self.assertEqual(client.get.call_args_list[0].kwargs["headers"]["Authorization"], "Bearer secret-token")
+
+        s_none = _settings()  # no token
+        cm2, client2 = _client_cm(_resp(200, {"task_id": "t", "status": "pending"}), list(gets))
+        with patch("app.backends.mineru_selfhost.httpx.AsyncClient", return_value=cm2):
+            asyncio.run(MineruSelfhostBackend(s_none).call(req, trace_headers={}))
+        self.assertNotIn("Authorization", client2.post.call_args.kwargs["headers"])
+        self.assertNotIn("Authorization", client2.get.call_args_list[0].kwargs["headers"])
+
+    def test_content_list_real_pagination(self):
+        s = _settings()
+        backend = MineruSelfhostBackend(s)
+        req = LayoutParsingRequest(model="x", file=_pdf_b64(3))
+        content_list = [
+            {"type": "text", "text": "第一页内容", "page_idx": 0},
+            {"type": "text", "text": "第三页内容", "page_idx": 2},
+        ]
+        gets = [
+            _resp(200, {"status": "completed"}),
+            _resp(200, {
+                "backend": "hybrid-auto-engine",
+                "version": "3.2.3",
+                "results": {"sample": {"md_content": "第一页内容\n\n第三页内容", "content_list": content_list}},
+            }),
+        ]
+        cm, _ = _client_cm(_resp(200, {"task_id": "t", "status": "pending"}), gets)
+        with patch("app.backends.mineru_selfhost.httpx.AsyncClient", return_value=cm):
+            out = asyncio.run(backend.call(req, trace_headers={}))
+        self.assertEqual(len(out["layout_details"]), 3)
+        self.assertEqual(out["layout_details"][0][0]["content"], "第一页内容")
+        self.assertEqual(out["layout_details"][1], [])  # 第2页无内容
+        self.assertEqual(out["layout_details"][2][0]["content"], "第三页内容")
+        self.assertEqual(out["data_info"]["pagination_mode"], "content_list")
+        self.assertEqual(out["data_info"]["content_list_pages"], 3)
+        self.assertGreaterEqual(out["data_info"]["content_list_coverage"], _COVERAGE_FLOOR)
+
+    def test_low_coverage_content_list_falls_back_to_pure_A(self):
+        # content_list 只覆盖一小段 → 必须回退纯 A，保证 full_text == 完整 md_content（防 P0 丢正文）
+        s = _settings()
+        backend = MineruSelfhostBackend(s)
+        req = LayoutParsingRequest(model="x", file=_pdf_b64(3))
+        big_md = "完整正文内容" * 200
+        thin_cl = [{"type": "text", "text": "仅一句", "page_idx": 1}]  # 覆盖率远 < 95%
+        gets = [
+            _resp(200, {"status": "completed"}),
+            _resp(200, {"results": {"sample": {"md_content": big_md, "content_list": thin_cl}}}),
+        ]
+        cm, _ = _client_cm(_resp(200, {"task_id": "t", "status": "pending"}), gets)
+        with patch("app.backends.mineru_selfhost.httpx.AsyncClient", return_value=cm):
+            out = asyncio.run(backend.call(req, trace_headers={}))
+        self.assertEqual(len(out["layout_details"]), 3)
+        self.assertEqual(out["layout_details"][0][0]["content"], big_md)  # 全文归 page1，不丢
+        self.assertEqual(out["layout_details"][1], [])
+        self.assertEqual(out["data_info"]["pagination_mode"], "content_list_fallback")
+        self.assertEqual(out["data_info"]["fallback_reason"], "coverage_below_threshold")
+
+    def test_equal_length_unrelated_content_list_falls_back(self):
+        # content_list 与 md 长度接近但内容完全无关 → difflib 重叠低 → 必须回退纯 A
+        s = _settings()
+        backend = MineruSelfhostBackend(s)
+        req = LayoutParsingRequest(model="x", file=_pdf_b64(2))
+        md = "正确的病历正文内容" * 50
+        unrelated = [{"type": "text", "text": "完全无关乱码XYZ" * 40, "page_idx": 0}]
+        gets = [
+            _resp(200, {"status": "completed"}),
+            _resp(200, {"results": {"sample": {"md_content": md, "content_list": unrelated}}}),
+        ]
+        cm, _ = _client_cm(_resp(200, {"task_id": "t", "status": "pending"}), gets)
+        with patch("app.backends.mineru_selfhost.httpx.AsyncClient", return_value=cm):
+            out = asyncio.run(backend.call(req, trace_headers={}))
+        self.assertEqual(out["layout_details"][0][0]["content"], md)  # 回退纯 A，正文不被无关内容替换
+        self.assertEqual(out["data_info"]["pagination_mode"], "content_list_fallback")
+
+    def test_page_idx_overflow_truncates_then_falls_back(self):
+        # page_idx 越界（超过物理页数）→ 截断损失 → 覆盖率不足 → 回退纯 A，不污染/不膨胀页数
+        s = _settings()
+        backend = MineruSelfhostBackend(s)
+        req = LayoutParsingRequest(model="x", file=_pdf_b64(2))
+        md = "第一页内容第二页内容"
+        cl = [
+            {"type": "text", "text": "第一页内容", "page_idx": 0},
+            {"type": "text", "text": "第二页内容", "page_idx": 9},  # 越界
+        ]
+        gets = [
+            _resp(200, {"status": "completed"}),
+            _resp(200, {"results": {"sample": {"md_content": md, "content_list": cl}}}),
+        ]
+        cm, _ = _client_cm(_resp(200, {"task_id": "t", "status": "pending"}), gets)
+        with patch("app.backends.mineru_selfhost.httpx.AsyncClient", return_value=cm):
+            out = asyncio.run(backend.call(req, trace_headers={}))
+        self.assertEqual(len(out["layout_details"]), 2)  # 不因 page_idx=9 膨胀到 10 页
+        self.assertEqual(out["layout_details"][0][0]["content"], md)  # 覆盖不足 → 回退纯 A
+        self.assertEqual(out["data_info"]["pagination_mode"], "content_list_fallback")
+
+
+# difflib 覆盖率门槛（与实现 _COVERAGE_THRESHOLD 同步）；coverage 字段不应 < 它才算达标
+_COVERAGE_FLOOR = 0.95
+
+
+class SelfhostEndpointRetryableTest(unittest.TestCase):
+    """endpoint 级：经 main exception handler，断言 HTTP JSON 带 error.retryable is False。
+    main.py 仅在 retryable is not None 才写该字段，故 submit_attempted 必须已置 True。"""
+
+    def setUp(self):
+        env = {
+            "OCR_BACKEND": "mineru_selfhost",
+            "ADAPTER_INTERNAL_TOKEN": "internal-token",
+            "MINERU_SELFHOST_API_BASE": "http://10.35.0.2:8000",
+            "MINERU_POLL_INTERVAL_SECONDS": "0.001",
+        }
+        self.env_patch = patch.dict(os.environ, env, clear=True)
+        self.env_patch.start()
+        from app.config import get_settings
+
+        get_settings.cache_clear()
+
+    def tearDown(self):
+        from app.config import get_settings
+
+        get_settings.cache_clear()
+        self.env_patch.stop()
+
+    def _client(self):
+        from fastapi.testclient import TestClient
+        import app.main as main
+
+        importlib.reload(main)
+        return TestClient(main.app)
+
+    def test_post_submit_timeout_endpoint_marks_not_retryable(self):
+        import httpx
+
+        # submit 成功 → 取得 task_id；之后 /tasks/{id}（poll GET）抛 TimeoutException
+        submit = _resp(200, {"task_id": "t", "status": "pending"})
+        client = MagicMock()
+        client.post = AsyncMock(return_value=submit)
+        client.get = AsyncMock(side_effect=httpx.ReadTimeout("boom"))
+        cm = MagicMock()
+        cm.__aenter__ = AsyncMock(return_value=client)
+        cm.__aexit__ = AsyncMock(return_value=False)
+
+        with patch("app.backends.mineru_selfhost.httpx.AsyncClient", return_value=cm):
+            with self._client() as tc:
+                resp = tc.post(
+                    "/api/paas/v4/layout_parsing",
+                    json={"model": "x", "file": _pdf_b64(1)},
+                    headers={"Authorization": "Bearer internal-token"},
+                )
+        self.assertEqual(resp.status_code, 504)
+        self.assertIs(resp.json()["error"]["retryable"], False)
+
+    def test_post_submit_result_5xx_endpoint_marks_not_retryable(self):
+        # submit 成功 → poll completed → /result 返回 5xx → 经 common 抛 502，submit_attempted 已 True → retryable False
+        submit = _resp(200, {"task_id": "t", "status": "pending"})
+        gets = [
+            _resp(200, {"status": "completed"}),
+            _resp(500, {"error": "boom"}),
+        ]
+        client = MagicMock()
+        client.post = AsyncMock(return_value=submit)
+        client.get = AsyncMock(side_effect=gets)
+        cm = MagicMock()
+        cm.__aenter__ = AsyncMock(return_value=client)
+        cm.__aexit__ = AsyncMock(return_value=False)
+
+        with patch("app.backends.mineru_selfhost.httpx.AsyncClient", return_value=cm):
+            with self._client() as tc:
+                resp = tc.post(
+                    "/api/paas/v4/layout_parsing",
+                    json={"model": "x", "file": _pdf_b64(1)},
+                    headers={"Authorization": "Bearer internal-token"},
+                )
+        self.assertEqual(resp.status_code, 502)
+        self.assertIs(resp.json()["error"]["retryable"], False)
+
+
+if __name__ == "__main__":
+    unittest.main()
