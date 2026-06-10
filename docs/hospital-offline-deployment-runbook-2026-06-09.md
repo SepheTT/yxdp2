@@ -237,7 +237,7 @@ VLM_OCR_MAX_PAGES=4
 VLM_OCR_RETRY_LOCAL_TIMEOUT=true
 ```
 
-方案 B：MinerU。
+方案 B：云端 MinerU（mineru.net batch 协议）。
 
 ```text
 OCR_BACKEND=mineru_api
@@ -246,7 +246,27 @@ MINERU_API_TOKEN=<MinerU token>
 VLM_OCR_RETRY_LOCAL_TIMEOUT=false
 ```
 
-如果医院使用私有 MinerU 服务，把 `MINERU_API_BASE` 改成医院实际地址。
+方案 C：院内独立部署 MinerU（开源 `/tasks` 协议，非云端 batch）。
+
+```text
+OCR_BACKEND=mineru_selfhost
+MINERU_SELFHOST_API_BASE=http://<院内mineru-api>:8000
+MINERU_SELFHOST_BACKEND=hybrid-auto-engine
+VLM_OCR_RETRY_LOCAL_TIMEOUT=false
+MINERU_APPLY_TIMEOUT_SECONDS=15
+MINERU_POLL_TIMEOUT_SECONDS=300
+MINERU_DOWNLOAD_TIMEOUT_SECONDS=20
+VLM_OCR_TIMEOUT_SECONDS=360   # 须 >= APPLY+POLL+DOWNLOAD+20
+```
+
+注意：云端 mineru.net 用 `mineru_api`+`MINERU_API_BASE`；院内开源 MinerU 用 `mineru_selfhost`+`MINERU_SELFHOST_API_BASE`。二者协议不兼容，不能互换，也不要把私有地址填进 `MINERU_API_BASE`。
+
+### 5.3.1 回滚
+
+如果 `mineru_selfhost` 上线后院内 MinerU 服务异常，把 `hospital.env` 改回下列任一方案，然后 `docker compose up -d ocr-adapter` 重启，再跑 `hospital-offline-verify.sh` 确认 OCR 自检通过：
+
+- 回滚到云端 MinerU：`OCR_BACKEND=mineru_api`（需联网 + `MINERU_API_TOKEN` + `VLM_OCR_RETRY_LOCAL_TIMEOUT=false`）。
+- 回滚到院内 vLLM OCR：`OCR_BACKEND=vllm`（`VLLM_URL` + `VLM_OCR_RETRY_LOCAL_TIMEOUT=true`，见方案 A）。
 
 ### 5.4 可选：external API token 验证
 
@@ -394,7 +414,7 @@ cd /opt/medai-offline/medai-offline-20260609
 - `EMBEDDING_API_KEY`
 - `ADAPTER_INTERNAL_TOKEN`
 - `VLLM_URL` 或 `MINERU_API_TOKEN`
-- 私有 MinerU 场景下的 `MINERU_API_BASE`
+- 院内独立部署 MinerU 场景下的 `MINERU_SELFHOST_API_BASE`
 
 ### 8.2 `install.sh` 卡在 backend health
 

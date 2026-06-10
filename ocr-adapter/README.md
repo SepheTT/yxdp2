@@ -16,7 +16,7 @@ The service is intended to be reachable only inside the Docker network. Use
 ## Required Environment
 
 - `ADAPTER_INTERNAL_TOKEN`: shared internal token for business callers.
-- `OCR_BACKEND`: defaults to `mineru_api`; `zhipu_cloud` and `vllm` remain explicit rollback/private-provider options.
+- `OCR_BACKEND`: defaults to `mineru_api`; `mineru_selfhost` (院内 MinerU 解析) targets a hospital-hosted open-source MinerU `/tasks` service; `zhipu_cloud` and `vllm` remain explicit rollback/private-provider options.
 - `MINERU_API_BASE`: defaults to `https://mineru.net`.
 - `MINERU_API_TOKEN`: required when `OCR_BACKEND=mineru_api`.
 - `MINERU_MODEL_VERSION`: defaults to `vlm`; the PDF adapter supports `pipeline` or `vlm`.
@@ -24,6 +24,9 @@ The service is intended to be reachable only inside the Docker network. Use
 - `MINERU_ENABLE_TABLE` / `MINERU_ENABLE_FORMULA`: default to `true`.
 - `MINERU_POLL_TIMEOUT_SECONDS`: batch result polling budget, defaults to `100`.
 - `MINERU_ZIP_MAX_COMPRESSED_MB` / `MINERU_ZIP_MAX_UNCOMPRESSED_MB`: zip download and extraction limits, both default to `80`.
+- `MINERU_SELFHOST_API_BASE`: required when `OCR_BACKEND=mineru_selfhost`; base URL of the hospital-hosted MinerU `/tasks` service (incompatible with the cloud `mineru_api` batch protocol — do not interchange).
+- `MINERU_SELFHOST_TOKEN`: optional bearer token for the self-hosted MinerU service.
+- `MINERU_SELFHOST_BACKEND`: MinerU engine name, defaults to `hybrid-auto-engine`.
 - `ZHIPU_API_BASE`: defaults to `https://open.bigmodel.cn/api/paas/v4`.
 - `ZHIPU_API_KEY`: vendor key used only by the adapter.
 - `VLLM_URL`: required when `OCR_BACKEND=vllm`; must point to `/v1/chat/completions`.
