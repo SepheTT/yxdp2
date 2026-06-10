@@ -118,6 +118,40 @@ if ocr_backend == "mineru_api":
         errors.append("OCR_BACKEND=mineru_api requires MINERU_API_TOKEN")
     if env.get("VLM_OCR_RETRY_LOCAL_TIMEOUT", "true") != "false":
         errors.append("OCR_BACKEND=mineru_api requires VLM_OCR_RETRY_LOCAL_TIMEOUT=false")
+elif ocr_backend == "mineru_selfhost":
+    if not env.get("MINERU_SELFHOST_API_BASE"):
+        errors.append("OCR_BACKEND=mineru_selfhost requires MINERU_SELFHOST_API_BASE")
+    if env.get("VLM_OCR_RETRY_LOCAL_TIMEOUT", "true") != "false":
+        errors.append("OCR_BACKEND=mineru_selfhost requires VLM_OCR_RETRY_LOCAL_TIMEOUT=false")
+    # selfhost 要求三段 timeout + VLM_OCR_TIMEOUT 显式存在（勿用 compose 默认 100/180）。
+    missing = [
+        name
+        for name in (
+            "MINERU_APPLY_TIMEOUT_SECONDS",
+            "MINERU_POLL_TIMEOUT_SECONDS",
+            "MINERU_DOWNLOAD_TIMEOUT_SECONDS",
+            "VLM_OCR_TIMEOUT_SECONDS",
+        )
+        if not env.get(name)
+    ]
+    if missing:
+        errors.append(
+            "OCR_BACKEND=mineru_selfhost requires explicit "
+            + "/".join(missing)
+            + " (do not rely on compose defaults)"
+        )
+    else:
+        try:
+            apply_ = int(float(env["MINERU_APPLY_TIMEOUT_SECONDS"]))
+            poll = int(float(env["MINERU_POLL_TIMEOUT_SECONDS"]))
+            dl = int(float(env["MINERU_DOWNLOAD_TIMEOUT_SECONDS"]))
+            vlm = int(float(env["VLM_OCR_TIMEOUT_SECONDS"]))
+            if vlm < apply_ + poll + dl + 20:
+                errors.append(
+                    "VLM_OCR_TIMEOUT_SECONDS must be >= MINERU_APPLY+POLL+DOWNLOAD_TIMEOUT_SECONDS + 20"
+                )
+        except ValueError:
+            errors.append("MINERU_*_TIMEOUT_SECONDS / VLM_OCR_TIMEOUT_SECONDS must be numeric")
 elif ocr_backend == "zhipu_cloud":
     if not env.get("ZHIPU_API_KEY"):
         errors.append("OCR_BACKEND=zhipu_cloud requires ZHIPU_API_KEY")
@@ -136,7 +170,7 @@ elif ocr_backend == "vllm":
         elif int(vlm_pages) > int(vllm_pages):
             errors.append("VLM_OCR_MAX_PAGES must be <= VLLM_MAX_PAGES for OCR_BACKEND=vllm")
 else:
-    errors.append("OCR_BACKEND must be one of mineru_api/zhipu_cloud/vllm")
+    errors.append("OCR_BACKEND must be one of mineru_api/mineru_selfhost/zhipu_cloud/vllm")
 
 for name, value in sorted(env.items()):
     if any(ch.isspace() for ch in value):
