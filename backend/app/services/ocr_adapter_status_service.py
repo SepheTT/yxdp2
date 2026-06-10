@@ -13,6 +13,7 @@ logger = logging.getLogger(__name__)
 
 _PROVIDER_LABELS = {
     "mineru_api": "MinerU 精准解析",
+    "mineru_selfhost": "院内 MinerU 解析",
     "zhipu_cloud": "旧云 OCR provider",
     "vllm": "院内 VLM OCR",
     "glmocr_sdk": "GLMOCR SDK",
