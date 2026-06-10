@@ -13,25 +13,41 @@ from typing import Any
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Probe MinerU batch upload/extract contract and print redacted JSON.")
+    parser = argparse.ArgumentParser(description="Probe MinerU upload/extract contract and print redacted JSON.")
     parser.add_argument("--file", type=Path, required=True, help="Local PDF used for the probe.")
-    parser.add_argument("--api-base", default=os.getenv("MINERU_API_BASE", "https://mineru.net"))
+    parser.add_argument(
+        "--selfhost",
+        action="store_true",
+        help="Probe a hospital-hosted open-source MinerU /tasks service instead of the cloud batch API.",
+    )
+    parser.add_argument("--api-base", default="")
     parser.add_argument(
         "--token",
-        default=os.getenv("MINERU_API_TOKEN", ""),
-        help="MinerU API token. Prefer MINERU_API_TOKEN env; CLI args may appear in shell history/process lists.",
+        default="",
+        help="MinerU API token. Prefer MINERU_API_TOKEN env; CLI args may appear in shell history/process lists. "
+        "Required for cloud (mineru_api) mode; optional for --selfhost.",
     )
     parser.add_argument("--model-version", default=os.getenv("MINERU_MODEL_VERSION", "vlm"))
     parser.add_argument("--language", default=os.getenv("MINERU_LANGUAGE", "ch"))
     parser.add_argument("--page-ranges", default=os.getenv("MINERU_PAGE_RANGES", ""))
+    parser.add_argument("--backend", default=os.getenv("MINERU_SELFHOST_BACKEND", "hybrid-auto-engine"))
     parser.add_argument("--timeout", type=float, default=120.0)
     parser.add_argument("--poll-interval", type=float, default=2.0)
     args = parser.parse_args()
 
-    if not args.token:
-        raise SystemExit("MINERU_API_TOKEN or --token is required")
     if not args.file.is_file():
         raise SystemExit(f"file not found: {args.file}")
+
+    if args.selfhost:
+        return _run_selfhost_probe(args)
+
+    # Cloud (mineru_api) batch contract probe.
+    if not args.api_base:
+        args.api_base = os.getenv("MINERU_API_BASE", "https://mineru.net")
+    if not args.token:
+        args.token = os.getenv("MINERU_API_TOKEN", "")
+    if not args.token:
+        raise SystemExit("MINERU_API_TOKEN or --token is required")
 
     api_base = args.api_base.rstrip("/")
     data_id = f"probe-{int(time.time() * 1000)}"
@@ -130,6 +146,171 @@ def main() -> int:
     summary["final"] = {"state": "timeout_or_failed", "batch_id_present": bool(batch_id)}
     print(json.dumps(summary, ensure_ascii=False, indent=2))
     return 2
+
+
+def _run_selfhost_probe(args: argparse.Namespace) -> int:
+    """Probe a hospital-hosted MinerU /tasks service end-to-end and print redacted JSON diagnostics.
+
+    Token is OPTIONAL here: if provided (CLI or MINERU_SELFHOST_TOKEN) it is sent as a
+    Bearer header; otherwise no Authorization header is sent.
+    """
+    if not args.api_base:
+        args.api_base = os.getenv("MINERU_SELFHOST_API_BASE", "")
+    if not args.api_base:
+        raise SystemExit("--api-base or MINERU_SELFHOST_API_BASE is required for --selfhost")
+    if not args.token:
+        args.token = os.getenv("MINERU_SELFHOST_TOKEN", "")
+
+    api_base = args.api_base.rstrip("/")
+    token = args.token  # optional
+    summary: dict[str, Any] = {
+        "mode": "selfhost",
+        "api_base_host": _url_host(api_base),
+        "request": {
+            "file_name": args.file.name,
+            "backend": args.backend,
+            "language": args.language,
+            "authorization_sent": bool(token),
+            "return_content_list": True,
+        },
+        "timings": {},
+        "steps": [],
+    }
+
+    # 1) POST /tasks (multipart, return_content_list=true)
+    t0 = time.monotonic()
+    submit_body = _multipart_post_tasks(
+        f"{api_base}/tasks",
+        token=token,
+        file_path=args.file,
+        backend=args.backend,
+        language=args.language,
+    )
+    summary["timings"]["submit_seconds"] = round(time.monotonic() - t0, 3)
+    task_id = str(submit_body.get("task_id") or "")
+    summary["steps"].append({
+        "name": "POST /tasks",
+        "has_task_id": bool(task_id),
+        "status": submit_body.get("status"),
+    })
+    if not task_id:
+        print(json.dumps(summary, ensure_ascii=False, indent=2))
+        return 2
+
+    # 2) Poll GET /tasks/{id} to terminal state
+    t1 = time.monotonic()
+    deadline = time.monotonic() + args.timeout
+    final_state = ""
+    while time.monotonic() < deadline:
+        status_body = _selfhost_get(f"{api_base}/tasks/{task_id}", token=token)
+        final_state = str(status_body.get("status") or "").strip().lower()
+        if final_state in {"completed", "done", "success"}:
+            break
+        if final_state in {"failed", "fail", "error", "canceled", "cancelled"}:
+            break
+        time.sleep(args.poll_interval)
+    summary["timings"]["poll_seconds"] = round(time.monotonic() - t1, 3)
+    summary["steps"].append({"name": "GET /tasks/{id}", "final_status": final_state or "timeout"})
+    if final_state not in {"completed", "done", "success"}:
+        print(json.dumps(summary, ensure_ascii=False, indent=2))
+        return 2
+
+    # 3) GET /tasks/{id}/result
+    t2 = time.monotonic()
+    result_body = _selfhost_get(f"{api_base}/tasks/{task_id}/result", token=token)
+    summary["timings"]["result_seconds"] = round(time.monotonic() - t2, 3)
+    results = result_body.get("results") if isinstance(result_body.get("results"), dict) else {}
+    diagnostics: list[dict[str, Any]] = []
+    for name, entry in results.items():
+        if not isinstance(entry, dict):
+            continue
+        md = entry.get("md_content")
+        content_list = entry.get("content_list")
+        page_indices = _content_list_page_indices(content_list)
+        diagnostics.append({
+            "name": name,
+            "entry_keys": sorted(entry.keys()),
+            "md_content_len": len(md) if isinstance(md, str) else None,
+            "has_content_list": content_list is not None,
+            "content_list_type": type(content_list).__name__ if content_list is not None else None,
+            "content_list_len": len(content_list) if isinstance(content_list, list) else None,
+            "page_idx_min": min(page_indices) if page_indices else None,
+            "page_idx_max": max(page_indices) if page_indices else None,
+        })
+    summary["steps"].append({
+        "name": "GET /tasks/{id}/result",
+        "backend": result_body.get("backend"),
+        "version": result_body.get("version"),
+        "result_names": sorted(results.keys()),
+    })
+    summary["final"] = {"state": final_state, "results": diagnostics}
+    print(json.dumps(summary, ensure_ascii=False, indent=2))
+    return 0
+
+
+def _selfhost_headers(token: str) -> dict[str, str]:
+    headers = {"Accept": "application/json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    return headers
+
+
+def _selfhost_get(url: str, *, token: str) -> dict[str, Any]:
+    req = urllib.request.Request(url, headers=_selfhost_headers(token), method="GET")
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    return data if isinstance(data, dict) else {}
+
+
+def _multipart_post_tasks(
+    url: str, *, token: str, file_path: Path, backend: str, language: str
+) -> dict[str, Any]:
+    boundary = f"----mineruprobe{int(time.time() * 1000)}"
+    fields = {
+        "backend": backend,
+        "lang_list": language,
+        "parse_method": "auto",
+        "start_page_id": "0",
+        "return_md": "true",
+        "return_content_list": "true",
+        "table_enable": "true",
+        "formula_enable": "true",
+        "response_format_zip": "false",
+    }
+    body = bytearray()
+    for key, value in fields.items():
+        body += f"--{boundary}\r\n".encode("utf-8")
+        body += f'Content-Disposition: form-data; name="{key}"\r\n\r\n'.encode("utf-8")
+        body += f"{value}\r\n".encode("utf-8")
+    body += f"--{boundary}\r\n".encode("utf-8")
+    body += (
+        f'Content-Disposition: form-data; name="files"; filename="{file_path.name}"\r\n'
+        "Content-Type: application/pdf\r\n\r\n"
+    ).encode("utf-8")
+    body += file_path.read_bytes()
+    body += f"\r\n--{boundary}--\r\n".encode("utf-8")
+
+    headers = _selfhost_headers(token)
+    headers["Content-Type"] = f"multipart/form-data; boundary={boundary}"
+    req = urllib.request.Request(url, data=bytes(body), headers=headers, method="POST")
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    return data if isinstance(data, dict) else {}
+
+
+def _content_list_page_indices(content_list: Any) -> list[int]:
+    if isinstance(content_list, str):
+        try:
+            content_list = json.loads(content_list)
+        except (ValueError, TypeError):
+            return []
+    if not isinstance(content_list, list):
+        return []
+    indices: list[int] = []
+    for item in content_list:
+        if isinstance(item, dict) and isinstance(item.get("page_idx"), int):
+            indices.append(item["page_idx"])
+    return indices
 
 
 def _json_request(method: str, url: str, *, token: str, json_body: dict[str, Any] | None = None) -> dict[str, Any]:
