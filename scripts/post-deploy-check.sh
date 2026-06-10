@@ -16,6 +16,9 @@ die() {
   exit 1
 }
 
+# shellcheck source=lib/ocr-backend-env.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/ocr-backend-env.sh"
+
 compose() {
   (
     cd "$ROOT_DIR"
@@ -43,18 +46,11 @@ load_env() {
   export INITIAL_ADMIN_USERNAME="${INITIAL_ADMIN_USERNAME:-admin}"
 }
 
-check_ocr_backend_env() {
-  case "${OCR_BACKEND:-mineru_api}" in
-    mineru_api)
-      [[ -n "${MINERU_API_TOKEN:-}" ]] || die "OCR_BACKEND=mineru_api 时 MINERU_API_TOKEN 不能为空"
-      [[ "${VLM_OCR_RETRY_LOCAL_TIMEOUT:-true}" == "false" ]] \
-        || die "OCR_BACKEND=mineru_api 时 VLM_OCR_RETRY_LOCAL_TIMEOUT 必须为 false，避免本地 timeout 后重复提交 MinerU"
-      ;;
-    zhipu_cloud|vllm)
-      [[ "${VLM_OCR_RETRY_LOCAL_TIMEOUT:-true}" == "true" ]] \
-        || die "OCR_BACKEND=${OCR_BACKEND} 回滚旧 provider 时 VLM_OCR_RETRY_LOCAL_TIMEOUT 必须为 true，保留旧 timeout retry 行为"
-      ;;
-  esac
+gate_ocr_backend_env() {
+  # Provider-specific OCR env validation lives in scripts/lib/ocr-backend-env.sh
+  # （return-style；此处包成 die 式门禁）。
+  local _e
+  _e="$(check_ocr_backend_env)" || die "$_e"
 }
 
 service_enabled() {
@@ -349,7 +345,7 @@ main() {
   require_command curl
   require_command python3
   load_env
-  check_ocr_backend_env
+  gate_ocr_backend_env
 
   local token
   check_skill_runtime_image
