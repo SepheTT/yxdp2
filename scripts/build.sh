@@ -376,6 +376,11 @@ assemble_package() {
 
   # scripts/
   mkdir -p "$pkg_dir/scripts"
+  # scripts/lib/ (sourced libraries — must be packaged or deploy scripts fail)
+  if [[ -d "$ROOT_DIR/scripts/lib" ]]; then
+    mkdir -p "$pkg_dir/scripts/lib"
+    cp "$ROOT_DIR/scripts/lib/"*.sh "$pkg_dir/scripts/lib/"
+  fi
   for script in deploy.sh deploy-main-fast.sh backup.sh restore.sh healthcheck.sh post-deploy-check.sh smoke-test.sh validate-bundles.sh sync-bundles.sh prepare-reranker-offline-assets.sh install-reranker-offline-assets.sh; do
     if [[ -f "$ROOT_DIR/scripts/$script" ]]; then
       cp "$ROOT_DIR/scripts/$script" "$pkg_dir/scripts/"
