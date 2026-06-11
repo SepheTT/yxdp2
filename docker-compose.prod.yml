@@ -186,7 +186,7 @@ services:
       start_period: 15s
 
   ocr-adapter:
-    image: medai-ocr-adapter:${IMAGE_TAG:-latest}
+    image: medai-ocr-adapter:${OCR_ADAPTER_IMAGE_TAG:-${IMAGE_TAG:-latest}}
     pull_policy: never
     restart: unless-stopped
     environment:
@@ -219,6 +219,7 @@ services:
       MINERU_SELFHOST_API_BASE: ${MINERU_SELFHOST_API_BASE:-}
       MINERU_SELFHOST_TOKEN: ${MINERU_SELFHOST_TOKEN:-}
       MINERU_SELFHOST_BACKEND: ${MINERU_SELFHOST_BACKEND:-hybrid-auto-engine}
+      MINERU_SELFHOST_AB_ENABLED: ${MINERU_SELFHOST_AB_ENABLED:-false}
       ADAPTER_BACKEND_TIMEOUT: ${ADAPTER_BACKEND_TIMEOUT:-160}
       ADAPTER_LOG_LEVEL: ${ADAPTER_LOG_LEVEL:-INFO}
     command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8090", "--workers", "4"]

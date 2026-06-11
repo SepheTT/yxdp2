@@ -110,6 +110,9 @@ EMBEDDING_DIM=1024
 # === OCR, recommended for closed hospital network: vllm ===
 VLM_OCR_ENABLED=true
 OCR_BACKEND=vllm
+# Leave empty for a normal full release. OCR incremental packages may set this to
+# a newer medai-ocr-adapter tag without changing backend/frontend image tags.
+OCR_ADAPTER_IMAGE_TAG=
 VLLM_URL=
 VLLM_KEY=
 VLLM_MODEL=glm-ocr

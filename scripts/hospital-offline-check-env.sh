@@ -121,6 +121,10 @@ if ocr_backend == "mineru_api":
 elif ocr_backend == "mineru_selfhost":
     if not env.get("MINERU_SELFHOST_API_BASE"):
         errors.append("OCR_BACKEND=mineru_selfhost requires MINERU_SELFHOST_API_BASE")
+    if not env.get("MINERU_SELFHOST_AB_ENABLED"):
+        errors.append("OCR_BACKEND=mineru_selfhost requires explicit MINERU_SELFHOST_AB_ENABLED=false/true")
+    elif env.get("MINERU_SELFHOST_AB_ENABLED") not in {"false", "true"}:
+        errors.append("MINERU_SELFHOST_AB_ENABLED must be false or true")
     if env.get("VLM_OCR_RETRY_LOCAL_TIMEOUT", "true") != "false":
         errors.append("OCR_BACKEND=mineru_selfhost requires VLM_OCR_RETRY_LOCAL_TIMEOUT=false")
     # selfhost 要求三段 timeout + VLM_OCR_TIMEOUT 显式存在（勿用 compose 默认 100/180）。

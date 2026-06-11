@@ -18,6 +18,8 @@ check_ocr_backend_env() {
       ;;
     mineru_selfhost)
       [[ -n "${MINERU_SELFHOST_API_BASE:-}" ]] || { echo "OCR_BACKEND=mineru_selfhost 时 MINERU_SELFHOST_API_BASE 不能为空"; return 1; }
+      [[ -n "${MINERU_SELFHOST_AB_ENABLED:-}" ]] || { echo "OCR_BACKEND=mineru_selfhost 时 MINERU_SELFHOST_AB_ENABLED 必须显式设置为 false/true；默认建议 false"; return 1; }
+      [[ "${MINERU_SELFHOST_AB_ENABLED:-}" == "false" || "${MINERU_SELFHOST_AB_ENABLED:-}" == "true" ]] || { echo "OCR_BACKEND=mineru_selfhost 时 MINERU_SELFHOST_AB_ENABLED 只能为 false 或 true；默认建议 false"; return 1; }
       [[ "${VLM_OCR_RETRY_LOCAL_TIMEOUT:-true}" == "false" ]] || { echo "OCR_BACKEND=mineru_selfhost 时 VLM_OCR_RETRY_LOCAL_TIMEOUT 必须为 false，避免本地 timeout 后重复提交 MinerU"; return 1; }
       # 一次调用预算 = submit(apply)+poll+download；VLM_OCR_TIMEOUT 须覆盖三段 + 20s
       "$py" -c "import sys,os
