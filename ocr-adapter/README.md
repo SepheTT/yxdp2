@@ -39,9 +39,43 @@ The service is intended to be reachable only inside the Docker network. Use
 - `VLLM_TOTAL_TIMEOUT_SECONDS`: timeout for the whole OCR batch.
 - `ADAPTER_BACKEND_TIMEOUT`: defaults to `160`.
 
-For MinerU deployment, the business backend still calls
-`/api/paas/v4/layout_parsing` on this adapter. The adapter submits a signed
-upload batch to MinerU, uploads the received OCR batch PDF, polls the batch
-result, downloads the output zip, and returns the same layout parsing envelope
-that the business backend already consumes. The business parser still enforces
-its current batch limits; this adapter does not turn on MinerU large-file mode.
+## MinerU backends (two incompatible protocols)
+
+`mineru_api` and `mineru_selfhost` target **different services with different,
+non-interchangeable protocols**. Do not point `MINERU_API_BASE` at a hospital
+MinerU host (or vice versa) — the request/response contracts do not match.
+
+### `OCR_BACKEND=mineru_api` (cloud mineru.net)
+
+Talks to the hosted MinerU cloud service via its **v4 batch contract**:
+
+1. `POST /api/v4/file-urls/batch` to obtain a `batch_id` plus signed upload URLs.
+2. Signed `PUT` of the OCR batch PDF to the returned URL (no `Content-Type`).
+3. Poll `GET /api/v4/extract-results/batch/{batch_id}` until `state=done`.
+4. Download the result **zip** and unpack the layout output.
+
+Config: `MINERU_API_BASE` (defaults to `https://mineru.net`),
+`MINERU_API_TOKEN` (required), `MINERU_MODEL_VERSION`, `MINERU_IS_OCR`,
+`MINERU_ZIP_MAX_COMPRESSED_MB` / `MINERU_ZIP_MAX_UNCOMPRESSED_MB`. The business
+backend still calls `/api/paas/v4/layout_parsing` on this adapter and the adapter
+returns the same layout parsing envelope. The business parser still enforces its
+current batch limits; this adapter does not turn on MinerU large-file mode.
+
+### `OCR_BACKEND=mineru_selfhost` (hospital open-source MinerU)
+
+Talks to a hospital-hosted **open-source MinerU `/tasks` JSON service** — a
+different protocol from the cloud batch API:
+
+1. `POST /tasks` (multipart upload, `return_md=true&return_content_list=true`,
+   `response_format_zip=false`) to obtain a `task_id`.
+2. Poll `GET /tasks/{task_id}` until a terminal state.
+3. `GET /tasks/{task_id}/result` and read inline JSON (`md_content` +
+   `content_list`) — **no zip download**.
+
+Config: `MINERU_SELFHOST_API_BASE` (required; the `/tasks` service base URL),
+`MINERU_SELFHOST_TOKEN` (optional bearer), `MINERU_SELFHOST_BACKEND` (engine
+name, defaults to `hybrid-auto-engine`), and explicit timeouts
+(`MINERU_APPLY_TIMEOUT_SECONDS`, `MINERU_POLL_TIMEOUT_SECONDS >= 300`,
+`MINERU_DOWNLOAD_TIMEOUT_SECONDS`, `VLM_OCR_TIMEOUT_SECONDS >= 360`). Do **not**
+fill the hospital `/tasks` address into `MINERU_API_BASE`; the two protocols are
+incompatible.
