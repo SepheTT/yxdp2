@@ -644,7 +644,7 @@ fi
 report_stage "dry_run_import"
 log "dry-run import"
 DRYRUN_RESULT_FILE="$(mktemp)"
-run_in_backend "python scripts/import_runtime_seed.py --package '$container_seed' --dry-run --force ${replace_flag[*]}" \
+run_in_backend "python scripts/import_runtime_seed.py --package '$container_seed' --dry-run --force ${replace_flag[*]:-}" \
   | tee "$DRYRUN_RESULT_FILE" \
   || die "dry-run import failed (see output above)"
 
@@ -730,7 +730,7 @@ fi
 report_stage "execute_import"
 log "executing runtime seed import"
 IMPORT_RESULT_FILE="$(mktemp)"
-run_in_backend "python scripts/import_runtime_seed.py --package '$container_seed' --force ${replace_flag[*]}" \
+run_in_backend "python scripts/import_runtime_seed.py --package '$container_seed' --force ${replace_flag[*]:-}" \
   | tee "$IMPORT_RESULT_FILE" \
   || die "runtime seed import failed (see output above)"
 
