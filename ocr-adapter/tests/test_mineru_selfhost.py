@@ -182,10 +182,41 @@ class SelfhostCallTest(unittest.TestCase):
         self.assertEqual(out["layout_details"][0][0]["content"], big_md)  # 全文归 page1，不丢
         self.assertEqual(out["layout_details"][1], [])
         self.assertEqual(out["data_info"]["pagination_mode"], "content_list_fallback")
-        self.assertEqual(out["data_info"]["fallback_reason"], "coverage_below_threshold")
+        self.assertEqual(out["data_info"]["fallback_reason"], "ordered_coverage_below_threshold")
+
+    def test_two_page_swap_falls_back_to_pure_A(self):
+        # P1 回归（codex）：content_list 两页内容互换（page_idx=0 给 page1 文本、
+        # page_idx=1 给 page0 文本）。order-blind shingle 集合覆盖率会误判 0.98+ 通过；
+        # 有序 offset 覆盖必须 catch 顺序错乱 → 回退纯 A，full_text 顺序正确。
+        s = _settings()
+        backend = MineruSelfhostBackend(s)
+        req = LayoutParsingRequest(model="x", file=_pdf_b64(2))
+        page0 = "ALPHA病历第一段XYZ" * 20  # 高唯一度
+        page1 = "BETA病历第二段QWE" * 20
+        md = page0 + page1  # 正确顺序拼接
+        swapped = [
+            {"type": "text", "text": page1, "page_idx": 0},  # 对调
+            {"type": "text", "text": page0, "page_idx": 1},
+        ]
+        gets = [
+            _resp(200, {"status": "completed"}),
+            _resp(200, {"results": {"sample": {"md_content": md, "content_list": swapped}}}),
+        ]
+        cm, _ = _client_cm(_resp(200, {"task_id": "t", "status": "pending"}), gets)
+        with patch("app.backends.mineru_selfhost.httpx.AsyncClient", return_value=cm):
+            out = asyncio.run(backend.call(req, trace_headers={}))
+        # 回退纯 A：全文归 page0，顺序正确
+        self.assertEqual(out["layout_details"][0][0]["content"], md)
+        self.assertEqual(out["layout_details"][1], [])
+        self.assertIn("fallback", out["data_info"]["pagination_mode"])
+        self.assertEqual(out["data_info"]["fallback_reason"], "ordered_coverage_below_threshold")
+        full_text = "".join(
+            el["content"] for page in out["layout_details"] for el in page
+        )
+        self.assertEqual(full_text, md)  # 顺序正确，未错乱
 
     def test_equal_length_unrelated_content_list_falls_back(self):
-        # content_list 与 md 长度接近但内容完全无关 → difflib 重叠低 → 必须回退纯 A
+        # content_list 与 md 长度接近但内容完全无关 → 有序覆盖 find 不到 → 必须回退纯 A
         s = _settings()
         backend = MineruSelfhostBackend(s)
         req = LayoutParsingRequest(model="x", file=_pdf_b64(2))
@@ -200,6 +231,7 @@ class SelfhostCallTest(unittest.TestCase):
             out = asyncio.run(backend.call(req, trace_headers={}))
         self.assertEqual(out["layout_details"][0][0]["content"], md)  # 回退纯 A，正文不被无关内容替换
         self.assertEqual(out["data_info"]["pagination_mode"], "content_list_fallback")
+        self.assertEqual(out["data_info"]["fallback_reason"], "ordered_coverage_below_threshold")
 
     def test_page_idx_overflow_truncates_then_falls_back(self):
         # page_idx 越界（超过物理页数）→ 截断损失 → 覆盖率不足 → 回退纯 A，不污染/不膨胀页数
@@ -298,11 +330,11 @@ class SelfhostCallTest(unittest.TestCase):
         # 高重复内容覆盖应判定为 content_list（全文都在）。
         self.assertEqual(mode["pagination_mode"], "content_list")
 
-    def test_coverage_stats_fast_path_equal(self):
+    def test_ordered_coverage_fast_path_equal(self):
         # 归一化后完全相等走快速路径，coverage==1.0。
-        from app.backends.mineru_selfhost import _coverage_stats
+        from app.backends.mineru_selfhost import _ordered_coverage
 
-        ok, cov = _coverage_stats("正文  内容\n段落", "正文内容段落")
+        ok, cov = _ordered_coverage(["正文  内容\n段落"], "正文内容段落")
         self.assertTrue(ok)
         self.assertEqual(cov, 1.0)
 

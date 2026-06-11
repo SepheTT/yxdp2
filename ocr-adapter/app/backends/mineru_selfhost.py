@@ -210,9 +210,6 @@ def _extract_result(result: dict[str, Any]) -> tuple[str, Any]:
     return md, entry.get("content_list")
 
 
-_COVERAGE_SHINGLE_K = 8  # 字符 n-gram 长度；双向命中率替代 O(n²) difflib
-
-
 def _parse_content_list(content_list: Any) -> Any:
     """JSON 字符串解码为对象；None / 非法返回 None。"""
     if content_list is None:
@@ -274,51 +271,50 @@ def _raw_max_page_idx(content_list: Any) -> int | None:
     return best
 
 
-def _shingles(text: str, k: int = _COVERAGE_SHINGLE_K) -> set[str]:
-    """字符 k-gram 集合；短于 k 时退化为 {text}。"""
-    if len(text) < k:
-        return {text}
-    return {text[i : i + k] for i in range(len(text) - k + 1)}
+def _ordered_coverage(page_texts_in_order: list[str], md: str) -> tuple[bool, float]:
+    """**有序 offset 覆盖**：替代旧的 order-blind 8-gram 集合命中率。
 
-
-def _coverage_stats(actual_text: str, md: str) -> tuple[bool, float]:
-    """单次计算覆盖判定 + 覆盖率数值（去 difflib O(n²)）。
+    按物理页序逐个取非空页文本，归一化后用单调递增的 ``find(t, pos)`` 在 ``md_norm``
+    里命中，任一非空页未按序命中（错页 / 互换 / 内容不在 md / 顺序错乱）立即判失败。
+    这样既验证「内容都在」也验证「顺序正确」——shingle 集合判定只能保证前者，无法
+    catch page0/page1 互换（codex P1）。
 
     返回 ``(ok, coverage)``：
-    - 快速路径：归一化后完全相等 → ``(True, 1.0)``。
-    - 前置快筛：全量长度比例需落在 ``[0.95, 1.10] × len(md)``，否则直接拒（catch 尾丢/膨胀）。
-    - 主判定：字符 8-gram 双向命中率（catch 等长无关/错页）；两个方向都需 >= 0.95。
-    - ``coverage = min(inter/len(gm), inter/len(ga))``（相等时 1.0）。
+    - ``md_norm`` 为空 → ``(False, 0.0)``。
+    - 全部非空页按序命中 → ``coverage = matched/len(md_norm)``，``ok = coverage >= 阈值``。
+    - 任一非空页 ``find`` 返回 -1 → 立即 ``(False, matched/len(md_norm))``（部分命中率仅作可观测）。
+    - ``actual == md``（各页拼接归一化 == md_norm）天然按序全命中 → ``(True, 1.0)``。
     """
-    a = _re.sub(r"\s+", "", actual_text)
-    m = _re.sub(r"\s+", "", md)
-    if not m or not a:
+    md_norm = _re.sub(r"\s+", "", md)
+    if not md_norm:
         return False, 0.0
-    if a == m:
-        return True, 1.0
-    # 前置快筛：全量长度比例（catch 长文档尾部丢失 / 冗余膨胀）
-    length_ok = len(a) >= _COVERAGE_THRESHOLD * len(m) and len(a) <= 1.10 * len(m)
-    ga = _shingles(a)
-    gm = _shingles(m)
-    if not ga or not gm:
-        return False, 0.0
-    inter = len(ga & gm)
-    recall = inter / len(gm)  # md 被覆盖比例
-    precision = inter / len(ga)  # actual 与 md 相关比例（catch 等长无关）
-    coverage = round(min(recall, precision), 4)
-    ok = length_ok and recall >= _COVERAGE_THRESHOLD and precision >= _COVERAGE_THRESHOLD
-    return ok, coverage
+    total = len(md_norm)
+    matched = 0
+    pos = 0
+    for raw in page_texts_in_order:
+        t = _re.sub(r"\s+", "", raw)
+        if not t:
+            continue
+        idx = md_norm.find(t, pos)
+        if idx < 0:
+            # 顺序不符 / 内容不在 md / 错页 → 立即失败，覆盖率仅作可观测
+            return False, round(matched / total, 4)
+        matched += len(t)
+        pos = idx + len(t)
+    cov = matched / total
+    return cov >= _COVERAGE_THRESHOLD, round(cov, 4)
 
 
 def _build_layout_details(
     md: str, content_list: Any, page_count: int
 ) -> tuple[list[list[dict]], dict[str, Any]]:
-    """A+B 融合；★内容保真优先★：先做分页健全性 + 覆盖率门槛，任一不满足回退纯 A。
+    """A+B 融合；★内容保真优先★：先做分页健全性 + **有序**覆盖门槛，任一不满足回退纯 A。
 
-    A+B 启用需**同时**满足：
+    A+B 启用需**同时**满足（按优先级判定，任一触发即 pure-A）：
     1. 无 overflow：原始 ``page_idx`` 最大值 < 物理页数（1-based 末页 idx==page_count 会触发）。
-    2. 无 leading-empty 偏移：分配后 ``layout[0]`` 非空（1-based 会让第 0 页空）。
-    3. 覆盖率达标（8-gram 双向命中率，单次计算）。
+    2. 有序覆盖达标：``_ordered_coverage`` 按物理页序逐页 offset 命中（catch 互换/错序/无关/尾丢）。
+    3. 无 leading-empty 偏移：分配后 ``layout[0]`` 非空（1-based 会让第 0 页空；A+B page_idx
+       语义未经真机验证，从严：误伤合法空首页→pure-A 内容安全）。
 
     返回 ``(layout_details, mode_info)``；``mode_info`` 为非破坏性可观测字段，写入 ``data_info``。
     """
@@ -326,23 +322,25 @@ def _build_layout_details(
     pages_text = _content_list_pages(content_list)
     if pages_text:
         layout: list[list[dict]] = [[] for _ in range(page_count)]
+        # 物理页序文本（长度 == page_count，空页为 ""），既供分页也供有序覆盖
+        page_texts_in_order: list[str] = ["" for _ in range(page_count)]
         for idx, text in enumerate(pages_text):
-            if idx >= page_count:  # page_idx 超界/偏移 → 截断（损失计入覆盖率，触发回退）
+            if idx >= page_count:  # page_idx 超界/偏移 → 截断（损失计入有序覆盖，触发回退）
                 break
             if text and text.strip():
                 layout[idx] = [{"index": 0, "content": text, "type": "text", "page_idx": idx}]
-        actual = "".join(el["content"] for page in layout for el in page)
-        coverage_ok, coverage = _coverage_stats(actual, md)
+                page_texts_in_order[idx] = text
+        coverage_ok, coverage = _ordered_coverage(page_texts_in_order, md)
 
-        # 健全性门槛：overflow（最强信号）→ 覆盖率 → leading-empty（覆盖率本已达标时的 1-based 偏移）
+        # 健全性门槛：overflow（最强信号）→ 有序覆盖 → leading-empty（1-based 偏移兜底）
         raw_max_idx = _raw_max_page_idx(content_list)
         fallback_reason: str | None = None
         if raw_max_idx is not None and raw_max_idx >= page_count:
             fallback_reason = "page_idx_overflow"
         elif not coverage_ok:
-            fallback_reason = "coverage_below_threshold"
+            fallback_reason = "ordered_coverage_below_threshold"
         elif not layout[0]:
-            # 覆盖率达标但第 0 页空 → 全文都在但整体右移 → 疑似 1-based 偏移
+            # 有序覆盖达标但第 0 页空 → 全文都在但整体右移 → 疑似 1-based 偏移
             fallback_reason = "leading_empty_suspected_1based"
 
         if fallback_reason is None:
