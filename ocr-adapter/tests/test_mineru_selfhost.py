@@ -137,8 +137,32 @@ class SelfhostCallTest(unittest.TestCase):
         self.assertNotIn("Authorization", client2.post.call_args.kwargs["headers"])
         self.assertNotIn("Authorization", client2.get.call_args_list[0].kwargs["headers"])
 
+    def test_ab_disabled_by_default_pure_a(self):
+        # 默认不设 MINERU_SELFHOST_AB_ENABLED → A+B 关；即便给本该能 A+B 的合法 0-based
+        # content_list（覆盖全文），也直接走纯 A：fallback_reason=="ab_disabled"。
+        s = _settings()  # 不开 flag
+        self.assertFalse(s.mineru_selfhost_ab_enabled)
+        backend = MineruSelfhostBackend(s)
+        n = 3
+        req = LayoutParsingRequest(model="x", file=_pdf_b64(n))
+        cl = [{"type": "text", "text": f"第{i}页内容", "page_idx": i} for i in range(n)]
+        md = "".join(f"第{i}页内容" for i in range(n))
+        gets = [
+            _resp(200, {"status": "completed"}),
+            _resp(200, {"results": {"sample": {"md_content": md, "content_list": cl}}}),
+        ]
+        cm, _ = _client_cm(_resp(200, {"task_id": "t", "status": "pending"}), gets)
+        with patch("app.backends.mineru_selfhost.httpx.AsyncClient", return_value=cm):
+            out = asyncio.run(backend.call(req, trace_headers={}))
+        self.assertEqual(out["data_info"]["pagination_mode"], "pure_a")
+        self.assertEqual(out["data_info"]["fallback_reason"], "ab_disabled")
+        self.assertEqual(len(out["layout_details"]), n)  # == 物理页数
+        self.assertEqual(out["layout_details"][0][0]["content"], md)  # page1 含完整 md
+        self.assertEqual(out["layout_details"][1], [])
+        self.assertEqual(out["layout_details"][2], [])
+
     def test_content_list_real_pagination(self):
-        s = _settings()
+        s = _settings(MINERU_SELFHOST_AB_ENABLED="true")
         backend = MineruSelfhostBackend(s)
         req = LayoutParsingRequest(model="x", file=_pdf_b64(3))
         content_list = [
@@ -162,11 +186,11 @@ class SelfhostCallTest(unittest.TestCase):
         self.assertEqual(out["layout_details"][2][0]["content"], "第三页内容")
         self.assertEqual(out["data_info"]["pagination_mode"], "content_list")
         self.assertEqual(out["data_info"]["content_list_pages"], 3)
-        self.assertGreaterEqual(out["data_info"]["content_list_coverage"], _COVERAGE_FLOOR)
+        self.assertGreaterEqual(out["data_info"]["ordered_prefix_coverage"], _COVERAGE_FLOOR)
 
     def test_low_coverage_content_list_falls_back_to_pure_A(self):
         # content_list 只覆盖一小段 → 必须回退纯 A，保证 full_text == 完整 md_content（防 P0 丢正文）
-        s = _settings()
+        s = _settings(MINERU_SELFHOST_AB_ENABLED="true")
         backend = MineruSelfhostBackend(s)
         req = LayoutParsingRequest(model="x", file=_pdf_b64(3))
         big_md = "完整正文内容" * 200
@@ -186,9 +210,9 @@ class SelfhostCallTest(unittest.TestCase):
 
     def test_two_page_swap_falls_back_to_pure_A(self):
         # P1 回归（codex）：content_list 两页内容互换（page_idx=0 给 page1 文本、
-        # page_idx=1 给 page0 文本）。order-blind shingle 集合覆盖率会误判 0.98+ 通过；
+        # page_idx=1 给 page0 文本）。order-blind 集合覆盖率会误判 0.98+ 通过；
         # 有序 offset 覆盖必须 catch 顺序错乱 → 回退纯 A，full_text 顺序正确。
-        s = _settings()
+        s = _settings(MINERU_SELFHOST_AB_ENABLED="true")
         backend = MineruSelfhostBackend(s)
         req = LayoutParsingRequest(model="x", file=_pdf_b64(2))
         page0 = "ALPHA病历第一段XYZ" * 20  # 高唯一度
@@ -217,7 +241,7 @@ class SelfhostCallTest(unittest.TestCase):
 
     def test_equal_length_unrelated_content_list_falls_back(self):
         # content_list 与 md 长度接近但内容完全无关 → 有序覆盖 find 不到 → 必须回退纯 A
-        s = _settings()
+        s = _settings(MINERU_SELFHOST_AB_ENABLED="true")
         backend = MineruSelfhostBackend(s)
         req = LayoutParsingRequest(model="x", file=_pdf_b64(2))
         md = "正确的病历正文内容" * 50
@@ -235,7 +259,7 @@ class SelfhostCallTest(unittest.TestCase):
 
     def test_page_idx_overflow_truncates_then_falls_back(self):
         # page_idx 越界（超过物理页数）→ 截断损失 → 覆盖率不足 → 回退纯 A，不污染/不膨胀页数
-        s = _settings()
+        s = _settings(MINERU_SELFHOST_AB_ENABLED="true")
         backend = MineruSelfhostBackend(s)
         req = LayoutParsingRequest(model="x", file=_pdf_b64(2))
         md = "第一页内容第二页内容"
@@ -258,7 +282,7 @@ class SelfhostCallTest(unittest.TestCase):
     def test_one_based_page_idx_last_page_overflow_falls_back(self):
         # 50 页 PDF，content_list 用 1-based（page_idx 1..50）→ 末页 idx==page_count 触发 overflow
         # → 回退纯 A：page0 == 完整 md，pagination_mode 含 fallback。
-        s = _settings()
+        s = _settings(MINERU_SELFHOST_AB_ENABLED="true")
         backend = MineruSelfhostBackend(s)
         n = 50
         req = LayoutParsingRequest(model="x", file=_pdf_b64(n))
@@ -280,7 +304,7 @@ class SelfhostCallTest(unittest.TestCase):
     def test_one_based_page_idx_no_overflow_leading_empty_falls_back(self):
         # 1-based 但内容未触达末物理页（page_idx 1..40 / 50 页）→ 无 overflow，但全文右移、
         # layout[0] 空 → leading_empty_suspected_1based 兜底回退纯 A。
-        s = _settings()
+        s = _settings(MINERU_SELFHOST_AB_ENABLED="true")
         backend = MineruSelfhostBackend(s)
         n = 50
         req = LayoutParsingRequest(model="x", file=_pdf_b64(n))
@@ -299,7 +323,7 @@ class SelfhostCallTest(unittest.TestCase):
 
     def test_zero_based_full_coverage_stays_content_list(self):
         # 0-based 正确分页 + 全文覆盖 → 保持 content_list，不误伤。
-        s = _settings()
+        s = _settings(MINERU_SELFHOST_AB_ENABLED="true")
         backend = MineruSelfhostBackend(s)
         n = 5
         req = LayoutParsingRequest(model="x", file=_pdf_b64(n))
@@ -318,13 +342,13 @@ class SelfhostCallTest(unittest.TestCase):
 
     def test_build_layout_details_performance_long_repetitive(self):
         # 性能回归：~10k 字符高重复 md + 接近的 content_list（旧 difflib autojunk=False 会 ~20s）。
-        # 新 shingle 单次实现应 < 1s，给宽松 2s 上限。
+        # 新有序 offset 单次实现应 < 1s，给宽松 2s 上限。
         unit = "重复重复重复ABCD"  # 8 chars
         md = unit * 1250  # ~10k chars
         cl = [{"type": "text", "text": unit * 625, "page_idx": 0},
               {"type": "text", "text": unit * 625, "page_idx": 1}]
         t0 = time.monotonic()
-        layout, mode = _build_layout_details(md, cl, page_count=2)
+        layout, mode = _build_layout_details(md, cl, page_count=2, ab_enabled=True)
         elapsed = time.monotonic() - t0
         self.assertLess(elapsed, 2.0, f"_build_layout_details too slow: {elapsed:.2f}s")
         # 高重复内容覆盖应判定为 content_list（全文都在）。

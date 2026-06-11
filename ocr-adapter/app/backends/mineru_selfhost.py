@@ -49,7 +49,9 @@ class MineruSelfhostBackend:
                 await self._poll(client, base, task_id, deadline)
                 result = await self._fetch_result(client, base, task_id, deadline)
             md, content_list = _extract_result(result)
-            layout_details, mode_info = _build_layout_details(md, content_list, page_count)
+            layout_details, mode_info = _build_layout_details(
+                md, content_list, page_count, ab_enabled=s.mineru_selfhost_ab_enabled
+            )
             normalized = {
                 "md_results": md,
                 "layout_details": layout_details,
@@ -276,7 +278,7 @@ def _ordered_coverage(page_texts_in_order: list[str], md: str) -> tuple[bool, fl
 
     按物理页序逐个取非空页文本，归一化后用单调递增的 ``find(t, pos)`` 在 ``md_norm``
     里命中，任一非空页未按序命中（错页 / 互换 / 内容不在 md / 顺序错乱）立即判失败。
-    这样既验证「内容都在」也验证「顺序正确」——shingle 集合判定只能保证前者，无法
+    这样既验证「内容都在」也验证「顺序正确」——order-blind 集合判定只能保证前者，无法
     catch page0/page1 互换（codex P1）。
 
     返回 ``(ok, coverage)``：
@@ -306,19 +308,33 @@ def _ordered_coverage(page_texts_in_order: list[str], md: str) -> tuple[bool, fl
 
 
 def _build_layout_details(
-    md: str, content_list: Any, page_count: int
+    md: str, content_list: Any, page_count: int, ab_enabled: bool = False
 ) -> tuple[list[list[dict]], dict[str, Any]]:
     """A+B 融合；★内容保真优先★：先做分页健全性 + **有序**覆盖门槛，任一不满足回退纯 A。
 
-    A+B 启用需**同时**满足（按优先级判定，任一触发即 pure-A）：
+    ``ab_enabled`` 为 False（默认，feature flag ``MINERU_SELFHOST_AB_ENABLED`` 关）→ 直接走
+    纯 A：当前真机 md/content_list 文本流格式差异导致 A+B 几乎总 fallback，诚实地默认全文归
+    page1（页级定位退化为已知限制），待真机 return_content_list 样例校准后再开。
+
+    ``ab_enabled`` 为 True 时 A+B 启用需**同时**满足（按优先级判定，任一触发即 pure-A）：
     1. 无 overflow：原始 ``page_idx`` 最大值 < 物理页数（1-based 末页 idx==page_count 会触发）。
-    2. 有序覆盖达标：``_ordered_coverage`` 按物理页序逐页 offset 命中（catch 互换/错序/无关/尾丢）。
+    2. 有序覆盖达标：``_ordered_coverage`` 按物理页序逐页 **有序 offset** 命中（catch 互换/错序/无关/尾丢）。
     3. 无 leading-empty 偏移：分配后 ``layout[0]`` 非空（1-based 会让第 0 页空；A+B page_idx
        语义未经真机验证，从严：误伤合法空首页→pure-A 内容安全）。
 
     返回 ``(layout_details, mode_info)``；``mode_info`` 为非破坏性可观测字段，写入 ``data_info``。
     """
     page_count = max(1, page_count)
+    if not ab_enabled:
+        # feature flag 关：默认纯 A，不做有序覆盖计算、不尝试 content_list 分页
+        pages_text = _content_list_pages(content_list)
+        mode_info = {
+            "pagination_mode": "pure_a",
+            "ordered_prefix_coverage": None,
+            "content_list_pages": len(pages_text) if pages_text else None,
+            "fallback_reason": "ab_disabled",
+        }
+        return _pure_a_layout(md, page_count), mode_info
     pages_text = _content_list_pages(content_list)
     if pages_text:
         layout: list[list[dict]] = [[] for _ in range(page_count)]
@@ -344,17 +360,19 @@ def _build_layout_details(
             fallback_reason = "leading_empty_suspected_1based"
 
         if fallback_reason is None:
+            # A+B 成功：ordered_prefix_coverage 是真实有序覆盖率
             mode_info = {
                 "pagination_mode": "content_list",
-                "content_list_coverage": coverage,
+                "ordered_prefix_coverage": coverage,
                 "content_list_pages": len(pages_text),
                 "fallback_reason": None,
             }
             return layout, mode_info
         # 分页不健全或覆盖不足 → 回退纯 A（full_text 完整不丢）
+        # fallback 时 ordered_prefix_coverage 是「失败前已命中前缀比例」，非语义覆盖率
         mode_info = {
             "pagination_mode": "content_list_fallback",
-            "content_list_coverage": coverage,
+            "ordered_prefix_coverage": coverage,
             "content_list_pages": len(pages_text),
             "fallback_reason": fallback_reason,
         }
@@ -362,7 +380,7 @@ def _build_layout_details(
     # content_list 不可用 → 纯 A（full_text 完整不丢）
     mode_info = {
         "pagination_mode": "pure_a",
-        "content_list_coverage": None,
+        "ordered_prefix_coverage": None,
         "content_list_pages": None,
         "fallback_reason": "content_list_unavailable",
     }

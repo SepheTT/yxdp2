@@ -131,6 +131,7 @@ ADAPTER_INTERNAL_TOKEN=
 # MINERU_SELFHOST_API_BASE=http://<hospital-mineru-api>:8000
 # MINERU_SELFHOST_TOKEN=
 # MINERU_SELFHOST_BACKEND=hybrid-auto-engine
+# MINERU_SELFHOST_AB_ENABLED=false  # A+B 页级分页默认关（待真机 return_content_list 样例 + 文本流归一化校准后再开；当前默认 pure-A：全文完整、页级定位退化为已知限制）
 # VLM_OCR_RETRY_LOCAL_TIMEOUT=false
 # MINERU_APPLY_TIMEOUT_SECONDS=15
 # MINERU_POLL_TIMEOUT_SECONDS=300

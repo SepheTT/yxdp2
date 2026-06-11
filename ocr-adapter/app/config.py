@@ -47,6 +47,7 @@ class Settings:
     mineru_selfhost_api_base: str
     mineru_selfhost_token: str
     mineru_selfhost_backend: str
+    mineru_selfhost_ab_enabled: bool
     adapter_backend_timeout: float
     adapter_log_level: str
 
@@ -158,6 +159,7 @@ def get_settings() -> Settings:
         mineru_selfhost_api_base=os.getenv("MINERU_SELFHOST_API_BASE", "").strip().rstrip("/"),
         mineru_selfhost_token=os.getenv("MINERU_SELFHOST_TOKEN", "").strip(),
         mineru_selfhost_backend=os.getenv("MINERU_SELFHOST_BACKEND", "hybrid-auto-engine").strip() or "hybrid-auto-engine",
+        mineru_selfhost_ab_enabled=_bool_env("MINERU_SELFHOST_AB_ENABLED", False),
         adapter_backend_timeout=_float_env("ADAPTER_BACKEND_TIMEOUT", 160.0),
         adapter_log_level=os.getenv("ADAPTER_LOG_LEVEL", "INFO").strip() or "INFO",
     )
