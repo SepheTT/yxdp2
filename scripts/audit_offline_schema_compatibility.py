@@ -104,7 +104,14 @@ def _connect_read_only(dsn: str):
     from psycopg.rows import dict_row
 
     conn = psycopg.connect(dsn, row_factory=dict_row, autocommit=True)
-    conn.read_only = True
+    # Defense in depth: force the session read-only so even an accidental
+    # write statement would be rejected by PostgreSQL.
+    # NOTE: `conn.read_only = True` would be a no-op here - psycopg3 only
+    # applies connection characteristics when it sends a BEGIN, and in
+    # autocommit mode no BEGIN is ever issued. Set the session default
+    # explicitly instead (keeps autocommit; every implicit transaction is
+    # then READ ONLY).
+    conn.execute("SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY")
     return conn
 
 
