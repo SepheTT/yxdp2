@@ -191,4 +191,17 @@ else
   log "EXTERNAL_API_TOKEN not set; skipped caller-token API check"
 fi
 
+# --- OCR backend self-check ---
+# verify 脚本不 source env（用 read_env_value 读真实 .env.production）；ocr-adapter 是
+# expose 非 host port，宿主机 curl 不通，须 compose exec 在容器内查 /ready。
+ocr_backend="$(read_env_value OCR_BACKEND "$DEPLOY_DIR/.env.production")"
+if [[ "$ocr_backend" == "mineru_selfhost" ]]; then
+  log "checking ocr-adapter /ready reports mineru_selfhost (in-container)"
+  base="$(read_env_value MINERU_SELFHOST_API_BASE "$DEPLOY_DIR/.env.production")"
+  [[ -n "$base" ]] || die "OCR_BACKEND=mineru_selfhost 但 .env.production 缺 MINERU_SELFHOST_API_BASE"
+  compose exec -T ocr-adapter python -c \
+    "import json,urllib.request as u; d=json.load(u.urlopen('http://127.0.0.1:8090/ready')); assert d.get('backend')=='mineru_selfhost', d; print('ocr-adapter ready:', d['backend'])" \
+    || die "ocr-adapter /ready backend != mineru_selfhost（容器内查）"
+fi
+
 log "verification passed"

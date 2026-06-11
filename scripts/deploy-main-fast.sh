@@ -51,6 +51,9 @@ log() { printf '[fast-deploy] %s\n' "$*"; }
 warn() { printf '[fast-deploy][warn] %s\n' "$*" >&2; }
 die() { printf '[fast-deploy][error] %s\n' "$*" >&2; exit 1; }
 
+# shellcheck source=lib/ocr-backend-env.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/ocr-backend-env.sh"
+
 usage() {
   cat <<'EOF'
 Usage:
@@ -237,17 +240,10 @@ load_env() {
 }
 
 validate_ocr_backend_env() {
-  case "${OCR_BACKEND:-mineru_api}" in
-    mineru_api)
-      [[ -n "${MINERU_API_TOKEN:-}" ]] || die "OCR_BACKEND=mineru_api 时 MINERU_API_TOKEN 不能为空"
-      [[ "${VLM_OCR_RETRY_LOCAL_TIMEOUT:-true}" == "false" ]] \
-        || die "OCR_BACKEND=mineru_api 时 VLM_OCR_RETRY_LOCAL_TIMEOUT 必须为 false，避免本地 timeout 后重复提交 MinerU"
-      ;;
-    zhipu_cloud|vllm)
-      [[ "${VLM_OCR_RETRY_LOCAL_TIMEOUT:-true}" == "true" ]] \
-        || die "OCR_BACKEND=${OCR_BACKEND} 回滚旧 provider 时 VLM_OCR_RETRY_LOCAL_TIMEOUT 必须为 true，保留旧 timeout retry 行为"
-      ;;
-  esac
+  # Provider-specific OCR env validation lives in scripts/lib/ocr-backend-env.sh
+  # （return-style，统一允许 mineru_api / mineru_selfhost / zhipu_cloud / vllm）。
+  local _e
+  _e="$(check_ocr_backend_env)" || die "$_e"
 }
 
 ensure_clean_checkout() {
@@ -707,6 +703,11 @@ copy_deploy_files() {
 
   mkdir -p "$DEPLOY_DIR/scripts"
   find "$SOURCE_DIR/scripts" -maxdepth 1 -type f \( -name '*.sh' -o -name '*.py' \) -exec cp {} "$DEPLOY_DIR/scripts/" \;
+  # scripts/lib/ (sourced libraries — find -maxdepth 1 skips them; must copy or deploy scripts fail)
+  if [[ -d "$SOURCE_DIR/scripts/lib" ]]; then
+    mkdir -p "$DEPLOY_DIR/scripts/lib"
+    cp "$SOURCE_DIR/scripts/lib/"*.sh "$DEPLOY_DIR/scripts/lib/"
+  fi
   chmod +x "$DEPLOY_DIR/scripts/"*.sh 2>/dev/null || true
 
   if [[ -d "$SOURCE_DIR/infra/nginx" ]]; then

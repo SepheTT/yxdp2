@@ -6,7 +6,7 @@ from functools import lru_cache
 from urllib.parse import urlsplit
 
 
-VALID_BACKENDS = {"zhipu_cloud", "glmocr_sdk", "vllm", "mineru_api"}
+VALID_BACKENDS = {"zhipu_cloud", "glmocr_sdk", "vllm", "mineru_api", "mineru_selfhost"}
 
 
 class AdapterConfigError(RuntimeError):
@@ -44,6 +44,10 @@ class Settings:
     mineru_download_timeout_seconds: float
     mineru_zip_max_compressed_mb: int
     mineru_zip_max_uncompressed_mb: int
+    mineru_selfhost_api_base: str
+    mineru_selfhost_token: str
+    mineru_selfhost_backend: str
+    mineru_selfhost_ab_enabled: bool
     adapter_backend_timeout: float
     adapter_log_level: str
 
@@ -72,6 +76,12 @@ class Settings:
                 raise AdapterConfigError("MINERU_API_BASE must be an http(s) URL")
             if self.mineru_model_version not in {"pipeline", "vlm"}:
                 raise AdapterConfigError("MINERU_MODEL_VERSION must be pipeline or vlm for the PDF adapter")
+        if self.ocr_backend == "mineru_selfhost":
+            if not self.mineru_selfhost_api_base:
+                raise AdapterConfigError("MINERU_SELFHOST_API_BASE is required when OCR_BACKEND=mineru_selfhost")
+            parts = urlsplit(self.mineru_selfhost_api_base)
+            if parts.scheme not in {"http", "https"} or not parts.netloc:
+                raise AdapterConfigError("MINERU_SELFHOST_API_BASE must be an http(s) URL")
 
 
 def _float_env(name: str, default: float) -> float:
@@ -146,6 +156,10 @@ def get_settings() -> Settings:
         mineru_download_timeout_seconds=max(0.001, _float_env("MINERU_DOWNLOAD_TIMEOUT_SECONDS", 20.0)),
         mineru_zip_max_compressed_mb=max(1, _int_env("MINERU_ZIP_MAX_COMPRESSED_MB", 80)),
         mineru_zip_max_uncompressed_mb=max(1, _int_env("MINERU_ZIP_MAX_UNCOMPRESSED_MB", 80)),
+        mineru_selfhost_api_base=os.getenv("MINERU_SELFHOST_API_BASE", "").strip().rstrip("/"),
+        mineru_selfhost_token=os.getenv("MINERU_SELFHOST_TOKEN", "").strip(),
+        mineru_selfhost_backend=os.getenv("MINERU_SELFHOST_BACKEND", "hybrid-auto-engine").strip() or "hybrid-auto-engine",
+        mineru_selfhost_ab_enabled=_bool_env("MINERU_SELFHOST_AB_ENABLED", False),
         adapter_backend_timeout=_float_env("ADAPTER_BACKEND_TIMEOUT", 160.0),
         adapter_log_level=os.getenv("ADAPTER_LOG_LEVEL", "INFO").strip() or "INFO",
     )

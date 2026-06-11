@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from app.backends.base import OcrBackendError
 from app.backends.glmocr_sdk import GlmocrSdkBackend
 from app.backends.mineru_api import MineruApiBackend
+from app.backends.mineru_selfhost import MineruSelfhostBackend
 from app.backends.vllm import VllmBackend
 from app.backends.zhipu_cloud import ZhipuCloudBackend
 from app.config import AdapterConfigError, Settings, get_settings
@@ -39,6 +40,8 @@ def _backend(settings: Settings):
         return VllmBackend(settings)
     if settings.ocr_backend == "mineru_api":
         return MineruApiBackend(settings)
+    if settings.ocr_backend == "mineru_selfhost":
+        return MineruSelfhostBackend(settings)
     raise AdapterConfigError(f"unsupported OCR_BACKEND={settings.ocr_backend}")
 
 
