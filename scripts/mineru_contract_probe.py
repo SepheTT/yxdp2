@@ -299,17 +299,31 @@ def _multipart_post_tasks(
 
 
 def _content_list_page_indices(content_list: Any) -> list[int]:
+    """递归扫描 page_idx/page_index/page_no（支持 dict / v2 嵌套 pages/items 结构）。"""
     if isinstance(content_list, str):
         try:
             content_list = json.loads(content_list)
         except (ValueError, TypeError):
             return []
-    if not isinstance(content_list, list):
-        return []
     indices: list[int] = []
-    for item in content_list:
-        if isinstance(item, dict) and isinstance(item.get("page_idx"), int):
-            indices.append(item["page_idx"])
+
+    def _walk(node: Any) -> None:
+        if isinstance(node, dict):
+            for key in ("page_idx", "page_index", "page_no"):
+                value = node.get(key)
+                if isinstance(value, bool):
+                    continue
+                if isinstance(value, int):
+                    indices.append(value)
+                elif isinstance(value, str) and value.strip().lstrip("-").isdigit():
+                    indices.append(int(value.strip()))
+            for child in node.values():
+                _walk(child)
+        elif isinstance(node, list):
+            for child in node:
+                _walk(child)
+
+    _walk(content_list)
     return indices
 
 
