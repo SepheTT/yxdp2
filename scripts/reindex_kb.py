@@ -103,10 +103,28 @@ def reindex_kb(*, reindex_all: bool = False):
             print(f"  Failed to enqueue {doc_id}: {e}")
 
     conn.commit()
+
+    # Post-enqueue status snapshot (PR4: output only, core flow unchanged).
+    # Enqueued docs are now parse_status='pending' / index_status='queued';
+    # the kb-worker flips them to index_status='success' + is_searchable=true
+    # when done (or index_status='failed' on error).
+    try:
+        status_rows = conn.execute(
+            """SELECT COALESCE(index_status, '(null)') AS k, COUNT(*) AS n
+                 FROM kb_documents GROUP BY 1 ORDER BY 1"""
+        ).fetchall()
+        print("\nCurrent kb_documents index_status counts:")
+        for row in status_rows:
+            print(f"  {row['k']}: {row['n']}")
+    except Exception as e:
+        print(f"\n(status snapshot unavailable: {e})")
     conn.close()
 
     print(f"\nEnqueued {enqueued}/{len(docs)} documents for reindexing.")
     print("The kb-worker will process them automatically.")
+    print("NOTE: enqueued != done. Reindexing is asynchronous; wait until the")
+    print("target docs reach is_searchable=true AND index_status='success',")
+    print("then re-run verify.sh (it reports queued/pending docs as warn, not pass).")
     print("\nMonitor progress:")
     print("  docker-compose logs -f kb-worker")
 
