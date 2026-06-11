@@ -17,6 +17,11 @@ SEED_PATH="${SEED_PATH:-$DEFAULT_SEED}"
 OUTPUT_DIR="${OUTPUT_DIR:-$DEFAULT_OUTPUT}"
 COPY_MODE="${COPY_MODE:-hardlink}"
 
+# Version of this prepare script; recorded in DEPLOYMENT_MANIFEST.json as
+# generated_by_script_version. Bump when the delivery layout changes.
+PREPARE_SCRIPT_VERSION="prepare_hospital_offline_delivery/v2"
+SEED_FORMAT_VERSION="runtime-seed/v1"
+
 log() { printf '[prepare-offline] %s\n' "$*" >&2; }
 die() { printf '[prepare-offline][error] %s\n' "$*" >&2; exit 1; }
 
@@ -160,26 +165,32 @@ Start with:
 ## Operator flow
 
 1. Copy this directory to the hospital server.
-2. Edit `hospital.env`:
+2. Self-check the directory after transfer (no docker/DB needed):
+
+```bash
+./validate_offline_delivery_dir.sh
+```
+
+3. Edit `hospital.env`:
 
 ```bash
 cp hospital.env.example hospital.env
 vi hospital.env
 ```
 
-3. Install the application:
+4. Install the application:
 
 ```bash
 ./install.sh
 ```
 
-4. Import runtime seed:
+5. Import runtime seed:
 
 ```bash
 ./import-seed.sh --execute
 ```
 
-5. Verify services and APIs:
+6. Verify services and APIs:
 
 ```bash
 ./verify.sh
@@ -190,6 +201,9 @@ vi hospital.env
 - `medai-release-fbf076d5.tar.gz` is the verified application package.
 - `runtime-seed-949668df-20260609-bound.tar.gz` contains the verified runtime data for chart_qc_0519 and chart_qc_0603 external APIs.
 - LLM/OCR/Embedding credentials must be entered in `hospital.env`; they are not exported in the seed package.
+- install/import/verify write machine-readable JSON receipts into `reports/`
+  (and best-effort into `${STORAGE_HOST_PATH}/offline-reports/`). Reports are
+  written on failure too; attach the newest report when escalating issues.
 EOF
 }
 
@@ -215,6 +229,18 @@ do
   cp "$ROOT_DIR/scripts/$script" "$OUTPUT_DIR/scripts/$script"
   chmod +x "$OUTPUT_DIR/scripts/$script"
 done
+
+# Shared report helpers sourced by the hospital-offline-* scripts above.
+mkdir -p "$OUTPUT_DIR/scripts/lib"
+cp "$ROOT_DIR/scripts/lib/offline-report.sh" "$OUTPUT_DIR/scripts/lib/offline-report.sh"
+
+# Delivery directory self-check: runs on the middle machine before handover
+# and on the hospital host before install (no docker/DB dependencies).
+cp "$ROOT_DIR/scripts/validate_offline_delivery_dir.sh" "$OUTPUT_DIR/validate_offline_delivery_dir.sh"
+chmod +x "$OUTPUT_DIR/validate_offline_delivery_dir.sh"
+
+# install/import/verify/validate write JSON receipts here.
+mkdir -p "$OUTPUT_DIR/reports"
 
 cat >"$OUTPUT_DIR/install.sh" <<'EOF'
 #!/usr/bin/env bash
@@ -250,6 +276,16 @@ cp "$ROOT_DIR/docs/hospital-offline-deployment-runbook-2026-06-09.md" "$OUTPUT_D
 release_sha="$(sha256sum "$release_dest" | awk '{print $1}')"
 seed_sha="$(sha256sum "$seed_dest" | awk '{print $1}')"
 
+# Provenance for the manifest: source commit + self-identification of this
+# prepare script (version + content hash).
+delivery_source_commit="$(git -C "$ROOT_DIR" rev-parse HEAD 2>/dev/null || true)"
+[[ -n "$delivery_source_commit" ]] || log "warning: cannot resolve git HEAD; delivery_source_commit left empty"
+prepare_script_sha="$(sha256sum "${BASH_SOURCE[0]}" | awk '{print $1}')"
+
+PM_SOURCE_COMMIT="$delivery_source_commit" \
+PM_SCRIPT_VERSION="$PREPARE_SCRIPT_VERSION" \
+PM_SCRIPT_SHA256="$prepare_script_sha" \
+PM_SEED_FORMAT_VERSION="$SEED_FORMAT_VERSION" \
 python3 - "$OUTPUT_DIR/DEPLOYMENT_MANIFEST.json" "$release_name" "$release_sha" "$seed_name" "$seed_sha" "$RELEASE_PATH" "$SEED_PATH" <<'PY'
 import json
 import os
@@ -260,6 +296,10 @@ target, release_name, release_sha, seed_name, seed_sha, release_source, seed_sou
 manifest = {
     "schema_version": "hospital-offline-delivery/v1",
     "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    "delivery_source_commit": os.environ.get("PM_SOURCE_COMMIT", ""),
+    "generated_by_script_version": os.environ.get("PM_SCRIPT_VERSION", ""),
+    "generated_by_script_sha256": os.environ.get("PM_SCRIPT_SHA256", ""),
+    "seed_format_version": os.environ.get("PM_SEED_FORMAT_VERSION", "runtime-seed/v1"),
     "application": {
         "release_package": release_name,
         "release_sha256": release_sha,
@@ -280,6 +320,18 @@ manifest = {
         },
     },
     "expected_external_skill_ids": ["chart_qc_0519.v1", "chart_qc_0603.v1"],
+    "docs_included": [
+        "README.md",
+        "hospital-offline-ops-execution-sheet-2026-06-09.md",
+        "hospital-offline-deployment-runbook-2026-06-09.md",
+    ],
+    "scripts_included": [
+        "check-env.sh",
+        "install.sh",
+        "import-seed.sh",
+        "verify.sh",
+        "validate_offline_delivery_dir.sh",
+    ],
     "required_manual_inputs": [
         "DOMAIN_NAME",
         "JWT_SECRET",
@@ -303,6 +355,12 @@ with open(target, "w", encoding="utf-8") as f:
     f.write("\n")
 PY
 
+# Pre-handover self-check: the same script ships in the delivery dir so the
+# hospital side can rerun it after physical-media transfer, before install.
+log "running delivery directory self-check"
+"$OUTPUT_DIR/validate_offline_delivery_dir.sh" --delivery-dir "$OUTPUT_DIR" \
+  || die "delivery directory self-check failed; see $OUTPUT_DIR/reports/"
+
 log "delivery directory ready: $OUTPUT_DIR"
 log "manifest: $OUTPUT_DIR/DEPLOYMENT_MANIFEST.json"
-log "next: copy this directory to the hospital server, then run ./install.sh"
+log "next: copy this directory to the hospital server, then run ./validate_offline_delivery_dir.sh and ./install.sh"

@@ -18,13 +18,15 @@
 |---|---|
 | `medai-release-fbf076d5.tar.gz` | 程序离线 release 包，约 7.2GB。 |
 | `runtime-seed-949668df-20260609-bound.tar.gz` | 运行数据/skill/资产 seed 包，约 29MB。 |
-| `DEPLOYMENT_MANIFEST.json` | 本次交付清单，含包名、SHA256、期望 API ID。 |
+| `DEPLOYMENT_MANIFEST.json` | 本次交付清单，含包名、SHA256、期望 API ID、来源 commit、生成脚本版本/哈希、应包含的脚本与文档清单。 |
 | `hospital.env.example` | 医院内网配置模板，运维复制为 `hospital.env` 后填写。 |
 | `install.sh` | 院内安装/升级程序包。 |
 | `import-seed.sh` | 院内导入 runtime seed。 |
 | `verify.sh` | 院内验证服务、skill 发布状态、external API 暴露状态。 |
 | `check-env.sh` | 单独校验 `hospital.env`。 |
-| `scripts/` | 上面 wrapper 调用的实际脚本。 |
+| `validate_offline_delivery_dir.sh` | 交付目录自检（manifest/包 SHA256/脚本文档齐全），不依赖 docker/DB，中间机交付前与院内 install 前都可执行。 |
+| `scripts/` | 上面 wrapper 调用的实际脚本（含 `scripts/lib/offline-report.sh` 报告公共函数）。 |
+| `reports/` | install/import/verify/自检的 JSON 回执报告（成功失败都会写）。 |
 
 本次已验证的源文件路径如下，脚本默认使用这些路径：
 
@@ -57,6 +59,20 @@ bash scripts/prepare_hospital_offline_delivery.sh
 ls -lh /opt/yxdp2-main.new/offline-delivery/medai-offline-20260609
 cat /opt/yxdp2-main.new/offline-delivery/medai-offline-20260609/DEPLOYMENT_MANIFEST.json
 ```
+
+`prepare_hospital_offline_delivery.sh` 最后会自动执行一次交付目录自检
+（`validate_offline_delivery_dir.sh`），自检失败时 prepare 直接报错退出。
+也可以随时手工重跑：
+
+```bash
+cd /opt/yxdp2-main.new/offline-delivery/medai-offline-20260609
+./validate_offline_delivery_dir.sh
+```
+
+自检会输出 JSON 报告（schema `offline-delivery-dir-validate-report/v1`）到
+`reports/` 并打印到 stdout，内容包括：manifest 可解析、release/seed 包存在且
+SHA256 与 manifest 一致、`scripts_included`/`docs_included` 列出的文件齐全且脚本
+可执行、`hospital.env.example` 存在。
 
 默认情况下，大的 release 包使用硬链接放入交付目录，避免在中间机上重复占用 7GB。如果需要真正复制文件，例如交付目录在另一个磁盘上，执行：
 
@@ -100,18 +116,32 @@ rsync -aP -e "ssh -p $HOSPITAL_PORT" \
 /opt/medai-offline/medai-offline-20260609/
   medai-release-fbf076d5.tar.gz
   runtime-seed-949668df-20260609-bound.tar.gz
+  DEPLOYMENT_MANIFEST.json
   hospital.env.example
   install.sh
   import-seed.sh
   verify.sh
   check-env.sh
+  validate_offline_delivery_dir.sh
   scripts/
+  reports/
 ```
 
-在医院服务器上校验包：
+在医院服务器上校验交付目录（推荐，物理介质传输后、install 前执行）：
 
 ```bash
 cd /opt/medai-offline/medai-offline-20260609
+./validate_offline_delivery_dir.sh
+```
+
+自检只依赖目录自身 + 常规 unix 工具 + python3（不需要 docker/数据库），会按
+`DEPLOYMENT_MANIFEST.json` 校验两个包的 SHA256、脚本/文档齐全性，并把 JSON
+报告写入 `reports/`。`"ok": true` 才继续部署；失败时按报告里的 `blockers`
+重新传包或重新生成交付目录。
+
+也可以手工核对 SHA256：
+
+```bash
 sha256sum medai-release-fbf076d5.tar.gz
 sha256sum runtime-seed-949668df-20260609-bound.tar.gz
 ```
@@ -381,6 +411,24 @@ cd /opt/medai-offline/medai-offline-20260609
 [offline-verify] verification passed
 ```
 
+### 6.5 JSON 回执报告
+
+`install.sh` / `import-seed.sh` / `verify.sh` 每次执行（无论成功失败）都会写一份
+JSON 回执到交付目录 `reports/`（可用 `--report-dir DIR` 改写出位置）：
+
+- `offline-install-report-<时间戳>.json`（schema `offline-install-report/v1`）
+- `offline-import-report-<时间戳>.json`（schema `offline-import-report/v1`）
+- `offline-verify-report-<时间戳>.json`（schema `offline-verify-report/v1`）
+
+统一字段：`ok`、`stages_completed`、`failed_stage`、`warnings`、`blockers`、
+`next_actions`。失败时 `ok=false`，`failed_stage`/`blockers` 指明卡在哪一步。
+报告不含任何 key/token/password 明文，可直接发给研发排查。
+
+报告同时会 best-effort 复制一份到 `${STORAGE_HOST_PATH}/offline-reports/`
+（默认 `/var/yxdp2/storage/offline-reports/`，每类最多保留 30 份，
+`DEPLOYMENT_MANIFEST.json` 也会在 install 成功生成 `.env.production` 后复制过去，
+只保留最新一份）。storage 目录不存在或不可写时只提示 warning，不影响部署结果。
+
 ## 7. 预期最终状态
 
 完成后，院内环境应满足：
@@ -512,6 +560,7 @@ bash scripts/prepare_hospital_offline_delivery.sh
 
 ```bash
 cd /opt/medai-offline/medai-offline-20260609
+./validate_offline_delivery_dir.sh
 cp -n hospital.env.example hospital.env
 vi hospital.env
 ./check-env.sh
@@ -520,4 +569,4 @@ vi hospital.env
 ./verify.sh
 ```
 
-这就是标准交付路径。除非脚本报错，否则不需要手工进入容器、不需要手工写 SQL、不需要手工执行 seed 的 Python 命令。
+这就是标准交付路径。除非脚本报错，否则不需要手工进入容器、不需要手工写 SQL、不需要手工执行 seed 的 Python 命令。每一步的 JSON 回执都在 `reports/`，出问题时把最新一份发给研发。

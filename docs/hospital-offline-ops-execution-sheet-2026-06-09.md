@@ -26,7 +26,9 @@ medai-offline-20260609/
   install.sh
   import-seed.sh
   verify.sh
+  validate_offline_delivery_dir.sh
   scripts/
+  reports/
 ```
 
 其中：
@@ -35,11 +37,14 @@ medai-offline-20260609/
 |---|---|
 | `medai-release-fbf076d5.tar.gz` | 程序离线包，包含 Docker 镜像、compose、部署脚本。 |
 | `runtime-seed-949668df-20260609-bound.tar.gz` | 运行数据包，包含 skill、发布版本、API 暴露配置、资源文件。 |
+| `DEPLOYMENT_MANIFEST.json` | 交付清单：包名、SHA256、期望 API ID、来源 commit、应包含的脚本/文档清单。 |
 | `hospital.env.example` | 医院配置模板。 |
 | `check-env.sh` | 校验医院配置是否填完整。 |
 | `install.sh` | 安装或升级程序。 |
 | `import-seed.sh` | 导入运行数据、skill、API 暴露配置和资源文件。 |
 | `verify.sh` | 验证部署是否成功。 |
+| `validate_offline_delivery_dir.sh` | 交付目录自检（包 SHA256、脚本/文档齐全），不需要 docker 和数据库。 |
+| `reports/` | 每一步的 JSON 回执报告，成功失败都会写，出问题时把最新一份发给研发。 |
 
 ## 2. 中间机生成交付目录
 
@@ -137,13 +142,18 @@ chmod 755 /opt/medai /opt/medai-offline /var/yxdp2/storage
 
 ## 5. 校验包完整性
 
-进入交付目录：
+进入交付目录，执行自检脚本（不需要 docker 和数据库）：
 
 ```bash
 cd /opt/medai-offline/medai-offline-20260609
+./validate_offline_delivery_dir.sh
 ```
 
-校验 SHA256：
+自检会按 `DEPLOYMENT_MANIFEST.json` 校验两个包的 SHA256、脚本和文档是否齐全，
+并把 JSON 报告写入 `reports/`。看到 `"ok": true` 才能继续部署；失败时按报告里
+的 `blockers` 重新传包或联系研发重新生成交付目录。
+
+也可以手工核对 SHA256：
 
 ```bash
 sha256sum medai-release-fbf076d5.tar.gz
@@ -350,6 +360,17 @@ cd /opt/medai-offline/medai-offline-20260609
 
 ## 9. 出错时怎么收集信息
 
+每次执行 `install.sh` / `import-seed.sh` / `verify.sh`，无论成功失败，都会在
+交付目录 `reports/` 写一份 JSON 回执（`offline-install-report-*.json` /
+`offline-import-report-*.json` / `offline-verify-report-*.json`）。报告里的
+`ok`、`failed_stage`、`blockers` 指明卡在哪一步；报告不含密码和密钥，
+出错时请先把最新一份报告发给研发：
+
+```bash
+cd /opt/medai-offline/medai-offline-20260609
+ls -t reports/ | head -5
+```
+
 如果 `install.sh` 失败：
 
 ```bash
@@ -398,6 +419,7 @@ bash scripts/prepare_hospital_offline_delivery.sh
 
 ```bash
 cd /opt/medai-offline/medai-offline-20260609
+./validate_offline_delivery_dir.sh
 cp -n hospital.env.example hospital.env
 vi hospital.env
 ./check-env.sh
