@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import difflib as _difflib
 import json as _json
 import logging
 import re as _re
@@ -148,10 +147,22 @@ class MineruSelfhostBackend:
         # /result 可能在 status 转 completed 后短暂仍返回 processing（无 results），在 deadline 内短轮询
         s = self._settings
         while True:
+            # deadline 已尽则直接 504，避免再阻塞一个完整 download_timeout
+            if time.monotonic() >= deadline:
+                raise OcrBackendError(
+                    504,
+                    "backend_timeout",
+                    "MinerU selfhost result not ready before deadline",
+                    retryable=False,
+                )
+            single_timeout = min(
+                s.mineru_download_timeout_seconds,
+                max(0.1, deadline - time.monotonic()),
+            )
             resp = await client.get(
                 f"{base}/tasks/{task_id}/result",
                 headers=self._headers(),
-                timeout=httpx.Timeout(s.mineru_download_timeout_seconds),
+                timeout=httpx.Timeout(single_timeout),
             )
             body = _response_json(resp, "MinerU selfhost result")
             results = body.get("results")
@@ -199,19 +210,30 @@ def _extract_result(result: dict[str, Any]) -> tuple[str, Any]:
     return md, entry.get("content_list")
 
 
-def _content_list_pages(content_list: Any) -> list[str] | None:
-    """Return per-page text (index == page_idx) or None. 支持 list / dict / JSON 字符串。"""
+_COVERAGE_SHINGLE_K = 8  # 字符 n-gram 长度；双向命中率替代 O(n²) difflib
+
+
+def _parse_content_list(content_list: Any) -> Any:
+    """JSON 字符串解码为对象；None / 非法返回 None。"""
     if content_list is None:
         return None
     if isinstance(content_list, str):
         try:
-            content_list = _json.loads(content_list)
+            return _json.loads(content_list)
         except (ValueError, TypeError):
             return None
+    return content_list
+
+
+def _content_list_pages(content_list: Any) -> list[str] | None:
+    """Return per-page text (index == page_idx) or None. 支持 list / dict / JSON 字符串。"""
+    parsed = _parse_content_list(content_list)
+    if parsed is None:
+        return None
     # 院内 protocol v2 可能返回 list 或 dict(pages/items)；两种 version 都试
     for version in ("legacy", "v2"):
         try:
-            pages = _content_list_to_pages(content_list, content_list_version=version)
+            pages = _content_list_to_pages(parsed, content_list_version=version)
             if pages and any(p.strip() for p in pages):
                 return pages
         except OcrBackendError:
@@ -219,30 +241,84 @@ def _content_list_pages(content_list: Any) -> list[str] | None:
     return None
 
 
-def _coverage_ok(actual_text: str, md: str) -> bool:
-    """★长文档安全的双重门槛★：先用**全量长度**比例 catch 尾部丢失/大量冗余（不受 cap 影响），
-    再用 capped difflib 内容重叠 catch "等长但内容无关/错页"。两关都过才启用 A+B。"""
+def _raw_max_page_idx(content_list: Any) -> int | None:
+    """递归扫描原始 ``page_idx``/``page_index`` 键的最大值（**不做 1->0 归一化**），用于检测
+    1-based / 越界。``page_no``/``page`` 不在此列：它们已被 common 归一化，无错位风险。
+    找不到任何键返回 None。"""
+    parsed = _parse_content_list(content_list)
+    if parsed is None:
+        return None
+    best: int | None = None
+
+    def _walk(node: Any) -> None:
+        nonlocal best
+        if isinstance(node, dict):
+            for key in ("page_idx", "page_index"):
+                value = node.get(key)
+                idx: int | None = None
+                if isinstance(value, bool):
+                    idx = None
+                elif isinstance(value, int):
+                    idx = value
+                elif isinstance(value, str) and value.strip().lstrip("-").isdigit():
+                    idx = int(value.strip())
+                if idx is not None and (best is None or idx > best):
+                    best = idx
+            for child in node.values():
+                _walk(child)
+        elif isinstance(node, list):
+            for child in node:
+                _walk(child)
+
+    _walk(parsed)
+    return best
+
+
+def _shingles(text: str, k: int = _COVERAGE_SHINGLE_K) -> set[str]:
+    """字符 k-gram 集合；短于 k 时退化为 {text}。"""
+    if len(text) < k:
+        return {text}
+    return {text[i : i + k] for i in range(len(text) - k + 1)}
+
+
+def _coverage_stats(actual_text: str, md: str) -> tuple[bool, float]:
+    """单次计算覆盖判定 + 覆盖率数值（去 difflib O(n²)）。
+
+    返回 ``(ok, coverage)``：
+    - 快速路径：归一化后完全相等 → ``(True, 1.0)``。
+    - 前置快筛：全量长度比例需落在 ``[0.95, 1.10] × len(md)``，否则直接拒（catch 尾丢/膨胀）。
+    - 主判定：字符 8-gram 双向命中率（catch 等长无关/错页）；两个方向都需 >= 0.95。
+    - ``coverage = min(inter/len(gm), inter/len(ga))``（相等时 1.0）。
+    """
     a = _re.sub(r"\s+", "", actual_text)
     m = _re.sub(r"\s+", "", md)
     if not m or not a:
-        return False
-    # 关 1：全量长度比例（catch 长文档尾部丢失 / 冗余膨胀，不被 cap 掩盖）
-    if not (len(a) >= _COVERAGE_THRESHOLD * len(m) and len(a) <= 1.10 * len(m)):
-        return False
-    # 关 2：capped difflib 内容重叠（catch 等长无关/错页；性能护栏）
-    cap = 200_000
-    sm = _difflib.SequenceMatcher(None, a[:cap], m[:cap], autojunk=False)
-    matched = sum(b.size for b in sm.get_matching_blocks())
-    return (
-        matched >= _COVERAGE_THRESHOLD * min(len(m), cap)
-        and matched >= _COVERAGE_THRESHOLD * min(len(a), cap)
-    )
+        return False, 0.0
+    if a == m:
+        return True, 1.0
+    # 前置快筛：全量长度比例（catch 长文档尾部丢失 / 冗余膨胀）
+    length_ok = len(a) >= _COVERAGE_THRESHOLD * len(m) and len(a) <= 1.10 * len(m)
+    ga = _shingles(a)
+    gm = _shingles(m)
+    if not ga or not gm:
+        return False, 0.0
+    inter = len(ga & gm)
+    recall = inter / len(gm)  # md 被覆盖比例
+    precision = inter / len(ga)  # actual 与 md 相关比例（catch 等长无关）
+    coverage = round(min(recall, precision), 4)
+    ok = length_ok and recall >= _COVERAGE_THRESHOLD and precision >= _COVERAGE_THRESHOLD
+    return ok, coverage
 
 
 def _build_layout_details(
     md: str, content_list: Any, page_count: int
 ) -> tuple[list[list[dict]], dict[str, Any]]:
-    """A+B 融合；★内容保真优先★：先构造 layout 再按实际写入文本算覆盖率，不足则回退纯 A。
+    """A+B 融合；★内容保真优先★：先做分页健全性 + 覆盖率门槛，任一不满足回退纯 A。
+
+    A+B 启用需**同时**满足：
+    1. 无 overflow：原始 ``page_idx`` 最大值 < 物理页数（1-based 末页 idx==page_count 会触发）。
+    2. 无 leading-empty 偏移：分配后 ``layout[0]`` 非空（1-based 会让第 0 页空）。
+    3. 覆盖率达标（8-gram 双向命中率，单次计算）。
 
     返回 ``(layout_details, mode_info)``；``mode_info`` 为非破坏性可观测字段，写入 ``data_info``。
     """
@@ -256,8 +332,20 @@ def _build_layout_details(
             if text and text.strip():
                 layout[idx] = [{"index": 0, "content": text, "type": "text", "page_idx": idx}]
         actual = "".join(el["content"] for page in layout for el in page)
-        coverage = _coverage_value(actual, md)
-        if _coverage_ok(actual, md):
+        coverage_ok, coverage = _coverage_stats(actual, md)
+
+        # 健全性门槛：overflow（最强信号）→ 覆盖率 → leading-empty（覆盖率本已达标时的 1-based 偏移）
+        raw_max_idx = _raw_max_page_idx(content_list)
+        fallback_reason: str | None = None
+        if raw_max_idx is not None and raw_max_idx >= page_count:
+            fallback_reason = "page_idx_overflow"
+        elif not coverage_ok:
+            fallback_reason = "coverage_below_threshold"
+        elif not layout[0]:
+            # 覆盖率达标但第 0 页空 → 全文都在但整体右移 → 疑似 1-based 偏移
+            fallback_reason = "leading_empty_suspected_1based"
+
+        if fallback_reason is None:
             mode_info = {
                 "pagination_mode": "content_list",
                 "content_list_coverage": coverage,
@@ -265,12 +353,12 @@ def _build_layout_details(
                 "fallback_reason": None,
             }
             return layout, mode_info
-        # content_list 可用但覆盖不足/偏移截断 → 回退纯 A
+        # 分页不健全或覆盖不足 → 回退纯 A（full_text 完整不丢）
         mode_info = {
             "pagination_mode": "content_list_fallback",
             "content_list_coverage": coverage,
             "content_list_pages": len(pages_text),
-            "fallback_reason": "coverage_below_threshold",
+            "fallback_reason": fallback_reason,
         }
         return _pure_a_layout(md, page_count), mode_info
     # content_list 不可用 → 纯 A（full_text 完整不丢）
@@ -288,15 +376,3 @@ def _pure_a_layout(md: str, page_count: int) -> list[list[dict]]:
     layout: list[list[dict]] = [[] for _ in range(max(1, page_count))]
     layout[0] = [{"index": 0, "content": md, "type": "text", "page_idx": 0}]
     return layout
-
-
-def _coverage_value(actual_text: str, md: str) -> float:
-    """A+B 实际写入文本对 md_content 的 difflib 重叠占比（observability，与门槛同口径 capped）。"""
-    a = _re.sub(r"\s+", "", actual_text)
-    m = _re.sub(r"\s+", "", md)
-    if not m or not a:
-        return 0.0
-    cap = 200_000
-    sm = _difflib.SequenceMatcher(None, a[:cap], m[:cap], autojunk=False)
-    matched = sum(b.size for b in sm.get_matching_blocks())
-    return round(matched / min(len(m), cap), 4)
