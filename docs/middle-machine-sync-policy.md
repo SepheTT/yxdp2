@@ -47,6 +47,8 @@ git fetch origin main && git merge --ff-only origin/main
   [--remote-bundle-dir /opt/yxdp2-sync-bundles] [--dry-run]
 ```
 
+前提：开发机到中间机必须配置**免密 SSH**（密钥或 agent）。脚本以 `BatchMode=yes` 运行，不支持交互式输密码，并带 10 秒连接超时，连接不通时快速失败并照常输出报告。
+
 脚本保证：
 
 1. 本机当前分支必须是 `main`，且 `git fetch origin main` 后本地 `main` 与 `origin/main` 完全一致，否则拒绝继续（开发机本身没对齐远端时，bundle 不能代表远端 `main`）。
@@ -55,6 +57,7 @@ git fetch origin main && git merge --ff-only origin/main
 4. 中间机只执行 `git fetch <bundle> main` + `git merge --ff-only FETCH_HEAD`。ff-only 合并要么干净快进、要么原样失败，不会把工作树改到不明状态。
 5. 同步后校验 `middle_after_commit == remote_main_commit`，并输出报告（本地 `tasks/`，并尽量在中间机 `<middle-repo>/tasks/` 同名归档一份）。
 6. 成功与失败都输出报告；失败时 `ok=false` 且 `blockers` 说明原因。
+7. 脚本成功后自动清理远端 bundle（用完即弃，见第 7 节）；失败遗留的 bundle 仅用于排障，不得配置为 remote。
 
 ## 5. 同步报告（middle-sync-report/v1）
 

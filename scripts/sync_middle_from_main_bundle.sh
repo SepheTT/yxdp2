@@ -104,6 +104,7 @@ command -v sha256sum >/dev/null 2>&1 || command -v shasum >/dev/null 2>&1 \
   || die "missing command: sha256sum/shasum"
 
 [[ -n "$MIDDLE_HOST" ]] || { usage; die "--host 必填"; }
+[[ "$MIDDLE_HOST" != -* ]] || die "--host 不能以 - 开头"
 [[ -n "$MIDDLE_REPO" ]] || die "--middle-repo 不能为空"
 [[ -n "$REMOTE_BUNDLE_DIR" ]] || die "--remote-bundle-dir 不能为空"
 
@@ -112,8 +113,10 @@ if [[ -z "$OPERATOR" ]]; then
   [[ -n "$OPERATOR" ]] || OPERATOR="$(id -un)"
 fi
 
-SSH_OPTS=(-p "$MIDDLE_PORT")
-SCP_OPTS=(-P "$MIDDLE_PORT")
+# BatchMode=yes: 强制免密 SSH（密钥/agent），禁止交互式密码导致挂死
+# ConnectTimeout=10: 路由黑洞/主机不可达时快速失败，保证失败也能输出报告
+SSH_OPTS=(-p "$MIDDLE_PORT" -o BatchMode=yes -o ConnectTimeout=10)
+SCP_OPTS=(-P "$MIDDLE_PORT" -o BatchMode=yes -o ConnectTimeout=10)
 if [[ -n "$SSH_KEY" ]]; then
   SSH_OPTS+=(-i "$SSH_KEY")
   SCP_OPTS+=(-i "$SSH_KEY")
@@ -233,6 +236,10 @@ fail_with_report() {
 
 on_unexpected_error() {
   local code=$?
+  # set -E 下 $( ) 命令替换子 shell 内也会触发 ERR trap，而子 shell 的
+  # REPORT_WRITTEN 不会回传，会导致顶层再次写报告（双重写入）。
+  # 只允许顶层 shell 执行写报告逻辑（BASH_SUBSHELL 为 bash 3.0+ 内建变量）。
+  (( BASH_SUBSHELL == 0 )) || exit "$code"
   trap - ERR
   if [[ "$REPORT_WRITTEN" != true && "$DRY_RUN" != true ]]; then
     BLOCKERS+=("脚本在未预期位置失败 (exit=$code)，详见终端日志")
@@ -325,8 +332,8 @@ printf -v CMD_UNTRACKED 'git -C %q status --porcelain' "$MIDDLE_REPO"
 printf -v CMD_MKDIR_BUNDLE_DIR 'mkdir -p %q' "$REMOTE_BUNDLE_DIR"
 printf -v CMD_REMOTE_SHA 'sha256sum %q 2>/dev/null || shasum -a 256 %q' \
   "$BUNDLE_REMOTE_PATH" "$BUNDLE_REMOTE_PATH"
-printf -v CMD_FETCH_MERGE 'git -C %q fetch %q main && git -C %q merge --ff-only FETCH_HEAD' \
-  "$MIDDLE_REPO" "$BUNDLE_REMOTE_PATH" "$MIDDLE_REPO"
+printf -v CMD_FETCH_BUNDLE 'git -C %q fetch %q main' "$MIDDLE_REPO" "$BUNDLE_REMOTE_PATH"
+printf -v CMD_MERGE_FFONLY 'git -C %q merge --ff-only FETCH_HEAD' "$MIDDLE_REPO"
 printf -v CMD_MKDIR_TASKS 'mkdir -p %q' "$MIDDLE_REPO/tasks"
 
 if ! remote_exec "$CMD_GITDIR" >/dev/null; then
@@ -338,10 +345,14 @@ if ! MIDDLE_BEFORE_COMMIT="$(remote_exec "$CMD_HEAD")"; then
   fail_with_report "无法读取中间机 HEAD（${MIDDLE_REPO}）"
 fi
 
-middle_branch="$(remote_exec "$CMD_BRANCH")" || middle_branch=""
+middle_branch="$(remote_exec "$CMD_BRANCH")" || middle_branch="__remote_query_failed__"
 dirty_status="$(remote_exec "$CMD_DIRTY")" || dirty_status="__remote_query_failed__"
 
 if [[ "$DRY_RUN" != true ]]; then
+  if [[ "$middle_branch" == "__remote_query_failed__" ]]; then
+    fail_with_report "无法读取中间机当前分支（${MIDDLE_REPO}）" \
+      "确认 SSH 连通性与中间机仓库状态后重跑"
+  fi
   log "中间机同步前 HEAD: $MIDDLE_BEFORE_COMMIT (branch=$middle_branch)"
   if [[ "$middle_branch" != "main" ]]; then
     fail_with_report "中间机当前分支是 ${middle_branch:-unknown} 而非 main，拒绝继续" \
@@ -384,9 +395,13 @@ else
   log "中间机 bundle SHA256 复核通过"
 fi
 
-# --- 6. 中间机 ff-only 合并 ---
-if ! remote_exec "$CMD_FETCH_MERGE"; then
-  fail_with_report "中间机 ff-only 合并失败（工作树保持原状，未做任何强制操作）" \
+# --- 6. 中间机 ff-only 合并（fetch 与 merge 分开执行，便于错误归因） ---
+if ! remote_exec "$CMD_FETCH_BUNDLE"; then
+  fail_with_report "中间机 git fetch bundle 失败（bundle 损坏或传输问题，工作树未受影响）" \
+    "删除中间机残留 bundle ($BUNDLE_REMOTE_PATH) 后重跑同步（重新生成 + 上传）"
+fi
+if ! remote_exec "$CMD_MERGE_FFONLY"; then
+  fail_with_report "中间机 ff-only 合并失败（非 fast-forward；工作树保持原状，未做任何强制操作）" \
     "若中间机存在未回推的热修提交，先按规范回推远端 main 再重新同步；详见 docs/middle-machine-sync-policy.md 第 6 节"
 fi
 
@@ -399,6 +414,15 @@ if [[ "$DRY_RUN" != true ]]; then
     fail_with_report "同步后中间机 HEAD ($MIDDLE_AFTER_COMMIT) != 远端 main ($REMOTE_MAIN_COMMIT)，对齐未达成"
   fi
   log "对齐确认: middle_after_commit == remote_main_commit == $MIDDLE_AFTER_COMMIT"
+fi
+
+# --- 7.5 清理远端 bundle（用完即弃，见 policy 第 7 节；失败不阻塞，只记 warning） ---
+printf -v CMD_RM_BUNDLE 'rm -f %q' "$BUNDLE_REMOTE_PATH"
+if remote_exec "$CMD_RM_BUNDLE"; then
+  [[ "$DRY_RUN" == true ]] || log "已清理远端 bundle: $BUNDLE_REMOTE_PATH"
+else
+  WARNINGS+=("远端 bundle 清理失败（不阻塞），请人工删除: $BUNDLE_REMOTE_PATH")
+  warn "远端 bundle 清理失败（不阻塞），请人工删除: $BUNDLE_REMOTE_PATH"
 fi
 
 # --- 8. 输出报告（本地 + 中间机归档） ---
