@@ -33,7 +33,7 @@
 #     copy (single overwritten file).
 #
 # Contract with the sourcing script (set before offline_report_init):
-#   OFFLINE_REPORT_KIND     install | import | verify
+#   OFFLINE_REPORT_KIND     e.g. install | import | verify
 #   OFFLINE_REPORT_SCHEMA   e.g. offline-install-report/v1
 #   DELIVERY_DIR, DEPLOY_DIR
 # Optional:
@@ -41,7 +41,28 @@
 #   HOSPITAL_ENV            used as STORAGE_HOST_PATH fallback source
 #   offline_report_build_extra  function printing a JSON object with
 #                               script-specific fields (merged top-level)
+#
+# Exported API (what callers may use; everything else is lib-internal):
+#   report_stage / report_warn / report_blocker / report_next
+#   offline_report_write / offline_report_die / offline_report_on_unexpected_error
+#   offline_manifest_publish / offline_manifest_sync_check
+#   offline_sha256_file / offline_env_value
+# Standard wiring (three lines):
+#   . "$SCRIPT_DIR/lib/offline-report.sh"
+#   offline_report_init
+#   trap offline_report_on_unexpected_error ERR
+# Note: bash has a single ERR trap slot. A script that needs custom ERR
+# behavior must NOT install a second trap; it must call
+# offline_report_on_unexpected_error from inside its own ERR handler.
+#
+# Reserved names: the report_* function names and the REPORT_DIR variable are
+# reserved by this lib; sourcing scripts must not redefine/repurpose them.
 # =============================================================================
+
+# Include guard: prevent a double source from resetting in-flight report state
+# (warnings/blockers arrays, READY/WRITTEN flags).
+[[ -n "${_OFFLINE_REPORT_SOURCED:-}" ]] && return 0
+_OFFLINE_REPORT_SOURCED=1
 
 OFFLINE_REPORT_RETENTION="${OFFLINE_REPORT_RETENTION:-30}"
 OFFLINE_REPORT_READY=false
@@ -98,6 +119,7 @@ offline_report_init() {
   : "${OFFLINE_REPORT_KIND:?offline_report_init: OFFLINE_REPORT_KIND unset}"
   : "${OFFLINE_REPORT_SCHEMA:?offline_report_init: OFFLINE_REPORT_SCHEMA unset}"
   : "${DELIVERY_DIR:?offline_report_init: DELIVERY_DIR unset}"
+  : "${DEPLOY_DIR:?offline_report_init: DEPLOY_DIR unset (offline-report.sh requires DEPLOY_DIR)}"
   REPORT_DIR="${REPORT_DIR:-$DELIVERY_DIR/reports}"
   OFFLINE_REPORT_TS="$(date +%Y%m%d-%H%M%S)"
   OFFLINE_REPORT_NAME="offline-${OFFLINE_REPORT_KIND}-report-${OFFLINE_REPORT_TS}.json"
@@ -119,9 +141,11 @@ report_stage() {
   OFFLINE_REPORT_STAGE="$1"
 }
 
-report_warn() { OFFLINE_REPORT_WARNINGS+=("$1"); }
-report_blocker() { OFFLINE_REPORT_BLOCKERS+=("$1"); }
-report_next() { OFFLINE_REPORT_NEXT_ACTIONS+=("$1"); }
+# Messages are newline-joined into env vars and split per line by the JSON
+# renderer; flatten embedded newlines so one call always yields ONE entry.
+report_warn() { OFFLINE_REPORT_WARNINGS+=("${1//$'\n'/ }"); }
+report_blocker() { OFFLINE_REPORT_BLOCKERS+=("${1//$'\n'/ }"); }
+report_next() { OFFLINE_REPORT_NEXT_ACTIONS+=("${1//$'\n'/ }"); }
 
 # Render the report JSON to $OFFLINE_REPORT_PATH (local copy only).
 _offline_report_render() {
@@ -199,6 +223,8 @@ offline_report_prune() {
   local dir="$1"
   local prefix="offline-${OFFLINE_REPORT_KIND}-report-"
   local old
+  # Guard the arithmetic below against a non-numeric/zero retention override.
+  [[ "$OFFLINE_REPORT_RETENTION" =~ ^[0-9]+$ ]] && (( OFFLINE_REPORT_RETENTION >= 1 )) || OFFLINE_REPORT_RETENTION=30
   while IFS= read -r old; do
     [[ -n "$old" ]] && rm -f "$old"
   done < <(ls -1 "$dir/$prefix"*.json 2>/dev/null | sort -r | tail -n +"$((OFFLINE_REPORT_RETENTION + 1))")

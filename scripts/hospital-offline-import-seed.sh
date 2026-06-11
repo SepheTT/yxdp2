@@ -166,6 +166,9 @@ restart_if_exists() {
 }
 
 report_stage "preflight"
+# Host python3 is only used for rendering the JSON receipt; if it is missing
+# the import would "succeed but exit non-zero with no receipt". Fail fast here.
+command -v python3 >/dev/null 2>&1 || die "missing command: python3"
 [[ -d "$DEPLOY_DIR" ]] || die "deploy dir not found: $DEPLOY_DIR"
 [[ -f "$DEPLOY_DIR/docker-compose.prod.yml" ]] || die "missing docker-compose.prod.yml in $DEPLOY_DIR"
 [[ -f "$DEPLOY_DIR/.env.production" ]] || die "missing .env.production in $DEPLOY_DIR"
