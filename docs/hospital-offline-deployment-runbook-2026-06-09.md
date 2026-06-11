@@ -374,19 +374,52 @@ cd /opt/medai-offline/medai-offline-20260609
 
 脚本会自动做这些事：
 
-1. 找到 backend 容器。
-2. 把 seed 包复制进 backend 容器。
-3. 把 seed 导入脚本复制进 backend 容器临时目录。
-4. 运行 `validate_runtime_seed.py`。
-5. 运行 `import_runtime_seed.py --dry-run --replace-runtime --force`。
-6. 带 `--execute` 时运行真实导入。
-7. 重启 `backend`、`worker`、`external-worker`、`kb-worker`、`frontend`、`nginx`、`ocr-adapter`。
+1. 获取并发锁（同一时间只允许一个导入/回滚在跑）。
+2. 校验交付目录 `DEPLOYMENT_MANIFEST.json` 的 `seed_format_version` 是否被本 release 支持。
+3. 找到 backend 容器，把 seed 包和脚本复制进容器临时目录。
+4. 运行 `validate_runtime_seed.py`（包完整性）。
+5. 运行 schema 兼容性审计（`audit_offline_schema_compatibility.py`），不通过直接阻断。
+6. 运行替换范围审计（`audit_runtime_seed_replace_scope.py`，只读），判断目标库是否已有院内业务数据。
+7. 运行 `import_runtime_seed.py --dry-run --force`（替换模式见下）。
+8. 带 `--execute` 时：必要时先做强制全量备份并校验备份产物，然后运行真实导入。
+9. 重启 `backend`、`worker`、`external-worker`、`kb-worker`、`frontend`、`nginx`、`ocr-adapter`。
 
-注意：默认会使用 `--replace-runtime`，也就是用 seed 中的运行时数据替换目标环境的 runtime 表。全新院内部署推荐这样做。若是已有生产数据环境，请先备份，再评估是否使用：
+**替换模式（`--replace-runtime`）安全规则：**
+
+- 替换导入（TRUNCATE seed 涉及的 runtime 表后重灌）现在是**显式开关**，不再默认开启。
+- **全新部署（库里没有院内业务数据）**：不传任何开关时自动启用替换（回执里记录
+  `replace_decision=auto_fresh_install`），首装体验不变；传 `--no-replace-runtime` 可显式关闭。
+- **已有业务数据的活库**：必须同时满足两个条件，否则脚本直接拒绝：
+  1. 显式传 `--replace-runtime`；
+  2. 用 `--scope-audit <审计报告.json>` 提供一份**人工签核过**的替换范围审计报告。
+     报告必须是对**同一个 seed 包**（SHA256 一致）生成的，且
+     `manual_confirmation.accepted=true`、`confirmed_by` 填了签核人。
+     脚本每次运行都会把现场审计写到 `reports/runtime-seed-replace-scope-audit-<时间戳>.json`，
+     人工评审 `confirmation_required` 和 `existing_data_assessment.evidence` 后，
+     在该文件副本里填好签核字段即可作为 `--scope-audit` 入参。
+- 活库 + 替换 + `--execute` 时脚本会**强制先跑全量备份**（`/opt/medai/scripts/backup.sh`），
+  并校验备份目录里 postgres/qdrant/redis/storage 四类产物齐全非空，缺任何一项都会中止导入。
+  备份前会做磁盘空间预检（估算 storage + postgres 体积 × 1.2）。
+- `--skip-backup` **仅用于验证机演练**（省时间），院内环境**禁止使用**；
+  使用后回执里会留下大写 WARNING。
+
+活库升级的标准命令：
 
 ```bash
-./import-seed.sh --execute --no-replace-runtime
+./import-seed.sh                      # dry-run，生成现场审计报告
+# 人工评审 + 签核 reports/runtime-seed-replace-scope-audit-*.json 的副本
+./import-seed.sh --execute --replace-runtime --scope-audit /path/to/signed-audit.json
 ```
+
+**升级失败回滚：**
+
+```bash
+./import-seed.sh --rollback /opt/medai/backups/<时间戳>            # 只做检查并打印将执行的动作
+./import-seed.sh --rollback /opt/medai/backups/<时间戳> --execute  # 真正恢复（破坏性，先清后恢复）
+```
+
+回滚走 `/opt/medai/scripts/restore.sh`，会停掉全部服务、删库重灌再恢复 storage/Redis/Qdrant，
+执行前务必确认备份目录正确。回滚回执 schema 为 `offline-rollback-report/v1`。
 
 ### 6.4 验证部署结果
 
@@ -418,7 +451,13 @@ JSON 回执到交付目录 `reports/`（可用 `--report-dir DIR` 改写出位�
 
 - `offline-install-report-<时间戳>.json`（schema `offline-install-report/v1`）
 - `offline-import-report-<时间戳>.json`（schema `offline-import-report/v1`）
+- `offline-rollback-report-<时间戳>.json`（schema `offline-rollback-report/v1`，`--rollback` 模式）
 - `offline-verify-report-<时间戳>.json`（schema `offline-verify-report/v1`）
+
+import 回执额外包含：`replace_runtime` / `replace_decision`、`replace_scope_audit`
+（现场审计摘要）、`scope_audit_binding`（签核报告防伪校验结果）、`schema_audit`、
+`runtime_seed_modes`（seed 的 llm/external key 模式与需手工补录的 key 清单）、
+`disk_preflight` 和 `backup`（{required, status, backup_dir, artifacts}）。
 
 统一字段：`ok`、`stages_completed`、`failed_stage`、`warnings`、`blockers`、
 `next_actions`。失败时 `ok=false`，`failed_stage`/`blockers` 指明卡在哪一步。
@@ -497,6 +536,15 @@ cd /opt/medai-offline/medai-offline-20260609
 - seed 包没传完整。
 - `/opt/medai/scripts/` 不是本次 release 的脚本。
 - `/var/yxdp2/storage` 不可写。
+- `seed_format_version` 不被本 release 支持（需要程序包和 seed 配套升级）。
+- schema 兼容性审计阻断（回执 `blockers` 里以 `schema-audit:` 开头，先执行
+  `./install.sh --mode update` 升级程序再重试）。
+- 目标库判定为活库但没带 `--replace-runtime` + 签核过的 `--scope-audit`
+  （按回执 `next_actions` 三步走：评审现场审计 → 人工签核 → 带参数重跑）。
+- 另一个导入/回滚还在跑（锁 `/tmp/medai-import-seed.lock` 存在；确认没有别的
+  实例后手工删除该目录再重试）。
+- 备份产物校验失败（`backup-verify:` 开头的 blocker）：检查磁盘空间和
+  `/opt/medai/backups/` 下最新目录，修复后重跑，此时**还没有**导入任何数据。
 
 ### 8.4 `verify.sh` 看不到 0603 或 0519
 

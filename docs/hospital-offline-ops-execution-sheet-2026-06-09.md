@@ -317,12 +317,21 @@ cd /opt/medai-offline/medai-offline-20260609
 
 1. 找到 backend 容器。
 2. 把 seed 包复制进 backend 容器。
-3. 运行 seed 校验。
+3. 运行 seed 校验 + schema 兼容性审计 + 替换范围审计（只读）。
 4. dry-run 导入。
-5. 真实导入。
-6. 重启 backend、worker、external-worker、kb-worker、frontend、nginx、ocr-adapter。
+5. （需要时）强制全量备份并校验备份产物。
+6. 真实导入。
+7. 重启 backend、worker、external-worker、kb-worker、frontend、nginx、ocr-adapter。
 
-注意：默认会使用 `--replace-runtime`，适合全新院内部署。若这是已有生产数据环境，请先联系研发确认，不要直接覆盖。
+注意：
+
+- 全新院内部署（库里没有业务数据）：上面两条命令即可，脚本自动启用替换导入。
+- **已有生产数据的环境**：脚本会拒绝直接覆盖，必须先人工评审并签核
+  `reports/runtime-seed-replace-scope-audit-*.json`，再执行
+  `./import-seed.sh --execute --replace-runtime --scope-audit <签核报告.json>`
+  （详细规则见 runbook 6.3）。此时脚本会强制先做全量备份。
+- `--skip-backup` 仅用于验证机演练，院内禁止使用。
+- 升级失败回滚：`./import-seed.sh --rollback /opt/medai/backups/<时间戳> --execute`。
 
 ### 7.4 验证部署结果
 

@@ -230,9 +230,12 @@ do
   chmod +x "$OUTPUT_DIR/scripts/$script"
 done
 
-# Shared report helpers sourced by the hospital-offline-* scripts above.
+# Shared report helpers sourced by the hospital-offline-* scripts above, and
+# the host-side safety checks used by import-seed (PR3: scope-audit binding,
+# disk preflight, backup artifact verification, seed key modes).
 mkdir -p "$OUTPUT_DIR/scripts/lib"
 cp "$ROOT_DIR/scripts/lib/offline-report.sh" "$OUTPUT_DIR/scripts/lib/offline-report.sh"
+cp "$ROOT_DIR/scripts/lib/import_seed_checks.py" "$OUTPUT_DIR/scripts/lib/import_seed_checks.py"
 
 # Delivery directory self-check: runs on the middle machine before handover
 # and on the hospital host before install (no docker/DB dependencies).
