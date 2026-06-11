@@ -25,6 +25,12 @@ g=lambda k,d:int(float(os.environ.get(k,d)))
 a=g('MINERU_APPLY_TIMEOUT_SECONDS','15'); p=g('MINERU_POLL_TIMEOUT_SECONDS','300'); d=g('MINERU_DOWNLOAD_TIMEOUT_SECONDS','20'); v=g('VLM_OCR_TIMEOUT_SECONDS','180')
 sys.exit(0 if v>=a+p+d+20 else 1)" \
         || { echo "VLM_OCR_TIMEOUT_SECONDS 必须 >= MINERU_APPLY+POLL+DOWNLOAD_TIMEOUT_SECONDS + 20"; return 1; }
+      # 硬下限：院内开源 MinerU VLM 单文档解析 ~120s+，POLL>=300/VLM>=360，防 100/180 三段公式假绿
+      "$py" -c "import sys,os
+g=lambda k,d:int(float(os.environ.get(k,d)))
+p=g('MINERU_POLL_TIMEOUT_SECONDS','300'); v=g('VLM_OCR_TIMEOUT_SECONDS','180')
+sys.exit(0 if (p>=300 and v>=360) else 1)" \
+        || { echo "OCR_BACKEND=mineru_selfhost 时 MINERU_POLL_TIMEOUT_SECONDS 必须 >= 300 且 VLM_OCR_TIMEOUT_SECONDS 必须 >= 360（院内解析 ~120s+，防 100/180 假绿）"; return 1; }
       ;;
     zhipu_cloud)
       [[ -n "${ZHIPU_API_KEY:-}" ]] || { echo "OCR_BACKEND=zhipu_cloud 时 ZHIPU_API_KEY 不能为空"; return 1; }

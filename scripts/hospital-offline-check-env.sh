@@ -150,6 +150,12 @@ elif ocr_backend == "mineru_selfhost":
                 errors.append(
                     "VLM_OCR_TIMEOUT_SECONDS must be >= MINERU_APPLY+POLL+DOWNLOAD_TIMEOUT_SECONDS + 20"
                 )
+            # 硬下限：院内解析 ~120s+，防 100/180 三段公式假绿。
+            if poll < 300 or vlm < 360:
+                errors.append(
+                    "OCR_BACKEND=mineru_selfhost requires MINERU_POLL_TIMEOUT_SECONDS >= 300 and "
+                    "VLM_OCR_TIMEOUT_SECONDS >= 360 (hospital parsing ~120s+; do not rely on 100/180)"
+                )
         except ValueError:
             errors.append("MINERU_*_TIMEOUT_SECONDS / VLM_OCR_TIMEOUT_SECONDS must be numeric")
 elif ocr_backend == "zhipu_cloud":

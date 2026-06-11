@@ -71,6 +71,16 @@ class OcrAdapterDeploymentTests(unittest.TestCase):
         # 三段超时公式 + PYTHON_BIN。
         self.assertIn("VLM_OCR_TIMEOUT_SECONDS 必须 >= MINERU_APPLY+POLL+DOWNLOAD_TIMEOUT_SECONDS + 20", lib)
         self.assertIn("${PYTHON_BIN:-python3}", lib)
+        # selfhost 硬下限：POLL>=300 / VLM>=360，防 100/180 三段公式假绿。
+        self.assertIn("p>=300 and v>=360", lib)
+        self.assertIn("MINERU_POLL_TIMEOUT_SECONDS 必须 >= 300 且 VLM_OCR_TIMEOUT_SECONDS 必须 >= 360", lib)
+
+    def test_hospital_offline_check_env_enforces_selfhost_timeout_floor(self) -> None:
+        script = _read("scripts/hospital-offline-check-env.sh")
+        # selfhost 分支硬下限：poll >= 300 且 vlm >= 360，与 ocr-backend-env.sh 同步。
+        self.assertIn("poll < 300 or vlm < 360", script)
+        self.assertIn("MINERU_POLL_TIMEOUT_SECONDS >= 300", script)
+        self.assertIn("VLM_OCR_TIMEOUT_SECONDS >= 360", script)
 
     def test_deploy_scripts_source_ocr_backend_env_lib(self) -> None:
         for script_path in (
