@@ -406,10 +406,16 @@ cd /opt/medai-offline/medai-offline-20260609
 活库升级的标准命令：
 
 ```bash
-./import-seed.sh                      # dry-run，生成现场审计报告
+./import-seed.sh                      # 活库上该命令会以失败退出（预期门禁行为），
+                                      # 同时生成现场审计报告与三步 next_actions，不会执行 dry-run
 # 人工评审 + 签核 reports/runtime-seed-replace-scope-audit-*.json 的副本
 ./import-seed.sh --execute --replace-runtime --scope-audit /path/to/signed-audit.json
 ```
+
+注意：第一条命令在活库上**不是 dry-run**——脚本检测到院内业务数据后会直接拒绝并退出
+（这是预期的安全门禁），退出前已把现场替换范围审计报告写入 `reports/`，回执的
+`next_actions` 里给出后续三步（评审审计 → 签核副本 → 带 `--replace-runtime --scope-audit`
+重跑）。只有全新部署/空库才会走到 dry-run。
 
 **升级失败回滚：**
 

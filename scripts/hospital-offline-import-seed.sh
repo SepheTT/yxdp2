@@ -484,6 +484,10 @@ command -v python3 >/dev/null 2>&1 || die "missing command: python3"
 [[ -f "$DEPLOY_DIR/docker-compose.prod.yml" ]] || die "missing docker-compose.prod.yml in $DEPLOY_DIR"
 [[ -f "$DEPLOY_DIR/.env.production" ]] || die "missing .env.production in $DEPLOY_DIR"
 [[ -d "$DEPLOY_DIR/scripts" ]] || die "missing scripts dir in $DEPLOY_DIR"
+# The audit scripts run INSIDE the backend container from a copy of
+# $DEPLOY_DIR/scripts; fail fast on the host if the release predates them.
+[[ -f "$DEPLOY_DIR/scripts/audit_offline_schema_compatibility.py" && -f "$DEPLOY_DIR/scripts/audit_runtime_seed_replace_scope.py" ]] \
+  || die "release 过旧：缺少审计脚本，请先 ./install.sh --mode update 升级 release"
 if [[ -n "$SCOPE_AUDIT_PATH" && ! -f "$SCOPE_AUDIT_PATH" ]]; then
   die "scope audit report not found: $SCOPE_AUDIT_PATH"
 fi
@@ -582,7 +586,11 @@ inflight_requires_confirmation="$(json_field "$SCOPE_AUDIT_INFLIGHT_PATH" requir
 log "replace-scope audit ok: has_hospital_data=$HAS_HOSPITAL_DATA ($SCOPE_AUDIT_INFLIGHT_PATH)"
 
 report_stage "resolve_replace_mode"
-if [[ "$HAS_HOSPITAL_DATA" == "false" ]]; then
+# Treat the DB as live when the audit flags hospital data OR demands manual
+# confirmation (requires_manual_confirmation=true can fire even when
+# has_hospital_data=false, e.g. ambiguous evidence); both paths then require
+# explicit --replace-runtime + a signed --scope-audit.
+if [[ "$HAS_HOSPITAL_DATA" == "false" && "$inflight_requires_confirmation" != "true" ]]; then
   case "$REPLACE_MODE" in
     on)
       REPLACE_RUNTIME="true"; REPLACE_DECISION="explicit" ;;
@@ -594,11 +602,16 @@ if [[ "$HAS_HOSPITAL_DATA" == "false" ]]; then
       log "no hospital data detected: auto-enabling replace (fresh install)" ;;
   esac
 else
+  if [[ "$HAS_HOSPITAL_DATA" == "true" ]]; then
+    live_reason="target DB contains hospital data"
+  else
+    live_reason="replace-scope audit set requires_manual_confirmation=true (treated as a live DB even though has_hospital_data=false)"
+  fi
   if [[ "$REPLACE_MODE" != "on" || -z "$SCOPE_AUDIT_PATH" ]]; then
     report_next "1) review the in-flight replace-scope audit: $SCOPE_AUDIT_INFLIGHT_PATH (confirmation_required + existing_data_assessment.evidence)"
     report_next "2) after human sign-off, edit a copy of that audit report: set manual_confirmation.accepted=true and fill confirmed_by/confirmed_at"
     report_next "3) take/verify a full backup, then rerun: ./import-seed.sh --execute --replace-runtime --scope-audit <signed-audit.json>"
-    die "target DB contains hospital data; refusing to import without explicit --replace-runtime AND a signed --scope-audit report (audit: $SCOPE_AUDIT_INFLIGHT_PATH)"
+    die "$live_reason; refusing to import without explicit --replace-runtime AND a signed --scope-audit report (audit: $SCOPE_AUDIT_INFLIGHT_PATH)"
   fi
   REPLACE_RUNTIME="true"
   REPLACE_DECISION="explicit_with_signed_audit"
@@ -676,6 +689,12 @@ if [[ "$BACKUP_REQUIRED" == "true" ]]; then
       estimated_kb=$((estimated_kb + pg_kb))
     else
       report_warn "disk preflight: cannot measure postgres data size at $DEPLOY_DIR/infra/postgres (du failed, may need root); item skipped in the estimate"
+    fi
+    qdrant_kb="$(du -sk "$DEPLOY_DIR/infra/qdrant" 2>/dev/null | awk '{print $1}' || true)"
+    if [[ "$qdrant_kb" =~ ^[0-9]+$ ]]; then
+      estimated_kb=$((estimated_kb + qdrant_kb))
+    else
+      report_warn "disk preflight: cannot measure qdrant data size at $DEPLOY_DIR/infra/qdrant (du failed, may need root); item skipped in the estimate"
     fi
     mkdir -p "$DEPLOY_DIR/backups" 2>/dev/null || true
     avail_kb="$(df -Pk "$DEPLOY_DIR/backups" 2>/dev/null | awk 'NR==2 {print $4}' || true)"

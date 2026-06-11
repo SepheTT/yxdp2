@@ -259,9 +259,14 @@ def _load_seed_manifest(package: Path) -> dict:
     # runtime_seed.json is the FIRST member of the export tarball; walk
     # sequentially with tar.next() instead of getmember() so a multi-GB
     # package is not fully scanned just to read its manifest.
+    def _strip_dot_slash(name: str) -> str:
+        # NOT lstrip("./"): that strips any leading '.'/'/' chars and would
+        # mangle names like "...foo".
+        return name[2:] if name.startswith("./") else name
+
     with tarfile.open(package, "r:gz") as tar:
         member = tar.next()
-        while member is not None and member.name.lstrip("./") != "runtime_seed.json":
+        while member is not None and _strip_dot_slash(member.name) != "runtime_seed.json":
             member = tar.next()
         if member is None:
             raise RuntimeError("runtime_seed.json not found in package")
