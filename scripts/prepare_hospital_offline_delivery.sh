@@ -336,10 +336,45 @@ delivery_source_commit="$(git -C "$ROOT_DIR" rev-parse HEAD 2>/dev/null || true)
 [[ -n "$delivery_source_commit" ]] || log "warning: cannot resolve git HEAD; delivery_source_commit left empty"
 prepare_script_sha="$(sha256sum "${BASH_SOURCE[0]}" | awk '{print $1}')"
 
+# Release/seed provenance MUST reflect the actual packages, never hardcoded
+# constants (a hardcoded git sha would misreport which code the hospital runs,
+# and is surfaced verbatim in the offline-delivery status UI). Resolution order:
+#   1. release: sidecar "<release>.RELEASE.json" written by build.sh (real sha + image_tag);
+#   2. image_tag fallback: parsed from the "medai-release-<tag>.tar.gz" filename;
+#   3. anything still unknown -> empty + a provenance warning (honest, not a lie).
+provenance_warnings=""
+release_git_sha=""
+image_tag=""
+release_sidecar="${RELEASE_PATH%.tar.gz}.RELEASE.json"
+if [[ -f "$release_sidecar" ]]; then
+  release_git_sha="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("sha",""))' "$release_sidecar" 2>/dev/null || true)"
+  image_tag="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("image_tag",""))' "$release_sidecar" 2>/dev/null || true)"
+fi
+# image_tag fallback from filename: medai-release-<tag>.tar.gz
+if [[ -z "$image_tag" ]]; then
+  rel_base="$(basename "$RELEASE_PATH")"
+  if [[ "$rel_base" =~ ^medai-release-(.+)\.tar\.gz$ ]]; then
+    image_tag="${BASH_REMATCH[1]}"
+  fi
+fi
+[[ -n "$release_git_sha" ]] || provenance_warnings+="release_git_sha unknown (no RELEASE.json sidecar next to $(basename "$RELEASE_PATH")); rebuild the release with the current build.sh to embed full provenance"$'\n'
+[[ -n "$image_tag" ]] || provenance_warnings+="image_tag could not be determined from the release filename"$'\n'
+# seed export commit from filename convention: runtime-seed-<sha>-<date>-...
+export_code_sha=""
+seed_base="$(basename "$SEED_PATH")"
+if [[ "$seed_base" =~ ^runtime-seed-([0-9a-f]+)- ]]; then
+  export_code_sha="${BASH_REMATCH[1]}"
+fi
+[[ -n "$export_code_sha" ]] || provenance_warnings+="export_code_sha could not be parsed from the seed filename ($seed_base)"$'\n'
+
 PM_SOURCE_COMMIT="$delivery_source_commit" \
 PM_SCRIPT_VERSION="$PREPARE_SCRIPT_VERSION" \
 PM_SCRIPT_SHA256="$prepare_script_sha" \
 PM_SEED_FORMAT_VERSION="$SEED_FORMAT_VERSION" \
+PM_RELEASE_GIT_SHA="$release_git_sha" \
+PM_IMAGE_TAG="$image_tag" \
+PM_EXPORT_CODE_SHA="$export_code_sha" \
+PM_PROVENANCE_WARNINGS="$provenance_warnings" \
 python3 - "$OUTPUT_DIR/DEPLOYMENT_MANIFEST.json" "$release_name" "$release_sha" "$seed_name" "$seed_sha" "$RELEASE_PATH" "$SEED_PATH" <<'PY'
 import json
 import os
@@ -357,14 +392,14 @@ manifest = {
     "application": {
         "release_package": release_name,
         "release_sha256": release_sha,
-        "release_git_sha": "fbf076d54ef75f6981eca6ad5cfb98a3deab73aa",
-        "image_tag": "fbf076d5",
+        "release_git_sha": os.environ.get("PM_RELEASE_GIT_SHA") or None,
+        "image_tag": os.environ.get("PM_IMAGE_TAG") or None,
         "middle_machine_source_path": release_source,
     },
     "runtime_seed": {
         "seed_package": seed_name,
         "seed_sha256": seed_sha,
-        "export_code_sha": "949668df699342af453f2144877dc2219c745932",
+        "export_code_sha": os.environ.get("PM_EXPORT_CODE_SHA") or None,
         "middle_machine_source_path": seed_source,
         "validated": {
             "ok": True,
@@ -403,6 +438,9 @@ manifest = {
         "EMBEDDING_DIM",
         "ADAPTER_INTERNAL_TOKEN",
         "OCR backend endpoint/key",
+    ],
+    "provenance_warnings": [
+        w for w in os.environ.get("PM_PROVENANCE_WARNINGS", "").split("\n") if w.strip()
     ],
 }
 with open(target, "w", encoding="utf-8") as f:

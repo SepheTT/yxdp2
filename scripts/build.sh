@@ -417,9 +417,16 @@ assemble_package() {
   local tarball="$ROOT_DIR/releases/medai-release-${SHA_SHORT}.tar.gz"
   tar -czf "$tarball" -C "$TMPDIR_BUILD" "medai-release-$SHA_SHORT"
 
+  # Sidecar provenance: a copy of RELEASE.json next to the tarball so the
+  # offline-delivery prep step can read the real git sha / image_tag WITHOUT
+  # decompressing the multi-GB tarball to reach the in-package RELEASE.json.
+  # prepare_hospital_offline_delivery.sh reads "<tarball-without-.tar.gz>.RELEASE.json".
+  cp "$pkg_dir/RELEASE.json" "${tarball%.tar.gz}.RELEASE.json"
+
   local size_mb
   size_mb="$(du -m "$tarball" | cut -f1)"
   log "发布包已生成: $tarball (${size_mb}MB)"
+  log "  provenance sidecar: ${tarball%.tar.gz}.RELEASE.json"
 }
 
 # ---------------------------------------------------------------------------

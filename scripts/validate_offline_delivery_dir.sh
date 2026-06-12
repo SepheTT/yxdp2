@@ -141,6 +141,19 @@ else:
             warnings.append(f"unexpected manifest schema_version: {schema!r}")
 
 if isinstance(manifest, dict):
+    # Surface provenance gaps here (delivery time) rather than only at hospital
+    # import: the hard gate is import-seed.sh's preflight, but seeing this in the
+    # validate report lets the deliverer rebuild before shipping.
+    for pw in manifest.get("provenance_warnings") or []:
+        warnings.append(f"provenance: {pw}")
+    app_provenance = manifest.get("application") or {}
+    if not app_provenance.get("release_git_sha"):
+        warnings.append(
+            "release_git_sha is null: cannot prove which code revision this release "
+            "was built from (rebuild with current build.sh for a RELEASE.json sidecar)"
+        )
+
+if isinstance(manifest, dict):
     # --- release package ---
     app = manifest.get("application") or {}
     release_name = app.get("release_package") or ""
