@@ -21,6 +21,7 @@ import {
   Network,
   Wrench,
   ArchiveRestore,
+  PackageCheck,
 } from 'lucide-react'
 import type { SidebarData } from './types'
 
@@ -120,8 +121,16 @@ export const PLATFORM_CONFIG_ITEM = {
   icon: Wrench,
 }
 
+// Read-only offline delivery receipts status page (no actions, no polling).
+export const OFFLINE_DELIVERY_ITEM = {
+  title: '离线交付状态',
+  url: '/platform-config/offline-delivery',
+  icon: PackageCheck,
+}
+
 export const ADMIN_ITEMS = [
   PLATFORM_CONFIG_ITEM,
+  OFFLINE_DELIVERY_ITEM,
   {
     title: '用户管理',
     url: '/users',
