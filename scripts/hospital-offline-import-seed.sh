@@ -585,12 +585,20 @@ inflight_requires_confirmation="$(json_field "$SCOPE_AUDIT_INFLIGHT_PATH" requir
   || die "replace-scope audit did not yield existing_data_assessment.has_hospital_data (see $SCOPE_AUDIT_INFLIGHT_PATH)"
 log "replace-scope audit ok: has_hospital_data=$HAS_HOSPITAL_DATA ($SCOPE_AUDIT_INFLIGHT_PATH)"
 
+# Single source of truth for "is this a live DB?". The audit flags a live DB
+# either by hospital data OR by demanding manual confirmation
+# (requires_manual_confirmation=true can fire when has_hospital_data=false, e.g.
+# TRUNCATE ... CASCADE would wipe rows in cascade-affected tables outside the
+# seed table list). BOTH the replace gate AND the forced-backup trigger must use
+# THIS variable — diverging the two conditions previously let a signed
+# has_hospital_data=false + requires_confirmation=true replace run without a backup.
+IS_LIVE_DB="false"
+if [[ "$HAS_HOSPITAL_DATA" == "true" || "$inflight_requires_confirmation" == "true" ]]; then
+  IS_LIVE_DB="true"
+fi
+
 report_stage "resolve_replace_mode"
-# Treat the DB as live when the audit flags hospital data OR demands manual
-# confirmation (requires_manual_confirmation=true can fire even when
-# has_hospital_data=false, e.g. ambiguous evidence); both paths then require
-# explicit --replace-runtime + a signed --scope-audit.
-if [[ "$HAS_HOSPITAL_DATA" == "false" && "$inflight_requires_confirmation" != "true" ]]; then
+if [[ "$IS_LIVE_DB" != "true" ]]; then
   case "$REPLACE_MODE" in
     on)
       REPLACE_RUNTIME="true"; REPLACE_DECISION="explicit" ;;
@@ -622,7 +630,7 @@ if [[ -n "$SCOPE_AUDIT_PATH" ]]; then
   report_stage "scope_audit_binding"
   seed_mtime_epoch="$(python3 -c 'import os,sys; print(int(os.path.getmtime(sys.argv[1])))' "$SEED_PACKAGE")"
   require_signoff_args=()
-  if [[ "$HAS_HOSPITAL_DATA" == "true" || "$inflight_requires_confirmation" == "true" ]]; then
+  if [[ "$IS_LIVE_DB" == "true" ]]; then
     # Bind sign-off to the CURRENT DB state, not the (possibly stale /
     # other-environment) state recorded inside the provided audit.
     require_signoff_args=(--require-signoff)
@@ -649,7 +657,10 @@ if [[ "$REPLACE_RUNTIME" == "true" ]]; then
 fi
 
 # Backup is required whenever a destructive replace runs against a live DB.
-if [[ "$HAS_HOSPITAL_DATA" == "true" && "$REPLACE_RUNTIME" == "true" ]]; then
+# IS_LIVE_DB (not HAS_HOSPITAL_DATA) is the trigger: a signed replace on a DB
+# flagged live solely via requires_manual_confirmation (cascade-affected rows,
+# has_hospital_data=false) is still destructive and must be backed up first.
+if [[ "$IS_LIVE_DB" == "true" && "$REPLACE_RUNTIME" == "true" ]]; then
   BACKUP_REQUIRED="true"
   BACKUP_STATUS="deferred_to_execute"
 fi
