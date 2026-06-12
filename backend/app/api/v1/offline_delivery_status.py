@@ -151,7 +151,12 @@ def _pick_latest(
         candidates = [
             p
             for p in reports_dir.iterdir()
-            if p.is_file() and p.name.startswith(prefix) and p.name.endswith(".json")
+            # isascii(): receipt filenames are pure ASCII by contract; this also
+            # keeps surrogate-escaped (non-UTF-8) names out of the JSON response.
+            if p.is_file()
+            and p.name.isascii()
+            and p.name.startswith(prefix)
+            and p.name.endswith(".json")
         ]
     except OSError:
         return None, None
@@ -211,7 +216,9 @@ def _load_entry(path: Path, kind: str, known_schemas: frozenset[str]) -> dict[st
     try:
         raw = path.read_text(encoding="utf-8")
         parsed = json.loads(raw)
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+    # RecursionError: json.loads on pathologically deep nesting is NOT a
+    # JSONDecodeError; it must not break the whole status endpoint.
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
         entry["status"] = "unreadable"
         entry["reason"] = f"JSON 解析失败（文件损坏或写入未完成）: {exc}"
         return entry
@@ -229,7 +236,14 @@ def _load_entry(path: Path, kind: str, known_schemas: frozenset[str]) -> dict[st
         )
         return entry
 
-    report = _redact(parsed)
+    try:
+        report = _redact(parsed)
+    except RecursionError:
+        # Parse succeeded just under the recursion limit but redaction starts
+        # from a deeper frame; treat as unreadable rather than 500.
+        entry["status"] = "unreadable"
+        entry["reason"] = "回执嵌套层级过深，无法安全脱敏，已跳过"
+        return entry
     entry["report"] = report
     created_at = report.get("created_at")
     entry["created_at"] = created_at if isinstance(created_at, str) else None
