@@ -333,7 +333,16 @@ class TestRedaction(OfflineDeliveryStatusTestBase):
                     {"key": "LLM_API_KEY", "set": True, "masked": True},
                 ],
                 runtime_seed_modes={
-                    "keys_requiring_manual_entry": ["LLM_API_KEY", "EMBEDDING_API_KEY"],
+                    # the REAL seed-modes hints from import_seed_checks.py: they must
+                    # survive the second-layer redaction intact (no "<field>: value"
+                    # shape that would mask the first word of the hint).
+                    "keys_requiring_manual_entry": [
+                        "Re-enter all LLM provider API keys after import (seed exported "
+                        "in skeleton mode; providers shipped disabled without keys; DB "
+                        "field llm_provider.api_key)",
+                        "Re-issue tenant API keys after import (external keys omitted "
+                        "from the seed in metadata_only mode; DB field external_api_keys)",
+                    ],
                 },
                 effective_config_summary={"llm_api_key": "sk-rawsecretvalue123"},
             ),
@@ -343,11 +352,11 @@ class TestRedaction(OfflineDeliveryStatusTestBase):
         # config item names visible
         self.assertEqual(cfg["required"][0]["key"], "DOMAIN_NAME")
         self.assertEqual(cfg["required"][1]["key"], "LLM_API_KEY")
-        # manual-entry hints visible
-        self.assertEqual(
-            cfg["runtime_seed_modes"]["keys_requiring_manual_entry"],
-            ["LLM_API_KEY", "EMBEDDING_API_KEY"],
-        )
+        # manual-entry hint sentences survive intact (not mangled by redaction)
+        hints = cfg["runtime_seed_modes"]["keys_requiring_manual_entry"]
+        self.assertTrue(all("***redacted***" not in h for h in hints), hints)
+        self.assertTrue(any("llm_provider.api_key" in h for h in hints))
+        self.assertTrue(any("external_api_keys" in h for h in hints))
         # but an actual secret VALUE is still masked
         self.assertEqual(cfg["effective_config_summary"]["llm_api_key"], "***redacted***")
 

@@ -307,15 +307,20 @@ def cmd_seed_modes(args: argparse.Namespace) -> int:
     llm_key_mode = options.get("llm_key_mode")
     external_key_mode = options.get("external_key_mode")
     keys: list[str] = []
+    # Phrasing note: keep these hints clear of a "<field>: value" shape - the
+    # status-API second-layer redaction masks the first token after a sensitive
+    # "key:" and would mangle the message. Put the DB field ref in trailing
+    # parentheses instead.
     if llm_key_mode == "skeleton":
         keys.append(
-            "llm_provider.api_key: seed exported in skeleton mode (providers shipped "
-            "disabled without keys); re-enter all LLM provider API keys after import"
+            "Re-enter all LLM provider API keys after import (seed exported in "
+            "skeleton mode; providers shipped disabled without keys; DB field "
+            "llm_provider.api_key)"
         )
     if external_key_mode == "metadata_only":
         keys.append(
-            "external_api_keys: omitted from the seed (metadata_only); re-issue "
-            "tenant API keys after import"
+            "Re-issue tenant API keys after import (external keys omitted from the "
+            "seed in metadata_only mode; DB field external_api_keys)"
         )
     source = "seed_manifest_options" if (llm_key_mode or external_key_mode) else "unavailable"
     _emit({
