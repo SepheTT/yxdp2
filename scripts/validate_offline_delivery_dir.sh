@@ -22,6 +22,7 @@ set -Eeuo pipefail
 
 DELIVERY_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPORT_DIR=""
+ALLOW_UNPROVABLE_RELEASE="false"
 
 log() { printf '[validate-delivery] %s\n' "$*" >&2; }
 die() { printf '[validate-delivery][error] %s\n' "$*" >&2; exit 1; }
@@ -30,6 +31,7 @@ usage() {
   cat <<'EOF'
 Usage:
   ./validate_offline_delivery_dir.sh [--delivery-dir DIR] [--report-dir DIR]
+                                     [--allow-unprovable-release]
 
 Defaults:
   delivery dir: the directory containing this script
@@ -39,6 +41,14 @@ Validates the offline delivery directory against DEPLOYMENT_MANIFEST.json and
 writes a JSON report (offline-delivery-dir-validate-report/v1). Needs only
 standard unix tools + python3 (no docker, no DB); safe to run both on the
 middle machine before handover and on the hospital host before install.
+
+A release with no provable provenance (null application.release_git_sha, i.e.
+no RELEASE.json sidecar) is a BLOCKER by default: such a release was likely
+built before this Phase 1 work and will be rejected by import-seed.sh's preflight
+at the hospital anyway, so we fail early at packaging time.
+  --allow-unprovable-release  downgrade that blocker to a warning. REHEARSAL
+                              ONLY (verification machine) - never ship an
+                              unprovable release to a hospital.
 EOF
 }
 
@@ -48,6 +58,8 @@ while [[ $# -gt 0 ]]; do
       DELIVERY_DIR="${2:-}"; shift 2 ;;
     --report-dir)
       REPORT_DIR="${2:-}"; shift 2 ;;
+    --allow-unprovable-release)
+      ALLOW_UNPROVABLE_RELEASE="true"; shift ;;
     -h|--help)
       usage; exit 0 ;;
     *)
@@ -67,6 +79,7 @@ REPORT_PATH="$REPORT_DIR/offline-delivery-dir-validate-report-$(date +%Y%m%d-%H%
 # concatenates JSON. The report contains no secrets by construction: only
 # file names, SHA256 values and check results.
 status=0
+VALIDATE_ALLOW_UNPROVABLE_RELEASE="$ALLOW_UNPROVABLE_RELEASE" \
 python3 - "$DELIVERY_DIR" "$REPORT_PATH" <<'PY' || status=$?
 from __future__ import annotations
 
@@ -147,11 +160,23 @@ if isinstance(manifest, dict):
     for pw in manifest.get("provenance_warnings") or []:
         warnings.append(f"provenance: {pw}")
     app_provenance = manifest.get("application") or {}
+    allow_unprovable = os.environ.get("VALIDATE_ALLOW_UNPROVABLE_RELEASE") == "true"
     if not app_provenance.get("release_git_sha"):
-        warnings.append(
+        msg = (
             "release_git_sha is null: cannot prove which code revision this release "
-            "was built from (rebuild with current build.sh for a RELEASE.json sidecar)"
+            "was built from (no RELEASE.json sidecar). An unprovable release is "
+            "almost certainly pre-Phase-1 and import-seed.sh will reject it at the "
+            "hospital; rebuild it with the current build.sh."
         )
+        if allow_unprovable:
+            warnings.append(msg + " [--allow-unprovable-release: downgraded to warning]")
+        else:
+            blockers.append(msg)
+            next_actions.append(
+                "rebuild the release with the current build.sh (it writes a RELEASE.json "
+                "sidecar), or pass --allow-unprovable-release for a verification-machine "
+                "rehearsal only (never for a hospital delivery)"
+            )
 
 if isinstance(manifest, dict):
     # --- release package ---

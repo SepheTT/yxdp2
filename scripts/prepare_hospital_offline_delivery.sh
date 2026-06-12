@@ -16,6 +16,7 @@ RELEASE_PATH="${RELEASE_PATH:-$DEFAULT_RELEASE}"
 SEED_PATH="${SEED_PATH:-$DEFAULT_SEED}"
 OUTPUT_DIR="${OUTPUT_DIR:-$DEFAULT_OUTPUT}"
 COPY_MODE="${COPY_MODE:-hardlink}"
+ALLOW_UNPROVABLE_RELEASE="false"
 
 # Version of this prepare script; recorded in DEPLOYMENT_MANIFEST.json as
 # generated_by_script_version. Bump when the delivery layout changes.
@@ -49,6 +50,8 @@ while [[ $# -gt 0 ]]; do
       COPY_MODE="copy"; shift ;;
     --hardlink)
       COPY_MODE="hardlink"; shift ;;
+    --allow-unprovable-release)
+      ALLOW_UNPROVABLE_RELEASE="true"; shift ;;
     -h|--help)
       usage; exit 0 ;;
     *)
@@ -451,8 +454,14 @@ PY
 # Pre-handover self-check: the same script ships in the delivery dir so the
 # hospital side can rerun it after physical-media transfer, before install.
 log "running delivery directory self-check"
+validate_flags=()
+if [[ "$ALLOW_UNPROVABLE_RELEASE" == "true" ]]; then
+  validate_flags+=(--allow-unprovable-release)
+  log "warning: --allow-unprovable-release set; release provenance gap will be a warning (REHEARSAL ONLY)"
+fi
 "$OUTPUT_DIR/validate_offline_delivery_dir.sh" --delivery-dir "$OUTPUT_DIR" \
-  || die "delivery directory self-check failed; see $OUTPUT_DIR/reports/"
+  ${validate_flags[@]+"${validate_flags[@]}"} \
+  || die "delivery directory self-check failed (likely an unprovable release; rebuild it or pass --allow-unprovable-release for a rehearsal); see $OUTPUT_DIR/reports/"
 
 log "delivery directory ready: $OUTPUT_DIR"
 log "manifest: $OUTPUT_DIR/DEPLOYMENT_MANIFEST.json"

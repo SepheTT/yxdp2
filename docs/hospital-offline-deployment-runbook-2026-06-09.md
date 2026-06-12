@@ -64,6 +64,13 @@ cat /opt/yxdp2-main.new/offline-delivery/medai-offline-20260609/DEPLOYMENT_MANIF
 （`validate_offline_delivery_dir.sh`），自检失败时 prepare 直接报错退出。
 也可以随时手工重跑：
 
+> 来源不可证的 release（`DEPLOYMENT_MANIFEST.json` 的 `application.release_git_sha`
+> 为 null，即 release 包旁没有 `RELEASE.json` sidecar）会被自检判为 **blocker**：
+> 这种包几乎一定是 Phase 1 之前构建的，到院内 `import-seed.sh` 预检也会被拒，
+> 所以在中间机打包阶段就拦住。正式交付请用当前 `build.sh` 重新构建 release（会自动
+> 生成 sidecar）。仅在验证机演练、确实要用旧包时，才给 prepare 或 validate 传
+> `--allow-unprovable-release` 把它降级为 warning——**绝不可用于院内交付**。
+
 ```bash
 cd /opt/yxdp2-main.new/offline-delivery/medai-offline-20260609
 ./validate_offline_delivery_dir.sh
