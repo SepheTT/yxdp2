@@ -68,8 +68,12 @@ trap offline_report_on_unexpected_error ERR
 RELEASE_SHA256=""
 IMAGE_TAG=""
 SERVICES_STARTED=()
+ENV_PROD_BACKED_UP=false
+ENV_PROD_BACKUP_PATH=""
+ENV_PROD_DIFF_JSON="{}"
 
-# Script-specific report fields. No secrets here: mode/paths/sha/tag/services.
+# Script-specific report fields. No secrets here: mode/paths/sha/tag/services,
+# plus env_production_diff (key NAMES only — values never enter the report).
 offline_report_build_extra() {
   OI_MODE="$MODE" \
   OI_RELEASE_PACKAGE="${RELEASE_PACKAGE:-}" \
@@ -77,6 +81,9 @@ offline_report_build_extra() {
   OI_IMAGE_TAG="$IMAGE_TAG" \
   OI_OFFLINE_DIR="$OFFLINE_DIR" \
   OI_SERVICES="$(offline_joined ${SERVICES_STARTED[@]+"${SERVICES_STARTED[@]}"})" \
+  OI_ENV_BACKED_UP="$ENV_PROD_BACKED_UP" \
+  OI_ENV_BACKUP_PATH="$ENV_PROD_BACKUP_PATH" \
+  OI_ENV_DIFF_JSON="$ENV_PROD_DIFF_JSON" \
   python3 - <<'PY'
 import json
 import os
@@ -87,6 +94,13 @@ def items(name: str):
     return [line for line in raw.split("\n") if line.strip()]
 
 
+try:
+    diff = json.loads(os.environ.get("OI_ENV_DIFF_JSON") or "{}")
+    if not isinstance(diff, dict):
+        diff = {}
+except Exception:
+    diff = {}
+
 print(json.dumps({
     "mode": os.environ.get("OI_MODE", ""),
     "release_package": os.environ.get("OI_RELEASE_PACKAGE", ""),
@@ -94,6 +108,13 @@ print(json.dumps({
     "image_tag": os.environ.get("OI_IMAGE_TAG", ""),
     "offline_dir": os.environ.get("OI_OFFLINE_DIR", ""),
     "services_started": items("OI_SERVICES"),
+    "env_production_diff": {
+        "backed_up": os.environ.get("OI_ENV_BACKED_UP", "false") == "true",
+        "backup_path": os.environ.get("OI_ENV_BACKUP_PATH", ""),
+        "added_keys": diff.get("added_keys", []),
+        "removed_keys": diff.get("removed_keys", []),
+        "changed_keys": diff.get("changed_keys", []),
+    },
 }, ensure_ascii=False))
 PY
 }
@@ -144,67 +165,16 @@ print(cur or "")
 PY
 }
 
+# Single source of truth for the merge rules is scripts/lib/merge_hospital_env.py
+# (template rendering + hospital.env overrides + custom-key tail section +
+# EXTERNAL_API_TOKEN removal). Do NOT re-implement env merging here; check-env
+# shares the same parser via that lib.
 merge_env() {
   local template="$1"
   local overrides="$2"
   local output="$3"
-  python3 - "$template" "$overrides" "$output" <<'PY'
-from __future__ import annotations
-
-import re
-import sys
-from pathlib import Path
-
-
-def parse_env(path: Path) -> dict[str, str]:
-    result: dict[str, str] = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
-        raw = line.strip()
-        if not raw or raw.startswith("#"):
-            continue
-        if raw.startswith("export "):
-            raw = raw[len("export "):].strip()
-        if "=" not in raw:
-            continue
-        key, value = raw.split("=", 1)
-        key = key.strip()
-        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
-            continue
-        value = value.strip()
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
-            value = value[1:-1]
-        result[key] = value
-    return result
-
-
-template = Path(sys.argv[1])
-overrides = parse_env(Path(sys.argv[2]))
-# This token is only for verify.sh to call /api/v1/external/skills from the
-# operator shell. It is intentionally not written into .env.production.
-overrides.pop("EXTERNAL_API_TOKEN", None)
-output = Path(sys.argv[3])
-lines = template.read_text(encoding="utf-8").splitlines()
-seen: set[str] = set()
-rendered: list[str] = []
-for line in lines:
-    match = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$", line)
-    if match:
-        key = match.group(1)
-        if key in overrides:
-            rendered.append(f"{key}={overrides[key]}")
-            seen.add(key)
-            continue
-    rendered.append(line)
-
-missing = [key for key in overrides if key not in seen]
-if missing:
-    rendered.append("")
-    rendered.append("# === Hospital offline overrides not present in template ===")
-    for key in missing:
-        rendered.append(f"{key}={overrides[key]}")
-
-output.write_text("\n".join(rendered).rstrip() + "\n", encoding="utf-8")
-PY
+  python3 "$SCRIPT_DIR/lib/merge_hospital_env.py" merge "$template" "$overrides" "$output" \
+    --generated-by "hospital-offline-install.sh" --source "$overrides"
 }
 
 report_stage "preflight"
@@ -223,8 +193,8 @@ IMAGE_TAG="$(manifest_value application.image_tag || true)"
 
 report_stage "check_env"
 [[ -f "$HOSPITAL_ENV" ]] || die "env file not found: $HOSPITAL_ENV"
-"$SCRIPT_DIR/hospital-offline-check-env.sh" --env "$HOSPITAL_ENV" \
-  || die "hospital.env validation failed (see check-env output above)"
+"$SCRIPT_DIR/hospital-offline-check-env.sh" --env "$HOSPITAL_ENV" --report-dir "$REPORT_DIR" \
+  || die "hospital.env validation failed (see check-env output above and its offline-config-check report)"
 
 report_stage "verify_release_package"
 if [[ -z "$RELEASE_PACKAGE" ]]; then
@@ -272,9 +242,30 @@ PY
 )"
 mkdir -p "$storage_host_path"
 
+# Back up an existing .env.production before regenerating it (mode update /
+# re-run). Keeps 600 perms; the install receipt records a key-level diff.
+if [[ -f "$DEPLOY_DIR/.env.production" ]]; then
+  ENV_PROD_BACKUP_PATH="$DEPLOY_DIR/.env.production.bak.$(date +%Y%m%d-%H%M%S)"
+  cp -p "$DEPLOY_DIR/.env.production" "$ENV_PROD_BACKUP_PATH" \
+    || die "cannot back up existing .env.production to $ENV_PROD_BACKUP_PATH"
+  chmod 600 "$ENV_PROD_BACKUP_PATH" 2>/dev/null || true
+  ENV_PROD_BACKED_UP=true
+  log "backed up existing .env.production to $ENV_PROD_BACKUP_PATH"
+fi
+
 log "writing $DEPLOY_DIR/.env.production from hospital.env"
 merge_env "$DEPLOY_DIR/.env.production.template" "$HOSPITAL_ENV" "$DEPLOY_DIR/.env.production"
 chmod 600 "$DEPLOY_DIR/.env.production" 2>/dev/null || true
+
+# Masked key-level diff vs the backup for the install receipt
+# (env_production_diff): key NAMES only, never values.
+if [[ "$ENV_PROD_BACKED_UP" == true ]]; then
+  if ! ENV_PROD_DIFF_JSON="$(python3 "$SCRIPT_DIR/lib/merge_hospital_env.py" diff \
+      "$ENV_PROD_BACKUP_PATH" "$DEPLOY_DIR/.env.production")"; then
+    ENV_PROD_DIFF_JSON="{}"
+    report_warn "env diff computation failed; env_production_diff key lists are empty (backup kept: $ENV_PROD_BACKUP_PATH)"
+  fi
+fi
 
 # Publish the delivery manifest to ${STORAGE_HOST_PATH}/offline-reports/ now
 # that .env.production exists (best-effort; warning only on failure).

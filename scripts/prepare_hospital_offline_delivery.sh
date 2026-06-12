@@ -19,7 +19,7 @@ COPY_MODE="${COPY_MODE:-hardlink}"
 
 # Version of this prepare script; recorded in DEPLOYMENT_MANIFEST.json as
 # generated_by_script_version. Bump when the delivery layout changes.
-PREPARE_SCRIPT_VERSION="prepare_hospital_offline_delivery/v2"
+PREPARE_SCRIPT_VERSION="prepare_hospital_offline_delivery/v3"
 SEED_FORMAT_VERSION="runtime-seed/v1"
 
 log() { printf '[prepare-offline] %s\n' "$*" >&2; }
@@ -84,47 +84,72 @@ copy_artifact() {
 write_hospital_env_example() {
   local path="$1"
   cat >"$path" <<'EOF'
-# Hospital-specific configuration. Fill only the values below, then run:
-#   ./install.sh
+# =============================================================================
+# hospital.env — 唯一人工配置入口 (the ONLY file operators edit)
+#
+# Usage: cp hospital.env.example hospital.env && chmod 600 hospital.env,
+# fill section A, then run ./check-env.sh and ./install.sh.
+#
+# install.sh merges this file with the release .env.production.template into
+# /opt/medai/.env.production. Do NOT edit .env.production by hand — it is
+# regenerated (and the old copy backed up) on every install/update.
 #
 # Keep this file private. It contains passwords and API keys.
+#
+# Sections:
+#   A. 运维必须填写 (required — every hospital differs)
+#   B. 有默认值，通常不用改 (defaults — change only if the site differs)
+#   C. 脚本派生，运维不要手填 (derived by scripts — informational notes only)
+#   D. 导入后在管理端重新录入/确认 (DB-level secrets re-entered AFTER import)
+# =============================================================================
 
-# === Required basics ===
+# === A. 运维必须填写 (required) ===
+# Random values: openssl rand -hex 32 / openssl rand -base64 32
 DOMAIN_NAME=
 JWT_SECRET=
-INITIAL_ADMIN_USERNAME=admin
 INITIAL_ADMIN_PASSWORD=
 POSTGRES_PASSWORD=
 REDIS_PASSWORD=
+# Must decode to exactly 32 bytes: openssl rand -base64 32. Never lose it —
+# provider keys encrypted in the DB depend on it.
 SETTINGS_ENCRYPTION_KEY=
-STORAGE_HOST_PATH=/var/yxdp2/storage
 
-# === LLM route, recommended first rollout: legacy env route ===
-MODEL_REGISTRY_ENABLED=false
-LLM_MOCK_MODE=false
+# LLM (legacy env route; recommended first rollout — see MODEL_REGISTRY_ENABLED in B)
 LLM_API_BASE=
 LLM_API_KEY=
 LLM_MODEL_NAME=
 
-# === Embedding ===
+# Embedding (defaults match the standard bge-m3 delivery; DIM must match the
+# real model dimension)
 EMBEDDING_API_BASE=
 EMBEDDING_API_KEY=
 EMBEDDING_MODEL_NAME=bge-m3
 EMBEDDING_DIM=1024
 
-# === OCR, recommended for closed hospital network: vllm ===
+# OCR endpoint/key for the default vllm backend (alternatives in section B)
+VLLM_URL=
+VLLM_KEY=
+# Internal token between backend/worker and the OCR adapter: openssl rand -hex 32
+ADAPTER_INTERNAL_TOKEN=
+
+# === B. 有默认值，通常不用改 (defaults) ===
+INITIAL_ADMIN_USERNAME=admin
+STORAGE_HOST_PATH=/var/yxdp2/storage
+# false = legacy env route (most stable for first rollout); the model registry
+# can take over later from inside the system.
+MODEL_REGISTRY_ENABLED=false
+LLM_MOCK_MODE=false
+
+# OCR, recommended for closed hospital network: vllm
 VLM_OCR_ENABLED=true
 OCR_BACKEND=vllm
 # Leave empty for a normal full release. OCR incremental packages may set this to
 # a newer medai-ocr-adapter tag without changing backend/frontend image tags.
 OCR_ADAPTER_IMAGE_TAG=
-VLLM_URL=
-VLLM_KEY=
 VLLM_MODEL=glm-ocr
 VLLM_MAX_PAGES=4
 VLM_OCR_MAX_PAGES=4
 VLM_OCR_RETRY_LOCAL_TIMEOUT=true
-ADAPTER_INTERNAL_TOKEN=
 
 # If the hospital can access cloud MinerU instead, switch to:
 # OCR_BACKEND=mineru_api
@@ -132,7 +157,7 @@ ADAPTER_INTERNAL_TOKEN=
 # MINERU_API_TOKEN=<token>
 # VLM_OCR_RETRY_LOCAL_TIMEOUT=false
 
-# === Option: hospital self-hosted MinerU (open-source /tasks protocol) ===
+# Option: hospital self-hosted MinerU (open-source /tasks protocol).
 # Uncomment the WHOLE block (do not drop the timeout lines — compose defaults
 # 100/180 are too low for the selfhost 3-stage budget).
 # OCR_BACKEND=mineru_selfhost
@@ -146,7 +171,26 @@ ADAPTER_INTERNAL_TOKEN=
 # MINERU_DOWNLOAD_TIMEOUT_SECONDS=20
 # VLM_OCR_TIMEOUT_SECONDS=360   # must be >= APPLY+POLL+DOWNLOAD+20
 
+# === C. 脚本派生，运维不要手填 (derived — do NOT add these here) ===
+# install.sh derives/fixes these when generating .env.production; check-env.sh
+# lists their effective values in its receipt (derived[]):
+#   - 对外 API 入口 external_api_base = http(s)://<DOMAIN_NAME>/api/v1
+#   - API_INTERNAL_URL / NEXT_PUBLIC_API_BASE_URL（容器内部地址，模板固定）
+#   - VLM_OCR_API_BASE / OCR_ADAPTER_READY_URL（ocr-adapter 容器内地址，模板固定）
+#   - 报告发布目录 = ${STORAGE_HOST_PATH}/offline-reports
+#   - 生成文件 = /opt/medai/.env.production（每次 install 自动备份旧版为 .bak.<ts>）
+
+# === D. 导入后在管理端重新录入/确认 (DB-level; NOT filled in this file) ===
+# A 与 D 不是重复填写同一份 secret：
+#   - A 是 env 级 key（legacy route）：装机前填本文件，由 install.sh 写入
+#     .env.production。
+#   - D 是 DB 级 provider/token 配置：runtime seed 以 skeleton/metadata 模式
+#     导出（不含明文 key）；./import-seed.sh 之后按导入回执
+#     runtime_seed_modes.keys_requiring_manual_entry 在管理端重新录入
+#     LLM provider key / 重发 external tenant token。
+#
 # Optional: put a caller token here to let verify.sh check /api/v1/external/skills.
+# It is intentionally NEVER written into .env.production.
 EXTERNAL_API_TOKEN=
 EOF
 }
@@ -200,10 +244,13 @@ vi hospital.env
 
 - `medai-release-fbf076d5.tar.gz` is the verified application package.
 - `runtime-seed-949668df-20260609-bound.tar.gz` contains the verified runtime data for chart_qc_0519 and chart_qc_0603 external APIs.
+- `hospital.env` is the ONLY file operators edit; `.env.production` is
+  generated (and backed up) by `install.sh` — never edit it by hand.
 - LLM/OCR/Embedding credentials must be entered in `hospital.env`; they are not exported in the seed package.
-- install/import/verify write machine-readable JSON receipts into `reports/`
-  (and best-effort into `${STORAGE_HOST_PATH}/offline-reports/`). Reports are
-  written on failure too; attach the newest report when escalating issues.
+- check-env/install/import/verify write machine-readable JSON receipts into
+  `reports/` (and best-effort into `${STORAGE_HOST_PATH}/offline-reports/`).
+  Reports are written on failure too; attach the newest report when escalating
+  issues.
 EOF
 }
 
@@ -230,12 +277,14 @@ do
   chmod +x "$OUTPUT_DIR/scripts/$script"
 done
 
-# Shared report helpers sourced by the hospital-offline-* scripts above, and
-# the host-side safety checks used by import-seed (PR3: scope-audit binding,
-# disk preflight, backup artifact verification, seed key modes).
+# Shared report helpers sourced by the hospital-offline-* scripts above, the
+# host-side safety checks used by import-seed (PR3: scope-audit binding,
+# disk preflight, backup artifact verification, seed key modes), and the
+# single-source env merge/diff/parse rules used by install + check-env (PR7).
 mkdir -p "$OUTPUT_DIR/scripts/lib"
 cp "$ROOT_DIR/scripts/lib/offline-report.sh" "$OUTPUT_DIR/scripts/lib/offline-report.sh"
 cp "$ROOT_DIR/scripts/lib/import_seed_checks.py" "$OUTPUT_DIR/scripts/lib/import_seed_checks.py"
+cp "$ROOT_DIR/scripts/lib/merge_hospital_env.py" "$OUTPUT_DIR/scripts/lib/merge_hospital_env.py"
 
 # Delivery directory self-check: runs on the middle machine before handover
 # and on the hospital host before install (no docker/DB dependencies).

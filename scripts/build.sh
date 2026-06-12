@@ -390,9 +390,10 @@ assemble_package() {
   # $DEPLOY_DIR/scripts into the backend container and run them there (audit
   # scripts, PR4 config-summary/index-integrity scripts), so every
   # container-run python script must be whitelisted here or the release is
-  # broken. scripts/lib/import_seed_checks.py is NOT needed here: it runs on
-  # the HOST from the delivery dir ($SCRIPT_DIR/lib), packaged by
-  # prepare_hospital_offline_delivery.sh.
+  # broken. scripts/lib/import_seed_checks.py and merge_hospital_env.py are
+  # NOT needed here: they run on the HOST from the delivery dir
+  # ($SCRIPT_DIR/lib), packaged by prepare_hospital_offline_delivery.sh
+  # (.env.production is only ever generated on the host, never in containers).
   for script in import_seed.py reindex_kb.py runtime_seed_lib.py export_runtime_seed.py import_runtime_seed.py validate_runtime_seed.py report_runtime_seed_gaps.py audit_runtime_seed_replace_scope.py audit_offline_schema_compatibility.py check_retrieval_index_integrity.py report_effective_offline_config.py; do
     if [[ -f "$ROOT_DIR/scripts/$script" ]]; then
       cp "$ROOT_DIR/scripts/$script" "$pkg_dir/scripts/"

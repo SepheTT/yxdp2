@@ -194,6 +194,30 @@ chmod 755 /opt/medai /opt/medai-offline /var/yxdp2/storage
 
 ## 5. 填写 hospital.env
 
+`hospital.env` 是**唯一人工配置入口**：运维只编辑这一个文件。
+`/opt/medai/.env.production` 由 `install.sh` 从发布包模板 + `hospital.env`
+自动生成（文件头部记录由哪个 hospital.env、哪个脚本、何时生成），
+**不要手工编辑**；改配置一律改 `hospital.env` 后重跑
+`./check-env.sh` 和 `./install.sh --mode update`。
+
+`hospital.env.example` 按四层分组（与 `check-env.sh` 回执里的分组一一对应）：
+
+| 分组 | 含义 | 对应回执字段 |
+|---|---|---|
+| A. 运维必须填写 | 每家医院不同，装机前必填（见 5.1） | `required[]` |
+| B. 有默认值通常不用改 | 模板预填，仅站点差异时改（见 5.2/5.3） | `optional_with_default[]` |
+| C. 脚本派生 | install/模板派生写入 `.env.production`，运维不要手填 | `derived[]` |
+| D. 导入后在管理端重新录入/确认 | DB 级 provider/token 配置（见下） | `secrets[]` 中 `source=secret_required_after_import` |
+
+A 与 D **不是重复填写同一份 secret**：
+
+- A 是 env 级 key（legacy route）：装机前填 `hospital.env`，由 install 写入
+  `.env.production`。
+- D 是 DB 级 provider/token 配置：runtime seed 以 skeleton/metadata 模式导出，
+  不含明文 key；`./import-seed.sh` 之后按**导入回执**的
+  `runtime_seed_modes.keys_requiring_manual_entry` 在管理端重新录入
+  LLM provider key / 重发 external tenant token。
+
 在医院服务器执行：
 
 ```bash
@@ -354,7 +378,15 @@ cd /opt/medai-offline/medai-offline-20260609
 [check-env] OCR_BACKEND=vllm MODEL_REGISTRY_ENABLED=false
 ```
 
-如果报错，按提示补齐 `hospital.env`，不要继续安装。
+同时会在 `reports/` 写出 JSON 回执（`offline-config-check-report/v1`，
+成功失败都写）：`required[]`/`optional_with_default[]`/`derived[]`/`secrets[]`
+分别对应第 5 节的 A/B/C/D 四层，每项标注是否已设置（`set`）、来源
+（`manual`/`default`/`derived`/`secret_required_after_import`）、是否写入
+`.env.production` 与缺失时的 `next_action`。secret 只有 `set`/`masked`
+标记，**值不会进回执**。
+
+如果报错，按提示（或回执 `blockers`/`next_actions`）补齐 `hospital.env`，
+不要继续安装。
 
 ### 6.2 安装或升级程序
 
@@ -369,7 +401,9 @@ cd /opt/medai-offline/medai-offline-20260609
 2. 校验 release 包 SHA256。
 3. 把 release 包和 seed 包复制到 `/opt/medai-offline/`。
 4. 解出部署脚本到 `/opt/medai`。
-5. 用 `hospital.env` 生成 `/opt/medai/.env.production`。
+5. 用 `hospital.env` 生成 `/opt/medai/.env.production`（若已存在，先备份为
+   `.env.production.bak.<时间戳>`，权限 600；install 回执的
+   `env_production_diff` 记录新旧 key 级差异——只列 key 名，不含值）。
 6. 自动判断是首次 `install` 还是已有环境 `update`。
 7. 调用 `/opt/medai/scripts/deploy.sh install|update` 导入镜像并启动服务。
 
@@ -556,7 +590,7 @@ import 回执额外包含：`replace_runtime` / `replace_decision`、`replace_sc
 | `病历质控0603` | 已发布，runtime ready，bundle ready。 |
 | external API | `chart_qc_0519.v1` 和 `chart_qc_0603.v1` 为 active。 |
 | 调用方 token | 如果沿用原 token，调用方继续使用 `Authorization: Bearer <原 token>`。 |
-| 模型密钥 | 院内重新配置，不从中间机导出明文 key。 |
+| 模型密钥 | 院内重新配置，不从中间机导出明文 key。哪些 secret 仍需院内录入以**导入回执**的 `runtime_seed_modes.keys_requiring_manual_entry` 为准（verify 回执的 `effective_config_summary` 只报告 env 级 key 是否 configured，不重复列 DB 级待录入项）。 |
 
 ## 8. 常见问题
 

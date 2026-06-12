@@ -106,6 +106,7 @@ INNER_SCRIPTS = [
 INNER_FILES = [
     "scripts/lib/offline-report.sh",
     "scripts/lib/import_seed_checks.py",
+    "scripts/lib/merge_hospital_env.py",
 ]
 
 

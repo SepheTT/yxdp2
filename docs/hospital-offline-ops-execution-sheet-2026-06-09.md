@@ -171,6 +171,11 @@ e8827396a76f6b9017049ace10d774dceaea0f5ba3a20b44672b0df9278e62fd  medai-release-
 
 ## 6. 填写医院配置 hospital.env
 
+`hospital.env` 是唯一人工配置入口；`/opt/medai/.env.production` 由
+`install.sh` 自动生成（旧文件自动备份），不要手工编辑。模板按
+A（必填）/B（默认）/C（脚本派生）/D（导入后管理端录入）四层分组，
+详细说明见部署手册第 5 节。
+
 复制模板：
 
 ```bash
@@ -180,7 +185,7 @@ chmod 600 hospital.env
 vi hospital.env
 ```
 
-必须填写以下字段：
+必须填写以下字段（即模板 A 组）：
 
 | 变量 | 示例/生成方式 | 说明 |
 |---|---|---|
@@ -271,7 +276,12 @@ cd /opt/medai-offline/medai-offline-20260609
 [check-env] OCR_BACKEND=vllm MODEL_REGISTRY_ENABLED=false
 ```
 
-如果失败，按提示补齐 `hospital.env`，不要继续执行安装。
+同时 `reports/` 会写出 `offline-config-check-report/v1` JSON 回执
+（成功失败都写），按 A/B/C/D 四层列出每个配置项的状态与缺失项的
+`next_action`；secret 只有 set/masked 标记，不含值。
+
+如果失败，按提示（或回执 `blockers`/`next_actions`）补齐 `hospital.env`，
+不要继续执行安装。
 
 ### 7.2 安装或升级程序
 
@@ -286,7 +296,9 @@ cd /opt/medai-offline/medai-offline-20260609
 2. 校验 release 包 SHA256。
 3. 把 release 包和 seed 包复制到 `/opt/medai-offline/`。
 4. 解出部署脚本到 `/opt/medai`。
-5. 用 `hospital.env` 生成 `/opt/medai/.env.production`。
+5. 用 `hospital.env` 生成 `/opt/medai/.env.production`（已存在时先备份为
+   `.env.production.bak.<时间戳>`；install 回执 `env_production_diff`
+   记录 key 级差异，不含值）。
 6. 自动判断首次安装还是升级。
 7. 调用 `/opt/medai/scripts/deploy.sh install|update` 导入镜像并启动服务。
 
