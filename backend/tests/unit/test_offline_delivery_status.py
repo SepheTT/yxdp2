@@ -290,6 +290,35 @@ class TestRedaction(OfflineDeliveryStatusTestBase):
         self.assertEqual(cfg["token_count"], 3)
         self.assertEqual(cfg["llm_api_base"], "https://llm.internal:8443/v1")
 
+    def test_freetext_key_value_and_url_auth_secrets_are_masked(self):
+        self.write_report(
+            "offline-verify-report-20260610-104000.json",
+            _report(
+                "offline-verify-report/v1",
+                ok=False,
+                # Free-text leaks the writer should have caught but didn't.
+                blockers=[
+                    "db init failed: POSTGRES_PASSWORD=hunter2 rejected",
+                    "LLM_API_KEY=raw-secret-value not accepted",
+                ],
+                warnings=[
+                    "connect string postgresql://medai:s3cr3tpw@db:5432/medai timed out",
+                    "set SETTINGS_ENCRYPTION_KEY: abc123base64== for boot",
+                ],
+            ),
+        )
+        data = self.get_status()
+        text = json.dumps(data, ensure_ascii=False)
+        # Secret values must be gone...
+        self.assertNotIn("hunter2", text)
+        self.assertNotIn("raw-secret-value", text)
+        self.assertNotIn("s3cr3tpw", text)
+        self.assertNotIn("abc123base64==", text)
+        # ...while the key name / scheme stays for context.
+        verify = data["latest_reports"]["verify"]["report"]
+        self.assertTrue(any("POSTGRES_PASSWORD=***redacted***" in b for b in verify["blockers"]))
+        self.assertTrue(any("postgresql://medai:***redacted***@db" in w for w in verify["warnings"]))
+
 
 class TestAuth(OfflineDeliveryStatusTestBase):
     def test_non_admin_returns_403(self):

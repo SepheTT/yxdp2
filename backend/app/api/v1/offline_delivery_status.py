@@ -69,10 +69,27 @@ REDACTED = "***redacted***"
 # Timestamp embedded in receipt filenames: offline-<kind>-report-YYYYmmdd-HHMMSS.json
 _TS_RE = re.compile(r"^(\d{8}-\d{6})")
 
-# String-content patterns masked anywhere they appear (defense in depth).
+# String-content (regex, replacement) masking applied anywhere a string appears
+# (defense in depth: the writer is supposed to never emit secrets, but a
+# warning/detail free-text like "POSTGRES_PASSWORD=hunter2" or
+# "https://user:pw@host" must not reach the UI). Replacement may reference groups
+# so the key name / scheme stays visible while only the secret value is dropped.
 _SECRET_VALUE_PATTERNS = (
-    re.compile(r"sk-[A-Za-z0-9]{8,}"),
-    re.compile(r"Bearer\s+\S+"),
+    (re.compile(r"sk-[A-Za-z0-9]{8,}"), REDACTED),
+    (re.compile(r"Bearer\s+\S+"), REDACTED),
+    # KEY=VALUE / KEY: VALUE free-text where the key name looks sensitive; keep
+    # the key + separator (group 1), drop the value.
+    (
+        re.compile(
+            r"(?i)([A-Za-z0-9_]*"
+            r"(?:password|passwd|secret|token|api[_-]?key|access[_-]?key|"
+            r"private[_-]?key|encryption[_-]?key|credential)"
+            r"[A-Za-z0-9_]*\s*[=:]\s*)\S+"
+        ),
+        r"\1" + REDACTED,
+    ),
+    # URL basic-auth: scheme://user:password@host -> keep scheme://user: and @host.
+    (re.compile(r"(?i)([a-z][a-z0-9+.-]*://[^\s:/@]+:)[^\s/@]+(@)"), r"\1" + REDACTED + r"\2"),
 )
 
 # Field-name components considered sensitive: their scalar string values are
@@ -104,8 +121,8 @@ def _key_is_sensitive(key: str) -> bool:
 
 
 def _mask_string(value: str) -> str:
-    for pattern in _SECRET_VALUE_PATTERNS:
-        value = pattern.sub(REDACTED, value)
+    for pattern, replacement in _SECRET_VALUE_PATTERNS:
+        value = pattern.sub(replacement, value)
     return value
 
 
