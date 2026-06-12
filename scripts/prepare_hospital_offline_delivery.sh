@@ -16,6 +16,12 @@ RELEASE_PATH="${RELEASE_PATH:-$DEFAULT_RELEASE}"
 SEED_PATH="${SEED_PATH:-$DEFAULT_SEED}"
 OUTPUT_DIR="${OUTPUT_DIR:-$DEFAULT_OUTPUT}"
 COPY_MODE="${COPY_MODE:-hardlink}"
+ALLOW_UNPROVABLE_RELEASE="false"
+
+# Version of this prepare script; recorded in DEPLOYMENT_MANIFEST.json as
+# generated_by_script_version. Bump when the delivery layout changes.
+PREPARE_SCRIPT_VERSION="prepare_hospital_offline_delivery/v3"
+SEED_FORMAT_VERSION="runtime-seed/v1"
 
 log() { printf '[prepare-offline] %s\n' "$*" >&2; }
 die() { printf '[prepare-offline][error] %s\n' "$*" >&2; exit 1; }
@@ -44,6 +50,8 @@ while [[ $# -gt 0 ]]; do
       COPY_MODE="copy"; shift ;;
     --hardlink)
       COPY_MODE="hardlink"; shift ;;
+    --allow-unprovable-release)
+      ALLOW_UNPROVABLE_RELEASE="true"; shift ;;
     -h|--help)
       usage; exit 0 ;;
     *)
@@ -79,47 +87,72 @@ copy_artifact() {
 write_hospital_env_example() {
   local path="$1"
   cat >"$path" <<'EOF'
-# Hospital-specific configuration. Fill only the values below, then run:
-#   ./install.sh
+# =============================================================================
+# hospital.env — 唯一人工配置入口 (the ONLY file operators edit)
+#
+# Usage: cp hospital.env.example hospital.env && chmod 600 hospital.env,
+# fill section A, then run ./check-env.sh and ./install.sh.
+#
+# install.sh merges this file with the release .env.production.template into
+# /opt/medai/.env.production. Do NOT edit .env.production by hand — it is
+# regenerated (and the old copy backed up) on every install/update.
 #
 # Keep this file private. It contains passwords and API keys.
+#
+# Sections:
+#   A. 运维必须填写 (required — every hospital differs)
+#   B. 有默认值，通常不用改 (defaults — change only if the site differs)
+#   C. 脚本派生，运维不要手填 (derived by scripts — informational notes only)
+#   D. 导入后在管理端重新录入/确认 (DB-level secrets re-entered AFTER import)
+# =============================================================================
 
-# === Required basics ===
+# === A. 运维必须填写 (required) ===
+# Random values: openssl rand -hex 32 / openssl rand -base64 32
 DOMAIN_NAME=
 JWT_SECRET=
-INITIAL_ADMIN_USERNAME=admin
 INITIAL_ADMIN_PASSWORD=
 POSTGRES_PASSWORD=
 REDIS_PASSWORD=
+# Must decode to exactly 32 bytes: openssl rand -base64 32. Never lose it —
+# provider keys encrypted in the DB depend on it.
 SETTINGS_ENCRYPTION_KEY=
-STORAGE_HOST_PATH=/var/yxdp2/storage
 
-# === LLM route, recommended first rollout: legacy env route ===
-MODEL_REGISTRY_ENABLED=false
-LLM_MOCK_MODE=false
+# LLM (legacy env route; recommended first rollout — see MODEL_REGISTRY_ENABLED in B)
 LLM_API_BASE=
 LLM_API_KEY=
 LLM_MODEL_NAME=
 
-# === Embedding ===
+# Embedding (defaults match the standard bge-m3 delivery; DIM must match the
+# real model dimension)
 EMBEDDING_API_BASE=
 EMBEDDING_API_KEY=
 EMBEDDING_MODEL_NAME=bge-m3
 EMBEDDING_DIM=1024
 
-# === OCR, recommended for closed hospital network: vllm ===
+# OCR endpoint/key for the default vllm backend (alternatives in section B)
+VLLM_URL=
+VLLM_KEY=
+# Internal token between backend/worker and the OCR adapter: openssl rand -hex 32
+ADAPTER_INTERNAL_TOKEN=
+
+# === B. 有默认值，通常不用改 (defaults) ===
+INITIAL_ADMIN_USERNAME=admin
+STORAGE_HOST_PATH=/var/yxdp2/storage
+# false = legacy env route (most stable for first rollout); the model registry
+# can take over later from inside the system.
+MODEL_REGISTRY_ENABLED=false
+LLM_MOCK_MODE=false
+
+# OCR, recommended for closed hospital network: vllm
 VLM_OCR_ENABLED=true
 OCR_BACKEND=vllm
 # Leave empty for a normal full release. OCR incremental packages may set this to
 # a newer medai-ocr-adapter tag without changing backend/frontend image tags.
 OCR_ADAPTER_IMAGE_TAG=
-VLLM_URL=
-VLLM_KEY=
 VLLM_MODEL=glm-ocr
 VLLM_MAX_PAGES=4
 VLM_OCR_MAX_PAGES=4
 VLM_OCR_RETRY_LOCAL_TIMEOUT=true
-ADAPTER_INTERNAL_TOKEN=
 
 # If the hospital can access cloud MinerU instead, switch to:
 # OCR_BACKEND=mineru_api
@@ -127,7 +160,7 @@ ADAPTER_INTERNAL_TOKEN=
 # MINERU_API_TOKEN=<token>
 # VLM_OCR_RETRY_LOCAL_TIMEOUT=false
 
-# === Option: hospital self-hosted MinerU (open-source /tasks protocol) ===
+# Option: hospital self-hosted MinerU (open-source /tasks protocol).
 # Uncomment the WHOLE block (do not drop the timeout lines — compose defaults
 # 100/180 are too low for the selfhost 3-stage budget).
 # OCR_BACKEND=mineru_selfhost
@@ -141,7 +174,26 @@ ADAPTER_INTERNAL_TOKEN=
 # MINERU_DOWNLOAD_TIMEOUT_SECONDS=20
 # VLM_OCR_TIMEOUT_SECONDS=360   # must be >= APPLY+POLL+DOWNLOAD+20
 
+# === C. 脚本派生，运维不要手填 (derived — do NOT add these here) ===
+# install.sh derives/fixes these when generating .env.production; check-env.sh
+# lists their effective values in its receipt (derived[]):
+#   - 对外 API 入口 external_api_base = http(s)://<DOMAIN_NAME>/api/v1
+#   - API_INTERNAL_URL / NEXT_PUBLIC_API_BASE_URL（容器内部地址，模板固定）
+#   - VLM_OCR_API_BASE / OCR_ADAPTER_READY_URL（ocr-adapter 容器内地址，模板固定）
+#   - 报告发布目录 = ${STORAGE_HOST_PATH}/offline-reports
+#   - 生成文件 = /opt/medai/.env.production（每次 install 自动备份旧版为 .bak.<ts>）
+
+# === D. 导入后在管理端重新录入/确认 (DB-level; NOT filled in this file) ===
+# A 与 D 不是重复填写同一份 secret：
+#   - A 是 env 级 key（legacy route）：装机前填本文件，由 install.sh 写入
+#     .env.production。
+#   - D 是 DB 级 provider/token 配置：runtime seed 以 skeleton/metadata 模式
+#     导出（不含明文 key）；./import-seed.sh 之后按导入回执
+#     runtime_seed_modes.keys_requiring_manual_entry 在管理端重新录入
+#     LLM provider key / 重发 external tenant token。
+#
 # Optional: put a caller token here to let verify.sh check /api/v1/external/skills.
+# It is intentionally NEVER written into .env.production.
 EXTERNAL_API_TOKEN=
 EOF
 }
@@ -160,26 +212,32 @@ Start with:
 ## Operator flow
 
 1. Copy this directory to the hospital server.
-2. Edit `hospital.env`:
+2. Self-check the directory after transfer (no docker/DB needed):
+
+```bash
+./validate_offline_delivery_dir.sh
+```
+
+3. Edit `hospital.env`:
 
 ```bash
 cp hospital.env.example hospital.env
 vi hospital.env
 ```
 
-3. Install the application:
+4. Install the application:
 
 ```bash
 ./install.sh
 ```
 
-4. Import runtime seed:
+5. Import runtime seed:
 
 ```bash
 ./import-seed.sh --execute
 ```
 
-5. Verify services and APIs:
+6. Verify services and APIs:
 
 ```bash
 ./verify.sh
@@ -189,7 +247,13 @@ vi hospital.env
 
 - `medai-release-fbf076d5.tar.gz` is the verified application package.
 - `runtime-seed-949668df-20260609-bound.tar.gz` contains the verified runtime data for chart_qc_0519 and chart_qc_0603 external APIs.
+- `hospital.env` is the ONLY file operators edit; `.env.production` is
+  generated (and backed up) by `install.sh` — never edit it by hand.
 - LLM/OCR/Embedding credentials must be entered in `hospital.env`; they are not exported in the seed package.
+- check-env/install/import/verify write machine-readable JSON receipts into
+  `reports/` (and best-effort into `${STORAGE_HOST_PATH}/offline-reports/`).
+  Reports are written on failure too; attach the newest report when escalating
+  issues.
 EOF
 }
 
@@ -215,6 +279,23 @@ do
   cp "$ROOT_DIR/scripts/$script" "$OUTPUT_DIR/scripts/$script"
   chmod +x "$OUTPUT_DIR/scripts/$script"
 done
+
+# Shared report helpers sourced by the hospital-offline-* scripts above, the
+# host-side safety checks used by import-seed (PR3: scope-audit binding,
+# disk preflight, backup artifact verification, seed key modes), and the
+# single-source env merge/diff/parse rules used by install + check-env (PR7).
+mkdir -p "$OUTPUT_DIR/scripts/lib"
+cp "$ROOT_DIR/scripts/lib/offline-report.sh" "$OUTPUT_DIR/scripts/lib/offline-report.sh"
+cp "$ROOT_DIR/scripts/lib/import_seed_checks.py" "$OUTPUT_DIR/scripts/lib/import_seed_checks.py"
+cp "$ROOT_DIR/scripts/lib/merge_hospital_env.py" "$OUTPUT_DIR/scripts/lib/merge_hospital_env.py"
+
+# Delivery directory self-check: runs on the middle machine before handover
+# and on the hospital host before install (no docker/DB dependencies).
+cp "$ROOT_DIR/scripts/validate_offline_delivery_dir.sh" "$OUTPUT_DIR/validate_offline_delivery_dir.sh"
+chmod +x "$OUTPUT_DIR/validate_offline_delivery_dir.sh"
+
+# install/import/verify/validate write JSON receipts here.
+mkdir -p "$OUTPUT_DIR/reports"
 
 cat >"$OUTPUT_DIR/install.sh" <<'EOF'
 #!/usr/bin/env bash
@@ -246,10 +327,57 @@ write_hospital_env_example "$OUTPUT_DIR/hospital.env.example"
 write_readme "$OUTPUT_DIR/README.md"
 cp "$ROOT_DIR/docs/hospital-offline-ops-execution-sheet-2026-06-09.md" "$OUTPUT_DIR/hospital-offline-ops-execution-sheet-2026-06-09.md"
 cp "$ROOT_DIR/docs/hospital-offline-deployment-runbook-2026-06-09.md" "$OUTPUT_DIR/hospital-offline-deployment-runbook-2026-06-09.md"
+# API_BASE/TLS/反代责任说明必须随交付目录提供（文档门禁：运维据此确定调用方 API_BASE）
+cp "$ROOT_DIR/docs/hospital-api-base-and-tls.md" "$OUTPUT_DIR/hospital-api-base-and-tls.md"
 
 release_sha="$(sha256sum "$release_dest" | awk '{print $1}')"
 seed_sha="$(sha256sum "$seed_dest" | awk '{print $1}')"
 
+# Provenance for the manifest: source commit + self-identification of this
+# prepare script (version + content hash).
+delivery_source_commit="$(git -C "$ROOT_DIR" rev-parse HEAD 2>/dev/null || true)"
+[[ -n "$delivery_source_commit" ]] || log "warning: cannot resolve git HEAD; delivery_source_commit left empty"
+prepare_script_sha="$(sha256sum "${BASH_SOURCE[0]}" | awk '{print $1}')"
+
+# Release/seed provenance MUST reflect the actual packages, never hardcoded
+# constants (a hardcoded git sha would misreport which code the hospital runs,
+# and is surfaced verbatim in the offline-delivery status UI). Resolution order:
+#   1. release: sidecar "<release>.RELEASE.json" written by build.sh (real sha + image_tag);
+#   2. image_tag fallback: parsed from the "medai-release-<tag>.tar.gz" filename;
+#   3. anything still unknown -> empty + a provenance warning (honest, not a lie).
+provenance_warnings=""
+release_git_sha=""
+image_tag=""
+release_sidecar="${RELEASE_PATH%.tar.gz}.RELEASE.json"
+if [[ -f "$release_sidecar" ]]; then
+  release_git_sha="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("sha",""))' "$release_sidecar" 2>/dev/null || true)"
+  image_tag="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("image_tag",""))' "$release_sidecar" 2>/dev/null || true)"
+fi
+# image_tag fallback from filename: medai-release-<tag>.tar.gz
+if [[ -z "$image_tag" ]]; then
+  rel_base="$(basename "$RELEASE_PATH")"
+  if [[ "$rel_base" =~ ^medai-release-(.+)\.tar\.gz$ ]]; then
+    image_tag="${BASH_REMATCH[1]}"
+  fi
+fi
+[[ -n "$release_git_sha" ]] || provenance_warnings+="release_git_sha unknown (no RELEASE.json sidecar next to $(basename "$RELEASE_PATH")); rebuild the release with the current build.sh to embed full provenance"$'\n'
+[[ -n "$image_tag" ]] || provenance_warnings+="image_tag could not be determined from the release filename"$'\n'
+# seed export commit from filename convention: runtime-seed-<sha>-<date>-...
+export_code_sha=""
+seed_base="$(basename "$SEED_PATH")"
+if [[ "$seed_base" =~ ^runtime-seed-([0-9a-f]+)- ]]; then
+  export_code_sha="${BASH_REMATCH[1]}"
+fi
+[[ -n "$export_code_sha" ]] || provenance_warnings+="export_code_sha could not be parsed from the seed filename ($seed_base)"$'\n'
+
+PM_SOURCE_COMMIT="$delivery_source_commit" \
+PM_SCRIPT_VERSION="$PREPARE_SCRIPT_VERSION" \
+PM_SCRIPT_SHA256="$prepare_script_sha" \
+PM_SEED_FORMAT_VERSION="$SEED_FORMAT_VERSION" \
+PM_RELEASE_GIT_SHA="$release_git_sha" \
+PM_IMAGE_TAG="$image_tag" \
+PM_EXPORT_CODE_SHA="$export_code_sha" \
+PM_PROVENANCE_WARNINGS="$provenance_warnings" \
 python3 - "$OUTPUT_DIR/DEPLOYMENT_MANIFEST.json" "$release_name" "$release_sha" "$seed_name" "$seed_sha" "$RELEASE_PATH" "$SEED_PATH" <<'PY'
 import json
 import os
@@ -260,17 +388,21 @@ target, release_name, release_sha, seed_name, seed_sha, release_source, seed_sou
 manifest = {
     "schema_version": "hospital-offline-delivery/v1",
     "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    "delivery_source_commit": os.environ.get("PM_SOURCE_COMMIT", ""),
+    "generated_by_script_version": os.environ.get("PM_SCRIPT_VERSION", ""),
+    "generated_by_script_sha256": os.environ.get("PM_SCRIPT_SHA256", ""),
+    "seed_format_version": os.environ.get("PM_SEED_FORMAT_VERSION", "runtime-seed/v1"),
     "application": {
         "release_package": release_name,
         "release_sha256": release_sha,
-        "release_git_sha": "fbf076d54ef75f6981eca6ad5cfb98a3deab73aa",
-        "image_tag": "fbf076d5",
+        "release_git_sha": os.environ.get("PM_RELEASE_GIT_SHA") or None,
+        "image_tag": os.environ.get("PM_IMAGE_TAG") or None,
         "middle_machine_source_path": release_source,
     },
     "runtime_seed": {
         "seed_package": seed_name,
         "seed_sha256": seed_sha,
-        "export_code_sha": "949668df699342af453f2144877dc2219c745932",
+        "export_code_sha": os.environ.get("PM_EXPORT_CODE_SHA") or None,
         "middle_machine_source_path": seed_source,
         "validated": {
             "ok": True,
@@ -280,6 +412,19 @@ manifest = {
         },
     },
     "expected_external_skill_ids": ["chart_qc_0519.v1", "chart_qc_0603.v1"],
+    "docs_included": [
+        "README.md",
+        "hospital-offline-ops-execution-sheet-2026-06-09.md",
+        "hospital-offline-deployment-runbook-2026-06-09.md",
+        "hospital-api-base-and-tls.md",
+    ],
+    "scripts_included": [
+        "check-env.sh",
+        "install.sh",
+        "import-seed.sh",
+        "verify.sh",
+        "validate_offline_delivery_dir.sh",
+    ],
     "required_manual_inputs": [
         "DOMAIN_NAME",
         "JWT_SECRET",
@@ -297,12 +442,27 @@ manifest = {
         "ADAPTER_INTERNAL_TOKEN",
         "OCR backend endpoint/key",
     ],
+    "provenance_warnings": [
+        w for w in os.environ.get("PM_PROVENANCE_WARNINGS", "").split("\n") if w.strip()
+    ],
 }
 with open(target, "w", encoding="utf-8") as f:
     json.dump(manifest, f, ensure_ascii=False, indent=2)
     f.write("\n")
 PY
 
+# Pre-handover self-check: the same script ships in the delivery dir so the
+# hospital side can rerun it after physical-media transfer, before install.
+log "running delivery directory self-check"
+validate_flags=()
+if [[ "$ALLOW_UNPROVABLE_RELEASE" == "true" ]]; then
+  validate_flags+=(--allow-unprovable-release)
+  log "warning: --allow-unprovable-release set; release provenance gap will be a warning (REHEARSAL ONLY)"
+fi
+"$OUTPUT_DIR/validate_offline_delivery_dir.sh" --delivery-dir "$OUTPUT_DIR" \
+  ${validate_flags[@]+"${validate_flags[@]}"} \
+  || die "delivery directory self-check failed (likely an unprovable release; rebuild it or pass --allow-unprovable-release for a rehearsal); see $OUTPUT_DIR/reports/"
+
 log "delivery directory ready: $OUTPUT_DIR"
 log "manifest: $OUTPUT_DIR/DEPLOYMENT_MANIFEST.json"
-log "next: copy this directory to the hospital server, then run ./install.sh"
+log "next: copy this directory to the hospital server, then run ./validate_offline_delivery_dir.sh and ./install.sh"

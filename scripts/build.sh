@@ -386,7 +386,15 @@ assemble_package() {
       cp "$ROOT_DIR/scripts/$script" "$pkg_dir/scripts/"
     fi
   done
-  for script in import_seed.py reindex_kb.py runtime_seed_lib.py export_runtime_seed.py import_runtime_seed.py validate_runtime_seed.py report_runtime_seed_gaps.py; do
+  # NOTE: import-seed.sh and verify.sh docker-cp scripts from
+  # $DEPLOY_DIR/scripts into the backend container and run them there (audit
+  # scripts, PR4 config-summary/index-integrity scripts), so every
+  # container-run python script must be whitelisted here or the release is
+  # broken. scripts/lib/import_seed_checks.py and merge_hospital_env.py are
+  # NOT needed here: they run on the HOST from the delivery dir
+  # ($SCRIPT_DIR/lib), packaged by prepare_hospital_offline_delivery.sh
+  # (.env.production is only ever generated on the host, never in containers).
+  for script in import_seed.py reindex_kb.py runtime_seed_lib.py export_runtime_seed.py import_runtime_seed.py validate_runtime_seed.py report_runtime_seed_gaps.py audit_runtime_seed_replace_scope.py audit_offline_schema_compatibility.py check_retrieval_index_integrity.py report_effective_offline_config.py; do
     if [[ -f "$ROOT_DIR/scripts/$script" ]]; then
       cp "$ROOT_DIR/scripts/$script" "$pkg_dir/scripts/"
     fi
@@ -409,9 +417,16 @@ assemble_package() {
   local tarball="$ROOT_DIR/releases/medai-release-${SHA_SHORT}.tar.gz"
   tar -czf "$tarball" -C "$TMPDIR_BUILD" "medai-release-$SHA_SHORT"
 
+  # Sidecar provenance: a copy of RELEASE.json next to the tarball so the
+  # offline-delivery prep step can read the real git sha / image_tag WITHOUT
+  # decompressing the multi-GB tarball to reach the in-package RELEASE.json.
+  # prepare_hospital_offline_delivery.sh reads "<tarball-without-.tar.gz>.RELEASE.json".
+  cp "$pkg_dir/RELEASE.json" "${tarball%.tar.gz}.RELEASE.json"
+
   local size_mb
   size_mb="$(du -m "$tarball" | cut -f1)"
   log "发布包已生成: $tarball (${size_mb}MB)"
+  log "  provenance sidecar: ${tarball%.tar.gz}.RELEASE.json"
 }
 
 # ---------------------------------------------------------------------------

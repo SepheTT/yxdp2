@@ -226,6 +226,9 @@ if not collections:
 
 if not collections:
     print("No Qdrant collections found; skipping snapshot backup.", file=sys.stderr)
+    # Record an EXPLICIT skip marker so backup verification can distinguish a
+    # legitimate empty-Qdrant deployment from a failed/missing Qdrant backup.
+    (backup_root / "SKIPPED").write_text("no_collections\n", encoding="utf-8")
     raise SystemExit(0)
 
 manifest: dict[str, dict[str, str | None]] = {}
@@ -264,6 +267,7 @@ for collection in collections:
 
 if not manifest:
     print("No Qdrant snapshots were created; skipping snapshot backup.", file=sys.stderr)
+    (backup_root / "SKIPPED").write_text("no_snapshots_created\n", encoding="utf-8")
     raise SystemExit(0)
 
 (backup_root / "manifest.json").write_text(
@@ -319,21 +323,40 @@ if _release_file.exists():
     except Exception:
         pass
 
+# Qdrant: a real snapshot writes qdrant-snapshots/manifest.json; an empty-Qdrant
+# deployment (no collections) writes qdrant-snapshots/SKIPPED with a reason. Keep
+# files.qdrant null on skip and record the explicit reason so backup verification
+# can accept it (a null with no reason still fails — that's an unexplained gap).
+_qdrant_dir = backup_dir / "qdrant-snapshots"
+_qdrant_inner = _qdrant_dir / "manifest.json"
+_qdrant_skipped = _qdrant_dir / "SKIPPED"
+qdrant_skipped_reason = None
+if _qdrant_inner.exists():
+    qdrant_files_value = "qdrant-snapshots"
+elif _qdrant_skipped.exists():
+    qdrant_files_value = None
+    qdrant_skipped_reason = _qdrant_skipped.read_text(encoding="utf-8").strip() or "skipped"
+elif _qdrant_dir.exists() and any(_qdrant_dir.iterdir()):
+    qdrant_files_value = "qdrant-snapshots"
+else:
+    qdrant_files_value = None
+
 payload = {
     "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     "git_sha": _sha,
     "git_branch": _branch,
     "db_only": db_only,
     "image_tag": image_tag,
+    "qdrant_skipped_reason": qdrant_skipped_reason,
     "files": {
         "postgres": "postgres.sql.gz",
-        "qdrant": "qdrant-snapshots" if (backup_dir / "qdrant-snapshots").exists() else None,
+        "qdrant": qdrant_files_value,
         "redis": "redis.rdb" if (backup_dir / "redis.rdb").exists() else None,
         "storage": "storage.tar.gz" if (backup_dir / "storage.tar.gz").exists() else None,
     },
 }
-if qdrant_manifest_path and qdrant_manifest_path.exists():
-    payload["qdrant"] = json.loads(qdrant_manifest_path.read_text(encoding="utf-8"))
+if _qdrant_inner.exists():
+    payload["qdrant"] = json.loads(_qdrant_inner.read_text(encoding="utf-8"))
 
 (backup_dir / "manifest.json").write_text(
     json.dumps(payload, ensure_ascii=False, indent=2) + "\n",

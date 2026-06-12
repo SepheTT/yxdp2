@@ -74,6 +74,7 @@ export default function PlatformConfigPage() {
 
 const ADMIN_DESCRIPTIONS: Record<string, string> = {
   "/platform-config/branding": "配置系统名称和登录页 Logo",
+  "/platform-config/offline-delivery": "查看离线部署回执与验证状态（只读）",
   "/users": "管理系统用户、角色和访问权限",
   "/departments": "管理科室与部门架构",
   "/skills": "查看、编辑和管理所有技能",

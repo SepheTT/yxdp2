@@ -26,7 +26,9 @@ medai-offline-20260609/
   install.sh
   import-seed.sh
   verify.sh
+  validate_offline_delivery_dir.sh
   scripts/
+  reports/
 ```
 
 其中：
@@ -35,11 +37,14 @@ medai-offline-20260609/
 |---|---|
 | `medai-release-fbf076d5.tar.gz` | 程序离线包，包含 Docker 镜像、compose、部署脚本。 |
 | `runtime-seed-949668df-20260609-bound.tar.gz` | 运行数据包，包含 skill、发布版本、API 暴露配置、资源文件。 |
+| `DEPLOYMENT_MANIFEST.json` | 交付清单：包名、SHA256、期望 API ID、来源 commit、应包含的脚本/文档清单。 |
 | `hospital.env.example` | 医院配置模板。 |
 | `check-env.sh` | 校验医院配置是否填完整。 |
 | `install.sh` | 安装或升级程序。 |
 | `import-seed.sh` | 导入运行数据、skill、API 暴露配置和资源文件。 |
 | `verify.sh` | 验证部署是否成功。 |
+| `validate_offline_delivery_dir.sh` | 交付目录自检（包 SHA256、脚本/文档齐全），不需要 docker 和数据库。 |
+| `reports/` | 每一步的 JSON 回执报告，成功失败都会写，出问题时把最新一份发给研发。 |
 
 ## 2. 中间机生成交付目录
 
@@ -137,13 +142,18 @@ chmod 755 /opt/medai /opt/medai-offline /var/yxdp2/storage
 
 ## 5. 校验包完整性
 
-进入交付目录：
+进入交付目录，执行自检脚本（不需要 docker 和数据库）：
 
 ```bash
 cd /opt/medai-offline/medai-offline-20260609
+./validate_offline_delivery_dir.sh
 ```
 
-校验 SHA256：
+自检会按 `DEPLOYMENT_MANIFEST.json` 校验两个包的 SHA256、脚本和文档是否齐全，
+并把 JSON 报告写入 `reports/`。看到 `"ok": true` 才能继续部署；失败时按报告里
+的 `blockers` 重新传包或联系研发重新生成交付目录。
+
+也可以手工核对 SHA256：
 
 ```bash
 sha256sum medai-release-fbf076d5.tar.gz
@@ -161,6 +171,11 @@ e8827396a76f6b9017049ace10d774dceaea0f5ba3a20b44672b0df9278e62fd  medai-release-
 
 ## 6. 填写医院配置 hospital.env
 
+`hospital.env` 是唯一人工配置入口；`/opt/medai/.env.production` 由
+`install.sh` 自动生成（旧文件自动备份），不要手工编辑。模板按
+A（必填）/B（默认）/C（脚本派生）/D（导入后管理端录入）四层分组，
+详细说明见部署手册第 5 节。
+
 复制模板：
 
 ```bash
@@ -170,7 +185,7 @@ chmod 600 hospital.env
 vi hospital.env
 ```
 
-必须填写以下字段：
+必须填写以下字段（即模板 A 组）：
 
 | 变量 | 示例/生成方式 | 说明 |
 |---|---|---|
@@ -222,6 +237,10 @@ VLM_OCR_MAX_PAGES=4
 VLM_OCR_RETRY_LOCAL_TIMEOUT=true
 ```
 
+说明：`VLLM_MAX_PAGES`（OCR adapter 侧单批上限）与 `VLM_OCR_MAX_PAGES`（backend 侧上限）
+是两个组件的变量，默认 4 是成本/时延保护；多页病历需要两侧同调且保持
+`VLM_OCR_MAX_PAGES <= VLLM_MAX_PAGES`，调参细节与代价见 runbook 5.3.2。
+
 如果医院使用 MinerU，改成：
 
 ```text
@@ -257,7 +276,12 @@ cd /opt/medai-offline/medai-offline-20260609
 [check-env] OCR_BACKEND=vllm MODEL_REGISTRY_ENABLED=false
 ```
 
-如果失败，按提示补齐 `hospital.env`，不要继续执行安装。
+同时 `reports/` 会写出 `offline-config-check-report/v1` JSON 回执
+（成功失败都写），按 A/B/C/D 四层列出每个配置项的状态与缺失项的
+`next_action`；secret 只有 set/masked 标记，不含值。
+
+如果失败，按提示（或回执 `blockers`/`next_actions`）补齐 `hospital.env`，
+不要继续执行安装。
 
 ### 7.2 安装或升级程序
 
@@ -272,7 +296,9 @@ cd /opt/medai-offline/medai-offline-20260609
 2. 校验 release 包 SHA256。
 3. 把 release 包和 seed 包复制到 `/opt/medai-offline/`。
 4. 解出部署脚本到 `/opt/medai`。
-5. 用 `hospital.env` 生成 `/opt/medai/.env.production`。
+5. 用 `hospital.env` 生成 `/opt/medai/.env.production`（已存在时先备份为
+   `.env.production.bak.<时间戳>`；install 回执 `env_production_diff`
+   记录 key 级差异，不含值）。
 6. 自动判断首次安装还是升级。
 7. 调用 `/opt/medai/scripts/deploy.sh install|update` 导入镜像并启动服务。
 
@@ -307,12 +333,24 @@ cd /opt/medai-offline/medai-offline-20260609
 
 1. 找到 backend 容器。
 2. 把 seed 包复制进 backend 容器。
-3. 运行 seed 校验。
+3. 运行 seed 校验 + schema 兼容性审计 + 替换范围审计（只读）。
 4. dry-run 导入。
-5. 真实导入。
-6. 重启 backend、worker、external-worker、kb-worker、frontend、nginx、ocr-adapter。
+5. （需要时）强制全量备份并校验备份产物。
+6. 真实导入。
+7. 重启 backend、worker、external-worker、kb-worker、frontend、nginx、ocr-adapter。
 
-注意：默认会使用 `--replace-runtime`，适合全新院内部署。若这是已有生产数据环境，请先联系研发确认，不要直接覆盖。
+注意：
+
+- 全新院内部署（库里没有业务数据）：上面两条命令即可，脚本自动启用替换导入。
+- **已有生产数据的环境**：脚本会拒绝直接覆盖，必须先人工评审并签核
+  `reports/runtime-seed-replace-scope-audit-*.json`，再执行
+  `./import-seed.sh --execute --replace-runtime --scope-audit <签核报告.json>`
+  （详细规则见 runbook 6.3）。此时脚本会强制先做全量备份。
+- `--skip-backup` 仅用于验证机演练，院内禁止使用。
+- 升级失败回滚：`./import-seed.sh --rollback /opt/medai/backups/<时间戳> --execute`。
+- **本次交付含 KB 文档时**：导入完成后必须按 runbook 6.3.1 触发 KB 检索重建（reingest）
+  并等待文档达到 `is_searchable=true` 且 `index_status='success'`，再做 7.4 的验证；
+  仅入队不算完成。
 
 ### 7.4 验证部署结果
 
@@ -349,6 +387,17 @@ cd /opt/medai-offline/medai-offline-20260609
 | 调用方 token | 可以继续使用原 `Authorization: Bearer <token>`。 |
 
 ## 9. 出错时怎么收集信息
+
+每次执行 `install.sh` / `import-seed.sh` / `verify.sh`，无论成功失败，都会在
+交付目录 `reports/` 写一份 JSON 回执（`offline-install-report-*.json` /
+`offline-import-report-*.json` / `offline-verify-report-*.json`）。报告里的
+`ok`、`failed_stage`、`blockers` 指明卡在哪一步；报告不含密码和密钥，
+出错时请先把最新一份报告发给研发：
+
+```bash
+cd /opt/medai-offline/medai-offline-20260609
+ls -t reports/ | head -5
+```
 
 如果 `install.sh` 失败：
 
@@ -398,6 +447,7 @@ bash scripts/prepare_hospital_offline_delivery.sh
 
 ```bash
 cd /opt/medai-offline/medai-offline-20260609
+./validate_offline_delivery_dir.sh
 cp -n hospital.env.example hospital.env
 vi hospital.env
 ./check-env.sh

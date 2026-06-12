@@ -18,13 +18,15 @@
 |---|---|
 | `medai-release-fbf076d5.tar.gz` | 程序离线 release 包，约 7.2GB。 |
 | `runtime-seed-949668df-20260609-bound.tar.gz` | 运行数据/skill/资产 seed 包，约 29MB。 |
-| `DEPLOYMENT_MANIFEST.json` | 本次交付清单，含包名、SHA256、期望 API ID。 |
+| `DEPLOYMENT_MANIFEST.json` | 本次交付清单，含包名、SHA256、期望 API ID、来源 commit、生成脚本版本/哈希、应包含的脚本与文档清单。 |
 | `hospital.env.example` | 医院内网配置模板，运维复制为 `hospital.env` 后填写。 |
 | `install.sh` | 院内安装/升级程序包。 |
 | `import-seed.sh` | 院内导入 runtime seed。 |
 | `verify.sh` | 院内验证服务、skill 发布状态、external API 暴露状态。 |
 | `check-env.sh` | 单独校验 `hospital.env`。 |
-| `scripts/` | 上面 wrapper 调用的实际脚本。 |
+| `validate_offline_delivery_dir.sh` | 交付目录自检（manifest/包 SHA256/脚本文档齐全），不依赖 docker/DB，中间机交付前与院内 install 前都可执行。 |
+| `scripts/` | 上面 wrapper 调用的实际脚本（含 `scripts/lib/offline-report.sh` 报告公共函数）。 |
+| `reports/` | install/import/verify/自检的 JSON 回执报告（成功失败都会写）。 |
 
 本次已验证的源文件路径如下，脚本默认使用这些路径：
 
@@ -57,6 +59,27 @@ bash scripts/prepare_hospital_offline_delivery.sh
 ls -lh /opt/yxdp2-main.new/offline-delivery/medai-offline-20260609
 cat /opt/yxdp2-main.new/offline-delivery/medai-offline-20260609/DEPLOYMENT_MANIFEST.json
 ```
+
+`prepare_hospital_offline_delivery.sh` 最后会自动执行一次交付目录自检
+（`validate_offline_delivery_dir.sh`），自检失败时 prepare 直接报错退出。
+也可以随时手工重跑：
+
+> 来源不可证的 release（`DEPLOYMENT_MANIFEST.json` 的 `application.release_git_sha`
+> 为 null，即 release 包旁没有 `RELEASE.json` sidecar）会被自检判为 **blocker**：
+> 这种包几乎一定是 Phase 1 之前构建的，到院内 `import-seed.sh` 预检也会被拒，
+> 所以在中间机打包阶段就拦住。正式交付请用当前 `build.sh` 重新构建 release（会自动
+> 生成 sidecar）。仅在验证机演练、确实要用旧包时，才给 prepare 或 validate 传
+> `--allow-unprovable-release` 把它降级为 warning——**绝不可用于院内交付**。
+
+```bash
+cd /opt/yxdp2-main.new/offline-delivery/medai-offline-20260609
+./validate_offline_delivery_dir.sh
+```
+
+自检会输出 JSON 报告（schema `offline-delivery-dir-validate-report/v1`）到
+`reports/` 并打印到 stdout，内容包括：manifest 可解析、release/seed 包存在且
+SHA256 与 manifest 一致、`scripts_included`/`docs_included` 列出的文件齐全且脚本
+可执行、`hospital.env.example` 存在。
 
 默认情况下，大的 release 包使用硬链接放入交付目录，避免在中间机上重复占用 7GB。如果需要真正复制文件，例如交付目录在另一个磁盘上，执行：
 
@@ -100,18 +123,32 @@ rsync -aP -e "ssh -p $HOSPITAL_PORT" \
 /opt/medai-offline/medai-offline-20260609/
   medai-release-fbf076d5.tar.gz
   runtime-seed-949668df-20260609-bound.tar.gz
+  DEPLOYMENT_MANIFEST.json
   hospital.env.example
   install.sh
   import-seed.sh
   verify.sh
   check-env.sh
+  validate_offline_delivery_dir.sh
   scripts/
+  reports/
 ```
 
-在医院服务器上校验包：
+在医院服务器上校验交付目录（推荐，物理介质传输后、install 前执行）：
 
 ```bash
 cd /opt/medai-offline/medai-offline-20260609
+./validate_offline_delivery_dir.sh
+```
+
+自检只依赖目录自身 + 常规 unix 工具 + python3（不需要 docker/数据库），会按
+`DEPLOYMENT_MANIFEST.json` 校验两个包的 SHA256、脚本/文档齐全性，并把 JSON
+报告写入 `reports/`。`"ok": true` 才继续部署；失败时按报告里的 `blockers`
+重新传包或重新生成交付目录。
+
+也可以手工核对 SHA256：
+
+```bash
 sha256sum medai-release-fbf076d5.tar.gz
 sha256sum runtime-seed-949668df-20260609-bound.tar.gz
 ```
@@ -163,6 +200,30 @@ chmod 755 /opt/medai /opt/medai-offline /var/yxdp2/storage
 | `/var/yxdp2/storage` | 业务持久化文件、skill bundle、external 产物、seed 资产。 | 不建议改；如医院指定数据盘，可改 `STORAGE_HOST_PATH`。 |
 
 ## 5. 填写 hospital.env
+
+`hospital.env` 是**唯一人工配置入口**：运维只编辑这一个文件。
+`/opt/medai/.env.production` 由 `install.sh` 从发布包模板 + `hospital.env`
+自动生成（文件头部记录由哪个 hospital.env、哪个脚本、何时生成），
+**不要手工编辑**；改配置一律改 `hospital.env` 后重跑
+`./check-env.sh` 和 `./install.sh --mode update`。
+
+`hospital.env.example` 按四层分组（与 `check-env.sh` 回执里的分组一一对应）：
+
+| 分组 | 含义 | 对应回执字段 |
+|---|---|---|
+| A. 运维必须填写 | 每家医院不同，装机前必填（见 5.1） | `required[]` |
+| B. 有默认值通常不用改 | 模板预填，仅站点差异时改（见 5.2/5.3） | `optional_with_default[]` |
+| C. 脚本派生 | install/模板派生写入 `.env.production`，运维不要手填 | `derived[]` |
+| D. 导入后在管理端重新录入/确认 | DB 级 provider/token 配置（见下） | `secrets[]` 中 `source=secret_required_after_import` |
+
+A 与 D **不是重复填写同一份 secret**：
+
+- A 是 env 级 key（legacy route）：装机前填 `hospital.env`，由 install 写入
+  `.env.production`。
+- D 是 DB 级 provider/token 配置：runtime seed 以 skeleton/metadata 模式导出，
+  不含明文 key；`./import-seed.sh` 之后按**导入回执**的
+  `runtime_seed_modes.keys_requiring_manual_entry` 在管理端重新录入
+  LLM provider key / 重发 external tenant token。
 
 在医院服务器执行：
 
@@ -268,6 +329,34 @@ VLM_OCR_TIMEOUT_SECONDS=360   # 须 >= APPLY+POLL+DOWNLOAD+20
 - 回滚到云端 MinerU：`OCR_BACKEND=mineru_api`（需联网 + `MINERU_API_TOKEN` + `VLM_OCR_RETRY_LOCAL_TIMEOUT=false`）。
 - 回滚到院内 vLLM OCR：`OCR_BACKEND=vllm`（`VLLM_URL` + `VLM_OCR_RETRY_LOCAL_TIMEOUT=true`，见方案 A）。
 
+### 5.3.2 OCR 页数上限调参（VLLM_MAX_PAGES / VLM_OCR_MAX_PAGES）
+
+这两个变量**分属两个组件**，名字像但不是同一个开关：
+
+| 变量 | 属于 | 含义 | 代码默认值 |
+|---|---|---|---|
+| `VLM_OCR_MAX_PAGES` | backend / worker | backend 侧单次 OCR 任务允许送出的页数上限 | 100（`backend/app/core/config.py:639`） |
+| `VLLM_MAX_PAGES` | OCR adapter | adapter 侧单批接收的页数上限，超过直接拒绝（413） | 4（`ocr-adapter/app/config.py:134`） |
+
+要点：
+
+- 院内模板里两者都预填为保守的 `4`（见 5.2），这是**成本/时延保护，不是业务上限**——
+  目的是避免一份大 PDF 一次吃满 OCR 显存和队列。
+- 多页病历（如 20-50 页扫描件）需要**两侧同调**：同时上调 `VLLM_MAX_PAGES` 和
+  `VLM_OCR_MAX_PAGES`，并始终保持 `VLM_OCR_MAX_PAGES <= VLLM_MAX_PAGES`。
+  代价要心里有数：单批页数越大，OCR 时延越长、vLLM 显存/并发占用越高、
+  一旦失败整批重试的成本也越高。
+- 改完 `hospital.env` 后按本手册流程重跑 `./check-env.sh` 和 `./install.sh --mode update`
+  （重新生成 `.env.production` 并重建容器），再 `./verify.sh`。
+- 不一致时各层的行为（均已实现，引用即可，不要靠人记）：
+  - `check-env.sh`：`OCR_BACKEND=vllm` 下 `VLM_OCR_MAX_PAGES > VLLM_MAX_PAGES` 直接**报错阻断**
+    （`scripts/hospital-offline-check-env.sh:175-181`）。
+  - `deploy.sh`：同样条件给出 **warning**，提示超出 adapter 单批上限的批次会被 413
+    （`scripts/deploy.sh:210-214`）。
+  - `verify.sh`：effective config 摘要会把两侧实际生效值并列展示，不一致计入
+    `effective_config` 的 warning（`scripts/hospital-offline-verify.sh:649-655`、
+    `scripts/report_effective_offline_config.py:157-180`）。
+
 ### 5.4 可选：external API token 验证
 
 runtime seed 会导入 external API key 的 hash，不会导出明文 token。
@@ -296,7 +385,15 @@ cd /opt/medai-offline/medai-offline-20260609
 [check-env] OCR_BACKEND=vllm MODEL_REGISTRY_ENABLED=false
 ```
 
-如果报错，按提示补齐 `hospital.env`，不要继续安装。
+同时会在 `reports/` 写出 JSON 回执（`offline-config-check-report/v1`，
+成功失败都写）：`required[]`/`optional_with_default[]`/`derived[]`/`secrets[]`
+分别对应第 5 节的 A/B/C/D 四层，每项标注是否已设置（`set`）、来源
+（`manual`/`default`/`derived`/`secret_required_after_import`）、是否写入
+`.env.production` 与缺失时的 `next_action`。secret 只有 `set`/`masked`
+标记，**值不会进回执**。
+
+如果报错，按提示（或回执 `blockers`/`next_actions`）补齐 `hospital.env`，
+不要继续安装。
 
 ### 6.2 安装或升级程序
 
@@ -311,7 +408,9 @@ cd /opt/medai-offline/medai-offline-20260609
 2. 校验 release 包 SHA256。
 3. 把 release 包和 seed 包复制到 `/opt/medai-offline/`。
 4. 解出部署脚本到 `/opt/medai`。
-5. 用 `hospital.env` 生成 `/opt/medai/.env.production`。
+5. 用 `hospital.env` 生成 `/opt/medai/.env.production`（若已存在，先备份为
+   `.env.production.bak.<时间戳>`，权限 600；install 回执的
+   `env_production_diff` 记录新旧 key 级差异——只列 key 名，不含值）。
 6. 自动判断是首次 `install` 还是已有环境 `update`。
 7. 调用 `/opt/medai/scripts/deploy.sh install|update` 导入镜像并启动服务。
 
@@ -344,19 +443,100 @@ cd /opt/medai-offline/medai-offline-20260609
 
 脚本会自动做这些事：
 
-1. 找到 backend 容器。
-2. 把 seed 包复制进 backend 容器。
-3. 把 seed 导入脚本复制进 backend 容器临时目录。
-4. 运行 `validate_runtime_seed.py`。
-5. 运行 `import_runtime_seed.py --dry-run --replace-runtime --force`。
-6. 带 `--execute` 时运行真实导入。
-7. 重启 `backend`、`worker`、`external-worker`、`kb-worker`、`frontend`、`nginx`、`ocr-adapter`。
+1. 获取并发锁（同一时间只允许一个导入/回滚在跑）。
+2. 校验交付目录 `DEPLOYMENT_MANIFEST.json` 的 `seed_format_version` 是否被本 release 支持。
+3. 找到 backend 容器，把 seed 包和脚本复制进容器临时目录。
+4. 运行 `validate_runtime_seed.py`（包完整性）。
+5. 运行 schema 兼容性审计（`audit_offline_schema_compatibility.py`），不通过直接阻断。
+6. 运行替换范围审计（`audit_runtime_seed_replace_scope.py`，只读），判断目标库是否已有院内业务数据。
+7. 运行 `import_runtime_seed.py --dry-run --force`（替换模式见下）。
+8. 带 `--execute` 时：必要时先做强制全量备份并校验备份产物，然后运行真实导入。
+9. 重启 `backend`、`worker`、`external-worker`、`kb-worker`、`frontend`、`nginx`、`ocr-adapter`。
 
-注意：默认会使用 `--replace-runtime`，也就是用 seed 中的运行时数据替换目标环境的 runtime 表。全新院内部署推荐这样做。若是已有生产数据环境，请先备份，再评估是否使用：
+**替换模式（`--replace-runtime`）安全规则：**
+
+- 替换导入（TRUNCATE seed 涉及的 runtime 表后重灌）现在是**显式开关**，不再默认开启。
+- **全新部署（库里没有院内业务数据）**：不传任何开关时自动启用替换（回执里记录
+  `replace_decision=auto_fresh_install`），首装体验不变；传 `--no-replace-runtime` 可显式关闭。
+- **已有业务数据的活库**：必须同时满足两个条件，否则脚本直接拒绝：
+  1. 显式传 `--replace-runtime`；
+  2. 用 `--scope-audit <审计报告.json>` 提供一份**人工签核过**的替换范围审计报告。
+     报告必须是对**同一个 seed 包**（SHA256 一致）生成的，且
+     `manual_confirmation.accepted=true`、`confirmed_by` 填了签核人。
+     脚本每次运行都会把现场审计写到 `reports/runtime-seed-replace-scope-audit-<时间戳>.json`，
+     人工评审 `confirmation_required` 和 `existing_data_assessment.evidence` 后，
+     在该文件副本里填好签核字段即可作为 `--scope-audit` 入参。
+- 活库 + 替换 + `--execute` 时脚本会**强制先跑全量备份**（`/opt/medai/scripts/backup.sh`），
+  并校验备份目录里 postgres/qdrant/redis/storage 四类产物齐全非空，缺任何一项都会中止导入。
+  备份前会做磁盘空间预检（估算 storage + postgres 体积 × 1.2）。
+- `--skip-backup` **仅用于验证机演练**（省时间），院内环境**禁止使用**；
+  使用后回执里会留下大写 WARNING。
+
+活库升级的标准命令：
 
 ```bash
-./import-seed.sh --execute --no-replace-runtime
+./import-seed.sh                      # 活库上该命令会以失败退出（预期门禁行为），
+                                      # 同时生成现场审计报告与三步 next_actions，不会执行 dry-run
+# 人工评审 + 签核 reports/runtime-seed-replace-scope-audit-*.json 的副本
+./import-seed.sh --execute --replace-runtime --scope-audit /path/to/signed-audit.json
 ```
+
+注意：第一条命令在活库上**不是 dry-run**——脚本检测到院内业务数据后会直接拒绝并退出
+（这是预期的安全门禁），退出前已把现场替换范围审计报告写入 `reports/`，回执的
+`next_actions` 里给出后续三步（评审审计 → 签核副本 → 带 `--replace-runtime --scope-audit`
+重跑）。只有全新部署/空库才会走到 dry-run。
+
+**升级失败回滚：**
+
+```bash
+./import-seed.sh --rollback /opt/medai/backups/<时间戳>            # 只做检查并打印将执行的动作
+./import-seed.sh --rollback /opt/medai/backups/<时间戳> --execute  # 真正恢复（破坏性，先清后恢复）
+```
+
+回滚走 `/opt/medai/scripts/restore.sh`，会停掉全部服务、删库重灌再恢复 storage/Redis/Qdrant，
+执行前务必确认备份目录正确。回滚回执 schema 为 `offline-rollback-report/v1`。
+
+### 6.3.1 KB 检索重建（reingest）时序
+
+runtime seed 只携带 `kb_documents` 等 DB 行和 storage 原始文件，**不携带检索索引**
+（PG `retrieval_chunks` 全文索引和 Qdrant 向量都不在 seed 表清单里，
+见 `scripts/runtime_seed_lib.py:35-58` 的 `TABLE_ORDER`）。`import-seed.sh` 也**不会自动重建索引**
+（它最后只重启服务）。所以含 KB 文档的交付，导入后必须按以下时序补一步重建：
+
+1. **import seed**（6.3 完成，服务已重启且 backend / kb-worker / redis 正常）。
+2. **触发 reingest**（在 backend 容器内执行，脚本随 release 装在 `/opt/medai/scripts/`）：
+
+   ```bash
+   cd /opt/medai
+   backend_container="$(docker compose -f docker-compose.prod.yml --env-file .env.production ps -q backend)"
+   docker cp scripts/reindex_kb.py "$backend_container:/tmp/reindex_kb.py"
+   docker exec -e PYTHONPATH=/app "$backend_container" python /tmp/reindex_kb.py --all
+   ```
+
+   `--all` 重排全部 KB 文档；不加 `--all` 只补 pending/failed。脚本只是**入队**
+   （把文档置为 `parse_status='pending'` / `index_status='queued'` 后交给 kb-worker 异步处理）。
+3. **等待完成**：目标 KB 文档全部达到 `is_searchable=true` **且** `index_status='success'`
+   （`'success'` 是 `backend/app/kb_worker.py:218、:331` 写入的真实成功值；
+   `queued/pending/running` 都是在途，`failed` 要看 kb-worker 日志）。观察方式：
+
+   ```bash
+   docker compose -f docker-compose.prod.yml --env-file .env.production logs -f kb-worker
+   ```
+
+4. **复跑 `./verify.sh`**：其 `retrieval_index` 检查（见 6.4）会核对
+   `kb_documents`/`retrieval_chunks`/Qdrant 三方数量，在途文档报 warn、缺索引报 fail，
+   只有真正建完才会 pass。
+
+前提条件（缺任何一项 reingest 都会失败或空转）：
+
+- KB 原始文件已随 seed 落在 storage（import 回执无 `file asset missing` 类 warning）；
+- kb-worker 容器在运行、Redis 可达；
+- embedding 配置可用（`EMBEDDING_API_BASE` / `EMBEDDING_API_KEY` / `EMBEDDING_DIM` 正确，
+  否则向量写入会失败）；
+- 扫描件类 PDF 还需要 OCR adapter 正常（5.3 配置 + verify 的 OCR 自检通过）。
+
+**禁止在"仅入队"状态把部署标记为最终通过**——入队 ≠ 完成，必须等到第 3 步的
+终态再以第 4 步的 verify 结果为准。
 
 ### 6.4 验证部署结果
 
@@ -381,6 +561,30 @@ cd /opt/medai-offline/medai-offline-20260609
 [offline-verify] verification passed
 ```
 
+### 6.5 JSON 回执报告
+
+`install.sh` / `import-seed.sh` / `verify.sh` 每次执行（无论成功失败）都会写一份
+JSON 回执到交付目录 `reports/`（可用 `--report-dir DIR` 改写出位置）：
+
+- `offline-install-report-<时间戳>.json`（schema `offline-install-report/v1`）
+- `offline-import-report-<时间戳>.json`（schema `offline-import-report/v1`）
+- `offline-rollback-report-<时间戳>.json`（schema `offline-rollback-report/v1`，`--rollback` 模式）
+- `offline-verify-report-<时间戳>.json`（schema `offline-verify-report/v1`）
+
+import 回执额外包含：`replace_runtime` / `replace_decision`、`replace_scope_audit`
+（现场审计摘要）、`scope_audit_binding`（签核报告防伪校验结果）、`schema_audit`、
+`runtime_seed_modes`（seed 的 llm/external key 模式与需手工补录的 key 清单）、
+`disk_preflight` 和 `backup`（{required, status, backup_dir, artifacts}）。
+
+统一字段：`ok`、`stages_completed`、`failed_stage`、`warnings`、`blockers`、
+`next_actions`。失败时 `ok=false`，`failed_stage`/`blockers` 指明卡在哪一步。
+报告不含任何 key/token/password 明文，可直接发给研发排查。
+
+报告同时会 best-effort 复制一份到 `${STORAGE_HOST_PATH}/offline-reports/`
+（默认 `/var/yxdp2/storage/offline-reports/`，每类最多保留 30 份，
+`DEPLOYMENT_MANIFEST.json` 也会在 install 成功生成 `.env.production` 后复制过去，
+只保留最新一份）。storage 目录不存在或不可写时只提示 warning，不影响部署结果。
+
 ## 7. 预期最终状态
 
 完成后，院内环境应满足：
@@ -393,7 +597,7 @@ cd /opt/medai-offline/medai-offline-20260609
 | `病历质控0603` | 已发布，runtime ready，bundle ready。 |
 | external API | `chart_qc_0519.v1` 和 `chart_qc_0603.v1` 为 active。 |
 | 调用方 token | 如果沿用原 token，调用方继续使用 `Authorization: Bearer <原 token>`。 |
-| 模型密钥 | 院内重新配置，不从中间机导出明文 key。 |
+| 模型密钥 | 院内重新配置，不从中间机导出明文 key。哪些 secret 仍需院内录入以**导入回执**的 `runtime_seed_modes.keys_requiring_manual_entry` 为准（verify 回执的 `effective_config_summary` 只报告 env 级 key 是否 configured，不重复列 DB 级待录入项）。 |
 
 ## 8. 常见问题
 
@@ -449,6 +653,15 @@ cd /opt/medai-offline/medai-offline-20260609
 - seed 包没传完整。
 - `/opt/medai/scripts/` 不是本次 release 的脚本。
 - `/var/yxdp2/storage` 不可写。
+- `seed_format_version` 不被本 release 支持（需要程序包和 seed 配套升级）。
+- schema 兼容性审计阻断（回执 `blockers` 里以 `schema-audit:` 开头，先执行
+  `./install.sh --mode update` 升级程序再重试）。
+- 目标库判定为活库但没带 `--replace-runtime` + 签核过的 `--scope-audit`
+  （按回执 `next_actions` 三步走：评审现场审计 → 人工签核 → 带参数重跑）。
+- 另一个导入/回滚还在跑（锁 `/tmp/medai-import-seed.lock` 存在；确认没有别的
+  实例后手工删除该目录再重试）。
+- 备份产物校验失败（`backup-verify:` 开头的 blocker）：检查磁盘空间和
+  `/opt/medai/backups/` 下最新目录，修复后重跑，此时**还没有**导入任何数据。
 
 ### 8.4 `verify.sh` 看不到 0603 或 0519
 
@@ -512,6 +725,7 @@ bash scripts/prepare_hospital_offline_delivery.sh
 
 ```bash
 cd /opt/medai-offline/medai-offline-20260609
+./validate_offline_delivery_dir.sh
 cp -n hospital.env.example hospital.env
 vi hospital.env
 ./check-env.sh
@@ -520,4 +734,4 @@ vi hospital.env
 ./verify.sh
 ```
 
-这就是标准交付路径。除非脚本报错，否则不需要手工进入容器、不需要手工写 SQL、不需要手工执行 seed 的 Python 命令。
+这就是标准交付路径。除非脚本报错，否则不需要手工进入容器、不需要手工写 SQL、不需要手工执行 seed 的 Python 命令。每一步的 JSON 回执都在 `reports/`，出问题时把最新一份发给研发。

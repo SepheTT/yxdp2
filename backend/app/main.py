@@ -31,6 +31,7 @@ from app.api.v1.review_artifacts import router as review_artifacts_router
 from app.api.v1.external import router as external_router
 from app.api.v1.external_admin import router as external_admin_router
 from app.api.v1.branding import router as branding_router
+from app.api.v1.offline_delivery_status import router as offline_delivery_status_router
 from app.core.config import get_settings
 from app.core.database import close_pool, fetch_one, get_conn, init_db, init_pool
 from app.retrieval.pg_qdrant_stack import require_stack_or_raise
@@ -253,6 +254,7 @@ from app.api.v1.library import router as library_router
 app.include_router(library_router, prefix=settings.api_prefix)
 app.include_router(sandbox_router, prefix=settings.api_prefix)
 app.include_router(audits_router, prefix=settings.api_prefix)
+app.include_router(offline_delivery_status_router, prefix=settings.api_prefix)
 app.include_router(market_router, prefix=settings.api_prefix)
 app.include_router(general_tasks_router, prefix=settings.api_prefix)
 app.include_router(skill_runs_router, prefix=settings.api_prefix)

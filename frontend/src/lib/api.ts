@@ -1901,6 +1901,53 @@ export async function uploadPlatformLoginLogo(file: File): Promise<PlatformBrand
   return normalizePlatformBranding(data);
 }
 
+// ── Offline delivery status (read-only, admin) ─────────────────────
+
+export type OfflineReportEntryStatus = "ok" | "unreadable" | "unknown_schema" | "oversize";
+
+export type OfflineReportEntry = {
+  kind: string;
+  file: string;
+  status: OfflineReportEntryStatus | string;
+  reason: string | null;
+  schema_version: string | null;
+  created_at: string | null;
+  ok: boolean | null;
+  blockers: string[];
+  warnings: string[];
+  next_actions: string[];
+  mtime: string | null;
+  report: Record<string, unknown> | null;
+};
+
+export type OfflineDeliveryStatus = {
+  schema_version: string;
+  manifest: OfflineReportEntry | null;
+  sync_report_available: boolean;
+  latest_reports: {
+    sync: OfflineReportEntry | null;
+    install: OfflineReportEntry | null;
+    import: OfflineReportEntry | null;
+    verify: OfflineReportEntry | null;
+    config_check: OfflineReportEntry | null;
+    rollback: OfflineReportEntry | null;
+  };
+  summary: {
+    ok: boolean | null;
+    last_verified_at: string | null;
+    blocker_count: number;
+    warning_count: number;
+    empty: boolean;
+  };
+  blockers: string[];
+  next_actions: string[];
+  warnings: string[];
+};
+
+export async function fetchOfflineDeliveryStatus(): Promise<OfflineDeliveryStatus> {
+  return requestJson<OfflineDeliveryStatus>("/platform/offline-delivery/status");
+}
+
 /** @deprecated Use skill selector (listAnalysisSkills) instead. Kept for backward compat. */
 export const REVIEW_TYPE_OPTIONS: { label: string; value: ReviewType }[] = [
   { label: "脑卒中", value: "stroke_medication_review" },
