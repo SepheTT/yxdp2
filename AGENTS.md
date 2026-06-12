@@ -14,6 +14,41 @@ Pharmacy Review MVP (药学点评系统) — an evidence-constrained medication 
 
 ## Commands
 
+### Local Dev Full Stack (canonical first)
+When the user asks to start/restart all local services, use these scripts first. Do not hand-start backend/frontend/workers/databases unless these scripts fail and you are diagnosing the failure.
+
+```bash
+# Read-only diagnosis: no start/stop/delete/reset/prune.
+scripts/dev/doctor-local-stack.sh
+
+# Start the full local dev stack on the canonical ports:
+# - native PostgreSQL 16 on 127.0.0.1:5432
+# - native Redis on 127.0.0.1:6379
+# - native Qdrant on 127.0.0.1:6333
+# - OCR adapter on 127.0.0.1:8090
+# - backend API on 127.0.0.1:8000
+# - all backend workers/scheduler
+# - frontend on http://127.0.0.1:3000
+scripts/dev/start-local-stack.sh
+
+# Status and health after startup.
+scripts/dev/status-local-stack.sh
+
+# Stop app processes only; keep local databases running.
+scripts/dev/stop-local-stack.sh
+
+# Stop app processes plus the managed native PostgreSQL/Redis/Qdrant processes.
+# This never deletes/reset/prunes Colima or its disk.
+scripts/dev/stop-local-stack.sh --infra
+```
+
+Local stack rules:
+- This is a **native local dev** startup path, not Docker/compose for app or DB services.
+- Colima is guarded as external data: expected `~/.colima -> /Volumes/KIOXIA1T/colima`.
+- Never delete, reset, prune, recreate, or `rm -rf` Colima, Lima disks, Docker data, or `/Volumes/KIOXIA1T/colima`.
+- Startup refuses to continue if the local DB does not contain sentinel skill `chart_qc_0603` (`病历质控0603`), to avoid silently mounting/starting the wrong database.
+- Process logs and pid files live under `storage/dev-processes/`.
+
 ### Backend
 ```bash
 cd backend && source .venv/bin/activate

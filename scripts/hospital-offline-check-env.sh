@@ -230,6 +230,16 @@ elif ocr_backend == "mineru_selfhost":
                 )
         except ValueError:
             errors.append("MINERU_*_TIMEOUT_SECONDS / VLM_OCR_TIMEOUT_SECONDS must be numeric")
+    vlm_pages = env.get("VLM_OCR_MAX_PAGES")
+    if not vlm_pages:
+        errors.append("OCR_BACKEND=mineru_selfhost requires VLM_OCR_MAX_PAGES >= 50")
+    elif not vlm_pages.isdigit():
+        errors.append("VLM_OCR_MAX_PAGES must be an integer")
+    elif int(vlm_pages) < 50:
+        errors.append(
+            "OCR_BACKEND=mineru_selfhost requires VLM_OCR_MAX_PAGES >= 50 "
+            "(do not inherit the vllm 4-page cap; Chart-QC PDFs often exceed 30 pages)"
+        )
 elif ocr_backend == "zhipu_cloud":
     if not env.get("ZHIPU_API_KEY"):
         errors.append("OCR_BACKEND=zhipu_cloud requires ZHIPU_API_KEY")
