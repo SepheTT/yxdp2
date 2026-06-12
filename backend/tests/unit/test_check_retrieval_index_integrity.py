@@ -7,11 +7,13 @@ Contract under test (PR4 / offline verify receipt):
   - no KB docs                          -> warn (empty index acceptable)
   - docs exist but chunks missing       -> fail
   - searchable doc without kb chunks    -> fail
-  - queued/pending docs                 -> never pass (warn)
+  - queued/pending/running docs         -> never pass (warn)
   - parse/index failed docs             -> fail + reindex next_action
   - Qdrant unreachable / disabled       -> skipped (PG-side fail still wins)
+  - Qdrant kb-scope count call failed   -> skipped with the error attributed
   - Qdrant points missing for kb chunks -> fail
   - point/chunk count mismatch          -> warn
+  - next_actions stay deduplicated      -> REINGEST_WAIT appears at most once
 """
 from __future__ import annotations
 
@@ -101,6 +103,41 @@ class TestRetrievalIndexJudgmentMatrix(unittest.TestCase):
         self.assertTrue(any("已入队但尚未完成" in r for r in reasons))
         self.assertTrue(any("is_searchable=true" in a for a in next_actions))
 
+    def test_running_docs_never_pass(self) -> None:
+        # kb_worker.py sets parse_status='running' / index_status='running'
+        # while processing; the in-flight predicate must include them so the
+        # overall status can never be pass while a doc is actively running.
+        self.assertIn("running", integrity.IN_FLIGHT_PARSE_STATUSES)
+        self.assertIn("running", integrity.IN_FLIGHT_INDEX_STATUSES)
+        status, reasons, next_actions = integrity.decide(
+            pg_summary(
+                pending_docs=1,
+                pending_samples=[{
+                    "doc_id": "doc-1",
+                    "doc_title": "运行中文档",
+                    "parse_status": "running",
+                    "index_status": "running",
+                }],
+            ),
+            qdrant_summary(),
+        )
+        self.assertNotEqual(status, "pass")
+        self.assertEqual(status, "warn")
+        self.assertTrue(any("已入队但尚未完成" in r for r in reasons))
+        self.assertTrue(any("is_searchable=true" in a for a in next_actions))
+
+    def test_reingest_wait_not_duplicated_when_failed_and_pending(self) -> None:
+        # failed-docs branch already appends REINGEST_WAIT via _need_reingest;
+        # the pending branch must not append it a second time.
+        _, _, next_actions = integrity.decide(
+            pg_summary(failed_docs=1, pending_docs=2),
+            qdrant_summary(),
+        )
+        self.assertEqual(
+            next_actions.count(integrity.REINGEST_WAIT), 1,
+            f"REINGEST_WAIT duplicated in next_actions: {next_actions}",
+        )
+
     def test_failed_docs_fail_with_next_action(self) -> None:
         status, reasons, next_actions = integrity.decide(
             pg_summary(failed_docs=1),
@@ -144,6 +181,22 @@ class TestRetrievalIndexJudgmentMatrix(unittest.TestCase):
         )
         self.assertEqual(status, "fail")
         self.assertTrue(any("不存在" in r for r in reasons))
+
+    def test_kb_count_error_is_skipped_with_error_attributed(self) -> None:
+        # Collection GET succeeded (reachable, exists) but the kb-scope
+        # points/count call failed (e.g. timeout): the count is unknown,
+        # not proven missing -> skipped, with the Qdrant error in the reason.
+        status, reasons, _ = integrity.decide(
+            pg_summary(),
+            qdrant_summary(
+                kb_points=None,
+                error="Qdrant kb-scope count failed: timed out",
+            ),
+        )
+        self.assertEqual(status, "skipped")
+        self.assertTrue(any("timed out" in r for r in reasons))
+        self.assertTrue(any("点数未知" in r for r in reasons))
+        self.assertFalse(any("points=unknown" in r for r in reasons))
 
     def test_zero_kb_points_with_chunks_fails(self) -> None:
         status, _, next_actions = integrity.decide(

@@ -15,16 +15,20 @@ retrieval stack:
 Status contract (consumed by verify.sh):
   pass    - KB docs exist and chunks / Qdrant points line up.
   warn    - no KB docs at all (empty index is acceptable), OR docs are still
-            queued/pending ("已入队未完成" must NEVER be reported as pass),
-            OR counts mismatch beyond tolerance.
+            in flight ("已入队/处理中未完成" must NEVER be reported as pass:
+            parse_status in pending/running, index_status in queued/pending/
+            running), OR counts mismatch beyond tolerance.
   fail    - KB docs exist but chunks or Qdrant points are missing, or any doc
             has parse_status='failed' / index_status='failed'.
-  skipped - Qdrant unreachable or vector retrieval disabled (reason given);
-            PG-side failures still win over skipped.
+  skipped - Qdrant unreachable, vector retrieval disabled, or the kb-scope
+            point count failed even though the collection GET succeeded
+            (reason given); PG-side failures still win over skipped.
 
 Code facts this script relies on (do not "fix" without checking the worker):
   - kb_worker.py marks success as index_status='success' (NOT 'indexed'),
-    failure as index_status='failed'; parse_status is pending/failed/success.
+    failure as index_status='failed'; parse_status is
+    pending/running/failed/success and index_status passes through
+    queued/pending/running while the worker is processing.
   - scripts/reindex_kb.py enqueue resets parse_status='pending',
     index_status='queued' -> such docs are in-flight, not done.
   - Qdrant points carry payload source_scope; the same collection also stores
@@ -61,6 +65,13 @@ REPORT_SCHEMA_VERSION = "retrieval-index-integrity/v1"
 # this ratio (stale points after re-chunking, partial upserts, ...).
 MISMATCH_TOLERANCE_RATIO = 0.10
 SAMPLE_LIMIT = 20
+
+# In-flight (enqueued or actively processing) statuses. kb_worker.py sets
+# parse_status='running' / index_status='running' while working; reindex_kb.py
+# enqueues with parse_status='pending', index_status='queued'. None of these
+# may ever count as done.
+IN_FLIGHT_PARSE_STATUSES = ("pending", "running")
+IN_FLIGHT_INDEX_STATUSES = ("queued", "pending", "running")
 
 # Remediation prerequisites quoted in next_actions. Listed explicitly so the
 # operator does not blindly reindex into a broken pipeline.
@@ -159,16 +170,18 @@ def collect_pg_summary(dsn: str, schema: str) -> dict:
         ).fetchone()
         summary["searchable_docs"] = int(row["n"])
 
-        # In-flight: enqueued by reindex_kb.py (index_status='queued') or
-        # still parsing (parse_status='pending'). Must never count as done.
+        # In-flight: enqueued by reindex_kb.py (index_status='queued'),
+        # still parsing (parse_status='pending'/'running'), or actively
+        # indexing (index_status='running'). Must never count as done.
         pending_rows = conn.execute(
             """
             SELECT doc_id, doc_title, parse_status, index_status
               FROM kb_documents
-             WHERE parse_status = 'pending'
-                OR index_status IN ('queued', 'pending')
+             WHERE parse_status = ANY(%s)
+                OR index_status = ANY(%s)
              ORDER BY doc_id
-            """
+            """,
+            (list(IN_FLIGHT_PARSE_STATUSES), list(IN_FLIGHT_INDEX_STATUSES)),
         ).fetchall()
         summary["pending_docs"] = len(pending_rows)
         summary["pending_samples"] = [
@@ -399,10 +412,12 @@ def decide(pg: dict, qdrant: dict) -> tuple[str, list[str], list[str]]:
             # Enqueued-but-not-finished must never pass.
             _warn(
                 f"{pending} 个 KB 文档已入队但尚未完成"
-                "（parse_status='pending' 或 index_status in ('queued','pending')）；"
+                "（parse_status in ('pending','running') 或"
+                " index_status in ('queued','pending','running')）；"
                 "入队 ≠ 完成，不能视为部署就绪"
             )
-            next_actions.append(REINGEST_WAIT)
+            if REINGEST_WAIT not in next_actions:
+                next_actions.append(REINGEST_WAIT)
 
     # ---- Qdrant-side findings ---------------------------------------------
     if not qdrant.get("enabled"):
@@ -419,6 +434,15 @@ def decide(pg: dict, qdrant: dict) -> tuple[str, list[str], list[str]]:
                 f"Qdrant collection '{qdrant.get('collection')}' 不存在但存在可检索 KB 文档"
             )
             _need_reingest()
+        elif kb_points is None and qdrant.get("error"):
+            # Collection GET succeeded but the kb-scope count call failed
+            # (timeout, transient error, ...). The point count is unknown,
+            # not proven missing - attribute the error instead of failing.
+            skipped = True
+            reasons.append(
+                f"Qdrant kb-scope 点数未知，检查跳过: {qdrant.get('error')}"
+            )
+            next_actions.append("排查 Qdrant count 超时/负载后复跑 verify.sh")
         elif kb_chunks > 0 and (kb_points is None or int(kb_points) == 0):
             _fail(
                 f"PG 中有 {kb_chunks} 个 kb chunk，但 Qdrant kb-scope points="
