@@ -324,6 +324,8 @@ write_hospital_env_example "$OUTPUT_DIR/hospital.env.example"
 write_readme "$OUTPUT_DIR/README.md"
 cp "$ROOT_DIR/docs/hospital-offline-ops-execution-sheet-2026-06-09.md" "$OUTPUT_DIR/hospital-offline-ops-execution-sheet-2026-06-09.md"
 cp "$ROOT_DIR/docs/hospital-offline-deployment-runbook-2026-06-09.md" "$OUTPUT_DIR/hospital-offline-deployment-runbook-2026-06-09.md"
+# API_BASE/TLS/反代责任说明必须随交付目录提供（文档门禁：运维据此确定调用方 API_BASE）
+cp "$ROOT_DIR/docs/hospital-api-base-and-tls.md" "$OUTPUT_DIR/hospital-api-base-and-tls.md"
 
 release_sha="$(sha256sum "$release_dest" | awk '{print $1}')"
 seed_sha="$(sha256sum "$seed_dest" | awk '{print $1}')"
@@ -376,6 +378,7 @@ manifest = {
         "README.md",
         "hospital-offline-ops-execution-sheet-2026-06-09.md",
         "hospital-offline-deployment-runbook-2026-06-09.md",
+        "hospital-api-base-and-tls.md",
     ],
     "scripts_included": [
         "check-env.sh",

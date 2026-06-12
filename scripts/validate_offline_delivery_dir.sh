@@ -96,6 +96,7 @@ DEFAULT_DOCS = [
     "README.md",
     "hospital-offline-ops-execution-sheet-2026-06-09.md",
     "hospital-offline-deployment-runbook-2026-06-09.md",
+    "hospital-api-base-and-tls.md",
 ]
 INNER_SCRIPTS = [
     "scripts/hospital-offline-install.sh",
