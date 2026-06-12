@@ -27,7 +27,7 @@ HTTPS / 证书 / 域名解析**完全由院内前置反代**（医院自己的 n
 - `DOMAIN_NAME` 是 `hospital.env` 必填项（`scripts/deploy.sh:150` 强校验、
   `scripts/hospital-offline-check-env.sh:73`），值为院内访问 IP 或域名。
 - 它用于**部署侧展示与派生**（runbook 的预期状态 `http://<DOMAIN_NAME>/`、
-  `scripts/healthcheck.sh:246` 的状态输出等），**不会**被写进内置 nginx 的
+  `scripts/healthcheck.sh:246` 的 env 必填项存在性检查清单等），**不会**被写进内置 nginx 的
   `server_name`——后者固定为 `_`，改 `DOMAIN_NAME` 不需要重配 nginx。
 
 ## 4. 调用方 API_BASE 如何确定

@@ -21,14 +21,14 @@
 publish 脚本是 `scripts/publish_yibao_appeal_skill.py`，分两步：
 
 1. **staging（canonical → storage 副本）**：`--stage-from/--stage-to`
-   （`stage_bundle`，`scripts/publish_yibao_appeal_skill.py:195-272`）把
+   （`stage_bundle`，`scripts/publish_yibao_appeal_skill.py:196-274`）把
    `SKILL.md + scripts/ + references/` 从源目录复制到 storage 卷。脚本自带的标准用法
-   （epilog，`scripts/publish_yibao_appeal_skill.py:758-759`）明确写的是：
+   （epilog，`scripts/publish_yibao_appeal_skill.py:760-761`）明确写的是：
    `--stage-from backend/app/data/skill_templates/yibao_appeal --stage-to /data/storage/skill-templates/yibao_appeal`。
 2. **publish（DB 写入）**：`--execute` 时 preflight 校验并使用的是 `--bundle-root`
    指向的 **staged storage 副本**（默认 `DEFAULT_BUNDLE_ROOT = "/data/storage/skill-templates/yibao_appeal"`，
-   `scripts/publish_yibao_appeal_skill.py:72`；preflight 见 `:163-187`），随后把这个路径写进
-   `skill_versions.bundle_root_path`（UPDATE 语句，`scripts/publish_yibao_appeal_skill.py:507-531`）。
+   `scripts/publish_yibao_appeal_skill.py:73`；preflight 见 `:164-188`），随后把这个路径写进
+   `skill_versions.bundle_root_path`（UPDATE 语句，`scripts/publish_yibao_appeal_skill.py:509-533`）。
 
 即：**publish 的 DB 写入只看 staged 副本；canonical → staged 的唯一桥梁是 staging helper。**
 如果跳过 staging、直接 `--bundle-root` 指向一份旧目录，发布出去的就是旧内容——这是本规范要堵住的口子。
@@ -61,14 +61,14 @@ deep_agent tool runtime 执行时读取版本元数据里的 `bundle_root_path`�
 
 ### 2.4 `storage/skill-templates/` 在代码里扮演什么角色？
 
-代码里对它只有三类引用，没有任何一处把它当作"可编辑源码"：
+代码里对它只有四类引用，没有任何一处把它当作"可编辑源码"：
 
 | 引用 | 角色 |
 |---|---|
 | `backend/app/services/bootstrap.py:637`（`PPI_SINGLE_AGENTIC_TEMPLATE_DIR = ... / "storage" / "skill-templates" / "ppi-single-agentic"`） | bootstrap 种子模板（**特例**：该子目录连同 `bingli-zhikong-new`、`shuguan-notice` 是 git 跟踪的，属历史遗留的"源码放在 storage 下"做法，不作为新 skill 的范式） |
 | `backend/app/services/skill_package_service.py:243`（`_allowed_package_roots` 把 `<repo>/storage/skill-templates` 列入白名单） | 允许的 bundle 读取根（**只读白名单**，不是写入目标的语义承诺） |
 | `scripts/runtime_seed_lib.py:121`（`STORAGE_KEY_RE` 含 `skill-templates/` 前缀） | seed 归档/还原时识别 storage key（**搬运用**） |
-| `scripts/publish_yibao_appeal_skill.py:72`（`DEFAULT_BUNDLE_ROOT=/data/storage/skill-templates/yibao_appeal`） | publish staging 的**落盘目标**（构建产物） |
+| `scripts/publish_yibao_appeal_skill.py:73`（`DEFAULT_BUNDLE_ROOT=/data/storage/skill-templates/yibao_appeal`） | publish staging 的**落盘目标**（构建产物） |
 
 结论：对 `yibao_appeal` 而言，`storage/skill-templates/yibao_appeal/` 是
 **构建产物/staging 落盘 + 历史快照**，git 不跟踪
@@ -100,7 +100,7 @@ immutable runtime bundle（DB 行 + storage 目录；发布后不得手改）
 - 重新 publish 时**必须重新执行 staging**（`--stage-from canonical`），不得复用旧 staged 目录直接
   `--execute`（旧目录可能是任意历史时点的快照）。
 - `publish_yibao_appeal_skill.py` 已加守卫：顶部注释块声明 canonical 路径；
-  `stage_bundle` 在 `--stage-from` 不在 `backend/app/data/skill_templates/` 之下时打印大写 WARNING
+  `stage_bundle` 在 `--stage-from` 不在 `backend/app/data/skill_templates/` 之下时向 stderr 打印大写 WARNING
   （保留 warning 而非硬失败，是为了不破坏中间机/容器内挂载路径的合法变体，但任何此类用法都应在交付记录里说明）。
 - bootstrap 特例（`storage/skill-templates/ppi-single-agentic` 等 git 跟踪目录）维持现状，
   但**新 skill 不得再把源码放进 `storage/`**；后续迁移这些遗留目录到 `backend/app/data/` 属独立工作，不在本 PR 范围。
@@ -111,7 +111,8 @@ immutable runtime bundle（DB 行 + storage 目录；发布后不得手改）
 ## 5. yibao_appeal 两份副本当前差异（事实记录，2026-06-12 diff 核验）
 
 canonical（`backend/app/data/skill_templates/yibao_appeal/`）相对
-storage 份（主工作区 `storage/skill-templates/yibao_appeal/`，2026-05-27 落盘）的差异：
+storage 份（主工作区 `storage/skill-templates/yibao_appeal/`，2026-05-27 落盘）的
+关键差异包括（**非穷举**）：
 
 1. **scripts/ 差一个文件**：canonical 独有 `assemble_external_result.py`
    （external API `artifact_json` 结果 `/output/yibao_appeal_result.json` 的组装脚本）；storage 份没有。
@@ -124,6 +125,15 @@ storage 份（主工作区 `storage/skill-templates/yibao_appeal/`，2026-05-27 
      最终校验与报告生成由**运行时在收尾阶段确定性执行**；
    - 药品禁忌争议点必须绑定说明书/医保目录/规则库依据，否则输出 `insufficient_info`。
    storage 份的流程仍是旧版"校验通过后模型自己执行 assemble_*.py 生成最终报告"。
+3. **其余 scripts 内容亦已整体漂移**：除上述 canonical 独有文件外，scripts/ 下还有
+   11 个文件两份内容不同（canonical 为新），其中含行为性差异，例如：
+   - `validate_result.py`：canonical 增加了 `/work/audit_result.json` 路径漂移的
+     恢复回写（agent 误写 `/work` 时回迁到 `/output`）和药品政策证据类型集合
+     `DRUG_POLICY_EVIDENCE_TYPES`；
+   - `match_rules.py`：canonical 增加了"药品可能只有医嘱、尚未形成 fee_item"的
+     医嘱项（order item）合并匹配；
+   - `appeal_utils.py`：canonical 的患者库 sqlite 候选发现更宽（优先 `ENC-*.sqlite`，
+     否则回退到任意非 `rule_export` 的 `*.sqlite`），storage 份只认 `ENC-*.sqlite`。
 
 **风险定性**：storage 份缺上述强制规范，意味着**若被误当源发布（直接 `--bundle-root` 指旧目录，
 或从它重新 staging），业务行为会回退**——模型可手工生成/伪造最终 artifact、绕过运行时确定性收尾校验，
@@ -137,16 +147,20 @@ storage 份（主工作区 `storage/skill-templates/yibao_appeal/`，2026-05-27 
 |---|---|---|
 | `chart_qc_0519` | `scripts/publish_chart_qc_0519_skill.py:20` | `chart_qc_0519.v1` |
 | `chart_qc_0603` | `scripts/publish_chart_qc_0603_skill.py:20` | `chart_qc_0603.v1` |
-| `platform-ppi-single-agentic-v1` | `backend/app/services/bootstrap.py:633` | `ppi_single_0601.v1`（现网 DB exposure） |
-| `platform-ppi-single-json-v1` | `backend/app/services/bootstrap.py:2118` | `ppi_single.v1`（现网 DB exposure） |
-| `yibao_appeal` | `scripts/publish_yibao_appeal_skill.py:68` | `insurance_appeal.v2` |
+| `platform-ppi-single-agentic-v1` | `backend/app/services/bootstrap.py:633` | （无已记录的现网 exposure） |
+| `platform-ppi-single-json-v1` | `backend/app/services/bootstrap.py:2118` | `ppi_single.v1`、`ppi_single_0601.v1`（现网 DB exposure，均指向 version `c78edaca-…`） |
+| `yibao_appeal` | `scripts/publish_yibao_appeal_skill.py:69` | `insurance_appeal.v2` |
 
 说明：
 
 - internal `skill_code` 是 `skills` 表主标识，发布脚本/bootstrap 用它做 upsert；
   external_skill_id 是 `external_skill_exposures.external_skill_id`，由管理员建 exposure 时指定，
   **存在于 DB，不在代码常量里**（PPI 两条的现网取值见
-  `tasks/middle-machine-offline-release-prep-plan-2026-06-08.md:118-125` 的现网 DB 摘录）。
+  `tasks/middle-machine-offline-release-prep-plan-2026-06-08.md:118-126` 的现网 DB 摘录：
+  `ppi_single.v1` 与 `ppi_single_0601.v1` 均指向 version
+  `c78edaca-1bd3-44bc-9d6d-930f56fd2b2e`，而该 version 属于
+  `platform-ppi-single-json-v1`（同文 `:75-76`）；`platform-ppi-single-agentic-v1`
+  目前无已记录的现网 exposure）。
 - 注意混淆点：`scripts/build_chart_qc_0519_package.py:38` 里的
   `SKILL_CODE = "platform-chart-qc-0519-v1"` 是 **package 元数据 code**，
   不是发布到 DB 的 `skills.skill_code`（后者是 `chart_qc_0519`）。

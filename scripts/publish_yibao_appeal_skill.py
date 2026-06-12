@@ -47,6 +47,7 @@ from __future__ import annotations
 import argparse
 import json
 import shutil
+import sys
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -213,7 +214,8 @@ def stage_bundle(*, stage_from: str, stage_to: str) -> dict[str, Any]:
             f"({CANONICAL_TEMPLATE_ROOT}). The canonical yibao_appeal source is "
             "backend/app/data/skill_templates/yibao_appeal/; staging from a "
             "non-canonical snapshot may publish stale business behavior. "
-            "See docs/skill-template-source-of-truth.md."
+            "See docs/skill-template-source-of-truth.md.",
+            file=sys.stderr,
         )
 
     dst.mkdir(parents=True, exist_ok=True)

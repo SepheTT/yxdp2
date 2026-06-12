@@ -497,6 +497,8 @@ runtime seed 只携带 `kb_documents` 等 DB 行和 storage 原始文件，**不
 **禁止在"仅入队"状态把部署标记为最终通过**——入队 ≠ 完成，必须等到第 3 步的
 终态再以第 4 步的 verify 结果为准。
 
+### 6.4 验证部署结果
+
 ```bash
 cd /opt/medai-offline/medai-offline-20260609
 ./verify.sh
