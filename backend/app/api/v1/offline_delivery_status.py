@@ -92,32 +92,37 @@ _SECRET_VALUE_PATTERNS = (
     (re.compile(r"(?i)([a-z][a-z0-9+.-]*://[^\s:/@]+:)[^\s/@]+(@)"), r"\1" + REDACTED + r"\2"),
 )
 
-# Field-name components considered sensitive: their scalar string values are
-# masked. Booleans/numbers stay untouched so "configured: true" style flags
-# and counter fields (e.g. token_count) keep working.
-_SENSITIVE_KEY_COMPONENTS = frozenset(
-    {
-        "key",
-        "keys",
-        "apikey",
-        "token",
-        "tokens",
-        "secret",
-        "secrets",
-        "password",
-        "passwords",
-        "passwd",
-        "credential",
-        "credentials",
-        "authorization",
-    }
+# Field-NAME fragments that denote a SECRET VALUE holder: such a field's string
+# value is wholesale-masked. Bare "key"/"keys" are intentionally NOT here - in
+# these receipts a field literally named "key" holds a config item NAME (e.g.
+# {"key": "DOMAIN_NAME"}), and keys_requiring_manual_entry is a list of key NAMES
+# (operator hints). Masking those would hide exactly what the status page exists
+# to show. Actual secret VALUES are still caught by the string-content patterns
+# regardless of field name. Booleans/numbers always pass through.
+_SENSITIVE_KEY_SUBSTRINGS = (
+    "password",
+    "passwd",
+    "secret",
+    "token",
+    "credential",
+    "apikey",
+    "api_key",
+    "private_key",
+    "access_key",
+    "encryption_key",
+    "authorization",
 )
-_KEY_SPLIT_RE = re.compile(r"[^a-zA-Z0-9]+")
 
 
 def _key_is_sensitive(key: str) -> bool:
-    components = {c.lower() for c in _KEY_SPLIT_RE.split(key) if c}
-    return bool(components & _SENSITIVE_KEY_COMPONENTS)
+    k = key.lower()
+    if k in ("key", "keys"):
+        # Structural field holding a config item NAME, not a secret value.
+        return False
+    if any(s in k for s in _SENSITIVE_KEY_SUBSTRINGS):
+        return True
+    # Fields ending in "key" (signing_key, llm_key, *_api_key, ...) hold a value.
+    return k.endswith("key")
 
 
 def _mask_string(value: str) -> str:

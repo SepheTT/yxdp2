@@ -319,6 +319,38 @@ class TestRedaction(OfflineDeliveryStatusTestBase):
         self.assertTrue(any("POSTGRES_PASSWORD=***redacted***" in b for b in verify["blockers"]))
         self.assertTrue(any("postgresql://medai:***redacted***@db" in w for w in verify["warnings"]))
 
+    def test_config_item_names_and_manual_entry_hints_stay_visible(self):
+        # Regression: a field literally named "key" holds a config item NAME and
+        # keys_requiring_manual_entry is a list of key NAMES - the whole point of
+        # the status page is to show WHICH config/key needs attention. Only the
+        # actual secret VALUE must be masked.
+        self.write_report(
+            "offline-config-check-report-20260610-105000.json",
+            _report(
+                "offline-config-check-report/v1",
+                required=[
+                    {"key": "DOMAIN_NAME", "set": False, "masked": False},
+                    {"key": "LLM_API_KEY", "set": True, "masked": True},
+                ],
+                runtime_seed_modes={
+                    "keys_requiring_manual_entry": ["LLM_API_KEY", "EMBEDDING_API_KEY"],
+                },
+                effective_config_summary={"llm_api_key": "sk-rawsecretvalue123"},
+            ),
+        )
+        data = self.get_status()
+        cfg = data["latest_reports"]["config_check"]["report"]
+        # config item names visible
+        self.assertEqual(cfg["required"][0]["key"], "DOMAIN_NAME")
+        self.assertEqual(cfg["required"][1]["key"], "LLM_API_KEY")
+        # manual-entry hints visible
+        self.assertEqual(
+            cfg["runtime_seed_modes"]["keys_requiring_manual_entry"],
+            ["LLM_API_KEY", "EMBEDDING_API_KEY"],
+        )
+        # but an actual secret VALUE is still masked
+        self.assertEqual(cfg["effective_config_summary"]["llm_api_key"], "***redacted***")
+
 
 class TestAuth(OfflineDeliveryStatusTestBase):
     def test_non_admin_returns_403(self):
