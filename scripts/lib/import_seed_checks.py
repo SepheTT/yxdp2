@@ -204,13 +204,27 @@ def cmd_verify_backup_artifacts(args: argparse.Namespace) -> int:
 
     # backup.sh writes the artifact map under the "files" key.
     files = (manifest or {}).get("files") or {}
+    # A live DB with no Qdrant collections legitimately has no snapshot. Accept a
+    # null qdrant artifact ONLY when the backup recorded an explicit skip reason
+    # (no_collections / no_snapshots_created). A null qdrant with NO reason is an
+    # unexplained gap and still blocks. Other artifacts are never skippable.
+    _KNOWN_QDRANT_SKIP = {"no_collections", "no_snapshots_created"}
+    qdrant_skip_reason = (manifest or {}).get("qdrant_skipped_reason")
     for name in ("postgres", "qdrant", "redis", "storage"):
         problem_sink = errors if name in mandatory else warnings
         rel = files.get(name)
         entry: dict[str, object] = {"manifest_value": rel}
         if not rel:
-            entry["exists"] = False
-            problem_sink.append(f"backup manifest has no {name} artifact (files.{name} is null)")
+            if name == "qdrant" and qdrant_skip_reason in _KNOWN_QDRANT_SKIP:
+                entry["exists"] = False
+                entry["skipped_reason"] = qdrant_skip_reason
+                warnings.append(
+                    f"qdrant artifact absent but backup recorded an explicit skip "
+                    f"reason '{qdrant_skip_reason}' (nothing to snapshot); accepted"
+                )
+            else:
+                entry["exists"] = False
+                problem_sink.append(f"backup manifest has no {name} artifact (files.{name} is null)")
         else:
             path = backup_dir / str(rel)
             if path.is_file():
