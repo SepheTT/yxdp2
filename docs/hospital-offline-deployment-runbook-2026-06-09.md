@@ -298,6 +298,34 @@ VLM_OCR_TIMEOUT_SECONDS=360   # 须 >= APPLY+POLL+DOWNLOAD+20
 - 回滚到云端 MinerU：`OCR_BACKEND=mineru_api`（需联网 + `MINERU_API_TOKEN` + `VLM_OCR_RETRY_LOCAL_TIMEOUT=false`）。
 - 回滚到院内 vLLM OCR：`OCR_BACKEND=vllm`（`VLLM_URL` + `VLM_OCR_RETRY_LOCAL_TIMEOUT=true`，见方案 A）。
 
+### 5.3.2 OCR 页数上限调参（VLLM_MAX_PAGES / VLM_OCR_MAX_PAGES）
+
+这两个变量**分属两个组件**，名字像但不是同一个开关：
+
+| 变量 | 属于 | 含义 | 代码默认值 |
+|---|---|---|---|
+| `VLM_OCR_MAX_PAGES` | backend / worker | backend 侧单次 OCR 任务允许送出的页数上限 | 100（`backend/app/core/config.py:639`） |
+| `VLLM_MAX_PAGES` | OCR adapter | adapter 侧单批接收的页数上限，超过直接拒绝（413） | 4（`ocr-adapter/app/config.py:134`） |
+
+要点：
+
+- 院内模板里两者都预填为保守的 `4`（见 5.2），这是**成本/时延保护，不是业务上限**——
+  目的是避免一份大 PDF 一次吃满 OCR 显存和队列。
+- 多页病历（如 20-50 页扫描件）需要**两侧同调**：同时上调 `VLLM_MAX_PAGES` 和
+  `VLM_OCR_MAX_PAGES`，并始终保持 `VLM_OCR_MAX_PAGES <= VLLM_MAX_PAGES`。
+  代价要心里有数：单批页数越大，OCR 时延越长、vLLM 显存/并发占用越高、
+  一旦失败整批重试的成本也越高。
+- 改完 `hospital.env` 后按本手册流程重跑 `./check-env.sh` 和 `./install.sh --mode update`
+  （重新生成 `.env.production` 并重建容器），再 `./verify.sh`。
+- 不一致时各层的行为（均已实现，引用即可，不要靠人记）：
+  - `check-env.sh`：`OCR_BACKEND=vllm` 下 `VLM_OCR_MAX_PAGES > VLLM_MAX_PAGES` 直接**报错阻断**
+    （`scripts/hospital-offline-check-env.sh:175-181`）。
+  - `deploy.sh`：同样条件给出 **warning**，提示超出 adapter 单批上限的批次会被 413
+    （`scripts/deploy.sh:210-214`）。
+  - `verify.sh`：effective config 摘要会把两侧实际生效值并列展示，不一致计入
+    `effective_config` 的 warning（`scripts/hospital-offline-verify.sh:649-655`、
+    `scripts/report_effective_offline_config.py:157-180`）。
+
 ### 5.4 可选：external API token 验证
 
 runtime seed 会导入 external API key 的 hash，不会导出明文 token。
@@ -427,7 +455,47 @@ cd /opt/medai-offline/medai-offline-20260609
 回滚走 `/opt/medai/scripts/restore.sh`，会停掉全部服务、删库重灌再恢复 storage/Redis/Qdrant，
 执行前务必确认备份目录正确。回滚回执 schema 为 `offline-rollback-report/v1`。
 
-### 6.4 验证部署结果
+### 6.3.1 KB 检索重建（reingest）时序
+
+runtime seed 只携带 `kb_documents` 等 DB 行和 storage 原始文件，**不携带检索索引**
+（PG `retrieval_chunks` 全文索引和 Qdrant 向量都不在 seed 表清单里，
+见 `scripts/runtime_seed_lib.py:35-58` 的 `TABLE_ORDER`）。`import-seed.sh` 也**不会自动重建索引**
+（它最后只重启服务）。所以含 KB 文档的交付，导入后必须按以下时序补一步重建：
+
+1. **import seed**（6.3 完成，服务已重启且 backend / kb-worker / redis 正常）。
+2. **触发 reingest**（在 backend 容器内执行，脚本随 release 装在 `/opt/medai/scripts/`）：
+
+   ```bash
+   cd /opt/medai
+   backend_container="$(docker compose -f docker-compose.prod.yml --env-file .env.production ps -q backend)"
+   docker cp scripts/reindex_kb.py "$backend_container:/tmp/reindex_kb.py"
+   docker exec -e PYTHONPATH=/app "$backend_container" python /tmp/reindex_kb.py --all
+   ```
+
+   `--all` 重排全部 KB 文档；不加 `--all` 只补 pending/failed。脚本只是**入队**
+   （把文档置为 `parse_status='pending'` / `index_status='queued'` 后交给 kb-worker 异步处理）。
+3. **等待完成**：目标 KB 文档全部达到 `is_searchable=true` **且** `index_status='success'`
+   （`'success'` 是 `backend/app/kb_worker.py:218、:331` 写入的真实成功值；
+   `queued/pending/running` 都是在途，`failed` 要看 kb-worker 日志）。观察方式：
+
+   ```bash
+   docker compose -f docker-compose.prod.yml --env-file .env.production logs -f kb-worker
+   ```
+
+4. **复跑 `./verify.sh`**：其 `retrieval_index` 检查（见 6.4）会核对
+   `kb_documents`/`retrieval_chunks`/Qdrant 三方数量，在途文档报 warn、缺索引报 fail，
+   只有真正建完才会 pass。
+
+前提条件（缺任何一项 reingest 都会失败或空转）：
+
+- KB 原始文件已随 seed 落在 storage（import 回执无 `file asset missing` 类 warning）；
+- kb-worker 容器在运行、Redis 可达；
+- embedding 配置可用（`EMBEDDING_API_BASE` / `EMBEDDING_API_KEY` / `EMBEDDING_DIM` 正确，
+  否则向量写入会失败）；
+- 扫描件类 PDF 还需要 OCR adapter 正常（5.3 配置 + verify 的 OCR 自检通过）。
+
+**禁止在"仅入队"状态把部署标记为最终通过**——入队 ≠ 完成，必须等到第 3 步的
+终态再以第 4 步的 verify 结果为准。
 
 ```bash
 cd /opt/medai-offline/medai-offline-20260609

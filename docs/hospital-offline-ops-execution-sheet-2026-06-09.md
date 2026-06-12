@@ -232,6 +232,10 @@ VLM_OCR_MAX_PAGES=4
 VLM_OCR_RETRY_LOCAL_TIMEOUT=true
 ```
 
+说明：`VLLM_MAX_PAGES`（OCR adapter 侧单批上限）与 `VLM_OCR_MAX_PAGES`（backend 侧上限）
+是两个组件的变量，默认 4 是成本/时延保护；多页病历需要两侧同调且保持
+`VLM_OCR_MAX_PAGES <= VLLM_MAX_PAGES`，调参细节与代价见 runbook 5.3.2。
+
 如果医院使用 MinerU，改成：
 
 ```text
@@ -332,6 +336,9 @@ cd /opt/medai-offline/medai-offline-20260609
   （详细规则见 runbook 6.3）。此时脚本会强制先做全量备份。
 - `--skip-backup` 仅用于验证机演练，院内禁止使用。
 - 升级失败回滚：`./import-seed.sh --rollback /opt/medai/backups/<时间戳> --execute`。
+- **本次交付含 KB 文档时**：导入完成后必须按 runbook 6.3.1 触发 KB 检索重建（reingest）
+  并等待文档达到 `is_searchable=true` 且 `index_status='success'`，再做 7.4 的验证；
+  仅入队不算完成。
 
 ### 7.4 验证部署结果
 

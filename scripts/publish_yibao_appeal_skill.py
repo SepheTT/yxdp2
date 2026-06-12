@@ -25,6 +25,22 @@ Staging helper (--stage-from / --stage-to):
   <stage-from>/references/rule_export.db when available, with docs/yibao as a
   local-development fallback.  __pycache__ dirs are stripped.  No other action
   is taken unless --execute is also provided.
+
+================================ SOURCE OF TRUTH ===============================
+CANONICAL SOURCE for the yibao_appeal bundle is the git-tracked template dir:
+
+    backend/app/data/skill_templates/yibao_appeal/
+
+(see docs/skill-template-source-of-truth.md). All business edits to SKILL.md /
+scripts/ / references/ MUST be made there and flow through this script's
+staging step (--stage-from <canonical> --stage-to <storage volume>) before
+--execute. Staged copies such as storage/skill-templates/yibao_appeal/ are
+build artifacts / historical snapshots ONLY — never edit or re-publish from
+them directly: known stale copies lack assemble_external_result.py and the
+mandatory SKILL.md output/validation constraints, so publishing them would
+silently roll back business behavior. stage_bundle() warns loudly when
+--stage-from is outside the canonical template root.
+================================================================================
 """
 from __future__ import annotations
 
@@ -43,6 +59,11 @@ from psycopg.rows import dict_row
 
 ROOT = Path(__file__).resolve().parents[1]
 REPORT_PATH = ROOT / "tasks" / "yibao-publish-report.json"
+
+# Canonical source of truth for skill templates (docs/skill-template-source-of-truth.md).
+# --stage-from must point inside this root; anything else is a non-canonical
+# snapshot and staging from it risks rolling back business behavior.
+CANONICAL_TEMPLATE_ROOT = ROOT / "backend" / "app" / "data" / "skill_templates"
 
 TARGET_SKILL_CODE = "yibao_appeal"
 TARGET_SKILL_NAME = "医保申诉"
@@ -181,6 +202,19 @@ def stage_bundle(*, stage_from: str, stage_to: str) -> dict[str, Any]:
 
     if not src.is_dir():
         raise FileNotFoundError(f"--stage-from directory does not exist: {src}")
+
+    # Source-of-truth guard: staging must normally read from the canonical
+    # git-tracked template root. Warn loudly (do not hard-fail: container /
+    # middle-machine mounts may legitimately rebase the path) so an operator
+    # staging from a stale snapshot cannot miss it.
+    if not src.is_relative_to(CANONICAL_TEMPLATE_ROOT):
+        print(
+            "WARNING: --stage-from is OUTSIDE the canonical template root "
+            f"({CANONICAL_TEMPLATE_ROOT}). The canonical yibao_appeal source is "
+            "backend/app/data/skill_templates/yibao_appeal/; staging from a "
+            "non-canonical snapshot may publish stale business behavior. "
+            "See docs/skill-template-source-of-truth.md."
+        )
 
     dst.mkdir(parents=True, exist_ok=True)
 
