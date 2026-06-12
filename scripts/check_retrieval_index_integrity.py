@@ -267,6 +267,12 @@ def collect_pg_summary(dsn: str, schema: str) -> dict:
 def _qdrant_request(url: str, payload: dict | None = None, timeout: int = 10):
     data = None
     headers = {"Content-Type": "application/json"}
+    # Send the Qdrant API key when configured (compose passes QDRANT_API_KEY to
+    # the backend). Without it, an auth-enabled Qdrant returns 401/403 and the
+    # integrity check would otherwise silently skip the vector side.
+    api_key = os.environ.get("QDRANT_API_KEY", "").strip()
+    if api_key:
+        headers["api-key"] = api_key
     method = "GET"
     if payload is not None:
         data = json.dumps(payload).encode("utf-8")
@@ -307,6 +313,12 @@ def collect_qdrant_summary(qdrant_url: str, collection: str, vector_backend: str
             # Qdrant answered: server up, collection missing.
             summary["reachable"] = True
             summary["collection_exists"] = False
+        elif exc.code in (401, 403):
+            summary["error"] = (
+                f"Qdrant auth failed (HTTP {exc.code}); set QDRANT_API_KEY so the "
+                "integrity check can read the collection"
+            )
+            return summary
         else:
             summary["error"] = f"Qdrant HTTP {exc.code} on GET /collections/{collection}"
             return summary
@@ -424,9 +436,22 @@ def decide(pg: dict, qdrant: dict) -> tuple[str, list[str], list[str]]:
         skipped = True
         reasons.append(f"Qdrant 检查跳过: {qdrant.get('error')}")
     elif not qdrant.get("reachable"):
-        skipped = True
-        reasons.append(f"Qdrant 不可达: {qdrant.get('error')}")
-        next_actions.append("检查 qdrant 容器与 QDRANT_URL 后复跑 verify.sh")
+        # Qdrant is the configured vector backend but we could not verify it
+        # (unreachable, auth failure, error). If there are searchable KB docs
+        # that REQUIRE vectors, an unverifiable Qdrant must FAIL, not silently
+        # skip - otherwise verify passes while vector retrieval may be broken.
+        if docs_total > 0 and searchable > 0:
+            _fail(
+                f"Qdrant 是向量后端但无法验证（{qdrant.get('error')}），"
+                f"且存在 {searchable} 个可检索 KB 文档；无法证明向量索引完好"
+            )
+            next_actions.append(
+                "检查 qdrant 容器、QDRANT_URL 与 QDRANT_API_KEY（鉴权）后复跑 verify.sh"
+            )
+        else:
+            skipped = True
+            reasons.append(f"Qdrant 不可达: {qdrant.get('error')}")
+            next_actions.append("检查 qdrant 容器与 QDRANT_URL 后复跑 verify.sh")
     elif docs_total > 0 and searchable > 0:
         kb_points = qdrant.get("kb_points")
         if not qdrant.get("collection_exists"):

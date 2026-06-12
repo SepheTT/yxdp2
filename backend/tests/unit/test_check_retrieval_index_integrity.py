@@ -154,9 +154,24 @@ class TestRetrievalIndexJudgmentMatrix(unittest.TestCase):
         )
         self.assertEqual(status, "fail")
 
-    def test_qdrant_unreachable_is_skipped_when_pg_side_healthy(self) -> None:
+    def test_qdrant_unverifiable_with_searchable_docs_fails(self) -> None:
+        # Qdrant is the vector backend but unverifiable (unreachable / auth
+        # failure) AND there are searchable KB docs that require vectors:
+        # must FAIL, not silently skip (else verify passes with broken vectors).
+        for err in ("connection refused", "Qdrant auth failed (HTTP 403); set QDRANT_API_KEY"):
+            status, reasons, next_actions = integrity.decide(
+                pg_summary(),
+                qdrant_summary(reachable=False, collection_exists=False,
+                               points_total=None, kb_points=None, error=err),
+            )
+            self.assertEqual(status, "fail", err)
+            self.assertTrue(any("无法验证" in r for r in reasons), err)
+            self.assertTrue(any("QDRANT_API_KEY" in a for a in next_actions), err)
+
+    def test_qdrant_unreachable_without_searchable_docs_is_skipped(self) -> None:
+        # No searchable KB docs -> nothing requires vectors -> skip is fine.
         status, reasons, _ = integrity.decide(
-            pg_summary(),
+            pg_summary(docs_total=0, searchable_docs=0, kb_chunks=0, chunks_total=0),
             qdrant_summary(reachable=False, collection_exists=False,
                            points_total=None, kb_points=None,
                            error="connection refused"),
