@@ -2004,6 +2004,39 @@ export async function fetchExternalApiReadinessStatus(): Promise<ExternalApiRead
   return requestJson<ExternalApiReadinessStatus>("/platform/external-api-readiness/status");
 }
 
+export type RuntimeDiagnosticReport = {
+  schema_version: string;
+  created_at: string;
+  ok: boolean;
+  input: { run_id: string; run_id_type: string };
+  run_family: string;
+  resolved_identity: Record<string, unknown>;
+  external_run: Record<string, unknown> | null;
+  internal_runs: {
+    general: Record<string, unknown> | null;
+    review: Record<string, unknown> | null;
+  };
+  timeline: Array<Record<string, unknown>>;
+  runtime: Record<string, unknown>;
+  artifacts: Record<string, unknown>;
+  errors: Record<string, unknown>;
+  diagnosis: {
+    category: string;
+    summary: string;
+    signals?: Record<string, boolean>;
+    blockers: string[];
+    warnings: string[];
+    next_actions: string[];
+  };
+  blockers: string[];
+  warnings: string[];
+  next_actions: string[];
+};
+
+export async function fetchRuntimeDiagnostic(runId: string): Promise<RuntimeDiagnosticReport> {
+  return requestJson<RuntimeDiagnosticReport>(`/platform/runtime-diagnostics/${encodeURIComponent(runId)}`);
+}
+
 /** @deprecated Use skill selector (listAnalysisSkills) instead. Kept for backward compat. */
 export const REVIEW_TYPE_OPTIONS: { label: string; value: ReviewType }[] = [
   { label: "脑卒中", value: "stroke_medication_review" },

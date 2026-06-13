@@ -134,10 +134,17 @@ export const EXTERNAL_API_READINESS_ITEM = {
   icon: Network,
 }
 
+export const RUNTIME_DIAGNOSTICS_ITEM = {
+  title: '运行诊断',
+  url: '/platform-config/runtime-diagnostics',
+  icon: Search,
+}
+
 export const ADMIN_ITEMS = [
   PLATFORM_CONFIG_ITEM,
   OFFLINE_DELIVERY_ITEM,
   EXTERNAL_API_READINESS_ITEM,
+  RUNTIME_DIAGNOSTICS_ITEM,
   {
     title: '用户管理',
     url: '/users',

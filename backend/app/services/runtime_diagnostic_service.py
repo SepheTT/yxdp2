@@ -7,12 +7,15 @@ original file names.
 from __future__ import annotations
 
 import json
+import os
 import re
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from typing import Any
 
+from app.core.config import get_settings
 from app.core.database import fetch_all, fetch_one
+from app.llm.model_router import default_task_model_map
 from app.services.offline_report_reader import redact
 
 RUN_DIAGNOSTIC_SCHEMA_VERSION = "run-diagnostic-report/v1"
@@ -59,6 +62,22 @@ def _text(value: Any, *, max_len: int = 300) -> str:
 
 def _bool_present(value: Any) -> bool:
     return bool(str(value or "").strip())
+
+
+def _safe_int(value: Any, default: int | None = None) -> int | None:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _mask_url(value: Any) -> str:
+    text = str(value or "").strip()
+    return re.sub(r"://([^:/@]+):([^@]*)@", r"://\1:***@", text)
+
+
+def _secret_configured(*names: str) -> dict[str, bool]:
+    return {"configured": any((os.environ.get(name) or "").strip() for name in names)}
 
 
 def _safe_event(row: Mapping[str, Any], *, run_kind: str) -> dict[str, Any]:
@@ -125,6 +144,110 @@ def _artifact_summary_from_json(raw: Any) -> dict[str, Any]:
     return {"present": True, "count": len(items), "items": projected}
 
 
+def _analysis_result_summary(raw: Any) -> dict[str, Any]:
+    parsed = _json_loads(raw, None)
+    if parsed is None:
+        return {"present": False}
+    summary: dict[str, Any] = {"present": True, "raw_omitted": True}
+    if isinstance(parsed, Mapping):
+        for key in ("schema_version", "result_schema_version", "final_outcome", "overall_risk_level"):
+            value = parsed.get(key)
+            if isinstance(value, (str, int, float, bool)) and str(value).strip():
+                summary[key] = _text(value, max_len=80)
+        for key in ("findings", "items", "sections", "artifacts", "errors", "warnings"):
+            value = parsed.get(key)
+            if isinstance(value, list):
+                summary[f"{key}_count"] = len(value)
+            elif isinstance(value, Mapping):
+                summary[f"{key}_key_count"] = len(value)
+    elif isinstance(parsed, list):
+        summary["item_count"] = len(parsed)
+    else:
+        summary["scalar_type"] = type(parsed).__name__
+    return summary
+
+
+def _effective_runtime_config_summary() -> dict[str, Any]:
+    """Static environment-level config explanation, not a per-run resolver."""
+    cfg = get_settings()
+    task_defaults = default_task_model_map()
+    distinct_task_models = sorted(set(task_defaults.values()))
+    registry_mode = getattr(cfg, "model_registry_enabled", "false")
+    if registry_mode == "true":
+        llm_summary = (
+            "MODEL_REGISTRY_ENABLED=true：任务模型以 DB registry 解析为准；"
+            f"fallback={cfg.llm_model_name}"
+        )
+    else:
+        task_model_text = "/".join(distinct_task_models) or "unknown"
+        llm_summary = (
+            f"MODEL_REGISTRY_ENABLED={registry_mode}：运行路由未由 registry 接管，"
+            f"model_router 硬编码任务默认模型为 {task_model_text}；"
+            f"未命中任务默认/覆盖时回退 LLM_MODEL_NAME={cfg.llm_model_name}"
+        )
+    if cfg.llm_mock_mode:
+        llm_summary = "LLM_MOCK_MODE=true：不会调用真实模型。" + llm_summary
+
+    adapter_max_raw = os.environ.get("VLLM_MAX_PAGES")
+    adapter_max = _safe_int(adapter_max_raw, None)
+    backend_max = getattr(cfg, "vlm_ocr_max_pages", 100)
+    ocr_backend = (os.environ.get("OCR_BACKEND") or "").strip()
+    if adapter_max is None:
+        ocr_status = "adapter_env_unavailable"
+        ocr_summary = (
+            f"backend VLM_OCR_MAX_PAGES={backend_max}；backend 容器未直接看到 "
+            "VLLM_MAX_PAGES，需以 verify 注入或 ocr-adapter /ready 为准。"
+        )
+        truncation_risk = False
+    else:
+        truncation_risk = backend_max > adapter_max
+        ocr_status = "backend_above_adapter" if truncation_risk else "consistent"
+        ocr_summary = (
+            f"backend VLM_OCR_MAX_PAGES={backend_max}, adapter VLLM_MAX_PAGES={adapter_max}"
+            f"{'，存在长文档被 adapter 截断风险' if truncation_risk else '，页数上限一致'}"
+        )
+
+    return {
+        "llm_route": {
+            "effective_mode": "registry" if registry_mode == "true" else "legacy",
+            "model_registry_enabled": registry_mode,
+            "mock_mode": bool(cfg.llm_mock_mode),
+            "default_model": cfg.llm_model_name,
+            "task_default_models": {
+                "distinct_models": distinct_task_models,
+                "task_count": len(task_defaults),
+                "source": "app/llm/model_router.py _DEFAULT_TASK_MODELS",
+            },
+            "task_model_overrides_configured": bool(getattr(cfg, "llm_task_model_overrides", {})),
+            "api_base": _mask_url(getattr(cfg, "llm_api_base", "")),
+            "api_key": {"configured": bool(getattr(cfg, "llm_api_key", ""))},
+            "summary": llm_summary,
+        },
+        "ocr": {
+            "status": ocr_status,
+            "pdf_parse_engine_default": getattr(cfg, "pdf_parse_engine_default", None),
+            "vlm_ocr_enabled": bool(getattr(cfg, "vlm_ocr_enabled", False)),
+            "vlm_ocr_api_base": _mask_url(getattr(cfg, "vlm_ocr_api_base", "")),
+            "backend_vlm_ocr_max_pages": backend_max,
+            "adapter_vllm_max_pages": adapter_max,
+            "ocr_backend": ocr_backend or None,
+            "truncation_risk": truncation_risk,
+            "internal_token": _secret_configured("VLM_OCR_INTERNAL_TOKEN"),
+            "summary": ocr_summary,
+        },
+        "embedding": {
+            "provider": "configured" if getattr(cfg, "embedding_api_base", "") else "missing",
+            "model": getattr(cfg, "embedding_model_name", None),
+            "api_base": _mask_url(getattr(cfg, "embedding_api_base", "")),
+            "api_key": {"configured": bool(getattr(cfg, "embedding_api_key", ""))},
+            "dim": getattr(cfg, "embedding_dim", None),
+            "vector_backend": getattr(cfg, "vector_backend", None),
+            "qdrant_url": _mask_url(getattr(cfg, "qdrant_url", "")),
+            "qdrant_collection": getattr(cfg, "qdrant_collection", None),
+        },
+    }
+
+
 def _fetch_external_run(conn: Any, run_id: str) -> dict[str, Any] | None:
     return fetch_one(
         conn,
@@ -186,6 +309,7 @@ _REVIEW_RUN_SQL = """
                rr.primary_skill_id AS skill_id, s.skill_code, s.skill_name,
                rr.status, rr.final_outcome, rr.result_schema_version,
                rr.derived_views_status, rr.overall_risk_level,
+               rr.analysis_result_json,
                rr.error_text, rr.created_at, rr.started_at, rr.enqueued_at,
                rr.ended_at, rr.cancel_requested_at, rr.duration_ms
           FROM review_runs rr
@@ -330,6 +454,10 @@ def _external_identity(row: Mapping[str, Any]) -> dict[str, Any]:
         "mode": row.get("mode"),
         "status": row.get("status"),
         "smoke": _request_marks_smoke(row.get("request_json"), row.get("idempotency_key")),
+        "worker_id": row.get("worker_id"),
+        "worker_claimed_at": _jsonable(row.get("worker_claimed_at")),
+        "worker_heartbeat_at": _jsonable(row.get("worker_heartbeat_at")),
+        "worker_attempts": row.get("worker_attempts"),
         "created_at": _jsonable(row.get("created_at")),
         "started_at": _jsonable(row.get("started_at")),
         "completed_at": _jsonable(row.get("completed_at")),
@@ -382,6 +510,7 @@ def _review_summary(row: Mapping[str, Any], qc_run: dict[str, Any] | None) -> di
         "derived_views_status": row.get("derived_views_status"),
         "overall_risk_level": row.get("overall_risk_level"),
         "error": _safe_text_error(row.get("error_text")),
+        "analysis_result_summary": _analysis_result_summary(row.get("analysis_result_json")),
         "current_qc_run": qc_run,
         "created_at": _jsonable(row.get("created_at")),
         "started_at": _jsonable(row.get("started_at")),
@@ -392,6 +521,50 @@ def _review_summary(row: Mapping[str, Any], qc_run: dict[str, Any] | None) -> di
     }
 
 
+def _lower_join(*values: Any) -> str:
+    return " ".join(str(value or "").lower() for value in values if value not in (None, ""))
+
+
+def _event_has_failed_status(event: Mapping[str, Any]) -> bool:
+    return str(event.get("status") or "").strip().lower() in {
+        "failed",
+        "fail",
+        "error",
+        "cancelled",
+        "canceled",
+    }
+
+
+def _timeline_signal(timeline: list[dict[str, Any]], needles: tuple[str, ...]) -> bool:
+    for event in timeline:
+        haystack = _lower_join(event.get("event_type"), event.get("label"), event.get("status"))
+        if _event_has_failed_status(event) and any(needle in haystack for needle in needles):
+            return True
+    return False
+
+
+def _mapping_signal(value: Any, needles: tuple[str, ...]) -> bool:
+    if isinstance(value, Mapping):
+        haystack = _lower_join(*value.values())
+    elif isinstance(value, list):
+        haystack = _lower_join(*value)
+    else:
+        haystack = _lower_join(value)
+    return any(needle in haystack for needle in needles)
+
+
+def _artifact_signal(summary: Mapping[str, Any] | None) -> bool:
+    if not summary:
+        return False
+    for item in summary.get("items") or []:
+        if not isinstance(item, Mapping):
+            continue
+        status = str(item.get("status") or "").lower()
+        if status in {"missing", "failed", "error", "not_found", "absent"}:
+            return True
+    return False
+
+
 def _diagnosis(
     *,
     run_family: str,
@@ -399,12 +572,34 @@ def _diagnosis(
     general: Mapping[str, Any] | None,
     review: Mapping[str, Any] | None,
     qc_run: Mapping[str, Any] | None,
+    external_error: Mapping[str, Any],
+    timeline: list[dict[str, Any]],
+    general_output: Mapping[str, Any] | None,
 ) -> dict[str, Any]:
     blockers: list[str] = []
     warnings: list[str] = []
     next_actions: list[str] = []
     category = "ok"
     summary = "run resolved"
+    signal_flags = {
+        "finalize_failed": _timeline_signal(timeline, ("finalize", "artifact_finalize")),
+        "schema_mismatch": _mapping_signal(external_error, ("schema", "validation", "mismatch", "invalid")),
+        "artifact_missing": (
+            _timeline_signal(timeline, ("artifact", "output", "result"))
+            or _mapping_signal(external_error, ("artifact", "output", "missing", "not_found"))
+            or _artifact_signal(general_output)
+        ),
+        "ocr_or_parse_failed": (
+            _timeline_signal(timeline, ("ocr", "parse", "parser"))
+            or bool(qc_run and str(qc_run.get("status") or "").lower() in {"failed", "cancelled", "canceled"})
+        ),
+        "worker_not_running": bool(
+            external
+            and str(external.get("status") or "").lower() in {"accepted", "queued", "running", "processing"}
+            and not external.get("worker_id")
+            and not external.get("worker_heartbeat_at")
+        ),
+    }
 
     if run_family == "not_found":
         category = "not_found"
@@ -416,30 +611,64 @@ def _diagnosis(
         summary = "external run maps to both general and review internal runs"
         blockers.append("ambiguous internal run mapping")
         next_actions.append("分别查看 internal_runs.general 与 internal_runs.review 后再定位失败阶段")
+    elif signal_flags["schema_mismatch"]:
+        category = "schema_mismatch"
+        summary = "diagnostic signals point to schema or payload validation mismatch"
+        blockers.append("schema/payload validation mismatch detected")
+        next_actions.append("核对调用方 payload、external interface contract 与最终 artifact schema")
+    elif signal_flags["ocr_or_parse_failed"]:
+        category = "ocr_or_parse_failed"
+        summary = "diagnostic signals point to OCR or parse failure"
+        blockers.append("OCR/parse stage failed")
+        next_actions.append("查看 runtime.ocr 与 current_qc_run，确认 OCR backend、页数上限和 active qc_run 错误摘要")
+    elif signal_flags["finalize_failed"]:
+        category = "finalize_failed"
+        summary = "diagnostic signals point to finalize stage failure"
+        blockers.append("finalize stage failed")
+        next_actions.append("核对最终 artifact 生成/收尾逻辑，不要重新触发运行；先收集本诊断报告给研发")
+    elif signal_flags["artifact_missing"]:
+        category = "artifact_missing"
+        summary = "diagnostic signals point to missing or invalid result artifact"
+        blockers.append("result artifact missing or invalid")
+        next_actions.append("检查 /output artifact 生成约定与 external facade artifact import 结果")
+    elif signal_flags["worker_not_running"]:
+        category = "worker_not_running"
+        summary = "run is still queued/running but no worker claim or heartbeat is visible"
+        blockers.append("worker claim/heartbeat missing")
+        next_actions.append("检查 facade worker/review worker 是否存活，以及队列是否有堆积")
     if external and external.get("status") in {"failed", "cancelled"}:
-        category = "external_failed"
+        if category == "ok":
+            category = "external_failed"
+            summary = "external facade run failed before or during internal execution"
         blockers.append(f"external run status={external.get('status')}")
         next_actions.append("查看 external error 摘要与 worker heartbeat，确认 facade worker/finalize 状态")
     if general and general.get("status") in {"failed", "cancelled"}:
-        category = "general_failed"
+        if category == "ok":
+            category = "general_failed"
+            summary = "general internal run failed"
         blockers.append(f"general run status={general.get('status')}")
         next_actions.append("查看 general_run_events 时间线中最后一个 failed/cancelled 阶段")
     if review and review.get("status") in {"failed", "cancelled"}:
-        category = "review_failed"
+        if category == "ok":
+            category = "review_failed"
+            summary = "review internal run failed"
         blockers.append(f"review run status={review.get('status')}")
         next_actions.append("查看 review_run_events 与当前 active qc_run 状态")
     if qc_run and qc_run.get("status") in {"failed", "cancelled"}:
-        category = "qc_run_failed"
+        if category == "ok":
+            category = "qc_run_failed"
+            summary = "active qc_run failed"
         blockers.append(f"active qc_run status={qc_run.get('status')}")
         next_actions.append("以 current_qc_run.qc_run_id 查看 OCR/parse/run manifest 产物")
     if not blockers:
-        next_actions.append("如仍有业务异常，进入 PR3-3 的 LLM/OCR/worker 路径解释")
+        next_actions.append("如仍有业务异常，先核对 runtime.llm_route/runtime.ocr，再进入业务回归或人工复盘")
     if external and external.get("smoke"):
         warnings.append("this is an external-smoke run; do not treat it as production case evidence")
 
     return {
         "category": category,
         "summary": summary,
+        "signals": signal_flags,
         "blockers": sorted(set(blockers)),
         "warnings": sorted(set(warnings)),
         "next_actions": sorted(set(next_actions)),
@@ -495,12 +724,16 @@ def build_runtime_diagnostic(conn: Any, run_id: str) -> dict[str, Any]:
         _load_external_artifacts(conn, str(external["external_run_id"])) if external else []
     )
     external_error = _safe_error_json(external.get("error_json")) if external else {"present": False}
+    effective_config = _effective_runtime_config_summary()
     diagnosis = _diagnosis(
         run_family=run_family,
         external=external_identity,
         general=general_summary,
         review=review_summary,
         qc_run=qc_run,
+        external_error=external_error,
+        timeline=timeline,
+        general_output=general_summary.get("output_artifacts") if general_summary else None,
     )
 
     report = {
@@ -534,11 +767,13 @@ def build_runtime_diagnostic(conn: Any, run_id: str) -> dict[str, Any]:
         "runtime": {
             "external_mode": external_identity.get("mode") if external_identity else None,
             "adapter_kind": external_identity.get("adapter_kind") if external_identity else None,
-            "worker_id": external.get("worker_id") if external else None,
-            "worker_attempts": external.get("worker_attempts") if external else None,
+            "worker_id": external_identity.get("worker_id") if external_identity else None,
+            "worker_heartbeat_at": external_identity.get("worker_heartbeat_at") if external_identity else None,
+            "worker_attempts": external_identity.get("worker_attempts") if external_identity else None,
             "general_runtime_mode": general_summary.get("runtime_mode") if general_summary else None,
             "general_execution_protocol": general_summary.get("execution_protocol") if general_summary else None,
             "review_qc_execution_path": qc_run.get("execution_path") if qc_run else None,
+            **effective_config,
         },
         "artifacts": {
             "external": external_artifacts,

@@ -76,6 +76,7 @@ const ADMIN_DESCRIPTIONS: Record<string, string> = {
   "/platform-config/branding": "配置系统名称和登录页 Logo",
   "/platform-config/offline-delivery": "查看离线部署回执与验证状态（只读）",
   "/platform-config/api-readiness": "查看外部 API 暴露、token 可见性与 smoke 回执（只读）",
+  "/platform-config/runtime-diagnostics": "按 run id 查看脱敏运行诊断（只读）",
   "/users": "管理系统用户、角色和访问权限",
   "/departments": "管理科室与部门架构",
   "/skills": "查看、编辑和管理所有技能",
