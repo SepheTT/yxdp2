@@ -37,6 +37,7 @@ const REPORT_KIND_LABELS: Record<string, string> = {
   verify: "部署验证",
   config_check: "配置检查",
   rollback: "回滚",
+  business_regression: "业务回归",
 };
 
 const REPORT_CARD_KINDS = ["install", "import", "verify", "config_check", "rollback"] as const;
@@ -75,6 +76,10 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 
 function asString(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value : null;
+}
+
+function asArray(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : [];
 }
 
 function shortSha(value: string | null): string | null {
@@ -321,6 +326,132 @@ function VerifyDetailCard({ entry }: { entry: OfflineReportEntry | null }) {
   );
 }
 
+function BusinessRegressionCard({ entry }: { entry: OfflineReportEntry | null }) {
+  const report = entry?.report ?? null;
+  const resultLayers = asRecord(report?.result_layers);
+  const cases = asArray(report?.cases);
+  const chartQc = asRecord(report?.chart_qc_smoke);
+  const chartSkills = asArray(chartQc?.skills);
+  const age = entry ? formatAge(entry.created_at ?? entry.mtime) : null;
+  const stale = entry ? isStale(entry.created_at ?? entry.mtime) : false;
+  return (
+    <PageSectionCard
+      title="业务回归回执"
+      description="医保申诉确定性回归与 Chart-QC smoke 附加结果。"
+      contentClassName="space-y-4 px-6 py-5"
+    >
+      {!entry ? (
+        <p className="text-sm text-muted-foreground">尚无业务回归回执。</p>
+      ) : entry.status !== "ok" ? (
+        <div className="space-y-2">
+          <div className="flex items-center gap-2">
+            <EntryStatusBadge entry={entry} />
+            <span className="text-sm text-amber-700">{entry.reason}</span>
+          </div>
+          <RawJsonDetails entry={entry} />
+        </div>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <EntryStatusBadge entry={entry} />
+            {entry.created_at ? (
+              <span className="text-sm text-muted-foreground">生成时间：{entry.created_at}</span>
+            ) : null}
+            {age ? <span className="text-sm text-muted-foreground">（{age}）</span> : null}
+            {stale ? <Badge variant="warning">回执已超过 24 小时</Badge> : null}
+          </div>
+
+          {resultLayers ? (
+            <div className="grid gap-2 sm:grid-cols-3">
+              {(["deterministic_fixture", "secure_live_replay", "external_smoke"] as const).map((key) => (
+                <div key={key} className="rounded-md border border-border p-3">
+                  <div className="text-xs text-muted-foreground">{key}</div>
+                  <div className="mt-2">
+                    <CheckStatusBadge status={asString(resultLayers[key]) ?? "unknown"} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : null}
+
+          {cases.length > 0 ? (
+            <div className="overflow-x-auto rounded-lg border border-border">
+              <table className="w-full min-w-[680px] text-sm">
+                <thead className="bg-secondary text-left text-xs text-muted-foreground">
+                  <tr>
+                    <th className="px-3 py-2 font-medium">Case</th>
+                    <th className="px-3 py-2 font-medium">状态</th>
+                    <th className="px-3 py-2 font-medium">断言</th>
+                    <th className="px-3 py-2 font-medium">来源</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {cases.map((item, index) => {
+                    const record = asRecord(item) ?? {};
+                    const assertions = asArray(record.assertions);
+                    const firstAssertion = asRecord(assertions[0]) ?? {};
+                    return (
+                      <tr key={`${asString(record.case_alias) ?? index}`} className="border-t border-border">
+                        <td className="px-3 py-3 align-top font-mono text-xs">
+                          {asString(record.case_alias) ?? "(unknown)"}
+                        </td>
+                        <td className="px-3 py-3 align-top">
+                          <CheckStatusBadge status={asString(record.status) ?? "unknown"} />
+                        </td>
+                        <td className="px-3 py-3 align-top">
+                          <div className="font-mono text-xs">
+                            {asString(firstAssertion.assertion_id) ?? "(unknown)"}
+                          </div>
+                          <div className="text-xs text-muted-foreground">
+                            {asString(firstAssertion.name) ?? ""}
+                          </div>
+                        </td>
+                        <td className="px-3 py-3 align-top text-xs text-muted-foreground">
+                          {asString(record.source_status) ?? ""}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
+
+          {chartQc ? (
+            <div className="rounded-lg border border-border p-4">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-medium">Chart-QC smoke</span>
+                <CheckStatusBadge status={asString(chartQc.status) ?? "unknown"} />
+              </div>
+              {chartSkills.length > 0 ? (
+                <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                  {chartSkills.map((item, index) => {
+                    const skill = asRecord(item) ?? {};
+                    return (
+                      <div key={`${asString(skill.external_skill_id) ?? index}`} className="rounded-md bg-secondary p-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-xs">{asString(skill.external_skill_id) ?? "(unknown)"}</span>
+                          <CheckStatusBadge status={asString(skill.status) ?? "unknown"} />
+                        </div>
+                        {asString(skill.failure_category) ? (
+                          <div className="mt-1 text-xs text-amber-700">
+                            分类：{asString(skill.failure_category)}
+                          </div>
+                        ) : null}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+          <RawJsonDetails entry={entry} />
+        </>
+      )}
+    </PageSectionCard>
+  );
+}
+
 function StringList({
   items,
   tone,
@@ -430,6 +561,8 @@ export default function OfflineDeliveryStatusPage() {
               ) : (
                 <>
                   <ManifestCard entry={data.manifest} />
+
+                  <BusinessRegressionCard entry={data.latest_reports.business_regression} />
 
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                     {REPORT_CARD_KINDS.map((kind) => (

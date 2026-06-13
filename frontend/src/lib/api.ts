@@ -1931,10 +1931,13 @@ export type OfflineDeliveryStatus = {
     verify: OfflineReportEntry | null;
     config_check: OfflineReportEntry | null;
     rollback: OfflineReportEntry | null;
+    business_regression: OfflineReportEntry | null;
   };
   summary: {
     ok: boolean | null;
     last_verified_at: string | null;
+    business_regression_ok: boolean | null;
+    last_business_regression_at: string | null;
     blocker_count: number;
     warning_count: number;
     empty: boolean;

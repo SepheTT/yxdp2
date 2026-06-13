@@ -126,6 +126,10 @@ class TestNormalAggregation(OfflineDeliveryStatusTestBase):
             "offline-config-check-report-20260610-095000.json",
             _report("offline-config-check-report/v1", blockers=["LLM_API_BASE missing"]),
         )
+        self.write_report(
+            "offline-business-regression-report-20260610-104500.json",
+            _report("business-regression-report/v1", created_at="2026-06-10T10:45:00+08:00"),
+        )
 
         data = self.get_status()
         self.assertEqual(data["schema_version"], "offline-delivery-ui-status/v1")
@@ -142,9 +146,15 @@ class TestNormalAggregation(OfflineDeliveryStatusTestBase):
         self.assertEqual(
             data["latest_reports"]["verify"]["report"]["checks"][0]["id"], "api_health"
         )
+        self.assertEqual(
+            data["latest_reports"]["business_regression"]["file"],
+            "offline-business-regression-report-20260610-104500.json",
+        )
         summary = data["summary"]
         self.assertIs(summary["ok"], True)
         self.assertEqual(summary["last_verified_at"], "2026-06-10T10:30:00+08:00")
+        self.assertIs(summary["business_regression_ok"], True)
+        self.assertEqual(summary["last_business_regression_at"], "2026-06-10T10:45:00+08:00")
         self.assertFalse(summary["empty"])
         # blockers: config_check 1 (older install report's blocker dropped)
         self.assertEqual(summary["blocker_count"], 1)

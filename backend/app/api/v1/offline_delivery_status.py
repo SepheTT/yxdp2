@@ -29,6 +29,10 @@ REPORT_KINDS: dict[str, tuple[str, frozenset[str]]] = {
         frozenset({"offline-config-check-report/v1"}),
     ),
     "rollback": ("offline-rollback-report-", frozenset({"offline-rollback-report/v1"})),
+    "business_regression": (
+        "offline-business-regression-report-",
+        frozenset({"business-regression-report/v1"}),
+    ),
 }
 
 _EMPTY_NEXT_ACTIONS = [
@@ -76,9 +80,19 @@ def get_offline_delivery_status(
 
     verify_entry = latest_reports["verify"]
     verify_readable = verify_entry is not None and verify_entry["status"] == "ok"
+    business_regression_entry = latest_reports["business_regression"]
+    business_regression_readable = (
+        business_regression_entry is not None and business_regression_entry["status"] == "ok"
+    )
     summary = {
         "ok": verify_entry["ok"] if verify_readable else None,
         "last_verified_at": verify_entry["created_at"] if verify_readable else None,
+        "business_regression_ok": (
+            business_regression_entry["ok"] if business_regression_readable else None
+        ),
+        "last_business_regression_at": (
+            business_regression_entry["created_at"] if business_regression_readable else None
+        ),
         "blocker_count": blocker_count,
         "warning_count": warning_count,
         "empty": empty,
