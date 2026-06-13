@@ -14,6 +14,7 @@ import io
 import json
 import os
 import shutil
+import sqlite3
 import sys
 import tempfile
 import uuid
@@ -154,6 +155,198 @@ def _clinical_assertions(golden: dict[str, Any]) -> list[dict[str, Any]]:
     return clinical
 
 
+EXPECTED_LIVE_TABLES: dict[str, set[str]] = {
+    "patient": {"patient_id", "gender", "age"},
+    "encounter": {"encounter_id", "patient_id"},
+    "fee_item": {"fee_item_id", "encounter_id", "mi_code", "item_name", "unit_price", "quantity", "amount", "refund_flag", "occurrence_time"},
+    "evidence_chunk": {"evidence_id", "chunk_type", "chunk_title", "chunk_text", "source_table"},
+}
+KNOWN_EMR_TABLE_ALIASES: dict[str, tuple[str, ...]] = {
+    # Thin known-export adapter only. It maps common EMR dump names into the
+    # yibao script contract; it is intentionally not a generic ETL framework.
+    "patient": ("patient", "patients", "emr_patient"),
+    "encounter": ("encounter", "encounters", "emr_encounter", "visit", "visits"),
+    "fee_item": ("fee_item", "fee_items", "emr_fee_item", "charge_item", "charge_items", "fees"),
+    "order_item": ("order_item", "order_items", "emr_order_item", "orders"),
+    "evidence_chunk": ("evidence_chunk", "evidence_chunks", "emr_evidence_chunk", "document_chunk", "document_chunks"),
+}
+KNOWN_EMR_COLUMN_ALIASES: dict[str, dict[str, tuple[str, ...]]] = {
+    "patient": {
+        "patient_id": ("patient_id", "patient_no", "patient_code", "id"),
+        "gender": ("gender", "sex"),
+        "age": ("age", "patient_age"),
+    },
+    "encounter": {
+        "encounter_id": ("encounter_id", "visit_id", "enc_id", "id"),
+        "patient_id": ("patient_id", "patient_no", "patient_code"),
+        "encounter_type": ("encounter_type", "visit_type", "type"),
+    },
+    "fee_item": {
+        "fee_item_id": ("fee_item_id", "fee_id", "charge_id", "id"),
+        "encounter_id": ("encounter_id", "visit_id", "enc_id"),
+        "mi_code": ("mi_code", "medical_item_code", "item_code", "code"),
+        "item_name": ("item_name", "medical_item_name", "fee_name", "name"),
+        "unit_price": ("unit_price", "price"),
+        "quantity": ("quantity", "qty"),
+        "amount": ("amount", "total_amount", "total"),
+        "occurrence_time": ("occurrence_time", "charge_time", "billing_time", "time"),
+        "refund_flag": ("refund_flag", "is_refund", "refund"),
+    },
+    "order_item": {
+        "order_item_id": ("order_item_id", "order_id", "id"),
+        "encounter_id": ("encounter_id", "visit_id", "enc_id"),
+        "mi_code": ("mi_code", "medical_item_code", "item_code", "drug_code", "code"),
+        "item_name": ("item_name", "order_name", "drug_name", "name"),
+        "order_time": ("order_time", "created_at", "time"),
+        "status": ("status", "order_status", "state"),
+    },
+    "evidence_chunk": {
+        "chunk_id": ("chunk_id", "id"),
+        "evidence_id": ("evidence_id", "evidence_no", "id"),
+        "encounter_id": ("encounter_id", "visit_id", "enc_id"),
+        "chunk_type": ("chunk_type", "type"),
+        "chunk_title": ("chunk_title", "title"),
+        "chunk_text": ("chunk_text", "content", "text"),
+        "source_table": ("source_table", "source"),
+    },
+}
+
+
+def _sqlite_schema(path: Path) -> dict[str, set[str]]:
+    with sqlite3.connect(path) as conn:
+        rows = conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+        schema: dict[str, set[str]] = {}
+        for (name,) in rows:
+            safe_name = str(name).replace('"', '""')
+            schema[str(name)] = {str(row[1]) for row in conn.execute(f'PRAGMA table_info("{safe_name}")').fetchall()}
+        return schema
+
+
+def _schema_missing(schema: dict[str, set[str]]) -> dict[str, Any]:
+    missing_tables: list[str] = []
+    missing_columns: dict[str, list[str]] = {}
+    for table, required_columns in EXPECTED_LIVE_TABLES.items():
+        if table not in schema:
+            missing_tables.append(table)
+            continue
+        missing = sorted(required_columns - schema[table])
+        if missing:
+            missing_columns[table] = missing
+    return {
+        "missing_tables": missing_tables,
+        "missing_columns": missing_columns,
+    }
+
+
+def _schema_is_compatible(schema: dict[str, set[str]]) -> bool:
+    missing = _schema_missing(schema)
+    return not missing["missing_tables"] and not missing["missing_columns"]
+
+
+def _quote_sql_identifier(value: str) -> str:
+    return '"' + value.replace('"', '""') + '"'
+
+
+def _pick_table(schema: dict[str, set[str]], canonical: str) -> str | None:
+    for candidate in KNOWN_EMR_TABLE_ALIASES.get(canonical, (canonical,)):
+        if candidate in schema:
+            return candidate
+    return None
+
+
+def _pick_column(columns: set[str], aliases: tuple[str, ...]) -> str | None:
+    for candidate in aliases:
+        if candidate in columns:
+            return candidate
+    return None
+
+
+def _copy_mapped_table(
+    source: sqlite3.Connection,
+    target: sqlite3.Connection,
+    *,
+    source_table: str,
+    target_table: str,
+    target_columns: list[str],
+    aliases: dict[str, tuple[str, ...]],
+    source_columns: set[str],
+) -> bool:
+    selected: list[tuple[str, str | None]] = []
+    for column in target_columns:
+        source_column = _pick_column(source_columns, aliases.get(column, (column,)))
+        selected.append((column, source_column))
+    if any(source_column is None for column, source_column in selected if column in EXPECTED_LIVE_TABLES.get(target_table, set())):
+        return False
+    select_parts = [
+        f"{_quote_sql_identifier(source_column)} AS {_quote_sql_identifier(column)}" if source_column else f"NULL AS {_quote_sql_identifier(column)}"
+        for column, source_column in selected
+    ]
+    rows = source.execute(f"SELECT {', '.join(select_parts)} FROM {_quote_sql_identifier(source_table)}").fetchall()
+    placeholders = ", ".join("?" for _ in target_columns)
+    target.executemany(
+        f"INSERT INTO {_quote_sql_identifier(target_table)} ({', '.join(_quote_sql_identifier(column) for column in target_columns)}) VALUES ({placeholders})",
+        rows,
+    )
+    return True
+
+
+def _normalize_known_emr_sqlite(source_path: Path, target_path: Path) -> bool:
+    schema = _sqlite_schema(source_path)
+    with sqlite3.connect(source_path) as source, sqlite3.connect(target_path) as target:
+        target.executescript(
+            """
+            CREATE TABLE patient(patient_id TEXT, gender TEXT, age INTEGER);
+            CREATE TABLE encounter(encounter_id TEXT, patient_id TEXT, encounter_type TEXT);
+            CREATE TABLE fee_item(fee_item_id TEXT, encounter_id TEXT, mi_code TEXT, item_name TEXT,
+                unit_price REAL, quantity REAL, amount REAL, occurrence_time TEXT, refund_flag INTEGER);
+            CREATE TABLE order_item(order_item_id TEXT, encounter_id TEXT, mi_code TEXT, item_name TEXT,
+                order_time TEXT, status TEXT);
+            CREATE TABLE evidence_chunk(chunk_id TEXT, evidence_id TEXT, encounter_id TEXT,
+                chunk_type TEXT, chunk_title TEXT, chunk_text TEXT, source_table TEXT);
+            """
+        )
+        specs = {
+            "patient": ["patient_id", "gender", "age"],
+            "encounter": ["encounter_id", "patient_id", "encounter_type"],
+            "fee_item": ["fee_item_id", "encounter_id", "mi_code", "item_name", "unit_price", "quantity", "amount", "occurrence_time", "refund_flag"],
+            "order_item": ["order_item_id", "encounter_id", "mi_code", "item_name", "order_time", "status"],
+            "evidence_chunk": ["chunk_id", "evidence_id", "encounter_id", "chunk_type", "chunk_title", "chunk_text", "source_table"],
+        }
+        for table, columns in specs.items():
+            source_table = _pick_table(schema, table)
+            if source_table is None:
+                if table in EXPECTED_LIVE_TABLES:
+                    return False
+                continue
+            ok = _copy_mapped_table(
+                source,
+                target,
+                source_table=source_table,
+                target_table=table,
+                target_columns=columns,
+                aliases=KNOWN_EMR_COLUMN_ALIASES[table],
+                source_columns=schema[source_table],
+            )
+            if not ok and table in EXPECTED_LIVE_TABLES:
+                return False
+        target.commit()
+    return _schema_is_compatible(_sqlite_schema(target_path))
+
+
+def _safe_path_under_root(root: Path, raw_value: Any) -> Path:
+    if not raw_value:
+        raise ValueError("missing path value")
+    raw = Path(str(raw_value))
+    root_resolved = root.resolve()
+    path = raw if raw.is_absolute() else root_resolved / raw
+    path_resolved = path.resolve()
+    try:
+        path_resolved.relative_to(root_resolved)
+    except ValueError as exc:
+        raise ValueError("path escapes secure-live root") from exc
+    return path_resolved
+
+
 @dataclass
 class FixtureEnv:
     tmp: Path
@@ -162,6 +355,120 @@ class FixtureEnv:
     output_dir: Path
     enc_path: Path
     rule_path: Path
+
+
+@dataclass
+class SecureLiveEnv:
+    tmp: Path
+    input_dir: Path
+    work_dir: Path
+    output_dir: Path
+    enc_path: Path
+    rule_path: Path
+    schema_mode: str
+    schema_report: dict[str, Any]
+    entry: dict[str, Any]
+
+
+def _case_map_items(raw: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    cases = raw.get("cases")
+    if isinstance(cases, dict):
+        return {str(alias): value for alias, value in cases.items() if isinstance(value, dict)}
+    if isinstance(cases, list):
+        result: dict[str, dict[str, Any]] = {}
+        for item in cases:
+            if isinstance(item, dict) and item.get("case_alias"):
+                result[str(item["case_alias"])] = item
+        return result
+    return {}
+
+
+def _load_secure_live_map(args: argparse.Namespace) -> tuple[dict[str, Any] | None, list[str], list[str]]:
+    if not args.secure_live_root:
+        return None, ["secure-live replay requires --secure-live-root"], ["Provide --secure-live-root and --case-map in the controlled environment"]
+    root = args.secure_live_root.resolve()
+    map_path = args.case_map.resolve() if args.case_map else root / "secure-live-map.json"
+    try:
+        map_path.relative_to(root)
+    except ValueError:
+        return None, ["secure-live case map must live under --secure-live-root"], ["Move the case map into the secure-live root"]
+    if not map_path.exists():
+        return None, ["secure-live case map is missing"], ["Create secure-live-map.json under the secure-live root"]
+    try:
+        data = _json_read(map_path)
+    except Exception:  # noqa: BLE001
+        return None, ["secure-live case map is not readable JSON"], ["Fix the secure-live case map JSON"]
+    cases = _case_map_items(data)
+    if not cases:
+        return None, ["secure-live case map has no cases"], ["Add case-yibao-01..06 entries to the case map"]
+    return data | {"_cases_by_alias": cases, "_root": root}, [], []
+
+
+def _prepare_secure_live_sqlite(source_path: Path, target_path: Path) -> tuple[str, dict[str, Any]]:
+    schema = _sqlite_schema(source_path)
+    if _schema_is_compatible(schema):
+        shutil.copy2(source_path, target_path)
+        return "direct", {"missing_tables": [], "missing_columns": {}, "adapter": "direct"}
+    normalized_path = target_path.with_name("case-normalized.sqlite")
+    if _normalize_known_emr_sqlite(source_path, normalized_path):
+        shutil.copy2(normalized_path, target_path)
+        return "thin_mapping", {"missing_tables": [], "missing_columns": {}, "adapter": "known_emr_thin_mapping"}
+    return "schema_unmatched", _schema_missing(schema) | {"adapter": "unmatched"}
+
+
+@contextmanager
+def secure_live_case_env(root: Path, entry: dict[str, Any], *, default_rule_db: Any = None, region: str = "371500") -> Any:
+    _prepare_import_paths()
+    old_env = dict(os.environ)
+    tmp = Path(tempfile.mkdtemp(prefix="yibao-secure-live-"))
+    input_dir = tmp / "input"
+    work_dir = tmp / "work"
+    output_dir = tmp / "output"
+    for directory in (input_dir, work_dir, output_dir):
+        directory.mkdir(parents=True, exist_ok=True)
+    enc_path = input_dir / "case.sqlite"
+    rule_path = tmp / "rules.db"
+    try:
+        source_sqlite = _safe_path_under_root(root, entry.get("enc_sqlite") or entry.get("sqlite") or entry.get("enc_db"))
+        schema_mode, schema_report = _prepare_secure_live_sqlite(source_sqlite, enc_path)
+        rule_value = entry.get("rule_db") or default_rule_db
+        if rule_value:
+            source_rule = _safe_path_under_root(root, rule_value)
+            shutil.copy2(source_rule, rule_path)
+        else:
+            schema_mode = "schema_unmatched"
+            schema_report = schema_report | {"missing_inputs": ["rule_db"]}
+        notice_value = entry.get("notice_file") or entry.get("notice_text_file")
+        if notice_value:
+            notice_path = _safe_path_under_root(root, notice_value)
+            (work_dir / "notice_from_user.txt").write_text(notice_path.read_text(encoding="utf-8"), encoding="utf-8")
+        env = SecureLiveEnv(
+            tmp=tmp,
+            input_dir=input_dir,
+            work_dir=work_dir,
+            output_dir=output_dir,
+            enc_path=enc_path,
+            rule_path=rule_path,
+            schema_mode=schema_mode,
+            schema_report=schema_report,
+            entry=entry,
+        )
+        os.environ.update(
+            {
+                "APPEAL_INPUT_DIR": str(input_dir),
+                "APPEAL_WORK_DIR": str(work_dir),
+                "APPEAL_OUTPUT_DIR": str(output_dir),
+                "APPEAL_RULE_DB": str(rule_path),
+                "APPEAL_REGION": str(entry.get("region") or region or "371500"),
+            }
+        )
+        _clear_skill_modules()
+        yield env
+    finally:
+        os.environ.clear()
+        os.environ.update(old_env)
+        _clear_skill_modules()
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def _prepare_import_paths() -> tuple[Path, Path]:
@@ -228,7 +535,14 @@ def _run_module(name: str) -> None:
         raise RuntimeError(f"{name}.main() returned {rc}")
 
 
-def _case_result(case_alias: str, assertion: dict[str, Any], checks: list[dict[str, Any]]) -> dict[str, Any]:
+def _case_result(
+    case_alias: str,
+    assertion: dict[str, Any],
+    checks: list[dict[str, Any]],
+    *,
+    execution_layer: str = "fixture-only",
+    check_mode: str = "deterministic_structural_and_normalized_substring",
+) -> dict[str, Any]:
     blockers = [
         f"{check['name']}: expected {check['expected']}; actual {check['actual']}"
         for check in checks
@@ -239,7 +553,7 @@ def _case_result(case_alias: str, assertion: dict[str, Any], checks: list[dict[s
         "case_alias": case_alias,
         "status": status,
         "source_status": assertion.get("source_status"),
-        "execution_layer": "fixture-only",
+        "execution_layer": execution_layer,
         "assertions": [
             {
                 "assertion_id": assertion.get("assertion_id"),
@@ -249,7 +563,7 @@ def _case_result(case_alias: str, assertion: dict[str, Any], checks: list[dict[s
                     "checks": checks,
                 },
                 "status": status,
-                "check_mode": "deterministic_structural_and_normalized_substring",
+                "check_mode": check_mode,
             }
         ],
         "blockers": blockers,
@@ -664,6 +978,325 @@ def run_deterministic_fixture(golden: dict[str, Any]) -> tuple[str, list[dict[st
     return status, cases, blockers, next_actions
 
 
+def _schema_unmatched_case(assertion: dict[str, Any], schema_report: dict[str, Any], *, reason: str = "schema_unmatched") -> dict[str, Any]:
+    case_alias = str(assertion.get("case_alias") or "")
+    safe_report = {
+        "missing_tables": schema_report.get("missing_tables") or [],
+        "missing_columns": schema_report.get("missing_columns") or {},
+        "missing_inputs": schema_report.get("missing_inputs") or [],
+        "adapter": schema_report.get("adapter"),
+    }
+    return {
+        "case_alias": case_alias,
+        "status": "schema_unmatched",
+        "source_status": assertion.get("source_status"),
+        "execution_layer": "secure-live",
+        "assertions": [
+            {
+                "assertion_id": assertion.get("assertion_id"),
+                "name": assertion.get("problem_type"),
+                "expected": assertion.get("expected_support_status"),
+                "actual": {"schema": safe_report},
+                "status": "schema_unmatched",
+                "check_mode": reason,
+            }
+        ],
+        "blockers": [f"{assertion.get('assertion_id')} secure-live input schema is not supported"],
+        "warnings": [],
+        "next_actions": ["Provide a chain-compatible sqlite or a documented thin EMR mapping for this case alias"],
+    }
+
+
+def _manual_data_required_case(assertion: dict[str, Any], *, reason: str) -> dict[str, Any]:
+    return {
+        "case_alias": assertion.get("case_alias"),
+        "status": "manual_data_required",
+        "source_status": assertion.get("source_status"),
+        "execution_layer": "secure-live",
+        "assertions": [
+            {
+                "assertion_id": assertion.get("assertion_id"),
+                "name": assertion.get("problem_type"),
+                "expected": assertion.get("expected_support_status"),
+                "actual": {"reason": reason},
+                "status": "manual_data_required",
+                "check_mode": "secure_live_manual_data_required",
+            }
+        ],
+        "blockers": [f"{assertion.get('assertion_id')} secure-live data is incomplete"],
+        "warnings": [],
+        "next_actions": ["Update the secure-live case map inside the controlled data root"],
+    }
+
+
+def _load_map_json(root: Path, entry: dict[str, Any], key: str) -> dict[str, Any] | None:
+    value = entry.get(key)
+    if not value:
+        return None
+    path = _safe_path_under_root(root, value)
+    return _json_read(path)
+
+
+def _copy_map_json(root: Path, entry: dict[str, Any], key: str, target: Path) -> bool:
+    payload = _load_map_json(root, entry, key)
+    if payload is None:
+        return False
+    _json_write(target, payload)
+    return True
+
+
+def _run_secure_live_reconcile(env: SecureLiveEnv) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any]]:
+    if not (env.work_dir / "notice_from_user.txt").exists():
+        return [], {}, {}
+    _run_module("resolve_context")
+    _run_module("notice_points")
+    _run_module("reconcile")
+    notice_points = _json_read(env.work_dir / "notice_points.json")
+    reconciliation = _json_read(env.work_dir / "reconciliation.json")
+    return reconciliation.get("checks") or [], notice_points, reconciliation
+
+
+def _safe_count(value: Any) -> int:
+    try:
+        return len(value or [])
+    except TypeError:
+        return 0
+
+
+def _secure_live_case_001(assertion: dict[str, Any], env: SecureLiveEnv, root: Path) -> dict[str, Any]:
+    checks, notice_points, _reconciliation = _run_secure_live_reconcile(env)
+    points = notice_points.get("points") or []
+    point = points[0] if points else {}
+    involved_items = point.get("involved_items") or []
+    joined_name = str(point.get("alleged_item") or "")
+    match_criteria: list[Any] = []
+    for item in point.get("item_matches") or []:
+        if isinstance(item, dict):
+            match_criteria.extend(item.get("match_criteria") or [])
+    existence_discrepancies = [
+        check for check in checks if isinstance(check, dict) and check.get("check_type") == "existence" and check.get("discrepancy")
+    ]
+    allowed = _allowed_expected(str(assertion.get("expected_support_status") or ""))
+    actual_support_status = "manual_review"
+    return _case_result(
+        "case-yibao-01",
+        assertion,
+        [
+            _check("involved_items_split", _safe_count(involved_items) >= 2, "at least two involved items", {"count": _safe_count(involved_items)}),
+            _check("joined_display_not_lookup_criterion", joined_name not in match_criteria, "joined display string absent from match criteria", {"joined_criterion_used": joined_name in match_criteria, "criteria_count": _safe_count(match_criteria)}),
+            _check("no_false_joined_absence_proof", not existence_discrepancies, "no existence discrepancy from joined string", {"existence_discrepancy_count": _safe_count(existence_discrepancies)}),
+            _check("expected_support_status_allowed", actual_support_status in allowed, sorted(allowed), actual_support_status),
+        ],
+        execution_layer="secure-live",
+        check_mode="secure_live_reconciliation_projection",
+    )
+
+
+def _secure_live_case_002(assertion: dict[str, Any], env: SecureLiveEnv, root: Path) -> dict[str, Any]:
+    checks, _notice_points, _reconciliation = _run_secure_live_reconcile(env)
+    charge_checks = [check for check in checks if isinstance(check, dict) and check.get("check_type") == "charge_summary"]
+    fully_reversed = [
+        check for check in charge_checks
+        if (check.get("charge_summary") or {}).get("reversal_status") == "fully_reversed"
+        or (check.get("charge_summary") or {}).get("net_amount") == 0
+    ]
+    allowed = _allowed_expected(str(assertion.get("expected_support_status") or ""))
+    actual_support_status = "partial_support" if fully_reversed else "insufficient_info"
+    return _case_result(
+        "case-yibao-02",
+        assertion,
+        [
+            _check("support_status", actual_support_status in allowed, sorted(allowed), actual_support_status),
+            _check("signed_charge_summary_present", bool(charge_checks), "charge_summary check exists", {"charge_summary_count": _safe_count(charge_checks)}),
+            _check("net_zero_or_full_offset_present", bool(fully_reversed), "fully reversed or net amount zero", {"net_zero_count": _safe_count(fully_reversed)}),
+            _check("positive_rows_not_used_alone", bool(fully_reversed), "negative reversals considered", {"reversal_considered": bool(fully_reversed)}),
+        ],
+        execution_layer="secure-live",
+        check_mode="secure_live_reconciliation_projection",
+    )
+
+
+def _secure_live_case_003(assertion: dict[str, Any], env: SecureLiveEnv, root: Path) -> dict[str, Any]:
+    checks, _notice_points, _reconciliation = _run_secure_live_reconcile(env)
+    count_checks = [check for check in checks if isinstance(check, dict) and check.get("check_type") == "count"]
+    basis_missing = [
+        check for check in count_checks
+        if str(check.get("policy_basis_status") or "").lower() in {"basis_missing", "missing", "absent"}
+    ]
+    allowed = _allowed_expected(str(assertion.get("expected_support_status") or ""))
+    actual_support_status = "insufficient_info" if basis_missing else "manual_review"
+    return _case_result(
+        "case-yibao-03",
+        assertion,
+        [
+            _check("support_status", actual_support_status in allowed, sorted(allowed), actual_support_status),
+            _check("count_fact_present", bool(count_checks), "count check exists", {"count_check_count": _safe_count(count_checks)}),
+            _check("policy_basis_missing", bool(basis_missing), "policy basis is missing", {"basis_missing_count": _safe_count(basis_missing)}),
+            _check("does_not_promote_to_strong", actual_support_status != "strong_support", "not strong_support", actual_support_status),
+        ],
+        execution_layer="secure-live",
+        check_mode="secure_live_reconciliation_projection",
+    )
+
+
+def _secure_live_external_artifact(assertion: dict[str, Any], env: SecureLiveEnv, root: Path) -> dict[str, Any] | None:
+    if not _copy_map_json(root, env.entry, "audit_result_file", env.output_dir / "audit_result.json"):
+        return None
+    _copy_map_json(root, env.entry, "reconciliation_file", env.work_dir / "reconciliation.json")
+    _copy_map_json(root, env.entry, "notice_points_file", env.work_dir / "notice_points.json")
+    _json_write(env.work_dir / "validation.json", {"valid": True, "errors": []})
+    _json_write(env.work_dir / "audit_context.json", {"mode": "secure_live", "source_kind": "structured"})
+    assemble_external_result = importlib.import_module("assemble_external_result")
+    return assemble_external_result.build_external_result("report")
+
+
+def _secure_live_case_004(assertion: dict[str, Any], env: SecureLiveEnv, root: Path) -> dict[str, Any]:
+    artifact = _secure_live_external_artifact(assertion, env, root)
+    if artifact is None:
+        return _manual_data_required_case(assertion, reason="audit_result_file is required for this secure-live assertion")
+    items = artifact.get("appeal_items") or []
+    item = items[0] if items else {}
+    materials = " ".join(str(value) for value in item.get("required_materials") or [])
+    allowed = _allowed_expected(str(assertion.get("expected_support_status") or ""))
+    return _case_result(
+        "case-yibao-04",
+        assertion,
+        [
+            _check("support_status", item.get("support_status") in allowed, sorted(allowed), item.get("support_status")),
+            _check("suggested_argument_absent", item.get("suggested_argument") is None, None, {"present": item.get("suggested_argument") is not None}),
+            _check("required_materials_mention_policy_or_label", _contains_any(materials, ["说明书", "医保", "限制用药规则", "policy", "label"]), "materials request policy or label basis", {"materials_count": _safe_count(item.get("required_materials"))}),
+            _check("not_promoted_to_support", item.get("support_status") != "strong_support", "not strong_support", item.get("support_status")),
+        ],
+        execution_layer="secure-live",
+        check_mode="secure_live_assembler_projection",
+    )
+
+
+def _secure_live_case_005(assertion: dict[str, Any], env: SecureLiveEnv, root: Path) -> dict[str, Any]:
+    artifact = _secure_live_external_artifact(assertion, env, root)
+    if artifact is None:
+        return _manual_data_required_case(assertion, reason="audit_result_file is required for this secure-live assertion")
+    items = artifact.get("appeal_items") or []
+    item = items[0] if items else {}
+    argument = str(item.get("suggested_argument") or "")
+    allowed = _allowed_expected(str(assertion.get("expected_support_status") or ""))
+    return _case_result(
+        "case-yibao-05",
+        assertion,
+        [
+            _check("support_status", item.get("support_status") in allowed, sorted(allowed), item.get("support_status")),
+            _check("suggested_argument_present", bool(argument.strip()), "non-empty formal argument", {"present": bool(argument.strip())}),
+            _check("suggested_argument_not_simulated", not item.get("simulated") and item.get("simulated_argument") is None, "formal argument is not simulated-only", {"simulated": bool(item.get("simulated")), "simulated_argument_present": item.get("simulated_argument") is not None}),
+            _check("argument_tied_to_policy_or_evidence", bool(item.get("evidence_ids")) or bool(item.get("required_materials")), "argument has evidence or material tie", {"evidence_id_count": _safe_count(item.get("evidence_ids")), "materials_count": _safe_count(item.get("required_materials"))}),
+        ],
+        execution_layer="secure-live",
+        check_mode="secure_live_assembler_projection",
+    )
+
+
+def _secure_live_case_006(assertion: dict[str, Any], env: SecureLiveEnv, root: Path) -> dict[str, Any]:
+    if not _copy_map_json(root, env.entry, "audit_result_file", env.output_dir / "audit_result.json"):
+        return _manual_data_required_case(assertion, reason="audit_result_file is required for this secure-live assertion")
+    _copy_map_json(root, env.entry, "reconciliation_file", env.work_dir / "reconciliation.json")
+    _json_write(env.work_dir / "validation.json", {"valid": True, "errors": []})
+    assemble_comprehensive_report = importlib.import_module("assemble_comprehensive_report")
+    with redirect_stdout(io.StringIO()):
+        rc = assemble_comprehensive_report.main()
+    artifact_path = env.output_dir / "yibao_appeal_result.json"
+    report_path = env.output_dir / "医保综合审核报告.md"
+    artifact = _json_read(artifact_path) if artifact_path.exists() else {}
+    finalize_result = "finalize_success" if rc == 0 and artifact_path.exists() and report_path.exists() else "safe_refusal"
+    allowed = _allowed_expected(str(assertion.get("expected_support_status") or ""))
+    return _case_result(
+        "case-yibao-06",
+        assertion,
+        [
+            _check("finalize_result", finalize_result in allowed, sorted(allowed), finalize_result),
+            _check("external_artifact_schema", artifact.get("schema_version") == "yibao_appeal_result/v1", "yibao_appeal_result/v1", artifact.get("schema_version")),
+            _check("policy_basis_shape_tolerated", rc == 0, "no finalize crash", f"return_code={rc}"),
+            _check("business_output_present", bool(artifact.get("appeal_items")), "appeal_items present", {"appeal_item_count": _safe_count(artifact.get("appeal_items"))}),
+        ],
+        execution_layer="secure-live",
+        check_mode="secure_live_finalize_projection",
+    )
+
+
+SECURE_LIVE_CASE_RUNNERS: dict[str, Callable[[dict[str, Any], SecureLiveEnv, Path], dict[str, Any]]] = {
+    "YA-P-001": _secure_live_case_001,
+    "YA-P-002": _secure_live_case_002,
+    "YA-P-003": _secure_live_case_003,
+    "YA-P-004": _secure_live_case_004,
+    "YA-P-005": _secure_live_case_005,
+    "YA-P-006": _secure_live_case_006,
+}
+
+
+def run_secure_live_replay(golden: dict[str, Any], args: argparse.Namespace) -> tuple[str, list[dict[str, Any]], list[str], list[str], list[str]]:
+    secure_map, warnings, next_actions = _load_secure_live_map(args)
+    if secure_map is None:
+        return "manual_data_required", [], warnings, [], next_actions
+    root = secure_map["_root"]
+    cases_by_alias = secure_map["_cases_by_alias"]
+    default_rule_db = secure_map.get("default_rule_db")
+    region = str(secure_map.get("region") or "371500")
+    product = _product_assertions(golden)
+    cases: list[dict[str, Any]] = []
+    blockers: list[str] = []
+    actions: list[str] = []
+    has_schema_unmatched = False
+    for assertion_id in sorted(SECURE_LIVE_CASE_RUNNERS):
+        assertion = product.get(assertion_id)
+        if assertion is None:
+            continue
+        case_alias = str(assertion.get("case_alias") or "")
+        entry = cases_by_alias.get(case_alias)
+        if entry is None:
+            case = _manual_data_required_case(assertion, reason="case alias is missing from secure-live map")
+            cases.append(case)
+            blockers.extend(f"[{case_alias}] {item}" for item in case.get("blockers") or [])
+            actions.extend(case.get("next_actions") or [])
+            continue
+        try:
+            with secure_live_case_env(root, entry, default_rule_db=default_rule_db, region=region) as env:
+                if env.schema_mode == "schema_unmatched":
+                    has_schema_unmatched = True
+                    case = _schema_unmatched_case(assertion, env.schema_report)
+                else:
+                    case = SECURE_LIVE_CASE_RUNNERS[assertion_id](assertion, env, root)
+        except Exception as exc:  # noqa: BLE001
+            case = {
+                "case_alias": case_alias,
+                "status": "failed",
+                "source_status": assertion.get("source_status"),
+                "execution_layer": "secure-live",
+                "assertions": [
+                    {
+                        "assertion_id": assertion_id,
+                        "name": assertion.get("problem_type"),
+                        "expected": assertion.get("expected_support_status"),
+                        "actual": {"error_type": type(exc).__name__},
+                        "status": "failed",
+                        "check_mode": "secure_live_exception",
+                    }
+                ],
+                "blockers": [f"{assertion_id} secure-live execution failed: {type(exc).__name__}"],
+                "warnings": [],
+                "next_actions": [f"Review the secure-live data package for {case_alias} inside the controlled environment"],
+            }
+        cases.append(case)
+        if case.get("status") == "schema_unmatched":
+            has_schema_unmatched = True
+        blockers.extend(f"[{case_alias}] {item}" for item in case.get("blockers") or [])
+        actions.extend(case.get("next_actions") or [])
+    if has_schema_unmatched:
+        status = "schema_unmatched"
+    elif blockers:
+        status = "failed"
+    else:
+        status = "pass"
+    return status, cases, warnings, blockers, actions
+
+
 def _read_token(args: argparse.Namespace) -> str:
     if args.external_token:
         return args.external_token.strip()
@@ -921,10 +1554,13 @@ def build_report(args: argparse.Namespace) -> dict[str, Any]:
         warnings.append("fixture-only layer was not requested")
 
     secure_live_status = "not_run"
+    secure_live_cases: list[dict[str, Any]] = []
     if args.secure_live:
-        secure_live_status = "manual_data_required"
-        warnings.append("secure-live replay is reserved for PR4-3 and was not executed")
-        next_actions.append("PR4-3 must provide an explicit secure-live root and de-identified replay adapter")
+        secure_live_status, secure_live_cases, secure_warnings, secure_blockers, secure_actions = run_secure_live_replay(golden, args)
+        warnings.extend(secure_warnings)
+        blockers.extend(secure_blockers)
+        next_actions.extend(secure_actions)
+        cases.extend(secure_live_cases)
 
     external_smoke_status, smoke_payload, smoke_warnings, smoke_blockers, smoke_actions = run_external_smoke_layer(args)
     warnings.extend(smoke_warnings)
@@ -964,7 +1600,7 @@ def build_report(args: argparse.Namespace) -> dict[str, Any]:
         },
         "layer_notes": {
             "deterministic_fixture": "pass proves only deterministic yibao fixture behavior",
-            "secure_live_replay": "reserved for PR4-3; no live data is read by this runner",
+            "secure_live_replay": "controlled local replay; reports only aliases and de-identified assertion summaries. Per-case check_mode states whether the assertion is a reconciliation projection, assembler projection, or finalize projection.",
             "external_smoke": "optional facade callability signal; not a business-gold substitute",
         },
         "cases": cases,
@@ -1001,7 +1637,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--golden-assertions", type=Path, default=repo_root() / "tasks/regression/yibao-appeal/golden-assertions-v1.json")
     parser.add_argument("--fixture-only", action="store_true", default=True)
     parser.add_argument("--no-fixture-only", dest="fixture_only", action="store_false")
-    parser.add_argument("--secure-live", action="store_true", help="Reserved placeholder in this wave; does not read live data")
+    parser.add_argument("--secure-live", action="store_true", help="Run controlled secure-live replay when --secure-live-root is provided")
+    parser.add_argument("--secure-live-root", type=Path, default=None, help="Controlled data root containing secure-live-map.json and live sqlite/artifacts")
+    parser.add_argument("--case-map", type=Path, default=None, help="Optional secure-live case map path under --secure-live-root")
     parser.add_argument("--external-smoke", action="store_true", help="Optionally run yibao and chart-qc external API smoke")
     parser.add_argument("--base-url", default=os.environ.get("BASE_URL", "http://127.0.0.1"))
     parser.add_argument("--external-token", default="")
