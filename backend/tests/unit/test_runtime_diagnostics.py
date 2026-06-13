@@ -233,6 +233,32 @@ class RuntimeDiagnosticServiceTests(unittest.TestCase):
         self.assertTrue(report["diagnosis"]["signals"]["in_progress"])
         self.assertEqual(report["blockers"], [])
 
+    def test_enqueueing_review_run_is_in_progress_not_success(self):
+        from app.services.runtime_diagnostic_service import build_runtime_diagnostic
+
+        review = {**_review_row(), "status": "enqueueing", "error_text": ""}
+
+        def fake_fetch_one(_conn, query, _params=()):
+            if "FROM external_skill_runs" in query:
+                return None
+            if "FROM general_runs" in query:
+                return None
+            if "FROM review_runs" in query and "rr.run_id" in query:
+                return review
+            if "FROM qc_run" in query:
+                return None
+            return None
+
+        with patch("app.services.runtime_diagnostic_service.fetch_one", side_effect=fake_fetch_one), \
+             patch("app.services.runtime_diagnostic_service.fetch_all", return_value=[]):
+            report = build_runtime_diagnostic(MagicMock(), "review-run-1")
+
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["run_family"], "internal_review_run")
+        self.assertEqual(report["diagnosis"]["category"], "in_progress")
+        self.assertTrue(report["diagnosis"]["signals"]["in_progress"])
+        self.assertEqual(report["blockers"], [])
+
     def test_internal_general_run_path_resolves_without_external(self):
         from app.services.runtime_diagnostic_service import build_runtime_diagnostic
 

@@ -21,7 +21,15 @@ from app.services.offline_report_reader import redact
 RUN_DIAGNOSTIC_SCHEMA_VERSION = "run-diagnostic-report/v1"
 _GENERAL_ADAPTER_KINDS = {"general_json_skill", "general_file_skill"}
 _REVIEW_ADAPTER_KINDS = {"case_review_pdf", "clinical_table_batch", "clinical_prescription_review"}
-_RUN_IN_PROGRESS_STATUSES = {"accepted", "queued", "running", "processing", "pending"}
+_RUN_IN_PROGRESS_STATUSES = {
+    "accepted",
+    "cancel_requested",
+    "enqueueing",
+    "pending",
+    "processing",
+    "queued",
+    "running",
+}
 
 _PHI_VALUE_PATTERNS = (
     re.compile(r"ZY\d{6,}", re.IGNORECASE),
