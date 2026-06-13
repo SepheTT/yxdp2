@@ -37,7 +37,7 @@ import re
 import sys
 from datetime import datetime, timezone
 
-REPORT_SCHEMA_VERSION = "effective-offline-config-summary/v1"
+REPORT_SCHEMA_VERSION = "effective-offline-config-summary/v2"
 
 _TRUTHY = {"1", "true", "yes", "on"}
 
@@ -140,12 +140,19 @@ def build_llm_section(warnings: list[str]) -> dict:
         warnings.append("LLM_MOCK_MODE=true：当前环境不会调用真实模型（确认是否预期）")
 
     return {
+        "registry_enabled": effective_registry == "true",
+        "effective_mode": "registry" if effective_registry == "true" else "legacy",
         "model_registry_enabled": effective_registry,
         "model_registry_enabled_raw": raw_registry or "(unset, default false)",
         "registry_forced_disabled": forced_disabled,
         "default_model": default_model,
         "default_model_source": default_model_source,
         "task_default_models": task_defaults,
+        "default_task_models": {
+            "distinct_models": task_defaults.get("distinct_models") if task_defaults.get("available") else [],
+            "task_count": task_defaults.get("task_count") if task_defaults.get("available") else 0,
+            "source": task_defaults.get("source"),
+        },
         "task_model_overrides_configured": bool(overrides_raw),
         "mock_mode": mock_mode,
         "api_base": _mask_url(_env("LLM_API_BASE") or _env("OPENAI_BASE_URL")),
@@ -185,6 +192,10 @@ def build_ocr_section(warnings: list[str]) -> dict:
         )
 
     return {
+        "backend": ocr_backend,
+        "backend_max_pages": backend_max,
+        "adapter_max_pages": adapter_max,
+        "status": "consistent" if page_limit_consistent else "inconsistent",
         "vlm_ocr_enabled": vlm_enabled,
         "pdf_parse_engine_default": engine_default,
         "adapter_url": _mask_url(adapter_url),
@@ -216,6 +227,7 @@ def build_embedding_section(warnings: list[str]) -> dict:
             "EMBEDDING_API_BASE 未配置：KB 向量索引/语义检索将不可用（如本次交付包含 KB 检索请补配置）"
         )
     return {
+        "provider": "configured" if api_base else "missing",
         "model": model,
         "api_base": _mask_url(api_base),
         "api_key": _secret_status("EMBEDDING_API_KEY"),
@@ -231,20 +243,77 @@ def build_embedding_section(warnings: list[str]) -> dict:
 
 def build_report() -> dict:
     warnings: list[str] = []
+    blockers: list[str] = []
     report = {
         "schema_version": REPORT_SCHEMA_VERSION,
         "created_at": datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds"),
+        "ok": True,
         "llm": build_llm_section(warnings),
         "ocr": build_ocr_section(warnings),
         "embedding": build_embedding_section(warnings),
+        "blockers": blockers,
         "warnings": warnings,
+        "next_actions": [
+            "确认上述 warning 是否符合本院部署预期；如不符合，修正 hospital.env/.env.production 后重启相关服务并重跑 verify"
+        ] if warnings else [],
     }
     return report
+
+
+def render_markdown(report: dict) -> str:
+    llm = report.get("llm") or {}
+    ocr = report.get("ocr") or {}
+    embedding = report.get("embedding") or {}
+    lines = [
+        "# Effective Offline Config Summary",
+        "",
+        f"- Schema: `{report.get('schema_version')}`",
+        f"- Created at: `{report.get('created_at')}`",
+        f"- OK: `{report.get('ok')}`",
+        "",
+        "## LLM",
+        "",
+        f"- Effective mode: `{llm.get('effective_mode')}`",
+        f"- MODEL_REGISTRY_ENABLED: `{llm.get('model_registry_enabled_raw')}`",
+        f"- Default model: `{llm.get('default_model')}` ({llm.get('default_model_source')})",
+        f"- Summary: {llm.get('summary')}",
+        "",
+        "## OCR",
+        "",
+        f"- Backend: `{ocr.get('backend')}`",
+        f"- Backend max pages: `{ocr.get('backend_max_pages')}`",
+        f"- Adapter max pages: `{ocr.get('adapter_max_pages')}`",
+        f"- Status: `{ocr.get('status')}`",
+        "",
+        "## Embedding",
+        "",
+        f"- Provider: `{embedding.get('provider')}`",
+        f"- Model: `{embedding.get('model')}`",
+        f"- Vector backend: `{embedding.get('vector_backend')}`",
+        "",
+    ]
+    warnings = report.get("warnings") or []
+    blockers = report.get("blockers") or []
+    next_actions = report.get("next_actions") or []
+    if warnings:
+        lines.extend(["## Warnings", ""])
+        lines.extend(f"- {item}" for item in warnings)
+        lines.append("")
+    if blockers:
+        lines.extend(["## Blockers", ""])
+        lines.extend(f"- {item}" for item in blockers)
+        lines.append("")
+    if next_actions:
+        lines.extend(["## Next Actions", ""])
+        lines.extend(f"- {item}" for item in next_actions)
+        lines.append("")
+    return "\n".join(str(line) for line in lines).rstrip() + "\n"
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--output", default="-", help="output path, '-' for stdout")
+    parser.add_argument("--markdown-output", default="", help="optional Markdown summary output path")
     args = parser.parse_args()
 
     report = build_report()
@@ -255,6 +324,10 @@ def main() -> int:
         with open(args.output, "w", encoding="utf-8") as fh:
             fh.write(rendered + "\n")
         print(f"[effective-config] report written: {args.output}", file=sys.stderr)
+    if args.markdown_output:
+        with open(args.markdown_output, "w", encoding="utf-8") as fh:
+            fh.write(render_markdown(report))
+        print(f"[effective-config] markdown written: {args.markdown_output}", file=sys.stderr)
     return 0
 
 
