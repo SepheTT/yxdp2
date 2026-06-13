@@ -1948,6 +1948,62 @@ export async function fetchOfflineDeliveryStatus(): Promise<OfflineDeliveryStatu
   return requestJson<OfflineDeliveryStatus>("/platform/offline-delivery/status");
 }
 
+export type ExternalApiReadinessItem = {
+  external_skill_id: string;
+  skill_code: string;
+  display_name?: string;
+  requiredness: "required" | "optional" | string;
+  status: string;
+  readiness_status?: string | null;
+  published?: boolean | null;
+  published_version_id?: string | null;
+  runtime_adapter?: string | null;
+  runtime_status?: string | null;
+  bundle_status?: string | null;
+  exposure_status?: string | null;
+  contract_status?: string | null;
+  token_visibility?: Record<string, unknown> | null;
+  warnings?: string[];
+  blockers?: string[];
+  next_actions?: string[];
+};
+
+export type ExternalApiReadinessStatus = {
+  schema_version: string;
+  manifest: OfflineReportEntry | null;
+  deployment_profile: Record<string, unknown> | null;
+  current_readiness: {
+    ok: boolean;
+    profile_id: string;
+    items: ExternalApiReadinessItem[];
+    blockers: string[];
+    warnings: string[];
+    next_actions: string[];
+  } | null;
+  latest_reports: {
+    readiness: OfflineReportEntry | null;
+    smoke: OfflineReportEntry | null;
+  };
+  summary: {
+    ok: boolean | null;
+    current_ok: boolean | null;
+    latest_readiness_ok: boolean | null;
+    latest_smoke_ok: boolean | null;
+    last_readiness_at: string | null;
+    last_smoke_at: string | null;
+    blocker_count: number;
+    warning_count: number;
+    empty: boolean;
+  };
+  blockers: string[];
+  next_actions: string[];
+  warnings: string[];
+};
+
+export async function fetchExternalApiReadinessStatus(): Promise<ExternalApiReadinessStatus> {
+  return requestJson<ExternalApiReadinessStatus>("/platform/external-api-readiness/status");
+}
+
 /** @deprecated Use skill selector (listAnalysisSkills) instead. Kept for backward compat. */
 export const REVIEW_TYPE_OPTIONS: { label: string; value: ReviewType }[] = [
   { label: "脑卒中", value: "stroke_medication_review" },

@@ -80,6 +80,7 @@ SERVICES_JSON_FILE=""
 EFFECTIVE_CONFIG_FILE=""
 RETRIEVAL_SUMMARY_FILE=""
 DEPLOYMENT_PROFILE_FILE=""
+EXTERNAL_API_READINESS_FILE=""
 backend_container=""
 
 cleanup() {
@@ -87,6 +88,7 @@ cleanup() {
         ${SERVICES_JSON_FILE:+"$SERVICES_JSON_FILE"} \
         ${EFFECTIVE_CONFIG_FILE:+"$EFFECTIVE_CONFIG_FILE"} \
         ${RETRIEVAL_SUMMARY_FILE:+"$RETRIEVAL_SUMMARY_FILE"} \
+        ${EXTERNAL_API_READINESS_FILE:+"$EXTERNAL_API_READINESS_FILE"} \
         ${DEPLOYMENT_PROFILE_FILE:+"$DEPLOYMENT_PROFILE_FILE"} 2>/dev/null || true
   return 0
 }
@@ -127,6 +129,7 @@ offline_report_build_extra() {
   OV_SERVICES_JSON_FILE="$SERVICES_JSON_FILE" \
   OV_EFFECTIVE_CONFIG_FILE="$EFFECTIVE_CONFIG_FILE" \
   OV_RETRIEVAL_SUMMARY_FILE="$RETRIEVAL_SUMMARY_FILE" \
+  OV_EXTERNAL_API_READINESS_FILE="$EXTERNAL_API_READINESS_FILE" \
   OV_DEPLOYMENT_PROFILE_FILE="$DEPLOYMENT_PROFILE_FILE" \
   python3 - <<'PY'
 import json
@@ -173,6 +176,7 @@ print(json.dumps({
     "db_summary": load_json_file("OV_DB_SUMMARY_FILE"),
     "effective_config_summary": load_json_file("OV_EFFECTIVE_CONFIG_FILE"),
     "retrieval_index_summary": load_json_file("OV_RETRIEVAL_SUMMARY_FILE"),
+    "external_api_readiness_summary": load_json_file("OV_EXTERNAL_API_READINESS_FILE"),
 }, ensure_ascii=False))
 PY
 }
@@ -435,6 +439,17 @@ else
   verify_check "backend_container" "pass" ""
 fi
 
+# Helper scripts ship inside the release package ($DEPLOY_DIR/scripts) and run
+# INSIDE the backend container because they need the backend's real env / DB /
+# Qdrant view.
+CONTAINER_TMP="/tmp/offline-verify-pr4"
+
+copy_script_to_backend() {
+  local name="$1"
+  docker exec "$backend_container" mkdir -p "$CONTAINER_TMP" >/dev/null 2>&1 || return 1
+  docker cp "$DEPLOY_DIR/scripts/$name" "$backend_container:$CONTAINER_TMP/$name" >/dev/null 2>&1 || return 1
+}
+
 # --- 2. platform layer: skills / exposures in DB ----------------------------
 report_stage "check_db_skills_exposures"
 if [[ -z "$backend_container" ]]; then
@@ -687,6 +702,61 @@ else
     "在 $HOSPITAL_ENV 中设置 EXTERNAL_API_TOKEN（或导出同名环境变量）后重跑 verify 可校验外部 API 可见性"
 fi
 
+report_stage "check_external_api_readiness"
+EXTERNAL_API_READINESS_FILE="$(mktemp)"
+if [[ -z "$backend_container" ]]; then
+  verify_check "external_api_readiness" "skipped" "backend container not running; external API readiness report not produced" \
+    "先恢复 backend 容器再重跑 verify"
+elif [[ ! -f "$DEPLOY_DIR/scripts/report_external_api_readiness.py" ]]; then
+  verify_check "external_api_readiness" "fail" "report_external_api_readiness.py missing in $DEPLOY_DIR/scripts (release package too old?)" \
+    "确认发布包版本包含 Phase 2 readiness 脚本（scripts/build.sh 白名单）后重装并重跑 verify"
+elif ! copy_script_to_backend "report_external_api_readiness.py"; then
+  verify_check "external_api_readiness" "fail" "cannot copy external API readiness script into backend container" \
+    "检查 backend 容器状态后重跑 verify"
+else
+  log "producing external API readiness report (in-container)"
+  deployment_profile_json="$(python3 - "$DEPLOYMENT_PROFILE_FILE" <<'PY'
+import json
+import sys
+print(json.dumps(json.load(open(sys.argv[1], encoding="utf-8")), ensure_ascii=False))
+PY
+)"
+  docker exec -e PYTHONPATH=/app -e DEPLOYMENT_PROFILE_JSON="$deployment_profile_json" \
+    -e DEPLOY_DIR="$DEPLOY_DIR" -e DELIVERY_DIR="$DELIVERY_DIR" \
+    "$backend_container" python "$CONTAINER_TMP/report_external_api_readiness.py" \
+    >"$EXTERNAL_API_READINESS_FILE" 2>/dev/null || true
+  if python3 -m json.tool "$EXTERNAL_API_READINESS_FILE" >/dev/null 2>&1; then
+    readiness_blockers="$(python3 -c 'import json,sys;print(len(json.load(open(sys.argv[1])).get("blockers",[])))' "$EXTERNAL_API_READINESS_FILE" 2>/dev/null || echo unparsed)"
+    readiness_warnings="$(python3 -c 'import json,sys;print(len(json.load(open(sys.argv[1])).get("warnings",[])))' "$EXTERNAL_API_READINESS_FILE" 2>/dev/null || echo unparsed)"
+    # Publish a standalone Phase 2 receipt next to the regular verify report
+    # so the read-only external API status page can show it independently.
+    external_api_readiness_name="offline-external-api-readiness-report-${OFFLINE_REPORT_TS}.json"
+    mkdir -p "$REPORT_DIR" 2>/dev/null || true
+    cp -p "$EXTERNAL_API_READINESS_FILE" "$REPORT_DIR/$external_api_readiness_name" 2>/dev/null || true
+    storage_root="$(offline_storage_root)" || storage_root=""
+    if [[ -n "$storage_root" && -d "$storage_root" ]] && mkdir -p "$storage_root/offline-reports" 2>/dev/null; then
+      cp -p "$EXTERNAL_API_READINESS_FILE" "$storage_root/offline-reports/$external_api_readiness_name" 2>/dev/null \
+        || report_warn "external API readiness report not published to storage offline-reports"
+    else
+      report_warn "external API readiness report not published; storage root missing or not writable"
+    fi
+    if [[ "$readiness_blockers" == "0" ]]; then
+      if [[ "$readiness_warnings" == "0" ]]; then
+        verify_check "external_api_readiness" "pass" "external API readiness report produced"
+      else
+        verify_check "external_api_readiness" "warn" "external API readiness report produced with $readiness_warnings warning(s)"
+      fi
+    else
+      verify_check "external_api_readiness" "fail" "external API readiness has $readiness_blockers blocker(s)" \
+        "查看 offline-external-api-readiness-report 回执，修复 required exposure/readiness 后重跑 verify"
+    fi
+  else
+    : >"$EXTERNAL_API_READINESS_FILE"
+    verify_check "external_api_readiness" "fail" "external API readiness output is not valid JSON" \
+      "docker exec 进 backend 容器手动运行 report_external_api_readiness.py 定位错误"
+  fi
+fi
+
 # --- OCR backend self-check ---
 # verify 脚本不 source env（用 read_env_value 读真实 .env.production）；ocr-adapter 是
 # expose 非 host port，宿主机 curl 不通，须 compose exec 在容器内查 /ready。
@@ -711,18 +781,6 @@ else
 fi
 
 # --- 3a. effective runtime config summary (static; no resolver) -------------
-# Both PR4 helper scripts ship inside the release package ($DEPLOY_DIR/scripts,
-# see build.sh python whitelist) and run INSIDE the backend container - same
-# convention as import-seed's audit scripts - because they need the backend's
-# real env / DB / Qdrant view.
-CONTAINER_TMP="/tmp/offline-verify-pr4"
-
-copy_script_to_backend() {
-  local name="$1"
-  docker exec "$backend_container" mkdir -p "$CONTAINER_TMP" >/dev/null 2>&1 || return 1
-  docker cp "$DEPLOY_DIR/scripts/$name" "$backend_container:$CONTAINER_TMP/$name" >/dev/null 2>&1 || return 1
-}
-
 report_stage "check_effective_config"
 EFFECTIVE_CONFIG_FILE="$(mktemp)"
 if [[ -z "$backend_container" ]]; then

@@ -255,6 +255,10 @@ vi hospital.env
   `reports/` (and best-effort into `${STORAGE_HOST_PATH}/offline-reports/`).
   Reports are written on failure too; attach the newest report when escalating
   issues.
+- External API readiness is included in `./verify.sh`. For an optional real
+  caller smoke, run `python3 scripts/external_api_smoke.py --base-url <API_BASE>
+  --external-skill-id <external_skill_id>` after setting `EXTERNAL_API_TOKEN`.
+  See `external-api-readiness-caller-guide-2026-06-13.md`.
 EOF
 }
 
@@ -275,7 +279,9 @@ for script in \
   hospital-offline-install.sh \
   hospital-offline-check-env.sh \
   hospital-offline-import-seed.sh \
-  hospital-offline-verify.sh
+  hospital-offline-verify.sh \
+  report_external_api_readiness.py \
+  external_api_smoke.py
 do
   cp "$ROOT_DIR/scripts/$script" "$OUTPUT_DIR/scripts/$script"
   chmod +x "$OUTPUT_DIR/scripts/$script"
@@ -331,6 +337,7 @@ cp "$ROOT_DIR/docs/hospital-offline-ops-execution-sheet-2026-06-09.md" "$OUTPUT_
 cp "$ROOT_DIR/docs/hospital-offline-deployment-runbook-2026-06-09.md" "$OUTPUT_DIR/hospital-offline-deployment-runbook-2026-06-09.md"
 # API_BASE/TLS/反代责任说明必须随交付目录提供（文档门禁：运维据此确定调用方 API_BASE）
 cp "$ROOT_DIR/docs/hospital-api-base-and-tls.md" "$OUTPUT_DIR/hospital-api-base-and-tls.md"
+cp "$ROOT_DIR/docs/external-api-readiness-caller-guide-2026-06-13.md" "$OUTPUT_DIR/external-api-readiness-caller-guide-2026-06-13.md"
 
 release_sha="$(sha256sum "$release_dest" | awk '{print $1}')"
 seed_sha="$(sha256sum "$seed_dest" | awk '{print $1}')"
@@ -432,6 +439,7 @@ manifest = {
         "hospital-offline-ops-execution-sheet-2026-06-09.md",
         "hospital-offline-deployment-runbook-2026-06-09.md",
         "hospital-api-base-and-tls.md",
+        "external-api-readiness-caller-guide-2026-06-13.md",
     ],
     "scripts_included": [
         "check-env.sh",
@@ -439,6 +447,8 @@ manifest = {
         "import-seed.sh",
         "verify.sh",
         "validate_offline_delivery_dir.sh",
+        "scripts/report_external_api_readiness.py",
+        "scripts/external_api_smoke.py",
     ],
     "required_manual_inputs": [
         "DOMAIN_NAME",

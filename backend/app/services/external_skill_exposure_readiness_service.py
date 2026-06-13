@@ -198,6 +198,171 @@ def list_external_exposure_readiness(
     return {"items": filtered, "count": len(filtered), "limit": limit_value}
 
 
+def resolve_external_api_readiness_for_profile(
+    conn: Any,
+    *,
+    deployment_profile: dict[str, Any],
+) -> dict[str, Any]:
+    """Resolve external API readiness for a Phase 2 deployment profile.
+
+    This is the profile-level adapter over the existing version readiness
+    resolver. It deliberately treats tenant_id=NULL exposure as the hospital
+    offline deployment truth. Per-tenant exposures are surfaced as warnings,
+    not silently selected.
+    """
+    profile_items = _profile_items(deployment_profile)
+    external_ids = sorted({item["external_skill_id"] for item in profile_items})
+    skill_codes = sorted({item["skill_code"] for item in profile_items})
+    exposure_rows = _load_exposures_by_external_ids(conn, external_ids)
+    exposure_rows_by_ext: dict[str, list[dict[str, Any]]] = {}
+    exposure_skill_ids: set[str] = set()
+    exact_version_requests: list[dict[str, str]] = []
+    for row in exposure_rows:
+        ext_id = str(row.get("external_skill_id") or "")
+        exposure_rows_by_ext.setdefault(ext_id, []).append(row)
+        skill_id = str(row.get("skill_id") or "")
+        version_id = str(row.get("skill_version_id") or "")
+        if skill_id:
+            exposure_skill_ids.add(skill_id)
+        if skill_id and version_id:
+            exact_version_requests.append({"skill_id": skill_id, "skill_version_id": version_id})
+
+    latest_rows = _load_latest_published_skill_rows(
+        conn,
+        skill_codes=skill_codes,
+        skill_ids=sorted(exposure_skill_ids),
+    )
+    latest_by_code = {str(row.get("skill_code") or ""): row for row in latest_rows if row.get("skill_code")}
+    latest_by_id = {str(row.get("skill_id") or ""): row for row in latest_rows if row.get("skill_id")}
+    exact_rows = {
+        (str(row.get("skill_id") or ""), str(row.get("skill_version_id") or "")): row
+        for row in _load_skill_version_interfaces(conn, items=exact_version_requests)
+    }
+    token_summary_by_ext = _token_scope_summary_by_external_id(conn, external_ids)
+
+    items: list[dict[str, Any]] = []
+    blockers: list[str] = []
+    warnings: list[str] = []
+    for profile_item in profile_items:
+        ext_id = profile_item["external_skill_id"]
+        skill_code = profile_item["skill_code"]
+        requiredness = profile_item["requiredness"]
+        rows_for_ext = exposure_rows_by_ext.get(ext_id, [])
+        global_rows = [row for row in rows_for_ext if row.get("tenant_id") is None]
+        active_global_rows = [row for row in global_rows if row.get("status") == "active"]
+        tenant_exposure_count = max(0, len(rows_for_ext) - len(global_rows))
+        selected_exposure = active_global_rows[0] if active_global_rows else (global_rows[0] if global_rows else None)
+        selected_row: dict[str, Any] | None = None
+        if selected_exposure:
+            exp_skill_id = str(selected_exposure.get("skill_id") or "")
+            exp_version_id = str(selected_exposure.get("skill_version_id") or "")
+            if exp_skill_id and exp_version_id:
+                selected_row = exact_rows.get((exp_skill_id, exp_version_id))
+            if selected_row is None and exp_skill_id:
+                selected_row = latest_by_id.get(exp_skill_id)
+        if selected_row is None:
+            selected_row = latest_by_code.get(skill_code)
+
+        item_warnings: list[str] = []
+        item_blockers: list[str] = []
+        if tenant_exposure_count:
+            item_warnings.append("per-tenant exposures also exist; global exposure used for offline readiness")
+        if selected_row is None:
+            item = {
+                **profile_item,
+                "status": "blocker" if requiredness == "required" else "skipped",
+                "readiness_status": UNSUPPORTED_STATUS,
+                "published": False,
+                "published_version_id": None,
+                "runtime_adapter": None,
+                "runtime_status": None,
+                "bundle_status": None,
+                "exposure_status": "absent",
+                "contract_status": "missing",
+                "token_visibility": token_summary_by_ext.get(ext_id, _empty_token_summary()),
+                "warnings": item_warnings,
+                "blockers": ["missing published skill version"],
+                "next_actions": [f"publish skill_code={skill_code} and activate exposure {ext_id}"],
+            }
+            items.append(item)
+            if requiredness == "required":
+                blockers.append(f"{ext_id}: missing published skill version")
+            continue
+
+        readiness = _resolve_external_exposure_readiness_from_row(conn, selected_row, tenant_id=None)
+        exposure_status = "absent"
+        if active_global_rows:
+            exposure_status = "active"
+        elif global_rows:
+            exposure_status = "inactive"
+        if exposure_status != "active":
+            item_blockers.append(f"global exposure {exposure_status}")
+        if readiness.get("status") != READY_STATUS:
+            item_blockers.extend(
+                f"{blocker.get('code')}: {blocker.get('message')}"
+                for blocker in (readiness.get("blockers") or [])
+                if isinstance(blocker, dict)
+            )
+            if not item_blockers:
+                item_blockers.append(f"readiness_status={readiness.get('status')}")
+
+        overall_status = "ready"
+        if item_blockers:
+            overall_status = "blocker" if requiredness == "required" else "warning"
+        if requiredness == "optional" and exposure_status == "absent":
+            overall_status = "skipped"
+
+        item = {
+            **profile_item,
+            "status": overall_status,
+            "readiness_status": readiness.get("status"),
+            "skill_id": readiness.get("skill_id"),
+            "skill_version_id": readiness.get("skill_version_id"),
+            "skill_name": readiness.get("skill_name"),
+            "published": readiness.get("published"),
+            "published_version_id": readiness.get("published_version_id"),
+            "runtime_adapter": readiness.get("runtime_adapter"),
+            "runtime_status": readiness.get("runtime_status"),
+            "bundle_status": readiness.get("bundle_status"),
+            "exposure_status": exposure_status,
+            "exposure_id": selected_exposure.get("exposure_id") if selected_exposure else None,
+            "exposure_skill_version_id": selected_exposure.get("skill_version_id") if selected_exposure else None,
+            "tenant_exposure_count": tenant_exposure_count,
+            "contract_status": readiness.get("contract_status"),
+            "contract_source": readiness.get("contract_source"),
+            "interface": readiness.get("interface"),
+            "contract": readiness.get("contract"),
+            "token_visibility": token_summary_by_ext.get(ext_id, _empty_token_summary()),
+            "warnings": item_warnings,
+            "blockers": item_blockers,
+            "next_actions": _next_actions_for_readiness(ext_id, skill_code, requiredness, item_blockers),
+        }
+        items.append(item)
+        if item_warnings:
+            warnings.extend(f"{ext_id}: {warning}" for warning in item_warnings)
+        if item_blockers and requiredness == "required":
+            blockers.extend(f"{ext_id}: {blocker}" for blocker in item_blockers)
+
+    return {
+        "profile_id": deployment_profile.get("profile_id") or "",
+        "items": items,
+        "count": len(items),
+        "required_count": sum(1 for item in profile_items if item["requiredness"] == "required"),
+        "optional_count": sum(1 for item in profile_items if item["requiredness"] == "optional"),
+        "ok": not blockers,
+        "blockers": blockers,
+        "warnings": warnings,
+        "next_actions": sorted(
+            {
+                action
+                for item in items
+                for action in (item.get("next_actions") or [])
+                if action
+            }
+        ),
+    }
+
+
 def _resolve_external_exposure_readiness_from_row(
     conn: Any,
     row: dict[str, Any],
@@ -231,6 +396,7 @@ def _resolve_external_exposure_readiness_from_row(
                 base.update(
                     {
                         "status": BLOCKED_STATUS,
+                        "contract_status": "profile_candidate_missing_materialization",
                         "contract_source": "profile_candidate",
                         "profile": profile.readiness_payload(materialization_status="missing"),
                         "interface": interface,
@@ -249,6 +415,7 @@ def _resolve_external_exposure_readiness_from_row(
         base.update(
             {
                 "status": UNSUPPORTED_STATUS,
+                "contract_status": "missing",
                 "contract_source": "missing",
                 "interface": None,
                 "contract": None,
@@ -268,6 +435,7 @@ def _resolve_external_exposure_readiness_from_row(
         base.update(
             {
                 "status": BLOCKED_STATUS,
+                "contract_status": "invalid",
                 "contract_source": "explicit",
                 "interface": None,
                 "contract": None,
@@ -284,6 +452,7 @@ def _resolve_external_exposure_readiness_from_row(
 
     interface = _derive_interface(contract)
     base["contract_source"] = "explicit"
+    base["contract_status"] = "materialized"
     base["contract"] = contract.public_contract()
     base["suggested_file_policy"] = _suggested_file_policy(contract)
     profile = match_external_interface_profile(row)
@@ -292,6 +461,7 @@ def _resolve_external_exposure_readiness_from_row(
         materialization_status = "present"
         if _profile_contract_drifted(row, contract, profile):
             materialization_status = "drift"
+            base["contract_status"] = "profile_drift"
             profile_blocker_from_drift = _blocker(
                 "EXTERNAL_INTERFACE_PROFILE_DRIFT",
                 "This materialized external interface no longer matches its certified profile. Run the profile drift report before changing exposure configuration.",
@@ -304,6 +474,7 @@ def _resolve_external_exposure_readiness_from_row(
         base.update(
             {
                 "status": UNSUPPORTED_STATUS,
+                "contract_status": "unsupported_shape",
                 "interface": None,
                 "blockers": [
                     _blocker(
@@ -519,6 +690,180 @@ def _load_published_skill_version_interfaces(
     return [dict(row) for row in rows]
 
 
+def _load_latest_published_skill_rows(
+    conn: Any,
+    *,
+    skill_codes: list[str],
+    skill_ids: list[str],
+) -> list[dict[str, Any]]:
+    if not skill_codes and not skill_ids:
+        return []
+    rows = fetch_all(
+        conn,
+        """
+        WITH latest_published AS (
+            SELECT
+                sv.*,
+                ROW_NUMBER() OVER (PARTITION BY sv.skill_id ORDER BY sv.created_at DESC, sv.skill_version_id DESC) AS rn
+            FROM skill_versions sv
+            WHERE sv.is_published = 1
+        )
+        SELECT
+            s.skill_id,
+            s.skill_name,
+            s.skill_code,
+            s.capability_type,
+            s.execution_profile,
+            s.status AS skill_status,
+            latest.skill_version_id,
+            latest.version_label,
+            latest.is_published,
+            latest.runtime_mode,
+            latest.runtime_adapter,
+            latest.runtime_status,
+            latest.bundle_status,
+            latest.launch_contract_json,
+            ei.schema_version AS external_interface_schema_version,
+            ei.interface_json,
+            ei.source AS external_interface_source,
+            ei.updated_at AS external_interface_updated_at
+        FROM skills s
+        JOIN latest_published latest ON latest.skill_id = s.skill_id AND latest.rn = 1
+        LEFT JOIN skill_version_external_interfaces ei
+          ON ei.skill_version_id = latest.skill_version_id
+        WHERE s.skill_code = ANY(%s)
+           OR s.skill_id = ANY(%s)
+        """,
+        (skill_codes, skill_ids),
+    )
+    return [dict(row) for row in rows]
+
+
+def _load_exposures_by_external_ids(conn: Any, external_ids: list[str]) -> list[dict[str, Any]]:
+    if not external_ids:
+        return []
+    rows = fetch_all(
+        conn,
+        """
+        SELECT e.exposure_id, e.tenant_id, t.tenant_name, e.external_skill_id,
+               e.display_name, e.skill_id, e.skill_version_id, e.adapter_kind,
+               e.status, e.updated_at
+        FROM external_skill_exposures e
+        LEFT JOIN external_tenants t ON t.tenant_id = e.tenant_id
+        WHERE e.external_skill_id = ANY(%s)
+        ORDER BY e.external_skill_id,
+                 CASE WHEN e.tenant_id IS NULL THEN 0 ELSE 1 END,
+                 CASE e.status WHEN 'active' THEN 0 ELSE 1 END,
+                 e.updated_at DESC
+        """,
+        (external_ids,),
+    )
+    return [dict(row) for row in rows]
+
+
+def _profile_items(deployment_profile: dict[str, Any]) -> list[dict[str, str]]:
+    items: list[dict[str, str]] = []
+    for raw in deployment_profile.get("external_skills") or []:
+        if not isinstance(raw, dict):
+            continue
+        external_skill_id = str(raw.get("external_skill_id") or "").strip()
+        skill_code = str(raw.get("skill_code") or "").strip()
+        display_name = str(raw.get("display_name") or external_skill_id or skill_code).strip()
+        requiredness = str(raw.get("requiredness") or "optional").strip().lower()
+        if not external_skill_id or not skill_code:
+            continue
+        if requiredness not in {"required", "optional"}:
+            requiredness = "optional"
+        items.append(
+            {
+                "external_skill_id": external_skill_id,
+                "skill_code": skill_code,
+                "display_name": display_name,
+                "requiredness": requiredness,
+            }
+        )
+    return items
+
+
+def _empty_token_summary() -> dict[str, Any]:
+    return {
+        "visible": False,
+        "active_key_count": 0,
+        "matching_scope_key_count": 0,
+        "tenant_count": 0,
+        "key_prefixes": [],
+        "note": "scope coverage only; real callability is proven by smoke",
+    }
+
+
+def _scope_covers_external_skill(scopes: Any, external_skill_id: str) -> bool:
+    values = _loads_json(scopes, [])
+    if not isinstance(values, list):
+        return False
+    normalized = {str(value or "").strip() for value in values if str(value or "").strip()}
+    return bool(
+        "*"
+        in normalized
+        or "external:*" in normalized
+        or external_skill_id in normalized
+        or f"external_skill_id:{external_skill_id}" in normalized
+        or f"external:{external_skill_id}" in normalized
+    )
+
+
+def _token_scope_summary_by_external_id(conn: Any, external_ids: list[str]) -> dict[str, dict[str, Any]]:
+    summaries = {external_id: _empty_token_summary() for external_id in external_ids}
+    rows = fetch_all(
+        conn,
+        """
+        SELECT api_key_id, tenant_id, key_prefix, status, scopes_json
+        FROM external_api_keys
+        WHERE status = 'active'
+        """,
+        (),
+    )
+    active_rows = [dict(row) for row in rows]
+    for external_id in external_ids:
+        matching = [row for row in active_rows if _scope_covers_external_skill(row.get("scopes_json"), external_id)]
+        summaries[external_id] = {
+            "visible": bool(matching),
+            "active_key_count": len(active_rows),
+            "matching_scope_key_count": len(matching),
+            "tenant_count": len({str(row.get("tenant_id") or "") for row in matching if row.get("tenant_id")}),
+            "key_prefixes": sorted(
+                {
+                    str(row.get("key_prefix") or "")
+                    for row in matching
+                    if str(row.get("key_prefix") or "")
+                }
+            )[:5],
+            "note": "scope coverage only; real callability is proven by smoke",
+        }
+    return summaries
+
+
+def _next_actions_for_readiness(
+    external_skill_id: str,
+    skill_code: str,
+    requiredness: str,
+    blockers: list[str],
+) -> list[str]:
+    if not blockers:
+        return []
+    actions: list[str] = []
+    if any("exposure absent" in blocker or "global exposure absent" in blocker for blocker in blockers):
+        actions.append(f"publish and activate global exposure {external_skill_id} for skill_code={skill_code}")
+    elif any("exposure inactive" in blocker or "global exposure inactive" in blocker for blocker in blockers):
+        actions.append(f"activate global exposure {external_skill_id}")
+    if any("RUNTIME_NOT_READY" in blocker or "BUNDLE_NOT_READY" in blocker for blocker in blockers):
+        actions.append(f"rebuild/publish runtime bundle for skill_code={skill_code}")
+    if any("CONTRACT" in blocker or "interface" in blocker.lower() for blocker in blockers):
+        actions.append(f"materialize external interface for skill_code={skill_code}")
+    if not actions and requiredness == "required":
+        actions.append(f"fix readiness blockers for required external skill {external_skill_id}")
+    return actions
+
+
 def _base_response(row: dict[str, Any]) -> dict[str, Any]:
     return {
         "skill_id": row.get("skill_id"),
@@ -527,8 +872,14 @@ def _base_response(row: dict[str, Any]) -> dict[str, Any]:
         "skill_code": row.get("skill_code"),
         "capability_type": row.get("capability_type"),
         "version_label": row.get("version_label"),
+        "published": _is_published(row.get("is_published")),
+        "published_version_id": row.get("skill_version_id") if _is_published(row.get("is_published")) else None,
+        "runtime_adapter": row.get("runtime_adapter"),
+        "runtime_status": row.get("runtime_status"),
+        "bundle_status": row.get("bundle_status"),
         "status": UNSUPPORTED_STATUS,
         "interface": None,
+        "contract_status": "missing",
         "contract_source": "missing",
         "contract": None,
         "blockers": [],
