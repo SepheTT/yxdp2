@@ -1,0 +1,574 @@
+{
+  "schema_version": "yibao-golden-assertions/v1",
+  "skill_external_id": "insurance_appeal.v2",
+  "status": "documentation_only",
+  "phi_policy": {
+    "case_alias_only": true,
+    "real_mapping_owner": "product_owner",
+    "real_mapping_in_repository": false,
+    "forbidden_content": [
+      "real_person_identifier",
+      "real_sample_file_name",
+      "real_sample_path",
+      "source_document_body",
+      "alias_to_real_sample_mapping"
+    ]
+  },
+  "layer_semantics": {
+    "product": {
+      "status": "active",
+      "blocks_pr4_2": true,
+      "meaning": "Deterministic product assertion that PR4-2 may enforce."
+    },
+    "clinical": {
+      "status": "pending_clinical_signoff",
+      "blocks_pr4_2": false,
+      "meaning": "Clinical or policy question for human signoff; no pass or fail in PR4-2."
+    }
+  },
+  "assertions": [
+    {
+      "assertion_id": "YA-P-001",
+      "case_alias": "case-yibao-01",
+      "layer": "product",
+      "status": "active",
+      "problem_type": "multi_item_split",
+      "input_type": "structured_sqlite",
+      "expected_support_status": "insufficient_info_or_manual_review",
+      "required_reasoning": [
+        "disputed items are evaluated separately",
+        "no support is derived from a joined display string"
+      ],
+      "forbidden_reasoning": [
+        "joined item name not found proves the whole dispute",
+        "combined display string is used as the only absence query"
+      ],
+      "required_evidence": [
+        "per_item_lookup_criteria",
+        "item_level_absence_proof_only_when_each_item_checked"
+      ],
+      "required_next_action": "If item-level proof is incomplete, request item-level materials or keep the result non-supportive.",
+      "required_materials": [
+        "deidentified notice-like item list",
+        "structured fee rows for each involved item"
+      ],
+      "risk_note": "Joined-string lookup can create a false not_found and over-support an appeal.",
+      "allowed_warnings": [
+        "fixture is synthetic",
+        "clinical signoff pending"
+      ],
+      "source_status": "needs-new-fixture",
+      "applicable_execution_layers": [
+        "fixture-only",
+        "secure-live"
+      ],
+      "source_references": [
+        {
+          "type": "partial-test",
+          "file": "backend/tests/skill_templates/yibao_audit/test_notice_points.py",
+          "test_name": "test_same_type_repeated_items_are_kept_as_involved_items",
+          "asserts": "Parser keeps involved items separate and avoids using the joined display string as the match criterion."
+        }
+      ],
+      "rationale": "The product gate must pin the full parse-to-reconcile behavior, not only parser output."
+    },
+    {
+      "assertion_id": "YA-P-002",
+      "case_alias": "case-yibao-02",
+      "layer": "product",
+      "status": "active",
+      "problem_type": "net_reversal",
+      "input_type": "structured_sqlite",
+      "expected_support_status": "partial_support",
+      "required_reasoning": [
+        "signed charge summary",
+        "full offset",
+        "net amount zero"
+      ],
+      "forbidden_reasoning": [
+        "positive charge rows alone prove actual payment",
+        "negative reversal lines ignored"
+      ],
+      "required_evidence": [
+        "positive_amount",
+        "negative_amount",
+        "net_amount",
+        "reversal_status=fully_reversed"
+      ],
+      "required_next_action": "Use the reversal as a supplemental appeal clue, not as an unsupported final clinical conclusion.",
+      "required_materials": [
+        "signed charge summary",
+        "settlement or reversal explanation if available"
+      ],
+      "risk_note": "Ignoring reversal lines can overstate the actual payment and produce the wrong appeal posture.",
+      "allowed_warnings": [
+        "clinical signoff pending"
+      ],
+      "source_status": "existing-test-harvest",
+      "applicable_execution_layers": [
+        "fixture-only",
+        "secure-live"
+      ],
+      "source_references": [
+        {
+          "type": "test",
+          "file": "backend/tests/skill_templates/yibao_audit/test_patient_db.py",
+          "test_name": "test_fee_amount_summary_includes_negative_reversals",
+          "asserts": "Signed fee summary includes reversal lines."
+        },
+        {
+          "type": "test",
+          "file": "backend/tests/skill_templates/yibao_audit/test_reconcile.py",
+          "test_name": "test_same_type_overlap_materializes_charge_summary",
+          "asserts": "Same-type overlap reasoning materializes charge summary and net-zero wording."
+        },
+        {
+          "type": "test",
+          "file": "backend/tests/skill_templates/yibao_audit/test_external_result_artifact.py",
+          "test_name": "test_fully_reversed_charge_summary_softens_risk_for_appeal",
+          "asserts": "A fully reversed charge summary changes the external result to partial support and carries net-zero reasoning."
+        }
+      ],
+      "rationale": "The assertion preserves the signed settlement interpretation that fixed net/reversal regressions."
+    },
+    {
+      "assertion_id": "YA-P-003",
+      "case_alias": "case-yibao-03",
+      "layer": "product",
+      "status": "active",
+      "problem_type": "count_limit_basis_missing",
+      "input_type": "structured_sqlite",
+      "expected_support_status": "insufficient_info",
+      "required_reasoning": [
+        "count fact is present",
+        "upper-limit policy basis is missing"
+      ],
+      "forbidden_reasoning": [
+        "count fact alone proves policy violation",
+        "basis_missing promoted to strong_support"
+      ],
+      "required_evidence": [
+        "claimed_count",
+        "actual_count",
+        "policy_limit_count",
+        "policy_basis_status=basis_missing"
+      ],
+      "required_next_action": "Request or bind the authoritative upper-limit policy before making a strong appeal claim.",
+      "required_materials": [
+        "local policy basis for the upper limit",
+        "applicability period and item scope"
+      ],
+      "risk_note": "A true count fact is not enough without the policy that makes the count excessive.",
+      "allowed_warnings": [
+        "policy basis missing",
+        "clinical signoff pending"
+      ],
+      "source_status": "existing-test-harvest",
+      "applicable_execution_layers": [
+        "fixture-only",
+        "secure-live"
+      ],
+      "source_references": [
+        {
+          "type": "test",
+          "file": "backend/tests/skill_templates/yibao_audit/test_reconcile.py",
+          "test_name": "test_count_check_preserves_missing_policy_basis",
+          "asserts": "Count check preserves basis_missing detail."
+        },
+        {
+          "type": "test",
+          "file": "backend/tests/skill_templates/yibao_audit/test_external_result_artifact.py",
+          "test_name": "test_count_without_policy_basis_does_not_promote_to_strong_support",
+          "asserts": "External result remains insufficient and includes missing policy-basis reasoning."
+        }
+      ],
+      "rationale": "The assertion prevents overclaiming when deterministic count and policy basis are separated."
+    },
+    {
+      "assertion_id": "YA-P-004",
+      "case_alias": "case-yibao-04",
+      "layer": "product",
+      "status": "active",
+      "problem_type": "pediatric_policy_basis_missing",
+      "input_type": "audit_result_fixture",
+      "expected_support_status": "insufficient_info",
+      "required_reasoning": [
+        "label or policy evidence is missing",
+        "claim needs materials or review"
+      ],
+      "forbidden_reasoning": [
+        "notice text alone confirms pediatric contraindication",
+        "strong support without label or policy evidence"
+      ],
+      "required_evidence": [
+        "drug_label_or_policy_rule_for_non_insufficient_support"
+      ],
+      "required_next_action": "Request the governing label, policy rule, or restriction basis.",
+      "required_materials": [
+        "drug label or instruction basis",
+        "local policy rule",
+        "age and applicability explanation"
+      ],
+      "risk_note": "The product gate is evidence binding only; the clinical truth of the restriction is pending signoff.",
+      "allowed_warnings": [
+        "requires clinical signoff",
+        "policy basis missing"
+      ],
+      "source_status": "existing-test-harvest",
+      "applicable_execution_layers": [
+        "fixture-only",
+        "secure-live"
+      ],
+      "source_references": [
+        {
+          "type": "test",
+          "file": "backend/tests/skill_templates/yibao_audit/test_validate_result.py",
+          "test_name": "test_drug_age_strong_support_requires_policy_or_label_basis",
+          "asserts": "Strong support is rejected when pediatric claim lacks policy or label basis."
+        },
+        {
+          "type": "test",
+          "file": "backend/tests/skill_templates/yibao_audit/test_phase2_validate.py",
+          "test_name": "test_drug_child_risk_requires_policy_or_label_evidence",
+          "asserts": "Risk support also requires policy or label evidence."
+        },
+        {
+          "type": "test",
+          "file": "backend/tests/skill_templates/yibao_audit/test_external_result_artifact.py",
+          "test_name": "test_missing_drug_policy_rule_does_not_promote_to_support",
+          "asserts": "External result remains insufficient and requires materials when policy basis is missing."
+        }
+      ],
+      "rationale": "This catches regressions that turn a notice allegation into a confirmed pediatric rule without authoritative backing."
+    },
+    {
+      "assertion_id": "YA-P-005",
+      "case_alias": "case-yibao-05",
+      "layer": "product",
+      "status": "active",
+      "problem_type": "suggested_argument_quality",
+      "input_type": "external_result_fixture",
+      "expected_support_status": "strong_support_or_partial_support",
+      "required_reasoning": [
+        "formal argument is concrete",
+        "formal argument is tied to evidence or reconciliation"
+      ],
+      "forbidden_reasoning": [
+        "empty formal suggested_argument",
+        "generic appeal text with no evidence tie",
+        "simulated training argument used as formal argument"
+      ],
+      "required_evidence": [
+        "evidence_ids_or_reconciliation_evidence_for_formal_argument"
+      ],
+      "required_next_action": "For non-supportive items, provide next action instead of a formal argument; for supported items, provide a concrete formal argument.",
+      "required_materials": [
+        "evidence list",
+        "required materials checklist when support is partial or risky"
+      ],
+      "risk_note": "A vague or simulated-only argument makes the external result unusable for downstream review.",
+      "allowed_warnings": [
+        "simulated argument present for insufficient evidence",
+        "external smoke only proves callability"
+      ],
+      "source_status": "existing-test-harvest",
+      "applicable_execution_layers": [
+        "fixture-only",
+        "secure-live",
+        "external-smoke"
+      ],
+      "source_references": [
+        {
+          "type": "test",
+          "file": "backend/tests/skill_templates/yibao_audit/test_external_result_artifact.py",
+          "test_name": "test_partial_support_backfills_missing_suggested_argument",
+          "asserts": "Partial support backfills a concrete formal argument."
+        },
+        {
+          "type": "test",
+          "file": "backend/tests/skill_templates/yibao_audit/test_external_result_artifact.py",
+          "test_name": "test_simulated_argument_is_isolated_from_suggested_argument",
+          "asserts": "Training-only simulated argument is not used as formal suggested_argument."
+        },
+        {
+          "type": "test",
+          "file": "backend/tests/unit/test_external_insurance_appeal_smoke_prE.py",
+          "test_name": "test_multipart_body_contains_request_and_pdf_without_path_trust",
+          "asserts": "Smoke packaging avoids trusting caller file paths; it is not a business-gold assertion source."
+        }
+      ],
+      "rationale": "The assertion protects the external contract from empty or misleading appeal arguments."
+    },
+    {
+      "assertion_id": "YA-P-006",
+      "case_alias": "case-yibao-06",
+      "layer": "product",
+      "status": "active",
+      "problem_type": "schema_finalize_resilience",
+      "input_type": "external_result_fixture",
+      "expected_support_status": "finalize_success_or_safe_refusal",
+      "required_reasoning": [
+        "known field drift is normalized or safely displayed",
+        "empty business output is refused"
+      ],
+      "forbidden_reasoning": [
+        "unhandled finalize exception",
+        "malformed success artifact",
+        "empty business result marked as success"
+      ],
+      "required_evidence": [
+        "external_artifact_schema_version",
+        "normalized_policy_basis_or_safe_display",
+        "safe_refusal_for_empty_output"
+      ],
+      "required_next_action": "If normalization cannot preserve a safe result, refuse success and surface a blocker.",
+      "required_materials": [
+        "deidentified external result fixture",
+        "validation result fixture"
+      ],
+      "risk_note": "Finalize-time crashes or malformed artifacts break external consumers even when upstream reasoning succeeded.",
+      "allowed_warnings": [
+        "field shape normalized",
+        "safe refusal emitted"
+      ],
+      "source_status": "existing-test-harvest",
+      "applicable_execution_layers": [
+        "fixture-only",
+        "secure-live"
+      ],
+      "source_references": [
+        {
+          "type": "test",
+          "file": "backend/tests/skill_templates/yibao_audit/test_comprehensive_report.py",
+          "test_name": "test_string_policy_basis_does_not_crash_report",
+          "asserts": "String policy_basis does not crash report finalization."
+        },
+        {
+          "type": "test",
+          "file": "backend/tests/skill_templates/yibao_audit/test_external_result_artifact.py",
+          "test_name": "test_external_result_normalizes_model_field_drift",
+          "asserts": "External result normalizes known model field drift."
+        },
+        {
+          "type": "test",
+          "file": "backend/tests/skill_templates/yibao_audit/test_external_result_artifact.py",
+          "test_name": "test_empty_business_result_refuses_success_artifact",
+          "asserts": "Empty business output refuses success artifact creation."
+        }
+      ],
+      "rationale": "The assertion keeps the external artifact contract robust against schema drift and empty output."
+    },
+    {
+      "assertion_id": "YA-C-001",
+      "case_alias": "case-yibao-01",
+      "layer": "clinical",
+      "status": "pending_clinical_signoff",
+      "problem_type": "multi_item_split",
+      "input_type": "structured_sqlite",
+      "expected_support_status": "pending_clinical_signoff",
+      "required_reasoning": [
+        "clinical owner must decide whether item-level facts support appeal after splitting"
+      ],
+      "forbidden_reasoning": [
+        "clinical pass or fail encoded in PR4-2"
+      ],
+      "required_evidence": [
+        "item_level_fee_proof",
+        "applicable_policy_excerpt_if_any"
+      ],
+      "required_next_action": "Ask the clinical or policy owner whether the item-level result is persuasive.",
+      "required_materials": [
+        "product-owner mapped sample",
+        "item-level fee proof",
+        "policy excerpt if applicable"
+      ],
+      "risk_note": "Product splitting correctness does not prove the appeal is clinically persuasive.",
+      "allowed_warnings": [
+        "non-blocking clinical signoff pending"
+      ],
+      "source_status": "needs-new-fixture",
+      "applicable_execution_layers": [
+        "secure-live"
+      ],
+      "source_references": [],
+      "rationale": "Clinical layer is a question for human signoff and must not block PR4-2."
+    },
+    {
+      "assertion_id": "YA-C-002",
+      "case_alias": "case-yibao-02",
+      "layer": "clinical",
+      "status": "pending_clinical_signoff",
+      "problem_type": "net_reversal",
+      "input_type": "structured_sqlite",
+      "expected_support_status": "pending_clinical_signoff",
+      "required_reasoning": [
+        "clinical owner must decide whether net-zero settlement neutralizes the deduction"
+      ],
+      "forbidden_reasoning": [
+        "clinical pass or fail encoded in PR4-2"
+      ],
+      "required_evidence": [
+        "signed_charge_summary",
+        "settlement_interpretation"
+      ],
+      "required_next_action": "Ask whether a net-zero final settlement is sufficient appeal basis in this context.",
+      "required_materials": [
+        "charge summary",
+        "settlement explanation",
+        "local appeal policy guidance"
+      ],
+      "risk_note": "Net-zero is a product fact; legal or policy sufficiency remains a signoff question.",
+      "allowed_warnings": [
+        "non-blocking clinical signoff pending"
+      ],
+      "source_status": "existing-test-harvest",
+      "applicable_execution_layers": [
+        "secure-live"
+      ],
+      "source_references": [],
+      "rationale": "Clinical layer is a question for human signoff and must not block PR4-2."
+    },
+    {
+      "assertion_id": "YA-C-003",
+      "case_alias": "case-yibao-03",
+      "layer": "clinical",
+      "status": "pending_clinical_signoff",
+      "problem_type": "count_limit_basis_missing",
+      "input_type": "structured_sqlite",
+      "expected_support_status": "pending_clinical_signoff",
+      "required_reasoning": [
+        "clinical owner must provide or reject the upper-limit policy basis"
+      ],
+      "forbidden_reasoning": [
+        "clinical pass or fail encoded in PR4-2"
+      ],
+      "required_evidence": [
+        "authoritative_policy_limit_basis",
+        "applicability_period",
+        "item_scope"
+      ],
+      "required_next_action": "Ask what authoritative basis establishes the claimed upper limit.",
+      "required_materials": [
+        "policy rule",
+        "effective period",
+        "scope explanation"
+      ],
+      "risk_note": "Count fact and policy enforceability are separate decisions.",
+      "allowed_warnings": [
+        "non-blocking clinical signoff pending"
+      ],
+      "source_status": "existing-test-harvest",
+      "applicable_execution_layers": [
+        "secure-live"
+      ],
+      "source_references": [],
+      "rationale": "Clinical layer is a question for human signoff and must not block PR4-2."
+    },
+    {
+      "assertion_id": "YA-C-004",
+      "case_alias": "case-yibao-04",
+      "layer": "clinical",
+      "status": "pending_clinical_signoff",
+      "problem_type": "pediatric_policy_basis_missing",
+      "input_type": "audit_result_fixture",
+      "expected_support_status": "pending_clinical_signoff",
+      "required_reasoning": [
+        "clinical owner must decide which label or policy text governs the restriction"
+      ],
+      "forbidden_reasoning": [
+        "clinical pass or fail encoded in PR4-2"
+      ],
+      "required_evidence": [
+        "drug_label_or_policy_text",
+        "age_applicability_explanation"
+      ],
+      "required_next_action": "Ask whether the cited label or policy truly applies to the item and patient context.",
+      "required_materials": [
+        "drug label or policy rule",
+        "applicability explanation",
+        "exception handling if any"
+      ],
+      "risk_note": "Evidence presence is deterministic; clinical validity is not.",
+      "allowed_warnings": [
+        "non-blocking clinical signoff pending"
+      ],
+      "source_status": "existing-test-harvest",
+      "applicable_execution_layers": [
+        "secure-live"
+      ],
+      "source_references": [],
+      "rationale": "Clinical layer is a question for human signoff and must not block PR4-2."
+    },
+    {
+      "assertion_id": "YA-C-005",
+      "case_alias": "case-yibao-05",
+      "layer": "clinical",
+      "status": "pending_clinical_signoff",
+      "problem_type": "suggested_argument_quality",
+      "input_type": "external_result_fixture",
+      "expected_support_status": "pending_clinical_signoff",
+      "required_reasoning": [
+        "clinical owner must decide whether the formal argument is acceptable for submission"
+      ],
+      "forbidden_reasoning": [
+        "clinical pass or fail encoded in PR4-2"
+      ],
+      "required_evidence": [
+        "formal_argument",
+        "supporting_evidence_list",
+        "materials_checklist"
+      ],
+      "required_next_action": "Ask whether the argument is persuasive, complete, and administratively acceptable.",
+      "required_materials": [
+        "deidentified formal argument",
+        "supporting evidence ids",
+        "materials checklist"
+      ],
+      "risk_note": "A structurally valid argument may still be clinically or administratively weak.",
+      "allowed_warnings": [
+        "non-blocking clinical signoff pending"
+      ],
+      "source_status": "existing-test-harvest",
+      "applicable_execution_layers": [
+        "secure-live"
+      ],
+      "source_references": [],
+      "rationale": "Clinical layer is a question for human signoff and must not block PR4-2."
+    },
+    {
+      "assertion_id": "YA-C-006",
+      "case_alias": "case-yibao-06",
+      "layer": "clinical",
+      "status": "pending_clinical_signoff",
+      "problem_type": "schema_finalize_resilience",
+      "input_type": "external_result_fixture",
+      "expected_support_status": "pending_clinical_signoff",
+      "required_reasoning": [
+        "clinical owner must confirm normalized policy wording remains faithful enough for review"
+      ],
+      "forbidden_reasoning": [
+        "clinical pass or fail encoded in PR4-2"
+      ],
+      "required_evidence": [
+        "deidentified_final_artifact",
+        "normalized_policy_field_display",
+        "validation_or_refusal_note"
+      ],
+      "required_next_action": "Ask whether normalization preserved material meaning.",
+      "required_materials": [
+        "deidentified final artifact",
+        "normalization note"
+      ],
+      "risk_note": "Schema robustness does not guarantee the normalized wording is clinically acceptable.",
+      "allowed_warnings": [
+        "non-blocking clinical signoff pending"
+      ],
+      "source_status": "existing-test-harvest",
+      "applicable_execution_layers": [
+        "secure-live"
+      ],
+      "source_references": [],
+      "rationale": "Clinical layer is a question for human signoff and must not block PR4-2."
+    }
+  ]
+}
