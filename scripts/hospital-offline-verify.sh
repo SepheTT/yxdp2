@@ -79,13 +79,15 @@ DB_SUMMARY_FILE=""
 SERVICES_JSON_FILE=""
 EFFECTIVE_CONFIG_FILE=""
 RETRIEVAL_SUMMARY_FILE=""
+DEPLOYMENT_PROFILE_FILE=""
 backend_container=""
 
 cleanup() {
   rm -f ${DB_SUMMARY_FILE:+"$DB_SUMMARY_FILE"} \
         ${SERVICES_JSON_FILE:+"$SERVICES_JSON_FILE"} \
         ${EFFECTIVE_CONFIG_FILE:+"$EFFECTIVE_CONFIG_FILE"} \
-        ${RETRIEVAL_SUMMARY_FILE:+"$RETRIEVAL_SUMMARY_FILE"} 2>/dev/null || true
+        ${RETRIEVAL_SUMMARY_FILE:+"$RETRIEVAL_SUMMARY_FILE"} \
+        ${DEPLOYMENT_PROFILE_FILE:+"$DEPLOYMENT_PROFILE_FILE"} 2>/dev/null || true
   return 0
 }
 trap cleanup EXIT
@@ -125,6 +127,7 @@ offline_report_build_extra() {
   OV_SERVICES_JSON_FILE="$SERVICES_JSON_FILE" \
   OV_EFFECTIVE_CONFIG_FILE="$EFFECTIVE_CONFIG_FILE" \
   OV_RETRIEVAL_SUMMARY_FILE="$RETRIEVAL_SUMMARY_FILE" \
+  OV_DEPLOYMENT_PROFILE_FILE="$DEPLOYMENT_PROFILE_FILE" \
   python3 - <<'PY'
 import json
 import os
@@ -166,6 +169,7 @@ print(json.dumps({
     "base_url": os.environ.get("OV_BASE_URL", ""),
     "checks": checks,
     "compose_services": services.get("list", []),
+    "deployment_profile": load_json_file("OV_DEPLOYMENT_PROFILE_FILE"),
     "db_summary": load_json_file("OV_DB_SUMMARY_FILE"),
     "effective_config_summary": load_json_file("OV_EFFECTIVE_CONFIG_FILE"),
     "retrieval_index_summary": load_json_file("OV_RETRIEVAL_SUMMARY_FILE"),
@@ -270,6 +274,37 @@ report_stage "preflight"
 require_cmd docker
 require_cmd curl
 require_cmd python3
+
+DEPLOYMENT_PROFILE_FILE="$(mktemp)"
+PROFILE_ERROR_FILE="$(mktemp)"
+if python3 "$SCRIPT_DIR/lib/deployment_profile.py" "$DELIVERY_DIR/DEPLOYMENT_MANIFEST.json" --pretty >"$DEPLOYMENT_PROFILE_FILE" 2>"$PROFILE_ERROR_FILE"; then
+  profile_id="$(python3 - "$DEPLOYMENT_PROFILE_FILE" <<'PY'
+import json
+import sys
+data = json.load(open(sys.argv[1], encoding="utf-8"))
+print(data.get("profile_id") or "unknown")
+PY
+)"
+  profile_warnings="$(python3 - "$DEPLOYMENT_PROFILE_FILE" <<'PY'
+import json
+import sys
+data = json.load(open(sys.argv[1], encoding="utf-8"))
+print(len(data.get("warnings") or []))
+PY
+)"
+  if [[ "$profile_warnings" == "0" ]]; then
+    verify_check "deployment_profile" "pass" "profile=$profile_id"
+  else
+    verify_check "deployment_profile" "warn" "profile=$profile_id with $profile_warnings warning(s)" \
+      "检查 DEPLOYMENT_MANIFEST.json deployment_profile 字段；旧 manifest 会回退 hospital-core-qc 默认值"
+  fi
+else
+  profile_error="$(cat "$PROFILE_ERROR_FILE" 2>/dev/null || true)"
+  verify_check "deployment_profile" "fail" "invalid deployment profile: ${profile_error:-unknown error}" \
+    "修复 DEPLOYMENT_MANIFEST.json deployment_profile 后重跑 verify"
+  printf '{"profile_id":"invalid","external_skills":[],"expected_external_skill_ids":[],"warnings":["invalid deployment profile"]}\n' >"$DEPLOYMENT_PROFILE_FILE"
+fi
+rm -f "$PROFILE_ERROR_FILE"
 
 [[ -d "$DEPLOY_DIR" ]] || die "deploy dir not found: $DEPLOY_DIR"
 [[ -f "$DEPLOY_DIR/docker-compose.prod.yml" ]] || die "missing docker-compose.prod.yml in $DEPLOY_DIR"
@@ -411,7 +446,13 @@ else
   DB_SUMMARY_FILE="$(mktemp)"
   db_errors_file="$(mktemp)"
   db_check_ok=true
-  docker exec -e PYTHONPATH=/app "$backend_container" python - >"$DB_SUMMARY_FILE" 2>"$db_errors_file" <<'PY' || db_check_ok=false
+  deployment_profile_json="$(python3 - "$DEPLOYMENT_PROFILE_FILE" <<'PY'
+import json
+import sys
+print(json.dumps(json.load(open(sys.argv[1], encoding="utf-8")), ensure_ascii=False))
+PY
+)"
+  docker exec -e PYTHONPATH=/app -e DEPLOYMENT_PROFILE_JSON="$deployment_profile_json" "$backend_container" python - >"$DB_SUMMARY_FILE" 2>"$db_errors_file" <<'PY' || db_check_ok=false
 from __future__ import annotations
 
 import json
@@ -421,17 +462,30 @@ import sys
 import psycopg
 from psycopg.rows import dict_row
 
-expected = {
-    "chart_qc_0519": "chart_qc_0519.v1",
-    "chart_qc_0603": "chart_qc_0603.v1",
-}
-# Optional exposures: checked only when this deployment actually contains
-# them; absence is reported but NEVER blocks the Phase 1 first delivery.
-optional_external_ids = ["insurance_appeal.v2"]
+profile = json.loads(os.environ.get("DEPLOYMENT_PROFILE_JSON") or "{}")
+profile_items = [
+    item for item in (profile.get("external_skills") or [])
+    if isinstance(item, dict) and item.get("external_skill_id") and item.get("skill_code")
+]
+required_items = [item for item in profile_items if item.get("requiredness") == "required"]
+optional_items = [item for item in profile_items if item.get("requiredness") == "optional"]
 errors: list[str] = []
-summary: dict[str, object] = {"skills": {}, "exposures": [], "optional_exposures": {}}
+summary: dict[str, object] = {
+    "deployment_profile": profile,
+    "skills": {},
+    "exposures": [],
+    "profile_results": [],
+    "optional_exposures": {},
+}
+if not profile_items:
+    print(json.dumps(summary, ensure_ascii=False, indent=2, default=str))
+    print("[offline-verify] FAILED", file=sys.stderr)
+    print("  - deployment profile contains no external skills", file=sys.stderr)
+    raise SystemExit(1)
 
 with psycopg.connect(os.environ["PG_DSN"], row_factory=dict_row) as conn:
+    skill_codes = sorted({str(item["skill_code"]) for item in profile_items})
+    external_ids = sorted({str(item["external_skill_id"]) for item in profile_items})
     skill_rows = conn.execute(
         """
         SELECT s.skill_id, s.skill_code, s.skill_name, s.status AS skill_status,
@@ -448,30 +502,53 @@ with psycopg.connect(os.environ["PG_DSN"], row_factory=dict_row) as conn:
            AND sv.is_published = 1
          ORDER BY s.skill_code, sv.created_at DESC, sv.skill_version_id DESC
         """,
-        (list(expected.keys()),),
+        (skill_codes,),
     ).fetchall()
     by_code: dict[str, dict] = {}
     for row in skill_rows:
         by_code.setdefault(str(row["skill_code"]), dict(row))
 
-    for code in expected:
+    for item in profile_items:
+        code = str(item["skill_code"])
+        external_skill_id = str(item["external_skill_id"])
+        requiredness = str(item.get("requiredness") or "optional")
         row = by_code.get(code)
+        result = {
+            "external_skill_id": external_skill_id,
+            "skill_code": code,
+            "display_name": item.get("display_name"),
+            "requiredness": requiredness,
+            "skill_status": "missing",
+            "exposure_status": "unknown",
+        }
         if not row:
-            errors.append(f"missing published skill: {code}")
+            if requiredness == "required":
+                errors.append(f"missing published required skill: {code}")
+            result["status"] = "blocker" if requiredness == "required" else "skipped"
+            summary["profile_results"].append(result)
             continue
         summary["skills"][code] = row
+        result["skill_status"] = "published"
+        result["published_version_id"] = row.get("skill_version_id")
         if row.get("skill_status") != "published":
-            errors.append(f"{code} skill_status={row.get('skill_status')}")
+            result["skill_status"] = row.get("skill_status")
+            if requiredness == "required":
+                errors.append(f"{code} skill_status={row.get('skill_status')}")
         if int(row.get("is_published") or 0) != 1:
-            errors.append(f"{code} is_published is not 1")
+            if requiredness == "required":
+                errors.append(f"{code} is_published is not 1")
         # None/"" are acceptable for runtime/bundle status (legacy rows);
         # only an explicit non-ready value is an error. Keep this semantic.
         if row.get("runtime_status") not in (None, "", "ready"):
-            errors.append(f"{code} runtime_status={row.get('runtime_status')}")
+            if requiredness == "required":
+                errors.append(f"{code} runtime_status={row.get('runtime_status')}")
         if row.get("bundle_status") not in (None, "", "ready"):
-            errors.append(f"{code} bundle_status={row.get('bundle_status')}")
+            if requiredness == "required":
+                errors.append(f"{code} bundle_status={row.get('bundle_status')}")
         if not row.get("external_interface_materialized"):
-            errors.append(f"{code} external interface is not materialized")
+            if requiredness == "required":
+                errors.append(f"{code} external interface is not materialized")
+        summary["profile_results"].append(result)
 
     exposure_rows = conn.execute(
         """
@@ -482,21 +559,36 @@ with psycopg.connect(os.environ["PG_DSN"], row_factory=dict_row) as conn:
          WHERE e.external_skill_id = ANY(%s)
          ORDER BY e.external_skill_id, t.tenant_name NULLS LAST
         """,
-        (list(expected.values()) + optional_external_ids,),
+        (external_ids,),
     ).fetchall()
     summary["exposures"] = [dict(row) for row in exposure_rows]
-    active = {str(row["external_skill_id"]): dict(row) for row in exposure_rows if row.get("status") == "active"}
-    for external_skill_id in expected.values():
-        if external_skill_id not in active:
-            errors.append(f"missing active external exposure: {external_skill_id}")
+    for result in summary["profile_results"]:
+        ext_id = str(result["external_skill_id"])
+        rows_for = [r for r in exposure_rows if str(r.get("external_skill_id")) == ext_id]
+        global_rows = [r for r in rows_for if r.get("tenant_id") is None]
+        active_global = [r for r in global_rows if r.get("status") == "active"]
+        result["tenant_exposure_count"] = max(0, len(rows_for) - len(global_rows))
+        if active_global:
+            result["exposure_status"] = "active"
+            result["exposure_id"] = active_global[0].get("exposure_id")
+        elif global_rows:
+            result["exposure_status"] = "inactive"
+        else:
+            result["exposure_status"] = "absent"
+        if result["tenant_exposure_count"]:
+            result.setdefault("warnings", []).append("per-tenant exposures also exist; global exposure used for offline readiness")
+        if result["requiredness"] == "required" and not active_global:
+            errors.append(f"missing active global external exposure: {ext_id}")
 
     # Optional exposures are summarized (absent | active | inactive) but do
     # not feed `errors`; the host-side check decides skipped/pass/fail.
-    for ext_id in optional_external_ids:
-        rows_for = [r for r in exposure_rows if str(r.get("external_skill_id")) == ext_id]
-        if not rows_for:
+    for item in optional_items:
+        ext_id = str(item["external_skill_id"])
+        matching_result = next((r for r in summary["profile_results"] if r["external_skill_id"] == ext_id), None)
+        exposure_status = matching_result.get("exposure_status") if matching_result else "absent"
+        if exposure_status == "absent":
             summary["optional_exposures"][ext_id] = "absent"
-        elif any(r.get("status") == "active" for r in rows_for):
+        elif exposure_status == "active":
             summary["optional_exposures"][ext_id] = "active"
         else:
             summary["optional_exposures"][ext_id] = "inactive"
@@ -546,8 +638,8 @@ PY
     active)
       verify_check "insurance_appeal_exposure" "pass" "insurance_appeal.v2 exposure active (optional)" ;;
     inactive)
-      verify_check "insurance_appeal_exposure" "fail" "deployment contains insurance_appeal.v2 exposure but none is active" \
-        "激活 insurance_appeal.v2 exposure，或确认本次交付不含医保申诉并移除该 exposure" ;;
+      verify_check "insurance_appeal_exposure" "warn" "insurance_appeal.v2 optional exposure exists but is not active" \
+        "如本次交付包含医保申诉，请激活 insurance_appeal.v2 exposure；否则可忽略该 optional warning" ;;
     absent)
       verify_check "insurance_appeal_exposure" "skipped" "insurance_appeal.v2 not part of this deployment (optional, non-blocking)" ;;
     *)
@@ -565,18 +657,24 @@ if [[ -n "$token" ]]; then
     rm -f "$tmp"
     verify_check "external_api_token" "fail" "GET /api/v1/external/skills failed with EXTERNAL_API_TOKEN" \
       "确认 token 有效且 backend/nginx 正常后重跑 verify"
-  elif python3 - "$tmp" <<'PY'
+  elif python3 - "$tmp" "$DEPLOYMENT_PROFILE_FILE" <<'PY'
 import json, sys
 payload = json.load(open(sys.argv[1], encoding="utf-8"))
+profile = json.load(open(sys.argv[2], encoding="utf-8"))
+required_ids = [
+    str(item.get("external_skill_id"))
+    for item in (profile.get("external_skills") or [])
+    if item.get("requiredness") == "required" and item.get("external_skill_id")
+]
 text = json.dumps(payload, ensure_ascii=False)
-missing = [item for item in ("chart_qc_0519.v1", "chart_qc_0603.v1") if item not in text]
+missing = [item for item in required_ids if item not in text]
 if missing:
     print(f"[offline-verify][error] external skills missing from API response: {missing}", file=sys.stderr)
     raise SystemExit(1)
-print("[offline-verify] external API skill list contains chart_qc_0519.v1 and chart_qc_0603.v1")
+print(f"[offline-verify] external API skill list contains required external skills: {required_ids}")
 PY
   then
-    verify_check "external_api_token" "pass" "external skill list contains chart_qc_0519.v1 and chart_qc_0603.v1"
+    verify_check "external_api_token" "pass" "external skill list contains required external skills"
     rm -f "$tmp"
   else
     rm -f "$tmp"
