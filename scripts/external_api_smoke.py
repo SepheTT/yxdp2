@@ -91,6 +91,8 @@ def _http_json(
         if not isinstance(parsed, dict):
             parsed = {"value": parsed}
         return exc.code, parsed, dict(exc.headers)
+    except (error.URLError, TimeoutError, OSError) as exc:
+        return 0, {"error": "CONNECTION_FAILED", "message": str(exc)[:500]}, {}
 
 
 def _http_multipart(
@@ -150,6 +152,8 @@ def _http_multipart(
         if not isinstance(parsed, dict):
             parsed = {"value": parsed}
         return exc.code, parsed, dict(exc.headers)
+    except (error.URLError, TimeoutError, OSError) as exc:
+        return 0, {"error": "CONNECTION_FAILED", "message": str(exc)[:500]}, {}
 
 
 def _write_report(report: dict[str, Any], output: Path | None, report_dir: Path | None) -> Path | None:

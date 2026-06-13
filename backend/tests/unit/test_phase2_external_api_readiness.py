@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import unittest
+from urllib import error
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -236,6 +237,36 @@ class ExternalApiSmokeScriptTests(unittest.TestCase):
         self.assertTrue(report["cancel_attempted"])
         self.assertEqual(report["cancel_status_code"], 200)
         self.assertTrue(any(url.endswith("/cancel") for _method, url in calls))
+
+    def test_connection_failure_becomes_json_blocker(self):
+        module = self._load_script()
+        args = SimpleNamespace(
+            token="token-value",
+            token_file="",
+            external_skill_id="insurance_appeal.v2",
+            profile="hospital-core-qc",
+            client_reference_id="external-smoke:hospital-core-qc:insurance_appeal.v2:case",
+            idempotency_key="external-smoke:hospital-core-qc:insurance_appeal.v2:case",
+            input_json="",
+            file="",
+            dry_run=False,
+            base_url="http://127.0.0.1/api/v1",
+            request_timeout=1,
+            timeout=1,
+            poll_interval=0.01,
+            environment="test",
+        )
+
+        with patch.object(
+            module.request,
+            "urlopen",
+            side_effect=error.URLError("connection refused"),
+        ):
+            report = module.run_smoke(args)
+
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["submit_status_code"], 0)
+        self.assertTrue(any("submit failed" in item for item in report["blockers"]))
 
 
 class OfflineReportReaderRedactionTests(unittest.TestCase):

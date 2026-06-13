@@ -450,14 +450,13 @@ copy_script_to_backend() {
   docker cp "$DEPLOY_DIR/scripts/$name" "$backend_container:$CONTAINER_TMP/$name" >/dev/null 2>&1 || return 1
 }
 
-# --- 2. platform layer: skills / exposures in DB ----------------------------
-report_stage "check_db_skills_exposures"
+# --- 2. platform layer: skills/runtime/interface in DB ----------------------
+report_stage "check_db_skills_runtime"
 if [[ -z "$backend_container" ]]; then
-  verify_check "db_skills_exposures" "skipped" "backend container not running; DB check not executed" \
+  verify_check "db_skills_runtime" "skipped" "backend container not running; DB check not executed" \
     "先恢复 backend 容器再重跑 verify"
-  verify_check "insurance_appeal_exposure" "skipped" "backend container not running"
 else
-  log "checking published skills and external exposures in database"
+  log "checking published skills/runtime/interface in database"
   DB_SUMMARY_FILE="$(mktemp)"
   db_errors_file="$(mktemp)"
   db_check_ok=true
