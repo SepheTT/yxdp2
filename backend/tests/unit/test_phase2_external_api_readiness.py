@@ -199,6 +199,53 @@ class ExternalApiSmokeScriptTests(unittest.TestCase):
         self.assertEqual(report["terminal_status"], "invalid_replay")
         self.assertTrue(any("idempotent_replay" in item for item in report["blockers"]))
 
+    def test_timeout_attempts_best_effort_cancel(self):
+        module = self._load_script()
+        args = SimpleNamespace(
+            token="token-value",
+            token_file="",
+            external_skill_id="insurance_appeal.v2",
+            profile="hospital-core-qc",
+            client_reference_id="external-smoke:hospital-core-qc:insurance_appeal.v2:case",
+            idempotency_key="external-smoke:hospital-core-qc:insurance_appeal.v2:case",
+            input_json="",
+            file="",
+            dry_run=False,
+            base_url="http://127.0.0.1/api/v1",
+            request_timeout=1,
+            timeout=0,
+            poll_interval=0.01,
+            environment="test",
+        )
+
+        calls: list[tuple[str, str]] = []
+
+        def fake_http(method, url, **_kwargs):
+            calls.append((method, url))
+            if method == "POST" and url.endswith("/external/skill-runs"):
+                return 200, {"external_run_id": "11111111-1111-4111-8111-111111111111", "idempotent_replay": False}, {}
+            if method == "POST" and url.endswith("/cancel"):
+                return 200, {"status": "cancelled"}, {}
+            raise AssertionError(f"unexpected call: {method} {url}")
+
+        with patch.object(module, "_http_json", side_effect=fake_http):
+            report = module.run_smoke(args)
+
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["terminal_status"], "timeout")
+        self.assertTrue(report["cancel_attempted"])
+        self.assertEqual(report["cancel_status_code"], 200)
+        self.assertTrue(any(url.endswith("/cancel") for _method, url in calls))
+
+
+class OfflineReportReaderRedactionTests(unittest.TestCase):
+    def test_key_prefixes_are_redacted_in_report_payloads(self):
+        from app.services.offline_report_reader import REDACTED, redact
+
+        payload = {"token_visibility": {"key_prefixes": ["esk_secretprefix"]}}
+
+        self.assertEqual(redact(payload)["token_visibility"]["key_prefixes"], [REDACTED])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -110,12 +110,15 @@ DEFAULT_DOCS = [
     "hospital-offline-ops-execution-sheet-2026-06-09.md",
     "hospital-offline-deployment-runbook-2026-06-09.md",
     "hospital-api-base-and-tls.md",
+    "external-api-readiness-caller-guide-2026-06-13.md",
 ]
 INNER_SCRIPTS = [
     "scripts/hospital-offline-install.sh",
     "scripts/hospital-offline-check-env.sh",
     "scripts/hospital-offline-import-seed.sh",
     "scripts/hospital-offline-verify.sh",
+    "scripts/report_external_api_readiness.py",
+    "scripts/external_api_smoke.py",
 ]
 INNER_FILES = [
     "scripts/lib/offline-report.sh",

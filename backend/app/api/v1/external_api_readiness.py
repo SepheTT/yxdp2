@@ -15,6 +15,7 @@ from app.services.offline_report_reader import (
     load_latest_report_entries,
     load_manifest_entry,
     offline_reports_dir,
+    redact,
 )
 
 router = APIRouter(prefix="/platform/external-api-readiness", tags=["external-api-readiness"])
@@ -72,6 +73,7 @@ def get_external_api_readiness_status(
                 conn,
                 deployment_profile=profile,
             )
+            current_readiness = redact(current_readiness)
         except Exception as exc:  # noqa: BLE001
             warnings.append(f"实时 readiness 计算失败: {exc}")
 

@@ -199,7 +199,10 @@ def run_smoke(args: argparse.Namespace) -> dict[str, Any]:
         "idempotency_mismatch": False,
         "external_run_id": None,
         "submit_status_code": None,
+        "cancel_attempted": False,
+        "cancel_status_code": None,
         "terminal_status": None,
+        "last_observed_status": None,
         "poll_count": 0,
         "ok": False,
         "warnings": warnings,
@@ -296,14 +299,27 @@ def run_smoke(args: argparse.Namespace) -> dict[str, Any]:
             break
         last_payload = current
         status = str(current.get("status") or "").lower()
+        base_report["last_observed_status"] = status or None
         if status in TERMINAL_STATUSES:
             base_report["terminal_status"] = status
             break
         time.sleep(args.poll_interval)
     else:
-        base_report["terminal_status"] = str(last_payload.get("status") or "timeout")
+        base_report["terminal_status"] = "timeout"
         blockers.append(f"smoke did not reach terminal status within {args.timeout}s")
         next_actions.append("稍后查询 external_run_id，确认 worker 是否正常消费 external 队列")
+        base_report["cancel_attempted"] = True
+        cancel_code, cancel_payload, _ = _http_json(
+            "POST",
+            _external_api_url(base_url, f"/external/skill-runs/{run_id}/cancel"),
+            token=token,
+            timeout=args.request_timeout,
+        )
+        base_report["cancel_status_code"] = cancel_code
+        if 200 <= cancel_code < 300:
+            warnings.append("timeout 后已 best-effort 调用 cancel 端点")
+        else:
+            warnings.append(f"timeout 后 cancel 失败 ({cancel_code}): {_error_message(cancel_payload)}")
 
     base_report["poll_count"] = poll_count
     if base_report["terminal_status"] in {"succeeded", "success"}:
@@ -317,7 +333,7 @@ def run_smoke(args: argparse.Namespace) -> dict[str, Any]:
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run one external API smoke call")
     parser.add_argument("--base-url", default=os.environ.get("BASE_URL", "http://127.0.0.1"))
-    parser.add_argument("--external-skill-id", required=True)
+    parser.add_argument("--external-skill-id", default="")
     parser.add_argument("--profile", default="hospital-core-qc")
     parser.add_argument("--token", default="")
     parser.add_argument("--token-file", default="")

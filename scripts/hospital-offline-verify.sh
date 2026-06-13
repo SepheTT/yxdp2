@@ -483,14 +483,12 @@ profile_items = [
     if isinstance(item, dict) and item.get("external_skill_id") and item.get("skill_code")
 ]
 required_items = [item for item in profile_items if item.get("requiredness") == "required"]
-optional_items = [item for item in profile_items if item.get("requiredness") == "optional"]
 errors: list[str] = []
 summary: dict[str, object] = {
     "deployment_profile": profile,
     "skills": {},
-    "exposures": [],
     "profile_results": [],
-    "optional_exposures": {},
+    "note": "skill/runtime/interface only; exposure/tenant readiness is owned by external_api_readiness_summary",
 }
 if not profile_items:
     print(json.dumps(summary, ensure_ascii=False, indent=2, default=str))
@@ -500,7 +498,6 @@ if not profile_items:
 
 with psycopg.connect(os.environ["PG_DSN"], row_factory=dict_row) as conn:
     skill_codes = sorted({str(item["skill_code"]) for item in profile_items})
-    external_ids = sorted({str(item["external_skill_id"]) for item in profile_items})
     skill_rows = conn.execute(
         """
         SELECT s.skill_id, s.skill_code, s.skill_name, s.status AS skill_status,
@@ -534,7 +531,6 @@ with psycopg.connect(os.environ["PG_DSN"], row_factory=dict_row) as conn:
             "display_name": item.get("display_name"),
             "requiredness": requiredness,
             "skill_status": "missing",
-            "exposure_status": "unknown",
         }
         if not row:
             if requiredness == "required":
@@ -563,50 +559,9 @@ with psycopg.connect(os.environ["PG_DSN"], row_factory=dict_row) as conn:
         if not row.get("external_interface_materialized"):
             if requiredness == "required":
                 errors.append(f"{code} external interface is not materialized")
+        if not result.get("status"):
+            result["status"] = "ready"
         summary["profile_results"].append(result)
-
-    exposure_rows = conn.execute(
-        """
-        SELECT e.exposure_id, e.tenant_id, t.tenant_name, e.external_skill_id,
-               e.skill_id, e.skill_version_id, e.status, e.adapter_kind
-          FROM external_skill_exposures e
-          LEFT JOIN external_tenants t ON t.tenant_id = e.tenant_id
-         WHERE e.external_skill_id = ANY(%s)
-         ORDER BY e.external_skill_id, t.tenant_name NULLS LAST
-        """,
-        (external_ids,),
-    ).fetchall()
-    summary["exposures"] = [dict(row) for row in exposure_rows]
-    for result in summary["profile_results"]:
-        ext_id = str(result["external_skill_id"])
-        rows_for = [r for r in exposure_rows if str(r.get("external_skill_id")) == ext_id]
-        global_rows = [r for r in rows_for if r.get("tenant_id") is None]
-        active_global = [r for r in global_rows if r.get("status") == "active"]
-        result["tenant_exposure_count"] = max(0, len(rows_for) - len(global_rows))
-        if active_global:
-            result["exposure_status"] = "active"
-            result["exposure_id"] = active_global[0].get("exposure_id")
-        elif global_rows:
-            result["exposure_status"] = "inactive"
-        else:
-            result["exposure_status"] = "absent"
-        if result["tenant_exposure_count"]:
-            result.setdefault("warnings", []).append("per-tenant exposures also exist; global exposure used for offline readiness")
-        if result["requiredness"] == "required" and not active_global:
-            errors.append(f"missing active global external exposure: {ext_id}")
-
-    # Optional exposures are summarized (absent | active | inactive) but do
-    # not feed `errors`; the host-side check decides skipped/pass/fail.
-    for item in optional_items:
-        ext_id = str(item["external_skill_id"])
-        matching_result = next((r for r in summary["profile_results"] if r["external_skill_id"] == ext_id), None)
-        exposure_status = matching_result.get("exposure_status") if matching_result else "absent"
-        if exposure_status == "absent":
-            summary["optional_exposures"][ext_id] = "absent"
-        elif exposure_status == "active":
-            summary["optional_exposures"][ext_id] = "active"
-        else:
-            summary["optional_exposures"][ext_id] = "inactive"
 
 print(json.dumps(summary, ensure_ascii=False, indent=2, default=str))
 if errors:
@@ -617,12 +572,12 @@ if errors:
 PY
   cat "$DB_SUMMARY_FILE"
   if [[ "$db_check_ok" == true ]]; then
-    verify_check "db_skills_exposures" "pass" "published skills + active exposures OK"
+    verify_check "db_skills_runtime" "pass" "published skills/runtime/interface OK; exposure readiness is checked by external_api_readiness"
     rm -f "$db_errors_file"
   else
     cat "$db_errors_file" >&2
-    verify_check "db_skills_exposures" "fail" "see blockers" \
-      "按 blockers 中的缺失项补 publish/exposure 后重跑 verify"
+    verify_check "db_skills_runtime" "fail" "see blockers" \
+      "按 blockers 中的缺失项补 publish/runtime/interface 后重跑 verify"
     # Pull the "  - <error>" lines emitted by the in-container check into the
     # report blockers; fall back to a generic blocker (e.g. DB connect failure).
     found_detail=false
@@ -639,27 +594,6 @@ PY
       report_blocker "db check failed before producing results (see terminal log)"
     fi
   fi
-
-  # Optional: insurance_appeal.v2 exposure. Only enforced when the deployment
-  # actually contains it; absent => skipped and never blocks first delivery.
-  ins_status="$(python3 - "$DB_SUMMARY_FILE" <<'PY' 2>/dev/null || echo unknown
-import json
-import sys
-data = json.load(open(sys.argv[1], encoding="utf-8"))
-print((data.get("optional_exposures") or {}).get("insurance_appeal.v2", "unknown"))
-PY
-)"
-  case "$ins_status" in
-    active)
-      verify_check "insurance_appeal_exposure" "pass" "insurance_appeal.v2 exposure active (optional)" ;;
-    inactive)
-      verify_check "insurance_appeal_exposure" "warn" "insurance_appeal.v2 optional exposure exists but is not active" \
-        "如本次交付包含医保申诉，请激活 insurance_appeal.v2 exposure；否则可忽略该 optional warning" ;;
-    absent)
-      verify_check "insurance_appeal_exposure" "skipped" "insurance_appeal.v2 not part of this deployment (optional, non-blocking)" ;;
-    *)
-      verify_check "insurance_appeal_exposure" "skipped" "db summary unavailable; optional exposure not evaluated" ;;
-  esac
 fi
 
 report_stage "check_external_api_token"

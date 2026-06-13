@@ -43,6 +43,7 @@ _SENSITIVE_KEY_SUBSTRINGS = (
     "access_key",
     "encryption_key",
     "authorization",
+    "key_prefix",
 )
 
 
