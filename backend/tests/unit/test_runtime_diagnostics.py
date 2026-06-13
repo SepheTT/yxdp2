@@ -4,6 +4,7 @@ import importlib.util
 import json
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from fastapi import FastAPI
@@ -189,7 +190,7 @@ class RuntimeDiagnosticServiceTests(unittest.TestCase):
     def test_external_clinical_adapter_without_internal_run_is_review_family(self):
         from app.services.runtime_diagnostic_service import build_runtime_diagnostic
 
-        external = {**_external_row(), "adapter_kind": "clinical_table_batch", "status": "accepted"}
+        external = {**_external_row(), "adapter_kind": "clinical_table_batch", "status": "completed"}
 
         def fake_fetch_one(_conn, query, _params=()):
             if "FROM external_skill_runs" in query:
@@ -204,6 +205,59 @@ class RuntimeDiagnosticServiceTests(unittest.TestCase):
 
         self.assertEqual(report["run_family"], "external_review_run")
         self.assertTrue(report["ok"])
+
+    def test_running_run_with_worker_is_in_progress_not_success(self):
+        from app.services.runtime_diagnostic_service import build_runtime_diagnostic
+
+        external = {
+            **_external_row(),
+            "status": "running",
+            "worker_id": "worker-1",
+            "worker_heartbeat_at": "2026-06-13T10:03:00Z",
+            "error_json": None,
+        }
+
+        def fake_fetch_one(_conn, query, _params=()):
+            if "FROM external_skill_runs" in query:
+                return external
+            if "FROM general_runs" in query or "FROM review_runs" in query:
+                return None
+            return None
+
+        with patch("app.services.runtime_diagnostic_service.fetch_one", side_effect=fake_fetch_one), \
+             patch("app.services.runtime_diagnostic_service.fetch_all", return_value=[]):
+            report = build_runtime_diagnostic(MagicMock(), "ext-run-1")
+
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["diagnosis"]["category"], "in_progress")
+        self.assertTrue(report["diagnosis"]["signals"]["in_progress"])
+        self.assertEqual(report["blockers"], [])
+
+    def test_enqueueing_review_run_is_in_progress_not_success(self):
+        from app.services.runtime_diagnostic_service import build_runtime_diagnostic
+
+        review = {**_review_row(), "status": "enqueueing", "error_text": ""}
+
+        def fake_fetch_one(_conn, query, _params=()):
+            if "FROM external_skill_runs" in query:
+                return None
+            if "FROM general_runs" in query:
+                return None
+            if "FROM review_runs" in query and "rr.run_id" in query:
+                return review
+            if "FROM qc_run" in query:
+                return None
+            return None
+
+        with patch("app.services.runtime_diagnostic_service.fetch_one", side_effect=fake_fetch_one), \
+             patch("app.services.runtime_diagnostic_service.fetch_all", return_value=[]):
+            report = build_runtime_diagnostic(MagicMock(), "review-run-1")
+
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["run_family"], "internal_review_run")
+        self.assertEqual(report["diagnosis"]["category"], "in_progress")
+        self.assertTrue(report["diagnosis"]["signals"]["in_progress"])
+        self.assertEqual(report["blockers"], [])
 
     def test_internal_general_run_path_resolves_without_external(self):
         from app.services.runtime_diagnostic_service import build_runtime_diagnostic
@@ -223,6 +277,119 @@ class RuntimeDiagnosticServiceTests(unittest.TestCase):
 
         self.assertEqual(report["run_family"], "internal_general_run")
         self.assertEqual(report["resolved_identity"]["internal_run_id"], "gen-run-1")
+
+    def test_finalize_failure_is_categorized_from_safe_event_fields(self):
+        from app.services.runtime_diagnostic_service import build_runtime_diagnostic
+
+        external = {**_external_row(), "status": "failed", "error_json": json.dumps({"code": "INTERNAL_RUN_FAILED"})}
+        general = {**_general_row(), "status": "failed", "error_text": "raw PHI omitted"}
+
+        def fake_fetch_one(_conn, query, _params=()):
+            if "FROM external_skill_runs" in query:
+                return external
+            if "FROM general_runs" in query and "gr.external_run_id" in query:
+                return general
+            if "FROM review_runs" in query:
+                return None
+            return None
+
+        def fake_fetch_all(_conn, query, _params=()):
+            if "FROM general_run_events" in query:
+                return [
+                    {
+                        "seq": 3,
+                        "event_type": "finalize",
+                        "status": "failed",
+                        "label": "finalize_report",
+                        "detail": "患者张三",
+                        "payload_json": json.dumps({"住院号": "ZY0010000012345"}),
+                        "created_at": "t3",
+                    }
+                ]
+            return []
+
+        with patch("app.services.runtime_diagnostic_service.fetch_one", side_effect=fake_fetch_one), \
+             patch("app.services.runtime_diagnostic_service.fetch_all", side_effect=fake_fetch_all):
+            report = build_runtime_diagnostic(MagicMock(), "ext-run-1")
+
+        self.assertEqual(report["diagnosis"]["category"], "finalize_failed")
+        self.assertTrue(report["diagnosis"]["signals"]["finalize_failed"])
+        rendered = json.dumps(report, ensure_ascii=False)
+        self.assertNotIn("张三", rendered)
+        self.assertNotIn("ZY0010000012345", rendered)
+
+    def test_schema_mismatch_and_worker_not_running_categories(self):
+        from app.services.runtime_diagnostic_service import build_runtime_diagnostic
+
+        schema_external = {
+            **_external_row(),
+            "status": "failed",
+            "error_json": json.dumps({"code": "SCHEMA_MISMATCH", "message": "invalid result schema"}),
+        }
+        queued_external = {
+            **_external_row(),
+            "status": "queued",
+            "worker_id": None,
+            "worker_heartbeat_at": None,
+            "worker_claimed_at": None,
+            "error_json": None,
+        }
+
+        def run_with_external(row):
+            def fake_fetch_one(_conn, query, _params=()):
+                if "FROM external_skill_runs" in query:
+                    return row
+                if "FROM general_runs" in query or "FROM review_runs" in query:
+                    return None
+                return None
+
+            with patch("app.services.runtime_diagnostic_service.fetch_one", side_effect=fake_fetch_one), \
+                 patch("app.services.runtime_diagnostic_service.fetch_all", return_value=[]):
+                return build_runtime_diagnostic(MagicMock(), "ext-run-1")
+
+        schema_report = run_with_external(schema_external)
+        self.assertEqual(schema_report["diagnosis"]["category"], "schema_mismatch")
+        self.assertTrue(schema_report["diagnosis"]["signals"]["schema_mismatch"])
+
+        worker_report = run_with_external(queued_external)
+        self.assertEqual(worker_report["diagnosis"]["category"], "worker_not_running")
+        self.assertIn("worker claim/heartbeat missing", worker_report["blockers"])
+
+    def test_runtime_config_explains_legacy_llm_and_ocr_truncation_risk(self):
+        from app.services.runtime_diagnostic_service import build_runtime_diagnostic
+
+        settings = SimpleNamespace(
+            model_registry_enabled="false",
+            llm_mock_mode=False,
+            llm_model_name="deepseek-v4",
+            llm_task_model_overrides={},
+            llm_api_base="http://llm.local/v1",
+            llm_api_key="secret",
+            vlm_ocr_max_pages=100,
+            pdf_parse_engine_default="force_vlm_ocr",
+            vlm_ocr_enabled=True,
+            vlm_ocr_api_base="http://ocr-adapter:8090/api/paas/v4",
+            embedding_api_base="http://embedding.local/v1",
+            embedding_api_key="secret",
+            embedding_model_name="qwen3-embedding",
+            embedding_dim=1024,
+            vector_backend="qdrant",
+            qdrant_url="http://qdrant:6333",
+            qdrant_collection="pharmacy_review_chunks",
+        )
+
+        with patch("app.services.runtime_diagnostic_service.fetch_one", return_value=None), \
+             patch("app.services.runtime_diagnostic_service.fetch_all", return_value=[]), \
+             patch("app.services.runtime_diagnostic_service.get_settings", return_value=settings), \
+             patch.dict("os.environ", {"VLLM_MAX_PAGES": "4", "OCR_BACKEND": "vllm"}, clear=False):
+            report = build_runtime_diagnostic(MagicMock(), "missing-run")
+
+        llm = report["runtime"]["llm_route"]
+        ocr = report["runtime"]["ocr"]
+        self.assertEqual(llm["effective_mode"], "legacy")
+        self.assertIn("MiniMax-M2.7", llm["summary"])
+        self.assertEqual(ocr["status"], "backend_above_adapter")
+        self.assertTrue(ocr["truncation_risk"])
 
 
 class RuntimeDiagnosticsApiTests(unittest.TestCase):
