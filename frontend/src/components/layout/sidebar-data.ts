@@ -128,9 +128,16 @@ export const OFFLINE_DELIVERY_ITEM = {
   icon: PackageCheck,
 }
 
+export const EXTERNAL_API_READINESS_ITEM = {
+  title: 'API 可调用状态',
+  url: '/platform-config/api-readiness',
+  icon: Network,
+}
+
 export const ADMIN_ITEMS = [
   PLATFORM_CONFIG_ITEM,
   OFFLINE_DELIVERY_ITEM,
+  EXTERNAL_API_READINESS_ITEM,
   {
     title: '用户管理',
     url: '/users',

@@ -394,7 +394,7 @@ assemble_package() {
   # NOT needed here: they run on the HOST from the delivery dir
   # ($SCRIPT_DIR/lib), packaged by prepare_hospital_offline_delivery.sh
   # (.env.production is only ever generated on the host, never in containers).
-  for script in import_seed.py reindex_kb.py runtime_seed_lib.py export_runtime_seed.py import_runtime_seed.py validate_runtime_seed.py report_runtime_seed_gaps.py audit_runtime_seed_replace_scope.py audit_offline_schema_compatibility.py check_retrieval_index_integrity.py report_effective_offline_config.py; do
+  for script in import_seed.py reindex_kb.py runtime_seed_lib.py export_runtime_seed.py import_runtime_seed.py validate_runtime_seed.py report_runtime_seed_gaps.py audit_runtime_seed_replace_scope.py audit_offline_schema_compatibility.py check_retrieval_index_integrity.py report_effective_offline_config.py report_external_api_readiness.py external_api_smoke.py; do
     if [[ -f "$ROOT_DIR/scripts/$script" ]]; then
       cp "$ROOT_DIR/scripts/$script" "$pkg_dir/scripts/"
     fi

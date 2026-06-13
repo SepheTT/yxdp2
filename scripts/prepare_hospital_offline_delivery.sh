@@ -20,7 +20,7 @@ ALLOW_UNPROVABLE_RELEASE="false"
 
 # Version of this prepare script; recorded in DEPLOYMENT_MANIFEST.json as
 # generated_by_script_version. Bump when the delivery layout changes.
-PREPARE_SCRIPT_VERSION="prepare_hospital_offline_delivery/v3"
+PREPARE_SCRIPT_VERSION="prepare_hospital_offline_delivery/v4"
 SEED_FORMAT_VERSION="runtime-seed/v1"
 
 log() { printf '[prepare-offline] %s\n' "$*" >&2; }
@@ -255,6 +255,10 @@ vi hospital.env
   `reports/` (and best-effort into `${STORAGE_HOST_PATH}/offline-reports/`).
   Reports are written on failure too; attach the newest report when escalating
   issues.
+- External API readiness is included in `./verify.sh`. For an optional real
+  caller smoke, run `python3 scripts/external_api_smoke.py --base-url <API_BASE>
+  --external-skill-id <external_skill_id>` after setting `EXTERNAL_API_TOKEN`.
+  See `external-api-readiness-caller-guide-2026-06-13.md`.
 EOF
 }
 
@@ -275,7 +279,9 @@ for script in \
   hospital-offline-install.sh \
   hospital-offline-check-env.sh \
   hospital-offline-import-seed.sh \
-  hospital-offline-verify.sh
+  hospital-offline-verify.sh \
+  report_external_api_readiness.py \
+  external_api_smoke.py
 do
   cp "$ROOT_DIR/scripts/$script" "$OUTPUT_DIR/scripts/$script"
   chmod +x "$OUTPUT_DIR/scripts/$script"
@@ -287,6 +293,7 @@ done
 # single-source env merge/diff/parse rules used by install + check-env (PR7).
 mkdir -p "$OUTPUT_DIR/scripts/lib"
 cp "$ROOT_DIR/scripts/lib/offline-report.sh" "$OUTPUT_DIR/scripts/lib/offline-report.sh"
+cp "$ROOT_DIR/scripts/lib/deployment_profile.py" "$OUTPUT_DIR/scripts/lib/deployment_profile.py"
 cp "$ROOT_DIR/scripts/lib/import_seed_checks.py" "$OUTPUT_DIR/scripts/lib/import_seed_checks.py"
 cp "$ROOT_DIR/scripts/lib/merge_hospital_env.py" "$OUTPUT_DIR/scripts/lib/merge_hospital_env.py"
 
@@ -330,6 +337,7 @@ cp "$ROOT_DIR/docs/hospital-offline-ops-execution-sheet-2026-06-09.md" "$OUTPUT_
 cp "$ROOT_DIR/docs/hospital-offline-deployment-runbook-2026-06-09.md" "$OUTPUT_DIR/hospital-offline-deployment-runbook-2026-06-09.md"
 # API_BASE/TLS/反代责任说明必须随交付目录提供（文档门禁：运维据此确定调用方 API_BASE）
 cp "$ROOT_DIR/docs/hospital-api-base-and-tls.md" "$OUTPUT_DIR/hospital-api-base-and-tls.md"
+cp "$ROOT_DIR/docs/external-api-readiness-caller-guide-2026-06-13.md" "$OUTPUT_DIR/external-api-readiness-caller-guide-2026-06-13.md"
 
 release_sha="$(sha256sum "$release_dest" | awk '{print $1}')"
 seed_sha="$(sha256sum "$seed_dest" | awk '{print $1}')"
@@ -379,13 +387,19 @@ PM_RELEASE_GIT_SHA="$release_git_sha" \
 PM_IMAGE_TAG="$image_tag" \
 PM_EXPORT_CODE_SHA="$export_code_sha" \
 PM_PROVENANCE_WARNINGS="$provenance_warnings" \
+PM_ROOT_DIR="$ROOT_DIR" \
 python3 - "$OUTPUT_DIR/DEPLOYMENT_MANIFEST.json" "$release_name" "$release_sha" "$seed_name" "$seed_sha" "$RELEASE_PATH" "$SEED_PATH" <<'PY'
 import json
 import os
 import sys
+from pathlib import Path
 from datetime import datetime, timezone
 
+sys.path.insert(0, str(Path(os.environ["PM_ROOT_DIR"]) / "scripts" / "lib"))
+from deployment_profile import default_deployment_profile  # noqa: E402
+
 target, release_name, release_sha, seed_name, seed_sha, release_source, seed_source = sys.argv[1:]
+deployment_profile = default_deployment_profile()
 manifest = {
     "schema_version": "hospital-offline-delivery/v1",
     "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -412,12 +426,20 @@ manifest = {
             "warnings": ["llm_provider skeleton mode; re-enter provider keys in hospital environment"],
         },
     },
-    "expected_external_skill_ids": ["chart_qc_0519.v1", "chart_qc_0603.v1"],
+    "deployment_profile": deployment_profile,
+    # Legacy compatibility: required external ids only. Optional skills live
+    # only in deployment_profile.external_skills.
+    "expected_external_skill_ids": [
+        item["external_skill_id"]
+        for item in deployment_profile["external_skills"]
+        if item.get("requiredness") == "required"
+    ],
     "docs_included": [
         "README.md",
         "hospital-offline-ops-execution-sheet-2026-06-09.md",
         "hospital-offline-deployment-runbook-2026-06-09.md",
         "hospital-api-base-and-tls.md",
+        "external-api-readiness-caller-guide-2026-06-13.md",
     ],
     "scripts_included": [
         "check-env.sh",
@@ -425,6 +447,8 @@ manifest = {
         "import-seed.sh",
         "verify.sh",
         "validate_offline_delivery_dir.sh",
+        "scripts/report_external_api_readiness.py",
+        "scripts/external_api_smoke.py",
     ],
     "required_manual_inputs": [
         "DOMAIN_NAME",

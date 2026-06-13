@@ -110,17 +110,21 @@ DEFAULT_DOCS = [
     "hospital-offline-ops-execution-sheet-2026-06-09.md",
     "hospital-offline-deployment-runbook-2026-06-09.md",
     "hospital-api-base-and-tls.md",
+    "external-api-readiness-caller-guide-2026-06-13.md",
 ]
 INNER_SCRIPTS = [
     "scripts/hospital-offline-install.sh",
     "scripts/hospital-offline-check-env.sh",
     "scripts/hospital-offline-import-seed.sh",
     "scripts/hospital-offline-verify.sh",
+    "scripts/report_external_api_readiness.py",
+    "scripts/external_api_smoke.py",
 ]
 INNER_FILES = [
     "scripts/lib/offline-report.sh",
     "scripts/lib/import_seed_checks.py",
     "scripts/lib/merge_hospital_env.py",
+    "scripts/lib/deployment_profile.py",
 ]
 
 
@@ -177,6 +181,32 @@ if isinstance(manifest, dict):
                 "sidecar), or pass --allow-unprovable-release for a verification-machine "
                 "rehearsal only (never for a hospital delivery)"
             )
+
+    # --- deployment profile ---
+    profile = manifest.get("deployment_profile")
+    if not isinstance(profile, dict):
+        add_check("deployment_profile", "fail", "manifest deployment_profile missing or not an object")
+        blockers.append("manifest deployment_profile missing or invalid")
+    else:
+        external_skills = profile.get("external_skills")
+        if not isinstance(external_skills, list) or not external_skills:
+            add_check("deployment_profile", "fail", "deployment_profile.external_skills missing or empty")
+            blockers.append("manifest deployment_profile.external_skills missing or empty")
+        else:
+            # Deep schema validation is intentionally centralized in
+            # scripts/lib/deployment_profile.py. This directory self-check only
+            # verifies the manifest carries a profile payload; verify.sh calls
+            # the canonical helper and will reject malformed profile entries.
+            add_check(
+                "deployment_profile",
+                "pass",
+                f"profile_id={profile.get('profile_id') or 'unknown'} external_skills={len(external_skills)}",
+            )
+            if not isinstance(manifest.get("expected_external_skill_ids"), list):
+                warnings.append(
+                    "manifest lacks expected_external_skill_ids legacy compatibility field "
+                    "(required-only ids; full list lives in deployment_profile.external_skills)"
+                )
 
 if isinstance(manifest, dict):
     # --- release package ---
