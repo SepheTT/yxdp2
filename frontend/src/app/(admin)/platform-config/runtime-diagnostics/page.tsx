@@ -45,6 +45,7 @@ function asBool(value: unknown): boolean {
 function StatusBadge({ report }: { report: RuntimeDiagnosticReport | null }) {
   if (!report) return <Badge variant="secondary">未查询</Badge>;
   if (report.run_family === "not_found") return <Badge variant="warning">未找到</Badge>;
+  if (report.diagnosis.category === "in_progress") return <Badge variant="warning">进行中</Badge>;
   if (report.ok) return <Badge variant="success">通过</Badge>;
   if (report.blockers.length > 0) return <Badge variant="danger">阻断</Badge>;
   return <Badge variant="warning">部分</Badge>;
@@ -54,6 +55,7 @@ function CategoryBadge({ category }: { category: string }) {
   const tone: Tone =
     category === "ok" ? "success" :
     category === "not_found" ? "warning" :
+    category === "in_progress" ? "warning" :
     category.includes("worker") ? "warning" :
     category.includes("schema") || category.includes("artifact") || category.includes("finalize") ? "danger" :
     "info";
@@ -68,6 +70,10 @@ function SummaryBanner({ report }: { report: RuntimeDiagnosticReport }) {
     tone = "border-amber-200 bg-amber-50 text-amber-800";
     icon = <AlertTriangle className="mt-0.5 size-5 shrink-0" />;
     title = "没有找到该 run id";
+  } else if (report.diagnosis.category === "in_progress") {
+    tone = "border-amber-200 bg-amber-50 text-amber-800";
+    icon = <Clock className="mt-0.5 size-5 shrink-0" />;
+    title = "运行仍在进行";
   } else if (report.ok) {
     tone = "border-emerald-200 bg-emerald-50 text-emerald-800";
     icon = <CheckCircle2 className="mt-0.5 size-5 shrink-0" />;

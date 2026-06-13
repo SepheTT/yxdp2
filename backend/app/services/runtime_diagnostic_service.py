@@ -21,6 +21,7 @@ from app.services.offline_report_reader import redact
 RUN_DIAGNOSTIC_SCHEMA_VERSION = "run-diagnostic-report/v1"
 _GENERAL_ADAPTER_KINDS = {"general_json_skill", "general_file_skill"}
 _REVIEW_ADAPTER_KINDS = {"case_review_pdf", "clinical_table_batch", "clinical_prescription_review"}
+_RUN_IN_PROGRESS_STATUSES = {"accepted", "queued", "running", "processing", "pending"}
 
 _PHI_VALUE_PATTERNS = (
     re.compile(r"ZY\d{6,}", re.IGNORECASE),
@@ -565,6 +566,10 @@ def _artifact_signal(summary: Mapping[str, Any] | None) -> bool:
     return False
 
 
+def _run_in_progress(*runs: Mapping[str, Any] | None) -> bool:
+    return any(str(run.get("status") or "").lower() in _RUN_IN_PROGRESS_STATUSES for run in runs if run)
+
+
 def _diagnosis(
     *,
     run_family: str,
@@ -595,10 +600,11 @@ def _diagnosis(
         ),
         "worker_not_running": bool(
             external
-            and str(external.get("status") or "").lower() in {"accepted", "queued", "running", "processing"}
+            and str(external.get("status") or "").lower() in _RUN_IN_PROGRESS_STATUSES
             and not external.get("worker_id")
             and not external.get("worker_heartbeat_at")
         ),
+        "in_progress": _run_in_progress(external, general, review),
     }
 
     if run_family == "not_found":
@@ -636,6 +642,11 @@ def _diagnosis(
         summary = "run is still queued/running but no worker claim or heartbeat is visible"
         blockers.append("worker claim/heartbeat missing")
         next_actions.append("检查 facade worker/review worker 是否存活，以及队列是否有堆积")
+    elif signal_flags["in_progress"]:
+        category = "in_progress"
+        summary = "run is still in progress; this diagnostic is not a success verdict yet"
+        warnings.append("run is not in a terminal state yet")
+        next_actions.append("等待 worker 推进到 completed/failed/cancelled 后刷新诊断")
     if external and external.get("status") in {"failed", "cancelled"}:
         if category == "ok":
             category = "external_failed"
@@ -739,7 +750,7 @@ def build_runtime_diagnostic(conn: Any, run_id: str) -> dict[str, Any]:
     report = {
         "schema_version": RUN_DIAGNOSTIC_SCHEMA_VERSION,
         "created_at": _now_iso(),
-        "ok": not diagnosis["blockers"],
+        "ok": not diagnosis["blockers"] and diagnosis["category"] == "ok",
         "input": {"run_id": normalized, "run_id_type": input_type},
         "run_family": run_family,
         "resolved_identity": {

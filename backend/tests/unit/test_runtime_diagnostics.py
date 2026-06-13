@@ -190,7 +190,7 @@ class RuntimeDiagnosticServiceTests(unittest.TestCase):
     def test_external_clinical_adapter_without_internal_run_is_review_family(self):
         from app.services.runtime_diagnostic_service import build_runtime_diagnostic
 
-        external = {**_external_row(), "adapter_kind": "clinical_table_batch", "status": "accepted"}
+        external = {**_external_row(), "adapter_kind": "clinical_table_batch", "status": "completed"}
 
         def fake_fetch_one(_conn, query, _params=()):
             if "FROM external_skill_runs" in query:
@@ -205,6 +205,33 @@ class RuntimeDiagnosticServiceTests(unittest.TestCase):
 
         self.assertEqual(report["run_family"], "external_review_run")
         self.assertTrue(report["ok"])
+
+    def test_running_run_with_worker_is_in_progress_not_success(self):
+        from app.services.runtime_diagnostic_service import build_runtime_diagnostic
+
+        external = {
+            **_external_row(),
+            "status": "running",
+            "worker_id": "worker-1",
+            "worker_heartbeat_at": "2026-06-13T10:03:00Z",
+            "error_json": None,
+        }
+
+        def fake_fetch_one(_conn, query, _params=()):
+            if "FROM external_skill_runs" in query:
+                return external
+            if "FROM general_runs" in query or "FROM review_runs" in query:
+                return None
+            return None
+
+        with patch("app.services.runtime_diagnostic_service.fetch_one", side_effect=fake_fetch_one), \
+             patch("app.services.runtime_diagnostic_service.fetch_all", return_value=[]):
+            report = build_runtime_diagnostic(MagicMock(), "ext-run-1")
+
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["diagnosis"]["category"], "in_progress")
+        self.assertTrue(report["diagnosis"]["signals"]["in_progress"])
+        self.assertEqual(report["blockers"], [])
 
     def test_internal_general_run_path_resolves_without_external(self):
         from app.services.runtime_diagnostic_service import build_runtime_diagnostic
