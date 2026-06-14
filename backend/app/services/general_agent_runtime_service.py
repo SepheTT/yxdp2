@@ -30,6 +30,17 @@ class DeepAgentError(RuntimeError):
         self.partial_trace = partial_trace
 
 
+class EvidenceConvergenceInputError(DeepAgentError):
+    """Raised when an Evidence-Convergence (ECL) run receives malformed input.
+
+    Phase A only defines the contract; runtime capture + write-back of
+    error_stage is deferred to A4b. The stable stage string lets the failure
+    surface distinctly from a generic execution error.
+    """
+
+    error_stage = "convergence_input_invalid"
+
+
 def _runtime_input_display_name(file_row: dict[str, Any]) -> str:
     legacy_name = str(file_row.get("stored_path") or "").replace("\\", "/").rsplit("/", 1)[-1]
     raw_name = (
