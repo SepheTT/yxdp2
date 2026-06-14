@@ -1409,7 +1409,14 @@ def _finalize_evidence_convergence(
     # exits (general_result / artifact_json) are same-source. No extra /output file
     # is written (P1-1) — only the existing result.json is overwritten in place.
     converged["evidence_convergence_summary"] = build_ecl_summary(converged, verifier["trace"])
-    session.write_text_file("/output/result.json", json.dumps(converged, ensure_ascii=False))
+    # Fail-closed if the overwrite fails: otherwise the DB would persist the converged
+    # output_object while artifacts collect the OLD result.json — breaking the A4d
+    # same-source guarantee (Codex P1). write_text_file returns (ok, err).
+    ok, err = session.write_text_file("/output/result.json", json.dumps(converged, ensure_ascii=False))
+    if not ok:
+        raise EvidenceConvergenceInputError(
+            f"evidence convergence: failed to write back /output/result.json ({err})"
+        )
     emit(
         "convergence_gate",
         "done",

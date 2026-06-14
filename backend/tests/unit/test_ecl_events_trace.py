@@ -138,6 +138,23 @@ class TestHookSummaryAndPrivacy(unittest.TestCase):
         written = json.loads(session.written["/output/result.json"])
         self.assertEqual(written["evidence_convergence_summary"], summary)
 
+    def test_write_failure_fails_closed(self):
+        # Codex P1: if the result.json overwrite fails, the run must FAIL — otherwise
+        # the DB persists the converged object while artifacts keep the old result.json.
+        from app.services.deep_agent_tool_runtime_service import _finalize_evidence_convergence
+        from app.services.general_agent_runtime_service import EvidenceConvergenceInputError
+
+        class _FailWriteSession(_MockSession):
+            def write_text_file(self, path, content):
+                return (False, "disk full")
+
+        session = _FailWriteSession(json.dumps(self._result(), ensure_ascii=False))
+        with self.assertRaises(EvidenceConvergenceInputError):
+            _finalize_evidence_convergence(
+                session=session, evidence_convergence=self.cfg,
+                bundle_root_path=self.tmp, run_id="run-fail", emit=lambda *a, **k: None,
+            )
+
 
 # ── get_general_task detail exposure (DB) ────────────────────────────────────
 @unittest.skipUnless(_pg_available(), "PG not available")

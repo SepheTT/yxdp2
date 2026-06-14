@@ -360,6 +360,7 @@ def post_chat_completion(
     response_format: dict[str, Any] | None = None,
     extra_payload: dict[str, Any] | None = None,
     timeout: float | None = None,
+    max_attempts: int | None = None,
 ) -> dict[str, Any]:
     target = resolve_chat_completion_target(
         task_name=task_name,
@@ -376,6 +377,7 @@ def post_chat_completion(
         extra_payload=extra_payload,
         timeout=timeout,
         deterministic=deterministic,
+        max_attempts=max_attempts,
     )
 
 
@@ -389,6 +391,7 @@ def post_chat_completion_to_target(
     extra_payload: dict[str, Any] | None = None,
     timeout: float | None = None,
     deterministic: bool = False,
+    max_attempts: int | None = None,
 ) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "model": target.model_name,
@@ -428,10 +431,15 @@ def post_chat_completion_to_target(
 
     logical_call_id = new_logical_call_id()
     req_hash = request_hash(payload)
-    attempts = max(1, target.settings.llm_retry_attempts + 1)
+    # max_attempts lets a caller disable retries (verifier passes 1) so a per-call
+    # timeout is a real wall-clock bound; default preserves the settings retry count.
+    attempts = max(1, max_attempts if max_attempts is not None else target.settings.llm_retry_attempts + 1)
     last_error: Exception | None = None
 
-    with httpx.Client(timeout=httpx.Timeout(timeout or target.settings.llm_timeout_seconds, connect=10.0)) as client:
+    # connect is clamped to the read timeout so a small budgeted timeout (verifier)
+    # can't be blown by the otherwise-fixed 10s connect phase.
+    _read_timeout = timeout or target.settings.llm_timeout_seconds
+    with httpx.Client(timeout=httpx.Timeout(_read_timeout, connect=min(10.0, _read_timeout))) as client:
         for attempt in range(attempts):
             started = time.monotonic()
             status_code: int | None = None

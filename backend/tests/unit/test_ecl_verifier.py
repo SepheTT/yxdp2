@@ -79,6 +79,33 @@ class TestEvidenceVerifier(unittest.TestCase):
         self.assertEqual(kwargs["model_override"], "VERIFIER-MODEL")
         self.assertEqual(kwargs["source_context"],
                          {"source_kind": "general_run", "source_id": "run-xyz", "general_run_id": "run-xyz"})
+        self.assertEqual(kwargs["max_attempts"], 1)   # P1-3: no retries → hard budget
+
+    # ── verdict validation: unjudged ⇒ fail-closed, NOT direct (Codex P1) ────────
+    def test_empty_verdict_fails_closed(self):
+        from unittest.mock import MagicMock
+        post = MagicMock(return_value=_resp('{"evidence":[]}'))
+        conv = _converged([_finding("f1", status="reasonable")])
+        self._run(conv, mock=False, post=post)
+        self.assertEqual(self._status(conv), "blocked")
+        self.assertEqual(self._reason(conv), "verifier_unavailable")
+
+    def test_short_verdict_fails_closed(self):
+        from unittest.mock import MagicMock
+        # two evidence, only one verdict entry → length mismatch → fail-closed
+        post = MagicMock(return_value=_resp('{"evidence":[{"support_strength":"direct"}]}'))
+        conv = _converged([_finding("f1", status="reasonable", evidence=[_ev("r1"), _ev("r2")])])
+        self._run(conv, mock=False, post=post)
+        self.assertEqual(self._status(conv), "blocked")
+        self.assertEqual(self._reason(conv), "verifier_unavailable")
+
+    def test_unknown_strength_fails_closed(self):
+        from unittest.mock import MagicMock
+        post = MagicMock(return_value=_resp('{"evidence":[{"support_strength":"totally_made_up"}]}'))
+        conv = _converged([_finding("f1", status="reasonable")])
+        self._run(conv, mock=False, post=post)
+        self.assertEqual(self._status(conv), "blocked")
+        self.assertEqual(self._reason(conv), "verifier_unavailable")
 
     # ── only降不升 + strip → re-run G1 ───────────────────────────────
     def test_unrelated_strips_then_g1_blocks(self):
@@ -107,6 +134,12 @@ class TestEvidenceVerifier(unittest.TestCase):
         self.assertEqual(self._status(conv), "needs_review")      # one survives
         self.assertEqual(len(conv["records"][0]["findings"][0]["evidence"]), 1)
         self.assertEqual(out["trace"]["stripped"], 1)
+        # P2-2: a stripped-but-kept finding counts as degraded; summary must reflect it
+        self.assertEqual(out["trace"]["degraded"], 1)
+        from app.services.evidence_convergence_service import build_ecl_summary
+        summary = build_ecl_summary(conv, out["trace"])
+        self.assertEqual(summary["degraded_count"], 1)
+        self.assertEqual(summary["blocked_count"], 0)            # not blocked, but degraded
 
     # ── fail-closed ──────────────────────────────────────────────────
     def test_timeout_fails_closed(self):

@@ -157,11 +157,16 @@ def _gate_finding(finding: dict, kb: _KB) -> str | None:
     if not isinstance(evidence, list):
         evidence = []
 
+    # G6: actually STRIP unresolved leads from the delivered evidence (an unresolved
+    # lead is never a citation). Done up front so the converged result never carries a
+    # lead, even when the finding is later blocked for another reason (Codex P2).
+    kept = [ev for ev in evidence if not (isinstance(ev, dict) and _is_unresolved_lead(ev))]
+    if kept != evidence:
+        finding["evidence"] = kept
+
     surviving_source_backed = 0
-    for ev in evidence:
+    for ev in kept:
         if not isinstance(ev, dict):
-            continue
-        if _is_unresolved_lead(ev):  # G6: strip, never counts
             continue
         if not _looks_source_backed(ev):
             continue  # auxiliary (table_cell / raw_value) — not a KB citation
@@ -245,6 +250,11 @@ def run_evidence_gate(
 
 _HARD_STATUSES = frozenset({"reasonable", "needs_review", "unreasonable"})
 _VERIFIER_DEFAULTS = {"timeout_s": 60, "max_total_timeout_s": 180, "max_findings": 20, "max_evidence_snippets": 8}
+_ALLOWED_STRENGTHS = frozenset({"direct", "indirect_partial", "related_only", "unrelated"})
+# disable LLM-layer retries for the verifier: a verifier timeout/failure is
+# fail-closed, so retrying only burns the wall-clock budget (Codex P1: retries +
+# fixed connect timeout broke the hard budget).
+_VERIFIER_MAX_ATTEMPTS = 1
 
 _VERIFIER_SYSTEM = (
     "你是药学点评的独立复读员。只看给定的原文片段，判断它能否单独支撑该结论。"
@@ -300,34 +310,46 @@ def _call_verifier(finding, sb, *, mock, timeout, run_id):
             model_override=resolve_task_model("evidence_verifier"),
             messages=_build_verifier_messages(finding, sb),
             timeout=timeout,
+            max_attempts=_VERIFIER_MAX_ATTEMPTS,  # no retries → hard wall-clock budget
             source_context={"source_kind": "general_run", "source_id": run_id, "general_run_id": run_id},
         )
         content = (((resp or {}).get("choices") or [{}])[0].get("message") or {}).get("content")
         if not _is_text(content):
             return None
         verdict = _json.loads(content)
-        if not isinstance(verdict, dict) or not isinstance(verdict.get("evidence"), list):
+        # Fail-closed validation: the verdict MUST judge every source-backed snippet
+        # with a known strength. A short / empty / malformed verdict can't be trusted
+        # to silently pass evidence through as "direct" — return None → caller blocks
+        # the finding (verifier_unavailable). (Codex P1: unjudged ⇒ direct was a hole.)
+        if not isinstance(verdict, dict):
             return None
+        verdicts = verdict.get("evidence")
+        if not isinstance(verdicts, list) or len(verdicts) != len(sb):
+            return None
+        for entry in verdicts:
+            if not isinstance(entry, dict) or entry.get("support_strength") not in _ALLOWED_STRENGTHS:
+                return None
         return verdict
     except Exception:
         return None
 
 
-def _apply_verdict(finding: dict, sb: list[dict], verdict: dict, trace: dict) -> None:
-    """Set support_strength per evidence; strip related_only/unrelated (only降不升)."""
+def _apply_verdict(finding: dict, sb: list[dict], verdict: dict, trace: dict) -> int:
+    """Set support_strength per evidence; strip related_only/unrelated (only降不升).
+    Returns the number of evidence pieces stripped. The verdict is pre-validated by
+    _call_verifier (length == len(sb), every support_strength in _ALLOWED_STRENGTHS)."""
     verdicts = verdict.get("evidence") or []
     stripped: list[int] = []
     for i, ev in enumerate(sb):
-        strength = None
-        if i < len(verdicts) and isinstance(verdicts[i], dict):
-            strength = verdicts[i].get("support_strength")
+        strength = verdicts[i].get("support_strength")
         if strength in ("related_only", "unrelated"):
             stripped.append(id(ev))
             trace["stripped"] += 1
         else:
-            ev["support_strength"] = strength or "direct"
+            ev["support_strength"] = strength
     if stripped:
         finding["evidence"] = [e for e in (finding.get("evidence") or []) if id(e) not in stripped]
+    return len(stripped)
 
 
 def run_evidence_verifier(
@@ -363,7 +385,11 @@ def run_evidence_verifier(
     from app.core.config import get_settings
 
     mock = bool(getattr(get_settings(), "llm_mock_mode", False))
-    trace = {"checked": 0, "stripped": 0, "downgraded": 0, "model_purpose": cfg.get("model_purpose", "evidence_verifier")}
+    # `downgraded` = findings the verifier forced to blocked; `degraded` (finding-level)
+    # = findings the verifier WEAKENED — blocked OR had ≥1 evidence stripped (Codex P2:
+    # the public summary must not show 0 when evidence was actually stripped).
+    trace = {"checked": 0, "stripped": 0, "downgraded": 0, "degraded": 0,
+             "model_purpose": cfg.get("model_purpose", "evidence_verifier")}
     caps: dict[str, Any] = {}
 
     # Verify only gate survivors that are still hard conclusions.
@@ -375,6 +401,7 @@ def run_evidence_verifier(
             finding["status"] = "blocked"
             finding["gate_reason"] = "verifier_cap_exceeded"
             trace["downgraded"] += 1
+            trace["degraded"] += 1
             caps["verifier_cap_exceeded"] = caps.get("verifier_cap_exceeded", 0) + 1
             continue
         remaining = max_total - (monotonic() - start)
@@ -382,6 +409,7 @@ def run_evidence_verifier(
             finding["status"] = "blocked"
             finding["gate_reason"] = "verifier_budget_exceeded"
             trace["downgraded"] += 1
+            trace["degraded"] += 1
             caps["verifier_budget_exceeded"] = True
             continue
         per_call_timeout = min(per_finding_timeout, remaining)
@@ -400,12 +428,16 @@ def run_evidence_verifier(
             finding["status"] = "blocked"
             finding["gate_reason"] = "verifier_unavailable"
             trace["downgraded"] += 1
+            trace["degraded"] += 1
             continue
-        _apply_verdict(finding, sb, verdict, trace)
+        n_stripped = _apply_verdict(finding, sb, verdict, trace)
         if not _source_backed_evidence(finding):  # re-run G1 after stripping
             finding["status"] = "blocked"
             finding["gate_reason"] = "G1_no_source_backed"
             trace["downgraded"] += 1
+            trace["degraded"] += 1
+        elif n_stripped > 0:  # weakened (evidence stripped) but still source-backed
+            trace["degraded"] += 1
 
     return {"trace": trace, "caps": caps}
 
@@ -426,6 +458,7 @@ def build_ecl_summary(converged: dict, verifier_trace: dict) -> dict:
         "status": "blocked_present" if blocked else "passed",
         "finding_count": total,
         "blocked_count": blocked,
-        "degraded_count": int((verifier_trace or {}).get("downgraded", 0)),
+        # findings the verifier weakened (blocked OR had evidence stripped) — Codex P2.
+        "degraded_count": int((verifier_trace or {}).get("degraded", 0)),
         "verifier_model_purpose": (verifier_trace or {}).get("model_purpose", "evidence_verifier"),
     }

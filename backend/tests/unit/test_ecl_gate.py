@@ -191,11 +191,16 @@ class TestEvidenceGate(unittest.TestCase):
         self.assertEqual(self._status(out), "blocked")
         self.assertEqual(self._reason(out), "G1_no_source_backed")
 
-    def test_g6_lead_plus_valid_evidence_keeps_finding(self):
+    def test_g6_lead_plus_valid_evidence_keeps_finding_and_strips_lead(self):
         lead = {"channel": "search_kb_lead", "lead_id": "lead:abc", "source_type": "kb"}
         good = _ev("r-ddi", "相互作用", "与氯吡格雷合用降低其抗血小板疗效。")
         out = self._gate([_finding("ddi", "needs_review", [lead, good])])
         self.assertEqual(self._status(out), "needs_review")
+        # P2-1: the unresolved lead must be STRIPPED from the delivered evidence
+        ev = out["converged"]["records"][0]["findings"][0]["evidence"]
+        self.assertEqual(len(ev), 1)
+        self.assertNotIn("lead_id", ev[0])
+        self.assertNotEqual(ev[0].get("channel"), "search_kb_lead")
 
     # ── gate_trace ───────────────────────────────────────────────────
     def test_gate_trace_shape(self):
