@@ -276,6 +276,35 @@ class TestPpiV2Registration(unittest.TestCase):
         finally:
             shutil.rmtree(storage_root / "skill-bundles" / vid, ignore_errors=True)
 
+    def test_republish_after_edit_creates_distinct_immutable_version(self):
+        """A3.6 acceptance: re-publishing after a canonical edit makes a NEW version with its
+        own snapshot; the first version's snapshot stays untouched (immutable across publishes)."""
+        from app.core.database import fetch_one
+
+        def _brp(vid):
+            return pathlib.Path(fetch_one(
+                self.conn, "SELECT bundle_root_path FROM skill_versions WHERE skill_version_id=%s", (vid,)
+            )["bundle_root_path"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            canon = tmp / "canon"
+            shutil.copytree(self.V2_BUNDLE, canon)
+            snaps = tmp / "snaps"
+            code = f"t-ppi-v2-{uuid.uuid4().hex[:8]}"
+            r1 = self.script.publish(self.conn, skill_code=code, skill_name=code,
+                                     bundle_root=str(canon), snapshot_root=str(snaps), do_commit=False)
+            snap1 = _brp(r1["version_id"])
+            md1 = (snap1 / "SKILL.md").read_text(encoding="utf-8")
+            (canon / "SKILL.md").write_text(md1 + "\n# EDIT\n", encoding="utf-8")   # edit canonical
+            r2 = self.script.publish(self.conn, skill_code=code, skill_name=code,
+                                     bundle_root=str(canon), snapshot_root=str(snaps), do_commit=False)
+            snap2 = _brp(r2["version_id"])
+            self.assertNotEqual(r1["version_id"], r2["version_id"])
+            self.assertNotEqual(snap1, snap2)
+            self.assertEqual((snap1 / "SKILL.md").read_text(encoding="utf-8"), md1)        # v1 untouched
+            self.assertIn("# EDIT", (snap2 / "SKILL.md").read_text(encoding="utf-8"))       # v2 has the edit
+
 
 class TestPpiV2RuntimeSmokeFlagOff(unittest.TestCase):
     """A2.6-light: real-entry runtime smoke with EVIDENCE_CONVERGENCE_ENABLED=false.
