@@ -25,6 +25,7 @@ from app.services.general_agent_runtime_service import (
     _collect_stage_file_warnings,
     _iter_promptable_files,
     DeepAgentError,
+    EvidenceConvergenceInputError,
     _persist_artifacts,
     cleanup_staged_dir,
     stage_input_files,
@@ -1319,6 +1320,88 @@ def _read_yibao_runtime_json(session: Any, path: str, *, max_chars: int = 512 * 
     return parsed
 
 
+def _read_ecl_runtime_json(session: Any, path: str, *, max_chars: int = 6 * 1024 * 1024) -> dict[str, Any]:
+    """Read an ECL runtime JSON from /output, tolerating the sandbox read cap.
+
+    Mirrors _read_yibao_runtime_json (large max_chars + copy_from_runtime fallback
+    for files that exceed the inline read) but raises EvidenceConvergenceInputError
+    so an ECL run fails with error_stage=convergence_input_invalid (A4.0/A4b),
+    distinct from a generic execution error. P1-2: a default read_text_file caps at
+    ~12k chars and would silently truncate a legitimately-large result.json.
+    """
+    ok, raw = session.read_text_file(path, max_chars=max_chars)
+    if not ok:
+        raise EvidenceConvergenceInputError(f"evidence convergence: {path} is missing ({raw})")
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        copier = getattr(session, "copy_from_runtime", None)
+        if path.startswith("/output/") and callable(copier):
+            tmp_path: str | None = None
+            try:
+                with tempfile.NamedTemporaryFile(mode="w+b", suffix=".json", delete=False) as tmp:
+                    tmp_path = tmp.name
+                if copier(path, tmp_path):
+                    full_raw = Path(tmp_path).read_text(encoding="utf-8", errors="replace")
+                    parsed = json.loads(full_raw)
+                else:
+                    raise exc
+            except json.JSONDecodeError as full_exc:
+                raise EvidenceConvergenceInputError(
+                    f"evidence convergence: {path} is invalid JSON: {full_exc}"
+                ) from full_exc
+            except EvidenceConvergenceInputError:
+                raise
+            except Exception:
+                raise EvidenceConvergenceInputError(
+                    f"evidence convergence: {path} is invalid JSON: {exc}"
+                ) from exc
+            finally:
+                if tmp_path:
+                    try:
+                        Path(tmp_path).unlink(missing_ok=True)
+                    except OSError:
+                        pass
+        else:
+            raise EvidenceConvergenceInputError(
+                f"evidence convergence: {path} is invalid JSON: {exc}"
+            ) from exc
+    if not isinstance(parsed, dict):
+        raise EvidenceConvergenceInputError(f"evidence convergence: {path} must be a JSON object")
+    return parsed
+
+
+def _finalize_evidence_convergence(
+    *,
+    session: Any,
+    evidence_convergence: dict,
+    bundle_root_path: str,
+    emit: Callable[..., None],
+) -> dict[str, Any]:
+    """ECL finalize hook: run the deterministic gate over /output/result.json and
+    rewrite it in place, before artifacts are collected. Returns the converged
+    object + gate trace for the outer layer (run_skill_sync / _run_task) to persist.
+
+    Runs inside the live sandbox session (read/write /output). The platform gate is
+    the sole authority (no model here; the verifier is A4c). Raises
+    EvidenceConvergenceInputError on parse-level / kb-path failures (run fails).
+    """
+    from app.services.evidence_convergence_service import run_evidence_gate
+
+    result_obj = _read_ecl_runtime_json(session, "/output/result.json")
+    gated = run_evidence_gate(result_obj, evidence_convergence, bundle_root_path=bundle_root_path)
+    converged = gated["converged"]
+    gate_trace = gated["gate_trace"]
+    session.write_text_file("/output/result.json", json.dumps(converged, ensure_ascii=False))
+    emit(
+        "convergence_gate",
+        "done",
+        "证据收敛闸门",
+        payload={"checked": gate_trace.get("checked"), "blocked": gate_trace.get("blocked")},
+    )
+    return {"output_object": converged, "convergence_trace": gate_trace}
+
+
 def _run_yibao_finalize_command(
     *,
     session: Any,
@@ -1506,6 +1589,11 @@ def run_tool_runtime_agent(
     output_dir.mkdir(parents=True, exist_ok=True)
 
     sandbox_session_id = str(uuid.uuid4())
+    # A4a: ECL finalize-hook outputs, persisted by the outer layer (A4b) only when
+    # evidence_convergence_active is True. Stay None for non-ECL runs (zero change).
+    ecl_output_object: dict[str, Any] | None = None
+    ecl_convergence_trace: dict[str, Any] | None = None
+    ecl_active = False
     warnings: list[str] = []
     warnings.extend(_collect_stage_file_warnings(bound_files, label="bound"))
     if runtime_files:
@@ -2381,6 +2469,20 @@ def run_tool_runtime_agent(
                     next_step=tool_calls_executed + 1,
                 )
 
+            # A4a: ECL finalize hook — gate /output/result.json in place BEFORE
+            # artifacts are collected. Gated on the evidence_convergence input
+            # (= _ecl_active_config; None for non-ECL runs → hook skipped, zero change).
+            if evidence_convergence:
+                _ecl = _finalize_evidence_convergence(
+                    session=session,
+                    evidence_convergence=evidence_convergence,
+                    bundle_root_path=_resolve_bundle_root_path(version_meta.get("bundle_root_path")),
+                    emit=emit,
+                )
+                ecl_output_object = _ecl["output_object"]
+                ecl_convergence_trace = _ecl["convergence_trace"]
+                ecl_active = True
+
             artifacts = session.collect_output_artifacts(str(output_dir))
 
             # Fallback: if /output/ is empty, rescue common artifact files from /work/
@@ -2429,7 +2531,7 @@ def run_tool_runtime_agent(
 
     emit("completed", "done", "completed", payload={"artifacts": len(artifacts)})
     total_duration_ms = int((time.monotonic() - total_start) * 1000)
-    return {
+    result: dict[str, Any] = {
         "output": output_text,
         "artifacts": artifacts,
         "warnings": warnings,
@@ -2441,3 +2543,10 @@ def run_tool_runtime_agent(
         },
         "sandbox_session_id": sandbox_session_id,
     }
+    # A4a: surface ECL outputs only when the gate ran. Non-ECL runs return the dict
+    # unchanged → outer write-back checks `evidence_convergence_active is True` (A4b).
+    if ecl_active:
+        result["output_object"] = ecl_output_object
+        result["convergence_trace"] = ecl_convergence_trace
+        result["evidence_convergence_active"] = True
+    return result

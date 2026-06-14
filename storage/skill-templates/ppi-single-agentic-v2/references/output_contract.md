@@ -88,11 +88,13 @@
 - `paragraph_id`: 段落 ID；没有段落 ID 时可省略。
 - `section`: 章节；没有章节时可省略。
 - `quote_text`: 原文依据。必须来自查询工具返回，不得改写。
-- `ref_id`: 可选，查询工具返回的 evidence ref。
+- `ref_id`: **作为支撑证据（说明书/指南/文献原文，即同时带 `doc_title` + `quote_text`）时必填**——填查询工具/`resolve-lead` 返回的真实 evidence ref（可放在顶层 `ref_id` 或 `provenance.ref_id`）。**开启证据收敛（ECL）时，缺 `ref_id` 的支撑证据无法核对原文，会被收敛闸门 G3 判 `blocked`。** `table_cell`/`raw_value` 这类辅助证据不要求 `ref_id`（但它们不计入"有原文支撑"）。
 - `source_chunk_id`: 可选，知识库 chunk ID。
 - `retrieval_score`: 可选。
 
 不要输出空证据壳，例如 `{"source_type": "kb"}`。
+
+> **证据收敛（ECL）硬约束**：开启后，平台会对每条支撑证据按 `ref_id` 回知识库逐字核对——`quote_text` 必须是该 ref 原文的子串（G2）、`ref_id` 必须真实存在且 `doc_title` 一致（G3）、引用的知识门类要与点评维度相符（G4）。核不过的整条 finding 会被降级为 `blocked`。所以**只引用 `resolve-lead`/查询工具真实返回的原文，逐字照抄、带上 `ref_id`**。
 
 ## provenance（翻书证据来源链，A3）
 

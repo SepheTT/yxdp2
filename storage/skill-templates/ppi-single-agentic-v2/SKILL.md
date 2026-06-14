@@ -91,6 +91,7 @@ python /skill/scripts/ppi_review_tools.py resolve-lead --lead-id "lead:xxxxxxxxx
 
 - 不合理或需要复核的 finding 必须至少包含一条 source-backed evidence。
 - source-backed evidence 至少包含 `doc_title` 和 `quote_text`；有 `page_no`、`paragraph_id`、`section` 时必须保留。
+- **source-backed evidence 必须带 `ref_id`**（查询工具/`resolve-lead` 返回的真实 ref，放顶层 `ref_id` 或 `provenance.ref_id`）。开启证据收敛时，平台会按 `ref_id` 回知识库逐字核对原文；缺 `ref_id` 或核不过（原文对不上、门类不符）的整条 finding 会被降级为 `blocked`。所以只引用工具真实返回的原文、逐字照抄、带上 `ref_id`。
 - 可以引用处方原始输入作为辅助证据，但处方原始输入不能替代说明书/指南/文献依据。
 - evidence 必须与当前 finding 的结论语义一致；例如"食管炎/GERD 合理"不能引用"肿瘤化疗后上消化道疾病"的条件适应证证据，除非该处方同时命中肿瘤化疗和 GI 损伤/症状条件。
 - 不要输出只有 `source_type`、没有标题和原文的空证据。
