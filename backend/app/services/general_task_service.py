@@ -1751,7 +1751,7 @@ def get_general_task(conn: Any, run_id: str) -> Optional[dict]:
         except (ValueError, TypeError):
             pass
 
-    trace, workflow_trace, trace_version = parse_general_run_trace_view(row)
+    trace, workflow_trace, trace_version, evidence_convergence = parse_general_run_trace_view(row)
 
     skill_version_snapshot = loads_json(row.get("skill_version_snapshot_json"), None)
     inputs_snapshot = loads_json(row.get("inputs_json"), None)
@@ -1769,7 +1769,7 @@ def get_general_task(conn: Any, run_id: str) -> Optional[dict]:
             "storage_backend": row.get("output_file_storage_backend"),
         }
 
-    return {
+    task = {
         "run_id": row["run_id"],
         "skill_id": row["skill_id"],
         "user_id": row.get("user_id", "system"),
@@ -1795,6 +1795,11 @@ def get_general_task(conn: Any, run_id: str) -> Optional[dict]:
         "created_at": row["created_at"],
         "events": list_general_run_events(conn, run_id),
     }
+    # A4d (P2-2): surface the ECL summary only for ECL runs; the key is ABSENT for
+    # non-ECL runs (not None) so flag-OFF detail responses are byte-for-byte today's.
+    if evidence_convergence is not None:
+        task["evidence_convergence"] = evidence_convergence
+    return task
 
 
 def _resolve_workflow_step_input(

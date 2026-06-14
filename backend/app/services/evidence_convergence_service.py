@@ -408,3 +408,24 @@ def run_evidence_verifier(
             trace["downgraded"] += 1
 
     return {"trace": trace, "caps": caps}
+
+
+def build_ecl_summary(converged: dict, verifier_trace: dict) -> dict:
+    """Run-level PUBLIC summary, merged into the converged object so it shows at
+    BOTH external exits (general_result reads output_object_json; artifact_json reads
+    the result.json file — P1-3). Counts only; carries no rule config / quotes /
+    prescription data.
+    """
+    total = 0
+    blocked = 0
+    for finding in _iter_findings(converged):
+        total += 1
+        if finding.get("status") == "blocked":
+            blocked += 1
+    return {
+        "status": "blocked_present" if blocked else "passed",
+        "finding_count": total,
+        "blocked_count": blocked,
+        "degraded_count": int((verifier_trace or {}).get("downgraded", 0)),
+        "verifier_model_purpose": (verifier_trace or {}).get("model_purpose", "evidence_verifier"),
+    }

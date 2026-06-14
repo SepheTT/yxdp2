@@ -95,6 +95,8 @@
 不要输出空证据壳，例如 `{"source_type": "kb"}`。
 
 > **证据收敛（ECL）硬约束**：开启后，平台会对每条支撑证据按 `ref_id` 回知识库逐字核对——`quote_text` 必须是该 ref 原文的子串（G2）、`ref_id` 必须真实存在且 `doc_title` 一致（G3）、引用的知识门类要与点评维度相符（G4）。核不过的整条 finding 会被降级为 `blocked`。所以**只引用 `resolve-lead`/查询工具真实返回的原文，逐字照抄、带上 `ref_id`**。
+>
+> **平台回写字段（agent 不要自己写）**：开启 ECL 后，平台会在结果对象顶层加一个 `evidence_convergence_summary`（`{status, finding_count, blocked_count, degraded_count, verifier_model_purpose}`，仅计数、无原文/处方），并可能给每条证据补 `support_strength`（复读员判定：direct/indirect_partial/related_only/unrelated）。这些是平台收敛产物，调用方据此理解结果为何变化；agent 自己不要填写。
 
 ## provenance（翻书证据来源链，A3）
 

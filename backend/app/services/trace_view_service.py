@@ -38,20 +38,27 @@ def build_general_run_trace_payload(
     return payload
 
 
-def parse_general_run_trace_view(row: dict[str, Any]) -> tuple[Any, Any, str | None]:
+def parse_general_run_trace_view(row: dict[str, Any]) -> tuple[Any, Any, str | None, Any]:
+    """Returns (agent_trace, workflow_trace, trace_version, evidence_convergence).
+
+    A4d (P1-2/P2-2): the 4th element surfaces trace_json.evidence_convergence so the
+    detail API can show the ECL gate/verifier summary. It is None for non-ECL runs
+    (legacy column fallback also yields None) so callers can omit the field entirely.
+    """
     payload = loads_json(row.get("trace_json"), None)
     if isinstance(payload, dict):
         return (
             payload.get("agent_trace"),
             payload.get("workflow_trace"),
             str(payload.get("trace_version") or row.get("trace_version") or PHASE1_TRACE_VERSION),
+            payload.get("evidence_convergence"),
         )
 
     agent_trace = loads_json(row.get("agent_trace_json"), None)
     workflow_trace = loads_json(row.get("workflow_trace_json"), None)
     if agent_trace is None and workflow_trace is None:
-        return None, None, row.get("trace_version")
-    return agent_trace, workflow_trace, str(row.get("trace_version") or PHASE1_TRACE_VERSION)
+        return None, None, row.get("trace_version"), None
+    return agent_trace, workflow_trace, str(row.get("trace_version") or PHASE1_TRACE_VERSION), None
 
 
 def build_review_run_trace_payload(

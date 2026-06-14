@@ -1388,7 +1388,11 @@ def _finalize_evidence_convergence(
     the verifier). The platform gate is the sole source-backed authority. Raises
     EvidenceConvergenceInputError on parse-level / kb-path failures (run fails).
     """
-    from app.services.evidence_convergence_service import run_evidence_gate, run_evidence_verifier
+    from app.services.evidence_convergence_service import (
+        build_ecl_summary,
+        run_evidence_gate,
+        run_evidence_verifier,
+    )
 
     result_obj = _read_ecl_runtime_json(session, "/output/result.json")
     gated = run_evidence_gate(result_obj, evidence_convergence, bundle_root_path=bundle_root_path)
@@ -1401,6 +1405,10 @@ def _finalize_evidence_convergence(
         "verifier": verifier["trace"],
         "caps_applied": verifier["caps"],
     }
+    # A4d (P1-3): public summary merged INTO the converged object so both external
+    # exits (general_result / artifact_json) are same-source. No extra /output file
+    # is written (P1-1) — only the existing result.json is overwritten in place.
+    converged["evidence_convergence_summary"] = build_ecl_summary(converged, verifier["trace"])
     session.write_text_file("/output/result.json", json.dumps(converged, ensure_ascii=False))
     emit(
         "convergence_gate",
