@@ -194,6 +194,15 @@ def _ecl_active_config(version: dict) -> dict | None:
     return cfg if isinstance(cfg, dict) and cfg.get("enabled") is True else None
 
 
+_ECL_DIVERGENCE_POSTURE = (
+    "【点评姿态（证据收敛模式）】\n"
+    "- 推理而非打勾：维度和工具是思考线索，不是必须按序走的流程；按本案需要自行选择查询与角度。\n"
+    "- 老实标注不足：找不到可核验证据时输出 insufficient_info，绝不凭记忆编造来源、页码或原文。\n"
+    "- 结论受证据约束：每个非 insufficient_info 的结论都必须有可核验的原文证据支撑。\n"
+    "- 翻书得到的是线索（lead）不是证据：必须用 resolve-lead 解析成真实原文 ref 后才能引用。"
+)
+
+
 def _enrich_version_with_skill_metadata(
     conn: Any,
     version: dict,
@@ -3690,6 +3699,9 @@ def _execute_deep_agent(
         # active (flag ON + version declares enabled:true). Nothing consumes it until A4;
         # _ecl_active_config is the single shared activation predicate.
         evidence_convergence_input = _ecl_active_config(version)
+        if evidence_convergence_input:
+            # A3.1: divergence posture, appended onto the author prompt only when ECL active.
+            system_prompt = f"{system_prompt}\n\n{_ECL_DIVERGENCE_POSTURE}"
         return run_tool_runtime_agent(
             run_id=run_id,
             system_prompt=system_prompt,
