@@ -213,6 +213,8 @@ class Settings:
     vlm_ocr_max_pages: int
     vlm_ocr_timeout_seconds: int
     vlm_ocr_retry_local_timeout: bool
+    # Evidence Convergence Layer (ECL) — global kill-switch; default OFF → layer dormant (zero behavior change)
+    evidence_convergence_enabled: bool
     # Skill matching
     skill_match_semantic_rerank: bool  # True = enable embedding-based semantic rerank for skill auto-matching
     # Auth
@@ -639,6 +641,7 @@ def _get_settings_cached() -> Settings:
         vlm_ocr_max_pages=int(os.getenv("VLM_OCR_MAX_PAGES", "100")),
         vlm_ocr_timeout_seconds=int(os.getenv("VLM_OCR_TIMEOUT_SECONDS", "180")),
         vlm_ocr_retry_local_timeout=_parse_bool_env("VLM_OCR_RETRY_LOCAL_TIMEOUT", True),
+        evidence_convergence_enabled=_parse_bool_env("EVIDENCE_CONVERGENCE_ENABLED", False),
         skill_match_semantic_rerank=os.getenv("SKILL_MATCH_SEMANTIC_RERANK", "true").lower() in {"1", "true", "yes", "on"},
         auth_user_tokens=os.getenv("AUTH_USER_TOKENS", "").strip(),
         auth_debug_mode=os.getenv("AUTH_DEBUG_MODE", "false").lower() in {"1", "true", "yes", "on"},
