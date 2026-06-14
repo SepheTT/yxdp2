@@ -1523,8 +1523,8 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
           runtime_mode, execution_protocol, agent_policy_json, bundle_root_path,
           package_id, runtime_adapter, runtime_bundle_json, authoring_bundle_json,
           launch_contract_json, entry_shell_policy, output_object_types_json,
-          method_version, method_compile_hash, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+          method_version, method_compile_hash, evidence_convergence_json, created_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             version_id,
@@ -1561,6 +1561,7 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
             dumps_json(output_object_types),
             payload.get("method_version"),
             payload.get("method_compile_hash"),
+            dumps_json(payload.get("evidence_convergence")) if payload.get("evidence_convergence") is not None else None,
             utc_now_iso(),
         ),
     )
@@ -1838,8 +1839,8 @@ def _create_general_version(
           rule_templates_json, risk_mapping_rules_json, compiled_dsl_json,
           validation_result, validation_messages_json, is_published, release_note,
           pack_format, skill_md_path, skill_md_file_id,
-          runtime_mode, execution_protocol, agent_policy_json, package_id, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+          runtime_mode, execution_protocol, agent_policy_json, package_id, evidence_convergence_json, created_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             version_id,
@@ -1865,6 +1866,7 @@ def _create_general_version(
             execution_protocol,
             agent_policy_json,
             package_id,
+            dumps_json(overrides.get("evidence_convergence")) if overrides.get("evidence_convergence") is not None else None,
             utc_now_iso(),
         ),
     )
@@ -2355,7 +2357,7 @@ def publish_version(
                method_version, method_compile_hash, last_dryrun_run_id, dryrun_approved_at,
                runtime_adapter, section_schema_json, facts_contract_json, report_template_json,
                facts_contract_id, catalog_id, catalog_version, catalog_hash, report_template_id,
-               authoring_bundle_json, launch_contract_json
+               authoring_bundle_json, launch_contract_json, evidence_convergence_json
         FROM skill_versions
         WHERE skill_id = %s AND skill_version_id = %s
         """,

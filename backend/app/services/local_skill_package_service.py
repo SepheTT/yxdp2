@@ -478,6 +478,17 @@ def materialize_local_skill_package(
         "version_label": f"package-{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}",
     })
 
+    # ECL: item["manifest"] is only a summary (drops evidence_convergence); re-parse the
+    # persisted skill.pkg.json so the declaration survives the local-upload path (R11-P1-4).
+    # Flows into _create_general_version via overrides["evidence_convergence"].
+    if "skill.pkg.json" in bundle_files:
+        try:
+            _pkg = json.loads(_decode_text(bundle_files["skill.pkg.json"]))
+            if isinstance(_pkg.get("evidence_convergence"), dict):
+                overrides["evidence_convergence"] = _pkg["evidence_convergence"]
+        except (ValueError, TypeError, KeyError):
+            pass
+
     result = create_skill_from_markdown(
         conn,
         file_name="SKILL.md",

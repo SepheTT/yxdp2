@@ -934,6 +934,7 @@ def _clone_version_with_overlay(conn: Any, source_version_id: str, overlay: dict
             runtime_status, runtime_error_text, bundle_root_path,
             compatibility_report_json,
             origin_listing_id, source_ref, bundle_status, compatibility_status,
+            evidence_convergence_json,
             created_at)
            VALUES (%s, %s, %s, %s, %s,
                    %s, %s, %s,
@@ -943,6 +944,7 @@ def _clone_version_with_overlay(conn: Any, source_version_id: str, overlay: dict
                    %s, %s, %s,
                    %s,
                    %s, %s, %s, %s,
+                   %s,
                    %s)""",
         (
             new_id,
@@ -980,6 +982,7 @@ def _clone_version_with_overlay(conn: Any, source_version_id: str, overlay: dict
             None,  # source_ref
             None,  # bundle_status
             None,  # compatibility_status
+            source.get("evidence_convergence_json"),  # preserve ECL config on eval-improve clone
             now,
         ),
     )
