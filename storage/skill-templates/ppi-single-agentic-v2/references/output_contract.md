@@ -1,0 +1,95 @@
+# PPI-Single Agentic 输出契约
+
+最终结果写入 `/output/result.json`，顶层结构如下：
+
+```json
+{
+  "schema_version": "ppi_single_agentic_findings_v1",
+  "records": [
+    {
+      "record_id": "RX20260526013",
+      "patient": {
+        "patient_id": "P20260526013",
+        "name": "杨五",
+        "sex": "男",
+        "age": 30,
+        "department": "消化内科",
+        "diagnosis": "慢性胃炎伴烧心"
+      },
+      "drugs": [
+        {
+          "drug_name": "注射用泮托拉唑钠",
+          "dose": 40,
+          "dose_unit": "mg",
+          "frequency": "qd",
+          "route": "iv_drip",
+          "duration_days": 3
+        }
+      ],
+      "findings": [
+        {
+          "finding_id": "RX20260526013-ppi-indication-1",
+          "dimension": "indication",
+          "status": "needs_review",
+          "risk_level": "medium",
+          "conclusion": "当前诊断仅见慢性胃炎，未见已蒸馏知识库支持的 PPI 充分适应证，建议复核是否存在胃食管反流、溃疡、出血或化疗相关胃酸症状等依据。",
+          "reasoning": "慢性胃炎本身未命中适应证概念；条件适应证要求化疗信号和胃黏膜损伤/出血/胃酸相关症状同时存在，本处方缺少化疗信号。",
+          "evidence": [
+            {
+              "source_type": "guideline_negative_boundary_distillation",
+              "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+              "page_no": 8,
+              "paragraph_id": "sem_p8_9",
+              "section": "4.6.1 肿瘤化疗 PPI 治疗原则",
+              "quote_text": "4.6.1 治疗原则 ① 不建议常规化疗前的预防性使用质子泵抑制剂。"
+            }
+          ],
+          "recommendation": "请补充或核对是否存在上消化道出血、溃疡、反流性食管炎、胃灼热/烧心、化疗相关胃黏膜损伤等诊断或病程依据。"
+        }
+      ]
+    }
+  ]
+}
+```
+
+## 顶层字段
+
+- `schema_version`: 固定为 `ppi_single_agentic_findings_v1`。
+- `records`: 数组，每个元素对应一张处方或一条标准化记录。
+
+## record 字段
+
+- `record_id`: 必填，处方号或标准化生成的记录号。
+- `patient`: 建议保留输入中的患者信息；缺失字段可省略或置空。
+- `drugs`: 建议保留点评涉及的药品信息。
+- `findings`: 必填数组。没有问题时可为空数组，并可在 record 上补充 `summary`。
+
+## finding 字段
+
+- `finding_id`: 必填，record 内唯一。
+- `dimension`: 必填，允许值见 `review_dimensions.md`。
+- `status`: 必填，允许值：
+  - `reasonable`
+  - `needs_review`
+  - `unreasonable`
+  - `insufficient_info`
+  - `blocked`
+- `risk_level`: 建议使用 `low`、`medium`、`high`。
+- `conclusion`: 必填，一句话点评结论。
+- `reasoning`: 非 `insufficient_info` / `blocked` 时必填，说明输入事实、工具命中和判断链路。
+- `evidence`: 必填数组。`needs_review` / `unreasonable` 必须至少包含一条说明书、指南或文献原文证据。
+- `recommendation`: 建议动作。
+
+## evidence 字段
+
+- `source_type`: 来源类型，如 `drug_label_kb_distillation`、`guideline_negative_boundary_distillation`、`table_cell`。
+- `doc_title`: 说明书、指南或文献文件名。
+- `page_no`: 页码；没有页码时可省略。
+- `paragraph_id`: 段落 ID；没有段落 ID 时可省略。
+- `section`: 章节；没有章节时可省略。
+- `quote_text`: 原文依据。必须来自查询工具返回，不得改写。
+- `ref_id`: 可选，查询工具返回的 evidence ref。
+- `source_chunk_id`: 可选，知识库 chunk ID。
+- `retrieval_score`: 可选。
+
+不要输出空证据壳，例如 `{"source_type": "kb"}`。

@@ -1,0 +1,44 @@
+{
+  "schema_version": "skill-package/v1",
+  "pack_format": "deep_agent_bundle",
+  "entry": "SKILL.md",
+  "skill": {
+    "skill_code": "platform-ppi-single-agentic-v2",
+    "skill_name": "PPI-Single Agentic点评V2"
+  },
+  "suggested_runtime_mode": "deep_agent",
+  "suggested_execution_protocol": "tool_runtime_v1",
+  "agent_policy": {
+    "max_steps": 80,
+    "sandbox_image": "skill-runtime:latest",
+    "network_enabled": false
+  },
+  "launch_contract": {
+    "contract_schema_version": "v2",
+    "mode": "job",
+    "entry_label": "开始 PPI-Single Agentic 点评",
+    "result_surface": "artifact_preview",
+    "runner_scope": "general",
+    "requires_upload": false,
+    "accepts_file_types": ["json"],
+    "max_files_per_run": 1,
+    "max_file_size_mb": 5,
+    "needs_case_pdf": false,
+    "needs_kb_docs": false,
+    "needs_rule_assets": false,
+    "supports_inline_edit": false,
+    "export_formats": [],
+    "history_mode": "runs"
+  },
+  "evidence_convergence": {
+    "enabled": true,
+    "kb_ref": "references/ppi_distilled_kb.sqlite",
+    "result_contract": "ppi_single_agentic_findings_v1+ecl",
+    "verifier": {
+      "model_purpose": "evidence_verifier",
+      "timeout_s": 60,
+      "max_findings": 20,
+      "max_evidence_snippets": 8
+    }
+  }
+}
