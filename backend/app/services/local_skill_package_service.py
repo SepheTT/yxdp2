@@ -494,7 +494,6 @@ def materialize_local_skill_package(
         file_name="SKILL.md",
         markdown_text=skill_md,
         overrides=overrides,
-        raw_text=skill_md,
     )
     skill_id = str(result["skill_id"])
     version_id = str(result["version_id"])

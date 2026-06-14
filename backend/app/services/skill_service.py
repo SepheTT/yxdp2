@@ -1272,7 +1272,7 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
                reasoning_schema_json,
                input_schema_json, output_schema_json, skill_config_json, rule_templates_json,
                risk_mapping_rules_json, compiled_dsl_json, validation_result, validation_messages_json,
-               logic_notes, runtime_mode
+               logic_notes, runtime_mode, evidence_convergence_json
         FROM skill_versions
         WHERE skill_id = %s
         ORDER BY created_at DESC
@@ -1336,6 +1336,18 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
     report_template = _resolve_structured_object("report_template", "report_template_json")
     authoring_meta = _resolve_structured_object("authoring_meta", "authoring_meta_json")
     reasoning_schema = _resolve_structured_object("reasoning_schema", "reasoning_schema_json")
+    # Evidence-convergence (ECL) config: the editor/API save path does NOT carry
+    # evidence_convergence (it's not in CreateSkillVersionRequest), so when the
+    # caller omits the key we inherit it from the latest version instead of
+    # silently NULLing it on every re-save. An explicit key (incl. null) overrides.
+    if "evidence_convergence" in payload:
+        evidence_convergence_json = (
+            dumps_json(payload["evidence_convergence"])
+            if payload["evidence_convergence"] is not None
+            else None
+        )
+    else:
+        evidence_convergence_json = (prev_structured_version or {}).get("evidence_convergence_json")
     if launch_contract is None:
         from app.services.launch_contract_service import infer_launch_contract
 
@@ -1561,7 +1573,7 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
             dumps_json(output_object_types),
             payload.get("method_version"),
             payload.get("method_compile_hash"),
-            dumps_json(payload.get("evidence_convergence")) if payload.get("evidence_convergence") is not None else None,
+            evidence_convergence_json,
             utc_now_iso(),
         ),
     )

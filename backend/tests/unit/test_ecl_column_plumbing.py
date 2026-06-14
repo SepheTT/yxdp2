@@ -109,9 +109,10 @@ class TestEclPlumbing(unittest.TestCase):
         self.assertTrue(json.loads(raw)["enabled"])
 
     def test_markdown_create_persists_ecl_via_overrides(self):
-        """Materialize's persistence path: create_skill_from_markdown ->
-        _create_general_version reads overrides['evidence_convergence'] (materialize
-        re-parses skill.pkg.json into that override on the local-upload path)."""
+        """Covers only the persistence leg: create_skill_from_markdown ->
+        _create_general_version reads overrides['evidence_convergence']. The full
+        materialize chain (skill.pkg.json re-parse -> this call) is covered separately
+        by test_materialize_local_package_real_path_persists_ecl."""
         from app.services.skill_service import create_skill_from_markdown
 
         md = "---\nname: t\nexecution_profile: general_flexible\ncategory: general\n---\n\n# t\n\nbody\n"
@@ -129,6 +130,107 @@ class TestEclPlumbing(unittest.TestCase):
         )
         raw = self._ecl(res["version_id"])
         self.assertIsNotNone(raw, "_create_general_version dropped ECL from overrides")
+        self.assertTrue(json.loads(raw)["enabled"])
+
+    def test_materialize_local_package_real_path_persists_ecl(self):
+        """The REAL local-package materialize path (what POST .../materialize runs).
+
+        Every other materialize test mocks create_skill_from_markdown, which is exactly
+        why two defects slipped through: (1) materialize called it with raw_text= — a
+        kwarg the function doesn't accept, an unconditional TypeError; (2) the ECL
+        re-parse of skill.pkg.json was never exercised end-to-end. Here
+        create_skill_from_markdown runs for real against a live conn; only the
+        package-registry bookkeeping (get/update + portable payload) is stubbed.
+        """
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        from app.services.local_skill_package_service import materialize_local_skill_package
+        from app.services.skill_package_service import create_skill_package
+
+        code = f"t-ecl-mat-{uuid.uuid4().hex[:8]}"
+        skill_md = (
+            "---\n"
+            f"name: {code}\n"
+            "description: ecl materialize test\n"
+            "execution_profile: general_flexible\n"
+            "category: general\n"
+            "---\n\n"
+            f"# {code}\n\nbody\n"
+        )
+        pkg_json = json.dumps(
+            {"skill_code": code, "evidence_convergence": {"enabled": True, "kb_ref": "k"}}
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle_root = Path(tmp) / "bundle"
+            bundle_root.mkdir(parents=True, exist_ok=True)
+            (bundle_root / "SKILL.md").write_text(skill_md, encoding="utf-8")
+            (bundle_root / "skill.pkg.json").write_text(pkg_json, encoding="utf-8")
+            # In production the import step creates the skill_packages row before
+            # materialize references it (skill_versions.package_id FK). Mirror that.
+            create_skill_package(
+                self.conn,
+                package_id="pkg-ecl",
+                owner_user_id="owner-ecl-test",
+                source_type="local_upload",
+                pack_format="prompt_md",
+                bundle_root_path=str(bundle_root),
+            )
+            item = {
+                "package_id": "pkg-ecl",
+                "bundle_root_path": str(bundle_root),
+                "pack_format": "prompt_md",
+                "compatibility_status": "compatible",
+                "compatibility_report": {
+                    "suggested_runtime_mode": "default",
+                    "suggested_execution_protocol": "code_block_v1",
+                },
+                "manifest": {"entry": "SKILL.md"},
+                "materialized_skill_id": None,
+                "materialized_version_id": None,
+                "source_ref": "SKILL.md",
+            }
+            with patch(
+                "app.services.local_skill_package_service.get_skill_package",
+                side_effect=[item, {"package_id": "pkg-ecl"}],
+            ), patch(
+                "app.services.local_skill_package_service.update_skill_package_materialization"
+            ), patch(
+                "app.services.local_skill_package_service._apply_portable_method_payload_to_version"
+            ):
+                result = materialize_local_skill_package(
+                    self.conn,
+                    package_id="pkg-ecl",
+                    owner_user_id="owner-ecl-test",
+                    is_admin=True,
+                )
+        raw = self._ecl(result["version_id"])
+        self.assertIsNotNone(raw, "materialize dropped ECL from skill.pkg.json")
+        self.assertTrue(json.loads(raw)["enabled"])
+
+    def test_new_version_without_payload_inherits_ecl(self):
+        """Real editor/API save (POST /skills/{id}/versions) does NOT send
+        evidence_convergence (it's not in CreateSkillVersionRequest). Saving a new
+        version of an ECL skill must inherit ECL from the previous published version,
+        not silently NULL it out."""
+        from app.services.skill_service import create_skill_version, publish_version
+
+        sid = self._make_skill()
+        v1 = self._make_version(sid)  # carries evidence_convergence
+        publish_version(self.conn, sid, v1, "publish v1 with ECL")
+        # v2: a normal edit save — payload has NO evidence_convergence key (real API shape)
+        v2 = create_skill_version(
+            self.conn,
+            sid,
+            {
+                "version_label": "v2",
+                "runtime_mode": "deep_agent",
+                "execution_protocol": "tool_runtime_v1",
+            },
+        )
+        raw = self._ecl(v2)
+        self.assertIsNotNone(raw, "new version silently dropped ECL (must inherit from prev published)")
         self.assertTrue(json.loads(raw)["enabled"])
 
     def test_hidden_from_non_owner_visible_to_owner(self):
