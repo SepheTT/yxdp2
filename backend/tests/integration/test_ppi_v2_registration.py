@@ -1,14 +1,20 @@
 """A1a/A1b: PPI-Single Agentic v2 clone + registration tests.
 
-A1a (this commit): pure-file clone invariant — v2 mirrors v1 except identity
-(skill.pkg.json). No DB, no app imports; runs anywhere with stdlib.
+A1a: pure-file clone invariant — v2 mirrors v1 except identity (skill.pkg.json).
+No DB, no app imports; runs anywhere with stdlib.
+
+A1b: the registration script publishes v2 as a runnable, *published* deep_agent +
+tool_runtime_v1 skill carrying its ECL declaration. DB-backed; each test runs inside
+a single rolled-back transaction (no fixed identifiers, nothing persists).
 """
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import json
 import pathlib
 import unittest
+import uuid
 
 V1 = pathlib.Path("storage/skill-templates/ppi-single-agentic")
 V2 = pathlib.Path("storage/skill-templates/ppi-single-agentic-v2")
@@ -60,6 +66,79 @@ class TestPpiV2BundleClone(unittest.TestCase):
             tracked,
             f"v2 KB sqlite is NOT git-tracked (gitignore trap; needs `git add -f`): {kb}",
         )
+
+
+def _load_publish_script():
+    """Load scripts/publish_ppi_single_agentic_v2_skill.py by path (scripts/ is not a
+    package). Module top-level is import-safe — app.* imports are lazy inside publish()."""
+    root = pathlib.Path(__file__).resolve().parents[3]
+    script = root / "scripts" / "publish_ppi_single_agentic_v2_skill.py"
+    spec = importlib.util.spec_from_file_location("publish_ppi_v2_script", script)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class TestPpiV2Registration(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.script = _load_publish_script()
+
+    def setUp(self):
+        from app.core.database import get_conn
+
+        self._ctx = get_conn()
+        self.conn = self._ctx.__enter__()
+
+    def tearDown(self):
+        try:
+            self.conn.rollback()  # nothing persists — UUID identity + full rollback
+        finally:
+            self._ctx.__exit__(None, None, None)
+
+    def test_publish_registers_v2_as_published_ecl_skill(self):
+        from app.core.database import fetch_one
+
+        code = f"t-ppi-v2-{uuid.uuid4().hex[:8]}"  # UUID code AND name → never hits real v2
+        result = self.script.publish(
+            self.conn, skill_code=code, skill_name=code, do_commit=False
+        )
+        sid, vid = result["skill_id"], result["version_id"]
+
+        sv = fetch_one(
+            self.conn,
+            """SELECT is_published, runtime_mode, execution_protocol,
+                      launch_contract_json, evidence_convergence_json
+               FROM skill_versions WHERE skill_version_id = %s""",
+            (vid,),
+        )
+        s = fetch_one(
+            self.conn, "SELECT skill_code, status FROM skills WHERE skill_id = %s", (sid,)
+        )
+
+        # ① ECL declaration persisted + enabled (A0-1)
+        self.assertIsNotNone(sv["evidence_convergence_json"], "ECL not persisted")
+        self.assertIs(json.loads(sv["evidence_convergence_json"])["enabled"], True)
+        # ② deep_agent + tool_runtime_v1 (the v2 runtime, not downgraded)
+        self.assertEqual(sv["runtime_mode"], "deep_agent")
+        self.assertEqual(sv["execution_protocol"], "tool_runtime_v1")
+        # ③ a separate, isolated skill (our UUID code), distinct from the real v1 if present
+        self.assertEqual(s["skill_code"], code)
+        v1 = fetch_one(
+            self.conn,
+            "SELECT skill_id FROM skills WHERE skill_code = %s",
+            ("platform-ppi-single-agentic",),
+        )
+        if v1:
+            self.assertNotEqual(sid, str(v1["skill_id"]))
+        # ④ launch_contract = job/artifact_preview/json (NOT inferred chat, R10-P0)
+        lc = json.loads(sv["launch_contract_json"])
+        self.assertEqual(lc["mode"], "job")
+        self.assertEqual(lc["result_surface"], "artifact_preview")
+        self.assertIn("json", lc["accepts_file_types"])
+        # ⑤ published state, else active_published can't run it (R11-P0)
+        self.assertEqual(int(sv["is_published"]), 1)
+        self.assertEqual(s["status"], "published")
 
 
 if __name__ == "__main__":
