@@ -61,6 +61,7 @@ def _build_secure_live_root(module, root: Path) -> None:
     fixtures.build_enc(enc_path)
     fixtures.add_same_type_nursing_reversal_case(enc_path)
     fixtures.build_rules(rule_path)
+    fixtures.add_drug_indication_case(enc_path, rule_path)
     with sqlite3.connect(enc_path) as conn:
         conn.execute("ALTER TABLE patient ADD COLUMN patient_name TEXT")
         conn.execute("UPDATE patient SET patient_id=?, patient_name=?", ("ZY0010000099999", "张三"))
@@ -79,6 +80,8 @@ def _build_secure_live_root(module, root: Path) -> None:
         conn.commit()
     notice = root / "notice.txt"
     notice.write_text(fixtures.SAME_TYPE_NURSING_NOTICE + "\n患者张三，住院号ZY0010000099999。", encoding="utf-8")
+    indication_notice = root / "indication-notice.txt"
+    indication_notice.write_text(fixtures.DRUG_INDICATION_NOTICE + "\n患者张三，住院号ZY0010000099999。", encoding="utf-8")
 
     _write_json(
         root / "audit-insufficient.json",
@@ -150,6 +153,7 @@ def _build_secure_live_root(module, root: Path) -> None:
         },
     )
     base_entry = {"enc_sqlite": "live-case.db", "rule_db": "rules.db", "notice_file": "notice.txt"}
+    indication_entry = {"enc_sqlite": "live-case.db", "rule_db": "rules.db", "notice_file": "indication-notice.txt"}
     _write_json(
         root / "secure-live-map.json",
         {
@@ -163,6 +167,7 @@ def _build_secure_live_root(module, root: Path) -> None:
                 "case-yibao-04": base_entry | {"audit_result_file": "audit-insufficient.json"},
                 "case-yibao-05": base_entry | {"audit_result_file": "audit-partial.json"},
                 "case-yibao-06": base_entry | {"audit_result_file": "audit-finalize.json", "reconciliation_file": "reconciliation.json"},
+                "case-yibao-07": indication_entry,
             },
         },
     )
@@ -179,15 +184,15 @@ class YibaoAppealRegressionRunnerTests(unittest.TestCase):
         self.assertEqual(report["result_layers"]["deterministic_fixture"], "pass")
         self.assertEqual(report["result_layers"]["secure_live_replay"], "not_run")
         self.assertEqual(report["result_layers"]["external_smoke"], "not_run")
-        self.assertEqual(len(report["cases"]), 6)
+        self.assertEqual(len(report["cases"]), 7)
         self.assertTrue(all(case["status"] == "pass" for case in report["cases"]))
         product_ids = {
             case["assertions"][0]["assertion_id"]
             for case in report["cases"]
             if case.get("assertions")
         }
-        self.assertEqual(product_ids, {f"YA-P-{idx:03d}" for idx in range(1, 7)})
-        self.assertEqual(len(report["clinical_assertions"]), 6)
+        self.assertEqual(product_ids, {f"YA-P-{idx:03d}" for idx in range(1, 8)})
+        self.assertEqual(len(report["clinical_assertions"]), 7)
         self.assertTrue(all(item["enforced"] is False for item in report["clinical_assertions"]))
         self.assertTrue(all(item["blocks_pr4_2"] is False for item in report["clinical_assertions"]))
 
@@ -235,6 +240,37 @@ class YibaoAppealRegressionRunnerTests(unittest.TestCase):
         self.assertIn("case-yibao-03", rendered)
         self.assertIn("YA-P-003", rendered)
 
+    def test_case_07_regression_failure_blocks_with_specific_assertion(self):
+        module = _load_runner()
+
+        def broken_case(assertion):
+            return module._case_result(
+                assertion["case_alias"],
+                assertion,
+                [
+                    module._check(
+                        "forced_drug_indication_regression",
+                        False,
+                        "drug indication basis gate",
+                        "promoted without basis",
+                    )
+                ],
+            )
+
+        with patch.dict(module.CASE_RUNNERS, {"YA-P-007": broken_case}):
+            report = module.build_report(_args(module))
+
+        rendered = json.dumps(report, ensure_ascii=False)
+        failed_case = next(case for case in report["cases"] if case["case_alias"] == "case-yibao-07")
+
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["result_layers"]["deterministic_fixture"], "failed")
+        self.assertEqual(failed_case["status"], "failed")
+        self.assertEqual(failed_case["assertions"][0]["assertion_id"], "YA-P-007")
+        self.assertIn("forced_drug_indication_regression", rendered)
+        self.assertIn("case-yibao-07", rendered)
+        self.assertIn("YA-P-007", rendered)
+
     def test_secure_live_placeholder_is_manual_data_required_and_blocks_when_requested(self):
         module = _load_runner()
 
@@ -256,7 +292,7 @@ class YibaoAppealRegressionRunnerTests(unittest.TestCase):
         rendered = json.dumps(report, ensure_ascii=False)
 
         self.assertIn(report["result_layers"]["secure_live_replay"], {"pass", "failed"})
-        self.assertEqual(len(secure_cases), 6)
+        self.assertEqual(len(secure_cases), 7)
         self.assertTrue(all(case["case_alias"].startswith("case-yibao-") for case in secure_cases))
         self.assertTrue(all(case["execution_layer"] == "secure-live" for case in secure_cases))
         modes = {
@@ -269,7 +305,8 @@ class YibaoAppealRegressionRunnerTests(unittest.TestCase):
         self.assertEqual(modes["YA-P-004"], "secure_live_assembler_projection")
         self.assertEqual(modes["YA-P-005"], "secure_live_assembler_projection")
         self.assertEqual(modes["YA-P-006"], "secure_live_finalize_projection")
-        for token in ["张三", "ZY0010000099999", "live-case.db", "rules.db", "notice.txt", "secure-live-map.json", "/tmp/", ".sqlite"]:
+        self.assertEqual(modes["YA-P-007"], "secure_live_reconciliation_projection")
+        for token in ["张三", "ZY0010000099999", "live-case.db", "rules.db", "notice.txt", "indication-notice.txt", "secure-live-map.json", "/tmp/", ".sqlite"]:
             self.assertNotIn(token, rendered)
         self.assertIn("case-yibao-01", rendered)
 
@@ -326,7 +363,7 @@ class YibaoAppealRegressionRunnerTests(unittest.TestCase):
         ]
         for token in forbidden:
             self.assertNotIn(token, rendered)
-        for idx in range(1, 7):
+        for idx in range(1, 8):
             self.assertIn(f"case-yibao-{idx:02d}", rendered)
 
     def test_output_file_is_machine_readable(self):
@@ -341,7 +378,7 @@ class YibaoAppealRegressionRunnerTests(unittest.TestCase):
 
         self.assertEqual(parsed["schema_version"], "business-regression-report/v1")
         self.assertTrue(parsed["ok"])
-        self.assertEqual(parsed["golden_matrix"]["product_assertion_count"], 6)
+        self.assertEqual(parsed["golden_matrix"]["product_assertion_count"], 7)
 
 
 if __name__ == "__main__":

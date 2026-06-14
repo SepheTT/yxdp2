@@ -928,6 +928,140 @@ def run_ya_p_006(assertion: dict[str, Any]) -> dict[str, Any]:
         return _case_result("case-yibao-06", assertion, case_checks)
 
 
+def run_ya_p_007(assertion: dict[str, Any]) -> dict[str, Any]:
+    with yibao_fixture_env() as env:
+        import fixtures  # type: ignore  # noqa: import-not-found
+
+        fixtures.add_drug_indication_case(env.enc_path, env.rule_path)
+        fixtures.write_notice(env.work_dir, fixtures.DRUG_INDICATION_NOTICE)
+        for name in ("resolve_context", "notice_points", "match_rules", "evaluate_deterministic", "reconcile"):
+            _run_module(name)
+        points = _json_read(env.work_dir / "notice_points.json").get("points") or []
+        point = points[0] if points else {}
+        reconciliation_checks = _json_read(env.work_dir / "reconciliation.json").get("checks") or []
+        rule_checks = [
+            check
+            for check in reconciliation_checks
+            if isinstance(check, dict) and check.get("check_type") == "rule_applicability"
+        ]
+        rule_check = rule_checks[0] if rule_checks else {}
+        drug_rule_evidence = [
+            ev
+            for ev in rule_check.get("source_evidence") or []
+            if isinstance(ev, dict) and ev.get("evidence_type") == "drug_rule"
+        ]
+
+    missing_basis_artifact = _build_artifact_with_inputs(
+        audit_context={"mode": "comprehensive", "source_kind": "structured"},
+        notice_points={
+            "points": [
+                {
+                    "point_id": "P1",
+                    "alleged_item": "synthetic drug indication item",
+                    "alleged_violation_type": "药品限适应症",
+                    "policy_limit": "synthetic indication scope",
+                }
+            ]
+        },
+        reconciliation={
+            "checks": [
+                {
+                    "point_id": "P1",
+                    "check_id": "P1-rule",
+                    "check_type": "rule_applicability",
+                    "discrepancy": False,
+                    "status": "valid",
+                    "rule_applicability_status": "needs_review",
+                    "rule_id": None,
+                    "policy_basis_status": "basis_missing",
+                    "db_proof": "applicable drug indication rules -> 0",
+                    "detail": "本地规则库未命中该药品限适应症依据，需补充医保政策或药品说明书",
+                }
+            ]
+        },
+        audit_result={
+            "mode": "comprehensive",
+            "findings": [],
+            "appeal_items": [
+                {
+                    "point_id": "P1",
+                    "alleged_item": "synthetic drug indication item",
+                    "support_status": "insufficient_info",
+                    "reasoning": "缺少药品限适应症依据。",
+                    "evidence": [],
+                }
+            ],
+            "reconciliation": [],
+        },
+    )
+    missing_item = missing_basis_artifact["appeal_items"][0]
+    missing_materials = " ".join(str(value) for value in missing_item.get("required_materials") or [])
+
+    bound_basis_artifact = _build_artifact_with_inputs(
+        audit_context={"mode": "comprehensive", "source_kind": "structured"},
+        notice_points={
+            "points": [
+                {
+                    "point_id": "P1",
+                    "alleged_item": "synthetic drug indication item",
+                    "alleged_violation_type": "药品限适应症",
+                    "policy_limit": "synthetic indication scope",
+                }
+            ]
+        },
+        reconciliation={
+            "checks": [
+                {
+                    "point_id": "P1",
+                    "check_id": "P1-rule",
+                    "check_type": "rule_applicability",
+                    "discrepancy": False,
+                    "status": "valid",
+                    "rule_applicability_status": "applicable",
+                    "rule_id": "DR-IND-SYNTH",
+                    "policy_basis_status": "basis_found",
+                    "source_evidence_ids": ["RULE-DR-IND-SYNTH"],
+                    "source_evidence": [
+                        {
+                            "evidence_id": "RULE-DR-IND-SYNTH",
+                            "evidence_type": "drug_rule",
+                            "excerpt": "synthetic indication policy basis",
+                        }
+                    ],
+                }
+            ]
+        },
+        audit_result={
+            "mode": "comprehensive",
+            "findings": [],
+            "appeal_items": [
+                {
+                    "point_id": "P1",
+                    "alleged_item": "synthetic drug indication item",
+                    "support_status": "strong_support",
+                    "reasoning": "Drug indication basis is bound.",
+                    "policy_basis": {"rule_id": "DR-IND-SYNTH", "basis": "synthetic indication policy basis"},
+                    "evidence": [{"evidence_id": "RULE-DR-IND-SYNTH", "evidence_type": "drug_rule", "excerpt": "synthetic indication policy basis"}],
+                }
+            ],
+            "reconciliation": [],
+        },
+    )
+    bound_item = bound_basis_artifact["appeal_items"][0]
+    allowed = _allowed_expected(str(assertion.get("expected_support_status") or ""))
+    case_checks = [
+        _check("indication_notice_parsed", point.get("alleged_violation_type") == "药品限适应症", "药品限适应症", point.get("alleged_violation_type")),
+        _check("policy_limit_extracted", bool(point.get("policy_limit")), "policy limit present", {"present": bool(point.get("policy_limit"))}),
+        _check("drug_rule_basis_missing_projection", rule_check.get("policy_basis_status") == "basis_missing" and rule_check.get("rule_applicability_status") == "needs_review", "basis_missing + needs_review", {"policy_basis_status": rule_check.get("policy_basis_status"), "rule_applicability_status": rule_check.get("rule_applicability_status")}),
+        _check("no_drug_rule_evidence_when_basis_missing", not drug_rule_evidence, "no drug_rule evidence when basis is missing", {"drug_rule_evidence_count": _safe_count(drug_rule_evidence)}),
+        _check("support_status", missing_item.get("support_status") in allowed, sorted(allowed), missing_item.get("support_status")),
+        _check("missing_basis_not_promoted", missing_item.get("support_status") != "strong_support", "not strong_support", missing_item.get("support_status")),
+        _check("required_materials_mention_indication_basis", _contains_any(missing_materials, ["说明书", "医保", "适应症", "限制用药规则"]), "materials request indication policy or label basis", missing_materials),
+        _check("bound_support_has_drug_rule_basis", bound_item.get("support_status") == "strong_support" and bool(bound_item.get("policy_basis")) and bool(bound_item.get("evidence_ids")), "strong support only with drug_rule/policy basis", {"support_status": bound_item.get("support_status"), "policy_basis_present": bool(bound_item.get("policy_basis")), "evidence_id_count": _safe_count(bound_item.get("evidence_ids"))}),
+    ]
+    return _case_result("case-yibao-07", assertion, case_checks)
+
+
 CASE_RUNNERS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     "YA-P-001": run_ya_p_001,
     "YA-P-002": run_ya_p_002,
@@ -935,6 +1069,7 @@ CASE_RUNNERS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     "YA-P-004": run_ya_p_004,
     "YA-P-005": run_ya_p_005,
     "YA-P-006": run_ya_p_006,
+    "YA-P-007": run_ya_p_007,
 }
 
 
@@ -1221,6 +1356,51 @@ def _secure_live_case_006(assertion: dict[str, Any], env: SecureLiveEnv, root: P
     )
 
 
+def _secure_live_case_007(assertion: dict[str, Any], env: SecureLiveEnv, root: Path) -> dict[str, Any]:
+    checks, notice_points, _reconciliation = _run_secure_live_reconcile(env)
+    points = [
+        point
+        for point in notice_points.get("points") or []
+        if isinstance(point, dict) and point.get("alleged_violation_type") == "药品限适应症"
+    ]
+    rule_checks = [
+        check
+        for check in checks
+        if isinstance(check, dict) and check.get("check_type") == "rule_applicability"
+    ]
+    basis_found = [
+        check
+        for check in rule_checks
+        if check.get("policy_basis_status") == "basis_found" and check.get("rule_id")
+    ]
+    basis_missing = [
+        check
+        for check in rule_checks
+        if check.get("policy_basis_status") == "basis_missing"
+        or check.get("rule_applicability_status") == "needs_review"
+    ]
+    drug_rule_evidence_count = 0
+    for check in basis_found:
+        drug_rule_evidence_count += _safe_count(
+            [ev for ev in check.get("source_evidence") or [] if isinstance(ev, dict) and ev.get("evidence_type") == "drug_rule"]
+        )
+    allowed = _allowed_expected(str(assertion.get("expected_support_status") or ""))
+    actual_support_status = "manual_review" if basis_found else "insufficient_info"
+    return _case_result(
+        "case-yibao-07",
+        assertion,
+        [
+            _check("drug_indication_point_present", bool(points), "drug indication point exists", {"point_count": _safe_count(points)}),
+            _check("drug_rule_applicability_checked", bool(rule_checks), "rule_applicability check exists", {"rule_check_count": _safe_count(rule_checks)}),
+            _check("basis_gate_observed", bool(basis_found or basis_missing), "basis_found or basis_missing observed", {"basis_found_count": _safe_count(basis_found), "basis_missing_count": _safe_count(basis_missing)}),
+            _check("missing_basis_keeps_insufficient_info", bool(basis_found) or actual_support_status in allowed, sorted(allowed), actual_support_status),
+            _check("basis_found_has_drug_rule_evidence", not basis_found or drug_rule_evidence_count > 0, "drug_rule evidence when basis is found", {"drug_rule_evidence_count": drug_rule_evidence_count}),
+        ],
+        execution_layer="secure-live",
+        check_mode="secure_live_reconciliation_projection",
+    )
+
+
 SECURE_LIVE_CASE_RUNNERS: dict[str, Callable[[dict[str, Any], SecureLiveEnv, Path], dict[str, Any]]] = {
     "YA-P-001": _secure_live_case_001,
     "YA-P-002": _secure_live_case_002,
@@ -1228,6 +1408,7 @@ SECURE_LIVE_CASE_RUNNERS: dict[str, Callable[[dict[str, Any], SecureLiveEnv, Pat
     "YA-P-004": _secure_live_case_004,
     "YA-P-005": _secure_live_case_005,
     "YA-P-006": _secure_live_case_006,
+    "YA-P-007": _secure_live_case_007,
 }
 
 

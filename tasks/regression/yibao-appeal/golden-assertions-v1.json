@@ -359,6 +359,66 @@
       "rationale": "The assertion keeps the external artifact contract robust against schema drift and empty output."
     },
     {
+      "assertion_id": "YA-P-007",
+      "case_alias": "case-yibao-07",
+      "layer": "product",
+      "status": "active",
+      "problem_type": "drug_indication_policy_basis_missing",
+      "input_type": "structured_sqlite",
+      "expected_support_status": "insufficient_info",
+      "required_reasoning": [
+        "drug indication policy basis is required before support",
+        "missing applicable drug_rule or indication basis keeps the result insufficient_info"
+      ],
+      "forbidden_reasoning": [
+        "notice text alone confirms drug indication violation",
+        "strong support without drug_rule basis or indication policy evidence",
+        "diagnosis text alone is treated as reimbursement indication signoff"
+      ],
+      "required_evidence": [
+        "drug_rule_basis_or_indication_policy_evidence_for_non_insufficient_support",
+        "policy_limit_or_indication_scope",
+        "diagnosis_evidence_only_as_clinical_signoff_input"
+      ],
+      "required_next_action": "Request the governing drug indication policy, label or instructions, and diagnosis evidence before making a supportable appeal conclusion.",
+      "required_materials": [
+        "drug indication policy basis",
+        "drug label or instruction basis",
+        "diagnosis evidence for the claimed indication"
+      ],
+      "risk_note": "A high-frequency drug indication dispute must not be confirmed from notice wording alone; policy basis and clinical applicability are separate gates.",
+      "allowed_warnings": [
+        "policy basis missing",
+        "clinical signoff pending"
+      ],
+      "source_status": "existing-test-harvest",
+      "applicable_execution_layers": [
+        "fixture-only",
+        "secure-live"
+      ],
+      "source_references": [
+        {
+          "type": "test",
+          "file": "backend/tests/skill_templates/yibao_audit/test_notice_points.py",
+          "test_name": "test_drug_indication_notice_is_parsed_and_mapped",
+          "asserts": "Drug indication notice is parsed to the drug item, policy limit, matched code, and candidate drug rule id."
+        },
+        {
+          "type": "test",
+          "file": "backend/tests/skill_templates/yibao_audit/test_external_result_artifact.py",
+          "test_name": "test_missing_drug_policy_rule_does_not_promote_to_support",
+          "asserts": "Drug policy-rule absence keeps the external result insufficient and requests governing materials."
+        },
+        {
+          "type": "test",
+          "file": "backend/tests/skill_templates/yibao_audit/test_reconcile.py",
+          "test_name": "test_drug_child_forbidden_with_rule_materializes_rule_evidence",
+          "asserts": "The generic drug-rule path materializes drug_rule evidence when an applicable drug rule is present."
+        }
+      ],
+      "rationale": "The assertion adds the real high-frequency drug-indication dispute shape while preserving the existing drug evidence gate: structural support requires an applicable drug_rule or indication basis, and clinical validity remains pending signoff."
+    },
+    {
       "assertion_id": "YA-C-001",
       "case_alias": "case-yibao-01",
       "layer": "clinical",
@@ -560,6 +620,43 @@
         "normalization note"
       ],
       "risk_note": "Schema robustness does not guarantee the normalized wording is clinically acceptable.",
+      "allowed_warnings": [
+        "non-blocking clinical signoff pending"
+      ],
+      "source_status": "existing-test-harvest",
+      "applicable_execution_layers": [
+        "secure-live"
+      ],
+      "source_references": [],
+      "rationale": "Clinical layer is a question for human signoff and must not block PR4-2."
+    },
+    {
+      "assertion_id": "YA-C-007",
+      "case_alias": "case-yibao-07",
+      "layer": "clinical",
+      "status": "pending_clinical_signoff",
+      "problem_type": "drug_indication_policy_basis_missing",
+      "input_type": "structured_sqlite",
+      "expected_support_status": "pending_clinical_signoff",
+      "required_reasoning": [
+        "clinical owner must decide whether the actual diagnosis satisfies the reimbursement indication"
+      ],
+      "forbidden_reasoning": [
+        "clinical pass or fail encoded in PR4-2"
+      ],
+      "required_evidence": [
+        "drug indication policy basis",
+        "diagnosis evidence",
+        "applicability explanation"
+      ],
+      "required_next_action": "Ask whether the patient's actual diagnosis satisfies the drug reimbursement indication and whether any exception applies.",
+      "required_materials": [
+        "product-owner mapped sample",
+        "drug indication policy basis",
+        "diagnosis evidence",
+        "clinical applicability explanation"
+      ],
+      "risk_note": "Product gate proves evidence binding; clinical or policy owner must decide whether the indication restriction is substantively met.",
       "allowed_warnings": [
         "non-blocking clinical signoff pending"
       ],
