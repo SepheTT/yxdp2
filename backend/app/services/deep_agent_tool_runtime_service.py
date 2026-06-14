@@ -1487,8 +1487,14 @@ def run_tool_runtime_agent(
     llm_config: Optional[dict] = None,
     runtime_files: list[dict] | None = None,
     progress_callback: Optional[Callable[[dict[str, Any]], None]] = None,
+    evidence_convergence: dict | None = None,
 ) -> dict:
-    """Run imported bundle skills with structured tool-calling in the sandbox."""
+    """Run imported bundle skills with structured tool-calling in the sandbox.
+
+    `evidence_convergence` is the parsed ECL config for this run (or None when the
+    global flag is off / the skill didn't declare it). Phase A only accepts it; the
+    convergence gate + verifier that consume it land in A4.
+    """
     settings = get_settings()
     image = agent_policy.get("sandbox_image") or settings.sandbox_image
     timeout = settings.sandbox_timeout_seconds

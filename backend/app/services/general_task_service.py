@@ -3671,6 +3671,22 @@ def _execute_deep_agent(
     execution_protocol = _resolve_execution_protocol(version)
 
     if execution_protocol == "tool_runtime_v1":
+        # ECL input seam (A2.5, no-op in Phase A): parse the skill's declared
+        # evidence_convergence config into a dict ONLY when the global flag is on.
+        # Flag-off and any malformed config degrade to None so a run that works
+        # today can never break — nothing consumes the value until A4.
+        evidence_convergence_input: dict | None = None
+        if get_settings().evidence_convergence_enabled:
+            _ecl_raw = version.get("evidence_convergence_json")
+            try:
+                _ecl_parsed = (
+                    json_mod.loads(_ecl_raw)
+                    if isinstance(_ecl_raw, str) and _ecl_raw
+                    else _ecl_raw
+                )
+                evidence_convergence_input = _ecl_parsed if isinstance(_ecl_parsed, dict) else None
+            except (ValueError, TypeError):
+                evidence_convergence_input = None
         return run_tool_runtime_agent(
             run_id=run_id,
             system_prompt=system_prompt,
@@ -3681,6 +3697,7 @@ def _execute_deep_agent(
             llm_config=llm_config,
             runtime_files=runtime_files,
             progress_callback=progress_callback,
+            evidence_convergence=evidence_convergence_input,
         )
 
     return run_deep_agent(
