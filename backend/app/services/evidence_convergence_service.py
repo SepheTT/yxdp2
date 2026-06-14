@@ -417,9 +417,14 @@ def run_evidence_verifier(
         trace["checked"] += 1
 
         sb = _source_backed_evidence(finding)
+        cap_stripped = 0
         if len(sb) > max_snippets:  # strip unverified overflow (not trusted)
+            cap_stripped = len(sb) - max_snippets
             overflow = {id(e) for e in sb[max_snippets:]}
             finding["evidence"] = [e for e in (finding.get("evidence") or []) if id(e) not in overflow]
+            # the truncation IS a platform modification — count it so the audit
+            # summary doesn't under-report degraded (Codex P2).
+            trace["stripped"] += cap_stripped
             caps["evidence_snippets_truncated"] = caps.get("evidence_snippets_truncated", 0) + 1
             sb = sb[:max_snippets]
 
@@ -436,7 +441,7 @@ def run_evidence_verifier(
             finding["gate_reason"] = "G1_no_source_backed"
             trace["downgraded"] += 1
             trace["degraded"] += 1
-        elif n_stripped > 0:  # weakened (evidence stripped) but still source-backed
+        elif n_stripped > 0 or cap_stripped > 0:  # weakened (evidence stripped) but kept
             trace["degraded"] += 1
 
     return {"trace": trace, "caps": caps}

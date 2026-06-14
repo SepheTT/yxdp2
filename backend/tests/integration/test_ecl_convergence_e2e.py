@@ -1,18 +1,22 @@
-"""A4.6: ECL acceptance — flag-OFF zero-change seam + real-snapshot-path gate.
+"""A4.6: ECL acceptance — flag-OFF zero-change seam + real-KB gate paths.
 
 1. flag-OFF: with EVIDENCE_CONVERGENCE_ENABLED=false the runtime seam passes
    evidence_convergence=None into run_tool_runtime_agent even for an ECL-declared
    version → the finalize hook is never invoked (root cause of zero-change). flag-ON
    passes the parsed config (the hook activates).
-2. real-snapshot-path: the gate runs against the REAL distilled KB via a real bundle
-   root (safe-join), confirming G2/G3/G4 work on real evidence_refs (not just a temp
-   sqlite). A verbatim citation is kept; a fabricated quote is G2-blocked.
+2. canonical real KB: the gate runs against the REAL distilled KB via the canonical
+   bundle root (safe-join), confirming G2/G3/G4 work on real evidence_refs (not just a
+   temp sqlite). A verbatim citation is kept; a fabricated quote is G2-blocked.
+3. snapshot-dir: the gate also runs against a publish-snapshot-shaped bundle root
+   (storage/skill-bundles/<version_id>/references/...), the immutable copy A3.S
+   produces, proving safe-join resolves a snapshot bundle_root_path (Codex P2).
 """
 from __future__ import annotations
 
 import os
 import sqlite3
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -58,8 +62,12 @@ class TestFlagOffSeam(unittest.TestCase):
 
 
 @unittest.skipUnless(_KB.is_file(), "real distilled KB not present")
-class TestRealSnapshotPathGate(unittest.TestCase):
-    """Gate against the REAL KB via a real bundle root (safe-join)."""
+class TestCanonicalRealKbGate(unittest.TestCase):
+    """Gate against the REAL KB via the CANONICAL bundle root (safe-join).
+
+    (Codex P2: honestly the canonical bundle, NOT a publish snapshot — the
+    snapshot bundle_root_path shape is covered by TestSnapshotDirGate below.)
+    """
 
     @classmethod
     def setUpClass(cls):
@@ -77,13 +85,13 @@ class TestRealSnapshotPathGate(unittest.TestCase):
         cls.quote = row["quote_text"]
         cls.cfg = {"enabled": True, "kb_ref": "references/ppi_distilled_kb.sqlite"}
 
-    def _gate(self, evidence):
+    def _gate(self, evidence, *, bundle_root=str(_BUNDLE)):
         from app.services.evidence_convergence_service import run_evidence_gate
         result = {"schema_version": "ppi_single_agentic_findings_v1",
                   "records": [{"record_id": "rx1", "findings": [
                       {"finding_id": "f1", "dimension": "ddi", "status": "needs_review",
                        "conclusion": "c", "reasoning": "r", "evidence": evidence}]}]}
-        out = run_evidence_gate(result, self.cfg, bundle_root_path=str(_BUNDLE))
+        out = run_evidence_gate(result, self.cfg, bundle_root_path=bundle_root)
         return out["converged"]["records"][0]["findings"][0]
 
     def test_verbatim_citation_against_real_kb_kept(self):
@@ -98,6 +106,51 @@ class TestRealSnapshotPathGate(unittest.TestCase):
                          "quote_text": "这是知识库里根本不存在的伪造原文片段XYZ", "ref_id": self.ref_id}])
         self.assertEqual(f["status"], "blocked")
         self.assertEqual(f["gate_reason"], "G2_quote_mismatch")
+
+
+@unittest.skipUnless(_KB.is_file(), "real distilled KB not present")
+class TestSnapshotDirGate(unittest.TestCase):
+    """Gate against a PUBLISH-SNAPSHOT-shaped bundle root (Codex P2).
+
+    A3.S copies the bundle into an immutable storage/skill-bundles/<version_id>/ dir
+    and points version_meta.bundle_root_path there. This mirrors that layout (a real KB
+    copied into a versioned snapshot dir) and confirms the gate's safe-join resolves it
+    exactly as it does the canonical dir — the publish-snapshot runtime path.
+    """
+
+    def setUp(self):
+        import shutil
+        self.tmp = tempfile.mkdtemp(prefix="ecl-snap-")
+        # storage/skill-bundles/<version_id>/references/ppi_distilled_kb.sqlite
+        snap = Path(self.tmp) / "skill-bundles" / "ver-abc123" / "references"
+        snap.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(str(_KB), str(snap / "ppi_distilled_kb.sqlite"))
+        self.bundle_root = str(snap.parent)
+        conn = sqlite3.connect(str(_KB))
+        conn.row_factory = sqlite3.Row
+        self.row = conn.execute(
+            "SELECT ref_id, doc_title, quote_text FROM evidence_refs WHERE owner_type='ddi_interaction' "
+            "AND length(quote_text) > 6 LIMIT 1"
+        ).fetchone()
+        conn.close()
+        if not self.row:
+            self.skipTest("no usable ddi_interaction ref in real KB")
+
+    def tearDown(self):
+        import shutil
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_gate_resolves_snapshot_bundle_root(self):
+        from app.services.evidence_convergence_service import run_evidence_gate
+        cfg = {"enabled": True, "kb_ref": "references/ppi_distilled_kb.sqlite"}
+        result = {"schema_version": "ppi_single_agentic_findings_v1",
+                  "records": [{"record_id": "rx1", "findings": [
+                      {"finding_id": "f1", "dimension": "ddi", "status": "needs_review",
+                       "conclusion": "c", "reasoning": "r", "evidence": [
+                           {"source_type": "kb", "doc_title": self.row["doc_title"],
+                            "quote_text": self.row["quote_text"][:6], "ref_id": self.row["ref_id"]}]}]}]}
+        out = run_evidence_gate(result, cfg, bundle_root_path=self.bundle_root)
+        self.assertEqual(out["converged"]["records"][0]["findings"][0]["status"], "needs_review")
 
 
 if __name__ == "__main__":

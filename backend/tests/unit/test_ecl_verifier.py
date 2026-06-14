@@ -198,6 +198,20 @@ class TestEvidenceVerifier(unittest.TestCase):
         self.assertEqual(self._reason(conv, 1), "verifier_cap_exceeded")
         self.assertEqual(out["caps"]["verifier_cap_exceeded"], 1)
 
+    # ── snippet-cap truncation is reported as degraded (Codex P2) ─────
+    def test_snippet_cap_truncation_counts_as_degraded(self):
+        cfg = {"verifier": {"timeout_s": 60, "max_total_timeout_s": 180,
+                            "max_findings": 20, "max_evidence_snippets": 8}}
+        ev9 = [_ev(f"r{i}") for i in range(9)]   # 9 source-backed → 1 over the cap
+        conv = _converged([_finding("f1", status="needs_review", evidence=ev9)])
+        out = self._run(conv, mock=True, ecl_config=cfg)
+        self.assertEqual(len(conv["records"][0]["findings"][0]["evidence"]), 8)
+        self.assertEqual(out["caps"]["evidence_snippets_truncated"], 1)
+        self.assertGreaterEqual(out["trace"]["stripped"], 1)
+        self.assertEqual(out["trace"]["degraded"], 1)
+        from app.services.evidence_convergence_service import build_ecl_summary
+        self.assertEqual(build_ecl_summary(conv, out["trace"])["degraded_count"], 1)
+
     # ── old config compat (P1-4) ─────────────────────────────────────
     def test_missing_max_total_timeout_defaults_180(self):
         from unittest.mock import MagicMock
