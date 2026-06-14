@@ -1637,12 +1637,17 @@ def run_skill_sync(
         duration_ms = int((time.monotonic() - start_ts) * 1000)
         error_text = str(exc)[:500]
         partial_trace = getattr(exc, "partial_trace", None)
+        # A4.0: surface a typed error_stage consistently across all three sinks
+        # (trace payload / DB column / event payload). Plain DeepAgentError has no
+        # error_stage attr → stays "execution" (zero change); EvidenceConvergenceInputError
+        # carries "convergence_input_invalid".
+        error_stage = getattr(exc, "error_stage", "execution")
         try:
             unified_trace = build_general_run_trace_payload(
                 runtime_mode=runtime_mode,
                 agent_trace=partial_trace,
                 workflow_trace=getattr(exc, "workflow_trace", None),
-                error_stage="execution",
+                error_stage=error_stage,
             )
             won = fetch_one(
                 conn,
@@ -1652,7 +1657,7 @@ def run_skill_sync(
                        trace_json = %s, trace_version = %s
                    WHERE run_id = %s AND status = 'running'
                    RETURNING run_id""",
-                (error_text, utc_now_iso(), duration_ms, "execution",
+                (error_text, utc_now_iso(), duration_ms, error_stage,
                  dumps_json(partial_trace) if partial_trace else None,
                  dumps_json(unified_trace) if unified_trace is not None else None,
                  PHASE1_TRACE_VERSION if unified_trace is not None else None,
@@ -1667,7 +1672,7 @@ def run_skill_sync(
                     status="error",
                     label="执行失败",
                     detail=error_text,
-                    payload={"error_stage": "execution"},
+                    payload={"error_stage": error_stage},
                 )
                 conn.commit()
             else:
@@ -4010,12 +4015,15 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
     except Exception as exc:
         logger.exception("General task %s failed", run_id)
         partial_trace = getattr(exc, "partial_trace", None)
+        # A4.0: typed error_stage consistent across trace payload / DB column / event
+        # payload (mirrors run_skill_sync). Plain errors stay "execution".
+        error_stage = getattr(exc, "error_stage", "execution")
         try:
             unified_trace = build_general_run_trace_payload(
                 runtime_mode=str((payload or {}).get("runtime_mode") or "default"),
                 agent_trace=partial_trace,
                 workflow_trace=getattr(exc, "workflow_trace", None),
-                error_stage="execution",
+                error_stage=error_stage,
             )
             with get_conn() as err_conn:
                 won = fetch_one(
@@ -4026,7 +4034,7 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                            trace_json = %s, trace_version = %s
                        WHERE run_id = %s AND status = 'running'
                        RETURNING run_id""",
-                    (str(exc)[:500], utc_now_iso(), "execution",
+                    (str(exc)[:500], utc_now_iso(), error_stage,
                      dumps_json(partial_trace) if partial_trace else None,
                      dumps_json(getattr(exc, "workflow_trace", None)) if getattr(exc, "workflow_trace", None) is not None else None,
                      dumps_json(unified_trace) if unified_trace is not None else None,
@@ -4042,7 +4050,7 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                         status="error",
                         label="执行失败",
                         detail=str(exc)[:500],
-                        payload={"error_stage": "execution"},
+                        payload={"error_stage": error_stage},
                     )
                     err_conn.commit()
                 else:
