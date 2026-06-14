@@ -16,7 +16,7 @@ A2.6 原计划：开关 OFF 时，对同一份合成处方分别跑 v1、v2，�
 
 ## A2.6-light 已验证（committed 测试 `TestPpiV2RuntimeSmokeFlagOff`）
 1. v2 注册 + 发布态正确，经真实 `run_skill_sync` 路由到 **deep_agent + tool_runtime_v1**（未降级）。
-2. 开关 OFF 时 **零 ECL 专属输出/事件污染**：`output_object_json` 为 null、无 `convergence`/`ecl` 命名的 artifact —— 「开关关掉=现网零行为变化」这条安全主张，在真实入口端到端得证。
+2. 开关 OFF 时 **零 ECL 专属输出/事件污染**，三处都断言：①`general_runs.output_object_json` 为 null；②`output_artifacts_json` 无 `convergence`/`evidence_convergence`/`ecl_` 标记的 artifact；③**`general_run_events` 每条事件**（event_type/status/label/detail/payload_json）都不含上述标记（真实 run 确实发了 4 条 lifecycle 事件 started/llm_round_started/completed×2，断言它们全是 ECL-free，非空跑）。run_purpose 用中性值 `phasea_smoke`，使 `ecl_` 标记扫描不会自撞。—— 「开关关掉=现网零行为变化」这条安全主张，在真实入口端到端得证。
 3. run 以 `status=success` 收尾（开关 OFF 路径不报错）。
 
 测试**不断言任何业务结果**（不读 result.json 内容、不比对 finding）。隔离方式：UUID code+name、事务回滚（只回滚 DB）、按 run_id 兜底清沙箱目录；缺 tool_runtime/缺 mock/开关 ON 时 `skipTest`。

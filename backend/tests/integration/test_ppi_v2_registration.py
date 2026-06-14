@@ -216,7 +216,7 @@ class TestPpiV2RuntimeSmokeFlagOff(unittest.TestCase):
     def test_flag_off_v2_routes_tool_runtime_with_no_ecl_pollution(self):
         import uuid as _uuid
 
-        from app.core.database import fetch_one
+        from app.core.database import fetch_all, fetch_one
         from app.services.general_task_service import run_skill_sync
 
         code = f"t-ppi-v2-{_uuid.uuid4().hex[:8]}"
@@ -233,7 +233,7 @@ class TestPpiV2RuntimeSmokeFlagOff(unittest.TestCase):
             version=dict(version),
             input_text=f"prescription_json: {self.SAMPLE}",
             lifecycle_enforcement="active_published",
-            run_purpose="ecl_smoke",
+            run_purpose="phasea_smoke",  # neutral (no "ecl") so the marker scan can't self-match
             run_id_override=run_id,
         )
 
@@ -247,13 +247,37 @@ class TestPpiV2RuntimeSmokeFlagOff(unittest.TestCase):
             (run_id,),
         )
         self.assertEqual(run_row["status"], "success")  # no error from the flag-off path
-        # flag OFF → ZERO ECL output/event pollution
+
+        # flag OFF → ZERO ECL pollution across output object, artifacts AND events.
+        # Markers are the design's distinctive ECL vocabulary; "ecl_" is safe because
+        # run_purpose above is neutral, so nothing benign carries it.
+        ecl_markers = ("convergence", "evidence_convergence", "ecl_")
+
+        def _has_ecl(text: str) -> bool:
+            low = (text or "").lower()
+            return any(m in low for m in ecl_markers)
+
         self.assertIsNone(run_row["output_object_json"], "flag OFF must inject no ECL output object")
         artifacts = json.loads(run_row["output_artifacts_json"] or "[]")
         self.assertFalse(
-            any("convergence" in str(a).lower() or "ecl" in str(a).lower() for a in artifacts),
+            any(_has_ecl(str(a)) for a in artifacts),
             "flag OFF must inject no ECL-specific artifacts",
         )
+        # event pollution: a real run DOES emit lifecycle events; assert none is ECL-named
+        # (event_type / status / label / detail / payload_json all ECL-free).
+        events = fetch_all(
+            self.conn,
+            """SELECT event_type, status, label, detail, payload_json
+               FROM general_run_events WHERE run_id = %s ORDER BY seq""",
+            (run_id,),
+        )
+        self.assertTrue(events, "expected lifecycle events from a real run (else the check is vacuous)")
+        for ev in events:
+            blob = " ".join(
+                str(ev.get(k) or "")
+                for k in ("event_type", "status", "label", "detail", "payload_json")
+            )
+            self.assertFalse(_has_ecl(blob), f"flag OFF emitted an ECL-specific event: {ev.get('event_type')}")
         # NOTE: result.json business content + v1≡v2 structural equivalence are intentionally
         # NOT asserted here — mock cannot produce result.json (see class docstring; A5 gate).
 
