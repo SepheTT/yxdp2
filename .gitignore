@@ -51,6 +51,7 @@ storage/reports/*
 storage/artifacts/
 storage/bundles/
 storage/skill-snapshots/
+storage/skill-bundles/
 storage/qc_runs/
 !storage/uploads/.gitkeep
 !storage/parsed/.gitkeep

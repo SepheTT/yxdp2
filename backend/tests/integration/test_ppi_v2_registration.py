@@ -13,6 +13,8 @@ import hashlib
 import importlib.util
 import json
 import pathlib
+import shutil
+import tempfile
 import unittest
 import uuid
 
@@ -83,6 +85,7 @@ class TestPpiV2Registration(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.script = _load_publish_script()
+        cls.V2_BUNDLE = pathlib.Path("storage/skill-templates/ppi-single-agentic-v2")
 
     def setUp(self):
         from app.core.database import get_conn
@@ -100,9 +103,10 @@ class TestPpiV2Registration(unittest.TestCase):
         from app.core.database import fetch_one
 
         code = f"t-ppi-v2-{uuid.uuid4().hex[:8]}"  # UUID code AND name → never hits real v2
-        result = self.script.publish(
-            self.conn, skill_code=code, skill_name=code, do_commit=False
-        )
+        with tempfile.TemporaryDirectory() as snap:
+            result = self.script.publish(
+                self.conn, skill_code=code, skill_name=code, snapshot_root=snap, do_commit=False
+            )
         sid, vid = result["skill_id"], result["version_id"]
 
         sv = fetch_one(
@@ -139,6 +143,95 @@ class TestPpiV2Registration(unittest.TestCase):
         # ⑤ published state, else active_published can't run it (R11-P0)
         self.assertEqual(int(sv["is_published"]), 1)
         self.assertEqual(s["status"], "published")
+
+    def test_publish_snapshots_immutably(self):
+        """A3.S: publish copies the bundle to an immutable per-version dir; editing the
+        canonical bundle AFTER publish must NOT change the published version's snapshot."""
+        from app.core.database import fetch_one
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            canon = tmp / "canon"
+            shutil.copytree(self.V2_BUNDLE, canon)
+            code = f"t-ppi-v2-{uuid.uuid4().hex[:8]}"
+            res = self.script.publish(
+                self.conn, skill_code=code, skill_name=code,
+                bundle_root=str(canon), snapshot_root=str(tmp / "snaps"), do_commit=False,
+            )
+            snap = pathlib.Path(fetch_one(
+                self.conn,
+                "SELECT bundle_root_path FROM skill_versions WHERE skill_version_id=%s",
+                (res["version_id"],),
+            )["bundle_root_path"])
+            self.assertEqual(snap, (tmp / "snaps" / res["version_id"]).resolve())  # .resolve(): macOS /var symlink
+            self.assertTrue(
+                (snap / "SKILL.md").is_file()
+                and (snap / "references" / "ppi_distilled_kb.sqlite").is_file()
+            )
+            digest = hashlib.sha256((snap / "SKILL.md").read_bytes()).hexdigest()
+            (canon / "SKILL.md").write_text("MUTATED", encoding="utf-8")   # mutate canonical AFTER publish
+            self.assertEqual(hashlib.sha256((snap / "SKILL.md").read_bytes()).hexdigest(), digest)
+
+    def test_publish_runtime_seed_deployable(self):
+        """A3.S: the snapshot path must be carried by the real offline deploy channel
+        (runtime_seed): export classifies it as a storage bundle; import rebases it."""
+        import sys
+
+        from app.core.database import fetch_one
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            canon = tmp / "canon"
+            shutil.copytree(self.V2_BUNDLE, canon)
+            storage = tmp / "storage"
+            code = f"t-ppi-v2-{uuid.uuid4().hex[:8]}"
+            res = self.script.publish(
+                self.conn, skill_code=code, skill_name=code,
+                bundle_root=str(canon), snapshot_root=str(storage / "skill-bundles"), do_commit=False,
+            )
+            vid = res["version_id"]
+            brp = fetch_one(
+                self.conn, "SELECT bundle_root_path FROM skill_versions WHERE skill_version_id=%s", (vid,)
+            )["bundle_root_path"]
+            rsl_path = pathlib.Path(__file__).resolve().parents[3] / "scripts" / "runtime_seed_lib.py"
+            spec = importlib.util.spec_from_file_location("runtime_seed_lib", str(rsl_path))
+            rsl = importlib.util.module_from_spec(spec)
+            sys.modules[spec.name] = rsl   # @dataclass needs registration before exec_module
+            spec.loader.exec_module(rsl)
+            resolved = rsl._resolve_existing_dir(brp, storage)               # export side
+            self.assertIsNotNone(resolved, "runtime_seed export would miss the snapshot bundle")
+            _p, kind, rel = resolved
+            self.assertEqual((kind, rel), ("storage", f"skill-bundles/{vid}"))
+            target = tmp / "target_storage"                                 # import side
+            self.assertEqual(rsl._rebase_storage_path(brp, target), str(target / "skill-bundles" / vid))
+
+    def test_publish_cleans_orphan_snapshot_on_failure(self):
+        """A3.S: filesystem snapshot is not rolled back by the DB txn; on a post-snapshot
+        DB failure the publish must remove the orphan snapshot dir."""
+        from unittest.mock import patch
+
+        import app.core.database as db
+
+        real = db.execute
+
+        def boom(conn, sql, params=None):
+            if "UPDATE skill_versions" in sql and "evidence_convergence_json" in sql:  # re-assert (after snapshot)
+                raise RuntimeError("boom")
+            return real(conn, sql, params)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            canon = tmp / "canon"
+            shutil.copytree(self.V2_BUNDLE, canon)
+            snaps = tmp / "snaps"
+            code = f"orph-{uuid.uuid4().hex[:8]}"
+            with patch.object(db, "execute", side_effect=boom), self.assertRaises(RuntimeError):
+                self.script.publish(
+                    self.conn, skill_code=code, skill_name=code,
+                    bundle_root=str(canon), snapshot_root=str(snaps), do_commit=False,
+                )
+            leftover = list(snaps.glob("*")) if snaps.exists() else []
+            self.assertEqual(leftover, [], f"orphan snapshot not cleaned: {leftover}")
 
 
 class TestPpiV2RuntimeSmokeFlagOff(unittest.TestCase):
@@ -220,22 +313,26 @@ class TestPpiV2RuntimeSmokeFlagOff(unittest.TestCase):
         from app.services.general_task_service import run_skill_sync
 
         code = f"t-ppi-v2-{_uuid.uuid4().hex[:8]}"
-        pub = self.script.publish(self.conn, skill_code=code, skill_name=code, do_commit=False)
-        version = fetch_one(
-            self.conn, "SELECT * FROM skill_versions WHERE skill_version_id = %s", (pub["version_id"],)
-        )
-
         run_id = str(_uuid.uuid4())
         self._run_ids.append(run_id)
-        result = run_skill_sync(
-            self.conn,
-            skill_id=pub["skill_id"],
-            version=dict(version),
-            input_text=f"prescription_json: {self.SAMPLE}",
-            lifecycle_enforcement="active_published",
-            run_purpose="phasea_smoke",  # neutral (no "ecl") so the marker scan can't self-match
-            run_id_override=run_id,
-        )
+        # snapshot must persist through run_skill_sync (it mounts bundle_root_path), so the
+        # publish + run happen inside the tempdir's lifetime.
+        with tempfile.TemporaryDirectory() as snap:
+            pub = self.script.publish(
+                self.conn, skill_code=code, skill_name=code, snapshot_root=snap, do_commit=False
+            )
+            version = fetch_one(
+                self.conn, "SELECT * FROM skill_versions WHERE skill_version_id = %s", (pub["version_id"],)
+            )
+            result = run_skill_sync(
+                self.conn,
+                skill_id=pub["skill_id"],
+                version=dict(version),
+                input_text=f"prescription_json: {self.SAMPLE}",
+                lifecycle_enforcement="active_published",
+                run_purpose="phasea_smoke",  # neutral (no "ecl") so the marker scan can't self-match
+                run_id_override=run_id,
+            )
 
         # entry/routing facts (what mock CAN prove): v2 reaches the deep_agent tool-runtime
         self.assertEqual(result.get("runtime_mode"), "deep_agent")

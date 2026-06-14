@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import sys
 import uuid
 from pathlib import Path
@@ -36,6 +37,7 @@ if str(ROOT / "backend") not in sys.path:
 DEFAULT_SKILL_CODE = "platform-ppi-single-agentic-v2"
 DEFAULT_SKILL_NAME = "PPI-Single Agentic点评V2"
 DEFAULT_BUNDLE_ROOT = str(ROOT / "storage" / "skill-templates" / "ppi-single-agentic-v2")
+DEFAULT_SNAPSHOT_ROOT = str(ROOT / "storage" / "skill-bundles")
 
 CLINICAL_INTENT = (
     "PPI 单药点评（Agentic v2，证据收敛层试点）：所有非证据不足结论必须有可核验原文证据。"
@@ -55,12 +57,24 @@ def _read_pkg(bundle_root: str) -> dict[str, Any]:
     return pkg
 
 
+def _snapshot_bundle(canonical_root: str, snapshot_root: str, version_id: str) -> str:
+    """Copy the canonical bundle into an immutable per-version snapshot dir so later edits
+    to the canonical dir never mutate an already-published version. version_id is a fresh
+    uuid — a pre-existing dir means a collision/bug, so fail loudly (never overwrite)."""
+    dst = Path(snapshot_root) / version_id
+    if dst.exists():
+        raise FileExistsError(f"snapshot already exists (version_id collision?): {dst}")
+    shutil.copytree(canonical_root, dst, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    return str(dst.resolve())
+
+
 def publish(
     conn: Any,
     *,
     skill_code: str = DEFAULT_SKILL_CODE,
     skill_name: str = DEFAULT_SKILL_NAME,
     bundle_root: str = DEFAULT_BUNDLE_ROOT,
+    snapshot_root: str = DEFAULT_SNAPSHOT_ROOT,
     do_commit: bool = True,
 ) -> dict[str, Any]:
     from app.core.database import dumps_json, execute, fetch_one, utc_now_iso
@@ -144,50 +158,57 @@ def publish(
         )
     )
 
-    # 4. re-assert published runtime columns + launch_contract + ECL (mirror yibao :509;
-    #    evidence_convergence_json is the Phase A addition — the authoritative ECL write).
-    release_note = (
-        "ppi_single_agentic v2.0.0: deep_agent + tool_runtime_v1; "
-        "evidence-convergence (ECL) pilot."
-    )
-    execute(
-        conn,
-        """
-        UPDATE skill_versions
-           SET is_published         = 1,
-               release_note         = %s,
-               runtime_mode         = 'deep_agent',
-               runtime_adapter      = 'deep_agent',
-               execution_protocol   = 'tool_runtime_v1',
-               bundle_root_path     = %s,
-               bundle_status        = 'ready',
-               runtime_status       = 'ready',
-               launch_contract_json = %s,
-               entry_shell_policy   = 'auto',
-               compatibility_status = 'compatible',
-               evidence_convergence_json = %s
-         WHERE skill_id = %s AND skill_version_id = %s
-        """,
-        (
-            release_note,
-            bundle_root,
-            dumps_json(launch_contract),
-            dumps_json(evidence_convergence),
-            skill_id,
-            version_id,
-        ),
-    )
+    # 3b. Snapshot the bundle into an immutable per-version dir (A3.S). bundle_root_path
+    #     points at the snapshot, so later canonical edits never mutate this published version.
+    snapshot_path = _snapshot_bundle(bundle_root, snapshot_root, version_id)
+    try:
+        # 4. re-assert published runtime columns + launch_contract + ECL (mirror yibao :509;
+        #    evidence_convergence_json is the Phase A addition — the authoritative ECL write).
+        release_note = (
+            "ppi_single_agentic v2.0.0: deep_agent + tool_runtime_v1; "
+            "evidence-convergence (ECL) pilot."
+        )
+        execute(
+            conn,
+            """
+            UPDATE skill_versions
+               SET is_published         = 1,
+                   release_note         = %s,
+                   runtime_mode         = 'deep_agent',
+                   runtime_adapter      = 'deep_agent',
+                   execution_protocol   = 'tool_runtime_v1',
+                   bundle_root_path     = %s,
+                   bundle_status        = 'ready',
+                   runtime_status       = 'ready',
+                   launch_contract_json = %s,
+                   entry_shell_policy   = 'auto',
+                   compatibility_status = 'compatible',
+                   evidence_convergence_json = %s
+             WHERE skill_id = %s AND skill_version_id = %s
+            """,
+            (
+                release_note,
+                snapshot_path,
+                dumps_json(launch_contract),
+                dumps_json(evidence_convergence),
+                skill_id,
+                version_id,
+            ),
+        )
 
-    # 5. publish the skill (mirror yibao :571; else status stays draft and
-    #    active_published lookup can't find it).
-    execute(
-        conn,
-        "UPDATE skills SET status = 'published', updated_at = %s WHERE skill_id = %s",
-        (utc_now_iso(), skill_id),
-    )
+        # 5. publish the skill (mirror yibao :571; else status stays draft and
+        #    active_published lookup can't find it).
+        execute(
+            conn,
+            "UPDATE skills SET status = 'published', updated_at = %s WHERE skill_id = %s",
+            (utc_now_iso(), skill_id),
+        )
 
-    if do_commit:
-        conn.commit()
+        if do_commit:
+            conn.commit()
+    except Exception:
+        shutil.rmtree(snapshot_path, ignore_errors=True)   # don't orphan the snapshot on DB failure
+        raise
     return {"skill_id": skill_id, "version_id": version_id, "skill_code": skill_code}
 
 
@@ -197,6 +218,8 @@ def main() -> int:
     )
     parser.add_argument("--dsn", help="Postgres DSN (required with --execute)")
     parser.add_argument("--bundle-root", default=DEFAULT_BUNDLE_ROOT)
+    parser.add_argument("--snapshot-root", default=DEFAULT_SNAPSHOT_ROOT,
+                        help="immutable per-version snapshot dir root (bundle_root_path points here)")
     parser.add_argument("--execute", action="store_true", help="MUTATE the DB (default: dry-run)")
     args = parser.parse_args()
 
@@ -218,7 +241,7 @@ def main() -> int:
     from psycopg.rows import dict_row
 
     with psycopg.connect(args.dsn, row_factory=dict_row) as conn:
-        result = publish(conn, bundle_root=args.bundle_root, do_commit=True)
+        result = publish(conn, bundle_root=args.bundle_root, snapshot_root=args.snapshot_root, do_commit=True)
     print(f"[done] published skill_id={result['skill_id']} version_id={result['version_id']}")
     return 0
 
