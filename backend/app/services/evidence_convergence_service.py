@@ -26,11 +26,13 @@ gate (A4a) and will grow the verifier in A4c.
 """
 from __future__ import annotations
 
+import json as _json
 import os
 import sqlite3
+import time
 import unicodedata
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from app.services.general_agent_runtime_service import EvidenceConvergenceInputError
 
@@ -237,3 +239,172 @@ def run_evidence_gate(
             "g4_granularity": "coarse_family",
         },
     }
+
+
+# ─── A4c: independent re-reader (verifier) ────────────────────────────────────
+
+_HARD_STATUSES = frozenset({"reasonable", "needs_review", "unreasonable"})
+_VERIFIER_DEFAULTS = {"timeout_s": 60, "max_total_timeout_s": 180, "max_findings": 20, "max_evidence_snippets": 8}
+
+_VERIFIER_SYSTEM = (
+    "你是药学点评的独立复读员。只看给定的原文片段，判断它能否单独支撑该结论。"
+    "对每条证据给 support_strength：direct（直接陈述该事实）/ indirect_partial（部分相关、需推断）"
+    "/ related_only（仅话题相关、无直接陈述）/ unrelated（不相关）。只降不升，宁严勿宽。"
+    '只输出 JSON：{"evidence":[{"support_strength":"..."}, ...]}，顺序与给定证据一致。'
+)
+
+
+def _iter_findings(converged: dict):
+    for record in (converged or {}).get("records", []) or []:
+        if isinstance(record, dict):
+            for finding in record.get("findings", []) or []:
+                if isinstance(finding, dict):
+                    yield finding
+
+
+def _source_backed_evidence(finding: dict) -> list[dict]:
+    out = []
+    for ev in finding.get("evidence") or []:
+        if isinstance(ev, dict) and not _is_unresolved_lead(ev) and _looks_source_backed(ev):
+            out.append(ev)
+    return out
+
+
+def _build_verifier_messages(finding: dict, sb: list[dict]) -> list[dict]:
+    snippets = [
+        {"i": i, "doc_title": ev.get("doc_title"), "quote_text": ev.get("quote_text")}
+        for i, ev in enumerate(sb)
+    ]
+    user = _json.dumps(
+        {
+            "conclusion": finding.get("conclusion"),
+            "dimension": finding.get("dimension"),
+            "evidence": snippets,
+        },
+        ensure_ascii=False,
+    )
+    return [{"role": "system", "content": _VERIFIER_SYSTEM}, {"role": "user", "content": user}]
+
+
+def _call_verifier(finding, sb, *, mock, timeout, run_id):
+    """Return a verdict dict ({"evidence":[{support_strength}, ...]}) or None on any
+    failure (timeout / empty / parse) → caller fail-closes the finding."""
+    if mock:
+        return {"evidence": [{"support_strength": "direct"} for _ in sb]}
+    try:
+        from app.llm.model_router import resolve_task_model
+        from app.llm.registry_runtime import post_chat_completion
+
+        resp = post_chat_completion(
+            task_name="evidence_verifier",
+            model_override=resolve_task_model("evidence_verifier"),
+            messages=_build_verifier_messages(finding, sb),
+            timeout=timeout,
+            source_context={"source_kind": "general_run", "source_id": run_id, "general_run_id": run_id},
+        )
+        content = (((resp or {}).get("choices") or [{}])[0].get("message") or {}).get("content")
+        if not _is_text(content):
+            return None
+        verdict = _json.loads(content)
+        if not isinstance(verdict, dict) or not isinstance(verdict.get("evidence"), list):
+            return None
+        return verdict
+    except Exception:
+        return None
+
+
+def _apply_verdict(finding: dict, sb: list[dict], verdict: dict, trace: dict) -> None:
+    """Set support_strength per evidence; strip related_only/unrelated (only降不升)."""
+    verdicts = verdict.get("evidence") or []
+    stripped: list[int] = []
+    for i, ev in enumerate(sb):
+        strength = None
+        if i < len(verdicts) and isinstance(verdicts[i], dict):
+            strength = verdicts[i].get("support_strength")
+        if strength in ("related_only", "unrelated"):
+            stripped.append(id(ev))
+            trace["stripped"] += 1
+        else:
+            ev["support_strength"] = strength or "direct"
+    if stripped:
+        finding["evidence"] = [e for e in (finding.get("evidence") or []) if id(e) not in stripped]
+
+
+def run_evidence_verifier(
+    converged: dict,
+    ecl_config: dict,
+    *,
+    run_id: str,
+    monotonic: Callable[[], float] = time.monotonic,
+) -> dict:
+    """Independent re-reader over gate-surviving hard conclusions (modifies
+    `converged` in place). Only降不升: strips evidence the verifier finds
+    related_only/unrelated, then re-applies G1 (source-backed) — a hard conclusion
+    stripped below source-backed becomes blocked (never silently needs_review,
+    never insufficient_info; P1-2/P2-2). Fail-closed: timeout / empty / parse →
+    the affected hard conclusion is blocked (verifier_unavailable). Global budget
+    (P1-2/P1-5): per-call timeout is clamped to min(timeout_s, remaining); once the
+    wall-clock budget is exhausted the rest are blocked (verifier_budget_exceeded).
+    Cap (P1-3): findings beyond max_findings → verifier_cap_exceeded; evidence
+    beyond max_evidence_snippets is stripped (unverified ⇒ not source-backed).
+
+    Audit honesty (P1-4): post_chat_completion routes via task_name=evidence_verifier
+    and the explicit general_run source_context, but record_chat_completion_attempt
+    early-returns under the default registry (MODEL_REGISTRY_ENABLED != "true"), so an
+    audit row is only written when the registry is enabled.
+    """
+    cfg = dict(_VERIFIER_DEFAULTS)
+    cfg.update((ecl_config or {}).get("verifier") or {})
+    max_total = cfg["max_total_timeout_s"]
+    per_finding_timeout = cfg["timeout_s"]
+    max_findings = cfg["max_findings"]
+    max_snippets = cfg["max_evidence_snippets"]
+
+    from app.core.config import get_settings
+
+    mock = bool(getattr(get_settings(), "llm_mock_mode", False))
+    trace = {"checked": 0, "stripped": 0, "downgraded": 0, "model_purpose": cfg.get("model_purpose", "evidence_verifier")}
+    caps: dict[str, Any] = {}
+
+    # Verify only gate survivors that are still hard conclusions.
+    targets = [f for f in _iter_findings(converged) if f.get("status") in _HARD_STATUSES and not f.get("gate_reason")]
+    start = monotonic()
+    verified = 0
+    for finding in targets:
+        if verified >= max_findings:
+            finding["status"] = "blocked"
+            finding["gate_reason"] = "verifier_cap_exceeded"
+            trace["downgraded"] += 1
+            caps["verifier_cap_exceeded"] = caps.get("verifier_cap_exceeded", 0) + 1
+            continue
+        remaining = max_total - (monotonic() - start)
+        if remaining <= 0:
+            finding["status"] = "blocked"
+            finding["gate_reason"] = "verifier_budget_exceeded"
+            trace["downgraded"] += 1
+            caps["verifier_budget_exceeded"] = True
+            continue
+        per_call_timeout = min(per_finding_timeout, remaining)
+        verified += 1
+        trace["checked"] += 1
+
+        sb = _source_backed_evidence(finding)
+        if len(sb) > max_snippets:  # strip unverified overflow (not trusted)
+            overflow = {id(e) for e in sb[max_snippets:]}
+            finding["evidence"] = [e for e in (finding.get("evidence") or []) if id(e) not in overflow]
+            caps["evidence_snippets_truncated"] = caps.get("evidence_snippets_truncated", 0) + 1
+            sb = sb[:max_snippets]
+
+        verdict = _call_verifier(finding, sb, mock=mock, timeout=per_call_timeout, run_id=run_id)
+        if verdict is None:  # fail-closed
+            finding["status"] = "blocked"
+            finding["gate_reason"] = "verifier_unavailable"
+            trace["downgraded"] += 1
+            continue
+        _apply_verdict(finding, sb, verdict, trace)
+        if not _source_backed_evidence(finding):  # re-run G1 after stripping
+            finding["status"] = "blocked"
+            finding["gate_reason"] = "G1_no_source_backed"
+            trace["downgraded"] += 1
+
+    return {"trace": trace, "caps": caps}

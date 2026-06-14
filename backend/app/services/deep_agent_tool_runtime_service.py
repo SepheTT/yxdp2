@@ -1376,30 +1376,44 @@ def _finalize_evidence_convergence(
     session: Any,
     evidence_convergence: dict,
     bundle_root_path: str,
+    run_id: str,
     emit: Callable[..., None],
 ) -> dict[str, Any]:
-    """ECL finalize hook: run the deterministic gate over /output/result.json and
-    rewrite it in place, before artifacts are collected. Returns the converged
-    object + gate trace for the outer layer (run_skill_sync / _run_task) to persist.
+    """ECL finalize hook: run the deterministic gate (A4a) then the independent
+    verifier (A4c) over /output/result.json and rewrite it in place, before
+    artifacts are collected. Returns the converged object + nested convergence_trace
+    for the outer layer (run_skill_sync / _run_task) to persist.
 
-    Runs inside the live sandbox session (read/write /output). The platform gate is
-    the sole authority (no model here; the verifier is A4c). Raises
+    Runs inside the live sandbox session (read/write /output, may call the LLM for
+    the verifier). The platform gate is the sole source-backed authority. Raises
     EvidenceConvergenceInputError on parse-level / kb-path failures (run fails).
     """
-    from app.services.evidence_convergence_service import run_evidence_gate
+    from app.services.evidence_convergence_service import run_evidence_gate, run_evidence_verifier
 
     result_obj = _read_ecl_runtime_json(session, "/output/result.json")
     gated = run_evidence_gate(result_obj, evidence_convergence, bundle_root_path=bundle_root_path)
     converged = gated["converged"]
     gate_trace = gated["gate_trace"]
+    # A4c: independent re-reader over gate survivors (modifies converged in place).
+    verifier = run_evidence_verifier(converged, evidence_convergence, run_id=run_id)
+    convergence_trace = {
+        "gate": gate_trace,
+        "verifier": verifier["trace"],
+        "caps_applied": verifier["caps"],
+    }
     session.write_text_file("/output/result.json", json.dumps(converged, ensure_ascii=False))
     emit(
         "convergence_gate",
         "done",
         "证据收敛闸门",
-        payload={"checked": gate_trace.get("checked"), "blocked": gate_trace.get("blocked")},
+        payload={
+            "checked": gate_trace.get("checked"),
+            "blocked": gate_trace.get("blocked"),
+            "verifier_stripped": verifier["trace"].get("stripped"),
+            "verifier_downgraded": verifier["trace"].get("downgraded"),
+        },
     )
-    return {"output_object": converged, "convergence_trace": gate_trace}
+    return {"output_object": converged, "convergence_trace": convergence_trace}
 
 
 def _run_yibao_finalize_command(
@@ -2477,6 +2491,7 @@ def run_tool_runtime_agent(
                     session=session,
                     evidence_convergence=evidence_convergence,
                     bundle_root_path=_resolve_bundle_root_path(version_meta.get("bundle_root_path")),
+                    run_id=run_id,
                     emit=emit,
                 )
                 ecl_output_object = _ecl["output_object"]

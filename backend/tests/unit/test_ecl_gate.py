@@ -288,13 +288,15 @@ class TestEclFinalizeHook(unittest.TestCase):
 
         out = _finalize_evidence_convergence(
             session=session, evidence_convergence=self.cfg,
-            bundle_root_path=self.bundle_root, emit=lambda *a, **k: None,
+            bundle_root_path=self.bundle_root, run_id="r-hook-test", emit=lambda *a, **k: None,
         )
         findings = out["output_object"]["records"][0]["findings"]
         self.assertEqual(findings[0]["status"], "blocked")          # ddi cross-family
         self.assertEqual(findings[0]["gate_reason"], "G4_family_mismatch")
-        self.assertEqual(findings[1]["status"], "needs_review")     # indication kept
-        self.assertEqual(out["convergence_trace"]["blocked"], 1)
+        self.assertEqual(findings[1]["status"], "needs_review")     # indication kept (verifier no-op in mock)
+        self.assertEqual(out["convergence_trace"]["gate"]["blocked"], 1)
+        self.assertIn("verifier", out["convergence_trace"])
+        self.assertIn("caps_applied", out["convergence_trace"])
         # result.json was rewritten in place with the converged object
         self.assertIn("/output/result.json", session.written)
         rewritten = _json.loads(session.written["/output/result.json"])

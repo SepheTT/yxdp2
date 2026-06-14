@@ -37,6 +37,7 @@
     "verifier": {
       "model_purpose": "evidence_verifier",
       "timeout_s": 60,
+      "max_total_timeout_s": 180,
       "max_findings": 20,
       "max_evidence_snippets": 8
     }

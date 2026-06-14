@@ -13,6 +13,7 @@ _DEFAULT_TASK_MODELS: dict[str, str] = {
     "generate_chart_skill_draft": "MiniMax-M2.7",
     "run_reasoning_units": "MiniMax-M2.7",
     "strategy_review": "MiniMax-M2.7",
+    "evidence_verifier": "MiniMax-M2.7",
 }
 
 
