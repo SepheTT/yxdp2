@@ -28,7 +28,9 @@ class TestSearchKbLike(unittest.TestCase):
         return out
 
     def test_pinned_angle_terms_recall(self):
-        for term in ("肠溶", "禁忌", "重复", "适应症", "相互作用"):
+        # all five have REAL semantic evidence in the KB (重复/duplicate-therapy deliberately
+        # excluded — the KB has none; search-kb 重复用药 only hits pharmacokinetic false positives)
+        for term in ("肠溶", "禁忌", "老年", "适应症", "相互作用"):
             res = json.loads(self._run("search-kb", "--query", term, "--limit", "5").stdout)
             self.assertTrue(res["leads"], f"no lead for {term}")
             for lead in res["leads"]:
@@ -43,10 +45,11 @@ class TestSearchKbLike(unittest.TestCase):
             self.assertTrue(res["leads"], f"natural phrase {phrase} recalled nothing")
 
     def test_long_query_keeps_tail_intent(self):
-        q = "处方里有奥美拉唑和泮托拉唑两个质子泵抑制剂需要查重复用药"   # tail intent = 重复用药
+        # tail intent = 相互作用 (real DDI evidence — not a false positive like 重复用药)
+        q = "处方里有奥美拉唑和氯吡格雷两个药需要核对相互作用"
         res = {l["lead_id"] for l in json.loads(self._run("search-kb", "--query", q, "--limit", "10").stdout)["leads"]}
-        direct = {l["lead_id"] for l in json.loads(self._run("search-kb", "--query", "重复用药", "--limit", "10").stdout)["leads"]}
-        self.assertTrue(res and direct and (res & direct), "tail intent 重复用药 dropped from long query")
+        direct = {l["lead_id"] for l in json.loads(self._run("search-kb", "--query", "相互作用", "--limit", "10").stdout)["leads"]}
+        self.assertTrue(res and direct and (res & direct), "tail intent 相互作用 dropped from long query")
 
     def test_top_lead_ranking_is_relevant(self):
         # ranking quality: a DDI query's top lead resolves to ddi_interaction evidence
