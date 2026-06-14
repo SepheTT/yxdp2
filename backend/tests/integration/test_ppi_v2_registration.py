@@ -233,6 +233,30 @@ class TestPpiV2Registration(unittest.TestCase):
             leftover = list(snaps.glob("*")) if snaps.exists() else []
             self.assertEqual(leftover, [], f"orphan snapshot not cleaned: {leftover}")
 
+    def test_default_snapshot_root_is_durable_storage(self):
+        """A3.S P1: with no snapshot_root, the snapshot must land under the durable
+        storage_root (get_settings().storage_root / skill-bundles), NEVER the repo/worktree
+        — else a published version's bundle vanishes when the worktree is cleaned."""
+        from app.core.config import get_settings
+        from app.core.database import fetch_one
+
+        storage_root = pathlib.Path(get_settings().storage_root)
+        code = f"t-ppi-v2-{uuid.uuid4().hex[:8]}"
+        res = self.script.publish(self.conn, skill_code=code, skill_name=code, do_commit=False)
+        vid = res["version_id"]
+        try:
+            brp = pathlib.Path(fetch_one(
+                self.conn, "SELECT bundle_root_path FROM skill_versions WHERE skill_version_id=%s", (vid,)
+            )["bundle_root_path"])
+            self.assertEqual(brp, (storage_root / "skill-bundles" / vid).resolve())   # durable
+            repo_root = pathlib.Path(__file__).resolve().parents[3]
+            self.assertFalse(
+                str(brp).startswith(str((repo_root / "storage").resolve())),
+                f"snapshot under the ephemeral repo/worktree: {brp}",
+            )
+        finally:
+            shutil.rmtree(storage_root / "skill-bundles" / vid, ignore_errors=True)
+
 
 class TestPpiV2RuntimeSmokeFlagOff(unittest.TestCase):
     """A2.6-light: real-entry runtime smoke with EVIDENCE_CONVERGENCE_ENABLED=false.

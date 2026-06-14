@@ -37,7 +37,9 @@ if str(ROOT / "backend") not in sys.path:
 DEFAULT_SKILL_CODE = "platform-ppi-single-agentic-v2"
 DEFAULT_SKILL_NAME = "PPI-Single Agentic点评V2"
 DEFAULT_BUNDLE_ROOT = str(ROOT / "storage" / "skill-templates" / "ppi-single-agentic-v2")
-DEFAULT_SNAPSHOT_ROOT = str(ROOT / "storage" / "skill-bundles")
+# snapshot root defaults LAZILY to get_settings().storage_root / "skill-bundles" (the durable
+# user-data dir, mirroring skill_snapshot_service) — NEVER a repo/worktree path, which is
+# ephemeral and would leave a published version dangling once the worktree is cleaned.
 
 CLINICAL_INTENT = (
     "PPI 单药点评（Agentic v2，证据收敛层试点）：所有非证据不足结论必须有可核验原文证据。"
@@ -74,11 +76,17 @@ def publish(
     skill_code: str = DEFAULT_SKILL_CODE,
     skill_name: str = DEFAULT_SKILL_NAME,
     bundle_root: str = DEFAULT_BUNDLE_ROOT,
-    snapshot_root: str = DEFAULT_SNAPSHOT_ROOT,
+    snapshot_root: str | None = None,
     do_commit: bool = True,
 ) -> dict[str, Any]:
+    from app.core.config import get_settings
     from app.core.database import dumps_json, execute, fetch_one, utc_now_iso
     from app.services.skill_service import create_skill, create_skill_version
+
+    # Snapshots live under the DURABLE storage root (not the ephemeral repo/worktree), so a
+    # published version's bundle_root_path survives worktree cleanup.
+    if snapshot_root is None:
+        snapshot_root = str(get_settings().storage_root / "skill-bundles")
 
     pkg = _read_pkg(bundle_root)
     launch_contract = pkg["launch_contract"]
@@ -203,12 +211,13 @@ def publish(
             "UPDATE skills SET status = 'published', updated_at = %s WHERE skill_id = %s",
             (utc_now_iso(), skill_id),
         )
-
-        if do_commit:
-            conn.commit()
     except Exception:
-        shutil.rmtree(snapshot_path, ignore_errors=True)   # don't orphan the snapshot on DB failure
+        # Only PRE-commit DB failures clean the snapshot. Cleaning after a commit that may
+        # have reached the DB would dangle a published version — keep the orphan instead.
+        shutil.rmtree(snapshot_path, ignore_errors=True)
         raise
+    if do_commit:
+        conn.commit()   # if commit throws, KEEP the snapshot (DB may already point at it)
     return {"skill_id": skill_id, "version_id": version_id, "skill_code": skill_code}
 
 
@@ -218,8 +227,8 @@ def main() -> int:
     )
     parser.add_argument("--dsn", help="Postgres DSN (required with --execute)")
     parser.add_argument("--bundle-root", default=DEFAULT_BUNDLE_ROOT)
-    parser.add_argument("--snapshot-root", default=DEFAULT_SNAPSHOT_ROOT,
-                        help="immutable per-version snapshot dir root (bundle_root_path points here)")
+    parser.add_argument("--snapshot-root", default=None,
+                        help="immutable snapshot dir root; default = durable storage_root/skill-bundles")
     parser.add_argument("--execute", action="store_true", help="MUTATE the DB (default: dry-run)")
     args = parser.parse_args()
 
