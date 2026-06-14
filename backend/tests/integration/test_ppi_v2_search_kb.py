@@ -88,34 +88,37 @@ class TestSearchKbLike(unittest.TestCase):
         )
 
     def test_validate_rejects_unresolved_lead_evidence(self):
-        """A3 (P2): the bundle self-check rejects evidence carrying provenance.channel=
-        search_kb_lead (a raw, unresolved 翻书 lead). The full 'proven via resolve' gate is A4/G6."""
+        """A3 (P2): the bundle self-check rejects a raw, unresolved 翻书 lead dumped as evidence —
+        whether the lead marker is nested (provenance.channel) OR top-level (channel / lead_id, the
+        realistic LLM mis-copy). The 'proven via resolve/tool trace' hard gate is A4/G6."""
         import tempfile
 
         validate_py = BUNDLE / "scripts" / "validate_result.py"
-        result = {
-            "schema_version": "ppi_single_agentic_findings_v1",
-            "records": [{
-                "record_id": "RX1",
-                "findings": [{
+
+        def _result(evidence_extra):
+            ev = {"source_type": "drug_label_kb_distillation", "doc_title": "X.pdf", "quote_text": "原文"}
+            ev.update(evidence_extra)   # format-complete evidence, but tainted as a lead
+            return {
+                "schema_version": "ppi_single_agentic_findings_v1",
+                "records": [{"record_id": "RX1", "findings": [{
                     "finding_id": "f1", "dimension": "ddi", "status": "needs_review",
-                    "conclusion": "c", "reasoning": "r",
-                    "evidence": [{
-                        "source_type": "drug_label_kb_distillation",
-                        "doc_title": "X.pdf", "quote_text": "原文",                 # format-complete...
-                        "provenance": {"channel": "search_kb_lead", "ref_id": "r1"},  # ...but an unresolved lead
-                    }],
-                }],
-            }],
-        }
-        with tempfile.TemporaryDirectory() as tmp:
-            p = pathlib.Path(tmp) / "result.json"
-            p.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
-            out = subprocess.run(
-                [sys.executable, str(validate_py), "--input", str(p)], capture_output=True, text=True
-            )
-        self.assertNotEqual(out.returncode, 0, f"validator passed an unresolved search_kb_lead: {out.stdout}")
-        self.assertIn("search_kb_lead", out.stdout)
+                    "conclusion": "c", "reasoning": "r", "evidence": [ev],
+                }]}],
+            }
+
+        for extra in (
+            {"provenance": {"channel": "search_kb_lead", "ref_id": "r1"}},   # nested
+            {"channel": "search_kb_lead", "lead_id": "lead:abc"},            # top-level (LLM mis-copy)
+            {"lead_id": "lead:abc"},                                          # stray lead_id
+        ):
+            with self.subTest(extra=extra), tempfile.TemporaryDirectory() as tmp:
+                p = pathlib.Path(tmp) / "result.json"
+                p.write_text(json.dumps(_result(extra), ensure_ascii=False), encoding="utf-8")
+                out = subprocess.run(
+                    [sys.executable, str(validate_py), "--input", str(p)], capture_output=True, text=True
+                )
+                self.assertNotEqual(out.returncode, 0, f"validator passed a lead bypass {extra}: {out.stdout}")
+                self.assertIn("search_kb_lead", out.stdout)
 
     @unittest.skipUnless(shutil.which("docker"), "docker unavailable (local skip; merge gate needs one non-skip pass)")
     def test_search_kb_runs_inside_sandbox_image(self):

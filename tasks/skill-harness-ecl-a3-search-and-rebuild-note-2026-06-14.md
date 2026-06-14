@@ -8,7 +8,7 @@
 
 ## lead / resolve 契约
 
-- `search-kb --query "关键词" --limit N` → `leads[]`，每个 lead：`lead_id`（= `"lead:" + sha256(ref_id)[:32]`，**不可反推真实 ref_id**）、`channel=search_kb_lead`、`doc_title`/`section`/`snippet`/`matched_tokens`/`score`。**lead 不是可引用证据。**
+- `search-kb --query "关键词" --limit N` → `leads[]`，每个 lead：`lead_id`（= `"lead:" + sha256(ref_id)[:32]`，作用是**让 search 输出里不直接出现 ref_id**——沙箱内 KB 可读，故这只是输出层隐藏、**不是密码学防绕过边界**）、`channel=search_kb_lead`、`doc_title`/`section`/`snippet`/`matched_tokens`/`score`。**lead 不是可引用证据。**
 - `resolve-lead --lead-id <lead_id>` → `resolved`，真实 `evidence_refs` 行 + `provenance{channel=search_kb_resolved, resolved_from_lead_id, ref_id}`。
 - channel 枚举：`search_kb_lead`（未解析，A4 的 G6 拒）/ `search_kb_resolved`（已解析，可引用）。**硬拒 G6 在 A4**；A3 只把契约 + opaque lead_id 铺好，降低绕过。
 
