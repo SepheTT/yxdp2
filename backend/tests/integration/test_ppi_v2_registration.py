@@ -141,5 +141,122 @@ class TestPpiV2Registration(unittest.TestCase):
         self.assertEqual(s["status"], "published")
 
 
+class TestPpiV2RuntimeSmokeFlagOff(unittest.TestCase):
+    """A2.6-light: real-entry runtime smoke with EVIDENCE_CONVERGENCE_ENABLED=false.
+
+    Asserts ONLY the entry/routing facts — never business output. Under LLM_MOCK_MODE
+    the mock LLM (_call_llm_with_tools returns tool_calls=None) makes the tool-runtime
+    agent terminate at step 1, so the bundle toolchain (scan/retrieve/validate/assemble)
+    never runs and NO result.json is produced. The v1-vs-v2 result.json STRUCTURAL
+    EQUIVALENCE gate therefore cannot run under mock and is DEFERRED to A5 (real LLM +
+    real prescriptions). This is NOT a complete A2.6 — do not read it as one.
+
+    What this DOES verify (the part mock can prove):
+      - v2 registers + publishes and routes through the real run_skill_sync entry to
+        deep_agent + tool_runtime_v1 (not downgraded);
+      - with the ECL flag OFF, the run injects ZERO ECL-specific output/artifacts
+        (output_object_json is null, no convergence/ecl artifact) — the "flag off =
+        zero behaviour change" safety claim, checked end-to-end at the real entry.
+    """
+
+    SAMPLE = json.dumps(
+        {
+            "record": {
+                "prescription_no": "RX-TEST-001",
+                "diagnosis": "反流性食管炎",
+                "drugs": [
+                    {
+                        "drug_name": "奥美拉唑肠溶胶囊",
+                        "dose": 20,
+                        "dose_unit": "mg",
+                        "frequency": "qd",
+                        "route": "oral",
+                        "duration_days": 14,
+                    }
+                ],
+            }
+        },
+        ensure_ascii=False,
+    )
+
+    @classmethod
+    def setUpClass(cls):
+        cls.script = _load_publish_script()
+
+    def setUp(self):
+        from app.core.config import get_settings
+        from app.core.database import get_conn
+
+        s = get_settings()
+        if not getattr(s, "deep_agent_tool_runtime_enabled", False):
+            self.skipTest("DEEP_AGENT_TOOL_RUNTIME_ENABLED off — tool_runtime routing unavailable")
+        if not getattr(s, "llm_mock_mode", False):
+            self.skipTest("requires LLM_MOCK_MODE (real-LLM A2.6 is the deferred A5 gate)")
+        if getattr(s, "evidence_convergence_enabled", False):
+            self.skipTest("A2.6-light verifies flag-OFF behaviour; global ECL flag is ON")
+        self._staged_dir = pathlib.Path(s.sandbox_staged_dir)
+        self._run_ids: list[str] = []
+        self._ctx = get_conn()
+        self.conn = self._ctx.__enter__()
+
+    def tearDown(self):
+        import shutil
+
+        try:
+            self.conn.rollback()  # rolls back DB ONLY — filesystem is cleaned below
+        finally:
+            self._ctx.__exit__(None, None, None)
+        # The run only rolls back the DB, not the filesystem; clean any sandbox dirs by
+        # run_id (usually none — the agent dies at step 1 before staging persists).
+        for rid in self._run_ids:
+            d = self._staged_dir / rid
+            if d.exists():
+                shutil.rmtree(d, ignore_errors=True)
+
+    def test_flag_off_v2_routes_tool_runtime_with_no_ecl_pollution(self):
+        import uuid as _uuid
+
+        from app.core.database import fetch_one
+        from app.services.general_task_service import run_skill_sync
+
+        code = f"t-ppi-v2-{_uuid.uuid4().hex[:8]}"
+        pub = self.script.publish(self.conn, skill_code=code, skill_name=code, do_commit=False)
+        version = fetch_one(
+            self.conn, "SELECT * FROM skill_versions WHERE skill_version_id = %s", (pub["version_id"],)
+        )
+
+        run_id = str(_uuid.uuid4())
+        self._run_ids.append(run_id)
+        result = run_skill_sync(
+            self.conn,
+            skill_id=pub["skill_id"],
+            version=dict(version),
+            input_text=f"prescription_json: {self.SAMPLE}",
+            lifecycle_enforcement="active_published",
+            run_purpose="ecl_smoke",
+            run_id_override=run_id,
+        )
+
+        # entry/routing facts (what mock CAN prove): v2 reaches the deep_agent tool-runtime
+        self.assertEqual(result.get("runtime_mode"), "deep_agent")
+        self.assertEqual(result.get("execution_protocol"), "tool_runtime_v1")
+
+        run_row = fetch_one(
+            self.conn,
+            "SELECT status, output_object_json, output_artifacts_json FROM general_runs WHERE run_id = %s",
+            (run_id,),
+        )
+        self.assertEqual(run_row["status"], "success")  # no error from the flag-off path
+        # flag OFF → ZERO ECL output/event pollution
+        self.assertIsNone(run_row["output_object_json"], "flag OFF must inject no ECL output object")
+        artifacts = json.loads(run_row["output_artifacts_json"] or "[]")
+        self.assertFalse(
+            any("convergence" in str(a).lower() or "ecl" in str(a).lower() for a in artifacts),
+            "flag OFF must inject no ECL-specific artifacts",
+        )
+        # NOTE: result.json business content + v1≡v2 structural equivalence are intentionally
+        # NOT asserted here — mock cannot produce result.json (see class docstring; A5 gate).
+
+
 if __name__ == "__main__":
     unittest.main()
