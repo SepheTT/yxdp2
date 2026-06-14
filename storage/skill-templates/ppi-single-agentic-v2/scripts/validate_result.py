@@ -52,6 +52,12 @@ def _validate_evidence(path: str, evidence: Any, require_source_evidence: bool, 
         if not isinstance(item, dict):
             errors.append(f"{item_path} must be an object")
             continue
+        provenance = item.get("provenance")
+        if isinstance(provenance, dict) and provenance.get("channel") == "search_kb_lead":
+            # 未解析的翻书线索不是可引用证据，必须先 resolve-lead（得到 search_kb_resolved）。
+            # 这是包内的轻量本地约束；"确实经过 resolve/tool trace" 的硬门留给 A4 的 G6。
+            errors.append(f"{item_path} cites an unresolved search_kb_lead; resolve via resolve-lead before citing")
+            continue
         source_type = item.get("source_type")
         is_table_cell = source_type == "table_cell"
         has_title = _is_text(item.get("doc_title"))

@@ -26,6 +26,7 @@ DIVERGED = {
     "skill.pkg.json",                  # A1a identity
     "SKILL.md",                        # A3.2 rewrite
     "scripts/ppi_review_tools.py",     # A3.4 search-kb / resolve-lead
+    "scripts/validate_result.py",      # A3 (P2): reject unresolved search_kb_lead evidence
     "references/output_contract.md",   # A3.4 provenance docs
     "references/database_schema.md",   # A3.4 tool docs
 }

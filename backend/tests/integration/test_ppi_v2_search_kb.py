@@ -87,6 +87,36 @@ class TestSearchKbLike(unittest.TestCase):
             self._run("resolve-lead", "--lead-id", "lead:" + "0" * 32, ok=False).returncode, 0
         )
 
+    def test_validate_rejects_unresolved_lead_evidence(self):
+        """A3 (P2): the bundle self-check rejects evidence carrying provenance.channel=
+        search_kb_lead (a raw, unresolved 翻书 lead). The full 'proven via resolve' gate is A4/G6."""
+        import tempfile
+
+        validate_py = BUNDLE / "scripts" / "validate_result.py"
+        result = {
+            "schema_version": "ppi_single_agentic_findings_v1",
+            "records": [{
+                "record_id": "RX1",
+                "findings": [{
+                    "finding_id": "f1", "dimension": "ddi", "status": "needs_review",
+                    "conclusion": "c", "reasoning": "r",
+                    "evidence": [{
+                        "source_type": "drug_label_kb_distillation",
+                        "doc_title": "X.pdf", "quote_text": "原文",                 # format-complete...
+                        "provenance": {"channel": "search_kb_lead", "ref_id": "r1"},  # ...but an unresolved lead
+                    }],
+                }],
+            }],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            p = pathlib.Path(tmp) / "result.json"
+            p.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
+            out = subprocess.run(
+                [sys.executable, str(validate_py), "--input", str(p)], capture_output=True, text=True
+            )
+        self.assertNotEqual(out.returncode, 0, f"validator passed an unresolved search_kb_lead: {out.stdout}")
+        self.assertIn("search_kb_lead", out.stdout)
+
     @unittest.skipUnless(shutil.which("docker"), "docker unavailable (local skip; merge gate needs one non-skip pass)")
     def test_search_kb_runs_inside_sandbox_image(self):
         """A3.5: search-kb must run inside the real runtime image (skill-runtime:latest).
