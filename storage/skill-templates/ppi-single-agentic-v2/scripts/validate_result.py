@@ -52,6 +52,19 @@ def _validate_evidence(path: str, evidence: Any, require_source_evidence: bool, 
         if not isinstance(item, dict):
             errors.append(f"{item_path} must be an object")
             continue
+        # Reject a raw, unresolved 翻书 lead dumped as evidence. A lead object carries
+        # channel / lead_id at the TOP level (provenance.channel is the nested form); resolved
+        # evidence carries provenance.resolved_from_lead_id instead, never a top-level lead_id.
+        # Lightweight local guard; the "proven via resolve/tool trace" hard gate stays for A4 (G6).
+        provenance = item.get("provenance")
+        prov_channel = provenance.get("channel") if isinstance(provenance, dict) else None
+        if (
+            item.get("channel") == "search_kb_lead"
+            or prov_channel == "search_kb_lead"
+            or "lead_id" in item
+        ):
+            errors.append(f"{item_path} looks like an unresolved search_kb_lead; resolve via resolve-lead before citing")
+            continue
         source_type = item.get("source_type")
         is_table_cell = source_type == "table_cell"
         has_title = _is_text(item.get("doc_title"))

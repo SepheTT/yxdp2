@@ -179,6 +179,30 @@ def _resolve_execution_protocol(version: dict) -> str:
     return protocol
 
 
+def _ecl_active_config(version: dict) -> dict | None:
+    """Per-skill ECL config dict iff ECL is active: global flag ON AND the version declares
+    evidence_convergence with enabled is True. Flag-off / not-declared / malformed /
+    enabled-not-True / non-dict → None (kill-switch + per-skill opt-in). Single shared
+    activation predicate (A2.5 seam, A3.1 posture, A4 gate all reuse it)."""
+    if not get_settings().evidence_convergence_enabled:
+        return None
+    raw = version.get("evidence_convergence_json")
+    try:
+        cfg = _json.loads(raw) if isinstance(raw, str) and raw else raw
+    except (ValueError, TypeError):
+        return None
+    return cfg if isinstance(cfg, dict) and cfg.get("enabled") is True else None
+
+
+_ECL_DIVERGENCE_POSTURE = (
+    "【点评姿态（证据收敛模式）】\n"
+    "- 推理而非打勾：维度和工具是思考线索，不是必须按序走的流程；按本案需要自行选择查询与角度。\n"
+    "- 老实标注不足：找不到可核验证据时输出 insufficient_info，绝不凭记忆编造来源、页码或原文。\n"
+    "- 结论受证据约束：每个非 insufficient_info 的结论都必须有可核验的原文证据支撑。\n"
+    "- 翻书得到的是线索（lead）不是证据：必须用 resolve-lead 解析成真实原文 ref 后才能引用。"
+)
+
+
 def _enrich_version_with_skill_metadata(
     conn: Any,
     version: dict,
@@ -3671,22 +3695,13 @@ def _execute_deep_agent(
     execution_protocol = _resolve_execution_protocol(version)
 
     if execution_protocol == "tool_runtime_v1":
-        # ECL input seam (A2.5, no-op in Phase A): parse the skill's declared
-        # evidence_convergence config into a dict ONLY when the global flag is on.
-        # Flag-off and any malformed config degrade to None so a run that works
-        # today can never break — nothing consumes the value until A4.
-        evidence_convergence_input: dict | None = None
-        if get_settings().evidence_convergence_enabled:
-            _ecl_raw = version.get("evidence_convergence_json")
-            try:
-                _ecl_parsed = (
-                    json_mod.loads(_ecl_raw)
-                    if isinstance(_ecl_raw, str) and _ecl_raw
-                    else _ecl_raw
-                )
-                evidence_convergence_input = _ecl_parsed if isinstance(_ecl_parsed, dict) else None
-            except (ValueError, TypeError):
-                evidence_convergence_input = None
+        # ECL input seam (A2.5 + A3.P): the parsed config is non-None only when ECL is
+        # active (flag ON + version declares enabled:true). Nothing consumes it until A4;
+        # _ecl_active_config is the single shared activation predicate.
+        evidence_convergence_input = _ecl_active_config(version)
+        if evidence_convergence_input:
+            # A3.1: divergence posture, appended onto the author prompt only when ECL active.
+            system_prompt = f"{system_prompt}\n\n{_ECL_DIVERGENCE_POSTURE}"
         return run_tool_runtime_agent(
             run_id=run_id,
             system_prompt=system_prompt,

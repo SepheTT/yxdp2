@@ -93,3 +93,15 @@
 - `retrieval_score`: 可选。
 
 不要输出空证据壳，例如 `{"source_type": "kb"}`。
+
+## provenance（翻书证据来源链，A3）
+
+evidence 对象可带 `provenance` 字段，记录该证据的来源通道：
+
+- `provenance.channel`：来源通道。
+  - `search_kb_lead`：`search-kb` 返回的**线索**，不可直接作为证据；直接引用会被收敛闸门（A4 的 G6）拒绝。
+  - `search_kb_resolved`：经 `resolve-lead` 把线索解析成的真实原文证据，可以引用。
+- `provenance.resolved_from_lead_id`：该证据由哪个 `lead_id` 解析而来。
+- `provenance.ref_id`：解析出的真实 evidence ref。
+
+要把 `search-kb` 的线索变成可引用证据，必须 `resolve-lead --lead-id <lead_id>`，并使用其返回的、带 `provenance.channel=search_kb_resolved` 的证据。
