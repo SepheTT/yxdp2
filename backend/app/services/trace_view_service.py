@@ -15,6 +15,7 @@ def build_general_run_trace_payload(
     workflow_trace: Any = None,
     warnings: list[Any] | None = None,
     error_stage: str | None = None,
+    convergence_trace: Any = None,
 ) -> dict[str, Any] | None:
     payload: dict[str, Any] = {
         "trace_version": PHASE1_TRACE_VERSION,
@@ -29,6 +30,9 @@ def build_general_run_trace_payload(
         payload["warnings"] = warnings
     if error_stage:
         payload["error_stage"] = error_stage
+    # A4b: ECL convergence summary (gate/verifier counts). None for non-ECL runs.
+    if convergence_trace is not None:
+        payload["evidence_convergence"] = convergence_trace
     if len(payload) <= 3:
         return None
     return payload

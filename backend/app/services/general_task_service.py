@@ -1516,12 +1516,16 @@ def run_skill_sync(
         workflow_trace_json = None
         if runtime_mode == "workflow":
             workflow_trace_json = dumps_json(result.get("workflow_trace")) if result.get("workflow_trace") is not None else None
+        # A4b: ECL write-back is gated on the runtime's explicit active flag (not
+        # the shape of the result) so a non-ECL run can never pick up the branch.
+        ecl_active = result.get("evidence_convergence_active") is True
         unified_trace = build_general_run_trace_payload(
             runtime_mode=runtime_mode,
             agent_trace=result.get("trace"),
             workflow_trace=result.get("workflow_trace"),
             warnings=warnings if warnings else None,
             error_stage="execution" if runtime_mode == "workflow" and result.get("status") != "success" else None,
+            convergence_trace=result.get("convergence_trace") if ecl_active else None,
         )
 
         if runtime_mode == "workflow" and result.get("status") != "success":
@@ -1581,28 +1585,34 @@ def run_skill_sync(
         # AND status='running' lets us detect "did we win the race?" — only
         # the winner appends the 'completed' event. Otherwise the timeline
         # would show '已取消' followed by '执行完成' for the same run.
+        # A4b: only an ECL-active run adds the output_object_json column; a non-ECL
+        # run uses the original SQL verbatim (no extra column, no NULL written).
+        _ecl_set = ", output_object_json = %s" if ecl_active else ""
+        _success_params = [
+            result.get("output", "")[:32000],
+            ended_at,
+            duration_ms,
+            dumps_json(result.get("trace")),
+            dumps_json(result.get("artifacts")),
+            result.get("sandbox_session_id"),
+            dumps_json(warnings) if warnings else None,
+            workflow_trace_json,
+            dumps_json(unified_trace) if unified_trace is not None else None,
+            PHASE1_TRACE_VERSION if unified_trace is not None else None,
+        ]
+        if ecl_active:
+            _success_params.append(dumps_json(result.get("output_object")))
+        _success_params.append(run_id)
         won = fetch_one(
             conn,
-            """UPDATE general_runs
+            f"""UPDATE general_runs
                SET status = 'success', output = %s, ended_at = %s, duration_ms = %s,
                    agent_trace_json = %s, output_artifacts_json = %s,
                    sandbox_session_id = %s, warnings_json = %s, workflow_trace_json = %s,
-                   trace_json = %s, trace_version = %s
+                   trace_json = %s, trace_version = %s{_ecl_set}
                WHERE run_id = %s AND status = 'running'
                RETURNING run_id""",
-            (
-                result.get("output", "")[:32000],
-                ended_at,
-                duration_ms,
-                dumps_json(result.get("trace")),
-                dumps_json(result.get("artifacts")),
-                result.get("sandbox_session_id"),
-                dumps_json(warnings) if warnings else None,
-                workflow_trace_json,
-                dumps_json(unified_trace) if unified_trace is not None else None,
-                PHASE1_TRACE_VERSION if unified_trace is not None else None,
-                run_id,
-            ),
+            tuple(_success_params),
         )
         conn.commit()
 
@@ -3945,44 +3955,51 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
             warnings.extend(runtime_file_warnings)
             workflow_trace_json = dumps_json(result.get("workflow_trace")) if result.get("workflow_trace") is not None else None
             final_status = "success" if result.get("status") != "failed" else "failed"
+            # A4b: ECL write-back gated on the runtime's explicit active flag.
+            ecl_active = result.get("evidence_convergence_active") is True
             unified_trace = build_general_run_trace_payload(
                 runtime_mode=runtime_mode,
                 agent_trace=result.get("trace"),
                 workflow_trace=result.get("workflow_trace"),
                 warnings=warnings if warnings else None,
                 error_stage="execution" if final_status == "failed" else None,
+                convergence_trace=result.get("convergence_trace") if ecl_active else None,
             )
 
             # Guard against late completion overwriting chat-layer terminal
             # state (cancelled / failed from chat.py). AND status='running' +
             # RETURNING tells us whether we won — the worker's terminal event
             # only fires when our UPDATE actually transitions the row.
+            _ecl_set = ", output_object_json = %s" if ecl_active else ""
+            _term_params = [
+                final_status,
+                result.get("output", "")[:32000],
+                ended_at,
+                duration_ms,
+                str(result.get("error") or "")[:500] or None,
+                "execution" if final_status == "failed" else None,
+                dumps_json(result.get("trace")),
+                dumps_json(result.get("artifacts")),
+                result.get("sandbox_session_id"),
+                dumps_json(warnings) if warnings else None,
+                workflow_trace_json,
+                dumps_json(unified_trace) if unified_trace is not None else None,
+                PHASE1_TRACE_VERSION if unified_trace is not None else None,
+            ]
+            if ecl_active:
+                _term_params.append(dumps_json(result.get("output_object")))
+            _term_params.append(run_id)
             won = fetch_one(
                 conn,
-                """UPDATE general_runs
+                f"""UPDATE general_runs
                    SET status = %s, output = %s, ended_at = %s, duration_ms = %s,
                        error_text = %s, error_stage = %s,
                        agent_trace_json = %s, output_artifacts_json = %s,
                        sandbox_session_id = %s, warnings_json = %s,
-                       workflow_trace_json = %s, trace_json = %s, trace_version = %s
+                       workflow_trace_json = %s, trace_json = %s, trace_version = %s{_ecl_set}
                    WHERE run_id = %s AND status = 'running'
                    RETURNING run_id""",
-                (
-                    final_status,
-                    result.get("output", "")[:32000],
-                    ended_at,
-                    duration_ms,
-                    str(result.get("error") or "")[:500] or None,
-                    "execution" if final_status == "failed" else None,
-                    dumps_json(result.get("trace")),
-                    dumps_json(result.get("artifacts")),
-                    result.get("sandbox_session_id"),
-                    dumps_json(warnings) if warnings else None,
-                    workflow_trace_json,
-                    dumps_json(unified_trace) if unified_trace is not None else None,
-                    PHASE1_TRACE_VERSION if unified_trace is not None else None,
-                    run_id,
-                ),
+                tuple(_term_params),
             )
             conn.commit()
             if won is not None:
