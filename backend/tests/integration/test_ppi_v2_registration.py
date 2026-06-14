@@ -40,6 +40,27 @@ class TestPpiV2BundleClone(unittest.TestCase):
                 f"{rel} drifted from v1",
             )
 
+    def test_kb_sqlite_present_and_git_tracked(self):
+        """Guard the .gitignore trap surfaced during A1a execution.
+
+        storage/**/*.sqlite is gitignored, so a plain `git add` silently drops
+        the distilled KB; an untracked KB means a fresh checkout / deploy gets a
+        broken v2 bundle (no knowledge base). The KB must ship AND be tracked.
+        """
+        import subprocess
+
+        kb = V2 / "references" / "ppi_distilled_kb.sqlite"
+        self.assertTrue(kb.is_file(), "v2 KB sqlite missing from working tree")
+        tracked = subprocess.run(
+            ["git", "ls-files", "--", kb.as_posix()],
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        self.assertTrue(
+            tracked,
+            f"v2 KB sqlite is NOT git-tracked (gitignore trap; needs `git add -f`): {kb}",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
