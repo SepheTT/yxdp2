@@ -504,6 +504,8 @@ skill_versions = Table(
     Column("output_object_types_json", Text),
     Column("snapshot_digest", String),
     Column("snapshot_path", Text),
+    # Evidence Convergence Layer (ECL) per-skill config (private, nullable, opt-in)
+    Column("evidence_convergence_json", Text),
     Column("created_at", String, nullable=False),
     Index("idx_skill_versions_skill_id", "skill_id"),
     Index("idx_skill_versions_package_id", "package_id"),
@@ -2442,6 +2444,7 @@ def init_pg_tables() -> None:
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS is_clinical_reviewer BOOLEAN NOT NULL DEFAULT FALSE",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS pack_format VARCHAR DEFAULT 'native_json'",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS skill_md_path TEXT",
+        "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS evidence_convergence_json TEXT",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS skill_md_file_id VARCHAR REFERENCES files(file_id)",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS skill_config_json TEXT",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS section_schema_json TEXT",
