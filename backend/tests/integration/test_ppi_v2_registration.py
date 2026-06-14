@@ -21,6 +21,15 @@ import uuid
 V1 = pathlib.Path("storage/skill-templates/ppi-single-agentic")
 V2 = pathlib.Path("storage/skill-templates/ppi-single-agentic-v2")
 
+# Files A3 intentionally diverges from v1 (LIKE search keeps the KB + build script byte-identical).
+DIVERGED = {
+    "skill.pkg.json",                  # A1a identity
+    "SKILL.md",                        # A3.2 rewrite
+    "scripts/ppi_review_tools.py",     # A3.4 search-kb / resolve-lead
+    "references/output_contract.md",   # A3.4 provenance docs
+    "references/database_schema.md",   # A3.4 tool docs
+}
+
 
 def _files(root: pathlib.Path) -> set[str]:
     return {p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()}
@@ -38,9 +47,9 @@ class TestPpiV2BundleClone(unittest.TestCase):
         self.assertEqual(pkg["skill"]["skill_code"], "platform-ppi-single-agentic-v2")
         self.assertEqual(pkg["skill"]["skill_name"], "PPI-Single Agentic点评V2")
         self.assertTrue(pkg["evidence_convergence"]["enabled"])
-        # R10-P1-3: every common file is byte-identical except skill.pkg.json
+        # every common file is byte-identical to v1 EXCEPT the intentionally-diverged set
         for rel in v1_files & v2_files:
-            if rel == "skill.pkg.json":
+            if rel in DIVERGED:
                 continue
             self.assertEqual(
                 hashlib.sha256((V1 / rel).read_bytes()).hexdigest(),
