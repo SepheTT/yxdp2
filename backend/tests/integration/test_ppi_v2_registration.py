@@ -78,6 +78,16 @@ class TestPpiV2BundleClone(unittest.TestCase):
             f"v2 KB sqlite is NOT git-tracked (gitignore trap; needs `git add -f`): {kb}",
         )
 
+    def test_skill_md_is_divergent_not_a_fixed_flowchart(self):
+        """A3.2: SKILL.md is goal + unordered toolbox + angle clues, not a fixed sequence."""
+        md = (V2 / "SKILL.md").read_text(encoding="utf-8")
+        for banned in ("# 工作流程", "按 1", "第一步", "第二步", "依次", "按顺序"):
+            self.assertNotIn(banned, md, f"sequence-mandating wording remains: {banned}")
+        for token in ("工具箱", "search-kb", "resolve-lead", "角度线索", "禁忌", "特殊人群", "重复用药", "线索"):
+            self.assertIn(token, md, f"missing divergence element: {token}")
+        # the lead→resolve→cite contract is stated
+        self.assertRegex(md, r"resolve-lead.*(才能|后).*引用|引用.*resolve-lead")
+
 
 def _load_publish_script():
     """Load scripts/publish_ppi_single_agentic_v2_skill.py by path (scripts/ is not a
