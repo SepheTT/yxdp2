@@ -4,9 +4,11 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sqlite3
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -553,6 +555,112 @@ def get_evidence(args: argparse.Namespace) -> int:
         conn.close()
 
 
+def _tokens(raw: str) -> list[str]:
+    """alnum 整段保留；CJK 段 >2 字→2 字滑动 bigram（自然短语如 老年禁忌 召回含 老年 或 禁忌 的文档）。
+    正则天然丢 %/_/\\、引号、/、*。去重保序，不截断（241 行小表 Python 扫，无需 cap）。"""
+    out: list[str] = []
+    for run in re.findall(r"[0-9A-Za-z]+|[一-鿿]+", raw or ""):
+        if run[0].isascii() or len(run) <= 2:
+            out.append(run)
+        else:
+            out.extend(run[i:i + 2] for i in range(len(run) - 1))
+    seen: set[str] = set()
+    ded: list[str] = []
+    for t in out:
+        k = t.lower()
+        if k not in seen:
+            seen.add(k)
+            ded.append(t)
+    return ded
+
+
+def _lead_id(ref_id: str) -> str:
+    return "lead:" + hashlib.sha256(ref_id.encode("utf-8")).hexdigest()[:32]
+
+
+def _snippet(quote: str, tokens: list[str], width: int = 28) -> str:
+    q = quote or ""
+    low = q.lower()
+    for t in tokens:
+        i = low.find(t.lower())
+        if i >= 0:
+            s = max(0, i - 6)
+            return ("…" if s else "") + q[s:s + width] + ("…" if s + width < len(q) else "")
+    return q[:width]
+
+
+def search_kb(args: argparse.Namespace) -> int:
+    tokens = _tokens(args.query)
+    if not tokens:
+        _dump({"leads": [], "warnings": ["empty_or_unsearchable_query"]})
+        return 0
+    conn = _connect(args.db)
+    try:
+        limit = max(1, min(int(args.limit or 10), 50))
+        # 241 行小表：全表读出，Python 子串打分。无 SQL OR/escape/expression-depth/截断 —— 尾部意图不丢。
+        rows = conn.execute("SELECT ref_id, doc_title, section, quote_text FROM evidence_refs").fetchall()
+        toks = [t.lower() for t in tokens]
+        scored = []
+        for r in rows:
+            title = (r["doc_title"] or "").lower()
+            section = (r["section"] or "").lower()
+            quote = (r["quote_text"] or "").lower()
+            cover = 0
+            score = 0
+            for t in toks:
+                inq = quote.count(t)
+                ind = t in title
+                ins = t in section
+                if inq or ind or ins:
+                    cover += 1
+                score += inq + 3 * int(ind) + 2 * int(ins)
+            if cover:
+                scored.append((cover, score, r["ref_id"], r))
+        scored.sort(key=lambda x: (-x[0], -x[1], x[2]))      # 确定性：覆盖↓ 分↓ ref_id↑
+        leads = [
+            {
+                "lead_id": _lead_id(r["ref_id"]),
+                "channel": "search_kb_lead",
+                "doc_title": r["doc_title"],
+                "section": r["section"],
+                "snippet": _snippet(r["quote_text"], tokens),
+                "matched_tokens": cov,
+                "score": sc,
+            }
+            for (cov, sc, _ref, r) in scored[:limit]
+        ]
+        _dump({"leads": leads, "note": "leads are NOT evidence; cite only after resolve-lead"})
+        return 0
+    finally:
+        conn.close()
+
+
+def resolve_lead(args: argparse.Namespace) -> int:
+    lead_id = str(args.lead_id or "")
+    if not lead_id.startswith("lead:"):
+        print("resolve-lead: --lead-id must look like 'lead:<hash>'", file=sys.stderr)
+        return 2
+    conn = _connect(args.db)
+    try:
+        for row in conn.execute(
+            "SELECT ref_id, owner_type, owner_id, doc_title, page_no, paragraph_id, section, "
+            "quote_text, source_chunk_id, source_type, retrieval_score FROM evidence_refs"
+        ):
+            if _lead_id(row["ref_id"]) == lead_id:               # opaque 反查（241 行）
+                ev = dict(row)
+                ev["provenance"] = {
+                    "channel": "search_kb_resolved",
+                    "resolved_from_lead_id": lead_id,
+                    "ref_id": row["ref_id"],
+                }
+                _dump({"resolved": ev})
+                return 0
+        print(f"resolve-lead: no evidence for {lead_id}", file=sys.stderr)
+        return 1
+    finally:
+        conn.close()
+
+
 def _add_db(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--db", type=Path, default=DEFAULT_DB)
 
@@ -598,6 +706,17 @@ def main() -> int:
     p.add_argument("--owner-type")
     p.add_argument("--owner-id")
     p.set_defaults(func=get_evidence)
+
+    p = sub.add_parser("search-kb")
+    _add_db(p)
+    p.add_argument("--query", required=True)
+    p.add_argument("--limit", type=int, default=10)
+    p.set_defaults(func=search_kb)
+
+    p = sub.add_parser("resolve-lead")
+    _add_db(p)
+    p.add_argument("--lead-id", required=True)
+    p.set_defaults(func=resolve_lead)
 
     args = parser.parse_args()
     if args.command == "get-evidence" and not (

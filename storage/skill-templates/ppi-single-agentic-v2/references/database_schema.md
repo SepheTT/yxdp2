@@ -150,3 +150,10 @@ PPI 药品别名表，用于把商品名、通用名、英文名规范为 canoni
 - `negative_boundary_matches[].evidence` 是命中负向边界时可引用的依据。
 - `indication_scope_evidence` 是当前药品说明书/知识库中的适应证范围依据，可用于“未命中充分适应证，需复核”的说明。
 - `conditional_misses` 只描述未满足的条件，不携带、也不得替代 finding evidence。
+
+## 翻书工具：search-kb / resolve-lead（A3）
+
+知识库支持按中文关键词翻书检索（Python 全表子串 + CJK bigram 切词；**不依赖 SQLite FTS5**，实测 FTS5 对中文 2 字词召回为 0）。
+
+- `search-kb --query "关键词" --limit N`：在 `evidence_refs` 的 `doc_title`/`section`/`quote_text` 上做子串检索，返回 `leads[]`。每个 lead 带 `lead_id`（不可反推的 hash）、`channel=search_kb_lead`、`doc_title`、`section`、`snippet`、`matched_tokens`、`score`。**lead 不含真实 ref_id，本身也不是可引用证据。**
+- `resolve-lead --lead-id <lead_id>`：把线索解析成真实 `evidence_refs` 行，返回 `resolved`，带 `provenance.channel=search_kb_resolved` + `resolved_from_lead_id` + `ref_id`。这是把翻书线索变成可引用证据的唯一途径。
