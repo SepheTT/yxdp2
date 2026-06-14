@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import shutil
 import subprocess
 import sys
 import unittest
@@ -82,6 +83,22 @@ class TestSearchKbLike(unittest.TestCase):
         self.assertNotEqual(
             self._run("resolve-lead", "--lead-id", "lead:" + "0" * 32, ok=False).returncode, 0
         )
+
+    @unittest.skipUnless(shutil.which("docker"), "docker unavailable (local skip; merge gate needs one non-skip pass)")
+    def test_search_kb_runs_inside_sandbox_image(self):
+        """A3.5: search-kb must run inside the real runtime image (skill-runtime:latest).
+        Python substring needs no FTS5, so this is expected to pass on any sqlite — the smoke
+        guards against the tool depending on something absent in the image."""
+        mount = str(BUNDLE.resolve())
+        for q in ("肠溶", "PPI相互作用"):
+            out = subprocess.run(
+                ["docker", "run", "--rm", "-v", f"{mount}:/skill:ro", "skill-runtime:latest",
+                 "python", "/skill/scripts/ppi_review_tools.py", "search-kb",
+                 "--query", q, "--limit", "3", "--db", "/skill/references/ppi_distilled_kb.sqlite"],
+                capture_output=True, text=True, timeout=180,
+            )
+            self.assertEqual(out.returncode, 0, out.stderr)
+            self.assertIn("search_kb_lead", out.stdout)
 
 
 if __name__ == "__main__":
