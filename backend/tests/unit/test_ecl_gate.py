@@ -238,6 +238,21 @@ class TestEvidenceGate(unittest.TestCase):
             run_evidence_gate(_result([]), {"kb_ref": "references/nope.sqlite"},
                               bundle_root_path=self.bundle_root)
 
+    def test_kb_bad_schema_raises_input_error_not_execution(self):
+        # Codex P2: a present-but-wrong-schema KB is a bad ECL input, not a runtime
+        # execution error — must surface as EvidenceConvergenceInputError.
+        import sqlite3
+        from app.services.evidence_convergence_service import run_evidence_gate
+        from app.services.general_agent_runtime_service import EvidenceConvergenceInputError
+        bad = Path(self.tmp) / "references" / "bad_kb.sqlite"
+        conn = sqlite3.connect(str(bad))
+        conn.execute("CREATE TABLE wrong_table (x TEXT)")  # no evidence_refs table
+        conn.commit()
+        conn.close()
+        with self.assertRaises(EvidenceConvergenceInputError):
+            run_evidence_gate(_result([]), {"kb_ref": "references/bad_kb.sqlite"},
+                              bundle_root_path=self.bundle_root)
+
 
 class _MockSession:
     """Minimal sandbox-session double for the ECL finalize hook + reader."""

@@ -129,17 +129,35 @@ def _looks_source_backed(ev: dict) -> bool:
 
 class _KB:
     def __init__(self, path: str):
-        self._conn = sqlite3.connect(path)
-        self._conn.row_factory = sqlite3.Row
         self._cache: dict[str, Any] = {}
+        # A present-but-corrupt / wrong-schema KB is a bad ECL *input* (the published
+        # bundle is broken), not a runtime execution error — surface it as
+        # EvidenceConvergenceInputError so error_stage=convergence_input_invalid
+        # instead of a generic execution failure (Codex P2). Validate the schema up
+        # front by probing the exact columns the gate reads.
+        try:
+            self._conn = sqlite3.connect(path)
+            self._conn.row_factory = sqlite3.Row
+            self._conn.execute(
+                "SELECT ref_id, doc_title, quote_text, owner_type FROM evidence_refs LIMIT 0"
+            ).fetchall()
+        except sqlite3.Error as exc:
+            raise EvidenceConvergenceInputError(
+                f"evidence convergence: invalid kb schema ({exc})"
+            ) from exc
 
     def row(self, ref_id: str):
         if ref_id not in self._cache:
-            cur = self._conn.execute(
-                "SELECT doc_title, quote_text, owner_type FROM evidence_refs WHERE ref_id = ?",
-                (ref_id,),
-            )
-            self._cache[ref_id] = cur.fetchone()
+            try:
+                cur = self._conn.execute(
+                    "SELECT doc_title, quote_text, owner_type FROM evidence_refs WHERE ref_id = ?",
+                    (ref_id,),
+                )
+                self._cache[ref_id] = cur.fetchone()
+            except sqlite3.Error as exc:
+                raise EvidenceConvergenceInputError(
+                    f"evidence convergence: kb read failed ({exc})"
+                ) from exc
         return self._cache[ref_id]
 
     def close(self):
