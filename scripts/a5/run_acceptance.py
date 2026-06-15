@@ -38,6 +38,29 @@ import runtime_guard  # noqa: E402
 
 RUN_PURPOSE = "a5_real"  # neutral (no "ecl") so the no-pollution scan can't self-match
 RAW_DIR = Path("storage/a5-runs/raw")
+RESULT_SCHEMA_VERSION = "ppi_single_agentic_findings_v1"  # mirrors evidence_convergence_service
+
+
+def _positive_int(s: str) -> int:
+    v = int(s)
+    if v < 1:
+        raise argparse.ArgumentTypeError("must be >= 1")
+    return v
+
+
+def _assert_run_output(result_json: dict | None, *, flag_on: bool, raw_saved: bool) -> None:
+    """Hard invariants on a real run's product. A2.6 proved a run can report success yet
+    emit no business result.json — so a silent None must FAIL the run, not pass quietly.
+    Raises AssertionError → run aborts non-zero rather than collecting nothing."""
+    assert result_json is not None, "no result.json produced (run 'succeeded' but emitted no business result)"
+    got = result_json.get("schema_version")
+    assert got == RESULT_SCHEMA_VERSION, f"result.json schema_version={got!r} != {RESULT_SCHEMA_VERSION!r}"
+    has_summary = bool(result_json.get("evidence_convergence_summary"))
+    if flag_on:
+        assert has_summary, "flag ON but result.json has no evidence_convergence_summary (ECL hook did not fire)"
+    else:
+        assert raw_saved, "flag OFF baseline must archive the raw result.json (raw_saved is False)"
+        assert not has_summary, "flag OFF must have NO evidence_convergence_summary (ECL pollution leaked)"
 
 
 def _set_flag(on: bool) -> None:
@@ -98,15 +121,19 @@ def _run_one(conn, *, skill_id: str, version: dict, record: dict, flag_on: bool)
     out = {"run_id": run_id, "record_id": record.get("record_id"),
            "runtime_mode": result.get("runtime_mode"), "execution_protocol": result.get("execution_protocol")}
     result_json = _read_result_json(conn, run_id)
-    if not flag_on:  # baseline: archive the raw agent output for Phase 3 offline eval
-        if result_json is not None:
-            RAW_DIR.mkdir(parents=True, exist_ok=True)
-            (RAW_DIR / f"{record['record_id']}.json").write_text(
-                json.dumps(result_json, ensure_ascii=False), encoding="utf-8")
-            out["raw_saved"] = True
-        out["has_ecl_summary"] = bool((result_json or {}).get("evidence_convergence_summary"))
-    else:  # ECL on: the summary should be present (counts only)
-        out["ecl_summary"] = (result_json or {}).get("evidence_convergence_summary")
+    raw_saved = False
+    if not flag_on and result_json is not None:  # archive raw agent output for Phase 3
+        RAW_DIR.mkdir(parents=True, exist_ok=True)
+        (RAW_DIR / f"{record['record_id']}.json").write_text(
+            json.dumps(result_json, ensure_ascii=False), encoding="utf-8")
+        raw_saved = True
+    # hard-assert the product BEFORE declaring the run good (else a silent no-result run passes)
+    _assert_run_output(result_json, flag_on=flag_on, raw_saved=raw_saved)
+    if not flag_on:
+        out["raw_saved"] = raw_saved
+        out["has_ecl_summary"] = bool(result_json.get("evidence_convergence_summary"))
+    else:  # ECL on: the summary is present (counts only) — asserted above
+        out["ecl_summary"] = result_json.get("evidence_convergence_summary")
     manifest.append({"type": "run_done", "run_id": run_id,
                      "artifact_dir": str(Path("storage/artifacts") / run_id)})
     return out
@@ -118,8 +145,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--dsn", default="postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review")
     ap.add_argument("--corpus", default="storage/a5-runs/corpus.jsonl")
     ap.add_argument("--flag", choices=["on", "off"], required=True)
-    ap.add_argument("--limit", type=int, default=None, help="run the first N prescriptions")
-    ap.add_argument("--execute-all", action="store_true", help="run the WHOLE corpus (requires --confirm-real)")
+    # --limit and --execute-all are mutually exclusive: --execute-all silently overriding a
+    # small --limit would be a corpus-wide footgun. --limit must be >= 1 (a negative slips
+    # through records[:N] and runs the rest).
+    scope = ap.add_mutually_exclusive_group()
+    scope.add_argument("--limit", type=_positive_int, default=None, help="run the first N prescriptions (N >= 1)")
+    scope.add_argument("--execute-all", action="store_true", help="run the WHOLE corpus (requires --confirm-real)")
     ap.add_argument("--confirm-real", action="store_true",
                     help="REQUIRED to actually call the LLM with real clinical data")
     args = ap.parse_args(argv)
@@ -153,6 +184,8 @@ def main(argv: list[str] | None = None) -> int:
 
         if not args.execute_all and not args.limit:
             raise SystemExit("--confirm-real requires --limit N (start with 1) or --execute-all")
+        # audit: record the verified endpoint/model for BOTH guarded tasks on every real run.
+        manifest.append({"type": "runtime_guard_verified", "flag_on": flag_on, "resolved": resolved})
         todo = records if args.execute_all else records[: args.limit]
         print(f"[a5 run] REAL: {len(todo)} prescription(s), flag={args.flag}")
         results = [_run_one(conn, skill_id=skill_id, version=version, record=r, flag_on=flag_on) for r in todo]
