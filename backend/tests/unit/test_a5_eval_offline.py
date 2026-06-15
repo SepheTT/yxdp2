@@ -26,6 +26,13 @@ class TestPositiveInt(unittest.TestCase):
                 eo._positive_int(bad)
 
 
+class TestEvalSourceId(unittest.TestCase):
+    def test_prefix_and_uniqueness(self):
+        a, b = eo._new_eval_source_id(), eo._new_eval_source_id()
+        self.assertTrue(a.startswith("a5-eval-"))
+        self.assertNotEqual(a, b)  # unique per eval → cleanup can reclaim by id
+
+
 class TestEvalGates(unittest.TestCase):
     def test_no_mode_flag_refused(self):
         # neither --confirm-real nor --allow-mock → required mutually-exclusive group fails

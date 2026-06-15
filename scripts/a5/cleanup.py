@@ -24,6 +24,17 @@ import manifest  # noqa: E402
 
 A5_RUN_PURPOSE = "a5_real"
 ISO_SKILL_LIKE = "a5-ppi-v2-%"
+LEGACY_EVAL_SOURCE_ID = "a5-eval"  # the old fixed verifier source_id (compat: reclaim those too)
+
+
+def _collect_eval_source_ids(entries: list[dict]) -> list[str]:
+    """Phase-3 eval verifier source_ids to reclaim: every ledgered eval source_id PLUS the
+    legacy fixed 'a5-eval' (rows created before eval got a unique per-run id)."""
+    ids = {LEGACY_EVAL_SOURCE_ID}
+    for e in entries:
+        if e.get("type") == "eval" and e.get("eval_source_id"):
+            ids.add(e["eval_source_id"])
+    return sorted(ids)
 
 
 def _collect(conn) -> dict:
@@ -76,15 +87,26 @@ def _collect(conn) -> dict:
     # rows can be source_kind='unknown' with no run_id → NOT attributable (reported, not
     # deleted). These rows hold metadata only (request_hash/provider/token/error), no PHI原文.
     rid_list = sorted(run_ids)
-    audit_attributable = 0
+    audit_run = 0
     if rid_list:
         try:
-            audit_attributable = conn.execute(
+            audit_run = conn.execute(
                 "SELECT count(*) AS n FROM llm_call_audit WHERE source_id = ANY(%s) OR run_id = ANY(%s)",
                 (rid_list, rid_list),
             ).fetchone()["n"]
         except Exception as exc:  # noqa: BLE001 — audit cleanup is best-effort
-            audit_attributable = f"(count failed: {exc})"
+            audit_run = f"(count failed: {exc})"
+
+    # Phase-3 eval verifier audit rows: source_id='a5-eval[-<uuid>]', NOT tied to an a5_real
+    # run_id → the run scan above misses them. Reclaim by eval source_id (ledger + legacy).
+    eval_source_ids = _collect_eval_source_ids(manifest.read())
+    audit_eval = 0
+    try:
+        audit_eval = conn.execute(
+            "SELECT count(*) AS n FROM llm_call_audit WHERE source_id = ANY(%s)", (eval_source_ids,)
+        ).fetchone()["n"]
+    except Exception as exc:  # noqa: BLE001
+        audit_eval = f"(count failed: {exc})"
 
     return {
         "run_ids": rid_list,
@@ -93,7 +115,9 @@ def _collect(conn) -> dict:
         "snapshot_dirs": sorted(snapshot_dirs),
         "artifact_dirs": sorted(artifact_dirs),
         "data_dir": str(Path("storage/a5-runs")),
-        "audit_attributable": audit_attributable,
+        "audit_run": audit_run,
+        "eval_source_ids": eval_source_ids,
+        "audit_eval": audit_eval,
     }
 
 
@@ -104,8 +128,9 @@ def _print_plan(t: dict) -> None:
     print(f"  isolated skills: {t['skill_ids']}")
     print(f"  artifact dirs: {[d for d in t['artifact_dirs']]}")
     print(f"  snapshot dirs: {t['snapshot_dirs']}")
-    print(f"  attributable llm_call_audit rows (metadata only, best-effort): {t['audit_attributable']}")
-    print("    note: main-agent unknown-source audit rows are NOT attributable → left in place")
+    print(f"  llm_call_audit — run rows (verifier on a5_real runs): {t['audit_run']}")
+    print(f"  llm_call_audit — eval rows (Phase-3 source_ids {t['eval_source_ids']}): {t['audit_eval']}")
+    print("    note: both are metadata only; main-agent unknown-source rows are NOT attributable → left in place")
     print(f"  data dir (incl. denylist/manifest, deleted LAST): {t['data_dir']}")
 
 
@@ -119,17 +144,23 @@ def _execute(conn, t: dict) -> None:
         conn.execute("DELETE FROM skill_versions WHERE skill_version_id = %s", (vid,))
     for sid in t["skill_ids"]:
         conn.execute("DELETE FROM skills WHERE skill_id = %s", (sid,))
-    # best-effort: attributable verifier audit rows (no FK; metadata only, not PHI原文).
-    deleted_audit = 0
-    if t["run_ids"]:
-        try:
+    # best-effort: attributable audit rows (no FK; metadata only, not PHI原文). Two kinds:
+    # run-verifier rows (source_id/run_id == a5_real run_id) + Phase-3 eval rows (eval source_id).
+    deleted_run_audit = deleted_eval_audit = 0
+    try:
+        if t["run_ids"]:
             cur = conn.execute(
                 "DELETE FROM llm_call_audit WHERE source_id = ANY(%s) OR run_id = ANY(%s)",
                 (t["run_ids"], t["run_ids"]),
             )
-            deleted_audit = cur.rowcount
-        except Exception as exc:  # noqa: BLE001
-            print(f"[a5 cleanup] WARN: audit delete failed (left in place): {exc}")
+            deleted_run_audit = cur.rowcount
+        if t["eval_source_ids"]:
+            cur = conn.execute(
+                "DELETE FROM llm_call_audit WHERE source_id = ANY(%s)", (t["eval_source_ids"],)
+            )
+            deleted_eval_audit = cur.rowcount
+    except Exception as exc:  # noqa: BLE001
+        print(f"[a5 cleanup] WARN: audit delete failed (left in place): {exc}")
     conn.commit()
     for d in t["artifact_dirs"] + t["snapshot_dirs"]:
         shutil.rmtree(d, ignore_errors=True)
@@ -147,7 +178,7 @@ def _execute(conn, t: dict) -> None:
     assert left_runs == 0, f"a5_real runs remain: {left_runs}"
     for d in t["artifact_dirs"] + t["snapshot_dirs"] + [t["data_dir"]]:
         assert not Path(d).exists(), f"path remains: {d}"
-    print(f"[a5 cleanup] deleted {deleted_audit} attributable llm_call_audit row(s) "
+    print(f"[a5 cleanup] deleted llm_call_audit rows: {deleted_run_audit} run + {deleted_eval_audit} eval "
           "(metadata only); any main-agent unknown-source rows are left in place (not attributable).")
     print("[a5 cleanup] DONE — DB + files clean (asserted no a5-ppi-v2-% / a5_real / dirs remain).")
 

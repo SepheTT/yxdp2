@@ -33,7 +33,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 _BACKEND = Path(__file__).resolve().parents[2] / "backend"
 if str(_BACKEND) not in sys.path:
     sys.path.insert(0, str(_BACKEND))
+import manifest  # noqa: E402
 import runtime_guard  # noqa: E402
+
+
+def _new_eval_source_id() -> str:
+    """Unique per-eval verifier source_id so cleanup can reclaim eval audit rows by id
+    (the old fixed 'a5-eval' left them invisible to the run-id-based scan)."""
+    import uuid
+    return f"a5-eval-{uuid.uuid4().hex[:8]}"
 
 
 def _load_ecl(conn, version_id: str) -> tuple[dict, str, dict]:
@@ -70,9 +78,10 @@ def _finding_reason_histogram(converged: dict) -> dict:
     return hist
 
 
-def _eval_one(raw: dict, ecl_config: dict, broot: str, latencies: list) -> dict:
+def _eval_one(raw: dict, ecl_config: dict, broot: str, latencies: list, *, run_id: str) -> dict:
     """Gate + verifier one raw result (on a deepcopy). latencies is filled by the
-    monkeypatched _call_verifier wrapper (caller resets it per record). Counts only."""
+    monkeypatched _call_verifier wrapper (caller resets it per record). run_id is the
+    per-eval verifier source_id (cleanup target). Counts only."""
     from app.services.evidence_convergence_service import (
         EvidenceConvergenceInputError,
         build_ecl_summary,
@@ -87,7 +96,7 @@ def _eval_one(raw: dict, ecl_config: dict, broot: str, latencies: list) -> dict:
         return {"input_invalid": True, "input_error": str(exc)[:160]}
     converged = gated["converged"]
     t0 = time.monotonic()
-    verifier = run_evidence_verifier(converged, ecl_config, run_id="a5-eval")
+    verifier = run_evidence_verifier(converged, ecl_config, run_id=run_id)
     run_level = time.monotonic() - t0
     summary = build_ecl_summary(converged, verifier["trace"])
     return {
@@ -156,6 +165,15 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit(f"no result.json files under {args.input_dir}")
     print(f"[a5 eval] evaluating {len(files)} raw result(s) from {args.input_dir}")
 
+    # unique verifier source_id for THIS eval + ledger it BEFORE the loop, so cleanup can
+    # reclaim the eval audit rows even if the eval crashes mid-way. (real mode only writes
+    # audit rows; --allow-mock makes no real verifier call so no audit row is created.)
+    eval_source_id = _new_eval_source_id()
+    if args.confirm_real:
+        manifest.append({"type": "eval", "eval_source_id": eval_source_id,
+                         "input_dir": args.input_dir, "n_files": len(files)})
+        print(f"[a5 eval] verifier source_id = {eval_source_id} (ledgered for cleanup)")
+
     # monkeypatch the verifier's per-call entrypoint to time each call (eval-only).
     import app.services.evidence_convergence_service as ecs
 
@@ -176,7 +194,7 @@ def main(argv: list[str] | None = None) -> int:
             for fp in files:
                 raw = json.loads(fp.read_text(encoding="utf-8"))
                 latencies.clear()
-                records.append(_eval_one(raw, ecl_config, broot, latencies))
+                records.append(_eval_one(raw, ecl_config, broot, latencies, run_id=eval_source_id))
     finally:
         ecs._call_verifier = original
 
