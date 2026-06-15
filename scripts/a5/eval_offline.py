@@ -14,7 +14,10 @@ Load-bearing facts (verified against the runtime, 2026-06-15):
     call, restore in finally (eval-only, never touches production).
   - the report is counts-only: NO converged text / quotes / conclusions are persisted.
 
-  python scripts/a5/eval_offline.py --version-id <id> --dsn ... [--input-dir DIR] [--limit N]
+  # real verifier (sends clinical conclusions/evidence to chocwell qwen):
+  python scripts/a5/eval_offline.py --version-id <id> --confirm-real --limit 5
+  # structure-only smoke (verifier forced to mock, sends nothing):
+  python scripts/a5/eval_offline.py --version-id <id> --allow-mock --limit 5
 """
 from __future__ import annotations
 
@@ -99,27 +102,55 @@ def _eval_one(raw: dict, ecl_config: dict, broot: str, latencies: list) -> dict:
     }
 
 
+def _positive_int(s: str) -> int:
+    v = int(s)
+    if v < 1:
+        raise argparse.ArgumentTypeError("must be >= 1")
+    return v
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="A5 offline ECL eval (gate + real verifier, counts-only)")
     ap.add_argument("--version-id", required=True, help="isolated a5-ppi-v2 skill_version_id")
     ap.add_argument("--dsn", default="postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review")
     ap.add_argument("--input-dir", default="storage/a5-runs/raw", help="dir of raw result.json files")
-    ap.add_argument("--limit", type=int, default=None, help="cap number of files (cost control)")
     ap.add_argument("--out", default="storage/a5-runs/eval-report.json", help="counts-only report path")
-    ap.add_argument("--allow-mock", action="store_true", help="skip the real-LLM assert (structure smoke only)")
+    # SAME safety posture as run_acceptance.py: eval sends each raw's clinical conclusions
+    # + evidence snippets to the real verifier LLM, so it must be explicitly confirmed.
+    mode = ap.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--confirm-real", action="store_true",
+                      help="REQUIRED to send raw clinical conclusions/evidence to the real verifier LLM")
+    mode.add_argument("--allow-mock", action="store_true",
+                      help="structure-only smoke: FORCE the verifier to mock, send nothing to any model")
+    scope = ap.add_mutually_exclusive_group()
+    scope.add_argument("--limit", type=_positive_int, default=None, help="cap number of files (N >= 1)")
+    scope.add_argument("--execute-all", action="store_true", help="evaluate ALL files (real mode must opt in explicitly)")
     args = ap.parse_args(argv)
+
+    # real mode must explicitly bound the number of files sent to the verifier (no default-all).
+    if args.confirm_real and not args.execute_all and not args.limit:
+        raise SystemExit("--confirm-real requires --limit N or --execute-all (no default full run)")
 
     import psycopg
     from psycopg.rows import dict_row
 
     import metrics  # noqa: E402 (scripts/a5 on path)
 
-    if not args.allow_mock:
+    if args.allow_mock:
+        # force mock so NO clinical data leaves the process — verifier returns canned verdicts.
+        import os
+
+        from app.core.config import get_settings
+        os.environ["LLM_MOCK_MODE"] = "true"
+        get_settings.cache_clear()
+        assert get_settings().llm_mock_mode is True, "failed to force mock"
+        print("[a5 eval] --allow-mock: verifier FORCED to mock; NO data sent to any model (structure smoke)")
+    else:
         resolved = runtime_guard.assert_real_llm()
         print(f"[a5 eval] real LLM OK → {resolved['evidence_verifier']}")
 
     files = sorted(Path(args.input_dir).glob("*.json"))
-    if args.limit is not None:
+    if not args.execute_all and args.limit is not None:
         files = files[: args.limit]
     if not files:
         raise SystemExit(f"no result.json files under {args.input_dir}")

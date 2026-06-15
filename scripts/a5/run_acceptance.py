@@ -165,10 +165,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--confirm-real", action="store_true",
                     help="REQUIRED to actually call the LLM with real clinical data")
     ap.add_argument("--skip-existing-raw", action="store_true",
-                    help="skip records already collected in storage/a5-runs/raw/ (idempotent baseline extend)")
+                    help="flag-OFF ONLY: skip records already collected in storage/a5-runs/raw/ (idempotent baseline extend)")
     args = ap.parse_args(argv)
 
     flag_on = args.flag == "on"
+    # --skip-existing-raw keys on raw/ presence, which only flag-OFF writes. Under flag-ON it
+    # would skip every record that already has a flag-OFF baseline — the opposite of useful.
+    if args.skip_existing_raw and flag_on:
+        raise SystemExit("--skip-existing-raw is for flag-OFF baseline collection only (flag-ON writes no raw)")
     records = [json.loads(l) for l in Path(args.corpus).read_text(encoding="utf-8").splitlines() if l.strip()]
     eligible, skipped = _eligible_records(records, skip_existing_raw=args.skip_existing_raw, raw_dir=RAW_DIR)
 

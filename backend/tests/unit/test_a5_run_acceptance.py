@@ -60,6 +60,11 @@ class TestLimitGuard(unittest.TestCase):
         with self.assertRaises(SystemExit):
             ra.main(["--version-id", "x", "--flag", "off", "--confirm-real", "--limit", "1", "--execute-all"])
 
+    def test_skip_existing_raw_rejected_for_flag_on(self):
+        # flag-ON writes no raw → skip-existing-raw would skip every baselined record
+        with self.assertRaises(SystemExit):
+            ra.main(["--version-id", "x", "--flag", "on", "--skip-existing-raw", "--limit", "1"])
+
 
 class TestRunOutputAssertion(unittest.TestCase):
     def test_none_result_fails(self):
