@@ -7,6 +7,7 @@ hard assertion that a real run actually produced a contract result.json.
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 import tempfile
 import unittest
@@ -64,6 +65,55 @@ class TestLimitGuard(unittest.TestCase):
         # flag-ON writes no raw → skip-existing-raw would skip every baselined record
         with self.assertRaises(SystemExit):
             ra.main(["--version-id", "x", "--flag", "on", "--skip-existing-raw", "--limit", "1"])
+
+    def test_target_raw_count_rejected_for_flag_on(self):
+        with self.assertRaises(SystemExit):
+            ra.main(["--version-id", "x", "--flag", "on", "--confirm-real", "--target-raw-count", "20"])
+
+    def test_limit_and_target_raw_count_mutually_exclusive(self):
+        with self.assertRaises(SystemExit):
+            ra.main(["--version-id", "x", "--flag", "off", "--confirm-real", "--limit", "1", "--target-raw-count", "20"])
+
+    def test_target_raw_count_must_be_positive(self):
+        with self.assertRaises(SystemExit):
+            ra.main(["--version-id", "x", "--flag", "off", "--confirm-real", "--target-raw-count", "0"])
+
+
+class TestStopReason(unittest.TestCase):
+    def _kw(self, **over):
+        base = dict(attempts=0, raw_now=0, n_failures=0, limit=None, execute_all=False,
+                    target_raw_count=None, max_failures=3, continue_on_error=False)
+        base.update(over)
+        return base
+
+    def test_execute_all_never_stops_on_count(self):
+        self.assertIsNone(ra._stop_reason(**self._kw(execute_all=True, attempts=999, raw_now=999)))
+
+    def test_limit_stops_at_attempts(self):
+        self.assertIsNone(ra._stop_reason(**self._kw(limit=5, attempts=4)))
+        self.assertIsNotNone(ra._stop_reason(**self._kw(limit=5, attempts=5)))
+
+    def test_target_raw_count_stops_when_reached(self):
+        self.assertIsNone(ra._stop_reason(**self._kw(target_raw_count=20, raw_now=19)))
+        self.assertIsNotNone(ra._stop_reason(**self._kw(target_raw_count=20, raw_now=20)))
+
+    def test_max_failures_only_with_continue_on_error(self):
+        # exceeds max_failures but continue_on_error off → not this stop condition
+        self.assertIsNone(ra._stop_reason(**self._kw(target_raw_count=99, raw_now=0, n_failures=9, continue_on_error=False)))
+        self.assertIsNotNone(ra._stop_reason(**self._kw(target_raw_count=99, raw_now=0, n_failures=4, max_failures=3, continue_on_error=True)))
+
+
+class TestFailureRecord(unittest.TestCase):
+    def test_counts_only_no_case_content(self):
+        fr = ra._build_failure_record(record_id="a5_0012", run_id="r-123",
+                                      status="failed", error_stage="execution",
+                                      exc=RuntimeError("400 Bad Request for prescription with 反流性食管炎"))
+        self.assertEqual(fr["type"], "run_error")
+        self.assertEqual(set(fr), {"type", "record_id", "run_id", "status", "error_stage", "error_text_hash"})
+        self.assertEqual(len(fr["error_text_hash"]), 16)
+        # the verbatim exception text (which could echo case content) must NOT be stored
+        self.assertNotIn("error_text", fr)
+        self.assertNotIn("反流性食管炎", json.dumps(fr, ensure_ascii=False))
 
 
 class TestRunOutputAssertion(unittest.TestCase):

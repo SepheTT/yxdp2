@@ -93,12 +93,9 @@ def _read_result_json(conn, run_id: str) -> dict | None:
     return json.loads(fb.read_text(encoding="utf-8")) if fb.is_file() else None
 
 
-def _run_one(conn, *, skill_id: str, version: dict, record: dict, flag_on: bool) -> dict:
-    import uuid
-
+def _run_one(conn, *, skill_id: str, version: dict, record: dict, flag_on: bool, run_id: str) -> dict:
     from app.services.general_task_service import run_skill_sync
 
-    run_id = str(uuid.uuid4())
     input_text = f"prescription_json: {json.dumps(record, ensure_ascii=False)}"
     input_hash = hashlib.sha256(input_text.encode("utf-8")).hexdigest()[:16]
     # ledger BEFORE the run so cleanup sees it even if the run crashes mid-flight.
@@ -150,29 +147,63 @@ def _eligible_records(records: list[dict], *, skip_existing_raw: bool, raw_dir: 
     return eligible, len(records) - len(eligible)
 
 
+def _stop_reason(*, attempts: int, raw_now: int, n_failures: int,
+                 limit, execute_all: bool, target_raw_count, max_failures, continue_on_error: bool) -> str | None:
+    """Pure batch stop-decision (checked at the TOP of each iteration). None = keep going."""
+    if continue_on_error and max_failures is not None and n_failures > max_failures:
+        return f"max-failures ({max_failures}) exceeded"
+    if target_raw_count is not None and raw_now >= target_raw_count:
+        return f"reached target raw count {target_raw_count}"
+    if limit is not None and attempts >= limit:
+        return f"reached limit ({limit} attempts)"
+    return None  # execute-all (or scope satisfied) → run until eligible is exhausted
+
+
+def _build_failure_record(*, record_id, run_id: str, status, error_stage, exc) -> dict:
+    """Counts/codes only — NO case content. error_text is hashed, never stored verbatim."""
+    return {
+        "type": "run_error", "record_id": record_id, "run_id": run_id,
+        "status": status, "error_stage": error_stage,
+        "error_text_hash": hashlib.sha256(str(exc).encode("utf-8")).hexdigest()[:16],
+    }
+
+
+def _raw_count() -> int:
+    return len(list(RAW_DIR.glob("*.json"))) if RAW_DIR.exists() else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="A5 real run (SAFE by default; --confirm-real to send PHI)")
     ap.add_argument("--version-id", required=True)
     ap.add_argument("--dsn", default="postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review")
     ap.add_argument("--corpus", default="storage/a5-runs/corpus.jsonl")
     ap.add_argument("--flag", choices=["on", "off"], required=True)
-    # --limit and --execute-all are mutually exclusive: --execute-all silently overriding a
-    # small --limit would be a corpus-wide footgun. --limit must be >= 1 (a negative slips
-    # through records[:N] and runs the rest).
+    # scope (mutually exclusive): how many to run. --execute-all silently overriding a small
+    # --limit would be a corpus-wide footgun; --limit must be >= 1 (a negative slips through
+    # records[:N]); --target-raw-count keeps running until raw TOTAL hits N (flag-OFF, skips
+    # failed records — the right tool when a record deterministically fails and blocks the queue).
     scope = ap.add_mutually_exclusive_group()
-    scope.add_argument("--limit", type=_positive_int, default=None, help="run the first N prescriptions (N >= 1)")
+    scope.add_argument("--limit", type=_positive_int, default=None, help="attempt the first N prescriptions (N >= 1)")
     scope.add_argument("--execute-all", action="store_true", help="run the WHOLE corpus (requires --confirm-real)")
+    scope.add_argument("--target-raw-count", type=_positive_int, default=None,
+                       help="flag-OFF: keep running until storage/a5-runs/raw/ holds N files (skips failed records)")
     ap.add_argument("--confirm-real", action="store_true",
                     help="REQUIRED to actually call the LLM with real clinical data")
     ap.add_argument("--skip-existing-raw", action="store_true",
                     help="flag-OFF ONLY: skip records already collected in storage/a5-runs/raw/ (idempotent baseline extend)")
+    ap.add_argument("--continue-on-error", action="store_true",
+                    help="batch baseline: on a per-record failure, ledger it (record_id/run_id/error_stage/"
+                         "error_text_hash/status — no case content) and continue. Default is fail-fast.")
+    ap.add_argument("--max-failures", type=int, default=3,
+                    help="with --continue-on-error: stop the batch once failures EXCEED this (default 3)")
     args = ap.parse_args(argv)
 
     flag_on = args.flag == "on"
-    # --skip-existing-raw keys on raw/ presence, which only flag-OFF writes. Under flag-ON it
-    # would skip every record that already has a flag-OFF baseline — the opposite of useful.
+    # --skip-existing-raw / --target-raw-count key on raw/ presence, which only flag-OFF writes.
     if args.skip_existing_raw and flag_on:
         raise SystemExit("--skip-existing-raw is for flag-OFF baseline collection only (flag-ON writes no raw)")
+    if args.target_raw_count is not None and flag_on:
+        raise SystemExit("--target-raw-count counts flag-OFF raw files — use it with --flag off")
     records = [json.loads(l) for l in Path(args.corpus).read_text(encoding="utf-8").splitlines() if l.strip()]
     eligible, skipped = _eligible_records(records, skip_existing_raw=args.skip_existing_raw, raw_dir=RAW_DIR)
 
@@ -194,26 +225,63 @@ def main(argv: list[str] | None = None) -> int:
               f"flag={args.flag}  endpoint={resolved['general_task']['api_base']}  model={resolved['general_task']['model']}")
 
         if not args.confirm_real:
-            n = len(eligible) if args.execute_all else min(args.limit or 0, len(eligible))
-            print(f"[DRY RUN] would run {n} prescription(s) through isolated skill {skill_id} "
+            if args.target_raw_count is not None:
+                n = max(0, args.target_raw_count - _raw_count())
+                desc = f"up to ~{n} more to reach raw total {args.target_raw_count}"
+            else:
+                n = len(eligible) if args.execute_all else min(args.limit or 0, len(eligible))
+                desc = f"{n}"
+            print(f"[DRY RUN] would run {desc} prescription(s) through isolated skill {skill_id} "
                   f"(flag={args.flag}). NO model called, NO data sent.")
             print("[DRY RUN] pass --confirm-real --limit N (start with 1) to run for real.")
             return 0
 
-        if not args.execute_all and not args.limit:
-            raise SystemExit("--confirm-real requires --limit N (start with 1) or --execute-all")
+        if not args.execute_all and not args.limit and args.target_raw_count is None:
+            raise SystemExit("--confirm-real requires --limit N, --target-raw-count N, or --execute-all")
         # audit: record the verified endpoint/model for BOTH guarded tasks on every real run.
         manifest.append({"type": "runtime_guard_verified", "flag_on": flag_on, "resolved": resolved})
-        todo = eligible if args.execute_all else eligible[: args.limit]
-        print(f"[a5 run] REAL: {len(todo)} prescription(s), flag={args.flag}")
-        results = [_run_one(conn, skill_id=skill_id, version=version, record=r, flag_on=flag_on) for r in todo]
+
+        import uuid
+        results: list[dict] = []
+        failures: list[dict] = []
+        for record in eligible:
+            attempts = len(results) + len(failures)
+            stop = _stop_reason(attempts=attempts, raw_now=_raw_count(), n_failures=len(failures),
+                                limit=args.limit, execute_all=args.execute_all,
+                                target_raw_count=args.target_raw_count, max_failures=args.max_failures,
+                                continue_on_error=args.continue_on_error)
+            if stop:
+                print(f"[a5 run] stop: {stop}")
+                break
+            run_id = str(uuid.uuid4())
+            try:
+                results.append(_run_one(conn, skill_id=skill_id, version=version, record=record,
+                                        flag_on=flag_on, run_id=run_id))
+            except Exception as exc:  # noqa: BLE001
+                if not args.continue_on_error:
+                    raise
+                try:
+                    conn.rollback()  # clear any aborted txn so the next iteration's queries work
+                except Exception:  # noqa: BLE001
+                    pass
+                frow = fetch_one(conn, "SELECT status, error_stage FROM general_runs WHERE run_id = %s", (run_id,))
+                fr = _build_failure_record(record_id=record.get("record_id"), run_id=run_id,
+                                           status=(frow or {}).get("status"), error_stage=(frow or {}).get("error_stage"),
+                                           exc=exc)
+                failures.append(fr)
+                manifest.append(fr)
+                print(f"  [skip] {record.get('record_id')} failed "
+                      f"(status={fr['status']}, stage={fr['error_stage']}); continuing")
 
     # counts-only console summary (no PHI)
     ok = sum(1 for r in results if r.get("runtime_mode") == "deep_agent")
-    print(f"[a5 run] done: {len(results)} run(s), {ok} reached deep_agent runtime")
+    print(f"[a5 run] done: {len(results)} success, {len(failures)} failed, {ok} reached deep_agent. "
+          f"raw total now {_raw_count()}.")
     for r in results:
         line = {k: v for k, v in r.items() if k in ("run_id", "record_id", "raw_saved", "has_ecl_summary", "ecl_summary")}
         print("  ", json.dumps(line, ensure_ascii=False))
+    for f in failures:
+        print("  [failed]", json.dumps(f, ensure_ascii=False))
     return 0
 
 
