@@ -204,6 +204,46 @@ class TestRegistryRuntimeAuditGuard(unittest.TestCase):
 
         self.assertEqual(fake_client.post_count, 1)
 
+    def test_max_attempts_disables_retries_and_clamps_connect(self):
+        """ECL P1-3: max_attempts=1 bounds the call to a single attempt (no retry
+        budget overrun); connect is clamped to the (small) read timeout."""
+        from app.llm.registry_runtime import post_chat_completion_to_target
+
+        instances = []
+
+        class FailingClient:
+            def __init__(self, *args, **kwargs):
+                self.timeout = kwargs.get("timeout")
+                self.post_count = 0
+                instances.append(self)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def post(self, *args, **kwargs):
+                self.post_count += 1
+                raise ValueError("boom")
+
+        for max_attempts, expected_posts in ((1, 1), (3, 3)):
+            instances.clear()
+            with patch("app.llm.registry_runtime.httpx.Client", side_effect=FailingClient), \
+                    patch("app.llm.registry_runtime.record_chat_completion_attempt", return_value=None), \
+                    patch("app.llm.registry_runtime.time.sleep", return_value=None):
+                with self.assertRaises(ValueError):
+                    post_chat_completion_to_target(
+                        self._chat_target(),
+                        messages=[{"role": "user", "content": "x"}],
+                        timeout=0.5,
+                        max_attempts=max_attempts,
+                    )
+            self.assertEqual(len(instances), 1)
+            self.assertEqual(instances[0].post_count, expected_posts)
+            # connect clamped to the 0.5s read timeout (was a fixed 10s)
+            self.assertLessEqual(instances[0].timeout.connect, 0.5)
+
     def test_provider_insufficient_balance_response_raises_typed_error(self):
         from app.llm.registry_runtime import LLMProviderResponseError, post_chat_completion_to_target
 
