@@ -139,6 +139,17 @@ def _run_one(conn, *, skill_id: str, version: dict, record: dict, flag_on: bool)
     return out
 
 
+def _eligible_records(records: list[dict], *, skip_existing_raw: bool, raw_dir: Path) -> tuple[list[dict], int]:
+    """Optionally drop records whose flag-OFF raw is already collected, so re-running
+    extends the baseline instead of re-running (and overwriting) done prescriptions.
+    Idempotent + resumable: if a batch aborts mid-way (e.g. a transient endpoint 400),
+    re-running the SAME command continues where it left off. Returns (eligible, skipped)."""
+    if not skip_existing_raw:
+        return records, 0
+    eligible = [r for r in records if not (raw_dir / f"{r['record_id']}.json").exists()]
+    return eligible, len(records) - len(eligible)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="A5 real run (SAFE by default; --confirm-real to send PHI)")
     ap.add_argument("--version-id", required=True)
@@ -153,10 +164,13 @@ def main(argv: list[str] | None = None) -> int:
     scope.add_argument("--execute-all", action="store_true", help="run the WHOLE corpus (requires --confirm-real)")
     ap.add_argument("--confirm-real", action="store_true",
                     help="REQUIRED to actually call the LLM with real clinical data")
+    ap.add_argument("--skip-existing-raw", action="store_true",
+                    help="skip records already collected in storage/a5-runs/raw/ (idempotent baseline extend)")
     args = ap.parse_args(argv)
 
     flag_on = args.flag == "on"
     records = [json.loads(l) for l in Path(args.corpus).read_text(encoding="utf-8").splitlines() if l.strip()]
+    eligible, skipped = _eligible_records(records, skip_existing_raw=args.skip_existing_raw, raw_dir=RAW_DIR)
 
     import psycopg
     from psycopg.rows import dict_row
@@ -172,11 +186,11 @@ def main(argv: list[str] | None = None) -> int:
         version = dict(vrow)
         skill_id = version["skill_id"]
 
-        print(f"[a5 run] corpus={len(records)} prescriptions  flag={args.flag}  "
-              f"endpoint={resolved['general_task']['api_base']}  model={resolved['general_task']['model']}")
+        print(f"[a5 run] corpus={len(records)} eligible={len(eligible)} (skipped_existing_raw={skipped}) "
+              f"flag={args.flag}  endpoint={resolved['general_task']['api_base']}  model={resolved['general_task']['model']}")
 
         if not args.confirm_real:
-            n = len(records) if args.execute_all else (args.limit or 0)
+            n = len(eligible) if args.execute_all else min(args.limit or 0, len(eligible))
             print(f"[DRY RUN] would run {n} prescription(s) through isolated skill {skill_id} "
                   f"(flag={args.flag}). NO model called, NO data sent.")
             print("[DRY RUN] pass --confirm-real --limit N (start with 1) to run for real.")
@@ -186,7 +200,7 @@ def main(argv: list[str] | None = None) -> int:
             raise SystemExit("--confirm-real requires --limit N (start with 1) or --execute-all")
         # audit: record the verified endpoint/model for BOTH guarded tasks on every real run.
         manifest.append({"type": "runtime_guard_verified", "flag_on": flag_on, "resolved": resolved})
-        todo = records if args.execute_all else records[: args.limit]
+        todo = eligible if args.execute_all else eligible[: args.limit]
         print(f"[a5 run] REAL: {len(todo)} prescription(s), flag={args.flag}")
         results = [_run_one(conn, skill_id=skill_id, version=version, record=r, flag_on=flag_on) for r in todo]
 

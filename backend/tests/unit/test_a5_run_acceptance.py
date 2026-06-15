@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -15,6 +16,29 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts" / "a5"))
 import run_acceptance as ra  # noqa: E402
 
 SCHEMA = "ppi_single_agentic_findings_v1"
+
+
+class TestEligibleRecords(unittest.TestCase):
+    RECS = [{"record_id": "a5_0001"}, {"record_id": "a5_0002"}, {"record_id": "a5_0003"}]
+
+    def test_no_skip_returns_all(self):
+        elig, skipped = ra._eligible_records(self.RECS, skip_existing_raw=False, raw_dir=Path("/nope"))
+        self.assertEqual(len(elig), 3)
+        self.assertEqual(skipped, 0)
+
+    def test_skip_drops_already_collected(self):
+        with tempfile.TemporaryDirectory() as d:
+            raw = Path(d)
+            (raw / "a5_0001.json").write_text("{}", encoding="utf-8")  # already collected
+            elig, skipped = ra._eligible_records(self.RECS, skip_existing_raw=True, raw_dir=raw)
+            self.assertEqual([r["record_id"] for r in elig], ["a5_0002", "a5_0003"])
+            self.assertEqual(skipped, 1)
+
+    def test_skip_with_none_collected_returns_all(self):
+        with tempfile.TemporaryDirectory() as d:
+            elig, skipped = ra._eligible_records(self.RECS, skip_existing_raw=True, raw_dir=Path(d))
+            self.assertEqual(len(elig), 3)
+            self.assertEqual(skipped, 0)
 
 
 class TestLimitGuard(unittest.TestCase):
