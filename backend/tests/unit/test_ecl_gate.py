@@ -95,12 +95,18 @@ class TestEvidenceGate(unittest.TestCase):
     def _reason(self, out, idx=0):
         return out["converged"]["records"][0]["findings"][idx].get("gate_reason")
 
+    def _stripped_reasons(self, out, idx=0):
+        # A6: the specific G2/G3/G4/G5 reason now lives at the evidence level
+        f = out["converged"]["records"][0]["findings"][idx]
+        return [s["reason"] for s in (f.get("evidence_convergence") or {}).get("stripped_evidence") or []]
+
     # ── G1 ──────────────────────────────────────────────────────────
-    def test_g1_reasonable_without_source_backed_blocked(self):
-        # table_cell only → not source-backed → reasonable forced blocked
+    def test_g1_reasonable_without_source_backed_downgraded(self):
+        # A6: table_cell only → never attempted a KB citation → reasonable is "unverified",
+        # downgraded to insufficient_info (NOT blocked — it asserts no problem).
         out = self._gate([_finding("ddi", "reasonable", [_ev(quote_text="x", source_type="table_cell")])])
-        self.assertEqual(self._status(out), "blocked")
-        self.assertEqual(self._reason(out), "G1_no_source_backed")
+        self.assertEqual(self._status(out), "insufficient_info")
+        self.assertEqual(self._reason(out), "G1_downgraded_unverified")
 
     def test_g1_needs_review_with_valid_kb_kept(self):
         out = self._gate([_finding("ddi", "needs_review",
@@ -112,11 +118,14 @@ class TestEvidenceGate(unittest.TestCase):
         self.assertEqual(self._status(out), "insufficient_info")
 
     # ── G2 ──────────────────────────────────────────────────────────
-    def test_g2_quote_not_in_kb_blocked(self):
+    def test_g2_quote_not_in_kb_stripped_then_blocked(self):
+        # A6: bad quote stripped (G2 at evidence level); unreasonable with no surviving
+        # source-backed → blocked as invalid_citation (it cited something, but it was bad).
         out = self._gate([_finding("ddi", "unreasonable",
                                    [_ev("r-ddi", "相互作用", "这句话不在知识库里。")])])
         self.assertEqual(self._status(out), "blocked")
-        self.assertEqual(self._reason(out), "G2_quote_mismatch")
+        self.assertEqual(self._reason(out), "invalid_citation")
+        self.assertIn("G2_quote_mismatch", self._stripped_reasons(out))
 
     def test_g2_fullwidth_and_table_glyph_normalized_match(self):
         # same text but with full-width space + a table pipe → must still match
@@ -125,12 +134,14 @@ class TestEvidenceGate(unittest.TestCase):
         self.assertEqual(self._status(out), "needs_review")
 
     # ── G3 ──────────────────────────────────────────────────────────
-    def test_g3_missing_ref_id_blocked_before_g2(self):
-        # source-backed shape (title+quote) but NO ref_id → G3_ref_id_missing (not G2)
+    def test_g3_missing_ref_id_stripped_before_g2(self):
+        # source-backed shape (title+quote) but NO ref_id → stripped with G3 (not G2);
+        # had a citation attempt → blocked invalid_citation (A6).
         out = self._gate([_finding("ddi", "reasonable",
                                    [_ev(None, "相互作用", "随便一句和ref无关的话")])])
         self.assertEqual(self._status(out), "blocked")
-        self.assertEqual(self._reason(out), "G3_ref_id_missing")
+        self.assertEqual(self._reason(out), "invalid_citation")
+        self.assertIn("G3_ref_id_missing", self._stripped_reasons(out))
 
     def test_g3_ref_id_in_provenance_ok(self):
         ev = _ev(None, "相互作用", "与氯吡格雷合用降低其抗血小板疗效。",
@@ -138,24 +149,27 @@ class TestEvidenceGate(unittest.TestCase):
         out = self._gate([_finding("ddi", "needs_review", [ev])])
         self.assertEqual(self._status(out), "needs_review")
 
-    def test_g3_ref_not_found_blocked(self):
+    def test_g3_ref_not_found_stripped_then_blocked(self):
         out = self._gate([_finding("ddi", "reasonable",
                                    [_ev("r-nope", "相互作用", "与氯吡格雷合用降低其抗血小板疗效。")])])
         self.assertEqual(self._status(out), "blocked")
-        self.assertEqual(self._reason(out), "G3_ref_not_found")
+        self.assertEqual(self._reason(out), "invalid_citation")
+        self.assertIn("G3_ref_not_found", self._stripped_reasons(out))
 
-    def test_g3_doc_title_mismatch_blocked(self):
+    def test_g3_doc_title_mismatch_stripped_then_blocked(self):
         out = self._gate([_finding("ddi", "reasonable",
                                    [_ev("r-ddi", "伪造的标题", "与氯吡格雷合用降低其抗血小板疗效。")])])
         self.assertEqual(self._status(out), "blocked")
-        self.assertEqual(self._reason(out), "G3_ref_field_mismatch")
+        self.assertEqual(self._reason(out), "invalid_citation")
+        self.assertIn("G3_ref_field_mismatch", self._stripped_reasons(out))
 
     # ── G4 family (P1-1) ─────────────────────────────────────────────
-    def test_g4_ddi_citing_dose_regimen_blocked(self):
+    def test_g4_ddi_citing_dose_regimen_stripped_then_blocked(self):
         out = self._gate([_finding("ddi", "reasonable",
                                    [_ev("r-dose", "泮托拉唑说明书", "适应症为胃溃疡、十二指肠溃疡。")])])
         self.assertEqual(self._status(out), "blocked")
-        self.assertEqual(self._reason(out), "G4_family_mismatch")
+        self.assertEqual(self._reason(out), "invalid_citation")
+        self.assertIn("G4_family_mismatch", self._stripped_reasons(out))
 
     def test_g4_indication_citing_dose_regimen_NOT_blocked(self):
         # P1-1 regression: indication evidence legitimately uses dose_regimen owner
@@ -175,21 +189,23 @@ class TestEvidenceGate(unittest.TestCase):
         self.assertEqual(self._status(out), "needs_review")
 
     # ── G5 ──────────────────────────────────────────────────────────
-    def test_g5_span_not_in_quote_blocked(self):
+    def test_g5_span_not_in_quote_stripped_then_blocked(self):
         ev = _ev("r-ddi", "相互作用", "与氯吡格雷合用降低其抗血小板疗效。",
                  support_quote_span="完全不在引文里的片段")
         out = self._gate([_finding("ddi", "reasonable", [ev])])
         self.assertEqual(self._status(out), "blocked")
-        self.assertEqual(self._reason(out), "G5_span_not_in_quote")
+        self.assertEqual(self._reason(out), "invalid_citation")
+        self.assertIn("G5_span_not_in_quote", self._stripped_reasons(out))
 
     # ── G6 ──────────────────────────────────────────────────────────
-    def test_g6_unresolved_lead_stripped_then_g1(self):
-        # a top-level lead marker → stripped; no other source-backed → G1 blocked
+    def test_g6_unresolved_lead_stripped_then_downgrade(self):
+        # a top-level lead marker → stripped by G6 → no source-backed attempt remains →
+        # A6: reasonable downgraded to insufficient_info (not blocked).
         lead = {"channel": "search_kb_lead", "lead_id": "lead:abc", "doc_title": "x",
                 "quote_text": "y", "source_type": "kb"}
         out = self._gate([_finding("ddi", "reasonable", [lead])])
-        self.assertEqual(self._status(out), "blocked")
-        self.assertEqual(self._reason(out), "G1_no_source_backed")
+        self.assertEqual(self._status(out), "insufficient_info")
+        self.assertEqual(self._reason(out), "G1_downgraded_unverified")
 
     def test_g6_lead_plus_valid_evidence_keeps_finding_and_strips_lead(self):
         lead = {"channel": "search_kb_lead", "lead_id": "lead:abc", "source_type": "kb"}
@@ -208,9 +224,10 @@ class TestEvidenceGate(unittest.TestCase):
                                    [_ev(quote_text="x", source_type="table_cell")])])
         gt = out["gate_trace"]
         self.assertEqual(gt["checked"], 1)
-        self.assertEqual(gt["blocked"], 1)
+        self.assertEqual(gt["blocked"], 0)            # A6: reasonable+no-citation downgrades, not blocks
+        self.assertEqual(gt["downgraded"], 1)
         self.assertEqual(gt["g4_granularity"], "coarse_family")
-        self.assertIn("G1_no_source_backed", gt["by_reason"])
+        self.assertIn("G1_downgraded_unverified", gt["by_reason"])
 
     # ── parse-level / kb-path fail-closed ────────────────────────────
     def test_missing_schema_version_raises(self):
@@ -311,8 +328,10 @@ class TestEclFinalizeHook(unittest.TestCase):
             bundle_root_path=self.bundle_root, run_id="r-hook-test", emit=lambda *a, **k: None,
         )
         findings = out["output_object"]["records"][0]["findings"]
-        self.assertEqual(findings[0]["status"], "blocked")          # ddi cross-family
-        self.assertEqual(findings[0]["gate_reason"], "G4_family_mismatch")
+        self.assertEqual(findings[0]["status"], "blocked")          # ddi cross-family citation stripped
+        self.assertEqual(findings[0]["gate_reason"], "invalid_citation")  # A6: bad citation → invalid_citation
+        self.assertIn("G4_family_mismatch",
+                      (findings[0].get("evidence_convergence") or {}).get("stripped_evidence", [{}])[0].get("reason", ""))
         self.assertEqual(findings[1]["status"], "needs_review")     # indication kept (verifier no-op in mock)
         self.assertEqual(out["convergence_trace"]["gate"]["blocked"], 1)
         self.assertIn("verifier", out["convergence_trace"])

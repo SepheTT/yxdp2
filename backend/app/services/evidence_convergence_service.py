@@ -56,6 +56,37 @@ _DIMENSION_FAMILY: dict[str, frozenset] = {
 
 _NON_PASS_HARD_STATUSES = frozenset({"reasonable", "needs_review", "unreasonable"})
 
+
+def _g1_verdict(
+    status: str, surviving_source_backed: int, had_source_backed_attempt: bool
+) -> tuple[str, str | None]:
+    """G1 outcome for a finding after all evidence checks. Returns (verdict, gate_reason)
+    where verdict is one of "keep" / "block" / "downgrade".
+
+    - surviving_source_backed > 0                          -> ("keep", None)
+    - status not a hard conclusion status                  -> ("keep", None)   # G1 only governs hard conclusions
+    - (hard status, surviving == 0):
+        - had_source_backed_attempt is True                -> ("block", "invalid_citation")
+              # the finding DID cite source-backed evidence but every piece failed validation
+              # / was stripped — a bad or fabricated citation, NOT mere "insufficient info".
+        - status == "reasonable"                           -> ("downgrade", "G1_downgraded_unverified")
+              # a "reasonable" conclusion that never produced any verifiable citation is honestly
+              # "unverified" -> downgrade to insufficient_info (not blocked, not a black box).
+        - status in {"needs_review", "unreasonable"}       -> ("block", "G1_no_source_backed")
+              # asserting a PROBLEM with no evidence stays blocked.
+    """
+    if surviving_source_backed > 0:
+        return ("keep", None)
+    if status not in _NON_PASS_HARD_STATUSES:
+        return ("keep", None)
+    # hard conclusion status, surviving == 0
+    if had_source_backed_attempt:
+        return ("block", "invalid_citation")
+    if status == "reasonable":
+        return ("downgrade", "G1_downgraded_unverified")
+    return ("block", "G1_no_source_backed")
+
+
 # table / border glyphs stripped during normalization (pipes + box-drawing block)
 _GLYPHS = "|｜‖│┃┆┇┊┋╎╏─━┄┅┈┉┐┌┘└├┤┬┴┼"
 _GLYPH_TABLE = {ord(c): None for c in _GLYPHS}
@@ -167,50 +198,75 @@ class _KB:
             pass
 
 
-def _gate_finding(finding: dict, kb: _KB) -> str | None:
-    """Apply G6→G3→G2→G5→G4→G1 to one finding. Returns a gate_reason if the
-    finding must be blocked, else None (finding kept as-is)."""
+def _check_source_backed_evidence(ev: dict, finding: dict, kb: "_KB") -> str | None:
+    """G3/G2/G5/G4 checks for ONE source-backed citation. Returns a gate_reason
+    string if invalid, else None (valid)."""
+    ref_id = _evidence_ref_id(ev)                                   # G3
+    if not ref_id:
+        return "G3_ref_id_missing"
+    row = kb.row(ref_id)
+    if row is None:
+        return "G3_ref_not_found"
+    if _normalize(ev.get("doc_title")) != _normalize(row["doc_title"]):
+        return "G3_ref_field_mismatch"
+    if _normalize(ev.get("quote_text")) not in _normalize(row["quote_text"]):   # G2
+        return "G2_quote_mismatch"
+    span = ev.get("support_quote_span")                              # G5
+    if _is_text(span) and _normalize(span) not in _normalize(ev.get("quote_text")):
+        return "G5_span_not_in_quote"
+    family = _DIMENSION_FAMILY.get(str(finding.get("dimension") or ""))   # G4
+    if family is not None and row["owner_type"] not in family:
+        return "G4_family_mismatch"
+    return None
+
+
+def _ref_hash(ev: dict) -> str:
+    import hashlib
+    return hashlib.sha256(str(_evidence_ref_id(ev) or "").encode("utf-8")).hexdigest()[:12]
+
+
+def _gate_finding(finding: dict, kb: "_KB") -> tuple[str, str | None, list[dict]]:
+    """G6 lead-strip → per-evidence G3/G2/G5/G4 (STRIP invalid source-backed, KEEP valid +
+    auxiliary) → G1 via _g1_verdict. Mutates `finding`: rewrites finding['evidence'] to the
+    kept set, and on any strip records finding['evidence_convergence']['stripped_evidence'] =
+    [{reason, evidence_index, ref_id_hash}] (counts/codes/hash only — NO quote/原文).
+    Returns (verdict, gate_reason, stripped_evidence) — counts come from the returned list,
+    never re-read off the (untrusted) finding."""
+    # evidence_convergence is a PLATFORM-OWNED audit field: discard any agent-seeded value
+    # up front so a forged stripped_evidence can neither pollute the trace nor crash the gate.
+    finding.pop("evidence_convergence", None)
     status = finding.get("status")
     evidence = finding.get("evidence")
     if not isinstance(evidence, list):
         evidence = []
 
-    # G6: actually STRIP unresolved leads from the delivered evidence (an unresolved
-    # lead is never a citation). Done up front so the converged result never carries a
-    # lead, even when the finding is later blocked for another reason (Codex P2).
-    kept = [ev for ev in evidence if not (isinstance(ev, dict) and _is_unresolved_lead(ev))]
-    if kept != evidence:
-        finding["evidence"] = kept
-
     surviving_source_backed = 0
-    for ev in kept:
-        if not isinstance(ev, dict):
+    had_source_backed_attempt = False
+    stripped: list[dict] = []
+    final_evidence: list = []
+    # Iterate the ORIGINAL evidence so stripped_evidence.evidence_index is the agent's
+    # original index (G6 leads are dropped inline, NOT re-indexed — else a leading lead
+    # would shift every later strip's index and mislead a misfire investigation).
+    for idx, ev in enumerate(evidence):
+        if isinstance(ev, dict) and _is_unresolved_lead(ev):
+            continue                           # G6: an unresolved lead is never a citation → drop
+        if not isinstance(ev, dict) or not _looks_source_backed(ev):
+            final_evidence.append(ev)          # auxiliary (table_cell/raw_value/non-dict) — keep as-is
             continue
-        if not _looks_source_backed(ev):
-            continue  # auxiliary (table_cell / raw_value) — not a KB citation
-        # This evidence claims to be a source-backed KB citation → verify it.
-        ref_id = _evidence_ref_id(ev)  # G3: ref_id required (before quote)
-        if not ref_id:
-            return "G3_ref_id_missing"
-        row = kb.row(ref_id)
-        if row is None:
-            return "G3_ref_not_found"
-        if _normalize(ev.get("doc_title")) != _normalize(row["doc_title"]):
-            return "G3_ref_field_mismatch"
-        if _normalize(ev.get("quote_text")) not in _normalize(row["quote_text"]):  # G2
-            return "G2_quote_mismatch"
-        span = ev.get("support_quote_span")  # G5 (optional)
-        if _is_text(span) and _normalize(span) not in _normalize(ev.get("quote_text")):
-            return "G5_span_not_in_quote"
-        family = _DIMENSION_FAMILY.get(str(finding.get("dimension") or ""))  # G4
-        if family is not None and row["owner_type"] not in family:
-            return "G4_family_mismatch"
-        surviving_source_backed += 1
+        had_source_backed_attempt = True
+        reason = _check_source_backed_evidence(ev, finding, kb)
+        if reason is not None:
+            stripped.append({"reason": reason, "evidence_index": idx, "ref_id_hash": _ref_hash(ev)})
+        else:
+            surviving_source_backed += 1
+            final_evidence.append(ev)
 
-    # G1: hard conclusions need at least one surviving source-backed citation.
-    if status in _NON_PASS_HARD_STATUSES and surviving_source_backed == 0:
-        return "G1_no_source_backed"
-    return None
+    finding["evidence"] = final_evidence
+    if stripped:
+        finding["evidence_convergence"] = {"stripped_evidence": stripped}  # fresh, platform-written
+
+    verdict, reason = _g1_verdict(status, surviving_source_backed, had_source_backed_attempt)
+    return verdict, reason, stripped
 
 
 def run_evidence_gate(
@@ -233,6 +289,9 @@ def run_evidence_gate(
     by_reason: dict[str, int] = {}
     checked = 0
     blocked = 0
+    downgraded = 0
+    evidence_stripped = 0
+    strip_by_reason: dict[str, int] = {}
     try:
         for record in records:
             if not isinstance(record, dict):
@@ -244,12 +303,22 @@ def run_evidence_gate(
                 if not isinstance(finding, dict):
                     raise EvidenceConvergenceInputError("evidence convergence: finding must be an object")
                 checked += 1
-                reason = _gate_finding(finding, kb)
-                if reason is not None:
+                verdict, reason, stripped = _gate_finding(finding, kb)
+                if verdict == "block":
                     finding["status"] = "blocked"
                     finding["gate_reason"] = reason
                     blocked += 1
                     by_reason[reason] = by_reason.get(reason, 0) + 1
+                elif verdict == "downgrade":
+                    finding["status"] = "insufficient_info"
+                    finding["gate_reason"] = reason
+                    downgraded += 1
+                    by_reason[reason] = by_reason.get(reason, 0) + 1
+                # verdict == "keep": leave status as-is
+                # counts come from the gate's OWN return value, never re-read off the finding.
+                for s in stripped:
+                    evidence_stripped += 1
+                    strip_by_reason[s["reason"]] = strip_by_reason.get(s["reason"], 0) + 1
     finally:
         kb.close()
 
@@ -260,6 +329,9 @@ def run_evidence_gate(
             "blocked": blocked,
             "by_reason": by_reason,
             "g4_granularity": "coarse_family",
+            "downgraded": downgraded,
+            "evidence_stripped": evidence_stripped,
+            "strip_by_reason": strip_by_reason,
         },
     }
 
@@ -275,9 +347,15 @@ _ALLOWED_STRENGTHS = frozenset({"direct", "indirect_partial", "related_only", "u
 _VERIFIER_MAX_ATTEMPTS = 1
 
 _VERIFIER_SYSTEM = (
-    "你是药学点评的独立复读员。只看给定的原文片段，判断它能否单独支撑该结论。"
-    "对每条证据给 support_strength：direct（直接陈述该事实）/ indirect_partial（部分相关、需推断）"
-    "/ related_only（仅话题相关、无直接陈述）/ unrelated（不相关）。只降不升，宁严勿宽。"
+    "你是药学点评的独立复读员。给定结论(conclusion)、维度(dimension)、结论判定(status)和若干原文片段，"
+    "判断每条原文能否支撑该结论。对每条证据给 support_strength："
+    "direct（直接陈述该事实）/ indirect_partial（部分相关、经合理推断即可支撑）/ "
+    "related_only（仅话题相关、无支撑作用）/ unrelated（不相关）。\n"
+    "按结论类型分档：\n"
+    "- status=reasonable（确认无问题/合理）：这类结论常基于\"未发现禁忌/在范围内\"的推断，"
+    "原文只要在逻辑上支撑该判断即可给 indirect_partial，不要因为\"非逐字直述结论原话\"就判 related_only。\n"
+    "- status=needs_review/unreasonable（指出问题）：从严，要求原文较直接地支撑所指问题。\n"
+    "只降不升、宁严勿宽；但勿把对推断型合理结论有逻辑支撑的原文误判为 related_only。"
     '只输出 JSON：{"evidence":[{"support_strength":"..."}, ...]}，顺序与给定证据一致。'
 )
 
@@ -307,6 +385,7 @@ def _build_verifier_messages(finding: dict, sb: list[dict]) -> list[dict]:
         {
             "conclusion": finding.get("conclusion"),
             "dimension": finding.get("dimension"),
+            "status": finding.get("status"),
             "evidence": snippets,
         },
         ensure_ascii=False,
@@ -466,22 +545,43 @@ def run_evidence_verifier(
 
 
 def build_ecl_summary(converged: dict, verifier_trace: dict) -> dict:
-    """Run-level PUBLIC summary, merged into the converged object so it shows at
-    BOTH external exits (general_result reads output_object_json; artifact_json reads
-    the result.json file — P1-3). Counts only; carries no rule config / quotes /
-    prescription data.
-    """
-    total = 0
-    blocked = 0
+    """Run-level PUBLIC summary (counts only; no quotes/config/case text). Status is
+    three-state so a run that ECL modified is never shown as 'passed'.
+
+    Two distinct modification scopes (do NOT conflate): `gate_modified_count` = findings the
+    GATE downgraded / blocked-as-invalid / stripped (visible per-finding); `degraded_count`
+    = findings the VERIFIER weakened (a verifier-only strip can leave the finding alive with
+    no per-finding gate mark, so it is tracked separately). status=modified_present iff either."""
+    total = blocked = downgraded = invalid_citation = evidence_stripped = gate_modified = 0
     for finding in _iter_findings(converged):
         total += 1
+        gr = finding.get("gate_reason")
+        has_strip = bool((finding.get("evidence_convergence") or {}).get("stripped_evidence"))
         if finding.get("status") == "blocked":
             blocked += 1
+        if gr == "G1_downgraded_unverified":
+            downgraded += 1
+        if gr == "invalid_citation":
+            invalid_citation += 1
+        if has_strip:
+            evidence_stripped += 1
+        if gr or has_strip:            # any GATE mark = the gate modified this finding
+            gate_modified += 1
+    degraded = int((verifier_trace or {}).get("degraded", 0))
+    if blocked:
+        status = "blocked_present"
+    elif gate_modified or degraded:
+        status = "modified_present"
+    else:
+        status = "passed"
     return {
-        "status": "blocked_present" if blocked else "passed",
+        "status": status,
         "finding_count": total,
         "blocked_count": blocked,
-        # findings the verifier weakened (blocked OR had evidence stripped) — Codex P2.
-        "degraded_count": int((verifier_trace or {}).get("degraded", 0)),
+        "downgraded_to_insufficient_count": downgraded,
+        "invalid_citation_count": invalid_citation,
+        "evidence_stripped_count": evidence_stripped,
+        "gate_modified_count": gate_modified,
+        "degraded_count": degraded,
         "verifier_model_purpose": (verifier_trace or {}).get("model_purpose", "evidence_verifier"),
     }

@@ -42,6 +42,18 @@ class TestEclActiveConfig(unittest.TestCase):
         self.assertIsNone(self._call(flag_on=True, ecl_json="not json{"))
         self.assertIsNone(self._call(flag_on=True, ecl_json='["a"]'))  # non-dict JSON
 
+    def test_a6_isolation_all_new_behavior_is_behind_this_gate(self):
+        # A6 ISOLATION GATE: every A6 change (reasonable→insufficient downgrade,
+        # strip-bad-keep-good, conclusion-type verifier rubric, modified_present summary)
+        # lives inside run_evidence_gate / run_evidence_verifier / build_ecl_summary, which
+        # run ONLY via the finalize hook, fired ONLY when this predicate is non-None. So a
+        # flag-off run (global kill-switch) and a non-ECL skill (no evidence_convergence_json)
+        # never reach any A6 code path — even if the skill otherwise looks ECL-shaped.
+        self.assertIsNone(self._call(flag_on=False, ecl_json='{"enabled": true, "kb_ref": "k"}'))  # flag off
+        self.assertIsNone(self._call(flag_on=True, ecl_json=None))                                  # non-ECL skill
+        # active only for a flag-on, ECL-declared skill:
+        self.assertIsInstance(self._call(flag_on=True, ecl_json='{"enabled": true, "kb_ref": "k"}'), dict)
+
 
 if __name__ == "__main__":
     unittest.main()

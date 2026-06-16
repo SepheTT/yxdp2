@@ -111,9 +111,9 @@ class TestHookSummaryAndPrivacy(unittest.TestCase):
                  "conclusion": "c", "reasoning": "r",
                  "evidence": [{"source_type": "kb", "doc_title": "相互作用",
                                "quote_text": "与氯吡格雷合用降低其抗血小板疗效。", "ref_id": "r-ddi"}]},
-                {"finding_id": "f2", "dimension": "ddi", "status": "reasonable",
+                {"finding_id": "f2", "dimension": "ddi", "status": "needs_review",
                  "conclusion": "c", "reasoning": "r",
-                 "evidence": [{"source_type": "table_cell", "quote_text": "x"}]},  # → G1 blocked
+                 "evidence": [{"source_type": "table_cell", "quote_text": "x"}]},  # needs_review + no source-backed → G1 blocked
             ]}],
         }
 

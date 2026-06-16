@@ -48,6 +48,7 @@ def summarize(records: list[dict], *, verifier_timeout_s: float, max_total_timeo
     valid = [r for r in records if not r.get("input_invalid")]
 
     findings_total = blocked_total = degraded_total = 0
+    downgraded_total = invalid_citation_total = evidence_stripped_total = modified_total = 0
     gate_reason_hist: dict[str, int] = {}
     verifier_checked = verifier_stripped = verifier_downgraded = 0
     caps_hist: dict[str, int] = {}
@@ -62,6 +63,10 @@ def summarize(records: list[dict], *, verifier_timeout_s: float, max_total_timeo
         findings_total += int(s.get("finding_count", 0))
         blocked_total += int(s.get("blocked_count", 0))
         degraded_total += int(s.get("degraded_count", 0))
+        downgraded_total += int(s.get("downgraded_to_insufficient_count", 0))
+        invalid_citation_total += int(s.get("invalid_citation_count", 0))
+        evidence_stripped_total += int(s.get("evidence_stripped_count", 0))
+        modified_total += int(s.get("gate_modified_count", 0))
         # finding_reasons = the FINAL converged per-finding gate_reason histogram. It
         # already contains both gate-phase blocks (they persist on the finding) and
         # verifier-phase blocks — so it is the single source of truth. Do NOT also merge
@@ -107,6 +112,12 @@ def summarize(records: list[dict], *, verifier_timeout_s: float, max_total_timeo
             "blocked_rate": round(blocked_total / findings_total, 4) if findings_total else 0.0,
             "degraded": degraded_total,
             "degraded_rate": round(degraded_total / findings_total, 4) if findings_total else 0.0,
+            "modifications": {
+                "downgraded_to_insufficient": downgraded_total,
+                "invalid_citation": invalid_citation_total,
+                "evidence_stripped": evidence_stripped_total,
+                "gate_modified": modified_total,
+            },
         },
         "gate_reason_histogram": dict(sorted(gate_reason_hist.items())),
         "verifier": {
