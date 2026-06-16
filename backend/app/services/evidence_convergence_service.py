@@ -56,6 +56,37 @@ _DIMENSION_FAMILY: dict[str, frozenset] = {
 
 _NON_PASS_HARD_STATUSES = frozenset({"reasonable", "needs_review", "unreasonable"})
 
+
+def _g1_verdict(
+    status: str, surviving_source_backed: int, had_source_backed_attempt: bool
+) -> tuple[str, str | None]:
+    """G1 outcome for a finding after all evidence checks. Returns (verdict, gate_reason)
+    where verdict is one of "keep" / "block" / "downgrade".
+
+    - surviving_source_backed > 0                          -> ("keep", None)
+    - status not a hard conclusion status                  -> ("keep", None)   # G1 only governs hard conclusions
+    - (hard status, surviving == 0):
+        - had_source_backed_attempt is True                -> ("block", "invalid_citation")
+              # the finding DID cite source-backed evidence but every piece failed validation
+              # / was stripped — a bad or fabricated citation, NOT mere "insufficient info".
+        - status == "reasonable"                           -> ("downgrade", "G1_downgraded_unverified")
+              # a "reasonable" conclusion that never produced any verifiable citation is honestly
+              # "unverified" -> downgrade to insufficient_info (not blocked, not a black box).
+        - status in {"needs_review", "unreasonable"}       -> ("block", "G1_no_source_backed")
+              # asserting a PROBLEM with no evidence stays blocked.
+    """
+    if surviving_source_backed > 0:
+        return ("keep", None)
+    if status not in _NON_PASS_HARD_STATUSES:
+        return ("keep", None)
+    # hard conclusion status, surviving == 0
+    if had_source_backed_attempt:
+        return ("block", "invalid_citation")
+    if status == "reasonable":
+        return ("downgrade", "G1_downgraded_unverified")
+    return ("block", "G1_no_source_backed")
+
+
 # table / border glyphs stripped during normalization (pipes + box-drawing block)
 _GLYPHS = "|｜‖│┃┆┇┊┋╎╏─━┄┅┈┉┐┌┘└├┤┬┴┼"
 _GLYPH_TABLE = {ord(c): None for c in _GLYPHS}
