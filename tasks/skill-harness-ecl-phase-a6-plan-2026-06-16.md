@@ -1,156 +1,151 @@
-# ECL Phase A6（证据收敛策略改进）实现计划 — 2026-06-16
+# ECL Phase A6（证据收敛策略改进）实现计划 — v2（2026-06-16，纳入 Codex P1-1..P1-6 + P2）
 
-> **For agentic workers:** 实现前先让用户确认 §2 的两个设计分叉（D1 状态 vs provenance、D3 rubric 形态）。本计划遵循 TDD、确定性优先、ECL flag/per-skill 限定。
+> **For agentic workers:** 实现前须用户冻结 §2（本版默认冻结 D1-A-refined + D3-A，D1-B/D3-B 移出本期）。TDD、确定性优先、ECL flag/per-skill 限定。
+>
+> **v2 修订（逐条核对真实代码，纳入评审）：**
+> - **P1-1**：D1-A 过宽 → 拆分「从未有引用」(downgrade insufficient) vs「有 source-backed 但被判坏/伪造」(必须 block，保留 invalid-citation 语义)。`_g1_verdict` 加 `had_source_backed_attempt` 维度。**降级仅闸门、且仅当从未有 source-backed 尝试**；复读员路径（只处理 gate 幸存=已有 source-backed）剥光→**仍 block**，A4 不变量保持。
+> - **P1-2**：剥坏留好须保留 **per-finding** 审计：新增 `finding.evidence_convergence.stripped_evidence=[{reason, evidence_index, ref_id_hash}]`（counts/codes/hash，无 quote/原文）。
+> - **P1-3**：A5 脚本硬编码多（run_purpose/work-dir/前缀），**先做参数化任务**（§3.5），不是"直接复用"。
+> - **P1-4**：A5 raw 已被 cleanup 删除清零（closeout §81），"同批 raw 旧/新闸门"不可执行 → 硬门改"**合成 fixture 旧/新对照**"，新 raw 仅软复测。
+> - **P1-5**：隔离测试写错层（service 内无 flag guard）→ 改为 mock `_finalize_evidence_convergence`，在 `_ecl_active_config` / finalize callsite 层断言"不调用"。
+> - **P1-6**：summary 仅 passed/blocked_present → 加 `modified_present` + `modified_count`（降级/剥证据=ECL 改过结果，不能显示 passed）。
+> - **P2-1**：冻结 D1-A-refined + D3-A；D1-B/D3-B 移出本期（单独 plan，不在此半 spec）。**P2-2**：D3-A 只能宣称"降低风险"，不能宣称"修复 a5_0011"。**P2-3**：同步过期 docstring/测试（精确：闸门侧文档/测试要改；复读员 `never insufficient_info` 不变量**仍成立**，勿误改）。
 
-**Goal:** 修掉 A5 closeout（`tasks/skill-harness-ecl-phase-a5-closeout-2026-06-16.md` §4）暴露的 3 个 ECL 策略问题，全部限定在证据收敛层内、ECL flag + per-skill 激活内生效，**不影响任何非 ECL skill**。
+**Goal:** 修 A5 closeout §4 三项 ECL 策略问题，限定证据收敛层 + per-skill bundle，ECL flag/per-skill 闸后生效，**不影响任何非 ECL skill**。
 
-**Architecture:** 改动集中在 `backend/app/services/evidence_convergence_service.py`（确定性闸门 + 复读员）+ PPI v2 bundle（per-skill SoT `storage/skill-templates/ppi-single-agentic-v2/`）。两层都只在 `_ecl_active_config(version)` 返回非 None（全局 flag ON + 该 version 声明 `evidence_convergence_json.enabled=true`）时被调用。
-
-**Tech Stack:** Python（psycopg / sqlite KB / instructor 不涉及）；单测 `unittest`（`backend/tests/unit/`）；真实复测复用 A5 脚本 `scripts/a5/*`。
-
-**严格范围（不做 Phase B）：** ❌ 不接 0603、❌ 不做平台 KB、❌ 不做语义检索、❌ 不回炉重写 bundle、❌ 不动 agent 主推理框架。只动闸门/复读员策略 + 必要的 per-skill bundle 契约。
-
----
-
-## 1. 已核实的真实代码事实（亲自 Read，change points 之锚）
-
-- **闸门 `_gate_finding`**（`evidence_convergence_service.py:170-213`）：G6 先剥 lead；对每条 source-backed 证据**遇首个失败即 `return reason`**（`:194/197/199/201/204/207`）→ 整条 finding 被 block（`run_evidence_gate:248-252`）。G1 在 `:211-212`：`status in _NON_PASS_HARD_STATUSES and surviving_source_backed==0 → "G1_no_source_backed"`。
-- **`_NON_PASS_HARD_STATUSES`**（`:57`）= `{reasonable, needs_review, unreasonable}` —— **含 reasonable**。
-- **bundle validator**（`storage/skill-templates/ppi-single-agentic-v2/scripts/validate_result.py:19/133`）：`NON_PASS_STATUSES = {needs_review, unreasonable}` —— **不含 reasonable**。**⇒ 闸门比包内 validator 严：reasonable 无证据，validator 放行、闸门 block。这是 A5 阴性 reasonable 被拦的根因。**
-- **SKILL.md:113**：`禁止把"未命中工具结果"解释成"必然合理"` —— 即 no-hit 阴性**本应 insufficient_info，不该标 reasonable**。A5 的 a5_0001/a5_0014 是 agent 违反此条 + 闸门再 block。
-- **无任何"阴性 attestation / search-no-hit provenance"概念**（subagent 核 5 文件）：`search-kb` 无命中只回 `{"leads": []}`（`ppi_review_tools.py:592-635`），无 `no_hit` 标记；owner_type 无 `negative_result`。
-- **复读员**：`_VERIFIER_SYSTEM`（`:277-282`）rubric；`_build_verifier_messages`（`:301-314`）**只发 conclusion+dimension+evidence，不发 status / 结论类型**；`_apply_verdict`（`:355-370`）剥 `related_only/unrelated`；`run_evidence_verifier` 剥完**重跑 G1**（`:457-459`）`if not _source_backed_evidence(finding): status="blocked"; gate_reason="G1_no_source_backed"`。**⇒ 推断类结论的"相关但非直接陈述"证据被剥→重 G1→blocked（A5 的 a5_0011）。**
-- **激活谓词** `_ecl_active_config`（`general_task_service.py:182`）：全局 flag + version.evidence_convergence_json.enabled。闸门/复读员只在它非 None 时跑 → **天然不碰非 ECL skill**。
+**严格范围（不做 Phase B）：** ❌ 0603 / ❌ 平台 KB / ❌ 语义检索 / ❌ 回炉重写 / ❌ agent 主推理框架。
 
 ---
 
-## 2. 实现前须用户确认的设计分叉
+## 1. 已核实真实代码事实（change points 之锚）
 
-### D1（对应改进 #1）：阴性/无证据 reasonable —— 选「状态策略」还是「provenance 策略」？
-| | **D1-A 状态策略（推荐）** | **D1-B provenance 策略** |
-|---|---|---|
-| 做法 | 闸门/复读员对 **reasonable 且无 surviving source-backed** → **降级为 `insufficient_info`**（不是 blocked）。needs_review/unreasonable 无证据**仍 blocked**（断言问题必须有据）。 | 新增 `provenance.channel="search_no_hit"` attestation：agent 检索无命中时记录"已查 X、owner_types Y、无命中"，闸门认它对**阴性 dimension（ddi 等）**满足证据要求 → reasonable 可成立。 |
-| 改面 | 仅闸门/复读员（确定性、纯代码）。 | 闸门 + bundle（search-kb 回 no-hit token / SKILL.md 指示 attest / output_contract 定 provenance）+ agent 行为依赖。 |
-| 与铁律 | 一致：finding 变 insufficient_info（本就免证据），不再是"非 insufficient 无证据"。 | 一致：阴性结论由 attestation 背书。 |
-| 与 SKILL.md:113 | 一致（no-hit→insufficient_info）。 | 放宽（允许 attest 后标 reasonable）。 |
-| 风险 | reasonable 的"无问题"被降成 insufficient_info，临床侧可能想看到正面"无相互作用"。 | "查无"≠"无"（KB 不全），attestation 是弱证据；agent 须真去查、真去 attest，行为不可靠。 |
-| 工作量 | 小（§3.1）。 | 中（闸门 + bundle + agent，§3.1-alt）。 |
-
-> **推荐 D1-A**：最小、确定性、与铁律和 SKILL.md 一致；把 a5_0001/a5_0014/a5_0022 统一从"blocked（像出错）"变"insufficient_info（诚实：未核实）"。D1-B 作为后续可选增强（让"无相互作用"可正面成立）单列，不在本期默认范围。**用户拍 A 还是 A+B。**
-
-### D3（对应改进 #3）：复读员推断类 rubric —— 给多少上下文？
-- **D3-A（推荐）**：扩 `_VERIFIER_SYSTEM` rubric + `_build_verifier_messages` **加发 `status`**，让复读员区分"断言问题型"（needs_review/unreasonable，要求 direct/indirect_partial 直接支撑）vs"确认无问题/阴性型"（reasonable，允许 indirect_partial 逻辑支撑、不因"非逐字直述"就剥）。
-- **D3-B**：bundle/agent 给每条 finding 打 `conclusion_kind`（assertion / inference），复读员按 kind 选 rubric。更准但要 bundle+agent 改动。
-> **推荐 D3-A**（纯复读员层，无 bundle 依赖）。D3-B 作可选。**用户确认。**
-
-### D2（改进 #2）无分叉：直接实现"剥坏留好再跑 G1"。
+- 闸门 `_gate_finding`（`evidence_convergence_service.py:170-213`）：遇首个坏 source-backed 即 `return reason`（`:194/197/199/201/204/207`）→ 整条 block（`run_evidence_gate:248-252`）。G1 `:211-212`。
+- `_NON_PASS_HARD_STATUSES`（`:57`）=`{reasonable,needs_review,unreasonable}`（含 reasonable）；包内 validator `NON_PASS_STATUSES`（`storage/skill-templates/ppi-single-agentic-v2/scripts/validate_result.py:19/133`）=`{needs_review,unreasonable}`（不含）。**闸门比 validator 严 = 阴性 reasonable 被拦根因。**
+- SKILL.md:113 禁止把"未命中"标 reasonable（本应 insufficient_info）。全代码库**无阴性 attestation 概念**（search-kb 无命中只回 `{"leads":[]}`，`ppi_review_tools.py:592-635`）。
+- 复读员 `_VERIFIER_SYSTEM`（`:277-282`）；`_build_verifier_messages`（`:301-314`）只发 conclusion+dimension+evidence、**不发 status**；`_apply_verdict`（`:355-370`）剥 related_only/unrelated；`run_evidence_verifier` 剥后重 G1（`:457-459`）→ blocked。**复读员只处理 gate 幸存（已有 source-backed）** → 剥光必是"有引用被判坏"，**应 block**（与 P1-1 一致、A4 不变量保持；docstring `never insufficient_info`(`test_ecl_verifier.py:5`) 仍真）。
+- 激活谓词 `_ecl_active_config`（`general_task_service.py:182`）；finalize callsite `if evidence_convergence:`（`deep_agent_tool_runtime_service.py:2504`，调 `_finalize_evidence_convergence`）。**真实隔离 guard 在这两处，不在 service 内部。**
+- summary `build_ecl_summary`（`:468-487`）：`status = "blocked_present" if blocked else "passed"`（`:481`）——二值。
+- A5 脚本硬编码：`run_acceptance.py:39` `RUN_PURPOSE="a5_real"` + `RAW_DIR=storage/a5-runs/raw`；`eval_offline.py` `a5-eval-*`；`cleanup.py:25` `A5_RUN_PURPOSE`/`ISO_SKILL_LIKE='a5-ppi-v2-%'`/`LEGACY_EVAL_SOURCE_ID='a5-eval'`。
+- A5 raw 已删：closeout §6 cleanup --execute 已跑、独立复核 `storage/a5-runs/` 不存在。**A6 无 A5 raw 可复用。**
 
 ---
 
-## 3. 改动点（per-improvement，file:line + TDD 任务）
+## 2. 设计冻结（本版默认；用户确认即开跑）
 
-> 公共前置（Task 0）：抽共享判定 `_g1_verdict(status, has_source_backed) -> ("keep"|"block"|"downgrade")`，供闸门 G1 与复读员重 G1 复用，避免两处口径漂移。
-
-### 3.1 改进 #1 —— 阴性/无证据 reasonable 降级（D1-A）
-
-**Files:** `backend/app/services/evidence_convergence_service.py`；测试 `backend/tests/unit/test_ecl_negative_downgrade.py`（新建）。
-
-**Change points:**
-- 新增 `_g1_verdict(status, has_source_backed)`：`needs_review/unreasonable & 无据 → "block"(G1_no_source_backed)`；`reasonable & 无据 → "downgrade"(→insufficient_info, gate_reason="G1_downgraded_unverified")`；有据 → "keep"。
-- `_gate_finding`（`:210-213`）：用 `_g1_verdict` 替换裸 G1；**不在 `_gate_finding` 直接改 status**（保持它返回 reason 的契约）——改为返回结构 `(verdict, reason)` 或新增返回"downgrade"信号，由 `run_evidence_gate`（`:248-252`）落 status：block→`status="blocked"`、downgrade→`status="insufficient_info"`+`gate_reason="G1_downgraded_unverified"`，分别计数。
-- `run_evidence_verifier` 重 G1（`:457-459`）：同样走 `_g1_verdict`——reasonable 剥到 0 源证据 → insufficient_info（不是 blocked）。
-- `_NON_PASS_HARD_STATUSES`（`:57`）：保留给"哪些状态要过 G1 检查"，但 verdict 由 `_g1_verdict` 决定 block/downgrade。
-
-- [ ] **T1.1 写红测**：合成 reasonable+0 源证据 finding → 期望 `run_evidence_gate` 后 `status=="insufficient_info"`、`gate_reason=="G1_downgraded_unverified"`，**非 blocked**；needs_review+0 源证据 → 仍 `blocked`/`G1_no_source_backed`。
-- [ ] **T1.2 实现** `_g1_verdict` + 闸门落值；跑绿。
-- [ ] **T1.3 复读员重 G1**：合成 reasonable+1 源证据，mock 复读员判 related_only（剥光）→ 期望 verifier 后 `insufficient_info` 非 blocked；needs_review 同场景 → blocked。
-- [ ] **T1.4 commit**。
-
-### 3.2 改进 #2 —— 闸门"剥坏证据、保留好证据、再跑 G1"
-
-**Files:** 同上 service；测试 `backend/tests/unit/test_ecl_gate_strip_keep.py`（新建）。
-
-**Change points（`_gate_finding:186-208`）:**
-- 把"遇首个坏 source-backed 即 `return reason`"改为：**记录该证据的 strip-reason、从 `finding["evidence"]` 物理剥除该条、continue**；不再 early-return。
-- 循环结束后：`surviving_source_backed` = 通过全部 G3/G2/G5/G4 的条数；走 `_g1_verdict`。
-- **语义迁移（须写进测试 + 更新 metrics）**：G2/G3/G4/G5 从"finding 级终止 reason"变"证据级 strip reason"。finding 级 `gate_reason` 仅在 `_g1_verdict=block/downgrade` 时出现（G1 / G1_downgraded）。
-- gate_trace（`:256-264`）：新增 `evidence_stripped` 计数 + `strip_by_reason` 直方图；`by_reason` 仅保留 finding 级（G1/downgrade）。
-- `metrics.py`（`scripts/a5/metrics.py`）：`gate_reason_histogram` 现读 finding-level gate_reason，语义不变；新增可选 `gate_evidence_stripped` 汇总（非阻断）。
-
-- [ ] **T2.1 写红测**：finding 带 [有效源证据 ev_good + 坏 quote ev_bad]（即 a5_0006 形态）→ 期望闸门后 finding **保留（status 不变、非 blocked）**、`evidence` 只剩 ev_good、gate_trace.evidence_stripped==1、strip_by_reason 含 G2。
-- [ ] **T2.2 写红测**：finding 仅 [坏证据]（无有效）→ 剥光 → `_g1_verdict`（hard→block / reasonable→downgrade）。
-- [ ] **T2.3 实现** strip-and-continue；跑绿。
-- [ ] **T2.4 回归**：原 A4 gate 测试（`test_*` 现存 G2/G3/G4 单坏证据用例）须更新预期：单坏证据且无其它源证据时仍 block（行为不变）；多证据混合时改为 strip-keep。逐个核对、改预期、跑绿。
-- [ ] **T2.5 commit**。
-
-### 3.3 改进 #3 —— 复读员推断类 rubric（D3-A）
-
-**Files:** 同上 service；测试 `backend/tests/unit/test_ecl_verifier_rubric.py`（新建，mock 复读员 + 一条真实 smoke 可选）。
-
-**Change points:**
-- `_VERIFIER_SYSTEM`（`:277-282`）：扩 rubric —— 明确"对**确认无问题/阴性型结论（reasonable）**，逻辑上支撑即可给 indirect_partial、勿因'非逐字直述'判 related_only；对**断言问题型（needs_review/unreasonable）**维持从严"。仍只降不升、仍只输出原 JSON schema（不改 `_ALLOWED_STRENGTHS`、不改 `_call_verifier` 校验，避免破坏 fail-closed）。
-- `_build_verifier_messages`（`:301-314`）：user payload **加 `status`** 字段（让复读员知道结论类型）。**不发病例外信息**（仍只 conclusion/dimension/status/evidence 片段）。
-- `_apply_verdict`（`:355-370`）：strip 阈值不变（related_only/unrelated 剥）——rubric 升级靠 prompt 让复读员**少误判**为 related_only，而非改剥除规则（保持确定性的剥除语义）。
-
-- [ ] **T3.1 写测（mock 复读员）**：验 `_build_verifier_messages` 输出含 `status`；验 reasonable 型 finding 走新 rubric 文案路径（断言 system prompt 含新条款、payload 含 status）。
-- [ ] **T3.2 实现** prompt + payload 改动；跑绿。
-- [ ] **T3.3（可选 smoke，真实 qwen）**：对 a5_0011 形态的合成 inference finding（通用临床文本、无 PHI）跑真实复读员，观察 indirect_partial 保留率较旧 rubric 上升（**软指标、非确定、不作硬门**）。
-- [ ] **T3.4 commit**。
-
-### 3.4 摘要/计数（Task 4）
-- [ ] `build_ecl_summary`（`:468-487`）：新增 `downgraded_to_insufficient_count`（与 blocked 区分）；`degraded_count` 维持。更新对应测试。
-- [ ] `metrics.py`：报告区分 `blocked` / `downgraded_to_insufficient` / `gate_evidence_stripped`。commit。
+- **D1 冻结 = D1-A-refined（状态策略，区分两类）**：
+  - reasonable 且**从未有 source-backed 尝试**（0 条 _looks_source_backed 证据）→ **downgrade `insufficient_info`**（`gate_reason="G1_downgraded_unverified"`）。
+  - 任意 status 且**有 source-backed 但全部被判坏/剥除**（surviving==0 且 had_source_backed_attempt）→ **block**（`gate_reason="invalid_citation"`，保留坏引用语义，**不软化成 insufficient**）。
+  - needs_review/unreasonable 且从未有 source-backed → **block**（`G1_no_source_backed`）。
+- **D3 冻结 = D3-A（复读员 prompt + 发 status，纯复读员层）**。
+- **移出本期（不在此半 spec，要做另立 plan）**：D1-B（search-no-hit attestation provenance，让"无相互作用"可正面成立）；D3-B（finding 打 conclusion_kind）。
+> 仍请用户确认这个冻结；若用户要 D1-B/D3-B，则本计划暂停、另出增量 plan。
 
 ---
 
-## 4. 隔离验证（不能影响非 ECL skill）—— 硬门
+## 3. 改动点（file:line + TDD）
 
-- [ ] **T-ISO.1**：复用 A4 的 flag-OFF seam 测试（`backend/tests/integration/test_ppi_v2_registration.py::test_flag_off_v2_routes_tool_runtime_with_no_ecl_pollution`）——flag OFF 时 `_ecl_active_config=None`，闸门/复读员**不被调用**，本期改动全部不触达 → 断言 output_object_json NULL、无 convergence 事件、无 ECL 字段。本期代码改完此测须仍绿。
-- [ ] **T-ISO.2**：新增"非 ECL skill"单测：构造 `evidence_convergence_enabled=False`（或 version 无 evidence_convergence_json）→ 断言 `_g1_verdict`/strip 等新路径**不进入**（`_ecl_active_config` 返回 None，整条 finalize hook skip）。
-- [ ] **T-ISO.3**：全量 ECL 单测 + 受影响包（A5 的 45 测）回归绿。
+> **Task 0（公共前置）**：`_g1_verdict(status, surviving_source_backed, had_source_backed_attempt) -> ("keep"|"block"|"downgrade", reason)`。闸门 G1 与复读员重 G1 复用，单一口径。
+> - surviving>0 → ("keep", None)
+> - surviving==0 且 had_source_backed_attempt → ("block", "invalid_citation")
+> - surviving==0 且 not had → reasonable:("downgrade","G1_downgraded_unverified") / hard:("block","G1_no_source_backed")
+
+### 3.1 改进 #1 —— reasonable 降级（仅"从未有引用"），坏引用仍 block（P1-1）
+**Files:** `evidence_convergence_service.py`；测试 `backend/tests/unit/test_ecl_negative_downgrade.py`（新建）。
+**Change points:** `_gate_finding` 末尾用 `_g1_verdict` 出 verdict + reason；`run_evidence_gate`（`:248-252`）按 verdict 落 status（block→blocked / downgrade→insufficient_info）+ 分别计数；`run_evidence_verifier` 重 G1（`:457-459`）改用 `_g1_verdict`（其 had_source_backed_attempt 恒 True → 恒 block，A4 不变量保持）。
+- [ ] **T1.1 红测**：reasonable+0 源证据 → `insufficient_info`+`G1_downgraded_unverified`；needs_review+0 源证据 → `blocked`+`G1_no_source_backed`；**reasonable+1 个伪造 quote 源证据（被 G2 剥光）→ `blocked`+`invalid_citation`（不是 insufficient！P1-1 关键用例）**。
+- [ ] **T1.2 实现 `_g1_verdict` + 闸门落值**；绿。
+- [ ] **T1.3 复读员重 G1**：reasonable+1 源证据，mock 判 related_only 剥光 → `blocked`（had_source_backed_attempt=True；验证复读员 `never insufficient_info` 仍真）。
+- [ ] **T1.4 commit。**
+
+### 3.2 改进 #2 —— 剥坏留好 + per-finding 审计（P1-2）
+**Files:** 同；测试 `test_ecl_gate_strip_keep.py`（新建）。
+**Change points（`_gate_finding:186-208`）:** 遇坏 source-backed **不 return**，改为：记 `{reason, evidence_index, ref_id_hash}` → 从 `finding["evidence"]` 物理剥除 → continue；循环后算 surviving + had_source_backed_attempt → `_g1_verdict`。**per-finding 审计**：剥过的 finding 写 `finding["evidence_convergence"]={"stripped_evidence":[{reason,evidence_index,ref_id_hash}]}`（counts/codes/hash，无 quote/原文）；被剥光后 block/downgrade 的 finding 同时保留该列表（根因可见）。gate_trace（`:256-264`）加 `evidence_stripped` 计数 + `strip_by_reason`；`by_reason` 仅留 finding 级（G1/downgrade/invalid_citation）。
+- [ ] **T2.1 红测（a5_0006 形态）**：finding=[ev_good 有效 + ev_bad 坏 quote] → 保留（status 不变、非 block）、`evidence` 只剩 ev_good、`finding.evidence_convergence.stripped_evidence` 含 1 条 {G2,...}、gate_trace.evidence_stripped==1。
+- [ ] **T2.2 红测**：finding 仅[坏证据] → 剥光 → `_g1_verdict`（had=True → block invalid_citation）；且 stripped_evidence 仍在 finding 上（根因可见，P1-2）。
+- [ ] **T2.3 实现** strip-and-continue + per-finding 审计；绿。
+- [ ] **T2.4 回归**：现存 A4 gate 测试中"单坏证据→finding 级 G2/G3/G4 block"的断言须改预期：单坏且无其它源证据 → 仍 block 但 reason 变 `invalid_citation`（finding 级），坏证据原因进 stripped_evidence；多证据混合 → strip-keep。逐条核对改预期、绿。
+- [ ] **T2.5 commit。**
+
+### 3.3 改进 #3 —— 复读员推断 rubric（D3-A，软指标，P2-2）
+**Files:** 同；测试 `test_ecl_verifier_rubric.py`（新建，mock 复读员）。
+**Change points:** `_VERIFIER_SYSTEM`（`:277-282`）扩 rubric（对 reasonable/确认无问题型：逻辑支撑即 indirect_partial，勿因"非逐字直述"判 related_only；对 needs_review/unreasonable 维持从严）；`_build_verifier_messages`（`:301-314`）user payload **加 `status`**（不发病例外信息）。`_apply_verdict` 剥除规则**不变**（保确定性）—— rubric 靠 prompt 让复读员少误判，非改剥除逻辑、非改 `_ALLOWED_STRENGTHS`、非动 `_call_verifier` fail-closed 校验。
+- [ ] **T3.1 测（mock）**：`_build_verifier_messages` 输出含 `status`；system prompt 含新 rubric 条款。
+- [ ] **T3.2 实现**；绿。
+- [ ] **T3.3 软 smoke（可选，真实 qwen，无 PHI 合成 inference fixture F5）**：观察 indirect_partial 保留率较旧版↑。**口径（P2-2）：只记录"降低被误剥风险"，不宣称"修复 a5_0011"。** 非硬门。
+- [ ] **T3.4 commit。**
+
+### 3.4 摘要/计数（P1-6）
+**Change points（`build_ecl_summary:468-487`）:** 新增 `modified_count`（= 被降级 + 被剥过证据 + 被 verifier degraded 的 finding 数，去重）；`status` 改三态：`blocked_present`（有 block）> `modified_present`（无 block 但 modified_count>0）> `passed`。新增 `downgraded_to_insufficient_count`、`invalid_citation_count`、`evidence_stripped_count`。
+- [ ] **T4.1 测**：构造仅降级无 block → `status=="modified_present"`、`modified_count>0`；仅剥证据无 block → 同；有 block → `blocked_present`；零改动 → `passed`。更新现有 summary 测试预期。
+- [ ] **T4.2 `metrics.py`**（`scripts/a5/metrics.py`→参数化后的 A6 版）：报告区分 blocked / downgraded_to_insufficient / invalid_citation / evidence_stripped。commit。
+
+### 3.5 A5→A6 脚本参数化（P1-3，真实复测前置）
+**Files:** `scripts/a5/{run_acceptance,eval_offline,cleanup,publish_isolated,manifest}.py`（参数化，**不破坏 A5 默认值**——A5 已收口，默认仍 a5_*）；测试 `test_a6_script_params.py`（新建）。
+**Change points（全部加参数、默认保持 a5 以不回归）:**
+- run_acceptance：`--run-purpose`(默认 a5_real)、`--work-dir`(默认 storage/a5-runs)、`--skill-code-prefix`(校验用)。RAW_DIR 由 work-dir 派生。
+- eval_offline：`--work-dir`、`--eval-source-prefix`(默认 a5-eval)。
+- publish_isolated：`--skill-code-prefix`(默认 a5-ppi-v2)。
+- cleanup：`--run-purpose`、`--skill-code-like`、`--eval-source-prefix`、`--legacy-eval-source`、`--work-dir`（全默认 a5）。
+- A6 复测一律显式传 `a6_real` / `storage/a6-runs` / `a6-ppi-v2-` / `a6-eval`，**与 A5 账彻底隔离**。
+- [ ] **T5.1 测**：默认参数 == 旧 a5 行为（回归）；传 a6 参数时 run_purpose/work-dir/前缀全切到 a6；cleanup 用 a6 参数 dry-run 只命中 a6、不碰 a5/canonical。
+- [ ] **T5.2 实现** + commit。
 
 ---
 
-## 5. 复测口径（改完怎么证明有效，分确定性 / 真实两层）
+## 4. 隔离验证（不影响非 ECL skill）—— 硬门（P1-5 改对层）
+- [ ] **T-ISO.1**：mock `deep_agent_tool_runtime_service._finalize_evidence_convergence`；flag OFF（`evidence_convergence_enabled=False`）→ `_ecl_active_config` 返 None → finalize callsite（`:2504` `if evidence_convergence:`）**不调用** finalize → 断言本期所有新路径零触达。
+- [ ] **T-ISO.2**：global flag ON 但 version 无 `evidence_convergence_json`（非 ECL skill）→ `_ecl_active_config` 返 None → finalize 同样不调用。
+- [ ] **T-ISO.3**：复用 `test_ppi_v2_registration.py::test_flag_off_v2_routes_tool_runtime_with_no_ecl_pollution`（flag OFF 真实 routing 无 ECL 污染）改完仍绿。
+- [ ] **T-ISO.4**：全量 ECL 单测 + A5 的 45 测回归绿。
 
-**确定性层（硬门，必须过）：**
-- §3 各红测全绿；T2.4 现存 gate 测试预期更新后全绿；T-ISO 全绿。
-- **离线再评对照**：复用 A5 脚本——`scripts/a5/ingest.py`（xlsx 仍在）→ `publish_isolated.py` 发一个 **A6 隔离 skill**（`a6-ppi-v2-<uuid>`，注意把 cleanup 的 `ISO_SKILL_LIKE`/`LEGACY_EVAL` 改成 a6 前缀或新增）→ 小批 flag-OFF 收 ~10 条 raw（**需用户授权真实 PHI，按 A5 同样的 `--confirm-real`/`--continue-on-error` 纪律**）→ `eval_offline.py` 对照。
-- **期望 delta（确定性可断言，对同一批 raw 跑旧 vs 新闸门）**：
-  - 阴性/无证据 reasonable：`G1_no_source_backed`（blocked）↓、`G1_downgraded_unverified`（insufficient_info）↑（a5_0001/a5_0014/a5_0022 形态迁移）。
-  - 多证据 finding：`G2_quote_mismatch` 等**finding 级**终止 ↓、`gate_evidence_stripped` ↑、原 a5_0006 形态 finding 不再被整条拦。
-  - blocked_rate 预计下降（部分 block→downgrade / strip-keep）；**这是预期，不是回归**。
+---
 
-**真实层（软指标，记录不作硬门）：**
-- 复读员 rubric：a5_0011 形态 inference finding 的"被剥→blocked"比例较旧版下降（nondeterministic，多跑几次看趋势）。
-- **误杀再抽检**：对新 blocked 集重抽 5-7 条（同 A5 口径，本地查看、无原文汇报），确认两个过度拦截模式（阴性 reasonable、多证据连坐）已消除，且**未新增**该拦变漏放（over-correction）的反向误差。
+## 5. 复测口径（P1-4 改为 fixture 硬门 + 新 raw 软）
 
-**复测前置：** 真实 PHI 复测须用户单独授权（同 A5）；不授权则只交付确定性层 + 合成 fixture 结论。
+**硬门 = 合成 no-PHI fixture 旧/新对照（确定性、committed）。** A5 raw 已删，无法对同批跑旧/新；改固化 5 个无 PHI fixture（通用临床/指南文本，`backend/tests/fixtures/ecl_a6/`），每个标注"旧闸门结果（A5 已知）→ 新闸门期望"：
+
+| fixture | 形态(来自 A5 抽检) | 旧(A5) | 新(A6)期望 |
+|---|---|---|---|
+| F1 | reasonable / ddi / 0 证据（阴性"无相互作用"） | blocked G1 | **insufficient_info / G1_downgraded_unverified** |
+| F2 | reasonable / dose.. / 0 证据（凭记忆断言范围） | blocked G1 | **insufficient_info / G1_downgraded_unverified** |
+| F3 | reasonable / 1 伪造 quote 源证据 | blocked G2 | **blocked / invalid_citation**（P1-1：不软化成 insufficient） |
+| F4 | needs_review / [有效+坏 quote] 2 源证据 | blocked G2 | **保留 needs_review、剥 1 条、stripped_evidence 记 G2** |
+| F5 | needs_review / indication / 1 indirect 证据（推断型） | verifier 剥→blocked | **软**：新 rubric 下 indirect_partial 保留率↑（mock 测断言 payload 带 status + prompt 条款；真实只记趋势） |
+
+- [ ] 硬门：F1-F4 确定性单测全绿（旧/新对照写进断言）；F5 mock 断言 + 可选真实趋势。
+- [ ] **新 raw 软复测（需用户授权真实 PHI）**：参数化脚本（§3.5）发 a6 隔离 skill → 小批 flag-OFF 收 ~10 条 a6 raw（`--confirm-real`/`--continue-on-error` 同 A5 纪律）→ a6 eval。**口径**：因无 A5 raw 对照，新 raw 只看"新闸门下 blocked/downgraded/stripped 分布合理 + 误杀再抽检两模式消除且无反向 over-correction"，**不声称 delta 纯由策略变化**（agent 输出/样本会变）。
+- [ ] **误杀再抽检**（同 A5 口径、本地查看、无原文）：对 a6 新 blocked 集抽 5-7 条，确认①阴性 reasonable→insufficient（不再 block）、②多证据连坐消除、③**无新增"该拦变漏放"反向误差（R1）**。
+
+**复测后 cleanup**：参数化 cleanup 用 a6 参数 `--execute` + 独立复核清零表（同 A5）。
 
 ---
 
 ## 6. 风险
+| 风险 | 缓解 |
+|---|---|
+| **R1 over-correction 漏放** | needs_review/unreasonable block 路径不动；坏引用仍 block（invalid_citation，P1-1）；§5 误杀再抽检专查反向误差 |
+| **R2 gate 语义迁移破坏现存测试/下游/UI** | T2.4 逐条改预期；per-finding stripped_evidence 保根因（P1-2）；metrics/summary 三态同步（P1-6）；closeout 口径更新 |
+| **R3 复读员 rubric 非确定** | 确定性层只验 payload+prompt；效果软指标，只宣称降风险不宣称修复（P2-2） |
+| **R4 误伤非 ECL skill** | 全在 `_ecl_active_config` 闸后；T-ISO 在 finalize callsite 层断言不调用（P1-5） |
+| **R5 A5/A6 串账** | 脚本参数化（§3.5）+ a6 独立前缀/work-dir + cleanup a6 参数测试（P1-3） |
+| **R6 summary 仍显 passed 掩盖修改** | modified_present 三态（P1-6） |
+| **R7 过期 docstring/测试误导** | T-DOC 同步（闸门侧改；复读员 never-insufficient 不变量仍真、勿误改，P2-3） |
 
-| 风险 | 说明 | 缓解 |
-|---|---|---|
-| **R1 over-correction（漏放）** | reasonable 降级 + 剥坏留好 会让更多 finding "活下来"，可能放过本该 block 的。 | needs_review/unreasonable 的 block 路径**不动**（断言问题仍须证据）；§5 误杀再抽检专门查反向误差。 |
-| **R2 gate 语义迁移破坏现存测试/下游** | G2/G3/G4 从 finding 级变证据级 reason，现存断言 + metrics 直方图会变。 | T2.4 逐条更新；metrics 区分 finding 级 vs 证据级；closeout/eval 报告口径同步。 |
-| **R3 复读员 rubric 非确定** | prompt 改动效果不可确定性验证。 | 确定性层只验"payload 带 status + prompt 含新条款"；效果走软指标，不作硬门。 |
-| **R4 误伤非 ECL skill** | 改在共享 service。 | 全在 `_ecl_active_config` 闸后；T-ISO 三测兜底。 |
-| **R5 D1-A 把"无问题"降成 insufficient_info 不合临床预期** | 临床想看到正面"无相互作用"。 | 列为 D1 决策点交用户；若选 A+B 则用 attestation 让阴性可正面成立。 |
-| **R6 cleanup/前缀串味** | A6 隔离 skill 用 `a6-` 前缀，A5 的 cleanup 只认 `a5-`。 | 复测脚本新增 a6 前缀常量或参数化；复测后同样 `--execute` 清理 + 独立复核清零。 |
+- [ ] **T-DOC**：精确同步——闸门侧 docstring/测试名（reasonable 现可 downgrade）；`build_ecl_summary` 文档；**保留** `run_evidence_verifier`/`test_ecl_verifier.py:5` 的 `never insufficient_info`（仍成立）。commit。
 
-## 7. 回滚策略
+## 7. 回滚
+- **kill-switch**：`EVIDENCE_CONVERGENCE_ENABLED=false` 或 version 去 `evidence_convergence_json.enabled` → `_ecl_active_config=None` → 整条 ECL（含本期）即时旁路；非 ECL skill 本不受影响。
+- **代码**：全集中 `evidence_convergence_service.py`（+ 脚本参数化，默认不变）；T0-T5 各独立 commit 可单 revert；`_g1_verdict` 新增函数，revert 即恢复旧 G1。
+- **数据**：a6 复测产物由 a6 参数 cleanup `--execute` 清零 + 独立复核；canonical PPI 全程不碰。
 
-- **即时 kill-switch**：`EVIDENCE_CONVERGENCE_ENABLED=false`（全局）或该 skill version 去掉 `evidence_convergence_json.enabled` → `_ecl_active_config=None`，**整条 ECL（含本期改动）即时旁路**，非 ECL skill 本就不受影响。
-- **代码回滚**：本期改动全部集中在 `evidence_convergence_service.py`（+ 可选 bundle）。按 commit 粒度（T1/T2/T3/T4 各独立 commit）可单项 revert。`_g1_verdict` 为新增函数，revert 即恢复旧 G1。
-- **数据回滚**：复测产生的 a6 隔离 skill/run/audit/raw 由复测版 cleanup `--execute` 清零（独立复核），不留痕；canonical PPI 全程不碰。
+## 8. 缺失内容补齐对照（评审 §5）
+- 旧/新 evaluator 对照 → §5 fixture 表（F1-F5，committed no-PHI）。
+- per-finding strip audit schema → §3.2 `finding.evidence_convergence.stripped_evidence`。
+- A6 脚本参数化清单 → §3.5。
+- A6 cleanup 独立复核 → §5 末 + §7。
+- summary 状态新语义 → §3.4 三态。
+- fixture 列表 + 验收命令 → §5 表 + 新 raw 软复测命令（脚本参数化后给全量命令行）。
 
----
-
-## 8. Self-review（spec 对照）
-- 覆盖 A5 closeout §4 三项：#1→§3.1+D1、#2→§3.2、#3→§3.3+D3 ✓
-- 无占位：各 Task 给了红测对象 + 改动行号 + 预期 ✓
-- 类型一致：`_g1_verdict` 三态在闸门与复读员两处复用、口径单一 ✓
-- 范围守住：仅 service + per-skill bundle，flag/per-skill 闸后，T-ISO 守非 ECL skill；无 Phase B ✓
-- 待用户拍：D1（A / A+B）、D3（A / B）、是否授权真实 PHI 复测。
+## 9. Self-review
+- 覆盖 closeout §4 三项 + 评审 6×P1 + 3×P2 ✓；无占位（每 Task 给红测对象+行号+预期）✓；类型一致（`_g1_verdict` 三态两处复用，had_source_backed_attempt 维度贯穿闸门/复读员）✓；范围守住（service + per-skill bundle + 脚本参数化，flag/per-skill 闸后，T-ISO 守非 ECL）✓。
+- 待用户拍：冻结 D1-A-refined + D3-A（是否同意 / 还是要 D1-B/D3-B 另立）；是否授权真实 PHI 软复测。
