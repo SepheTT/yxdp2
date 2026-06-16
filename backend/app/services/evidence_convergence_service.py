@@ -340,9 +340,15 @@ _ALLOWED_STRENGTHS = frozenset({"direct", "indirect_partial", "related_only", "u
 _VERIFIER_MAX_ATTEMPTS = 1
 
 _VERIFIER_SYSTEM = (
-    "你是药学点评的独立复读员。只看给定的原文片段，判断它能否单独支撑该结论。"
-    "对每条证据给 support_strength：direct（直接陈述该事实）/ indirect_partial（部分相关、需推断）"
-    "/ related_only（仅话题相关、无直接陈述）/ unrelated（不相关）。只降不升，宁严勿宽。"
+    "你是药学点评的独立复读员。给定结论(conclusion)、维度(dimension)、结论判定(status)和若干原文片段，"
+    "判断每条原文能否支撑该结论。对每条证据给 support_strength："
+    "direct（直接陈述该事实）/ indirect_partial（部分相关、经合理推断即可支撑）/ "
+    "related_only（仅话题相关、无支撑作用）/ unrelated（不相关）。\n"
+    "按结论类型分档：\n"
+    "- status=reasonable（确认无问题/合理）：这类结论常基于\"未发现禁忌/在范围内\"的推断，"
+    "原文只要在逻辑上支撑该判断即可给 indirect_partial，不要因为\"非逐字直述结论原话\"就判 related_only。\n"
+    "- status=needs_review/unreasonable（指出问题）：从严，要求原文较直接地支撑所指问题。\n"
+    "只降不升、宁严勿宽；但勿把对推断型合理结论有逻辑支撑的原文误判为 related_only。"
     '只输出 JSON：{"evidence":[{"support_strength":"..."}, ...]}，顺序与给定证据一致。'
 )
 
@@ -372,6 +378,7 @@ def _build_verifier_messages(finding: dict, sb: list[dict]) -> list[dict]:
         {
             "conclusion": finding.get("conclusion"),
             "dimension": finding.get("dimension"),
+            "status": finding.get("status"),
             "evidence": snippets,
         },
         ensure_ascii=False,
