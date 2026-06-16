@@ -106,3 +106,7 @@ docs/yibao/*.sqlite
 docs/yibao/*.db
 docs/yibao/*.sqlite-*
 docs/yibao/*.db-*
+
+# A5 real-run data (PHI) — never commit
+storage/a5-runs/
+scripts/a5/_local/
