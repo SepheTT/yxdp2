@@ -29,7 +29,7 @@ class TestBuildEclSummary(unittest.TestCase):
         self.assertEqual(s["downgraded_to_insufficient_count"], 0)
         self.assertEqual(s["invalid_citation_count"], 0)
         self.assertEqual(s["evidence_stripped_count"], 0)
-        self.assertEqual(s["modified_count"], 0)
+        self.assertEqual(s["gate_modified_count"], 0)
         self.assertEqual(s["degraded_count"], 0)
 
     # ── 2. downgraded to insufficient_info ───────────────────────────────────
@@ -42,7 +42,7 @@ class TestBuildEclSummary(unittest.TestCase):
         s = build_ecl_summary(converged, {})
         self.assertEqual(s["status"], "modified_present")
         self.assertEqual(s["downgraded_to_insufficient_count"], 1)
-        self.assertEqual(s["modified_count"], 1)
+        self.assertEqual(s["gate_modified_count"], 1)
         self.assertEqual(s["blocked_count"], 0)
         self.assertEqual(s["evidence_stripped_count"], 0)
         self.assertEqual(s["invalid_citation_count"], 0)
@@ -60,7 +60,7 @@ class TestBuildEclSummary(unittest.TestCase):
         s = build_ecl_summary(converged, {})
         self.assertEqual(s["status"], "modified_present")
         self.assertEqual(s["evidence_stripped_count"], 1)
-        self.assertEqual(s["modified_count"], 1)
+        self.assertEqual(s["gate_modified_count"], 1)
         self.assertEqual(s["blocked_count"], 0)
         self.assertEqual(s["downgraded_to_insufficient_count"], 0)
         self.assertEqual(s["finding_count"], 1)
@@ -76,7 +76,7 @@ class TestBuildEclSummary(unittest.TestCase):
         self.assertEqual(s["status"], "blocked_present")
         self.assertEqual(s["blocked_count"], 1)
         self.assertEqual(s["invalid_citation_count"], 1)
-        self.assertEqual(s["modified_count"], 1)
+        self.assertEqual(s["gate_modified_count"], 1)
         self.assertEqual(s["downgraded_to_insufficient_count"], 0)
         self.assertEqual(s["evidence_stripped_count"], 0)
         self.assertEqual(s["finding_count"], 1)
@@ -88,7 +88,7 @@ class TestBuildEclSummary(unittest.TestCase):
         self.assertEqual(s["status"], "modified_present")
         self.assertEqual(s["degraded_count"], 1)
         self.assertEqual(s["blocked_count"], 0)
-        self.assertEqual(s["modified_count"], 0)   # no gate mark on the finding itself
+        self.assertEqual(s["gate_modified_count"], 0)   # no gate mark on the finding itself
         self.assertEqual(s["finding_count"], 1)
 
     # ── verifier_model_purpose is forwarded ──────────────────────────────────

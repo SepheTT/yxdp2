@@ -225,12 +225,16 @@ def _ref_hash(ev: dict) -> str:
     return hashlib.sha256(str(_evidence_ref_id(ev) or "").encode("utf-8")).hexdigest()[:12]
 
 
-def _gate_finding(finding: dict, kb: "_KB") -> tuple[str, str | None]:
+def _gate_finding(finding: dict, kb: "_KB") -> tuple[str, str | None, list[dict]]:
     """G6 lead-strip → per-evidence G3/G2/G5/G4 (STRIP invalid source-backed, KEEP valid +
     auxiliary) → G1 via _g1_verdict. Mutates `finding`: rewrites finding['evidence'] to the
     kept set, and on any strip records finding['evidence_convergence']['stripped_evidence'] =
     [{reason, evidence_index, ref_id_hash}] (counts/codes/hash only — NO quote/原文).
-    Returns (verdict, gate_reason) from _g1_verdict."""
+    Returns (verdict, gate_reason, stripped_evidence) — counts come from the returned list,
+    never re-read off the (untrusted) finding."""
+    # evidence_convergence is a PLATFORM-OWNED audit field: discard any agent-seeded value
+    # up front so a forged stripped_evidence can neither pollute the trace nor crash the gate.
+    finding.pop("evidence_convergence", None)
     status = finding.get("status")
     evidence = finding.get("evidence")
     if not isinstance(evidence, list):
@@ -256,10 +260,10 @@ def _gate_finding(finding: dict, kb: "_KB") -> tuple[str, str | None]:
 
     finding["evidence"] = final_evidence
     if stripped:
-        ec = finding.setdefault("evidence_convergence", {})
-        ec["stripped_evidence"] = stripped
+        finding["evidence_convergence"] = {"stripped_evidence": stripped}  # fresh, platform-written
 
-    return _g1_verdict(status, surviving_source_backed, had_source_backed_attempt)
+    verdict, reason = _g1_verdict(status, surviving_source_backed, had_source_backed_attempt)
+    return verdict, reason, stripped
 
 
 def run_evidence_gate(
@@ -296,7 +300,7 @@ def run_evidence_gate(
                 if not isinstance(finding, dict):
                     raise EvidenceConvergenceInputError("evidence convergence: finding must be an object")
                 checked += 1
-                verdict, reason = _gate_finding(finding, kb)
+                verdict, reason, stripped = _gate_finding(finding, kb)
                 if verdict == "block":
                     finding["status"] = "blocked"
                     finding["gate_reason"] = reason
@@ -308,8 +312,8 @@ def run_evidence_gate(
                     downgraded += 1
                     by_reason[reason] = by_reason.get(reason, 0) + 1
                 # verdict == "keep": leave status as-is
-                ec = finding.get("evidence_convergence") or {}
-                for s in ec.get("stripped_evidence") or []:
+                # counts come from the gate's OWN return value, never re-read off the finding.
+                for s in stripped:
                     evidence_stripped += 1
                     strip_by_reason[s["reason"]] = strip_by_reason.get(s["reason"], 0) + 1
     finally:
@@ -539,8 +543,13 @@ def run_evidence_verifier(
 
 def build_ecl_summary(converged: dict, verifier_trace: dict) -> dict:
     """Run-level PUBLIC summary (counts only; no quotes/config/case text). Status is
-    three-state so a run that ECL modified is never shown as 'passed'."""
-    total = blocked = downgraded = invalid_citation = evidence_stripped = modified = 0
+    three-state so a run that ECL modified is never shown as 'passed'.
+
+    Two distinct modification scopes (do NOT conflate): `gate_modified_count` = findings the
+    GATE downgraded / blocked-as-invalid / stripped (visible per-finding); `degraded_count`
+    = findings the VERIFIER weakened (a verifier-only strip can leave the finding alive with
+    no per-finding gate mark, so it is tracked separately). status=modified_present iff either."""
+    total = blocked = downgraded = invalid_citation = evidence_stripped = gate_modified = 0
     for finding in _iter_findings(converged):
         total += 1
         gr = finding.get("gate_reason")
@@ -553,12 +562,12 @@ def build_ecl_summary(converged: dict, verifier_trace: dict) -> dict:
             invalid_citation += 1
         if has_strip:
             evidence_stripped += 1
-        if gr or has_strip:            # any ECL mark = the finding was modified
-            modified += 1
+        if gr or has_strip:            # any GATE mark = the gate modified this finding
+            gate_modified += 1
     degraded = int((verifier_trace or {}).get("degraded", 0))
     if blocked:
         status = "blocked_present"
-    elif modified or degraded:
+    elif gate_modified or degraded:
         status = "modified_present"
     else:
         status = "passed"
@@ -569,7 +578,7 @@ def build_ecl_summary(converged: dict, verifier_trace: dict) -> dict:
         "downgraded_to_insufficient_count": downgraded,
         "invalid_citation_count": invalid_citation,
         "evidence_stripped_count": evidence_stripped,
-        "modified_count": modified,
+        "gate_modified_count": gate_modified,
         "degraded_count": degraded,
         "verifier_model_purpose": (verifier_trace or {}).get("model_purpose", "evidence_verifier"),
     }

@@ -118,7 +118,7 @@ class TestSummarize(unittest.TestCase):
                     "downgraded_to_insufficient_count": downgraded,
                     "invalid_citation_count": invalid_citation,
                     "evidence_stripped_count": evidence_stripped,
-                    "modified_count": modified,
+                    "gate_modified_count": modified,
                 },
                 "finding_reasons": {},
                 "run_level_verifier_elapsed_s": 0.5,
@@ -136,7 +136,7 @@ class TestSummarize(unittest.TestCase):
         self.assertEqual(mods["downgraded_to_insufficient"], 1)   # only from rec 1
         self.assertEqual(mods["invalid_citation"], 1)             # only from rec 1
         self.assertEqual(mods["evidence_stripped"], 1)            # only from rec 2
-        self.assertEqual(mods["modified"], 3)                     # 2 + 1
+        self.assertEqual(mods["gate_modified"], 3)                     # 2 + 1
         # existing fields still present
         self.assertEqual(r["findings"]["total"], 5)
         self.assertEqual(r["findings"]["blocked"], 1)

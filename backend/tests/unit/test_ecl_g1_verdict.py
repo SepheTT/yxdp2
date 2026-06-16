@@ -1,5 +1,9 @@
 """Unit tests for _g1_verdict — G1 evidence-presence gate pure helper."""
+import sys
 import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # backend/ on path for `app` under discover
 
 from app.services.evidence_convergence_service import _g1_verdict
 

@@ -66,7 +66,7 @@ def summarize(records: list[dict], *, verifier_timeout_s: float, max_total_timeo
         downgraded_total += int(s.get("downgraded_to_insufficient_count", 0))
         invalid_citation_total += int(s.get("invalid_citation_count", 0))
         evidence_stripped_total += int(s.get("evidence_stripped_count", 0))
-        modified_total += int(s.get("modified_count", 0))
+        modified_total += int(s.get("gate_modified_count", 0))
         # finding_reasons = the FINAL converged per-finding gate_reason histogram. It
         # already contains both gate-phase blocks (they persist on the finding) and
         # verifier-phase blocks — so it is the single source of truth. Do NOT also merge
@@ -116,7 +116,7 @@ def summarize(records: list[dict], *, verifier_timeout_s: float, max_total_timeo
                 "downgraded_to_insufficient": downgraded_total,
                 "invalid_citation": invalid_citation_total,
                 "evidence_stripped": evidence_stripped_total,
-                "modified": modified_total,
+                "gate_modified": modified_total,
             },
         },
         "gate_reason_histogram": dict(sorted(gate_reason_hist.items())),

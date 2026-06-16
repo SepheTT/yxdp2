@@ -9,7 +9,11 @@ Pure unit tests — no LLM, no KB, no DB. Covers:
 from __future__ import annotations
 
 import json
+import sys
 import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # backend/ on path for `app` under discover
 
 
 def _ev_sb(ref="r1", title="说明书A", quote="原文片段X"):

@@ -96,6 +96,23 @@ class TestEclGateStripKeep(unittest.TestCase):
     def _finding_at(self, out, idx=0):
         return out["converged"]["records"][0]["findings"][idx]
 
+    def test_agent_seeded_evidence_convergence_is_discarded(self):
+        """Adversarial: evidence_convergence is PLATFORM-OWNED. An agent that forges it must
+        neither pollute gate_trace nor crash the gate (it is popped before gating)."""
+        good = _ev("r-ddi", "相互作用指南", "与氯吡格雷合用会降低其抗血小板疗效，应避免联用。")
+        # (1) forged stripped_evidence + otherwise-VALID evidence → gate strips nothing
+        f1 = _finding("ddi", "needs_review", [good], finding_id="poison")
+        f1["evidence_convergence"] = {"stripped_evidence": [{"reason": "FAKE_INJECTED"}]}
+        out = self._gate([f1])
+        self.assertEqual(out["gate_trace"]["evidence_stripped"], 0)          # not polluted
+        self.assertEqual(out["gate_trace"]["strip_by_reason"], {})
+        self.assertIsNone(self._finding_at(out).get("evidence_convergence"))  # forged field discarded
+        # (2) forged malformed entry (no 'reason') must NOT crash (was KeyError before)
+        f2 = _finding("ddi", "needs_review", [good], finding_id="crash")
+        f2["evidence_convergence"] = {"stripped_evidence": [{}]}
+        out2 = self._gate([f2])  # must not raise
+        self.assertEqual(out2["gate_trace"]["evidence_stripped"], 0)
+
     # ── F3 (a5_0002 shape): single bad citation → block with invalid_citation ──
     def test_f3_single_bad_citation_blocked_with_invalid_citation(self):
         """needs_review/indication + ONE source-backed ev with mismatched quote (G2).

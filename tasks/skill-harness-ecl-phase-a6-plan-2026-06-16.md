@@ -15,6 +15,10 @@
 
 **严格范围（不做 Phase B）：** ❌ 0603 / ❌ 平台 KB / ❌ 语义检索 / ❌ 回炉重写 / ❌ agent 主推理框架。
 
+> **交付状态（2026-06-16，更新于 Codex round-2 评审后）：**
+> - **✅ 已实现 = 确定性层**：T0-T5（`_g1_verdict` / gate strip-keep+per-finding 审计 / verifier rubric / summary 三态+metrics / 隔离+doc），commit `51cd846b → 2825748e`，**119+ ECL+A5 测试绿（须 `LLM_MOCK_MODE=true`）**。round-2 评审修复：①平台保留字段 `evidence_convergence` 进 gate 前 `pop`（防 agent 伪造污染/`KeyError` 崩；`_gate_finding` 返回 trusted stripped、计数不再 re-read finding）；②新测试加 `sys.path.insert(backend)` 顶部（修 `discover` collection 失败）；③`modified_count`→`gate_modified_count`（与 verifier degraded 区分，名实一致）。
+> - **⛔ DEFERRED（未实现，待用户授权真实 PHI 复测后再做）**：**§3.5 A5→A6 脚本参数化**（run-purpose/work-dir/前缀）+ **§5 新真实 raw 软复测**。脚本仍是 a5_* 常量；**真实 A6 复测前必须先做 §3.5，否则会串 `a5_real`/`storage/a5-runs`/`a5-eval` 账**。本期只交付确定性单元层，硬门走合成 F1-F5 fixture（已落地）。
+
 ---
 
 ## 1. 已核实真实代码事实（change points 之锚）
@@ -79,7 +83,7 @@
 - [ ] **T4.1 测**：构造仅降级无 block → `status=="modified_present"`、`modified_count>0`；仅剥证据无 block → 同；有 block → `blocked_present`；零改动 → `passed`。更新现有 summary 测试预期。
 - [ ] **T4.2 `metrics.py`**（`scripts/a5/metrics.py`→参数化后的 A6 版）：报告区分 blocked / downgraded_to_insufficient / invalid_citation / evidence_stripped。commit。
 
-### 3.5 A5→A6 脚本参数化（P1-3，真实复测前置）
+### 3.5 A5→A6 脚本参数化（P1-3，真实复测前置）—— ⛔ DEFERRED（未实现，真实 PHI 复测前必做）
 **Files:** `scripts/a5/{run_acceptance,eval_offline,cleanup,publish_isolated,manifest}.py`（参数化，**不破坏 A5 默认值**——A5 已收口，默认仍 a5_*）；测试 `test_a6_script_params.py`（新建）。
 **Change points（全部加参数、默认保持 a5 以不回归）:**
 - run_acceptance：`--run-purpose`(默认 a5_real)、`--work-dir`(默认 storage/a5-runs)、`--skill-code-prefix`(校验用)。RAW_DIR 由 work-dir 派生。
