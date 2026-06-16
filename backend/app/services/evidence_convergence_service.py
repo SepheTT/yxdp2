@@ -198,50 +198,68 @@ class _KB:
             pass
 
 
-def _gate_finding(finding: dict, kb: _KB) -> str | None:
-    """Apply G6→G3→G2→G5→G4→G1 to one finding. Returns a gate_reason if the
-    finding must be blocked, else None (finding kept as-is)."""
+def _check_source_backed_evidence(ev: dict, finding: dict, kb: "_KB") -> str | None:
+    """G3/G2/G5/G4 checks for ONE source-backed citation. Returns a gate_reason
+    string if invalid, else None (valid)."""
+    ref_id = _evidence_ref_id(ev)                                   # G3
+    if not ref_id:
+        return "G3_ref_id_missing"
+    row = kb.row(ref_id)
+    if row is None:
+        return "G3_ref_not_found"
+    if _normalize(ev.get("doc_title")) != _normalize(row["doc_title"]):
+        return "G3_ref_field_mismatch"
+    if _normalize(ev.get("quote_text")) not in _normalize(row["quote_text"]):   # G2
+        return "G2_quote_mismatch"
+    span = ev.get("support_quote_span")                              # G5
+    if _is_text(span) and _normalize(span) not in _normalize(ev.get("quote_text")):
+        return "G5_span_not_in_quote"
+    family = _DIMENSION_FAMILY.get(str(finding.get("dimension") or ""))   # G4
+    if family is not None and row["owner_type"] not in family:
+        return "G4_family_mismatch"
+    return None
+
+
+def _ref_hash(ev: dict) -> str:
+    import hashlib
+    return hashlib.sha256(str(_evidence_ref_id(ev) or "").encode("utf-8")).hexdigest()[:12]
+
+
+def _gate_finding(finding: dict, kb: "_KB") -> tuple[str, str | None]:
+    """G6 lead-strip → per-evidence G3/G2/G5/G4 (STRIP invalid source-backed, KEEP valid +
+    auxiliary) → G1 via _g1_verdict. Mutates `finding`: rewrites finding['evidence'] to the
+    kept set, and on any strip records finding['evidence_convergence']['stripped_evidence'] =
+    [{reason, evidence_index, ref_id_hash}] (counts/codes/hash only — NO quote/原文).
+    Returns (verdict, gate_reason) from _g1_verdict."""
     status = finding.get("status")
     evidence = finding.get("evidence")
     if not isinstance(evidence, list):
         evidence = []
-
-    # G6: actually STRIP unresolved leads from the delivered evidence (an unresolved
-    # lead is never a citation). Done up front so the converged result never carries a
-    # lead, even when the finding is later blocked for another reason (Codex P2).
-    kept = [ev for ev in evidence if not (isinstance(ev, dict) and _is_unresolved_lead(ev))]
-    if kept != evidence:
-        finding["evidence"] = kept
+    # G6: drop unresolved leads (never a citation)
+    kept_after_g6 = [ev for ev in evidence if not (isinstance(ev, dict) and _is_unresolved_lead(ev))]
 
     surviving_source_backed = 0
-    for ev in kept:
-        if not isinstance(ev, dict):
+    had_source_backed_attempt = False
+    stripped: list[dict] = []
+    final_evidence: list = []
+    for idx, ev in enumerate(kept_after_g6):
+        if not isinstance(ev, dict) or not _looks_source_backed(ev):
+            final_evidence.append(ev)          # auxiliary (table_cell/raw_value/non-dict) — keep as-is
             continue
-        if not _looks_source_backed(ev):
-            continue  # auxiliary (table_cell / raw_value) — not a KB citation
-        # This evidence claims to be a source-backed KB citation → verify it.
-        ref_id = _evidence_ref_id(ev)  # G3: ref_id required (before quote)
-        if not ref_id:
-            return "G3_ref_id_missing"
-        row = kb.row(ref_id)
-        if row is None:
-            return "G3_ref_not_found"
-        if _normalize(ev.get("doc_title")) != _normalize(row["doc_title"]):
-            return "G3_ref_field_mismatch"
-        if _normalize(ev.get("quote_text")) not in _normalize(row["quote_text"]):  # G2
-            return "G2_quote_mismatch"
-        span = ev.get("support_quote_span")  # G5 (optional)
-        if _is_text(span) and _normalize(span) not in _normalize(ev.get("quote_text")):
-            return "G5_span_not_in_quote"
-        family = _DIMENSION_FAMILY.get(str(finding.get("dimension") or ""))  # G4
-        if family is not None and row["owner_type"] not in family:
-            return "G4_family_mismatch"
-        surviving_source_backed += 1
+        had_source_backed_attempt = True
+        reason = _check_source_backed_evidence(ev, finding, kb)
+        if reason is not None:
+            stripped.append({"reason": reason, "evidence_index": idx, "ref_id_hash": _ref_hash(ev)})
+        else:
+            surviving_source_backed += 1
+            final_evidence.append(ev)
 
-    # G1: hard conclusions need at least one surviving source-backed citation.
-    if status in _NON_PASS_HARD_STATUSES and surviving_source_backed == 0:
-        return "G1_no_source_backed"
-    return None
+    finding["evidence"] = final_evidence
+    if stripped:
+        ec = finding.setdefault("evidence_convergence", {})
+        ec["stripped_evidence"] = stripped
+
+    return _g1_verdict(status, surviving_source_backed, had_source_backed_attempt)
 
 
 def run_evidence_gate(
@@ -264,6 +282,9 @@ def run_evidence_gate(
     by_reason: dict[str, int] = {}
     checked = 0
     blocked = 0
+    downgraded = 0
+    evidence_stripped = 0
+    strip_by_reason: dict[str, int] = {}
     try:
         for record in records:
             if not isinstance(record, dict):
@@ -275,12 +296,22 @@ def run_evidence_gate(
                 if not isinstance(finding, dict):
                     raise EvidenceConvergenceInputError("evidence convergence: finding must be an object")
                 checked += 1
-                reason = _gate_finding(finding, kb)
-                if reason is not None:
+                verdict, reason = _gate_finding(finding, kb)
+                if verdict == "block":
                     finding["status"] = "blocked"
                     finding["gate_reason"] = reason
                     blocked += 1
                     by_reason[reason] = by_reason.get(reason, 0) + 1
+                elif verdict == "downgrade":
+                    finding["status"] = "insufficient_info"
+                    finding["gate_reason"] = reason
+                    downgraded += 1
+                    by_reason[reason] = by_reason.get(reason, 0) + 1
+                # verdict == "keep": leave status as-is
+                ec = finding.get("evidence_convergence") or {}
+                for s in ec.get("stripped_evidence") or []:
+                    evidence_stripped += 1
+                    strip_by_reason[s["reason"]] = strip_by_reason.get(s["reason"], 0) + 1
     finally:
         kb.close()
 
@@ -291,6 +322,9 @@ def run_evidence_gate(
             "blocked": blocked,
             "by_reason": by_reason,
             "g4_granularity": "coarse_family",
+            "downgraded": downgraded,
+            "evidence_stripped": evidence_stripped,
+            "strip_by_reason": strip_by_reason,
         },
     }
 
