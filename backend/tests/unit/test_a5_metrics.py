@@ -100,5 +100,48 @@ class TestSummarize(unittest.TestCase):
             self.assertNotIn(forbidden, blob)
 
 
+    def test_new_summary_fields_aggregated(self):
+        """Verifies that downgraded/invalid_citation/evidence_stripped/modified counts
+        from per-record summary are summed into findings.modifications in the report."""
+        def _rec_with_mods(*, findings, blocked, degraded, downgraded, invalid_citation,
+                           evidence_stripped, modified):
+            return {
+                "input_invalid": False,
+                "gate": {"checked": findings, "blocked": blocked, "by_reason": {}},
+                "verifier": {"checked": 0, "stripped": 0, "downgraded": 0, "degraded": degraded},
+                "caps": {},
+                "summary": {
+                    "status": "blocked_present" if blocked else ("modified_present" if modified or degraded else "passed"),
+                    "finding_count": findings,
+                    "blocked_count": blocked,
+                    "degraded_count": degraded,
+                    "downgraded_to_insufficient_count": downgraded,
+                    "invalid_citation_count": invalid_citation,
+                    "evidence_stripped_count": evidence_stripped,
+                    "modified_count": modified,
+                },
+                "finding_reasons": {},
+                "run_level_verifier_elapsed_s": 0.5,
+                "per_call_latencies": [],
+            }
+
+        recs = [
+            _rec_with_mods(findings=3, blocked=1, degraded=0,
+                           downgraded=1, invalid_citation=1, evidence_stripped=0, modified=2),
+            _rec_with_mods(findings=2, blocked=0, degraded=1,
+                           downgraded=0, invalid_citation=0, evidence_stripped=1, modified=1),
+        ]
+        r = metrics.summarize(recs, verifier_timeout_s=60, max_total_timeout_s=180)
+        mods = r["findings"]["modifications"]
+        self.assertEqual(mods["downgraded_to_insufficient"], 1)   # only from rec 1
+        self.assertEqual(mods["invalid_citation"], 1)             # only from rec 1
+        self.assertEqual(mods["evidence_stripped"], 1)            # only from rec 2
+        self.assertEqual(mods["modified"], 3)                     # 2 + 1
+        # existing fields still present
+        self.assertEqual(r["findings"]["total"], 5)
+        self.assertEqual(r["findings"]["blocked"], 1)
+        self.assertEqual(r["findings"]["degraded"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()

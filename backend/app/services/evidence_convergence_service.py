@@ -538,22 +538,38 @@ def run_evidence_verifier(
 
 
 def build_ecl_summary(converged: dict, verifier_trace: dict) -> dict:
-    """Run-level PUBLIC summary, merged into the converged object so it shows at
-    BOTH external exits (general_result reads output_object_json; artifact_json reads
-    the result.json file — P1-3). Counts only; carries no rule config / quotes /
-    prescription data.
-    """
-    total = 0
-    blocked = 0
+    """Run-level PUBLIC summary (counts only; no quotes/config/case text). Status is
+    three-state so a run that ECL modified is never shown as 'passed'."""
+    total = blocked = downgraded = invalid_citation = evidence_stripped = modified = 0
     for finding in _iter_findings(converged):
         total += 1
+        gr = finding.get("gate_reason")
+        has_strip = bool((finding.get("evidence_convergence") or {}).get("stripped_evidence"))
         if finding.get("status") == "blocked":
             blocked += 1
+        if gr == "G1_downgraded_unverified":
+            downgraded += 1
+        if gr == "invalid_citation":
+            invalid_citation += 1
+        if has_strip:
+            evidence_stripped += 1
+        if gr or has_strip:            # any ECL mark = the finding was modified
+            modified += 1
+    degraded = int((verifier_trace or {}).get("degraded", 0))
+    if blocked:
+        status = "blocked_present"
+    elif modified or degraded:
+        status = "modified_present"
+    else:
+        status = "passed"
     return {
-        "status": "blocked_present" if blocked else "passed",
+        "status": status,
         "finding_count": total,
         "blocked_count": blocked,
-        # findings the verifier weakened (blocked OR had evidence stripped) — Codex P2.
-        "degraded_count": int((verifier_trace or {}).get("degraded", 0)),
+        "downgraded_to_insufficient_count": downgraded,
+        "invalid_citation_count": invalid_citation,
+        "evidence_stripped_count": evidence_stripped,
+        "modified_count": modified,
+        "degraded_count": degraded,
         "verifier_model_purpose": (verifier_trace or {}).get("model_purpose", "evidence_verifier"),
     }
