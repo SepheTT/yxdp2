@@ -113,6 +113,18 @@ class TestEclGateStripKeep(unittest.TestCase):
         out2 = self._gate([f2])  # must not raise
         self.assertEqual(out2["gate_trace"]["evidence_stripped"], 0)
 
+    def test_stripped_evidence_index_is_original_not_post_g6(self):
+        """A leading unresolved lead must NOT shift a later stripped citation's recorded
+        evidence_index — the audit index is the agent's ORIGINAL index."""
+        lead = {"channel": "search_kb_lead", "lead_id": "lead:x", "source_type": "kb"}
+        bad = _ev("r-ddi", "相互作用指南", "这句话不在知识库里，与原文都不匹配。")  # G2 mismatch → stripped
+        f = _finding("ddi", "needs_review", [lead, bad], finding_id="idx")  # bad is ORIGINAL index 1
+        out = self._gate([f])
+        stripped = (self._finding_at(out).get("evidence_convergence") or {}).get("stripped_evidence", [])
+        self.assertEqual(len(stripped), 1)
+        self.assertEqual(stripped[0]["evidence_index"], 1)        # original, not 0 (post-G6)
+        self.assertEqual(stripped[0]["reason"], "G2_quote_mismatch")
+
     # ── F3 (a5_0002 shape): single bad citation → block with invalid_citation ──
     def test_f3_single_bad_citation_blocked_with_invalid_citation(self):
         """needs_review/indication + ONE source-backed ev with mismatched quote (G2).

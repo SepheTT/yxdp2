@@ -94,9 +94,9 @@
 
 不要输出空证据壳，例如 `{"source_type": "kb"}`。
 
-> **证据收敛（ECL）硬约束**：开启后，平台会对每条支撑证据按 `ref_id` 回知识库逐字核对——`quote_text` 必须是该 ref 原文的子串（G2）、`ref_id` 必须真实存在且 `doc_title` 一致（G3）、引用的知识门类要与点评维度相符（G4）。核不过的整条 finding 会被降级为 `blocked`。所以**只引用 `resolve-lead`/查询工具真实返回的原文，逐字照抄、带上 `ref_id`**。
+> **证据收敛（ECL）硬约束**：开启后，平台会对每条支撑证据按 `ref_id` 回知识库逐字核对——`quote_text` 必须是该 ref 原文的子串（G2）、`ref_id` 必须真实存在且 `doc_title` 一致（G3）、引用的知识门类要与点评维度相符（G4）。**核不过的是被剥除的那条证据（不再整条拦掉、保留同一 finding 的其它有效引用）**；剥完后按 G1 定性：① 指出问题的硬结论（`needs_review`/`unreasonable`）若没有任何有效原文支撑 → `blocked`；② 任意结论若**提供过**支撑证据但全部核不过 → `blocked`（`gate_reason=invalid_citation`，坏/伪造引用不软化）；③ `reasonable` 且**从未提供**任何可核验原文 → 降级为 `insufficient_info`（`gate_reason=G1_downgraded_unverified`，诚实标"未核实"而非假装通过）。所以**只引用 `resolve-lead`/查询工具真实返回的原文，逐字照抄、带上 `ref_id`**。
 >
-> **平台回写字段（agent 不要自己写）**：开启 ECL 后，平台会在结果对象顶层加一个 `evidence_convergence_summary`（`{status, finding_count, blocked_count, degraded_count, verifier_model_purpose}`，仅计数、无原文/处方），并可能给每条证据补 `support_strength`（复读员判定：direct/indirect_partial/related_only/unrelated）。这些是平台收敛产物，调用方据此理解结果为何变化；agent 自己不要填写。
+> **平台回写/保留字段（agent 一律不要自己写）**：开启 ECL 后平台会写①结果对象顶层 `evidence_convergence_summary`（`{status, finding_count, blocked_count, downgraded_to_insufficient_count, invalid_citation_count, evidence_stripped_count, gate_modified_count, degraded_count, verifier_model_purpose}`，`status` 三态 `passed` / `modified_present`（被降级或剥过证据但无 block）/ `blocked_present`；仅计数、无原文/处方）；②**每个 finding 上的 `evidence_convergence`**（剥证据审计 `stripped_evidence=[{reason, evidence_index, ref_id_hash}]`，平台保留字段——**agent 预置会被平台直接丢弃**）；③证据的 `support_strength`（复读员判定 direct/indirect_partial/related_only/unrelated）。这些都是平台收敛产物，调用方据此理解结果为何变化；agent 不要填写。
 
 ## provenance（翻书证据来源链，A3）
 

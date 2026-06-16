@@ -239,14 +239,17 @@ def _gate_finding(finding: dict, kb: "_KB") -> tuple[str, str | None, list[dict]
     evidence = finding.get("evidence")
     if not isinstance(evidence, list):
         evidence = []
-    # G6: drop unresolved leads (never a citation)
-    kept_after_g6 = [ev for ev in evidence if not (isinstance(ev, dict) and _is_unresolved_lead(ev))]
 
     surviving_source_backed = 0
     had_source_backed_attempt = False
     stripped: list[dict] = []
     final_evidence: list = []
-    for idx, ev in enumerate(kept_after_g6):
+    # Iterate the ORIGINAL evidence so stripped_evidence.evidence_index is the agent's
+    # original index (G6 leads are dropped inline, NOT re-indexed — else a leading lead
+    # would shift every later strip's index and mislead a misfire investigation).
+    for idx, ev in enumerate(evidence):
+        if isinstance(ev, dict) and _is_unresolved_lead(ev):
+            continue                           # G6: an unresolved lead is never a citation → drop
         if not isinstance(ev, dict) or not _looks_source_backed(ev):
             final_evidence.append(ev)          # auxiliary (table_cell/raw_value/non-dict) — keep as-is
             continue

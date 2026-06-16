@@ -79,8 +79,8 @@
 - [ ] **T3.4 commit。**
 
 ### 3.4 摘要/计数（P1-6）
-**Change points（`build_ecl_summary:468-487`）:** 新增 `modified_count`（= 被降级 + 被剥过证据 + 被 verifier degraded 的 finding 数，去重）；`status` 改三态：`blocked_present`（有 block）> `modified_present`（无 block 但 modified_count>0）> `passed`。新增 `downgraded_to_insufficient_count`、`invalid_citation_count`、`evidence_stripped_count`。
-- [ ] **T4.1 测**：构造仅降级无 block → `status=="modified_present"`、`modified_count>0`；仅剥证据无 block → 同；有 block → `blocked_present`；零改动 → `passed`。更新现有 summary 测试预期。
+**Change points（`build_ecl_summary`，实现已落）:** 新增 **`gate_modified_count`**（= GATE 降级/invalid_citation-block/剥证据的 finding 数；**verifier-only strip 不留 gate 标记、单独归 `degraded_count`，二者不混**）；`status` 改三态：`blocked_present`（有 block）> `modified_present`（无 block 但 `gate_modified_count>0` 或 `degraded_count>0`）> `passed`。另加 `downgraded_to_insufficient_count`、`invalid_citation_count`、`evidence_stripped_count`。
+- [x] **T4.1 测**：仅降级无 block → `modified_present`+`gate_modified_count>0`；仅剥证据无 block → 同；仅 verifier degraded 无 gate 标记 → `modified_present` 但 `gate_modified_count==0`（名实一致）；有 block → `blocked_present`；零改动 → `passed`。现有 summary 测试预期已更。
 - [ ] **T4.2 `metrics.py`**（`scripts/a5/metrics.py`→参数化后的 A6 版）：报告区分 blocked / downgraded_to_insufficient / invalid_citation / evidence_stripped。commit。
 
 ### 3.5 A5→A6 脚本参数化（P1-3，真实复测前置）—— ⛔ DEFERRED（未实现，真实 PHI 复测前必做）
