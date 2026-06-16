@@ -79,5 +79,20 @@
 ## 6. 收口动作
 
 - [x] 本收口文档（counts-only / 无原文）。
-- [ ] `python scripts/a5/cleanup.py --execute`：删全部 a5_real run + 隔离 skill/version + artifact/snapshot dirs + run/eval 审计行 + `storage/a5-runs/`，断言清干净。
-- [ ] 隔离资产清零后，A5 干净收口；策略改进转 §4 待办。
+- [x] `python scripts/a5/cleanup.py --execute`（2026-06-16 已执行）：删除 26 个 a5_real run（+events）、隔离 skill ×1 + version ×1、26 个 artifact 目录、snapshot ×1、`storage/a5-runs/`，以及 llm_call_audit **3 run + 51 eval**（11 旧 `a5-eval` + 40 `a5-eval-eb433651`）；脚本内置断言通过。
+- [x] **独立复核清零（非脚本自断言，单独 DB/FS 查询，2026-06-16）**：
+
+  | 检查项 | 结果 |
+  |---|---|
+  | `general_runs` where `run_purpose='a5_real'` | **0** ✓ |
+  | `skills` where `skill_code LIKE 'a5-ppi-v2-%'` | **0** ✓ |
+  | 隔离 `skill_version` `0fb8d1f4-…` | **0** ✓ |
+  | `llm_call_audit` where `source_id LIKE 'a5-eval%'`（eval audit） | **0** ✓ |
+  | `llm_call_audit` for flag-ON run（run audit） | **0** ✓ |
+  | `storage/a5-runs/` | 不存在 ✓ |
+  | 抽样 `storage/artifacts/<run_id>/` | 不存在 ✓ |
+  | snapshot `storage/skill-bundles/<version_id>/` | 不存在 ✓ |
+
+  > 主 agent 的 `source_kind='unknown'` 审计行无法按 run_id 归因，按设计**不追删**（仅 metadata、无原文）。canonical PPI skill 未受影响。
+
+- [x] **A5 干净收口**：隔离资产清零、工作树干净（closeout 文档已提交 `dbab8f77`，main 未碰）；ECL 策略改进转 §4，作为 A6 / A4-followup 输入。
