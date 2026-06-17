@@ -1,0 +1,118 @@
+from __future__ import annotations
+
+import unittest
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from app.services.tool_runtime.registry import (
+    Realm,
+    ToolBuilder,
+    ToolDispatchResult,
+    ToolSpec,
+    build_runtime_tool_set,
+)
+from app.services.tool_runtime.run_tool_context import RunToolContext
+from app.services.tool_runtime.sandbox_dispatch_context import SandboxDispatchContext
+
+
+def _run_ctx() -> RunToolContext:
+    return RunToolContext(run_id="r1", user_id="u1", is_admin=False)
+
+
+def _dispatch_ctx() -> SandboxDispatchContext:
+    return SandboxDispatchContext(
+        session=object(),
+        warnings=[],
+        trace_steps=[],
+        emit=lambda *a, **k: None,
+        strategy={},
+        version_meta={},
+    )
+
+
+def _builder(name: str) -> ToolBuilder:
+    return ToolBuilder(
+        schema={"type": "function", "function": {"name": name, "parameters": {"type": "object"}}},
+        build_executor=lambda dctx: lambda args: ToolDispatchResult({"ok": True, "name": name, "args": args}),
+    )
+
+
+class TestToolRegistry(unittest.TestCase):
+    def test_sandbox_spec_builds_schema_and_executor(self):
+        spec = ToolSpec(
+            name="read_file",
+            realm=Realm.SANDBOX,
+            access="read",
+            side_effect=False,
+            mints_evidence=False,
+        )
+
+        rts = build_runtime_tool_set(
+            [spec],
+            {"read_file": _builder("read_file")},
+            run_ctx=_run_ctx(),
+            dispatch_ctx=_dispatch_ctx(),
+        )
+
+        self.assertEqual(rts.schemas[0]["function"]["name"], "read_file")
+        self.assertEqual(rts.dispatch("read_file", {"path": "/work/a.txt"}).payload["ok"], True)
+
+    def test_host_db_and_host_process_are_rejected_first_cut(self):
+        for realm in (Realm.HOST_DB, Realm.HOST_PROCESS):
+            with self.subTest(realm=realm):
+                spec = ToolSpec(
+                    name="run_script",
+                    realm=realm,
+                    access="write",
+                    side_effect=True,
+                    mints_evidence=False,
+                )
+                with self.assertRaises(ValueError):
+                    build_runtime_tool_set(
+                        [spec],
+                        {"run_script": _builder("run_script")},
+                        run_ctx=_run_ctx(),
+                        dispatch_ctx=_dispatch_ctx(),
+                    )
+
+    def test_unknown_tool_returns_safe_payload_not_keyerror(self):
+        spec = ToolSpec(
+            name="read_file",
+            realm=Realm.SANDBOX,
+            access="read",
+            side_effect=False,
+            mints_evidence=False,
+        )
+        rts = build_runtime_tool_set(
+            [spec],
+            {"read_file": _builder("read_file")},
+            run_ctx=_run_ctx(),
+            dispatch_ctx=_dispatch_ctx(),
+        )
+
+        result = rts.dispatch("run_script", {"script_name": "x.py"})
+
+        self.assertEqual(result, ToolDispatchResult({"ok": False, "error": "未知工具: run_script"}))
+
+    def test_missing_catalog_entry_is_explicit_error(self):
+        spec = ToolSpec(
+            name="read_file",
+            realm=Realm.SANDBOX,
+            access="read",
+            side_effect=False,
+            mints_evidence=False,
+        )
+
+        with self.assertRaisesRegex(ValueError, "missing tool builder"):
+            build_runtime_tool_set([spec], {}, run_ctx=_run_ctx(), dispatch_ctx=_dispatch_ctx())
+
+    def test_dispatch_result_default(self):
+        result = ToolDispatchResult({"ok": True})
+
+        self.assertFalse(result.blocked_after_bootstrap)
+
+
+if __name__ == "__main__":
+    unittest.main()
