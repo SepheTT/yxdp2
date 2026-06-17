@@ -3,6 +3,7 @@ from __future__ import annotations
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
@@ -52,6 +53,20 @@ class FakeSandboxSession:
         self.offloaded.append(path)
         self.files[path] = "command stdout"
         return True
+
+
+class _ResultMutatingSession(FakeSandboxSession):
+    """execute_command mutates /work/result_main.json so the prevalidation
+    pre/post-snapshot diff branch is actually exercised."""
+
+    def __init__(self, new_content: str):
+        super().__init__()
+        self.files["/work/result_main.json"] = '{"old": 1}'
+        self._new_content = new_content
+
+    def execute_command(self, command: str, timeout: int = 30):
+        self.files["/work/result_main.json"] = self._new_content
+        return 0, "command stdout", ""
 
 
 def _dispatch_ctx(
@@ -138,6 +153,137 @@ class TestToolRuntimeDispatchHelper(unittest.TestCase):
         self.assertTrue(result.payload["ok"])
         self.assertEqual(result.payload["stdout_offload_path"], "/work/tool_runtime_step_7_stdout.txt")
         self.assertEqual(session.offloaded, ["/work/tool_runtime_step_7_stdout.txt"])
+
+    def test_yibao_assemble_execute_command_is_blocked(self):
+        from app.services.deep_agent_tool_runtime_service import _dispatch_sandbox_tool
+
+        ctx = _dispatch_ctx(yibao_runtime_active=True)
+        result = _dispatch_sandbox_tool(
+            "execute_command",
+            {"command": "python3 /skill/scripts/assemble_self_audit_report.py", "cwd": "/work"},
+            dispatch_ctx=ctx,
+        )
+
+        self.assertFalse(result.payload["ok"])
+        self.assertTrue(result.payload["blocked"])
+        self.assertIn("tool_runtime_yibao_agent_assemble_blocked", ctx.warnings)
+
+    def test_legacy_assemble_report_blocked_when_contract_active(self):
+        from app.services.deep_agent_tool_runtime_service import _dispatch_sandbox_tool
+
+        ctx = _dispatch_ctx(version_meta={"prewarmed_work_files": ["/work/facts_contract_summary.json"]})
+        result = _dispatch_sandbox_tool(
+            "execute_command",
+            {"command": "python3 assemble_report.py", "cwd": "/work"},
+            dispatch_ctx=ctx,
+        )
+
+        self.assertFalse(result.payload["ok"])
+        self.assertTrue(result.payload["blocked"])
+        self.assertIn("tool_runtime_legacy_assemble_report_blocked", ctx.warnings)
+
+    def test_legacy_scan_structure_blocked_when_contract_active(self):
+        from app.services.deep_agent_tool_runtime_service import _dispatch_sandbox_tool
+
+        ctx = _dispatch_ctx(version_meta={"prewarmed_work_files": ["/work/facts_contract_summary.json"]})
+        result = _dispatch_sandbox_tool(
+            "execute_command",
+            {"command": "python3 scan_structure.py", "cwd": "/work"},
+            dispatch_ctx=ctx,
+        )
+
+        self.assertFalse(result.payload["ok"])
+        self.assertTrue(result.payload["blocked"])
+        self.assertIn("tool_runtime_legacy_scan_structure_blocked", ctx.warnings)
+
+    def test_execute_command_invalid_result_json_fails_with_warning(self):
+        from app.services import deep_agent_tool_runtime_service as da
+
+        session = _ResultMutatingSession('{"new": 2}')
+        ctx = _dispatch_ctx(
+            session=session,
+            version_meta={"prewarmed_work_files": ["/work/facts_contract_summary.json"]},
+        )
+        with patch.object(
+            da,
+            "_prevalidate_result_json_write",
+            return_value=(False, {"error": "bad contract", "fatal_errors": [{"k": 1}]}),
+        ) as mock_pv:
+            result = da._dispatch_sandbox_tool(
+                "execute_command",
+                {"command": "python3 gen.py", "cwd": "/work"},
+                dispatch_ctx=ctx,
+            )
+
+        mock_pv.assert_called()  # the prevalidation branch was actually reached
+        self.assertEqual(mock_pv.call_args.kwargs["path"], "/work/result_main.json")
+        self.assertFalse(result.payload["ok"])
+        self.assertTrue(result.payload["result_json_invalid"])
+        self.assertIn("tool_runtime_execute_command_result_json_invalid", ctx.warnings)
+
+    def test_execute_command_valid_result_json_passes(self):
+        from app.services import deep_agent_tool_runtime_service as da
+
+        session = _ResultMutatingSession('{"new": 2}')
+        ctx = _dispatch_ctx(
+            session=session,
+            version_meta={"prewarmed_work_files": ["/work/facts_contract_summary.json"]},
+        )
+        with patch.object(da, "_prevalidate_result_json_write", return_value=(True, {})) as mock_pv:
+            result = da._dispatch_sandbox_tool(
+                "execute_command",
+                {"command": "python3 gen.py", "cwd": "/work"},
+                dispatch_ctx=ctx,
+            )
+
+        mock_pv.assert_called()
+        self.assertTrue(result.payload["ok"])
+        self.assertNotIn("result_json_invalid", result.payload)
+        self.assertNotIn("tool_runtime_execute_command_result_json_invalid", ctx.warnings)
+
+    def test_write_file_append_appends_content(self):
+        from app.services.deep_agent_tool_runtime_service import _dispatch_sandbox_tool
+
+        session = FakeSandboxSession()
+        ctx = _dispatch_ctx(session=session)
+        _dispatch_sandbox_tool(
+            "write_file", {"path": "/work/out.txt", "content": "AA", "append": True}, dispatch_ctx=ctx
+        )
+        result = _dispatch_sandbox_tool(
+            "write_file", {"path": "/work/out.txt", "content": "BB", "append": True}, dispatch_ctx=ctx
+        )
+
+        self.assertTrue(result.payload["ok"])
+        self.assertTrue(result.payload["append"])
+        self.assertEqual(session.files["/work/out.txt"], "AABB")
+
+    def test_write_file_overwrite_false_on_existing_fails(self):
+        from app.services.deep_agent_tool_runtime_service import _dispatch_sandbox_tool
+
+        session = FakeSandboxSession()  # already contains /work/input.txt
+        ctx = _dispatch_ctx(session=session)
+        result = _dispatch_sandbox_tool(
+            "write_file",
+            {"path": "/work/input.txt", "content": "X", "overwrite": False},
+            dispatch_ctx=ctx,
+        )
+
+        self.assertFalse(result.payload["ok"])
+        self.assertIn("overwrite=false", result.payload["error"])
+
+    def test_list_files_returns_entries_and_respects_max_entries(self):
+        from app.services.deep_agent_tool_runtime_service import _dispatch_sandbox_tool
+
+        session = FakeSandboxSession()
+        session.files.update({"/work/a.txt": "1", "/work/b.txt": "2", "/work/c.txt": "3"})
+        ctx = _dispatch_ctx(session=session)
+
+        full = _dispatch_sandbox_tool("list_files", {"path": "/work"}, dispatch_ctx=ctx)
+        self.assertTrue(full.payload["ok"])
+        self.assertGreaterEqual(len(full.payload["entries"]), 3)
+
+        limited = _dispatch_sandbox_tool("list_files", {"path": "/work", "max_entries": 1}, dispatch_ctx=ctx)
+        self.assertEqual(len(limited.payload["entries"]), 1)
 
 
 if __name__ == "__main__":
