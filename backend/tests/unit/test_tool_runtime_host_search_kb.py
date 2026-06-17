@@ -1,0 +1,110 @@
+from __future__ import annotations
+
+import json
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from app.services.general_agent_runtime_service import DeepAgentError
+from app.services.tool_runtime.registry import ToolBuilder, ToolDispatchResult
+from app.services.tool_runtime.run_tool_context import RunToolContext
+from app.services.tool_runtime.sandbox_dispatch_context import SandboxDispatchContext
+
+
+def _run_ctx(kb_scope: dict | None = None) -> RunToolContext:
+    return RunToolContext(run_id="r1", user_id="u1", is_admin=False, kb_scope=kb_scope)
+
+
+def _dispatch_ctx(version_meta: dict | None = None, *, host_conn: object | None = object()) -> SandboxDispatchContext:
+    return SandboxDispatchContext(
+        session=object(),
+        warnings=[],
+        trace_steps=[],
+        emit=lambda *a, **k: None,
+        strategy={},
+        version_meta=version_meta or {},
+        host_conn=host_conn,
+    )
+
+
+def _canonical() -> str:
+    return json.dumps(
+        {"schema_version": "tool_runtime_tools_v1", "enabled_tools": ["search_skill_kb"]},
+        ensure_ascii=False,
+    )
+
+
+class TestToolRuntimeHostSearchKb(unittest.TestCase):
+    def test_undeclared_keeps_four_sandbox_tools(self):
+        from app.services.deep_agent_tool_runtime_service import _build_tool_runtime_tool_set
+
+        tool_set = _build_tool_runtime_tool_set(run_ctx=_run_ctx(), dispatch_ctx=_dispatch_ctx())
+
+        self.assertEqual(
+            [schema["function"]["name"] for schema in tool_set.schemas],
+            ["read_file", "write_file", "list_files", "execute_command"],
+        )
+
+    def test_raw_allowed_tools_cannot_add_search(self):
+        from app.services.deep_agent_tool_runtime_service import _build_tool_runtime_tool_set
+
+        tool_set = _build_tool_runtime_tool_set(
+            run_ctx=_run_ctx(),
+            dispatch_ctx=_dispatch_ctx({"allowed_tools": ["search_skill_kb"]}),
+        )
+
+        self.assertNotIn("search_skill_kb", tool_set.executors)
+
+    def test_canonical_declaration_exposes_search_skill_kb(self):
+        from app.services.deep_agent_tool_runtime_service import _build_tool_runtime_tool_set
+
+        builder = ToolBuilder(
+            schema={"type": "function", "function": {"name": "search_skill_kb"}},
+            build_executor=lambda _rctx, _dctx: lambda args: ToolDispatchResult(
+                {"results": [{"content": "hit"}], "total": 1}
+            ),
+        )
+        with patch(
+            "app.services.deep_agent_tool_runtime_service.build_search_skill_kb_runtime_tool",
+            return_value=builder,
+        ) as mock_build:
+            tool_set = _build_tool_runtime_tool_set(
+                run_ctx=_run_ctx(kb_scope=None),
+                dispatch_ctx=_dispatch_ctx({"skill_id": "sk-1", "tool_runtime_tools_json": _canonical()}),
+            )
+
+        self.assertIn("search_skill_kb", tool_set.executors)
+        self.assertEqual(tool_set.dispatch("search_skill_kb", {"query": "ppi"}).payload["total"], 1)
+        self.assertIsNone(mock_build.call_args.kwargs["kb_scope"])
+
+    def test_declared_host_tool_without_host_conn_fails_before_llm(self):
+        from app.services.deep_agent_tool_runtime_service import _build_tool_runtime_tool_set
+
+        with self.assertRaisesRegex(DeepAgentError, "host_conn"):
+            _build_tool_runtime_tool_set(
+                run_ctx=_run_ctx(),
+                dispatch_ctx=_dispatch_ctx(
+                    {"skill_id": "sk-1", "tool_runtime_tools_json": _canonical()},
+                    host_conn=None,
+                ),
+            )
+
+    def test_declared_search_with_no_readable_docs_warns_and_hides_tool(self):
+        from app.services.deep_agent_tool_runtime_service import _build_tool_runtime_tool_set
+
+        ctx = _dispatch_ctx({"skill_id": "sk-1", "tool_runtime_tools_json": _canonical()})
+        with patch(
+            "app.services.deep_agent_tool_runtime_service.build_search_skill_kb_runtime_tool",
+            return_value=None,
+        ):
+            tool_set = _build_tool_runtime_tool_set(run_ctx=_run_ctx(), dispatch_ctx=ctx)
+
+        self.assertNotIn("search_skill_kb", tool_set.executors)
+        self.assertIn("tool_runtime_search_skill_kb_no_readable_docs", ctx.warnings)
+
+
+if __name__ == "__main__":
+    unittest.main()

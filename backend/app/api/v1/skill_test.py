@@ -261,6 +261,7 @@ async def api_test_prompt(
                         conn,
                         """SELECT sv.skill_version_id, sv.skill_id, sv.bundle_root_path,
                                   sv.agent_policy_json, sv.compatibility_report_json, sv.execution_protocol,
+                                  sv.tool_runtime_tools_json,
                                   sv.section_schema_json, sv.facts_contract_json,
                                   sv.report_template_json, sv.authoring_meta_json,
                                   s.capability_type, s.applicable_review_type
@@ -437,21 +438,48 @@ async def api_test_prompt(
     async def generate() -> AsyncGenerator[str, None]:
         try:
             if req.runtime_mode == "deep_agent":
-                runner = run_tool_runtime_agent if execution_protocol == "tool_runtime_v1" else run_deep_agent
-                result = await asyncio.to_thread(
-                    runner,
-                    run_id=str(uuid.uuid4()),
-                    system_prompt=resolved,
-                    user_input=_build_deep_agent_user_input(req.inputs),
-                    bound_files=bound_files,
-                    agent_policy=resolved_policy,
-                    version_meta=version_meta,
-                    llm_config={
-                        "model": model,
-                        "temperature": temperature,
-                        "max_tokens": max_tokens,
-                    },
-                )
+                runtime_run_id = str(uuid.uuid4())
+                runtime_user_input = _build_deep_agent_user_input(req.inputs)
+                runtime_llm_config = {
+                    "model": model,
+                    "temperature": temperature,
+                    "max_tokens": max_tokens,
+                }
+                if execution_protocol == "tool_runtime_v1":
+                    def _run_tool_runtime_test() -> dict:
+                        from app.services.tool_runtime.run_tool_context import RunToolContext
+
+                        with get_conn() as runtime_conn:
+                            run_tool_context = RunToolContext.from_run(
+                                run_id=runtime_run_id,
+                                user_id=user_id,
+                                is_admin=_current_user.is_admin,
+                                department_id=_current_user.department,
+                            )
+                            return run_tool_runtime_agent(
+                                run_id=runtime_run_id,
+                                system_prompt=resolved,
+                                user_input=runtime_user_input,
+                                bound_files=bound_files,
+                                agent_policy=resolved_policy,
+                                version_meta=version_meta,
+                                llm_config=runtime_llm_config,
+                                host_conn=runtime_conn,
+                                run_tool_context=run_tool_context,
+                            )
+
+                    result = await asyncio.to_thread(_run_tool_runtime_test)
+                else:
+                    result = await asyncio.to_thread(
+                        run_deep_agent,
+                        run_id=runtime_run_id,
+                        system_prompt=resolved,
+                        user_input=runtime_user_input,
+                        bound_files=bound_files,
+                        agent_policy=resolved_policy,
+                        version_meta=version_meta,
+                        llm_config=runtime_llm_config,
+                    )
                 formatted = _format_deep_agent_result(result)
                 if formatted:
                     yield format_text_delta(formatted)

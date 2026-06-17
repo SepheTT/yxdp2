@@ -421,6 +421,8 @@ class TestCloneVersionWithOverlay(unittest.TestCase):
             "source_ref": "github:main",
             "bundle_status": "valid",
             "compatibility_status": "compatible",
+            "evidence_convergence_json": '{"enabled": true}',
+            "tool_runtime_tools_json": '{"schema_version":"tool_runtime_tools_v1","enabled_tools":["search_skill_kb"]}',
         }
         mock_fetch_one.return_value = source
         from app.services.skill_eval_service import _clone_version_with_overlay
@@ -459,6 +461,8 @@ class TestCloneVersionWithOverlay(unittest.TestCase):
         self.assertIsNone(params[26])  # source_ref
         self.assertIsNone(params[27])  # bundle_status
         self.assertIsNone(params[28])  # compatibility_status
+        self.assertEqual(params[29], '{"enabled": true}')
+        self.assertEqual(params[30], '{"schema_version":"tool_runtime_tools_v1","enabled_tools":["search_skill_kb"]}')
 
     @patch(f"{_MODULE}.fetch_one")
     def test_raises_on_missing_source(self, mock_fetch_one):

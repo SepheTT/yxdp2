@@ -39,6 +39,8 @@ from app.services.tool_runtime.registry import (
     build_runtime_tool_set,
 )
 from app.services.tool_runtime.sandbox_dispatch_context import SandboxDispatchContext
+from app.services.tool_runtime.search_skill_kb_tool import build_search_skill_kb_runtime_tool
+from app.services.tool_runtime.tool_authority import load_tool_runtime_tools
 
 logger = logging.getLogger(__name__)
 
@@ -1262,7 +1264,7 @@ def _build_sandbox_tool_catalog() -> dict[str, ToolBuilder]:
     return {
         name: ToolBuilder(
             schema=schemas[name],
-            build_executor=lambda dispatch_ctx, tool_name=name: (
+            build_executor=lambda _run_ctx, dispatch_ctx, tool_name=name: (
                 lambda args: _dispatch_sandbox_tool(tool_name, args, dispatch_ctx=dispatch_ctx)
             ),
         )
@@ -1275,9 +1277,41 @@ def _build_tool_runtime_tool_set(
     run_ctx: "RunToolContext",
     dispatch_ctx: SandboxDispatchContext,
 ):
+    specs = _sandbox_tool_specs()
+    catalog = _build_sandbox_tool_catalog()
+    host_tools = load_tool_runtime_tools(dispatch_ctx.version_meta.get("tool_runtime_tools_json"))
+    enabled_tools = set((host_tools or {}).get("enabled_tools") or [])
+    if "search_skill_kb" in enabled_tools:
+        if dispatch_ctx.host_conn is None:
+            raise DeepAgentError("tool_runtime host tool declared but host_conn is missing")
+        skill_id = str(dispatch_ctx.version_meta.get("skill_id") or "").strip()
+        if not skill_id:
+            raise DeepAgentError("tool_runtime search_skill_kb requires skill_id")
+        builder = build_search_skill_kb_runtime_tool(
+            dispatch_ctx.host_conn,
+            skill_id=skill_id,
+            user_id=run_ctx.user_id,
+            is_admin=run_ctx.is_admin,
+            kb_scope=run_ctx.kb_scope,
+            linearrag_trace=dispatch_ctx.linearrag_trace,
+        )
+        if builder is None:
+            dispatch_ctx.warnings.append("tool_runtime_search_skill_kb_no_readable_docs")
+        else:
+            specs.append(
+                ToolSpec(
+                    name="search_skill_kb",
+                    realm=Realm.HOST_DB,
+                    access="read",
+                    side_effect=False,
+                    mints_evidence=True,
+                    required_context=("user_id", "is_admin"),
+                )
+            )
+            catalog["search_skill_kb"] = builder
     return build_runtime_tool_set(
-        _sandbox_tool_specs(),
-        _build_sandbox_tool_catalog(),
+        specs,
+        catalog,
         run_ctx=run_ctx,
         dispatch_ctx=dispatch_ctx,
     )
@@ -1898,6 +1932,7 @@ def run_tool_runtime_agent(
     progress_callback: Optional[Callable[[dict[str, Any]], None]] = None,
     evidence_convergence: dict | None = None,
     run_tool_context: RunToolContext | None = None,
+    host_conn: Any | None = None,
 ) -> dict:
     """Run imported bundle skills with structured tool-calling in the sandbox.
 
@@ -2067,6 +2102,7 @@ def run_tool_runtime_agent(
                 version_meta=version_meta,
                 prewarmed_scan_bundle=prewarmed_scan_bundle,
                 yibao_runtime_active=yibao_runtime_active,
+                host_conn=host_conn,
             )
             runtime_tool_set = _build_tool_runtime_tool_set(
                 run_ctx=run_tool_context,
@@ -2670,6 +2706,8 @@ def run_tool_runtime_agent(
         },
         "sandbox_session_id": sandbox_session_id,
     }
+    if dispatch_ctx.linearrag_trace:
+        result["trace"]["linearrag_general"] = dispatch_ctx.linearrag_trace
     # A4a: surface ECL outputs only when the gate ran. Non-ECL runs return the dict
     # unchanged → outer write-back checks `evidence_convergence_active is True` (A4b).
     if ecl_active:

@@ -1,0 +1,215 @@
+from __future__ import annotations
+
+from typing import Any, Callable
+
+from app.core.database import fetch_all
+from app.services.tool_runtime.registry import ToolBuilder, ToolDispatchResult
+
+
+SEARCH_SKILL_KB_SCHEMA: dict[str, Any] = {
+    "type": "function",
+    "function": {
+        "name": "search_skill_kb",
+        "description": "搜索技能绑定的知识库文档，用于检索运行时所需的依据条款。",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "检索查询词"},
+                "top_k": {
+                    "type": "integer",
+                    "description": "返回条数，默认 5，最大 20",
+                },
+            },
+            "required": ["query"],
+        },
+    },
+}
+
+
+def _normalize_kb_scope(kb_scope: dict[str, Any] | None) -> dict[str, list[str]]:
+    payload = kb_scope if isinstance(kb_scope, dict) else {}
+    return {
+        "collection_ids": [
+            str(item or "").strip()
+            for item in (payload.get("collection_ids") or [])
+            if str(item or "").strip()
+        ],
+        "doc_ids": [
+            str(item or "").strip()
+            for item in (payload.get("doc_ids") or [])
+            if str(item or "").strip()
+        ],
+    }
+
+
+def _get_linearrag_general_mode(skill_ids: list[str], kb_scope: str) -> str:
+    from app.core.config import get_settings as _gs
+
+    s = _gs()
+    if not s.feature_linearrag_general_enabled:
+        return "off"
+    if s.linearrag_general_mode == "off":
+        return "off"
+    if not skill_ids:
+        return "off"
+
+    if s.linearrag_general_skill_allowlist:
+        allowed = frozenset(
+            x.strip() for x in s.linearrag_general_skill_allowlist.split(",") if x.strip()
+        )
+        if kb_scope != "selected_skills":
+            return "off"
+        if not any(sid in allowed for sid in skill_ids):
+            return "off"
+
+    return s.linearrag_general_mode
+
+
+def _resolve_bound_doc_ids(
+    conn: Any,
+    *,
+    skill_id: str,
+    user_id: str,
+    is_admin: bool,
+    kb_scope: dict[str, Any] | None,
+) -> list[str]:
+    try:
+        from app.services.kb_service import list_bound_doc_ids_for_skills  # noqa: F401
+    except ModuleNotFoundError:
+        return []
+    from app.services.library_access_service import resolve_readable_doc_ids_for_skill
+
+    readable_doc_ids = resolve_readable_doc_ids_for_skill(
+        conn,
+        user_id=user_id,
+        is_admin=is_admin,
+        skill_id=skill_id,
+    )
+    explicit_kb_scope = _normalize_kb_scope(kb_scope)
+    selected_doc_id_set = {
+        str(item or "").strip()
+        for item in explicit_kb_scope["doc_ids"]
+        if str(item or "").strip()
+    }
+    selected_doc_collection_id_set = {
+        str(item or "").strip()
+        for item in explicit_kb_scope["collection_ids"]
+        if str(item or "").strip()
+    }
+    if selected_doc_collection_id_set and not selected_doc_id_set:
+        scoped_rows = fetch_all(
+            conn,
+            """
+            SELECT d.doc_id, f.folder_id
+            FROM skill_kb_bindings skb
+            JOIN kb_documents d ON d.doc_id = skb.doc_id
+            LEFT JOIN files f ON f.file_id = d.source_file_id
+            WHERE skb.skill_id = %s
+              AND skb.enabled IS TRUE
+              AND (skb.binding_role IS NULL OR skb.binding_role = 'reference')
+              AND d.is_searchable IS TRUE
+            """,
+            (skill_id,),
+        )
+        allowed_doc_ids = {
+            str(row.get("doc_id") or "")
+            for row in scoped_rows
+            if str(row.get("folder_id") or "") in selected_doc_collection_id_set
+        }
+        readable_doc_ids = [doc_id for doc_id in readable_doc_ids if doc_id in allowed_doc_ids]
+    if selected_doc_id_set:
+        readable_doc_ids = [doc_id for doc_id in readable_doc_ids if doc_id in selected_doc_id_set]
+    return readable_doc_ids
+
+
+def build_search_skill_kb_runtime_tool(
+    conn: Any,
+    *,
+    skill_id: str,
+    user_id: str,
+    is_admin: bool,
+    kb_scope: dict[str, Any] | None,
+    linearrag_trace: list[dict],
+    bound_doc_ids: list[str] | None = None,
+) -> ToolBuilder | None:
+    if bound_doc_ids is None:
+        bound_doc_ids = _resolve_bound_doc_ids(
+            conn,
+            skill_id=skill_id,
+            user_id=user_id,
+            is_admin=is_admin,
+            kb_scope=kb_scope,
+        )
+    if not bound_doc_ids:
+        return None
+
+    execute = build_search_skill_kb_payload_executor(
+        conn,
+        skill_id=skill_id,
+        bound_doc_ids=bound_doc_ids,
+        linearrag_trace=linearrag_trace,
+    )
+
+    def _dispatch(args: dict[str, Any]) -> ToolDispatchResult:
+        payload = execute(args)
+        if "error" in payload:
+            return ToolDispatchResult({"ok": False, **payload})
+        return ToolDispatchResult({"ok": True, **payload})
+
+    return ToolBuilder(
+        schema=SEARCH_SKILL_KB_SCHEMA,
+        build_executor=lambda _run_ctx, _dispatch_ctx: _dispatch,
+    )
+
+
+def build_search_skill_kb_payload_executor(
+    conn: Any,
+    *,
+    skill_id: str,
+    bound_doc_ids: list[str],
+    linearrag_trace: list[dict],
+) -> Callable[[dict[str, Any]], dict[str, Any]]:
+    def _execute(args: dict[str, Any]) -> dict[str, Any]:
+        from app.core.config import get_settings as _gs
+        from app.retrieval.pg_qdrant_stack import search_kb_hybrid, search_kb_linearrag_with_meta
+
+        query = str(args.get("query", "")).strip()
+        if not query:
+            return {"results": [], "total": 0}
+        top_k = max(1, min(int(args.get("top_k", 5)), 20))
+        try:
+            s = _gs()
+            general_mode = _get_linearrag_general_mode([skill_id], "selected_skills")
+            lr_meta = None
+            if s.feature_linearrag and general_mode in ("live", "shadow"):
+                hits, lr_meta = search_kb_linearrag_with_meta(
+                    query=query,
+                    doc_ids=bound_doc_ids,
+                    top_k=top_k,
+                    domain="general",
+                    mode=general_mode,
+                    conn=conn,
+                )
+            else:
+                hits = search_kb_hybrid(query=query, doc_ids=bound_doc_ids, top_k=top_k)
+
+            if lr_meta and lr_meta.get("linearrag_general_shadow"):
+                linearrag_trace.append({
+                    "query": query[:200],
+                    **lr_meta["linearrag_general_shadow"],
+                })
+
+            results = [
+                {
+                    "doc_title": hit.get("doc_title", ""),
+                    "page_no": hit.get("page_no"),
+                    "content": (hit.get("text") or hit.get("chunk_text") or "")[:500],
+                    "score": round(float(hit.get("retrieval_score", 0.0)), 4),
+                }
+                for hit in hits
+            ]
+            return {"results": results, "total": len(results)}
+        except Exception as exc:  # noqa: BLE001
+            return {"error": f"检索失败: {exc}"}
+
+    return _execute

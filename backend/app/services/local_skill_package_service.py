@@ -23,6 +23,7 @@ from app.services.skill_package_service import (
     get_skill_package,
     update_skill_package_materialization,
 )
+from app.services.tool_runtime.tool_authority import normalize_tool_runtime_tools
 from app.services.portable_method_package_contract import (
     PORTABLE_PACKAGE_EXPORT_KIND,
     is_portable_package_schema_version,
@@ -484,10 +485,17 @@ def materialize_local_skill_package(
     if "skill.pkg.json" in bundle_files:
         try:
             _pkg = json.loads(_decode_text(bundle_files["skill.pkg.json"]))
+        except (ValueError, TypeError, KeyError):
+            _pkg = {}
+        if isinstance(_pkg, dict):
             if isinstance(_pkg.get("evidence_convergence"), dict):
                 overrides["evidence_convergence"] = _pkg["evidence_convergence"]
-        except (ValueError, TypeError, KeyError):
-            pass
+            if "tool_runtime_tools" in _pkg:
+                overrides["tool_runtime_tools"] = normalize_tool_runtime_tools(
+                    _pkg.get("tool_runtime_tools"),
+                    runtime_mode=runtime_mode,
+                    execution_protocol=execution_protocol,
+                )
 
     result = create_skill_from_markdown(
         conn,

@@ -37,7 +37,7 @@ ToolExecutor = Callable[[dict], ToolDispatchResult]
 @dataclass(frozen=True)
 class ToolBuilder:
     schema: dict
-    build_executor: Callable[[SandboxDispatchContext], ToolExecutor]
+    build_executor: Callable[[RunToolContext, SandboxDispatchContext], ToolExecutor]
 
 
 @dataclass
@@ -59,16 +59,28 @@ def build_runtime_tool_set(
     run_ctx: RunToolContext,
     dispatch_ctx: SandboxDispatchContext,
 ) -> RuntimeToolSet:
-    del run_ctx  # Reserved for B1b+ context-aware builders.
     schemas: list[dict] = []
     executors: dict[str, ToolExecutor] = {}
     for spec in specs:
-        if spec.realm is not Realm.SANDBOX:
-            raise ValueError(f"realm {spec.realm} not allowed in tool_runtime first cut")
+        for field in spec.required_context:
+            if not run_ctx.supports_field(field) or not run_ctx.has_context_value(field):
+                raise ValueError(f"missing required context for {spec.name}: {field}")
+        if spec.required_role is not None:
+            if spec.required_role == "admin":
+                role_ok = run_ctx.is_admin
+            else:
+                role_ok = False
+            if not role_ok:
+                raise ValueError(f"required role for {spec.name} not satisfied: {spec.required_role}")
+        if spec.realm is Realm.SANDBOX:
+            pass
+        elif spec.realm is Realm.HOST_DB and spec.access == "read" and spec.name == "search_skill_kb":
+            pass
+        else:
+            raise ValueError(f"realm/access not allowed for tool_runtime: {spec.realm}/{spec.access}/{spec.name}")
         builder = catalog.get(spec.name)
         if builder is None:
             raise ValueError(f"missing tool builder for {spec.name}")
         schemas.append(builder.schema)
-        executors[spec.name] = builder.build_executor(dispatch_ctx)
+        executors[spec.name] = builder.build_executor(run_ctx, dispatch_ctx)
     return RuntimeToolSet(schemas=schemas, executors=executors)
-

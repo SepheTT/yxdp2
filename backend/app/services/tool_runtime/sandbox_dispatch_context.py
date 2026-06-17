@@ -47,5 +47,6 @@ class SandboxDispatchContext:
     version_meta: dict[str, Any]
     prewarmed_scan_bundle: dict[str, Any] | None = None
     yibao_runtime_active: bool = False
+    host_conn: Any | None = None
+    linearrag_trace: list[dict[str, Any]] = field(default_factory=list)
     counters: ToolRuntimeCounters = field(default_factory=ToolRuntimeCounters)
-
