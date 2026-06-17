@@ -1,0 +1,38 @@
+from __future__ import annotations
+
+import unittest
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from app.services.tool_runtime.run_tool_context import RunToolContext
+
+
+class TestRunToolContext(unittest.TestCase):
+    def test_identity_and_field_support_are_separate_from_values(self):
+        ctx = RunToolContext(run_id="r1", user_id="u1", is_admin=False, department_id="card")
+
+        self.assertEqual(ctx.user_id, "u1")
+        self.assertTrue(ctx.supports_field("department_id"))
+        self.assertTrue(ctx.has_context_value("department_id"))
+        self.assertTrue(ctx.supports_field("case_id"))
+        self.assertFalse(ctx.has_context_value("case_id"))
+        self.assertFalse(ctx.supports_field("phi_boundary"))
+        self.assertFalse(ctx.has_context_value("phi_boundary"))
+
+    def test_from_run_normalizes_empty_user_to_system(self):
+        ctx = RunToolContext.from_run(run_id="r1", user_id="", is_admin=True)
+
+        self.assertEqual(ctx.user_id, "system")
+        self.assertTrue(ctx.is_admin)
+
+    def test_frozen(self):
+        ctx = RunToolContext(run_id="r1", user_id="u1", is_admin=False)
+
+        with self.assertRaises(Exception):
+            ctx.user_id = "u2"
+
+
+if __name__ == "__main__":
+    unittest.main()

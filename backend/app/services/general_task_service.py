@@ -1484,6 +1484,9 @@ def run_skill_sync(
                 progress_callback=_progress_callback,
                 prev_artifact_dir=prev_artifact_dir,
                 runtime_options=options_override,
+                run_user_id=user_id,
+                run_is_admin=is_admin,
+                run_department_id=_run_dept_id,
             )
         else:
             runtime_tools, runtime_executors, lr_trace = _build_skill_runtime_tools(
@@ -3585,6 +3588,9 @@ def _execute_deep_agent(
     progress_callback: Any | None = None,
     prev_artifact_dir: str | None = None,
     runtime_options: dict[str, Any] | None = None,
+    run_user_id: str = "",
+    run_is_admin: bool = False,
+    run_department_id: str | None = None,
 ) -> dict:
     """Execute deep agent run using bound files snapshot."""
     import json as json_mod
@@ -3715,6 +3721,8 @@ def _execute_deep_agent(
     execution_protocol = _resolve_execution_protocol(version)
 
     if execution_protocol == "tool_runtime_v1":
+        from app.services.tool_runtime.run_tool_context import RunToolContext
+
         # ECL input seam (A2.5 + A3.P): the parsed config is non-None only when ECL is
         # active (flag ON + version declares enabled:true). Nothing consumes it until A4;
         # _ecl_active_config is the single shared activation predicate.
@@ -3722,6 +3730,12 @@ def _execute_deep_agent(
         if evidence_convergence_input:
             # A3.1: divergence posture, appended onto the author prompt only when ECL active.
             system_prompt = f"{system_prompt}\n\n{_ECL_DIVERGENCE_POSTURE}"
+        run_tool_context = RunToolContext.from_run(
+            run_id=run_id,
+            user_id=run_user_id,
+            is_admin=run_is_admin,
+            department_id=run_department_id,
+        )
         return run_tool_runtime_agent(
             run_id=run_id,
             system_prompt=system_prompt,
@@ -3733,6 +3747,7 @@ def _execute_deep_agent(
             runtime_files=runtime_files,
             progress_callback=progress_callback,
             evidence_convergence=evidence_convergence_input,
+            run_tool_context=run_tool_context,
         )
 
     return run_deep_agent(
@@ -3785,7 +3800,7 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
             run_row = fetch_one(
                 conn,
                 """SELECT gr.bound_files_snapshot_json, gr.input_files_json, gr.user_id,
-                          gr.caller_is_admin, gr.file_role_context_snapshot,
+                          gr.caller_is_admin, gr.department_id, gr.file_role_context_snapshot,
                           gr.run_purpose, gr.external_run_id, gr.runtime_origin,
                           s.status AS skill_status, s.archived_at AS skill_archived_at
                    FROM general_runs gr
@@ -3795,6 +3810,7 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
             )
             task_user = run_row.get("user_id", "system") if run_row else "system"
             task_is_admin = bool(run_row.get("caller_is_admin")) if run_row else False
+            task_department_id = run_row.get("department_id") if run_row else None
             run_purpose = str((run_row or {}).get("run_purpose") or "production_review")
             runtime_origin = str((run_row or {}).get("runtime_origin") or _INTERNAL_RUNTIME_ORIGIN)
             external_run_id = str((run_row or {}).get("external_run_id") or "")
@@ -3931,6 +3947,9 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                     sample_data_context=sample_data_context,
                     progress_callback=_progress_callback,
                     runtime_options=payload.get("options") if isinstance(payload, dict) else None,
+                    run_user_id=task_user,
+                    run_is_admin=task_is_admin,
+                    run_department_id=task_department_id,
                 )
             else:
                 runtime_tools, runtime_executors, lr_trace = _build_skill_runtime_tools(

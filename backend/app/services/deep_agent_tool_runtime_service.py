@@ -13,7 +13,7 @@ import tempfile
 import time
 import uuid
 from pathlib import Path, PurePosixPath
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Optional, TYPE_CHECKING
 from zipfile import BadZipFile, ZipFile
 
 from app.core.config import get_settings
@@ -31,8 +31,19 @@ from app.services.general_agent_runtime_service import (
     stage_input_files,
 )
 from app.services.skill_authoring_service import resolve_skill_authoring_bundle
+from app.services.tool_runtime.registry import (
+    Realm,
+    ToolBuilder,
+    ToolDispatchResult,
+    ToolSpec,
+    build_runtime_tool_set,
+)
+from app.services.tool_runtime.sandbox_dispatch_context import SandboxDispatchContext
 
 logger = logging.getLogger(__name__)
+
+if TYPE_CHECKING:
+    from app.services.tool_runtime.run_tool_context import RunToolContext
 
 _WRITE_FILE_MAX_CHARS = 256 * 1024
 _READ_FILE_MAX_CHARS = 12_000
@@ -1213,6 +1224,292 @@ def _build_tool_schemas() -> list[dict[str, Any]]:
     ]
 
 
+def _sandbox_tool_specs() -> list[ToolSpec]:
+    return [
+        ToolSpec(
+            name="read_file",
+            realm=Realm.SANDBOX,
+            access="read",
+            side_effect=False,
+            mints_evidence=False,
+        ),
+        ToolSpec(
+            name="write_file",
+            realm=Realm.SANDBOX,
+            access="write",
+            side_effect=True,
+            mints_evidence=False,
+        ),
+        ToolSpec(
+            name="list_files",
+            realm=Realm.SANDBOX,
+            access="read",
+            side_effect=False,
+            mints_evidence=False,
+        ),
+        ToolSpec(
+            name="execute_command",
+            realm=Realm.SANDBOX,
+            access="write",
+            side_effect=True,
+            mints_evidence=False,
+        ),
+    ]
+
+
+def _build_sandbox_tool_catalog() -> dict[str, ToolBuilder]:
+    schemas = {schema["function"]["name"]: schema for schema in _build_tool_schemas()}
+    return {
+        name: ToolBuilder(
+            schema=schemas[name],
+            build_executor=lambda dispatch_ctx, tool_name=name: (
+                lambda args: _dispatch_sandbox_tool(tool_name, args, dispatch_ctx=dispatch_ctx)
+            ),
+        )
+        for name in ("read_file", "write_file", "list_files", "execute_command")
+    }
+
+
+def _build_tool_runtime_tool_set(
+    *,
+    run_ctx: "RunToolContext",
+    dispatch_ctx: SandboxDispatchContext,
+):
+    return build_runtime_tool_set(
+        _sandbox_tool_specs(),
+        _build_sandbox_tool_catalog(),
+        run_ctx=run_ctx,
+        dispatch_ctx=dispatch_ctx,
+    )
+
+
+def _dispatch_sandbox_tool(
+    tool_name: str,
+    tool_args: dict[str, Any],
+    *,
+    dispatch_ctx: SandboxDispatchContext,
+) -> ToolDispatchResult:
+    session = dispatch_ctx.session
+    warnings = dispatch_ctx.warnings
+    strategy = dispatch_ctx.strategy
+    version_meta = dispatch_ctx.version_meta
+    prewarmed_scan_bundle = dispatch_ctx.prewarmed_scan_bundle
+    yibao_runtime_active = dispatch_ctx.yibao_runtime_active
+    counters = dispatch_ctx.counters
+    blocked_after_bootstrap = False
+
+    if tool_name == "read_file":
+        path = _normalize_runtime_path(tool_args.get("path", ""), allowed_roots=("/skill", "/input", "/work", "/output", "/tmp"))
+        offset = max(0, int(tool_args.get("offset") or 0))
+        max_chars = int(tool_args.get("max_chars") or _READ_FILE_MAX_CHARS)
+        max_chars = max(1, min(max_chars, _READ_FILE_MAX_CHARS))
+        if _should_block_skill_read_after_bootstrap(
+            strategy=strategy,
+            auto_bootstrap_written=counters.auto_bootstrap_written,
+            html_output_write_count=counters.html_output_write_count,
+            path=path,
+        ):
+            tool_payload = {
+                "ok": False,
+                "path": path,
+                "offset": offset,
+                "max_chars": max_chars,
+                "error": "auto-bootstrap 已创建 skeleton；不要继续读取 /skill 模板或样式文件，请直接 write_file(append=true) 追加 slide sections",
+            }
+            blocked_after_bootstrap = True
+            warnings.append("tool_runtime_constrained_html_blocked_skill_read_after_bootstrap")
+        else:
+            ok, payload = session.read_text_file(path, max_chars=max_chars, offset=offset)
+            tool_payload = {"ok": ok, "path": path, "offset": offset, "max_chars": max_chars}
+            if ok:
+                tool_payload["content"] = payload
+            else:
+                tool_payload["error"] = payload
+    elif tool_name == "write_file":
+        path = _normalize_runtime_path(tool_args.get("path", ""), allowed_roots=("/work", "/output", "/tmp"))
+        content_to_write = str(tool_args.get("content") or "")
+        overwrite = bool(tool_args.get("overwrite", True))
+        append_mode = bool(tool_args.get("append", False))
+        if _is_blocked_yibao_final_artifact_write(path, yibao_runtime_active):
+            warnings.append("tool_runtime_yibao_final_artifact_write_blocked")
+            tool_payload = {
+                "ok": False,
+                "path": path,
+                "blocked": True,
+                "error": (
+                    "医保申诉最终 artifact 与 validation.json 由运行时确定性收尾生成，"
+                    "禁止通过 write_file 手工写入。请只写 `/output/audit_result.json`，"
+                    "可通过 execute_command 运行 `python3 /skill/scripts/validate_result.py` 自检并迭代。"
+                ),
+            }
+        elif _is_blocked_direct_report_write(path, version_meta):
+            warnings.append("tool_runtime_direct_report_write_blocked")
+            tool_payload = {
+                "ok": False,
+                "path": path,
+                "blocked": True,
+                "error": (
+                    "平台预热文件已存在，/output/report.md 由系统自动校验并组装，"
+                    "禁止直接写入。请只负责写完 /work/result_*.json，"
+                    "系统会在契约校验通过后自动补全 /output/report.md。"
+                ),
+            }
+        elif len(content_to_write) > _WRITE_FILE_MAX_CHARS:
+            tool_payload = {"ok": False, "path": path, "error": f"content too large (> {_WRITE_FILE_MAX_CHARS} chars)"}
+        else:
+            do_write = True
+            if _is_result_json_write_path(path, version_meta):
+                ok_pv, pv_payload = _prevalidate_result_json_write(
+                    path=path,
+                    content=content_to_write,
+                    append_mode=append_mode,
+                    scan_bundle=prewarmed_scan_bundle,
+                )
+                if not ok_pv:
+                    if append_mode:
+                        warnings.append("tool_runtime_result_json_append_blocked")
+                    else:
+                        warnings.append("tool_runtime_result_json_write_invalid")
+                    tool_payload = pv_payload
+                    do_write = False
+            if do_write:
+                if append_mode:
+                    ok, err = session.write_text_file(path, content_to_write, append=True)
+                    tool_payload = {"ok": ok, "path": path, "append": True}
+                    if not ok:
+                        tool_payload["error"] = err
+                else:
+                    exists, _ = session.read_text_file(path, max_chars=1)
+                    if exists and not overwrite:
+                        tool_payload = {"ok": False, "path": path, "error": "file already exists and overwrite=false"}
+                    else:
+                        ok, err = session.write_text_file(path, content_to_write, append=False)
+                        tool_payload = {"ok": ok, "path": path}
+                        if not ok:
+                            tool_payload["error"] = err
+    elif tool_name == "list_files":
+        path = _normalize_runtime_path(tool_args.get("path", ""), allowed_roots=("/skill", "/input", "/work", "/output", "/tmp"))
+        recursive = bool(tool_args.get("recursive", False))
+        max_entries = int(tool_args.get("max_entries") or _MAX_LIST_ENTRIES)
+        max_entries = max(1, min(max_entries, _MAX_LIST_ENTRIES))
+        ok, items, err = session.list_directory(path, recursive=recursive, max_entries=max_entries)
+        tool_payload = {"ok": ok, "path": path}
+        if ok:
+            tool_payload["entries"] = items
+        else:
+            tool_payload["error"] = err
+    elif tool_name == "execute_command":
+        command = str(tool_args.get("command") or "").strip()
+        cwd = _normalize_cwd(tool_args.get("cwd", "/work"))
+        timeout_seconds = int(tool_args.get("timeout_seconds") or _EXECUTE_COMMAND_MAX_SECONDS)
+        timeout_seconds = max(1, min(timeout_seconds, _EXECUTE_COMMAND_MAX_SECONDS))
+        if not command:
+            tool_payload = {"ok": False, "error": "command is required"}
+        elif _is_blocked_yibao_assemble_command(command, yibao_runtime_active):
+            warnings.append("tool_runtime_yibao_agent_assemble_blocked")
+            tool_payload = {
+                "ok": False,
+                "cwd": cwd,
+                "command": command[:200],
+                "blocked": True,
+                "error": (
+                    "医保申诉最终报告与 `yibao_appeal_result.json` 由运行时在最后自动执行 "
+                    "`validate_result.py -> assemble_*` 生成。你可以运行 validate_result.py 自检，"
+                    "但不要自行运行 assemble_*；请修正 `/output/audit_result.json` 后结束。"
+                ),
+            }
+        elif _is_blocked_legacy_assemble_report_command(command, version_meta):
+            warnings.append("tool_runtime_legacy_assemble_report_blocked")
+            tool_payload = {
+                "ok": False,
+                "cwd": cwd,
+                "command": command[:200],
+                "blocked": True,
+                "error": (
+                    "平台预热文件已存在，legacy assemble_report.py 被禁止执行。"
+                    "assemble_report.py 仅用于平台预热文件缺失时的安全兜底，不是主路径。"
+                    "请写完契约要求的 result_*.json，系统会自动校验并补全 /output/report.md。"
+                ),
+            }
+        elif _is_blocked_legacy_scan_structure_command(command, version_meta):
+            warnings.append("tool_runtime_legacy_scan_structure_blocked")
+            tool_payload = {
+                "ok": False,
+                "cwd": cwd,
+                "command": command[:200],
+                "blocked": True,
+                "error": (
+                    "平台预热文件已存在，legacy scan_structure.py 被禁止执行。"
+                    "scan_structure.py 仅用于平台预热文件缺失时的安全兜底，不是主路径。"
+                    "请直接读取 `/work/scan_summary.json`、`/work/batch_*.json` 和 `/work/result_template_*.json`。"
+                ),
+            }
+        else:
+            prevalidate_result_json = _document_runtime_contract_active(version_meta)
+            pre_snapshot: dict[str, str] = (
+                _snapshot_work_result_json_state(session)
+                if prevalidate_result_json
+                else {}
+            )
+            exit_code, stdout, stderr = session.execute_command(
+                f"cd {_shell_quote(cwd)} && {command}",
+                timeout=timeout_seconds,
+            )
+            offload_path = None
+            if session.last_stdout_was_truncated:
+                offload_path = f"/work/tool_runtime_step_{counters.tool_calls_executed}_stdout.txt"
+                if not session.offload_last_stdout(offload_path):
+                    offload_path = None
+            tool_payload = {
+                "ok": exit_code == 0,
+                "cwd": cwd,
+                "command": command[:200],
+                "exit_code": exit_code,
+                "stdout": stdout[:4000],
+                "stderr": stderr[:2000],
+                "stdout_truncated": bool(session.last_stdout_was_truncated),
+            }
+            if offload_path:
+                tool_payload["stdout_offload_path"] = offload_path
+            if prevalidate_result_json and exit_code == 0:
+                post_snapshot = _snapshot_work_result_json_state(session)
+                changed_paths = [
+                    path
+                    for path, content in post_snapshot.items()
+                    if pre_snapshot.get(path) != content
+                ]
+                invalid_summaries: list[str] = []
+                all_fatal_errors: list[dict[str, Any]] = []
+                for changed in sorted(changed_paths):
+                    ok_pv, pv_payload = _prevalidate_result_json_write(
+                        path=changed,
+                        content=post_snapshot.get(changed, ""),
+                        append_mode=False,
+                        scan_bundle=prewarmed_scan_bundle,
+                    )
+                    if ok_pv:
+                        continue
+                    err_msg = str(pv_payload.get("error") or "")[:400]
+                    invalid_summaries.append(f"{changed}: {err_msg}")
+                    for fe in pv_payload.get("fatal_errors") or []:
+                        all_fatal_errors.append(fe)
+                if invalid_summaries:
+                    warnings.append("tool_runtime_execute_command_result_json_invalid")
+                    tool_payload["ok"] = False
+                    tool_payload["result_json_invalid"] = True
+                    tool_payload["error"] = (
+                        "命令执行成功，但其中对 /work/result_*.json 的写入未通过契约预校验 "
+                        f"({len(invalid_summaries)} 个文件有问题);  这些文件已落盘但 auto-assemble 会失败，请修复后重写。"
+                        " | ".join([""] + invalid_summaries[:2])
+                    )
+                    if all_fatal_errors:
+                        tool_payload["fatal_errors"] = all_fatal_errors[:20]
+    else:
+        tool_payload = {"ok": False, "error": f"未知工具: {tool_name}"}
+
+    return ToolDispatchResult(tool_payload, blocked_after_bootstrap=blocked_after_bootstrap)
+
+
 def _trace_tool_runtime_step(
     trace_steps: list[dict[str, Any]],
     *,
@@ -1600,6 +1897,7 @@ def run_tool_runtime_agent(
     runtime_files: list[dict] | None = None,
     progress_callback: Optional[Callable[[dict[str, Any]], None]] = None,
     evidence_convergence: dict | None = None,
+    run_tool_context: RunToolContext | None = None,
 ) -> dict:
     """Run imported bundle skills with structured tool-calling in the sandbox.
 
@@ -1756,21 +2054,31 @@ def run_tool_runtime_agent(
                 agent_policy=agent_policy,
                 strategy=strategy,
             )
+            if run_tool_context is None:
+                from app.services.tool_runtime.run_tool_context import RunToolContext
+
+                run_tool_context = RunToolContext.from_run(run_id=run_id, user_id="", is_admin=False)
+            dispatch_ctx = SandboxDispatchContext(
+                session=session,
+                warnings=warnings,
+                trace_steps=trace_steps,
+                emit=emit,
+                strategy=strategy,
+                version_meta=version_meta,
+                prewarmed_scan_bundle=prewarmed_scan_bundle,
+                yibao_runtime_active=yibao_runtime_active,
+            )
+            runtime_tool_set = _build_tool_runtime_tool_set(
+                run_ctx=run_tool_context,
+                dispatch_ctx=dispatch_ctx,
+            )
+            counters = dispatch_ctx.counters
             messages: list[dict[str, Any]] = [
                 {"role": "system", "content": prompt},
                 {"role": "user", "content": user_input},
             ]
-            tool_schemas = _build_tool_schemas()
-            tool_calls_executed = 0
-            protocol_errors = 0
+            tool_schemas = runtime_tool_set.schemas
             output_text = ""
-            constrained_stall_rounds = 0
-            extraction_done = False
-            html_output_write_count = 0
-            auto_bootstrap_written = False
-            prewrite_rounds_since_extraction = 0
-            _last_tc_sig: str | None = None
-            _tc_repeat_count = 0
 
             for round_idx in range(max_steps + 6):
                 emit("llm_round_started", "running", f"第 {round_idx + 1} 轮", payload={"round": round_idx + 1})
@@ -1780,7 +2088,7 @@ def run_tool_runtime_agent(
 
                 if not tool_calls:
                     if _contains_code_block(content):
-                        protocol_errors += 1
+                        counters.protocol_errors += 1
                         warnings.append("tool_runtime_protocol_error: code_block_detected")
                         trace_steps.append(
                             {
@@ -1797,15 +2105,15 @@ def run_tool_runtime_agent(
                                 "content": (
                                     _build_constrained_tool_nudge(
                                         strategy,
-                                        extraction_done=extraction_done,
-                                        html_output_write_count=html_output_write_count,
+                                        extraction_done=counters.extraction_done,
+                                        html_output_write_count=counters.html_output_write_count,
                                     )
                                     if strategy.get("constrained_html_mode")
                                     else "[系统] 当前运行协议只允许 tool calls，不允许代码块。请改用 read_file、write_file、list_files、execute_command。"
                                 ),
                             }
                             )
-                        if protocol_errors > _MAX_PROTOCOL_ERRORS:
+                        if counters.protocol_errors > _MAX_PROTOCOL_ERRORS:
                             raise DeepAgentError(
                                 "tool runtime protocol violation: repeated code block output",
                                 partial_trace={
@@ -1814,13 +2122,13 @@ def run_tool_runtime_agent(
                                 },
                             )
                         continue
-                    protocol_errors = 0
+                    counters.protocol_errors = 0
 
                     if (
                         strategy.get("constrained_html_mode")
-                        and extraction_done
-                        and html_output_write_count == 0
-                        and not auto_bootstrap_written
+                        and counters.extraction_done
+                        and counters.html_output_write_count == 0
+                        and not counters.auto_bootstrap_written
                     ):
                         expected_output = str(strategy.get("expected_output_path") or "/output/result.html")
                         skeleton = _build_constrained_html_skeleton(strategy)
@@ -1843,7 +2151,7 @@ def run_tool_runtime_agent(
                             auto_payload["error"] = err
                         trace_steps.append(
                             {
-                                "step": tool_calls_executed + 1,
+                                "step": counters.tool_calls_executed + 1,
                                 "tool": "write_file(auto)",
                                 "args": {"path": expected_output, "auto_bootstrap": "true"},
                                 "result_preview": json.dumps(auto_payload, ensure_ascii=False)[:800],
@@ -1860,8 +2168,8 @@ def run_tool_runtime_agent(
                         )
                         messages.append({"role": "assistant", "content": content or None})
                         if ok:
-                            auto_bootstrap_written = True
-                            html_output_write_count = 1
+                            counters.auto_bootstrap_written = True
+                            counters.html_output_write_count = 1
                             warnings.append("tool_runtime_constrained_html_autobootstrap")
                             messages.append(
                                 {
@@ -1883,18 +2191,18 @@ def run_tool_runtime_agent(
                                 ),
                             }
                         )
-                        constrained_stall_rounds += 1
-                        if constrained_stall_rounds > _MAX_CONSTRAINED_STALL_ROUNDS:
+                        counters.constrained_stall_rounds += 1
+                        if counters.constrained_stall_rounds > _MAX_CONSTRAINED_STALL_ROUNDS:
                             raise DeepAgentError(
                                 "tool runtime constrained html stalled before artifact was ready",
                                 partial_trace={"steps": trace_steps},
                             )
                         continue
 
-                    if strategy.get("constrained_html_mode") and html_output_write_count < int(
+                    if strategy.get("constrained_html_mode") and counters.html_output_write_count < int(
                         strategy.get("minimum_output_writes") or _CONSTRAINED_HTML_MIN_WRITES
                     ):
-                        constrained_stall_rounds += 1
+                        counters.constrained_stall_rounds += 1
                         warnings.append("tool_runtime_constrained_html_stall")
                         trace_steps.append(
                             {
@@ -1910,12 +2218,12 @@ def run_tool_runtime_agent(
                                 "role": "user",
                                 "content": _build_constrained_tool_nudge(
                                     strategy,
-                                    extraction_done=extraction_done,
-                                    html_output_write_count=html_output_write_count,
+                                    extraction_done=counters.extraction_done,
+                                    html_output_write_count=counters.html_output_write_count,
                                 ),
                             }
                         )
-                        if constrained_stall_rounds > _MAX_CONSTRAINED_STALL_ROUNDS:
+                        if counters.constrained_stall_rounds > _MAX_CONSTRAINED_STALL_ROUNDS:
                             raise DeepAgentError(
                                 "tool runtime constrained html stalled before artifact was ready",
                                 partial_trace={"steps": trace_steps},
@@ -1924,10 +2232,10 @@ def run_tool_runtime_agent(
 
                     output_text = content or "任务完成。"
                     break
-                constrained_stall_rounds = 0
-                protocol_errors = 0
+                counters.constrained_stall_rounds = 0
+                counters.protocol_errors = 0
 
-                remaining_tool_budget = max_steps - tool_calls_executed
+                remaining_tool_budget = max_steps - counters.tool_calls_executed
                 if remaining_tool_budget <= 0:
                     raise DeepAgentError(
                         f"tool runtime exceeded max_steps ({max_steps})",
@@ -1944,25 +2252,25 @@ def run_tool_runtime_agent(
                          "a": tool_calls[0].get("function", {}).get("arguments")},
                         sort_keys=True,
                     )
-                    if _tc_sig == _last_tc_sig:
-                        _tc_repeat_count += 1
+                    if _tc_sig == counters._last_tc_sig:
+                        counters._tc_repeat_count += 1
                     else:
-                        _last_tc_sig = _tc_sig
-                        _tc_repeat_count = 1
-                    if _tc_repeat_count >= _MAX_REPEATED_CALLS:
+                        counters._last_tc_sig = _tc_sig
+                        counters._tc_repeat_count = 1
+                    if counters._tc_repeat_count >= _MAX_REPEATED_CALLS:
                         _stall_tool = tool_calls[0].get("function", {}).get("name", "unknown")
                         raise DeepAgentError(
                             f"工具调用陷入循环: {_stall_tool} 连续重复 {_MAX_REPEATED_CALLS} 次",
                             partial_trace={"steps": trace_steps},
                         )
                 else:
-                    _last_tc_sig = None
-                    _tc_repeat_count = 0
+                    counters._last_tc_sig = None
+                    counters._tc_repeat_count = 0
                 if len(tool_calls) > remaining_tool_budget:
                     warnings.append("tool_runtime_tool_call_batch_truncated")
                     trace_steps.append(
                         {
-                            "step": tool_calls_executed + 1,
+                            "step": counters.tool_calls_executed + 1,
                             "tool": "tool_call_batch_truncated",
                             "requested_tool_calls": len(tool_calls),
                             "remaining_tool_budget": remaining_tool_budget,
@@ -1981,7 +2289,7 @@ def run_tool_runtime_agent(
                 blocked_after_bootstrap = False
 
                 for tool_call in tool_calls:
-                    tool_calls_executed += 1
+                    counters.tool_calls_executed += 1
 
                     function = tool_call.get("function", {})
                     tool_name = function.get("name", "")
@@ -2002,229 +2310,18 @@ def run_tool_runtime_agent(
                     emit("tool_call_started", "running", tool_name, payload={"tool": tool_name, "args": tool_args})
 
                     try:
-                        if tool_name == "read_file":
-                            path = _normalize_runtime_path(tool_args.get("path", ""), allowed_roots=("/skill", "/input", "/work", "/output", "/tmp"))
-                            offset = max(0, int(tool_args.get("offset") or 0))
-                            max_chars = int(tool_args.get("max_chars") or _READ_FILE_MAX_CHARS)
-                            max_chars = max(1, min(max_chars, _READ_FILE_MAX_CHARS))
-                            if _should_block_skill_read_after_bootstrap(
-                                strategy=strategy,
-                                auto_bootstrap_written=auto_bootstrap_written,
-                                html_output_write_count=html_output_write_count,
-                                path=path,
-                            ):
-                                tool_payload = {
-                                    "ok": False,
-                                    "path": path,
-                                    "offset": offset,
-                                    "max_chars": max_chars,
-                                    "error": "auto-bootstrap 已创建 skeleton；不要继续读取 /skill 模板或样式文件，请直接 write_file(append=true) 追加 slide sections",
-                                }
-                                blocked_after_bootstrap = True
-                                warnings.append("tool_runtime_constrained_html_blocked_skill_read_after_bootstrap")
-                            else:
-                                ok, payload = session.read_text_file(path, max_chars=max_chars, offset=offset)
-                                tool_payload = {"ok": ok, "path": path, "offset": offset, "max_chars": max_chars}
-                                if ok:
-                                    tool_payload["content"] = payload
-                                else:
-                                    tool_payload["error"] = payload
-                        elif tool_name == "write_file":
-                            path = _normalize_runtime_path(tool_args.get("path", ""), allowed_roots=("/work", "/output", "/tmp"))
-                            content_to_write = str(tool_args.get("content") or "")
-                            overwrite = bool(tool_args.get("overwrite", True))
-                            append_mode = bool(tool_args.get("append", False))
-                            if _is_blocked_yibao_final_artifact_write(path, yibao_runtime_active):
-                                warnings.append("tool_runtime_yibao_final_artifact_write_blocked")
-                                tool_payload = {
-                                    "ok": False,
-                                    "path": path,
-                                    "blocked": True,
-                                    "error": (
-                                        "医保申诉最终 artifact 与 validation.json 由运行时确定性收尾生成，"
-                                        "禁止通过 write_file 手工写入。请只写 `/output/audit_result.json`，"
-                                        "可通过 execute_command 运行 `python3 /skill/scripts/validate_result.py` 自检并迭代。"
-                                    ),
-                                }
-                            elif _is_blocked_direct_report_write(path, version_meta):
-                                warnings.append("tool_runtime_direct_report_write_blocked")
-                                tool_payload = {
-                                    "ok": False,
-                                    "path": path,
-                                    "blocked": True,
-                                    "error": (
-                                        "平台预热文件已存在，/output/report.md 由系统自动校验并组装，"
-                                        "禁止直接写入。请只负责写完 /work/result_*.json，"
-                                        "系统会在契约校验通过后自动补全 /output/report.md。"
-                                    ),
-                                }
-                            elif len(content_to_write) > _WRITE_FILE_MAX_CHARS:
-                                tool_payload = {"ok": False, "path": path, "error": f"content too large (> {_WRITE_FILE_MAX_CHARS} chars)"}
-                            else:
-                                # A+: early-fail guard on LLM-produced result_*.json.
-                                # Runs JSON-syntax + single-file contract validation
-                                # before anything hits disk, so structural errors are
-                                # visible in the same turn the LLM made the mistake.
-                                do_write = True
-                                if _is_result_json_write_path(path, version_meta):
-                                    ok_pv, pv_payload = _prevalidate_result_json_write(
-                                        path=path,
-                                        content=content_to_write,
-                                        append_mode=append_mode,
-                                        scan_bundle=prewarmed_scan_bundle,
-                                    )
-                                    if not ok_pv:
-                                        if append_mode:
-                                            warnings.append("tool_runtime_result_json_append_blocked")
-                                        else:
-                                            warnings.append("tool_runtime_result_json_write_invalid")
-                                        tool_payload = pv_payload
-                                        do_write = False
-                                if do_write:
-                                    if append_mode:
-                                        ok, err = session.write_text_file(path, content_to_write, append=True)
-                                        tool_payload = {"ok": ok, "path": path, "append": True}
-                                        if not ok:
-                                            tool_payload["error"] = err
-                                    else:
-                                        exists, _ = session.read_text_file(path, max_chars=1)
-                                        if exists and not overwrite:
-                                            tool_payload = {"ok": False, "path": path, "error": "file already exists and overwrite=false"}
-                                        else:
-                                            ok, err = session.write_text_file(path, content_to_write, append=False)
-                                            tool_payload = {"ok": ok, "path": path}
-                                            if not ok:
-                                                tool_payload["error"] = err
-                        elif tool_name == "list_files":
-                            path = _normalize_runtime_path(tool_args.get("path", ""), allowed_roots=("/skill", "/input", "/work", "/output", "/tmp"))
-                            recursive = bool(tool_args.get("recursive", False))
-                            max_entries = int(tool_args.get("max_entries") or _MAX_LIST_ENTRIES)
-                            max_entries = max(1, min(max_entries, _MAX_LIST_ENTRIES))
-                            ok, items, err = session.list_directory(path, recursive=recursive, max_entries=max_entries)
-                            tool_payload = {"ok": ok, "path": path}
-                            if ok:
-                                tool_payload["entries"] = items
-                            else:
-                                tool_payload["error"] = err
-                        elif tool_name == "execute_command":
-                            command = str(tool_args.get("command") or "").strip()
-                            cwd = _normalize_cwd(tool_args.get("cwd", "/work"))
-                            timeout_seconds = int(tool_args.get("timeout_seconds") or _EXECUTE_COMMAND_MAX_SECONDS)
-                            timeout_seconds = max(1, min(timeout_seconds, _EXECUTE_COMMAND_MAX_SECONDS))
-                            if not command:
-                                tool_payload = {"ok": False, "error": "command is required"}
-                            elif _is_blocked_yibao_assemble_command(command, yibao_runtime_active):
-                                warnings.append("tool_runtime_yibao_agent_assemble_blocked")
-                                tool_payload = {
-                                    "ok": False,
-                                    "cwd": cwd,
-                                    "command": command[:200],
-                                    "blocked": True,
-                                    "error": (
-                                        "医保申诉最终报告与 `yibao_appeal_result.json` 由运行时在最后自动执行 "
-                                        "`validate_result.py -> assemble_*` 生成。你可以运行 validate_result.py 自检，"
-                                        "但不要自行运行 assemble_*；请修正 `/output/audit_result.json` 后结束。"
-                                    ),
-                                }
-                            elif _is_blocked_legacy_assemble_report_command(command, version_meta):
-                                warnings.append("tool_runtime_legacy_assemble_report_blocked")
-                                tool_payload = {
-                                    "ok": False,
-                                    "cwd": cwd,
-                                    "command": command[:200],
-                                    "blocked": True,
-                                    "error": (
-                                        "平台预热文件已存在，legacy assemble_report.py 被禁止执行。"
-                                        "assemble_report.py 仅用于平台预热文件缺失时的安全兜底，不是主路径。"
-                                        "请写完契约要求的 result_*.json，系统会自动校验并补全 /output/report.md。"
-                                    ),
-                                }
-                            elif _is_blocked_legacy_scan_structure_command(command, version_meta):
-                                warnings.append("tool_runtime_legacy_scan_structure_blocked")
-                                tool_payload = {
-                                    "ok": False,
-                                    "cwd": cwd,
-                                    "command": command[:200],
-                                    "blocked": True,
-                                    "error": (
-                                        "平台预热文件已存在，legacy scan_structure.py 被禁止执行。"
-                                        "scan_structure.py 仅用于平台预热文件缺失时的安全兜底，不是主路径。"
-                                        "请直接读取 `/work/scan_summary.json`、`/work/batch_*.json` 和 `/work/result_template_*.json`。"
-                                    ),
-                                }
-                            else:
-                                # A+ escape-hatch patch: snapshot /work/result_*.json
-                                # before the command runs so we can detect and
-                                # prevalidate writes made via ``python3 << EOF`` or
-                                # other indirect paths that bypass write_file.
-                                prevalidate_result_json = _document_runtime_contract_active(version_meta)
-                                pre_snapshot: dict[str, str] = (
-                                    _snapshot_work_result_json_state(session)
-                                    if prevalidate_result_json
-                                    else {}
-                                )
-                                exit_code, stdout, stderr = session.execute_command(
-                                    f"cd {_shell_quote(cwd)} && {command}",
-                                    timeout=timeout_seconds,
-                                )
-                                offload_path = None
-                                if session.last_stdout_was_truncated:
-                                    offload_path = f"/work/tool_runtime_step_{tool_calls_executed}_stdout.txt"
-                                    if not session.offload_last_stdout(offload_path):
-                                        offload_path = None
-                                tool_payload = {
-                                    "ok": exit_code == 0,
-                                    "cwd": cwd,
-                                    "command": command[:200],
-                                    "exit_code": exit_code,
-                                    "stdout": stdout[:4000],
-                                    "stderr": stderr[:2000],
-                                    "stdout_truncated": bool(session.last_stdout_was_truncated),
-                                }
-                                if offload_path:
-                                    tool_payload["stdout_offload_path"] = offload_path
-                                if prevalidate_result_json and exit_code == 0:
-                                    post_snapshot = _snapshot_work_result_json_state(session)
-                                    changed_paths = [
-                                        path
-                                        for path, content in post_snapshot.items()
-                                        if pre_snapshot.get(path) != content
-                                    ]
-                                    invalid_summaries: list[str] = []
-                                    all_fatal_errors: list[dict[str, Any]] = []
-                                    for changed in sorted(changed_paths):
-                                        ok_pv, pv_payload = _prevalidate_result_json_write(
-                                            path=changed,
-                                            content=post_snapshot.get(changed, ""),
-                                            append_mode=False,
-                                            scan_bundle=prewarmed_scan_bundle,
-                                        )
-                                        if ok_pv:
-                                            continue
-                                        err_msg = str(pv_payload.get("error") or "")[:400]
-                                        invalid_summaries.append(f"{changed}: {err_msg}")
-                                        for fe in pv_payload.get("fatal_errors") or []:
-                                            all_fatal_errors.append(fe)
-                                    if invalid_summaries:
-                                        warnings.append("tool_runtime_execute_command_result_json_invalid")
-                                        tool_payload["ok"] = False
-                                        tool_payload["result_json_invalid"] = True
-                                        tool_payload["error"] = (
-                                            "命令执行成功，但其中对 /work/result_*.json 的写入未通过契约预校验 "
-                                            f"({len(invalid_summaries)} 个文件有问题);  这些文件已落盘但 auto-assemble 会失败，请修复后重写。"
-                                            " | ".join([""] + invalid_summaries[:2])
-                                        )
-                                        if all_fatal_errors:
-                                            tool_payload["fatal_errors"] = all_fatal_errors[:20]
-                        else:
-                            tool_payload = {"ok": False, "error": f"未知工具: {tool_name}"}
+                        dispatch_result = runtime_tool_set.dispatch(tool_name, tool_args)
+                        tool_payload = dispatch_result.payload
+                        blocked_after_bootstrap = (
+                            blocked_after_bootstrap or dispatch_result.blocked_after_bootstrap
+                        )
                     except Exception as exc:  # noqa: BLE001
                         tool_payload = {"ok": False, "error": str(exc)}
 
                     duration_ms = int((time.monotonic() - step_start) * 1000)
                     trace_steps.append(
                         {
-                            "step": tool_calls_executed,
+                            "step": counters.tool_calls_executed,
                             "tool": tool_name,
                             "args": {k: str(v)[:200] for k, v in tool_args.items()},
                             "result_preview": json.dumps(tool_payload, ensure_ascii=False)[:800],
@@ -2244,16 +2341,16 @@ def run_tool_runtime_agent(
                         if tool_name == "execute_command":
                             command = str(tool_args.get("command") or "")
                             if "extract-pptx.py" in command:
-                                extraction_done = True
+                                counters.extraction_done = True
                         elif tool_name == "read_file":
                             path = str(tool_payload.get("path") or "")
                             if path.endswith("/extracted-slides.json"):
-                                extraction_done = True
+                                counters.extraction_done = True
                         elif tool_name == "write_file":
                             path = str(tool_payload.get("path") or "")
                             if path.startswith("/output/") and path.lower().endswith(".html"):
-                                html_output_write_count += 1
-                                prewrite_rounds_since_extraction = 0
+                                counters.html_output_write_count += 1
+                                counters.prewrite_rounds_since_extraction = 0
                                 if not strategy.get("expected_output_path"):
                                     strategy["expected_output_path"] = path
                     emit(
@@ -2281,14 +2378,14 @@ def run_tool_runtime_agent(
                         }
                     )
 
-                if extraction_done and html_output_write_count == 0 and not auto_bootstrap_written:
-                    prewrite_rounds_since_extraction += 1
+                if counters.extraction_done and counters.html_output_write_count == 0 and not counters.auto_bootstrap_written:
+                    counters.prewrite_rounds_since_extraction += 1
                     if _should_auto_bootstrap_constrained_html(
                         strategy=strategy,
-                        extraction_done=extraction_done,
-                        html_output_write_count=html_output_write_count,
-                        auto_bootstrap_written=auto_bootstrap_written,
-                        prewrite_rounds_since_extraction=prewrite_rounds_since_extraction,
+                        extraction_done=counters.extraction_done,
+                        html_output_write_count=counters.html_output_write_count,
+                        auto_bootstrap_written=counters.auto_bootstrap_written,
+                        prewrite_rounds_since_extraction=counters.prewrite_rounds_since_extraction,
                     ):
                         expected_output = str(strategy.get("expected_output_path") or "/output/result.html")
                         skeleton = _build_constrained_html_skeleton(strategy)
@@ -2312,7 +2409,7 @@ def run_tool_runtime_agent(
                             auto_payload["error"] = err
                         trace_steps.append(
                             {
-                                "step": tool_calls_executed + 1,
+                                "step": counters.tool_calls_executed + 1,
                                 "tool": "write_file(auto)",
                                 "args": {"path": expected_output, "auto_bootstrap": "true", "reason": "prewrite_round_limit"},
                                 "result_preview": json.dumps(auto_payload, ensure_ascii=False)[:800],
@@ -2328,9 +2425,9 @@ def run_tool_runtime_agent(
                             payload={"tool": "write_file", "path": expected_output, "auto_bootstrap": True, "reason": "prewrite_round_limit"},
                         )
                         if ok:
-                            auto_bootstrap_written = True
-                            html_output_write_count = 1
-                            prewrite_rounds_since_extraction = 0
+                            counters.auto_bootstrap_written = True
+                            counters.html_output_write_count = 1
+                            counters.prewrite_rounds_since_extraction = 0
                             warnings.append("tool_runtime_constrained_html_autobootstrap")
                             messages.append(
                                 {
@@ -2343,8 +2440,8 @@ def run_tool_runtime_agent(
                                 }
                             )
                             continue
-                        prewrite_rounds_since_extraction += 1
-                        if prewrite_rounds_since_extraction > _MAX_CONSTRAINED_STALL_ROUNDS:
+                        counters.prewrite_rounds_since_extraction += 1
+                        if counters.prewrite_rounds_since_extraction > _MAX_CONSTRAINED_STALL_ROUNDS:
                             raise DeepAgentError(
                                 "tool runtime constrained html stalled before artifact was ready",
                                 partial_trace={"steps": trace_steps},
@@ -2391,7 +2488,7 @@ def run_tool_runtime_agent(
                             )
                             trace_steps.append(
                                 {
-                                    "step": tool_calls_executed + 1,
+                                    "step": counters.tool_calls_executed + 1,
                                     "tool": "document_report_autofill",
                                     "result_file_count": len(result_files),
                                     "warning_count": len(assembled.get("warnings") or []),
@@ -2430,7 +2527,7 @@ def run_tool_runtime_agent(
                         if ok:
                             trace_steps.append(
                                 {
-                                    "step": tool_calls_executed + 1,
+                                    "step": counters.tool_calls_executed + 1,
                                     "tool": "document_report_autofill",
                                     "result_file_count": len(result_files),
                                     "warning_count": len(assembled.get("warnings") or []),
@@ -2455,7 +2552,7 @@ def run_tool_runtime_agent(
                             warnings.append("tool_runtime_document_report_assemble_failed")
                             trace_steps.append(
                                 {
-                                    "step": tool_calls_executed + 1,
+                                    "step": counters.tool_calls_executed + 1,
                                     "tool": "document_report_autofill",
                                     "error": err or "unknown error",
                                     "timestamp": utc_now_iso(),
@@ -2476,7 +2573,7 @@ def run_tool_runtime_agent(
                         warnings.append("tool_runtime_document_report_assemble_failed")
                         trace_steps.append(
                             {
-                                "step": tool_calls_executed + 1,
+                                "step": counters.tool_calls_executed + 1,
                                 "tool": "document_report_autofill",
                                 "error": str(exc),
                                 "timestamp": utc_now_iso(),
@@ -2490,12 +2587,12 @@ def run_tool_runtime_agent(
                         )
 
             if yibao_runtime_active:
-                tool_calls_executed = _finalize_yibao_appeal_result(
+                counters.tool_calls_executed = _finalize_yibao_appeal_result(
                     session=session,
                     trace_steps=trace_steps,
                     warnings=warnings,
                     emit=emit,
-                    next_step=tool_calls_executed + 1,
+                    next_step=counters.tool_calls_executed + 1,
                 )
 
             # A4a: ECL finalize hook — gate /output/result.json in place BEFORE
