@@ -219,6 +219,29 @@ Start with:
 ./validate_offline_delivery_dir.sh
 ```
 
+On a dedicated validation machine, run the full acceptance rehearsal before
+handing the package to hospital ops:
+
+```bash
+./acceptance-harness.sh --execute --dedicated-validation-machine \
+  --deploy-dir /data/aiqc/medai \
+  --env ./hospital.env \
+  --base-url http://127.0.0.1 \
+  --smoke-file /path/to/representative-multipage.pdf \
+  --external-api-token-file /path/to/external-api-token.txt
+```
+
+This produces an `offline-acceptance-report/v1` plus the underlying validate /
+install / import / verify / smoke / regression receipts in `reports/`.
+
+Important:
+- Do not use `--accept-skipped-smoke` for formal validation. It is only for
+  static/offline rehearsals when a real caller token or representative PDF is
+  unavailable; it does not prove external API, OCR, or runtime model behavior.
+- `--require-model <model-name>` is a configuration-level assertion only.
+  The actual runtime model must still be proven by a real smoke run or run
+  diagnostic evidence.
+
 3. Edit `hospital.env`:
 
 ```bash
@@ -280,6 +303,7 @@ for script in \
   hospital-offline-check-env.sh \
   hospital-offline-import-seed.sh \
   hospital-offline-verify.sh \
+  hospital-offline-acceptance-harness.sh \
   report_external_api_readiness.py \
   external_api_smoke.py
 do
@@ -329,7 +353,13 @@ set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 exec "$DIR/scripts/hospital-offline-verify.sh" "$@"
 EOF
-chmod +x "$OUTPUT_DIR/install.sh" "$OUTPUT_DIR/check-env.sh" "$OUTPUT_DIR/import-seed.sh" "$OUTPUT_DIR/verify.sh"
+cat >"$OUTPUT_DIR/acceptance-harness.sh" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+exec "$DIR/scripts/hospital-offline-acceptance-harness.sh" "$@"
+EOF
+chmod +x "$OUTPUT_DIR/install.sh" "$OUTPUT_DIR/check-env.sh" "$OUTPUT_DIR/import-seed.sh" "$OUTPUT_DIR/verify.sh" "$OUTPUT_DIR/acceptance-harness.sh"
 
 write_hospital_env_example "$OUTPUT_DIR/hospital.env.example"
 write_readme "$OUTPUT_DIR/README.md"
@@ -446,7 +476,9 @@ manifest = {
         "install.sh",
         "import-seed.sh",
         "verify.sh",
+        "acceptance-harness.sh",
         "validate_offline_delivery_dir.sh",
+        "scripts/hospital-offline-acceptance-harness.sh",
         "scripts/report_external_api_readiness.py",
         "scripts/external_api_smoke.py",
     ],

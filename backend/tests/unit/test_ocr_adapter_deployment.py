@@ -25,7 +25,7 @@ class OcrAdapterDeploymentTests(unittest.TestCase):
     def test_prod_compose_uses_packaged_adapter_image(self) -> None:
         section = _compose_service_section(_read("docker-compose.prod.yml"), "ocr-adapter")
 
-        self.assertIn("image: medai-ocr-adapter:${IMAGE_TAG:-latest}", section)
+        self.assertIn("image: medai-ocr-adapter:${OCR_ADAPTER_IMAGE_TAG:-${IMAGE_TAG:-latest}}", section)
         self.assertIn("pull_policy: never", section)
         self.assertIn("OCR_BACKEND: ${OCR_BACKEND:-mineru_api}", section)
         self.assertIn('expose:\n      - "8090"', section)

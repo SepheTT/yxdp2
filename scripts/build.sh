@@ -394,11 +394,27 @@ assemble_package() {
   # NOT needed here: they run on the HOST from the delivery dir
   # ($SCRIPT_DIR/lib), packaged by prepare_hospital_offline_delivery.sh
   # (.env.production is only ever generated on the host, never in containers).
-  for script in import_seed.py reindex_kb.py runtime_seed_lib.py export_runtime_seed.py import_runtime_seed.py validate_runtime_seed.py report_runtime_seed_gaps.py audit_runtime_seed_replace_scope.py audit_offline_schema_compatibility.py check_retrieval_index_integrity.py report_effective_offline_config.py report_external_api_readiness.py external_api_smoke.py; do
+  for script in import_seed.py reindex_kb.py init_qdrant.py runtime_seed_lib.py export_runtime_seed.py import_runtime_seed.py validate_runtime_seed.py report_runtime_seed_gaps.py audit_runtime_seed_replace_scope.py audit_offline_schema_compatibility.py check_retrieval_index_integrity.py report_effective_offline_config.py report_external_api_readiness.py external_api_smoke.py run_yibao_appeal_regression.py; do
     if [[ -f "$ROOT_DIR/scripts/$script" ]]; then
       cp "$ROOT_DIR/scripts/$script" "$pkg_dir/scripts/"
     fi
   done
+
+  # Deterministic business regression assets. These are intentionally small and
+  # let the offline acceptance harness prove the packaged yibao scripts still
+  # satisfy the reviewed product assertions without real PHI/live data.
+  if [[ -d "$ROOT_DIR/tasks/regression/yibao-appeal" ]]; then
+    mkdir -p "$pkg_dir/tasks/regression/yibao-appeal"
+    cp -r "$ROOT_DIR/tasks/regression/yibao-appeal/." "$pkg_dir/tasks/regression/yibao-appeal/"
+  fi
+  if [[ -d "$ROOT_DIR/backend/app/data/skill_templates/yibao_appeal/scripts" ]]; then
+    mkdir -p "$pkg_dir/backend/app/data/skill_templates/yibao_appeal/scripts"
+    cp -r "$ROOT_DIR/backend/app/data/skill_templates/yibao_appeal/scripts/." "$pkg_dir/backend/app/data/skill_templates/yibao_appeal/scripts/"
+  fi
+  if [[ -d "$ROOT_DIR/backend/tests/skill_templates/yibao_audit" ]]; then
+    mkdir -p "$pkg_dir/backend/tests/skill_templates/yibao_audit"
+    cp -r "$ROOT_DIR/backend/tests/skill_templates/yibao_audit/." "$pkg_dir/backend/tests/skill_templates/yibao_audit/"
+  fi
 
   # infra/nginx/
   if [[ -d "$ROOT_DIR/infra/nginx" ]]; then
