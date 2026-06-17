@@ -3,9 +3,10 @@ from __future__ import annotations
 import inspect
 import sys
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
@@ -78,14 +79,59 @@ class TestRunToolContextWiring(unittest.TestCase):
         self.assertIn("run_department_id", execute_params)
         self.assertIn("run_tool_context", runtime_params)
 
-    def test_background_runner_loads_department_id_from_general_run(self):
+    def test_background_runner_threads_department_id_into_execute_deep_agent(self):
+        """Behavioral: drive _run_task with a mocked general_runs row and assert
+        the queued path both SELECTs department_id and threads it through to
+        _execute_deep_agent(run_department_id=...). Not a source-string assertion."""
         from app.services import general_task_service as gts
 
-        source = inspect.getsource(gts._run_task)
+        run_row = {
+            "user_id": "user-bg",
+            "caller_is_admin": 1,
+            "department_id": "dept-bg",
+            "bound_files_snapshot_json": None,
+            "input_files_json": None,
+            "file_role_context_snapshot": '{"system": "", "data": ""}',
+            "run_purpose": "production_review",
+            "external_run_id": "",
+            "runtime_origin": "internal",
+            "skill_status": "published",
+            "skill_archived_at": None,
+        }
+        captured: dict = {}
 
-        self.assertIn("gr.department_id", source)
-        self.assertIn("task_department_id", source)
-        self.assertIn("run_department_id=task_department_id", source)
+        def _fake_execute_deep_agent(*args, **kwargs):
+            captured.update(kwargs)
+            return {"output": "ok", "artifacts": [], "warnings": [], "trace": {}, "sandbox_session_id": None}
+
+        @contextmanager
+        def _fake_conn_ctx():
+            yield MagicMock()
+
+        # 1st fetch_one = queued->running CAS (truthy to proceed); 2nd = identity SELECT;
+        # 3rd = terminal happy-path UPDATE ... RETURNING.
+        fetch_one_mock = MagicMock(side_effect=[{"run_id": "bg-1"}, run_row, {"run_id": "bg-1"}])
+
+        with patch.object(gts, "get_conn", _fake_conn_ctx), \
+                patch.object(gts, "fetch_one", fetch_one_mock), \
+                patch.object(gts, "append_general_run_event"), \
+                patch.object(gts, "_assert_skill_active_published"), \
+                patch.object(gts, "_enrich_version_with_skill_metadata", side_effect=lambda conn, version, **kw: version), \
+                patch.object(gts, "_execute_deep_agent", side_effect=_fake_execute_deep_agent):
+            gts._run_task(
+                "bg-1",
+                {"input_text": "hi", "options": {}},
+                {"runtime_mode": "deep_agent", "skill_id": "s-1"},
+            )
+
+        # Identity threaded into the runtime entry from the general_runs row.
+        self.assertEqual(captured.get("run_user_id"), "user-bg")
+        self.assertTrue(captured.get("run_is_admin"))
+        self.assertEqual(captured.get("run_department_id"), "dept-bg")
+
+        # The identity SELECT (2nd fetch_one call) actually queries department_id at runtime.
+        identity_select_sql = fetch_one_mock.call_args_list[1].args[1]
+        self.assertIn("department_id", identity_select_sql)
 
 
 if __name__ == "__main__":
