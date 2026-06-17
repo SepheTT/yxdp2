@@ -455,6 +455,9 @@ if [[ -n "$install_report" ]]; then REPORT_PATHS+=("$install_report"); fi
 report_stage "import_seed_dry_run"
 dry_args=(--deploy-dir "$DEPLOY_DIR" --offline-dir "$OFFLINE_DIR" --report-dir "$REPORT_DIR")
 if [[ "$REPLACE_RUNTIME" == "true" ]]; then dry_args+=(--replace-runtime); else dry_args+=(--no-replace-runtime); fi
+
+trap - ERR
+set +e
 run_logged_capture "import_seed_dry_run" "$DELIVERY_DIR/import-seed.sh" "${dry_args[@]}"
 dry_run_rc=$RUN_LOGGED_CAPTURE_RC
 if (( dry_run_rc == 0 )); then
@@ -468,15 +471,34 @@ else
     record_check "import_seed_dry_run" "warn" "initial dry-run requested signed replace-scope audit (exit=$dry_run_rc)" "$RUN_LOGGED_CAPTURE_LOG" "医院生产导入必须人工签署 scope audit；验证机可继续使用自动签署副本"
     signed_scope="$REPORT_DIR/runtime-seed-replace-scope-audit-signed-${OFFLINE_REPORT_TS}.json"
     signed_scope_audit_copy "$latest_scope" "$signed_scope"
+    signed_copy_rc=$?
+    if (( signed_copy_rc != 0 )); then
+      set -e
+      trap offline_report_on_unexpected_error ERR
+      record_check "scope_audit_autosign" "fail" "failed to write auto-signed scope audit exit=$signed_copy_rc" "$latest_scope" "检查 scope audit JSON 后重跑 acceptance"
+      die "failed to auto-sign scope audit"
+    fi
     record_check "scope_audit_autosign" "warn" "auto-signed replace-scope audit for dedicated validation rehearsal only" "$signed_scope" "医院生产导入必须人工签署 scope audit，不能使用此自动签名文件"
     dry_args+=(--scope-audit "$signed_scope")
-    run_logged "import_seed_dry_run_signed" env OFFLINE_ACCEPTANCE_AUTOSIGN_OK=1 "$DELIVERY_DIR/import-seed.sh" "${dry_args[@]}" \
-      || die "signed dry-run import failed"
+    run_logged_capture "import_seed_dry_run_signed" env OFFLINE_ACCEPTANCE_AUTOSIGN_OK=1 "$DELIVERY_DIR/import-seed.sh" "${dry_args[@]}"
+    signed_dry_run_rc=$RUN_LOGGED_CAPTURE_RC
+    if (( signed_dry_run_rc == 0 )); then
+      record_check "import_seed_dry_run_signed" "pass" "command succeeded" "$RUN_LOGGED_CAPTURE_LOG" ""
+    else
+      set -e
+      trap offline_report_on_unexpected_error ERR
+      record_check "import_seed_dry_run_signed" "fail" "command failed exit=$signed_dry_run_rc (see log)" "$RUN_LOGGED_CAPTURE_LOG" "查看 $RUN_LOGGED_CAPTURE_LOG，修复后重跑 acceptance harness"
+      die "signed dry-run import failed"
+    fi
   else
+    set -e
+    trap offline_report_on_unexpected_error ERR
     record_check "import_seed_dry_run" "fail" "command failed exit=$dry_run_rc (see log)" "$RUN_LOGGED_CAPTURE_LOG" "查看 $RUN_LOGGED_CAPTURE_LOG，修复后重跑 acceptance harness"
     die "dry-run import failed"
   fi
 fi
+set -e
+trap offline_report_on_unexpected_error ERR
 import_dry_report="$(latest_report 'offline-import-report-*.json')"
 if [[ -n "$import_dry_report" ]]; then REPORT_PATHS+=("$import_dry_report"); fi
 
