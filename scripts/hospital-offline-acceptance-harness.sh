@@ -214,6 +214,7 @@ run_logged() {
 }
 
 RUN_LOGGED_CAPTURE_LOG=""
+RUN_LOGGED_CAPTURE_RC=0
 run_logged_capture() {
   local id="$1"
   shift
@@ -221,10 +222,13 @@ run_logged_capture() {
   RUN_LOGGED_CAPTURE_LOG="$logfile"
   mkdir -p "$REPORT_DIR"
   log "running $id (log: $logfile)"
-  if "$@" >"$logfile" 2>&1; then
-    return 0
-  fi
-  return "$?"
+  trap - ERR
+  set +e
+  "$@" >"$logfile" 2>&1
+  RUN_LOGGED_CAPTURE_RC=$?
+  set -e
+  trap offline_report_on_unexpected_error ERR
+  return 0
 }
 
 compose() {
@@ -451,10 +455,11 @@ if [[ -n "$install_report" ]]; then REPORT_PATHS+=("$install_report"); fi
 report_stage "import_seed_dry_run"
 dry_args=(--deploy-dir "$DEPLOY_DIR" --offline-dir "$OFFLINE_DIR" --report-dir "$REPORT_DIR")
 if [[ "$REPLACE_RUNTIME" == "true" ]]; then dry_args+=(--replace-runtime); else dry_args+=(--no-replace-runtime); fi
-if run_logged_capture "import_seed_dry_run" "$DELIVERY_DIR/import-seed.sh" "${dry_args[@]}"; then
+run_logged_capture "import_seed_dry_run" "$DELIVERY_DIR/import-seed.sh" "${dry_args[@]}"
+dry_run_rc=$RUN_LOGGED_CAPTURE_RC
+if (( dry_run_rc == 0 )); then
   record_check "import_seed_dry_run" "pass" "command succeeded" "$RUN_LOGGED_CAPTURE_LOG" ""
 else
-  dry_run_rc=$?
   # If the only missing bit is a signed replace-scope audit on a dedicated
   # validation machine, sign a copy and continue. This never runs without the
   # explicit dedicated flag required for --execute.
