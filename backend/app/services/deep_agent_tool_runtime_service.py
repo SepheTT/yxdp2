@@ -13,7 +13,7 @@ import tempfile
 import time
 import uuid
 from pathlib import Path, PurePosixPath
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Optional, TYPE_CHECKING
 from zipfile import BadZipFile, ZipFile
 
 from app.core.config import get_settings
@@ -33,6 +33,9 @@ from app.services.general_agent_runtime_service import (
 from app.services.skill_authoring_service import resolve_skill_authoring_bundle
 
 logger = logging.getLogger(__name__)
+
+if TYPE_CHECKING:
+    from app.services.tool_runtime.run_tool_context import RunToolContext
 
 _WRITE_FILE_MAX_CHARS = 256 * 1024
 _READ_FILE_MAX_CHARS = 12_000
@@ -1600,6 +1603,7 @@ def run_tool_runtime_agent(
     runtime_files: list[dict] | None = None,
     progress_callback: Optional[Callable[[dict[str, Any]], None]] = None,
     evidence_convergence: dict | None = None,
+    run_tool_context: RunToolContext | None = None,
 ) -> dict:
     """Run imported bundle skills with structured tool-calling in the sandbox.
 
