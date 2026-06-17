@@ -86,23 +86,11 @@ def reindex_kb(*, reindex_all: bool = False):
                 (job_id, doc_id),
             )
 
-            # Enqueue via ARQ's Redis protocol
-            import json
-            import time
-            job_data = {
-                "function": "index_kb_document",
-                "args": [doc_id],
-                "kwargs": {},
-                "job_id": job_id,
-                "enqueue_time_ms": int(time.time() * 1000),
-                "queue_name": "arq:kb_ingest",
-            }
-            r.rpush("arq:kb_ingest", json.dumps(job_data))
+            conn.commit()  # Must commit before enqueue so kb-worker can see the updated row.
+            _enqueue_kb_ingest_job(doc_id, job_id)
             enqueued += 1
         except Exception as e:
             print(f"  Failed to enqueue {doc_id}: {e}")
-
-    conn.commit()
 
     # Post-enqueue status snapshot (PR4: output only, core flow unchanged).
     # Enqueued docs are now parse_status='pending' / index_status='queued';
@@ -127,6 +115,13 @@ def reindex_kb(*, reindex_all: bool = False):
     print("then re-run verify.sh (it reports queued/pending docs as warn, not pass).")
     print("\nMonitor progress:")
     print("  docker-compose logs -f kb-worker")
+
+
+def _enqueue_kb_ingest_job(doc_id: str, job_id: str) -> None:
+    """Enqueue via ARQ's sorted-set protocol, not by writing Redis lists."""
+    from app.services.kb_service import KB_INGEST_QUEUE_NAME, _sync_enqueue
+
+    _sync_enqueue("index_kb_document", doc_id, _job_id=job_id, _queue_name=KB_INGEST_QUEUE_NAME)
 
 
 def main():

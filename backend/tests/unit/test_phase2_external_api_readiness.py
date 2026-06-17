@@ -125,6 +125,131 @@ class ExternalApiReadinessProfileTests(unittest.TestCase):
         self.assertEqual(optional["status"], "skipped")
         self.assertEqual(optional["requiredness"], "optional")
 
+    @patch("app.services.external_skill_exposure_readiness_service._resolve_external_exposure_readiness_from_row")
+    @patch("app.services.external_skill_exposure_readiness_service._token_scope_summary_by_external_id")
+    @patch("app.services.external_skill_exposure_readiness_service._load_skill_version_interfaces")
+    @patch("app.services.external_skill_exposure_readiness_service._load_latest_published_skill_rows")
+    @patch("app.services.external_skill_exposure_readiness_service._load_exposures_by_external_ids")
+    def test_clinical_profile_readiness_accepts_active_tenant_exposure(
+        self,
+        mock_exposures,
+        mock_latest,
+        mock_exact,
+        mock_tokens,
+        mock_resolve,
+    ):
+        from app.services.external_skill_exposure_readiness_service import resolve_external_api_readiness_for_profile
+
+        row = _skill_row("chart_qc_0519", "skill-0519", "version-0519")
+        mock_exposures.return_value = [
+            {
+                "exposure_id": "tenant-exp",
+                "tenant_id": "hospital-a",
+                "external_skill_id": "chart_qc_0519.v1",
+                "skill_id": "skill-0519",
+                "skill_version_id": "version-0519",
+                "adapter_kind": "case_review_pdf",
+                "status": "active",
+            },
+        ]
+        mock_latest.return_value = [row]
+        mock_exact.return_value = [row]
+        mock_tokens.return_value = {
+            "chart_qc_0519.v1": {
+                "visible": True,
+                "active_key_count": 1,
+                "matching_scope_key_count": 1,
+                "tenant_count": 1,
+                "key_prefixes": ["ext_abc"],
+            },
+            "insurance_appeal.v2": {
+                "visible": False,
+                "active_key_count": 1,
+                "matching_scope_key_count": 0,
+                "tenant_count": 0,
+                "key_prefixes": [],
+            },
+        }
+        mock_resolve.return_value = {
+            "status": "ready",
+            "skill_id": "skill-0519",
+            "skill_version_id": "version-0519",
+            "skill_name": "chart_qc_0519",
+            "published": True,
+            "published_version_id": "version-0519",
+            "runtime_adapter": "deep_agent",
+            "runtime_status": "ready",
+            "bundle_status": "ready",
+            "contract_status": "materialized",
+            "contract_source": "explicit",
+            "interface": {"adapter_kind": "case_review_pdf", "implemented": True},
+            "contract": {},
+            "blockers": [],
+        }
+
+        result = resolve_external_api_readiness_for_profile(MagicMock(), deployment_profile=_profile())
+
+        self.assertTrue(result["ok"])
+        required = result["items"][0]
+        self.assertEqual(required["status"], "ready")
+        self.assertEqual(required["exposure_status"], "active")
+        self.assertEqual(required["selected_exposure_scope"], "tenant")
+        self.assertEqual(required["tenant_exposure_count"], 1)
+        self.assertEqual(required["active_tenant_exposure_count"], 1)
+        self.assertEqual(required["blockers"], [])
+
+    @patch("app.services.external_skill_exposure_readiness_service._resolve_external_exposure_readiness_from_row")
+    @patch("app.services.external_skill_exposure_readiness_service._token_scope_summary_by_external_id")
+    @patch("app.services.external_skill_exposure_readiness_service._load_skill_version_interfaces")
+    @patch("app.services.external_skill_exposure_readiness_service._load_latest_published_skill_rows")
+    @patch("app.services.external_skill_exposure_readiness_service._load_exposures_by_external_ids")
+    def test_clinical_profile_readiness_blocks_inactive_tenant_exposure(
+        self,
+        mock_exposures,
+        mock_latest,
+        mock_exact,
+        mock_tokens,
+        mock_resolve,
+    ):
+        from app.services.external_skill_exposure_readiness_service import resolve_external_api_readiness_for_profile
+
+        row = _skill_row("chart_qc_0519", "skill-0519", "version-0519")
+        mock_exposures.return_value = [
+            {
+                "exposure_id": "tenant-exp",
+                "tenant_id": "hospital-a",
+                "external_skill_id": "chart_qc_0519.v1",
+                "skill_id": "skill-0519",
+                "skill_version_id": "version-0519",
+                "adapter_kind": "case_review_pdf",
+                "status": "suspended",
+            },
+        ]
+        mock_latest.return_value = [row]
+        mock_exact.return_value = [row]
+        mock_tokens.return_value = {}
+        mock_resolve.return_value = {
+            "status": "ready",
+            "published": True,
+            "published_version_id": "version-0519",
+            "runtime_adapter": "deep_agent",
+            "runtime_status": "ready",
+            "bundle_status": "ready",
+            "contract_status": "materialized",
+            "contract_source": "explicit",
+            "interface": {"adapter_kind": "case_review_pdf", "implemented": True},
+            "contract": {},
+            "blockers": [],
+        }
+
+        result = resolve_external_api_readiness_for_profile(MagicMock(), deployment_profile=_profile())
+
+        self.assertFalse(result["ok"])
+        required = result["items"][0]
+        self.assertEqual(required["status"], "blocker")
+        self.assertIn("tenant exposure inactive", required["blockers"])
+        self.assertTrue(any("tenant-scoped exposure" in action for action in required["next_actions"]))
+
     @patch("app.services.external_skill_exposure_readiness_service._token_scope_summary_by_external_id")
     @patch("app.services.external_skill_exposure_readiness_service._load_skill_version_interfaces")
     @patch("app.services.external_skill_exposure_readiness_service._load_latest_published_skill_rows")
