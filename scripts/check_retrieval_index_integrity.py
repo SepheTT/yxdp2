@@ -137,6 +137,8 @@ def collect_pg_summary(dsn: str, schema: str) -> dict:
         "searchable_docs": 0,
         "pending_docs": 0,
         "pending_samples": [],
+        "skipped_docs": 0,
+        "skipped_samples": [],
         "failed_docs": 0,
         "failed_samples": [],
         "chunks_total": 0,
@@ -192,6 +194,29 @@ def collect_pg_summary(dsn: str, schema: str) -> dict:
                 "index_status": r["index_status"],
             }
             for r in pending_rows[:SAMPLE_LIMIT]
+        ]
+
+        skipped_rows = conn.execute(
+            """
+            SELECT doc_id, doc_title, parse_status, index_status,
+                   last_parse_error_text, last_index_error_text
+              FROM kb_documents
+             WHERE parse_status = 'skipped' OR index_status = 'skipped'
+             ORDER BY doc_id
+            """
+        ).fetchall()
+        summary["skipped_docs"] = len(skipped_rows)
+        summary["skipped_samples"] = [
+            {
+                "doc_id": r["doc_id"],
+                "doc_title": str(r["doc_title"] or "")[:120],
+                "parse_status": r["parse_status"],
+                "index_status": r["index_status"],
+                "reason": str(
+                    r["last_index_error_text"] or r["last_parse_error_text"] or ""
+                )[:200],
+            }
+            for r in skipped_rows[:SAMPLE_LIMIT]
         ]
 
         failed_rows = conn.execute(

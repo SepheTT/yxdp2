@@ -29,6 +29,22 @@ class ReindexKbScriptTests(unittest.TestCase):
             _queue_name="arq:kb_ingest",
         )
 
+    def test_non_indexable_placeholder_docs_are_detected_before_enqueue(self):
+        module = self._load_script()
+
+        self.assertEqual(
+            module._non_indexable_reason({"source_file_id": None, "joined_file_id": None}),
+            "source_file_id is empty",
+        )
+        self.assertEqual(
+            module._non_indexable_reason({"source_file_id": "file-1", "joined_file_id": None}),
+            "source file row is missing",
+        )
+        self.assertEqual(
+            module._non_indexable_reason({"source_file_id": "file-1", "joined_file_id": "file-1"}),
+            "",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

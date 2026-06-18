@@ -34,14 +34,21 @@ def reindex_kb(*, reindex_all: bool = False):
 
     if reindex_all:
         docs = conn.execute(
-            "SELECT doc_id, doc_title, parse_status FROM kb_documents ORDER BY created_at"
+            """SELECT d.doc_id, d.doc_title, d.parse_status, d.index_status,
+                      d.source_file_id, f.file_id AS joined_file_id
+                 FROM kb_documents d
+                 LEFT JOIN files f ON f.file_id = d.source_file_id
+                ORDER BY d.created_at"""
         ).fetchall()
     else:
         docs = conn.execute(
-            """SELECT doc_id, doc_title, parse_status FROM kb_documents
-               WHERE parse_status IN ('pending', 'failed')
-                  OR index_status IN ('queued', 'pending', 'failed')
-               ORDER BY created_at"""
+            """SELECT d.doc_id, d.doc_title, d.parse_status, d.index_status,
+                      d.source_file_id, f.file_id AS joined_file_id
+                 FROM kb_documents d
+                 LEFT JOIN files f ON f.file_id = d.source_file_id
+                WHERE d.parse_status IN ('pending', 'failed')
+                   OR d.index_status IN ('queued', 'pending', 'failed')
+                ORDER BY d.created_at"""
         ).fetchall()
 
     if not docs:
@@ -51,7 +58,11 @@ def reindex_kb(*, reindex_all: bool = False):
 
     print(f"Found {len(docs)} documents to reindex:")
     for d in docs:
-        print(f"  {d['doc_title']} (parse={d['parse_status']})")
+        suffix = ""
+        reason = _non_indexable_reason(d)
+        if reason:
+            suffix = f" [will skip: {reason}]"
+        print(f"  {d['doc_title']} (parse={d['parse_status']}){suffix}")
 
     # Check Redis connectivity
     import redis
@@ -71,8 +82,15 @@ def reindex_kb(*, reindex_all: bool = False):
     from app.core.database import execute
 
     enqueued = 0
+    skipped = 0
     for d in docs:
         doc_id = d["doc_id"]
+        reason = _non_indexable_reason(d)
+        if reason:
+            _mark_non_indexable_skipped(conn, doc_id=doc_id, reason=reason)
+            skipped += 1
+            conn.commit()
+            continue
         job_id = f"seed-reindex-{uuid.uuid4()}"
         try:
             # Reset status to pending/queued
@@ -109,6 +127,8 @@ def reindex_kb(*, reindex_all: bool = False):
     conn.close()
 
     print(f"\nEnqueued {enqueued}/{len(docs)} documents for reindexing.")
+    if skipped:
+        print(f"Skipped {skipped}/{len(docs)} non-indexable placeholder documents.")
     print("The kb-worker will process them automatically.")
     print("NOTE: enqueued != done. Reindexing is asynchronous; wait until the")
     print("target docs reach is_searchable=true AND index_status='success',")
@@ -122,6 +142,39 @@ def _enqueue_kb_ingest_job(doc_id: str, job_id: str) -> None:
     from app.services.kb_service import KB_INGEST_QUEUE_NAME, _sync_enqueue
 
     _sync_enqueue("index_kb_document", doc_id, _job_id=job_id, _queue_name=KB_INGEST_QUEUE_NAME)
+
+
+def _non_indexable_reason(row: dict) -> str:
+    """Return why a KB document cannot be parsed/indexed by kb-worker.
+
+    Some runtime seeds carry KB placeholder rows for optional product areas
+    without a source file. The kb-worker intentionally joins kb_documents to
+    files before parsing; enqueueing these placeholders creates noisy
+    "doc_id not found" jobs and leaves offline verify stuck in queued/pending.
+    """
+    if not row.get("source_file_id"):
+        return "source_file_id is empty"
+    if not row.get("joined_file_id"):
+        return "source file row is missing"
+    return ""
+
+
+def _mark_non_indexable_skipped(conn, *, doc_id: str, reason: str) -> None:
+    from app.core.database import execute
+
+    execute(
+        conn,
+        """UPDATE kb_documents
+              SET parse_status = 'skipped',
+                  index_status = 'skipped',
+                  is_searchable = FALSE,
+                  active_job_id = NULL,
+                  last_parse_error_text = NULL,
+                  last_index_error_text = %s,
+                  status_updated_at = NOW()
+            WHERE doc_id = %s""",
+        (f"offline reindex skipped non-indexable placeholder: {reason}", doc_id),
+    )
 
 
 def main():
