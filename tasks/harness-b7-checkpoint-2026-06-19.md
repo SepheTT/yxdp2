@@ -3,6 +3,7 @@
 日期: 2026-06-19  
 状态: checkpoint / decision brief, not an implementation plan  
 当前基线: `main` at `6858285e merge: harness case context pack [skip ci]`
+修订: v2 corrected the authoring-premise error found in adversarial review; `tool_runtime_tools: [...]` already exists as simple package authoring.
 
 ## 1. 这个 checkpoint 要回答什么
 
@@ -12,7 +13,7 @@
 
 1. B0-B6-min 到底是不是在往真正 harness 主线走。
 2. 当前能力能安全扩展到什么程度, 还有哪些不能宣称已经解决。
-3. 下一包应该先做什么, 才不会再次把 skill 作者推回手写 JSON / 平台内字段。
+3. 下一包应该先做什么, 才不会把真正的 skill 成功路径问题误缩成工具声明改名。
 
 ## 2. 当前已落地的 harness 主干
 
@@ -115,17 +116,35 @@
 - DB 留存口径。
 - 失败回收策略。
 
-### 4.2 不能宣称 skill 作者体验已经合格
+### 4.2 不能把工具声明 authoring 误判成头号缺口
 
-当前 host 工具声明仍是平台内部 canonical JSON:
+修订说明: v1 checkpoint 曾把 canonical 存储形态误写成作者必须手写的形态。这个前提不成立。
+
+平台内部 canonical 形态是:
 
 ```json
 {"schema_version":"tool_runtime_tools_v1","enabled_tools":["search_skill_kb","read_case_context"]}
 ```
 
-这个不是最终用户/skill 作者应该手写的形态。
+但作者/包目前已经可以写更简单的 list:
 
-如果下一步继续堆底层工具, 而不解决 authoring, 就会回到用户之前指出的问题: harness 变成“学习平台 JSON 规则”, 这不是合格的 skill 架构。
+```json
+{
+  "tool_runtime_tools": ["search_skill_kb", "read_case_context"]
+}
+```
+
+服务端通过 `normalize_tool_runtime_tools` 生成 canonical `tool_runtime_tools_json`。所以“作者必须手写 canonical JSON”不是事实。
+
+真实缺口不在这个一行 list, 而在更大的 skill 成功路径:
+
+- 作者或弱 LLM 怎么知道某类任务必须查哪些东西。
+- 必查地基怎么表达成 coverage, 而不是事后 judge。
+- 输出契约怎么让 agent 少猜 schema 和 evidence 形态。
+- 真实 case context / case evidence 何时进入 runtime。
+- ECL 哪些能力能被 harness-native 机制替代, 哪些不能。
+
+因此, 窄的 Authoring Pack 不能作为下一包默认优先项。若未来要做 authoring polish, 它应是小补丁: 别名字段、文档示例、错误提示, 而不是主线阶段。
 
 ### 4.3 不能宣称 ECL 可以退场
 
@@ -151,69 +170,68 @@ Evidence token 解决了 quote/ref 来源伪造的一部分问题, 但没有解�
 理由:
 
 - B0-B6-min 已经把最小 harness 骨架打通。
-- 继续加底层能力会掩盖更急的问题: skill 作者如何自然启用这些能力。
-- 没有 authoring 层, 后续每扩一个 skill 都会变成手填 `tool_runtime_tools_json`。
+- 继续加底层能力会掩盖更急的问题: skill 怎么稳定地产生合规、完整、可审计的工作过程。
+- 工具声明的最小 authoring 已经存在; 不应为了改名再开一包。
 
-### Decision 2: 下一包优先做 Authoring Pack
+### Decision 2: 下一包不做窄 Authoring Pack
 
-推荐下一包: Harness Authoring Pack。
+不推荐把下一包定为“从 `tool_runtime_tools` 改成 `harness.tools` / `SKILL.md ## Harness`”。
+
+理由:
+
+- 现有 `skill.pkg.json` 的 `tool_runtime_tools: [...]` 已经是简单、可读、无需学习 canonical JSON 的声明。
+- 改名不会解决 weak LLM / 普通作者写不出好 skill 的根问题。
+- `SKILL.md` 轻量块只对 markdown-first、没有 `skill.pkg.json` 的路径有边际价值, 不应压过更核心的 harness 语义问题。
+
+可保留为后续小补丁:
+
+- 文档示例: 推荐写 `tool_runtime_tools: [...]`。
+- 更好的错误提示: 未知工具 / 错误 runtime 时给出 author-facing message。
+- 可选别名: `harness.tools` 映射到同一 normalize, 但只有在真实作者路径证明需要时才做。
+
+### Decision 3: 下一包优先做 Skill Success Path / Required-check Coverage 设计
+
+推荐下一步先写设计计划, 不直接写代码。
 
 目标:
 
-让 skill 作者通过自然、低负担、repo-native 的声明启用 harness 工具, 而不是手写平台内部 JSON。
+- 让 skill 的“必须查什么 / 必须覆盖什么”从隐含提示变成显式运行约束。
+- 约束对象是工作过程和覆盖率, 不是结论对错。
+- 避免重新发明 ECL。
 
-最小范围:
+第一版应只做 spike/plan, 先回答:
 
-- 从 `skill.pkg.json` 或 `SKILL.md` 中读取简洁声明。
-- 服务端编译成 canonical `tool_runtime_tools_json`。
-- 保留当前 fail-closed: 未知工具、错误 runtime、伪造 realm/access 全拒。
-- 不引入 LLM 编译器作为唯一依赖。
+- required-check 是谁声明的: skill 包、method rules、还是平台 fixture。
+- coverage 检查的对象是什么: 工具调用、query intent、evidence token、case context read, 还是某种 trace event。
+- 如何定义“查过”: 只看工具调用是否发生, 还是需要绑定到具体 finding。
+- 如何处理阴性/缺失类结论: harness 记录检索尝试, 但不判断临床正确性。
+- 失败时是提示、warning、还是 fail-closed。
 
-建议声明形态优先级:
+硬边界:
 
-1. 结构化但人能读的 manifest 字段, 例如:
+- 不判“答案对不对”。
+- 不跑 verifier。
+- 不改 finding status。
+- 不要求真实 PHI。
+- 不新增 host tool。
+- 不把 coverage 当成 ECL 退场证明。
 
-```json
-{
-  "harness": {
-    "tools": ["search_skill_kb", "read_case_context"]
-  }
-}
-```
-
-2. `SKILL.md` 中的轻量声明块, 例如:
-
-```markdown
-## Harness
-
-Tools:
-- search_skill_kb
-- read_case_context
-```
-
-不建议第一版做:
-
-- 自然语言任意段落强 LLM 编译。
-- UI authoring。
-- 自动推断工具权限。
-- case/PHI 真实接入。
-- ECL 退场。
-
-### Decision 3: 真实 PHI Pack 放在 Authoring 之后
+### Decision 4: 真实 PHI Pack 仍然推迟
 
 原因:
 
-- 真实 PHI 接入的风险比 authoring 高。
-- 如果 authoring 还没做好, 即使真实 context 接入了, skill 作者仍然要手填平台 JSON。
+- 真实 PHI 接入的风险高于当前所有 synthetic/eval 能力。
 - `read_case_context` 当前 synthetic-only 已足够支撑 eval 回归与开发验证。
+- 工具声明 authoring 不是 blocker; blocker 是隐私授权、留存、trace/artifact/audit cleanup。
 
 真实 PHI Pack 的进入条件:
 
-- Authoring Pack 已能稳定生成 canonical tool declarations。
 - 已有至少一个 synthetic eval skill 使用 `read_case_context` 跑通。
 - 已有隐私 runbook 和 cleanup 策略。
+- 明确复用 B3 已建立的 trace redaction / options 锁 / dedicated in-memory context 参数, 不另起炉灶。
+- 明确真实 context 是否允许进入 `general_runs`, 允许哪些字段, 留存多久。
 
-### Decision 4: ECL 退场只做数据驱动决策, 不提前开发
+### Decision 5: ECL 退场只做数据驱动决策, 不提前开发
 
 下一步不应写“ECL 删除计划”。
 
@@ -227,58 +245,62 @@ Tools:
 
 只有矩阵里某类风险有 harness-native 替代后, 才能降级或关闭对应 ECL 子能力。
 
-## 6. 推荐下一包: Harness Authoring Pack
+## 6. 推荐下一包: Skill Success Path / Required-check Coverage Plan
 
 ### 6.1 名称
 
-Harness Authoring Pack: human-readable tool declarations.
+Harness Skill Success Path Plan: required-check coverage without semantic judging.
 
 ### 6.2 目标
 
-让一个 skill 能用最小、可读、无需学习内部 JSON 的方式声明:
+把“一个合格 skill 必须完成哪些工作过程”表达清楚, 并设计最小 runtime 观测点。
 
-- 我需要 `search_skill_kb`。
-- 我需要 `read_case_context`。
-- 我仍运行在 `tool_runtime_v1`。
+不是让平台判断结论是否正确, 而是让平台知道:
 
-平台负责:
+- 是否读了必要上下文。
+- 是否查了必要知识源。
+- 是否把工具产生的 evidence token 用到了最终输出。
+- 是否存在“给出硬结论但完全没有相应检索/读取过程”的结构性缺口。
 
-- 解析声明。
-- 校验工具名。
-- 校验 runtime mode / execution protocol。
-- 生成 canonical `tool_runtime_tools_json`。
-- 继续隐藏 owner-only metadata。
+### 6.3 第一版只做计划, 不直接实现
 
-### 6.3 第一版不要做
+计划必须先回答:
 
-- 不做 LLM natural-language compiler。
-- 不从任意自然语言描述里猜工具。
-- 不做 UI。
-- 不做真实 PHI。
-- 不新增 host tool。
-- 不改变 EvidenceToken / ECL。
+- required-check 数据模型是否属于 skill 包。
+- required-check 是否可以完全基于 synthetic fixtures 验证。
+- coverage event 放在 trace 还是独立 ledger。
+- 与 EvidenceToken 的关系: token 是 evidence provenance, required-check 是 work coverage, 二者不能混淆。
+- 与 ECL 的关系: coverage 只能证明“做过必要工作”, 不能证明“结论正确”。
 
-### 6.4 验收门
+### 6.4 计划验收门
 
-必须有测试证明:
+下一份 plan 至少要有:
 
-- `skill.pkg.json` 的 `harness.tools` 能生成 canonical `tool_runtime_tools_json`。
-- 未知工具 fail-closed。
-- 声明 `read_case_context` 但不是 `tool_runtime_v1` fail-closed。
-- local import / materialize / publish / eval-improve clone 不丢字段。
-- 生成的 canonical JSON 与手写旧字段等价。
-- 普通 skill 没声明时零行为变化。
+- 一个具体 skill fixture, 不做泛平台大抽象。
+- 3-5 条 required checks, 来自真实 method/package 规则, 不是凭空发明。
+- 每条 required check 对应的可观测 runtime event。
+- 明确哪些 failure 只是 warning, 哪些 fail-closed。
+- 明确不触碰真实 PHI。
+- 明确不改变 EvidenceToken / ECL 行为。
+- 明确怎么防止“coverage plan”滑成“语义 verifier”。
 
-## 7. 备选下一包: Required-check Coverage Spike
+## 7. 备选下一包
 
-如果不做 Authoring Pack, 第二选择是 required-check coverage spike。
+### 7.1 PHI Context Pack
 
-但它风险更高, 因为容易滑回 ECL:
+如果业务上急需真实病例上下文, 可以优先 PHI Context Pack。
 
-- 如果它只是检查“有没有跑过工具”, 是 harness coverage。
-- 如果它判断“答案对不对”, 就变成 ECL。
+但它必须先解决授权、去标识、留存、trace/artifact/audit cleanup, 并复用 B3 的 redaction/option-lock 机制。
 
-因此它不应优先于 Authoring Pack。
+### 7.2 Authoring polish patch
+
+如果只是觉得 `tool_runtime_tools` 名字不够直观, 可以做一个小补丁:
+
+- 文档示例。
+- 更好的错误提示。
+- 可选 `harness.tools` alias。
+
+这不是主线 phase, 不应排在 required-check / PHI 决策之前。
 
 ## 8. 当前结论
 
@@ -294,8 +316,12 @@ B0-B6-min 已经把 harness 的最小地基从“概念”推进到“可运行�
 
 但这还不是最终可扩展 skill 架构。
 
-真正的下一步不是再加工具, 而是让 skill 作者以自然、稳定、低负担的方式声明这些能力。否则后续每个 skill 都会被迫理解内部 JSON, 这正是前面大方向差点走偏的根源。
+修订后的判断:
+
+- 工具声明 authoring 的最小面已经存在: `tool_runtime_tools: [...]`。
+- 下一步真正缺口不是“工具 list 怎么写”, 而是“skill 怎么知道必须完成哪些工作过程”。
+- 这个问题只能通过 required-check / work coverage 设计来推进, 但必须严守边界: 只检查工作过程覆盖, 不判断答案语义正确。
 
 建议进入下一阶段:
 
-Harness Authoring Pack, with no LLM compiler dependency in v1.
+Harness Skill Success Path / Required-check Coverage Plan, with no semantic verifier and no PHI in v1.
