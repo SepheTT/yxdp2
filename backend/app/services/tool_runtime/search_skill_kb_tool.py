@@ -42,29 +42,6 @@ def _normalize_kb_scope(kb_scope: dict[str, Any] | None) -> dict[str, list[str]]
     }
 
 
-def _get_linearrag_general_mode(skill_ids: list[str], kb_scope: str) -> str:
-    from app.core.config import get_settings as _gs
-
-    s = _gs()
-    if not s.feature_linearrag_general_enabled:
-        return "off"
-    if s.linearrag_general_mode == "off":
-        return "off"
-    if not skill_ids:
-        return "off"
-
-    if s.linearrag_general_skill_allowlist:
-        allowed = frozenset(
-            x.strip() for x in s.linearrag_general_skill_allowlist.split(",") if x.strip()
-        )
-        if kb_scope != "selected_skills":
-            return "off"
-        if not any(sid in allowed for sid in skill_ids):
-            return "off"
-
-    return s.linearrag_general_mode
-
-
 def _resolve_bound_doc_ids(
     conn: Any,
     *,
@@ -172,6 +149,7 @@ def build_search_skill_kb_payload_executor(
     def _execute(args: dict[str, Any]) -> dict[str, Any]:
         from app.core.config import get_settings as _gs
         from app.retrieval.pg_qdrant_stack import search_kb_hybrid, search_kb_linearrag_with_meta
+        from app.services.linearrag_mode import get_linearrag_general_mode
 
         query = str(args.get("query", "")).strip()
         if not query:
@@ -179,7 +157,7 @@ def build_search_skill_kb_payload_executor(
         top_k = max(1, min(int(args.get("top_k", 5)), 20))
         try:
             s = _gs()
-            general_mode = _get_linearrag_general_mode([skill_id], "selected_skills")
+            general_mode = get_linearrag_general_mode([skill_id], "selected_skills")
             lr_meta = None
             if s.feature_linearrag and general_mode in ("live", "shadow"):
                 hits, lr_meta = search_kb_linearrag_with_meta(

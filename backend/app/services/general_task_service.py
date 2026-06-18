@@ -29,6 +29,7 @@ from app.llm.output_sanitizer import sanitize_llm_text, strip_internal_tool_mark
 from app.qc_regression.llm_replay import ReplayLLMAdapter
 from app.services.clinical_method_bundle_service import CLINICAL_EVENT_RUNTIME_ADAPTER
 from app.services.general_run_event_service import append_general_run_event, list_general_run_events
+from app.services.linearrag_mode import get_linearrag_general_mode as _get_linearrag_general_mode
 from app.services.skill_predicates import is_skill_active_published, is_skill_drift
 from app.services.trace_view_service import (
     PHASE1_TRACE_VERSION,
@@ -2924,37 +2925,6 @@ def _build_skill_runtime_tools(
         executors["read_uploaded_file"] = _exec_read_uploaded
 
     return tools, executors, _linearrag_trace
-
-
-def _get_linearrag_general_mode(skill_ids: list[str], kb_scope: str) -> str:
-    """Return the linearrag general mode for the current request: off/shadow/live.
-
-    Allowlist semantics:
-    - Empty allowlist → all skills pass (full rollout)
-    - Non-empty allowlist + kb_scope='selected_skills' → ANY match
-    - Non-empty allowlist + fallback scope → off
-    - Empty skill_ids → off
-    """
-    from app.core.config import get_settings as _gs
-
-    s = _gs()
-    if not s.feature_linearrag_general_enabled:
-        return "off"
-    if s.linearrag_general_mode == "off":
-        return "off"
-    if not skill_ids:
-        return "off"
-
-    if s.linearrag_general_skill_allowlist:
-        allowed = frozenset(
-            x.strip() for x in s.linearrag_general_skill_allowlist.split(",") if x.strip()
-        )
-        if kb_scope != "selected_skills":
-            return "off"
-        if not any(sid in allowed for sid in skill_ids):
-            return "off"
-
-    return s.linearrag_general_mode
 
 
 def _finalize_default_result(
