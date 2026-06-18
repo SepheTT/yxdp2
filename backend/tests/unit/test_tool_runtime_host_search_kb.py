@@ -4,6 +4,7 @@ import json
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -79,6 +80,27 @@ class TestToolRuntimeHostSearchKb(unittest.TestCase):
         self.assertIn("search_skill_kb", tool_set.executors)
         self.assertEqual(tool_set.dispatch("search_skill_kb", {"query": "ppi"}).payload["total"], 1)
         self.assertIsNone(mock_build.call_args.kwargs["kb_scope"])
+
+    def test_declared_search_initializes_evidence_ledger_only_when_flag_is_on(self):
+        from app.services.deep_agent_tool_runtime_service import _build_tool_runtime_tool_set
+        from app.services.tool_runtime.evidence_tokens import EvidenceTokenLedger
+
+        builder = ToolBuilder(
+            schema={"type": "function", "function": {"name": "search_skill_kb"}},
+            build_executor=lambda _rctx, _dctx: lambda args: ToolDispatchResult({"results": [], "total": 0}),
+        )
+        ctx = _dispatch_ctx({"skill_id": "sk-1", "tool_runtime_tools_json": _canonical()})
+        with patch(
+            "app.services.deep_agent_tool_runtime_service.build_search_skill_kb_runtime_tool",
+            return_value=builder,
+        ), patch(
+            "app.services.deep_agent_tool_runtime_service.get_settings",
+            return_value=SimpleNamespace(tool_runtime_evidence_tokens_enabled=True),
+        ):
+            tool_set = _build_tool_runtime_tool_set(run_ctx=_run_ctx(), dispatch_ctx=ctx)
+
+        self.assertIn("search_skill_kb", tool_set.executors)
+        self.assertIsInstance(ctx.evidence_ledger, EvidenceTokenLedger)
 
     def test_declared_host_tool_without_host_conn_fails_before_llm(self):
         from app.services.deep_agent_tool_runtime_service import _build_tool_runtime_tool_set

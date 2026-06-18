@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any, Callable
 
 from app.core.database import fetch_all
+from app.services.tool_runtime.evidence_tokens import EvidenceTokenLedger
 from app.services.tool_runtime.registry import ToolBuilder, ToolDispatchResult
 
 
@@ -127,15 +128,31 @@ def build_search_skill_kb_runtime_tool(
         linearrag_trace=linearrag_trace,
     )
 
-    def _dispatch(args: dict[str, Any]) -> ToolDispatchResult:
+    def _dispatch(args: dict[str, Any], dispatch_ctx: Any) -> ToolDispatchResult:
         payload = execute(args)
         if "error" in payload:
             return ToolDispatchResult({"ok": False, **payload})
+        ledger = getattr(dispatch_ctx, "evidence_ledger", None)
+        results = payload.get("results")
+        if isinstance(ledger, EvidenceTokenLedger) and isinstance(results, list):
+            query = str(args.get("query", "")).strip()
+            for idx, result in enumerate(results):
+                if not isinstance(result, dict):
+                    continue
+                token = ledger.mint_search_result(
+                    tool_name="search_skill_kb",
+                    query=query,
+                    result_index=idx,
+                    result=result,
+                )
+                result["evidence_token_id"] = token.token_id
         return ToolDispatchResult({"ok": True, **payload})
 
     return ToolBuilder(
         schema=SEARCH_SKILL_KB_SCHEMA,
-        build_executor=lambda _run_ctx, _dispatch_ctx: _dispatch,
+        build_executor=lambda _run_ctx, dispatch_ctx: (
+            lambda args: _dispatch(args, dispatch_ctx)
+        ),
     )
 
 

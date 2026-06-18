@@ -116,6 +116,52 @@ class TestSearchSkillKbToolBuilder(unittest.TestCase):
         self.assertIs(result["ok"], True)
         self.assertEqual(result["total"], 1)
         self.assertEqual(result["results"][0]["score"], 0.3333)
+        self.assertNotIn("evidence_token_id", result["results"][0])
+
+    @patch("app.retrieval.pg_qdrant_stack.search_kb_hybrid")
+    def test_dispatch_mints_tokens_when_dispatch_context_has_ledger(self, mock_search):
+        from app.core import config as config_mod
+        from app.services.tool_runtime.evidence_tokens import EvidenceTokenLedger
+        from app.services.tool_runtime.sandbox_dispatch_context import SandboxDispatchContext
+        from app.services.tool_runtime.search_skill_kb_tool import build_search_skill_kb_runtime_tool
+
+        mock_search.return_value = [
+            {"doc_title": "指南", "page_no": 3, "text": "abc", "retrieval_score": 0.33333}
+        ]
+        ctx = SandboxDispatchContext(
+            session=object(),
+            warnings=[],
+            trace_steps=[],
+            emit=lambda *a, **k: None,
+            strategy={},
+            version_meta={},
+            evidence_ledger=EvidenceTokenLedger(run_id="run-1"),
+        )
+        with patch.object(
+            config_mod,
+            "get_settings",
+            return_value=SimpleNamespace(
+                feature_linearrag=False,
+                feature_linearrag_general_enabled=False,
+                linearrag_general_mode="off",
+                linearrag_general_skill_allowlist="",
+            ),
+        ):
+            builder = build_search_skill_kb_runtime_tool(
+                object(),
+                skill_id="sk-1",
+                user_id="u1",
+                is_admin=False,
+                kb_scope=None,
+                linearrag_trace=[],
+                bound_doc_ids=["doc-1"],
+            )
+            result = builder.build_executor(None, ctx)({"query": "ppi"}).payload
+
+        token_id = result["results"][0]["evidence_token_id"]
+        self.assertTrue(token_id.startswith("evtk_"))
+        self.assertEqual(len(ctx.evidence_ledger), 1)
+        self.assertEqual(ctx.evidence_ledger.resolve(token_id).quote_text, "abc")
 
     @patch("app.retrieval.pg_qdrant_stack.search_kb_hybrid", side_effect=RuntimeError("boom"))
     def test_retrieval_exception_returns_error_payload(self, _mock_search):

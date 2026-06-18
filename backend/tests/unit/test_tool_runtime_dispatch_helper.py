@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from app.services.tool_runtime.evidence_tokens import EvidenceTokenLedger
 from app.services.tool_runtime.sandbox_dispatch_context import SandboxDispatchContext
 
 
@@ -69,6 +70,16 @@ class _ResultMutatingSession(FakeSandboxSession):
         return 0, "command stdout", ""
 
 
+class _OutputResultMutatingSession(FakeSandboxSession):
+    def __init__(self, new_content: str):
+        super().__init__()
+        self._new_content = new_content
+
+    def execute_command(self, command: str, timeout: int = 30):
+        self.files["/output/result.json"] = self._new_content
+        return 0, "command stdout", ""
+
+
 def _dispatch_ctx(
     *,
     session: FakeSandboxSession | None = None,
@@ -85,6 +96,19 @@ def _dispatch_ctx(
         version_meta=version_meta or {},
         yibao_runtime_active=yibao_runtime_active,
     )
+
+
+def _evidence_ledger() -> tuple[EvidenceTokenLedger, str]:
+    ledger = EvidenceTokenLedger(run_id="run-1")
+    token = ledger.mint(
+        tool_name="search_skill_kb",
+        query="ppi",
+        result_index=0,
+        doc_title="指南A",
+        page_no=1,
+        quote_text="平台引用",
+    )
+    return ledger, token.token_id
 
 
 class TestToolRuntimeDispatchHelper(unittest.TestCase):
@@ -270,6 +294,47 @@ class TestToolRuntimeDispatchHelper(unittest.TestCase):
 
         self.assertFalse(result.payload["ok"])
         self.assertIn("overwrite=false", result.payload["error"])
+
+    def test_evidence_contract_blocks_result_json_token_with_agent_quote_on_write(self):
+        from app.services.deep_agent_tool_runtime_service import _dispatch_sandbox_tool
+
+        ledger, token_id = _evidence_ledger()
+        ctx = _dispatch_ctx()
+        ctx.evidence_ledger = ledger
+        content = '{"evidence": [{"evidence_token_id": "%s", "quote_text": "agent quote"}]}' % token_id
+
+        result = _dispatch_sandbox_tool(
+            "write_file",
+            {"path": "/output/result.json", "content": content},
+            dispatch_ctx=ctx,
+        )
+
+        self.assertFalse(result.payload["ok"])
+        self.assertTrue(result.payload["evidence_contract_invalid"])
+        self.assertIn("token_with_agent_source_fields", result.payload["error"])
+        self.assertNotIn("/output/result.json", ctx.session.files)
+
+    def test_execute_command_marks_output_result_json_evidence_contract_invalid(self):
+        from app.services.deep_agent_tool_runtime_service import _dispatch_sandbox_tool
+
+        ledger, token_id = _evidence_ledger()
+        ctx = _dispatch_ctx(
+            session=_OutputResultMutatingSession(
+                '{"evidence": [{"evidence_token_id": "%s", "doc_title": "agent doc"}]}' % token_id
+            )
+        )
+        ctx.evidence_ledger = ledger
+
+        result = _dispatch_sandbox_tool(
+            "execute_command",
+            {"command": "python3 write_result.py"},
+            dispatch_ctx=ctx,
+        )
+
+        self.assertFalse(result.payload["ok"])
+        self.assertTrue(result.payload["evidence_contract_invalid"])
+        self.assertIn("evidence token", result.payload["error"])
+        self.assertIn("tool_runtime_execute_command_evidence_contract_invalid", ctx.warnings)
 
     def test_list_files_returns_entries_and_respects_max_entries(self):
         from app.services.deep_agent_tool_runtime_service import _dispatch_sandbox_tool

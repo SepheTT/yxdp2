@@ -39,6 +39,12 @@ from app.services.tool_runtime.registry import (
     build_runtime_tool_set,
 )
 from app.services.tool_runtime.sandbox_dispatch_context import SandboxDispatchContext
+from app.services.tool_runtime.evidence_contract import (
+    finalize_result_json_evidence_contract,
+    is_evidence_contract_result_json_path,
+    validate_result_json_evidence_contract_content,
+)
+from app.services.tool_runtime.evidence_tokens import EvidenceTokenLedger
 from app.services.tool_runtime.search_skill_kb_tool import build_search_skill_kb_runtime_tool
 from app.services.tool_runtime.tool_authority import load_tool_runtime_tools
 
@@ -1050,6 +1056,38 @@ def _build_prewarmed_work_file_section(version_meta: dict | None) -> str:
     return f"\n## 已预热运行文件\n{intro}{lines}\n"
 
 
+def _tool_names_from_schemas(tool_schemas: list[dict] | None) -> list[str]:
+    names: list[str] = []
+    for schema in tool_schemas or _build_tool_schemas():
+        name = str(((schema.get("function") or {}).get("name")) or "").strip()
+        if name:
+            names.append(name)
+    return names or ["read_file", "write_file", "list_files", "execute_command"]
+
+
+def _format_tool_names(tool_schemas: list[dict] | None) -> str:
+    return "、".join(_tool_names_from_schemas(tool_schemas))
+
+
+def _build_tool_call_only_nudge(tool_schemas: list[dict] | None) -> str:
+    return f"[系统] 当前运行协议只允许 tool calls，不允许代码块。请改用可用工具：{_format_tool_names(tool_schemas)}。"
+
+
+def _build_evidence_token_contract_prompt(
+    tool_schemas: list[dict] | None,
+    *,
+    evidence_contract_active: bool = False,
+) -> str:
+    if not evidence_contract_active or "search_skill_kb" not in set(_tool_names_from_schemas(tool_schemas)):
+        return ""
+    return (
+        "- 使用 search_skill_kb 后，最终 `/output/result.json` 的 `evidence` 项只能引用 "
+        "`evidence_token_id`（或 `provenance.evidence_token_id`）；不要把工具结果里的 "
+        "`content`、`doc_title`、`page_no`、`quote_text`、`ref_id`、`source` 等来源字段复制到最终 evidence。"
+        "平台会凭 token 展开权威来源字段。\n"
+    )
+
+
 def _build_tool_runtime_prompt(
     *,
     base_prompt: str,
@@ -1058,6 +1096,8 @@ def _build_tool_runtime_prompt(
     version_meta: dict,
     agent_policy: dict,
     strategy: dict[str, Any] | None = None,
+    tool_schemas: list[dict] | None = None,
+    evidence_contract_active: bool = False,
 ) -> str:
     settings = get_settings()
     capabilities = (version_meta.get("required_capabilities") or []) if version_meta else []
@@ -1102,7 +1142,8 @@ def _build_tool_runtime_prompt(
         "\n## 执行协议\n"
         "- 当前运行协议是 tool_runtime_v1，只允许使用 function/tool calls。\n"
         "- 严禁输出 ```python、```bash、```javascript 或任何 fenced code block 作为执行方式。\n"
-        "- 你拥有且仅拥有 4 个工具：read_file、write_file、list_files、execute_command。\n"
+        f"- 你可用的工具：{_format_tool_names(tool_schemas)}。\n"
+        f"{_build_evidence_token_contract_prompt(tool_schemas, evidence_contract_active=evidence_contract_active)}"
         "- 优先复用 /skill/scripts、/skill/references、/skill/assets 中已有资源，不要重写已有脚本逻辑。\n"
         "- 当 SKILL.md 提到相对文件名时，默认按 `/skill/<文件名>` 解析；只有明确出现子目录时，才去读 `/skill/<子目录>/<文件>`。\n"
         "- 如果关键 Bundle 文件列表里已经列出某个顶层文件，就直接读取那个确切路径；不要先尝试 `/skill/references/<文件名>`、`/skill/assets/<文件名>` 之类的变体。\n"
@@ -1298,6 +1339,11 @@ def _build_tool_runtime_tool_set(
         if builder is None:
             dispatch_ctx.warnings.append("tool_runtime_search_skill_kb_no_readable_docs")
         else:
+            evidence_tokens_enabled = bool(
+                getattr(get_settings(), "tool_runtime_evidence_tokens_enabled", False)
+            )
+            if evidence_tokens_enabled and dispatch_ctx.evidence_ledger is None:
+                dispatch_ctx.evidence_ledger = EvidenceTokenLedger(run_id=run_ctx.run_id)
             specs.append(
                 ToolSpec(
                     name="search_skill_kb",
@@ -1315,6 +1361,22 @@ def _build_tool_runtime_tool_set(
         run_ctx=run_ctx,
         dispatch_ctx=dispatch_ctx,
     )
+
+
+def _ensure_evidence_contract_not_combined_with_ecl(
+    *,
+    dispatch_ctx: SandboxDispatchContext,
+    evidence_convergence: dict | None,
+) -> None:
+    if dispatch_ctx.evidence_ledger is not None and evidence_convergence:
+        raise DeepAgentError(
+            "tool_runtime evidence tokens and evidence convergence cannot be enabled together for the same run"
+        )
+
+
+def _snapshot_output_result_json_state(session: Any) -> dict[str, str]:
+    ok, payload = session.read_text_file("/output/result.json", max_chars=8 * 1024 * 1024, offset=0)
+    return {"/output/result.json": payload} if ok else {}
 
 
 def _dispatch_sandbox_tool(
@@ -1406,6 +1468,39 @@ def _dispatch_sandbox_tool(
                         warnings.append("tool_runtime_result_json_write_invalid")
                     tool_payload = pv_payload
                     do_write = False
+            if (
+                do_write
+                and dispatch_ctx.evidence_ledger is not None
+                and is_evidence_contract_result_json_path(path)
+            ):
+                if append_mode:
+                    warnings.append("tool_runtime_evidence_contract_append_blocked")
+                    tool_payload = {
+                        "ok": False,
+                        "path": path,
+                        "blocked": True,
+                        "error": (
+                            "/output/result.json 启用了 evidence token 契约，必须一次性写入完整 JSON，"
+                            "禁止 append。"
+                        ),
+                    }
+                    do_write = False
+                else:
+                    contract_check = validate_result_json_evidence_contract_content(
+                        content_to_write,
+                        ledger=dispatch_ctx.evidence_ledger,
+                    )
+                    if not contract_check.ok:
+                        warnings.append("tool_runtime_evidence_contract_invalid")
+                        tool_payload = {
+                            "ok": False,
+                            "path": path,
+                            "blocked": True,
+                            "evidence_contract_invalid": True,
+                            "error": contract_check.error or "evidence token contract failed",
+                            "evidence_token_summary": contract_check.summary,
+                        }
+                        do_write = False
             if do_write:
                 if append_mode:
                     ok, err = session.write_text_file(path, content_to_write, append=True)
@@ -1485,6 +1580,12 @@ def _dispatch_sandbox_tool(
                 if prevalidate_result_json
                 else {}
             )
+            prevalidate_evidence_contract = dispatch_ctx.evidence_ledger is not None
+            pre_evidence_snapshot: dict[str, str] = (
+                _snapshot_output_result_json_state(session)
+                if prevalidate_evidence_contract
+                else {}
+            )
             exit_code, stdout, stderr = session.execute_command(
                 f"cd {_shell_quote(cwd)} && {command}",
                 timeout=timeout_seconds,
@@ -1538,6 +1639,33 @@ def _dispatch_sandbox_tool(
                     )
                     if all_fatal_errors:
                         tool_payload["fatal_errors"] = all_fatal_errors[:20]
+            if prevalidate_evidence_contract and exit_code == 0:
+                post_evidence_snapshot = _snapshot_output_result_json_state(session)
+                changed_paths = [
+                    path
+                    for path, content in post_evidence_snapshot.items()
+                    if pre_evidence_snapshot.get(path) != content
+                ]
+                invalid_summaries: list[str] = []
+                for changed in sorted(changed_paths):
+                    contract_check = validate_result_json_evidence_contract_content(
+                        post_evidence_snapshot.get(changed, ""),
+                        ledger=dispatch_ctx.evidence_ledger,
+                    )
+                    if contract_check.ok:
+                        continue
+                    invalid_summaries.append(
+                        f"{changed}: {contract_check.error or 'evidence token contract failed'}"
+                    )
+                if invalid_summaries:
+                    warnings.append("tool_runtime_execute_command_evidence_contract_invalid")
+                    tool_payload["ok"] = False
+                    tool_payload["evidence_contract_invalid"] = True
+                    tool_payload["error"] = (
+                        "命令执行成功，但 /output/result.json 未通过 evidence token 契约；"
+                        "请改为只引用平台返回的 evidence_token_id，不要手写 quote/doc/ref。 "
+                        + " | ".join(invalid_summaries[:2])
+                    )
     else:
         tool_payload = {"ok": False, "error": f"未知工具: {tool_name}"}
 
@@ -1956,6 +2084,7 @@ def run_tool_runtime_agent(
     ecl_output_object: dict[str, Any] | None = None
     ecl_convergence_trace: dict[str, Any] | None = None
     ecl_active = False
+    evidence_token_summary: dict[str, Any] | None = None
     warnings: list[str] = []
     warnings.extend(_collect_stage_file_warnings(bound_files, label="bound"))
     if runtime_files:
@@ -2081,14 +2210,6 @@ def run_tool_runtime_agent(
                             "classifier_backend": prewarm.get("classifier_backend") or "regex",
                         },
                     )
-            prompt = _build_tool_runtime_prompt(
-                base_prompt=system_prompt,
-                bound_files=bound_files,
-                runtime_files=runtime_files,
-                version_meta=version_meta,
-                agent_policy=agent_policy,
-                strategy=strategy,
-            )
             if run_tool_context is None:
                 from app.services.tool_runtime.run_tool_context import RunToolContext
 
@@ -2108,12 +2229,26 @@ def run_tool_runtime_agent(
                 run_ctx=run_tool_context,
                 dispatch_ctx=dispatch_ctx,
             )
+            _ensure_evidence_contract_not_combined_with_ecl(
+                dispatch_ctx=dispatch_ctx,
+                evidence_convergence=evidence_convergence,
+            )
             counters = dispatch_ctx.counters
+            tool_schemas = runtime_tool_set.schemas
+            prompt = _build_tool_runtime_prompt(
+                base_prompt=system_prompt,
+                bound_files=bound_files,
+                runtime_files=runtime_files,
+                version_meta=version_meta,
+                agent_policy=agent_policy,
+                strategy=strategy,
+                tool_schemas=tool_schemas,
+                evidence_contract_active=dispatch_ctx.evidence_ledger is not None,
+            )
             messages: list[dict[str, Any]] = [
                 {"role": "system", "content": prompt},
                 {"role": "user", "content": user_input},
             ]
-            tool_schemas = runtime_tool_set.schemas
             output_text = ""
 
             for round_idx in range(max_steps + 6):
@@ -2145,7 +2280,7 @@ def run_tool_runtime_agent(
                                         html_output_write_count=counters.html_output_write_count,
                                     )
                                     if strategy.get("constrained_html_mode")
-                                    else "[系统] 当前运行协议只允许 tool calls，不允许代码块。请改用 read_file、write_file、list_files、execute_command。"
+                                    else _build_tool_call_only_nudge(tool_schemas)
                                 ),
                             }
                             )
@@ -2631,6 +2766,58 @@ def run_tool_runtime_agent(
                     next_step=counters.tool_calls_executed + 1,
                 )
 
+            if dispatch_ctx.evidence_ledger is not None:
+                try:
+                    evidence_token_summary = finalize_result_json_evidence_contract(
+                        session=session,
+                        ledger=dispatch_ctx.evidence_ledger,
+                    )
+                except ValueError as exc:
+                    warnings.append("tool_runtime_evidence_contract_failed")
+                    trace_steps.append(
+                        {
+                            "step": counters.tool_calls_executed + 1,
+                            "tool": "evidence_token_contract_finalize",
+                            "status": "failed",
+                            "error": str(exc)[:500],
+                            "timestamp": utc_now_iso(),
+                        }
+                    )
+                    emit(
+                        "evidence_token_contract_failed",
+                        "error",
+                        "证据 token 契约失败",
+                        detail=str(exc)[:200],
+                    )
+                    raise DeepAgentError(
+                        f"evidence token contract failed: {exc}",
+                        partial_trace={"steps": trace_steps},
+                    )
+                trace_steps.append(
+                    {
+                        "step": counters.tool_calls_executed + 1,
+                        "tool": "evidence_token_contract_finalize",
+                        "status": evidence_token_summary.get("status"),
+                        "minted_token_count": evidence_token_summary.get("minted_token_count"),
+                        "referenced_token_count": evidence_token_summary.get("referenced_token_count"),
+                        "unused_token_count": evidence_token_summary.get("unused_token_count"),
+                        "invalid_reference_count": evidence_token_summary.get("invalid_reference_count"),
+                        "rewritten": bool(evidence_token_summary.get("rewritten")),
+                        "timestamp": utc_now_iso(),
+                    }
+                )
+                emit(
+                    "evidence_token_contract_finished",
+                    "done",
+                    "证据 token 契约已收尾",
+                    payload={
+                        "status": evidence_token_summary.get("status"),
+                        "minted_token_count": evidence_token_summary.get("minted_token_count"),
+                        "referenced_token_count": evidence_token_summary.get("referenced_token_count"),
+                        "unused_token_count": evidence_token_summary.get("unused_token_count"),
+                    },
+                )
+
             # A4a: ECL finalize hook — gate /output/result.json in place BEFORE
             # artifacts are collected. Gated on the evidence_convergence input
             # (= _ecl_active_config; None for non-ECL runs → hook skipped, zero change).
@@ -2708,6 +2895,8 @@ def run_tool_runtime_agent(
     }
     if dispatch_ctx.linearrag_trace:
         result["trace"]["linearrag_general"] = dispatch_ctx.linearrag_trace
+    if evidence_token_summary is not None:
+        result["trace"]["evidence_tokens"] = evidence_token_summary
     # A4a: surface ECL outputs only when the gate ran. Non-ECL runs return the dict
     # unchanged → outer write-back checks `evidence_convergence_active is True` (A4b).
     if ecl_active:
