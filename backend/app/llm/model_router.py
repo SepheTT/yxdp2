@@ -33,6 +33,8 @@ def resolve_task_model(task_name: str, *, fallback: str | None = None, settings:
         return fallback or cfg.llm_model_name
     if task_key in cfg.llm_task_model_overrides:
         return cfg.llm_task_model_overrides[task_key]
+    if getattr(cfg, "llm_force_default_model_for_tasks", False):
+        return cfg.llm_model_name
     if task_key in _DEFAULT_TASK_MODELS:
         return _DEFAULT_TASK_MODELS[task_key]
     return fallback or cfg.llm_model_name

@@ -118,8 +118,27 @@ def build_llm_section(warnings: list[str]) -> dict:
         default_model_source = "code_default (backend/app/core/config.py)"
 
     task_defaults = _task_default_models()
-    overrides_raw = _env("LLM_TASK_MODEL_OVERRIDES")
+    force_default_for_tasks = _env_bool("LLM_FORCE_DEFAULT_MODEL_FOR_TASKS", False)
+    overrides_raw = _env("LLM_TASK_MODEL_OVERRIDES_JSON") or _env("LLM_TASK_MODEL_OVERRIDES")
     mock_mode = _env_bool("LLM_MOCK_MODE", False)
+
+    overrides: dict[str, str] = {}
+    overrides_error = ""
+    if overrides_raw:
+        try:
+            parsed = json.loads(overrides_raw)
+            if not isinstance(parsed, dict):
+                overrides_error = "LLM_TASK_MODEL_OVERRIDES_JSON must be a JSON object"
+            else:
+                overrides = {
+                    str(k).strip(): str(v).strip()
+                    for k, v in parsed.items()
+                    if str(k).strip() and str(v).strip()
+                }
+        except Exception as exc:  # noqa: BLE001
+            overrides_error = str(exc)[:200]
+        if overrides_error:
+            warnings.append(f"LLM_TASK_MODEL_OVERRIDES_JSON 无法解析：{overrides_error}")
 
     if effective_registry == "true":
         summary = (
@@ -129,12 +148,19 @@ def build_llm_section(warnings: list[str]) -> dict:
     else:
         distinct = (task_defaults.get("distinct_models") or ["unknown"]) \
             if task_defaults.get("available") else ["见 model_router.py"]
-        summary = (
-            f"registry {'shadow 模式（只影子记录，不改路由）' if effective_registry == 'shadow' else '关闭'}："
-            f"评审类任务走 model_router 硬编码默认 {'/'.join(distinct)}"
-            f"{'，存在 LLM_TASK_MODEL_OVERRIDES 覆盖' if overrides_raw else ''}"
-            f"；其余任务走默认模型 {default_model}"
-        )
+        if force_default_for_tasks:
+            summary = (
+                f"registry {'shadow 模式（只影子记录，不改路由）' if effective_registry == 'shadow' else '关闭'}："
+                f"LLM_FORCE_DEFAULT_MODEL_FOR_TASKS=true，legacy 任务路由强制使用默认模型 {default_model}"
+                f"{'；另存在 LLM_TASK_MODEL_OVERRIDES_JSON 显式覆盖' if overrides else ''}"
+            )
+        else:
+            summary = (
+                f"registry {'shadow 模式（只影子记录，不改路由）' if effective_registry == 'shadow' else '关闭'}："
+                f"评审类任务走 model_router 硬编码默认 {'/'.join(distinct)}"
+                f"{'，存在 LLM_TASK_MODEL_OVERRIDES_JSON 覆盖' if overrides else ''}"
+                f"；其余任务走默认模型 {default_model}"
+            )
     if mock_mode:
         summary = "LLM_MOCK_MODE=true：所有 LLM 调用为离线 mock，不发真实请求。" + summary
         warnings.append("LLM_MOCK_MODE=true：当前环境不会调用真实模型（确认是否预期）")
@@ -153,7 +179,14 @@ def build_llm_section(warnings: list[str]) -> dict:
             "task_count": task_defaults.get("task_count") if task_defaults.get("available") else 0,
             "source": task_defaults.get("source"),
         },
-        "task_model_overrides_configured": bool(overrides_raw),
+        "force_default_model_for_tasks": force_default_for_tasks,
+        "task_model_overrides_configured": bool(overrides),
+        "task_model_overrides": {
+            "configured": bool(overrides),
+            "count": len(overrides),
+            "distinct_models": sorted(set(overrides.values())),
+            "parse_error": overrides_error or None,
+        },
         "mock_mode": mock_mode,
         "api_base": _mask_url(_env("LLM_API_BASE") or _env("OPENAI_BASE_URL")),
         "api_key": _secret_status("LLM_API_KEY", "OPENAI_API_KEY"),
@@ -276,6 +309,7 @@ def render_markdown(report: dict) -> str:
         f"- Effective mode: `{llm.get('effective_mode')}`",
         f"- MODEL_REGISTRY_ENABLED: `{llm.get('model_registry_enabled_raw')}`",
         f"- Default model: `{llm.get('default_model')}` ({llm.get('default_model_source')})",
+        f"- Force default model for tasks: `{llm.get('force_default_model_for_tasks')}`",
         f"- Summary: {llm.get('summary')}",
         "",
         "## OCR",

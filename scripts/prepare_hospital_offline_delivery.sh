@@ -117,10 +117,13 @@ REDIS_PASSWORD=
 # provider keys encrypted in the DB depend on it.
 SETTINGS_ENCRYPTION_KEY=
 
-# LLM (legacy env route; recommended first rollout — see MODEL_REGISTRY_ENABLED in B)
+# LLM. Hospital delivery is 27B-only by default:
+# fill the OpenAI-compatible endpoint/key for the hospital 27B service.
+# If the real served model id differs, change LLM_MODEL_NAME and
+# CHAT_AVAILABLE_MODELS to the exact same served model id.
 LLM_API_BASE=
 LLM_API_KEY=
-LLM_MODEL_NAME=
+LLM_MODEL_NAME=Qwen3.6-27B
 
 # Embedding (defaults match the standard bge-m3 delivery; DIM must match the
 # real model dimension)
@@ -138,9 +141,12 @@ ADAPTER_INTERNAL_TOKEN=
 # === B. 有默认值，通常不用改 (defaults) ===
 INITIAL_ADMIN_USERNAME=admin
 STORAGE_HOST_PATH=/var/yxdp2/storage
-# false = legacy env route (most stable for first rollout); the model registry
-# can take over later from inside the system.
+# Keep legacy env route for deterministic offline rollout. The switch below
+# forces legacy task routing to use LLM_MODEL_NAME instead of model_router's
+# hardcoded MiniMax defaults. Do not turn it off for 27B-only hospital delivery.
 MODEL_REGISTRY_ENABLED=false
+LLM_FORCE_DEFAULT_MODEL_FOR_TASKS=true
+CHAT_AVAILABLE_MODELS=Qwen3.6-27B
 LLM_MOCK_MODE=false
 
 # OCR, recommended for closed hospital network: vllm

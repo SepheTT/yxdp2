@@ -189,11 +189,19 @@ def _effective_runtime_config_summary() -> dict[str, Any]:
         )
     else:
         task_model_text = "/".join(distinct_task_models) or "unknown"
-        llm_summary = (
-            f"MODEL_REGISTRY_ENABLED={registry_mode}：运行路由未由 registry 接管，"
-            f"model_router 硬编码任务默认模型为 {task_model_text}；"
-            f"未命中任务默认/覆盖时回退 LLM_MODEL_NAME={cfg.llm_model_name}"
-        )
+        if bool(getattr(cfg, "llm_force_default_model_for_tasks", False)):
+            llm_summary = (
+                f"MODEL_REGISTRY_ENABLED={registry_mode}：运行路由未由 registry 接管，"
+                "但 LLM_FORCE_DEFAULT_MODEL_FOR_TASKS=true，"
+                f"legacy 任务路由强制使用 LLM_MODEL_NAME={cfg.llm_model_name}；"
+                "不会使用 model_router 硬编码任务默认模型"
+            )
+        else:
+            llm_summary = (
+                f"MODEL_REGISTRY_ENABLED={registry_mode}：运行路由未由 registry 接管，"
+                f"model_router 硬编码任务默认模型为 {task_model_text}；"
+                f"未命中任务默认/覆盖时回退 LLM_MODEL_NAME={cfg.llm_model_name}"
+            )
     if cfg.llm_mock_mode:
         llm_summary = "LLM_MOCK_MODE=true：不会调用真实模型。" + llm_summary
 
@@ -228,6 +236,7 @@ def _effective_runtime_config_summary() -> dict[str, Any]:
                 "source": "app/llm/model_router.py _DEFAULT_TASK_MODELS",
             },
             "task_model_overrides_configured": bool(getattr(cfg, "llm_task_model_overrides", {})),
+            "force_default_model_for_tasks": bool(getattr(cfg, "llm_force_default_model_for_tasks", False)),
             "api_base": _mask_url(getattr(cfg, "llm_api_base", "")),
             "api_key": {"configured": bool(getattr(cfg, "llm_api_key", ""))},
             "summary": llm_summary,

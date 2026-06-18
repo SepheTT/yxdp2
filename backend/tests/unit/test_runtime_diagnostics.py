@@ -446,6 +446,28 @@ class EffectiveConfigReportTests(unittest.TestCase):
         self.assertIn("Effective Offline Config Summary", markdown)
         self.assertIn("MODEL_REGISTRY_ENABLED", markdown)
 
+    def test_effective_config_report_shows_force_default_model_for_tasks(self):
+        module = self._load_script()
+        with patch.dict(
+            "os.environ",
+            {
+                "MODEL_REGISTRY_ENABLED": "false",
+                "LLM_MODEL_NAME": "Qwen3.6-27B",
+                "LLM_FORCE_DEFAULT_MODEL_FOR_TASKS": "true",
+                "VLM_OCR_MAX_PAGES": "100",
+                "VLLM_MAX_PAGES": "100",
+                "EMBEDDING_API_BASE": "http://embedding.local",
+            },
+            clear=False,
+        ):
+            report = module.build_report()
+
+        llm = report["llm"]
+        self.assertEqual(llm["effective_mode"], "legacy")
+        self.assertTrue(llm["force_default_model_for_tasks"])
+        self.assertIn("Qwen3.6-27B", llm["summary"])
+        self.assertNotIn("硬编码默认 MiniMax-M2.7", llm["summary"])
+
 
 if __name__ == "__main__":
     unittest.main()

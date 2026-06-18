@@ -166,6 +166,16 @@ registry = env.get("MODEL_REGISTRY_ENABLED", "false")
 if registry not in {"false", "shadow", "true"}:
     errors.append("MODEL_REGISTRY_ENABLED must be one of false/shadow/true")
 
+task_overrides = env.get("LLM_TASK_MODEL_OVERRIDES_JSON", "")
+if task_overrides:
+    try:
+        parsed_overrides = json.loads(task_overrides)
+    except Exception:
+        errors.append("LLM_TASK_MODEL_OVERRIDES_JSON must be valid JSON")
+    else:
+        if not isinstance(parsed_overrides, dict):
+            errors.append("LLM_TASK_MODEL_OVERRIDES_JSON must be a JSON object")
+
 key = env.get("SETTINGS_ENCRYPTION_KEY", "")
 if key:
     try:
@@ -324,7 +334,9 @@ OPTIONAL_DEFAULTS = [
     ("INITIAL_ADMIN_USERNAME", "admin"),
     ("STORAGE_HOST_PATH", "/var/yxdp2/storage"),
     ("MODEL_REGISTRY_ENABLED", "false"),
+    ("LLM_FORCE_DEFAULT_MODEL_FOR_TASKS", "true"),
     ("LLM_MOCK_MODE", "false"),
+    ("CHAT_AVAILABLE_MODELS", "Qwen3.6-27B"),
     ("VLM_OCR_ENABLED", "true"),
     ("OCR_BACKEND", "vllm"),
     ("OCR_ADAPTER_IMAGE_TAG", "(empty: follow the release image tag)"),

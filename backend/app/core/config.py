@@ -71,6 +71,7 @@ class Settings:
     llm_api_base: str
     llm_api_key: str
     llm_model_name: str
+    llm_force_default_model_for_tasks: bool
     llm_task_model_overrides: dict[str, str]
     llm_temperature: float
     llm_top_p: float
@@ -477,6 +478,7 @@ def _get_settings_cached() -> Settings:
         llm_api_base=llm_api_base,
         llm_api_key=llm_api_key,
         llm_model_name=os.getenv("LLM_MODEL_NAME", "qwen3.5-27b"),
+        llm_force_default_model_for_tasks=_parse_bool_env("LLM_FORCE_DEFAULT_MODEL_FOR_TASKS", False),
         llm_task_model_overrides=_parse_json_mapping_env(
             os.getenv("LLM_TASK_MODEL_OVERRIDES_JSON"),
             field_name="LLM_TASK_MODEL_OVERRIDES_JSON",

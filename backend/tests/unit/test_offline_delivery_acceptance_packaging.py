@@ -51,6 +51,13 @@ class OfflineDeliveryAcceptancePackagingTests(unittest.TestCase):
         self.assertIn('exec "$DIR/scripts/hospital-offline-acceptance-harness.sh" "$@"', prepare)
         self.assertIn('"scripts/hospital-offline-acceptance-harness.sh"', prepare)
 
+    def test_hospital_env_example_defaults_to_27b_only_legacy_task_routing(self) -> None:
+        prepare = _read("scripts/prepare_hospital_offline_delivery.sh")
+
+        self.assertIn("LLM_MODEL_NAME=Qwen3.6-27B", prepare)
+        self.assertIn("LLM_FORCE_DEFAULT_MODEL_FOR_TASKS=true", prepare)
+        self.assertIn("CHAT_AVAILABLE_MODELS=Qwen3.6-27B", prepare)
+
     def test_validate_delivery_fails_when_release_payload_is_missing_required_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

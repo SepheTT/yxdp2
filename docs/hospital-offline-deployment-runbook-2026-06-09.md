@@ -279,7 +279,7 @@ vi hospital.env
 | `SETTINGS_ENCRYPTION_KEY` | `openssl rand -base64 32` | 加密模型 provider key。必须长期保存。 |
 | `LLM_API_BASE` | `http://<llm-gateway>/v1` | 院内 OpenAI-compatible LLM 地址。 |
 | `LLM_API_KEY` | 院内模型网关 key | 网关无鉴权时也按医院要求填固定值。 |
-| `LLM_MODEL_NAME` | `deepseek-chat` / `MiniMax-M2.7` | 默认 LLM 模型名。 |
+| `LLM_MODEL_NAME` | `Qwen3.6-27B` 或院内 27B 实际 model id | 院内 27B 模型名；若现场 model id 不同，同时把 `CHAT_AVAILABLE_MODELS` 改成同一值。 |
 | `EMBEDDING_API_BASE` | `http://<embedding-gateway>/v1` | 院内 embedding 地址。 |
 | `EMBEDDING_API_KEY` | 院内 embedding key | 网关无鉴权时也按医院要求填固定值。 |
 | `EMBEDDING_MODEL_NAME` | `bge-m3` | embedding 模型名。 |
@@ -300,6 +300,8 @@ openssl rand -base64 32
 ```text
 STORAGE_HOST_PATH=/var/yxdp2/storage
 MODEL_REGISTRY_ENABLED=false
+LLM_FORCE_DEFAULT_MODEL_FOR_TASKS=true
+CHAT_AVAILABLE_MODELS=Qwen3.6-27B
 LLM_MOCK_MODE=false
 VLM_OCR_ENABLED=true
 OCR_BACKEND=vllm
@@ -311,7 +313,8 @@ VLM_OCR_RETRY_LOCAL_TIMEOUT=true
 
 说明：
 
-- `MODEL_REGISTRY_ENABLED=false` 表示先走 legacy 环境变量路由，部署最稳定。后续如果要让模型注册表接管，再在系统内单独打开。
+- `MODEL_REGISTRY_ENABLED=false` 表示先走 legacy 环境变量路由，部署最稳定。
+- `LLM_FORCE_DEFAULT_MODEL_FOR_TASKS=true` 会让 legacy 任务路由全部使用 `LLM_MODEL_NAME`，避免落回代码里的历史 MiniMax 任务默认值。院内 27B 交付不要关闭它。
 - `OCR_BACKEND=vllm` 是封闭院内环境更常见的配置方式；如果医院使用 MinerU，则看 5.3。
 - `VLM_OCR_MAX_PAGES` 必须小于等于 `VLLM_MAX_PAGES`，否则大 PDF 会被 OCR adapter 拒绝。
 

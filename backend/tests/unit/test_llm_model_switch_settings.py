@@ -12,6 +12,40 @@ if str(_BACKEND_DIR) not in sys.path:
 
 
 class TestLlmModelSwitchSettings(unittest.TestCase):
+    def test_force_default_model_for_tasks_overrides_legacy_hardcoded_task_default(self):
+        from app.llm.model_router import resolve_task_model
+
+        settings = SimpleNamespace(
+            model_registry_enabled="false",
+            llm_model_name="Qwen3.6-27B",
+            llm_force_default_model_for_tasks=True,
+            llm_task_model_overrides={},
+        )
+
+        self.assertEqual(
+            resolve_task_model("extract_patient_facts", settings=settings),
+            "Qwen3.6-27B",
+        )
+        self.assertEqual(
+            resolve_task_model("unknown_task", fallback="MiniMax-M2.7", settings=settings),
+            "Qwen3.6-27B",
+        )
+
+    def test_legacy_task_default_still_applies_without_force_switch(self):
+        from app.llm.model_router import resolve_task_model
+
+        settings = SimpleNamespace(
+            model_registry_enabled="false",
+            llm_model_name="Qwen3.6-27B",
+            llm_force_default_model_for_tasks=False,
+            llm_task_model_overrides={},
+        )
+
+        self.assertEqual(
+            resolve_task_model("extract_patient_facts", settings=settings),
+            "MiniMax-M2.7",
+        )
+
     def test_llm_registry_tls_allows_debug_loopback_http(self):
         from app.api.v1 import llm_registry
 
