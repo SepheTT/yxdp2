@@ -82,6 +82,19 @@ class OcrAdapterDeploymentTests(unittest.TestCase):
         self.assertIn("MINERU_POLL_TIMEOUT_SECONDS >= 300", script)
         self.assertIn("VLM_OCR_TIMEOUT_SECONDS >= 360", script)
 
+    def test_hospital_env_example_defaults_to_27b_selfhost_without_reranker(self) -> None:
+        prepare = _read("scripts/prepare_hospital_offline_delivery.sh")
+
+        self.assertIn("LLM_MODEL_NAME=Qwen3.6-27B", prepare)
+        self.assertIn("CHAT_AVAILABLE_MODELS=Qwen3.6-27B", prepare)
+        self.assertIn("MODEL_REGISTRY_ENABLED=false", prepare)
+        self.assertIn("LLM_FORCE_DEFAULT_MODEL_FOR_TASKS=true", prepare)
+        self.assertIn("RERANKER_ENABLED=false", prepare)
+        self.assertIn("OCR_BACKEND=mineru_selfhost", prepare)
+        self.assertIn("MINERU_SELFHOST_BACKEND=pipeline", prepare)
+        self.assertIn("VLM_OCR_BATCH_MAX_PAGES=100", prepare)
+        self.assertIn("VLM_OCR_BATCH_MAX_SIZE_MB=50", prepare)
+
     def test_deploy_scripts_source_ocr_backend_env_lib(self) -> None:
         for script_path in (
             "scripts/deploy.sh",

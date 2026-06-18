@@ -303,6 +303,7 @@ MODEL_REGISTRY_ENABLED=false
 LLM_FORCE_DEFAULT_MODEL_FOR_TASKS=true
 CHAT_AVAILABLE_MODELS=Qwen3.6-27B
 LLM_MOCK_MODE=false
+RERANKER_ENABLED=false
 VLM_OCR_ENABLED=true
 OCR_BACKEND=mineru_selfhost
 MINERU_SELFHOST_BACKEND=pipeline
@@ -321,6 +322,7 @@ VLM_OCR_TIMEOUT_SECONDS=700
 
 - `MODEL_REGISTRY_ENABLED=false` 表示先走 legacy 环境变量路由，部署最稳定。
 - `LLM_FORCE_DEFAULT_MODEL_FOR_TASKS=true` 会让 legacy 任务路由全部使用 `LLM_MODEL_NAME`，避免落回代码里的历史 MiniMax 任务默认值。院内 27B 交付不要关闭它。
+- `RERANKER_ENABLED=false` 表示本包不启用在线/未打包的 reranker 模型；除非另行提供并验证离线模型资产，否则不要改成 `true`。
 - `OCR_BACKEND=mineru_selfhost` 使用院内自部署 MinerU 的开源 `/tasks` 协议。默认 `pipeline`，这是当前院内部署最稳的解析路径。
 - `VLM_OCR_BATCH_MAX_PAGES` / `VLM_OCR_BATCH_MAX_SIZE_MB` 控制 backend/worker 发给 OCR adapter 的单批大小；默认按代表性多页病历配置，避免继承旧 vLLM 的 4 页上限。
 

@@ -149,6 +149,7 @@ MODEL_REGISTRY_ENABLED=false
 LLM_FORCE_DEFAULT_MODEL_FOR_TASKS=true
 CHAT_AVAILABLE_MODELS=Qwen3.6-27B
 LLM_MOCK_MODE=false
+RERANKER_ENABLED=false
 
 # OCR, recommended for closed hospital network: self-hosted MinerU pipeline.
 VLM_OCR_ENABLED=true
