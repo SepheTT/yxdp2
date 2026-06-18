@@ -29,6 +29,7 @@ from app.llm.output_sanitizer import sanitize_llm_text, strip_internal_tool_mark
 from app.qc_regression.llm_replay import ReplayLLMAdapter
 from app.services.clinical_method_bundle_service import CLINICAL_EVENT_RUNTIME_ADAPTER
 from app.services.general_run_event_service import append_general_run_event, list_general_run_events
+from app.services.linearrag_mode import get_linearrag_general_mode as _get_linearrag_general_mode
 from app.services.skill_predicates import is_skill_active_published, is_skill_drift
 from app.services.trace_view_service import (
     PHASE1_TRACE_VERSION,
@@ -2537,11 +2538,6 @@ def _build_skill_runtime_tools(
     - read_uploaded_file: read user-uploaded file content from KB parsed results
     """
     from app.services.data_table_service import list_skill_data_tables, query_data_table
-    try:
-        from app.services.kb_service import list_bound_doc_ids_for_skills
-    except ModuleNotFoundError as exc:  # pragma: no cover - environment-specific fallback
-        logger.warning("KB runtime tools unavailable due to optional dependency import failure: %s", exc)
-        list_bound_doc_ids_for_skills = None
 
     tools: list[dict[str, Any]] = []
     executors: dict[str, Any] = {}
@@ -2592,112 +2588,30 @@ def _build_skill_runtime_tools(
 
         executors["query_data_table"] = _exec_query
 
-    bound_doc_ids = []
-    if list_bound_doc_ids_for_skills is not None:
-        from app.services.library_access_service import resolve_readable_doc_ids_for_skill
+    from app.services.tool_runtime.search_skill_kb_tool import (
+        SEARCH_SKILL_KB_SCHEMA,
+        _resolve_bound_doc_ids,
+        build_search_skill_kb_payload_executor,
+    )
 
-        readable_doc_ids = resolve_readable_doc_ids_for_skill(
-            conn,
-            user_id=user_id,
-            is_admin=is_admin,
-            skill_id=skill_id,
-        )
-        selected_doc_id_set = {
-            str(item or "").strip()
-            for item in explicit_kb_scope["doc_ids"]
-            if str(item or "").strip()
-        }
-        selected_doc_collection_id_set = {
-            str(item or "").strip()
-            for item in explicit_kb_scope["collection_ids"]
-            if str(item or "").strip()
-        }
-        if selected_doc_collection_id_set and not selected_doc_id_set:
-            scoped_rows = fetch_all(
-                conn,
-                """
-                SELECT d.doc_id, f.folder_id
-                FROM skill_kb_bindings skb
-                JOIN kb_documents d ON d.doc_id = skb.doc_id
-                LEFT JOIN files f ON f.file_id = d.source_file_id
-                WHERE skb.skill_id = %s
-                  AND skb.enabled IS TRUE
-                  AND (skb.binding_role IS NULL OR skb.binding_role = 'reference')
-                  AND d.is_searchable IS TRUE
-                """,
-                (skill_id,),
-            )
-            allowed_doc_ids = {
-                str(row.get("doc_id") or "")
-                for row in scoped_rows
-                if str(row.get("folder_id") or "") in selected_doc_collection_id_set
-            }
-            readable_doc_ids = [doc_id for doc_id in readable_doc_ids if doc_id in allowed_doc_ids]
-        if selected_doc_id_set:
-            readable_doc_ids = [doc_id for doc_id in readable_doc_ids if doc_id in selected_doc_id_set]
-        bound_doc_ids = readable_doc_ids
+    bound_doc_ids = _resolve_bound_doc_ids(
+        conn,
+        skill_id=skill_id,
+        user_id=user_id,
+        is_admin=is_admin,
+        kb_scope=explicit_kb_scope,
+    )
     if bound_doc_ids:
-        tools.append(
-            {
-                "type": "function",
-                "function": {
-                    "name": "search_skill_kb",
-                    "description": "搜索技能绑定的知识库文档，用于检索运行时所需的依据条款。",
-                    "parameters": {
-                        "type": "object",
-                        "properties": {
-                            "query": {"type": "string", "description": "检索查询词"},
-                            "top_k": {
-                                "type": "integer",
-                                "description": "返回条数，默认 5，最大 20",
-                            },
-                        },
-                        "required": ["query"],
-                    },
-                },
-            }
+        tools.append(SEARCH_SKILL_KB_SCHEMA)
+        search_executor = build_search_skill_kb_payload_executor(
+            conn,
+            skill_id=skill_id,
+            bound_doc_ids=bound_doc_ids,
+            linearrag_trace=_linearrag_trace,
         )
 
         def _exec_search_kb(args: dict, *, _run_id: str | None = None) -> str:
-            from app.core.config import get_settings as _gs
-            from app.retrieval.pg_qdrant_stack import search_kb_hybrid, search_kb_linearrag_with_meta
-
-            query = str(args.get("query", "")).strip()
-            if not query:
-                return _json.dumps({"results": [], "total": 0}, ensure_ascii=False)
-            top_k = max(1, min(int(args.get("top_k", 5)), 20))
-            try:
-                s = _gs()
-                general_mode = _get_linearrag_general_mode([skill_id], "selected_skills")
-                _lr_meta = None
-
-                if s.feature_linearrag and general_mode in ("live", "shadow"):
-                    hits, _lr_meta = search_kb_linearrag_with_meta(
-                        query=query, doc_ids=bound_doc_ids, top_k=top_k,
-                        domain="general", mode=general_mode, conn=conn,
-                    )
-                else:
-                    hits = search_kb_hybrid(query=query, doc_ids=bound_doc_ids, top_k=top_k)
-
-                # Shadow data → side-channel (not exposed to model)
-                if _lr_meta and _lr_meta.get("linearrag_general_shadow"):
-                    _linearrag_trace.append({
-                        "query": query[:200],
-                        **_lr_meta["linearrag_general_shadow"],
-                    })
-
-                results = [
-                    {
-                        "doc_title": hit.get("doc_title", ""),
-                        "page_no": hit.get("page_no"),
-                        "content": (hit.get("text") or hit.get("chunk_text") or "")[:500],
-                        "score": round(float(hit.get("retrieval_score", 0.0)), 4),
-                    }
-                    for hit in hits
-                ]
-                return _json.dumps({"results": results, "total": len(results)}, ensure_ascii=False)
-            except Exception as exc:  # noqa: BLE001
-                return _json.dumps({"error": f"检索失败: {exc}"}, ensure_ascii=False)
+            return _json.dumps(search_executor(args), ensure_ascii=False)
 
         executors["search_skill_kb"] = _exec_search_kb
 
@@ -3011,37 +2925,6 @@ def _build_skill_runtime_tools(
         executors["read_uploaded_file"] = _exec_read_uploaded
 
     return tools, executors, _linearrag_trace
-
-
-def _get_linearrag_general_mode(skill_ids: list[str], kb_scope: str) -> str:
-    """Return the linearrag general mode for the current request: off/shadow/live.
-
-    Allowlist semantics:
-    - Empty allowlist → all skills pass (full rollout)
-    - Non-empty allowlist + kb_scope='selected_skills' → ANY match
-    - Non-empty allowlist + fallback scope → off
-    - Empty skill_ids → off
-    """
-    from app.core.config import get_settings as _gs
-
-    s = _gs()
-    if not s.feature_linearrag_general_enabled:
-        return "off"
-    if s.linearrag_general_mode == "off":
-        return "off"
-    if not skill_ids:
-        return "off"
-
-    if s.linearrag_general_skill_allowlist:
-        allowed = frozenset(
-            x.strip() for x in s.linearrag_general_skill_allowlist.split(",") if x.strip()
-        )
-        if kb_scope != "selected_skills":
-            return "off"
-        if not any(sid in allowed for sid in skill_ids):
-            return "off"
-
-    return s.linearrag_general_mode
 
 
 def _finalize_default_result(
@@ -3682,6 +3565,7 @@ def _execute_deep_agent(
         "facts_contract_json": version.get("facts_contract_json"),
         "report_template_json": version.get("report_template_json"),
         "authoring_meta_json": version.get("authoring_meta_json"),
+        "tool_runtime_tools_json": version.get("tool_runtime_tools_json"),
         "required_capabilities": required_capabilities,
         "entrypoint_hints": entrypoint_hints,
     }
@@ -3735,6 +3619,7 @@ def _execute_deep_agent(
             user_id=run_user_id,
             is_admin=run_is_admin,
             department_id=run_department_id,
+            kb_scope=_extract_explicit_kb_scope(runtime_options),
         )
         return run_tool_runtime_agent(
             run_id=run_id,
@@ -3748,6 +3633,7 @@ def _execute_deep_agent(
             progress_callback=progress_callback,
             evidence_convergence=evidence_convergence_input,
             run_tool_context=run_tool_context,
+            host_conn=conn,
         )
 
     return run_deep_agent(

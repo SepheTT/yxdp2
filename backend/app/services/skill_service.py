@@ -27,6 +27,7 @@ from app.services.skill_config_service import (
 from app.services.data_table_service import delete_skill_data_tables
 from app.services.skill_package_service import create_skill_package, update_skill_package_materialization
 from app.services.skill_predicates import is_skill_drift
+from app.services.tool_runtime.tool_authority import normalize_tool_runtime_tools
 from app.skills_runtime.compiler import compile_skill
 from app.skills_runtime.validator import validate_compiled_skill
 
@@ -1272,7 +1273,7 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
                reasoning_schema_json,
                input_schema_json, output_schema_json, skill_config_json, rule_templates_json,
                risk_mapping_rules_json, compiled_dsl_json, validation_result, validation_messages_json,
-               logic_notes, runtime_mode, evidence_convergence_json
+               logic_notes, runtime_mode, evidence_convergence_json, tool_runtime_tools_json
         FROM skill_versions
         WHERE skill_id = %s
         ORDER BY created_at DESC
@@ -1348,6 +1349,17 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
         )
     else:
         evidence_convergence_json = (prev_structured_version or {}).get("evidence_convergence_json")
+    if "tool_runtime_tools" in payload:
+        tool_runtime_tools = normalize_tool_runtime_tools(
+            payload.get("tool_runtime_tools"),
+            runtime_mode=runtime_mode,
+            execution_protocol=execution_protocol,
+        )
+        tool_runtime_tools_json = dumps_json(tool_runtime_tools) if tool_runtime_tools else None
+    elif runtime_mode == "deep_agent" and execution_protocol == "tool_runtime_v1":
+        tool_runtime_tools_json = (prev_structured_version or {}).get("tool_runtime_tools_json")
+    else:
+        tool_runtime_tools_json = None
     if launch_contract is None:
         from app.services.launch_contract_service import infer_launch_contract
 
@@ -1535,8 +1547,8 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
           runtime_mode, execution_protocol, agent_policy_json, bundle_root_path,
           package_id, runtime_adapter, runtime_bundle_json, authoring_bundle_json,
           launch_contract_json, entry_shell_policy, output_object_types_json,
-          method_version, method_compile_hash, evidence_convergence_json, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+          method_version, method_compile_hash, evidence_convergence_json, tool_runtime_tools_json, created_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             version_id,
@@ -1574,6 +1586,7 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
             payload.get("method_version"),
             payload.get("method_compile_hash"),
             evidence_convergence_json,
+            tool_runtime_tools_json,
             utc_now_iso(),
         ),
     )
@@ -1840,6 +1853,12 @@ def _create_general_version(
         execution_protocol = "code_block_v1"
     agent_policy = overrides.get("agent_policy")
     agent_policy_json = dumps_json(agent_policy) if agent_policy else None
+    tool_runtime_tools = normalize_tool_runtime_tools(
+        overrides.get("tool_runtime_tools"),
+        runtime_mode=runtime_mode,
+        execution_protocol=execution_protocol,
+    )
+    tool_runtime_tools_json = dumps_json(tool_runtime_tools) if tool_runtime_tools else None
     skill_config = normalize_skill_config("general", overrides.get("skill_config") or {})
 
     execute(
@@ -1851,8 +1870,9 @@ def _create_general_version(
           rule_templates_json, risk_mapping_rules_json, compiled_dsl_json,
           validation_result, validation_messages_json, is_published, release_note,
           pack_format, skill_md_path, skill_md_file_id,
-          runtime_mode, execution_protocol, agent_policy_json, package_id, evidence_convergence_json, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+          runtime_mode, execution_protocol, agent_policy_json, package_id,
+          evidence_convergence_json, tool_runtime_tools_json, created_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             version_id,
@@ -1879,6 +1899,7 @@ def _create_general_version(
             agent_policy_json,
             package_id,
             dumps_json(overrides.get("evidence_convergence")) if overrides.get("evidence_convergence") is not None else None,
+            tool_runtime_tools_json,
             utc_now_iso(),
         ),
     )
@@ -2369,7 +2390,8 @@ def publish_version(
                method_version, method_compile_hash, last_dryrun_run_id, dryrun_approved_at,
                runtime_adapter, section_schema_json, facts_contract_json, report_template_json,
                facts_contract_id, catalog_id, catalog_version, catalog_hash, report_template_id,
-               authoring_bundle_json, launch_contract_json, evidence_convergence_json
+               authoring_bundle_json, launch_contract_json, evidence_convergence_json,
+               tool_runtime_tools_json
         FROM skill_versions
         WHERE skill_id = %s AND skill_version_id = %s
         """,

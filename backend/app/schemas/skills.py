@@ -68,6 +68,7 @@ class CreateSkillVersionRequest(BaseModel):
     launch_contract: Optional[dict[str, Any]] = None
     entry_shell_policy: Optional[EntryShellPolicy] = None
     output_object_types: Optional[list[str]] = None
+    tool_runtime_tools: Optional[Any] = None
 
 
 class CompileSkillRequest(BaseModel):

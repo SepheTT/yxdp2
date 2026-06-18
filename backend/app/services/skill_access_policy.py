@@ -20,6 +20,7 @@ HIDDEN_SKILL_FIELDS = [
     "validation_messages_json",
     "bundle_root_path",
     "evidence_convergence_json",  # ECL per-skill config: private (owner-only)
+    "tool_runtime_tools_json",  # Host tool authority: private (owner-only)
 ]
 
 

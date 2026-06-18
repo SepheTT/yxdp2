@@ -62,11 +62,11 @@ class TestToolRuntimeRegistrySecurity(unittest.TestCase):
                 catalog = {
                     "host_tool": ToolBuilder(
                         schema={"type": "function", "function": {"name": "host_tool"}},
-                        build_executor=lambda ctx: lambda args: ToolDispatchResult({"ok": True}),
+                        build_executor=lambda _rctx, _dctx: lambda args: ToolDispatchResult({"ok": True}),
                     )
                 }
 
-                with self.assertRaisesRegex(ValueError, "not allowed"):
+                with self.assertRaisesRegex(ValueError, "not allowed|realm/access"):
                     build_runtime_tool_set([spec], catalog, run_ctx=_run_ctx(), dispatch_ctx=_dispatch_ctx())
 
     def test_unknown_tool_is_safe_payload(self):

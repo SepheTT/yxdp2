@@ -35,7 +35,7 @@ def _dispatch_ctx() -> SandboxDispatchContext:
 def _builder(name: str) -> ToolBuilder:
     return ToolBuilder(
         schema={"type": "function", "function": {"name": name, "parameters": {"type": "object"}}},
-        build_executor=lambda dctx: lambda args: ToolDispatchResult({"ok": True, "name": name, "args": args}),
+        build_executor=lambda _rctx, _dctx: lambda args: ToolDispatchResult({"ok": True, "name": name, "args": args}),
     )
 
 
@@ -59,23 +59,92 @@ class TestToolRegistry(unittest.TestCase):
         self.assertEqual(rts.schemas[0]["function"]["name"], "read_file")
         self.assertEqual(rts.dispatch("read_file", {"path": "/work/a.txt"}).payload["ok"], True)
 
-    def test_host_db_and_host_process_are_rejected_first_cut(self):
-        for realm in (Realm.HOST_DB, Realm.HOST_PROCESS):
-            with self.subTest(realm=realm):
-                spec = ToolSpec(
-                    name="run_script",
-                    realm=realm,
-                    access="write",
-                    side_effect=True,
-                    mints_evidence=False,
-                )
+    def test_declared_search_skill_kb_host_read_is_allowed(self):
+        spec = ToolSpec(
+            name="search_skill_kb",
+            realm=Realm.HOST_DB,
+            access="read",
+            side_effect=False,
+            mints_evidence=True,
+            required_context=("user_id", "is_admin"),
+        )
+
+        rts = build_runtime_tool_set(
+            [spec],
+            {"search_skill_kb": _builder("search_skill_kb")},
+            run_ctx=_run_ctx(),
+            dispatch_ctx=_dispatch_ctx(),
+        )
+
+        self.assertEqual(rts.schemas[0]["function"]["name"], "search_skill_kb")
+        self.assertEqual(rts.dispatch("search_skill_kb", {"query": "ppi"}).payload["ok"], True)
+
+    def test_other_host_db_and_host_process_are_rejected(self):
+        cases = [
+            ToolSpec("query_data_table", Realm.HOST_DB, "read", False, False),
+            ToolSpec("search_skill_kb", Realm.HOST_DB, "write", True, True),
+            ToolSpec("run_script", Realm.HOST_PROCESS, "write", True, False),
+        ]
+        for spec in cases:
+            with self.subTest(spec=spec):
                 with self.assertRaises(ValueError):
                     build_runtime_tool_set(
                         [spec],
-                        {"run_script": _builder("run_script")},
+                        {spec.name: _builder(spec.name)},
                         run_ctx=_run_ctx(),
                         dispatch_ctx=_dispatch_ctx(),
                     )
+
+    def test_required_context_is_enforced_but_kb_scope_is_not_required(self):
+        spec = ToolSpec(
+            name="search_skill_kb",
+            realm=Realm.HOST_DB,
+            access="read",
+            side_effect=False,
+            mints_evidence=True,
+            required_context=("user_id", "is_admin"),
+        )
+
+        build_runtime_tool_set(
+            [spec],
+            {"search_skill_kb": _builder("search_skill_kb")},
+            run_ctx=RunToolContext(run_id="r1", user_id="u1", is_admin=False, kb_scope=None),
+            dispatch_ctx=_dispatch_ctx(),
+        )
+
+        missing = ToolSpec(
+            name="search_skill_kb",
+            realm=Realm.HOST_DB,
+            access="read",
+            side_effect=False,
+            mints_evidence=True,
+            required_context=("case_id",),
+        )
+        with self.assertRaisesRegex(ValueError, "missing required context"):
+            build_runtime_tool_set(
+                [missing],
+                {"search_skill_kb": _builder("search_skill_kb")},
+                run_ctx=_run_ctx(),
+                dispatch_ctx=_dispatch_ctx(),
+            )
+
+    def test_required_role_is_enforced(self):
+        spec = ToolSpec(
+            name="read_file",
+            realm=Realm.SANDBOX,
+            access="read",
+            side_effect=False,
+            mints_evidence=False,
+            required_role="admin",
+        )
+
+        with self.assertRaisesRegex(ValueError, "required role"):
+            build_runtime_tool_set(
+                [spec],
+                {"read_file": _builder("read_file")},
+                run_ctx=_run_ctx(),
+                dispatch_ctx=_dispatch_ctx(),
+            )
 
     def test_unknown_tool_returns_safe_payload_not_keyerror(self):
         spec = ToolSpec(
