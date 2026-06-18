@@ -371,6 +371,86 @@ class CaseReviewPdfAdapterTests(unittest.TestCase):
         ):
             self.assertNotIn(internal_key, json.dumps(result.result_json))
 
+    @patch("app.external.adapters.fetch_one")
+    def test_sync_projects_chart_qc_0603_rule_results_with_stable_ids(self, mock_fetch_one):
+        from app.external.adapters import CaseReviewPdfAdapter
+
+        mock_fetch_one.return_value = {
+            "run_id": "review-run-0603",
+            "status": "success",
+            "final_outcome": "review_needed",
+            "overall_risk_level": "low",
+            "overall_summary": "0603 done",
+            "error_text": None,
+            "warning_text": None,
+            "owner_user_id": "external_facade:tenant-1",
+            "ended_at": "done",
+            "result_schema_version": "chart_qc_0603_v1",
+            "analysis_result_json": json.dumps(
+                {
+                    "chart_qc_0603_result": {
+                        "schema_version": "chart_qc_0603_v1",
+                        "counts": {"pass": 1, "issue": 0, "na": 0, "review_needed": 1},
+                        "results": [
+                            {
+                                "code": "1.1.1",
+                                "rule_code": "1.1.1",
+                                "rule_title": "入院记录完整",
+                                "rule_requirement": "入院记录包含必填项目",
+                                "status": "review_needed",
+                                "summary": "需复核：专科情况未自动确认。",
+                                "reasoning": "缺少专科情况可校验证据。",
+                                "evidence_refs": [
+                                    {
+                                        "source_kind": "document_quote",
+                                        "doc_id": "doc_0003",
+                                        "page": 4,
+                                        "quote": "入院记录",
+                                        "validated": True,
+                                    }
+                                ],
+                                "confidence": 0.6,
+                                "source": "llm",
+                            },
+                            {
+                                "code": "1.1.2",
+                                "rule_title": "主诉完整",
+                                "status": "pass",
+                                "summary": "符合。",
+                                "evidence_refs": [],
+                            },
+                        ],
+                    }
+                },
+                ensure_ascii=False,
+            ),
+        }
+        with patch(
+            "app.services.review_service.get_review_detail",
+            return_value={"doctor_report": {"counts": {"issue": 99}}, "findings": [], "trace": {"unit_outcomes": []}, "artifacts": []},
+        ):
+            result = CaseReviewPdfAdapter().sync_status(
+                MagicMock(),
+                {"internal_run_ref_json": '{"kind":"review_run","run_id":"review-run-0603"}'},
+            )
+
+        self.assertEqual(result.status, "succeeded")
+        self.assertEqual(result.result_json["counts"], {"pass": 1, "issue": 0, "na": 0, "review_needed": 1})
+        self.assertEqual(len(result.result_json["rule_results"]), 2)
+        first = result.result_json["rule_results"][0]
+        self.assertEqual(first["id"], "1.1.1")
+        self.assertEqual(first["rule_id"], "chart_qc_0603_rule_1_1_1")
+        self.assertEqual(first["standardId"], "1.1.1")
+        self.assertEqual(first["standardName"], "入院记录完整")
+        self.assertEqual(first["status"], "review_needed")
+        self.assertEqual(first["result_label"], "需复核")
+        self.assertEqual(first["result"], "NULL")
+        self.assertEqual(first["evidence"][0]["doc_id"], "doc_0003")
+        self.assertEqual(first["evidence"][0]["page_no"], 4)
+        self.assertEqual(first["evidence"][0]["quote_text"], "入院记录")
+        self.assertEqual(result.result_json["rule_results"][1]["id"], "1.1.2")
+        self.assertEqual(result.result_json["rule_results"][1]["result"], "1")
+
     @patch("app.external.adapters.fetch_one", return_value={"status": "cancelled"})
     @patch("app.external.adapters.execute")
     def test_request_cancel_marks_review_cancel_requested_and_aborts(self, mock_execute, mock_fetch_one):

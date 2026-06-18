@@ -132,9 +132,10 @@ EMBEDDING_API_KEY=
 EMBEDDING_MODEL_NAME=bge-m3
 EMBEDDING_DIM=1024
 
-# OCR endpoint/key for the default vllm backend (alternatives in section B)
-VLLM_URL=
-VLLM_KEY=
+# OCR endpoint for the default self-hosted MinerU backend (open-source /tasks
+# protocol). Do not put a cloud mineru.net URL here.
+MINERU_SELFHOST_API_BASE=
+MINERU_SELFHOST_TOKEN=
 # Internal token between backend/worker and the OCR adapter: openssl rand -hex 32
 ADAPTER_INTERNAL_TOKEN=
 
@@ -149,16 +150,31 @@ LLM_FORCE_DEFAULT_MODEL_FOR_TASKS=true
 CHAT_AVAILABLE_MODELS=Qwen3.6-27B
 LLM_MOCK_MODE=false
 
-# OCR, recommended for closed hospital network: vllm
+# OCR, recommended for closed hospital network: self-hosted MinerU pipeline.
 VLM_OCR_ENABLED=true
-OCR_BACKEND=vllm
+OCR_BACKEND=mineru_selfhost
 # Leave empty for a normal full release. OCR incremental packages may set this to
 # a newer medai-ocr-adapter tag without changing backend/frontend image tags.
 OCR_ADAPTER_IMAGE_TAG=
-VLLM_MODEL=glm-ocr
-VLLM_MAX_PAGES=4
-VLM_OCR_MAX_PAGES=4
-VLM_OCR_RETRY_LOCAL_TIMEOUT=true
+MINERU_SELFHOST_BACKEND=pipeline
+MINERU_SELFHOST_AB_ENABLED=false
+VLM_OCR_RETRY_LOCAL_TIMEOUT=false
+VLM_OCR_MAX_PAGES=100
+VLM_OCR_BATCH_MAX_PAGES=100
+VLM_OCR_BATCH_MAX_SIZE_MB=50
+MINERU_APPLY_TIMEOUT_SECONDS=15
+MINERU_POLL_TIMEOUT_SECONDS=600
+MINERU_DOWNLOAD_TIMEOUT_SECONDS=20
+VLM_OCR_TIMEOUT_SECONDS=700
+
+# If the hospital uses an OpenAI-compatible vLLM OCR service instead, switch to:
+# OCR_BACKEND=vllm
+# VLLM_URL=http://<hospital-vllm-ocr>/v1
+# VLLM_KEY=<key-or-fixed-placeholder>
+# VLLM_MODEL=glm-ocr
+# VLLM_MAX_PAGES=4
+# VLM_OCR_MAX_PAGES=4
+# VLM_OCR_RETRY_LOCAL_TIMEOUT=true
 
 # If the hospital can access cloud MinerU instead, switch to:
 # OCR_BACKEND=mineru_api
@@ -166,20 +182,9 @@ VLM_OCR_RETRY_LOCAL_TIMEOUT=true
 # MINERU_API_TOKEN=<token>
 # VLM_OCR_RETRY_LOCAL_TIMEOUT=false
 
-# Option: hospital self-hosted MinerU (open-source /tasks protocol).
-# Uncomment the WHOLE block (do not drop the timeout lines — compose defaults
-# 100/180 are too low for the selfhost 3-stage budget).
-# OCR_BACKEND=mineru_selfhost
-# MINERU_SELFHOST_API_BASE=http://<hospital-mineru-api>:8000
-# MINERU_SELFHOST_TOKEN=
-# MINERU_SELFHOST_BACKEND=hybrid-auto-engine
-# MINERU_SELFHOST_AB_ENABLED=false  # A+B 页级分页默认关（待真机 return_content_list 样例 + 文本流归一化校准后再开；当前默认 pure-A：全文完整、页级定位退化为已知限制）
-# VLM_OCR_RETRY_LOCAL_TIMEOUT=false
-# VLM_OCR_MAX_PAGES=100
-# MINERU_APPLY_TIMEOUT_SECONDS=15
-# MINERU_POLL_TIMEOUT_SECONDS=300
-# MINERU_DOWNLOAD_TIMEOUT_SECONDS=20
-# VLM_OCR_TIMEOUT_SECONDS=360   # must be >= APPLY+POLL+DOWNLOAD+20
+# Advanced: switch MINERU_SELFHOST_BACKEND away from pipeline only after a
+# representative multi-page smoke test proves the hospital MinerU hybrid/VLM
+# backend is stable under load.
 
 # === C. 脚本派生，运维不要手填 (derived — do NOT add these here) ===
 # install.sh derives/fixes these when generating .env.production; check-env.sh

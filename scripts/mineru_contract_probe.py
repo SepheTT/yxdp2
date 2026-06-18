@@ -30,7 +30,7 @@ def main() -> int:
     parser.add_argument("--model-version", default=os.getenv("MINERU_MODEL_VERSION", "vlm"))
     parser.add_argument("--language", default=os.getenv("MINERU_LANGUAGE", "ch"))
     parser.add_argument("--page-ranges", default=os.getenv("MINERU_PAGE_RANGES", ""))
-    parser.add_argument("--backend", default=os.getenv("MINERU_SELFHOST_BACKEND", "hybrid-auto-engine"))
+    parser.add_argument("--backend", default=os.getenv("MINERU_SELFHOST_BACKEND", "pipeline"))
     parser.add_argument("--timeout", type=float, default=120.0)
     parser.add_argument("--poll-interval", type=float, default=2.0)
     args = parser.parse_args()

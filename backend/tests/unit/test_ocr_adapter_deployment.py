@@ -46,7 +46,7 @@ class OcrAdapterDeploymentTests(unittest.TestCase):
                 self.assertIn("MINERU_SELFHOST_API_BASE: ${MINERU_SELFHOST_API_BASE:-}", section)
                 self.assertIn("MINERU_SELFHOST_TOKEN: ${MINERU_SELFHOST_TOKEN:-}", section)
                 self.assertIn(
-                    "MINERU_SELFHOST_BACKEND: ${MINERU_SELFHOST_BACKEND:-hybrid-auto-engine}",
+                    "MINERU_SELFHOST_BACKEND: ${MINERU_SELFHOST_BACKEND:-pipeline}",
                     section,
                 )
 
@@ -112,6 +112,8 @@ class OcrAdapterDeploymentTests(unittest.TestCase):
 
         self.assertIn("VLM_OCR_RETRY_LOCAL_TIMEOUT: ${VLM_OCR_RETRY_LOCAL_TIMEOUT:-false}", prod)
         self.assertIn("OCR_ADAPTER_READY_URL:", prod)
+        self.assertIn("VLM_OCR_BATCH_MAX_PAGES:", prod)
+        self.assertIn("VLM_OCR_BATCH_MAX_SIZE_MB:", prod)
 
     def test_build_script_builds_saves_and_records_adapter_image(self) -> None:
         build = _read("scripts/build.sh")

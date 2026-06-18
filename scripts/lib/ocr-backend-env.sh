@@ -18,6 +18,7 @@ check_ocr_backend_env() {
       ;;
     mineru_selfhost)
       [[ -n "${MINERU_SELFHOST_API_BASE:-}" ]] || { echo "OCR_BACKEND=mineru_selfhost 时 MINERU_SELFHOST_API_BASE 不能为空"; return 1; }
+      [[ -n "${MINERU_SELFHOST_BACKEND:-}" ]] || { echo "OCR_BACKEND=mineru_selfhost 时 MINERU_SELFHOST_BACKEND 不能为空；默认建议 pipeline"; return 1; }
       [[ -n "${MINERU_SELFHOST_AB_ENABLED:-}" ]] || { echo "OCR_BACKEND=mineru_selfhost 时 MINERU_SELFHOST_AB_ENABLED 必须显式设置为 false/true；默认建议 false"; return 1; }
       [[ "${MINERU_SELFHOST_AB_ENABLED:-}" == "false" || "${MINERU_SELFHOST_AB_ENABLED:-}" == "true" ]] || { echo "OCR_BACKEND=mineru_selfhost 时 MINERU_SELFHOST_AB_ENABLED 只能为 false 或 true；默认建议 false"; return 1; }
       [[ "${VLM_OCR_RETRY_LOCAL_TIMEOUT:-true}" == "false" ]] || { echo "OCR_BACKEND=mineru_selfhost 时 VLM_OCR_RETRY_LOCAL_TIMEOUT 必须为 false，避免本地 timeout 后重复提交 MinerU"; return 1; }
@@ -33,6 +34,13 @@ g=lambda k,d:int(float(os.environ.get(k,d)))
 p=g('MINERU_POLL_TIMEOUT_SECONDS','300'); v=g('VLM_OCR_TIMEOUT_SECONDS','180')
 sys.exit(0 if (p>=300 and v>=360) else 1)" \
         || { echo "OCR_BACKEND=mineru_selfhost 时 MINERU_POLL_TIMEOUT_SECONDS 必须 >= 300 且 VLM_OCR_TIMEOUT_SECONDS 必须 >= 360（院内解析 ~120s+，防 100/180 假绿）"; return 1; }
+      "$py" -c "import sys,os
+for k in ('VLM_OCR_MAX_PAGES','VLM_OCR_BATCH_MAX_PAGES','VLM_OCR_BATCH_MAX_SIZE_MB'):
+    v=os.environ.get(k,'')
+    if (not v.isdigit()) or int(v)<=0:
+        sys.exit(1)
+sys.exit(0)" \
+        || { echo "OCR_BACKEND=mineru_selfhost 时 VLM_OCR_MAX_PAGES / VLM_OCR_BATCH_MAX_PAGES / VLM_OCR_BATCH_MAX_SIZE_MB 必须为正整数"; return 1; }
       ;;
     zhipu_cloud)
       [[ -n "${ZHIPU_API_KEY:-}" ]] || { echo "OCR_BACKEND=zhipu_cloud 时 ZHIPU_API_KEY 不能为空"; return 1; }

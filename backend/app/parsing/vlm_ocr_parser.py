@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import os
 import tempfile
 import time
 from pathlib import Path
@@ -32,6 +33,26 @@ _TRACE_CONTEXT_SENSITIVE_KEY_PARTS = ("token", "key", "password", "secret")
 _FORCE_OCR_MAX_TOLERATED_FAILED_PAGES = 1
 _API_RETRY_STATUS_CODES = {429, 502, 503, 504}
 _API_RETRY_DELAYS_SECONDS = (2.0, 6.0, 12.0)
+
+
+def _positive_int_env(name: str, default: int) -> int:
+    raw = os.getenv(name)
+    if raw is None or raw.strip() == "":
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        logger.warning("vlm_ocr_parser: invalid %s=%r; using default %d", name, raw, default)
+        return default
+    return max(1, value)
+
+
+def _batch_max_pages() -> int:
+    return _positive_int_env("VLM_OCR_BATCH_MAX_PAGES", BATCH_MAX_PAGES)
+
+
+def _batch_max_size_mb() -> int:
+    return _positive_int_env("VLM_OCR_BATCH_MAX_SIZE_MB", BATCH_MAX_SIZE_MB)
 
 
 def parse_pdf_with_vlm(
@@ -212,10 +233,11 @@ def _split_batches(ocr_pages: list[tuple[int, int]]) -> list[list[int]]:
     batches: list[list[int]] = []
     current: list[int] = []
     current_size = 0
-    max_bytes = BATCH_MAX_SIZE_MB * 1024 * 1024
+    max_pages = _batch_max_pages()
+    max_bytes = _batch_max_size_mb() * 1024 * 1024
 
     for page_idx, estimated_size in ocr_pages:
-        if current and (len(current) >= BATCH_MAX_PAGES or current_size + estimated_size > max_bytes):
+        if current and (len(current) >= max_pages or current_size + estimated_size > max_bytes):
             batches.append(current)
             current = []
             current_size = 0
@@ -246,7 +268,8 @@ def _ocr_batch(
         tmp.close()
 
         file_size = Path(tmp.name).stat().st_size
-        max_batch_bytes = BATCH_MAX_SIZE_MB * 1024 * 1024
+        max_batch_size_mb = _batch_max_size_mb()
+        max_batch_bytes = max_batch_size_mb * 1024 * 1024
         if len(page_indices) > 1 and file_size > max_batch_bytes:
             midpoint = max(1, len(page_indices) // 2)
             logger.info(
@@ -254,7 +277,7 @@ def _ocr_batch(
                 original_path.name,
                 len(page_indices),
                 file_size / 1024 / 1024,
-                BATCH_MAX_SIZE_MB,
+                max_batch_size_mb,
             )
             first = _ocr_batch(
                 doc,

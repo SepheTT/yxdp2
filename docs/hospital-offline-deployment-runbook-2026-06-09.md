@@ -304,23 +304,48 @@ LLM_FORCE_DEFAULT_MODEL_FOR_TASKS=true
 CHAT_AVAILABLE_MODELS=Qwen3.6-27B
 LLM_MOCK_MODE=false
 VLM_OCR_ENABLED=true
-OCR_BACKEND=vllm
-VLLM_MODEL=glm-ocr
-VLLM_MAX_PAGES=4
-VLM_OCR_MAX_PAGES=4
-VLM_OCR_RETRY_LOCAL_TIMEOUT=true
+OCR_BACKEND=mineru_selfhost
+MINERU_SELFHOST_BACKEND=pipeline
+MINERU_SELFHOST_AB_ENABLED=false
+VLM_OCR_RETRY_LOCAL_TIMEOUT=false
+VLM_OCR_MAX_PAGES=100
+VLM_OCR_BATCH_MAX_PAGES=100
+VLM_OCR_BATCH_MAX_SIZE_MB=50
+MINERU_APPLY_TIMEOUT_SECONDS=15
+MINERU_POLL_TIMEOUT_SECONDS=600
+MINERU_DOWNLOAD_TIMEOUT_SECONDS=20
+VLM_OCR_TIMEOUT_SECONDS=700
 ```
 
 说明：
 
 - `MODEL_REGISTRY_ENABLED=false` 表示先走 legacy 环境变量路由，部署最稳定。
 - `LLM_FORCE_DEFAULT_MODEL_FOR_TASKS=true` 会让 legacy 任务路由全部使用 `LLM_MODEL_NAME`，避免落回代码里的历史 MiniMax 任务默认值。院内 27B 交付不要关闭它。
-- `OCR_BACKEND=vllm` 是封闭院内环境更常见的配置方式；如果医院使用 MinerU，则看 5.3。
-- `VLM_OCR_MAX_PAGES` 必须小于等于 `VLLM_MAX_PAGES`，否则大 PDF 会被 OCR adapter 拒绝。
+- `OCR_BACKEND=mineru_selfhost` 使用院内自部署 MinerU 的开源 `/tasks` 协议。默认 `pipeline`，这是当前院内部署最稳的解析路径。
+- `VLM_OCR_BATCH_MAX_PAGES` / `VLM_OCR_BATCH_MAX_SIZE_MB` 控制 backend/worker 发给 OCR adapter 的单批大小；默认按代表性多页病历配置，避免继承旧 vLLM 的 4 页上限。
 
-### 5.3 OCR 二选一配置
+### 5.3 OCR 配置
 
-方案 A：院内 vLLM OCR，推荐用于封闭网络。
+方案 A：院内独立部署 MinerU（默认，开源 `/tasks` 协议，非云端 batch）。
+
+```text
+OCR_BACKEND=mineru_selfhost
+MINERU_SELFHOST_API_BASE=http://<院内mineru-api>:8000
+MINERU_SELFHOST_BACKEND=pipeline
+MINERU_SELFHOST_AB_ENABLED=false
+VLM_OCR_RETRY_LOCAL_TIMEOUT=false
+VLM_OCR_MAX_PAGES=100
+VLM_OCR_BATCH_MAX_PAGES=100
+VLM_OCR_BATCH_MAX_SIZE_MB=50
+MINERU_APPLY_TIMEOUT_SECONDS=15
+MINERU_POLL_TIMEOUT_SECONDS=600
+MINERU_DOWNLOAD_TIMEOUT_SECONDS=20
+VLM_OCR_TIMEOUT_SECONDS=700   # 须 >= APPLY+POLL+DOWNLOAD+20
+```
+
+`MINERU_SELFHOST_BACKEND` 不要改成 `hybrid-auto-engine`，除非医院 GPU/VLM MinerU 已经通过代表性多页 PDF 的真实 smoke 验收。
+
+方案 B：院内 vLLM OCR 回退方案。
 
 ```text
 OCR_BACKEND=vllm
@@ -332,26 +357,13 @@ VLM_OCR_MAX_PAGES=4
 VLM_OCR_RETRY_LOCAL_TIMEOUT=true
 ```
 
-方案 B：云端 MinerU（mineru.net batch 协议）。
+方案 C：云端 MinerU（mineru.net batch 协议）。
 
 ```text
 OCR_BACKEND=mineru_api
 MINERU_API_BASE=https://mineru.net
 MINERU_API_TOKEN=<MinerU token>
 VLM_OCR_RETRY_LOCAL_TIMEOUT=false
-```
-
-方案 C：院内独立部署 MinerU（开源 `/tasks` 协议，非云端 batch）。
-
-```text
-OCR_BACKEND=mineru_selfhost
-MINERU_SELFHOST_API_BASE=http://<院内mineru-api>:8000
-MINERU_SELFHOST_BACKEND=hybrid-auto-engine
-VLM_OCR_RETRY_LOCAL_TIMEOUT=false
-MINERU_APPLY_TIMEOUT_SECONDS=15
-MINERU_POLL_TIMEOUT_SECONDS=300
-MINERU_DOWNLOAD_TIMEOUT_SECONDS=20
-VLM_OCR_TIMEOUT_SECONDS=360   # 须 >= APPLY+POLL+DOWNLOAD+20
 ```
 
 注意：云端 mineru.net 用 `mineru_api`+`MINERU_API_BASE`；院内开源 MinerU 用 `mineru_selfhost`+`MINERU_SELFHOST_API_BASE`。二者协议不兼容，不能互换，也不要把私有地址填进 `MINERU_API_BASE`。
@@ -361,25 +373,24 @@ VLM_OCR_TIMEOUT_SECONDS=360   # 须 >= APPLY+POLL+DOWNLOAD+20
 如果 `mineru_selfhost` 上线后院内 MinerU 服务异常，把 `hospital.env` 改回下列任一方案，然后 `docker compose up -d ocr-adapter` 重启，再跑 `hospital-offline-verify.sh` 确认 OCR 自检通过：
 
 - 回滚到云端 MinerU：`OCR_BACKEND=mineru_api`（需联网 + `MINERU_API_TOKEN` + `VLM_OCR_RETRY_LOCAL_TIMEOUT=false`）。
-- 回滚到院内 vLLM OCR：`OCR_BACKEND=vllm`（`VLLM_URL` + `VLM_OCR_RETRY_LOCAL_TIMEOUT=true`，见方案 A）。
+- 回滚到院内 vLLM OCR：`OCR_BACKEND=vllm`（`VLLM_URL` + `VLM_OCR_RETRY_LOCAL_TIMEOUT=true`，见方案 B）。
 
-### 5.3.2 OCR 页数上限调参（VLLM_MAX_PAGES / VLM_OCR_MAX_PAGES）
+### 5.3.2 OCR 页数和批次调参
 
-这两个变量**分属两个组件**，名字像但不是同一个开关：
+这些变量**分属两个组件**，名字像但不是同一个开关：
 
 | 变量 | 属于 | 含义 | 代码默认值 |
 |---|---|---|---|
 | `VLM_OCR_MAX_PAGES` | backend / worker | backend 侧单次 OCR 任务允许送出的页数上限 | 100（`backend/app/core/config.py:639`） |
+| `VLM_OCR_BATCH_MAX_PAGES` | backend / worker | backend 侧每批实际提交给 OCR adapter 的页数上限 | 24（compose 默认；院内模板设为 100） |
+| `VLM_OCR_BATCH_MAX_SIZE_MB` | backend / worker | backend 侧每批实际提交给 OCR adapter 的 PDF 大小上限 | 8（compose 默认；院内模板设为 50） |
 | `VLLM_MAX_PAGES` | OCR adapter | adapter 侧单批接收的页数上限，超过直接拒绝（413） | 4（`ocr-adapter/app/config.py:134`） |
 
 要点：
 
-- 院内模板里两者都预填为保守的 `4`（见 5.2），这是**成本/时延保护，不是业务上限**——
-  目的是避免一份大 PDF 一次吃满 OCR 显存和队列。
-- 多页病历（如 20-50 页扫描件）需要**两侧同调**：同时上调 `VLLM_MAX_PAGES` 和
+- `mineru_selfhost` 默认不走 vLLM adapter 页数限制，院内模板把 backend 批次设为 100 页 / 50MB，并把 timeout 放宽到 700 秒。
+- 只有切到 `OCR_BACKEND=vllm` 时，才需要同时关注 `VLLM_MAX_PAGES` 和
   `VLM_OCR_MAX_PAGES`，并始终保持 `VLM_OCR_MAX_PAGES <= VLLM_MAX_PAGES`。
-  代价要心里有数：单批页数越大，OCR 时延越长、vLLM 显存/并发占用越高、
-  一旦失败整批重试的成本也越高。
 - 改完 `hospital.env` 后按本手册流程重跑 `./check-env.sh` 和 `./install.sh --mode update`
   （重新生成 `.env.production` 并重建容器），再 `./verify.sh`。
 - 不一致时各层的行为（均已实现，引用即可，不要靠人记）：
@@ -416,7 +427,7 @@ cd /opt/medai-offline/medai-offline-20260609
 
 ```text
 [check-env] OK: /opt/medai-offline/medai-offline-20260609/hospital.env
-[check-env] OCR_BACKEND=vllm MODEL_REGISTRY_ENABLED=false
+[check-env] OCR_BACKEND=mineru_selfhost MODEL_REGISTRY_ENABLED=false
 ```
 
 同时会在 `reports/` 写出 JSON 回执（`offline-config-check-report/v1`，

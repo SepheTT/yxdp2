@@ -583,6 +583,7 @@ _RULE_RESULT_STATUS_LABELS = {
     "issue": "不通过",
     "needs_plan": "需制定计划",
     "insufficient_info": "证据不足",
+    "review_needed": "需复核",
     "na": "不适用",
     "skipped": "跳过",
     "error": "执行异常",
@@ -796,6 +797,76 @@ def _project_external_rule_results(detail: dict[str, Any]) -> list[dict[str, Any
     return projected
 
 
+def _chart_qc_0603_rule_id(code: str) -> str:
+    normalized = "_".join(part for part in str(code or "").strip().split(".") if part)
+    return f"chart_qc_0603_rule_{normalized}" if normalized else ""
+
+
+def _project_chart_qc_0603_evidence(evidence_refs: Any) -> list[dict[str, Any]]:
+    if not isinstance(evidence_refs, list):
+        return []
+    projected: list[dict[str, Any]] = []
+    for evidence in evidence_refs:
+        if not isinstance(evidence, dict):
+            continue
+        item = {
+            "source_kind": evidence.get("source_kind"),
+            "doc_id": evidence.get("doc_id"),
+            "page_no": evidence.get("page") or evidence.get("page_no"),
+            "quote_text": evidence.get("quote") or evidence.get("quote_text"),
+            "validated": evidence.get("validated"),
+        }
+        projected.append({key: value for key, value in item.items() if value is not None})
+    return projected
+
+
+def _project_chart_qc_0603_rule_results(chart_qc_0603_result: Any) -> list[dict[str, Any]]:
+    if not isinstance(chart_qc_0603_result, dict):
+        return []
+    raw_results = chart_qc_0603_result.get("results")
+    if not isinstance(raw_results, list):
+        return []
+
+    projected: list[dict[str, Any]] = []
+    for raw in raw_results:
+        if not isinstance(raw, dict):
+            continue
+        code = _first_text(raw.get("code"), raw.get("rule_code"))
+        if not code:
+            continue
+        public_status = _public_rule_result_status(raw.get("status"))
+        rule_id = _first_text(raw.get("rule_id"), _chart_qc_0603_rule_id(code), code)
+        rule_title = _first_text(raw.get("rule_title"), raw.get("rule_name"), code)
+        rule_group_code = _first_text(raw.get("rule_group_code"), _parent_rule_code(code))
+        rule_group_name = _first_text(raw.get("rule_group_name"))
+        summary = _first_text(raw.get("summary"), raw.get("reasoning"), _RULE_RESULT_STATUS_LABELS[public_status])
+        item: dict[str, Any] = {
+            "id": code,
+            "rule_id": rule_id,
+            "rule_code": code,
+            "rule_name": rule_title,
+            "rule_title": rule_title,
+            "evaluationId": rule_group_code,
+            "evaluationName": rule_group_name,
+            "standardId": code,
+            "standardName": rule_title,
+            "result": _public_rule_result_value(public_status),
+            "reason": summary,
+            "conclusion": summary,
+            "status": public_status,
+            "result_label": _RULE_RESULT_STATUS_LABELS[public_status],
+            "raw_result": raw.get("status"),
+            "source": raw.get("source"),
+            "confidence": raw.get("confidence"),
+            "rule_requirement": raw.get("rule_requirement"),
+            "reasoning": raw.get("reasoning"),
+            "problem_items": raw.get("problem_items"),
+            "evidence": _project_chart_qc_0603_evidence(raw.get("evidence_refs")),
+        }
+        projected.append({key: value for key, value in item.items() if value not in (None, "")})
+    return projected
+
+
 def _project_external_doctor_report(report: Any, *, actionable_only: bool = False) -> dict[str, Any] | None:
     if not isinstance(report, dict):
         return None
@@ -907,7 +978,8 @@ class CaseReviewPdfAdapter:
             conn,
             """
             SELECT run_id, status, final_outcome, overall_risk_level, overall_summary,
-                   error_text, warning_text, owner_user_id, ended_at
+                   error_text, warning_text, owner_user_id, ended_at,
+                   result_schema_version, analysis_result_json
             FROM review_runs
             WHERE run_id = %s
             """,
@@ -934,12 +1006,25 @@ class CaseReviewPdfAdapter:
             detail = normalize_chart_qc_0519_public_detail(detail)
             actionable_findings = _project_external_findings(detail.get("findings") or [], actionable_only=True)
             rule_results = _project_external_rule_results(detail)
+            analysis = _loads_json(review.get("analysis_result_json"), {})
+            chart_qc_0603_result = (
+                analysis.get("chart_qc_0603_result") if isinstance(analysis, dict) else None
+            )
+            chart_qc_0603_rule_results = _project_chart_qc_0603_rule_results(chart_qc_0603_result)
+            if chart_qc_0603_rule_results:
+                rule_results = chart_qc_0603_rule_results
             result = {
                 "schema_version": CASE_REVIEW_REPORT_SCHEMA_VERSION,
                 "final_outcome": review.get("final_outcome"),
                 "overall_risk_level": review.get("overall_risk_level"),
                 "overall_summary": review.get("overall_summary"),
-                "counts": (detail.get("doctor_report") or {}).get("counts") if isinstance(detail.get("doctor_report"), dict) else {},
+                "counts": (
+                    chart_qc_0603_result.get("counts")
+                    if isinstance(chart_qc_0603_result, dict) and isinstance(chart_qc_0603_result.get("counts"), dict)
+                    else (detail.get("doctor_report") or {}).get("counts")
+                    if isinstance(detail.get("doctor_report"), dict)
+                    else {}
+                ),
                 "doctor_report": _project_external_doctor_report(detail.get("doctor_report"), actionable_only=True),
                 "actionable_findings": actionable_findings,
                 # Backward-compatible alias. External case review V1 no longer returns pass/na rows here.

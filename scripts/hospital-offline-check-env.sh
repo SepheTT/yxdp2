@@ -199,6 +199,13 @@ if ocr_backend == "mineru_api":
 elif ocr_backend == "mineru_selfhost":
     if not env.get("MINERU_SELFHOST_API_BASE"):
         errors.append("OCR_BACKEND=mineru_selfhost requires MINERU_SELFHOST_API_BASE")
+    backend = env.get("MINERU_SELFHOST_BACKEND", "")
+    if not backend:
+        errors.append("OCR_BACKEND=mineru_selfhost requires MINERU_SELFHOST_BACKEND")
+    elif backend != "pipeline":
+        warnings.append(
+            "MINERU_SELFHOST_BACKEND is not pipeline; hybrid/VLM selfhost must be proven with representative multi-page smoke"
+        )
     if not env.get("MINERU_SELFHOST_AB_ENABLED"):
         errors.append("OCR_BACKEND=mineru_selfhost requires explicit MINERU_SELFHOST_AB_ENABLED=false/true")
     elif env.get("MINERU_SELFHOST_AB_ENABLED") not in {"false", "true"}:
@@ -250,6 +257,12 @@ elif ocr_backend == "mineru_selfhost":
             "OCR_BACKEND=mineru_selfhost requires VLM_OCR_MAX_PAGES >= 50 "
             "(do not inherit the vllm 4-page cap; Chart-QC PDFs often exceed 30 pages)"
         )
+    for name in ("VLM_OCR_BATCH_MAX_PAGES", "VLM_OCR_BATCH_MAX_SIZE_MB"):
+        value = env.get(name)
+        if not value:
+            errors.append(f"OCR_BACKEND=mineru_selfhost requires {name}")
+        elif not value.isdigit() or int(value) <= 0:
+            errors.append(f"{name} must be a positive integer")
 elif ocr_backend == "zhipu_cloud":
     if not env.get("ZHIPU_API_KEY"):
         errors.append("OCR_BACKEND=zhipu_cloud requires ZHIPU_API_KEY")
@@ -297,7 +310,11 @@ OCR_REQUIRED_BY_BACKEND = {
     "mineru_api": ["MINERU_API_TOKEN"],
     "mineru_selfhost": [
         "MINERU_SELFHOST_API_BASE",
+        "MINERU_SELFHOST_BACKEND",
         "MINERU_SELFHOST_AB_ENABLED",
+        "VLM_OCR_MAX_PAGES",
+        "VLM_OCR_BATCH_MAX_PAGES",
+        "VLM_OCR_BATCH_MAX_SIZE_MB",
         "MINERU_APPLY_TIMEOUT_SECONDS",
         "MINERU_POLL_TIMEOUT_SECONDS",
         "MINERU_DOWNLOAD_TIMEOUT_SECONDS",
@@ -338,12 +355,18 @@ OPTIONAL_DEFAULTS = [
     ("LLM_MOCK_MODE", "false"),
     ("CHAT_AVAILABLE_MODELS", "Qwen3.6-27B"),
     ("VLM_OCR_ENABLED", "true"),
-    ("OCR_BACKEND", "vllm"),
+    ("OCR_BACKEND", "mineru_selfhost"),
     ("OCR_ADAPTER_IMAGE_TAG", "(empty: follow the release image tag)"),
-    ("VLLM_MODEL", "glm-ocr"),
-    ("VLLM_MAX_PAGES", "4"),
-    ("VLM_OCR_MAX_PAGES", "4"),
-    ("VLM_OCR_RETRY_LOCAL_TIMEOUT", "true (vllm/zhipu_cloud) / false (mineru_*)"),
+    ("MINERU_SELFHOST_BACKEND", "pipeline"),
+    ("MINERU_SELFHOST_AB_ENABLED", "false"),
+    ("VLM_OCR_MAX_PAGES", "100"),
+    ("VLM_OCR_BATCH_MAX_PAGES", "100"),
+    ("VLM_OCR_BATCH_MAX_SIZE_MB", "50"),
+    ("MINERU_APPLY_TIMEOUT_SECONDS", "15"),
+    ("MINERU_POLL_TIMEOUT_SECONDS", "600"),
+    ("MINERU_DOWNLOAD_TIMEOUT_SECONDS", "20"),
+    ("VLM_OCR_TIMEOUT_SECONDS", "700"),
+    ("VLM_OCR_RETRY_LOCAL_TIMEOUT", "false (mineru_*) / true (vllm/zhipu_cloud)"),
 ]
 optional_items = [
     {

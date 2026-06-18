@@ -226,14 +226,29 @@ LLM_FORCE_DEFAULT_MODEL_FOR_TASKS=true
 CHAT_AVAILABLE_MODELS=Qwen3.6-27B
 LLM_MOCK_MODE=false
 VLM_OCR_ENABLED=true
-OCR_BACKEND=vllm
-VLLM_MODEL=glm-ocr
-VLLM_MAX_PAGES=4
-VLM_OCR_MAX_PAGES=4
-VLM_OCR_RETRY_LOCAL_TIMEOUT=true
+OCR_BACKEND=mineru_selfhost
+MINERU_SELFHOST_BACKEND=pipeline
+MINERU_SELFHOST_AB_ENABLED=false
+VLM_OCR_RETRY_LOCAL_TIMEOUT=false
+VLM_OCR_MAX_PAGES=100
+VLM_OCR_BATCH_MAX_PAGES=100
+VLM_OCR_BATCH_MAX_SIZE_MB=50
+MINERU_APPLY_TIMEOUT_SECONDS=15
+MINERU_POLL_TIMEOUT_SECONDS=600
+MINERU_DOWNLOAD_TIMEOUT_SECONDS=20
+VLM_OCR_TIMEOUT_SECONDS=700
 ```
 
-如果医院使用院内 vLLM OCR，填写：
+默认 OCR 是院内自部署 MinerU `/tasks` 协议，运维只需要补：
+
+```text
+MINERU_SELFHOST_API_BASE=http://<院内mineru-api>:8000
+MINERU_SELFHOST_TOKEN=<无鉴权可留空>
+```
+
+不要把 `MINERU_SELFHOST_BACKEND` 改成 `hybrid-auto-engine`，除非医院 GPU/VLM MinerU 已经通过代表性多页 PDF 的真实 smoke 验收。
+
+如果医院使用院内 vLLM OCR，才改成：
 
 ```text
 OCR_BACKEND=vllm
@@ -245,11 +260,7 @@ VLM_OCR_MAX_PAGES=4
 VLM_OCR_RETRY_LOCAL_TIMEOUT=true
 ```
 
-说明：`VLLM_MAX_PAGES`（OCR adapter 侧单批上限）与 `VLM_OCR_MAX_PAGES`（backend 侧上限）
-是两个组件的变量，默认 4 是成本/时延保护；多页病历需要两侧同调且保持
-`VLM_OCR_MAX_PAGES <= VLLM_MAX_PAGES`，调参细节与代价见 runbook 5.3.2。
-
-如果医院使用 MinerU，改成：
+如果医院使用云端 MinerU，才改成：
 
 ```text
 OCR_BACKEND=mineru_api
@@ -257,8 +268,6 @@ MINERU_API_BASE=https://mineru.net
 MINERU_API_TOKEN=<MinerU token>
 VLM_OCR_RETRY_LOCAL_TIMEOUT=false
 ```
-
-如果医院提供的是私有 MinerU 地址，把 `MINERU_API_BASE` 改成医院实际地址。
 
 可选：如果需要验证调用方原 external API token 是否可用，在 `hospital.env` 里临时填写：
 
@@ -281,7 +290,7 @@ cd /opt/medai-offline/medai-offline-20260609
 
 ```text
 [check-env] OK: /opt/medai-offline/medai-offline-20260609/hospital.env
-[check-env] OCR_BACKEND=vllm MODEL_REGISTRY_ENABLED=false
+[check-env] OCR_BACKEND=mineru_selfhost MODEL_REGISTRY_ENABLED=false
 ```
 
 同时 `reports/` 会写出 `offline-config-check-report/v1` JSON 回执
