@@ -15,6 +15,15 @@ def _run_ctx() -> RunToolContext:
     return RunToolContext(run_id="r1", user_id="u1", is_admin=False)
 
 
+def _run_ctx_with_case_context() -> RunToolContext:
+    return RunToolContext(
+        run_id="r1",
+        user_id="u1",
+        is_admin=False,
+        case_context_snapshot={"schema_version": "case_context_snapshot_v1", "source": "synthetic_eval"},
+    )
+
+
 def _dispatch_ctx(version_meta: dict | None = None) -> SandboxDispatchContext:
     return SandboxDispatchContext(
         session=object(),
@@ -50,24 +59,28 @@ class TestToolRuntimeRegistrySecurity(unittest.TestCase):
         self.assertEqual(set(tool_set.executors), {"read_file", "write_file", "list_files", "execute_command"})
 
     def test_host_realm_specs_fail_closed(self):
-        for realm in (Realm.HOST_DB, Realm.HOST_PROCESS):
-            with self.subTest(realm=realm):
-                spec = ToolSpec(
-                    name="host_tool",
-                    realm=realm,
-                    access="write",
-                    side_effect=True,
-                    mints_evidence=False,
-                )
+        cases = [
+            ToolSpec("host_tool", Realm.HOST_DB, "write", True, False),
+            ToolSpec("host_tool", Realm.HOST_PROCESS, "write", True, False),
+            ToolSpec("read_case_context", Realm.HOST_DB, "read", False, False),
+            ToolSpec("read_case_context", Realm.HOST_CONTEXT, "write", True, False),
+        ]
+        for spec in cases:
+            with self.subTest(spec=spec):
                 catalog = {
-                    "host_tool": ToolBuilder(
-                        schema={"type": "function", "function": {"name": "host_tool"}},
+                    spec.name: ToolBuilder(
+                        schema={"type": "function", "function": {"name": spec.name}},
                         build_executor=lambda _rctx, _dctx: lambda args: ToolDispatchResult({"ok": True}),
                     )
                 }
 
                 with self.assertRaisesRegex(ValueError, "not allowed|realm/access"):
-                    build_runtime_tool_set([spec], catalog, run_ctx=_run_ctx(), dispatch_ctx=_dispatch_ctx())
+                    build_runtime_tool_set(
+                        [spec],
+                        catalog,
+                        run_ctx=_run_ctx_with_case_context(),
+                        dispatch_ctx=_dispatch_ctx(),
+                    )
 
     def test_unknown_tool_is_safe_payload(self):
         from app.services.deep_agent_tool_runtime_service import _build_tool_runtime_tool_set

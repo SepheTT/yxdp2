@@ -19,6 +19,20 @@ def _mock_conn():
     return conn
 
 
+def _context_snapshot():
+    return {
+        "schema_version": "case_context_snapshot_v1",
+        "source": "synthetic_eval",
+        "case_id": "synthetic-case-1",
+        "case_version": 1,
+        "patient_context": {"age": 72},
+        "patient_facts": {"medication": "omeprazole"},
+        "clinical_facts": {"diagnosis": "gerd"},
+        "documents": [{"doc_id": "doc-1", "title": "synthetic summary"}],
+        "warnings": [],
+    }
+
+
 # ─── Test Case CRUD ──────────────────────────────────────────────────
 
 
@@ -36,6 +50,7 @@ class TestCreateEvalCase(unittest.TestCase):
             "case_name": "test-case",
             "input_text": "hello",
             "assertions": [{"text": "contains greeting", "weight": 1.0}],
+            "context_snapshot": _context_snapshot(),
         })
 
         self.assertEqual(result["skill_id"], "sk-1")
@@ -43,7 +58,9 @@ class TestCreateEvalCase(unittest.TestCase):
         self.assertEqual(result["input_text"], "hello")
         self.assertTrue(result["is_active"])
         self.assertEqual(len(result["assertions"]), 1)
+        self.assertEqual(result["context_snapshot"]["source"], "synthetic_eval")
         mock_execute.assert_called_once()
+        self.assertIn("context_snapshot_json", mock_execute.call_args.args[1])
 
     @patch(f"{_MODULE}.fetch_one")
     def test_create_case_skill_not_found(self, mock_fetch_one):
@@ -65,6 +82,25 @@ class TestCreateEvalCase(unittest.TestCase):
         with self.assertRaises(ValueError) as ctx:
             create_eval_case(_mock_conn(), "sk-1", {"case_name": "x", "input_text": "y"})
         self.assertIn("max 20", str(ctx.exception))
+
+    @patch(f"{_MODULE}.execute")
+    @patch(f"{_MODULE}.fetch_one")
+    def test_create_case_rejects_non_synthetic_context(self, mock_fetch_one, mock_execute):
+        mock_fetch_one.side_effect = [
+            {"skill_id": "sk-1"},
+            {"cnt": 0},
+        ]
+        from app.services.skill_eval_service import create_eval_case
+
+        bad = _context_snapshot()
+        bad["source"] = "explicit_internal"
+        with self.assertRaisesRegex(ValueError, "source_must_be_synthetic_eval"):
+            create_eval_case(_mock_conn(), "sk-1", {
+                "case_name": "x",
+                "input_text": "y",
+                "context_snapshot": bad,
+            })
+        mock_execute.assert_not_called()
 
 
 class TestUpdateEvalCase(unittest.TestCase):
@@ -90,6 +126,43 @@ class TestUpdateEvalCase(unittest.TestCase):
         with self.assertRaises(ValueError) as ctx:
             update_eval_case(_mock_conn(), "sk-1", "missing", {"case_name": "new"})
         self.assertIn("case not found", str(ctx.exception))
+
+    @patch(f"{_MODULE}.fetch_one")
+    @patch(f"{_MODULE}.execute")
+    def test_update_rejects_non_synthetic_context(self, mock_execute, mock_fetch_one):
+        mock_fetch_one.return_value = {
+            "case_id": "c-1",
+            "skill_id": "sk-1",
+            "case_name": "old",
+            "input_text": "old",
+            "context_snapshot_json": None,
+        }
+        from app.services.skill_eval_service import update_eval_case
+
+        bad = _context_snapshot()
+        bad["source"] = "explicit_internal"
+        with self.assertRaisesRegex(ValueError, "source_must_be_synthetic_eval"):
+            update_eval_case(_mock_conn(), "sk-1", "c-1", {"context_snapshot": bad})
+        mock_execute.assert_not_called()
+
+    @patch(f"{_MODULE}.fetch_one")
+    @patch(f"{_MODULE}.execute")
+    def test_update_can_clear_context_snapshot(self, mock_execute, mock_fetch_one):
+        mock_fetch_one.return_value = {
+            "case_id": "c-1",
+            "skill_id": "sk-1",
+            "case_name": "old",
+            "input_text": "old",
+            "input_files": None,
+            "context_snapshot_json": json.dumps(_context_snapshot()),
+            "expected_output": None,
+            "assertions": "[]",
+        }
+        from app.services.skill_eval_service import update_eval_case
+
+        update_eval_case(_mock_conn(), "sk-1", "c-1", {"context_snapshot": None})
+
+        self.assertIsNone(mock_execute.call_args.args[2][3])
 
 
 class TestDeactivateEvalCase(unittest.TestCase):
@@ -123,6 +196,7 @@ class TestListEvalCases(unittest.TestCase):
             {
                 "case_id": "c-1", "skill_id": "sk-1", "case_name": "test",
                 "input_text": "hi", "input_files": None,
+                "context_snapshot_json": json.dumps(_context_snapshot()),
                 "assertions": json.dumps([{"text": "a", "weight": 1}]),
             },
         ]
@@ -131,6 +205,7 @@ class TestListEvalCases(unittest.TestCase):
         result = list_eval_cases(_mock_conn(), "sk-1")
         self.assertEqual(len(result), 1)
         self.assertIsInstance(result[0]["assertions"], list)
+        self.assertEqual(result[0]["context_snapshot"]["source"], "synthetic_eval")
 
 
 # ─── Eval Iteration Lifecycle ────────────────────────────────────────
@@ -186,6 +261,57 @@ class TestStartEvalIteration(unittest.TestCase):
         with self.assertRaises(ValueError) as ctx:
             start_eval_iteration(_mock_conn(), "sk-1", "bad-ver")
         self.assertIn("version not found", str(ctx.exception))
+
+
+class TestEvalRunCaseContextPlumbing(unittest.TestCase):
+    @patch("app.services.general_task_service.run_skill_sync")
+    @patch(f"{_MODULE}.fetch_one")
+    @patch(f"{_MODULE}.get_conn")
+    def test_run_with_skill_passes_context_snapshot_to_run_skill_sync(self, mock_get_conn, mock_fetch_one, mock_run):
+        conn_cm = MagicMock()
+        conn_cm.__enter__.return_value = _mock_conn()
+        conn_cm.__exit__.return_value = False
+        mock_get_conn.return_value = conn_cm
+        mock_fetch_one.return_value = {"skill_version_id": "v-1"}
+        mock_run.return_value = {"output": "ok", "run_id": "gr-1", "artifacts": []}
+        from app.services.skill_eval_service import _run_with_skill
+
+        result = _run_with_skill(
+            skill_id="sk-1",
+            version_id="v-1",
+            case_data={"case_id": "c-1", "input_text": "hi", "context_snapshot": _context_snapshot()},
+            eval_config={},
+        )
+
+        self.assertEqual(result["general_run_id"], "gr-1")
+        self.assertEqual(
+            mock_run.call_args.kwargs["tool_runtime_context"],
+            {"case_context_snapshot": _context_snapshot()},
+        )
+
+    @patch("app.services.general_task_service.run_skill_sync")
+    @patch(f"{_MODULE}.get_conn")
+    def test_previous_version_baseline_passes_same_context_snapshot(self, mock_get_conn, mock_run):
+        conn_cm = MagicMock()
+        conn_cm.__enter__.return_value = _mock_conn()
+        conn_cm.__exit__.return_value = False
+        mock_get_conn.return_value = conn_cm
+        mock_run.return_value = {"output": "baseline", "run_id": "gr-b"}
+        from app.services.skill_eval_service import _run_baseline
+
+        result = _run_baseline(
+            case_data={"case_id": "c-1", "input_text": "hi", "context_snapshot": _context_snapshot()},
+            eval_config={},
+            baseline_strategy="previous_version",
+            prev_version={"skill_version_id": "v-prev"},
+            skill_id="sk-1",
+        )
+
+        self.assertEqual(result["general_run_id"], "gr-b")
+        self.assertEqual(
+            mock_run.call_args.kwargs["tool_runtime_context"],
+            {"case_context_snapshot": _context_snapshot()},
+        )
 
 
 # ─── _find_previous_version ──────────────────────────────────────────

@@ -45,6 +45,11 @@ from app.services.tool_runtime.evidence_contract import (
     validate_result_json_evidence_contract_content,
 )
 from app.services.tool_runtime.evidence_tokens import EvidenceTokenLedger
+from app.services.tool_runtime.case_context_tool import (
+    READ_CASE_CONTEXT_TOOL_NAME,
+    build_read_case_context_runtime_tool,
+    redact_read_case_context_trace_payload,
+)
 from app.services.tool_runtime.search_skill_kb_tool import build_search_skill_kb_runtime_tool
 from app.services.tool_runtime.tool_authority import load_tool_runtime_tools
 
@@ -1088,6 +1093,15 @@ def _build_evidence_token_contract_prompt(
     )
 
 
+def _build_case_context_contract_prompt(tool_schemas: list[dict] | None) -> str:
+    if READ_CASE_CONTEXT_TOOL_NAME not in set(_tool_names_from_schemas(tool_schemas)):
+        return ""
+    return (
+        "- read_case_context 返回的病例事实只用于推理、总结和结论撰写；不要把病例事实写入最终 "
+        "`/output/result.json` 的 `evidence` 数组。本阶段 evidence 仍只能来自已授权的证据工具。\n"
+    )
+
+
 def _build_tool_runtime_prompt(
     *,
     base_prompt: str,
@@ -1144,6 +1158,7 @@ def _build_tool_runtime_prompt(
         "- 严禁输出 ```python、```bash、```javascript 或任何 fenced code block 作为执行方式。\n"
         f"- 你可用的工具：{_format_tool_names(tool_schemas)}。\n"
         f"{_build_evidence_token_contract_prompt(tool_schemas, evidence_contract_active=evidence_contract_active)}"
+        f"{_build_case_context_contract_prompt(tool_schemas)}"
         "- 优先复用 /skill/scripts、/skill/references、/skill/assets 中已有资源，不要重写已有脚本逻辑。\n"
         "- 当 SKILL.md 提到相对文件名时，默认按 `/skill/<文件名>` 解析；只有明确出现子目录时，才去读 `/skill/<子目录>/<文件>`。\n"
         "- 如果关键 Bundle 文件列表里已经列出某个顶层文件，就直接读取那个确切路径；不要先尝试 `/skill/references/<文件名>`、`/skill/assets/<文件名>` 之类的变体。\n"
@@ -1355,6 +1370,29 @@ def _build_tool_runtime_tool_set(
                 )
             )
             catalog["search_skill_kb"] = builder
+    if READ_CASE_CONTEXT_TOOL_NAME in enabled_tools:
+        case_context_enabled = bool(
+            getattr(get_settings(), "tool_runtime_case_context_enabled", False)
+        )
+        if not case_context_enabled:
+            raise DeepAgentError("tool_runtime case context tools disabled")
+        if not run_ctx.case_context_snapshot:
+            raise DeepAgentError("tool_runtime read_case_context requires case_context_snapshot")
+        try:
+            builder = build_read_case_context_runtime_tool(run_ctx.case_context_snapshot)
+        except ValueError as exc:
+            raise DeepAgentError(f"tool_runtime read_case_context invalid snapshot: {exc}") from exc
+        specs.append(
+            ToolSpec(
+                name=READ_CASE_CONTEXT_TOOL_NAME,
+                realm=Realm.HOST_CONTEXT,
+                access="read",
+                side_effect=False,
+                mints_evidence=False,
+                required_context=("case_context_snapshot",),
+            )
+        )
+        catalog[READ_CASE_CONTEXT_TOOL_NAME] = builder
     return build_runtime_tool_set(
         specs,
         catalog,
@@ -1377,6 +1415,15 @@ def _ensure_evidence_contract_not_combined_with_ecl(
 def _snapshot_output_result_json_state(session: Any) -> dict[str, str]:
     ok, payload = session.read_text_file("/output/result.json", max_chars=8 * 1024 * 1024, offset=0)
     return {"/output/result.json": payload} if ok else {}
+
+
+def _tool_result_preview_json(tool_name: str, tool_payload: dict[str, Any]) -> str:
+    preview_payload = (
+        redact_read_case_context_trace_payload(tool_payload)
+        if tool_name == READ_CASE_CONTEXT_TOOL_NAME
+        else tool_payload
+    )
+    return json.dumps(preview_payload, ensure_ascii=False)[:800]
 
 
 def _dispatch_sandbox_tool(
@@ -2495,7 +2542,7 @@ def run_tool_runtime_agent(
                             "step": counters.tool_calls_executed,
                             "tool": tool_name,
                             "args": {k: str(v)[:200] for k, v in tool_args.items()},
-                            "result_preview": json.dumps(tool_payload, ensure_ascii=False)[:800],
+                            "result_preview": _tool_result_preview_json(tool_name, tool_payload),
                             "duration_ms": duration_ms,
                             "timestamp": utc_now_iso(),
                         }

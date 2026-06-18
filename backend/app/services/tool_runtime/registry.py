@@ -11,6 +11,7 @@ from app.services.tool_runtime.sandbox_dispatch_context import SandboxDispatchCo
 class Realm(str, Enum):
     SANDBOX = "sandbox"
     HOST_DB = "host_db"
+    HOST_CONTEXT = "host_context"
     HOST_PROCESS = "host_process"
 
 
@@ -75,6 +76,8 @@ def build_runtime_tool_set(
         if spec.realm is Realm.SANDBOX:
             pass
         elif spec.realm is Realm.HOST_DB and spec.access == "read" and spec.name == "search_skill_kb":
+            pass
+        elif spec.realm is Realm.HOST_CONTEXT and spec.access == "read" and spec.name == "read_case_context":
             pass
         else:
             raise ValueError(f"realm/access not allowed for tool_runtime: {spec.realm}/{spec.access}/{spec.name}")

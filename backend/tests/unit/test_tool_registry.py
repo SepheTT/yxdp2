@@ -21,6 +21,15 @@ def _run_ctx() -> RunToolContext:
     return RunToolContext(run_id="r1", user_id="u1", is_admin=False)
 
 
+def _run_ctx_with_case_context() -> RunToolContext:
+    return RunToolContext(
+        run_id="r1",
+        user_id="u1",
+        is_admin=False,
+        case_context_snapshot={"schema_version": "case_context_snapshot_v1", "source": "synthetic_eval"},
+    )
+
+
 def _dispatch_ctx() -> SandboxDispatchContext:
     return SandboxDispatchContext(
         session=object(),
@@ -83,6 +92,8 @@ class TestToolRegistry(unittest.TestCase):
         cases = [
             ToolSpec("query_data_table", Realm.HOST_DB, "read", False, False),
             ToolSpec("search_skill_kb", Realm.HOST_DB, "write", True, True),
+            ToolSpec("read_case_context", Realm.HOST_DB, "read", False, False),
+            ToolSpec("read_case_context", Realm.HOST_CONTEXT, "write", True, False),
             ToolSpec("run_script", Realm.HOST_PROCESS, "write", True, False),
         ]
         for spec in cases:
@@ -91,9 +102,29 @@ class TestToolRegistry(unittest.TestCase):
                     build_runtime_tool_set(
                         [spec],
                         {spec.name: _builder(spec.name)},
-                        run_ctx=_run_ctx(),
+                        run_ctx=_run_ctx_with_case_context(),
                         dispatch_ctx=_dispatch_ctx(),
                     )
+
+    def test_declared_read_case_context_host_context_read_is_allowed(self):
+        spec = ToolSpec(
+            name="read_case_context",
+            realm=Realm.HOST_CONTEXT,
+            access="read",
+            side_effect=False,
+            mints_evidence=False,
+            required_context=("case_context_snapshot",),
+        )
+
+        rts = build_runtime_tool_set(
+            [spec],
+            {"read_case_context": _builder("read_case_context")},
+            run_ctx=_run_ctx_with_case_context(),
+            dispatch_ctx=_dispatch_ctx(),
+        )
+
+        self.assertEqual(rts.schemas[0]["function"]["name"], "read_case_context")
+        self.assertTrue(rts.dispatch("read_case_context", {"section": "all"}).payload["ok"])
 
     def test_required_context_is_enforced_but_kb_scope_is_not_required(self):
         spec = ToolSpec(

@@ -40,6 +40,19 @@ class TestToolRuntimeToolsAuthority(unittest.TestCase):
             },
         )
 
+    def test_read_case_context_normalizes_and_deduplicates_with_search(self):
+        self.assertEqual(
+            normalize_tool_runtime_tools(
+                ["search_skill_kb", "read_case_context", "read_case_context"],
+                runtime_mode="deep_agent",
+                execution_protocol="tool_runtime_v1",
+            ),
+            {
+                "schema_version": "tool_runtime_tools_v1",
+                "enabled_tools": ["search_skill_kb", "read_case_context"],
+            },
+        )
+
     def test_dict_shapes_are_accepted_but_object_entries_are_rejected(self):
         self.assertEqual(
             normalize_tool_runtime_tools(
@@ -79,10 +92,13 @@ class TestToolRuntimeToolsAuthority(unittest.TestCase):
         req = CreateSkillVersionRequest(
             runtime_mode="deep_agent",
             execution_protocol="tool_runtime_v1",
-            tool_runtime_tools=["search_skill_kb"],
+            tool_runtime_tools=["search_skill_kb", "read_case_context"],
         )
 
-        self.assertEqual(req.model_dump(exclude_unset=True)["tool_runtime_tools"], ["search_skill_kb"])
+        self.assertEqual(
+            req.model_dump(exclude_unset=True)["tool_runtime_tools"],
+            ["search_skill_kb", "read_case_context"],
+        )
 
 
 if __name__ == "__main__":

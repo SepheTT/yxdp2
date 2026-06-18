@@ -136,6 +136,57 @@ class TestGeneralDefaultNoRegression(unittest.TestCase):
         update_calls = [c for c in conn.execute.call_args_list if "UPDATE general_runs" in str(c)]
         self.assertTrue(len(update_calls) >= 1)
 
+    @patch(f"{_SVC}._execute_default", return_value={"output": "ok", "artifacts": [], "warnings": []})
+    @patch(f"{_SVC}._build_skill_runtime_tools", return_value=([], {}, None))
+    @patch(f"{_SVC}._build_file_role_context", return_value={"system": "", "data": ""})
+    @patch(f"{_SVC}.fetch_one", return_value=None)
+    @patch(f"{_SVC}.execute")
+    def test_tool_runtime_context_is_not_persisted_in_options_or_inputs(
+        self,
+        mock_exec,
+        _mock_fetch_one,
+        _mock_file_role_context,
+        _mock_build_tools,
+        _mock_execute_default,
+    ):
+        from app.services.general_task_service import run_skill_sync
+
+        conn = _mock_conn()
+        version = {
+            "skill_version_id": "sv-1",
+            "skill_id": "sk-1",
+            "logic_notes": "You are helpful.",
+            "output_schema_json": None,
+            "clinical_intent": None,
+            "skill_md_path": None,
+            "runtime_mode": "default",
+        }
+        snapshot = {
+            "schema_version": "case_context_snapshot_v1",
+            "source": "synthetic_eval",
+            "patient_context": {"age": 72},
+        }
+
+        run_skill_sync(
+            conn,
+            skill_id="sk-1",
+            version=version,
+            input_text="hello",
+            lifecycle_enforcement="allow_non_active",
+            run_purpose="eval",
+            user_id="u1",
+            options_override={"ordinary": "option"},
+            tool_runtime_context={"case_context_snapshot": snapshot},
+        )
+
+        serialized_execute_args = json.dumps(
+            [call.args for call in mock_exec.call_args_list],
+            ensure_ascii=False,
+            default=str,
+        )
+        self.assertNotIn("case_context_snapshot", serialized_execute_args)
+        self.assertIn("ordinary", serialized_execute_args)
+
 
 # ─── 3. runtime_status=failed blocks list/match/run ─────────────────
 

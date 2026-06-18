@@ -30,6 +30,7 @@ class CreateCaseRequest(BaseModel):
     case_name: str
     input_text: str
     input_files: Optional[List[str]] = None
+    context_snapshot: Optional[dict[str, Any]] = None
     expected_output: Optional[str] = None
     assertions: List[AssertionItem] = Field(default_factory=list)
 
@@ -38,8 +39,16 @@ class UpdateCaseRequest(BaseModel):
     case_name: Optional[str] = None
     input_text: Optional[str] = None
     input_files: Optional[List[str]] = None
+    context_snapshot: Optional[dict[str, Any]] = None
     expected_output: Optional[str] = None
     assertions: Optional[List[AssertionItem]] = None
+
+
+def _case_update_payload(payload: UpdateCaseRequest) -> dict[str, Any]:
+    data = payload.model_dump(exclude_none=True)
+    if "context_snapshot" in payload.model_fields_set:
+        data["context_snapshot"] = payload.context_snapshot
+    return data
 
 
 class EvalConfig(BaseModel):
@@ -115,7 +124,7 @@ def update_case(
 ):
     _check_owner_or_admin(conn, skill_id, user_id, role=_current_user.role)
     try:
-        case = skill_eval_service.update_eval_case(conn, skill_id, case_id, payload.model_dump(exclude_none=True))
+        case = skill_eval_service.update_eval_case(conn, skill_id, case_id, _case_update_payload(payload))
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return ok(case)
