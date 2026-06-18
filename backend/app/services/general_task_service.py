@@ -1130,6 +1130,18 @@ def _resolve_external_facade_runtime_files_with_warnings(
     return [normalized_rows[file_id] for file_id in requested_ids if file_id in normalized_rows], []
 
 
+def _contains_case_context_snapshot_key(value: Any) -> bool:
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if str(key) == "case_context_snapshot":
+                return True
+            if _contains_case_context_snapshot_key(item):
+                return True
+    elif isinstance(value, list):
+        return any(_contains_case_context_snapshot_key(item) for item in value)
+    return False
+
+
 def run_skill_sync(
     conn: Any,
     *,
@@ -1147,6 +1159,7 @@ def run_skill_sync(
     run_id_override: str | None = None,
     scheduled_task_id: str | None = None,
     options_override: Optional[dict[str, Any]] = None,
+    tool_runtime_context: Optional[dict[str, Any]] = None,
     parent_run_id: str | None = None,
 ) -> dict:
     """Synchronous skill execution with mandatory audit record.
@@ -1168,6 +1181,17 @@ def run_skill_sync(
     execution_protocol = _resolve_execution_protocol(version)
     explicit_kb_scope = _extract_explicit_kb_scope(options_override)
     explicit_data_source_scope = _extract_explicit_data_source_scope(options_override)
+    if _contains_case_context_snapshot_key(options_override):
+        raise ValueError("case_context_snapshot_not_allowed_in_options")
+    case_context_snapshot = None
+    if tool_runtime_context is not None:
+        if not isinstance(tool_runtime_context, dict):
+            raise ValueError("tool_runtime_context_must_be_object")
+        from app.services.tool_runtime.case_context_snapshot import normalize_case_context_snapshot
+
+        case_context_snapshot = normalize_case_context_snapshot(
+            tool_runtime_context.get("case_context_snapshot")
+        )
 
     # Runtime checks
     if runtime_mode == "deep_agent" and version.get("runtime_status") != "ready":
@@ -1488,6 +1512,7 @@ def run_skill_sync(
                 run_user_id=user_id,
                 run_is_admin=is_admin,
                 run_department_id=_run_dept_id,
+                case_context_snapshot=case_context_snapshot,
             )
         else:
             runtime_tools, runtime_executors, lr_trace = _build_skill_runtime_tools(
@@ -3474,6 +3499,7 @@ def _execute_deep_agent(
     run_user_id: str = "",
     run_is_admin: bool = False,
     run_department_id: str | None = None,
+    case_context_snapshot: dict[str, Any] | None = None,
 ) -> dict:
     """Execute deep agent run using bound files snapshot."""
     import json as json_mod
@@ -3620,6 +3646,7 @@ def _execute_deep_agent(
             is_admin=run_is_admin,
             department_id=run_department_id,
             kb_scope=_extract_explicit_kb_scope(runtime_options),
+            case_context_snapshot=case_context_snapshot,
         )
         return run_tool_runtime_agent(
             run_id=run_id,

@@ -76,6 +76,18 @@ class TestToolRuntimePromptTools(unittest.TestCase):
         )
         self.assertNotIn("仅拥有 4 个工具", prompt)
 
+    def test_prompt_renders_case_context_evidence_boundary(self):
+        prompt = self._prompt(
+            tool_schemas=[
+                *_SANDBOX_SCHEMAS,
+                {"type": "function", "function": {"name": "read_case_context"}},
+            ]
+        )
+
+        self.assertIn("read_case_context", prompt)
+        self.assertIn("病例事实只用于推理", prompt)
+        self.assertIn("不要把病例事实写入最终", prompt)
+
     def test_code_block_nudge_uses_same_dynamic_tool_list(self):
         from app.services.deep_agent_tool_runtime_service import _build_tool_call_only_nudge
 

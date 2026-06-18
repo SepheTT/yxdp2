@@ -60,6 +60,17 @@ class TestRunToolContextWiring(unittest.TestCase):
         self.assertTrue(ctx.is_admin)
         self.assertEqual(ctx.department_id, "dept-1")
 
+    def test_execute_deep_agent_passes_case_context_snapshot_to_tool_runtime(self):
+        snapshot = {
+            "schema_version": "case_context_snapshot_v1",
+            "source": "synthetic_eval",
+            "patient_context": {"age": 72},
+        }
+
+        ctx = self._drive_execute_deep_agent(case_context_snapshot=snapshot)
+
+        self.assertEqual(ctx.case_context_snapshot, snapshot)
+
     def test_execute_deep_agent_normalizes_missing_user_to_system(self):
         ctx = self._drive_execute_deep_agent()
 
@@ -77,7 +88,63 @@ class TestRunToolContextWiring(unittest.TestCase):
         self.assertIn("run_user_id", execute_params)
         self.assertIn("run_is_admin", execute_params)
         self.assertIn("run_department_id", execute_params)
+        self.assertIn("case_context_snapshot", execute_params)
         self.assertIn("run_tool_context", runtime_params)
+
+    def test_options_cannot_carry_case_context_snapshot(self):
+        from app.services import general_task_service as gts
+
+        self.assertTrue(gts._contains_case_context_snapshot_key({"case_context_snapshot": {}}))
+        self.assertTrue(gts._contains_case_context_snapshot_key({"skill_run_context": {"case_context_snapshot": {}}}))
+        self.assertFalse(gts._contains_case_context_snapshot_key({"skill_run_context": {"kb_scope": {}}}))
+
+    def test_run_skill_sync_threads_tool_runtime_context_to_execute_deep_agent(self):
+        from app.services import general_task_service as gts
+
+        snapshot = {
+            "schema_version": "case_context_snapshot_v1",
+            "source": "synthetic_eval",
+            "patient_context": {"age": 72},
+        }
+        captured: dict = {}
+
+        def _fake_execute_deep_agent(*args, **kwargs):
+            captured.update(kwargs)
+            return {"output": "ok", "artifacts": [], "warnings": [], "trace": {}, "sandbox_session_id": None}
+
+        version = {
+            "skill_version_id": "sv-1",
+            "skill_id": "sk-1",
+            "runtime_mode": "deep_agent",
+            "runtime_status": "ready",
+            "execution_protocol": "tool_runtime_v1",
+            "bundle_root_path": "/tmp/synthetic-bundle",
+        }
+        conn = MagicMock()
+        conn.commit = MagicMock()
+
+        with patch.object(gts, "_ensure_skill_runs_create_accept"), \
+                patch.object(gts, "_enrich_version_with_skill_metadata", side_effect=lambda conn, version, **kw: version), \
+                patch.object(gts, "_build_file_role_context", return_value={"system": "", "data": "", "has_visible_samples": False}), \
+                patch("app.services.general_agent_runtime_service.resolve_bound_files", return_value=[]), \
+                patch.object(gts, "fetch_one", side_effect=[None, None, {"run_id": "run-ctx"}]), \
+                patch.object(gts, "execute"), \
+                patch.object(gts, "append_general_run_event"), \
+                patch.object(gts, "_execute_deep_agent", side_effect=_fake_execute_deep_agent):
+            gts.run_skill_sync(
+                conn,
+                skill_id="sk-1",
+                version=version,
+                input_text="hi",
+                lifecycle_enforcement="allow_non_active",
+                run_purpose="eval",
+                options_override={"ordinary": "option"},
+                tool_runtime_context={"case_context_snapshot": snapshot},
+            )
+
+        self.assertEqual(captured.get("case_context_snapshot")["source"], "synthetic_eval")
+        self.assertEqual(captured.get("case_context_snapshot")["patient_context"], {"age": 72})
+        self.assertEqual(captured.get("runtime_options"), {"ordinary": "option"})
 
     def test_background_runner_threads_department_id_into_execute_deep_agent(self):
         """Behavioral: drive _run_task with a mocked general_runs row and assert

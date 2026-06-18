@@ -18,6 +18,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Optional
 
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, get_conn, utc_now_iso
+from app.services.tool_runtime.case_context_snapshot import normalize_eval_case_context_snapshot
 
 logger = logging.getLogger(__name__)
 
@@ -88,18 +89,21 @@ def create_eval_case(conn: Any, skill_id: str, payload: dict) -> dict:
     now = utc_now_iso()
     case_id = str(uuid.uuid4())
     assertions = payload.get("assertions", [])
+    context_snapshot = normalize_eval_case_context_snapshot(payload.get("context_snapshot"))
 
     execute(
         conn,
         """INSERT INTO skill_eval_cases
-           (case_id, skill_id, case_name, input_text, input_files, expected_output, assertions, is_active, created_at, updated_at)
-           VALUES (%s, %s, %s, %s, %s, %s, %s, TRUE, %s, %s)""",
+           (case_id, skill_id, case_name, input_text, input_files, context_snapshot_json,
+            expected_output, assertions, is_active, created_at, updated_at)
+           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, TRUE, %s, %s)""",
         (
             case_id,
             skill_id,
             payload["case_name"],
             payload["input_text"],
             dumps_json(payload.get("input_files")) if payload.get("input_files") else None,
+            dumps_json(context_snapshot) if context_snapshot is not None else None,
             payload.get("expected_output"),
             dumps_json(assertions),
             now,
@@ -112,6 +116,7 @@ def create_eval_case(conn: Any, skill_id: str, payload: dict) -> dict:
         "case_name": payload["case_name"],
         "input_text": payload["input_text"],
         "input_files": payload.get("input_files"),
+        "context_snapshot": context_snapshot,
         "expected_output": payload.get("expected_output"),
         "assertions": assertions,
         "is_active": True,
@@ -142,19 +147,25 @@ def update_eval_case(conn: Any, skill_id: str, case_id: str, payload: dict) -> d
     case_name = payload.get("case_name", row["case_name"])
     input_text = payload.get("input_text", row["input_text"])
     input_files = payload.get("input_files")
+    if "context_snapshot" in payload:
+        _context_snapshot = normalize_eval_case_context_snapshot(payload.get("context_snapshot"))
+        context_snapshot_json = dumps_json(_context_snapshot) if _context_snapshot is not None else None
+    else:
+        context_snapshot_json = row.get("context_snapshot_json")
     expected_output = payload.get("expected_output", row.get("expected_output"))
     assertions = payload.get("assertions")
 
     execute(
         conn,
         """UPDATE skill_eval_cases
-           SET case_name = %s, input_text = %s, input_files = %s,
+           SET case_name = %s, input_text = %s, input_files = %s, context_snapshot_json = %s,
                expected_output = %s, assertions = %s, updated_at = %s
            WHERE case_id = %s""",
         (
             case_name,
             input_text,
             dumps_json(input_files) if input_files is not None else row.get("input_files"),
+            context_snapshot_json,
             expected_output,
             dumps_json(assertions) if assertions is not None else row.get("assertions"),
             now,
@@ -189,6 +200,17 @@ def _hydrate_case(row: dict) -> dict:
                 d[field] = _json.loads(val)
             except (ValueError, TypeError):
                 d[field] = None
+    context_snapshot = d.get("context_snapshot_json")
+    if isinstance(context_snapshot, str):
+        try:
+            d["context_snapshot"] = _json.loads(context_snapshot)
+        except (ValueError, TypeError):
+            d["context_snapshot"] = None
+    elif isinstance(context_snapshot, dict):
+        d["context_snapshot"] = context_snapshot
+    else:
+        d["context_snapshot"] = None
+    d.pop("context_snapshot_json", None)
     return d
 
 
@@ -457,6 +479,11 @@ def _run_with_skill(
                 return {"output_text": None, "duration_ms": 0, "error_text": "version not found"}
 
             input_files = case_data.get("input_files") or []
+            tool_runtime_context = (
+                {"case_context_snapshot": case_data.get("context_snapshot")}
+                if case_data.get("context_snapshot") is not None
+                else None
+            )
             result = run_skill_sync(
                 conn,
                 skill_id=skill_id,
@@ -469,6 +496,7 @@ def _run_with_skill(
                 temperature_override=eval_config.get("eval_temperature"),
                 lifecycle_enforcement="allow_non_active",
                 run_purpose="eval",
+                tool_runtime_context=tool_runtime_context,
             )
             duration_ms = int((time.monotonic() - start_ts) * 1000)
             return {
@@ -506,6 +534,11 @@ def _run_baseline(
         try:
             with get_conn() as conn:
                 input_files = case_data.get("input_files") or []
+                tool_runtime_context = (
+                    {"case_context_snapshot": case_data.get("context_snapshot")}
+                    if case_data.get("context_snapshot") is not None
+                    else None
+                )
                 result = run_skill_sync(
                     conn,
                     skill_id=skill_id,
@@ -518,6 +551,7 @@ def _run_baseline(
                     temperature_override=eval_config.get("eval_temperature"),
                     lifecycle_enforcement="allow_non_active",
                     run_purpose="eval",
+                    tool_runtime_context=tool_runtime_context,
                 )
                 duration_ms = int((time.monotonic() - start_ts) * 1000)
                 return {

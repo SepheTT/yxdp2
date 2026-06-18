@@ -4,7 +4,7 @@ from typing import Any
 
 
 TOOL_RUNTIME_TOOLS_SCHEMA_VERSION = "tool_runtime_tools_v1"
-SUPPORTED_TOOL_RUNTIME_HOST_TOOLS = frozenset({"search_skill_kb"})
+SUPPORTED_TOOL_RUNTIME_HOST_TOOLS = frozenset({"search_skill_kb", "read_case_context"})
 
 
 def normalize_tool_runtime_tools(

@@ -22,6 +22,7 @@ class RunToolContext:
     kb_scope: dict[str, Any] | None = None
     data_scope: dict[str, Any] | None = None
     rule_scope: dict[str, Any] | None = None
+    case_context_snapshot: dict[str, Any] | None = None
     audit_source_context: dict[str, Any] | None = None
     cancellation: dict[str, Any] | None = None
 
@@ -36,6 +37,7 @@ class RunToolContext:
             "kb_scope",
             "data_scope",
             "rule_scope",
+            "case_context_snapshot",
             "audit_source_context",
             "cancellation",
         }
@@ -67,4 +69,3 @@ class RunToolContext:
         if not self.supports_field(name):
             return False
         return getattr(self, name) is not None
-
