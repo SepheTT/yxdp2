@@ -25,6 +25,7 @@ SETUP_REQUIRED_STATUS = "setup_required"
 BLOCKED_STATUS = "blocked"
 UNSUPPORTED_STATUS = "unsupported"
 MAX_BATCH_READINESS_ITEMS = 100
+TENANT_SCOPED_EXPOSURE_ADAPTERS = {"case_review_pdf", "clinical_table_batch", "clinical_prescription_review"}
 
 
 class ExternalExposureReadinessError(Exception):
@@ -206,9 +207,9 @@ def resolve_external_api_readiness_for_profile(
     """Resolve external API readiness for a Phase 2 deployment profile.
 
     This is the profile-level adapter over the existing version readiness
-    resolver. It deliberately treats tenant_id=NULL exposure as the hospital
-    offline deployment truth. Per-tenant exposures are surfaced as warnings,
-    not silently selected.
+    resolver. General APIs still prefer tenant_id=NULL exposures as the offline
+    deployment truth. Clinical review APIs use tenant-scoped exposures because
+    the admin service requires a tenant facade user for those adapters.
     """
     profile_items = _profile_items(deployment_profile)
     external_ids = sorted({item["external_skill_id"] for item in profile_items})
@@ -250,8 +251,19 @@ def resolve_external_api_readiness_for_profile(
         rows_for_ext = exposure_rows_by_ext.get(ext_id, [])
         global_rows = [row for row in rows_for_ext if row.get("tenant_id") is None]
         active_global_rows = [row for row in global_rows if row.get("status") == "active"]
-        tenant_exposure_count = max(0, len(rows_for_ext) - len(global_rows))
-        selected_exposure = active_global_rows[0] if active_global_rows else (global_rows[0] if global_rows else None)
+        tenant_rows = [row for row in rows_for_ext if row.get("tenant_id") is not None]
+        active_tenant_rows = [row for row in tenant_rows if row.get("status") == "active"]
+        tenant_exposure_count = len(tenant_rows)
+        active_tenant_exposure_count = len(active_tenant_rows)
+        adapter_kind_hint = _first_adapter_kind(active_global_rows, active_tenant_rows, global_rows, tenant_rows)
+        tenant_scoped_required = _requires_tenant_scoped_exposure(adapter_kind_hint)
+        selected_exposure = _select_profile_exposure(
+            active_global_rows=active_global_rows,
+            global_rows=global_rows,
+            active_tenant_rows=active_tenant_rows,
+            tenant_rows=tenant_rows,
+            tenant_scoped_required=tenant_scoped_required,
+        )
         selected_row: dict[str, Any] | None = None
         if selected_exposure:
             exp_skill_id = str(selected_exposure.get("skill_id") or "")
@@ -262,10 +274,24 @@ def resolve_external_api_readiness_for_profile(
                 selected_row = latest_by_id.get(exp_skill_id)
         if selected_row is None:
             selected_row = latest_by_code.get(skill_code)
+        if not tenant_scoped_required and selected_row is not None and not adapter_kind_hint:
+            tenant_scoped_required = _requires_tenant_scoped_exposure(_adapter_kind_from_skill_row(selected_row))
+            if tenant_scoped_required:
+                selected_exposure = _select_profile_exposure(
+                    active_global_rows=active_global_rows,
+                    global_rows=global_rows,
+                    active_tenant_rows=active_tenant_rows,
+                    tenant_rows=tenant_rows,
+                    tenant_scoped_required=True,
+                )
 
         item_warnings: list[str] = []
         item_blockers: list[str] = []
-        if tenant_exposure_count:
+        if tenant_scoped_required and active_tenant_rows and global_rows:
+            item_warnings.append("global exposure also exists; tenant-scoped exposure used for clinical readiness")
+        elif tenant_scoped_required and active_global_rows and not active_tenant_rows:
+            item_warnings.append("clinical adapter is using a global exposure; admin-created exposures should be tenant-scoped")
+        elif tenant_exposure_count:
             item_warnings.append("per-tenant exposures also exist; global exposure used for offline readiness")
         if selected_row is None:
             item = {
@@ -291,12 +317,22 @@ def resolve_external_api_readiness_for_profile(
 
         readiness = _resolve_external_exposure_readiness_from_row(conn, selected_row, tenant_id=None)
         exposure_status = "absent"
-        if active_global_rows:
-            exposure_status = "active"
-        elif global_rows:
-            exposure_status = "inactive"
+        selected_exposure_scope = None
+        if selected_exposure:
+            selected_exposure_scope = "tenant" if selected_exposure.get("tenant_id") is not None else "global"
+        if tenant_scoped_required:
+            if active_tenant_rows or active_global_rows:
+                exposure_status = "active"
+            elif tenant_rows or global_rows:
+                exposure_status = "inactive"
+        else:
+            if active_global_rows:
+                exposure_status = "active"
+            elif global_rows:
+                exposure_status = "inactive"
         if exposure_status != "active":
-            item_blockers.append(f"global exposure {exposure_status}")
+            exposure_label = "tenant exposure" if tenant_scoped_required else "global exposure"
+            item_blockers.append(f"{exposure_label} {exposure_status}")
         if readiness.get("status") != READY_STATUS:
             item_blockers.extend(
                 f"{blocker.get('code')}: {blocker.get('message')}"
@@ -326,8 +362,10 @@ def resolve_external_api_readiness_for_profile(
             "bundle_status": readiness.get("bundle_status"),
             "exposure_status": exposure_status,
             "exposure_id": selected_exposure.get("exposure_id") if selected_exposure else None,
+            "selected_exposure_scope": selected_exposure_scope,
             "exposure_skill_version_id": selected_exposure.get("skill_version_id") if selected_exposure else None,
             "tenant_exposure_count": tenant_exposure_count,
+            "active_tenant_exposure_count": active_tenant_exposure_count,
             "contract_status": readiness.get("contract_status"),
             "contract_source": readiness.get("contract_source"),
             "interface": readiness.get("interface"),
@@ -796,6 +834,55 @@ def _empty_token_summary() -> dict[str, Any]:
     }
 
 
+def _first_adapter_kind(*row_groups: list[dict[str, Any]]) -> str:
+    for rows in row_groups:
+        for row in rows:
+            value = str(row.get("adapter_kind") or "").strip()
+            if value:
+                return value
+    return ""
+
+
+def _select_profile_exposure(
+    *,
+    active_global_rows: list[dict[str, Any]],
+    global_rows: list[dict[str, Any]],
+    active_tenant_rows: list[dict[str, Any]],
+    tenant_rows: list[dict[str, Any]],
+    tenant_scoped_required: bool,
+) -> dict[str, Any] | None:
+    if tenant_scoped_required:
+        for rows in (active_tenant_rows, active_global_rows, tenant_rows, global_rows):
+            if rows:
+                return rows[0]
+        return None
+    if active_global_rows:
+        return active_global_rows[0]
+    if global_rows:
+        return global_rows[0]
+    return None
+
+
+def _adapter_kind_from_skill_row(row: dict[str, Any]) -> str:
+    raw_interface = row.get("interface_json")
+    if raw_interface is None:
+        profile = match_external_interface_profile(row)
+        if profile:
+            interface = _derive_interface(profile.contract())
+            return str((interface or {}).get("adapter_kind") or "").strip()
+        return ""
+    try:
+        contract = ExternalInterfaceV1.model_validate(_loads_json(raw_interface, {}))
+    except (ValidationError, TypeError, ValueError):
+        return ""
+    interface = _derive_interface(contract)
+    return str((interface or {}).get("adapter_kind") or "").strip()
+
+
+def _requires_tenant_scoped_exposure(adapter_kind: str) -> bool:
+    return str(adapter_kind or "").strip() in TENANT_SCOPED_EXPOSURE_ADAPTERS
+
+
 def _scope_covers_external_skill(scopes: Any, external_skill_id: str) -> bool:
     values = _loads_json(scopes, [])
     if not isinstance(values, list):
@@ -851,7 +938,11 @@ def _next_actions_for_readiness(
     if not blockers:
         return []
     actions: list[str] = []
-    if any("exposure absent" in blocker or "global exposure absent" in blocker for blocker in blockers):
+    if any("tenant exposure absent" in blocker for blocker in blockers):
+        actions.append(f"publish and activate tenant-scoped exposure {external_skill_id} for skill_code={skill_code}")
+    elif any("tenant exposure inactive" in blocker for blocker in blockers):
+        actions.append(f"activate tenant-scoped exposure {external_skill_id}")
+    elif any("exposure absent" in blocker or "global exposure absent" in blocker for blocker in blockers):
         actions.append(f"publish and activate global exposure {external_skill_id} for skill_code={skill_code}")
     elif any("exposure inactive" in blocker or "global exposure inactive" in blocker for blocker in blockers):
         actions.append(f"activate global exposure {external_skill_id}")

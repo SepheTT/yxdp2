@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import sys
 import tarfile
 from datetime import datetime
@@ -98,6 +99,13 @@ def cmd_verify_scope_audit(args: argparse.Namespace) -> int:
         confirmation = audit.get("manual_confirmation")
         confirmation = confirmation if isinstance(confirmation, dict) else {}
         confirmed_by = confirmation.get("confirmed_by")
+        autosigned_validation_only = confirmation.get("autosigned_validation_only") is True
+        checked["autosigned_validation_only"] = autosigned_validation_only
+        if autosigned_validation_only and os.environ.get("OFFLINE_ACCEPTANCE_AUTOSIGN_OK") != "1":
+            errors.append(
+                "manual_confirmation is marked autosigned_validation_only=true; "
+                "this validation-machine-only audit cannot authorize a normal hospital import"
+            )
         if confirmation.get("accepted") is not True:
             errors.append(
                 "manual sign-off required but manual_confirmation.accepted != true "

@@ -236,6 +236,24 @@ class TestRetrievalIndexJudgmentMatrix(unittest.TestCase):
         )
         self.assertEqual(status, "pass")
 
+    def test_skipped_placeholder_docs_do_not_block_index_pass(self) -> None:
+        # Runtime seeds may include optional placeholder KB rows with no source
+        # file. Once reindex_kb.py marks them skipped, they should be visible
+        # in the report but not treated as in-flight work.
+        status, reasons, _ = integrity.decide(
+            pg_summary(
+                docs_total=7,
+                searchable_docs=2,
+                pending_docs=0,
+                skipped_docs=5,
+                kb_chunks=25,
+                chunks_total=25,
+            ),
+            qdrant_summary(kb_points=23),
+        )
+        self.assertEqual(status, "pass")
+        self.assertTrue(any("KB docs=7" in r for r in reasons))
+
     def test_pg_unreachable_fails(self) -> None:
         status, reasons, _ = integrity.decide(
             {"reachable": False, "error": "connection refused"},

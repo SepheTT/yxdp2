@@ -153,6 +153,12 @@ cd /opt/medai-offline/medai-offline-20260609
 并把 JSON 报告写入 `reports/`。看到 `"ok": true` 才能继续部署；失败时按报告里
 的 `blockers` 重新传包或联系研发重新生成交付目录。
 
+如果这是交付给医院前的验证机演练，请按部署手册“2.1 验证机完整验收”运行
+`./acceptance-harness.sh --execute --dedicated-validation-machine`，并提供代表性多页
+PDF 与 external API token。不要在正式验收中使用 `--accept-skipped-smoke`；它只适合
+没有真实 token/PDF 时的纯静态演练，不能证明 external API、OCR 或运行时模型可用。
+`--require-model` 也只是配置级断言，实际模型以真实 smoke/运行诊断为准。
+
 也可以手工核对 SHA256：
 
 ```bash

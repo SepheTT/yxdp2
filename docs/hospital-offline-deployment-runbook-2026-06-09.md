@@ -81,6 +81,37 @@ cd /opt/yxdp2-main.new/offline-delivery/medai-offline-20260609
 SHA256 与 manifest 一致、`scripts_included`/`docs_included` 列出的文件齐全且脚本
 可执行、`hospital.env.example` 存在。
 
+### 2.1 验证机完整验收（交付给医院前）
+
+如果有专用验证机，应先在验证机上跑完整验收，再把包交给院内运维。这个步骤不是
+简单看 Docker 是否启动，而是把安装、seed 导入、KB/Qdrant、external readiness、
+external smoke、医保申诉 fixture 回归串起来，并生成 `offline-acceptance-report/v1`
+和底层 JSON 回执。
+
+推荐命令：
+
+```bash
+cd /opt/medai-offline/medai-offline-20260609
+
+./acceptance-harness.sh --execute --dedicated-validation-machine \
+  --deploy-dir /data/aiqc/medai \
+  --env ./hospital.env \
+  --base-url http://127.0.0.1 \
+  --smoke-file /path/to/representative-multipage.pdf \
+  --external-api-token-file /path/to/external-api-token.txt
+```
+
+正式验收必须提供代表性多页 PDF 和 external API token，让 `病历质控0519`、
+`病历质控0603` 真实走一次 external API、OCR 和运行时模型链路。缺少 smoke 文件或
+token 时，harness 默认会把真实 smoke 未执行记为 blocker。
+
+`--accept-skipped-smoke` 只能用于纯离线/静态演练：它会把“没有真实 smoke”降级为
+warning，但不会证明 external API、OCR、运行时实际模型可用。正式交付验收不要使用。
+
+`--require-model <model-name>` 只是配置级断言：它检查有效配置里是否精确包含目标模型名，
+不能替代真实运行时模型证明。如果要确认“UI 显示 27B，实际也跑 27B”，仍必须看真实
+smoke 或运行诊断证据。
+
 默认情况下，大的 release 包使用硬链接放入交付目录，避免在中间机上重复占用 7GB。如果需要真正复制文件，例如交付目录在另一个磁盘上，执行：
 
 ```bash

@@ -15,6 +15,8 @@
 #   - docs_included entries exist
 #   - hospital.env.example exists
 #   - inner scripts/ payload (hospital-offline-*.sh + lib) is present
+#   - release package payload contains container-run scripts needed by verify,
+#     KB reindex, Qdrant initialization, and business regression
 #
 # Output: JSON report (schema offline-delivery-dir-validate-report/v1) written
 # to <delivery-dir>/reports/ and printed to stdout. Exit 0 iff no blockers.
@@ -87,6 +89,7 @@ import hashlib
 import json
 import os
 import sys
+import tarfile
 from datetime import datetime
 from pathlib import Path
 
@@ -103,6 +106,7 @@ DEFAULT_SCRIPTS = [
     "install.sh",
     "import-seed.sh",
     "verify.sh",
+    "acceptance-harness.sh",
     "validate_offline_delivery_dir.sh",
 ]
 DEFAULT_DOCS = [
@@ -117,6 +121,7 @@ INNER_SCRIPTS = [
     "scripts/hospital-offline-check-env.sh",
     "scripts/hospital-offline-import-seed.sh",
     "scripts/hospital-offline-verify.sh",
+    "scripts/hospital-offline-acceptance-harness.sh",
     "scripts/report_external_api_readiness.py",
     "scripts/external_api_smoke.py",
 ]
@@ -125,6 +130,26 @@ INNER_FILES = [
     "scripts/lib/import_seed_checks.py",
     "scripts/lib/merge_hospital_env.py",
     "scripts/lib/deployment_profile.py",
+]
+RELEASE_REQUIRED_FILES = [
+    "RELEASE.json",
+    "docker-compose.prod.yml",
+    ".env.production.template",
+    "scripts/deploy.sh",
+    "scripts/backup.sh",
+    "scripts/restore.sh",
+    "scripts/import_seed.py",
+    "scripts/reindex_kb.py",
+    "scripts/init_qdrant.py",
+    "scripts/check_retrieval_index_integrity.py",
+    "scripts/report_effective_offline_config.py",
+    "scripts/report_external_api_readiness.py",
+    "scripts/external_api_smoke.py",
+    "scripts/run_yibao_appeal_regression.py",
+    "tasks/regression/yibao-appeal/golden-assertions-v1.json",
+    "backend/app/data/skill_templates/yibao_appeal/scripts/assemble_external_result.py",
+    "backend/app/data/skill_templates/yibao_appeal/scripts/reconcile.py",
+    "backend/tests/skill_templates/yibao_audit/fixtures.py",
 ]
 
 
@@ -138,6 +163,20 @@ def sha256_file(path: Path) -> str:
         for chunk in iter(lambda: fh.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def release_payload_names(path: Path) -> set[str]:
+    names: set[str] = set()
+    with tarfile.open(path, "r:gz") as tar:
+        for member in tar:
+            raw = member.name.strip("/")
+            if not raw:
+                continue
+            parts = raw.split("/", 1)
+            rel = parts[1] if len(parts) == 2 else parts[0]
+            if rel:
+                names.add(rel)
+    return names
 
 
 manifest = None
@@ -234,6 +273,25 @@ if isinstance(manifest, dict):
                 )
             else:
                 add_check("release_package_sha256", "pass", actual)
+                try:
+                    payload = release_payload_names(release_path)
+                except Exception as exc:  # noqa: BLE001
+                    add_check("release_payload_readable", "fail", f"{type(exc).__name__}: {exc}")
+                    blockers.append(
+                        f"cannot inspect release package payload ({release_name}): {type(exc).__name__}: {exc}"
+                    )
+                else:
+                    add_check(
+                        "release_payload_readable",
+                        "pass",
+                        f"entries={len(payload)} required={len(RELEASE_REQUIRED_FILES)}",
+                    )
+                    for rel in RELEASE_REQUIRED_FILES:
+                        if rel in payload:
+                            add_check(f"release_payload:{rel}", "pass", "")
+                        else:
+                            add_check(f"release_payload:{rel}", "fail", "missing")
+                            blockers.append(f"release package missing required payload file: {rel}")
 
     # --- runtime seed package ---
     seed = manifest.get("runtime_seed") or {}

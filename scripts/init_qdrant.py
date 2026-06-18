@@ -157,10 +157,10 @@ def main():
             for key in r.keys("arq:*"):
                 key_type = r.type(key)
                 key_str = key.decode() if isinstance(key, bytes) else key
-                # arq:kb_ingest and arq:queue should be lists, health-check should be strings
+                # ARQ queues are sorted sets; health-check keys are strings.
                 if key_str.endswith(":health-check"):
                     continue
-                if key_type not in (b"list", b"none", b"string"):
+                if key_type not in (b"zset", b"none", b"string"):
                     print(f"  Removing corrupted key: {key_str} (type={key_type})")
                     r.delete(key)
                     cleaned += 1
