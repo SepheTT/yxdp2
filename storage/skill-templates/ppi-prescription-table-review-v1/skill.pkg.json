@@ -1,0 +1,20 @@
+{
+  "schema_version": "skill-package/v1",
+  "pack_format": "deep_agent_bundle",
+  "entry": "SKILL.md",
+  "skill": {
+    "skill_code": "ppi-prescription-table-review-v1",
+    "skill_name": "PPI Prescription Table Review"
+  },
+  "suggested_runtime_mode": "deep_agent",
+  "suggested_execution_protocol": "tool_runtime_v1",
+  "authoring_contract": {
+    "version": "skill_authoring_contract_v1",
+    "data_sources": ["runtime_files.xlsx", "runtime_files.csv"],
+    "output_contract": "references/output_contract.md"
+  },
+  "agent_policy": {
+    "max_steps": 18,
+    "timeout_seconds": 300
+  }
+}
