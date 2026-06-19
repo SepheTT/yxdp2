@@ -46,6 +46,51 @@ For large text files, use `read_file(path, offset, max_chars)` instead of
 reading the entire file repeatedly. For binary formats, prefer a bundle script
 through `execute_command`.
 
+## Programmatic input_files smoke
+
+This is a local smoke path for authors and reviewers. It proves that a
+runtime-file skill can be imported, published, and run with a synthetic uploaded
+file. It is not product UI upload validation.
+
+Use synthetic/no-PHI files for this smoke.
+
+1. Create or reuse a `deep_agent_bundle + tool_runtime_v1` bundle.
+2. Run the static validator:
+
+   ```bash
+   PYTHONPATH=backend python3 docs/skill-authoring/validator/validate_skill_package.py \
+     storage/skill-templates/<bundle-dir>
+   ```
+
+3. Import the local package through the existing package endpoint or service:
+   - API: `POST /api/v1/skills/packages/import-local`
+   - service: `import_local_skill_package`
+4. Materialize the package:
+   - API: `POST /api/v1/skills/packages/{package_id}/materialize`
+   - service: `materialize_local_skill_package`
+5. Publish the materialized version through the existing skill publish path and
+   confirm the published version has `runtime_status=ready`.
+6. Create one synthetic upload file record:
+   - API: `POST /api/v1/files`
+   - service: `save_uploaded_files`
+7. Run the skill with the file id through the programmatic `input_files` path:
+   - API: `POST /api/v1/skill-runs`
+   - route/service path: `skill_run_router_service` -> `run_skill_sync`
+   - direct local smoke helper path, when used in tests or one-off spikes:
+     `run_skill_sync(..., runtime_file_ids=[...])`
+8. Inspect trace and artifact evidence:
+   - trace includes `list_files(path="/input")`;
+   - trace shows `execute_command` or `read_file` consuming `/input/<file>`;
+   - `/output/result.json` exists as the final artifact.
+
+If the programmatic `input_files` path works but the product UI does not show an
+upload button, classify that as a UI or `launch_contract` declaration gap. It is
+not proof that the runtime cannot process files.
+
+Uploaded file rows are not platform Evidence Tokens. If a result needs
+platform KB evidence, use the KB evidence path instead of treating file rows as
+`evidence_token_id` values.
+
 ## What This Is Not
 
 Runtime uploaded files are not platform KB evidence by themselves. If the final
@@ -58,8 +103,16 @@ SQL, or real PHI case context. Those are separate data-source families.
 ## Code Anchors
 
 - `backend/app/services/general_task_service.py`:
-  `_resolve_runtime_files_with_warnings`
+  `_resolve_runtime_files_with_warnings`, `run_skill_sync`
 - `backend/app/services/general_agent_runtime_service.py`:
   `stage_input_files`, `_stage_file_list`, `_export_parsed_text_for_pdfs`
 - `backend/app/services/deep_agent_tool_runtime_service.py`:
   `_build_tool_runtime_prompt`, `_dispatch_sandbox_tool`
+- `backend/app/services/local_skill_package_service.py`:
+  `import_local_skill_package`, `materialize_local_skill_package`
+- `backend/app/services/upload_service.py`:
+  `save_uploaded_files`
+- `backend/app/api/v1/skills.py`:
+  `import_local_package`, `materialize_skill_package_item`
+- `backend/app/api/v1/files.py`:
+  `upload_files`

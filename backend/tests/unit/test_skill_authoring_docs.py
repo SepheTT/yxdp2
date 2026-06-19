@@ -174,6 +174,36 @@ class TestSkillAuthoringDocs(unittest.TestCase):
         self.assertIn("not platform KB evidence", text)
         self.assertIn("_resolve_runtime_files_with_warnings", text)
 
+    def test_runtime_files_lifecycle_smoke_is_anchored_to_code(self):
+        text = (DOC_DIR / "RUNTIME_FILES.md").read_text(encoding="utf-8")
+        readme = (DOC_DIR / "README.md").read_text(encoding="utf-8")
+
+        self.assertIn("Programmatic input_files smoke", text)
+        self.assertIn("input_files", text)
+        self.assertIn("/input", text)
+        self.assertIn("runtime_status=ready", text)
+        self.assertIn('list_files(path="/input")', text)
+        self.assertIn("launch_contract", text)
+        self.assertIn("Programmatic input_files smoke", readme)
+        self.assertIn("RUNTIME_FILES.md", readme)
+
+        anchors = [
+            ("backend/app/services/local_skill_package_service.py", "import_local_skill_package"),
+            ("backend/app/services/local_skill_package_service.py", "materialize_local_skill_package"),
+            ("backend/app/services/upload_service.py", "save_uploaded_files"),
+            ("backend/app/services/general_task_service.py", "run_skill_sync"),
+            ("backend/app/api/v1/skills.py", "import_local_package"),
+            ("backend/app/api/v1/skills.py", "materialize_skill_package_item"),
+            ("backend/app/api/v1/files.py", "upload_files"),
+        ]
+        for rel_path, symbol in anchors:
+            with self.subTest(symbol=symbol):
+                self.assertIn(symbol, text)
+                self.assertTrue(
+                    _anchor_symbol_resolves(ROOT / rel_path, symbol),
+                    f"runtime-file lifecycle symbol missing: {symbol} in {rel_path}",
+                )
+
     def test_skill_pkg_reference_maps_runtime_consumed_vs_static_fields(self):
         text = (DOC_DIR / "SKILL_PKG_REFERENCE.md").read_text(encoding="utf-8")
         readme = (DOC_DIR / "README.md").read_text(encoding="utf-8")

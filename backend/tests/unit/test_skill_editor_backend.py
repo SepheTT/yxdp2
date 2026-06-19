@@ -103,6 +103,177 @@ class TestBuildSystemPrompt(unittest.TestCase):
 class TestPublishVersionGeneralFlexible(unittest.TestCase):
     """Test that general_flexible skills skip sandbox requirement in publish_version."""
 
+    def _publish_with_rows(self, *, version_row: dict, skill_row: dict, binding_count: int = 0):
+        from app.services.skill_service import publish_version
+
+        with patch("app.services.skill_service.fetch_one") as mock_fetch_one, \
+            patch("app.services.skill_service.execute"), \
+            patch("app.services.skill_service.utc_now_iso", return_value="2026-01-01T00:00:00Z"), \
+            patch("app.services.skill_service._run_deep_agent_preflight", return_value=("ready", None)) as mock_preflight, \
+            patch("app.services.skill_snapshot_service.create_version_snapshot", return_value={}), \
+            patch("app.services.skill_normalizer.publish_gate.validate_skill_publish") as mock_validate_publish, \
+            patch("app.services.skill_normalizer.publish_readiness.resolve_publish_readiness") as mock_readiness:
+            mock_readiness.return_value = SimpleNamespace(
+                kind="sandbox_required",
+                approved=True,
+                source_run_id="sandbox-1",
+                reason=None,
+            )
+
+            def side_effect(_conn, sql, _params=()):
+                sql_lower = sql.lower()
+                if "from skill_versions" in sql_lower:
+                    return version_row
+                if "from skills" in sql_lower:
+                    return skill_row
+                if "skill_kb_bindings" in sql_lower:
+                    return {"cnt": binding_count}
+                return None
+
+            mock_fetch_one.side_effect = side_effect
+            warnings = publish_version(MagicMock(), "skill-1", "v-1", "release note", user_id="author-1")
+
+        return warnings, mock_preflight, mock_validate_publish, mock_readiness
+
+    def test_file_only_tool_runtime_publish_suppresses_missing_kb_warning(self):
+        version_row = {
+            "skill_version_id": "v-1",
+            "validation_result": "ok",
+            "runtime_mode": "deep_agent",
+            "execution_protocol": "tool_runtime_v1",
+            "tool_runtime_tools_json": None,
+            "origin_listing_id": None,
+            "compiled_dsl_json": None,
+            "logic_notes": None,
+            "bundle_root_path": "/tmp/bundle",
+        }
+        skill_row = {
+            "skill_id": "skill-1",
+            "skill_code": "file-skill",
+            "status": "draft",
+            "archived_at": None,
+            "execution_profile": "general_flexible",
+            "visibility_scope": "private",
+            "owner_user_id": "author-1",
+            "updated_by": "author-1",
+            "publish_restricted": 0,
+            "applicable_review_type": "general",
+            "capability_type": "general",
+        }
+
+        warnings, mock_preflight, mock_validate_publish, mock_readiness = self._publish_with_rows(
+            version_row=version_row,
+            skill_row=skill_row,
+        )
+
+        self.assertNotIn("该 Skill 尚未绑定任何知识库文档，推理时将缺少指南证据支持", warnings)
+        mock_preflight.assert_called_once()
+        mock_validate_publish.assert_called_once()
+        mock_readiness.assert_called_once()
+
+    def test_search_skill_kb_tool_runtime_publish_keeps_missing_kb_warning(self):
+        version_row = {
+            "skill_version_id": "v-1",
+            "validation_result": "ok",
+            "runtime_mode": "deep_agent",
+            "execution_protocol": "tool_runtime_v1",
+            "tool_runtime_tools_json": json.dumps(
+                {"schema_version": "tool_runtime_tools_v1", "enabled_tools": ["search_skill_kb"]}
+            ),
+            "origin_listing_id": None,
+            "compiled_dsl_json": None,
+            "logic_notes": None,
+            "bundle_root_path": "/tmp/bundle",
+        }
+        skill_row = {
+            "skill_id": "skill-1",
+            "skill_code": "kb-skill",
+            "status": "draft",
+            "archived_at": None,
+            "execution_profile": "general_flexible",
+            "visibility_scope": "private",
+            "owner_user_id": "author-1",
+            "updated_by": "author-1",
+            "publish_restricted": 0,
+            "applicable_review_type": "general",
+            "capability_type": "general",
+        }
+
+        warnings, _mock_preflight, _mock_validate_publish, _mock_readiness = self._publish_with_rows(
+            version_row=version_row,
+            skill_row=skill_row,
+        )
+
+        self.assertIn("该 Skill 尚未绑定任何知识库文档，推理时将缺少指南证据支持", warnings)
+
+    def test_malformed_tool_runtime_tools_publish_keeps_missing_kb_warning(self):
+        version_row = {
+            "skill_version_id": "v-1",
+            "validation_result": "ok",
+            "runtime_mode": "deep_agent",
+            "execution_protocol": "tool_runtime_v1",
+            "tool_runtime_tools_json": "{bad json",
+            "origin_listing_id": None,
+            "compiled_dsl_json": None,
+            "logic_notes": None,
+            "bundle_root_path": "/tmp/bundle",
+        }
+        skill_row = {
+            "skill_id": "skill-1",
+            "skill_code": "malformed-tool-skill",
+            "status": "draft",
+            "archived_at": None,
+            "execution_profile": "general_flexible",
+            "visibility_scope": "private",
+            "owner_user_id": "author-1",
+            "updated_by": "author-1",
+            "publish_restricted": 0,
+            "applicable_review_type": "general",
+            "capability_type": "general",
+        }
+
+        warnings, _mock_preflight, _mock_validate_publish, _mock_readiness = self._publish_with_rows(
+            version_row=version_row,
+            skill_row=skill_row,
+        )
+
+        self.assertIn("该 Skill 尚未绑定任何知识库文档，推理时将缺少指南证据支持", warnings)
+
+    def test_non_general_publish_keeps_missing_kb_warning(self):
+        version_row = {
+            "skill_version_id": "v-1",
+            "validation_result": "ok",
+            "runtime_mode": "default",
+            "execution_protocol": "code_block_v1",
+            "tool_runtime_tools_json": None,
+            "origin_listing_id": None,
+            "compiled_dsl_json": None,
+            "logic_notes": None,
+        }
+        skill_row = {
+            "skill_id": "skill-1",
+            "skill_code": "clinical-skill",
+            "status": "draft",
+            "archived_at": None,
+            "execution_profile": "medical_strict",
+            "visibility_scope": "private",
+            "owner_user_id": "author-1",
+            "updated_by": "author-1",
+            "publish_restricted": 0,
+            "applicable_review_type": "case_review",
+            "capability_type": "evaluate",
+        }
+
+        warnings, mock_preflight, mock_validate_publish, mock_readiness = self._publish_with_rows(
+            version_row=version_row,
+            skill_row=skill_row,
+        )
+
+        self.assertIn("该 Skill 尚未绑定任何知识库文档，推理时将缺少指南证据支持", warnings)
+        mock_preflight.assert_not_called()
+        mock_validate_publish.assert_called_once()
+        mock_readiness.assert_called_once()
+
     @patch("app.services.skill_normalizer.publish_readiness.resolve_publish_readiness")
     @patch("app.services.skill_normalizer.publish_gate.validate_skill_publish")
     @patch("app.services.skill_service.utc_now_iso", return_value="2026-01-01T00:00:00Z")

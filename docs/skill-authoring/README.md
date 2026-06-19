@@ -17,7 +17,8 @@ If you are authoring a new `tool_runtime_v1` deep-agent skill:
    an example bundle.
 4. Read `PPI_V2_WALKTHROUGH.md`.
 5. Read `SEARCH_KB_EVIDENCE_TOKEN_WALKTHROUGH.md`.
-6. Read `RUNTIME_FILES.md` if the skill accepts uploaded files.
+6. Read `RUNTIME_FILES.md` if the skill accepts uploaded files; use its
+   `Programmatic input_files smoke` section to verify local `/input` staging.
 7. Read `WEAK_LLM_EXECUTION.md` before claiming a skill is weak-model ready.
 8. Read `CHART_QC_AUTHORING.md` for inpatient medical-record quality skills.
 9. Read `ECL_RETIREMENT_MATRIX.md` before claiming Evidence Token or
@@ -73,6 +74,9 @@ input_files / runtime_file_ids
 ```
 
 See `RUNTIME_FILES.md` for exact boundaries.
+For local authoring verification, follow its `Programmatic input_files smoke`
+section. That smoke validates programmatic `input_files` staging, not product
+UI upload affordances.
 
 ## Chart-QC Is A Separate Family
 

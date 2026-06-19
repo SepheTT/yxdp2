@@ -27,7 +27,7 @@ from app.services.skill_config_service import (
 from app.services.data_table_service import delete_skill_data_tables
 from app.services.skill_package_service import create_skill_package, update_skill_package_materialization
 from app.services.skill_predicates import is_skill_drift
-from app.services.tool_runtime.tool_authority import normalize_tool_runtime_tools
+from app.services.tool_runtime.tool_authority import load_tool_runtime_tools, normalize_tool_runtime_tools
 from app.skills_runtime.compiler import compile_skill
 from app.skills_runtime.validator import validate_compiled_skill
 
@@ -2364,6 +2364,28 @@ def revalidate_version(conn, skill_id: str, version_id: str) -> dict:
     return {"runtime_status": status, "runtime_error_text": error_text}
 
 
+def _should_warn_missing_kb_bindings(skill_row: dict | None, version: dict | None) -> bool:
+    """Return whether publish should warn about missing reference KB bindings."""
+
+    skill_row = skill_row or {}
+    version = version or {}
+    if (skill_row.get("execution_profile") or "") != "general_flexible":
+        return True
+    if (version.get("runtime_mode") or "default") != "deep_agent":
+        return True
+    if (version.get("execution_protocol") or "code_block_v1") != "tool_runtime_v1":
+        return True
+
+    raw_tools = version.get("tool_runtime_tools_json")
+    if raw_tools in (None, "", {}, []):
+        return False
+
+    tools = load_tool_runtime_tools(raw_tools)
+    if tools is None:
+        return True
+    return "search_skill_kb" in set(tools.get("enabled_tools") or [])
+
+
 def publish_version(
     conn,
     skill_id: str,
@@ -2591,7 +2613,10 @@ def publish_version(
         "SELECT COUNT(1) AS cnt FROM skill_kb_bindings WHERE skill_id = %s AND enabled IS TRUE AND (binding_role IS NULL OR binding_role = 'reference')",
         (skill_id,),
     )
-    if not binding_count or int(binding_count.get("cnt", 0)) == 0:
+    if (
+        (not binding_count or int(binding_count.get("cnt", 0)) == 0)
+        and _should_warn_missing_kb_bindings(skill_row, version)
+    ):
         warnings.append("该 Skill 尚未绑定任何知识库文档，推理时将缺少指南证据支持")
     if preflight_error:
         warnings.append(f"deep_agent preflight 失败: {preflight_error}")
