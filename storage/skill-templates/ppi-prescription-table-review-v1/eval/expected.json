@@ -1,0 +1,103 @@
+{
+  "schema_version": "skill_rule_regression_expected_v1",
+  "cases": [
+    {
+      "case_id": "esomeprazole_clopidogrel",
+      "input": "cases/esomeprazole_clopidogrel.csv",
+      "expected": {
+        "overall_status": "suspected_inappropriate",
+        "required_flags": ["omeprazole_or_esomeprazole_with_clopidogrel"],
+        "forbidden_flags": ["ppi_duplicate_or_pcab_combination"],
+        "required_fields": ["clinical_disclaimer", "status_legend", "dimension_assessability_legend", "rule_metadata"],
+        "forbidden_text_patterns": ["患者ID", "医生工号", "c[0-9]{7}"],
+        "required_reason_substrings_by_flag": {
+          "omeprazole_or_esomeprazole_with_clopidogrel": ["艾司奥美拉唑"]
+        },
+        "forbidden_reason_substrings_by_flag": {
+          "omeprazole_or_esomeprazole_with_clopidogrel": ["奥美拉唑、艾司奥美拉唑"]
+        }
+      }
+    },
+    {
+      "case_id": "missing_diagnosis_with_clopidogrel",
+      "input": "cases/missing_diagnosis_with_clopidogrel.csv",
+      "expected": {
+        "overall_status": "suspected_inappropriate",
+        "required_flags": ["missing_required_prescription_field", "omeprazole_or_esomeprazole_with_clopidogrel"],
+        "required_prescription_statuses": ["suspected_inappropriate"],
+        "forbidden_text_patterns": ["患者ID", "医生工号", "c[0-9]{7}"]
+      }
+    },
+    {
+      "case_id": "warfarin_monitoring",
+      "input": "cases/warfarin_monitoring.csv",
+      "expected": {
+        "overall_status": "needs_review",
+        "required_flags": ["ppi_with_warfarin_monitoring_needed"],
+        "forbidden_statuses": ["suspected_inappropriate"],
+        "forbidden_text_patterns": ["患者ID", "医生工号", "c[0-9]{7}"]
+      }
+    },
+    {
+      "case_id": "tki_absorption_review",
+      "input": "cases/tki_absorption_review.csv",
+      "expected": {
+        "overall_status": "needs_review",
+        "required_flags": ["ppi_with_tki_absorption_risk"],
+        "forbidden_statuses": ["suspected_inappropriate"],
+        "forbidden_text_patterns": ["患者ID", "医生工号", "c[0-9]{7}"]
+      }
+    },
+    {
+      "case_id": "single_esomeprazole_no_duplicate",
+      "input": "cases/single_esomeprazole_no_duplicate.csv",
+      "expected": {
+        "forbidden_flags": ["ppi_duplicate_or_pcab_combination"],
+        "forbidden_statuses": ["suspected_inappropriate"],
+        "forbidden_text_patterns": ["患者ID", "医生工号", "c[0-9]{7}"]
+      }
+    },
+    {
+      "case_id": "pcab_combination_review",
+      "input": "cases/pcab_combination_review.csv",
+      "expected": {
+        "overall_status": "needs_review",
+        "required_flags": ["ppi_duplicate_or_pcab_combination"],
+        "forbidden_statuses": ["suspected_inappropriate"],
+        "forbidden_text_patterns": ["患者ID", "医生工号", "c[0-9]{7}"]
+      }
+    },
+    {
+      "case_id": "xlsx_merged_rows_structure",
+      "input": "cases/xlsx_merged_rows_structure.xlsx",
+      "expected": {
+        "overall_status": "suspected_inappropriate",
+        "required_flags": ["omeprazole_or_esomeprazole_with_clopidogrel"],
+        "required_input_summary": {
+          "prescription_count": 2,
+          "medication_row_count": 3,
+          "ppi_prescription_count": 2
+        },
+        "forbidden_text_patterns": ["患者ID", "医生工号", "c[0-9]{7}"]
+      }
+    },
+    {
+      "case_id": "header_mismatch_fail_safe",
+      "input": "cases/header_mismatch_fail_safe.csv",
+      "expected": {
+        "overall_status": "insufficient_info",
+        "required_input_summary": {
+          "prescription_count": 0,
+          "medication_row_count": 0,
+          "ppi_prescription_count": 0
+        },
+        "forbidden_flags": [
+          "omeprazole_or_esomeprazole_with_clopidogrel",
+          "ppi_duplicate_or_pcab_combination",
+          "ppi_no_obvious_indication_context"
+        ],
+        "forbidden_text_patterns": ["患者ID", "医生工号", "c[0-9]{7}"]
+      }
+    }
+  ]
+}
