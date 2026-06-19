@@ -23,8 +23,8 @@
     },
     {
       "id": "chart_qc_authoring_contract",
-      "status": "deferred",
-      "reason": "Chart-QC belongs to clinical_method_bundle/case-oriented runner family."
+      "status": "completed_family_boundary",
+      "reason": "docs/skill-authoring/CHART_QC_AUTHORING.md documents Chart-QC as clinical_method_bundle/clinical_case family, separate from PPI deep_agent_bundle."
     },
     {
       "id": "weak_llm_execution_stability",

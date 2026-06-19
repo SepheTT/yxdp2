@@ -93,6 +93,23 @@ class TestSkillAuthoringDocs(unittest.TestCase):
         self.assertIn("not platform KB evidence", text)
         self.assertIn("_resolve_runtime_files_with_warnings", text)
 
+    def test_chart_qc_authoring_family_is_not_ppi_deep_agent_pattern(self):
+        text = (DOC_DIR / "CHART_QC_AUTHORING.md").read_text(encoding="utf-8")
+        catalog = _load_capabilities()
+        capability = next(
+            item for item in catalog["capabilities"]
+            if item["id"] == "chart_qc_authoring_contract"
+        )
+
+        self.assertEqual(capability["status"], "runtime_supported_undemonstrated")
+        self.assertEqual(capability["recommendation"], "conditional")
+        self.assertIn("clinical_method_bundle", text)
+        self.assertIn("section_schema", text)
+        self.assertIn("facts_contract", text)
+        self.assertIn("report_template", text)
+        self.assertIn("not the recommended starting point", text)
+        self.assertIn("Do not start with `tool_runtime_tools: [\"search_skill_kb\"]`", text)
+
 
 if __name__ == "__main__":
     unittest.main()

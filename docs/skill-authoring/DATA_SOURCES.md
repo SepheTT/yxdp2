@@ -65,7 +65,10 @@ contract in this checkpoint.
 
 ### `chart_qc_documents`
 
-Chart-QC belongs to a different skill family and needs a separate contract.
+Chart-QC belongs to a different skill family. Use the platform-native
+`clinical_method_bundle` path with `section_schema`, `facts_contract`,
+`report_template`, and `clinical_case` runtime adapter. See
+`CHART_QC_AUTHORING.md`.
 
 ### `case_facts_as_evidence`
 

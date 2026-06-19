@@ -250,9 +250,36 @@ uses a file path plus a symbol or stable text key, not a bare line number.
     },
     {
       "id": "chart_qc_authoring_contract",
-      "status": "future_needed",
-      "recommendation": "n/a",
-      "summary": "Chart-QC belongs to clinical_method_bundle/case-oriented runner family, not PPI-style deep_agent_bundle."
+      "status": "runtime_supported_undemonstrated",
+      "recommendation": "conditional",
+      "summary": "Chart-QC authoring should use clinical_method_bundle with section_schema, facts_contract, report_template, and clinical_case runtime adapter.",
+      "caveat": "This checkpoint documents the family boundary and code anchors; it does not publish a new Chart-QC skill or run real PHI.",
+      "anchors": [
+        {
+          "file": "docs/skill-authoring/CHART_QC_AUTHORING.md",
+          "symbol": "clinical_method_bundle"
+        },
+        {
+          "file": "backend/app/services/clinical_method_bundle_service.py",
+          "symbol": "build_clinical_method_bundle"
+        },
+        {
+          "file": "backend/app/services/clinical_method_bundle_service.py",
+          "symbol": "CLINICAL_CASE_RUNTIME_ADAPTER"
+        },
+        {
+          "file": "backend/scripts/create_bingli_zhikong_0508.py",
+          "symbol": "不沿用"
+        },
+        {
+          "file": "backend/scripts/generate_shandong_chart_qc_skill.py",
+          "symbol": "review_type=\"chart_qc_case_review\""
+        },
+        {
+          "file": "backend/scripts/eval_chart_qc_regression.py",
+          "symbol": "load_facts_contract_preset"
+        }
+      ]
     },
     {
       "id": "case_facts_as_evidence",

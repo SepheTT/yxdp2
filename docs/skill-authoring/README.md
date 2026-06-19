@@ -17,13 +17,14 @@ If you are authoring a new `tool_runtime_v1` deep-agent skill:
 4. Read `SEARCH_KB_EVIDENCE_TOKEN_WALKTHROUGH.md`.
 5. Read `RUNTIME_FILES.md` if the skill accepts uploaded files.
 6. Read `WEAK_LLM_EXECUTION.md` before claiming a skill is weak-model ready.
-7. Treat the PPI walkthrough as an observed working pattern, not a blanket
+7. Read `CHART_QC_AUTHORING.md` for inpatient medical-record quality skills.
+8. Treat the PPI walkthrough as an observed working pattern, not a blanket
    recommendation.
-8. If the skill can bind platform KB documents, use `search_skill_kb +
+9. If the skill can bind platform KB documents, use `search_skill_kb +
    Evidence Token` as the preferred authoring path.
-9. If the skill must ship frozen/offline bundle assets, use the PPI-style
+10. If the skill must ship frozen/offline bundle assets, use the PPI-style
    bundle-local path and mark the caveat.
-10. Do not assume `future_needed` capabilities exist.
+11. Do not assume `future_needed` capabilities exist.
 
 ## Today’s Executable Default
 
@@ -56,6 +57,13 @@ input_files / runtime_file_ids
 ```
 
 See `RUNTIME_FILES.md` for exact boundaries.
+
+## Chart-QC Is A Separate Family
+
+For inpatient medical-record quality skills, do not start from the PPI
+`deep_agent_bundle` pattern. Read `CHART_QC_AUTHORING.md` and use the
+clinical-method-bundle path: `section_schema + facts_contract +
+report_template + clinical_case` runtime adapter.
 
 ## Bundle-Local Fallback
 
