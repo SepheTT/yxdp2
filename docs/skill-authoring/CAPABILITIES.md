@@ -1,0 +1,239 @@
+# Skill Authoring Capabilities
+
+This file records code-backed capabilities for strong LLM authors. The
+machine-readable catalog below is intentionally conservative: every code anchor
+uses a file path plus a symbol or stable text key, not a bare line number.
+
+`status` and `recommendation` are separate fields:
+
+- `status`: what current code or real bundles prove.
+- `recommendation`: how an author should treat the capability today.
+
+## Status Values
+
+- `observed_working`: a real bundle or path uses this today.
+- `runtime_supported_undemonstrated`: runtime code supports this, but PPI v2
+  does not demonstrate it or a real worked example is missing.
+- `future_needed`: the product needs this, but authoring cannot claim it today.
+- `out_of_scope`: deliberately not part of this authoring line.
+
+## Recommendation Values
+
+- `current_default_with_caveat`: usable today, with a migration caveat.
+- `architecture_preferred_needs_example`: preferred direction, but not a
+  production default until a real example lands.
+- `conditional`: usable only when flags/context/input prerequisites are met.
+- `not_recommended`: do not use for new skills.
+- `n/a`: not applicable.
+
+## Machine-Readable Catalog
+
+<!-- skill-authoring-capabilities-json -->
+```json
+{
+  "schema_version": "skill_authoring_capabilities_v1",
+  "status_values": [
+    "observed_working",
+    "runtime_supported_undemonstrated",
+    "future_needed",
+    "out_of_scope"
+  ],
+  "recommendation_values": [
+    "current_default_with_caveat",
+    "architecture_preferred_needs_example",
+    "conditional",
+    "not_recommended",
+    "n/a"
+  ],
+  "capabilities": [
+    {
+      "id": "sandbox_tools",
+      "status": "observed_working",
+      "recommendation": "current_default_with_caveat",
+      "tools": ["read_file", "write_file", "list_files", "execute_command"],
+      "summary": "The four sandbox tools available to tool_runtime_v1 skills.",
+      "anchors": [
+        {
+          "file": "backend/app/services/deep_agent_tool_runtime_service.py",
+          "symbol": "_sandbox_tool_specs()"
+        },
+        {
+          "file": "backend/app/services/deep_agent_tool_runtime_service.py",
+          "symbol": "_build_sandbox_tool_catalog()"
+        }
+      ]
+    },
+    {
+      "id": "ppi_bundle_local_assets",
+      "status": "observed_working",
+      "recommendation": "current_default_with_caveat",
+      "summary": "PPI v2 uses bundle-local scripts, references, and SQLite through execute_command.",
+      "caveat": "This is the only real PPI v2 KB-evidence path today, but it is bundle-local and does not produce platform Evidence Tokens.",
+      "anchors": [
+        {
+          "file": "storage/skill-templates/ppi-single-agentic-v2/SKILL.md",
+          "symbol": "search-kb"
+        },
+        {
+          "file": "storage/skill-templates/ppi-single-agentic-v2/SKILL.md",
+          "symbol": "resolve-lead"
+        },
+        {
+          "file": "storage/skill-templates/ppi-single-agentic-v2/scripts/ppi_review_tools.py",
+          "symbol": "sub.add_parser(\"search-kb\")"
+        },
+        {
+          "file": "storage/skill-templates/ppi-single-agentic-v2/scripts/ppi_review_tools.py",
+          "symbol": "sub.add_parser(\"resolve-lead\")"
+        },
+        {
+          "file": "storage/skill-templates/ppi-single-agentic-v2/references/database_schema.md",
+          "symbol": "翻书工具"
+        }
+      ]
+    },
+    {
+      "id": "required_check_command_coverage",
+      "status": "observed_working",
+      "recommendation": "current_default_with_caveat",
+      "summary": "PPI required checks observe command invocation coverage; they never mutate findings.",
+      "anchors": [
+        {
+          "file": "storage/skill-templates/ppi-single-agentic-v2/references/required_checks.json",
+          "symbol": "required_checks"
+        },
+        {
+          "file": "backend/app/services/tool_runtime/required_coverage.py",
+          "symbol": "evaluate_required_coverage"
+        }
+      ]
+    },
+    {
+      "id": "search_skill_kb",
+      "status": "runtime_supported_undemonstrated",
+      "recommendation": "architecture_preferred_needs_example",
+      "host_tool": "search_skill_kb",
+      "summary": "Host KB search for tool_runtime_v1, declared through tool_runtime_tools.",
+      "caveat": "PPI v2 does not declare tool_runtime_tools and does not use this host tool. A real worked example is required before making it the default authoring path.",
+      "anchors": [
+        {
+          "file": "backend/app/services/tool_runtime/tool_authority.py",
+          "symbol": "SUPPORTED_TOOL_RUNTIME_HOST_TOOLS"
+        },
+        {
+          "file": "backend/app/services/deep_agent_tool_runtime_service.py",
+          "symbol": "_build_tool_runtime_tool_set"
+        },
+        {
+          "file": "backend/app/services/tool_runtime/search_skill_kb_tool.py",
+          "symbol": "build_search_skill_kb_runtime_tool"
+        }
+      ]
+    },
+    {
+      "id": "evidence_token",
+      "status": "runtime_supported_undemonstrated",
+      "recommendation": "architecture_preferred_needs_example",
+      "summary": "Platform-authored evidence-token contract for final result.json evidence items.",
+      "caveat": "PPI v2 does not use evidence_token_id. This requires a token-minting tool and the evidence-token feature flag.",
+      "anchors": [
+        {
+          "file": "backend/app/services/tool_runtime/evidence_tokens.py",
+          "symbol": "EvidenceTokenLedger"
+        },
+        {
+          "file": "backend/app/services/tool_runtime/evidence_tokens.py",
+          "symbol": "expand_token_to_evidence_item"
+        },
+        {
+          "file": "backend/app/services/tool_runtime/evidence_contract.py",
+          "symbol": "finalize_result_json_evidence_contract"
+        },
+        {
+          "file": "backend/app/services/deep_agent_tool_runtime_service.py",
+          "symbol": "_build_evidence_token_contract_prompt"
+        }
+      ]
+    },
+    {
+      "id": "read_case_context",
+      "status": "runtime_supported_undemonstrated",
+      "recommendation": "conditional",
+      "host_tool": "read_case_context",
+      "summary": "Read-only HOST_CONTEXT tool over a supplied case_context_snapshot.",
+      "caveat": "Runtime supports the tool, but it is flag-gated and requires case_context_snapshot. It is not a real PHI/bound-case authoring path in this phase.",
+      "anchors": [
+        {
+          "file": "backend/app/services/tool_runtime/tool_authority.py",
+          "symbol": "SUPPORTED_TOOL_RUNTIME_HOST_TOOLS"
+        },
+        {
+          "file": "backend/app/services/deep_agent_tool_runtime_service.py",
+          "symbol": "_build_tool_runtime_tool_set"
+        },
+        {
+          "file": "backend/app/services/tool_runtime/case_context_tool.py",
+          "symbol": "build_read_case_context_runtime_tool"
+        },
+        {
+          "file": "backend/app/services/tool_runtime/case_context_tool.py",
+          "symbol": "redact_read_case_context_trace_payload"
+        }
+      ]
+    },
+    {
+      "id": "runtime_files_tool_runtime_v1",
+      "status": "future_needed",
+      "recommendation": "n/a",
+      "summary": "Uploaded PDF/Excel/CSV/SQLite access is not standardized for tool_runtime_v1 authoring yet."
+    },
+    {
+      "id": "table_or_view_query_tool_runtime_v1",
+      "status": "future_needed",
+      "recommendation": "n/a",
+      "summary": "Default/general runtime has table concepts, but this is not a tool_runtime_v1 authoring contract yet."
+    },
+    {
+      "id": "chart_qc_authoring_contract",
+      "status": "future_needed",
+      "recommendation": "n/a",
+      "summary": "Chart-QC belongs to clinical_method_bundle/case-oriented runner family, not PPI-style deep_agent_bundle."
+    },
+    {
+      "id": "case_facts_as_evidence",
+      "status": "future_needed",
+      "recommendation": "n/a",
+      "summary": "Case facts as evidence require Case Evidence Token or another platform-authored evidence mechanism."
+    },
+    {
+      "id": "arbitrary_sql_for_agent",
+      "status": "out_of_scope",
+      "recommendation": "not_recommended",
+      "summary": "Do not expose arbitrary SQL to agent-authored skills."
+    },
+    {
+      "id": "host_process_tools",
+      "status": "out_of_scope",
+      "recommendation": "not_recommended",
+      "summary": "HOST_PROCESS tools are deliberately not part of this authoring map."
+    },
+    {
+      "id": "ecl_retirement",
+      "status": "out_of_scope",
+      "recommendation": "n/a",
+      "summary": "ECL retirement remains a later decision matrix, not part of this first authoring checkpoint."
+    }
+  ]
+}
+```
+
+## Today’s KB Evidence Default
+
+If a strong LLM must write a `tool_runtime_v1` skill with KB evidence today,
+use the PPI-style bundle-local path and mark it as
+`current_default_with_caveat`. Do not represent it as the platform’s preferred
+long-term evidence path.
+
+The platform-preferred direction is `search_skill_kb + Evidence Token`, but it
+needs a real worked example before becoming the default authoring pattern.
+

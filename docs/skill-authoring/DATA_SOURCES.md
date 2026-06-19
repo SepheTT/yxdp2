@@ -1,0 +1,76 @@
+# Skill Authoring Data Sources
+
+This file separates data sources that have actually worked in a real PPI v2
+bundle from data sources that runtime code supports but PPI v2 does not
+demonstrate.
+
+## Observed Working In PPI v2
+
+### `bundle_assets.local_sqlite`
+
+PPI v2 ships a bundle-local SQLite database:
+
+```text
+storage/skill-templates/ppi-single-agentic-v2/references/ppi_distilled_kb.sqlite
+```
+
+The agent does not query this database directly. It calls:
+
+```text
+python /skill/scripts/ppi_review_tools.py ...
+```
+
+The script implements `search-kb`, `resolve-lead`, and deterministic PPI query
+subcommands. This is executable today.
+
+### `bundle_assets.scripts`
+
+Bundle scripts live under `/skill/scripts` in the sandbox. PPI v2 uses
+`ppi_review_tools.py` as its primary deterministic tool surface.
+
+### `sandbox_files.work_output`
+
+`tool_runtime_v1` exposes sandbox files through `read_file`, `write_file`,
+`list_files`, and `execute_command`.
+
+## Runtime Supported, Not Demonstrated By PPI v2
+
+### `platform_references.search_skill_kb`
+
+Runtime supports a host `search_skill_kb` tool when a skill declares it through
+`tool_runtime_tools`. PPI v2 does not declare that host tool. A real worked
+example is required before this becomes the default authoring path.
+
+### `case_context.synthetic_snapshot`
+
+Runtime supports a flag-gated `read_case_context` tool over a supplied
+`case_context_snapshot`. This first authoring checkpoint does not make it a
+real PHI/bound-case data source.
+
+## Future Needed
+
+### `runtime_files.pdf_excel_csv_sqlite`
+
+Medical skills often need uploaded PDF, Excel, CSV, and SQLite files. A unified
+`tool_runtime_v1` authoring contract for those files is future work.
+
+### `tables.views`
+
+Database tables or views are not exposed as a `tool_runtime_v1` authoring
+contract in this checkpoint.
+
+### `chart_qc_documents`
+
+Chart-QC belongs to a different skill family and needs a separate contract.
+
+### `case_facts_as_evidence`
+
+Case facts cannot yet be used as platform-authored `evidence[]` entries. That
+requires Case Evidence Token or a similar future mechanism.
+
+## Practical Default
+
+If you need KB evidence today, use `bundle_assets.local_sqlite` plus bundle
+scripts, and document the caveat. Do not claim that this is the long-term
+preferred platform path.
+

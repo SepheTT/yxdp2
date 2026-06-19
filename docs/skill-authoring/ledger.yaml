@@ -1,0 +1,36 @@
+{
+  "schema_version": "skill_authoring_ledger_v1",
+  "items": [
+    {
+      "id": "validator_v0",
+      "status": "deferred",
+      "reason": "Need at least two real examples and materialize/publish round-trip before writing a validator."
+    },
+    {
+      "id": "search_skill_kb_worked_example",
+      "status": "needed",
+      "reason": "Runtime supports search_skill_kb, but PPI v2 does not demonstrate it."
+    },
+    {
+      "id": "evidence_token_worked_example",
+      "status": "needed",
+      "reason": "Runtime supports Evidence Token, but PPI v2 does not demonstrate it."
+    },
+    {
+      "id": "runtime_files_contract",
+      "status": "deferred",
+      "reason": "Uploaded PDF/Excel/CSV/SQLite files need a separate tool_runtime_v1 access contract."
+    },
+    {
+      "id": "chart_qc_authoring_contract",
+      "status": "deferred",
+      "reason": "Chart-QC belongs to clinical_method_bundle/case-oriented runner family."
+    },
+    {
+      "id": "weak_llm_execution_stability",
+      "status": "deferred",
+      "reason": "This checkpoint improves strong-LLM authoring docs, not weak-LLM execution behavior."
+    }
+  ]
+}
+
