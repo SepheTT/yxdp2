@@ -1,0 +1,19 @@
+{
+  "schema_version": "search_kb_evidence_token_demo_v1",
+  "answer": "示例答案",
+  "findings": [
+    {
+      "finding_id": "f1",
+      "status": "answered",
+      "conclusion": "示例结论由平台证据 token 支撑。",
+      "reasoning": "示例推理。",
+      "evidence": [
+        {
+          "evidence_token_id": "__TOKEN__",
+          "evidence_role": "primary",
+          "note": "This note is agent-authored and should be preserved."
+        }
+      ]
+    }
+  ]
+}

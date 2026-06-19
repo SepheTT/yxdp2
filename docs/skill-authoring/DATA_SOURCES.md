@@ -38,8 +38,10 @@ Bundle scripts live under `/skill/scripts` in the sandbox. PPI v2 uses
 ### `platform_references.search_skill_kb`
 
 Runtime supports a host `search_skill_kb` tool when a skill declares it through
-`tool_runtime_tools`. PPI v2 does not declare that host tool. A real worked
-example is required before this becomes the default authoring path.
+`tool_runtime_tools`. PPI v2 does not declare that host tool, but
+`search-kb-evidence-token-demo-v1` now demonstrates the minimal authoring
+pattern. Prefer this data source for new platform-KB skills when KB documents
+can be bound to the skill.
 
 ### `case_context.synthetic_snapshot`
 
@@ -70,7 +72,6 @@ requires Case Evidence Token or a similar future mechanism.
 
 ## Practical Default
 
-If you need KB evidence today, use `bundle_assets.local_sqlite` plus bundle
-scripts, and document the caveat. Do not claim that this is the long-term
-preferred platform path.
-
+If you need platform KB evidence today, use `platform_references.search_skill_kb`
+with token-only final evidence. Use `bundle_assets.local_sqlite` only when the
+skill must carry frozen/offline local assets, and document the caveat.

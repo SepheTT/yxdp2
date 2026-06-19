@@ -66,9 +66,9 @@ uses a file path plus a symbol or stable text key, not a bare line number.
     {
       "id": "ppi_bundle_local_assets",
       "status": "observed_working",
-      "recommendation": "current_default_with_caveat",
+      "recommendation": "conditional",
       "summary": "PPI v2 uses bundle-local scripts, references, and SQLite through execute_command.",
-      "caveat": "This is the only real PPI v2 KB-evidence path today, but it is bundle-local and does not produce platform Evidence Tokens.",
+      "caveat": "Use this for frozen/offline bundle assets. Prefer search_skill_kb + Evidence Token when platform KB binding is available.",
       "anchors": [
         {
           "file": "storage/skill-templates/ppi-single-agentic-v2/SKILL.md",
@@ -110,12 +110,20 @@ uses a file path plus a symbol or stable text key, not a bare line number.
     },
     {
       "id": "search_skill_kb",
-      "status": "runtime_supported_undemonstrated",
-      "recommendation": "architecture_preferred_needs_example",
+      "status": "observed_working",
+      "recommendation": "current_default_with_caveat",
       "host_tool": "search_skill_kb",
       "summary": "Host KB search for tool_runtime_v1, declared through tool_runtime_tools.",
-      "caveat": "PPI v2 does not declare tool_runtime_tools and does not use this host tool. A real worked example is required before making it the default authoring path.",
+      "caveat": "Use this as the preferred platform-KB authoring path when KB documents can be bound to the skill. PPI v2 does not use this path.",
       "anchors": [
+        {
+          "file": "storage/skill-templates/search-kb-evidence-token-demo-v1/skill.pkg.json",
+          "symbol": "\"tool_runtime_tools\": [\"search_skill_kb\"]"
+        },
+        {
+          "file": "storage/skill-templates/search-kb-evidence-token-demo-v1/SKILL.md",
+          "symbol": "search_skill_kb"
+        },
         {
           "file": "backend/app/services/tool_runtime/tool_authority.py",
           "symbol": "SUPPORTED_TOOL_RUNTIME_HOST_TOOLS"
@@ -132,11 +140,19 @@ uses a file path plus a symbol or stable text key, not a bare line number.
     },
     {
       "id": "evidence_token",
-      "status": "runtime_supported_undemonstrated",
-      "recommendation": "architecture_preferred_needs_example",
+      "status": "observed_working",
+      "recommendation": "current_default_with_caveat",
       "summary": "Platform-authored evidence-token contract for final result.json evidence items.",
-      "caveat": "PPI v2 does not use evidence_token_id. This requires a token-minting tool and the evidence-token feature flag.",
+      "caveat": "Use token-only final evidence when a token-minting tool is active. PPI v2 does not use evidence_token_id.",
       "anchors": [
+        {
+          "file": "storage/skill-templates/search-kb-evidence-token-demo-v1/SKILL.md",
+          "symbol": "evidence_token_id"
+        },
+        {
+          "file": "storage/skill-templates/search-kb-evidence-token-demo-v1/references/output_contract.md",
+          "symbol": "token-only"
+        },
         {
           "file": "backend/app/services/tool_runtime/evidence_tokens.py",
           "symbol": "EvidenceTokenLedger"
@@ -230,10 +246,9 @@ uses a file path plus a symbol or stable text key, not a bare line number.
 ## Today’s KB Evidence Default
 
 If a strong LLM must write a `tool_runtime_v1` skill with KB evidence today,
-use the PPI-style bundle-local path and mark it as
-`current_default_with_caveat`. Do not represent it as the platform’s preferred
-long-term evidence path.
+prefer `search_skill_kb + Evidence Token` when the skill can bind platform KB
+documents.
 
-The platform-preferred direction is `search_skill_kb + Evidence Token`, but it
-needs a real worked example before becoming the default authoring pattern.
-
+Use the PPI-style bundle-local path only when the skill must ship frozen/offline
+assets or reproduce PPI-style local deterministic tools. Mark that caveat in the
+authoring notes.

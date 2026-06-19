@@ -8,13 +8,13 @@
     },
     {
       "id": "search_skill_kb_worked_example",
-      "status": "needed",
-      "reason": "Runtime supports search_skill_kb, but PPI v2 does not demonstrate it."
+      "status": "completed",
+      "reason": "storage/skill-templates/search-kb-evidence-token-demo-v1 demonstrates tool_runtime_tools search_skill_kb."
     },
     {
       "id": "evidence_token_worked_example",
-      "status": "needed",
-      "reason": "Runtime supports Evidence Token, but PPI v2 does not demonstrate it."
+      "status": "completed",
+      "reason": "storage/skill-templates/search-kb-evidence-token-demo-v1 demonstrates token-only final evidence and runtime tests exercise Evidence Token expansion."
     },
     {
       "id": "runtime_files_contract",
@@ -33,4 +33,3 @@
     }
   ]
 }
-
