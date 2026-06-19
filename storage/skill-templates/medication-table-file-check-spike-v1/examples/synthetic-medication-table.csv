@@ -1,0 +1,4 @@
+drug_name,dose_strength,frequency,route,start_or_duration
+Omeprazole,20 mg,once daily,oral,7 days
+Warfarin,,once daily,oral,
+Metformin,500 mg,twice daily,oral,ongoing

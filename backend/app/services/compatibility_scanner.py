@@ -19,7 +19,7 @@ MAX_BUNDLE_TOTAL_BYTES = 50 * 1024 * 1024   # 50 MB
 
 # Packages considered safe in the sandbox runtime image
 ALLOWED_PACKAGES = frozenset({
-    "os", "sys", "re", "json", "csv", "math", "datetime", "pathlib",
+    "__future__", "os", "sys", "re", "json", "csv", "math", "datetime", "pathlib",
     "collections", "itertools", "functools", "typing", "dataclasses",
     "io", "copy", "string", "textwrap", "logging", "argparse",
     "hashlib", "base64", "uuid", "time", "enum", "abc",

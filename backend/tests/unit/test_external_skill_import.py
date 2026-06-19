@@ -150,6 +150,18 @@ class TestCompatibilityScanner(unittest.TestCase):
         )
         self.assertEqual(r.status, "compatible")
 
+    def test_future_annotations_import_compatible(self):
+        """Python future imports are compiler directives, not runtime packages."""
+        r = scan_bundle(
+            "---\ntitle: Test\n---\n",
+            self._simple_tree([{"path": "scripts/run.py", "type": "blob", "size": 200}]),
+            script_contents={
+                "scripts/run.py": "from __future__ import annotations\nimport csv\nprint('hello')"
+            },
+        )
+        self.assertEqual(r.status, "compatible")
+        self.assertNotIn("disallowed_import:__future__", r.unsupported_capabilities)
+
     def test_sandbox_installed_python_dotenv_allows_import_dotenv(self):
         """Sandbox-installed distributions should expand to plausible import names."""
         extra_allowed = active_packages_to_import_names(["python-dotenv"])
