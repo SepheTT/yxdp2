@@ -301,9 +301,27 @@ uses a file path plus a symbol or stable text key, not a bare line number.
     },
     {
       "id": "ecl_retirement",
-      "status": "out_of_scope",
-      "recommendation": "n/a",
-      "summary": "ECL retirement remains a later decision matrix, not part of this first authoring checkpoint."
+      "status": "observed_working",
+      "recommendation": "conditional",
+      "summary": "Decision matrix exists: keep ECL globally; retire only specific risk checks when harness-native replacements are demonstrated.",
+      "anchors": [
+        {
+          "file": "docs/skill-authoring/ECL_RETIREMENT_MATRIX.md",
+          "symbol": "ecl_retirement_matrix_v1"
+        },
+        {
+          "file": "backend/app/services/tool_runtime/evidence_contract.py",
+          "symbol": "finalize_result_json_evidence_contract"
+        },
+        {
+          "file": "backend/app/services/tool_runtime/required_coverage.py",
+          "symbol": "evaluate_required_coverage"
+        },
+        {
+          "file": "backend/app/services/deep_agent_tool_runtime_service.py",
+          "symbol": "_finalize_evidence_convergence"
+        }
+      ]
     }
   ]
 }

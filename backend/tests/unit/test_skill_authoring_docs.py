@@ -25,6 +25,16 @@ def _load_capabilities() -> dict:
     return json.loads(match.group(1))
 
 
+def _load_ecl_retirement_matrix() -> dict:
+    text = (DOC_DIR / "ECL_RETIREMENT_MATRIX.md").read_text(encoding="utf-8")
+    marker = "<!-- ecl-retirement-matrix-json -->"
+    start = text.index(marker)
+    match = re.search(r"```json\n(.*?)\n```", text[start:], flags=re.DOTALL)
+    if not match:
+        raise AssertionError("ECL_RETIREMENT_MATRIX.md is missing its machine-readable JSON block")
+    return json.loads(match.group(1))
+
+
 class TestSkillAuthoringDocs(unittest.TestCase):
     def test_ledger_is_parseable_and_ids_are_unique(self):
         ledger = json.loads((DOC_DIR / "ledger.yaml").read_text(encoding="utf-8"))
@@ -109,6 +119,26 @@ class TestSkillAuthoringDocs(unittest.TestCase):
         self.assertIn("report_template", text)
         self.assertIn("not the recommended starting point", text)
         self.assertIn("Do not start with `tool_runtime_tools: [\"search_skill_kb\"]`", text)
+
+    def test_ecl_retirement_matrix_keeps_semantic_risks_out_of_harness_claims(self):
+        matrix = _load_ecl_retirement_matrix()
+        rows = {row["risk_id"]: row for row in matrix["rows"]}
+
+        self.assertEqual(matrix["global_decision"], "keep_ecl_available")
+        self.assertEqual(
+            rows["forged_quote_or_ref"]["decision"],
+            "retire_ecl_quote_ref_checks_only_for_tokenized_result_json_path",
+        )
+        self.assertEqual(
+            rows["required_work_not_done"]["harness_native_coverage"],
+            "partial_observe_only",
+        )
+        self.assertIn("observe-only", rows["required_work_not_done"]["remaining_gap"])
+        self.assertEqual(
+            rows["evidence_semantically_not_supporting_conclusion"]["decision"],
+            "keep_ecl_verifier_or_build_non_ecl_semantic_replacement",
+        )
+        self.assertEqual(rows["finding_without_evidence"]["harness_native_coverage"], "not_covered")
 
 
 if __name__ == "__main__":

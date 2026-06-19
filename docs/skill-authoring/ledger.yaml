@@ -30,6 +30,11 @@
       "id": "weak_llm_execution_stability",
       "status": "completed_static_only",
       "reason": "docs/skill-authoring/validator/evaluate_weak_llm_readiness.py checks authoring scaffolding without calling a real weak model; runtime model benchmarking remains future work."
+    },
+    {
+      "id": "ecl_retirement_matrix",
+      "status": "completed_decision_checkpoint",
+      "reason": "docs/skill-authoring/ECL_RETIREMENT_MATRIX.md records keep/retire decisions per risk class; global ECL removal is not approved."
     }
   ]
 }

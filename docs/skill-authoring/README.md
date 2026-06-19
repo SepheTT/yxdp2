@@ -18,13 +18,15 @@ If you are authoring a new `tool_runtime_v1` deep-agent skill:
 5. Read `RUNTIME_FILES.md` if the skill accepts uploaded files.
 6. Read `WEAK_LLM_EXECUTION.md` before claiming a skill is weak-model ready.
 7. Read `CHART_QC_AUTHORING.md` for inpatient medical-record quality skills.
-8. Treat the PPI walkthrough as an observed working pattern, not a blanket
+8. Read `ECL_RETIREMENT_MATRIX.md` before claiming Evidence Token or
+   required-check coverage replaces ECL.
+9. Treat the PPI walkthrough as an observed working pattern, not a blanket
    recommendation.
-9. If the skill can bind platform KB documents, use `search_skill_kb +
+10. If the skill can bind platform KB documents, use `search_skill_kb +
    Evidence Token` as the preferred authoring path.
-10. If the skill must ship frozen/offline bundle assets, use the PPI-style
+11. If the skill must ship frozen/offline bundle assets, use the PPI-style
    bundle-local path and mark the caveat.
-11. Do not assume `future_needed` capabilities exist.
+12. Do not assume `future_needed` capabilities exist.
 
 ## Today’s Executable Default
 
@@ -85,3 +87,7 @@ not mint Evidence Tokens or use platform `search_skill_kb`.
 The static weak-readiness checker improves authoring discipline, but it is not
 a model benchmark. Real weak-model execution still requires runtime smokes and
 model-specific evaluation before deployment.
+
+Evidence Token and required-check coverage do not globally retire ECL. Use the
+decision matrix in `ECL_RETIREMENT_MATRIX.md` to decide which risks are
+structurally covered and which still need ECL or another verifier.
