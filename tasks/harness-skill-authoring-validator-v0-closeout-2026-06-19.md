@@ -2,7 +2,7 @@
 
 日期: 2026-06-19
 分支: `codex/harness-authoring-platform-7pack`
-范围: Checkpoint 3 / sanity checker + materialize round-trip
+范围: Checkpoint 3 / sanity checker + materialize seam field-survival check
 
 ## 交付
 
@@ -29,10 +29,12 @@
 - 发布到 dev DB。
 - 完整 production publish/snapshot。
 
-## Round-Trip Evidence
+## Materialize Seam Evidence
 
 新增单测使用真实 `search-kb-evidence-token-demo-v1` bundle 走
 `materialize_local_skill_package` seam, 断言 `tool_runtime_tools` 从真实
 `skill.pkg.json` 穿到 `create_skill_from_markdown(overrides=...)`。
 
-这覆盖了历史上最容易漂移的导入/materialize 字段穿透面的一部分。
+这覆盖了历史上最容易漂移的导入/materialize 字段穿透面的一部分。它
+不是完整 import -> DB -> publish/snapshot round-trip；DB 边界在该单测中
+是 mock 的。

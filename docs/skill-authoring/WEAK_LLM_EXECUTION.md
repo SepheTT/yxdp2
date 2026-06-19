@@ -13,7 +13,7 @@ stable execution path:
 - token-only evidence rules when `search_skill_kb` is used;
 - required-check coverage when a skill has mandatory operational steps.
 
-## Static Readiness Evaluator
+## Static Artifact-Presence Evaluator
 
 Run:
 
@@ -22,16 +22,18 @@ python3 docs/skill-authoring/validator/evaluate_weak_llm_readiness.py \
   storage/skill-templates/search-kb-evidence-token-demo-v1
 ```
 
-The evaluator is a static authoring check. It does not call an LLM and does not
-read PHI. It returns JSON with `ok`, `errors`, `warnings`, and `facts`.
+The evaluator is a static artifact-presence check. It does not call an LLM, does
+not run the skill, and does not read PHI. It returns JSON with `ok`, `errors`,
+`warnings`, and `facts`.
 
 ## How To Interpret It
 
-`ok: true` means the skill has the minimum execution scaffolding for a weak
-model to attempt the run. It does not mean:
+`ok: true` means the skill has the minimum files and instructions for a weak
+model smoke to be worth attempting. It does not mean:
 
 - clinical conclusions are correct;
 - every edge case is covered;
+- the skill has actually been run with a weak model;
 - the model will never wander;
 - ECL can be removed.
 

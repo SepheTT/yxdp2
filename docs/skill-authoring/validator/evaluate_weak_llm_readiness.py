@@ -1,4 +1,11 @@
 #!/usr/bin/env python3
+"""Static artifact-presence checks for weak-model authoring scaffolding.
+
+This module does not call a weak model and does not certify runtime execution
+quality. It only checks whether a skill package contains the files and
+instructions that make a weak-model smoke plausible.
+"""
+
 from __future__ import annotations
 
 import argparse
@@ -50,6 +57,7 @@ def evaluate_weak_llm_readiness(skill_dir: str | Path) -> dict[str, Any]:
     max_steps = agent_policy.get("max_steps")
 
     facts["weak_llm_readiness"] = {
+        "check_type": "static_artifact_presence",
         "has_output_result_path": has_output_result_path,
         "has_output_contract": has_output_contract,
         "has_required_checks": has_required_checks,
@@ -60,9 +68,9 @@ def evaluate_weak_llm_readiness(skill_dir: str | Path) -> dict[str, Any]:
     }
 
     if not has_output_contract:
-        errors.append(_issue("weak_missing_output_contract", "references/output_contract.md", "weak-model execution needs an explicit output contract"))
+        errors.append(_issue("weak_missing_output_contract", "references/output_contract.md", "static weak-model authoring check requires an explicit output contract"))
     if not has_output_result_path:
-        errors.append(_issue("weak_missing_output_result_path", entry, "weak-model execution needs an explicit /output/result.json target"))
+        errors.append(_issue("weak_missing_output_result_path", entry, "static weak-model authoring check requires an explicit /output/result.json target"))
 
     accepts_upload = bool(launch_contract.get("requires_upload")) or bool(launch_contract.get("accepts_file_types"))
     if accepts_upload and not has_input_path_guidance:

@@ -22,16 +22,17 @@ If you are authoring a new `tool_runtime_v1` deep-agent skill:
    required-check coverage replaces ECL.
 9. Treat the PPI walkthrough as an observed working pattern, not a blanket
    recommendation.
-10. If the skill can bind platform KB documents, use `search_skill_kb +
-   Evidence Token` as the preferred authoring path.
+10. If the skill can bind platform KB documents, target `search_skill_kb +
+   Evidence Token` as the architecture-preferred path, then run a real-KB smoke
+   before treating it as production default.
 11. If the skill must ship frozen/offline bundle assets, use the PPI-style
    bundle-local path and mark the caveat.
 12. Do not assume `future_needed` capabilities exist.
 
-## Today’s Executable Default
+## Architecture-Preferred KB Path
 
 For a new `deep_agent_bundle + tool_runtime_v1` skill that needs platform KB
-evidence, the preferred path is now demonstrated by the minimal demo bundle:
+evidence, the platform direction is:
 
 ```text
 tool_runtime_tools: ["search_skill_kb"]
@@ -42,7 +43,15 @@ tool_runtime_tools: ["search_skill_kb"]
 ```
 
 Use `storage/skill-templates/search-kb-evidence-token-demo-v1/` as the minimal
-worked example.
+plumbing example. Its tests mock the KB payload, so this is not yet proof of a
+real end-to-end KB/LLM skill run.
+
+## Today’s Proven PPI Fallback
+
+The only production-backed PPI KB path today is still the PPI-style
+bundle-local pattern. Use it when a skill must carry frozen/offline assets or
+when you need a proven PPI-like working path before the platform-KB path has a
+real smoke for that skill.
 
 ## Uploaded Runtime Files
 
@@ -67,7 +76,7 @@ For inpatient medical-record quality skills, do not start from the PPI
 clinical-method-bundle path: `section_schema + facts_contract +
 report_template + clinical_case` runtime adapter.
 
-## Bundle-Local Fallback
+## Bundle-Local Pattern
 
 PPI v2 remains the observed working example for frozen/offline bundle-local
 assets:

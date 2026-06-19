@@ -68,7 +68,7 @@ uses a file path plus a symbol or stable text key, not a bare line number.
       "status": "observed_working",
       "recommendation": "conditional",
       "summary": "PPI v2 uses bundle-local scripts, references, and SQLite through execute_command.",
-      "caveat": "Use this for frozen/offline bundle assets. Prefer search_skill_kb + Evidence Token when platform KB binding is available.",
+      "caveat": "This is the only production-backed PPI KB path today. Use it for frozen/offline bundle assets or when a proven working PPI pattern matters, while documenting that it is a bundle-local workaround relative to the centralized evidence direction.",
       "anchors": [
         {
           "file": "storage/skill-templates/ppi-single-agentic-v2/SKILL.md",
@@ -110,11 +110,11 @@ uses a file path plus a symbol or stable text key, not a bare line number.
     },
     {
       "id": "search_skill_kb",
-      "status": "observed_working",
-      "recommendation": "current_default_with_caveat",
+      "status": "runtime_supported_undemonstrated",
+      "recommendation": "architecture_preferred_needs_example",
       "host_tool": "search_skill_kb",
       "summary": "Host KB search for tool_runtime_v1, declared through tool_runtime_tools.",
-      "caveat": "Use this as the preferred platform-KB authoring path when KB documents can be bound to the skill. PPI v2 does not use this path.",
+      "caveat": "Architecture-preferred platform-KB path. The checked-in demo proves declaration, dispatch, token, and finalizer plumbing with a mocked KB payload; run an end-to-end real-KB skill smoke before treating it as the production default. PPI v2 does not use this path.",
       "anchors": [
         {
           "file": "storage/skill-templates/search-kb-evidence-token-demo-v1/skill.pkg.json",
@@ -140,10 +140,10 @@ uses a file path plus a symbol or stable text key, not a bare line number.
     },
     {
       "id": "evidence_token",
-      "status": "observed_working",
-      "recommendation": "current_default_with_caveat",
+      "status": "runtime_supported_undemonstrated",
+      "recommendation": "architecture_preferred_needs_example",
       "summary": "Platform-authored evidence-token contract for final result.json evidence items.",
-      "caveat": "Use token-only final evidence when a token-minting tool is active. PPI v2 does not use evidence_token_id.",
+      "caveat": "Architecture-preferred final evidence contract. Current demo coverage is plumbing-level; a real bundle/KB/LLM smoke is still required before calling this the production KB evidence default. PPI v2 does not use evidence_token_id.",
       "anchors": [
         {
           "file": "storage/skill-templates/search-kb-evidence-token-demo-v1/SKILL.md",
@@ -238,7 +238,7 @@ uses a file path plus a symbol or stable text key, not a bare line number.
         },
         {
           "file": "docs/skill-authoring/WEAK_LLM_EXECUTION.md",
-          "symbol": "Static Readiness Evaluator"
+          "symbol": "Static Artifact-Presence Evaluator"
         }
       ]
     },
@@ -327,12 +327,15 @@ uses a file path plus a symbol or stable text key, not a bare line number.
 }
 ```
 
-## Today’s KB Evidence Default
+## KB Evidence Choice Today
 
 If a strong LLM must write a `tool_runtime_v1` skill with KB evidence today,
-prefer `search_skill_kb + Evidence Token` when the skill can bind platform KB
-documents.
+treat `search_skill_kb + Evidence Token` as the architecture-preferred
+platform direction, not yet as a proven production default. The checked-in demo
+exercises declaration, dispatch, token minting, and finalization with a mocked
+KB payload; it still needs an end-to-end real-KB skill smoke.
 
-Use the PPI-style bundle-local path only when the skill must ship frozen/offline
-assets or reproduce PPI-style local deterministic tools. Mark that caveat in the
-authoring notes.
+The only production-backed PPI KB evidence path today is still the PPI-style
+bundle-local script/SQLite pattern. Use it when you need a proven PPI-like
+working path or frozen/offline assets, and mark that it is a bundle-local
+workaround relative to the centralized evidence direction.

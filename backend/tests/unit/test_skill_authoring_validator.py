@@ -55,7 +55,7 @@ class TestSkillAuthoringValidator(unittest.TestCase):
     @patch("app.services.local_skill_package_service.execute")
     @patch("app.services.local_skill_package_service.create_skill_from_markdown")
     @patch("app.services.local_skill_package_service.get_skill_package")
-    def test_demo_materialize_roundtrip_preserves_tool_runtime_tools(
+    def test_demo_materialize_seam_preserves_tool_runtime_tools(
         self,
         mock_get_package,
         mock_create_from_markdown,

@@ -24,6 +24,7 @@ class TestSkillAuthoringWeakLlmReadiness(unittest.TestCase):
 
         self.assertTrue(result["ok"], result)
         facts = result["facts"]["weak_llm_readiness"]
+        self.assertEqual(facts["check_type"], "static_artifact_presence")
         self.assertTrue(facts["uses_search_skill_kb"])
         self.assertTrue(facts["has_output_result_path"])
         self.assertFalse(facts["has_script_guidance"])

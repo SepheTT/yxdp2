@@ -1,6 +1,6 @@
 # Search KB + Evidence Token Walkthrough
 
-This walkthrough points to the minimal real bundle example:
+This walkthrough points to the minimal bundle-shaped plumbing example:
 
 ```text
 storage/skill-templates/search-kb-evidence-token-demo-v1/
@@ -15,6 +15,9 @@ storage/skill-templates/search-kb-evidence-token-demo-v1/
 - platform Evidence Token finalizer owns `quote_text`, `doc_title`, page, and
   provenance fields
 
+Its tests mock the KB search payload. This walkthrough proves the declaration,
+dispatch, token, and finalizer contract, not a full real-KB/LLM skill run.
+
 ## Real Files
 
 - `storage/skill-templates/search-kb-evidence-token-demo-v1/skill.pkg.json`
@@ -24,8 +27,8 @@ storage/skill-templates/search-kb-evidence-token-demo-v1/
 
 ## Authoring Rule
 
-For new platform-KB skills, prefer this pattern once the skill can bind platform
-KB documents:
+For new platform-KB skills, target this architecture once the skill can bind
+platform KB documents:
 
 ```text
 search_skill_kb
@@ -34,6 +37,6 @@ search_skill_kb
   -> platform finalizer expands canonical source fields
 ```
 
+Before treating it as the production default for a skill, run a real-KB smoke.
 If platform KB binding is not available or the skill must ship fully offline
 assets, use the PPI bundle-local path and mark the caveat.
-

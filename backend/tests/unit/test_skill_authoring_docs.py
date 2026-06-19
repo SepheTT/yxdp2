@@ -15,6 +15,51 @@ ROOT = Path(__file__).resolve().parents[3]
 DOC_DIR = ROOT / "docs" / "skill-authoring"
 
 
+def _non_comment_lines(content: str, *, skip_hash_comments: bool) -> list[str]:
+    return [
+        line
+        for line in content.splitlines()
+        if line.strip() and not (skip_hash_comments and line.lstrip().startswith("#"))
+    ]
+
+
+def _anchor_symbol_resolves(path: Path, symbol: str) -> bool:
+    content = path.read_text(encoding="utf-8", errors="ignore")
+    lines = _non_comment_lines(content, skip_hash_comments=path.suffix == ".py")
+
+    def _contains_symbol() -> bool:
+        return any(symbol in line for line in lines)
+
+    if path.suffix != ".py":
+        return _contains_symbol()
+
+    if symbol.endswith("()"):
+        name = symbol[:-2]
+        if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
+            return any(re.match(rf"\s*def\s+{re.escape(name)}\s*\(", line) for line in lines)
+        return _contains_symbol()
+
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", symbol):
+        return _contains_symbol()
+
+    definition_patterns = [
+        rf"\s*def\s+{re.escape(symbol)}\s*\(",
+        rf"\s*class\s+{re.escape(symbol)}\b",
+        rf"\s*{re.escape(symbol)}\s*(?::[^=]+)?=",
+    ]
+    if any(any(re.match(pattern, line) for line in lines) for pattern in definition_patterns):
+        return True
+
+    # Some anchors intentionally point to call sites in scripts. Keep those
+    # stronger than a whole-file substring by requiring executable-looking code.
+    call_or_import_patterns = [
+        rf"\b{re.escape(symbol)}\s*\(",
+        rf"\bimport\b.*\b{re.escape(symbol)}\b",
+        rf"\bfrom\b.*\bimport\b.*\b{re.escape(symbol)}\b",
+    ]
+    return any(any(re.search(pattern, line) for line in lines) for pattern in call_or_import_patterns)
+
+
 def _load_capabilities() -> dict:
     text = (DOC_DIR / "CAPABILITIES.md").read_text(encoding="utf-8")
     marker = "<!-- skill-authoring-capabilities-json -->"
@@ -62,10 +107,8 @@ class TestSkillAuthoringDocs(unittest.TestCase):
                 self.assertNotRegex(anchor["file"], r":\d+$")
                 path = ROOT / anchor["file"]
                 self.assertTrue(path.exists(), f"{capability['id']} anchor file missing: {path}")
-                content = path.read_text(encoding="utf-8", errors="ignore")
-                self.assertIn(
-                    anchor["symbol"],
-                    content,
+                self.assertTrue(
+                    _anchor_symbol_resolves(path, anchor["symbol"]),
                     f"{capability['id']} anchor symbol missing: {anchor['symbol']} in {anchor['file']}",
                 )
 
@@ -93,6 +136,29 @@ class TestSkillAuthoringDocs(unittest.TestCase):
         self.assertIn("_resolve_runtime_files_with_warnings", symbols)
         self.assertIn("stage_input_files", symbols)
         self.assertIn("_build_tool_runtime_prompt", symbols)
+
+    def test_search_kb_token_path_is_architecture_preferred_not_current_default(self):
+        catalog = _load_capabilities()
+        by_id = {item["id"]: item for item in catalog["capabilities"]}
+
+        self.assertEqual(
+            by_id["search_skill_kb"]["status"],
+            "runtime_supported_undemonstrated",
+        )
+        self.assertEqual(
+            by_id["search_skill_kb"]["recommendation"],
+            "architecture_preferred_needs_example",
+        )
+        self.assertEqual(
+            by_id["evidence_token"]["status"],
+            "runtime_supported_undemonstrated",
+        )
+        self.assertEqual(
+            by_id["evidence_token"]["recommendation"],
+            "architecture_preferred_needs_example",
+        )
+        self.assertIn("mocked KB payload", by_id["search_skill_kb"]["caveat"])
+        self.assertIn("production-backed PPI KB path", by_id["ppi_bundle_local_assets"]["caveat"])
 
     def test_runtime_files_doc_states_core_boundaries(self):
         text = (DOC_DIR / "RUNTIME_FILES.md").read_text(encoding="utf-8")

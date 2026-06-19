@@ -4,17 +4,17 @@
     {
       "id": "validator_v0",
       "status": "completed",
-      "reason": "docs/skill-authoring/validator/validate_skill_package.py validates real PPI v2 and search-kb evidence-token demo bundles, including materialize round-trip coverage."
+      "reason": "docs/skill-authoring/validator/validate_skill_package.py validates real PPI v2 and search-kb evidence-token demo bundles, including materialize seam field-survival coverage."
     },
     {
       "id": "search_skill_kb_worked_example",
-      "status": "completed",
-      "reason": "storage/skill-templates/search-kb-evidence-token-demo-v1 demonstrates tool_runtime_tools search_skill_kb."
+      "status": "completed_plumbing_only",
+      "reason": "storage/skill-templates/search-kb-evidence-token-demo-v1 demonstrates tool_runtime_tools search_skill_kb declaration and dispatch with mocked KB payload; real-KB/LLM smoke remains future work."
     },
     {
       "id": "evidence_token_worked_example",
-      "status": "completed",
-      "reason": "storage/skill-templates/search-kb-evidence-token-demo-v1 demonstrates token-only final evidence and runtime tests exercise Evidence Token expansion."
+      "status": "completed_plumbing_only",
+      "reason": "storage/skill-templates/search-kb-evidence-token-demo-v1 demonstrates token-only final evidence and runtime tests exercise Evidence Token expansion; real-KB/LLM smoke remains future work."
     },
     {
       "id": "runtime_files_contract",
