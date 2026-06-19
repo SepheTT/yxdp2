@@ -199,9 +199,32 @@ uses a file path plus a symbol or stable text key, not a bare line number.
     },
     {
       "id": "runtime_files_tool_runtime_v1",
-      "status": "future_needed",
-      "recommendation": "n/a",
-      "summary": "Uploaded PDF/Excel/CSV/SQLite access is not standardized for tool_runtime_v1 authoring yet."
+      "status": "runtime_supported_undemonstrated",
+      "recommendation": "conditional",
+      "summary": "Uploaded files are resolved with visibility checks and staged read-only under /input for tool_runtime_v1 skills.",
+      "caveat": "Use bundle scripts or read_file to consume /input files. This is file access, not KB evidence or arbitrary SQL.",
+      "anchors": [
+        {
+          "file": "backend/app/services/general_task_service.py",
+          "symbol": "_resolve_runtime_files_with_warnings"
+        },
+        {
+          "file": "backend/app/services/general_agent_runtime_service.py",
+          "symbol": "stage_input_files"
+        },
+        {
+          "file": "backend/app/services/general_agent_runtime_service.py",
+          "symbol": "_export_parsed_text_for_pdfs"
+        },
+        {
+          "file": "backend/app/services/deep_agent_tool_runtime_service.py",
+          "symbol": "_build_tool_runtime_prompt"
+        },
+        {
+          "file": "backend/app/services/deep_agent_tool_runtime_service.py",
+          "symbol": "_dispatch_sandbox_tool"
+        }
+      ]
     },
     {
       "id": "table_or_view_query_tool_runtime_v1",

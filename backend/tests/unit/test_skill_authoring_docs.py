@@ -70,6 +70,29 @@ class TestSkillAuthoringDocs(unittest.TestCase):
         self.assertTrue(documented)
         self.assertLessEqual(documented, set(SUPPORTED_TOOL_RUNTIME_HOST_TOOLS))
 
+    def test_runtime_files_contract_is_code_anchored_and_not_future_needed(self):
+        catalog = _load_capabilities()
+        capability = next(
+            item for item in catalog["capabilities"]
+            if item["id"] == "runtime_files_tool_runtime_v1"
+        )
+
+        self.assertEqual(capability["status"], "runtime_supported_undemonstrated")
+        self.assertEqual(capability["recommendation"], "conditional")
+        symbols = {anchor["symbol"] for anchor in capability["anchors"]}
+        self.assertIn("_resolve_runtime_files_with_warnings", symbols)
+        self.assertIn("stage_input_files", symbols)
+        self.assertIn("_build_tool_runtime_prompt", symbols)
+
+    def test_runtime_files_doc_states_core_boundaries(self):
+        text = (DOC_DIR / "RUNTIME_FILES.md").read_text(encoding="utf-8")
+
+        self.assertIn("`/input` is read-only", text)
+        self.assertIn("/work", text)
+        self.assertIn("/output", text)
+        self.assertIn("not platform KB evidence", text)
+        self.assertIn("_resolve_runtime_files_with_warnings", text)
+
 
 if __name__ == "__main__":
     unittest.main()

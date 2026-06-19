@@ -49,12 +49,14 @@ Runtime supports a flag-gated `read_case_context` tool over a supplied
 `case_context_snapshot`. This first authoring checkpoint does not make it a
 real PHI/bound-case data source.
 
-## Future Needed
-
 ### `runtime_files.pdf_excel_csv_sqlite`
 
-Medical skills often need uploaded PDF, Excel, CSV, and SQLite files. A unified
-`tool_runtime_v1` authoring contract for those files is future work.
+Runtime uploaded files are supported for `tool_runtime_v1` and are staged
+read-only under `/input`. They are conditional because a run must actually
+provide `input_files` / `runtime_file_ids`, and binary formats usually need
+bundle scripts to parse them. See `RUNTIME_FILES.md`.
+
+## Future Needed
 
 ### `tables.views`
 

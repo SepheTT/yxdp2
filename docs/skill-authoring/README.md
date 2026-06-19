@@ -15,13 +15,14 @@ If you are authoring a new `tool_runtime_v1` deep-agent skill:
 2. Read `DATA_SOURCES.md`.
 3. Read `PPI_V2_WALKTHROUGH.md`.
 4. Read `SEARCH_KB_EVIDENCE_TOKEN_WALKTHROUGH.md`.
-5. Treat the PPI walkthrough as an observed working pattern, not a blanket
+5. Read `RUNTIME_FILES.md` if the skill accepts uploaded files.
+6. Treat the PPI walkthrough as an observed working pattern, not a blanket
    recommendation.
-6. If the skill can bind platform KB documents, use `search_skill_kb +
+7. If the skill can bind platform KB documents, use `search_skill_kb +
    Evidence Token` as the preferred authoring path.
-7. If the skill must ship frozen/offline bundle assets, use the PPI-style
+8. If the skill must ship frozen/offline bundle assets, use the PPI-style
    bundle-local path and mark the caveat.
-8. Do not assume `future_needed` capabilities exist.
+9. Do not assume `future_needed` capabilities exist.
 
 ## Today’s Executable Default
 
@@ -38,6 +39,22 @@ tool_runtime_tools: ["search_skill_kb"]
 
 Use `storage/skill-templates/search-kb-evidence-token-demo-v1/` as the minimal
 worked example.
+
+## Uploaded Runtime Files
+
+For skills that accept uploaded PDF, Excel, CSV, SQLite, JSON, or other files,
+the current authoring contract is:
+
+```text
+input_files / runtime_file_ids
+  -> runtime resolves visible files
+  -> files are staged read-only under /input
+  -> bundle scripts or read_file consume /input/<name>
+  -> normalized intermediates go to /work
+  -> final artifacts go to /output
+```
+
+See `RUNTIME_FILES.md` for exact boundaries.
 
 ## Bundle-Local Fallback
 

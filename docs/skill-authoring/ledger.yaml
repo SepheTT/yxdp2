@@ -3,8 +3,8 @@
   "items": [
     {
       "id": "validator_v0",
-      "status": "deferred",
-      "reason": "Need at least two real examples and materialize/publish round-trip before writing a validator."
+      "status": "completed",
+      "reason": "docs/skill-authoring/validator/validate_skill_package.py validates real PPI v2 and search-kb evidence-token demo bundles, including materialize round-trip coverage."
     },
     {
       "id": "search_skill_kb_worked_example",
@@ -18,8 +18,8 @@
     },
     {
       "id": "runtime_files_contract",
-      "status": "deferred",
-      "reason": "Uploaded PDF/Excel/CSV/SQLite files need a separate tool_runtime_v1 access contract."
+      "status": "completed",
+      "reason": "docs/skill-authoring/RUNTIME_FILES.md documents existing input_files/runtime_file_ids staging under /input with code-backed anchors."
     },
     {
       "id": "chart_qc_authoring_contract",
