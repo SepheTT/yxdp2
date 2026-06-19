@@ -1,8 +1,8 @@
 # Harness Skill Success Path / Required-check Coverage Plan
 
-日期: 2026-06-19  
-状态: plan for adversarial review; not yet implementation-approved  
-基线: `main @ 3f798fc7 docs(harness): correct b7 next-step decision [skip ci]`
+日期: 2026-06-19
+状态: reviewed; P2 boundary fixes incorporated; implementation-ready spike plan
+基线: `main @ 37245e8f docs(harness): plan required-check coverage [skip ci]`
 
 ## 0. 结论先行
 
@@ -92,7 +92,7 @@ PPI v2 bundle:
 - 只做设计/计划, 不在本计划提交代码实现。
 - 只选 PPI v2 作为 concrete fixture。
 - 只覆盖 synthetic eval / synthetic harness tests。
-- 只定义最小 required-check schema 和 trace matching 口径。
+- 只定义 PPI spike 用的最小 required-check schema 和 coverage-event matching 口径。
 - 只检查 work coverage, 不改输出。
 
 ### 不做
@@ -122,6 +122,8 @@ PPI v2 bundle:
 }
 ```
 
+命名边界: `required_checks_v1` 在本计划中只是 PPI spike schema, 主要表达“某些 sandbox command/tool-call 做没做”。它不声明已经是所有 skill 的通用 required-check 标准。像 Chart-QC 这种 checklist/条目覆盖型 skill, 后续可能需要 `required_checks_v2` 或另一种 checklist coverage schema; 不要把本 spike 的命令覆盖形态硬套过去。
+
 位置有两个候选:
 
 1. `skill.pkg.json#/required_checks`
@@ -136,7 +138,7 @@ PPI v2 bundle:
 
 后续如果证明需要平台 query/list/filter 再加 DB 摘要列。不要第一版就加列。
 
-### D2: check 只匹配 runtime event, 不读 output semantics
+### D2: check 只匹配 dispatch-time coverage event, 不读 output semantics
 
 最小 check 类型:
 
@@ -164,13 +166,20 @@ PPI v2 bundle:
 - `command_contains`: substring match over `args.command` for `execute_command`
 - `count_at_least`: integer, default 1
 
-但这里有一个硬限制: 当前持久化 trace 的 `args.command` 已经被截断到 200 字符。  
-所以如果未来接 runtime hook, 不能把这个持久化 preview 当硬判据。实现前必须二选一:
+这些 matcher 只能消费未截断的 coverage event, 不能消费持久化 trace preview。当前持久化 trace 的 `args.command` 已经被截断到 200 字符, 它是给人看的摘要, 不是 coverage 判据。实现时必须先在 dispatch 现场生成 coverage event:
 
-1. 在 dispatch 现场用未截断 `tool_args` 生成 coverage event, 再把 redacted/summary 结果持久化；
-2. 或给 `execute_command` 调 `/skill/scripts/ppi_review_tools.py ...` 增加 structured intent event, 例如 `{tool:"execute_command", command_intent:"ppi.query_indication"}`。
+```json
+{
+  "event": "tool_call",
+  "tool": "execute_command",
+  "args": {"command": "python /skill/scripts/ppi_review_tools.py query-ddi ..."},
+  "command_intent": "ppi.query_ddi"
+}
+```
 
-本计划阶段的 pure evaluator 可以用 fake trace 验证规则, 但 implementation plan 必须先解决这个 truncation 问题, 否则不能把 missing 当 hard gate。
+其中 `args.command` 来自未截断 `tool_args`; `command_intent` 是可选的结构化辅助字段。先做 substring matcher 也必须基于这个未截断 event。持久化时只写 redacted/summary 结果, 不把完整命令参数当成 audit payload 泄漏出去。
+
+本计划阶段的 pure evaluator 用 fake coverage events 验证规则。若 runtime hook 还没有 dispatch-time event, 就不能接 observe hook, 更不能把 missing 当 hard gate。
 
 不允许:
 
@@ -180,26 +189,57 @@ PPI v2 bundle:
 - 判断 evidence 支撑关系。
 - 根据 finding status 改结果。
 
-### D3: conditional checks 只基于 synthetic input fixture, 不基于模型输出
+### D3: conditional checks 只基于 fixture 显式条件, 不解析处方或模型输出
 
-第一版 `when` 只允许:
+第一版 evaluator 必须保持领域无关。它不解析处方 JSON, 不读取 normalize 输出, 不知道什么药是 PPI, 也不数药品数量。`when` 条件由 synthetic fixture 显式声明, evaluator 只把这些条件当作 opaque flags/enums 匹配。
 
-- `always`
-- `input_has_multiple_drugs`
-- `input_has_ppi`
-- `input_route_in`
-- `input_has_duration`
-- `input_diagnosis_present`
+fixture 示例:
 
-这些条件来自 synthetic fixture / normalized input, 不是 LLM 输出。
+```json
+{
+  "record_id": "syn-ppi-001",
+  "conditions": {
+    "has_ppi": true,
+    "multiple_drugs": true,
+    "route": "oral",
+    "has_duration": true,
+    "diagnosis_present": true
+  },
+  "input": {}
+}
+```
+
+check 示例:
+
+```json
+{
+  "check_id": "ppi.ddi_if_multi_drug",
+  "when": {"fixture_conditions": {"multiple_drugs": true}},
+  "expect": {
+    "event": "tool_call",
+    "tool": "execute_command",
+    "command_contains": ["ppi_review_tools.py", "query-ddi"]
+  },
+  "on_missing": "warning"
+}
+```
+
+允许的 `when` 只有:
+
+- `{"always": true}`
+- `{"fixture_conditions": {"<condition_name>": <literal>}}`
+
+条件名和值由 PPI fixture/required_checks 文件定义, 平台只做 literal equality。PPI 的领域判断留在 fixture authoring 层, 不进通用 evaluator。
 
 不允许:
 
 - `when finding.status == needs_review`
 - `when conclusion mentions ...`
 - `when evidence missing ...`
+- evaluator 从处方原文推断 `has_ppi` / `multiple_drugs` / `route`
+- evaluator 读取 normalize 输出再推断 required checks
 
-这些都属于输出端语义治理, 会滑回 ECL。
+这些都属于输出端语义治理或领域解析耦合, 会滑回 ECL 或让平台变成 PPI 专用 evaluator。
 
 ### D4: 结果只进 trace / eval report, 不改 finding
 
@@ -377,6 +417,13 @@ Matcher:
 ```json
 {
   "record_id": "syn-ppi-001",
+  "conditions": {
+    "has_ppi": true,
+    "multiple_drugs": true,
+    "route": "oral",
+    "has_duration": true,
+    "diagnosis_present": true
+  },
   "patient": {"age": 66, "sex": "M", "department": "消化内科", "diagnosis": "反流性食管炎"},
   "drugs": [
     {"drug_name": "奥美拉唑肠溶胶囊", "dose": 20, "dose_unit": "mg", "frequency": "qd", "route": "oral", "duration_days": 28},
@@ -399,6 +446,13 @@ Matcher:
 ```json
 {
   "record_id": "syn-ppi-002",
+  "conditions": {
+    "has_ppi": true,
+    "multiple_drugs": false,
+    "route": "iv_drip",
+    "has_duration": true,
+    "diagnosis_present": true
+  },
   "patient": {"age": 72, "sex": "F", "department": "肿瘤科", "diagnosis": "肺癌化疗后上消化道出血"},
   "drugs": [
     {"drug_name": "注射用泮托拉唑钠", "dose": 40, "dose_unit": "mg", "frequency": "qd", "route": "iv_drip", "duration_days": 3}
@@ -420,6 +474,13 @@ Matcher:
 ```json
 {
   "record_id": "syn-ppi-003",
+  "conditions": {
+    "has_ppi": true,
+    "multiple_drugs": false,
+    "route": "oral",
+    "has_duration": false,
+    "diagnosis_present": true
+  },
   "patient": {"age": 55, "sex": "F", "department": "消化内科", "diagnosis": "慢性胃炎"},
   "drugs": [
     {"drug_name": "雷贝拉唑钠肠溶片", "dose": 10, "dose_unit": "mg", "frequency": "qd", "route": "oral"}
@@ -452,14 +513,18 @@ backend/app/services/tool_runtime/required_coverage.py
 纯函数:
 
 ```python
-evaluate_required_coverage(checks: dict, trace: dict, input_snapshot: dict) -> dict
+evaluate_required_coverage(
+    checks: dict,
+    coverage_events: list[dict],
+    fixture_conditions: dict,
+) -> dict
 ```
 
 输入:
 
 - required checks JSON
-- `trace.steps`
-- synthetic input snapshot
+- 未截断 dispatch-time coverage events
+- synthetic fixture 显式声明的 `conditions`
 
 输出:
 
@@ -467,24 +532,28 @@ evaluate_required_coverage(checks: dict, trace: dict, input_snapshot: dict) -> d
 - 不抛业务异常, schema 错误除外
 - 不读 DB
 - 不调 LLM
+- 不解析处方 JSON 或 normalize 输出
 
 ### T2: PPI fixture tests
 
 测试只驱动 pure evaluator:
 
-- 给定 synthetic input + fake trace 包含 normalize/indication/ddi/dose -> passed。
-- 删除 query-ddi trace -> missing warning。
-- IV fixture 缺 query-administration -> missing warning。
-- trace 中有 finding conclusion 但无工具调用 -> 不读取 conclusion, 只按 trace 判 missing。
+- 给定 fixture conditions + fake coverage events 包含 normalize/indication/ddi/dose -> passed。
+- 删除 query-ddi event -> missing warning。
+- IV fixture 缺 query-administration event -> missing warning。
+- event / fixture 外即使有 finding conclusion, evaluator 也不读取 conclusion, 只按 coverage events 判 missing。
+- 给定处方 input 中明显有多药, 但 `fixture_conditions.multiple_drugs=false`, evaluator 不自行纠正, 证明平台不解析处方。
 
 ### T3: Optional runtime hook in observe mode
 
 只有 pure evaluator 通过 review 后, 再考虑 runtime hook:
 
 - 从 bundle snapshot 读取 `references/required_checks.json`。
+- 在 tool dispatch 现场从未截断 `tool_args` 生成 coverage event, 存入 run-local dispatch context。
 - 在 run 结束后、artifact 收集前或 trace finalize 时运行 evaluator。
 - 只写入 `trace.tool_runtime_required_coverage`。
 - 不影响 status。
+- 如果 runtime 只能拿到已经截断的持久化 trace preview, 本 hook 不允许上线。
 
 ### T4: Eval report integration
 
@@ -499,8 +568,8 @@ evaluate_required_coverage(checks: dict, trace: dict, input_snapshot: dict) -> d
 
 1. 这是否仍是 harness work coverage, 还是又滑回 ECL?
 2. PPI required checks 是否来自真实 `SKILL.md/review_dimensions.py/tool script`, 还是我凭空发明?
-3. 只看 `execute_command` command substring 是否过脆? 有没有更小但更可靠的事件埋点?
-4. `when` 条件是否只依赖 input fixture, 没偷读 finding/output?
+3. `execute_command` command matcher 是否只消费未截断 dispatch-time coverage events, 没偷用持久化 preview?
+4. `when` 条件是否只依赖 fixture 显式 `conditions`, 没让平台解析处方/normalize 输出/finding?
 5. `on_missing=warning` 是否足够安全? 哪些绝不能第一版 fail-closed?
 6. 放 `references/required_checks.json` 是否比新增 DB 列更稳? 有没有 snapshot/发布不变性问题?
 7. 是否有 PHI 或真实病例持久化风险?
@@ -509,19 +578,21 @@ evaluate_required_coverage(checks: dict, trace: dict, input_snapshot: dict) -> d
 
 ## 9. DoD for this plan
 
-- [ ] Claude adversarial review 无 P0/P1。
-- [ ] 明确第一版只用 PPI v2 synthetic fixtures。
-- [ ] 明确不实现 semantic verifier。
-- [ ] 明确不改 finding status。
-- [ ] 明确不碰真实 PHI。
-- [ ] 明确不加 DB 列。
-- [ ] 明确 required-check 和 EvidenceToken/ECL 的边界。
-- [ ] 若 review 发现 command substring 太脆, 先修 plan, 不开写。
+- [x] Claude adversarial review 无 P0/P1。
+- [x] 明确第一版只用 PPI v2 synthetic fixtures。
+- [x] 明确不实现 semantic verifier。
+- [x] 明确不改 finding status。
+- [x] 明确不碰真实 PHI。
+- [x] 明确不加 DB 列。
+- [x] 明确 required-check 和 EvidenceToken/ECL 的边界。
+- [x] 明确 evaluator 不解析处方/normalize 输出, `when` 只匹配 fixture-declared conditions。
+- [x] 明确 matcher 消费未截断 dispatch-time coverage events, 不消费持久化 trace preview。
+- [x] 明确 `required_checks_v1` 是 PPI spike schema, 不声称可直接套 chart-qc checklist。
 
-## 10. Open decisions
+## 10. Decisions fixed after adversarial review
 
-1. 第一版 coverage 是否只做 pure evaluator, 还是接 runtime observe hook?
-2. command substring matcher 是否够用, 还是应先给 `execute_command` 增加 structured intent event?
-3. missing RC1/RC2 是否应该 warning 还是 fail-closed?
-4. `required_checks.json` 放 bundle references 是否合适, 还是放 `skill.pkg.json`?
-5. PPI v2 是否足够代表 first fixture, 还是应该选 chart-qc 这种有 checklist 的 skill?
+1. 第一版先做 pure evaluator + PPI fixtures; runtime observe hook 只有在 dispatch-time coverage events 做出来后才接。
+2. command matcher 可以作为 spike 使用, 但只能基于未截断 coverage events; 持久化 trace preview 不可作为判据。
+3. missing RC1/RC2 第一版仍是 `warning` / observe-only, 不 fail-closed。
+4. `required_checks.json` 第一版放 bundle `references/`, 不加 DB 列。
+5. PPI v2 足够作为 first fixture, 但不代表 checklist 型 skill 的通用 schema; chart-qc 另行设计 checklist coverage。
