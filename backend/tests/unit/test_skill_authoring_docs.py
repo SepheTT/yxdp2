@@ -137,13 +137,13 @@ class TestSkillAuthoringDocs(unittest.TestCase):
         self.assertIn("stage_input_files", symbols)
         self.assertIn("_build_tool_runtime_prompt", symbols)
 
-    def test_search_kb_token_path_is_architecture_preferred_not_current_default(self):
+    def test_search_kb_token_path_is_observed_with_stage1_caveats(self):
         catalog = _load_capabilities()
         by_id = {item["id"]: item for item in catalog["capabilities"]}
 
         self.assertEqual(
             by_id["search_skill_kb"]["status"],
-            "runtime_supported_undemonstrated",
+            "observed_working",
         )
         self.assertEqual(
             by_id["search_skill_kb"]["recommendation"],
@@ -151,13 +151,17 @@ class TestSkillAuthoringDocs(unittest.TestCase):
         )
         self.assertEqual(
             by_id["evidence_token"]["status"],
-            "runtime_supported_undemonstrated",
+            "observed_working",
         )
         self.assertEqual(
             by_id["evidence_token"]["recommendation"],
             "architecture_preferred_needs_example",
         )
-        self.assertIn("mocked KB payload", by_id["search_skill_kb"]["caveat"])
+        self.assertIn("Stage 1 local smoke", by_id["search_skill_kb"]["caveat"])
+        self.assertIn("not a production default", by_id["search_skill_kb"]["caveat"])
+        self.assertIn("not a medical-correctness proof", by_id["search_skill_kb"]["caveat"])
+        self.assertIn("tokenized result.json evidence only", by_id["evidence_token"]["caveat"])
+        self.assertIn("production default status still requires", by_id["evidence_token"]["caveat"])
         self.assertIn("production-backed PPI KB path", by_id["ppi_bundle_local_assets"]["caveat"])
 
     def test_runtime_files_doc_states_core_boundaries(self):

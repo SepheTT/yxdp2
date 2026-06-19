@@ -11,7 +11,9 @@ tool_runtime_tools: ["search_skill_kb"]
   -> platform Evidence Token finalizer expands canonical source fields
 ```
 
-It is intentionally tiny. The unit tests mock the KB search payload, so this
-demonstrates declaration, dispatch, token minting, and finalization rather than
-a full real-KB/LLM skill run. It needs platform KB documents bound to the skill
-at runtime; it does not ship a local SQLite KB.
+It is intentionally tiny. The unit tests mock the KB search payload for fast
+contract coverage. Stage 1 also ran this bundle through a local synthetic
+real-KB/LLM smoke: import/materialize/publish, bind a searchable platform KB
+document, call `search_skill_kb`, mint one Evidence Token, and let the platform
+finalizer expand canonical source fields. It needs platform KB documents bound
+to the skill at runtime; it does not ship a local SQLite KB.

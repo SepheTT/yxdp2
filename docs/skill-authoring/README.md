@@ -23,8 +23,9 @@ If you are authoring a new `tool_runtime_v1` deep-agent skill:
 9. Treat the PPI walkthrough as an observed working pattern, not a blanket
    recommendation.
 10. If the skill can bind platform KB documents, target `search_skill_kb +
-   Evidence Token` as the architecture-preferred path, then run a real-KB smoke
-   before treating it as production default.
+   Evidence Token` as the architecture-preferred path. A local synthetic
+   real-KB/LLM smoke has proven the mechanical path; still run skill-specific
+   smoke before deployment.
 11. If the skill must ship frozen/offline bundle assets, use the PPI-style
    bundle-local path and mark the caveat.
 12. Do not assume `future_needed` capabilities exist.
@@ -43,8 +44,10 @@ tool_runtime_tools: ["search_skill_kb"]
 ```
 
 Use `storage/skill-templates/search-kb-evidence-token-demo-v1/` as the minimal
-plumbing example. Its tests mock the KB payload, so this is not yet proof of a
-real end-to-end KB/LLM skill run.
+worked example. Its tests mock the KB payload, and Stage 1 additionally proved
+the same path with a local synthetic KB document, real platform binding/search,
+real LLM run, token minting, and finalizer expansion. Treat that as an observed
+local worked example, not as production-default maturity for every skill.
 
 ## Today’s Proven PPI Fallback
 

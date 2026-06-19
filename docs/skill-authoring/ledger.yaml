@@ -8,13 +8,13 @@
     },
     {
       "id": "search_skill_kb_worked_example",
-      "status": "completed_plumbing_only",
-      "reason": "storage/skill-templates/search-kb-evidence-token-demo-v1 demonstrates tool_runtime_tools search_skill_kb declaration and dispatch with mocked KB payload; real-KB/LLM smoke remains future work."
+      "status": "completed_real_kb_smoke",
+      "reason": "storage/skill-templates/search-kb-evidence-token-demo-v1 demonstrates tool_runtime_tools search_skill_kb declaration; Stage 1 local smoke proved real platform KB binding/search and token minting with a synthetic document."
     },
     {
       "id": "evidence_token_worked_example",
-      "status": "completed_plumbing_only",
-      "reason": "storage/skill-templates/search-kb-evidence-token-demo-v1 demonstrates token-only final evidence and runtime tests exercise Evidence Token expansion; real-KB/LLM smoke remains future work."
+      "status": "completed_real_kb_smoke",
+      "reason": "Stage 1 local smoke proved token-only final evidence is expanded by the platform finalizer into canonical source/provenance fields."
     },
     {
       "id": "runtime_files_contract",

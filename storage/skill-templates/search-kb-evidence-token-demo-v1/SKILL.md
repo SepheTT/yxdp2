@@ -1,3 +1,10 @@
+---
+name: Search KB Evidence Token Demo
+description: Minimal general-purpose demo for platform KB search with Evidence Tokens.
+execution_profile: general_flexible
+category: general
+---
+
 # Search KB Evidence Token Demo
 
 You answer the user's question using the platform `search_skill_kb` tool.

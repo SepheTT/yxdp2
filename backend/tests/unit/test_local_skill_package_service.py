@@ -383,6 +383,74 @@ class TestLocalSkillPackageService(unittest.TestCase):
     @patch("app.services.local_skill_package_service.execute")
     @patch("app.services.local_skill_package_service.create_skill_from_markdown")
     @patch("app.services.local_skill_package_service.get_skill_package")
+    def test_materialize_prefers_real_manifest_protocol_when_summary_scanner_defaults_to_code_block(
+        self,
+        mock_get_package,
+        mock_create_from_markdown,
+        _mock_execute,
+        _mock_update_package,
+    ) -> None:
+        from app.services.local_skill_package_service import materialize_local_skill_package
+
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle_root = Path(tmp) / "bundle"
+            bundle_root.mkdir(parents=True, exist_ok=True)
+            (bundle_root / "SKILL.md").write_text(_GENERAL_SKILL_MD, encoding="utf-8")
+            (bundle_root / "skill.pkg.json").write_text(
+                json.dumps({
+                    "suggested_runtime_mode": "deep_agent",
+                    "suggested_execution_protocol": "tool_runtime_v1",
+                    "tool_runtime_tools": ["search_skill_kb"],
+                }, ensure_ascii=False),
+                encoding="utf-8",
+            )
+
+            mock_get_package.side_effect = [
+                {
+                    "package_id": "pkg-1",
+                    "bundle_root_path": str(bundle_root),
+                    "pack_format": "deep_agent_bundle",
+                    "compatibility_status": "compatible_with_warnings",
+                    "compatibility_report": {
+                        "suggested_runtime_mode": "deep_agent",
+                        "suggested_execution_protocol": "code_block_v1",
+                    },
+                    "manifest": {"entry": "SKILL.md"},
+                    "materialized_skill_id": None,
+                    "materialized_version_id": None,
+                    "source_ref": "SKILL.md",
+                },
+                {
+                    "package_id": "pkg-1",
+                    "materialized_skill_id": "skill-1",
+                    "materialized_version_id": "ver-1",
+                },
+            ]
+            mock_create_from_markdown.return_value = {
+                "skill_id": "skill-1",
+                "version_id": "ver-1",
+                "skill_name": "Local Prompt Skill",
+            }
+
+            materialize_local_skill_package(
+                MagicMock(),
+                package_id="pkg-1",
+                owner_user_id="user-1",
+                is_admin=False,
+            )
+
+        overrides = mock_create_from_markdown.call_args.kwargs["overrides"]
+        self.assertEqual(overrides["runtime_mode"], "deep_agent")
+        self.assertEqual(overrides["execution_protocol"], "tool_runtime_v1")
+        self.assertEqual(
+            overrides["tool_runtime_tools"],
+            {"schema_version": "tool_runtime_tools_v1", "enabled_tools": ["search_skill_kb"]},
+        )
+
+    @patch("app.services.local_skill_package_service.update_skill_package_materialization")
+    @patch("app.services.local_skill_package_service.execute")
+    @patch("app.services.local_skill_package_service.create_skill_from_markdown")
+    @patch("app.services.local_skill_package_service.get_skill_package")
     def test_materialize_portable_package_writes_structured_method_fields(
         self,
         mock_get_package,
@@ -505,6 +573,83 @@ class TestLocalSkillPackageService(unittest.TestCase):
 
         mock_update_package.assert_not_called()
         mock_create_from_markdown.assert_not_called()
+
+    @patch("app.services.local_skill_package_service.update_skill_package_materialization")
+    @patch("app.services.local_skill_package_service.execute")
+    @patch("app.services.local_skill_package_service.create_skill_from_markdown")
+    @patch("app.services.local_skill_package_service.get_skill_package")
+    def test_materialize_portable_package_allows_warning_only_validation_issues(
+        self,
+        mock_get_package,
+        mock_create_from_markdown,
+        _mock_execute,
+        mock_update_package,
+    ) -> None:
+        from app.services.local_skill_package_service import materialize_local_skill_package
+        from app.services.portable_method_package_contract import PortablePackageIssue
+
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle_root = Path(tmp) / "bundle"
+            bundle_root.mkdir(parents=True, exist_ok=True)
+            files = _portable_bundle_files()
+            for path, payload in files.items():
+                target = bundle_root / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(payload)
+            manifest = json.loads(files["skill.pkg.json"].decode("utf-8"))
+
+            mock_get_package.side_effect = [
+                {
+                    "package_id": "pkg-portable",
+                    "bundle_root_path": str(bundle_root),
+                    "pack_format": "clinical_method_bundle",
+                    "compatibility_status": "compatible",
+                    "compatibility_report": {
+                        "suggested_runtime_mode": "default",
+                        "suggested_execution_protocol": "code_block_v1",
+                    },
+                    "manifest": manifest,
+                    "materialized_skill_id": None,
+                    "materialized_version_id": None,
+                    "source_ref": "portable.skill.zip",
+                },
+                {
+                    "package_id": "pkg-portable",
+                    "materialized_skill_id": "skill-1",
+                    "materialized_version_id": "ver-1",
+                },
+            ]
+            mock_create_from_markdown.return_value = {
+                "skill_id": "skill-1",
+                "version_id": "ver-1",
+                "skill_name": "Portable Skill",
+            }
+
+            warning = PortablePackageIssue(
+                "portable_warning_only",
+                "warning-only issue should not block materialization",
+                "skill.pkg.json",
+                severity="warning",
+            )
+            with patch(
+                "app.services.local_skill_package_service.validate_portable_package_files",
+                return_value=[warning],
+            ):
+                result = materialize_local_skill_package(
+                    MagicMock(),
+                    package_id="pkg-portable",
+                    owner_user_id="user-1",
+                    is_admin=False,
+                )
+
+        self.assertEqual(result["skill_id"], "skill-1")
+        mock_update_package.assert_called_once_with(
+            unittest.mock.ANY,
+            "pkg-portable",
+            materialized_skill_id="skill-1",
+            materialized_version_id="ver-1",
+            import_status="materialized",
+        )
 
 
 if __name__ == "__main__":

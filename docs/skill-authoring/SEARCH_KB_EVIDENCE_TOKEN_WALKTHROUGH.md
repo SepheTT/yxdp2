@@ -1,6 +1,6 @@
 # Search KB + Evidence Token Walkthrough
 
-This walkthrough points to the minimal bundle-shaped plumbing example:
+This walkthrough points to the minimal bundle-shaped worked example:
 
 ```text
 storage/skill-templates/search-kb-evidence-token-demo-v1/
@@ -15,8 +15,20 @@ storage/skill-templates/search-kb-evidence-token-demo-v1/
 - platform Evidence Token finalizer owns `quote_text`, `doc_title`, page, and
   provenance fields
 
-Its tests mock the KB search payload. This walkthrough proves the declaration,
-dispatch, token, and finalizer contract, not a full real-KB/LLM skill run.
+Its unit tests still mock the KB search payload, but Stage 1 also ran the same
+bundle through a local real-KB/LLM smoke:
+
+- imported/materialized/published the bundle as a real skill;
+- bound a synthetic searchable KB document to the skill;
+- called `search_skill_kb` in a real `tool_runtime_v1` run;
+- minted one Evidence Token;
+- referenced that token from `/output/result.json`;
+- let the platform finalizer expand canonical source fields.
+
+This proves the platform-KB evidence path mechanically. It does not prove
+medical correctness, weak-model execution quality, real-PHI handling, or ECL
+retirement, and it should not be read as production-default maturity for every
+skill.
 
 ## Real Files
 
@@ -37,6 +49,6 @@ search_skill_kb
   -> platform finalizer expands canonical source fields
 ```
 
-Before treating it as the production default for a skill, run a real-KB smoke.
-If platform KB binding is not available or the skill must ship fully offline
-assets, use the PPI bundle-local path and mark the caveat.
+If platform KB binding is not available, the token flag is off, or the skill
+must ship fully offline assets, use the PPI bundle-local path and mark the
+caveat.

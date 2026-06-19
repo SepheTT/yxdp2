@@ -33,16 +33,19 @@ Bundle scripts live under `/skill/scripts` in the sandbox. PPI v2 uses
 `tool_runtime_v1` exposes sandbox files through `read_file`, `write_file`,
 `list_files`, and `execute_command`.
 
-## Runtime Supported, Not Demonstrated By PPI v2
+## Platform KB Path
 
 ### `platform_references.search_skill_kb`
 
 Runtime supports a host `search_skill_kb` tool when a skill declares it through
 `tool_runtime_tools`. PPI v2 does not declare that host tool, but
 `search-kb-evidence-token-demo-v1` now demonstrates the minimal authoring
-pattern with a mocked KB payload in tests. This is the architecture-preferred
-platform-KB direction, but it still needs a real end-to-end KB/LLM smoke before
-being treated as the production default for a skill.
+pattern. Unit tests cover mocked payload plumbing, and Stage 1 proved a local
+synthetic real-KB/LLM run with platform binding/search, token minting, and
+finalizer expansion. This is the architecture-preferred platform-KB direction
+when the target environment can enable Evidence Tokens and bind searchable KB
+documents, but it still needs a production-backed or skill-specific smoke
+before being treated as that skill's default.
 
 ### `case_context.synthetic_snapshot`
 

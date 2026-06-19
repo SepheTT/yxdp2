@@ -133,9 +133,13 @@ def _is_portable_method_manifest(manifest: dict[str, Any]) -> bool:
     )
 
 
+def _blocking_portable_issues(issues: list[Any]) -> list[Any]:
+    return [issue for issue in issues if getattr(issue, "severity", "error") == "error"]
+
+
 def _portable_validation_report(file_map: dict[str, bytes]) -> dict[str, Any]:
     issues = validate_portable_package_files(file_map)
-    blocking = [issue.to_payload() for issue in issues if issue.severity == "error"]
+    blocking = [issue.to_payload() for issue in _blocking_portable_issues(issues)]
     return {
         "schema_version": "portable-package-validation-report/v1",
         "status": "incompatible" if blocking else "compatible",
@@ -331,8 +335,9 @@ def _apply_portable_method_payload_to_version(
         return
 
     issues = validate_portable_package_files(bundle_files)
-    if issues:
-        codes = ",".join(issue.code for issue in issues)
+    blocking = _blocking_portable_issues(issues)
+    if blocking:
+        codes = ",".join(issue.code for issue in blocking)
         raise ValueError(f"portable package validation failed: {codes}")
 
     source_doc_ids = [
@@ -426,11 +431,14 @@ def materialize_local_skill_package(
 
     skill_md = _decode_text(bundle_files["SKILL.md"])
     parse_result = parse_skill_md(skill_md)
-    manifest = item.get("manifest") if isinstance(item.get("manifest"), dict) else {}
+    summary_manifest = item.get("manifest") if isinstance(item.get("manifest"), dict) else {}
+    package_manifest = _load_optional_manifest(bundle_files)
+    manifest = package_manifest or summary_manifest
     if _is_portable_method_manifest(manifest):
         issues = validate_portable_package_files(bundle_files)
-        if issues:
-            codes = ",".join(issue.code for issue in issues)
+        blocking = _blocking_portable_issues(issues)
+        if blocking:
+            codes = ",".join(issue.code for issue in blocking)
             raise ValueError(f"portable package validation failed: {codes}")
     compatibility_report = item.get("compatibility_report") if isinstance(item.get("compatibility_report"), dict) else {}
     compatibility_status = str(item.get("compatibility_status") or "").strip().lower()
@@ -439,14 +447,14 @@ def materialize_local_skill_package(
         raise ValueError("package is incompatible and cannot be materialized")
 
     suggested_runtime_mode = str(
-        compatibility_report.get("suggested_runtime_mode")
-        or manifest.get("suggested_runtime_mode")
+        manifest.get("suggested_runtime_mode")
+        or compatibility_report.get("suggested_runtime_mode")
         or "default"
     ).strip() or "default"
     runtime_mode = validate_runtime_override(suggested_runtime_mode, None)
     suggested_protocol = str(
-        compatibility_report.get("suggested_execution_protocol")
-        or manifest.get("suggested_execution_protocol")
+        manifest.get("suggested_execution_protocol")
+        or compatibility_report.get("suggested_execution_protocol")
         or "code_block_v1"
     ).strip() or "code_block_v1"
     execution_protocol = (

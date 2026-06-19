@@ -21,7 +21,7 @@ uses a file path plus a symbol or stable text key, not a bare line number.
 
 - `current_default_with_caveat`: usable today, with a migration caveat.
 - `architecture_preferred_needs_example`: preferred direction, but not a
-  production default until a real example lands.
+  production default until a production-backed or skill-specific smoke lands.
 - `conditional`: usable only when flags/context/input prerequisites are met.
 - `not_recommended`: do not use for new skills.
 - `n/a`: not applicable.
@@ -110,11 +110,11 @@ uses a file path plus a symbol or stable text key, not a bare line number.
     },
     {
       "id": "search_skill_kb",
-      "status": "runtime_supported_undemonstrated",
+      "status": "observed_working",
       "recommendation": "architecture_preferred_needs_example",
       "host_tool": "search_skill_kb",
       "summary": "Host KB search for tool_runtime_v1, declared through tool_runtime_tools.",
-      "caveat": "Architecture-preferred platform-KB path. The checked-in demo proves declaration, dispatch, token, and finalizer plumbing with a mocked KB payload; run an end-to-end real-KB skill smoke before treating it as the production default. PPI v2 does not use this path.",
+      "caveat": "Architecture-preferred platform-KB path. Stage 1 local smoke proved a real platform KB document, binding, search_skill_kb call, Evidence Token mint, and finalizer expansion. This is still not a production default, not a medical-correctness proof, not a weak-model proof, and not a global ECL retirement signal. PPI v2 still uses the bundle-local path.",
       "anchors": [
         {
           "file": "storage/skill-templates/search-kb-evidence-token-demo-v1/skill.pkg.json",
@@ -140,10 +140,10 @@ uses a file path plus a symbol or stable text key, not a bare line number.
     },
     {
       "id": "evidence_token",
-      "status": "runtime_supported_undemonstrated",
+      "status": "observed_working",
       "recommendation": "architecture_preferred_needs_example",
       "summary": "Platform-authored evidence-token contract for final result.json evidence items.",
-      "caveat": "Architecture-preferred final evidence contract. Current demo coverage is plumbing-level; a real bundle/KB/LLM smoke is still required before calling this the production KB evidence default. PPI v2 does not use evidence_token_id.",
+      "caveat": "Stage 1 local smoke proved token-only result evidence can be expanded by the platform finalizer into source_type, quote_text, doc_title, page_no, provenance.evidence_token_id, and retrieval metadata. This covers source provenance for tokenized result.json evidence only; production default status still requires a production-backed or skill-specific smoke.",
       "anchors": [
         {
           "file": "storage/skill-templates/search-kb-evidence-token-demo-v1/SKILL.md",
@@ -330,10 +330,13 @@ uses a file path plus a symbol or stable text key, not a bare line number.
 ## KB Evidence Choice Today
 
 If a strong LLM must write a `tool_runtime_v1` skill with KB evidence today,
-treat `search_skill_kb + Evidence Token` as the architecture-preferred
-platform direction, not yet as a proven production default. The checked-in demo
-exercises declaration, dispatch, token minting, and finalization with a mocked
-KB payload; it still needs an end-to-end real-KB skill smoke.
+treat `search_skill_kb + Evidence Token` as the architecture-preferred platform
+KB path, not as the production default. Stage 1 proved it with a local synthetic
+KB document, real platform binding/search, real LLM run, token minting, and
+finalizer expansion.
+
+That proof is intentionally narrow: it does not prove medical correctness,
+weak-model execution quality, real-PHI handling, or global ECL retirement.
 
 The only production-backed PPI KB evidence path today is still the PPI-style
 bundle-local script/SQLite pattern. Use it when you need a proven PPI-like
