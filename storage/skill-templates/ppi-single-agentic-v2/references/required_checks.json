@@ -2,7 +2,7 @@
   "required_checks": {
     "schema_version": "required_checks_v1",
     "mode": "observe",
-    "scope_note": "PPI spike schema: sandbox command coverage only, not a generic checklist standard.",
+    "scope_note": "PPI spike schema: sandbox command invocation coverage only, using unordered substring matching over dispatch-time args. This is observe-only; on_missing is non-functional warning metadata and never blocks or changes findings. Not a generic checklist standard.",
     "checks": [
       {
         "check_id": "ppi.normalize",

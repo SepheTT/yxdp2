@@ -316,6 +316,11 @@ class PpiSingleAgenticSkillBundleTest(unittest.TestCase):
 
         self.assertEqual(config["schema_version"], "required_checks_v1")
         self.assertEqual(config["mode"], "observe")
+        scope_note = config["scope_note"]
+        self.assertIn("invocation coverage", scope_note)
+        self.assertIn("observe-only", scope_note)
+        self.assertIn("never blocks or changes findings", scope_note)
+        self.assertIn("not a generic checklist standard", scope_note.lower())
         check_ids = {check["check_id"] for check in config["checks"]}
         self.assertEqual(
             check_ids,
