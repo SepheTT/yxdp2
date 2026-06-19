@@ -28,8 +28,8 @@
     },
     {
       "id": "weak_llm_execution_stability",
-      "status": "deferred",
-      "reason": "This checkpoint improves strong-LLM authoring docs, not weak-LLM execution behavior."
+      "status": "completed_static_only",
+      "reason": "docs/skill-authoring/validator/evaluate_weak_llm_readiness.py checks authoring scaffolding without calling a real weak model; runtime model benchmarking remains future work."
     }
   ]
 }

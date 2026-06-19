@@ -227,6 +227,22 @@ uses a file path plus a symbol or stable text key, not a bare line number.
       ]
     },
     {
+      "id": "weak_llm_static_readiness",
+      "status": "observed_working",
+      "recommendation": "current_default_with_caveat",
+      "summary": "Static authoring checker for weak-model execution scaffolding; it does not call or certify a weak LLM.",
+      "anchors": [
+        {
+          "file": "docs/skill-authoring/validator/evaluate_weak_llm_readiness.py",
+          "symbol": "evaluate_weak_llm_readiness"
+        },
+        {
+          "file": "docs/skill-authoring/WEAK_LLM_EXECUTION.md",
+          "symbol": "Static Readiness Evaluator"
+        }
+      ]
+    },
+    {
       "id": "table_or_view_query_tool_runtime_v1",
       "status": "future_needed",
       "recommendation": "n/a",

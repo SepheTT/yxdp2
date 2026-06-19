@@ -16,13 +16,14 @@ If you are authoring a new `tool_runtime_v1` deep-agent skill:
 3. Read `PPI_V2_WALKTHROUGH.md`.
 4. Read `SEARCH_KB_EVIDENCE_TOKEN_WALKTHROUGH.md`.
 5. Read `RUNTIME_FILES.md` if the skill accepts uploaded files.
-6. Treat the PPI walkthrough as an observed working pattern, not a blanket
+6. Read `WEAK_LLM_EXECUTION.md` before claiming a skill is weak-model ready.
+7. Treat the PPI walkthrough as an observed working pattern, not a blanket
    recommendation.
-7. If the skill can bind platform KB documents, use `search_skill_kb +
+8. If the skill can bind platform KB documents, use `search_skill_kb +
    Evidence Token` as the preferred authoring path.
-8. If the skill must ship frozen/offline bundle assets, use the PPI-style
+9. If the skill must ship frozen/offline bundle assets, use the PPI-style
    bundle-local path and mark the caveat.
-9. Do not assume `future_needed` capabilities exist.
+10. Do not assume `future_needed` capabilities exist.
 
 ## Today’s Executable Default
 
@@ -73,7 +74,6 @@ not mint Evidence Tokens or use platform `search_skill_kb`.
 
 ## What This First Checkpoint Does Not Improve
 
-This checkpoint improves the strong-LLM authoring map. It does not yet improve
-weak-LLM execution stability. That requires real worked examples, runtime
-smokes, prompt/contract iteration, and model-specific evaluation in later
-checkpoints.
+The static weak-readiness checker improves authoring discipline, but it is not
+a model benchmark. Real weak-model execution still requires runtime smokes and
+model-specific evaluation before deployment.
