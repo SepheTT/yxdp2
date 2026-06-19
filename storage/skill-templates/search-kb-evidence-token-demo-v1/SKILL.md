@@ -62,4 +62,3 @@ Write `/output/result.json` with this shape:
   ]
 }
 ```
-

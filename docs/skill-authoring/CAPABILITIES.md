@@ -276,7 +276,7 @@ uses a file path plus a symbol or stable text key, not a bare line number.
           "symbol": "review_type=\"chart_qc_case_review\""
         },
         {
-          "file": "backend/scripts/eval_chart_qc_regression.py",
+          "file": "backend/app/services/skill_authoring_service.py",
           "symbol": "load_facts_contract_preset"
         }
       ]

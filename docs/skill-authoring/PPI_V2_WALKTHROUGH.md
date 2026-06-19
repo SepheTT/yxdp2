@@ -71,4 +71,3 @@ These are PPI-specific and should not become global contract rules:
 - `ppi_distilled_kb.sqlite` schema.
 - `lead_id` hashing scheme.
 - ECL-specific PPI evidence convergence config.
-

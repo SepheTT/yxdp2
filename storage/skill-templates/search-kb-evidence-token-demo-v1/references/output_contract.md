@@ -44,4 +44,3 @@ The agent must not write source fields such as:
 - `retrieval_score`
 
 The platform Evidence Token finalizer owns those fields.
-
