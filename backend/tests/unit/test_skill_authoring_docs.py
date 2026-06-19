@@ -8,6 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from app.services.github_import_service import IMPORT_POLICY_DEFAULTS, IMPORT_POLICY_OVERRIDABLE
 from app.services.tool_runtime.tool_authority import SUPPORTED_TOOL_RUNTIME_HOST_TOOLS
 
 
@@ -172,6 +173,45 @@ class TestSkillAuthoringDocs(unittest.TestCase):
         self.assertIn("/output", text)
         self.assertIn("not platform KB evidence", text)
         self.assertIn("_resolve_runtime_files_with_warnings", text)
+
+    def test_skill_pkg_reference_maps_runtime_consumed_vs_static_fields(self):
+        text = (DOC_DIR / "SKILL_PKG_REFERENCE.md").read_text(encoding="utf-8")
+        readme = (DOC_DIR / "README.md").read_text(encoding="utf-8")
+
+        self.assertIn("SKILL_PKG_REFERENCE.md", readme)
+        self.assertIn("Package-classification control", text)
+        self.assertIn("suggested_runtime_mode", text)
+        self.assertIn("suggested_execution_protocol", text)
+        self.assertIn("tool_runtime_tools_json", text)
+        self.assertIn("SUPPORTED_TOOL_RUNTIME_HOST_TOOLS", text)
+        self.assertIn("agent_policy.max_steps", text)
+        self.assertIn("agent_policy.timeout_seconds", text)
+        self.assertIn("agent_policy.sandbox_image", text)
+        self.assertIn("network_enabled", text)
+        self.assertIn("Server-owned", text)
+        self.assertIn("launch_contract", text)
+        self.assertIn("Publish-inferred", text)
+        self.assertIn("publish_version", text)
+        self.assertIn("infer_launch_contract", text)
+        self.assertIn("skill.skill_code", text)
+        self.assertIn("Static/validator fact", text)
+        self.assertIn("validator/evaluator reads a field -> static authoring signal", text)
+        self.assertIn("materialize/publish/runtime reads a field -> runtime or lifecycle behavior", text)
+
+    def test_skill_pkg_reference_agent_policy_claims_match_code_authority(self):
+        self.assertLessEqual({"max_steps", "timeout_seconds"}, set(IMPORT_POLICY_OVERRIDABLE))
+        self.assertIn("sandbox_image", IMPORT_POLICY_DEFAULTS)
+        self.assertIn("allowed_paths", IMPORT_POLICY_DEFAULTS)
+        self.assertIn("allow_code_execution", IMPORT_POLICY_DEFAULTS)
+
+        author_controlled = set(IMPORT_POLICY_OVERRIDABLE)
+        for locked_field in (
+            "sandbox_image",
+            "allowed_paths",
+            "allow_code_execution",
+            "network_enabled",
+        ):
+            self.assertNotIn(locked_field, author_controlled)
 
     def test_chart_qc_authoring_family_is_not_ppi_deep_agent_pattern(self):
         text = (DOC_DIR / "CHART_QC_AUTHORING.md").read_text(encoding="utf-8")

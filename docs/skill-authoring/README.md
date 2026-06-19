@@ -13,22 +13,24 @@ If you are authoring a new `tool_runtime_v1` deep-agent skill:
 
 1. Read `CAPABILITIES.md`.
 2. Read `DATA_SOURCES.md`.
-3. Read `PPI_V2_WALKTHROUGH.md`.
-4. Read `SEARCH_KB_EVIDENCE_TOKEN_WALKTHROUGH.md`.
-5. Read `RUNTIME_FILES.md` if the skill accepts uploaded files.
-6. Read `WEAK_LLM_EXECUTION.md` before claiming a skill is weak-model ready.
-7. Read `CHART_QC_AUTHORING.md` for inpatient medical-record quality skills.
-8. Read `ECL_RETIREMENT_MATRIX.md` before claiming Evidence Token or
+3. Read `SKILL_PKG_REFERENCE.md` before copying `skill.pkg.json` fields from
+   an example bundle.
+4. Read `PPI_V2_WALKTHROUGH.md`.
+5. Read `SEARCH_KB_EVIDENCE_TOKEN_WALKTHROUGH.md`.
+6. Read `RUNTIME_FILES.md` if the skill accepts uploaded files.
+7. Read `WEAK_LLM_EXECUTION.md` before claiming a skill is weak-model ready.
+8. Read `CHART_QC_AUTHORING.md` for inpatient medical-record quality skills.
+9. Read `ECL_RETIREMENT_MATRIX.md` before claiming Evidence Token or
    required-check coverage replaces ECL.
-9. Treat the PPI walkthrough as an observed working pattern, not a blanket
+10. Treat the PPI walkthrough as an observed working pattern, not a blanket
    recommendation.
-10. If the skill can bind platform KB documents, target `search_skill_kb +
+11. If the skill can bind platform KB documents, target `search_skill_kb +
    Evidence Token` as the architecture-preferred path. A local synthetic
    real-KB/LLM smoke has proven the mechanical path; still run skill-specific
    smoke before deployment.
-11. If the skill must ship frozen/offline bundle assets, use the PPI-style
+12. If the skill must ship frozen/offline bundle assets, use the PPI-style
    bundle-local path and mark the caveat.
-12. Do not assume `future_needed` capabilities exist.
+13. Do not assume `future_needed` capabilities exist.
 
 ## Architecture-Preferred KB Path
 
