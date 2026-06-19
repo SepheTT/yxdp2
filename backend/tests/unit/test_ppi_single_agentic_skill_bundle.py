@@ -10,6 +10,7 @@ from unittest.mock import patch
 REPO_ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO_ROOT / "backend"))
 SKILL_DIR = REPO_ROOT / "storage/skill-templates/ppi-single-agentic"
+SKILL_V2_DIR = REPO_ROOT / "storage/skill-templates/ppi-single-agentic-v2"
 BUILD_SCRIPT = SKILL_DIR / "scripts/build_ppi_distilled_kb.py"
 TOOLS_SCRIPT = SKILL_DIR / "scripts/ppi_review_tools.py"
 VALIDATE_SCRIPT = SKILL_DIR / "scripts/validate_result.py"
@@ -307,6 +308,29 @@ class PpiSingleAgenticSkillBundleTest(unittest.TestCase):
         self.assertIn("deep_agent", version_params)
         self.assertIn("tool_runtime_v1", version_params)
         self.assertIn(bootstrap.PPI_SINGLE_AGENTIC_PACKAGE_ID, version_params)
+
+    def test_v2_required_checks_are_observe_only_ppi_spike_schema(self):
+        path = SKILL_V2_DIR / "references" / "required_checks.json"
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        config = payload["required_checks"]
+
+        self.assertEqual(config["schema_version"], "required_checks_v1")
+        self.assertEqual(config["mode"], "observe")
+        check_ids = {check["check_id"] for check in config["checks"]}
+        self.assertEqual(
+            check_ids,
+            {
+                "ppi.normalize",
+                "ppi.indication_if_ppi_with_diagnosis",
+                "ppi.ddi_if_multi_drug",
+                "ppi.dose_regimen_if_duration_known",
+                "ppi.administration_if_iv",
+            },
+        )
+        for check in config["checks"]:
+            self.assertEqual(check["on_missing"], "warning")
+            self.assertNotIn("finding", json.dumps(check, ensure_ascii=False))
+            self.assertNotIn("conclusion", json.dumps(check, ensure_ascii=False))
 
 
 if __name__ == "__main__":

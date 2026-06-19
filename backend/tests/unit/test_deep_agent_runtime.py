@@ -176,7 +176,10 @@ class TestGeneralDefaultNoRegression(unittest.TestCase):
             run_purpose="eval",
             user_id="u1",
             options_override={"ordinary": "option"},
-            tool_runtime_context={"case_context_snapshot": snapshot},
+            tool_runtime_context={
+                "case_context_snapshot": snapshot,
+                "required_check_conditions": {"multiple_drugs": True},
+            },
         )
 
         serialized_execute_args = json.dumps(
@@ -185,7 +188,35 @@ class TestGeneralDefaultNoRegression(unittest.TestCase):
             default=str,
         )
         self.assertNotIn("case_context_snapshot", serialized_execute_args)
+        self.assertNotIn("required_check_conditions", serialized_execute_args)
         self.assertIn("ordinary", serialized_execute_args)
+
+    @patch(f"{_SVC}.fetch_one", return_value=None)
+    @patch(f"{_SVC}.execute")
+    def test_required_check_conditions_not_allowed_in_options(self, _mock_exec, _mock_fetch_one):
+        from app.services.general_task_service import run_skill_sync
+
+        version = {
+            "skill_version_id": "sv-1",
+            "skill_id": "sk-1",
+            "logic_notes": "You are helpful.",
+            "output_schema_json": None,
+            "clinical_intent": None,
+            "skill_md_path": None,
+            "runtime_mode": "default",
+        }
+
+        with self.assertRaisesRegex(ValueError, "required_check_conditions_not_allowed_in_options"):
+            run_skill_sync(
+                _mock_conn(),
+                skill_id="sk-1",
+                version=version,
+                input_text="hello",
+                lifecycle_enforcement="allow_non_active",
+                run_purpose="eval",
+                user_id="u1",
+                options_override={"required_check_conditions": {"multiple_drugs": True}},
+            )
 
 
 # ─── 3. runtime_status=failed blocks list/match/run ─────────────────
@@ -890,6 +921,35 @@ class TestDeepAgentDispatchMetadata(unittest.TestCase):
             ["rule-0038"],
         )
 
+    @patch("app.services.deep_agent_tool_runtime_service.run_tool_runtime_agent")
+    def test_execute_deep_agent_passes_required_check_conditions_to_tool_runtime(self, mock_run):
+        from app.services.general_task_service import _execute_deep_agent
+
+        mock_run.return_value = {"output": "ok", "artifacts": [], "warnings": []}
+        version = {
+            "skill_version_id": "sv-ppi",
+            "skill_id": "sk-ppi",
+            "bundle_root_path": "/bundle/ppi",
+            "logic_notes": "system",
+            "runtime_mode": "deep_agent",
+            "execution_protocol": "tool_runtime_v1",
+            "agent_policy_json": json.dumps({"sandbox_image": "skill-runtime:latest", "max_steps": 8}),
+        }
+
+        _execute_deep_agent(
+            "run-ppi",
+            version,
+            "query",
+            None,
+            required_check_conditions={"multiple_drugs": True, "route": "oral"},
+        )
+
+        kwargs = mock_run.call_args.kwargs
+        self.assertEqual(
+            kwargs["version_meta"]["required_check_conditions"],
+            {"multiple_drugs": True, "route": "oral"},
+        )
+
 
     def test_persist_artifacts_moves_files(self):
         """Artifacts are moved from staged output to persistent storage."""
@@ -1493,6 +1553,122 @@ class TestToolRuntimeRunner(unittest.TestCase):
 
         self.assertEqual(result["output"], "done")
         self.assertEqual(fake_session.read_calls, [("/work/data.txt", 4, 3)])
+
+    @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_tool_runtime_required_coverage_observe_summary_uses_dispatch_events(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_create_session,
+        mock_stage_input,
+        mock_cleanup,
+        mock_persist,
+    ):
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir) / "runtime"
+            input_dir = staged_root / "input"
+            input_dir.mkdir(parents=True)
+            bundle_root = Path(tmpdir) / "bundle"
+            refs = bundle_root / "references"
+            refs.mkdir(parents=True)
+            (refs / "required_checks.json").write_text(
+                json.dumps(
+                    {
+                        "required_checks": {
+                            "schema_version": "required_checks_v1",
+                            "mode": "observe",
+                            "checks": [
+                                {
+                                    "check_id": "ppi.normalize",
+                                    "when": {"always": True},
+                                    "expect": {
+                                        "event": "tool_call",
+                                        "tool": "execute_command",
+                                        "command_contains": [
+                                            "ppi_review_tools.py",
+                                            "normalize-prescription",
+                                        ],
+                                    },
+                                    "on_missing": "warning",
+                                },
+                                {
+                                    "check_id": "ppi.ddi_if_multi_drug",
+                                    "when": {"fixture_conditions": {"multiple_drugs": True}},
+                                    "expect": {
+                                        "event": "tool_call",
+                                        "tool": "execute_command",
+                                        "command_contains": ["ppi_review_tools.py", "query-ddi"],
+                                    },
+                                    "on_missing": "warning",
+                                },
+                            ],
+                        }
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
+                sandbox_staged_dir=staged_root,
+            )
+            mock_stage_input.return_value = input_dir
+            result_json = json.dumps(
+                {"findings": [{"status": "reasonable", "conclusion": "kept"}]},
+                ensure_ascii=False,
+            )
+            fake_session = _FakeToolRuntimeSession(files={"/output/result.json": result_json})
+            mock_create_session.return_value = fake_session
+            mock_call_llm.side_effect = [
+                {
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call-normalize",
+                            "function": {
+                                "name": "execute_command",
+                                "arguments": json.dumps(
+                                    {
+                                        "command": (
+                                            "python /skill/scripts/ppi_review_tools.py "
+                                            "normalize-prescription --input /input/rx.json"
+                                        )
+                                    }
+                                ),
+                            },
+                        }
+                    ],
+                },
+                {"content": "done", "tool_calls": []},
+            ]
+
+            result = run_tool_runtime_agent(
+                run_id="run-required-coverage",
+                system_prompt="system",
+                user_input="review",
+                bound_files=[],
+                agent_policy={"max_steps": 4},
+                version_meta={
+                    "bundle_root_path": str(bundle_root),
+                    "required_check_conditions": {"multiple_drugs": True},
+                },
+            )
+
+        coverage = result["trace"]["tool_runtime_required_coverage"]
+        self.assertEqual(coverage["status"], "missing_present")
+        self.assertEqual(coverage["passed"][0]["check_id"], "ppi.normalize")
+        self.assertEqual(coverage["missing"][0]["check_id"], "ppi.ddi_if_multi_drug")
+        self.assertNotIn("output_object", result)
+        self.assertEqual(json.loads(fake_session.files["/output/result.json"])["findings"][0]["status"], "reasonable")
 
     @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
     @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")

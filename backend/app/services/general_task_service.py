@@ -1142,6 +1142,18 @@ def _contains_case_context_snapshot_key(value: Any) -> bool:
     return False
 
 
+def _contains_required_check_conditions_key(value: Any) -> bool:
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if str(key) == "required_check_conditions":
+                return True
+            if _contains_required_check_conditions_key(item):
+                return True
+    elif isinstance(value, list):
+        return any(_contains_required_check_conditions_key(item) for item in value)
+    return False
+
+
 def run_skill_sync(
     conn: Any,
     *,
@@ -1183,7 +1195,10 @@ def run_skill_sync(
     explicit_data_source_scope = _extract_explicit_data_source_scope(options_override)
     if _contains_case_context_snapshot_key(options_override):
         raise ValueError("case_context_snapshot_not_allowed_in_options")
+    if _contains_required_check_conditions_key(options_override):
+        raise ValueError("required_check_conditions_not_allowed_in_options")
     case_context_snapshot = None
+    required_check_conditions = None
     if tool_runtime_context is not None:
         if not isinstance(tool_runtime_context, dict):
             raise ValueError("tool_runtime_context_must_be_object")
@@ -1192,6 +1207,11 @@ def run_skill_sync(
         case_context_snapshot = normalize_case_context_snapshot(
             tool_runtime_context.get("case_context_snapshot")
         )
+        raw_required_check_conditions = tool_runtime_context.get("required_check_conditions")
+        if raw_required_check_conditions is not None:
+            if not isinstance(raw_required_check_conditions, dict):
+                raise ValueError("required_check_conditions_must_be_object")
+            required_check_conditions = _json.loads(_json.dumps(raw_required_check_conditions))
 
     # Runtime checks
     if runtime_mode == "deep_agent" and version.get("runtime_status") != "ready":
@@ -1513,6 +1533,7 @@ def run_skill_sync(
                 run_is_admin=is_admin,
                 run_department_id=_run_dept_id,
                 case_context_snapshot=case_context_snapshot,
+                required_check_conditions=required_check_conditions,
             )
         else:
             runtime_tools, runtime_executors, lr_trace = _build_skill_runtime_tools(
@@ -3500,6 +3521,7 @@ def _execute_deep_agent(
     run_is_admin: bool = False,
     run_department_id: str | None = None,
     case_context_snapshot: dict[str, Any] | None = None,
+    required_check_conditions: dict[str, Any] | None = None,
 ) -> dict:
     """Execute deep agent run using bound files snapshot."""
     import json as json_mod
@@ -3595,6 +3617,8 @@ def _execute_deep_agent(
         "required_capabilities": required_capabilities,
         "entrypoint_hints": entrypoint_hints,
     }
+    if required_check_conditions is not None:
+        version_meta["required_check_conditions"] = required_check_conditions
     if authoring_bundle:
         version_meta["authoring_bundle"] = authoring_bundle
     if conn is not None:

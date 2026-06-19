@@ -50,6 +50,10 @@ from app.services.tool_runtime.case_context_tool import (
     build_read_case_context_runtime_tool,
     redact_read_case_context_trace_payload,
 )
+from app.services.tool_runtime.required_coverage import (
+    evaluate_required_coverage,
+    load_required_checks_from_bundle,
+)
 from app.services.tool_runtime.search_skill_kb_tool import build_search_skill_kb_runtime_tool
 from app.services.tool_runtime.tool_authority import load_tool_runtime_tools
 
@@ -1426,6 +1430,48 @@ def _tool_result_preview_json(tool_name: str, tool_payload: dict[str, Any]) -> s
     return json.dumps(preview_payload, ensure_ascii=False)[:800]
 
 
+def _record_required_coverage_event(
+    dispatch_ctx: SandboxDispatchContext,
+    *,
+    step: int,
+    tool_name: str,
+    tool_args: dict[str, Any],
+) -> None:
+    """Capture untruncated dispatch-time tool args for observe-only coverage."""
+
+    try:
+        args_copy = json.loads(json.dumps(tool_args, ensure_ascii=False))
+    except (TypeError, ValueError):
+        args_copy = {str(key): str(value) for key, value in tool_args.items()}
+    dispatch_ctx.coverage_events.append(
+        {
+            "event": "tool_call",
+            "step": step,
+            "tool": str(tool_name or ""),
+            "args": args_copy,
+            "timestamp": utc_now_iso(),
+        }
+    )
+
+
+def _finalize_required_coverage(
+    *,
+    dispatch_ctx: SandboxDispatchContext,
+    bundle_root_path: str | None,
+) -> dict[str, Any] | None:
+    config = load_required_checks_from_bundle(bundle_root_path)
+    if config is None:
+        return None
+    conditions = dispatch_ctx.version_meta.get("required_check_conditions")
+    if not isinstance(conditions, dict):
+        conditions = {}
+    return evaluate_required_coverage(
+        config,
+        coverage_events=dispatch_ctx.coverage_events,
+        fixture_conditions=conditions,
+    )
+
+
 def _dispatch_sandbox_tool(
     tool_name: str,
     tool_args: dict[str, Any],
@@ -2132,6 +2178,7 @@ def run_tool_runtime_agent(
     ecl_convergence_trace: dict[str, Any] | None = None
     ecl_active = False
     evidence_token_summary: dict[str, Any] | None = None
+    required_coverage_summary: dict[str, Any] | None = None
     warnings: list[str] = []
     warnings.extend(_collect_stage_file_warnings(bound_files, label="bound"))
     if runtime_files:
@@ -2524,6 +2571,12 @@ def run_tool_runtime_agent(
                         )
                         continue
 
+                    _record_required_coverage_event(
+                        dispatch_ctx,
+                        step=counters.tool_calls_executed,
+                        tool_name=tool_name,
+                        tool_args=tool_args,
+                    )
                     step_start = time.monotonic()
                     emit("tool_call_started", "running", tool_name, payload={"tool": tool_name, "args": tool_args})
 
@@ -2880,6 +2933,29 @@ def run_tool_runtime_agent(
                 ecl_convergence_trace = _ecl["convergence_trace"]
                 ecl_active = True
 
+            try:
+                required_coverage_summary = _finalize_required_coverage(
+                    dispatch_ctx=dispatch_ctx,
+                    bundle_root_path=_skill_dir,
+                )
+            except Exception as exc:  # noqa: BLE001
+                warnings.append("tool_runtime_required_coverage_failed")
+                trace_steps.append(
+                    {
+                        "step": counters.tool_calls_executed + 1,
+                        "tool": "required_coverage_finalize",
+                        "status": "failed",
+                        "error": str(exc)[:500],
+                        "timestamp": utc_now_iso(),
+                    }
+                )
+                emit(
+                    "required_coverage_failed",
+                    "error",
+                    "必查覆盖观察失败",
+                    detail=str(exc)[:200],
+                )
+
             artifacts = session.collect_output_artifacts(str(output_dir))
 
             # Fallback: if /output/ is empty, rescue common artifact files from /work/
@@ -2944,6 +3020,8 @@ def run_tool_runtime_agent(
         result["trace"]["linearrag_general"] = dispatch_ctx.linearrag_trace
     if evidence_token_summary is not None:
         result["trace"]["evidence_tokens"] = evidence_token_summary
+    if required_coverage_summary is not None:
+        result["trace"]["tool_runtime_required_coverage"] = required_coverage_summary
     # A4a: surface ECL outputs only when the gate ran. Non-ECL runs return the dict
     # unchanged → outer write-back checks `evidence_convergence_active is True` (A4b).
     if ecl_active:

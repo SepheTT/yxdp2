@@ -279,14 +279,22 @@ class TestEvalRunCaseContextPlumbing(unittest.TestCase):
         result = _run_with_skill(
             skill_id="sk-1",
             version_id="v-1",
-            case_data={"case_id": "c-1", "input_text": "hi", "context_snapshot": _context_snapshot()},
+            case_data={
+                "case_id": "c-1",
+                "input_text": "hi",
+                "context_snapshot": _context_snapshot(),
+                "required_check_conditions": {"multiple_drugs": True},
+            },
             eval_config={},
         )
 
         self.assertEqual(result["general_run_id"], "gr-1")
         self.assertEqual(
             mock_run.call_args.kwargs["tool_runtime_context"],
-            {"case_context_snapshot": _context_snapshot()},
+            {
+                "case_context_snapshot": _context_snapshot(),
+                "required_check_conditions": {"multiple_drugs": True},
+            },
         )
 
     @patch("app.services.general_task_service.run_skill_sync")
@@ -300,7 +308,12 @@ class TestEvalRunCaseContextPlumbing(unittest.TestCase):
         from app.services.skill_eval_service import _run_baseline
 
         result = _run_baseline(
-            case_data={"case_id": "c-1", "input_text": "hi", "context_snapshot": _context_snapshot()},
+            case_data={
+                "case_id": "c-1",
+                "input_text": "hi",
+                "context_snapshot": _context_snapshot(),
+                "required_check_conditions": {"multiple_drugs": True},
+            },
             eval_config={},
             baseline_strategy="previous_version",
             prev_version={"skill_version_id": "v-prev"},
@@ -310,7 +323,10 @@ class TestEvalRunCaseContextPlumbing(unittest.TestCase):
         self.assertEqual(result["general_run_id"], "gr-b")
         self.assertEqual(
             mock_run.call_args.kwargs["tool_runtime_context"],
-            {"case_context_snapshot": _context_snapshot()},
+            {
+                "case_context_snapshot": _context_snapshot(),
+                "required_check_conditions": {"multiple_drugs": True},
+            },
         )
 
 

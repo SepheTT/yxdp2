@@ -50,4 +50,5 @@ class SandboxDispatchContext:
     host_conn: Any | None = None
     evidence_ledger: Any | None = None
     linearrag_trace: list[dict[str, Any]] = field(default_factory=list)
+    coverage_events: list[dict[str, Any]] = field(default_factory=list)
     counters: ToolRuntimeCounters = field(default_factory=ToolRuntimeCounters)

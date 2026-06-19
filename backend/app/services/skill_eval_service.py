@@ -479,11 +479,13 @@ def _run_with_skill(
                 return {"output_text": None, "duration_ms": 0, "error_text": "version not found"}
 
             input_files = case_data.get("input_files") or []
-            tool_runtime_context = (
-                {"case_context_snapshot": case_data.get("context_snapshot")}
-                if case_data.get("context_snapshot") is not None
-                else None
-            )
+            tool_runtime_context = {}
+            if case_data.get("context_snapshot") is not None:
+                tool_runtime_context["case_context_snapshot"] = case_data.get("context_snapshot")
+            if isinstance(case_data.get("required_check_conditions"), dict):
+                tool_runtime_context["required_check_conditions"] = case_data.get("required_check_conditions")
+            if not tool_runtime_context:
+                tool_runtime_context = None
             result = run_skill_sync(
                 conn,
                 skill_id=skill_id,
@@ -534,11 +536,13 @@ def _run_baseline(
         try:
             with get_conn() as conn:
                 input_files = case_data.get("input_files") or []
-                tool_runtime_context = (
-                    {"case_context_snapshot": case_data.get("context_snapshot")}
-                    if case_data.get("context_snapshot") is not None
-                    else None
-                )
+                tool_runtime_context = {}
+                if case_data.get("context_snapshot") is not None:
+                    tool_runtime_context["case_context_snapshot"] = case_data.get("context_snapshot")
+                if isinstance(case_data.get("required_check_conditions"), dict):
+                    tool_runtime_context["required_check_conditions"] = case_data.get("required_check_conditions")
+                if not tool_runtime_context:
+                    tool_runtime_context = None
                 result = run_skill_sync(
                     conn,
                     skill_id=skill_id,
