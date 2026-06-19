@@ -1,6 +1,6 @@
 ---
 name: PPI Prescription Table Review
-description: Parse an uploaded PPI prescription review table and produce structural review flags.
+description: Parse an uploaded PPI prescription review table and produce limited guideline-rule screening flags.
 execution_profile: general_flexible
 category: pharmacy_review
 ---
@@ -8,8 +8,8 @@ category: pharmacy_review
 # PPI Prescription Table Review
 
 You review an uploaded PPI prescription table. This skill performs deterministic
-table parsing and structural review only. It does not decide final clinical
-appropriateness.
+table parsing plus limited, source-backed guideline-rule screening. It does not
+decide final clinical appropriateness.
 
 ## Data Source
 
@@ -22,7 +22,8 @@ Use the uploaded file from `/input`. Do not use platform KB tools. Do not call
 ## Required Workflow
 
 1. Identify the uploaded `.xlsx` or `.csv` file under `/input`.
-2. Run the deterministic parser:
+2. Run the deterministic parser. The parser loads compact rule metadata from
+   `/skill/references/rules.json`:
 
    ```bash
    python3 /skill/scripts/parse_ppi_prescriptions.py --input /input/<uploaded-file> --output /output/result.json
@@ -45,8 +46,11 @@ The expected shape is documented in `references/output_contract.md`.
 
 ## Boundaries
 
-- This skill parses prescription-table structure and produces review flags.
+- This skill parses prescription-table structure and produces limited
+  guideline-rule screening flags.
 - It does not issue final clinical "reasonable/unreasonable" judgments.
+- `suspected_inappropriate` is a rule flag that requires pharmacist
+  confirmation before real prescription use.
 - It does not use Evidence Tokens; row references point to uploaded file rows.
 - It should not echo patient IDs or doctor IDs in the output. Use prescription
   number, table serial number, and row numbers for traceability.

@@ -1,0 +1,586 @@
+{
+  "schema_version": "ppi_prescription_rules_v3_draft",
+  "draft_status": "runtime_active_for_simulated_local_review_after_adversarial_source_check",
+  "created_date": "2026-06-20",
+  "clinical_disclaimer": "This draft rule table is for simulated/local review only. It is not a final clinical adjudication system. Suspected inappropriate flags require pharmacist confirmation and must not be reported as final unreasonable-prescription counts.",
+  "runtime_activation": {
+    "parser_loads_this_file": true,
+    "all_rules_runtime_enabled": true,
+    "activation_scope": "simulated_local_smoke_and_deidentified_table_review",
+    "next_required_step": "Runtime smoke review and pharmacist validation before any real prescription use."
+  },
+  "status_legend": {
+    "screen_clear": "No configured rule raised a concern. This is not a clinical approval.",
+    "needs_review": "The table supports only a heuristic or partial check, or the rule requires pharmacist review because key patient context is absent.",
+    "suspected_inappropriate": "A source-backed rule appears to be violated in the uploaded table, but this remains a rule flag requiring pharmacist confirmation.",
+    "insufficient_info": "Required table fields or clinical data are absent for this rule."
+  },
+  "dimension_assessability_legend": {
+    "assessable": "The uploaded table contains the data needed for this configured rule dimension.",
+    "partial": "The uploaded table supports limited screening only; missing clinical data prevents complete assessment.",
+    "not_assessable_from_table": "The uploaded table lacks the data needed for this dimension."
+  },
+  "real_use_guardrails": {
+    "pharmacist_validation_required_before_real_prescription_use": true,
+    "suspected_inappropriate_rules_require_pharmacist_validation": true,
+    "do_not_claim_completed_five_dimension_review": true,
+    "do_not_output_final_reasonable_or_unreasonable": true,
+    "do_not_use_missing_labs_or_unavailable_patient_context_silently": true
+  },
+  "drug_class_terms": {
+    "ppi": [
+      "奥美拉唑",
+      "艾司奥美拉唑",
+      "埃索美拉唑",
+      "泮托拉唑",
+      "雷贝拉唑",
+      "兰索拉唑",
+      "艾普拉唑",
+      "PPI"
+    ],
+    "pcab": [
+      "伏诺拉生",
+      "沃诺拉赞"
+    ],
+    "h2ra": [
+      "法莫替丁",
+      "雷尼替丁",
+      "西咪替丁",
+      "尼扎替丁"
+    ],
+    "antacid": [
+      "铝碳酸镁",
+      "氢氧化铝",
+      "碳酸氢钠",
+      "复方氢氧化铝"
+    ],
+    "antiplatelet_or_antithrombotic": [
+      "阿司匹林",
+      "氯吡格雷",
+      "替格瑞洛",
+      "普拉格雷",
+      "华法林",
+      "利伐沙班",
+      "阿哌沙班",
+      "达比加群",
+      "艾多沙班",
+      "肝素",
+      "低分子肝素"
+    ],
+    "nsaid": [
+      "布洛芬",
+      "双氯芬酸",
+      "塞来昔布",
+      "洛索洛芬",
+      "美洛昔康",
+      "依托考昔",
+      "吲哚美辛",
+      "萘普生"
+    ],
+    "tki_absorption_risk_examples": [
+      "吉非替尼",
+      "达沙替尼",
+      "厄洛替尼"
+    ],
+    "high_dose_methotrexate_context": [
+      "甲氨蝶呤"
+    ],
+    "antiviral_interaction_examples": [
+      "奈非那韦",
+      "利匹韦林",
+      "阿扎那韦"
+    ]
+  },
+  "dimension_assessability_defaults": {
+    "indication_assessment": {
+      "assessability": "partial",
+      "reason": "The table has diagnosis text and co-medication names, but lacks symptoms, endoscopy results, procedure context, lab values, and severity."
+    },
+    "drug_choice": {
+      "assessability": "partial",
+      "reason": "The table has drug names, route, diagnosis, age text, and department, but lacks organ-function, pregnancy/lactation, weight, and detailed patient context."
+    },
+    "duplicate_therapy": {
+      "assessability": "assessable",
+      "reason": "The table contains all medication names in the prescription group, enough to screen for multiple PPIs or PPI/P-CAB co-use."
+    },
+    "dosage_administration": {
+      "assessability": "partial",
+      "reason": "The table has dose, frequency, and route, but lacks treatment duration, weight, organ function, severity, timing before meals, and oral-tolerance context."
+    },
+    "drug_interaction": {
+      "assessability": "partial",
+      "reason": "The table has medication names, enough for selected pairwise interaction screening, but lacks dose intensity, lab monitoring, duration, and risk-benefit context."
+    }
+  },
+  "rules": [
+    {
+      "rule_id": "ppi_duplicate_or_pcab_combination",
+      "implementation_status": "runtime_active_simulated_local",
+      "dimension": "duplicate_therapy",
+      "status_on_match": "needs_review",
+      "pharmacist_validation_status": "not_validated",
+      "real_use_requires_pharmacist_validation": false,
+      "match": {
+        "type": "duplicate_drug_class_or_combination",
+        "drug_classes": ["ppi", "pcab"],
+        "ppi_minimum_count": 2,
+        "ppi_plus_pcab": true
+      },
+      "reason_template": "Prescription contains multiple acid-suppression agents: {matched_drugs}; guideline support is contextual, so pharmacist review is needed rather than an automatic suspected-inappropriate flag.",
+      "evidence_refs": [
+        {
+          "source_id": "pharmacist_ppi_review_dimensions",
+          "pages": [],
+          "support_level": "direct_pharmacist_dimension"
+        },
+        {
+          "source_id": "ppi_prescription_review_rules",
+          "pages": [1],
+          "support_level": "contextual_guideline_warning"
+        },
+        {
+          "source_id": "ppi_clinical_guideline_2020",
+          "pages": [1, 3],
+          "support_level": "contextual_guideline_warning"
+        }
+      ],
+      "data_requirements": {
+        "available_from_table": ["drug_name"],
+        "missing_from_table": []
+      },
+      "missing_data_behavior": "not_applicable",
+      "limitations": [
+        "Current cited guideline pages provide contextual warnings about improper combinations but do not directly state that every multiple-PPI or PPI/P-CAB combination is inappropriate.",
+        "PPI/P-CAB co-use is a review trigger in this draft, not a source-backed hard rule.",
+        "The uploaded table can detect co-prescription but cannot determine intentional short transitional overlap.",
+        "P-CAB aliases beyond listed terms require pharmacist confirmation before expansion."
+      ]
+    },
+    {
+      "rule_id": "ppi_no_obvious_indication_context",
+      "implementation_status": "runtime_active_simulated_local",
+      "dimension": "indication_assessment",
+      "status_on_match": "needs_review",
+      "pharmacist_validation_status": "not_validated",
+      "real_use_requires_pharmacist_validation": false,
+      "match": {
+        "type": "diagnosis_and_co_medication_heuristic",
+        "requires_ppi_present": true,
+        "diagnosis_keywords_absent": [
+          "胃",
+          "食管",
+          "反流",
+          "溃疡",
+          "消化",
+          "上消化道",
+          "幽门螺杆菌",
+          "HP",
+          "应激",
+          "咽喉反流"
+        ],
+        "protective_context_drug_classes_absent": [
+          "antiplatelet_or_antithrombotic",
+          "nsaid"
+        ]
+      },
+      "reason_template": "Diagnosis and medication list do not show an obvious PPI indication context from the configured table fields.",
+      "evidence_refs": [
+        {
+          "source_id": "ppi_clinical_guideline_2020",
+          "pages": [1, 2, 6, 7],
+          "support_level": "indication_context"
+        },
+        {
+          "source_id": "ppi_prescription_review_rules",
+          "pages": [1, 9],
+          "support_level": "review_dimension_context"
+        }
+      ],
+      "data_requirements": {
+        "available_from_table": ["diagnosis", "drug_name"],
+        "missing_from_table": ["symptoms", "endoscopy", "procedure_context", "severity", "lab_values"]
+      },
+      "missing_data_behavior": "needs_review",
+      "limitations": [
+        "This is an indication hint, not a final no-indication conclusion.",
+        "Valid indications may be present outside the diagnosis field."
+      ]
+    },
+    {
+      "rule_id": "antithrombotic_or_nsaid_context_requires_indication_review",
+      "implementation_status": "runtime_active_simulated_local",
+      "dimension": "indication_assessment",
+      "status_on_match": "needs_review",
+      "pharmacist_validation_status": "not_validated",
+      "real_use_requires_pharmacist_validation": false,
+      "match": {
+        "type": "co_medication_context",
+        "requires_ppi_present": true,
+        "any_drug_class_present": [
+          "antiplatelet_or_antithrombotic",
+          "nsaid"
+        ]
+      },
+      "reason_template": "Prescription includes antithrombotic/NSAID context; GI-risk prevention indication needs pharmacist review using patient risk factors absent from the table.",
+      "evidence_refs": [
+        {
+          "source_id": "oral_antithrombotic_gi_injury",
+          "pages": [2, 3, 5, 6],
+          "support_level": "risk_context"
+        },
+        {
+          "source_id": "antiplatelet_gi_injury_2012",
+          "pages": [1, 2, 3, 4],
+          "support_level": "risk_context"
+        },
+        {
+          "source_id": "ppi_clinical_guideline_2020",
+          "pages": [6],
+          "support_level": "treatment_context"
+        }
+      ],
+      "data_requirements": {
+        "available_from_table": ["drug_name", "diagnosis"],
+        "missing_from_table": ["prior_gi_bleeding", "ulcer_history", "helicobacter_pylori_status", "smoking_or_alcohol_history", "steroid_use", "bleeding_risk_score"]
+      },
+      "missing_data_behavior": "needs_review",
+      "limitations": [
+        "The table can identify co-medication context but cannot grade GI-bleeding risk."
+      ]
+    },
+    {
+      "rule_id": "omeprazole_or_esomeprazole_with_clopidogrel",
+      "implementation_status": "runtime_active_simulated_local",
+      "dimension": "drug_interaction",
+      "status_on_match": "suspected_inappropriate",
+      "pharmacist_validation_status": "not_validated",
+      "real_use_requires_pharmacist_validation": true,
+      "match": {
+        "type": "drug_pair",
+        "left_terms": ["奥美拉唑", "艾司奥美拉唑", "埃索美拉唑"],
+        "right_terms": ["氯吡格雷"]
+      },
+      "reason_template": "Prescription contains {matched_ppi} with clopidogrel; cited sources describe CYP2C19-related interaction concerns and omeprazole-specific avoidance language.",
+      "evidence_refs": [
+        {
+          "source_id": "ppi_prescription_review_rules",
+          "pages": [3],
+          "support_level": "direct_omeprazole_clopidogrel_rule"
+        },
+        {
+          "source_id": "oral_antithrombotic_gi_injury",
+          "pages": [4],
+          "support_level": "mechanism_and_relative_ppi_context"
+        },
+        {
+          "source_id": "laryngopharyngeal_reflux_consensus",
+          "pages": [12],
+          "support_level": "nuance_not_all_ppi_clopidogrel_pairs_are_equal"
+        }
+      ],
+      "data_requirements": {
+        "available_from_table": ["drug_name"],
+        "missing_from_table": ["genotype", "cardiovascular_risk", "bleeding_risk", "duration", "monitoring_plan"]
+      },
+      "missing_data_behavior": "needs_review_if_pair_or_context_is_unclear",
+      "limitations": [
+        "The pair should be treated as suspected and pharmacist-confirmed, not an automatic final contraindication.",
+        "Source nuance differs by PPI and clinical scenario."
+      ]
+    },
+    {
+      "rule_id": "ppi_with_tki_absorption_risk",
+      "implementation_status": "runtime_active_simulated_local",
+      "dimension": "drug_interaction",
+      "status_on_match": "needs_review",
+      "pharmacist_validation_status": "not_validated",
+      "real_use_requires_pharmacist_validation": false,
+      "match": {
+        "type": "drug_class_pair",
+        "left_drug_class": "ppi",
+        "right_drug_class": "tki_absorption_risk_examples"
+      },
+      "reason_template": "Prescription contains a PPI with an antitumor targeted drug example whose absorption may be affected by gastric acid suppression.",
+      "evidence_refs": [
+        {
+          "source_id": "ppi_prescription_review_rules",
+          "pages": [3, 5],
+          "support_level": "interaction_context"
+        },
+        {
+          "source_id": "ppi_optimized_use_consensus",
+          "pages": [8],
+          "support_level": "interaction_context"
+        }
+      ],
+      "data_requirements": {
+        "available_from_table": ["drug_name"],
+        "missing_from_table": ["tumor_regimen_intent", "administration_timing", "oncology_plan", "availability_of_alternative_acid_suppression"]
+      },
+      "missing_data_behavior": "needs_review",
+      "limitations": [
+        "This draft lists only examples observed in the cited summaries; adding more targeted drugs requires source-page review."
+      ]
+    },
+    {
+      "rule_id": "ppi_with_warfarin_monitoring_needed",
+      "implementation_status": "runtime_active_simulated_local",
+      "dimension": "drug_interaction",
+      "status_on_match": "needs_review",
+      "pharmacist_validation_status": "not_validated",
+      "real_use_requires_pharmacist_validation": false,
+      "match": {
+        "type": "drug_pair",
+        "left_drug_class": "ppi",
+        "right_terms": ["华法林"]
+      },
+      "reason_template": "Prescription contains PPI and warfarin; cited sources support monitoring review rather than an automatic inappropriate conclusion.",
+      "evidence_refs": [
+        {
+          "source_id": "ppi_prescription_review_rules",
+          "pages": [3, 5],
+          "support_level": "monitoring_context"
+        },
+        {
+          "source_id": "ppi_optimized_use_consensus",
+          "pages": [8],
+          "support_level": "monitoring_context"
+        }
+      ],
+      "data_requirements": {
+        "available_from_table": ["drug_name"],
+        "missing_from_table": ["INR", "PT", "bleeding_history", "monitoring_plan"]
+      },
+      "missing_data_behavior": "needs_review",
+      "limitations": [
+        "No hard inappropriate status from this table alone."
+      ]
+    },
+    {
+      "rule_id": "ppi_with_high_dose_methotrexate_context",
+      "implementation_status": "runtime_active_simulated_local",
+      "dimension": "drug_interaction",
+      "status_on_match": "needs_review",
+      "pharmacist_validation_status": "not_validated",
+      "real_use_requires_pharmacist_validation": false,
+      "match": {
+        "type": "drug_pair_with_unavailable_dose_intensity",
+        "left_drug_class": "ppi",
+        "right_terms": ["甲氨蝶呤"]
+      },
+      "reason_template": "Prescription contains PPI and methotrexate; table does not show methotrexate intensity, so high-dose interaction concern needs review.",
+      "evidence_refs": [
+        {
+          "source_id": "ppi_prescription_review_rules",
+          "pages": [3, 5],
+          "support_level": "high_dose_context"
+        }
+      ],
+      "data_requirements": {
+        "available_from_table": ["drug_name"],
+        "missing_from_table": ["methotrexate_dose_intensity", "body_surface_area", "oncology_or_rheumatology_context", "renal_function"]
+      },
+      "missing_data_behavior": "needs_review",
+      "limitations": [
+        "The uploaded table does not distinguish low-dose from high-dose methotrexate."
+      ]
+    },
+    {
+      "rule_id": "ppi_with_selected_antiviral_interaction",
+      "implementation_status": "runtime_active_simulated_local",
+      "dimension": "drug_interaction",
+      "status_on_match": "suspected_inappropriate",
+      "pharmacist_validation_status": "not_validated",
+      "real_use_requires_pharmacist_validation": true,
+      "match": {
+        "type": "drug_class_pair",
+        "left_drug_class": "ppi",
+        "right_drug_class": "antiviral_interaction_examples"
+      },
+      "reason_template": "Prescription contains a PPI with an antiviral example cited in PPI interaction rules.",
+      "evidence_refs": [
+        {
+          "source_id": "ppi_prescription_review_rules",
+          "pages": [3, 5],
+          "support_level": "interaction_rule_context"
+        },
+        {
+          "source_id": "ppi_child_consensus_2019",
+          "pages": [4],
+          "support_level": "selected_interaction_context"
+        }
+      ],
+      "data_requirements": {
+        "available_from_table": ["drug_name"],
+        "missing_from_table": ["antiviral_regimen", "HIV_or_other_indication_context", "alternative_plan"]
+      },
+      "missing_data_behavior": "needs_review_if_pair_or_context_is_unclear",
+      "limitations": [
+        "Drug alias coverage must be pharmacist-reviewed before runtime expansion."
+      ]
+    },
+    {
+      "rule_id": "pediatric_ppi_requires_weight_based_review",
+      "implementation_status": "runtime_active_simulated_local",
+      "dimension": "dosage_administration",
+      "status_on_match": "needs_review",
+      "pharmacist_validation_status": "not_validated",
+      "real_use_requires_pharmacist_validation": false,
+      "match": {
+        "type": "age_context",
+        "requires_ppi_present": true,
+        "age_text_under_years": 18
+      },
+      "reason_template": "Pediatric PPI use requires pediatric-specific selection and dosing review; uploaded table lacks weight.",
+      "evidence_refs": [
+        {
+          "source_id": "ppi_child_consensus_2019",
+          "pages": [2, 3],
+          "support_level": "pediatric_indication_and_dose_context"
+        },
+        {
+          "source_id": "ppi_clinical_guideline_2020",
+          "pages": [3, 7],
+          "support_level": "pediatric_context"
+        },
+        {
+          "source_id": "ppi_optimized_use_consensus",
+          "pages": [8],
+          "support_level": "pediatric_weight_context"
+        }
+      ],
+      "data_requirements": {
+        "available_from_table": ["age_text", "drug_name", "dose", "frequency", "route"],
+        "missing_from_table": ["weight", "pediatric_diagnosis_detail", "treatment_duration"]
+      },
+      "missing_data_behavior": "needs_review",
+      "limitations": [
+        "Do not infer pediatric dose appropriateness without weight."
+      ]
+    },
+    {
+      "rule_id": "iv_ppi_without_clear_iv_context",
+      "implementation_status": "runtime_active_simulated_local",
+      "dimension": "dosage_administration",
+      "status_on_match": "needs_review",
+      "pharmacist_validation_status": "not_validated",
+      "real_use_requires_pharmacist_validation": false,
+      "match": {
+        "type": "route_context_heuristic",
+        "requires_ppi_present": true,
+        "route_terms": ["静脉", "注射", "iv", "IV"],
+        "diagnosis_keywords_that_may_support_iv_context": [
+          "上消化道出血",
+          "消化道出血",
+          "应激",
+          "重症",
+          "术后",
+          "急性"
+        ]
+      },
+      "reason_template": "PPI route is intravenous/injection; uploaded table lacks enough context to verify IV necessity or oral-tolerance status.",
+      "evidence_refs": [
+        {
+          "source_id": "ppi_clinical_guideline_2020",
+          "pages": [3, 4, 7],
+          "support_level": "route_and_duration_context"
+        },
+        {
+          "source_id": "ppi_prescription_review_rules",
+          "pages": [5],
+          "support_level": "route_review_context"
+        }
+      ],
+      "data_requirements": {
+        "available_from_table": ["route", "diagnosis"],
+        "missing_from_table": ["active_bleeding_status", "oral_tolerance", "treatment_duration", "procedure_or_icu_context"]
+      },
+      "missing_data_behavior": "needs_review",
+      "limitations": [
+        "The table cannot verify ongoing IV indication after symptoms stabilize or oral intake resumes."
+      ]
+    },
+    {
+      "rule_id": "ppi_h2ra_or_antacid_combination_review",
+      "implementation_status": "runtime_active_simulated_local",
+      "dimension": "duplicate_therapy",
+      "status_on_match": "needs_review",
+      "pharmacist_validation_status": "not_validated",
+      "real_use_requires_pharmacist_validation": false,
+      "match": {
+        "type": "drug_class_pair",
+        "left_drug_class": "ppi",
+        "right_drug_classes_any": ["h2ra", "antacid"]
+      },
+      "reason_template": "Prescription contains PPI with H2RA or antacid; table lacks nocturnal-symptom or timing context, so pharmacist review is needed.",
+      "evidence_refs": [
+        {
+          "source_id": "ppi_prescription_review_rules",
+          "pages": [9],
+          "support_level": "combination_review_context"
+        }
+      ],
+      "data_requirements": {
+        "available_from_table": ["drug_name"],
+        "missing_from_table": ["nocturnal_acid_breakthrough", "administration_timing", "symptom_context"]
+      },
+      "missing_data_behavior": "needs_review",
+      "limitations": [
+        "Do not treat every PPI/H2RA co-prescription as inappropriate from this table alone."
+      ]
+    },
+    {
+      "rule_id": "lprd_or_gerd_context_requires_duration_review",
+      "implementation_status": "runtime_active_simulated_local",
+      "dimension": "indication_assessment",
+      "status_on_match": "needs_review",
+      "pharmacist_validation_status": "not_validated",
+      "real_use_requires_pharmacist_validation": false,
+      "match": {
+        "type": "diagnosis_context",
+        "requires_ppi_present": true,
+        "diagnosis_keywords_present": ["反流", "GERD", "胃食管", "咽喉反流", "LPRD"]
+      },
+      "reason_template": "Diagnosis suggests reflux-related PPI context; treatment duration and symptom response are absent from the table and need review.",
+      "evidence_refs": [
+        {
+          "source_id": "ppi_clinical_guideline_2020",
+          "pages": [6, 7],
+          "support_level": "gerd_context"
+        },
+        {
+          "source_id": "laryngopharyngeal_reflux_consensus",
+          "pages": [11, 12],
+          "support_level": "lprd_context"
+        }
+      ],
+      "data_requirements": {
+        "available_from_table": ["diagnosis", "drug_name"],
+        "missing_from_table": ["duration", "symptom_response", "endoscopy", "prior_treatment"]
+      },
+      "missing_data_behavior": "needs_review",
+      "limitations": [
+        "This rule maps the diagnosis to a relevant review pathway; it does not decide appropriateness."
+      ]
+    }
+  ],
+  "deferred_rules": [
+    {
+      "rule_id": "full_ppi_dose_appropriateness",
+      "reason_deferred": "Requires treatment duration, weight, organ function, diagnosis severity, and indication-specific regimen context not present in the uploaded table."
+    },
+    {
+      "rule_id": "full_drug_choice_special_population_review",
+      "reason_deferred": "Requires liver/renal function, pregnancy/lactation status, pediatric weight, allergy/intolerance, and disease-specific context not present in the uploaded table."
+    },
+    {
+      "rule_id": "complete_ddi_engine",
+      "reason_deferred": "This iteration only drafts selected source-backed pairwise interaction screens; it does not implement a general DDI ontology or interaction engine."
+    },
+    {
+      "rule_id": "final_reasonable_unreasonable_adjudication",
+      "reason_deferred": "Final prescription reasonableness requires pharmacist review and patient context beyond this table."
+    }
+  ]
+}

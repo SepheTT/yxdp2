@@ -6,45 +6,67 @@ The skill writes `/output/result.json`.
 
 ```json
 {
-  "schema_version": "ppi_prescription_table_review_v1",
-  "clinical_disclaimer": "This output is a structural screening result only...",
+  "schema_version": "ppi_prescription_table_review_v3",
+  "clinical_disclaimer": "This output is a deterministic table-and-rule screening result only...",
   "status_legend": {},
+  "dimension_assessability_legend": {},
+  "rule_metadata": {},
   "input_file_summary": {},
   "aggregate_counts": {},
   "prescriptions": [],
   "file_warnings": [],
-  "overall_status": "passed"
+  "overall_status": "needs_review"
 }
 ```
 
 ## Fields
 
-- `schema_version`: exactly `ppi_prescription_table_review_v1`.
-- `clinical_disclaimer`: required statement that this output is structural
+- `schema_version`: exactly `ppi_prescription_table_review_v3`.
+- `clinical_disclaimer`: required statement that this output is deterministic
   screening only and is not a clinical appropriateness judgment.
 - `status_legend`: required definitions of each status value.
+- `dimension_assessability_legend`: required definitions of assessability
+  labels.
+- `rule_metadata`: rules schema/version/counts and real-use guardrails.
 - `input_file_summary`: source file name, sheet name when applicable, row
   counts, prescription count, medication-row count, and PPI-row count.
-- `aggregate_counts`: counts by prescription status and flag code.
+- `aggregate_counts`: counts by prescription status, flag code, dimension, and
+  rule status.
 - `prescriptions`: one object per prescription.
 - `file_warnings`: file-level parse or shape warnings.
-- `overall_status`: one of `passed`, `needs_review`, or `insufficient_info`.
+- `overall_status`: one of `screen_clear`, `needs_review`,
+  `suspected_inappropriate`, or `insufficient_info`.
 
 ## Status Semantics
 
 `status` and `overall_status` are parser screening states, not clinical
 conclusions.
 
-- `passed`: no structural review flag was raised by this parser. It does not
-  mean the prescription is clinically reasonable.
-- `needs_review`: the parser found a heuristic or field issue requiring human
-  review.
+- `screen_clear`: no configured rule raised a concern. It does not mean the
+  prescription is clinically reasonable.
+- `needs_review`: the parser found a heuristic, contextual guideline trigger,
+  or field issue requiring human review.
+- `suspected_inappropriate`: a source-backed rule appears to be violated, but
+  pharmacist confirmation is required.
 - `insufficient_info`: the uploaded table lacks enough structure or required
   fields for this parser.
 
-The `indication_hint` field is based on simple keyword matching. It can miss
-valid indications and can match text that still requires clinical review. Do
-not use these statuses as final prescription-reasonableness statistics.
+Do not use these statuses as final prescription-reasonableness statistics.
+`suspected_inappropriate` must not be reported as a final inappropriate
+prescription count.
+
+## Dimension Assessability
+
+Each prescription includes `dimension_assessability` for the five pharmacist
+review dimensions. A dimension can be:
+
+- `assessable`: the uploaded table contains the data needed for configured
+  rules in this dimension.
+- `partial`: the uploaded table supports limited screening only.
+- `not_assessable_from_table`: required clinical data is absent.
+
+This skill must not claim that it completed a full five-dimension clinical
+review.
 
 ## Prescription Object
 
@@ -59,9 +81,9 @@ not use these statuses as final prescription-reasonableness statistics.
   "diagnosis": "食管炎",
   "medication_count": 2,
   "ppi_drugs": ["雷贝拉唑钠肠溶片"],
-  "indication_hint": "gi_diagnosis",
+  "dimension_assessability": {},
   "flags": [],
-  "status": "passed",
+  "status": "screen_clear",
   "row_reference": {
     "source_type": "runtime_file_row",
     "first_row": 4,
@@ -76,9 +98,16 @@ The output should not include patient IDs or doctor IDs.
 
 ```json
 {
-  "code": "missing_required_drug_field",
-  "severity": "needs_review",
-  "message": "Medication row 8 is missing dose.",
+  "code": "omeprazole_or_esomeprazole_with_clopidogrel",
+  "rule_id": "omeprazole_or_esomeprazole_with_clopidogrel",
+  "dimension": "drug_interaction",
+  "status": "suspected_inappropriate",
+  "severity": "suspected_inappropriate",
+  "reason": "Prescription contains omeprazole with clopidogrel...",
+  "evidence_refs": [
+    {"source_id": "ppi_prescription_review_rules", "pages": [3]}
+  ],
+  "pharmacist_confirmation_required": true,
   "row_reference": {
     "source_type": "runtime_file_row",
     "row_number": 8

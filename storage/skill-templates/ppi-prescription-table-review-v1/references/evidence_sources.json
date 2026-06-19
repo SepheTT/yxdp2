@@ -1,0 +1,77 @@
+{
+  "schema_version": "ppi_evidence_sources_v1",
+  "draft_status": "draft_for_adversarial_review",
+  "created_date": "2026-06-20",
+  "scope_note": "Compact source metadata for the PPI prescription table review v3 rule draft. These entries are paraphrased summaries, not full guideline excerpts. The original PDFs are not committed.",
+  "source_review_requirements": {
+    "must_inspect_cited_pages_before_runtime_use": true,
+    "pharmacist_validation_required_for_real_prescription_use": true,
+    "copyright_boundary": "Use source IDs, page numbers, and compact paraphrases only. Do not commit long source excerpts."
+  },
+  "sources": [
+    {
+      "source_id": "pharmacist_ppi_review_dimensions",
+      "source_type": "user_supplied_pharmacist_dimensions",
+      "title": "PPI prescription review dimensions supplied by pharmacist",
+      "file_name": null,
+      "pages_used": [],
+      "evidence_summary": "The pharmacist review framework requires indication assessment, drug choice, duplicate therapy, dosage/administration, and drug-drug interaction checks for each complete prescription."
+    },
+    {
+      "source_id": "ppi_clinical_guideline_2020",
+      "source_type": "guideline_pdf",
+      "title": "质子泵抑制剂临床应用指导原则(2020年版)",
+      "file_name": "质子泵抑制剂临床应用指导原则(2020年版).pdf",
+      "pages_used": [1, 2, 3, 4, 6, 7],
+      "evidence_summary": "Describes common PPI clinical uses including GERD, peptic ulcer disease, upper GI bleeding, Helicobacter pylori eradication, and stress mucosal disease prevention/treatment; warns against over-indication, excessive dose, excessive duration, and improper combinations. It also summarizes available oral/injection indications, special-population cautions, standard oral doses, administration timing, and selected disease-specific treatment principles."
+    },
+    {
+      "source_id": "ppi_prescription_review_rules",
+      "source_type": "guideline_pdf",
+      "title": "质子泵抑制剂审方规则专家共识",
+      "file_name": "质子泵抑制剂审方规则专家共识.pdf",
+      "pages_used": [1, 3, 5, 9],
+      "evidence_summary": "Frames PPI prescription review around indications, usage/dosage, special populations, and interactions. The omeprazole and pantoprazole sections include interaction cautions for clopidogrel, antitumor tyrosine kinase inhibitors, warfarin, high-dose methotrexate, and selected antivirals. The recommendation table includes pediatric, stress-ulcer, NSAID-ulcer-prophylaxis, post-bleeding, antacid/H2RA-combination, and organ-function contexts."
+    },
+    {
+      "source_id": "ppi_optimized_use_consensus",
+      "source_type": "guideline_pdf",
+      "title": "质子泵抑制剂优化应用专家共识",
+      "file_name": "质子泵抑制剂优化应用专家共识.pdf",
+      "pages_used": [3, 8],
+      "evidence_summary": "Summarizes regular, maintenance, and injection dosing contexts, including refractory GERD, upper GI bleeding, Helicobacter pylori eradication, chronic gastritis contexts, pediatric weight-based caution, organ-function concerns, antitumor tyrosine kinase inhibitor absorption interactions, and warfarin monitoring."
+    },
+    {
+      "source_id": "oral_antithrombotic_gi_injury",
+      "source_type": "guideline_pdf",
+      "title": "口服抗栓药物相关消化道损伤防治专家共识",
+      "file_name": "口服抗栓药物相关消化道损伤防治专家共识.pdf",
+      "pages_used": [2, 3, 4, 5, 6],
+      "evidence_summary": "Lists GI-injury risk factors during oral antithrombotic therapy and recommends risk assessment and GI protection in higher-risk contexts. It also discusses clopidogrel-related interaction concerns with omeprazole/esomeprazole and comparatively weaker CYP2C19 inhibition by some other PPIs."
+    },
+    {
+      "source_id": "antiplatelet_gi_injury_2012",
+      "source_type": "guideline_pdf",
+      "title": "抗血小板药物消化道损伤的预防和治疗中国专家共识(2012更新版)",
+      "file_name": "抗血小板药物消化道损伤的预防和治疗中国专家共识(2012更新版).pdf",
+      "pages_used": [1, 2, 3, 4],
+      "evidence_summary": "Provides consensus context for preventing and treating antiplatelet-associated GI injury and supports using patient GI-risk context when reviewing PPI use with antiplatelet therapy."
+    },
+    {
+      "source_id": "ppi_child_consensus_2019",
+      "source_type": "guideline_pdf",
+      "title": "儿童质子泵抑制剂合理使用专家共识(2019年版)",
+      "file_name": "儿童质子泵抑制剂合理使用专家共识(2019年版)_王刚.pdf",
+      "pages_used": [2, 3, 4],
+      "evidence_summary": "Describes pediatric PPI-use contexts such as GERD, Helicobacter pylori, functional dyspepsia, peptic ulcer/chronic gastritis, and GI bleeding, and emphasizes pediatric dosing/selection considerations including weight- or age-dependent use and selected interaction cautions."
+    },
+    {
+      "source_id": "laryngopharyngeal_reflux_consensus",
+      "source_type": "guideline_pdf",
+      "title": "咽喉反流性疾病诊断与治疗专家共识",
+      "file_name": "咽喉反流性疾病诊断与治疗专家共识.pdf",
+      "pages_used": [11, 12],
+      "evidence_summary": "Discusses PPI/P-CAB treatment approaches for laryngopharyngeal reflux disease and notes treatment optimization and interaction nuance. This source supports mapping LPRD-related diagnoses to a review context, not a hard appropriateness conclusion from the uploaded table alone."
+    }
+  ]
+}
