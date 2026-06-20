@@ -82,6 +82,23 @@
       }
     },
     {
+      "case_id": "flat_single_row_table",
+      "input": "cases/flat_single_row_table.xlsx",
+      "expected": {
+        "overall_status": "suspected_inappropriate",
+        "required_flags": [
+          "omeprazole_or_esomeprazole_with_clopidogrel",
+          "ppi_with_selected_antiviral_interaction"
+        ],
+        "required_input_summary": {
+          "prescription_count": 3,
+          "medication_row_count": 3,
+          "ppi_prescription_count": 3
+        },
+        "forbidden_text_patterns": ["患者ID", "医生工号", "c[0-9]{7}"]
+      }
+    },
+    {
       "case_id": "header_mismatch_fail_safe",
       "input": "cases/header_mismatch_fail_safe.csv",
       "expected": {

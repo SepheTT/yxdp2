@@ -94,6 +94,10 @@ review.
 
 The output should not include patient IDs or doctor IDs.
 
+`prescription_date` is optional because supported flat prescription-list
+exports may not include a separate date column. Missing date alone must not be
+treated as a clinical rule failure.
+
 ## Flag Object
 
 ```json

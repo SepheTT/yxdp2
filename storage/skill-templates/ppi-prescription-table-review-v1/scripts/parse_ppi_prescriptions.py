@@ -15,8 +15,31 @@ RULES_PATH = Path(__file__).resolve().parents[1] / "references" / "rules.json"
 RX_FIELDS = ["序号", "处方日期", "处方号", "患者ID", "性别", "年龄", "科室", "医生工号", "诊断"]
 DRUG_FIELDS = ["通用名称", "抗菌药等级", "规格", "数量", "包装", "剂量", "给药频次", "给药途径", "金额（元）"]
 
-REQUIRED_RX_FIELDS = ["处方日期", "处方号", "性别", "年龄", "科室", "诊断"]
+REQUIRED_RX_FIELDS = ["处方号", "性别", "年龄", "科室", "诊断"]
 REQUIRED_DRUG_FIELDS = ["通用名称", "规格", "剂量", "给药频次", "给药途径"]
+FLAT_RX_ALIASES = {
+    "序号": ["序号"],
+    "处方日期": ["处方日期", "开方日期"],
+    "处方号": ["处方号"],
+    "患者ID": ["患者ID"],
+    "性别": ["性别"],
+    "年龄": ["年龄"],
+    "科室": ["科室"],
+    "医生工号": ["医生工号", "医师", "医生", "开方医师"],
+    "诊断": ["诊断", "疾病诊断"],
+}
+FLAT_DRUG_ALIASES = {
+    "通用名称": ["通用名称", "药品名称"],
+    "抗菌药等级": ["抗菌药等级"],
+    "规格": ["规格"],
+    "数量": ["数量"],
+    "包装": ["包装"],
+    "剂量": ["剂量"],
+    "剂量单位": ["剂量单位"],
+    "给药频次": ["给药频次", "频次"],
+    "给药途径": ["给药途径"],
+    "金额（元）": ["金额（元）", "金额"],
+}
 CLINICAL_DISCLAIMER = (
     "This output is a deterministic table-and-rule screening result only. Status "
     "values are not final clinical appropriateness judgments and must not be "
@@ -150,16 +173,8 @@ def _format_reason(template: str, context: dict[str, Any]) -> str:
     return template.format_map(SafeDict(context))
 
 
-def _load_xlsx(path: Path) -> tuple[list[dict[str, Any]], list[str], str]:
-    from openpyxl import load_workbook
-
-    wb = load_workbook(path, data_only=True, read_only=True)
-    sheet = wb.worksheets[0]
-    records: list[dict[str, Any]] = []
+def _legacy_xlsx_header_warnings(header_rows: list[tuple[Any, ...]]) -> list[str]:
     warnings: list[str] = []
-    current_rx: dict[str, str] = {}
-
-    header_rows = list(sheet.iter_rows(min_row=2, max_row=3, max_col=18, values_only=True))
     expected_headers = [(2, idx + 1, field) for idx, field in enumerate(RX_FIELDS)]
     expected_headers.extend((3, 10 + idx, field) for idx, field in enumerate(DRUG_FIELDS))
     for row_no, col_no, expected in expected_headers:
@@ -168,8 +183,51 @@ def _load_xlsx(path: Path) -> tuple[list[dict[str, Any]], list[str], str]:
             warnings.append(
                 f"Unexpected header at row {row_no} column {col_no}: expected {expected!r}, got {actual!r}."
             )
+    return warnings
+
+
+def _flat_header_index(headers: list[Any]) -> tuple[dict[str, int], list[str]]:
+    normalized = {_clean(value): idx for idx, value in enumerate(headers) if _clean(value)}
+    mapping: dict[str, int] = {}
+    missing: list[str] = []
+    for field, aliases in {**FLAT_RX_ALIASES, **FLAT_DRUG_ALIASES}.items():
+        found = next((normalized[alias] for alias in aliases if alias in normalized), None)
+        if found is not None:
+            mapping[field] = found
+        elif field in [*REQUIRED_RX_FIELDS, *REQUIRED_DRUG_FIELDS]:
+            missing.append(field)
+    return mapping, missing
+
+
+def _flat_value(values: tuple[Any, ...], index: dict[str, int], field: str) -> str:
+    idx = index.get(field)
+    if idx is None or idx >= len(values):
+        return ""
+    return _clean(values[idx])
+
+
+def _record_from_flat_values(values: tuple[Any, ...], index: dict[str, int], row_no: int) -> dict[str, Any] | None:
+    rx_values = {field: _flat_value(values, index, field) for field in RX_FIELDS}
+    drug_values = {field: _flat_value(values, index, field) for field in DRUG_FIELDS}
+    unit = ""
+    unit_idx = index.get("剂量单位")
+    if unit_idx is not None and unit_idx < len(values):
+        unit = _clean(values[unit_idx])
+    if unit and drug_values.get("剂量") and unit not in drug_values["剂量"]:
+        drug_values["剂量"] = f"{drug_values['剂量']} {unit}"
+    if not any(rx_values.values()) and not any(drug_values.values()):
+        return None
+    return {**rx_values, **drug_values, "_row": row_no}
+
+
+def _load_legacy_xlsx(sheet: Any, header_rows: list[tuple[Any, ...]]) -> tuple[list[dict[str, Any]], list[str]]:
+    records: list[dict[str, Any]] = []
+    warnings: list[str] = []
+    current_rx: dict[str, str] = {}
+
+    warnings.extend(_legacy_xlsx_header_warnings(header_rows))
     if warnings:
-        return records, warnings, sheet.title
+        return records, warnings
 
     for row_no, values in enumerate(sheet.iter_rows(min_row=4, max_col=18, values_only=True), start=4):
         rx_values = {field: _clean(values[idx]) for idx, field in enumerate(RX_FIELDS)}
@@ -187,6 +245,42 @@ def _load_xlsx(path: Path) -> tuple[list[dict[str, Any]], list[str], str]:
 
     if not records:
         warnings.append("No medication rows were parsed from the first worksheet.")
+    return records, warnings
+
+
+def _load_flat_xlsx(sheet: Any) -> tuple[list[dict[str, Any]], list[str]]:
+    records: list[dict[str, Any]] = []
+    header_rows = list(sheet.iter_rows(min_row=1, max_row=1, max_col=sheet.max_column, values_only=True))
+    headers = list(header_rows[0]) if header_rows else []
+    index, missing = _flat_header_index(headers)
+    if missing:
+        return records, [f"Flat table is missing required header(s): {', '.join(missing)}."]
+    for row_no, values in enumerate(
+        sheet.iter_rows(min_row=2, max_col=len(headers), values_only=True),
+        start=2,
+    ):
+        record = _record_from_flat_values(tuple(values), index, row_no)
+        if record:
+            records.append(record)
+    if not records:
+        return records, ["No medication rows were parsed from the flat worksheet."]
+    return records, []
+
+
+def _load_xlsx(path: Path) -> tuple[list[dict[str, Any]], list[str], str]:
+    from openpyxl import load_workbook
+
+    wb = load_workbook(path, data_only=True, read_only=True)
+    sheet = wb.worksheets[0]
+    header_rows = list(sheet.iter_rows(min_row=2, max_row=3, max_col=18, values_only=True))
+    records, warnings = _load_legacy_xlsx(sheet, header_rows)
+    if not warnings:
+        return records, warnings, sheet.title
+
+    flat_records, flat_warnings = _load_flat_xlsx(sheet)
+    if not flat_warnings:
+        return flat_records, [], sheet.title
+
     return records, warnings, sheet.title
 
 
@@ -196,8 +290,19 @@ def _load_csv(path: Path) -> tuple[list[dict[str, Any]], list[str], str | None]:
         reader = csv.DictReader(handle)
         missing_headers = [field for field in [*RX_FIELDS, *DRUG_FIELDS] if field not in (reader.fieldnames or [])]
         if missing_headers:
-            warnings.append(f"CSV is missing required header(s): {', '.join(missing_headers)}.")
-            return [], warnings, None
+            index, flat_missing = _flat_header_index(list(reader.fieldnames or []))
+            if flat_missing:
+                warnings.append(f"CSV is missing required header(s): {', '.join(missing_headers)}.")
+                return [], warnings, None
+            records = []
+            for idx, row in enumerate(reader, start=2):
+                values = tuple(row.get(header) for header in (reader.fieldnames or []))
+                record = _record_from_flat_values(values, index, idx)
+                if record:
+                    records.append(record)
+            if not records:
+                warnings.append("No medication rows were parsed from the flat CSV.")
+            return records, warnings, None
         rows = list(reader)
     records = []
     current_rx: dict[str, str] = {}

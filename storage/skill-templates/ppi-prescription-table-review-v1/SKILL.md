@@ -16,6 +16,13 @@ decide final clinical appropriateness.
 The user supplies one `.xlsx` or `.csv` file. Runtime files are staged under
 `/input`.
 
+Supported table shapes:
+
+- legacy quarterly review table: two header rows, prescription fields followed
+  by medication fields, with continuation medication rows;
+- flat prescription list: one header row with fields such as `处方号`, `疾病诊断`,
+  `药品名称`, `剂量`, `剂量单位`, `频次`, `给药途径`, and `疗程 / 天数`.
+
 Use the uploaded file from `/input`. Do not use platform KB tools. Do not call
 `search_skill_kb`.
 
