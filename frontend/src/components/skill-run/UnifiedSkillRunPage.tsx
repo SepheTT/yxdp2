@@ -454,6 +454,8 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
   );
   const isTableBatchLaunch = acceptsFileTypes.some((item) => ["xlsx", "xls", "csv"].includes(item))
     && launchContract.needs_case_pdf === false;
+  const requiresRuntimeUpload = launchContract.requires_upload === true;
+  const requiresTableUpload = requiresRuntimeUpload && isTableBatchLaunch;
   const maxFilesPerRun = asPositiveNumber(launchContract.max_files_per_run);
   const maxFileSizeMb = asPositiveNumber(launchContract.max_file_size_mb);
   const uploadAcceptAttr = acceptsFileTypes.length > 0
@@ -464,7 +466,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
     && (
       String(launchContract.input_mode || "").trim() === "json_text"
       || (
-        launchContract.requires_upload === false
+        !requiresRuntimeUpload
         && launchContract.needs_case_pdf === false
         && acceptsFileTypes.length === 0
       )
@@ -497,7 +499,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
   const generalInputCanUseFile = Boolean(
     config?.skill_scope === "general"
       && acceptsFileTypes.length > 0
-      && launchContract.requires_upload === false,
+      && !requiresRuntimeUpload,
   );
   const generalInputSatisfiedByFile = generalInputCanUseFile && selectedFiles.length > 0;
   const missingGeneralFields = useMemo(
@@ -858,6 +860,10 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
     const hasNormalizedInputs = Object.keys(normalizedInputs).length > 0;
     const trimmedFallbackText = generalFallbackText.trim();
 
+    if (requiresRuntimeUpload && selectedFiles.length === 0) {
+      throw new Error("请先上传本次运行需要的文件");
+    }
+
     if (!hasNormalizedInputs && !trimmedFallbackText && selectedFiles.length === 0) {
       throw new Error("请先填写输入内容，或上传本次运行需要的文件");
     }
@@ -889,7 +895,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
         options: {},
       },
     };
-  }, [generalFallbackText, generalFields, generalInputs, missingGeneralFields, safeMode, selectedFiles, selectedKbCollectionIds, selectedKbDocIds, selectedRuleCollectionIds, selectedRuleIds, selectedTableIds, skillId, validateFilesForLaunchContract]);
+  }, [generalFallbackText, generalFields, generalInputs, missingGeneralFields, requiresRuntimeUpload, safeMode, selectedFiles, selectedKbCollectionIds, selectedKbDocIds, selectedRuleCollectionIds, selectedRuleIds, selectedTableIds, skillId, validateFilesForLaunchContract]);
 
   const buildCasePayload = useCallback(async () => {
     const normalizedInputs = supportsInlineCaseInput
@@ -1480,8 +1486,8 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                   </div>
                   <div className="flex items-center justify-between gap-3">
                     <span>需要数据表</span>
-                    <Badge variant={needsDataSource ? "info" : "secondary"}>
-                      {needsDataSource ? "是" : "否"}
+                    <Badge variant={(needsDataSource || requiresTableUpload) ? "info" : "secondary"}>
+                      {(needsDataSource || requiresTableUpload) ? "是" : "否"}
                     </Badge>
                   </div>
                   <div className="flex items-center justify-between gap-3">
@@ -1643,7 +1649,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
 
                     <div className="space-y-2">
                       <Label htmlFor="general-files">
-                        {generalInputCanUseFile ? "输入文件" : "附加文件"}
+                        {requiresRuntimeUpload || generalInputCanUseFile ? "输入文件" : "附加文件"}
                       </Label>
                       <Input
                         id="general-files"

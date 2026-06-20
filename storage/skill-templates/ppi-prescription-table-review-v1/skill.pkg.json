@@ -8,6 +8,16 @@
   },
   "suggested_runtime_mode": "deep_agent",
   "suggested_execution_protocol": "tool_runtime_v1",
+  "launch_contract": {
+    "mode": "job",
+    "runner_scope": "general",
+    "result_surface": "artifact_preview",
+    "requires_upload": true,
+    "accepts_file_types": [".xlsx", ".csv"],
+    "max_files_per_run": 1,
+    "max_file_size_mb": 50,
+    "needs_case_pdf": false
+  },
   "authoring_contract": {
     "version": "skill_authoring_contract_v1",
     "data_sources": ["runtime_files.xlsx", "runtime_files.csv"],

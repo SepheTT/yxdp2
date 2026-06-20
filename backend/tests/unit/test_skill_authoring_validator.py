@@ -18,6 +18,7 @@ from validate_skill_package import validate_skill_package
 ROOT = Path(__file__).resolve().parents[3]
 PPI_V2 = ROOT / "storage" / "skill-templates" / "ppi-single-agentic-v2"
 TOKEN_DEMO = ROOT / "storage" / "skill-templates" / "search-kb-evidence-token-demo-v1"
+PPI_TABLE = ROOT / "storage" / "skill-templates" / "ppi-prescription-table-review-v1"
 
 
 class TestSkillAuthoringValidator(unittest.TestCase):
@@ -104,6 +105,59 @@ class TestSkillAuthoringValidator(unittest.TestCase):
             overrides["tool_runtime_tools"],
             {"schema_version": "tool_runtime_tools_v1", "enabled_tools": ["search_skill_kb"]},
         )
+        self.assertEqual(overrides["launch_contract"], manifest["launch_contract"])
+        self.assertEqual(overrides["runtime_mode"], "deep_agent")
+        self.assertEqual(overrides["execution_protocol"], "tool_runtime_v1")
+
+    @patch("app.services.local_skill_package_service.update_skill_package_materialization")
+    @patch("app.services.local_skill_package_service.execute")
+    @patch("app.services.local_skill_package_service.create_skill_from_markdown")
+    @patch("app.services.local_skill_package_service.get_skill_package")
+    def test_ppi_table_materialize_seam_preserves_launch_contract(
+        self,
+        mock_get_package,
+        mock_create_from_markdown,
+        _mock_execute,
+        _mock_update_package,
+    ):
+        from app.services.local_skill_package_service import materialize_local_skill_package
+
+        manifest = json.loads((PPI_TABLE / "skill.pkg.json").read_text(encoding="utf-8"))
+        mock_get_package.side_effect = [
+            {
+                "package_id": "pkg-ppi-table",
+                "bundle_root_path": str(PPI_TABLE),
+                "pack_format": "deep_agent_bundle",
+                "compatibility_status": "compatible",
+                "compatibility_report": {
+                    "suggested_runtime_mode": "deep_agent",
+                    "suggested_execution_protocol": "tool_runtime_v1",
+                },
+                "manifest": manifest,
+                "materialized_skill_id": None,
+                "materialized_version_id": None,
+                "source_ref": "skill.pkg.json",
+            },
+            {
+                "package_id": "pkg-ppi-table",
+                "materialized_skill_id": "skill-ppi-table",
+                "materialized_version_id": "ver-ppi-table",
+            },
+        ]
+        mock_create_from_markdown.return_value = {
+            "skill_id": "skill-ppi-table",
+            "version_id": "ver-ppi-table",
+            "skill_name": "PPI Prescription Table Review",
+        }
+
+        materialize_local_skill_package(
+            MagicMock(),
+            package_id="pkg-ppi-table",
+            owner_user_id="user-1",
+            is_admin=False,
+        )
+
+        overrides = mock_create_from_markdown.call_args.kwargs["overrides"]
         self.assertEqual(overrides["launch_contract"], manifest["launch_contract"])
         self.assertEqual(overrides["runtime_mode"], "deep_agent")
         self.assertEqual(overrides["execution_protocol"], "tool_runtime_v1")

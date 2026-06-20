@@ -52,6 +52,14 @@ Runtime-file bundles should declare their file requirement in
 `skill.pkg.json.launch_contract`. Do not create a parallel `input_contract`
 field for uploaded runtime files.
 
+`authoring_contract.data_sources` is descriptive authoring metadata. It can say
+that a skill conceptually uses runtime files, but it does not by itself create
+upload UI, accepted file types, or backend preflight. Put executable upload
+requirements in `launch_contract`.
+
+The checked-in `ppi-prescription-table-review-v1` bundle is the first real
+runtime-file example that uses this executable `launch_contract` path.
+
 Minimal Excel example:
 
 ```json
