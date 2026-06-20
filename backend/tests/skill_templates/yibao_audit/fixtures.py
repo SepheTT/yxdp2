@@ -4,6 +4,10 @@ import sqlite3
 from pathlib import Path
 
 ENC_ID = "ENC-IP-FIXTURE0001"
+RULE_EXPORT_ALIGNED_ENC_ID = "ENC-RULE-EXPORT-FIXTURE0001"
+RULE_EXPORT_DAILY_FEE_CODE = "011102030020000"
+RULE_EXPORT_DAILY_FEE_NAME = "住院诊查费（临床药学）"
+RULE_EXPORT_DAILY_RULE_ID = "MI-371500-011102030020000-FREQ-DAILY-1"
 
 
 def build_enc(path: Path) -> None:
@@ -44,6 +48,69 @@ def build_enc(path: Path) -> None:
         ("CHK3", "EV-FEE-FX-RDUP", ENC_ID, "fee_item", "重复收费项目", "费用；重复收费项目；治疗费；5", "fee_item"),
         ("CHK4", "EV-NOTE-FX-SEX", ENC_ID, "note_section", "体格检查", "男性患者，产前常规检查与病情不符。", "note_section"),
         ("CHK5", "EV-FEE-FX-MULTI", ENC_ID, "fee_item", "多阈值项目", "费用；多阈值项目；检查费；6", "fee_item"),
+    ]
+    c.executemany("INSERT INTO evidence_chunk VALUES(?,?,?,?,?,?,?)", chunks)
+    c.commit(); c.close()
+
+
+def build_rule_export_aligned_enc(path: Path) -> None:
+    """Build a tiny ENC fixture that is aligned to the bundled rule_export.db.
+
+    The standard test fixture intentionally uses a synthetic rule database. This
+    fixture exercises the production-like bundled rule export by using an item
+    code that exists there and deterministically triggers one daily-repeat rule.
+    """
+    Path(path).unlink(missing_ok=True)
+    c = sqlite3.connect(path)
+    c.executescript(
+        """
+        CREATE TABLE patient(patient_id TEXT, gender TEXT, age INTEGER);
+        CREATE TABLE encounter(encounter_id TEXT, patient_id TEXT, encounter_type TEXT);
+        CREATE TABLE fee_item(fee_item_id TEXT, encounter_id TEXT, mi_code TEXT, item_name TEXT,
+            unit_price REAL, quantity REAL, amount REAL, occurrence_time TEXT, refund_flag INTEGER);
+        CREATE TABLE order_item(order_item_id TEXT, encounter_id TEXT, mi_code TEXT, item_name TEXT,
+            order_time TEXT, status TEXT);
+        CREATE TABLE evidence_chunk(chunk_id TEXT, evidence_id TEXT, encounter_id TEXT,
+            chunk_type TEXT, chunk_title TEXT, chunk_text TEXT, source_table TEXT);
+        """
+    )
+    c.execute("INSERT INTO patient VALUES('PAT-RULE-FX','男',40)")
+    c.execute("INSERT INTO encounter VALUES(?, 'PAT-RULE-FX','IP')", (RULE_EXPORT_ALIGNED_ENC_ID,))
+    rows = [
+        (
+            "F-RULE-DAILY-1",
+            RULE_EXPORT_ALIGNED_ENC_ID,
+            RULE_EXPORT_DAILY_FEE_CODE,
+            RULE_EXPORT_DAILY_FEE_NAME,
+            10.0,
+            1,
+            10.0,
+            "2026-03-28 09:00:00",
+            0,
+        ),
+        (
+            "F-RULE-DAILY-2",
+            RULE_EXPORT_ALIGNED_ENC_ID,
+            RULE_EXPORT_DAILY_FEE_CODE,
+            RULE_EXPORT_DAILY_FEE_NAME,
+            10.0,
+            1,
+            10.0,
+            "2026-03-28 10:00:00",
+            0,
+        ),
+    ]
+    c.executemany("INSERT INTO fee_item VALUES(?,?,?,?,?,?,?,?,?)", rows)
+    chunks = [
+        (
+            "CHK-RULE-DAILY-FEE",
+            "EV-RULE-EXPORT-DAILY-FEE",
+            RULE_EXPORT_ALIGNED_ENC_ID,
+            "fee_item",
+            RULE_EXPORT_DAILY_FEE_NAME,
+            f"费用；{RULE_EXPORT_DAILY_FEE_NAME}；编码{RULE_EXPORT_DAILY_FEE_CODE}；2026-03-28 当日两次收费",
+            "fee_item",
+        ),
     ]
     c.executemany("INSERT INTO evidence_chunk VALUES(?,?,?,?,?,?,?)", chunks)
     c.commit(); c.close()
