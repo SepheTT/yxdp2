@@ -121,6 +121,23 @@ Use synthetic/no-PHI files for this smoke.
    - trace shows `execute_command` or `read_file` consuming `/input/<file>`;
    - `/output/result.json` exists as the final artifact.
 
+For deterministic parser skills that must produce a final file, declare that
+file in `skill.pkg.json.output_artifact_contract` as well as documenting its
+shape in `references/output_contract.md`. For example:
+
+```json
+{
+  "output_artifact_contract": {
+    "schema_version": "output_artifact_contract_v1",
+    "required_artifacts": [{"path": "result.json"}]
+  }
+}
+```
+
+Without this executable artifact contract, a model can return text without
+writing the expected `/output/...` file and the platform may not know that the
+deterministic parser path was skipped.
+
 If the programmatic `input_files` path works but the product UI does not show an
 upload button, classify that as a UI gap. If the run starts without required
 files, classify that as a missing or invalid `launch_contract` declaration. It

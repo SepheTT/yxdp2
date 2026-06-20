@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "backend"))
 
 from app.services.tool_runtime.tool_authority import normalize_tool_runtime_tools  # noqa: E402
+from app.services.output_artifact_contract_service import normalize_output_artifact_contract  # noqa: E402
 
 
 def _issue(code: str, path: str, message: str) -> dict[str, str]:
@@ -101,6 +102,18 @@ def validate_skill_package(skill_dir: str | Path) -> dict[str, Any]:
         facts["tool_runtime_tools"] = normalized
     else:
         facts["tool_runtime_tools"] = None
+
+    if "output_artifact_contract" in manifest:
+        try:
+            normalized_output_artifact_contract = normalize_output_artifact_contract(
+                manifest.get("output_artifact_contract")
+            )
+        except ValueError as exc:
+            errors.append(_issue("invalid_output_artifact_contract", "skill.pkg.json#/output_artifact_contract", str(exc)))
+            normalized_output_artifact_contract = None
+        facts["output_artifact_contract"] = normalized_output_artifact_contract
+    else:
+        facts["output_artifact_contract"] = None
 
     if facts["tool_runtime_tools"] and "search_skill_kb" in facts["tool_runtime_tools"].get("enabled_tools", []):
         skill_md = (root / entry).read_text(encoding="utf-8", errors="ignore") if (root / entry).exists() else ""

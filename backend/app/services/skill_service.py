@@ -27,6 +27,7 @@ from app.services.skill_config_service import (
 from app.services.data_table_service import delete_skill_data_tables
 from app.services.skill_package_service import create_skill_package, update_skill_package_materialization
 from app.services.skill_predicates import is_skill_drift
+from app.services.output_artifact_contract_service import normalize_output_artifact_contract
 from app.services.tool_runtime.tool_authority import load_tool_runtime_tools, normalize_tool_runtime_tools
 from app.skills_runtime.compiler import compile_skill
 from app.skills_runtime.validator import validate_compiled_skill
@@ -1421,6 +1422,13 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
     output_schema = payload.get("output_schema", {})
     if not isinstance(output_schema, dict):
         output_schema = {}
+    previous_output_schema = _load_previous_optional_object("output_schema_json") or {}
+    raw_output_artifact_contract = output_schema.get("output_artifact_contract")
+    if raw_output_artifact_contract is None and isinstance(previous_output_schema, dict):
+        raw_output_artifact_contract = previous_output_schema.get("output_artifact_contract")
+    output_artifact_contract = normalize_output_artifact_contract(raw_output_artifact_contract)
+    if output_artifact_contract:
+        output_schema = {**output_schema, "output_artifact_contract": output_artifact_contract}
     if skill_row.get("execution_profile") == "general_flexible":
         existing_meta = output_schema.get("skill_meta")
         if isinstance(existing_meta, dict) and "declared_patterns" in existing_meta:
@@ -1863,7 +1871,13 @@ def _create_general_version(
         overrides.get("launch_contract"),
         field_name="launch_contract",
     )
+    output_artifact_contract = normalize_output_artifact_contract(
+        overrides.get("output_artifact_contract")
+    )
     skill_config = normalize_skill_config("general", overrides.get("skill_config") or {})
+    output_schema = {"skill_meta": skill_meta} if skill_meta else {}
+    if output_artifact_contract:
+        output_schema["output_artifact_contract"] = output_artifact_contract
 
     execute(
         conn,
@@ -1886,7 +1900,7 @@ def _create_general_version(
             full_content,
             None,
             dumps_json({"source": "skill_md"}),
-            dumps_json({"skill_meta": skill_meta} if skill_meta else {}),
+            dumps_json(output_schema),
             dumps_json(skill_config),
             dumps_json([]),
             dumps_json([]),

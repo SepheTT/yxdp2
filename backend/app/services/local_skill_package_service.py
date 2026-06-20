@@ -23,6 +23,7 @@ from app.services.skill_package_service import (
     get_skill_package,
     update_skill_package_materialization,
 )
+from app.services.output_artifact_contract_service import normalize_output_artifact_contract
 from app.services.tool_runtime.tool_authority import normalize_tool_runtime_tools
 from app.services.portable_method_package_contract import (
     PORTABLE_PACKAGE_EXPORT_KIND,
@@ -497,6 +498,10 @@ def materialize_local_skill_package(
         if isinstance(_pkg, dict):
             if "launch_contract" in _pkg:
                 overrides["launch_contract"] = _pkg.get("launch_contract")
+            if "output_artifact_contract" in _pkg:
+                overrides["output_artifact_contract"] = normalize_output_artifact_contract(
+                    _pkg.get("output_artifact_contract")
+                )
             if isinstance(_pkg.get("evidence_convergence"), dict):
                 overrides["evidence_convergence"] = _pkg["evidence_convergence"]
             if "tool_runtime_tools" in _pkg:

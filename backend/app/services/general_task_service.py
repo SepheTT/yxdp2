@@ -30,6 +30,10 @@ from app.qc_regression.llm_replay import ReplayLLMAdapter
 from app.services.clinical_method_bundle_service import CLINICAL_EVENT_RUNTIME_ADAPTER
 from app.services.general_run_event_service import append_general_run_event, list_general_run_events
 from app.services.linearrag_mode import get_linearrag_general_mode as _get_linearrag_general_mode
+from app.services.output_artifact_contract_service import (
+    OutputArtifactContractError,
+    missing_required_artifacts,
+)
 from app.services.skill_predicates import is_skill_active_published, is_skill_drift
 from app.services.trace_view_service import (
     PHASE1_TRACE_VERSION,
@@ -348,6 +352,27 @@ def build_inputs_snapshot(
     if extras:
         snapshot.update(extras)
     return snapshot
+
+
+def _output_artifact_contract_from_version(version: dict[str, Any]) -> dict[str, Any] | None:
+    output_schema = loads_json(version.get("output_schema_json"), {})
+    if isinstance(output_schema, dict) and isinstance(output_schema.get("output_artifact_contract"), dict):
+        return output_schema["output_artifact_contract"]
+    inline_schema = version.get("output_schema")
+    if isinstance(inline_schema, dict) and isinstance(inline_schema.get("output_artifact_contract"), dict):
+        return inline_schema["output_artifact_contract"]
+    return None
+
+
+def _assert_required_output_artifacts(version: dict[str, Any], artifacts: Any) -> None:
+    contract = _output_artifact_contract_from_version(version)
+    if not contract:
+        return
+    missing = missing_required_artifacts(contract, artifacts)
+    if missing:
+        raise OutputArtifactContractError(
+            "required_output_artifacts_missing: " + ", ".join(missing)
+        )
 
 
 def _resolve_skill_owner_id(skill: dict[str, Any]) -> str:
@@ -1678,6 +1703,11 @@ def run_skill_sync(
         ]
         if ecl_active:
             _success_params.append(dumps_json(result.get("output_object")))
+        try:
+            _assert_required_output_artifacts(version, result.get("artifacts", []))
+        except OutputArtifactContractError as exc:
+            setattr(exc, "partial_trace", result.get("trace"))
+            raise
         _success_params.append(run_id)
         won = fetch_one(
             conn,

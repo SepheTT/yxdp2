@@ -223,12 +223,27 @@ class TestSkillAuthoringDocs(unittest.TestCase):
         self.assertIn("launch_contract", text)
         self.assertIn("launch_contract_json", text)
         self.assertIn("validate_launch_input_files", text)
+        self.assertIn("output_artifact_contract", text)
+        self.assertIn("normalize_output_artifact_contract", text)
+        self.assertIn("_assert_required_output_artifacts", text)
         self.assertIn("publish_version", text)
         self.assertIn("infer_launch_contract", text)
         self.assertIn("skill.skill_code", text)
         self.assertIn("Static/validator fact", text)
         self.assertIn("validator/evaluator reads a field -> static authoring signal", text)
         self.assertIn("materialize/publish/runtime reads a field -> runtime or lifecycle behavior", text)
+
+        anchors = [
+            ("backend/app/services/output_artifact_contract_service.py", "normalize_output_artifact_contract"),
+            ("backend/app/services/output_artifact_contract_service.py", "missing_required_artifacts"),
+            ("backend/app/services/general_task_service.py", "_assert_required_output_artifacts"),
+        ]
+        for rel_path, symbol in anchors:
+            with self.subTest(symbol=symbol):
+                self.assertTrue(
+                    _anchor_symbol_resolves(ROOT / rel_path, symbol),
+                    f"skill package reference symbol missing: {symbol} in {rel_path}",
+                )
 
     def test_skill_pkg_reference_agent_policy_claims_match_code_authority(self):
         self.assertLessEqual({"max_steps", "timeout_seconds"}, set(IMPORT_POLICY_OVERRIDABLE))

@@ -38,6 +38,18 @@ class TestSkillAuthoringValidator(unittest.TestCase):
             {"schema_version": "tool_runtime_tools_v1", "enabled_tools": ["search_skill_kb"]},
         )
 
+    def test_validator_accepts_ppi_table_output_artifact_contract(self):
+        result = validate_skill_package(PPI_TABLE)
+
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(
+            result["facts"]["output_artifact_contract"],
+            {
+                "schema_version": "output_artifact_contract_v1",
+                "required_artifacts": [{"path": "result.json"}],
+            },
+        )
+
     def test_validator_rejects_unknown_tool(self):
         with tempfile.TemporaryDirectory() as tmp:
             package = Path(tmp) / "bad"
@@ -159,6 +171,7 @@ class TestSkillAuthoringValidator(unittest.TestCase):
 
         overrides = mock_create_from_markdown.call_args.kwargs["overrides"]
         self.assertEqual(overrides["launch_contract"], manifest["launch_contract"])
+        self.assertEqual(overrides["output_artifact_contract"], manifest["output_artifact_contract"])
         self.assertEqual(overrides["runtime_mode"], "deep_agent")
         self.assertEqual(overrides["execution_protocol"], "tool_runtime_v1")
 

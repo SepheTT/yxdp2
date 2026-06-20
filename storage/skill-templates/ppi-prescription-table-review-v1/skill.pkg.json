@@ -23,6 +23,12 @@
     "data_sources": ["runtime_files.xlsx", "runtime_files.csv"],
     "output_contract": "references/output_contract.md"
   },
+  "output_artifact_contract": {
+    "schema_version": "output_artifact_contract_v1",
+    "required_artifacts": [
+      {"path": "result.json"}
+    ]
+  },
   "agent_policy": {
     "max_steps": 18,
     "timeout_seconds": 300

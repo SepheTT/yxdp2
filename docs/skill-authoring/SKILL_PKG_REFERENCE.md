@@ -72,6 +72,7 @@ The skill still needs an explicit `SKILL.md` and
 | `agent_policy.network_enabled` | Static/decorative in current local path | Not a whitelisted `_build_agent_policy` override | Do not rely on this field to grant or deny runtime network access. |
 | `authoring_contract` | Static authoring metadata | Humans, docs, optional static tooling | Useful to explain data sources and output-contract files. It does not enforce runtime behavior by itself. |
 | `launch_contract` | Runtime launch/input control for file skills | `materialize_local_skill_package` -> `_create_general_version` -> `launch_contract_json`; `publish_version` then calls `infer_launch_contract` and honors the explicit version contract | For runtime-file skills, declare upload requirements here. Use `runner_scope: "general"`, `requires_upload: true`, `accepts_file_types`, and size/count limits. This is the single author-controlled source for ordinary bundle file requirements. |
+| `output_artifact_contract` | Runtime success control | `materialize_local_skill_package` -> `_create_general_version` -> `output_schema_json.output_artifact_contract`; `run_skill_sync` checks produced artifacts before writing success | Declare only required artifact paths such as `result.json`. This checks presence, not JSON schema or clinical correctness. |
 | `evidence_convergence` | Runtime control if intentionally present | `materialize_local_skill_package` reparses `skill.pkg.json` and passes overrides | This is the ECL config. New platform-KB skills normally should not enable it casually; Evidence Token and ECL have separate scopes. |
 
 ## Common Copying Traps
@@ -90,6 +91,9 @@ The skill still needs an explicit `SKILL.md` and
   exact code matters.
 - Do not treat `authoring_contract` as enforcement. It is a map for authors,
   not a substitute for runtime gates or smoke tests.
+- Do not assume `references/output_contract.md` makes a run fail when output is
+  missing. If a deterministic skill must produce `/output/result.json`, also
+  declare `output_artifact_contract.required_artifacts` in `skill.pkg.json`.
 
 ## Runtime Files And Upload Skills
 
@@ -101,6 +105,32 @@ count, or size limits.
 
 For upload/file skills, read `RUNTIME_FILES.md` and run a separate smoke before
 promoting any package pattern to "default".
+
+## Required Output Artifacts
+
+For deterministic parser skills, `output_artifact_contract` is the minimal
+runtime success gate. It answers only: did the run produce the required file?
+
+```json
+{
+  "output_artifact_contract": {
+    "schema_version": "output_artifact_contract_v1",
+    "required_artifacts": [
+      {"path": "result.json"}
+    ]
+  }
+}
+```
+
+This is intentionally narrower than `references/output_contract.md`:
+
+- `references/output_contract.md` documents the expected JSON/content shape for
+  authors and reviewers;
+- `output_artifact_contract` is executable and fail-closes a run that claims
+  success without producing the declared artifact.
+
+It does not validate medical correctness, count required checks, parse JSON
+schema, or replace skill-specific validators.
 
 ## Static Tooling Boundary
 
@@ -126,6 +156,10 @@ Stable code anchors for this reference:
   `validate_launch_input_files`
 - `backend/app/services/launch_contract_service.py`:
   `infer_launch_contract`, `_normalise`
+- `backend/app/services/output_artifact_contract_service.py`:
+  `normalize_output_artifact_contract`, `missing_required_artifacts`
+- `backend/app/services/general_task_service.py`:
+  `_assert_required_output_artifacts`
 - `backend/app/services/tool_runtime/tool_authority.py`:
   `normalize_tool_runtime_tools`, `SUPPORTED_TOOL_RUNTIME_HOST_TOOLS`
 - `docs/skill-authoring/validator/validate_skill_package.py`:
