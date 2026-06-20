@@ -27,11 +27,15 @@ def _manifest() -> dict:
 class TestSearchKbEvidenceTokenDemoBundle(unittest.TestCase):
     def test_manifest_declares_tool_runtime_search_skill_kb(self):
         manifest = _manifest()
+        from app.services.launch_contract_service import validate_launch_contract
 
         self.assertEqual(manifest["pack_format"], "deep_agent_bundle")
         self.assertEqual(manifest["suggested_runtime_mode"], "deep_agent")
         self.assertEqual(manifest["suggested_execution_protocol"], "tool_runtime_v1")
         self.assertEqual(manifest["tool_runtime_tools"], ["search_skill_kb"])
+        self.assertIsNotNone(validate_launch_contract(manifest["launch_contract"]))
+        self.assertEqual(manifest["launch_contract"]["mode"], "job")
+        self.assertEqual(manifest["launch_contract"]["result_surface"], "artifact_preview")
         self.assertEqual(
             normalize_tool_runtime_tools(
                 manifest["tool_runtime_tools"],

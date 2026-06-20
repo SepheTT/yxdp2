@@ -46,6 +46,36 @@ For large text files, use `read_file(path, offset, max_chars)` instead of
 reading the entire file repeatedly. For binary formats, prefer a bundle script
 through `execute_command`.
 
+## Declaring Required Runtime Files
+
+Runtime-file bundles should declare their file requirement in
+`skill.pkg.json.launch_contract`. Do not create a parallel `input_contract`
+field for uploaded runtime files.
+
+Minimal Excel example:
+
+```json
+{
+  "launch_contract": {
+    "mode": "job",
+    "result_surface": "artifact_preview",
+    "runner_scope": "general",
+    "requires_upload": true,
+    "accepts_file_types": ["xlsx"],
+    "max_files_per_run": 1,
+    "max_file_size_mb": 50,
+    "needs_case_pdf": false
+  }
+}
+```
+
+Local materialize normalizes this into `skill_versions.launch_contract_json`.
+Runtime preflight uses the same contract before queueing or LLM execution:
+
+- `requires_upload: true` with no `input_files` fails before the run starts.
+- `accepts_file_types` rejects mismatched extensions.
+- `max_files_per_run` and `max_file_size_mb` reject oversized runs/files.
+
 ## Programmatic input_files smoke
 
 This is a local smoke path for authors and reviewers. It proves that a
@@ -84,8 +114,9 @@ Use synthetic/no-PHI files for this smoke.
    - `/output/result.json` exists as the final artifact.
 
 If the programmatic `input_files` path works but the product UI does not show an
-upload button, classify that as a UI or `launch_contract` declaration gap. It is
-not proof that the runtime cannot process files.
+upload button, classify that as a UI gap. If the run starts without required
+files, classify that as a missing or invalid `launch_contract` declaration. It
+is not proof that the runtime cannot process files.
 
 Uploaded file rows are not platform Evidence Tokens. If a result needs
 platform KB evidence, use the KB evidence path instead of treating file rows as
@@ -104,6 +135,8 @@ SQL, or real PHI case context. Those are separate data-source families.
 
 - `backend/app/services/general_task_service.py`:
   `_resolve_runtime_files_with_warnings`, `run_skill_sync`
+- `backend/app/services/launch_input_validator.py`:
+  `validate_launch_input_files`
 - `backend/app/services/general_agent_runtime_service.py`:
   `stage_input_files`, `_stage_file_list`, `_export_parsed_text_for_pdfs`
 - `backend/app/services/deep_agent_tool_runtime_service.py`:

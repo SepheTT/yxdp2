@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import unittest
 from contextlib import nullcontext
 from unittest.mock import MagicMock, patch
@@ -224,6 +225,55 @@ class TestRunConfigV2(unittest.TestCase):
 
 
 class TestStreamSkillRun(unittest.TestCase):
+    @patch("app.services.skill_run_service.execute")
+    @patch("app.services.skill_run_service.uuid.uuid4", return_value="run-should-not-exist")
+    @patch("app.services.general_task_service.run_skill_sync")
+    def test_stream_skill_run_validates_launch_contract_before_audit(
+        self,
+        mock_run_skill_sync,
+        mock_uuid,
+        mock_execute,
+    ):
+        from app.services.launch_input_validator import LaunchInputValidationError
+
+        conn = MagicMock()
+        skill = {"skill_id": "sk-file", "skill_name": "File Skill"}
+        version = {
+            "skill_version_id": "v-file",
+            "runtime_mode": "deep_agent",
+            "launch_contract_json": json.dumps(
+                {
+                    "mode": "job",
+                    "result_surface": "artifact_preview",
+                    "requires_upload": True,
+                    "accepts_file_types": [".xlsx"],
+                    "max_files_per_run": 1,
+                    "max_file_size_mb": 10,
+                }
+            ),
+        }
+
+        async def _call_stream():
+            await stream_skill_run(
+                conn,
+                skill,
+                version,
+                user_id=_TEST_USER_ID,
+                is_admin=False,
+                inputs={"query": "run"},
+                input_files=[],
+                source="skill_runs",
+            )
+
+        with self.assertRaises(LaunchInputValidationError) as ctx:
+            asyncio.run(_call_stream())
+
+        self.assertEqual(ctx.exception.status_code, 422)
+        self.assertEqual(ctx.exception.detail["error"], "files_required")
+        mock_execute.assert_not_called()
+        mock_uuid.assert_not_called()
+        mock_run_skill_sync.assert_not_called()
+
     @patch("app.services.skill_run_service._update_run_failed")
     @patch("app.services.skill_run_service._update_run_success")
     @patch("app.services.skill_run_service.get_conn")

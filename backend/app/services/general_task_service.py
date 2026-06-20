@@ -232,6 +232,28 @@ def _enrich_version_with_skill_metadata(
     return enriched
 
 
+def _validate_launch_contract_runtime_files(
+    conn: Any,
+    version: dict,
+    runtime_file_ids: Any,
+) -> None:
+    """Fail before queueing/LLM when a version declares runtime file inputs."""
+    contract = loads_json((version or {}).get("launch_contract_json"), None)
+    if not isinstance(contract, dict) or not contract:
+        return
+    from app.services.launch_input_validator import validate_launch_input_files
+
+    validate_launch_input_files(
+        conn,
+        file_ids=[
+            str(file_id)
+            for file_id in (runtime_file_ids or [])
+            if str(file_id)
+        ],
+        launch_contract_snapshot={"launch_contract": contract},
+    )
+
+
 def _resolve_version_authoring_bundle(version: dict) -> dict[str, Any] | None:
     from app.services.skill_authoring_service import resolve_skill_authoring_bundle
 
@@ -695,6 +717,8 @@ def _create_general_task_internal(
     # Gate 7: safe_mode check
     if runtime_mode == "deep_agent" and safe_mode:
         raise ValueError("DEEP_AGENT_DISABLED")
+
+    _validate_launch_contract_runtime_files(conn, version, payload.get("input_files", []))
 
     # Resolve bound files for deep_agent
     # External bundles provide files via /skill:ro mount (bundle_root_path),
@@ -1218,6 +1242,8 @@ def run_skill_sync(
         raise ValueError("RUNTIME_NOT_READY")
     if runtime_mode == "deep_agent" and safe_mode:
         raise ValueError("DEEP_AGENT_DISABLED")
+
+    _validate_launch_contract_runtime_files(conn, version, runtime_file_ids or [])
 
     # Create audit record (status=running)
     now = utc_now_iso()

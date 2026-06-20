@@ -104,6 +104,7 @@ class TestSkillAuthoringValidator(unittest.TestCase):
             overrides["tool_runtime_tools"],
             {"schema_version": "tool_runtime_tools_v1", "enabled_tools": ["search_skill_kb"]},
         )
+        self.assertEqual(overrides["launch_contract"], manifest["launch_contract"])
         self.assertEqual(overrides["runtime_mode"], "deep_agent")
         self.assertEqual(overrides["execution_protocol"], "tool_runtime_v1")
 

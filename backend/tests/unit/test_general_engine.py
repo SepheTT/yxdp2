@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import httpx
@@ -264,6 +265,74 @@ class TestMaintenanceGate(unittest.TestCase):
             )
 
         self.assertEqual(str(ctx.exception), "SERVICE_UNAVAILABLE")
+
+
+class TestRuntimeFileLaunchContractGate(unittest.TestCase):
+    def _launch_error(self):
+        from app.services.launch_input_validator import LaunchInputValidationError
+
+        return LaunchInputValidationError(
+            422,
+            {
+                "error": "files_required",
+                "message": "This skill requires uploaded input files before it can run.",
+            },
+        )
+
+    @patch("app.services.general_task_service.get_settings")
+    def test_create_general_task_validates_launch_contract_before_queueing(self, mock_settings):
+        from app.services import general_task_service as gts
+        from app.services.launch_input_validator import LaunchInputValidationError
+
+        mock_settings.return_value = SimpleNamespace(skill_runs_create_accept=True)
+        skill = {"skill_id": "skill-1", "status": "published", "archived_at": None, "execution_profile": "general_flexible"}
+        install = {"install_id": "install-1", "pin_version": False, "installed_version_id": None}
+        version = {
+            "skill_version_id": "ver-1",
+            "runtime_mode": "default",
+            "launch_contract_json": '{"mode":"job","result_surface":"artifact_preview","runner_scope":"general","requires_upload":true,"accepts_file_types":["xlsx"],"max_files_per_run":1,"max_file_size_mb":50}',
+        }
+        with patch.object(gts, "fetch_one", side_effect=[skill, install, version]), \
+                patch.object(gts, "_validate_launch_contract_runtime_files", side_effect=self._launch_error()) as mock_validate, \
+                patch.object(gts, "execute") as mock_execute:
+            with self.assertRaises(LaunchInputValidationError):
+                gts.create_general_task(
+                    MagicMock(),
+                    {"skill_id": "skill-1", "input_text": "run", "input_files": []},
+                    user_id="user-1",
+                )
+
+        mock_validate.assert_called_once()
+        mock_execute.assert_not_called()
+
+    @patch("app.services.general_task_service.get_settings")
+    def test_run_skill_sync_validates_launch_contract_before_execution(self, mock_settings):
+        from app.services import general_task_service as gts
+        from app.services.launch_input_validator import LaunchInputValidationError
+
+        mock_settings.return_value = SimpleNamespace(skill_runs_create_accept=True)
+        version = {
+            "skill_version_id": "ver-1",
+            "skill_id": "skill-1",
+            "runtime_mode": "default",
+            "launch_contract_json": '{"mode":"job","result_surface":"artifact_preview","runner_scope":"general","requires_upload":true,"accepts_file_types":["xlsx"],"max_files_per_run":1,"max_file_size_mb":50}',
+        }
+        with patch.object(gts, "_enrich_version_with_skill_metadata", side_effect=lambda conn, version, **kw: version), \
+                patch.object(gts, "_validate_launch_contract_runtime_files", side_effect=self._launch_error()) as mock_validate, \
+                patch.object(gts, "execute") as mock_execute:
+            with self.assertRaises(LaunchInputValidationError):
+                gts.run_skill_sync(
+                    MagicMock(),
+                    skill_id="skill-1",
+                    version=version,
+                    input_text="run",
+                    lifecycle_enforcement="allow_non_active",
+                    run_purpose="eval",
+                    user_id="user-1",
+                )
+
+        mock_validate.assert_called_once()
+        mock_execute.assert_not_called()
 
 
 class TestDefaultToolLoop(unittest.TestCase):
