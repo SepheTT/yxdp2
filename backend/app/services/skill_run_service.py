@@ -463,6 +463,7 @@ async def stream_skill_run(
         _build_skill_runtime_tools,
         _execute_deep_agent,
         _execute_default,
+        _validate_launch_contract_runtime_files,
         _resolve_runtime_files,
     )
     from app.services.general_agent_runtime_service import (
@@ -498,6 +499,8 @@ async def stream_skill_run(
 
     if runtime_mode == "deep_agent" and safe_mode:
         raise ValueError("DEEP_AGENT_DISABLED")
+
+    _validate_launch_contract_runtime_files(conn, version, runtime_file_ids)
 
     runtime_files: list[dict] = []
     if runtime_file_ids:

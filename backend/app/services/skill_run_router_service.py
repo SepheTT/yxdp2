@@ -308,6 +308,8 @@ def _validate_general_request(payload: SkillRunCreateRequest) -> None:
 
 
 def map_general_task_error(exc: ValueError) -> SkillRunRouteError:
+    if isinstance(exc, LaunchInputValidationError):
+        return SkillRunRouteError(exc.status_code, exc.detail)
     msg = str(exc)
     code = msg.upper()
     if code == "SERVICE_UNAVAILABLE":

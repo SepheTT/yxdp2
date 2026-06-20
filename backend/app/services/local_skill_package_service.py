@@ -488,14 +488,15 @@ def materialize_local_skill_package(
     })
 
     # ECL: item["manifest"] is only a summary (drops evidence_convergence); re-parse the
-    # persisted skill.pkg.json so the declaration survives the local-upload path (R11-P1-4).
-    # Flows into _create_general_version via overrides["evidence_convergence"].
+    # persisted skill.pkg.json so runtime declarations survive the local-upload path.
     if "skill.pkg.json" in bundle_files:
         try:
             _pkg = json.loads(_decode_text(bundle_files["skill.pkg.json"]))
         except (ValueError, TypeError, KeyError):
             _pkg = {}
         if isinstance(_pkg, dict):
+            if "launch_contract" in _pkg:
+                overrides["launch_contract"] = _pkg.get("launch_contract")
             if isinstance(_pkg.get("evidence_convergence"), dict):
                 overrides["evidence_convergence"] = _pkg["evidence_convergence"]
             if "tool_runtime_tools" in _pkg:

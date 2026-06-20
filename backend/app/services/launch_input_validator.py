@@ -40,8 +40,9 @@ def validate_launch_input_files(
 ) -> LaunchInputValidationResult:
     """Validate launch files for runtimes with structured file requirements.
 
-    Step 0.5 intentionally gates only ``clinical_table_batch``. Existing PDF
-    case-review flows stay on the legacy validation path.
+    Existing clinical table-batch validation remains adapter-specific. General
+    file skills are gated only when an explicit launch_contract declares file
+    requirements.
     """
     if enabled is None:
         enabled = bool(get_settings().feature_launch_input_validator)
@@ -49,17 +50,25 @@ def validate_launch_input_files(
         return LaunchInputValidationResult(checked=False)
 
     metas = skill_metas if skill_metas is not None else _load_skill_metas(conn, skill_ids or [])
-    if not (
-        _has_table_batch_runtime(metas)
-        or _launch_contract_requires_table_batch(launch_contract_snapshot)
-    ):
+    contract = _extract_launch_contract(launch_contract_snapshot)
+
+    if _has_table_batch_runtime(metas) or _launch_contract_requires_table_batch(launch_contract_snapshot):
+        files = _load_effective_files(conn, file_ids=file_ids or [], case_id=case_id)
+        _validate_table_batch_files(files)
+        return LaunchInputValidationResult(
+            checked=True,
+            runtime_adapter=CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER,
+            file_count=len(files),
+        )
+
+    if not _launch_contract_has_file_requirements(contract):
         return LaunchInputValidationResult(checked=False)
 
     files = _load_effective_files(conn, file_ids=file_ids or [], case_id=case_id)
-    _validate_table_batch_files(files)
+    _validate_launch_contract_files(contract or {}, files)
     return LaunchInputValidationResult(
         checked=True,
-        runtime_adapter=CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER,
+        runtime_adapter=str((contract or {}).get("runtime_adapter") or "launch_contract"),
         file_count=len(files),
     )
 
@@ -107,22 +116,62 @@ def _has_table_batch_runtime(metas: list[dict[str, Any]]) -> bool:
 
 
 def _launch_contract_requires_table_batch(snapshot: Optional[dict[str, Any]]) -> bool:
-    if not isinstance(snapshot, dict):
+    contract = _extract_launch_contract(snapshot)
+    if not isinstance(contract, dict):
         return False
-    if str(snapshot.get("runtime_adapter") or "").strip() == CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER:
+    if str(contract.get("runtime_adapter") or "").strip() == CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER:
         return True
+    if str(contract.get("result_surface") or "").strip() == "table_batch_report":
+        return True
+    return False
+
+
+def _extract_launch_contract(snapshot: Optional[dict[str, Any]]) -> dict[str, Any] | None:
+    if not isinstance(snapshot, dict):
+        return None
     contract = snapshot.get("launch_contract")
     if isinstance(contract, dict):
-        if str(contract.get("runtime_adapter") or "").strip() == CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER:
-            return True
-        accepts = {
-            str(item or "").strip().lower().lstrip(".")
-            for item in (contract.get("accepts_file_types") or [])
-            if str(item or "").strip()
-        }
-        if contract.get("needs_case_pdf") is False and bool(accepts & TABLE_BATCH_ALLOWED_EXTENSIONS):
-            return True
+        return contract
+    if any(
+        key in snapshot
+        for key in (
+            "runtime_adapter",
+            "mode",
+            "result_surface",
+            "requires_upload",
+            "accepts_file_types",
+            "max_files_per_run",
+            "max_file_size_mb",
+        )
+    ):
+        return snapshot
+    return None
+
+
+def _launch_contract_has_file_requirements(contract: dict[str, Any] | None) -> bool:
+    if not isinstance(contract, dict):
+        return False
+    if contract.get("requires_upload") is True:
+        return True
+    if _accepted_extensions(contract):
+        return True
     return False
+
+
+def _accepted_extensions(contract: dict[str, Any]) -> set[str]:
+    return {
+        str(item or "").strip().lower().lstrip(".")
+        for item in (contract.get("accepts_file_types") or [])
+        if str(item or "").strip()
+    }
+
+
+def _positive_int(value: Any) -> int | None:
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError):
+        return None
+    return parsed if parsed > 0 else None
 
 
 def _first_launch_contract_snapshot(items: Any) -> dict[str, Any] | None:
@@ -213,6 +262,7 @@ def _validate_table_batch_files(files: list[dict[str, Any]]) -> None:
         raise _validation_error(
             "files_required",
             "clinical_table_batch requires exactly one Excel/CSV file.",
+            runtime_adapter=CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER,
             accepted_file_types=sorted(TABLE_BATCH_ALLOWED_EXTENSIONS),
             max_files=TABLE_BATCH_MAX_FILES,
         )
@@ -220,6 +270,7 @@ def _validate_table_batch_files(files: list[dict[str, Any]]) -> None:
         raise _validation_error(
             "too_many_files",
             "clinical_table_batch accepts only one Excel/CSV file per run.",
+            runtime_adapter=CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER,
             file_count=len(files),
             max_files=TABLE_BATCH_MAX_FILES,
         )
@@ -231,6 +282,7 @@ def _validate_table_batch_files(files: list[dict[str, Any]]) -> None:
         raise _validation_error(
             "invalid_file_type",
             "clinical_table_batch only accepts .xlsx, .xls, or .csv files.",
+            runtime_adapter=CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER,
             file_id=str(file_row.get("file_id") or ""),
             original_name=original_name,
             actual_extension=suffix or None,
@@ -242,6 +294,7 @@ def _validate_table_batch_files(files: list[dict[str, Any]]) -> None:
         raise _validation_error(
             "file_too_large",
             "clinical_table_batch file exceeds the 50 MB limit.",
+            runtime_adapter=CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER,
             file_id=str(file_row.get("file_id") or ""),
             original_name=original_name,
             file_size_bytes=size,
@@ -249,11 +302,68 @@ def _validate_table_batch_files(files: list[dict[str, Any]]) -> None:
         )
 
 
-def _validation_error(code: str, message: str, **extra: Any) -> LaunchInputValidationError:
+def _validate_launch_contract_files(contract: dict[str, Any], files: list[dict[str, Any]]) -> None:
+    accepted = _accepted_extensions(contract)
+    max_files = _positive_int(contract.get("max_files_per_run"))
+    max_size_mb = _positive_int(contract.get("max_file_size_mb"))
+    max_size_bytes = max_size_mb * 1024 * 1024 if max_size_mb is not None else None
+    runtime_adapter = str(contract.get("runtime_adapter") or "launch_contract").strip() or "launch_contract"
+
+    if contract.get("requires_upload") is True and not files:
+        raise _validation_error(
+            "files_required",
+            "This skill requires uploaded input files before it can run.",
+            runtime_adapter=runtime_adapter,
+            accepted_file_types=sorted(accepted) if accepted else None,
+            max_files=max_files,
+            max_file_size_bytes=max_size_bytes,
+        )
+    if max_files is not None and len(files) > max_files:
+        raise _validation_error(
+            "too_many_files",
+            f"This skill accepts at most {max_files} uploaded file(s) per run.",
+            runtime_adapter=runtime_adapter,
+            file_count=len(files),
+            max_files=max_files,
+        )
+
+    for file_row in files:
+        original_name = str(file_row.get("original_name") or file_row.get("file_id") or "").strip()
+        suffix = Path(original_name).suffix.lower().lstrip(".")
+        if accepted and suffix not in accepted:
+            raise _validation_error(
+                "invalid_file_type",
+                "This skill does not accept the uploaded file type.",
+                runtime_adapter=runtime_adapter,
+                file_id=str(file_row.get("file_id") or ""),
+                original_name=original_name,
+                actual_extension=suffix or None,
+                accepted_file_types=sorted(accepted),
+            )
+        size = file_row.get("file_size_bytes")
+        if max_size_bytes is not None and isinstance(size, int) and size > max_size_bytes:
+            raise _validation_error(
+                "file_too_large",
+                f"This skill file exceeds the {max_size_mb} MB limit.",
+                runtime_adapter=runtime_adapter,
+                file_id=str(file_row.get("file_id") or ""),
+                original_name=original_name,
+                file_size_bytes=size,
+                max_file_size_bytes=max_size_bytes,
+            )
+
+
+def _validation_error(
+    code: str,
+    message: str,
+    *,
+    runtime_adapter: str,
+    **extra: Any,
+) -> LaunchInputValidationError:
     detail = {
         "error": code,
         "message": message,
-        "runtime_adapter": CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER,
+        "runtime_adapter": runtime_adapter,
     }
     detail.update({key: value for key, value in extra.items() if value is not None})
     return LaunchInputValidationError(422, detail)

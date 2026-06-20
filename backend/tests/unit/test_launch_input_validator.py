@@ -38,6 +38,104 @@ class LaunchInputValidatorTests(unittest.TestCase):
         self.assertFalse(result.checked)
         self.assertEqual(fetch_all.call_count, 1)
 
+    def test_launch_contract_without_file_requirement_is_noop(self) -> None:
+        with patch("app.services.launch_input_validator.fetch_all") as fetch_all:
+            result = validate_launch_input_files(
+                object(),
+                launch_contract_snapshot={
+                    "launch_contract": {
+                        "mode": "chat",
+                        "result_surface": "chat_session",
+                        "runner_scope": "general",
+                        "requires_upload": False,
+                        "accepts_file_types": [],
+                        "max_files_per_run": 1,
+                        "max_file_size_mb": 50,
+                    }
+                },
+                enabled=True,
+            )
+
+        self.assertFalse(result.checked)
+        fetch_all.assert_not_called()
+
+    def test_launch_contract_requires_upload_before_run(self) -> None:
+        with self.assertRaises(LaunchInputValidationError) as ctx:
+            validate_launch_input_files(
+                object(),
+                launch_contract_snapshot={
+                    "launch_contract": {
+                        "mode": "job",
+                        "result_surface": "artifact_preview",
+                        "runner_scope": "general",
+                        "requires_upload": True,
+                        "accepts_file_types": ["xlsx"],
+                        "max_files_per_run": 1,
+                        "max_file_size_mb": 50,
+                        "needs_case_pdf": False,
+                    }
+                },
+                enabled=True,
+            )
+
+        self.assertEqual(ctx.exception.status_code, 422)
+        self.assertEqual(ctx.exception.detail["error"], "files_required")
+        self.assertEqual(ctx.exception.detail["accepted_file_types"], ["xlsx"])
+
+    def test_launch_contract_rejects_wrong_file_type(self) -> None:
+        with patch(
+            "app.services.launch_input_validator.fetch_all",
+            return_value=[{"file_id": "file-1", "original_name": "notes.pdf", "file_size_bytes": 10}],
+        ):
+            with self.assertRaises(LaunchInputValidationError) as ctx:
+                validate_launch_input_files(
+                    object(),
+                    file_ids=["file-1"],
+                    launch_contract_snapshot={
+                        "launch_contract": {
+                            "mode": "job",
+                            "result_surface": "artifact_preview",
+                            "runner_scope": "general",
+                            "requires_upload": True,
+                            "accepts_file_types": ["xlsx", "csv"],
+                            "max_files_per_run": 1,
+                            "max_file_size_mb": 50,
+                        }
+                    },
+                    enabled=True,
+                )
+
+        self.assertEqual(ctx.exception.detail["error"], "invalid_file_type")
+        self.assertEqual(ctx.exception.detail["actual_extension"], "pdf")
+        self.assertEqual(ctx.exception.detail["accepted_file_types"], ["csv", "xlsx"])
+
+    def test_launch_contract_accepts_declared_runtime_file(self) -> None:
+        with patch(
+            "app.services.launch_input_validator.fetch_all",
+            return_value=[{"file_id": "file-1", "original_name": "sheet.xlsx", "file_size_bytes": 10}],
+        ):
+            result = validate_launch_input_files(
+                object(),
+                file_ids=["file-1"],
+                launch_contract_snapshot={
+                    "launch_contract": {
+                        "mode": "job",
+                        "result_surface": "artifact_preview",
+                        "runner_scope": "general",
+                        "requires_upload": True,
+                        "accepts_file_types": ["xlsx"],
+                        "max_files_per_run": 1,
+                        "max_file_size_mb": 50,
+                        "needs_case_pdf": False,
+                    }
+                },
+                enabled=True,
+            )
+
+        self.assertTrue(result.checked)
+        self.assertEqual(result.runtime_adapter, "launch_contract")
+        self.assertEqual(result.file_count, 1)
+
     def test_table_batch_rejects_pdf_file(self) -> None:
         with patch(
             "app.services.launch_input_validator.fetch_all",

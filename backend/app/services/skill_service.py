@@ -1859,6 +1859,10 @@ def _create_general_version(
         execution_protocol=execution_protocol,
     )
     tool_runtime_tools_json = dumps_json(tool_runtime_tools) if tool_runtime_tools else None
+    launch_contract = _normalize_launch_contract_payload(
+        overrides.get("launch_contract"),
+        field_name="launch_contract",
+    )
     skill_config = normalize_skill_config("general", overrides.get("skill_config") or {})
 
     execute(
@@ -1871,8 +1875,8 @@ def _create_general_version(
           validation_result, validation_messages_json, is_published, release_note,
           pack_format, skill_md_path, skill_md_file_id,
           runtime_mode, execution_protocol, agent_policy_json, package_id,
-          evidence_convergence_json, tool_runtime_tools_json, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+          launch_contract_json, evidence_convergence_json, tool_runtime_tools_json, created_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             version_id,
@@ -1898,6 +1902,7 @@ def _create_general_version(
             execution_protocol,
             agent_policy_json,
             package_id,
+            dumps_json(launch_contract) if launch_contract is not None else None,
             dumps_json(overrides.get("evidence_convergence")) if overrides.get("evidence_convergence") is not None else None,
             tool_runtime_tools_json,
             utc_now_iso(),

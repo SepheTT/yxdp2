@@ -16,6 +16,7 @@ from app.api.deps import get_db, require_role
 from app.core.config import get_settings
 from app.llm.data_stream_format import data_stream_headers
 from app.schemas.auth import CurrentUser
+from app.services.launch_input_validator import LaunchInputValidationError
 from app.services.skill_run_service import (
     build_run_config,
     get_run_config_v2,
@@ -76,6 +77,7 @@ def api_run_config_v2(
 
 class RunStreamRequest(BaseModel):
     inputs: dict[str, str] = {}
+    input_files: list[str] = []
 
 
 @router.post("/{skill_id}/run-stream", dependencies=[Depends(_require_general_engine)])
@@ -117,12 +119,16 @@ async def api_run_stream(
                      "message": f"缺少必填字段: {', '.join(missing)}"},
         )
 
-    run_id, stream = await stream_skill_run(
-        conn, skill, version,
-        user_id=user_id,
-        is_admin=is_admin,
-        inputs=payload.inputs,
-    )
+    try:
+        run_id, stream = await stream_skill_run(
+            conn, skill, version,
+            user_id=user_id,
+            is_admin=is_admin,
+            inputs=payload.inputs,
+            input_files=payload.input_files,
+        )
+    except LaunchInputValidationError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
     headers = data_stream_headers()
     headers["X-Run-Id"] = run_id

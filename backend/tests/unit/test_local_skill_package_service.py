@@ -383,6 +383,74 @@ class TestLocalSkillPackageService(unittest.TestCase):
     @patch("app.services.local_skill_package_service.execute")
     @patch("app.services.local_skill_package_service.create_skill_from_markdown")
     @patch("app.services.local_skill_package_service.get_skill_package")
+    def test_materialize_reads_launch_contract_from_real_skill_pkg_json(
+        self,
+        mock_get_package,
+        mock_create_from_markdown,
+        _mock_execute,
+        _mock_update_package,
+    ) -> None:
+        from app.services.local_skill_package_service import materialize_local_skill_package
+
+        launch_contract = {
+            "mode": "job",
+            "result_surface": "artifact_preview",
+            "runner_scope": "general",
+            "requires_upload": True,
+            "accepts_file_types": ["xlsx"],
+            "max_files_per_run": 1,
+            "max_file_size_mb": 50,
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle_root = Path(tmp) / "bundle"
+            bundle_root.mkdir(parents=True, exist_ok=True)
+            (bundle_root / "SKILL.md").write_text(_GENERAL_SKILL_MD, encoding="utf-8")
+            (bundle_root / "skill.pkg.json").write_text(
+                json.dumps({"launch_contract": launch_contract}, ensure_ascii=False),
+                encoding="utf-8",
+            )
+
+            mock_get_package.side_effect = [
+                {
+                    "package_id": "pkg-1",
+                    "bundle_root_path": str(bundle_root),
+                    "pack_format": "deep_agent_bundle",
+                    "compatibility_status": "compatible",
+                    "compatibility_report": {
+                        "suggested_runtime_mode": "deep_agent",
+                        "suggested_execution_protocol": "tool_runtime_v1",
+                    },
+                    "manifest": {"entry": "SKILL.md"},
+                    "materialized_skill_id": None,
+                    "materialized_version_id": None,
+                    "source_ref": "SKILL.md",
+                },
+                {
+                    "package_id": "pkg-1",
+                    "materialized_skill_id": "skill-1",
+                    "materialized_version_id": "ver-1",
+                },
+            ]
+            mock_create_from_markdown.return_value = {
+                "skill_id": "skill-1",
+                "version_id": "ver-1",
+                "skill_name": "Local Prompt Skill",
+            }
+
+            materialize_local_skill_package(
+                MagicMock(),
+                package_id="pkg-1",
+                owner_user_id="user-1",
+                is_admin=False,
+            )
+
+        overrides = mock_create_from_markdown.call_args.kwargs["overrides"]
+        self.assertEqual(overrides["launch_contract"], launch_contract)
+
+    @patch("app.services.local_skill_package_service.update_skill_package_materialization")
+    @patch("app.services.local_skill_package_service.execute")
+    @patch("app.services.local_skill_package_service.create_skill_from_markdown")
+    @patch("app.services.local_skill_package_service.get_skill_package")
     def test_materialize_prefers_real_manifest_protocol_when_summary_scanner_defaults_to_code_block(
         self,
         mock_get_package,

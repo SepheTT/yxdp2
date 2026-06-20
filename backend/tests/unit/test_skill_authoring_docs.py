@@ -192,6 +192,7 @@ class TestSkillAuthoringDocs(unittest.TestCase):
             ("backend/app/services/local_skill_package_service.py", "materialize_local_skill_package"),
             ("backend/app/services/upload_service.py", "save_uploaded_files"),
             ("backend/app/services/general_task_service.py", "run_skill_sync"),
+            ("backend/app/services/launch_input_validator.py", "validate_launch_input_files"),
             ("backend/app/api/v1/skills.py", "import_local_package"),
             ("backend/app/api/v1/skills.py", "materialize_skill_package_item"),
             ("backend/app/api/v1/files.py", "upload_files"),
@@ -220,7 +221,8 @@ class TestSkillAuthoringDocs(unittest.TestCase):
         self.assertIn("network_enabled", text)
         self.assertIn("Server-owned", text)
         self.assertIn("launch_contract", text)
-        self.assertIn("Publish-inferred", text)
+        self.assertIn("launch_contract_json", text)
+        self.assertIn("validate_launch_input_files", text)
         self.assertIn("publish_version", text)
         self.assertIn("infer_launch_contract", text)
         self.assertIn("skill.skill_code", text)

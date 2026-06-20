@@ -71,15 +71,17 @@ The skill still needs an explicit `SKILL.md` and
 | `agent_policy.allow_code_execution` | Server-owned | `_build_agent_policy` | Computed from runtime mode and scripts; not an author override in this path. |
 | `agent_policy.network_enabled` | Static/decorative in current local path | Not a whitelisted `_build_agent_policy` override | Do not rely on this field to grant or deny runtime network access. |
 | `authoring_contract` | Static authoring metadata | Humans, docs, optional static tooling | Useful to explain data sources and output-contract files. It does not enforce runtime behavior by itself. |
-| `launch_contract` | Publish-inferred for this local package path | `publish_version` calls `infer_launch_contract` from stored skill/version rows | Do not assume the `skill.pkg.json` value is used by local materialize. For general deep-agent skills, publish normally infers a chat/general contract. If a future upload/file authoring path needs explicit launch behavior, validate that path separately. |
+| `launch_contract` | Runtime launch/input control for file skills | `materialize_local_skill_package` -> `_create_general_version` -> `launch_contract_json`; `publish_version` then calls `infer_launch_contract` and honors the explicit version contract | For runtime-file skills, declare upload requirements here. Use `runner_scope: "general"`, `requires_upload: true`, `accepts_file_types`, and size/count limits. This is the single author-controlled source for ordinary bundle file requirements. |
 | `evidence_convergence` | Runtime control if intentionally present | `materialize_local_skill_package` reparses `skill.pkg.json` and passes overrides | This is the ECL config. New platform-KB skills normally should not enable it casually; Evidence Token and ECL have separate scopes. |
 
 ## Common Copying Traps
 
-- Do not copy a demo `launch_contract` and assume it controls upload behavior.
-  In this local path, publish recomputes `launch_contract_json`. A contract with
-  `max_files_per_run: 0` or `max_file_size_mb: 0` would not pass explicit
-  launch-contract normalization if it were consumed directly.
+- Do not invent a second input manifest for runtime files. Use
+  `skill.pkg.json.launch_contract`; materialize normalizes it into the version
+  `launch_contract_json`, and runtime preflight reads the same contract.
+- Do not put invalid upload limits such as `max_files_per_run: 0` or
+  `max_file_size_mb: 0`. Invalid contracts fail materialization instead of
+  falling back silently.
 - Do not copy `agent_policy.sandbox_image` or `network_enabled` as if they are
   author permissions. The current local path only lets authors tune the
   whitelisted budget fields (`max_steps`, `timeout_seconds`).
@@ -91,13 +93,14 @@ The skill still needs an explicit `SKILL.md` and
 
 ## Runtime Files And Upload Skills
 
-This reference does not prove how to author a file-upload skill. The current
-`launch_contract` behavior is the main reason: local package `skill.pkg.json`
-does not currently provide the reliable author-controlled upload contract that
-a PDF/Excel/SQLite skill would need.
+For runtime-file skills, `skill.pkg.json.launch_contract` is the authoring
+contract that tells the platform an upload is required before launch. Runtime
+preflight fails before queueing/LLM when `requires_upload: true` and the run has
+no `input_files`, or when the uploaded file violates the declared extension,
+count, or size limits.
 
-For upload/file skills, read `RUNTIME_FILES.md` and run a separate authoring
-trial before promoting any package pattern to "default".
+For upload/file skills, read `RUNTIME_FILES.md` and run a separate smoke before
+promoting any package pattern to "default".
 
 ## Static Tooling Boundary
 
@@ -119,6 +122,8 @@ Stable code anchors for this reference:
 - `backend/app/services/github_import_service.py`: `_build_agent_policy`
 - `backend/app/services/skill_service.py`: `_create_general_version`,
   `publish_version`
+- `backend/app/services/launch_input_validator.py`:
+  `validate_launch_input_files`
 - `backend/app/services/launch_contract_service.py`:
   `infer_launch_contract`, `_normalise`
 - `backend/app/services/tool_runtime/tool_authority.py`:

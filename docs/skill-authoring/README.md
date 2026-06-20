@@ -17,7 +17,8 @@ If you are authoring a new `tool_runtime_v1` deep-agent skill:
    an example bundle.
 4. Read `PPI_V2_WALKTHROUGH.md`.
 5. Read `SEARCH_KB_EVIDENCE_TOKEN_WALKTHROUGH.md`.
-6. Read `RUNTIME_FILES.md` if the skill accepts uploaded files; use its
+6. Read `RUNTIME_FILES.md` if the skill accepts uploaded files; declare the
+   requirement in `skill.pkg.json.launch_contract`, then use its
    `Programmatic input_files smoke` section to verify local `/input` staging.
 7. Read `WEAK_LLM_EXECUTION.md` before claiming a skill is weak-model ready.
 8. Read `CHART_QC_AUTHORING.md` for inpatient medical-record quality skills.
@@ -66,6 +67,7 @@ the current authoring contract is:
 
 ```text
 input_files / runtime_file_ids
+  <- required by skill.pkg.json.launch_contract when the skill needs uploads
   -> runtime resolves visible files
   -> files are staged read-only under /input
   -> bundle scripts or read_file consume /input/<name>
