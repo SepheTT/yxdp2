@@ -1,0 +1,122 @@
+{
+  "created_at": "2026-06-20T15:07:35.719480+00:00",
+  "environment": {
+    "deep_agent_tool_runtime_enabled": true,
+    "feature_general_engine": true,
+    "llm_api_base": "https://aiapi.chocwell.com/v1",
+    "llm_api_key_present": true,
+    "llm_enabled": true,
+    "llm_mock_mode": false,
+    "llm_model_name": "MiniMax-M2.7",
+    "model_registry_enabled": "true",
+    "real_llm_configured": true
+  },
+  "execute": true,
+  "model": "qwen3.6-27b",
+  "overall_passed": true,
+  "targets": [
+    {
+      "duration_ms": 35834,
+      "error_text": null,
+      "input_exists": true,
+      "input_file_id": "e75ead9c-6fbb-48cf-9e5d-e6e5241d6734",
+      "input_path": "/private/tmp/yxdp2-weak-model-smoke-1781966769/storage/skill-templates/ppi-prescription-table-review-v1/eval/cases/xlsx_merged_rows_structure.xlsx",
+      "input_upload_name": "weak-smoke-ppi-merged-rows.xlsx",
+      "model": "qwen3.6-27b",
+      "run_exception": null,
+      "run_id": "weak-smoke-v0-ppi-150735",
+      "run_status": "success",
+      "skill": {
+        "bundle_root_path": "/Users/ryan/.yxdp2/storage/skill-snapshots/27941712-c51d-4472-9c5f-a686d5a2d8a4/99d5f1c0-e1c1-4b5f-98ec-d93f961a282b/bundle",
+        "execution_protocol": "tool_runtime_v1",
+        "runtime_mode": "deep_agent",
+        "skill_code": "md_general_task_skill_20260620042351_627356",
+        "skill_id": "27941712-c51d-4472-9c5f-a686d5a2d8a4",
+        "skill_name": "PPI Prescription Table Review",
+        "skill_version_id": "99d5f1c0-e1c1-4b5f-98ec-d93f961a282b",
+        "version_label": "package-20260620042351"
+      },
+      "skill_lookup": "latest published PPI Prescription Table Review",
+      "target_id": "ppi",
+      "validation": {
+        "artifact_names": [
+          "result.json"
+        ],
+        "checks": {
+          "expected_artifacts_present": true,
+          "expected_trace_terms_present": true,
+          "no_phi_pattern_hits": true,
+          "ppi_disclaimer_present": true,
+          "ppi_prescriptions_present": true,
+          "status_success": true
+        },
+        "missing_artifacts": [],
+        "missing_trace_terms": [],
+        "passed": true,
+        "phi_hits": [],
+        "trace_hits": {
+          "/output/result.json": true,
+          "parse_ppi_prescriptions.py": true
+        }
+      },
+      "warnings": []
+    },
+    {
+      "duration_ms": 165026,
+      "error_text": null,
+      "input_exists": true,
+      "input_file_id": "da671d2d-f700-43da-b504-2e7f9c032b19",
+      "input_path": "/var/folders/60/1kx6j9_90fs6yp24pzy0rm200000gn/T/weak-model-smoke-84pb29_c/ENC-weak-model-yibao-rule-export.sqlite",
+      "input_upload_name": "ENC-weak-model-yibao-rule-export.sqlite",
+      "model": "qwen3.6-27b",
+      "run_exception": null,
+      "run_id": "weak-smoke-v0-yibao-150811",
+      "run_status": "success",
+      "skill": {
+        "bundle_root_path": "/Users/ryan/.yxdp2/storage/skill-templates/yibao_appeal-smoke",
+        "execution_protocol": "tool_runtime_v1",
+        "runtime_mode": "deep_agent",
+        "skill_code": "yibao_appeal",
+        "skill_id": "a7f7744b-5129-43ff-9d76-d363a891b529",
+        "skill_name": "医保申诉",
+        "skill_version_id": "562c24bf-e777-46ae-b0f2-acbf749e7e9e",
+        "version_label": "yibao-appeal-deep-agent-20260620140959"
+      },
+      "skill_lookup": "published yibao_appeal",
+      "target_id": "yibao",
+      "validation": {
+        "artifact_names": [
+          "audit_result.json",
+          "yibao_appeal_result.json",
+          "医保自查报告.md"
+        ],
+        "checks": {
+          "expected_artifacts_present": true,
+          "expected_trace_terms_present": true,
+          "no_phi_pattern_hits": true,
+          "status_success": true,
+          "yibao_result_artifact_present": true,
+          "yibao_validation_trace_present": true
+        },
+        "missing_artifacts": [],
+        "missing_trace_terms": [],
+        "passed": true,
+        "phi_hits": [],
+        "trace_hits": {
+          "assemble_self_audit_report.py": true,
+          "collect_evidence.py": true,
+          "evaluate_deterministic.py": true,
+          "match_rules.py": true,
+          "resolve_context.py": true,
+          "validate_result.py": true
+        }
+      },
+      "warnings": [
+        "tool_runtime_yibao_explicit_notice_written",
+        "tool_runtime_yibao_agent_assemble_blocked",
+        "tool_runtime_yibao_finalize_started",
+        "tool_runtime_yibao_finalize_finished"
+      ]
+    }
+  ]
+}
