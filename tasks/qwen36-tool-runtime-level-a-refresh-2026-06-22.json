@@ -1,0 +1,208 @@
+{
+  "schema_version": "qwen36_tool_runtime_level_a_refresh_v1",
+  "created_at": "2026-06-22",
+  "purpose": "Refresh qwen3.6 weak-model evidence for tool_runtime_v1 PPI and Yibao paths after adding general_run model-attribution instrumentation.",
+  "supersedes_for_current_tool_runtime_evidence": [
+    "tasks/qwen36-minimal-weak-model-evidence-pack-2026-06-21.json"
+  ],
+  "does_not_rewrite_historical_runs": true,
+  "taxonomy_reference": {
+    "level_a_actual_call": "Per-run llm_call_audit rows prove the model used by actual runtime LLM calls.",
+    "level_b_request_config": "Run was requested/configured for qwen3.6 but lacks per-run actual-call proof.",
+    "level_c_execution_only": "Workflow/artifact evidence proves execution but not model identity."
+  },
+  "instrumentation_prerequisite": {
+    "commit_subject": "fix: attribute tool runtime llm calls [skip ci]",
+    "closeout": "tasks/tool-runtime-model-attribution-closeout-2026-06-21.md",
+    "effect": "tool_runtime_v1 LLM calls now pass source_context with source_kind=general_run and run_id=general_runs.run_id."
+  },
+  "runs": [
+    {
+      "path_id": "ppi_prescription_table_review",
+      "path_type": "harness_tool_runtime_file_skill",
+      "evidence_level_after_refresh": "level_a_actual_call",
+      "run_id": "weak-smoke-v1-ppi-000917",
+      "status": "success",
+      "runtime_mode": "deep_agent",
+      "execution_protocol": "tool_runtime_v1",
+      "user_id": "weak-model-smoke",
+      "started_at": "2026-06-21T16:09:17.409309+00:00",
+      "ended_at": "2026-06-21T16:09:45.595472+00:00",
+      "duration_ms": 28058,
+      "input_files": [
+        {
+          "file_id": "e75ead9c-6fbb-48cf-9e5d-e6e5241d6734",
+          "role": "runtime_file",
+          "synthetic": true
+        }
+      ],
+      "options_json": {
+        "_source": "weak_model_attribution_refresh_v1",
+        "target_id": "ppi"
+      },
+      "actual_model_proof": {
+        "source": "llm_call_audit grouped by run_id",
+        "total_calls": 7,
+        "total_errors": 0,
+        "rows": [
+          {
+            "source_kind": "general_run",
+            "source_id": "weak-smoke-v1-ppi-000917",
+            "run_id": "weak-smoke-v1-ppi-000917",
+            "task_name": "general_task",
+            "model_name": "qwen3.6-27b",
+            "model_alias": "qwen3.6-27b",
+            "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+            "status_code": 200,
+            "calls": 7,
+            "errors": 0
+          }
+        ]
+      },
+      "execution_evidence": {
+        "agent_trace_len": 7625,
+        "trace_terms_present": [
+          "parse_ppi_prescriptions.py",
+          "/output/result.json"
+        ],
+        "artifacts": [
+          {
+            "name": "result.json",
+            "size_bytes": 10768,
+            "stored_path": "/Users/ryan/.yxdp2/storage/artifacts/weak-smoke-v1-ppi-000917/result.json"
+          }
+        ],
+        "artifact_summary": {
+          "overall_status": "suspected_inappropriate",
+          "aggregate_counts": {
+            "status_counts": {
+              "screen_clear": 1,
+              "suspected_inappropriate": 1
+            },
+            "flag_counts": {
+              "antithrombotic_or_nsaid_context_requires_indication_review": 1,
+              "omeprazole_or_esomeprazole_with_clopidogrel": 1
+            },
+            "dimension_counts": {
+              "drug_interaction": 1,
+              "indication_assessment": 1
+            },
+            "rule_status_counts": {
+              "needs_review": 1,
+              "suspected_inappropriate": 1
+            }
+          }
+        },
+        "phi_scan_hits": []
+      },
+      "boundaries": [
+        "This proves qwen3.6 actual-call attribution for this run, not clinical correctness.",
+        "The output remains a screening result with in-output clinical disclaimer."
+      ]
+    },
+    {
+      "path_id": "yibao_appeal",
+      "path_type": "harness_tool_runtime_file_skill",
+      "evidence_level_after_refresh": "level_a_actual_call",
+      "run_id": "weak-smoke-v1-yibao-001007",
+      "status": "success",
+      "runtime_mode": "deep_agent",
+      "execution_protocol": "tool_runtime_v1",
+      "user_id": "weak-model-smoke",
+      "started_at": "2026-06-21T16:10:07.965656+00:00",
+      "ended_at": "2026-06-21T16:13:05.104466+00:00",
+      "duration_ms": 177045,
+      "input_files": [
+        {
+          "file_id": "da671d2d-f700-43da-b504-2e7f9c032b19",
+          "role": "runtime_file",
+          "synthetic": true
+        }
+      ],
+      "options_json": {
+        "_source": "weak_model_attribution_refresh_v1",
+        "target_id": "yibao"
+      },
+      "warnings": [
+        "tool_runtime_yibao_explicit_notice_written",
+        "tool_runtime_yibao_agent_assemble_blocked",
+        "tool_runtime_yibao_finalize_started",
+        "tool_runtime_yibao_finalize_finished"
+      ],
+      "actual_model_proof": {
+        "source": "llm_call_audit grouped by run_id",
+        "total_calls": 42,
+        "total_errors": 0,
+        "rows": [
+          {
+            "source_kind": "general_run",
+            "source_id": "weak-smoke-v1-yibao-001007",
+            "run_id": "weak-smoke-v1-yibao-001007",
+            "task_name": "general_task",
+            "model_name": "qwen3.6-27b",
+            "model_alias": "qwen3.6-27b",
+            "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+            "status_code": 200,
+            "calls": 42,
+            "errors": 0
+          }
+        ]
+      },
+      "execution_evidence": {
+        "agent_trace_len": 34024,
+        "trace_terms_present": [
+          "resolve_context.py",
+          "notice_points.py",
+          "match_rules.py",
+          "evaluate_deterministic.py",
+          "reconcile.py",
+          "collect_evidence.py",
+          "validate_result.py",
+          "assemble_self_audit_report.py"
+        ],
+        "artifacts": [
+          {
+            "name": "yibao_appeal_result.json",
+            "size_bytes": 4664,
+            "stored_path": "/Users/ryan/.yxdp2/storage/artifacts/weak-smoke-v1-yibao-001007/yibao_appeal_result.json"
+          },
+          {
+            "name": "audit_result.json",
+            "size_bytes": 1667,
+            "stored_path": "/Users/ryan/.yxdp2/storage/artifacts/weak-smoke-v1-yibao-001007/audit_result.json"
+          },
+          {
+            "name": "医保自查报告.md",
+            "size_bytes": 1735,
+            "stored_path": "/Users/ryan/.yxdp2/storage/artifacts/weak-smoke-v1-yibao-001007/医保自查报告.md"
+          }
+        ],
+        "artifact_summary": {
+          "status": "succeeded",
+          "mode": "self_audit",
+          "finding_count": 2,
+          "appeal_items": 0,
+          "confirmed_violation_count": 1,
+          "compliant_count": 1,
+          "confirmed_violation_rule_id": "MI-371500-011102030020000-FREQ-DAILY-1",
+          "confirmed_violation_item_code": "011102030020000"
+        },
+        "phi_scan_hits": []
+      },
+      "required_check_implication": "Still not triggered. The deterministic scripts ran; this run shows aligned fixture/rule data and actual model attribution, not skipped mandatory work.",
+      "boundaries": [
+        "This proves qwen3.6 actual-call attribution for this run, not appeal quality across real hospital cases.",
+        "The explicit Yibao finalize warnings are expected guardrails for this tool_runtime skill."
+      ]
+    }
+  ],
+  "decisions": {
+    "ppi_current_evidence_level": "level_a_actual_call",
+    "yibao_current_evidence_level": "level_a_actual_call",
+    "historical_v0_runs_reclassified": false,
+    "required_check_productization_triggered": false,
+    "large_weak_model_eval_platform_triggered": false,
+    "phi_or_case_context_scope_changed": false,
+    "ecl_retirement_triggered": false
+  }
+}
