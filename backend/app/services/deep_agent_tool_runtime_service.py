@@ -2344,10 +2344,21 @@ def run_tool_runtime_agent(
                 {"role": "user", "content": user_input},
             ]
             output_text = ""
+            llm_source_context = {
+                "source_kind": "general_run",
+                "source_id": run_id,
+                "general_run_id": run_id,
+                "run_id": run_id,
+            }
 
             for round_idx in range(max_steps + 6):
                 emit("llm_round_started", "running", f"第 {round_idx + 1} 轮", payload={"round": round_idx + 1})
-                response = _call_llm_with_tools(messages, tool_schemas, **llm_kwargs)
+                response = _call_llm_with_tools(
+                    messages,
+                    tool_schemas,
+                    source_context=llm_source_context,
+                    **llm_kwargs,
+                )
                 tool_calls = response.get("tool_calls") or []
                 content = str(response.get("content") or "").strip()
 

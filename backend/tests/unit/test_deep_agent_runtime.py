@@ -1263,6 +1263,57 @@ class TestToolRuntimeRunner(unittest.TestCase):
         self.assertIn("/skill/SKILL.md", hints)
         self.assertIn("/skill/references/output_contract.md", hints)
 
+    @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_tool_runtime_llm_calls_include_general_run_source_context(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_create_session,
+        mock_stage_input,
+        _mock_cleanup,
+        _mock_persist,
+    ):
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
+                sandbox_staged_dir=staged_root,
+            )
+            mock_stage_input.return_value = input_dir
+            mock_create_session.return_value = _FakeToolRuntimeSession()
+            mock_call_llm.return_value = {"content": "done", "tool_calls": []}
+
+            result = run_tool_runtime_agent(
+                run_id="run-tool-runtime-attribution",
+                system_prompt="system",
+                user_input="answer",
+                bound_files=[],
+                agent_policy={"max_steps": 1},
+                version_meta={"bundle_root_path": "/bundle"},
+            )
+
+        self.assertEqual(result["output"], "done")
+        self.assertEqual(
+            mock_call_llm.call_args.kwargs["source_context"],
+            {
+                "source_kind": "general_run",
+                "source_id": "run-tool-runtime-attribution",
+                "general_run_id": "run-tool-runtime-attribution",
+                "run_id": "run-tool-runtime-attribution",
+            },
+        )
+
     @patch("app.services.sandbox_build_service.get_active_packages_for_prompt", return_value={"python": [], "npm": []})
     def test_tool_runtime_prompt_prefers_exact_root_paths(self, _mock_pkgs):
         from app.services.deep_agent_tool_runtime_service import _build_tool_runtime_prompt

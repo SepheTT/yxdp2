@@ -1,0 +1,42 @@
+{
+  "schema_version": "tool_runtime_model_attribution_smoke_v1",
+  "created_at": "2026-06-21",
+  "run_id": "tool-runtime-attribution-general-run-1782028169",
+  "scope": "Minimal run_skill_sync -> general_runs -> tool_runtime_v1 smoke to prove the patched tool-runtime LLM call site writes general_run attribution into llm_call_audit.",
+  "code_change_under_test": {
+    "file": "backend/app/services/deep_agent_tool_runtime_service.py",
+    "behavior": "_call_llm_with_tools receives source_context with source_kind=general_run, source_id, general_run_id, and run_id."
+  },
+  "execution": {
+    "entrypoint": "run_skill_sync",
+    "model": "qwen3.6-27b",
+    "sandbox": "patched fake sandbox session",
+    "result_output": "ATTRIBUTION_OK",
+    "warnings": [],
+    "general_runs_row": {
+      "run_id": "tool-runtime-attribution-general-run-1782028169",
+      "status": "success",
+      "runtime_mode": "deep_agent",
+      "execution_protocol": "tool_runtime_v1",
+      "output": "ATTRIBUTION_OK",
+      "error_text": null
+    }
+  },
+  "llm_call_audit_rows": [
+    {
+      "source_kind": "general_run",
+      "source_id": "tool-runtime-attribution-general-run-1782028169",
+      "run_id": "tool-runtime-attribution-general-run-1782028169",
+      "task_name": "general_task",
+      "model_name": "qwen3.6-27b",
+      "status_code": 200,
+      "error_text": null,
+      "created_at": "2026-06-21 15:49:31.242415+08:00"
+    }
+  ],
+  "classification": {
+    "attribution_fix_proven": true,
+    "ppi_yibao_level_a_upgraded": false,
+    "reason_ppi_yibao_not_upgraded": "This smoke proves the shared tool-runtime attribution seam. PPI/Yibao need their own reruns to upgrade their historical evidence pack from Level B+C to Level A."
+  }
+}
