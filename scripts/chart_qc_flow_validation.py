@@ -405,6 +405,9 @@ def _llm_audit_breakdown(conn: Any, run_id: str) -> list[dict[str, Any]]:
         conn,
         """
         SELECT task_name,
+               model_name,
+               model_alias,
+               model_id,
                count(*) AS count,
                avg(elapsed_ms) AS avg_elapsed_ms,
                max(elapsed_ms) AS max_elapsed_ms,
@@ -414,8 +417,8 @@ def _llm_audit_breakdown(conn: Any, run_id: str) -> list[dict[str, Any]]:
                         THEN 1 ELSE 0 END) AS error_rows
           FROM llm_call_audit
          WHERE run_id = %s
-         GROUP BY task_name
-         ORDER BY task_name
+         GROUP BY task_name, model_name, model_alias, model_id
+         ORDER BY task_name, model_name
         """,
         (run_id,),
     )
@@ -427,6 +430,15 @@ def _llm_audit_breakdown(conn: Any, run_id: str) -> list[dict[str, Any]]:
                 item[key] = float(item[key])
         out.append(item)
     return out
+
+
+def _actual_llm_model_names(rows: list[dict[str, Any]]) -> list[str]:
+    names: list[str] = []
+    for row in rows:
+        model_name = str(row.get("model_name") or "").strip()
+        if model_name and model_name not in names:
+            names.append(model_name)
+    return names
 
 
 def _trace_retry_recovery_map(trace: dict[str, Any]) -> dict[tuple[str, str], dict[str, Any]]:
@@ -570,6 +582,7 @@ def _case_run_summary(conn: Any, run_id: str, *, backend_url: str, user_id: str)
         }
     except Exception as exc:
         detail = {"success": False, "error": str(exc)}
+    llm_audit_breakdown = _llm_audit_breakdown(conn, run_id)
     summary = {
         "run_id": run_id,
         "case_id": row.get("case_id"),
@@ -582,11 +595,15 @@ def _case_run_summary(conn: Any, run_id: str, *, backend_url: str, user_id: str)
         "qc_run_status": row.get("qc_run_status"),
         "qc_run_error_text": row.get("qc_run_error_text"),
         "execution_path": row.get("execution_path"),
+        "qc_manifest_model_name": row.get("qc_model_name"),
         "model_name": row.get("qc_model_name"),
+        "model_name_source": "qc_run_manifest_env_fallback_not_actual_call_model",
+        "actual_llm_model_names": _actual_llm_model_names(llm_audit_breakdown),
+        "actual_llm_model_source": "llm_call_audit",
         "event_count": len(events),
         **_event_gap_summary(events),
         **_trace_counts(row),
-        "llm_audit_breakdown": _llm_audit_breakdown(conn, run_id),
+        "llm_audit_breakdown": llm_audit_breakdown,
         "semantic_retry_rows": _semantic_retry_rows(conn, run_id, retry_recovery=retry_recovery),
         "api_detail": detail,
     }
@@ -875,6 +892,8 @@ def render_markdown(snapshot: dict[str, Any]) -> str:
                 f"- Final outcome: `{full_flow.get('final_outcome')}`",
                 f"- `qc_run.status`: `{full_flow.get('qc_run_status')}`",
                 f"- Execution path: `{full_flow.get('execution_path')}`",
+                f"- Actual LLM models (`llm_call_audit`): `{', '.join(full_flow.get('actual_llm_model_names') or []) or 'n/a'}`",
+                f"- `qc_run.model_name` manifest fallback: `{full_flow.get('qc_manifest_model_name') or full_flow.get('model_name') or 'n/a'}`",
                 f"- Duration: `{full_flow.get('duration_ms')} ms`",
                 f"- Persisted events: `{full_flow.get('event_count')}`",
                 f"- Max event gap: `{float(full_flow.get('max_event_gap_seconds') or 0):.3f}s`",
@@ -903,13 +922,13 @@ def render_markdown(snapshot: dict[str, Any]) -> str:
                 "",
                 "LLM audit breakdown:",
                 "",
-                "| task | calls | avg elapsed | max elapsed | error rows |",
-                "| --- | ---: | ---: | ---: | ---: |",
+                "| task | model | calls | avg elapsed | max elapsed | error rows |",
+                "| --- | --- | ---: | ---: | ---: | ---: |",
             ]
         )
         for row in full_flow.get("llm_audit_breakdown") or []:
             lines.append(
-                f"| `{row.get('task_name')}` | {row.get('count')} | "
+                f"| `{row.get('task_name')}` | `{row.get('model_name') or 'n/a'}` | {row.get('count')} | "
                 f"{float(row.get('avg_elapsed_ms') or 0):.0f} ms | {row.get('max_elapsed_ms')} ms | "
                 f"{row.get('error_rows')} |"
             )

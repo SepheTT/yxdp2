@@ -31,6 +31,8 @@ This validation intentionally keeps `max_parallel=3/4` out of scope.
 - Final outcome: `insufficient_info`
 - `qc_run.status`: `succeeded`
 - Execution path: `v2_declarative`
+- Actual LLM models (`llm_call_audit`): `qwen3.6-27b`
+- `qc_run.model_name` manifest fallback: `MiniMax-M2.7`
 - Duration: `99950 ms`
 - Persisted events: `150`
 - Max event gap: `11.921s`
@@ -52,10 +54,10 @@ Top event gaps:
 
 LLM audit breakdown:
 
-| task | calls | avg elapsed | max elapsed | error rows |
-| --- | ---: | ---: | ---: | ---: |
-| `extract_segment_facts` | 1 | 3270 ms | 3270 ms | 0 |
-| `run_reasoning_units` | 22 | 7321 ms | 13760 ms | 0 |
+| task | model | calls | avg elapsed | max elapsed | error rows |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `extract_segment_facts` | `qwen3.6-27b` | 1 | 3270 ms | 3270 ms | 0 |
+| `run_reasoning_units` | `qwen3.6-27b` | 22 | 7321 ms | 13760 ms | 0 |
 
 ## Verdict
 

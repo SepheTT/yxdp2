@@ -39,7 +39,7 @@ Important caveat:
 
 - The run proves that the existing clinical method path can execute a real `chart_qc_0519` smoke on synthetic data.
 - The run does not prove that the method produced substantive chart-QC findings on the synthetic case. The captured `final_outcome` is `insufficient_info`.
-- It does not prove weak-model execution quality. The captured model name in the JSON receipt is `MiniMax-M2.7`, not the target weak/local model.
+- It does not prove weak-model execution quality. The run manifest fallback field is `qc_run.model_name=MiniMax-M2.7`, but the actual `llm_call_audit` rows for this run used `qwen3.6-27b` for `extract_segment_facts` and `run_reasoning_units`.
 - It does not make clinical method the default for every future medical skill. It is evidence that the path is real enough to consider before re-building case context inside harness.
 
 ## B: Yibao Rule Alignment

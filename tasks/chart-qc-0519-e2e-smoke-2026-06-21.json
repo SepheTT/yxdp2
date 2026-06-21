@@ -37,7 +37,13 @@
       "qc_run_status": "succeeded",
       "qc_run_error_text": null,
       "execution_path": "v2_declarative",
+      "qc_manifest_model_name": "MiniMax-M2.7",
       "model_name": "MiniMax-M2.7",
+      "model_name_source": "qc_run_manifest_env_fallback_not_actual_call_model",
+      "actual_llm_model_names": [
+        "qwen3.6-27b"
+      ],
+      "actual_llm_model_source": "llm_call_audit",
       "event_count": 150,
       "max_event_gap_seconds": 11.920567,
       "p95_event_gap_seconds": 5.137751,
@@ -139,6 +145,9 @@
       "llm_audit_breakdown": [
         {
           "task_name": "extract_segment_facts",
+          "model_name": "qwen3.6-27b",
+          "model_alias": "qwen3.6-27b",
+          "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
           "count": 1,
           "avg_elapsed_ms": 3270.0,
           "max_elapsed_ms": 3270,
@@ -146,6 +155,9 @@
         },
         {
           "task_name": "run_reasoning_units",
+          "model_name": "qwen3.6-27b",
+          "model_alias": "qwen3.6-27b",
+          "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
           "count": 22,
           "avg_elapsed_ms": 7321.272727272727,
           "max_elapsed_ms": 13760,
