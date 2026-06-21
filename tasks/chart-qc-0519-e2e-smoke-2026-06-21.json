@@ -1,0 +1,172 @@
+{
+  "schema_version": "chart-qc-flow-validation-pack/v3",
+  "generated_at": "2026-06-20T18:30:23Z",
+  "scope": {
+    "max_parallel_3_or_4_enabled": false,
+    "execute_mode": true,
+    "purpose": "Validate current max_parallel=2 Chart-QC flow, cancel flow, and cross-skill smoke."
+  },
+  "environment": {
+    "backend_url": "http://127.0.0.1:8000",
+    "auth_mode": "AUTH_DEBUG_MODE with X-User-Id=flow-validator",
+    "llm_mock_mode": false,
+    "git_sha_at_pack_build": "226d16b8eb192825d2903e1acbb29267bcd792c3",
+    "git_sha_at_execute": "226d16b8eb192825d2903e1acbb29267bcd792c3",
+    "case_input_source": "uploaded_file",
+    "case_upload_filename": "chart-qc-0519-synthetic-full-inpatient.pdf"
+  },
+  "operator_notes": [
+    "PHI boundary: local source PDF path and real patient identifiers are not written to output artifacts.",
+    "Synthetic PDF generated from backend/tests/fixtures/chart_qc/new3_shandong/cases/shared_full_inpatient_synthetic_v1.txt; no real patient data."
+  ],
+  "chart_qc": {
+    "skill_id": "64318bb8-a7e6-4caf-ac65-92c92d441952",
+    "case_id": "6873ffc7-39c4-4675-b197-f5f0c34a1201",
+    "skill_version_id": "5bd93710-8608-4581-af34-88883a537ac2",
+    "version_label": "0519-package-rules-20260602124304",
+    "effective_max_parallel": 2,
+    "full_flow_run": {
+      "run_id": "910507f6-cf47-49f6-947a-9d8542f823f4",
+      "case_id": "6873ffc7-39c4-4675-b197-f5f0c34a1201",
+      "status": "success",
+      "final_outcome": "insufficient_info",
+      "duration_ms": 99950,
+      "error_text": null,
+      "analysis_result_present": true,
+      "qc_run_id": "910507f6-cf47-49f6-947a-9d8542f823f4",
+      "qc_run_status": "succeeded",
+      "qc_run_error_text": null,
+      "execution_path": "v2_declarative",
+      "model_name": "MiniMax-M2.7",
+      "event_count": 150,
+      "max_event_gap_seconds": 11.920567,
+      "p95_event_gap_seconds": 5.137751,
+      "top_event_gaps": [
+        {
+          "gap_seconds": 11.920567,
+          "from_event": {
+            "seq": 105,
+            "event_type": "start",
+            "status": "start",
+            "label": "0519·病历书写 批次 1/1",
+            "created_at": "2026-06-20T18:29:55.555604+00:00"
+          },
+          "to_event": {
+            "seq": 106,
+            "event_type": "done",
+            "status": "done",
+            "label": "0519·病历书写 批次 1/1",
+            "created_at": "2026-06-20T18:30:07.476171+00:00"
+          }
+        },
+        {
+          "gap_seconds": 8.542549,
+          "from_event": {
+            "seq": 3,
+            "event_type": "start",
+            "status": "start",
+            "label": "解析 PDF 文档",
+            "created_at": "2026-06-20T18:28:42.908404+00:00"
+          },
+          "to_event": {
+            "seq": 4,
+            "event_type": "done",
+            "status": "done",
+            "label": "解析 PDF 文档",
+            "created_at": "2026-06-20T18:28:51.450953+00:00"
+          }
+        },
+        {
+          "gap_seconds": 6.362034,
+          "from_event": {
+            "seq": 39,
+            "event_type": "start",
+            "status": "start",
+            "label": "0519·操作 批次 1/1",
+            "created_at": "2026-06-20T18:29:06.101684+00:00"
+          },
+          "to_event": {
+            "seq": 40,
+            "event_type": "done",
+            "status": "done",
+            "label": "0519·操作 批次 1/1",
+            "created_at": "2026-06-20T18:29:12.463718+00:00"
+          }
+        },
+        {
+          "gap_seconds": 6.203142,
+          "from_event": {
+            "seq": 117,
+            "event_type": "done",
+            "status": "done",
+            "label": "质控单元 22/23：0519·病历首页管理",
+            "created_at": "2026-06-20T18:30:14.463625+00:00"
+          },
+          "to_event": {
+            "seq": 118,
+            "event_type": "done",
+            "status": "done",
+            "label": "0519·知情告知 批次 1/1",
+            "created_at": "2026-06-20T18:30:20.666767+00:00"
+          }
+        },
+        {
+          "gap_seconds": 5.959939,
+          "from_event": {
+            "seq": 55,
+            "event_type": "start",
+            "status": "start",
+            "label": "0519·护理 批次 1/1",
+            "created_at": "2026-06-20T18:29:21.254383+00:00"
+          },
+          "to_event": {
+            "seq": 56,
+            "event_type": "done",
+            "status": "done",
+            "label": "0519·合理用药 批次 1/1",
+            "created_at": "2026-06-20T18:29:27.214322+00:00"
+          }
+        }
+      ],
+      "analysis_degraded": false,
+      "manual_review_recommended": false,
+      "finding_count": 1,
+      "report_finding_count": 24,
+      "trace_llm_event_count": 24,
+      "runtime_diagnostic_count": 0,
+      "segment_diagnostic_count": 0,
+      "warning_count": 1,
+      "llm_audit_breakdown": [
+        {
+          "task_name": "extract_segment_facts",
+          "count": 1,
+          "avg_elapsed_ms": 3270.0,
+          "max_elapsed_ms": 3270,
+          "error_rows": 0
+        },
+        {
+          "task_name": "run_reasoning_units",
+          "count": 22,
+          "avg_elapsed_ms": 7321.272727272727,
+          "max_elapsed_ms": 13760,
+          "error_rows": 0
+        }
+      ],
+      "semantic_retry_rows": [],
+      "api_detail": {
+        "success": true,
+        "status": "success",
+        "analysis_result_present": true,
+        "events_count": 147,
+        "warnings_count": 1
+      }
+    }
+  },
+  "cross_skill_smoke": {},
+  "verdict": {
+    "flow_pack_status": "pass",
+    "failures": [],
+    "warnings": [],
+    "max_parallel_decision": "Keep max_parallel=2. Do not enable max_parallel=3 or 4."
+  }
+}
