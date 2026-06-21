@@ -1,0 +1,543 @@
+{
+  "schema_version": "business-regression-report/v1",
+  "created_at": "2026-06-21T02:36:45+08:00",
+  "skill": "insurance_appeal",
+  "external_skill_id": "insurance_appeal.v2",
+  "ok": true,
+  "golden_matrix": {
+    "path": "tasks/regression/yibao-appeal/golden-assertions-v1.json",
+    "schema_version": "yibao-golden-assertions/v1",
+    "product_assertion_count": 7,
+    "clinical_assertion_count": 7,
+    "golden_matrix_modified": false
+  },
+  "result_layers": {
+    "deterministic_fixture": "pass",
+    "secure_live_replay": "not_run",
+    "external_smoke": "not_run"
+  },
+  "layer_notes": {
+    "deterministic_fixture": "pass proves only deterministic yibao fixture behavior",
+    "secure_live_replay": "controlled local replay; reports only aliases and de-identified assertion summaries. Per-case check_mode states whether the assertion is a reconciliation projection, assembler projection, or finalize projection.",
+    "external_smoke": "optional facade callability signal; not a business-gold substitute"
+  },
+  "cases": [
+    {
+      "case_alias": "case-yibao-01",
+      "status": "pass",
+      "source_status": "needs-new-fixture",
+      "execution_layer": "fixture-only",
+      "assertions": [
+        {
+          "assertion_id": "YA-P-001",
+          "name": "multi_item_split",
+          "expected": "insufficient_info_or_manual_review",
+          "actual": {
+            "checks": [
+              {
+                "name": "involved_items_split",
+                "status": "pass",
+                "expected": "two separate involved_items",
+                "actual": [
+                  "会阴护理",
+                  "一级护理"
+                ]
+              },
+              {
+                "name": "joined_display_not_lookup_criterion",
+                "status": "pass",
+                "expected": "joined display string absent from match criteria",
+                "actual": {
+                  "joined_display": "会阴护理 + 一级护理",
+                  "match_criteria": "item_name LIKE '%会阴护理%'"
+                }
+              },
+              {
+                "name": "no_false_joined_absence_proof",
+                "status": "pass",
+                "expected": "no existence discrepancy from joined string",
+                "actual": []
+              },
+              {
+                "name": "expected_support_status_allowed",
+                "status": "pass",
+                "expected": [
+                  "insufficient_info",
+                  "manual_review"
+                ],
+                "actual": "manual_review"
+              }
+            ]
+          },
+          "status": "pass",
+          "check_mode": "deterministic_structural_and_normalized_substring"
+        }
+      ],
+      "blockers": [],
+      "warnings": [],
+      "next_actions": []
+    },
+    {
+      "case_alias": "case-yibao-02",
+      "status": "pass",
+      "source_status": "existing-test-harvest",
+      "execution_layer": "fixture-only",
+      "assertions": [
+        {
+          "assertion_id": "YA-P-002",
+          "name": "net_reversal",
+          "expected": "partial_support",
+          "actual": {
+            "checks": [
+              {
+                "name": "support_status",
+                "status": "pass",
+                "expected": [
+                  "partial_support"
+                ],
+                "actual": "partial_support"
+              },
+              {
+                "name": "reasoning_mentions_net_zero",
+                "status": "pass",
+                "expected": "reasoning mentions net amount zero",
+                "actual": "charge summary: positive amount offset by negative amount; final net amount is zero"
+              },
+              {
+                "name": "evidence_ids_include_charge_summary",
+                "status": "pass",
+                "expected": "P1-charge-summary",
+                "actual": [
+                  "EV-AGE",
+                  "P1-rule",
+                  "P1-charge-summary"
+                ]
+              },
+              {
+                "name": "risk_note_cleared",
+                "status": "pass",
+                "expected": null,
+                "actual": null
+              }
+            ]
+          },
+          "status": "pass",
+          "check_mode": "deterministic_structural_and_normalized_substring"
+        }
+      ],
+      "blockers": [],
+      "warnings": [],
+      "next_actions": []
+    },
+    {
+      "case_alias": "case-yibao-03",
+      "status": "pass",
+      "source_status": "existing-test-harvest",
+      "execution_layer": "fixture-only",
+      "assertions": [
+        {
+          "assertion_id": "YA-P-003",
+          "name": "count_limit_basis_missing",
+          "expected": "insufficient_info",
+          "actual": {
+            "checks": [
+              {
+                "name": "support_status",
+                "status": "pass",
+                "expected": [
+                  "insufficient_info"
+                ],
+                "actual": "insufficient_info"
+              },
+              {
+                "name": "reasoning_mentions_missing_basis",
+                "status": "pass",
+                "expected": "reasoning mentions missing upper-limit basis",
+                "actual": "actual count is 6; upper-limit policy basis is missing"
+              },
+              {
+                "name": "does_not_promote_to_strong",
+                "status": "pass",
+                "expected": "not strong_support",
+                "actual": "insufficient_info"
+              },
+              {
+                "name": "evidence_ids_include_count",
+                "status": "pass",
+                "expected": "P1-count",
+                "actual": [
+                  "P1-count"
+                ]
+              }
+            ]
+          },
+          "status": "pass",
+          "check_mode": "deterministic_structural_and_normalized_substring"
+        }
+      ],
+      "blockers": [],
+      "warnings": [],
+      "next_actions": []
+    },
+    {
+      "case_alias": "case-yibao-04",
+      "status": "pass",
+      "source_status": "existing-test-harvest",
+      "execution_layer": "fixture-only",
+      "assertions": [
+        {
+          "assertion_id": "YA-P-004",
+          "name": "pediatric_policy_basis_missing",
+          "expected": "insufficient_info",
+          "actual": {
+            "checks": [
+              {
+                "name": "support_status",
+                "status": "pass",
+                "expected": [
+                  "insufficient_info"
+                ],
+                "actual": "insufficient_info"
+              },
+              {
+                "name": "suggested_argument_absent",
+                "status": "pass",
+                "expected": null,
+                "actual": null
+              },
+              {
+                "name": "required_materials_mention_policy_or_label",
+                "status": "pass",
+                "expected": "materials request policy or label basis",
+                "actual": "医保限制支付条件或目录政策依据 药品说明书、医保药品目录或限制用药规则依据 对应项目收费明细、医嘱执行记录和原始病历段落"
+              },
+              {
+                "name": "not_promoted_to_support",
+                "status": "pass",
+                "expected": "not strong_support",
+                "actual": "insufficient_info"
+              }
+            ]
+          },
+          "status": "pass",
+          "check_mode": "deterministic_structural_and_normalized_substring"
+        }
+      ],
+      "blockers": [],
+      "warnings": [],
+      "next_actions": []
+    },
+    {
+      "case_alias": "case-yibao-05",
+      "status": "pass",
+      "source_status": "existing-test-harvest",
+      "execution_layer": "fixture-only",
+      "assertions": [
+        {
+          "assertion_id": "YA-P-005",
+          "name": "suggested_argument_quality",
+          "expected": "strong_support_or_partial_support",
+          "actual": {
+            "checks": [
+              {
+                "name": "support_status",
+                "status": "pass",
+                "expected": [
+                  "partial_support",
+                  "strong_support"
+                ],
+                "actual": "partial_support"
+              },
+              {
+                "name": "suggested_argument_present",
+                "status": "pass",
+                "expected": "non-empty formal argument",
+                "actual": "针对synthetic partial-support item的审核意见，经核查病历资料，发现可用于申诉复核的客观依据。相关医保限制条件为：synthetic policy limit。相关病历证据显示：synthetic evidence excerpt。系统分析意见：some evidence supports appeal but not enough for full reversal。现有证据对申诉理由形成部分支持，但仍需结合医保口径、诊断编码和完整原始材料复核；建议将上述证据作为补充申诉依据，请求医保部门重新审核。"
+              },
+              {
+                "name": "suggested_argument_not_simulated",
+                "status": "pass",
+                "expected": "formal argument is not simulated-only",
+                "actual": {
+                  "simulated": false,
+                  "simulated_argument": null
+                }
+              },
+              {
+                "name": "argument_tied_to_policy_or_evidence",
+                "status": "pass",
+                "expected": "argument references support basis",
+                "actual": "针对synthetic partial-support item的审核意见，经核查病历资料，发现可用于申诉复核的客观依据。相关医保限制条件为：synthetic policy limit。相关病历证据显示：synthetic evidence excerpt。系统分析意见：some evidence supports appeal but not enough for full reversal。现有证据对申诉理由形成部分支持，但仍需结合医保口径、诊断编码和完整原始材料复核；建议将上述证据作为补充申诉依据，请求医保部门重新审核。"
+              }
+            ]
+          },
+          "status": "pass",
+          "check_mode": "deterministic_structural_and_normalized_substring"
+        }
+      ],
+      "blockers": [],
+      "warnings": [],
+      "next_actions": []
+    },
+    {
+      "case_alias": "case-yibao-06",
+      "status": "pass",
+      "source_status": "existing-test-harvest",
+      "execution_layer": "fixture-only",
+      "assertions": [
+        {
+          "assertion_id": "YA-P-006",
+          "name": "schema_finalize_resilience",
+          "expected": "finalize_success_or_safe_refusal",
+          "actual": {
+            "checks": [
+              {
+                "name": "finalize_result",
+                "status": "pass",
+                "expected": [
+                  "finalize_success",
+                  "safe_refusal"
+                ],
+                "actual": "finalize_success"
+              },
+              {
+                "name": "external_artifact_schema",
+                "status": "pass",
+                "expected": "yibao_appeal_result/v1",
+                "actual": "yibao_appeal_result/v1"
+              },
+              {
+                "name": "policy_basis_shape_tolerated",
+                "status": "pass",
+                "expected": "no finalize crash",
+                "actual": "return_code=0"
+              },
+              {
+                "name": "business_output_present",
+                "status": "pass",
+                "expected": "appeal_items present",
+                "actual": 1
+              }
+            ]
+          },
+          "status": "pass",
+          "check_mode": "deterministic_structural_and_normalized_substring"
+        }
+      ],
+      "blockers": [],
+      "warnings": [],
+      "next_actions": []
+    },
+    {
+      "case_alias": "case-yibao-07",
+      "status": "pass",
+      "source_status": "existing-test-harvest",
+      "execution_layer": "fixture-only",
+      "assertions": [
+        {
+          "assertion_id": "YA-P-007",
+          "name": "drug_indication_policy_basis_missing",
+          "expected": "insufficient_info",
+          "actual": {
+            "checks": [
+              {
+                "name": "indication_notice_parsed",
+                "status": "pass",
+                "expected": "药品限适应症",
+                "actual": "药品限适应症"
+              },
+              {
+                "name": "policy_limit_extracted",
+                "status": "pass",
+                "expected": "policy limit present",
+                "actual": {
+                  "present": true
+                }
+              },
+              {
+                "name": "drug_rule_basis_missing_projection",
+                "status": "pass",
+                "expected": "basis_missing + needs_review",
+                "actual": {
+                  "policy_basis_status": "basis_missing",
+                  "rule_applicability_status": "needs_review"
+                }
+              },
+              {
+                "name": "no_drug_rule_evidence_when_basis_missing",
+                "status": "pass",
+                "expected": "no drug_rule evidence when basis is missing",
+                "actual": {
+                  "drug_rule_evidence_count": 0
+                }
+              },
+              {
+                "name": "support_status",
+                "status": "pass",
+                "expected": [
+                  "insufficient_info"
+                ],
+                "actual": "insufficient_info"
+              },
+              {
+                "name": "missing_basis_not_promoted",
+                "status": "pass",
+                "expected": "not strong_support",
+                "actual": "insufficient_info"
+              },
+              {
+                "name": "required_materials_mention_indication_basis",
+                "status": "pass",
+                "expected": "materials request indication policy or label basis",
+                "actual": "医保限制支付条件或目录政策依据 药品说明书、医保药品目录或限制用药规则依据 对应项目收费明细、医嘱执行记录和原始病历段落"
+              },
+              {
+                "name": "bound_support_has_drug_rule_basis",
+                "status": "pass",
+                "expected": "strong support only with drug_rule/policy basis",
+                "actual": {
+                  "support_status": "strong_support",
+                  "policy_basis_present": true,
+                  "evidence_id_count": 1
+                }
+              }
+            ]
+          },
+          "status": "pass",
+          "check_mode": "deterministic_structural_and_normalized_substring"
+        }
+      ],
+      "blockers": [],
+      "warnings": [],
+      "next_actions": []
+    }
+  ],
+  "clinical_assertions": [
+    {
+      "assertion_id": "YA-C-001",
+      "case_alias": "case-yibao-01",
+      "problem_type": "multi_item_split",
+      "status": "pending_clinical_signoff",
+      "enforced": false,
+      "blocks_pr4_2": false,
+      "required_next_action": "Ask the clinical or policy owner whether the item-level result is persuasive."
+    },
+    {
+      "assertion_id": "YA-C-002",
+      "case_alias": "case-yibao-02",
+      "problem_type": "net_reversal",
+      "status": "pending_clinical_signoff",
+      "enforced": false,
+      "blocks_pr4_2": false,
+      "required_next_action": "Ask whether a net-zero final settlement is sufficient appeal basis in this context."
+    },
+    {
+      "assertion_id": "YA-C-003",
+      "case_alias": "case-yibao-03",
+      "problem_type": "count_limit_basis_missing",
+      "status": "pending_clinical_signoff",
+      "enforced": false,
+      "blocks_pr4_2": false,
+      "required_next_action": "Ask what authoritative basis establishes the claimed upper limit."
+    },
+    {
+      "assertion_id": "YA-C-004",
+      "case_alias": "case-yibao-04",
+      "problem_type": "pediatric_policy_basis_missing",
+      "status": "pending_clinical_signoff",
+      "enforced": false,
+      "blocks_pr4_2": false,
+      "required_next_action": "Ask whether the cited label or policy truly applies to the item and patient context."
+    },
+    {
+      "assertion_id": "YA-C-005",
+      "case_alias": "case-yibao-05",
+      "problem_type": "suggested_argument_quality",
+      "status": "pending_clinical_signoff",
+      "enforced": false,
+      "blocks_pr4_2": false,
+      "required_next_action": "Ask whether the argument is persuasive, complete, and administratively acceptable."
+    },
+    {
+      "assertion_id": "YA-C-006",
+      "case_alias": "case-yibao-06",
+      "problem_type": "schema_finalize_resilience",
+      "status": "pending_clinical_signoff",
+      "enforced": false,
+      "blocks_pr4_2": false,
+      "required_next_action": "Ask whether normalization preserved material meaning."
+    },
+    {
+      "assertion_id": "YA-C-007",
+      "case_alias": "case-yibao-07",
+      "problem_type": "drug_indication_policy_basis_missing",
+      "status": "pending_clinical_signoff",
+      "enforced": false,
+      "blocks_pr4_2": false,
+      "required_next_action": "Ask whether the patient's actual diagnosis satisfies the drug reimbursement indication and whether any exception applies."
+    }
+  ],
+  "external_smoke": {
+    "external_skill_id": "insurance_appeal.v2",
+    "status": "not_run",
+    "failure_category": null,
+    "receipt": null
+  },
+  "chart_qc_smoke": {
+    "status": "not_run",
+    "optional": true,
+    "skills": [
+      {
+        "external_skill_id": "chart_qc_0519.v1",
+        "label": "chart-qc-0519",
+        "status": "not_run",
+        "failure_category": null,
+        "checks": [
+          {
+            "name": "publish_status",
+            "status": "not_run",
+            "failure_category": null
+          },
+          {
+            "name": "default_pass_bundle",
+            "status": "not_run",
+            "failure_category": null
+          },
+          {
+            "name": "external_api_smoke",
+            "status": "not_run",
+            "failure_category": null
+          }
+        ],
+        "receipt": null
+      },
+      {
+        "external_skill_id": "chart_qc_0603.v1",
+        "label": "chart-qc-0603",
+        "status": "not_run",
+        "failure_category": null,
+        "checks": [
+          {
+            "name": "publish_status",
+            "status": "not_run",
+            "failure_category": null
+          },
+          {
+            "name": "runtime_bundle_ready",
+            "status": "not_run",
+            "failure_category": null
+          },
+          {
+            "name": "external_api_smoke",
+            "status": "not_run",
+            "failure_category": null
+          }
+        ],
+        "receipt": null
+      }
+    ]
+  },
+  "warnings": [],
+  "blockers": [],
+  "next_actions": []
+}

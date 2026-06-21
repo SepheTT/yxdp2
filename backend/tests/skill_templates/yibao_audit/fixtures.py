@@ -49,6 +49,80 @@ def build_enc(path: Path) -> None:
     c.commit(); c.close()
 
 
+def build_bundle_rule_aligned_enc(path: Path) -> None:
+    """Synthetic ENC whose item codes intentionally match bundled rule_export.db.
+
+    This guards the production-like bundle rule DB path. The regular fixture DB
+    uses tiny synthetic codes (P-OK, P-OVER, ...); those are good for unit-level
+    rule behavior but cannot prove that the packaged rule_export.db can produce
+    non-empty deterministic outputs.
+    """
+    Path(path).unlink(missing_ok=True)
+    c = sqlite3.connect(path)
+    c.executescript(
+        """
+        CREATE TABLE patient(patient_id TEXT, gender TEXT, age INTEGER);
+        CREATE TABLE encounter(encounter_id TEXT, patient_id TEXT, encounter_type TEXT);
+        CREATE TABLE fee_item(fee_item_id TEXT, encounter_id TEXT, mi_code TEXT, item_name TEXT,
+            unit_price REAL, quantity REAL, amount REAL, occurrence_time TEXT, refund_flag INTEGER);
+        CREATE TABLE order_item(order_item_id TEXT, encounter_id TEXT, mi_code TEXT, item_name TEXT,
+            order_time TEXT, status TEXT);
+        CREATE TABLE evidence_chunk(chunk_id TEXT, evidence_id TEXT, encounter_id TEXT,
+            chunk_type TEXT, chunk_title TEXT, chunk_text TEXT, source_table TEXT);
+        """
+    )
+    enc_id = "ENC-YIBAO-BUNDLE-ALIGNED-0001"
+    c.execute("INSERT INTO patient VALUES('PAT-SYN-YIBAO','男',40)")
+    c.execute("INSERT INTO encounter VALUES(?, 'PAT-SYN-YIBAO','IP')", (enc_id,))
+    rows = [
+        (
+            "F-PRICE",
+            enc_id,
+            "012302030020000",
+            "彩色多普勒超声检查（心脏）",
+            300.0,
+            1,
+            300.0,
+            "2026-04-01 09:00:00",
+            0,
+        ),
+        (
+            "F-GENDER",
+            enc_id,
+            "013112020010000",
+            "产前常规检查",
+            50.0,
+            1,
+            50.0,
+            "2026-04-01 10:00:00",
+            0,
+        ),
+    ]
+    c.executemany("INSERT INTO fee_item VALUES(?,?,?,?,?,?,?,?,?)", rows)
+    chunks = [
+        (
+            "CHK-PRICE",
+            "EV-YIBAO-PRICE",
+            enc_id,
+            "fee_item",
+            "彩色多普勒超声检查（心脏）",
+            "费用；彩色多普勒超声检查（心脏）；单价300；金额300",
+            "fee_item",
+        ),
+        (
+            "CHK-GENDER",
+            "EV-YIBAO-GENDER",
+            enc_id,
+            "fee_item",
+            "产前常规检查",
+            "费用；产前常规检查；男性患者；金额50",
+            "fee_item",
+        ),
+    ]
+    c.executemany("INSERT INTO evidence_chunk VALUES(?,?,?,?,?,?,?)", chunks)
+    c.commit(); c.close()
+
+
 def build_rules(path: Path) -> None:
     Path(path).unlink(missing_ok=True)
     c = sqlite3.connect(path)
