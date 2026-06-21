@@ -1,0 +1,212 @@
+{
+  "schema_version": "qwen36_minimal_weak_model_evidence_pack_v1",
+  "created_at": "2026-06-21",
+  "purpose": "Read-only reconciliation of existing qwen3.6 weak-model evidence across representative paths without building a new evaluation framework.",
+  "taxonomy": {
+    "level_a_actual_call": {
+      "meaning": "Per-run actual LLM call evidence records the model used by runtime calls.",
+      "accepted_sources": [
+        "llm_call_audit.run_id / qc_run_id scoped rows",
+        "provider request log with per-run correlation",
+        "equivalent runtime call record"
+      ]
+    },
+    "level_b_request_config": {
+      "meaning": "The run was requested/configured for qwen3.6, but no per-run actual-call model sink proves the calls for that run.",
+      "accepted_sources": [
+        "smoke report model field",
+        "request payload",
+        "general_runs.options_json",
+        "validation report model field"
+      ]
+    },
+    "level_c_execution_only": {
+      "meaning": "Workflow/tool/artifact evidence proves the path executed, but does not prove the actual LLM model."
+    }
+  },
+  "source_reports": {
+    "weak_model_smoke_v0": {
+      "location": "origin/main:tasks/weak-model-execution-smoke-v0-2026-06-20.json",
+      "created_at": "2026-06-20T15:07:35.719480+00:00",
+      "model": "qwen3.6-27b",
+      "overall_passed": true
+    },
+    "chart_qc_smoke": {
+      "json_location": "tasks/chart-qc-0519-e2e-smoke-2026-06-21.json",
+      "md_location": "tasks/chart-qc-0519-e2e-smoke-2026-06-21.md",
+      "run_id": "910507f6-cf47-49f6-947a-9d8542f823f4"
+    }
+  },
+  "tool_runtime_model_evidence_sink": {
+    "summary": "Existing PPI/Yibao weak-smoke rows have no per-run llm_call_audit correlation. The weak-smoke time window contains qwen3.6 actual-call audit rows, but all are uncorrelated to those general_run ids.",
+    "db_findings": {
+      "ppi_llm_call_audit_rows_by_run_id": 0,
+      "yibao_llm_call_audit_rows_by_run_id": 0,
+      "weak_smoke_window": {
+        "started_at": "2026-06-20T15:07:35.850251+00:00",
+        "ended_at": "2026-06-20T15:10:56.863085+00:00",
+        "llm_call_audit_rows": [
+          {
+            "task_name": "general_task",
+            "model_name": "qwen3.6-27b",
+            "model_alias": "qwen3.6-27b",
+            "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+            "status_code": 200,
+            "calls": 46,
+            "errors": 0,
+            "with_run_id": 0,
+            "source_kind": "unknown"
+          }
+        ]
+      }
+    },
+    "current_code_observation": {
+      "general_task_service": "Current source has source_context seams for general_run in the deep-agent loop, but the historical weak-smoke audit rows remain source_kind=unknown and run_id=NULL.",
+      "registry_runtime": "record_chat_completion_attempt writes source_context into llm_call_audit when present.",
+      "llm_registry_service": "record_llm_call persists source_kind/source_id/run_id/model_name/status_code."
+    },
+    "classification": "This is an attribution/correlation gap for existing tool_runtime weak-smoke evidence, not an execution failure."
+  },
+  "paths": [
+    {
+      "path_id": "chart_qc_0519",
+      "path_type": "clinical_method",
+      "run_id": "910507f6-cf47-49f6-947a-9d8542f823f4",
+      "status": "success",
+      "final_outcome": "insufficient_info",
+      "evidence_level": "level_a_actual_call",
+      "actual_model_proof": {
+        "source": "llm_call_audit scoped by run_id",
+        "rows": [
+          {
+            "task_name": "extract_segment_facts",
+            "model_name": "qwen3.6-27b",
+            "model_alias": "qwen3.6-27b",
+            "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+            "status_code": 200,
+            "calls": 1,
+            "errors": 0
+          },
+          {
+            "task_name": "run_reasoning_units",
+            "model_name": "qwen3.6-27b",
+            "model_alias": "qwen3.6-27b",
+            "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+            "status_code": 200,
+            "calls": 22,
+            "errors": 0
+          }
+        ],
+        "total_calls": 23,
+        "total_errors": 0
+      },
+      "execution_evidence": {
+        "review_run_status": "success",
+        "runner_scope": "case",
+        "diagnostics": 0
+      },
+      "mandatory_work_skipped": false,
+      "output_structure_status": "Clinical method pipeline completed on synthetic data; final_outcome=insufficient_info, so this proves runtime path execution and model attribution, not clinical usefulness."
+    },
+    {
+      "path_id": "ppi_prescription_table_review",
+      "path_type": "harness_tool_runtime_file_skill",
+      "run_id": "weak-smoke-v0-ppi-150735",
+      "status": "success",
+      "runtime_mode": "deep_agent",
+      "execution_protocol": "tool_runtime_v1",
+      "evidence_level": "level_b_request_config_plus_level_c_execution",
+      "request_model_evidence": {
+        "source": "origin/main weak-model-execution-smoke-v0 report",
+        "model": "qwen3.6-27b",
+        "options_json": {
+          "_source": "weak_model_execution_smoke_v0",
+          "target_id": "ppi"
+        }
+      },
+      "actual_model_proof": {
+        "per_run_llm_call_audit_rows": 0,
+        "has_per_run_actual_call_evidence": false
+      },
+      "supporting_uncorrelated_window_evidence": {
+        "description": "The combined PPI/Yibao weak-smoke time window contains qwen3.6 general_task audit calls, but with source_kind=unknown and run_id=NULL, so they cannot be assigned to this run.",
+        "calls_in_combined_window": 46,
+        "model_name": "qwen3.6-27b",
+        "status_code": 200,
+        "errors": 0
+      },
+      "execution_evidence": {
+        "agent_trace_len": 8977,
+        "artifact_names": [
+          "result.json"
+        ],
+        "trace_terms_present": [
+          "parse_ppi_prescriptions.py",
+          "/output/result.json"
+        ],
+        "phi_scan_from_smoke_report": "passed"
+      },
+      "mandatory_work_skipped": false,
+      "output_structure_status": "result.json artifact present; smoke validation passed. This does not prove actual per-run qwen3.6 calls."
+    },
+    {
+      "path_id": "yibao_appeal",
+      "path_type": "harness_tool_runtime_file_skill",
+      "run_id": "weak-smoke-v0-yibao-150811",
+      "status": "success",
+      "runtime_mode": "deep_agent",
+      "execution_protocol": "tool_runtime_v1",
+      "evidence_level": "level_b_request_config_plus_level_c_execution",
+      "request_model_evidence": {
+        "source": "origin/main weak-model-execution-smoke-v0 report",
+        "model": "qwen3.6-27b",
+        "options_json": {
+          "_source": "weak_model_execution_smoke_v0",
+          "target_id": "yibao"
+        }
+      },
+      "actual_model_proof": {
+        "per_run_llm_call_audit_rows": 0,
+        "has_per_run_actual_call_evidence": false
+      },
+      "supporting_uncorrelated_window_evidence": {
+        "description": "The combined PPI/Yibao weak-smoke time window contains qwen3.6 general_task audit calls, but with source_kind=unknown and run_id=NULL, so they cannot be assigned to this run.",
+        "calls_in_combined_window": 46,
+        "model_name": "qwen3.6-27b",
+        "status_code": 200,
+        "errors": 0
+      },
+      "execution_evidence": {
+        "agent_trace_len": 26441,
+        "artifact_names": [
+          "yibao_appeal_result.json",
+          "audit_result.json",
+          "医保自查报告.md"
+        ],
+        "trace_terms_present": [
+          "resolve_context.py",
+          "match_rules.py",
+          "evaluate_deterministic.py",
+          "collect_evidence.py",
+          "validate_result.py",
+          "assemble_self_audit_report.py"
+        ],
+        "warnings": [
+          "tool_runtime_yibao_explicit_notice_written",
+          "tool_runtime_yibao_agent_assemble_blocked",
+          "tool_runtime_yibao_finalize_started",
+          "tool_runtime_yibao_finalize_finished"
+        ],
+        "phi_scan_from_smoke_report": "passed"
+      },
+      "mandatory_work_skipped": false,
+      "output_structure_status": "Expected artifacts present and deterministic script trace terms present. The prior matched=0 issue was a fixture/rule-db alignment problem, not skipped mandatory work."
+    }
+  ],
+  "decisions": {
+    "rerun_needed_now": false,
+    "required_check_productization_triggered": false,
+    "large_eval_platform_triggered": false,
+    "next_small_platform_fix_if_needed": "Add narrow model-attribution instrumentation for tool_runtime_v1/general_runs so llm_call_audit rows are correlated to general_run ids."
+  }
+}
