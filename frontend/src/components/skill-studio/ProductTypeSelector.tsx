@@ -5,10 +5,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Sparkles } from "lucide-react";
+import { ChevronDown, Sparkles } from "lucide-react";
 import {
   ApiRequestError,
   dryRunSkillPlatformPlan,
@@ -40,6 +41,25 @@ export type ProductTypeOption = {
     attention_points?: string[];
     allow_section_toggle?: boolean;
   };
+};
+
+export type ProductTypeSelectorDisplayMode = "full" | "admin_declutter";
+
+export type ProductTypeOptionGroup = {
+  key: "registry" | "legacy";
+  title: string;
+  description: string;
+  options: ProductTypeOption[];
+};
+
+export type ProductTypeSelectorSections = {
+  primaryGroups: ProductTypeOptionGroup[];
+  legacyGroups: ProductTypeOptionGroup[];
+  showLegacyParametersInPrimary: boolean;
+  collapseLegacyGroups: boolean;
+  headingTitle: string;
+  headingDescription: string;
+  statusLabel: string;
 };
 
 export const PHASE1_INPATIENT_PRODUCT_OPTION: ProductTypeOption = {
@@ -142,6 +162,72 @@ function productToOption(item: SkillPlatformProduct): ProductTypeOption {
   };
 }
 
+export function buildProductTypeSelectorSections({
+  registryActive,
+  registryOptions,
+  legacyOptions = OPTIONS,
+  displayMode = "full",
+}: {
+  registryActive: boolean;
+  registryOptions: ProductTypeOption[];
+  legacyOptions?: ProductTypeOption[];
+  displayMode?: ProductTypeSelectorDisplayMode;
+}): ProductTypeSelectorSections {
+  const registryGroup: ProductTypeOptionGroup = {
+    key: "registry",
+    title: displayMode === "admin_declutter" ? "结构化方法类型" : "ProductRegistry",
+    description: displayMode === "admin_declutter"
+      ? "用于病历质控、用药点评、医保申诉等需要创建前确认的方法。"
+      : "按产品能力矩阵创建，生成三轴与运行时契约草稿。",
+    options: registryOptions,
+  };
+  const legacyGroup: ProductTypeOptionGroup = {
+    key: "legacy",
+    title: displayMode === "admin_declutter" ? "遗留创建入口" : "Legacy 模板",
+    description: displayMode === "admin_declutter"
+      ? "保留住院药历和旧版 artifact-first 模板，用于兼容既有工作流。"
+      : registryActive
+      ? "保留旧版 artifact-first 模板入口，便于兼容现有工作流。"
+      : "ProductRegistry 不可用时使用旧版 artifact-first 模板。",
+    options: legacyOptions,
+  };
+
+  if (displayMode === "admin_declutter") {
+    if (!registryActive) {
+      return {
+        primaryGroups: [legacyGroup],
+        legacyGroups: [],
+        showLegacyParametersInPrimary: true,
+        collapseLegacyGroups: false,
+        headingTitle: "遗留创建入口",
+        headingDescription: "ProductRegistry 暂不可用，保留旧版创建能力作为 fallback。",
+        statusLabel: "Legacy",
+      };
+    }
+    return {
+      primaryGroups: [registryGroup],
+      legacyGroups: [legacyGroup],
+      showLegacyParametersInPrimary: false,
+      collapseLegacyGroups: true,
+      headingTitle: "选择结构化方法",
+      headingDescription: "优先从已支持的方法类型开始；通用 Skill 可直接在下方对话描述。",
+      statusLabel: "结构化方法",
+    };
+  }
+
+  return {
+    primaryGroups: registryActive ? [registryGroup, legacyGroup] : [legacyGroup],
+    legacyGroups: [],
+    showLegacyParametersInPrimary: true,
+    collapseLegacyGroups: false,
+    headingTitle: "选择产物类型",
+    headingDescription: registryActive
+      ? "从 ProductRegistry 选择产物类型，平台会按三轴生成 creator draft。"
+      : "快速创建 artifact-first 临床方法，ProductRegistry 不可用时保留 legacy 入口。",
+    statusLabel: registryActive ? "ProductRegistry V1" : "Legacy",
+  };
+}
+
 function registryErrorMessage(error: unknown): string {
   if (error instanceof ApiRequestError) {
     if (error.status === 404) return "ProductRegistry 未启用，显示 legacy 创建入口。";
@@ -218,6 +304,7 @@ function domId(value: string): string {
 export default function ProductTypeSelector({
   creating,
   draftText,
+  displayMode = "full",
   onCreateFromDraft,
   onSelect,
   preferredProductId,
@@ -225,6 +312,7 @@ export default function ProductTypeSelector({
 }: {
   creating?: boolean;
   draftText?: string;
+  displayMode?: ProductTypeSelectorDisplayMode;
   onCreateFromDraft?: (option: ProductTypeOption) => void;
   onSelect: (option: ProductTypeOption) => void;
   preferredProductId?: string | null;
@@ -243,6 +331,7 @@ export default function ProductTypeSelector({
   const [planPreview, setPlanPreview] = useState<SkillCreationPlan | null>(null);
   const [planPreviewError, setPlanPreviewError] = useState<string | null>(null);
   const [confirmationAnswersByProductId, setConfirmationAnswersByProductId] = useState<Record<string, SkillPlanConfirmationAnswers>>({});
+  const [legacyOpen, setLegacyOpen] = useState(false);
   const previewRequestSeqRef = useRef(0);
   const templateParameters = useMemo(() => {
     const attention_points = attentionText
@@ -301,29 +390,11 @@ export default function ProductTypeSelector({
   }, [activePreferredProductId, registryOptions]);
   const registryActive = registryOptions.length > 0;
   const canResolveIntent = registryActive && Boolean(intentResolutionEnabled);
-  const optionGroups = registryActive
-    ? [
-        {
-          key: "registry",
-          title: "ProductRegistry",
-          description: "按产品能力矩阵创建，生成三轴与运行时契约草稿。",
-          options: sortedRegistryOptions,
-        },
-        {
-          key: "legacy",
-          title: "Legacy 模板",
-          description: "保留旧版 artifact-first 模板入口，便于兼容现有工作流。",
-          options: OPTIONS,
-        },
-      ]
-    : [
-        {
-          key: "legacy",
-          title: "Legacy 模板",
-          description: "ProductRegistry 不可用时使用旧版 artifact-first 模板。",
-          options: OPTIONS,
-        },
-      ];
+  const selectorSections = useMemo(() => buildProductTypeSelectorSections({
+    registryActive,
+    registryOptions: sortedRegistryOptions,
+    displayMode,
+  }), [displayMode, registryActive, sortedRegistryOptions]);
 
   async function handleResolveIntent() {
     const text = draftText?.trim();
@@ -414,16 +485,265 @@ export default function ProductTypeSelector({
     });
   }
 
+  const legacyParameterControls = (
+    <div className="grid gap-3 rounded-md border border-border-faint bg-secondary/40 p-3 sm:grid-cols-2">
+      <div className="space-y-1.5">
+        <Label htmlFor="artifact-specialty-focus" className="text-xs">遗留专科/场景侧重</Label>
+        <Select value={specialtyFocus} onValueChange={setSpecialtyFocus}>
+          <SelectTrigger id="artifact-specialty-focus" className="h-8 text-xs">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {SPECIALTY_OPTIONS.map((option) => (
+              <SelectItem key={option.value} value={option.value}>
+                {option.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor="artifact-attention-points" className="text-xs">遗留生成关注点</Label>
+        <Input
+          id="artifact-attention-points"
+          value={attentionText}
+          onChange={(event) => setAttentionText(event.target.value)}
+          className="h-8 text-xs"
+          placeholder="用逗号分隔，例如 用药时间轴, 肝肾功能"
+        />
+      </div>
+      <p className="text-[11px] leading-5 text-muted-foreground sm:col-span-2">
+        这些参数仅用于遗留模板，不影响结构化方法类型。
+      </p>
+    </div>
+  );
+
+  function renderProductMetadata(option: ProductTypeOption) {
+    if (!option.productId) return null;
+    if (displayMode === "admin_declutter") {
+      return (
+        <div className="space-y-1 rounded-md border border-border-faint bg-secondary/40 px-2.5 py-2 text-[11px] leading-5 text-muted-foreground">
+          <div>输入：{(option.acceptsFileTypes || []).join(", ") || "按方法配置"}</div>
+          <div>创建前会先预览结构和需要确认的字段。</div>
+        </div>
+      );
+    }
+    return (
+      <div className="space-y-1 rounded-md border border-border-faint bg-secondary/40 px-2.5 py-2 text-[11px] leading-5 text-muted-foreground">
+        <div>product: {option.productId}</div>
+        <div>runtime: {option.runtimeAdapter || "-"}</div>
+        <div>input: {(option.acceptsFileTypes || []).join(", ") || "-"}</div>
+      </div>
+    );
+  }
+
+  function renderOptionGroup(group: ProductTypeOptionGroup) {
+    return (
+      <div key={group.key} className="space-y-2">
+        <div>
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{group.title}</h3>
+          <p className="text-[11px] leading-5 text-muted-foreground">{group.description}</p>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {group.options.map((option) => {
+            const status = productStatusBadge(option);
+            const isPreferred = Boolean(activePreferredProductId && option.productId === activePreferredProductId);
+            const previewVisible = planPreviewProductId === option.productId;
+            const hasPlanPreview = previewVisible && Boolean(planPreview);
+            const isPreviewing = previewingProductId === option.productId;
+            const previewConfirmationQuestions = planPreview?.confirmation_questions ?? [];
+            const productConfirmationAnswers = option.productId
+              ? confirmationAnswersByProductId[option.productId] || {}
+              : {};
+            const missingRequiredConfirmation = previewVisible
+              && requiredConfirmationMissing(previewConfirmationQuestions, productConfirmationAnswers);
+            const requiresRegistryPreview = Boolean(option.productId && !hasPlanPreview);
+            const createDisabled = creating || option.enabled === false || missingRequiredConfirmation || isPreviewing;
+            const createLabel = creating
+              ? "创建中..."
+              : isPreviewing
+              ? "预览中..."
+              : option.enabled === false
+              ? disabledActionLabel(option)
+              : requiresRegistryPreview
+              ? previewVisible ? "重新预览三轴" : "先预览三轴"
+              : missingRequiredConfirmation
+                ? "补全确认"
+                : "创建这个 skill";
+            return (
+              <Card
+                key={option.artifactKind}
+                data-testid={
+                  option.productId
+                    ? `product-option-${option.productId}`
+                    : `legacy-option-${domId(option.artifactKind)}`
+                }
+                className={cn(
+                  "gap-0",
+                  isPreferred ? "border-info-border bg-info-bg/40" : "",
+                )}
+              >
+                <CardHeader className="pb-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <CardTitle className="text-sm">{option.title}</CardTitle>
+                    <Badge variant={status.variant}>{status.label}</Badge>
+                  </div>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <p className="min-h-[40px] text-xs leading-5 text-muted-foreground">{option.description}</p>
+                  {renderProductMetadata(option)}
+                  {previewVisible ? (
+                    <div
+                      role="status"
+                      aria-live="polite"
+                      className="rounded-md border border-info-border bg-info-bg px-2.5 py-2 text-[11px] leading-5 text-info-fg"
+                    >
+                      {planPreview ? (
+                        <>
+                          <div>review: {planPreview.recommendation.review_type}</div>
+                          <div>method: {planPreview.recommendation.method_type}</div>
+                          <div>runtime: {planPreview.recommendation.runtime_adapter}</div>
+                          <div>risk: {planPreview.risk_level}</div>
+                          {planPreview.missing_capabilities.length > 0 ? (
+                            <div>missing: {planPreview.missing_capabilities.join(" / ")}</div>
+                          ) : null}
+                          {previewConfirmationQuestions.length > 0 ? (
+                            <div className="mt-1 border-t border-info-border/70 pt-1">
+                              <div className="font-medium">创建前确认</div>
+                              <div className="mt-1 space-y-2">
+                                {previewConfirmationQuestions.map((item) => {
+                                  const questionId = item.id;
+                                  const answer = productConfirmationAnswers[questionId];
+                                  if (item.answer_type === "column_mapping") {
+                                    const mapping = asAnswerRecord(answer);
+                                    return (
+                                      <div key={questionId} className="space-y-1">
+                                        <div>{confirmationQuestionText(item)}</div>
+                                        <div className="grid gap-1.5 sm:grid-cols-2">
+                                          {TABLE_COLUMN_MAPPING_FIELDS.map((field) => {
+                                            const inputId = domId(`${option.productId}-${questionId}-${field.key}`);
+                                            return (
+                                              <div key={field.key} className="space-y-1">
+                                                <Label htmlFor={inputId} className="text-[11px] font-normal">
+                                                  {field.label}{field.required ? " *" : ""}
+                                                </Label>
+                                                <Input
+                                                  id={inputId}
+                                                  value={textAnswer(mapping[field.key])}
+                                                  onChange={(event) => updateColumnMappingAnswer(
+                                                    option.productId || "",
+                                                    questionId,
+                                                    field.key,
+                                                    event.target.value,
+                                                  )}
+                                                  className="h-7 bg-background text-[11px]"
+                                                />
+                                              </div>
+                                            );
+                                          })}
+                                        </div>
+                                      </div>
+                                    );
+                                  }
+                                  const inputId = domId(`${option.productId}-${questionId}`);
+                                  return (
+                                    <div key={questionId} className="space-y-1">
+                                      <Label htmlFor={inputId} className="text-[11px] font-normal">
+                                        {confirmationQuestionText(item)}
+                                      </Label>
+                                      <Input
+                                        id={inputId}
+                                        value={textAnswer(answer)}
+                                        onChange={(event) => updateConfirmationAnswer(
+                                          option.productId || "",
+                                          questionId,
+                                          event.target.value,
+                                        )}
+                                        className="h-7 bg-background text-[11px]"
+                                      />
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          ) : null}
+                        </>
+                      ) : (
+                        planPreviewError || "创建计划预览失败。"
+                      )}
+                    </div>
+                  ) : null}
+                  {option.archetype === "decision_tree" ? (
+                    <div className="rounded-md border border-border-faint bg-secondary/40 px-2.5 py-2 text-[11px] leading-5 text-muted-foreground">
+                      条件：机械通气、凝血异常、出血史、休克/ICU、激素；输出：命中明细、风险聚合、建议动作。
+                    </div>
+                  ) : null}
+                  {option.archetype === "weighted_scoring" ? (
+                    <div className="rounded-md border border-border-faint bg-secondary/40 px-2.5 py-2 text-[11px] leading-5 text-muted-foreground">
+                      指标：一致性评价、指南推荐、安全性、供应稳定性、降价幅度；输出：总分、等级、明细依据。
+                    </div>
+                  ) : null}
+                  {option.missingCapabilities && option.missingCapabilities.length > 0 ? (
+                    <div className="rounded-md border border-warning-border bg-warning-bg px-2.5 py-2 text-[11px] leading-5 text-warning-fg">
+                      {option.missingCapabilities.join(" / ")}
+                    </div>
+                  ) : null}
+                  <div className="grid gap-2">
+                    {option.productId ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="w-full"
+                        disabled={creating || isPreviewing || option.enabled === false}
+                        onClick={() => void handlePreviewPlan(option)}
+                      >
+                        {isPreviewing ? "预览中..." : "预览三轴"}
+                      </Button>
+                    ) : null}
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="w-full"
+                      disabled={createDisabled}
+                      onClick={() => {
+                        if (option.productId && !hasPlanPreview) {
+                          void handlePreviewPlan(option);
+                          return;
+                        }
+                        onSelect(option.productId ? { ...option, confirmationAnswers: productConfirmationAnswers } : { ...option, templateParameters });
+                      }}
+                    >
+                      {createLabel}
+                    </Button>
+                  </div>
+                  {!option.productId && option.enabled !== false && option.archetype === "linear_artifact" && onCreateFromDraft ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="w-full"
+                      disabled={creating || !hasDraftText}
+                      onClick={() => onCreateFromDraft({ ...option, templateParameters })}
+                    >
+                      根据当前描述固化
+                    </Button>
+                  ) : null}
+                </CardContent>
+              </Card>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <h2 className="text-sm font-semibold text-foreground">选择产物类型</h2>
-          <p className="text-xs text-muted-foreground">
-            {registryActive
-              ? "从 ProductRegistry 选择产物类型，平台会按三轴生成 creator draft。"
-              : "快速创建 artifact-first 临床方法，ProductRegistry 不可用时保留 legacy 入口。"}
-          </p>
+          <h2 className="text-sm font-semibold text-foreground">{selectorSections.headingTitle}</h2>
+          <p className="text-xs text-muted-foreground">{selectorSections.headingDescription}</p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
           {canResolveIntent ? (
@@ -439,7 +759,7 @@ export default function ProductTypeSelector({
             </Button>
           ) : null}
           <Badge variant={registryActive ? "info" : "secondary"}>
-            {loadingRegistry ? "加载中" : registryActive ? "ProductRegistry V1" : "Legacy"}
+            {loadingRegistry ? "加载中" : selectorSections.statusLabel}
           </Badge>
         </div>
       </div>
@@ -453,240 +773,32 @@ export default function ProductTypeSelector({
           {registryError}
         </div>
       ) : null}
-      <div className="grid gap-3 rounded-md border border-border-faint bg-secondary/40 p-3 sm:grid-cols-2">
-        <div className="space-y-1.5">
-          <Label htmlFor="artifact-specialty-focus" className="text-xs">Legacy 专科/场景侧重</Label>
-          <Select value={specialtyFocus} onValueChange={setSpecialtyFocus}>
-            <SelectTrigger id="artifact-specialty-focus" className="h-8 text-xs">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {SPECIALTY_OPTIONS.map((option) => (
-                <SelectItem key={option.value} value={option.value}>
-                  {option.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="artifact-attention-points" className="text-xs">Legacy 生成关注点</Label>
-          <Input
-            id="artifact-attention-points"
-            value={attentionText}
-            onChange={(event) => setAttentionText(event.target.value)}
-            className="h-8 text-xs"
-            placeholder="用逗号分隔，例如 用药时间轴, 肝肾功能"
-          />
-        </div>
-        <p className="text-[11px] leading-5 text-muted-foreground sm:col-span-2">
-          这些参数仅用于 Legacy 模板，不影响 ProductRegistry 产物。
-        </p>
-      </div>
-      {optionGroups.map((group) => (
-        <div key={group.key} className="space-y-2">
-          <div>
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{group.title}</h3>
-            <p className="text-[11px] leading-5 text-muted-foreground">{group.description}</p>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {group.options.map((option) => {
-              const status = productStatusBadge(option);
-              const isPreferred = Boolean(activePreferredProductId && option.productId === activePreferredProductId);
-              const previewVisible = planPreviewProductId === option.productId;
-              const hasPlanPreview = previewVisible && Boolean(planPreview);
-              const isPreviewing = previewingProductId === option.productId;
-              const previewConfirmationQuestions = planPreview?.confirmation_questions ?? [];
-              const productConfirmationAnswers = option.productId
-                ? confirmationAnswersByProductId[option.productId] || {}
-                : {};
-              const missingRequiredConfirmation = previewVisible
-                && requiredConfirmationMissing(previewConfirmationQuestions, productConfirmationAnswers);
-              const requiresRegistryPreview = Boolean(option.productId && !hasPlanPreview);
-              const createDisabled = creating || option.enabled === false || missingRequiredConfirmation || isPreviewing;
-              const createLabel = creating
-                ? "创建中..."
-                : isPreviewing
-                ? "预览中..."
-                : option.enabled === false
-                ? disabledActionLabel(option)
-                : requiresRegistryPreview
-                ? previewVisible ? "重新预览三轴" : "先预览三轴"
-                : missingRequiredConfirmation
-                  ? "补全确认"
-                  : "创建这个 skill";
-              return (
-                <Card
-                  key={option.artifactKind}
-                  data-testid={
-                    option.productId
-                      ? `product-option-${option.productId}`
-                      : `legacy-option-${domId(option.artifactKind)}`
-                  }
-                  className={cn(
-                    "gap-0",
-                    isPreferred ? "border-info-border bg-info-bg/40" : "",
-                  )}
-                >
-                  <CardHeader className="pb-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <CardTitle className="text-sm">{option.title}</CardTitle>
-                      <Badge variant={status.variant}>{status.label}</Badge>
-                    </div>
-                  </CardHeader>
-                  <CardContent className="space-y-3">
-                    <p className="min-h-[40px] text-xs leading-5 text-muted-foreground">{option.description}</p>
-                    {option.productId ? (
-                      <div className="space-y-1 rounded-md border border-border-faint bg-secondary/40 px-2.5 py-2 text-[11px] leading-5 text-muted-foreground">
-                        <div>product: {option.productId}</div>
-                        <div>runtime: {option.runtimeAdapter || "-"}</div>
-                        <div>input: {(option.acceptsFileTypes || []).join(", ") || "-"}</div>
-                      </div>
-                    ) : null}
-                    {previewVisible ? (
-                      <div
-                        role="status"
-                        aria-live="polite"
-                        className="rounded-md border border-info-border bg-info-bg px-2.5 py-2 text-[11px] leading-5 text-info-fg"
-                      >
-                        {planPreview ? (
-                          <>
-                            <div>review: {planPreview.recommendation.review_type}</div>
-                            <div>method: {planPreview.recommendation.method_type}</div>
-                            <div>runtime: {planPreview.recommendation.runtime_adapter}</div>
-                            <div>risk: {planPreview.risk_level}</div>
-                            {planPreview.missing_capabilities.length > 0 ? (
-                              <div>missing: {planPreview.missing_capabilities.join(" / ")}</div>
-                            ) : null}
-                            {previewConfirmationQuestions.length > 0 ? (
-                              <div className="mt-1 border-t border-info-border/70 pt-1">
-                                <div className="font-medium">创建前确认</div>
-                                <div className="mt-1 space-y-2">
-                                  {previewConfirmationQuestions.map((item) => {
-                                    const questionId = item.id;
-                                    const answer = productConfirmationAnswers[questionId];
-                                    if (item.answer_type === "column_mapping") {
-                                      const mapping = asAnswerRecord(answer);
-                                      return (
-                                        <div key={questionId} className="space-y-1">
-                                          <div>{confirmationQuestionText(item)}</div>
-                                          <div className="grid gap-1.5 sm:grid-cols-2">
-                                            {TABLE_COLUMN_MAPPING_FIELDS.map((field) => {
-                                              const inputId = domId(`${option.productId}-${questionId}-${field.key}`);
-                                              return (
-                                                <div key={field.key} className="space-y-1">
-                                                  <Label htmlFor={inputId} className="text-[11px] font-normal">
-                                                    {field.label}{field.required ? " *" : ""}
-                                                  </Label>
-                                                  <Input
-                                                    id={inputId}
-                                                    value={textAnswer(mapping[field.key])}
-                                                    onChange={(event) => updateColumnMappingAnswer(
-                                                      option.productId || "",
-                                                      questionId,
-                                                      field.key,
-                                                      event.target.value,
-                                                    )}
-                                                    className="h-7 bg-background text-[11px]"
-                                                  />
-                                                </div>
-                                              );
-                                            })}
-                                          </div>
-                                        </div>
-                                      );
-                                    }
-                                    const inputId = domId(`${option.productId}-${questionId}`);
-                                    return (
-                                      <div key={questionId} className="space-y-1">
-                                        <Label htmlFor={inputId} className="text-[11px] font-normal">
-                                          {confirmationQuestionText(item)}
-                                        </Label>
-                                        <Input
-                                          id={inputId}
-                                          value={textAnswer(answer)}
-                                          onChange={(event) => updateConfirmationAnswer(
-                                            option.productId || "",
-                                            questionId,
-                                            event.target.value,
-                                          )}
-                                          className="h-7 bg-background text-[11px]"
-                                        />
-                                      </div>
-                                    );
-                                  })}
-                                </div>
-                              </div>
-                            ) : null}
-                          </>
-                        ) : (
-                          planPreviewError || "创建计划预览失败。"
-                        )}
-                      </div>
-                    ) : null}
-                    {option.archetype === "decision_tree" ? (
-                      <div className="rounded-md border border-border-faint bg-secondary/40 px-2.5 py-2 text-[11px] leading-5 text-muted-foreground">
-                        条件：机械通气、凝血异常、出血史、休克/ICU、激素；输出：命中明细、风险聚合、建议动作。
-                      </div>
-                    ) : null}
-                    {option.archetype === "weighted_scoring" ? (
-                      <div className="rounded-md border border-border-faint bg-secondary/40 px-2.5 py-2 text-[11px] leading-5 text-muted-foreground">
-                        指标：一致性评价、指南推荐、安全性、供应稳定性、降价幅度；输出：总分、等级、明细依据。
-                      </div>
-                    ) : null}
-                    {option.missingCapabilities && option.missingCapabilities.length > 0 ? (
-                      <div className="rounded-md border border-warning-border bg-warning-bg px-2.5 py-2 text-[11px] leading-5 text-warning-fg">
-                        {option.missingCapabilities.join(" / ")}
-                      </div>
-                    ) : null}
-                    <div className="grid gap-2">
-                      {option.productId ? (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="w-full"
-                          disabled={creating || isPreviewing || option.enabled === false}
-                          onClick={() => void handlePreviewPlan(option)}
-                        >
-                          {isPreviewing ? "预览中..." : "预览三轴"}
-                        </Button>
-                      ) : null}
-                      <Button
-                        type="button"
-                        size="sm"
-                        className="w-full"
-                        disabled={createDisabled}
-                        onClick={() => {
-                          if (option.productId && !hasPlanPreview) {
-                            void handlePreviewPlan(option);
-                            return;
-                          }
-                          onSelect(option.productId ? { ...option, confirmationAnswers: productConfirmationAnswers } : { ...option, templateParameters });
-                        }}
-                      >
-                        {createLabel}
-                      </Button>
-                    </div>
-                    {!option.productId && option.enabled !== false && option.archetype === "linear_artifact" && onCreateFromDraft ? (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="w-full"
-                        disabled={creating || !hasDraftText}
-                        onClick={() => onCreateFromDraft({ ...option, templateParameters })}
-                      >
-                        根据当前描述固化
-                      </Button>
-                    ) : null}
-                  </CardContent>
-                </Card>
-              );
-            })}
-          </div>
-        </div>
-      ))}
+      {selectorSections.showLegacyParametersInPrimary ? legacyParameterControls : null}
+      {selectorSections.primaryGroups.map((group) => renderOptionGroup(group))}
+      {selectorSections.legacyGroups.length > 0 ? (
+        <Collapsible
+          open={legacyOpen}
+          onOpenChange={setLegacyOpen}
+          className="rounded-md border border-dashed border-border-faint bg-secondary/20"
+        >
+          <CollapsibleTrigger className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left">
+            <div>
+              <div className="text-xs font-semibold text-foreground">遗留/高级创建</div>
+              <div className="text-[11px] leading-5 text-muted-foreground">
+                旧版住院药历与 artifact-first 模板保留在这里，常规新方法优先走上方结构化类型。
+              </div>
+            </div>
+            <ChevronDown
+              className={cn("h-4 w-4 shrink-0 text-muted-foreground transition-transform", legacyOpen ? "rotate-180" : "")}
+              aria-hidden="true"
+            />
+          </CollapsibleTrigger>
+          <CollapsibleContent className="space-y-3 border-t border-border-faint px-3 py-3">
+            {legacyParameterControls}
+            {selectorSections.legacyGroups.map((group) => renderOptionGroup(group))}
+          </CollapsibleContent>
+        </Collapsible>
+      ) : null}
     </div>
   );
 }

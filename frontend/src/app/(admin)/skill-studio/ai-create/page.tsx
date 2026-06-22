@@ -920,6 +920,7 @@ function AICreatePageInner() {
                     <ProductTypeSelector
                       creating={Boolean(creatingBlueprintKind)}
                       draftText={input}
+                      displayMode="admin_declutter"
                       intentResolutionEnabled={productIntentResolutionEnabled}
                       preferredProductId={requestedProductId}
                       onCreateFromDraft={(option) => void handleCreateFromChatDraft(option)}
