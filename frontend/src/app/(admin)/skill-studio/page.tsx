@@ -382,7 +382,7 @@ export default function SkillStudioPage() {
   }
 
   const recentWorkCards = [
-    recentWorkflowSkill ? {
+    isAdmin && recentWorkflowSkill ? {
       id: `workflow-${recentWorkflowSkill.skill_id}`,
       title: "最近 workflow",
       badge: "流程",
@@ -391,7 +391,7 @@ export default function SkillStudioPage() {
       actionLabel: "继续流程",
       href: withReturnTo(`/skill-studio/flow/${recentWorkflowSkill.skill_id}`, "studio-recent"),
     } : null,
-    recentSingleSkill ? {
+    isAdmin && recentSingleSkill ? {
       id: `single-${recentSingleSkill.skill_id}`,
       title: "最近单技能",
       badge: isChartStudioSkill(recentSingleSkill) ? "病历" : "单技能",
@@ -400,7 +400,7 @@ export default function SkillStudioPage() {
       actionLabel: "继续编辑",
       href: withReturnTo(getSkillEditorPath(recentSingleSkill), "studio-recent"),
     } : null,
-    recentFlowReadySkill ? {
+    isAdmin && recentFlowReadySkill ? {
       id: `flow-ready-${recentFlowReadySkill.skill_id}`,
       title: "最近可转 Flow 技能",
       badge: "可转 Flow",
@@ -473,11 +473,13 @@ export default function SkillStudioPage() {
                         创建 Skill
                       </Link>
                     </Button>
-                    <Button asChild size="sm" variant="outline">
-                      <Link href={resolveStudioHref(CLINICAL_QUICK_CREATE_HREF, "studio-start")}>
-                        用药点评快捷入口
-                      </Link>
-                    </Button>
+                    {isAdmin ? (
+                      <Button asChild size="sm" variant="outline">
+                        <Link href={resolveStudioHref(CLINICAL_QUICK_CREATE_HREF, "studio-start")}>
+                          用药点评结构化创建
+                        </Link>
+                      </Button>
+                    ) : null}
                   </div>
                 </CardContent>
               </Card>
@@ -514,7 +516,9 @@ export default function SkillStudioPage() {
                     <div className="space-y-1">
                       <div className="text-base font-semibold text-foreground">管理已有 Skill</div>
                       <p className="text-sm leading-6 text-muted-foreground">
-                        搜索、运行、编辑已有 Skill；临床方法工作台也归在维护入口下。
+                        {isAdmin
+                          ? "搜索、运行、编辑已有 Skill；临床方法工作台也归在维护入口下。"
+                          : "搜索并运行已有 Skill。结构化编辑和临床方法维护由管理员处理。"}
                       </p>
                     </div>
                   </div>
@@ -526,17 +530,20 @@ export default function SkillStudioPage() {
                         我的 Skill
                       </Link>
                     </Button>
-                    <Button asChild size="sm" variant="outline">
-                      <Link href={resolveStudioHref("/skill-studio/chart", "studio-start")}>
-                        临床方法工作台
-                      </Link>
-                    </Button>
+                    {isAdmin ? (
+                      <Button asChild size="sm" variant="outline">
+                        <Link href={resolveStudioHref("/skill-studio/chart", "studio-start")}>
+                          临床方法工作台
+                        </Link>
+                      </Button>
+                    ) : null}
                   </div>
                 </CardContent>
               </Card>
             </div>
 
-            <div className="rounded-2xl border border-border bg-secondary/40 px-4 py-4">
+            {isAdmin ? (
+              <div className="rounded-2xl border border-border bg-secondary/40 px-4 py-4">
               <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">
@@ -555,7 +562,8 @@ export default function SkillStudioPage() {
                   </Link>
                 </Button>
               </div>
-            </div>
+              </div>
+            ) : null}
 
             {isAdmin ? (
               <div className="rounded-2xl border border-dashed border-border bg-background px-4 py-4">
@@ -854,12 +862,14 @@ export default function SkillStudioPage() {
                         导入 Skill
                       </Button>
                     </Link>
-                    <Link href={resolveStudioHref("/skill-studio/flow?scope=user", "studio-empty")}>
-                      <Button variant="outline" size="sm">
-                        <Workflow className="mr-1.5 h-3.5 w-3.5" />
-                        新建流程
-                      </Button>
-                    </Link>
+                    {isAdmin ? (
+                      <Link href={resolveStudioHref("/skill-studio/flow?scope=user", "studio-empty")}>
+                        <Button variant="outline" size="sm">
+                          <Workflow className="mr-1.5 h-3.5 w-3.5" />
+                          新建流程
+                        </Button>
+                      </Link>
+                    ) : null}
                   </div>
                 )}
               />
@@ -870,9 +880,11 @@ export default function SkillStudioPage() {
                 action={(
                   <div className="flex flex-wrap justify-center gap-2">
                     <Button size="sm" onClick={resetListControls}>重置列表</Button>
-                    <Link href={withReturnTo("/skill-studio/flow?scope=user", "studio-empty")}>
-                      <Button variant="outline" size="sm">新建 Workflow</Button>
-                    </Link>
+                    {isAdmin ? (
+                      <Link href={withReturnTo("/skill-studio/flow?scope=user", "studio-empty")}>
+                        <Button variant="outline" size="sm">新建 Workflow</Button>
+                      </Link>
+                    ) : null}
                   </div>
                 )}
               />
@@ -896,6 +908,7 @@ export default function SkillStudioPage() {
                         const runState = getRunStateMeta(skill);
                         const isWorkflow = isWorkflowSkill(skill);
                         const canFlow = isFlowReadySkill(skill);
+                        const canCreateFlow = isAdmin && canFlow && !isWorkflow;
                         const updatedAt = formatUpdatedAt(skill.updated_at);
                         const editHref = withReturnTo(getSkillEditorPath(skill), "studio");
                         return (
@@ -920,7 +933,7 @@ export default function SkillStudioPage() {
                               <Badge variant={skillType.variant} className="text-xs">
                                 {skillType.label}
                               </Badge>
-                              {canFlow && !isWorkflow ? <Badge variant="outline" className="text-xs">可转 Flow</Badge> : null}
+                              {canCreateFlow ? <Badge variant="outline" className="text-xs">可转 Flow</Badge> : null}
                             </div>
                           </td>
                           <td className="px-4 py-2.5">
@@ -970,12 +983,14 @@ export default function SkillStudioPage() {
                                   </Button>
                                 </Link>
                               ) : null}
-                              <Link href={editHref}>
-                                <Button variant="ghost" size="sm" className="h-7 text-xs">
-                                  {getSkillStudioEditorLabel(skill)}
-                                </Button>
-                              </Link>
-                              {canFlow && !isWorkflow ? (
+                              {isAdmin ? (
+                                <Link href={editHref}>
+                                  <Button variant="ghost" size="sm" className="h-7 text-xs">
+                                    {getSkillStudioEditorLabel(skill)}
+                                  </Button>
+                                </Link>
+                              ) : null}
+                              {canCreateFlow ? (
                                 <Link href={withReturnTo(`/skill-studio/flow/${skill.skill_id}`, "studio")}>
                                   <Button variant="ghost" size="sm" className="h-7 text-xs">
                                     创建 Flow 版本

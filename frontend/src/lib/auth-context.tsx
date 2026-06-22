@@ -252,8 +252,16 @@ function isPublicSkillRunRoute(pathname: string): boolean {
   return /^\/skills\/[^/]+\/run(?:\/|$)/.test(pathname);
 }
 
-function isAdminRoute(pathname: string): boolean {
+function isSkillStudioMemberRoute(pathname: string): boolean {
+  return pathname === "/skill-studio/ai-create"
+    || pathname.startsWith("/skill-studio/ai-create/");
+}
+
+export function isAdminRoute(pathname: string): boolean {
   if (isPublicSkillRunRoute(pathname)) {
+    return false;
+  }
+  if (isSkillStudioMemberRoute(pathname)) {
     return false;
   }
   // /kb is admin-only, but /kb-submissions is member+ (must check before /kb prefix)
@@ -264,8 +272,9 @@ function isAdminRoute(pathname: string): boolean {
     || pathname.startsWith("/kb"); // /kb (admin KB management) is admin-only
 }
 
-function isMemberRoute(pathname: string): boolean {
-  return MEMBER_ROUTES.some((prefix) => pathname.startsWith(prefix));
+export function isMemberRoute(pathname: string): boolean {
+  return isSkillStudioMemberRoute(pathname)
+    || MEMBER_ROUTES.some((prefix) => pathname.startsWith(prefix));
 }
 
 const ROLE_LEVEL: Record<string, number> = { viewer: 0, member: 1, admin: 2 };

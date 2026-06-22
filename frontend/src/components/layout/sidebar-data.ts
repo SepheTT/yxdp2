@@ -95,6 +95,11 @@ export const SKILL_STUDIO_ITEM = {
   icon: Layers,
 }
 
+export const MEMBER_SKILL_STUDIO_ITEM = {
+  ...SKILL_STUDIO_ITEM,
+  url: '/skill-studio/ai-create',
+}
+
 export const CAPABILITY_MATRIX_ITEM = {
   title: '能力矩阵',
   url: '/skill-platform/capabilities',
@@ -272,7 +277,7 @@ export function buildSidebarData(flags: {
     const labItems = [
       MY_SKILLS_ITEM,
       ...(flags.marketEnabled ? [MARKET_ITEM] : []),
-      ...(flags.studioEnabled ? [SKILL_STUDIO_ITEM] : []),
+      ...(flags.studioEnabled ? [isAdmin ? SKILL_STUDIO_ITEM : MEMBER_SKILL_STUDIO_ITEM] : []),
       ...(flags.productRegistryEnabled ? [CAPABILITY_MATRIX_ITEM] : []),
     ]
     groups.push({

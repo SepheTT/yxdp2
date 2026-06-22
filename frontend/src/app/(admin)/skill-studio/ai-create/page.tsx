@@ -54,6 +54,7 @@ import EnhancedFilePicker, { type SelectedFileWithRole, ROLE_LABELS } from "@/co
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { EmptyState } from "@/components/shared/EmptyState";
+import { useAuth } from "@/lib/auth-context";
 import {
   normalizeStudioEditorHref,
   normalizeStudioReturnHref,
@@ -122,6 +123,32 @@ function buildPromptEditorHrefWithReturn(studioReturnHref: string, skillIdValue:
     `/skill-studio/prompt/${skillIdValue}`,
   );
   return withStudioReturnTo(baseHref, studioReturnHref);
+}
+
+function normalizeMemberAiCreateReturnHref(rawHref: string | null | undefined): string {
+  if (!rawHref || !rawHref.startsWith("/")) {
+    return "/my-skills";
+  }
+
+  try {
+    const url = new URL(rawHref, "https://codex.local");
+    const normalized = `${url.pathname}${url.search}${url.hash}`;
+    if (
+      url.pathname === "/"
+      || url.pathname === "/my-skills"
+      || url.pathname === "/chat"
+      || url.pathname.startsWith("/chat/")
+      || url.pathname === "/skill-studio/ai-create"
+      || url.pathname.startsWith("/skill-studio/ai-create/")
+      || /^\/skills\/[^/]+\/run(?:\/|$)/.test(url.pathname)
+    ) {
+      return normalized;
+    }
+  } catch {
+    // Fall through to the member-safe fallback.
+  }
+
+  return "/my-skills";
 }
 
 function getStudioToolLabel(toolName: string): string {
@@ -318,9 +345,14 @@ export default function AICreatePage() {
 }
 
 function AICreatePageInner() {
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
   const router = useRouter();
   const searchParams = useSearchParams();
-  const studioReturnHref = normalizeStudioReturnHref(searchParams.get("returnTo"));
+  const requestedProductId = searchParams.get("product_id");
+  const studioReturnHref = isAdmin
+    ? normalizeStudioReturnHref(searchParams.get("returnTo"))
+    : normalizeMemberAiCreateReturnHref(searchParams.get("returnTo"));
   const leaveIntentRef = useRef<"studio" | "history" | null>(null);
   const suppressNextPopStateRef = useRef(false);
   const allowHistoryLeaveRef = useRef(false);
@@ -398,6 +430,10 @@ function AICreatePageInner() {
   );
 
   const handleCreateFromProductType = useCallback(async (option: ProductTypeOption) => {
+    if (!isAdmin) {
+      setStreamError("结构化创建仅管理员可用。普通用户请继续通过对话描述需求。");
+      return;
+    }
     setStreamError(null);
     setCreatingBlueprintKind(option.artifactKind);
     try {
@@ -452,7 +488,7 @@ function AICreatePageInner() {
     } finally {
       setCreatingBlueprintKind(null);
     }
-  }, [updateSkillSession]);
+  }, [isAdmin, updateSkillSession]);
 
   // ─── useChat ───────────────────────────────────────────────────
 
@@ -487,6 +523,10 @@ function AICreatePageInner() {
   });
 
   const handleCreateFromChatDraft = useCallback(async (option: ProductTypeOption) => {
+    if (!isAdmin) {
+      setStreamError("固化为结构化临床方法仅管理员可用。普通用户请继续通过对话描述需求。");
+      return;
+    }
     const conversationText = buildSolidifyDraftText(messages, input);
     if (!conversationText.trim()) {
       setStreamError("请先输入一段创建目标，或先通过对话描述你想固化的 skill。");
@@ -511,7 +551,7 @@ function AICreatePageInner() {
     } finally {
       setCreatingBlueprintKind(null);
     }
-  }, [input, messages, setInput, updateSkillSession]);
+  }, [input, isAdmin, messages, setInput, updateSkillSession]);
 
   // ─── Scan tool results for skillId + token + refresh ────────
 
@@ -876,18 +916,31 @@ function AICreatePageInner() {
             >
               {messages.length === 0 && (
                 <div className="mx-auto mt-10 max-w-2xl space-y-5">
-                  <ProductTypeSelector
-                    creating={Boolean(creatingBlueprintKind)}
-                    draftText={input}
-                    intentResolutionEnabled={productIntentResolutionEnabled}
-                    preferredProductId={searchParams.get("product_id")}
-                    onCreateFromDraft={(option) => void handleCreateFromChatDraft(option)}
-                    onSelect={(option) => void handleCreateFromProductType(option)}
-                  />
-                  <div className="text-center text-caption-light text-muted-foreground">
-                    <p>也可以继续使用下方对话方式创建老式 skill。</p>
-                    <p className="mt-1 text-badge">例如：&ldquo;帮我创建一个文本翻译技能&rdquo;</p>
-                  </div>
+                  {isAdmin ? (
+                    <ProductTypeSelector
+                      creating={Boolean(creatingBlueprintKind)}
+                      draftText={input}
+                      intentResolutionEnabled={productIntentResolutionEnabled}
+                      preferredProductId={requestedProductId}
+                      onCreateFromDraft={(option) => void handleCreateFromChatDraft(option)}
+                      onSelect={(option) => void handleCreateFromProductType(option)}
+                    />
+                  ) : (
+                    <div className="rounded-[12px] border border-border-faint bg-secondary/40 px-5 py-5 text-sm">
+                      <div className="space-y-2">
+                        <Badge variant="outline" className="text-[10px]">对话创建</Badge>
+                        <h2 className="text-base font-semibold text-foreground">描述你想创建的 Skill</h2>
+                        <p className="leading-6 text-muted-foreground">
+                          直接说明目标、输入材料和期望输出；也可以先附加指南、表格、规则说明或样例文件。
+                        </p>
+                        {requestedProductId ? (
+                          <p className="rounded-md border border-info-border bg-info-bg px-3 py-2 text-xs leading-5 text-info-fg">
+                            已收到参考方向：{requestedProductId}。请在下方继续描述具体需求，系统仍按对话流程创建草案。
+                          </p>
+                        ) : null}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -898,6 +951,7 @@ function AICreatePageInner() {
                   onOpenArtifact={openArtifact}
                   hasEditor={hasEditor}
                   studioReturnHref={studioReturnHref}
+                  isAdmin={isAdmin}
                 />
               ))}
 
@@ -948,7 +1002,7 @@ function AICreatePageInner() {
             ) : null}
 
             <div className="space-y-2 border-t border-border-faint bg-card p-4">
-              {!skillId && messages.length > 0 ? (
+              {isAdmin && !skillId && messages.length > 0 ? (
                 <div className="flex items-center justify-between gap-3 rounded-md border border-border-faint bg-secondary/40 px-3 py-2 text-xs">
                   <span className="text-muted-foreground">
                     已有对话草稿，可以直接固化成住院药历 skill。
@@ -1061,6 +1115,7 @@ function AICreatePageInner() {
                 skillId={skillId}
                 refreshTrigger={editorRefreshTrigger}
                 fullEditorHref={inlineEditorHref ?? undefined}
+                showFullEditorLink={isAdmin}
                 onDirtyChange={setInlineEditorDirty}
               />
             ) : (
@@ -1118,11 +1173,13 @@ function MessageBubble({
   onOpenArtifact,
   hasEditor,
   studioReturnHref,
+  isAdmin,
 }: {
   message: Message;
   onOpenArtifact?: (data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => void;
   hasEditor?: boolean;
   studioReturnHref: string;
+  isAdmin: boolean;
 }) {
   const isUser = message.role === "user";
 
@@ -1157,6 +1214,7 @@ function MessageBubble({
                     onOpenArtifact={onOpenArtifact}
                     hasEditor={hasEditor}
                     studioReturnHref={studioReturnHref}
+                    isAdmin={isAdmin}
                   />
                 );
               }
@@ -1194,6 +1252,7 @@ function ToolResultCard({
   onOpenArtifact,
   hasEditor,
   studioReturnHref,
+  isAdmin,
 }: {
   inv: {
     toolCallId: string;
@@ -1205,6 +1264,7 @@ function ToolResultCard({
   onOpenArtifact?: (data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => void;
   hasEditor?: boolean;
   studioReturnHref: string;
+  isAdmin: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const isComplete = inv.state === "result";
@@ -1437,7 +1497,7 @@ function ToolResultCard({
               ))}
             </div>
           )}
-          {hasEditor ? (
+          {isAdmin && hasEditor ? (
             <div className="flex items-center gap-2 text-badge text-muted-foreground">
               <span>右侧编辑器已就绪</span>
               <span>·</span>
@@ -1450,7 +1510,7 @@ function ToolResultCard({
                 新标签页打开完整编辑器
               </a>
             </div>
-          ) : (
+          ) : isAdmin ? (
             <Button
               size="sm"
               className="h-7 text-badge mt-1"
@@ -1458,7 +1518,7 @@ function ToolResultCard({
             >
               进入编辑器
             </Button>
-          )}
+          ) : null}
         </div>
       )}
     </div>

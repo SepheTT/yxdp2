@@ -94,5 +94,31 @@ test("external APIs item is hidden for members", () => {
   assert(!nestedTitles(data).includes("租户管理"));
 });
 
+test("studio sidebar item routes members directly to chat-first creation", () => {
+  const data = buildSidebarData({
+    chatEnabled: true,
+    studioEnabled: true,
+    role: "member",
+  });
+  const lab = data.navGroups.find((group) => group.title === "实验室");
+  assert(Boolean(lab), "expected lab group");
+  const studio = lab?.items.find((item) => item.title === "创作中心");
+  assert(Boolean(studio), "expected studio item");
+  assert(studio?.url === "/skill-studio/ai-create", "expected member studio link to ai-create");
+});
+
+test("studio sidebar item keeps admins on the full studio console", () => {
+  const data = buildSidebarData({
+    chatEnabled: true,
+    studioEnabled: true,
+    role: "admin",
+  });
+  const lab = data.navGroups.find((group) => group.title === "实验室");
+  assert(Boolean(lab), "expected lab group");
+  const studio = lab?.items.find((item) => item.title === "创作中心");
+  assert(Boolean(studio), "expected studio item");
+  assert(studio?.url === "/skill-studio", "expected admin studio link to full studio");
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

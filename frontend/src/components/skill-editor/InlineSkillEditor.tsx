@@ -55,6 +55,7 @@ type InlineSkillEditorProps = {
   skillId: string;
   refreshTrigger: number;
   fullEditorHref?: string;
+  showFullEditorLink?: boolean;
   onDirtyChange?: (dirty: boolean) => void;
 };
 
@@ -75,6 +76,7 @@ export default function InlineSkillEditor({
   skillId,
   refreshTrigger,
   fullEditorHref,
+  showFullEditorLink = true,
   onDirtyChange,
 }: InlineSkillEditorProps) {
   const [skill, setSkill] = useState<SkillItem | null>(null);
@@ -407,15 +409,17 @@ export default function InlineSkillEditor({
           {isGeneralFlexible ? "通用" : "医学"}
         </Badge>
         <div className="ml-auto flex items-center gap-2">
-          <a
-            href={fullEditorHref ?? `/skill-studio/prompt/${skillId}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1"
-          >
-            <ExternalLink className="h-3 w-3" />
-            完整编辑器
-          </a>
+          {showFullEditorLink ? (
+            <a
+              href={fullEditorHref ?? `/skill-studio/prompt/${skillId}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1"
+            >
+              <ExternalLink className="h-3 w-3" />
+              完整编辑器
+            </a>
+          ) : null}
           <Button
             variant="outline"
             size="sm"
