@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { Play, Search, X } from "lucide-react";
+import { FileInput, Library, Play, Search, Sparkles, Workflow, Wrench, X } from "lucide-react";
 import { listSkills, type SkillItem } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { Header } from "@/components/layout/header";
@@ -32,11 +32,12 @@ import {
 import { getSkillPrimaryRunHref } from "@/lib/skill-launch";
 
 const STUDIO_SHORTCUTS = [
-  { title: "提示词编辑器", href: "/skill-studio/prompt" },
-  { title: "AI 对话创建", href: "/skill-studio/ai-create" },
-  { title: "流程编辑器", href: "/skill-studio/flow?scope=user" },
-  { title: "能力矩阵", href: "/skill-platform/capabilities" },
+  { title: "创建 Skill", href: "/skill-studio/ai-create" },
+  { title: "导入 Skill", href: "/skills#import-repo" },
+  { title: "管理已有", href: "#my-skills" },
 ] as const;
+
+const CLINICAL_QUICK_CREATE_HREF = "/skill-studio/ai-create?product_id=medication_analysis_case_review";
 
 const IMPORT_ACTIONS = [
   { title: "GitHub 导入", href: "/skills#import-repo" },
@@ -319,7 +320,6 @@ export default function SkillStudioPage() {
     (currentPage - 1) * pageSize,
     currentPage * pageSize,
   );
-  const latestWorkflowSkill = sortedSkills.find(isWorkflowSkill) ?? null;
   const recentSkills = sortedSkills.filter((skill) => isWithinRecentWorkWindow(skill.updated_at));
   const recentWorkflowSkill = recentSkills.find(isWorkflowSkill) ?? null;
   const recentSingleSkill = recentSkills.find((skill) => (
@@ -450,31 +450,32 @@ export default function SkillStudioPage() {
 
         <PageSectionCard
           title="开始新工作"
-          description="选择一条工作路径开始，已有内容统一从导入入口进入。"
+          description="创建、导入、管理已有 Skill；平台治理入口只对管理员显示。"
         >
           <div className="space-y-4 px-6 py-6">
-            <div className="grid gap-4 xl:grid-cols-3">
+            <div className="grid gap-4 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)]">
               <Card className="h-full border-border shadow-sm">
                 <CardContent className="flex h-full flex-col gap-4 p-5">
                   <div className="space-y-2">
-                    <Badge variant="outline" className="text-[10px]">单技能</Badge>
+                    <Badge variant="outline" className="text-[10px]">唯一创建入口</Badge>
                     <div className="space-y-1">
-                      <div className="text-base font-semibold text-foreground">创建通用技能</div>
+                      <div className="text-base font-semibold text-foreground">创建新 Skill</div>
                       <p className="text-sm leading-6 text-muted-foreground">
-                        从零开始创建问答、查询、审阅这类通用技能，适合单步骤场景。
+                        从统一创建向导开始，按业务目标选择通用任务、用药点评、病历方法或简单提示词。
                       </p>
                     </div>
                   </div>
 
                   <div className="mt-auto flex flex-wrap gap-2">
                     <Button asChild size="sm">
-                      <Link href={resolveStudioHref("/skill-studio/prompt", "studio-start")}>
-                        空白创建
+                      <Link href={resolveStudioHref("/skill-studio/ai-create", "studio-start")}>
+                        <Sparkles className="mr-1.5 h-3.5 w-3.5" />
+                        创建 Skill
                       </Link>
                     </Button>
                     <Button asChild size="sm" variant="outline">
-                      <Link href={resolveStudioHref("/skill-studio/ai-create", "studio-start")}>
-                        AI 对话创建
+                      <Link href={resolveStudioHref(CLINICAL_QUICK_CREATE_HREF, "studio-start")}>
+                        用药点评快捷入口
                       </Link>
                     </Button>
                   </div>
@@ -484,43 +485,24 @@ export default function SkillStudioPage() {
               <Card className="h-full border-border shadow-sm">
                 <CardContent className="flex h-full flex-col gap-4 p-5">
                   <div className="space-y-2">
-                    <Badge variant="outline" className="text-[10px]">流程</Badge>
+                    <Badge variant="outline" className="text-[10px]">导入</Badge>
                     <div className="space-y-1">
-                      <div className="text-base font-semibold text-foreground">编排流程</div>
+                      <div className="text-base font-semibold text-foreground">导入 Skill</div>
                       <p className="text-sm leading-6 text-muted-foreground">
-                        把多个已有技能组织成一条可运行流程，适合多步骤任务和协同执行。
+                        已经有 GitHub 仓库、网址或本地包时，从这里安装到当前系统。
                       </p>
                     </div>
                   </div>
 
-                  <div className="mt-auto space-y-3">
-                    <div className="flex flex-wrap gap-2">
-                      <Button asChild size="sm">
-                        <Link href={resolveStudioHref("/skill-studio/flow?scope=user", "studio-start")}>
-                          新建流程
+                  <div className="mt-auto flex flex-wrap gap-2">
+                    {IMPORT_ACTIONS.map((action) => (
+                      <Button key={action.title} asChild size="sm" variant="outline">
+                        <Link href={action.href}>
+                          <FileInput className="mr-1.5 h-3.5 w-3.5" />
+                          {action.title}
                         </Link>
                       </Button>
-                      {latestWorkflowSkill ? (
-                        <Button asChild size="sm" variant="outline">
-                          <Link href={withReturnTo(`/skill-studio/flow/${latestWorkflowSkill.skill_id}`, "studio-start")}>
-                            继续最近流程
-                          </Link>
-                        </Button>
-                      ) : null}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-                      <span>
-                        {latestWorkflowSkill ? `最近流程：${latestWorkflowSkill.skill_name}` : "还没有最近流程，可先新建第一条。"}
-                      </span>
-                      {isAdmin ? (
-                        <Link
-                          href={resolveStudioHref("/skill-studio/flow?scope=system", "studio-start")}
-                          className="text-foreground/70 transition-colors hover:text-foreground"
-                        >
-                          新建系统流程
-                        </Link>
-                      ) : null}
-                    </div>
+                    ))}
                   </div>
                 </CardContent>
               </Card>
@@ -528,55 +510,27 @@ export default function SkillStudioPage() {
               <Card className="h-full border-border shadow-sm">
                 <CardContent className="flex h-full flex-col gap-4 p-5">
                   <div className="space-y-2">
-                    <Badge variant="outline" className="text-[10px]">临床方法</Badge>
+                    <Badge variant="outline" className="text-[10px]">管理</Badge>
                     <div className="space-y-1">
-                      <div className="text-base font-semibold text-foreground">新建临床方法</div>
+                      <div className="text-base font-semibold text-foreground">管理已有 Skill</div>
                       <p className="text-sm leading-6 text-muted-foreground">
-                        创建单病例用药点评方法，生成带运行时契约的 draft；其它临床产品状态可在能力矩阵查看。
+                        搜索、运行、编辑已有 Skill；临床方法工作台也归在维护入口下。
                       </p>
                     </div>
                   </div>
 
                   <div className="mt-auto flex flex-wrap gap-2">
-                    <Button asChild size="sm">
-                      <Link
-                        href={resolveStudioHref(
-                          "/skill-studio/ai-create?product_id=medication_analysis_case_review",
-                          "studio-start",
-                        )}
-                      >
-                        创建用药点评
+                    <Button asChild size="sm" variant="outline">
+                      <Link href="#my-skills">
+                        <Library className="mr-1.5 h-3.5 w-3.5" />
+                        我的 Skill
                       </Link>
                     </Button>
                     <Button asChild size="sm" variant="outline">
                       <Link href={resolveStudioHref("/skill-studio/chart", "studio-start")}>
-                        管理已有方法
+                        临床方法工作台
                       </Link>
                     </Button>
-                    <Button asChild size="sm" variant="outline">
-                      <Link href="/skill-platform/capabilities">
-                        能力矩阵
-                      </Link>
-                    </Button>
-                    {isAdmin ? (
-                      <>
-                        <Button asChild size="sm" variant="outline">
-                          <Link href="/skills/nl-author">
-                            旧版 NL
-                          </Link>
-                        </Button>
-                        <Button asChild size="sm" variant="outline">
-                          <Link href="/skills/type-registry">
-                            类型治理
-                          </Link>
-                        </Button>
-                        <Button asChild size="sm" variant="outline">
-                          <Link href="/skills/capability-catalog">
-                            能力治理
-                          </Link>
-                        </Button>
-                      </>
-                    ) : null}
                   </div>
                 </CardContent>
               </Card>
@@ -586,23 +540,58 @@ export default function SkillStudioPage() {
               <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">
-                    <Badge variant="outline" className="text-[10px]">统一导入</Badge>
-                    <div className="text-base font-semibold text-foreground">导入已有内容</div>
+                    <Badge variant="outline" className="text-[10px]">进阶</Badge>
+                    <div className="text-base font-semibold text-foreground">流程编排</div>
                   </div>
                   <p className="text-sm leading-6 text-muted-foreground">
-                    已经有 GitHub 仓库、在线说明或本地文件时，从这里直接进入导入流程。
+                    把多个已有 Skill 组织成可运行流程；适合已经明确步骤的多阶段任务。
                   </p>
                 </div>
 
-                <div className="flex flex-wrap gap-2">
-                  {IMPORT_ACTIONS.map((action) => (
-                    <Button key={action.title} asChild size="sm" variant="outline">
-                      <Link href={action.href}>{action.title}</Link>
-                    </Button>
-                  ))}
-                </div>
+                <Button asChild size="sm" variant="outline">
+                  <Link href={resolveStudioHref("/skill-studio/flow?scope=user", "studio-start")}>
+                    <Workflow className="mr-1.5 h-3.5 w-3.5" />
+                    新建流程
+                  </Link>
+                </Button>
               </div>
             </div>
+
+            {isAdmin ? (
+              <div className="rounded-2xl border border-dashed border-border bg-background px-4 py-4">
+                <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <Badge variant="outline" className="text-[10px]">仅管理员</Badge>
+                      <div className="text-base font-semibold text-foreground">高级维护与遗留入口</div>
+                    </div>
+                    <p className="text-sm leading-6 text-muted-foreground">
+                      这些入口用于诊断、治理和系统流程维护，不作为普通创建路径。
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    <Button asChild size="sm" variant="ghost">
+                      <Link href="/skills/nl-author">
+                        <Wrench className="mr-1.5 h-3.5 w-3.5" />
+                        遗留临床创建/诊断
+                      </Link>
+                    </Button>
+                    <Button asChild size="sm" variant="ghost">
+                      <Link href="/skills/type-registry">类型治理</Link>
+                    </Button>
+                    <Button asChild size="sm" variant="ghost">
+                      <Link href="/skills/capability-catalog">能力治理</Link>
+                    </Button>
+                    <Button asChild size="sm" variant="ghost">
+                      <Link href={resolveStudioHref("/skill-studio/flow?scope=system", "studio-start")}>
+                        系统流程
+                      </Link>
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            ) : null}
           </div>
         </PageSectionCard>
 
@@ -659,7 +648,7 @@ export default function SkillStudioPage() {
           title="我的技能"
           description="搜索、筛选并继续编辑已有技能。"
         >
-          <div ref={mySkillsSectionRef} className="px-6 py-5">
+          <div id="my-skills" ref={mySkillsSectionRef} className="px-6 py-5">
             <div className="mb-4 space-y-3">
                 <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-[minmax(260px,1.6fr)_repeat(5,minmax(0,1fr))]">
                   <div className="space-y-1.5 md:col-span-2 xl:col-span-1">
@@ -853,20 +842,24 @@ export default function SkillStudioPage() {
                 description="可以从上方的开始新工作入口进入对应工作台。"
                 action={(
                   <div className="flex flex-wrap justify-center gap-2">
-                    <Link href={resolveStudioHref("/skill-studio/prompt", "studio-empty")}>
-                      <Button size="sm">空白创建</Button>
-                    </Link>
                     <Link href={resolveStudioHref("/skill-studio/ai-create", "studio-empty")}>
-                      <Button variant="outline" size="sm">AI 对话创建</Button>
+                      <Button size="sm">
+                        <Sparkles className="mr-1.5 h-3.5 w-3.5" />
+                        创建 Skill
+                      </Button>
+                    </Link>
+                    <Link href="/skills#import-repo">
+                      <Button variant="outline" size="sm">
+                        <FileInput className="mr-1.5 h-3.5 w-3.5" />
+                        导入 Skill
+                      </Button>
                     </Link>
                     <Link href={resolveStudioHref("/skill-studio/flow?scope=user", "studio-empty")}>
-                      <Button variant="outline" size="sm">新建流程</Button>
+                      <Button variant="outline" size="sm">
+                        <Workflow className="mr-1.5 h-3.5 w-3.5" />
+                        新建流程
+                      </Button>
                     </Link>
-                    {isAdmin ? (
-                      <Link href={resolveStudioHref("/skill-studio/flow?scope=system", "studio-empty")}>
-                        <Button variant="secondary" size="sm">系统流程</Button>
-                      </Link>
-                    ) : null}
                   </div>
                 )}
               />
