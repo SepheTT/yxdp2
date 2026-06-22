@@ -16,6 +16,7 @@ import {
   type SessionUploadSummary,
 } from "@/lib/api";
 import { emitChatArtifactMetric } from "@/lib/chat-artifact-metrics";
+import { getArtifactDisplayTypeLabel } from "@/lib/artifact-file-types";
 import type { ArtifactPanelData } from "./ArtifactPanel";
 import { ArtifactEntryCard } from "./ArtifactEntryCard";
 
@@ -202,6 +203,12 @@ export function SessionFilesPanel({ sessionId, onClose, onOpenArtifact }: Sessio
                       key={a.artifact_id}
                       meta={_summaryToMeta(a)}
                       subtitle={_artifactSubtitle(a)}
+                      typeLabel={getArtifactDisplayTypeLabel({
+                        downloadFilename: a.download_filename,
+                        title: a.title,
+                        contentType: a.content_type,
+                        previewable: a.previewable,
+                      })}
                       previewable={a.previewable}
                       onOpen={a.previewable ? (intended) => handleOpenArtifact(_summaryToMeta(a), intended) : undefined}
                       onDownload={a.download_run_id && a.download_filename ? () => handleDownloadArtifact(a) : undefined}

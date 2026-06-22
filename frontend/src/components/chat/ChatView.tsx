@@ -62,11 +62,14 @@ import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
 import {
   buildRunSkillPanelData,
+  collectHiddenPinnedRunDownloads,
   formatArtifactSize,
   getRunSkillOutputDisplayType,
+  isHiddenPinnedRunSkillPart,
   isStoredHtmlArtifact,
   openRunSkillArtifact,
   parseRunSkillResult,
+  type HiddenPinnedRunDownload,
 } from "@/lib/run-skill-artifacts";
 import {
   isToolInvocationComplete,
@@ -1020,8 +1023,104 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
 
 // ─── Message Bubble ─────────────────────────────────────────────────
 
+type GeneratedFileDownloadEntry = HiddenPinnedRunDownload & {
+  cancelled?: boolean;
+};
+
+function GeneratedFileDownloadStrip({ entries }: { entries: GeneratedFileDownloadEntry[] }) {
+  if (entries.length === 0) return null;
+
+  return (
+    <div className="mt-3 flex flex-col gap-2 border-t border-border-faint pt-3">
+      {entries.map((entry) => (
+        <GeneratedFileDownloadEntryStrip key={entry.toolCallId} entry={entry} />
+      ))}
+    </div>
+  );
+}
+
+function GeneratedFileDownloadEntryStrip({ entry }: { entry: GeneratedFileDownloadEntry }) {
+  const { user } = useAuth();
+  const canSaveArtifacts = user?.role === "admin" || user?.role === "member";
+  const { isSaved, isSaving, saveArtifact } = useSavedArtifacts(canSaveArtifacts ? entry.runId : null);
+
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
+      {entry.cancelled ? (
+        <Badge
+          variant="outline"
+          className="h-6 shrink-0 border-muted-foreground/30 px-2 text-[11px] text-muted-foreground"
+          title="该结果在用户取消执行后返回;底层工具继续运行至完成,结果仍被保留"
+        >
+          已取消后返回
+        </Badge>
+      ) : null}
+      {entry.artifacts.map((artifact, i) => {
+        const filePath = artifact.path || artifact.name;
+        return (
+          <React.Fragment key={`${filePath}-${i}`}>
+            <Button
+              variant="outline"
+              size="sm"
+              className="min-w-0 max-w-full text-xs"
+              onClick={() => {
+                downloadChatArtifact(entry.runId, filePath, artifact.name).catch(
+                  (err: unknown) => toast.error(err instanceof Error ? err.message : "下载失败，您可能没有权限访问此文件"),
+                );
+              }}
+            >
+              <FileText className="mr-1.5 h-3.5 w-3.5 shrink-0" />
+              <span className="min-w-0 truncate">{artifact.name}</span>
+              {artifact.size_bytes ? (
+                <span className="ml-1 shrink-0">({formatArtifactSize(artifact.size_bytes)})</span>
+              ) : null}
+            </Button>
+            {canSaveArtifacts ? (
+              <Button
+                variant={isSaved(filePath) ? "secondary" : "outline"}
+                size="sm"
+                className="text-xs"
+                disabled={isSaving(filePath)}
+                onClick={() => {
+                  void saveArtifact(filePath, artifact.name)
+                    .then((result) => {
+                      toast.success(result.already_saved ? "已在资料库中" : "已保存到资料库");
+                    })
+                    .catch((err: unknown) => {
+                      toast.error(err instanceof Error ? err.message : "保存失败");
+                    });
+                }}
+              >
+                {isSaving(filePath) ? (
+                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                ) : isSaved(filePath) ? (
+                  <Check className="mr-1.5 h-3.5 w-3.5" />
+                ) : (
+                  <FolderPlus className="mr-1.5 h-3.5 w-3.5" />
+                )}
+                {isSaving(filePath)
+                  ? "保存中"
+                  : isSaved(filePath)
+                    ? "已保存"
+                    : "保存到资料库"}
+              </Button>
+            ) : null}
+          </React.Fragment>
+        );
+      })}
+    </div>
+  );
+}
+
 const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifact, autoOpenedRef, hydratedRef, isStreaming = false, chatArtifactsEnabled = false, isLatestAssistantMessage = false, isInitialHistoryMessage = false, runProgressByToolCall = {} }: { message: Message; onOpenArtifact?: (data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => void; autoOpenedRef?: React.RefObject<Set<string>>; hydratedRef?: React.RefObject<boolean>; isStreaming?: boolean; chatArtifactsEnabled?: boolean; isLatestAssistantMessage?: boolean; isInitialHistoryMessage?: boolean; runProgressByToolCall?: Record<string, RunProgressState> }) {
   const isUser = message.role === "user";
+  const hiddenPinnedRunDownloads = useMemo<GeneratedFileDownloadEntry[]>(() => {
+    if (isUser) return [];
+    return collectHiddenPinnedRunDownloads(message.parts).map((entry) => ({
+      ...entry,
+      cancelled: runProgressByToolCall[entry.toolCallId]?.status === "cancelled",
+    }));
+  }, [isUser, message.parts, runProgressByToolCall]);
 
   return (
     <div className={cn("flex w-full gap-3", isUser ? "justify-end" : "justify-start")}>
@@ -1131,14 +1230,11 @@ const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifac
               }
               if (part.type === "tool-invocation" && "toolInvocation" in part) {
                 // Pinned-skill sessions: backend writes a synthetic tool_call per
-                // user turn paired with an assistant text summary. The tool card
-                // adds nothing for the user — hide it when a text reply follows,
-                // so the UI feels like a pure conversation. Artifacts still
-                // auto-open in the side panel.
+                // user turn paired with an assistant text summary. Keep this
+                // predicate shared with the download collector so the hidden card
+                // and replacement strip cannot drift apart.
                 const toolCallId = String(part.toolInvocation.toolCallId || "");
-                const isPinnedSynthetic = toolCallId.startsWith("pinned-");
-                const hasFollowingText = message.parts!.slice(i + 1).some((p) => p.type === "text");
-                if (isPinnedSynthetic && hasFollowingText) {
+                if (isHiddenPinnedRunSkillPart(message.parts, i)) {
                   return null;
                 }
                 return (
@@ -1166,6 +1262,9 @@ const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifac
                 )}
               </>
             )}
+        {!isUser && hiddenPinnedRunDownloads.length > 0 ? (
+          <GeneratedFileDownloadStrip entries={hiddenPinnedRunDownloads} />
+        ) : null}
       </div>
 
       {/* Message action bar (copy) */}
@@ -1192,6 +1291,8 @@ const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifac
     const nextKeys = Object.keys(nextRP || {});
     if (prevKeys.length !== nextKeys.length) return false;
     for (const k of prevKeys) {
+      if (!nextRP || !(k in nextRP)) return false;
+      if ((prevRP?.[k]?.status ?? "") !== (nextRP?.[k]?.status ?? "")) return false;
       if ((prevRP?.[k]?.events?.length ?? 0) !== (nextRP?.[k]?.events?.length ?? 0)) return false;
     }
   }

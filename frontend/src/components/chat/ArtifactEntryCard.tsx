@@ -8,6 +8,7 @@ import type { ArtifactPanelData } from "./ArtifactPanel";
 type ArtifactEntryCardProps = {
   meta: ArtifactMeta;
   subtitle?: string;
+  typeLabel?: string;
   previewable?: boolean;
   onOpen?: (data: ArtifactPanelData) => void;
   onDownload?: () => void;
@@ -52,6 +53,7 @@ function _typeLabel(meta: ArtifactMeta, previewable: boolean): string {
 export function ArtifactEntryCard({
   meta,
   subtitle,
+  typeLabel,
   previewable = true,
   onOpen,
   onDownload,
@@ -95,7 +97,7 @@ export function ArtifactEntryCard({
       <div className="min-w-0 flex-1">
         <div className="truncate text-sm font-medium text-foreground">{meta.title}</div>
         <div className="truncate text-xs text-muted-foreground">
-          {_typeLabel(meta, previewable)}
+          {typeLabel ?? _typeLabel(meta, previewable)}
           {subtitle ? ` · ${subtitle}` : ""}
         </div>
       </div>

@@ -38,6 +38,34 @@ export type RunSkillPanelData = {
 
 export type RunSkillOutputDisplayType = "html" | "markdown" | "text";
 
+export type RunSkillDownloadMessagePart = {
+  type?: string;
+  toolInvocation?: {
+    toolCallId?: unknown;
+    toolName?: unknown;
+    result?: unknown;
+  };
+};
+
+export type HiddenPinnedRunDownload = {
+  toolCallId: string;
+  runId: string;
+  artifacts: RunSkillArtifactFile[];
+};
+
+export function isHiddenPinnedRunSkillPart(
+  parts: readonly RunSkillDownloadMessagePart[] | undefined,
+  index: number,
+): boolean {
+  const part = parts?.[index];
+  if (!part || part.type !== "tool-invocation") return false;
+  const invocation = part.toolInvocation;
+  if (!invocation || invocation.toolName !== "run_skill") return false;
+  const toolCallId = String(invocation.toolCallId || "");
+  if (!toolCallId.startsWith("pinned-")) return false;
+  return Boolean(parts?.slice(index + 1).some((p) => p.type === "text"));
+}
+
 export function parseRunSkillResult(result: unknown): RunSkillResultPayload | null {
   if (!result) return null;
   if (typeof result === "string") {
@@ -51,6 +79,60 @@ export function parseRunSkillResult(result: unknown): RunSkillResultPayload | nu
     return result as RunSkillResultPayload;
   }
   return null;
+}
+
+function normalizeRunSkillArtifacts(value: unknown): RunSkillArtifactFile[] {
+  if (!Array.isArray(value)) return [];
+  const artifacts: RunSkillArtifactFile[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object") continue;
+    const candidate = item as Partial<RunSkillArtifactFile>;
+    if (typeof candidate.name !== "string" || !candidate.name.trim()) continue;
+    const artifact: RunSkillArtifactFile = { name: candidate.name };
+    if (typeof candidate.path === "string" && candidate.path.trim()) {
+      artifact.path = candidate.path;
+    }
+    if (typeof candidate.size_bytes === "number" && Number.isFinite(candidate.size_bytes)) {
+      artifact.size_bytes = candidate.size_bytes;
+    }
+    artifacts.push(artifact);
+  }
+  return artifacts;
+}
+
+export function collectHiddenPinnedRunDownloads(
+  parts: readonly RunSkillDownloadMessagePart[] | undefined,
+): HiddenPinnedRunDownload[] {
+  if (!parts || parts.length === 0) return [];
+  const downloads: HiddenPinnedRunDownload[] = [];
+  const seen = new Set<string>();
+
+  for (let index = 0; index < parts.length; index += 1) {
+    if (!isHiddenPinnedRunSkillPart(parts, index)) continue;
+    const invocation = parts[index]?.toolInvocation;
+    const parsed = parseRunSkillResult(invocation?.result);
+    const runId = typeof parsed?.run_id === "string" ? parsed.run_id : "";
+    if (!runId) continue;
+
+    const artifacts = normalizeRunSkillArtifacts(parsed?.artifacts);
+    const uniqueArtifacts: RunSkillArtifactFile[] = [];
+    for (const artifact of artifacts) {
+      const filePath = artifact.path || artifact.name;
+      const key = `${runId}\u0000${filePath}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      uniqueArtifacts.push(artifact);
+    }
+    if (uniqueArtifacts.length > 0) {
+      downloads.push({
+        toolCallId: String(invocation?.toolCallId || ""),
+        runId,
+        artifacts: uniqueArtifacts,
+      });
+    }
+  }
+
+  return downloads;
 }
 
 export function getRunSkillOutputDisplayType(

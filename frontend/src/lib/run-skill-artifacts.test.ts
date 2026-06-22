@@ -4,8 +4,10 @@
  */
 import {
   buildRunSkillPanelData,
+  collectHiddenPinnedRunDownloads,
   formatArtifactSize,
   getRunSkillOutputDisplayType,
+  isHiddenPinnedRunSkillPart,
   isStoredHtmlArtifact,
   parseRunSkillResult,
 } from "./run-skill-artifacts";
@@ -104,6 +106,179 @@ test("getRunSkillOutputDisplayType treats plain text output as directly displaya
 test("formatArtifactSize formats kilobytes and ignores empty values", () => {
   assert(formatArtifactSize() === "");
   assert(formatArtifactSize(1536) === "1.5KB");
+});
+
+test("isHiddenPinnedRunSkillPart only hides pinned run_skill parts followed by text", () => {
+  const hiddenParts = [
+    {
+      type: "tool-invocation",
+      toolInvocation: {
+        toolCallId: "pinned-turn-1",
+        toolName: "run_skill",
+        result: "{}",
+      },
+    },
+    { type: "text", text: "技能执行完成。" },
+  ];
+  assert(isHiddenPinnedRunSkillPart(hiddenParts, 0) === true);
+
+  const ordinaryParts = [
+    {
+      type: "tool-invocation",
+      toolInvocation: {
+        toolCallId: "toolu-1",
+        toolName: "run_skill",
+        result: "{}",
+      },
+    },
+    { type: "text", text: "done" },
+  ];
+  assert(isHiddenPinnedRunSkillPart(ordinaryParts, 0) === false);
+
+  const noFollowingText = [
+    {
+      type: "tool-invocation",
+      toolInvocation: {
+        toolCallId: "pinned-turn-2",
+        toolName: "run_skill",
+        result: "{}",
+      },
+    },
+  ];
+  assert(isHiddenPinnedRunSkillPart(noFollowingText, 0) === false);
+
+  const nonRunSkill = [
+    {
+      type: "tool-invocation",
+      toolInvocation: {
+        toolCallId: "pinned-turn-3",
+        toolName: "search",
+        result: "{}",
+      },
+    },
+    { type: "text", text: "done" },
+  ];
+  assert(isHiddenPinnedRunSkillPart(nonRunSkill, 0) === false);
+});
+
+test("collectHiddenPinnedRunDownloads extracts artifacts from hidden pinned run_skill results", () => {
+  const downloads = collectHiddenPinnedRunDownloads([
+    {
+      type: "tool-invocation",
+      toolInvocation: {
+        toolCallId: "pinned-turn-1",
+        toolName: "run_skill",
+        result: JSON.stringify({
+          run_id: "run-1",
+          artifacts: [
+            { name: "slides.pptx", path: "output/slides.pptx", size_bytes: 2048 },
+            { name: "notes.md", size_bytes: 512 },
+          ],
+        }),
+      },
+    },
+    { type: "text", text: "PPT 已生成。" },
+  ]);
+
+  assert(downloads.length === 1);
+  assert(downloads[0].toolCallId === "pinned-turn-1");
+  assert(downloads[0].runId === "run-1");
+  assert(downloads[0].artifacts.length === 2);
+  assert(downloads[0].artifacts[0].path === "output/slides.pptx");
+  assert(downloads[0].artifacts[1].name === "notes.md");
+});
+
+test("collectHiddenPinnedRunDownloads dedupes by run and path or name", () => {
+  const downloads = collectHiddenPinnedRunDownloads([
+    {
+      type: "tool-invocation",
+      toolInvocation: {
+        toolCallId: "pinned-turn-1",
+        toolName: "run_skill",
+        result: {
+          run_id: "run-1",
+          artifacts: [
+            { name: "slides.pptx", path: "output/slides.pptx" },
+            { name: "slides-copy.pptx", path: "output/slides.pptx" },
+            { name: "summary.md" },
+            { name: "summary.md" },
+            { name: "" },
+            { path: "output/no-name.txt" },
+          ],
+        },
+      },
+    },
+    { type: "text", text: "done" },
+  ]);
+
+  assert(downloads.length === 1);
+  assert(downloads[0].artifacts.length === 2);
+  assert(downloads[0].artifacts[0].name === "slides.pptx");
+  assert(downloads[0].artifacts[1].name === "summary.md");
+});
+
+test("collectHiddenPinnedRunDownloads ignores visible, incomplete, or fileless tool results", () => {
+  const visibleDownloads = collectHiddenPinnedRunDownloads([
+    {
+      type: "tool-invocation",
+      toolInvocation: {
+        toolCallId: "toolu-ordinary",
+        toolName: "run_skill",
+        result: {
+          run_id: "run-ordinary",
+          artifacts: [{ name: "ordinary.pptx" }],
+        },
+      },
+    },
+    { type: "text", text: "ordinary done" },
+  ]);
+  assert(visibleDownloads.length === 0);
+
+  const incompleteDownloads = collectHiddenPinnedRunDownloads([
+    {
+      type: "tool-invocation",
+      toolInvocation: {
+        toolCallId: "pinned-no-text",
+        toolName: "run_skill",
+        result: {
+          run_id: "run-no-text",
+          artifacts: [{ name: "hidden.docx" }],
+        },
+      },
+    },
+  ]);
+  assert(incompleteDownloads.length === 0);
+
+  const filelessDownloads = collectHiddenPinnedRunDownloads([
+    {
+      type: "tool-invocation",
+      toolInvocation: {
+        toolCallId: "pinned-no-artifacts",
+        toolName: "run_skill",
+        result: {
+          run_id: "run-no-artifacts",
+          artifacts: [],
+        },
+      },
+    },
+    { type: "text", text: "pinned no artifacts done" },
+  ]);
+  assert(filelessDownloads.length === 0);
+
+  const missingRunDownloads = collectHiddenPinnedRunDownloads([
+    {
+      type: "tool-invocation",
+      toolInvocation: {
+        toolCallId: "pinned-no-run",
+        toolName: "run_skill",
+        result: {
+          artifacts: [{ name: "missing-run-id.pptx" }],
+        },
+      },
+    },
+    { type: "text", text: "pinned no run done" },
+  ]);
+  assert(missingRunDownloads.length === 0);
 });
 
 // v5: artifact_metas propagation

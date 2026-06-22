@@ -21,8 +21,10 @@ export type MessageSegment =
       artifactId?: string;
     };
 
+// Live client parsing intentionally rejects unknown attributes. Persisted
+// artifacts are normalized by the backend into this canonical type/title form.
 const ARTIFACT_RE =
-  /<artifact\s+type="([^"]+)"(?:\s+title="([^"]*)")?[^>]*>([\s\S]*?)<\/artifact>/;
+  /<artifact\s+type="([^"]+)"(?:\s+title="([^"]*)")?>([\s\S]*?)<\/artifact>/;
 
 const OPEN_RE = /<artifact\s/g;
 const CLOSE_STR = "</artifact>";
