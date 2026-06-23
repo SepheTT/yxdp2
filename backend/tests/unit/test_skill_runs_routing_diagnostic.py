@@ -39,6 +39,7 @@ class SkillRunsRoutingDiagnosticTests(unittest.TestCase):
             ("GET", ""),
             ("GET", "/{run_id}"),
             ("GET", "/{run_id}/events"),
+            ("GET", "/{run_id}/chart-qc-0603/recognition"),
             ("POST", "/{run_id}/cancel"),
             ("GET", "/{run_id}/case-processing/summary"),
             ("GET", "/{run_id}/case-processing/pages"),
@@ -62,7 +63,7 @@ class SkillRunsRoutingDiagnosticTests(unittest.TestCase):
 
     def test_production_skill_runs_view_consumer_roster_matches_diagnostic(self):
         expected_counts = {
-            "api/v1/chat.py": 4,
+            "api/v1/chat.py": 1,
             "services/audit_service.py": 2,
             "services/general_task_service.py": 1,
             "services/run_artifact_service.py": 1,
