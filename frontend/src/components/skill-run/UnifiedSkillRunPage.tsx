@@ -49,13 +49,15 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { AlertTriangle, FileText, Loader2, RefreshCw, Shield, Upload } from "lucide-react";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { AlertTriangle, ChevronDown, ChevronRight, FileText, Loader2, RefreshCw, Shield, Upload } from "lucide-react";
 import { PlatformContextSection } from "@/components/review-detail/PlatformContextSection";
 import { PilotStatusBanner, isTableBatchPilotReport, isTableBatchPilotSchema } from "@/components/PilotStatusBanner";
 import { RunReportTableBatch } from "@/components/RunReportTableBatch";
 import { WorkflowTracePanel } from "@/components/workflow/WorkflowTracePanel";
 import { CheckpointOutcomesPanel, type CheckpointOutcome, type OutcomeSummary } from "@/components/observation/CheckpointOutcomesPanel";
 import { ChartQc0603ResultPanel } from "@/components/skill-run/ChartQc0603ResultPanel";
+import { RunExecutionTimelinePanel } from "@/components/skill-run/RunExecutionTimelinePanel";
 import { SkillRunsMaintenanceNotice, useSkillRunsMaintenanceStatus } from "./SkillRunsMaintenanceNotice";
 import {
   getSkillRunEventStatusMeta,
@@ -423,6 +425,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
   const [runDetail, setRunDetail] = useState<SkillRunDetail | null>(null);
   const [runEvents, setRunEvents] = useState<SkillRunEvent[]>([]);
+  const [rawRunEventsOpen, setRawRunEventsOpen] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
   const maintenanceStatus = useSkillRunsMaintenanceStatus();
   const runStatusMeta = getSkillRunStatusMeta(runDetail?.status);
@@ -2035,6 +2038,11 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                   </Alert>
                 ) : null}
 
+                <RunExecutionTimelinePanel
+                  events={runEvents}
+                  runStatus={runDetail?.status}
+                />
+
                 {hasChartQc0603Result ? (
                   <div className="space-y-3">
                     <Label>0603 质控结果</Label>
@@ -2305,41 +2313,53 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                   <PlatformContextSection context={runDetail.platform_context} />
                 )}
 
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between gap-3">
-                    <Label>运行事件</Label>
-                    <span className="text-xs text-muted-foreground">{runEvents.length} 条</span>
-                  </div>
-                  {runEvents.length > 0 ? (
-                    <div className="space-y-3">
-                      {runEvents.map((event) => {
-                        const eventStatusMeta = getSkillRunEventStatusMeta(event.status);
-                        return (
-                        <div
-                          key={event.event_id}
-                          className="rounded-[12px] border border-border-faint bg-background px-4 py-3"
-                        >
-                          <div className="flex flex-wrap items-center gap-2">
-                            <Badge variant={eventStatusMeta.badge}>{eventStatusMeta.label}</Badge>
-                            <span className="text-sm font-medium">{event.label || event.event_type}</span>
-                            <span className="text-xs text-muted-foreground">#{event.seq}</span>
-                          </div>
-                          {event.detail ? (
-                            <p className="mt-2 text-sm leading-6 text-muted-foreground">{event.detail}</p>
-                          ) : null}
-                          {event.created_at ? (
-                            <p className="mt-2 text-xs text-muted-foreground">{formatDateTime(event.created_at)}</p>
-                          ) : null}
+                <Collapsible open={rawRunEventsOpen} onOpenChange={setRawRunEventsOpen}>
+                  <div className="rounded-[12px] border border-dashed border-border-faint bg-background">
+                    <CollapsibleTrigger className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left">
+                      <div className="space-y-1">
+                        <div className="text-sm font-medium">高级调试 / 原始事件</div>
+                        <div className="text-xs text-muted-foreground">
+                          默认收起。这里保留后端原始事件 label/detail，仅排障时查看。
                         </div>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <div className="rounded-[12px] border border-dashed border-border-faint px-4 py-6 text-sm text-muted-foreground">
-                      暂无事件；如果任务仍在运行，可以点击“刷新”继续查看。
-                    </div>
-                  )}
-                </div>
+                      </div>
+                      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                        <span>{runEvents.length} 条</span>
+                        {rawRunEventsOpen ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
+                      </div>
+                    </CollapsibleTrigger>
+                    <CollapsibleContent>
+                      <div className="space-y-3 border-t border-border-faint px-4 py-4">
+                        {runEvents.length > 0 ? (
+                          runEvents.map((event) => {
+                            const eventStatusMeta = getSkillRunEventStatusMeta(event.status);
+                            return (
+                              <div
+                                key={event.event_id}
+                                className="rounded-[12px] border border-border-faint bg-secondary px-4 py-3"
+                              >
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <Badge variant={eventStatusMeta.badge}>{eventStatusMeta.label}</Badge>
+                                  <span className="text-sm font-medium">{event.label || event.event_type}</span>
+                                  <span className="text-xs text-muted-foreground">#{event.seq}</span>
+                                </div>
+                                {event.detail ? (
+                                  <p className="mt-2 text-sm leading-6 text-muted-foreground">{event.detail}</p>
+                                ) : null}
+                                {event.created_at ? (
+                                  <p className="mt-2 text-xs text-muted-foreground">{formatDateTime(event.created_at)}</p>
+                                ) : null}
+                              </div>
+                            );
+                          })
+                        ) : (
+                          <div className="rounded-[12px] border border-dashed border-border-faint px-4 py-6 text-sm text-muted-foreground">
+                            暂无事件；如果任务仍在运行，可以点击“刷新”继续查看。
+                          </div>
+                        )}
+                      </div>
+                    </CollapsibleContent>
+                  </div>
+                </Collapsible>
               </CardContent>
             </Card>
           ) : null}
