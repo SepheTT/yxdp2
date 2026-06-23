@@ -175,5 +175,18 @@ test("successful case runs without completed events prefer latest done step over
   assert(current?.title === "生成报告", `unexpected case success title: ${current?.title}`);
 });
 
+test("real case completion aliases map to readable completion labels", () => {
+  const items = mapSkillRunEventsToTimeline([
+    event({ seq: 1, event_type: "done", status: "done", label: "完成任务" }),
+    event({ seq: 2, event_type: "skill_succeeded", status: "succeeded", label: "技能运行完成" }),
+    event({ seq: 3, event_type: "complete", status: "success", label: "已完成" }),
+  ]);
+  const current = pickCurrentTimelineItem(items, "success");
+  const skillSucceeded = items.find((item) => item.eventType === "skill_succeeded");
+
+  assert(current?.title === "运行完成", `unexpected real case completion title: ${current?.title}`);
+  assert(skillSucceeded?.title === "技能运行完成", `unexpected skill_succeeded title: ${skillSucceeded?.title}`);
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

@@ -21,9 +21,9 @@ export type ExecutionTimelineItem = {
   rawEventForDebug: SkillRunEvent;
 };
 
-const TERMINAL_STATUSES = new Set(["done", "success", "failed", "error", "cancelled", "blocked"]);
+const TERMINAL_STATUSES = new Set(["done", "success", "succeeded", "failed", "error", "cancelled", "blocked"]);
 const ACTIVE_STATUSES = new Set(["running", "progress", "start", "queued", "enqueueing"]);
-const SUCCESS_RUN_STATUSES = new Set(["success", "done", "completed"]);
+const SUCCESS_RUN_STATUSES = new Set(["success", "succeeded", "done", "completed"]);
 
 function text(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
@@ -137,7 +137,7 @@ function statusKey(value: string | null | undefined): string {
 }
 
 function isTerminalEvent(item: ExecutionTimelineItem): boolean {
-  return TERMINAL_STATUSES.has(statusKey(item.status)) || ["completed"].includes(item.eventType);
+  return TERMINAL_STATUSES.has(statusKey(item.status)) || ["completed", "complete", "skill_succeeded"].includes(item.eventType);
 }
 
 function isActiveEvent(item: ExecutionTimelineItem): boolean {
@@ -151,8 +151,11 @@ function isSuccessfulRunStatus(value: string | null | undefined): boolean {
 function isSuccessfulEvent(item: ExecutionTimelineItem): boolean {
   const status = statusKey(item.status);
   return item.eventType === "completed"
+    || item.eventType === "complete"
+    || item.eventType === "skill_succeeded"
     || item.eventType === "done"
     || status === "success"
+    || status === "succeeded"
     || status === "done";
 }
 
@@ -200,9 +203,12 @@ export function mapSkillRunEventToTimelineItem(event: SkillRunEvent): ExecutionT
   } else if (eventType === "required_coverage_failed") {
     category = "validation";
     title = "必查覆盖观察失败";
-  } else if (eventType === "completed") {
+  } else if (eventType === "completed" || eventType === "complete") {
     category = "system";
     title = "运行完成";
+  } else if (eventType === "skill_succeeded") {
+    category = "system";
+    title = text(event.label) || "技能运行完成";
   } else if (["start", "done", "error", "skip"].includes(eventType)) {
     category = "workflow";
     title = caseStepLabel(event, payload);
