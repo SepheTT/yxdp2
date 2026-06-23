@@ -1014,6 +1014,28 @@ export type SkillRunEventsResponse = {
   items: SkillRunEvent[];
 };
 
+export type SkillRunProgressEvent = {
+  event_id?: string | null;
+  run_id?: string | null;
+  seq: number;
+  event_type: string;
+  status: string;
+  category: "llm" | "tool" | "workflow" | "artifact" | "validation" | "system" | "unknown" | string;
+  title: string;
+  summary?: string | null;
+  created_at?: string | null;
+};
+
+export type SkillRunProgressResponse = {
+  run_id: string;
+  runner_scope: SkillScope;
+  status: RunStatus | string;
+  current_step?: SkillRunProgressEvent | null;
+  events: SkillRunProgressEvent[];
+  next_after_seq: number;
+  event_count: number;
+};
+
 export type SkillRunDetail = {
   run_id: string;
   runner_scope: SkillScope;
@@ -7345,6 +7367,15 @@ export async function getUnifiedSkillRunEvents(
 ): Promise<SkillRunEventsResponse> {
   return requestJson<SkillRunEventsResponse>(
     withQuery(`/skill-runs/${runId}/events`, { after_seq: afterSeq }),
+  );
+}
+
+export async function getUnifiedSkillRunProgress(
+  runId: string,
+  afterSeq = 0,
+): Promise<SkillRunProgressResponse> {
+  return requestJson<SkillRunProgressResponse>(
+    withQuery(`/skill-runs/${runId}/progress`, { after_seq: afterSeq }),
   );
 }
 

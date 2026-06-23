@@ -946,6 +946,100 @@ class TestGetSkillRuns(_SkillRunsApiBase):
         self.assertEqual(data["items"][0]["seq"], 2)
         self.assertEqual(data["items"][0]["event_type"], "complete")
 
+    @patch("app.services.skill_run_router_service.list_general_run_events")
+    @patch("app.services.skill_run_router_service.check_object_read_access", return_value=None)
+    @patch("app.services.skill_run_router_service.fetch_one")
+    @patch("app.services.skill_run_router_service.get_settings")
+    def test_get_skill_runs_progress_returns_product_facing_general_events(
+        self,
+        mock_settings,
+        mock_fetch_one,
+        _mock_acl,
+        mock_list_general_run_events,
+    ):
+        mock_settings.return_value.feature_general_engine = True
+        mock_fetch_one.return_value = {"run_id": "run-general-progress", "runner_scope": "general", "status": "success"}
+        mock_list_general_run_events.return_value = [
+            {
+                "event_id": "evt-1",
+                "run_id": "run-general-progress",
+                "seq": 1,
+                "event_type": "tool_call_started",
+                "status": "running",
+                "label": "execute_command",
+                "detail": "python3 /skill/scripts/parse_ppi_prescriptions.py --input /input/source.xlsx",
+                "payload": {
+                    "tool": "execute_command",
+                    "args": {"command": "python3 /skill/scripts/parse_ppi_prescriptions.py --input /input/source.xlsx"},
+                    "display_title": "解析 PPI 处方表",
+                    "display_summary": "source.xlsx → result.json",
+                },
+                "created_at": "2026-04-01T00:00:00Z",
+            },
+            {
+                "event_id": "evt-2",
+                "run_id": "run-general-progress",
+                "seq": 2,
+                "event_type": "completed",
+                "status": "done",
+                "label": "completed",
+                "detail": "",
+                "payload": {"display_title": "运行完成", "display_summary": "生成 1 个结果文件"},
+                "created_at": "2026-04-01T00:00:03Z",
+            },
+        ]
+
+        resp = self.client.get("/api/v1/skill-runs/run-general-progress/progress?after_seq=0")
+
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()["data"]
+        self.assertEqual(data["runner_scope"], "general")
+        self.assertEqual(data["status"], "success")
+        self.assertEqual(data["next_after_seq"], 2)
+        self.assertEqual(data["event_count"], 2)
+        self.assertEqual(data["current_step"]["title"], "运行完成")
+        self.assertEqual(data["events"][0]["title"], "解析 PPI 处方表")
+        self.assertEqual(data["events"][0]["summary"], "source.xlsx → result.json")
+        self.assertNotIn("payload", data["events"][0])
+        self.assertNotIn("detail", data["events"][0])
+        self.assertNotIn("/input", str(data["events"][0]))
+        mock_list_general_run_events.assert_called_once_with(self.mock_conn, "run-general-progress", after_seq=0)
+
+    @patch("app.services.skill_run_router_service.get_progress")
+    @patch("app.services.skill_run_router_service.check_review_read_access", return_value=None)
+    @patch("app.services.skill_run_router_service.fetch_one")
+    def test_get_skill_runs_progress_returns_product_facing_case_events(
+        self,
+        mock_fetch_one,
+        _mock_acl,
+        mock_get_progress,
+    ):
+        mock_fetch_one.return_value = {"run_id": "run-case-progress", "runner_scope": "case", "status": "success"}
+        mock_get_progress.return_value = {
+            "events": [
+                {"type": "enqueueing", "status": "enqueueing", "label": "排队中"},
+                {"node": "extract_patient_facts", "status": "running", "label": "提取病例事实", "detail": "raw"},
+                {"type": "complete", "status": "success", "node": "__complete__", "label": "完成任务"},
+            ]
+        }
+
+        resp = self.client.get("/api/v1/skill-runs/run-case-progress/progress?after_seq=2")
+
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()["data"]
+        self.assertEqual(data["runner_scope"], "case")
+        self.assertEqual(data["current_step"]["title"], "运行完成")
+        self.assertEqual(len(data["events"]), 1)
+        self.assertEqual(data["events"][0]["seq"], 3)
+        self.assertEqual(data["events"][0]["title"], "运行完成")
+        self.assertNotIn("payload", data["events"][0])
+        self.assertNotIn("detail", data["events"][0])
+
+        resp_all = self.client.get("/api/v1/skill-runs/run-case-progress/progress?after_seq=0")
+        first_event = resp_all.json()["data"]["events"][0]
+        self.assertEqual(first_event["title"], "排队中")
+        self.assertEqual(first_event["category"], "system")
+
     @patch("app.services.skill_run_router_service._abort_review_workflow_job", new_callable=AsyncMock)
     @patch("app.services.skill_run_router_service.record_review_cancelled_broadcast")
     @patch("app.services.skill_run_router_service.push_complete")

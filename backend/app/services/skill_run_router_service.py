@@ -1840,3 +1840,235 @@ def get_skill_run_events(
     if not items:
         items = list_review_run_events(conn, run_id, after_seq=after_seq)
     return {"runner_scope": "case", "items": items}
+
+
+_PROGRESS_TERMINAL_STATUSES = {"done", "success", "succeeded", "failed", "error", "cancelled", "blocked"}
+_PROGRESS_ACTIVE_STATUSES = {"running", "progress", "start", "queued", "enqueueing"}
+_PROGRESS_SUCCESS_RUN_STATUSES = {"success", "succeeded", "done", "completed"}
+
+
+def _progress_text(value: Any) -> str:
+    return str(value or "").strip() if value is not None else ""
+
+
+def _progress_payload(event: dict[str, Any]) -> dict[str, Any]:
+    payload = event.get("payload")
+    return payload if isinstance(payload, dict) else {}
+
+
+def _progress_status_key(value: Any) -> str:
+    return _progress_text(value).lower()
+
+
+def _progress_category(event_type: str) -> str:
+    if event_type == "llm_round_started":
+        return "llm"
+    if event_type in {"tool_call_started", "tool_call_finished", "tool_call_failed", "tool_call"}:
+        return "tool"
+    if event_type == "artifact_collected":
+        return "artifact"
+    if event_type == "required_coverage_failed":
+        return "validation"
+    if event_type in {
+        "queued",
+        "enqueueing",
+        "started",
+        "skill_started",
+        "completed",
+        "complete",
+        "skill_succeeded",
+        "cancelled_broadcast",
+    }:
+        return "system"
+    if event_type in {"start", "done", "error", "skip"}:
+        return "workflow"
+    return "unknown"
+
+
+def _progress_default_title(event: dict[str, Any]) -> str:
+    event_type = _progress_text(event.get("event_type")) or "unknown"
+    payload = _progress_payload(event)
+    if event_type == "llm_round_started":
+        return "正在规划下一步"
+    if event_type == "tool_call_started":
+        return "正在调用工具"
+    if event_type == "tool_call_finished":
+        return "工具调用完成"
+    if event_type == "tool_call_failed":
+        return "工具调用失败"
+    if event_type == "artifact_collected":
+        return "已生成结果文件"
+    if event_type == "required_coverage_failed":
+        return "必查覆盖观察失败"
+    if event_type in {"queued", "enqueueing"}:
+        return _progress_text(event.get("label")) or "排队中"
+    if event_type in {"started", "skill_started"}:
+        return _progress_text(event.get("label")) or "开始执行"
+    if event_type in {"completed", "complete"}:
+        return "运行完成"
+    if event_type == "skill_succeeded":
+        return _progress_text(event.get("label")) or "技能运行完成"
+    if event_type in {"start", "done", "error", "skip"}:
+        return (
+            _progress_text(event.get("label"))
+            or _progress_text(payload.get("label"))
+            or _progress_text(payload.get("node"))
+            or _progress_text(payload.get("step"))
+            or "执行临床流程"
+        )
+    return _progress_text(event.get("label")) or "执行事件"
+
+
+def _normalize_progress_event(event: dict[str, Any]) -> dict[str, Any]:
+    payload = _progress_payload(event)
+    event_type = _progress_text(event.get("event_type")) or "unknown"
+    display_title = _progress_text(payload.get("display_title"))
+    display_summary = _progress_text(payload.get("display_summary"))
+    return {
+        "event_id": event.get("event_id"),
+        "run_id": event.get("run_id"),
+        "seq": int(event.get("seq") or 0),
+        "event_type": event_type,
+        "status": _progress_text(event.get("status")) or "progress",
+        "category": _progress_category(event_type),
+        "title": display_title or _progress_default_title(event),
+        "summary": display_summary or None,
+        "created_at": event.get("created_at"),
+    }
+
+
+def _progress_is_terminal_event(item: dict[str, Any]) -> bool:
+    return (
+        _progress_status_key(item.get("status")) in _PROGRESS_TERMINAL_STATUSES
+        or _progress_text(item.get("event_type")) in {"completed", "complete", "skill_succeeded"}
+    )
+
+
+def _progress_is_active_event(item: dict[str, Any]) -> bool:
+    return _progress_status_key(item.get("status")) in _PROGRESS_ACTIVE_STATUSES
+
+
+def _progress_is_successful_event(item: dict[str, Any]) -> bool:
+    status = _progress_status_key(item.get("status"))
+    event_type = _progress_text(item.get("event_type"))
+    return (
+        event_type in {"completed", "complete", "skill_succeeded", "done"}
+        or status in {"success", "succeeded", "done"}
+    )
+
+
+def _progress_priority(item: dict[str, Any]) -> int:
+    status = _progress_status_key(item.get("status"))
+    event_type = _progress_text(item.get("event_type"))
+    if status in {"failed", "error", "cancelled", "blocked"}:
+        return 800
+    if event_type in {"completed", "complete", "skill_succeeded"}:
+        return 700
+    if event_type == "tool_call_started":
+        return 600
+    if event_type == "llm_round_started":
+        return 550
+    if event_type == "start" and _progress_is_active_event(item):
+        return 520
+    if event_type in {"plan", "execute", "tool_call"} and _progress_is_active_event(item):
+        return 500
+    if not _progress_is_terminal_event(item):
+        return 300
+    return 100
+
+
+def _latest_progress_item(items: list[dict[str, Any]]) -> dict[str, Any] | None:
+    return max(items, key=lambda item: int(item.get("seq") or 0), default=None)
+
+
+def _pick_current_progress_step(items: list[dict[str, Any]], run_status: str | None) -> dict[str, Any] | None:
+    if not items:
+        return None
+    if _progress_status_key(run_status) in _PROGRESS_SUCCESS_RUN_STATUSES:
+        completed = _latest_progress_item([
+            item for item in items if _progress_text(item.get("event_type")) in {"completed", "complete", "skill_succeeded"}
+        ])
+        if completed:
+            return completed
+        successful = _latest_progress_item([item for item in items if _progress_is_successful_event(item)])
+        if successful:
+            return successful
+    return max(
+        items,
+        key=lambda item: (_progress_priority(item), int(item.get("seq") or 0)),
+        default=None,
+    )
+
+
+def get_skill_run_progress(
+    conn: Any,
+    run_id: str,
+    *,
+    after_seq: int,
+    user_id: str,
+    role: str,
+    department: str | None,
+    is_department_head: bool,
+) -> dict[str, Any]:
+    base_row = fetch_one(
+        conn,
+        """
+        SELECT run_id, runner_scope, status
+        FROM production_skill_runs_view
+        WHERE run_id = %s
+        """,
+        (run_id,),
+    )
+    if not base_row:
+        raise SkillRunRouteError(404, "skill run not found")
+
+    runner_scope = str(base_row.get("runner_scope") or "")
+    run_status = str(base_row.get("status") or "")
+
+    if runner_scope == "general":
+        _ensure_general_engine_enabled()
+        acl_error = check_object_read_access(
+            conn,
+            table_name="general_runs",
+            id_column="run_id",
+            id_value=run_id,
+            user_id=user_id,
+            role=role,
+            owner_column="user_id",
+        )
+        if acl_error == "not_found":
+            raise SkillRunRouteError(404, "skill run not found")
+        if acl_error:
+            raise SkillRunRouteError(403, "access denied")
+        raw_items = list_general_run_events(conn, run_id, after_seq=0)
+    else:
+        acl_error = check_review_read_access(
+            conn,
+            run_id=run_id,
+            user_id=user_id,
+            role=role,
+            department=department,
+            is_department_head=is_department_head,
+        )
+        if acl_error == "run_not_found":
+            raise SkillRunRouteError(404, "skill run not found")
+        if acl_error:
+            raise SkillRunRouteError(403, "access denied")
+        raw_items = _normalize_case_progress_events(run_id, after_seq=0)
+        if not raw_items:
+            raw_items = list_review_run_events(conn, run_id, after_seq=0)
+
+    all_items = [_normalize_progress_event(item) for item in raw_items]
+    visible_items = [item for item in all_items if int(item.get("seq") or 0) > after_seq]
+    current_step = _pick_current_progress_step(all_items, run_status)
+    next_after_seq = max([after_seq] + [int(item.get("seq") or 0) for item in all_items])
+
+    return {
+        "run_id": run_id,
+        "runner_scope": runner_scope or "case",
+        "status": run_status,
+        "current_step": current_step,
+        "events": visible_items,
+        "next_after_seq": next_after_seq,
+        "event_count": len(all_items),
+    }

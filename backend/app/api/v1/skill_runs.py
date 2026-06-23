@@ -32,6 +32,7 @@ from app.services.skill_run_router_service import (
     get_chart_qc_0603_recognition_detail,
     get_case_skill_run_review_detail,
     get_skill_run_events,
+    get_skill_run_progress,
     get_skill_run_detail,
     list_skill_runs,
     retry_case_skill_run,
@@ -220,6 +221,28 @@ def get_skill_run_events_endpoint(
 ):
     try:
         result = get_skill_run_events(
+            conn,
+            run_id,
+            after_seq=after_seq,
+            user_id=current_user.user_id,
+            role=current_user.role,
+            department=current_user.department,
+            is_department_head=current_user.is_department_head,
+        )
+    except SkillRunRouteError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    return ok(result)
+
+
+@router.get("/{run_id}/progress")
+def get_skill_run_progress_endpoint(
+    run_id: str,
+    after_seq: int = Query(default=0, ge=0),
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("viewer")),
+):
+    try:
+        result = get_skill_run_progress(
             conn,
             run_id,
             after_seq=after_seq,

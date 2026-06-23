@@ -39,6 +39,7 @@ class SkillRunsRoutingDiagnosticTests(unittest.TestCase):
             ("GET", ""),
             ("GET", "/{run_id}"),
             ("GET", "/{run_id}/events"),
+            ("GET", "/{run_id}/progress"),
             ("GET", "/{run_id}/chart-qc-0603/recognition"),
             ("POST", "/{run_id}/cancel"),
             ("GET", "/{run_id}/case-processing/summary"),
@@ -71,7 +72,7 @@ class SkillRunsRoutingDiagnosticTests(unittest.TestCase):
             "services/session_artifact_service.py": 1,
             "services/skill_lifecycle_service.py": 1,
             "services/skill_normalizer/ops_scan.py": 1,
-            "services/skill_run_router_service.py": 4,
+            "services/skill_run_router_service.py": 5,
         }
         actual_counts: dict[str, int] = {}
         for path in APP_ROOT.rglob("*.py"):
