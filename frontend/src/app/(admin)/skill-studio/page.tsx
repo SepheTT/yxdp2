@@ -450,148 +450,133 @@ export default function SkillStudioPage() {
 
         <PageSectionCard
           title="开始新工作"
-          description="创建、导入、管理已有 Skill；平台治理入口只对管理员显示。"
+          description={isAdmin ? "创建、导入、管理已有 Skill；治理入口收拢在管理员区。" : "创建、导入、搜索并运行已有 Skill。"}
+          headerClassName="px-5 py-3"
+          contentClassName="px-5 py-4"
         >
-          <div className="space-y-4 px-6 py-6">
-            <div className="grid gap-4 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)]">
-              <Card className="h-full border-border shadow-sm">
-                <CardContent className="flex h-full flex-col gap-4 p-5">
-                  <div className="space-y-2">
-                    <Badge variant="outline" className="text-[10px]">唯一创建入口</Badge>
-                    <div className="space-y-1">
-                      <div className="text-base font-semibold text-foreground">创建新 Skill</div>
-                      <p className="text-sm leading-6 text-muted-foreground">
-                        从统一创建向导开始，按业务目标选择通用任务、用药点评、病历方法或简单提示词。
-                      </p>
+          <div className="space-y-3">
+            <div className="grid gap-3 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)_minmax(0,1fr)]">
+              <div className="rounded-md border border-primary/20 bg-primary/5 px-4 py-3.5">
+                <div className="flex h-full flex-col gap-3">
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge variant="outline" className="bg-background/80 text-[10px]">唯一创建入口</Badge>
+                      <div className="text-sm font-semibold text-foreground">创建新 Skill</div>
                     </div>
+                    <p className="text-sm leading-5 text-muted-foreground">
+                      统一创建向导，按业务目标选择任务形态。
+                    </p>
                   </div>
 
-                  <div className="mt-auto flex flex-wrap gap-2">
-                    <Button asChild size="sm">
+                  <div className="flex flex-wrap gap-2">
+                    <Button asChild size="sm" className="h-8">
                       <Link href={resolveStudioHref("/skill-studio/ai-create", "studio-start")}>
                         <Sparkles className="mr-1.5 h-3.5 w-3.5" />
                         创建 Skill
                       </Link>
                     </Button>
                     {isAdmin ? (
-                      <Button asChild size="sm" variant="outline">
+                      <Button asChild size="sm" variant="outline" className="h-8">
                         <Link href={resolveStudioHref(CLINICAL_QUICK_CREATE_HREF, "studio-start")}>
                           用药点评结构化创建
                         </Link>
                       </Button>
                     ) : null}
                   </div>
-                </CardContent>
-              </Card>
+                </div>
+              </div>
 
-              <Card className="h-full border-border shadow-sm">
-                <CardContent className="flex h-full flex-col gap-4 p-5">
-                  <div className="space-y-2">
-                    <Badge variant="outline" className="text-[10px]">导入</Badge>
-                    <div className="space-y-1">
-                      <div className="text-base font-semibold text-foreground">导入 Skill</div>
-                      <p className="text-sm leading-6 text-muted-foreground">
-                        已经有 GitHub 仓库、网址或本地包时，从这里安装到当前系统。
-                      </p>
+              <div className="rounded-md border border-border bg-background px-4 py-3.5">
+                <div className="space-y-3">
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge variant="outline" className="text-[10px]">导入</Badge>
+                      <div className="text-sm font-semibold text-foreground">导入 Skill</div>
                     </div>
+                    <p className="text-sm leading-5 text-muted-foreground">
+                      从仓库、网址或本地包安装到当前系统。
+                    </p>
                   </div>
 
-                  <div className="mt-auto flex flex-wrap gap-2">
+                  <div className="grid gap-2 sm:grid-cols-2">
                     {IMPORT_ACTIONS.map((action) => (
-                      <Button key={action.title} asChild size="sm" variant="outline">
+                      <Button key={action.title} asChild size="sm" variant="outline" className="h-8 justify-start px-2.5 text-xs">
                         <Link href={action.href}>
-                          <FileInput className="mr-1.5 h-3.5 w-3.5" />
+                          <FileInput className="mr-1.5 h-3.5 w-3.5 shrink-0" />
                           {action.title}
                         </Link>
                       </Button>
                     ))}
                   </div>
-                </CardContent>
-              </Card>
+                </div>
+              </div>
 
-              <Card className="h-full border-border shadow-sm">
-                <CardContent className="flex h-full flex-col gap-4 p-5">
-                  <div className="space-y-2">
-                    <Badge variant="outline" className="text-[10px]">管理</Badge>
-                    <div className="space-y-1">
-                      <div className="text-base font-semibold text-foreground">管理已有 Skill</div>
-                      <p className="text-sm leading-6 text-muted-foreground">
-                        {isAdmin
-                          ? "搜索、运行、编辑已有 Skill；临床方法工作台也归在维护入口下。"
-                          : "搜索并运行已有 Skill。结构化编辑和临床方法维护由管理员处理。"}
-                      </p>
+              <div className="rounded-md border border-border bg-background px-4 py-3.5">
+                <div className="flex h-full flex-col gap-3">
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge variant="outline" className="text-[10px]">管理</Badge>
+                      <div className="text-sm font-semibold text-foreground">管理已有 Skill</div>
                     </div>
+                    <p className="text-sm leading-5 text-muted-foreground">
+                      {isAdmin
+                        ? "搜索、运行、编辑已有 Skill。"
+                        : "搜索并运行已有 Skill。"}
+                    </p>
                   </div>
 
                   <div className="mt-auto flex flex-wrap gap-2">
-                    <Button asChild size="sm" variant="outline">
+                    <Button asChild size="sm" variant="outline" className="h-8">
                       <Link href="#my-skills">
                         <Library className="mr-1.5 h-3.5 w-3.5" />
                         我的 Skill
                       </Link>
                     </Button>
                     {isAdmin ? (
-                      <Button asChild size="sm" variant="outline">
+                      <Button asChild size="sm" variant="outline" className="h-8">
                         <Link href={resolveStudioHref("/skill-studio/chart", "studio-start")}>
                           临床方法工作台
                         </Link>
                       </Button>
                     ) : null}
                   </div>
-                </CardContent>
-              </Card>
+                </div>
+              </div>
             </div>
 
             {isAdmin ? (
-              <div className="rounded-2xl border border-border bg-secondary/40 px-4 py-4">
-              <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <Badge variant="outline" className="text-[10px]">进阶</Badge>
-                    <div className="text-base font-semibold text-foreground">流程编排</div>
-                  </div>
-                  <p className="text-sm leading-6 text-muted-foreground">
-                    把多个已有 Skill 组织成可运行流程；适合已经明确步骤的多阶段任务。
-                  </p>
-                </div>
-
-                <Button asChild size="sm" variant="outline">
-                  <Link href={resolveStudioHref("/skill-studio/flow?scope=user", "studio-start")}>
-                    <Workflow className="mr-1.5 h-3.5 w-3.5" />
-                    新建流程
-                  </Link>
-                </Button>
-              </div>
-              </div>
-            ) : null}
-
-            {isAdmin ? (
-              <div className="rounded-2xl border border-dashed border-border bg-background px-4 py-4">
+              <div className="rounded-md border border-border bg-secondary/40 px-4 py-3.5">
                 <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
                   <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <Badge variant="outline" className="text-[10px]">仅管理员</Badge>
-                      <div className="text-base font-semibold text-foreground">高级维护与遗留入口</div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge variant="outline" className="bg-background/80 text-[10px]">管理员</Badge>
+                      <div className="text-base font-semibold text-foreground">流程与维护</div>
                     </div>
-                    <p className="text-sm leading-6 text-muted-foreground">
-                      这些入口用于诊断、治理和系统流程维护，不作为普通创建路径。
+                    <p className="text-sm leading-5 text-muted-foreground">
+                      编排多 Skill 流程，或进入诊断、类型治理、能力治理和系统流程维护。
                     </p>
                   </div>
 
                   <div className="flex flex-wrap gap-2">
-                    <Button asChild size="sm" variant="ghost">
+                    <Button asChild size="sm" variant="outline" className="h-8 px-3 text-sm">
+                      <Link href={resolveStudioHref("/skill-studio/flow?scope=user", "studio-start")}>
+                        <Workflow className="mr-1.5 h-3.5 w-3.5" />
+                        新建流程
+                      </Link>
+                    </Button>
+                    <Button asChild size="sm" variant="ghost" className="h-8 px-3 text-sm">
                       <Link href="/skills/nl-author">
                         <Wrench className="mr-1.5 h-3.5 w-3.5" />
                         遗留临床创建/诊断
                       </Link>
                     </Button>
-                    <Button asChild size="sm" variant="ghost">
+                    <Button asChild size="sm" variant="ghost" className="h-8 px-3 text-sm">
                       <Link href="/skills/type-registry">类型治理</Link>
                     </Button>
-                    <Button asChild size="sm" variant="ghost">
+                    <Button asChild size="sm" variant="ghost" className="h-8 px-3 text-sm">
                       <Link href="/skills/capability-catalog">能力治理</Link>
                     </Button>
-                    <Button asChild size="sm" variant="ghost">
+                    <Button asChild size="sm" variant="ghost" className="h-8 px-3 text-sm">
                       <Link href={resolveStudioHref("/skill-studio/flow?scope=system", "studio-start")}>
                         系统流程
                       </Link>
