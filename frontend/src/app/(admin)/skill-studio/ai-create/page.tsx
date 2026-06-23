@@ -25,7 +25,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { ArrowLeft, Loader2, Send, Paperclip, X } from "lucide-react";
+import { ArrowLeft, ChevronDown, Loader2, Send, Paperclip, X } from "lucide-react";
 import { toast } from "sonner";
 import {
   STUDIO_AI_CREATE_API,
@@ -364,6 +364,7 @@ function AICreatePageInner() {
   const [inlineEditorDirty, setInlineEditorDirty] = useState(false);
   const [creatingBlueprintKind, setCreatingBlueprintKind] = useState<string | null>(null);
   const [solidifySummary, setSolidifySummary] = useState<string | null>(null);
+  const [structuredSelectorOpen, setStructuredSelectorOpen] = useState(Boolean(requestedProductId));
 
   // Inline editor state
   const [skillId, setSkillId] = useState<string | null>(null);
@@ -381,6 +382,12 @@ function AICreatePageInner() {
       })
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (isAdmin && requestedProductId) {
+      setStructuredSelectorOpen(true);
+    }
+  }, [isAdmin, requestedProductId]);
 
   // Attached files — selected before skill creation (with role tags)
   const [attachedFiles, setAttachedFiles] = useState<SelectedFileWithRole[]>([]);
@@ -916,32 +923,56 @@ function AICreatePageInner() {
             >
               {messages.length === 0 && (
                 <div className="mx-auto mt-10 max-w-2xl space-y-5">
-                  {isAdmin ? (
-                    <ProductTypeSelector
-                      creating={Boolean(creatingBlueprintKind)}
-                      draftText={input}
-                      displayMode="admin_declutter"
-                      intentResolutionEnabled={productIntentResolutionEnabled}
-                      preferredProductId={requestedProductId}
-                      onCreateFromDraft={(option) => void handleCreateFromChatDraft(option)}
-                      onSelect={(option) => void handleCreateFromProductType(option)}
-                    />
-                  ) : (
-                    <div className="rounded-[12px] border border-border-faint bg-secondary/40 px-5 py-5 text-sm">
-                      <div className="space-y-2">
-                        <Badge variant="outline" className="text-[10px]">对话创建</Badge>
-                        <h2 className="text-base font-semibold text-foreground">描述你想创建的 Skill</h2>
-                        <p className="leading-6 text-muted-foreground">
-                          直接说明目标、输入材料和期望输出；也可以先附加指南、表格、规则说明或样例文件。
+                  <div className="rounded-[12px] border border-border-faint bg-secondary/40 px-5 py-5 text-sm">
+                    <div className="space-y-2">
+                      <Badge variant="outline" className="text-[10px]">对话创建</Badge>
+                      <h2 className="text-base font-semibold text-foreground">描述你想创建的 Skill</h2>
+                      <p className="leading-6 text-muted-foreground">
+                        直接说明目标、输入材料和期望输出；也可以先附加指南、表格、规则说明或样例文件。
+                      </p>
+                      {isAdmin ? (
+                        <p className="text-xs leading-5 text-muted-foreground">
+                          要创建病历质控、用药点评、PPI 或医保申诉等结构化方法，请展开下方“选择结构化方法类型”。
                         </p>
-                        {requestedProductId ? (
-                          <p className="rounded-md border border-info-border bg-info-bg px-3 py-2 text-xs leading-5 text-info-fg">
-                            已收到参考方向：{requestedProductId}。请在下方继续描述具体需求，系统仍按对话流程创建草案。
-                          </p>
-                        ) : null}
-                      </div>
+                      ) : null}
+                      {requestedProductId ? (
+                        <p className="rounded-md border border-info-border bg-info-bg px-3 py-2 text-xs leading-5 text-info-fg">
+                          已收到参考方向：{requestedProductId}。请在下方继续描述具体需求，系统仍按对话流程创建草案。
+                        </p>
+                      ) : null}
                     </div>
-                  )}
+                  </div>
+                  {isAdmin ? (
+                    <Collapsible
+                      open={structuredSelectorOpen}
+                      onOpenChange={setStructuredSelectorOpen}
+                      className="rounded-[12px] border border-dashed border-border-faint bg-card"
+                    >
+                      <CollapsibleTrigger className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left">
+                        <div className="space-y-1">
+                          <div className="text-sm font-semibold text-foreground">选择结构化方法类型</div>
+                          <div className="text-xs leading-5 text-muted-foreground">
+                            已明确要做病历质控、用药点评、PPI 或医保申诉时再展开；否则直接用上方对话描述需求。
+                          </div>
+                        </div>
+                        <ChevronDown
+                          className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${structuredSelectorOpen ? "rotate-180" : ""}`}
+                          aria-hidden="true"
+                        />
+                      </CollapsibleTrigger>
+                      <CollapsibleContent className="space-y-4 border-t border-border-faint px-4 py-4">
+                        <ProductTypeSelector
+                          creating={Boolean(creatingBlueprintKind)}
+                          draftText={input}
+                          displayMode="admin_declutter"
+                          intentResolutionEnabled={productIntentResolutionEnabled}
+                          preferredProductId={requestedProductId}
+                          onCreateFromDraft={(option) => void handleCreateFromChatDraft(option)}
+                          onSelect={(option) => void handleCreateFromProductType(option)}
+                        />
+                      </CollapsibleContent>
+                    </Collapsible>
+                  ) : null}
                 </div>
               )}
 

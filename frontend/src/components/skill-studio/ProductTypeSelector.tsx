@@ -162,6 +162,10 @@ function productToOption(item: SkillPlatformProduct): ProductTypeOption {
   };
 }
 
+function isPrimaryRegistryOption(option: ProductTypeOption): boolean {
+  return option.enabled !== false && !option.comingSoon && option.supportStatus !== "planned";
+}
+
 export function buildProductTypeSelectorSections({
   registryActive,
   registryOptions,
@@ -173,13 +177,16 @@ export function buildProductTypeSelectorSections({
   legacyOptions?: ProductTypeOption[];
   displayMode?: ProductTypeSelectorDisplayMode;
 }): ProductTypeSelectorSections {
+  const primaryRegistryOptions = displayMode === "admin_declutter"
+    ? registryOptions.filter(isPrimaryRegistryOption)
+    : registryOptions;
   const registryGroup: ProductTypeOptionGroup = {
     key: "registry",
     title: displayMode === "admin_declutter" ? "结构化方法类型" : "ProductRegistry",
     description: displayMode === "admin_declutter"
       ? "用于病历质控、用药点评、医保申诉等需要创建前确认的方法。"
       : "按产品能力矩阵创建，生成三轴与运行时契约草稿。",
-    options: registryOptions,
+    options: primaryRegistryOptions,
   };
   const legacyGroup: ProductTypeOptionGroup = {
     key: "legacy",

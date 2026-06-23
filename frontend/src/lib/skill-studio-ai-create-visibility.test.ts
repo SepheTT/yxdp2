@@ -67,8 +67,9 @@ test("members do not see the product/template selector on an empty ai-create cha
   assert(
     aiCreateSource.includes("messages.length === 0") &&
       aiCreateSource.includes("{isAdmin ? (") &&
+      aiCreateSource.includes("选择结构化方法类型") &&
       aiCreateSource.includes("<ProductTypeSelector"),
-    "expected ProductTypeSelector to be inside the admin-only empty-state branch",
+    "expected ProductTypeSelector to be inside the admin-only structured method disclosure",
   );
 });
 
