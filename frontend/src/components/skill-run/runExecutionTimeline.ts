@@ -47,9 +47,20 @@ function commandFromPayload(payload: Record<string, unknown>): string {
   return text(args.command);
 }
 
+function argFromPayload(payload: Record<string, unknown>, key: string): string {
+  const args = nestedRecord(payload.args);
+  return text(args[key]);
+}
+
 function filenameOnly(value: string): string {
   const parts = value.split(/[\\/]/).filter(Boolean);
   return parts[parts.length - 1] || value;
+}
+
+function commandArgument(command: string, flag: string): string {
+  const escaped = flag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = command.match(new RegExp(`${escaped}\\s+(?:"([^"]+)"|'([^']+)'|(\\S+))`));
+  return match ? String(match[1] || match[2] || match[3] || "").trim() : "";
 }
 
 function formatBytes(value: number | null): string {
@@ -61,6 +72,7 @@ function formatBytes(value: number | null): string {
 
 function scriptLabelFromCommand(command: string): string {
   if (!command) return "";
+  if (command.includes("parse_ppi_prescriptions.py")) return "解析 PPI 处方表";
   if (command.includes("ppi_review_tools.py")) {
     if (command.includes("normalize-prescription")) return "规范化处方";
     if (command.includes("query-indication")) return "查询适应证依据";
@@ -77,7 +89,25 @@ function scriptLabelFromCommand(command: string): string {
   if (command.includes("evaluate_deterministic.py")) return "执行确定性评估";
   if (command.includes("collect_evidence.py")) return "收集证据";
   if (command.includes("assemble_report.py")) return "生成报告";
+  if (command.includes("wc -c") && command.includes("tail -c")) return "检查结果文件摘要";
   return "";
+}
+
+function scriptSubtitleFromCommand(command: string): string | undefined {
+  if (!command) return undefined;
+  if (command.includes("parse_ppi_prescriptions.py")) {
+    const input = filenameOnly(commandArgument(command, "--input"));
+    const output = filenameOnly(commandArgument(command, "--output"));
+    if (input && output) return `${input} → ${output}`;
+    if (input) return input;
+    if (output) return output;
+  }
+  if (command.includes("wc -c") && command.includes("tail -c")) {
+    const resultMatch = command.match(/(?:wc -c|tail -c \d+)\s+(\S+)/);
+    const resultPath = resultMatch ? filenameOnly(resultMatch[1]) : "";
+    return resultPath || "结果文件";
+  }
+  return undefined;
 }
 
 function toolLabel(event: SkillRunEvent, payload: Record<string, unknown>): string {
@@ -91,6 +121,40 @@ function toolLabel(event: SkillRunEvent, payload: Record<string, unknown>): stri
   if (payloadTool) return `调用工具：${payloadTool}`;
   const label = text(event.label);
   return label || "正在调用工具";
+}
+
+function filePurposeLabel(path: string): string {
+  const normalized = path.replace(/\\/g, "/");
+  if (normalized === "/input" || normalized.startsWith("/input/")) return "输入文件";
+  if (normalized === "/output" || normalized.startsWith("/output/")) return "结果文件";
+  if (normalized === "/skill" || normalized.startsWith("/skill/")) return "Skill 文件";
+  return "文件";
+}
+
+function toolSubtitle(payload: Record<string, unknown>): string | undefined {
+  const payloadTool = text(payload.tool);
+  const command = commandFromPayload(payload);
+  const commandSubtitle = scriptSubtitleFromCommand(command);
+  if (commandSubtitle) return commandSubtitle;
+
+  const path = argFromPayload(payload, "path");
+  if (!path) return undefined;
+  const fileName = filenameOnly(path);
+  if (payloadTool === "list_files") {
+    return `${filePurposeLabel(path)}目录`;
+  }
+  if (payloadTool === "read_file") {
+    const offset = numberValue(nestedRecord(payload.args).offset);
+    const maxChars = numberValue(nestedRecord(payload.args).max_chars);
+    const chunks = [fileName || filePurposeLabel(path)];
+    if (offset && offset > 0) chunks.push(`从第 ${offset} 字符继续读取`);
+    if (maxChars) chunks.push(`最多 ${maxChars} 字符`);
+    return chunks.join(" · ");
+  }
+  if (payloadTool === "write_file") {
+    return fileName || filePurposeLabel(path);
+  }
+  return undefined;
 }
 
 function caseStepLabel(event: SkillRunEvent, payload: Record<string, unknown>): string {
@@ -175,6 +239,45 @@ function priority(item: ExecutionTimelineItem): number {
   return 100;
 }
 
+function borrowStartedToolDetails(items: ExecutionTimelineItem[]): ExecutionTimelineItem[] {
+  return items.map((item, index) => {
+    if (!["tool_call_finished", "tool_call_failed"].includes(item.eventType)) return item;
+    const currentTool = text(payloadRecord(item.rawEventForDebug).tool);
+    const previousStarted = [...items.slice(0, index)]
+      .reverse()
+      .find((candidate) => {
+        if (candidate.eventType !== "tool_call_started") return false;
+        const candidateTool = text(payloadRecord(candidate.rawEventForDebug).tool);
+        return currentTool ? candidateTool === currentTool : true;
+      });
+    if (!previousStarted) return item;
+    const suffix = item.eventType === "tool_call_failed" ? "失败" : "完成";
+    return {
+      ...item,
+      title: `${previousStarted.title}${suffix}`,
+      subtitle: item.subtitle || previousStarted.subtitle,
+    };
+  });
+}
+
+function enrichLlmRoundNextActions(items: ExecutionTimelineItem[]): ExecutionTimelineItem[] {
+  return items.map((item, index) => {
+    if (item.eventType !== "llm_round_started") return item;
+    const nextAction = items
+      .slice(index + 1)
+      .find((candidate) => (
+        candidate.category !== "llm"
+        && !["started", "queued"].includes(candidate.eventType)
+        && candidate.title !== "执行事件"
+      ));
+    if (!nextAction) return item;
+    return {
+      ...item,
+      subtitle: item.subtitle ? `${item.subtitle} · 下一步：${nextAction.title}` : `下一步：${nextAction.title}`,
+    };
+  });
+}
+
 export function mapSkillRunEventToTimelineItem(event: SkillRunEvent): ExecutionTimelineItem {
   const eventType = text(event.event_type) || "unknown";
   const payload = payloadRecord(event);
@@ -190,12 +293,15 @@ export function mapSkillRunEventToTimelineItem(event: SkillRunEvent): ExecutionT
   } else if (eventType === "tool_call_started") {
     category = "tool";
     title = toolLabel(event, payload);
+    subtitle = toolSubtitle(payload);
   } else if (eventType === "tool_call_finished") {
     category = "tool";
     title = `${toolLabel(event, payload)}完成`;
+    subtitle = toolSubtitle(payload);
   } else if (eventType === "tool_call_failed") {
     category = "tool";
     title = `${toolLabel(event, payload)}失败`;
+    subtitle = toolSubtitle(payload);
   } else if (eventType === "artifact_collected") {
     category = "artifact";
     title = "已生成结果文件";
@@ -223,6 +329,15 @@ export function mapSkillRunEventToTimelineItem(event: SkillRunEvent): ExecutionT
     }
   }
 
+  const displayTitle = text(payload.display_title);
+  const displaySummary = text(payload.display_summary);
+  if (displayTitle) title = displayTitle;
+  if (displaySummary && eventType !== "artifact_collected") {
+    subtitle = displaySummary;
+  } else if (displaySummary && !subtitle) {
+    subtitle = displaySummary;
+  }
+
   return {
     id: event.event_id || `${event.run_id || "run"}::${event.seq}`,
     seq: Number(event.seq || 0),
@@ -237,9 +352,10 @@ export function mapSkillRunEventToTimelineItem(event: SkillRunEvent): ExecutionT
 }
 
 export function mapSkillRunEventsToTimeline(events: SkillRunEvent[]): ExecutionTimelineItem[] {
-  return events
+  const sorted = events
     .map(mapSkillRunEventToTimelineItem)
     .sort((left, right) => left.seq - right.seq);
+  return enrichLlmRoundNextActions(borrowStartedToolDetails(sorted));
 }
 
 export function pickCurrentTimelineItem(

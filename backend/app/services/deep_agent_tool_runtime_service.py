@@ -1430,6 +1430,157 @@ def _tool_result_preview_json(tool_name: str, tool_payload: dict[str, Any]) -> s
     return json.dumps(preview_payload, ensure_ascii=False)[:800]
 
 
+def _runtime_filename_only(value: Any) -> str:
+    raw = str(value or "").strip().replace("\\", "/")
+    if not raw:
+        return ""
+    return PurePosixPath(raw).name or raw
+
+
+def _runtime_command_parts(command: str) -> list[str]:
+    try:
+        return shlex.split(command)
+    except ValueError:
+        return command.split()
+
+
+def _runtime_command_option(command: str, flag: str) -> str:
+    parts = _runtime_command_parts(command)
+    for idx, part in enumerate(parts):
+        if part == flag and idx + 1 < len(parts):
+            return str(parts[idx + 1] or "").strip()
+        if part.startswith(f"{flag}="):
+            return part.split("=", 1)[1].strip()
+    return ""
+
+
+def _runtime_script_display(command: str) -> tuple[str, str]:
+    command = str(command or "").strip()
+    if not command:
+        return "", ""
+    if "parse_ppi_prescriptions.py" in command:
+        source = _runtime_filename_only(_runtime_command_option(command, "--input"))
+        output = _runtime_filename_only(_runtime_command_option(command, "--output"))
+        if source and output:
+            return "解析 PPI 处方表", f"{source} → {output}"
+        return "解析 PPI 处方表", source or output
+    if "ppi_review_tools.py" in command:
+        if "normalize-prescription" in command:
+            return "规范化处方", ""
+        if "query-indication" in command:
+            return "查询适应证依据", ""
+        if "query-ddi" in command:
+            return "查询相互作用", ""
+        if "query-dose-regimen" in command:
+            return "查询用法用量依据", ""
+        if "query-administration" in command:
+            return "查询给药约束", ""
+        if "search-kb" in command:
+            return "检索知识库线索", ""
+        if "resolve-lead" in command:
+            return "解析证据线索", ""
+        if "get-evidence" in command:
+            return "读取证据原文", ""
+        return "执行 PPI 点评工具", ""
+    if "validate_result.py" in command:
+        return "校验输出结果", _runtime_filename_only(command.split()[-1])
+    if "match_rules.py" in command:
+        return "匹配医保规则", ""
+    if "evaluate_deterministic.py" in command:
+        return "执行确定性评估", ""
+    if "collect_evidence.py" in command:
+        return "收集申诉证据", ""
+    if "assemble_report.py" in command:
+        return "生成报告", ""
+    if "wc -c" in command and "tail -c" in command:
+        match = re.search(r"(?:wc -c|tail -c \d+)\s+(\S+)", command)
+        return "检查结果文件摘要", _runtime_filename_only(match.group(1)) if match else "结果文件"
+
+    parts = _runtime_command_parts(command)
+    script = next((part for part in parts if part.endswith(".py")), "")
+    return ("执行脚本", _runtime_filename_only(script)) if script else ("执行脚本", "")
+
+
+def _runtime_file_purpose(path: str) -> str:
+    normalized = str(path or "").replace("\\", "/")
+    if normalized == "/input" or normalized.startswith("/input/"):
+        return "输入文件"
+    if normalized == "/output" or normalized.startswith("/output/"):
+        return "结果文件"
+    if normalized == "/skill" or normalized.startswith("/skill/"):
+        return "Skill 文件"
+    if normalized == "/work" or normalized.startswith("/work/"):
+        return "工作文件"
+    return "文件"
+
+
+def _tool_runtime_progress_display(
+    tool_name: str,
+    tool_args: dict[str, Any],
+    tool_payload: dict[str, Any] | None = None,
+) -> dict[str, str]:
+    """Return product-facing, allowlisted progress text for runtime events."""
+
+    tool_payload = tool_payload if isinstance(tool_payload, dict) else {}
+    if tool_name == "execute_command":
+        title, summary = _runtime_script_display(str(tool_args.get("command") or tool_payload.get("command") or ""))
+        return {"display_title": title or "执行脚本", "display_summary": summary} if summary else {"display_title": title or "执行脚本"}
+    if tool_name == "read_file":
+        path = str(tool_args.get("path") or tool_payload.get("path") or "")
+        parts = [_runtime_filename_only(path) or _runtime_file_purpose(path)]
+        offset = tool_args.get("offset", tool_payload.get("offset"))
+        max_chars = tool_args.get("max_chars", tool_payload.get("max_chars"))
+        try:
+            offset_int = int(offset or 0)
+        except (TypeError, ValueError):
+            offset_int = 0
+        try:
+            max_chars_int = int(max_chars or 0)
+        except (TypeError, ValueError):
+            max_chars_int = 0
+        if offset_int > 0:
+            parts.append(f"从第 {offset_int} 字符继续读取")
+        if max_chars_int > 0:
+            parts.append(f"最多 {max_chars_int} 字符")
+        content = tool_payload.get("content")
+        if isinstance(content, str) and content:
+            parts.append(f"已读取 {len(content)} 字符")
+        return {"display_title": "读取文件", "display_summary": " · ".join(part for part in parts if part)}
+    if tool_name == "write_file":
+        path = str(tool_args.get("path") or tool_payload.get("path") or "")
+        filename = _runtime_filename_only(path) or _runtime_file_purpose(path)
+        append = bool(tool_args.get("append") or tool_payload.get("append"))
+        return {
+            "display_title": "写入结果文件",
+            "display_summary": f"{filename} · {'追加内容' if append else '写入内容'}",
+        }
+    if tool_name == "list_files":
+        path = str(tool_args.get("path") or tool_payload.get("path") or "")
+        entries = tool_payload.get("entries")
+        summary = f"{_runtime_file_purpose(path)}目录"
+        if isinstance(entries, list):
+            summary = f"{summary} · {len(entries)} 项"
+        return {"display_title": "列出文件", "display_summary": summary}
+    if tool_name == READ_CASE_CONTEXT_TOOL_NAME:
+        return {"display_title": "读取病例上下文", "display_summary": "读取结构化病例事实"}
+    if tool_name == "search_skill_kb":
+        return {"display_title": "检索知识库", "display_summary": "查找可引用的知识库线索"}
+    return {"display_title": f"调用工具：{tool_name or '未知工具'}"}
+
+
+def _tool_runtime_event_display_payload(
+    tool_name: str,
+    tool_args: dict[str, Any],
+    tool_payload: dict[str, Any] | None = None,
+    *,
+    suffix: str = "",
+) -> dict[str, str]:
+    display = _tool_runtime_progress_display(tool_name, tool_args, tool_payload)
+    if suffix and display.get("display_title"):
+        display = {**display, "display_title": f"{display['display_title']}{suffix}"}
+    return display
+
+
 def _record_required_coverage_event(
     dispatch_ctx: SandboxDispatchContext,
     *,
@@ -2352,7 +2503,16 @@ def run_tool_runtime_agent(
             }
 
             for round_idx in range(max_steps + 6):
-                emit("llm_round_started", "running", f"第 {round_idx + 1} 轮", payload={"round": round_idx + 1})
+                emit(
+                    "llm_round_started",
+                    "running",
+                    f"第 {round_idx + 1} 轮",
+                    payload={
+                        "round": round_idx + 1,
+                        "display_title": "正在规划下一步",
+                        "display_summary": f"第 {round_idx + 1} 轮",
+                    },
+                )
                 response = _call_llm_with_tools(
                     messages,
                     tool_schemas,
@@ -2412,7 +2572,15 @@ def run_tool_runtime_agent(
                             "tool_call_started",
                             "running",
                             "write_file(auto)",
-                            payload={"tool": "write_file", "path": expected_output, "mode": "bootstrap"},
+                            payload={
+                                "tool": "write_file",
+                                "path": expected_output,
+                                "mode": "bootstrap",
+                                **_tool_runtime_event_display_payload(
+                                    "write_file",
+                                    {"path": expected_output},
+                                ),
+                            },
                         )
                         step_start = time.monotonic()
                         ok, err = session.write_text_file(expected_output, skeleton, append=False)
@@ -2440,7 +2608,17 @@ def run_tool_runtime_agent(
                             "done" if ok else "error",
                             "write_file(auto)",
                             detail=(err or "")[:200],
-                            payload={"tool": "write_file", "path": expected_output, "auto_bootstrap": True},
+                            payload={
+                                "tool": "write_file",
+                                "path": expected_output,
+                                "auto_bootstrap": True,
+                                **_tool_runtime_event_display_payload(
+                                    "write_file",
+                                    {"path": expected_output},
+                                    auto_payload,
+                                    suffix="完成" if ok else "失败",
+                                ),
+                            },
                         )
                         messages.append({"role": "assistant", "content": content or None})
                         if ok:
@@ -2589,7 +2767,16 @@ def run_tool_runtime_agent(
                         tool_args=tool_args,
                     )
                     step_start = time.monotonic()
-                    emit("tool_call_started", "running", tool_name, payload={"tool": tool_name, "args": tool_args})
+                    emit(
+                        "tool_call_started",
+                        "running",
+                        tool_name,
+                        payload={
+                            "tool": tool_name,
+                            "args": tool_args,
+                            **_tool_runtime_event_display_payload(tool_name, tool_args),
+                        },
+                    )
 
                     try:
                         dispatch_result = runtime_tool_set.dispatch(tool_name, tool_args)
@@ -2644,6 +2831,12 @@ def run_tool_runtime_agent(
                             "tool": tool_name,
                             "duration_ms": duration_ms,
                             "ok": bool(tool_payload.get("ok")),
+                            **_tool_runtime_event_display_payload(
+                                tool_name,
+                                tool_args,
+                                tool_payload,
+                                suffix="完成" if tool_payload.get("ok") else "失败",
+                            ),
                         },
                     )
 
@@ -2999,6 +3192,8 @@ def run_tool_runtime_agent(
                         "name": art.get("name"),
                         "path": art.get("path"),
                         "size_bytes": art.get("size_bytes"),
+                        "display_title": "已生成结果文件",
+                        "display_summary": _runtime_filename_only(art.get("name")) or "结果文件",
                     },
                 )
 
@@ -3013,7 +3208,16 @@ def run_tool_runtime_agent(
     finally:
         cleanup_staged_dir(run_id)
 
-    emit("completed", "done", "completed", payload={"artifacts": len(artifacts)})
+    emit(
+        "completed",
+        "done",
+        "completed",
+        payload={
+            "artifacts": len(artifacts),
+            "display_title": "运行完成",
+            "display_summary": f"生成 {len(artifacts)} 个结果文件" if artifacts else "未生成结果文件",
+        },
+    )
     total_duration_ms = int((time.monotonic() - total_start) * 1000)
     result: dict[str, Any] = {
         "output": output_text,

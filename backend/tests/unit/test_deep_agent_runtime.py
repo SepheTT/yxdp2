@@ -1263,6 +1263,57 @@ class TestToolRuntimeRunner(unittest.TestCase):
         self.assertIn("/skill/SKILL.md", hints)
         self.assertIn("/skill/references/output_contract.md", hints)
 
+    def test_tool_runtime_progress_display_summarizes_ppi_parser_without_raw_paths(self):
+        from app.services.deep_agent_tool_runtime_service import _tool_runtime_event_display_payload
+
+        display = _tool_runtime_event_display_payload(
+            "execute_command",
+            {
+                "command": (
+                    "python3 /skill/scripts/parse_ppi_prescriptions.py "
+                    "--input /input/2026第一季度PPI处方点评表-上传.xlsx "
+                    "--output /output/result.json"
+                )
+            },
+        )
+
+        self.assertEqual(display["display_title"], "解析 PPI 处方表")
+        self.assertEqual(display["display_summary"], "2026第一季度PPI处方点评表-上传.xlsx → result.json")
+        self.assertNotIn("/input", json.dumps(display, ensure_ascii=False))
+        self.assertNotIn("/output", json.dumps(display, ensure_ascii=False))
+        self.assertNotIn("parse_ppi_prescriptions.py", json.dumps(display, ensure_ascii=False))
+
+    def test_tool_runtime_progress_display_adds_completion_suffix(self):
+        from app.services.deep_agent_tool_runtime_service import _tool_runtime_event_display_payload
+
+        display = _tool_runtime_event_display_payload(
+            "execute_command",
+            {
+                "command": (
+                    "python3 /skill/scripts/parse_ppi_prescriptions.py "
+                    "--input /input/source.xlsx --output /output/result.json"
+                )
+            },
+            {"ok": True},
+            suffix="完成",
+        )
+
+        self.assertEqual(display["display_title"], "解析 PPI 处方表完成")
+        self.assertEqual(display["display_summary"], "source.xlsx → result.json")
+
+    def test_tool_runtime_progress_display_summarizes_read_file_chunk(self):
+        from app.services.deep_agent_tool_runtime_service import _tool_runtime_event_display_payload
+
+        display = _tool_runtime_event_display_payload(
+            "read_file",
+            {"path": "/output/result.json", "offset": 3000, "max_chars": 2000},
+            {"ok": True, "path": "/output/result.json", "content": "abc"},
+        )
+
+        self.assertEqual(display["display_title"], "读取文件")
+        self.assertEqual(display["display_summary"], "result.json · 从第 3000 字符继续读取 · 最多 2000 字符 · 已读取 3 字符")
+        self.assertNotIn("/output", json.dumps(display, ensure_ascii=False))
+
     @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
     @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
     @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")

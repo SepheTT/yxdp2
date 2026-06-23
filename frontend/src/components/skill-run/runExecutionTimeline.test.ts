@@ -69,6 +69,42 @@ test("tool runtime execute_command maps known PPI scripts without exposing comma
   assert(!displayedText(item).includes("/sandbox"), "must not expose raw path");
 });
 
+test("backend display fields drive product-facing timeline text", () => {
+  const item = mapSkillRunEventToTimelineItem(event({
+    event_type: "tool_call_finished",
+    status: "done",
+    payload: {
+      tool: "execute_command",
+      duration_ms: 1312,
+      ok: true,
+      display_title: "解析 PPI 处方表完成",
+      display_summary: "source.xlsx → result.json",
+    },
+  }));
+
+  assert(item.title === "解析 PPI 处方表完成", `unexpected display title: ${item.title}`);
+  assert(item.subtitle === "source.xlsx → result.json", `unexpected display summary: ${item.subtitle}`);
+});
+
+test("PPI table parser command maps to script purpose and filenames only", () => {
+  const item = mapSkillRunEventToTimelineItem(event({
+    event_type: "tool_call_started",
+    status: "running",
+    payload: {
+      tool: "execute_command",
+      args: {
+        command: "python3 /skill/scripts/parse_ppi_prescriptions.py --input /input/2026第一季度PPI处方点评表-上传.xlsx --output /output/result.json",
+      },
+    },
+  }));
+
+  assert(item.title === "解析 PPI 处方表", `unexpected parser title: ${item.title}`);
+  assert(item.subtitle === "2026第一季度PPI处方点评表-上传.xlsx → result.json", `unexpected parser subtitle: ${item.subtitle}`);
+  assert(!displayedText(item).includes("/input"), "must not expose input path");
+  assert(!displayedText(item).includes("/output"), "must not expose output path");
+  assert(!displayedText(item).includes("parse_ppi_prescriptions.py"), "must not expose raw script path");
+});
+
 test("tool runtime finished events keep stable completion labels", () => {
   const item = mapSkillRunEventToTimelineItem(event({
     event_type: "tool_call_finished",
@@ -82,6 +118,69 @@ test("tool runtime finished events keep stable completion labels", () => {
   }));
 
   assert(item.title === "校验输出结果完成", `unexpected title: ${item.title}`);
+});
+
+test("finished tool events borrow the previous started event semantic label", () => {
+  const items = mapSkillRunEventsToTimeline([
+    event({
+      seq: 1,
+      event_type: "tool_call_started",
+      status: "running",
+      payload: {
+        tool: "execute_command",
+        args: {
+          command: "python3 /skill/scripts/parse_ppi_prescriptions.py --input /input/source.xlsx --output /output/result.json",
+        },
+      },
+    }),
+    event({
+      seq: 2,
+      event_type: "tool_call_finished",
+      status: "done",
+      payload: { tool: "execute_command", duration_ms: 1312, ok: true },
+    }),
+  ]);
+
+  assert(items[1].title === "解析 PPI 处方表完成", `unexpected borrowed title: ${items[1].title}`);
+  assert(items[1].subtitle === "source.xlsx → result.json", `unexpected borrowed subtitle: ${items[1].subtitle}`);
+});
+
+test("read_file events show file name and chunk range without storage path", () => {
+  const item = mapSkillRunEventToTimelineItem(event({
+    event_type: "tool_call_started",
+    status: "running",
+    payload: {
+      tool: "read_file",
+      args: {
+        path: "/output/result.json",
+        offset: 3000,
+        max_chars: 2000,
+      },
+    },
+  }));
+
+  assert(item.title === "读取文件", `unexpected read title: ${item.title}`);
+  assert(item.subtitle === "result.json · 从第 3000 字符继续读取 · 最多 2000 字符", `unexpected read subtitle: ${item.subtitle}`);
+  assert(!displayedText(item).includes("/output"), "must not expose output path");
+});
+
+test("LLM rounds summarize the next executed action instead of exposing reasoning text", () => {
+  const items = mapSkillRunEventsToTimeline([
+    event({ seq: 1, event_type: "llm_round_started", status: "running", payload: { round: 2 } }),
+    event({
+      seq: 2,
+      event_type: "tool_call_started",
+      status: "running",
+      payload: {
+        tool: "execute_command",
+        args: {
+          command: "python3 /skill/scripts/parse_ppi_prescriptions.py --input /input/source.xlsx --output /output/result.json",
+        },
+      },
+    }),
+  ]);
+
+  assert(items[0].subtitle === "第 2 轮 · 下一步：解析 PPI 处方表", `unexpected LLM round subtitle: ${items[0].subtitle}`);
 });
 
 test("artifact events show filename and size only", () => {
@@ -98,6 +197,22 @@ test("artifact events show filename and size only", () => {
   assert(item.category === "artifact", "expected artifact category");
   assert(item.subtitle === "result.json · 2 KB", `unexpected subtitle: ${item.subtitle}`);
   assert(!displayedText(item).includes("/private"), "must not expose artifact storage path");
+});
+
+test("artifact events keep file size when backend display summary is less specific", () => {
+  const item = mapSkillRunEventToTimelineItem(event({
+    event_type: "artifact_collected",
+    status: "done",
+    payload: {
+      name: "result.json",
+      size_bytes: 4096,
+      display_title: "已生成结果文件",
+      display_summary: "result.json",
+    },
+  }));
+
+  assert(item.title === "已生成结果文件", `unexpected artifact title: ${item.title}`);
+  assert(item.subtitle === "result.json · 4 KB", `unexpected artifact subtitle: ${item.subtitle}`);
 });
 
 test("case and clinical progress events use label or node instead of generic text", () => {
