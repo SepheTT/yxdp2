@@ -64,6 +64,8 @@ class TestToolRuntimeRegistrySecurity(unittest.TestCase):
             ToolSpec("host_tool", Realm.HOST_PROCESS, "write", True, False),
             ToolSpec("read_case_context", Realm.HOST_DB, "read", False, False),
             ToolSpec("read_case_context", Realm.HOST_CONTEXT, "write", True, False),
+            ToolSpec("run_script", Realm.RUN_STATE, "write", True, False),
+            ToolSpec("task_create", Realm.RUN_STATE, "read", False, False),
         ]
         for spec in cases:
             with self.subTest(spec=spec):

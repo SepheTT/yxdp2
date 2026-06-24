@@ -13,6 +13,7 @@ class Realm(str, Enum):
     HOST_DB = "host_db"
     HOST_CONTEXT = "host_context"
     HOST_PROCESS = "host_process"
+    RUN_STATE = "run_state"
 
 
 @dataclass(frozen=True)
@@ -33,6 +34,26 @@ class ToolDispatchResult:
 
 
 ToolExecutor = Callable[[dict], ToolDispatchResult]
+
+
+_RUN_STATE_TOOL_RULES = {
+    "task_list": ("read", False, False),
+    "task_get": ("read", False, False),
+    "task_create": ("write", True, False),
+    "task_update": ("write", True, False),
+}
+
+
+def _run_state_tool_allowed(spec: ToolSpec) -> bool:
+    rule = _RUN_STATE_TOOL_RULES.get(spec.name)
+    if rule is None:
+        return False
+    access, side_effect, mints_evidence = rule
+    return (
+        spec.access == access
+        and spec.side_effect is side_effect
+        and spec.mints_evidence is mints_evidence
+    )
 
 
 @dataclass(frozen=True)
@@ -78,6 +99,8 @@ def build_runtime_tool_set(
         elif spec.realm is Realm.HOST_DB and spec.access == "read" and spec.name == "search_skill_kb":
             pass
         elif spec.realm is Realm.HOST_CONTEXT and spec.access == "read" and spec.name == "read_case_context":
+            pass
+        elif spec.realm is Realm.RUN_STATE and _run_state_tool_allowed(spec):
             pass
         else:
             raise ValueError(f"realm/access not allowed for tool_runtime: {spec.realm}/{spec.access}/{spec.name}")

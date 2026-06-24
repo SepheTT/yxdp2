@@ -86,6 +86,24 @@ test("backend display fields drive product-facing timeline text", () => {
   assert(item.subtitle === "source.xlsx → result.json", `unexpected display summary: ${item.subtitle}`);
 });
 
+test("agent task events map to stable progress timeline text", () => {
+  const item = mapSkillRunEventToTimelineItem(event({
+    event_type: "agent_task_updated",
+    status: "done",
+    payload: {
+      task_id: "1",
+      task: { task_id: "1", subject: "读取材料", status: "completed" },
+      counts: { total: 3, pending: 1, in_progress: 1, completed: 1 },
+      display_title: "任务已更新",
+      display_summary: "1/3 已完成",
+    },
+  }));
+
+  assert(item.category === "system", `unexpected category: ${item.category}`);
+  assert(item.title === "任务已更新", `unexpected task title: ${item.title}`);
+  assert(item.subtitle === "1/3 已完成", `unexpected task subtitle: ${item.subtitle}`);
+});
+
 test("PPI table parser command maps to script purpose and filenames only", () => {
   const item = mapSkillRunEventToTimelineItem(event({
     event_type: "tool_call_started",

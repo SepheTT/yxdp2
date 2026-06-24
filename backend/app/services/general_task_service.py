@@ -3661,6 +3661,7 @@ def _execute_deep_agent(
         "bundle_root_path": version.get("bundle_root_path"),
         "capability_type": version.get("capability_type"),
         "applicable_review_type": version.get("applicable_review_type"),
+        "runtime_adapter": version.get("runtime_adapter"),
         "section_schema": version.get("section_schema"),
         "facts_contract": version.get("facts_contract"),
         "report_template": version.get("report_template"),

@@ -76,6 +76,12 @@ class TestToolRuntimeToolsAuthority(unittest.TestCase):
                 runtime_mode="deep_agent",
                 execution_protocol="tool_runtime_v1",
             )
+        with self.assertRaisesRegex(ValueError, "unsupported_tool_runtime_tool:task_create"):
+            normalize_tool_runtime_tools(
+                ["task_create"],
+                runtime_mode="deep_agent",
+                execution_protocol="tool_runtime_v1",
+            )
         with self.assertRaisesRegex(ValueError, "tool_runtime_tools_requires_tool_runtime_v1"):
             normalize_tool_runtime_tools(
                 ["search_skill_kb"],

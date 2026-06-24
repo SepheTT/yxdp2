@@ -126,6 +126,38 @@ class TestToolRegistry(unittest.TestCase):
         self.assertEqual(rts.schemas[0]["function"]["name"], "read_case_context")
         self.assertTrue(rts.dispatch("read_case_context", {"section": "all"}).payload["ok"])
 
+    def test_run_state_task_tools_are_allowed_and_fail_closed(self):
+        allowed = [
+            ToolSpec("task_list", Realm.RUN_STATE, "read", False, False),
+            ToolSpec("task_get", Realm.RUN_STATE, "read", False, False),
+            ToolSpec("task_create", Realm.RUN_STATE, "write", True, False),
+            ToolSpec("task_update", Realm.RUN_STATE, "write", True, False),
+        ]
+        tool_set = build_runtime_tool_set(
+            allowed,
+            {spec.name: _builder(spec.name) for spec in allowed},
+            run_ctx=_run_ctx(),
+            dispatch_ctx=_dispatch_ctx(),
+        )
+
+        self.assertEqual(set(tool_set.executors), {"task_list", "task_get", "task_create", "task_update"})
+
+        rejected = [
+            ToolSpec("run_script", Realm.RUN_STATE, "write", True, False),
+            ToolSpec("task_create", Realm.RUN_STATE, "read", False, False),
+            ToolSpec("task_update", Realm.RUN_STATE, "write", False, False),
+            ToolSpec("task_list", Realm.RUN_STATE, "read", False, True),
+        ]
+        for spec in rejected:
+            with self.subTest(spec=spec):
+                with self.assertRaisesRegex(ValueError, "realm/access not allowed"):
+                    build_runtime_tool_set(
+                        [spec],
+                        {spec.name: _builder(spec.name)},
+                        run_ctx=_run_ctx(),
+                        dispatch_ctx=_dispatch_ctx(),
+                    )
+
     def test_required_context_is_enforced_but_kb_scope_is_not_required(self):
         spec = ToolSpec(
             name="search_skill_kb",

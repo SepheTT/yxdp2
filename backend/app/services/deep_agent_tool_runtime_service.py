@@ -31,6 +31,7 @@ from app.services.general_agent_runtime_service import (
     stage_input_files,
 )
 from app.services.skill_authoring_service import resolve_skill_authoring_bundle
+from app.services.clinical_method_bundle_service import CLINICAL_EVENT_RUNTIME_ADAPTER
 from app.services.tool_runtime.registry import (
     Realm,
     ToolBuilder,
@@ -55,6 +56,11 @@ from app.services.tool_runtime.required_coverage import (
     load_required_checks_from_bundle,
 )
 from app.services.tool_runtime.search_skill_kb_tool import build_search_skill_kb_runtime_tool
+from app.services.tool_runtime.task_tools import (
+    TASK_TOOL_NAMES,
+    build_task_tool_catalog,
+    build_task_tool_specs,
+)
 from app.services.tool_runtime.tool_authority import load_tool_runtime_tools
 
 logger = logging.getLogger(__name__)
@@ -1106,6 +1112,16 @@ def _build_case_context_contract_prompt(tool_schemas: list[dict] | None) -> str:
     )
 
 
+def _build_task_tools_prompt(tool_schemas: list[dict] | None) -> str:
+    if not any(name in set(TASK_TOOL_NAMES) for name in _tool_names_from_schemas(tool_schemas)):
+        return ""
+    return (
+        "- task_create/task_update/task_list/task_get 只表达本次 run 的计划和进度；task 完成不代表 evidence 成立、"
+        "launch contract 通过或临床结论成立。\n"
+        "- 只在任务复杂时少量使用 task 工具，并尽量合并进度更新；不要每个工具调用后都更新一次 task。\n"
+    )
+
+
 def _build_tool_runtime_prompt(
     *,
     base_prompt: str,
@@ -1163,6 +1179,7 @@ def _build_tool_runtime_prompt(
         f"- 你可用的工具：{_format_tool_names(tool_schemas)}。\n"
         f"{_build_evidence_token_contract_prompt(tool_schemas, evidence_contract_active=evidence_contract_active)}"
         f"{_build_case_context_contract_prompt(tool_schemas)}"
+        f"{_build_task_tools_prompt(tool_schemas)}"
         "- 优先复用 /skill/scripts、/skill/references、/skill/assets 中已有资源，不要重写已有脚本逻辑。\n"
         "- 当 SKILL.md 提到相对文件名时，默认按 `/skill/<文件名>` 解析；只有明确出现子目录时，才去读 `/skill/<子目录>/<文件>`。\n"
         "- 如果关键 Bundle 文件列表里已经列出某个顶层文件，就直接读取那个确切路径；不要先尝试 `/skill/references/<文件名>`、`/skill/assets/<文件名>` 之类的变体。\n"
@@ -1332,10 +1349,47 @@ def _build_sandbox_tool_catalog() -> dict[str, ToolBuilder]:
     }
 
 
+def _task_tools_exclusion_reason(
+    *,
+    version_meta: dict[str, Any],
+    yibao_runtime_active: bool,
+    document_runtime_active: bool,
+) -> str:
+    if yibao_runtime_active:
+        return "yibao_finalizer"
+    if document_runtime_active:
+        return "document_report_finalizer"
+    if str(version_meta.get("runtime_adapter") or "").strip() == CLINICAL_EVENT_RUNTIME_ADAPTER:
+        return "clinical_event_adapter"
+    return ""
+
+
+def _resolve_task_tools_enabled(
+    *,
+    agent_policy: dict,
+    version_meta: dict[str, Any],
+    yibao_runtime_active: bool,
+    document_runtime_active: bool,
+    warnings: list[str],
+) -> bool:
+    if not bool((agent_policy or {}).get("task_tools_enabled")):
+        return False
+    exclusion_reason = _task_tools_exclusion_reason(
+        version_meta=version_meta,
+        yibao_runtime_active=yibao_runtime_active,
+        document_runtime_active=document_runtime_active,
+    )
+    if exclusion_reason:
+        warnings.append(f"tool_runtime_task_tools_disabled:{exclusion_reason}")
+        return False
+    return True
+
+
 def _build_tool_runtime_tool_set(
     *,
     run_ctx: "RunToolContext",
     dispatch_ctx: SandboxDispatchContext,
+    task_tools_enabled: bool = False,
 ):
     specs = _sandbox_tool_specs()
     catalog = _build_sandbox_tool_catalog()
@@ -1397,6 +1451,9 @@ def _build_tool_runtime_tool_set(
             )
         )
         catalog[READ_CASE_CONTEXT_TOOL_NAME] = builder
+    if task_tools_enabled:
+        specs.extend(build_task_tool_specs())
+        catalog.update(build_task_tool_catalog())
     return build_runtime_tool_set(
         specs,
         catalog,
@@ -1419,6 +1476,42 @@ def _ensure_evidence_contract_not_combined_with_ecl(
 def _snapshot_output_result_json_state(session: Any) -> dict[str, str]:
     ok, payload = session.read_text_file("/output/result.json", max_chars=8 * 1024 * 1024, offset=0)
     return {"/output/result.json": payload} if ok else {}
+
+
+def _task_trace_snapshot(dispatch_ctx: SandboxDispatchContext | None) -> list[dict[str, Any]]:
+    if dispatch_ctx is None or not dispatch_ctx.task_state.has_tasks():
+        return []
+    return dispatch_ctx.task_state.snapshot()
+
+
+def _build_partial_trace(
+    trace_steps: list[dict[str, Any]],
+    dispatch_ctx: SandboxDispatchContext | None,
+    **extra: Any,
+) -> dict[str, Any]:
+    trace: dict[str, Any] = {"steps": trace_steps}
+    snapshot = _task_trace_snapshot(dispatch_ctx)
+    if snapshot:
+        trace["tasks"] = snapshot
+    trace.update(extra)
+    return trace
+
+
+def _attach_task_snapshot_to_error(
+    exc: DeepAgentError,
+    dispatch_ctx: SandboxDispatchContext | None,
+) -> None:
+    snapshot = _task_trace_snapshot(dispatch_ctx)
+    if not snapshot:
+        return
+    partial_trace = getattr(exc, "partial_trace", None)
+    if isinstance(partial_trace, dict):
+        if "tasks" not in partial_trace:
+            partial_trace = dict(partial_trace)
+            partial_trace["tasks"] = snapshot
+            setattr(exc, "partial_trace", partial_trace)
+    elif partial_trace is None:
+        setattr(exc, "partial_trace", {"tasks": snapshot})
 
 
 def _tool_result_preview_json(tool_name: str, tool_payload: dict[str, Any]) -> str:
@@ -2343,6 +2436,7 @@ def run_tool_runtime_agent(
         version_meta=version_meta,
     )
     prewarmed_scan_bundle: dict[str, Any] | None = None
+    dispatch_ctx: SandboxDispatchContext | None = None
 
     llm_kwargs: dict[str, Any] = {"max_tokens": _TOOL_RUNTIME_DEFAULT_MAX_TOKENS}
     if llm_config:
@@ -2470,9 +2564,17 @@ def run_tool_runtime_agent(
                 yibao_runtime_active=yibao_runtime_active,
                 host_conn=host_conn,
             )
+            task_tools_enabled = _resolve_task_tools_enabled(
+                agent_policy=agent_policy,
+                version_meta=version_meta,
+                yibao_runtime_active=yibao_runtime_active,
+                document_runtime_active=prewarm is not None,
+                warnings=warnings,
+            )
             runtime_tool_set = _build_tool_runtime_tool_set(
                 run_ctx=run_tool_context,
                 dispatch_ctx=dispatch_ctx,
+                task_tools_enabled=task_tools_enabled,
             )
             _ensure_evidence_contract_not_combined_with_ecl(
                 dispatch_ctx=dispatch_ctx,
@@ -2552,10 +2654,11 @@ def run_tool_runtime_agent(
                         if counters.protocol_errors > _MAX_PROTOCOL_ERRORS:
                             raise DeepAgentError(
                                 "tool runtime protocol violation: repeated code block output",
-                                partial_trace={
-                                    "steps": trace_steps,
-                                    "total_duration_ms": int((time.monotonic() - total_start) * 1000),
-                                },
+                                partial_trace=_build_partial_trace(
+                                    trace_steps,
+                                    dispatch_ctx,
+                                    total_duration_ms=int((time.monotonic() - total_start) * 1000),
+                                ),
                             )
                         continue
                     counters.protocol_errors = 0
@@ -2649,7 +2752,7 @@ def run_tool_runtime_agent(
                         if counters.constrained_stall_rounds > _MAX_CONSTRAINED_STALL_ROUNDS:
                             raise DeepAgentError(
                                 "tool runtime constrained html stalled before artifact was ready",
-                                partial_trace={"steps": trace_steps},
+                                partial_trace=_build_partial_trace(trace_steps, dispatch_ctx),
                             )
                         continue
 
@@ -2680,7 +2783,7 @@ def run_tool_runtime_agent(
                         if counters.constrained_stall_rounds > _MAX_CONSTRAINED_STALL_ROUNDS:
                             raise DeepAgentError(
                                 "tool runtime constrained html stalled before artifact was ready",
-                                partial_trace={"steps": trace_steps},
+                                partial_trace=_build_partial_trace(trace_steps, dispatch_ctx),
                             )
                         continue
 
@@ -2693,7 +2796,7 @@ def run_tool_runtime_agent(
                 if remaining_tool_budget <= 0:
                     raise DeepAgentError(
                         f"tool runtime exceeded max_steps ({max_steps})",
-                        partial_trace={"steps": trace_steps},
+                        partial_trace=_build_partial_trace(trace_steps, dispatch_ctx),
                     )
 
                 # ── Repeated tool-call stall detection ──
@@ -2715,7 +2818,7 @@ def run_tool_runtime_agent(
                         _stall_tool = tool_calls[0].get("function", {}).get("name", "unknown")
                         raise DeepAgentError(
                             f"工具调用陷入循环: {_stall_tool} 连续重复 {_MAX_REPEATED_CALLS} 次",
-                            partial_trace={"steps": trace_steps},
+                            partial_trace=_build_partial_trace(trace_steps, dispatch_ctx),
                         )
                 else:
                     counters._last_tc_sig = None
@@ -2919,12 +3022,12 @@ def run_tool_runtime_agent(
                         if counters.prewrite_rounds_since_extraction > _MAX_CONSTRAINED_STALL_ROUNDS:
                             raise DeepAgentError(
                                 "tool runtime constrained html stalled before artifact was ready",
-                                partial_trace={"steps": trace_steps},
+                                partial_trace=_build_partial_trace(trace_steps, dispatch_ctx),
                             )
             else:
                 raise DeepAgentError(
                     "tool runtime exhausted without final answer",
-                    partial_trace={"steps": trace_steps},
+                    partial_trace=_build_partial_trace(trace_steps, dispatch_ctx),
                 )
 
             authoring_bundle = _resolve_runtime_authoring_bundle(version_meta)
@@ -2988,11 +3091,12 @@ def run_tool_runtime_agent(
                             raise DeepAgentError(
                                 f"contract validation failed ({contract_error_count} error(s)); "
                                 f"/output/report.md NOT written. {summary}",
-                                partial_trace={
-                                    "steps": trace_steps,
-                                    "fatal_errors": fatal_errors,
-                                    "contract_validation": contract_validation,
-                                },
+                                partial_trace=_build_partial_trace(
+                                    trace_steps,
+                                    dispatch_ctx,
+                                    fatal_errors=fatal_errors,
+                                    contract_validation=contract_validation,
+                                ),
                             )
                         ok, err = session.write_text_file(
                             "/output/report.md",
@@ -3095,7 +3199,7 @@ def run_tool_runtime_agent(
                     )
                     raise DeepAgentError(
                         f"evidence token contract failed: {exc}",
-                        partial_trace={"steps": trace_steps},
+                        partial_trace=_build_partial_trace(trace_steps, dispatch_ctx),
                     )
                 trace_steps.append(
                     {
@@ -3197,13 +3301,14 @@ def run_tool_runtime_agent(
                     },
                 )
 
-    except DeepAgentError:
+    except DeepAgentError as exc:
+        _attach_task_snapshot_to_error(exc, dispatch_ctx)
         raise
     except Exception as exc:
         logger.exception("Tool runtime execution failed for run %s", run_id)
         raise DeepAgentError(
             f"tool runtime failed: {exc}",
-            partial_trace={"steps": trace_steps},
+            partial_trace=_build_partial_trace(trace_steps, dispatch_ctx),
         ) from exc
     finally:
         cleanup_staged_dir(run_id)
@@ -3237,6 +3342,9 @@ def run_tool_runtime_agent(
         result["trace"]["evidence_tokens"] = evidence_token_summary
     if required_coverage_summary is not None:
         result["trace"]["tool_runtime_required_coverage"] = required_coverage_summary
+    task_snapshot = _task_trace_snapshot(dispatch_ctx)
+    if task_snapshot:
+        result["trace"]["tasks"] = task_snapshot
     # A4a: surface ECL outputs only when the gate ran. Non-ECL runs return the dict
     # unchanged → outer write-back checks `evidence_convergence_active is True` (A4b).
     if ecl_active:

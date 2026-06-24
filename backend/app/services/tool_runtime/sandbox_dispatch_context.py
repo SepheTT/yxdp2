@@ -3,6 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+from app.services.tool_runtime.task_tools import RuntimeTaskState
+
 
 @dataclass
 class ToolRuntimeCounters:
@@ -52,3 +54,4 @@ class SandboxDispatchContext:
     linearrag_trace: list[dict[str, Any]] = field(default_factory=list)
     coverage_events: list[dict[str, Any]] = field(default_factory=list)
     counters: ToolRuntimeCounters = field(default_factory=ToolRuntimeCounters)
+    task_state: RuntimeTaskState = field(default_factory=RuntimeTaskState)

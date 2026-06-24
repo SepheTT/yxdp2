@@ -29,12 +29,14 @@ class TestSandboxDispatchContext(unittest.TestCase):
         dctx.warnings.append("w1")
         dctx.coverage_events.append({"event": "tool_call", "tool": "execute_command"})
         dctx.counters.bump("html_output_write_count")
+        dctx.task_state.create(subject="读取材料")
         dctx.emit("event", "running", "label")
 
         self.assertTrue(dctx.yibao_runtime_active)
         self.assertEqual(dctx.warnings, ["w1"])
         self.assertEqual(dctx.coverage_events[0]["tool"], "execute_command")
         self.assertEqual(dctx.counters.get("html_output_write_count"), 1)
+        self.assertEqual(dctx.task_state.snapshot()[0]["subject"], "读取材料")
         self.assertEqual(len(emitted), 1)
 
     def test_counters_are_single_shared_object(self):

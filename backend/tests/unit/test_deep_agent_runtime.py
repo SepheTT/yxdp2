@@ -1365,6 +1365,208 @@ class TestToolRuntimeRunner(unittest.TestCase):
             },
         )
 
+    @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_tool_runtime_task_tools_create_update_trace_and_compact_events(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_create_session,
+        mock_stage_input,
+        _mock_cleanup,
+        _mock_persist,
+    ):
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+
+        events: list[dict] = []
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
+                sandbox_staged_dir=staged_root,
+            )
+            mock_stage_input.return_value = input_dir
+            mock_create_session.return_value = _FakeToolRuntimeSession()
+            mock_call_llm.side_effect = [
+                {
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call-task-create",
+                            "function": {
+                                "name": "task_create",
+                                "arguments": json.dumps({"subject": "读取输入", "description": "先看材料"}),
+                            },
+                        },
+                        {
+                            "id": "call-task-update",
+                            "function": {
+                                "name": "task_update",
+                                "arguments": json.dumps({"task_id": "1", "status": "completed"}),
+                            },
+                        },
+                    ],
+                },
+                {"content": "done", "tool_calls": []},
+            ]
+
+            result = run_tool_runtime_agent(
+                run_id="run-task-tools",
+                system_prompt="system",
+                user_input="请拆解并执行",
+                bound_files=[],
+                agent_policy={"max_steps": 4, "task_tools_enabled": True},
+                version_meta={"bundle_root_path": "/bundle"},
+                progress_callback=events.append,
+            )
+
+        self.assertEqual(result["output"], "done")
+        self.assertEqual(result["trace"]["tasks"][0]["subject"], "读取输入")
+        self.assertEqual(result["trace"]["tasks"][0]["status"], "completed")
+        self.assertEqual(
+            [step["tool"] for step in result["trace"]["steps"]],
+            ["task_create", "task_update"],
+        )
+        task_events = [event for event in events if event["event_type"].startswith("agent_task_")]
+        self.assertEqual([event["event_type"] for event in task_events], ["agent_task_created", "agent_task_updated"])
+        self.assertNotIn("tasks", task_events[0]["payload"])
+        self.assertNotIn("tasks", task_events[1]["payload"])
+        self.assertEqual(task_events[1]["payload"]["counts"]["completed"], 1)
+        first_tool_names = [schema["function"]["name"] for schema in mock_call_llm.call_args_list[0].args[1]]
+        self.assertIn("task_create", first_tool_names)
+        first_system_prompt = mock_call_llm.call_args_list[0].args[0][0]["content"]
+        self.assertIn("task_create/task_update/task_list/task_get", first_system_prompt)
+
+    @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_tool_runtime_task_snapshot_is_added_to_failure_partial_trace(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_create_session,
+        mock_stage_input,
+        _mock_cleanup,
+        _mock_persist,
+    ):
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+        from app.services.general_agent_runtime_service import DeepAgentError
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
+                sandbox_staged_dir=staged_root,
+            )
+            mock_stage_input.return_value = input_dir
+            mock_create_session.return_value = _FakeToolRuntimeSession()
+            mock_call_llm.side_effect = [
+                {
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call-task-create",
+                            "function": {
+                                "name": "task_create",
+                                "arguments": json.dumps({"subject": "读取输入"}),
+                            },
+                        }
+                    ],
+                },
+                {
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call-task-update",
+                            "function": {
+                                "name": "task_update",
+                                "arguments": json.dumps({"task_id": "1", "status": "completed"}),
+                            },
+                        }
+                    ],
+                },
+            ]
+
+            with self.assertRaises(DeepAgentError) as ctx:
+                run_tool_runtime_agent(
+                    run_id="run-task-tools-fail",
+                    system_prompt="system",
+                    user_input="请拆解并执行",
+                    bound_files=[],
+                    agent_policy={"max_steps": 1, "task_tools_enabled": True},
+                    version_meta={"bundle_root_path": "/bundle"},
+                )
+
+        self.assertIn("exceeded max_steps", str(ctx.exception))
+        self.assertEqual(ctx.exception.partial_trace["tasks"][0]["subject"], "读取输入")
+        self.assertEqual(ctx.exception.partial_trace["tasks"][0]["status"], "pending")
+        self.assertEqual(ctx.exception.partial_trace["steps"][0]["tool"], "task_create")
+
+    def test_tool_runtime_task_tools_gate_excludes_specialized_finalizers(self):
+        from app.services.deep_agent_tool_runtime_service import _resolve_task_tools_enabled
+
+        warnings: list[str] = []
+        self.assertFalse(_resolve_task_tools_enabled(
+            agent_policy={},
+            version_meta={},
+            yibao_runtime_active=False,
+            document_runtime_active=False,
+            warnings=warnings,
+        ))
+        self.assertEqual(warnings, [])
+        self.assertFalse(_resolve_task_tools_enabled(
+            agent_policy={"task_tools_enabled": False},
+            version_meta={},
+            yibao_runtime_active=False,
+            document_runtime_active=False,
+            warnings=warnings,
+        ))
+        self.assertEqual(warnings, [])
+
+        self.assertFalse(_resolve_task_tools_enabled(
+            agent_policy={"task_tools_enabled": True},
+            version_meta={},
+            yibao_runtime_active=True,
+            document_runtime_active=False,
+            warnings=warnings,
+        ))
+        self.assertIn("tool_runtime_task_tools_disabled:yibao_finalizer", warnings)
+
+        warnings = []
+        self.assertFalse(_resolve_task_tools_enabled(
+            agent_policy={"task_tools_enabled": True},
+            version_meta={},
+            yibao_runtime_active=False,
+            document_runtime_active=True,
+            warnings=warnings,
+        ))
+        self.assertIn("tool_runtime_task_tools_disabled:document_report_finalizer", warnings)
+
+        warnings = []
+        self.assertFalse(_resolve_task_tools_enabled(
+            agent_policy={"task_tools_enabled": True},
+            version_meta={"runtime_adapter": "clinical_event"},
+            yibao_runtime_active=False,
+            document_runtime_active=False,
+            warnings=warnings,
+        ))
+        self.assertIn("tool_runtime_task_tools_disabled:clinical_event_adapter", warnings)
+
     @patch("app.services.sandbox_build_service.get_active_packages_for_prompt", return_value={"python": [], "npm": []})
     def test_tool_runtime_prompt_prefers_exact_root_paths(self, _mock_pkgs):
         from app.services.deep_agent_tool_runtime_service import _build_tool_runtime_prompt

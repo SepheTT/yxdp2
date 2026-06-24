@@ -113,6 +113,61 @@ class TestToolRuntimeSchemaGolden(unittest.TestCase):
 
         self.assertEqual(tool_set.schemas, EXPECTED_SANDBOX_TOOL_SCHEMAS)
 
+    def test_task_tools_default_off_keeps_schema_exactly_unchanged(self):
+        from app.services.deep_agent_tool_runtime_service import _build_tool_runtime_tool_set
+        from app.services.tool_runtime.run_tool_context import RunToolContext
+        from app.services.tool_runtime.sandbox_dispatch_context import SandboxDispatchContext
+
+        default_tool_set = _build_tool_runtime_tool_set(
+            run_ctx=RunToolContext(run_id="r1", user_id="u1", is_admin=False),
+            dispatch_ctx=SandboxDispatchContext(
+                session=object(),
+                warnings=[],
+                trace_steps=[],
+                emit=lambda *a, **k: None,
+                strategy={},
+                version_meta={},
+            ),
+        )
+        explicitly_off_tool_set = _build_tool_runtime_tool_set(
+            run_ctx=RunToolContext(run_id="r1", user_id="u1", is_admin=False),
+            dispatch_ctx=SandboxDispatchContext(
+                session=object(),
+                warnings=[],
+                trace_steps=[],
+                emit=lambda *a, **k: None,
+                strategy={},
+                version_meta={},
+            ),
+            task_tools_enabled=False,
+        )
+
+        self.assertEqual(explicitly_off_tool_set.schemas, default_tool_set.schemas)
+        self.assertEqual(set(explicitly_off_tool_set.executors), set(default_tool_set.executors))
+
+    def test_task_tools_opt_in_appends_run_state_tools(self):
+        from app.services.deep_agent_tool_runtime_service import _build_tool_runtime_tool_set
+        from app.services.tool_runtime.run_tool_context import RunToolContext
+        from app.services.tool_runtime.sandbox_dispatch_context import SandboxDispatchContext
+
+        tool_set = _build_tool_runtime_tool_set(
+            run_ctx=RunToolContext(run_id="r1", user_id="u1", is_admin=False),
+            dispatch_ctx=SandboxDispatchContext(
+                session=object(),
+                warnings=[],
+                trace_steps=[],
+                emit=lambda *a, **k: None,
+                strategy={},
+                version_meta={},
+            ),
+            task_tools_enabled=True,
+        )
+
+        names = [schema["function"]["name"] for schema in tool_set.schemas]
+        self.assertEqual(names[:4], ["read_file", "write_file", "list_files", "execute_command"])
+        self.assertEqual(names[-4:], ["task_create", "task_update", "task_list", "task_get"])
+        self.assertIn("task_create", tool_set.executors)
+
 
 if __name__ == "__main__":
     unittest.main()

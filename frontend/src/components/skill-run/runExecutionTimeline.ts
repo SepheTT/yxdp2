@@ -306,6 +306,9 @@ export function mapSkillRunEventToTimelineItem(event: SkillRunEvent): ExecutionT
     category = "artifact";
     title = "已生成结果文件";
     subtitle = artifactSubtitle(payload);
+  } else if (eventType === "agent_task_created" || eventType === "agent_task_updated") {
+    category = "system";
+    title = eventType === "agent_task_created" ? "任务已创建" : "任务已更新";
   } else if (eventType === "required_coverage_failed") {
     category = "validation";
     title = "必查覆盖观察失败";
