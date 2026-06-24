@@ -74,12 +74,14 @@ import { LaunchContractPanel } from "./LaunchContractPanel";
 import { EntryShellPolicyPanel } from "./EntryShellPolicyPanel";
 import { SkillConfigPanel } from "./SkillConfigPanel";
 import { SkillPackageInfoCard } from "./SkillPackageInfoCard";
+import { SkillOverviewPanel } from "./SkillOverviewPanel";
 import { PlatformAuthoringPanel } from "./PlatformAuthoringPanel";
 import { SandboxGatePanel } from "./SandboxGatePanel";
 import { ExternalApiPanel } from "./ExternalApiPanel";
 import DecisionTreeEditorPanel from "./DecisionTreeEditorPanel";
 import WeightedScoringEditorPanel from "./WeightedScoringEditorPanel";
 import { skillVersionArchetype } from "./archetypeBundle";
+import { skillVersionToOverview } from "./skillOverview";
 import { FlaskConical, Loader2, Sparkles } from "lucide-react";
 
 // ─── Types ───────────────────────────────────────────────────────────
@@ -229,6 +231,10 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
   }, [loadData]);
 
   const selectedVersion = versions.find((v) => v.skill_version_id === selectedVersionId);
+  const skillOverview = useMemo(
+    () => (skill ? skillVersionToOverview(skill, selectedVersion ?? null) : null),
+    [skill, selectedVersion],
+  );
   const selectedVersionArchetype = skillVersionArchetype(selectedVersion);
   const isDecisionTree = selectedVersionArchetype === "decision_tree";
   const isWeightedScoring = selectedVersionArchetype === "weighted_scoring";
@@ -790,6 +796,9 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
           <div className="flex min-h-0 flex-1 overflow-hidden">
             <div className="w-[55%] overflow-y-auto border-r border-border">
               <div className="p-4">
+                {skillOverview ? (
+                  <SkillOverviewPanel overview={skillOverview} className="mb-4" />
+                ) : null}
                 <Tabs value={activeEditorTab} onValueChange={setActiveEditorTab} className="w-full">
                   <TabsList className="w-full justify-start">
                     <TabsTrigger value="prompt">提示词</TabsTrigger>

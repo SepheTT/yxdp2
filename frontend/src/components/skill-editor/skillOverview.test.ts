@@ -1,0 +1,295 @@
+/**
+ * Run with: npx tsx src/components/skill-editor/skillOverview.test.ts
+ */
+import assert from "node:assert/strict";
+import type { SkillItem, SkillVersion } from "@/lib/api";
+import { skillVersionToOverview } from "./skillOverview";
+
+let passed = 0;
+let failed = 0;
+
+async function test(name: string, fn: () => void | Promise<void>) {
+  try {
+    await fn();
+    console.log(`  OK ${name}`);
+    passed++;
+  } catch (error) {
+    console.error(`  FAIL ${name}`);
+    console.error(`    ${error}`);
+    failed++;
+  }
+}
+
+function skill(partial: Partial<SkillItem> = {}): SkillItem {
+  return {
+    skill_id: "skill-1",
+    skill_name: "Evidence Helper",
+    skill_code: "evidence-helper",
+    skill_category: "general",
+    applicable_review_type: "general_task",
+    status: "published",
+    execution_profile: "general_flexible",
+    created_at: "2026-06-24T00:00:00Z",
+    updated_at: "2026-06-24T00:00:00Z",
+    skill_scope: "general",
+    ...partial,
+  };
+}
+
+function version(partial: Partial<SkillVersion> = {}): SkillVersion {
+  return {
+    skill_version_id: "version-1",
+    skill_id: "skill-1",
+    version_label: "v1",
+    skill_scope: "general",
+    input_schema: { source: "prompt_editor", fields: [{ key: "query", label: "问题" }] },
+    output_schema: {},
+    rule_templates: [],
+    risk_mapping_rules: [],
+    compiled_dsl: {},
+    validation_messages: [],
+    is_published: true,
+    created_at: "2026-06-24T00:00:00Z",
+    runtime_mode: "default",
+    execution_protocol: "code_block_v1",
+    runtime_status: "ready",
+    launch_contract: {
+      mode: "chat",
+      entry_label: "开始对话",
+      result_surface: "chat_session",
+      supports_inline_edit: false,
+      export_formats: [],
+      history_mode: "session",
+    },
+    output_object_types: ["consult_answer"],
+    ...partial,
+  };
+}
+
+function capability(
+  overview: ReturnType<typeof skillVersionToOverview>,
+  label: string,
+) {
+  const item = overview.capabilities.find((candidate) => candidate.label === label);
+  assert.ok(item, `missing capability ${label}`);
+  return item;
+}
+
+function requirement(
+  overview: ReturnType<typeof skillVersionToOverview>,
+  label: string,
+) {
+  const item = overview.requirements.find((candidate) => candidate.label === label);
+  assert.ok(item, `missing requirement ${label}`);
+  return item;
+}
+
+console.log("Skill overview mapper tests:");
+
+void (async () => {
+  await test("maps default prompt skill to direct LLM overview", () => {
+    const overview = skillVersionToOverview(skill(), version());
+
+    assert.equal(overview.readiness.status, "ready");
+    assert.equal(capability(overview, "运行方式").note, "大模型直答");
+    assert.equal(capability(overview, "显示任务进度").state, "not_applicable");
+    assert.equal(overview.output.label, "对话答复");
+  });
+
+  await test("null version maps to draft readiness without crashing", () => {
+    const overview = skillVersionToOverview(skill({ status: "draft" }), null);
+
+    assert.equal(overview.readiness.status, "draft");
+    assert.equal(overview.readiness.label, "还没有版本");
+    assert.ok(overview.requirements.length > 0);
+    assert.ok(overview.capabilities.length > 0);
+  });
+
+  await test("maps deep agent code-block skill without requiring a bundle", () => {
+    const overview = skillVersionToOverview(
+      skill(),
+      version({
+        runtime_mode: "deep_agent",
+        execution_protocol: "code_block_v1",
+        agent_policy_json: JSON.stringify({
+          allow_code_execution: true,
+          network_enabled: false,
+          max_steps: 12,
+          timeout_seconds: 300,
+        }),
+      }),
+    );
+
+    assert.equal(capability(overview, "运行方式").note, "沙箱脚本执行");
+    assert.equal(capability(overview, "允许脚本执行").state, "enabled");
+    assert.equal(capability(overview, "允许联网").state, "disabled");
+    assert.equal(capability(overview, "最大执行步骤").note, "12 步");
+    assert.equal(overview.requirements.some((item) => item.label === "运行 bundle"), false);
+  });
+
+  await test("maps deep agent tool-runtime skill with bundle as sandbox tool execution", () => {
+    const overview = skillVersionToOverview(
+      skill(),
+      version({
+        runtime_mode: "deep_agent",
+        execution_protocol: "tool_runtime_v1",
+        has_bundle: true,
+        agent_policy_json: JSON.stringify({
+          allow_code_execution: true,
+          network_enabled: true,
+          max_steps: 24,
+          timeout_seconds: 600,
+          task_tools_enabled: false,
+        }),
+      }),
+    );
+
+    assert.equal(capability(overview, "运行方式").note, "沙箱工具执行");
+    assert.equal(requirement(overview, "运行 bundle").status, "ready");
+    assert.equal(capability(overview, "工具调用").state, "enabled");
+  });
+
+  await test("shows task progress as enabled only when policy enables it", () => {
+    const overview = skillVersionToOverview(
+      skill(),
+      version({
+        runtime_mode: "deep_agent",
+        execution_protocol: "tool_runtime_v1",
+        has_bundle: true,
+        agent_policy_json: JSON.stringify({
+          allow_code_execution: true,
+          network_enabled: true,
+          max_steps: 24,
+          timeout_seconds: 600,
+          task_tools_enabled: true,
+        }),
+      }),
+    );
+
+    const taskProgress = capability(overview, "显示任务进度");
+    assert.equal(taskProgress.state, "enabled");
+    assert.match(taskProgress.note ?? "", /工具步骤预算/);
+  });
+
+  await test("marks missing tool-runtime bundle as a missing requirement", () => {
+    const overview = skillVersionToOverview(
+      skill(),
+      version({
+        runtime_mode: "deep_agent",
+        execution_protocol: "tool_runtime_v1",
+        has_bundle: false,
+        agent_policy_json: JSON.stringify({
+          allow_code_execution: true,
+          network_enabled: true,
+          max_steps: 24,
+          timeout_seconds: 600,
+          task_tools_enabled: true,
+        }),
+      }),
+    );
+
+    assert.equal(requirement(overview, "运行 bundle").status, "missing");
+    assert.equal(capability(overview, "工具调用").state, "unknown");
+  });
+
+  await test("surfaces runtime validation failure without rewriting it as runnable", () => {
+    const overview = skillVersionToOverview(
+      skill(),
+      version({
+        runtime_mode: "deep_agent",
+        execution_protocol: "tool_runtime_v1",
+        runtime_status: "failed",
+        runtime_error_text: "bundle import failed",
+      }),
+    );
+
+    assert.equal(overview.readiness.status, "failed");
+    assert.match(overview.readiness.detail ?? "", /bundle import failed/);
+  });
+
+  await test("absent agent_policy_json renders policy-derived capabilities as unknown, not disabled", () => {
+    const overview = skillVersionToOverview(
+      skill(),
+      version({
+        runtime_mode: "deep_agent",
+        execution_protocol: "tool_runtime_v1",
+        has_bundle: true,
+        agent_policy_json: undefined,
+      }),
+    );
+
+    assert.equal(capability(overview, "显示任务进度").state, "unknown");
+    assert.equal(capability(overview, "允许脚本执行").state, "unknown");
+    assert.equal(capability(overview, "最大执行步骤").state, "unknown");
+  });
+
+  await test("null or invalid agent_policy_json maps runtime limits to unknown, not disabled", () => {
+    const nullPolicyOverview = skillVersionToOverview(
+      skill(),
+      version({
+        runtime_mode: "deep_agent",
+        execution_protocol: "tool_runtime_v1",
+        agent_policy_json: null,
+      }),
+    );
+    const invalidPolicyOverview = skillVersionToOverview(
+      skill(),
+      version({
+        runtime_mode: "deep_agent",
+        execution_protocol: "tool_runtime_v1",
+        agent_policy_json: "{",
+      }),
+    );
+
+    assert.equal(capability(nullPolicyOverview, "显示任务进度").state, "unknown");
+    assert.equal(capability(nullPolicyOverview, "允许联网").state, "unknown");
+    assert.equal(capability(invalidPolicyOverview, "显示任务进度").state, "unknown");
+    assert.equal(capability(invalidPolicyOverview, "允许联网").state, "unknown");
+  });
+
+  await test("clinical event task progress config is detectable but not effective", () => {
+    const overview = skillVersionToOverview(
+      skill({ domain_engine: "clinical" }),
+      version({
+        runtime_mode: "deep_agent",
+        runtime_adapter: "clinical_event",
+        execution_protocol: "tool_runtime_v1",
+        has_bundle: true,
+        agent_policy_json: JSON.stringify({
+          allow_code_execution: true,
+          network_enabled: true,
+          max_steps: 24,
+          timeout_seconds: 600,
+          task_tools_enabled: true,
+        }),
+      }),
+    );
+
+    const taskProgress = capability(overview, "显示任务进度");
+    assert.equal(taskProgress.state, "not_applicable");
+    assert.equal(taskProgress.note, "已配置，但此类技能运行时不生效");
+  });
+
+  await test("insurance appeal review type alone does not pretend yibao finalizer is detectable", () => {
+    const overview = skillVersionToOverview(
+      skill({ applicable_review_type: "insurance_appeal" }),
+      version({
+        runtime_mode: "deep_agent",
+        execution_protocol: "tool_runtime_v1",
+        has_bundle: true,
+        agent_policy_json: JSON.stringify({
+          allow_code_execution: true,
+          network_enabled: true,
+          max_steps: 24,
+          timeout_seconds: 600,
+          task_tools_enabled: true,
+        }),
+      }),
+    );
+
+    assert.equal(capability(overview, "显示任务进度").state, "enabled");
+  });
+
+  console.log(`\n${passed} passed, ${failed} failed`);
+  process.exitCode = failed ? 1 : 0;
+})();

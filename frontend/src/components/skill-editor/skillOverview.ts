@@ -1,0 +1,529 @@
+import type { LaunchContract, SkillItem, SkillVersion } from "@/lib/api";
+
+export type SkillOverviewReadinessStatus =
+  | "ready"
+  | "needs_setup"
+  | "failed"
+  | "draft"
+  | "archived"
+  | "unknown";
+
+export type SkillOverviewRequirementStatus =
+  | "ready"
+  | "missing"
+  | "optional"
+  | "unknown";
+
+export type SkillOverviewCapabilityState =
+  | "enabled"
+  | "disabled"
+  | "not_applicable"
+  | "unknown";
+
+export type SkillOverviewVisibility = "public" | "owner_or_admin";
+
+export type SkillOverviewViewModel = {
+  title: string;
+  description: string;
+  readiness: {
+    status: SkillOverviewReadinessStatus;
+    label: string;
+    detail?: string;
+    nextAction?: string;
+  };
+  requirements: Array<{
+    label: string;
+    status: SkillOverviewRequirementStatus;
+    action?: string;
+  }>;
+  capabilities: Array<{
+    label: string;
+    state: SkillOverviewCapabilityState;
+    visibility: SkillOverviewVisibility;
+    note?: string;
+  }>;
+  output: {
+    label: string;
+    artifactHint?: string;
+  };
+  technicalSummary?: Array<{
+    label: string;
+    value: string;
+  }>;
+};
+
+type ParsedAgentPolicy =
+  | { status: "valid"; value: Record<string, unknown> }
+  | { status: "missing" | "invalid"; value: null };
+
+const CLINICAL_EVENT_RUNTIME_ADAPTER = "clinical_event";
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+  return value as Record<string, unknown>;
+}
+
+function parseAgentPolicyJson(value: unknown): ParsedAgentPolicy {
+  if (value === null || value === undefined || value === "") {
+    return { status: "missing", value: null };
+  }
+  if (typeof value === "string") {
+    try {
+      const parsed = JSON.parse(value);
+      const record = asRecord(parsed);
+      return record
+        ? { status: "valid", value: record }
+        : { status: "invalid", value: null };
+    } catch {
+      return { status: "invalid", value: null };
+    }
+  }
+  const record = asRecord(value);
+  return record
+    ? { status: "valid", value: record }
+    : { status: "invalid", value: null };
+}
+
+function stringValue(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function numberValue(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function countInputFields(inputSchema: unknown): number {
+  if (Array.isArray(inputSchema)) {
+    return inputSchema.length;
+  }
+  const record = asRecord(inputSchema);
+  if (!record) {
+    return 0;
+  }
+  if (Array.isArray(record.fields)) {
+    return record.fields.length;
+  }
+  if (Array.isArray(record.properties)) {
+    return record.properties.length;
+  }
+  const properties = asRecord(record.properties);
+  return properties ? Object.keys(properties).length : 0;
+}
+
+function readRunContract(version: SkillVersion | null): Record<string, unknown> {
+  const skillConfig = asRecord(version?.skill_config);
+  return asRecord(skillConfig?.run_contract) ?? {};
+}
+
+function effectiveLaunchContract(
+  skill: SkillItem,
+  version: SkillVersion | null,
+): LaunchContract | null {
+  return (
+    version?.launch_contract
+    ?? skill.launch_contract
+    ?? skill.default_launch_contract
+    ?? null
+  );
+}
+
+function effectiveOutputObjectTypes(
+  skill: SkillItem,
+  version: SkillVersion | null,
+): string[] {
+  const raw = version?.output_object_types ?? skill.output_object_types ?? [];
+  return Array.isArray(raw)
+    ? raw.map((item) => String(item || "").trim()).filter(Boolean)
+    : [];
+}
+
+function buildReadiness(
+  skill: SkillItem,
+  version: SkillVersion | null,
+  runtimeMode: string,
+): SkillOverviewViewModel["readiness"] {
+  if (skill.status === "archived") {
+    return {
+      status: "archived",
+      label: "已归档",
+      detail: "这个 Skill 不再作为当前可用版本维护。",
+    };
+  }
+  if (!version) {
+    return {
+      status: "draft",
+      label: "还没有版本",
+      detail: "需要先保存一个版本，才能继续发布和验证。",
+      nextAction: "保存版本",
+    };
+  }
+  if (version.runtime_status === "failed") {
+    return {
+      status: "failed",
+      label: "运行时验证失败",
+      detail: version.runtime_error_text || "当前版本的运行环境没有通过验证。",
+      nextAction: "查看运行时错误",
+    };
+  }
+  if (runtimeMode === "deep_agent" && version.runtime_status !== "ready") {
+    return {
+      status: "needs_setup",
+      label: "运行时待验证",
+      detail: version.runtime_status
+        ? `当前状态：${version.runtime_status}`
+        : "沙箱运行方式需要完成运行时验证。",
+      nextAction: "重新验证运行时",
+    };
+  }
+  if (version.is_published || skill.status === "published") {
+    return {
+      status: "ready",
+      label: "当前版本已发布",
+      detail: "这是编辑页看到的版本状态；运行页是否可启动仍以后端 can_run 为准。",
+    };
+  }
+  return {
+    status: "draft",
+    label: "草稿未发布",
+    detail: "保存后可以继续做发布前验证。",
+    nextAction: "保存并发布",
+  };
+}
+
+function runtimeModeLabel(
+  skill: SkillItem,
+  runtimeMode: string,
+  executionProtocol: string,
+  runtimeAdapter: string,
+): string {
+  if (
+    runtimeAdapter.startsWith("clinical_")
+    || runtimeAdapter === CLINICAL_EVENT_RUNTIME_ADAPTER
+    || skill.execution_profile === "medical_strict"
+    || skill.domain_engine === "clinical"
+  ) {
+    return "专用医疗流程";
+  }
+  if (runtimeMode === "workflow") {
+    return "工作流执行";
+  }
+  if (runtimeMode === "deep_agent" && executionProtocol === "tool_runtime_v1") {
+    return "沙箱工具执行";
+  }
+  if (runtimeMode === "deep_agent") {
+    return "沙箱脚本执行";
+  }
+  return "大模型直答";
+}
+
+function buildRequirements(
+  skill: SkillItem,
+  version: SkillVersion | null,
+  runtimeMode: string,
+  executionProtocol: string,
+): SkillOverviewViewModel["requirements"] {
+  const skillScope = version?.skill_scope ?? skill.skill_scope ?? "case";
+  const inputFieldCount = countInputFields(version?.input_schema);
+  const launchContract = effectiveLaunchContract(skill, version);
+  const runContract = readRunContract(version);
+  const requirements: SkillOverviewViewModel["requirements"] = [];
+
+  if (skillScope === "case") {
+    requirements.push({
+      label: "病例输入",
+      status: "ready",
+      action: launchContract?.accepts_file_types?.length
+        ? `支持 ${launchContract.accepts_file_types.join(", ")}`
+        : "运行时需要病例材料",
+    });
+  } else {
+    requirements.push({
+      label: "输入方式",
+      status: inputFieldCount > 0 ? "ready" : "optional",
+      action: inputFieldCount > 0 ? `${inputFieldCount} 个表单字段` : "可直接输入任务说明",
+    });
+  }
+
+  requirements.push({
+    label: "表单字段",
+    status: inputFieldCount > 0 ? "ready" : "optional",
+    action: inputFieldCount > 0 ? `${inputFieldCount} 个字段` : "未配置额外字段",
+  });
+
+  if (runContract.needs_kb_selector || launchContract?.needs_kb_docs) {
+    requirements.push({
+      label: "知识库",
+      status: "unknown",
+      action: "运行时选择或校验",
+    });
+  }
+
+  if (runContract.needs_rule_selector || launchContract?.needs_rule_assets) {
+    requirements.push({
+      label: "规则资产",
+      status: "unknown",
+      action: "运行时选择或校验",
+    });
+  }
+
+  if (runContract.needs_data_source) {
+    requirements.push({
+      label: "数据源",
+      status: "unknown",
+      action: "运行时选择或校验",
+    });
+  }
+
+  if (runtimeMode === "deep_agent" && executionProtocol === "tool_runtime_v1") {
+    requirements.push({
+      label: "运行 bundle",
+      status: version?.has_bundle ? "ready" : "missing",
+      action: version?.has_bundle ? "已绑定" : "缺少 bundle，工具执行不可用",
+    });
+  }
+
+  return requirements;
+}
+
+function policyBooleanCapability(
+  label: string,
+  key: string,
+  policy: ParsedAgentPolicy,
+): SkillOverviewViewModel["capabilities"][number] {
+  if (policy.status !== "valid") {
+    return {
+      label,
+      state: "unknown",
+      visibility: "owner_or_admin",
+      note: "运行限制不可读",
+    };
+  }
+  if (!(key in policy.value)) {
+    return {
+      label,
+      state: "unknown",
+      visibility: "owner_or_admin",
+      note: "运行限制未声明",
+    };
+  }
+  if (typeof policy.value[key] !== "boolean") {
+    return {
+      label,
+      state: "unknown",
+      visibility: "owner_or_admin",
+      note: "运行限制格式需确认",
+    };
+  }
+  return {
+    label,
+    state: policy.value[key] ? "enabled" : "disabled",
+    visibility: "owner_or_admin",
+  };
+}
+
+function policyNumberCapability(
+  label: string,
+  key: string,
+  unit: string,
+  policy: ParsedAgentPolicy,
+): SkillOverviewViewModel["capabilities"][number] {
+  if (policy.status !== "valid") {
+    return {
+      label,
+      state: "unknown",
+      visibility: "owner_or_admin",
+      note: "运行限制不可读",
+    };
+  }
+  const value = numberValue(policy.value[key]);
+  if (value === null) {
+    return {
+      label,
+      state: "unknown",
+      visibility: "owner_or_admin",
+      note: "运行限制未声明",
+    };
+  }
+  return {
+    label,
+    state: "enabled",
+    visibility: "owner_or_admin",
+    note: `${value} ${unit}`,
+  };
+}
+
+function buildTaskProgressCapability(
+  policy: ParsedAgentPolicy,
+  runtimeMode: string,
+  executionProtocol: string,
+  runtimeAdapter: string,
+): SkillOverviewViewModel["capabilities"][number] {
+  if (runtimeMode !== "deep_agent" || executionProtocol !== "tool_runtime_v1") {
+    return {
+      label: "显示任务进度",
+      state: "not_applicable",
+      visibility: "owner_or_admin",
+      note: "仅沙箱工具执行支持",
+    };
+  }
+  if (policy.status !== "valid") {
+    return {
+      label: "显示任务进度",
+      state: "unknown",
+      visibility: "owner_or_admin",
+      note: "运行限制不可读",
+    };
+  }
+  if (!("task_tools_enabled" in policy.value)) {
+    return {
+      label: "显示任务进度",
+      state: "unknown",
+      visibility: "owner_or_admin",
+      note: "运行限制未声明",
+    };
+  }
+  if (policy.value.task_tools_enabled !== true) {
+    return {
+      label: "显示任务进度",
+      state: "disabled",
+      visibility: "owner_or_admin",
+    };
+  }
+  if (runtimeAdapter === CLINICAL_EVENT_RUNTIME_ADAPTER) {
+    return {
+      label: "显示任务进度",
+      state: "not_applicable",
+      visibility: "owner_or_admin",
+      note: "已配置，但此类技能运行时不生效",
+    };
+  }
+  return {
+    label: "显示任务进度",
+    state: "enabled",
+    visibility: "owner_or_admin",
+    note: "会占用工具步骤预算",
+  };
+}
+
+function buildCapabilities(
+  skill: SkillItem,
+  version: SkillVersion | null,
+  policy: ParsedAgentPolicy,
+  runtimeMode: string,
+  executionProtocol: string,
+  runtimeAdapter: string,
+): SkillOverviewViewModel["capabilities"] {
+  const capabilities: SkillOverviewViewModel["capabilities"] = [
+    {
+      label: "运行方式",
+      state: "enabled",
+      visibility: "public",
+      note: runtimeModeLabel(skill, runtimeMode, executionProtocol, runtimeAdapter),
+    },
+    buildTaskProgressCapability(policy, runtimeMode, executionProtocol, runtimeAdapter),
+  ];
+
+  if (runtimeMode === "deep_agent") {
+    capabilities.push(
+      policyBooleanCapability("允许脚本执行", "allow_code_execution", policy),
+      policyBooleanCapability("允许联网", "network_enabled", policy),
+      policyNumberCapability("最大执行步骤", "max_steps", "步", policy),
+      policyNumberCapability("最长运行时间", "timeout_seconds", "秒", policy),
+    );
+  }
+
+  if (runtimeMode === "deep_agent" && executionProtocol === "tool_runtime_v1") {
+    capabilities.push({
+      label: "工具调用",
+      state: version?.has_bundle ? "enabled" : "unknown",
+      visibility: "owner_or_admin",
+      note: version?.has_bundle ? "bundle 已绑定" : "缺少 bundle",
+    });
+  }
+
+  return capabilities;
+}
+
+function buildOutput(
+  skill: SkillItem,
+  version: SkillVersion | null,
+): SkillOverviewViewModel["output"] {
+  const outputTypes = effectiveOutputObjectTypes(skill, version);
+  const launchContract = effectiveLaunchContract(skill, version);
+  if (launchContract?.result_surface === "table_batch_report") {
+    return { label: "表格批量报告", artifactHint: "结果会进入专用报告页" };
+  }
+  if (launchContract?.result_surface === "chat_session") {
+    return { label: "对话答复", artifactHint: "结果留在会话中" };
+  }
+  if (launchContract?.result_surface === "workspace_editor") {
+    return { label: "工作台文件", artifactHint: "支持在工作台继续编辑" };
+  }
+  if (outputTypes.includes("artifact")) {
+    return { label: "输出文件", artifactHint: "运行后可下载或预览" };
+  }
+  if (outputTypes.includes("finding")) {
+    return { label: "审查结论", artifactHint: "每条结论需要证据支撑" };
+  }
+  if (outputTypes.includes("consult_answer")) {
+    return { label: "对话答复", artifactHint: "适合问答式使用" };
+  }
+  return { label: "运行结果", artifactHint: "按启动方式展示" };
+}
+
+function buildTechnicalSummary(
+  version: SkillVersion | null,
+  runtimeMode: string,
+  executionProtocol: string,
+  runtimeAdapter: string,
+): SkillOverviewViewModel["technicalSummary"] {
+  const items = [
+    { label: "版本", value: version?.version_label ?? "未保存" },
+    { label: "运行模式", value: runtimeMode },
+    { label: "执行协议", value: executionProtocol },
+  ];
+  if (runtimeAdapter) {
+    items.push({ label: "运行适配", value: runtimeAdapter });
+  }
+  if (version?.runtime_status) {
+    items.push({ label: "运行准备状态", value: version.runtime_status });
+  }
+  return items;
+}
+
+export function skillVersionToOverview(
+  skill: SkillItem,
+  version: SkillVersion | null,
+): SkillOverviewViewModel {
+  const runtimeMode = stringValue(version?.runtime_mode) || "default";
+  const executionProtocol = stringValue(version?.execution_protocol) || "code_block_v1";
+  const runtimeAdapter = stringValue(version?.runtime_adapter) || stringValue(skill.runtime_adapter);
+  const policy = parseAgentPolicyJson(version?.agent_policy_json);
+
+  return {
+    title: skill.skill_name,
+    description:
+      stringValue(version?.clinical_intent)
+      || stringValue(skill.clinical_intent)
+      || "暂无用途说明",
+    readiness: buildReadiness(skill, version, runtimeMode),
+    requirements: buildRequirements(skill, version, runtimeMode, executionProtocol),
+    capabilities: buildCapabilities(
+      skill,
+      version,
+      policy,
+      runtimeMode,
+      executionProtocol,
+      runtimeAdapter,
+    ),
+    output: buildOutput(skill, version),
+    technicalSummary: buildTechnicalSummary(
+      version,
+      runtimeMode,
+      executionProtocol,
+      runtimeAdapter,
+    ),
+  };
+}
