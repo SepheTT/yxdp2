@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type ChangeEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { useAuth } from "@/lib/auth-context";
 import {
   ApiRequestError,
   type KbBinding,
@@ -58,6 +59,8 @@ import { WorkflowTracePanel } from "@/components/workflow/WorkflowTracePanel";
 import { CheckpointOutcomesPanel, type CheckpointOutcome, type OutcomeSummary } from "@/components/observation/CheckpointOutcomesPanel";
 import { ChartQc0603ResultPanel } from "@/components/skill-run/ChartQc0603ResultPanel";
 import { RunExecutionTimelinePanel } from "@/components/skill-run/RunExecutionTimelinePanel";
+import { SkillOverviewPanel } from "@/components/skill-editor/SkillOverviewPanel";
+import { runConfigToOverview } from "@/components/skill-editor/skillOverview";
 import { SkillRunsMaintenanceNotice, useSkillRunsMaintenanceStatus } from "./SkillRunsMaintenanceNotice";
 import {
   getSkillRunEventStatusMeta,
@@ -384,6 +387,7 @@ function groupKbBindingsByCollection(bindings: KbBinding[]): KbBindingCollection
 
 export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Element {
   const router = useRouter();
+  const { user } = useAuth();
   const [config, setConfig] = useState<SkillRunConfigV2 | null>(null);
   const [generalInputs, setGeneralInputs] = useState<Record<string, GeneralInputValue>>({});
   const [generalFallbackText, setGeneralFallbackText] = useState("");
@@ -429,6 +433,12 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
   const [refreshTick, setRefreshTick] = useState(0);
   const maintenanceStatus = useSkillRunsMaintenanceStatus();
   const runStatusMeta = getSkillRunStatusMeta(runDetail?.status);
+  const currentUserRole = user?.role ?? null;
+  const currentUserCanCreateRun = currentUserRole === "admin" || currentUserRole === "member";
+  const runOverview = useMemo(
+    () => (config ? runConfigToOverview(config, currentUserRole) : null),
+    [config, currentUserRole],
+  );
 
   const generalFields = useMemo(() => parseInputFields(config?.input_schema), [config?.input_schema]);
   const skillConfig = useMemo(() => asRecord(config?.skill_config_json), [config]);
@@ -529,6 +539,15 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
     [selectableKbBindings],
   );
   const selectedRuleIds = useMemo(() => parseSelectorIds(ruleIdsText), [ruleIdsText]);
+  const createRunBlockedMessage = !currentUserRole
+    ? "当前用户权限未确认，暂不能创建运行。"
+    : !currentUserCanCreateRun
+      ? "当前用户没有运行权限，需要 member 或 admin 权限。"
+      : config?.can_run === false
+        ? (config.block_message || config.block_reason || "当前技能还没有满足运行条件。")
+        : maintenanceStatus?.create_accept === false
+          ? "当前处于运行维护状态，暂不接受新运行。"
+          : "";
 
   const loadConfig = useCallback(async () => {
     setLoading(true);
@@ -1000,6 +1019,14 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
     if (!config) {
       return;
     }
+    if (!currentUserCanCreateRun) {
+      toast.error("当前用户没有运行权限，需要 member 或 admin 权限。");
+      return;
+    }
+    if (config.can_run === false) {
+      toast.error(config.block_message || config.block_reason || "当前技能还没有满足运行条件。");
+      return;
+    }
 
     setSubmitting(true);
     try {
@@ -1027,7 +1054,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
     } finally {
       setSubmitting(false);
     }
-  }, [buildCasePayload, buildGeneralPayload, config, router]);
+  }, [buildCasePayload, buildGeneralPayload, config, currentUserCanCreateRun, router]);
 
   const refreshRun = useCallback(() => {
     if (!activeRunId) {
@@ -1504,6 +1531,10 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
             </div>
           </section>
 
+          {runOverview ? (
+            <SkillOverviewPanel overview={runOverview} />
+          ) : null}
+
           <div className="grid gap-6 lg:grid-cols-[1.05fr_0.95fr]">
             <Card className="rounded-[12px] border-border-faint">
               <CardHeader>
@@ -1968,7 +1999,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                   <Button
                     data-testid="create-run-button"
                     onClick={handleSubmit}
-                    disabled={submitting || maintenanceStatus?.create_accept === false}
+                    disabled={submitting || Boolean(createRunBlockedMessage)}
                   >
                     {submitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Upload className="mr-2 h-4 w-4" />}
                     创建运行
@@ -1978,6 +2009,11 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                     重新加载配置
                   </Button>
                 </div>
+                {createRunBlockedMessage ? (
+                  <p className="text-xs leading-5 text-warning-fg">
+                    {createRunBlockedMessage}
+                  </p>
+                ) : null}
               </CardContent>
             </Card>
           </div>

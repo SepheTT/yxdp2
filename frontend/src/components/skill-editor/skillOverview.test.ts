@@ -2,8 +2,8 @@
  * Run with: npx tsx src/components/skill-editor/skillOverview.test.ts
  */
 import assert from "node:assert/strict";
-import type { SkillItem, SkillVersion } from "@/lib/api";
-import { skillVersionToOverview } from "./skillOverview";
+import type { SkillItem, SkillRunConfigV2, SkillVersion } from "@/lib/api";
+import { runConfigToOverview, skillVersionToOverview } from "./skillOverview";
 
 let passed = 0;
 let failed = 0;
@@ -62,6 +62,37 @@ function version(partial: Partial<SkillVersion> = {}): SkillVersion {
       history_mode: "session",
     },
     output_object_types: ["consult_answer"],
+    ...partial,
+  };
+}
+
+function runConfig(partial: Partial<SkillRunConfigV2> = {}): SkillRunConfigV2 {
+  return {
+    skill_id: "skill-1",
+    skill_name: "Evidence Helper",
+    skill_code: "evidence-helper",
+    skill_category: "general",
+    execution_profile: "general_flexible",
+    skill_scope: "general",
+    selected_version_id: "version-1",
+    selected_version_label: "v1",
+    clinical_intent: "回答证据问题",
+    runtime_mode: "default",
+    runtime_status: "ready",
+    output_object_types: ["consult_answer"],
+    input_schema: { source: "prompt_editor", fields: [{ key: "query", label: "问题", required: true }] },
+    skill_config_json: { run_contract: { needs_kb_selector: true } },
+    output_schema_json: {},
+    launch_contract: {
+      mode: "chat",
+      entry_label: "开始对话",
+      result_surface: "chat_session",
+      supports_inline_edit: false,
+      export_formats: [],
+      history_mode: "session",
+    },
+    can_run: true,
+    is_owner: false,
     ...partial,
   };
 }
@@ -288,6 +319,35 @@ void (async () => {
     );
 
     assert.equal(capability(overview, "显示任务进度").state, "enabled");
+  });
+
+  await test("run config overview uses can_run as readiness truth for members", () => {
+    const overview = runConfigToOverview(runConfig(), "member");
+
+    assert.equal(overview.readiness.status, "ready");
+    assert.equal(overview.readiness.label, "可以创建运行");
+    assert.equal(capability(overview, "运行方式").visibility, "public");
+    assert.equal(capability(overview, "启动入口").note, "对话入口");
+    assert.equal(requirement(overview, "知识库").status, "unknown");
+  });
+
+  await test("run config overview uses backend block message when can_run is false", () => {
+    const overview = runConfigToOverview(
+      runConfig({ can_run: false, block_message: "知识库未绑定" }),
+      "member",
+    );
+
+    assert.equal(overview.readiness.status, "needs_setup");
+    assert.equal(overview.readiness.label, "暂不可运行");
+    assert.equal(overview.readiness.detail, "知识库未绑定");
+  });
+
+  await test("run config overview separates viewer permission from skill readiness", () => {
+    const overview = runConfigToOverview(runConfig({ can_run: true }), "viewer");
+
+    assert.equal(overview.readiness.status, "needs_setup");
+    assert.equal(overview.readiness.label, "当前用户没有运行权限");
+    assert.match(overview.readiness.detail ?? "", /member/);
   });
 
   console.log(`\n${passed} passed, ${failed} failed`);
