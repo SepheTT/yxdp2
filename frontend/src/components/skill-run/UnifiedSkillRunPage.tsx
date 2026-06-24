@@ -1447,7 +1447,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
     { label: "Run ID", value: activeRunId, copyable: true },
     { label: "Runner scope", value: runDetail?.runner_scope },
     { label: "Primary Skill ID", value: runDetail?.primary_skill_id, copyable: true },
-    { label: "Skill scope", value: runDetail?.skill_scope },
+    { label: "技能范围", value: runDetail?.skill_scope },
     { label: "Capability type", value: runDetail?.capability_type },
     { label: "Runtime mode", value: runTrace && typeof runTrace.runtime_mode === "string" ? runTrace.runtime_mode : null },
     { label: "Run type", value: runTrace && typeof runTrace.run_type === "string" ? runTrace.run_type : null },

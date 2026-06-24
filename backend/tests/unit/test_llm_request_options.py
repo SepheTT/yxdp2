@@ -40,6 +40,22 @@ class TestApplyLlmRequestOptions(unittest.TestCase):
         self.assertNotIn("enable_thinking", payload)
         self.assertNotIn("extra_body", payload)
 
+    def test_existing_chat_template_kwargs_sibling_keys_preserved(self):
+        payload = {
+            "model": "Qwen3.6-27B",
+            "messages": [],
+            "chat_template_kwargs": {"existing": "keep"},
+        }
+        apply_llm_request_options(
+            payload,
+            model_name="Qwen3.6-27B",
+            qwen36_thinking_mode="disabled",
+            reasoning_split=False,
+        )
+
+        self.assertEqual(payload["chat_template_kwargs"]["existing"], "keep")
+        self.assertFalse(payload["chat_template_kwargs"]["enable_thinking"])
+
     def test_enabled_writes_chat_template_kwargs_for_qwen36(self):
         payload = {"model": "Qwen/Qwen3.6-27B", "messages": []}
         apply_llm_request_options(

@@ -183,7 +183,7 @@ export function SkillOverviewPanel({
                 <StatusRow
                   key={`${item.label}-${item.visibility}`}
                   label={item.label}
-                  value={meta.label}
+                  value={item.badgeLabel ?? meta.label}
                   variant={meta.variant}
                   note={item.note}
                 />

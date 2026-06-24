@@ -7,6 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 
 type AgentPolicyEditorProps = {
   value: string;
+  executionProtocol?: string | null;
   onTextChange: (next: string) => void;
   onPolicyChange: (policy: Record<string, unknown>) => void;
 };
@@ -28,11 +29,13 @@ function stringifyPolicy(value: Record<string, unknown>): string {
 
 export function AgentPolicyEditor({
   value,
+  executionProtocol,
   onTextChange,
   onPolicyChange,
 }: AgentPolicyEditorProps): JSX.Element {
   const [error, setError] = useState<string | null>(null);
   const policy = useMemo(() => parsePolicy(value), [value]);
+  const showTaskToolsControl = executionProtocol === "tool_runtime_v1";
 
   function updatePolicy(next: Record<string, unknown>): void {
     const text = stringifyPolicy(next);
@@ -123,18 +126,20 @@ export function AgentPolicyEditor({
             开启后运行时可进行 HTTP 请求；默认不要依赖外部网络。
           </p>
         </div>
-        <div className="space-y-1 rounded-md border border-border-faint bg-background px-3 py-2 md:col-span-2">
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-xs font-medium text-muted-foreground">显示任务进度</span>
-            <Switch
-              checked={policy.task_tools_enabled === true}
-              onCheckedChange={(checked) => updateBoolean("task_tools_enabled", checked)}
-            />
+        {showTaskToolsControl ? (
+          <div className="space-y-1 rounded-md border border-border-faint bg-background px-3 py-2 md:col-span-2">
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-xs font-medium text-muted-foreground">显示任务进度</span>
+              <Switch
+                checked={policy.task_tools_enabled === true}
+                onCheckedChange={(checked) => updateBoolean("task_tools_enabled", checked)}
+              />
+            </div>
+            <p className="text-[11px] leading-4 text-muted-foreground">
+              让智能体在运行中创建和更新临时任务，方便查看进度；不会改变证据判断。任务进度会占用执行步骤，复杂任务建议提高最大步骤数。
+            </p>
           </div>
-          <p className="text-[11px] leading-4 text-muted-foreground">
-            让智能体在运行中创建和更新临时任务，方便查看进度；不会改变证据判断。任务进度会占用执行步骤，复杂任务建议提高最大步骤数。
-          </p>
-        </div>
+        ) : null}
       </div>
       <label className="space-y-1.5">
         <span className="text-xs font-medium text-muted-foreground">允许访问路径</span>

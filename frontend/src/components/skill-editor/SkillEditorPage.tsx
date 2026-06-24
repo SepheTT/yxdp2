@@ -981,6 +981,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                           {draft.runtime_mode === "deep_agent" && (
                             <AgentPolicyEditor
                               value={draft.agent_policy_text ?? ""}
+                              executionProtocol={draft.execution_protocol ?? "code_block_v1"}
                               onTextChange={(text) =>
                                 dispatch({ type: "SET_AGENT_POLICY_TEXT", payload: text })
                               }

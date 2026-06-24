@@ -123,7 +123,10 @@ void (async () => {
 
     assert.equal(overview.readiness.status, "ready");
     assert.equal(capability(overview, "运行方式").note, "大模型直答");
+    assert.equal(capability(overview, "运行方式").badgeLabel, "方式");
     assert.equal(capability(overview, "显示任务进度").state, "not_applicable");
+    assert.equal(overview.requirements.some((item) => item.label === "表单字段"), false);
+    assert.equal(requirement(overview, "输入内容").action, "1 个表单字段");
     assert.equal(overview.output.label, "对话答复");
   });
 
@@ -340,6 +343,27 @@ void (async () => {
     assert.equal(overview.readiness.status, "needs_setup");
     assert.equal(overview.readiness.label, "暂不可运行");
     assert.equal(overview.readiness.detail, "知识库未绑定");
+  });
+
+  await test("run config overview falls back to backend block reason", () => {
+    const overview = runConfigToOverview(
+      runConfig({ can_run: false, block_message: null, block_reason: "no_published_version" }),
+      "member",
+    );
+
+    assert.equal(overview.readiness.status, "needs_setup");
+    assert.equal(overview.readiness.detail, "no_published_version");
+  });
+
+  await test("run config overview does not expose owner-only runtime policy capabilities", () => {
+    const overview = runConfigToOverview(runConfig(), "member");
+    const labels = overview.capabilities.map((item) => item.label);
+
+    assert.equal(labels.includes("显示任务进度"), false);
+    assert.equal(labels.includes("允许联网"), false);
+    assert.equal(labels.includes("允许脚本执行"), false);
+    assert.equal(labels.includes("最大执行步骤"), false);
+    assert.ok(overview.capabilities.every((item) => item.visibility === "public"));
   });
 
   await test("run config overview separates viewer permission from skill readiness", () => {

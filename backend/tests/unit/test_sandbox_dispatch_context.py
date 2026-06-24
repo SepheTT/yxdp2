@@ -56,6 +56,31 @@ class TestSandboxDispatchContext(unittest.TestCase):
         self.assertIs(dctx.counters, counters)
         self.assertEqual(counters.tool_calls_executed, 3)
 
+    def test_task_state_isolated_per_dispatch_context(self):
+        first = SandboxDispatchContext(
+            session=object(),
+            warnings=[],
+            trace_steps=[],
+            emit=lambda *a, **k: None,
+            strategy={},
+            version_meta={},
+        )
+        second = SandboxDispatchContext(
+            session=object(),
+            warnings=[],
+            trace_steps=[],
+            emit=lambda *a, **k: None,
+            strategy={},
+            version_meta={},
+        )
+
+        first.task_state.create(subject="first run task")
+
+        self.assertIsNot(first.task_state, second.task_state)
+        self.assertEqual(first.task_state.counts()["total"], 1)
+        self.assertEqual(second.task_state.counts()["total"], 0)
+        self.assertEqual(second.task_state.snapshot(), [])
+
 
 if __name__ == "__main__":
     unittest.main()

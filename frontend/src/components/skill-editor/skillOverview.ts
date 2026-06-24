@@ -40,6 +40,7 @@ export type SkillOverviewViewModel = {
     label: string;
     state: SkillOverviewCapabilityState;
     visibility: SkillOverviewVisibility;
+    badgeLabel?: string;
     note?: string;
   }>;
   output: {
@@ -238,19 +239,18 @@ function buildRequirements(
         ? `支持 ${launchContract.accepts_file_types.join(", ")}`
         : "运行时需要病例材料",
     });
+    requirements.push({
+      label: "表单字段",
+      status: inputFieldCount > 0 ? "ready" : "optional",
+      action: inputFieldCount > 0 ? `${inputFieldCount} 个字段` : "未配置额外字段",
+    });
   } else {
     requirements.push({
-      label: "输入方式",
+      label: "输入内容",
       status: inputFieldCount > 0 ? "ready" : "optional",
       action: inputFieldCount > 0 ? `${inputFieldCount} 个表单字段` : "可直接输入任务说明",
     });
   }
-
-  requirements.push({
-    label: "表单字段",
-    status: inputFieldCount > 0 ? "ready" : "optional",
-    action: inputFieldCount > 0 ? `${inputFieldCount} 个字段` : "未配置额外字段",
-  });
 
   if (runContract.needs_kb_selector || launchContract?.needs_kb_docs) {
     requirements.push({
@@ -350,6 +350,7 @@ function policyNumberCapability(
     label,
     state: "enabled",
     visibility: "owner_or_admin",
+    badgeLabel: "上限",
     note: `${value} ${unit}`,
   };
 }
@@ -420,6 +421,7 @@ function buildCapabilities(
       label: "运行方式",
       state: "enabled",
       visibility: "public",
+      badgeLabel: "方式",
       note: runtimeModeLabel(skill, runtimeMode, executionProtocol, runtimeAdapter),
     },
     buildTaskProgressCapability(policy, runtimeMode, executionProtocol, runtimeAdapter),
@@ -439,6 +441,7 @@ function buildCapabilities(
       label: "工具调用",
       state: version?.has_bundle ? "enabled" : "unknown",
       visibility: "owner_or_admin",
+      badgeLabel: version?.has_bundle ? "可用" : undefined,
       note: version?.has_bundle ? "bundle 已绑定" : "缺少 bundle",
     });
   }
@@ -661,6 +664,7 @@ function buildRunCapabilities(config: SkillRunConfigV2): SkillOverviewViewModel[
       label: "运行方式",
       state: "enabled",
       visibility: "public",
+      badgeLabel: "方式",
       note: runtimeModeLabel(
         {
           skill_id: config.skill_id,
@@ -683,6 +687,7 @@ function buildRunCapabilities(config: SkillRunConfigV2): SkillOverviewViewModel[
       label: "启动入口",
       state: "enabled",
       visibility: "public",
+      badgeLabel: "入口",
       note: launchModeLabel(config.launch_contract?.mode),
     },
   ];
@@ -692,6 +697,7 @@ function buildRunCapabilities(config: SkillRunConfigV2): SkillOverviewViewModel[
       label: "运行准备状态",
       state: config.runtime_status === "ready" ? "enabled" : "unknown",
       visibility: "public",
+      badgeLabel: config.runtime_status === "ready" ? "就绪" : undefined,
       note: config.runtime_status,
     });
   }
@@ -702,7 +708,7 @@ function buildRunCapabilities(config: SkillRunConfigV2): SkillOverviewViewModel[
 function buildRunTechnicalSummary(config: SkillRunConfigV2): SkillOverviewViewModel["technicalSummary"] {
   const items = [
     { label: "版本", value: config.selected_version_label ?? "未指定" },
-    { label: "Skill scope", value: config.skill_scope },
+    { label: "技能范围", value: config.skill_scope },
     { label: "运行模式", value: config.runtime_mode ?? "default" },
   ];
   if (config.runtime_adapter) {
