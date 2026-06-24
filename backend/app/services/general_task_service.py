@@ -1631,7 +1631,19 @@ def run_skill_sync(
             convergence_trace=result.get("convergence_trace") if ecl_active else None,
         )
 
-        if runtime_mode == "workflow" and result.get("status") != "success":
+        trace_payload = result.get("trace") if isinstance(result.get("trace"), dict) else {}
+        run_cancel_row = fetch_one(
+            conn,
+            "SELECT status, cancel_requested_at FROM general_runs WHERE run_id = %s",
+            (run_id,),
+        )
+        db_cancel_requested = False
+        if run_cancel_row:
+            db_status = str(run_cancel_row.get("status") or "").strip()
+            db_cancel_requested = db_status == "cancelled" or bool(run_cancel_row.get("cancel_requested_at"))
+        result_cancelled = bool(trace_payload.get("cancelled")) or db_cancel_requested
+
+        if not result_cancelled and runtime_mode == "workflow" and result.get("status") != "success":
             error_text = str(result.get("error") or "workflow execution failed")[:500]
             # AND status = 'running' guard + RETURNING: only the winning UPDATE
             # appends the terminal event. If chat.py already wrote cancelled or
@@ -1682,6 +1694,64 @@ def run_skill_sync(
                 run_id=run_id,
                 workflow_trace=result.get("workflow_trace"),
             )
+
+        if result_cancelled:
+            _ecl_set = ", output_object_json = %s" if ecl_active else ""
+            _cancel_params = [
+                result.get("output", "")[:32000],
+                "user_stop",
+                ended_at,
+                duration_ms,
+                dumps_json(result.get("trace")),
+                dumps_json(result.get("artifacts")),
+                result.get("sandbox_session_id"),
+                dumps_json(warnings) if warnings else None,
+                workflow_trace_json,
+                dumps_json(unified_trace) if unified_trace is not None else None,
+                PHASE1_TRACE_VERSION if unified_trace is not None else None,
+            ]
+            if ecl_active:
+                _cancel_params.append(dumps_json(result.get("output_object")))
+            _cancel_params.append(run_id)
+            won = fetch_one(
+                conn,
+                f"""UPDATE general_runs
+                   SET status = 'cancelled', output = %s, error_text = COALESCE(error_text, %s),
+                       ended_at = %s, duration_ms = %s, agent_trace_json = %s,
+                       output_artifacts_json = %s, sandbox_session_id = %s,
+                       warnings_json = %s, workflow_trace_json = %s,
+                       trace_json = %s, trace_version = %s{_ecl_set}
+                   WHERE run_id = %s AND status = 'running'
+                   RETURNING run_id""",
+                tuple(_cancel_params),
+            )
+            conn.commit()
+
+            if won is not None:
+                append_general_run_event(
+                    conn,
+                    run_id,
+                    event_type="run_progress",
+                    status="cancelled",
+                    label="已取消",
+                    detail="user_stop",
+                    payload={"source": "worker_cancel_observed"},
+                )
+                conn.commit()
+            else:
+                logger.info(
+                    "general_run %s already terminal before worker cancelled write; "
+                    "skipping redundant 'cancelled' event", run_id,
+                )
+
+            return {
+                "output": result.get("output", ""),
+                "runtime_mode": runtime_mode,
+                "execution_protocol": execution_protocol,
+                "artifacts": _sanitize_artifacts(result.get("artifacts", [])),
+                "warnings": warnings,
+                "run_id": run_id,
+            }
 
         # Race note: if chat.py cancelled or timed out this run while we were
         # executing, status is already cancelled/failed. RETURNING run_id +
