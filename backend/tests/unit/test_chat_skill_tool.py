@@ -593,6 +593,36 @@ class TestListSkillsRunnable(unittest.TestCase):
         self.assertEqual(len(result["skills"]), 1)
         self.assertTrue(result["skills"][0]["runnable"])
 
+    @patch(f"{_DB}.get_conn")
+    @patch(f"{_DB}.fetch_all")
+    @patch("app.services.skill_service.list_skills")
+    def test_default_agent_substrate_is_hidden(self, mock_list, mock_fetch_all, mock_get_conn):
+        cm, _ = _mock_conn_ctx()
+        mock_get_conn.return_value = cm
+
+        mock_list.return_value = [
+            {"skill_id": "platform-default-agent-chat", "skill_name": "Default Agent Chat", "skill_code": "platform_default_agent_chat",
+             "skill_category": "platform", "applicable_review_type": "general_task",
+             "execution_profile": "general_flexible", "runtime_adapter": "default_chat_agent"},
+            {"skill_id": "sk-1", "skill_name": "通用技能", "skill_code": "GEN01",
+             "skill_category": "general", "applicable_review_type": "general",
+             "execution_profile": "general_flexible", "runtime_adapter": "deep_agent"},
+        ]
+        mock_fetch_all.return_value = [
+            {"skill_id": "platform-default-agent-chat", "runtime_mode": "deep_agent", "runtime_status": "ready"},
+            {"skill_id": "sk-1", "runtime_mode": "deep_agent", "runtime_status": "ready"},
+        ]
+
+        result = json.loads(execute_list_skills(
+            {"keyword": ""},
+            context={"user_id": "u1"},
+        ))
+
+        names = [skill["skill_name"] for skill in result["skills"]]
+        self.assertEqual(names, ["通用技能"])
+        runnable_sql = mock_fetch_all.call_args.args[1]
+        self.assertIn("default_chat_agent", runnable_sql)
+
 
 class TestExecutorSignatureCompat(unittest.TestCase):
     """T12: Old executors accept context=None without error."""

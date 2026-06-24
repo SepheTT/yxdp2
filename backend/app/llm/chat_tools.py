@@ -14,6 +14,11 @@ import logging
 import re
 from typing import Any, Callable, Dict, List, Optional
 
+from app.services.default_agent_chat_service import (
+    default_agent_substrate_exclusion_sql,
+    is_default_agent_runtime_adapter,
+)
+
 logger = logging.getLogger(__name__)
 
 # ─── Tool Role Gate (PR2-RBAC) ─────────────────────────────────────
@@ -281,7 +286,7 @@ def execute_list_skills(args: Dict[str, Any], *, context: Optional[Dict[str, Any
             # Use DISTINCT ON with user-over-system ordering to match
             # install precedence used by execute_run_skill, while also allowing
             # system-visible skills to be runnable without an install record.
-            runnable_rows = fetch_all(conn, """
+            runnable_rows = fetch_all(conn, f"""
                 SELECT DISTINCT ON (s.skill_id)
                        s.skill_id, sv.runtime_mode, sv.runtime_status,
                        sv.clinical_intent
@@ -300,6 +305,7 @@ def execute_list_skills(args: Dict[str, Any], *, context: Optional[Dict[str, Any
                 WHERE s.execution_profile = 'general_flexible'
                   AND s.status = 'published'
                   AND NULLIF(BTRIM(s.archived_at), '') IS NULL
+                  AND {default_agent_substrate_exclusion_sql(skill_alias='s', version_alias='sv_default_agent_runnable')}
                   AND (
                         %s
                         OR COALESCE(s.owner_user_id, s.updated_by, '') = %s
@@ -339,7 +345,11 @@ def execute_list_skills(args: Dict[str, Any], *, context: Optional[Dict[str, Any
         name = (row.get("skill_name") or "").lower()
         return name.startswith("test-") or name.startswith("restricted ")
 
-    visible_rows = [r for r in rows if not _is_dev_skill(r)]
+    visible_rows = [
+        r for r in rows
+        if not _is_dev_skill(r)
+        and not is_default_agent_runtime_adapter(r.get("runtime_adapter"))
+    ]
     total_in_db = len(visible_rows)
     _CAP = 100
     capped_rows = visible_rows[:_CAP]
@@ -396,7 +406,7 @@ def _resolve_skill_by_id(
     Returns None when the skill is missing, not published, or the caller has no access.
     """
     from app.core.database import fetch_one
-    return fetch_one(conn, """
+    return fetch_one(conn, f"""
         SELECT s.skill_id, s.skill_name FROM skills s
         LEFT JOIN skill_installs si
             ON si.installed_skill_id = s.skill_id
@@ -406,6 +416,7 @@ def _resolve_skill_by_id(
           AND s.execution_profile = 'general_flexible'
           AND s.status = 'published'
           AND NULLIF(BTRIM(s.archived_at), '') IS NULL
+          AND {default_agent_substrate_exclusion_sql(skill_alias='s', version_alias='sv_default_agent_by_id')}
           AND (
                 %s
                 OR COALESCE(s.owner_user_id, s.updated_by, '') = %s
@@ -444,11 +455,12 @@ def execute_run_skill(args: Dict[str, Any], *, context: Optional[Dict[str, Any]]
         row = None
         if skill_name:
             escaped = _escape_like(skill_name)
-            row = fetch_one(conn, """
+            row = fetch_one(conn, f"""
                 SELECT s.skill_id, s.skill_name FROM skills s
                 WHERE s.execution_profile = 'general_flexible'
                   AND s.status = 'published'
                   AND NULLIF(BTRIM(s.archived_at), '') IS NULL
+                  AND {default_agent_substrate_exclusion_sql(skill_alias='s', version_alias='sv_default_agent_by_name')}
                   AND (
                     %s
                     OR COALESCE(s.owner_user_id, s.updated_by, '') = %s
@@ -680,12 +692,13 @@ def execute_create_scheduled_task(args: Dict[str, Any], *, context: Optional[Dic
         with get_conn() as conn:
             # Find skill by name (fuzzy match, same logic as run_skill)
             escaped = _escape_like(skill_name)
-            skill_row = fetch_one(conn, """
+            skill_row = fetch_one(conn, f"""
                 SELECT s.skill_id, s.skill_name FROM skills s
                 JOIN skill_installs si ON si.installed_skill_id = s.skill_id
                 WHERE s.execution_profile = 'general_flexible'
                   AND s.status = 'published'
                   AND NULLIF(BTRIM(s.archived_at), '') IS NULL
+                  AND {default_agent_substrate_exclusion_sql(skill_alias='s', version_alias='sv_default_agent_schedule')}
                   AND si.user_id IN ('system', %s) AND si.status = 'active'
                   AND s.skill_name ILIKE %s ESCAPE '\\\\'
                 ORDER BY

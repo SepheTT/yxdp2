@@ -272,6 +272,12 @@ class TestResolveGeneralSkill(unittest.TestCase):
         result = _resolve_general_skill(MagicMock())
         self.assertEqual(result, (None, "auto"))
 
+    @patch("app.services.general_task_service.fetch_all", return_value=[])
+    def test_resolve_sql_excludes_default_agent_substrate(self, mock_fetch):
+        _resolve_general_skill(MagicMock(), input_text="hello", user_id="u1", is_admin=True)
+        sql = mock_fetch.call_args.args[1]
+        self.assertIn("default_chat_agent", sql)
+
     @patch("app.services.general_task_service.fetch_all")
     def test_resolve_single(self, mock_fetch):
         mock_fetch.return_value = [

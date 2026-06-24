@@ -164,6 +164,7 @@ class Settings:
     # Chat feature
     feature_chat: bool
     feature_chat_artifacts: bool  # interactive artifact rendering in chat
+    feature_default_agent_chat: bool  # route ordinary Chat turns through hidden Default Agent
     chat_orchestration_v2: bool  # multi-skill orchestration enhancements
     chat_max_history_messages: int
     chat_max_tool_rounds: int
@@ -586,6 +587,7 @@ def _get_settings_cached() -> Settings:
         im_report_strict_mode=os.getenv("IM_REPORT_STRICT_MODE", "true").lower() in {"1", "true", "yes", "on"},
         feature_chat=os.getenv("FEATURE_CHAT", "false").lower() in {"1", "true", "yes", "on"},
         feature_chat_artifacts=os.getenv("FEATURE_CHAT_ARTIFACTS", "true").lower() in {"1", "true", "yes", "on"},
+        feature_default_agent_chat=os.getenv("FEATURE_DEFAULT_AGENT_CHAT", "false").lower() in {"1", "true", "yes", "on"},
         chat_orchestration_v2=os.getenv("CHAT_ORCHESTRATION_V2", "true").lower() in {"1", "true", "yes", "on"},
         chat_max_history_messages=int(os.getenv("CHAT_MAX_HISTORY_MESSAGES", "20")),
         chat_max_tool_rounds=int(os.getenv("CHAT_MAX_TOOL_ROUNDS", "5")),

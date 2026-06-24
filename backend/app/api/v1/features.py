@@ -16,6 +16,7 @@ def get_features(conn=Depends(get_db)) -> dict:
     payload = {
         "chat": s.feature_chat,
         "chat_artifacts": s.feature_chat_artifacts,
+        "default_agent_chat": s.feature_default_agent_chat,
         "mcp": s.feature_mcp,
         "skill_studio": s.feature_skill_studio,
         "studio_max_files": s.studio_max_files,

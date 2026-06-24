@@ -25,6 +25,10 @@ from app.services.skill_config_service import (
     normalize_skill_config,
 )
 from app.services.data_table_service import delete_skill_data_tables
+from app.services.default_agent_chat_service import (
+    DEFAULT_AGENT_RUNTIME_ADAPTER,
+    default_agent_substrate_exclusion_sql,
+)
 from app.services.skill_package_service import create_skill_package, update_skill_package_materialization
 from app.services.skill_predicates import is_skill_drift
 from app.services.output_artifact_contract_service import normalize_output_artifact_contract
@@ -58,6 +62,7 @@ ALLOWED_RUNTIME_ADAPTERS = {
     "prompt",
     "tool_runtime",
     "deep_agent",
+    DEFAULT_AGENT_RUNTIME_ADAPTER,
     "workflow",
     "clinical_case",
     "clinical_event",
@@ -327,7 +332,7 @@ def _resolve_runner_scope_for_skill(
         return "case"
     if runtime_adapter == "clinical_case" or domain_engine == "clinical":
         return "case"
-    if runtime_adapter in {"prompt", "workflow", "deep_agent"} or domain_engine == "general":
+    if runtime_adapter in {"prompt", "workflow", "deep_agent", DEFAULT_AGENT_RUNTIME_ADAPTER} or domain_engine == "general":
         return "general"
     if execution_profile == "general_flexible":
         return "general"
@@ -890,6 +895,7 @@ def list_skills(
     )
     query = f"SELECT * FROM skills WHERE ({vis_sql})"
     params: list = list(vis_params)
+    query += f" AND {default_agent_substrate_exclusion_sql(skill_alias='skills')}"
 
     lifecycle_state = str(lifecycle_state or "").strip() or None
     if lifecycle_state and lifecycle_state not in {"drift", "replaced"}:

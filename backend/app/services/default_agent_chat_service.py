@@ -1,0 +1,270 @@
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from app.core.config import get_settings
+from app.core.database import dumps_json, execute, fetch_one, utc_now_iso
+
+
+DEFAULT_AGENT_RUNTIME_ADAPTER = "default_chat_agent"
+DEFAULT_AGENT_SKILL_ID = "platform-default-agent-chat"
+DEFAULT_AGENT_VERSION_ID = "platform-default-agent-chat-v1"
+DEFAULT_AGENT_SKILL_CODE = "platform_default_agent_chat"
+DEFAULT_AGENT_SKILL_NAME = "Default Agent Chat"
+
+
+DEFAULT_AGENT_POLICY: dict[str, Any] = {
+    "task_tools_enabled": True,
+    "network_enabled": False,
+    "allow_code_execution": True,
+    "sandbox_image": "skill-runtime:latest",
+    "max_steps": 24,
+    "timeout_seconds": 600,
+}
+
+
+_DEFAULT_AGENT_SKILL_MD = """---
+name: Default Agent Chat
+description: Hidden platform substrate for the default Chat agent.
+execution_profile: general_flexible
+runtime_mode: deep_agent
+execution_protocol: tool_runtime_v1
+runtime_adapter: default_chat_agent
+---
+
+# Default Agent Chat
+
+You are the default yxdp2 Chat agent.
+
+Work from the user's request, create a concise run-local task plan when the request is non-trivial, update task progress as you work, use the available sandbox tools when they are useful, and produce a clear final answer or artifact.
+
+Important boundaries:
+
+- You may discuss medical, pharmacy, case, evidence, and PPI-related topics. Do not refuse merely because the topic is medical.
+- You do not have web search, web fetch, skill discovery, or child-skill invocation tools in this phase.
+- You can only read and write inside the runtime sandbox paths exposed by the platform, such as /input, /work, and /output.
+- Do not claim to have accessed the web, host files, databases, production data, or other Skills unless an available tool actually did so.
+- Put user-facing downloadable files under /output.
+"""
+
+
+def default_agent_substrate_exclusion_sql(
+    skill_alias: str = "s",
+    *,
+    version_alias: str = "sv_default_agent",
+) -> str:
+    """SQL predicate excluding the hidden Default Agent substrate from user-visible queries."""
+
+    prefix = f"{skill_alias}." if skill_alias else ""
+    return (
+        "NOT EXISTS ("
+        f"SELECT 1 FROM skill_versions {version_alias} "
+        f"WHERE {version_alias}.skill_id = {prefix}skill_id "
+        f"AND {version_alias}.is_published = 1 "
+        f"AND {version_alias}.runtime_adapter = '{DEFAULT_AGENT_RUNTIME_ADAPTER}'"
+        ")"
+    )
+
+
+def is_default_agent_runtime_adapter(value: Any) -> bool:
+    return str(value or "").strip() == DEFAULT_AGENT_RUNTIME_ADAPTER
+
+
+def ensure_default_agent_chat_skill(conn: Any) -> dict[str, Any]:
+    """Create or refresh the hidden Default Agent Skill/version.
+
+    The substrate is intentionally not installed and not listed in the market.
+    It is resolved only by platform code using the fixed id below.
+    """
+
+    settings = get_settings()
+    bundle_root = Path(settings.storage_root) / "bundles" / DEFAULT_AGENT_SKILL_ID / DEFAULT_AGENT_VERSION_ID
+    bundle_root.mkdir(parents=True, exist_ok=True)
+    skill_md_path = bundle_root / "SKILL.md"
+    skill_md_path.write_text(_DEFAULT_AGENT_SKILL_MD, encoding="utf-8")
+
+    now = utc_now_iso()
+    execute(
+        conn,
+        """
+        INSERT INTO skills(
+          skill_id, skill_name, skill_code, skill_category, applicable_review_type,
+          skill_scope, capability_type, status, execution_profile,
+          skill_kind, domain_engine, capability_family,
+          updated_by, owner_user_id, visibility_scope, created_at, updated_at
+        )
+        VALUES (%s, %s, %s, 'platform', 'general_task',
+                'general', 'default_agent_chat', 'published', 'general_flexible',
+                'package', 'general', 'agent',
+                'system', 'system', 'user', %s, %s)
+        ON CONFLICT (skill_id) DO UPDATE
+           SET skill_name = EXCLUDED.skill_name,
+               skill_code = EXCLUDED.skill_code,
+               skill_category = EXCLUDED.skill_category,
+               applicable_review_type = EXCLUDED.applicable_review_type,
+               skill_scope = EXCLUDED.skill_scope,
+               capability_type = EXCLUDED.capability_type,
+               status = 'published',
+               execution_profile = 'general_flexible',
+               skill_kind = EXCLUDED.skill_kind,
+               domain_engine = EXCLUDED.domain_engine,
+               capability_family = EXCLUDED.capability_family,
+               updated_by = 'system',
+               owner_user_id = 'system',
+               visibility_scope = 'user',
+               updated_at = EXCLUDED.updated_at
+        """,
+        (
+            DEFAULT_AGENT_SKILL_ID,
+            DEFAULT_AGENT_SKILL_NAME,
+            DEFAULT_AGENT_SKILL_CODE,
+            now,
+            now,
+        ),
+    )
+
+    version_payload = {
+        "skill_version_id": DEFAULT_AGENT_VERSION_ID,
+        "skill_id": DEFAULT_AGENT_SKILL_ID,
+        "package_id": None,
+        "version_label": "default-agent-chat-v1",
+        "clinical_intent": "Default Chat agent substrate with run-local task tools.",
+        "logic_notes": _DEFAULT_AGENT_SKILL_MD,
+        "input_schema_json": dumps_json({"source": "default_agent_chat"}),
+        "output_schema_json": dumps_json({"result_surface": "chat_session"}),
+        "skill_config_json": dumps_json({}),
+        "rule_templates_json": dumps_json([]),
+        "risk_mapping_rules_json": dumps_json([]),
+        "compiled_dsl_json": dumps_json({"rules": [], "compile_meta": {"default_agent_chat": True}}),
+        "validation_result": "pass",
+        "validation_messages_json": dumps_json([]),
+        "is_published": 1,
+        "pack_format": "skill_md",
+        "skill_md_path": str(skill_md_path),
+        "runtime_mode": "deep_agent",
+        "execution_protocol": "tool_runtime_v1",
+        "agent_policy_json": dumps_json(DEFAULT_AGENT_POLICY),
+        "runtime_status": "ready",
+        "runtime_error_text": None,
+        "bundle_root_path": str(bundle_root),
+        "source_ref": "platform_default_agent_chat",
+        "compatibility_status": "compatible",
+        "compatibility_report_json": dumps_json(
+            {
+                "status": "compatible",
+                "source": "default_agent_chat_bootstrap",
+                "required_capabilities": [],
+            }
+        ),
+        "bundle_status": "ready",
+        "runtime_adapter": DEFAULT_AGENT_RUNTIME_ADAPTER,
+        "runtime_bundle_json": dumps_json({}),
+        "authoring_bundle_json": dumps_json({}),
+        "launch_contract_json": dumps_json(
+            {
+                "mode": "chat",
+                "result_surface": "chat_session",
+                "history_mode": "session",
+            }
+        ),
+        "entry_shell_policy": "chat",
+        "output_object_types_json": dumps_json(["text", "markdown", "file"]),
+        "method_version": "default_agent_chat.v1",
+        "method_compile_hash": "default-agent-chat-v1",
+        "evidence_convergence_json": None,
+        "tool_runtime_tools_json": None,
+        "created_at": now,
+    }
+    execute(
+        conn,
+        """
+        INSERT INTO skill_versions(
+          skill_version_id, skill_id, package_id, version_label, clinical_intent, logic_notes,
+          input_schema_json, output_schema_json, skill_config_json,
+          rule_templates_json, risk_mapping_rules_json, compiled_dsl_json,
+          validation_result, validation_messages_json, is_published,
+          pack_format, skill_md_path, runtime_mode, execution_protocol, agent_policy_json,
+          runtime_status, runtime_error_text, bundle_root_path, source_ref,
+          compatibility_status, compatibility_report_json, bundle_status, runtime_adapter,
+          runtime_bundle_json, authoring_bundle_json, launch_contract_json,
+          entry_shell_policy, output_object_types_json, method_version, method_compile_hash,
+          evidence_convergence_json, tool_runtime_tools_json, created_at
+        )
+        VALUES (
+          %(skill_version_id)s, %(skill_id)s, %(package_id)s, %(version_label)s,
+          %(clinical_intent)s, %(logic_notes)s, %(input_schema_json)s, %(output_schema_json)s,
+          %(skill_config_json)s, %(rule_templates_json)s, %(risk_mapping_rules_json)s,
+          %(compiled_dsl_json)s, %(validation_result)s, %(validation_messages_json)s,
+          %(is_published)s, %(pack_format)s, %(skill_md_path)s, %(runtime_mode)s,
+          %(execution_protocol)s, %(agent_policy_json)s, %(runtime_status)s,
+          %(runtime_error_text)s, %(bundle_root_path)s, %(source_ref)s,
+          %(compatibility_status)s, %(compatibility_report_json)s, %(bundle_status)s,
+          %(runtime_adapter)s, %(runtime_bundle_json)s, %(authoring_bundle_json)s,
+          %(launch_contract_json)s, %(entry_shell_policy)s, %(output_object_types_json)s,
+          %(method_version)s, %(method_compile_hash)s, %(evidence_convergence_json)s,
+          %(tool_runtime_tools_json)s, %(created_at)s
+        )
+        ON CONFLICT (skill_version_id) DO UPDATE
+           SET version_label = EXCLUDED.version_label,
+               clinical_intent = EXCLUDED.clinical_intent,
+               logic_notes = EXCLUDED.logic_notes,
+               input_schema_json = EXCLUDED.input_schema_json,
+               output_schema_json = EXCLUDED.output_schema_json,
+               skill_config_json = EXCLUDED.skill_config_json,
+               rule_templates_json = EXCLUDED.rule_templates_json,
+               risk_mapping_rules_json = EXCLUDED.risk_mapping_rules_json,
+               compiled_dsl_json = EXCLUDED.compiled_dsl_json,
+               validation_result = EXCLUDED.validation_result,
+               validation_messages_json = EXCLUDED.validation_messages_json,
+               is_published = 1,
+               pack_format = EXCLUDED.pack_format,
+               skill_md_path = EXCLUDED.skill_md_path,
+               runtime_mode = EXCLUDED.runtime_mode,
+               execution_protocol = EXCLUDED.execution_protocol,
+               agent_policy_json = EXCLUDED.agent_policy_json,
+               runtime_status = 'ready',
+               runtime_error_text = NULL,
+               bundle_root_path = EXCLUDED.bundle_root_path,
+               source_ref = EXCLUDED.source_ref,
+               compatibility_status = EXCLUDED.compatibility_status,
+               compatibility_report_json = EXCLUDED.compatibility_report_json,
+               bundle_status = 'ready',
+               runtime_adapter = EXCLUDED.runtime_adapter,
+               runtime_bundle_json = EXCLUDED.runtime_bundle_json,
+               authoring_bundle_json = EXCLUDED.authoring_bundle_json,
+               launch_contract_json = EXCLUDED.launch_contract_json,
+               entry_shell_policy = EXCLUDED.entry_shell_policy,
+               output_object_types_json = EXCLUDED.output_object_types_json,
+               method_version = EXCLUDED.method_version,
+               method_compile_hash = EXCLUDED.method_compile_hash,
+               evidence_convergence_json = NULL,
+               tool_runtime_tools_json = NULL
+        """,
+        version_payload,
+    )
+    execute(
+        conn,
+        """
+        UPDATE skill_versions
+           SET is_published = 0
+         WHERE skill_id = %s
+           AND skill_version_id <> %s
+           AND runtime_adapter = %s
+        """,
+        (DEFAULT_AGENT_SKILL_ID, DEFAULT_AGENT_VERSION_ID, DEFAULT_AGENT_RUNTIME_ADAPTER),
+    )
+    row = fetch_one(
+        conn,
+        """
+        SELECT s.*, sv.*
+          FROM skills s
+          JOIN skill_versions sv ON sv.skill_id = s.skill_id
+         WHERE s.skill_id = %s
+           AND sv.skill_version_id = %s
+        """,
+        (DEFAULT_AGENT_SKILL_ID, DEFAULT_AGENT_VERSION_ID),
+    )
+    if not row:
+        raise ValueError("default_agent_chat_bootstrap_failed")
+    return dict(row)

@@ -28,6 +28,7 @@ from app.core.storage import FileResolverError, require_local_path, resolver_err
 from app.llm.output_sanitizer import sanitize_llm_text, strip_internal_tool_markup
 from app.qc_regression.llm_replay import ReplayLLMAdapter
 from app.services.clinical_method_bundle_service import CLINICAL_EVENT_RUNTIME_ADAPTER
+from app.services.default_agent_chat_service import default_agent_substrate_exclusion_sql
 from app.services.general_run_event_service import append_general_run_event, list_general_run_events
 from app.services.linearrag_mode import get_linearrag_general_mode as _get_linearrag_general_mode
 from app.services.output_artifact_contract_service import (
@@ -480,7 +481,7 @@ def list_general_skills(conn: Any, *, query: str = "", limit: int = _DEFAULT_LIM
     limit = max(1, min(limit, _MAX_LIMIT))
     offset = max(0, offset)
 
-    candidates = fetch_all(conn, """
+    candidates = fetch_all(conn, f"""
         SELECT DISTINCT ON (s.skill_id)
                s.skill_id, s.skill_name, s.updated_at,
                sv.clinical_intent, sv.runtime_mode, sv.runtime_status,
@@ -502,6 +503,7 @@ def list_general_skills(conn: Any, *, query: str = "", limit: int = _DEFAULT_LIM
         WHERE s.execution_profile = 'general_flexible'
           AND s.status = 'published'
           AND NULLIF(BTRIM(s.archived_at), '') IS NULL
+          AND {default_agent_substrate_exclusion_sql(skill_alias='s', version_alias='sv_default_agent_list')}
           AND (
                 COALESCE(s.owner_user_id, s.updated_by, '') = %s
                 OR s.visibility_scope = 'system'
@@ -2334,7 +2336,7 @@ def _resolve_general_skill(
     - ranked       → BM25 keyword score → (skill_id, "auto_keyword")
     - all score=0  → newest by updated_at → (skill_id, "auto_recency")
     """
-    candidates = fetch_all(conn, """
+    candidates = fetch_all(conn, f"""
         SELECT DISTINCT ON (s.skill_id)
                s.skill_id, s.skill_name, s.updated_at,
                sv.clinical_intent, sv.runtime_mode, sv.runtime_status,
@@ -2356,6 +2358,7 @@ def _resolve_general_skill(
         WHERE s.execution_profile = 'general_flexible'
           AND s.status = 'published'
           AND NULLIF(BTRIM(s.archived_at), '') IS NULL
+          AND {default_agent_substrate_exclusion_sql(skill_alias='s', version_alias='sv_default_agent_resolve')}
           AND (
                 %s
                 OR COALESCE(s.owner_user_id, s.updated_by, '') = %s

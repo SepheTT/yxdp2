@@ -1891,6 +1891,261 @@ async def _handle_pinned_skill_turn(
         logger.debug("Failed to set pinned session %s to idle", session_id)
 
 
+def _build_default_agent_input_text(history: list[dict], user_message: str) -> str:
+    lines: list[str] = []
+    for row in history[-12:]:
+        content = str(row.get("content") or "").strip()
+        if not content:
+            continue
+        role = "用户" if row.get("role") == "user" else "助手"
+        lines.append(f"{role}: {content[:2000]}")
+    if lines:
+        return "以下是当前会话的近期上下文：\n" + "\n".join(lines) + "\n\n当前用户请求：\n" + user_message
+    return user_message
+
+
+async def _handle_default_agent_turn(
+    *,
+    session_id: str,
+    session: dict,
+    user_message: str,
+    user_id: str,
+    is_admin: bool,
+    request: Request,
+    runtime_file_ids: list[str] | None = None,
+) -> AsyncGenerator[str, None]:
+    """Execute an ordinary Chat turn through the hidden Default Agent substrate."""
+
+    import concurrent.futures
+    import time as _time
+
+    from app.llm.data_stream_format import format_keepalive
+    from app.services.chat_inline_artifact_service import build_skill_tool_result
+    from app.services.default_agent_chat_service import ensure_default_agent_chat_skill
+    from app.services.general_task_service import run_skill_sync
+
+    t0 = _time.time()
+    tool_call_id = ""
+    run_id_override = ""
+    last_progress_seq = 0
+    executor: concurrent.futures.ThreadPoolExecutor | None = None
+    future: concurrent.futures.Future | None = None
+
+    def _persist_error_text(message: str) -> None:
+        try:
+            with get_conn() as conn:
+                append_message(conn, session_id, "assistant", message)
+        except Exception:
+            logger.exception("failed to persist default agent error text for session=%s", session_id)
+
+    try:
+        with get_conn() as conn:
+            target = ensure_default_agent_chat_skill(conn)
+
+        skill = {
+            "skill_id": target["skill_id"],
+            "skill_name": target.get("skill_name") or "Default Agent Chat",
+        }
+        version = dict(target)
+        runtime_mode = version.get("runtime_mode") or "deep_agent"
+
+        with get_conn() as conn:
+            history = fetch_all(
+                conn,
+                """SELECT role, message_type, content FROM chat_messages
+                   WHERE session_id = %s AND message_type = 'text'
+                   ORDER BY seq""",
+                (session_id,),
+            )
+            history = history[:-1] if history else []
+
+        input_text = _build_default_agent_input_text(history, user_message)
+
+        with get_conn() as conn:
+            seq_row = fetch_one(conn, "SELECT MAX(seq) AS max_seq FROM chat_messages WHERE session_id = %s", (session_id,))
+        next_seq = ((seq_row or {}).get("max_seq") or 0) + 1
+        tool_call_id = f"default-agent-{session_id[:8]}-{next_seq}"
+        run_id_override = str(uuid.uuid4())
+
+        tool_args = {
+            "mode": "default_agent_chat",
+            "input_text": user_message[:200],
+            "runtime_mode": runtime_mode,
+        }
+
+        with get_conn() as conn:
+            append_message(
+                conn, session_id, "assistant", "",
+                message_type="tool_call",
+                tool_name="default_agent",
+                tool_args_json=json.dumps(tool_args, ensure_ascii=False),
+                tool_call_id=tool_call_id,
+            )
+
+        yield format_tool_call(tool_call_id, "default_agent", tool_args)
+        yield format_run_progress(
+            tool_call_id,
+            run_id_override,
+            [{
+                "seq": 0,
+                "event_type": "announce",
+                "status": "running",
+                "label": "已发起",
+            }],
+        )
+
+        _skill_result_holder: dict = {}
+        _skill_error_holder: list = []
+
+        def _run_skill_in_thread() -> None:
+            from app.services.general_run_lifecycle_service import run_heartbeat_sync
+
+            try:
+                with get_conn() as conn, run_heartbeat_sync(run_id_override):
+                    _skill_result_holder["result"] = run_skill_sync(
+                        conn,
+                        skill_id=skill["skill_id"],
+                        version=version,
+                        input_text=input_text,
+                        user_id=user_id,
+                        is_admin=is_admin,
+                        runtime_file_ids=runtime_file_ids or None,
+                        options_override={
+                            "_source": "default_agent_chat",
+                            "chat_session_id": session_id,
+                        },
+                        run_id_override=run_id_override,
+                        lifecycle_enforcement="active_published",
+                        run_purpose="agent_chat",
+                    )
+            except ValueError as e:
+                if str(e).upper() == "SERVICE_UNAVAILABLE":
+                    _skill_error_holder.append(ValueError("Agent 运行入口正在维护中，请稍后重试。"))
+                else:
+                    _skill_error_holder.append(e)
+            except Exception as e:
+                _skill_error_holder.append(e)
+
+        executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+        future = executor.submit(_run_skill_in_thread)
+
+        while not future.done():
+            if await request.is_disconnected():
+                future.cancel()
+                logger.info("Client disconnected during default agent run_id=%s", run_id_override)
+                return
+            await asyncio.sleep(1)
+            if not future.done():
+                try:
+                    with get_conn() as progress_conn:
+                        progress_events = list_general_run_events(
+                            progress_conn,
+                            run_id_override,
+                            after_seq=last_progress_seq,
+                        )
+                    if progress_events:
+                        last_progress_seq = progress_events[-1]["seq"]
+                        yield format_run_progress(tool_call_id, run_id_override, progress_events)
+                except Exception:
+                    logger.exception("failed to stream default agent progress for run_id=%s", run_id_override)
+                yield format_keepalive()
+
+        try:
+            with get_conn() as progress_conn:
+                progress_events = list_general_run_events(
+                    progress_conn,
+                    run_id_override,
+                    after_seq=last_progress_seq,
+                )
+            if progress_events:
+                last_progress_seq = progress_events[-1]["seq"]
+                yield format_run_progress(tool_call_id, run_id_override, progress_events)
+        except Exception:
+            logger.exception("failed to flush default agent progress for run_id=%s", run_id_override)
+
+        if _skill_error_holder:
+            raise _skill_error_holder[0]
+        result = _skill_result_holder["result"]
+
+        tool_result_data = build_skill_tool_result("Default Agent", result)
+
+        try:
+            from app.services.chat_inline_artifact_service import bridge_run_artifacts_to_session
+
+            with get_conn() as _bridge_conn:
+                _metas = bridge_run_artifacts_to_session(
+                    _bridge_conn,
+                    session_id=session_id,
+                    user_id=user_id,
+                    run_id=str(result.get("run_id") or run_id_override or ""),
+                    skill_name="Default Agent",
+                    tool_result_payload=tool_result_data,
+                )
+                _bridge_conn.commit()
+            if _metas:
+                tool_result_data["artifact_metas"] = _metas
+        except Exception:
+            logger.exception(
+                "default-agent: bridge_run_artifacts_to_session failed (session=%s)", session_id
+            )
+
+        tool_result_json = json.dumps(tool_result_data, ensure_ascii=False)
+
+        with get_conn() as conn:
+            append_tool_result_if_absent(
+                conn, session_id, "assistant", tool_result_json,
+                tool_name="default_agent",
+                tool_result_json=tool_result_json,
+                tool_call_id=tool_call_id,
+            )
+
+        yield format_tool_result(tool_call_id, tool_result_json)
+
+        duration_ms = int((_time.time() - t0) * 1000)
+        summary = str(tool_result_data.get("output") or "Agent 执行完成。")[:2000]
+        with get_conn() as conn:
+            append_message(
+                conn, session_id, "assistant", summary,
+                duration_ms=duration_ms,
+            )
+
+        yield format_text_delta(summary)
+        yield format_finish(finish_reason="stop")
+
+    except asyncio.CancelledError:
+        if future is not None and not future.done():
+            future.cancel()
+        logger.info("Default agent stream cancelled for session=%s run_id=%s", session_id, run_id_override)
+        raise
+    except Exception as exc:
+        logger.exception("default agent turn error for session=%s", session_id)
+        error_text = f"⚠️ Agent 执行失败: {str(exc)[:200]}"
+        _persist_error_text(error_text)
+        if tool_call_id and run_id_override:
+            try:
+                with get_conn() as progress_conn:
+                    progress_events = list_general_run_events(
+                        progress_conn, run_id_override, after_seq=last_progress_seq,
+                    )
+                if progress_events:
+                    yield format_run_progress(tool_call_id, run_id_override, progress_events)
+            except Exception:
+                logger.debug("default agent error-path progress flush failed for run_id=%s", run_id_override)
+        yield format_text_delta(error_text)
+        yield format_finish(finish_reason="error")
+    finally:
+        if executor is not None:
+            try:
+                executor.shutdown(wait=False, cancel_futures=True)
+            except TypeError:
+                executor.shutdown(wait=False)
+        try:
+            with get_conn() as conn:
+                update_session(conn, session_id, status="idle")
+        except Exception:
+            logger.debug("Failed to set default-agent session %s to idle", session_id)
+
+
 @router.post("/sessions/{session_id}/messages")
 async def api_send_message(session_id: str, req: SendMessageRequest, request: Request, user_id: str = Depends(get_user_id)):
     settings = get_settings()
@@ -1995,6 +2250,21 @@ async def api_send_message(session_id: str, req: SendMessageRequest, request: Re
                 user_id=user_id,
                 is_admin=(_user_role == "admin"),
                 runtime_file_ids=pinned_runtime_file_ids,
+            ),
+            headers=data_stream_headers(),
+        )
+
+    if getattr(settings, "feature_default_agent_chat", False) is True:
+        default_agent_runtime_file_ids = list(upload_ids) + list(ref_ids)
+        return StreamingResponse(
+            _handle_default_agent_turn(
+                session_id=session_id,
+                session=session,
+                user_message=req.content,
+                user_id=user_id,
+                is_admin=(_user_role == "admin"),
+                request=request,
+                runtime_file_ids=default_agent_runtime_file_ids,
             ),
             headers=data_stream_headers(),
         )
