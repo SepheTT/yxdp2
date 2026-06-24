@@ -2116,6 +2116,24 @@ def _read_yibao_runtime_json(session: Any, path: str, *, max_chars: int = 512 * 
     return parsed
 
 
+def _general_run_cancel_requested(host_conn: Any | None, run_id: str) -> bool:
+    if host_conn is None or not run_id:
+        return False
+    try:
+        row = host_conn.execute(
+            "SELECT status, cancel_requested_at FROM general_runs WHERE run_id = %s",
+            (run_id,),
+        ).fetchone()
+    except Exception:
+        logger.debug("tool_runtime cancel check failed for run %s", run_id, exc_info=True)
+        return False
+    if not row:
+        return False
+    status = row.get("status") if isinstance(row, dict) else row[0]
+    cancel_requested_at = row.get("cancel_requested_at") if isinstance(row, dict) else row[1]
+    return str(status or "").strip() == "cancelled" or bool(str(cancel_requested_at or "").strip())
+
+
 def _read_ecl_runtime_json(session: Any, path: str, *, max_chars: int = 6 * 1024 * 1024) -> dict[str, Any]:
     """Read an ECL runtime JSON from /output, tolerating the sandbox read cap.
 
@@ -2604,7 +2622,50 @@ def run_tool_runtime_agent(
                 "run_id": run_id,
             }
 
+            def _cancelled_result() -> dict[str, Any]:
+                if "tool_runtime_cancelled" not in warnings:
+                    warnings.append("tool_runtime_cancelled")
+                trace_steps.append(
+                    {
+                        "step": counters.tool_calls_executed + 1,
+                        "tool": "cancel_check",
+                        "status": "cancelled",
+                        "timestamp": utc_now_iso(),
+                    }
+                )
+                emit(
+                    "run_cancel_observed",
+                    "cancelled",
+                    "已停止执行",
+                    payload={
+                        "display_title": "已停止执行",
+                        "display_summary": "收到取消请求，已停止后续工具调用",
+                    },
+                )
+                total_duration_ms = int((time.monotonic() - total_start) * 1000)
+                result: dict[str, Any] = {
+                    "output": output_text,
+                    "artifacts": artifacts,
+                    "warnings": warnings,
+                    "trace": {
+                        "steps": trace_steps,
+                        "total_duration_ms": total_duration_ms,
+                        "protocol": "tool_runtime_v1",
+                        "tool_steps": len(trace_steps),
+                        "cancelled": True,
+                    },
+                    "sandbox_session_id": sandbox_session_id,
+                }
+                if dispatch_ctx.linearrag_trace:
+                    result["trace"]["linearrag_general"] = dispatch_ctx.linearrag_trace
+                task_snapshot = _task_trace_snapshot(dispatch_ctx)
+                if task_snapshot:
+                    result["trace"]["tasks"] = task_snapshot
+                return result
+
             for round_idx in range(max_steps + 6):
+                if _general_run_cancel_requested(host_conn, run_id):
+                    return _cancelled_result()
                 emit(
                     "llm_round_started",
                     "running",
@@ -2621,6 +2682,8 @@ def run_tool_runtime_agent(
                     source_context=llm_source_context,
                     **llm_kwargs,
                 )
+                if _general_run_cancel_requested(host_conn, run_id):
+                    return _cancelled_result()
                 tool_calls = response.get("tool_calls") or []
                 content = str(response.get("content") or "").strip()
 
@@ -2846,6 +2909,8 @@ def run_tool_runtime_agent(
                 blocked_after_bootstrap = False
 
                 for tool_call in tool_calls:
+                    if _general_run_cancel_requested(host_conn, run_id):
+                        return _cancelled_result()
                     counters.tool_calls_executed += 1
 
                     function = tool_call.get("function", {})

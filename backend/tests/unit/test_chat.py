@@ -843,6 +843,25 @@ class TestPinnedSkillSessionRecovery(unittest.TestCase):
         self.assertEqual(progress["tc-pending"]["status"], "running")
         self.assertEqual(progress["tc-pending"]["events"][0]["seq"], 30)
 
+    def test_list_session_run_skill_tool_calls_includes_default_agent(self):
+        from app.api.v1.chat import _list_session_run_skill_tool_calls
+
+        row = {
+            "message_id": "m1",
+            "tool_call_id": "tc-default-agent",
+            "tool_name": "default_agent",
+            "created_at": "2026-06-24T00:00:00+00:00",
+            "seq": 1,
+            "has_result": False,
+        }
+        with patch("app.api.v1.chat.fetch_all", return_value=[row]) as mock_fetch:
+            tool_calls = _list_session_run_skill_tool_calls(MagicMock(), "s1")
+
+        query = mock_fetch.call_args.args[1]
+        self.assertIn("'default_agent'", query)
+        self.assertEqual(tool_calls[0]["tool_call_id"], "tc-default-agent")
+        self.assertEqual(tool_calls[0]["tool_name"], "default_agent")
+
     def test_list_session_general_runs_reads_chat_tool_rows_from_general_runs(self):
         from app.api.v1.chat import _list_session_general_runs
 

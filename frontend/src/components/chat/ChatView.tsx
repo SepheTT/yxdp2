@@ -353,23 +353,22 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
     hydratedRef.current = true;
   }, [messages, openArtifact]);
 
-  // Check data parts for error events from backend
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const dataLen = data?.length ?? 0;
+  // Check data parts for error and run-progress events from backend.
   useEffect(() => {
     if (!data || data.length === 0) return;
-    const last = data[data.length - 1] as unknown;
-    if (Array.isArray(last)) {
-      const errPart = last.find(
-        (d: Record<string, unknown>) => d?.type === "error"
-      );
+    const parts = (data as unknown[]).flatMap((item) => Array.isArray(item) ? item : [item]);
+    for (const part of parts) {
+      if (!part || typeof part !== "object") continue;
+      const errPart = (part as Record<string, unknown>)?.type === "error"
+        ? part as Record<string, unknown>
+        : null;
       if (errPart && typeof errPart === "object" && "message" in errPart) {
         const msg = String((errPart as { message: string }).message);
         setStreamError((prev) => (prev === msg ? prev : msg));
       }
-      const progressPart = last.find(
-        (d: Record<string, unknown>) => d?.type === "run_progress"
-      );
+      const progressPart = (part as Record<string, unknown>)?.type === "run_progress"
+        ? part
+        : null;
       if (progressPart && typeof progressPart === "object") {
         const toolCallId = String((progressPart as { toolCallId?: string }).toolCallId || "");
         const runId = String((progressPart as { runId?: string }).runId || "");
@@ -386,7 +385,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
         }
       }
     }
-  }, [dataLen]);
+  }, [data]);
 
   const scrollToBottom = useCallback(() => {
     const el = scrollRef.current;
@@ -447,14 +446,14 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
         });
     }
   }, [currentRunId]);
-  const hasPendingRunSkillToolCall = useMemo(() => {
+  const hasPendingAgentToolCall = useMemo(() => {
     return messages.some((message) =>
       message.role === "assistant"
       && Array.isArray(message.parts)
       && message.parts.some((part) =>
         part.type === "tool-invocation"
         && "toolInvocation" in part
-        && part.toolInvocation?.toolName === "run_skill"
+        && (part.toolInvocation?.toolName === "run_skill" || part.toolInvocation?.toolName === "default_agent")
         && part.toolInvocation?.state !== "result"
       )
     );
@@ -469,7 +468,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   // Stop click landed before any run_progress signal arrived — otherwise
   // shouldPoll would be false and the polling-tick retry would never run.
   const shouldPoll = !!activeRunProgress
-    || hasPendingRunSkillToolCall
+    || hasPendingAgentToolCall
     || pendingCancelKind !== "none";
   useEffect(() => {
     if (!shouldPoll) {
@@ -1456,7 +1455,7 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
             <Badge variant="secondary" className="text-[10px] h-4 px-1">
               {parsedResult?.skill_name}
             </Badge>
-          ) : inv.toolName === "run_skill" && lastProgress ? (
+          ) : lastProgress ? (
             <span className="truncate text-muted-foreground/80">
               {lastProgress.label || lastProgress.event_type}
             </span>
@@ -1619,6 +1618,7 @@ const TOOL_DISPLAY_NAMES: Record<string, string> = {
   search_knowledge_base: "搜索知识库",
   list_review_skills: "查询分析技能",
   run_skill: "执行技能",
+  default_agent: "默认 Agent",
 };
 
 // ─── KB Search Results Display ──────────────────────────────────────

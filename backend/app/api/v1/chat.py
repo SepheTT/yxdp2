@@ -294,7 +294,7 @@ def _list_session_run_skill_tool_calls(conn, session_id: str) -> list[dict]:
         FROM chat_messages tc
         WHERE tc.session_id = %s
           AND tc.message_type = 'tool_call'
-          AND tc.tool_name = 'run_skill'
+          AND tc.tool_name IN ('run_skill', 'default_agent')
         ORDER BY tc.seq ASC
         """,
         (session_id,),

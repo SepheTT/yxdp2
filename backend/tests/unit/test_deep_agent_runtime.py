@@ -1445,6 +1445,88 @@ class TestToolRuntimeRunner(unittest.TestCase):
         first_system_prompt = mock_call_llm.call_args_list[0].args[0][0]["content"]
         self.assertIn("task_create/task_update/task_list/task_get", first_system_prompt)
 
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_tool_runtime_stops_between_tool_calls_when_run_cancelled(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_create_session,
+        mock_stage_input,
+        _mock_cleanup,
+    ):
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+
+        class CancelAfterFirstToolConn:
+            def __init__(self):
+                self.checks = 0
+
+            def execute(self, *_args, **_kwargs):
+                self.checks += 1
+                cancelled = self.checks >= 4
+                row = {
+                    "status": "cancelled" if cancelled else "running",
+                    "cancel_requested_at": "2026-06-24T00:00:00Z" if cancelled else None,
+                }
+                return SimpleNamespace(fetchone=lambda: row)
+
+        events: list[dict] = []
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
+                sandbox_staged_dir=staged_root,
+            )
+            mock_stage_input.return_value = input_dir
+            mock_create_session.return_value = _FakeToolRuntimeSession()
+            mock_call_llm.return_value = {
+                "content": "",
+                "tool_calls": [
+                    {
+                        "id": "call-task-create-1",
+                        "function": {
+                            "name": "task_create",
+                            "arguments": json.dumps({"subject": "第一步"}),
+                        },
+                    },
+                    {
+                        "id": "call-task-create-2",
+                        "function": {
+                            "name": "task_create",
+                            "arguments": json.dumps({"subject": "第二步"}),
+                        },
+                    },
+                ],
+            }
+
+            result = run_tool_runtime_agent(
+                run_id="run-cancel-between-tools",
+                system_prompt="system",
+                user_input="请拆解",
+                bound_files=[],
+                agent_policy={"max_steps": 4, "task_tools_enabled": True},
+                version_meta={"bundle_root_path": "/bundle"},
+                progress_callback=events.append,
+                host_conn=CancelAfterFirstToolConn(),
+            )
+
+        self.assertIn("tool_runtime_cancelled", result["warnings"])
+        self.assertTrue(result["trace"]["cancelled"])
+        self.assertEqual(
+            [step["tool"] for step in result["trace"]["steps"]],
+            ["task_create", "cancel_check"],
+        )
+        self.assertEqual(len(result["trace"]["tasks"]), 1)
+        self.assertEqual(result["trace"]["tasks"][0]["subject"], "第一步")
+        self.assertIn("run_cancel_observed", [event["event_type"] for event in events])
+
     @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
     @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
     @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
