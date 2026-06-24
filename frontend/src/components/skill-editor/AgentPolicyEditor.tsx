@@ -60,6 +60,10 @@ export function AgentPolicyEditor({
     updatePolicy({ ...policy, allowed_paths: paths });
   }
 
+  function updateBoolean(key: string, checked: boolean): void {
+    updatePolicy({ ...policy, [key]: checked });
+  }
+
   return (
     <div className="space-y-3 rounded-md border border-border-faint bg-secondary/40 p-3">
       <div>
@@ -95,12 +99,41 @@ export function AgentPolicyEditor({
             onChange={(event) => updateNumber("timeout_seconds", event.target.value)}
           />
         </label>
-        <div className="flex items-center justify-between rounded-md border border-border-faint bg-background px-3 py-2">
-          <span className="text-xs font-medium text-muted-foreground">允许代码执行</span>
-          <Switch
-            checked={policy.allow_code_execution === true}
-            onCheckedChange={(checked) => updatePolicy({ ...policy, allow_code_execution: checked })}
-          />
+        <div className="space-y-1 rounded-md border border-border-faint bg-background px-3 py-2">
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-xs font-medium text-muted-foreground">允许脚本执行</span>
+            <Switch
+              checked={policy.allow_code_execution === true}
+              onCheckedChange={(checked) => updateBoolean("allow_code_execution", checked)}
+            />
+          </div>
+          <p className="text-[11px] leading-4 text-muted-foreground">
+            控制智能体是否可以在沙箱中执行脚本。
+          </p>
+        </div>
+        <div className="space-y-1 rounded-md border border-border-faint bg-background px-3 py-2">
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-xs font-medium text-muted-foreground">允许联网</span>
+            <Switch
+              checked={policy.network_enabled === true}
+              onCheckedChange={(checked) => updateBoolean("network_enabled", checked)}
+            />
+          </div>
+          <p className="text-[11px] leading-4 text-muted-foreground">
+            开启后运行时可进行 HTTP 请求；默认不要依赖外部网络。
+          </p>
+        </div>
+        <div className="space-y-1 rounded-md border border-border-faint bg-background px-3 py-2 md:col-span-2">
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-xs font-medium text-muted-foreground">显示任务进度</span>
+            <Switch
+              checked={policy.task_tools_enabled === true}
+              onCheckedChange={(checked) => updateBoolean("task_tools_enabled", checked)}
+            />
+          </div>
+          <p className="text-[11px] leading-4 text-muted-foreground">
+            让智能体在运行中创建和更新临时任务，方便查看进度；不会改变证据判断。任务进度会占用执行步骤，复杂任务建议提高最大步骤数。
+          </p>
         </div>
       </div>
       <label className="space-y-1.5">
