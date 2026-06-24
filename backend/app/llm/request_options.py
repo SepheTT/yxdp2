@@ -2,9 +2,10 @@ from __future__ import annotations
 
 from typing import Any
 
-# The current OpenAI-compatible gateway only honors Qwen3.6 thinking control
-# as a top-level field. Nested extra_body/chat_template_kwargs is ignored.
-QWEN36_THINKING_TRANSPORT = "top_level_enable_thinking"
+# The hospital Qwen3.6 gateway only disables thinking when the flag is passed
+# through chat_template_kwargs. A top-level enable_thinking=false is accepted by
+# some gateways but leaves this deployment returning content=null.
+QWEN36_THINKING_TRANSPORT = "chat_template_kwargs"
 QWEN36_THINKING_MODES = ("provider_default", "enabled", "disabled")
 QWEN36_THINKING_MODE_SET = frozenset(QWEN36_THINKING_MODES)
 
