@@ -115,6 +115,15 @@ function fileExtension(fileName: string): string {
   return dot >= 0 ? fileName.slice(dot + 1).trim().toLowerCase() : "";
 }
 
+function fileNameOnly(value: unknown): string {
+  const text = String(value ?? "").trim();
+  if (!text) {
+    return "";
+  }
+  const parts = text.replace(/\\/g, "/").split("/").filter(Boolean);
+  return parts[parts.length - 1] || text;
+}
+
 function asRecordArray(value: unknown): Record<string, unknown>[] {
   if (!Array.isArray(value)) {
     return [];
@@ -1456,6 +1465,21 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
     { label: "trace_flags", value: traceFlags },
     { label: "workflow_trace", value: workflowTrace },
   ];
+  const resultKindLabel = hasChartQc0603Result
+    ? "0603 质控结果"
+    : isTableBatchPilot
+      ? "表格批量报告"
+      : runDetail?.runner_scope === "case"
+        ? "病例结论"
+        : hasGeneralOutput
+          ? "通用输出"
+          : "等待结果";
+  const resultWarningCount = runDetail?.runner_scope === "case"
+    ? caseWarnings.length
+    : generalWarnings.length;
+  const resultEvidenceNote = runDetail?.runner_scope === "case"
+    ? "运行完成不等于证据成立；病例结论仍以 findings、evidence 和 blocked 状态为准。"
+    : "通用运行成功只代表任务完成，不自动代表医学证据成立。";
 
   return (
     <>
@@ -2079,6 +2103,35 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                   runStatus={runDetail?.status}
                 />
 
+                {runDetail ? (
+                  <div className="space-y-3">
+                    <Label>结果总览</Label>
+                    <div className="grid gap-4 md:grid-cols-4">
+                      <div className="rounded-[12px] border border-border-faint bg-secondary px-4 py-3">
+                        <div className="text-xs text-muted-foreground">运行状态</div>
+                        <div className="mt-2">
+                          <Badge variant={runStatusMeta.badge}>{runStatusMeta.label}</Badge>
+                        </div>
+                      </div>
+                      <div className="rounded-[12px] border border-border-faint bg-secondary px-4 py-3">
+                        <div className="text-xs text-muted-foreground">结果类型</div>
+                        <div className="mt-1 text-sm font-medium">{resultKindLabel}</div>
+                      </div>
+                      <div className="rounded-[12px] border border-border-faint bg-secondary px-4 py-3">
+                        <div className="text-xs text-muted-foreground">输出产物</div>
+                        <div className="mt-1 text-sm font-medium">{generalArtifacts.length} 个</div>
+                      </div>
+                      <div className="rounded-[12px] border border-border-faint bg-secondary px-4 py-3">
+                        <div className="text-xs text-muted-foreground">警告</div>
+                        <div className="mt-1 text-sm font-medium">{resultWarningCount} 条</div>
+                      </div>
+                    </div>
+                    <p className="text-xs leading-5 text-muted-foreground">
+                      {resultEvidenceNote}
+                    </p>
+                  </div>
+                ) : null}
+
                 {hasChartQc0603Result ? (
                   <div className="space-y-3">
                     <Label>0603 质控结果</Label>
@@ -2137,15 +2190,28 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                     <Label>输出产物</Label>
                     <div className="grid gap-3 md:grid-cols-2">
                       {generalArtifacts.map((artifact, index) => (
-                        <div
-                          key={`${artifact.name || "artifact"}-${index}`}
-                          className="rounded-[12px] border border-border-faint bg-secondary px-4 py-3 text-sm"
-                        >
-                          <div className="font-medium">{String(artifact.name || "artifact")}</div>
-                          <div className="mt-1 text-xs text-muted-foreground">
-                            {String(artifact.path || "-")}
-                          </div>
-                        </div>
+                        (() => {
+                          const artifactName = String(artifact.name || "").trim()
+                            || fileNameOnly(artifact.path)
+                            || `输出产物 ${index + 1}`;
+                          const artifactType = String(
+                            artifact.type
+                            || artifact.kind
+                            || artifact.mime_type
+                            || "输出文件",
+                          );
+                          return (
+                            <div
+                              key={`${artifactName}-${index}`}
+                              className="rounded-[12px] border border-border-faint bg-secondary px-4 py-3 text-sm"
+                            >
+                              <div className="font-medium">{artifactName}</div>
+                              <div className="mt-1 text-xs text-muted-foreground">
+                                {artifactType}
+                              </div>
+                            </div>
+                          );
+                        })()
                       ))}
                     </div>
                   </div>
