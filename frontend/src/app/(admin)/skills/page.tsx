@@ -70,6 +70,27 @@ function packageSourceLabel(sourceType?: string | null): string | null {
   return `pkg:${value}`;
 }
 
+function skillRunReadiness(skill: SkillItem): {
+  label: string;
+  variant: "success" | "warning" | "secondary";
+  detail?: string;
+} {
+  if (skill.status === "archived") {
+    return { label: "已下线", variant: "secondary" };
+  }
+  if (skill.status !== "published") {
+    return { label: "草稿", variant: "secondary" };
+  }
+  if (skill.can_run === false) {
+    return {
+      label: "需配置",
+      variant: "warning",
+      detail: skill.run_block_reason || "运行条件未满足",
+    };
+  }
+  return { label: "可运行", variant: "success" };
+}
+
 function ToolbarField({
   label,
   className,
@@ -140,7 +161,7 @@ export default function SkillsPage(): JSX.Element {
   async function load(): Promise<void> {
     setLoading(true);
     try {
-      const result = await listSkills(filters);
+      const result = await listSkills({ ...filters, include_run_summary: true });
       setSkills(result);
       setCurrentPage(1);
     } catch (error) {
@@ -536,7 +557,7 @@ export default function SkillsPage(): JSX.Element {
               </div>
             ) : (
               <>
-                <Table className="min-w-[1040px]">
+                <Table className="min-w-[1330px]">
                   <TableHeader>
                     <TableRow className="hover:bg-transparent">
                       <TableHead className="w-[260px]">技能名称</TableHead>
@@ -544,76 +565,79 @@ export default function SkillsPage(): JSX.Element {
                       <TableHead className="w-[140px]">分类</TableHead>
                       <TableHead className="w-[120px]">当前版本</TableHead>
                       <TableHead className="w-[120px]">状态</TableHead>
+                      <TableHead className="w-[150px]">运行状态</TableHead>
                       <TableHead className="w-[220px]">更新时间</TableHead>
                       <TableHead className="w-[100px] text-right">操作</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {paginatedSkills.map((record) => (
-                      <TableRow key={record.skill_id}>
-                        <TableCell className="align-top">
-                          <div className="space-y-1">
-                            <div className="font-medium text-foreground">{record.skill_name}</div>
-                            <div className="flex flex-wrap gap-1">
-                              {record.skill_kind ? (
-                                <Badge variant="secondary" className="text-[10px]">
-                                  {record.skill_kind}
-                                </Badge>
-                              ) : null}
-                              {record.domain_engine ? (
-                                <Badge variant="outline" className="text-[10px]">
-                                  {record.domain_engine}
-                                </Badge>
-                              ) : null}
-                              {record.runtime_adapter ? (
-                                <Badge variant="outline" className="text-[10px]">
-                                  {record.runtime_adapter}
-                                </Badge>
-                              ) : null}
-                              {record.replaced_by_skill_id ? (
-                                <Badge variant="warning" className="text-[10px]">
-                                  已替换
-                                </Badge>
-                              ) : null}
-                              {record.capability_family ? (
-                                <Badge variant="outline" className="text-[10px]">
-                                  {record.capability_family}
-                                </Badge>
-                              ) : null}
-                              {packageSourceLabel(record.package_source_type) ? (
-                                <Badge variant="outline" className="text-[10px]">
-                                  {packageSourceLabel(record.package_source_type)}
-                                </Badge>
-                              ) : null}
-                              {record.package_pack_format ? (
-                                <Badge variant="outline" className="text-[10px]">
-                                  {record.package_pack_format}
-                                </Badge>
-                              ) : null}
-                            </div>
-                            <div className="text-badge text-muted-foreground">
-                              {record.execution_profile || "未设置执行配置"}
-                            </div>
-                            {record.replaced_by_skill_id ? (
-                              <div className="text-badge text-warning-fg">
-                                替换为{" "}
-                                <Link
-                                  href={`/skills/${record.replaced_by_skill_id}/edit`}
-                                  className="font-mono underline-offset-2 hover:underline"
-                                >
-                                  {record.replaced_by_skill_id}
-                                </Link>
+                    {paginatedSkills.map((record) => {
+                      const readiness = skillRunReadiness(record);
+                      return (
+                        <TableRow key={record.skill_id}>
+                          <TableCell className="align-top">
+                            <div className="space-y-1">
+                              <div className="font-medium text-foreground">{record.skill_name}</div>
+                              <div className="flex flex-wrap gap-1">
+                                {record.skill_kind ? (
+                                  <Badge variant="secondary" className="text-[10px]">
+                                    {record.skill_kind}
+                                  </Badge>
+                                ) : null}
+                                {record.domain_engine ? (
+                                  <Badge variant="outline" className="text-[10px]">
+                                    {record.domain_engine}
+                                  </Badge>
+                                ) : null}
+                                {record.runtime_adapter ? (
+                                  <Badge variant="outline" className="text-[10px]">
+                                    {record.runtime_adapter}
+                                  </Badge>
+                                ) : null}
+                                {record.replaced_by_skill_id ? (
+                                  <Badge variant="warning" className="text-[10px]">
+                                    已替换
+                                  </Badge>
+                                ) : null}
+                                {record.capability_family ? (
+                                  <Badge variant="outline" className="text-[10px]">
+                                    {record.capability_family}
+                                  </Badge>
+                                ) : null}
+                                {packageSourceLabel(record.package_source_type) ? (
+                                  <Badge variant="outline" className="text-[10px]">
+                                    {packageSourceLabel(record.package_source_type)}
+                                  </Badge>
+                                ) : null}
+                                {record.package_pack_format ? (
+                                  <Badge variant="outline" className="text-[10px]">
+                                    {record.package_pack_format}
+                                  </Badge>
+                                ) : null}
                               </div>
-                            ) : null}
-                            {(record.package_source_repo || record.package_source_path) ? (
                               <div className="text-badge text-muted-foreground">
-                                {[record.package_source_repo, record.package_source_path]
-                                  .filter(Boolean)
-                                  .join(" · ")}
+                                {record.execution_profile || "未设置执行配置"}
                               </div>
-                            ) : null}
-                          </div>
-                        </TableCell>
+                              {record.replaced_by_skill_id ? (
+                                <div className="text-badge text-warning-fg">
+                                  替换为{" "}
+                                  <Link
+                                    href={`/skills/${record.replaced_by_skill_id}/edit`}
+                                    className="font-mono underline-offset-2 hover:underline"
+                                  >
+                                    {record.replaced_by_skill_id}
+                                  </Link>
+                                </div>
+                              ) : null}
+                              {(record.package_source_repo || record.package_source_path) ? (
+                                <div className="text-badge text-muted-foreground">
+                                  {[record.package_source_repo, record.package_source_path]
+                                    .filter(Boolean)
+                                    .join(" · ")}
+                                </div>
+                              ) : null}
+                            </div>
+                          </TableCell>
                         <TableCell className="align-top font-mono text-badge text-muted-foreground">
                           {record.skill_code}
                         </TableCell>
@@ -629,6 +653,16 @@ export default function SkillsPage(): JSX.Element {
                           >
                             {STATUS_LABEL[record.status] ?? record.status}
                           </Badge>
+                        </TableCell>
+                        <TableCell className="align-top">
+                          <div className="space-y-1">
+                            <Badge variant={readiness.variant}>{readiness.label}</Badge>
+                            {readiness.detail ? (
+                              <div className="line-clamp-2 text-badge text-warning-fg">
+                                {readiness.detail}
+                              </div>
+                            ) : null}
+                          </div>
                         </TableCell>
                         <TableCell className="align-top">
                           <div className="space-y-1">
@@ -719,8 +753,9 @@ export default function SkillsPage(): JSX.Element {
                             )}
                           </div>
                         </TableCell>
-                      </TableRow>
-                    ))}
+                        </TableRow>
+                      );
+                    })}
                   </TableBody>
                 </Table>
 

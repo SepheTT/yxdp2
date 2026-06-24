@@ -125,6 +125,27 @@ function trustLevelLabel(value?: string | null): string | null {
   return labels[raw] ?? raw;
 }
 
+function skillRunReadiness(skill: SkillItem): {
+  label: string;
+  variant: "success" | "warning" | "secondary";
+  detail?: string;
+} {
+  if (skill.status === "archived") {
+    return { label: "已下线", variant: "secondary" };
+  }
+  if (skill.status !== "published") {
+    return { label: "草稿", variant: "secondary" };
+  }
+  if (skill.can_run === false) {
+    return {
+      label: "需配置",
+      variant: "warning",
+      detail: skill.run_block_reason || "运行条件未满足",
+    };
+  }
+  return { label: "可运行", variant: "success" };
+}
+
 function HeroMetricCard({
   label,
   value,
@@ -172,6 +193,7 @@ function SkillCard({
     skill.launch_contract ?? skill.default_launch_contract ?? null,
   );
   const statusLabel = skillStatusLabel(skill.status);
+  const readiness = skillRunReadiness(skill);
 
   return (
     <Card className="group h-full min-h-[144px] gap-0 overflow-hidden rounded-[14px] border border-border-faint bg-white/95 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
@@ -199,7 +221,15 @@ function SkillCard({
             </Badge>
           ) : null}
           {modeLabel ? <Badge variant="outline" className="h-5 px-2 text-[10px]">{modeLabel}</Badge> : null}
+          <Badge variant={readiness.variant} className="h-5 px-2 text-[10px]">
+            {readiness.label}
+          </Badge>
         </div>
+        {readiness.detail ? (
+          <div className="line-clamp-1 text-[10px] text-warning-fg">
+            {readiness.detail}
+          </div>
+        ) : null}
 
         <div className="mt-auto flex items-end justify-between gap-2 pt-1">
           <div className="flex min-w-0 items-center gap-1 text-[10px] text-muted-foreground">
