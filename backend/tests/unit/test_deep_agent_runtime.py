@@ -252,6 +252,124 @@ class TestGeneralDefaultNoRegression(unittest.TestCase):
         event_labels = [call.kwargs.get("label") for call in mock_append_event.call_args_list]
         self.assertIn("已取消", event_labels)
         self.assertNotIn("执行完成", event_labels)
+        cancel_event = next(call for call in mock_append_event.call_args_list if call.kwargs.get("label") == "已取消")
+        self.assertEqual(cancel_event.kwargs["payload"]["display_title"], "已取消")
+        self.assertEqual(cancel_event.kwargs["payload"]["source"], "worker_cancel_observed")
+
+    @patch(f"{_SVC}.append_general_run_event")
+    @patch(f"{_SVC}._execute_default", return_value={
+        "output": "finished after cancel request",
+        "artifacts": [],
+        "warnings": [],
+        "trace": {"steps": [{"tool": "write_file", "status": "success"}]},
+    })
+    @patch(f"{_SVC}._build_skill_runtime_tools", return_value=([], {}, None))
+    @patch(f"{_SVC}._build_file_role_context", return_value={"system": "", "data": ""})
+    @patch(f"{_SVC}.fetch_one")
+    @patch(f"{_SVC}.execute")
+    def test_cancel_requested_in_db_persists_cancelled_without_trace_flag(
+        self,
+        _mock_exec,
+        mock_fetch_one,
+        _mock_file_role_context,
+        _mock_build_tools,
+        _mock_execute_default,
+        mock_append_event,
+    ):
+        from app.services.general_task_service import run_skill_sync
+
+        def fake_fetch_one(_conn, query, _params=None):
+            if "SELECT status, cancel_requested_at FROM general_runs" in query:
+                return {"status": "running", "cancel_requested_at": "2026-06-24T00:00:00Z"}
+            if "UPDATE general_runs" in query and "SET status = 'cancelled'" in query:
+                return {"run_id": "run-db-cancelled"}
+            return None
+
+        mock_fetch_one.side_effect = fake_fetch_one
+        version = {
+            "skill_version_id": "sv-1",
+            "skill_id": "sk-1",
+            "logic_notes": "You are helpful.",
+            "output_schema_json": None,
+            "clinical_intent": None,
+            "skill_md_path": None,
+            "runtime_mode": "default",
+        }
+
+        run_skill_sync(
+            _mock_conn(),
+            skill_id="sk-1",
+            version=version,
+            input_text="hello",
+            lifecycle_enforcement="allow_non_active",
+            run_purpose="eval",
+            run_id_override="run-db-cancelled",
+        )
+
+        update_queries = [
+            call.args[1]
+            for call in mock_fetch_one.call_args_list
+            if "UPDATE general_runs" in call.args[1]
+        ]
+        self.assertTrue(any("SET status = 'cancelled'" in query for query in update_queries))
+        self.assertFalse(any("SET status = 'success'" in query for query in update_queries))
+        event_labels = [call.kwargs.get("label") for call in mock_append_event.call_args_list]
+        self.assertIn("已取消", event_labels)
+        self.assertNotIn("执行完成", event_labels)
+
+    @patch(f"{_SVC}.append_general_run_event")
+    @patch(f"{_SVC}._execute_default", return_value={
+        "output": "",
+        "artifacts": [],
+        "warnings": ["tool_runtime_cancelled"],
+        "trace": {"cancelled": True},
+    })
+    @patch(f"{_SVC}._build_skill_runtime_tools", return_value=([], {}, None))
+    @patch(f"{_SVC}._build_file_role_context", return_value={"system": "", "data": ""})
+    @patch(f"{_SVC}.fetch_one")
+    @patch(f"{_SVC}.execute")
+    def test_cancelled_runtime_result_does_not_append_duplicate_event_when_terminal_lost(
+        self,
+        _mock_exec,
+        mock_fetch_one,
+        _mock_file_role_context,
+        _mock_build_tools,
+        _mock_execute_default,
+        mock_append_event,
+    ):
+        from app.services.general_task_service import run_skill_sync
+
+        def fake_fetch_one(_conn, query, _params=None):
+            if "SELECT status, cancel_requested_at FROM general_runs" in query:
+                return {"status": "cancelled", "cancel_requested_at": "2026-06-24T00:00:00Z"}
+            if "UPDATE general_runs" in query and "SET status = 'cancelled'" in query:
+                return None
+            return None
+
+        mock_fetch_one.side_effect = fake_fetch_one
+        version = {
+            "skill_version_id": "sv-1",
+            "skill_id": "sk-1",
+            "logic_notes": "You are helpful.",
+            "output_schema_json": None,
+            "clinical_intent": None,
+            "skill_md_path": None,
+            "runtime_mode": "default",
+        }
+
+        run_skill_sync(
+            _mock_conn(),
+            skill_id="sk-1",
+            version=version,
+            input_text="hello",
+            lifecycle_enforcement="allow_non_active",
+            run_purpose="eval",
+            run_id_override="run-already-cancelled",
+        )
+
+        event_labels = [call.kwargs.get("label") for call in mock_append_event.call_args_list]
+        self.assertNotIn("已取消", event_labels)
+        self.assertNotIn("执行完成", event_labels)
 
     @patch(f"{_SVC}.fetch_one", return_value=None)
     @patch(f"{_SVC}.execute")

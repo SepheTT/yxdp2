@@ -1735,7 +1735,11 @@ def run_skill_sync(
                     status="cancelled",
                     label="已取消",
                     detail="user_stop",
-                    payload={"source": "worker_cancel_observed"},
+                    payload={
+                        "source": "worker_cancel_observed",
+                        "display_title": "已取消",
+                        "display_summary": "收到取消请求，执行已停止",
+                    },
                 )
                 conn.commit()
             else:
