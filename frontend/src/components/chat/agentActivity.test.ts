@@ -1,0 +1,218 @@
+/**
+ * Run with: npx tsx src/components/chat/agentActivity.test.ts
+ */
+import type { RunProgressEvent, RunProgressState } from "@/lib/run-progress";
+import { buildAgentActivityView } from "./agentActivity";
+
+let passed = 0;
+let failed = 0;
+
+function test(name: string, fn: () => void) {
+  try {
+    fn();
+    passed += 1;
+    console.log(`  ✓ ${name}`);
+  } catch (error) {
+    failed += 1;
+    console.log(`  ✗ ${name}`);
+    console.log(`    ${error}`);
+  }
+}
+
+function assert(condition: boolean, message = "assertion failed") {
+  if (!condition) {
+    throw new Error(message);
+  }
+}
+
+function event(overrides: Partial<RunProgressEvent>): RunProgressEvent {
+  return {
+    seq: overrides.seq ?? 1,
+    event_type: overrides.event_type ?? "tool_call_started",
+    status: overrides.status ?? "running",
+    label: overrides.label ?? "",
+    detail: overrides.detail ?? "",
+    created_at: overrides.created_at ?? "2026-06-25T10:00:00Z",
+    payload: overrides.payload ?? {},
+  };
+}
+
+function progress(events: RunProgressEvent[], status?: string): RunProgressState {
+  return {
+    runId: "run-1",
+    status,
+    events,
+  };
+}
+
+console.log("agentActivity mapper tests:");
+
+test("simple direct answer stays compact and does not invent tasks", () => {
+  const view = buildAgentActivityView(progress([
+    event({ seq: 1, event_type: "completed", status: "done", payload: { display_title: "运行完成" } }),
+  ], "success"), { isComplete: true });
+
+  assert(view.status === "success", `unexpected status: ${view.status}`);
+  assert(view.compact, "expected compact direct-answer state");
+  assert(view.tasks.length === 0, `expected no tasks, got ${view.tasks.length}`);
+  assert(view.skillCalls.length === 0, `expected no skill calls, got ${view.skillCalls.length}`);
+});
+
+test("task events fold by task_id and keep latest compact task", () => {
+  const view = buildAgentActivityView(progress([
+    event({
+      seq: 1,
+      event_type: "agent_task_created",
+      status: "done",
+      payload: {
+        task_id: "1",
+        task: { task_id: "1", subject: "梳理材料", status: "pending", updated_at: "t1" },
+        counts: { total: 2, pending: 2, in_progress: 0, completed: 0 },
+      },
+    }),
+    event({
+      seq: 2,
+      event_type: "agent_task_created",
+      status: "done",
+      payload: {
+        task_id: "2",
+        task: { task_id: "2", subject: "形成结论", status: "pending", updated_at: "t2" },
+        counts: { total: 2, pending: 2, in_progress: 0, completed: 0 },
+      },
+    }),
+    event({
+      seq: 3,
+      event_type: "agent_task_updated",
+      status: "done",
+      payload: {
+        task_id: "1",
+        task: { task_id: "1", subject: "梳理材料", status: "completed", updated_at: "t3" },
+        counts: { total: 2, pending: 1, in_progress: 0, completed: 1 },
+      },
+    }),
+  ], "running"));
+
+  assert(view.tasks.length === 2, `expected 2 folded tasks, got ${view.tasks.length}`);
+  assert(view.tasks[0].taskId === "1", `unexpected first task: ${view.tasks[0].taskId}`);
+  assert(view.tasks[0].status === "completed", `expected latest status, got ${view.tasks[0].status}`);
+  assert(view.subtitle === "1/2 项已完成", `unexpected subtitle: ${view.subtitle}`);
+});
+
+test("user-visible task and skill names are not rewritten", () => {
+  const view = buildAgentActivityView(progress([
+    event({
+      seq: 1,
+      event_type: "agent_task_created",
+      status: "done",
+      payload: {
+        task_id: "1",
+        task: { task_id: "1", subject: "确认 BMI Skill 是否适合", status: "pending" },
+        counts: { total: 1, pending: 1, in_progress: 0, completed: 0 },
+      },
+    }),
+    event({
+      seq: 2,
+      event_type: "child_skill_started",
+      status: "running",
+      payload: { child_run_id: "child-1", skill_name: "用药点评技能" },
+    }),
+  ], "running"));
+
+  assert(view.tasks[0].subject === "确认 BMI Skill 是否适合", `unexpected task subject: ${view.tasks[0].subject}`);
+  assert(view.skillCalls[0].name === "用药点评技能", `unexpected skill name: ${view.skillCalls[0].name}`);
+});
+
+test("list_skills count display is used only when stable display is available", () => {
+  const view = buildAgentActivityView(progress([
+    event({
+      seq: 1,
+      event_type: "tool_call_finished",
+      status: "done",
+      payload: {
+        tool: "list_skills",
+        ok: true,
+        display_title: "已找到可用能力",
+        display_summary: "找到 3 个可用能力",
+      },
+    }),
+  ], "running"));
+
+  assert(view.discovery?.state === "success", `unexpected discovery state: ${view.discovery?.state}`);
+  assert(view.discovery?.summary === "找到 3 个可用能力", `unexpected summary: ${view.discovery?.summary}`);
+  assert(view.subtitle === "找到 3 个可用能力", `unexpected subtitle: ${view.subtitle}`);
+});
+
+test("list_skills repeat guard maps to choosing from existing candidates", () => {
+  const view = buildAgentActivityView(progress([
+    event({
+      seq: 1,
+      event_type: "tool_call_failed",
+      status: "error",
+      payload: {
+        tool: "list_skills",
+        code: "list_skills_repeat_limit",
+        display_title: "已列出可用能力",
+        display_summary: "请从已有候选中选择",
+      },
+    }),
+  ], "running"));
+
+  assert(view.discovery?.state === "limited", `unexpected discovery state: ${view.discovery?.state}`);
+  assert(view.discovery?.title === "已找到候选能力", `unexpected title: ${view.discovery?.title}`);
+  assert(view.notices.length === 0, "repeat guard should not be shown as an error notice");
+});
+
+test("child skill events produce capability call status", () => {
+  const view = buildAgentActivityView(progress([
+    event({
+      seq: 1,
+      event_type: "tool_call_started",
+      status: "running",
+      payload: { tool: "run_skill", args: { skill_name: "医保申诉助手" } },
+    }),
+    event({
+      seq: 2,
+      event_type: "child_skill_started",
+      status: "running",
+      payload: { child_run_id: "child-1", skill_name: "医保申诉助手" },
+    }),
+    event({
+      seq: 3,
+      event_type: "child_skill_finished",
+      status: "done",
+      payload: { child_run_id: "child-1", skill_name: "医保申诉助手", status: "success" },
+    }),
+  ], "success"));
+
+  assert(view.skillCalls.length === 1, `expected one skill call, got ${view.skillCalls.length}`);
+  assert(view.skillCalls[0].name === "医保申诉助手", `unexpected name: ${view.skillCalls[0].name}`);
+  assert(view.skillCalls[0].status === "success", `unexpected status: ${view.skillCalls[0].status}`);
+});
+
+test("cancelled status wins over stale running events", () => {
+  const view = buildAgentActivityView(progress([
+    event({ seq: 1, event_type: "tool_call_started", status: "running", payload: { tool: "run_skill", args: { skill_name: "医保申诉助手" } } }),
+  ], "cancelled"));
+
+  assert(view.status === "cancelled", `unexpected status: ${view.status}`);
+  assert(view.title === "已停止", `unexpected title: ${view.title}`);
+});
+
+test("failed child call surfaces concise reason", () => {
+  const view = buildAgentActivityView(progress([
+    event({
+      seq: 1,
+      event_type: "child_skill_finished",
+      status: "error",
+      detail: "缺少费用明细文件",
+      payload: { child_run_id: "child-1", skill_name: "医保申诉助手", status: "failed" },
+    }),
+  ], "failed"));
+
+  assert(view.status === "failed", `unexpected status: ${view.status}`);
+  assert(view.skillCalls[0].status === "failed", `unexpected skill status: ${view.skillCalls[0].status}`);
+  assert(view.subtitle.includes("缺少费用明细文件"), `expected reason in subtitle, got: ${view.subtitle}`);
+});
+
+console.log(`\n${passed} passed, ${failed} failed`);
+if (failed > 0) process.exit(1);

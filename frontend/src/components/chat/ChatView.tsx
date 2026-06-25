@@ -16,6 +16,7 @@ import {
 import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
 import { CodeArtifact } from "@/components/chat/CodeArtifact";
 import { ArtifactPanel } from "@/components/chat/ArtifactPanel";
+import { AgentActivityCard } from "@/components/chat/AgentActivityCard";
 import { RunProgressList } from "@/components/chat/RunProgress";
 import { useArtifactPanel } from "@/components/chat/useArtifactPanel";
 import { ChatInputArea } from "@/components/chat/ChatInputArea";
@@ -1416,6 +1417,16 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
       autoOpenedRef?.current?.add(inv.toolCallId);
     }
   }, [inv.state, inv.toolName, inv.toolCallId, parsedResult, onOpenArtifact, autoOpenedRef, hydratedRef]);
+
+  if (inv.toolName === "default_agent") {
+    return (
+      <AgentActivityCard
+        runProgress={runProgress}
+        isComplete={isComplete}
+        toolCallId={inv.toolCallId}
+      />
+    );
+  }
 
   const toolLabel = TOOL_DISPLAY_NAMES[inv.toolName] || inv.toolName;
   // "Post-cancel remnant" badge: a tool_result that arrived after the

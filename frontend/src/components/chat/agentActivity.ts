@@ -1,0 +1,383 @@
+import type { RunProgressEvent, RunProgressState } from "@/lib/run-progress";
+
+export type AgentActivityStatus = "running" | "success" | "failed" | "cancelled";
+
+export type AgentActivityTask = {
+  taskId: string;
+  subject: string;
+  status: string;
+  statusLabel: string;
+  updatedAt?: string;
+  firstSeq: number;
+  lastSeq: number;
+};
+
+export type AgentActivityDiscovery = {
+  state: "running" | "success" | "limited" | "failed";
+  title: string;
+  summary?: string;
+  count?: number;
+  seq: number;
+};
+
+export type AgentActivitySkillCall = {
+  key: string;
+  name: string;
+  status: AgentActivityStatus;
+  statusLabel: string;
+  detail?: string;
+  seq: number;
+};
+
+export type AgentActivityNotice = {
+  tone: "warning" | "error";
+  text: string;
+  seq: number;
+};
+
+export type AgentActivityStep = {
+  seq: number;
+  title: string;
+  summary?: string;
+  status: string;
+};
+
+export type AgentActivityView = {
+  status: AgentActivityStatus;
+  title: string;
+  subtitle: string;
+  badgeLabel: string;
+  compact: boolean;
+  tasks: AgentActivityTask[];
+  taskCounts?: Record<string, number>;
+  discovery?: AgentActivityDiscovery;
+  skillCalls: AgentActivitySkillCall[];
+  notices: AgentActivityNotice[];
+  steps: AgentActivityStep[];
+};
+
+const TASK_STATUS_LABELS: Record<string, string> = {
+  pending: "待处理",
+  in_progress: "进行中",
+  completed: "已完成",
+  blocked: "需要处理",
+  failed: "未完成",
+};
+
+const RUN_STATUS_LABELS: Record<AgentActivityStatus, string> = {
+  running: "进行中",
+  success: "完成",
+  failed: "未完成",
+  cancelled: "已停止",
+};
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {};
+}
+
+function cleanString(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function numberValue(value: unknown): number | undefined {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim()) {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return undefined;
+}
+
+function userCopy(value: unknown): string {
+  return cleanString(value)
+    .replace(/Default Agent/g, "助手")
+    .replace(/tool_runtime_v1/g, "执行过程")
+    .replace(/run_id/g, "记录")
+    .replace(/child run/gi, "能力调用");
+}
+
+function payloadOf(event: RunProgressEvent): Record<string, unknown> {
+  return asRecord(event.payload);
+}
+
+function displayTitle(event: RunProgressEvent): string {
+  const payload = payloadOf(event);
+  return userCopy(payload.display_title) || userCopy(event.label) || fallbackTitle(event);
+}
+
+function displaySummary(event: RunProgressEvent): string {
+  const payload = payloadOf(event);
+  return userCopy(payload.display_summary) || userCopy(event.detail);
+}
+
+function fallbackTitle(event: RunProgressEvent): string {
+  const payload = payloadOf(event);
+  const tool = cleanString(payload.tool);
+  if (event.event_type === "agent_task_created") return "已整理任务";
+  if (event.event_type === "agent_task_updated") return "已更新任务";
+  if (event.event_type === "child_skill_started") return "正在调用能力";
+  if (event.event_type === "child_skill_finished") return "能力调用完成";
+  if (tool === "list_skills") return "查找合适的能力";
+  if (tool === "run_skill") return "调用能力";
+  if (event.event_type === "completed") return "已完成";
+  if (event.status === "cancelled") return "已停止";
+  if (event.status === "error" || event.status === "failed") return "未能完成";
+  return "正在处理";
+}
+
+function normalizeStatus(status: unknown): AgentActivityStatus {
+  const raw = cleanString(status).toLowerCase();
+  if (raw === "cancelled") return "cancelled";
+  if (["failed", "error", "blocked"].includes(raw)) return "failed";
+  if (["success", "done", "completed", "succeeded"].includes(raw)) return "success";
+  return "running";
+}
+
+function taskStatusLabel(status: string): string {
+  return TASK_STATUS_LABELS[status] || status || "待处理";
+}
+
+function buildTasks(events: RunProgressEvent[]): {
+  tasks: AgentActivityTask[];
+  counts?: Record<string, number>;
+} {
+  const byId = new Map<string, AgentActivityTask>();
+  let latestCounts: Record<string, number> | undefined;
+
+  for (const event of events) {
+    if (event.event_type !== "agent_task_created" && event.event_type !== "agent_task_updated") {
+      continue;
+    }
+    const payload = payloadOf(event);
+    const task = asRecord(payload.task);
+    const taskId = cleanString(task.task_id) || cleanString(payload.task_id);
+    const subject = userCopy(task.subject);
+    if (!taskId || !subject) continue;
+
+    const counts = asRecord(payload.counts);
+    if (Object.keys(counts).length > 0) {
+      latestCounts = Object.fromEntries(
+        Object.entries(counts)
+          .map(([key, value]) => [key, numberValue(value)])
+          .filter((entry): entry is [string, number] => typeof entry[1] === "number"),
+      );
+    }
+
+    const previous = byId.get(taskId);
+    const status = cleanString(task.status) || "pending";
+    byId.set(taskId, {
+      taskId,
+      subject,
+      status,
+      statusLabel: taskStatusLabel(status),
+      updatedAt: cleanString(task.updated_at) || event.created_at,
+      firstSeq: previous?.firstSeq ?? event.seq,
+      lastSeq: event.seq,
+    });
+  }
+
+  const tasks = Array.from(byId.values())
+    .sort((left, right) => left.firstSeq - right.firstSeq || left.taskId.localeCompare(right.taskId, "zh-CN"));
+
+  return { tasks, counts: latestCounts };
+}
+
+function buildDiscovery(events: RunProgressEvent[]): AgentActivityDiscovery | undefined {
+  let discovery: AgentActivityDiscovery | undefined;
+
+  for (const event of events) {
+    const payload = payloadOf(event);
+    if (cleanString(payload.tool) !== "list_skills") continue;
+
+    const code = cleanString(payload.code);
+    const count = numberValue(payload.total);
+    const summary = displaySummary(event);
+    const isRepeatLimit = code === "list_skills_repeat_limit" || summary.includes("已有候选");
+    const state: AgentActivityDiscovery["state"] = isRepeatLimit
+      ? "limited"
+      : event.status === "error" || event.event_type === "tool_call_failed"
+        ? "failed"
+        : event.event_type === "tool_call_started" || event.status === "running"
+          ? "running"
+          : "success";
+
+    discovery = {
+      state,
+      title: state === "running"
+        ? "正在查找合适的能力"
+        : state === "limited"
+          ? "已找到候选能力"
+          : state === "failed"
+            ? "查找能力未完成"
+            : "已找到可用能力",
+      summary: count !== undefined
+        ? `找到 ${count} 个可用能力`
+        : summary || (state === "limited" ? "正在从已有候选中选择" : undefined),
+      count,
+      seq: event.seq,
+    };
+  }
+
+  return discovery;
+}
+
+function skillNameFromPayload(payload: Record<string, unknown>, fallback = "现有能力"): string {
+  const args = asRecord(payload.args);
+  return userCopy(payload.skill_name)
+    || userCopy(args.skill_name)
+    || userCopy(payload.display_summary)
+    || userCopy(args.skill_id)
+    || userCopy(payload.skill_id)
+    || fallback;
+}
+
+function buildSkillCalls(events: RunProgressEvent[]): AgentActivitySkillCall[] {
+  const byKey = new Map<string, AgentActivitySkillCall>();
+  const hasChildSkillEvents = events.some(
+    (event) => event.event_type === "child_skill_started" || event.event_type === "child_skill_finished",
+  );
+
+  for (const event of events) {
+    const payload = payloadOf(event);
+    const isChildEvent = event.event_type === "child_skill_started" || event.event_type === "child_skill_finished";
+    const isRunSkillTool = !hasChildSkillEvents && cleanString(payload.tool) === "run_skill";
+    if (!isChildEvent && !isRunSkillTool) continue;
+
+    const key = cleanString(payload.child_run_id)
+      || cleanString(payload.skill_id)
+      || cleanString(asRecord(payload.args).skill_id)
+      || cleanString(payload.skill_name)
+      || `skill-${event.seq}`;
+    const previous = byKey.get(key);
+    const name = skillNameFromPayload(payload, previous?.name || "现有能力");
+    const status = event.event_type === "child_skill_started" || event.event_type === "tool_call_started"
+      ? "running"
+      : normalizeStatus(cleanString(payload.status) || event.status);
+    const detail = status === "failed"
+      ? userCopy(event.detail) || userCopy(payload.error) || displaySummary(event)
+      : displaySummary(event);
+
+    byKey.set(key, {
+      key,
+      name,
+      status,
+      statusLabel: RUN_STATUS_LABELS[status],
+      detail: detail || undefined,
+      seq: event.seq,
+    });
+  }
+
+  return Array.from(byKey.values()).sort((left, right) => left.seq - right.seq);
+}
+
+function buildNotices(events: RunProgressEvent[], discovery?: AgentActivityDiscovery): AgentActivityNotice[] {
+  const notices: AgentActivityNotice[] = [];
+  const limitedSeq = discovery?.state === "limited" ? discovery.seq : -1;
+
+  for (const event of events) {
+    if (!["error", "failed", "blocked", "cancelled"].includes(cleanString(event.status))) continue;
+    if (event.seq === limitedSeq) continue;
+    const text = userCopy(event.detail) || displaySummary(event) || displayTitle(event);
+    if (!text) continue;
+    notices.push({
+      tone: event.status === "cancelled" ? "warning" : "error",
+      text,
+      seq: event.seq,
+    });
+  }
+
+  return notices.slice(-3);
+}
+
+function buildSteps(events: RunProgressEvent[]): AgentActivityStep[] {
+  return events
+    .map((event) => ({
+      seq: event.seq,
+      title: displayTitle(event),
+      summary: displaySummary(event) || undefined,
+      status: event.status,
+    }))
+    .filter((step) => step.title && step.title !== "正在处理")
+    .slice(-6);
+}
+
+function chooseSubtitle(params: {
+  status: AgentActivityStatus;
+  tasks: AgentActivityTask[];
+  counts?: Record<string, number>;
+  discovery?: AgentActivityDiscovery;
+  skillCalls: AgentActivitySkillCall[];
+  notices: AgentActivityNotice[];
+  latestStep?: AgentActivityStep;
+}): string {
+  const runningSkill = [...params.skillCalls].reverse().find((call) => call.status === "running");
+  if (runningSkill && params.status === "running") return `正在调用：${runningSkill.name}`;
+  const failedSkill = [...params.skillCalls].reverse().find((call) => call.status === "failed");
+  if (failedSkill && params.status === "failed") return failedSkill.detail || `${failedSkill.name} 未完成`;
+  if (params.discovery?.state === "running") return params.discovery.title;
+  if (params.discovery?.state === "limited") return params.discovery.summary || "正在从已有候选中选择";
+  if (params.discovery?.state === "success" && params.discovery.summary) return params.discovery.summary;
+  if (params.notices.length > 0 && params.status !== "success") return params.notices[params.notices.length - 1].text;
+
+  const total = numberValue(params.counts?.total) ?? params.tasks.length;
+  const completed = numberValue(params.counts?.completed) ?? params.tasks.filter((task) => task.status === "completed").length;
+  if (total > 0) return `${completed}/${total} 项已完成`;
+
+  if (params.status === "success") return "请求已处理完成";
+  if (params.status === "cancelled") return "已停止处理，已有结果仍会保留";
+  if (params.latestStep?.summary) return params.latestStep.summary;
+  if (params.latestStep?.title) return params.latestStep.title;
+  return "正在准备";
+}
+
+export function buildAgentActivityView(
+  runProgress?: RunProgressState | null,
+  options: { isComplete?: boolean } = {},
+): AgentActivityView {
+  const events = runProgress?.events ?? [];
+  const { tasks, counts } = buildTasks(events);
+  const discovery = buildDiscovery(events);
+  const skillCalls = buildSkillCalls(events);
+  const steps = buildSteps(events);
+  const notices = buildNotices(events, discovery);
+  const latestStep = steps[steps.length - 1];
+
+  const status = normalizeStatus(
+    runProgress?.status
+      || (options.isComplete ? "success" : undefined)
+      || events[events.length - 1]?.status,
+  );
+  const compact = status === "success" && tasks.length === 0 && !discovery && skillCalls.length === 0 && notices.length === 0;
+  const title = status === "running"
+    ? "正在处理你的请求"
+    : status === "success"
+      ? "已完成"
+      : status === "cancelled"
+        ? "已停止"
+        : "未能完成";
+  const subtitle = chooseSubtitle({
+    status,
+    tasks,
+    counts,
+    discovery,
+    skillCalls,
+    notices,
+    latestStep,
+  });
+
+  return {
+    status,
+    title,
+    subtitle,
+    badgeLabel: RUN_STATUS_LABELS[status],
+    compact,
+    tasks,
+    taskCounts: counts,
+    discovery,
+    skillCalls,
+    notices,
+    steps,
+  };
+}

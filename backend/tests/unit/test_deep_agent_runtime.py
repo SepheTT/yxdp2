@@ -1494,6 +1494,36 @@ class TestToolRuntimeRunner(unittest.TestCase):
         self.assertEqual(display["display_summary"], "result.json · 从第 3000 字符继续读取 · 最多 2000 字符 · 已读取 3 字符")
         self.assertNotIn("/output", json.dumps(display, ensure_ascii=False))
 
+    def test_tool_runtime_progress_display_summarizes_list_skills_count(self):
+        from app.services.deep_agent_tool_runtime_service import _tool_runtime_event_display_payload
+
+        display = _tool_runtime_event_display_payload(
+            "list_skills",
+            {"keyword": "医保"},
+            {"ok": True, "total": 3},
+            suffix="完成",
+        )
+
+        self.assertEqual(display["display_title"], "已找到可用能力")
+        self.assertEqual(display["display_summary"], "找到 3 个可用能力")
+
+    def test_tool_runtime_progress_display_summarizes_list_skills_repeat_guard(self):
+        from app.services.deep_agent_tool_runtime_service import _tool_runtime_event_display_payload
+
+        display = _tool_runtime_event_display_payload(
+            "list_skills",
+            {},
+            {
+                "ok": False,
+                "code": "list_skills_repeat_limit",
+                "display_summary": "请从已有候选中选择",
+            },
+            suffix="失败",
+        )
+
+        self.assertEqual(display["display_title"], "已找到候选能力")
+        self.assertEqual(display["display_summary"], "请从已有候选中选择")
+
     @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
     @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
     @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")

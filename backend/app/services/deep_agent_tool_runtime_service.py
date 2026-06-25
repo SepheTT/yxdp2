@@ -1713,7 +1713,16 @@ def _tool_runtime_progress_display(
     if tool_name == "list_skills":
         keyword = str(tool_args.get("keyword") or "").strip()
         suffix = f" · {keyword}" if keyword else ""
-        return {"display_title": "列出可用技能", "display_summary": f"查找可调用 Skill{suffix}"}
+        code = str(tool_payload.get("code") or "").strip()
+        if code == "list_skills_repeat_limit":
+            return {
+                "display_title": "已找到候选能力",
+                "display_summary": str(tool_payload.get("display_summary") or "请从已有候选中选择"),
+            }
+        total = tool_payload.get("total")
+        if isinstance(total, (int, float)) and not isinstance(total, bool):
+            return {"display_title": "已找到可用能力", "display_summary": f"找到 {int(total)} 个可用能力"}
+        return {"display_title": "查找合适的能力", "display_summary": f"查找可用能力{suffix}"}
     if tool_name == "run_skill":
         target = str(tool_args.get("skill_name") or tool_args.get("skill_id") or "").strip()
         status = str((tool_payload or {}).get("status") or "").strip()
@@ -1732,7 +1741,15 @@ def _tool_runtime_event_display_payload(
     suffix: str = "",
 ) -> dict[str, str]:
     display = _tool_runtime_progress_display(tool_name, tool_args, tool_payload)
-    if suffix and display.get("display_title"):
+    suppress_suffix = (
+        tool_name == "list_skills"
+        and isinstance(tool_payload, dict)
+        and (
+            str(tool_payload.get("code") or "").strip() == "list_skills_repeat_limit"
+            or tool_payload.get("total") is not None
+        )
+    )
+    if suffix and display.get("display_title") and not suppress_suffix:
         display = {**display, "display_title": f"{display['display_title']}{suffix}"}
     return display
 
