@@ -2291,18 +2291,40 @@ async def api_send_message(session_id: str, req: SendMessageRequest, request: Re
 
     if getattr(settings, "feature_default_agent_chat", False) is True:
         default_agent_runtime_file_ids = list(upload_ids) + list(ref_ids)
-        return StreamingResponse(
-            _handle_default_agent_turn(
-                session_id=session_id,
-                session=session,
+        route_to_default_agent = True
+        if getattr(settings, "feature_default_agent_preflight", False) is True:
+            from app.services.default_agent_preflight_service import decide_default_agent_route
+
+            preflight_decision = decide_default_agent_route(
                 user_message=req.content,
-                user_id=user_id,
-                is_admin=(_user_role == "admin"),
-                request=request,
                 runtime_file_ids=default_agent_runtime_file_ids,
-            ),
-            headers=data_stream_headers(),
-        )
+                has_default_skill=bool(session.get("default_skill_id")),
+            )
+            logger.info(
+                "default_agent_preflight session=%s route=%s reason=%s rule=%s has_files=%s has_default_skill=%s message_len=%s",
+                session_id,
+                preflight_decision.route,
+                preflight_decision.reason,
+                preflight_decision.matched_rule,
+                bool(default_agent_runtime_file_ids),
+                bool(session.get("default_skill_id")),
+                len(req.content or ""),
+            )
+            route_to_default_agent = preflight_decision.route == "agent_run"
+
+        if route_to_default_agent:
+            return StreamingResponse(
+                _handle_default_agent_turn(
+                    session_id=session_id,
+                    session=session,
+                    user_message=req.content,
+                    user_id=user_id,
+                    is_admin=(_user_role == "admin"),
+                    request=request,
+                    runtime_file_ids=default_agent_runtime_file_ids,
+                ),
+                headers=data_stream_headers(),
+            )
 
     # Build LLM messages — inject current-turn attachments into last user message
     with get_conn() as conn:
