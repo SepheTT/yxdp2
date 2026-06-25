@@ -225,6 +225,15 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
         def execute(args: dict[str, Any]) -> ToolDispatchResult:
             keyword = str(args.get("keyword") or "").strip() or None
             limit = _limit(args.get("limit"))
+            allowed, blocked_payload = dispatch_ctx.orchestration_state.reserve_list_skills(keyword)
+            if not allowed:
+                return ToolDispatchResult(
+                    blocked_payload
+                    or _error_payload(
+                        "已列出可用技能，请从已有候选中选择 skill_id",
+                        code="list_skills_repeat_limit",
+                    )
+                )
             try:
                 from app.services.skill_service import list_skills
 
@@ -289,6 +298,7 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                         "skills": capped,
                         "total": len(skills),
                         "truncated": len(skills) > limit,
+                        "budget": dispatch_ctx.orchestration_state.snapshot(),
                         "display_title": "已列出可用技能",
                         "display_summary": f"{len(capped)}/{len(skills)} 个可见技能",
                     }

@@ -278,6 +278,44 @@ function enrichLlmRoundNextActions(items: ExecutionTimelineItem[]): ExecutionTim
   });
 }
 
+function completedDisplayScore(item: ExecutionTimelineItem): number {
+  const payload = payloadRecord(item.rawEventForDebug);
+  let score = 0;
+  if (text(payload.display_title)) score += 4;
+  if (text(payload.display_summary)) score += 3;
+  if (item.subtitle) score += 2;
+  if (item.title && item.title !== "运行完成") score += 1;
+  return score;
+}
+
+function mergeCompletedDisplayItems(
+  previous: ExecutionTimelineItem,
+  current: ExecutionTimelineItem,
+): ExecutionTimelineItem {
+  const richer = completedDisplayScore(previous) >= completedDisplayScore(current) ? previous : current;
+  const latest = previous.seq >= current.seq ? previous : current;
+  return {
+    ...richer,
+    id: latest.id,
+    seq: latest.seq,
+    status: latest.status || richer.status,
+    time: latest.time ?? richer.time,
+  };
+}
+
+function foldAdjacentCompletedItems(items: ExecutionTimelineItem[]): ExecutionTimelineItem[] {
+  const folded: ExecutionTimelineItem[] = [];
+  for (const item of items) {
+    const previous = folded[folded.length - 1];
+    if (previous?.eventType === "completed" && item.eventType === "completed") {
+      folded[folded.length - 1] = mergeCompletedDisplayItems(previous, item);
+      continue;
+    }
+    folded.push(item);
+  }
+  return folded;
+}
+
 export function mapSkillRunEventToTimelineItem(event: SkillRunEvent): ExecutionTimelineItem {
   const eventType = text(event.event_type) || "unknown";
   const payload = payloadRecord(event);
@@ -358,7 +396,7 @@ export function mapSkillRunEventsToTimeline(events: SkillRunEvent[]): ExecutionT
   const sorted = events
     .map(mapSkillRunEventToTimelineItem)
     .sort((left, right) => left.seq - right.seq);
-  return enrichLlmRoundNextActions(borrowStartedToolDetails(sorted));
+  return enrichLlmRoundNextActions(borrowStartedToolDetails(foldAdjacentCompletedItems(sorted)));
 }
 
 export function pickCurrentTimelineItem(

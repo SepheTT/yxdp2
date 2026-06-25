@@ -321,5 +321,55 @@ test("real case completion aliases map to readable completion labels", () => {
   assert(skillSucceeded?.title === "技能运行完成", `unexpected skill_succeeded title: ${skillSucceeded?.title}`);
 });
 
+test("adjacent completed events fold into one richer display item", () => {
+  const items = mapSkillRunEventsToTimeline([
+    event({
+      seq: 1,
+      event_type: "completed",
+      status: "done",
+      payload: {
+        display_title: "运行完成",
+        display_summary: "未生成结果文件",
+      },
+    }),
+    event({
+      seq: 2,
+      event_type: "completed",
+      status: "done",
+      label: "执行完成",
+      payload: { warnings: 0, artifacts: 0 },
+    }),
+  ]);
+
+  assert(items.length === 1, `expected folded completed item, got ${items.length}`);
+  assert(items[0].seq === 2, `expected latest seq to win, got ${items[0].seq}`);
+  assert(items[0].title === "运行完成", `unexpected folded title: ${items[0].title}`);
+  assert(items[0].subtitle === "未生成结果文件", `unexpected folded subtitle: ${items[0].subtitle}`);
+});
+
+test("single completed event remains visible", () => {
+  const items = mapSkillRunEventsToTimeline([
+    event({ seq: 1, event_type: "completed", status: "done", payload: { display_title: "运行完成" } }),
+  ]);
+
+  assert(items.length === 1, `expected single completed item to remain, got ${items.length}`);
+  assert(items[0].title === "运行完成", `unexpected completed title: ${items[0].title}`);
+});
+
+test("cancelled progress still wins over stale active work", () => {
+  const items = mapSkillRunEventsToTimeline([
+    event({ seq: 1, event_type: "tool_call_started", status: "running", payload: { tool: "list_skills" } }),
+    event({
+      seq: 2,
+      event_type: "run_cancel_observed",
+      status: "cancelled",
+      payload: { display_title: "已停止执行" },
+    }),
+  ]);
+  const current = pickCurrentTimelineItem(items, "cancelled");
+
+  assert(current?.title === "已停止执行", `unexpected cancelled current title: ${current?.title}`);
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

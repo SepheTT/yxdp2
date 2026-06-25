@@ -274,6 +274,91 @@ class TestToolRuntimeOrchestrationTools(unittest.TestCase):
         self.assertTrue(result["ok"])
         self.assertEqual([item["skill_id"] for item in result["skills"]], ["sk-child"])
 
+    @patch("app.services.skill_service.list_skills")
+    @patch("app.services.tool_runtime.orchestration_tools.fetch_all")
+    def test_list_skills_repeat_guard_short_circuits_before_db_query(self, mock_fetch_all, mock_list_skills) -> None:
+        mock_list_skills.return_value = [
+            {"skill_id": "sk-child", "skill_name": "Child Skill", "skill_code": "child"},
+        ]
+        mock_fetch_all.return_value = [
+            {
+                "skill_id": "sk-child",
+                "runtime_mode": "default",
+                "runtime_status": None,
+                "clinical_intent": "Useful child skill",
+            }
+        ]
+        catalog = build_orchestration_tool_catalog()
+        dispatch_ctx = _dispatch_ctx(host_conn=object())
+        executor = catalog["list_skills"].build_executor(_run_ctx(), dispatch_ctx)
+
+        first = executor({"limit": 20}).payload
+        second = executor({"limit": 20}).payload
+
+        self.assertTrue(first["ok"])
+        self.assertFalse(second["ok"])
+        self.assertEqual(second["code"], "list_skills_repeat_limit")
+        self.assertEqual(mock_list_skills.call_count, 1)
+        self.assertEqual(mock_fetch_all.call_count, 1)
+        self.assertEqual(dispatch_ctx.orchestration_state.child_runs_started, 0)
+
+    @patch("app.services.skill_service.list_skills")
+    @patch("app.services.tool_runtime.orchestration_tools.fetch_all")
+    def test_list_skills_repeat_guard_allows_one_narrowed_keyword_retry(self, mock_fetch_all, mock_list_skills) -> None:
+        mock_list_skills.return_value = [
+            {"skill_id": "sk-child", "skill_name": "Child Skill", "skill_code": "child"},
+        ]
+        mock_fetch_all.return_value = [
+            {
+                "skill_id": "sk-child",
+                "runtime_mode": "default",
+                "runtime_status": None,
+                "clinical_intent": "Useful child skill",
+            }
+        ]
+        catalog = build_orchestration_tool_catalog()
+        dispatch_ctx = _dispatch_ctx(host_conn=object())
+        executor = catalog["list_skills"].build_executor(_run_ctx(), dispatch_ctx)
+
+        first = executor({"limit": 20}).payload
+        second = executor({"keyword": "BMI", "limit": 20}).payload
+        third = executor({"keyword": "PPI", "limit": 20}).payload
+
+        self.assertTrue(first["ok"])
+        self.assertTrue(second["ok"])
+        self.assertFalse(third["ok"])
+        self.assertEqual(third["code"], "list_skills_repeat_limit")
+        self.assertEqual(mock_list_skills.call_count, 2)
+        self.assertEqual(dispatch_ctx.orchestration_state.child_runs_started, 0)
+
+    @patch("app.services.skill_service.list_skills")
+    @patch("app.services.tool_runtime.orchestration_tools.fetch_all")
+    def test_list_skills_repeat_guard_is_per_parent_run(self, mock_fetch_all, mock_list_skills) -> None:
+        mock_list_skills.return_value = [
+            {"skill_id": "sk-child", "skill_name": "Child Skill", "skill_code": "child"},
+        ]
+        mock_fetch_all.return_value = [
+            {
+                "skill_id": "sk-child",
+                "runtime_mode": "default",
+                "runtime_status": None,
+                "clinical_intent": "Useful child skill",
+            }
+        ]
+        catalog = build_orchestration_tool_catalog()
+        first_ctx = _dispatch_ctx(host_conn=object())
+        second_ctx = _dispatch_ctx(host_conn=object())
+        first_executor = catalog["list_skills"].build_executor(_run_ctx(run_id="parent-1"), first_ctx)
+        second_executor = catalog["list_skills"].build_executor(_run_ctx(run_id="parent-2"), second_ctx)
+
+        self.assertTrue(first_executor({"limit": 20}).payload["ok"])
+        self.assertFalse(first_executor({"limit": 20}).payload["ok"])
+        self.assertTrue(second_executor({"limit": 20}).payload["ok"])
+
+        self.assertEqual(mock_list_skills.call_count, 2)
+        self.assertEqual(first_ctx.orchestration_state.list_skills_calls, 1)
+        self.assertEqual(second_ctx.orchestration_state.list_skills_calls, 1)
+
 
 class TestToolRuntimeOrchestrationContext(unittest.TestCase):
     def test_audit_source_context_uses_runtime_options_and_resolved_files_only(self) -> None:
