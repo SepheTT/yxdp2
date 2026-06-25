@@ -1,0 +1,508 @@
+from __future__ import annotations
+
+import uuid
+from typing import Any
+
+from app.core.database import fetch_all, fetch_one, get_conn
+from app.services.default_agent_chat_service import default_agent_substrate_exclusion_sql
+from app.services.default_agent_constants import DEFAULT_AGENT_SKILL_ID
+from app.services.tool_runtime.registry import Realm, ToolBuilder, ToolDispatchResult, ToolSpec
+
+LIST_SKILLS_TOOL_NAME = "list_skills"
+RUN_SKILL_TOOL_NAME = "run_skill"
+ORCHESTRATION_TOOL_NAMES = (LIST_SKILLS_TOOL_NAME, RUN_SKILL_TOOL_NAME)
+
+_DEFAULT_LIST_LIMIT = 20
+_MAX_LIST_LIMIT = 50
+_MAX_INPUT_CHARS = 24_000
+
+
+def _clean_text(value: Any, *, max_chars: int, required: bool = False) -> str:
+    text = str(value or "").strip()
+    if required and not text:
+        raise ValueError("required text is empty")
+    if len(text) > max_chars:
+        raise ValueError(f"text exceeds {max_chars} characters")
+    return text
+
+
+def _escape_like(value: str) -> str:
+    return (
+        value.replace("\\", "\\\\")
+        .replace("%", "\\%")
+        .replace("_", "\\_")
+    )
+
+
+def _limit(value: Any) -> int:
+    try:
+        raw = int(value or _DEFAULT_LIST_LIMIT)
+    except (TypeError, ValueError):
+        raw = _DEFAULT_LIST_LIMIT
+    return max(1, min(_MAX_LIST_LIMIT, raw))
+
+
+def _runtime_file_ids_from_audit_context(run_ctx: Any) -> list[str]:
+    audit = run_ctx.audit_source_context if isinstance(run_ctx.audit_source_context, dict) else {}
+    values = audit.get("runtime_file_ids")
+    if not isinstance(values, list):
+        return []
+    out: list[str] = []
+    for value in values:
+        clean = str(value or "").strip()
+        if clean and clean not in out:
+            out.append(clean)
+    return out
+
+
+def _chat_session_id_from_audit_context(run_ctx: Any) -> str:
+    audit = run_ctx.audit_source_context if isinstance(run_ctx.audit_source_context, dict) else {}
+    return str(audit.get("chat_session_id") or "").strip()
+
+
+def _source_from_audit_context(run_ctx: Any) -> str:
+    audit = run_ctx.audit_source_context if isinstance(run_ctx.audit_source_context, dict) else {}
+    return str(audit.get("_source") or "").strip()
+
+
+def _error_payload(message: str, *, code: str = "orchestration_tool_error") -> dict[str, Any]:
+    return {
+        "ok": False,
+        "error": message,
+        "code": code,
+        "display_title": "技能编排失败",
+        "display_summary": message[:160],
+    }
+
+
+def _is_dev_skill(row: dict[str, Any]) -> bool:
+    name = str(row.get("skill_name") or "").lower()
+    return name.startswith("test-") or name.startswith("restricted ")
+
+
+def _resolve_skill_by_id(conn: Any, *, skill_id: str, user_id: str, is_admin: bool) -> dict[str, Any] | None:
+    return fetch_one(
+        conn,
+        f"""
+        SELECT s.skill_id, s.skill_name
+          FROM skills s
+          LEFT JOIN skill_installs si
+            ON si.installed_skill_id = s.skill_id
+           AND si.user_id IN ('system', 'default', %s)
+           AND si.status = 'active'
+         WHERE s.skill_id = %s
+           AND s.execution_profile = 'general_flexible'
+           AND s.status = 'published'
+           AND NULLIF(BTRIM(s.archived_at), '') IS NULL
+           AND {default_agent_substrate_exclusion_sql(skill_alias='s', version_alias='sv_default_agent_orch_by_id')}
+           AND (
+                %s
+                OR COALESCE(s.owner_user_id, s.updated_by, '') = %s
+                OR s.visibility_scope = 'system'
+                OR si.install_id IS NOT NULL
+           )
+         LIMIT 1
+        """,
+        (user_id, skill_id, is_admin, user_id),
+    )
+
+
+def _resolve_skill_by_name(conn: Any, *, skill_name: str, user_id: str, is_admin: bool) -> dict[str, Any] | None:
+    escaped = _escape_like(skill_name)
+    return fetch_one(
+        conn,
+        f"""
+        SELECT s.skill_id, s.skill_name
+          FROM skills s
+         WHERE s.execution_profile = 'general_flexible'
+           AND s.status = 'published'
+           AND NULLIF(BTRIM(s.archived_at), '') IS NULL
+           AND {default_agent_substrate_exclusion_sql(skill_alias='s', version_alias='sv_default_agent_orch_by_name')}
+           AND (
+                %s
+                OR COALESCE(s.owner_user_id, s.updated_by, '') = %s
+                OR s.visibility_scope = 'system'
+                OR EXISTS (
+                    SELECT 1
+                      FROM skill_installs si
+                     WHERE si.installed_skill_id = s.skill_id
+                       AND si.user_id IN ('system', 'default', %s)
+                       AND si.status = 'active'
+                )
+           )
+           AND s.skill_name ILIKE %s ESCAPE '\\'
+         ORDER BY
+           CASE WHEN s.skill_name ILIKE %s ESCAPE '\\' THEN 0
+                WHEN s.skill_name ILIKE %s ESCAPE '\\' THEN 1
+                ELSE 2 END,
+           s.updated_at DESC
+         LIMIT 1
+        """,
+        (is_admin, user_id, user_id, f"%{escaped}%", escaped, f"{escaped}%"),
+    )
+
+
+def _load_runnable_version(conn: Any, *, skill_id: str, user_id: str) -> dict[str, Any] | None:
+    install = fetch_one(
+        conn,
+        """SELECT installed_version_id, pin_version
+             FROM skill_installs
+            WHERE installed_skill_id = %s
+              AND user_id IN ('system', 'default', %s)
+              AND status = 'active'
+            ORDER BY (user_id = %s) DESC
+            LIMIT 1""",
+        (skill_id, user_id, user_id),
+    )
+    pinned_version_id = install.get("installed_version_id") if install and install.get("pin_version") else None
+    if pinned_version_id:
+        return fetch_one(
+            conn,
+            "SELECT * FROM skill_versions WHERE skill_version_id = %s AND (bundle_status IS NULL OR bundle_status = 'ready')",
+            (pinned_version_id,),
+        )
+    return fetch_one(
+        conn,
+        "SELECT * FROM skill_versions WHERE skill_id = %s AND is_published = 1 "
+        "ORDER BY created_at DESC, skill_version_id DESC LIMIT 1",
+        (skill_id,),
+    )
+
+
+def _list_skills_schema() -> dict[str, Any]:
+    return {
+        "type": "function",
+        "function": {
+            "name": LIST_SKILLS_TOOL_NAME,
+            "description": "List visible published yxdp2 Skills that the Default Agent may call.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "keyword": {"type": "string", "description": "Optional search keyword."},
+                    "limit": {"type": "integer", "default": _DEFAULT_LIST_LIMIT},
+                },
+            },
+        },
+    }
+
+
+def _run_skill_schema() -> dict[str, Any]:
+    return {
+        "type": "function",
+        "function": {
+            "name": RUN_SKILL_TOOL_NAME,
+            "description": (
+                "Run one existing yxdp2 Skill as a child run. Provide an explicit skill_id "
+                "or skill_name from list_skills; auto-match is not supported."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "skill_id": {"type": "string", "description": "Exact skill_id from list_skills."},
+                    "skill_name": {"type": "string", "description": "Skill name when skill_id is unavailable."},
+                    "input_text": {"type": "string", "description": "Instruction to pass to the child Skill."},
+                    "include_current_files": {
+                        "type": "boolean",
+                        "default": True,
+                        "description": "Inherit current uploaded files visible to the Default Agent.",
+                    },
+                },
+                "required": ["input_text"],
+            },
+        },
+    }
+
+
+def build_orchestration_tool_specs() -> list[ToolSpec]:
+    return [
+        ToolSpec(LIST_SKILLS_TOOL_NAME, Realm.HOST_ORCHESTRATION, "read", False, False, required_context=("user_id",)),
+        ToolSpec(RUN_SKILL_TOOL_NAME, Realm.HOST_ORCHESTRATION, "write", True, False, required_context=("user_id",)),
+    ]
+
+
+def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
+    def list_skills_executor(run_ctx: Any, dispatch_ctx: Any):
+        def execute(args: dict[str, Any]) -> ToolDispatchResult:
+            keyword = str(args.get("keyword") or "").strip() or None
+            limit = _limit(args.get("limit"))
+            try:
+                from app.services.skill_service import list_skills
+
+                rows = list_skills(
+                    dispatch_ctx.host_conn,
+                    active_published=True,
+                    keyword=keyword,
+                    user_id=run_ctx.user_id,
+                    role="admin" if run_ctx.is_admin else "viewer",
+                )
+                skill_ids = [str(row.get("skill_id") or "").strip() for row in rows if row.get("skill_id")]
+                runnable_ids: set[str] = set()
+                descriptions: dict[str, str] = {}
+                runtime_modes: dict[str, str] = {}
+                if skill_ids:
+                    runnable_rows = fetch_all(
+                        dispatch_ctx.host_conn,
+                        """
+                        SELECT DISTINCT ON (skill_id)
+                               skill_id, runtime_mode, runtime_status, clinical_intent
+                          FROM skill_versions
+                         WHERE skill_id = ANY(%s)
+                           AND is_published = 1
+                           AND (bundle_status IS NULL OR bundle_status = 'ready')
+                         ORDER BY skill_id, created_at DESC, skill_version_id DESC
+                        """,
+                        (skill_ids,),
+                    )
+                    for row in runnable_rows:
+                        skill_id = str(row.get("skill_id") or "")
+                        runtime_mode = str(row.get("runtime_mode") or "default")
+                        if runtime_mode == "deep_agent" and row.get("runtime_status") != "ready":
+                            continue
+                        runnable_ids.add(skill_id)
+                        runtime_modes[skill_id] = runtime_mode
+                        if row.get("clinical_intent"):
+                            descriptions[skill_id] = str(row.get("clinical_intent") or "")[:240]
+
+                skills: list[dict[str, Any]] = []
+                for row in rows:
+                    skill_id = str(row.get("skill_id") or "").strip()
+                    if not skill_id or skill_id == DEFAULT_AGENT_SKILL_ID or _is_dev_skill(row):
+                        continue
+                    item = {
+                        "skill_id": skill_id,
+                        "skill_name": row.get("skill_name") or "",
+                        "skill_code": row.get("skill_code") or "",
+                        "category": row.get("skill_category") or "",
+                        "review_type": row.get("applicable_review_type") or "",
+                        "runtime_mode": runtime_modes.get(skill_id) or row.get("runtime_mode") or "default",
+                        "runnable": skill_id in runnable_ids,
+                    }
+                    desc = descriptions.get(skill_id) or row.get("clinical_intent") or ""
+                    if desc:
+                        item["description"] = str(desc)[:240]
+                    skills.append(item)
+                skills.sort(key=lambda item: (0 if item.get("runnable") else 1, str(item.get("skill_name") or "")))
+                capped = skills[:limit]
+                return ToolDispatchResult(
+                    {
+                        "ok": True,
+                        "skills": capped,
+                        "total": len(skills),
+                        "truncated": len(skills) > limit,
+                        "display_title": "已列出可用技能",
+                        "display_summary": f"{len(capped)}/{len(skills)} 个可见技能",
+                    }
+                )
+            except Exception as exc:  # noqa: BLE001
+                return ToolDispatchResult(_error_payload(f"查询技能失败: {type(exc).__name__}"))
+
+        return execute
+
+    def run_skill_executor(run_ctx: Any, dispatch_ctx: Any):
+        def execute(args: dict[str, Any]) -> ToolDispatchResult:
+            skill_id = str(args.get("skill_id") or "").strip()
+            skill_name = str(args.get("skill_name") or "").strip()
+            if not skill_id and not skill_name:
+                return ToolDispatchResult(_error_payload("run_skill 需要显式 skill_id 或 skill_name；不支持自动匹配", code="skill_target_required"))
+            if skill_id == DEFAULT_AGENT_SKILL_ID:
+                return ToolDispatchResult(_error_payload("不能调用 Default Agent 自身", code="default_agent_self_call_forbidden"))
+            try:
+                input_text = _clean_text(args.get("input_text"), max_chars=_MAX_INPUT_CHARS, required=True)
+            except ValueError:
+                return ToolDispatchResult(_error_payload("input_text 不能为空", code="input_text_required"))
+
+            child_run_id = ""
+            child_skill_id = ""
+            child_skill_name = ""
+            try:
+                row = None
+                if skill_id:
+                    row = _resolve_skill_by_id(
+                        dispatch_ctx.host_conn,
+                        skill_id=skill_id,
+                        user_id=run_ctx.user_id,
+                        is_admin=run_ctx.is_admin,
+                    )
+                if row is None and skill_name:
+                    row = _resolve_skill_by_name(
+                        dispatch_ctx.host_conn,
+                        skill_name=skill_name,
+                        user_id=run_ctx.user_id,
+                        is_admin=run_ctx.is_admin,
+                    )
+                if not row:
+                    target = skill_id or skill_name
+                    return ToolDispatchResult(_error_payload(f"未找到可调用技能: {target}", code="skill_not_found"))
+                if str(row.get("skill_id") or "") == DEFAULT_AGENT_SKILL_ID:
+                    return ToolDispatchResult(_error_payload("不能调用 Default Agent 自身", code="default_agent_self_call_forbidden"))
+                child_skill_id = str(row.get("skill_id") or "")
+                child_skill_name = str(row.get("skill_name") or "")
+
+                version = _load_runnable_version(
+                    dispatch_ctx.host_conn,
+                    skill_id=row["skill_id"],
+                    user_id=run_ctx.user_id,
+                )
+                if not version:
+                    return ToolDispatchResult(_error_payload(f"技能 {row['skill_name']} 没有可运行的已发布版本", code="skill_version_not_found"))
+                runtime_mode = version.get("runtime_mode") or "default"
+                if runtime_mode == "deep_agent" and version.get("runtime_status") != "ready":
+                    return ToolDispatchResult(
+                        _error_payload(
+                            f"技能 {row['skill_name']} 运行时未就绪（runtime_status={version.get('runtime_status')})",
+                            code="runtime_not_ready",
+                        )
+                    )
+
+                try:
+                    ordinal = dispatch_ctx.orchestration_state.reserve_child_run()
+                except ValueError as exc:
+                    return ToolDispatchResult(_error_payload(str(exc), code="child_run_budget_exceeded"))
+
+                child_run_id = str(uuid.uuid4())
+                dispatch_ctx.emit(
+                    "child_skill_started",
+                    "running",
+                    "开始调用子技能",
+                    payload={
+                        "display_title": "开始调用子技能",
+                        "display_summary": row.get("skill_name") or row.get("skill_id"),
+                        "skill_id": row.get("skill_id"),
+                        "skill_name": row.get("skill_name"),
+                        "child_run_id": child_run_id,
+                        "budget": dispatch_ctx.orchestration_state.snapshot(),
+                    },
+                )
+                include_current_files = bool(args.get("include_current_files", True))
+                runtime_file_ids = _runtime_file_ids_from_audit_context(run_ctx) if include_current_files else []
+                chat_session_id = _chat_session_id_from_audit_context(run_ctx)
+                options_override: dict[str, Any] = {
+                    "_source": "default_agent_child_skill",
+                    "parent_agent_run_id": run_ctx.run_id,
+                    "parent_agent_source": _source_from_audit_context(run_ctx),
+                    "child_run_ordinal": ordinal,
+                }
+                if chat_session_id:
+                    options_override["chat_session_id"] = chat_session_id
+
+                from app.services.general_task_service import run_skill_sync
+
+                child_status = "success"
+                with get_conn() as child_conn:
+                    result = run_skill_sync(
+                        child_conn,
+                        skill_id=row["skill_id"],
+                        version=version,
+                        input_text=input_text,
+                        user_id=run_ctx.user_id,
+                        is_admin=run_ctx.is_admin,
+                        safe_mode=False,
+                        runtime_file_ids=runtime_file_ids,
+                        run_id_override=child_run_id,
+                        lifecycle_enforcement="active_published",
+                        run_purpose="agent_child_skill",
+                        options_override=options_override,
+                        parent_run_id=run_ctx.run_id,
+                    )
+                    status_row = fetch_one(
+                        child_conn,
+                        "SELECT status FROM general_runs WHERE run_id = %s",
+                        (child_run_id,),
+                    )
+                    if status_row and status_row.get("status"):
+                        child_status = str(status_row.get("status") or "").strip() or child_status
+
+                from app.services.chat_inline_artifact_service import (
+                    bridge_run_artifacts_to_session,
+                    build_skill_tool_result,
+                )
+
+                response = build_skill_tool_result(row["skill_name"], result)
+                child_ok = child_status == "success"
+                child_title = "子技能调用完成" if child_ok else "子技能调用未完成"
+                response.update(
+                    {
+                        "ok": child_ok,
+                        "child_run_id": result.get("run_id") or child_run_id,
+                        "skill_id": row.get("skill_id"),
+                        "skill_name": row.get("skill_name"),
+                        "status": child_status,
+                        "display_title": child_title,
+                        "display_summary": f"{row.get('skill_name')} · {child_status}",
+                    }
+                )
+                if chat_session_id:
+                    try:
+                        with get_conn() as bridge_conn:
+                            metas = bridge_run_artifacts_to_session(
+                                bridge_conn,
+                                session_id=chat_session_id,
+                                user_id=run_ctx.user_id,
+                                run_id=str(response.get("child_run_id") or ""),
+                                skill_name=row["skill_name"],
+                                tool_result_payload=response,
+                            )
+                            bridge_conn.commit()
+                        if metas:
+                            response["artifact_metas"] = metas
+                    except Exception:
+                        response.setdefault("warnings", []).append("child_artifact_bridge_failed")
+
+                dispatch_ctx.emit(
+                    "child_skill_finished",
+                    "done" if response.get("ok") else "error",
+                    "子技能调用完成" if response.get("ok") else "子技能调用未完成",
+                    payload={
+                        "display_title": "子技能调用完成" if response.get("ok") else "子技能调用未完成",
+                        "display_summary": response.get("display_summary"),
+                        "skill_id": row.get("skill_id"),
+                        "skill_name": row.get("skill_name"),
+                        "child_run_id": response.get("child_run_id"),
+                        "status": response.get("status"),
+                        "budget": dispatch_ctx.orchestration_state.snapshot(),
+                    },
+                )
+                return ToolDispatchResult(response)
+            except ValueError as exc:
+                if child_run_id:
+                    dispatch_ctx.emit(
+                        "child_skill_finished",
+                        "error",
+                        "子技能调用失败",
+                        detail=str(exc)[:200],
+                        payload={
+                            "display_title": "子技能调用失败",
+                            "display_summary": child_skill_name or child_skill_id,
+                            "skill_id": child_skill_id,
+                            "skill_name": child_skill_name,
+                            "child_run_id": child_run_id,
+                            "status": "error",
+                            "budget": dispatch_ctx.orchestration_state.snapshot(),
+                        },
+                    )
+                return ToolDispatchResult(_error_payload(f"技能执行失败: {str(exc)}", code="child_run_failed"))
+            except Exception as exc:  # noqa: BLE001
+                if child_run_id:
+                    dispatch_ctx.emit(
+                        "child_skill_finished",
+                        "error",
+                        "子技能调用失败",
+                        detail=str(exc)[:200],
+                        payload={
+                            "display_title": "子技能调用失败",
+                            "display_summary": child_skill_name or child_skill_id,
+                            "skill_id": child_skill_id,
+                            "skill_name": child_skill_name,
+                            "child_run_id": child_run_id,
+                            "status": "error",
+                            "budget": dispatch_ctx.orchestration_state.snapshot(),
+                        },
+                    )
+                return ToolDispatchResult(_error_payload(f"技能执行失败: {str(exc)[:200]}", code="child_run_failed"))
+
+        return execute
+
+    return {
+        LIST_SKILLS_TOOL_NAME: ToolBuilder(schema=_list_skills_schema(), build_executor=list_skills_executor),
+        RUN_SKILL_TOOL_NAME: ToolBuilder(schema=_run_skill_schema(), build_executor=run_skill_executor),
+    }

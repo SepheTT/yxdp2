@@ -4,6 +4,10 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Callable
 
+from app.services.default_agent_constants import (
+    DEFAULT_AGENT_RUNTIME_ADAPTER,
+    DEFAULT_AGENT_SKILL_ID,
+)
 from app.services.tool_runtime.run_tool_context import RunToolContext
 from app.services.tool_runtime.sandbox_dispatch_context import SandboxDispatchContext
 
@@ -13,6 +17,7 @@ class Realm(str, Enum):
     HOST_DB = "host_db"
     HOST_CONTEXT = "host_context"
     HOST_PROCESS = "host_process"
+    HOST_ORCHESTRATION = "host_orchestration"
     RUN_STATE = "run_state"
 
 
@@ -43,6 +48,11 @@ _RUN_STATE_TOOL_RULES = {
     "task_update": ("write", True, False),
 }
 
+_HOST_ORCHESTRATION_TOOL_RULES = {
+    "list_skills": ("read", False, False),
+    "run_skill": ("write", True, False),
+}
+
 
 def _run_state_tool_allowed(spec: ToolSpec) -> bool:
     rule = _RUN_STATE_TOOL_RULES.get(spec.name)
@@ -54,6 +64,34 @@ def _run_state_tool_allowed(spec: ToolSpec) -> bool:
         and spec.side_effect is side_effect
         and spec.mints_evidence is mints_evidence
     )
+
+
+def _host_orchestration_tool_allowed(
+    spec: ToolSpec,
+    *,
+    run_ctx: RunToolContext,
+    dispatch_ctx: SandboxDispatchContext,
+) -> bool:
+    rule = _HOST_ORCHESTRATION_TOOL_RULES.get(spec.name)
+    if rule is None:
+        return False
+    access, side_effect, mints_evidence = rule
+    if (
+        spec.access != access
+        or spec.side_effect is not side_effect
+        or spec.mints_evidence is not mints_evidence
+    ):
+        return False
+    version_meta = dispatch_ctx.version_meta if isinstance(dispatch_ctx.version_meta, dict) else {}
+    if str(version_meta.get("skill_id") or "").strip() != DEFAULT_AGENT_SKILL_ID:
+        return False
+    if str(version_meta.get("runtime_adapter") or "").strip() != DEFAULT_AGENT_RUNTIME_ADAPTER:
+        return False
+    if not str(run_ctx.user_id or "").strip():
+        return False
+    if dispatch_ctx.host_conn is None:
+        return False
+    return True
 
 
 @dataclass(frozen=True)
@@ -101,6 +139,12 @@ def build_runtime_tool_set(
         elif spec.realm is Realm.HOST_CONTEXT and spec.access == "read" and spec.name == "read_case_context":
             pass
         elif spec.realm is Realm.RUN_STATE and _run_state_tool_allowed(spec):
+            pass
+        elif spec.realm is Realm.HOST_ORCHESTRATION and _host_orchestration_tool_allowed(
+            spec,
+            run_ctx=run_ctx,
+            dispatch_ctx=dispatch_ctx,
+        ):
             pass
         else:
             raise ValueError(f"realm/access not allowed for tool_runtime: {spec.realm}/{spec.access}/{spec.name}")

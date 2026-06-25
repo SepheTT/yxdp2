@@ -5,22 +5,24 @@ from typing import Any
 
 from app.core.config import get_settings
 from app.core.database import dumps_json, execute, fetch_one, utc_now_iso
-
-
-DEFAULT_AGENT_RUNTIME_ADAPTER = "default_chat_agent"
-DEFAULT_AGENT_SKILL_ID = "platform-default-agent-chat"
-DEFAULT_AGENT_VERSION_ID = "platform-default-agent-chat-v1"
-DEFAULT_AGENT_SKILL_CODE = "platform_default_agent_chat"
-DEFAULT_AGENT_SKILL_NAME = "Default Agent Chat"
+from app.services.default_agent_constants import (
+    DEFAULT_AGENT_RUNTIME_ADAPTER,
+    DEFAULT_AGENT_SKILL_CODE,
+    DEFAULT_AGENT_SKILL_ID,
+    DEFAULT_AGENT_SKILL_NAME,
+    DEFAULT_AGENT_VERSION_ID,
+)
 
 
 DEFAULT_AGENT_POLICY: dict[str, Any] = {
     "task_tools_enabled": True,
+    "orchestration_tools_enabled": True,
     "network_enabled": False,
     "allow_code_execution": True,
     "sandbox_image": "skill-runtime:latest",
     "max_steps": 24,
     "timeout_seconds": 600,
+    "max_child_skill_runs_per_parent": 2,
 }
 
 
@@ -42,7 +44,8 @@ Work from the user's request, create a concise run-local task plan when the requ
 Important boundaries:
 
 - You may discuss medical, pharmacy, case, evidence, and PPI-related topics. Do not refuse merely because the topic is medical.
-- You do not have web search, web fetch, skill discovery, or child-skill invocation tools in this phase.
+- When list_skills and run_skill are available, you may discover existing yxdp2 Skills and call a suitable Skill as a child run. Prefer listing first, then call an explicit skill_id or skill_name with a clear input.
+- You still do not have web search or web fetch tools in this phase.
 - You can only read and write inside the runtime sandbox paths exposed by the platform, such as /input, /work, and /output.
 - Do not claim to have accessed the web, host files, databases, production data, or other Skills unless an available tool actually did so.
 - Put user-facing downloadable files under /output.
@@ -129,7 +132,7 @@ def ensure_default_agent_chat_skill(conn: Any) -> dict[str, Any]:
         "skill_id": DEFAULT_AGENT_SKILL_ID,
         "package_id": None,
         "version_label": "default-agent-chat-v1",
-        "clinical_intent": "Default Chat agent substrate with run-local task tools.",
+        "clinical_intent": "Default Chat agent substrate with run-local task tools and Skill orchestration.",
         "logic_notes": _DEFAULT_AGENT_SKILL_MD,
         "input_schema_json": dumps_json({"source": "default_agent_chat"}),
         "output_schema_json": dumps_json({"result_surface": "chat_session"}),

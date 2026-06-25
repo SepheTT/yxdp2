@@ -59,6 +59,7 @@ def _derive_lifecycle_enforcement(run_purpose: str | None) -> LifecycleEnforceme
         "scheduled_task",
         "pinned_skill_chat",
         "chat_tool",
+        "agent_child_skill",
     }:
         logger.warning("Unknown run_purpose %r; defaulting lifecycle enforcement to active_published", purpose)
     return "active_published"
@@ -3635,6 +3636,28 @@ def _extract_explicit_data_source_scope(runtime_options: dict[str, Any] | None) 
     }
 
 
+def _build_tool_runtime_audit_source_context(
+    runtime_options: dict[str, Any] | None,
+    runtime_files: list[dict] | None,
+) -> dict[str, Any] | None:
+    context: dict[str, Any] = {}
+    options = runtime_options if isinstance(runtime_options, dict) else {}
+    for key in ("_source", "chat_session_id"):
+        value = str(options.get(key) or "").strip()
+        if value:
+            context[key] = value
+    runtime_file_ids: list[str] = []
+    for row in runtime_files or []:
+        if not isinstance(row, dict):
+            continue
+        file_id = str(row.get("file_id") or "").strip()
+        if file_id and file_id not in runtime_file_ids:
+            runtime_file_ids.append(file_id)
+    if runtime_file_ids:
+        context["runtime_file_ids"] = runtime_file_ids
+    return context or None
+
+
 def _execute_deep_agent(
     run_id: str,
     version: dict,
@@ -3805,6 +3828,10 @@ def _execute_deep_agent(
             department_id=run_department_id,
             kb_scope=_extract_explicit_kb_scope(runtime_options),
             case_context_snapshot=case_context_snapshot,
+            audit_source_context=_build_tool_runtime_audit_source_context(
+                runtime_options,
+                runtime_files,
+            ),
         )
         return run_tool_runtime_agent(
             run_id=run_id,

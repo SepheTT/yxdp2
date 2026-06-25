@@ -32,6 +32,10 @@ from app.services.general_agent_runtime_service import (
 )
 from app.services.skill_authoring_service import resolve_skill_authoring_bundle
 from app.services.clinical_method_bundle_service import CLINICAL_EVENT_RUNTIME_ADAPTER
+from app.services.default_agent_constants import (
+    DEFAULT_AGENT_RUNTIME_ADAPTER,
+    DEFAULT_AGENT_SKILL_ID,
+)
 from app.services.tool_runtime.registry import (
     Realm,
     ToolBuilder,
@@ -60,6 +64,11 @@ from app.services.tool_runtime.task_tools import (
     TASK_TOOL_NAMES,
     build_task_tool_catalog,
     build_task_tool_specs,
+)
+from app.services.tool_runtime.orchestration_tools import (
+    ORCHESTRATION_TOOL_NAMES,
+    build_orchestration_tool_catalog,
+    build_orchestration_tool_specs,
 )
 from app.services.tool_runtime.tool_authority import load_tool_runtime_tools
 
@@ -1122,6 +1131,18 @@ def _build_task_tools_prompt(tool_schemas: list[dict] | None) -> str:
     )
 
 
+def _build_orchestration_tools_prompt(tool_schemas: list[dict] | None) -> str:
+    if not any(name in set(ORCHESTRATION_TOOL_NAMES) for name in _tool_names_from_schemas(tool_schemas)):
+        return ""
+    return (
+        "- list_skills/run_skill 只用于 Default Agent 发现并调用已有 Skill；调用前尽量先 list_skills，"
+        "run_skill 必须指定明确的 skill_id 或 skill_name，不支持自动匹配。\n"
+        "- 子 Skill 会作为独立 general_run 执行，并保留自己的权限、证据门禁、launch contract 和产物规则；"
+        "不要把子 Skill 的结果伪装成你自己直接验证过的事实。\n"
+        "- run_skill 有很小的次数预算；相同 Skill 的重复调用也会消耗预算。\n"
+    )
+
+
 def _build_tool_runtime_prompt(
     *,
     base_prompt: str,
@@ -1180,6 +1201,7 @@ def _build_tool_runtime_prompt(
         f"{_build_evidence_token_contract_prompt(tool_schemas, evidence_contract_active=evidence_contract_active)}"
         f"{_build_case_context_contract_prompt(tool_schemas)}"
         f"{_build_task_tools_prompt(tool_schemas)}"
+        f"{_build_orchestration_tools_prompt(tool_schemas)}"
         "- 优先复用 /skill/scripts、/skill/references、/skill/assets 中已有资源，不要重写已有脚本逻辑。\n"
         "- 当 SKILL.md 提到相对文件名时，默认按 `/skill/<文件名>` 解析；只有明确出现子目录时，才去读 `/skill/<子目录>/<文件>`。\n"
         "- 如果关键 Bundle 文件列表里已经列出某个顶层文件，就直接读取那个确切路径；不要先尝试 `/skill/references/<文件名>`、`/skill/assets/<文件名>` 之类的变体。\n"
@@ -1385,11 +1407,38 @@ def _resolve_task_tools_enabled(
     return True
 
 
+def _is_default_agent_chat_substrate(version_meta: dict[str, Any] | None) -> bool:
+    version_meta = version_meta if isinstance(version_meta, dict) else {}
+    return (
+        str(version_meta.get("skill_id") or "").strip() == DEFAULT_AGENT_SKILL_ID
+        and str(version_meta.get("runtime_adapter") or "").strip() == DEFAULT_AGENT_RUNTIME_ADAPTER
+    )
+
+
+def _resolve_orchestration_tools_enabled(
+    *,
+    agent_policy: dict,
+    version_meta: dict[str, Any],
+    host_conn: Any | None,
+    warnings: list[str],
+) -> bool:
+    if not bool((agent_policy or {}).get("orchestration_tools_enabled")):
+        return False
+    if not _is_default_agent_chat_substrate(version_meta):
+        warnings.append("tool_runtime_orchestration_tools_disabled:not_default_agent")
+        return False
+    if host_conn is None:
+        warnings.append("tool_runtime_orchestration_tools_disabled:missing_host_conn")
+        return False
+    return True
+
+
 def _build_tool_runtime_tool_set(
     *,
     run_ctx: "RunToolContext",
     dispatch_ctx: SandboxDispatchContext,
     task_tools_enabled: bool = False,
+    orchestration_tools_enabled: bool = False,
 ):
     specs = _sandbox_tool_specs()
     catalog = _build_sandbox_tool_catalog()
@@ -1454,6 +1503,9 @@ def _build_tool_runtime_tool_set(
     if task_tools_enabled:
         specs.extend(build_task_tool_specs())
         catalog.update(build_task_tool_catalog())
+    if orchestration_tools_enabled:
+        specs.extend(build_orchestration_tool_specs())
+        catalog.update(build_orchestration_tool_catalog())
     return build_runtime_tool_set(
         specs,
         catalog,
@@ -1658,6 +1710,17 @@ def _tool_runtime_progress_display(
         return {"display_title": "读取病例上下文", "display_summary": "读取结构化病例事实"}
     if tool_name == "search_skill_kb":
         return {"display_title": "检索知识库", "display_summary": "查找可引用的知识库线索"}
+    if tool_name == "list_skills":
+        keyword = str(tool_args.get("keyword") or "").strip()
+        suffix = f" · {keyword}" if keyword else ""
+        return {"display_title": "列出可用技能", "display_summary": f"查找可调用 Skill{suffix}"}
+    if tool_name == "run_skill":
+        target = str(tool_args.get("skill_name") or tool_args.get("skill_id") or "").strip()
+        status = str((tool_payload or {}).get("status") or "").strip()
+        summary = target or "调用现有 Skill"
+        if status:
+            summary = f"{summary} · {status}"
+        return {"display_title": "调用子技能", "display_summary": summary}
     return {"display_title": f"调用工具：{tool_name or '未知工具'}"}
 
 
@@ -2582,6 +2645,12 @@ def run_tool_runtime_agent(
                 yibao_runtime_active=yibao_runtime_active,
                 host_conn=host_conn,
             )
+            try:
+                dispatch_ctx.orchestration_state.max_child_runs = int(
+                    agent_policy.get("max_child_skill_runs_per_parent", 2)
+                )
+            except (TypeError, ValueError):
+                dispatch_ctx.orchestration_state.max_child_runs = 2
             task_tools_enabled = _resolve_task_tools_enabled(
                 agent_policy=agent_policy,
                 version_meta=version_meta,
@@ -2589,10 +2658,17 @@ def run_tool_runtime_agent(
                 document_runtime_active=prewarm is not None,
                 warnings=warnings,
             )
+            orchestration_tools_enabled = _resolve_orchestration_tools_enabled(
+                agent_policy=agent_policy,
+                version_meta=version_meta,
+                host_conn=host_conn,
+                warnings=warnings,
+            )
             runtime_tool_set = _build_tool_runtime_tool_set(
                 run_ctx=run_tool_context,
                 dispatch_ctx=dispatch_ctx,
                 task_tools_enabled=task_tools_enabled,
+                orchestration_tools_enabled=orchestration_tools_enabled,
             )
             _ensure_evidence_contract_not_combined_with_ecl(
                 dispatch_ctx=dispatch_ctx,

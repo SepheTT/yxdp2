@@ -38,6 +38,30 @@ class ToolRuntimeCounters:
 
 
 @dataclass
+class OrchestrationState:
+    """Mutable per-parent-run budget for Default Agent child skill calls."""
+
+    max_child_runs: int = 2
+    hard_cap: int = 3
+    child_runs_started: int = 0
+
+    def reserve_child_run(self) -> int:
+        limit = min(max(0, int(self.max_child_runs or 0)), max(0, int(self.hard_cap or 0)))
+        if self.child_runs_started >= limit:
+            raise ValueError(f"child skill run budget exceeded: max {limit}")
+        self.child_runs_started += 1
+        return self.child_runs_started
+
+    def snapshot(self) -> dict[str, Any]:
+        limit = min(max(0, int(self.max_child_runs or 0)), max(0, int(self.hard_cap or 0)))
+        return {
+            "max_child_runs": limit,
+            "child_runs_started": self.child_runs_started,
+            "remaining_child_runs": max(0, limit - self.child_runs_started),
+        }
+
+
+@dataclass
 class SandboxDispatchContext:
     """Mutable sandbox execution state shared by tool handlers and the loop."""
 
@@ -55,3 +79,4 @@ class SandboxDispatchContext:
     coverage_events: list[dict[str, Any]] = field(default_factory=list)
     counters: ToolRuntimeCounters = field(default_factory=ToolRuntimeCounters)
     task_state: RuntimeTaskState = field(default_factory=RuntimeTaskState)
+    orchestration_state: OrchestrationState = field(default_factory=OrchestrationState)
