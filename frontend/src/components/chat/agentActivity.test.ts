@@ -152,13 +152,15 @@ test("list_skills repeat guard maps to choosing from existing candidates", () =>
         tool: "list_skills",
         code: "list_skills_repeat_limit",
         display_title: "已列出可用能力",
-        display_summary: "请从已有候选中选择",
+        display_summary: "请从已有候选中选择 skill_id，不要重复列出",
       },
     }),
   ], "running"));
 
   assert(view.discovery?.state === "limited", `unexpected discovery state: ${view.discovery?.state}`);
   assert(view.discovery?.title === "已找到候选能力", `unexpected title: ${view.discovery?.title}`);
+  assert(view.discovery?.summary === "正在从已有候选中选择", `unexpected summary: ${view.discovery?.summary}`);
+  assert(!view.subtitle.includes("skill_id"), `unexpected subtitle: ${view.subtitle}`);
   assert(view.notices.length === 0, "repeat guard should not be shown as an error notice");
 });
 
@@ -180,13 +182,19 @@ test("child skill events produce capability call status", () => {
       seq: 3,
       event_type: "child_skill_finished",
       status: "done",
-      payload: { child_run_id: "child-1", skill_name: "医保申诉助手", status: "success" },
+      payload: {
+        child_run_id: "child-1",
+        skill_name: "医保申诉助手",
+        status: "success",
+        display_summary: "医保申诉助手 · success",
+      },
     }),
   ], "success"));
 
   assert(view.skillCalls.length === 1, `expected one skill call, got ${view.skillCalls.length}`);
   assert(view.skillCalls[0].name === "医保申诉助手", `unexpected name: ${view.skillCalls[0].name}`);
   assert(view.skillCalls[0].status === "success", `unexpected status: ${view.skillCalls[0].status}`);
+  assert(view.skillCalls[0].detail === undefined, `unexpected detail: ${view.skillCalls[0].detail}`);
 });
 
 test("cancelled status wins over stale running events", () => {
@@ -212,6 +220,28 @@ test("failed child call surfaces concise reason", () => {
   assert(view.status === "failed", `unexpected status: ${view.status}`);
   assert(view.skillCalls[0].status === "failed", `unexpected skill status: ${view.skillCalls[0].status}`);
   assert(view.subtitle.includes("缺少费用明细文件"), `expected reason in subtitle, got: ${view.subtitle}`);
+});
+
+test("successful runs hide transient internal tool notices", () => {
+  const view = buildAgentActivityView(progress([
+    event({
+      seq: 1,
+      event_type: "tool_call_failed",
+      status: "error",
+      detail: "file not found: /output/preview.html",
+      payload: { tool: "read_file", display_title: "读取文件失败", display_summary: "preview.html" },
+    }),
+    event({
+      seq: 2,
+      event_type: "completed",
+      status: "done",
+      payload: { display_title: "运行完成" },
+    }),
+  ], "success"), { isComplete: true });
+
+  assert(view.status === "success", `unexpected status: ${view.status}`);
+  assert(view.notices.length === 0, `expected no notices, got ${view.notices.length}`);
+  assert(!view.subtitle.includes("/output/"), `unexpected subtitle: ${view.subtitle}`);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

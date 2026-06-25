@@ -2067,7 +2067,42 @@ async def _handle_default_agent_turn(
             raise _skill_error_holder[0]
         result = _skill_result_holder["result"]
 
+        user_visible_output = ""
+        try:
+            with get_conn() as _summary_conn:
+                _summary_row = fetch_one(
+                    _summary_conn,
+                    "SELECT output FROM general_runs WHERE run_id = %s",
+                    (str(result.get("run_id") or run_id_override or ""),),
+                )
+            user_visible_output = str((_summary_row or {}).get("output") or "").strip()
+        except Exception:
+            logger.debug("failed to load default-agent persisted output for run_id=%s", run_id_override)
+        if user_visible_output:
+            for _artifact in (result.get("artifacts") or []):
+                _rel_path = str((_artifact or {}).get("path") or (_artifact or {}).get("name") or "").strip().lstrip("/")
+                if not _rel_path:
+                    continue
+                _filename = Path(_rel_path).name or _rel_path
+                for _variant in (f"/output/{_rel_path}", f"output/{_rel_path}"):
+                    user_visible_output = re.sub(
+                        r"`?" + re.escape(_variant) + r"`?",
+                        f"`{_filename}`",
+                        user_visible_output,
+                    )
+
         tool_result_data = build_skill_tool_result("Default Agent", result)
+        if user_visible_output:
+            # build_skill_tool_result intentionally replaces stored HTML output
+            # with an internal model-facing hint. Default Agent has no follow-up
+            # LLM turn here, so keep the user-facing run summary in Chat.
+            tool_result_data["output"] = user_visible_output[:50000]
+        inline_artifact = tool_result_data.get("inline_artifact")
+        if isinstance(inline_artifact, dict):
+            inline_artifact["title"] = "生成结果"
+            if user_visible_output:
+                inline_artifact["summary"] = user_visible_output[:50000]
+        tool_result_data["skill_name"] = "助手"
 
         try:
             from app.services.chat_inline_artifact_service import bridge_run_artifacts_to_session
@@ -2102,7 +2137,7 @@ async def _handle_default_agent_turn(
         yield format_tool_result(tool_call_id, tool_result_json)
 
         duration_ms = int((_time.time() - t0) * 1000)
-        summary = str(tool_result_data.get("output") or "Agent 执行完成。")[:2000]
+        summary = str(user_visible_output or tool_result_data.get("output") or "Agent 执行完成。")[:2000]
         with get_conn() as conn:
             append_message(
                 conn, session_id, "assistant", summary,

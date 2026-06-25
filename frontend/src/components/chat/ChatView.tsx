@@ -1399,13 +1399,95 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
   const resultArtifacts = parsedResult?.artifacts ?? [];
   const resultRunId = parsedResult?.run_id ?? null;
   const canSaveArtifacts = user?.role === "admin" || user?.role === "member";
-  const { isSaved, isSaving, saveArtifact } = useSavedArtifacts(canSaveArtifacts ? resultRunId : null);
   const panelData = useMemo(
     () => buildRunSkillPanelData(parsedResult, inv.toolCallId),
     [parsedResult, inv.toolCallId],
   );
+  const actionRunId = resultRunId || panelData?.storedArtifact?.runId || null;
+  const { isSaved, isSaving, saveArtifact } = useSavedArtifacts(canSaveArtifacts ? actionRunId : null);
   const progressEvents = runProgress?.events ?? [];
   const lastProgress = progressEvents.length > 0 ? progressEvents[progressEvents.length - 1] : null;
+  const defaultAgentArtifacts = useMemo(() => {
+    if (resultArtifacts.length > 0) return resultArtifacts;
+    if (!panelData?.storedArtifact) return [];
+    return [{
+      name: panelData.storedArtifact.filename,
+      path: panelData.storedArtifact.filename,
+      size_bytes: parsedResult?.inline_artifact?.size_bytes,
+    }];
+  }, [panelData, parsedResult?.inline_artifact?.size_bytes, resultArtifacts]);
+  const defaultAgentActionSlot = inv.toolName === "default_agent"
+    && isComplete
+    && ((actionRunId && defaultAgentArtifacts.length > 0) || (panelData && onOpenArtifact))
+    ? (
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        {actionRunId && defaultAgentArtifacts.length > 0 ? (
+          defaultAgentArtifacts.map((artifact, i) => {
+            const filePath = artifact.path || artifact.name;
+            return (
+              <React.Fragment key={`${filePath}-${i}`}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="min-w-0 max-w-full text-xs"
+                  onClick={() => {
+                    downloadChatArtifact(actionRunId, filePath, artifact.name).catch(
+                      (err: unknown) => toast.error(err instanceof Error ? err.message : "下载失败，您可能没有权限访问此文件"),
+                    );
+                  }}
+                >
+                  <FileText className="mr-1.5 h-3.5 w-3.5 shrink-0" />
+                  <span className="min-w-0 truncate">{artifact.name}</span>
+                  {artifact.size_bytes ? (
+                    <span className="ml-1 shrink-0">({formatArtifactSize(artifact.size_bytes)})</span>
+                  ) : null}
+                </Button>
+                {canSaveArtifacts ? (
+                  <Button
+                    variant={isSaved(filePath) ? "secondary" : "outline"}
+                    size="sm"
+                    className="text-xs"
+                    disabled={isSaving(filePath)}
+                    onClick={() => {
+                      void saveArtifact(filePath, artifact.name)
+                        .then((result) => {
+                          toast.success(result.already_saved ? "已在资料库中" : "已保存到资料库");
+                        })
+                        .catch((err: unknown) => {
+                          toast.error(err instanceof Error ? err.message : "保存失败");
+                        });
+                    }}
+                  >
+                    {isSaving(filePath) ? (
+                      <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                    ) : isSaved(filePath) ? (
+                      <Check className="mr-1.5 h-3.5 w-3.5" />
+                    ) : (
+                      <FolderPlus className="mr-1.5 h-3.5 w-3.5" />
+                    )}
+                    {isSaving(filePath)
+                      ? "保存中"
+                      : isSaved(filePath)
+                        ? "已保存"
+                        : "保存到资料库"}
+                  </Button>
+                ) : null}
+              </React.Fragment>
+            );
+          })
+        ) : null}
+        {panelData && onOpenArtifact ? (
+          <Button
+            variant="link"
+            size="sm"
+            className="h-auto p-0 text-xs text-primary hover:text-primary/80"
+            onClick={() => onOpenArtifact(panelData)}
+          >
+            在面板中打开
+          </Button>
+        ) : null}
+      </div>
+    ) : null;
 
   // Auto-open artifact panel for run_skill result
   // Skip during initial hydration (history replay) to avoid panel hijacking
@@ -1424,6 +1506,7 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
         runProgress={runProgress}
         isComplete={isComplete}
         toolCallId={inv.toolCallId}
+        actionSlot={defaultAgentActionSlot}
       />
     );
   }

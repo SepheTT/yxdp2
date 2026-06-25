@@ -95,7 +95,11 @@ function userCopy(value: unknown): string {
     .replace(/Default Agent/g, "助手")
     .replace(/tool_runtime_v1/g, "执行过程")
     .replace(/run_id/g, "记录")
-    .replace(/child run/gi, "能力调用");
+    .replace(/child run/gi, "能力调用")
+    .replace(/\s*[·-]\s*success\b/gi, " · 已完成")
+    .replace(/\s*[·-]\s*failed\b/gi, " · 未完成")
+    .replace(/\s*[·-]\s*cancelled\b/gi, " · 已停止")
+    .replace(/\s*[·-]\s*running\b/gi, " · 进行中");
 }
 
 function payloadOf(event: RunProgressEvent): Record<string, unknown> {
@@ -212,9 +216,11 @@ function buildDiscovery(events: RunProgressEvent[]): AgentActivityDiscovery | un
           : state === "failed"
             ? "查找能力未完成"
             : "已找到可用能力",
-      summary: count !== undefined
-        ? `找到 ${count} 个可用能力`
-        : summary || (state === "limited" ? "正在从已有候选中选择" : undefined),
+      summary: state === "limited"
+        ? "正在从已有候选中选择"
+        : count !== undefined
+          ? `找到 ${count} 个可用能力`
+          : summary || undefined,
       count,
       seq: event.seq,
     };
@@ -257,7 +263,7 @@ function buildSkillCalls(events: RunProgressEvent[]): AgentActivitySkillCall[] {
       : normalizeStatus(cleanString(payload.status) || event.status);
     const detail = status === "failed"
       ? userCopy(event.detail) || userCopy(payload.error) || displaySummary(event)
-      : displaySummary(event);
+      : "";
 
     byKey.set(key, {
       key,
@@ -341,7 +347,6 @@ export function buildAgentActivityView(
   const discovery = buildDiscovery(events);
   const skillCalls = buildSkillCalls(events);
   const steps = buildSteps(events);
-  const notices = buildNotices(events, discovery);
   const latestStep = steps[steps.length - 1];
 
   const status = normalizeStatus(
@@ -349,6 +354,7 @@ export function buildAgentActivityView(
       || (options.isComplete ? "success" : undefined)
       || events[events.length - 1]?.status,
   );
+  const notices = status === "success" ? [] : buildNotices(events, discovery);
   const compact = status === "success" && tasks.length === 0 && !discovery && skillCalls.length === 0 && notices.length === 0;
   const title = status === "running"
     ? "正在处理你的请求"

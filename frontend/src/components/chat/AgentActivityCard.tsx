@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -50,11 +50,13 @@ export function AgentActivityCard({
   runProgress,
   isComplete,
   toolCallId,
+  actionSlot,
   className,
 }: {
   runProgress?: RunProgressState;
   isComplete?: boolean;
   toolCallId?: string;
+  actionSlot?: ReactNode;
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -155,6 +157,12 @@ export function AgentActivityCard({
               </div>
             ))}
           </div>
+        </div>
+      ) : null}
+
+      {actionSlot ? (
+        <div className="border-t border-border-faint px-3 py-2">
+          {actionSlot}
         </div>
       ) : null}
 
