@@ -56,6 +56,8 @@ _AGENT_KEYWORD_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
         (
             "生成",
             "写一份",
+            "写个",
+            "写段",
             "整理成",
             "导出",
             "下载",
@@ -64,6 +66,8 @@ _AGENT_KEYWORD_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
             "文件",
             "文档",
             "报告",
+            "代码",
+            "程序",
             "ppt",
             "pdf",
             "excel",

@@ -105,6 +105,16 @@ class DefaultAgentPreflightServiceTests(unittest.TestCase):
         self.assertEqual(decision.route, "agent_run")
         self.assertEqual(decision.matched_rule, "file_or_artifact")
 
+    def test_code_generation_request_routes_agent(self):
+        decision = decide_default_agent_route(
+            user_message="写个 Python 程序算 BMI",
+            runtime_file_ids=[],
+            has_default_skill=False,
+        )
+
+        self.assertEqual(decision.route, "agent_run")
+        self.assertEqual(decision.matched_rule, "file_or_artifact")
+
     def test_tool_keyword_routes_agent(self):
         decision = decide_default_agent_route(
             user_message="调用合适的能力处理一下",
