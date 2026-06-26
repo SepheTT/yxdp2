@@ -68,6 +68,7 @@ from app.services.tool_runtime.network_tools import (
     redact_web_fetch_trace_payload,
     redact_web_search_trace_payload,
 )
+from app.services.web_search_provider_service import is_web_search_provider_enabled
 from app.services.tool_runtime.task_tools import (
     TASK_TOOL_NAMES,
     build_task_tool_catalog,
@@ -1529,8 +1530,16 @@ def _build_tool_runtime_tool_set(
         specs.extend(build_orchestration_tool_specs())
         catalog.update(build_orchestration_tool_catalog())
     if network_tools_enabled:
-        specs.extend(build_network_tool_specs())
-        catalog.update(build_network_tool_catalog())
+        web_search_enabled = False
+        if dispatch_ctx.host_conn is None:
+            dispatch_ctx.warnings.append("tool_runtime_web_search_no_host_conn")
+        else:
+            try:
+                web_search_enabled = is_web_search_provider_enabled(dispatch_ctx.host_conn)
+            except Exception as exc:  # noqa: BLE001
+                dispatch_ctx.warnings.append(f"tool_runtime_web_search_config_error:{type(exc).__name__}")
+        specs.extend(build_network_tool_specs(web_search_enabled=web_search_enabled))
+        catalog.update(build_network_tool_catalog(web_search_enabled=web_search_enabled))
     return build_runtime_tool_set(
         specs,
         catalog,

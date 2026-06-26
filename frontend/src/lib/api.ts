@@ -4458,6 +4458,68 @@ export async function updateQwen36ThinkingMode(
   });
 }
 
+export type WebSearchSettings = {
+  provider: "tavily";
+  provider_label: string;
+  configured: boolean;
+  enabled: boolean;
+  env_network_tools_enabled: boolean;
+  ready: boolean;
+  max_results_default: number;
+  status: "not_configured" | "disabled" | "env_disabled" | "ready";
+  updated_at?: string | null;
+  updated_by?: string | null;
+  settings_encryption_key_present?: boolean;
+  key_mode?: string;
+  temporary_key_data_volatile?: boolean;
+};
+
+export type WebSearchSettingsUpdate = {
+  enabled: boolean;
+  api_key?: string;
+  max_results_default: number;
+};
+
+export type WebSearchTestResult = {
+  ok: boolean;
+  error?: string;
+  reason?: string;
+  provider?: string;
+  query?: string;
+  max_results?: number;
+  result_count?: number;
+  results?: Array<{
+    title: string;
+    url: string;
+    snippet?: string;
+    source?: string;
+  }>;
+  fetched_at?: string;
+};
+
+export async function getWebSearchSettings(): Promise<WebSearchSettings> {
+  return requestJson<WebSearchSettings>("/settings/web-search");
+}
+
+export async function updateWebSearchSettings(
+  payload: WebSearchSettingsUpdate
+): Promise<WebSearchSettings> {
+  return requestJson<WebSearchSettings>("/settings/web-search", {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function testWebSearchSettings(
+  query: string,
+  maxResults?: number
+): Promise<WebSearchTestResult> {
+  return requestJson<WebSearchTestResult>("/settings/web-search/test", {
+    method: "POST",
+    body: JSON.stringify({ query, max_results: maxResults }),
+  });
+}
+
 export type LlmProviderRow = {
   provider_id: string;
   provider_name: string;

@@ -12,9 +12,14 @@ import {
   type KbUploadApprovalMode,
   type PdfParseEngineInfo,
   type PdfParseEngineHealthReport,
+  type WebSearchSettings,
+  type WebSearchTestResult,
   getLlmModelInfo,
   updateLlmModel,
   updateQwen36ThinkingMode,
+  getWebSearchSettings,
+  updateWebSearchSettings,
+  testWebSearchSettings,
   getLlmRegistry,
   createLlmProvider,
   testLlmProvider,
@@ -37,7 +42,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PageSectionCard } from "@/components/shared/PageSectionCard";
 import { getStatusLabel } from "@/lib/i18n/status-map";
-import { Activity, Archive, BrainCircuit, Check, FileSearch, KeyRound, Loader2, Power, PowerOff, Route, ShieldCheck } from "lucide-react";
+import { Activity, Archive, BrainCircuit, Check, FileSearch, Globe2, KeyRound, Loader2, Power, PowerOff, Route, Search, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 
 const PDF_STRATEGY_LABELS: Record<string, string> = {
@@ -71,16 +76,27 @@ const HEALTH_BLOCKER_LABELS: Record<string, string> = {
   live_probe_failed: "实时探测失败",
 };
 
+const WEB_SEARCH_STATUS_LABELS: Record<WebSearchSettings["status"], string> = {
+  not_configured: "未配置",
+  disabled: "已配置未启用",
+  env_disabled: "系统总开关未打开",
+  ready: "可用",
+};
+
 export default function AdminSettingsPage() {
   const [modelInfo, setModelInfo] = useState<LlmModelInfo | null>(null);
   const [registry, setRegistry] = useState<LlmRegistryInfo | null>(null);
   const [pdfEngineInfo, setPdfEngineInfo] = useState<PdfParseEngineInfo | null>(null);
   const [pdfEngineHealth, setPdfEngineHealth] = useState<PdfParseEngineHealthReport | null>(null);
+  const [webSearchSettings, setWebSearchSettings] = useState<WebSearchSettings | null>(null);
+  const [webSearchTest, setWebSearchTest] = useState<WebSearchTestResult | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [savingThinking, setSavingThinking] = useState(false);
   const [savingPdfEngine, setSavingPdfEngine] = useState(false);
+  const [savingWebSearch, setSavingWebSearch] = useState(false);
   const [checkingPdfEngine, setCheckingPdfEngine] = useState(false);
+  const [testingWebSearch, setTestingWebSearch] = useState(false);
   const [testingProviderId, setTestingProviderId] = useState<string | null>(null);
   const [providerHealth, setProviderHealth] = useState<Record<string, LlmProviderHealthResult>>({});
   const [fallbackModelId, setFallbackModelId] = useState("");
@@ -103,6 +119,12 @@ export default function AdminSettingsPage() {
     model_id: "",
     capability: "chat" as "chat" | "reasoning",
   });
+  const [webSearchForm, setWebSearchForm] = useState({
+    enabled: false,
+    api_key: "",
+    max_results_default: "5",
+    test_query: "PPI 药物不良反应 最新研究",
+  });
 
   // KB upload approval mode
   const [kbApprovalMode, setKbApprovalMode] = useState<KbUploadApprovalMode>("disabled");
@@ -113,14 +135,23 @@ export default function AdminSettingsPage() {
 
   const loadModelInfo = useCallback(async () => {
     try {
-      const [info, registryInfo, pdfInfo] = await Promise.all([
+      const [info, registryInfo, pdfInfo, webInfo] = await Promise.all([
         getLlmModelInfo(),
         getLlmRegistry().catch(() => null),
         getPdfParseEngine().catch(() => null),
+        getWebSearchSettings().catch(() => null),
       ]);
       setModelInfo(info);
       setRegistry(registryInfo);
       setPdfEngineInfo(pdfInfo);
+      setWebSearchSettings(webInfo);
+      if (webInfo) {
+        setWebSearchForm((prev) => ({
+          ...prev,
+          enabled: webInfo.enabled,
+          max_results_default: String(webInfo.max_results_default || 5),
+        }));
+      }
       setModelForm((prev) => ({
         ...prev,
         provider_id: prev.provider_id || registryInfo?.providers[0]?.provider_id || "",
@@ -232,6 +263,56 @@ export default function AdminSettingsPage() {
     },
     [modelInfo]
   );
+
+  const handleSaveWebSearch = useCallback(async () => {
+    const apiKey = webSearchForm.api_key.trim();
+    if (webSearchForm.enabled && !apiKey && !webSearchSettings?.configured) {
+      toast.error("启用前需要填写 Tavily API Key");
+      return;
+    }
+    setSavingWebSearch(true);
+    try {
+      const result = await updateWebSearchSettings({
+        enabled: webSearchForm.enabled,
+        api_key: apiKey || undefined,
+        max_results_default: Number(webSearchForm.max_results_default) || 5,
+      });
+      setWebSearchSettings(result);
+      setWebSearchForm((prev) => ({
+        ...prev,
+        api_key: "",
+        enabled: result.enabled,
+        max_results_default: String(result.max_results_default || 5),
+      }));
+      setWebSearchTest(null);
+      if (result.temporary_key_data_volatile) {
+        toast.warning("当前为临时密钥模式，本次保存的检索密钥重启后可能失效");
+      }
+      toast.success("互联网检索配置已保存");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "保存互联网检索配置失败");
+    } finally {
+      setSavingWebSearch(false);
+    }
+  }, [webSearchForm, webSearchSettings?.configured]);
+
+  const handleTestWebSearch = useCallback(async () => {
+    const query = webSearchForm.test_query.trim() || "PPI 药物不良反应";
+    setTestingWebSearch(true);
+    try {
+      const result = await testWebSearchSettings(query, Number(webSearchForm.max_results_default) || 5);
+      setWebSearchTest(result);
+      if (result.ok) {
+        toast.success(`检索成功，找到 ${result.result_count ?? result.results?.length ?? 0} 条公开资料`);
+      } else {
+        toast.error(result.error === "web_search_disabled" ? "互联网检索尚未启用" : "互联网检索暂时不可用");
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "测试互联网检索失败");
+    } finally {
+      setTestingWebSearch(false);
+    }
+  }, [webSearchForm.max_results_default, webSearchForm.test_query]);
 
   const showWarnings = useCallback((warnings?: string[]) => {
     if (warnings?.includes("temporary-key-data-volatile-after-restart")) {
@@ -515,6 +596,162 @@ export default function AdminSettingsPage() {
               <p className="border-t pt-3 text-xs text-muted-foreground">
                 切换后同进程生效，跨进程最多 30 秒生效。模型服务接管时，全局选择会覆盖系统任务路由；历史会话的单独模型选择不作为接管模式下的优先承诺。
               </p>
+            </div>
+          )}
+        </PageSectionCard>
+
+        <PageSectionCard
+          title="互联网检索"
+          description="配置 Agent 和已授权 Skill 搜索公开网页的能力；每个 Skill 仍需要单独开启互联网访问。"
+          contentClassName="p-5"
+        >
+          {loading ? (
+            <div className="space-y-3">
+              <Skeleton className="h-14 w-full" />
+              <Skeleton className="h-24 w-full" />
+            </div>
+          ) : !webSearchSettings ? (
+            <p className="text-sm text-muted-foreground">无法加载互联网检索配置</p>
+          ) : (
+            <div className="space-y-5">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge
+                  variant={
+                    webSearchSettings.status === "ready"
+                      ? "success"
+                      : webSearchSettings.status === "env_disabled"
+                        ? "warning"
+                        : "secondary"
+                  }
+                >
+                  {WEB_SEARCH_STATUS_LABELS[webSearchSettings.status]}
+                </Badge>
+                <Badge variant="outline">{webSearchSettings.provider_label || "Tavily"}</Badge>
+                {webSearchSettings.configured ? (
+                  <Badge variant="success">密钥已保存</Badge>
+                ) : (
+                  <Badge variant="secondary">未保存密钥</Badge>
+                )}
+              </div>
+
+              {webSearchSettings.status === "env_disabled" ? (
+                <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-800">
+                  Tavily 已启用，但部署级互联网工具总开关尚未打开。保存配置不会绕过该总开关。
+                </div>
+              ) : (
+                <div className="rounded-md bg-secondary/60 px-3 py-2 text-xs leading-5 text-muted-foreground">
+                  搜索结果只是公开资料线索，不会自动成为医疗证据；需要读取网页内容时仍会经过安全检查。
+                </div>
+              )}
+
+              <div className="grid gap-4 lg:grid-cols-[minmax(180px,0.8fr)_minmax(260px,1.2fr)_minmax(160px,0.7fr)]">
+                <label className="space-y-1.5">
+                  <span className="text-xs font-medium text-muted-foreground">检索服务</span>
+                  <Input value="Tavily" disabled />
+                </label>
+                <label className="space-y-1.5">
+                  <span className="text-xs font-medium text-muted-foreground">访问密钥</span>
+                  <Input
+                    type="password"
+                    placeholder={webSearchSettings.configured ? "留空表示继续使用已保存密钥" : "粘贴 Tavily API Key"}
+                    value={webSearchForm.api_key}
+                    onChange={(event) => setWebSearchForm((prev) => ({ ...prev, api_key: event.target.value }))}
+                  />
+                </label>
+                <label className="space-y-1.5">
+                  <span className="text-xs font-medium text-muted-foreground">默认返回条数</span>
+                  <select
+                    value={webSearchForm.max_results_default}
+                    onChange={(event) => setWebSearchForm((prev) => ({ ...prev, max_results_default: event.target.value }))}
+                    className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm outline-none transition-colors focus:border-ring focus:ring-2 focus:ring-ring/20"
+                  >
+                    {[3, 5, 8, 10].map((count) => (
+                      <option key={count} value={String(count)}>
+                        {count} 条
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              <div className="flex flex-col gap-3 border-t pt-4 lg:flex-row lg:items-center lg:justify-between">
+                <label className="flex items-start gap-3 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={webSearchForm.enabled}
+                    onChange={(event) => setWebSearchForm((prev) => ({ ...prev, enabled: event.target.checked }))}
+                    className="mt-1 size-4 rounded border-input text-primary focus:ring-primary"
+                  />
+                  <span>
+                    <span className="font-medium">启用互联网检索</span>
+                    <span className="mt-1 block text-xs leading-5 text-muted-foreground">
+                      只有已获准访问互联网的 Skill 才能使用；普通聊天不会因此获得无限制网络访问。
+                    </span>
+                  </span>
+                </label>
+                <Button type="button" onClick={() => void handleSaveWebSearch()} disabled={savingWebSearch}>
+                  {savingWebSearch ? <Loader2 className="size-4 animate-spin" /> : <Globe2 className="size-4" />}
+                  保存检索配置
+                </Button>
+              </div>
+
+              <div className="grid gap-3 border-t pt-4 lg:grid-cols-[minmax(0,1fr)_auto]">
+                <label className="space-y-1.5">
+                  <span className="text-xs font-medium text-muted-foreground">测试查询</span>
+                  <Input
+                    value={webSearchForm.test_query}
+                    onChange={(event) => setWebSearchForm((prev) => ({ ...prev, test_query: event.target.value }))}
+                    placeholder="例如：PPI 药物不良反应 最新研究"
+                  />
+                </label>
+                <div className="flex items-end">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => void handleTestWebSearch()}
+                    disabled={testingWebSearch || savingWebSearch}
+                    className="w-full lg:w-auto"
+                  >
+                    {testingWebSearch ? <Loader2 className="size-4 animate-spin" /> : <Search className="size-4" />}
+                    测试检索
+                  </Button>
+                </div>
+              </div>
+
+              {webSearchTest ? (
+                <div className="rounded-md border bg-background px-4 py-3 text-sm">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant={webSearchTest.ok ? "success" : "warning"}>
+                      {webSearchTest.ok ? "测试通过" : "测试未通过"}
+                    </Badge>
+                    {webSearchTest.ok ? (
+                      <span className="text-muted-foreground">
+                        找到 {webSearchTest.result_count ?? webSearchTest.results?.length ?? 0} 条公开资料
+                      </span>
+                    ) : (
+                      <span className="text-muted-foreground">
+                        {webSearchTest.error === "web_search_not_configured"
+                          ? "请先保存 Tavily API Key"
+                          : webSearchTest.error === "web_search_disabled"
+                            ? "请先启用互联网检索"
+                            : webSearchTest.error === "web_search_auth_failed"
+                              ? "密钥校验失败"
+                              : "检索暂时不可用"}
+                      </span>
+                    )}
+                  </div>
+                  {webSearchTest.results?.length ? (
+                    <div className="mt-3 space-y-2">
+                      {webSearchTest.results.slice(0, 3).map((item, index) => (
+                        <div key={`${item.url}-${index}`} className="min-w-0">
+                          <div className="truncate text-sm font-medium">{item.title}</div>
+                          <div className="truncate text-xs text-muted-foreground">{item.url}</div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
           )}
         </PageSectionCard>

@@ -242,14 +242,31 @@ class TestToolRuntimeNetworkTools(unittest.TestCase):
         from app.services.deep_agent_tool_runtime_service import _build_tool_runtime_tool_set
 
         ctx = _dispatch_ctx(network_tools_enabled=True)
-        tool_set = _build_tool_runtime_tool_set(
-            run_ctx=_run_ctx(),
-            dispatch_ctx=ctx,
-            network_tools_enabled=True,
-        )
+        ctx.host_conn = object()
+        with patch("app.services.deep_agent_tool_runtime_service.is_web_search_provider_enabled", return_value=True):
+            tool_set = _build_tool_runtime_tool_set(
+                run_ctx=_run_ctx(),
+                dispatch_ctx=ctx,
+                network_tools_enabled=True,
+            )
 
         self.assertIn("web_fetch", tool_set.executors)
         self.assertIn("web_search", tool_set.executors)
+
+    def test_build_tool_set_hides_web_search_when_provider_disabled(self):
+        from app.services.deep_agent_tool_runtime_service import _build_tool_runtime_tool_set
+
+        ctx = _dispatch_ctx(network_tools_enabled=True)
+        ctx.host_conn = object()
+        with patch("app.services.deep_agent_tool_runtime_service.is_web_search_provider_enabled", return_value=False):
+            tool_set = _build_tool_runtime_tool_set(
+                run_ctx=_run_ctx(),
+                dispatch_ctx=ctx,
+                network_tools_enabled=True,
+            )
+
+        self.assertIn("web_fetch", tool_set.executors)
+        self.assertNotIn("web_search", tool_set.executors)
 
     def test_web_fetch_executor_returns_block_payload_for_private_url(self):
         from app.services.tool_runtime.network_tools import build_network_tool_catalog
@@ -268,11 +285,7 @@ class TestToolRuntimeNetworkTools(unittest.TestCase):
             _run_ctx(),
             _dispatch_ctx(network_tools_enabled=True),
         )
-        with patch(
-            "app.services.tool_runtime.network_tools.get_settings",
-            return_value=SimpleNamespace(web_search_provider="none"),
-        ):
-            payload = executor({"query": "PPI adverse effects", "max_results": 20}).payload
+        payload = executor({"query": "PPI adverse effects", "max_results": 20}).payload
 
         self.assertFalse(payload["ok"])
         self.assertEqual(payload["error"], "web_search_not_configured")
@@ -293,31 +306,31 @@ class TestToolRuntimeNetworkTools(unittest.TestCase):
         self.assertEqual(missing_query["error"], "query_required")
 
         with patch(
-            "app.services.tool_runtime.network_tools.get_settings",
-            return_value=SimpleNamespace(web_search_provider="none"),
+            "app.services.tool_runtime.network_tools.run_web_search",
+            return_value={"ok": False, "error": "web_search_not_configured", "query": "PPI evidence", "max_results": 1, "results": []},
         ):
             payload = executor({"query": "PPI evidence", "max_results": 0}).payload
 
         self.assertEqual(payload["max_results"], 1)
 
-    def test_web_search_executor_reports_unsupported_provider_without_network_call(self):
+    def test_web_search_executor_uses_host_configured_provider(self):
         from app.services.tool_runtime.network_tools import build_network_tool_catalog
 
+        dispatch_ctx = _dispatch_ctx(network_tools_enabled=True)
+        dispatch_ctx.host_conn = object()
         executor = build_network_tool_catalog()["web_search"].build_executor(
             _run_ctx(),
-            _dispatch_ctx(network_tools_enabled=True),
+            dispatch_ctx,
         )
         with patch(
-            "app.services.tool_runtime.network_tools.get_settings",
-            return_value=SimpleNamespace(web_search_provider="unknown_provider"),
-        ):
+            "app.services.tool_runtime.network_tools.run_web_search",
+            return_value={"ok": True, "query": "PPI adverse effects", "max_results": 3, "results": [{"title": "A", "url": "https://example.com"}]},
+        ) as mock_search:
             payload = executor({"query": "PPI adverse effects", "max_results": 3}).payload
 
-        self.assertFalse(payload["ok"])
-        self.assertEqual(payload["error"], "web_search_provider_unsupported")
-        self.assertEqual(payload["provider"], "unknown_provider")
+        self.assertTrue(payload["ok"])
         self.assertEqual(payload["max_results"], 3)
-        self.assertEqual(payload["results"], [])
+        mock_search.assert_called_once()
 
     def test_web_fetch_trace_preview_redacts_fetched_body(self):
         from app.services.deep_agent_tool_runtime_service import _tool_result_preview_json

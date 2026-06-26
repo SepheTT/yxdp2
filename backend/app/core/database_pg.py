@@ -1191,6 +1191,26 @@ llm_provider = Table(
     Index("idx_llm_provider_status", "status"),
 )
 
+web_search_provider_config = Table(
+    "web_search_provider_config",
+    metadata,
+    Column("provider_id", String, primary_key=True),
+    Column("provider_name", String, nullable=False, unique=True),
+    Column("display_name", String, nullable=False),
+    Column("api_base", Text, nullable=False),
+    Column("api_key_cipher", Text),
+    Column("api_key_kid", String),
+    Column("status", String, nullable=False, server_default="disabled"),
+    Column("settings_json", JSONB, nullable=False, server_default=text("'{\"max_results_default\": 5}'::jsonb")),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("updated_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("updated_by", String),
+    CheckConstraint("provider_name IN ('tavily')", name="ck_web_search_provider_name"),
+    CheckConstraint("status IN ('enabled','disabled','archived')", name="ck_web_search_provider_status"),
+    CheckConstraint("jsonb_typeof(settings_json) = 'object'", name="ck_web_search_provider_settings_object"),
+    Index("idx_web_search_provider_status", "status"),
+)
+
 llm_model_registry = Table(
     "llm_model_registry",
     metadata,

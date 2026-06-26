@@ -24,6 +24,11 @@ from app.services.system_settings_service import (
     set_qwen36_thinking_mode,
     set_sandbox_desired_packages,
 )
+from app.services.web_search_provider_service import (
+    get_web_search_settings,
+    test_web_search_settings,
+    update_web_search_settings,
+)
 from app.services.branding_service import (
     MAX_LOGO_SIZE_BYTES,
     get_public_branding,
@@ -45,8 +50,8 @@ class PdfParseEngineHealthRequest(BaseModel):
 
 
 class BrandingUpdate(BaseModel):
-    app_name: str | None = None
-    app_subtitle: str | None = None
+    app_name: Optional[str] = None
+    app_subtitle: Optional[str] = None
 
 
 def _raise_branding_error(exc: ValueError) -> None:
@@ -336,6 +341,17 @@ class Qwen36ThinkingModeUpdate(BaseModel):
     mode: str
 
 
+class WebSearchSettingsUpdate(BaseModel):
+    enabled: bool = False
+    api_key: Optional[str] = None
+    max_results_default: int = 5
+
+
+class WebSearchTestRequest(BaseModel):
+    query: str = "PPI adverse effects"
+    max_results: Optional[int] = None
+
+
 @router.get("/llm-model")
 def api_get_llm_model(
     conn=Depends(get_db),
@@ -373,3 +389,46 @@ def api_set_qwen36_thinking_mode(
     except ValueError as e:
         return JSONResponse(status_code=422, content=fail(str(e), "invalid_qwen36_thinking_mode"))
     return ok(get_llm_model_info(conn))
+
+
+@router.get("/web-search")
+def api_get_web_search_settings(
+    conn=Depends(get_db),
+    _current_user: CurrentUser = Depends(require_role("admin")),
+):
+    """Get web-search provider settings. Admin only; never returns the API key."""
+    return ok(get_web_search_settings(conn))
+
+
+@router.put("/web-search")
+def api_update_web_search_settings(
+    body: WebSearchSettingsUpdate,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("admin")),
+):
+    """Update Tavily web-search settings. Admin only."""
+    try:
+        result = update_web_search_settings(
+            conn,
+            enabled=body.enabled,
+            api_key=body.api_key,
+            max_results_default=body.max_results_default,
+            updated_by=current_user.user_id,
+        )
+    except ValueError as exc:
+        code = str(exc)
+        if code == "web_search_api_key_required":
+            return JSONResponse(status_code=422, content=fail("启用互联网检索前需要填写 Tavily API Key", code))
+        return JSONResponse(status_code=422, content=fail(code, code))
+    conn.commit()
+    return ok(result)
+
+
+@router.post("/web-search/test")
+def api_test_web_search_settings(
+    body: WebSearchTestRequest,
+    conn=Depends(get_db),
+    _current_user: CurrentUser = Depends(require_role("admin")),
+):
+    """Run a Tavily search probe using the saved encrypted key. Admin only."""
+    return ok(test_web_search_settings(conn, query=body.query, max_results=body.max_results))
