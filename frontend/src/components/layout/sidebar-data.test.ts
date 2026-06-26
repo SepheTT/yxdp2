@@ -48,7 +48,7 @@ test("market item is hidden when skill market flag is off", () => {
     productRegistryEnabled: true,
     role: "member",
   });
-  assert(!titles(data).includes("技能广场"));
+  assert(!titles(data).includes("能力广场"));
 });
 
 test("market item is shown when skill market flag is on", () => {
@@ -59,7 +59,7 @@ test("market item is shown when skill market flag is on", () => {
     productRegistryEnabled: true,
     role: "member",
   });
-  assert(titles(data).includes("技能广场"));
+  assert(titles(data).includes("能力广场"));
 });
 
 test("external APIs item is shown for admins in platform config group", () => {

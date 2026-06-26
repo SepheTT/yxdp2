@@ -43,7 +43,7 @@ type SkillRunDetailPageProps = {
   runId: string;
 };
 
-const DEFAULT_BREADCRUMBS = [{ label: "我的技能", href: "/my-skills" }, { label: "运行详情" }];
+const DEFAULT_BREADCRUMBS = [{ label: "我的能力", href: "/my-skills" }, { label: "运行详情" }];
 
 function formatDateTime(value?: string | null): string {
   if (!value) {

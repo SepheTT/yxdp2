@@ -51,6 +51,7 @@ import {
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Share2, Pencil, Play, Sparkles, Clock3, MoreHorizontal, Archive, Trash2, RotateCcw, PackageX } from "lucide-react";
 import { toast } from "sonner";
+import { capabilityInputLine, capabilityOutputLine, capabilityUseLine } from "@/lib/skill-card-copy";
 
 type LifecycleAction = "archive" | "restore" | "delete" | "uninstall";
 
@@ -195,9 +196,12 @@ function SkillCard({
   );
   const statusLabel = skillStatusLabel(skill.status);
   const readiness = skillRunReadiness(skill);
+  const useLine = capabilityUseLine(skill);
+  const inputLine = capabilityInputLine(skill);
+  const outputLine = capabilityOutputLine(skill);
 
   return (
-    <Card className="group h-full min-h-[144px] gap-0 overflow-hidden rounded-[14px] border border-border-faint bg-white/95 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
+    <Card className="group h-full min-h-[168px] gap-0 overflow-hidden rounded-[14px] border border-border-faint bg-white/95 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
       <CardHeader className="border-b-0 px-3.5 pt-3.5 pb-1">
         <div className="min-w-0">
           <div className="flex items-start justify-between gap-2.5">
@@ -211,7 +215,7 @@ function SkillCard({
               {statusLabel}
             </Badge>
           </div>
-          <p className="mt-1 truncate text-[10px] text-muted-foreground">{skill.skill_code}</p>
+          <p className="mt-1 line-clamp-2 text-[11px] leading-4 text-muted-foreground">{useLine}</p>
         </div>
       </CardHeader>
       <CardContent className="flex flex-1 flex-col gap-2 px-3.5 pb-3.5 pt-0">
@@ -231,6 +235,10 @@ function SkillCard({
             {readiness.detail}
           </div>
         ) : null}
+        <div className="space-y-0.5 text-[10px] leading-4 text-muted-foreground">
+          <div className="line-clamp-1">{inputLine}</div>
+          <div className="line-clamp-1">{outputLine}</div>
+        </div>
 
         <div className="mt-auto flex items-end justify-between gap-2 pt-1">
           <div className="flex min-w-0 items-center gap-1 text-[10px] text-muted-foreground">
@@ -278,9 +286,12 @@ function InstallCard({
       || install.skill_name
       || "暂无说明"
   ).trim();
+  const useLine = capabilityUseLine(install);
+  const inputLine = capabilityInputLine(install);
+  const outputLine = capabilityOutputLine(install);
 
   return (
-    <Card className="group h-full min-h-[144px] gap-0 overflow-hidden rounded-[14px] border border-border-faint bg-white/95 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
+    <Card className="group h-full min-h-[168px] gap-0 overflow-hidden rounded-[14px] border border-border-faint bg-white/95 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
       <CardHeader className="border-b-0 px-3.5 pt-3.5 pb-1">
         <div className="min-w-0">
           <div className="flex items-start justify-between gap-2.5">
@@ -298,7 +309,7 @@ function InstallCard({
               </Badge>
             )}
           </div>
-          <p className="mt-1 truncate text-[10px] text-muted-foreground">{secondaryLine}</p>
+          <p className="mt-1 line-clamp-2 text-[11px] leading-4 text-muted-foreground">{useLine || secondaryLine}</p>
         </div>
       </CardHeader>
       <CardContent className="flex flex-1 flex-col gap-2 px-3.5 pb-3.5 pt-0">
@@ -310,6 +321,10 @@ function InstallCard({
           ) : null}
           {modeLabel ? <Badge variant="outline" className="h-5 px-2 text-[10px]">{modeLabel}</Badge> : null}
         </div>
+        <div className="space-y-0.5 text-[10px] leading-4 text-muted-foreground">
+          <div className="line-clamp-1">{inputLine}</div>
+          <div className="line-clamp-1">{outputLine}</div>
+        </div>
 
         <div className="mt-auto flex items-end justify-between gap-2 pt-1">
           <div className="flex min-w-0 items-center gap-1 text-[10px] text-muted-foreground">
@@ -318,13 +333,13 @@ function InstallCard({
           </div>
           <SkillActionArea
             skillId={install.installed_skill_id}
-            skillName={install.display_name || install.skill_name || "技能"}
+            skillName={install.display_name || install.skill_name || "能力"}
             preferredEntryShell={install.preferred_entry_shell}
             launchContract={install.launch_contract}
             executionProfile={install.execution_profile}
             allowRun={allowRun && install.skill_status !== "archived"}
             archived={install.skill_status === "archived"}
-            onUninstall={onUninstall ? () => onUninstall(install.install_id, install.display_name || install.skill_name || "技能") : undefined}
+            onUninstall={onUninstall ? () => onUninstall(install.install_id, install.display_name || install.skill_name || "能力") : undefined}
           />
         </div>
       </CardContent>
@@ -379,7 +394,7 @@ export default function MySkillsPage(): JSX.Element {
     try {
       const newScope = share ? "shared" : "user";
       await setSkillVisibility(skillId, newScope);
-      toast.success(share ? "已分享技能" : "已取消分享");
+      toast.success(share ? "已分享能力" : "已取消分享");
       await loadAll();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "操作失败");
@@ -433,7 +448,7 @@ export default function MySkillsPage(): JSX.Element {
           break;
         }
         case "uninstall":
-          if (!pendingOp.installId) throw new Error("缺少 install_id");
+          if (!pendingOp.installId) throw new Error("缺少安装记录");
           await uninstallMarketSkill(pendingOp.installId);
           toast.success("已卸载");
           break;
@@ -465,20 +480,20 @@ export default function MySkillsPage(): JSX.Element {
 
   return (
     <>
-      <Header breadcrumbs={[{ label: "我的技能" }]} />
+      <Header breadcrumbs={[{ label: "我的能力" }]} />
       <Main className="space-y-6">
         <section className="overflow-hidden rounded-2xl border border-border-faint shadow-sm">
           <div className="bg-[radial-gradient(circle_at_top_left,rgba(8,145,178,0.08),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-4 py-3">
             <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
               <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <h1 className="text-[23px] font-semibold tracking-tight text-foreground">我的技能</h1>
+                <h1 className="text-[23px] font-semibold tracking-tight text-foreground">我的能力</h1>
               </div>
 
               <div className="grid gap-1.5 sm:grid-cols-2 xl:grid-cols-5 xl:min-w-[760px]">
                 <HeroMetricCard label="我创建的" value={myCreated.length} />
                 <HeroMetricCard label="已安装" value={installs.length} />
-                <HeroMetricCard label="系统技能" value={systemSkills.length} />
-                <HeroMetricCard label="共享技能" value={sharedSkills.length} />
+                <HeroMetricCard label="系统能力" value={systemSkills.length} />
+                <HeroMetricCard label="共享能力" value={sharedSkills.length} />
                 <HeroMetricCard
                   label="运行入口"
                   value={canUsePublicRun ? "开放" : "受限"}
@@ -507,8 +522,8 @@ export default function MySkillsPage(): JSX.Element {
                     </Badge>
                   ) : null}
                 </TabsTrigger>
-                <TabsTrigger value="system">系统技能</TabsTrigger>
-                <TabsTrigger value="shared">共享技能</TabsTrigger>
+                <TabsTrigger value="system">系统能力</TabsTrigger>
+                <TabsTrigger value="shared">共享能力</TabsTrigger>
               </TabsList>
 
               {!loading && loadError ? (
@@ -535,8 +550,8 @@ export default function MySkillsPage(): JSX.Element {
                 ) : myCreated.length === 0 ? (
                   <EmptyState
                     icon={<Sparkles className="h-10 w-10" />}
-                    title="你还没有创建任何技能"
-                    description="创建并发布第一个技能后，这里会展示你的私有与可分享资产。"
+                    title="你还没有创建任何能力"
+                    description="创建并发布第一个能力后，这里会展示你的私有能力和可分享能力。"
                   />
                 ) : (
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -562,8 +577,8 @@ export default function MySkillsPage(): JSX.Element {
                 ) : installs.length === 0 ? (
                   <EmptyState
                     icon={<Sparkles className="h-10 w-10" />}
-                    title="你还没有安装任何市场技能"
-                    description="去技能市场挑选一个技能安装后，这里会自动同步安装记录。"
+                    title="你还没有安装任何能力"
+                    description="去能力广场挑选一个合适的能力安装后，这里会自动同步安装记录。"
                   />
                 ) : (
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -590,8 +605,8 @@ export default function MySkillsPage(): JSX.Element {
                 ) : systemSkills.length === 0 ? (
                   <EmptyState
                     icon={<Sparkles className="h-10 w-10" />}
-                    title="暂无系统技能"
-                    description="系统技能会在这里统一展示，方便直接运行或参考。"
+                    title="暂无系统能力"
+                    description="系统能力会在这里统一展示，方便直接运行或参考。"
                   />
                 ) : (
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -617,8 +632,8 @@ export default function MySkillsPage(): JSX.Element {
                 ) : sharedSkills.length === 0 ? (
                   <EmptyState
                     icon={<Sparkles className="h-10 w-10" />}
-                    title="暂无共享技能"
-                    description="其他成员分享出来的技能会集中显示在这里。"
+                    title="暂无共享能力"
+                    description="其他成员分享出来的能力会集中显示在这里。"
                   />
                 ) : (
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -654,10 +669,10 @@ export default function MySkillsPage(): JSX.Element {
 }
 
 const ACTION_LABELS: Record<LifecycleAction, { title: string; verb: string; tone: "danger" | "warning" | "info" }> = {
-  archive:   { title: "归档技能",   verb: "归档",   tone: "warning" },
-  restore:   { title: "恢复技能",   verb: "恢复",   tone: "info" },
-  delete:    { title: "永久删除技能", verb: "删除", tone: "danger" },
-  uninstall: { title: "卸载技能",   verb: "卸载",   tone: "warning" },
+  archive:   { title: "归档能力",   verb: "归档",   tone: "warning" },
+  restore:   { title: "恢复能力",   verb: "恢复",   tone: "info" },
+  delete:    { title: "永久删除能力", verb: "删除", tone: "danger" },
+  uninstall: { title: "卸载能力",   verb: "卸载",   tone: "warning" },
 };
 
 function buildLifecycleImpactSentence(action: LifecycleAction, impact: SkillLifecycleImpact): string {
@@ -728,23 +743,23 @@ function LifecycleConfirmDialog({
                         </div>
                       ) : null}
                       {cannotArchive ? (
-                        <div className="mt-1 text-warning-fg">该技能当前不允许归档</div>
+                        <div className="mt-1 text-warning-fg">该能力当前不允许归档</div>
                       ) : null}
                     </div>
                   ) : op.action === "uninstall" ? (
-                    <p className="text-xs text-muted-foreground">卸载后将从你的"我的安装"列表移除，原 skill 不删，可重新安装。</p>
+                    <p className="text-xs text-muted-foreground">卸载后将从你的“我的安装”列表移除，原能力不会删除，可重新安装。</p>
                   ) : op.action === "restore" ? (
-                    <p className="text-xs text-muted-foreground">恢复后该技能重新可用。</p>
+                    <p className="text-xs text-muted-foreground">恢复后该能力重新可用。</p>
                   ) : null}
                   {op.action === "delete" && adminForcing ? (
                     <div className="rounded-md border border-danger-border/60 bg-danger-bg/50 p-2 text-xs text-danger-fg space-y-0.5">
-                      <div className="font-semibold">⚠️ 强制删除（admin 模式）</div>
-                      <div>将级联清除所有依赖：历史 run / install / 市场上架 / 调度任务 / 评测记录等。</div>
-                      <div>关联 chat 会话的 pinned 标记会被清空（会话本身保留）。</div>
+                      <div className="font-semibold">⚠️ 管理员强制删除</div>
+                      <div>将级联清除所有依赖：历史运行、安装记录、市场上架、调度任务、评测记录等。</div>
+                      <div>关联对话的固定能力会被清空（会话本身保留）。</div>
                       <div>所有数据不可恢复。</div>
                     </div>
                   ) : op.action === "delete" && !blocked ? (
-                    <p className="text-xs text-danger-fg">⚠️ 此操作不可逆——技能与其所有版本将被永久删除。</p>
+                    <p className="text-xs text-danger-fg">⚠️ 此操作不可逆——能力与其所有版本将被永久删除。</p>
                   ) : null}
                 </div>
               </AlertDialogDescription>

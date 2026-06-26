@@ -118,7 +118,7 @@ export function SkillChatShellPage({ skillId }: { skillId: string }) {
       <Header
         fixed
         breadcrumbs={[
-          { label: "我的技能", href: "/my-skills" },
+          { label: "我的能力", href: "/my-skills" },
           { label: config.skill_name, href: `/skills/${skillId}/run` },
           { label: "Workspace" },
         ]}

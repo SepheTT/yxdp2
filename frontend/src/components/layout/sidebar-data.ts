@@ -78,13 +78,13 @@ export const WRITING_ITEM = {
 }
 
 export const MY_SKILLS_ITEM = {
-  title: '我的技能',
+  title: '我的能力',
   url: '/my-skills',
   icon: Briefcase,
 }
 
 export const MARKET_ITEM = {
-  title: '技能广场',
+  title: '能力广场',
   url: '/market',
   icon: BookOpen,
 }

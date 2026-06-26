@@ -138,7 +138,7 @@ export function GlobalSearchCommand() {
               </CommandItem>
               <CommandItem value="go-skills" onSelect={() => navigateTo("/my-skills")}>
                 <Sparkles className="size-4" />
-                打开我的技能
+                打开我的能力
               </CommandItem>
             </CommandGroup>
           </>

@@ -47,7 +47,7 @@ import { Activity, Archive, BrainCircuit, Check, Database, FileSearch, FileText,
 import { toast } from "sonner";
 
 const PDF_STRATEGY_LABELS: Record<string, string> = {
-  fast: "Fast",
+  fast: "快速解析",
   vlm_ocr: "选择性 OCR",
   force_vlm_ocr: "强制全页 OCR",
 };
@@ -62,8 +62,8 @@ const QWEN36_THINKING_MODES: Qwen36ThinkingMode[] = ["provider_default", "enable
 
 const QWEN36_THINKING_SOURCE_LABELS: Record<string, string> = {
   system_settings: "系统设置",
-  env: "环境变量",
-  legacy_env: "旧变量",
+  env: "部署配置",
+  legacy_env: "旧部署配置",
   default: "默认",
 };
 
@@ -82,6 +82,13 @@ const WEB_SEARCH_STATUS_LABELS: Record<WebSearchSettings["status"], string> = {
   disabled: "已配置未启用",
   env_disabled: "系统总开关未打开",
   ready: "可用",
+};
+
+const KEY_MODE_LABELS: Record<string, string> = {
+  encrypted: "密钥已加密保存",
+  temporary_mock: "临时密钥",
+  env: "部署密钥",
+  none: "未配置密钥",
 };
 
 export default function AdminSettingsPage() {
@@ -284,7 +291,7 @@ export default function AdminSettingsPage() {
   const handleSaveWebSearch = useCallback(async () => {
     const apiKey = webSearchForm.api_key.trim();
     if (webSearchForm.enabled && !apiKey && !webSearchSettings?.configured) {
-      toast.error("启用前需要填写 Tavily API Key");
+      toast.error("启用前需要填写 Tavily 访问密钥");
       return;
     }
     setSavingWebSearch(true);
@@ -333,7 +340,7 @@ export default function AdminSettingsPage() {
 
   const showWarnings = useCallback((warnings?: string[]) => {
     if (warnings?.includes("temporary-key-data-volatile-after-restart")) {
-      toast.warning("临时密钥模式：本次新增或修改的 provider 密钥重启后失效");
+      toast.warning("临时密钥模式：本次新增或修改的模型服务商密钥重启后失效");
     }
   }, []);
 
@@ -348,7 +355,7 @@ export default function AdminSettingsPage() {
 
   const handleCreateProvider = useCallback(async () => {
     if (!providerForm.provider_name || !providerForm.api_base || !providerForm.api_key) {
-      toast.error("请填写 provider 名称、API Base 和 API Key");
+      toast.error("请填写服务商标识、接口地址和访问密钥");
       return;
     }
     setSaving(true);
@@ -357,9 +364,9 @@ export default function AdminSettingsPage() {
       showWarnings(result.warnings);
       await reloadRegistry();
       setProviderForm({ provider_name: "", display_name: "", api_base: "", api_key: "" });
-      toast.success("Provider 已创建");
+      toast.success("模型服务商已创建");
     } catch (error) {
-      await handleRegistryError(error, "创建 Provider 失败");
+      await handleRegistryError(error, "创建模型服务商失败");
     } finally {
       setSaving(false);
     }
@@ -367,7 +374,7 @@ export default function AdminSettingsPage() {
 
   const handleCreateModel = useCallback(async () => {
     if (!modelForm.provider_id || !modelForm.model_alias || !modelForm.model_name) {
-      toast.error("请填写 provider、alias 和 model name");
+      toast.error("请选择模型服务商，并填写模型别名和模型名称");
       return;
     }
     setSaving(true);
@@ -420,12 +427,12 @@ export default function AdminSettingsPage() {
       const result = await testLlmProvider(providerId);
       setProviderHealth((prev) => ({ ...prev, [providerId]: result }));
       if (result.passed) {
-        toast.success("Provider capability health 通过");
+        toast.success("模型服务商连接测试通过");
       } else {
-        toast.error("Provider capability health 未通过");
+        toast.error("模型服务商连接测试未通过");
       }
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Provider health 测试失败");
+      toast.error(error instanceof Error ? error.message : "模型服务商连接测试失败");
     } finally {
       setTestingProviderId(null);
     }
@@ -433,7 +440,7 @@ export default function AdminSettingsPage() {
 
   const handleUpsertRoute = useCallback(async () => {
     if (!routeForm.task_name || !routeForm.model_id) {
-      toast.error("请选择 task 和模型");
+      toast.error("请选择任务和模型");
       return;
     }
     setSaving(true);
@@ -453,7 +460,7 @@ export default function AdminSettingsPage() {
     action: "enable" | "disable" | "archive"
   ) => {
     if (action !== "enable" && !fallbackModelId) {
-      toast.error("请先选择 fallback default model");
+      toast.error("请先选择兜底默认模型");
       return;
     }
     setSaving(true);
@@ -464,9 +471,9 @@ export default function AdminSettingsPage() {
       });
       showWarnings(result.warnings);
       await reloadRegistry();
-      toast.success(action === "enable" ? "Provider 已启用" : action === "disable" ? "Provider 已禁用" : "Provider 已归档");
+      toast.success(action === "enable" ? "模型服务商已启用" : action === "disable" ? "模型服务商已禁用" : "模型服务商已归档");
     } catch (error) {
-      await handleRegistryError(error, "Provider 操作失败");
+      await handleRegistryError(error, "模型服务商操作失败");
     } finally {
       setSaving(false);
     }
@@ -477,7 +484,7 @@ export default function AdminSettingsPage() {
     action: "enable" | "disable" | "archive"
   ) => {
     if (action !== "enable" && model.is_default_chat && !fallbackModelId) {
-      toast.error("请先选择 fallback default model");
+      toast.error("请先选择兜底默认模型");
       return;
     }
     setSaving(true);
@@ -546,7 +553,7 @@ export default function AdminSettingsPage() {
                 </div>
                 <div className="mt-2 text-sm font-semibold">{internetStatusLabel}</div>
                 <div className="mt-1 text-xs text-muted-foreground">
-                  每个 Skill 仍需单独获准访问互联网
+                  每个能力仍需单独获准访问互联网
                 </div>
               </div>
               <div className="rounded-md border bg-secondary/30 px-4 py-3">
@@ -616,7 +623,7 @@ export default function AdminSettingsPage() {
             <p className="text-sm text-muted-foreground">无法加载模型配置</p>
           ) : modelInfo.available_models.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              未配置可用模型。请先在模型服务中新增模型，或配置环境变量候选模型。
+              未配置可用模型。请先在模型服务中新增模型，或在部署配置中提供候选模型。
             </p>
           ) : (
             <div className="space-y-3">
@@ -660,7 +667,7 @@ export default function AdminSettingsPage() {
                                 : isSelected
                                   ? "模型服务已选"
                                   : model === modelInfo.env_default
-                                    ? "环境变量默认"
+                                    ? "部署默认"
                                     : "可选运行模型"}
                             </div>
                           </div>
@@ -719,7 +726,7 @@ export default function AdminSettingsPage() {
             {activeSettingsTab === "internet" ? (
         <PageSectionCard
           title="互联网检索"
-          description="配置 Agent 和已授权 Skill 搜索公开网页的能力；每个 Skill 仍需要单独开启互联网访问。"
+          description="配置 AI 助手和已授权能力搜索公开网页的能力；每个能力仍需要单独开启互联网访问。"
           contentClassName="p-5"
         >
           {loading ? (
@@ -770,7 +777,7 @@ export default function AdminSettingsPage() {
                   <span className="text-xs font-medium text-muted-foreground">访问密钥</span>
                   <Input
                     type="password"
-                    placeholder={webSearchSettings.configured ? "留空表示继续使用已保存密钥" : "粘贴 Tavily API Key"}
+                    placeholder={webSearchSettings.configured ? "留空表示继续使用已保存密钥" : "粘贴 Tavily 访问密钥"}
                     value={webSearchForm.api_key}
                     onChange={(event) => setWebSearchForm((prev) => ({ ...prev, api_key: event.target.value }))}
                   />
@@ -802,7 +809,7 @@ export default function AdminSettingsPage() {
                   <span>
                     <span className="font-medium">启用互联网检索</span>
                     <span className="mt-1 block text-xs leading-5 text-muted-foreground">
-                      只有已获准访问互联网的 Skill 才能使用；普通聊天不会因此获得无限制网络访问。
+                      只有已获准访问互联网的能力才能使用；普通聊天不会因此获得无限制网络访问。
                     </span>
                   </span>
                 </label>
@@ -848,7 +855,7 @@ export default function AdminSettingsPage() {
                     ) : (
                       <span className="text-muted-foreground">
                         {webSearchTest.error === "web_search_not_configured"
-                          ? "请先保存 Tavily API Key"
+                          ? "请先保存 Tavily 访问密钥"
                           : webSearchTest.error === "web_search_disabled"
                             ? "请先启用互联网检索"
                             : webSearchTest.error === "web_search_auth_failed"
@@ -959,7 +966,7 @@ export default function AdminSettingsPage() {
                       {pdfEngineHealth.decision.ready_for_force_vlm_ocr ? "可用于强制 OCR" : "未就绪"}
                     </Badge>
                     <span className="text-xs text-muted-foreground">
-                      实时测试 {pdfEngineHealth.live_probe.ran ? (pdfEngineHealth.live_probe.parse_status || "unknown") : "未执行"}
+                      实时测试 {pdfEngineHealth.live_probe.ran ? getStatusLabel(pdfEngineHealth.live_probe.parse_status || "unknown") : "未执行"}
                     </span>
                     <span className="text-xs text-muted-foreground">
                       OCR 页 {pdfEngineHealth.live_probe.ocr_pages}/{pdfEngineHealth.live_probe.total_pages}
@@ -997,13 +1004,13 @@ export default function AdminSettingsPage() {
                   </Badge>
                   <Badge variant="outline">配置版本 {registry.global_config_version}</Badge>
                   <Badge variant={registry.key_mode === "temporary_mock" ? "warning" : "secondary"}>
-                    {registry.key_mode}
+                    {KEY_MODE_LABELS[registry.key_mode] || registry.key_mode}
                   </Badge>
                   <Badge variant={modelRegistryMode === "true" ? "success" : modelRegistryMode === "shadow" ? "warning" : "secondary"}>
                     运行路由 {modelRegistryMode === "true" ? "已接管" : modelRegistryMode === "shadow" ? "观察中" : "未接管"}
                   </Badge>
                   {registryForcedDisabled && (
-                    <Badge variant="destructive">DB 已强制关闭接管</Badge>
+                    <Badge variant="destructive">系统配置已关闭接管</Badge>
                   )}
                 </div>
                 <div className="grid gap-3 lg:grid-cols-[180px_minmax(0,1fr)] lg:items-center">
@@ -1036,7 +1043,7 @@ export default function AdminSettingsPage() {
               <section className="space-y-3 px-5 py-5">
                 <div>
                   <h3 className="text-sm font-semibold">模型服务商</h3>
-                  <p className="text-xs text-muted-foreground">同一个服务商可以承载多个模型，接口地址和密钥在这里维护。</p>
+                  <p className="text-xs text-muted-foreground">同一个模型服务商可以承载多个模型，接口地址和密钥在这里维护。</p>
                 </div>
                 <div className="grid gap-3 xl:grid-cols-[minmax(150px,1fr)_minmax(150px,1fr)_minmax(220px,1.5fr)_minmax(220px,1.4fr)_auto]">
                   <label className="space-y-1.5">
@@ -1067,7 +1074,7 @@ export default function AdminSettingsPage() {
                     <span className="text-xs font-medium text-muted-foreground">访问密钥</span>
                     <Input
                       type="password"
-                      placeholder="API Key"
+                      placeholder="访问密钥"
                       value={providerForm.api_key}
                       onChange={(event) => setProviderForm((prev) => ({ ...prev, api_key: event.target.value }))}
                     />
@@ -1349,8 +1356,8 @@ export default function AdminSettingsPage() {
             <div className="grid gap-3 md:grid-cols-2">
               {(
                 [
-                  { value: "disabled" as const, label: "关闭审批", desc: "非管理员可直传 personal 和本部门 department 级 KB" },
-                  { value: "personal_direct" as const, label: "仅允许个人", desc: "非管理员仅可直传 personal 级 KB，不允许提交 department/system" },
+                  { value: "disabled" as const, label: "关闭审批", desc: "非管理员可直接上传个人和本部门知识库文档" },
+                  { value: "personal_direct" as const, label: "仅允许个人", desc: "非管理员仅可直接上传个人知识库文档，不允许提交部门或全系统文档" },
                   { value: "admin_review" as const, label: "管理员审批", desc: "非管理员上传需管理员审批后才能入库" },
                   { value: "department_head_review" as const, label: "部门主管审批", desc: "非管理员上传需同部门主管审批后入库（管理员可兜底审批）" },
                 ] as const

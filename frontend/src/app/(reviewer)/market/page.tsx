@@ -11,6 +11,7 @@ import {
   uninstallMarketSkill,
 } from "@/lib/api";
 import { getSkillEntryShellLabel } from "@/lib/skill-launch";
+import { capabilityInputLine, capabilityOutputLine, capabilityUseLine } from "@/lib/skill-card-copy";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { EmptyState } from "@/components/shared/EmptyState";
@@ -107,9 +108,12 @@ function ListingCard({
   const modeLabel = getSkillEntryShellLabel(item.preferred_entry_shell ?? null, item.launch_contract);
   const trustLabel = trustLevelLabel(item.trust_level);
   const secondaryLine = String(item.display_description || item.skill_code || item.skill_name || "暂无说明").trim();
+  const useLine = capabilityUseLine(item);
+  const inputLine = capabilityInputLine(item);
+  const outputLine = capabilityOutputLine(item);
 
   return (
-    <Card className="group h-full min-h-[144px] gap-0 overflow-hidden rounded-[14px] border border-border-faint bg-white/95 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
+    <Card className="group h-full min-h-[168px] gap-0 overflow-hidden rounded-[14px] border border-border-faint bg-white/95 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
       <CardHeader className="border-b-0 px-3.5 pt-3.5 pb-1">
         <div className="min-w-0">
           <div className="flex items-start justify-between gap-2.5">
@@ -120,7 +124,7 @@ function ListingCard({
               {trustLabel}
             </Badge>
           </div>
-          <p className="mt-1 truncate text-[10px] text-muted-foreground">{secondaryLine}</p>
+          <p className="mt-1 line-clamp-2 text-[11px] leading-4 text-muted-foreground">{useLine || secondaryLine}</p>
         </div>
       </CardHeader>
       <CardContent className="flex flex-1 flex-col gap-2 px-3.5 pb-3.5 pt-0">
@@ -135,6 +139,10 @@ function ListingCard({
               {modeLabel}
             </Badge>
           ) : null}
+        </div>
+        <div className="space-y-0.5 text-[10px] leading-4 text-muted-foreground">
+          <div className="line-clamp-1">{inputLine}</div>
+          <div className="line-clamp-1">{outputLine}</div>
         </div>
 
         <div className="mt-auto flex items-end justify-between gap-2 pt-1">
@@ -174,9 +182,12 @@ function InstalledCard({
   const modeLabel = getSkillEntryShellLabel(item.preferred_entry_shell ?? null, item.launch_contract);
   const trustLabel = trustLevelLabel(item.trust_level);
   const secondaryLine = String(item.display_description || item.skill_code || item.skill_name || "暂无说明").trim();
+  const useLine = capabilityUseLine(item);
+  const inputLine = capabilityInputLine(item);
+  const outputLine = capabilityOutputLine(item);
 
   return (
-    <Card className="group h-full min-h-[144px] gap-0 overflow-hidden rounded-[14px] border border-border-faint bg-white/95 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
+    <Card className="group h-full min-h-[168px] gap-0 overflow-hidden rounded-[14px] border border-border-faint bg-white/95 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
       <CardHeader className="border-b-0 px-3.5 pt-3.5 pb-1">
         <div className="min-w-0">
           <div className="flex items-start justify-between gap-2.5">
@@ -190,7 +201,7 @@ function InstalledCard({
               {trustLabel}
             </Badge>
           </div>
-          <p className="mt-1 truncate text-[10px] text-muted-foreground">{secondaryLine}</p>
+          <p className="mt-1 line-clamp-2 text-[11px] leading-4 text-muted-foreground">{useLine || secondaryLine}</p>
         </div>
       </CardHeader>
       <CardContent className="flex flex-1 flex-col gap-2 px-3.5 pb-3.5 pt-0">
@@ -205,6 +216,10 @@ function InstalledCard({
               {modeLabel}
             </Badge>
           ) : null}
+        </div>
+        <div className="space-y-0.5 text-[10px] leading-4 text-muted-foreground">
+          <div className="line-clamp-1">{inputLine}</div>
+          <div className="line-clamp-1">{outputLine}</div>
         </div>
 
         <div className="mt-auto flex items-end justify-between gap-2 pt-1">
@@ -318,11 +333,11 @@ export default function MarketPage(): JSX.Element {
   if (marketEnabled === null) {
     return (
       <>
-        <Header breadcrumbs={[{ label: "技能市场" }]} />
+        <Header breadcrumbs={[{ label: "能力广场" }]} />
         <Main>
           <EmptyState
             icon={<Loader2 className="animate-spin" />}
-            title="正在检查技能市场能力"
+            title="正在检查能力广场"
             description="正在读取后端功能开关，确认该入口是否可用。"
           />
         </Main>
@@ -333,12 +348,12 @@ export default function MarketPage(): JSX.Element {
   if (!marketEnabled) {
     return (
       <>
-        <Header breadcrumbs={[{ label: "技能市场" }]} />
+        <Header breadcrumbs={[{ label: "能力广场" }]} />
         <Main>
           <EmptyState
             icon={<Store className="h-10 w-10" />}
-            title="技能广场未启用"
-            description="当前环境暂未开放技能广场，因此这里不会加载或安装市场技能。"
+            title="能力广场未启用"
+            description="当前环境暂未开放能力广场，因此这里不会加载或安装能力。"
           />
         </Main>
       </>
@@ -347,17 +362,17 @@ export default function MarketPage(): JSX.Element {
 
   return (
     <>
-      <Header breadcrumbs={[{ label: "技能市场" }]} />
+      <Header breadcrumbs={[{ label: "能力广场" }]} />
       <Main className="space-y-6">
         <section className="overflow-hidden rounded-2xl border border-border-faint shadow-sm">
           <div className="bg-[radial-gradient(circle_at_top_left,rgba(8,145,178,0.08),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-4 py-3">
             <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
               <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <h1 className="text-[23px] font-semibold tracking-tight text-foreground">技能市场</h1>
+                <h1 className="text-[23px] font-semibold tracking-tight text-foreground">能力广场</h1>
               </div>
 
               <div className="grid gap-1.5 sm:grid-cols-2 xl:grid-cols-4 xl:min-w-[608px]">
-                <HeroMetricCard label="市场技能" value={listings.length} />
+                <HeroMetricCard label="广场能力" value={listings.length} />
                 <HeroMetricCard label="我的安装" value={installs.length} />
                 <HeroMetricCard label="标签筛选" value={tag || "全部"} />
                 <HeroMetricCard label="操作方式" value="安装" tone="success" />
@@ -385,7 +400,7 @@ export default function MarketPage(): JSX.Element {
                   <div className="min-w-[220px] flex-1 space-y-1.5">
                     <div className="text-badge font-medium text-muted-foreground">关键词</div>
                     <Input
-                      placeholder="搜索技能..."
+                      placeholder="搜索能力名称或用途..."
                       value={keyword}
                       onChange={(e) => setKeyword(e.target.value)}
                       onKeyDown={(e) => { if (e.key === "Enter") void loadListings({ skipIfUnchanged: true }); }}
@@ -422,7 +437,7 @@ export default function MarketPage(): JSX.Element {
                 ) : (
                   <EmptyState
                     icon={<Store className="h-10 w-10" />}
-                    title="暂无已发布技能"
+                    title="暂无已发布能力"
                     description="可以稍后重试，或者调整关键词和标签筛选。"
                   />
                 )}
@@ -438,8 +453,8 @@ export default function MarketPage(): JSX.Element {
                 ) : (
                   <EmptyState
                     icon={<WandSparkles className="h-10 w-10" />}
-                    title="尚未安装任何技能"
-                    description="在市场浏览页挑选一个合适的技能安装后，这里就会显示你的安装记录。"
+                    title="尚未安装任何能力"
+                    description="在能力广场挑选一个合适的能力安装后，这里就会显示你的安装记录。"
                   />
                 )}
               </TabsContent>
