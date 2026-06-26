@@ -60,6 +60,12 @@ from app.services.tool_runtime.required_coverage import (
     load_required_checks_from_bundle,
 )
 from app.services.tool_runtime.search_skill_kb_tool import build_search_skill_kb_runtime_tool
+from app.services.tool_runtime.network_tools import (
+    WEB_FETCH_TOOL_NAME,
+    build_network_tool_catalog,
+    build_network_tool_specs,
+    redact_web_fetch_trace_payload,
+)
 from app.services.tool_runtime.task_tools import (
     TASK_TOOL_NAMES,
     build_task_tool_catalog,
@@ -1433,12 +1439,26 @@ def _resolve_orchestration_tools_enabled(
     return True
 
 
+def _resolve_network_tools_enabled(
+    *,
+    agent_policy: dict[str, Any],
+    warnings: list[str],
+) -> bool:
+    if (agent_policy or {}).get("network_enabled") is not True:
+        return False
+    if not bool(getattr(get_settings(), "tool_runtime_network_tools_enabled", False)):
+        warnings.append("tool_runtime_network_tools_disabled")
+        return False
+    return True
+
+
 def _build_tool_runtime_tool_set(
     *,
     run_ctx: "RunToolContext",
     dispatch_ctx: SandboxDispatchContext,
     task_tools_enabled: bool = False,
     orchestration_tools_enabled: bool = False,
+    network_tools_enabled: bool = False,
 ):
     specs = _sandbox_tool_specs()
     catalog = _build_sandbox_tool_catalog()
@@ -1506,6 +1526,9 @@ def _build_tool_runtime_tool_set(
     if orchestration_tools_enabled:
         specs.extend(build_orchestration_tool_specs())
         catalog.update(build_orchestration_tool_catalog())
+    if network_tools_enabled:
+        specs.extend(build_network_tool_specs())
+        catalog.update(build_network_tool_catalog())
     return build_runtime_tool_set(
         specs,
         catalog,
@@ -1567,11 +1590,12 @@ def _attach_task_snapshot_to_error(
 
 
 def _tool_result_preview_json(tool_name: str, tool_payload: dict[str, Any]) -> str:
-    preview_payload = (
-        redact_read_case_context_trace_payload(tool_payload)
-        if tool_name == READ_CASE_CONTEXT_TOOL_NAME
-        else tool_payload
-    )
+    if tool_name == READ_CASE_CONTEXT_TOOL_NAME:
+        preview_payload = redact_read_case_context_trace_payload(tool_payload)
+    elif tool_name == WEB_FETCH_TOOL_NAME:
+        preview_payload = redact_web_fetch_trace_payload(tool_payload)
+    else:
+        preview_payload = tool_payload
     return json.dumps(preview_payload, ensure_ascii=False)[:800]
 
 
@@ -1710,6 +1734,16 @@ def _tool_runtime_progress_display(
         return {"display_title": "读取病例上下文", "display_summary": "读取结构化病例事实"}
     if tool_name == "search_skill_kb":
         return {"display_title": "检索知识库", "display_summary": "查找可引用的知识库线索"}
+    if tool_name == WEB_FETCH_TOOL_NAME:
+        url = str(tool_payload.get("final_url") or tool_args.get("url") or tool_payload.get("url") or "").strip()
+        if tool_payload and not tool_payload.get("ok"):
+            return {"display_title": "网页无法读取", "display_summary": url or str(tool_payload.get("reason") or "")}
+        title = str(tool_payload.get("title") or "").strip()
+        summary = title or url
+        content_type = str(tool_payload.get("content_type") or "").strip()
+        if content_type and summary:
+            summary = f"{summary} · {content_type}"
+        return {"display_title": "读取网页", "display_summary": summary or "读取公开网页"}
     if tool_name == "list_skills":
         keyword = str(tool_args.get("keyword") or "").strip()
         suffix = f" · {keyword}" if keyword else ""
@@ -2681,11 +2715,17 @@ def run_tool_runtime_agent(
                 host_conn=host_conn,
                 warnings=warnings,
             )
+            network_tools_enabled = _resolve_network_tools_enabled(
+                agent_policy=agent_policy,
+                warnings=warnings,
+            )
+            dispatch_ctx.network_tools_enabled = network_tools_enabled
             runtime_tool_set = _build_tool_runtime_tool_set(
                 run_ctx=run_tool_context,
                 dispatch_ctx=dispatch_ctx,
                 task_tools_enabled=task_tools_enabled,
                 orchestration_tools_enabled=orchestration_tools_enabled,
+                network_tools_enabled=network_tools_enabled,
             )
             _ensure_evidence_contract_not_combined_with_ecl(
                 dispatch_ctx=dispatch_ctx,

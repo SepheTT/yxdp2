@@ -178,6 +178,7 @@ class Settings:
     deep_agent_tool_runtime_skill_allowlist: str  # comma-separated skill_id allowlist, empty = all
     tool_runtime_evidence_tokens_enabled: bool  # mint per-run evidence tokens for tool_runtime_v1 host evidence tools
     tool_runtime_case_context_enabled: bool  # enable synthetic case context host tool for tool_runtime_v1
+    tool_runtime_network_tools_enabled: bool  # enable host-side public web tools for network-enabled tool_runtime_v1 skills
     document_section_llm_classifier_enabled: bool  # opt-in LLM section detection for tool_runtime prewarm
     # Chart QC migration
     qc_llm_mode: str  # live | record | replay
@@ -601,6 +602,7 @@ def _get_settings_cached() -> Settings:
         deep_agent_tool_runtime_skill_allowlist=os.getenv("DEEP_AGENT_TOOL_RUNTIME_SKILL_ALLOWLIST", "").strip(),
         tool_runtime_evidence_tokens_enabled=_parse_bool_env("TOOL_RUNTIME_EVIDENCE_TOKENS_ENABLED", False),
         tool_runtime_case_context_enabled=_parse_bool_env("TOOL_RUNTIME_CASE_CONTEXT_ENABLED", False),
+        tool_runtime_network_tools_enabled=_parse_bool_env("TOOL_RUNTIME_NETWORK_TOOLS_ENABLED", False),
         document_section_llm_classifier_enabled=os.getenv("DOCUMENT_SECTION_LLM_CLASSIFIER_ENABLED", "false").lower() in {"1", "true", "yes", "on"},
         qc_llm_mode=_validated_enum_env("QC_LLM_MODE", "live", _VALID_QC_LLM_MODES),
         qc_llm_trace_dir=os.getenv("QC_LLM_TRACE_DIR", "storage/llm_traces/").strip() or "storage/llm_traces/",

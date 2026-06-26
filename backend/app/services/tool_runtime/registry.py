@@ -18,6 +18,7 @@ class Realm(str, Enum):
     HOST_CONTEXT = "host_context"
     HOST_PROCESS = "host_process"
     HOST_ORCHESTRATION = "host_orchestration"
+    HOST_NETWORK = "host_network"
     RUN_STATE = "run_state"
 
 
@@ -51,6 +52,10 @@ _RUN_STATE_TOOL_RULES = {
 _HOST_ORCHESTRATION_TOOL_RULES = {
     "list_skills": ("read", False, False),
     "run_skill": ("write", True, False),
+}
+
+_HOST_NETWORK_TOOL_RULES = {
+    "web_fetch": ("read", False, False),
 }
 
 
@@ -92,6 +97,24 @@ def _host_orchestration_tool_allowed(
     if dispatch_ctx.host_conn is None:
         return False
     return True
+
+
+def _host_network_tool_allowed(
+    spec: ToolSpec,
+    *,
+    dispatch_ctx: SandboxDispatchContext,
+) -> bool:
+    rule = _HOST_NETWORK_TOOL_RULES.get(spec.name)
+    if rule is None:
+        return False
+    access, side_effect, mints_evidence = rule
+    if (
+        spec.access != access
+        or spec.side_effect is not side_effect
+        or spec.mints_evidence is not mints_evidence
+    ):
+        return False
+    return bool(getattr(dispatch_ctx, "network_tools_enabled", False))
 
 
 @dataclass(frozen=True)
@@ -143,6 +166,11 @@ def build_runtime_tool_set(
         elif spec.realm is Realm.HOST_ORCHESTRATION and _host_orchestration_tool_allowed(
             spec,
             run_ctx=run_ctx,
+            dispatch_ctx=dispatch_ctx,
+        ):
+            pass
+        elif spec.realm is Realm.HOST_NETWORK and _host_network_tool_allowed(
+            spec,
             dispatch_ctx=dispatch_ctx,
         ):
             pass
