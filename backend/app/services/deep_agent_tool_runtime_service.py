@@ -62,9 +62,11 @@ from app.services.tool_runtime.required_coverage import (
 from app.services.tool_runtime.search_skill_kb_tool import build_search_skill_kb_runtime_tool
 from app.services.tool_runtime.network_tools import (
     WEB_FETCH_TOOL_NAME,
+    WEB_SEARCH_TOOL_NAME,
     build_network_tool_catalog,
     build_network_tool_specs,
     redact_web_fetch_trace_payload,
+    redact_web_search_trace_payload,
 )
 from app.services.tool_runtime.task_tools import (
     TASK_TOOL_NAMES,
@@ -1594,6 +1596,8 @@ def _tool_result_preview_json(tool_name: str, tool_payload: dict[str, Any]) -> s
         preview_payload = redact_read_case_context_trace_payload(tool_payload)
     elif tool_name == WEB_FETCH_TOOL_NAME:
         preview_payload = redact_web_fetch_trace_payload(tool_payload)
+    elif tool_name == WEB_SEARCH_TOOL_NAME:
+        preview_payload = redact_web_search_trace_payload(tool_payload)
     else:
         preview_payload = tool_payload
     return json.dumps(preview_payload, ensure_ascii=False)[:800]
@@ -1744,6 +1748,18 @@ def _tool_runtime_progress_display(
         if content_type and summary:
             summary = f"{summary} · {content_type}"
         return {"display_title": "读取网页", "display_summary": summary or "读取公开网页"}
+    if tool_name == WEB_SEARCH_TOOL_NAME:
+        query = str(tool_args.get("query") or tool_payload.get("query") or "").strip()
+        if tool_payload and not tool_payload.get("ok"):
+            error = str(tool_payload.get("error") or "").strip()
+            if error == "web_search_not_configured":
+                return {"display_title": "网页搜索不可用", "display_summary": "网页搜索尚未配置"}
+            return {"display_title": "网页搜索不可用", "display_summary": query or str(tool_payload.get("reason") or "")}
+        results = tool_payload.get("results")
+        result_count = len(results) if isinstance(results, list) else None
+        if isinstance(result_count, int):
+            return {"display_title": "搜索网页", "display_summary": f"找到 {result_count} 条公开资料"}
+        return {"display_title": "搜索网页", "display_summary": query or "查找公开资料"}
     if tool_name == "list_skills":
         keyword = str(tool_args.get("keyword") or "").strip()
         suffix = f" · {keyword}" if keyword else ""

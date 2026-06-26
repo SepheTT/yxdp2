@@ -2,12 +2,14 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.core.config import get_settings
 from app.core.database import utc_now_iso
 from app.services.tool_runtime.network_safety import NetworkSafetyError, fetch_public_url
 from app.services.tool_runtime.registry import Realm, ToolBuilder, ToolDispatchResult, ToolSpec
 
 
 WEB_FETCH_TOOL_NAME = "web_fetch"
+WEB_SEARCH_TOOL_NAME = "web_search"
 
 
 WEB_FETCH_SCHEMA: dict[str, Any] = {
@@ -37,6 +39,36 @@ WEB_FETCH_SCHEMA: dict[str, Any] = {
 }
 
 
+WEB_SEARCH_SCHEMA: dict[str, Any] = {
+    "type": "function",
+    "function": {
+        "name": WEB_SEARCH_TOOL_NAME,
+        "description": (
+            "Search public web pages and return a small list of candidate sources. "
+            "This tool requires a configured web search provider."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "Search query.",
+                },
+                "max_results": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10,
+                    "default": 5,
+                    "description": "Maximum number of results to return.",
+                },
+            },
+            "required": ["query"],
+            "additionalProperties": False,
+        },
+    },
+}
+
+
 def build_network_tool_specs() -> list[ToolSpec]:
     return [
         ToolSpec(
@@ -45,7 +77,14 @@ def build_network_tool_specs() -> list[ToolSpec]:
             "read",
             False,
             False,
-        )
+        ),
+        ToolSpec(
+            WEB_SEARCH_TOOL_NAME,
+            Realm.HOST_NETWORK,
+            "read",
+            False,
+            False,
+        ),
     ]
 
 
@@ -92,12 +131,67 @@ def _web_fetch_executor(args: dict[str, Any]) -> ToolDispatchResult:
     return ToolDispatchResult(payload)
 
 
+def _coerce_max_results(raw: Any) -> int:
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        value = 5
+    return max(1, min(value, 10))
+
+
+def _web_search_executor(args: dict[str, Any]) -> ToolDispatchResult:
+    query = str((args or {}).get("query") or "").strip()
+    max_results = _coerce_max_results((args or {}).get("max_results"))
+    if not query:
+        return ToolDispatchResult(
+            {
+                "ok": False,
+                "error": "query_required",
+                "reason": "query is required",
+                "results": [],
+                "fetched_at": utc_now_iso(),
+            }
+        )
+
+    settings = get_settings()
+    provider = str(getattr(settings, "web_search_provider", "none") or "none").strip().lower()
+    if provider in {"", "none", "disabled", "off"}:
+        return ToolDispatchResult(
+            {
+                "ok": False,
+                "error": "web_search_not_configured",
+                "reason": "web search provider is not configured",
+                "query": query,
+                "max_results": max_results,
+                "results": [],
+                "fetched_at": utc_now_iso(),
+            }
+        )
+
+    return ToolDispatchResult(
+        {
+            "ok": False,
+            "error": "web_search_provider_unsupported",
+            "reason": f"web search provider is not supported: {provider}",
+            "provider": provider,
+            "query": query,
+            "max_results": max_results,
+            "results": [],
+            "fetched_at": utc_now_iso(),
+        }
+    )
+
+
 def build_network_tool_catalog() -> dict[str, ToolBuilder]:
     return {
         WEB_FETCH_TOOL_NAME: ToolBuilder(
             schema=WEB_FETCH_SCHEMA,
             build_executor=lambda _run_ctx, _dispatch_ctx: _web_fetch_executor,
-        )
+        ),
+        WEB_SEARCH_TOOL_NAME: ToolBuilder(
+            schema=WEB_SEARCH_SCHEMA,
+            build_executor=lambda _run_ctx, _dispatch_ctx: _web_search_executor,
+        ),
     }
 
 
@@ -119,4 +213,20 @@ def redact_web_fetch_trace_payload(payload: dict[str, Any]) -> dict[str, Any]:
         text = payload.get("text")
         summary["text_chars"] = len(text) if isinstance(text, str) else 0
         summary["title"] = str(payload.get("title") or "")[:200]
+    return summary
+
+
+def redact_web_search_trace_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    results = payload.get("results")
+    result_count = len(results) if isinstance(results, list) else 0
+    summary = {
+        "ok": bool(payload.get("ok")),
+        "tool": WEB_SEARCH_TOOL_NAME,
+        "query": str(payload.get("query") or "")[:300],
+        "result_count": result_count,
+        "fetched_at": payload.get("fetched_at"),
+    }
+    if not payload.get("ok"):
+        summary["error"] = str(payload.get("error") or "")[:100]
+        summary["reason"] = str(payload.get("reason") or "")[:200]
     return summary

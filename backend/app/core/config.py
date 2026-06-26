@@ -179,6 +179,10 @@ class Settings:
     tool_runtime_evidence_tokens_enabled: bool  # mint per-run evidence tokens for tool_runtime_v1 host evidence tools
     tool_runtime_case_context_enabled: bool  # enable synthetic case context host tool for tool_runtime_v1
     tool_runtime_network_tools_enabled: bool  # enable host-side public web tools for network-enabled tool_runtime_v1 skills
+    web_search_provider: str  # none | future provider ids for tool_runtime web_search
+    web_search_api_key: str
+    web_search_api_base: str
+    web_search_timeout_seconds: int
     document_section_llm_classifier_enabled: bool  # opt-in LLM section detection for tool_runtime prewarm
     # Chart QC migration
     qc_llm_mode: str  # live | record | replay
@@ -603,6 +607,10 @@ def _get_settings_cached() -> Settings:
         tool_runtime_evidence_tokens_enabled=_parse_bool_env("TOOL_RUNTIME_EVIDENCE_TOKENS_ENABLED", False),
         tool_runtime_case_context_enabled=_parse_bool_env("TOOL_RUNTIME_CASE_CONTEXT_ENABLED", False),
         tool_runtime_network_tools_enabled=_parse_bool_env("TOOL_RUNTIME_NETWORK_TOOLS_ENABLED", False),
+        web_search_provider=os.getenv("WEB_SEARCH_PROVIDER", "none").strip().lower() or "none",
+        web_search_api_key=os.getenv("WEB_SEARCH_API_KEY", "").strip(),
+        web_search_api_base=os.getenv("WEB_SEARCH_API_BASE", "").strip(),
+        web_search_timeout_seconds=int(os.getenv("WEB_SEARCH_TIMEOUT_SECONDS", "10")),
         document_section_llm_classifier_enabled=os.getenv("DOCUMENT_SECTION_LLM_CLASSIFIER_ENABLED", "false").lower() in {"1", "true", "yes", "on"},
         qc_llm_mode=_validated_enum_env("QC_LLM_MODE", "live", _VALID_QC_LLM_MODES),
         qc_llm_trace_dir=os.getenv("QC_LLM_TRACE_DIR", "storage/llm_traces/").strip() or "storage/llm_traces/",

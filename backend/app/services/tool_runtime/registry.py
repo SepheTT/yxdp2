@@ -56,6 +56,7 @@ _HOST_ORCHESTRATION_TOOL_RULES = {
 
 _HOST_NETWORK_TOOL_RULES = {
     "web_fetch": ("read", False, False),
+    "web_search": ("read", False, False),
 }
 
 
