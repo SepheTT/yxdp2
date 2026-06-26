@@ -277,6 +277,32 @@ class TestToolRuntimeNetworkTools(unittest.TestCase):
         self.assertFalse(payload["ok"])
         self.assertEqual(payload["error"], "url_not_allowed")
         self.assertEqual(payload["reason"], "private_network_target")
+        self.assertEqual(payload["safety_summary"], "DNS 解析到非公网地址")
+
+    def test_web_fetch_blocked_display_and_trace_include_safety_reason(self):
+        from app.services.deep_agent_tool_runtime_service import (
+            _tool_result_preview_json,
+            _tool_runtime_progress_display,
+        )
+
+        payload = {
+            "ok": False,
+            "error": "url_not_allowed",
+            "reason": "private_network_target",
+            "detail": "resolved IP is not public: 198.18.0.1",
+            "safety_summary": "DNS 解析到非公网地址",
+            "url": "https://example.com/report",
+            "fetched_at": "2026-06-26T00:00:00Z",
+        }
+        display = _tool_runtime_progress_display("web_fetch", {"url": payload["url"]}, payload)
+        preview = _tool_result_preview_json("web_fetch", payload)
+
+        self.assertEqual(display["display_title"], "网页无法读取")
+        self.assertIn("DNS 解析到非公网地址", display["display_summary"])
+        self.assertIn("https://example.com/report", display["display_summary"])
+        parsed = json.loads(preview)
+        self.assertEqual(parsed["safety_summary"], "DNS 解析到非公网地址")
+        self.assertEqual(parsed["detail"], "resolved IP is not public: 198.18.0.1")
 
     def test_web_search_executor_returns_not_configured_without_provider(self):
         from app.services.tool_runtime.network_tools import build_network_tool_catalog

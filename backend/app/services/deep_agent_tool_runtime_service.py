@@ -1750,7 +1750,10 @@ def _tool_runtime_progress_display(
     if tool_name == WEB_FETCH_TOOL_NAME:
         url = str(tool_payload.get("final_url") or tool_args.get("url") or tool_payload.get("url") or "").strip()
         if tool_payload and not tool_payload.get("ok"):
-            return {"display_title": "网页无法读取", "display_summary": url or str(tool_payload.get("reason") or "")}
+            safety_summary = str(tool_payload.get("safety_summary") or "").strip()
+            reason = safety_summary or str(tool_payload.get("detail") or tool_payload.get("reason") or "").strip()
+            summary = " · ".join(part for part in (reason, url) if part)
+            return {"display_title": "网页无法读取", "display_summary": summary or "URL 安全检查未通过"}
         title = str(tool_payload.get("title") or "").strip()
         summary = title or url
         content_type = str(tool_payload.get("content_type") or "").strip()
