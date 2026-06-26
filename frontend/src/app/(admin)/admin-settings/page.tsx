@@ -40,9 +40,10 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PageSectionCard } from "@/components/shared/PageSectionCard";
 import { getStatusLabel } from "@/lib/i18n/status-map";
-import { Activity, Archive, BrainCircuit, Check, FileSearch, Globe2, KeyRound, Loader2, Power, PowerOff, Route, Search, ShieldCheck } from "lucide-react";
+import { Activity, Archive, BrainCircuit, Check, Database, FileSearch, FileText, Globe2, KeyRound, Loader2, Power, PowerOff, Route, Search, ShieldCheck, SlidersHorizontal } from "lucide-react";
 import { toast } from "sonner";
 
 const PDF_STRATEGY_LABELS: Record<string, string> = {
@@ -69,10 +70,10 @@ const QWEN36_THINKING_SOURCE_LABELS: Record<string, string> = {
 const HEALTH_BLOCKER_LABELS: Record<string, string> = {
   default_engine_not_force_vlm_ocr: "默认引擎不是强制全页 OCR",
   router_disabled: "PDF 解析路由未启用",
-  vlm_ocr_disabled: "OCR adapter 未启用",
+  vlm_ocr_disabled: "部署 OCR 服务未启用",
   internal_token_missing: "内部 OCR token 未配置",
-  api_base_missing: "OCR adapter API Base 未配置",
-  adapter_not_ready: "OCR adapter 未就绪",
+  api_base_missing: "部署 OCR 服务地址未配置",
+  adapter_not_ready: "部署 OCR 服务未就绪",
   live_probe_failed: "实时探测失败",
 };
 
@@ -129,9 +130,25 @@ export default function AdminSettingsPage() {
   // KB upload approval mode
   const [kbApprovalMode, setKbApprovalMode] = useState<KbUploadApprovalMode>("disabled");
   const [savingKbMode, setSavingKbMode] = useState(false);
+  const [activeSettingsTab, setActiveSettingsTab] = useState("models");
   const configuredRegistryMode = modelInfo?.model_registry_enabled ?? registry?.model_registry_enabled ?? "false";
   const modelRegistryMode = modelInfo?.effective_model_registry_mode ?? registry?.effective_model_registry_mode ?? configuredRegistryMode;
   const registryForcedDisabled = Boolean(modelInfo?.registry_forced_disabled ?? registry?.registry_forced_disabled);
+  const enabledProviderCount = registry?.providers.filter((provider) => provider.status === "enabled").length ?? 0;
+  const enabledModelCount = registry?.models.filter((model) => model.status === "enabled").length ?? 0;
+  const routingStatusLabel = modelRegistryMode === "true" ? "已接管" : modelRegistryMode === "shadow" ? "观察中" : "未接管";
+  const internetStatusLabel = webSearchSettings ? WEB_SEARCH_STATUS_LABELS[webSearchSettings.status] : "加载中";
+  const pdfStatusLabel = pdfEngineInfo
+    ? PDF_STRATEGY_LABELS[pdfEngineInfo.default_engine] || pdfEngineInfo.default_engine
+    : "加载中";
+  const kbApprovalLabel =
+    kbApprovalMode === "disabled"
+      ? "关闭审批"
+      : kbApprovalMode === "personal_direct"
+        ? "仅允许个人"
+        : kbApprovalMode === "admin_review"
+          ? "管理员审批"
+          : "部门主管审批";
 
   const loadModelInfo = useCallback(async () => {
     try {
@@ -183,7 +200,7 @@ export default function AdminSettingsPage() {
 
   const handlePdfEngineChange = useCallback(async (engine: string) => {
     if (!pdfEngineInfo || engine === pdfEngineInfo.default_engine) return;
-    const providerLabel = pdfEngineInfo.ocr_provider_label || "当前 OCR provider";
+    const providerLabel = pdfEngineInfo.ocr_provider_label || "当前 OCR 服务";
     if (engine === "force_vlm_ocr") {
       const confirmed = confirm(
         `切换到强制全页 OCR\n\n系统会把 PDF 每一页发送给 ${providerLabel}，不再因为文本层存在而跳过 OCR；如果 OCR 未配置或页面失败，解析会失败闭环。\n\n此设置影响新上传知识库文档和新建病例分析任务。\n\n确认切换？`
@@ -214,10 +231,10 @@ export default function AdminSettingsPage() {
       const report = await checkPdfParseEngineHealth(true);
       setPdfEngineHealth(report);
       if (report.decision.ready_for_force_vlm_ocr) {
-        toast.success("OCR adapter live probe 通过");
+        toast.success("OCR 实时测试通过");
       } else {
         const firstReason = report.decision.blocking_reasons[0];
-        toast.error(firstReason ? (HEALTH_BLOCKER_LABELS[firstReason] || firstReason) : "OCR adapter 尚未就绪");
+        toast.error(firstReason ? (HEALTH_BLOCKER_LABELS[firstReason] || firstReason) : "部署 OCR 服务尚未就绪");
       }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "OCR 探测失败");
@@ -488,6 +505,103 @@ export default function AdminSettingsPage() {
       </Header>
 
       <Main>
+        <div className="space-y-5">
+          <section className="rounded-md border bg-background px-5 py-4">
+            <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+              <div className="min-w-0">
+                <h2 className="text-base font-semibold">配置中心</h2>
+                <p className="mt-1 text-sm leading-6 text-muted-foreground">
+                  集中管理模型、互联网检索、文档解析和知识库审批。常用状态在这里先看清楚，具体设置再进入对应标签。
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Badge variant={modelRegistryMode === "true" ? "success" : modelRegistryMode === "shadow" ? "warning" : "secondary"}>
+                  模型路由 {routingStatusLabel}
+                </Badge>
+                <Badge variant={webSearchSettings?.status === "ready" ? "success" : webSearchSettings?.status === "env_disabled" ? "warning" : "secondary"}>
+                  互联网 {internetStatusLabel}
+                </Badge>
+                <Badge variant={pdfEngineInfo?.ocr_adapter_ready ? "success" : "secondary"}>
+                  文档解析 {pdfStatusLabel}
+                </Badge>
+              </div>
+            </div>
+            <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+              <div className="rounded-md border bg-secondary/30 px-4 py-3">
+                <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+                  <BrainCircuit className="size-4" />
+                  模型服务
+                </div>
+                <div className="mt-2 text-sm font-semibold">
+                  {loading ? "加载中" : `${enabledModelCount} 个可用模型`}
+                </div>
+                <div className="mt-1 text-xs text-muted-foreground">
+                  {loading ? "正在读取配置" : `${enabledProviderCount} 个服务商已启用`}
+                </div>
+              </div>
+              <div className="rounded-md border bg-secondary/30 px-4 py-3">
+                <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+                  <Globe2 className="size-4" />
+                  互联网检索
+                </div>
+                <div className="mt-2 text-sm font-semibold">{internetStatusLabel}</div>
+                <div className="mt-1 text-xs text-muted-foreground">
+                  每个 Skill 仍需单独获准访问互联网
+                </div>
+              </div>
+              <div className="rounded-md border bg-secondary/30 px-4 py-3">
+                <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+                  <FileText className="size-4" />
+                  文档解析
+                </div>
+                <div className="mt-2 text-sm font-semibold">{pdfStatusLabel}</div>
+                <div className="mt-1 text-xs text-muted-foreground">
+                  {pdfEngineInfo?.ocr_adapter_ready ? "部署 OCR 服务可用" : "部署 OCR 服务未就绪"}
+                </div>
+              </div>
+              <div className="rounded-md border bg-secondary/30 px-4 py-3">
+                <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+                  <Database className="size-4" />
+                  知识库上传
+                </div>
+                <div className="mt-2 text-sm font-semibold">{kbApprovalLabel}</div>
+                <div className="mt-1 text-xs text-muted-foreground">
+                  控制非管理员上传是否需要审批
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <Tabs value={activeSettingsTab} onValueChange={setActiveSettingsTab} className="space-y-4">
+            <div className="overflow-x-auto">
+              <TabsList className="min-w-max">
+                <TabsTrigger value="models">
+                  <BrainCircuit className="mr-2 size-4" />
+                  模型
+                </TabsTrigger>
+                <TabsTrigger value="internet">
+                  <Globe2 className="mr-2 size-4" />
+                  互联网
+                </TabsTrigger>
+                <TabsTrigger value="documents">
+                  <FileText className="mr-2 size-4" />
+                  文档解析
+                </TabsTrigger>
+                <TabsTrigger value="routing">
+                  <SlidersHorizontal className="mr-2 size-4" />
+                  高级路由
+                </TabsTrigger>
+                <TabsTrigger value="knowledge">
+                  <Database className="mr-2 size-4" />
+                  知识库审批
+                </TabsTrigger>
+              </TabsList>
+            </div>
+          </Tabs>
+
+          <div className="space-y-4">
+            {activeSettingsTab === "models" ? (
+              <>
         <PageSectionCard
           title="全局运行模型"
           description="选择系统运行时默认使用的大语言模型；模型服务接管后会同步系统任务路由。"
@@ -515,7 +629,7 @@ export default function AdminSettingsPage() {
               >
                 {modelRegistryMode === "true"
                   ? `运行路由已接管，当前真实运行模型：${modelInfo.current_model}`
-                  : `运行路由未接管，当前真实运行仍按环境默认/legacy 路由执行：${modelInfo.env_default}`}
+                  : `运行路由未接管，当前真实运行仍按旧配置执行：${modelInfo.env_default}`}
               </div>
               <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
                 {modelInfo.available_models.map((model) => {
@@ -599,7 +713,10 @@ export default function AdminSettingsPage() {
             </div>
           )}
         </PageSectionCard>
+              </>
+            ) : null}
 
+            {activeSettingsTab === "internet" ? (
         <PageSectionCard
           title="互联网检索"
           description="配置 Agent 和已授权 Skill 搜索公开网页的能力；每个 Skill 仍需要单独开启互联网访问。"
@@ -755,10 +872,12 @@ export default function AdminSettingsPage() {
             </div>
           )}
         </PageSectionCard>
+            ) : null}
 
+            {activeSettingsTab === "documents" ? (
         <PageSectionCard
           title="PDF 解析引擎"
-          description="配置新上传知识库文档和新建病例分析任务的 PDF 解析策略；真实 OCR provider 来自 adapter 环境。"
+          description="配置新上传知识库文档和新建病例分析任务的 PDF 解析策略；真实 OCR 服务来自部署配置。"
         >
           {loading ? (
             <div className="space-y-3 p-5">
@@ -771,13 +890,13 @@ export default function AdminSettingsPage() {
             <div className="space-y-5 px-5 py-4">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant={pdfEngineInfo.ocr_adapter_ready ? "success" : "secondary"}>
-                  {pdfEngineInfo.ocr_provider_label || "未知 OCR provider"}
+                  {pdfEngineInfo.ocr_provider_label || "未知 OCR 服务"}
                 </Badge>
                 <Badge variant={pdfEngineInfo.ocr_adapter_ready ? "success" : "warning"}>
-                  adapter {pdfEngineInfo.ocr_adapter_ready ? "ready" : "not ready"}
+                  {pdfEngineInfo.ocr_adapter_ready ? "服务可用" : "服务未就绪"}
                 </Badge>
                 <Badge variant={pdfEngineInfo.vlm_ocr_enabled ? "success" : "secondary"}>
-                  OCR {pdfEngineInfo.vlm_ocr_enabled ? "enabled" : "disabled"}
+                  OCR {pdfEngineInfo.vlm_ocr_enabled ? "已启用" : "未启用"}
                 </Badge>
                 <Badge variant="outline">默认 {PDF_STRATEGY_LABELS[pdfEngineInfo.default_engine] || pdfEngineInfo.default_engine}</Badge>
               </div>
@@ -806,8 +925,8 @@ export default function AdminSettingsPage() {
                             {engine === "fast"
                               ? "只读取文本层，不调用 OCR。"
                               : engine === "vlm_ocr"
-                                ? "低文本页才发送给当前 OCR provider。"
-                                : "每一页都发送给当前 OCR provider。"}
+                                ? "低文本页才发送给当前 OCR 服务。"
+                                : "每一页都发送给当前 OCR 服务。"}
                           </div>
                         </div>
                         {selected ? <Check className="size-4 shrink-0 text-primary" /> : null}
@@ -819,7 +938,7 @@ export default function AdminSettingsPage() {
 
               <div className="flex flex-col gap-3 border-t pt-4 lg:flex-row lg:items-center lg:justify-between">
                 <div className="min-w-0 text-xs leading-5 text-muted-foreground">
-                  当前入口仍沿用 50MB adapter 上传限制和业务 parser 的批次限制；切换 provider 需要改部署环境变量，不在 UI 运行时切换。
+                  当前入口仍沿用 50MB 上传限制和业务解析批次限制；切换 OCR 服务需要调整部署配置，不在页面内运行时切换。
                 </div>
                 <Button
                   type="button"
@@ -840,7 +959,7 @@ export default function AdminSettingsPage() {
                       {pdfEngineHealth.decision.ready_for_force_vlm_ocr ? "可用于强制 OCR" : "未就绪"}
                     </Badge>
                     <span className="text-xs text-muted-foreground">
-                      live probe {pdfEngineHealth.live_probe.ran ? (pdfEngineHealth.live_probe.parse_status || "unknown") : "未执行"}
+                      实时测试 {pdfEngineHealth.live_probe.ran ? (pdfEngineHealth.live_probe.parse_status || "unknown") : "未执行"}
                     </span>
                     <span className="text-xs text-muted-foreground">
                       OCR 页 {pdfEngineHealth.live_probe.ocr_pages}/{pdfEngineHealth.live_probe.total_pages}
@@ -860,13 +979,15 @@ export default function AdminSettingsPage() {
             </div>
           )}
         </PageSectionCard>
+            ) : null}
 
+            {activeSettingsTab === "models" ? (
         <PageSectionCard
           title="模型服务"
-          description="集中管理模型供应商、模型和任务路由。"
+          description="集中管理模型服务商和可用模型。"
         >
           {!registry ? (
-            <p className="text-sm text-muted-foreground">Registry 未加载或尚未初始化。</p>
+            <p className="text-sm text-muted-foreground">模型服务尚未加载或尚未初始化。</p>
           ) : (
             <div className="divide-y">
               <div className="space-y-4 px-5 py-4">
@@ -906,16 +1027,16 @@ export default function AdminSettingsPage() {
                 {registry.temporary_key_data_volatile || modelRegistryMode !== "true" ? (
                   <div className="rounded-md bg-secondary/60 px-3 py-2 text-xs text-muted-foreground">
                     {registry.temporary_key_data_volatile
-                      ? "临时密钥已启用，本次新增或修改的 provider 密钥重启后失效。"
-                      : "模型服务当前不完全接管运行时路由；部分执行路径仍可能使用 legacy 或环境默认配置。"}
+                      ? "临时密钥已启用，本次新增或修改的服务商密钥重启后失效。"
+                      : "模型服务当前不完全接管运行时路由；部分执行路径仍可能使用旧配置。"}
                   </div>
                 ) : null}
               </div>
 
               <section className="space-y-3 px-5 py-5">
                 <div>
-                  <h3 className="text-sm font-semibold">Provider</h3>
-                  <p className="text-xs text-muted-foreground">同一个 provider 可以承载多个模型，接口地址和密钥在这里维护。</p>
+                  <h3 className="text-sm font-semibold">模型服务商</h3>
+                  <p className="text-xs text-muted-foreground">同一个服务商可以承载多个模型，接口地址和密钥在这里维护。</p>
                 </div>
                 <div className="grid gap-3 xl:grid-cols-[minmax(150px,1fr)_minmax(150px,1fr)_minmax(220px,1.5fr)_minmax(220px,1.4fr)_auto]">
                   <label className="space-y-1.5">
@@ -1038,7 +1159,7 @@ export default function AdminSettingsPage() {
                     value={modelForm.provider_id}
                     onChange={(event) => setModelForm((prev) => ({ ...prev, provider_id: event.target.value }))}
                   >
-                    <option value="">选择 provider</option>
+                    <option value="">选择服务商</option>
                     {registry.providers.map((provider) => (
                       <option key={provider.provider_id} value={provider.provider_id}>{provider.display_name || provider.provider_name}</option>
                     ))}
@@ -1119,17 +1240,50 @@ export default function AdminSettingsPage() {
                 </div>
               </section>
 
-              <section className="space-y-3 px-5 py-5">
-                <div>
-                  <h3 className="text-sm font-semibold">任务路由</h3>
-                  <p className="text-xs text-muted-foreground">为单个任务指定模型；保存后该任务会脱离系统默认路由同步。</p>
+            </div>
+          )}
+        </PageSectionCard>
+            ) : null}
+
+            {activeSettingsTab === "routing" ? (
+        <PageSectionCard
+          title="高级路由"
+          description="为特定系统任务指定模型。大多数情况下保持默认即可，只有需要稳定分配模型时再调整。"
+          contentClassName="p-5"
+        >
+          {!registry ? (
+            <p className="text-sm text-muted-foreground">模型路由尚未加载。</p>
+          ) : (
+            <div className="space-y-5">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant={modelRegistryMode === "true" ? "success" : modelRegistryMode === "shadow" ? "warning" : "secondary"}>
+                  路由状态 {routingStatusLabel}
+                </Badge>
+                <Badge variant="outline">配置版本 {registry.global_config_version}</Badge>
+                {registryForcedDisabled ? <Badge variant="destructive">已强制关闭接管</Badge> : null}
+              </div>
+
+              {modelRegistryMode !== "true" ? (
+                <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-800">
+                  当前运行并未完全交给模型服务接管。这里保存的任务路由会保留配置，但真实运行可能仍由旧的默认模型负责。
                 </div>
-                <div className="grid gap-3 lg:grid-cols-[minmax(180px,1fr)_minmax(220px,1.4fr)_auto]">
+              ) : (
+                <div className="rounded-md bg-secondary/60 px-3 py-2 text-xs leading-5 text-muted-foreground">
+                  任务路由适合少量关键任务的稳定分配；普通任务会继续使用默认模型。
+                </div>
+              )}
+
+              <div className="grid gap-3 lg:grid-cols-[minmax(180px,1fr)_minmax(220px,1.4fr)_auto]">
+                <label className="space-y-1.5">
+                  <span className="text-xs font-medium text-muted-foreground">任务名称</span>
                   <Input
-                    placeholder="任务名称"
+                    placeholder="extract_patient_facts"
                     value={routeForm.task_name}
                     onChange={(event) => setRouteForm((prev) => ({ ...prev, task_name: event.target.value }))}
                   />
+                </label>
+                <label className="space-y-1.5">
+                  <span className="text-xs font-medium text-muted-foreground">指定模型</span>
                   <select
                     className="h-[40px] w-full rounded-sm border border-[#E2E8F0] bg-[rgba(248,250,252,0.5)] px-3 text-sm"
                     value={routeForm.model_id}
@@ -1140,17 +1294,52 @@ export default function AdminSettingsPage() {
                       <option key={model.model_id} value={model.model_id}>{model.model_alias}</option>
                     ))}
                   </select>
+                </label>
+                <div className="flex items-end">
                   <Button type="button" onClick={handleUpsertRoute} disabled={saving} className="w-full lg:w-auto">
                     <Route className="size-4" />
                     保存路由
                   </Button>
                 </div>
-              </section>
+              </div>
+
+              {registry.task_routing.length ? (
+                <div className="space-y-2 border-t pt-4">
+                  <div className="text-xs font-medium text-muted-foreground">已保存的任务路由</div>
+                  <div className="grid gap-2">
+                    {registry.task_routing.map((route) => {
+                      const model = registry.models.find((item) => item.model_id === route.model_id);
+                      return (
+                        <div
+                          key={`${route.task_name}-${route.capability}`}
+                          className="grid gap-2 rounded-md border bg-background px-4 py-3 text-sm md:grid-cols-[minmax(0,1fr)_minmax(160px,0.6fr)] md:items-center"
+                        >
+                          <div className="min-w-0">
+                            <div className="truncate font-medium">{route.task_name}</div>
+                            <div className="mt-1 text-xs text-muted-foreground">
+                              {route.capability === "reasoning" ? "推理任务" : "对话任务"}
+                              {route.is_bootstrap ? " · 内置" : ""}
+                            </div>
+                          </div>
+                          <div className="truncate text-xs text-muted-foreground md:text-right">
+                            {model?.model_alias || route.model_id}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-md border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
+                  暂无单独任务路由，系统会使用默认模型。
+                </div>
+              )}
             </div>
           )}
         </PageSectionCard>
+            ) : null}
 
-        {/* KB Upload Approval Mode */}
+            {activeSettingsTab === "knowledge" ? (
         <PageSectionCard
           title="KB 上传审批模式"
           description="控制非管理员用户上传知识库文档时是否需要审批。此为全局设置，不按部门区分。"
@@ -1217,6 +1406,9 @@ export default function AdminSettingsPage() {
             </p>
           </div>
         </PageSectionCard>
+            ) : null}
+          </div>
+        </div>
       </Main>
     </>
   );
