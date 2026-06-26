@@ -158,15 +158,12 @@ def _yibao_appeal_review_type_active(version_meta: dict[str, Any] | None) -> boo
     return review_type in _YIBAO_APPEAL_REVIEW_TYPES
 
 
-def _sandbox_file_exists(session: Any, runtime_path: str) -> bool:
-    ok, _payload = session.read_text_file(runtime_path, max_chars=1, offset=0)
-    return bool(ok)
-
-
-def _yibao_appeal_runtime_active(version_meta: dict[str, Any] | None, session: Any) -> bool:
+def _yibao_appeal_runtime_active(version_meta: dict[str, Any] | None, bundle_root_path: str | None) -> bool:
+    if not bundle_root_path:
+        return False
     return (
         _yibao_appeal_review_type_active(version_meta)
-        and _sandbox_file_exists(session, "/skill/scripts/assemble_external_result.py")
+        and (Path(bundle_root_path) / "scripts" / "assemble_external_result.py").exists()
     )
 
 
@@ -1564,6 +1561,81 @@ def _snapshot_output_result_json_state(session: Any) -> dict[str, str]:
     return {"/output/result.json": payload} if ok else {}
 
 
+class LazySandboxSessionManager:
+    """Create the sandbox only when a sandbox-backed operation is requested."""
+
+    def __init__(
+        self,
+        *,
+        image: str,
+        input_dir: Path,
+        skill_dir: str | None,
+        timeout: int,
+        network_disabled: bool,
+        emit: Callable[..., None],
+    ) -> None:
+        self.image = image
+        self.input_dir = input_dir
+        self.skill_dir = skill_dir
+        self.timeout = timeout
+        self.network_disabled = network_disabled
+        self.emit = emit
+        self.session_id: str | None = None
+        self.session: Any | None = None
+        self._context_manager: Any | None = None
+        self.started = False
+        self.first_reason = ""
+        self.start_ms: int | None = None
+
+    def __enter__(self) -> "LazySandboxSessionManager":
+        return self
+
+    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        self.close()
+
+    def ensure(self, reason: str) -> Any:
+        if self.session is not None:
+            return self.session
+        from app.services.sandbox_backend_adapter import create_sandbox_session
+
+        self.session_id = str(uuid.uuid4())
+        self.first_reason = str(reason or "sandbox_required")
+        t0 = time.monotonic()
+        self._context_manager = create_sandbox_session(
+            image=self.image,
+            input_dir=str(self.input_dir),
+            skill_dir=self.skill_dir,
+            timeout=self.timeout,
+            network_disabled=self.network_disabled,
+        )
+        self.session = self._context_manager.__enter__()
+        self.started = True
+        self.start_ms = int((time.monotonic() - t0) * 1000)
+        try:
+            self.emit(
+                "sandbox_session_started",
+                "done",
+                "已启动隔离运行环境",
+                payload={
+                    "reason": self.first_reason,
+                    "sandbox_start_ms": self.start_ms,
+                    "display_title": "已启动隔离运行环境",
+                    "display_summary": "需要读取文件、写入结果或执行脚本",
+                },
+            )
+        except Exception:
+            logger.exception("tool runtime sandbox start event failed")
+        return self.session
+
+    def close(self) -> None:
+        cm = self._context_manager
+        self._context_manager = None
+        self.session = None
+        if cm is None:
+            return
+        cm.__exit__(None, None, None)
+
+
 def _task_trace_snapshot(dispatch_ctx: SandboxDispatchContext | None) -> list[dict[str, Any]]:
     if dispatch_ctx is None or not dispatch_ctx.task_state.has_tasks():
         return []
@@ -1864,7 +1936,7 @@ def _dispatch_sandbox_tool(
     *,
     dispatch_ctx: SandboxDispatchContext,
 ) -> ToolDispatchResult:
-    session = dispatch_ctx.session
+    session = dispatch_ctx.require_session(f"tool:{tool_name}")
     warnings = dispatch_ctx.warnings
     strategy = dispatch_ctx.strategy
     version_meta = dispatch_ctx.version_meta
@@ -2575,7 +2647,6 @@ def run_tool_runtime_agent(
     output_dir = run_staged_dir / "output"
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    sandbox_session_id = str(uuid.uuid4())
     # A4a: ECL finalize-hook outputs, persisted by the outer layer (A4b) only when
     # evidence_convergence_active is True. Stay None for non-ECL runs (zero change).
     ecl_output_object: dict[str, Any] | None = None
@@ -2626,19 +2697,21 @@ def run_tool_runtime_agent(
 
     try:
         from app.services.general_task_service import _call_llm_with_tools
-        from app.services.sandbox_backend_adapter import create_sandbox_session
 
         _raw_skill_dir = version_meta.get("bundle_root_path")
         _skill_dir = _resolve_bundle_root_path(_raw_skill_dir) if _raw_skill_dir else None
-        with create_sandbox_session(
+        sandbox_manager = LazySandboxSessionManager(
             image=image,
-            input_dir=str(input_dir),
+            input_dir=input_dir,
             skill_dir=_skill_dir,
             timeout=agent_policy.get("timeout_override") or timeout,
             network_disabled=agent_policy.get("network_enabled") is not True,
-        ) as session:
-            yibao_runtime_active = _yibao_appeal_runtime_active(version_meta, session)
+            emit=emit,
+        )
+        with sandbox_manager:
+            yibao_runtime_active = _yibao_appeal_runtime_active(version_meta, _skill_dir)
             if yibao_runtime_active:
+                session = sandbox_manager.ensure("yibao_runtime_notice")
                 _write_yibao_explicit_notice(
                     session=session,
                     user_input=user_input,
@@ -2648,6 +2721,7 @@ def run_tool_runtime_agent(
                 )
             prewarm = _build_document_runtime_prewarm(version_meta, input_dir)
             if prewarm:
+                session = sandbox_manager.ensure("document_runtime_prewarm")
                 emit(
                     "document_runtime_prewarm_started",
                     "running",
@@ -2714,7 +2788,7 @@ def run_tool_runtime_agent(
 
                 run_tool_context = RunToolContext.from_run(run_id=run_id, user_id="", is_admin=False)
             dispatch_ctx = SandboxDispatchContext(
-                session=session,
+                session=sandbox_manager.session,
                 warnings=warnings,
                 trace_steps=trace_steps,
                 emit=emit,
@@ -2723,6 +2797,7 @@ def run_tool_runtime_agent(
                 prewarmed_scan_bundle=prewarmed_scan_bundle,
                 yibao_runtime_active=yibao_runtime_active,
                 host_conn=host_conn,
+                sandbox_manager=sandbox_manager,
             )
             try:
                 dispatch_ctx.orchestration_state.max_child_runs = int(
@@ -2814,9 +2889,13 @@ def run_tool_runtime_agent(
                         "protocol": "tool_runtime_v1",
                         "tool_steps": len(trace_steps),
                         "cancelled": True,
+                        "sandbox_started": bool(sandbox_manager.started),
                     },
-                    "sandbox_session_id": sandbox_session_id,
+                    "sandbox_session_id": sandbox_manager.session_id,
                 }
+                if sandbox_manager.started:
+                    result["trace"]["sandbox_start_reason"] = sandbox_manager.first_reason
+                    result["trace"]["sandbox_start_ms"] = sandbox_manager.start_ms
                 if dispatch_ctx.linearrag_trace:
                     result["trace"]["linearrag_general"] = dispatch_ctx.linearrag_trace
                 task_snapshot = _task_trace_snapshot(dispatch_ctx)
@@ -2910,6 +2989,7 @@ def run_tool_runtime_agent(
                             },
                         )
                         step_start = time.monotonic()
+                        session = dispatch_ctx.require_session("constrained_html_autobootstrap")
                         ok, err = session.write_text_file(expected_output, skeleton, append=False)
                         duration_ms = int((time.monotonic() - step_start) * 1000)
                         auto_payload = {
@@ -3200,6 +3280,7 @@ def run_tool_runtime_agent(
                             payload={"tool": "write_file", "path": expected_output, "mode": "bootstrap"},
                         )
                         step_start = time.monotonic()
+                        session = dispatch_ctx.require_session("constrained_html_autobootstrap")
                         ok, err = session.write_text_file(expected_output, skeleton, append=False)
                         duration_ms = int((time.monotonic() - step_start) * 1000)
                         auto_payload = {
@@ -3262,11 +3343,11 @@ def run_tool_runtime_agent(
                 if isinstance(authoring_bundle, dict)
                 else None
             )
-            if (
-                prewarmed_scan_bundle
-                and isinstance(report_template, dict)
-                and not _output_has_report_artifact(session)
-            ):
+            document_report_autofill_ready = False
+            if prewarmed_scan_bundle and isinstance(report_template, dict):
+                session = dispatch_ctx.require_session("document_report_autofill")
+                document_report_autofill_ready = not _output_has_report_artifact(session)
+            if document_report_autofill_ready:
                 result_files = _load_document_result_files(session)
                 if result_files:
                     try:
@@ -3392,6 +3473,7 @@ def run_tool_runtime_agent(
                         )
 
             if yibao_runtime_active:
+                session = dispatch_ctx.require_session("yibao_runtime_finalize")
                 counters.tool_calls_executed = _finalize_yibao_appeal_result(
                     session=session,
                     trace_steps=trace_steps,
@@ -3401,6 +3483,7 @@ def run_tool_runtime_agent(
                 )
 
             if dispatch_ctx.evidence_ledger is not None:
+                session = dispatch_ctx.require_session("evidence_token_finalize")
                 try:
                     evidence_token_summary = finalize_result_json_evidence_contract(
                         session=session,
@@ -3456,6 +3539,7 @@ def run_tool_runtime_agent(
             # artifacts are collected. Gated on the evidence_convergence input
             # (= _ecl_active_config; None for non-ECL runs → hook skipped, zero change).
             if evidence_convergence:
+                session = dispatch_ctx.require_session("evidence_convergence_finalize")
                 _ecl = _finalize_evidence_convergence(
                     session=session,
                     evidence_convergence=evidence_convergence,
@@ -3490,26 +3574,28 @@ def run_tool_runtime_agent(
                     detail=str(exc)[:200],
                 )
 
-            artifacts = session.collect_output_artifacts(str(output_dir))
+            if sandbox_manager.started and sandbox_manager.session is not None:
+                session = sandbox_manager.session
+                artifacts = session.collect_output_artifacts(str(output_dir))
 
-            # Fallback: if /output/ is empty, rescue common artifact files from /work/
-            if not artifacts:
-                _RESCUE_EXTS = {".pptx", ".docx", ".xlsx", ".pdf", ".html", ".zip", ".csv"}
-                rescue_ok, rescue_entries, _ = session.list_directory("/work", recursive=True, max_entries=500)
-                if rescue_ok:
-                    rescued = []
-                    for entry in rescue_entries:
-                        name = entry.get("name", "")
-                        rel_path = entry.get("path", "")
-                        if entry.get("type") == "file" and any(name.lower().endswith(ext) for ext in _RESCUE_EXTS):
-                            # Copy from /work to /output via execute_command
-                            src = f"/work/{rel_path}" if rel_path else f"/work/{name}"
-                            dst = f"/output/{name}"
-                            session.execute_command(f"cp {_shell_quote(src)} {_shell_quote(dst)}", timeout=10)
-                            rescued.append(dst)
-                    if rescued:
-                        warnings.append(f"产物文件未写入 /output，已从 /work 自动救回 {len(rescued)} 个文件")
-                        artifacts = session.collect_output_artifacts(str(output_dir))
+                # Fallback: if /output/ is empty, rescue common artifact files from /work/
+                if not artifacts:
+                    _RESCUE_EXTS = {".pptx", ".docx", ".xlsx", ".pdf", ".html", ".zip", ".csv"}
+                    rescue_ok, rescue_entries, _ = session.list_directory("/work", recursive=True, max_entries=500)
+                    if rescue_ok:
+                        rescued = []
+                        for entry in rescue_entries:
+                            name = entry.get("name", "")
+                            rel_path = entry.get("path", "")
+                            if entry.get("type") == "file" and any(name.lower().endswith(ext) for ext in _RESCUE_EXTS):
+                                # Copy from /work to /output via execute_command
+                                src = f"/work/{rel_path}" if rel_path else f"/work/{name}"
+                                dst = f"/output/{name}"
+                                session.execute_command(f"cp {_shell_quote(src)} {_shell_quote(dst)}", timeout=10)
+                                rescued.append(dst)
+                        if rescued:
+                            warnings.append(f"产物文件未写入 /output，已从 /work 自动救回 {len(rescued)} 个文件")
+                            artifacts = session.collect_output_artifacts(str(output_dir))
 
         if artifacts:
             artifacts = _persist_artifacts(run_id, output_dir, artifacts)
@@ -3559,9 +3645,13 @@ def run_tool_runtime_agent(
             "total_duration_ms": total_duration_ms,
             "protocol": "tool_runtime_v1",
             "tool_steps": len(trace_steps),
+            "sandbox_started": bool(sandbox_manager.started),
         },
-        "sandbox_session_id": sandbox_session_id,
+        "sandbox_session_id": sandbox_manager.session_id,
     }
+    if sandbox_manager.started:
+        result["trace"]["sandbox_start_reason"] = sandbox_manager.first_reason
+        result["trace"]["sandbox_start_ms"] = sandbox_manager.start_ms
     if dispatch_ctx.linearrag_trace:
         result["trace"]["linearrag_general"] = dispatch_ctx.linearrag_trace
     if evidence_token_summary is not None:

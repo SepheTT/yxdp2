@@ -1503,6 +1503,14 @@ class _FakeToolRuntimeSession:
         return artifacts
 
 
+class _NoCancelHostConn:
+    def execute(self, *_args, **_kwargs):
+        return self
+
+    def fetchone(self):
+        return None
+
+
 class TestToolRuntimeRunner(unittest.TestCase):
 
     def test_tool_runtime_prompt_lists_bundle_root_files(self):
@@ -1656,7 +1664,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
                 sandbox_staged_dir=staged_root,
             )
             mock_stage_input.return_value = input_dir
-            mock_create_session.return_value = _FakeToolRuntimeSession()
+            mock_create_session.side_effect = AssertionError("sandbox should not start for direct answers")
             mock_call_llm.return_value = {"content": "done", "tool_calls": []}
 
             result = run_tool_runtime_agent(
@@ -1669,6 +1677,9 @@ class TestToolRuntimeRunner(unittest.TestCase):
             )
 
         self.assertEqual(result["output"], "done")
+        self.assertIs(result["trace"]["sandbox_started"], False)
+        self.assertIsNone(result["sandbox_session_id"])
+        mock_create_session.assert_not_called()
         self.assertEqual(
             mock_call_llm.call_args.kwargs["source_context"],
             {
@@ -1703,7 +1714,21 @@ class TestToolRuntimeRunner(unittest.TestCase):
                 )
                 mock_stage_input.return_value = input_dir
                 mock_create_session.return_value = _FakeToolRuntimeSession()
-                mock_call_llm.return_value = {"content": "done", "tool_calls": []}
+                mock_call_llm.side_effect = [
+                    {
+                        "content": "",
+                        "tool_calls": [
+                            {
+                                "id": "call-write",
+                                "function": {
+                                    "name": "write_file",
+                                    "arguments": json.dumps({"path": "/output/result.txt", "content": "done"}),
+                                },
+                            }
+                        ],
+                    },
+                    {"content": "done", "tool_calls": []},
+                ]
 
                 result = run_tool_runtime_agent(
                     run_id="run-tool-runtime-network-policy",
@@ -1726,6 +1751,76 @@ class TestToolRuntimeRunner(unittest.TestCase):
             {"max_steps": 1, "network_enabled": True}
         )
         self.assertIs(network_disabled, False)
+
+    @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.tool_runtime.network_tools.run_web_search")
+    @patch("app.services.deep_agent_tool_runtime_service.is_web_search_provider_enabled", return_value=True)
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_tool_runtime_web_search_does_not_create_sandbox(
+        self,
+        mock_settings,
+        mock_call_llm,
+        _mock_provider_enabled,
+        mock_run_web_search,
+        mock_create_session,
+        mock_stage_input,
+        _mock_cleanup,
+        _mock_persist,
+    ):
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
+                sandbox_staged_dir=staged_root,
+                tool_runtime_network_tools_enabled=True,
+            )
+            mock_stage_input.return_value = input_dir
+            mock_run_web_search.return_value = {
+                "ok": True,
+                "query": "PPI review",
+                "results": [{"title": "PPI safety", "url": "https://example.com/ppi"}],
+            }
+            mock_call_llm.side_effect = [
+                {
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call-web-search",
+                            "function": {
+                                "name": "web_search",
+                                "arguments": json.dumps({"query": "PPI review", "max_results": 2}),
+                            },
+                        }
+                    ],
+                },
+                {"content": "done", "tool_calls": []},
+            ]
+
+            result = run_tool_runtime_agent(
+                run_id="run-web-search-no-sandbox",
+                system_prompt="system",
+                user_input="search",
+                bound_files=[],
+                agent_policy={"max_steps": 4, "network_enabled": True},
+                version_meta={"bundle_root_path": "/bundle"},
+                host_conn=_NoCancelHostConn(),
+            )
+
+        self.assertEqual(result["output"], "done")
+        self.assertEqual([step["tool"] for step in result["trace"]["steps"]], ["web_search"])
+        self.assertIs(result["trace"]["sandbox_started"], False)
+        self.assertIsNone(result["sandbox_session_id"])
+        mock_create_session.assert_not_called()
 
     @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
     @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
@@ -1756,7 +1851,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
                 sandbox_staged_dir=staged_root,
             )
             mock_stage_input.return_value = input_dir
-            mock_create_session.return_value = _FakeToolRuntimeSession()
+            mock_create_session.side_effect = AssertionError("sandbox should not start for task tools")
             mock_call_llm.side_effect = [
                 {
                     "content": "",
@@ -1806,6 +1901,9 @@ class TestToolRuntimeRunner(unittest.TestCase):
         self.assertIn("task_create", first_tool_names)
         first_system_prompt = mock_call_llm.call_args_list[0].args[0][0]["content"]
         self.assertIn("task_create/task_update/task_list/task_get", first_system_prompt)
+        self.assertIs(result["trace"]["sandbox_started"], False)
+        self.assertIsNone(result["sandbox_session_id"])
+        mock_create_session.assert_not_called()
 
     @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
     @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
@@ -2168,12 +2266,42 @@ class TestToolRuntimeRunner(unittest.TestCase):
         from app.services.deep_agent_tool_runtime_service import (
             _is_blocked_yibao_assemble_command,
             _is_blocked_yibao_final_artifact_write,
+            _yibao_appeal_runtime_active,
             _yibao_appeal_review_type_active,
         )
 
         self.assertTrue(_yibao_appeal_review_type_active({"applicable_review_type": "yibao_compliance"}))
         self.assertTrue(_yibao_appeal_review_type_active({"applicable_review_type": "insurance_appeal"}))
         self.assertFalse(_yibao_appeal_review_type_active({"applicable_review_type": "chart_qc_case_review"}))
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            scripts = root / "scripts"
+            scripts.mkdir()
+            self.assertFalse(
+                _yibao_appeal_runtime_active(
+                    {"applicable_review_type": "yibao_compliance"},
+                    str(root),
+                )
+            )
+            (scripts / "assemble_external_result.py").write_text("print('ok')", encoding="utf-8")
+            self.assertTrue(
+                _yibao_appeal_runtime_active(
+                    {"applicable_review_type": "yibao_compliance"},
+                    str(root),
+                )
+            )
+            self.assertFalse(
+                _yibao_appeal_runtime_active(
+                    {"applicable_review_type": "chart_qc_case_review"},
+                    str(root),
+                )
+            )
+            self.assertFalse(
+                _yibao_appeal_runtime_active(
+                    {"applicable_review_type": "yibao_compliance"},
+                    None,
+                )
+            )
         self.assertTrue(_is_blocked_yibao_final_artifact_write("/output/yibao_appeal_result.json", True))
         self.assertTrue(_is_blocked_yibao_final_artifact_write("/work/validation.json", True))
         self.assertFalse(_is_blocked_yibao_final_artifact_write("/output/audit_result.json", True))
@@ -2418,6 +2546,97 @@ class TestToolRuntimeRunner(unittest.TestCase):
         self.assertNotIn("output_object", result)
         self.assertEqual(json.loads(fake_session.files["/output/result.json"])["findings"][0]["status"], "reasonable")
 
+    def test_tool_runtime_required_coverage_finalizes_without_sandbox_for_host_tools(self):
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir) / "runtime"
+            input_dir = staged_root / "input"
+            input_dir.mkdir(parents=True)
+            bundle_root = Path(tmpdir) / "bundle"
+            refs = bundle_root / "references"
+            refs.mkdir(parents=True)
+            (refs / "required_checks.json").write_text(
+                json.dumps(
+                    {
+                        "required_checks": {
+                            "schema_version": "required_checks_v1",
+                            "mode": "observe",
+                            "checks": [
+                                {
+                                    "check_id": "research.web_search",
+                                    "when": {"always": True},
+                                    "expect": {
+                                        "event": "tool_call",
+                                        "tool": "web_search",
+                                        "args_contains": ["PPI adverse effects"],
+                                    },
+                                    "on_missing": "warning",
+                                }
+                            ],
+                        }
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            with patch("app.services.deep_agent_tool_runtime_service.get_settings") as mock_settings, \
+                 patch("app.services.general_task_service._call_llm_with_tools") as mock_call_llm, \
+                 patch("app.services.deep_agent_tool_runtime_service.is_web_search_provider_enabled", return_value=True), \
+                 patch("app.services.tool_runtime.network_tools.run_web_search") as mock_run_web_search, \
+                 patch("app.services.sandbox_backend_adapter.create_sandbox_session") as mock_create_session, \
+                 patch("app.services.deep_agent_tool_runtime_service.stage_input_files") as mock_stage_input, \
+                 patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir"), \
+                 patch(
+                     "app.services.deep_agent_tool_runtime_service._persist_artifacts",
+                     side_effect=lambda run_id, output_dir, artifacts: artifacts,
+                 ):
+                mock_settings.return_value = SimpleNamespace(
+                    sandbox_image="skill-runtime:latest",
+                    sandbox_timeout_seconds=120,
+                    storage_root=str(staged_root),
+                    sandbox_staged_dir=staged_root,
+                    tool_runtime_network_tools_enabled=True,
+                )
+                mock_stage_input.return_value = input_dir
+                mock_run_web_search.return_value = {
+                    "ok": True,
+                    "query": "PPI adverse effects",
+                    "results": [{"title": "PPI review", "url": "https://example.com/ppi"}],
+                }
+                mock_call_llm.side_effect = [
+                    {
+                        "content": "",
+                        "tool_calls": [
+                            {
+                                "id": "call-web-search-required",
+                                "function": {
+                                    "name": "web_search",
+                                    "arguments": json.dumps({"query": "PPI adverse effects"}),
+                                },
+                            }
+                        ],
+                    },
+                    {"content": "done", "tool_calls": []},
+                ]
+
+                result = run_tool_runtime_agent(
+                    run_id="run-required-coverage-host-only",
+                    system_prompt="system",
+                    user_input="research",
+                    bound_files=[],
+                    agent_policy={"max_steps": 4, "network_enabled": True},
+                    version_meta={"bundle_root_path": str(bundle_root)},
+                    host_conn=_NoCancelHostConn(),
+                )
+
+        coverage = result["trace"]["tool_runtime_required_coverage"]
+        self.assertEqual(coverage["status"], "passed")
+        self.assertEqual(coverage["passed"][0]["check_id"], "research.web_search")
+        self.assertIs(result["trace"]["sandbox_started"], False)
+        self.assertIsNone(result["sandbox_session_id"])
+        mock_create_session.assert_not_called()
+
     @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
     @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
     @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
@@ -2526,7 +2745,21 @@ class TestToolRuntimeRunner(unittest.TestCase):
             )
             mock_stage_input.return_value = input_dir
             mock_create_session.return_value = _FakeToolRuntimeSession()
-            mock_call_llm.return_value = {"content": "done", "tool_calls": []}
+            mock_call_llm.side_effect = [
+                {
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call-list-files",
+                            "function": {
+                                "name": "list_files",
+                                "arguments": json.dumps({"path": "/skill"}),
+                            },
+                        }
+                    ],
+                },
+                {"content": "done", "tool_calls": []},
+            ]
 
             result = run_tool_runtime_agent(
                 run_id="run-existing-repo-storage-bundle",

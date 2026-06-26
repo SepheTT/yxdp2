@@ -94,7 +94,7 @@ class OrchestrationState:
 class SandboxDispatchContext:
     """Mutable sandbox execution state shared by tool handlers and the loop."""
 
-    session: Any
+    session: Any | None
     warnings: list[str]
     trace_steps: list[dict[str, Any]]
     emit: Callable[..., Any]
@@ -110,3 +110,14 @@ class SandboxDispatchContext:
     counters: ToolRuntimeCounters = field(default_factory=ToolRuntimeCounters)
     task_state: RuntimeTaskState = field(default_factory=RuntimeTaskState)
     orchestration_state: OrchestrationState = field(default_factory=OrchestrationState)
+    sandbox_manager: Any | None = None
+
+    def require_session(self, reason: str) -> Any:
+        """Return a live sandbox session, creating it lazily when needed."""
+
+        if self.session is not None:
+            return self.session
+        if self.sandbox_manager is None:
+            raise RuntimeError(f"sandbox session required but no manager is available: {reason}")
+        self.session = self.sandbox_manager.ensure(reason)
+        return self.session
