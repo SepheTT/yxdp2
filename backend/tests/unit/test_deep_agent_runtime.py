@@ -1511,6 +1511,45 @@ class _NoCancelHostConn:
         return None
 
 
+class _CancelledHostConn:
+    def execute(self, *_args, **_kwargs):
+        return self
+
+    def fetchone(self):
+        return {"status": "cancelled", "cancel_requested_at": "2026-06-26T00:00:00Z"}
+
+
+def _tool_call(name: str, arguments: dict, *, call_id: str | None = None) -> dict:
+    return {
+        "id": call_id or f"call-{name}",
+        "function": {
+            "name": name,
+            "arguments": json.dumps(arguments, ensure_ascii=False),
+        },
+    }
+
+
+def _tool_runtime_tools_json(*tools: str) -> str:
+    return json.dumps(
+        {"schema_version": "tool_runtime_tools_v1", "enabled_tools": list(tools)},
+        ensure_ascii=False,
+    )
+
+
+def _synthetic_case_context_snapshot() -> dict:
+    return {
+        "schema_version": "case_context_snapshot_v1",
+        "source": "synthetic_eval",
+        "case_id": "synthetic-case-1",
+        "case_version": 1,
+        "patient_context": {"age": 72},
+        "patient_facts": {"medication": "omeprazole"},
+        "clinical_facts": {"diagnosis": "gerd"},
+        "documents": [{"doc_id": "doc-1", "title": "synthetic summary"}],
+        "warnings": [],
+    }
+
+
 class TestToolRuntimeRunner(unittest.TestCase):
 
     def test_tool_runtime_prompt_lists_bundle_root_files(self):
@@ -1818,6 +1857,421 @@ class TestToolRuntimeRunner(unittest.TestCase):
 
         self.assertEqual(result["output"], "done")
         self.assertEqual([step["tool"] for step in result["trace"]["steps"]], ["web_search"])
+        self.assertIs(result["trace"]["sandbox_started"], False)
+        self.assertIsNone(result["sandbox_session_id"])
+        mock_create_session.assert_not_called()
+
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_tool_runtime_web_fetch_url_safety_does_not_create_sandbox(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_create_session,
+        mock_stage_input,
+        _mock_cleanup,
+    ):
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
+                sandbox_staged_dir=staged_root,
+                tool_runtime_network_tools_enabled=True,
+            )
+            mock_stage_input.return_value = input_dir
+            mock_create_session.side_effect = AssertionError("sandbox should not start for web_fetch URL safety")
+            mock_call_llm.side_effect = [
+                {
+                    "content": "",
+                    "tool_calls": [
+                        _tool_call("web_fetch", {"url": "http://127.0.0.1/"}, call_id="call-web-fetch"),
+                    ],
+                },
+                {"content": "done", "tool_calls": []},
+            ]
+
+            result = run_tool_runtime_agent(
+                run_id="run-web-fetch-safety-no-sandbox",
+                system_prompt="system",
+                user_input="fetch localhost",
+                bound_files=[],
+                agent_policy={"max_steps": 4, "network_enabled": True},
+                version_meta={"bundle_root_path": "/bundle"},
+                host_conn=_NoCancelHostConn(),
+            )
+
+        self.assertEqual(result["output"], "done")
+        self.assertEqual([step["tool"] for step in result["trace"]["steps"]], ["web_fetch"])
+        preview = result["trace"]["steps"][0]["result_preview"]
+        self.assertIn("url_not_allowed", preview)
+        self.assertIn("private_network_target", preview)
+        self.assertIs(result["trace"]["sandbox_started"], False)
+        self.assertIsNone(result["sandbox_session_id"])
+        mock_create_session.assert_not_called()
+
+    @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_tool_runtime_write_file_starts_sandbox_once_and_collects_artifact(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_create_session,
+        mock_stage_input,
+        _mock_cleanup,
+        _mock_persist,
+    ):
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
+                sandbox_staged_dir=staged_root,
+            )
+            mock_stage_input.return_value = input_dir
+            mock_create_session.return_value = _FakeToolRuntimeSession()
+            mock_call_llm.side_effect = [
+                {
+                    "content": "",
+                    "tool_calls": [
+                        _tool_call(
+                            "write_file",
+                            {"path": "/output/lazy-pilot.txt", "content": "lazy sandbox pilot ok\n"},
+                            call_id="call-write",
+                        ),
+                    ],
+                },
+                {"content": "done", "tool_calls": []},
+            ]
+
+            result = run_tool_runtime_agent(
+                run_id="run-write-file-lazy-sandbox",
+                system_prompt="system",
+                user_input="write output",
+                bound_files=[],
+                agent_policy={"max_steps": 4},
+                version_meta={"bundle_root_path": "/bundle"},
+            )
+
+        self.assertEqual(result["output"], "done")
+        self.assertEqual([step["tool"] for step in result["trace"]["steps"]], ["write_file"])
+        self.assertIs(result["trace"]["sandbox_started"], True)
+        self.assertEqual(result["trace"]["sandbox_start_reason"], "tool:write_file")
+        self.assertTrue(result["sandbox_session_id"])
+        self.assertEqual([artifact["path"] for artifact in result["artifacts"]], ["lazy-pilot.txt"])
+        mock_create_session.assert_called_once()
+
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_tool_runtime_cancel_before_first_round_does_not_create_sandbox(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_create_session,
+        mock_stage_input,
+        _mock_cleanup,
+    ):
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
+                sandbox_staged_dir=staged_root,
+            )
+            mock_stage_input.return_value = input_dir
+            mock_create_session.side_effect = AssertionError("sandbox should not start after pre-round cancel")
+            mock_call_llm.side_effect = AssertionError("LLM should not be called after pre-round cancel")
+
+            result = run_tool_runtime_agent(
+                run_id="run-cancel-before-sandbox",
+                system_prompt="system",
+                user_input="cancel",
+                bound_files=[],
+                agent_policy={"max_steps": 4},
+                version_meta={"bundle_root_path": "/bundle"},
+                host_conn=_CancelledHostConn(),
+            )
+
+        self.assertTrue(result["trace"]["cancelled"])
+        self.assertEqual([step["tool"] for step in result["trace"]["steps"]], ["cancel_check"])
+        self.assertIs(result["trace"]["sandbox_started"], False)
+        self.assertIsNone(result["sandbox_session_id"])
+        mock_create_session.assert_not_called()
+        mock_call_llm.assert_not_called()
+
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.tool_runtime.orchestration_tools.fetch_all")
+    @patch("app.services.skill_service.list_skills")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_tool_runtime_list_skills_orchestration_does_not_create_sandbox(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_list_skills,
+        mock_fetch_all,
+        mock_create_session,
+        mock_stage_input,
+        _mock_cleanup,
+    ):
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+        from app.services.default_agent_constants import DEFAULT_AGENT_RUNTIME_ADAPTER, DEFAULT_AGENT_SKILL_ID
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
+                sandbox_staged_dir=staged_root,
+            )
+            mock_stage_input.return_value = input_dir
+            mock_create_session.side_effect = AssertionError("sandbox should not start for list_skills")
+            mock_list_skills.return_value = [
+                {"skill_id": "sk-1", "skill_name": "PPI 点评", "skill_code": "ppi_review"}
+            ]
+            mock_fetch_all.return_value = [
+                {"skill_id": "sk-1", "runtime_mode": "default", "clinical_intent": "PPI review"}
+            ]
+            mock_call_llm.side_effect = [
+                {"content": "", "tool_calls": [_tool_call("list_skills", {"keyword": "PPI"}, call_id="call-list")]},
+                {"content": "done", "tool_calls": []},
+            ]
+
+            result = run_tool_runtime_agent(
+                run_id="run-list-skills-no-sandbox",
+                system_prompt="system",
+                user_input="find skill",
+                bound_files=[],
+                agent_policy={"max_steps": 4, "orchestration_tools_enabled": True},
+                version_meta={
+                    "skill_id": DEFAULT_AGENT_SKILL_ID,
+                    "runtime_adapter": DEFAULT_AGENT_RUNTIME_ADAPTER,
+                    "bundle_root_path": "/bundle",
+                },
+                host_conn=_NoCancelHostConn(),
+            )
+
+        self.assertEqual(result["output"], "done")
+        self.assertEqual([step["tool"] for step in result["trace"]["steps"]], ["list_skills"])
+        self.assertIs(result["trace"]["sandbox_started"], False)
+        self.assertIsNone(result["sandbox_session_id"])
+        mock_create_session.assert_not_called()
+
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_tool_runtime_run_skill_orchestration_early_error_does_not_create_sandbox(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_create_session,
+        mock_stage_input,
+        _mock_cleanup,
+    ):
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+        from app.services.default_agent_constants import DEFAULT_AGENT_RUNTIME_ADAPTER, DEFAULT_AGENT_SKILL_ID
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
+                sandbox_staged_dir=staged_root,
+            )
+            mock_stage_input.return_value = input_dir
+            mock_create_session.side_effect = AssertionError("sandbox should not start for run_skill early validation")
+            mock_call_llm.side_effect = [
+                {"content": "", "tool_calls": [_tool_call("run_skill", {"input_text": "run it"}, call_id="call-run-skill")]},
+                {"content": "done", "tool_calls": []},
+            ]
+
+            result = run_tool_runtime_agent(
+                run_id="run-skill-early-error-no-sandbox",
+                system_prompt="system",
+                user_input="run skill",
+                bound_files=[],
+                agent_policy={"max_steps": 4, "orchestration_tools_enabled": True},
+                version_meta={
+                    "skill_id": DEFAULT_AGENT_SKILL_ID,
+                    "runtime_adapter": DEFAULT_AGENT_RUNTIME_ADAPTER,
+                    "bundle_root_path": "/bundle",
+                },
+                host_conn=_NoCancelHostConn(),
+            )
+
+        self.assertEqual(result["output"], "done")
+        self.assertEqual([step["tool"] for step in result["trace"]["steps"]], ["run_skill"])
+        self.assertIn("skill_target_required", result["trace"]["steps"][0]["result_preview"])
+        self.assertIs(result["trace"]["sandbox_started"], False)
+        self.assertIsNone(result["sandbox_session_id"])
+        mock_create_session.assert_not_called()
+
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_tool_runtime_read_case_context_does_not_create_sandbox(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_create_session,
+        mock_stage_input,
+        _mock_cleanup,
+    ):
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+        from app.services.tool_runtime.run_tool_context import RunToolContext
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
+                sandbox_staged_dir=staged_root,
+                tool_runtime_case_context_enabled=True,
+            )
+            mock_stage_input.return_value = input_dir
+            mock_create_session.side_effect = AssertionError("sandbox should not start for read_case_context")
+            mock_call_llm.side_effect = [
+                {
+                    "content": "",
+                    "tool_calls": [
+                        _tool_call(
+                            "read_case_context",
+                            {"section": "patient_context"},
+                            call_id="call-case-context",
+                        )
+                    ],
+                },
+                {"content": "done", "tool_calls": []},
+            ]
+
+            result = run_tool_runtime_agent(
+                run_id="run-read-case-context-no-sandbox",
+                system_prompt="system",
+                user_input="read case",
+                bound_files=[],
+                agent_policy={"max_steps": 4},
+                version_meta={
+                    "bundle_root_path": "/bundle",
+                    "tool_runtime_tools_json": _tool_runtime_tools_json("read_case_context"),
+                },
+                run_tool_context=RunToolContext.from_run(
+                    run_id="run-read-case-context-no-sandbox",
+                    user_id="u1",
+                    case_context_snapshot=_synthetic_case_context_snapshot(),
+                ),
+            )
+
+        self.assertEqual(result["output"], "done")
+        self.assertEqual([step["tool"] for step in result["trace"]["steps"]], ["read_case_context"])
+        self.assertIs(result["trace"]["sandbox_started"], False)
+        self.assertIsNone(result["sandbox_session_id"])
+        mock_create_session.assert_not_called()
+
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.deep_agent_tool_runtime_service.build_search_skill_kb_runtime_tool")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_tool_runtime_search_skill_kb_does_not_create_sandbox(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_build_kb_tool,
+        mock_create_session,
+        mock_stage_input,
+        _mock_cleanup,
+    ):
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+        from app.services.tool_runtime.registry import ToolBuilder, ToolDispatchResult
+        from app.services.tool_runtime.run_tool_context import RunToolContext
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
+                sandbox_staged_dir=staged_root,
+                tool_runtime_evidence_tokens_enabled=False,
+            )
+            mock_stage_input.return_value = input_dir
+            mock_create_session.side_effect = AssertionError("sandbox should not start for search_skill_kb")
+            mock_build_kb_tool.return_value = ToolBuilder(
+                schema={"type": "function", "function": {"name": "search_skill_kb"}},
+                build_executor=lambda _run_ctx, _dispatch_ctx: lambda _args: ToolDispatchResult(
+                    {"ok": True, "query": "PPI", "results": [], "total": 0}
+                ),
+            )
+            mock_call_llm.side_effect = [
+                {
+                    "content": "",
+                    "tool_calls": [
+                        _tool_call("search_skill_kb", {"query": "PPI"}, call_id="call-search-kb"),
+                    ],
+                },
+                {"content": "done", "tool_calls": []},
+            ]
+
+            result = run_tool_runtime_agent(
+                run_id="run-search-skill-kb-no-sandbox",
+                system_prompt="system",
+                user_input="search kb",
+                bound_files=[],
+                agent_policy={"max_steps": 4},
+                version_meta={
+                    "skill_id": "sk-1",
+                    "bundle_root_path": "/bundle",
+                    "tool_runtime_tools_json": _tool_runtime_tools_json("search_skill_kb"),
+                },
+                run_tool_context=RunToolContext.from_run(run_id="run-search-skill-kb-no-sandbox", user_id="u1"),
+                host_conn=_NoCancelHostConn(),
+            )
+
+        self.assertEqual(result["output"], "done")
+        self.assertEqual([step["tool"] for step in result["trace"]["steps"]], ["search_skill_kb"])
         self.assertIs(result["trace"]["sandbox_started"], False)
         self.assertIsNone(result["sandbox_session_id"])
         mock_create_session.assert_not_called()
