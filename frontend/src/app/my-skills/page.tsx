@@ -48,6 +48,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Share2, Pencil, Play, Sparkles, Clock3, MoreHorizontal, Archive, Trash2, RotateCcw, PackageX } from "lucide-react";
 import { toast } from "sonner";
 
@@ -350,6 +351,7 @@ export default function MySkillsPage(): JSX.Element {
   const [allSkills, setAllSkills] = useState<SkillItem[]>([]);
   const [installs, setInstalls] = useState<SkillInstall[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     void loadAll();
@@ -364,8 +366,10 @@ export default function MySkillsPage(): JSX.Element {
       ]);
       setAllSkills(skillsResult);
       setInstalls(installsResult);
+      setLoadError(null);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "加载技能数据失败");
+      setLoadError(error instanceof Error ? error.message : "加载能力数据失败");
+      toast.error("能力列表加载失败");
     } finally {
       setLoading(false);
     }
@@ -507,6 +511,24 @@ export default function MySkillsPage(): JSX.Element {
                 <TabsTrigger value="shared">共享技能</TabsTrigger>
               </TabsList>
 
+              {!loading && loadError ? (
+                <Alert className="border-warning-border bg-warning-bg/60">
+                  <AlertDescription>
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div>
+                        <div className="font-medium text-foreground">能力列表加载失败</div>
+                        <div className="mt-1 text-sm text-muted-foreground">
+                          {loadError}。请稍后重试；这不是“暂无能力”。
+                        </div>
+                      </div>
+                      <Button variant="outline" size="sm" onClick={() => void loadAll()}>
+                        重新加载
+                      </Button>
+                    </div>
+                  </AlertDescription>
+                </Alert>
+              ) : (
+                <>
               <TabsContent value="created">
                 {loading ? (
                   <LoadingGrid />
@@ -614,6 +636,8 @@ export default function MySkillsPage(): JSX.Element {
                   </div>
                 )}
               </TabsContent>
+                </>
+              )}
             </Tabs>
           </div>
         </section>

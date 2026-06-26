@@ -57,8 +57,16 @@ export default function LegacySkillEditEntryPage() {
   }
 
   return (
-    <div className="flex min-h-[50vh] items-center justify-center">
-      <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+    <div className="flex min-h-[50vh] items-center justify-center px-6">
+      <div className="max-w-sm text-center">
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+          <Loader2 className="h-6 w-6 animate-spin" />
+        </div>
+        <h1 className="mt-5 text-base font-semibold text-foreground">正在进入能力编辑器</h1>
+        <p className="mt-2 text-sm leading-6 text-muted-foreground">
+          正在确认能力信息，并为你打开编辑页面。
+        </p>
+      </div>
     </div>
   );
 }

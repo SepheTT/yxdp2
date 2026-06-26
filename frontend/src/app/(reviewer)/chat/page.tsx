@@ -6,6 +6,25 @@ import { Loader2, RefreshCcw } from "lucide-react";
 import { createChatSession, listChatSessions } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 
+const OPEN_RECENT_TIMEOUT_MS = 6000;
+const CREATE_SESSION_TIMEOUT_MS = 6000;
+
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = window.setTimeout(() => reject(new Error(message)), timeoutMs);
+    promise.then(
+      (value) => {
+        window.clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        window.clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
 export default function ChatIndexPage() {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
@@ -19,19 +38,34 @@ export default function ChatIndexPage() {
       setLoading(true);
       setError(null);
       try {
-        const result = await listChatSessions(1, 0);
+        const result = await withTimeout(
+          listChatSessions(1, 0),
+          OPEN_RECENT_TIMEOUT_MS,
+          "打开最近会话超时",
+        );
         const latestSession = result.items[0];
         if (cancelled) return;
         if (latestSession?.session_id) {
           router.replace(`/chat/${latestSession.session_id}`);
           return;
         }
-        const created = await createChatSession();
+      } catch {
+        // Recent-session lookup is a convenience. If it is slow or unavailable,
+        // fall through and open a new session instead of trapping users here.
+      }
+
+      try {
+        if (cancelled) return;
+        const created = await withTimeout(
+          createChatSession(),
+          CREATE_SESSION_TIMEOUT_MS,
+          "创建新会话超时",
+        );
         if (cancelled) return;
         router.replace(`/chat/${created.session_id}`);
       } catch (err) {
         if (cancelled) return;
-        setError(err instanceof Error ? err.message : "打开最近会话失败");
+        setError(err instanceof Error ? err.message : "没有打开最近会话，你可以重新尝试。");
         setLoading(false);
       }
     }
@@ -52,7 +86,7 @@ export default function ChatIndexPage() {
             </div>
             <h1 className="mt-5 text-lg font-semibold text-foreground">正在打开最近会话</h1>
             <p className="mt-2 text-sm leading-6 text-muted-foreground">
-              如果没有历史会话，系统会自动为你创建一个新的对话。
+              如果最近会话没有及时打开，系统会直接为你创建一个新的对话。
             </p>
           </>
         ) : (
@@ -60,7 +94,7 @@ export default function ChatIndexPage() {
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-danger-bg text-danger-fg">
               <RefreshCcw className="h-5 w-5" />
             </div>
-            <h1 className="mt-5 text-lg font-semibold text-foreground">打开会话失败</h1>
+            <h1 className="mt-5 text-lg font-semibold text-foreground">没有打开会话</h1>
             <p className="mt-2 text-sm leading-6 text-muted-foreground">
               {error || "请稍后重试。"}
             </p>

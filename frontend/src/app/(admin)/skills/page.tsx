@@ -138,6 +138,7 @@ export default function SkillsPage(): JSX.Element {
   >(null);
   const [skills, setSkills] = useState<SkillItem[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [repoDrawerOpen, setRepoDrawerOpen] = useState(false);
   const [keyword, setKeyword] = useState("");
   const [filterCategory, setFilterCategory] = useState<string>("__all__");
@@ -163,9 +164,11 @@ export default function SkillsPage(): JSX.Element {
     try {
       const result = await listSkills({ ...filters, include_run_summary: true });
       setSkills(result);
+      setLoadError(null);
       setCurrentPage(1);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "加载技能失败");
+      setLoadError(error instanceof Error ? error.message : "技能列表加载失败");
+      toast.error("技能列表加载失败");
     } finally {
       setLoading(false);
     }
@@ -535,7 +538,25 @@ export default function SkillsPage(): JSX.Element {
               </ToolbarField>
             </ListToolbar>
 
-            {loading && skills.length === 0 ? (
+            {!loading && loadError ? (
+              <div className="px-6 py-6">
+                <Alert className="border-warning-border bg-warning-bg/60">
+                  <AlertDescription>
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div>
+                        <div className="font-medium text-foreground">技能列表加载失败</div>
+                        <div className="mt-1 text-sm text-muted-foreground">
+                          {loadError}。请稍后重试；这不是“没有技能”。
+                        </div>
+                      </div>
+                      <Button variant="outline" size="sm" onClick={() => void load()}>
+                        重新加载
+                      </Button>
+                    </div>
+                  </AlertDescription>
+                </Alert>
+              </div>
+            ) : loading && skills.length === 0 ? (
               <SectionSkeleton variant="table" />
             ) : paginatedSkills.length === 0 ? (
               <div className="px-6 py-6">

@@ -154,6 +154,13 @@ def _normalize_skill_kind(raw: Any, *, runtime_mode: str = "default") -> str:
     return "workflow" if runtime_mode == "workflow" else "package"
 
 
+def _coerce_skill_kind(raw: Any, *, runtime_mode: str = "default") -> str:
+    try:
+        return _normalize_skill_kind(raw, runtime_mode=runtime_mode)
+    except ValueError:
+        return _normalize_skill_kind(None, runtime_mode=runtime_mode)
+
+
 def _normalize_domain_engine(raw: Any, *, execution_profile: str = "") -> str:
     value = str(raw or "").strip().lower()
     if value:
@@ -161,6 +168,13 @@ def _normalize_domain_engine(raw: Any, *, execution_profile: str = "") -> str:
             raise ValueError("domain_engine must be general or clinical")
         return value
     return "general" if str(execution_profile or "").strip() == "general_flexible" else "clinical"
+
+
+def _coerce_domain_engine(raw: Any, *, execution_profile: str = "") -> str:
+    try:
+        return _normalize_domain_engine(raw, execution_profile=execution_profile)
+    except ValueError:
+        return _normalize_domain_engine(None, execution_profile=execution_profile)
 
 
 def _normalize_capability_family(
@@ -207,6 +221,21 @@ def _normalize_runtime_adapter(raw: Any, *, execution_profile: str = "", runtime
     if str(execution_profile or "").strip() == "medical_strict":
         return "clinical_case"
     return "prompt"
+
+
+def _coerce_runtime_adapter(raw: Any, *, execution_profile: str = "", runtime_mode: str = "default") -> str:
+    try:
+        return _normalize_runtime_adapter(
+            raw,
+            execution_profile=execution_profile,
+            runtime_mode=runtime_mode,
+        )
+    except ValueError:
+        return _normalize_runtime_adapter(
+            None,
+            execution_profile=execution_profile,
+            runtime_mode=runtime_mode,
+        )
 
 
 def _normalize_entry_shell_policy(raw: Any, *, field_name: str = "entry_shell_policy") -> str:
@@ -274,8 +303,8 @@ def _apply_skill_canonical_fields(skill: dict[str, Any], version: dict[str, Any]
         execution_profile=str(item.get("execution_profile") or ""),
     )
     item["capability_type"] = normalize_capability_type(item.get("capability_type"))
-    item["skill_kind"] = _normalize_skill_kind(item.get("skill_kind"), runtime_mode=runtime_mode)
-    item["domain_engine"] = _normalize_domain_engine(
+    item["skill_kind"] = _coerce_skill_kind(item.get("skill_kind"), runtime_mode=runtime_mode)
+    item["domain_engine"] = _coerce_domain_engine(
         item.get("domain_engine"),
         execution_profile=str(item.get("execution_profile") or ""),
     )
@@ -288,7 +317,7 @@ def _apply_skill_canonical_fields(skill: dict[str, Any], version: dict[str, Any]
     item["domain_profile"] = loads_json(item.get("domain_profile_json"), None)
     item["default_launch_contract"] = loads_json(item.get("default_launch_contract_json"), None)
     if version:
-        item["runtime_adapter"] = _normalize_runtime_adapter(
+        item["runtime_adapter"] = _coerce_runtime_adapter(
             version.get("runtime_adapter"),
             execution_profile=str(item.get("execution_profile") or ""),
             runtime_mode=runtime_mode,
@@ -309,18 +338,11 @@ def _resolve_runner_scope_for_skill(
     item = dict(skill or {})
     if version:
         runtime_mode = str(version.get("runtime_mode") or "default")
-        try:
-            item["runtime_adapter"] = _normalize_runtime_adapter(
-                version.get("runtime_adapter"),
-                execution_profile=str(item.get("execution_profile") or ""),
-                runtime_mode=runtime_mode,
-            )
-        except ValueError:
-            item["runtime_adapter"] = _normalize_runtime_adapter(
-                None,
-                execution_profile=str(item.get("execution_profile") or ""),
-                runtime_mode=runtime_mode,
-            )
+        item["runtime_adapter"] = _coerce_runtime_adapter(
+            version.get("runtime_adapter"),
+            execution_profile=str(item.get("execution_profile") or ""),
+            runtime_mode=runtime_mode,
+        )
 
     runtime_adapter = str(item.get("runtime_adapter") or "").strip().lower()
     domain_engine = str(item.get("domain_engine") or "").strip().lower()
@@ -1117,7 +1139,7 @@ def get_skill_detail(conn, skill_id: str) -> Optional[dict]:
         launch_contract=skill["launch_contract"],
     )
     if best_version:
-        skill["runtime_adapter"] = _normalize_runtime_adapter(
+        skill["runtime_adapter"] = _coerce_runtime_adapter(
             best_version.get("runtime_adapter"),
             execution_profile=str(skill.get("execution_profile") or ""),
             runtime_mode=str(best_version.get("runtime_mode") or "default"),
