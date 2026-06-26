@@ -15,6 +15,36 @@ class DefaultAgentPreflightServiceTests(unittest.TestCase):
         self.assertEqual(decision.matched_rule, "simple_message")
         self.assertEqual(decision.confidence, "high")
 
+    def test_translation_request_routes_direct_chat(self):
+        decision = decide_default_agent_route(
+            user_message="把这句话翻译成英文：质子泵抑制剂",
+            runtime_file_ids=[],
+            has_default_skill=False,
+        )
+
+        self.assertEqual(decision.route, "direct_chat")
+        self.assertEqual(decision.matched_rule, "simple_message")
+
+    def test_explanation_request_routes_direct_chat(self):
+        decision = decide_default_agent_route(
+            user_message="解释一下 PPI 是什么",
+            runtime_file_ids=[],
+            has_default_skill=False,
+        )
+
+        self.assertEqual(decision.route, "direct_chat")
+        self.assertEqual(decision.matched_rule, "simple_message")
+
+    def test_definition_request_routes_direct_chat(self):
+        decision = decide_default_agent_route(
+            user_message="质子泵抑制剂的定义是什么",
+            runtime_file_ids=[],
+            has_default_skill=False,
+        )
+
+        self.assertEqual(decision.route, "direct_chat")
+        self.assertEqual(decision.matched_rule, "simple_message")
+
     def test_empty_message_routes_direct_chat(self):
         decision = decide_default_agent_route(
             user_message="  ",

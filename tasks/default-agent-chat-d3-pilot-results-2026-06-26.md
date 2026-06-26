@@ -29,6 +29,8 @@ Continue pilot. D3 routing passed.
 
 No D3 rollback is recommended. The pilot found one non-D3 execution note: Case 4 correctly routed to Default Agent and matched `operational_request`, but the Default Agent run later failed because the external LLM `/chat/completions` request returned HTTP 400. That is a runtime/provider issue, not a preflight routing failure.
 
+Follow-up pilot note: after this checklist, a smaller pilot found one false negative: `写个 Python 程序算 BMI` routed to `direct_chat`. Commit `cb800fb9 fix: route code generation requests to default agent` added code/program generation wording to the `file_or_artifact` rule and verified the prompt now routes to `agent_run`.
+
 ## Summary Table
 
 | Case | Session | Expected | Actual | Result |
