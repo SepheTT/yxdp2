@@ -1249,7 +1249,22 @@ def create_skill(conn, payload: dict) -> str:
     return skill_id
 
 
-def create_skill_version(conn, skill_id: str, payload: dict) -> str:
+def agent_policy_requests_network(agent_policy: Any) -> bool:
+    return isinstance(agent_policy, dict) and agent_policy.get("network_enabled") is True
+
+
+def assert_network_policy_edit_allowed(agent_policy: Any, *, caller_is_admin: bool = False) -> None:
+    if agent_policy_requests_network(agent_policy) and not caller_is_admin:
+        raise ValueError("network_permission_admin_required")
+
+
+def create_skill_version(
+    conn,
+    skill_id: str,
+    payload: dict,
+    *,
+    caller_is_admin: bool = False,
+) -> str:
     skill_row = fetch_one(
         conn,
         "SELECT skill_id, execution_profile, skill_scope, capability_type, applicable_review_type FROM skills WHERE skill_id = %s",
@@ -1300,6 +1315,7 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
         execution_protocol = "code_block_v1"
 
     agent_policy = None if runtime_mode == "workflow" else payload.get("agent_policy")
+    assert_network_policy_edit_allowed(agent_policy, caller_is_admin=caller_is_admin)
     agent_policy_json = dumps_json(agent_policy) if agent_policy else None
     runtime_adapter = _normalize_runtime_adapter(
         payload.get("runtime_adapter"),
@@ -1660,6 +1676,7 @@ def create_skill_from_markdown(
     file_name: str,
     markdown_text: str,
     overrides: Optional[dict] = None,
+    caller_is_admin: bool = False,
 ) -> dict:
     content = _normalize_text(markdown_text)
     if not content:
@@ -1686,14 +1703,31 @@ def create_skill_from_markdown(
         )
 
     if execution_profile == "general_flexible":
-        return _create_general_skill(conn, file_name, content, parse_result, overrides, raw_text=markdown_text)
+        return _create_general_skill(
+            conn,
+            file_name,
+            content,
+            parse_result,
+            overrides,
+            raw_text=markdown_text,
+            caller_is_admin=caller_is_admin,
+        )
 
     # Medical path: pass body (sans frontmatter) to avoid frontmatter polluting rule extraction
     medical_content = parse_result.body if parse_result else content
     return _create_medical_skill(conn, file_name, medical_content, parse_result, overrides, raw_text=markdown_text)
 
 
-def _create_general_skill(conn, file_name: str, content: str, parse_result, overrides: dict, *, raw_text: str = "") -> dict:
+def _create_general_skill(
+    conn,
+    file_name: str,
+    content: str,
+    parse_result,
+    overrides: dict,
+    *,
+    raw_text: str = "",
+    caller_is_admin: bool = False,
+) -> dict:
     """General skill path: store full SKILL.md, skip rule extraction/compilation."""
     skill_name = str(overrides.get("skill_name") or _extract_markdown_title(content, file_name)).strip()[:120]
     requested_code = str(overrides.get("skill_code") or "").strip()
@@ -1781,6 +1815,7 @@ def _create_general_skill(conn, file_name: str, content: str, parse_result, over
         skill_meta=_skill_meta,
         package_id=package_id,
         is_published=not materialize_package,
+        caller_is_admin=caller_is_admin,
     )
     update_skill_package_materialization(
         conn,
@@ -1852,6 +1887,7 @@ def _create_general_version(
     skill_meta: dict | None = None,
     package_id: str | None = None,
     is_published: bool = True,
+    caller_is_admin: bool = False,
 ) -> str:
     """Create skill_version for a general_flexible skill with markdown round-trip metadata."""
     version_id = str(uuid.uuid4())
@@ -1866,6 +1902,7 @@ def _create_general_version(
     if runtime_mode != "deep_agent" or execution_protocol not in ("code_block_v1", "tool_runtime_v1"):
         execution_protocol = "code_block_v1"
     agent_policy = overrides.get("agent_policy")
+    assert_network_policy_edit_allowed(agent_policy, caller_is_admin=caller_is_admin)
     agent_policy_json = dumps_json(agent_policy) if agent_policy else None
     tool_runtime_tools = normalize_tool_runtime_tools(
         overrides.get("tool_runtime_tools"),

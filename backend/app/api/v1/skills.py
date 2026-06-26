@@ -395,6 +395,7 @@ def _raise_for_value_error(exc: ValueError) -> None:
         "publish_restricted_requires_approval_token",
         "approve_next_publish_forbidden",
         "lift_restriction_forbidden",
+        "network_permission_admin_required",
     }:
         raise HTTPException(status_code=403, detail=raw) from exc
     if raw in {
@@ -657,6 +658,7 @@ async def import_markdown_to_skill(
                 "owner_user_id": user_id,
                 "department_id": current_user.department if hasattr(current_user, "department") else None,
             },
+            caller_is_admin=True,
         )
     except ValueError as exc:
         _raise_for_value_error(exc)
@@ -3084,19 +3086,39 @@ async def save_weighted_scoring_light_edit(
 
 
 @router.post("/{skill_id}/versions")
-def create_skill_version_item(skill_id: str, payload: CreateSkillVersionRequest, conn=Depends(get_db)):
+def create_skill_version_item(
+    skill_id: str,
+    payload: CreateSkillVersionRequest,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
     try:
-        version_id = create_skill_version(conn, skill_id, payload.model_dump(exclude_unset=True))
+        version_id = create_skill_version(
+            conn,
+            skill_id,
+            payload.model_dump(exclude_unset=True),
+            caller_is_admin=current_user.role == "admin",
+        )
     except ValueError as exc:
         _raise_for_value_error(exc)
     return ok({"version_id": version_id})
 
 
 @router.post("/{skill_id}/versions/save-and-publish")
-def save_and_publish_version(skill_id: str, payload: CreateSkillVersionRequest, conn=Depends(get_db)):
+def save_and_publish_version(
+    skill_id: str,
+    payload: CreateSkillVersionRequest,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
     """Atomic create + publish for InlineSkillEditor."""
     try:
-        version_id = create_skill_version(conn, skill_id, payload.model_dump(exclude_unset=True))
+        version_id = create_skill_version(
+            conn,
+            skill_id,
+            payload.model_dump(exclude_unset=True),
+            caller_is_admin=current_user.role == "admin",
+        )
         warnings = publish_version(conn, skill_id, version_id, release_note="编辑器保存", caller="skills_save_and_publish")
     except ValueError as exc:
         _raise_for_value_error(exc)
@@ -3423,6 +3445,7 @@ async def import_skill_from_url(
                 "owner_user_id": user_id,
                 "department_id": current_user.department if hasattr(current_user, "department") else None,
             },
+            caller_is_admin=True,
         )
     except ValueError as exc:
         _raise_for_value_error(exc)

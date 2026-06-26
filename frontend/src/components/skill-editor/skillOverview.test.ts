@@ -156,7 +156,7 @@ void (async () => {
 
     assert.equal(capability(overview, "运行方式").note, "沙箱脚本执行");
     assert.equal(capability(overview, "允许脚本执行").state, "enabled");
-    assert.equal(capability(overview, "允许联网").state, "disabled");
+    assert.equal(capability(overview, "允许访问互联网").state, "disabled");
     assert.equal(capability(overview, "最大执行步骤").note, "12 步");
     assert.equal(overview.requirements.some((item) => item.label === "运行 bundle"), false);
   });
@@ -276,9 +276,9 @@ void (async () => {
     );
 
     assert.equal(capability(nullPolicyOverview, "显示任务进度").state, "unknown");
-    assert.equal(capability(nullPolicyOverview, "允许联网").state, "unknown");
+    assert.equal(capability(nullPolicyOverview, "允许访问互联网").state, "unknown");
     assert.equal(capability(invalidPolicyOverview, "显示任务进度").state, "unknown");
-    assert.equal(capability(invalidPolicyOverview, "允许联网").state, "unknown");
+    assert.equal(capability(invalidPolicyOverview, "允许访问互联网").state, "unknown");
   });
 
   await test("clinical event task progress config is detectable but not effective", () => {
@@ -360,7 +360,7 @@ void (async () => {
     const labels = overview.capabilities.map((item) => item.label);
 
     assert.equal(labels.includes("显示任务进度"), false);
-    assert.equal(labels.includes("允许联网"), false);
+    assert.equal(labels.includes("允许访问互联网"), false);
     assert.equal(labels.includes("允许脚本执行"), false);
     assert.equal(labels.includes("最大执行步骤"), false);
     assert.ok(overview.capabilities.every((item) => item.visibility === "public"));

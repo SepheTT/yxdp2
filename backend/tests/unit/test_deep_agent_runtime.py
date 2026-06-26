@@ -89,6 +89,110 @@ class TestMedicalStrictNoRegression(unittest.TestCase):
         self.assertTrue(vid)
 
 
+class TestAgentNetworkPolicyPermissions(unittest.TestCase):
+    """Network access is admin-controlled at the service/API policy boundary."""
+
+    @patch(f"{_SKILL_SVC}.fetch_one")
+    @patch(f"{_SKILL_SVC}.execute")
+    def test_create_version_network_enabled_requires_admin(self, mock_exec, mock_fetch):
+        from app.services.skill_service import create_skill_version
+
+        mock_fetch.side_effect = [
+            {"skill_id": "sk-general", "execution_profile": "general_flexible"},
+            None,
+            None,
+            None,
+        ]
+
+        with self.assertRaises(ValueError) as ctx:
+            create_skill_version(
+                _mock_conn(),
+                "sk-general",
+                {
+                    "runtime_mode": "deep_agent",
+                    "version_label": "v1",
+                    "agent_policy": {
+                        "sandbox_image": "skill-runtime:latest",
+                        "allow_code_execution": True,
+                        "max_steps": 12,
+                        "network_enabled": True,
+                    },
+                },
+            )
+
+        self.assertEqual(str(ctx.exception), "network_permission_admin_required")
+        mock_exec.assert_not_called()
+
+    @patch(f"{_SKILL_SVC}.fetch_one")
+    @patch(f"{_SKILL_SVC}.execute")
+    def test_create_version_network_enabled_admin_ok(self, mock_exec, mock_fetch):
+        from app.services.skill_service import create_skill_version
+
+        mock_fetch.side_effect = [
+            {"skill_id": "sk-general", "execution_profile": "general_flexible"},
+            None,
+            None,
+            None,
+        ]
+
+        version_id = create_skill_version(
+            _mock_conn(),
+            "sk-general",
+            {
+                "runtime_mode": "deep_agent",
+                "version_label": "v1",
+                "agent_policy": {
+                    "sandbox_image": "skill-runtime:latest",
+                    "allow_code_execution": True,
+                    "max_steps": 12,
+                    "network_enabled": True,
+                },
+            },
+            caller_is_admin=True,
+        )
+
+        self.assertTrue(version_id)
+        self.assertTrue(mock_exec.called)
+
+    @patch("app.api.v1.skill_test.subprocess.run")
+    def test_prompt_test_network_override_requires_admin(self, mock_subprocess):
+        from app.api.v1.skill_test import _validate_deep_agent_policy
+
+        mock_subprocess.return_value = MagicMock(returncode=0)
+        _policy, errors = _validate_deep_agent_policy(
+            {
+                "sandbox_image": "skill-runtime:latest",
+                "allow_code_execution": True,
+                "max_steps": 12,
+                "network_enabled": True,
+            },
+            default_image="skill-runtime:latest",
+            caller_is_admin=False,
+            enforce_network_admin=True,
+        )
+
+        self.assertIn("network_permission_admin_required", errors)
+
+    @patch("app.api.v1.skill_test.subprocess.run")
+    def test_prompt_test_existing_network_policy_can_be_validated_by_member(self, mock_subprocess):
+        from app.api.v1.skill_test import _validate_deep_agent_policy
+
+        mock_subprocess.return_value = MagicMock(returncode=0)
+        _policy, errors = _validate_deep_agent_policy(
+            {
+                "sandbox_image": "skill-runtime:latest",
+                "allow_code_execution": True,
+                "max_steps": 12,
+                "network_enabled": True,
+            },
+            default_image="skill-runtime:latest",
+            caller_is_admin=False,
+            enforce_network_admin=False,
+        )
+
+        self.assertNotIn("network_permission_admin_required", errors)
+
+
 # ─── 2. general_flexible/default no regression ──────────────────────
 
 
@@ -1574,6 +1678,54 @@ class TestToolRuntimeRunner(unittest.TestCase):
                 "run_id": "run-tool-runtime-attribution",
             },
         )
+
+    def _run_tool_runtime_network_policy(self, agent_policy: dict) -> bool:
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            with patch("app.services.deep_agent_tool_runtime_service.get_settings") as mock_settings, \
+                 patch("app.services.general_task_service._call_llm_with_tools") as mock_call_llm, \
+                 patch("app.services.sandbox_backend_adapter.create_sandbox_session") as mock_create_session, \
+                 patch("app.services.deep_agent_tool_runtime_service.stage_input_files") as mock_stage_input, \
+                 patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir"), \
+                 patch(
+                     "app.services.deep_agent_tool_runtime_service._persist_artifacts",
+                     side_effect=lambda run_id, output_dir, artifacts: artifacts,
+                 ):
+                mock_settings.return_value = SimpleNamespace(
+                    sandbox_image="skill-runtime:latest",
+                    sandbox_timeout_seconds=120,
+                    storage_root=str(staged_root),
+                    sandbox_staged_dir=staged_root,
+                )
+                mock_stage_input.return_value = input_dir
+                mock_create_session.return_value = _FakeToolRuntimeSession()
+                mock_call_llm.return_value = {"content": "done", "tool_calls": []}
+
+                result = run_tool_runtime_agent(
+                    run_id="run-tool-runtime-network-policy",
+                    system_prompt="system",
+                    user_input="answer",
+                    bound_files=[],
+                    agent_policy=agent_policy,
+                    version_meta={"bundle_root_path": "/bundle"},
+                )
+
+            self.assertEqual(result["output"], "done")
+            return mock_create_session.call_args.kwargs["network_disabled"]
+
+    def test_tool_runtime_missing_network_policy_defaults_to_network_disabled(self):
+        network_disabled = self._run_tool_runtime_network_policy({"max_steps": 1})
+        self.assertIs(network_disabled, True)
+
+    def test_tool_runtime_explicit_network_policy_enables_network(self):
+        network_disabled = self._run_tool_runtime_network_policy(
+            {"max_steps": 1, "network_enabled": True}
+        )
+        self.assertIs(network_disabled, False)
 
     @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
     @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
@@ -4689,6 +4841,42 @@ class TestAgentLoopContextPreservation(unittest.TestCase):
         mock_session.collect_output_artifacts.return_value = []
         mock_session.last_stdout_was_truncated = False
         return mock_settings, mock_session
+
+    def _run_deep_agent_network_policy(self, agent_policy: dict) -> bool:
+        from app.services.general_agent_runtime_service import run_deep_agent
+
+        mock_settings_obj, mock_session = self._make_mocks()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            input_dir = Path(tmpdir) / "input"
+            input_dir.mkdir()
+            mock_settings_obj.sandbox_staged_dir = str(Path(tmpdir) / "staged")
+            mock_settings_obj.storage_root = str(Path(tmpdir) / "storage")
+            with patch(f"{_AGENT_SVC}.cleanup_staged_dir"), \
+                 patch(f"{_AGENT_SVC}.stage_input_files", return_value=input_dir), \
+                 patch(f"{_AGENT_SVC}.get_settings", return_value=mock_settings_obj), \
+                 patch("app.services.sandbox_backend_adapter.create_sandbox_session", return_value=mock_session) as mock_create_session, \
+                 patch("app.services.general_task_service.call_llm_raw_messages", return_value="done"):
+                result = run_deep_agent(
+                    run_id="run-deep-agent-network-policy",
+                    system_prompt="system",
+                    user_input="answer",
+                    bound_files=[],
+                    agent_policy=agent_policy,
+                    version_meta={},
+                )
+
+        self.assertEqual(result["output"], "done")
+        return mock_create_session.call_args.kwargs["network_disabled"]
+
+    def test_deep_agent_missing_network_policy_defaults_to_network_disabled(self):
+        network_disabled = self._run_deep_agent_network_policy({"max_steps": 1})
+        self.assertIs(network_disabled, True)
+
+    def test_deep_agent_explicit_network_policy_enables_network(self):
+        network_disabled = self._run_deep_agent_network_policy(
+            {"max_steps": 1, "network_enabled": True}
+        )
+        self.assertIs(network_disabled, False)
 
     @patch(f"{_AGENT_SVC}.cleanup_staged_dir")
     @patch(f"{_AGENT_SVC}.stage_input_files")

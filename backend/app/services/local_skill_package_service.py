@@ -30,7 +30,10 @@ from app.services.portable_method_package_contract import (
     is_portable_package_schema_version,
     validate_portable_package_files,
 )
-from app.services.skill_service import create_skill_from_markdown
+from app.services.skill_service import (
+    assert_network_policy_edit_allowed,
+    create_skill_from_markdown,
+)
 from app.skills_runtime.skillmd_parser import parse_skill_md
 from app.services.compatibility_scanner import scan_bundle
 
@@ -474,6 +477,7 @@ def materialize_local_skill_package(
             else None
         ),
     )
+    assert_network_policy_edit_allowed(agent_policy, caller_is_admin=is_admin)
 
     overrides = dict(parse_result.overrides)
     overrides.update({
@@ -516,6 +520,7 @@ def materialize_local_skill_package(
         file_name="SKILL.md",
         markdown_text=skill_md,
         overrides=overrides,
+        caller_is_admin=is_admin,
     )
     skill_id = str(result["skill_id"])
     version_id = str(result["version_id"])

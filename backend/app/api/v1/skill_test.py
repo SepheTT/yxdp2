@@ -128,9 +128,13 @@ def _validate_deep_agent_policy(
     *,
     default_image: str,
     execution_protocol: str = "code_block_v1",
+    caller_is_admin: bool = False,
+    enforce_network_admin: bool = False,
 ) -> tuple[dict, list[str]]:
     errors: list[str] = []
     resolved_policy = dict(policy or {})
+    if enforce_network_admin and resolved_policy.get("network_enabled") is True and not caller_is_admin:
+        errors.append("network_permission_admin_required")
     image = str(resolved_policy.get("sandbox_image") or default_image).strip()
     resolved_policy["sandbox_image"] = image
 
@@ -388,9 +392,13 @@ async def api_test_prompt(
                 policy_input,
                 default_image=settings.sandbox_image,
                 execution_protocol=execution_protocol,
+                caller_is_admin=_current_user.is_admin,
+                enforce_network_admin=req.agent_policy is not None,
             )
             if policy_errors:
                 _release_test_slot(user_id)
+                if "network_permission_admin_required" in policy_errors:
+                    raise HTTPException(403, "network_permission_admin_required")
                 raise HTTPException(422, "; ".join(policy_errors))
 
             # Probe Node.js on the selected image when skill requires node_runtime

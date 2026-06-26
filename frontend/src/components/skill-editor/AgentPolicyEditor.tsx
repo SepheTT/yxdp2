@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { useAuth } from "@/lib/auth-context";
 
 type AgentPolicyEditorProps = {
   value: string;
@@ -33,9 +34,11 @@ export function AgentPolicyEditor({
   onTextChange,
   onPolicyChange,
 }: AgentPolicyEditorProps): JSX.Element {
+  const { user } = useAuth();
   const [error, setError] = useState<string | null>(null);
   const policy = useMemo(() => parsePolicy(value), [value]);
   const showTaskToolsControl = executionProtocol === "tool_runtime_v1";
+  const canEditNetworkPolicy = user?.role === "admin";
 
   function updatePolicy(next: Record<string, unknown>): void {
     const text = stringifyPolicy(next);
@@ -116,14 +119,16 @@ export function AgentPolicyEditor({
         </div>
         <div className="space-y-1 rounded-md border border-border-faint bg-background px-3 py-2">
           <div className="flex items-center justify-between gap-3">
-            <span className="text-xs font-medium text-muted-foreground">允许联网</span>
+            <span className="text-xs font-medium text-muted-foreground">允许访问互联网</span>
             <Switch
               checked={policy.network_enabled === true}
+              disabled={!canEditNetworkPolicy}
               onCheckedChange={(checked) => updateBoolean("network_enabled", checked)}
             />
           </div>
           <p className="text-[11px] leading-4 text-muted-foreground">
-            开启后运行时可进行 HTTP 请求；默认不要依赖外部网络。
+            开启后这个 Skill 可以访问公开网页；默认关闭，只在科研、法规、公开资料检索等场景打开。
+            {!canEditNetworkPolicy ? " 首轮试点仅管理员可调整。" : ""}
           </p>
         </div>
         {showTaskToolsControl ? (
@@ -151,11 +156,14 @@ export function AgentPolicyEditor({
         />
       </label>
       <details className="rounded-md border border-border-faint bg-background px-3 py-2">
-        <summary className="cursor-pointer text-xs font-medium text-foreground">高级 JSON</summary>
+        <summary className="cursor-pointer text-xs font-medium text-foreground">
+          高级 JSON{!canEditNetworkPolicy ? "（管理员可编辑）" : ""}
+        </summary>
         <Textarea
           className="mt-2 resize-none font-mono text-sm"
           rows={6}
           value={value}
+          disabled={!canEditNetworkPolicy}
           onChange={(event) => {
             onTextChange(event.target.value);
             setError(null);

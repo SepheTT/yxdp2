@@ -430,7 +430,7 @@ function buildCapabilities(
   if (runtimeMode === "deep_agent") {
     capabilities.push(
       policyBooleanCapability("允许脚本执行", "allow_code_execution", policy),
-      policyBooleanCapability("允许联网", "network_enabled", policy),
+      policyBooleanCapability("允许访问互联网", "network_enabled", policy),
       policyNumberCapability("最大执行步骤", "max_steps", "步", policy),
       policyNumberCapability("最长运行时间", "timeout_seconds", "秒", policy),
     );

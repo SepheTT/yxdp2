@@ -1425,6 +1425,7 @@ def _execute_create_skill(args: Dict[str, Any], *, context: Any = None) -> str:
     skill_category = args.get("skill_category") or ("workflow" if runtime_mode == "workflow" else "general")
     applicable_review_type = args.get("applicable_review_type") or "general_task"
     user_id = (context or {}).get("user_id", "system")
+    caller_is_admin = bool((context or {}).get("caller_is_admin"))
 
     max_retries = 5
     skill_id = version_id = None
@@ -1470,7 +1471,12 @@ def _execute_create_skill(args: Dict[str, Any], *, context: Any = None) -> str:
                         version_payload["runtime_mode"] = args["runtime_mode"]
                     if "agent_policy" in args:
                         version_payload["agent_policy"] = args["agent_policy"]
-                version_id = create_skill_version(conn, skill_id, version_payload)
+                version_id = create_skill_version(
+                    conn,
+                    skill_id,
+                    version_payload,
+                    caller_is_admin=caller_is_admin,
+                )
                 now = utc_now_iso()
 
                 # Role-based file binding (from confirmed requirements)
@@ -1795,7 +1801,13 @@ def _execute_update_skill_prompt(args: Dict[str, Any], *, context: Any = None) -
                 "agent_policy": new_agent_policy,
             }
 
-        version_id = create_skill_version(conn, skill_id, version_payload)
+        caller_is_admin = bool((context or {}).get("caller_is_admin"))
+        version_id = create_skill_version(
+            conn,
+            skill_id,
+            version_payload,
+            caller_is_admin=caller_is_admin,
+        )
         warnings = publish_version(
             conn,
             skill_id,
@@ -2040,7 +2052,10 @@ async def api_studio_ai_create(
     ]
 
     tool_timeout = settings.llm_timeout_seconds + 10
-    tool_context: Dict[str, Any] = {"user_id": user_id}
+    tool_context: Dict[str, Any] = {
+        "user_id": user_id,
+        "caller_is_admin": _current_user.is_admin,
+    }
     if req.file_ids:
         tool_context["file_ids"] = req.file_ids
     if file_structures:

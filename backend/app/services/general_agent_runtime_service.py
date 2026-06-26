@@ -771,7 +771,7 @@ def run_deep_agent(
             input_dir=str(input_dir),
             skill_dir=skill_dir,
             timeout=agent_policy.get("timeout_override") or timeout,
-            network_disabled=not agent_policy.get("network_enabled", True),
+            network_disabled=agent_policy.get("network_enabled") is not True,
         ) as session:
             _session_backend = session.backend_name
             _emit_progress(
@@ -892,7 +892,7 @@ def run_deep_agent(
                 f"{prewarmed_work_section}"
                 f"- /work — 工作目录\n"
                 f"- /output — 结果文件写到此处\n"
-                f"{'- 已启用联网，可进行 HTTP 请求' if agent_policy.get('network_enabled') else '- 不能联网，不能额外安装包'}\n"
+                f"{'- 已启用联网，可进行 HTTP 请求' if agent_policy.get('network_enabled') is True else '- 不能联网，不能额外安装包'}\n"
                 f"- 最多 {max_steps} 步\n"
             )
 
