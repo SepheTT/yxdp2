@@ -40,6 +40,7 @@ export type RunSkillOutputDisplayType = "html" | "markdown" | "text";
 
 export type RunSkillDownloadMessagePart = {
   type?: string;
+  text?: unknown;
   toolInvocation?: {
     toolCallId?: unknown;
     toolName?: unknown;
