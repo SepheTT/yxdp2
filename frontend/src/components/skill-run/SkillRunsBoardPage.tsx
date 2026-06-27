@@ -321,7 +321,7 @@ export function SkillRunsBoardPage(): JSX.Element {
           <Button size="sm" asChild>
             <Link href="/my-skills">
               <ClipboardList className="size-4" />
-              选择技能
+              浏览能力
             </Link>
           </Button>
         </div>
@@ -330,7 +330,7 @@ export function SkillRunsBoardPage(): JSX.Element {
         <div className="mx-auto flex max-w-[1400px] flex-col gap-6">
           <PageSectionCard
             title="分析任务"
-            description="按状态、类型与时间范围筛选运行任务，并快速回到详情或导出病例报告。"
+            description="按状态、类型与时间范围筛选任务，并快速回到结果或导出报告。"
             action={
               <div className="flex flex-wrap items-center justify-end gap-2">
                 <Badge variant="secondary">共 {total} 条</Badge>
@@ -389,7 +389,7 @@ export function SkillRunsBoardPage(): JSX.Element {
 
               <ToolbarField label="关键词" className="min-w-[240px] flex-1">
                 <Input
-                  placeholder="运行 ID / 案例名称 / 标识 / 技能名称"
+                  placeholder="任务名称 / 病例标识 / 能力名称"
                   value={keywordInput}
                   onChange={(event) => setKeywordInput(event.target.value)}
                   onKeyDown={(event) => {
@@ -438,7 +438,7 @@ export function SkillRunsBoardPage(): JSX.Element {
                       </Button>
                     ) : (
                       <Button variant="accent" size="sm" asChild>
-                        <Link href="/my-skills">选择技能</Link>
+                        <Link href="/my-skills">浏览能力</Link>
                       </Button>
                     )
                   }
@@ -451,7 +451,7 @@ export function SkillRunsBoardPage(): JSX.Element {
                     <span>当前页 {visibleItems.length} 条</span>
                     {sortKey ? (
                       <Badge variant="outline">
-                        排序: {sortKey === "case_name" ? "案例 / 运行" : sortKey === "status" ? "状态" : "创建时间"}
+                        排序: {sortKey === "case_name" ? "任务 / 运行" : sortKey === "status" ? "状态" : "创建时间"}
                         {sortDirection === "asc" ? " ↑" : " ↓"}
                       </Badge>
                     ) : null}
@@ -465,13 +465,12 @@ export function SkillRunsBoardPage(): JSX.Element {
                 </div>
 
                 <div className="overflow-x-auto">
-                  <Table className="min-w-[1180px]">
+                  <Table className="min-w-[960px]">
                     <TableHeader>
                       <TableRow className="hover:bg-transparent">
-                        <TableHead className="w-[240px]">运行编号</TableHead>
                         <TableHead className="w-[280px]">
                           <SortHeaderButton
-                            label="案例 / 运行"
+                            label="任务 / 运行"
                             active={sortKey === "case_name"}
                             direction={sortDirection}
                             onClick={() => toggleSort("case_name")}
@@ -514,16 +513,6 @@ export function SkillRunsBoardPage(): JSX.Element {
 
                         return (
                           <TableRow key={record.run_id} className="group">
-                            <TableCell className="align-top">
-                              <div className="space-y-1">
-                                <div className="font-mono text-badge text-foreground">
-                                  {record.run_id}
-                                </div>
-                                <div className="text-badge text-muted-foreground">
-                                  操作人: {record.operator}
-                                </div>
-                              </div>
-                            </TableCell>
                             <TableCell className="align-top">
                               <div className="space-y-1.5">
                                 <Link

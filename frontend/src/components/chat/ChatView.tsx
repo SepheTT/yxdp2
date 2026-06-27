@@ -835,8 +835,22 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                   <div className="mt-5 space-y-2">
                     <div className="text-lg font-semibold text-foreground">开始一段新对话</div>
                     <p className="mx-auto max-w-[44ch] text-sm leading-7 text-muted-foreground">
-                      你可以直接提问，也可以先附加文件、引用资料库文档，或插入已发布 Skill 的提示词模板。
+                      直接说你想完成的事。AI 助手可以规划任务、读取你上传的文件，并在需要时调用合适的能力。
                     </p>
+                  </div>
+                  <div className="mx-auto mt-5 grid max-w-[560px] gap-2 text-left sm:grid-cols-3">
+                    {[
+                      "帮我整理这份病例的用药风险",
+                      "调研某个药物领域的最新资料",
+                      "生成一份报告并保存为文件",
+                    ].map((example) => (
+                      <div
+                        key={example}
+                        className="rounded-[10px] border border-border-faint bg-background px-3 py-2 text-xs leading-5 text-muted-foreground"
+                      >
+                        {example}
+                      </div>
+                    ))}
                   </div>
                 </div>
               ) : (
@@ -892,7 +906,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
 
               {stuckRunIds.size > 0 && (
                 <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-warning-border bg-warning-bg px-4 py-3 text-sm text-warning-fg">
-                  <span>后端无响应，技能执行可能已中断（超过 45 秒未更新）。请刷新页面或新建对话。</span>
+                  <span>后端无响应，能力执行可能已中断（超过 45 秒未更新）。请刷新页面或新建对话。</span>
                   <Button
                     variant="outline"
                     size="sm"
@@ -1710,9 +1724,9 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
 
 const TOOL_DISPLAY_NAMES: Record<string, string> = {
   search_knowledge_base: "搜索知识库",
-  list_review_skills: "查询分析技能",
-  run_skill: "执行技能",
-  default_agent: "默认 Agent",
+  list_review_skills: "查找能力",
+  run_skill: "使用能力",
+  default_agent: "AI 助手",
 };
 
 // ─── KB Search Results Display ──────────────────────────────────────

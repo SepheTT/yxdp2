@@ -569,7 +569,7 @@ function buildRunReadiness(
     return {
       status: "needs_setup",
       label: "暂不可运行",
-      detail: config.block_message || config.block_reason || "当前技能还没有满足运行条件。",
+      detail: config.block_message || config.block_reason || "当前能力还没有满足运行条件。",
     };
   }
   if (currentUserRole && !roleCanCreateRun(currentUserRole)) {
@@ -582,21 +582,21 @@ function buildRunReadiness(
   if (!currentUserRole) {
     return {
       status: config.can_run === true ? "ready" : "unknown",
-      label: config.can_run === true ? "技能配置可运行" : "运行权限待确认",
+      label: config.can_run === true ? "可以创建运行" : "运行权限待确认",
       detail: "正在等待当前用户权限信息。",
     };
   }
   if (config.can_run !== true) {
     return {
       status: "unknown",
-      label: "运行状态待确认",
-      detail: "后端没有返回明确的 can_run 状态。",
+      label: "运行条件待确认",
+      detail: "系统还没有返回明确的可运行状态。",
     };
   }
   return {
     status: "ready",
     label: "可以创建运行",
-    detail: "运行页可启动性以后端 can_run 和当前用户权限为准。",
+    detail: "运行页会根据系统配置和当前用户权限判断能否启动。",
   };
 }
 

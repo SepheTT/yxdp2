@@ -32,8 +32,8 @@ import {
 import { getSkillPrimaryRunHref } from "@/lib/skill-launch";
 
 const STUDIO_SHORTCUTS = [
-  { title: "创建 Skill", href: "/skill-studio/ai-create" },
-  { title: "导入 Skill", href: "/skills#import-repo" },
+  { title: "创建能力", href: "/skill-studio/ai-create" },
+  { title: "导入能力", href: "/skills#import-repo" },
   { title: "管理已有", href: "#my-skills" },
 ] as const;
 
@@ -71,7 +71,7 @@ function isFlowReadySkill(skill: SkillItem): boolean {
 
 function getSkillTypeLabel(skill: SkillItem): { label: string; variant: "info" | "secondary" | "destructive" } {
   if (isWorkflowSkill(skill)) {
-    return { label: "workflow", variant: "info" };
+    return { label: "流程", variant: "info" };
   }
   if (skill.execution_profile === "medical_strict") {
     return { label: "医学", variant: "destructive" };
@@ -143,7 +143,7 @@ function getSkillWorkspaceLabel(skill: SkillItem): string {
 const RUN_BLOCK_REASON_LABELS: Record<string, string> = {
   install_required: "请先安装后再运行",
   no_published_version: "没有已发布版本",
-  not_published: "技能尚未发布",
+  not_published: "能力尚未发布",
   runtime_not_ready: "运行时未就绪",
   no_bound_files: "缺少绑定文件",
 };
@@ -384,7 +384,7 @@ export default function SkillStudioPage() {
   const recentWorkCards = [
     isAdmin && recentWorkflowSkill ? {
       id: `workflow-${recentWorkflowSkill.skill_id}`,
-      title: "最近 workflow",
+      title: "最近流程",
       badge: "流程",
       skill: recentWorkflowSkill,
       subtitle: "继续最近更新的一条流程。",
@@ -393,20 +393,20 @@ export default function SkillStudioPage() {
     } : null,
     isAdmin && recentSingleSkill ? {
       id: `single-${recentSingleSkill.skill_id}`,
-      title: "最近单技能",
-      badge: isChartStudioSkill(recentSingleSkill) ? "病历" : "单技能",
+      title: "最近单能力",
+      badge: isChartStudioSkill(recentSingleSkill) ? "病历" : "单能力",
       skill: recentSingleSkill,
-      subtitle: `继续在${getSkillWorkspaceLabel(recentSingleSkill)}里编辑这条技能。`,
+      subtitle: `继续在${getSkillWorkspaceLabel(recentSingleSkill)}里编辑这条能力。`,
       actionLabel: "继续编辑",
       href: withReturnTo(getSkillEditorPath(recentSingleSkill), "studio-recent"),
     } : null,
     isAdmin && recentFlowReadySkill ? {
       id: `flow-ready-${recentFlowReadySkill.skill_id}`,
-      title: "最近可转 Flow 技能",
-      badge: "可转 Flow",
+      title: "最近可编排能力",
+      badge: "可编排",
       skill: recentFlowReadySkill,
-      subtitle: "把这条通用技能继续编排成可运行流程。",
-      actionLabel: "创建 Flow 版本",
+      subtitle: "把这条通用能力继续编排成可运行流程。",
+      actionLabel: "创建流程版本",
       href: withReturnTo(`/skill-studio/flow/${recentFlowReadySkill.skill_id}`, "studio-recent"),
     } : null,
   ].filter((item): item is NonNullable<typeof item> => Boolean(item));
@@ -432,7 +432,7 @@ export default function SkillStudioPage() {
             <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <h1 className="text-[23px] font-semibold tracking-tight text-foreground">创作中心</h1>
-                <Badge variant="outline" className="bg-background/80">技能创作</Badge>
+                <Badge variant="outline" className="bg-background/80">能力创作</Badge>
               </div>
 
               <div className="flex flex-wrap gap-1.5">
@@ -450,7 +450,7 @@ export default function SkillStudioPage() {
 
         <PageSectionCard
           title="开始新工作"
-          description={isAdmin ? "创建、导入、管理已有 Skill；治理入口收拢在管理员区。" : "创建、导入、搜索并运行已有 Skill。"}
+          description={isAdmin ? "创建、导入、管理已有能力；维护入口收拢在管理员区。" : "创建、导入、搜索并运行已有能力。"}
           headerClassName="px-5 py-3"
           contentClassName="px-5 py-4"
         >
@@ -461,7 +461,7 @@ export default function SkillStudioPage() {
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <Badge variant="outline" className="bg-background/80 text-[10px]">唯一创建入口</Badge>
-                      <div className="text-sm font-semibold text-foreground">创建新 Skill</div>
+                      <div className="text-sm font-semibold text-foreground">创建一个新能力</div>
                     </div>
                     <p className="text-sm leading-5 text-muted-foreground">
                       统一创建向导，按业务目标选择任务形态。
@@ -472,7 +472,7 @@ export default function SkillStudioPage() {
                     <Button asChild size="sm" className="h-8">
                       <Link href={resolveStudioHref("/skill-studio/ai-create", "studio-start")}>
                         <Sparkles className="mr-1.5 h-3.5 w-3.5" />
-                        创建 Skill
+                        创建能力
                       </Link>
                     </Button>
                     {isAdmin ? (
@@ -491,7 +491,7 @@ export default function SkillStudioPage() {
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <Badge variant="outline" className="text-[10px]">导入</Badge>
-                      <div className="text-sm font-semibold text-foreground">导入 Skill</div>
+                      <div className="text-sm font-semibold text-foreground">导入已有能力</div>
                     </div>
                     <p className="text-sm leading-5 text-muted-foreground">
                       从仓库、网址或本地包安装到当前系统。
@@ -516,12 +516,12 @@ export default function SkillStudioPage() {
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <Badge variant="outline" className="text-[10px]">管理</Badge>
-                      <div className="text-sm font-semibold text-foreground">管理已有 Skill</div>
+                      <div className="text-sm font-semibold text-foreground">管理已有能力</div>
                     </div>
                     <p className="text-sm leading-5 text-muted-foreground">
                       {isAdmin
-                        ? "搜索、运行、编辑已有 Skill。"
-                        : "搜索并运行已有 Skill。"}
+                        ? "搜索、运行、编辑已有能力。"
+                        : "搜索并运行已有能力。"}
                     </p>
                   </div>
 
@@ -529,7 +529,7 @@ export default function SkillStudioPage() {
                     <Button asChild size="sm" variant="outline" className="h-8">
                       <Link href="#my-skills">
                         <Library className="mr-1.5 h-3.5 w-3.5" />
-                        我的 Skill
+                        我的能力
                       </Link>
                     </Button>
                     {isAdmin ? (
@@ -553,7 +553,7 @@ export default function SkillStudioPage() {
                       <div className="text-base font-semibold text-foreground">流程与维护</div>
                     </div>
                     <p className="text-sm leading-5 text-muted-foreground">
-                      编排多 Skill 流程，或进入诊断、类型治理、能力治理和系统流程维护。
+                      编排多能力流程，或进入诊断、类型治理、能力治理和系统流程维护。
                     </p>
                   </div>
 
@@ -638,8 +638,8 @@ export default function SkillStudioPage() {
         ) : null}
 
         <PageSectionCard
-          title="我的技能"
-          description="搜索、筛选并继续编辑已有技能。"
+          title="我的能力"
+          description="搜索、筛选并继续编辑已有能力。"
         >
           <div id="my-skills" ref={mySkillsSectionRef} className="px-6 py-5">
             <div className="mb-4 space-y-3">
@@ -652,7 +652,7 @@ export default function SkillStudioPage() {
                         className="h-9 pl-9"
                         value={query}
                         onChange={(event) => setQuery(event.target.value)}
-                        placeholder="搜索技能名称、code 或用途"
+                        placeholder="搜索能力名称、编号或用途"
                       />
                       {query ? (
                         <Button
@@ -675,8 +675,8 @@ export default function SkillStudioPage() {
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value="all">全部类型 ({filterCounts.all})</SelectItem>
-                        <SelectItem value="workflow">workflow ({filterCounts.workflow})</SelectItem>
-                        <SelectItem value="flow-ready">可转 Flow ({filterCounts["flow-ready"]})</SelectItem>
+                        <SelectItem value="workflow">流程 ({filterCounts.workflow})</SelectItem>
+                        <SelectItem value="flow-ready">可编排 ({filterCounts["flow-ready"]})</SelectItem>
                         <SelectItem value="other">其他 ({filterCounts.other})</SelectItem>
                       </SelectContent>
                     </Select>
@@ -734,7 +734,7 @@ export default function SkillStudioPage() {
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value="recent">最近更新</SelectItem>
-                        <SelectItem value="workflow-first">workflow 优先</SelectItem>
+                        <SelectItem value="workflow-first">流程优先</SelectItem>
                         <SelectItem value="name">按名称</SelectItem>
                       </SelectContent>
                     </Select>
@@ -758,7 +758,7 @@ export default function SkillStudioPage() {
                     <span>·</span>
                     <span>本页 {pagedSkills.length} 条</span>
                     <span>·</span>
-                    <span>{sortMode === "recent" ? "最近更新排序" : sortMode === "workflow-first" ? "workflow 优先排序" : "按名称排序"}</span>
+                    <span>{sortMode === "recent" ? "最近更新排序" : sortMode === "workflow-first" ? "流程优先排序" : "按名称排序"}</span>
                     {normalizedQuery ? (
                       <>
                         <span>·</span>
@@ -777,7 +777,7 @@ export default function SkillStudioPage() {
                           setStatusFilter("draft");
                         }}
                       >
-                        workflow 草稿 {workflowDraftCount}
+                        流程草稿 {workflowDraftCount}
                       </Button>
                     ) : null}
                     {systemWorkflowCount > 0 ? (
@@ -790,7 +790,7 @@ export default function SkillStudioPage() {
                           setVisibilityFilter("system");
                         }}
                       >
-                        系统 workflow {systemWorkflowCount}
+                        系统流程 {systemWorkflowCount}
                       </Button>
                     ) : null}
                     {runnableCount > 0 ? (
@@ -800,7 +800,7 @@ export default function SkillStudioPage() {
                         size="sm"
                         onClick={() => setRunFilter("runnable")}
                       >
-                        可运行技能 {runnableCount}
+                        可运行能力 {runnableCount}
                       </Button>
                     ) : null}
                     {blockedRunCount > 0 ? (
@@ -820,7 +820,7 @@ export default function SkillStudioPage() {
                         size="sm"
                         onClick={() => setVisibilityFilter("shared")}
                       >
-                        共享技能 {sharedCount}
+                        共享能力 {sharedCount}
                       </Button>
                     ) : null}
                   </div>
@@ -831,20 +831,20 @@ export default function SkillStudioPage() {
               <p className="text-sm text-muted-foreground">加载中...</p>
             ) : skills.length === 0 ? (
               <EmptyState
-                title="暂无技能"
+                title="暂无能力"
                 description="可以从上方的开始新工作入口进入对应工作台。"
                 action={(
                   <div className="flex flex-wrap justify-center gap-2">
                     <Link href={resolveStudioHref("/skill-studio/ai-create", "studio-empty")}>
                       <Button size="sm">
                         <Sparkles className="mr-1.5 h-3.5 w-3.5" />
-                        创建 Skill
+                        创建能力
                       </Button>
                     </Link>
                     <Link href="/skills#import-repo">
                       <Button variant="outline" size="sm">
                         <FileInput className="mr-1.5 h-3.5 w-3.5" />
-                        导入 Skill
+                        导入能力
                       </Button>
                     </Link>
                     {isAdmin ? (
@@ -860,14 +860,14 @@ export default function SkillStudioPage() {
               />
             ) : filteredSkills.length === 0 ? (
               <EmptyState
-                title="当前筛选条件下没有技能"
+                title="当前筛选条件下没有能力"
                 description="可以清空搜索词，或切换到别的过滤标签继续查看。"
                 action={(
                   <div className="flex flex-wrap justify-center gap-2">
                     <Button size="sm" onClick={resetListControls}>重置列表</Button>
                     {isAdmin ? (
                       <Link href={withReturnTo("/skill-studio/flow?scope=user", "studio-empty")}>
-                        <Button variant="outline" size="sm">新建 Workflow</Button>
+                        <Button variant="outline" size="sm">新建流程</Button>
                       </Link>
                     ) : null}
                   </div>
@@ -903,8 +903,8 @@ export default function SkillStudioPage() {
                               <div className="font-medium text-foreground">{skill.skill_name}</div>
                               <div className="text-xs text-muted-foreground">
                                 {skill.skill_code}
-                                {skill.current_version ? ` · current ${skill.current_version}` : ""}
-                                {skill.published_version ? ` · published ${skill.published_version}` : ""}
+                                {skill.current_version ? ` · 当前 ${skill.current_version}` : ""}
+                                {skill.published_version ? ` · 已发布 ${skill.published_version}` : ""}
                               </div>
                               {skill.clinical_intent ? (
                                 <div className="line-clamp-2 text-xs leading-5 text-muted-foreground">
@@ -918,7 +918,7 @@ export default function SkillStudioPage() {
                               <Badge variant={skillType.variant} className="text-xs">
                                 {skillType.label}
                               </Badge>
-                              {canCreateFlow ? <Badge variant="outline" className="text-xs">可转 Flow</Badge> : null}
+                              {canCreateFlow ? <Badge variant="outline" className="text-xs">可编排</Badge> : null}
                             </div>
                           </td>
                           <td className="px-4 py-2.5">
@@ -978,7 +978,7 @@ export default function SkillStudioPage() {
                               {canCreateFlow ? (
                                 <Link href={withReturnTo(`/skill-studio/flow/${skill.skill_id}`, "studio")}>
                                   <Button variant="ghost" size="sm" className="h-7 text-xs">
-                                    创建 Flow 版本
+                                    创建流程版本
                                   </Button>
                                 </Link>
                               ) : null}

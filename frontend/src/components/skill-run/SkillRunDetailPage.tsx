@@ -520,7 +520,7 @@ function FactsPane({
     <div className="space-y-4 p-4">
       <div>
         <div className="text-sm font-medium">病历事实</div>
-        <p className="mt-1 text-xs text-muted-foreground">显示 0603 后置事实层；这些事实用于减少逐项质控 LLM 判断。</p>
+        <p className="mt-1 text-xs text-muted-foreground">显示 0603 后置事实层；这些事实用于减少逐项质控模型判断。</p>
       </div>
       <div className="grid gap-3 md:grid-cols-2">
         <pre className="max-h-52 overflow-auto whitespace-pre-wrap rounded-[8px] border border-border-faint bg-secondary p-3 text-xs leading-6">case_features{"\n"}{JSON.stringify(caseFeatures, null, 2)}</pre>
@@ -553,8 +553,8 @@ function ChartQc0603SkillRunDetailView({
   const result = chartQc0603Result(detail);
   const statusMeta = getSkillRunStatusMeta(detail.status);
   const runInfoItems = [
-    { label: "Run ID", value: detail.run_id, copyable: true },
-    { label: "Primary Skill ID", value: detail.primary_skill_id, copyable: true },
+    { label: "运行编号", value: detail.run_id, copyable: true },
+    { label: "能力 ID", value: detail.primary_skill_id, copyable: true },
     { label: "结果 schema", value: detail.result_schema_version },
     { label: "运行类型", value: detail.runner_scope },
     { label: "创建时间", value: formatDateTime(detail.created_at) },
@@ -646,14 +646,14 @@ function GeneralSkillRunDetailView({
   const statusMeta = getSkillRunStatusMeta(detail.status);
   const hasStructuredOutput = output !== undefined && typeof output !== "string";
   const runInfoItems = [
-    { label: "Run ID", value: detail.run_id, copyable: true },
-    { label: "Primary Skill ID", value: detail.primary_skill_id, copyable: true },
-    { label: "技能范围", value: detail.skill_scope },
+    { label: "运行编号", value: detail.run_id, copyable: true },
+    { label: "能力 ID", value: detail.primary_skill_id, copyable: true },
+    { label: "能力范围", value: detail.skill_scope },
     { label: "能力类型", value: detail.capability_type },
     { label: "运行类型", value: detail.runner_scope },
     { label: "结果 schema", value: detail.result_schema_version },
     { label: "病例快照版本", value: detail.case_snapshot_version },
-    { label: "Trace version", value: detail.trace_version },
+    { label: "轨迹版本", value: detail.trace_version },
   ];
   const rawInfoItems = [
     { label: "analysis_result", value: detail.analysis_result },
@@ -676,9 +676,9 @@ function GeneralSkillRunDetailView({
                     <Badge variant={statusMeta.badge}>{statusMeta.label}</Badge>
                   </div>
                   <div>
-                    <CardTitle className="text-2xl">技能运行详情</CardTitle>
+                    <CardTitle className="text-2xl">能力运行详情</CardTitle>
                     <p className="mt-1 text-sm text-muted-foreground">
-                      查看本次运行的结果、产出文件、执行轨迹与运行事件。
+                      查看本次运行的结果、产出文件和处理过程。
                     </p>
                   </div>
                 </div>
@@ -753,7 +753,7 @@ function GeneralSkillRunDetailView({
                           {String(artifact.name || artifact.filename || `产物 ${index + 1}`)}
                         </div>
                         <div className="mt-1 text-xs text-muted-foreground">
-                          {artifact.path ? String(artifact.path) : "无文件路径"}
+                          文件已生成
                           {typeof artifact.size_bytes === "number"
                             ? ` · ${(Number(artifact.size_bytes) / 1024).toFixed(1)} KB`
                             : ""}
@@ -790,10 +790,9 @@ function GeneralSkillRunDetailView({
 
               {traceSummary && traceSummary.total_llm_calls != null ? (
                 <div className="rounded-2xl border border-border-faint bg-secondary px-4 py-4 text-sm">
-                  <div className="font-medium text-foreground">执行轨迹摘要</div>
+                  <div className="font-medium text-foreground">处理过程概览</div>
                   <p className="mt-2 text-muted-foreground">
-                    {String(traceSummary.total_llm_calls)} 次 LLM 调用，
-                    {Array.isArray(traceSummary.steps) ? traceSummary.steps.length : 0} 步执行。
+                    系统记录了 {Array.isArray(traceSummary.steps) ? traceSummary.steps.length : 0} 个处理步骤。
                   </p>
                 </div>
               ) : null}
@@ -824,7 +823,6 @@ function GeneralSkillRunDetailView({
                             {eventStatusMeta.label}
                           </Badge>
                           <span className="text-sm font-medium">{event.label || event.event_type}</span>
-                          <span className="text-xs text-muted-foreground">#{event.seq}</span>
                         </div>
                         {event.detail ? (
                           <p className="mt-2 text-sm leading-6 text-muted-foreground">{event.detail}</p>

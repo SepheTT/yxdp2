@@ -75,10 +75,10 @@ const PIPELINE_STEP_LABELS: Record<string, string> = {
   parse_pdf: "解析文件",
   chunk_and_index: "整理文本",
   extract_patient_facts: "提取病例事实",
-  load_skill_version: "加载技能版本",
+  load_skill_version: "加载能力版本",
   gate_rules: "筛选规则",
   pre_retrieve_kb: "检索知识库",
-  run_skill_reasoning: "执行技能推理",
+  run_skill_reasoning: "执行能力推理",
   aggregate_findings: "汇总发现",
   strategy_review: "复核策略",
   apply_guardrails: "应用安全校验",
@@ -313,7 +313,16 @@ function pipelineStepLabel(step: string): string {
 }
 
 function pipelineScopeLabel(scope: string): string {
-  return scope === "shared" ? "共享" : "当前技能";
+  return scope === "shared" ? "共享" : "当前能力";
+}
+
+export function resultSurfaceLabel(value: unknown): string {
+  const key = String(value ?? "").trim();
+  if (key === "chat_session") return "对话回复和过程记录";
+  if (key === "workspace_editor") return "可继续编辑的内容";
+  if (key === "artifact_preview" || key === "table_batch_report") return "可预览或下载的结果文件";
+  if (key === "review_detail") return "结构化审查结果";
+  return "结果摘要和必要的产出文件";
 }
 
 function canonicalBadgeValues(config: SkillRunConfigV2 | null): string[] {
@@ -553,7 +562,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
     : !currentUserCanCreateRun
       ? "当前用户没有运行权限，需要 member 或 admin 权限。"
       : config?.can_run === false
-        ? (config.block_message || config.block_reason || "当前技能还没有满足运行条件。")
+        ? (config.block_message || config.block_reason || "当前能力还没有满足运行条件。")
         : maintenanceStatus?.create_accept === false
           ? "当前处于运行维护状态，暂不接受新运行。"
           : "";
@@ -767,7 +776,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
           return;
         }
         setCaseSkillOptions([]);
-        setCaseSkillOptionsError(error instanceof Error ? error.message : "加载可组合技能失败");
+        setCaseSkillOptionsError(error instanceof Error ? error.message : "加载可组合能力失败");
       } finally {
         if (!cancelled) {
           setCaseSkillOptionsLoading(false);
@@ -941,7 +950,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
       throw new Error("请先填写本次 PPI-Single点评的处方 JSON");
     }
     if (!supportsInlineCaseInput && !hasExistingCase && selectedFiles.length === 0) {
-      throw new Error("case skill 需要填写已有 case_id，或先上传至少一个病例文件");
+      throw new Error("病例能力需要选择已有病例，或先上传至少一个病例文件");
     }
     if (!supportsInlineCaseInput && !hasExistingCase) {
       validateFilesForLaunchContract(selectedFiles);
@@ -1033,7 +1042,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
       return;
     }
     if (config.can_run === false) {
-      toast.error(config.block_message || config.block_reason || "当前技能还没有满足运行条件。");
+      toast.error(config.block_message || config.block_reason || "当前能力还没有满足运行条件。");
       return;
     }
 
@@ -1078,12 +1087,12 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
         <div className="flex flex-wrap items-center gap-2">
           <div className="text-sm font-medium">规则范围选择</div>
           <Badge variant="secondary">{selectedRuleCollectionIds.length} 个规则集</Badge>
-          <Badge variant="secondary">{selectedRuleIds.length} 个显式 rule_id</Badge>
+          <Badge variant="secondary">{selectedRuleIds.length} 个指定规则</Badge>
         </div>
         <p className="text-xs leading-5 text-muted-foreground">
           {config?.skill_scope === "case"
-            ? "可选填。若不选，后端会按当前技能的默认规则解析逻辑兜底；如果同时填写规则 ID，后端会优先按显式规则 ID 收窄。"
-            : "可选填。用于把当前 general 运行收窄到指定规则集或指定 rule_id，便于 deep_agent / 精确引用链只加载本次需要的规则。"}
+            ? "可选填。若不选，系统会使用该能力默认规则；如果填写规则 ID，会优先按指定规则收窄。"
+            : "可选填。用于把本次运行收窄到指定规则集或指定规则，避免加载无关规则。"}
         </p>
       </div>
 
@@ -1138,16 +1147,16 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
       )}
 
       <div className="space-y-2">
-        <Label htmlFor="rule-ids-input">显式 Rule IDs</Label>
+        <Label htmlFor="rule-ids-input">指定规则 ID（高级）</Label>
         <Textarea
           id="rule-ids-input"
           value={ruleIdsText}
           onChange={(event) => setRuleIdsText(event.target.value)}
-          placeholder="可选，按逗号/空格/换行输入 rule_id，例如 rule-1, rule-2"
+          placeholder="可选，按逗号、空格或换行输入规则 ID"
           rows={3}
         />
         <p className="text-xs leading-5 text-muted-foreground">
-          适合在 collection 太大时做精确收窄。留空表示不指定。
+          仅在需要精确收窄规则时填写。留空表示由系统自动选择。
         </p>
       </div>
     </div>
@@ -1177,7 +1186,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
         <p className="text-sm text-destructive">{kbBindingsError}</p>
       ) : selectableKbBindings.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          当前没有可读的 skill 绑定知识库文档。
+          当前能力还没有可读的知识库文档。
         </p>
       ) : (
         <>
@@ -1278,7 +1287,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
           </Badge>
         </div>
         <p className="text-xs leading-5 text-muted-foreground">
-          默认会使用该 skill 当前启用的全部数据表；勾选后可按 table 精确收窄。
+          默认会使用该能力当前启用的全部数据表；勾选后可按表格精确收窄。
         </p>
       </div>
 
@@ -1291,7 +1300,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
         <p className="text-sm text-destructive">{dataTablesError}</p>
       ) : dataTables.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          当前技能还没有启用的数据表。
+          当前能力还没有启用的数据表。
         </p>
       ) : (
         <div className="space-y-2">
@@ -1420,11 +1429,31 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
   const runPrefersWorkspace = config.preferred_entry_shell === "chat";
   const generalPrimaryInputLabel = generalFields[0]?.label || "输入内容";
   const generalUploadTypeLabel = acceptsFileTypes.length > 0 ? acceptsFileTypes.join(", ") : "文件";
+  const preparationItems = [
+    needsCase ? "病例资料" : null,
+    supportsInlineCaseInput ? "处方或病例 JSON" : null,
+    requiresTableUpload ? "数据表文件" : null,
+    generalFields.length > 0
+      ? (missingGeneralFields.length > 0 ? "必填输入内容" : "可按需填写输入内容")
+      : null,
+    needsRuleSelector ? "规则范围（可选）" : null,
+    needsKbSelector ? "知识库范围（可选）" : null,
+  ].filter((item): item is string => Boolean(item));
+  const uploadReadinessItems = [
+    acceptsFileTypes.length > 0 ? `支持 ${acceptsFileTypes.map((item) => item.toUpperCase()).join(" / ")}` : null,
+    maxFilesPerRun ? `最多 ${maxFilesPerRun} 个文件` : null,
+    maxFileSizeMb ? `单个不超过 ${maxFileSizeMb} MB` : null,
+  ].filter((item): item is string => Boolean(item));
+  const scopeOptionItems = [
+    supportsRuleScope ? "可收窄规则范围" : null,
+    supportsKbScope ? "可收窄知识库范围" : null,
+    supportsDataSourceScope ? "可选择数据表" : null,
+  ].filter((item): item is string => Boolean(item));
   const configDebugItems = [
-    { label: "技能代码", value: config.skill_code },
+    { label: "能力代码", value: config.skill_code },
     { label: "能力类型", value: config.capability_type },
     { label: "能力家族", value: config.capability_family },
-    { label: "技能类型", value: config.skill_kind },
+    { label: "能力类型", value: config.skill_kind },
     { label: "领域引擎", value: config.domain_engine },
     { label: "运行适配器", value: config.runtime_adapter },
     { label: "启动模式", value: config.launch_contract?.mode },
@@ -1437,6 +1466,9 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
     { label: "Package 分支", value: config.package_source_branch },
     { label: "Package 引用", value: config.package_source_ref, copyable: true },
     { label: "Canonical badges", value: canonicalBadges.join(", ") },
+    { label: "required_case_views", value: requiredCaseViews.join(", ") },
+    { label: "required_assets", value: requiredAssets.join(", ") },
+    { label: "optional_derived_views", value: optionalDerivedViews.join(", ") },
   ];
   const configRawItems = [
     { label: "output_schema_json", value: config.output_schema_json },
@@ -1444,19 +1476,19 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
     { label: "launch_contract", value: config.launch_contract },
   ];
   const runDebugItems = [
-    { label: "Run ID", value: activeRunId, copyable: true },
-    { label: "Runner scope", value: runDetail?.runner_scope },
-    { label: "Primary Skill ID", value: runDetail?.primary_skill_id, copyable: true },
-    { label: "技能范围", value: runDetail?.skill_scope },
-    { label: "Capability type", value: runDetail?.capability_type },
-    { label: "Runtime mode", value: runTrace && typeof runTrace.runtime_mode === "string" ? runTrace.runtime_mode : null },
-    { label: "Run type", value: runTrace && typeof runTrace.run_type === "string" ? runTrace.run_type : null },
-    { label: "Trace version", value: traceVersion },
-    { label: "Trace steps", value: traceSteps.length || null },
-    { label: "Retrieval traces", value: retrievalTrace.length || null },
-    { label: "LLM events", value: llmEvents.length || null },
-    { label: "Trace warnings", value: traceWarnings.length || null },
-    { label: "Trace errors", value: traceErrors.length || null },
+    { label: "运行编号", value: activeRunId, copyable: true },
+    { label: "运行范围", value: runDetail?.runner_scope },
+    { label: "能力 ID", value: runDetail?.primary_skill_id, copyable: true },
+    { label: "能力范围", value: runDetail?.skill_scope },
+    { label: "能力类型", value: runDetail?.capability_type },
+    { label: "运行模式", value: runTrace && typeof runTrace.runtime_mode === "string" ? runTrace.runtime_mode : null },
+    { label: "运行类型", value: runTrace && typeof runTrace.run_type === "string" ? runTrace.run_type : null },
+    { label: "轨迹版本", value: traceVersion },
+    { label: "处理步骤", value: traceSteps.length || null },
+    { label: "检索记录", value: retrievalTrace.length || null },
+    { label: "模型事件", value: llmEvents.length || null },
+    { label: "轨迹警告", value: traceWarnings.length || null },
+    { label: "轨迹错误", value: traceErrors.length || null },
   ];
   const runRawItems = [
     { label: "analysis_result", value: runDetail?.analysis_result },
@@ -1509,11 +1541,11 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                   </p>
                 </div>
                 <p className="max-w-3xl text-sm leading-6 text-muted-foreground">
-                  这里会根据当前技能的运行要求展示必要输入，提交后可在本页跟踪状态，也可以打开运行详情查看完整结果。
+                  这里会根据当前能力的运行要求展示必要输入，提交后可在本页跟踪状态，也可以打开运行详情查看完整结果。
                 </p>
                 {runPrefersWorkspace ? (
                   <div className="flex flex-wrap items-center gap-3 rounded-[12px] border border-border-faint bg-secondary px-4 py-3 text-caption text-muted-foreground">
-                    <span>当前技能更适合通过对话入口使用。</span>
+                    <span>当前能力更适合通过对话入口使用。</span>
                     <Link href={`/skills/${skillId}/chat`}>
                       <Button size="sm" variant="outline">
                         打开对话入口
@@ -1562,26 +1594,33 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
           <div className="grid gap-6 lg:grid-cols-[1.05fr_0.95fr]">
             <Card className="rounded-[12px] border-border-faint">
               <CardHeader>
-                <CardTitle>资源与配置</CardTitle>
+                <CardTitle>运行前准备</CardTitle>
                 <CardDescription>
-                  根据当前技能声明的要求选择病例、资料和数据表。
+                  先确认输入、上传文件和可选范围；排障字段已收进高级诊断。
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-6">
                 <div className="space-y-2">
-                  <Label>必需病例视图</Label>
-                  {listLabel(requiredCaseViews, "当前版本没有声明 required_case_views")}
+                  <Label>你需要准备</Label>
+                  {listLabel(preparationItems, "直接填写需求即可开始。")}
                 </div>
 
                 <div className="space-y-2">
-                  <Label>必需资源</Label>
-                  {listLabel(requiredAssets, "当前版本没有声明 required_assets")}
+                  <Label>可以上传</Label>
+                  {listLabel(uploadReadinessItems, "本能力不需要上传文件。")}
                 </div>
 
                 <div className="space-y-2">
-                  <Label>可选草案视图</Label>
-                  {listLabel(optionalDerivedViews, "当前版本没有开启 optional derived views")}
+                  <Label>运行后会得到</Label>
+                  {listLabel([resultSurfaceLabel(config.launch_contract?.result_surface)], "结果摘要和必要的产出文件")}
                 </div>
+
+                {scopeOptionItems.length > 0 ? (
+                  <div className="space-y-2">
+                    <Label>可选范围</Label>
+                    {listLabel(scopeOptionItems, "")}
+                  </div>
+                ) : null}
 
                 {pipelineSteps.length > 0 ? (
                   <div className="space-y-3">
@@ -1613,8 +1652,8 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                 ) : null}
 
                 <DebugInfoPanel
-                  title="高级配置"
-                  description="技能代码、package、schema 等排障信息默认收起。"
+                  title="高级诊断"
+                  description="能力代码、运行适配器、schema 和原始资源声明默认收起，需要排障时再展开。"
                   items={configDebugItems}
                   rawItems={configRawItems}
                 />
@@ -1745,7 +1784,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                     <Alert data-testid="case-run-alert">
                       <AlertDescription>
                         {supportsInlineCaseInput
-                          ? "本技能使用下方 JSON 创建处方点评运行，不需要上传病例文件。"
+                          ? "本能力使用下方 JSON 创建处方点评运行，不需要上传病例文件。"
                           : "如果填写 `case_id`，本次会复用已有病例；如果留空，则会用下方文件与病例信息创建新的 case run。"}
                       </AlertDescription>
                     </Alert>
@@ -1829,12 +1868,12 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                       <div className="space-y-3 rounded-[12px] border border-border-faint bg-secondary px-4 py-4">
                         <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                           <div>
-                            <div className="text-sm font-medium text-foreground">组合运行技能</div>
+                            <div className="text-sm font-medium text-foreground">组合运行能力</div>
                             <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                              当前技能会作为主技能运行；可额外选择同一病例上串行执行的病例技能。
+                              当前能力会作为主能力运行；可额外选择同一病例上串行执行的病例能力。
                             </p>
                           </div>
-                          <Badge variant="outline">{1 + selectedCompanionSkillIds.length} 个 skill</Badge>
+                          <Badge variant="outline">{1 + selectedCompanionSkillIds.length} 个能力</Badge>
                         </div>
 
                       <div className="rounded-lg border border-border-faint bg-card px-3 py-2">

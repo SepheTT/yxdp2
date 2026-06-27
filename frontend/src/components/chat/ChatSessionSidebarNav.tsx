@@ -226,7 +226,7 @@ export function ChatSessionSidebarNav({
             <div className="space-y-1">
               <div className="text-base font-semibold text-foreground">会话列表</div>
               <p className="text-xs leading-5 text-muted-foreground">
-                快速回到最近会话，并继续检索、插入技能提示词或引用资料库内容。
+                快速回到最近会话，继续检索、引用资料库内容，或让 AI 助手调用合适的能力。
               </p>
             </div>
           </div>
@@ -431,7 +431,7 @@ export function ChatSessionSidebarNav({
       </ScrollArea>
 
       <div className="border-t border-border-faint px-4 py-3 text-xs leading-5 text-muted-foreground">
-        会话保留附件上传、资料引用、模型切换和技能提示词插入能力。
+        会话会保留附件上传、资料引用、模型切换和能力调用记录。
       </div>
     </>
   );

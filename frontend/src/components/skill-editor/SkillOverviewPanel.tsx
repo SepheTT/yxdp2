@@ -196,7 +196,7 @@ export function SkillOverviewPanel({
       {overview.technicalSummary?.length ? (
         <details className="mt-4 rounded-md border border-border-faint bg-background px-3 py-2">
           <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
-            技术细节
+            高级诊断
           </summary>
           <div className="mt-3 grid gap-2 sm:grid-cols-2">
             {overview.technicalSummary.map((item) => (

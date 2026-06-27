@@ -9,6 +9,7 @@ import {
   ClipboardList,
   FileText,
   FlaskConical,
+  MessageSquare,
   Rocket,
   Settings,
 } from "lucide-react";
@@ -47,23 +48,30 @@ const ROLE_LABEL: Record<AppRole, string> = {
 
 const QUICK_LINKS: DashboardLink[] = [
   {
-    title: "开始任务",
-    desc: "先选择技能，再进入对应正式入口运行分析",
-    href: "/my-skills",
-    icon: ClipboardList,
+    title: "直接说需求",
+    desc: "从一句话开始，上传文件后让 AI 助手规划下一步",
+    href: "/chat",
+    icon: MessageSquare,
     minRole: "member",
   },
   {
-    title: "任务看板",
-    desc: "查看历史任务结果与报告",
+    title: "查看任务",
+    desc: "回到历史结果、报告、失败原因和产出文件",
     href: "/skill-runs",
     icon: FileText,
     minRole: "viewer",
   },
   {
-    title: "技能管理",
-    desc: "创建和管理分析技能",
-    href: "/skills",
+    title: "浏览能力",
+    desc: "了解每个能力适合做什么、需要什么输入",
+    href: "/my-skills",
+    icon: ClipboardList,
+    minRole: "member",
+  },
+  {
+    title: "配置系统",
+    desc: "管理模型、互联网检索和平台开关",
+    href: "/admin-settings",
     icon: Settings,
     minRole: "admin",
   },
@@ -79,7 +87,7 @@ const QUICK_LINKS: DashboardLink[] = [
 const ADMIN_SHORTCUTS = [
   { label: "沙箱测试", href: "/sandbox", icon: FlaskConical },
   { label: "发布中心", href: "/releases", icon: Rocket },
-  { label: "Skill 资产", href: "/skill-assets", icon: ArchiveRestore },
+  { label: "能力资产", href: "/skill-assets", icon: ArchiveRestore },
   { label: "运行审计", href: "/audits", icon: Activity },
 ];
 
@@ -152,17 +160,17 @@ export default function HomePage() {
           <div className="flex flex-wrap gap-[8px]">
             {ROLE_LEVELS[role] >= ROLE_LEVELS.member ? (
               <Button size="sm" asChild>
-                <Link href="/my-skills">
-                  <ClipboardList className="size-4" />
-                  选择技能
+                <Link href="/chat">
+                  <MessageSquare className="size-4" />
+                  直接说需求
                 </Link>
               </Button>
             ) : null}
             <Button variant="outline" size="sm" asChild>
-              <Link href="/skill-runs">查看任务看板</Link>
+              <Link href="/my-skills">浏览能力</Link>
             </Button>
             <Button variant="outline" size="sm" asChild>
-              <Link href="/chat">打开 AI 对话</Link>
+              <Link href="/skill-runs">查看任务</Link>
             </Button>
           </div>
         </div>
@@ -216,7 +224,7 @@ export default function HomePage() {
                 action={
                   ROLE_LEVELS[role] >= ROLE_LEVELS.member ? (
                       <Button variant="accent" size="sm" asChild>
-                      <Link href="/my-skills">选择技能</Link>
+                      <Link href="/chat">直接说需求</Link>
                     </Button>
                   ) : null
                 }
