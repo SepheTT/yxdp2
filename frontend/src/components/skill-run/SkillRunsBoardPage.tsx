@@ -181,6 +181,106 @@ function SortHeaderButton({
   );
 }
 
+function ReviewTypeBadges({
+  record,
+  isCaseRun,
+  isTableBatchPilot,
+}: {
+  record: ReviewListItem;
+  isCaseRun: boolean;
+  isTableBatchPilot: boolean;
+}) {
+  return (
+    <div className="flex flex-wrap gap-1">
+      {record.review_types.length > 0 ? (
+        record.review_types.map((type) => (
+          <Badge key={type} variant="outline">
+            {reviewTypeLabel(type)}
+          </Badge>
+        ))
+      ) : (
+        <Badge variant="outline">{isCaseRun ? "未标注类型" : "通用运行"}</Badge>
+      )}
+      {isTableBatchPilot ? <PilotStatusBanner compact /> : null}
+    </div>
+  );
+}
+
+function RunActionsMenu({
+  record,
+  isCaseRun,
+  canRetry,
+  canCancel,
+  onView,
+  onDownload,
+  onRetry,
+  onCancel,
+}: {
+  record: ReviewListItem;
+  isCaseRun: boolean;
+  canRetry: boolean;
+  canCancel: boolean;
+  onView: () => void;
+  onDownload: (runId: string, format: "markdown" | "pdf" | "doctor_markdown") => void;
+  onRetry: (runId: string) => void;
+  onCancel: (runId: string) => void;
+}) {
+  const cancelRequested = record.status === "cancel_requested";
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-8 text-muted-foreground transition-all hover:bg-secondary hover:text-foreground"
+          aria-label="更多操作"
+        >
+          <MoreHorizontal className="size-4" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem onSelect={onView}>
+          <Search className="size-4" />
+          查看详情
+        </DropdownMenuItem>
+        {isCaseRun ? <DropdownMenuSeparator /> : null}
+        {isCaseRun ? (
+          <DropdownMenuItem onSelect={() => onDownload(record.run_id, "markdown")}>
+            <Download className="size-4" />
+            导出摘要 MD
+          </DropdownMenuItem>
+        ) : null}
+        {isCaseRun ? (
+          <DropdownMenuItem onSelect={() => onDownload(record.run_id, "doctor_markdown")}>
+            <FileText className="size-4" />
+            导出完整报告
+          </DropdownMenuItem>
+        ) : null}
+        {canRetry ? (
+          <DropdownMenuItem onSelect={() => onRetry(record.run_id)}>
+            <RotateCcw className="size-4" />
+            重跑
+          </DropdownMenuItem>
+        ) : null}
+        {canCancel ? (
+          <DropdownMenuItem
+            disabled={cancelRequested}
+            onSelect={() => {
+              if (!cancelRequested) {
+                onCancel(record.run_id);
+              }
+            }}
+          >
+            <XCircle className="size-4" />
+            {cancelRequested ? "取消中" : "取消运行"}
+          </DropdownMenuItem>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 export function SkillRunsBoardPage(): JSX.Element {
   const router = useRouter();
   const { user: authUser } = useAuth();
@@ -464,7 +564,91 @@ export function SkillRunsBoardPage(): JSX.Element {
                   </div>
                 </div>
 
-                <div className="overflow-x-auto">
+                <div className="grid gap-3 px-[16px] py-[12px] md:hidden">
+                  {visibleItems.map((record) => {
+                    const isCaseRun = record.runner_scope !== "general";
+                    const canRetry =
+                      isCaseRun && (authUser?.role === "admin" || record.operator === authUser?.user_id);
+                    const canCancel =
+                      isCaseRun &&
+                      (authUser?.role === "admin" || record.operator === authUser?.user_id) &&
+                      isCancellableSkillRunStatus(record.status);
+                    const outcomeMeta = OUTCOME_META[record.final_outcome] ?? null;
+                    const isTableBatchPilot = isTableBatchPilotSchema(record.result_schema_version);
+
+                    return (
+                      <article
+                        key={record.run_id}
+                        className="rounded-md border border-border bg-card px-4 py-4 shadow-sm"
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0 flex-1 space-y-2">
+                            <Link
+                              href={`/skill-runs/${record.run_id}`}
+                              className="line-clamp-2 text-sm font-semibold leading-5 text-foreground hover:text-primary"
+                            >
+                              {record.case_name}
+                            </Link>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Badge variant={getSkillRunStatusMeta(record.status).badge}>
+                                {getSkillRunStatusMeta(record.status).label}
+                              </Badge>
+                              {outcomeMeta ? (
+                                <Badge variant={outcomeMeta.badge}>{outcomeMeta.label}</Badge>
+                              ) : null}
+                            </div>
+                          </div>
+                          <RunActionsMenu
+                            record={record}
+                            isCaseRun={isCaseRun}
+                            canRetry={canRetry}
+                            canCancel={canCancel}
+                            onView={() => router.push(`/skill-runs/${record.run_id}`)}
+                            onDownload={(runId, format) => void onDownload(runId, format)}
+                            onRetry={(runId) => void onRetry(runId)}
+                            onCancel={(runId) => void onCancel(runId)}
+                          />
+                        </div>
+
+                        <div className="mt-3 space-y-2">
+                          <ReviewTypeBadges
+                            record={record}
+                            isCaseRun={isCaseRun}
+                            isTableBatchPilot={isTableBatchPilot}
+                          />
+                          <div className="grid grid-cols-1 gap-2 text-xs text-muted-foreground">
+                            <div>
+                              <span className="font-medium text-foreground">标识：</span>
+                              {record.patient_id_masked || "-"}
+                            </div>
+                            <div>
+                              <span className="font-medium text-foreground">创建时间：</span>
+                              {formatDateTime(record.created_at)}
+                              {record.duration_ms ? ` · 耗时 ${(record.duration_ms / 1000).toFixed(1)}s` : ""}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="mt-4 flex gap-2">
+                          <Button size="sm" className="flex-1" asChild>
+                            <Link href={`/skill-runs/${record.run_id}`}>查看详情</Link>
+                          </Button>
+                          {isCaseRun ? (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => void onDownload(record.run_id, "markdown")}
+                            >
+                              导出
+                            </Button>
+                          ) : null}
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+
+                <div className="hidden overflow-x-auto md:block">
                   <Table className="min-w-[960px]">
                     <TableHeader>
                       <TableRow className="hover:bg-transparent">
@@ -507,7 +691,6 @@ export function SkillRunsBoardPage(): JSX.Element {
                           isCaseRun &&
                           (authUser?.role === "admin" || record.operator === authUser?.user_id) &&
                           isCancellableSkillRunStatus(record.status);
-                        const cancelRequested = record.status === "cancel_requested";
                         const outcomeMeta = OUTCOME_META[record.final_outcome] ?? null;
                         const isTableBatchPilot = isTableBatchPilotSchema(record.result_schema_version);
 
@@ -530,18 +713,11 @@ export function SkillRunsBoardPage(): JSX.Element {
                               {record.patient_id_masked}
                             </TableCell>
                             <TableCell className="align-top">
-                              <div className="flex flex-wrap gap-1">
-                                {record.review_types.length > 0 ? (
-                                  record.review_types.map((type) => (
-                                    <Badge key={type} variant="outline">
-                                      {reviewTypeLabel(type)}
-                                    </Badge>
-                                  ))
-                                ) : (
-                                  <Badge variant="outline">{isCaseRun ? "未标注类型" : "通用运行"}</Badge>
-                                )}
-                                {isTableBatchPilot ? <PilotStatusBanner compact /> : null}
-                              </div>
+                              <ReviewTypeBadges
+                                record={record}
+                                isCaseRun={isCaseRun}
+                                isTableBatchPilot={isTableBatchPilot}
+                              />
                             </TableCell>
                             <TableCell className="align-top">
                               <Badge variant={getSkillRunStatusMeta(record.status).badge}>
@@ -572,58 +748,16 @@ export function SkillRunsBoardPage(): JSX.Element {
                                 <Button variant="ghost" size="sm" asChild className="hidden sm:inline-flex">
                                   <Link href={`/skill-runs/${record.run_id}`}>查看</Link>
                                 </Button>
-                                <DropdownMenu>
-                                  <DropdownMenuTrigger asChild>
-                                    <Button
-                                      variant="ghost"
-                                      size="icon"
-                                      className="size-8 text-muted-foreground transition-all hover:bg-secondary hover:text-foreground"
-                                      aria-label="更多操作"
-                                    >
-                                      <MoreHorizontal className="size-4" />
-                                    </Button>
-                                  </DropdownMenuTrigger>
-                                  <DropdownMenuContent align="end">
-                                    <DropdownMenuItem onSelect={() => router.push(`/skill-runs/${record.run_id}`)}>
-                                      <Search className="size-4" />
-                                      查看详情
-                                    </DropdownMenuItem>
-                                    {isCaseRun ? <DropdownMenuSeparator /> : null}
-                                    {isCaseRun ? (
-                                      <DropdownMenuItem onSelect={() => void onDownload(record.run_id, "markdown")}>
-                                        <Download className="size-4" />
-                                        导出摘要 MD
-                                      </DropdownMenuItem>
-                                    ) : null}
-                                    {isCaseRun ? (
-                                      <DropdownMenuItem
-                                        onSelect={() => void onDownload(record.run_id, "doctor_markdown")}
-                                      >
-                                        <FileText className="size-4" />
-                                        导出完整报告
-                                      </DropdownMenuItem>
-                                    ) : null}
-                                    {canRetry ? (
-                                      <DropdownMenuItem onSelect={() => void onRetry(record.run_id)}>
-                                        <RotateCcw className="size-4" />
-                                        重跑
-                                      </DropdownMenuItem>
-                                    ) : null}
-                                    {canCancel ? (
-                                      <DropdownMenuItem
-                                        disabled={cancelRequested}
-                                        onSelect={() => {
-                                          if (!cancelRequested) {
-                                            void onCancel(record.run_id);
-                                          }
-                                        }}
-                                      >
-                                        <XCircle className="size-4" />
-                                        {cancelRequested ? "取消中" : "取消运行"}
-                                      </DropdownMenuItem>
-                                    ) : null}
-                                  </DropdownMenuContent>
-                                </DropdownMenu>
+                                <RunActionsMenu
+                                  record={record}
+                                  isCaseRun={isCaseRun}
+                                  canRetry={canRetry}
+                                  canCancel={canCancel}
+                                  onView={() => router.push(`/skill-runs/${record.run_id}`)}
+                                  onDownload={(runId, format) => void onDownload(runId, format)}
+                                  onRetry={(runId) => void onRetry(runId)}
+                                  onCancel={(runId) => void onCancel(runId)}
+                                />
                               </div>
                             </TableCell>
                           </TableRow>

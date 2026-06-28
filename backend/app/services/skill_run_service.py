@@ -325,26 +325,32 @@ def get_run_config_v2(
     user_id: str,
     is_admin: bool = False,
 ) -> Optional[dict]:
-    skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,))
+    run_target = resolve_public_run_target(
+        conn,
+        skill_id,
+        user_id=user_id,
+        is_admin=is_admin,
+    )
+    skill = run_target.get("skill")
     if not skill:
-        return None
-    if not _is_skill_visible_to_user(skill, user_id=user_id, is_admin=is_admin):
         return None
 
     owner_id = _resolve_skill_owner_id(skill)
     is_owner = (owner_id == user_id) or is_admin
 
-    version = fetch_one(
-        conn,
-        """
-        SELECT *
-        FROM skill_versions
-        WHERE skill_id = %s
-        ORDER BY (CASE WHEN is_published = 1 THEN 1 ELSE 0 END) DESC, created_at DESC, skill_version_id DESC
-        LIMIT 1
-        """,
-        (skill_id,),
-    )
+    version = run_target.get("version")
+    if version is None:
+        version = fetch_one(
+            conn,
+            """
+            SELECT *
+            FROM skill_versions
+            WHERE skill_id = %s
+            ORDER BY (CASE WHEN is_published = 1 THEN 1 ELSE 0 END) DESC, created_at DESC, skill_version_id DESC
+            LIMIT 1
+            """,
+            (skill_id,),
+        )
     if version and not is_owner and not version.get("is_published"):
         version = fetch_one(
             conn,
@@ -393,6 +399,12 @@ def get_run_config_v2(
         "runtime_adapter": skill.get("runtime_adapter"),
         "output_object_types": skill.get("output_object_types"),
         "input_schema": _parse_input_schema(version) if version else None,
+        "can_run": bool(run_target.get("can_run")),
+        "block_reason": run_target.get("block_reason"),
+        "block_message": run_target.get("block_message"),
+        "is_owner": run_target.get("is_owner", is_owner),
+        "is_installed": run_target.get("is_installed", False),
+        "effective_install_source": run_target.get("effective_install_source"),
         "skill_config_json": normalize_skill_config(
             skill_scope,
             loads_json(version.get("skill_config_json"), {}) if version else {},

@@ -140,7 +140,8 @@ class TestRunConfigV2(unittest.TestCase):
             "skill_scope": "case",
             "capability_type": "chart_qc",
             "execution_profile": "medical_strict",
-            "visibility_scope": "shared",
+            "status": "published",
+            "visibility_scope": "system",
             "owner_user_id": "owner-1",
             "updated_by": "owner-1",
         }
@@ -158,7 +159,7 @@ class TestRunConfigV2(unittest.TestCase):
             "output_schema_json": '{"type":"object"}',
         }
 
-        with patch("app.services.skill_run_service.fetch_one", side_effect=[skill, version]):
+        with patch("app.services.skill_run_service.fetch_one", side_effect=[skill, version, version]):
             result = get_run_config_v2(conn, "sk-case", user_id=_TEST_USER_ID, is_admin=False)
 
         self.assertIsNotNone(result)
@@ -176,6 +177,8 @@ class TestRunConfigV2(unittest.TestCase):
         self.assertTrue(result["skill_config_json"]["derived_views"]["enabled"])
         self.assertEqual(result["output_schema_json"]["type"], "object")
         self.assertEqual(result["preferred_entry_shell"], "case_workspace")
+        self.assertFalse(result["can_run"])
+        self.assertEqual(result["block_reason"], "medical_strict")
 
     def test_run_config_v2_includes_package_summary(self):
         conn = MagicMock()
@@ -187,7 +190,8 @@ class TestRunConfigV2(unittest.TestCase):
             "skill_scope": "general",
             "capability_type": "directory_query",
             "execution_profile": "general_flexible",
-            "visibility_scope": "shared",
+            "status": "published",
+            "visibility_scope": "system",
             "owner_user_id": "owner-1",
             "updated_by": "owner-1",
         }
@@ -211,7 +215,7 @@ class TestRunConfigV2(unittest.TestCase):
             "pack_format": "skill_md",
         }
 
-        with patch("app.services.skill_run_service.fetch_one", side_effect=[skill, version, package]):
+        with patch("app.services.skill_run_service.fetch_one", side_effect=[skill, version, None, version, package]):
             result = get_run_config_v2(conn, "sk-general", user_id=_TEST_USER_ID, is_admin=False)
 
         self.assertIsNotNone(result)
@@ -222,6 +226,7 @@ class TestRunConfigV2(unittest.TestCase):
         self.assertEqual(result["package_source_path"], "skills/skill.md")
         self.assertEqual(result["package_import_status"], "ready")
         self.assertEqual(result["package_pack_format"], "skill_md")
+        self.assertTrue(result["can_run"])
 
 
 class TestStreamSkillRun(unittest.TestCase):
@@ -435,10 +440,21 @@ class TestSkillRunApiVisibility(unittest.TestCase):
                 "skill_scope": "general",
                 "capability_type": "directory_query",
                 "execution_profile": "general_flexible",
-                "visibility_scope": "shared",
+                "status": "published",
+                "visibility_scope": "system",
                 "owner_user_id": "owner-1",
                 "updated_by": "owner-1",
             },
+            {
+                "skill_version_id": "v-general",
+                "version_label": "v2",
+                "is_published": 1,
+                "clinical_intent": "查询医院通讯录",
+                "input_schema_json": '{"fields":[{"key":"query","required":true,"label":"问题"}]}',
+                "skill_config_json": '{"run_contract":{"needs_data_source":true},"required_assets":["data_source"]}',
+                "output_schema_json": '{"fields":[{"key":"answer"}]}',
+            },
+            None,
             {
                 "skill_version_id": "v-general",
                 "version_label": "v2",
@@ -461,6 +477,7 @@ class TestSkillRunApiVisibility(unittest.TestCase):
         self.assertTrue(data["skill_config_json"]["run_contract"]["needs_data_source"])
         self.assertEqual(data["output_schema_json"]["fields"][0]["key"], "answer")
         self.assertEqual(data["preferred_entry_shell"], "chat")
+        self.assertTrue(data["can_run"])
 
     @patch("app.services.skill_run_service.fetch_one")
     def test_run_config_v2_prefers_explicit_entry_shell_policy_over_legacy_launch_mode(self, mock_fetch_one):
@@ -473,10 +490,23 @@ class TestSkillRunApiVisibility(unittest.TestCase):
                 "skill_scope": "general",
                 "capability_type": "directory_query",
                 "execution_profile": "general_flexible",
-                "visibility_scope": "shared",
+                "status": "published",
+                "visibility_scope": "system",
                 "owner_user_id": "owner-1",
                 "updated_by": "owner-1",
             },
+            {
+                "skill_version_id": "v-general-chat",
+                "version_label": "v3",
+                "is_published": 1,
+                "clinical_intent": "查询医院通讯录",
+                "entry_shell_policy": "chat",
+                "launch_contract_json": '{"mode":"workspace"}',
+                "input_schema_json": '{"fields":[{"key":"query","required":true,"label":"问题"}]}',
+                "skill_config_json": '{"run_contract":{"needs_data_source":true},"required_assets":["data_source"]}',
+                "output_schema_json": '{"fields":[{"key":"answer"}]}',
+            },
+            None,
             {
                 "skill_version_id": "v-general-chat",
                 "version_label": "v3",
