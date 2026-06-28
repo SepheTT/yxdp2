@@ -1,28 +1,34 @@
 """Evidence-Convergence Layer (ECL) — platform-side strict convergence.
 
-This module is the *sole authority* for the deterministic G1-G6 gate that runs
-over an agent's `result.json` findings after a tool-runtime run completes, before
-artifacts are collected. It is a pure function (no LLM, no sandbox): it reads the
-published bundle's distilled KB (read-only sqlite) and rewrites each finding's
-status in place when a citation can't be verified.
+This module is the *sole authority* for the deterministic gate that runs over an
+agent's `result.json` findings after a tool-runtime run completes, before artifacts
+are collected. The gate is a pure function (no LLM, no sandbox): it reads the
+published bundle's distilled KB (read-only sqlite), strips invalid source-backed
+citations while keeping valid ones, and then re-decides each finding's status. A
+separate independent verifier may call an LLM; see `run_evidence_verifier`.
 
-Gate semantics (see tasks/skill-harness-ecl-phase-a4-plan-2026-06-14.md §A4a):
+Gate semantics (A4a; strip-bad-keep-good + downgrade):
   G6  unresolved search-kb lead → strip that evidence (not a citation yet)
   G3  source-backed citation must carry a real ref_id whose row exists and whose
-      doc_title matches (ref_id read top-level or from provenance)
+      doc_title matches → else that citation is stripped
   G2  quote_text must be a substring of the KB row's quote_text after a shared
-      normalization (NFKC + strip whitespace + strip table glyphs + casefold)
-  G5  support_quote_span (if present) must be a substring of quote_text
+      normalization (NFKC + strip whitespace + strip table glyphs + casefold) → else stripped
+  G5  support_quote_span (if present) must be a substring of quote_text → else stripped
   G4  the cited owner_type must fall in the finding.dimension's owner-type family
-      (coarse cross-family check; same-family pairs are not distinguished here)
-  G1  a non-insufficient_info finding must retain ≥1 source-backed citation that
-      survived G2-G6; otherwise it is forced to blocked
+      (coarse cross-family check; same-family pairs are not distinguished here) → else stripped
+  G1  after stripping, a hard finding with ≥1 surviving source-backed citation is kept.
+      With none surviving, `_g1_verdict` decides: had a citation but all invalid →
+      block (invalid_citation); needs_review/unreasonable with no citation → block
+      (G1_no_source_backed); a reasonable finding that never had a source-backed
+      citation → downgrade to insufficient_info (G1_downgraded_unverified), not blocked.
 
-Execution order per finding: G6 → G3 → G2 → G5 → G4 → G1 (ref_id is extracted and
-validated before the quote check so a missing ref_id reports G3, never G2).
+Per-citation order: G3 → G2 → G5 → G4 (ref_id is extracted and validated before
+the quote check so a missing ref_id reports G3, never G2). `evidence_convergence`
+on a finding is a platform-owned audit field; any agent-provided value is discarded
+before gating.
 
-The verifier (LLM) and write-back live in A4c / A4b; this file only defines the
-gate (A4a) and will grow the verifier in A4c.
+The verifier (LLM) and write-back live in the same service; this top section only
+describes the deterministic gate.
 """
 from __future__ import annotations
 

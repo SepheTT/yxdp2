@@ -78,6 +78,12 @@ infra/redis/
 .agents/
 .claude/
 .deploy/
+.cowork/tempbridge.md
+
+# Local hospital/offline hotfix packages and evidence reports
+offline-hotfix/
+storage/offline-reports/
+tmp/
 
 # Legacy local virtualenv snapshot
 backend/.venv_old_39/

@@ -781,6 +781,68 @@ class PrescriptionRecordFindingsProjectionTests(unittest.TestCase):
         self.assertIn("table_cell", serialized_evidence)
         self.assertNotIn("PPI 表格批量规则筛查参考依据", serialized_evidence)
 
+    def test_ppi_single_json_duration_gap_projects_unreasonable_conclusion(self):
+        from app.external.record_findings_projection import project_prescription_review_to_record_findings
+        from app.graph.nodes.aggregate_findings import aggregate_findings
+        from app.skills_runtime.prescription_review_engine.engine import run_ppi_rule_engine
+        from app.skills_runtime.prescription_review_engine.facts import build_table_patient_facts
+        from app.skills_runtime.prescription_review_engine.json_parser import parse_prescription_json_payload
+        from app.tools.bind_evidence import bind_evidence
+
+        request_input = _ppi_input(
+            records=[
+                {
+                    "record_id": "rec-duration-gap",
+                    "prescription_no": "500",
+                    "patient": {"id": "patient-duration-gap", "gender": "女", "age": 55},
+                    "diagnosis": ["胃溃疡"],
+                    "drugs": [
+                        {
+                            "drug_id": "drug-duration-gap",
+                            "drug_name": "艾司奥美拉唑镁肠溶片",
+                            "dose": "40",
+                            "dose_unit": "mg",
+                            "frequency": "qd",
+                            "route": "口服",
+                            "days": 500,
+                        }
+                    ],
+                }
+            ]
+        )
+        sheet = parse_prescription_json_payload(request_input)
+        patients, _ = build_table_patient_facts(sheet)
+        findings, _ = run_ppi_rule_engine({"table_patient_facts": patients})
+        self.assertEqual(len(findings), 1)
+        for finding in findings:
+            finding["evidence"] = bind_evidence(finding, finding["_evidence_candidates"])
+
+        aggregated_state = aggregate_findings({
+            "findings": findings,
+            "runtime_options": {"cross_bucket_dedup": False},
+            "warnings": [],
+        })
+        result = project_prescription_review_to_record_findings(
+            {
+                "findings": aggregated_state["aggregated_findings"],
+                "table_batch_report": {
+                    "schema_version": "v2",
+                    "patients": [{"patient_id": "rec-duration-gap"}],
+                },
+            },
+            request_input,
+            {"external_run_id": "task-duration-gap", "completed_at": "done"},
+        )
+
+        finding = result["records"][0]["findings"][0]
+        self.assertEqual(finding["finding_status"], "issue")
+        self.assertEqual(finding["dimension"], "用法用量")
+        self.assertEqual(finding["actual"]["duration"], "500天")
+        self.assertIn("duration_outside_range", [item.get("op") for item in finding["violations"]])
+        self.assertIn("实际疗程500天，长于推荐疗程", finding["trigger_reason"])
+        self.assertIn("疗程500天", finding["conclusion"])
+        self.assertIn("PPI 用法用量需复核", finding["conclusion"])
+
     def test_ppi_single_json_indication_and_special_population_conclusions_are_specific(self):
         from app.external.record_findings_projection import project_prescription_review_to_record_findings
         from app.graph.nodes.aggregate_findings import aggregate_findings

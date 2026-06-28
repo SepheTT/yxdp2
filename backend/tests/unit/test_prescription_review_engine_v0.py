@@ -550,6 +550,44 @@ class PrescriptionReviewEngineV0Tests(unittest.TestCase):
             if item.get("source_scope") == "kb" and item.get("structured_asset_ref")
         ])
 
+    def test_ppi_rule_engine_flags_extreme_duration_when_specific_regimen_gap_exists(self) -> None:
+        from app.skills_runtime.prescription_review_engine.engine import run_ppi_rule_engine
+        from app.skills_runtime.prescription_review_engine.facts import build_table_patient_facts
+        from app.skills_runtime.prescription_review_engine.table_parser import parse_table_file
+
+        rule_pack = json.loads((PACKAGE_ROOT / "source" / "rule_pack.json").read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "ppi-duration-gap.xlsx"
+            workbook = Workbook()
+            sheet_page = workbook.active
+            sheet_page.title = "PPI明细"
+            sheet_page.append(["住院号", "患者姓名", "药品名称", "剂量", "频次", "给药途径", "诊断", "疗程"])
+            sheet_page.append(["p-duration-gap", "张三", "艾司奥美拉唑镁肠溶片", "40mg", "qd", "口服", "胃溃疡", "500天"])
+            workbook.save(path)
+            sheet = parse_table_file(path, file_id="file-duration-gap", file_name="ppi-duration-gap.xlsx", parser_preset={})
+        patients, _ = build_table_patient_facts(sheet)
+
+        findings, summary = run_ppi_rule_engine({
+            "table_patient_facts": patients,
+            "skill_dsl_bundle": {
+                "ppi_medication_review": {
+                    "rules": rule_pack["rules"],
+                },
+            },
+        })
+
+        self.assertEqual(summary["finding_count"], 1)
+        finding = findings[0]
+        self.assertEqual(finding["rule_id"], "ppi_dose_route_frequency_required_v1")
+        expected_vs_actual = finding["payload"]["expected_vs_actual"]
+        self.assertEqual(expected_vs_actual["actual"]["duration"], "500天")
+        self.assertIn("实际疗程500天，长于推荐疗程", expected_vs_actual["reason"])
+        self.assertTrue(expected_vs_actual["expected"]["duration"])
+        self.assertTrue([
+            item for item in finding["payload"]["matched_assets"]
+            if item.get("asset_type") == "dose_regimen"
+        ])
+
     def test_ppi_rule_engine_reports_multiple_any_condition_reasons(self) -> None:
         from app.skills_runtime.prescription_review_engine.engine import run_ppi_rule_engine
         from app.skills_runtime.prescription_review_engine.facts import build_table_patient_facts

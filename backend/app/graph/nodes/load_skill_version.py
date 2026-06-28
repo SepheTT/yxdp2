@@ -11,7 +11,7 @@ from app.qc_rules.loader import augment_skill_bundle, load_active_catalog
 from app.services.case_runner_resource_service import resolve_case_skill_resources
 from app.services.clinical_method_bundle_service import resolve_clinical_runtime_context
 from app.services.document_rule_citation_service import load_rule_citation_registry_from_db
-from app.services.skill_normalizer.registry import get_review_type_entry
+from app.services.skill_normalizer.registry import LEGACY_NO_CATALOG, UNKNOWN_LEGACY_CONTRACT, get_review_type_entry
 from app.services.skill_version_resolver import resolve_version_for_run
 from app.skill_runtime.archetypes import DECISION_TREE_ARCHETYPE, LINEAR_ARTIFACT_ARCHETYPE, WEIGHTED_SCORING_ARCHETYPE
 from app.skill_runtime.education_artifacts import (
@@ -20,10 +20,6 @@ from app.skill_runtime.education_artifacts import (
 )
 
 logger = logging.getLogger(__name__)
-
-LEGACY_NO_CATALOG = "__legacy_no_catalog__"
-UNKNOWN_LEGACY_CONTRACT = "__unknown_legacy_contract__"
-
 
 # ── Rule Normalization (Phase 1) ──────────────────────────────────────
 
@@ -457,9 +453,12 @@ def _registry_default_contract(review_type: str) -> str | None:
 def _contract_metadata_from_row(row: dict[str, Any], review_type: str) -> dict[str, str]:
     facts_contract = _json_object(row.get("facts_contract_json"))
     report_template = _json_object(row.get("report_template_json"))
+    report_template_id = _text_or_none(row.get("report_template_id")) or _text_or_none(report_template.get("template_id"))
+    inferred_legacy_contract = "shandong_chart_qc_v1" if report_template_id == "shandong_chart_qc_v1" else None
     facts_contract_id = (
         _text_or_none(row.get("facts_contract_id"))
         or _text_or_none(facts_contract.get("contract_id"))
+        or inferred_legacy_contract
         or _registry_default_contract(review_type)
         or UNKNOWN_LEGACY_CONTRACT
     )
@@ -469,9 +468,7 @@ def _contract_metadata_from_row(row: dict[str, Any], review_type: str) -> dict[s
         "catalog_id": catalog_id,
         "catalog_version": _text_or_none(row.get("catalog_version")) or "",
         "catalog_hash": _text_or_none(row.get("catalog_hash")) or "",
-        "report_template_id": _text_or_none(row.get("report_template_id"))
-        or _text_or_none(report_template.get("template_id"))
-        or "",
+        "report_template_id": report_template_id or "",
         "method_compile_hash": _text_or_none(row.get("method_compile_hash")) or "",
     }
 

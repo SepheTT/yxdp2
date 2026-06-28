@@ -796,6 +796,24 @@ def _matching_dose_regimens(
     return matched
 
 
+def _drug_route_dose_regimens(
+    rx: dict[str, Any],
+    *,
+    clinical_dictionaries: dict[str, Any],
+    require_route_match: bool = True,
+) -> list[dict[str, Any]]:
+    route = _normalized_value(rx, "route_normalized")
+    matched: list[dict[str, Any]] = []
+    for entry in _dose_regimen_entries(clinical_dictionaries):
+        if not _regimen_drug_matches(entry, rx, clinical_dictionaries=clinical_dictionaries):
+            continue
+        entry_route = _text(entry.get("route"))
+        if require_route_match and route and entry_route and route != entry_route:
+            continue
+        matched.append(entry)
+    return matched
+
+
 def _regimen_dose_limits_for_rx(
     rx: dict[str, Any],
     patient: dict[str, Any],
@@ -895,6 +913,62 @@ def _regimens_have_numeric_duration_limit(regimens: list[dict[str, Any]]) -> boo
     return False
 
 
+def _duration_regimens_for_rx(
+    rx: dict[str, Any],
+    patient: dict[str, Any],
+    *,
+    clinical_dictionaries: dict[str, Any],
+    allow_route_mismatch_fallback: bool = False,
+) -> list[dict[str, Any]]:
+    exact = _matching_dose_regimens(
+        rx,
+        patient,
+        clinical_dictionaries=clinical_dictionaries,
+        require_indication_match=True,
+        require_route_match=True,
+    )
+    if _regimens_have_numeric_duration_limit(exact):
+        return exact
+
+    has_indication_context = bool(_patient_indication_tags(patient, rx))
+    broad_same_route = (
+        _drug_route_dose_regimens(
+            rx,
+            clinical_dictionaries=clinical_dictionaries,
+            require_route_match=True,
+        )
+        if has_indication_context
+        else []
+    )
+    if _regimens_have_numeric_duration_limit(broad_same_route):
+        return broad_same_route
+
+    if allow_route_mismatch_fallback:
+        route_mismatch = _matching_dose_regimens(
+            rx,
+            patient,
+            clinical_dictionaries=clinical_dictionaries,
+            require_indication_match=True,
+            require_route_match=False,
+        )
+        if _regimens_have_numeric_duration_limit(route_mismatch):
+            return route_mismatch
+
+        broad_any_route = (
+            _drug_route_dose_regimens(
+                rx,
+                clinical_dictionaries=clinical_dictionaries,
+                require_route_match=False,
+            )
+            if has_indication_context
+            else []
+        )
+        if _regimens_have_numeric_duration_limit(broad_any_route):
+            return broad_any_route
+
+    return exact or broad_same_route
+
+
 def _regimen_duration_limits_for_rx(
     rx: dict[str, Any],
     patient: dict[str, Any],
@@ -902,21 +976,12 @@ def _regimen_duration_limits_for_rx(
     clinical_dictionaries: dict[str, Any],
     allow_route_mismatch_fallback: bool = False,
 ) -> tuple[float | None, float | None]:
-    regimens = _matching_dose_regimens(
+    regimens = _duration_regimens_for_rx(
         rx,
         patient,
         clinical_dictionaries=clinical_dictionaries,
-        require_indication_match=True,
-        require_route_match=True,
+        allow_route_mismatch_fallback=allow_route_mismatch_fallback,
     )
-    if allow_route_mismatch_fallback and not _regimens_have_numeric_duration_limit(regimens):
-        regimens = _matching_dose_regimens(
-            rx,
-            patient,
-            clinical_dictionaries=clinical_dictionaries,
-            require_indication_match=True,
-            require_route_match=False,
-        )
     mins: list[float] = []
     maxes: list[float] = []
     for regimen in regimens:
@@ -1112,6 +1177,14 @@ def _source_regimens_for_rx(
     require_route_match: bool = True,
     allow_route_mismatch_fallback: bool = False,
 ) -> list[dict[str, Any]]:
+    if allow_route_mismatch_fallback and require_indication_match:
+        return _duration_regimens_for_rx(
+            rx,
+            patient,
+            clinical_dictionaries=clinical_dictionaries,
+            allow_route_mismatch_fallback=True,
+        )[:3]
+
     regimens = _matching_dose_regimens(
         rx,
         patient,
