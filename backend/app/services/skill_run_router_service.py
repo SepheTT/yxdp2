@@ -1009,11 +1009,21 @@ def list_skill_runs(
             srv.run_id,
             srv.runner_scope,
             srv.skill_id AS primary_skill_id,
+            COALESCE(s.skill_name, '') AS skill_name,
+            COALESCE(s.skill_code, '') AS skill_code,
             rr.case_id,
             CASE
-                WHEN srv.runner_scope = 'case' THEN COALESCE(rc.case_name, CONCAT('共享分析 #', LEFT(srv.run_id, 6)))
-                ELSE COALESCE(s.skill_name, s.skill_code, srv.skill_id, srv.run_id)
+                WHEN srv.runner_scope = 'case' THEN COALESCE(NULLIF(rc.case_name, ''), CONCAT('共享分析 #', LEFT(srv.run_id, 6)))
+                ELSE COALESCE(NULLIF(s.skill_name, ''), s.skill_code, srv.skill_id, srv.run_id)
             END AS case_name,
+            CASE
+                WHEN srv.runner_scope = 'case' THEN COALESCE(NULLIF(rc.case_name, ''), CONCAT('共享分析 #', LEFT(srv.run_id, 6)))
+                ELSE COALESCE(NULLIF(s.skill_name, ''), '能力运行')
+            END AS display_title,
+            CASE
+                WHEN srv.runner_scope = 'case' THEN COALESCE(rc.patient_id_masked, '-')
+                ELSE '能力运行'
+            END AS display_subtitle,
             CASE
                 WHEN srv.runner_scope = 'case' THEN COALESCE(rc.patient_id_masked, '-')
                 ELSE COALESCE(s.skill_code, 'GENERAL')

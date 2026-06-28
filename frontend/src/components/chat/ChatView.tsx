@@ -769,13 +769,13 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
 
   return (
     <TooltipProvider delayDuration={300}>
-      <div className="flex h-full bg-white">
+      <div className="flex h-full bg-background">
         <div
           className={`flex h-full min-w-0 flex-col transition-all duration-200 ${
             artifactOpen && isLargeScreen ? "w-[46%]" : "w-full"
           }`}
         >
-          <div className="border-b border-border-faint bg-white px-4 py-3 md:px-6">
+          <div className="border-b border-border-faint bg-surface px-4 py-3 shadow-sm md:px-6">
             <div className="mx-auto flex max-w-3xl flex-col gap-3 md:flex-row md:items-center md:justify-between">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
@@ -828,8 +828,8 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
           <div ref={scrollRef} onScroll={handleMessageScroll} className="flex-1 overflow-auto px-4 py-6 md:px-6">
             <div className="mx-auto max-w-3xl">
               {messages.length === 0 ? (
-                <div className="rounded-[12px] border border-dashed border-border bg-secondary px-6 py-12 text-center">
-                  <div className="mx-auto flex size-14 items-center justify-center rounded-2xl border border-primary/20 bg-primary/10 text-primary">
+                <div className="rounded-md border border-dashed border-border bg-surface px-6 py-12 text-center shadow-sm">
+                  <div className="mx-auto flex size-14 items-center justify-center rounded-sm border border-border-faint bg-surface-subtle text-primary">
                     <MessageSquare className="size-7" />
                   </div>
                   <div className="mt-5 space-y-2">
@@ -846,7 +846,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                     ].map((example) => (
                       <div
                         key={example}
-                        className="rounded-[10px] border border-border-faint bg-background px-3 py-2 text-xs leading-5 text-muted-foreground"
+                        className="rounded-sm border border-border-faint bg-surface-raised px-3 py-2 text-xs leading-5 text-muted-foreground"
                       >
                         {example}
                       </div>
@@ -884,19 +884,19 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
 
               {(status === "submitted" || status === "streaming") &&
                 messages[messages.length - 1]?.role === "user" && (
-                  <div className="mt-6 inline-flex items-center gap-2 rounded-full border border-border bg-white px-4 py-2 text-sm text-muted-foreground shadow-sm">
+                  <div className="mt-6 inline-flex items-center gap-2 rounded-sm border border-border bg-surface px-4 py-2 text-sm text-muted-foreground shadow-sm">
                     <span className="animate-pulse text-primary">●</span>
                     {status === "submitted" ? "正在思考..." : "正在生成回复..."}
                   </div>
                 )}
 
               {(streamError || error) && (
-                <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-danger-border bg-danger-bg px-4 py-3 text-sm text-danger-fg">
+                <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-md border border-danger-border bg-danger-bg px-4 py-3 text-sm text-danger-fg">
                   <span>{streamError || error?.message || "发生错误"}</span>
                   <Button
                     variant="outline"
                     size="sm"
-                    className="border-danger-border bg-white text-danger-fg hover:bg-white"
+                    className="border-danger-border bg-surface text-danger-fg hover:bg-surface-raised"
                     onClick={() => { setStreamError(null); reload(); }}
                   >
                     重试
@@ -905,12 +905,12 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
               )}
 
               {stuckRunIds.size > 0 && (
-                <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-warning-border bg-warning-bg px-4 py-3 text-sm text-warning-fg">
+                <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-md border border-warning-border bg-warning-bg px-4 py-3 text-sm text-warning-fg">
                   <span>后端无响应，能力执行可能已中断（超过 45 秒未更新）。请刷新页面或新建对话。</span>
                   <Button
                     variant="outline"
                     size="sm"
-                    className="border-warning-border bg-white text-warning-fg hover:bg-white"
+                    className="border-warning-border bg-surface text-warning-fg hover:bg-surface-raised"
                     onClick={() => { window.location.reload(); }}
                   >
                     刷新
@@ -921,7 +921,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
           </div>
 
           {readOnly ? (
-            <div className="px-4 py-3 border-t border-border-faint bg-secondary text-sm text-muted-foreground text-center">
+            <div className="border-t border-border-faint bg-surface-raised px-4 py-3 text-center text-sm text-muted-foreground">
               {readOnlyNotice || "当前为只读模式"}
             </div>
           ) : (
@@ -982,7 +982,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
         </div>
 
         {artifactOpen && isLargeScreen && artifactData && (
-          <div className="w-[54%] border-l border-border-faint bg-white overflow-hidden">
+          <div className="w-[54%] overflow-hidden border-l border-border-faint bg-surface">
             <ArtifactPanel data={artifactData} onClose={closeArtifact} />
           </div>
         )}
@@ -996,7 +996,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
         )}
 
         {filesPanelOpen && !artifactOpen && isLargeScreen && (
-          <div className="w-[30%] min-w-[280px] border-l border-border-faint bg-white overflow-hidden">
+          <div className="w-[30%] min-w-[280px] overflow-hidden border-l border-border-faint bg-surface">
             <SessionFilesPanel
               sessionId={sessionId}
               onClose={() => setFilesPanelOpen(false)}
@@ -1139,8 +1139,8 @@ const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifac
   return (
     <div className={cn("flex w-full gap-3", isUser ? "justify-end" : "justify-start")}>
       <div className={cn("flex max-w-[min(100%,48rem)] gap-3", isUser ? "flex-row-reverse" : "flex-row")}>
-        <Avatar className={cn("mt-1 size-9 border", isUser ? "border-primary/20 bg-primary/10" : "border-border bg-secondary")}>
-          <AvatarFallback className={cn(isUser ? "bg-primary/10 text-primary" : "bg-secondary text-foreground")}>
+        <Avatar className={cn("mt-1 size-9 border", isUser ? "border-[rgba(14,165,183,0.22)] bg-surface-subtle" : "border-border bg-surface-raised")}>
+          <AvatarFallback className={cn(isUser ? "bg-surface-subtle text-primary" : "bg-surface-raised text-foreground")}>
             {isUser ? <UserRound className="size-4" /> : <Bot className="size-4" />}
           </AvatarFallback>
         </Avatar>
@@ -1155,8 +1155,8 @@ const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifac
       <div
             className={`overflow-hidden px-4 py-3 text-sm leading-7 ${
           isUser
-                ? "rounded-[12px] bg-secondary text-foreground"
-                : "rounded-[12px] border border-border bg-white text-foreground shadow-sm"
+                ? "rounded-md bg-surface-subtle text-foreground"
+                : "rounded-md border border-border bg-surface text-foreground shadow-sm"
         }`}
       >
         {message.parts && message.parts.length > 0
@@ -1542,8 +1542,8 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
 
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
-      <div className="mt-3 overflow-hidden rounded-[12px] border border-border bg-white" data-tool-call-id={inv.toolCallId}>
-        <CollapsibleTrigger className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-muted-foreground transition-colors hover:bg-secondary">
+      <div className="mt-3 overflow-hidden rounded-md border border-border bg-surface" data-tool-call-id={inv.toolCallId}>
+        <CollapsibleTrigger className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-muted-foreground transition-colors hover:bg-surface-subtle">
           {isComplete ? (
             <span className="text-success-fg">&#10003;</span>
           ) : (
@@ -1746,7 +1746,7 @@ function KBSearchResults({
       {results.map((r, i) => (
         <div
           key={i}
-          className="rounded-md border border-border bg-secondary p-2.5"
+          className="rounded-md border border-border bg-surface-subtle p-2.5"
         >
           <div className="flex items-center gap-2 mb-1">
             <span className="font-medium text-foreground">
@@ -1789,7 +1789,7 @@ function CopyButton({ text }: { text: string }) {
     <Button
       variant="ghost"
       size="sm"
-      className="h-auto rounded-full px-2 py-1 text-xs text-muted-foreground hover:bg-secondary hover:text-foreground"
+      className="h-auto rounded-sm px-2 py-1 text-xs text-muted-foreground hover:bg-surface-subtle hover:text-foreground"
       onClick={handleCopy}
       title="复制"
     >

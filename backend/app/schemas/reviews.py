@@ -115,7 +115,13 @@ class SkillProgressEvent(BaseModel):
 
 class ReviewListItem(BaseModel):
     run_id: str
+    runner_scope: Optional[str] = None
+    primary_skill_id: Optional[str] = None
+    skill_name: str = ""
+    skill_code: str = ""
     case_name: str
+    display_title: str = ""
+    display_subtitle: str = ""
     patient_id_masked: str
     review_types: list[ReviewType]
     status: RunStatus

@@ -23,6 +23,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/lib/auth-context";
 import { getSkillRunStatusMeta } from "@/components/skill-run/skillRunStatus";
+import { getSkillRunDisplaySubtitle, getSkillRunDisplayTitle } from "@/lib/skill-run-display";
 
 type AppRole = "viewer" | "member" | "admin";
 
@@ -146,11 +147,11 @@ export default function HomePage() {
   return (
     <>
       <Header breadcrumbs={[{ label: "工作台" }]} />
-      <Main className="mx-auto max-w-[1400px] flex flex-col gap-[20px]">
+      <Main className="mx-auto flex max-w-[1400px] flex-col gap-[20px]">
         {/* Welcome line */}
-        <div className="flex items-center justify-between">
+        <div className="flex flex-col gap-4 rounded-md border border-border bg-surface px-[20px] py-[18px] shadow-sm sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h1 className="text-section-heading text-foreground">
+            <h1 className="text-page-title text-foreground">
               欢迎回来{user?.display_name ? `，${user.display_name}` : ""}
             </h1>
             <p className="text-caption-light text-muted-foreground mt-1">
@@ -176,16 +177,16 @@ export default function HomePage() {
         </div>
 
         {/* Quick links */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-[16px]">
+        <div className="grid grid-cols-1 gap-[14px] sm:grid-cols-2 xl:grid-cols-5">
           {visibleQuickLinks.map((item) => (
             <Link key={item.href} href={item.href}>
-              <div className="group rounded-[12px] border border-border bg-white p-[16px] shadow-sm hover:shadow-lg hover:-translate-y-0.5 transition-all min-h-[120px] flex flex-col justify-between">
-                <div className="flex size-[40px] items-center justify-center rounded-md bg-secondary text-muted-foreground">
+              <div className="group flex min-h-[118px] flex-col justify-between rounded-md border border-border bg-surface p-[16px] shadow-sm transition-colors hover:border-border-loud hover:bg-surface-raised">
+                <div className="flex size-[38px] items-center justify-center rounded-sm border border-border-faint bg-surface-subtle text-muted-foreground transition-colors group-hover:text-[#0B8798]">
                   <item.icon className="size-5" />
                 </div>
                 <div className="mt-[12px]">
-                  <div className="text-caption font-semibold text-foreground">{item.title}</div>
-                  <div className="text-badge text-muted-foreground mt-[2px]">{item.desc}</div>
+                  <div className="text-card-title text-foreground">{item.title}</div>
+                  <div className="mt-[3px] text-caption-light text-muted-foreground">{item.desc}</div>
                 </div>
               </div>
             </Link>
@@ -234,18 +235,20 @@ export default function HomePage() {
             <div className="divide-y divide-border-faint">
               {recentItems.map((item) => {
                 const statusMeta = getSkillRunStatusMeta(item.status);
+                const displayTitle = getSkillRunDisplayTitle(item);
+                const displaySubtitle = getSkillRunDisplaySubtitle(item);
                 return (
                 <Link
                   key={item.run_id}
                   href={`/skill-runs/${item.run_id}`}
-                  className="flex items-center gap-[12px] px-[20px] py-[12px] hover:bg-secondary transition-colors"
+                  className="flex items-center gap-[12px] px-[20px] py-[13px] transition-colors hover:bg-surface-hover"
                 >
                   <div className="flex-1 min-w-0">
-                    <div className="text-caption font-medium text-foreground truncate">
-                      {item.case_name}
+                    <div className="text-[13px] font-medium text-foreground truncate">
+                      {displayTitle}
                     </div>
-                  <div className="text-badge text-muted-foreground mt-[2px]">
-                      {item.patient_id_masked} · {formatDateTime(item.created_at)}
+                  <div className="text-caption-light text-muted-foreground mt-[2px]">
+                      {displaySubtitle} · {formatDateTime(item.created_at)}
                     </div>
                   </div>
                   <Badge variant={statusMeta.badge}>

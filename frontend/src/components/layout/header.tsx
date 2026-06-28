@@ -33,7 +33,7 @@ export function Header({ className, fixed, breadcrumbs, children, ...props }: He
   return (
     <header
       className={cn(
-        'flex h-[64px] shrink-0 items-center gap-2 border-b border-[rgba(226,232,240,0.5)] bg-white/70 backdrop-blur-md transition-[width,height] ease-linear',
+        'flex h-[60px] shrink-0 items-center gap-2 border-b border-border-faint bg-[rgba(255,255,255,0.84)] backdrop-blur-xl transition-[width,height] ease-linear dark:bg-[rgba(48,55,65,0.84)]',
         fixed && 'sticky top-0 z-50',
         className
       )}
@@ -42,7 +42,7 @@ export function Header({ className, fixed, breadcrumbs, children, ...props }: He
       <div className='flex w-full items-center gap-2 px-4'>
         <SidebarTrigger className='-ml-1' />
         {breadcrumbs && breadcrumbs.length > 0 && (
-          <nav className='flex items-center gap-1.5 text-sm'>
+          <nav className='flex items-center gap-1.5 text-caption'>
             {breadcrumbs.map((item, i) => (
               <span key={i} className='flex items-center gap-1.5'>
                 {i > 0 && <span className='text-muted-foreground/50'>/</span>}
@@ -62,7 +62,7 @@ export function Header({ className, fixed, breadcrumbs, children, ...props }: He
             type='button'
             variant='outline'
             size='sm'
-            className='h-8 rounded-md px-2.5 text-muted-foreground'
+            className='h-8 rounded-sm px-2.5 text-muted-foreground'
             onClick={dispatchOpenGlobalSearch}
             aria-label='打开全局搜索'
           >

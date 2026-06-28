@@ -65,6 +65,7 @@ import {
 } from "@/components/ui/table";
 import { DataTablePagination } from "@/components/ui/data-table-pagination";
 import { cn } from "@/lib/utils";
+import { getSkillRunDisplaySubtitle, getSkillRunDisplayTitle } from "@/lib/skill-run-display";
 import {
   getCancelSkillRunToastMessage,
   getSkillRunStatusMeta,
@@ -124,7 +125,7 @@ function sortItems(
   const factor = sortDirection === "asc" ? 1 : -1;
   return [...items].sort((left, right) => {
     if (sortKey === "case_name") {
-      return factor * left.case_name.localeCompare(right.case_name, "zh-CN");
+      return factor * getSkillRunDisplayTitle(left).localeCompare(getSkillRunDisplayTitle(right), "zh-CN");
     }
     if (sortKey === "status") {
       return factor * (
@@ -170,7 +171,7 @@ function SortHeaderButton({
       type="button"
       onClick={onClick}
       className={cn(
-        "inline-flex items-center gap-1.5 text-[13px] font-semibold tracking-wide text-muted-foreground transition-colors hover:text-foreground",
+        "inline-flex items-center gap-1.5 text-caption font-medium text-muted-foreground transition-colors hover:text-foreground",
         active && "text-foreground",
       )}
     >
@@ -233,7 +234,7 @@ function RunActionsMenu({
         <Button
           variant="ghost"
           size="icon"
-          className="size-8 text-muted-foreground transition-all hover:bg-secondary hover:text-foreground"
+          className="size-8 text-muted-foreground transition-colors hover:bg-surface-subtle hover:text-foreground"
           aria-label="更多操作"
         >
           <MoreHorizontal className="size-4" />
@@ -567,6 +568,8 @@ export function SkillRunsBoardPage(): JSX.Element {
                 <div className="grid gap-3 px-[16px] py-[12px] md:hidden">
                   {visibleItems.map((record) => {
                     const isCaseRun = record.runner_scope !== "general";
+                    const displayTitle = getSkillRunDisplayTitle(record);
+                    const displaySubtitle = getSkillRunDisplaySubtitle(record);
                     const canRetry =
                       isCaseRun && (authUser?.role === "admin" || record.operator === authUser?.user_id);
                     const canCancel =
@@ -579,7 +582,7 @@ export function SkillRunsBoardPage(): JSX.Element {
                     return (
                       <article
                         key={record.run_id}
-                        className="rounded-md border border-border bg-card px-4 py-4 shadow-sm"
+                        className="rounded-md border border-border bg-surface px-4 py-4 shadow-sm"
                       >
                         <div className="flex items-start justify-between gap-3">
                           <div className="min-w-0 flex-1 space-y-2">
@@ -587,7 +590,7 @@ export function SkillRunsBoardPage(): JSX.Element {
                               href={`/skill-runs/${record.run_id}`}
                               className="line-clamp-2 text-sm font-semibold leading-5 text-foreground hover:text-primary"
                             >
-                              {record.case_name}
+                              {displayTitle}
                             </Link>
                             <div className="flex flex-wrap items-center gap-2">
                               <Badge variant={getSkillRunStatusMeta(record.status).badge}>
@@ -618,8 +621,8 @@ export function SkillRunsBoardPage(): JSX.Element {
                           />
                           <div className="grid grid-cols-1 gap-2 text-xs text-muted-foreground">
                             <div>
-                              <span className="font-medium text-foreground">标识：</span>
-                              {record.patient_id_masked || "-"}
+                              <span className="font-medium text-foreground">对象：</span>
+                              {displaySubtitle}
                             </div>
                             <div>
                               <span className="font-medium text-foreground">创建时间：</span>
@@ -660,7 +663,7 @@ export function SkillRunsBoardPage(): JSX.Element {
                             onClick={() => toggleSort("case_name")}
                           />
                         </TableHead>
-                        <TableHead className="w-[170px]">标识</TableHead>
+                        <TableHead className="w-[170px]">对象</TableHead>
                         <TableHead className="w-[240px]">分析类型</TableHead>
                         <TableHead className="w-[120px]">
                           <SortHeaderButton
@@ -685,6 +688,8 @@ export function SkillRunsBoardPage(): JSX.Element {
                     <TableBody>
                       {visibleItems.map((record) => {
                         const isCaseRun = record.runner_scope !== "general";
+                        const displayTitle = getSkillRunDisplayTitle(record);
+                        const displaySubtitle = getSkillRunDisplaySubtitle(record);
                         const canRetry =
                           isCaseRun && (authUser?.role === "admin" || record.operator === authUser?.user_id);
                         const canCancel =
@@ -702,7 +707,7 @@ export function SkillRunsBoardPage(): JSX.Element {
                                   href={`/skill-runs/${record.run_id}`}
                                   className="line-clamp-2 text-caption font-medium text-foreground transition-colors hover:text-primary"
                                 >
-                                  {record.case_name}
+                                  {displayTitle}
                                 </Link>
                                 <div className="text-badge text-muted-foreground">
                                   {isCaseRun ? "点击案例名称查看详情与报告" : "点击名称查看运行详情"}
@@ -710,7 +715,7 @@ export function SkillRunsBoardPage(): JSX.Element {
                               </div>
                             </TableCell>
                             <TableCell className="align-top text-caption-light text-muted-foreground">
-                              {record.patient_id_masked}
+                              {displaySubtitle}
                             </TableCell>
                             <TableCell className="align-top">
                               <ReviewTypeBadges

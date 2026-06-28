@@ -15,7 +15,7 @@ export function ListToolbar({
   return (
     <div
       className={cn(
-        "flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between border-b border-[rgba(226,232,240,0.5)] px-[20px] py-[16px]",
+        "flex flex-col gap-3 border-b border-border-faint bg-surface-raised px-[20px] py-[16px] lg:flex-row lg:items-end lg:justify-between",
         className,
       )}
     >

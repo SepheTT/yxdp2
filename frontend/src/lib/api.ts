@@ -144,8 +144,12 @@ export type ReviewListItem = {
   run_id: string;
   runner_scope?: SkillScope | null;
   primary_skill_id?: string | null;
+  skill_name?: string | null;
+  skill_code?: string | null;
   case_id?: string | null;
   case_name: string;
+  display_title?: string | null;
+  display_subtitle?: string | null;
   patient_id_masked: string;
   review_types: ReviewType[];
   status: RunStatus;

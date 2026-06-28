@@ -11,44 +11,42 @@
 }
 
 /* ═══════════════════════════════════════════════════════════════════
-   MedAI OS — Arctic Intelligence Design System
-   Cool transparency · Precision borders · Cyan accent
+   MedAI OS — Porcelain Intelligence Design System
+   Porcelain white · Titanium structure · Ice-cyan precision
    ═══════════════════════════════════════════════════════════════════ */
-
-@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap');
 
 /* ─── Design Tokens ──────────────────────────────────────────────── */
 :root {
   /* --- Core surfaces --- */
-  --background: #F8FAFC;
-  --foreground: #0F172A;
+  --background: #F4F6F8;
+  --foreground: #20242A;
   --card: #ffffff;
-  --card-foreground: #0F172A;
+  --card-foreground: #20242A;
   --popover: #ffffff;
-  --popover-foreground: #0F172A;
+  --popover-foreground: #20242A;
 
-  /* --- Primary accent — Arctic cyan --- */
-  --primary: #0891B2;
+  /* --- Primary command — titanium graphite --- */
+  --primary: #41505D;
   --primary-foreground: #ffffff;
 
   /* --- Secondary / muted / accent --- */
-  --secondary: #F1F5F9;
-  --secondary-foreground: #0F172A;
-  --muted: #F1F5F9;
-  --muted-foreground: #64748B;
-  --accent: #F1F5F9;
-  --accent-foreground: #0F172A;
+  --secondary: #EEF2F5;
+  --secondary-foreground: #20242A;
+  --muted: #EEF2F5;
+  --muted-foreground: #68717D;
+  --accent: #EEF2F5;
+  --accent-foreground: #20242A;
 
   /* --- Destructive --- */
   --destructive: #EF4444;
 
-  /* --- Borders — cool slate --- */
-  --border: rgba(226, 232, 240, 0.8);
-  --border-faint: rgba(226, 232, 240, 0.5);
-  --border-muted: rgba(226, 232, 240, 0.8);
-  --border-loud: #CBD5E1;
-  --input: #E2E8F0;
-  --ring: #0891B2;
+  /* --- Borders — satin silver --- */
+  --border: rgba(184, 195, 207, 0.62);
+  --border-faint: rgba(205, 213, 222, 0.58);
+  --border-muted: rgba(184, 195, 207, 0.72);
+  --border-loud: #AEB8C4;
+  --input: #DCE3EA;
+  --ring: #18B7C8;
 
   /* --- Border radius (adjusted for density) --- */
   --radius: 12px;
@@ -57,50 +55,52 @@
   --radius-lg: 16px;
   --radius-pill: 9999px;
 
-  --chart-1: #0891B2;
-  --chart-2: #10B981;
-  --chart-3: #6366F1;
+  --chart-1: #0EA5B7;
+  --chart-2: #14B8A6;
+  --chart-3: #41505D;
   --chart-4: #F59E0B;
-  --chart-5: #EC4899;
+  --chart-5: #64748B;
 
-  /* --- Sidebar — light slate --- */
-  --sidebar: #F1F5F9;
-  --sidebar-foreground: #475569;
-  --sidebar-primary: #0891B2;
+  /* --- Sidebar — light titanium --- */
+  --sidebar: #E9EDF2;
+  --sidebar-foreground: #56616E;
+  --sidebar-primary: #0EA5B7;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: rgba(8, 145, 178, 0.08);
-  --sidebar-accent-foreground: #0F172A;
-  --sidebar-border: rgba(226, 232, 240, 0.6);
-  --sidebar-ring: #0891B2;
+  --sidebar-accent: rgba(255, 255, 255, 0.66);
+  --sidebar-accent-foreground: #20242A;
+  --sidebar-border: rgba(184, 195, 207, 0.55);
+  --sidebar-ring: #18B7C8;
 
   /* --- Extended palette --- */
-  --content-bg: #F8FAFC;
+  --content-bg: #F4F6F8;
   --surface: #ffffff;
-  --surface-hover: rgba(8, 145, 178, 0.04);
+  --surface-raised: #FBFCFD;
+  --surface-subtle: #EEF2F5;
+  --surface-hover: rgba(65, 80, 93, 0.045);
 
-  --text-primary: #0F172A;
-  --text-secondary: #64748B;
-  --text-tertiary: #94A3B8;
+  --text-primary: #20242A;
+  --text-secondary: #68717D;
+  --text-tertiary: #98A1AD;
   --text-inverse: #ffffff;
 
-  --accent-color: #0891B2;
-  --accent-bg: rgba(8, 145, 178, 0.06);
-  --accent-hover: #0E7490;
-  --accent-light: #06B6D4;
+  --accent-color: #0EA5B7;
+  --accent-bg: rgba(14, 165, 183, 0.08);
+  --accent-hover: #0B8798;
+  --accent-light: #22B8C8;
 
   /* --- Semantic colors --- */
-  --success: #10B981;
-  --success-fg: #059669;
-  --success-bg: rgba(16, 185, 129, 0.08);
-  --success-border: rgba(16, 185, 129, 0.2);
+  --success: #14B8A6;
+  --success-fg: #0F766E;
+  --success-bg: rgba(20, 184, 166, 0.1);
+  --success-border: rgba(20, 184, 166, 0.22);
   --warning: #F59E0B;
-  --warning-fg: #D97706;
-  --warning-bg: rgba(245, 158, 11, 0.08);
-  --warning-border: rgba(245, 158, 11, 0.2);
+  --warning-fg: #B45309;
+  --warning-bg: rgba(245, 158, 11, 0.1);
+  --warning-border: rgba(245, 158, 11, 0.24);
   --danger: #EF4444;
-  --danger-fg: #DC2626;
-  --danger-bg: rgba(239, 68, 68, 0.08);
-  --danger-border: rgba(239, 68, 68, 0.2);
+  --danger-fg: #B91C1C;
+  --danger-bg: rgba(239, 68, 68, 0.09);
+  --danger-border: rgba(239, 68, 68, 0.22);
   --info: #3B82F6;
   --info-fg: #2563EB;
   --info-bg: rgba(59, 130, 246, 0.08);
@@ -115,14 +115,15 @@
   --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px;
   --sp-5: 20px; --sp-6: 24px; --sp-8: 32px; --sp-10: 40px; --sp-12: 48px;
 
-  /* Shadow — Arctic soft tech */
-  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.02), 0 1px 2px rgba(0, 0, 0, 0.03);
-  --shadow: 0 8px 30px rgba(0, 0, 0, 0.04);
-  --shadow-lg: 0 8px 30px rgba(0, 0, 0, 0.04), 0 20px 50px rgba(0, 0, 0, 0.06);
+  /* Shadow — porcelain material depth */
+  --shadow-sm: 0 1px 2px rgba(31, 41, 55, 0.05), 0 0 0 1px rgba(255, 255, 255, 0.5) inset;
+  --shadow: 0 10px 28px rgba(31, 41, 55, 0.07);
+  --shadow-lg: 0 18px 48px rgba(31, 41, 55, 0.12);
 
   /* Font */
-  --font-sans: var(--font-space-grotesk), "Noto Sans SC", -apple-system, system-ui,
-    "Segoe UI", "Helvetica", "Arial", sans-serif;
+  --font-sans: var(--font-space-grotesk), -apple-system, BlinkMacSystemFont,
+    "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Source Han Sans SC",
+    "Noto Sans SC", "Segoe UI", "Helvetica", "Arial", sans-serif;
   --font-mono: var(--font-geist-mono), 'JetBrains Mono', 'SF Mono', 'Fira Code', 'Consolas', monospace;
 
   --border-color: var(--border);
@@ -138,39 +139,41 @@
 
 /* ─── Dark mode tokens ──────────────────────────────────────────── */
 .dark {
-  --background: #0a0a0a;
+  --background: #252B32;
   --foreground: #f5f5f5;
-  --card: #171717;
+  --card: #303741;
   --card-foreground: #f5f5f5;
-  --popover: #171717;
+  --popover: #303741;
   --popover-foreground: #f5f5f5;
   --primary: #2dd4bf;
   --primary-foreground: #042f2e;
-  --secondary: #1a1a1a;
+  --secondary: #343C46;
   --secondary-foreground: #f5f5f5;
-  --muted: #1a1a1a;
+  --muted: #343C46;
   --muted-foreground: rgba(245, 245, 245, 0.52);
-  --accent: #1a1a1a;
+  --accent: #343C46;
   --accent-foreground: #5eead4;
   --destructive: #ff6467;
-  --border: #2a2a2a;
-  --input: #2a2a2a;
+  --border: #46515D;
+  --input: #46515D;
   --ring: #14b8a6;
 
-  --border-faint: #2a2a2a;
-  --border-muted: #333333;
-  --border-loud: #3d3d3d;
+  --border-faint: #3A444F;
+  --border-muted: #46515D;
+  --border-loud: #56616E;
 
-  --sidebar: #0a0a0a;
+  --sidebar: #2B323B;
 
-  --content-bg: #0a0a0a;
-  --surface: #171717;
+  --content-bg: #252B32;
+  --surface: #303741;
+  --surface-raised: #343C46;
+  --surface-subtle: #3A444F;
   --surface-hover: rgba(255, 255, 255, 0.03);
 
   --text-primary: #f5f5f5;
   --text-secondary: rgba(245, 245, 245, 0.64);
   --text-tertiary: rgba(245, 245, 245, 0.40);
-  --text-inverse: #0a0a0a;
+  --text-inverse: #252B32;
 
   --accent-color: #2dd4bf;
   --accent-bg: rgba(45, 212, 191, 0.06);

@@ -9,23 +9,23 @@ const badgeVariants = cva(
     variants: {
       variant: {
         default:
-          'border-transparent bg-[rgba(8,145,178,0.1)] text-[#0891B2]',
+          'border-[rgba(14,165,183,0.20)] bg-accent text-[#0B8798]',
         secondary:
-          'border-transparent bg-slate-100 text-slate-600',
+          'border-[rgba(107,114,128,0.18)] bg-[rgba(107,114,128,0.08)] text-[#5B6570]',
         destructive:
-          'border-transparent bg-destructive text-white',
+          'border-danger-border bg-danger-bg text-danger-fg',
         outline:
-          'border-border text-foreground',
+          'border-border bg-surface-raised text-muted-foreground',
         success:
-          'border-emerald-100 bg-emerald-50 text-emerald-700',
+          'border-success-border bg-success-bg text-success-fg',
         warning:
-          'border-amber-100 bg-amber-50 text-amber-700',
+          'border-warning-border bg-warning-bg text-warning-fg',
         danger:
-          'border-rose-100 bg-rose-50 text-rose-700',
+          'border-danger-border bg-danger-bg text-danger-fg',
         info:
-          'border-blue-100 bg-blue-50 text-blue-700',
+          'border-info-border bg-info-bg text-info-fg',
         accent:
-          'border-purple-100 bg-purple-50 text-purple-700',
+          'border-[rgba(14,165,183,0.20)] bg-accent text-[#0B8798]',
       },
     },
     defaultVariants: {

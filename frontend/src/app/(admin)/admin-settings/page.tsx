@@ -513,7 +513,7 @@ export default function AdminSettingsPage() {
 
       <Main>
         <div className="space-y-5">
-          <section className="rounded-md border bg-background px-5 py-4">
+          <section className="rounded-md border bg-surface px-5 py-4">
             <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
               <div className="min-w-0">
                 <h2 className="text-base font-semibold">配置中心</h2>
@@ -534,7 +534,7 @@ export default function AdminSettingsPage() {
               </div>
             </div>
             <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-              <div className="rounded-md border bg-secondary/30 px-4 py-3">
+              <div className="rounded-md border bg-surface-subtle px-4 py-3">
                 <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
                   <BrainCircuit className="size-4" />
                   模型服务
@@ -546,7 +546,7 @@ export default function AdminSettingsPage() {
                   {loading ? "正在读取配置" : `${enabledProviderCount} 个服务商已启用`}
                 </div>
               </div>
-              <div className="rounded-md border bg-secondary/30 px-4 py-3">
+              <div className="rounded-md border bg-surface-subtle px-4 py-3">
                 <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
                   <Globe2 className="size-4" />
                   互联网检索
@@ -556,7 +556,7 @@ export default function AdminSettingsPage() {
                   每个能力仍需单独获准访问互联网
                 </div>
               </div>
-              <div className="rounded-md border bg-secondary/30 px-4 py-3">
+              <div className="rounded-md border bg-surface-subtle px-4 py-3">
                 <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
                   <FileText className="size-4" />
                   文档解析
@@ -566,7 +566,7 @@ export default function AdminSettingsPage() {
                   {pdfEngineInfo?.ocr_adapter_ready ? "部署 OCR 服务可用" : "部署 OCR 服务未就绪"}
                 </div>
               </div>
-              <div className="rounded-md border bg-secondary/30 px-4 py-3">
+              <div className="rounded-md border bg-surface-subtle px-4 py-3">
                 <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
                   <Database className="size-4" />
                   知识库上传
@@ -650,8 +650,8 @@ export default function AdminSettingsPage() {
                       onClick={() => handleSelectModel(model)}
                       className={`min-h-[76px] rounded-md border px-4 py-3 text-left transition-colors ${
                         isRuntimeActive
-                          ? "border-primary/50 bg-primary/5"
-                          : "border-border bg-background hover:border-primary/30 hover:bg-secondary/60"
+                          ? "border-[rgba(14,165,183,0.28)] bg-[rgba(14,165,183,0.06)]"
+                          : "border-border bg-surface hover:border-border-loud hover:bg-surface-subtle"
                       }`}
                     >
                       <div className="flex h-full items-start justify-between gap-3">
@@ -686,7 +686,7 @@ export default function AdminSettingsPage() {
                 })}
               </div>
 
-              <div className="rounded-md border border-border bg-background px-4 py-3">
+              <div className="rounded-md border border-border bg-surface px-4 py-3">
                 <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
                   <div className="min-w-0">
                     <div className="text-sm font-medium">Qwen3.6 思考模式</div>
@@ -702,7 +702,7 @@ export default function AdminSettingsPage() {
                       value={modelInfo.qwen36_thinking_mode ?? "provider_default"}
                       onChange={(event) => void handleQwen36ThinkingChange(event.target.value as Qwen36ThinkingMode)}
                       disabled={savingThinking}
-                      className="h-9 min-w-40 rounded-md border border-input bg-background px-3 text-sm shadow-sm outline-none transition-colors focus:border-ring focus:ring-2 focus:ring-ring/20 disabled:cursor-not-allowed disabled:opacity-60"
+                      className="h-9 min-w-40 rounded-sm border border-input bg-surface-raised px-3 text-sm shadow-sm outline-none transition-colors focus:border-ring focus:ring-2 focus:ring-[rgba(24,183,200,0.25)] disabled:cursor-not-allowed disabled:opacity-60"
                     >
                       {(modelInfo.qwen36_thinking_allowed_modes ?? QWEN36_THINKING_MODES).map((mode) => (
                         <option key={mode} value={mode}>
@@ -763,7 +763,7 @@ export default function AdminSettingsPage() {
                   Tavily 已启用，但部署级互联网工具总开关尚未打开。保存配置不会绕过该总开关。
                 </div>
               ) : (
-                <div className="rounded-md bg-secondary/60 px-3 py-2 text-xs leading-5 text-muted-foreground">
+                <div className="rounded-md bg-surface-subtle px-3 py-2 text-xs leading-5 text-muted-foreground">
                   搜索结果只是公开资料线索，不会自动成为医疗证据；需要读取网页内容时仍会经过安全检查。
                 </div>
               )}
@@ -787,7 +787,7 @@ export default function AdminSettingsPage() {
                   <select
                     value={webSearchForm.max_results_default}
                     onChange={(event) => setWebSearchForm((prev) => ({ ...prev, max_results_default: event.target.value }))}
-                    className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm outline-none transition-colors focus:border-ring focus:ring-2 focus:ring-ring/20"
+                    className="h-10 w-full rounded-sm border border-input bg-surface-raised px-3 text-sm shadow-sm outline-none transition-colors focus:border-ring focus:ring-2 focus:ring-[rgba(24,183,200,0.25)]"
                   >
                     {[3, 5, 8, 10].map((count) => (
                       <option key={count} value={String(count)}>
@@ -843,7 +843,7 @@ export default function AdminSettingsPage() {
               </div>
 
               {webSearchTest ? (
-                <div className="rounded-md border bg-background px-4 py-3 text-sm">
+                <div className="rounded-md border bg-surface px-4 py-3 text-sm">
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge variant={webSearchTest.ok ? "success" : "warning"}>
                       {webSearchTest.ok ? "测试通过" : "测试未通过"}
@@ -921,8 +921,8 @@ export default function AdminSettingsPage() {
                       onClick={() => void handlePdfEngineChange(engine)}
                       className={`min-h-[72px] rounded-md border px-3 py-3 text-left transition-colors ${
                         selected
-                          ? "border-primary/50 bg-primary/5"
-                          : "border-border bg-background hover:border-primary/30 hover:bg-secondary/60"
+                          ? "border-[rgba(14,165,183,0.28)] bg-[rgba(14,165,183,0.06)]"
+                          : "border-border bg-surface hover:border-border-loud hover:bg-surface-subtle"
                       } disabled:cursor-not-allowed disabled:opacity-55`}
                     >
                       <div className="flex items-start justify-between gap-2">
@@ -1019,7 +1019,7 @@ export default function AdminSettingsPage() {
                     <div className="text-xs text-muted-foreground">禁用或归档默认模型时使用</div>
                   </div>
                   <select
-                    className="h-[40px] w-full rounded-sm border border-[#E2E8F0] bg-[rgba(248,250,252,0.5)] px-3 text-sm"
+                    className="h-[40px] w-full rounded-sm border border-input bg-surface-raised px-3 text-sm"
                     value={fallbackModelId}
                     onChange={(event) => setFallbackModelId(event.target.value)}
                   >
@@ -1032,7 +1032,7 @@ export default function AdminSettingsPage() {
                   </select>
                 </div>
                 {registry.temporary_key_data_volatile || modelRegistryMode !== "true" ? (
-                  <div className="rounded-md bg-secondary/60 px-3 py-2 text-xs text-muted-foreground">
+                  <div className="rounded-md bg-surface-subtle px-3 py-2 text-xs text-muted-foreground">
                     {registry.temporary_key_data_volatile
                       ? "临时密钥已启用，本次新增或修改的服务商密钥重启后失效。"
                       : "模型服务当前不完全接管运行时路由；部分执行路径仍可能使用旧配置。"}
@@ -1089,7 +1089,7 @@ export default function AdminSettingsPage() {
 
                 <div className="space-y-2">
                   {registry.providers.map((provider) => (
-                    <div key={provider.provider_id} className="grid gap-3 rounded-md border bg-background px-4 py-3 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
+                    <div key={provider.provider_id} className="grid gap-3 rounded-md border bg-surface px-4 py-3 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="truncate text-sm font-medium">{provider.display_name || provider.provider_name}</span>
@@ -1162,7 +1162,7 @@ export default function AdminSettingsPage() {
                 </div>
                 <div className="grid gap-3 xl:grid-cols-[minmax(180px,1.4fr)_minmax(130px,1fr)_minmax(150px,1fr)_minmax(160px,1fr)_auto]">
                   <select
-                    className="h-[40px] w-full rounded-sm border border-[#E2E8F0] bg-[rgba(248,250,252,0.5)] px-3 text-sm"
+                    className="h-[40px] w-full rounded-sm border border-input bg-surface-raised px-3 text-sm"
                     value={modelForm.provider_id}
                     onChange={(event) => setModelForm((prev) => ({ ...prev, provider_id: event.target.value }))}
                   >
@@ -1194,7 +1194,7 @@ export default function AdminSettingsPage() {
 
                 <div className="space-y-2">
                   {registry.models.map((model) => (
-                    <div key={model.model_id} className="grid gap-3 rounded-md border bg-background px-4 py-3 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
+                    <div key={model.model_id} className="grid gap-3 rounded-md border bg-surface px-4 py-3 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="truncate text-sm font-medium">{model.display_name || model.model_name}</span>
@@ -1275,7 +1275,7 @@ export default function AdminSettingsPage() {
                   当前运行并未完全交给模型服务接管。这里保存的任务路由会保留配置，但真实运行可能仍由旧的默认模型负责。
                 </div>
               ) : (
-                <div className="rounded-md bg-secondary/60 px-3 py-2 text-xs leading-5 text-muted-foreground">
+                <div className="rounded-md bg-surface-subtle px-3 py-2 text-xs leading-5 text-muted-foreground">
                   任务路由适合少量关键任务的稳定分配；普通任务会继续使用默认模型。
                 </div>
               )}
@@ -1292,7 +1292,7 @@ export default function AdminSettingsPage() {
                 <label className="space-y-1.5">
                   <span className="text-xs font-medium text-muted-foreground">指定模型</span>
                   <select
-                    className="h-[40px] w-full rounded-sm border border-[#E2E8F0] bg-[rgba(248,250,252,0.5)] px-3 text-sm"
+                    className="h-[40px] w-full rounded-sm border border-input bg-surface-raised px-3 text-sm"
                     value={routeForm.model_id}
                     onChange={(event) => setRouteForm((prev) => ({ ...prev, model_id: event.target.value }))}
                   >
@@ -1319,7 +1319,7 @@ export default function AdminSettingsPage() {
                       return (
                         <div
                           key={`${route.task_name}-${route.capability}`}
-                          className="grid gap-2 rounded-md border bg-background px-4 py-3 text-sm md:grid-cols-[minmax(0,1fr)_minmax(160px,0.6fr)] md:items-center"
+                          className="grid gap-2 rounded-md border bg-surface px-4 py-3 text-sm md:grid-cols-[minmax(0,1fr)_minmax(160px,0.6fr)] md:items-center"
                         >
                           <div className="min-w-0">
                             <div className="truncate font-medium">{route.task_name}</div>
@@ -1383,8 +1383,8 @@ export default function AdminSettingsPage() {
                     }}
                     className={`min-h-[82px] rounded-md border px-4 py-3 text-left transition-colors ${
                       isActive
-                        ? "border-primary/50 bg-primary/5"
-                        : "border-border bg-background hover:border-primary/30 hover:bg-secondary/60"
+                        ? "border-[rgba(14,165,183,0.28)] bg-[rgba(14,165,183,0.06)]"
+                        : "border-border bg-surface hover:border-border-loud hover:bg-surface-subtle"
                     }`}
                   >
                     <div className="flex h-full items-start justify-between gap-3">

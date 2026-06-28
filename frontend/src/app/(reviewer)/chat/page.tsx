@@ -77,11 +77,11 @@ export default function ChatIndexPage() {
   }, [router, retryKey]);
 
   return (
-    <div className="flex h-full items-center justify-center bg-white">
-      <div className="w-full max-w-md rounded-2xl border border-border bg-card px-6 py-8 text-center shadow-sm">
+    <div className="flex h-full items-center justify-center bg-background px-4">
+      <div className="w-full max-w-md rounded-md border border-border bg-surface px-6 py-8 text-center shadow-sm">
         {loading ? (
           <>
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-sm border border-border-faint bg-surface-subtle text-primary">
               <Loader2 className="h-6 w-6 animate-spin" />
             </div>
             <h1 className="mt-5 text-lg font-semibold text-foreground">正在打开最近会话</h1>
@@ -91,7 +91,7 @@ export default function ChatIndexPage() {
           </>
         ) : (
           <>
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-danger-bg text-danger-fg">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-sm border border-danger-border bg-danger-bg text-danger-fg">
               <RefreshCcw className="h-5 w-5" />
             </div>
             <h1 className="mt-5 text-lg font-semibold text-foreground">没有打开会话</h1>

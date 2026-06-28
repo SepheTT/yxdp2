@@ -74,10 +74,10 @@ export function AppSidebar() {
       <SidebarHeader>
         <div className='flex items-center gap-2 px-2 py-1.5'>
           <Link href="/" className="flex min-w-0 items-center gap-2">
-            <div className='flex size-7 items-center justify-center rounded-sm bg-primary text-white text-badge font-bold'>
+            <div className='flex size-7 items-center justify-center rounded-sm border border-sidebar-border bg-surface-raised text-[11px] font-semibold text-primary shadow-sm'>
               M
             </div>
-            <span className='truncate text-nav text-foreground font-semibold group-data-[collapsible=icon]:hidden'>
+            <span className='truncate text-nav font-semibold text-sidebar-accent-foreground group-data-[collapsible=icon]:hidden'>
               {branding.app_name}
             </span>
           </Link>
@@ -119,7 +119,7 @@ export function AppSidebar() {
               type="button"
               className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-sidebar-accent transition-colors outline-none"
             >
-              <div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-sidebar-accent text-sidebar-foreground">
+              <div className="flex size-7 shrink-0 items-center justify-center rounded-full border border-sidebar-border bg-surface-raised text-sidebar-foreground">
                 <User className="size-4" />
               </div>
               <span className="text-caption text-sidebar-foreground truncate group-data-[collapsible=icon]:hidden">

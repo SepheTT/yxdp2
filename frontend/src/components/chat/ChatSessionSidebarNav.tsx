@@ -220,7 +220,7 @@ export function ChatSessionSidebarNav({
 
   const sessionListContent = (
     <>
-      <div className="border-b border-border-faint bg-secondary px-4 py-4">
+      <div className="border-b border-border-faint bg-surface-raised px-4 py-4">
         <div className="space-y-4">
           <div className="space-y-2">
             <div className="space-y-1">
@@ -243,7 +243,7 @@ export function ChatSessionSidebarNav({
                 placeholder="搜索会话标题..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="h-9 rounded-md border-border bg-white pl-9 text-[13px]"
+                className="h-9 rounded-sm border-border bg-surface pl-9 text-[13px]"
               />
             </div>
           )}
@@ -258,7 +258,7 @@ export function ChatSessionSidebarNav({
               {Array.from({ length: 6 }).map((_, index) => (
                 <div
                   key={index}
-                  className="h-[74px] animate-pulse rounded-[12px] border border-border-faint bg-secondary"
+                  className="h-[74px] animate-pulse rounded-md border border-border-faint bg-surface-subtle"
                 />
               ))}
             </div>
@@ -298,10 +298,10 @@ export function ChatSessionSidebarNav({
             const isEditing = editingSessionId === s.session_id;
             const isSaving = savingRenameId === s.session_id;
             const cardClassName = cn(
-              "group relative block rounded-[12px] border px-2.5 py-2 no-underline transition-all hover:bg-secondary",
+              "group relative block rounded-md border px-2.5 py-2 no-underline transition-colors hover:bg-surface-subtle",
               isActive
-                ? "border-border bg-secondary before:absolute before:inset-y-1 before:left-0 before:w-[3px] before:rounded-full before:bg-primary"
-                : "border-border-faint bg-white",
+                ? "border-border bg-surface-subtle before:absolute before:inset-y-1 before:left-0 before:w-[3px] before:rounded-full before:bg-primary"
+                : "border-border-faint bg-surface",
             );
             const cardContent = (
               <div className="flex items-start gap-2.5">
@@ -321,7 +321,7 @@ export function ChatSessionSidebarNav({
                                 handleCancelRename(e);
                               }
                             }}
-                            className="h-9 rounded-md border-border bg-white text-sm"
+                            className="h-9 rounded-sm border-border bg-surface text-sm"
                             placeholder="输入会话标题"
                             autoFocus
                             maxLength={80}
@@ -430,7 +430,7 @@ export function ChatSessionSidebarNav({
         </div>
       </ScrollArea>
 
-      <div className="border-t border-border-faint px-4 py-3 text-xs leading-5 text-muted-foreground">
+      <div className="border-t border-border-faint bg-surface-raised px-4 py-3 text-xs leading-5 text-muted-foreground">
         会话会保留附件上传、资料引用、模型切换和能力调用记录。
       </div>
     </>
@@ -438,14 +438,14 @@ export function ChatSessionSidebarNav({
 
   return (
     <>
-      <div className="hidden md:flex w-[256px] min-w-[256px] flex-col border-r border-border-faint bg-secondary">
+      <div className="hidden w-[256px] min-w-[256px] flex-col border-r border-border-faint bg-surface-subtle md:flex">
         {sessionListContent}
       </div>
 
       <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
         <div className="absolute left-3 top-3 z-20 md:hidden">
           <SheetTrigger asChild>
-            <Button variant="ghost" size="icon" className="h-8 w-8 rounded-full bg-white shadow-sm">
+            <Button variant="ghost" size="icon" className="h-8 w-8 rounded-sm bg-surface shadow-sm">
               {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Menu className="h-5 w-5" />}
             </Button>
           </SheetTrigger>

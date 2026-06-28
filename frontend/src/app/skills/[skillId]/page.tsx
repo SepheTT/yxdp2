@@ -10,7 +10,7 @@ export default function LegacySkillDetailEntryPage() {
 
   return (
     <div className="flex min-h-[60vh] items-center justify-center bg-background px-6">
-      <div className="w-full max-w-lg rounded-xl border border-border bg-card p-6 text-center shadow-sm">
+      <div className="w-full max-w-lg rounded-md border border-border bg-surface p-6 text-center shadow-sm">
         <h1 className="text-lg font-semibold text-foreground">这个能力暂时不可在这里查看</h1>
         <p className="mt-3 text-sm leading-6 text-muted-foreground">
           当前详情页还没有独立展示入口。你可以直接打开运行页开始使用，也可以进入编辑器查看能力配置。

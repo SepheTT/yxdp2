@@ -168,9 +168,9 @@ const ChatInputArea = React.memo(function ChatInputArea({
   );
 
   return (
-    <div className="border-t border-border-faint bg-white px-4 py-4 md:px-6">
+    <div className="border-t border-border-faint bg-surface px-4 py-4 md:px-6">
       <div className="mx-auto max-w-3xl">
-        <div className="rounded-[12px] border border-border bg-white p-3 shadow-sm md:p-4">
+        <div className="rounded-md border border-border bg-surface p-3 shadow-sm md:p-4">
           <div className="flex flex-wrap items-center gap-2">
           {/* File attach button */}
           <Tooltip>
@@ -244,8 +244,8 @@ const ChatInputArea = React.memo(function ChatInputArea({
                     key={m.id}
                     className={`w-full text-left px-3 py-2 text-sm rounded-md transition-colors ${
                       m.id === currentModel
-                        ? "bg-secondary font-medium"
-                        : "hover:bg-secondary"
+                        ? "bg-surface-subtle font-medium"
+                        : "hover:bg-surface-subtle"
                     }`}
                     onClick={() => handleModelSelect(m.id)}
                   >
@@ -296,7 +296,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
                       <Tooltip key={s.skill_id} delayDuration={300}>
                         <TooltipTrigger asChild>
                           <button
-                            className="w-full text-left px-2.5 py-2 text-sm rounded-md hover:bg-secondary transition-colors overflow-hidden"
+                            className="w-full overflow-hidden rounded-sm px-2.5 py-2 text-left text-sm transition-colors hover:bg-surface-subtle"
                             onClick={() => handleSkillClick(s)}
                           >
                             <div className="flex items-center gap-1.5">
@@ -389,13 +389,13 @@ const ChatInputArea = React.memo(function ChatInputArea({
               return (
                 <div
                   key={i}
-                  className={`flex min-w-[180px] max-w-full items-center gap-2 rounded-2xl border px-3 py-2 text-xs ${
+                  className={`flex min-w-[180px] max-w-full items-center gap-2 rounded-md border px-3 py-2 text-xs ${
                     af.error
                       ? "border-danger-border bg-danger-bg text-danger-fg"
-                      : "border-border bg-secondary text-foreground"
+                      : "border-border bg-surface-subtle text-foreground"
                   }`}
                 >
-                  <div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-background text-muted-foreground">
+                  <div className="flex size-7 shrink-0 items-center justify-center rounded-sm bg-surface text-muted-foreground">
                     {af.uploading ? (
                       <span className="animate-spin text-[11px]">⏳</span>
                     ) : isParsing ? (
@@ -423,7 +423,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="size-7 rounded-full p-0 text-muted-foreground hover:bg-background"
+                    className="size-7 rounded-sm p-0 text-muted-foreground hover:bg-surface"
                     onClick={() => onRemoveFile(i)}
                   >
                     ×
@@ -443,7 +443,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
         </div>
 
         {/* Input + send */}
-          <form onSubmit={onSubmit} className="mt-3 rounded-[12px] border border-border bg-secondary p-3">
+          <form onSubmit={onSubmit} className="mt-3 rounded-md border border-border bg-surface-subtle p-3">
             <Textarea
               value={input}
               onChange={onInputChange}
@@ -459,7 +459,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="h-9 rounded-full px-4"
+                  className="h-9 px-4"
                   onClick={onStop}
                 >
                   停止
@@ -469,7 +469,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
                   type="submit"
                   variant="default"
                   size="sm"
-                  className="h-9 rounded-full px-4"
+                  className="h-9 px-4"
                   disabled={!canSubmit || hasUploadingFiles}
                 >
                   发送

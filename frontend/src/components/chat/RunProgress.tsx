@@ -48,7 +48,7 @@ export function RunProgressList({
   className?: string;
 }) {
   return (
-    <div className={cn("rounded-md border border-border bg-secondary p-2 text-[11px] text-muted-foreground", className)}>
+    <div className={cn("rounded-md border border-border bg-surface-subtle p-2 text-[11px] text-muted-foreground", className)}>
       {events.map((event) => (
         <div key={event.seq}>
           {event.status === "error" ? "!" : event.status === "done" ? "✓" : "·"} {event.label || event.event_type}
@@ -84,7 +84,7 @@ export function RunStatusStrip({
 
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
-      <div className={cn("rounded-[12px] border border-border bg-white shadow-sm", className)}>
+      <div className={cn("rounded-md border border-border bg-surface shadow-sm", className)}>
         <div className="flex items-start gap-3 px-4 py-3">
           <div className="mt-0.5">
             <RunProgressStatusIcon runProgress={runProgress} />
@@ -93,7 +93,7 @@ export function RunStatusStrip({
             <div className="flex flex-wrap items-center gap-2">
               <div className="text-sm font-medium text-foreground">{title}</div>
               {toolLabel ? (
-                <Badge variant="secondary" className="bg-background text-[10px]">
+                <Badge variant="secondary" className="bg-surface-raised text-[10px]">
                   {toolLabel}
                 </Badge>
               ) : null}

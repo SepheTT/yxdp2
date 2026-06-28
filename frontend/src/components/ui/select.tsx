@@ -34,7 +34,7 @@ function SelectTrigger({
       data-slot='select-trigger'
       data-size={size}
       className={cn(
-        "flex h-[40px] w-full items-center justify-between gap-2 rounded-sm border border-[#E2E8F0] bg-[rgba(248,250,252,0.5)] px-[12px] py-[6px] text-body whitespace-nowrap placeholder:text-[#94A3B8] focus:outline-none focus:ring-2 focus:ring-[rgba(8,145,178,0.2)] focus:border-[#0891B2] disabled:cursor-not-allowed disabled:opacity-50 [&>span]:line-clamp-1",
+        "flex h-[40px] w-full items-center justify-between gap-2 rounded-sm border border-input bg-surface-raised px-[12px] py-[6px] text-body text-foreground shadow-sm whitespace-nowrap placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-[rgba(24,183,200,0.25)] focus:border-ring disabled:cursor-not-allowed disabled:opacity-50 [&>span]:line-clamp-1",
         className
       )}
       {...props}
@@ -58,7 +58,7 @@ function SelectContent({
       <SelectPrimitive.Content
         data-slot='select-content'
         className={cn(
-          'relative z-50 max-h-96 min-w-[8rem] overflow-hidden rounded-sm border border-[rgba(226,232,240,0.8)] bg-white text-foreground shadow-lg',
+          'relative z-50 max-h-96 min-w-[8rem] overflow-hidden rounded-sm border border-border bg-popover text-popover-foreground shadow-lg',
           position === 'popper' &&
             'data-[side=bottom]:translate-y-1 data-[side=left]:-translate-x-1 data-[side=right]:translate-x-1 data-[side=top]:-translate-y-1',
           className
@@ -104,7 +104,7 @@ function SelectItem({
     <SelectPrimitive.Item
       data-slot='select-item'
       className={cn(
-        "relative flex w-full cursor-default items-center gap-2 rounded-sm py-[8px] px-[12px] text-body outline-none select-none hover:bg-secondary focus:bg-secondary data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+        "relative flex w-full cursor-default items-center gap-2 rounded-sm py-[8px] px-[12px] text-body outline-none select-none hover:bg-surface-subtle focus:bg-surface-subtle data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
         className
       )}
       {...props}

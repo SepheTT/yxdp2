@@ -427,12 +427,12 @@ export default function SkillStudioPage() {
     <div className="flex h-full min-h-0 flex-col overflow-y-auto">
       <Header breadcrumbs={[{ label: "创作中心" }]} />
       <Main className="flex-none space-y-6 overflow-visible">
-        <section className="overflow-hidden rounded-2xl border border-border-faint shadow-sm">
-          <div className="bg-[radial-gradient(circle_at_top_left,rgba(8,145,178,0.08),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-4 py-3">
+        <section className="overflow-hidden rounded-md border border-border bg-surface shadow-sm">
+          <div className="border-b border-border-faint bg-surface-raised px-[20px] py-[16px]">
             <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
               <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <h1 className="text-[23px] font-semibold tracking-tight text-foreground">创作中心</h1>
-                <Badge variant="outline" className="bg-background/80">能力创作</Badge>
+                <h1 className="text-page-title text-foreground">创作中心</h1>
+                <Badge variant="outline" className="bg-surface-raised">能力创作</Badge>
               </div>
 
               <div className="flex flex-wrap gap-1.5">
@@ -456,11 +456,11 @@ export default function SkillStudioPage() {
         >
           <div className="space-y-3">
             <div className="grid gap-3 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)_minmax(0,1fr)]">
-              <div className="rounded-md border border-primary/20 bg-primary/5 px-4 py-3.5">
+              <div className="rounded-md border border-[rgba(14,165,183,0.22)] bg-[rgba(14,165,183,0.06)] px-4 py-3.5">
                 <div className="flex h-full flex-col gap-3">
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <Badge variant="outline" className="bg-background/80 text-[10px]">唯一创建入口</Badge>
+                      <Badge variant="outline" className="bg-surface-raised text-[10px]">唯一创建入口</Badge>
                       <div className="text-sm font-semibold text-foreground">创建一个新能力</div>
                     </div>
                     <p className="text-sm leading-5 text-muted-foreground">
@@ -486,7 +486,7 @@ export default function SkillStudioPage() {
                 </div>
               </div>
 
-              <div className="rounded-md border border-border bg-background px-4 py-3.5">
+              <div className="rounded-md border border-border bg-surface px-4 py-3.5">
                 <div className="space-y-3">
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
@@ -511,7 +511,7 @@ export default function SkillStudioPage() {
                 </div>
               </div>
 
-              <div className="rounded-md border border-border bg-background px-4 py-3.5">
+              <div className="rounded-md border border-border bg-surface px-4 py-3.5">
                 <div className="flex h-full flex-col gap-3">
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
@@ -545,11 +545,11 @@ export default function SkillStudioPage() {
             </div>
 
             {isAdmin ? (
-              <div className="rounded-md border border-border bg-secondary/40 px-4 py-3.5">
+              <div className="rounded-md border border-border bg-surface-subtle px-4 py-3.5">
                 <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <Badge variant="outline" className="bg-background/80 text-[10px]">管理员</Badge>
+                      <Badge variant="outline" className="bg-surface-raised text-[10px]">管理员</Badge>
                       <div className="text-base font-semibold text-foreground">流程与维护</div>
                     </div>
                     <p className="text-sm leading-5 text-muted-foreground">
@@ -752,7 +752,7 @@ export default function SkillStudioPage() {
                   </Button>
                 </div>
 
-                <div className="space-y-2 rounded-2xl border border-border bg-secondary px-4 py-3">
+                <div className="space-y-2 rounded-md border border-border bg-surface-subtle px-4 py-3">
                   <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                     <span>当前筛选 {filteredSkills.length} / {skills.length} 条</span>
                     <span>·</span>
@@ -875,10 +875,10 @@ export default function SkillStudioPage() {
               />
             ) : (
               <>
-                <div className="overflow-x-auto rounded-2xl border border-border">
+                <div className="overflow-x-auto rounded-md border border-border">
                   <table className="w-full text-sm">
                     <thead>
-                      <tr className="bg-secondary text-left text-muted-foreground">
+                      <tr className="bg-surface-subtle text-left text-muted-foreground">
                         <th className="px-4 py-2.5 font-medium">名称</th>
                         <th className="px-4 py-2.5 font-medium">类型</th>
                         <th className="px-4 py-2.5 font-medium">状态</th>
@@ -897,7 +897,7 @@ export default function SkillStudioPage() {
                         const updatedAt = formatUpdatedAt(skill.updated_at);
                         const editHref = withReturnTo(getSkillEditorPath(skill), "studio");
                         return (
-                        <tr key={skill.skill_id} className="border-t border-border hover:bg-secondary">
+                        <tr key={skill.skill_id} className="border-t border-border hover:bg-surface-subtle">
                           <td className="px-4 py-2.5">
                             <div className="space-y-1">
                               <div className="font-medium text-foreground">{skill.skill_name}</div>
@@ -989,7 +989,7 @@ export default function SkillStudioPage() {
                     </tbody>
                   </table>
                 </div>
-                <div className="mt-3 rounded-2xl border border-border bg-background">
+                <div className="mt-3 rounded-md border border-border bg-surface">
                   <DataTablePagination
                     page={currentPage}
                     pageSize={pageSize}

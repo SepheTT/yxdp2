@@ -35,7 +35,7 @@ function statusIcon(status: AgentActivityStatus) {
 function badgeClass(status: AgentActivityStatus): string {
   if (status === "success") return "border-success-border bg-success-bg text-success-fg";
   if (status === "failed") return "border-warning-border bg-warning-bg text-warning-fg";
-  if (status === "cancelled") return "border-muted-foreground/30 bg-secondary text-muted-foreground";
+  if (status === "cancelled") return "border-muted-foreground/30 bg-surface-subtle text-muted-foreground";
   return "border-info-border bg-info-bg text-info-fg";
 }
 
@@ -70,11 +70,11 @@ export function AgentActivityCard({
 
   return (
     <div
-      className={cn("mt-3 overflow-hidden rounded-[12px] border border-border bg-white", className)}
+      className={cn("mt-3 overflow-hidden rounded-md border border-border bg-surface", className)}
       data-tool-call-id={toolCallId}
     >
       <div className="flex items-start gap-3 px-3 py-3">
-        <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-secondary">
+        <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-sm bg-surface-subtle">
           {statusIcon(view.status)}
         </div>
         <div className="min-w-0 flex-1 space-y-1">

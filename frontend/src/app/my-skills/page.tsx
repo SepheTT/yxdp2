@@ -160,14 +160,14 @@ function HeroMetricCard({
   return (
     <div
       className={[
-        "flex min-h-[38px] items-center justify-between gap-2 rounded-md border px-2 py-1 shadow-sm",
+        "flex min-h-[38px] items-center justify-between gap-2 rounded-sm border px-2 py-1 shadow-sm",
         tone === "success"
-          ? "border-success-border/60 bg-success-bg/60"
-          : "border-border-faint bg-background/80",
+          ? "border-success-border bg-success-bg"
+          : "border-border-faint bg-surface",
       ].join(" ")}
     >
-      <div className="min-w-0 text-[9px] font-medium tracking-wide text-muted-foreground">{label}</div>
-      <div className="shrink-0 text-sm font-semibold tracking-tight text-foreground">{value}</div>
+      <div className="min-w-0 text-badge text-muted-foreground">{label}</div>
+      <div className="shrink-0 text-[13px] font-semibold text-foreground">{value}</div>
     </div>
   );
 }
@@ -201,7 +201,7 @@ function SkillCard({
   const outputLine = capabilityOutputLine(skill);
 
   return (
-    <Card className="group h-full min-h-[168px] gap-0 overflow-hidden rounded-[14px] border border-border-faint bg-white/95 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
+    <Card className="group h-full min-h-[168px] gap-0 overflow-hidden rounded-md border border-border bg-surface shadow-sm transition-colors hover:border-border-loud hover:bg-surface-raised">
       <CardHeader className="border-b-0 px-3.5 pt-3.5 pb-1">
         <div className="min-w-0">
           <div className="flex items-start justify-between gap-2.5">
@@ -291,7 +291,7 @@ function InstallCard({
   const outputLine = capabilityOutputLine(install);
 
   return (
-    <Card className="group h-full min-h-[168px] gap-0 overflow-hidden rounded-[14px] border border-border-faint bg-white/95 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
+    <Card className="group h-full min-h-[168px] gap-0 overflow-hidden rounded-md border border-border bg-surface shadow-sm transition-colors hover:border-border-loud hover:bg-surface-raised">
       <CardHeader className="border-b-0 px-3.5 pt-3.5 pb-1">
         <div className="min-w-0">
           <div className="flex items-start justify-between gap-2.5">
@@ -351,7 +351,7 @@ function LoadingGrid() {
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
       {Array.from({ length: 6 }).map((_, i) => (
-        <Skeleton key={i} className="h-36 w-full rounded-[14px]" />
+        <Skeleton key={i} className="h-36 w-full rounded-md" />
       ))}
     </div>
   );
@@ -482,11 +482,11 @@ export default function MySkillsPage(): JSX.Element {
     <>
       <Header breadcrumbs={[{ label: "我的能力" }]} />
       <Main className="space-y-6">
-        <section className="overflow-hidden rounded-2xl border border-border-faint shadow-sm">
-          <div className="bg-[radial-gradient(circle_at_top_left,rgba(8,145,178,0.08),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-4 py-3">
+        <section className="overflow-hidden rounded-md border border-border bg-surface shadow-sm">
+          <div className="border-b border-border-faint bg-surface-raised px-[20px] py-[16px]">
             <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
               <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <h1 className="text-[23px] font-semibold tracking-tight text-foreground">我的能力</h1>
+                <h1 className="text-page-title text-foreground">我的能力</h1>
               </div>
 
               <div className="grid gap-1.5 sm:grid-cols-2 xl:grid-cols-5 xl:min-w-[760px]">
@@ -503,7 +503,7 @@ export default function MySkillsPage(): JSX.Element {
             </div>
           </div>
 
-          <div className="border-t border-border-faint bg-background px-4 py-2.5">
+          <div className="bg-surface px-[20px] py-[16px]">
             <Tabs defaultValue="created" className="space-y-3.5">
               <TabsList className="gap-3">
                 <TabsTrigger value="created">
@@ -527,7 +527,7 @@ export default function MySkillsPage(): JSX.Element {
               </TabsList>
 
               {!loading && loadError ? (
-                <Alert className="border-warning-border bg-warning-bg/60">
+                <Alert className="border-warning-border bg-warning-bg">
                   <AlertDescription>
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                       <div>
@@ -735,7 +735,7 @@ function LifecycleConfirmDialog({
                   {op.loadingImpact ? (
                     <p className="text-xs text-muted-foreground">正在加载影响面…</p>
                   ) : impact ? (
-                    <div className="rounded-md border border-border-faint bg-muted/40 p-2 text-xs text-muted-foreground space-y-0.5">
+                    <div className="rounded-md border border-border-faint bg-surface-subtle p-2 text-xs text-muted-foreground space-y-0.5">
                       <div>{buildLifecycleImpactSentence(op.action, impact)}</div>
                       {blocked && !isAdmin ? (
                         <div className="mt-1 text-danger-fg">
@@ -752,14 +752,14 @@ function LifecycleConfirmDialog({
                     <p className="text-xs text-muted-foreground">恢复后该能力重新可用。</p>
                   ) : null}
                   {op.action === "delete" && adminForcing ? (
-                    <div className="rounded-md border border-danger-border/60 bg-danger-bg/50 p-2 text-xs text-danger-fg space-y-0.5">
-                      <div className="font-semibold">⚠️ 管理员强制删除</div>
+                    <div className="rounded-md border border-danger-border bg-danger-bg p-2 text-xs text-danger-fg space-y-0.5">
+                      <div className="font-semibold">管理员强制删除</div>
                       <div>将级联清除所有依赖：历史运行、安装记录、市场上架、调度任务、评测记录等。</div>
                       <div>关联对话的固定能力会被清空（会话本身保留）。</div>
                       <div>所有数据不可恢复。</div>
                     </div>
                   ) : op.action === "delete" && !blocked ? (
-                    <p className="text-xs text-danger-fg">⚠️ 此操作不可逆——能力与其所有版本将被永久删除。</p>
+                    <p className="text-xs text-danger-fg">此操作不可逆，能力与其所有版本将被永久删除。</p>
                   ) : null}
                 </div>
               </AlertDialogDescription>
