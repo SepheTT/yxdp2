@@ -196,7 +196,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
             multiple
             className="hidden"
             onChange={onFileSelect}
-            accept=".pdf,.txt,.md,.csv,.json,.xml,.html"
+            accept=".pdf,.doc,.docx,.rtf,.txt,.md,.csv,.tsv,.xlsx,.xls,.json,.jsonl,.xml,.html,.htm,.png,.jpg,.jpeg,.bmp,.tif,.tiff"
           />
 
           {/* Reference library files */}
@@ -386,9 +386,19 @@ const ChatInputArea = React.memo(function ChatInputArea({
               const displayName = af.file.name.length > 20
                 ? af.file.name.slice(0, 17) + "..."
                 : af.file.name;
+              const statusText = af.error
+                ? af.error
+                : af.uploading
+                  ? "上传中"
+                  : isParsing
+                    ? "解析中"
+                    : af.parseReady
+                      ? "已可用"
+                      : "等待发送";
               return (
                 <div
                   key={i}
+                  title={`${af.file.name} · ${statusText}`}
                   className={`flex min-w-[180px] max-w-full items-center gap-2 rounded-md border px-3 py-2 text-xs ${
                     af.error
                       ? "border-danger-border bg-danger-bg text-danger-fg"
@@ -408,16 +418,8 @@ const ChatInputArea = React.memo(function ChatInputArea({
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="truncate font-medium">{displayName}</div>
-                    <div className="text-[11px] text-muted-foreground">
-                      {af.error
-                        ? af.error
-                        : af.uploading
-                          ? "上传中"
-                          : isParsing
-                            ? "解析中"
-                            : af.parseReady
-                              ? "已可用"
-                              : "等待发送"}
+                    <div className="truncate text-[11px] text-muted-foreground">
+                      {statusText}
                     </div>
                   </div>
                   <Button

@@ -651,15 +651,16 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
 
       // Upload all files, then only update entries from THIS batch
       try {
-        const fileIds = await uploadChatFiles(files);
+        const uploadResults = await uploadChatFiles(files);
         setAttachedFiles((prev) =>
           prev.map((af) => {
             if (af.batchId !== bid) return af;
             const idx = files.indexOf(af.file);
-            if (idx >= 0 && fileIds[idx]) {
-              return { ...af, fileId: fileIds[idx], uploading: false };
+            const uploadResult = idx >= 0 ? uploadResults[idx] : undefined;
+            if (uploadResult?.file_id) {
+              return { ...af, fileId: uploadResult.file_id, uploading: false };
             }
-            return { ...af, uploading: false, error: "上传失败" };
+            return { ...af, uploading: false, error: uploadResult?.error || "上传失败" };
           })
         );
       } catch {

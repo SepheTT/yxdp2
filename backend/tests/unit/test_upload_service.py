@@ -243,6 +243,57 @@ class TestSaveUploadedFiles(unittest.TestCase):
         self.assertEqual(mock_find.call_args.kwargs["owner_user_id"], "alice")
         self.assertEqual(mock_find.call_args.kwargs["source_channel"], "chat_upload")
 
+    @patch("app.services.upload_service.fetch_all")
+    def test_skip_dedup_restores_missing_existing_file_from_reupload(self, mock_fetch_all):
+        from app.services.upload_service import save_uploaded_files
+
+        content = b"restored duplicate bytes"
+        sha256 = hashlib.sha256(content).hexdigest()
+        existing_key = "uploads/existing-restored.pdf"
+        existing_path = self.storage.local_path(existing_key)
+        mock_fetch_all.return_value = [
+            {
+                "file_id": "f-existing",
+                "original_name": "existing.pdf",
+                "stored_path": str(existing_path),
+                "file_sha256": sha256,
+                "file_size_bytes": len(content),
+                "visibility_scope": "user",
+                "owner_user_id": "alice",
+                "folder_id": None,
+                "source_channel": "chat_upload",
+                "lifecycle_status": "active",
+                "storage_backend": "local",
+                "storage_key": existing_key,
+                "storage_status": "missing",
+                "storage_last_checked_at": "2026-04-18T00:00:00+00:00",
+            }
+        ]
+
+        result = save_uploaded_files(
+            self.conn,
+            files=[_make_upload_file("existing.pdf", content)],
+            user_id="alice",
+            source_channel="chat_upload",
+            visibility_scope="user",
+            skip_dedup=True,
+        )
+
+        self.assertEqual(result.uploaded, [])
+        self.assertEqual(len(result.skipped), 1)
+        self.assertEqual(result.skipped[0]["reason"], "skipped_duplicate")
+        self.assertEqual(result.skipped[0]["existing_file_id"], "f-existing")
+        self.assertTrue(result.skipped[0]["restored_from_upload"])
+        self.assertTrue(existing_path.is_file())
+        self.assertEqual(existing_path.read_bytes(), content)
+        self.assertEqual(len(self.execute_calls), 1)
+        sql, params = self.execute_calls[0]
+        self.assertIn("UPDATE files", sql)
+        self.assertNotIn("INSERT INTO files", sql)
+        self.assertEqual(params[0], str(existing_path))
+        self.assertEqual(params[2], existing_key)
+        self.assertEqual(params[-1], "f-existing")
+
     @patch("app.services.upload_service.require_local_path")
     @patch("app.services.upload_service.fetch_all")
     def test_find_existing_file_ignores_malformed_storage_key_and_falls_back_to_metadata(
@@ -362,6 +413,33 @@ class TestSaveUploadedFiles(unittest.TestCase):
         self.assertEqual(len(result.uploaded), 0)
         self.assertEqual(len(result.skipped), 1)
         self.assertEqual(result.skipped[0]["reason"], "skipped_unsupported")
+
+    def test_extension_check_accepts_structured_text_files(self):
+        """Structured text files accepted by chat/library preview are uploadable."""
+        from app.services.upload_service import save_uploaded_files
+
+        files = [
+            _make_upload_file("data.json", b'{"ok": true}'),
+            _make_upload_file("rows.jsonl", b'{"row": 1}\n{"row": 2}\n'),
+            _make_upload_file("payload.xml", b"<root>ok</root>"),
+            _make_upload_file("page.html", b"<html><body>ok</body></html>"),
+        ]
+        result = save_uploaded_files(
+            self.conn,
+            files=files,
+            user_id="alice",
+            source_channel="library_upload",
+            check_extension=True,
+        )
+
+        self.assertEqual(len(result.uploaded), 4)
+        self.assertEqual([rec["original_name"] for rec in result.uploaded], [
+            "data.json",
+            "rows.jsonl",
+            "payload.xml",
+            "page.html",
+        ])
+        self.assertEqual(result.skipped, [])
 
     def test_extension_check_raises_without_dedup(self):
         """With check_extension=True and skip_dedup=False, unsupported raises."""

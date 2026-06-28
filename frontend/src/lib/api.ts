@@ -2403,6 +2403,7 @@ export type LibraryFileUploadResult = {
   is_searchable: boolean;
   dedup_hit?: boolean;
   existing_file_id?: string;
+  restored_from_upload?: boolean;
 };
 
 export type UploadSkippedItem = {
@@ -2410,6 +2411,7 @@ export type UploadSkippedItem = {
   relative_path: string | null;
   reason: string;
   existing_file_id?: string;
+  restored_from_upload?: boolean;
 };
 
 export type UploadFailedItem = {
@@ -2436,6 +2438,49 @@ export type LibraryUploadResponse = {
   failed: UploadFailedItem[];
   partial_success?: boolean;
 };
+
+export type ChatFileUploadResult = {
+  file_id: string | null;
+  error?: string;
+};
+
+const CHAT_UPLOAD_SUPPORTED_TYPES = "PDF、Word、Excel、CSV/TSV、TXT/Markdown、JSON/XML/HTML、图片";
+
+function describeUploadSkippedItem(item: UploadSkippedItem | undefined): string {
+  if (!item) return "上传失败";
+  switch (item.reason) {
+    case "skipped_unsupported":
+      return `类型不支持（支持 ${CHAT_UPLOAD_SUPPORTED_TYPES}）`;
+    case "skipped_empty":
+      return "文件为空";
+    case "skipped_duplicate":
+      return item.existing_file_id ? "已复用已有文件" : "重复文件已跳过";
+    default:
+      return item.reason || "上传失败";
+  }
+}
+
+function describeUploadFailedItem(item: UploadFailedItem | undefined): string {
+  if (!item) return "上传失败";
+  switch (item.reason) {
+    case "queue_unavailable":
+      return "解析队列不可用";
+    case "storage_write_failed":
+      return "文件写入失败";
+    default:
+      return item.reason || "上传失败";
+  }
+}
+
+function describeChatUploadFailure(result: LibraryUploadResponse): string {
+  if (result.skipped.length > 0) {
+    return describeUploadSkippedItem(result.skipped[0]);
+  }
+  if (result.failed.length > 0) {
+    return describeUploadFailedItem(result.failed[0]);
+  }
+  return "上传失败";
+}
 
 /** Combined headers for library API calls. */
 function libraryHeaders(): Record<string, string> {
@@ -2505,11 +2550,12 @@ export async function uploadLibraryFiles(payload: {
 /**
  * Upload files for chat use via the unified library pipeline.
  * Uses skip_dedup=true: if the same file (by SHA256) was uploaded before,
- * reuses the existing file_id (no re-upload, no re-OCR).
- * Returns input-aligned array: file_id at success positions, null at failure positions.
+ * reuses the existing file_id; if that row's source file is missing, the
+ * backend repairs it from the new upload before returning the existing id.
+ * Returns input-aligned results with a user-visible reason at failure positions.
  */
-export async function uploadChatFiles(files: File[]): Promise<(string | null)[]> {
-  const results: (string | null)[] = [];
+export async function uploadChatFiles(files: File[]): Promise<ChatFileUploadResult[]> {
+  const results: ChatFileUploadResult[] = [];
   for (const file of files) {
     try {
       const result = await uploadLibraryFiles({
@@ -2519,16 +2565,19 @@ export async function uploadChatFiles(files: File[]): Promise<(string | null)[]>
       });
       // New upload → file_id from files[]
       if (result.files.length > 0) {
-        results.push(result.files[0].file_id);
+        results.push({ file_id: result.files[0].file_id });
       }
       // Duplicate → reuse existing_file_id from skipped[]
       else if (result.skipped.length > 0 && result.skipped[0].existing_file_id) {
-        results.push(result.skipped[0].existing_file_id);
+        results.push({ file_id: result.skipped[0].existing_file_id });
       } else {
-        results.push(null);
+        results.push({ file_id: null, error: describeChatUploadFailure(result) });
       }
-    } catch {
-      results.push(null);
+    } catch (err) {
+      results.push({
+        file_id: null,
+        error: err instanceof Error && err.message ? err.message : "上传失败",
+      });
     }
   }
   return results;

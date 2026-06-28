@@ -319,7 +319,7 @@ export default function UploadDialog({
             ref={fileInputRef}
             type="file"
             multiple
-            accept=".pdf,.doc,.docx,.rtf,.txt,.md,.csv,.tsv,.xlsx,.xls,.png,.jpg,.jpeg,.bmp,.tif,.tiff"
+            accept=".pdf,.doc,.docx,.rtf,.txt,.md,.csv,.tsv,.xlsx,.xls,.json,.jsonl,.xml,.html,.htm,.png,.jpg,.jpeg,.bmp,.tif,.tiff"
             style={{ display: "none" }}
             onChange={handleFileSelect}
           />

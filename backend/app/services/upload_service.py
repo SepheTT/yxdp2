@@ -44,6 +44,7 @@ MAX_FILE_SIZE_BYTES = 100 * 1024 * 1024
 ALLOWED_EXTENSIONS = {
     ".pdf", ".doc", ".docx", ".rtf", ".txt", ".md",
     ".csv", ".tsv", ".xlsx", ".xls",
+    ".json", ".jsonl", ".xml", ".html", ".htm",
     ".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff",
 }
 
@@ -208,7 +209,33 @@ def save_uploaded_files(
                                            owner_user_id=effective_owner,
                                            source_channel=source_channel)
             if existing:
-                _cleanup_file(part_path)
+                existing_restored = False
+                if not _existing_file_is_available(existing):
+                    restored = _restore_missing_existing_file(
+                        conn,
+                        existing=existing,
+                        part_path=part_path,
+                        sha256=sha256,
+                        total_size=total_size,
+                    )
+                    if restored:
+                        existing = restored
+                        existing_restored = True
+                    else:
+                        # Keep the freshly uploaded bytes and fall through to
+                        # create a new durable row instead of returning a
+                        # missing duplicate file_id to the caller.
+                        existing = None
+
+                if existing_restored:
+                    logger.info(
+                        "Restored missing duplicate source file_id=%s from re-upload",
+                        existing.get("file_id"),
+                    )
+                elif existing is not None:
+                    _cleanup_file(part_path)
+
+            if existing:
                 if dedup_as_success:
                     deduped_record = dict(existing)
                     deduped_record.update({
@@ -223,6 +250,7 @@ def save_uploaded_files(
                         "relative_path": rel_path,
                         "reason": "skipped_duplicate",
                         "existing_file_id": existing["file_id"],
+                        "restored_from_upload": bool(existing.get("restored_from_upload")),
                     })
                 continue
 
@@ -359,6 +387,126 @@ def _find_existing_file(
             return dict(row)
     # Fallback: return first match even if file missing (preserves KB metadata)
     return dict(rows[0]) if rows else None
+
+
+def _hash_existing_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        while True:
+            chunk = handle.read(UPLOAD_CHUNK_SIZE)
+            if not chunk:
+                break
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _existing_file_is_available(row: dict[str, Any]) -> bool:
+    try:
+        path = require_local_path(row)
+    except (FileNotFoundError, StorageKeyError, ValueError) as exc:
+        logger.warning("Failed to resolve candidate duplicate file", exc_info=exc)
+        return False
+    return path.is_file()
+
+
+def _restore_missing_existing_file(
+    conn,
+    *,
+    existing: dict[str, Any],
+    part_path: Path,
+    sha256: str,
+    total_size: int,
+) -> dict[str, Any] | None:
+    """Use a re-uploaded duplicate to repair an existing row's missing source.
+
+    If a user uploads the same bytes again, the SHA match proves the upload is
+    a valid replacement for the lost source object. Repairing the existing row
+    preserves chat/review/KB references that already point at its file_id.
+    """
+    file_id = str(existing.get("file_id") or "").strip()
+    if not file_id:
+        return None
+
+    storage = get_storage()
+    storage_key = str(existing.get("storage_key") or "").strip()
+    if not storage_key:
+        storage_key = build_file_storage_key(
+            "uploads",
+            file_id,
+            str(existing.get("original_name") or "file"),
+        )
+    try:
+        final_path = storage.local_path(storage_key)
+    except StorageKeyError:
+        storage_key = build_file_storage_key(
+            "uploads",
+            file_id,
+            str(existing.get("original_name") or "file"),
+        )
+        final_path = storage.local_path(storage_key)
+
+    try:
+        final_path.parent.mkdir(parents=True, exist_ok=True)
+        if final_path.exists():
+            existing_sha = _hash_existing_file(final_path)
+            if existing_sha.lower() != sha256.lower():
+                logger.warning(
+                    "Refusing to restore duplicate file_id=%s because target path already has different content",
+                    file_id,
+                )
+                return None
+            _cleanup_file(part_path)
+        else:
+            os.replace(str(part_path), str(final_path))
+    except OSError:
+        logger.warning("Failed to restore missing duplicate file_id=%s", file_id, exc_info=True)
+        return None
+
+    now = utc_now_iso()
+    execute(
+        conn,
+        """
+        UPDATE files
+        SET stored_path = %s,
+            storage_backend = %s,
+            storage_key = %s,
+            storage_status = %s,
+            storage_missing_detected_at = NULL,
+            storage_last_checked_at = %s,
+            file_sha256 = %s,
+            file_size_bytes = %s
+        WHERE file_id = %s
+          AND lifecycle_status = 'active'
+        """,
+        (
+            str(final_path),
+            STORAGE_BACKEND_LOCAL,
+            storage_key,
+            STORAGE_STATUS_AVAILABLE,
+            now,
+            sha256,
+            total_size,
+            file_id,
+        ),
+    )
+
+    restored = dict(existing)
+    restored.update(
+        {
+            "stored_path": str(final_path),
+            "storage_backend": STORAGE_BACKEND_LOCAL,
+            "storage_key": storage_key,
+            "storage_status": STORAGE_STATUS_AVAILABLE,
+            "storage_missing_detected_at": None,
+            "storage_last_checked_at": now,
+            "file_sha256": sha256,
+            "file_size_bytes": total_size,
+            "dedup_hit": True,
+            "existing_file_id": file_id,
+            "restored_from_upload": True,
+        }
+    )
+    return restored
 
 
 def _cleanup_file(path: Path) -> None:
