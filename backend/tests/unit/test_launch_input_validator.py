@@ -136,6 +136,32 @@ class LaunchInputValidatorTests(unittest.TestCase):
         self.assertEqual(result.runtime_adapter, "launch_contract")
         self.assertEqual(result.file_count, 1)
 
+    def test_launch_contract_accepts_declared_sqlite_runtime_file(self) -> None:
+        with patch(
+            "app.services.launch_input_validator.fetch_all",
+            return_value=[{"file_id": "file-1", "original_name": "encounter.sqlite", "file_size_bytes": 10}],
+        ):
+            result = validate_launch_input_files(
+                object(),
+                file_ids=["file-1"],
+                launch_contract_snapshot={
+                    "launch_contract": {
+                        "mode": "job",
+                        "result_surface": "artifact_preview",
+                        "runner_scope": "general",
+                        "requires_upload": True,
+                        "accepts_file_types": ["sqlite", "db"],
+                        "max_files_per_run": 1,
+                        "max_file_size_mb": 100,
+                    }
+                },
+                enabled=True,
+            )
+
+        self.assertTrue(result.checked)
+        self.assertEqual(result.runtime_adapter, "launch_contract")
+        self.assertEqual(result.file_count, 1)
+
     def test_table_batch_rejects_pdf_file(self) -> None:
         with patch(
             "app.services.launch_input_validator.fetch_all",

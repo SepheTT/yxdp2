@@ -54,7 +54,7 @@ _NPM_SPEC_RE = re.compile(
 DEFAULT_PYTHON_PACKAGES: list[str] = [
     "defusedxml", "duckdb", "numpy", "openpyxl",
     "pandas", "Pillow", "PyMuPDF==1.26.4", "pdf2docx==0.5.8",
-    "python-docx", "python-pptx",
+    "python-docx", "python-pptx", "jsonschema",
 ]
 DEFAULT_NPM_PACKAGES: list[str] = ["pptxgenjs", "docx"]
 

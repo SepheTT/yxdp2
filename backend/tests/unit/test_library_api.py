@@ -1373,6 +1373,30 @@ class TestReprocessFile(unittest.TestCase):
         self.assertEqual(result["doc_id"], "d-new")
         mock_create.assert_called_once()
 
+    @patch("app.services.ingest_service.enqueue_library_ingest")
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_reprocess_legacy_sqlite_without_existing_doc_rejected_before_ingest(self, mock_one, mock_enqueue):
+        mock_one.side_effect = [
+            # get_file_or_raise
+            {"file_id": "f1", "stored_path": "/path/to/encounter.sqlite",
+             "lifecycle_status": "active", "original_name": "encounter.sqlite",
+             "visibility_scope": "user", "owner_user_id": "u1",
+             "source_channel": "legacy"},
+        ]
+        mock_create = MagicMock(return_value={"doc_id": "d-new"})
+        conn = _mock_conn()
+
+        with patch.dict("sys.modules", {
+            "app.services.upload_service": MagicMock(
+                create_pending_kb_document=mock_create
+            ),
+        }):
+            with self.assertRaisesRegex(ValueError, "STRUCTURED_RUNTIME_FILE_NOT_DOCUMENT"):
+                reprocess_file(conn, file_id="f1", user_id="u1")
+
+        mock_create.assert_not_called()
+        mock_enqueue.assert_not_called()
+
     @patch(f"{_FILE_SVC}.fetch_one")
     def test_reprocess_chat_artifact_rejected(self, mock_one):
         mock_one.return_value = {

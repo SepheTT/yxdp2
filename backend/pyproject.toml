@@ -74,4 +74,5 @@ app = [
   "chart_parser/vocab/*.yaml",
   "qc_rules/catalog/*.yaml",
   "skills_runtime/prescription_review_engine/data/*.yaml",
+  "services/tool_runtime/assets/*.py",
 ]

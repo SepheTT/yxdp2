@@ -95,6 +95,7 @@ from app.services.library_saved_artifact_service import (
 from app.services.upload_service import (
     build_upload_response,
     create_pending_kb_document,
+    reject_structured_runtime_documents,
     resolve_uploaded_file_id,
     save_uploaded_files,
 )
@@ -334,6 +335,7 @@ def upload_library_files(
     if is_kb_upload and not is_admin:
         raise HTTPException(status_code=403, detail="ADMIN_REQUIRED_FOR_KB_UPLOAD")
     if is_kb_upload:
+        reject_structured_runtime_documents(files)
         if folder_id:
             raise HTTPException(status_code=400, detail="KB_UPLOAD_FOLDER_NOT_SUPPORTED")
         if relative_paths is not None:

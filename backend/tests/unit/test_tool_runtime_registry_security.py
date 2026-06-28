@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import os
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
@@ -92,6 +94,72 @@ class TestToolRuntimeRegistrySecurity(unittest.TestCase):
         result = tool_set.dispatch("run_script", {"script_name": "x.py"})
 
         self.assertEqual(result.payload, {"ok": False, "error": "未知工具: run_script"})
+
+    def test_sqlite_tool_requires_operator_kill_switch(self):
+        from app.core.config import get_settings
+        from app.services.deep_agent_tool_runtime_service import _resolve_file_tools_enabled
+
+        with patch.dict(os.environ, {"TOOL_RUNTIME_SQLITE_TOOLS_ENABLED": "false"}, clear=False):
+            get_settings.cache_clear()
+            warnings: list[str] = []
+            sqlite_enabled, validation_enabled = _resolve_file_tools_enabled(
+                agent_policy={"sqlite_tools_enabled": True, "validation_tools_enabled": True},
+                warnings=warnings,
+            )
+        self.addCleanup(get_settings.cache_clear)
+
+        self.assertFalse(sqlite_enabled)
+        self.assertTrue(validation_enabled)
+        self.assertIn("tool_runtime_sqlite_tools_disabled", warnings)
+
+    def test_sqlite_tool_enabled_when_policy_and_operator_switch_are_on(self):
+        from app.core.config import get_settings
+        from app.services.deep_agent_tool_runtime_service import _resolve_file_tools_enabled
+
+        with patch.dict(os.environ, {"TOOL_RUNTIME_SQLITE_TOOLS_ENABLED": "true"}, clear=False):
+            get_settings.cache_clear()
+            warnings: list[str] = []
+            sqlite_enabled, validation_enabled = _resolve_file_tools_enabled(
+                agent_policy={"sqlite_tools_enabled": True, "validation_tools_enabled": False},
+                warnings=warnings,
+            )
+        self.addCleanup(get_settings.cache_clear)
+
+        self.assertTrue(sqlite_enabled)
+        self.assertFalse(validation_enabled)
+        self.assertEqual(warnings, [])
+
+    def test_operator_kill_switch_false_keeps_sqlite_query_out_of_runtime_tool_set(self):
+        from app.core.config import get_settings
+        from app.services.deep_agent_tool_runtime_service import _build_tool_runtime_tool_set, _resolve_file_tools_enabled
+        from app.services.tool_runtime.run_tool_context import RunToolContext
+        from app.services.tool_runtime.sandbox_dispatch_context import SandboxDispatchContext
+
+        with patch.dict(os.environ, {"TOOL_RUNTIME_SQLITE_TOOLS_ENABLED": "false"}, clear=False):
+            get_settings.cache_clear()
+            warnings: list[str] = []
+            sqlite_enabled, validation_enabled = _resolve_file_tools_enabled(
+                agent_policy={"sqlite_tools_enabled": True, "validation_tools_enabled": True},
+                warnings=warnings,
+            )
+            tool_set = _build_tool_runtime_tool_set(
+                run_ctx=RunToolContext(run_id="r1", user_id="u1", is_admin=False),
+                dispatch_ctx=SandboxDispatchContext(
+                    session=object(),
+                    warnings=[],
+                    trace_steps=[],
+                    emit=lambda *a, **k: None,
+                    strategy={},
+                    version_meta={},
+                ),
+                sqlite_tools_enabled=sqlite_enabled,
+                validation_tools_enabled=validation_enabled,
+            )
+        self.addCleanup(get_settings.cache_clear)
+
+        self.assertIn("tool_runtime_sqlite_tools_disabled", warnings)
+        self.assertNotIn("query_sqlite_readonly", tool_set.executors)
+        self.assertIn("validate_json_schema", tool_set.executors)
 
 
 if __name__ == "__main__":

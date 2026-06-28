@@ -37,7 +37,11 @@ from app.services.skill_service import (
     create_skill,
     create_skill_version,
 )
-from app.services.upload_service import create_pending_kb_document, register_copied_file
+from app.services.upload_service import (
+    create_pending_kb_document,
+    first_structured_runtime_file_name,
+    register_copied_file,
+)
 from app.skills_runtime.skillmd_parser import parse_skill_md
 
 
@@ -584,6 +588,13 @@ def _import_kb_docs(
         _verify_sha256(metadata, payload, path=payload_path)
         source_path = _asset_file_path(package["package_root"], payload_path)
         original_name = str(metadata.get("original_name") or PurePosixPath(payload_path).name)
+        structured_runtime_name = first_structured_runtime_file_name([
+            original_name,
+            payload_path,
+            source_path.as_posix(),
+        ])
+        if structured_runtime_name:
+            raise SkillAssetImportError(f"structured_runtime_file_not_document:{structured_runtime_name}")
         file_record = register_copied_file(
             conn,
             source_path=source_path,

@@ -47,6 +47,32 @@ ALLOWED_EXTENSIONS = {
     ".json", ".jsonl", ".xml", ".html", ".htm",
     ".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff",
 }
+STRUCTURED_RUNTIME_EXTENSIONS = {".sqlite", ".db"}
+
+
+def is_structured_runtime_file_name(file_name: str) -> bool:
+    return Path(file_name or "").suffix.lower() in STRUCTURED_RUNTIME_EXTENSIONS
+
+
+def first_structured_runtime_file_name(file_names: list[str]) -> Optional[str]:
+    for name in file_names:
+        if is_structured_runtime_file_name(name):
+            return name or "uploaded"
+    return None
+
+
+def reject_structured_runtime_file_names(file_names: list[str]) -> None:
+    blocked = first_structured_runtime_file_name(file_names)
+    if blocked:
+        raise HTTPException(
+            status_code=400,
+            detail=f"STRUCTURED_RUNTIME_FILE_NOT_DOCUMENT:{blocked}",
+        )
+
+
+def reject_structured_runtime_documents(files: list[UploadFile]) -> None:
+    """Prevent runtime data containers from entering document/Kb parsing paths."""
+    reject_structured_runtime_file_names([file.filename or "uploaded" for file in files])
 
 
 @dataclass
