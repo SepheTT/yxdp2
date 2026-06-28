@@ -68,11 +68,11 @@ assert.deepEqual(
 assert.equal(skillAssetErrorCode("skill_version_not_published:skill-1:version-1"), "skill_version_not_published");
 assert.equal(
   skillAssetErrorMessage("asset_skill_hash_mismatch:methods/chart_qc_0603"),
-  "Skill 资产校验失败，请确认目标环境拿到的是同一个资产目录。",
+  "能力资产校验失败，请确认目标环境拿到的是同一个资产目录。",
 );
 assert.equal(
   skillAssetErrorMessage(new ApiRequestError(403, "Forbidden", undefined, "Forbidden")),
-  "当前账号无权管理 Skill 资产。",
+  "当前账号无权管理能力资产。",
 );
 assert.equal(
   skillAssetErrorMessage({ detail: "unknown_code:payload" }),

@@ -71,6 +71,17 @@ function formatDuration(ms?: number | null): string {
   return `${minutes}分${seconds % 60}秒`;
 }
 
+function runtimePathFileName(path: string): string {
+  const cleaned = path.split(/[?#]/)[0]?.replace(/\/+$/, "") || "";
+  return cleaned.split("/").filter(Boolean).pop() || "结果文件";
+}
+
+function userFacingRuntimeText(value: string): string {
+  return value.replace(/\/(?:output|work)\/[^\s"'`<>()（）[\]【】{}，。；;：]+/g, (path) => {
+    return `生成文件：${runtimePathFileName(path)}`;
+  });
+}
+
 function chartQc0603Result(detail: SkillRunDetail | null): Record<string, unknown> | null {
   const analysis = detail?.analysis_result;
   if (!analysis || typeof analysis !== "object" || Array.isArray(analysis)) {
@@ -771,7 +782,7 @@ function GeneralSkillRunDetailView({
                     <StructuredResultPreview value={output} />
                   ) : (
                     <pre className="max-h-[420px] overflow-auto whitespace-pre-wrap rounded-2xl border border-border-faint bg-secondary px-4 py-4 text-xs leading-6 text-muted-foreground">
-                      {output}
+                      {userFacingRuntimeText(output)}
                     </pre>
                   )}
                 </div>

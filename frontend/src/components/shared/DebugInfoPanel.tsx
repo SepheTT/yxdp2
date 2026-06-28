@@ -83,10 +83,10 @@ export function DebugInfoPanel({
       ) : null}
       {visibleItems.length > 0 ? (
         <dl className="mt-3 grid gap-3 md:grid-cols-2">
-          {visibleItems.map((item) => {
+          {visibleItems.map((item, index) => {
             const value = formatValue(item.value);
             return (
-              <div key={item.label} className="min-w-0 rounded-sm border border-border-faint bg-background px-3 py-2">
+              <div key={`${item.label}-${index}`} className="min-w-0 rounded-sm border border-border-faint bg-background px-3 py-2">
                 <dt className="text-xs text-muted-foreground">{item.label}</dt>
                 <dd className="mt-1 min-w-0 text-xs text-foreground">
                   {item.copyable ? (
@@ -102,8 +102,8 @@ export function DebugInfoPanel({
       ) : null}
       {visibleRawItems.length > 0 ? (
         <div className="mt-4 space-y-3">
-          {visibleRawItems.map((item) => (
-            <details key={item.label} className="rounded-sm border border-border-faint bg-background px-3 py-2">
+          {visibleRawItems.map((item, index) => (
+            <details key={`${item.label}-${index}`} className="rounded-sm border border-border-faint bg-background px-3 py-2">
               <summary className="cursor-pointer text-xs font-medium text-foreground">{item.label}</summary>
               <pre className="mt-2 max-h-[360px] overflow-auto whitespace-pre-wrap break-words rounded-sm bg-secondary px-3 py-3 text-xs leading-5 text-muted-foreground">
                 {formatJson(item.value)}

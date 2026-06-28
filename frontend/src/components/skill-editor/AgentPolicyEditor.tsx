@@ -127,7 +127,7 @@ export function AgentPolicyEditor({
             />
           </div>
           <p className="text-[11px] leading-4 text-muted-foreground">
-            开启后这个 Skill 可以访问公开网页；默认关闭，只在科研、法规、公开资料检索等场景打开。
+            开启后这个能力可以访问公开网页；默认关闭，只在科研、法规、公开资料检索等场景打开。
             {!canEditNetworkPolicy ? " 首轮试点仅管理员可调整。" : ""}
           </p>
         </div>

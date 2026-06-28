@@ -63,12 +63,12 @@ export function SkillContextBadge({
         ...updated,
       });
       if (skillId) {
-        toast.success(`默认技能已切换为 ${updated.default_skill_name || "已选技能"}`);
+        toast.success(`默认能力已切换为 ${updated.default_skill_name || "已选能力"}`);
       } else {
-        toast.success("已清除默认技能");
+        toast.success("已清除默认能力");
       }
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "更新默认技能失败");
+      toast.error(error instanceof Error ? error.message : "更新默认能力失败");
     } finally {
       setSaving(false);
     }
@@ -96,8 +96,8 @@ export function SkillContextBadge({
           )}
           <span className="truncate">
             {hasDefaultSkill
-              ? session.default_skill_name || "默认技能"
-              : "设置默认技能"}
+              ? session.default_skill_name || "默认能力"
+              : "设置默认能力"}
           </span>
           {isUnavailable ? (
             <span className="hidden text-[11px] sm:inline">
@@ -108,7 +108,7 @@ export function SkillContextBadge({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-72">
-        <DropdownMenuLabel>默认技能</DropdownMenuLabel>
+        <DropdownMenuLabel>默认能力</DropdownMenuLabel>
         {hasDefaultSkill ? (
           <DropdownMenuItem
             className="justify-between"
@@ -116,15 +116,15 @@ export function SkillContextBadge({
           >
             <span className="flex items-center gap-2">
               <X className="size-4" />
-              清除默认技能
+              清除默认能力
             </span>
           </DropdownMenuItem>
         ) : (
-          <DropdownMenuItem disabled>当前未设置默认技能</DropdownMenuItem>
+          <DropdownMenuItem disabled>当前未设置默认能力</DropdownMenuItem>
         )}
         <DropdownMenuSeparator />
         {availableSkills.length === 0 ? (
-          <DropdownMenuItem disabled>暂无可用的通用技能</DropdownMenuItem>
+          <DropdownMenuItem disabled>暂无可用的通用能力</DropdownMenuItem>
         ) : (
           availableSkills.map((skill) => {
             const selected = skill.skill_id === session.default_skill_id;
@@ -146,7 +146,7 @@ export function SkillContextBadge({
           <>
             <DropdownMenuSeparator />
             <div className="px-2 py-1.5 text-xs text-warning-fg">
-              当前默认技能已不可用。你可以重新选择一个，或清除默认设置。
+              当前默认能力已不可用。你可以重新选择一个，或清除默认设置。
             </div>
           </>
         ) : null}

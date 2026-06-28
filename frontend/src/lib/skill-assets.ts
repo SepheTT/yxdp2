@@ -35,9 +35,9 @@ export type InstalledSkillSummary = {
 
 const SKILL_ASSET_ERROR_MESSAGES: Record<string, string> = {
   asset_payload_hash_mismatch: "资产文件内容和清单记录不一致，请重新同步资产仓库后再导入。",
-  asset_skill_hash_mismatch: "Skill 资产校验失败，请确认目标环境拿到的是同一个资产目录。",
-  duplicate_skill_code_in_release: "发布包里同一个 Skill 只能选择一个版本，请调整选择后重试。",
-  external_interface_missing_for_exposed_skill: "该 Skill 对外暴露，但没有可导出的外部接口配置，请先补齐接口配置。",
+  asset_skill_hash_mismatch: "能力资产校验失败，请确认目标环境拿到的是同一个资产目录。",
+  duplicate_skill_code_in_release: "发布包里同一个能力只能选择一个版本，请调整选择后重试。",
+  external_interface_missing_for_exposed_skill: "该能力对外暴露，但没有可导出的外部接口配置，请先补齐接口配置。",
   import_package_hash_mismatch: "导入记录中的包哈希和当前清单不一致，请重新创建导入记录。",
   installed_import_result_missing: "导入记录缺少安装结果，请重新创建导入。",
   invalid_import_status: "当前导入记录状态不允许执行该操作，请刷新后重试。",
@@ -47,13 +47,13 @@ const SKILL_ASSET_ERROR_MESSAGES: Record<string, string> = {
   manifest_path_outside_asset_repo: "manifest 路径不在资产仓库根目录内，请使用相对路径或正确的资产仓库配置。",
   manifest_path_required: "请先填写 manifest.json 在资产仓库中的路径。",
   manifest_path_symlink_not_allowed: "manifest 路径不能经过符号链接，请改用资产仓库内的真实路径。",
-  method_package_invalid: "Skill 方法包格式无效，请检查导出的资产内容。",
+  method_package_invalid: "能力方法包格式无效，请检查导出的资产内容。",
   package_checksum_invalid: "资产包 checksum 校验失败，请重新同步资产仓库。",
-  skill_archived_must_restore_first: "目标环境已有同 code 的归档 Skill，请先恢复或处理归档记录。",
+  skill_archived_must_restore_first: "目标环境已有同 code 的归档能力，请先恢复或处理归档记录。",
   skill_asset_file_too_large: "资产包中存在超过限制的单个文件，请缩小知识库文件后重试。",
   skill_asset_total_size_exceeded: "资产包总大小超过限制，请减少知识库或数据表后重试。",
-  skill_drift_repair_required: "目标环境已有 Skill 存在 drift，需要先完成修复再导入。",
-  skill_version_not_published: "只能导出已发布版本，请重新选择 Skill 版本。",
+  skill_drift_repair_required: "目标环境已有能力存在 drift，需要先完成修复再导入。",
+  skill_version_not_published: "只能导出已发布版本，请重新选择能力版本。",
   verified_activation_launch_contract_missing: "导入版本缺少启动契约，不能激活为线上版本。",
   verified_activation_publish_restricted: "导入版本当前不允许激活发布，请检查目标环境发布限制。",
 };
@@ -113,7 +113,7 @@ export function extractSkillAssetErrorText(error: unknown): string {
 
 export function skillAssetErrorMessage(error: unknown): string {
   if (error instanceof ApiRequestError && error.status === 403) {
-    return "当前账号无权管理 Skill 资产。";
+    return "当前账号无权管理能力资产。";
   }
   const raw = extractSkillAssetErrorText(error);
   if (!raw) {

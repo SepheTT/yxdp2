@@ -289,7 +289,7 @@ export default function KbPage(): JSX.Element {
                 <MetricCard
                   label="已绑定 Skill"
                   value={String(boundCount)}
-                  hint="至少已和一个 Skill 建立引用关系。"
+                  hint="至少已和一个能力建立引用关系。"
                 />
               </div>
             </div>

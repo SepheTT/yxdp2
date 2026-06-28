@@ -149,7 +149,7 @@ function buildReadiness(
     return {
       status: "archived",
       label: "已归档",
-      detail: "这个 Skill 不再作为当前可用版本维护。",
+      detail: "这个能力不再作为当前可用版本维护。",
     };
   }
   if (!version) {

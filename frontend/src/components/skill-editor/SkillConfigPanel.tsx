@@ -89,7 +89,7 @@ export function SkillConfigPanel({
         <div>
           <p className="text-sm font-medium">病例底座依赖</p>
           <p className="text-xs text-muted-foreground">
-            声明这个 Skill 运行时需要哪些稳定病例视图。
+            声明这个能力运行时需要哪些稳定病例视图。
           </p>
         </div>
         {isGeneralScope ? (
@@ -124,7 +124,7 @@ export function SkillConfigPanel({
         <div>
           <p className="text-sm font-medium">资源依赖</p>
           <p className="text-xs text-muted-foreground">
-            声明这个 Skill 运行时依赖哪些资源类型，不等同于运行页一定要手选。
+            声明这个能力运行时依赖哪些资源类型，不等同于运行页一定要手选。
           </p>
         </div>
         <div className="space-y-2 rounded-md border px-3 py-3">

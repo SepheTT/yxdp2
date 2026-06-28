@@ -580,8 +580,8 @@ export default function AdminSettingsPage() {
           </section>
 
           <Tabs value={activeSettingsTab} onValueChange={setActiveSettingsTab} className="space-y-4">
-            <div className="overflow-x-auto">
-              <TabsList className="min-w-max">
+            <div className="-mx-4 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
+              <TabsList className="min-w-max pr-4 sm:pr-0">
                 <TabsTrigger value="models">
                   <BrainCircuit className="mr-2 size-4" />
                   模型

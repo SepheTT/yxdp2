@@ -161,12 +161,12 @@ export const ADMIN_ITEMS = [
     icon: Building2,
   },
   {
-    title: '技能管理',
+    title: '能力管理',
     url: '/skills',
     icon: BarChart3,
   },
   {
-    title: 'Skill 资产',
+    title: '能力资产',
     url: '/skill-assets',
     icon: ArchiveRestore,
   },

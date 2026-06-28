@@ -192,7 +192,7 @@ function InstalledSkillRows({ skills }: { skills: SkillAssetImportedSkill[] }) {
       <Table className="min-w-[860px]">
         <TableHeader>
           <TableRow>
-            <TableHead>Skill</TableHead>
+            <TableHead>能力</TableHead>
             <TableHead className="w-[120px]">目标动作</TableHead>
             <TableHead className="w-[160px]">版本</TableHead>
             <TableHead className="w-[180px]">知识库 / 数据表</TableHead>
@@ -307,7 +307,7 @@ export default function SkillAssetsPage(): JSX.Element {
   async function addSkill(skill: SkillItem): Promise<void> {
     const key = skill.skill_code || skill.skill_id;
     if (selectedSkillCodes.has(key)) {
-      toast.info("该 Skill 已在导出清单中");
+      toast.info("该能力已在导出清单中");
       return;
     }
     setLoadingVersionSkillId(skill.skill_id);
@@ -316,7 +316,7 @@ export default function SkillAssetsPage(): JSX.Element {
       const versions = await listSkillVersions(skill.skill_id);
       const published = publishedVersionsForAssetExport(versions);
       if (!published.length) {
-        toast.error("该 Skill 没有已发布版本，不能导出");
+        toast.error("该能力没有已发布版本，不能导出");
         return;
       }
       const version = published[0];
@@ -344,7 +344,7 @@ export default function SkillAssetsPage(): JSX.Element {
   async function runExportPreflight(e?: React.FormEvent): Promise<void> {
     e?.preventDefault();
     if (!canRunExport) {
-      setExportError("请先选择要导出的 Skill，并填写环境信息。");
+      setExportError("请先选择要导出的能力，并填写环境信息。");
       return;
     }
     setExportBusy("preflight");
@@ -486,16 +486,16 @@ export default function SkillAssetsPage(): JSX.Element {
 
   return (
     <>
-      <Header breadcrumbs={[{ label: "管理", href: "/skills" }, { label: "Skill 资产" }]} />
+      <Header breadcrumbs={[{ label: "管理", href: "/skills" }, { label: "能力资产" }]} />
       <Main className="space-y-6">
         <section className="rounded-lg border border-border bg-card px-6 py-6">
           <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
             <div className="space-y-3">
-              <Badge variant="outline" className="bg-card">Skill Assets</Badge>
+              <Badge variant="outline" className="bg-card">能力资产</Badge>
               <div className="space-y-2">
-                <h1 className="text-3xl font-semibold tracking-tight text-foreground">Skill 资产</h1>
+                <h1 className="text-3xl font-semibold tracking-tight text-foreground">能力资产</h1>
                 <p className="max-w-3xl text-sm leading-6 text-muted-foreground">
-                  生成可进入资产仓库的 Skill 发布包，或从已同步的 manifest 安装并激活到当前环境。
+                  生成可进入资产仓库的能力发布包，或从已同步的 manifest 安装并激活到当前环境。
                 </p>
               </div>
             </div>
@@ -508,7 +508,7 @@ export default function SkillAssetsPage(): JSX.Element {
               </Button>
               <Button type="button" variant="outline" onClick={() => void loadSkills()} disabled={exportBusy === "load"}>
                 {exportBusy === "load" ? <Loader2 className="mr-2 size-4 animate-spin" /> : <RefreshCw className="mr-2 size-4" />}
-                刷新 Skill
+                刷新能力
               </Button>
             </div>
           </div>
@@ -531,8 +531,8 @@ export default function SkillAssetsPage(): JSX.Element {
 
             <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_420px]">
               <PageSectionCard
-                title="选择 Skill"
-                description="候选列表只请求 active_published，避免归档和被替换 Skill 混入导出。"
+                title="选择能力"
+                description="候选列表只请求当前可用版本，避免归档和被替换的能力混入导出。"
               >
                 <div className="space-y-4 px-6 py-5">
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -550,7 +550,7 @@ export default function SkillAssetsPage(): JSX.Element {
                       <Table className="min-w-[760px]">
                         <TableHeader>
                           <TableRow>
-                            <TableHead>Skill</TableHead>
+                            <TableHead>能力</TableHead>
                             <TableHead className="w-[150px]">当前版本</TableHead>
                             <TableHead className="w-[140px]">分类</TableHead>
                             <TableHead className="w-[130px]">操作</TableHead>
@@ -589,8 +589,8 @@ export default function SkillAssetsPage(): JSX.Element {
                   ) : (
                     <EmptyState
                       icon={<PackageCheck />}
-                      title={exportBusy === "load" ? "正在加载 Skill" : "暂无可导出 Skill"}
-                      description="候选必须是当前发布、未归档、未被替换的 Skill。"
+                      title={exportBusy === "load" ? "正在加载能力" : "暂无可导出能力"}
+                      description="候选必须是当前发布、未归档、未被替换的能力。"
                     />
                   )}
                 </div>
@@ -635,7 +635,7 @@ export default function SkillAssetsPage(): JSX.Element {
                   <div className="rounded-sm border border-border bg-muted/30 p-3">
                     <div className="mb-2 flex items-center justify-between gap-2">
                       <StepTitle>导出清单</StepTitle>
-                      <Badge variant="secondary">{selectedItems.length} 个 Skill</Badge>
+                      <Badge variant="secondary">{selectedItems.length} 个能力</Badge>
                     </div>
                     {selectedItems.length ? (
                       <div className="space-y-2">
@@ -654,7 +654,7 @@ export default function SkillAssetsPage(): JSX.Element {
                         ))}
                       </div>
                     ) : (
-                      <p className="text-sm text-muted-foreground">尚未选择 Skill。</p>
+                      <p className="text-sm text-muted-foreground">尚未选择能力。</p>
                     )}
                   </div>
 
@@ -682,7 +682,7 @@ export default function SkillAssetsPage(): JSX.Element {
                 <div className="space-y-4 px-6 py-5">
                   <div className="grid gap-3 md:grid-cols-4">
                     <InlineMeta label="Export ID" value={shortId(exportDryRun.export_id, 12)} />
-                    <InlineMeta label="Skill 数" value={exportDryRun.summary.skill_count ?? exportDryRun.manifest.skills?.length ?? 0} />
+                    <InlineMeta label="能力数" value={exportDryRun.summary.skill_count ?? exportDryRun.manifest.skills?.length ?? 0} />
                     <InlineMeta label="文件数" value={exportDryRun.summary.file_count ?? 0} />
                     <InlineMeta label="总大小" value={fmtBytes(exportDryRun.summary.total_size_bytes)} />
                   </div>
@@ -702,7 +702,7 @@ export default function SkillAssetsPage(): JSX.Element {
                             <Table className="min-w-[760px]">
                               <TableHeader>
                                 <TableRow>
-                                  <TableHead>Skill</TableHead>
+                                  <TableHead>能力</TableHead>
                                   <TableHead>文档</TableHead>
                                   <TableHead>原因</TableHead>
                                 </TableRow>
@@ -728,7 +728,7 @@ export default function SkillAssetsPage(): JSX.Element {
                       <Table className="min-w-[960px]">
                         <TableHeader>
                           <TableRow>
-                            <TableHead>Skill</TableHead>
+                            <TableHead>能力</TableHead>
                             <TableHead className="w-[140px]">版本</TableHead>
                             <TableHead className="w-[170px]">KB / 数据表</TableHead>
                             <TableHead>资产路径</TableHead>
@@ -850,14 +850,14 @@ export default function SkillAssetsPage(): JSX.Element {
                         </div>
                         <div className="grid gap-3 md:grid-cols-2">
                           <InlineMeta label="package_hash" value={<code>{importDryRun.package_hash || "-"}</code>} />
-                          <InlineMeta label="Skill 数" value={importDryRun.skill_count ?? importDryRun.skills?.length ?? 0} />
+                          <InlineMeta label="能力数" value={importDryRun.skill_count ?? importDryRun.skills?.length ?? 0} />
                         </div>
                         {importDryRun.skills?.length ? (
                           <div className="overflow-x-auto rounded-sm border border-border">
                             <Table className="min-w-[860px]">
                               <TableHeader>
                                 <TableRow>
-                                  <TableHead>Skill</TableHead>
+                                  <TableHead>能力</TableHead>
                                   <TableHead className="w-[150px]">版本</TableHead>
                                   <TableHead className="w-[170px]">KB / 数据表</TableHead>
                                   <TableHead>asset_skill_hash</TableHead>
@@ -890,7 +890,7 @@ export default function SkillAssetsPage(): JSX.Element {
                       <EmptyState
                         icon={<FileJson />}
                         title="等待 manifest 预检查"
-                        description="预检查通过后会展示包内 Skill、目标环境和 package_hash。"
+                        description="预检查通过后会展示包内能力、目标环境和 package_hash。"
                       />
                     )}
                   </div>
@@ -901,7 +901,7 @@ export default function SkillAssetsPage(): JSX.Element {
                     <div className="space-y-4 px-6 py-5">
                       <div className="grid gap-3 md:grid-cols-4">
                         <InlineMeta label="状态" value={<StatusBadge label={installResult.activated ? "已激活" : "已安装"} tone={installResult.activated ? "success" : "warning"} />} />
-                        <InlineMeta label="Skill 数" value={installedSummary.total} />
+                        <InlineMeta label="能力数" value={installedSummary.total} />
                         <InlineMeta label="新建" value={installedSummary.createdCount} />
                         <InlineMeta label="更新现有" value={installedSummary.updatedCount} />
                       </div>
@@ -937,7 +937,7 @@ export default function SkillAssetsPage(): JSX.Element {
             <AlertDialogTitle>确认激活导入版本</AlertDialogTitle>
             <AlertDialogDescription>
               {activationReplacementNotice(installResult?.skills)}
-              激活后导入版本会成为当前已发布版本，目标环境同 code Skill 原已发布版本会被下线。
+              激活后导入版本会成为当前已发布版本，目标环境同 code 的能力原已发布版本会被下线。
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

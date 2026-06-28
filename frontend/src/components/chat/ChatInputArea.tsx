@@ -161,7 +161,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
     (skill: SkillItem) => {
       setSkillsOpen(false);
       setSkillSearch("");
-      const prompt = `使用【${skill.skill_name}】技能，请输入指令：`;
+      const prompt = `使用【${skill.skill_name}】能力，请输入指令：`;
       onSkillSelect(prompt);
     },
     [onSkillSelect]
@@ -274,22 +274,22 @@ const ChatInputArea = React.memo(function ChatInputArea({
                     className="h-8 rounded-full border-border px-3 text-xs text-muted-foreground"
                   >
                     <SkillIcon className="h-3.5 w-3.5 mr-1" />
-                    技能
+                    能力
                   </Button>
                 </PopoverTrigger>
                 <PopoverContent className="w-64 p-2 overflow-x-hidden" align="start">
                   <input
                     type="text"
-                    placeholder="搜索技能..."
+                    placeholder="搜索能力..."
                     value={skillSearch}
                     onChange={(e) => setSkillSearch(e.target.value)}
-                    aria-label="搜索技能"
+                    aria-label="搜索能力"
                     className="w-full px-2.5 py-1.5 text-xs border border-border rounded-md mb-2 outline-none focus:border-ring"
                   />
                   <div className="max-h-60 overflow-y-auto overflow-x-hidden space-y-0.5">
                     {filteredSkills.length === 0 && (
                       <div className="text-xs text-muted-foreground text-center py-3">
-                        无匹配技能
+                        无匹配能力
                       </div>
                     )}
                     {filteredSkills.map((s) => (
@@ -448,7 +448,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
               value={input}
               onChange={onInputChange}
               onKeyDown={onKeyDown}
-              placeholder="输入消息，或先引用资料/插入技能 Prompt..."
+              placeholder="输入消息，或先引用资料/插入能力提示..."
               rows={1}
               className="min-h-[88px] max-h-[220px] resize-none border-0 bg-transparent px-0 py-0 text-sm shadow-none focus-visible:ring-0"
             />

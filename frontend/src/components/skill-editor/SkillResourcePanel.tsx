@@ -585,7 +585,7 @@ export default function SkillResourcePanel({
           <div className="space-y-3 py-2">
             {dataSourceActive ? (
               <div className="rounded-xl border border-warning-border bg-warning-bg px-3 py-3 text-xs leading-5 text-warning-fg">
-                当前草稿已经声明需要 `data_source`，但这个 Skill 还没有可用的数据表。
+                当前草稿已经声明需要 `data_source`，但这个能力还没有可用的数据表。
                 普通编辑器目前只展示已导入结果，不直接负责 CSV/XLSX 的建表导入；请先通过专用导入流程准备数据源，再回到这里确认表已生成。
               </div>
             ) : (
