@@ -147,6 +147,7 @@ export function useUnifiedSearch(
 
     void listLibraryFiles({
       q: trimmed,
+      storage_status: "usable",
       page: 1,
       page_size: perGroupLimit,
     })

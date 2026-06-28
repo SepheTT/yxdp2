@@ -140,6 +140,7 @@ export default function EnhancedFilePicker({
         folder_id: folderId ?? undefined,
         q: searchText || undefined,
         lifecycle_status: "active",
+        storage_status: "usable",
         page,
         page_size: PAGE_SIZE,
       });

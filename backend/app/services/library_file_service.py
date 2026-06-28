@@ -79,6 +79,7 @@ def list_library_files(
     linked_skill_id: Optional[str] = None,
     index_status: Optional[str] = None,
     doc_type: Optional[str] = None,
+    storage_status: Optional[str] = None,
     hide_system_kb: bool = False,
     page: int = 1,
     page_size: int = 20,
@@ -140,6 +141,24 @@ def list_library_files(
     else:
         # Default: show active files only. Archived/deleted are opt-in filters.
         where_clauses.append("f.lifecycle_status = 'active'")
+
+    if storage_status:
+        normalized_storage_status = storage_status.strip().lower()
+        if normalized_storage_status == "usable":
+            where_clauses.append(
+                "(COALESCE(f.storage_backend, %s) <> %s OR COALESCE(f.storage_status, %s) <> %s)"
+            )
+            params.extend([
+                STORAGE_BACKEND_LOCAL,
+                STORAGE_BACKEND_LOCAL,
+                STORAGE_STATUS_UNKNOWN,
+                STORAGE_STATUS_MISSING,
+            ])
+        elif normalized_storage_status in {STORAGE_STATUS_AVAILABLE, STORAGE_STATUS_MISSING, STORAGE_STATUS_UNKNOWN}:
+            where_clauses.append("f.storage_status = %s")
+            params.append(normalized_storage_status)
+        elif normalized_storage_status != "all":
+            raise ValueError("INVALID_STORAGE_STATUS_FILTER")
 
     if index_status:
         where_clauses.append("kd.index_status = %s")

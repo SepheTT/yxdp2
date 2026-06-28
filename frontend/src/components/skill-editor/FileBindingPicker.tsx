@@ -50,6 +50,7 @@ export default function FileBindingPicker({
         category: category === "all" ? undefined : category,
         q: search || undefined,
         lifecycle_status: "active",
+        storage_status: "usable",
         page,
         page_size: 20,
       });

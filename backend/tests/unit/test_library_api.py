@@ -597,6 +597,37 @@ class TestListLibraryFiles(unittest.TestCase):
 
     @patch(f"{_FILE_SVC}.fetch_all")
     @patch(f"{_FILE_SVC}.fetch_one")
+    def test_storage_status_usable_filter_excludes_known_missing_local_files(self, mock_one, mock_all):
+        conn = _mock_conn()
+        mock_one.return_value = {"total": 0}
+        mock_all.return_value = []
+
+        list_library_files(conn, user_id="u1", storage_status="usable")
+        sql = mock_one.call_args[0][1]
+        params = mock_one.call_args[0][2]
+
+        self.assertIn("COALESCE(f.storage_backend", sql)
+        self.assertIn("COALESCE(f.storage_status", sql)
+        self.assertIn("<> %s", sql)
+        self.assertIn("local", params)
+        self.assertIn("missing", params)
+
+    @patch(f"{_FILE_SVC}.fetch_all")
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_storage_status_exact_filter(self, mock_one, mock_all):
+        conn = _mock_conn()
+        mock_one.return_value = {"total": 0}
+        mock_all.return_value = []
+
+        list_library_files(conn, user_id="u1", storage_status="missing")
+        sql = mock_one.call_args[0][1]
+        params = mock_one.call_args[0][2]
+
+        self.assertIn("f.storage_status = %s", sql)
+        self.assertIn("missing", params)
+
+    @patch(f"{_FILE_SVC}.fetch_all")
+    @patch(f"{_FILE_SVC}.fetch_one")
     def test_linked_skill_filter(self, mock_one, mock_all):
         conn = _mock_conn()
         mock_one.return_value = {"total": 0}

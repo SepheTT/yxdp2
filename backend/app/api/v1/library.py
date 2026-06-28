@@ -787,6 +787,7 @@ def list_files(
     folder_id: Optional[str] = Query(default=None),
     q: Optional[str] = Query(default=None),
     lifecycle_status: Optional[str] = Query(default=None),
+    storage_status: Optional[str] = Query(default=None),
     linked_skill_id: Optional[str] = Query(default=None),
     index_status: Optional[str] = Query(default=None),
     doc_type: Optional[str] = Query(default=None),
@@ -798,22 +799,29 @@ def list_files(
 ):
     if _is_system_kb_category(category):
         _ensure_system_kb_enabled()
-    result = list_library_files(
-        conn,
-        user_id=user_id,
-        is_admin=is_admin,
-        category=category,
-        scope=scope,
-        folder_id=folder_id,
-        q=q,
-        lifecycle_status=lifecycle_status,
-        linked_skill_id=linked_skill_id,
-        index_status=index_status,
-        doc_type=doc_type,
-        hide_system_kb=not _system_kb_enabled(),
-        page=page,
-        page_size=page_size,
-    )
+    try:
+        result = list_library_files(
+            conn,
+            user_id=user_id,
+            is_admin=is_admin,
+            category=category,
+            scope=scope,
+            folder_id=folder_id,
+            q=q,
+            lifecycle_status=lifecycle_status,
+            storage_status=storage_status,
+            linked_skill_id=linked_skill_id,
+            index_status=index_status,
+            doc_type=doc_type,
+            hide_system_kb=not _system_kb_enabled(),
+            page=page,
+            page_size=page_size,
+        )
+    except ValueError as e:
+        msg = str(e)
+        if msg == "INVALID_STORAGE_STATUS_FILTER":
+            raise HTTPException(status_code=400, detail=msg)
+        raise
     return ok(result)
 
 

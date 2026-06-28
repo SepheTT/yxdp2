@@ -66,6 +66,7 @@ export default function FileTable({
   const [loading, setLoading] = useState(false);
   const [searchText, setSearchText] = useState(initialSearchText ?? "");
   const [lifecycleFilter, setLifecycleFilter] = useState<string>("active");
+  const [storageStatusFilter, setStorageStatusFilter] = useState<string>("usable");
   const [indexFilter, setIndexFilter] = useState<string | undefined>(undefined);
   const [docTypeFilter, setDocTypeFilter] = useState<string | undefined>(undefined);
 
@@ -93,6 +94,9 @@ export default function FileTable({
       if (lifecycleFilter) {
         query.lifecycle_status = lifecycleFilter;
       }
+      if (storageStatusFilter) {
+        query.storage_status = storageStatusFilter;
+      }
       if (indexFilter) {
         query.index_status = indexFilter;
       }
@@ -107,7 +111,7 @@ export default function FileTable({
     } finally {
       setLoading(false);
     }
-  }, [page, pageSize, category, folderId, scope, searchText, lifecycleFilter, indexFilter, docTypeFilter, refreshKey]);
+  }, [page, pageSize, category, folderId, scope, searchText, lifecycleFilter, storageStatusFilter, indexFilter, docTypeFilter, refreshKey]);
 
   useEffect(() => {
     void loadFiles();
@@ -116,7 +120,7 @@ export default function FileTable({
   // Reset page when filters change
   useEffect(() => {
     setPage(1);
-  }, [category, folderId, scope, searchText, lifecycleFilter, indexFilter, docTypeFilter]);
+  }, [category, folderId, scope, searchText, lifecycleFilter, storageStatusFilter, indexFilter, docTypeFilter]);
 
   return (
     <div className="file-table-container">
@@ -139,6 +143,21 @@ export default function FileTable({
             <SelectItem value="all">全部</SelectItem>
             <SelectItem value="archived">已归档</SelectItem>
             <SelectItem value="deleted">已删除</SelectItem>
+          </SelectContent>
+        </Select>
+        <Select
+          value={storageStatusFilter}
+          onValueChange={setStorageStatusFilter}
+        >
+          <SelectTrigger className="h-8 w-[110px] text-caption-light">
+            <SelectValue placeholder="源文件" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="usable">可用</SelectItem>
+            <SelectItem value="all">全部</SelectItem>
+            <SelectItem value="available">正常</SelectItem>
+            <SelectItem value="missing">缺失</SelectItem>
+            <SelectItem value="unknown">待确认</SelectItem>
           </SelectContent>
         </Select>
         <Select

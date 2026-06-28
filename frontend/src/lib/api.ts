@@ -6238,6 +6238,7 @@ export type LibraryFileQuery = {
   folder_id?: string;
   q?: string;
   lifecycle_status?: "active" | "archived" | "deleted" | "all" | string;
+  storage_status?: "usable" | "available" | "missing" | "unknown" | "all" | string;
   linked_skill_id?: string;
   index_status?: string;
   doc_type?: string;
@@ -6394,6 +6395,7 @@ export async function listLibraryFiles(
       folder_id: query?.folder_id,
       q: query?.q,
       lifecycle_status: query?.lifecycle_status,
+      storage_status: query?.storage_status,
       linked_skill_id: query?.linked_skill_id,
       index_status: query?.index_status,
       doc_type: query?.doc_type,
@@ -6413,6 +6415,7 @@ export async function listLibraryFilesForChat(
       category: query?.category,
       q: query?.q,
       lifecycle_status: "active",
+      storage_status: "usable",
       page: query?.page,
       page_size: query?.page_size,
     }),
