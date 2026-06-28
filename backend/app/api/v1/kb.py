@@ -34,7 +34,7 @@ from app.services.kb_service import (
     reparse_kb_document,
     update_binding,
 )
-from app.services.upload_service import save_uploaded_files
+from app.services.upload_service import reject_structured_runtime_documents, save_uploaded_files
 
 router = APIRouter(tags=["kb"])
 logger = logging.getLogger(__name__)
@@ -82,6 +82,7 @@ def upload_kb_documents(
 ):
     if not files:
         raise HTTPException(status_code=400, detail="files is required")
+    reject_structured_runtime_documents(files)
 
     # Phase 1: validate kb_tier + department_id consistency
     if kb_tier and kb_tier not in ("system", "department", "personal"):

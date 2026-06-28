@@ -68,6 +68,13 @@ from app.services.tool_runtime.network_tools import (
     redact_web_fetch_trace_payload,
     redact_web_search_trace_payload,
 )
+from app.services.tool_runtime.file_tools import (
+    QUERY_SQLITE_READONLY_TOOL_NAME,
+    VALIDATE_JSON_SCHEMA_TOOL_NAME,
+    build_file_tool_catalog,
+    build_file_tool_specs,
+    redact_file_tool_trace_payload,
+)
 from app.services.web_search_provider_service import is_web_search_provider_enabled
 from app.services.tool_runtime.task_tools import (
     TASK_TOOL_NAMES,
@@ -1452,6 +1459,22 @@ def _resolve_network_tools_enabled(
     return True
 
 
+def _resolve_file_tools_enabled(
+    *,
+    agent_policy: dict[str, Any],
+    warnings: list[str],
+) -> tuple[bool, bool]:
+    validation_tools_enabled = bool((agent_policy or {}).get("validation_tools_enabled"))
+    sqlite_policy_enabled = bool((agent_policy or {}).get("sqlite_tools_enabled"))
+    sqlite_tools_enabled = False
+    if sqlite_policy_enabled:
+        if bool(getattr(get_settings(), "tool_runtime_sqlite_tools_enabled", False)):
+            sqlite_tools_enabled = True
+        else:
+            warnings.append("tool_runtime_sqlite_tools_disabled")
+    return sqlite_tools_enabled, validation_tools_enabled
+
+
 def _build_tool_runtime_tool_set(
     *,
     run_ctx: "RunToolContext",
@@ -1459,6 +1482,8 @@ def _build_tool_runtime_tool_set(
     task_tools_enabled: bool = False,
     orchestration_tools_enabled: bool = False,
     network_tools_enabled: bool = False,
+    sqlite_tools_enabled: bool = False,
+    validation_tools_enabled: bool = False,
 ):
     specs = _sandbox_tool_specs()
     catalog = _build_sandbox_tool_catalog()
@@ -1537,6 +1562,19 @@ def _build_tool_runtime_tool_set(
                 dispatch_ctx.warnings.append(f"tool_runtime_web_search_config_error:{type(exc).__name__}")
         specs.extend(build_network_tool_specs(web_search_enabled=web_search_enabled))
         catalog.update(build_network_tool_catalog(web_search_enabled=web_search_enabled))
+    if sqlite_tools_enabled or validation_tools_enabled:
+        specs.extend(
+            build_file_tool_specs(
+                sqlite_tools_enabled=sqlite_tools_enabled,
+                validation_tools_enabled=validation_tools_enabled,
+            )
+        )
+        catalog.update(
+            build_file_tool_catalog(
+                sqlite_tools_enabled=sqlite_tools_enabled,
+                validation_tools_enabled=validation_tools_enabled,
+            )
+        )
     return build_runtime_tool_set(
         specs,
         catalog,
@@ -1679,6 +1717,8 @@ def _tool_result_preview_json(tool_name: str, tool_payload: dict[str, Any]) -> s
         preview_payload = redact_web_fetch_trace_payload(tool_payload)
     elif tool_name == WEB_SEARCH_TOOL_NAME:
         preview_payload = redact_web_search_trace_payload(tool_payload)
+    elif tool_name in {QUERY_SQLITE_READONLY_TOOL_NAME, VALIDATE_JSON_SCHEMA_TOOL_NAME}:
+        preview_payload = redact_file_tool_trace_payload(tool_name, tool_payload)
     else:
         preview_payload = tool_payload
     return json.dumps(preview_payload, ensure_ascii=False)[:800]
@@ -1844,6 +1884,27 @@ def _tool_runtime_progress_display(
         if isinstance(result_count, int):
             return {"display_title": "搜索网页", "display_summary": f"找到 {result_count} 条公开资料"}
         return {"display_title": "搜索网页", "display_summary": query or "查找公开资料"}
+    if tool_name == QUERY_SQLITE_READONLY_TOOL_NAME:
+        path = str(tool_args.get("path") or "").strip()
+        filename = _runtime_filename_only(path) or "SQLite"
+        if tool_payload and not tool_payload.get("ok"):
+            return {
+                "display_title": "SQLite 查询不可用",
+                "display_summary": str(tool_payload.get("error") or "查询失败"),
+            }
+        row_count = tool_payload.get("row_count")
+        if isinstance(row_count, int):
+            return {"display_title": "查询 SQLite", "display_summary": f"{filename} · {row_count} 行"}
+        return {"display_title": "查询 SQLite", "display_summary": filename}
+    if tool_name == VALIDATE_JSON_SCHEMA_TOOL_NAME:
+        data_path = str(tool_args.get("data_path") or "").strip()
+        filename = _runtime_filename_only(data_path) or "JSON"
+        if tool_payload and not tool_payload.get("ok"):
+            error_count = tool_payload.get("error_count")
+            if isinstance(error_count, int):
+                return {"display_title": "校验 JSON 未通过", "display_summary": f"{filename} · {error_count} 个错误"}
+            return {"display_title": "校验 JSON 不可用", "display_summary": str(tool_payload.get("error") or "校验失败")}
+        return {"display_title": "校验 JSON", "display_summary": filename}
     if tool_name == "list_skills":
         keyword = str(tool_args.get("keyword") or "").strip()
         suffix = f" · {keyword}" if keyword else ""
@@ -2822,6 +2883,10 @@ def run_tool_runtime_agent(
                 agent_policy=agent_policy,
                 warnings=warnings,
             )
+            sqlite_tools_enabled, validation_tools_enabled = _resolve_file_tools_enabled(
+                agent_policy=agent_policy,
+                warnings=warnings,
+            )
             dispatch_ctx.network_tools_enabled = network_tools_enabled
             runtime_tool_set = _build_tool_runtime_tool_set(
                 run_ctx=run_tool_context,
@@ -2829,6 +2894,8 @@ def run_tool_runtime_agent(
                 task_tools_enabled=task_tools_enabled,
                 orchestration_tools_enabled=orchestration_tools_enabled,
                 network_tools_enabled=network_tools_enabled,
+                sqlite_tools_enabled=sqlite_tools_enabled,
+                validation_tools_enabled=validation_tools_enabled,
             )
             _ensure_evidence_contract_not_combined_with_ecl(
                 dispatch_ctx=dispatch_ctx,

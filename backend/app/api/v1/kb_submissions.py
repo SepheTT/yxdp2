@@ -99,6 +99,9 @@ def submit_kb_upload(
         raise HTTPException(400, "files is required")
     if kb_tier not in VALID_KB_TIERS:
         raise HTTPException(400, f"kb_tier must be one of {VALID_KB_TIERS}")
+    from app.services.upload_service import reject_structured_runtime_documents
+
+    reject_structured_runtime_documents(files)
 
     # ── Permission checks per plan mode matrix ──
     mode = _get_approval_mode(conn)
@@ -332,6 +335,19 @@ def approve_kb_submission(
 
     # Approve: create kb_documents
     from app.services.kb_service import create_kb_document_async, IngestEnqueueError
+    from app.services.upload_service import reject_structured_runtime_file_names
+
+    file_row = fetch_one(
+        conn,
+        "SELECT original_name, storage_key, stored_path FROM files WHERE file_id = %s",
+        (row["source_file_id"],),
+    )
+    if file_row:
+        reject_structured_runtime_file_names([
+            str(file_row.get("original_name") or ""),
+            str(file_row.get("storage_key") or ""),
+            str(file_row.get("stored_path") or ""),
+        ])
 
     now = utc_now_iso()
     try:

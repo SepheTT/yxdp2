@@ -363,6 +363,41 @@ class TestSaveUploadedFiles(unittest.TestCase):
         self.assertEqual(len(result.skipped), 1)
         self.assertEqual(result.skipped[0]["reason"], "skipped_unsupported")
 
+    def test_sqlite_runtime_input_allowed_when_extension_check_is_disabled(self):
+        """Case/sandbox runtime uploads can carry SQLite without global doc allowlisting."""
+        from app.services.upload_service import save_uploaded_files
+
+        files = [_make_upload_file("encounter.sqlite", b"SQLite payload")]
+        result = save_uploaded_files(
+            self.conn,
+            files=files,
+            user_id="alice",
+            source_channel="legacy",
+            skip_dedup=True,
+            check_extension=False,
+        )
+
+        self.assertEqual(len(result.uploaded), 1)
+        self.assertEqual(result.uploaded[0]["original_name"], "encounter.sqlite")
+
+    def test_sqlite_still_rejected_by_checked_library_upload(self):
+        """Ordinary checked library/chat uploads must not treat SQLite as a document."""
+        from app.services.upload_service import save_uploaded_files
+
+        files = [_make_upload_file("encounter.sqlite", b"SQLite payload")]
+        result = save_uploaded_files(
+            self.conn,
+            files=files,
+            user_id="alice",
+            source_channel="library_upload",
+            skip_dedup=True,
+            check_extension=True,
+        )
+
+        self.assertEqual(len(result.uploaded), 0)
+        self.assertEqual(len(result.skipped), 1)
+        self.assertEqual(result.skipped[0]["reason"], "skipped_unsupported")
+
     def test_extension_check_raises_without_dedup(self):
         """With check_extension=True and skip_dedup=False, unsupported raises."""
         from app.services.upload_service import save_uploaded_files
@@ -1057,6 +1092,32 @@ class TestLibraryUploadEndpoint(unittest.TestCase):
         self.assertEqual(pending_kwargs["version_label"], "2026")
         self.assertEqual(pending_kwargs["effective_date"], "2026-05-22")
 
+    def test_kb_origin_rejects_sqlite_before_saving(self):
+        from fastapi.testclient import TestClient
+        from app.api.v1.library import router
+        from fastapi import FastAPI
+        from app.api.deps import get_db, get_current_user
+        from app.schemas.auth import CurrentUser
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides = {
+            get_db: lambda: MagicMock(),
+            get_current_user: lambda: CurrentUser(user_id="admin-1", role="admin", display_name="Admin", auth_method="test"),
+        }
+
+        client = TestClient(app)
+        resp = client.post(
+            "/library/files/upload",
+            files=[("files", ("encounter.sqlite", b"SQLite format 3\x00", "application/vnd.sqlite3"))],
+            data={"upload_origin": "kb"},
+        )
+
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn("STRUCTURED_RUNTIME_FILE_NOT_DOCUMENT", resp.json()["detail"])
+        self.mock_save.assert_not_called()
+        self.mock_pending.assert_not_called()
+
     def test_kb_origin_rejects_member_before_saving(self):
         from fastapi.testclient import TestClient
         from app.api.v1.library import router
@@ -1695,6 +1756,32 @@ class TestKbDocumentsEndpoint(unittest.TestCase):
         self.assertTrue(body["success"])
         self.assertEqual(body["data"]["doc_ids"], ["doc-kb-1"])
         self.assertEqual(body["data"]["index_statuses"], ["queued"])
+
+    def test_rejects_sqlite_before_saving(self):
+        from fastapi.testclient import TestClient
+        from app.api.v1.kb import router
+        from fastapi import FastAPI
+        from app.api.deps import get_db, get_current_user
+        from app.schemas.auth import CurrentUser
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides = {
+            get_db: lambda: MagicMock(),
+            get_current_user: lambda: CurrentUser(user_id="test-user", role="admin", display_name="Admin", auth_method="test"),
+        }
+
+        client = TestClient(app)
+        resp = client.post(
+            "/kb/documents",
+            files=[("files", ("encounter.db", b"SQLite format 3\x00", "application/vnd.sqlite3"))],
+            data={"doc_type": "guideline"},
+        )
+
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn("STRUCTURED_RUNTIME_FILE_NOT_DOCUMENT", resp.json()["detail"])
+        self.mock_save.assert_not_called()
+        self.mock_async.assert_not_called()
 
     def test_save_called_with_kb_upload_channel(self):
         from fastapi.testclient import TestClient

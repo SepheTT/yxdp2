@@ -301,6 +301,58 @@ class TestSkillAssetImportService(unittest.TestCase):
             _queue_name="arq:kb_ingest",
         )
 
+    def test_import_kb_docs_rejects_sqlite_metadata_original_name_before_register(self):
+        from app.services import skill_asset_import_service as service
+
+        with tempfile.TemporaryDirectory() as repo_tmp:
+            repo = Path(repo_tmp)
+            metadata_path = "skills/demo_skill/v1/kb_docs/doc1/metadata.json"
+            payload_path = "skills/demo_skill/v1/kb_docs/doc1/source.txt"
+            payload = b"not sqlite, but metadata name is"
+            _write_file(repo, payload_path, payload)
+            package = {
+                "package_root": repo,
+                "files": {
+                    metadata_path: _json_bytes({"original_name": "encounter.sqlite", "doc_type": "guideline"}),
+                    payload_path: payload,
+                },
+            }
+            item = {"kb_docs": [{"metadata_path": metadata_path}]}
+
+            with patch.object(service, "register_copied_file") as mock_register:
+                with patch.object(service, "create_pending_kb_document") as mock_create:
+                    with self.assertRaisesRegex(service.SkillAssetImportError, "structured_runtime_file_not_document"):
+                        service._import_kb_docs(MagicMock(), package=package, item=item, skill_id="skill-1", created_by="admin")
+
+            mock_register.assert_not_called()
+            mock_create.assert_not_called()
+
+    def test_import_kb_docs_rejects_sqlite_payload_path_before_register(self):
+        from app.services import skill_asset_import_service as service
+
+        with tempfile.TemporaryDirectory() as repo_tmp:
+            repo = Path(repo_tmp)
+            metadata_path = "skills/demo_skill/v1/kb_docs/doc1/metadata.json"
+            payload_path = "skills/demo_skill/v1/kb_docs/doc1/encounter.db"
+            payload = b"SQLite format 3\x00"
+            _write_file(repo, payload_path, payload)
+            package = {
+                "package_root": repo,
+                "files": {
+                    metadata_path: _json_bytes({"original_name": "encounter", "doc_type": "guideline"}),
+                    payload_path: payload,
+                },
+            }
+            item = {"kb_docs": [{"metadata_path": metadata_path}]}
+
+            with patch.object(service, "register_copied_file") as mock_register:
+                with patch.object(service, "create_pending_kb_document") as mock_create:
+                    with self.assertRaisesRegex(service.SkillAssetImportError, "structured_runtime_file_not_document"):
+                        service._import_kb_docs(MagicMock(), package=package, item=item, skill_id="skill-1", created_by="admin")
+
+            mock_register.assert_not_called()
+            mock_create.assert_not_called()
+
     def test_import_enqueue_runs_after_activation_commit_without_failed_downgrade(self):
         from app.services import skill_asset_import_service as service
 

@@ -21,6 +21,7 @@ from app.core.storage import (
     resolver_error_code,
 )
 from app.services.object_access_policy import build_object_read_where, _lookup_user_department
+from app.services.upload_service import first_structured_runtime_file_name
 
 
 _PERSONAL_LIBRARY_SOURCE_SQL = "('library_upload', 'kb_submission', 'legacy', 'kb_upload')"
@@ -799,6 +800,13 @@ def reprocess_file(
     if row.get("source_channel") == "chat_artifact":
         raise ValueError("REPROCESS_UNSUPPORTED_FOR_CHAT_ARTIFACT")
     stored_path = row["stored_path"]
+    structured_runtime_name = first_structured_runtime_file_name([
+        str(row.get("original_name") or ""),
+        str(row.get("storage_key") or ""),
+        str(stored_path or ""),
+    ])
+    if structured_runtime_name:
+        raise ValueError(f"STRUCTURED_RUNTIME_FILE_NOT_DOCUMENT:{structured_runtime_name}")
 
     doc = fetch_one(
         conn,
