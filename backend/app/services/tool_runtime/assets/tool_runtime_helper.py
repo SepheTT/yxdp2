@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import sqlite3
 import sys
 import time
+import uuid
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -129,6 +131,29 @@ def _sqlite_uri(path: Path, *, immutable_snapshot: bool) -> str:
     return uri
 
 
+def _sqlite_open_path(path: Path, *, immutable_snapshot: bool) -> tuple[Path, Path | None]:
+    if immutable_snapshot:
+        return path, None
+
+    snapshot_dir = _runtime_path(
+        f"{WRITE_ROOTS[0]}/.yxdp2_tool_sqlite_snapshot_{uuid.uuid4().hex}",
+        roots=WRITE_ROOTS,
+        must_exist=False,
+    )
+    try:
+        snapshot_dir.mkdir(parents=True, exist_ok=False)
+        target = snapshot_dir / path.name
+        shutil.copy2(path, target)
+        for suffix in ("-wal", "-shm", "-journal"):
+            sidecar = Path(str(path) + suffix)
+            if sidecar.exists():
+                shutil.copy2(sidecar, snapshot_dir / (path.name + suffix))
+    except OSError as exc:
+        shutil.rmtree(snapshot_dir, ignore_errors=True)
+        raise ToolError("sqlite_snapshot_failed", str(exc)[:300]) from exc
+    return target, snapshot_dir
+
+
 def _set_readonly_authorizer(conn: sqlite3.Connection) -> None:
     sqlite_recursive = getattr(sqlite3, "SQLITE_RECURSIVE", None)
     allowed = {
@@ -195,13 +220,20 @@ def _query_sqlite_readonly(request: dict[str, Any]) -> dict[str, Any]:
     )
     timeout_ms = _coerce_int(request.get("timeout_ms"), default=25_000, minimum=100, maximum=30_000)
     deadline = time.monotonic() + (timeout_ms / 1000.0)
+    snapshot_dir: Path | None = None
 
     try:
+        open_path, snapshot_dir = _sqlite_open_path(
+            db_path,
+            immutable_snapshot=bool(request.get("immutable_snapshot")),
+        )
         conn = sqlite3.connect(
-            _sqlite_uri(db_path, immutable_snapshot=bool(request.get("immutable_snapshot"))),
+            _sqlite_uri(open_path, immutable_snapshot=bool(request.get("immutable_snapshot"))),
             uri=True,
         )
     except sqlite3.Error as exc:
+        if snapshot_dir is not None:
+            shutil.rmtree(snapshot_dir, ignore_errors=True)
         raise ToolError("sqlite_open_failed", str(exc)[:300]) from exc
     try:
         _set_readonly_authorizer(conn)
@@ -250,6 +282,8 @@ def _query_sqlite_readonly(request: dict[str, Any]) -> dict[str, Any]:
         raise ToolError(code, message[:300]) from exc
     finally:
         conn.close()
+        if snapshot_dir is not None:
+            shutil.rmtree(snapshot_dir, ignore_errors=True)
 
 
 def _load_json_document(path: Path) -> Any:

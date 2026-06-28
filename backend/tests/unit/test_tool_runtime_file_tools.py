@@ -159,8 +159,10 @@ class TestToolRuntimeFileTools(unittest.TestCase):
     def test_helper_query_sqlite_readonly_success_and_truncation(self):
         helper = _load_helper_module()
         with tempfile.TemporaryDirectory() as tmp:
-            old_roots = helper.READ_ROOTS
+            old_read_roots = helper.READ_ROOTS
+            old_write_roots = helper.WRITE_ROOTS
             helper.READ_ROOTS = (tmp,)
+            helper.WRITE_ROOTS = (tmp,)
             try:
                 db_path = Path(tmp) / "case.sqlite"
                 conn = sqlite3.connect(db_path)
@@ -177,7 +179,8 @@ class TestToolRuntimeFileTools(unittest.TestCase):
                     }
                 )
             finally:
-                helper.READ_ROOTS = old_roots
+                helper.READ_ROOTS = old_read_roots
+                helper.WRITE_ROOTS = old_write_roots
 
         self.assertTrue(payload["ok"])
         self.assertEqual(payload["columns"], ["item_code", "amount"])
@@ -185,11 +188,48 @@ class TestToolRuntimeFileTools(unittest.TestCase):
         self.assertEqual(payload["row_count"], 1)
         self.assertTrue(payload["truncated"])
 
+    def test_helper_queries_non_immutable_sqlite_from_readonly_input_snapshot(self):
+        helper = _load_helper_module()
+        with tempfile.TemporaryDirectory() as input_tmp, tempfile.TemporaryDirectory() as work_tmp:
+            input_dir = Path(input_tmp)
+            work_dir = Path(work_tmp)
+            db_path = input_dir / "case.sqlite"
+            conn = sqlite3.connect(db_path)
+            conn.execute("CREATE TABLE fee_items (item_code TEXT, amount REAL)")
+            conn.execute("INSERT INTO fee_items VALUES ('A001', 120.0)")
+            conn.commit()
+            conn.close()
+
+            old_read_roots = helper.READ_ROOTS
+            old_write_roots = helper.WRITE_ROOTS
+            helper.READ_ROOTS = (str(input_dir),)
+            helper.WRITE_ROOTS = (str(work_dir),)
+            input_dir.chmod(0o555)
+            try:
+                payload = helper._query_sqlite_readonly(
+                    {
+                        "path": str(db_path),
+                        "sql": "SELECT count(*) AS n FROM fee_items",
+                    }
+                )
+            finally:
+                input_dir.chmod(0o755)
+                helper.READ_ROOTS = old_read_roots
+                helper.WRITE_ROOTS = old_write_roots
+            snapshots_left = list(work_dir.glob(".yxdp2_tool_sqlite_snapshot_*"))
+
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["columns"], ["n"])
+        self.assertEqual(payload["rows"], [[1]])
+        self.assertFalse(snapshots_left)
+
     def test_helper_rejects_writes_recursive_cte_and_unsafe_functions(self):
         helper = _load_helper_module()
         with tempfile.TemporaryDirectory() as tmp:
-            old_roots = helper.READ_ROOTS
+            old_read_roots = helper.READ_ROOTS
+            old_write_roots = helper.WRITE_ROOTS
             helper.READ_ROOTS = (tmp,)
+            helper.WRITE_ROOTS = (tmp,)
             db_path = Path(tmp) / "case.sqlite"
             conn = sqlite3.connect(db_path)
             conn.execute("CREATE TABLE fee_items (item_code TEXT)")
@@ -207,7 +247,8 @@ class TestToolRuntimeFileTools(unittest.TestCase):
                             helper._query_sqlite_readonly({"path": str(db_path), "sql": sql})
                         self.assertEqual(ctx.exception.code, code)
             finally:
-                helper.READ_ROOTS = old_roots
+                helper.READ_ROOTS = old_read_roots
+                helper.WRITE_ROOTS = old_write_roots
 
     def test_helper_validate_json_schema_when_dependency_is_available(self):
         try:
