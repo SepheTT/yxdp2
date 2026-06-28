@@ -1,0 +1,39 @@
+{
+  "schema_version": "skill-package/v1",
+  "pack_format": "deep_agent_bundle",
+  "entry": "SKILL.md",
+  "skill": {
+    "skill_code": "platform-drug-label-kb-qa-v1",
+    "skill_name": "Drug Label / Guideline KB Q&A"
+  },
+  "suggested_runtime_mode": "deep_agent",
+  "suggested_execution_protocol": "tool_runtime_v1",
+  "tool_runtime_tools": ["search_skill_kb"],
+  "authoring_contract": {
+    "version": "skill_authoring_contract_v1",
+    "data_sources": ["platform_references.search_skill_kb"],
+    "output_contract": "references/output_contract.md"
+  },
+  "agent_policy": {
+    "max_steps": 12,
+    "sandbox_image": "skill-runtime:latest",
+    "network_enabled": false
+  },
+  "launch_contract": {
+    "contract_schema_version": "v2",
+    "mode": "job",
+    "entry_label": "Ask about a drug label / guideline (KB-backed)",
+    "result_surface": "artifact_preview",
+    "runner_scope": "general",
+    "requires_upload": false,
+    "accepts_file_types": [],
+    "max_files_per_run": 1,
+    "max_file_size_mb": 50,
+    "needs_case_pdf": false,
+    "needs_kb_docs": true,
+    "needs_rule_assets": false,
+    "supports_inline_edit": false,
+    "export_formats": [],
+    "history_mode": "runs"
+  }
+}

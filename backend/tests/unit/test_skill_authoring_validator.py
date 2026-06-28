@@ -18,6 +18,7 @@ from validate_skill_package import validate_skill_package
 ROOT = Path(__file__).resolve().parents[3]
 PPI_V2 = ROOT / "storage" / "skill-templates" / "ppi-single-agentic-v2"
 TOKEN_DEMO = ROOT / "storage" / "skill-templates" / "search-kb-evidence-token-demo-v1"
+DRUG_LABEL_QA = ROOT / "storage" / "skill-templates" / "authoring-trial-drug-label-kb-qa-v1"
 PPI_TABLE = ROOT / "storage" / "skill-templates" / "ppi-prescription-table-review-v1"
 
 
@@ -31,6 +32,15 @@ class TestSkillAuthoringValidator(unittest.TestCase):
 
     def test_validator_accepts_search_kb_evidence_token_demo(self):
         result = validate_skill_package(TOKEN_DEMO)
+
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(
+            result["facts"]["tool_runtime_tools"],
+            {"schema_version": "tool_runtime_tools_v1", "enabled_tools": ["search_skill_kb"]},
+        )
+
+    def test_validator_accepts_drug_label_kb_qa_template(self):
+        result = validate_skill_package(DRUG_LABEL_QA)
 
         self.assertTrue(result["ok"], result)
         self.assertEqual(
