@@ -72,10 +72,12 @@ import {
 } from "@/lib/run-skill-artifacts";
 import {
   deriveMessageBlocks,
-  primaryArtifactEntryIdForToolBlock,
+  primaryArtifactEntryForToolBlock,
   shouldSuppressDuplicateTextBlock,
+  shouldAutoOpenPrimaryArtifactEntry,
   type ChatToolBlock,
   type MessageLike,
+  type PrimaryArtifactEntry,
 } from "@/lib/messageBlocks";
 import {
   isToolInvocationComplete,
@@ -185,6 +187,11 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
     _rawOpenArtifact(data);
     onArtifactOpen?.();
   }, [_rawOpenArtifact, onArtifactOpen]);
+  const primaryArtifactAutoOpenBlockedRef = useRef(false);
+  const closeArtifactFromUser = useCallback(() => {
+    primaryArtifactAutoOpenBlockedRef.current = true;
+    closeArtifact();
+  }, [closeArtifact]);
   // Artifact feature flag — from session response (no extra /features fetch)
   const chatArtifactsEnabled = session.artifactsEnabled ?? false;
   const [runProgressByToolCall, setRunProgressByToolCall] = useState<Record<string, RunProgressState>>(initialRunProgressByToolCall);
@@ -608,6 +615,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       }
       setStreamError(null);
       userStoppedRef.current = false;
+      primaryArtifactAutoOpenBlockedRef.current = false;
       shouldFollowScrollRef.current = true;
       // Drop any leftover Stop intent — a new submit should NEVER inherit
       // a pending cancel from a prior run that we couldn't reach in time.
@@ -760,6 +768,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       await clearChatMessages(sessionId);
       setMessages([]);
       shouldFollowScrollRef.current = true;
+      primaryArtifactAutoOpenBlockedRef.current = false;
       closeArtifact();
     } catch {
       // silently ignore
@@ -809,7 +818,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                     size="sm"
                     className="h-8 text-xs text-muted-foreground"
                     onClick={() => {
-                      if (!filesPanelOpen) closeArtifact();
+                      if (!filesPanelOpen) closeArtifactFromUser();
                       setFilesPanelOpen((o) => !o);
                     }}
                   >
@@ -877,6 +886,8 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                         onOpenArtifact={openArtifact}
                         autoOpenedRef={autoOpenedRef}
                         hydratedRef={hydratedRef}
+                        primaryArtifactAutoOpenBlockedRef={primaryArtifactAutoOpenBlockedRef}
+                        artifactPanelOpen={artifactOpen}
                         isStreaming={isStreaming}
                         chatArtifactsEnabled={chatArtifactsEnabled}
                         isLatestAssistantMessage={idx === lastAssistantIdx}
@@ -989,14 +1000,14 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
 
         {artifactOpen && isLargeScreen && artifactData && (
           <div className="w-[54%] overflow-hidden border-l border-border-faint bg-surface">
-            <ArtifactPanel data={artifactData} onClose={closeArtifact} />
+            <ArtifactPanel data={artifactData} onClose={closeArtifactFromUser} />
           </div>
         )}
 
         {artifactOpen && !isLargeScreen && artifactData && (
-          <Dialog open onOpenChange={(open) => { if (!open) closeArtifact(); }}>
+          <Dialog open onOpenChange={(open) => { if (!open) closeArtifactFromUser(); }}>
             <DialogContent className="max-w-[95vw] h-[90vh] p-0">
-              <ArtifactPanel data={artifactData} onClose={closeArtifact} />
+              <ArtifactPanel data={artifactData} onClose={closeArtifactFromUser} />
             </DialogContent>
           </Dialog>
         )}
@@ -1132,7 +1143,31 @@ function GeneratedFileDownloadEntryStrip({ entry }: { entry: GeneratedFileDownlo
   );
 }
 
-const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifact, autoOpenedRef, hydratedRef, isStreaming = false, chatArtifactsEnabled = false, isLatestAssistantMessage = false, isInitialHistoryMessage = false, runProgressByToolCall = {} }: { message: Message; onOpenArtifact?: (data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => void; autoOpenedRef?: React.RefObject<Set<string>>; hydratedRef?: React.RefObject<boolean>; isStreaming?: boolean; chatArtifactsEnabled?: boolean; isLatestAssistantMessage?: boolean; isInitialHistoryMessage?: boolean; runProgressByToolCall?: Record<string, RunProgressState> }) {
+const MessageBubble = React.memo(function MessageBubble({
+  message,
+  onOpenArtifact,
+  autoOpenedRef,
+  hydratedRef,
+  primaryArtifactAutoOpenBlockedRef,
+  artifactPanelOpen = false,
+  isStreaming = false,
+  chatArtifactsEnabled = false,
+  isLatestAssistantMessage = false,
+  isInitialHistoryMessage = false,
+  runProgressByToolCall = {},
+}: {
+  message: Message;
+  onOpenArtifact?: (data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => void;
+  autoOpenedRef?: React.RefObject<Set<string>>;
+  hydratedRef?: React.RefObject<boolean>;
+  primaryArtifactAutoOpenBlockedRef?: React.RefObject<boolean>;
+  artifactPanelOpen?: boolean;
+  isStreaming?: boolean;
+  chatArtifactsEnabled?: boolean;
+  isLatestAssistantMessage?: boolean;
+  isInitialHistoryMessage?: boolean;
+  runProgressByToolCall?: Record<string, RunProgressState>;
+}) {
   const isUser = message.role === "user";
   const hiddenPinnedRunDownloads = useMemo<GeneratedFileDownloadEntry[]>(() => {
     if (isUser) return [];
@@ -1184,10 +1219,23 @@ const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifac
     );
   }, [autoOpenedRef, hydratedRef, onOpenArtifact, status]);
 
+  const visiblePrimaryArtifactEntries = new Map<string, PrimaryArtifactEntry>();
   const visiblePrimaryArtifactEntryIds = new Set<string>();
+  const primaryArtifactRenderState: { suppressedEntry: PrimaryArtifactEntry | null } = {
+    suppressedEntry: null,
+  };
   const renderedMessageBlocks = messageBlocks.flatMap((block) => {
-    if (block.type === "text" && shouldSuppressDuplicateTextBlock(block, visiblePrimaryArtifactEntryIds)) {
-      return [];
+    if (block.type === "text") {
+      const duplicate = block.duplicateOfToolOutput;
+      if (
+        duplicate
+        && shouldSuppressDuplicateTextBlock(block, visiblePrimaryArtifactEntryIds)
+      ) {
+        primaryArtifactRenderState.suppressedEntry = primaryArtifactRenderState.suppressedEntry
+          || visiblePrimaryArtifactEntries.get(duplicate.artifactId)
+          || null;
+        return [];
+      }
     }
 
     const node = (
@@ -1206,7 +1254,7 @@ const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifac
     );
 
     if (block.type === "tool") {
-      const entryArtifactId = primaryArtifactEntryIdForToolBlock(block, {
+      const entry = primaryArtifactEntryForToolBlock(block, {
         hasOpenArtifactHandler: Boolean(onOpenArtifact),
         isComplete: isToolInvocationComplete({
           invocationState: String(block.invocation.state || ""),
@@ -1215,13 +1263,41 @@ const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifac
           runProgress: block.runProgress,
         }),
       });
-      if (entryArtifactId) {
-        visiblePrimaryArtifactEntryIds.add(entryArtifactId);
+      if (entry) {
+        visiblePrimaryArtifactEntries.set(entry.artifactId, entry);
+        visiblePrimaryArtifactEntryIds.add(entry.artifactId);
       }
     }
 
     return [node];
   });
+
+  const primaryArtifactAutoOpenEntry = primaryArtifactRenderState.suppressedEntry;
+  useEffect(() => {
+    if (!onOpenArtifact) return;
+    if (!shouldAutoOpenPrimaryArtifactEntry(primaryArtifactAutoOpenEntry, {
+      isInitialHistoryMessage,
+      hydrated: Boolean(hydratedRef?.current),
+      artifactPanelOpen,
+      autoOpenBlocked: Boolean(primaryArtifactAutoOpenBlockedRef?.current),
+      alreadyAutoOpened: Boolean(
+        primaryArtifactAutoOpenEntry
+        && autoOpenedRef?.current?.has(primaryArtifactAutoOpenEntry.toolCallId),
+      ),
+    })) {
+      return;
+    }
+    autoOpenedRef?.current?.add(primaryArtifactAutoOpenEntry.toolCallId);
+    onOpenArtifact(primaryArtifactAutoOpenEntry.panelData);
+  }, [
+    artifactPanelOpen,
+    autoOpenedRef,
+    hydratedRef,
+    isInitialHistoryMessage,
+    onOpenArtifact,
+    primaryArtifactAutoOpenBlockedRef,
+    primaryArtifactAutoOpenEntry,
+  ]);
 
   return (
     <div className={cn("flex w-full gap-3", isUser ? "justify-end" : "justify-start")}>
@@ -1268,6 +1344,7 @@ const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifac
   if (prev.isLatestAssistantMessage !== next.isLatestAssistantMessage) return false;
   if (prev.isInitialHistoryMessage !== next.isInitialHistoryMessage) return false;
   if (prev.isStreaming !== next.isStreaming) return false; // streaming→complete must re-render for artifact parsing
+  if (prev.artifactPanelOpen !== next.artifactPanelOpen) return false;
   // runProgressByToolCall: compare by event count to avoid deep equality check
   const prevRP = prev.runProgressByToolCall;
   const nextRP = next.runProgressByToolCall;

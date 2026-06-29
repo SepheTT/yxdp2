@@ -9,6 +9,7 @@ import {
   duplicateExactAgainstToolOutput,
   primaryArtifactEntryIdForToolBlock,
   primaryArtifactCandidate,
+  shouldAutoOpenPrimaryArtifactEntry,
   shouldSuppressDuplicateTextBlock,
   type ChatMessageBlock,
   type MessageLike,
@@ -538,6 +539,83 @@ test("primary artifact entry requires default_agent, completion, and panel handl
       hasOpenArtifactHandler: true,
       isComplete: true,
     }) === null);
+  }
+});
+
+test("primary artifact auto-open requires live hydrated suppressed output and no panel conflict", () => {
+  const output = longMarkdown("Auto open gates");
+  const blocks = deriveMessageBlocks(defaultInput({
+    id: "m-auto-open-gates",
+    role: "assistant",
+    content: output,
+    parts: [{
+      type: "tool-invocation",
+      toolInvocation: {
+        toolCallId: "default-agent-auto-open",
+        toolName: "default_agent",
+        state: "result",
+        result: resultPayload({ output }),
+      },
+    }],
+  }));
+
+  assert(blocks[0].type === "tool");
+  if (blocks[0].type === "tool") {
+    const entryId = primaryArtifactEntryIdForToolBlock(blocks[0], {
+      hasOpenArtifactHandler: true,
+      isComplete: true,
+    });
+    assert(entryId === "art-1");
+
+    const entry = blocks[0].primaryArtifactCandidate
+      ? {
+        artifactId: blocks[0].primaryArtifactCandidate.artifactId,
+        toolCallId: blocks[0].primaryArtifactCandidate.toolCallId,
+        panelData: blocks[0].primaryArtifactCandidate.panelData,
+      }
+      : null;
+    assert(shouldAutoOpenPrimaryArtifactEntry(entry, {
+      isInitialHistoryMessage: false,
+      hydrated: true,
+      artifactPanelOpen: false,
+      autoOpenBlocked: false,
+      alreadyAutoOpened: false,
+    }));
+    assert(!shouldAutoOpenPrimaryArtifactEntry(entry, {
+      isInitialHistoryMessage: true,
+      hydrated: true,
+      artifactPanelOpen: false,
+      autoOpenBlocked: false,
+      alreadyAutoOpened: false,
+    }));
+    assert(!shouldAutoOpenPrimaryArtifactEntry(entry, {
+      isInitialHistoryMessage: false,
+      hydrated: false,
+      artifactPanelOpen: false,
+      autoOpenBlocked: false,
+      alreadyAutoOpened: false,
+    }));
+    assert(!shouldAutoOpenPrimaryArtifactEntry(entry, {
+      isInitialHistoryMessage: false,
+      hydrated: true,
+      artifactPanelOpen: true,
+      autoOpenBlocked: false,
+      alreadyAutoOpened: false,
+    }));
+    assert(!shouldAutoOpenPrimaryArtifactEntry(entry, {
+      isInitialHistoryMessage: false,
+      hydrated: true,
+      artifactPanelOpen: false,
+      autoOpenBlocked: true,
+      alreadyAutoOpened: false,
+    }));
+    assert(!shouldAutoOpenPrimaryArtifactEntry(entry, {
+      isInitialHistoryMessage: false,
+      hydrated: true,
+      artifactPanelOpen: false,
+      autoOpenBlocked: false,
+      alreadyAutoOpened: true,
+    }));
   }
 });
 
