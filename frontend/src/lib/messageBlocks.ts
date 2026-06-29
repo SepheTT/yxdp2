@@ -84,6 +84,11 @@ export type ChatToolBlock = {
 
 export type ChatMessageBlock = ChatTextBlock | ChatArtifactBlock | ChatToolBlock;
 
+export type PrimaryArtifactEntryOptions = {
+  hasOpenArtifactHandler: boolean;
+  isComplete: boolean;
+};
+
 export type DeriveMessageBlocksInput = {
   message: MessageLike;
   isStreaming: boolean;
@@ -216,6 +221,26 @@ function findDuplicateCandidate(
     .filter((candidate): candidate is DuplicateTextCandidate => Boolean(candidate));
 
   return matches.length === 1 ? matches[0] : undefined;
+}
+
+export function primaryArtifactEntryIdForToolBlock(
+  block: ChatToolBlock,
+  options: PrimaryArtifactEntryOptions,
+): string | null {
+  if (block.hiddenPinnedRun) return null;
+  if (block.invocation.toolName !== "default_agent") return null;
+  if (!options.hasOpenArtifactHandler) return null;
+  if (!options.isComplete) return null;
+  return block.primaryArtifactCandidate?.artifactId || null;
+}
+
+export function shouldSuppressDuplicateTextBlock(
+  block: ChatTextBlock,
+  visibleArtifactEntryIds: ReadonlySet<string>,
+): boolean {
+  const duplicate = block.duplicateOfToolOutput;
+  if (!duplicate) return false;
+  return visibleArtifactEntryIds.has(duplicate.artifactId);
 }
 
 function shouldParseArtifactSegments(params: {

@@ -7,7 +7,9 @@ import {
   compareDuplicateText,
   deriveMessageBlocks,
   duplicateExactAgainstToolOutput,
+  primaryArtifactEntryIdForToolBlock,
   primaryArtifactCandidate,
+  shouldSuppressDuplicateTextBlock,
   type ChatMessageBlock,
   type MessageLike,
   type ToolInvocationLike,
@@ -448,6 +450,94 @@ test("exact duplicate default_agent output is marked as artifact-backed duplicat
     assert(blocks[1].duplicateOfToolOutput?.toolCallId === "default-agent-1");
     assert(blocks[1].duplicateOfToolOutput?.artifactId === "art-1");
     assert(blocks[1].duplicateOfToolOutput?.comparison === "exact");
+  }
+});
+
+test("duplicate text is suppressed only after a visible artifact entry is emitted", () => {
+  const output = longMarkdown("Visible entry");
+  const blocks = deriveMessageBlocks(defaultInput({
+    id: "m-visible-entry",
+    role: "assistant",
+    content: output,
+    parts: [
+      {
+        type: "tool-invocation",
+        toolInvocation: {
+          toolCallId: "default-agent-visible",
+          toolName: "default_agent",
+          state: "result",
+          result: resultPayload({ output }),
+        },
+      },
+      { type: "text", text: output },
+    ],
+  }));
+
+  assert(blocks[0].type === "tool");
+  assert(blocks[1].type === "text");
+  if (blocks[0].type === "tool" && blocks[1].type === "text") {
+    assert(!shouldSuppressDuplicateTextBlock(blocks[1], new Set()));
+
+    const entryId = primaryArtifactEntryIdForToolBlock(blocks[0], {
+      hasOpenArtifactHandler: true,
+      isComplete: true,
+    });
+    assert(entryId === "art-1");
+
+    assert(shouldSuppressDuplicateTextBlock(blocks[1], new Set([entryId])));
+  }
+});
+
+test("primary artifact entry requires default_agent, completion, and panel handler", () => {
+  const output = longMarkdown("Entry gates");
+  const defaultAgentBlocks = deriveMessageBlocks(defaultInput({
+    id: "m-entry-default-agent",
+    role: "assistant",
+    content: output,
+    parts: [{
+      type: "tool-invocation",
+      toolInvocation: {
+        toolCallId: "default-agent-entry",
+        toolName: "default_agent",
+        state: "result",
+        result: resultPayload({ output }),
+      },
+    }],
+  }));
+  const runSkillBlocks = deriveMessageBlocks(defaultInput({
+    id: "m-entry-run-skill",
+    role: "assistant",
+    content: output,
+    parts: [{
+      type: "tool-invocation",
+      toolInvocation: {
+        toolCallId: "run-skill-entry",
+        toolName: "run_skill",
+        state: "result",
+        result: resultPayload({ output }),
+      },
+    }],
+  }));
+
+  assert(defaultAgentBlocks[0].type === "tool");
+  assert(runSkillBlocks[0].type === "tool");
+  if (defaultAgentBlocks[0].type === "tool" && runSkillBlocks[0].type === "tool") {
+    assert(primaryArtifactEntryIdForToolBlock(defaultAgentBlocks[0], {
+      hasOpenArtifactHandler: true,
+      isComplete: true,
+    }) === "art-1");
+    assert(primaryArtifactEntryIdForToolBlock(defaultAgentBlocks[0], {
+      hasOpenArtifactHandler: false,
+      isComplete: true,
+    }) === null);
+    assert(primaryArtifactEntryIdForToolBlock(defaultAgentBlocks[0], {
+      hasOpenArtifactHandler: true,
+      isComplete: false,
+    }) === null);
+    assert(primaryArtifactEntryIdForToolBlock(runSkillBlocks[0], {
+      hasOpenArtifactHandler: true,
+      isComplete: true,
+    }) === null);
   }
 });
 
