@@ -883,6 +883,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                       <MessageBubble
                         key={message.id}
                         message={message}
+                        chatStatus={status}
                         onOpenArtifact={openArtifact}
                         autoOpenedRef={autoOpenedRef}
                         hydratedRef={hydratedRef}
@@ -1145,6 +1146,7 @@ function GeneratedFileDownloadEntryStrip({ entry }: { entry: GeneratedFileDownlo
 
 const MessageBubble = React.memo(function MessageBubble({
   message,
+  chatStatus = "ready",
   onOpenArtifact,
   autoOpenedRef,
   hydratedRef,
@@ -1157,6 +1159,7 @@ const MessageBubble = React.memo(function MessageBubble({
   runProgressByToolCall = {},
 }: {
   message: Message;
+  chatStatus?: string;
   onOpenArtifact?: (data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => void;
   autoOpenedRef?: React.RefObject<Set<string>>;
   hydratedRef?: React.RefObject<boolean>;
@@ -1210,14 +1213,14 @@ const MessageBubble = React.memo(function MessageBubble({
     return (
       <ToolInvocationCard
         inv={inv}
-        chatStopped={status !== "streaming" && status !== "submitted"}
+        chatStopped={chatStatus !== "streaming" && chatStatus !== "submitted"}
         onOpenArtifact={onOpenArtifact}
         autoOpenedRef={autoOpenedRef}
         hydratedRef={hydratedRef}
         runProgress={block.runProgress}
       />
     );
-  }, [autoOpenedRef, hydratedRef, onOpenArtifact, status]);
+  }, [autoOpenedRef, chatStatus, hydratedRef, onOpenArtifact]);
 
   const visiblePrimaryArtifactEntries = new Map<string, PrimaryArtifactEntry>();
   const visiblePrimaryArtifactEntryIds = new Set<string>();
@@ -1340,6 +1343,7 @@ const MessageBubble = React.memo(function MessageBubble({
   );
 }, (prev, next) => {
   // These prop changes must always trigger re-render (before identity fast-path)
+  if (prev.chatStatus !== next.chatStatus) return false;
   if (prev.chatArtifactsEnabled !== next.chatArtifactsEnabled) return false;
   if (prev.isLatestAssistantMessage !== next.isLatestAssistantMessage) return false;
   if (prev.isInitialHistoryMessage !== next.isInitialHistoryMessage) return false;
