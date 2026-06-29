@@ -56,6 +56,111 @@ class TestDataStreamFormat(unittest.TestCase):
         self.assertIn("text/plain", headers["Content-Type"])
 
 
+class TestDefaultAgentAnswerProjection(unittest.TestCase):
+    def _meta(self, **overrides):
+        meta = {
+            "artifact_id": "art-1",
+            "title": "Default Agent 输出",
+            "content_type": "text",
+            "current_version": 1,
+            "editable": True,
+            "source_type": "job_run",
+        }
+        meta.update(overrides)
+        return meta
+
+    def test_projects_long_output_with_single_primary_artifact_meta(self):
+        from app.api.v1.chat import project_default_agent_answer
+
+        output = "\n".join(f"{i}. 药品行" for i in range(1, 25))
+        tool_result_data = {
+            "skill_name": "助手",
+            "output": output,
+            "output_format": "text",
+            "run_id": "run-1",
+            "artifact_metas": [self._meta()],
+        }
+
+        result = project_default_agent_answer(
+            user_visible_output=output,
+            tool_result_data=tool_result_data,
+            artifact_metas=tool_result_data["artifact_metas"],
+        )
+
+        self.assertTrue(result["projected"])
+        self.assertLess(len(result["assistant_text"]), len(output))
+        self.assertEqual(tool_result_data["output"], output)
+        self.assertEqual(tool_result_data["answer_projection"]["mode"], "summary_plus_artifact")
+        self.assertEqual(tool_result_data["answer_projection"]["artifact_id"], "art-1")
+        self.assertTrue(tool_result_data["answer_projection"]["auto_open"])
+
+    def test_does_not_project_without_exactly_one_artifact_meta(self):
+        from app.api.v1.chat import project_default_agent_answer
+
+        output = "x" * 1300
+        for metas in ([], [self._meta(), self._meta(artifact_id="art-2")]):
+            tool_result_data = {
+                "output": output,
+                "output_format": "text",
+                "artifact_metas": metas,
+            }
+            result = project_default_agent_answer(
+                user_visible_output=output,
+                tool_result_data=tool_result_data,
+                artifact_metas=metas,
+            )
+
+            self.assertFalse(result["projected"])
+            self.assertNotIn("answer_projection", tool_result_data)
+            self.assertEqual(result["assistant_text"], output[:2000])
+
+    def test_does_not_project_when_meta_or_payload_is_not_primary_output(self):
+        from app.api.v1.chat import project_default_agent_answer
+
+        output = "x" * 1300
+        cases = [
+            {"artifact_metas": [self._meta(artifact_id="")]},
+            {"artifact_metas": [self._meta(source_type="ai_generated")]},
+            {"artifact_metas": [self._meta(content_type="pdf")]},
+            {"artifact_metas": [self._meta()], "artifacts": [{"name": "report.txt"}]},
+            {"artifact_metas": [self._meta()], "warnings": ["warning"]},
+        ]
+        for payload in cases:
+            tool_result_data = {
+                "output": output,
+                "output_format": "text",
+                **payload,
+            }
+            result = project_default_agent_answer(
+                user_visible_output=output,
+                tool_result_data=tool_result_data,
+                artifact_metas=tool_result_data["artifact_metas"],
+            )
+
+            self.assertFalse(result["projected"])
+            self.assertNotIn("answer_projection", tool_result_data)
+
+    def test_does_not_project_short_output(self):
+        from app.api.v1.chat import project_default_agent_answer
+
+        output = "short answer"
+        tool_result_data = {
+            "output": output,
+            "output_format": "text",
+            "artifact_metas": [self._meta()],
+        }
+
+        result = project_default_agent_answer(
+            user_visible_output=output,
+            tool_result_data=tool_result_data,
+            artifact_metas=tool_result_data["artifact_metas"],
+        )
+
+        self.assertFalse(result["projected"])
+        self.assertNotIn("answer_projection", tool_result_data)
+        self.assertEqual(result["assistant_text"], output)
+
+
 class TestPinnedSessionResolve(unittest.TestCase):
     def test_resolve_pinned_session_uses_public_run_status_mapping(self):
         from contextlib import nullcontext
