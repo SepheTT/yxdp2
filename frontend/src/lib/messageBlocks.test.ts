@@ -597,6 +597,74 @@ test("long text job_run artifact can be a default_agent primary entry without en
   }
 });
 
+test("producer answer projection marks matching primary artifact candidate for auto-open", () => {
+  const output = longText("Projected text artifact");
+  const blocks = deriveMessageBlocks(defaultInput({
+    id: "m-producer-selected-entry",
+    role: "assistant",
+    content: "已生成完整结果，已保存为 Artifact。",
+    parts: [{
+      type: "tool-invocation",
+      toolInvocation: {
+        toolCallId: "default-agent-producer-entry",
+        toolName: "default_agent",
+        state: "result",
+        result: resultPayload({
+          output,
+          output_format: "text",
+          artifact_metas: [meta({ content_type: "text", artifact_id: "art-text" })],
+          answer_projection: {
+            mode: "summary_plus_artifact",
+            primary_artifact: true,
+            auto_open: true,
+            artifact_id: "art-text",
+          },
+        }),
+      },
+    }],
+  }));
+
+  assert(blocks[0].type === "tool");
+  if (blocks[0].type === "tool") {
+    assert(blocks[0].primaryArtifactCandidate?.artifactId === "art-text");
+    assert(blocks[0].primaryArtifactCandidate?.producerSelected === true);
+  }
+});
+
+test("producer answer projection must match the primary artifact id", () => {
+  const output = longText("Mismatched projected text artifact");
+  const blocks = deriveMessageBlocks(defaultInput({
+    id: "m-producer-mismatch",
+    role: "assistant",
+    content: "已生成完整结果，已保存为 Artifact。",
+    parts: [{
+      type: "tool-invocation",
+      toolInvocation: {
+        toolCallId: "default-agent-producer-mismatch",
+        toolName: "default_agent",
+        state: "result",
+        result: resultPayload({
+          output,
+          output_format: "text",
+          artifact_metas: [meta({ content_type: "text", artifact_id: "art-text" })],
+          answer_projection: {
+            mode: "summary_plus_artifact",
+            primary_artifact: true,
+            auto_open: true,
+            artifact_id: "art-other",
+          },
+        }),
+      },
+    }],
+  }));
+
+  assert(blocks[0].type === "tool");
+  if (blocks[0].type === "tool") {
+    assert(blocks[0].primaryArtifactCandidate?.artifactId === "art-text");
+    assert(!blocks[0].primaryArtifactCandidate?.producerSelected);
+  }
+});
+
 test("primary artifact auto-open requires live hydrated suppressed output and no panel conflict", () => {
   const output = longMarkdown("Auto open gates");
   const blocks = deriveMessageBlocks(defaultInput({

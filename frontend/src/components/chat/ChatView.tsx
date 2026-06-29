@@ -1224,8 +1224,12 @@ const MessageBubble = React.memo(function MessageBubble({
 
   const visiblePrimaryArtifactEntries = new Map<string, PrimaryArtifactEntry>();
   const visiblePrimaryArtifactEntryIds = new Set<string>();
-  const primaryArtifactRenderState: { suppressedEntry: PrimaryArtifactEntry | null } = {
+  const primaryArtifactRenderState: {
+    suppressedEntry: PrimaryArtifactEntry | null;
+    producerSelectedEntry: PrimaryArtifactEntry | null;
+  } = {
     suppressedEntry: null,
+    producerSelectedEntry: null,
   };
   const renderedMessageBlocks = messageBlocks.flatMap((block) => {
     if (block.type === "text") {
@@ -1269,13 +1273,17 @@ const MessageBubble = React.memo(function MessageBubble({
       if (entry) {
         visiblePrimaryArtifactEntries.set(entry.artifactId, entry);
         visiblePrimaryArtifactEntryIds.add(entry.artifactId);
+        if (block.primaryArtifactCandidate?.producerSelected) {
+          primaryArtifactRenderState.producerSelectedEntry = primaryArtifactRenderState.producerSelectedEntry || entry;
+        }
       }
     }
 
     return [node];
   });
 
-  const primaryArtifactAutoOpenEntry = primaryArtifactRenderState.suppressedEntry;
+  const primaryArtifactAutoOpenEntry = primaryArtifactRenderState.suppressedEntry
+    || primaryArtifactRenderState.producerSelectedEntry;
   useEffect(() => {
     if (!onOpenArtifact) return;
     if (!shouldAutoOpenPrimaryArtifactEntry(primaryArtifactAutoOpenEntry, {

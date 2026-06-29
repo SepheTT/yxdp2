@@ -14,6 +14,16 @@ export type RunSkillResultPayload = {
   warnings?: string[];
   artifacts?: RunSkillArtifactFile[];
   inline_artifact?: ChatInlineArtifact | null;
+  answer_projection?: {
+    mode?: string;
+    primary_artifact?: boolean;
+    auto_open?: boolean;
+    reason?: string;
+    artifact_id?: string;
+    content_type?: string;
+    line_count?: number;
+    char_count?: number;
+  };
   results?: Array<Record<string, unknown>>;
   /** v5: artifact metas embedded in tool_result JSON (stream + replay unified) */
   artifact_metas?: ArtifactMeta[];
