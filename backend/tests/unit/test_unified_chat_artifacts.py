@@ -351,9 +351,12 @@ class TestSessionArtifactServiceHelpers(unittest.TestCase):
         from app.services.session_artifact_service import resolve_content
 
         version_row = {"content_text": None, "content_ref": "run:run-1:output"}
-        with patch("app.services.session_artifact_service.fetch_one", return_value={"output": "# report"}):
+        with patch("app.services.session_artifact_service.fetch_one", return_value={"output": "# report"}) as mock_fetch:
             content = resolve_content(MagicMock(), version_row)
         self.assertEqual(content, "# report")
+        sql = mock_fetch.call_args.args[1]
+        self.assertIn("FROM general_runs", sql)
+        self.assertNotIn("production_skill_runs_view", sql)
 
     def test_resolve_content_from_run_file(self):
         from app.services.session_artifact_service import resolve_content
