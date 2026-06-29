@@ -17,6 +17,7 @@ import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
 import { CodeArtifact } from "@/components/chat/CodeArtifact";
 import { ArtifactPanel } from "@/components/chat/ArtifactPanel";
 import { AgentActivityCard } from "@/components/chat/AgentActivityCard";
+import { MessageBlockRenderer } from "@/components/chat/MessageBlockRenderer";
 import { RunProgressList } from "@/components/chat/RunProgress";
 import { useArtifactPanel } from "@/components/chat/useArtifactPanel";
 import { ChatInputArea } from "@/components/chat/ChatInputArea";
@@ -27,8 +28,6 @@ import type { ReferencedFile } from "@/components/chat/ReferencedFileChips";
 import { downloadChatArtifact, userHeaders } from "@/lib/api";
 import type { LibraryFile } from "@/lib/api";
 import { toast } from "sonner";
-import { parseMessageSegments } from "@/components/chat/parseArtifacts";
-import ArtifactCard from "@/components/chat/ArtifactCard";
 import { SessionFilesPanel } from "@/components/chat/SessionFilesPanel";
 import { SkillContextBadge } from "@/components/chat/SkillContextBadge";
 import {
@@ -66,12 +65,16 @@ import {
   collectHiddenPinnedRunDownloads,
   formatArtifactSize,
   getRunSkillOutputDisplayType,
-  isHiddenPinnedRunSkillPart,
   isStoredHtmlArtifact,
   openRunSkillArtifact,
   parseRunSkillResult,
   type HiddenPinnedRunDownload,
 } from "@/lib/run-skill-artifacts";
+import {
+  deriveMessageBlocks,
+  type ChatToolBlock,
+  type MessageLike,
+} from "@/lib/messageBlocks";
 import {
   isToolInvocationComplete,
   mergeRunProgressByToolCall,
@@ -1136,6 +1139,48 @@ const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifac
       cancelled: runProgressByToolCall[entry.toolCallId]?.status === "cancelled",
     }));
   }, [isUser, message.parts, runProgressByToolCall]);
+  const messageBlocks = useMemo(() => deriveMessageBlocks({
+    message: message as unknown as MessageLike,
+    isStreaming,
+    chatArtifactsEnabled,
+    isLatestAssistantMessage,
+    isInitialHistoryMessage,
+    runProgressByToolCall,
+  }), [
+    message,
+    isStreaming,
+    chatArtifactsEnabled,
+    isLatestAssistantMessage,
+    isInitialHistoryMessage,
+    runProgressByToolCall,
+  ]);
+  const lastPartIndex = (message.parts?.length ?? 0) - 1;
+  const renderToolBlock = useCallback((block: ChatToolBlock) => {
+    if (block.hiddenPinnedRun) {
+      return null;
+    }
+    const invocation = block.invocation;
+    const inv = {
+      toolCallId: String(invocation.toolCallId || ""),
+      toolName: String(invocation.toolName || "unknown"),
+      args: invocation.args && typeof invocation.args === "object"
+        ? invocation.args as Record<string, unknown>
+        : {},
+      state: String(invocation.state || ""),
+      result: invocation.result,
+    };
+
+    return (
+      <ToolInvocationCard
+        inv={inv}
+        chatStopped={status !== "streaming" && status !== "submitted"}
+        onOpenArtifact={onOpenArtifact}
+        autoOpenedRef={autoOpenedRef}
+        hydratedRef={hydratedRef}
+        runProgress={block.runProgress}
+      />
+    );
+  }, [autoOpenedRef, hydratedRef, onOpenArtifact, status]);
 
   return (
     <div className={cn("flex w-full gap-3", isUser ? "justify-end" : "justify-start")}>
@@ -1160,123 +1205,20 @@ const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifac
                 : "rounded-md border border-border bg-surface text-foreground shadow-sm"
         }`}
       >
-        {message.parts && message.parts.length > 0
-          ? message.parts.map((part, i) => {
-              if (part.type === "text") {
-                if (isUser) return <span key={i}>{part.text}</span>;
-
-                // Artifact parsing conditions:
-                // 1. Flag enabled (kill switch)
-                // 2. Not streaming (parse only after completion)
-                // 3. Last text part after all tool invocations
-                // 4. Either backend-approved history, or the latest assistant
-                //    message created in THIS live session (not initial history)
-                const isLastTextPart = !message.parts!.slice(i + 1).some(p => p.type === "text");
-                const isAfterAllTools = !message.parts!.slice(i + 1).some(p => p.type === "tool-invocation");
-                const hasBackendArtifact = (message as Message & { hasArtifact?: boolean }).hasArtifact === true;
-                const isLiveLatestAssistant = isLatestAssistantMessage && !isInitialHistoryMessage;
-                const shouldParseArtifacts = chatArtifactsEnabled && !isStreaming && isLastTextPart && isAfterAllTools
-                  && (hasBackendArtifact || isLiveLatestAssistant);
-
-                // During streaming, if text contains <artifact, show as plain pre
-                // to avoid MarkdownRenderer choking on raw HTML/CSS/JS
-                if (isStreaming && part.text.includes("<artifact")) {
-                  return (
-                    <React.Fragment key={i}>
-                      <pre className="text-xs whitespace-pre-wrap font-mono opacity-60 max-h-[400px] overflow-auto">
-                        {part.text}
-                      </pre>
-                      <span className="inline-block w-[2px] h-[1em] bg-foreground/70 ml-0.5 align-middle animate-blink" />
-                    </React.Fragment>
-                  );
-                }
-
-                if (shouldParseArtifacts) {
-                  const segments = parseMessageSegments(part.text);
-                  if (segments.length > 1 || (segments.length === 1 && segments[0].type === "artifact")) {
-                    // v5 dual-path: prefer persisted artifact_metas (real id + version), fall
-                    // back to live temp id "live-<msgId>-0" for the freshly streamed assistant msg.
-                    const persistedMetas = (message as Message & { artifact_metas?: import("@/lib/api").ArtifactMeta[] }).artifact_metas || [];
-                    return (
-                      <React.Fragment key={i}>
-                        {segments.map((seg, si) => {
-                          if (seg.type === "text") {
-                            return (
-                              <MarkdownRenderer
-                                key={si}
-                                content={seg.content}
-                                enableArtifactPanel={!!onOpenArtifact}
-                                onOpenArtifact={onOpenArtifact}
-                              />
-                            );
-                          }
-                          const meta = persistedMetas[0] || null;
-                          const artifactId = meta?.artifact_id || `live-${message.id}-0`;
-                          return (
-                            <ArtifactCard
-                              key={si}
-                              segment={seg}
-                              artifactId={artifactId}
-                              isLatestAssistantMessage={isLatestAssistantMessage}
-                              onOpenPanel={onOpenArtifact}
-                              interactiveEnabled={chatArtifactsEnabled}
-                              meta={meta}
-                            />
-                          );
-                        })}
-                      </React.Fragment>
-                    );
-                  }
-                }
-
-                // Default: MarkdownRenderer (no artifact or flag off)
-                return (
-                  <React.Fragment key={i}>
-                    <MarkdownRenderer
-                      content={part.text}
-                      enableArtifactPanel={!!onOpenArtifact}
-                      onOpenArtifact={onOpenArtifact}
-                    />
-                    {isStreaming && i === message.parts!.length - 1 && (
-                      <span className="inline-block w-[2px] h-[1em] bg-foreground/70 ml-0.5 align-middle animate-blink" />
-                    )}
-                  </React.Fragment>
-                );
-              }
-              if (part.type === "tool-invocation" && "toolInvocation" in part) {
-                // Pinned-skill sessions: backend writes a synthetic tool_call per
-                // user turn paired with an assistant text summary. Keep this
-                // predicate shared with the download collector so the hidden card
-                // and replacement strip cannot drift apart.
-                const toolCallId = String(part.toolInvocation.toolCallId || "");
-                if (isHiddenPinnedRunSkillPart(message.parts, i)) {
-                  return null;
-                }
-                return (
-                  <ToolInvocationCard
-                    key={i}
-                    inv={part.toolInvocation}
-                    chatStopped={status !== "streaming" && status !== "submitted"}
-                    onOpenArtifact={onOpenArtifact}
-                    autoOpenedRef={autoOpenedRef}
-                    hydratedRef={hydratedRef}
-                    runProgress={runProgressByToolCall[toolCallId]}
-                  />
-                );
-              }
-              return null;
-            })
-          : // Fallback: render content directly
-            isUser ? (
-              <span>{message.content}</span>
-            ) : (
-              <>
-                <MarkdownRenderer content={message.content} enableArtifactPanel={!!onOpenArtifact} onOpenArtifact={onOpenArtifact} />
-                {isStreaming && (
-                  <span className="inline-block w-[2px] h-[1em] bg-foreground/70 ml-0.5 align-middle animate-blink" />
-                )}
-              </>
-            )}
+        {messageBlocks.map((block) => (
+          <MessageBlockRenderer
+            key={block.id}
+            block={block}
+            chatArtifactsEnabled={chatArtifactsEnabled}
+            onOpenArtifact={onOpenArtifact}
+            renderToolBlock={renderToolBlock}
+            showStreamingCursor={
+              block.type === "text"
+              && isStreaming
+              && (block.renderAsPre || block.partIndex === undefined || block.partIndex === lastPartIndex)
+            }
+          />
+        ))}
         {!isUser && hiddenPinnedRunDownloads.length > 0 ? (
           <GeneratedFileDownloadStrip entries={hiddenPinnedRunDownloads} />
         ) : null}

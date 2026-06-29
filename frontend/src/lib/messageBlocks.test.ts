@@ -620,5 +620,24 @@ test("fallback content without parts produces one text block", () => {
   }
 });
 
+test("fallback streaming content with raw artifact keeps old markdown path", () => {
+  const blocks = deriveMessageBlocks({
+    ...defaultInput({
+      id: "m-fallback-streaming-artifact",
+      role: "assistant",
+      content: '<artifact type="markdown" title="Partial"># partial',
+    }),
+    isStreaming: true,
+  });
+
+  assert(blocks.length === 1);
+  assert(blocks[0].type === "text");
+  if (blocks[0].type === "text") {
+    assert(blocks[0].streaming === true);
+    assert(blocks[0].text.includes("<artifact"));
+    assert(!blocks[0].renderAsPre);
+  }
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

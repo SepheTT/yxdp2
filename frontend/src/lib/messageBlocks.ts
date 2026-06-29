@@ -249,6 +249,7 @@ function textBlock(params: {
   isStreaming: boolean;
   partIndex?: number;
   duplicateOfToolOutput?: DuplicateTextCandidate;
+  renderRawArtifactAsPre?: boolean;
 }): ChatTextBlock {
   return {
     type: "text",
@@ -256,7 +257,7 @@ function textBlock(params: {
     text: params.text,
     markdown: params.message.role !== "user",
     streaming: params.isStreaming || undefined,
-    renderAsPre: params.isStreaming && params.text.includes("<artifact") || undefined,
+    renderAsPre: params.renderRawArtifactAsPre && params.isStreaming && params.text.includes("<artifact") || undefined,
     partIndex: params.partIndex,
     duplicateOfToolOutput: params.duplicateOfToolOutput,
   };
@@ -292,6 +293,7 @@ function deriveTextPartBlocks(params: {
         isStreaming: params.input.isStreaming,
         partIndex: params.partIndex,
         duplicateOfToolOutput,
+        renderRawArtifactAsPre: true,
       }),
     ];
   }
@@ -307,6 +309,7 @@ function deriveTextPartBlocks(params: {
         isStreaming: params.input.isStreaming,
         partIndex: params.partIndex,
         duplicateOfToolOutput,
+        renderRawArtifactAsPre: true,
       }),
     ];
   }
