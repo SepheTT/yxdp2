@@ -298,6 +298,111 @@ class TestChatSchemas(unittest.TestCase):
         self.assertEqual(data["toolInvocation"]["state"], "result")
 
 
+class TestChatRuntimeFiles(unittest.TestCase):
+    def test_recent_session_runtime_file_ids_uses_latest_attachment_group(self):
+        from app.api.v1.chat import _recent_session_runtime_file_ids
+
+        rows = [
+            {
+                "attachment_ids_json": '["new-upload", "shared-upload"]',
+                "referenced_ids_json": '["new-ref"]',
+            },
+            {
+                "attachment_ids_json": '["old-upload"]',
+                "referenced_ids_json": '["shared-upload", "old-ref"]',
+            },
+        ]
+
+        with patch("app.api.v1.chat.fetch_all", return_value=rows) as mock_fetch_all:
+            upload_ids, ref_ids = _recent_session_runtime_file_ids(
+                MagicMock(),
+                "session-1",
+                limit=5,
+            )
+
+        self.assertEqual(upload_ids, ["new-upload", "shared-upload"])
+        self.assertEqual(ref_ids, ["new-ref"])
+        self.assertEqual(mock_fetch_all.call_args.args[2], ("session-1",))
+
+    def test_recent_session_runtime_file_ids_skips_empty_rows_dedupes_and_limits(self):
+        from app.api.v1.chat import _recent_session_runtime_file_ids
+
+        rows = [
+            {"attachment_ids_json": "[]", "referenced_ids_json": "[]"},
+            {
+                "attachment_ids_json": '["upload-1", "shared", "upload-2", "upload-3"]',
+                "referenced_ids_json": '["shared", "ref-1", "ref-2"]',
+            },
+            {
+                "attachment_ids_json": '["old-upload"]',
+                "referenced_ids_json": '["old-ref"]',
+            },
+        ]
+
+        with patch("app.api.v1.chat.fetch_all", return_value=rows):
+            upload_ids, ref_ids = _recent_session_runtime_file_ids(
+                MagicMock(),
+                "session-1",
+                limit=5,
+            )
+
+        self.assertEqual(upload_ids, ["upload-1", "shared", "upload-2", "upload-3"])
+        self.assertEqual(ref_ids, ["ref-1"])
+
+    def test_recent_session_runtime_file_ids_ignores_bad_json(self):
+        from app.api.v1.chat import _recent_session_runtime_file_ids
+
+        rows = [
+            {"attachment_ids_json": "not-json", "referenced_ids_json": '{"bad": true}'},
+            {"attachment_ids_json": '["file-ok"]', "referenced_ids_json": None},
+        ]
+
+        with patch("app.api.v1.chat.fetch_all", return_value=rows):
+            upload_ids, ref_ids = _recent_session_runtime_file_ids(MagicMock(), "session-1")
+
+        self.assertEqual(upload_ids, ["file-ok"])
+        self.assertEqual(ref_ids, [])
+
+    def test_soft_validate_inherited_runtime_file_ids_keeps_resolvable_group(self):
+        from app.api.v1.chat import _soft_validate_inherited_runtime_file_ids
+
+        with patch(
+            "app.services.general_task_service._resolve_runtime_files_with_warnings",
+            return_value=([], []),
+        ) as mock_resolve:
+            upload_ids, ref_ids = _soft_validate_inherited_runtime_file_ids(
+                MagicMock(),
+                upload_ids=["upload-1"],
+                ref_ids=["ref-1"],
+                user_id="user-1",
+                is_admin=False,
+                session_id="session-1",
+            )
+
+        self.assertEqual(upload_ids, ["upload-1"])
+        self.assertEqual(ref_ids, ["ref-1"])
+        self.assertEqual(mock_resolve.call_args.args[1], ["upload-1", "ref-1"])
+
+    def test_soft_validate_inherited_runtime_file_ids_drops_unresolvable_group(self):
+        from app.api.v1.chat import _soft_validate_inherited_runtime_file_ids
+
+        with patch(
+            "app.services.general_task_service._resolve_runtime_files_with_warnings",
+            side_effect=ValueError("runtime_file_unreachable"),
+        ):
+            upload_ids, ref_ids = _soft_validate_inherited_runtime_file_ids(
+                MagicMock(),
+                upload_ids=["upload-1"],
+                ref_ids=["ref-1"],
+                user_id="user-1",
+                is_admin=False,
+                session_id="session-1",
+            )
+
+        self.assertEqual(upload_ids, [])
+        self.assertEqual(ref_ids, [])
+
+
 class TestFeatureFlagConfig(unittest.TestCase):
     """Test that feature_chat config is properly loaded."""
 

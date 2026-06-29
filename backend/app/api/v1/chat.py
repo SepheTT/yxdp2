@@ -1322,6 +1322,121 @@ def _session_has_attachment_file(conn, session_id: str, file_id: str) -> bool:
     return False
 
 
+def _json_id_list(raw: object) -> list[str]:
+    if not raw:
+        return []
+    try:
+        parsed = json.loads(raw) if isinstance(raw, str) else raw
+    except (json.JSONDecodeError, TypeError):
+        return []
+    if not isinstance(parsed, list):
+        return []
+
+    result: list[str] = []
+    seen: set[str] = set()
+    for item in parsed:
+        value = str(item or "").strip()
+        if not value or value in seen:
+            continue
+        seen.add(value)
+        result.append(value)
+    return result
+
+
+def _recent_session_runtime_file_ids(
+    conn,
+    session_id: str,
+    *,
+    limit: int = _CHAT_MAX_ATTACHMENTS,
+) -> tuple[list[str], list[str]]:
+    """Return the latest user-upload/reference file group for follow-up turns.
+
+    Chat uploads are a session context, not just a one-message payload. If the
+    user asks a follow-up without re-attaching the file, keep the latest
+    attachment group visible to the Default Agent runtime while preserving
+    upload/reference origin for the existing permission checks. A later upload
+    replaces the previous inherited group; it does not silently merge every
+    historical session file into /input.
+    """
+    if limit <= 0:
+        return [], []
+
+    rows = fetch_all(
+        conn,
+        """
+        SELECT attachment_ids_json, referenced_ids_json
+        FROM chat_messages
+        WHERE session_id = %s
+          AND role = 'user'
+          AND (
+            (attachment_ids_json IS NOT NULL AND attachment_ids_json != '')
+            OR (referenced_ids_json IS NOT NULL AND referenced_ids_json != '')
+          )
+        ORDER BY seq DESC
+        LIMIT 20
+        """,
+        (session_id,),
+    )
+
+    for row in rows:
+        row_upload_ids = _json_id_list(row.get("attachment_ids_json"))
+        upload_seen = set(row_upload_ids)
+        row_ref_ids = [
+            fid for fid in _json_id_list(row.get("referenced_ids_json"))
+            if fid not in upload_seen
+        ]
+        if not row_upload_ids and not row_ref_ids:
+            continue
+
+        upload_ids = row_upload_ids[:limit]
+        remaining = max(0, limit - len(upload_ids))
+        ref_ids = row_ref_ids[:remaining]
+        return upload_ids, ref_ids
+
+    return [], []
+
+
+def _soft_validate_inherited_runtime_file_ids(
+    conn,
+    *,
+    upload_ids: list[str],
+    ref_ids: list[str],
+    user_id: str,
+    is_admin: bool,
+    session_id: str,
+) -> tuple[list[str], list[str]]:
+    """Keep inherited files only when the current user can still resolve them.
+
+    Explicit current-turn attachments stay strict in run_skill_sync. Inherited
+    files are weaker context: if a prior upload was deleted or became
+    unreachable, drop the inherited group and let the follow-up proceed without
+    files instead of failing an unrelated turn.
+    """
+    runtime_file_ids = list(upload_ids) + list(ref_ids)
+    if not runtime_file_ids:
+        return upload_ids, ref_ids
+
+    from app.services.general_task_service import _resolve_runtime_files_with_warnings
+
+    try:
+        _resolve_runtime_files_with_warnings(
+            conn,
+            runtime_file_ids,
+            user_id,
+            is_admin=is_admin,
+        )
+    except ValueError as exc:
+        logger.info(
+            "chat_runtime_files_inherited_dropped session=%s file_count=%s reason=%s",
+            session_id,
+            len(runtime_file_ids),
+            str(exc)[:200],
+        )
+        return [], []
+
+    return upload_ids, ref_ids
+
+
 def _raise_session_upload_not_found() -> None:
     """Opaque 404 for session-scoped upload downloads.
 
@@ -2199,6 +2314,31 @@ async def api_send_message(session_id: str, req: SendMessageRequest, request: Re
     # Dedup: if a file_id appears in both fields, treat as new upload (file_ids wins)
     upload_ids = req.file_ids or []
     ref_ids = [fid for fid in (req.referenced_file_ids or []) if fid not in set(upload_ids)]
+    runtime_upload_ids = list(upload_ids)
+    runtime_ref_ids = list(ref_ids)
+    inherited_runtime_files = False
+    if not runtime_upload_ids and not runtime_ref_ids:
+        with get_conn() as conn:
+            runtime_upload_ids, runtime_ref_ids = _recent_session_runtime_file_ids(conn, session_id)
+            if runtime_upload_ids or runtime_ref_ids:
+                inherited_runtime_files = True
+                runtime_upload_ids, runtime_ref_ids = _soft_validate_inherited_runtime_file_ids(
+                    conn,
+                    upload_ids=runtime_upload_ids,
+                    ref_ids=runtime_ref_ids,
+                    user_id=user_id,
+                    is_admin=(_user_role == "admin"),
+                    session_id=session_id,
+                )
+        if runtime_upload_ids or runtime_ref_ids:
+            logger.info(
+                "chat_runtime_files_inherited session=%s upload_count=%s reference_count=%s",
+                session_id,
+                len(runtime_upload_ids),
+                len(runtime_ref_ids),
+            )
+        elif inherited_runtime_files:
+            logger.info("chat_runtime_files_inherited_empty_after_validation session=%s", session_id)
 
     # Load both sources under a single global budget (5 files / 16k chars)
     upload_snapshots: list = []
@@ -2273,9 +2413,9 @@ async def api_send_message(session_id: str, req: SendMessageRequest, request: Re
 
     # ── Pinned skill session: dedicated executor ──────────────────
     if session.get("session_type") == "pinned_skill" and session.get("pinned_skill_id"):
-        # Forward both uploaded and referenced file ids so the deep agent's
-        # /input directory reflects what the user attached in this turn.
-        pinned_runtime_file_ids = list(upload_ids) + list(ref_ids)
+        # Forward current-turn or inherited session file ids so the deep
+        # agent's /input directory reflects the active file context.
+        pinned_runtime_file_ids = list(runtime_upload_ids) + list(runtime_ref_ids)
         return StreamingResponse(
             _handle_pinned_skill_turn(
                 session_id=session_id,
@@ -2290,7 +2430,7 @@ async def api_send_message(session_id: str, req: SendMessageRequest, request: Re
         )
 
     if getattr(settings, "feature_default_agent_chat", False) is True:
-        default_agent_runtime_file_ids = list(upload_ids) + list(ref_ids)
+        default_agent_runtime_file_ids = list(runtime_upload_ids) + list(runtime_ref_ids)
         route_to_default_agent = True
         if getattr(settings, "feature_default_agent_preflight", False) is True:
             from app.services.default_agent_preflight_service import decide_default_agent_route
