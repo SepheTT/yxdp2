@@ -66,16 +66,23 @@
 
 - 在 `frontend/src/lib/run-skill-artifacts.ts` 的 `buildRunSkillPanelData()` 增加 text 分支：
   - 条件：`parsedResult.output_format === "text"`。
-  - 必须有 `artifact_metas[0].artifact_id`。
+  - 更新 `RunSkillPanelData.type`，从 `"html" | "markdown" | "svg"` 扩为 `"html" | "markdown" | "svg" | "text"`；`ArtifactPanelData` 已支持 `"text"`。
+  - 必须有 `artifact_metas[0].artifact_id`，且 first meta 与该输出一致：`source_type === "job_run"`、`content_type === "text"`、`artifact_id` 为非空字符串。
+  - `parsedResult.artifacts` 必须为空或不存在，避免有 competing file artifacts 时把 first meta 误当主 text 输出。
   - `parsedResult.output.length > 500` 或行数超过阈值。
   - 返回 `ArtifactPanelData`：`type: "text"`, `language: "text"`, `code: parsedResult.output`。
 - 保持 `AgentActivityCard` 和 `defaultAgentActionSlot` 原路径，不改视觉结构。
+- 关键边界：`buildRunSkillPanelData()` 是 `run_skill` 和 `default_agent` 共享函数。新增 text panel entry 只允许增加手动可见入口，不得扩大现有 `run_skill` 自动打开范围。
+  - 推荐实现：拆成 `buildRunSkillPanelData()`（manual entry 可用）和 `buildRunSkillAutoOpenPanelData()`（仅保留旧 html/svg/markdown auto-open 语义），或给 `openRunSkillArtifact()` 增加显式选项 gate。
+  - `default_agent` 后续 producer-signal auto-open 走 PR C，不复用 `run_skill` 旧自动打开路径。
 
 验收：
 
 - exact text output + text artifact：显示「在面板中打开」。
 - 没有 `artifact_metas`：不显示入口。
+- 多 meta、空 artifact_id、meta 非 `job_run/text`、存在 competing `artifacts[]`：不显示 text panel entry。
 - 短 text output：仍按普通结果展示，不额外面板化。
+- `run_skill` 长 text 输出不会因为 PR A 自动弹出面板，除非后续明确改变产品策略。
 - 现有 markdown/html/stored artifact 行为不变。
 
 ### PR B：Default Agent 后端生成短答案，但保留完整 tool output
@@ -117,6 +124,12 @@ def project_default_agent_answer(
   }
 }
 ```
+
+调用点必须精确：
+
+- 在 `backend/app/api/v1/chat.py` 的 `_handle_default_agent_turn()` 中，只能放在 `bridge_run_artifacts_to_session()` 已返回 `_metas`、并且 `_metas` 已写回 `tool_result_data["artifact_metas"]` 之后。
+- 必须放在 `tool_result_json = json.dumps(tool_result_data, ensure_ascii=False)` 和 `summary = ...` 之前。
+- 原因：短写判定依赖真实 artifact meta。缺 meta / 多 meta / meta 与 output 不匹配时，必须回退为当前全文 summary 行为，不能先短写再期望后续补 meta。
 
 短答案 v1 不调用 LLM，避免新成本和幻觉：
 
@@ -176,7 +189,9 @@ def project_default_agent_answer(
 前端单元测试：
 
 - `buildRunSkillPanelData` 对长 text + meta 返回 `type: "text"`。
-- text 无 meta、短 text 不生成 panelData。
+- `RunSkillPanelData.type` 包含 `"text"`，不靠类型绕路。
+- text 无 meta、多 meta、空 artifact_id、meta 非 `job_run/text`、有 competing `artifacts[]`、短 text 不生成 panelData。
+- `run_skill` 长 text 不因 text panel entry 扩大旧 auto-open 路径。
 - `answer_projection.auto_open` 只在 visible entry 已产生后触发。
 - history replay / user dismissed / panel already open gates 继续有效。
 - 旧 exact duplicate suppression 测试继续通过。
