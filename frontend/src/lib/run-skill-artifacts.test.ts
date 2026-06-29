@@ -3,6 +3,7 @@
  * Run with: npx tsx src/lib/run-skill-artifacts.test.ts
  */
 import {
+  buildRunSkillAutoOpenPanelData,
   buildRunSkillPanelData,
   collectHiddenPinnedRunDownloads,
   formatArtifactSize,
@@ -89,6 +90,109 @@ test("buildRunSkillPanelData returns null for plain text output", () => {
     output_format: "text",
   }, "tool-3");
   assert(panel === null);
+});
+
+test("buildRunSkillPanelData returns text panel only for long text with a single text job_run meta", () => {
+  const output = Array.from({ length: 20 }, (_, i) => `${i + 1}. line`).join("\n");
+  const panel = buildRunSkillPanelData({
+    skill_name: "demo",
+    output,
+    output_format: "text",
+    artifact_metas: [
+      {
+        artifact_id: "art-text",
+        title: "Demo Text",
+        content_type: "text",
+        current_version: 2,
+        editable: true,
+        source_type: "job_run",
+      },
+    ],
+  }, "tool-text");
+
+  assert(panel?.type === "text");
+  assert(panel?.language === "text");
+  assert(panel?.code === output);
+  assert(panel?.artifactId === "art-text");
+  assert(panel?.currentVersion === 2);
+  assert(panel?.editable === true);
+});
+
+test("buildRunSkillPanelData rejects unsafe text artifact candidates", () => {
+  const output = "x".repeat(600);
+  const baseMeta = {
+    artifact_id: "art-text",
+    title: "Demo Text",
+    content_type: "text" as const,
+    current_version: 1,
+    editable: true,
+    source_type: "job_run",
+  };
+
+  assert(buildRunSkillPanelData({
+    skill_name: "demo",
+    output,
+    output_format: "text",
+    artifact_metas: [{ ...baseMeta, artifact_id: "" }],
+  }, "empty-artifact-id") === null);
+
+  assert(buildRunSkillPanelData({
+    skill_name: "demo",
+    output,
+    output_format: "text",
+    artifact_metas: [{ ...baseMeta, source_type: "ai_generated" }],
+  }, "wrong-source") === null);
+
+  assert(buildRunSkillPanelData({
+    skill_name: "demo",
+    output,
+    output_format: "text",
+    artifact_metas: [{ ...baseMeta, content_type: "markdown" }],
+  }, "wrong-content-type") === null);
+
+  assert(buildRunSkillPanelData({
+    skill_name: "demo",
+    output,
+    output_format: "text",
+    artifact_metas: [
+      baseMeta,
+      { ...baseMeta, artifact_id: "art-second" },
+    ],
+  }, "multiple-metas") === null);
+
+  assert(buildRunSkillPanelData({
+    skill_name: "demo",
+    output,
+    output_format: "text",
+    artifacts: [{ name: "report.txt", path: "report.txt" }],
+    artifact_metas: [baseMeta],
+  }, "competing-artifacts") === null);
+});
+
+test("buildRunSkillAutoOpenPanelData preserves old auto-open surface and excludes text", () => {
+  const textPanel = buildRunSkillAutoOpenPanelData({
+    skill_name: "demo",
+    output: "x".repeat(600),
+    output_format: "text",
+    artifact_metas: [
+      {
+        artifact_id: "art-text",
+        title: "Demo Text",
+        content_type: "text",
+        current_version: 1,
+        editable: true,
+        source_type: "job_run",
+      },
+    ],
+  }, "tool-text-auto");
+  assert(textPanel === null);
+
+  const markdownPanel = buildRunSkillAutoOpenPanelData({
+    skill_name: "demo",
+    output: "# heading\n\n" + "x".repeat(600),
+    output_format: "markdown",
+  }, "tool-markdown-auto");
+  assert(markdownPanel?.type === "markdown");
 });
 
 test("getRunSkillOutputDisplayType treats plain text output as directly displayable", () => {
