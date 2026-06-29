@@ -72,6 +72,8 @@ import {
 } from "@/lib/run-skill-artifacts";
 import {
   deriveMessageBlocks,
+  primaryArtifactEntryIdForToolBlock,
+  shouldSuppressDuplicateTextBlock,
   type ChatToolBlock,
   type MessageLike,
 } from "@/lib/messageBlocks";
@@ -1182,6 +1184,45 @@ const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifac
     );
   }, [autoOpenedRef, hydratedRef, onOpenArtifact, status]);
 
+  const visiblePrimaryArtifactEntryIds = new Set<string>();
+  const renderedMessageBlocks = messageBlocks.flatMap((block) => {
+    if (block.type === "text" && shouldSuppressDuplicateTextBlock(block, visiblePrimaryArtifactEntryIds)) {
+      return [];
+    }
+
+    const node = (
+      <MessageBlockRenderer
+        key={block.id}
+        block={block}
+        chatArtifactsEnabled={chatArtifactsEnabled}
+        onOpenArtifact={onOpenArtifact}
+        renderToolBlock={renderToolBlock}
+        showStreamingCursor={
+          block.type === "text"
+          && isStreaming
+          && (block.renderAsPre || block.partIndex === undefined || block.partIndex === lastPartIndex)
+        }
+      />
+    );
+
+    if (block.type === "tool") {
+      const entryArtifactId = primaryArtifactEntryIdForToolBlock(block, {
+        hasOpenArtifactHandler: Boolean(onOpenArtifact),
+        isComplete: isToolInvocationComplete({
+          invocationState: String(block.invocation.state || ""),
+          chatStopped: false,
+          wasRunning: false,
+          runProgress: block.runProgress,
+        }),
+      });
+      if (entryArtifactId) {
+        visiblePrimaryArtifactEntryIds.add(entryArtifactId);
+      }
+    }
+
+    return [node];
+  });
+
   return (
     <div className={cn("flex w-full gap-3", isUser ? "justify-end" : "justify-start")}>
       <div className={cn("flex max-w-[min(100%,48rem)] gap-3", isUser ? "flex-row-reverse" : "flex-row")}>
@@ -1205,20 +1246,7 @@ const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifac
                 : "rounded-md border border-border bg-surface text-foreground shadow-sm"
         }`}
       >
-        {messageBlocks.map((block) => (
-          <MessageBlockRenderer
-            key={block.id}
-            block={block}
-            chatArtifactsEnabled={chatArtifactsEnabled}
-            onOpenArtifact={onOpenArtifact}
-            renderToolBlock={renderToolBlock}
-            showStreamingCursor={
-              block.type === "text"
-              && isStreaming
-              && (block.renderAsPre || block.partIndex === undefined || block.partIndex === lastPartIndex)
-            }
-          />
-        ))}
+        {renderedMessageBlocks}
         {!isUser && hiddenPinnedRunDownloads.length > 0 ? (
           <GeneratedFileDownloadStrip entries={hiddenPinnedRunDownloads} />
         ) : null}
