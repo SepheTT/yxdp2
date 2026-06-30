@@ -1,0 +1,65 @@
+from __future__ import annotations
+
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+
+class TestDefaultAgentChatService(unittest.TestCase):
+    def _assert_artifact_output_rules(self, text: str) -> None:
+        self.assertIn("/output/<descriptive-name>.md", text)
+        self.assertIn("/output/<descriptive-name>.txt", text)
+        self.assertIn("call write_file before the final answer", text)
+        self.assertIn("15 lines or 1200 characters", text)
+        self.assertIn("with write_file instead of pasted in full", text)
+        self.assertIn("Do not rely on the final answer or platform projection", text)
+        self.assertIn("Use Markdown for normal tables", text)
+        self.assertIn("Use HTML only when the user explicitly asks", text)
+        self.assertIn("do not paste the full artifact body again", text)
+        self.assertIn("writing the /output file fails", text)
+        self.assertIn("do not keep retrying write_file", text)
+        self.assertIn("full useful content visible", text)
+
+    def test_default_agent_prompt_contains_native_artifact_output_rules(self) -> None:
+        from app.services.default_agent_chat_service import _DEFAULT_AGENT_SKILL_MD
+
+        self._assert_artifact_output_rules(_DEFAULT_AGENT_SKILL_MD)
+
+    def test_bootstrap_refreshes_logic_notes_and_skill_md_with_artifact_rules(self) -> None:
+        from app.services import default_agent_chat_service as service
+
+        captured: dict[str, dict] = {}
+
+        def fake_execute(_conn, _query, params=()):
+            if isinstance(params, dict) and params.get("skill_version_id"):
+                captured["version_payload"] = params
+
+        def fake_fetch_one(_conn, _query, _params=()):
+            payload = captured["version_payload"]
+            return {
+                "skill_id": payload["skill_id"],
+                "skill_version_id": payload["skill_version_id"],
+                "logic_notes": payload["logic_notes"],
+                "skill_md_path": payload["skill_md_path"],
+            }
+
+        with tempfile.TemporaryDirectory() as tmpdir, \
+            patch.object(service, "get_settings", return_value=SimpleNamespace(storage_root=tmpdir)), \
+            patch.object(service, "execute", side_effect=fake_execute), \
+            patch.object(service, "fetch_one", side_effect=fake_fetch_one):
+            row = service.ensure_default_agent_chat_skill(object())
+            logic_notes = row["logic_notes"]
+            skill_md = Path(row["skill_md_path"]).read_text(encoding="utf-8")
+
+        self.assertEqual(logic_notes, skill_md)
+        self._assert_artifact_output_rules(logic_notes)
+        self._assert_artifact_output_rules(skill_md)
+
+
+if __name__ == "__main__":
+    unittest.main()
