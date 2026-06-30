@@ -21,6 +21,7 @@ import { Copy, Download, CheckIcon, Pencil, Eye } from "lucide-react";
 import { CodeArtifact } from "./CodeArtifact";
 import { MarkdownRenderer } from "./MarkdownRenderer";
 import { wrapHtmlArtifact } from "./wrapHtmlArtifact";
+import { shouldKeepOptimisticArtifactContent } from "./artifact-panel-content";
 
 import type { PlateArtifactApi } from "./PlateMarkdownRenderer";
 
@@ -152,6 +153,14 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
         setCurrentVersion(resp.version_number);
         setBaseVersion(resp.version_number);
         if (viewingVersion == null || viewingVersion === resp.version_number) {
+          if (shouldKeepOptimisticArtifactContent({
+            fetchedContent: resp.content_text,
+            optimisticContent: data.code,
+          })) {
+            setStoredLoadError("Artifact 内容暂时为空，已保留打开时的预览内容。");
+            return;
+          }
+          setStoredLoadError(null);
           setSourceContent(resp.content_text);
           setEditedContent(resp.content_text);
         }
