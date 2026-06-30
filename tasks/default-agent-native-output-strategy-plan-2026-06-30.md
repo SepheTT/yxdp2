@@ -1,7 +1,7 @@
 # Default Agent Native Short Answer + Artifact Strategy Plan
 
 Date: 2026-06-30
-Status: Draft for review
+Status: Phase B draft for review after Phase A smoke
 Scope: Default Agent output strategy only; no DB/schema/evidence/audit changes.
 
 ## 1. Problem
@@ -14,7 +14,9 @@ Default Agent can already run flexible multi-step tasks and produce rich outputs
 
 That projection is a safe fallback for eligible `__output__` text/markdown outputs, but it is still reactive and intentionally narrow. It does not rescue the case where the agent writes `/output/report.md` and also pastes the same full report into the final answer, because file artifacts create competing `artifacts[]` and the projection/suppression path stays conservative.
 
-So the next improvement should not assume the platform will always clean up duplicated long content after the fact. The producer itself needs a clearer rule: when the result is a durable object, write the object to `/output` and keep the chat answer short.
+Phase A added the producer rule. Real smoke showed the rule is only half sufficient: the model now calls `write_file` and the `/output/*.md` file is collected as an Artifact, but it may still put the long table/report back into `general_runs.output`. Because file artifacts create competing `artifacts[]`, #344 projection intentionally does not short-write that assistant answer.
+
+So the next improvement should not be primary auto-open yet. The immediate product problem is simpler: when the Default Agent has already produced a single durable `/output` markdown/text file, the assistant chat bubble should be short even if the model's final output redundantly includes the long body.
 
 Concretely, Default Agent should natively choose the right output surface:
 
@@ -26,8 +28,9 @@ Concretely, Default Agent should natively choose the right output surface:
 Default Agent substrate prompt:
 
 - `backend/app/services/default_agent_chat_service.py`
-- `_DEFAULT_AGENT_SKILL_MD` tells the agent to "produce a clear final answer or artifact".
-- It does not define when to create an artifact, what path to use, or how final chat text should relate to `/output` files.
+- Phase A (#346) added `_DEFAULT_AGENT_SKILL_MD` output-surface rules.
+- It explicitly asks the agent to call `write_file` before the final answer for long structured results and to avoid pasting the artifact body again.
+- Real smoke proved this can trigger `write_file`, but it does not reliably keep `general_runs.output` short.
 
 Default Agent turn handling:
 
@@ -56,11 +59,21 @@ Frontend visibility:
 Important recent guardrails:
 
 - Projection only supports openable content types: `markdown` and `text`.
-- Projection skips results with competing `artifacts[]`.
+- Current #344 projection skips results with competing `artifacts[]`.
 - Frontend primary candidate selection also excludes competing file artifacts.
 - Auto-open is not a reachability guarantee; it only runs after a visible entry exists.
 - History replay does not auto-open, but the entry remains visible.
 - `ArtifactPanel` now keeps optimistic content if persisted hydrate returns empty text.
+
+Phase A smoke facts:
+
+- Long Markdown table smoke wrote `/output/常见药品列表.md` successfully.
+- Runtime collected one file artifact: `art_b12c995e329e4abd`, `content_type=markdown`, `previewable=true`, `editable=true`.
+- Artifact content API returned the markdown content.
+- History replay exposed the artifact in the session artifact list.
+- Assistant chat text was still long: persisted assistant `content_len=2000`.
+- No `answer_projection` was added because `tool_result.artifacts[]` was non-empty.
+- Short factual answer smoke stayed direct chat with no artifact.
 
 ## 3. Desired Behavior
 
@@ -79,7 +92,8 @@ Target output:
 - `/output/medications.md` contains the complete table.
 - chat bubble says: "已生成完整药品表，共 40 条，已保存为 Artifact。你可以在会话文件中查看或下载。"
 - Phase A success is file visibility plus short chat answer, not auto-open.
-- Phase B/C can add a primary signal and panel/auto-open affordance after real smoke proves the producer pattern.
+- Phase B should enforce the short chat answer when the file artifact already exists and is reachable.
+- Phase C can add primary panel/auto-open affordance later if the file entry is not visually strong enough.
 
 ## 4. Non-Goals
 
@@ -92,6 +106,8 @@ Do not do these in this phase:
 - Do not parse arbitrary prose/table content in the frontend.
 - Do not auto-open multiple artifacts.
 - Do not make run_skill behavior depend on Default Agent-specific rules.
+- Do not hide warnings, errors, cancellation notices, or failed artifact writes.
+- Do not mutate the complete `tool_result.output`; Phase B may only change the assistant chat summary/projection metadata.
 
 ## 5. First-Principles Rule
 
@@ -186,46 +202,75 @@ Phase A does not promise:
 Phase A success criteria:
 
 - long result is written to `/output/*.md` or `/output/*.txt`
-- final assistant answer is short
+- model should attempt a short final assistant answer
+- Phase B enforces short assistant text only when the guarded file-backed projection conditions pass
 - the chat card exposes the produced file/artifact
 - the file remains reachable on history replay
 - if file writing fails, the full answer remains visible in chat and the failure is mentioned
 
-### Phase B: Lightweight Primary Artifact Signal
+### Phase B: File-Backed Output Projection Guard
 
 Change:
 
-- Extend the runtime/tool result path only if Phase A smoke shows duplicated final answers or ambiguous primary file behavior.
-- Candidate location: `backend/app/api/v1/chat.py` around `_handle_default_agent_turn(...)`.
+- Extend the Default Agent answer projection path so a single reachable `/output/*.md|*.txt` file can short-write the assistant chat answer even when `tool_result.artifacts[]` is non-empty.
+- Candidate location: `backend/app/api/v1/chat.py` around `_handle_default_agent_turn(...)`, after `bridge_run_artifacts_to_session(...)` attaches `artifact_metas` and before `tool_result_json` / assistant summary are persisted.
 
-Possible signal:
+Why this is the next step:
 
-- If exactly one `/output` file is generated and final answer is short, mark it as primary.
-- If the agent writes a small manifest such as `/output/.default-agent-result.json`, consume it.
+- Phase A smoke proved the file-backed artifact path works.
+- The remaining failure is duplicated long chat text, not missing artifact creation.
+- Current #344 projection intentionally skips `artifacts[]`, so file-backed Default Agent outputs need their own conservative projection guard.
+- Frontend auto-open is premature until the chat bubble is short and the artifact entry is known reachable.
 
-Preferred first implementation:
+Projection behavior:
 
-- Avoid manifest unless needed.
-- Use deterministic metadata only; do not infer primary status from prose.
-- Keep no new DB column.
+- Do not mutate `tool_result_data["output"]`; keep the complete model/runtime output for debug and replay context.
+- Only replace the persisted assistant text/streamed final text with a short summary.
+- Add projection metadata to `tool_result_data`: `answer_projection.mode = "file_summary_plus_artifact"`.
+- Set `answer_projection.auto_open = false` or omit `auto_open`; Phase B must not create an auto-open signal.
+- Do not set `answer_projection.primary_artifact` for `file_summary_plus_artifact`; Phase B is not a frontend primary-artifact signal.
+- Do not suppress or rewrite frontend blocks in Phase B.
+- Helper inputs must include the run result/status context, not only `user_visible_output`, `tool_result_data`, and `artifact_metas`.
+- The helper must be able to reject `status != "success"`, non-empty `error_text`, warnings, bridge failure, empty artifact content, and artifact content that is too short to plausibly carry the long result being short-written.
 
-Minimum conditions before treating a file artifact as producer-selected primary:
+Minimum conditions before short-writing a file-backed Default Agent output:
 
 - `default_agent` only
-- exactly one persisted job_run artifact produced by the current default_agent parent run/tool result
-- exactly one user-visible file artifact produced by the current default_agent parent run/tool result
-- content type is `markdown` or `text`
-- final answer is short
+- current tool result has exactly one user-visible file artifact in `tool_result_data["artifacts"]`
+- bridge returned exactly one `artifact_metas[]` item for the current Default Agent run
+- meta has `source_type == "job_run"`, non-empty `artifact_id`, and `content_type in {"markdown", "text"}`
+- file artifact path/name has a text-like extension limited to `.md`, `.markdown`, or `.txt`
+- output is long enough to need projection, using the same rough threshold family as #344: length >= 1200 or line count >= 18
 - no warnings
-- no child/competing artifacts in the current default_agent parent run/tool result
-- artifact content is resolvable or previewable
-- a visible entry can be generated before any auto-open or suppression happens
+- no runtime error / cancellation / failed artifact write
+- no multiple files, child artifacts, stored HTML/SVG, or other competing generated artifacts in the current Default Agent tool result
+- the helper queries the artifact row by `artifact_id` and verifies:
+  - `session_id` matches the current chat session
+  - `source_run_id` matches the current Default Agent run
+  - `source_artifact_path` matches the single file's effective artifact path, using `tool_result_data["artifacts"][0].path || tool_result_data["artifacts"][0].name`
+  - `previewable == true`
+  - row `content_type in {"markdown", "text"}`
+  - current-version content resolves through existing `resolve_content(...)`
+  - resolved artifact content is itself substantial enough to carry the projected result, using the same threshold family as the output: length >= 1200 or non-empty line count >= 18
+  - resolved artifact content is not merely a short placeholder/title/summary while the long body only exists in `tool_result_data["output"]`
+
+Short assistant text shape:
+
+```text
+已生成完整结果，已保存为 Artifact：<filename>。
+
+你可以在会话文件中查看或下载完整内容。
+```
+
+Use a fixed template plus filename and optional line/character counts. Do not reuse arbitrary original prose, parse tables, or try to semantically summarize arbitrary prose.
 
 If a manifest is introduced later, exclude the manifest itself from user-visible artifact counts. The manifest may identify a primary result but must not be treated as the primary user-visible result.
 
 Why:
 
-- We should not add a new producer protocol until prompt-only output proves insufficient.
+- We do not need a new producer protocol to fix the observed failure.
+- The runtime already produced the durable file and bridge already produced the artifact meta.
+- The projection guard is a read-model/output-surface correction, not a schema or evidence/audit change.
 
 ### Phase C: Frontend Polish For File-Backed Primary Results
 
@@ -244,38 +289,53 @@ Constraints:
 - Must not change run_skill auto-open behavior unless explicitly intended.
 - Must not treat a file download strip as proof that full content is panel-previewable unless the content path is actually openable.
 
-## 8. Recommended First PR
+## 8. Recommended Next PR
 
-Keep the first PR very small:
+Phase A is already merged as PR #346.
+
+Keep the Phase B PR small:
 
 Files:
 
-- `backend/app/services/default_agent_chat_service.py`
-- `backend/tests/unit/test_default_agent_chat_service.py` or existing suitable test file
+- `backend/app/api/v1/chat.py`
+- `backend/tests/unit/test_chat.py`
+- this plan file if the reviewed plan is checked in with the PR
 
 Implementation:
 
-- Update Default Agent prompt with native artifact-surface rules.
-- Add a test that verifies the bootstrapped `SKILL.md` contains the core artifact rules.
+- Add a conservative helper for file-backed Default Agent answer projection.
+- Call it from `_handle_default_agent_turn(...)` after `bridge_run_artifacts_to_session(...)` has attached artifact metas.
+- Pass explicit run context into the helper, including `run_status`, `error_text`, `session_id`, `run_id`, and a DB connection or resolver capable of validating artifact reachability.
+- Keep `tool_result_data["output"]` complete.
+- Short-write only the assistant text / streamed final answer.
+- Add or extend `answer_projection` metadata for observability.
 
-No frontend change in first PR.
+No frontend change.
 No new schema.
 No auto-open change.
-No projection change.
-No reliance on PR #344 to clean up file-backed duplicate final answers.
+No manifest.
+No suppression.
+No run_skill behavior change.
+No evidence/audit change.
 
 Reason:
 
-- PR #344/#345 already provide the safe fallback for eligible `__output__` text/markdown results.
-- The first native-output step should only steer the producer.
+- The smoke-proven failure is backend answer projection for file-backed Default Agent results.
+- Solving that first gives the largest UX improvement with the smallest blast radius.
 
 ## 9. Smoke Matrix
 
-Run after Phase A:
+Phase A smoke result:
+
+- Long Markdown table: `write_file` succeeded, `/output/常见药品列表.md` collected, artifact reachable, but assistant text remained a long truncated table.
+- Short factual answer: direct chat answer, no artifact.
+
+Run after Phase B:
 
 1. Long Markdown table
    - Prompt: "列出40个常见药品，按 Markdown 表格输出..."
    - Expected: full table in `/output/*.md`, short chat answer, file/artifact entry visible.
+   - Regression target: assistant text should no longer be the 2000-character truncated table.
 
 2. Long report
    - Prompt: "生成一份某药品领域调研报告，包含背景、分类、风险、建议..."
@@ -287,7 +347,7 @@ Run after Phase A:
 
 4. Multiple output files
    - Prompt: "生成一个 Markdown 报告和一个 CSV 清单。"
-   - Expected: no unsafe single primary assumption unless the agent clearly identifies one.
+   - Expected: no file-backed projection, no unsafe single primary assumption, all content remains reachable.
 
 5. Write failure fallback
    - Simulate or mock file write failure if practical.
@@ -295,7 +355,7 @@ Run after Phase A:
 
 6. File written but final answer still duplicates full body
    - Prompt or monkeypatch to force `/output/*.md` plus long final answer.
-   - Expected in current system: no suppression and no auto-open; record as Phase B input, not as a Phase A success.
+   - Expected after Phase B: assistant chat text is short only if the single-file guard passes; complete file remains reachable.
 
 7. History replay reachability
    - Reload the session after a file-backed long result.
@@ -313,27 +373,42 @@ Record these fields for every smoke:
 
 ## 10. Tests
 
-Backend unit tests:
+Backend unit tests for Phase B:
 
-- Default Agent prompt contains artifact-surface instructions.
-- Bootstrap returns updated `logic_notes`.
-- Bootstrap writes updated `SKILL.md` to bundle path.
-- Existing `project_default_agent_answer(...)` tests remain unchanged.
-- Add or preserve a test showing `project_default_agent_answer(...)` does not project when `artifacts[]` is non-empty.
-- Prompt/bootstrap test should cover the write-file failure rule: if writing `/output` fails, the agent must keep the full content visible in chat and mention the failure.
-- Unit tests only prove the prompt/bootstrap contract. If a write-failure runtime smoke cannot be automated in the first PR, record the reason and keep the prompt assertion as the minimum coverage.
+- Existing `project_default_agent_answer(...)` tests for `__output__` text/markdown stay unchanged.
+- Add a file-backed projection case:
+  - `tool_name/default_agent` payload has one `.md` or `.txt` `artifacts[]` file and one matching job_run markdown/text meta.
+  - output is long.
+  - artifact row matches session/run/effective path, is previewable, and `resolve_content(...)` returns substantial content.
+  - result is projected to short assistant text.
+  - `tool_result_data["output"]` is unchanged.
+  - `answer_projection.mode == "file_summary_plus_artifact"`.
+  - `answer_projection.auto_open` is false or absent.
+  - `answer_projection.primary_artifact` is absent.
+- Add negative cases:
+  - multiple artifacts -> no projection
+  - missing meta -> no projection
+  - non-job_run meta -> no projection
+  - path/meta mismatch -> no projection
+  - artifact row missing -> no projection
+  - non-previewable artifact row -> no projection
+  - resolved content empty -> no projection
+  - output long but resolved artifact content is short/placeholder -> no projection
+  - html/pdf/csv/code/binary file -> no projection
+  - warnings -> no projection
+  - short output -> no projection
+  - failed/cancelled/error output -> no projection
 
 Optional later tests:
 
-- If manifest/primary signal is added, test:
-  - single primary artifact accepted
-  - multiple artifacts not auto-opened
-  - missing artifact does not short-write
-  - warnings do not disappear
+- If Phase C adds frontend behavior, test:
+  - single file entry display remains visible
+  - no auto-open on replay
+  - no run_skill auto-open expansion
 
 Frontend tests:
 
-- No new frontend tests in Phase A.
+- No new frontend tests in Phase B unless frontend code changes.
 - If Phase C happens, add tests near `messageBlocks.test.ts` and `run-skill-artifacts.test.ts`.
 
 ## 11. Risks
@@ -343,22 +418,33 @@ Risk: prompt-only instruction may not reliably stop long final answers.
 Mitigation:
 
 - Keep PR #344 projection fallback for eligible `__output__` text/markdown outputs.
-- Measure with real smoke before adding protocol.
+- Phase A smoke already confirmed this risk for file-backed output.
+- Add Phase B file-backed projection guard.
 
 Risk: agent writes artifact and also pastes full content.
 
 Mitigation:
 
 - Do not claim Phase A fixed this for file-backed artifacts.
-- Treat the current expected result as visible duplication, then use the smoke as evidence for Phase B.
-- Add examples in prompt.
+- Phase B short-writes only after a single reachable file artifact exists.
+- Keep complete `tool_result.output` unchanged.
+
+Risk: Phase B hides content that is not present in the generated file.
+
+Mitigation:
+
+- Do not project if warnings/errors/cancel/failure markers are present.
+- Do not project multi-file or ambiguous outputs.
+- Verify artifact row/session/run/path and resolve substantial artifact content before projection.
+- Use a fixed short answer that points to the Artifact rather than inventing a semantic summary.
+- Preserve the complete raw output in `tool_result_data["output"]`.
 
 Risk: file-backed artifacts do not auto-open like primary text artifacts.
 
 Mitigation:
 
-- Treat as acceptable after Phase A if visible entry exists.
-- Add Phase C only if product experience needs it.
+- Treat as acceptable after Phase B if the chat bubble is short and the file entry is visible.
+- Add Phase C only if product experience still needs panel/auto-open polish.
 
 Risk: over-broad HTML artifact behavior.
 
@@ -369,15 +455,20 @@ Mitigation:
 
 ## 12. Review Questions
 
-1. Is prompt-only Phase A enough for the first native-output PR?
-2. Should the first PR require `/output` files, or only recommend them?
-3. If Phase A still duplicates file-backed content, should Phase B add deterministic single-file primary inference or a tiny manifest?
-4. Should file-backed primary artifacts get a panel entry before live auto-open is considered?
-5. What threshold should the prompt use for "long"?
-   - Proposed: "long table/report/list, roughly more than 15 rows or 1200 characters."
+1. Is Phase B correctly scoped as backend answer projection rather than frontend polish?
+2. Are the single-file conditions strict enough to avoid hiding ambiguous/multi-file content?
+3. Is `answer_projection.mode = "file_summary_plus_artifact"` plus `auto_open` false/absent the right observability shape?
+4. Is preserving full `tool_result.output` enough for debug/replay, or should Phase B also store a short `projected_assistant_text` field?
 
 ## 13. Recommendation
 
-Do Phase A first.
+Do Phase B next.
 
-It gives the Default Agent an explicit native output discipline without pretending frontend/backend fallback can fix every duplicated file-backed result. If smoke shows the model still duplicates content too often, add Phase B after reviewing real failures and only with deterministic primary-file conditions.
+Phase A is merged and proved that Default Agent can write `/output` files, but smoke also proved prompt-only discipline does not reliably keep chat short. The next smallest useful change is a conservative backend projection guard for single file-backed Default Agent outputs.
+
+Do not start Phase C until Phase B smoke confirms:
+
+- assistant text is short,
+- the generated file artifact remains visible,
+- history replay remains reachable,
+- no warning/error/multi-file case is hidden.

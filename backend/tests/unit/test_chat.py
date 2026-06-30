@@ -57,6 +57,8 @@ class TestDataStreamFormat(unittest.TestCase):
 
 
 class TestDefaultAgentAnswerProjection(unittest.TestCase):
+    _DEFAULT_ARTIFACT_ROW = object()
+
     def _meta(self, **overrides):
         meta = {
             "artifact_id": "art-1",
@@ -68,6 +70,64 @@ class TestDefaultAgentAnswerProjection(unittest.TestCase):
         }
         meta.update(overrides)
         return meta
+
+    def _artifact_row(self, **overrides):
+        row = {
+            "artifact_id": "art-1",
+            "session_id": "s1",
+            "source_type": "job_run",
+            "source_run_id": "run-1",
+            "source_artifact_path": "medications.md",
+            "content_type": "markdown",
+            "current_version": 1,
+            "previewable": True,
+        }
+        row.update(overrides)
+        return row
+
+    def _long_markdown(self) -> str:
+        return "\n".join(f"| {i} | 药品{i} | 用法 |" for i in range(1, 25))
+
+    def _project_file_backed(
+        self,
+        *,
+        tool_result_data: dict | None = None,
+        artifact_metas: list[dict] | None = None,
+        artifact_row: object = _DEFAULT_ARTIFACT_ROW,
+        resolved_content: str | None = None,
+        run_status: str = "success",
+        error_text: str = "",
+        previewable: bool = True,
+    ) -> dict:
+        from app.api.v1.chat import project_file_backed_default_agent_answer
+
+        output = self._long_markdown()
+        payload = tool_result_data or {
+            "skill_name": "助手",
+            "output": output,
+            "output_format": "markdown",
+            "run_id": "run-1",
+            "artifacts": [{"name": "medications.md", "path": "medications.md"}],
+            "artifact_metas": [self._meta(content_type="markdown")],
+        }
+        metas = artifact_metas if artifact_metas is not None else list(payload.get("artifact_metas") or [])
+        row = self._artifact_row() if artifact_row is self._DEFAULT_ARTIFACT_ROW else artifact_row
+        content = resolved_content if resolved_content is not None else output
+
+        with patch("app.services.session_artifact_service.get_artifact", return_value=row), \
+             patch("app.services.session_artifact_service.is_artifact_previewable", return_value=previewable), \
+             patch("app.services.session_artifact_service.get_version_row", return_value={"content_ref": "run:run-1:path:medications.md"}), \
+             patch("app.services.session_artifact_service.resolve_content", return_value=content):
+            return project_file_backed_default_agent_answer(
+                conn=MagicMock(),
+                session_id="s1",
+                run_id="run-1",
+                run_status=run_status,
+                error_text=error_text,
+                user_visible_output=str(payload.get("output") or ""),
+                tool_result_data=payload,
+                artifact_metas=metas,
+            )
 
     def test_projects_long_output_with_single_primary_artifact_meta(self):
         from app.api.v1.chat import project_default_agent_answer
@@ -160,6 +220,172 @@ class TestDefaultAgentAnswerProjection(unittest.TestCase):
         self.assertFalse(result["projected"])
         self.assertNotIn("answer_projection", tool_result_data)
         self.assertEqual(result["assistant_text"], output)
+
+    def test_projects_file_backed_long_output_when_artifact_content_is_reachable(self):
+        output = self._long_markdown()
+        tool_result_data = {
+            "skill_name": "助手",
+            "output": output,
+            "output_format": "markdown",
+            "run_id": "run-1",
+            "artifacts": [{"name": "medications.md", "path": "medications.md"}],
+            "artifact_metas": [self._meta(content_type="markdown")],
+        }
+
+        result = self._project_file_backed(tool_result_data=tool_result_data)
+
+        self.assertTrue(result["projected"])
+        self.assertLess(len(result["assistant_text"]), len(output))
+        self.assertEqual(tool_result_data["output"], output)
+        projection = tool_result_data["answer_projection"]
+        self.assertEqual(projection["mode"], "file_summary_plus_artifact")
+        self.assertEqual(projection["artifact_id"], "art-1")
+        self.assertEqual(projection["artifact_path"], "medications.md")
+        self.assertFalse(projection["auto_open"])
+        self.assertNotIn("primary_artifact", projection)
+        self.assertIn("medications.md", result["assistant_text"])
+
+    def test_file_backed_projection_uses_effective_artifact_name_when_path_missing(self):
+        output = self._long_markdown()
+        tool_result_data = {
+            "output": output,
+            "output_format": "markdown",
+            "run_id": "run-1",
+            "artifacts": [{"name": "medications.md"}],
+            "artifact_metas": [self._meta(content_type="markdown")],
+        }
+
+        result = self._project_file_backed(tool_result_data=tool_result_data)
+
+        self.assertTrue(result["projected"])
+        self.assertEqual(tool_result_data["answer_projection"]["artifact_path"], "medications.md")
+
+    def test_file_backed_projection_requires_substantial_resolved_artifact_content(self):
+        output = self._long_markdown()
+        for artifact_content in ("", "# 药品清单\n\n完整内容见聊天正文。"):
+            tool_result_data = {
+                "output": output,
+                "output_format": "markdown",
+                "run_id": "run-1",
+                "artifacts": [{"name": "medications.md", "path": "medications.md"}],
+                "artifact_metas": [self._meta(content_type="markdown")],
+            }
+
+            result = self._project_file_backed(
+                tool_result_data=tool_result_data,
+                resolved_content=artifact_content,
+            )
+
+            self.assertFalse(result["projected"], msg=artifact_content)
+            self.assertNotIn("answer_projection", tool_result_data, msg=artifact_content)
+            self.assertEqual(result["assistant_text"], output[:2000])
+
+    def test_file_backed_projection_rejects_ambiguous_or_unsupported_payloads(self):
+        output = self._long_markdown()
+        cases = [
+            {"artifacts": [{"name": "a.md"}, {"name": "b.md"}]},
+            {"artifact_metas": []},
+            {"artifact_metas": [self._meta(source_type="ai_generated", content_type="markdown")]},
+            {"artifact_metas": [self._meta(artifact_id="", content_type="markdown")]},
+            {"artifact_metas": [self._meta(content_type="code")]},
+            {"artifacts": [{"name": "data.csv", "path": "data.csv"}]},
+            {"artifacts": [{"name": "report.html", "path": "report.html"}]},
+            {"artifacts": [{"name": "report.pdf", "path": "report.pdf"}]},
+            {"artifacts": [{"name": "report.bin", "path": "report.bin"}]},
+            {"warnings": ["warning"]},
+            {"inline_artifact": {"kind": "stored_html"}},
+        ]
+        for payload in cases:
+            tool_result_data = {
+                "output": output,
+                "output_format": "markdown",
+                "run_id": "run-1",
+                "artifacts": [{"name": "medications.md", "path": "medications.md"}],
+                "artifact_metas": [self._meta(content_type="markdown")],
+                **payload,
+            }
+
+            result = self._project_file_backed(tool_result_data=tool_result_data)
+
+            self.assertFalse(result["projected"], msg=payload)
+            self.assertNotIn("answer_projection", tool_result_data, msg=payload)
+
+    def test_file_backed_projection_rejects_unreachable_artifact_rows(self):
+        output = self._long_markdown()
+        row_cases = [
+            None,
+            self._artifact_row(session_id="other-session"),
+            self._artifact_row(source_type="ai_generated"),
+            self._artifact_row(source_run_id="other-run"),
+            self._artifact_row(source_artifact_path="other.md"),
+            self._artifact_row(content_type="code"),
+        ]
+        for row in row_cases:
+            tool_result_data = {
+                "output": output,
+                "output_format": "markdown",
+                "run_id": "run-1",
+                "artifacts": [{"name": "medications.md", "path": "medications.md"}],
+                "artifact_metas": [self._meta(content_type="markdown")],
+            }
+
+            result = self._project_file_backed(tool_result_data=tool_result_data, artifact_row=row)
+
+            self.assertFalse(result["projected"], msg=row)
+            self.assertNotIn("answer_projection", tool_result_data, msg=row)
+
+    def test_file_backed_projection_rejects_non_previewable_or_failed_runs(self):
+        output = self._long_markdown()
+        cases = [
+            {"previewable": False},
+            {"run_status": "failed"},
+            {"run_status": "cancelled"},
+            {"error_text": "boom"},
+        ]
+        for kwargs in cases:
+            tool_result_data = {
+                "output": output,
+                "output_format": "markdown",
+                "run_id": "run-1",
+                "artifacts": [{"name": "medications.md", "path": "medications.md"}],
+                "artifact_metas": [self._meta(content_type="markdown")],
+            }
+
+            result = self._project_file_backed(tool_result_data=tool_result_data, **kwargs)
+
+            self.assertFalse(result["projected"], msg=kwargs)
+            self.assertNotIn("answer_projection", tool_result_data, msg=kwargs)
+
+    def test_file_backed_projection_requires_current_version_row(self):
+        from app.api.v1.chat import project_file_backed_default_agent_answer
+
+        output = self._long_markdown()
+        tool_result_data = {
+            "output": output,
+            "output_format": "markdown",
+            "run_id": "run-1",
+            "artifacts": [{"name": "medications.md", "path": "medications.md"}],
+            "artifact_metas": [self._meta(content_type="markdown")],
+        }
+
+        with patch("app.services.session_artifact_service.get_artifact", return_value=self._artifact_row()), \
+             patch("app.services.session_artifact_service.is_artifact_previewable", return_value=True), \
+             patch("app.services.session_artifact_service.get_version_row", return_value=None), \
+             patch("app.services.session_artifact_service.resolve_content") as mock_resolve:
+            result = project_file_backed_default_agent_answer(
+                conn=MagicMock(),
+                session_id="s1",
+                run_id="run-1",
+                run_status="success",
+                error_text="",
+                user_visible_output=output,
+                tool_result_data=tool_result_data,
+                artifact_metas=tool_result_data["artifact_metas"],
+            )
+
+        self.assertFalse(result["projected"])
+        self.assertNotIn("answer_projection", tool_result_data)
+        mock_resolve.assert_not_called()
 
 
 class TestPinnedSessionResolve(unittest.TestCase):
