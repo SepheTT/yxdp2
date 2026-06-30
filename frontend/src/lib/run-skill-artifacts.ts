@@ -14,6 +14,16 @@ export type RunSkillResultPayload = {
   warnings?: string[];
   artifacts?: RunSkillArtifactFile[];
   inline_artifact?: ChatInlineArtifact | null;
+  answer_projection?: {
+    mode?: string;
+    primary_artifact?: boolean;
+    auto_open?: boolean;
+    reason?: string;
+    artifact_id?: string;
+    content_type?: string;
+    line_count?: number;
+    char_count?: number;
+  };
   results?: Array<Record<string, unknown>>;
   /** v5: artifact metas embedded in tool_result JSON (stream + replay unified) */
   artifact_metas?: ArtifactMeta[];
@@ -21,7 +31,7 @@ export type RunSkillResultPayload = {
 
 export type RunSkillPanelData = {
   id: string;
-  type: "html" | "markdown" | "svg";
+  type: "html" | "markdown" | "svg" | "text";
   code: string;
   language: string;
   title?: string;
@@ -182,6 +192,21 @@ function _firstMeta(parsedResult: RunSkillResultPayload | null): ArtifactMeta | 
   return parsedResult.artifact_metas[0] || null;
 }
 
+function isPrimaryTextOutputMeta(parsedResult: RunSkillResultPayload, meta: ArtifactMeta | null): meta is ArtifactMeta {
+  if (!meta) return false;
+  if (!Array.isArray(parsedResult.artifact_metas) || parsedResult.artifact_metas.length !== 1) return false;
+  if (Array.isArray(parsedResult.artifacts) && parsedResult.artifacts.length > 0) return false;
+  return meta.source_type === "job_run"
+    && meta.content_type === "text"
+    && typeof meta.artifact_id === "string"
+    && meta.artifact_id.length > 0;
+}
+
+function isSubstantialTextOutput(output: string): boolean {
+  if (output.length > 500) return true;
+  return output.split(/\r\n?|\n/).filter((line) => line.trim()).length >= 18;
+}
+
 export function buildRunSkillPanelData(
   parsedResult: RunSkillResultPayload | null,
   toolCallId: string,
@@ -261,7 +286,33 @@ export function buildRunSkillPanelData(
     };
   }
 
+  if (
+    parsedResult.output_format === "text"
+    && isPrimaryTextOutputMeta(parsedResult, meta)
+    && isSubstantialTextOutput(parsedResult.output)
+  ) {
+    return {
+      id: `skill-${toolCallId}`,
+      type: "text",
+      code: parsedResult.output,
+      language: "text",
+      title: parsedResult.skill_name || meta.title || "技能输出",
+      artifactId: meta.artifact_id,
+      currentVersion: meta.current_version,
+      editable: meta.editable,
+    };
+  }
+
   return null;
+}
+
+export function buildRunSkillAutoOpenPanelData(
+  parsedResult: RunSkillResultPayload | null,
+  toolCallId: string,
+): RunSkillPanelData | null {
+  const panelData = buildRunSkillPanelData(parsedResult, toolCallId);
+  if (!panelData) return null;
+  return panelData.type === "text" ? null : panelData;
 }
 
 export function openRunSkillArtifact(
@@ -270,7 +321,7 @@ export function openRunSkillArtifact(
   onOpenArtifact?: (data: RunSkillPanelData) => void,
 ): boolean {
   if (!onOpenArtifact) return false;
-  const panelData = buildRunSkillPanelData(parsedResult, toolCallId);
+  const panelData = buildRunSkillAutoOpenPanelData(parsedResult, toolCallId);
   if (!panelData) return false;
   onOpenArtifact(panelData);
   return true;

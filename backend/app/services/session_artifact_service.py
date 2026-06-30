@@ -629,11 +629,9 @@ def _resolve_run_content(conn, content_ref: str) -> str:
         row = fetch_one(
             conn,
             """
-            SELECT gr.output
-            FROM production_skill_runs_view srv
-            LEFT JOIN general_runs gr ON gr.run_id = srv.run_id
-            WHERE srv.run_id = %s
-              AND srv.runner_scope = 'general'
+            SELECT output
+            FROM general_runs
+            WHERE run_id = %s
             """,
             (run_id,),
         )

@@ -47,6 +47,7 @@ export type PrimaryArtifactCandidate = {
   runId: string;
   meta: ArtifactMeta;
   panelData: RunSkillPanelData;
+  producerSelected?: boolean;
 };
 
 export type ChatTextBlock = {
@@ -172,6 +173,19 @@ function hasCompetingResultArtifacts(parsed: RunSkillResultPayload): boolean {
   return Array.isArray(parsed.artifacts) && parsed.artifacts.length > 0;
 }
 
+function hasProducerSelectedPrimaryArtifact(
+  parsed: RunSkillResultPayload,
+  meta: ArtifactMeta,
+): boolean {
+  const projection = parsed.answer_projection;
+  if (!projection || typeof projection !== "object") return false;
+  if (projection.mode !== "summary_plus_artifact") return false;
+  if (projection.primary_artifact !== true) return false;
+  if (projection.auto_open !== true) return false;
+  if (typeof projection.artifact_id !== "string" || projection.artifact_id !== meta.artifact_id) return false;
+  return true;
+}
+
 export function primaryArtifactCandidate(
   invocation: ToolInvocationLike,
 ): PrimaryArtifactCandidate | null {
@@ -201,6 +215,7 @@ export function primaryArtifactCandidate(
     runId,
     meta,
     panelData,
+    producerSelected: hasProducerSelectedPrimaryArtifact(parsed, meta) || undefined,
   };
 }
 

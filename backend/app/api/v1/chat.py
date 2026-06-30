@@ -2019,6 +2019,69 @@ def _build_default_agent_input_text(history: list[dict], user_message: str) -> s
     return user_message
 
 
+_DEFAULT_AGENT_PROJECTION_MIN_CHARS = 1200
+_DEFAULT_AGENT_PROJECTION_MIN_LINES = 18
+_DEFAULT_AGENT_PROJECTABLE_CONTENT_TYPES = {"markdown", "text"}
+
+
+def _default_agent_output_line_count(output: str) -> int:
+    return len([line for line in output.splitlines() if line.strip()])
+
+
+def _single_default_agent_primary_meta(artifact_metas: list[dict]) -> dict | None:
+    if len(artifact_metas) != 1:
+        return None
+    meta = artifact_metas[0] if isinstance(artifact_metas[0], dict) else None
+    if not meta:
+        return None
+    if meta.get("source_type") != "job_run":
+        return None
+    if str(meta.get("content_type") or "").lower() not in _DEFAULT_AGENT_PROJECTABLE_CONTENT_TYPES:
+        return None
+    if not str(meta.get("artifact_id") or "").strip():
+        return None
+    return meta
+
+
+def project_default_agent_answer(
+    *,
+    user_visible_output: str,
+    tool_result_data: dict,
+    artifact_metas: list[dict],
+) -> dict:
+    output = str(tool_result_data.get("output") or user_visible_output or "").strip()
+    fallback_text = str(user_visible_output or tool_result_data.get("output") or "Agent 执行完成。")[:2000]
+
+    meta = _single_default_agent_primary_meta(artifact_metas)
+    if not output or not meta:
+        return {"assistant_text": fallback_text, "projected": False}
+    if tool_result_data.get("warnings"):
+        return {"assistant_text": fallback_text, "projected": False}
+    if isinstance(tool_result_data.get("artifacts"), list) and tool_result_data["artifacts"]:
+        return {"assistant_text": fallback_text, "projected": False}
+
+    line_count = _default_agent_output_line_count(output)
+    if len(output) < _DEFAULT_AGENT_PROJECTION_MIN_CHARS and line_count < _DEFAULT_AGENT_PROJECTION_MIN_LINES:
+        return {"assistant_text": fallback_text, "projected": False}
+
+    char_count = len(output)
+    content_type = str(meta.get("content_type") or "").lower()
+    tool_result_data["answer_projection"] = {
+        "mode": "summary_plus_artifact",
+        "primary_artifact": True,
+        "auto_open": True,
+        "reason": "long_structured_output",
+        "artifact_id": str(meta.get("artifact_id") or ""),
+        "content_type": content_type,
+        "line_count": line_count,
+        "char_count": char_count,
+    }
+    return {
+        "assistant_text": f"已生成完整结果（约 {line_count} 行 / {char_count} 字），已保存为 Artifact。请在面板中查看完整内容。",
+        "projected": True,
+    }
+
+
 async def _handle_default_agent_turn(
     *,
     session_id: str,
@@ -2239,6 +2302,11 @@ async def _handle_default_agent_turn(
                 "default-agent: bridge_run_artifacts_to_session failed (session=%s)", session_id
             )
 
+        projected_answer = project_default_agent_answer(
+            user_visible_output=user_visible_output,
+            tool_result_data=tool_result_data,
+            artifact_metas=list(tool_result_data.get("artifact_metas") or []),
+        )
         tool_result_json = json.dumps(tool_result_data, ensure_ascii=False)
 
         with get_conn() as conn:
@@ -2252,7 +2320,7 @@ async def _handle_default_agent_turn(
         yield format_tool_result(tool_call_id, tool_result_json)
 
         duration_ms = int((_time.time() - t0) * 1000)
-        summary = str(user_visible_output or tool_result_data.get("output") or "Agent 执行完成。")[:2000]
+        summary = str(projected_answer.get("assistant_text") or "Agent 执行完成。")
         with get_conn() as conn:
             append_message(
                 conn, session_id, "assistant", summary,
