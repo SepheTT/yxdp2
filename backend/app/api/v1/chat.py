@@ -2021,7 +2021,7 @@ def _build_default_agent_input_text(history: list[dict], user_message: str) -> s
 
 _DEFAULT_AGENT_PROJECTION_MIN_CHARS = 1200
 _DEFAULT_AGENT_PROJECTION_MIN_LINES = 18
-_DEFAULT_AGENT_PROJECTABLE_CONTENT_TYPES = {"html", "markdown", "text"}
+_DEFAULT_AGENT_PROJECTABLE_CONTENT_TYPES = {"markdown", "text"}
 
 
 def _default_agent_output_line_count(output: str) -> int:

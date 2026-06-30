@@ -122,6 +122,7 @@ class TestDefaultAgentAnswerProjection(unittest.TestCase):
             {"artifact_metas": [self._meta(artifact_id="")]},
             {"artifact_metas": [self._meta(source_type="ai_generated")]},
             {"artifact_metas": [self._meta(content_type="pdf")]},
+            {"artifact_metas": [self._meta(content_type="html")]},
             {"artifact_metas": [self._meta()], "artifacts": [{"name": "report.txt"}]},
             {"artifact_metas": [self._meta()], "warnings": ["warning"]},
         ]
