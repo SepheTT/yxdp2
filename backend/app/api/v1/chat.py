@@ -2022,10 +2022,18 @@ def _build_default_agent_input_text(history: list[dict], user_message: str) -> s
 _DEFAULT_AGENT_PROJECTION_MIN_CHARS = 1200
 _DEFAULT_AGENT_PROJECTION_MIN_LINES = 18
 _DEFAULT_AGENT_PROJECTABLE_CONTENT_TYPES = {"markdown", "text"}
+_DEFAULT_AGENT_FILE_PROJECTABLE_EXTENSIONS = {".md", ".markdown", ".txt"}
 
 
 def _default_agent_output_line_count(output: str) -> int:
     return len([line for line in output.splitlines() if line.strip()])
+
+
+def _default_agent_output_is_substantial(output: str) -> bool:
+    return (
+        len(output) >= _DEFAULT_AGENT_PROJECTION_MIN_CHARS
+        or _default_agent_output_line_count(output) >= _DEFAULT_AGENT_PROJECTION_MIN_LINES
+    )
 
 
 def _single_default_agent_primary_meta(artifact_metas: list[dict]) -> dict | None:
@@ -2041,6 +2049,25 @@ def _single_default_agent_primary_meta(artifact_metas: list[dict]) -> dict | Non
     if not str(meta.get("artifact_id") or "").strip():
         return None
     return meta
+
+
+def _effective_default_agent_artifact_path(artifact: dict) -> str:
+    return str((artifact or {}).get("path") or (artifact or {}).get("name") or "").strip()
+
+
+def _single_default_agent_file_artifact(tool_result_data: dict) -> tuple[dict, str] | None:
+    artifacts = tool_result_data.get("artifacts")
+    if not isinstance(artifacts, list) or len(artifacts) != 1:
+        return None
+    artifact = artifacts[0] if isinstance(artifacts[0], dict) else None
+    if not artifact:
+        return None
+    artifact_path = _effective_default_agent_artifact_path(artifact)
+    if not artifact_path:
+        return None
+    if Path(artifact_path).suffix.lower() not in _DEFAULT_AGENT_FILE_PROJECTABLE_EXTENSIONS:
+        return None
+    return artifact, artifact_path
 
 
 def project_default_agent_answer(
@@ -2078,6 +2105,93 @@ def project_default_agent_answer(
     }
     return {
         "assistant_text": f"已生成完整结果（约 {line_count} 行 / {char_count} 字），已保存为 Artifact。请在面板中查看完整内容。",
+        "projected": True,
+    }
+
+
+def project_file_backed_default_agent_answer(
+    *,
+    conn,
+    session_id: str,
+    run_id: str,
+    run_status: str,
+    error_text: str,
+    user_visible_output: str,
+    tool_result_data: dict,
+    artifact_metas: list[dict],
+) -> dict:
+    """Short-write a Default Agent answer only when a single durable file carries it."""
+    output = str(tool_result_data.get("output") or user_visible_output or "").strip()
+    fallback_text = str(user_visible_output or tool_result_data.get("output") or "Agent 执行完成。")[:2000]
+
+    if str(run_status or "").strip().lower() != "success":
+        return {"assistant_text": fallback_text, "projected": False}
+    if str(error_text or "").strip():
+        return {"assistant_text": fallback_text, "projected": False}
+    if not output or not _default_agent_output_is_substantial(output):
+        return {"assistant_text": fallback_text, "projected": False}
+    if tool_result_data.get("warnings"):
+        return {"assistant_text": fallback_text, "projected": False}
+    if isinstance(tool_result_data.get("inline_artifact"), dict):
+        return {"assistant_text": fallback_text, "projected": False}
+
+    meta = _single_default_agent_primary_meta(artifact_metas)
+    file_artifact = _single_default_agent_file_artifact(tool_result_data)
+    if not meta or not file_artifact:
+        return {"assistant_text": fallback_text, "projected": False}
+    artifact, artifact_path = file_artifact
+
+    artifact_id = str(meta.get("artifact_id") or "").strip()
+    content_type = str(meta.get("content_type") or "").strip().lower()
+    if content_type not in _DEFAULT_AGENT_PROJECTABLE_CONTENT_TYPES:
+        return {"assistant_text": fallback_text, "projected": False}
+
+    from app.services import session_artifact_service as sas
+
+    row = sas.get_artifact(conn, artifact_id)
+    if not row:
+        return {"assistant_text": fallback_text, "projected": False}
+    if str(row.get("session_id") or "") != str(session_id):
+        return {"assistant_text": fallback_text, "projected": False}
+    if str(row.get("source_type") or "") != "job_run":
+        return {"assistant_text": fallback_text, "projected": False}
+    if str(row.get("source_run_id") or "") != str(run_id):
+        return {"assistant_text": fallback_text, "projected": False}
+    if str(row.get("source_artifact_path") or "").strip() != artifact_path:
+        return {"assistant_text": fallback_text, "projected": False}
+    if str(row.get("content_type") or "").strip().lower() != content_type:
+        return {"assistant_text": fallback_text, "projected": False}
+    if not sas.is_artifact_previewable(row):
+        return {"assistant_text": fallback_text, "projected": False}
+
+    current_version = int(row.get("current_version") or meta.get("current_version") or 1)
+    version_row = sas.get_version_row(conn, artifact_id, current_version)
+    if not version_row:
+        return {"assistant_text": fallback_text, "projected": False}
+
+    artifact_content = str(sas.resolve_content(conn, version_row) or "").strip()
+    if not _default_agent_output_is_substantial(artifact_content):
+        return {"assistant_text": fallback_text, "projected": False}
+
+    line_count = _default_agent_output_line_count(artifact_content)
+    char_count = len(artifact_content)
+    filename = Path(str(artifact.get("name") or artifact_path)).name or artifact_path
+    tool_result_data["answer_projection"] = {
+        "mode": "file_summary_plus_artifact",
+        "auto_open": False,
+        "reason": "single_file_backed_long_output",
+        "artifact_id": artifact_id,
+        "content_type": content_type,
+        "artifact_path": artifact_path,
+        "filename": filename,
+        "line_count": line_count,
+        "char_count": char_count,
+    }
+    return {
+        "assistant_text": (
+            f"已生成完整结果（约 {line_count} 行 / {char_count} 字），已保存为 Artifact：{filename}。\n\n"
+            "你可以在会话文件中查看或下载完整内容。"
+        ),
         "projected": True,
     }
 
@@ -2246,14 +2360,18 @@ async def _handle_default_agent_turn(
         result = _skill_result_holder["result"]
 
         user_visible_output = ""
+        run_status = str(result.get("status") or "success")
+        run_error_text = str(result.get("error") or "")
         try:
             with get_conn() as _summary_conn:
                 _summary_row = fetch_one(
                     _summary_conn,
-                    "SELECT output FROM general_runs WHERE run_id = %s",
+                    "SELECT output, status, error_text FROM general_runs WHERE run_id = %s",
                     (str(result.get("run_id") or run_id_override or ""),),
                 )
             user_visible_output = str((_summary_row or {}).get("output") or "").strip()
+            run_status = str((_summary_row or {}).get("status") or run_status or "success")
+            run_error_text = str((_summary_row or {}).get("error_text") or run_error_text or "")
         except Exception:
             logger.debug("failed to load default-agent persisted output for run_id=%s", run_id_override)
         if user_visible_output:
@@ -2307,6 +2425,27 @@ async def _handle_default_agent_turn(
             tool_result_data=tool_result_data,
             artifact_metas=list(tool_result_data.get("artifact_metas") or []),
         )
+        if not projected_answer.get("projected"):
+            try:
+                with get_conn() as _projection_conn:
+                    file_projected_answer = project_file_backed_default_agent_answer(
+                        conn=_projection_conn,
+                        session_id=session_id,
+                        run_id=str(result.get("run_id") or run_id_override or ""),
+                        run_status=run_status,
+                        error_text=run_error_text,
+                        user_visible_output=user_visible_output,
+                        tool_result_data=tool_result_data,
+                        artifact_metas=list(tool_result_data.get("artifact_metas") or []),
+                    )
+                if file_projected_answer.get("projected"):
+                    projected_answer = file_projected_answer
+            except Exception:
+                logger.exception(
+                    "default-agent: file-backed answer projection failed (session=%s run=%s)",
+                    session_id,
+                    str(result.get("run_id") or run_id_override or ""),
+                )
         tool_result_json = json.dumps(tool_result_data, ensure_ascii=False)
 
         with get_conn() as conn:
