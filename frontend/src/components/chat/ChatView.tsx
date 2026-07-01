@@ -61,6 +61,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
 import {
+  buildDefaultAgentRichPanelData,
   buildRunSkillPanelData,
   collectHiddenPinnedRunDownloads,
   formatArtifactSize,
@@ -1544,6 +1545,11 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
     () => buildRunSkillPanelData(parsedResult, inv.toolCallId),
     [parsedResult, inv.toolCallId],
   );
+  const defaultAgentRichPanelData = useMemo(
+    () => inv.toolName === "default_agent" ? buildDefaultAgentRichPanelData(parsedResult, inv.toolCallId) : null,
+    [inv.toolName, parsedResult, inv.toolCallId],
+  );
+  const defaultAgentPanelData = defaultAgentRichPanelData || panelData;
   const actionRunId = resultRunId || panelData?.storedArtifact?.runId || null;
   const { isSaved, isSaving, saveArtifact } = useSavedArtifacts(canSaveArtifacts ? actionRunId : null);
   const progressEvents = runProgress?.events ?? [];
@@ -1557,14 +1563,22 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
       size_bytes: parsedResult?.inline_artifact?.size_bytes,
     }];
   }, [panelData, parsedResult?.inline_artifact?.size_bytes, resultArtifacts]);
+  const richPanelArtifactPath = defaultAgentRichPanelData?.richArtifact
+    ? defaultAgentRichPanelData.richArtifact.fallback?.path
+      || (defaultAgentRichPanelData.richArtifact.source.kind === "path" ? defaultAgentRichPanelData.richArtifact.source.path : "")
+    : "";
   const defaultAgentActionSlot = inv.toolName === "default_agent"
     && isComplete
-    && ((actionRunId && defaultAgentArtifacts.length > 0) || (panelData && onOpenArtifact))
+    && ((actionRunId && defaultAgentArtifacts.length > 0) || (defaultAgentPanelData && onOpenArtifact))
     ? (
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         {actionRunId && defaultAgentArtifacts.length > 0 ? (
           defaultAgentArtifacts.map((artifact, i) => {
             const filePath = artifact.path || artifact.name;
+            const opensRichPanel = !!defaultAgentRichPanelData?.richArtifact
+              && !!onOpenArtifact
+              && !!richPanelArtifactPath
+              && filePath === richPanelArtifactPath;
             return (
               <React.Fragment key={`${filePath}-${i}`}>
                 <Button
@@ -1572,15 +1586,23 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
                   size="sm"
                   className="min-w-0 max-w-full text-xs"
                   onClick={() => {
+                    if (opensRichPanel && defaultAgentRichPanelData && onOpenArtifact) {
+                      onOpenArtifact(defaultAgentRichPanelData);
+                      return;
+                    }
                     downloadChatArtifact(actionRunId, filePath, artifact.name).catch(
                       (err: unknown) => toast.error(err instanceof Error ? err.message : "下载失败，您可能没有权限访问此文件"),
                     );
                   }}
                 >
-                  <FileText className="mr-1.5 h-3.5 w-3.5 shrink-0" />
-                  <span className="min-w-0 truncate">{artifact.name}</span>
+                  {opensRichPanel ? (
+                    <PanelRightOpen className="mr-1.5 h-3.5 w-3.5 shrink-0" />
+                  ) : (
+                    <FileText className="mr-1.5 h-3.5 w-3.5 shrink-0" />
+                  )}
+                  <span className="min-w-0 truncate">{opensRichPanel ? defaultAgentRichPanelData?.richArtifact?.title || artifact.name : artifact.name}</span>
                   {artifact.size_bytes ? (
-                    <span className="ml-1 shrink-0">({formatArtifactSize(artifact.size_bytes)})</span>
+                    <span className="ml-1 shrink-0">{opensRichPanel ? "· 图表" : `(${formatArtifactSize(artifact.size_bytes)})`}</span>
                   ) : null}
                 </Button>
                 {canSaveArtifacts ? (
@@ -1617,12 +1639,12 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
             );
           })
         ) : null}
-        {panelData && onOpenArtifact ? (
+        {defaultAgentPanelData && onOpenArtifact ? (
           <Button
             variant="link"
             size="sm"
             className="h-auto p-0 text-xs text-primary hover:text-primary/80"
-            onClick={() => onOpenArtifact(panelData)}
+            onClick={() => onOpenArtifact(defaultAgentPanelData)}
           >
             在面板中打开
           </Button>
