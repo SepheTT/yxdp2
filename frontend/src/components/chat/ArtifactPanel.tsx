@@ -24,6 +24,7 @@ import { wrapHtmlArtifact } from "./wrapHtmlArtifact";
 import { shouldKeepOptimisticArtifactContent } from "./artifact-panel-content";
 
 import type { PlateArtifactApi } from "./PlateMarkdownRenderer";
+import type { RichArtifactEntry } from "@/lib/rich-artifacts";
 
 type PlateMarkdownRendererProps = {
   markdown: string;
@@ -110,6 +111,7 @@ export type ArtifactPanelData = {
     filename: string;
     summary?: string;
   };
+  richArtifact?: RichArtifactEntry;
 };
 
 type ArtifactPanelProps = {
