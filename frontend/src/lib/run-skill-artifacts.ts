@@ -1,4 +1,8 @@
 import type { ArtifactMeta, ChatInlineArtifact } from "./api";
+import {
+  validateRichArtifactManifest,
+  type RichArtifactEntry,
+} from "./rich-artifacts";
 
 export type RunSkillArtifactFile = {
   name: string;
@@ -23,6 +27,10 @@ export type RunSkillResultPayload = {
     content_type?: string;
     line_count?: number;
     char_count?: number;
+    rich_primary_id?: string;
+    rich_artifact?: unknown;
+    rich_artifacts?: unknown[];
+    hidden_sidecar_paths?: string[];
   };
   results?: Array<Record<string, unknown>>;
   /** v5: artifact metas embedded in tool_result JSON (stream + replay unified) */
@@ -44,6 +52,7 @@ export type RunSkillPanelData = {
     filename: string;
     summary?: string;
   };
+  richArtifact?: RichArtifactEntry;
 };
 
 export type RunSkillOutputDisplayType = "html" | "markdown" | "text";
@@ -233,6 +242,45 @@ function hasMatchingProducerSelectedProjection(
     && projection.artifact_id === meta.artifact_id;
 }
 
+function richArtifactPathArtifactId(entry: RichArtifactEntry | null): string {
+  if (!entry) return "";
+  if (entry.source.kind === "path") return entry.source.artifactId;
+  return entry.fallback?.artifactId || "";
+}
+
+function normalizeRichProjectionEntry(projection: NonNullable<RunSkillResultPayload["answer_projection"]>): RichArtifactEntry | null {
+  const richArtifacts = Array.isArray(projection.rich_artifacts)
+    ? projection.rich_artifacts
+    : projection.rich_artifact
+      ? [projection.rich_artifact]
+      : [];
+  if (!richArtifacts.length) return null;
+  const manifest = {
+    schema_version: "yxdp2.rich_artifact.v1",
+    producer: "default_agent",
+    primary_artifact_id: projection.rich_primary_id,
+    artifacts: richArtifacts,
+  };
+  const validation = validateRichArtifactManifest(manifest);
+  if (!validation.valid || !validation.primaryId) return null;
+  return validation.entries.find((entry) => entry.id === validation.primaryId) || null;
+}
+
+function hasRichProducerSelectedProjection(
+  parsedResult: RunSkillResultPayload,
+): { entry: RichArtifactEntry; artifactId: string } | null {
+  const projection = parsedResult.answer_projection;
+  if (!projection || typeof projection !== "object") return null;
+  if (projection.mode !== "rich_summary_plus_artifact") return null;
+  if (projection.primary_artifact !== true) return null;
+  if (projection.auto_open !== true) return null;
+  if (typeof projection.artifact_id !== "string" || !projection.artifact_id) return null;
+  const entry = normalizeRichProjectionEntry(projection);
+  const artifactId = richArtifactPathArtifactId(entry);
+  if (!entry || artifactId !== projection.artifact_id) return null;
+  return { entry, artifactId };
+}
+
 export function buildRunSkillPanelData(
   parsedResult: RunSkillResultPayload | null,
   toolCallId: string,
@@ -353,6 +401,29 @@ export function buildDefaultAgentProducerSelectedPanelData(
     artifactId: meta.artifact_id,
     currentVersion: meta.current_version,
     editable: meta.editable,
+  };
+}
+
+export function buildDefaultAgentRichPanelData(
+  parsedResult: RunSkillResultPayload | null,
+  toolCallId: string,
+): RunSkillPanelData | null {
+  if (!parsedResult) return null;
+  const rich = hasRichProducerSelectedProjection(parsedResult);
+  if (!rich) return null;
+  const meta = Array.isArray(parsedResult.artifact_metas)
+    ? parsedResult.artifact_metas.find((candidate) => candidate.artifact_id === rich.artifactId)
+    : undefined;
+  return {
+    id: `rich-${toolCallId}-${rich.entry.id}`,
+    type: "text",
+    code: "",
+    language: rich.entry.artifactType,
+    title: rich.entry.title,
+    artifactId: rich.artifactId,
+    currentVersion: meta?.current_version || 1,
+    editable: false,
+    richArtifact: rich.entry,
   };
 }
 

@@ -3,6 +3,7 @@ import type { ArtifactMeta } from "./api";
 import type { RunProgressState } from "./run-progress";
 import {
   buildDefaultAgentProducerSelectedPanelData,
+  buildDefaultAgentRichPanelData,
   buildRunSkillPanelData,
   isHiddenPinnedRunSkillPart,
   parseRunSkillResult,
@@ -195,6 +196,31 @@ export function primaryArtifactCandidate(
 
   const parsed = getParsedToolResult(invocation);
   if (!parsed) return null;
+
+  if (invocation.toolName === "default_agent") {
+    const richPanelData = buildDefaultAgentRichPanelData(parsed, toolCallId);
+    const richArtifactId = richPanelData?.artifactId;
+    const runId = typeof parsed.run_id === "string" ? parsed.run_id : "";
+    if (richPanelData && richArtifactId && runId) {
+      const meta = (Array.isArray(parsed.artifact_metas) ? parsed.artifact_metas : [])
+        .find((candidate) => candidate.artifact_id === richArtifactId);
+      return {
+        toolCallId,
+        artifactId: richArtifactId,
+        runId,
+        meta: meta || {
+          artifact_id: richArtifactId,
+          title: richPanelData.title || "生成结果",
+          content_type: "text",
+          current_version: richPanelData.currentVersion || 1,
+          editable: false,
+          source_type: "job_run",
+        },
+        panelData: richPanelData,
+        producerSelected: true,
+      };
+    }
+  }
 
   const metas = Array.isArray(parsed.artifact_metas) ? parsed.artifact_metas : [];
   if (metas.length !== 1) return null;

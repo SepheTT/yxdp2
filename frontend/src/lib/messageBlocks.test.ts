@@ -728,6 +728,86 @@ test("file_summary projection does not create a short markdown primary entry", (
   }
 });
 
+test("rich projection creates a default_agent primary entry even with fallback files", () => {
+  const richResult = resultPayload({
+    output: "已生成表格 Artifact。",
+    output_format: "markdown",
+    artifacts: [{ name: "medications.md", path: "medications.md" }],
+    artifact_metas: [meta({ artifact_id: "art-med", content_type: "markdown" })],
+    answer_projection: {
+      mode: "rich_summary_plus_artifact",
+      primary_artifact: true,
+      auto_open: true,
+      artifact_id: "art-med",
+      rich_primary_id: "med-table",
+      rich_artifacts: [{
+        id: "med-table",
+        role: "primary",
+        artifact_type: "table",
+        renderer: "table.v1",
+        title: "药品清单",
+        source: {
+          kind: "inline",
+          spec: {
+            columns: [{ key: "name", label: "药品", type: "text" }],
+            rows: [{ name: "阿司匹林" }],
+          },
+        },
+        fallback: {
+          kind: "path",
+          path: "medications.md",
+          artifact_id: "art-med",
+          content_type: "markdown",
+          title: "medications.md",
+        },
+      }],
+    },
+  });
+
+  const defaultAgentBlocks = deriveMessageBlocks(defaultInput({
+    id: "m-rich-default-agent",
+    role: "assistant",
+    content: "已生成表格 Artifact。",
+    parts: [{
+      type: "tool-invocation",
+      toolInvocation: {
+        toolCallId: "default-agent-rich",
+        toolName: "default_agent",
+        state: "result",
+        result: richResult,
+      },
+    }],
+  }));
+  const runSkillBlocks = deriveMessageBlocks(defaultInput({
+    id: "m-rich-run-skill",
+    role: "assistant",
+    content: "done",
+    parts: [{
+      type: "tool-invocation",
+      toolInvocation: {
+        toolCallId: "run-skill-rich",
+        toolName: "run_skill",
+        state: "result",
+        result: richResult,
+      },
+    }],
+  }));
+
+  assert(defaultAgentBlocks[0].type === "tool");
+  assert(runSkillBlocks[0].type === "tool");
+  if (defaultAgentBlocks[0].type === "tool" && runSkillBlocks[0].type === "tool") {
+    const candidate = defaultAgentBlocks[0].primaryArtifactCandidate;
+    assert(candidate?.artifactId === "art-med");
+    assert(candidate?.producerSelected === true);
+    assert(candidate?.panelData.richArtifact?.renderer === "table.v1");
+    assert(primaryArtifactEntryIdForToolBlock(defaultAgentBlocks[0], {
+      hasOpenArtifactHandler: true,
+      isComplete: true,
+    }) === "art-med");
+    assert(!runSkillBlocks[0].primaryArtifactCandidate);
+  }
+});
+
 test("producer answer projection must match the primary artifact id", () => {
   const output = longText("Mismatched projected text artifact");
   const blocks = deriveMessageBlocks(defaultInput({

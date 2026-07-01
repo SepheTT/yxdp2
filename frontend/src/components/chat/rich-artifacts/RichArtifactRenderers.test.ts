@@ -37,7 +37,7 @@ test("table renderer produces a responsive table with fallback footer", () => {
   assert(html.includes("<table"));
   assert(html.includes("overflow-x-auto"));
   assert(html.includes("阿司匹林"));
-  assert(html.includes("fallback:"));
+  assert(html.includes("完整内容"));
   assert(!html.includes("[object Object]"));
 });
 

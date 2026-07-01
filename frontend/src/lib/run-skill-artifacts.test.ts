@@ -4,6 +4,7 @@
  */
 import {
   buildDefaultAgentProducerSelectedPanelData,
+  buildDefaultAgentRichPanelData,
   buildRunSkillAutoOpenPanelData,
   buildRunSkillPanelData,
   collectHiddenPinnedRunDownloads,
@@ -283,6 +284,103 @@ test("producer-selected helper rejects file summaries, mismatches, and competing
     ...basePayload,
     artifacts: [{ name: "report.md", path: "report.md" }],
   }, "competing-file") === null);
+});
+
+test("rich producer-selected helper builds a rich panel from validated projection", () => {
+  const payload: RunSkillResultPayload = {
+    skill_name: "Default Agent",
+    output: "已生成表格 Artifact。",
+    output_format: "markdown",
+    run_id: "run-1",
+    artifacts: [{ name: "medications.md", path: "medications.md" }],
+    artifact_metas: [
+      {
+        artifact_id: "art-med",
+        title: "medications.md",
+        content_type: "markdown" as const,
+        current_version: 1,
+        editable: true,
+        source_type: "job_run",
+      },
+    ],
+    answer_projection: {
+      mode: "rich_summary_plus_artifact",
+      primary_artifact: true,
+      auto_open: true,
+      artifact_id: "art-med",
+      rich_primary_id: "med-table",
+      rich_artifacts: [{
+        id: "med-table",
+        role: "primary",
+        artifact_type: "table",
+        renderer: "table.v1",
+        title: "药品清单",
+        source: {
+          kind: "inline",
+          spec: {
+            columns: [
+              { key: "name", label: "药品", type: "text" },
+              { key: "dose", label: "用法", type: "text" },
+            ],
+            rows: [{ name: "阿司匹林", dose: "100mg qd" }],
+          },
+        },
+        fallback: {
+          kind: "path",
+          path: "medications.md",
+          artifact_id: "art-med",
+          content_type: "markdown",
+          title: "medications.md",
+        },
+      }],
+    },
+  };
+
+  const panel = buildDefaultAgentRichPanelData(payload, "default-agent-rich");
+  assert(panel?.richArtifact?.renderer === "table.v1");
+  assert(panel?.richArtifact?.source.kind === "inline_table");
+  assert(panel?.artifactId === "art-med");
+  assert(panel?.editable === false);
+});
+
+test("rich producer-selected helper rejects artifact id mismatch", () => {
+  const payload: RunSkillResultPayload = {
+    skill_name: "Default Agent",
+    output: "已生成表格 Artifact。",
+    output_format: "markdown",
+    run_id: "run-1",
+    artifact_metas: [],
+    answer_projection: {
+      mode: "rich_summary_plus_artifact",
+      primary_artifact: true,
+      auto_open: true,
+      artifact_id: "art-other",
+      rich_primary_id: "med-table",
+      rich_artifacts: [{
+        id: "med-table",
+        role: "primary",
+        artifact_type: "table",
+        renderer: "table.v1",
+        title: "药品清单",
+        source: {
+          kind: "inline",
+          spec: {
+            columns: [{ key: "name", label: "药品", type: "text" }],
+            rows: [{ name: "阿司匹林" }],
+          },
+        },
+        fallback: {
+          kind: "path",
+          path: "medications.md",
+          artifact_id: "art-med",
+          content_type: "markdown",
+          title: "medications.md",
+        },
+      }],
+    },
+  };
+
+  assert(buildDefaultAgentRichPanelData(payload, "default-agent-rich-mismatch") === null);
 });
 
 test("getRunSkillOutputDisplayType treats plain text output as directly displayable", () => {

@@ -110,6 +110,34 @@ class TestDefaultAgentAnswerProjection(unittest.TestCase):
     def _long_markdown(self) -> str:
         return "\n".join(f"| {i} | 药品{i} | 用法 |" for i in range(1, 25))
 
+    def _rich_table_manifest(self, *, fallback_path: str = "medications.md") -> str:
+        return json.dumps({
+            "schema_version": "yxdp2.rich_artifact.v1",
+            "producer": "default_agent",
+            "primary_artifact_id": "med-table",
+            "artifacts": [{
+                "id": "med-table",
+                "role": "primary",
+                "artifact_type": "table",
+                "renderer": "table.v1",
+                "title": "药品清单",
+                "source": {
+                    "kind": "inline",
+                    "spec": {
+                        "columns": [
+                            {"key": "name", "label": "药品", "type": "text"},
+                            {"key": "dose", "label": "用法", "type": "text"},
+                        ],
+                        "rows": [
+                            {"name": "阿司匹林", "dose": "100mg qd"},
+                            {"name": "阿托伐他汀", "dose": "20mg qn"},
+                        ],
+                    },
+                },
+                "fallback": {"kind": "path", "path": fallback_path},
+            }],
+        }, ensure_ascii=False)
+
     def _project_file_backed(
         self,
         *,
@@ -174,6 +202,100 @@ class TestDefaultAgentAnswerProjection(unittest.TestCase):
         self.assertEqual(event["artifact_id"], "art-1")
         self.assertEqual(event["content_type"], "markdown")
         self.assertNotIn("content", event)
+
+    def test_sidecar_fallback_filter_hides_manifest_from_bridge_payload(self):
+        from app.api.v1.chat import _hide_default_agent_rich_sidecar_artifacts
+
+        payload = {
+            "artifacts": [
+                {"name": "medications.md", "path": "medications.md"},
+                {"name": "artifact_manifest.json", "path": "/output/artifact_manifest.json"},
+            ],
+        }
+
+        hidden = _hide_default_agent_rich_sidecar_artifacts(payload, error_code="sidecar_split_failed")
+
+        self.assertEqual(hidden, ["artifact_manifest.json"])
+        self.assertEqual(payload["artifacts"], [{"name": "medications.md", "path": "medications.md"}])
+        self.assertEqual(payload["rich_artifact_sidecar"]["paths"], ["artifact_manifest.json"])
+        self.assertEqual(payload["rich_artifact_sidecar"]["error_codes"], ["sidecar_split_failed"])
+
+    def test_default_agent_turn_filters_sidecar_when_split_throws_before_bridge(self):
+        import asyncio
+        from contextlib import nullcontext
+
+        from app.api.v1.chat import _handle_default_agent_turn
+
+        class FakeRequest:
+            async def is_disconnected(self) -> bool:
+                return False
+
+        output = self._long_markdown()
+        tool_result_payload = {
+            "skill_name": "Default Agent",
+            "output": output,
+            "output_format": "markdown",
+            "run_id": "run-1",
+            "artifacts": [
+                {"name": "medications.md", "path": "medications.md"},
+                {"name": "artifact_manifest.json", "path": "artifact_manifest.json"},
+            ],
+        }
+        mock_conn = MagicMock()
+        mock_conn.__enter__ = MagicMock(return_value=mock_conn)
+        mock_conn.__exit__ = MagicMock(return_value=False)
+
+        def fake_fetch_one(_conn, query, _params=()):
+            sql = str(query)
+            if "MAX(seq)" in sql:
+                return {"max_seq": 0}
+            if "SELECT output, status, error_text FROM general_runs" in sql:
+                return {"output": output, "status": "success", "error_text": ""}
+            return {}
+
+        with patch("app.api.v1.chat.get_conn", return_value=mock_conn), \
+             patch("app.api.v1.chat.fetch_all", return_value=[]), \
+             patch("app.api.v1.chat.fetch_one", side_effect=fake_fetch_one), \
+             patch("app.api.v1.chat.append_message"), \
+             patch("app.api.v1.chat.append_tool_result_if_absent"), \
+             patch("app.api.v1.chat.list_general_run_events", return_value=[]), \
+             patch("app.services.default_agent_chat_service.ensure_default_agent_chat_skill", return_value={
+                 "skill_id": "default-agent",
+                 "skill_name": "Default Agent Chat",
+                 "runtime_mode": "deep_agent",
+             }), \
+             patch("app.services.general_run_lifecycle_service.run_heartbeat_sync", return_value=nullcontext()), \
+             patch("app.services.general_task_service.run_skill_sync", return_value={
+                 "run_id": "run-1",
+                 "status": "success",
+                 "output": output,
+                 "artifacts": list(tool_result_payload["artifacts"]),
+             }), \
+             patch("app.services.chat_inline_artifact_service.build_skill_tool_result", return_value=tool_result_payload), \
+             patch("app.services.rich_artifact_manifest.split_rich_artifact_sidecar", side_effect=RuntimeError("boom")), \
+             patch("app.services.chat_inline_artifact_service.bridge_run_artifacts_to_session", return_value=[]) as mock_bridge:
+
+            async def collect() -> list[str]:
+                chunks: list[str] = []
+                async for chunk in _handle_default_agent_turn(
+                    session_id="s1",
+                    session={"session_id": "s1"},
+                    user_message="请输出药品清单",
+                    user_id="u1",
+                    is_admin=False,
+                    request=FakeRequest(),
+                ):
+                    chunks.append(chunk)
+                return chunks
+
+            chunks = asyncio.run(collect())
+
+        self.assertTrue(any('"finishReason": "stop"' in chunk for chunk in chunks))
+        bridge_payload = mock_bridge.call_args.kwargs["tool_result_payload"]
+        paths = [artifact.get("path") or artifact.get("name") for artifact in bridge_payload.get("artifacts") or []]
+        self.assertEqual(paths, ["medications.md"])
+        self.assertEqual(bridge_payload["rich_artifact_sidecar"]["paths"], ["artifact_manifest.json"])
+        self.assertEqual(bridge_payload["rich_artifact_sidecar"]["error_codes"], ["sidecar_split_failed"])
 
     def test_artifact_preview_metadata_rejects_ambiguous_or_non_preview_files(self):
         from app.api.v1.chat import build_default_agent_artifact_preview_metadata
@@ -472,6 +594,94 @@ class TestDefaultAgentAnswerProjection(unittest.TestCase):
         self.assertFalse(result["projected"])
         self.assertNotIn("answer_projection", tool_result_data)
         mock_resolve.assert_not_called()
+
+    def test_projects_valid_rich_artifact_manifest(self):
+        from app.api.v1.chat import project_rich_default_agent_answer
+
+        output = self._long_markdown()
+        tool_result_data = {
+            "skill_name": "助手",
+            "output": output,
+            "output_format": "markdown",
+            "run_id": "run-1",
+            "artifacts": [{"name": "medications.md", "path": "medications.md"}],
+            "artifact_metas": [self._meta(content_type="markdown")],
+        }
+        sidecar_split = {
+            "manifest_content": self._rich_table_manifest(),
+            "sidecar_artifact": {"path": "artifact_manifest.json"},
+            "user_artifacts": tool_result_data["artifacts"],
+            "hidden_sidecar_paths": ["artifact_manifest.json"],
+            "errors": [],
+        }
+
+        with patch("app.services.session_artifact_service.list_session_artifact_rows", return_value=[self._artifact_row()]), \
+             patch("app.services.session_artifact_service.get_version_row", return_value={"content_ref": "run:run-1:path:medications.md"}), \
+             patch("app.services.session_artifact_service.resolve_content", return_value=output), \
+             patch("app.api.v1.chat._is_default_agent_session_artifact_downloadable", return_value=True):
+            result = project_rich_default_agent_answer(
+                conn=MagicMock(),
+                session_id="s1",
+                run_id="run-1",
+                run_status="success",
+                error_text="",
+                user_visible_output=output,
+                tool_result_data=tool_result_data,
+                artifact_metas=tool_result_data["artifact_metas"],
+                sidecar_split=sidecar_split,
+            )
+
+        self.assertTrue(result["projected"])
+        projection = tool_result_data["answer_projection"]
+        self.assertEqual(projection["mode"], "rich_summary_plus_artifact")
+        self.assertTrue(projection["primary_artifact"])
+        self.assertTrue(projection["auto_open"])
+        self.assertEqual(projection["artifact_id"], "art-1")
+        self.assertEqual(projection["rich_primary_id"], "med-table")
+        self.assertEqual(projection["rich_artifact"]["artifact_type"], "table")
+        self.assertEqual(projection["rich_artifact"]["fallback"]["artifact_id"], "art-1")
+        self.assertEqual(projection["hidden_sidecar_paths"], ["artifact_manifest.json"])
+
+    def test_rich_projection_fails_closed_when_manifest_invalid(self):
+        from app.api.v1.chat import project_rich_default_agent_answer
+
+        output = self._long_markdown()
+        tool_result_data = {
+            "skill_name": "助手",
+            "output": output,
+            "output_format": "markdown",
+            "run_id": "run-1",
+            "artifacts": [{"name": "medications.md", "path": "medications.md"}],
+            "artifact_metas": [self._meta(content_type="markdown")],
+        }
+        sidecar_split = {
+            "manifest_content": self._rich_table_manifest(fallback_path="missing.md"),
+            "sidecar_artifact": {"path": "artifact_manifest.json"},
+            "user_artifacts": tool_result_data["artifacts"],
+            "hidden_sidecar_paths": ["artifact_manifest.json"],
+            "errors": [],
+        }
+
+        with patch("app.services.session_artifact_service.list_session_artifact_rows", return_value=[self._artifact_row()]), \
+             patch("app.services.session_artifact_service.get_version_row", return_value={"content_ref": "run:run-1:path:medications.md"}), \
+             patch("app.services.session_artifact_service.resolve_content", return_value=output), \
+             patch("app.api.v1.chat._is_default_agent_session_artifact_downloadable", return_value=True):
+            result = project_rich_default_agent_answer(
+                conn=MagicMock(),
+                session_id="s1",
+                run_id="run-1",
+                run_status="success",
+                error_text="",
+                user_visible_output=output,
+                tool_result_data=tool_result_data,
+                artifact_metas=tool_result_data["artifact_metas"],
+                sidecar_split=sidecar_split,
+            )
+
+        self.assertFalse(result["projected"])
+        self.assertNotIn("answer_projection", tool_result_data)
+        self.assertEqual(result["assistant_text"], output[:2000])
+        self.assertEqual(tool_result_data["rich_artifact_validation"]["valid"], False)
 
 
 class TestPinnedSessionResolve(unittest.TestCase):

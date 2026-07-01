@@ -2024,6 +2024,7 @@ _DEFAULT_AGENT_PROJECTION_MIN_CHARS = 1200
 _DEFAULT_AGENT_PROJECTION_MIN_LINES = 18
 _DEFAULT_AGENT_PROJECTABLE_CONTENT_TYPES = {"markdown", "text"}
 _DEFAULT_AGENT_FILE_PROJECTABLE_EXTENSIONS = {".md", ".markdown", ".txt"}
+_DEFAULT_AGENT_RICH_PROJECTION_MODE = "rich_summary_plus_artifact"
 
 
 def _default_agent_output_line_count(output: str) -> int:
@@ -2069,6 +2070,207 @@ def _single_default_agent_file_artifact(tool_result_data: dict) -> tuple[dict, s
     if Path(artifact_path).suffix.lower() not in _DEFAULT_AGENT_FILE_PROJECTABLE_EXTENSIONS:
         return None
     return artifact, artifact_path
+
+
+def _hide_default_agent_rich_sidecar_artifacts(
+    tool_result_data: dict,
+    *,
+    error_code: str | None = None,
+) -> list[str]:
+    """Remove the internal rich-artifact sidecar from user-visible artifacts.
+
+    This is a fail-closed fallback for the runtime path. The richer
+    split_rich_artifact_sidecar(...) helper handles the happy path and manifest
+    content, but bridge_run_artifacts_to_session must never receive the sidecar
+    even if that helper throws.
+    """
+    from app.services.rich_artifact_manifest import SIDECAR_PATH, normalize_output_path
+
+    artifacts = tool_result_data.get("artifacts")
+    if not isinstance(artifacts, list) or not artifacts:
+        return []
+
+    visible_artifacts: list[dict] = []
+    hidden_paths: list[str] = []
+    for artifact in artifacts:
+        if not isinstance(artifact, dict):
+            visible_artifacts.append(artifact)
+            continue
+        normalized = normalize_output_path(_effective_default_agent_artifact_path(artifact))
+        if normalized == SIDECAR_PATH:
+            hidden_paths.append(normalized)
+            continue
+        visible_artifacts.append(artifact)
+
+    if not hidden_paths:
+        return []
+
+    tool_result_data["artifacts"] = visible_artifacts
+    existing = tool_result_data.get("rich_artifact_sidecar")
+    sidecar_meta = existing if isinstance(existing, dict) else {}
+    paths = list(dict.fromkeys([
+        *[str(p) for p in sidecar_meta.get("paths") or [] if p],
+        *hidden_paths,
+    ]))
+    error_codes = list(dict.fromkeys([
+        *[str(code) for code in sidecar_meta.get("error_codes") or [] if code],
+        *([error_code] if error_code else []),
+    ]))
+    tool_result_data["rich_artifact_sidecar"] = {
+        "hidden": True,
+        "paths": paths,
+        "error_codes": error_codes,
+    }
+    return hidden_paths
+
+
+def _read_default_agent_run_artifact_text(run_id: str, artifact: dict) -> str | None:
+    """Best-effort read for internal sidecar files before session artifact bridge."""
+    from app.services.rich_artifact_manifest import normalize_output_path
+
+    rel_path = normalize_output_path(_effective_default_agent_artifact_path(artifact))
+    if not run_id or not rel_path:
+        return None
+    root = (Path(get_settings().storage_root) / "artifacts" / run_id).resolve()
+    candidate = (root / rel_path).resolve()
+    if candidate != root and not str(candidate).startswith(str(root) + os.sep):
+        return None
+    if not candidate.is_file():
+        return None
+    try:
+        return candidate.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+
+
+def _is_default_agent_session_artifact_downloadable(row: dict) -> bool:
+    from app.services.rich_artifact_manifest import normalize_output_path
+
+    run_id = str(row.get("source_run_id") or "").strip()
+    rel_path = normalize_output_path(row.get("source_artifact_path"))
+    if not run_id or not rel_path:
+        return False
+    root = (Path(get_settings().storage_root) / "artifacts" / run_id).resolve()
+    candidate = (root / rel_path).resolve()
+    if candidate != root and not str(candidate).startswith(str(root) + os.sep):
+        return False
+    return candidate.is_file()
+
+
+def _rich_entry_artifact_id(entry: dict) -> str:
+    source = entry.get("source") if isinstance(entry.get("source"), dict) else {}
+    fallback = entry.get("fallback") if isinstance(entry.get("fallback"), dict) else {}
+    return str(source.get("artifact_id") or fallback.get("artifact_id") or "").strip()
+
+
+def _rich_entry_content_type(entry: dict) -> str:
+    source = entry.get("source") if isinstance(entry.get("source"), dict) else {}
+    fallback = entry.get("fallback") if isinstance(entry.get("fallback"), dict) else {}
+    return str(
+        source.get("content_type")
+        or fallback.get("content_type")
+        or entry.get("artifact_type")
+        or "rich"
+    ).strip().lower()
+
+
+def project_rich_default_agent_answer(
+    *,
+    conn,
+    session_id: str,
+    run_id: str,
+    run_status: str,
+    error_text: str,
+    user_visible_output: str,
+    tool_result_data: dict,
+    artifact_metas: list[dict],
+    sidecar_split: dict | None,
+) -> dict:
+    """Short-write a Default Agent answer only after a validated rich manifest.
+
+    The manifest is display metadata. Content reachability is proven through the
+    normal session_artifacts rows created from the non-sidecar /output files.
+    """
+    output = str(tool_result_data.get("output") or user_visible_output or "").strip()
+    fallback_text = str(user_visible_output or tool_result_data.get("output") or "Agent 执行完成。")[:2000]
+
+    if not sidecar_split or not sidecar_split.get("sidecar_artifact"):
+        return {"assistant_text": fallback_text, "projected": False}
+    if str(run_status or "").strip().lower() != "success":
+        return {"assistant_text": fallback_text, "projected": False}
+    if str(error_text or "").strip():
+        return {"assistant_text": fallback_text, "projected": False}
+    if tool_result_data.get("warnings"):
+        return {"assistant_text": fallback_text, "projected": False}
+    if isinstance(tool_result_data.get("inline_artifact"), dict):
+        return {"assistant_text": fallback_text, "projected": False}
+
+    try:
+        from app.services.rich_artifact_manifest import parse_rich_artifact_manifest
+
+        validation = parse_rich_artifact_manifest(
+            conn=conn,
+            session_id=session_id,
+            run_id=run_id,
+            manifest_content=sidecar_split.get("manifest_content"),
+            sidecar_artifact=sidecar_split.get("sidecar_artifact"),
+            raw_artifacts=list(sidecar_split.get("user_artifacts") or []),
+            tool_result_data=tool_result_data,
+            artifact_metas=artifact_metas,
+            sidecar_errors=list(sidecar_split.get("errors") or []),
+            is_artifact_downloadable=_is_default_agent_session_artifact_downloadable,
+        )
+    except Exception:
+        logger.exception("default-agent: rich artifact validation failed (session=%s run=%s)", session_id, run_id)
+        return {"assistant_text": fallback_text, "projected": False}
+
+    if not validation.get("valid") or not validation.get("primary_id"):
+        tool_result_data["rich_artifact_validation"] = {
+            "valid": False,
+            "error_codes": [str(err.get("code") or "") for err in validation.get("errors") or [] if isinstance(err, dict)],
+            "hidden_sidecar_paths": validation.get("hidden_sidecar_paths") or [],
+        }
+        return {"assistant_text": fallback_text, "projected": False}
+
+    entries = list(validation.get("entries") or [])
+    primary_id = str(validation.get("primary_id") or "")
+    primary_entry = next((entry for entry in entries if str(entry.get("id") or "") == primary_id), None)
+    if not primary_entry:
+        return {"assistant_text": fallback_text, "projected": False}
+
+    artifact_id = _rich_entry_artifact_id(primary_entry)
+    if not artifact_id:
+        return {"assistant_text": fallback_text, "projected": False}
+
+    line_count = _default_agent_output_line_count(output)
+    char_count = len(output)
+    tool_result_data["answer_projection"] = {
+        "mode": _DEFAULT_AGENT_RICH_PROJECTION_MODE,
+        "primary_artifact": True,
+        "auto_open": True,
+        "reason": "validated_rich_artifact_manifest",
+        "artifact_id": artifact_id,
+        "content_type": _rich_entry_content_type(primary_entry),
+        "line_count": line_count,
+        "char_count": char_count,
+        "rich_primary_id": primary_id,
+        "rich_artifact": primary_entry,
+        "rich_artifacts": entries,
+        "hidden_sidecar_paths": validation.get("hidden_sidecar_paths") or [],
+        "metrics": validation.get("metrics") or {},
+    }
+
+    title = str(primary_entry.get("title") or "生成结果").strip() or "生成结果"
+    type_label = {
+        "table": "表格",
+        "chart": "图表",
+        "document": "文档",
+        "file": "文件",
+    }.get(str(primary_entry.get("artifact_type") or ""), "结果")
+    return {
+        "assistant_text": f"已生成 {type_label} Artifact：{title}。请在面板中查看完整内容。",
+        "projected": True,
+    }
 
 
 def build_default_agent_artifact_preview_metadata(
@@ -2433,6 +2635,32 @@ async def _handle_default_agent_turn(
             if user_visible_output:
                 inline_artifact["summary"] = user_visible_output[:50000]
         tool_result_data["skill_name"] = "助手"
+        actual_run_id = str(result.get("run_id") or run_id_override or "")
+
+        rich_sidecar_split: dict | None = None
+        try:
+            from app.services.rich_artifact_manifest import split_rich_artifact_sidecar
+
+            raw_artifacts = list(tool_result_data.get("artifacts") or [])
+            rich_sidecar_split = split_rich_artifact_sidecar(
+                raw_artifacts=raw_artifacts,
+                read_sidecar_content=lambda artifact: _read_default_agent_run_artifact_text(actual_run_id, artifact),
+            )
+            if rich_sidecar_split.get("sidecar_artifact"):
+                tool_result_data["artifacts"] = list(rich_sidecar_split.get("user_artifacts") or [])
+                tool_result_data["rich_artifact_sidecar"] = {
+                    "hidden": True,
+                    "paths": rich_sidecar_split.get("hidden_sidecar_paths") or [],
+                    "error_codes": [
+                        str(err.get("code") or "")
+                        for err in rich_sidecar_split.get("errors") or []
+                        if isinstance(err, dict)
+                    ],
+                }
+        except Exception:
+            logger.exception("default-agent: rich artifact sidecar split failed (session=%s run=%s)", session_id, actual_run_id)
+            _hide_default_agent_rich_sidecar_artifacts(tool_result_data, error_code="sidecar_split_failed")
+            rich_sidecar_split = None
 
         try:
             from app.services.chat_inline_artifact_service import bridge_run_artifacts_to_session
@@ -2442,7 +2670,7 @@ async def _handle_default_agent_turn(
                     _bridge_conn,
                     session_id=session_id,
                     user_id=user_id,
-                    run_id=str(result.get("run_id") or run_id_override or ""),
+                    run_id=actual_run_id,
                     skill_name="Default Agent",
                     tool_result_payload=tool_result_data,
                 )
@@ -2454,18 +2682,42 @@ async def _handle_default_agent_turn(
                 "default-agent: bridge_run_artifacts_to_session failed (session=%s)", session_id
             )
 
-        projected_answer = project_default_agent_answer(
-            user_visible_output=user_visible_output,
-            tool_result_data=tool_result_data,
-            artifact_metas=list(tool_result_data.get("artifact_metas") or []),
-        )
+        projected_answer = {"assistant_text": str(user_visible_output or tool_result_data.get("output") or "Agent 执行完成。")[:2000], "projected": False}
+        if rich_sidecar_split and rich_sidecar_split.get("sidecar_artifact"):
+            try:
+                with get_conn() as _rich_projection_conn:
+                    rich_projected_answer = project_rich_default_agent_answer(
+                        conn=_rich_projection_conn,
+                        session_id=session_id,
+                        run_id=actual_run_id,
+                        run_status=run_status,
+                        error_text=run_error_text,
+                        user_visible_output=user_visible_output,
+                        tool_result_data=tool_result_data,
+                        artifact_metas=list(tool_result_data.get("artifact_metas") or []),
+                        sidecar_split=rich_sidecar_split,
+                    )
+                if rich_projected_answer.get("projected"):
+                    projected_answer = rich_projected_answer
+            except Exception:
+                logger.exception(
+                    "default-agent: rich answer projection failed (session=%s run=%s)",
+                    session_id,
+                    actual_run_id,
+                )
+        if not projected_answer.get("projected"):
+            projected_answer = project_default_agent_answer(
+                user_visible_output=user_visible_output,
+                tool_result_data=tool_result_data,
+                artifact_metas=list(tool_result_data.get("artifact_metas") or []),
+            )
         if not projected_answer.get("projected"):
             try:
                 with get_conn() as _projection_conn:
                     file_projected_answer = project_file_backed_default_agent_answer(
                         conn=_projection_conn,
                         session_id=session_id,
-                        run_id=str(result.get("run_id") or run_id_override or ""),
+                        run_id=actual_run_id,
                         run_status=run_status,
                         error_text=run_error_text,
                         user_visible_output=user_visible_output,
@@ -2478,9 +2730,8 @@ async def _handle_default_agent_turn(
                 logger.exception(
                     "default-agent: file-backed answer projection failed (session=%s run=%s)",
                     session_id,
-                    str(result.get("run_id") or run_id_override or ""),
+                    actual_run_id,
                 )
-        actual_run_id = str(result.get("run_id") or run_id_override or "")
         artifact_preview = build_default_agent_artifact_preview_metadata(
             tool_call_id=tool_call_id,
             run_id=actual_run_id,
