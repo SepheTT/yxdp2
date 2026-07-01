@@ -76,6 +76,46 @@ def format_run_progress(tool_call_id: str, run_id: str, events: list[dict]) -> s
     )
 
 
+def format_artifact_preview_event(
+    *,
+    phase: str,
+    tool_call_id: str,
+    run_id: str,
+    preview_id: str,
+    title: str,
+    content_type: str,
+    language: str,
+    artifact_path: str,
+    source: str = "default_agent",
+    can_auto_open: bool | None = None,
+    artifact_id: str | None = None,
+    message: str | None = None,
+) -> str:
+    """2: metadata-only artifact preview event.
+
+    C3-lite intentionally does not include preview content snapshots here.
+    """
+    payload: dict = {
+        "type": "artifact_preview",
+        "phase": phase,
+        "toolCallId": tool_call_id,
+        "runId": run_id,
+        "previewId": preview_id,
+        "source": source,
+        "title": title,
+        "contentType": content_type,
+        "language": language,
+        "artifactPath": artifact_path,
+    }
+    if can_auto_open is not None:
+        payload["canAutoOpen"] = bool(can_auto_open)
+    if artifact_id:
+        payload["artifactId"] = artifact_id
+    if message:
+        payload["message"] = message
+    return format_data_part([payload])
+
+
 def data_stream_headers() -> dict[str, str]:
     return {
         "Content-Type": "text/plain; charset=utf-8",

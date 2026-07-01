@@ -80,6 +80,13 @@ import {
   type PrimaryArtifactEntry,
 } from "@/lib/messageBlocks";
 import {
+  isArtifactPreviewEvent,
+  liveArtifactPanelData,
+  persistedPanelDataFromPreview,
+  reduceLiveArtifactPreviewEvent,
+  type LiveArtifactPreviewState,
+} from "@/lib/liveArtifactPreview";
+import {
   isToolInvocationComplete,
   mergeRunProgressByToolCall,
   pickLatestActiveRunProgress,
@@ -188,10 +195,17 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
     onArtifactOpen?.();
   }, [_rawOpenArtifact, onArtifactOpen]);
   const primaryArtifactAutoOpenBlockedRef = useRef(false);
+  const blockedLivePreviewIdsRef = useRef<Set<string>>(new Set());
+  const autoOpenedLivePreviewIdsRef = useRef<Set<string>>(new Set());
+  const [liveArtifactPreviews, setLiveArtifactPreviews] = useState<LiveArtifactPreviewState>({});
+  const liveArtifactPreviewsRef = useRef<LiveArtifactPreviewState>({});
   const closeArtifactFromUser = useCallback(() => {
     primaryArtifactAutoOpenBlockedRef.current = true;
+    if (artifactData?.livePreviewId) {
+      blockedLivePreviewIdsRef.current.add(artifactData.livePreviewId);
+    }
     closeArtifact();
-  }, [closeArtifact]);
+  }, [artifactData?.livePreviewId, closeArtifact]);
   // Artifact feature flag — from session response (no extra /features fetch)
   const chatArtifactsEnabled = session.artifactsEnabled ?? false;
   const [runProgressByToolCall, setRunProgressByToolCall] = useState<Record<string, RunProgressState>>(initialRunProgressByToolCall);
@@ -328,6 +342,10 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   statusRef.current = status;
 
   useEffect(() => {
+    liveArtifactPreviewsRef.current = liveArtifactPreviews;
+  }, [liveArtifactPreviews]);
+
+  useEffect(() => {
     if (historyReplayHandledRef.current) return;
 
     const initialMessageIds = initialMessageIdsRef.current;
@@ -370,6 +388,8 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   useEffect(() => {
     if (!data || data.length === 0) return;
     const parts = (data as unknown[]).flatMap((item) => Array.isArray(item) ? item : [item]);
+    let nextLivePreviewState = liveArtifactPreviewsRef.current;
+    let livePreviewStateChanged = false;
     for (const part of parts) {
       if (!part || typeof part !== "object") continue;
       const errPart = (part as Record<string, unknown>)?.type === "error"
@@ -397,8 +417,47 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
           });
         }
       }
+      if (isArtifactPreviewEvent(part)) {
+        const previous = nextLivePreviewState;
+        nextLivePreviewState = reduceLiveArtifactPreviewEvent(nextLivePreviewState, part);
+        if (nextLivePreviewState !== previous) {
+          livePreviewStateChanged = true;
+        }
+        const previewId = typeof part.previewId === "string" ? part.previewId : "";
+        const preview = previewId ? nextLivePreviewState[previewId] : undefined;
+        if (!preview) continue;
+
+        if (
+          part.phase === "start"
+          && part.canAutoOpen === true
+          && !artifactOpen
+          && !primaryArtifactAutoOpenBlockedRef.current
+          && !blockedLivePreviewIdsRef.current.has(preview.previewId)
+          && !autoOpenedLivePreviewIdsRef.current.has(preview.previewId)
+          && Boolean(hydratedRef.current)
+          && (statusRef.current === "streaming" || statusRef.current === "submitted")
+        ) {
+          autoOpenedLivePreviewIdsRef.current.add(preview.previewId);
+          openArtifact(liveArtifactPanelData(preview));
+        }
+
+        if (
+          part.phase === "finish"
+          && artifactData?.livePreviewId === preview.previewId
+          && !blockedLivePreviewIdsRef.current.has(preview.previewId)
+        ) {
+          const persistedPanel = persistedPanelDataFromPreview(preview);
+          if (persistedPanel) {
+            openArtifact(persistedPanel);
+          }
+        }
+      }
     }
-  }, [data]);
+    if (livePreviewStateChanged) {
+      liveArtifactPreviewsRef.current = nextLivePreviewState;
+      setLiveArtifactPreviews(nextLivePreviewState);
+    }
+  }, [artifactData?.livePreviewId, artifactOpen, data, openArtifact]);
 
   const scrollToBottom = useCallback(() => {
     const el = scrollRef.current;
@@ -616,6 +675,10 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       setStreamError(null);
       userStoppedRef.current = false;
       primaryArtifactAutoOpenBlockedRef.current = false;
+      blockedLivePreviewIdsRef.current.clear();
+      autoOpenedLivePreviewIdsRef.current.clear();
+      liveArtifactPreviewsRef.current = {};
+      setLiveArtifactPreviews({});
       shouldFollowScrollRef.current = true;
       // Drop any leftover Stop intent — a new submit should NEVER inherit
       // a pending cancel from a prior run that we couldn't reach in time.
@@ -769,6 +832,10 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       setMessages([]);
       shouldFollowScrollRef.current = true;
       primaryArtifactAutoOpenBlockedRef.current = false;
+      blockedLivePreviewIdsRef.current.clear();
+      autoOpenedLivePreviewIdsRef.current.clear();
+      liveArtifactPreviewsRef.current = {};
+      setLiveArtifactPreviews({});
       closeArtifact();
     } catch {
       // silently ignore

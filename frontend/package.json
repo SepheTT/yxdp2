@@ -13,7 +13,7 @@
     "start": "NEXT_DIST_DIR=.next-build next start --hostname 0.0.0.0 --port 3000",
     "test:e2e": "playwright test",
     "test:e2e:case-platform-samples": "playwright test tests/e2e/case-platform-sample-skills.spec.ts",
-    "test:artifacts": "tsx src/components/chat/parseArtifacts.test.ts && tsx src/components/chat/__tests__/detectExternalResources.test.ts && tsx src/components/chat/__tests__/wrapHtmlArtifact.test.ts && tsx src/components/chat/artifact-panel-content.test.ts && tsx src/lib/run-skill-artifacts.test.ts && tsx src/lib/artifact-file-types.test.ts && tsx src/lib/messageBlocks.test.ts && tsx src/components/kb/__tests__/classifyChunkContent.test.ts",
+    "test:artifacts": "tsx src/components/chat/parseArtifacts.test.ts && tsx src/components/chat/__tests__/detectExternalResources.test.ts && tsx src/components/chat/__tests__/wrapHtmlArtifact.test.ts && tsx src/components/chat/artifact-panel-content.test.ts && tsx src/lib/run-skill-artifacts.test.ts && tsx src/lib/artifact-file-types.test.ts && tsx src/lib/messageBlocks.test.ts && tsx src/lib/liveArtifactPreview.test.ts && tsx src/components/kb/__tests__/classifyChunkContent.test.ts",
     "test:capability-matrix": "tsx \"src/app/(admin)/skill-platform/capabilities/__tests__/CapabilityMatrixClient.test.tsx\"",
     "test:skill-assets": "tsx src/lib/skill-assets.test.ts",
     "test:skill-builder": "tsx src/components/skill-editor/regressionGateUtils.test.ts && tsx src/components/skill-editor/archetypeBundle.test.ts && tsx src/components/skill-editor/skillOverview.test.ts",

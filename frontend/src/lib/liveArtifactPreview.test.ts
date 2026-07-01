@@ -1,0 +1,137 @@
+/**
+ * Pure function tests for live artifact preview state.
+ * Run with: npx tsx src/lib/liveArtifactPreview.test.ts
+ */
+import {
+  isArtifactPreviewEvent,
+  liveArtifactPanelData,
+  persistedPanelDataFromPreview,
+  reduceLiveArtifactPreviewEvent,
+  type LiveArtifactPreviewState,
+} from "./liveArtifactPreview";
+
+let passed = 0;
+let failed = 0;
+
+function test(name: string, fn: () => void) {
+  try {
+    fn();
+    passed++;
+    console.log(`  ✓ ${name}`);
+  } catch (e) {
+    failed++;
+    console.log(`  ✗ ${name}`);
+    console.log(`    ${e}`);
+  }
+}
+
+function assert(condition: boolean, msg = "assertion failed") {
+  if (!condition) throw new Error(msg);
+}
+
+const startEvent = {
+  type: "artifact_preview",
+  phase: "start",
+  toolCallId: "tool-1",
+  runId: "run-1",
+  previewId: "preview-1",
+  source: "default_agent",
+  title: "药品清单",
+  contentType: "markdown",
+  language: "markdown",
+  artifactPath: "drugs.md",
+  canAutoOpen: true,
+} as const;
+
+console.log("liveArtifactPreview tests:");
+
+test("accepts default_agent artifact preview events", () => {
+  assert(isArtifactPreviewEvent(startEvent));
+  assert(!isArtifactPreviewEvent({ ...startEvent, source: "run_skill" }));
+  assert(!isArtifactPreviewEvent({ ...startEvent, phase: "unknown" }));
+});
+
+test("start creates a running shell only when canAutoOpen is true", () => {
+  const state = reduceLiveArtifactPreviewEvent({}, startEvent);
+  const preview = state["preview-1"];
+  assert(preview.status === "running");
+  assert(preview.canAutoOpen === true);
+  assert(preview.artifactPath === "drugs.md");
+
+  const bookkeeping = reduceLiveArtifactPreviewEvent({}, {
+    ...startEvent,
+    previewId: "preview-2",
+    canAutoOpen: false,
+  });
+  assert(bookkeeping["preview-2"].status === "finalizing");
+  assert(bookkeeping["preview-2"].canAutoOpen === false);
+});
+
+test("snapshot is ignored in C3-lite", () => {
+  const state = reduceLiveArtifactPreviewEvent({}, startEvent);
+  const next = reduceLiveArtifactPreviewEvent(state, {
+    ...startEvent,
+    phase: "snapshot",
+    content: "# should be ignored",
+  });
+  assert(next === state);
+});
+
+test("finish marks finalized and produces persisted panel data", () => {
+  let state: LiveArtifactPreviewState = reduceLiveArtifactPreviewEvent({}, startEvent);
+  state = reduceLiveArtifactPreviewEvent(state, {
+    ...startEvent,
+    phase: "finish",
+    artifactId: "art-1",
+  });
+  const preview = state["preview-1"];
+  assert(preview.status === "finalized");
+  assert(preview.artifactId === "art-1");
+  const panel = persistedPanelDataFromPreview(preview);
+  assert(panel?.artifactId === "art-1");
+  assert(panel?.type === "markdown");
+});
+
+test("error and cancelled preserve last good content", () => {
+  let state: LiveArtifactPreviewState = reduceLiveArtifactPreviewEvent({}, startEvent);
+  state = {
+    ...state,
+    "preview-1": {
+      ...state["preview-1"],
+      lastGoodContent: "current content",
+    },
+  };
+  state = reduceLiveArtifactPreviewEvent(state, {
+    ...startEvent,
+    phase: "cancelled",
+    message: "用户已取消",
+  });
+  assert(state["preview-1"].status === "cancelled");
+  assert(state["preview-1"].lastGoodContent === "current content");
+
+  state = reduceLiveArtifactPreviewEvent(state, {
+    ...startEvent,
+    phase: "error",
+    message: "失败",
+  });
+  assert(state["preview-1"].status === "error");
+  assert(state["preview-1"].lastGoodContent === "current content");
+});
+
+test("live panel data uses live artifact id and status", () => {
+  const state = reduceLiveArtifactPreviewEvent({}, startEvent);
+  const panel = liveArtifactPanelData(state["preview-1"]);
+  assert(panel.artifactId === "live-preview-1");
+  assert(panel.livePreviewId === "preview-1");
+  assert(panel.liveStatus === "running");
+  assert(panel.liveArtifactPath === "drugs.md");
+});
+
+test("events without required ids or path are ignored", () => {
+  assert(Object.keys(reduceLiveArtifactPreviewEvent({}, { ...startEvent, previewId: "" })).length === 0);
+  const noPath = reduceLiveArtifactPreviewEvent({}, { ...startEvent, artifactPath: "" });
+  assert(Object.keys(noPath).length === 0);
+});
+
+console.log(`\n${passed} passed, ${failed} failed`);
+if (failed > 0) process.exit(1);

@@ -38,6 +38,28 @@ class TestDataStreamFormat(unittest.TestCase):
         parsed = json.loads(result[2:].strip())
         self.assertEqual(parsed, [{"type": "keepalive"}])
 
+    def test_format_artifact_preview_event_is_metadata_only(self):
+        from app.llm.data_stream_format import format_artifact_preview_event
+
+        result = format_artifact_preview_event(
+            phase="start",
+            tool_call_id="tool-1",
+            run_id="run-1",
+            preview_id="preview-1",
+            title="药品清单",
+            content_type="markdown",
+            language="markdown",
+            artifact_path="medications.md",
+            can_auto_open=False,
+        )
+
+        self.assertTrue(result.startswith("2:"))
+        parsed = json.loads(result[2:].strip())
+        self.assertEqual(parsed[0]["type"], "artifact_preview")
+        self.assertEqual(parsed[0]["phase"], "start")
+        self.assertFalse(parsed[0]["canAutoOpen"])
+        self.assertNotIn("content", parsed[0])
+
     def test_format_finish(self):
         from app.llm.data_stream_format import format_finish
 
@@ -128,6 +150,70 @@ class TestDefaultAgentAnswerProjection(unittest.TestCase):
                 tool_result_data=payload,
                 artifact_metas=metas,
             )
+
+    def test_builds_metadata_only_artifact_preview_for_single_file(self):
+        from app.api.v1.chat import build_default_agent_artifact_preview_metadata
+
+        payload = {
+            "run_id": "run-1",
+            "skill_name": "助手",
+            "artifacts": [{"name": "medications.md", "path": "medications.md"}],
+        }
+
+        event = build_default_agent_artifact_preview_metadata(
+            tool_call_id="tool-1",
+            run_id="run-1",
+            tool_result_data=payload,
+            artifact_metas=[self._meta(content_type="markdown", title="药品清单")],
+        )
+
+        self.assertIsNotNone(event)
+        assert event is not None
+        self.assertTrue(event["preview_id"].startswith("preview-"))
+        self.assertEqual(event["artifact_path"], "medications.md")
+        self.assertEqual(event["artifact_id"], "art-1")
+        self.assertEqual(event["content_type"], "markdown")
+        self.assertNotIn("content", event)
+
+    def test_artifact_preview_metadata_rejects_ambiguous_or_non_preview_files(self):
+        from app.api.v1.chat import build_default_agent_artifact_preview_metadata
+
+        base_payload = {
+            "run_id": "run-1",
+            "skill_name": "助手",
+            "artifacts": [{"name": "medications.md", "path": "medications.md"}],
+        }
+
+        self.assertIsNone(build_default_agent_artifact_preview_metadata(
+            tool_call_id="tool-1",
+            run_id="run-1",
+            tool_result_data={**base_payload, "artifacts": [
+                {"name": "a.md", "path": "a.md"},
+                {"name": "b.md", "path": "b.md"},
+            ]},
+            artifact_metas=[self._meta(content_type="markdown")],
+        ))
+        self.assertIsNone(build_default_agent_artifact_preview_metadata(
+            tool_call_id="tool-1",
+            run_id="run-1",
+            tool_result_data={**base_payload, "artifacts": [{"name": "table.csv", "path": "table.csv"}]},
+            artifact_metas=[self._meta(content_type="markdown")],
+        ))
+        self.assertIsNone(build_default_agent_artifact_preview_metadata(
+            tool_call_id="tool-1",
+            run_id="run-1",
+            tool_result_data=base_payload,
+            artifact_metas=[
+                self._meta(content_type="markdown"),
+                self._meta(artifact_id="art-2", content_type="markdown"),
+            ],
+        ))
+        self.assertIsNone(build_default_agent_artifact_preview_metadata(
+            tool_call_id="tool-1",
+            run_id="run-1",
+            tool_result_data={**base_payload, "skill_name": "药学技能"},
+            artifact_metas=[self._meta(content_type="markdown")],
+        ))
 
     def test_projects_long_output_with_single_primary_artifact_meta(self):
         from app.api.v1.chat import project_default_agent_answer

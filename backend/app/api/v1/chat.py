@@ -94,6 +94,7 @@ def _resolve_run_skill_timeout(tc_args: dict) -> int:
         return _RUN_SKILL_TIMEOUT_DEFAULT
 from app.llm.data_stream_format import (
     data_stream_headers,
+    format_artifact_preview_event,
     format_data_part,
     format_finish,
     format_keepalive,
@@ -2070,6 +2071,39 @@ def _single_default_agent_file_artifact(tool_result_data: dict) -> tuple[dict, s
     return artifact, artifact_path
 
 
+def build_default_agent_artifact_preview_metadata(
+    *,
+    tool_call_id: str,
+    run_id: str,
+    tool_result_data: dict,
+    artifact_metas: list[dict],
+) -> dict | None:
+    if str(tool_result_data.get("skill_name") or "") not in {"助手", "Default Agent"}:
+        return None
+    meta = _single_default_agent_primary_meta(artifact_metas)
+    if not meta:
+        return None
+    file_artifact = _single_default_agent_file_artifact(tool_result_data)
+    if not file_artifact:
+        return None
+    artifact, artifact_path = file_artifact
+    content_type = str(meta.get("content_type") or "").lower()
+    if content_type not in _DEFAULT_AGENT_PROJECTABLE_CONTENT_TYPES:
+        return None
+    artifact_id = str(meta.get("artifact_id") or "").strip()
+    if not artifact_id:
+        return None
+    preview_seed = f"{tool_call_id}:{run_id}:{artifact_path}:{artifact_id}"
+    return {
+        "preview_id": f"preview-{uuid.uuid5(uuid.NAMESPACE_URL, preview_seed).hex[:16]}",
+        "title": str(meta.get("title") or artifact.get("name") or Path(artifact_path).name or "生成结果"),
+        "content_type": content_type,
+        "language": content_type,
+        "artifact_path": artifact_path,
+        "artifact_id": artifact_id,
+    }
+
+
 def project_default_agent_answer(
     *,
     user_visible_output: str,
@@ -2446,6 +2480,13 @@ async def _handle_default_agent_turn(
                     session_id,
                     str(result.get("run_id") or run_id_override or ""),
                 )
+        actual_run_id = str(result.get("run_id") or run_id_override or "")
+        artifact_preview = build_default_agent_artifact_preview_metadata(
+            tool_call_id=tool_call_id,
+            run_id=actual_run_id,
+            tool_result_data=tool_result_data,
+            artifact_metas=list(tool_result_data.get("artifact_metas") or []),
+        )
         tool_result_json = json.dumps(tool_result_data, ensure_ascii=False)
 
         with get_conn() as conn:
@@ -2456,7 +2497,33 @@ async def _handle_default_agent_turn(
                 tool_call_id=tool_call_id,
             )
 
+        if artifact_preview:
+            yield format_artifact_preview_event(
+                phase="start",
+                tool_call_id=tool_call_id,
+                run_id=actual_run_id,
+                preview_id=artifact_preview["preview_id"],
+                title=artifact_preview["title"],
+                content_type=artifact_preview["content_type"],
+                language=artifact_preview["language"],
+                artifact_path=artifact_preview["artifact_path"],
+                can_auto_open=False,
+            )
+
         yield format_tool_result(tool_call_id, tool_result_json)
+
+        if artifact_preview:
+            yield format_artifact_preview_event(
+                phase="finish",
+                tool_call_id=tool_call_id,
+                run_id=actual_run_id,
+                preview_id=artifact_preview["preview_id"],
+                title=artifact_preview["title"],
+                content_type=artifact_preview["content_type"],
+                language=artifact_preview["language"],
+                artifact_path=artifact_preview["artifact_path"],
+                artifact_id=artifact_preview["artifact_id"],
+            )
 
         duration_ms = int((_time.time() - t0) * 1000)
         summary = str(projected_answer.get("assistant_text") or "Agent 执行完成。")
