@@ -55,6 +55,10 @@ function longText(label = "Drug list"): string {
   return Array.from({ length: 20 }, (_, i) => `${i + 1}. ${label} ${i + 1}`).join("\n");
 }
 
+function shortMultilineMarkdown(label = "Drug list"): string {
+  return Array.from({ length: 24 }, (_, i) => `${i + 1}. ${label} ${i + 1}`).join("\n");
+}
+
 function resultPayload(overrides: Record<string, unknown> = {}): string {
   return JSON.stringify({
     skill_name: "助手",
@@ -488,6 +492,7 @@ test("duplicate text is suppressed only after a visible artifact entry is emitte
       isComplete: true,
     });
     assert(entryId === "art-1");
+    if (!entryId) throw new Error("expected primary artifact entry id");
 
     assert(shouldSuppressDuplicateTextBlock(blocks[1], new Set([entryId])));
   }
@@ -628,6 +633,98 @@ test("producer answer projection marks matching primary artifact candidate for a
   if (blocks[0].type === "tool") {
     assert(blocks[0].primaryArtifactCandidate?.artifactId === "art-text");
     assert(blocks[0].primaryArtifactCandidate?.producerSelected === true);
+  }
+});
+
+test("producer-selected short multiline markdown can be a default_agent primary entry", () => {
+  const output = shortMultilineMarkdown("Rx");
+  assert(output.length < 500);
+  const projectedResult = resultPayload({
+    output,
+    output_format: "markdown",
+    artifact_metas: [meta({ content_type: "markdown", artifact_id: "art-markdown" })],
+    answer_projection: {
+      mode: "summary_plus_artifact",
+      primary_artifact: true,
+      auto_open: true,
+      artifact_id: "art-markdown",
+    },
+  });
+
+  const defaultAgentBlocks = deriveMessageBlocks(defaultInput({
+    id: "m-producer-short-markdown",
+    role: "assistant",
+    content: "已生成完整结果，已保存为 Artifact。",
+    parts: [{
+      type: "tool-invocation",
+      toolInvocation: {
+        toolCallId: "default-agent-short-markdown",
+        toolName: "default_agent",
+        state: "result",
+        result: projectedResult,
+      },
+    }],
+  }));
+  const runSkillBlocks = deriveMessageBlocks(defaultInput({
+    id: "m-run-skill-short-markdown",
+    role: "assistant",
+    content: "done",
+    parts: [{
+      type: "tool-invocation",
+      toolInvocation: {
+        toolCallId: "run-skill-short-markdown",
+        toolName: "run_skill",
+        state: "result",
+        result: projectedResult,
+      },
+    }],
+  }));
+
+  assert(defaultAgentBlocks[0].type === "tool");
+  assert(runSkillBlocks[0].type === "tool");
+  if (defaultAgentBlocks[0].type === "tool" && runSkillBlocks[0].type === "tool") {
+    assert(defaultAgentBlocks[0].primaryArtifactCandidate?.artifactId === "art-markdown");
+    assert(defaultAgentBlocks[0].primaryArtifactCandidate?.producerSelected === true);
+    assert(defaultAgentBlocks[0].primaryArtifactCandidate?.panelData.type === "markdown");
+    assert(defaultAgentBlocks[0].primaryArtifactCandidate?.panelData.code === output);
+    assert(primaryArtifactEntryIdForToolBlock(defaultAgentBlocks[0], {
+      hasOpenArtifactHandler: true,
+      isComplete: true,
+    }) === "art-markdown");
+    assert(!runSkillBlocks[0].primaryArtifactCandidate);
+  }
+});
+
+test("file_summary projection does not create a short markdown primary entry", () => {
+  const output = shortMultilineMarkdown("Fs");
+  const blocks = deriveMessageBlocks(defaultInput({
+    id: "m-file-summary-short-markdown",
+    role: "assistant",
+    content: "已生成文件。",
+    parts: [{
+      type: "tool-invocation",
+      toolInvocation: {
+        toolCallId: "default-agent-file-summary",
+        toolName: "default_agent",
+        state: "result",
+        result: resultPayload({
+          output,
+          output_format: "markdown",
+          artifact_metas: [meta({ content_type: "markdown", artifact_id: "art-file-summary" })],
+          answer_projection: {
+            mode: "file_summary_plus_artifact",
+            primary_artifact: false,
+            auto_open: false,
+            artifact_id: "art-file-summary",
+          },
+        }),
+      },
+    }],
+  }));
+
+  assert(blocks[0].type === "tool");
+  if (blocks[0].type === "tool") {
+    assert(!blocks[0].primaryArtifactCandidate);
   }
 });
 

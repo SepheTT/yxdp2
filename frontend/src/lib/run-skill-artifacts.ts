@@ -207,6 +207,32 @@ function isSubstantialTextOutput(output: string): boolean {
   return output.split(/\r\n?|\n/).filter((line) => line.trim()).length >= 18;
 }
 
+function isMatchingSingleJobRunMeta(
+  parsedResult: RunSkillResultPayload,
+  meta: ArtifactMeta | null,
+  contentType: "markdown" | "text",
+): meta is ArtifactMeta {
+  if (!meta) return false;
+  if (!Array.isArray(parsedResult.artifact_metas) || parsedResult.artifact_metas.length !== 1) return false;
+  if (Array.isArray(parsedResult.artifacts) && parsedResult.artifacts.length > 0) return false;
+  return meta.source_type === "job_run"
+    && meta.content_type === contentType
+    && typeof meta.artifact_id === "string"
+    && meta.artifact_id.length > 0;
+}
+
+function hasMatchingProducerSelectedProjection(
+  parsedResult: RunSkillResultPayload,
+  meta: ArtifactMeta,
+): boolean {
+  const projection = parsedResult.answer_projection;
+  if (!projection || typeof projection !== "object") return false;
+  return projection.mode === "summary_plus_artifact"
+    && projection.primary_artifact === true
+    && projection.auto_open === true
+    && projection.artifact_id === meta.artifact_id;
+}
+
 export function buildRunSkillPanelData(
   parsedResult: RunSkillResultPayload | null,
   toolCallId: string,
@@ -304,6 +330,30 @@ export function buildRunSkillPanelData(
   }
 
   return null;
+}
+
+export function buildDefaultAgentProducerSelectedPanelData(
+  parsedResult: RunSkillResultPayload | null,
+  toolCallId: string,
+): RunSkillPanelData | null {
+  if (!parsedResult || typeof parsedResult.output !== "string" || !parsedResult.output) return null;
+  const meta = _firstMeta(parsedResult);
+  const outputFormat = parsedResult.output_format;
+  if (outputFormat !== "markdown" && outputFormat !== "text") return null;
+  if (!isMatchingSingleJobRunMeta(parsedResult, meta, outputFormat)) return null;
+  if (!hasMatchingProducerSelectedProjection(parsedResult, meta)) return null;
+  if (!isSubstantialTextOutput(parsedResult.output)) return null;
+
+  return {
+    id: `skill-${toolCallId}`,
+    type: outputFormat,
+    code: parsedResult.output,
+    language: outputFormat,
+    title: parsedResult.skill_name || meta.title || "技能输出",
+    artifactId: meta.artifact_id,
+    currentVersion: meta.current_version,
+    editable: meta.editable,
+  };
 }
 
 export function buildRunSkillAutoOpenPanelData(

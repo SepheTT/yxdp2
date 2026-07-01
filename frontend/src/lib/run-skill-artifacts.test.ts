@@ -3,6 +3,7 @@
  * Run with: npx tsx src/lib/run-skill-artifacts.test.ts
  */
 import {
+  buildDefaultAgentProducerSelectedPanelData,
   buildRunSkillAutoOpenPanelData,
   buildRunSkillPanelData,
   collectHiddenPinnedRunDownloads,
@@ -11,7 +12,9 @@ import {
   isHiddenPinnedRunSkillPart,
   isStoredHtmlArtifact,
   parseRunSkillResult,
+  type RunSkillResultPayload,
 } from "./run-skill-artifacts";
+import type { ArtifactMeta } from "./api";
 
 let passed = 0;
 let failed = 0;
@@ -30,6 +33,10 @@ function test(name: string, fn: () => void) {
 
 function assert(condition: boolean, msg = "assertion failed") {
   if (!condition) throw new Error(msg);
+}
+
+function shortMultilineMarkdown(): string {
+  return Array.from({ length: 24 }, (_, i) => `${i + 1}. 药品 ${i + 1}`).join("\n");
 }
 
 console.log("run-skill-artifacts tests:");
@@ -120,7 +127,7 @@ test("buildRunSkillPanelData returns text panel only for long text with a single
 
 test("buildRunSkillPanelData rejects unsafe text artifact candidates", () => {
   const output = "x".repeat(600);
-  const baseMeta = {
+  const baseMeta: ArtifactMeta = {
     artifact_id: "art-text",
     title: "Demo Text",
     content_type: "text" as const,
@@ -181,7 +188,7 @@ test("buildRunSkillAutoOpenPanelData preserves old auto-open surface and exclude
         content_type: "text",
         current_version: 1,
         editable: true,
-        source_type: "job_run",
+        source_type: "job_run" as const,
       },
     ],
   }, "tool-text-auto");
@@ -193,6 +200,89 @@ test("buildRunSkillAutoOpenPanelData preserves old auto-open surface and exclude
     output_format: "markdown",
   }, "tool-markdown-auto");
   assert(markdownPanel?.type === "markdown");
+});
+
+test("producer-selected helper opens short multiline markdown without widening shared helpers", () => {
+  const output = shortMultilineMarkdown();
+  assert(output.length < 500);
+  const payload: RunSkillResultPayload = {
+    skill_name: "Default Agent",
+    output,
+    output_format: "markdown",
+    run_id: "run-1",
+    artifact_metas: [
+      {
+        artifact_id: "art-markdown",
+        title: "药品清单",
+        content_type: "markdown" as const,
+        current_version: 1,
+        editable: true,
+        source_type: "job_run",
+      },
+    ],
+    answer_projection: {
+      mode: "summary_plus_artifact",
+      primary_artifact: true,
+      auto_open: true,
+      artifact_id: "art-markdown",
+    },
+  };
+
+  assert(buildRunSkillPanelData(payload, "shared-helper") === null);
+  assert(buildRunSkillAutoOpenPanelData(payload, "shared-auto-open") === null);
+
+  const panel = buildDefaultAgentProducerSelectedPanelData(payload, "default-agent-primary");
+  assert(panel?.type === "markdown");
+  assert(panel?.code === output);
+  assert(panel?.artifactId === "art-markdown");
+  assert(panel?.title === "Default Agent");
+});
+
+test("producer-selected helper rejects file summaries, mismatches, and competing files", () => {
+  const output = shortMultilineMarkdown();
+  const basePayload: RunSkillResultPayload = {
+    skill_name: "Default Agent",
+    output,
+    output_format: "markdown",
+    run_id: "run-1",
+    artifact_metas: [
+      {
+        artifact_id: "art-markdown",
+        title: "药品清单",
+        content_type: "markdown" as const,
+        current_version: 1,
+        editable: true,
+        source_type: "job_run",
+      },
+    ],
+    answer_projection: {
+      mode: "summary_plus_artifact",
+      primary_artifact: true,
+      auto_open: true,
+      artifact_id: "art-markdown",
+    },
+  };
+
+  assert(buildDefaultAgentProducerSelectedPanelData({
+    ...basePayload,
+    answer_projection: {
+      ...basePayload.answer_projection,
+      mode: "file_summary_plus_artifact",
+    },
+  }, "file-summary") === null);
+
+  assert(buildDefaultAgentProducerSelectedPanelData({
+    ...basePayload,
+    answer_projection: {
+      ...basePayload.answer_projection,
+      artifact_id: "art-other",
+    },
+  }, "mismatch") === null);
+
+  assert(buildDefaultAgentProducerSelectedPanelData({
+    ...basePayload,
+    artifacts: [{ name: "report.md", path: "report.md" }],
+  }, "competing-file") === null);
 });
 
 test("getRunSkillOutputDisplayType treats plain text output as directly displayable", () => {
