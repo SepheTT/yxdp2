@@ -75,6 +75,12 @@ from app.services.tool_runtime.file_tools import (
     build_file_tool_specs,
     redact_file_tool_trace_payload,
 )
+from app.services.tool_runtime.rich_artifact_tools import (
+    CREATE_RICH_ARTIFACT_TOOL_NAME,
+    build_rich_artifact_tool_catalog,
+    build_rich_artifact_tool_specs,
+    redact_create_rich_artifact_args,
+)
 from app.services.web_search_provider_service import is_web_search_provider_enabled
 from app.services.tool_runtime.task_tools import (
     TASK_TOOL_NAMES,
@@ -1487,6 +1493,9 @@ def _build_tool_runtime_tool_set(
 ):
     specs = _sandbox_tool_specs()
     catalog = _build_sandbox_tool_catalog()
+    if _is_default_agent_chat_substrate(dispatch_ctx.version_meta):
+        specs.extend(build_rich_artifact_tool_specs())
+        catalog.update(build_rich_artifact_tool_catalog())
     host_tools = load_tool_runtime_tools(dispatch_ctx.version_meta.get("tool_runtime_tools_json"))
     enabled_tools = set((host_tools or {}).get("enabled_tools") or [])
     if "search_skill_kb" in enabled_tools:
@@ -1724,6 +1733,12 @@ def _tool_result_preview_json(tool_name: str, tool_payload: dict[str, Any]) -> s
     return json.dumps(preview_payload, ensure_ascii=False)[:800]
 
 
+def _tool_args_for_observability(tool_name: str, tool_args: dict[str, Any]) -> dict[str, Any]:
+    if tool_name == CREATE_RICH_ARTIFACT_TOOL_NAME:
+        return redact_create_rich_artifact_args(tool_args)
+    return tool_args
+
+
 def _runtime_filename_only(value: Any) -> str:
     raw = str(value or "").strip().replace("\\", "/")
     if not raw:
@@ -1848,6 +1863,19 @@ def _tool_runtime_progress_display(
             "display_title": "写入结果文件",
             "display_summary": f"{filename} · {'追加内容' if append else '写入内容'}",
         }
+    if tool_name == CREATE_RICH_ARTIFACT_TOOL_NAME:
+        artifact_type = str(tool_args.get("artifact_type") or tool_payload.get("artifact_type") or "").strip()
+        title = str(tool_args.get("title") or tool_payload.get("title") or "").strip()
+        fallback = str(
+            tool_args.get("fallback_path")
+            or tool_args.get("file_path")
+            or tool_args.get("output_path")
+            or tool_payload.get("fallback_path")
+            or tool_payload.get("file_path")
+            or ""
+        ).strip()
+        summary = " · ".join(part for part in (title, artifact_type, _runtime_filename_only(fallback)) if part)
+        return {"display_title": "创建 Artifact", "display_summary": summary or "生成可展示结果"}
     if tool_name == "list_files":
         path = str(tool_args.get("path") or tool_payload.get("path") or "")
         entries = tool_payload.get("entries")
@@ -1958,8 +1986,9 @@ def _record_required_coverage_event(
 ) -> None:
     """Capture untruncated dispatch-time tool args for observe-only coverage."""
 
+    observed_args = _tool_args_for_observability(tool_name, tool_args)
     try:
-        args_copy = json.loads(json.dumps(tool_args, ensure_ascii=False))
+        args_copy = json.loads(json.dumps(observed_args, ensure_ascii=False))
     except (TypeError, ValueError):
         args_copy = {str(key): str(value) for key, value in tool_args.items()}
     dispatch_ctx.coverage_events.append(
@@ -3242,6 +3271,7 @@ def run_tool_runtime_agent(
                         tool_name=tool_name,
                         tool_args=tool_args,
                     )
+                    observed_tool_args = _tool_args_for_observability(tool_name, tool_args)
                     step_start = time.monotonic()
                     emit(
                         "tool_call_started",
@@ -3249,8 +3279,8 @@ def run_tool_runtime_agent(
                         tool_name,
                         payload={
                             "tool": tool_name,
-                            "args": tool_args,
-                            **_tool_runtime_event_display_payload(tool_name, tool_args),
+                            "args": observed_tool_args,
+                            **_tool_runtime_event_display_payload(tool_name, observed_tool_args),
                         },
                     )
 
@@ -3268,7 +3298,7 @@ def run_tool_runtime_agent(
                         {
                             "step": counters.tool_calls_executed,
                             "tool": tool_name,
-                            "args": {k: str(v)[:200] for k, v in tool_args.items()},
+                            "args": {k: str(v)[:200] for k, v in observed_tool_args.items()},
                             "result_preview": _tool_result_preview_json(tool_name, tool_payload),
                             "duration_ms": duration_ms,
                             "timestamp": utc_now_iso(),
@@ -3309,7 +3339,7 @@ def run_tool_runtime_agent(
                             "ok": bool(tool_payload.get("ok")),
                             **_tool_runtime_event_display_payload(
                                 tool_name,
-                                tool_args,
+                                observed_tool_args,
                                 tool_payload,
                                 suffix="完成" if tool_payload.get("ok") else "失败",
                             ),
