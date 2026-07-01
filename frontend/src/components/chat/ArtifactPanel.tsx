@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import { Copy, Download, CheckIcon, Pencil, Eye } from "lucide-react";
 import { CodeArtifact } from "./CodeArtifact";
 import { MarkdownRenderer } from "./MarkdownRenderer";
+import { RichArtifactView } from "./rich-artifacts";
 import { wrapHtmlArtifact } from "./wrapHtmlArtifact";
 import { shouldKeepOptimisticArtifactContent } from "./artifact-panel-content";
 
@@ -132,13 +133,14 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
   // v5: version state
   const isLiveArtifact = !!data.artifactId && data.artifactId.startsWith("live-");
   const isPersistedArtifact = !!data.artifactId && !isLiveArtifact;
+  const isRichArtifact = !!data.richArtifact;
   const [currentVersion, setCurrentVersion] = useState<number>(data.currentVersion || 1);
   const [baseVersion, setBaseVersion] = useState<number>(data.currentVersion || 1);
   const [viewingVersion, setViewingVersion] = useState<number | null>(null);
   const [versions, setVersions] = useState<ArtifactVersionEntry[]>([]);
   const [versionsLoading, setVersionsLoading] = useState(false);
   const isViewingOld = viewingVersion != null && viewingVersion !== currentVersion;
-  const canEditNewVersion = isPersistedArtifact && (data.editable ?? false) && !isViewingOld;
+  const canEditNewVersion = !isRichArtifact && isPersistedArtifact && (data.editable ?? false) && !isViewingOld;
   const liveReadOnly = isLiveArtifact;
   const liveStatusLabel = liveStatusText(data.liveStatus);
 
@@ -323,7 +325,7 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
 
   const isTruncated = editedContent.length > PANEL_MAX_CHARS;
   const displayCode = isTruncated ? editedContent.slice(0, PANEL_MAX_CHARS) : editedContent;
-  const canCopy = editedContent.length > 0;
+  const canCopy = !isRichArtifact && editedContent.length > 0;
 
   // ─── Actions ────────────────────────────────────────────────
 
@@ -475,26 +477,30 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
               保存为新版本
             </Button>
           )}
-          <ArtifactAction
-            tooltip={
-              liveReadOnly
-                ? "临时预览为只读"
-                : isViewingOld
-                  ? "历史版本为只读，回到最新版本后可编辑"
-                  : isEditing ? "预览" : "编辑"
-            }
-            icon={isEditing ? Eye : Pencil}
-            onClick={() => {
-              if (liveReadOnly || isViewingOld) return;
-              setIsEditing(!isEditing);
-            }}
-          />
-          <ArtifactAction
-            tooltip={copied ? "已复制" : (canCopy ? "复制" : "暂无可复制内容")}
-            icon={copied ? CheckIcon : Copy}
-            onClick={handleCopy}
-          />
-          {(data.type === "html" || data.type === "markdown") && !data.interactive ? (
+          {!isRichArtifact ? (
+            <ArtifactAction
+              tooltip={
+                liveReadOnly
+                  ? "临时预览为只读"
+                  : isViewingOld
+                    ? "历史版本为只读，回到最新版本后可编辑"
+                    : isEditing ? "预览" : "编辑"
+              }
+              icon={isEditing ? Eye : Pencil}
+              onClick={() => {
+                if (liveReadOnly || isViewingOld) return;
+                setIsEditing(!isEditing);
+              }}
+            />
+          ) : null}
+          {!isRichArtifact ? (
+            <ArtifactAction
+              tooltip={copied ? "已复制" : (canCopy ? "复制" : "暂无可复制内容")}
+              icon={copied ? CheckIcon : Copy}
+              onClick={handleCopy}
+            />
+          ) : null}
+          {!isRichArtifact && (data.type === "html" || data.type === "markdown") && !data.interactive ? (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button className="h-8 w-8 p-0 text-muted-foreground hover:text-foreground" size="sm" variant="ghost">
@@ -529,9 +535,9 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
-          ) : (
+          ) : !isRichArtifact ? (
             <ArtifactAction tooltip="下载" icon={Download} onClick={handleDownloadOriginal} />
-          )}
+          ) : null}
           <ArtifactClose onClick={onClose} />
         </ArtifactActions>
       </ArtifactHeader>
@@ -568,7 +574,11 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
             </Button>
           </div>
         )}
-        {isStoredLoading && !displayCode ? (
+        {data.richArtifact ? (
+          <div className="h-full overflow-auto p-4">
+            <RichArtifactView entry={data.richArtifact} />
+          </div>
+        ) : isStoredLoading && !displayCode ? (
           <div className="p-4 text-sm text-muted-foreground">
             正在加载 artifact 内容...
           </div>

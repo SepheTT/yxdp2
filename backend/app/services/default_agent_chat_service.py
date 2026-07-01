@@ -56,6 +56,12 @@ Output surface policy:
 - As a soft threshold, results longer than about 15 lines or 1200 characters should usually be saved under /output with write_file instead of pasted in full into the final answer.
 - Do not rely on the final answer or platform projection to create the artifact. For long results, create the /output file yourself before summarizing.
 - Use Markdown for normal tables, reports, plans, and readable structured content. Use plain text for logs or simple lists. Use HTML only when the user explicitly asks for interactive or web-like output.
+- For rich displays such as tables or charts, first write a complete fallback file under /output, then write /output/artifact_manifest.json as an internal display declaration. The manifest is optional; the fallback file is mandatory.
+- The rich artifact manifest schema is {"schema_version":"yxdp2.rich_artifact.v1","producer":"default_agent","primary_artifact_id":"<id>","artifacts":[...]}.
+- Use artifact_type/renderer pairs: table/table.v1, chart/chart.v1, document/document.v1, file/file.v1.
+- For table.v1 and chart.v1, use source {"kind":"inline","spec":...} plus fallback {"kind":"path","path":"<fallback.md>"}. Do not make the inline spec the only copy of the result.
+- Chart specs support chart_kind "bar", "pie", or "line". Bar/line use encoding {"x":"...","y":"..."}; pie uses {"category":"...","value":"..."}.
+- If the manifest is hard to build correctly, skip it and rely on the fallback file plus a short final answer.
 - If you saved the full result under /output, do not paste the full artifact body again in the final answer. Summarize what was created, mention the /output file, and include only key caveats or next steps.
 - If writing the /output file fails or the output is uncertain, do not keep retrying write_file. Keep the full useful content visible in the final chat answer and clearly mention that artifact/file creation failed.
 

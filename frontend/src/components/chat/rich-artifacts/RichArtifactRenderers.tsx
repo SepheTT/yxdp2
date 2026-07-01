@@ -122,7 +122,7 @@ function RichArtifactHeader({ entry, subtitle }: { entry: RichArtifactEntry; sub
         {subtitle ? <p className="text-xs text-muted-foreground">{subtitle}</p> : null}
       </div>
       <span className="rounded border border-border px-2 py-1 text-[11px] font-medium text-muted-foreground">
-        {entry.renderer}
+        {richArtifactTypeLabel(entry)}
       </span>
     </header>
   );
@@ -132,9 +132,16 @@ function RichArtifactFallback({ entry }: { entry: RichArtifactEntry }) {
   if (!entry.fallback) return null;
   return (
     <footer className="border-t border-border px-4 py-2 text-xs text-muted-foreground">
-      fallback: {entry.fallback.title || entry.fallback.path}
+      完整内容：{entry.fallback.title || entry.fallback.path}
     </footer>
   );
+}
+
+function richArtifactTypeLabel(entry: RichArtifactEntry): string {
+  if (entry.artifactType === "table") return "表格";
+  if (entry.artifactType === "chart") return "图表";
+  if (entry.artifactType === "document") return "文档";
+  return "文件";
 }
 
 function RichArtifactErrorState({ title, message }: { title: string; message: string }) {
