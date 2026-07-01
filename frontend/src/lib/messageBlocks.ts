@@ -2,6 +2,7 @@ import { parseMessageSegments, type MessageSegment } from "../components/chat/pa
 import type { ArtifactMeta } from "./api";
 import type { RunProgressState } from "./run-progress";
 import {
+  buildDefaultAgentProducerSelectedPanelData,
   buildRunSkillPanelData,
   isHiddenPinnedRunSkillPart,
   parseRunSkillResult,
@@ -206,7 +207,13 @@ export function primaryArtifactCandidate(
   if (!runId) return null;
   if (hasCompetingResultArtifacts(parsed)) return null;
 
-  const panelData = buildRunSkillPanelData(parsed, toolCallId);
+  const producerSelected = hasProducerSelectedPrimaryArtifact(parsed, meta);
+  const panelData = buildRunSkillPanelData(parsed, toolCallId)
+    || (
+      invocation.toolName === "default_agent" && producerSelected
+        ? buildDefaultAgentProducerSelectedPanelData(parsed, toolCallId)
+        : null
+    );
   if (!panelData) return null;
 
   return {
@@ -215,7 +222,7 @@ export function primaryArtifactCandidate(
     runId,
     meta,
     panelData,
-    producerSelected: hasProducerSelectedPrimaryArtifact(parsed, meta) || undefined,
+    producerSelected: producerSelected || undefined,
   };
 }
 
