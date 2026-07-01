@@ -73,6 +73,22 @@ import {
 /** Max chars rendered in panel; beyond this we truncate */
 const PANEL_MAX_CHARS = 200_000;
 
+function liveStatusText(status?: ArtifactPanelData["liveStatus"]): string {
+  switch (status) {
+    case "finalizing":
+      return "正在整理为 Artifact";
+    case "finalized":
+      return "已生成 Artifact";
+    case "error":
+      return "生成失败，已保留当前预览";
+    case "cancelled":
+      return "已取消，已保留当前预览";
+    case "running":
+    default:
+      return "正在生成 Artifact";
+  }
+}
+
 export type ArtifactPanelData = {
   id: string;
   /** v5: "text" added to the union — previewed as plain <pre>, not CodeArtifact */
@@ -86,6 +102,9 @@ export type ArtifactPanelData = {
   artifactId?: string;
   currentVersion?: number;
   editable?: boolean;
+  livePreviewId?: string;
+  liveStatus?: "running" | "finalizing" | "finalized" | "error" | "cancelled";
+  liveArtifactPath?: string;
   storedArtifact?: {
     runId: string;
     filename: string;
@@ -119,6 +138,7 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
   const isViewingOld = viewingVersion != null && viewingVersion !== currentVersion;
   const canEditNewVersion = isPersistedArtifact && (data.editable ?? false) && !isViewingOld;
   const liveReadOnly = isLiveArtifact;
+  const liveStatusLabel = liveStatusText(data.liveStatus);
 
   // ─── State model ────────────────────────────────────────────
   // sourceContent: immutable original from backend (never overwritten by edits)
@@ -439,7 +459,12 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
             </div>
           )}
           {liveReadOnly && (
-            <p className="text-xs text-muted-foreground mt-0.5">v1（临时）· 等待系统处理完成后即可编辑</p>
+            <div className="mt-1 space-y-0.5">
+              <p className="text-xs text-muted-foreground">临时预览 · {liveStatusLabel}</p>
+              {data.liveArtifactPath ? (
+                <p className="truncate text-xs text-muted-foreground/80">{data.liveArtifactPath}</p>
+              ) : null}
+            </div>
           )}
         </div>
         <ArtifactActions>
@@ -451,7 +476,7 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
           <ArtifactAction
             tooltip={
               liveReadOnly
-                ? "等待系统处理完成后即可编辑"
+                ? "临时预览为只读"
                 : isViewingOld
                   ? "历史版本为只读，回到最新版本后可编辑"
                   : isEditing ? "预览" : "编辑"
@@ -509,7 +534,22 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
         </ArtifactActions>
       </ArtifactHeader>
       <ArtifactContent className="p-0 flex-1 flex flex-col overflow-hidden">
-        {isStoredLoading && !!displayCode && (
+        {liveReadOnly && !displayCode ? (
+          <div className="flex h-full min-h-[320px] flex-col items-center justify-center gap-3 p-8 text-center">
+            <div className="rounded-sm border border-border-faint bg-surface-subtle px-3 py-1.5 text-xs text-muted-foreground">
+              {liveStatusLabel}
+            </div>
+            <div className="space-y-1">
+              <p className="text-sm font-medium text-foreground">{data.title || "生成结果"}</p>
+              {data.liveArtifactPath ? (
+                <p className="text-xs text-muted-foreground">{data.liveArtifactPath}</p>
+              ) : null}
+            </div>
+            <p className="max-w-[34ch] text-xs leading-5 text-muted-foreground">
+              结果正在准备为只读 Artifact。完成后会切换到持久版本；关闭面板不会影响最终文件入口。
+            </p>
+          </div>
+        ) : isStoredLoading && !!displayCode && (
           <div className="border-b border-border-faint bg-secondary px-4 py-2 text-xs text-muted-foreground">
             正在重新加载 artifact 内容...
           </div>
