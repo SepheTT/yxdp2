@@ -116,6 +116,35 @@ class TestRichArtifactTool(unittest.TestCase):
         self.assertEqual(result["error"], "fallback_ext_unsupported")
         self.assertNotIn("/output/artifact_manifest.json", ctx.session.files)
 
+    def test_accepts_safe_relative_output_paths(self):
+        from app.services.tool_runtime.rich_artifact_tools import (
+            CREATE_RICH_ARTIFACT_TOOL_NAME,
+            build_rich_artifact_tool_catalog,
+        )
+
+        ctx = FakeDispatchContext()
+        executor = build_rich_artifact_tool_catalog()[CREATE_RICH_ARTIFACT_TOOL_NAME].build_executor(None, ctx)
+        result = executor(chart_args(fallback_path="reports/chart.md")).payload
+
+        self.assertTrue(result["ok"], result)
+        self.assertIn("/output/reports/chart.md", ctx.session.files)
+        manifest = json.loads(ctx.session.files["/output/artifact_manifest.json"])
+        self.assertEqual(manifest["artifacts"][0]["fallback"]["path"], "reports/chart.md")
+
+    def test_rejects_absolute_paths_outside_output(self):
+        from app.services.tool_runtime.rich_artifact_tools import (
+            CREATE_RICH_ARTIFACT_TOOL_NAME,
+            build_rich_artifact_tool_catalog,
+        )
+
+        ctx = FakeDispatchContext()
+        executor = build_rich_artifact_tool_catalog()[CREATE_RICH_ARTIFACT_TOOL_NAME].build_executor(None, ctx)
+        result = executor(chart_args(fallback_path="/tmp/chart.md")).payload
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"], "path_outside_output")
+        self.assertNotIn("/output/artifact_manifest.json", ctx.session.files)
+
     def test_rejects_sidecar_as_user_content(self):
         from app.services.tool_runtime.rich_artifact_tools import (
             CREATE_RICH_ARTIFACT_TOOL_NAME,
@@ -143,6 +172,39 @@ class TestRichArtifactTool(unittest.TestCase):
 
         self.assertFalse(result["ok"])
         self.assertEqual(result["error"], "chart_encoding_invalid")
+
+    def test_accepts_table_and_chart_specs_as_json_strings(self):
+        from app.services.tool_runtime.rich_artifact_tools import (
+            CREATE_RICH_ARTIFACT_TOOL_NAME,
+            build_rich_artifact_tool_catalog,
+        )
+
+        ctx = FakeDispatchContext()
+        executor = build_rich_artifact_tool_catalog()[CREATE_RICH_ARTIFACT_TOOL_NAME].build_executor(None, ctx)
+        chart_payload = chart_args()
+        chart_payload["chart"] = json.dumps(chart_payload["chart"], ensure_ascii=False)
+
+        chart_result = executor(chart_payload).payload
+
+        self.assertTrue(chart_result["ok"], chart_result)
+        chart_manifest = json.loads(ctx.session.files["/output/artifact_manifest.json"])
+        self.assertEqual(chart_manifest["artifacts"][0]["source"]["spec"]["chart_kind"], "bar")
+
+        table_payload = {
+            "artifact_type": "table",
+            "title": "药品清单",
+            "fallback_path": "/output/medications.md",
+            "fallback_markdown": "# 药品清单\n",
+            "table": json.dumps({
+                "columns": [{"key": "name", "label": "药品名称"}],
+                "rows": [{"name": "阿司匹林"}],
+            }, ensure_ascii=False),
+        }
+        table_result = executor(table_payload).payload
+
+        self.assertTrue(table_result["ok"], table_result)
+        table_manifest = json.loads(ctx.session.files["/output/artifact_manifest.json"])
+        self.assertEqual(table_manifest["artifacts"][0]["source"]["spec"]["rows"][0]["name"], "阿司匹林")
 
     def test_table_rejects_undeclared_columns(self):
         from app.services.tool_runtime.rich_artifact_tools import (
@@ -239,6 +301,16 @@ class TestRichArtifactTool(unittest.TestCase):
         self.assertEqual(redacted["fallback_markdown"], {"chars": 1234})
         self.assertEqual(redacted["file_content"], {"chars": 99})
         self.assertEqual(redacted["chart"]["data"], {"point_count": 2})
+
+        redacted_string_specs = redact_create_rich_artifact_args({
+            "table": json.dumps({"columns": [], "rows": [{"secret": "hidden"}]}, ensure_ascii=False),
+            "chart": json.dumps({"chart_kind": "bar", "data": [{"category": "secret-row", "value": 1}]}, ensure_ascii=False),
+        })
+        self.assertEqual(redacted_string_specs["table"], {"row_count": 1})
+        self.assertEqual(redacted_string_specs["chart"], {"point_count": 1})
+        observed = json.dumps(redacted_string_specs, ensure_ascii=False)
+        self.assertNotIn("secret", observed)
+        self.assertNotIn("secret-row", observed)
 
 
 if __name__ == "__main__":

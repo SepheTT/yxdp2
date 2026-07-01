@@ -191,6 +191,10 @@ def redact_create_rich_artifact_args(args: dict[str, Any]) -> dict[str, Any]:
         if isinstance(rows, list):
             table_copy["rows"] = {"row_count": len(rows)}
         redacted["table"] = table_copy
+    elif isinstance(table, str):
+        parsed_table = _coerce_object(table)
+        rows = parsed_table.get("rows") if isinstance(parsed_table, dict) else None
+        redacted["table"] = {"row_count": len(rows)} if isinstance(rows, list) else {"chars": len(table)}
     chart = redacted.get("chart")
     if isinstance(chart, dict):
         chart_copy = dict(chart)
@@ -198,6 +202,10 @@ def redact_create_rich_artifact_args(args: dict[str, Any]) -> dict[str, Any]:
         if isinstance(data, list):
             chart_copy["data"] = {"point_count": len(data)}
         redacted["chart"] = chart_copy
+    elif isinstance(chart, str):
+        parsed_chart = _coerce_object(chart)
+        data = parsed_chart.get("data") if isinstance(parsed_chart, dict) else None
+        redacted["chart"] = {"point_count": len(data)} if isinstance(data, list) else {"chars": len(chart)}
     return redacted
 
 
@@ -379,8 +387,10 @@ def _manifest(primary_id: str, entry: dict[str, Any]) -> dict[str, Any]:
 
 def _normalize_output_path(value: Any) -> dict[str, Any]:
     raw = str(value or "").strip().replace("\\", "/")
-    if not raw.startswith("/output/") and not raw.startswith("output/"):
+    if raw.startswith("/") and not raw.startswith("/output/"):
         return _error("path_outside_output", "path must be under /output")
+    if not raw.startswith("/output/") and not raw.startswith("output/"):
+        raw = f"output/{raw}"
     normalized = normalize_output_path(raw)
     if not normalized:
         return _error("path_outside_output", "path is invalid or outside /output")
@@ -400,6 +410,7 @@ def _normalize_text_fallback_path(value: Any) -> dict[str, Any]:
 
 
 def _normalize_table_spec(value: Any) -> dict[str, Any]:
+    value = _coerce_object(value)
     if not isinstance(value, dict):
         return _error("table_shape_invalid", "table must be an object")
     columns = value.get("columns")
@@ -451,6 +462,7 @@ def _normalize_table_spec(value: Any) -> dict[str, Any]:
 
 
 def _normalize_chart_spec(value: Any) -> dict[str, Any]:
+    value = _coerce_object(value)
     if not isinstance(value, dict):
         return _error("chart_encoding_invalid", "chart must be an object")
     chart_kind = str(value.get("chart_kind") or "").strip()
@@ -506,6 +518,19 @@ def _entry_id(title: str, artifact_type: str, path: str) -> str:
         slug = f"{artifact_type}-artifact"
     slug = slug[:80].strip("-._") or f"{artifact_type}-artifact"
     return slug if _ID_RE.fullmatch(slug) else f"{artifact_type}-artifact"
+
+
+def _coerce_object(value: Any) -> Any:
+    if not isinstance(value, str):
+        return value
+    raw = value.strip()
+    if not raw:
+        return value
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError:
+        return value
+    return parsed if isinstance(parsed, dict) else value
 
 
 def _error(code: str, message: str, **extra: Any) -> dict[str, Any]:

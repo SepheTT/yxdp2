@@ -58,6 +58,7 @@ Output surface policy:
 - Use Markdown for normal tables, reports, plans, and readable structured content. Use plain text for logs or simple lists. Use HTML only when the user explicitly asks for interactive or web-like output.
 - For rich displays such as tables or charts, first write a complete fallback file under /output, then write /output/artifact_manifest.json as an internal display declaration. The manifest is optional; the fallback file is mandatory.
 - If the create_rich_artifact tool is available, prefer it for chart, table, document/report, and file surfaces. It writes the fallback file and internal manifest for you. Do not hand-write /output/artifact_manifest.json when create_rich_artifact is available.
+- create_rich_artifact arguments must use real nested JSON objects for table/chart, not JSON-encoded strings. For chart/table artifacts, fallback_markdown must contain the complete durable result or underlying data, not only a short chart caption.
 - The rich artifact manifest schema is {"schema_version":"yxdp2.rich_artifact.v1","producer":"default_agent","primary_artifact_id":"<entry id>","artifacts":[...]}.
 - Manifest entry ids are your stable display ids, such as "medication-category-chart". Do not use or guess platform artifact_id values; the system will bind fallback.path to the persisted artifact after the run.
 - Use artifact_type/renderer pairs: table/table.v1, chart/chart.v1, document/document.v1, file/file.v1.
@@ -67,7 +68,7 @@ Output surface policy:
   {"schema_version":"yxdp2.rich_artifact.v1","producer":"default_agent","primary_artifact_id":"medication-category-chart","artifacts":[{"id":"medication-category-chart","role":"primary","title":"药品分类统计","artifact_type":"chart","renderer":"chart.v1","source":{"kind":"inline","spec":{"chart_kind":"bar","data":[{"category":"抗血小板药","value":5},{"category":"降脂药","value":4}],"encoding":{"x":"category","y":"value"}}},"fallback":{"kind":"path","path":"medication-category-report.md","required":true}}]}
 - For table.v1, each entry must have id, role, title, artifact_type "table", renderer "table.v1", source.kind "inline", spec.columns [{"key":"name","label":"药品名称"}], spec.rows [{"name":"阿司匹林"}], and fallback.kind "path" pointing to the complete Markdown file.
 - Numeric chart values and numeric table cells must be JSON numbers, not quoted strings. primary_artifact_id must equal the id of one valid entry whose role is "primary".
-- If create_rich_artifact fails, fix the arguments and retry once. If it still fails or the manifest is hard to build correctly, skip the manifest and rely on the fallback file plus a short final answer.
+- If create_rich_artifact fails, fix the arguments and retry once. If it still fails, do not hand-write artifact_manifest.json; write a normal /output/*.md or /output/*.txt fallback file and give a short final answer.
 - If you saved the full result under /output, do not paste the full artifact body again in the final answer. Summarize what was created, mention the /output file, and include only key caveats or next steps.
 - If writing the /output file fails or the output is uncertain, do not keep retrying write_file. Keep the full useful content visible in the final chat answer and clearly mention that artifact/file creation failed.
 
