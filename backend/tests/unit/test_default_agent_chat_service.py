@@ -23,6 +23,8 @@ class TestDefaultAgentChatService(unittest.TestCase):
         self.assertIn("/output/artifact_manifest.json", text)
         self.assertIn("create_rich_artifact", text)
         self.assertIn("Do not hand-write /output/artifact_manifest.json", text)
+        self.assertIn("not JSON-encoded strings", text)
+        self.assertIn("complete durable result", text)
         self.assertIn("fallback file is mandatory", text)
         self.assertIn("yxdp2.rich_artifact.v1", text)
         self.assertIn("primary_artifact_id\":\"medication-category-chart", text)
@@ -38,6 +40,7 @@ class TestDefaultAgentChatService(unittest.TestCase):
         self.assertIn("do not paste the full artifact body again", text)
         self.assertIn("writing the /output file fails", text)
         self.assertIn("retry once", text)
+        self.assertIn("do not hand-write artifact_manifest.json", text)
         self.assertIn("do not keep retrying write_file", text)
         self.assertIn("full useful content visible", text)
 
