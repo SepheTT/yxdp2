@@ -1,0 +1,162 @@
+/**
+ * Static renderer tests for rich artifact fixtures.
+ * Run with: npx tsx src/components/chat/rich-artifacts/RichArtifactRenderers.test.ts
+ */
+import assert from "node:assert/strict";
+import React from "react";
+
+import { richArtifactFixtures, type RichArtifactEntry } from "../../../lib/rich-artifacts";
+import { RichArtifactView, richArtifactRendererRegistry } from "./RichArtifactRenderers";
+
+function test(name: string, fn: () => void) {
+  try {
+    fn();
+    console.log(`  ✓ ${name}`);
+  } catch (error) {
+    console.error(`  ✗ ${name}`);
+    throw error;
+  }
+}
+
+function render(entry: RichArtifactEntry): string {
+  return renderNode(React.createElement(RichArtifactView, { entry }));
+}
+
+console.log("RichArtifactRenderers tests:");
+
+test("registry exposes all v1 renderers", () => {
+  assert.equal(typeof richArtifactRendererRegistry["document.v1"], "function");
+  assert.equal(typeof richArtifactRendererRegistry["table.v1"], "function");
+  assert.equal(typeof richArtifactRendererRegistry["chart.v1"], "function");
+  assert.equal(typeof richArtifactRendererRegistry["file.v1"], "function");
+});
+
+test("table renderer produces a responsive table with fallback footer", () => {
+  const html = render(richArtifactFixtures.table);
+  assert(html.includes('data-rich-artifact-renderer="table.v1"'));
+  assert(html.includes("<table"));
+  assert(html.includes("overflow-x-auto"));
+  assert(html.includes("阿司匹林"));
+  assert(html.includes("fallback:"));
+  assert(!html.includes("[object Object]"));
+});
+
+test("bar chart renderer produces deterministic svg markup", () => {
+  const html = render(richArtifactFixtures.barChart);
+  assert(html.includes('data-rich-artifact-renderer="chart.v1"'));
+  assert(html.includes("<svg"));
+  assert(html.includes('aria-label="bar chart"'));
+  assert(html.includes("<rect"));
+  assert(html.includes("min-w-[520px]"));
+});
+
+test("bar chart expands svg width for larger valid datasets instead of clipping bars", () => {
+  const large = {
+    ...richArtifactFixtures.barChart,
+    source: {
+      kind: "inline_chart",
+      spec: {
+        chart_kind: "bar",
+        data: Array.from({ length: 60 }, (_, index) => ({ category: `C${index + 1}`, value: index + 1 })),
+        encoding: { x: "category", y: "value" },
+      },
+    },
+  } as const;
+  const html = render(large);
+  assert(html.includes('width="2220"'));
+  assert(html.includes("C60"));
+});
+
+test("pie chart renderer produces arc paths and legend labels", () => {
+  const html = render(richArtifactFixtures.pieChart);
+  assert(html.includes('aria-label="pie chart"'));
+  assert(html.includes("<path"));
+  assert(html.includes("降压药"));
+});
+
+test("pie chart expands svg height for longer legends", () => {
+  const large = {
+    ...richArtifactFixtures.pieChart,
+    source: {
+      kind: "inline_chart",
+      spec: {
+        chart_kind: "pie",
+        data: Array.from({ length: 20 }, (_, index) => ({ category: `类别${index + 1}`, value: index + 1 })),
+        encoding: { category: "category", value: "value" },
+      },
+    },
+  } as const;
+  const html = render(large);
+  assert(html.includes('height="672"'));
+  assert(html.includes("类别20"));
+});
+
+test("line chart renderer produces a line path with points", () => {
+  const html = render(richArtifactFixtures.lineChart);
+  assert(html.includes('aria-label="line chart"'));
+  assert(html.includes("strokeWidth"));
+  assert(html.includes("<circle"));
+});
+
+test("file renderer communicates download-first behavior", () => {
+  const html = render(richArtifactFixtures.file);
+  assert(html.includes('data-rich-artifact-renderer="file.v1"'));
+  assert(html.includes("下载为主"));
+  assert(!html.includes("完成后即可编辑"));
+});
+
+test("invalid chart declaration falls back to error state instead of blank svg", () => {
+  const invalid = {
+    ...richArtifactFixtures.barChart,
+    source: {
+      kind: "inline_chart",
+      spec: {
+        chart_kind: "bar",
+        data: [{ category: "A", value: "not-a-number" }],
+        encoding: { x: "category", y: "value" },
+      },
+    },
+  } as unknown as RichArtifactEntry;
+  const html = render(invalid);
+  assert(html.includes('data-rich-artifact-renderer="error"'));
+  assert(!html.includes("<svg"));
+});
+
+console.log("9 passed, 0 failed");
+
+function renderNode(node: React.ReactNode): string {
+  if (node === null || node === undefined || typeof node === "boolean") return "";
+  if (typeof node === "string" || typeof node === "number") return escapeHtml(String(node));
+  if (Array.isArray(node)) return node.map(renderNode).join("");
+  if (!React.isValidElement(node)) return "";
+
+  if (node.type === React.Fragment) {
+    return renderNode(node.props.children);
+  }
+
+  if (typeof node.type === "function") {
+    const Component = node.type as (props: unknown) => React.ReactNode;
+    return renderNode(Component(node.props));
+  }
+
+  if (typeof node.type !== "string") return "";
+
+  const tag = String(node.type);
+  const attrs = Object.entries(node.props as Record<string, unknown>)
+    .filter(([key, value]) => key !== "children" && key !== "key" && value !== undefined && value !== null && typeof value !== "function")
+    .map(([key, value]) => {
+      const attr = key === "className" ? "class" : key;
+      return `${attr}="${escapeHtml(String(value))}"`;
+    })
+    .join(" ");
+  const open = attrs ? `<${tag} ${attrs}>` : `<${tag}>`;
+  return `${open}${renderNode(node.props.children)}</${tag}>`;
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
