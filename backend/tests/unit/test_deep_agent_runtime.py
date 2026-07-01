@@ -1978,6 +1978,90 @@ class TestToolRuntimeRunner(unittest.TestCase):
         self.assertEqual([artifact["path"] for artifact in result["artifacts"]], ["lazy-pilot.txt"])
         mock_create_session.assert_called_once()
 
+    @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_create_rich_artifact_redacts_progress_and_trace_args(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_create_session,
+        mock_stage_input,
+        _mock_cleanup,
+        _mock_persist,
+    ):
+        from app.services.default_agent_constants import DEFAULT_AGENT_RUNTIME_ADAPTER, DEFAULT_AGENT_SKILL_ID
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+
+        secret = "SECRET_FALLBACK_BODY_SHOULD_NOT_BE_OBSERVED"
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
+                sandbox_staged_dir=staged_root,
+            )
+            mock_stage_input.return_value = input_dir
+            mock_create_session.return_value = _FakeToolRuntimeSession()
+            mock_call_llm.side_effect = [
+                {
+                    "content": "",
+                    "tool_calls": [
+                        _tool_call(
+                            "create_rich_artifact",
+                            {
+                                "artifact_type": "chart",
+                                "title": "药品分类统计",
+                                "fallback_path": "/output/medication-category-report.md",
+                                "fallback_markdown": secret,
+                                "chart": {
+                                    "chart_kind": "bar",
+                                    "data": [{"category": "secret-row", "value": 5}],
+                                    "encoding": {"x": "category", "y": "value"},
+                                },
+                            },
+                            call_id="call-rich",
+                        ),
+                    ],
+                },
+                {"content": "done", "tool_calls": []},
+            ]
+            events: list[dict] = []
+
+            result = run_tool_runtime_agent(
+                run_id="run-create-rich-artifact-redaction",
+                system_prompt="system",
+                user_input="create chart",
+                bound_files=[],
+                agent_policy={"max_steps": 4},
+                version_meta={
+                    "bundle_root_path": "/bundle",
+                    "skill_id": DEFAULT_AGENT_SKILL_ID,
+                    "runtime_adapter": DEFAULT_AGENT_RUNTIME_ADAPTER,
+                },
+                progress_callback=events.append,
+            )
+
+        self.assertEqual(result["output"], "done")
+        self.assertEqual({artifact["path"] for artifact in result["artifacts"]}, {
+            "medication-category-report.md",
+            "artifact_manifest.json",
+        })
+        started = [event for event in events if event["event_type"] == "tool_call_started" and event["label"] == "create_rich_artifact"]
+        self.assertEqual(len(started), 1)
+        started_args = started[0]["payload"]["args"]
+        self.assertEqual(started_args["fallback_markdown"], {"chars": len(secret)})
+        self.assertEqual(started_args["chart"]["data"], {"point_count": 1})
+        observed = json.dumps({"events": events, "trace": result["trace"]}, ensure_ascii=False)
+        self.assertNotIn(secret, observed)
+        self.assertNotIn("secret-row", observed)
+
     @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
     @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
     @patch("app.services.sandbox_backend_adapter.create_sandbox_session")

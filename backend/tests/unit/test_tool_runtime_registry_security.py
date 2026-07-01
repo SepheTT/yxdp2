@@ -60,6 +60,26 @@ class TestToolRuntimeRegistrySecurity(unittest.TestCase):
 
         self.assertEqual(set(tool_set.executors), {"read_file", "write_file", "list_files", "execute_command"})
 
+    def test_create_rich_artifact_is_default_agent_only(self):
+        from app.services.default_agent_constants import DEFAULT_AGENT_RUNTIME_ADAPTER, DEFAULT_AGENT_SKILL_ID
+        from app.services.deep_agent_tool_runtime_service import _build_tool_runtime_tool_set
+        from app.services.tool_runtime.rich_artifact_tools import CREATE_RICH_ARTIFACT_TOOL_NAME
+
+        regular_tool_set = _build_tool_runtime_tool_set(
+            run_ctx=_run_ctx(),
+            dispatch_ctx=_dispatch_ctx({"skill_id": "ordinary", "runtime_adapter": "tool_runtime"}),
+        )
+        default_agent_tool_set = _build_tool_runtime_tool_set(
+            run_ctx=_run_ctx(),
+            dispatch_ctx=_dispatch_ctx({
+                "skill_id": DEFAULT_AGENT_SKILL_ID,
+                "runtime_adapter": DEFAULT_AGENT_RUNTIME_ADAPTER,
+            }),
+        )
+
+        self.assertNotIn(CREATE_RICH_ARTIFACT_TOOL_NAME, regular_tool_set.executors)
+        self.assertIn(CREATE_RICH_ARTIFACT_TOOL_NAME, default_agent_tool_set.executors)
+
     def test_host_realm_specs_fail_closed(self):
         cases = [
             ToolSpec("host_tool", Realm.HOST_DB, "write", True, False),

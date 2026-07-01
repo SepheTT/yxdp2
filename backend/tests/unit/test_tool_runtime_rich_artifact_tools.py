@@ -1,0 +1,245 @@
+from __future__ import annotations
+
+import json
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+
+class FakeSession:
+    def __init__(self):
+        self.files: dict[str, str] = {}
+
+    def write_text_file(self, path: str, content: str, append: bool = False):
+        if append:
+            self.files[path] = self.files.get(path, "") + content
+        else:
+            self.files[path] = content
+        return True, ""
+
+    def list_directory(self, path: str, *, recursive: bool = False, max_entries: int = 200):
+        base = path.rstrip("/") or "/"
+        prefix = base + "/"
+        entries: list[dict[str, str]] = []
+        seen_dirs: set[str] = set()
+        for runtime_file in sorted(self.files):
+            if not runtime_file.startswith(prefix):
+                continue
+            relative = runtime_file[len(prefix):]
+            if not relative:
+                continue
+            parts = relative.split("/")
+            if recursive:
+                for depth in range(1, len(parts)):
+                    directory = "/".join(parts[:depth])
+                    if directory not in seen_dirs:
+                        seen_dirs.add(directory)
+                        entries.append({"path": directory, "type": "dir"})
+                entries.append({"path": relative, "type": "file"})
+            else:
+                entry = parts[0]
+                if len(parts) > 1:
+                    if entry in seen_dirs:
+                        continue
+                    seen_dirs.add(entry)
+                    entries.append({"path": entry, "type": "dir"})
+                else:
+                    entries.append({"path": entry, "type": "file"})
+            if len(entries) >= max_entries:
+                break
+        return True, entries[:max_entries], ""
+
+
+class FakeDispatchContext:
+    def __init__(self):
+        self.session = FakeSession()
+
+    def require_session(self, _reason: str):
+        return self.session
+
+
+def chart_args(**overrides):
+    payload = {
+        "artifact_type": "chart",
+        "title": "药品分类统计",
+        "fallback_path": "/output/medication-category-report.md",
+        "fallback_markdown": "# 药品分类统计\n\n完整数据。",
+        "chart": {
+            "chart_kind": "bar",
+            "data": [
+                {"category": "抗血小板药", "value": 5},
+                {"category": "降脂药", "value": 4},
+            ],
+            "encoding": {"x": "category", "y": "value"},
+        },
+    }
+    payload.update(overrides)
+    return payload
+
+
+class TestRichArtifactTool(unittest.TestCase):
+    def test_create_chart_writes_fallback_and_internal_manifest(self):
+        from app.services.tool_runtime.rich_artifact_tools import (
+            CREATE_RICH_ARTIFACT_TOOL_NAME,
+            build_rich_artifact_tool_catalog,
+        )
+
+        ctx = FakeDispatchContext()
+        executor = build_rich_artifact_tool_catalog()[CREATE_RICH_ARTIFACT_TOOL_NAME].build_executor(None, ctx)
+        result = executor(chart_args()).payload
+
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["artifact_type"], "chart")
+        self.assertEqual(result["renderer"], "chart.v1")
+        self.assertIn("/output/medication-category-report.md", ctx.session.files)
+        manifest = json.loads(ctx.session.files["/output/artifact_manifest.json"])
+        self.assertEqual(manifest["schema_version"], "yxdp2.rich_artifact.v1")
+        self.assertEqual(manifest["producer"], "default_agent")
+        self.assertEqual(manifest["primary_artifact_id"], manifest["artifacts"][0]["id"])
+        entry = manifest["artifacts"][0]
+        self.assertEqual(entry["role"], "primary")
+        self.assertEqual(entry["fallback"]["path"], "medication-category-report.md")
+
+    def test_rejects_text_fallback_outside_previewable_extensions(self):
+        from app.services.tool_runtime.rich_artifact_tools import (
+            CREATE_RICH_ARTIFACT_TOOL_NAME,
+            build_rich_artifact_tool_catalog,
+        )
+
+        ctx = FakeDispatchContext()
+        executor = build_rich_artifact_tool_catalog()[CREATE_RICH_ARTIFACT_TOOL_NAME].build_executor(None, ctx)
+        result = executor(chart_args(fallback_path="/output/chart-data.csv")).payload
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"], "fallback_ext_unsupported")
+        self.assertNotIn("/output/artifact_manifest.json", ctx.session.files)
+
+    def test_rejects_sidecar_as_user_content(self):
+        from app.services.tool_runtime.rich_artifact_tools import (
+            CREATE_RICH_ARTIFACT_TOOL_NAME,
+            build_rich_artifact_tool_catalog,
+        )
+
+        ctx = FakeDispatchContext()
+        executor = build_rich_artifact_tool_catalog()[CREATE_RICH_ARTIFACT_TOOL_NAME].build_executor(None, ctx)
+        result = executor(chart_args(fallback_path="/output/artifact_manifest.json")).payload
+
+        self.assertFalse(result["ok"])
+        self.assertIn(result["error"], {"path_is_internal_sidecar", "fallback_ext_unsupported"})
+
+    def test_rejects_quoted_chart_numbers(self):
+        from app.services.tool_runtime.rich_artifact_tools import (
+            CREATE_RICH_ARTIFACT_TOOL_NAME,
+            build_rich_artifact_tool_catalog,
+        )
+
+        args = chart_args()
+        args["chart"]["data"][0]["value"] = "5"
+        ctx = FakeDispatchContext()
+        executor = build_rich_artifact_tool_catalog()[CREATE_RICH_ARTIFACT_TOOL_NAME].build_executor(None, ctx)
+        result = executor(args).payload
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"], "chart_encoding_invalid")
+
+    def test_table_rejects_undeclared_columns(self):
+        from app.services.tool_runtime.rich_artifact_tools import (
+            CREATE_RICH_ARTIFACT_TOOL_NAME,
+            build_rich_artifact_tool_catalog,
+        )
+
+        args = {
+            "artifact_type": "table",
+            "title": "药品清单",
+            "fallback_path": "/output/medications.md",
+            "fallback_markdown": "# 药品清单\n",
+            "table": {
+                "columns": [{"key": "name", "label": "药品名称"}],
+                "rows": [{"name": "阿司匹林", "dose": "100mg"}],
+            },
+        }
+        ctx = FakeDispatchContext()
+        executor = build_rich_artifact_tool_catalog()[CREATE_RICH_ARTIFACT_TOOL_NAME].build_executor(None, ctx)
+        result = executor(args).payload
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"], "table_shape_invalid")
+
+    def test_file_branch_is_download_oriented(self):
+        from app.services.tool_runtime.rich_artifact_tools import (
+            CREATE_RICH_ARTIFACT_TOOL_NAME,
+            build_rich_artifact_tool_catalog,
+        )
+
+        ctx = FakeDispatchContext()
+        executor = build_rich_artifact_tool_catalog()[CREATE_RICH_ARTIFACT_TOOL_NAME].build_executor(None, ctx)
+        result = executor({
+            "artifact_type": "file",
+            "title": "原始数据",
+            "output_path": "/output/data.csv",
+            "file_content": "name,count\nA,1\n",
+        }).payload
+
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["renderer"], "file.v1")
+        self.assertIn("/output/data.csv", ctx.session.files)
+        manifest = json.loads(ctx.session.files["/output/artifact_manifest.json"])
+        self.assertEqual(manifest["artifacts"][0]["artifact_type"], "file")
+        self.assertEqual(manifest["artifacts"][0]["source"]["path"], "data.csv")
+
+    def test_file_path_requires_existing_output_file(self):
+        from app.services.tool_runtime.rich_artifact_tools import (
+            CREATE_RICH_ARTIFACT_TOOL_NAME,
+            build_rich_artifact_tool_catalog,
+        )
+
+        ctx = FakeDispatchContext()
+        executor = build_rich_artifact_tool_catalog()[CREATE_RICH_ARTIFACT_TOOL_NAME].build_executor(None, ctx)
+        result = executor({
+            "artifact_type": "file",
+            "title": "原始 PDF",
+            "file_path": "/output/source.pdf",
+        }).payload
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"], "file_not_found")
+        self.assertNotIn("/output/artifact_manifest.json", ctx.session.files)
+
+    def test_file_path_existing_output_file_writes_manifest_only(self):
+        from app.services.tool_runtime.rich_artifact_tools import (
+            CREATE_RICH_ARTIFACT_TOOL_NAME,
+            build_rich_artifact_tool_catalog,
+        )
+
+        ctx = FakeDispatchContext()
+        ctx.session.files["/output/source.pdf"] = "%PDF-1.4"
+        executor = build_rich_artifact_tool_catalog()[CREATE_RICH_ARTIFACT_TOOL_NAME].build_executor(None, ctx)
+        result = executor({
+            "artifact_type": "file",
+            "title": "原始 PDF",
+            "file_path": "/output/source.pdf",
+        }).payload
+
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(ctx.session.files["/output/source.pdf"], "%PDF-1.4")
+        self.assertIn("/output/artifact_manifest.json", ctx.session.files)
+        manifest = json.loads(ctx.session.files["/output/artifact_manifest.json"])
+        self.assertEqual(manifest["artifacts"][0]["source"]["path"], "source.pdf")
+
+    def test_redacts_large_arguments_for_observability(self):
+        from app.services.tool_runtime.rich_artifact_tools import redact_create_rich_artifact_args
+
+        redacted = redact_create_rich_artifact_args({
+            **chart_args(fallback_markdown="x" * 1234),
+            "file_content": "y" * 99,
+        })
+
+        self.assertEqual(redacted["fallback_markdown"], {"chars": 1234})
+        self.assertEqual(redacted["file_content"], {"chars": 99})
+        self.assertEqual(redacted["chart"]["data"], {"point_count": 2})
+
+
+if __name__ == "__main__":
+    unittest.main()
