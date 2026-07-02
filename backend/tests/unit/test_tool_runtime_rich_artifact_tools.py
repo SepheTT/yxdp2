@@ -90,6 +90,8 @@ class TestRichArtifactTool(unittest.TestCase):
         self.assertIn("CSV", schema_text)
         self.assertIn("artifact_type='file'", schema_text)
         self.assertIn("medication-details.csv", schema_text)
+        self.assertIn("line for trends", schema_text)
+        self.assertIn("encoding.series", schema_text)
 
     def test_tool_schema_accepts_safe_relative_paths_used_by_executor(self):
         from app.services.tool_runtime.rich_artifact_tools import CREATE_RICH_ARTIFACT_SCHEMA

@@ -293,6 +293,8 @@ def build_config(
     timeout_ms: int,
     headed: bool,
 ) -> dict[str, Any]:
+    adoption_report = adoption_report.resolve()
+    output_dir = output_dir.resolve()
     report = _json_load(adoption_report)
     targets = build_targets(report, scenarios=scenarios, include_direct_answer=include_direct_answer)
     return {

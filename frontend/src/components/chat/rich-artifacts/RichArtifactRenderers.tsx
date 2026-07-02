@@ -39,13 +39,16 @@ export function TableArtifactRenderer({ entry }: RichArtifactRendererProps) {
   }
   const tableSpec = entry.source.spec;
   const numericColumns = new Set(tableSpec.columns.filter((column) => column.type === "number").map((column) => column.key));
+  const filledCellCount = tableSpec.rows.reduce((count, row) => (
+    count + tableSpec.columns.filter((column) => row[column.key] !== null && row[column.key] !== undefined && row[column.key] !== "").length
+  ), 0);
   return (
     <section className="overflow-hidden rounded-[18px] bg-background text-foreground" data-rich-artifact-renderer="table.v1">
       <RichArtifactHeader entry={entry} subtitle={`${tableSpec.rows.length} 行 · ${tableSpec.columns.length} 列`} />
-      <div className="px-4 pb-3 text-xs text-muted-foreground">
-        <span className="font-medium text-foreground">结构化表格</span>
-        <span className="mx-2">·</span>
-        <span>支持横向滚动和数字列对齐</span>
+      <div className="grid gap-2 px-4 pb-3 sm:grid-cols-3">
+        <MetricPill label="行数" value={String(tableSpec.rows.length)} />
+        <MetricPill label="列数" value={String(tableSpec.columns.length)} />
+        <MetricPill label="有效单元格" value={String(filledCellCount)} />
       </div>
       <div className="max-h-[68vh] overflow-x-auto overflow-y-auto rounded-[16px] bg-muted/15">
         <table className="min-w-full border-separate border-spacing-0 text-sm">
@@ -56,7 +59,7 @@ export function TableArtifactRenderer({ entry }: RichArtifactRendererProps) {
                   key={column.key}
                   data-column-type={column.type || "text"}
                   className={[
-                    "sticky top-0 z-10 bg-muted/80 px-3 py-2.5 text-left text-xs font-semibold text-muted-foreground backdrop-blur",
+                    "sticky top-0 z-10 bg-muted/85 px-3 py-2.5 text-left text-xs font-semibold text-muted-foreground shadow-[0_1px_0_rgba(148,163,184,0.18)] backdrop-blur",
                     numericColumns.has(column.key) ? "text-right tabular-nums" : "",
                   ].filter(Boolean).join(" ")}
                 >
@@ -67,7 +70,7 @@ export function TableArtifactRenderer({ entry }: RichArtifactRendererProps) {
           </thead>
           <tbody>
             {tableSpec.rows.map((row, index) => (
-              <tr key={index} className="group odd:bg-background even:bg-muted/20">
+              <tr key={index} className="group odd:bg-background even:bg-muted/20 hover:bg-muted/35">
                 {tableSpec.columns.map((column) => (
                   <td
                     key={column.key}
@@ -121,21 +124,17 @@ export function DocumentArtifactRenderer({ entry, sourceContent }: RichArtifactR
   return (
     <section className="overflow-hidden rounded-[18px] bg-background" data-rich-artifact-renderer="document.v1">
       <RichArtifactHeader entry={entry} subtitle={entry.source.contentType || "文档"} />
-      <div className="px-4 pb-3 text-xs text-muted-foreground">
-        <span className="font-medium text-foreground">阅读型文档</span>
-        <span className="mx-2">·</span>
-        <span>{preview.stats}</span>
-      </div>
+      <DocumentPreviewHero preview={preview} />
       {preview.blocks.length ? (
-        <article className="max-h-[68vh] overflow-y-auto px-5 py-4">
-          <div className="mx-auto max-w-[74ch] space-y-3 text-sm leading-6 text-foreground">
+        <article className="max-h-[68vh] overflow-y-auto px-4 pb-5 pt-2">
+          <div className="mx-auto max-w-[76ch] rounded-[18px] bg-muted/15 px-5 py-4 text-sm leading-6 text-foreground sm:px-7 sm:py-6">
             {preview.blocks.map((block, index) => {
               if (block.type === "heading") {
-                return <h4 key={index} className="pt-1 text-base font-semibold leading-7 text-foreground">{block.text}</h4>;
+                return <h4 key={index} className="pt-2 text-base font-semibold leading-7 text-foreground first:pt-0">{block.text}</h4>;
               }
               if (block.type === "list") {
                 return (
-                  <ul key={index} className="space-y-1.5 pl-5 text-muted-foreground">
+                  <ul key={index} className="space-y-1.5 rounded-[14px] bg-background/75 px-5 py-3 text-muted-foreground">
                     {block.items.map((item, itemIndex) => <li key={itemIndex} className="list-disc">{item}</li>)}
                   </ul>
                 );
@@ -190,25 +189,26 @@ export function FileArtifactRenderer({ entry }: RichArtifactRendererProps) {
   if (entry.source.kind !== "path") {
     return <RichArtifactErrorState title={entry.title} message="文件声明无效。" />;
   }
+  const filename = entry.source.title || entry.source.path.split("/").filter(Boolean).pop() || entry.source.path;
+  const fileType = sourceTypeLabel(entry.source);
   return (
     <section className="overflow-hidden rounded-[18px] bg-background" data-rich-artifact-renderer="file.v1">
       <RichArtifactHeader entry={entry} subtitle={entry.source.path} />
-      <div className="px-4 pb-3 text-xs text-muted-foreground">
-        <span className="font-medium text-foreground">下载型交付文件</span>
-        <span className="mx-2">·</span>
-        <span>原始文件作为结果本体</span>
-      </div>
-      <div className="px-4 py-5">
-        <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-center">
+      <div className="px-4 pb-5 pt-1">
+        <div className="grid gap-4 rounded-[18px] bg-muted/15 p-4 sm:grid-cols-[1fr_auto] sm:items-center">
           <div>
+            <div className="mb-2 flex flex-wrap items-center gap-2">
+              <span className="rounded-full bg-background px-2.5 py-1 text-xs font-medium text-foreground">{fileType}</span>
+              <span className="text-xs text-muted-foreground">下载型交付文件</span>
+            </div>
             <p className="max-w-[62ch] text-sm leading-6 text-muted-foreground">
               这个结果以原始文件为准，适合导入表格软件、归档或交给下游系统处理。使用上方下载按钮可直接保存文件。
             </p>
             <RichArtifactPathLine source={entry.source} />
           </div>
-          <div className="rounded-[14px] bg-muted/25 px-3 py-2 text-xs text-muted-foreground">
-            <span className="block font-medium text-foreground">文件入口</span>
-            <span>{sourceTypeLabel(entry.source)}</span>
+          <div className="min-w-[12rem] rounded-[16px] bg-background px-4 py-3 text-xs text-muted-foreground shadow-[inset_0_0_0_1px_rgba(148,163,184,0.16)]">
+            <span className="block text-[11px] font-medium uppercase tracking-normal text-muted-foreground">文件名</span>
+            <span className="mt-1 block break-all font-medium text-foreground">{filename}</span>
           </div>
         </div>
       </div>
@@ -228,6 +228,15 @@ function RichArtifactHeader({ entry, subtitle }: { entry: RichArtifactEntry; sub
         {richArtifactCapabilityLabel(entry)}
       </span>
     </header>
+  );
+}
+
+function MetricPill({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-[14px] bg-muted/20 px-3 py-2">
+      <span className="block text-[11px] text-muted-foreground">{label}</span>
+      <span className="mt-0.5 block text-sm font-semibold text-foreground tabular-nums">{value}</span>
+    </div>
   );
 }
 
@@ -352,26 +361,24 @@ function renderBarChart(spec: Extract<RichChartSpecV1, { chart_kind: "bar" }>) {
 function renderLineChart(spec: Extract<RichChartSpecV1, { chart_kind: "line" }>) {
   const height = 320;
   const denseLabels = spec.data.length > 12;
-  const padding = { top: 24, right: 24, bottom: denseLabels ? 72 : 56, left: 48 };
+  const seriesKey = spec.encoding.series;
+  const padding = { top: 24, right: seriesKey ? 132 : 24, bottom: denseLabels ? 72 : 56, left: 48 };
   const values = spec.data.map((point) => numeric(point[spec.encoding.y]));
   if (!values.length || values.some((value) => value == null)) return null;
   const numericValues = values.map((value) => value ?? 0);
   const max = Math.max(...numericValues, 1);
   const min = Math.min(...numericValues, 0);
   const latest = numericValues[numericValues.length - 1] || 0;
-  const chartWidth = Math.max(568, Math.max(1, spec.data.length - 1) * 32);
+  const xLabels = uniqueInOrder(spec.data.map((point) => String(point[spec.encoding.x] ?? ""))).filter(Boolean);
+  const chartWidth = Math.max(568, Math.max(1, xLabels.length - 1) * 42);
   const width = padding.left + chartWidth + padding.right;
   const chartHeight = height - padding.top - padding.bottom;
-  const points = spec.data.map((point, index) => {
-    const value = numericValues[index] || 0;
-    const x = padding.left + (index / Math.max(1, spec.data.length - 1)) * chartWidth;
-    const y = padding.top + ((max - value) / Math.max(1, max - min)) * chartHeight;
-    return { x, y, label: String(point[spec.encoding.x] ?? ""), value };
-  });
-  const path = points.map((point, index) => `${index === 0 ? "M" : "L"} ${point.x} ${point.y}`).join(" ");
+  const series = buildLineSeries(spec, xLabels, numericValues, { min, max, chartHeight, chartWidth, padding });
   return {
-    subtitle: `${spec.data.length} 项 · 折线图`,
-    summary: `范围 ${formatNumber(min)}–${formatNumber(max)} · 最新 ${formatNumber(latest)}`,
+    subtitle: series.length > 1 ? `${xLabels.length} 个节点 · ${series.length} 组 · 折线图` : `${spec.data.length} 项 · 折线图`,
+    summary: series.length > 1
+      ? `范围 ${formatNumber(min)}–${formatNumber(max)} · 多组趋势`
+      : `范围 ${formatNumber(min)}–${formatNumber(max)} · 最新 ${formatNumber(latest)}`,
     svg: (
       <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} role="img" aria-label="line chart" className="h-auto max-w-none min-w-[520px]">
         {[0.25, 0.5, 0.75, 1].map((ratio) => {
@@ -380,30 +387,56 @@ function renderLineChart(spec: Extract<RichChartSpecV1, { chart_kind: "line" }>)
         })}
         <line x1={padding.left} y1={height - padding.bottom} x2={width - padding.right} y2={height - padding.bottom} stroke={AXIS} />
         <line x1={padding.left} y1={padding.top} x2={padding.left} y2={height - padding.bottom} stroke={AXIS} />
-        <path d={path} fill="none" stroke="#2563eb" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" />
-        {points.map((point, index) => {
-          const labelEvery = denseLabels ? Math.max(1, Math.ceil(points.length / 10)) : 1;
-          const showLabel = index === points.length - 1 || index % labelEvery === 0;
-          const showValue = points.length <= 18;
+        {series.map((item, seriesIndex) => (
+          <g key={item.name}>
+            <path d={item.path} fill="none" stroke={PALETTE[seriesIndex % PALETTE.length]} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" />
+            {item.points.map((point, pointIndex) => (
+              <circle key={`${item.name}-${pointIndex}`} cx={point.x} cy={point.y} r={series.length > 1 ? 3.5 : 4} fill={PALETTE[seriesIndex % PALETTE.length]}>
+                <title>{item.name === "总量" ? "" : `${item.name} · `}{point.label}: {formatNumber(point.value)}</title>
+              </circle>
+            ))}
+          </g>
+        ))}
+        {series[0]?.points.map((point, index) => {
+          const labelEvery = denseLabels ? Math.max(1, Math.ceil(xLabels.length / 10)) : 1;
+          const showLabel = index === xLabels.length - 1 || index % labelEvery === 0;
+          const showValue = series.length === 1 && xLabels.length <= 18;
           return (
-          <g key={index}>
-            <title>{point.label}: {formatNumber(point.value)}</title>
-            <circle cx={point.x} cy={point.y} r={4} fill="#2563eb" />
-            {showValue ? <text x={point.x} y={point.y - 10} textAnchor="middle" className="fill-foreground text-[11px]">{formatNumber(point.value)}</text> : null}
-            {showLabel ? (
-              <text
-                x={point.x}
-                y={height - padding.bottom + (denseLabels ? 36 : 20)}
-                textAnchor={denseLabels ? "end" : "middle"}
-                transform={denseLabels ? `rotate(-35 ${point.x} ${height - padding.bottom + 36})` : undefined}
-                className="fill-muted-foreground text-[11px]"
-              >
-                {truncate(point.label, denseLabels ? 10 : 8)}
+            <g key={index}>
+              <title>{point.label}: {formatNumber(point.value)}</title>
+              {showValue ? <text x={point.x} y={point.y - 10} textAnchor="middle" className="fill-foreground text-[11px]">{formatNumber(point.value)}</text> : null}
+              {showLabel ? (
+                <text
+                  x={point.x}
+                  y={height - padding.bottom + (denseLabels ? 36 : 20)}
+                  textAnchor={denseLabels ? "end" : "middle"}
+                  transform={denseLabels ? `rotate(-35 ${point.x} ${height - padding.bottom + 36})` : undefined}
+                  className="fill-muted-foreground text-[11px]"
+                >
+                  {truncate(point.label, denseLabels ? 10 : 8)}
+                </text>
+              ) : null}
+            </g>
+          );
+        })}
+        {series.length > 1 ? (
+          <g>
+            {series.slice(0, 6).map((item, index) => (
+              <g key={`legend-${item.name}`}>
+                <rect x={width - padding.right - 96} y={padding.top + index * 22} width={10} height={10} rx={2} fill={PALETTE[index % PALETTE.length]} />
+                <text x={width - padding.right - 80} y={padding.top + 9 + index * 22} className="fill-foreground text-[12px]">
+                  <title>{item.name}</title>
+                  {truncate(item.name, 12)}
+                </text>
+              </g>
+            ))}
+            {series.length > 6 ? (
+              <text x={width - padding.right - 96} y={padding.top + 9 + 6 * 22} className="fill-muted-foreground text-[12px]">
+                其余 {series.length - 6} 组见完整内容
               </text>
             ) : null}
           </g>
-          );
-        })}
+        ) : null}
       </svg>
     ),
   };
@@ -477,9 +510,19 @@ type DocumentPreviewBlock =
   | { type: "list"; items: string[] }
   | { type: "table"; headers: string[]; rows: string[][] };
 
-function buildDocumentPreview(content: string): { blocks: DocumentPreviewBlock[]; stats: string } {
+type DocumentPreview = {
+  blocks: DocumentPreviewBlock[];
+  stats: string;
+  title: string;
+  lead: string;
+  sectionCount: number;
+  tableCount: number;
+  listCount: number;
+};
+
+function buildDocumentPreview(content: string): DocumentPreview {
   const trimmed = content.trim();
-  if (!trimmed) return { blocks: [], stats: "等待正文加载" };
+  if (!trimmed) return { blocks: [], stats: "等待正文加载", title: "文档预览", lead: "", sectionCount: 0, tableCount: 0, listCount: 0 };
   const lines = trimmed.split(/\r?\n/);
   const nonEmptyLines = lines.filter((line) => line.trim()).length;
   const blocks: DocumentPreviewBlock[] = [];
@@ -536,10 +579,41 @@ function buildDocumentPreview(content: string): { blocks: DocumentPreviewBlock[]
   }
   flushParagraph();
   flushList();
+  const headings = blocks.filter((block): block is Extract<DocumentPreviewBlock, { type: "heading" }> => block.type === "heading");
+  const firstParagraph = blocks.find((block): block is Extract<DocumentPreviewBlock, { type: "paragraph" }> => block.type === "paragraph");
+  const tableCount = blocks.filter((block) => block.type === "table").length;
+  const listCount = blocks.filter((block) => block.type === "list").length;
   return {
     blocks: blocks.slice(0, 16),
     stats: `${nonEmptyLines} 行 · ${trimmed.length} 字`,
+    title: headings[0]?.text || "阅读型文档",
+    lead: firstParagraph?.text || "",
+    sectionCount: headings.length,
+    tableCount,
+    listCount,
   };
+}
+
+function DocumentPreviewHero({ preview }: { preview: DocumentPreview }) {
+  return (
+    <div className="px-4 pb-3">
+      <div className="rounded-[18px] bg-muted/15 px-4 py-3">
+        <div className="space-y-3">
+          <div>
+            <p className="text-[11px] font-medium uppercase tracking-normal text-muted-foreground">阅读型文档 · 阅读预览</p>
+            <h4 className="mt-1 text-base font-semibold leading-6 text-foreground">{preview.title}</h4>
+            {preview.lead ? <p className="mt-1 line-clamp-2 max-w-[74ch] text-sm leading-6 text-muted-foreground">{preview.lead}</p> : null}
+          </div>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <MetricPill label="规模" value={preview.stats} />
+            <MetricPill label="小节" value={String(preview.sectionCount)} />
+            <MetricPill label="列表" value={String(preview.listCount)} />
+            <MetricPill label="表格" value={String(preview.tableCount)} />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function looksLikeMarkdownTableLine(line: string): boolean {
@@ -556,6 +630,68 @@ function parseDocumentPreviewTable(lines: string[]): Extract<DocumentPreviewBloc
   const body = rows.slice(1, 8).map((row) => row.slice(0, headers.length));
   if (!headers.length || !body.length) return null;
   return { type: "table", headers, rows: body };
+}
+
+type LineChartPoint = { x: number; y: number; label: string; value: number };
+
+function buildLineSeries(
+  spec: Extract<RichChartSpecV1, { chart_kind: "line" }>,
+  xLabels: string[],
+  numericValues: number[],
+  layout: {
+    min: number;
+    max: number;
+    chartHeight: number;
+    chartWidth: number;
+    padding: { top: number; right: number; bottom: number; left: number };
+  },
+): Array<{ name: string; path: string; points: LineChartPoint[] }> {
+  const seriesKey = spec.encoding.series;
+  const range = Math.max(1, layout.max - layout.min);
+  const yForValue = (value: number) => layout.padding.top + ((layout.max - value) / range) * layout.chartHeight;
+  const xForLabel = (label: string) => {
+    const index = Math.max(0, xLabels.indexOf(label));
+    return layout.padding.left + (index / Math.max(1, xLabels.length - 1)) * layout.chartWidth;
+  };
+  if (!seriesKey) {
+    const points = spec.data.map((point, index) => {
+      const label = String(point[spec.encoding.x] ?? "");
+      const value = numericValues[index] || 0;
+      return { x: xForLabel(label), y: yForValue(value), label, value };
+    });
+    return [{ name: "总量", path: pointsToPath(points), points }];
+  }
+
+  const grouped = new Map<string, LineChartPoint[]>();
+  spec.data.forEach((point, index) => {
+    const groupName = String(point[seriesKey] ?? "").trim() || "未分组";
+    const label = String(point[spec.encoding.x] ?? "");
+    const value = numericValues[index] || 0;
+    const series = grouped.get(groupName) || [];
+    series.push({ x: xForLabel(label), y: yForValue(value), label, value });
+    grouped.set(groupName, series);
+  });
+
+  return Array.from(grouped.entries()).map(([name, points]) => ({
+    name,
+    path: pointsToPath(points),
+    points,
+  }));
+}
+
+function pointsToPath(points: LineChartPoint[]): string {
+  return points.map((point, index) => `${index === 0 ? "M" : "L"} ${point.x} ${point.y}`).join(" ");
+}
+
+function uniqueInOrder(values: string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const value of values) {
+    if (seen.has(value)) continue;
+    seen.add(value);
+    result.push(value);
+  }
+  return result;
 }
 
 function stripInlineMarkdown(value: string): string {

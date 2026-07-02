@@ -38,6 +38,7 @@ test("table renderer produces a responsive table with fallback footer", () => {
   assert(html.includes("overflow-x-auto"));
   assert(html.includes("data-column-type=\"number\""));
   assert(html.includes("tabular-nums"));
+  assert(html.includes("有效单元格"));
   assert(html.includes("阿司匹林"));
   assert(html.includes("完整内容"));
   assert(!html.includes("[object Object]"));
@@ -161,6 +162,30 @@ test("line chart renderer produces a line path with points", () => {
   assert(html.includes("<circle"));
 });
 
+test("line chart renderer supports multi-series trend data", () => {
+  const entry = {
+    ...richArtifactFixtures.lineChart,
+    source: {
+      kind: "inline_chart",
+      spec: {
+        chart_kind: "line",
+        data: [
+          { day: "D1", category: "抗凝药", count: 2 },
+          { day: "D2", category: "抗凝药", count: 3 },
+          { day: "D1", category: "降压药", count: 5 },
+          { day: "D2", category: "降压药", count: 4 },
+        ],
+        encoding: { x: "day", y: "count", series: "category" },
+      },
+    },
+  } as RichArtifactEntry;
+  const html = render(entry);
+  assert(html.includes("2 个节点 · 2 组 · 折线图"));
+  assert(html.includes("多组趋势"));
+  assert(html.includes("抗凝药"));
+  assert(html.includes("降压药"));
+});
+
 test("file renderer communicates download-first behavior", () => {
   const html = render(richArtifactFixtures.file);
   assert(html.includes('data-rich-artifact-renderer="file.v1"'));
@@ -187,6 +212,9 @@ test("document renderer communicates readable fallback behavior", () => {
   ].join("\n"));
   assert(html.includes('data-rich-artifact-renderer="document.v1"'));
   assert(html.includes("阅读型文档"));
+  assert(html.includes("阅读预览"));
+  assert(html.includes("小节"));
+  assert(html.includes("列表"));
   assert(html.includes("药品审阅报告"));
   assert(html.includes("患者存在多药并用"));
   assert(html.includes("核对抗凝药"));
