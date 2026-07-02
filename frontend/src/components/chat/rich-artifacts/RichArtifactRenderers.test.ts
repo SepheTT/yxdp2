@@ -36,6 +36,8 @@ test("table renderer produces a responsive table with fallback footer", () => {
   assert(html.includes('data-rich-artifact-renderer="table.v1"'));
   assert(html.includes("<table"));
   assert(html.includes("overflow-x-auto"));
+  assert(html.includes("data-column-type=\"number\""));
+  assert(html.includes("tabular-nums"));
   assert(html.includes("阿司匹林"));
   assert(html.includes("完整内容"));
   assert(!html.includes("[object Object]"));
@@ -47,6 +49,7 @@ test("bar chart renderer produces deterministic svg markup", () => {
   assert(html.includes("<svg"));
   assert(html.includes('aria-label="bar chart"'));
   assert(html.includes("<rect"));
+  assert(html.includes("总计"));
   assert(html.includes("min-w-[520px]"));
 });
 
@@ -63,7 +66,7 @@ test("bar chart expands svg width for larger valid datasets instead of clipping 
     },
   } as const;
   const html = render(large);
-  assert(html.includes('width="2220"'));
+  assert(html.includes('width="2460"'));
   assert(html.includes("C60"));
 });
 
@@ -71,6 +74,7 @@ test("pie chart renderer produces arc paths and legend labels", () => {
   const html = render(richArtifactFixtures.pieChart);
   assert(html.includes('aria-label="pie chart"'));
   assert(html.includes("<path"));
+  assert(html.includes("最大占比"));
   assert(html.includes("降压药"));
 });
 
@@ -101,7 +105,8 @@ test("line chart renderer produces a line path with points", () => {
 test("file renderer communicates download-first behavior", () => {
   const html = render(richArtifactFixtures.file);
   assert(html.includes('data-rich-artifact-renderer="file.v1"'));
-  assert(html.includes("下载为主"));
+  assert(html.includes("下载型文件"));
+  assert(html.includes("details.xlsx"));
   assert(!html.includes("完成后即可编辑"));
 });
 

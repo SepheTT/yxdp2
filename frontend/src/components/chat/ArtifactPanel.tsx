@@ -326,6 +326,7 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
   const isTruncated = editedContent.length > PANEL_MAX_CHARS;
   const displayCode = isTruncated ? editedContent.slice(0, PANEL_MAX_CHARS) : editedContent;
   const canCopy = !isRichArtifact && editedContent.length > 0;
+  const richFallbackName = data.richArtifact ? richArtifactFallbackName(data.richArtifact, data.title) : "artifact";
 
   // ─── Actions ────────────────────────────────────────────────
 
@@ -339,6 +340,27 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   }, [editedContent, isEditing, usePlateEdit]);
+
+  const handleCopyRichArtifact = useCallback(async () => {
+    if (!data.richArtifact) return;
+    const text = buildRichArtifactCopyText(data.richArtifact, sourceContent);
+    if (!text) {
+      toast.error("暂无可复制内容");
+      return;
+    }
+    await navigator.clipboard.writeText(text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  }, [data.richArtifact, sourceContent]);
+
+  const handleDownloadRichFallback = useCallback(() => {
+    if (!data.richArtifact) return;
+    if (!sourceContent) {
+      toast.error(data.richArtifact.artifactType === "file" ? "请在会话文件中下载原始文件" : "完整内容仍在加载或不可预览");
+      return;
+    }
+    downloadBlob(new Blob([sourceContent], { type: "text/plain;charset=utf-8" }), richFallbackName);
+  }, [data.richArtifact, richFallbackName, sourceContent]);
 
   // Download original version (sourceContent)
   const handleDownloadOriginal = useCallback(async () => {
@@ -477,7 +499,20 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
               保存为新版本
             </Button>
           )}
-          {!isRichArtifact ? (
+          {isRichArtifact ? (
+            <>
+              <ArtifactAction
+                tooltip={copied ? "已复制" : "复制结构化数据"}
+                icon={copied ? CheckIcon : Copy}
+                onClick={handleCopyRichArtifact}
+              />
+              <ArtifactAction
+                tooltip="下载完整内容"
+                icon={Download}
+                onClick={handleDownloadRichFallback}
+              />
+            </>
+          ) : (
             <ArtifactAction
               tooltip={
                 liveReadOnly
@@ -492,7 +527,7 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
                 setIsEditing(!isEditing);
               }}
             />
-          ) : null}
+          )}
           {!isRichArtifact ? (
             <ArtifactAction
               tooltip={copied ? "已复制" : (canCopy ? "复制" : "暂无可复制内容")}
@@ -667,4 +702,39 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
       </ArtifactContent>
     </Artifact>
   );
+}
+
+function buildRichArtifactCopyText(entry: RichArtifactEntry, fallbackContent: string): string {
+  if (entry.source.kind === "inline_table") {
+    const { columns, rows } = entry.source.spec;
+    const header = columns.map((column) => column.label).join("\t");
+    const body = rows.map((row) => (
+      columns.map((column) => richCellToText(row[column.key])).join("\t")
+    ));
+    return [entry.title, "", header, ...body].join("\n");
+  }
+  if (entry.source.kind === "inline_chart") {
+    return JSON.stringify({
+      title: entry.title,
+      chart_kind: entry.source.spec.chart_kind,
+      data: entry.source.spec.data,
+      encoding: entry.source.spec.encoding,
+    }, null, 2);
+  }
+  if (fallbackContent) return fallbackContent;
+  return `${entry.title}\n${entry.source.path}`;
+}
+
+function richCellToText(value: unknown): string {
+  if (value === null || value === undefined) return "";
+  return String(value).replace(/\t/g, " ").replace(/\r?\n/g, " ");
+}
+
+function richArtifactFallbackName(entry: RichArtifactEntry, title?: string): string {
+  const source = entry.fallback || (entry.source.kind === "path" ? entry.source : undefined);
+  const rawName = source?.title || source?.path || title || entry.title || "artifact";
+  const fallback = rawName.split("/").filter(Boolean).pop() || "artifact";
+  if (fallback.includes(".")) return fallback;
+  if (entry.artifactType === "table" || entry.artifactType === "chart" || entry.artifactType === "document") return `${fallback}.md`;
+  return fallback;
 }
