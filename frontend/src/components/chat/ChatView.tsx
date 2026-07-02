@@ -17,6 +17,11 @@ import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
 import { CodeArtifact } from "@/components/chat/CodeArtifact";
 import { ArtifactPanel } from "@/components/chat/ArtifactPanel";
 import { AgentActivityCard } from "@/components/chat/AgentActivityCard";
+import {
+  DefaultAgentResultCard,
+  type DefaultAgentResultType,
+  type DefaultAgentResultViewModel,
+} from "@/components/chat/DefaultAgentResultCard";
 import { MessageBlockRenderer } from "@/components/chat/MessageBlockRenderer";
 import { RunProgressList } from "@/components/chat/RunProgress";
 import { useArtifactPanel } from "@/components/chat/useArtifactPanel";
@@ -58,7 +63,6 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
-import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
 import {
   buildDefaultAgentRichPanelData,
@@ -70,6 +74,9 @@ import {
   openRunSkillArtifact,
   parseRunSkillResult,
   type HiddenPinnedRunDownload,
+  type RunSkillArtifactFile,
+  type RunSkillPanelData,
+  type RunSkillResultPayload,
 } from "@/lib/run-skill-artifacts";
 import {
   normalizeRichArtifactPath,
@@ -100,8 +107,10 @@ import {
   type RunProgressEvent,
   type RunProgressState,
 } from "@/lib/run-progress";
+import { isSafeToCompactDefaultAgentActivity } from "@/lib/default-agent-activity";
 import { useAuth } from "@/lib/auth-context";
 import { useSavedArtifacts } from "@/components/chat/useSavedArtifacts";
+import type { RichArtifactEntry } from "@/lib/rich-artifacts";
 
 function formatSessionMetaTime(value?: string | null): string {
   if (!value) {
@@ -1218,6 +1227,172 @@ function GeneratedFileDownloadEntryStrip({ entry }: { entry: GeneratedFileDownlo
   );
 }
 
+function isCompleteToolBlock(block: ChatToolBlock): boolean {
+  return isToolInvocationComplete({
+    invocationState: String(block.invocation.state || ""),
+    chatStopped: false,
+    wasRunning: false,
+    runProgress: block.runProgress,
+  });
+}
+
+function richResultType(entry: RichArtifactEntry | null | undefined, fallbackType?: RunSkillPanelData["type"]): DefaultAgentResultType {
+  if (entry?.artifactType === "table" || entry?.artifactType === "chart" || entry?.artifactType === "file" || entry?.artifactType === "document") {
+    return entry.artifactType;
+  }
+  if (fallbackType === "text" || fallbackType === "markdown") return "document";
+  return "document";
+}
+
+function richResultDescription(type: DefaultAgentResultType): string {
+  if (type === "table") return "结构化表格，方便横向查看和下载完整内容。";
+  if (type === "chart") return "可视化图表，完整数据也保留在 fallback 文件里。";
+  if (type === "file") return "下载型交付文件，原始文件作为结果本体。";
+  return "阅读型文档，适合直接查看和下载留档。";
+}
+
+function richResultMetadata(entry: RichArtifactEntry | null | undefined, panelData: RunSkillPanelData | null, artifact: RunSkillArtifactFile | null): string[] {
+  if (entry?.artifactType === "table" && entry.source.kind === "inline_table") {
+    return [`${entry.source.spec.rows.length} 行`, `${entry.source.spec.columns.length} 列`];
+  }
+  if (entry?.artifactType === "chart" && entry.source.kind === "inline_chart") {
+    return [`${entry.source.spec.data.length} 项`];
+  }
+  const metadata: string[] = [];
+  if (panelData?.language) metadata.push(panelData.language);
+  if (artifact?.size_bytes) metadata.push(formatArtifactSize(artifact.size_bytes));
+  return metadata;
+}
+
+function findMatchingRichArtifactFile(
+  artifacts: RunSkillArtifactFile[],
+  richArtifact: RichArtifactEntry | null | undefined,
+  panelData: RunSkillPanelData | null,
+): RunSkillArtifactFile | null {
+  const primaryPath = richArtifactPrimaryPath(richArtifact);
+  if (primaryPath) {
+    const matched = artifacts.find((artifact) => richArtifactPathsMatch(artifact.path || artifact.name, primaryPath));
+    if (matched) return matched;
+  }
+  const storedFilename = panelData?.storedArtifact?.filename;
+  if (storedFilename) {
+    const matched = artifacts.find((artifact) => richArtifactPathsMatch(artifact.path || artifact.name, storedFilename));
+    if (matched) return matched;
+  }
+  return artifacts[0] || null;
+}
+
+function buildDefaultAgentResultViewModel(params: {
+  parsedResult: RunSkillResultPayload | null;
+  panelData: RunSkillPanelData | null;
+  artifacts: RunSkillArtifactFile[];
+  matchedArtifact: RunSkillArtifactFile | null;
+  canOpenPanel: boolean;
+  canDownload: boolean;
+  canSave: boolean;
+  isSaving: boolean;
+  isSaved: boolean;
+  targetPath?: string;
+}): DefaultAgentResultViewModel | null {
+  const { parsedResult, panelData, matchedArtifact } = params;
+  if (!panelData && !matchedArtifact) return null;
+
+  const richArtifact = panelData?.richArtifact;
+  const artifactType = richResultType(richArtifact, panelData?.type);
+  const title = richArtifact?.title || panelData?.title || matchedArtifact?.name || parsedResult?.skill_name || "生成结果";
+  const description = richResultDescription(artifactType);
+  const metadata = richResultMetadata(richArtifact, panelData, matchedArtifact);
+
+  return {
+    artifactId: panelData?.artifactId,
+    artifactType,
+    renderer: richArtifact?.renderer,
+    targetPath: params.targetPath,
+    title,
+    description,
+    metadata,
+    primaryAction: artifactType === "file" ? "download" : "open",
+    actionState: {
+      canOpenPanel: params.canOpenPanel,
+      canDownload: params.canDownload,
+      canSave: params.canSave,
+      canCopy: false,
+      isSaving: params.isSaving,
+      isSaved: params.isSaved,
+    },
+  };
+}
+
+function DefaultAgentTurnResultCard({
+  block,
+  onOpenArtifact,
+}: {
+  block: ChatToolBlock;
+  onOpenArtifact?: (data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => void;
+}) {
+  const { user } = useAuth();
+  const toolCallId = String(block.invocation.toolCallId || "");
+  const parsedResult = useMemo(() => parseRunSkillResult(block.invocation.result), [block.invocation.result]);
+  const richPanelData = useMemo(
+    () => buildDefaultAgentRichPanelData(parsedResult, toolCallId),
+    [parsedResult, toolCallId],
+  );
+  const fallbackPanelData = useMemo(
+    () => buildRunSkillPanelData(parsedResult, toolCallId),
+    [parsedResult, toolCallId],
+  );
+  const panelData = richPanelData || fallbackPanelData;
+  const artifacts = parsedResult?.artifacts ?? [];
+  const matchedArtifact = useMemo(
+    () => findMatchingRichArtifactFile(artifacts, panelData?.richArtifact, panelData),
+    [artifacts, panelData],
+  );
+  const runId = parsedResult?.run_id || panelData?.storedArtifact?.runId || "";
+  const downloadPath = normalizeRichArtifactPath(panelData?.storedArtifact?.filename || matchedArtifact?.path || matchedArtifact?.name)
+    || panelData?.storedArtifact?.filename
+    || matchedArtifact?.path
+    || matchedArtifact?.name
+    || "";
+  const downloadName = matchedArtifact?.name || panelData?.title || downloadPath || "artifact";
+  const canSaveArtifacts = user?.role === "admin" || user?.role === "member";
+  const { isSaved, isSaving, saveArtifact } = useSavedArtifacts(canSaveArtifacts && runId ? runId : null);
+  const result = buildDefaultAgentResultViewModel({
+    parsedResult,
+    panelData,
+    artifacts,
+    matchedArtifact,
+    canOpenPanel: Boolean(panelData && onOpenArtifact),
+    canDownload: Boolean(runId && downloadPath),
+    canSave: Boolean(canSaveArtifacts && runId && downloadPath),
+    isSaving: isSaving(downloadPath),
+    isSaved: isSaved(downloadPath),
+    targetPath: downloadPath,
+  });
+
+  if (!result) return null;
+
+  return (
+    <DefaultAgentResultCard
+      result={result}
+      onOpenPanel={panelData && onOpenArtifact ? () => onOpenArtifact(panelData) : undefined}
+      onDownload={runId && downloadPath ? () => {
+        downloadChatArtifact(runId, downloadPath, downloadName).catch(
+          (err: unknown) => toast.error(err instanceof Error ? err.message : "下载失败，您可能没有权限访问此文件"),
+        );
+      } : undefined}
+      onSave={canSaveArtifacts && downloadPath ? () => {
+        void saveArtifact(downloadPath, downloadName)
+          .then((saveResult) => {
+            toast.success(saveResult.already_saved ? "已在资料库中" : "已保存到资料库");
+          })
+          .catch((err: unknown) => {
+            toast.error(err instanceof Error ? err.message : "保存失败");
+          });
+      } : undefined}
+    />
+  );
+}
+
 const MessageBubble = React.memo(function MessageBubble({
   message,
   chatStatus = "ready",
@@ -1269,6 +1444,39 @@ const MessageBubble = React.memo(function MessageBubble({
     runProgressByToolCall,
   ]);
   const lastPartIndex = (message.parts?.length ?? 0) - 1;
+  const promotedDefaultAgentToolCallIds = useMemo(() => {
+    const promoted = new Set<string>();
+    for (const block of messageBlocks) {
+      if (block.type !== "tool") continue;
+      const entry = primaryArtifactEntryForToolBlock(block, {
+        hasOpenArtifactHandler: Boolean(onOpenArtifact),
+        isComplete: isCompleteToolBlock(block),
+      });
+      if (entry && block.invocation.toolName === "default_agent") {
+        promoted.add(String(block.invocation.toolCallId || ""));
+      }
+    }
+    return promoted;
+  }, [messageBlocks, onOpenArtifact]);
+  const defaultAgentTurnLayoutToolCallIds = useMemo(() => {
+    const defaultAgentToolBlocks = messageBlocks.filter(
+      (block): block is ChatToolBlock => block.type === "tool" && block.invocation.toolName === "default_agent",
+    );
+    if (defaultAgentToolBlocks.length !== 1) return new Set<string>();
+    const defaultAgentBlock = defaultAgentToolBlocks[0];
+    if (!isCompleteToolBlock(defaultAgentBlock)) return new Set<string>();
+    const toolCallId = String(defaultAgentBlock.invocation.toolCallId || "");
+    if (!toolCallId) return new Set<string>();
+    const canUseTurnLayout = messageBlocks.every((block) => (
+      block.type === "text"
+      || (
+        block.type === "tool"
+        && String(block.invocation.toolCallId || "") === toolCallId
+      )
+    ));
+    return canUseTurnLayout ? new Set([toolCallId]) : new Set<string>();
+  }, [messageBlocks]);
+
   const renderToolBlock = useCallback((block: ChatToolBlock) => {
     if (block.hiddenPinnedRun) {
       return null;
@@ -1292,9 +1500,11 @@ const MessageBubble = React.memo(function MessageBubble({
         autoOpenedRef={autoOpenedRef}
         hydratedRef={hydratedRef}
         runProgress={block.runProgress}
+        defaultAgentResultPromoted={promotedDefaultAgentToolCallIds.has(String(block.invocation.toolCallId || ""))}
+        defaultAgentActivityCompact={defaultAgentTurnLayoutToolCallIds.has(String(block.invocation.toolCallId || ""))}
       />
     );
-  }, [autoOpenedRef, chatStatus, hydratedRef, onOpenArtifact]);
+  }, [autoOpenedRef, chatStatus, defaultAgentTurnLayoutToolCallIds, hydratedRef, onOpenArtifact, promotedDefaultAgentToolCallIds]);
 
   const visiblePrimaryArtifactEntries = new Map<string, PrimaryArtifactEntry>();
   const visiblePrimaryArtifactEntryIds = new Set<string>();
@@ -1305,7 +1515,60 @@ const MessageBubble = React.memo(function MessageBubble({
     suppressedEntry: null,
     producerSelectedEntry: null,
   };
-  const renderedMessageBlocks = messageBlocks.flatMap((block) => {
+  const renderBlockNode = (block: (typeof messageBlocks)[number]) => (
+    <MessageBlockRenderer
+      key={block.id}
+      block={block}
+      chatArtifactsEnabled={chatArtifactsEnabled}
+      onOpenArtifact={onOpenArtifact}
+      renderToolBlock={renderToolBlock}
+      showStreamingCursor={
+        block.type === "text"
+        && isStreaming
+        && (block.renderAsPre || block.partIndex === undefined || block.partIndex === lastPartIndex)
+      }
+    />
+  );
+
+  const defaultAgentTurnLayoutBlocks = messageBlocks.filter(
+    (block): block is ChatToolBlock => block.type === "tool"
+      && defaultAgentTurnLayoutToolCallIds.has(String(block.invocation.toolCallId || "")),
+  );
+  const canUseDefaultAgentTurnLayout = defaultAgentTurnLayoutBlocks.length === 1;
+
+  const renderedMessageBlocks = canUseDefaultAgentTurnLayout ? (() => {
+    const defaultAgentBlock = defaultAgentTurnLayoutBlocks[0];
+    const promotedEntry = promotedDefaultAgentToolCallIds.has(String(defaultAgentBlock.invocation.toolCallId || ""))
+      ? primaryArtifactEntryForToolBlock(defaultAgentBlock, {
+        hasOpenArtifactHandler: Boolean(onOpenArtifact),
+        isComplete: isCompleteToolBlock(defaultAgentBlock),
+      })
+      : null;
+    if (promotedEntry) {
+      primaryArtifactRenderState.producerSelectedEntry = promotedEntry;
+    }
+    const nodes: React.ReactNode[] = [];
+    for (const block of messageBlocks) {
+      if (block.type !== "text") continue;
+      const duplicate = block.duplicateOfToolOutput;
+      if (duplicate && promotedEntry && duplicate.artifactId === promotedEntry.artifactId) {
+        primaryArtifactRenderState.suppressedEntry = promotedEntry;
+        continue;
+      }
+      nodes.push(renderBlockNode(block));
+    }
+    if (promotedEntry) {
+      nodes.push(
+        <DefaultAgentTurnResultCard
+          key={`${defaultAgentBlock.id}-result-card`}
+          block={defaultAgentBlock}
+          onOpenArtifact={onOpenArtifact}
+        />,
+      );
+    }
+    nodes.push(renderBlockNode(defaultAgentBlock));
+    return nodes;
+  })() : messageBlocks.flatMap((block) => {
     if (block.type === "text") {
       const duplicate = block.duplicateOfToolOutput;
       if (
@@ -1319,30 +1582,12 @@ const MessageBubble = React.memo(function MessageBubble({
       }
     }
 
-    const node = (
-      <MessageBlockRenderer
-        key={block.id}
-        block={block}
-        chatArtifactsEnabled={chatArtifactsEnabled}
-        onOpenArtifact={onOpenArtifact}
-        renderToolBlock={renderToolBlock}
-        showStreamingCursor={
-          block.type === "text"
-          && isStreaming
-          && (block.renderAsPre || block.partIndex === undefined || block.partIndex === lastPartIndex)
-        }
-      />
-    );
+    const node = renderBlockNode(block);
 
     if (block.type === "tool") {
       const entry = primaryArtifactEntryForToolBlock(block, {
         hasOpenArtifactHandler: Boolean(onOpenArtifact),
-        isComplete: isToolInvocationComplete({
-          invocationState: String(block.invocation.state || ""),
-          chatStopped: false,
-          wasRunning: false,
-          runProgress: block.runProgress,
-        }),
+        isComplete: isCompleteToolBlock(block),
       });
       if (entry) {
         visiblePrimaryArtifactEntries.set(entry.artifactId, entry);
@@ -1387,8 +1632,8 @@ const MessageBubble = React.memo(function MessageBubble({
   return (
     <div className={cn("flex w-full gap-3", isUser ? "justify-end" : "justify-start")}>
       <div className={cn("flex max-w-[min(100%,48rem)] gap-3", isUser ? "flex-row-reverse" : "flex-row")}>
-        <Avatar className={cn("mt-1 size-9 border", isUser ? "border-[rgba(14,165,183,0.22)] bg-surface-subtle" : "border-border bg-surface-raised")}>
-          <AvatarFallback className={cn(isUser ? "bg-surface-subtle text-primary" : "bg-surface-raised text-foreground")}>
+        <Avatar className={cn("mt-1 size-8 shadow-sm", isUser ? "bg-surface-subtle" : "bg-transparent")}>
+          <AvatarFallback className={cn(isUser ? "bg-surface-subtle text-primary" : "bg-transparent text-muted-foreground")}>
             {isUser ? <UserRound className="size-4" /> : <Bot className="size-4" />}
           </AvatarFallback>
         </Avatar>
@@ -1401,11 +1646,12 @@ const MessageBubble = React.memo(function MessageBubble({
           ) : null}
 
       <div
-            className={`overflow-hidden px-4 py-3 text-sm leading-7 ${
-          isUser
-                ? "rounded-md bg-surface-subtle text-foreground"
-                : "rounded-md border border-border bg-surface text-foreground shadow-sm"
-        }`}
+            className={cn(
+              "text-sm leading-7 text-foreground",
+              isUser
+                ? "rounded-[20px] bg-surface-subtle px-4 py-3"
+                : "px-1 py-1",
+            )}
       >
         {renderedMessageBlocks}
         {!isUser && hiddenPinnedRunDownloads.length > 0 ? (
@@ -1499,6 +1745,8 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
   autoOpenedRef,
   hydratedRef,
   runProgress,
+  defaultAgentResultPromoted = false,
+  defaultAgentActivityCompact = false,
 }: {
   inv: {
     toolCallId: string;
@@ -1512,6 +1760,8 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
   autoOpenedRef?: React.RefObject<Set<string>>;
   hydratedRef?: React.RefObject<boolean>;
   runProgress?: RunProgressState;
+  defaultAgentResultPromoted?: boolean;
+  defaultAgentActivityCompact?: boolean;
 }) {
   const { user } = useAuth();
   const [open, setOpen] = useState(false);
@@ -1537,6 +1787,13 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
 
   // Parse result to check if it's structured data
   const parsedResult = useMemo(() => parseRunSkillResult(inv.result), [inv.result]);
+  const shouldCompactDefaultAgentActivity = inv.toolName === "default_agent"
+    && defaultAgentActivityCompact
+    && isSafeToCompactDefaultAgentActivity({
+      runProgress,
+      parsedResult,
+      isComplete,
+    });
 
   const storedHtmlArtifact = isStoredHtmlArtifact(parsedResult?.inline_artifact)
     ? parsedResult.inline_artifact
@@ -1587,9 +1844,9 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
             return (
               <React.Fragment key={`${filePath}-${i}`}>
                 <Button
-                  variant="outline"
+                  variant="secondary"
                   size="sm"
-                  className="min-w-0 max-w-full text-xs"
+                  className="min-w-0 max-w-full rounded-full bg-surface-subtle/80 text-xs shadow-none hover:bg-surface-subtle"
                   data-testid={opensRichPanel ? "rich-artifact-action-chip" : "chat-artifact-file-chip"}
                   data-rich-artifact-surface={opensRichPanel ? defaultAgentRichPanelData?.richArtifact?.artifactType : undefined}
                   data-rich-artifact-target-renderer={opensRichPanel ? defaultAgentRichPanelData?.richArtifact?.renderer : undefined}
@@ -1617,9 +1874,9 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
                 </Button>
                 {canSaveArtifacts ? (
                   <Button
-                    variant={isSaved(actionFilePath) ? "secondary" : "outline"}
+                    variant="secondary"
                     size="sm"
-                    className="text-xs"
+                    className="rounded-full bg-surface-subtle/80 text-xs shadow-none hover:bg-surface-subtle"
                     disabled={isSaving(actionFilePath)}
                     onClick={() => {
                       void saveArtifact(actionFilePath, artifact.name)
@@ -1679,7 +1936,8 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
         runProgress={runProgress}
         isComplete={isComplete}
         toolCallId={inv.toolCallId}
-        actionSlot={defaultAgentActionSlot}
+        actionSlot={defaultAgentResultPromoted ? null : defaultAgentActionSlot}
+        compactCompleted={shouldCompactDefaultAgentActivity}
       />
     );
   }
@@ -1701,8 +1959,8 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
 
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
-      <div className="mt-3 overflow-hidden rounded-md border border-border bg-surface" data-tool-call-id={inv.toolCallId}>
-        <CollapsibleTrigger className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-muted-foreground transition-colors hover:bg-surface-subtle">
+      <div className="mt-3 overflow-hidden rounded-[18px] bg-surface-subtle/60" data-tool-call-id={inv.toolCallId}>
+        <CollapsibleTrigger className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-muted-foreground transition-colors hover:bg-background/50">
           {isComplete ? (
             <span className="text-success-fg">&#10003;</span>
           ) : (
@@ -1739,14 +1997,14 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
           </span>
         </CollapsibleTrigger>
         {showActionStrip ? (
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-border-faint px-3 py-2">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 pb-2">
             {resultRunId && resultArtifacts.length > 0 ? (
               resultArtifacts.map((artifact, i) => (
                 <React.Fragment key={`${artifact.path || artifact.name}-${i}`}>
                   <Button
-                    variant="outline"
+                    variant="secondary"
                     size="sm"
-                    className="text-xs"
+                    className="rounded-full bg-surface-subtle/80 text-xs shadow-none hover:bg-surface-subtle"
                     onClick={() => {
                       const filePath = artifact.path || artifact.name;
                       downloadChatArtifact(resultRunId, filePath, artifact.name).catch(
@@ -1760,9 +2018,9 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
                   </Button>
                   {canSaveArtifacts ? (
                     <Button
-                      variant={isSaved(artifact.path || artifact.name) ? "secondary" : "outline"}
+                      variant="secondary"
                       size="sm"
-                      className="text-xs"
+                      className="rounded-full bg-surface-subtle/80 text-xs shadow-none hover:bg-surface-subtle"
                       disabled={isSaving(artifact.path || artifact.name)}
                       onClick={() => {
                         const filePath = artifact.path || artifact.name;
@@ -1805,7 +2063,7 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
           </div>
         ) : null}
         {isComplete && isRunSkillFormatted ? (
-          <div className="border-t border-border-faint px-3 py-3">
+          <div className="mx-3 mb-3 rounded-[14px] bg-background/55 px-3 py-3">
             {formattedOutputType === "markdown" ? (
               <MarkdownRenderer content={formattedOutput ?? ""} />
             ) : formattedOutputType === "text" ? (
@@ -1825,7 +2083,7 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
           </div>
         ) : null}
         {isComplete && isRunSkillStoredHtml ? (
-          <div className="border-t border-border-faint px-3 py-3">
+          <div className="mx-3 mb-3 rounded-[14px] bg-background/55 px-3 py-3">
             <p className="whitespace-pre-wrap text-xs text-muted-foreground">
               {storedHtmlArtifact?.summary || parsedResult?.output || "已生成 HTML artifact"}
             </p>
@@ -1839,8 +2097,7 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
           </div>
         ) : null}
         <CollapsibleContent>
-          <Separator />
-          <div className="px-3 py-2 text-xs max-h-60 overflow-auto">
+          <div className="mx-3 mb-3 max-h-60 overflow-auto rounded-[14px] bg-background/55 px-3 py-2 text-xs">
             {isComplete ? (
               isRunSkillStoredHtml || isRunSkillFormatted ? (
                 progressEvents.length > 0 ? (
@@ -1877,7 +2134,9 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
     prev.inv.result === next.inv.result &&
     prev.inv.args === next.inv.args &&
     prev.onOpenArtifact === next.onOpenArtifact &&
-    prev.runProgress === next.runProgress
+    prev.runProgress === next.runProgress &&
+    prev.defaultAgentResultPromoted === next.defaultAgentResultPromoted &&
+    prev.defaultAgentActivityCompact === next.defaultAgentActivityCompact
   );
 });
 
@@ -1905,7 +2164,7 @@ function KBSearchResults({
       {results.map((r, i) => (
         <div
           key={i}
-          className="rounded-md border border-border bg-surface-subtle p-2.5"
+          className="rounded-[14px] bg-surface-subtle/80 p-2.5"
         >
           <div className="flex items-center gap-2 mb-1">
             <span className="font-medium text-foreground">

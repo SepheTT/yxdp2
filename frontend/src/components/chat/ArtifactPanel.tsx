@@ -636,7 +636,7 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
         )}
         {data.richArtifact ? (
           <div className="h-full overflow-auto p-4">
-            <RichArtifactView entry={data.richArtifact} />
+            <RichArtifactView entry={data.richArtifact} sourceContent={sourceContent} />
           </div>
         ) : isStoredLoading && !displayCode ? (
           <div className="p-4 text-sm text-muted-foreground">

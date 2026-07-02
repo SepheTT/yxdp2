@@ -138,6 +138,7 @@ class TestRichArtifactUxSmoke(unittest.TestCase):
     def test_browser_runner_verifies_file_rich_artifact_download_action(self):
         self.assertIn("acceptDownloads: true", ux_smoke.NODE_RUNNER)
         self.assertIn('data-testid="rich-artifact-primary-download"', ux_smoke.NODE_RUNNER)
+        self.assertIn("downloadButtonCount", ux_smoke.NODE_RUNNER)
         self.assertIn("download_tested", ux_smoke.NODE_RUNNER)
         self.assertIn("download_passed", ux_smoke.NODE_RUNNER)
         self.assertIn('target.expected_surface !== "file" || result.download_passed === true', ux_smoke.NODE_RUNNER)

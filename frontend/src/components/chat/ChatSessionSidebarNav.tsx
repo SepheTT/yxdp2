@@ -220,7 +220,7 @@ export function ChatSessionSidebarNav({
 
   const sessionListContent = (
     <>
-      <div className="border-b border-border-faint bg-surface-raised px-4 py-4">
+      <div className="bg-surface-raised px-4 py-4">
         <div className="space-y-4">
           <div className="space-y-2">
             <div className="space-y-1">
@@ -231,7 +231,7 @@ export function ChatSessionSidebarNav({
             </div>
           </div>
 
-          <Button variant="default" className="w-full" onClick={handleNew}>
+          <Button variant="default" className="w-full rounded-xl shadow-sm" onClick={handleNew}>
             <Plus className="size-4" />
             新建对话
           </Button>
@@ -243,7 +243,7 @@ export function ChatSessionSidebarNav({
                 placeholder="搜索会话标题..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="h-9 rounded-sm border-border bg-surface pl-9 text-[13px]"
+                className="h-9 rounded-xl border-transparent bg-background pl-9 text-[13px] shadow-sm focus-visible:ring-1"
               />
             </div>
           )}
@@ -252,13 +252,13 @@ export function ChatSessionSidebarNav({
       </div>
 
       <ScrollArea className="flex-1 min-h-0">
-        <div className="space-y-3 px-3 py-3">
+        <div className="space-y-1.5 px-2.5 py-3">
           {loading && sessions.length === 0 && (
-            <div className="space-y-2">
+            <div className="space-y-1.5">
               {Array.from({ length: 6 }).map((_, index) => (
                 <div
                   key={index}
-                  className="h-[74px] animate-pulse rounded-md border border-border-faint bg-surface-subtle"
+                  className="h-[58px] animate-pulse rounded-2xl bg-surface-subtle/70"
                 />
               ))}
             </div>
@@ -298,10 +298,10 @@ export function ChatSessionSidebarNav({
             const isEditing = editingSessionId === s.session_id;
             const isSaving = savingRenameId === s.session_id;
             const cardClassName = cn(
-              "group relative block rounded-md border px-2.5 py-2 no-underline transition-colors hover:bg-surface-subtle",
+              "group relative block rounded-2xl px-3 py-2.5 no-underline transition-colors hover:bg-surface-subtle/80",
               isActive
-                ? "border-border bg-surface-subtle before:absolute before:inset-y-1 before:left-0 before:w-[3px] before:rounded-full before:bg-primary"
-                : "border-border-faint bg-surface",
+                ? "bg-surface-subtle before:absolute before:inset-y-2 before:left-1 before:w-[3px] before:rounded-full before:bg-primary"
+                : "bg-transparent",
             );
             const cardContent = (
               <div className="flex items-start gap-2.5">
@@ -321,7 +321,7 @@ export function ChatSessionSidebarNav({
                                 handleCancelRename(e);
                               }
                             }}
-                            className="h-9 rounded-sm border-border bg-surface text-sm"
+                            className="h-9 rounded-xl border-transparent bg-background text-sm shadow-sm focus-visible:ring-1"
                             placeholder="输入会话标题"
                             autoFocus
                             maxLength={80}
@@ -430,7 +430,7 @@ export function ChatSessionSidebarNav({
         </div>
       </ScrollArea>
 
-      <div className="border-t border-border-faint bg-surface-raised px-4 py-3 text-xs leading-5 text-muted-foreground">
+      <div className="bg-surface-raised px-4 py-3 text-xs leading-5 text-muted-foreground">
         会话会保留附件上传、资料引用、模型切换和能力调用记录。
       </div>
     </>
