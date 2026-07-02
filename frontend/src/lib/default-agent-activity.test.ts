@@ -109,6 +109,7 @@ async function run() {
       { warning: "部分内容无法校验" },
       { warn: true },
       { warnings: ["fallback used"] },
+      { warnings: 1 },
     ]) {
       assert.equal(
         isSafeToCompactDefaultAgentActivity({
@@ -130,6 +131,27 @@ async function run() {
         JSON.stringify(payload),
       );
     }
+  });
+
+  await test("allows compacting explicit zero warning counts", () => {
+    assert.equal(
+      isSafeToCompactDefaultAgentActivity({
+        isComplete: true,
+        parsedResult: { run_id: "run-default-agent" },
+        runProgress: progress({
+          events: [
+            {
+              seq: 1,
+              event_type: "completed",
+              status: "done",
+              label: "执行完成",
+              payload: { warnings: 0 },
+            },
+          ],
+        }),
+      }),
+      true,
+    );
   });
 
   console.log(`\n${passed} passed, ${failed} failed`);
