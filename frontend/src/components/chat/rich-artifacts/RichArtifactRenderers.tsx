@@ -9,6 +9,7 @@ import type {
 
 type RichArtifactRendererProps = {
   entry: RichArtifactEntry;
+  sourceContent?: string;
 };
 
 type RendererComponent = (props: RichArtifactRendererProps) => React.ReactElement;
@@ -24,12 +25,12 @@ export const richArtifactRendererRegistry: Record<RichArtifactRenderer, Renderer
   "file.v1": FileArtifactRenderer,
 };
 
-export function RichArtifactView({ entry }: RichArtifactRendererProps) {
+export function RichArtifactView({ entry, sourceContent }: RichArtifactRendererProps) {
   const Renderer = richArtifactRendererRegistry[entry.renderer];
   if (!Renderer) {
     return <RichArtifactErrorState title={entry.title} message="暂不支持此 Artifact 类型。" />;
   }
-  return <Renderer entry={entry} />;
+  return <Renderer entry={entry} sourceContent={sourceContent} />;
 }
 
 export function TableArtifactRenderer({ entry }: RichArtifactRendererProps) {
@@ -39,23 +40,23 @@ export function TableArtifactRenderer({ entry }: RichArtifactRendererProps) {
   const tableSpec = entry.source.spec;
   const numericColumns = new Set(tableSpec.columns.filter((column) => column.type === "number").map((column) => column.key));
   return (
-    <section className="overflow-hidden rounded-md border border-border bg-background text-foreground shadow-sm" data-rich-artifact-renderer="table.v1">
+    <section className="overflow-hidden rounded-[18px] bg-background text-foreground" data-rich-artifact-renderer="table.v1">
       <RichArtifactHeader entry={entry} subtitle={`${tableSpec.rows.length} 行 · ${tableSpec.columns.length} 列`} />
-      <div className="border-y border-border bg-muted/20 px-4 py-2 text-xs text-muted-foreground">
+      <div className="px-4 pb-3 text-xs text-muted-foreground">
         <span className="font-medium text-foreground">结构化表格</span>
         <span className="mx-2">·</span>
         <span>支持横向滚动和数字列对齐</span>
       </div>
-      <div className="max-h-[68vh] overflow-x-auto overflow-y-auto">
+      <div className="max-h-[68vh] overflow-x-auto overflow-y-auto rounded-[16px] bg-muted/15">
         <table className="min-w-full border-separate border-spacing-0 text-sm">
           <thead>
-            <tr className="bg-muted/60">
+            <tr className="bg-muted/45">
               {tableSpec.columns.map((column) => (
                 <th
                   key={column.key}
                   data-column-type={column.type || "text"}
                   className={[
-                    "sticky top-0 z-10 border-b border-border bg-muted/95 px-3 py-2.5 text-left text-xs font-semibold text-muted-foreground backdrop-blur",
+                    "sticky top-0 z-10 bg-muted/80 px-3 py-2.5 text-left text-xs font-semibold text-muted-foreground backdrop-blur",
                     numericColumns.has(column.key) ? "text-right tabular-nums" : "",
                   ].filter(Boolean).join(" ")}
                 >
@@ -71,7 +72,7 @@ export function TableArtifactRenderer({ entry }: RichArtifactRendererProps) {
                   <td
                     key={column.key}
                     className={[
-                      "border-b border-border/70 px-3 py-2.5 align-top leading-5 group-last:border-b-0",
+                      "border-b border-border-faint/55 px-3 py-2.5 align-top leading-5 group-last:border-b-0",
                       numericColumns.has(column.key) ? "text-right font-medium tabular-nums" : "min-w-[9rem]",
                     ].filter(Boolean).join(" ")}
                   >
@@ -97,13 +98,13 @@ export function ChartArtifactRenderer({ entry }: RichArtifactRendererProps) {
     return <RichArtifactErrorState title={entry.title} message="图表数据无法渲染，已保留 fallback 文件。" />;
   }
   return (
-    <section className="overflow-hidden rounded-md border border-border bg-background text-foreground shadow-sm" data-rich-artifact-renderer="chart.v1">
+    <section className="overflow-hidden rounded-[18px] bg-background text-foreground" data-rich-artifact-renderer="chart.v1">
       <RichArtifactHeader entry={entry} subtitle={chart.subtitle} />
-      <div className="border-y border-border bg-muted/20 px-4 py-2 text-xs text-muted-foreground">
+      <div className="px-4 pb-3 text-xs text-muted-foreground">
         <span className="font-medium text-foreground">{chart.summary}</span>
       </div>
-      <div className="overflow-x-auto p-4">
-        <div className="inline-block min-w-full rounded-md border border-border bg-card p-3 shadow-inner">
+      <div className="overflow-x-auto px-4 pb-4">
+        <div className="inline-block min-w-full rounded-[18px] bg-muted/15 p-3">
           {chart.svg}
         </div>
       </div>
@@ -112,29 +113,75 @@ export function ChartArtifactRenderer({ entry }: RichArtifactRendererProps) {
   );
 }
 
-export function DocumentArtifactRenderer({ entry }: RichArtifactRendererProps) {
+export function DocumentArtifactRenderer({ entry, sourceContent }: RichArtifactRendererProps) {
   if (entry.source.kind !== "path") {
     return <RichArtifactErrorState title={entry.title} message="文档声明无效。" />;
   }
+  const preview = buildDocumentPreview(sourceContent || "");
   return (
-    <section className="overflow-hidden rounded-md border border-border bg-background shadow-sm" data-rich-artifact-renderer="document.v1">
+    <section className="overflow-hidden rounded-[18px] bg-background" data-rich-artifact-renderer="document.v1">
       <RichArtifactHeader entry={entry} subtitle={entry.source.contentType || "文档"} />
-      <div className="px-4 pb-4">
-        <div className="rounded-md border border-border bg-muted/20 p-4">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <p className="text-sm font-semibold text-foreground">阅读型文档</p>
-              <p className="mt-1 max-w-[62ch] text-sm leading-6 text-muted-foreground">
-                完整正文已作为可打开的 fallback Artifact 保存。上方工具栏可复制或下载完整内容。
-              </p>
-            </div>
-            <span className="rounded border border-border bg-background px-2 py-1 text-[11px] font-medium text-muted-foreground">
-              Markdown/Text
-            </span>
-          </div>
-          <RichArtifactPathLine source={entry.source} />
-        </div>
+      <div className="px-4 pb-3 text-xs text-muted-foreground">
+        <span className="font-medium text-foreground">阅读型文档</span>
+        <span className="mx-2">·</span>
+        <span>{preview.stats}</span>
       </div>
+      {preview.blocks.length ? (
+        <article className="max-h-[68vh] overflow-y-auto px-5 py-4">
+          <div className="mx-auto max-w-[74ch] space-y-3 text-sm leading-6 text-foreground">
+            {preview.blocks.map((block, index) => {
+              if (block.type === "heading") {
+                return <h4 key={index} className="pt-1 text-base font-semibold leading-7 text-foreground">{block.text}</h4>;
+              }
+              if (block.type === "list") {
+                return (
+                  <ul key={index} className="space-y-1.5 pl-5 text-muted-foreground">
+                    {block.items.map((item, itemIndex) => <li key={itemIndex} className="list-disc">{item}</li>)}
+                  </ul>
+                );
+              }
+              if (block.type === "table") {
+                return (
+                  <div key={index} className="overflow-x-auto rounded-[14px] bg-muted/15" data-document-preview-table="true">
+                    <table className="min-w-full border-separate border-spacing-0 text-sm">
+                      <thead>
+                        <tr className="bg-muted/50">
+                          {block.headers.map((header) => (
+                            <th key={header} className="px-3 py-2 text-left text-xs font-semibold text-muted-foreground">
+                              {header}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {block.rows.map((row, rowIndex) => (
+                          <tr key={rowIndex} className="odd:bg-background even:bg-muted/20">
+                            {block.headers.map((header, cellIndex) => (
+                              <td key={`${header}-${cellIndex}`} className="border-b border-border-faint/55 px-3 py-2 align-top text-muted-foreground">
+                                {row[cellIndex] || ""}
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                );
+              }
+              return <p key={index} className="text-muted-foreground">{block.text}</p>;
+            })}
+          </div>
+        </article>
+      ) : (
+        <div className="px-4 py-5">
+          <p className="max-w-[62ch] text-sm leading-6 text-muted-foreground">
+            完整正文已保存为可下载的 fallback Artifact。内容加载完成后会在这里显示阅读预览。
+          </p>
+        </div>
+      )}
+      <footer className="px-4 pb-3 text-xs text-muted-foreground">
+        <RichArtifactPathLine source={entry.source} />
+      </footer>
     </section>
   );
 }
@@ -144,22 +191,25 @@ export function FileArtifactRenderer({ entry }: RichArtifactRendererProps) {
     return <RichArtifactErrorState title={entry.title} message="文件声明无效。" />;
   }
   return (
-    <section className="overflow-hidden rounded-md border border-border bg-background shadow-sm" data-rich-artifact-renderer="file.v1">
+    <section className="overflow-hidden rounded-[18px] bg-background" data-rich-artifact-renderer="file.v1">
       <RichArtifactHeader entry={entry} subtitle={entry.source.path} />
-      <div className="px-4 pb-4">
-        <div className="rounded-md border border-border bg-muted/20 p-4">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <p className="text-sm font-semibold text-foreground">下载型交付文件</p>
-              <p className="mt-1 max-w-[62ch] text-sm leading-6 text-muted-foreground">
-                这个结果以原始文件为准，可直接用上方下载按钮保存，适合导入表格软件或交给下游系统处理。
-              </p>
-            </div>
-            <span className="rounded border border-border bg-background px-2 py-1 text-[11px] font-medium text-muted-foreground">
-              可下载
-            </span>
+      <div className="px-4 pb-3 text-xs text-muted-foreground">
+        <span className="font-medium text-foreground">下载型交付文件</span>
+        <span className="mx-2">·</span>
+        <span>原始文件作为结果本体</span>
+      </div>
+      <div className="px-4 py-5">
+        <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-center">
+          <div>
+            <p className="max-w-[62ch] text-sm leading-6 text-muted-foreground">
+              这个结果以原始文件为准，适合导入表格软件、归档或交给下游系统处理。使用上方下载按钮可直接保存文件。
+            </p>
+            <RichArtifactPathLine source={entry.source} />
           </div>
-          <RichArtifactPathLine source={entry.source} />
+          <div className="rounded-[14px] bg-muted/25 px-3 py-2 text-xs text-muted-foreground">
+            <span className="block font-medium text-foreground">文件入口</span>
+            <span>{sourceTypeLabel(entry.source)}</span>
+          </div>
         </div>
       </div>
     </section>
@@ -168,13 +218,13 @@ export function FileArtifactRenderer({ entry }: RichArtifactRendererProps) {
 
 function RichArtifactHeader({ entry, subtitle }: { entry: RichArtifactEntry; subtitle?: string }) {
   return (
-    <header className="flex flex-wrap items-start justify-between gap-3 px-4 py-3">
+    <header className="flex flex-wrap items-start justify-between gap-3 px-4 pb-2 pt-3">
       <div>
         <p className="text-[11px] font-medium uppercase tracking-normal text-muted-foreground">{richArtifactTypeLabel(entry)}</p>
         <h3 className="mt-0.5 text-base font-semibold leading-6">{entry.title}</h3>
         {subtitle ? <p className="text-xs text-muted-foreground">{subtitle}</p> : null}
       </div>
-      <span className="rounded border border-border bg-muted/30 px-2 py-1 text-[11px] font-medium text-muted-foreground">
+      <span className="rounded-full bg-muted/40 px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
         {richArtifactCapabilityLabel(entry)}
       </span>
     </header>
@@ -184,11 +234,11 @@ function RichArtifactHeader({ entry, subtitle }: { entry: RichArtifactEntry; sub
 function RichArtifactFallback({ entry }: { entry: RichArtifactEntry }) {
   if (!entry.fallback) return null;
   return (
-    <footer className="border-t border-border bg-muted/15 px-4 py-2.5 text-xs text-muted-foreground">
+    <footer className="px-4 pb-3 pt-1 text-xs text-muted-foreground">
       <span className="font-medium text-foreground">完整内容</span>
       <span className="mx-2">·</span>
       <span>{entry.fallback.title || entry.fallback.path}</span>
-      {entry.fallback.contentType ? <span className="ml-2 rounded border border-border px-1.5 py-0.5">{entry.fallback.contentType}</span> : null}
+      {entry.fallback.contentType ? <span className="ml-2 rounded-full bg-muted/35 px-1.5 py-0.5">{sourceTypeLabel(entry.fallback)}</span> : null}
     </footer>
   );
 }
@@ -209,8 +259,8 @@ function richArtifactCapabilityLabel(entry: RichArtifactEntry): string {
 function RichArtifactPathLine({ source }: { source: { path: string; title?: string; contentType?: string } }) {
   return (
     <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-      <span className="rounded border border-border bg-background px-2 py-1 font-mono">{source.path}</span>
-      {source.contentType ? <span>{source.contentType}</span> : null}
+      <span className="rounded-full bg-muted/35 px-2 py-1 font-mono">{source.path}</span>
+      {source.contentType ? <span>{sourceTypeLabel(source)}</span> : null}
       {source.title && source.title !== source.path ? <span>{source.title}</span> : null}
     </div>
   );
@@ -218,7 +268,7 @@ function RichArtifactPathLine({ source }: { source: { path: string; title?: stri
 
 function RichArtifactErrorState({ title, message }: { title: string; message: string }) {
   return (
-    <section className="rounded-md border border-dashed border-border bg-muted/20 p-4" data-rich-artifact-renderer="error">
+    <section className="rounded-[18px] bg-muted/25 p-4" data-rich-artifact-renderer="error">
       <h3 className="text-sm font-semibold">{title}</h3>
       <p className="mt-2 text-sm text-muted-foreground">{message}</p>
     </section>
@@ -234,6 +284,7 @@ function renderChartSvg(spec: RichChartSpecV1): { svg: React.ReactElement; subti
 function renderBarChart(spec: Extract<RichChartSpecV1, { chart_kind: "bar" }>) {
   const height = 320;
   const denseLabels = spec.data.length > 8;
+  const veryDense = spec.data.length > 36;
   const padding = { top: 24, right: 24, bottom: denseLabels ? 88 : 64, left: 48 };
   const values = spec.data.map((point) => numeric(point[spec.encoding.y]));
   if (!values.length || values.some((value) => value == null)) return null;
@@ -242,8 +293,8 @@ function renderBarChart(spec: Extract<RichChartSpecV1, { chart_kind: "bar" }>) {
   const min = Math.min(...numericValues, 0);
   const range = Math.max(1, max - min);
   const total = numericValues.reduce((sum, value) => sum + value, 0);
-  const barGap = 12;
-  const barWidth = 28;
+  const barGap = veryDense ? 4 : denseLabels ? 8 : 12;
+  const barWidth = veryDense ? 10 : denseLabels ? 18 : 28;
   const chartWidth = Math.max(568, spec.data.length * barWidth + Math.max(0, spec.data.length - 1) * barGap);
   const width = padding.left + chartWidth + padding.right;
   const chartHeight = height - padding.top - padding.bottom;
@@ -271,20 +322,25 @@ function renderBarChart(spec: Extract<RichChartSpecV1, { chart_kind: "bar" }>) {
           const label = String(point[spec.encoding.x] ?? "");
           const labelX = x + barWidth / 2;
           const labelY = height - padding.bottom + (denseLabels ? 44 : 20);
+          const labelEvery = denseLabels ? Math.max(1, Math.ceil(spec.data.length / 12)) : 1;
+          const showLabel = index === spec.data.length - 1 || index % labelEvery === 0;
+          const showValue = spec.data.length <= 24;
           return (
             <g key={index}>
+              <title>{label}: {formatNumber(value)}</title>
               <rect x={x} y={y} width={barWidth} height={barHeight} rx={5} fill={PALETTE[index % PALETTE.length]} />
-              <text x={labelX} y={value >= 0 ? y - 6 : y + barHeight + 14} textAnchor="middle" className="fill-foreground text-[11px]">{formatNumber(value)}</text>
-              <text
-                x={labelX}
-                y={labelY}
-                textAnchor={denseLabels ? "end" : "middle"}
-                transform={denseLabels ? `rotate(-38 ${labelX} ${labelY})` : undefined}
-                className="fill-muted-foreground text-[11px]"
-              >
-                <title>{label}</title>
-                {truncate(label, denseLabels ? 10 : 8)}
-              </text>
+              {showValue ? <text x={labelX} y={value >= 0 ? y - 6 : y + barHeight + 14} textAnchor="middle" className="fill-foreground text-[11px]">{formatNumber(value)}</text> : null}
+              {showLabel ? (
+                <text
+                  x={labelX}
+                  y={labelY}
+                  textAnchor={denseLabels ? "end" : "middle"}
+                  transform={denseLabels ? `rotate(-38 ${labelX} ${labelY})` : undefined}
+                  className="fill-muted-foreground text-[11px]"
+                >
+                  {truncate(label, denseLabels ? 10 : 8)}
+                </text>
+              ) : null}
             </g>
           );
         })}
@@ -295,7 +351,8 @@ function renderBarChart(spec: Extract<RichChartSpecV1, { chart_kind: "bar" }>) {
 
 function renderLineChart(spec: Extract<RichChartSpecV1, { chart_kind: "line" }>) {
   const height = 320;
-  const padding = { top: 24, right: 24, bottom: 56, left: 48 };
+  const denseLabels = spec.data.length > 12;
+  const padding = { top: 24, right: 24, bottom: denseLabels ? 72 : 56, left: 48 };
   const values = spec.data.map((point) => numeric(point[spec.encoding.y]));
   if (!values.length || values.some((value) => value == null)) return null;
   const numericValues = values.map((value) => value ?? 0);
@@ -324,13 +381,29 @@ function renderLineChart(spec: Extract<RichChartSpecV1, { chart_kind: "line" }>)
         <line x1={padding.left} y1={height - padding.bottom} x2={width - padding.right} y2={height - padding.bottom} stroke={AXIS} />
         <line x1={padding.left} y1={padding.top} x2={padding.left} y2={height - padding.bottom} stroke={AXIS} />
         <path d={path} fill="none" stroke="#2563eb" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" />
-        {points.map((point, index) => (
+        {points.map((point, index) => {
+          const labelEvery = denseLabels ? Math.max(1, Math.ceil(points.length / 10)) : 1;
+          const showLabel = index === points.length - 1 || index % labelEvery === 0;
+          const showValue = points.length <= 18;
+          return (
           <g key={index}>
+            <title>{point.label}: {formatNumber(point.value)}</title>
             <circle cx={point.x} cy={point.y} r={4} fill="#2563eb" />
-            <text x={point.x} y={point.y - 10} textAnchor="middle" className="fill-foreground text-[11px]">{formatNumber(point.value)}</text>
-            <text x={point.x} y={height - padding.bottom + 20} textAnchor="middle" className="fill-muted-foreground text-[11px]">{truncate(point.label, 8)}</text>
+            {showValue ? <text x={point.x} y={point.y - 10} textAnchor="middle" className="fill-foreground text-[11px]">{formatNumber(point.value)}</text> : null}
+            {showLabel ? (
+              <text
+                x={point.x}
+                y={height - padding.bottom + (denseLabels ? 36 : 20)}
+                textAnchor={denseLabels ? "end" : "middle"}
+                transform={denseLabels ? `rotate(-35 ${point.x} ${height - padding.bottom + 36})` : undefined}
+                className="fill-muted-foreground text-[11px]"
+              >
+                {truncate(point.label, denseLabels ? 10 : 8)}
+              </text>
+            ) : null}
           </g>
-        ))}
+          );
+        })}
       </svg>
     ),
   };
@@ -343,7 +416,16 @@ function renderPieChart(spec: Extract<RichChartSpecV1, { chart_kind: "pie" }>) {
   const total = numericValues.reduce((sum, value) => sum + Math.max(0, value), 0);
   if (total <= 0) return null;
   const width = 560;
-  const height = Math.max(320, 112 + spec.data.length * 28);
+  const legendItems = spec.data
+    .map((point, index) => ({
+      index,
+      label: String(point[spec.encoding.category] ?? ""),
+      value: Math.max(0, numericValues[index] || 0),
+    }))
+    .sort((a, b) => b.value - a.value);
+  const visibleLegend = legendItems.slice(0, 12);
+  const hiddenLegendCount = Math.max(0, legendItems.length - visibleLegend.length);
+  const height = Math.max(320, 112 + visibleLegend.length * 28 + (hiddenLegendCount ? 28 : 0));
   const cx = 145;
   const cy = 160;
   const radius = 96;
@@ -359,21 +441,141 @@ function renderPieChart(spec: Extract<RichChartSpecV1, { chart_kind: "pie" }>) {
           const path = describeArc(cx, cy, radius, currentAngle, nextAngle);
           currentAngle = nextAngle;
           const label = String(point[spec.encoding.category] ?? "");
-          const legendLabel = truncate(label, 22);
           return (
             <g key={index}>
-              <path d={path} fill={PALETTE[index % PALETTE.length]} />
-              <rect x={290} y={88 + index * 28} width={12} height={12} rx={2} fill={PALETTE[index % PALETTE.length]} />
-              <text x={310} y={98 + index * 28} className="fill-foreground text-[12px]">
-                <title>{label}</title>
-                {legendLabel} · {formatNumber(value)} · {Math.round((value / total) * 100)}%
+              <path d={path} fill={PALETTE[index % PALETTE.length]}>
+                <title>{label}: {formatNumber(value)} · {Math.round((value / total) * 100)}%</title>
+              </path>
+            </g>
+          );
+        })}
+        {visibleLegend.map((item, legendIndex) => {
+          const legendLabel = truncate(item.label, 22);
+          return (
+            <g key={`legend-${item.index}`}>
+              <rect x={290} y={88 + legendIndex * 28} width={12} height={12} rx={2} fill={PALETTE[item.index % PALETTE.length]} />
+              <text x={310} y={98 + legendIndex * 28} className="fill-foreground text-[12px]">
+                <title>{item.label}</title>
+                {legendLabel} · {formatNumber(item.value)} · {Math.round((item.value / total) * 100)}%
               </text>
             </g>
           );
         })}
+        {hiddenLegendCount ? (
+          <text x={290} y={98 + visibleLegend.length * 28} className="fill-muted-foreground text-[12px]">
+            其余 {hiddenLegendCount} 项见完整内容
+          </text>
+        ) : null}
       </svg>
     ),
   };
+}
+
+type DocumentPreviewBlock =
+  | { type: "heading"; text: string }
+  | { type: "paragraph"; text: string }
+  | { type: "list"; items: string[] }
+  | { type: "table"; headers: string[]; rows: string[][] };
+
+function buildDocumentPreview(content: string): { blocks: DocumentPreviewBlock[]; stats: string } {
+  const trimmed = content.trim();
+  if (!trimmed) return { blocks: [], stats: "等待正文加载" };
+  const lines = trimmed.split(/\r?\n/);
+  const nonEmptyLines = lines.filter((line) => line.trim()).length;
+  const blocks: DocumentPreviewBlock[] = [];
+  let paragraph: string[] = [];
+  let listItems: string[] = [];
+  const flushParagraph = () => {
+    if (!paragraph.length) return;
+    blocks.push({ type: "paragraph", text: paragraph.join(" ").trim() });
+    paragraph = [];
+  };
+  const flushList = () => {
+    if (!listItems.length) return;
+    blocks.push({ type: "list", items: listItems });
+    listItems = [];
+  };
+  for (let index = 0; index < lines.length; index += 1) {
+    if (blocks.length >= 16) break;
+    const rawLine = lines[index];
+    const line = rawLine.trim();
+    if (!line) {
+      flushParagraph();
+      flushList();
+      continue;
+    }
+    const heading = line.match(/^#{1,4}\s+(.+)$/);
+    if (heading) {
+      flushParagraph();
+      flushList();
+      blocks.push({ type: "heading", text: stripInlineMarkdown(heading[1]) });
+      continue;
+    }
+    const list = line.match(/^[-*]\s+(.+)$/) || line.match(/^\d+[.)]\s+(.+)$/);
+    if (list) {
+      flushParagraph();
+      listItems.push(stripInlineMarkdown(list[1]));
+      continue;
+    }
+    if (looksLikeMarkdownTableLine(line)) {
+      flushParagraph();
+      flushList();
+      const tableLines = [line];
+      while (index + 1 < lines.length && looksLikeMarkdownTableLine(lines[index + 1].trim())) {
+        index += 1;
+        tableLines.push(lines[index].trim());
+      }
+      const table = parseDocumentPreviewTable(tableLines);
+      if (table) {
+        blocks.push(table);
+        continue;
+      }
+    }
+    flushList();
+    paragraph.push(stripInlineMarkdown(line));
+  }
+  flushParagraph();
+  flushList();
+  return {
+    blocks: blocks.slice(0, 16),
+    stats: `${nonEmptyLines} 行 · ${trimmed.length} 字`,
+  };
+}
+
+function looksLikeMarkdownTableLine(line: string): boolean {
+  return line.startsWith("|") && line.endsWith("|") && line.includes("|", 1);
+}
+
+function parseDocumentPreviewTable(lines: string[]): Extract<DocumentPreviewBlock, { type: "table" }> | null {
+  const parsed = lines
+    .map((line) => line.replace(/^\|/, "").replace(/\|$/, "").split("|").map((cell) => stripInlineMarkdown(cell.trim())))
+    .filter((row) => row.length > 1);
+  const rows = parsed.filter((row) => !row.every((cell) => /^:?-{3,}:?$/.test(cell)));
+  if (rows.length < 2) return null;
+  const headers = rows[0].slice(0, 6);
+  const body = rows.slice(1, 8).map((row) => row.slice(0, headers.length));
+  if (!headers.length || !body.length) return null;
+  return { type: "table", headers, rows: body };
+}
+
+function stripInlineMarkdown(value: string): string {
+  return value
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .trim();
+}
+
+function sourceTypeLabel(source: { path: string; contentType?: string }): string {
+  const extension = source.path.split(".").pop()?.toLowerCase() || "";
+  if (extension === "csv") return "CSV";
+  if (extension === "tsv") return "TSV";
+  if (extension === "xlsx" || extension === "xls") return "Excel";
+  if (extension === "pdf") return "PDF";
+  if (extension === "json") return "JSON";
+  if (extension === "md" || extension === "markdown") return "markdown";
+  if (extension === "txt") return "text";
+  return source.contentType || "download";
 }
 
 function describeArc(cx: number, cy: number, radius: number, startAngle: number, endAngle: number): string {

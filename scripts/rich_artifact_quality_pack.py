@@ -86,6 +86,17 @@ def build_quality_summary(
         for item in ux_results
         if item.get("download_tested")
     ]
+    visual_screenshots = [
+        {
+            "scenario_id": str(item.get("scenario_id") or ""),
+            "viewport": str(item.get("viewport") or ""),
+            "renderer": str(item.get("renderer") or item.get("expected_renderer") or ""),
+            "screenshot_path": str(item.get("screenshot_path") or ""),
+            "passed": bool(item.get("passed")),
+        }
+        for item in ux_results
+        if item.get("screenshot_path")
+    ]
     adoption_passed = scenario_count > 0 and adoption_passed_count == scenario_count
     ux_passed = ux_result_count > 0 and ux_passed_count == ux_result_count
     return {
@@ -113,6 +124,11 @@ def build_quality_summary(
             "status_counts": (ux_report or {}).get("status_counts") or _status_counts(ux_results),
             "failed": failed_ux,
             "file_downloads": file_downloads,
+        },
+        "visual_review": {
+            "required": True,
+            "note": "Smoke checks reachability and renderer presence; inspect screenshots for visual quality.",
+            "screenshots": visual_screenshots,
         },
         "scenarios": [
             {
@@ -164,6 +180,26 @@ def render_markdown(summary: dict[str, Any]) -> str:
                     viewport=item.get("viewport") or "",
                     filename=item.get("filename") or "",
                     passed="yes" if item.get("passed") else "no",
+                )
+            )
+    screenshots = summary.get("visual_review", {}).get("screenshots") or []
+    if screenshots:
+        lines.extend([
+            "",
+            "## Visual Review Screenshots",
+            "",
+            "> Smoke pass confirms reachability, not visual quality. Inspect these screenshots before declaring the surface polished.",
+            "",
+            "| Scenario | Viewport | Renderer | Screenshot |",
+            "| --- | --- | --- | --- |",
+        ])
+        for item in screenshots:
+            lines.append(
+                "| {scenario_id} | {viewport} | {renderer} | `{screenshot_path}` |".format(
+                    scenario_id=item.get("scenario_id") or "",
+                    viewport=item.get("viewport") or "",
+                    renderer=item.get("renderer") or "",
+                    screenshot_path=item.get("screenshot_path") or "",
                 )
             )
     if summary["adoption"].get("failed") or summary["ux"].get("failed"):

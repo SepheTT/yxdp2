@@ -51,15 +51,18 @@ export function AgentActivityCard({
   isComplete,
   toolCallId,
   actionSlot,
+  compactCompleted = false,
   className,
 }: {
   runProgress?: RunProgressState;
   isComplete?: boolean;
   toolCallId?: string;
   actionSlot?: ReactNode;
+  compactCompleted?: boolean;
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const [compactOpen, setCompactOpen] = useState(false);
   const view = useMemo(
     () => buildAgentActivityView(runProgress, { isComplete }),
     [runProgress, isComplete],
@@ -68,13 +71,13 @@ export function AgentActivityCard({
   const hiddenTaskCount = Math.max(0, view.tasks.length - visibleTasks.length);
   const showDetails = view.steps.length > 0 && !view.compact;
 
-  return (
+  const activityCard = (
     <div
-      className={cn("mt-3 overflow-hidden rounded-md border border-border bg-surface", className)}
+      className={cn("mt-3 overflow-hidden rounded-[18px] bg-surface-subtle/60 shadow-[0_1px_0_rgba(255,255,255,0.65)_inset]", className)}
       data-tool-call-id={toolCallId}
     >
       <div className="flex items-start gap-3 px-3 py-3">
-        <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-sm bg-surface-subtle">
+        <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-background/80">
           {statusIcon(view.status)}
         </div>
         <div className="min-w-0 flex-1 space-y-1">
@@ -89,7 +92,7 @@ export function AgentActivityCard({
       </div>
 
       {view.tasks.length > 0 ? (
-        <div className="border-t border-border-faint px-3 py-3">
+        <div className="mx-3 mb-3 rounded-[14px] bg-background/60 px-3 py-3">
           <div className="mb-2 flex items-center justify-between gap-2">
             <div className="text-xs font-medium text-foreground">任务进度</div>
             {view.taskCounts?.total ? (
@@ -114,7 +117,7 @@ export function AgentActivityCard({
       ) : null}
 
       {view.discovery ? (
-        <div className="border-t border-border-faint px-3 py-2">
+        <div className="mx-3 mb-2 rounded-[14px] bg-background/55 px-3 py-2">
           <div className="flex min-w-0 items-start gap-2 text-xs">
             <Search className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
             <div className="min-w-0">
@@ -128,7 +131,7 @@ export function AgentActivityCard({
       ) : null}
 
       {view.skillCalls.length > 0 ? (
-        <div className="border-t border-border-faint px-3 py-2">
+        <div className="mx-3 mb-2 rounded-[14px] bg-background/55 px-3 py-2">
           <div className="mb-1.5 text-xs font-medium text-foreground">使用的能力</div>
           <div className="space-y-1.5">
             {view.skillCalls.map((call) => (
@@ -148,7 +151,7 @@ export function AgentActivityCard({
       ) : null}
 
       {view.notices.length > 0 ? (
-        <div className="border-t border-border-faint px-3 py-2">
+        <div className="mx-3 mb-2 rounded-[14px] bg-warning-bg/70 px-3 py-2">
           <div className="space-y-1">
             {view.notices.map((notice) => (
               <div key={notice.seq} className="flex items-start gap-2 text-xs text-warning-fg">
@@ -161,19 +164,19 @@ export function AgentActivityCard({
       ) : null}
 
       {actionSlot ? (
-        <div className="border-t border-border-faint px-3 py-2">
+        <div className="px-3 pb-3">
           {actionSlot}
         </div>
       ) : null}
 
       {showDetails ? (
         <Collapsible open={open} onOpenChange={setOpen}>
-          <CollapsibleTrigger className="flex w-full items-center justify-between border-t border-border-faint px-3 py-2 text-xs text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground">
+          <CollapsibleTrigger className="flex w-full items-center justify-between px-3 py-2 text-xs text-muted-foreground transition-colors hover:bg-background/50 hover:text-foreground">
             <span>查看步骤</span>
             {open ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
           </CollapsibleTrigger>
           <CollapsibleContent>
-            <div className="space-y-1.5 border-t border-border-faint px-3 py-2">
+            <div className="mx-3 mb-3 space-y-1.5 rounded-[14px] bg-background/55 px-3 py-2">
               {view.steps.map((step, index) => (
                 <div key={step.seq} className="flex min-w-0 gap-2 text-[11px] text-muted-foreground">
                   <span className="shrink-0 text-muted-foreground/70">{index + 1}.</span>
@@ -189,4 +192,29 @@ export function AgentActivityCard({
       ) : null}
     </div>
   );
+
+  if (compactCompleted) {
+    return (
+      <Collapsible open={compactOpen} onOpenChange={setCompactOpen}>
+        <div
+          className={cn("mt-2", className)}
+          data-tool-call-id={toolCallId}
+          data-agent-activity-compact="true"
+        >
+          <CollapsibleTrigger className="flex items-center gap-2 rounded-full px-1 py-1 text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(24,183,200,0.24)]">
+            <CheckCircle2 className="size-3.5 text-success-fg" />
+            <span>已完成</span>
+            <span className="text-muted-foreground/55">·</span>
+            <span>{compactOpen ? "收起执行过程" : "查看执行过程"}</span>
+            {compactOpen ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            {activityCard}
+          </CollapsibleContent>
+        </div>
+      </Collapsible>
+    );
+  }
+
+  return activityCard;
 }

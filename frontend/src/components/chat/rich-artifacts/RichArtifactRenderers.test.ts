@@ -18,8 +18,8 @@ function test(name: string, fn: () => void) {
   }
 }
 
-function render(entry: RichArtifactEntry): string {
-  return renderNode(React.createElement(RichArtifactView, { entry }));
+function render(entry: RichArtifactEntry, sourceContent?: string): string {
+  return renderNode(React.createElement(RichArtifactView, { entry, sourceContent }));
 }
 
 console.log("RichArtifactRenderers tests:");
@@ -66,7 +66,7 @@ test("bar chart expands svg width for larger valid datasets instead of clipping 
     },
   } as RichArtifactEntry;
   const html = render(large);
-  assert(html.includes('width="2460"'));
+  assert(html.includes('width="908"'));
   assert(html.includes("C60"));
   assert(html.includes("rotate(-38"));
 });
@@ -105,8 +105,9 @@ test("bar chart renders near-cap datasets with a wider svg", () => {
     },
   } as RichArtifactEntry;
   const html = render(large);
-  assert(html.includes('width="8060"'));
+  assert(html.includes('width="2868"'));
   assert(html.includes("B200"));
+  assert(html.includes("<title>B200: 200</title>"));
 });
 
 test("pie chart renderer produces arc paths and legend labels", () => {
@@ -130,8 +131,9 @@ test("pie chart expands svg height for longer legends", () => {
     },
   } as RichArtifactEntry;
   const html = render(large);
-  assert(html.includes('height="672"'));
-  assert(html.includes("类别20"));
+  assert(html.includes('height="476"'));
+  assert(html.includes("其余 8 项见完整内容"));
+  assert(html.includes("<title>类别20: 20 · 10%</title>"));
 });
 
 test("pie chart truncates long legend labels while preserving the full title", () => {
@@ -164,16 +166,39 @@ test("file renderer communicates download-first behavior", () => {
   assert(html.includes('data-rich-artifact-renderer="file.v1"'));
   assert(html.includes("下载型交付文件"));
   assert(html.includes("details.xlsx"));
+  assert(html.includes("Excel"));
   assert(html.includes("可下载"));
   assert(!html.includes("完成后即可编辑"));
 });
 
 test("document renderer communicates readable fallback behavior", () => {
-  const html = render(richArtifactFixtures.document);
+  const html = render(richArtifactFixtures.document, [
+    "# 药品审阅报告",
+    "",
+    "## 背景",
+    "患者存在多药并用，需要交接重点核对。",
+    "",
+    "- 核对抗凝药",
+    "- 关注肾功能",
+    "",
+    "| 药品 | 风险 |",
+    "| --- | --- |",
+    "| 华法林 | 出血 |",
+  ].join("\n"));
   assert(html.includes('data-rich-artifact-renderer="document.v1"'));
   assert(html.includes("阅读型文档"));
-  assert(html.includes("完整正文已作为可打开的 fallback Artifact 保存"));
-  assert(html.includes("Markdown/Text"));
+  assert(html.includes("药品审阅报告"));
+  assert(html.includes("患者存在多药并用"));
+  assert(html.includes("核对抗凝药"));
+  assert(html.includes("华法林"));
+  assert(html.includes('data-document-preview-table="true"'));
+  assert(html.includes("8 行"));
+});
+
+test("document renderer keeps a loading state when fallback content is unavailable", () => {
+  const html = render(richArtifactFixtures.document);
+  assert(html.includes("等待正文加载"));
+  assert(html.includes("内容加载完成后会在这里显示阅读预览"));
 });
 
 test("invalid chart declaration falls back to error state instead of blank svg", () => {

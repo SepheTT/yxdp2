@@ -56,6 +56,8 @@ class TestRichArtifactQualityPack(unittest.TestCase):
                 {
                     "scenario_id": "file",
                     "viewport": "desktop",
+                    "renderer": "file.v1",
+                    "screenshot_path": "/tmp/ux/file-desktop.png",
                     "passed": True,
                     "download_tested": True,
                     "download_filename": "data.csv",
@@ -81,6 +83,8 @@ class TestRichArtifactQualityPack(unittest.TestCase):
         self.assertEqual(summary["adoption"]["status_counts"]["rich_hit"], 1)
         self.assertEqual(summary["ux"]["file_downloads"][0]["filename"], "data.csv")
         self.assertEqual(summary["scenarios"][0]["surface"], "file")
+        self.assertTrue(summary["visual_review"]["required"])
+        self.assertEqual(summary["visual_review"]["screenshots"][0]["renderer"], "file.v1")
 
     def test_build_quality_summary_records_failures(self):
         adoption = {
@@ -119,6 +123,7 @@ class TestRichArtifactQualityPack(unittest.TestCase):
         self.assertEqual(summary["adoption"]["failed"][0]["reason"], "model 400")
         self.assertEqual(summary["ux"]["failed"][0]["reason"], "renderer missing")
         self.assertIn("## Failures", markdown)
+        self.assertIn("## Visual Review Screenshots", markdown)
         self.assertIn("adoption `report`", markdown)
 
 

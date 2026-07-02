@@ -139,19 +139,29 @@ async function inspectTarget(browser, target, viewportName) {
       result.renderer = await renderer.getAttribute("data-rich-artifact-renderer");
     }
     if (target.expected_surface === "file" && result.renderer === "file.v1") {
-      const downloadButton = page.locator('[data-testid="rich-artifact-primary-download"]').first();
-      if (await downloadButton.count() > 0 && await downloadButton.isVisible().catch(() => false)) {
+      const downloadButtons = page.locator('[data-testid="rich-artifact-primary-download"]');
+      const downloadButtonCount = await downloadButtons.count();
+      if (downloadButtonCount > 0) {
         result.download_tested = true;
-        try {
-          const download = await Promise.all([
-            page.waitForEvent("download", { timeout: 8000 }),
-            downloadButton.click(),
-          ]).then(([item]) => item);
-          result.download_filename = download.suggestedFilename();
-          result.download_passed = !!result.download_filename;
-        } catch (error) {
+        const errors = [];
+        for (let index = 0; index < downloadButtonCount; index += 1) {
+          const downloadButton = downloadButtons.nth(index);
+          if (!(await downloadButton.isVisible().catch(() => false))) continue;
+          try {
+            const download = await Promise.all([
+              page.waitForEvent("download", { timeout: 4000 }),
+              downloadButton.click(),
+            ]).then(([item]) => item);
+            result.download_filename = download.suggestedFilename();
+            result.download_passed = !!result.download_filename;
+            break;
+          } catch (error) {
+            errors.push(error && error.message ? error.message : String(error));
+          }
+        }
+        if (result.download_passed !== true) {
           result.download_passed = false;
-          result.reason = `download failed: ${error && error.message ? error.message : String(error)}`;
+          result.reason = `download failed: ${errors.join(" | ") || "no visible download button produced a download"}`;
         }
       } else {
         result.download_tested = true;
