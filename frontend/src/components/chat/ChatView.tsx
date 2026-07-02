@@ -72,6 +72,12 @@ import {
   type HiddenPinnedRunDownload,
 } from "@/lib/run-skill-artifacts";
 import {
+  normalizeRichArtifactPath,
+  richArtifactChipSuffix,
+  richArtifactPathsMatch,
+  richArtifactPrimaryPath,
+} from "@/lib/rich-artifact-ui";
+import {
   deriveMessageBlocks,
   primaryArtifactEntryForToolBlock,
   shouldSuppressDuplicateTextBlock,
@@ -1563,10 +1569,7 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
       size_bytes: parsedResult?.inline_artifact?.size_bytes,
     }];
   }, [panelData, parsedResult?.inline_artifact?.size_bytes, resultArtifacts]);
-  const richPanelArtifactPath = defaultAgentRichPanelData?.richArtifact
-    ? defaultAgentRichPanelData.richArtifact.fallback?.path
-      || (defaultAgentRichPanelData.richArtifact.source.kind === "path" ? defaultAgentRichPanelData.richArtifact.source.path : "")
-    : "";
+  const richPanelArtifactPath = richArtifactPrimaryPath(defaultAgentRichPanelData?.richArtifact);
   const defaultAgentActionSlot = inv.toolName === "default_agent"
     && isComplete
     && ((actionRunId && defaultAgentArtifacts.length > 0) || (defaultAgentPanelData && onOpenArtifact))
@@ -1578,7 +1581,9 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
             const opensRichPanel = !!defaultAgentRichPanelData?.richArtifact
               && !!onOpenArtifact
               && !!richPanelArtifactPath
-              && filePath === richPanelArtifactPath;
+              && richArtifactPathsMatch(filePath, richPanelArtifactPath);
+            const normalizedFilePath = normalizeRichArtifactPath(filePath);
+            const actionFilePath = normalizedFilePath || filePath;
             return (
               <React.Fragment key={`${filePath}-${i}`}>
                 <Button
@@ -1590,7 +1595,7 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
                       onOpenArtifact(defaultAgentRichPanelData);
                       return;
                     }
-                    downloadChatArtifact(actionRunId, filePath, artifact.name).catch(
+                    downloadChatArtifact(actionRunId, actionFilePath, artifact.name).catch(
                       (err: unknown) => toast.error(err instanceof Error ? err.message : "下载失败，您可能没有权限访问此文件"),
                     );
                   }}
@@ -1602,17 +1607,17 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
                   )}
                   <span className="min-w-0 truncate">{opensRichPanel ? defaultAgentRichPanelData?.richArtifact?.title || artifact.name : artifact.name}</span>
                   {artifact.size_bytes ? (
-                    <span className="ml-1 shrink-0">{opensRichPanel ? "· 图表" : `(${formatArtifactSize(artifact.size_bytes)})`}</span>
+                    <span className="ml-1 shrink-0">{opensRichPanel ? richArtifactChipSuffix(defaultAgentRichPanelData?.richArtifact) : `(${formatArtifactSize(artifact.size_bytes)})`}</span>
                   ) : null}
                 </Button>
                 {canSaveArtifacts ? (
                   <Button
-                    variant={isSaved(filePath) ? "secondary" : "outline"}
+                    variant={isSaved(actionFilePath) ? "secondary" : "outline"}
                     size="sm"
                     className="text-xs"
-                    disabled={isSaving(filePath)}
+                    disabled={isSaving(actionFilePath)}
                     onClick={() => {
-                      void saveArtifact(filePath, artifact.name)
+                      void saveArtifact(actionFilePath, artifact.name)
                         .then((result) => {
                           toast.success(result.already_saved ? "已在资料库中" : "已保存到资料库");
                         })
@@ -1621,16 +1626,16 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
                         });
                     }}
                   >
-                    {isSaving(filePath) ? (
+                    {isSaving(actionFilePath) ? (
                       <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-                    ) : isSaved(filePath) ? (
+                    ) : isSaved(actionFilePath) ? (
                       <Check className="mr-1.5 h-3.5 w-3.5" />
                     ) : (
                       <FolderPlus className="mr-1.5 h-3.5 w-3.5" />
                     )}
-                    {isSaving(filePath)
+                    {isSaving(actionFilePath)
                       ? "保存中"
-                      : isSaved(filePath)
+                      : isSaved(actionFilePath)
                         ? "已保存"
                         : "保存到资料库"}
                   </Button>

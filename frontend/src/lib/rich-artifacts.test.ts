@@ -132,11 +132,19 @@ test("file artifact capabilities are download-oriented", () => {
   });
 });
 
+test("chart artifact capabilities only advertise implemented fallback download", () => {
+  assert.deepEqual(capabilitiesForRichArtifact("chart"), {
+    copy: "data",
+    download: "fallback",
+    edit: "none",
+    export: ["json"],
+    viewSource: true,
+  });
+});
+
 test("fixtures cover table, chart, document, and file v1 renderers", () => {
   assert.equal(richArtifactFixtures.table.renderer, "table.v1");
   assert.equal(richArtifactFixtures.barChart.renderer, "chart.v1");
   assert.equal(richArtifactFixtures.document.renderer, "document.v1");
   assert.equal(richArtifactFixtures.file.renderer, "file.v1");
 });
-
-console.log("6 passed, 0 failed");

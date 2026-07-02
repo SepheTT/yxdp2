@@ -26,6 +26,12 @@ import { shouldKeepOptimisticArtifactContent } from "./artifact-panel-content";
 
 import type { PlateArtifactApi } from "./PlateMarkdownRenderer";
 import type { RichArtifactEntry } from "@/lib/rich-artifacts";
+import {
+  richArtifactCopyTooltip,
+  richArtifactDownloadTooltip,
+  shouldShowRichArtifactCopyAction,
+  shouldShowRichArtifactDownloadAction,
+} from "@/lib/rich-artifact-ui";
 
 type PlateMarkdownRendererProps = {
   markdown: string;
@@ -327,6 +333,8 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
   const displayCode = isTruncated ? editedContent.slice(0, PANEL_MAX_CHARS) : editedContent;
   const canCopy = !isRichArtifact && editedContent.length > 0;
   const richFallbackName = data.richArtifact ? richArtifactFallbackName(data.richArtifact, data.title) : "artifact";
+  const showRichCopyAction = shouldShowRichArtifactCopyAction(data.richArtifact);
+  const showRichDownloadAction = shouldShowRichArtifactDownloadAction(data.richArtifact);
 
   // ─── Actions ────────────────────────────────────────────────
 
@@ -501,16 +509,20 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
           )}
           {isRichArtifact ? (
             <>
-              <ArtifactAction
-                tooltip={copied ? "已复制" : "复制结构化数据"}
-                icon={copied ? CheckIcon : Copy}
-                onClick={handleCopyRichArtifact}
-              />
-              <ArtifactAction
-                tooltip="下载完整内容"
-                icon={Download}
-                onClick={handleDownloadRichFallback}
-              />
+              {showRichCopyAction ? (
+                <ArtifactAction
+                  tooltip={richArtifactCopyTooltip(data.richArtifact, copied)}
+                  icon={copied ? CheckIcon : Copy}
+                  onClick={handleCopyRichArtifact}
+                />
+              ) : null}
+              {showRichDownloadAction ? (
+                <ArtifactAction
+                  tooltip={richArtifactDownloadTooltip(data.richArtifact)}
+                  icon={Download}
+                  onClick={handleDownloadRichFallback}
+                />
+              ) : null}
             </>
           ) : (
             <ArtifactAction

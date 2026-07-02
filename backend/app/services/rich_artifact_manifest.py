@@ -644,7 +644,7 @@ def _capabilities_for(artifact_type: str) -> dict[str, Any]:
     if artifact_type == "table":
         return {"copy": "data", "download": "fallback", "edit": "none", "export": ["csv", "json"], "viewSource": True}
     if artifact_type == "chart":
-        return {"copy": "data", "download": "image", "edit": "none", "export": ["png", "svg", "json"], "viewSource": True}
+        return {"copy": "data", "download": "fallback", "edit": "none", "export": ["json"], "viewSource": True}
     if artifact_type == "file":
         return {"copy": "none", "download": "fallback", "edit": "none", "export": [], "viewSource": False}
     return {"copy": "rendered", "download": "fallback", "edit": "fallback", "export": ["pdf", "docx"], "viewSource": True}
