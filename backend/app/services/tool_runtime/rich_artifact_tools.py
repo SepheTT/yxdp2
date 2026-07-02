@@ -59,7 +59,9 @@ CREATE_RICH_ARTIFACT_SCHEMA: dict[str, Any] = {
             "and the internal /output/artifact_manifest.json display declaration. "
             "Use for chart, table, document/report, or downloadable file outputs. "
             "For CSV, TSV, JSON, TXT, PDF, source data, or other user-facing downloads, "
-            "call this tool with artifact_type='file' instead of only calling write_file."
+            "call this tool with artifact_type='file' instead of only calling write_file. "
+            "For charts, use bar for category comparison, pie for composition/share, "
+            "and line for trends; line charts can include encoding.series for multi-group trends."
         ),
         "parameters": {
             "type": "object",

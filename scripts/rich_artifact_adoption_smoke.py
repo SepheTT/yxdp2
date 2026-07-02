@@ -92,7 +92,7 @@ SCENARIOS: tuple[SmokeScenario, ...] = (
         expected_chart_kind="line",
         intent="Explicit trend request should become a line chart artifact.",
         prompt=(
-            "请模拟 7 天内三个药品类别的用药数量趋势，并用折线图展示总量变化。"
+            "请模拟 7 天内三个药品类别的用药数量趋势，并用折线图分别展示每个类别的变化。"
             "聊天里只给一句结论，完整趋势图和数据放到 Artifact。"
         ),
     ),

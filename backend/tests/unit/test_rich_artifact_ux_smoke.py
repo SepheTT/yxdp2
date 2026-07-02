@@ -125,6 +125,9 @@ class TestRichArtifactUxSmoke(unittest.TestCase):
             )
 
         self.assertEqual(config["frontendBase"], "http://127.0.0.1:3000")
+        self.assertTrue(Path(config["adoptionReport"]).is_absolute())
+        self.assertTrue(Path(config["outputDir"]).is_absolute())
+        self.assertTrue(Path(config["reportPath"]).is_absolute())
         self.assertEqual(config["viewports"], ["mobile"])
         self.assertEqual(len(config["targets"]), 1)
         self.assertEqual(config["targets"][0]["scenario_id"], "chart")
