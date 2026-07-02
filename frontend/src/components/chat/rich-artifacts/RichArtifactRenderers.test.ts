@@ -68,6 +68,7 @@ test("bar chart expands svg width for larger valid datasets instead of clipping 
   const html = render(large);
   assert(html.includes('width="2460"'));
   assert(html.includes("C60"));
+  assert(html.includes("rotate(-38"));
 });
 
 test("bar chart handles negative values without negative rect heights", () => {
@@ -161,9 +162,18 @@ test("line chart renderer produces a line path with points", () => {
 test("file renderer communicates download-first behavior", () => {
   const html = render(richArtifactFixtures.file);
   assert(html.includes('data-rich-artifact-renderer="file.v1"'));
-  assert(html.includes("下载型文件"));
+  assert(html.includes("下载型交付文件"));
   assert(html.includes("details.xlsx"));
+  assert(html.includes("Download"));
   assert(!html.includes("完成后即可编辑"));
+});
+
+test("document renderer communicates readable fallback behavior", () => {
+  const html = render(richArtifactFixtures.document);
+  assert(html.includes('data-rich-artifact-renderer="document.v1"'));
+  assert(html.includes("阅读型文档"));
+  assert(html.includes("完整正文已作为可打开的 fallback Artifact 保存"));
+  assert(html.includes("Markdown/Text"));
 });
 
 test("invalid chart declaration falls back to error state instead of blank svg", () => {

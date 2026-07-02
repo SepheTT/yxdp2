@@ -67,6 +67,17 @@ function labelsForSurface(surface) {
 }
 
 async function clickCandidate(page, surface) {
+  if (surface) {
+    const stableButtons = page.locator(`[data-testid="rich-artifact-action-chip"][data-rich-artifact-surface="${surface}"]`);
+    const stableCount = await stableButtons.count();
+    for (let index = 0; index < stableCount; index += 1) {
+      const button = stableButtons.nth(index);
+      if (!(await button.isVisible().catch(() => false))) continue;
+      const text = (await button.innerText().catch(() => "")).trim();
+      await button.click();
+      return { clicked: true, text, selector: "data-testid" };
+    }
+  }
   for (const label of labelsForSurface(surface)) {
     const buttons = page.getByRole("button").filter({ hasText: label });
     const count = await buttons.count();
@@ -76,10 +87,10 @@ async function clickCandidate(page, surface) {
       const text = (await button.innerText().catch(() => "")).trim();
       if (!text || /发送|停止|取消|关闭|新建|会话文件/.test(text)) continue;
       await button.click();
-      return { clicked: true, text };
+      return { clicked: true, text, selector: "role-text" };
     }
   }
-  return { clicked: false, text: "" };
+  return { clicked: false, text: "", selector: "" };
 }
 
 async function inspectTarget(browser, target, viewportName) {
@@ -101,6 +112,7 @@ async function inspectTarget(browser, target, viewportName) {
     renderer: null,
     clicked: false,
     clicked_text: "",
+    clicked_selector: "",
     sidecar_visible: false,
     passed: false,
     reason: "",
@@ -115,6 +127,7 @@ async function inspectTarget(browser, target, viewportName) {
       const clicked = await clickCandidate(page, target.expected_surface);
       result.clicked = clicked.clicked;
       result.clicked_text = clicked.text;
+      result.clicked_selector = clicked.selector;
       await page.waitForTimeout(800);
       renderer = page.locator("[data-rich-artifact-renderer]").first();
     }

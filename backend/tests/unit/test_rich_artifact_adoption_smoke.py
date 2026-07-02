@@ -167,6 +167,42 @@ class TestRichArtifactAdoptionSmoke(unittest.TestCase):
         self.assertEqual(result["status"], "fallback_ok")
         self.assertTrue(result["passed"])
 
+    def test_reverse_guard_rejects_download_only_fallback_for_document(self):
+        payload = {
+            "run_id": "run-1",
+            "output": "short",
+            "artifacts": [{"path": "report.csv"}],
+            "artifact_metas": [{"artifact_id": "art-1", "content_type": "text"}],
+        }
+        result = smoke.classify_result(
+            scenario(expected_surface="document", allows_fallback_only=True),
+            payload=payload,
+            assistant_text="短答",
+            create_rich_artifact_used=False,
+            receipt=None,
+        )
+
+        self.assertEqual(result["status"], "fallback_only")
+        self.assertFalse(result["passed"])
+
+    def test_reverse_guard_does_not_apply_to_non_document_surfaces(self):
+        payload = {
+            "run_id": "run-1",
+            "output": "short",
+            "artifacts": [{"path": "chart.md"}],
+            "artifact_metas": [{"artifact_id": "art-1", "content_type": "markdown"}],
+        }
+        result = smoke.classify_result(
+            scenario(expected_surface="chart", allows_fallback_only=True),
+            payload=payload,
+            assistant_text="短答",
+            create_rich_artifact_used=False,
+            receipt=None,
+        )
+
+        self.assertEqual(result["status"], "fallback_only")
+        self.assertFalse(result["passed"])
+
     def test_short_direct_answer_passes_without_rich_artifact(self):
         result = smoke.classify_result(
             scenario(expected_surface=None, requires_rich_artifact=False, requires_create_tool=False),

@@ -121,10 +121,17 @@ export function DocumentArtifactRenderer({ entry }: RichArtifactRendererProps) {
       <RichArtifactHeader entry={entry} subtitle={entry.source.contentType || "文档"} />
       <div className="px-4 pb-4">
         <div className="rounded-md border border-border bg-muted/20 p-4">
-          <p className="text-sm font-medium text-foreground">完整文档已保存</p>
-          <p className="mt-1 text-sm leading-6 text-muted-foreground">
-            面板展示的是结构化文档入口；正文以 fallback Artifact 保存，适合复制、下载或后续编辑。
-          </p>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p className="text-sm font-semibold text-foreground">阅读型文档</p>
+              <p className="mt-1 max-w-[62ch] text-sm leading-6 text-muted-foreground">
+                完整正文已作为可打开的 fallback Artifact 保存。上方工具栏可复制或下载完整内容。
+              </p>
+            </div>
+            <span className="rounded border border-border bg-background px-2 py-1 text-[11px] font-medium text-muted-foreground">
+              Markdown/Text
+            </span>
+          </div>
           <RichArtifactPathLine source={entry.source} />
         </div>
       </div>
@@ -141,10 +148,17 @@ export function FileArtifactRenderer({ entry }: RichArtifactRendererProps) {
       <RichArtifactHeader entry={entry} subtitle={entry.source.path} />
       <div className="px-4 pb-4">
         <div className="rounded-md border border-border bg-muted/20 p-4">
-          <p className="text-sm font-medium text-foreground">下载型文件</p>
-          <p className="mt-1 text-sm leading-6 text-muted-foreground">
-            此结果以文件交付为主；如果当前面板无法预览，请从会话文件中下载原始文件。
-          </p>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p className="text-sm font-semibold text-foreground">下载型交付文件</p>
+              <p className="mt-1 max-w-[62ch] text-sm leading-6 text-muted-foreground">
+                这个结果以原始文件为准，适合下载、导入表格软件或交给下游系统处理。
+              </p>
+            </div>
+            <span className="rounded border border-border bg-background px-2 py-1 text-[11px] font-medium text-muted-foreground">
+              Download
+            </span>
+          </div>
           <RichArtifactPathLine source={entry.source} />
         </div>
       </div>
@@ -219,7 +233,8 @@ function renderChartSvg(spec: RichChartSpecV1): { svg: React.ReactElement; subti
 
 function renderBarChart(spec: Extract<RichChartSpecV1, { chart_kind: "bar" }>) {
   const height = 320;
-  const padding = { top: 24, right: 24, bottom: 64, left: 48 };
+  const denseLabels = spec.data.length > 8;
+  const padding = { top: 24, right: 24, bottom: denseLabels ? 88 : 64, left: 48 };
   const values = spec.data.map((point) => numeric(point[spec.encoding.y]));
   if (!values.length || values.some((value) => value == null)) return null;
   const numericValues = values.map((value) => value ?? 0);
@@ -254,11 +269,22 @@ function renderBarChart(spec: Extract<RichChartSpecV1, { chart_kind: "bar" }>) {
           const x = padding.left + index * (barWidth + barGap);
           const y = Math.min(valueY, zeroY);
           const label = String(point[spec.encoding.x] ?? "");
+          const labelX = x + barWidth / 2;
+          const labelY = height - padding.bottom + (denseLabels ? 44 : 20);
           return (
             <g key={index}>
               <rect x={x} y={y} width={barWidth} height={barHeight} rx={5} fill={PALETTE[index % PALETTE.length]} />
-              <text x={x + barWidth / 2} y={value >= 0 ? y - 6 : y + barHeight + 14} textAnchor="middle" className="fill-foreground text-[11px]">{formatNumber(value)}</text>
-              <text x={x + barWidth / 2} y={height - padding.bottom + 20} textAnchor="middle" className="fill-muted-foreground text-[11px]">{truncate(label, 8)}</text>
+              <text x={labelX} y={value >= 0 ? y - 6 : y + barHeight + 14} textAnchor="middle" className="fill-foreground text-[11px]">{formatNumber(value)}</text>
+              <text
+                x={labelX}
+                y={labelY}
+                textAnchor={denseLabels ? "end" : "middle"}
+                transform={denseLabels ? `rotate(-38 ${labelX} ${labelY})` : undefined}
+                className="fill-muted-foreground text-[11px]"
+              >
+                <title>{label}</title>
+                {truncate(label, denseLabels ? 10 : 8)}
+              </text>
             </g>
           );
         })}

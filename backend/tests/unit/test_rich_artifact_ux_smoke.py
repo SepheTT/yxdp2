@@ -130,6 +130,11 @@ class TestRichArtifactUxSmoke(unittest.TestCase):
         self.assertEqual(config["targets"][0]["scenario_id"], "chart")
         self.assertEqual(config["targets"][0]["expected_renderer"], "chart.v1")
 
+    def test_browser_runner_prefers_stable_rich_artifact_chip_selector(self):
+        self.assertIn('data-testid="rich-artifact-action-chip"', ux_smoke.NODE_RUNNER)
+        self.assertIn('data-rich-artifact-surface="${surface}"', ux_smoke.NODE_RUNNER)
+        self.assertIn('selector: "data-testid"', ux_smoke.NODE_RUNNER)
+
 
 if __name__ == "__main__":
     unittest.main()
