@@ -32,6 +32,7 @@ def scenario(
     expected_chart_kind: str | None = None,
     requires_rich_artifact: bool = True,
     requires_create_tool: bool = True,
+    allows_fallback_only: bool = False,
 ):
     return smoke.SmokeScenario(
         scenario_id="unit",
@@ -40,6 +41,7 @@ def scenario(
         expected_chart_kind=expected_chart_kind,
         requires_rich_artifact=requires_rich_artifact,
         requires_create_tool=requires_create_tool,
+        allows_fallback_only=allows_fallback_only,
     )
 
 
@@ -147,6 +149,24 @@ class TestRichArtifactAdoptionSmoke(unittest.TestCase):
         self.assertEqual(result["status"], "fallback_only")
         self.assertFalse(result["passed"])
 
+    def test_reverse_guard_can_accept_fallback_without_rich_projection(self):
+        payload = {
+            "run_id": "run-1",
+            "output": "short",
+            "artifacts": [{"path": "report.md"}],
+            "artifact_metas": [{"artifact_id": "art-1"}],
+        }
+        result = smoke.classify_result(
+            scenario(expected_surface="document", allows_fallback_only=True),
+            payload=payload,
+            assistant_text="短答",
+            create_rich_artifact_used=False,
+            receipt=None,
+        )
+
+        self.assertEqual(result["status"], "fallback_ok")
+        self.assertTrue(result["passed"])
+
     def test_short_direct_answer_passes_without_rich_artifact(self):
         result = smoke.classify_result(
             scenario(expected_surface=None, requires_rich_artifact=False, requires_create_tool=False),
@@ -185,6 +205,36 @@ class TestRichArtifactAdoptionSmoke(unittest.TestCase):
         self.assertEqual(report["scenario_count"], 2)
         self.assertEqual(report["expected_rich_scenario_count"], 1)
         self.assertEqual(report["passed_count"], 2)
+
+    def test_latest_default_agent_payload_ignores_non_default_run_payloads(self):
+        row, payload = smoke._latest_default_agent_payload([
+            {
+                "seq": 1,
+                "tool_name": "run_skill",
+                "tool_call_id": "tool-1",
+                "tool_result_json": '{"run_id":"skill-run","output":"skill"}',
+                "content": None,
+            },
+            {
+                "seq": 2,
+                "tool_name": "default_agent",
+                "tool_call_id": "default-agent-session-2",
+                "tool_result_json": '{"run_id":"default-run","output":"default"}',
+                "content": None,
+            },
+        ])
+
+        self.assertEqual(row["tool_name"], "default_agent")
+        self.assertEqual(payload["run_id"], "default-run")
+
+    def test_reverse_guardrail_scenarios_are_present(self):
+        scenarios = {scenario.scenario_id: scenario for scenario in smoke.SCENARIOS}
+
+        self.assertEqual(scenarios["panel_table_not_file"].expected_surface, "table")
+        self.assertIn("不要生成 CSV", scenarios["panel_table_not_file"].prompt)
+        self.assertEqual(scenarios["implicit_report_document"].expected_surface, "document")
+        self.assertTrue(scenarios["implicit_report_document"].allows_fallback_only)
+        self.assertIn("不需要下载型数据文件", scenarios["implicit_report_document"].prompt)
 
 
 if __name__ == "__main__":

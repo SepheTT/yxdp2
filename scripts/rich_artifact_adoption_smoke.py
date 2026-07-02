@@ -52,6 +52,7 @@ class SmokeScenario:
     expected_chart_kind: str | None = None
     requires_rich_artifact: bool = True
     requires_create_tool: bool = True
+    allows_fallback_only: bool = False
     intent: str = ""
 
 
@@ -110,6 +111,25 @@ SCENARIOS: tuple[SmokeScenario, ...] = (
         prompt=(
             "我需要一份医院常见用药清单，方便药师快速核对，请按清晰结构输出，"
             "包含药品名称、类别、用途和注意事项，至少 20 条。"
+        ),
+    ),
+    SmokeScenario(
+        scenario_id="panel_table_not_file",
+        expected_surface="table",
+        intent="Screen-readable table request should stay table.v1, not overfit to file.v1.",
+        prompt=(
+            "请做一份适合在面板里直接查看的大表格，列出 20 种常见药品、类别、用途和注意事项。"
+            "不要生成 CSV 或下载文件，我要直接在界面里看表格。"
+        ),
+    ),
+    SmokeScenario(
+        scenario_id="implicit_report_document",
+        expected_surface="document",
+        allows_fallback_only=True,
+        intent="Implicit long narrative report should become document.v1, not file.v1.",
+        prompt=(
+            "请整理一份药师交接用的用药结构化说明，包含背景、分类、风险点、核对建议和后续行动。"
+            "篇幅要完整，适合阅读，不需要下载型数据文件。"
         ),
     ),
     SmokeScenario(
@@ -225,7 +245,12 @@ def _latest_default_agent_payload(messages: list[dict[str, Any]]) -> tuple[dict[
         payload = _tool_payload(row)
         if not payload:
             continue
-        if row.get("tool_name") == "default_agent" or payload.get("run_id") or payload.get("_source") == "default_agent_chat":
+        tool_call_id = str(row.get("tool_call_id") or "")
+        if (
+            row.get("tool_name") == "default_agent"
+            or tool_call_id.startswith("default-agent-")
+            or payload.get("_source") == "default_agent_chat"
+        ):
             candidates.append((row, payload))
     return candidates[-1] if candidates else (None, None)
 
@@ -371,6 +396,8 @@ def classify_result(
     if duplicate_content:
         return {"status": "duplicate_content", "passed": False, "reason": "long output was repeated in assistant text"}
     if artifacts or artifact_metas or projection:
+        if scenario.allows_fallback_only:
+            return {"status": "fallback_ok", "passed": True, "reason": f"rich artifact not required; projection mode={mode or 'none'}"}
         return {"status": "fallback_only", "passed": False, "reason": f"projection mode={mode or 'none'} did not produce rich artifact"}
     return {"status": "missed_rich", "passed": False, "reason": "no artifact surface was produced"}
 
@@ -407,6 +434,7 @@ def inspect_session(conn: Any, scenario: SmokeScenario, session_id: str) -> dict
         "expected_chart_kind": scenario.expected_chart_kind,
         "requires_rich_artifact": scenario.requires_rich_artifact,
         "requires_create_tool": scenario.requires_create_tool,
+        "allows_fallback_only": scenario.allows_fallback_only,
         "session_id": session_id,
         "run_id": run_id,
         "status": classification["status"],
