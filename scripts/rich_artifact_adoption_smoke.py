@@ -87,6 +87,16 @@ SCENARIOS: tuple[SmokeScenario, ...] = (
         ),
     ),
     SmokeScenario(
+        scenario_id="medication_trend_line",
+        expected_surface="chart",
+        expected_chart_kind="line",
+        intent="Explicit trend request should become a line chart artifact.",
+        prompt=(
+            "请模拟 7 天内三个药品类别的用药数量趋势，并用折线图展示总量变化。"
+            "聊天里只给一句结论，完整趋势图和数据放到 Artifact。"
+        ),
+    ),
+    SmokeScenario(
         scenario_id="medication_report",
         expected_surface="document",
         intent="Long report should become a document artifact.",
@@ -102,6 +112,16 @@ SCENARIOS: tuple[SmokeScenario, ...] = (
         prompt=(
             "请生成一份可下载的药品明细 CSV 文件，包含药品名称、类别、用途、备注四列，至少 30 行。"
             "聊天里只告诉我文件已生成。"
+        ),
+    ),
+    SmokeScenario(
+        scenario_id="implicit_machine_readable_export",
+        expected_surface="file",
+        intent="Machine-readable export request should become file.v1 even without naming CSV explicitly.",
+        prompt=(
+            "请生成一份可交给下游系统导入的药品基础数据导出文件，"
+            "包含药品名称、类别、用途、医保标记和备注，至少 25 行。"
+            "聊天里只告诉我导出文件已生成。"
         ),
     ),
     SmokeScenario(
@@ -130,6 +150,16 @@ SCENARIOS: tuple[SmokeScenario, ...] = (
         prompt=(
             "请整理一份药师交接用的用药结构化说明，包含背景、分类、风险点、核对建议和后续行动。"
             "篇幅要完整，适合阅读，不需要下载型数据文件。"
+        ),
+    ),
+    SmokeScenario(
+        scenario_id="narrative_report_not_file",
+        expected_surface="document",
+        allows_fallback_only=True,
+        intent="Readable narrative report should not be treated as a downloadable file.",
+        prompt=(
+            "请写一份适合直接阅读的药师用药风险交接报告，包含摘要、重点风险、核对清单和后续建议。"
+            "不要生成 CSV、Excel、PDF 或机器导入文件。"
         ),
     ),
     SmokeScenario(

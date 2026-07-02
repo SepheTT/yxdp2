@@ -95,7 +95,7 @@ async function clickCandidate(page, surface) {
 
 async function inspectTarget(browser, target, viewportName) {
   const viewport = VIEWPORTS[viewportName];
-  const context = await browser.newContext({ viewport });
+  const context = await browser.newContext({ viewport, acceptDownloads: true });
   await context.addInitScript((userId) => {
     window.localStorage.setItem("user_id", userId);
   }, config.userId || "default");
@@ -113,6 +113,9 @@ async function inspectTarget(browser, target, viewportName) {
     clicked: false,
     clicked_text: "",
     clicked_selector: "",
+    download_tested: false,
+    download_filename: "",
+    download_passed: null,
     sidecar_visible: false,
     passed: false,
     reason: "",
@@ -135,14 +138,36 @@ async function inspectTarget(browser, target, viewportName) {
     if (await renderer.count() > 0 && await renderer.isVisible().catch(() => false)) {
       result.renderer = await renderer.getAttribute("data-rich-artifact-renderer");
     }
+    if (target.expected_surface === "file" && result.renderer === "file.v1") {
+      const downloadButton = page.locator('[data-testid="rich-artifact-primary-download"]').first();
+      if (await downloadButton.count() > 0 && await downloadButton.isVisible().catch(() => false)) {
+        result.download_tested = true;
+        try {
+          const download = await Promise.all([
+            page.waitForEvent("download", { timeout: 8000 }),
+            downloadButton.click(),
+          ]).then(([item]) => item);
+          result.download_filename = download.suggestedFilename();
+          result.download_passed = !!result.download_filename;
+        } catch (error) {
+          result.download_passed = false;
+          result.reason = `download failed: ${error && error.message ? error.message : String(error)}`;
+        }
+      } else {
+        result.download_tested = true;
+        result.download_passed = false;
+        result.reason = "file renderer visible but primary download action is missing";
+      }
+    }
     const bodyText = await page.locator("body").innerText().catch(() => "");
     result.sidecar_visible = bodyText.includes("artifact_manifest.json");
 
     if (target.expected_renderer) {
-      result.passed = result.renderer === target.expected_renderer && !result.sidecar_visible;
-      result.reason = result.passed
+      const downloadOk = target.expected_surface !== "file" || result.download_passed === true;
+      result.passed = result.renderer === target.expected_renderer && !result.sidecar_visible && downloadOk;
+      result.reason = result.reason || (result.passed
         ? "expected renderer is visible and sidecar is hidden"
-        : `expected ${target.expected_renderer}, got ${result.renderer || "none"}; sidecar_visible=${result.sidecar_visible}`;
+        : `expected ${target.expected_renderer}, got ${result.renderer || "none"}; sidecar_visible=${result.sidecar_visible}; download_passed=${result.download_passed}`);
     } else {
       result.passed = !result.renderer && !result.sidecar_visible;
       result.reason = result.passed

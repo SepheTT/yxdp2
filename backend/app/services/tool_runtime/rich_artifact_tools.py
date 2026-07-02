@@ -22,8 +22,9 @@ from app.services.tool_runtime.registry import Realm, ToolBuilder, ToolDispatchR
 CREATE_RICH_ARTIFACT_TOOL_NAME = "create_rich_artifact"
 
 _WRITE_FILE_MAX_CHARS = 256 * 1024
-_OUTPUT_PATH_RE = r"^/output/.+"
-_TEXT_FALLBACK_RE = r"^/output/.+\.(md|markdown|txt)$"
+_SAFE_OUTPUT_PATH_RE = r"^(?:(?:/output/|output/)|(?=[^/]))(?!.*(?:^|/)\.\.(?:/|$))(?!.*(?:^|/)\.(?:/|$)).+"
+_OUTPUT_PATH_RE = _SAFE_OUTPUT_PATH_RE
+_TEXT_FALLBACK_RE = rf"{_SAFE_OUTPUT_PATH_RE}\.(md|markdown|txt)$"
 _ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,80}$")
 
 

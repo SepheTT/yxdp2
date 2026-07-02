@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -89,6 +90,21 @@ class TestRichArtifactTool(unittest.TestCase):
         self.assertIn("CSV", schema_text)
         self.assertIn("artifact_type='file'", schema_text)
         self.assertIn("medication-details.csv", schema_text)
+
+    def test_tool_schema_accepts_safe_relative_paths_used_by_executor(self):
+        from app.services.tool_runtime.rich_artifact_tools import CREATE_RICH_ARTIFACT_SCHEMA
+
+        variants = CREATE_RICH_ARTIFACT_SCHEMA["function"]["parameters"]["oneOf"]
+        document_pattern = variants[0]["properties"]["fallback_path"]["pattern"]
+        file_pattern = variants[3]["properties"]["output_path"]["pattern"]
+
+        self.assertIsNotNone(re.fullmatch(document_pattern, "reports/summary.md"))
+        self.assertIsNotNone(re.fullmatch(document_pattern, "/output/reports/summary.md"))
+        self.assertIsNone(re.fullmatch(document_pattern, "../summary.md"))
+        self.assertIsNone(re.fullmatch(document_pattern, "/output/reports/../summary.md"))
+        self.assertIsNotNone(re.fullmatch(file_pattern, "exports/medications.csv"))
+        self.assertIsNotNone(re.fullmatch(file_pattern, "/output/exports/medications.csv"))
+        self.assertIsNone(re.fullmatch(file_pattern, "/tmp/medications.csv"))
 
     def test_create_chart_writes_fallback_and_internal_manifest(self):
         from app.services.tool_runtime.rich_artifact_tools import (

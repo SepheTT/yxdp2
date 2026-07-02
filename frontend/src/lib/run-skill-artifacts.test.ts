@@ -36,6 +36,14 @@ function assert(condition: boolean, msg = "assertion failed") {
   if (!condition) throw new Error(msg);
 }
 
+function assertDeepEqual(actual: unknown, expected: unknown, msg = "deep equality assertion failed") {
+  const actualJson = JSON.stringify(actual);
+  const expectedJson = JSON.stringify(expected);
+  if (actualJson !== expectedJson) {
+    throw new Error(`${msg}: expected ${expectedJson}, got ${actualJson}`);
+  }
+}
+
 function shortMultilineMarkdown(): string {
   return Array.from({ length: 24 }, (_, i) => `${i + 1}. 药品 ${i + 1}`).join("\n");
 }
@@ -341,6 +349,55 @@ test("rich producer-selected helper builds a rich panel from validated projectio
   assert(panel?.richArtifact?.source.kind === "inline_table");
   assert(panel?.artifactId === "art-med");
   assert(panel?.editable === false);
+  assertDeepEqual(panel?.storedArtifact, {
+    runId: "run-1",
+    filename: "medications.md",
+  });
+});
+
+test("rich file panel data carries source file download target", () => {
+  const payload: RunSkillResultPayload = {
+    skill_name: "Default Agent",
+    output: "已生成文件 Artifact。",
+    output_format: "markdown",
+    run_id: "run-file",
+    artifact_metas: [{
+      artifact_id: "art-file",
+      title: "药品明细.csv",
+      content_type: "code",
+      current_version: 1,
+      editable: false,
+      source_type: "job_run",
+    }],
+    answer_projection: {
+      mode: "rich_summary_plus_artifact",
+      primary_artifact: true,
+      auto_open: true,
+      artifact_id: "art-file",
+      rich_primary_id: "file",
+      rich_artifacts: [{
+        id: "file",
+        role: "primary",
+        artifact_type: "file",
+        renderer: "file.v1",
+        title: "药品明细 CSV",
+        source: {
+          kind: "path",
+          path: "exports/medications.csv",
+          artifact_id: "art-file",
+          content_type: "code",
+          title: "药品明细.csv",
+        },
+      }],
+    },
+  };
+
+  const panel = buildDefaultAgentRichPanelData(payload, "default-agent-rich-file");
+  assert(panel?.richArtifact?.renderer === "file.v1");
+  assertDeepEqual(panel?.storedArtifact, {
+    runId: "run-file",
+    filename: "exports/medications.csv",
+  });
 });
 
 test("rich producer-selected helper rejects artifact id mismatch", () => {

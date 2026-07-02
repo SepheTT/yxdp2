@@ -361,14 +361,26 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
     setTimeout(() => setCopied(false), 2000);
   }, [data.richArtifact, sourceContent]);
 
-  const handleDownloadRichFallback = useCallback(() => {
+  const handleDownloadRichFallback = useCallback(async () => {
     if (!data.richArtifact) return;
+    if (data.storedArtifact) {
+      try {
+        await downloadChatArtifact(
+          data.storedArtifact.runId,
+          data.storedArtifact.filename,
+          richFallbackName,
+        );
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "下载失败，您可能没有权限访问此文件");
+      }
+      return;
+    }
     if (!sourceContent) {
       toast.error(data.richArtifact.artifactType === "file" ? "请在会话文件中下载原始文件" : "完整内容仍在加载或不可预览");
       return;
     }
     downloadBlob(new Blob([sourceContent], { type: "text/plain;charset=utf-8" }), richFallbackName);
-  }, [data.richArtifact, richFallbackName, sourceContent]);
+  }, [data.richArtifact, data.storedArtifact, richFallbackName, sourceContent]);
 
   // Download original version (sourceContent)
   const handleDownloadOriginal = useCallback(async () => {
@@ -518,6 +530,7 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
               ) : null}
               {showRichDownloadAction ? (
                 <ArtifactAction
+                  data-testid={data.richArtifact?.artifactType === "file" ? "rich-artifact-primary-download" : "rich-artifact-fallback-download"}
                   tooltip={richArtifactDownloadTooltip(data.richArtifact)}
                   icon={Download}
                   onClick={handleDownloadRichFallback}
