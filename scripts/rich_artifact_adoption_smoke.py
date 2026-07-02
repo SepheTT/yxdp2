@@ -331,6 +331,42 @@ def _chart_kind(entry: dict[str, Any] | None) -> str | None:
     return str(kind) if kind else None
 
 
+_DOCUMENT_FALLBACK_EXTS = {".md", ".markdown", ".txt"}
+_DOWNLOAD_ONLY_EXTS = {".csv", ".tsv", ".xlsx", ".xls", ".pdf", ".json", ".zip"}
+_DOCUMENT_FALLBACK_CONTENT_TYPES = {"markdown", "text"}
+
+
+def _artifact_path(artifact: Any) -> str:
+    if not isinstance(artifact, dict):
+        return ""
+    return str(artifact.get("path") or artifact.get("name") or "").strip()
+
+
+def _artifact_ext(path: str) -> str:
+    return Path(path.split("?", 1)[0]).suffix.lower()
+
+
+def _is_document_like_fallback(payload: dict[str, Any], *, expected_surface: str | None) -> bool:
+    if expected_surface != "document":
+        return False
+    artifacts = payload.get("artifacts") if isinstance(payload.get("artifacts"), list) else []
+    artifact_metas = payload.get("artifact_metas") if isinstance(payload.get("artifact_metas"), list) else []
+    projection = payload.get("answer_projection") if isinstance(payload.get("answer_projection"), dict) else {}
+    paths = [_artifact_path(item) for item in artifacts]
+    paths.extend(str(projection.get(key) or "").strip() for key in ("artifact_path", "primary_artifact_path", "source_artifact_path"))
+    paths = [path for path in paths if path]
+    if any(_artifact_ext(path) in _DOWNLOAD_ONLY_EXTS for path in paths):
+        return False
+    if any(_artifact_ext(path) in _DOCUMENT_FALLBACK_EXTS for path in paths):
+        return True
+    content_types = {
+        str(meta.get("content_type") or "").lower()
+        for meta in artifact_metas
+        if isinstance(meta, dict)
+    }
+    return bool(content_types & _DOCUMENT_FALLBACK_CONTENT_TYPES)
+
+
 def classify_result(
     scenario: SmokeScenario,
     *,
@@ -397,7 +433,9 @@ def classify_result(
         return {"status": "duplicate_content", "passed": False, "reason": "long output was repeated in assistant text"}
     if artifacts or artifact_metas or projection:
         if scenario.allows_fallback_only:
-            return {"status": "fallback_ok", "passed": True, "reason": f"rich artifact not required; projection mode={mode or 'none'}"}
+            if _is_document_like_fallback(payload, expected_surface=scenario.expected_surface):
+                return {"status": "fallback_ok", "passed": True, "reason": f"document fallback accepted; projection mode={mode or 'none'}"}
+            return {"status": "fallback_only", "passed": False, "reason": "fallback-only exception requires markdown/text document artifact"}
         return {"status": "fallback_only", "passed": False, "reason": f"projection mode={mode or 'none'} did not produce rich artifact"}
     return {"status": "missed_rich", "passed": False, "reason": "no artifact surface was produced"}
 

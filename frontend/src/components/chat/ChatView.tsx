@@ -1590,6 +1590,11 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
                   variant="outline"
                   size="sm"
                   className="min-w-0 max-w-full text-xs"
+                  data-testid={opensRichPanel ? "rich-artifact-action-chip" : "chat-artifact-file-chip"}
+                  data-rich-artifact-surface={opensRichPanel ? defaultAgentRichPanelData?.richArtifact?.artifactType : undefined}
+                  data-rich-artifact-target-renderer={opensRichPanel ? defaultAgentRichPanelData?.richArtifact?.renderer : undefined}
+                  data-rich-artifact-path={opensRichPanel ? normalizedFilePath : undefined}
+                  data-rich-artifact-title={opensRichPanel ? defaultAgentRichPanelData?.richArtifact?.title : undefined}
                   onClick={() => {
                     if (opensRichPanel && defaultAgentRichPanelData && onOpenArtifact) {
                       onOpenArtifact(defaultAgentRichPanelData);

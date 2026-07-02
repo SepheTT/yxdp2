@@ -12,9 +12,12 @@ export function richArtifactTypeLabel(input: RichArtifactEntry | RichArtifactTyp
 export function normalizeRichArtifactPath(path: string | null | undefined): string {
   const raw = String(path || "").trim().replace(/\\/g, "/");
   const withoutLeadingSlash = raw.replace(/^\/+/, "");
-  return withoutLeadingSlash.startsWith("output/")
+  const withoutOutputPrefix = withoutLeadingSlash.startsWith("output/")
     ? withoutLeadingSlash.slice("output/".length)
     : withoutLeadingSlash;
+  const segments = withoutOutputPrefix.split("/").filter(Boolean);
+  if (!segments.length || segments.some((segment) => segment === "." || segment === "..")) return "";
+  return segments.join("/");
 }
 
 export function richArtifactPrimaryPath(entry: RichArtifactEntry | null | undefined): string {

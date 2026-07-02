@@ -31,8 +31,15 @@ test("normalizes output-prefixed paths for rich fallback matching", () => {
   assert.equal(normalizeRichArtifactPath("/output/reports/summary.md"), "reports/summary.md");
   assert.equal(normalizeRichArtifactPath("output/reports/summary.md"), "reports/summary.md");
   assert.equal(normalizeRichArtifactPath("reports\\summary.md"), "reports/summary.md");
+  assert.equal(normalizeRichArtifactPath("reports//summary.md"), "reports/summary.md");
   assert.equal(richArtifactPathsMatch("/output/reports/summary.md", "reports/summary.md"), true);
   assert.equal(richArtifactPathsMatch("other.md", "reports/summary.md"), false);
+});
+
+test("rejects unsafe relative rich artifact paths in UI matching", () => {
+  assert.equal(normalizeRichArtifactPath("../summary.md"), "");
+  assert.equal(normalizeRichArtifactPath("/output/reports/../summary.md"), "");
+  assert.equal(richArtifactPathsMatch("../summary.md", "summary.md"), false);
 });
 
 test("chat chip suffix reflects actual rich artifact type", () => {
@@ -68,4 +75,4 @@ test("chart capabilities advertise fallback download until image export exists",
   });
 });
 
-console.log("5 passed, 0 failed");
+console.log("6 passed, 0 failed");
