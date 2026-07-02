@@ -223,34 +223,41 @@ function renderBarChart(spec: Extract<RichChartSpecV1, { chart_kind: "bar" }>) {
   const values = spec.data.map((point) => numeric(point[spec.encoding.y]));
   if (!values.length || values.some((value) => value == null)) return null;
   const numericValues = values.map((value) => value ?? 0);
-  const max = Math.max(...numericValues, 1);
+  const max = Math.max(...numericValues, 0);
+  const min = Math.min(...numericValues, 0);
+  const range = Math.max(1, max - min);
   const total = numericValues.reduce((sum, value) => sum + value, 0);
   const barGap = 12;
   const barWidth = 28;
   const chartWidth = Math.max(568, spec.data.length * barWidth + Math.max(0, spec.data.length - 1) * barGap);
   const width = padding.left + chartWidth + padding.right;
   const chartHeight = height - padding.top - padding.bottom;
+  const yForValue = (value: number) => padding.top + ((max - value) / range) * chartHeight;
+  const zeroY = yForValue(0);
+  const gridValues = Array.from(new Set([min, min + range * 0.25, min + range * 0.5, min + range * 0.75, max, 0]));
   return {
     subtitle: `${spec.data.length} 项 · 柱状图`,
-    summary: `总计 ${formatNumber(total)} · 最大值 ${formatNumber(max)}`,
+    summary: min < 0
+      ? `合计 ${formatNumber(total)} · 范围 ${formatNumber(min)}–${formatNumber(max)}`
+      : `总计 ${formatNumber(total)} · 最大值 ${formatNumber(max)}`,
     svg: (
       <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} role="img" aria-label="bar chart" className="h-auto max-w-none min-w-[520px]">
-        {[0.25, 0.5, 0.75, 1].map((ratio) => {
-          const y = height - padding.bottom - ratio * chartHeight;
-          return <line key={ratio} x1={padding.left} y1={y} x2={width - padding.right} y2={y} stroke={SOFT_GRID} strokeDasharray="3 5" />;
+        {gridValues.map((value) => {
+          const y = yForValue(value);
+          return <line key={value} x1={padding.left} y1={y} x2={width - padding.right} y2={y} stroke={value === 0 ? AXIS : SOFT_GRID} strokeDasharray={value === 0 ? undefined : "3 5"} />;
         })}
-        <line x1={padding.left} y1={height - padding.bottom} x2={width - padding.right} y2={height - padding.bottom} stroke={AXIS} />
         <line x1={padding.left} y1={padding.top} x2={padding.left} y2={height - padding.bottom} stroke={AXIS} />
         {spec.data.map((point, index) => {
           const value = numericValues[index] || 0;
-          const barHeight = (value / max) * chartHeight;
+          const valueY = yForValue(value);
+          const barHeight = Math.abs(valueY - zeroY);
           const x = padding.left + index * (barWidth + barGap);
-          const y = height - padding.bottom - barHeight;
+          const y = Math.min(valueY, zeroY);
           const label = String(point[spec.encoding.x] ?? "");
           return (
             <g key={index}>
               <rect x={x} y={y} width={barWidth} height={barHeight} rx={5} fill={PALETTE[index % PALETTE.length]} />
-              <text x={x + barWidth / 2} y={y - 6} textAnchor="middle" className="fill-foreground text-[11px]">{formatNumber(value)}</text>
+              <text x={x + barWidth / 2} y={value >= 0 ? y - 6 : y + barHeight + 14} textAnchor="middle" className="fill-foreground text-[11px]">{formatNumber(value)}</text>
               <text x={x + barWidth / 2} y={height - padding.bottom + 20} textAnchor="middle" className="fill-muted-foreground text-[11px]">{truncate(label, 8)}</text>
             </g>
           );
@@ -326,11 +333,15 @@ function renderPieChart(spec: Extract<RichChartSpecV1, { chart_kind: "pie" }>) {
           const path = describeArc(cx, cy, radius, currentAngle, nextAngle);
           currentAngle = nextAngle;
           const label = String(point[spec.encoding.category] ?? "");
+          const legendLabel = truncate(label, 22);
           return (
             <g key={index}>
               <path d={path} fill={PALETTE[index % PALETTE.length]} />
               <rect x={290} y={88 + index * 28} width={12} height={12} rx={2} fill={PALETTE[index % PALETTE.length]} />
-              <text x={310} y={98 + index * 28} className="fill-foreground text-[12px]">{label} · {formatNumber(value)} · {Math.round((value / total) * 100)}%</text>
+              <text x={310} y={98 + index * 28} className="fill-foreground text-[12px]">
+                <title>{label}</title>
+                {legendLabel} · {formatNumber(value)} · {Math.round((value / total) * 100)}%
+              </text>
             </g>
           );
         })}

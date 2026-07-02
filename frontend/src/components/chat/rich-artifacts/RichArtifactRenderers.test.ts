@@ -64,10 +64,48 @@ test("bar chart expands svg width for larger valid datasets instead of clipping 
         encoding: { x: "category", y: "value" },
       },
     },
-  } as const;
+  } as RichArtifactEntry;
   const html = render(large);
   assert(html.includes('width="2460"'));
   assert(html.includes("C60"));
+});
+
+test("bar chart handles negative values without negative rect heights", () => {
+  const mixed = {
+    ...richArtifactFixtures.barChart,
+    source: {
+      kind: "inline_chart",
+      spec: {
+        chart_kind: "bar",
+        data: [
+          { category: "减少", value: -4 },
+          { category: "增加", value: 6 },
+        ],
+        encoding: { x: "category", y: "value" },
+      },
+    },
+  } as RichArtifactEntry;
+  const html = render(mixed);
+  assert(html.includes("范围 -4–6"));
+  assert(!html.includes('height="-'));
+  assert(html.includes("减少"));
+});
+
+test("bar chart renders near-cap datasets with a wider svg", () => {
+  const large = {
+    ...richArtifactFixtures.barChart,
+    source: {
+      kind: "inline_chart",
+      spec: {
+        chart_kind: "bar",
+        data: Array.from({ length: 200 }, (_, index) => ({ category: `B${index + 1}`, value: index + 1 })),
+        encoding: { x: "category", y: "value" },
+      },
+    },
+  } as RichArtifactEntry;
+  const html = render(large);
+  assert(html.includes('width="8060"'));
+  assert(html.includes("B200"));
 });
 
 test("pie chart renderer produces arc paths and legend labels", () => {
@@ -89,10 +127,28 @@ test("pie chart expands svg height for longer legends", () => {
         encoding: { category: "category", value: "value" },
       },
     },
-  } as const;
+  } as RichArtifactEntry;
   const html = render(large);
   assert(html.includes('height="672"'));
   assert(html.includes("类别20"));
+});
+
+test("pie chart truncates long legend labels while preserving the full title", () => {
+  const longLabel = "这是一个非常非常长的药品类别名称用于移动端测试";
+  const entry = {
+    ...richArtifactFixtures.pieChart,
+    source: {
+      kind: "inline_chart",
+      spec: {
+        chart_kind: "pie",
+        data: [{ category: longLabel, value: 10 }],
+        encoding: { category: "category", value: "value" },
+      },
+    },
+  } as RichArtifactEntry;
+  const html = render(entry);
+  assert(html.includes("<title>这是一个非常非常长的药品类别名称用于移动端测试</title>"));
+  assert(html.includes("这是一个非常非常长的药品类别名称用于移动端…"));
 });
 
 test("line chart renderer produces a line path with points", () => {
@@ -126,8 +182,6 @@ test("invalid chart declaration falls back to error state instead of blank svg",
   assert(html.includes('data-rich-artifact-renderer="error"'));
   assert(!html.includes("<svg"));
 });
-
-console.log("9 passed, 0 failed");
 
 function renderNode(node: React.ReactNode): string {
   if (node === null || node === undefined || typeof node === "boolean") return "";

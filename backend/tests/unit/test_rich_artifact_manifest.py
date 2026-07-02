@@ -247,6 +247,22 @@ class TestRichArtifactManifest(unittest.TestCase):
         self.assertFalse(result["valid"])
         self.assertIn("chart_encoding_invalid", {e["code"] for e in result["errors"]})
 
+    def test_chart_capabilities_advertise_fallback_download_only(self):
+        result = parse_rich_artifact_manifest(
+            session_id=SESSION_ID,
+            run_id=RUN_ID,
+            manifest_content=manifest([chart_entry("bar")]),
+            sidecar_artifact={"path": "artifact_manifest.json"},
+            raw_artifacts=[{"path": "artifact_manifest.json"}, {"path": "chart-data.md"}],
+            tool_result_data={},
+            artifact_metas=[meta("art-chart")],
+            artifact_rows=[artifact_row("art-chart", "chart-data.md")],
+        )
+
+        self.assertTrue(result["valid"], result["errors"])
+        self.assertEqual(result["entries"][0]["capabilities"]["download"], "fallback")
+        self.assertEqual(result["entries"][0]["capabilities"]["export"], ["json"])
+
     def test_file_artifact_can_be_download_only_without_text_resolution(self):
         file_entry = {
             "id": "raw-file",

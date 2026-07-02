@@ -93,7 +93,7 @@ export function capabilitiesForRichArtifact(type: RichArtifactType): RichArtifac
     case "table":
       return { copy: "data", download: "fallback", edit: "none", export: ["csv", "json"], viewSource: true };
     case "chart":
-      return { copy: "data", download: "image", edit: "none", export: ["png", "svg", "json"], viewSource: true };
+      return { copy: "data", download: "fallback", edit: "none", export: ["json"], viewSource: true };
     case "file":
       return { copy: "none", download: "fallback", edit: "none", export: [], viewSource: false };
     case "document":
