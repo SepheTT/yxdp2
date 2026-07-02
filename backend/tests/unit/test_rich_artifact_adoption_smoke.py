@@ -266,11 +266,18 @@ class TestRichArtifactAdoptionSmoke(unittest.TestCase):
     def test_reverse_guardrail_scenarios_are_present(self):
         scenarios = {scenario.scenario_id: scenario for scenario in smoke.SCENARIOS}
 
+        self.assertEqual(scenarios["medication_trend_line"].expected_surface, "chart")
+        self.assertEqual(scenarios["medication_trend_line"].expected_chart_kind, "line")
+        self.assertEqual(scenarios["implicit_machine_readable_export"].expected_surface, "file")
+        self.assertIn("下游系统导入", scenarios["implicit_machine_readable_export"].prompt)
         self.assertEqual(scenarios["panel_table_not_file"].expected_surface, "table")
         self.assertIn("不要生成 CSV", scenarios["panel_table_not_file"].prompt)
         self.assertEqual(scenarios["implicit_report_document"].expected_surface, "document")
         self.assertTrue(scenarios["implicit_report_document"].allows_fallback_only)
         self.assertIn("不需要下载型数据文件", scenarios["implicit_report_document"].prompt)
+        self.assertEqual(scenarios["narrative_report_not_file"].expected_surface, "document")
+        self.assertTrue(scenarios["narrative_report_not_file"].allows_fallback_only)
+        self.assertIn("不要生成 CSV、Excel、PDF", scenarios["narrative_report_not_file"].prompt)
 
 
 if __name__ == "__main__":

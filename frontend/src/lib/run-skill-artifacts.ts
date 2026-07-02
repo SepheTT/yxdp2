@@ -248,6 +248,12 @@ function richArtifactPathArtifactId(entry: RichArtifactEntry | null): string {
   return entry.fallback?.artifactId || "";
 }
 
+function richArtifactDownloadPath(entry: RichArtifactEntry | null): string {
+  if (!entry) return "";
+  if (entry.source.kind === "path") return entry.source.path;
+  return entry.fallback?.path || "";
+}
+
 function normalizeRichProjectionEntry(projection: NonNullable<RunSkillResultPayload["answer_projection"]>): RichArtifactEntry | null {
   const richArtifacts = Array.isArray(projection.rich_artifacts)
     ? projection.rich_artifacts
@@ -414,6 +420,7 @@ export function buildDefaultAgentRichPanelData(
   const meta = Array.isArray(parsedResult.artifact_metas)
     ? parsedResult.artifact_metas.find((candidate) => candidate.artifact_id === rich.artifactId)
     : undefined;
+  const downloadPath = richArtifactDownloadPath(rich.entry);
   return {
     id: `rich-${toolCallId}-${rich.entry.id}`,
     type: "text",
@@ -424,6 +431,12 @@ export function buildDefaultAgentRichPanelData(
     currentVersion: meta?.current_version || 1,
     editable: false,
     richArtifact: rich.entry,
+    storedArtifact: parsedResult.run_id && downloadPath
+      ? {
+          runId: parsedResult.run_id,
+          filename: downloadPath,
+        }
+      : undefined,
   };
 }
 

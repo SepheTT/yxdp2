@@ -152,11 +152,11 @@ export function FileArtifactRenderer({ entry }: RichArtifactRendererProps) {
             <div>
               <p className="text-sm font-semibold text-foreground">下载型交付文件</p>
               <p className="mt-1 max-w-[62ch] text-sm leading-6 text-muted-foreground">
-                这个结果以原始文件为准，适合下载、导入表格软件或交给下游系统处理。
+                这个结果以原始文件为准，可直接用上方下载按钮保存，适合导入表格软件或交给下游系统处理。
               </p>
             </div>
             <span className="rounded border border-border bg-background px-2 py-1 text-[11px] font-medium text-muted-foreground">
-              Download
+              可下载
             </span>
           </div>
           <RichArtifactPathLine source={entry.source} />

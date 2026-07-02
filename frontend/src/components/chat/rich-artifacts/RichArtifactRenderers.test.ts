@@ -164,7 +164,7 @@ test("file renderer communicates download-first behavior", () => {
   assert(html.includes('data-rich-artifact-renderer="file.v1"'));
   assert(html.includes("下载型交付文件"));
   assert(html.includes("details.xlsx"));
-  assert(html.includes("Download"));
+  assert(html.includes("可下载"));
   assert(!html.includes("完成后即可编辑"));
 });
 
