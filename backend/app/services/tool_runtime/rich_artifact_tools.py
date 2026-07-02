@@ -56,7 +56,9 @@ CREATE_RICH_ARTIFACT_SCHEMA: dict[str, Any] = {
         "description": (
             "Create a Default Agent rich artifact by writing a durable /output fallback "
             "and the internal /output/artifact_manifest.json display declaration. "
-            "Use for chart, table, document, or downloadable file outputs."
+            "Use for chart, table, document/report, or downloadable file outputs. "
+            "For CSV, TSV, JSON, TXT, PDF, source data, or other user-facing downloads, "
+            "call this tool with artifact_type='file' instead of only calling write_file."
         ),
         "parameters": {
             "type": "object",
@@ -138,11 +140,25 @@ CREATE_RICH_ARTIFACT_SCHEMA: dict[str, Any] = {
                     "additionalProperties": False,
                     "required": ["artifact_type", "title"],
                     "properties": {
-                        "artifact_type": {"const": "file"},
+                        "artifact_type": {
+                            "const": "file",
+                            "description": "Use for downloadable deliverables such as CSV, TSV, JSON, TXT, PDF, or source data files.",
+                        },
                         "title": {"type": "string", "minLength": 1, "maxLength": 120},
-                        "file_path": {"type": "string", "pattern": _OUTPUT_PATH_RE},
-                        "file_content": {"type": "string"},
-                        "output_path": {"type": "string", "pattern": _OUTPUT_PATH_RE},
+                        "file_path": {
+                            "type": "string",
+                            "pattern": _OUTPUT_PATH_RE,
+                            "description": "Existing /output file to publish as the downloadable artifact.",
+                        },
+                        "file_content": {
+                            "type": "string",
+                            "description": "File body to write when creating a new downloadable artifact in this call.",
+                        },
+                        "output_path": {
+                            "type": "string",
+                            "pattern": _OUTPUT_PATH_RE,
+                            "description": "Target /output path for file_content, for example /output/medication-details.csv.",
+                        },
                     },
                     "anyOf": [
                         {"required": ["file_path"]},
