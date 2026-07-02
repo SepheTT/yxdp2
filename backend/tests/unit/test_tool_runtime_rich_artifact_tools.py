@@ -80,6 +80,16 @@ def chart_args(**overrides):
 
 
 class TestRichArtifactTool(unittest.TestCase):
+    def test_tool_schema_describes_downloadable_file_surface(self):
+        from app.services.tool_runtime.rich_artifact_tools import CREATE_RICH_ARTIFACT_SCHEMA
+
+        schema_text = json.dumps(CREATE_RICH_ARTIFACT_SCHEMA, ensure_ascii=False)
+
+        self.assertIn("downloadable file outputs", schema_text)
+        self.assertIn("CSV", schema_text)
+        self.assertIn("artifact_type='file'", schema_text)
+        self.assertIn("medication-details.csv", schema_text)
+
     def test_create_chart_writes_fallback_and_internal_manifest(self):
         from app.services.tool_runtime.rich_artifact_tools import (
             CREATE_RICH_ARTIFACT_TOOL_NAME,
