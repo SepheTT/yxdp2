@@ -148,8 +148,9 @@ SCENARIOS: tuple[SmokeScenario, ...] = (
         allows_fallback_only=True,
         intent="Implicit long narrative report should become document.v1, not file.v1.",
         prompt=(
-            "请整理一份药师交接用的用药结构化说明，包含背景、分类、风险点、核对建议和后续行动。"
-            "篇幅要完整，适合阅读，不需要下载型数据文件。"
+            "请整理一份 600-900 字的药师交接用用药结构化说明，"
+            "分为背景、分类、风险点、核对建议和后续行动五节。"
+            "它应适合直接阅读，不需要下载型数据文件。"
         ),
     ),
     SmokeScenario(
