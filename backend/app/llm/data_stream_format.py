@@ -90,10 +90,18 @@ def format_artifact_preview_event(
     can_auto_open: bool | None = None,
     artifact_id: str | None = None,
     message: str | None = None,
+    renderer: str | None = None,
+    seq: int | None = None,
+    append_markdown: str | None = None,
+    status: str | None = None,
+    projection_mode: str | None = None,
+    rich_primary_id: str | None = None,
+    rich_artifacts: list[dict] | None = None,
 ) -> str:
-    """2: metadata-only artifact preview event.
+    """2: artifact preview event.
 
-    C3-lite intentionally does not include preview content snapshots here.
+    Existing preview phases are metadata-only. Narrow C3 document live draft may
+    include transient appendMarkdown deltas; callers must not persist them.
     """
     payload: dict = {
         "type": "artifact_preview",
@@ -113,6 +121,20 @@ def format_artifact_preview_event(
         payload["artifactId"] = artifact_id
     if message:
         payload["message"] = message
+    if renderer:
+        payload["renderer"] = renderer
+    if seq is not None:
+        payload["seq"] = int(seq)
+    if append_markdown is not None:
+        payload["appendMarkdown"] = append_markdown
+    if status:
+        payload["status"] = status
+    if projection_mode:
+        payload["projectionMode"] = projection_mode
+    if rich_primary_id:
+        payload["richPrimaryId"] = rich_primary_id
+    if rich_artifacts is not None:
+        payload["richArtifacts"] = rich_artifacts
     return format_data_part([payload])
 
 

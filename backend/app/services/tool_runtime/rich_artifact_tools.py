@@ -229,6 +229,15 @@ def redact_create_rich_artifact_args(args: dict[str, Any]) -> dict[str, Any]:
 
 
 def _create_rich_artifact(args: dict[str, Any], *, dispatch_ctx: Any) -> ToolDispatchResult:
+    artifact_type = str((args or {}).get("artifact_type") or "").strip()
+    if artifact_type == "document" and getattr(dispatch_ctx, "rich_document_primary_started", False):
+        return ToolDispatchResult(
+            {
+                "ok": False,
+                "error": "primary_rich_artifact_already_started",
+                "message": "a live document draft is already active for this run",
+            }
+        )
     session = dispatch_ctx.require_session(f"tool:{CREATE_RICH_ARTIFACT_TOOL_NAME}")
     result = _build_rich_artifact_files(args)
     if not result["ok"]:
@@ -256,6 +265,8 @@ def _create_rich_artifact(args: dict[str, Any], *, dispatch_ctx: Any) -> ToolDis
                     "path": path,
                 }
             )
+    if artifact_type == "document":
+        dispatch_ctx.rich_document_primary_published = True
     return ToolDispatchResult(result)
 
 

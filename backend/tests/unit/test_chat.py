@@ -60,6 +60,56 @@ class TestDataStreamFormat(unittest.TestCase):
         self.assertFalse(parsed[0]["canAutoOpen"])
         self.assertNotIn("content", parsed[0])
 
+    def test_format_artifact_preview_event_supports_delta_and_rich_finish(self):
+        from app.llm.data_stream_format import format_artifact_preview_event
+
+        delta = format_artifact_preview_event(
+            phase="delta",
+            tool_call_id="tool-1",
+            run_id="run-1",
+            preview_id="preview-1",
+            title="报告",
+            content_type="markdown",
+            language="markdown",
+            artifact_path="report.md",
+            renderer="document.v1",
+            seq=2,
+            append_markdown="SECRET_TRANSIENT_BODY",
+        )
+        parsed_delta = json.loads(delta[2:].strip())[0]
+        self.assertEqual(parsed_delta["phase"], "delta")
+        self.assertEqual(parsed_delta["appendMarkdown"], "SECRET_TRANSIENT_BODY")
+        self.assertEqual(parsed_delta["seq"], 2)
+
+        rich_entries = [{
+            "id": "doc",
+            "role": "primary",
+            "artifact_type": "document",
+            "renderer": "document.v1",
+            "title": "报告",
+            "source": {"kind": "path", "artifact_id": "art-1", "path": "report.md", "content_type": "markdown"},
+            "fallback": {"kind": "path", "artifact_id": "art-1", "path": "report.md", "content_type": "markdown"},
+        }]
+        finish = format_artifact_preview_event(
+            phase="finish",
+            tool_call_id="tool-1",
+            run_id="run-1",
+            preview_id="preview-1",
+            title="报告",
+            content_type="markdown",
+            language="markdown",
+            artifact_path="report.md",
+            artifact_id="art-1",
+            status="finalized",
+            projection_mode="rich_summary_plus_artifact",
+            rich_primary_id="doc",
+            rich_artifacts=rich_entries,
+        )
+        parsed_finish = json.loads(finish[2:].strip())[0]
+        self.assertEqual(parsed_finish["projectionMode"], "rich_summary_plus_artifact")
+        self.assertEqual(parsed_finish["richPrimaryId"], "doc")
+        self.assertEqual(parsed_finish["richArtifacts"], rich_entries)
+
     def test_format_finish(self):
         from app.llm.data_stream_format import format_finish
 

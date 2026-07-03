@@ -242,19 +242,7 @@ function hasMatchingProducerSelectedProjection(
     && projection.artifact_id === meta.artifact_id;
 }
 
-function richArtifactPathArtifactId(entry: RichArtifactEntry | null): string {
-  if (!entry) return "";
-  if (entry.source.kind === "path") return entry.source.artifactId;
-  return entry.fallback?.artifactId || "";
-}
-
-function richArtifactDownloadPath(entry: RichArtifactEntry | null): string {
-  if (!entry) return "";
-  if (entry.source.kind === "path") return entry.source.path;
-  return entry.fallback?.path || "";
-}
-
-function normalizeRichProjectionEntry(projection: NonNullable<RunSkillResultPayload["answer_projection"]>): RichArtifactEntry | null {
+export function normalizeRichProjectionEntry(projection: NonNullable<RunSkillResultPayload["answer_projection"]>): RichArtifactEntry | null {
   const richArtifacts = Array.isArray(projection.rich_artifacts)
     ? projection.rich_artifacts
     : projection.rich_artifact
@@ -270,6 +258,47 @@ function normalizeRichProjectionEntry(projection: NonNullable<RunSkillResultPayl
   const validation = validateRichArtifactManifest(manifest);
   if (!validation.valid || !validation.primaryId) return null;
   return validation.entries.find((entry) => entry.id === validation.primaryId) || null;
+}
+
+export function richArtifactPathArtifactId(entry: RichArtifactEntry | null): string {
+  if (!entry) return "";
+  if (entry.source.kind === "path") return entry.source.artifactId;
+  return entry.fallback?.artifactId || "";
+}
+
+export function richArtifactDownloadPath(entry: RichArtifactEntry | null): string {
+  if (!entry) return "";
+  if (entry.source.kind === "path") return entry.source.path;
+  return entry.fallback?.path || "";
+}
+
+export function buildDefaultAgentRichPanelDataFromProjection(
+  projection: NonNullable<RunSkillResultPayload["answer_projection"]>,
+  toolCallId: string,
+  runId?: string,
+): RunSkillPanelData | null {
+  if (projection.mode !== "rich_summary_plus_artifact") return null;
+  if (typeof projection.artifact_id !== "string" || !projection.artifact_id) return null;
+  const entry = normalizeRichProjectionEntry(projection);
+  const artifactId = richArtifactPathArtifactId(entry);
+  if (!entry || artifactId !== projection.artifact_id) return null;
+  const downloadPath = richArtifactDownloadPath(entry);
+  return {
+    id: `rich-${toolCallId}-${entry.id}`,
+    type: "text",
+    code: "",
+    language: entry.artifactType,
+    title: entry.title,
+    artifactId,
+    editable: false,
+    richArtifact: entry,
+    storedArtifact: runId && downloadPath
+      ? {
+          runId,
+          filename: downloadPath,
+        }
+      : undefined,
+  };
 }
 
 function hasRichProducerSelectedProjection(
@@ -420,24 +449,8 @@ export function buildDefaultAgentRichPanelData(
   const meta = Array.isArray(parsedResult.artifact_metas)
     ? parsedResult.artifact_metas.find((candidate) => candidate.artifact_id === rich.artifactId)
     : undefined;
-  const downloadPath = richArtifactDownloadPath(rich.entry);
-  return {
-    id: `rich-${toolCallId}-${rich.entry.id}`,
-    type: "text",
-    code: "",
-    language: rich.entry.artifactType,
-    title: rich.entry.title,
-    artifactId: rich.artifactId,
-    currentVersion: meta?.current_version || 1,
-    editable: false,
-    richArtifact: rich.entry,
-    storedArtifact: parsedResult.run_id && downloadPath
-      ? {
-          runId: parsedResult.run_id,
-          filename: downloadPath,
-        }
-      : undefined,
-  };
+  const panel = buildDefaultAgentRichPanelDataFromProjection(parsedResult.answer_projection!, toolCallId, parsedResult.run_id);
+  return panel ? { ...panel, currentVersion: meta?.current_version || 1 } : null;
 }
 
 export function buildRunSkillAutoOpenPanelData(

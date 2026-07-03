@@ -111,6 +111,10 @@ class SandboxDispatchContext:
     task_state: RuntimeTaskState = field(default_factory=RuntimeTaskState)
     orchestration_state: OrchestrationState = field(default_factory=OrchestrationState)
     sandbox_manager: Any | None = None
+    transient_event_callback: Callable[[dict[str, Any]], Any] | None = None
+    rich_document_drafts: dict[str, Any] = field(default_factory=dict)
+    rich_document_primary_started: bool = False
+    rich_document_primary_published: bool = False
 
     def require_session(self, reason: str) -> Any:
         """Return a live sandbox session, creating it lazily when needed."""
@@ -121,3 +125,10 @@ class SandboxDispatchContext:
             raise RuntimeError(f"sandbox session required but no manager is available: {reason}")
         self.session = self.sandbox_manager.ensure(reason)
         return self.session
+
+    def emit_transient(self, event: dict[str, Any]) -> None:
+        """Emit non-durable live-preview data to the chat SSE path."""
+
+        if self.transient_event_callback is None:
+            return
+        self.transient_event_callback(event)

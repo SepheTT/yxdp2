@@ -84,7 +84,7 @@ const PANEL_MAX_CHARS = 200_000;
 function liveStatusText(status?: ArtifactPanelData["liveStatus"]): string {
   switch (status) {
     case "finalizing":
-      return "正在整理为 Artifact";
+      return "正在整理为最终文档";
     case "finalized":
       return "已生成 Artifact";
     case "error":
@@ -93,7 +93,7 @@ function liveStatusText(status?: ArtifactPanelData["liveStatus"]): string {
       return "已取消，已保留当前预览";
     case "running":
     default:
-      return "正在生成 Artifact";
+      return "正在生成文档草稿";
   }
 }
 

@@ -1225,6 +1225,7 @@ def run_skill_sync(
     options_override: Optional[dict[str, Any]] = None,
     tool_runtime_context: Optional[dict[str, Any]] = None,
     parent_run_id: str | None = None,
+    transient_event_callback: Any | None = None,
 ) -> dict:
     """Synchronous skill execution with mandatory audit record.
 
@@ -1581,6 +1582,7 @@ def run_skill_sync(
                 file_role_context=file_role_context,
                 sample_data_context=sample_data_context,
                 progress_callback=_progress_callback,
+                transient_event_callback=transient_event_callback,
                 prev_artifact_dir=prev_artifact_dir,
                 runtime_options=options_override,
                 run_user_id=user_id,
@@ -3671,6 +3673,7 @@ def _execute_deep_agent(
     file_role_context: str = "",
     sample_data_context: str = "",
     progress_callback: Any | None = None,
+    transient_event_callback: Any | None = None,
     prev_artifact_dir: str | None = None,
     runtime_options: dict[str, Any] | None = None,
     run_user_id: str = "",
@@ -3774,6 +3777,10 @@ def _execute_deep_agent(
         "required_capabilities": required_capabilities,
         "entrypoint_hints": entrypoint_hints,
     }
+    if isinstance(runtime_options, dict):
+        chat_tool_call_id = str(runtime_options.get("chat_tool_call_id") or "").strip()
+        if chat_tool_call_id:
+            version_meta["default_agent_chat_tool_call_id"] = chat_tool_call_id
     if required_check_conditions is not None:
         version_meta["required_check_conditions"] = required_check_conditions
     if authoring_bundle:
@@ -3843,6 +3850,7 @@ def _execute_deep_agent(
             llm_config=llm_config,
             runtime_files=runtime_files,
             progress_callback=progress_callback,
+            transient_event_callback=transient_event_callback,
             evidence_convergence=evidence_convergence_input,
             run_tool_context=run_tool_context,
             host_conn=conn,

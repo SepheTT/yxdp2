@@ -77,6 +77,41 @@ test("snapshot is ignored in C3-lite", () => {
   assert(next === state);
 });
 
+test("delta appends content by monotonic seq and ignores old seq", () => {
+  let state: LiveArtifactPreviewState = reduceLiveArtifactPreviewEvent({}, startEvent);
+  state = reduceLiveArtifactPreviewEvent(state, {
+    ...startEvent,
+    phase: "delta",
+    seq: 1,
+    appendMarkdown: "# 报告\n",
+  });
+  state = reduceLiveArtifactPreviewEvent(state, {
+    ...startEvent,
+    phase: "delta",
+    seq: 2,
+    appendMarkdown: "正文",
+  });
+  const afterOld = reduceLiveArtifactPreviewEvent(state, {
+    ...startEvent,
+    phase: "delta",
+    seq: 1,
+    appendMarkdown: "旧内容",
+  });
+  assert(afterOld === state);
+  assert(state["preview-1"].lastGoodContent === "# 报告\n正文");
+  assert(state["preview-1"].lastSeq === 2);
+});
+
+test("delta without start is ignored", () => {
+  const state = reduceLiveArtifactPreviewEvent({}, {
+    ...startEvent,
+    phase: "delta",
+    seq: 1,
+    appendMarkdown: "正文",
+  });
+  assert(Object.keys(state).length === 0);
+});
+
 test("finish marks finalized and produces persisted panel data", () => {
   let state: LiveArtifactPreviewState = reduceLiveArtifactPreviewEvent({}, startEvent);
   state = reduceLiveArtifactPreviewEvent(state, {

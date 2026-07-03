@@ -66,6 +66,7 @@ import {
 import { cn } from "@/lib/utils";
 import {
   buildDefaultAgentRichPanelData,
+  buildDefaultAgentRichPanelDataFromProjection,
   buildRunSkillPanelData,
   collectHiddenPinnedRunDownloads,
   formatArtifactSize,
@@ -225,6 +226,12 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   // Artifact feature flag — from session response (no extra /features fetch)
   const chatArtifactsEnabled = session.artifactsEnabled ?? false;
   const [runProgressByToolCall, setRunProgressByToolCall] = useState<Record<string, RunProgressState>>(initialRunProgressByToolCall);
+  const effectiveArtifactData = useMemo(() => {
+    if (!artifactData?.livePreviewId) return artifactData;
+    const preview = liveArtifactPreviews[artifactData.livePreviewId];
+    if (!preview || preview.status === "finalized") return artifactData;
+    return liveArtifactPanelData(preview);
+  }, [artifactData, liveArtifactPreviews]);
   // run_ids that have been flagged as stuck by the heartbeat watchdog
   // (server_now - last_heartbeat_at > 45s while status is still running).
   // Frontend-only — we do NOT write this back to the DB.
@@ -462,7 +469,21 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
           && artifactData?.livePreviewId === preview.previewId
           && !blockedLivePreviewIdsRef.current.has(preview.previewId)
         ) {
-          const persistedPanel = persistedPanelDataFromPreview(preview);
+          const projection = preview.projectionMode === "rich_summary_plus_artifact" && preview.richArtifacts?.length
+            ? {
+                mode: preview.projectionMode,
+                primary_artifact: true,
+                artifact_id: preview.artifactId,
+                rich_primary_id: preview.richPrimaryId,
+                rich_artifacts: preview.richArtifacts,
+              }
+            : null;
+          const richPanel = projection
+            ? buildDefaultAgentRichPanelDataFromProjection(projection, preview.toolCallId, preview.runId)
+            : null;
+          const persistedPanel = richPanel?.richArtifact?.renderer === "document.v1"
+            ? richPanel
+            : persistedPanelDataFromPreview(preview);
           if (persistedPanel) {
             openArtifact(persistedPanel);
           }
@@ -1082,16 +1103,16 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
           )}
         </div>
 
-        {artifactOpen && isLargeScreen && artifactData && (
+        {artifactOpen && isLargeScreen && effectiveArtifactData && (
           <div className="w-[54%] overflow-hidden border-l border-border-faint bg-surface">
-            <ArtifactPanel data={artifactData} onClose={closeArtifactFromUser} />
+            <ArtifactPanel data={effectiveArtifactData} onClose={closeArtifactFromUser} />
           </div>
         )}
 
-        {artifactOpen && !isLargeScreen && artifactData && (
+        {artifactOpen && !isLargeScreen && effectiveArtifactData && (
           <Dialog open onOpenChange={(open) => { if (!open) closeArtifactFromUser(); }}>
             <DialogContent className="max-w-[95vw] h-[90vh] p-0">
-              <ArtifactPanel data={artifactData} onClose={closeArtifactFromUser} />
+              <ArtifactPanel data={effectiveArtifactData} onClose={closeArtifactFromUser} />
             </DialogContent>
           </Dialog>
         )}
