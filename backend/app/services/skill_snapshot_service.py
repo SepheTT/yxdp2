@@ -14,8 +14,8 @@ from pathlib import Path
 from typing import Any
 
 from app.core.config import get_settings
-from app.core.config import normalize_stored_path
 from app.core.database import dumps_json, execute, fetch_one, loads_json, utc_now_iso
+from app.core.storage import resolve_legacy_stored_path
 
 logger = logging.getLogger(__name__)
 
@@ -57,7 +57,7 @@ def _copy_bundle_files(snapshot_dir: Path, bundle_root_path: str | None) -> list
     raw_root = str(bundle_root_path or "").strip()
     if not raw_root:
         return []
-    source_root = Path(normalize_stored_path(raw_root))
+    source_root = resolve_legacy_stored_path(raw_root)
     if not source_root.exists() or not source_root.is_dir():
         return []
 

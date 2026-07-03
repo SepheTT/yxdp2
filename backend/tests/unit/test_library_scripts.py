@@ -28,7 +28,13 @@ class TestListSkillScripts(unittest.TestCase):
             scripts_dir.mkdir()
             (scripts_dir / "run.py").write_text("print('hello')")
 
-            mock_resolve.return_value = ("v-abc", tmpdir, scripts_dir)
+            mock_resolve.return_value = {
+                "version_id": "v-abc",
+                "bundle_root": tmpdir,
+                "scripts_dir": scripts_dir,
+                "bundle_exists": True,
+                "reason_code": None,
+            }
 
             result = list_skill_scripts(
                 skill_id="sk-1",
@@ -67,7 +73,13 @@ class TestListSkillScripts(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmpdir:
             # No scripts/ subdirectory
-            mock_resolve.return_value = ("v-def", tmpdir, Path(tmpdir) / "scripts")
+            mock_resolve.return_value = {
+                "version_id": "v-def",
+                "bundle_root": tmpdir,
+                "scripts_dir": Path(tmpdir) / "scripts",
+                "bundle_exists": True,
+                "reason_code": None,
+            }
 
             result = list_skill_scripts(
                 skill_id="sk-1",

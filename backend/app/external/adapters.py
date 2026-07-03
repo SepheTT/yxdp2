@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from app.core.database import dumps_json, execute, fetch_one, utc_now_iso
+from app.core.storage import FileResolverError, require_local_path, resolve_legacy_stored_path
 from app.external.projection import (
     ARTIFACT_JSON_RESULT_SHAPE,
     CASE_REVIEW_REPORT_SCHEMA_VERSION,
@@ -146,10 +147,13 @@ def _find_output_artifact(general: dict[str, Any], artifact_path: str) -> dict[s
 
 
 def _artifact_file_path(run_id: str, artifact: dict[str, Any]) -> Path | None:
-    stored_path = str(artifact.get("stored_path") or "").strip()
-    if stored_path:
-        path = Path(stored_path)
-        if path.is_file():
+    artifact_stored_path = str(artifact.get("stored_path") or "").strip()
+    if artifact_stored_path:
+        try:
+            path = resolve_legacy_stored_path(artifact_stored_path)
+        except FileResolverError:
+            path = None
+        if path and path.is_file():
             return path
     relative_path = str(artifact.get("path") or "").strip()
     if not relative_path:
@@ -314,6 +318,13 @@ class GeneralJsonSkillAdapter:
         return AdapterCancelResult(cancelled=bool(updated), internal_status="cancelled" if updated else None)
 
 
+def _unlink_imported_file(file_row: dict[str, Any]) -> None:
+    try:
+        require_local_path(file_row).unlink(missing_ok=True)
+    except (FileResolverError, OSError):
+        logger.warning("Failed to clean imported external facade file", exc_info=True)
+
+
 class GeneralFileSkillAdapter(GeneralJsonSkillAdapter):
     adapter_kind = "general_file_skill"
 
@@ -372,12 +383,7 @@ class GeneralFileSkillAdapter(GeneralJsonSkillAdapter):
                 except Exception:
                     logger.warning("Failed to soft-delete imported external facade files", exc_info=True)
             for imported_file in imported_files:
-                stored_path = str(imported_file.get("stored_path") or "").strip()
-                if stored_path:
-                    try:
-                        Path(stored_path).unlink(missing_ok=True)
-                    except OSError:
-                        logger.warning("Failed to clean imported external facade file %s", stored_path, exc_info=True)
+                _unlink_imported_file(imported_file)
             raise
         run_id = str(result.get("run_id") or "")
         if not run_id:
@@ -477,10 +483,7 @@ def _import_external_artifact_as_file(conn: Any, run_row: dict[str, Any], artifa
             """,
             (imported.get("file_id"),),
         )
-        try:
-            Path(str(imported.get("stored_path") or "")).unlink(missing_ok=True)
-        except OSError:
-            logger.warning("Failed to unlink unlinked imported external file", exc_info=True)
+        _unlink_imported_file(imported)
         raise ValueError("external artifact import link could not be recorded")
     return imported
 
@@ -514,8 +517,11 @@ def _reusable_imported_artifact_file(conn: Any, run_row: dict[str, Any], artifac
     )
     if not row:
         raise ValueError("external artifact imported file is not reusable")
-    stored_path = str(row.get("stored_path") or "").strip()
-    if not stored_path or not Path(stored_path).is_file():
+    try:
+        file_path = require_local_path(row)
+    except FileResolverError as exc:
+        raise ValueError("external artifact imported file is missing on disk") from exc
+    if not file_path.is_file():
         raise ValueError("external artifact imported file is missing on disk")
     return dict(row)
 

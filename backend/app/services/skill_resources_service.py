@@ -5,8 +5,9 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from app.core.config import get_settings, normalize_stored_path
+from app.core.config import get_settings
 from app.core.database import fetch_all, fetch_one, loads_json
+from app.core.storage import resolve_legacy_stored_path
 from app.services.kb_service import list_skill_bindings
 from app.services.skill_package_service import get_skill_package, list_skill_package_files
 
@@ -124,7 +125,7 @@ def _bundle_file_items_from_root(
     raw_root = str(bundle_root_path or "").strip()
     if not raw_root:
         return [], "package_missing"
-    root = Path(normalize_stored_path(raw_root))
+    root = resolve_legacy_stored_path(raw_root)
     if not root.exists() or not root.is_dir():
         return [], "bundle_missing"
 
