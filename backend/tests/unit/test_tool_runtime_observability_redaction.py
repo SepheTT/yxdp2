@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sys
 import unittest
+import json
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -9,9 +10,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from app.services.deep_agent_tool_runtime_service import (  # noqa: E402
     _record_required_coverage_event,
     _tool_args_for_observability,
+    _tool_result_preview_json,
 )
 from app.services.tool_runtime.file_tools import QUERY_SQLITE_READONLY_TOOL_NAME  # noqa: E402
 from app.services.tool_runtime.required_coverage import evaluate_required_coverage  # noqa: E402
+from app.services.tool_runtime.search_skill_kb_tool import redact_search_skill_kb_trace_payload  # noqa: E402
 from app.services.tool_runtime.sandbox_dispatch_context import SandboxDispatchContext  # noqa: E402
 
 
@@ -106,6 +109,43 @@ class TestToolRuntimeObservabilityRedaction(unittest.TestCase):
         )
 
         self.assertNotIn("NEEDLE_XYZ", str(observed))
+
+    def test_search_skill_kb_trace_payload_redacts_content_only(self):
+        payload = {
+            "ok": True,
+            "total": 1,
+            "results": [
+                {
+                    "doc_title": "PPI 用药指南",
+                    "page_no": 3,
+                    "content": "SEARCH_NEEDLE" + "x" * 120,
+                    "score": 0.9876,
+                    "evidence_token_id": "evtok_1",
+                }
+            ],
+        }
+
+        redacted = redact_search_skill_kb_trace_payload(payload)
+
+        self.assertEqual(redacted["total"], 1)
+        self.assertEqual(redacted["results"][0]["doc_title"], "PPI 用药指南")
+        self.assertEqual(redacted["results"][0]["page_no"], 3)
+        self.assertEqual(redacted["results"][0]["score"], 0.9876)
+        self.assertEqual(redacted["results"][0]["evidence_token_id"], "evtok_1")
+        self.assertEqual(redacted["results"][0]["content"], {"chars": len(payload["results"][0]["content"])})
+        self.assertNotIn("SEARCH_NEEDLE", json.dumps(redacted, ensure_ascii=False))
+
+    def test_search_skill_kb_trace_preview_dispatch_redacts_content(self):
+        payload = {
+            "ok": True,
+            "total": 1,
+            "results": [{"doc_title": "Long title", "page_no": 1, "content": "SEARCH_NEEDLE", "score": 1.0}],
+        }
+
+        preview = _tool_result_preview_json("search_skill_kb", payload)
+
+        self.assertIn("Long title", preview)
+        self.assertNotIn("SEARCH_NEEDLE", preview)
 
 
 if __name__ == "__main__":

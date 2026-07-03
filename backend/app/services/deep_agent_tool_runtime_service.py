@@ -59,7 +59,10 @@ from app.services.tool_runtime.required_coverage import (
     evaluate_required_coverage,
     load_required_checks_from_bundle,
 )
-from app.services.tool_runtime.search_skill_kb_tool import build_search_skill_kb_runtime_tool
+from app.services.tool_runtime.search_skill_kb_tool import (
+    build_search_skill_kb_runtime_tool,
+    redact_search_skill_kb_trace_payload,
+)
 from app.services.tool_runtime.network_tools import (
     WEB_FETCH_TOOL_NAME,
     WEB_SEARCH_TOOL_NAME,
@@ -1746,6 +1749,8 @@ def _tool_result_preview_json(tool_name: str, tool_payload: dict[str, Any]) -> s
         preview_payload = redact_web_fetch_trace_payload(tool_payload)
     elif tool_name == WEB_SEARCH_TOOL_NAME:
         preview_payload = redact_web_search_trace_payload(tool_payload)
+    elif tool_name == "search_skill_kb":
+        preview_payload = redact_search_skill_kb_trace_payload(tool_payload)
     elif tool_name in {QUERY_SQLITE_READONLY_TOOL_NAME, VALIDATE_JSON_SCHEMA_TOOL_NAME}:
         preview_payload = redact_file_tool_trace_payload(tool_name, tool_payload)
     elif tool_name == UPDATE_RICH_DOCUMENT_DRAFT_TOOL_NAME:

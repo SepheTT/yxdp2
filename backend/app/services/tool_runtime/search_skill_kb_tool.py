@@ -27,6 +27,19 @@ SEARCH_SKILL_KB_SCHEMA: dict[str, Any] = {
 }
 
 
+def redact_search_skill_kb_trace_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    redacted = dict(payload or {})
+    results = redacted.get("results")
+    if isinstance(results, list):
+        redacted_results = []
+        for item in results:
+            if isinstance(item, dict) and isinstance(item.get("content"), str):
+                item = {**item, "content": {"chars": len(item["content"])}}
+            redacted_results.append(item)
+        redacted["results"] = redacted_results
+    return redacted
+
+
 def _normalize_kb_scope(kb_scope: dict[str, Any] | None) -> dict[str, list[str]]:
     payload = kb_scope if isinstance(kb_scope, dict) else {}
     return {
