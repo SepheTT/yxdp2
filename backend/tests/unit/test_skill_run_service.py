@@ -5,6 +5,7 @@ import asyncio
 import json
 import unittest
 from contextlib import nullcontext
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from fastapi import FastAPI
@@ -233,13 +234,17 @@ class TestStreamSkillRun(unittest.TestCase):
     @patch("app.services.skill_run_service.execute")
     @patch("app.services.skill_run_service.uuid.uuid4", return_value="run-should-not-exist")
     @patch("app.services.general_task_service.run_skill_sync")
+    @patch("app.services.launch_input_validator.get_settings")
     def test_stream_skill_run_validates_launch_contract_before_audit(
         self,
+        mock_launch_settings,
         mock_run_skill_sync,
         mock_uuid,
         mock_execute,
     ):
         from app.services.launch_input_validator import LaunchInputValidationError
+
+        mock_launch_settings.return_value = SimpleNamespace(feature_launch_input_validator=True)
 
         conn = MagicMock()
         skill = {"skill_id": "sk-file", "skill_name": "File Skill"}

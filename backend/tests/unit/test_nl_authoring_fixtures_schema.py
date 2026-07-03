@@ -19,6 +19,7 @@ _FIXTURE_ROOT = Path(__file__).resolve().parents[1] / "fixtures" / "nl_authoring
 _EXPECTED_FIXTURE_IDS = {
     "dirty_ocr_missing_sections",
     "elderly_polypharmacy",
+    "generic_chart_qc_complete",
     "medication_timeline_conflict",
     "noisy_ocr_fragmented_chart",
     "oncology_inpatient",
@@ -27,6 +28,7 @@ _EXPECTED_FIXTURE_IDS = {
 }
 _READY_FIXTURE_IDS = {
     "elderly_polypharmacy",
+    "generic_chart_qc_complete",
     "medication_timeline_conflict",
     "noisy_ocr_fragmented_chart",
     "oncology_inpatient",
@@ -48,7 +50,7 @@ class TestNLAuthoringFixturesSchema(unittest.TestCase):
             list((_FIXTURE_ROOT / "canonical_cases").glob("*.json"))
             + list((_FIXTURE_ROOT / "adversarial_case").glob("*.json"))
         )
-        self.assertEqual(len(fixture_paths), 7)
+        self.assertEqual(len(fixture_paths), len(_EXPECTED_FIXTURE_IDS))
 
         for path in fixture_paths:
             with path.open("r", encoding="utf-8") as handle:
@@ -67,7 +69,7 @@ class TestNLAuthoringFixturesSchema(unittest.TestCase):
 
     def test_list_available_fixtures_returns_expected_ready_and_placeholder_meta(self) -> None:
         fixtures = list_available_fixtures()
-        self.assertEqual(len(fixtures), 7)
+        self.assertEqual(len(fixtures), len(_EXPECTED_FIXTURE_IDS))
         self.assertEqual({item.fixture_id for item in fixtures}, _EXPECTED_FIXTURE_IDS)
         ready_ids = {item.fixture_id for item in fixtures if item.status == "ready"}
         placeholder_ids = {item.fixture_id for item in fixtures if item.status == "placeholder"}

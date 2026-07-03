@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import unittest
+import json
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 
@@ -167,20 +169,41 @@ class TestCaseRetrievalKeyMigration(unittest.TestCase):
 class TestReviewRetryUsesCaseSnapshot(unittest.TestCase):
     @patch("app.services.review_service.create_review_queued", new_callable=AsyncMock, return_value=("run-2", "queued"))
     @patch("app.services.review_service.fetch_all", return_value=[{"file_id": "f1"}])
+    @patch("app.services.review_service.get_settings")
     @patch("app.services.review_service.fetch_one")
     def test_retry_review_reuses_existing_case_id(
         self,
         mock_fetch_one,
+        mock_settings,
         _mock_fetch_all,
         mock_create_queued,
     ) -> None:
         from app.services.review_service import retry_review_queued
 
+        mock_settings.return_value = SimpleNamespace(feature_retry_inherit_snapshot=True)
         mock_fetch_one.side_effect = [
             {
                 "case_id": "case-1",
                 "runtime_options_json": '{"_user_id": "alice", "strict_mode": true}',
                 "review_types_json": '["stroke_medication_review"]',
+                "skill_ids_json": '["skill-1"]',
+                "selected_skills_json": json.dumps(
+                    [
+                        {
+                            "snapshot_schema_version": "v1",
+                            "skill_id": "skill-1",
+                            "skill_version_id": "sv-1",
+                            "product_id": "medication_analysis_case_review",
+                            "runtime_adapter": "clinical_case",
+                            "capability_type": "medication_analysis",
+                            "sequence_no": 0,
+                            "attempt_no": 1,
+                            "authoring_bundle_snapshot": {
+                                "launch_contract": {"result_surface": "review_detail"}
+                            },
+                        }
+                    ]
+                ),
             },
             {
                 "case_name": "test",

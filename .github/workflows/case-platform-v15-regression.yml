@@ -33,7 +33,7 @@ jobs:
       QDRANT_URL: http://127.0.0.1:6333
       RETRIEVAL_STACK: pg_qdrant
       LLM_MOCK_MODE: "true"
-      STORAGE_ROOT: ${{ github.workspace }}/storage-ci
+      STORAGE_ROOT: /tmp/yxdp2-storage-ci
       QC_LLM_MODE: "live"
       QC_LLM_TRACE_DIR: "storage/llm_traces/"
       CHART_QC_RULE_GATE_V2: "false"
@@ -81,6 +81,9 @@ jobs:
 
       - name: Check storage guardrails
         run: python3 tools/check_storage_guard.py
+
+      - name: Prepare CI storage root
+        run: mkdir -p "$STORAGE_ROOT"
 
       - name: Set up Node
         uses: actions/setup-node@v4
