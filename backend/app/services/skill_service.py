@@ -15,6 +15,7 @@ from app.core.storage import (
     STORAGE_STATUS_AVAILABLE,
     build_file_storage_key,
     get_storage,
+    resolve_legacy_stored_path,
 )
 from app.services.skill_authoring_service import resolve_skill_authoring_bundle
 from app.services.clinical_method_bundle_service import normalize_reasoning_schema_execution_mode
@@ -106,8 +107,6 @@ def _referenced_skill_scripts(logic_notes: Any) -> list[str]:
 
 
 def _resolve_version_bundle_root(conn: Any, version: dict[str, Any]) -> str:
-    from app.core.config import normalize_stored_path
-
     raw_root = str(version.get("bundle_root_path") or "").strip()
     if not raw_root:
         package_id = str(version.get("package_id") or "").strip()
@@ -118,7 +117,7 @@ def _resolve_version_bundle_root(conn: Any, version: dict[str, Any]) -> str:
                 (package_id,),
             )
             raw_root = str((row or {}).get("bundle_root_path") or "").strip()
-    return normalize_stored_path(raw_root) if raw_root else ""
+    return str(resolve_legacy_stored_path(raw_root)) if raw_root else ""
 
 
 def _validate_referenced_skill_scripts(conn: Any, version: dict[str, Any]) -> None:

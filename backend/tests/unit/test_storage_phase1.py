@@ -255,6 +255,25 @@ class TestFileRowResolver(unittest.TestCase):
 
         self.assertIn("RESOLVER_REFUSES_RELATIVE_PATH", str(ctx.exception))
 
+    def test_resolve_legacy_stored_path_rebases_absolute_paths(self):
+        from app.core.storage import resolve_legacy_stored_path
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            rebased = Path(tmpdir) / "bundles" / "skill-1"
+            with patch("app.core.storage.normalize_stored_path", return_value=str(rebased)):
+                resolved = resolve_legacy_stored_path("/old/storage/bundles/skill-1")
+
+        self.assertEqual(resolved, rebased)
+
+    def test_resolve_legacy_stored_path_rejects_relative_paths(self):
+        from app.core.storage import FileResolverError, resolve_legacy_stored_path
+
+        with patch("app.core.storage.normalize_stored_path", return_value="relative/bundle"):
+            with self.assertRaises(FileResolverError) as ctx:
+                resolve_legacy_stored_path("relative/bundle")
+
+        self.assertIn("RESOLVER_REFUSES_RELATIVE_PATH", str(ctx.exception))
+
     def test_derive_storage_key_from_stored_path_for_existing_file(self):
         from app.core.storage import derive_storage_key_from_stored_path
 

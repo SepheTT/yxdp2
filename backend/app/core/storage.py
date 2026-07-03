@@ -192,15 +192,30 @@ def resolve_file_reference_path(file_ref: str | Mapping[str, Any]) -> Path:
     if get_settings().file_resolver_mode == FILE_RESOLVER_MODE_STRICT:
         logger.warning("Strict resolver rejected legacy string file reference: %s", raw[:200])
         raise FileResolverError("STRICT_MODE_REQUIRES_FILE_ROW")
-    resolved = Path(normalize_stored_path(raw))
-    if not resolved.is_absolute():
-        raise FileResolverError("RESOLVER_REFUSES_RELATIVE_PATH")
+    resolved = resolve_legacy_stored_path(raw)
     try:
         storage_root = Path(get_settings().storage_root).resolve(strict=False)
         if not resolved.resolve(strict=False).is_relative_to(storage_root):
             logger.warning("Legacy string file reference resolved outside STORAGE_ROOT: %s", raw[:200])
     except Exception:
         logger.warning("Failed to compare legacy string file reference against STORAGE_ROOT: %s", raw[:200])
+    return resolved
+
+
+def resolve_legacy_stored_path(raw_path: str) -> Path:
+    """Resolve a legacy stored_path-like value without requiring a files row.
+
+    Prefer ``require_local_path`` for normal ``files`` rows. This helper exists
+    for legacy bundle roots and runtime artifact records that predate
+    storage_key-backed rows but still need the central STORAGE_ROOT rebasing
+    semantics.
+    """
+    raw = str(raw_path or "").strip()
+    if not raw:
+        raise FileResolverError("FILE_REFERENCE_HAS_NO_PATH")
+    resolved = Path(normalize_stored_path(raw))
+    if not resolved.is_absolute():
+        raise FileResolverError("RESOLVER_REFUSES_RELATIVE_PATH")
     return resolved
 
 

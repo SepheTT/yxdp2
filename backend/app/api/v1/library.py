@@ -25,7 +25,7 @@ from pydantic import BaseModel, Field
 
 from app.api.deps import get_db, get_user_id, get_current_user, require_role, get_is_admin
 from app.core.config import get_settings
-from app.core.storage import StorageKeyError, require_local_path
+from app.core.storage import StorageKeyError, require_local_path, resolve_legacy_stored_path
 from app.core.advisory_locks import StorageMaintenanceLocked
 from app.schemas.auth import CurrentUser
 from app.schemas.common import fail, ok
@@ -1517,7 +1517,6 @@ def _secure_script_filename(name: str) -> str:
 
 def _resolve_bundle_dir(conn, skill_id: str, *, create_if_missing: bool = False):
     """Resolve bundle directory for a skill's latest published version."""
-    from app.core.config import get_settings, normalize_stored_path
     from app.core.database import fetch_one, execute as db_execute
 
     version = fetch_one(
@@ -1544,7 +1543,7 @@ def _resolve_bundle_dir(conn, skill_id: str, *, create_if_missing: bool = False)
         )
 
     # Remap host-absolute paths to container storage root if needed
-    bundle_path = Path(normalize_stored_path(str(bundle_root)))
+    bundle_path = resolve_legacy_stored_path(str(bundle_root))
     if not bundle_path.exists():
         # Try extracting relative part after "storage/" and resolving via settings
         parts = str(bundle_root).replace("\\", "/").split("/storage/")

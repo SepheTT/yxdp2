@@ -329,6 +329,34 @@ class GeneralFileSkillAdapterTests(unittest.TestCase):
 
         self.assertEqual(mock_submit.call_args.kwargs["request_options"], {"tone": "formal"})
 
+    @patch("app.external.adapters.fetch_one")
+    @patch("app.external.adapters.require_local_path")
+    def test_reusable_imported_artifact_uses_storage_resolver(self, mock_require_local_path, mock_fetch_one):
+        from app.external.adapters import _reusable_imported_artifact_file
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            imported_path = Path(tmpdir) / "imported.pdf"
+            imported_path.write_bytes(b"%PDF-1")
+            mock_require_local_path.return_value = imported_path
+            mock_fetch_one.return_value = {
+                "file_id": "file-1",
+                "original_name": "imported.pdf",
+                "stored_path": "/legacy/storage/uploads/imported.pdf",
+                "storage_backend": "local",
+                "storage_key": "uploads/file-1.pdf",
+                "source_channel": "external_facade",
+                "lifecycle_status": "active",
+            }
+
+            reusable = _reusable_imported_artifact_file(
+                MagicMock(),
+                self._run_row(),
+                {"artifact_id": "artifact-1", "imported_file_id": "file-1"},
+            )
+
+        self.assertEqual(reusable["file_id"], "file-1")
+        mock_require_local_path.assert_called_once_with(mock_fetch_one.return_value)
+
     def test_external_general_file_helper_strips_runtime_origin_option(self):
         from app.services.general_task_service import _sanitize_external_general_file_options
 
