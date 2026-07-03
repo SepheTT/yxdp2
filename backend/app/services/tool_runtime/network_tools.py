@@ -201,6 +201,7 @@ def build_network_tool_catalog(*, web_search_enabled: bool = True) -> dict[str, 
         WEB_FETCH_TOOL_NAME: ToolBuilder(
             schema=WEB_FETCH_SCHEMA,
             build_executor=lambda _run_ctx, _dispatch_ctx: _web_fetch_executor,
+            redact_result=redact_web_fetch_trace_payload,
         )
     }
     if web_search_enabled:
@@ -212,6 +213,7 @@ def build_network_tool_catalog(*, web_search_enabled: bool = True) -> dict[str, 
                     host_conn=getattr(dispatch_ctx, "host_conn", None),
                 )
             ),
+            redact_result=redact_web_search_trace_payload,
         )
     return catalog
 

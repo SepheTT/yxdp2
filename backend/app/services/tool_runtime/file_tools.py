@@ -139,12 +139,20 @@ def build_file_tool_catalog(
                 lambda args: _file_tool_executor(QUERY_SQLITE_READONLY_TOOL_NAME, args, dispatch_ctx=dispatch_ctx)
             ),
             redact_args=lambda args: redact_file_tool_args(QUERY_SQLITE_READONLY_TOOL_NAME, args),
+            redact_result=lambda payload: redact_file_tool_trace_payload(
+                QUERY_SQLITE_READONLY_TOOL_NAME,
+                payload,
+            ),
         )
     if validation_tools_enabled:
         catalog[VALIDATE_JSON_SCHEMA_TOOL_NAME] = ToolBuilder(
             schema=VALIDATE_JSON_SCHEMA_SCHEMA,
             build_executor=lambda _run_ctx, dispatch_ctx: (
                 lambda args: _file_tool_executor(VALIDATE_JSON_SCHEMA_TOOL_NAME, args, dispatch_ctx=dispatch_ctx)
+            ),
+            redact_result=lambda payload: redact_file_tool_trace_payload(
+                VALIDATE_JSON_SCHEMA_TOOL_NAME,
+                payload,
             ),
         )
     return catalog

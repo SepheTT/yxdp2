@@ -52,6 +52,16 @@ def _observability_tool_set() -> RuntimeToolSet:
     )
 
 
+def _result_preview_tool_set() -> RuntimeToolSet:
+    return RuntimeToolSet(
+        schemas=[],
+        executors={},
+        redact_result_table={
+            "search_skill_kb": redact_search_skill_kb_trace_payload,
+        },
+    )
+
+
 class TestToolRuntimeObservabilityRedaction(unittest.TestCase):
     def test_write_file_observability_args_redact_content(self):
         args = {"path": "/output/report.md", "content": "NEEDLE_XYZ" + "x" * 1000, "append": False}
@@ -171,7 +181,7 @@ class TestToolRuntimeObservabilityRedaction(unittest.TestCase):
             "results": [{"doc_title": "Long title", "page_no": 1, "content": "SEARCH_NEEDLE", "score": 1.0}],
         }
 
-        preview = _tool_result_preview_json("search_skill_kb", payload)
+        preview = _tool_result_preview_json(_result_preview_tool_set(), "search_skill_kb", payload)
 
         self.assertIn("Long title", preview)
         self.assertNotIn("SEARCH_NEEDLE", preview)

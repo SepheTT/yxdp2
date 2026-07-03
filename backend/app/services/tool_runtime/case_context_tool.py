@@ -92,6 +92,7 @@ def build_read_case_context_runtime_tool(snapshot: dict[str, Any]) -> ToolBuilde
     return ToolBuilder(
         schema=READ_CASE_CONTEXT_SCHEMA,
         build_executor=lambda _run_ctx, _dispatch_ctx: _dispatch,
+        redact_result=redact_read_case_context_trace_payload,
     )
 
 

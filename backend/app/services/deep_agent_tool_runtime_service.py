@@ -54,7 +54,6 @@ from app.services.tool_runtime.evidence_tokens import EvidenceTokenLedger
 from app.services.tool_runtime.case_context_tool import (
     READ_CASE_CONTEXT_TOOL_NAME,
     build_read_case_context_runtime_tool,
-    redact_read_case_context_trace_payload,
 )
 from app.services.tool_runtime.required_coverage import (
     evaluate_required_coverage,
@@ -62,22 +61,18 @@ from app.services.tool_runtime.required_coverage import (
 )
 from app.services.tool_runtime.search_skill_kb_tool import (
     build_search_skill_kb_runtime_tool,
-    redact_search_skill_kb_trace_payload,
 )
 from app.services.tool_runtime.network_tools import (
     WEB_FETCH_TOOL_NAME,
     WEB_SEARCH_TOOL_NAME,
     build_network_tool_catalog,
     build_network_tool_specs,
-    redact_web_fetch_trace_payload,
-    redact_web_search_trace_payload,
 )
 from app.services.tool_runtime.file_tools import (
     QUERY_SQLITE_READONLY_TOOL_NAME,
     VALIDATE_JSON_SCHEMA_TOOL_NAME,
     build_file_tool_catalog,
     build_file_tool_specs,
-    redact_file_tool_trace_payload,
 )
 from app.services.tool_runtime.sandbox_tool_redaction import redact_execute_command_args, redact_write_file_args
 from app.services.tool_runtime.rich_artifact_tools import (
@@ -89,7 +84,6 @@ from app.services.tool_runtime.rich_document_draft_tools import (
     UPDATE_RICH_DOCUMENT_DRAFT_TOOL_NAME,
     build_rich_document_draft_tool_catalog,
     build_rich_document_draft_tool_specs,
-    redact_update_rich_document_draft_result,
 )
 from app.services.web_search_provider_service import is_web_search_provider_enabled
 from app.services.tool_runtime.task_tools import (
@@ -1742,20 +1736,13 @@ def _attach_task_snapshot_to_error(
         setattr(exc, "partial_trace", {"tasks": snapshot})
 
 
-def _tool_result_preview_json(tool_name: str, tool_payload: dict[str, Any]) -> str:
-    if tool_name == READ_CASE_CONTEXT_TOOL_NAME:
-        preview_payload = redact_read_case_context_trace_payload(tool_payload)
-    elif tool_name == WEB_FETCH_TOOL_NAME:
-        preview_payload = redact_web_fetch_trace_payload(tool_payload)
-    elif tool_name == WEB_SEARCH_TOOL_NAME:
-        preview_payload = redact_web_search_trace_payload(tool_payload)
-    elif tool_name == "search_skill_kb":
-        preview_payload = redact_search_skill_kb_trace_payload(tool_payload)
-    elif tool_name in {QUERY_SQLITE_READONLY_TOOL_NAME, VALIDATE_JSON_SCHEMA_TOOL_NAME}:
-        preview_payload = redact_file_tool_trace_payload(tool_name, tool_payload)
-    elif tool_name == UPDATE_RICH_DOCUMENT_DRAFT_TOOL_NAME:
-        preview_payload = redact_update_rich_document_draft_result(tool_payload)
-    else:
+def _tool_result_preview_json(
+    tool_set: RuntimeToolSet,
+    tool_name: str,
+    tool_payload: dict[str, Any],
+) -> str:
+    preview_payload = tool_set.result_trace_preview(tool_name, tool_payload)
+    if preview_payload is None:
         preview_payload = tool_payload
     return json.dumps(preview_payload, ensure_ascii=False)[:800]
 
@@ -3337,7 +3324,7 @@ def run_tool_runtime_agent(
                             "step": counters.tool_calls_executed,
                             "tool": tool_name,
                             "args": {k: str(v)[:200] for k, v in observed_tool_args.items()},
-                            "result_preview": _tool_result_preview_json(tool_name, tool_payload),
+                            "result_preview": _tool_result_preview_json(runtime_tool_set, tool_name, tool_payload),
                             "duration_ms": duration_ms,
                             "timestamp": utc_now_iso(),
                         }

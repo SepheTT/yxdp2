@@ -107,6 +107,7 @@ def build_rich_document_draft_tool_catalog() -> dict[str, ToolBuilder]:
                 lambda args: _update_rich_document_draft(args, dispatch_ctx=dispatch_ctx)
             ),
             redact_args=redact_update_rich_document_draft_args,
+            redact_result=redact_update_rich_document_draft_result,
         )
     }
 

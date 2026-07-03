@@ -166,6 +166,7 @@ def build_search_skill_kb_runtime_tool(
         build_executor=lambda _run_ctx, dispatch_ctx: (
             lambda args: _dispatch(args, dispatch_ctx)
         ),
+        redact_result=redact_search_skill_kb_trace_payload,
     )
 
 
