@@ -193,6 +193,7 @@ def build_rich_artifact_tool_catalog() -> dict[str, ToolBuilder]:
             build_executor=lambda _run_ctx, dispatch_ctx: (
                 lambda args: _create_rich_artifact(args, dispatch_ctx=dispatch_ctx)
             ),
+            redact_args=redact_create_rich_artifact_args,
         )
     }
 

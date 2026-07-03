@@ -85,7 +85,7 @@ def _run_ctx() -> RunToolContext:
         run_id="r1",
         user_id="u1",
         is_admin=False,
-        case_context_snapshot={"schema_version": "case_context_snapshot_v1", "source": "synthetic"},
+        case_context_snapshot={"schema_version": "case_context_snapshot_v1", "source": "synthetic_eval"},
     )
 
 

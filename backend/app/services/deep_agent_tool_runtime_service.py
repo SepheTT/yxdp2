@@ -38,6 +38,7 @@ from app.services.default_agent_constants import (
 )
 from app.services.tool_runtime.registry import (
     Realm,
+    RuntimeToolSet,
     ToolBuilder,
     ToolDispatchResult,
     ToolSpec,
@@ -76,24 +77,18 @@ from app.services.tool_runtime.file_tools import (
     VALIDATE_JSON_SCHEMA_TOOL_NAME,
     build_file_tool_catalog,
     build_file_tool_specs,
-    redact_file_tool_args,
     redact_file_tool_trace_payload,
 )
-from app.services.tool_runtime.sandbox_tool_redaction import (
-    redact_execute_command_args,
-    redact_write_file_args,
-)
+from app.services.tool_runtime.sandbox_tool_redaction import redact_execute_command_args, redact_write_file_args
 from app.services.tool_runtime.rich_artifact_tools import (
     CREATE_RICH_ARTIFACT_TOOL_NAME,
     build_rich_artifact_tool_catalog,
     build_rich_artifact_tool_specs,
-    redact_create_rich_artifact_args,
 )
 from app.services.tool_runtime.rich_document_draft_tools import (
     UPDATE_RICH_DOCUMENT_DRAFT_TOOL_NAME,
     build_rich_document_draft_tool_catalog,
     build_rich_document_draft_tool_specs,
-    redact_update_rich_document_draft_args,
     redact_update_rich_document_draft_result,
 )
 from app.services.web_search_provider_service import is_web_search_provider_enabled
@@ -1394,12 +1389,17 @@ def _sandbox_tool_specs() -> list[ToolSpec]:
 
 def _build_sandbox_tool_catalog() -> dict[str, ToolBuilder]:
     schemas = {schema["function"]["name"]: schema for schema in _build_tool_schemas()}
+    redact_args = {
+        "write_file": redact_write_file_args,
+        "execute_command": redact_execute_command_args,
+    }
     return {
         name: ToolBuilder(
             schema=schemas[name],
             build_executor=lambda _run_ctx, dispatch_ctx, tool_name=name: (
                 lambda args: _dispatch_sandbox_tool(tool_name, args, dispatch_ctx=dispatch_ctx)
             ),
+            redact_args=redact_args.get(name),
         )
         for name in ("read_file", "write_file", "list_files", "execute_command")
     }
@@ -1760,18 +1760,12 @@ def _tool_result_preview_json(tool_name: str, tool_payload: dict[str, Any]) -> s
     return json.dumps(preview_payload, ensure_ascii=False)[:800]
 
 
-def _tool_args_for_observability(tool_name: str, tool_args: dict[str, Any]) -> dict[str, Any]:
-    if tool_name == CREATE_RICH_ARTIFACT_TOOL_NAME:
-        return redact_create_rich_artifact_args(tool_args)
-    if tool_name == UPDATE_RICH_DOCUMENT_DRAFT_TOOL_NAME:
-        return redact_update_rich_document_draft_args(tool_args)
-    if tool_name == "write_file":
-        return redact_write_file_args(tool_args)
-    if tool_name == "execute_command":
-        return redact_execute_command_args(tool_args)
-    if tool_name == QUERY_SQLITE_READONLY_TOOL_NAME:
-        return redact_file_tool_args(tool_name, tool_args)
-    return tool_args
+def _tool_args_for_observability(
+    tool_set: RuntimeToolSet,
+    tool_name: str,
+    tool_args: dict[str, Any],
+) -> dict[str, Any]:
+    return tool_set.observability_args(tool_name, tool_args)
 
 
 def _runtime_filename_only(value: Any) -> str:
@@ -3315,7 +3309,7 @@ def run_tool_runtime_agent(
                         tool_name=tool_name,
                         tool_args=tool_args,
                     )
-                    observed_tool_args = _tool_args_for_observability(tool_name, tool_args)
+                    observed_tool_args = _tool_args_for_observability(runtime_tool_set, tool_name, tool_args)
                     step_start = time.monotonic()
                     emit(
                         "tool_call_started",

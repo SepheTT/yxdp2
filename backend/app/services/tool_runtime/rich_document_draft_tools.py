@@ -106,6 +106,7 @@ def build_rich_document_draft_tool_catalog() -> dict[str, ToolBuilder]:
             build_executor=lambda _run_ctx, dispatch_ctx: (
                 lambda args: _update_rich_document_draft(args, dispatch_ctx=dispatch_ctx)
             ),
+            redact_args=redact_update_rich_document_draft_args,
         )
     }
 

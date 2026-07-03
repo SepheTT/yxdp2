@@ -12,10 +12,18 @@ from app.services.deep_agent_tool_runtime_service import (  # noqa: E402
     _tool_args_for_observability,
     _tool_result_preview_json,
 )
-from app.services.tool_runtime.file_tools import QUERY_SQLITE_READONLY_TOOL_NAME  # noqa: E402
+from app.services.tool_runtime.file_tools import (  # noqa: E402
+    QUERY_SQLITE_READONLY_TOOL_NAME,
+    redact_file_tool_args,
+)
+from app.services.tool_runtime.registry import RuntimeToolSet  # noqa: E402
 from app.services.tool_runtime.required_coverage import evaluate_required_coverage  # noqa: E402
 from app.services.tool_runtime.search_skill_kb_tool import redact_search_skill_kb_trace_payload  # noqa: E402
 from app.services.tool_runtime.sandbox_dispatch_context import SandboxDispatchContext  # noqa: E402
+from app.services.tool_runtime.sandbox_tool_redaction import (  # noqa: E402
+    redact_execute_command_args,
+    redact_write_file_args,
+)
 
 
 def _dispatch_ctx() -> SandboxDispatchContext:
@@ -29,11 +37,26 @@ def _dispatch_ctx() -> SandboxDispatchContext:
     )
 
 
+def _observability_tool_set() -> RuntimeToolSet:
+    return RuntimeToolSet(
+        schemas=[],
+        executors={},
+        redact_args_table={
+            "write_file": redact_write_file_args,
+            "execute_command": redact_execute_command_args,
+            QUERY_SQLITE_READONLY_TOOL_NAME: lambda args: redact_file_tool_args(
+                QUERY_SQLITE_READONLY_TOOL_NAME,
+                args,
+            ),
+        },
+    )
+
+
 class TestToolRuntimeObservabilityRedaction(unittest.TestCase):
     def test_write_file_observability_args_redact_content(self):
         args = {"path": "/output/report.md", "content": "NEEDLE_XYZ" + "x" * 1000, "append": False}
 
-        observed = _tool_args_for_observability("write_file", args)
+        observed = _tool_args_for_observability(_observability_tool_set(), "write_file", args)
 
         self.assertEqual(observed["path"], "/output/report.md")
         self.assertEqual(observed["append"], False)
@@ -44,7 +67,11 @@ class TestToolRuntimeObservabilityRedaction(unittest.TestCase):
     def test_execute_command_observability_args_truncate_long_command(self):
         command = "python /skill/scripts/tool.py " + "x" * 700
 
-        observed = _tool_args_for_observability("execute_command", {"command": command, "timeout": 30})
+        observed = _tool_args_for_observability(
+            _observability_tool_set(),
+            "execute_command",
+            {"command": command, "timeout": 30},
+        )
 
         self.assertLessEqual(len(observed["command"]), 500)
         self.assertEqual(observed["command_chars"], len(command))
@@ -55,6 +82,7 @@ class TestToolRuntimeObservabilityRedaction(unittest.TestCase):
         sql = "SELECT * FROM medication WHERE note LIKE '%" + ("x" * 400) + "%'"
 
         observed = _tool_args_for_observability(
+            _observability_tool_set(),
             QUERY_SQLITE_READONLY_TOOL_NAME,
             {"path": "/input/case.sqlite", "sql": sql, "max_rows": 10},
         )
@@ -104,6 +132,7 @@ class TestToolRuntimeObservabilityRedaction(unittest.TestCase):
 
     def test_sse_observed_args_do_not_contain_write_file_content(self):
         observed = _tool_args_for_observability(
+            _observability_tool_set(),
             "write_file",
             {"path": "/output/a.md", "content": "NEEDLE_XYZ" + "x" * 1000},
         )
