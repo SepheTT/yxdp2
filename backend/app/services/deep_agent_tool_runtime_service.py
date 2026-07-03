@@ -38,6 +38,7 @@ from app.services.default_agent_constants import (
 )
 from app.services.tool_runtime.registry import (
     Realm,
+    RuntimeToolSet,
     ToolBuilder,
     ToolDispatchResult,
     ToolSpec,
@@ -53,7 +54,6 @@ from app.services.tool_runtime.evidence_tokens import EvidenceTokenLedger
 from app.services.tool_runtime.case_context_tool import (
     READ_CASE_CONTEXT_TOOL_NAME,
     build_read_case_context_runtime_tool,
-    redact_read_case_context_trace_payload,
 )
 from app.services.tool_runtime.required_coverage import (
     evaluate_required_coverage,
@@ -61,40 +61,30 @@ from app.services.tool_runtime.required_coverage import (
 )
 from app.services.tool_runtime.search_skill_kb_tool import (
     build_search_skill_kb_runtime_tool,
-    redact_search_skill_kb_trace_payload,
 )
 from app.services.tool_runtime.network_tools import (
-    WEB_FETCH_TOOL_NAME,
-    WEB_SEARCH_TOOL_NAME,
     build_network_tool_catalog,
     build_network_tool_specs,
-    redact_web_fetch_trace_payload,
-    redact_web_search_trace_payload,
 )
 from app.services.tool_runtime.file_tools import (
-    QUERY_SQLITE_READONLY_TOOL_NAME,
-    VALIDATE_JSON_SCHEMA_TOOL_NAME,
     build_file_tool_catalog,
     build_file_tool_specs,
-    redact_file_tool_args,
-    redact_file_tool_trace_payload,
 )
-from app.services.tool_runtime.sandbox_tool_redaction import (
-    redact_execute_command_args,
-    redact_write_file_args,
+from app.services.tool_runtime.sandbox_tool_redaction import redact_execute_command_args, redact_write_file_args
+from app.services.tool_runtime.sandbox_tool_display import (
+    display_execute_command,
+    display_list_files,
+    display_read_file,
+    display_write_file,
+    runtime_filename_only,
 )
 from app.services.tool_runtime.rich_artifact_tools import (
-    CREATE_RICH_ARTIFACT_TOOL_NAME,
     build_rich_artifact_tool_catalog,
     build_rich_artifact_tool_specs,
-    redact_create_rich_artifact_args,
 )
 from app.services.tool_runtime.rich_document_draft_tools import (
-    UPDATE_RICH_DOCUMENT_DRAFT_TOOL_NAME,
     build_rich_document_draft_tool_catalog,
     build_rich_document_draft_tool_specs,
-    redact_update_rich_document_draft_args,
-    redact_update_rich_document_draft_result,
 )
 from app.services.web_search_provider_service import is_web_search_provider_enabled
 from app.services.tool_runtime.task_tools import (
@@ -1394,12 +1384,24 @@ def _sandbox_tool_specs() -> list[ToolSpec]:
 
 def _build_sandbox_tool_catalog() -> dict[str, ToolBuilder]:
     schemas = {schema["function"]["name"]: schema for schema in _build_tool_schemas()}
+    redact_args = {
+        "write_file": redact_write_file_args,
+        "execute_command": redact_execute_command_args,
+    }
+    display_projection = {
+        "read_file": display_read_file,
+        "write_file": display_write_file,
+        "list_files": display_list_files,
+        "execute_command": display_execute_command,
+    }
     return {
         name: ToolBuilder(
             schema=schemas[name],
             build_executor=lambda _run_ctx, dispatch_ctx, tool_name=name: (
                 lambda args: _dispatch_sandbox_tool(tool_name, args, dispatch_ctx=dispatch_ctx)
             ),
+            redact_args=redact_args.get(name),
+            display_projection=display_projection.get(name),
         )
         for name in ("read_file", "write_file", "list_files", "execute_command")
     }
@@ -1742,277 +1744,52 @@ def _attach_task_snapshot_to_error(
         setattr(exc, "partial_trace", {"tasks": snapshot})
 
 
-def _tool_result_preview_json(tool_name: str, tool_payload: dict[str, Any]) -> str:
-    if tool_name == READ_CASE_CONTEXT_TOOL_NAME:
-        preview_payload = redact_read_case_context_trace_payload(tool_payload)
-    elif tool_name == WEB_FETCH_TOOL_NAME:
-        preview_payload = redact_web_fetch_trace_payload(tool_payload)
-    elif tool_name == WEB_SEARCH_TOOL_NAME:
-        preview_payload = redact_web_search_trace_payload(tool_payload)
-    elif tool_name == "search_skill_kb":
-        preview_payload = redact_search_skill_kb_trace_payload(tool_payload)
-    elif tool_name in {QUERY_SQLITE_READONLY_TOOL_NAME, VALIDATE_JSON_SCHEMA_TOOL_NAME}:
-        preview_payload = redact_file_tool_trace_payload(tool_name, tool_payload)
-    elif tool_name == UPDATE_RICH_DOCUMENT_DRAFT_TOOL_NAME:
-        preview_payload = redact_update_rich_document_draft_result(tool_payload)
-    else:
+def _tool_result_preview_json(
+    tool_set: RuntimeToolSet,
+    tool_name: str,
+    tool_payload: dict[str, Any],
+) -> str:
+    preview_payload = tool_set.result_trace_preview(tool_name, tool_payload)
+    if preview_payload is None:
         preview_payload = tool_payload
     return json.dumps(preview_payload, ensure_ascii=False)[:800]
 
 
-def _tool_args_for_observability(tool_name: str, tool_args: dict[str, Any]) -> dict[str, Any]:
-    if tool_name == CREATE_RICH_ARTIFACT_TOOL_NAME:
-        return redact_create_rich_artifact_args(tool_args)
-    if tool_name == UPDATE_RICH_DOCUMENT_DRAFT_TOOL_NAME:
-        return redact_update_rich_document_draft_args(tool_args)
-    if tool_name == "write_file":
-        return redact_write_file_args(tool_args)
-    if tool_name == "execute_command":
-        return redact_execute_command_args(tool_args)
-    if tool_name == QUERY_SQLITE_READONLY_TOOL_NAME:
-        return redact_file_tool_args(tool_name, tool_args)
-    return tool_args
-
-
-def _runtime_filename_only(value: Any) -> str:
-    raw = str(value or "").strip().replace("\\", "/")
-    if not raw:
-        return ""
-    return PurePosixPath(raw).name or raw
-
-
-def _runtime_command_parts(command: str) -> list[str]:
-    try:
-        return shlex.split(command)
-    except ValueError:
-        return command.split()
-
-
-def _runtime_command_option(command: str, flag: str) -> str:
-    parts = _runtime_command_parts(command)
-    for idx, part in enumerate(parts):
-        if part == flag and idx + 1 < len(parts):
-            return str(parts[idx + 1] or "").strip()
-        if part.startswith(f"{flag}="):
-            return part.split("=", 1)[1].strip()
-    return ""
-
-
-def _runtime_script_display(command: str) -> tuple[str, str]:
-    command = str(command or "").strip()
-    if not command:
-        return "", ""
-    if "parse_ppi_prescriptions.py" in command:
-        source = _runtime_filename_only(_runtime_command_option(command, "--input"))
-        output = _runtime_filename_only(_runtime_command_option(command, "--output"))
-        if source and output:
-            return "解析 PPI 处方表", f"{source} → {output}"
-        return "解析 PPI 处方表", source or output
-    if "ppi_review_tools.py" in command:
-        if "normalize-prescription" in command:
-            return "规范化处方", ""
-        if "query-indication" in command:
-            return "查询适应证依据", ""
-        if "query-ddi" in command:
-            return "查询相互作用", ""
-        if "query-dose-regimen" in command:
-            return "查询用法用量依据", ""
-        if "query-administration" in command:
-            return "查询给药约束", ""
-        if "search-kb" in command:
-            return "检索知识库线索", ""
-        if "resolve-lead" in command:
-            return "解析证据线索", ""
-        if "get-evidence" in command:
-            return "读取证据原文", ""
-        return "执行 PPI 点评工具", ""
-    if "validate_result.py" in command:
-        return "校验输出结果", _runtime_filename_only(command.split()[-1])
-    if "match_rules.py" in command:
-        return "匹配医保规则", ""
-    if "evaluate_deterministic.py" in command:
-        return "执行确定性评估", ""
-    if "collect_evidence.py" in command:
-        return "收集申诉证据", ""
-    if "assemble_report.py" in command:
-        return "生成报告", ""
-    if "wc -c" in command and "tail -c" in command:
-        match = re.search(r"(?:wc -c|tail -c \d+)\s+(\S+)", command)
-        return "检查结果文件摘要", _runtime_filename_only(match.group(1)) if match else "结果文件"
-
-    parts = _runtime_command_parts(command)
-    script = next((part for part in parts if part.endswith(".py")), "")
-    return ("执行脚本", _runtime_filename_only(script)) if script else ("执行脚本", "")
-
-
-def _runtime_file_purpose(path: str) -> str:
-    normalized = str(path or "").replace("\\", "/")
-    if normalized == "/input" or normalized.startswith("/input/"):
-        return "输入文件"
-    if normalized == "/output" or normalized.startswith("/output/"):
-        return "结果文件"
-    if normalized == "/skill" or normalized.startswith("/skill/"):
-        return "Skill 文件"
-    if normalized == "/work" or normalized.startswith("/work/"):
-        return "工作文件"
-    return "文件"
+def _tool_args_for_observability(
+    tool_set: RuntimeToolSet,
+    tool_name: str,
+    tool_args: dict[str, Any],
+) -> dict[str, Any]:
+    return tool_set.observability_args(tool_name, tool_args)
 
 
 def _tool_runtime_progress_display(
+    tool_set: RuntimeToolSet,
     tool_name: str,
     tool_args: dict[str, Any],
     tool_payload: dict[str, Any] | None = None,
-) -> dict[str, str]:
+) -> dict[str, Any]:
     """Return product-facing, allowlisted progress text for runtime events."""
 
-    tool_payload = tool_payload if isinstance(tool_payload, dict) else {}
-    if tool_name == "execute_command":
-        title, summary = _runtime_script_display(str(tool_args.get("command") or tool_payload.get("command") or ""))
-        return {"display_title": title or "执行脚本", "display_summary": summary} if summary else {"display_title": title or "执行脚本"}
-    if tool_name == "read_file":
-        path = str(tool_args.get("path") or tool_payload.get("path") or "")
-        parts = [_runtime_filename_only(path) or _runtime_file_purpose(path)]
-        offset = tool_args.get("offset", tool_payload.get("offset"))
-        max_chars = tool_args.get("max_chars", tool_payload.get("max_chars"))
-        try:
-            offset_int = int(offset or 0)
-        except (TypeError, ValueError):
-            offset_int = 0
-        try:
-            max_chars_int = int(max_chars or 0)
-        except (TypeError, ValueError):
-            max_chars_int = 0
-        if offset_int > 0:
-            parts.append(f"从第 {offset_int} 字符继续读取")
-        if max_chars_int > 0:
-            parts.append(f"最多 {max_chars_int} 字符")
-        content = tool_payload.get("content")
-        if isinstance(content, str) and content:
-            parts.append(f"已读取 {len(content)} 字符")
-        return {"display_title": "读取文件", "display_summary": " · ".join(part for part in parts if part)}
-    if tool_name == "write_file":
-        path = str(tool_args.get("path") or tool_payload.get("path") or "")
-        filename = _runtime_filename_only(path) or _runtime_file_purpose(path)
-        append = bool(tool_args.get("append") or tool_payload.get("append"))
-        return {
-            "display_title": "写入结果文件",
-            "display_summary": f"{filename} · {'追加内容' if append else '写入内容'}",
-        }
-    if tool_name == CREATE_RICH_ARTIFACT_TOOL_NAME:
-        artifact_type = str(tool_args.get("artifact_type") or tool_payload.get("artifact_type") or "").strip()
-        title = str(tool_args.get("title") or tool_payload.get("title") or "").strip()
-        fallback = str(
-            tool_args.get("fallback_path")
-            or tool_args.get("file_path")
-            or tool_args.get("output_path")
-            or tool_payload.get("fallback_path")
-            or tool_payload.get("file_path")
-            or ""
-        ).strip()
-        summary = " · ".join(part for part in (title, artifact_type, _runtime_filename_only(fallback)) if part)
-        return {"display_title": "创建 Artifact", "display_summary": summary or "生成可展示结果"}
-    if tool_name == UPDATE_RICH_DOCUMENT_DRAFT_TOOL_NAME:
-        action = str(tool_args.get("action") or tool_payload.get("action") or "").strip()
-        title = str(tool_args.get("title") or tool_payload.get("title") or "").strip()
-        path = str(tool_args.get("output_path") or tool_payload.get("artifact_path") or "").strip()
-        parts = [part for part in (title, _runtime_filename_only(path), action) if part]
-        return {"display_title": "更新文档草稿", "display_summary": " · ".join(parts) or "实时生成文档"}
-    if tool_name == "list_files":
-        path = str(tool_args.get("path") or tool_payload.get("path") or "")
-        entries = tool_payload.get("entries")
-        summary = f"{_runtime_file_purpose(path)}目录"
-        if isinstance(entries, list):
-            summary = f"{summary} · {len(entries)} 项"
-        return {"display_title": "列出文件", "display_summary": summary}
-    if tool_name == READ_CASE_CONTEXT_TOOL_NAME:
-        return {"display_title": "读取病例上下文", "display_summary": "读取结构化病例事实"}
-    if tool_name == "search_skill_kb":
-        return {"display_title": "检索知识库", "display_summary": "查找可引用的知识库线索"}
-    if tool_name == WEB_FETCH_TOOL_NAME:
-        url = str(tool_payload.get("final_url") or tool_args.get("url") or tool_payload.get("url") or "").strip()
-        if tool_payload and not tool_payload.get("ok"):
-            safety_summary = str(tool_payload.get("safety_summary") or "").strip()
-            reason = safety_summary or str(tool_payload.get("detail") or tool_payload.get("reason") or "").strip()
-            summary = " · ".join(part for part in (reason, url) if part)
-            return {"display_title": "网页无法读取", "display_summary": summary or "URL 安全检查未通过"}
-        title = str(tool_payload.get("title") or "").strip()
-        summary = title or url
-        content_type = str(tool_payload.get("content_type") or "").strip()
-        if content_type and summary:
-            summary = f"{summary} · {content_type}"
-        return {"display_title": "读取网页", "display_summary": summary or "读取公开网页"}
-    if tool_name == WEB_SEARCH_TOOL_NAME:
-        query = str(tool_args.get("query") or tool_payload.get("query") or "").strip()
-        if tool_payload and not tool_payload.get("ok"):
-            error = str(tool_payload.get("error") or "").strip()
-            if error == "web_search_not_configured":
-                return {"display_title": "网页搜索不可用", "display_summary": "网页搜索尚未配置"}
-            return {"display_title": "网页搜索不可用", "display_summary": query or str(tool_payload.get("reason") or "")}
-        results = tool_payload.get("results")
-        result_count = len(results) if isinstance(results, list) else None
-        if isinstance(result_count, int):
-            return {"display_title": "搜索网页", "display_summary": f"找到 {result_count} 条公开资料"}
-        return {"display_title": "搜索网页", "display_summary": query or "查找公开资料"}
-    if tool_name == QUERY_SQLITE_READONLY_TOOL_NAME:
-        path = str(tool_args.get("path") or "").strip()
-        filename = _runtime_filename_only(path) or "SQLite"
-        if tool_payload and not tool_payload.get("ok"):
-            return {
-                "display_title": "SQLite 查询不可用",
-                "display_summary": str(tool_payload.get("error") or "查询失败"),
-            }
-        row_count = tool_payload.get("row_count")
-        if isinstance(row_count, int):
-            return {"display_title": "查询 SQLite", "display_summary": f"{filename} · {row_count} 行"}
-        return {"display_title": "查询 SQLite", "display_summary": filename}
-    if tool_name == VALIDATE_JSON_SCHEMA_TOOL_NAME:
-        data_path = str(tool_args.get("data_path") or "").strip()
-        filename = _runtime_filename_only(data_path) or "JSON"
-        if tool_payload and not tool_payload.get("ok"):
-            error_count = tool_payload.get("error_count")
-            if isinstance(error_count, int):
-                return {"display_title": "校验 JSON 未通过", "display_summary": f"{filename} · {error_count} 个错误"}
-            return {"display_title": "校验 JSON 不可用", "display_summary": str(tool_payload.get("error") or "校验失败")}
-        return {"display_title": "校验 JSON", "display_summary": filename}
-    if tool_name == "list_skills":
-        keyword = str(tool_args.get("keyword") or "").strip()
-        suffix = f" · {keyword}" if keyword else ""
-        code = str(tool_payload.get("code") or "").strip()
-        if code == "list_skills_repeat_limit":
-            return {
-                "display_title": "已找到候选能力",
-                "display_summary": str(tool_payload.get("display_summary") or "请从已有候选中选择"),
-            }
-        total = tool_payload.get("total")
-        if isinstance(total, (int, float)) and not isinstance(total, bool):
-            return {"display_title": "已找到可用能力", "display_summary": f"找到 {int(total)} 个可用能力"}
-        return {"display_title": "查找合适的能力", "display_summary": f"查找可用能力{suffix}"}
-    if tool_name == "run_skill":
-        target = str(tool_args.get("skill_name") or tool_args.get("skill_id") or "").strip()
-        status = str((tool_payload or {}).get("status") or "").strip()
-        summary = target or "调用现有 Skill"
-        if status:
-            summary = f"{summary} · {status}"
-        return {"display_title": "调用子技能", "display_summary": summary}
+    display = tool_set.display(tool_name, tool_args, tool_payload)
+    if display is not None:
+        clean_display = dict(display)
+        clean_display.pop("suppress_suffix", None)
+        return clean_display
     return {"display_title": f"调用工具：{tool_name or '未知工具'}"}
 
 
 def _tool_runtime_event_display_payload(
+    tool_set: RuntimeToolSet,
     tool_name: str,
     tool_args: dict[str, Any],
     tool_payload: dict[str, Any] | None = None,
     *,
     suffix: str = "",
 ) -> dict[str, str]:
-    display = _tool_runtime_progress_display(tool_name, tool_args, tool_payload)
-    suppress_suffix = (
-        tool_name == "list_skills"
-        and isinstance(tool_payload, dict)
-        and (
-            str(tool_payload.get("code") or "").strip() == "list_skills_repeat_limit"
-            or tool_payload.get("total") is not None
-        )
-    )
+    display = dict(_tool_runtime_progress_display(tool_set, tool_name, tool_args, tool_payload))
+    display_meta = dict(tool_set.display(tool_name, tool_args, tool_payload) or {})
+    suppress_suffix = bool(display_meta.pop("suppress_suffix", False))
     if suffix and display.get("display_title") and not suppress_suffix:
         display = {**display, "display_title": f"{display['display_title']}{suffix}"}
     return display
@@ -3122,6 +2899,7 @@ def run_tool_runtime_agent(
                                 "path": expected_output,
                                 "mode": "bootstrap",
                                 **_tool_runtime_event_display_payload(
+                                    runtime_tool_set,
                                     "write_file",
                                     {"path": expected_output},
                                 ),
@@ -3159,6 +2937,7 @@ def run_tool_runtime_agent(
                                 "path": expected_output,
                                 "auto_bootstrap": True,
                                 **_tool_runtime_event_display_payload(
+                                    runtime_tool_set,
                                     "write_file",
                                     {"path": expected_output},
                                     auto_payload,
@@ -3315,7 +3094,7 @@ def run_tool_runtime_agent(
                         tool_name=tool_name,
                         tool_args=tool_args,
                     )
-                    observed_tool_args = _tool_args_for_observability(tool_name, tool_args)
+                    observed_tool_args = _tool_args_for_observability(runtime_tool_set, tool_name, tool_args)
                     step_start = time.monotonic()
                     emit(
                         "tool_call_started",
@@ -3324,7 +3103,7 @@ def run_tool_runtime_agent(
                         payload={
                             "tool": tool_name,
                             "args": observed_tool_args,
-                            **_tool_runtime_event_display_payload(tool_name, observed_tool_args),
+                            **_tool_runtime_event_display_payload(runtime_tool_set, tool_name, observed_tool_args),
                         },
                     )
 
@@ -3343,7 +3122,7 @@ def run_tool_runtime_agent(
                             "step": counters.tool_calls_executed,
                             "tool": tool_name,
                             "args": {k: str(v)[:200] for k, v in observed_tool_args.items()},
-                            "result_preview": _tool_result_preview_json(tool_name, tool_payload),
+                            "result_preview": _tool_result_preview_json(runtime_tool_set, tool_name, tool_payload),
                             "duration_ms": duration_ms,
                             "timestamp": utc_now_iso(),
                         }
@@ -3382,6 +3161,7 @@ def run_tool_runtime_agent(
                             "duration_ms": duration_ms,
                             "ok": bool(tool_payload.get("ok")),
                             **_tool_runtime_event_display_payload(
+                                runtime_tool_set,
                                 tool_name,
                                 observed_tool_args,
                                 tool_payload,
@@ -3750,7 +3530,7 @@ def run_tool_runtime_agent(
                         "path": art.get("path"),
                         "size_bytes": art.get("size_bytes"),
                         "display_title": "已生成结果文件",
-                        "display_summary": _runtime_filename_only(art.get("name")) or "结果文件",
+                        "display_summary": runtime_filename_only(art.get("name")) or "结果文件",
                     },
                 )
 

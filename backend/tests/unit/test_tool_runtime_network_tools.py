@@ -59,6 +59,31 @@ def _web_catalog() -> dict[str, ToolBuilder]:
     }
 
 
+def _network_preview_tool_set():
+    from app.services.tool_runtime.network_tools import (
+        WEB_FETCH_TOOL_NAME,
+        WEB_SEARCH_TOOL_NAME,
+        display_web_fetch,
+        display_web_search,
+        redact_web_fetch_trace_payload,
+        redact_web_search_trace_payload,
+    )
+    from app.services.tool_runtime.registry import RuntimeToolSet
+
+    return RuntimeToolSet(
+        schemas=[],
+        executors={},
+        redact_result_table={
+            WEB_FETCH_TOOL_NAME: redact_web_fetch_trace_payload,
+            WEB_SEARCH_TOOL_NAME: redact_web_search_trace_payload,
+        },
+        display_table={
+            WEB_FETCH_TOOL_NAME: display_web_fetch,
+            WEB_SEARCH_TOOL_NAME: display_web_search,
+        },
+    )
+
+
 class _FakeResponse:
     def __init__(self, status: int, body: bytes = b"", headers: dict[str, str] | None = None):
         self.status = status
@@ -294,8 +319,8 @@ class TestToolRuntimeNetworkTools(unittest.TestCase):
             "url": "https://example.com/report",
             "fetched_at": "2026-06-26T00:00:00Z",
         }
-        display = _tool_runtime_progress_display("web_fetch", {"url": payload["url"]}, payload)
-        preview = _tool_result_preview_json("web_fetch", payload)
+        display = _tool_runtime_progress_display(_network_preview_tool_set(), "web_fetch", {"url": payload["url"]}, payload)
+        preview = _tool_result_preview_json(_network_preview_tool_set(), "web_fetch", payload)
 
         self.assertEqual(display["display_title"], "网页无法读取")
         self.assertIn("DNS 解析到非公网地址", display["display_summary"])
@@ -363,6 +388,7 @@ class TestToolRuntimeNetworkTools(unittest.TestCase):
 
         body = "SECRET WEB BODY " * 20
         preview = _tool_result_preview_json(
+            _network_preview_tool_set(),
             "web_fetch",
             {
                 "ok": True,
@@ -386,6 +412,7 @@ class TestToolRuntimeNetworkTools(unittest.TestCase):
         from app.services.deep_agent_tool_runtime_service import _tool_result_preview_json
 
         preview = _tool_result_preview_json(
+            _network_preview_tool_set(),
             "web_search",
             {
                 "ok": True,

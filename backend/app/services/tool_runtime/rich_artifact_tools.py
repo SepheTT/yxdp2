@@ -17,6 +17,7 @@ from app.services.rich_artifact_manifest import (
     normalize_output_path,
 )
 from app.services.tool_runtime.registry import Realm, ToolBuilder, ToolDispatchResult, ToolSpec
+from app.services.tool_runtime.sandbox_tool_display import runtime_filename_only
 
 
 CREATE_RICH_ARTIFACT_TOOL_NAME = "create_rich_artifact"
@@ -193,6 +194,8 @@ def build_rich_artifact_tool_catalog() -> dict[str, ToolBuilder]:
             build_executor=lambda _run_ctx, dispatch_ctx: (
                 lambda args: _create_rich_artifact(args, dispatch_ctx=dispatch_ctx)
             ),
+            redact_args=redact_create_rich_artifact_args,
+            display_projection=display_create_rich_artifact,
         )
     }
 
@@ -226,6 +229,22 @@ def redact_create_rich_artifact_args(args: dict[str, Any]) -> dict[str, Any]:
         data = parsed_chart.get("data") if isinstance(parsed_chart, dict) else None
         redacted["chart"] = {"point_count": len(data)} if isinstance(data, list) else {"chars": len(chart)}
     return redacted
+
+
+def display_create_rich_artifact(args: dict[str, Any], payload: dict[str, Any] | None = None) -> dict[str, str]:
+    payload = payload if isinstance(payload, dict) else {}
+    artifact_type = str(args.get("artifact_type") or payload.get("artifact_type") or "").strip()
+    title = str(args.get("title") or payload.get("title") or "").strip()
+    fallback = str(
+        args.get("fallback_path")
+        or args.get("file_path")
+        or args.get("output_path")
+        or payload.get("fallback_path")
+        or payload.get("file_path")
+        or ""
+    ).strip()
+    summary = " · ".join(part for part in (title, artifact_type, runtime_filename_only(fallback)) if part)
+    return {"display_title": "创建 Artifact", "display_summary": summary or "生成可展示结果"}
 
 
 def _create_rich_artifact(args: dict[str, Any], *, dispatch_ctx: Any) -> ToolDispatchResult:

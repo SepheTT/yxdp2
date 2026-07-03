@@ -75,6 +75,40 @@ def _error_payload(message: str, *, code: str = "orchestration_tool_error") -> d
     }
 
 
+def display_list_skills(args: dict[str, Any], payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    payload = payload if isinstance(payload, dict) else {}
+    keyword = str(args.get("keyword") or "").strip()
+    suffix = f" · {keyword}" if keyword else ""
+    code = str(payload.get("code") or "").strip()
+    if code == "list_skills_repeat_limit":
+        return {
+            "display_title": "已找到候选能力",
+            "display_summary": str(payload.get("display_summary") or "请从已有候选中选择"),
+            "suppress_suffix": True,
+        }
+    total = payload.get("total")
+    if total is not None and isinstance(total, (int, float)) and not isinstance(total, bool):
+        return {
+            "display_title": "已找到可用能力",
+            "display_summary": f"找到 {int(total)} 个可用能力",
+            "suppress_suffix": True,
+        }
+    display = {"display_title": "查找合适的能力", "display_summary": f"查找可用能力{suffix}"}
+    if total is not None:
+        display["suppress_suffix"] = True
+    return display
+
+
+def display_run_skill(args: dict[str, Any], payload: dict[str, Any] | None = None) -> dict[str, str]:
+    payload = payload if isinstance(payload, dict) else {}
+    target = str(args.get("skill_name") or args.get("skill_id") or "").strip()
+    status = str(payload.get("status") or "").strip()
+    summary = target or "调用现有 Skill"
+    if status:
+        summary = f"{summary} · {status}"
+    return {"display_title": "调用子技能", "display_summary": summary}
+
+
 def _is_dev_skill(row: dict[str, Any]) -> bool:
     name = str(row.get("skill_name") or "").lower()
     return name.startswith("test-") or name.startswith("restricted ")
@@ -513,6 +547,14 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
         return execute
 
     return {
-        LIST_SKILLS_TOOL_NAME: ToolBuilder(schema=_list_skills_schema(), build_executor=list_skills_executor),
-        RUN_SKILL_TOOL_NAME: ToolBuilder(schema=_run_skill_schema(), build_executor=run_skill_executor),
+        LIST_SKILLS_TOOL_NAME: ToolBuilder(
+            schema=_list_skills_schema(),
+            build_executor=list_skills_executor,
+            display_projection=display_list_skills,
+        ),
+        RUN_SKILL_TOOL_NAME: ToolBuilder(
+            schema=_run_skill_schema(),
+            build_executor=run_skill_executor,
+            display_projection=display_run_skill,
+        ),
     }

@@ -228,6 +228,63 @@ class TestToolRegistry(unittest.TestCase):
 
         self.assertEqual(result, ToolDispatchResult({"ok": False, "error": "未知工具: run_script"}))
 
+    def test_default_hook_fields_are_noops(self):
+        spec = ToolSpec(
+            name="read_file",
+            realm=Realm.SANDBOX,
+            access="read",
+            side_effect=False,
+            mints_evidence=False,
+        )
+        rts = build_runtime_tool_set(
+            [spec],
+            {"read_file": _builder("read_file")},
+            run_ctx=_run_ctx(),
+            dispatch_ctx=_dispatch_ctx(),
+        )
+        args = {"path": "/work/a.txt"}
+
+        self.assertIs(rts.observability_args("read_file", args), args)
+        self.assertIsNone(rts.result_trace_preview("read_file", {"ok": True}))
+        self.assertIsNone(rts.display("read_file", args))
+        self.assertEqual(rts.dispatch("read_file", args).payload["ok"], True)
+
+    def test_optional_hooks_are_collected_and_dispatched_by_tool_name(self):
+        spec = ToolSpec(
+            name="read_file",
+            realm=Realm.SANDBOX,
+            access="read",
+            side_effect=False,
+            mints_evidence=False,
+        )
+        builder = ToolBuilder(
+            schema={"type": "function", "function": {"name": "read_file", "parameters": {"type": "object"}}},
+            build_executor=lambda _rctx, _dctx: lambda args: ToolDispatchResult({"ok": True, "args": args}),
+            redact_args=lambda args: {**args, "redacted_args": True},
+            redact_result=lambda payload: {**payload, "redacted_result": True},
+            display_projection=lambda args, payload=None: {
+                "display_title": "hooked",
+                "display_summary": str(bool(payload)),
+            },
+        )
+
+        rts = build_runtime_tool_set(
+            [spec],
+            {"read_file": builder},
+            run_ctx=_run_ctx(),
+            dispatch_ctx=_dispatch_ctx(),
+        )
+
+        self.assertEqual(rts.observability_args("read_file", {"path": "/x"}), {"path": "/x", "redacted_args": True})
+        self.assertEqual(rts.result_trace_preview("read_file", {"ok": True}), {"ok": True, "redacted_result": True})
+        self.assertEqual(
+            rts.display("read_file", {"path": "/x"}, {"ok": True}),
+            {"display_title": "hooked", "display_summary": "True"},
+        )
+        self.assertEqual(rts.observability_args("missing", {"x": 1}), {"x": 1})
+        self.assertIsNone(rts.result_trace_preview("missing", {"ok": True}))
+        self.assertIsNone(rts.display("missing", {}))
+
     def test_missing_catalog_entry_is_explicit_error(self):
         spec = ToolSpec(
             name="read_file",

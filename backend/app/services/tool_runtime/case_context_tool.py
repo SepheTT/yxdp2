@@ -92,7 +92,13 @@ def build_read_case_context_runtime_tool(snapshot: dict[str, Any]) -> ToolBuilde
     return ToolBuilder(
         schema=READ_CASE_CONTEXT_SCHEMA,
         build_executor=lambda _run_ctx, _dispatch_ctx: _dispatch,
+        redact_result=redact_read_case_context_trace_payload,
+        display_projection=display_read_case_context,
     )
+
+
+def display_read_case_context(_args: dict[str, Any], _payload: dict[str, Any] | None = None) -> dict[str, str]:
+    return {"display_title": "读取病例上下文", "display_summary": "读取结构化病例事实"}
 
 
 def redact_read_case_context_trace_payload(payload: dict[str, Any]) -> dict[str, Any]:

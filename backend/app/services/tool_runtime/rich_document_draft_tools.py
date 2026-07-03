@@ -14,6 +14,7 @@ from app.services.rich_artifact_manifest import (
     normalize_output_path,
 )
 from app.services.tool_runtime.registry import Realm, ToolBuilder, ToolDispatchResult, ToolSpec
+from app.services.tool_runtime.sandbox_tool_display import runtime_filename_only
 
 
 UPDATE_RICH_DOCUMENT_DRAFT_TOOL_NAME = "update_rich_document_draft"
@@ -106,6 +107,9 @@ def build_rich_document_draft_tool_catalog() -> dict[str, ToolBuilder]:
             build_executor=lambda _run_ctx, dispatch_ctx: (
                 lambda args: _update_rich_document_draft(args, dispatch_ctx=dispatch_ctx)
             ),
+            redact_args=redact_update_rich_document_draft_args,
+            redact_result=redact_update_rich_document_draft_result,
+            display_projection=display_update_rich_document_draft,
         )
     }
 
@@ -115,6 +119,15 @@ def redact_update_rich_document_draft_args(args: dict[str, Any]) -> dict[str, An
     if isinstance(redacted.get("markdown_delta"), str):
         redacted["markdown_delta"] = {"chars": len(redacted["markdown_delta"])}
     return redacted
+
+
+def display_update_rich_document_draft(args: dict[str, Any], payload: dict[str, Any] | None = None) -> dict[str, str]:
+    payload = payload if isinstance(payload, dict) else {}
+    action = str(args.get("action") or payload.get("action") or "").strip()
+    title = str(args.get("title") or payload.get("title") or "").strip()
+    path = str(args.get("output_path") or payload.get("artifact_path") or "").strip()
+    parts = [part for part in (title, runtime_filename_only(path), action) if part]
+    return {"display_title": "更新文档草稿", "display_summary": " · ".join(parts) or "实时生成文档"}
 
 
 def redact_update_rich_document_draft_result(payload: dict[str, Any]) -> dict[str, Any]:

@@ -201,6 +201,8 @@ def build_network_tool_catalog(*, web_search_enabled: bool = True) -> dict[str, 
         WEB_FETCH_TOOL_NAME: ToolBuilder(
             schema=WEB_FETCH_SCHEMA,
             build_executor=lambda _run_ctx, _dispatch_ctx: _web_fetch_executor,
+            redact_result=redact_web_fetch_trace_payload,
+            display_projection=display_web_fetch,
         )
     }
     if web_search_enabled:
@@ -212,8 +214,41 @@ def build_network_tool_catalog(*, web_search_enabled: bool = True) -> dict[str, 
                     host_conn=getattr(dispatch_ctx, "host_conn", None),
                 )
             ),
+            redact_result=redact_web_search_trace_payload,
+            display_projection=display_web_search,
         )
     return catalog
+
+
+def display_web_fetch(args: dict[str, Any], payload: dict[str, Any] | None = None) -> dict[str, str]:
+    payload = payload if isinstance(payload, dict) else {}
+    url = str(payload.get("final_url") or args.get("url") or payload.get("url") or "").strip()
+    if payload and not payload.get("ok"):
+        safety_summary = str(payload.get("safety_summary") or "").strip()
+        reason = safety_summary or str(payload.get("detail") or payload.get("reason") or "").strip()
+        summary = " · ".join(part for part in (reason, url) if part)
+        return {"display_title": "网页无法读取", "display_summary": summary or "URL 安全检查未通过"}
+    title = str(payload.get("title") or "").strip()
+    summary = title or url
+    content_type = str(payload.get("content_type") or "").strip()
+    if content_type and summary:
+        summary = f"{summary} · {content_type}"
+    return {"display_title": "读取网页", "display_summary": summary or "读取公开网页"}
+
+
+def display_web_search(args: dict[str, Any], payload: dict[str, Any] | None = None) -> dict[str, str]:
+    payload = payload if isinstance(payload, dict) else {}
+    query = str(args.get("query") or payload.get("query") or "").strip()
+    if payload and not payload.get("ok"):
+        error = str(payload.get("error") or "").strip()
+        if error == "web_search_not_configured":
+            return {"display_title": "网页搜索不可用", "display_summary": "网页搜索尚未配置"}
+        return {"display_title": "网页搜索不可用", "display_summary": query or str(payload.get("reason") or "")}
+    results = payload.get("results")
+    result_count = len(results) if isinstance(results, list) else None
+    if isinstance(result_count, int):
+        return {"display_title": "搜索网页", "display_summary": f"找到 {result_count} 条公开资料"}
+    return {"display_title": "搜索网页", "display_summary": query or "查找公开资料"}
 
 
 def redact_web_fetch_trace_payload(payload: dict[str, Any]) -> dict[str, Any]:
