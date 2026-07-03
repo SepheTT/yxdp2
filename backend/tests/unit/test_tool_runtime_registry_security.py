@@ -64,6 +64,7 @@ class TestToolRuntimeRegistrySecurity(unittest.TestCase):
         from app.services.default_agent_constants import DEFAULT_AGENT_RUNTIME_ADAPTER, DEFAULT_AGENT_SKILL_ID
         from app.services.deep_agent_tool_runtime_service import _build_tool_runtime_tool_set
         from app.services.tool_runtime.rich_artifact_tools import CREATE_RICH_ARTIFACT_TOOL_NAME
+        from app.services.tool_runtime.rich_document_draft_tools import UPDATE_RICH_DOCUMENT_DRAFT_TOOL_NAME
 
         regular_tool_set = _build_tool_runtime_tool_set(
             run_ctx=_run_ctx(),
@@ -78,7 +79,9 @@ class TestToolRuntimeRegistrySecurity(unittest.TestCase):
         )
 
         self.assertNotIn(CREATE_RICH_ARTIFACT_TOOL_NAME, regular_tool_set.executors)
+        self.assertNotIn(UPDATE_RICH_DOCUMENT_DRAFT_TOOL_NAME, regular_tool_set.executors)
         self.assertIn(CREATE_RICH_ARTIFACT_TOOL_NAME, default_agent_tool_set.executors)
+        self.assertIn(UPDATE_RICH_DOCUMENT_DRAFT_TOOL_NAME, default_agent_tool_set.executors)
 
     def test_host_realm_specs_fail_closed(self):
         cases = [

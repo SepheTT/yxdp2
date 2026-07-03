@@ -4,7 +4,7 @@ export type ArtifactPreviewStatus = "running" | "finalizing" | "finalized" | "er
 
 export type ArtifactPreviewEventBase = {
   type: "artifact_preview";
-  phase: "start" | "snapshot" | "finish" | "error" | "cancelled";
+  phase: "start" | "snapshot" | "delta" | "finish" | "error" | "cancelled";
   toolCallId?: string;
   runId?: string;
   previewId?: string;
@@ -18,11 +18,18 @@ export type ArtifactPreviewEventBase = {
 export type ArtifactPreviewEvent = ArtifactPreviewEventBase & {
   artifactId?: string;
   canAutoOpen?: boolean;
+  renderer?: string;
+  seq?: number;
+  appendMarkdown?: string;
   content?: string;
   truncated?: boolean;
   lineCount?: number;
   charCount?: number;
   message?: string;
+  status?: string;
+  projectionMode?: string;
+  richPrimaryId?: string;
+  richArtifacts?: unknown[];
 };
 
 export type LiveArtifactPreview = {
@@ -36,8 +43,12 @@ export type LiveArtifactPreview = {
   status: ArtifactPreviewStatus;
   canAutoOpen: boolean;
   lastGoodContent: string;
+  lastSeq: number;
   artifactId?: string;
   message?: string;
+  projectionMode?: string;
+  richPrimaryId?: string;
+  richArtifacts?: unknown[];
 };
 
 export type LiveArtifactPreviewState = Record<string, LiveArtifactPreview>;
@@ -50,7 +61,7 @@ export function isArtifactPreviewEvent(value: unknown): value is ArtifactPreview
   if (!value || typeof value !== "object") return false;
   const event = value as ArtifactPreviewEvent;
   if (event.type !== "artifact_preview") return false;
-  if (!event.phase || !["start", "snapshot", "finish", "error", "cancelled"].includes(event.phase)) return false;
+  if (!event.phase || !["start", "snapshot", "delta", "finish", "error", "cancelled"].includes(event.phase)) return false;
   return event.source === "default_agent";
 }
 
@@ -76,6 +87,24 @@ export function reduceLiveArtifactPreviewEvent(
   if (event.phase === "snapshot") {
     // C3-lite does not implement content snapshots. Ignore defensively.
     return state;
+  }
+
+  if (event.phase === "delta") {
+    const previous = state[key.previewId];
+    if (!previous) return state;
+    const seq = typeof event.seq === "number" && Number.isFinite(event.seq) ? event.seq : 0;
+    if (seq <= previous.lastSeq) return state;
+    const delta = typeof event.appendMarkdown === "string" ? event.appendMarkdown : "";
+    if (!delta) return state;
+    return {
+      ...state,
+      [key.previewId]: {
+        ...previous,
+        status: previous.status === "finalized" ? previous.status : "running",
+        lastSeq: seq,
+        lastGoodContent: `${previous.lastGoodContent}${delta}`.slice(0, 256 * 1024),
+      },
+    };
   }
 
   const previous = state[key.previewId];
@@ -105,8 +134,12 @@ export function reduceLiveArtifactPreviewEvent(
     status: previous?.status || "running",
     canAutoOpen: previous?.canAutoOpen || false,
     lastGoodContent: previous?.lastGoodContent || "",
+    lastSeq: previous?.lastSeq || 0,
     artifactId: previous?.artifactId,
     message: previous?.message,
+    projectionMode: previous?.projectionMode,
+    richPrimaryId: previous?.richPrimaryId,
+    richArtifacts: previous?.richArtifacts,
   };
 
   let next: LiveArtifactPreview;
@@ -125,6 +158,9 @@ export function reduceLiveArtifactPreviewEvent(
       canAutoOpen: false,
       artifactId: event.artifactId,
       message: undefined,
+      projectionMode: typeof event.projectionMode === "string" ? event.projectionMode : previous?.projectionMode,
+      richPrimaryId: typeof event.richPrimaryId === "string" ? event.richPrimaryId : previous?.richPrimaryId,
+      richArtifacts: Array.isArray(event.richArtifacts) ? event.richArtifacts : previous?.richArtifacts,
     };
   } else {
     next = {
@@ -143,6 +179,11 @@ export function reduceLiveArtifactPreviewEvent(
     && previous.message === next.message
     && previous.title === next.title
     && previous.artifactPath === next.artifactPath
+    && previous.lastGoodContent === next.lastGoodContent
+    && previous.lastSeq === next.lastSeq
+    && previous.projectionMode === next.projectionMode
+    && previous.richPrimaryId === next.richPrimaryId
+    && previous.richArtifacts === next.richArtifacts
   ) {
     return state;
   }

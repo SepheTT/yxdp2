@@ -2062,6 +2062,94 @@ class TestToolRuntimeRunner(unittest.TestCase):
         self.assertNotIn(secret, observed)
         self.assertNotIn("secret-row", observed)
 
+    @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_update_rich_document_draft_redacts_progress_and_trace_args(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_create_session,
+        mock_stage_input,
+        _mock_cleanup,
+        _mock_persist,
+    ):
+        from app.services.default_agent_constants import DEFAULT_AGENT_RUNTIME_ADAPTER, DEFAULT_AGENT_SKILL_ID
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+
+        secret = "SECRET_LIVE_DRAFT_BODY_SHOULD_NOT_BE_OBSERVED"
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
+                sandbox_staged_dir=staged_root,
+            )
+            mock_stage_input.return_value = input_dir
+            mock_create_session.return_value = _FakeToolRuntimeSession()
+            mock_call_llm.side_effect = [
+                {
+                    "content": "",
+                    "tool_calls": [
+                        _tool_call(
+                            "update_rich_document_draft",
+                            {
+                                "action": "start",
+                                "title": "用药分析报告",
+                                "output_path": "/output/report.md",
+                            },
+                            call_id="call-start",
+                        ),
+                    ],
+                },
+                {
+                    "content": "",
+                    "tool_calls": [
+                        _tool_call(
+                            "update_rich_document_draft",
+                            {
+                                "action": "append",
+                                "draft_id": "draft-does-not-exist",
+                                "markdown_delta": secret,
+                            },
+                            call_id="call-append",
+                        ),
+                    ],
+                },
+                {"content": "done", "tool_calls": []},
+            ]
+            events: list[dict] = []
+            transient_events: list[dict] = []
+
+            result = run_tool_runtime_agent(
+                run_id="run-live-draft-redaction",
+                system_prompt="system",
+                user_input="create live report",
+                bound_files=[],
+                agent_policy={"max_steps": 4},
+                version_meta={
+                    "bundle_root_path": "/bundle",
+                    "skill_id": DEFAULT_AGENT_SKILL_ID,
+                    "runtime_adapter": DEFAULT_AGENT_RUNTIME_ADAPTER,
+                },
+                progress_callback=events.append,
+                transient_event_callback=transient_events.append,
+            )
+
+        self.assertEqual(result["output"], "done")
+        started = [event for event in events if event["event_type"] == "tool_call_started" and event["label"] == "update_rich_document_draft"]
+        self.assertEqual(len(started), 2)
+        append_args = started[1]["payload"]["args"]
+        self.assertEqual(append_args["markdown_delta"], {"chars": len(secret)})
+        observed = json.dumps({"events": events, "trace": result["trace"]}, ensure_ascii=False)
+        self.assertNotIn(secret, observed)
+
     @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
     @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
     @patch("app.services.sandbox_backend_adapter.create_sandbox_session")

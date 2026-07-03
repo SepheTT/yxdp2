@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import os
+import queue
 import re
 import time
 import uuid
@@ -2022,6 +2023,7 @@ def _build_default_agent_input_text(history: list[dict], user_message: str) -> s
 
 _DEFAULT_AGENT_PROJECTION_MIN_CHARS = 1200
 _DEFAULT_AGENT_PROJECTION_MIN_LINES = 18
+_DEFAULT_AGENT_BRIDGE_FAILURE_TEXT_MAX_CHARS = 50000
 _DEFAULT_AGENT_PROJECTABLE_CONTENT_TYPES = {"markdown", "text"}
 _DEFAULT_AGENT_FILE_PROJECTABLE_EXTENSIONS = {".md", ".markdown", ".txt"}
 _DEFAULT_AGENT_RICH_PROJECTION_MODE = "rich_summary_plus_artifact"
@@ -2295,15 +2297,106 @@ def build_default_agent_artifact_preview_metadata(
     artifact_id = str(meta.get("artifact_id") or "").strip()
     if not artifact_id:
         return None
-    preview_seed = f"{tool_call_id}:{run_id}:{artifact_path}:{artifact_id}"
+    try:
+        from app.services.tool_runtime.rich_document_draft_tools import build_document_preview_id
+
+        preview_id = build_document_preview_id(
+            tool_call_id=tool_call_id,
+            run_id=run_id,
+            output_path=artifact_path,
+        )
+    except Exception:
+        preview_seed = f"{tool_call_id}:{run_id}:{artifact_path}"
+        preview_id = f"preview-{uuid.uuid5(uuid.NAMESPACE_URL, preview_seed).hex[:16]}"
     return {
-        "preview_id": f"preview-{uuid.uuid5(uuid.NAMESPACE_URL, preview_seed).hex[:16]}",
+        "preview_id": preview_id,
         "title": str(meta.get("title") or artifact.get("name") or Path(artifact_path).name or "生成结果"),
         "content_type": content_type,
         "language": content_type,
         "artifact_path": artifact_path,
         "artifact_id": artifact_id,
     }
+
+
+def _default_agent_rich_finish_payload(tool_result_data: dict, artifact_preview: dict | None) -> dict | None:
+    if not artifact_preview:
+        return None
+    projection = tool_result_data.get("answer_projection")
+    if not isinstance(projection, dict):
+        return None
+    if projection.get("mode") != _DEFAULT_AGENT_RICH_PROJECTION_MODE:
+        return None
+    rich_artifacts = projection.get("rich_artifacts")
+    if not isinstance(rich_artifacts, list) or not rich_artifacts:
+        return None
+    rich_primary_id = str(projection.get("rich_primary_id") or "").strip()
+    primary = next(
+        (
+            entry for entry in rich_artifacts
+            if isinstance(entry, dict) and str(entry.get("id") or "") == rich_primary_id
+        ),
+        None,
+    )
+    if not isinstance(primary, dict):
+        return None
+    if primary.get("renderer") != "document.v1" or primary.get("artifact_type") != "document":
+        return None
+    artifact_id = str(projection.get("artifact_id") or artifact_preview.get("artifact_id") or "").strip()
+    if not artifact_id:
+        return None
+    return {
+        "projection_mode": _DEFAULT_AGENT_RICH_PROJECTION_MODE,
+        "rich_primary_id": rich_primary_id,
+        "rich_artifacts": rich_artifacts,
+    }
+
+
+def _default_agent_bridge_failure_draft_text(actual_run_id: str, tool_result_data: dict) -> str:
+    for artifact in list(tool_result_data.get("artifacts") or []):
+        if not isinstance(artifact, dict):
+            continue
+        path = _effective_default_agent_artifact_path(artifact)
+        if Path(path).suffix.lower() not in {".md", ".markdown", ".txt"}:
+            continue
+        content = _read_default_agent_run_artifact_text(actual_run_id, artifact)
+        if content and content.strip():
+            return content.strip()
+    return ""
+
+
+def _default_agent_bridge_failure_preview_error(
+    *,
+    tool_call_id: str,
+    run_id: str,
+    tool_result_data: dict,
+) -> dict | None:
+    for artifact in list(tool_result_data.get("artifacts") or []):
+        if not isinstance(artifact, dict):
+            continue
+        path = _effective_default_agent_artifact_path(artifact)
+        suffix = Path(path).suffix.lower()
+        if suffix not in {".md", ".markdown", ".txt"}:
+            continue
+        try:
+            from app.services.tool_runtime.rich_document_draft_tools import build_document_preview_id
+
+            preview_id = build_document_preview_id(
+                tool_call_id=tool_call_id,
+                run_id=run_id,
+                output_path=path,
+            )
+        except Exception:
+            preview_seed = f"{tool_call_id}:{run_id}:{path}"
+            preview_id = f"preview-{uuid.uuid5(uuid.NAMESPACE_URL, preview_seed).hex[:16]}"
+        content_type = "text" if suffix == ".txt" else "markdown"
+        return {
+            "preview_id": preview_id,
+            "title": str(artifact.get("name") or Path(path).name or "文档草稿"),
+            "content_type": content_type,
+            "language": content_type,
+            "artifact_path": path,
+        }
+    return None
 
 
 def project_default_agent_answer(
@@ -2524,6 +2617,51 @@ async def _handle_default_agent_turn(
 
         _skill_result_holder: dict = {}
         _skill_error_holder: list = []
+        _transient_events: "queue.Queue[dict]" = queue.Queue(maxsize=128)
+        _transient_closed = False
+        _transient_overflow_reported = False
+
+        def _transient_event_callback(event: dict) -> None:
+            nonlocal _transient_overflow_reported
+            if _transient_closed or not isinstance(event, dict):
+                return
+            try:
+                _transient_events.put_nowait(event)
+            except queue.Full:
+                if _transient_overflow_reported:
+                    return
+                _transient_overflow_reported = True
+                try:
+                    _transient_events.get_nowait()
+                except queue.Empty:
+                    pass
+                safe_event = {
+                    "type": "artifact_preview",
+                    "phase": "error",
+                    "source": "default_agent",
+                    "toolCallId": str(event.get("toolCallId") or tool_call_id),
+                    "runId": str(event.get("runId") or run_id_override),
+                    "previewId": str(event.get("previewId") or ""),
+                    "title": str(event.get("title") or "文档草稿"),
+                    "contentType": "markdown",
+                    "language": "markdown",
+                    "artifactPath": str(event.get("artifactPath") or ""),
+                    "message": "实时草稿事件过多，已停止继续追加预览；最终结果仍会正常生成。",
+                }
+                if safe_event["previewId"] and safe_event["artifactPath"]:
+                    try:
+                        _transient_events.put_nowait(safe_event)
+                    except queue.Full:
+                        pass
+
+        def _drain_transient_events() -> list[dict]:
+            drained: list[dict] = []
+            while True:
+                try:
+                    drained.append(_transient_events.get_nowait())
+                except queue.Empty:
+                    break
+            return drained
 
         def _run_skill_in_thread() -> None:
             from app.services.general_run_lifecycle_service import run_heartbeat_sync
@@ -2541,10 +2679,12 @@ async def _handle_default_agent_turn(
                         options_override={
                             "_source": "default_agent_chat",
                             "chat_session_id": session_id,
+                            "chat_tool_call_id": tool_call_id,
                         },
                         run_id_override=run_id_override,
                         lifecycle_enforcement="active_published",
                         run_purpose="agent_chat",
+                        transient_event_callback=_transient_event_callback,
                     )
             except ValueError as e:
                 if str(e).upper() == "SERVICE_UNAVAILABLE":
@@ -2559,10 +2699,14 @@ async def _handle_default_agent_turn(
 
         while not future.done():
             if await request.is_disconnected():
+                _transient_closed = True
                 future.cancel()
                 logger.info("Client disconnected during default agent run_id=%s", run_id_override)
                 return
             await asyncio.sleep(1)
+            transient_batch = _drain_transient_events()
+            if transient_batch:
+                yield format_data_part(transient_batch)
             if not future.done():
                 try:
                     with get_conn() as progress_conn:
@@ -2578,6 +2722,10 @@ async def _handle_default_agent_turn(
                     logger.exception("failed to stream default agent progress for run_id=%s", run_id_override)
                 yield format_keepalive()
 
+        transient_batch = _drain_transient_events()
+        if transient_batch:
+            yield format_data_part(transient_batch)
+
         try:
             with get_conn() as progress_conn:
                 progress_events = list_general_run_events(
@@ -2590,6 +2738,10 @@ async def _handle_default_agent_turn(
                 yield format_run_progress(tool_call_id, run_id_override, progress_events)
         except Exception:
             logger.exception("failed to flush default agent progress for run_id=%s", run_id_override)
+
+        transient_batch = _drain_transient_events()
+        if transient_batch:
+            yield format_data_part(transient_batch)
 
         if _skill_error_holder:
             raise _skill_error_holder[0]
@@ -2662,6 +2814,7 @@ async def _handle_default_agent_turn(
             _hide_default_agent_rich_sidecar_artifacts(tool_result_data, error_code="sidecar_split_failed")
             rich_sidecar_split = None
 
+        bridge_failed = False
         try:
             from app.services.chat_inline_artifact_service import bridge_run_artifacts_to_session
 
@@ -2678,12 +2831,34 @@ async def _handle_default_agent_turn(
             if _metas:
                 tool_result_data["artifact_metas"] = _metas
         except Exception:
+            bridge_failed = True
             logger.exception(
                 "default-agent: bridge_run_artifacts_to_session failed (session=%s)", session_id
             )
 
         projected_answer = {"assistant_text": str(user_visible_output or tool_result_data.get("output") or "Agent 执行完成。")[:2000], "projected": False}
-        if rich_sidecar_split and rich_sidecar_split.get("sidecar_artifact"):
+        skip_projection = False
+        bridge_failure_preview_error: dict | None = None
+        if bridge_failed and rich_sidecar_split and rich_sidecar_split.get("sidecar_artifact"):
+            draft_text = _default_agent_bridge_failure_draft_text(actual_run_id, tool_result_data)
+            note = "\n\n[Artifact 附加失败] 完整 Artifact 未能写入会话文件，因此这里保留可见草稿内容。"
+            if draft_text:
+                projected_answer = {
+                    "assistant_text": f"{draft_text[:_DEFAULT_AGENT_BRIDGE_FAILURE_TEXT_MAX_CHARS]}{note}",
+                    "projected": False,
+                }
+            else:
+                projected_answer = {
+                    "assistant_text": "文档草稿已生成，但 Artifact 附加失败，且服务器未能读取草稿内容。请重试生成。",
+                    "projected": False,
+                }
+            bridge_failure_preview_error = _default_agent_bridge_failure_preview_error(
+                tool_call_id=tool_call_id,
+                run_id=actual_run_id,
+                tool_result_data=tool_result_data,
+            )
+            skip_projection = True
+        if not skip_projection and rich_sidecar_split and rich_sidecar_split.get("sidecar_artifact"):
             try:
                 with get_conn() as _rich_projection_conn:
                     rich_projected_answer = project_rich_default_agent_answer(
@@ -2705,13 +2880,13 @@ async def _handle_default_agent_turn(
                     session_id,
                     actual_run_id,
                 )
-        if not projected_answer.get("projected"):
+        if not skip_projection and not projected_answer.get("projected"):
             projected_answer = project_default_agent_answer(
                 user_visible_output=user_visible_output,
                 tool_result_data=tool_result_data,
                 artifact_metas=list(tool_result_data.get("artifact_metas") or []),
             )
-        if not projected_answer.get("projected"):
+        if not skip_projection and not projected_answer.get("projected"):
             try:
                 with get_conn() as _projection_conn:
                     file_projected_answer = project_file_backed_default_agent_answer(
@@ -2761,6 +2936,19 @@ async def _handle_default_agent_turn(
                 can_auto_open=False,
             )
 
+        if bridge_failure_preview_error:
+            yield format_artifact_preview_event(
+                phase="error",
+                tool_call_id=tool_call_id,
+                run_id=actual_run_id,
+                preview_id=bridge_failure_preview_error["preview_id"],
+                title=bridge_failure_preview_error["title"],
+                content_type=bridge_failure_preview_error["content_type"],
+                language=bridge_failure_preview_error["language"],
+                artifact_path=bridge_failure_preview_error["artifact_path"],
+                message="Artifact 附加失败，最终消息已保留可见草稿内容。",
+            )
+
         yield format_tool_result(tool_call_id, tool_result_json)
 
         if artifact_preview:
@@ -2774,6 +2962,8 @@ async def _handle_default_agent_turn(
                 language=artifact_preview["language"],
                 artifact_path=artifact_preview["artifact_path"],
                 artifact_id=artifact_preview["artifact_id"],
+                status="finalized",
+                **(_default_agent_rich_finish_payload(tool_result_data, artifact_preview) or {}),
             )
 
         duration_ms = int((_time.time() - t0) * 1000)

@@ -81,6 +81,13 @@ from app.services.tool_runtime.rich_artifact_tools import (
     build_rich_artifact_tool_specs,
     redact_create_rich_artifact_args,
 )
+from app.services.tool_runtime.rich_document_draft_tools import (
+    UPDATE_RICH_DOCUMENT_DRAFT_TOOL_NAME,
+    build_rich_document_draft_tool_catalog,
+    build_rich_document_draft_tool_specs,
+    redact_update_rich_document_draft_args,
+    redact_update_rich_document_draft_result,
+)
 from app.services.web_search_provider_service import is_web_search_provider_enabled
 from app.services.tool_runtime.task_tools import (
     TASK_TOOL_NAMES,
@@ -1496,6 +1503,8 @@ def _build_tool_runtime_tool_set(
     if _is_default_agent_chat_substrate(dispatch_ctx.version_meta):
         specs.extend(build_rich_artifact_tool_specs())
         catalog.update(build_rich_artifact_tool_catalog())
+        specs.extend(build_rich_document_draft_tool_specs())
+        catalog.update(build_rich_document_draft_tool_catalog())
     host_tools = load_tool_runtime_tools(dispatch_ctx.version_meta.get("tool_runtime_tools_json"))
     enabled_tools = set((host_tools or {}).get("enabled_tools") or [])
     if "search_skill_kb" in enabled_tools:
@@ -1728,6 +1737,8 @@ def _tool_result_preview_json(tool_name: str, tool_payload: dict[str, Any]) -> s
         preview_payload = redact_web_search_trace_payload(tool_payload)
     elif tool_name in {QUERY_SQLITE_READONLY_TOOL_NAME, VALIDATE_JSON_SCHEMA_TOOL_NAME}:
         preview_payload = redact_file_tool_trace_payload(tool_name, tool_payload)
+    elif tool_name == UPDATE_RICH_DOCUMENT_DRAFT_TOOL_NAME:
+        preview_payload = redact_update_rich_document_draft_result(tool_payload)
     else:
         preview_payload = tool_payload
     return json.dumps(preview_payload, ensure_ascii=False)[:800]
@@ -1736,6 +1747,8 @@ def _tool_result_preview_json(tool_name: str, tool_payload: dict[str, Any]) -> s
 def _tool_args_for_observability(tool_name: str, tool_args: dict[str, Any]) -> dict[str, Any]:
     if tool_name == CREATE_RICH_ARTIFACT_TOOL_NAME:
         return redact_create_rich_artifact_args(tool_args)
+    if tool_name == UPDATE_RICH_DOCUMENT_DRAFT_TOOL_NAME:
+        return redact_update_rich_document_draft_args(tool_args)
     return tool_args
 
 
@@ -1876,6 +1889,12 @@ def _tool_runtime_progress_display(
         ).strip()
         summary = " · ".join(part for part in (title, artifact_type, _runtime_filename_only(fallback)) if part)
         return {"display_title": "创建 Artifact", "display_summary": summary or "生成可展示结果"}
+    if tool_name == UPDATE_RICH_DOCUMENT_DRAFT_TOOL_NAME:
+        action = str(tool_args.get("action") or tool_payload.get("action") or "").strip()
+        title = str(tool_args.get("title") or tool_payload.get("title") or "").strip()
+        path = str(tool_args.get("output_path") or tool_payload.get("artifact_path") or "").strip()
+        parts = [part for part in (title, _runtime_filename_only(path), action) if part]
+        return {"display_title": "更新文档草稿", "display_summary": " · ".join(parts) or "实时生成文档"}
     if tool_name == "list_files":
         path = str(tool_args.get("path") or tool_payload.get("path") or "")
         entries = tool_payload.get("entries")
@@ -2717,6 +2736,7 @@ def run_tool_runtime_agent(
     llm_config: Optional[dict] = None,
     runtime_files: list[dict] | None = None,
     progress_callback: Optional[Callable[[dict[str, Any]], None]] = None,
+    transient_event_callback: Optional[Callable[[dict[str, Any]], None]] = None,
     evidence_convergence: dict | None = None,
     run_tool_context: RunToolContext | None = None,
     host_conn: Any | None = None,
@@ -2888,7 +2908,9 @@ def run_tool_runtime_agent(
                 yibao_runtime_active=yibao_runtime_active,
                 host_conn=host_conn,
                 sandbox_manager=sandbox_manager,
+                transient_event_callback=transient_event_callback,
             )
+            setattr(dispatch_ctx, "run_id", run_id)
             try:
                 dispatch_ctx.orchestration_state.max_child_runs = int(
                     agent_policy.get("max_child_skill_runs_per_parent", 2)
@@ -3252,6 +3274,7 @@ def run_tool_runtime_agent(
 
                     function = tool_call.get("function", {})
                     tool_name = function.get("name", "")
+                    setattr(dispatch_ctx, "current_tool_call_id", str(tool_call.get("id") or ""))
                     try:
                         tool_args = json.loads(function.get("arguments") or "{}")
                     except (json.JSONDecodeError, TypeError) as exc:

@@ -5,6 +5,7 @@
 import {
   buildDefaultAgentProducerSelectedPanelData,
   buildDefaultAgentRichPanelData,
+  buildDefaultAgentRichPanelDataFromProjection,
   buildRunSkillAutoOpenPanelData,
   buildRunSkillPanelData,
   collectHiddenPinnedRunDownloads,
@@ -398,6 +399,38 @@ test("rich file panel data carries source file download target", () => {
     runId: "run-file",
     filename: "exports/medications.csv",
   });
+});
+
+test("finish rich projection normalizes raw entries and derives capabilities", () => {
+  const panel = buildDefaultAgentRichPanelDataFromProjection({
+    mode: "rich_summary_plus_artifact",
+    artifact_id: "art-doc",
+    rich_primary_id: "doc",
+    rich_artifacts: [{
+      id: "doc",
+      role: "primary",
+      artifact_type: "document",
+      renderer: "document.v1",
+      title: "用药分析报告",
+      capabilities: { copy: "none", download: "none", edit: "none", export: [], viewSource: false },
+      source: {
+        kind: "path",
+        path: "report.md",
+        artifact_id: "art-doc",
+        content_type: "markdown",
+      },
+      fallback: {
+        kind: "path",
+        path: "report.md",
+        artifact_id: "art-doc",
+        content_type: "markdown",
+      },
+    }],
+  }, "default-agent-live", "run-doc");
+
+  assert(panel?.richArtifact?.renderer === "document.v1");
+  assert(panel?.richArtifact?.capabilities.copy === "rendered");
+  assert(panel?.storedArtifact?.filename === "report.md");
 });
 
 test("rich producer-selected helper rejects artifact id mismatch", () => {
