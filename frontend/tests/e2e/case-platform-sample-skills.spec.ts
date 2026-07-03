@@ -59,10 +59,6 @@ const SAMPLE_CODES = {
 const TERMINAL_STATUSES = new Set(["success", "failed", "blocked"]);
 const frontendDir = path.resolve(__dirname, "../..");
 const env = loadE2EEnv(frontendDir);
-// Tiny one-page PDF with extractable text. Case runner accepts clinical PDFs;
-// the scenario-specific text below is also copied into manual notes.
-const SAMPLE_CASE_PDF_BASE64 =
-  "JVBERi0xLjcKJcK1wrYKJSBXcml0dGVuIGJ5IE11UERGIDEuMjcuMgoKMSAwIG9iago8PC9UeXBlL0NhdGFsb2cvUGFnZXMgMiAwIFIvSW5mbzw8L1Byb2R1Y2VyKE11UERGIDEuMjcuMik+Pj4+CmVuZG9iagoKMiAwIG9iago8PC9UeXBlL1BhZ2VzL0NvdW50IDEvS2lkc1s0IDAgUl0+PgplbmRvYmoKCjMgMCBvYmoKPDwvRm9udDw8L2hlbHYgNSAwIFI+Pj4+CmVuZG9iagoKNCAwIG9iago8PC9UeXBlL1BhZ2UvTWVkaWFCb3hbMCAwIDU5NSA4NDJdL1JvdGF0ZSAwL1Jlc291cmNlcyAzIDAgUi9QYXJlbnQgMiAwIFIvQ29udGVudHNbNiAwIFJdPj4KZW5kb2JqCgo1IDAgb2JqCjw8L1R5cGUvRm9udC9TdWJ0eXBlL1R5cGUxL0Jhc2VGb250L0hlbHZldGljYS9FbmNvZGluZy9XaW5BbnNpRW5jb2Rpbmc+PgplbmRvYmoKCjYgMCBvYmoKPDwvTGVuZ3RoIDIyOS9GaWx0ZXIvRmxhdGVEZWNvZGU+PgpzdHJlYW0KeNotT7FORCEQ7PkKahMVlmUWkouF0cbOhO5iYe5BrtDCxu93Fi8bArs7M8yEn/A8Qo6JlaNJNEUc3+HxOr9+Y5Y4VjyftCBbQZVUEy58K4BlgkOS1iLqG2JwmO83TlXx9DHeQor3GQ/aWhwv4XyigvM7KqapJBzkbQ5v87ugNJlUzgpOm3WqVhOynFPIXfC9aedenM1yzQlzBroVounQusztYtx5juOGKzcPW8ez8YfOPH33hYrLJ8QuGOcVF84XvVZL7LN9snPX7qNB6LrTNbkb/a8+9/FEzRNtH68jvIc/EaJUdQplbmRzdHJlYW0KZW5kb2JqCgp4cmVmCjAgNwowMDAwMDAwMDAwIDY1NTM1IGYgCjAwMDAwMDAwNDIgMDAwMDAgbiAKMDAwMDAwMDEyMCAwMDAwMCBuIAowMDAwMDAwMTcyIDAwMDAwIG4gCjAwMDAwMDAyMTMgMDAwMDAgbiAKMDAwMDAwMDMyMCAwMDAwMCBuIAowMDAwMDAwNDA5IDAwMDAwIG4gCgp0cmFpbGVyCjw8L1NpemUgNy9Sb290IDEgMCBSL0lEWzw2MDAxQzI4MTA1NkJDMkJCQzM4OEMzQUI3REMyODQwRT48MTZFMURGQTk4Q0EyMjhEQTlENkVDMTc5NkRBMkQ5OEI+XT4+CnN0YXJ0eHJlZgo3MDcKJSVFT0YK";
 
 let api: APIRequestContext;
 let sampleSkills: SampleSkillsFixture;
@@ -155,15 +151,12 @@ async function waitForSampleSkills(apiContext: APIRequestContext, timeoutMs = 30
 }
 
 async function extractRunId(page: Page): Promise<string> {
-  const statusCard = page.getByTestId("skill-run-status-card");
-  await expect(statusCard).toContainText(
-    /run_id:\s*[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i,
-    { timeout: 15_000 },
-  );
-  const text = await statusCard.textContent();
-  const matched = text?.match(/run_id:\s*([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i);
+  const detailLink = page.getByTestId("open-review-detail-link");
+  await expect(detailLink).toHaveAttribute("href", /\/skill-runs\/[0-9a-f-]{36}$/i, { timeout: 15_000 });
+  const href = await detailLink.getAttribute("href");
+  const matched = href?.match(/\/skill-runs\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i);
   if (!matched) {
-    throw new Error(`无法从状态卡里提取 run_id。原始文本: ${text || "<empty>"}`);
+    throw new Error(`无法从运行详情链接提取 run_id。href: ${href || "<empty>"}`);
   }
   return matched[1];
 }
@@ -197,22 +190,12 @@ async function openUnifiedRunPage(page: Page, skillId: string): Promise<void> {
   await expect(page.getByTestId("unified-skill-run-page")).toBeVisible();
 }
 
-async function submitCaseRun(page: Page, fileName: string, content: string): Promise<string> {
-  await page.getByTestId("case-file-input").setInputFiles({
-    name: fileName,
-    mimeType: "application/pdf",
-    buffer: Buffer.from(SAMPLE_CASE_PDF_BASE64, "base64"),
-  });
-  await page.locator("#patient-id-masked").fill("CASE-E2E-001");
-  await page.locator("#chief-complaint").fill("头晕伴乏力 3 天");
-  await page.locator("#known-allergies").fill("青霉素");
-  await page.locator("#comorbidities").fill("房颤\n高血压\n消化道出血史");
-  await page.locator("#manual-notes").fill(
-    `Playwright 验收病例，用于验证统一 /skill-runs case runner。\n${content}`,
-  );
-  await page.getByTestId("create-run-button").click();
-  await expect(page.getByTestId("skill-run-status-card")).toBeVisible();
-  return extractRunId(page);
+async function expectCreateRunBlocked(page: Page, message: string): Promise<void> {
+  const createButton = page.getByTestId("create-run-button");
+  const blockedMessage = createButton.locator("xpath=../following-sibling::p");
+
+  await expect(blockedMessage).toHaveText(message);
+  await expect(createButton).toBeDisabled();
 }
 
 test.describe("case platform sample skills acceptance", () => {
@@ -231,8 +214,8 @@ test.describe("case platform sample skills acceptance", () => {
   test("general sample skill runs through unified page", async ({ page }) => {
     await openUnifiedRunPage(page, sampleSkills.directory.skill_id);
 
-    await expect(page.getByTestId("skill-scope-badge")).toHaveText("General Runner");
-    await expect(page.getByText("data_source")).toBeVisible();
+    await expect(page.getByTestId("skill-scope-badge")).toHaveText("通用运行");
+    await expect(page.getByText("可选择数据表")).toBeVisible();
     await expect(page.locator("#query")).toBeVisible();
 
     await page.locator("#query").fill("帮我查神经内科护士站电话");
@@ -252,75 +235,28 @@ test.describe("case platform sample skills acceptance", () => {
   test("legacy /skill-run route now renders the unified runner shell", async ({ page }) => {
     await page.goto(`/skill-run/${sampleSkills.chartQc.skill_id}`);
     await expect(page.getByTestId("unified-skill-run-page")).toBeVisible();
-    await expect(page.getByTestId("skill-scope-badge")).toHaveText("Case Runner");
+    await expect(page.getByTestId("skill-scope-badge")).toHaveText("病例运行");
   });
 
-  test("medication sample skill creates a case run and opens review detail", async ({ page }) => {
+  test("medication sample skill shows case workflow gate on unified page", async ({ page }) => {
     await openUnifiedRunPage(page, sampleSkills.medication.skill_id);
 
-    await expect(page.getByTestId("skill-scope-badge")).toHaveText("Case Runner");
-    await expect(page.getByText("patient_facts", { exact: true })).toBeVisible();
-    await expect(page.getByText("clinical_typing", { exact: true })).toBeVisible();
-    await expect(page.getByText("missing_critical_info", { exact: true })).toBeVisible();
-    await expect(page.getByText("reference_kb", { exact: true })).toBeVisible();
-
-    const runId = await submitCaseRun(
-      page,
-      "medication-case.pdf",
-      [
-        "患者，男，68岁。",
-        "主诉：头晕伴乏力3天。",
-        "既往史：房颤、高血压、上消化道出血史。",
-        "现病史：入院后持续头晕，近期口服阿司匹林100mg qd、氯吡格雷75mg qd、奥美拉唑40mg qd。",
-        "辅助检查：Hb 98g/L，肌酐 88umol/L。",
-      ].join("\n"),
-    );
-    const detail = await waitForRunTerminal(api, runId, 210_000);
-
-    expect(detail.runner_scope).toBe("case");
-    expect(detail.status).toBe("success");
-    expect(detail.analysis_result).toBeTruthy();
-
-    await expect(page.getByTestId("skill-run-status-badge")).toHaveText(/^(success|成功)$/, { timeout: 15_000 });
-    await expect(page.getByTestId("open-review-detail-link")).toBeVisible({ timeout: 15_000 });
-
-    await page.getByTestId("open-review-detail-link").click();
-    await expect(page).toHaveURL(new RegExp(`/skill-runs/${runId}$`));
-    await expect(page.getByText("任务概览")).toBeVisible();
-    await expect(page.getByText("结构化 Findings", { exact: true }).first()).toBeVisible();
+    await expect(page.getByTestId("skill-scope-badge")).toHaveText("病例运行");
+    await expect(page.getByTestId("case-run-alert")).toBeVisible();
+    await expect(page.getByTestId("case-file-input")).toBeVisible();
+    await expect(page.locator("#patient-id-masked")).toBeVisible();
+    await expect(page.getByText("知识库范围", { exact: true })).toBeVisible();
+    await expectCreateRunBlocked(page, "该技能属于循证医学点评，需要进入点评流程执行");
   });
 
-  test("chart qc sample skill loads required assets and completes a case run", async ({ page }) => {
+  test("chart qc sample skill shows case workflow gate on unified page", async ({ page }) => {
     await openUnifiedRunPage(page, sampleSkills.chartQc.skill_id);
 
-    await expect(page.getByTestId("skill-scope-badge")).toHaveText("Case Runner");
-    await expect(page.getByText("rule_assets")).toBeVisible();
-    await expect(page.getByText("reference_kb")).toBeVisible();
-    await expect(page.getByText("clinical_phase_draft")).toBeVisible();
-
-    const runId = await submitCaseRun(
-      page,
-      "chart-qc-case.pdf",
-      [
-        "患者，女，57岁。",
-        "现病史：因胸闷不适入院。",
-        "既往史：高血压。",
-        "入院记录中未见完整过敏史描述，病程记录较简略。",
-        "当前医嘱：阿托伐他汀20mg qn。",
-      ].join("\n"),
-    );
-    const detail = await waitForRunTerminal(api, runId, 210_000);
-
-    expect(detail.runner_scope).toBe("case");
-    expect(detail.status).toBe("success");
-    expect(detail.analysis_result).toBeTruthy();
-
-    await expect(page.getByTestId("skill-run-status-badge")).toHaveText(/^(success|成功)$/, { timeout: 15_000 });
-    await expect(page.getByTestId("open-review-detail-link")).toBeVisible({ timeout: 15_000 });
-
-    await page.getByTestId("open-review-detail-link").click();
-    await expect(page).toHaveURL(new RegExp(`/skill-runs/${runId}$`));
-    await expect(page.getByText("任务概览")).toBeVisible();
-    await expect(page.getByText("结构化 Findings", { exact: true }).first()).toBeVisible();
+    await expect(page.getByTestId("skill-scope-badge")).toHaveText("病例运行");
+    await expect(page.getByTestId("case-run-alert")).toBeVisible();
+    await expect(page.getByTestId("case-file-input")).toBeVisible();
+    await expect(page.getByText("规则范围选择", { exact: true })).toBeVisible();
+    await expect(page.getByText("知识库范围", { exact: true })).toBeVisible();
+    await expectCreateRunBlocked(page, "该技能属于循证医学点评，需要进入点评流程执行");
   });
 });
