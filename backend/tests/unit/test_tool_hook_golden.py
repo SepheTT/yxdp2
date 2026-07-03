@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import inspect
 import sys
 import unittest
 from pathlib import Path
@@ -57,10 +56,6 @@ from app.services.tool_runtime.rich_document_draft_tools import (  # noqa: E402
 from app.services.tool_runtime.run_tool_context import RunToolContext  # noqa: E402
 from app.services.tool_runtime.sandbox_dispatch_context import SandboxDispatchContext  # noqa: E402
 from app.services.tool_runtime.search_skill_kb_tool import build_search_skill_kb_runtime_tool  # noqa: E402
-
-
-def _expects_tool_set(func) -> bool:
-    return next(iter(inspect.signature(func).parameters), "") == "tool_set"
 
 
 def _dispatch_ctx() -> SandboxDispatchContext:
@@ -145,21 +140,15 @@ def _make_tool_set():
 
 
 def _call_args(tool_name: str, args: dict) -> dict:
-    if _expects_tool_set(_tool_args_for_observability):
-        return _tool_args_for_observability(_make_tool_set(), tool_name, args)
-    return _tool_args_for_observability(tool_name, args)
+    return _tool_args_for_observability(_make_tool_set(), tool_name, args)
 
 
 def _call_result(tool_name: str, payload: dict) -> str:
-    if _expects_tool_set(_tool_result_preview_json):
-        return _tool_result_preview_json(_make_tool_set(), tool_name, payload)
-    return _tool_result_preview_json(tool_name, payload)
+    return _tool_result_preview_json(_make_tool_set(), tool_name, payload)
 
 
 def _call_display(tool_name: str, args: dict, payload: dict | None = None) -> dict:
-    if _expects_tool_set(_tool_runtime_progress_display):
-        return _tool_runtime_progress_display(_make_tool_set(), tool_name, args, payload)
-    return _tool_runtime_progress_display(tool_name, args, payload)
+    return _tool_runtime_progress_display(_make_tool_set(), tool_name, args, payload)
 
 
 def _call_event_display(
@@ -169,9 +158,7 @@ def _call_event_display(
     *,
     suffix: str = "",
 ) -> dict:
-    if _expects_tool_set(_tool_runtime_event_display_payload):
-        return _tool_runtime_event_display_payload(_make_tool_set(), tool_name, args, payload, suffix=suffix)
-    return _tool_runtime_event_display_payload(tool_name, args, payload, suffix=suffix)
+    return _tool_runtime_event_display_payload(_make_tool_set(), tool_name, args, payload, suffix=suffix)
 
 
 ARGS_CASES = [

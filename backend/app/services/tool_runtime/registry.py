@@ -123,6 +123,14 @@ def _host_network_tool_allowed(
 
 @dataclass(frozen=True)
 class ToolBuilder:
+    """Runtime tool catalog entry.
+
+    Tool-specific observability belongs here rather than in the runner. Tools
+    with long or sensitive args/results should declare redact_args and/or
+    redact_result so general_run_events and trace previews do not persist raw
+    content. display_projection is the product-facing progress text hook.
+    """
+
     schema: dict
     build_executor: Callable[[RunToolContext, SandboxDispatchContext], ToolExecutor]
     redact_args: RedactArgs | None = None
