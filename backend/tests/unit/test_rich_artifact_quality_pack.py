@@ -126,6 +126,24 @@ class TestRichArtifactQualityPack(unittest.TestCase):
         self.assertIn("## Visual Review Screenshots", markdown)
         self.assertIn("adoption `report`", markdown)
 
+    def test_render_markdown_includes_live_document_ux_summary_when_present(self):
+        summary = {
+            "passed": True,
+            "generated_at": "2026-07-03T00:00:00Z",
+            "output_dir": "/tmp/pack",
+            "adoption": {"passed_count": 1, "scenario_count": 1, "rich_hit_count": 1, "failed": []},
+            "ux": {"passed_count": 1, "result_count": 1, "file_downloads": [], "failed": []},
+            "visual_review": {"screenshots": []},
+            "scenarios": [],
+            "live_document_ux": {"passed": True, "passed_count": 2, "result_count": 2, "failed": []},
+        }
+
+        markdown = quality_pack.render_markdown(summary)
+
+        self.assertIn("Live document UX: 2/2", markdown)
+        self.assertIn("## Live Document UX", markdown)
+        self.assertIn("- Status: PASS", markdown)
+
 
 if __name__ == "__main__":
     unittest.main()

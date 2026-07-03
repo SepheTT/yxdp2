@@ -457,7 +457,14 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
   // ─── Render ─────────────────────────────────────────────────
 
   return (
-    <Artifact>
+    <Artifact
+      data-testid="artifact-panel"
+      data-artifact-id={data.artifactId}
+      data-live-preview-id={data.livePreviewId}
+      data-live-status={data.liveStatus}
+      data-rich-artifact-renderer={data.richArtifact?.renderer}
+      data-rich-artifact-surface={data.richArtifact?.artifactType}
+    >
       <ArtifactHeader>
         <div className="min-w-0">
           <ArtifactTitle className="truncate">
@@ -506,7 +513,7 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
           )}
           {liveReadOnly && (
             <div className="mt-1 space-y-0.5">
-              <p className="text-xs text-muted-foreground">临时预览 · {liveStatusLabel}</p>
+              <p className="text-xs text-muted-foreground" data-testid="artifact-live-status">临时预览 · {liveStatusLabel}</p>
               {data.liveArtifactPath ? (
                 <p className="truncate text-xs text-muted-foreground/80">{data.liveArtifactPath}</p>
               ) : null}
