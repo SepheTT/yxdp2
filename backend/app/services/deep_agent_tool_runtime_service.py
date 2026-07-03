@@ -73,7 +73,12 @@ from app.services.tool_runtime.file_tools import (
     VALIDATE_JSON_SCHEMA_TOOL_NAME,
     build_file_tool_catalog,
     build_file_tool_specs,
+    redact_file_tool_args,
     redact_file_tool_trace_payload,
+)
+from app.services.tool_runtime.sandbox_tool_redaction import (
+    redact_execute_command_args,
+    redact_write_file_args,
 )
 from app.services.tool_runtime.rich_artifact_tools import (
     CREATE_RICH_ARTIFACT_TOOL_NAME,
@@ -1755,6 +1760,12 @@ def _tool_args_for_observability(tool_name: str, tool_args: dict[str, Any]) -> d
         return redact_create_rich_artifact_args(tool_args)
     if tool_name == UPDATE_RICH_DOCUMENT_DRAFT_TOOL_NAME:
         return redact_update_rich_document_draft_args(tool_args)
+    if tool_name == "write_file":
+        return redact_write_file_args(tool_args)
+    if tool_name == "execute_command":
+        return redact_execute_command_args(tool_args)
+    if tool_name == QUERY_SQLITE_READONLY_TOOL_NAME:
+        return redact_file_tool_args(tool_name, tool_args)
     return tool_args
 
 
@@ -2011,9 +2022,8 @@ def _record_required_coverage_event(
 ) -> None:
     """Capture untruncated dispatch-time tool args for observe-only coverage."""
 
-    observed_args = _tool_args_for_observability(tool_name, tool_args)
     try:
-        args_copy = json.loads(json.dumps(observed_args, ensure_ascii=False))
+        args_copy = json.loads(json.dumps(tool_args, ensure_ascii=False))
     except (TypeError, ValueError):
         args_copy = {str(key): str(value) for key, value in tool_args.items()}
     dispatch_ctx.coverage_events.append(
