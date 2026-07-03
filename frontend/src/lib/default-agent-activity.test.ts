@@ -73,6 +73,24 @@ async function run() {
     );
   });
 
+  await test("does not compact parsed warning counts or blocked results", () => {
+    for (const parsedResult of [
+      { run_id: "run-default-agent", warnings: 2 },
+      { run_id: "run-default-agent", warnings: { count: 1 } },
+      { run_id: "run-default-agent", blocked: true },
+    ]) {
+      assert.equal(
+        isSafeToCompactDefaultAgentActivity({
+          isComplete: true,
+          parsedResult: parsedResult as any,
+          runProgress: progress(),
+        }),
+        false,
+        JSON.stringify(parsedResult),
+      );
+    }
+  });
+
   await test("does not compact warning run status or warning event type", () => {
     assert.equal(
       isSafeToCompactDefaultAgentActivity({

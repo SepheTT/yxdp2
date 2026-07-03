@@ -490,6 +490,111 @@ class TestDefaultAgentAnswerProjection(unittest.TestCase):
         self.assertIn("服务器未能读取草稿内容", final_text)
         self.assertNotIn("[Artifact 附加失败]", final_text)
 
+    def test_default_agent_cancelled_run_marks_live_document_preview_cancelled(self):
+        import asyncio
+        from contextlib import nullcontext
+
+        from app.api.v1.chat import _handle_default_agent_turn
+
+        class FakeRequest:
+            async def is_disconnected(self) -> bool:
+                return False
+
+        mock_conn = MagicMock()
+        mock_conn.__enter__ = MagicMock(return_value=mock_conn)
+        mock_conn.__exit__ = MagicMock(return_value=False)
+
+        def fake_fetch_one(_conn, query, _params=()):
+            sql = str(query)
+            if "MAX(seq)" in sql:
+                return {"max_seq": 0}
+            if "SELECT output, status, error_text FROM general_runs" in sql:
+                return {"output": "用户已取消。", "status": "cancelled", "error_text": "user_stop"}
+            return {}
+
+        def fake_run_skill_sync(*_args, **kwargs):
+            emit = kwargs.get("transient_event_callback")
+            self.assertTrue(callable(emit))
+            emit({
+                "type": "artifact_preview",
+                "phase": "start",
+                "source": "default_agent",
+                "toolCallId": "default-agent-s1-1",
+                "runId": "run-cancelled",
+                "previewId": "preview-cancelled",
+                "renderer": "document.v1",
+                "title": "取消测试草稿",
+                "contentType": "markdown",
+                "language": "markdown",
+                "artifactPath": "cancelled-report.md",
+                "canAutoOpen": True,
+            })
+            return {
+                "run_id": "run-cancelled",
+                "status": "cancelled",
+                "error": "user_stop",
+                "output": "用户已取消。",
+                "artifacts": [],
+            }
+
+        with patch("app.api.v1.chat.get_conn", return_value=mock_conn), \
+             patch("app.api.v1.chat.fetch_all", return_value=[]), \
+             patch("app.api.v1.chat.fetch_one", side_effect=fake_fetch_one), \
+             patch("app.api.v1.chat.append_message"), \
+             patch("app.api.v1.chat.append_tool_result_if_absent"), \
+             patch("app.api.v1.chat.list_general_run_events", return_value=[]), \
+             patch("app.services.default_agent_chat_service.ensure_default_agent_chat_skill", return_value={
+                 "skill_id": "default-agent",
+                 "skill_name": "Default Agent Chat",
+                 "runtime_mode": "deep_agent",
+             }), \
+             patch("app.services.general_run_lifecycle_service.run_heartbeat_sync", return_value=nullcontext()), \
+             patch("app.services.general_task_service.run_skill_sync", side_effect=fake_run_skill_sync), \
+             patch("app.services.chat_inline_artifact_service.build_skill_tool_result", return_value={
+                 "skill_name": "Default Agent",
+                 "output": "用户已取消。",
+                 "output_format": "markdown",
+                 "run_id": "run-cancelled",
+                 "artifacts": [],
+             }), \
+             patch("app.services.chat_inline_artifact_service.bridge_run_artifacts_to_session", return_value=[]):
+
+            async def collect() -> list[str]:
+                chunks: list[str] = []
+                async for chunk in _handle_default_agent_turn(
+                    session_id="s1",
+                    session={"session_id": "s1"},
+                    user_message="请输出长报告",
+                    user_id="u1",
+                    is_admin=False,
+                    request=FakeRequest(),
+                ):
+                    chunks.append(chunk)
+                return chunks
+
+            chunks = asyncio.run(collect())
+
+        data_parts = []
+        for chunk in chunks:
+            if chunk.startswith("2:"):
+                payload = json.loads(chunk[2:].strip())
+                if isinstance(payload, list):
+                    data_parts.extend(item for item in payload if isinstance(item, dict))
+
+        cancelled_events = [
+            item for item in data_parts
+            if item.get("type") == "artifact_preview" and item.get("phase") == "cancelled"
+        ]
+        self.assertEqual(len(cancelled_events), 1)
+        self.assertEqual(cancelled_events[0]["previewId"], "preview-cancelled")
+        self.assertEqual(cancelled_events[0]["artifactPath"], "cancelled-report.md")
+        self.assertEqual(cancelled_events[0]["status"], "cancelled")
+        finish_events = [
+            item for item in data_parts
+            if item.get("type") == "artifact_preview" and item.get("phase") == "finish"
+        ]
+        self.assertEqual(finish_events, [])
+
     def test_artifact_preview_metadata_rejects_ambiguous_or_non_preview_files(self):
         from app.api.v1.chat import build_default_agent_artifact_preview_metadata
 

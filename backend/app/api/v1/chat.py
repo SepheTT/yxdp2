@@ -2414,6 +2414,36 @@ def _default_agent_bridge_failure_preview_error(
     return None
 
 
+def _default_agent_live_preview_terminal_event(
+    preview: dict | None,
+    *,
+    phase: str,
+    status: str,
+    message: str,
+) -> dict | None:
+    if not isinstance(preview, dict):
+        return None
+    preview_id = str(preview.get("previewId") or preview.get("preview_id") or "").strip()
+    artifact_path = str(preview.get("artifactPath") or preview.get("artifact_path") or "").strip()
+    if not preview_id or not artifact_path:
+        return None
+    return {
+        "type": "artifact_preview",
+        "phase": phase,
+        "source": "default_agent",
+        "toolCallId": str(preview.get("toolCallId") or preview.get("tool_call_id") or "").strip(),
+        "runId": str(preview.get("runId") or preview.get("run_id") or "").strip(),
+        "previewId": preview_id,
+        "title": str(preview.get("title") or "文档草稿"),
+        "contentType": str(preview.get("contentType") or preview.get("content_type") or "markdown"),
+        "language": str(preview.get("language") or "markdown"),
+        "artifactPath": artifact_path,
+        "renderer": "document.v1",
+        "status": status,
+        "message": message,
+    }
+
+
 def project_default_agent_answer(
     *,
     user_visible_output: str,
@@ -2566,6 +2596,7 @@ async def _handle_default_agent_turn(
     last_progress_seq = 0
     executor: concurrent.futures.ThreadPoolExecutor | None = None
     future: concurrent.futures.Future | None = None
+    last_live_document_preview: dict | None = None
 
     def _persist_error_text(message: str) -> None:
         try:
@@ -2637,9 +2668,25 @@ async def _handle_default_agent_turn(
         _transient_overflow_reported = False
 
         def _transient_event_callback(event: dict) -> None:
-            nonlocal _transient_overflow_reported
+            nonlocal _transient_overflow_reported, last_live_document_preview
             if _transient_closed or not isinstance(event, dict):
                 return
+            if (
+                event.get("type") == "artifact_preview"
+                and event.get("source") == "default_agent"
+                and event.get("renderer") == "document.v1"
+                and event.get("previewId")
+                and event.get("artifactPath")
+            ):
+                last_live_document_preview = {
+                    "toolCallId": str(event.get("toolCallId") or tool_call_id),
+                    "runId": str(event.get("runId") or run_id_override),
+                    "previewId": str(event.get("previewId") or ""),
+                    "title": str(event.get("title") or "文档草稿"),
+                    "contentType": str(event.get("contentType") or "markdown"),
+                    "language": str(event.get("language") or "markdown"),
+                    "artifactPath": str(event.get("artifactPath") or ""),
+                }
             try:
                 _transient_events.put_nowait(event)
             except queue.Full:
@@ -2854,6 +2901,7 @@ async def _handle_default_agent_turn(
         projected_answer = {"assistant_text": str(user_visible_output or tool_result_data.get("output") or "Agent 执行完成。")[:2000], "projected": False}
         skip_projection = False
         bridge_failure_preview_error: dict | None = None
+        live_preview_terminal_event: dict | None = None
         if bridge_failed and rich_sidecar_split and rich_sidecar_split.get("sidecar_artifact"):
             draft_text = _default_agent_bridge_failure_draft_text(actual_run_id, tool_result_data)
             projected_answer = {
@@ -2866,6 +2914,20 @@ async def _handle_default_agent_turn(
                 tool_result_data=tool_result_data,
             )
             skip_projection = True
+        elif run_status.strip().lower() == "cancelled":
+            live_preview_terminal_event = _default_agent_live_preview_terminal_event(
+                last_live_document_preview,
+                phase="cancelled",
+                status="cancelled",
+                message="已取消生成，保留最后可见草稿。",
+            )
+        elif run_status.strip().lower() in {"failed", "error"} or run_error_text.strip():
+            live_preview_terminal_event = _default_agent_live_preview_terminal_event(
+                last_live_document_preview,
+                phase="error",
+                status="error",
+                message="文档草稿生成失败，保留最后可见草稿。",
+            )
         if not skip_projection and rich_sidecar_split and rich_sidecar_split.get("sidecar_artifact"):
             try:
                 with get_conn() as _rich_projection_conn:
@@ -2931,7 +2993,7 @@ async def _handle_default_agent_turn(
                 tool_call_id=tool_call_id,
             )
 
-        if artifact_preview:
+        if artifact_preview and not live_preview_terminal_event:
             yield format_artifact_preview_event(
                 phase="start",
                 tool_call_id=tool_call_id,
@@ -2956,10 +3018,12 @@ async def _handle_default_agent_turn(
                 artifact_path=bridge_failure_preview_error["artifact_path"],
                 message="Artifact 附加失败，最终消息已保留可见草稿内容。",
             )
+        elif live_preview_terminal_event:
+            yield format_data_part([live_preview_terminal_event])
 
         yield format_tool_result(tool_call_id, tool_result_json)
 
-        if artifact_preview:
+        if artifact_preview and not live_preview_terminal_event:
             yield format_artifact_preview_event(
                 phase="finish",
                 tool_call_id=tool_call_id,
@@ -3004,6 +3068,14 @@ async def _handle_default_agent_turn(
                     yield format_run_progress(tool_call_id, run_id_override, progress_events)
             except Exception:
                 logger.debug("default agent error-path progress flush failed for run_id=%s", run_id_override)
+        live_preview_error = _default_agent_live_preview_terminal_event(
+            last_live_document_preview,
+            phase="error",
+            status="error",
+            message="Agent 执行失败，保留最后可见草稿。",
+        )
+        if live_preview_error:
+            yield format_data_part([live_preview_error])
         yield format_text_delta(error_text)
         yield format_finish(finish_reason="error")
     finally:

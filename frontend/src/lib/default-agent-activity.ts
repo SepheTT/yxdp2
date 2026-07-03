@@ -26,7 +26,8 @@ export function isSafeToCompactDefaultAgentActivity(params: {
   if (!params.isComplete) return false;
 
   const parsed = params.parsedResult as (RunSkillResultPayload & Record<string, unknown>) | null;
-  if (Array.isArray(parsed?.warnings) && parsed.warnings.length > 0) return false;
+  if (hasSignal(parsed?.warnings)) return false;
+  if (hasSignal(parsed?.blocked)) return false;
   if (typeof parsed?.error === "string" && parsed.error.trim()) return false;
   if (typeof parsed?.error_text === "string" && parsed.error_text.trim()) return false;
 

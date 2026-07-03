@@ -1477,14 +1477,20 @@ def _resolve_file_tools_enabled(
     agent_policy: dict[str, Any],
     warnings: list[str],
 ) -> tuple[bool, bool]:
-    validation_tools_enabled = bool((agent_policy or {}).get("validation_tools_enabled"))
+    validation_policy_enabled = bool((agent_policy or {}).get("validation_tools_enabled"))
     sqlite_policy_enabled = bool((agent_policy or {}).get("sqlite_tools_enabled"))
     sqlite_tools_enabled = False
+    validation_tools_enabled = False
     if sqlite_policy_enabled:
         if bool(getattr(get_settings(), "tool_runtime_sqlite_tools_enabled", False)):
             sqlite_tools_enabled = True
         else:
             warnings.append("tool_runtime_sqlite_tools_disabled")
+    if validation_policy_enabled:
+        if bool(getattr(get_settings(), "tool_runtime_validation_tools_enabled", False)):
+            validation_tools_enabled = True
+        else:
+            warnings.append("tool_runtime_validation_tools_disabled")
     return sqlite_tools_enabled, validation_tools_enabled
 
 
