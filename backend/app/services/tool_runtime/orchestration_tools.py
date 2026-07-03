@@ -87,13 +87,16 @@ def display_list_skills(args: dict[str, Any], payload: dict[str, Any] | None = N
             "suppress_suffix": True,
         }
     total = payload.get("total")
-    if isinstance(total, (int, float)) and not isinstance(total, bool):
+    if total is not None and isinstance(total, (int, float)) and not isinstance(total, bool):
         return {
             "display_title": "已找到可用能力",
             "display_summary": f"找到 {int(total)} 个可用能力",
             "suppress_suffix": True,
         }
-    return {"display_title": "查找合适的能力", "display_summary": f"查找可用能力{suffix}"}
+    display = {"display_title": "查找合适的能力", "display_summary": f"查找可用能力{suffix}"}
+    if total is not None:
+        display["suppress_suffix"] = True
+    return display
 
 
 def display_run_skill(args: dict[str, Any], payload: dict[str, Any] | None = None) -> dict[str, str]:

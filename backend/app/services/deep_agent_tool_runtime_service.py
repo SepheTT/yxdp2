@@ -1787,8 +1787,9 @@ def _tool_runtime_event_display_payload(
     *,
     suffix: str = "",
 ) -> dict[str, str]:
-    display = dict(tool_set.display(tool_name, tool_args, tool_payload) or {"display_title": f"调用工具：{tool_name or '未知工具'}"})
-    suppress_suffix = bool(display.pop("suppress_suffix", False))
+    display = dict(_tool_runtime_progress_display(tool_set, tool_name, tool_args, tool_payload))
+    display_meta = dict(tool_set.display(tool_name, tool_args, tool_payload) or {})
+    suppress_suffix = bool(display_meta.pop("suppress_suffix", False))
     if suffix and display.get("display_title") and not suppress_suffix:
         display = {**display, "display_title": f"{display['display_title']}{suffix}"}
     return display

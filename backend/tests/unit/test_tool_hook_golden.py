@@ -353,6 +353,7 @@ DISPLAY_STATUS_CASES = [
 SUFFIX_CASES = [
     ("list_skills_repeat_suffix_suppressed", "list_skills", {}, {"ok": False, "code": "list_skills_repeat_limit", "display_summary": "请从已有候选中选择"}, "失败", {"display_title": "已找到候选能力", "display_summary": "请从已有候选中选择"}),
     ("list_skills_total_suffix_suppressed", "list_skills", {"keyword": "ppi"}, {"ok": True, "total": 3}, "完成", {"display_title": "已找到可用能力", "display_summary": "找到 3 个可用能力"}),
+    ("list_skills_string_total_suffix_suppressed", "list_skills", {"keyword": "ppi"}, {"ok": True, "total": "3"}, "完成", {"display_title": "查找合适的能力", "display_summary": "查找可用能力 · ppi"}),
     ("execute_suffix_added", "execute_command", {"command": "python3 /skill/scripts/validate_result.py /output/result.json"}, {"ok": True}, "完成", {"display_title": "校验输出结果完成", "display_summary": "result.json"}),
 ]
 
@@ -380,7 +381,7 @@ class TestToolHookGolden(unittest.TestCase):
             + len(SUFFIX_CASES)
             + len(AUTO_BOOTSTRAP_CASES)
         )
-        self.assertEqual(total, 50)
+        self.assertEqual(total, 51)
 
     def test_args_golden(self):
         for name, tool_name, args, expected in ARGS_CASES:

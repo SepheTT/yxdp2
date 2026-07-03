@@ -144,6 +144,26 @@
 - Runner old-call assertion passed:
   - no legacy two-argument calls remain for the migrated helper signatures.
 
+### Final Review Fixup
+
+- Restored `list_skills` suffix suppression to the baseline rule: `total is not None`.
+  - Numeric totals still show `找到 N 个可用能力`.
+  - Non-numeric totals suppress event suffix while keeping the default discovery display.
+- Updated `_tool_runtime_event_display_payload` so returned display text comes through `_tool_runtime_progress_display(tool_set, ...)`.
+- Added golden case:
+  - `list_skills_string_total_suffix_suppressed`
+  - payload: `{"ok": true, "total": "3"}`
+  - expected: no completion suffix.
+- Golden case count is now 51.
+- Rerun evidence:
+  - `backend.tests.unit.test_tool_hook_golden`
+  - `Ran 7 tests in 0.017s`
+  - `OK`
+- Full focused backend regression rerun:
+  - `Ran 276 tests in 46.274s`
+  - `OK (skipped=1)`
+- `git diff --check` passed.
+
 ## Scope Discipline
 
 - No checkpoint E migration.
