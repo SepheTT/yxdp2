@@ -2024,6 +2024,10 @@ def _build_default_agent_input_text(history: list[dict], user_message: str) -> s
 _DEFAULT_AGENT_PROJECTION_MIN_CHARS = 1200
 _DEFAULT_AGENT_PROJECTION_MIN_LINES = 18
 _DEFAULT_AGENT_BRIDGE_FAILURE_TEXT_MAX_CHARS = 50000
+_DEFAULT_AGENT_BRIDGE_FAILURE_NOTE = "\n\n[Artifact 附加失败] 完整 Artifact 未能写入会话文件，因此这里保留可见草稿内容。"
+_DEFAULT_AGENT_BRIDGE_FAILURE_TRUNCATED_NOTE = (
+    "\n\n[内容已截断] 草稿超过 50000 字，本消息仅保留前 50000 字。"
+)
 _DEFAULT_AGENT_PROJECTABLE_CONTENT_TYPES = {"markdown", "text"}
 _DEFAULT_AGENT_FILE_PROJECTABLE_EXTENSIONS = {".md", ".markdown", ".txt"}
 _DEFAULT_AGENT_RICH_PROJECTION_MODE = "rich_summary_plus_artifact"
@@ -2362,6 +2366,17 @@ def _default_agent_bridge_failure_draft_text(actual_run_id: str, tool_result_dat
         if content and content.strip():
             return content.strip()
     return ""
+
+
+def _default_agent_bridge_failure_assistant_text(draft_text: str) -> str:
+    draft_text = str(draft_text or "").strip()
+    if not draft_text:
+        return "文档草稿已生成，但 Artifact 附加失败，且服务器未能读取草稿内容。请重试生成。"
+    truncated = len(draft_text) > _DEFAULT_AGENT_BRIDGE_FAILURE_TEXT_MAX_CHARS
+    visible_text = draft_text[:_DEFAULT_AGENT_BRIDGE_FAILURE_TEXT_MAX_CHARS]
+    if truncated:
+        visible_text = f"{visible_text}{_DEFAULT_AGENT_BRIDGE_FAILURE_TRUNCATED_NOTE}"
+    return f"{visible_text}{_DEFAULT_AGENT_BRIDGE_FAILURE_NOTE}"
 
 
 def _default_agent_bridge_failure_preview_error(
@@ -2841,17 +2856,10 @@ async def _handle_default_agent_turn(
         bridge_failure_preview_error: dict | None = None
         if bridge_failed and rich_sidecar_split and rich_sidecar_split.get("sidecar_artifact"):
             draft_text = _default_agent_bridge_failure_draft_text(actual_run_id, tool_result_data)
-            note = "\n\n[Artifact 附加失败] 完整 Artifact 未能写入会话文件，因此这里保留可见草稿内容。"
-            if draft_text:
-                projected_answer = {
-                    "assistant_text": f"{draft_text[:_DEFAULT_AGENT_BRIDGE_FAILURE_TEXT_MAX_CHARS]}{note}",
-                    "projected": False,
-                }
-            else:
-                projected_answer = {
-                    "assistant_text": "文档草稿已生成，但 Artifact 附加失败，且服务器未能读取草稿内容。请重试生成。",
-                    "projected": False,
-                }
+            projected_answer = {
+                "assistant_text": _default_agent_bridge_failure_assistant_text(draft_text),
+                "projected": False,
+            }
             bridge_failure_preview_error = _default_agent_bridge_failure_preview_error(
                 tool_call_id=tool_call_id,
                 run_id=actual_run_id,

@@ -439,6 +439,7 @@ class TestDefaultAgentAnswerProjection(unittest.TestCase):
         self.assertGreater(len(final_text), 5000)
         self.assertIn("第 200 段", final_text)
         self.assertIn("[Artifact 附加失败]", final_text)
+        self.assertNotIn("[内容已截断]", final_text)
         self.assertNotIn("请在面板中查看完整内容", final_text)
 
         data_parts = []
@@ -465,6 +466,29 @@ class TestDefaultAgentAnswerProjection(unittest.TestCase):
             if item.get("type") == "artifact_preview" and item.get("phase") == "finish"
         ]
         self.assertEqual(finish_events, [])
+
+    def test_default_agent_bridge_failure_assistant_text_marks_truncation(self):
+        from app.api.v1.chat import (
+            _DEFAULT_AGENT_BRIDGE_FAILURE_TEXT_MAX_CHARS,
+            _default_agent_bridge_failure_assistant_text,
+        )
+
+        draft_text = "甲" * (_DEFAULT_AGENT_BRIDGE_FAILURE_TEXT_MAX_CHARS + 25)
+
+        final_text = _default_agent_bridge_failure_assistant_text(draft_text)
+
+        self.assertIn("[内容已截断]", final_text)
+        self.assertIn("[Artifact 附加失败]", final_text)
+        self.assertTrue(final_text.startswith("甲" * 100))
+        self.assertNotIn("请在面板中查看完整内容", final_text)
+
+    def test_default_agent_bridge_failure_assistant_text_empty_draft(self):
+        from app.api.v1.chat import _default_agent_bridge_failure_assistant_text
+
+        final_text = _default_agent_bridge_failure_assistant_text("")
+
+        self.assertIn("服务器未能读取草稿内容", final_text)
+        self.assertNotIn("[Artifact 附加失败]", final_text)
 
     def test_artifact_preview_metadata_rejects_ambiguous_or_non_preview_files(self):
         from app.api.v1.chat import build_default_agent_artifact_preview_metadata
