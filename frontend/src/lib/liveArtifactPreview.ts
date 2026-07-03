@@ -161,7 +161,14 @@ export function reduceLiveArtifactPreviewEvent(
       message: undefined,
     };
   } else if (event.phase === "finish") {
-    if (typeof event.artifactId !== "string" || !event.artifactId) return state;
+    if (typeof event.artifactId !== "string" || !event.artifactId) {
+      next = {
+        ...base,
+        status: "error",
+        canAutoOpen: false,
+        message: "未能保存最终 Artifact，已保留当前预览内容。",
+      };
+    } else {
     next = {
       ...base,
       status: "finalized",
@@ -172,6 +179,7 @@ export function reduceLiveArtifactPreviewEvent(
       richPrimaryId: typeof event.richPrimaryId === "string" ? event.richPrimaryId : previous?.richPrimaryId,
       richArtifacts: Array.isArray(event.richArtifacts) ? event.richArtifacts : previous?.richArtifacts,
     };
+    }
   } else {
     next = {
       ...base,

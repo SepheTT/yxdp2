@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { shouldKeepOptimisticArtifactContent } from "./artifact-panel-content";
+import { isSilentEmptyFetch, shouldKeepOptimisticArtifactContent } from "./artifact-panel-content";
 
 function test(name: string, fn: () => void) {
   try {
@@ -44,4 +44,11 @@ test("does not keep optimistic content when there is no optimistic content", () 
   );
 });
 
-console.log("3 passed, 0 failed");
+test("detects silent empty persisted fetch only when both sources are empty", () => {
+  assert.equal(isSilentEmptyFetch("", ""), true);
+  assert.equal(isSilentEmptyFetch("", "local preview"), false);
+  assert.equal(isSilentEmptyFetch("authoritative content", ""), false);
+  assert.equal(isSilentEmptyFetch("authoritative content", "local preview"), false);
+});
+
+console.log("4 passed, 0 failed");

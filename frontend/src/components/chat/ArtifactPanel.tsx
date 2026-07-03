@@ -22,7 +22,7 @@ import { CodeArtifact } from "./CodeArtifact";
 import { MarkdownRenderer } from "./MarkdownRenderer";
 import { RichArtifactView } from "./rich-artifacts";
 import { wrapHtmlArtifact } from "./wrapHtmlArtifact";
-import { shouldKeepOptimisticArtifactContent } from "./artifact-panel-content";
+import { isSilentEmptyFetch, shouldKeepOptimisticArtifactContent } from "./artifact-panel-content";
 
 import type { PlateArtifactApi } from "./PlateMarkdownRenderer";
 import type { RichArtifactEntry } from "@/lib/rich-artifacts";
@@ -188,6 +188,10 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
             optimisticContent: data.code,
           })) {
             setStoredLoadError("Artifact 内容暂时为空，已保留打开时的预览内容。");
+            return;
+          }
+          if (isSilentEmptyFetch(resp.content_text, data.code)) {
+            setStoredLoadError("内容暂时不可用，可能已被清理。请重新生成或查看消息原文。");
             return;
           }
           setStoredLoadError(null);

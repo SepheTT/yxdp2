@@ -127,6 +127,25 @@ test("finish marks finalized and produces persisted panel data", () => {
   assert(panel?.type === "markdown");
 });
 
+test("finish without artifact id marks running preview as error", () => {
+  let state: LiveArtifactPreviewState = reduceLiveArtifactPreviewEvent({}, startEvent);
+  state = reduceLiveArtifactPreviewEvent(state, {
+    ...startEvent,
+    phase: "delta",
+    seq: 1,
+    appendMarkdown: "draft",
+  });
+  state = reduceLiveArtifactPreviewEvent(state, {
+    ...startEvent,
+    phase: "finish",
+  });
+
+  const preview = state["preview-1"];
+  assert(preview.status === "error");
+  assert(preview.lastGoodContent === "draft");
+  assert(preview.message?.includes("未能保存") === true);
+});
+
 test("error and cancelled preserve last good content", () => {
   let cancelledState: LiveArtifactPreviewState = reduceLiveArtifactPreviewEvent({}, startEvent);
   cancelledState = {
