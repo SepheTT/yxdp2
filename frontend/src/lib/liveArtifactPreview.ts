@@ -53,6 +53,12 @@ export type LiveArtifactPreview = {
 
 export type LiveArtifactPreviewState = Record<string, LiveArtifactPreview>;
 
+const TERMINAL_PREVIEW_STATUSES: ReadonlySet<ArtifactPreviewStatus> = new Set([
+  "finalized",
+  "error",
+  "cancelled",
+]);
+
 function isPreviewContentType(value: unknown): value is "markdown" | "text" {
   return value === "markdown" || value === "text";
 }
@@ -85,6 +91,8 @@ export function reduceLiveArtifactPreviewEvent(
   if (!key) return state;
 
   if (event.phase === "snapshot") {
+    const previous = state[key.previewId];
+    if (previous && TERMINAL_PREVIEW_STATUSES.has(previous.status)) return state;
     // C3-lite does not implement content snapshots. Ignore defensively.
     return state;
   }
@@ -92,6 +100,7 @@ export function reduceLiveArtifactPreviewEvent(
   if (event.phase === "delta") {
     const previous = state[key.previewId];
     if (!previous) return state;
+    if (TERMINAL_PREVIEW_STATUSES.has(previous.status)) return state;
     const seq = typeof event.seq === "number" && Number.isFinite(event.seq) ? event.seq : 0;
     if (seq <= previous.lastSeq) return state;
     const delta = typeof event.appendMarkdown === "string" ? event.appendMarkdown : "";
@@ -108,6 +117,7 @@ export function reduceLiveArtifactPreviewEvent(
   }
 
   const previous = state[key.previewId];
+  if (previous && TERMINAL_PREVIEW_STATUSES.has(previous.status)) return state;
   const contentType = isPreviewContentType(event.contentType)
     ? event.contentType
     : previous?.contentType;

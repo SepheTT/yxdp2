@@ -128,29 +128,108 @@ test("finish marks finalized and produces persisted panel data", () => {
 });
 
 test("error and cancelled preserve last good content", () => {
-  let state: LiveArtifactPreviewState = reduceLiveArtifactPreviewEvent({}, startEvent);
-  state = {
-    ...state,
+  let cancelledState: LiveArtifactPreviewState = reduceLiveArtifactPreviewEvent({}, startEvent);
+  cancelledState = {
+    ...cancelledState,
     "preview-1": {
-      ...state["preview-1"],
+      ...cancelledState["preview-1"],
       lastGoodContent: "current content",
     },
   };
+  cancelledState = reduceLiveArtifactPreviewEvent(cancelledState, {
+    ...startEvent,
+    phase: "cancelled",
+    message: "用户已取消",
+  });
+  assert(cancelledState["preview-1"].status === "cancelled");
+  assert(cancelledState["preview-1"].lastGoodContent === "current content");
+
+  let errorState: LiveArtifactPreviewState = reduceLiveArtifactPreviewEvent({}, startEvent);
+  errorState = {
+    ...errorState,
+    "preview-1": {
+      ...errorState["preview-1"],
+      lastGoodContent: "current content",
+    },
+  };
+  errorState = reduceLiveArtifactPreviewEvent(errorState, {
+    ...startEvent,
+    phase: "error",
+    message: "失败",
+  });
+  assert(errorState["preview-1"].status === "error");
+  assert(errorState["preview-1"].lastGoodContent === "current content");
+});
+
+test("terminal states ignore late delta finish start and snapshot events", () => {
+  let state: LiveArtifactPreviewState = reduceLiveArtifactPreviewEvent({}, startEvent);
+  state = reduceLiveArtifactPreviewEvent(state, {
+    ...startEvent,
+    phase: "delta",
+    seq: 1,
+    appendMarkdown: "first",
+  });
   state = reduceLiveArtifactPreviewEvent(state, {
     ...startEvent,
     phase: "cancelled",
     message: "用户已取消",
   });
-  assert(state["preview-1"].status === "cancelled");
-  assert(state["preview-1"].lastGoodContent === "current content");
+  const cancelled = state;
 
-  state = reduceLiveArtifactPreviewEvent(state, {
+  assert(reduceLiveArtifactPreviewEvent(cancelled, {
+    ...startEvent,
+    phase: "delta",
+    seq: 2,
+    appendMarkdown: " late",
+  }) === cancelled);
+  assert(reduceLiveArtifactPreviewEvent(cancelled, {
+    ...startEvent,
+    phase: "finish",
+    artifactId: "artifact-late",
+  }) === cancelled);
+  assert(reduceLiveArtifactPreviewEvent(cancelled, {
+    ...startEvent,
+    phase: "start",
+    title: "late start",
+  }) === cancelled);
+  assert(reduceLiveArtifactPreviewEvent(cancelled, {
+    ...startEvent,
+    phase: "snapshot",
+    content: "late snapshot",
+  }) === cancelled);
+  assert(cancelled["preview-1"].status === "cancelled");
+  assert(cancelled["preview-1"].lastGoodContent === "first");
+
+  let errorState: LiveArtifactPreviewState = reduceLiveArtifactPreviewEvent({}, startEvent);
+  errorState = reduceLiveArtifactPreviewEvent(errorState, {
     ...startEvent,
     phase: "error",
     message: "失败",
   });
-  assert(state["preview-1"].status === "error");
-  assert(state["preview-1"].lastGoodContent === "current content");
+  assert(reduceLiveArtifactPreviewEvent(errorState, {
+    ...startEvent,
+    phase: "finish",
+    artifactId: "artifact-late",
+  }) === errorState);
+  assert(reduceLiveArtifactPreviewEvent(errorState, {
+    ...startEvent,
+    phase: "delta",
+    seq: 1,
+    appendMarkdown: "late",
+  }) === errorState);
+
+  let finalized: LiveArtifactPreviewState = reduceLiveArtifactPreviewEvent({}, startEvent);
+  finalized = reduceLiveArtifactPreviewEvent(finalized, {
+    ...startEvent,
+    phase: "finish",
+    artifactId: "artifact-1",
+  });
+  assert(reduceLiveArtifactPreviewEvent(finalized, {
+    ...startEvent,
+    phase: "delta",
+    seq: 1,
+    appendMarkdown: "late",
+  }) === finalized);
 });
 
 test("live panel data uses live artifact id and status", () => {
