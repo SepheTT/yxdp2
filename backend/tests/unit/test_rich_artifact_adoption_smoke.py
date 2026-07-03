@@ -105,6 +105,19 @@ class TestRichArtifactAdoptionSmoke(unittest.TestCase):
         self.assertEqual(result["status"], "rich_without_tool")
         self.assertFalse(result["passed"])
 
+    def test_document_rich_can_be_authored_by_live_draft_tool(self):
+        result = smoke.classify_result(
+            scenario(expected_surface="document"),
+            payload=rich_payload(artifact_type="document", chart_kind=None),
+            assistant_text="短答",
+            create_rich_artifact_used=False,
+            update_rich_document_draft_used=True,
+            receipt={"passed": True},
+        )
+
+        self.assertEqual(result["status"], "rich_hit")
+        self.assertTrue(result["passed"])
+
     def test_wrong_chart_kind_is_wrong_surface(self):
         result = smoke.classify_result(
             scenario(expected_surface="chart", expected_chart_kind="pie"),
