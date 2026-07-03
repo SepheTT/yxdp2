@@ -530,7 +530,17 @@ def classify_result(
                 "reason": f"expected chart_kind={scenario.expected_chart_kind}, got {chart_kind or 'unknown'}",
             }
         if scenario.requires_create_tool and not create_rich_artifact_used:
-            return {"status": "rich_without_tool", "passed": False, "reason": "rich projection exists but create_rich_artifact was not observed"}
+            document_live_draft_authoring = bool(
+                scenario.expected_surface == "document"
+                and update_rich_document_draft_used
+                and not scenario.forbids_live_document_draft
+            )
+            if not document_live_draft_authoring:
+                return {
+                    "status": "rich_without_tool",
+                    "passed": False,
+                    "reason": "rich projection exists but no accepted rich artifact authoring tool was observed",
+                }
         return {"status": "rich_hit", "passed": True, "reason": "expected rich artifact surface was produced"}
 
     if rich_validation and rich_validation.get("valid") is False:
