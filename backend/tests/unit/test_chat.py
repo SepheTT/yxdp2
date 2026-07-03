@@ -347,6 +347,125 @@ class TestDefaultAgentAnswerProjection(unittest.TestCase):
         self.assertEqual(bridge_payload["rich_artifact_sidecar"]["paths"], ["artifact_manifest.json"])
         self.assertEqual(bridge_payload["rich_artifact_sidecar"]["error_codes"], ["sidecar_split_failed"])
 
+    def test_default_agent_turn_bridge_failure_keeps_draft_visible_and_marks_preview_error(self):
+        import asyncio
+        from contextlib import nullcontext
+
+        from app.api.v1.chat import _handle_default_agent_turn
+        from app.services.tool_runtime.rich_document_draft_tools import build_document_preview_id
+
+        class FakeRequest:
+            async def is_disconnected(self) -> bool:
+                return False
+
+        draft_text = "\n".join(f"第 {i} 段：这是桥接失败时必须保留的长草稿内容。" for i in range(1, 260))
+        self.assertGreater(len(draft_text), 5000)
+        tool_result_payload = {
+            "skill_name": "Default Agent",
+            "output": "已生成报告，最终内容见 Artifact。",
+            "output_format": "markdown",
+            "run_id": "run-1",
+            "artifacts": [
+                {"name": "medications.md", "path": "medications.md"},
+                {"name": "artifact_manifest.json", "path": "artifact_manifest.json"},
+            ],
+        }
+        sidecar_split = {
+            "sidecar_artifact": {"name": "artifact_manifest.json", "path": "artifact_manifest.json"},
+            "user_artifacts": [{"name": "medications.md", "path": "medications.md"}],
+            "hidden_sidecar_paths": ["artifact_manifest.json"],
+            "manifest_content": "{}",
+            "errors": [],
+        }
+        mock_conn = MagicMock()
+        mock_conn.__enter__ = MagicMock(return_value=mock_conn)
+        mock_conn.__exit__ = MagicMock(return_value=False)
+
+        def fake_fetch_one(_conn, query, _params=()):
+            sql = str(query)
+            if "MAX(seq)" in sql:
+                return {"max_seq": 0}
+            if "SELECT output, status, error_text FROM general_runs" in sql:
+                return {"output": "已生成报告，最终内容见 Artifact。", "status": "success", "error_text": ""}
+            return {}
+
+        def fake_read_artifact(_run_id, artifact):
+            path = str((artifact or {}).get("path") or (artifact or {}).get("name") or "")
+            if path == "medications.md":
+                return draft_text
+            return "{}"
+
+        with patch("app.api.v1.chat.get_conn", return_value=mock_conn), \
+             patch("app.api.v1.chat.fetch_all", return_value=[]), \
+             patch("app.api.v1.chat.fetch_one", side_effect=fake_fetch_one), \
+             patch("app.api.v1.chat.append_message"), \
+             patch("app.api.v1.chat.append_tool_result_if_absent"), \
+             patch("app.api.v1.chat.list_general_run_events", return_value=[]), \
+             patch("app.services.default_agent_chat_service.ensure_default_agent_chat_skill", return_value={
+                 "skill_id": "default-agent",
+                 "skill_name": "Default Agent Chat",
+                 "runtime_mode": "deep_agent",
+             }), \
+             patch("app.services.general_run_lifecycle_service.run_heartbeat_sync", return_value=nullcontext()), \
+             patch("app.services.general_task_service.run_skill_sync", return_value={
+                 "run_id": "run-1",
+                 "status": "success",
+                 "output": "已生成报告，最终内容见 Artifact。",
+                 "artifacts": list(tool_result_payload["artifacts"]),
+             }), \
+             patch("app.services.chat_inline_artifact_service.build_skill_tool_result", return_value=tool_result_payload), \
+             patch("app.services.rich_artifact_manifest.split_rich_artifact_sidecar", return_value=sidecar_split), \
+             patch("app.api.v1.chat._read_default_agent_run_artifact_text", side_effect=fake_read_artifact), \
+             patch("app.services.chat_inline_artifact_service.bridge_run_artifacts_to_session", side_effect=RuntimeError("bridge down")):
+
+            async def collect() -> list[str]:
+                chunks: list[str] = []
+                async for chunk in _handle_default_agent_turn(
+                    session_id="s1",
+                    session={"session_id": "s1"},
+                    user_message="请输出药师交接报告",
+                    user_id="u1",
+                    is_admin=False,
+                    request=FakeRequest(),
+                ):
+                    chunks.append(chunk)
+                return chunks
+
+            chunks = asyncio.run(collect())
+
+        text_chunks = [json.loads(chunk[2:].strip()) for chunk in chunks if chunk.startswith("0:")]
+        self.assertTrue(text_chunks)
+        final_text = text_chunks[-1]
+        self.assertGreater(len(final_text), 5000)
+        self.assertIn("第 200 段", final_text)
+        self.assertIn("[Artifact 附加失败]", final_text)
+        self.assertNotIn("请在面板中查看完整内容", final_text)
+
+        data_parts = []
+        for chunk in chunks:
+            if chunk.startswith("2:"):
+                payload = json.loads(chunk[2:].strip())
+                if isinstance(payload, list):
+                    data_parts.extend(item for item in payload if isinstance(item, dict))
+        preview_errors = [
+            item for item in data_parts
+            if item.get("type") == "artifact_preview" and item.get("phase") == "error"
+        ]
+        self.assertEqual(len(preview_errors), 1)
+        expected_preview_id = build_document_preview_id(
+            tool_call_id="default-agent-s1-1",
+            run_id="run-1",
+            output_path="medications.md",
+        )
+        self.assertEqual(preview_errors[0]["previewId"], expected_preview_id)
+        self.assertEqual(preview_errors[0]["artifactPath"], "medications.md")
+
+        finish_events = [
+            item for item in data_parts
+            if item.get("type") == "artifact_preview" and item.get("phase") == "finish"
+        ]
+        self.assertEqual(finish_events, [])
+
     def test_artifact_preview_metadata_rejects_ambiguous_or_non_preview_files(self):
         from app.api.v1.chat import build_default_agent_artifact_preview_metadata
 

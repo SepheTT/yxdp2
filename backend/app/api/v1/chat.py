@@ -2023,6 +2023,7 @@ def _build_default_agent_input_text(history: list[dict], user_message: str) -> s
 
 _DEFAULT_AGENT_PROJECTION_MIN_CHARS = 1200
 _DEFAULT_AGENT_PROJECTION_MIN_LINES = 18
+_DEFAULT_AGENT_BRIDGE_FAILURE_TEXT_MAX_CHARS = 50000
 _DEFAULT_AGENT_PROJECTABLE_CONTENT_TYPES = {"markdown", "text"}
 _DEFAULT_AGENT_FILE_PROJECTABLE_EXTENSIONS = {".md", ".markdown", ".txt"}
 _DEFAULT_AGENT_RICH_PROJECTION_MODE = "rich_summary_plus_artifact"
@@ -2361,6 +2362,41 @@ def _default_agent_bridge_failure_draft_text(actual_run_id: str, tool_result_dat
         if content and content.strip():
             return content.strip()
     return ""
+
+
+def _default_agent_bridge_failure_preview_error(
+    *,
+    tool_call_id: str,
+    run_id: str,
+    tool_result_data: dict,
+) -> dict | None:
+    for artifact in list(tool_result_data.get("artifacts") or []):
+        if not isinstance(artifact, dict):
+            continue
+        path = _effective_default_agent_artifact_path(artifact)
+        suffix = Path(path).suffix.lower()
+        if suffix not in {".md", ".markdown", ".txt"}:
+            continue
+        try:
+            from app.services.tool_runtime.rich_document_draft_tools import build_document_preview_id
+
+            preview_id = build_document_preview_id(
+                tool_call_id=tool_call_id,
+                run_id=run_id,
+                output_path=path,
+            )
+        except Exception:
+            preview_seed = f"{tool_call_id}:{run_id}:{path}"
+            preview_id = f"preview-{uuid.uuid5(uuid.NAMESPACE_URL, preview_seed).hex[:16]}"
+        content_type = "text" if suffix == ".txt" else "markdown"
+        return {
+            "preview_id": preview_id,
+            "title": str(artifact.get("name") or Path(path).name or "文档草稿"),
+            "content_type": content_type,
+            "language": content_type,
+            "artifact_path": path,
+        }
+    return None
 
 
 def project_default_agent_answer(
@@ -2802,12 +2838,13 @@ async def _handle_default_agent_turn(
 
         projected_answer = {"assistant_text": str(user_visible_output or tool_result_data.get("output") or "Agent 执行完成。")[:2000], "projected": False}
         skip_projection = False
+        bridge_failure_preview_error: dict | None = None
         if bridge_failed and rich_sidecar_split and rich_sidecar_split.get("sidecar_artifact"):
             draft_text = _default_agent_bridge_failure_draft_text(actual_run_id, tool_result_data)
             note = "\n\n[Artifact 附加失败] 完整 Artifact 未能写入会话文件，因此这里保留可见草稿内容。"
             if draft_text:
                 projected_answer = {
-                    "assistant_text": f"{draft_text[:2000]}{note}",
+                    "assistant_text": f"{draft_text[:_DEFAULT_AGENT_BRIDGE_FAILURE_TEXT_MAX_CHARS]}{note}",
                     "projected": False,
                 }
             else:
@@ -2815,6 +2852,11 @@ async def _handle_default_agent_turn(
                     "assistant_text": "文档草稿已生成，但 Artifact 附加失败，且服务器未能读取草稿内容。请重试生成。",
                     "projected": False,
                 }
+            bridge_failure_preview_error = _default_agent_bridge_failure_preview_error(
+                tool_call_id=tool_call_id,
+                run_id=actual_run_id,
+                tool_result_data=tool_result_data,
+            )
             skip_projection = True
         if not skip_projection and rich_sidecar_split and rich_sidecar_split.get("sidecar_artifact"):
             try:
@@ -2892,6 +2934,19 @@ async def _handle_default_agent_turn(
                 language=artifact_preview["language"],
                 artifact_path=artifact_preview["artifact_path"],
                 can_auto_open=False,
+            )
+
+        if bridge_failure_preview_error:
+            yield format_artifact_preview_event(
+                phase="error",
+                tool_call_id=tool_call_id,
+                run_id=actual_run_id,
+                preview_id=bridge_failure_preview_error["preview_id"],
+                title=bridge_failure_preview_error["title"],
+                content_type=bridge_failure_preview_error["content_type"],
+                language=bridge_failure_preview_error["language"],
+                artifact_path=bridge_failure_preview_error["artifact_path"],
+                message="Artifact 附加失败，最终消息已保留可见草稿内容。",
             )
 
         yield format_tool_result(tool_call_id, tool_result_json)
