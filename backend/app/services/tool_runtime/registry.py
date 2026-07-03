@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
-from typing import Callable
+from typing import Callable, Optional
 
 from app.services.default_agent_constants import (
     DEFAULT_AGENT_RUNTIME_ADAPTER,
@@ -40,6 +40,9 @@ class ToolDispatchResult:
 
 
 ToolExecutor = Callable[[dict], ToolDispatchResult]
+RedactArgs = Callable[[dict], dict]
+RedactResult = Callable[[dict], dict]
+DisplayProjection = Callable[[dict, Optional[dict]], dict]
 
 
 _RUN_STATE_TOOL_RULES = {
@@ -122,18 +125,36 @@ def _host_network_tool_allowed(
 class ToolBuilder:
     schema: dict
     build_executor: Callable[[RunToolContext, SandboxDispatchContext], ToolExecutor]
+    redact_args: RedactArgs | None = None
+    redact_result: RedactResult | None = None
+    display_projection: DisplayProjection | None = None
 
 
 @dataclass
 class RuntimeToolSet:
     schemas: list[dict]
     executors: dict[str, ToolExecutor]
+    redact_args_table: dict[str, RedactArgs] = field(default_factory=dict)
+    redact_result_table: dict[str, RedactResult] = field(default_factory=dict)
+    display_table: dict[str, DisplayProjection] = field(default_factory=dict)
 
     def dispatch(self, name: str, args: dict) -> ToolDispatchResult:
         executor = self.executors.get(name)
         if executor is None:
             return ToolDispatchResult({"ok": False, "error": f"未知工具: {name}"})
         return executor(args)
+
+    def observability_args(self, name: str, args: dict) -> dict:
+        hook = self.redact_args_table.get(name)
+        return hook(args) if hook else args
+
+    def result_trace_preview(self, name: str, payload: dict) -> dict | None:
+        hook = self.redact_result_table.get(name)
+        return hook(payload) if hook else None
+
+    def display(self, name: str, args: dict, payload: dict | None = None) -> dict | None:
+        hook = self.display_table.get(name)
+        return hook(args, payload) if hook else None
 
 
 def build_runtime_tool_set(
@@ -145,6 +166,9 @@ def build_runtime_tool_set(
 ) -> RuntimeToolSet:
     schemas: list[dict] = []
     executors: dict[str, ToolExecutor] = {}
+    redact_args_table: dict[str, RedactArgs] = {}
+    redact_result_table: dict[str, RedactResult] = {}
+    display_table: dict[str, DisplayProjection] = {}
     for spec in specs:
         for field in spec.required_context:
             if not run_ctx.supports_field(field) or not run_ctx.has_context_value(field):
@@ -182,4 +206,16 @@ def build_runtime_tool_set(
             raise ValueError(f"missing tool builder for {spec.name}")
         schemas.append(builder.schema)
         executors[spec.name] = builder.build_executor(run_ctx, dispatch_ctx)
-    return RuntimeToolSet(schemas=schemas, executors=executors)
+        if builder.redact_args is not None:
+            redact_args_table[spec.name] = builder.redact_args
+        if builder.redact_result is not None:
+            redact_result_table[spec.name] = builder.redact_result
+        if builder.display_projection is not None:
+            display_table[spec.name] = builder.display_projection
+    return RuntimeToolSet(
+        schemas=schemas,
+        executors=executors,
+        redact_args_table=redact_args_table,
+        redact_result_table=redact_result_table,
+        display_table=display_table,
+    )
