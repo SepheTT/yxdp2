@@ -53,6 +53,12 @@ export type LiveArtifactPreview = {
 
 export type LiveArtifactPreviewState = Record<string, LiveArtifactPreview>;
 
+const TERMINAL_PREVIEW_STATUSES: ReadonlySet<ArtifactPreviewStatus> = new Set([
+  "finalized",
+  "error",
+  "cancelled",
+]);
+
 function isPreviewContentType(value: unknown): value is "markdown" | "text" {
   return value === "markdown" || value === "text";
 }
@@ -85,6 +91,8 @@ export function reduceLiveArtifactPreviewEvent(
   if (!key) return state;
 
   if (event.phase === "snapshot") {
+    const previous = state[key.previewId];
+    if (previous && TERMINAL_PREVIEW_STATUSES.has(previous.status)) return state;
     // C3-lite does not implement content snapshots. Ignore defensively.
     return state;
   }
@@ -92,6 +100,7 @@ export function reduceLiveArtifactPreviewEvent(
   if (event.phase === "delta") {
     const previous = state[key.previewId];
     if (!previous) return state;
+    if (TERMINAL_PREVIEW_STATUSES.has(previous.status)) return state;
     const seq = typeof event.seq === "number" && Number.isFinite(event.seq) ? event.seq : 0;
     if (seq <= previous.lastSeq) return state;
     const delta = typeof event.appendMarkdown === "string" ? event.appendMarkdown : "";
@@ -108,6 +117,7 @@ export function reduceLiveArtifactPreviewEvent(
   }
 
   const previous = state[key.previewId];
+  if (previous && TERMINAL_PREVIEW_STATUSES.has(previous.status)) return state;
   const contentType = isPreviewContentType(event.contentType)
     ? event.contentType
     : previous?.contentType;
@@ -151,7 +161,14 @@ export function reduceLiveArtifactPreviewEvent(
       message: undefined,
     };
   } else if (event.phase === "finish") {
-    if (typeof event.artifactId !== "string" || !event.artifactId) return state;
+    if (typeof event.artifactId !== "string" || !event.artifactId) {
+      next = {
+        ...base,
+        status: "error",
+        canAutoOpen: false,
+        message: "未能保存最终 Artifact，已保留当前预览内容。",
+      };
+    } else {
     next = {
       ...base,
       status: "finalized",
@@ -162,6 +179,7 @@ export function reduceLiveArtifactPreviewEvent(
       richPrimaryId: typeof event.richPrimaryId === "string" ? event.richPrimaryId : previous?.richPrimaryId,
       richArtifacts: Array.isArray(event.richArtifacts) ? event.richArtifacts : previous?.richArtifacts,
     };
+    }
   } else {
     next = {
       ...base,

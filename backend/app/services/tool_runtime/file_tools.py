@@ -9,6 +9,7 @@ from importlib import resources
 from typing import Any
 
 from app.services.tool_runtime.registry import Realm, ToolBuilder, ToolDispatchResult, ToolSpec
+from app.services.tool_runtime.sandbox_tool_redaction import redact_sqlite_readonly_args
 
 
 QUERY_SQLITE_READONLY_TOOL_NAME = "query_sqlite_readonly"
@@ -169,6 +170,12 @@ def redact_file_tool_trace_payload(tool_name: str, payload: dict[str, Any]) -> d
             ]
         return redacted
     return payload
+
+
+def redact_file_tool_args(tool_name: str, args: dict[str, Any]) -> dict[str, Any]:
+    if tool_name == QUERY_SQLITE_READONLY_TOOL_NAME:
+        return redact_sqlite_readonly_args(args)
+    return dict(args or {})
 
 
 def _helper_source() -> str:
