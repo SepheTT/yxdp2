@@ -32,6 +32,8 @@ def scenario(
     expected_chart_kind: str | None = None,
     requires_rich_artifact: bool = True,
     requires_create_tool: bool = True,
+    expects_live_document_draft: bool = False,
+    forbids_live_document_draft: bool = False,
     allows_fallback_only: bool = False,
 ):
     return smoke.SmokeScenario(
@@ -41,6 +43,8 @@ def scenario(
         expected_chart_kind=expected_chart_kind,
         requires_rich_artifact=requires_rich_artifact,
         requires_create_tool=requires_create_tool,
+        expects_live_document_draft=expects_live_document_draft,
+        forbids_live_document_draft=forbids_live_document_draft,
         allows_fallback_only=allows_fallback_only,
     )
 
@@ -112,6 +116,48 @@ class TestRichArtifactAdoptionSmoke(unittest.TestCase):
 
         self.assertEqual(result["status"], "wrong_surface")
         self.assertIn("chart_kind=pie", result["reason"])
+
+    def test_live_document_scenario_requires_update_draft_tool(self):
+        live_scenario = scenario(
+            expected_surface="document",
+            requires_create_tool=False,
+            expects_live_document_draft=True,
+        )
+
+        missed = smoke.classify_result(
+            live_scenario,
+            payload=rich_payload(artifact_type="document", chart_kind=None),
+            assistant_text="短答",
+            create_rich_artifact_used=False,
+            update_rich_document_draft_used=False,
+            receipt={"passed": True},
+        )
+        hit = smoke.classify_result(
+            live_scenario,
+            payload=rich_payload(artifact_type="document", chart_kind=None),
+            assistant_text="短答",
+            create_rich_artifact_used=False,
+            update_rich_document_draft_used=True,
+            receipt={"passed": True},
+        )
+
+        self.assertEqual(missed["status"], "missed_live_document_draft")
+        self.assertFalse(missed["passed"])
+        self.assertEqual(hit["status"], "rich_hit")
+        self.assertTrue(hit["passed"])
+
+    def test_table_scenario_rejects_live_document_draft_tool(self):
+        result = smoke.classify_result(
+            scenario(expected_surface="table", forbids_live_document_draft=True),
+            payload=rich_payload(artifact_type="table", chart_kind=None),
+            assistant_text="短答",
+            create_rich_artifact_used=True,
+            update_rich_document_draft_used=True,
+            receipt={"passed": True},
+        )
+
+        self.assertEqual(result["status"], "unexpected_live_document_draft")
+        self.assertFalse(result["passed"])
 
     def test_invalid_manifest_status_takes_precedence_over_fallback(self):
         payload = {
@@ -227,6 +273,19 @@ class TestRichArtifactAdoptionSmoke(unittest.TestCase):
         self.assertEqual(result["status"], "unexpected_rich")
         self.assertFalse(result["passed"])
 
+    def test_short_direct_answer_fails_when_live_drafted(self):
+        result = smoke.classify_result(
+            scenario(expected_surface=None, requires_rich_artifact=False, requires_create_tool=False),
+            payload={"run_id": "run-1", "output": "二甲双胍属于降糖药。"},
+            assistant_text="二甲双胍属于降糖药。",
+            create_rich_artifact_used=False,
+            update_rich_document_draft_used=True,
+            receipt=None,
+        )
+
+        self.assertEqual(result["status"], "over_live_drafted")
+        self.assertFalse(result["passed"])
+
     def test_build_report_counts_selected_scenarios_only(self):
         report = smoke.build_report(
             [
@@ -278,6 +337,12 @@ class TestRichArtifactAdoptionSmoke(unittest.TestCase):
         self.assertEqual(scenarios["narrative_report_not_file"].expected_surface, "document")
         self.assertTrue(scenarios["narrative_report_not_file"].allows_fallback_only)
         self.assertIn("不要生成 CSV、Excel、PDF", scenarios["narrative_report_not_file"].prompt)
+        self.assertEqual(scenarios["live_document_report"].expected_surface, "document")
+        self.assertTrue(scenarios["live_document_report"].expects_live_document_draft)
+        self.assertFalse(scenarios["live_document_report"].requires_create_tool)
+        self.assertTrue(scenarios["drug_list_table"].forbids_live_document_draft)
+        self.assertTrue(scenarios["drug_category_bar"].forbids_live_document_draft)
+        self.assertTrue(scenarios["downloadable_detail_file"].forbids_live_document_draft)
 
 
 if __name__ == "__main__":

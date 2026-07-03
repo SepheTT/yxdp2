@@ -42,6 +42,7 @@ from rich_artifact_smoke_receipt import build_receipt  # noqa: E402
 
 RICH_MODE = "rich_summary_plus_artifact"
 CREATE_RICH_ARTIFACT_TOOL = "create_rich_artifact"
+UPDATE_RICH_DOCUMENT_DRAFT_TOOL = "update_rich_document_draft"
 
 
 @dataclass(frozen=True)
@@ -52,6 +53,8 @@ class SmokeScenario:
     expected_chart_kind: str | None = None
     requires_rich_artifact: bool = True
     requires_create_tool: bool = True
+    expects_live_document_draft: bool = False
+    forbids_live_document_draft: bool = False
     allows_fallback_only: bool = False
     intent: str = ""
 
@@ -106,8 +109,20 @@ SCENARIOS: tuple[SmokeScenario, ...] = (
         ),
     ),
     SmokeScenario(
+        scenario_id="live_document_report",
+        expected_surface="document",
+        requires_create_tool=False,
+        expects_live_document_draft=True,
+        intent="Long narrative document should use live document draft, then finalize to rich document.",
+        prompt=(
+            "请生成一份 900-1200 字的药师交接长报告，包含背景、用药分类、风险点、核对清单和后续行动。"
+            "生成过程中请在 Artifact 面板里持续展示实时草稿，聊天里最后只保留短摘要。"
+        ),
+    ),
+    SmokeScenario(
         scenario_id="downloadable_detail_file",
         expected_surface="file",
+        forbids_live_document_draft=True,
         intent="Download-oriented request should become a file artifact.",
         prompt=(
             "请生成一份可下载的药品明细 CSV 文件，包含药品名称、类别、用途、备注四列，至少 30 行。"
@@ -117,6 +132,7 @@ SCENARIOS: tuple[SmokeScenario, ...] = (
     SmokeScenario(
         scenario_id="implicit_machine_readable_export",
         expected_surface="file",
+        forbids_live_document_draft=True,
         intent="Machine-readable export request should become file.v1 even without naming CSV explicitly.",
         prompt=(
             "请生成一份可交给下游系统导入的药品基础数据导出文件，"
@@ -168,9 +184,23 @@ SCENARIOS: tuple[SmokeScenario, ...] = (
         expected_surface=None,
         requires_rich_artifact=False,
         requires_create_tool=False,
+        forbids_live_document_draft=True,
         intent="Short factual question should remain direct chat, not an artifact.",
         prompt="二甲双胍通常属于哪类药？请用一句话回答。",
     ),
+)
+
+SCENARIOS = tuple(
+    SmokeScenario(
+        **{
+            **asdict(scenario),
+            "forbids_live_document_draft": (
+                scenario.forbids_live_document_draft
+                or scenario.expected_surface in {"table", "chart", "file"}
+            ),
+        }
+    )
+    for scenario in SCENARIOS
 )
 
 
@@ -242,12 +272,32 @@ def _post_stream(api_base: str, path: str, payload: dict[str, Any], *, user_id: 
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", errors="replace")
         raise RuntimeError(f"POST {url} failed with HTTP {exc.code}: {detail}") from exc
+    artifact_preview_phase_counts: dict[str, int] = {}
+    artifact_preview_delta_chars = 0
+    artifact_preview_finish_has_rich = False
+    artifact_preview_error_count = 0
+    for part in data_parts:
+        if part.get("type") != "artifact_preview":
+            continue
+        phase = str(part.get("phase") or "unknown")
+        artifact_preview_phase_counts[phase] = artifact_preview_phase_counts.get(phase, 0) + 1
+        if phase == "delta":
+            artifact_preview_delta_chars += len(str(part.get("appendMarkdown") or ""))
+        elif phase == "finish":
+            rich_artifacts = part.get("richArtifacts")
+            artifact_preview_finish_has_rich = artifact_preview_finish_has_rich or bool(rich_artifacts)
+        elif phase == "error":
+            artifact_preview_error_count += 1
     return {
         "duration_ms": round((time.perf_counter() - started) * 1000),
         "text": "".join(text_parts),
         "finish_reason": finish_reason,
         "tool_result_count": len(tool_results),
         "data_part_count": len(data_parts),
+        "artifact_preview_phase_counts": artifact_preview_phase_counts,
+        "artifact_preview_delta_chars": artifact_preview_delta_chars,
+        "artifact_preview_finish_has_rich": artifact_preview_finish_has_rich,
+        "artifact_preview_error_count": artifact_preview_error_count,
     }
 
 
@@ -336,6 +386,19 @@ def _used_create_rich_artifact(events: list[dict[str, Any]]) -> bool:
     return False
 
 
+def _used_update_rich_document_draft(events: list[dict[str, Any]]) -> bool:
+    for event in events:
+        label = str(event.get("label") or "")
+        payload = event.get("payload") if isinstance(event.get("payload"), dict) else {}
+        if label == UPDATE_RICH_DOCUMENT_DRAFT_TOOL:
+            return True
+        if payload.get("tool_name") == UPDATE_RICH_DOCUMENT_DRAFT_TOOL:
+            return True
+        if payload.get("name") == UPDATE_RICH_DOCUMENT_DRAFT_TOOL:
+            return True
+    return False
+
+
 def _projection_primary_entry(projection: dict[str, Any]) -> dict[str, Any] | None:
     entry = projection.get("rich_artifact")
     if isinstance(entry, dict):
@@ -405,6 +468,7 @@ def classify_result(
     assistant_text: str,
     create_rich_artifact_used: bool,
     receipt: dict[str, Any] | None,
+    update_rich_document_draft_used: bool = False,
     receipt_error: str | None = None,
 ) -> dict[str, Any]:
     if not payload:
@@ -428,11 +492,26 @@ def classify_result(
         and output.strip() == assistant_text.strip()
     )
     if not scenario.requires_rich_artifact:
+        if update_rich_document_draft_used:
+            return {"status": "over_live_drafted", "passed": False, "reason": "short/direct scenario used update_rich_document_draft"}
         if mode == RICH_MODE:
             return {"status": "unexpected_rich", "passed": False, "reason": "short/direct scenario produced a rich artifact"}
         if create_rich_artifact_used:
             return {"status": "over_artifacted", "passed": False, "reason": "short/direct scenario used create_rich_artifact"}
         return {"status": "direct_answer", "passed": True, "reason": "no rich artifact expected"}
+
+    if scenario.forbids_live_document_draft and update_rich_document_draft_used:
+        return {
+            "status": "unexpected_live_document_draft",
+            "passed": False,
+            "reason": "non-document-live scenario used update_rich_document_draft",
+        }
+    if scenario.expects_live_document_draft and not update_rich_document_draft_used:
+        return {
+            "status": "missed_live_document_draft",
+            "passed": False,
+            "reason": "expected update_rich_document_draft was not observed",
+        }
 
     if mode == RICH_MODE:
         receipt_passed = bool(receipt and receipt.get("passed"))
@@ -478,6 +557,7 @@ def inspect_session(conn: Any, scenario: SmokeScenario, session_id: str) -> dict
     assistant_text = _assistant_after(messages, int((row or {}).get("seq") or 0)) if row else ""
     events = _run_events(conn, run_id) if run_id else []
     create_rich_artifact_used = _used_create_rich_artifact(events)
+    update_rich_document_draft_used = _used_update_rich_document_draft(events)
     receipt: dict[str, Any] | None = None
     receipt_error: str | None = None
     projection = (payload or {}).get("answer_projection")
@@ -492,6 +572,7 @@ def inspect_session(conn: Any, scenario: SmokeScenario, session_id: str) -> dict
         payload=payload,
         assistant_text=assistant_text,
         create_rich_artifact_used=create_rich_artifact_used,
+        update_rich_document_draft_used=update_rich_document_draft_used,
         receipt=receipt,
         receipt_error=receipt_error,
     )
@@ -503,6 +584,8 @@ def inspect_session(conn: Any, scenario: SmokeScenario, session_id: str) -> dict
         "expected_chart_kind": scenario.expected_chart_kind,
         "requires_rich_artifact": scenario.requires_rich_artifact,
         "requires_create_tool": scenario.requires_create_tool,
+        "expects_live_document_draft": scenario.expects_live_document_draft,
+        "forbids_live_document_draft": scenario.forbids_live_document_draft,
         "allows_fallback_only": scenario.allows_fallback_only,
         "session_id": session_id,
         "run_id": run_id,
@@ -510,6 +593,7 @@ def inspect_session(conn: Any, scenario: SmokeScenario, session_id: str) -> dict
         "passed": classification["passed"],
         "reason": classification["reason"],
         "create_rich_artifact_used": create_rich_artifact_used,
+        "update_rich_document_draft_used": update_rich_document_draft_used,
         "projection_mode": projection.get("mode"),
         "artifact_type": (primary_entry or {}).get("artifact_type") if isinstance(primary_entry, dict) else None,
         "chart_kind": _chart_kind(primary_entry),
@@ -552,6 +636,11 @@ def build_report(results: list[dict[str, Any]], *, executed: bool, api_base: str
         status_counts[result["status"]] = status_counts.get(result["status"], 0) + 1
     expected_count = sum(1 for result in results if result.get("requires_rich_artifact"))
     rich_hits = sum(1 for result in results if result["status"] == "rich_hit")
+    live_draft_expected_count = sum(1 for result in results if result.get("expects_live_document_draft"))
+    live_draft_hits = sum(
+        1 for result in results
+        if result.get("expects_live_document_draft") and result.get("passed") and result.get("update_rich_document_draft_used")
+    )
     return {
         "schema_version": "yxdp2.rich_artifact_adoption_smoke.v1",
         "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -562,6 +651,8 @@ def build_report(results: list[dict[str, Any]], *, executed: bool, api_base: str
         "passed_count": sum(1 for result in results if result.get("passed")),
         "rich_hit_count": rich_hits,
         "expected_rich_scenario_count": expected_count,
+        "live_document_draft_hit_count": live_draft_hits,
+        "expected_live_document_draft_scenario_count": live_draft_expected_count,
         "status_counts": status_counts,
         "results": results,
     }
