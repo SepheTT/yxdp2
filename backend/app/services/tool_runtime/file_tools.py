@@ -10,6 +10,7 @@ from typing import Any
 
 from app.services.tool_runtime.registry import Realm, ToolBuilder, ToolDispatchResult, ToolSpec
 from app.services.tool_runtime.sandbox_tool_redaction import redact_sqlite_readonly_args
+from app.services.tool_runtime.sandbox_tool_display import runtime_filename_only
 
 
 QUERY_SQLITE_READONLY_TOOL_NAME = "query_sqlite_readonly"
@@ -143,6 +144,7 @@ def build_file_tool_catalog(
                 QUERY_SQLITE_READONLY_TOOL_NAME,
                 payload,
             ),
+            display_projection=display_query_sqlite_readonly,
         )
     if validation_tools_enabled:
         catalog[VALIDATE_JSON_SCHEMA_TOOL_NAME] = ToolBuilder(
@@ -154,8 +156,36 @@ def build_file_tool_catalog(
                 VALIDATE_JSON_SCHEMA_TOOL_NAME,
                 payload,
             ),
+            display_projection=display_validate_json_schema,
         )
     return catalog
+
+
+def display_query_sqlite_readonly(args: dict[str, Any], payload: dict[str, Any] | None = None) -> dict[str, str]:
+    payload = payload if isinstance(payload, dict) else {}
+    path = str(args.get("path") or "").strip()
+    filename = runtime_filename_only(path) or "SQLite"
+    if payload and not payload.get("ok"):
+        return {
+            "display_title": "SQLite 查询不可用",
+            "display_summary": str(payload.get("error") or "查询失败"),
+        }
+    row_count = payload.get("row_count")
+    if isinstance(row_count, int):
+        return {"display_title": "查询 SQLite", "display_summary": f"{filename} · {row_count} 行"}
+    return {"display_title": "查询 SQLite", "display_summary": filename}
+
+
+def display_validate_json_schema(args: dict[str, Any], payload: dict[str, Any] | None = None) -> dict[str, str]:
+    payload = payload if isinstance(payload, dict) else {}
+    data_path = str(args.get("data_path") or "").strip()
+    filename = runtime_filename_only(data_path) or "JSON"
+    if payload and not payload.get("ok"):
+        error_count = payload.get("error_count")
+        if isinstance(error_count, int):
+            return {"display_title": "校验 JSON 未通过", "display_summary": f"{filename} · {error_count} 个错误"}
+        return {"display_title": "校验 JSON 不可用", "display_summary": str(payload.get("error") or "校验失败")}
+    return {"display_title": "校验 JSON", "display_summary": filename}
 
 
 def redact_file_tool_trace_payload(tool_name: str, payload: dict[str, Any]) -> dict[str, Any]:

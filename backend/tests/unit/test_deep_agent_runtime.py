@@ -48,6 +48,22 @@ def _make_fake_pptx(path: Path, *, slide_count: int) -> None:
             archive.writestr(f"ppt/slides/slide{idx}.xml", "<p:sld/>")
 
 
+def _progress_display_tool_set():
+    from app.services.tool_runtime.orchestration_tools import LIST_SKILLS_TOOL_NAME, display_list_skills
+    from app.services.tool_runtime.registry import RuntimeToolSet
+    from app.services.tool_runtime.sandbox_tool_display import display_execute_command, display_read_file
+
+    return RuntimeToolSet(
+        schemas=[],
+        executors={},
+        display_table={
+            "execute_command": display_execute_command,
+            "read_file": display_read_file,
+            LIST_SKILLS_TOOL_NAME: display_list_skills,
+        },
+    )
+
+
 # ─── 1. medical_strict no regression ────────────────────────────────
 
 
@@ -1598,6 +1614,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
         from app.services.deep_agent_tool_runtime_service import _tool_runtime_event_display_payload
 
         display = _tool_runtime_event_display_payload(
+            _progress_display_tool_set(),
             "execute_command",
             {
                 "command": (
@@ -1618,6 +1635,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
         from app.services.deep_agent_tool_runtime_service import _tool_runtime_event_display_payload
 
         display = _tool_runtime_event_display_payload(
+            _progress_display_tool_set(),
             "execute_command",
             {
                 "command": (
@@ -1636,6 +1654,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
         from app.services.deep_agent_tool_runtime_service import _tool_runtime_event_display_payload
 
         display = _tool_runtime_event_display_payload(
+            _progress_display_tool_set(),
             "read_file",
             {"path": "/output/result.json", "offset": 3000, "max_chars": 2000},
             {"ok": True, "path": "/output/result.json", "content": "abc"},
@@ -1649,6 +1668,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
         from app.services.deep_agent_tool_runtime_service import _tool_runtime_event_display_payload
 
         display = _tool_runtime_event_display_payload(
+            _progress_display_tool_set(),
             "list_skills",
             {"keyword": "医保"},
             {"ok": True, "total": 3},
@@ -1662,6 +1682,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
         from app.services.deep_agent_tool_runtime_service import _tool_runtime_event_display_payload
 
         display = _tool_runtime_event_display_payload(
+            _progress_display_tool_set(),
             "list_skills",
             {},
             {

@@ -63,6 +63,8 @@ def _network_preview_tool_set():
     from app.services.tool_runtime.network_tools import (
         WEB_FETCH_TOOL_NAME,
         WEB_SEARCH_TOOL_NAME,
+        display_web_fetch,
+        display_web_search,
         redact_web_fetch_trace_payload,
         redact_web_search_trace_payload,
     )
@@ -74,6 +76,10 @@ def _network_preview_tool_set():
         redact_result_table={
             WEB_FETCH_TOOL_NAME: redact_web_fetch_trace_payload,
             WEB_SEARCH_TOOL_NAME: redact_web_search_trace_payload,
+        },
+        display_table={
+            WEB_FETCH_TOOL_NAME: display_web_fetch,
+            WEB_SEARCH_TOOL_NAME: display_web_search,
         },
     )
 
@@ -313,7 +319,7 @@ class TestToolRuntimeNetworkTools(unittest.TestCase):
             "url": "https://example.com/report",
             "fetched_at": "2026-06-26T00:00:00Z",
         }
-        display = _tool_runtime_progress_display("web_fetch", {"url": payload["url"]}, payload)
+        display = _tool_runtime_progress_display(_network_preview_tool_set(), "web_fetch", {"url": payload["url"]}, payload)
         preview = _tool_result_preview_json(_network_preview_tool_set(), "web_fetch", payload)
 
         self.assertEqual(display["display_title"], "网页无法读取")

@@ -167,7 +167,12 @@ def build_search_skill_kb_runtime_tool(
             lambda args: _dispatch(args, dispatch_ctx)
         ),
         redact_result=redact_search_skill_kb_trace_payload,
+        display_projection=display_search_skill_kb,
     )
+
+
+def display_search_skill_kb(_args: dict[str, Any], _payload: dict[str, Any] | None = None) -> dict[str, str]:
+    return {"display_title": "检索知识库", "display_summary": "查找可引用的知识库线索"}
 
 
 def build_search_skill_kb_payload_executor(
