@@ -153,6 +153,7 @@ def render_markdown(summary: dict[str, Any]) -> str:
         f"- Output dir: `{summary.get('output_dir')}`",
         f"- Adoption: {summary['adoption']['passed_count']}/{summary['adoption']['scenario_count']}",
         f"- UX: {summary['ux']['passed_count']}/{summary['ux']['result_count']}",
+        f"- Live document UX: {summary.get('live_document_ux', {}).get('passed_count', 0)}/{summary.get('live_document_ux', {}).get('result_count', 0)}",
         f"- Rich hits: {summary['adoption']['rich_hit_count']}",
         "",
         "## Scenario Results",
@@ -208,6 +209,17 @@ def render_markdown(summary: dict[str, Any]) -> str:
             lines.append(f"- adoption `{item['scenario_id']}`: {item['status']} - {item['reason']}")
         for item in summary["ux"].get("failed") or []:
             lines.append(f"- ux `{item['scenario_id']}`/{item['viewport']}: {item['reason']}")
+    live_ux = summary.get("live_document_ux") or {}
+    if live_ux:
+        lines.extend([
+            "",
+            "## Live Document UX",
+            "",
+            f"- Status: {'PASS' if live_ux.get('passed') else 'FAIL'}",
+            f"- Results: {live_ux.get('passed_count')}/{live_ux.get('result_count')}",
+        ])
+        for item in live_ux.get("failed") or []:
+            lines.append(f"- `{item.get('scenario_id')}`/{item.get('viewport')}: {item.get('reason')}")
     return "\n".join(lines) + "\n"
 
 
@@ -221,6 +233,8 @@ def build_paths(output_dir: Path) -> dict[str, Path]:
         "adoption_report": output_dir / "adoption.json",
         "ux_dir": output_dir / "ux",
         "ux_report": output_dir / "ux" / "rich-artifact-ux-smoke-report.json",
+        "live_ux_dir": output_dir / "live-ux",
+        "live_ux_report": output_dir / "live-ux" / "rich-document-live-ux-smoke-report.json",
         "summary_json": output_dir / "quality-summary.json",
         "summary_md": output_dir / "quality-summary.md",
     }
@@ -235,6 +249,8 @@ def main() -> int:
     parser.add_argument("--scenario", action="append", default=[], help="Scenario id to run; repeatable")
     parser.add_argument("--viewport", action="append", choices=["desktop", "mobile"], default=[], help="UX viewport; repeatable")
     parser.add_argument("--timeout-ms", type=int, default=30000)
+    parser.add_argument("--include-live-document-ux", action="store_true", help="Run focused live document draft UX smoke")
+    parser.add_argument("--live-timeout-ms", type=int, default=90000)
     parser.add_argument("--execute", action="store_true", help="Create real chat runs and capture browser screenshots")
     parser.add_argument("--require-passed", action="store_true", help="Exit non-zero if adoption or UX checks fail")
     args = parser.parse_args()
@@ -251,6 +267,7 @@ def main() -> int:
             "ux_report": str(paths["ux_report"]),
             "viewports": viewports,
             "scenarios": args.scenario,
+            "include_live_document_ux": args.include_live_document_ux,
             "note": "Pass --execute to create real chat sessions and screenshots.",
         }
         print(json.dumps(plan, ensure_ascii=False, indent=2))
@@ -292,6 +309,26 @@ def main() -> int:
     for scenario in args.scenario:
         ux_cmd.extend(["--scenario", scenario])
     ux_code = _run(ux_cmd, cwd=ROOT) if paths["adoption_report"].exists() else 1
+    live_ux_code: int | None = None
+    if args.include_live_document_ux:
+        live_ux_cmd = [
+            sys.executable,
+            str(SCRIPTS / "rich_document_live_ux_smoke.py"),
+            "--output-dir",
+            str(paths["live_ux_dir"]),
+            "--api-base",
+            args.api_base,
+            "--frontend-base",
+            args.frontend_base,
+            "--user-id",
+            args.user_id,
+            "--timeout-ms",
+            str(args.live_timeout_ms),
+            "--execute",
+        ]
+        for viewport in viewports:
+            live_ux_cmd.extend(["--viewport", viewport])
+        live_ux_code = _run(live_ux_cmd, cwd=ROOT)
 
     adoption_report = _json_load(paths["adoption_report"])
     ux_report = _json_load(paths["ux_report"]) if paths["ux_report"].exists() else None
@@ -305,7 +342,31 @@ def main() -> int:
     summary["commands"] = {
         "adoption_exit_code": adoption_code,
         "ux_exit_code": ux_code,
+        "live_ux_exit_code": live_ux_code,
     }
+    if args.include_live_document_ux:
+        live_ux_report = _json_load(paths["live_ux_report"]) if paths["live_ux_report"].exists() else None
+        live_ux_results = [item for item in (live_ux_report or {}).get("results") or [] if isinstance(item, dict)]
+        live_ux_result_count = int((live_ux_report or {}).get("result_count") or len(live_ux_results))
+        live_ux_passed_count = int((live_ux_report or {}).get("passed_count") or 0)
+        live_ux_passed = live_ux_result_count > 0 and live_ux_passed_count == live_ux_result_count
+        summary["passed"] = bool(summary.get("passed")) and live_ux_passed
+        summary["artifacts"]["live_ux_report"] = str(paths["live_ux_report"])
+        summary["live_document_ux"] = {
+            "passed": live_ux_passed,
+            "passed_count": live_ux_passed_count,
+            "result_count": live_ux_result_count,
+            "failed": [
+                {
+                    "scenario_id": str(item.get("scenario_id") or ""),
+                    "viewport": str(item.get("viewport") or ""),
+                    "reason": str(item.get("reason") or ""),
+                    "session_id": str(item.get("session_id") or ""),
+                }
+                for item in live_ux_results
+                if not item.get("passed")
+            ],
+        }
     _write_json(paths["summary_json"], summary)
     paths["summary_md"].write_text(render_markdown(summary), encoding="utf-8")
     print(json.dumps(summary, ensure_ascii=False, indent=2))
