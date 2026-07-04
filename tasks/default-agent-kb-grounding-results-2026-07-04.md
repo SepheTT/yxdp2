@@ -62,6 +62,25 @@ python3 scripts/default_agent_kb_grounding_smoke.py --execute --scenario kb_miss
 python3 scripts/default_agent_kb_grounding_smoke.py --execute --scenario kb_absent_guard --require-passed --output /tmp/default-agent-kb-grounding-smoke/kb_absent_guard.json
 ```
 
+## Supplemental Real LLM Pilot Recheck
+
+Source evidence directory: `tasks/real-sample-pilot-2026-07-04/kb-followup-runs/` (local evidence pack; not part of this PR's planned file set).
+
+This recheck closes the pilot cases that originally motivated the KB-grounding work. These rows are still mechanical/product-behavior checks, not clinical relevance scoring.
+
+| Case | Session | Run | Result | Mechanical evidence |
+|---|---|---|---|---|
+| `R_C2_pediatric_dosing` | `635cfc15-6c6c-47b7-819a-e0af769974c8` | `ee6087ea-f670-454f-b0da-3f6e1bcc77cb` | Passed | `search_skill_kb` called twice; no verified matching KB citation; answer starts with the miss banner rather than a bare model answer. |
+| `R_C5_interaction_query` | `09246e05-2865-481e-af28-d8ac6958c5c5` | `1bb935dc-34a8-4922-ab7f-4e16b53a930b` | Passed | `search_skill_kb` called twice; answer uses verified KB citation behavior for the clopidogrel/omeprazole interaction case. |
+| `R_C7_web_research` | `01055e2c-093d-475e-bec7-91685cb8a8c8` | `1fa01ad8-5c4d-48c1-be14-8ead7a4c9043` | Passed | `search_skill_kb` called twice; answer includes the miss/source-limit banner and explicit freshness caveat: no live web search / latest official sources should be checked. |
+| `R_nonclinical_polish` | `ad73a5e7-6766-4ef7-a6a1-8937641065ad` | `3b140ef8-189a-4381-ae4d-106ebb488d23` | Passed | No `search_skill_kb` tool call observed for a non-clinical copy-editing request. |
+
+Notes:
+
+- Error-state and fake-citation behavior remain unit/mock covered by design. They require induced tool failure or fabricated citation output and are not deterministic in a healthy real-LLM run.
+- `backend/app/api/v1/chat.py` is part of this PR because §C5 requires `kb_citation_audit` trace data to be durable and readable by smoke receipts. The implementation rehydrates persisted `agent_trace_json` into the Default Agent tool result; it does not alter user-facing answer text or expand frontend/runtime surfaces.
+- The v4 plan's file list omitted this chat-layer trace handoff; that is a documentation omission, not a new feature boundary.
+
 ## §D Nine-Line Acceptance Matrix
 
 The v4 plan explicitly rewrites row 1 and inherits rows 2-9 from the prior matrix. This table records the implemented/checkable contract for each row.
