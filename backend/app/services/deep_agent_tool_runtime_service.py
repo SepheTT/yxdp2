@@ -1156,6 +1156,28 @@ def _build_task_tools_prompt(tool_schemas: list[dict] | None) -> str:
     )
 
 
+_DEFAULT_AGENT_KB_ABSENT_RUNTIME_PROMPT = (
+    "[系统] 当前会话未接入药学知识库；本轮不能使用 search_skill_kb，"
+    "也不能声称已检索知识库或编造知识库出处。需要药学依据时请明确提示："
+    "⚠️ 知识库中未找到相关资料，以下内容基于模型自身知识，请人工核实后使用。"
+)
+
+
+def _append_default_agent_kb_absent_prompt(
+    prompt: str,
+    *,
+    version_meta: dict,
+    warnings: list[str],
+) -> str:
+    if not _is_default_agent_chat_substrate(version_meta):
+        return prompt
+    if "tool_runtime_search_skill_kb_no_readable_docs" not in set(warnings or []):
+        return prompt
+    if _DEFAULT_AGENT_KB_ABSENT_RUNTIME_PROMPT in prompt:
+        return prompt
+    return f"{str(prompt or '').rstrip()}\n\n{_DEFAULT_AGENT_KB_ABSENT_RUNTIME_PROMPT}"
+
+
 def _build_orchestration_tools_prompt(tool_schemas: list[dict] | None) -> str:
     if not any(name in set(ORCHESTRATION_TOOL_NAMES) for name in _tool_names_from_schemas(tool_schemas)):
         return ""
@@ -2762,6 +2784,11 @@ def run_tool_runtime_agent(
                 strategy=strategy,
                 tool_schemas=tool_schemas,
                 evidence_contract_active=dispatch_ctx.evidence_ledger is not None,
+            )
+            prompt = _append_default_agent_kb_absent_prompt(
+                prompt,
+                version_meta=version_meta,
+                warnings=dispatch_ctx.warnings,
             )
             messages: list[dict[str, Any]] = [
                 {"role": "system", "content": prompt},
