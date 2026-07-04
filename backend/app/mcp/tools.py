@@ -540,8 +540,7 @@ def register_tools(mcp: FastMCP) -> None:
         options: dict | None = None,
     ) -> dict:
         from app.core.config import get_settings
-        from app.core.database import fetch_one
-        from app.services.general_task_service import create_general_task
+        from app.services.general_task_service import create_general_task, list_general_skills
 
         if not get_settings().skill_runs_create_accept:
             raise McpToolError("error", "SERVICE_UNAVAILABLE", "技能运行入口正在维护中")
@@ -559,28 +558,16 @@ def register_tools(mcp: FastMCP) -> None:
 
         # Resolve skill_name → skill_id if skill_id not provided
         if not skill_id and skill_name:
-            escaped = skill_name.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-            user_id = identity.platform_user_id or identity.im_user_id or "system"
-            row = fetch_one(conn, """
-                SELECT s.skill_id FROM skills s
-                LEFT JOIN skill_installs si
-                  ON si.installed_skill_id = s.skill_id
-                 AND si.user_id = %s
-                 AND si.status = 'active'
-                WHERE s.execution_profile = 'general_flexible'
-                  AND s.status = 'published'
-                  AND NULLIF(BTRIM(s.archived_at), '') IS NULL
-                  AND (s.visibility_scope = 'system' OR si.install_id IS NOT NULL)
-                  AND s.skill_name ILIKE %s ESCAPE '\\'
-                ORDER BY
-                  CASE WHEN s.skill_name ILIKE %s ESCAPE '\\' THEN 0
-                       WHEN s.skill_name ILIKE %s ESCAPE '\\' THEN 1
-                       ELSE 2 END,
-                  s.updated_at DESC
-                LIMIT 1
-            """, (user_id, f"%{escaped}%", escaped, f"{escaped}%"))
-            if row:
-                skill_id = row["skill_id"]
+            caller_user_id = identity.platform_user_id or identity.im_user_id
+            matches = list_general_skills(
+                conn,
+                query=skill_name,
+                limit=1,
+                user_id=caller_user_id or "__mcp_anonymous__",
+            )
+            items = matches.get("items") if isinstance(matches, dict) else []
+            if items:
+                skill_id = items[0]["skill_id"]
             else:
                 raise McpToolError("error", "SKILL_NOT_FOUND", f"No skill matching name: {skill_name}")
 

@@ -245,5 +245,15 @@ class TestGeneralTaskErrorPropagation(unittest.TestCase):
         self.assertTrue(err["_mcp_error"])
 
 
+class TestMcpRunGeneralTaskNameResolver(unittest.TestCase):
+    def test_name_resolver_reuses_policy_backed_general_skill_list(self):
+        source = (Path(__file__).resolve().parents[2] / "app" / "mcp" / "tools.py").read_text(encoding="utf-8")
+        start = source.index("def run_general_task(")
+        end = source.index('@mcp.tool(\n        name="get_general_task_status"', start)
+        block = source[start:end]
+        self.assertIn("list_general_skills(", block)
+        self.assertNotIn("LEFT JOIN skill_installs", block)
+
+
 if __name__ == "__main__":
     unittest.main()
