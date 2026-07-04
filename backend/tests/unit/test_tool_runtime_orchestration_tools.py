@@ -316,6 +316,75 @@ class TestToolRuntimeOrchestrationTools(unittest.TestCase):
         self.assertTrue(by_id["sk-general"]["runnable"])
         self.assertFalse(by_id["sk-ppi-table"]["runnable"])
 
+    @patch("app.services.skill_service.list_skills")
+    @patch("app.services.tool_runtime.orchestration_tools.fetch_all")
+    def test_list_skills_uses_pinned_effective_version_for_runnable(
+        self,
+        mock_fetch_all,
+        mock_list_skills,
+    ) -> None:
+        mock_list_skills.return_value = [
+            {
+                "skill_id": "sk-pinned-failed",
+                "skill_name": "Pinned failed",
+                "skill_code": "pin-failed",
+            },
+            {
+                "skill_id": "sk-pinned-ready",
+                "skill_name": "Pinned ready",
+                "skill_code": "pin-ready",
+            },
+        ]
+
+        def fake_fetch_all(_conn, query, _params=None):
+            if "FROM skills s" in query:
+                return [{"skill_id": "sk-pinned-failed"}, {"skill_id": "sk-pinned-ready"}]
+            if "FROM skill_installs" in query:
+                return [
+                    {
+                        "skill_id": "sk-pinned-failed",
+                        "installed_version_id": "sv-failed",
+                        "pin_version": 1,
+                    },
+                    {
+                        "skill_id": "sk-pinned-ready",
+                        "installed_version_id": "sv-ready",
+                        "pin_version": 1,
+                    },
+                ]
+            if "skill_version_id = ANY" in query:
+                return [
+                    {
+                        "skill_id": "sk-pinned-failed",
+                        "skill_version_id": "sv-failed",
+                        "runtime_mode": "deep_agent",
+                        "runtime_status": "failed",
+                    },
+                    {
+                        "skill_id": "sk-pinned-ready",
+                        "skill_version_id": "sv-ready",
+                        "runtime_mode": "deep_agent",
+                        "runtime_status": "ready",
+                    },
+                ]
+            if "is_published = 1" in query:
+                self.fail("Pinned skills must not fall back to latest published versions")
+            return []
+
+        mock_fetch_all.side_effect = fake_fetch_all
+        catalog = build_orchestration_tool_catalog()
+        executor = catalog["list_skills"].build_executor(
+            _run_ctx(user_id="default", is_admin=False),
+            _dispatch_ctx(host_conn=object()),
+        )
+
+        result = executor({"limit": 20}).payload
+
+        self.assertTrue(result["ok"])
+        by_id = {item["skill_id"]: item for item in result["skills"]}
+        self.assertFalse(by_id["sk-pinned-failed"]["runnable"])
+        self.assertTrue(by_id["sk-pinned-ready"]["runnable"])
+
     @patch("app.services.tool_runtime.orchestration_tools.fetch_one")
     def test_run_skill_reports_not_callable_for_visible_medical_strict_skill(self, mock_fetch_one) -> None:
         def fake_fetch_one(_conn, query, params=None):
@@ -352,6 +421,34 @@ class TestToolRuntimeOrchestrationTools(unittest.TestCase):
         self.assertFalse(result.payload["ok"])
         self.assertEqual(result.payload["code"], "skill_not_callable")
         self.assertEqual(result.payload["target"], "sk-ppi-table")
+
+    @patch("app.services.tool_runtime.orchestration_tools.fetch_one")
+    def test_run_skill_not_visible_does_not_leak_hidden_skill_name(self, mock_fetch_one) -> None:
+        def fake_fetch_one(_conn, query, _params=None):
+            if "FROM skills s" in query and "s.skill_id = %s" in query and "execution_profile = 'general_flexible'" in query:
+                return None
+            if "SELECT s.skill_id, s.skill_name, s.status, s.archived_at, s.execution_profile" in query:
+                return {
+                    "skill_id": "sk-hidden",
+                    "skill_name": "Hidden Oncology Skill",
+                    "status": "draft",
+                    "archived_at": None,
+                    "execution_profile": "general_flexible",
+                }
+            if "SELECT 1 FROM skills s" in query:
+                return None
+            return None
+
+        mock_fetch_one.side_effect = fake_fetch_one
+
+        result = self._executor(run_ctx=_run_ctx(user_id="default", is_admin=False))(
+            {"skill_id": "sk-hidden", "input_text": "run hidden"}
+        )
+
+        self.assertFalse(result.payload["ok"])
+        self.assertEqual(result.payload["code"], "skill_not_visible")
+        self.assertNotIn("Hidden Oncology Skill", result.payload["error"])
+        self.assertNotIn("draft", result.payload["error"])
 
     @patch("app.services.tool_runtime.orchestration_tools.fetch_all")
     def test_run_skill_requires_skill_id_for_duplicate_exact_names(self, mock_fetch_all) -> None:
@@ -390,13 +487,14 @@ class TestToolRuntimeOrchestrationTools(unittest.TestCase):
         executor = catalog["list_skills"].build_executor(_run_ctx(), dispatch_ctx)
 
         first = executor({"limit": 20}).payload
+        fetch_all_calls_after_first = mock_fetch_all.call_count
         second = executor({"limit": 20}).payload
 
         self.assertTrue(first["ok"])
         self.assertFalse(second["ok"])
         self.assertEqual(second["code"], "list_skills_repeat_limit")
         self.assertEqual(mock_list_skills.call_count, 1)
-        self.assertEqual(mock_fetch_all.call_count, 1)
+        self.assertEqual(mock_fetch_all.call_count, fetch_all_calls_after_first)
         self.assertEqual(dispatch_ctx.orchestration_state.child_runs_started, 0)
 
     @patch("app.services.skill_service.list_skills")

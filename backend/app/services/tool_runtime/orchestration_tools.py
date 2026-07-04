@@ -154,6 +154,13 @@ def _callable_skill_sql(skill_alias: str = "s") -> str:
     return f"{prefix}execution_profile = 'general_flexible'"
 
 
+def _version_is_runnable(version: dict[str, Any] | None) -> bool:
+    if not version:
+        return False
+    runtime_mode = version.get("runtime_mode") or "default"
+    return runtime_mode != "deep_agent" or version.get("runtime_status") == "ready"
+
+
 def _resolve_skill_by_id(conn: Any, *, skill_id: str, user_id: str, is_admin: bool) -> dict[str, Any] | None:
     return _resolve_skill_by_id_result(
         conn,
@@ -224,7 +231,7 @@ def _diagnose_skill_by_id(conn: Any, *, skill_id: str, user_id: str, is_admin: b
     if not visible:
         return _SkillResolution(
             code="skill_not_visible",
-            message=f"当前用户不可见技能: {skill.get('skill_name') or skill_id}",
+            message="当前用户不可见或无权调用该技能",
         )
     if skill.get("status") != "published" or skill.get("archived_at"):
         return _SkillResolution(
@@ -238,8 +245,7 @@ def _diagnose_skill_by_id(conn: Any, *, skill_id: str, user_id: str, is_admin: b
             code="skill_version_not_found",
             message=f"技能 {skill.get('skill_name') or skill_id} 没有可运行的已发布版本",
         )
-    runtime_mode = version.get("runtime_mode") or "default"
-    if runtime_mode == "deep_agent" and version.get("runtime_status") != "ready":
+    if not _version_is_runnable(version):
         return _SkillResolution(
             code="runtime_not_ready",
             message=f"技能 {skill.get('skill_name') or skill_id} 运行时未就绪（runtime_status={version.get('runtime_status')})",
@@ -364,9 +370,82 @@ def _load_runnable_version(conn: Any, *, skill_id: str, user_id: str) -> dict[st
     return fetch_one(
         conn,
         "SELECT * FROM skill_versions WHERE skill_id = %s AND is_published = 1 "
+        "AND (bundle_status IS NULL OR bundle_status = 'ready') "
         "ORDER BY created_at DESC, skill_version_id DESC LIMIT 1",
         (skill_id,),
     )
+
+
+def _load_effective_runnable_versions(conn: Any, *, skill_ids: list[str], user_id: str) -> dict[str, dict[str, Any]]:
+    clean_ids: list[str] = []
+    for value in skill_ids:
+        skill_id = str(value or "").strip()
+        if skill_id and skill_id not in clean_ids:
+            clean_ids.append(skill_id)
+    if not clean_ids:
+        return {}
+
+    install_rows = fetch_all(
+        conn,
+        """
+        SELECT DISTINCT ON (installed_skill_id)
+               installed_skill_id AS skill_id, installed_version_id, pin_version
+          FROM skill_installs
+         WHERE installed_skill_id = ANY(%s)
+           AND user_id IN ('system', 'default', %s)
+           AND status = 'active'
+         ORDER BY installed_skill_id, (user_id = %s) DESC
+        """,
+        (clean_ids, user_id, user_id),
+    )
+    installs = {str(row.get("skill_id") or ""): row for row in install_rows}
+    pinned_version_ids = [
+        str(row.get("installed_version_id") or "").strip()
+        for row in installs.values()
+        if row.get("pin_version") and str(row.get("installed_version_id") or "").strip()
+    ]
+    pinned_versions: dict[str, dict[str, Any]] = {}
+    if pinned_version_ids:
+        rows = fetch_all(
+            conn,
+            "SELECT * FROM skill_versions WHERE skill_version_id = ANY(%s) "
+            "AND (bundle_status IS NULL OR bundle_status = 'ready')",
+            (pinned_version_ids,),
+        )
+        pinned_versions = {str(row.get("skill_version_id") or ""): row for row in rows}
+
+    latest_skill_ids = [
+        skill_id
+        for skill_id in clean_ids
+        if not (installs.get(skill_id) and installs[skill_id].get("pin_version"))
+    ]
+    latest_versions: dict[str, dict[str, Any]] = {}
+    if latest_skill_ids:
+        rows = fetch_all(
+            conn,
+            """
+            SELECT DISTINCT ON (skill_id) *
+              FROM skill_versions
+             WHERE skill_id = ANY(%s)
+               AND is_published = 1
+               AND (bundle_status IS NULL OR bundle_status = 'ready')
+             ORDER BY skill_id, created_at DESC, skill_version_id DESC
+            """,
+            (latest_skill_ids,),
+        )
+        latest_versions = {str(row.get("skill_id") or ""): row for row in rows}
+
+    versions: dict[str, dict[str, Any]] = {}
+    for skill_id in clean_ids:
+        install = installs.get(skill_id)
+        if install and install.get("pin_version"):
+            pinned_version_id = str(install.get("installed_version_id") or "").strip()
+            version = pinned_versions.get(pinned_version_id)
+        else:
+            version = latest_versions.get(skill_id)
+        if version:
+            versions[skill_id] = version
+    return versions
 
 
 def _list_skills_schema() -> dict[str, Any]:
@@ -449,30 +528,29 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                 descriptions: dict[str, str] = {}
                 runtime_modes: dict[str, str] = {}
                 if skill_ids:
-                    runnable_rows = fetch_all(
+                    callable_rows = fetch_all(
                         dispatch_ctx.host_conn,
                         f"""
-                        SELECT DISTINCT ON (sv.skill_id)
-                               sv.skill_id, sv.runtime_mode, sv.runtime_status, sv.clinical_intent
-                          FROM skill_versions sv
-                          JOIN skills s ON s.skill_id = sv.skill_id
-                         WHERE sv.skill_id = ANY(%s)
-                           AND sv.is_published = 1
-                           AND (sv.bundle_status IS NULL OR sv.bundle_status = 'ready')
+                        SELECT s.skill_id
+                          FROM skills s
+                         WHERE s.skill_id = ANY(%s)
                            AND {_callable_skill_sql('s')}
-                         ORDER BY sv.skill_id, sv.created_at DESC, sv.skill_version_id DESC
                         """,
                         (skill_ids,),
                     )
-                    for row in runnable_rows:
-                        skill_id = str(row.get("skill_id") or "")
-                        runtime_mode = str(row.get("runtime_mode") or "default")
-                        if runtime_mode == "deep_agent" and row.get("runtime_status") != "ready":
+                    callable_ids = [str(row.get("skill_id") or "") for row in callable_rows if row.get("skill_id")]
+                    effective_versions = _load_effective_runnable_versions(
+                        dispatch_ctx.host_conn,
+                        skill_ids=callable_ids,
+                        user_id=run_ctx.user_id,
+                    )
+                    for skill_id, version in effective_versions.items():
+                        if not _version_is_runnable(version):
                             continue
                         runnable_ids.add(skill_id)
-                        runtime_modes[skill_id] = runtime_mode
-                        if row.get("clinical_intent"):
-                            descriptions[skill_id] = str(row.get("clinical_intent") or "")[:240]
+                        runtime_modes[skill_id] = str(version.get("runtime_mode") or "default")
+                        if version.get("clinical_intent"):
+                            descriptions[skill_id] = str(version.get("clinical_intent") or "")[:240]
 
                 skills: list[dict[str, Any]] = []
                 for row in rows:
@@ -562,8 +640,7 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                 )
                 if not version:
                     return ToolDispatchResult(_error_payload(f"技能 {row['skill_name']} 没有可运行的已发布版本", code="skill_version_not_found"))
-                runtime_mode = version.get("runtime_mode") or "default"
-                if runtime_mode == "deep_agent" and version.get("runtime_status") != "ready":
+                if not _version_is_runnable(version):
                     return ToolDispatchResult(
                         _error_payload(
                             f"技能 {row['skill_name']} 运行时未就绪（runtime_status={version.get('runtime_status')})",
