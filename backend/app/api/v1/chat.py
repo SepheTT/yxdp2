@@ -2816,12 +2816,23 @@ async def _handle_default_agent_turn(
             with get_conn() as _summary_conn:
                 _summary_row = fetch_one(
                     _summary_conn,
-                    "SELECT output, status, error_text FROM general_runs WHERE run_id = %s",
+                    "SELECT output, status, error_text, agent_trace_json FROM general_runs WHERE run_id = %s",
                     (str(result.get("run_id") or run_id_override or ""),),
                 )
             user_visible_output = str((_summary_row or {}).get("output") or "").strip()
             run_status = str((_summary_row or {}).get("status") or run_status or "success")
             run_error_text = str((_summary_row or {}).get("error_text") or run_error_text or "")
+            if not isinstance(result.get("trace"), dict):
+                persisted_trace = (_summary_row or {}).get("agent_trace_json")
+                if isinstance(persisted_trace, dict):
+                    result["trace"] = persisted_trace
+                elif isinstance(persisted_trace, str) and persisted_trace.strip():
+                    try:
+                        parsed_trace = json.loads(persisted_trace)
+                        if isinstance(parsed_trace, dict):
+                            result["trace"] = parsed_trace
+                    except Exception:
+                        logger.debug("failed to parse default-agent persisted trace for run_id=%s", run_id_override)
         except Exception:
             logger.debug("failed to load default-agent persisted output for run_id=%s", run_id_override)
         if user_visible_output:
@@ -2838,6 +2849,11 @@ async def _handle_default_agent_turn(
                     )
 
         tool_result_data = build_skill_tool_result("Default Agent", result)
+        if isinstance(result.get("trace"), dict):
+            # build_skill_tool_result keeps the user-facing payload compact.
+            # Default Agent KB grounding receipts still need the mechanical
+            # audit trace so citations can be checked without judging relevance.
+            tool_result_data["trace"] = result["trace"]
         if user_visible_output:
             # build_skill_tool_result intentionally replaces stored HTML output
             # with an internal model-facing hint. Default Agent has no follow-up
