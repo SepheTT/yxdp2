@@ -299,7 +299,7 @@ class TestDefaultAgentAnswerProjection(unittest.TestCase):
             sql = str(query)
             if "MAX(seq)" in sql:
                 return {"max_seq": 0}
-            if "SELECT output, status, error_text FROM general_runs" in sql:
+            if "FROM general_runs" in sql:
                 return {"output": output, "status": "success", "error_text": ""}
             return {}
 
@@ -347,6 +347,100 @@ class TestDefaultAgentAnswerProjection(unittest.TestCase):
         self.assertEqual(bridge_payload["rich_artifact_sidecar"]["paths"], ["artifact_manifest.json"])
         self.assertEqual(bridge_payload["rich_artifact_sidecar"]["error_codes"], ["sidecar_split_failed"])
 
+    def test_default_agent_turn_preserves_kb_audit_trace_in_tool_result(self):
+        import asyncio
+        from contextlib import nullcontext
+
+        from app.api.v1.chat import _handle_default_agent_turn
+
+        class FakeRequest:
+            async def is_disconnected(self) -> bool:
+                return False
+
+        output = "依据：《PPI专项处方点评V0参考规则基线（药师需求，待绑定正式指南）》第 1 页"
+        kb_trace = {
+            "steps": [
+                {
+                    "step": "kb_citation_audit",
+                    "returned": [{"doc_title": "PPI专项处方点评V0参考规则基线（药师需求，待绑定正式指南）", "page_no": 1}],
+                    "search_count": 1,
+                    "empty_count": 0,
+                    "error_count": 0,
+                    "cited": [{"doc_title": "PPI专项处方点评V0参考规则基线（药师需求，待绑定正式指南）", "page_no": 1}],
+                    "verified": [{"doc_title": "PPI专项处方点评V0参考规则基线（药师需求，待绑定正式指南）", "page_no": 1}],
+                    "stripped": [],
+                    "ok": True,
+                }
+            ]
+        }
+        mock_conn = MagicMock()
+        mock_conn.__enter__ = MagicMock(return_value=mock_conn)
+        mock_conn.__exit__ = MagicMock(return_value=False)
+
+        def fake_fetch_one(_conn, query, _params=()):
+            sql = str(query)
+            if "MAX(seq)" in sql:
+                return {"max_seq": 0}
+            if "FROM general_runs" in sql:
+                return {
+                    "output": output,
+                    "status": "success",
+                    "error_text": "",
+                    "agent_trace_json": json.dumps(kb_trace, ensure_ascii=False),
+                }
+            return {}
+
+        append_tool_result = MagicMock()
+
+        with patch("app.api.v1.chat.get_conn", return_value=mock_conn), \
+             patch("app.api.v1.chat.fetch_all", return_value=[]), \
+             patch("app.api.v1.chat.fetch_one", side_effect=fake_fetch_one), \
+             patch("app.api.v1.chat.append_message"), \
+             patch("app.api.v1.chat.append_tool_result_if_absent", append_tool_result), \
+             patch("app.api.v1.chat.list_general_run_events", return_value=[]), \
+             patch("app.services.default_agent_chat_service.ensure_default_agent_chat_skill", return_value={
+                 "skill_id": "default-agent",
+                 "skill_name": "Default Agent Chat",
+                 "runtime_mode": "deep_agent",
+             }), \
+             patch("app.services.general_run_lifecycle_service.run_heartbeat_sync", return_value=nullcontext()), \
+             patch("app.services.general_task_service.run_skill_sync", return_value={
+                 "run_id": "run-1",
+                 "status": "success",
+                 "output": output,
+                 "artifacts": [],
+             }), \
+             patch("app.services.chat_inline_artifact_service.build_skill_tool_result", return_value={
+                 "skill_name": "Default Agent",
+                 "output": output,
+                 "output_format": "markdown",
+                 "run_id": "run-1",
+                 "artifacts": [],
+             }), \
+             patch("app.services.chat_inline_artifact_service.bridge_run_artifacts_to_session", return_value=[]):
+
+            async def collect() -> list[str]:
+                chunks: list[str] = []
+                async for chunk in _handle_default_agent_turn(
+                    session_id="s1",
+                    session={"session_id": "s1"},
+                    user_message="请基于知识库回答 PPI",
+                    user_id="u1",
+                    is_admin=False,
+                    request=FakeRequest(),
+                ):
+                    chunks.append(chunk)
+                return chunks
+
+            chunks = asyncio.run(collect())
+
+        self.assertTrue(any('"finishReason": "stop"' in chunk for chunk in chunks))
+        tool_result_json = append_tool_result.call_args.kwargs["tool_result_json"]
+        payload = json.loads(tool_result_json)
+        self.assertEqual(payload["trace"]["steps"][0]["step"], "kb_citation_audit")
+        self.assertEqual(payload["trace"]["steps"][0]["returned"], kb_trace["steps"][0]["returned"])
+        self.assertEqual(payload["trace"]["steps"][0]["cited"], kb_trace["steps"][0]["cited"])
+
     def test_default_agent_turn_bridge_failure_keeps_draft_visible_and_marks_preview_error(self):
         import asyncio
         from contextlib import nullcontext
@@ -385,7 +479,7 @@ class TestDefaultAgentAnswerProjection(unittest.TestCase):
             sql = str(query)
             if "MAX(seq)" in sql:
                 return {"max_seq": 0}
-            if "SELECT output, status, error_text FROM general_runs" in sql:
+            if "FROM general_runs" in sql:
                 return {"output": "已生成报告，最终内容见 Artifact。", "status": "success", "error_text": ""}
             return {}
 
@@ -508,7 +602,7 @@ class TestDefaultAgentAnswerProjection(unittest.TestCase):
             sql = str(query)
             if "MAX(seq)" in sql:
                 return {"max_seq": 0}
-            if "SELECT output, status, error_text FROM general_runs" in sql:
+            if "FROM general_runs" in sql:
                 return {"output": "用户已取消。", "status": "cancelled", "error_text": "user_stop"}
             return {}
 

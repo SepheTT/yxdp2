@@ -62,6 +62,7 @@ from app.services.tool_runtime.required_coverage import (
 from app.services.tool_runtime.search_skill_kb_tool import (
     build_search_skill_kb_runtime_tool,
 )
+from app.services.tool_runtime.kb_citation_audit import audit_kb_citations
 from app.services.tool_runtime.network_tools import (
     build_network_tool_catalog,
     build_network_tool_specs,
@@ -1153,6 +1154,28 @@ def _build_task_tools_prompt(tool_schemas: list[dict] | None) -> str:
         "launch contract 通过或临床结论成立。\n"
         "- 只在任务复杂时少量使用 task 工具，并尽量合并进度更新；不要每个工具调用后都更新一次 task。\n"
     )
+
+
+_DEFAULT_AGENT_KB_ABSENT_RUNTIME_PROMPT = (
+    "[系统] 当前会话未接入药学知识库；本轮不能使用 search_skill_kb，"
+    "也不能声称已检索知识库或编造知识库出处。需要药学依据时请明确提示："
+    "⚠️ 知识库中未找到相关资料，以下内容基于模型自身知识，请人工核实后使用。"
+)
+
+
+def _append_default_agent_kb_absent_prompt(
+    prompt: str,
+    *,
+    version_meta: dict,
+    warnings: list[str],
+) -> str:
+    if not _is_default_agent_chat_substrate(version_meta):
+        return prompt
+    if "tool_runtime_search_skill_kb_no_readable_docs" not in set(warnings or []):
+        return prompt
+    if _DEFAULT_AGENT_KB_ABSENT_RUNTIME_PROMPT in prompt:
+        return prompt
+    return f"{str(prompt or '').rstrip()}\n\n{_DEFAULT_AGENT_KB_ABSENT_RUNTIME_PROMPT}"
 
 
 def _build_orchestration_tools_prompt(tool_schemas: list[dict] | None) -> str:
@@ -2762,6 +2785,11 @@ def run_tool_runtime_agent(
                 tool_schemas=tool_schemas,
                 evidence_contract_active=dispatch_ctx.evidence_ledger is not None,
             )
+            prompt = _append_default_agent_kb_absent_prompt(
+                prompt,
+                version_meta=version_meta,
+                warnings=dispatch_ctx.warnings,
+            )
             messages: list[dict[str, Any]] = [
                 {"role": "system", "content": prompt},
                 {"role": "user", "content": user_input},
@@ -3257,6 +3285,15 @@ def run_tool_runtime_agent(
                     "tool runtime exhausted without final answer",
                     partial_trace=_build_partial_trace(trace_steps, dispatch_ctx),
                 )
+
+            if _is_default_agent_chat_substrate(version_meta):
+                kb_audit_outcome = audit_kb_citations(output_text, dispatch_ctx.kb_search_audit)
+                output_text = kb_audit_outcome.new_text
+                for warning in kb_audit_outcome.warnings:
+                    if warning not in warnings:
+                        warnings.append(warning)
+                if kb_audit_outcome.trace_step is not None:
+                    trace_steps.append(kb_audit_outcome.trace_step)
 
             authoring_bundle = _resolve_runtime_authoring_bundle(version_meta)
             report_template = (

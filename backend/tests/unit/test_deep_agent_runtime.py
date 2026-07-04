@@ -1552,6 +1552,22 @@ def _tool_runtime_tools_json(*tools: str) -> str:
     )
 
 
+def _search_kb_builder_with_audit(audit_event: dict, payload: dict):
+    from app.services.tool_runtime.registry import ToolBuilder, ToolDispatchResult
+
+    def _build_executor(_run_ctx, dispatch_ctx):
+        def _executor(_args):
+            dispatch_ctx.kb_search_audit.append(audit_event)
+            return ToolDispatchResult(payload)
+
+        return _executor
+
+    return ToolBuilder(
+        schema={"type": "function", "function": {"name": "search_skill_kb"}},
+        build_executor=_build_executor,
+    )
+
+
 def _synthetic_case_context_snapshot() -> dict:
     return {
         "schema_version": "case_context_snapshot_v1",
@@ -2468,6 +2484,411 @@ class TestToolRuntimeRunner(unittest.TestCase):
         self.assertIs(result["trace"]["sandbox_started"], False)
         self.assertIsNone(result["sandbox_session_id"])
         mock_create_session.assert_not_called()
+
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.deep_agent_tool_runtime_service.build_search_skill_kb_runtime_tool")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_default_agent_prompt_mentions_kb_absent_when_search_tool_hidden(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_build_kb_tool,
+        mock_create_session,
+        mock_stage_input,
+        _mock_cleanup,
+    ):
+        from app.services.default_agent_constants import DEFAULT_AGENT_RUNTIME_ADAPTER, DEFAULT_AGENT_SKILL_ID
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+        from app.services.tool_runtime.run_tool_context import RunToolContext
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
+                sandbox_staged_dir=staged_root,
+                tool_runtime_evidence_tokens_enabled=False,
+            )
+            mock_stage_input.return_value = input_dir
+            mock_create_session.side_effect = AssertionError("sandbox should not start")
+            mock_build_kb_tool.return_value = None
+            mock_call_llm.return_value = {"content": "done", "tool_calls": []}
+
+            result = run_tool_runtime_agent(
+                run_id="run-default-agent-kb-absent-prompt",
+                system_prompt="system",
+                user_input="search kb",
+                bound_files=[],
+                agent_policy={"max_steps": 1},
+                version_meta={
+                    "skill_id": DEFAULT_AGENT_SKILL_ID,
+                    "runtime_adapter": DEFAULT_AGENT_RUNTIME_ADAPTER,
+                    "bundle_root_path": "/bundle",
+                    "tool_runtime_tools_json": _tool_runtime_tools_json("search_skill_kb"),
+                },
+                run_tool_context=RunToolContext.from_run(run_id="run-default-agent-kb-absent-prompt", user_id="u1"),
+                host_conn=_NoCancelHostConn(),
+            )
+
+        self.assertEqual(result["output"], "done")
+        messages = mock_call_llm.call_args.args[0]
+        self.assertIn("当前会话未接入药学知识库", messages[0]["content"])
+        self.assertIn("tool_runtime_search_skill_kb_no_readable_docs", result["warnings"])
+        self.assertNotIn("search_skill_kb", [schema["function"]["name"] for schema in mock_call_llm.call_args.args[1]])
+
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.deep_agent_tool_runtime_service.build_search_skill_kb_runtime_tool")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_default_agent_prompt_omits_kb_absent_when_search_tool_available(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_build_kb_tool,
+        mock_create_session,
+        mock_stage_input,
+        _mock_cleanup,
+    ):
+        from app.services.default_agent_constants import DEFAULT_AGENT_RUNTIME_ADAPTER, DEFAULT_AGENT_SKILL_ID
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+        from app.services.tool_runtime.run_tool_context import RunToolContext
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
+                sandbox_staged_dir=staged_root,
+                tool_runtime_evidence_tokens_enabled=False,
+            )
+            mock_stage_input.return_value = input_dir
+            mock_create_session.side_effect = AssertionError("sandbox should not start")
+            mock_build_kb_tool.return_value = _search_kb_builder_with_audit(
+                {
+                    "query": "PPI",
+                    "status": "success",
+                    "results": [{"doc_title": "PPI指南", "page_no": 3}],
+                },
+                {"ok": True, "query": "PPI", "results": [{"doc_title": "PPI指南", "page_no": 3}], "total": 1},
+            )
+            mock_call_llm.return_value = {"content": "done", "tool_calls": []}
+
+            result = run_tool_runtime_agent(
+                run_id="run-default-agent-kb-present-prompt",
+                system_prompt="system",
+                user_input="search kb",
+                bound_files=[],
+                agent_policy={"max_steps": 1},
+                version_meta={
+                    "skill_id": DEFAULT_AGENT_SKILL_ID,
+                    "runtime_adapter": DEFAULT_AGENT_RUNTIME_ADAPTER,
+                    "bundle_root_path": "/bundle",
+                    "tool_runtime_tools_json": _tool_runtime_tools_json("search_skill_kb"),
+                },
+                run_tool_context=RunToolContext.from_run(run_id="run-default-agent-kb-present-prompt", user_id="u1"),
+                host_conn=_NoCancelHostConn(),
+            )
+
+        self.assertEqual(result["output"], "done")
+        messages = mock_call_llm.call_args.args[0]
+        self.assertNotIn("当前会话未接入药学知识库", messages[0]["content"])
+        self.assertNotIn("tool_runtime_search_skill_kb_no_readable_docs", result["warnings"])
+        self.assertIn("search_skill_kb", [schema["function"]["name"] for schema in mock_call_llm.call_args.args[1]])
+
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.deep_agent_tool_runtime_service.build_search_skill_kb_runtime_tool")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_default_agent_kb_citation_audit_preserves_verified_citation(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_build_kb_tool,
+        mock_create_session,
+        mock_stage_input,
+        _mock_cleanup,
+    ):
+        from app.services.default_agent_constants import DEFAULT_AGENT_RUNTIME_ADAPTER, DEFAULT_AGENT_SKILL_ID
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+        from app.services.tool_runtime.run_tool_context import RunToolContext
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
+                sandbox_staged_dir=staged_root,
+                tool_runtime_evidence_tokens_enabled=False,
+            )
+            mock_stage_input.return_value = input_dir
+            mock_create_session.side_effect = AssertionError("sandbox should not start for search_skill_kb")
+            mock_build_kb_tool.return_value = _search_kb_builder_with_audit(
+                {
+                    "query": "PPI",
+                    "status": "success",
+                    "results": [{"doc_title": "PPI指南", "page_no": 3}],
+                },
+                {"ok": True, "query": "PPI", "results": [{"doc_title": "PPI指南", "page_no": 3}], "total": 1},
+            )
+            mock_call_llm.side_effect = [
+                {
+                    "content": "",
+                    "tool_calls": [_tool_call("search_skill_kb", {"query": "PPI"}, call_id="call-search-kb")],
+                },
+                {"content": "结论。\n依据：《PPI指南》第 3 页", "tool_calls": []},
+            ]
+
+            result = run_tool_runtime_agent(
+                run_id="run-default-agent-kb-citation-verified",
+                system_prompt="system",
+                user_input="search kb",
+                bound_files=[],
+                agent_policy={"max_steps": 4},
+                version_meta={
+                    "skill_id": DEFAULT_AGENT_SKILL_ID,
+                    "runtime_adapter": DEFAULT_AGENT_RUNTIME_ADAPTER,
+                    "bundle_root_path": "/bundle",
+                    "tool_runtime_tools_json": _tool_runtime_tools_json("search_skill_kb"),
+                },
+                run_tool_context=RunToolContext.from_run(run_id="run-default-agent-kb-citation-verified", user_id="u1"),
+                host_conn=_NoCancelHostConn(),
+            )
+
+        self.assertEqual(result["output"], "结论。\n依据：《PPI指南》第 3 页")
+        self.assertNotIn("tool_runtime_kb_citation_unverified", result["warnings"])
+        audit_steps = [step for step in result["trace"]["steps"] if step.get("step") == "kb_citation_audit"]
+        self.assertEqual(len(audit_steps), 1)
+        self.assertTrue(audit_steps[0]["ok"])
+        self.assertEqual(audit_steps[0]["verified"], [{"doc_title": "PPI指南", "page_no": 3}])
+
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.deep_agent_tool_runtime_service.build_search_skill_kb_runtime_tool")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_default_agent_kb_citation_audit_strips_unverified_citation(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_build_kb_tool,
+        mock_create_session,
+        mock_stage_input,
+        _mock_cleanup,
+    ):
+        from app.services.default_agent_constants import DEFAULT_AGENT_RUNTIME_ADAPTER, DEFAULT_AGENT_SKILL_ID
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+        from app.services.tool_runtime.kb_citation_audit import (
+            KB_CITATION_UNVERIFIED_NOTICE,
+            KB_CITATION_UNVERIFIED_WARNING,
+        )
+        from app.services.tool_runtime.run_tool_context import RunToolContext
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
+                sandbox_staged_dir=staged_root,
+                tool_runtime_evidence_tokens_enabled=False,
+            )
+            mock_stage_input.return_value = input_dir
+            mock_create_session.side_effect = AssertionError("sandbox should not start for search_skill_kb")
+            mock_build_kb_tool.return_value = _search_kb_builder_with_audit(
+                {
+                    "query": "PPI",
+                    "status": "success",
+                    "results": [{"doc_title": "PPI指南", "page_no": 3}],
+                },
+                {"ok": True, "query": "PPI", "results": [{"doc_title": "PPI指南", "page_no": 3}], "total": 1},
+            )
+            mock_call_llm.side_effect = [
+                {
+                    "content": "",
+                    "tool_calls": [_tool_call("search_skill_kb", {"query": "PPI"}, call_id="call-search-kb")],
+                },
+                {"content": "结论。\n依据：《不存在指南》第 9 页", "tool_calls": []},
+            ]
+
+            result = run_tool_runtime_agent(
+                run_id="run-default-agent-kb-citation-unverified",
+                system_prompt="system",
+                user_input="search kb",
+                bound_files=[],
+                agent_policy={"max_steps": 4},
+                version_meta={
+                    "skill_id": DEFAULT_AGENT_SKILL_ID,
+                    "runtime_adapter": DEFAULT_AGENT_RUNTIME_ADAPTER,
+                    "bundle_root_path": "/bundle",
+                    "tool_runtime_tools_json": _tool_runtime_tools_json("search_skill_kb"),
+                },
+                run_tool_context=RunToolContext.from_run(run_id="run-default-agent-kb-citation-unverified", user_id="u1"),
+                host_conn=_NoCancelHostConn(),
+            )
+
+        self.assertIn(KB_CITATION_UNVERIFIED_NOTICE, result["output"])
+        self.assertNotIn("不存在指南", result["output"])
+        self.assertIn(KB_CITATION_UNVERIFIED_WARNING, result["warnings"])
+        audit_steps = [step for step in result["trace"]["steps"] if step.get("step") == "kb_citation_audit"]
+        self.assertEqual(len(audit_steps), 1)
+        self.assertFalse(audit_steps[0]["ok"])
+        self.assertEqual(audit_steps[0]["stripped"], [{"doc_title": "不存在指南", "page_no": 9}])
+
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.deep_agent_tool_runtime_service.build_search_skill_kb_runtime_tool")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_default_agent_kb_citation_audit_allows_retrieval_error_banner(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_build_kb_tool,
+        mock_create_session,
+        mock_stage_input,
+        _mock_cleanup,
+    ):
+        from app.services.default_agent_constants import DEFAULT_AGENT_RUNTIME_ADAPTER, DEFAULT_AGENT_SKILL_ID
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+        from app.services.tool_runtime.kb_citation_audit import KB_CITATION_UNVERIFIED_WARNING
+        from app.services.tool_runtime.run_tool_context import RunToolContext
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
+                sandbox_staged_dir=staged_root,
+                tool_runtime_evidence_tokens_enabled=False,
+            )
+            mock_stage_input.return_value = input_dir
+            mock_create_session.side_effect = AssertionError("sandbox should not start for search_skill_kb")
+            mock_build_kb_tool.return_value = _search_kb_builder_with_audit(
+                {"query": "PPI", "status": "error", "error": "search_error"},
+                {"ok": False, "error": "检索失败: boom"},
+            )
+            final_text = "⚠️ 知识库检索失败，以下内容基于模型自身知识，请人工核实后使用。\n\n可先人工核验。"
+            mock_call_llm.side_effect = [
+                {
+                    "content": "",
+                    "tool_calls": [_tool_call("search_skill_kb", {"query": "PPI"}, call_id="call-search-kb")],
+                },
+                {"content": final_text, "tool_calls": []},
+            ]
+
+            result = run_tool_runtime_agent(
+                run_id="run-default-agent-kb-citation-error",
+                system_prompt="system",
+                user_input="search kb",
+                bound_files=[],
+                agent_policy={"max_steps": 4},
+                version_meta={
+                    "skill_id": DEFAULT_AGENT_SKILL_ID,
+                    "runtime_adapter": DEFAULT_AGENT_RUNTIME_ADAPTER,
+                    "bundle_root_path": "/bundle",
+                    "tool_runtime_tools_json": _tool_runtime_tools_json("search_skill_kb"),
+                },
+                run_tool_context=RunToolContext.from_run(run_id="run-default-agent-kb-citation-error", user_id="u1"),
+                host_conn=_NoCancelHostConn(),
+            )
+
+        self.assertEqual(result["output"], final_text)
+        self.assertNotIn(KB_CITATION_UNVERIFIED_WARNING, result["warnings"])
+        audit_steps = [step for step in result["trace"]["steps"] if step.get("step") == "kb_citation_audit"]
+        self.assertEqual(len(audit_steps), 1)
+        self.assertEqual(audit_steps[0]["error_count"], 1)
+        self.assertEqual(audit_steps[0]["stripped"], [])
+
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.deep_agent_tool_runtime_service.build_search_skill_kb_runtime_tool")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_kb_citation_audit_is_default_agent_only(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_build_kb_tool,
+        mock_create_session,
+        mock_stage_input,
+        _mock_cleanup,
+    ):
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+        from app.services.tool_runtime.kb_citation_audit import KB_CITATION_UNVERIFIED_WARNING
+        from app.services.tool_runtime.run_tool_context import RunToolContext
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
+                sandbox_staged_dir=staged_root,
+                tool_runtime_evidence_tokens_enabled=False,
+            )
+            mock_stage_input.return_value = input_dir
+            mock_create_session.side_effect = AssertionError("sandbox should not start for search_skill_kb")
+            mock_build_kb_tool.return_value = _search_kb_builder_with_audit(
+                {
+                    "query": "PPI",
+                    "status": "success",
+                    "results": [{"doc_title": "PPI指南", "page_no": 3}],
+                },
+                {"ok": True, "query": "PPI", "results": [{"doc_title": "PPI指南", "page_no": 3}], "total": 1},
+            )
+            mock_call_llm.side_effect = [
+                {
+                    "content": "",
+                    "tool_calls": [_tool_call("search_skill_kb", {"query": "PPI"}, call_id="call-search-kb")],
+                },
+                {"content": "结论。\n依据：《不存在指南》第 9 页", "tool_calls": []},
+            ]
+
+            result = run_tool_runtime_agent(
+                run_id="run-generic-kb-citation-not-audited",
+                system_prompt="system",
+                user_input="search kb",
+                bound_files=[],
+                agent_policy={"max_steps": 4},
+                version_meta={
+                    "skill_id": "sk-1",
+                    "bundle_root_path": "/bundle",
+                    "tool_runtime_tools_json": _tool_runtime_tools_json("search_skill_kb"),
+                },
+                run_tool_context=RunToolContext.from_run(run_id="run-generic-kb-citation-not-audited", user_id="u1"),
+                host_conn=_NoCancelHostConn(),
+            )
+
+        self.assertEqual(result["output"], "结论。\n依据：《不存在指南》第 9 页")
+        self.assertNotIn(KB_CITATION_UNVERIFIED_WARNING, result["warnings"])
+        audit_steps = [step for step in result["trace"]["steps"] if step.get("step") == "kb_citation_audit"]
+        self.assertEqual(audit_steps, [])
 
     @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
     @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")

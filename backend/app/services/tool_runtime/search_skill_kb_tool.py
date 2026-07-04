@@ -143,6 +143,7 @@ def build_search_skill_kb_runtime_tool(
 
     def _dispatch(args: dict[str, Any], dispatch_ctx: Any) -> ToolDispatchResult:
         payload = execute(args)
+        _record_kb_search_audit(args, payload, dispatch_ctx)
         if "error" in payload:
             return ToolDispatchResult({"ok": False, **payload})
         ledger = getattr(dispatch_ctx, "evidence_ledger", None)
@@ -168,6 +169,34 @@ def build_search_skill_kb_runtime_tool(
         ),
         redact_result=redact_search_skill_kb_trace_payload,
         display_projection=display_search_skill_kb,
+    )
+
+
+def _record_kb_search_audit(args: dict[str, Any], payload: dict[str, Any], dispatch_ctx: Any) -> None:
+    audit = getattr(dispatch_ctx, "kb_search_audit", None)
+    if not isinstance(audit, list):
+        return
+    query = str(args.get("query") or "").strip()[:200]
+    if "error" in payload:
+        audit.append({"query": query, "status": "error", "error": "search_error"})
+        return
+    results = payload.get("results")
+    if not isinstance(results, list) or not results:
+        audit.append({"query": query, "status": "empty", "total": 0})
+        return
+    audit.append(
+        {
+            "query": query,
+            "status": "success",
+            "results": [
+                {
+                    "doc_title": str((item or {}).get("doc_title") or "").strip(),
+                    "page_no": (item or {}).get("page_no"),
+                }
+                for item in results
+                if isinstance(item, dict)
+            ],
+        }
     )
 
 

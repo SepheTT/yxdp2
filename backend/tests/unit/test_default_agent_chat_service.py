@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sys
 import tempfile
 import unittest
@@ -51,27 +52,47 @@ class TestDefaultAgentChatService(unittest.TestCase):
         self.assertIn("do not keep retrying write_file", text)
         self.assertIn("full useful content visible", text)
 
+    def _assert_kb_grounding_rules(self, text: str) -> None:
+        self.assertIn("Knowledge base grounding policy:", text)
+        self.assertIn("use search_skill_kb before the final answer", text)
+        self.assertIn("Do not call search_skill_kb for greetings", text)
+        self.assertIn("依据：《{doc_title}》第 {page_no} 页", text)
+        self.assertIn("知识库中未找到相关资料", text)
+        self.assertIn("知识库检索失败", text)
+        self.assertIn("当前会话未接入药学知识库", text)
+        self.assertIn("本系统未联网实时检索", text)
+        self.assertIn("Do not invent document titles, page numbers", text)
+        self.assertIn("If update_rich_document_draft is available", text)
+        self.assertIn("Do not call both update_rich_document_draft(finish)", text)
+
     def test_default_agent_prompt_contains_native_artifact_output_rules(self) -> None:
         from app.services.default_agent_chat_service import _DEFAULT_AGENT_SKILL_MD
 
         self._assert_artifact_output_rules(_DEFAULT_AGENT_SKILL_MD)
 
+    def test_default_agent_prompt_contains_kb_grounding_rules(self) -> None:
+        from app.services.default_agent_chat_service import _DEFAULT_AGENT_SKILL_MD
+
+        self._assert_kb_grounding_rules(_DEFAULT_AGENT_SKILL_MD)
+
     def test_bootstrap_refreshes_logic_notes_and_skill_md_with_artifact_rules(self) -> None:
         from app.services import default_agent_chat_service as service
 
-        captured: dict[str, dict] = {}
+        captured: dict[str, list] = {"version_payloads": [], "version_queries": []}
 
         def fake_execute(_conn, _query, params=()):
             if isinstance(params, dict) and params.get("skill_version_id"):
-                captured["version_payload"] = params
+                captured["version_payloads"].append(params)
+                captured["version_queries"].append(_query)
 
         def fake_fetch_one(_conn, _query, _params=()):
-            payload = captured["version_payload"]
+            payload = captured["version_payloads"][-1]
             return {
                 "skill_id": payload["skill_id"],
                 "skill_version_id": payload["skill_version_id"],
                 "logic_notes": payload["logic_notes"],
                 "skill_md_path": payload["skill_md_path"],
+                "tool_runtime_tools_json": payload["tool_runtime_tools_json"],
             }
 
         with tempfile.TemporaryDirectory() as tmpdir, \
@@ -79,12 +100,25 @@ class TestDefaultAgentChatService(unittest.TestCase):
             patch.object(service, "execute", side_effect=fake_execute), \
             patch.object(service, "fetch_one", side_effect=fake_fetch_one):
             row = service.ensure_default_agent_chat_skill(object())
+            service.ensure_default_agent_chat_skill(object())
             logic_notes = row["logic_notes"]
             skill_md = Path(row["skill_md_path"]).read_text(encoding="utf-8")
 
         self.assertEqual(logic_notes, skill_md)
         self._assert_artifact_output_rules(logic_notes)
         self._assert_artifact_output_rules(skill_md)
+        self._assert_kb_grounding_rules(logic_notes)
+        self._assert_kb_grounding_rules(skill_md)
+        self.assertEqual(len(captured["version_payloads"]), 2)
+        for payload in captured["version_payloads"]:
+            tool_runtime_tools = json.loads(payload["tool_runtime_tools_json"])
+            self.assertEqual(tool_runtime_tools["schema_version"], "tool_runtime_tools_v1")
+            self.assertEqual(tool_runtime_tools["enabled_tools"], ["search_skill_kb"])
+        self.assertIn(
+            "tool_runtime_tools_json = EXCLUDED.tool_runtime_tools_json",
+            captured["version_queries"][0],
+        )
+        self.assertNotIn("tool_runtime_tools_json = NULL", captured["version_queries"][0])
 
 
 if __name__ == "__main__":
