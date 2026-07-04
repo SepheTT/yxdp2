@@ -696,15 +696,7 @@ def _execute_create_skill(args: Dict[str, Any], *, context: Any = None) -> str:
                 if "agent_policy" in args:
                     version_payload["agent_policy"] = args["agent_policy"]
                 version_id = create_skill_version(conn, skill_id, version_payload)
-                warnings = publish_version(
-                    conn,
-                    skill_id,
-                    version_id,
-                    release_note="AI 对话创建",
-                    user_id=user_id,
-                    is_admin=False,
-                    caller="skill_studio_ai_create",
-                )
+                warnings = publish_version(conn, skill_id, version_id, release_note="AI 对话创建")
                 now = utc_now_iso()
                 listing_id = uuid.uuid4().hex
                 execute(
@@ -869,15 +861,7 @@ def _execute_update_skill_prompt(args: Dict[str, Any], *, context: Any = None) -
             "runtime_mode": new_runtime_mode,
             "agent_policy": new_agent_policy,
         })
-        warnings = publish_version(
-            conn,
-            skill_id,
-            version_id,
-            release_note="AI 对话迭代优化",
-            user_id=(context or {}).get("user_id"),
-            is_admin=False,
-            caller="skill_studio_ai_iterate",
-        )
+        warnings = publish_version(conn, skill_id, version_id, release_note="AI 对话迭代优化")
         conn.commit()
 
     return json.dumps({
