@@ -640,7 +640,7 @@ def register_tools(mcp: FastMCP) -> None:
     ) -> dict:
         from app.services.general_task_service import list_general_skills
 
-        caller_user_id = identity.platform_user_id or identity.im_user_id or "system"
+        caller_user_id = identity.platform_user_id or identity.im_user_id or "__mcp_anonymous__"
         return list_general_skills(conn, query=query, limit=limit, offset=offset, user_id=caller_user_id)
 
     @mcp.tool(

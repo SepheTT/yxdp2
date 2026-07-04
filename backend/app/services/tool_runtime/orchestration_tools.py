@@ -7,7 +7,7 @@ from typing import Any
 from app.core.database import fetch_all, fetch_one, get_conn
 from app.services.default_agent_chat_service import default_agent_substrate_exclusion_sql
 from app.services.default_agent_constants import DEFAULT_AGENT_SKILL_ID
-from app.services.skill_runtime_policy import published_ready_pin_version_sql
+from app.services.skill_runtime_policy import invalid_pinned_install_exclusion_sql, published_ready_pin_version_sql
 from app.services.tool_runtime.registry import Realm, ToolBuilder, ToolDispatchResult, ToolSpec
 
 LIST_SKILLS_TOOL_NAME = "list_skills"
@@ -400,6 +400,7 @@ def _load_effective_runnable_versions(conn: Any, *, skill_ids: list[str], user_i
                 OR s.visibility_scope = 'system'
                 OR si.user_id = %s
            )
+           AND {invalid_pinned_install_exclusion_sql()}
            AND sv.is_published = 1
            AND (sv.bundle_status IS NULL OR sv.bundle_status = 'ready')
          ORDER BY s.skill_id,
@@ -410,7 +411,7 @@ def _load_effective_runnable_versions(conn: Any, *, skill_ids: list[str], user_i
                 ELSE 0
               END DESC
         """,
-        (user_id, clean_ids, is_admin, user_id, user_id, user_id),
+        (user_id, clean_ids, is_admin, user_id, user_id, user_id, user_id),
     )
     return {str(row.get("skill_id") or ""): dict(row) for row in rows if row.get("skill_id")}
 

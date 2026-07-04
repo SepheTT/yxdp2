@@ -18,7 +18,7 @@ from app.services.default_agent_chat_service import (
     default_agent_substrate_exclusion_sql,
     is_default_agent_runtime_adapter,
 )
-from app.services.skill_runtime_policy import published_ready_pin_version_sql
+from app.services.skill_runtime_policy import invalid_pinned_install_exclusion_sql, published_ready_pin_version_sql
 
 logger = logging.getLogger(__name__)
 
@@ -316,6 +316,7 @@ def execute_list_skills(args: Dict[str, Any], *, context: Optional[Dict[str, Any
                         OR s.visibility_scope = 'system'
                         OR si.user_id = %s
                   )
+                  AND {invalid_pinned_install_exclusion_sql()}
                   AND sv.is_published = 1
                   AND (sv.bundle_status IS NULL OR sv.bundle_status = 'ready')
                 ORDER BY s.skill_id,
@@ -325,7 +326,7 @@ def execute_list_skills(args: Dict[str, Any], *, context: Optional[Dict[str, Any
                            WHEN si.user_id = 'default' THEN 1
                            ELSE 0
                          END DESC
-            """, (user_id, is_admin, user_id, user_id, user_id))
+            """, (user_id, is_admin, user_id, user_id, user_id, user_id))
         runnable_ids = set()
         skill_descriptions: Dict[str, str] = {}
         for r in runnable_rows:

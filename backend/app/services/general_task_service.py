@@ -36,7 +36,11 @@ from app.services.output_artifact_contract_service import (
     missing_required_artifacts,
 )
 from app.services.skill_predicates import is_skill_active_published, is_skill_drift
-from app.services.skill_runtime_policy import published_ready_pin_version_sql, resolve_runtime_policy
+from app.services.skill_runtime_policy import (
+    invalid_pinned_install_exclusion_sql,
+    published_ready_pin_version_sql,
+    resolve_runtime_policy,
+)
 from app.services.trace_view_service import (
     PHASE1_TRACE_VERSION,
     build_general_run_trace_payload,
@@ -514,6 +518,7 @@ def list_general_skills(conn: Any, *, query: str = "", limit: int = _DEFAULT_LIM
                 OR s.visibility_scope = 'system'
                 OR si.user_id = %s
           )
+          AND {invalid_pinned_install_exclusion_sql()}
           AND sv.is_published = 1
           AND (sv.bundle_status IS NULL OR sv.bundle_status = 'ready')
         ORDER BY s.skill_id,
@@ -524,7 +529,7 @@ def list_general_skills(conn: Any, *, query: str = "", limit: int = _DEFAULT_LIM
                    ELSE 0
                  END DESC,
                  si.installed_at DESC NULLS LAST
-    """, (user_id, user_id, user_id, user_id))
+    """, (user_id, user_id, user_id, user_id, user_id))
 
     # Filter out deep_agent versions with runtime_status != ready
     candidates = [
@@ -2463,6 +2468,7 @@ def _resolve_general_skill(
                 OR s.visibility_scope = 'system'
                 OR si.user_id = %s
           )
+          AND {invalid_pinned_install_exclusion_sql()}
           AND sv.is_published = 1
           AND (sv.bundle_status IS NULL OR sv.bundle_status = 'ready')
         ORDER BY s.skill_id,
@@ -2474,7 +2480,7 @@ def _resolve_general_skill(
                  END DESC,
                  s.updated_at DESC,
                  si.installed_at DESC NULLS LAST
-    """, (user_id, is_admin, user_id, user_id, user_id))
+    """, (user_id, is_admin, user_id, user_id, user_id, user_id))
 
     # Filter out deep_agent versions with runtime_status != ready
     candidates = [
@@ -4483,7 +4489,7 @@ def _build_file_role_context(
             """
             SELECT table_id, original_name, pg_table_name, column_names, row_count
             FROM skill_data_tables
-            WHERE skill_id = %s AND enabled = TRUE AND (owner_user_id = %s OR %s)
+            WHERE skill_id = %s AND enabled = TRUE AND (owner_user_id = %s OR owner_user_id = 'system' OR %s)
             ORDER BY created_at
             """,
             (skill_id, user_id, is_admin),

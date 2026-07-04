@@ -657,9 +657,12 @@ class TestListSkillsRunnable(unittest.TestCase):
         self.assertEqual(names, ["通用技能"])
         runnable_sql = mock_fetch_all.call_args.args[1]
         self.assertIn("default_chat_agent", runnable_sql)
+        self.assertIn("WHEN si.pin_version", runnable_sql)
+        self.assertIn("THEN si.installed_version_id", runnable_sql)
+        self.assertIn("NOT EXISTS", runnable_sql)
         self.assertIn("sv_pin.is_published = 1", runnable_sql)
+        self.assertIn("sv_pin.runtime_status = 'ready'", runnable_sql)
         self.assertIn("AND sv.is_published = 1", runnable_sql)
-        self.assertNotIn("CASE WHEN si.pin_version THEN si.installed_version_id END", runnable_sql)
 
 
 class TestExecutorSignatureCompat(unittest.TestCase):

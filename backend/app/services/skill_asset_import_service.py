@@ -1081,9 +1081,29 @@ def distribute_skill_asset_import(
             if file_id:
                 file_ids.append(file_id)
 
+        data_table_owner_changes: list[dict[str, Any]] = []
         for table in item.get("data_tables") or []:
             if not isinstance(table, dict):
                 continue
+            table_id = str(table.get("table_id") or "").strip()
+            if table_id:
+                previous_table = fetch_one(
+                    conn,
+                    "SELECT owner_user_id FROM skill_data_tables WHERE table_id = %s",
+                    (table_id,),
+                ) or {}
+                execute(
+                    conn,
+                    "UPDATE skill_data_tables SET owner_user_id = 'system' WHERE table_id = %s",
+                    (table_id,),
+                )
+                data_table_owner_changes.append(
+                    {
+                        "table_id": table_id,
+                        "previous_owner_user_id": previous_table.get("owner_user_id"),
+                        "new_owner_user_id": "system",
+                    }
+                )
             file_id = str(table.get("source_file_id") or "").strip()
             if file_id:
                 file_ids.append(file_id)
@@ -1111,6 +1131,7 @@ def distribute_skill_asset_import(
                     for table in item.get("data_tables") or []
                     if isinstance(table, dict) and str(table.get("table_id") or "").strip()
                 ],
+                "data_table_owner_changes": data_table_owner_changes,
             }
         )
 

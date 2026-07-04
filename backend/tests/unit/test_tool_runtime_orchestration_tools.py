@@ -356,9 +356,12 @@ class TestToolRuntimeOrchestrationTools(unittest.TestCase):
 
         def fake_fetch_all(_conn, query, _params=None):
             if "JOIN skill_versions sv" in query:
+                self.assertIn("WHEN si.pin_version", query)
+                self.assertIn("THEN si.installed_version_id", query)
+                self.assertIn("NOT EXISTS", query)
                 self.assertIn("sv_pin.is_published = 1", query)
+                self.assertIn("sv_pin.runtime_status = 'ready'", query)
                 self.assertIn("AND sv.is_published = 1", query)
-                self.assertNotIn("CASE WHEN si.pin_version THEN si.installed_version_id END", query)
                 return [
                     {
                         "skill_id": "sk-pinned-failed",

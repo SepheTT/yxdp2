@@ -626,7 +626,11 @@ class TestSkillAssetImportService(unittest.TestCase):
         }
 
         with patch.object(service, "_load_import_row", return_value=row):
-            with patch.object(service, "fetch_one", return_value={"visibility_scope": "user"}):
+            with patch.object(
+                service,
+                "fetch_one",
+                side_effect=[{"visibility_scope": "user"}, {"owner_user_id": "admin"}],
+            ):
                 updated = service.distribute_skill_asset_import(
                     conn,
                     "import-1",
@@ -641,11 +645,16 @@ class TestSkillAssetImportService(unittest.TestCase):
         self.assertEqual(receipt["schema_version"], service.SKILL_ASSET_DISTRIBUTION_RECEIPT_SCHEMA_VERSION)
         self.assertEqual(receipt["actor_user_id"], "admin")
         self.assertEqual(receipt["skills"][0]["previous_visibility_scope"], "user")
+        self.assertEqual(
+            receipt["skills"][0]["data_table_owner_changes"],
+            [{"table_id": "table-1", "previous_owner_user_id": "admin", "new_owner_user_id": "system"}],
+        )
         sql = "\n".join(call[0] for call in conn.calls)
         self.assertIn("UPDATE skills", sql)
         self.assertIn("visibility_scope = 'system'", sql)
         self.assertIn("UPDATE kb_documents", sql)
         self.assertIn("kb_tier = 'system'", sql)
+        self.assertIn("UPDATE skill_data_tables SET owner_user_id = 'system'", sql)
         self.assertIn("UPDATE files SET visibility_scope = 'system'", sql)
         self.assertGreaterEqual(conn.commits, 1)
 

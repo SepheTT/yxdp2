@@ -25,23 +25,44 @@ _RUNTIME_POLICY_MODES = {"off", "shadow", "enforce"}
 def published_ready_pin_version_sql(*, skill_alias: str = "s", install_alias: str = "si") -> str:
     """SQL expression for list projections that mirrors runtime pin eligibility.
 
-    A pinned install is only display-runnable when the pinned version itself is
-    published and ready. Invalid pins fall back to the latest published version,
-    and execution still re-checks this through resolve_runtime_policy().
+    If an active install is pinned, candidate lists must honor that pin exactly:
+    invalid pins are blocked by the downstream skill_versions JOIN/WHERE instead
+    of silently falling back to the latest published version. Only unpinned
+    installs may fall back to the latest published version.
     """
     return f"""CASE
                 WHEN {install_alias}.pin_version
                  AND NULLIF(BTRIM({install_alias}.installed_version_id), '') IS NOT NULL
-                 AND EXISTS (
-                    SELECT 1
-                      FROM skill_versions sv_pin
-                     WHERE sv_pin.skill_version_id = {install_alias}.installed_version_id
-                       AND sv_pin.skill_id = {skill_alias}.skill_id
-                       AND sv_pin.is_published = 1
-                       AND (sv_pin.bundle_status IS NULL OR sv_pin.bundle_status = 'ready')
-                 )
                 THEN {install_alias}.installed_version_id
               END"""
+
+
+def invalid_pinned_install_exclusion_sql(*, skill_alias: str = "s", pin_alias: str = "si_pin") -> str:
+    """SQL predicate that blocks candidate fallback when an active pin is invalid.
+
+    The predicate has one `%s` placeholder: the current actor user_id. It checks
+    current-user pins, plus system/default pins only for system-distributed skills.
+    """
+    return f"""NOT EXISTS (
+                SELECT 1
+                  FROM skill_installs {pin_alias}
+                 WHERE {pin_alias}.installed_skill_id = {skill_alias}.skill_id
+                   AND {pin_alias}.status = 'active'
+                   AND {pin_alias}.pin_version
+                   AND (
+                        {pin_alias}.user_id = %s
+                        OR ({skill_alias}.visibility_scope = 'system' AND {pin_alias}.user_id IN ('system', 'default'))
+                   )
+                   AND NOT EXISTS (
+                        SELECT 1
+                          FROM skill_versions sv_pin
+                         WHERE sv_pin.skill_version_id = {pin_alias}.installed_version_id
+                           AND sv_pin.skill_id = {skill_alias}.skill_id
+                           AND sv_pin.is_published = 1
+                           AND (sv_pin.bundle_status IS NULL OR sv_pin.bundle_status = 'ready')
+                           AND (COALESCE(sv_pin.runtime_mode, 'default') <> 'deep_agent' OR sv_pin.runtime_status = 'ready')
+                   )
+              )"""
 
 
 def _owner_id(skill: dict[str, Any]) -> str:

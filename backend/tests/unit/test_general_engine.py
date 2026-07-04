@@ -100,6 +100,21 @@ class TestCreateTaskValidation(_GeneralTestBase):
         self.assertEqual(resp.status_code, 422)
 
 
+class TestFileRoleContext(unittest.TestCase):
+    @patch("app.services.library_file_service._visibility_where", return_value=("TRUE", []))
+    @patch("app.core.database.fetch_all")
+    def test_system_owned_data_tables_are_visible_to_authorized_skill_runs(self, mock_fetch_all, _mock_vis):
+        from app.services.general_task_service import _build_file_role_context
+
+        mock_fetch_all.side_effect = [[], []]
+
+        _build_file_role_context(MagicMock(), "skill-1", user_id="user-1", is_admin=False)
+
+        data_table_sql = mock_fetch_all.call_args_list[1].args[1]
+        self.assertIn("owner_user_id = %s", data_table_sql)
+        self.assertIn("owner_user_id = 'system'", data_table_sql)
+
+
 class TestCreateTaskSuccess(_GeneralTestBase):
     """T-G6: Successful task creation returns 3-field response."""
 

@@ -1209,7 +1209,7 @@ class TestSwitchVersion(unittest.TestCase):
         }
         version = {
             "skill_version_id": "v2", "skill_id": "s1",
-            "is_published": 0,  # historical version allowed (imported)
+            "is_published": 1,
             "origin_listing_id": "l1",
         }
         listing = {"source_type": "manual"}
@@ -1223,19 +1223,19 @@ class TestSwitchVersion(unittest.TestCase):
     @patch("app.services.market_service.execute")
     @patch("app.services.market_service.fetch_one")
     def test_switch_to_draft_rejected(self, mock_fetch, mock_exec):
-        """Draft versions (never published, no origin) are rejected."""
+        """Unpublished versions are rejected even when they came from an imported listing."""
         install = {
             "install_id": "i1", "user_id": "system",
             "installed_skill_id": "s1", "listing_id": "l1",
         }
         version = {
             "skill_version_id": "v2", "skill_id": "s1",
-            "is_published": 0, "origin_listing_id": None,
+            "is_published": 0, "origin_listing_id": "l1",
         }
         mock_fetch.side_effect = [install, version]
         with self.assertRaises(ValueError) as ctx:
             switch_version(self._make_conn(), "i1", "v2")
-        self.assertIn("draft", str(ctx.exception))
+        self.assertIn("unpublished", str(ctx.exception))
 
     @patch("app.services.market_service.execute")
     @patch("app.services.market_service.fetch_one")

@@ -534,9 +534,8 @@ def switch_version(
     if version["skill_id"] != skill_id:
         raise ValueError("version does not belong to this skill")
 
-    # Reject true draft versions (never published and not from an import)
-    if not version.get("is_published") and not version.get("origin_listing_id"):
-        raise ValueError("cannot switch to a draft version that has never been published")
+    if not version.get("is_published"):
+        raise ValueError("cannot switch to an unpublished version")
 
     # Provenance check (only for github-sourced listings)
     listing = fetch_one(

@@ -54,10 +54,12 @@ class TestListGeneralSkills(unittest.TestCase):
         list_general_skills(MagicMock(), user_id="user-1")
 
         sql = mock_fetch.call_args.args[1]
+        self.assertIn("WHEN si.pin_version", sql)
+        self.assertIn("THEN si.installed_version_id", sql)
+        self.assertIn("NOT EXISTS", sql)
         self.assertIn("sv_pin.is_published = 1", sql)
-        self.assertIn("sv_pin.bundle_status", sql)
+        self.assertIn("sv_pin.runtime_status = 'ready'", sql)
         self.assertIn("AND sv.is_published = 1", sql)
-        self.assertNotIn("CASE WHEN si.pin_version THEN si.installed_version_id END", sql)
 
     @patch("app.services.general_task_service.fetch_all")
     def test_empty_returns_empty(self, mock_fetch):
@@ -266,6 +268,14 @@ class TestWrapperIntegration(unittest.TestCase):
         from app.mcp.tool_gate import SOURCE_SKILL_MATRIX
         self.assertIn("list_available_skills", SOURCE_SKILL_MATRIX["general-task"])
         self.assertIn("run_general_task", SOURCE_SKILL_MATRIX["general-task"])
+
+    def test_list_available_skills_does_not_default_anonymous_to_system(self):
+        source = (Path(__file__).resolve().parents[2] / "app" / "mcp" / "tools.py").read_text(encoding="utf-8")
+        start = source.index("def list_available_skills(")
+        end = source.index('@mcp.tool(\n        name="upload_file"', start)
+        block = source[start:end]
+        self.assertIn("__mcp_anonymous__", block)
+        self.assertNotIn('or "system"', block)
 
 
 if __name__ == "__main__":

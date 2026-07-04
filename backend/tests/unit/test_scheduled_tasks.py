@@ -207,10 +207,12 @@ class TestSelectableSkills(unittest.TestCase):
 
         self.assertEqual(result, [])
         sql = mock_fetch_all.call_args.args[1]
+        self.assertIn("WHEN si.pin_version", sql)
+        self.assertIn("THEN si.installed_version_id", sql)
+        self.assertIn("NOT EXISTS", sql)
         self.assertIn("sv_pin.is_published = 1", sql)
-        self.assertIn("sv_pin.bundle_status", sql)
+        self.assertIn("sv_pin.runtime_status = 'ready'", sql)
         self.assertIn("AND sv.is_published = 1", sql)
-        self.assertNotIn("CASE WHEN si.pin_version THEN si.installed_version_id END", sql)
 
 
 class TestCreateValidation(unittest.TestCase):

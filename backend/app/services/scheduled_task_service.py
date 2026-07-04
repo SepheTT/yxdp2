@@ -13,7 +13,11 @@ from typing import Any, Optional
 from app.core.config import get_settings
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, utc_now_iso
 from app.services.skill_predicates import is_skill_drift
-from app.services.skill_runtime_policy import published_ready_pin_version_sql, resolve_runtime_policy
+from app.services.skill_runtime_policy import (
+    invalid_pinned_install_exclusion_sql,
+    published_ready_pin_version_sql,
+    resolve_runtime_policy,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -390,11 +394,12 @@ def list_selectable_skills(conn: Any, user_id: str) -> list[dict]:
                   OR s.visibility_scope = 'system'
                   OR si.user_id = %s
              )
+             AND {invalid_pinned_install_exclusion_sql()}
              AND sv.is_published = 1
              AND (sv.bundle_status IS NULL OR sv.bundle_status = 'ready')
              AND (sv.runtime_mode != 'deep_agent' OR sv.runtime_status = 'ready')
            ORDER BY s.skill_id, (si.user_id = %s) DESC""",
-        (user_id, user_id, user_id, user_id),
+        (user_id, user_id, user_id, user_id, user_id),
     )
     return [{"skill_id": r["skill_id"], "skill_name": r["skill_name"]} for r in rows]
 
