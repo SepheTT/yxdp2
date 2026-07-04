@@ -52,10 +52,28 @@ class TestDefaultAgentChatService(unittest.TestCase):
         self.assertIn("do not keep retrying write_file", text)
         self.assertIn("full useful content visible", text)
 
+    def _assert_kb_grounding_rules(self, text: str) -> None:
+        self.assertIn("Knowledge base grounding policy:", text)
+        self.assertIn("use search_skill_kb before the final answer", text)
+        self.assertIn("Do not call search_skill_kb for greetings", text)
+        self.assertIn("依据：《{doc_title}》第 {page_no} 页", text)
+        self.assertIn("知识库中未找到相关资料", text)
+        self.assertIn("知识库检索失败", text)
+        self.assertIn("当前会话未接入药学知识库", text)
+        self.assertIn("本系统未联网实时检索", text)
+        self.assertIn("Do not invent document titles, page numbers", text)
+        self.assertIn("If update_rich_document_draft is available", text)
+        self.assertIn("Do not call both update_rich_document_draft(finish)", text)
+
     def test_default_agent_prompt_contains_native_artifact_output_rules(self) -> None:
         from app.services.default_agent_chat_service import _DEFAULT_AGENT_SKILL_MD
 
         self._assert_artifact_output_rules(_DEFAULT_AGENT_SKILL_MD)
+
+    def test_default_agent_prompt_contains_kb_grounding_rules(self) -> None:
+        from app.services.default_agent_chat_service import _DEFAULT_AGENT_SKILL_MD
+
+        self._assert_kb_grounding_rules(_DEFAULT_AGENT_SKILL_MD)
 
     def test_bootstrap_refreshes_logic_notes_and_skill_md_with_artifact_rules(self) -> None:
         from app.services import default_agent_chat_service as service
@@ -89,6 +107,8 @@ class TestDefaultAgentChatService(unittest.TestCase):
         self.assertEqual(logic_notes, skill_md)
         self._assert_artifact_output_rules(logic_notes)
         self._assert_artifact_output_rules(skill_md)
+        self._assert_kb_grounding_rules(logic_notes)
+        self._assert_kb_grounding_rules(skill_md)
         self.assertEqual(len(captured["version_payloads"]), 2)
         for payload in captured["version_payloads"]:
             tool_runtime_tools = json.loads(payload["tool_runtime_tools_json"])
