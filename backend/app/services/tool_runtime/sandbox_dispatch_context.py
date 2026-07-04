@@ -106,6 +106,7 @@ class SandboxDispatchContext:
     network_tools_enabled: bool = False
     evidence_ledger: Any | None = None
     linearrag_trace: list[dict[str, Any]] = field(default_factory=list)
+    kb_search_audit: list[dict[str, Any]] = field(default_factory=list)
     coverage_events: list[dict[str, Any]] = field(default_factory=list)
     counters: ToolRuntimeCounters = field(default_factory=ToolRuntimeCounters)
     task_state: RuntimeTaskState = field(default_factory=RuntimeTaskState)

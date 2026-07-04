@@ -127,6 +127,48 @@ class TestToolRuntimeHostSearchKb(unittest.TestCase):
         self.assertNotIn("search_skill_kb", tool_set.executors)
         self.assertIn("tool_runtime_search_skill_kb_no_readable_docs", ctx.warnings)
 
+    def test_search_skill_kb_records_audit_success_empty_and_error(self):
+        from app.services.tool_runtime.search_skill_kb_tool import build_search_skill_kb_runtime_tool
+
+        payloads = iter(
+            [
+                {"results": [{"doc_title": "PPI指南", "page_no": 3, "content": "hit"}], "total": 1},
+                {"results": [], "total": 0},
+                {"error": "检索失败: boom"},
+            ]
+        )
+        ctx = _dispatch_ctx({"skill_id": "sk-1"})
+        with patch(
+            "app.services.tool_runtime.search_skill_kb_tool.build_search_skill_kb_payload_executor",
+            return_value=lambda _args: next(payloads),
+        ):
+            builder = build_search_skill_kb_runtime_tool(
+                object(),
+                skill_id="sk-1",
+                user_id="u1",
+                is_admin=False,
+                kb_scope=None,
+                linearrag_trace=[],
+                bound_doc_ids=["doc-1"],
+            )
+            executor = builder.build_executor(_run_ctx(), ctx)
+
+        self.assertTrue(executor({"query": "PPI"}).payload["ok"])
+        self.assertTrue(executor({"query": "missing"}).payload["ok"])
+        self.assertFalse(executor({"query": "boom"}).payload["ok"])
+        self.assertEqual(
+            ctx.kb_search_audit,
+            [
+                {
+                    "query": "PPI",
+                    "status": "success",
+                    "results": [{"doc_title": "PPI指南", "page_no": 3}],
+                },
+                {"query": "missing", "status": "empty", "total": 0},
+                {"query": "boom", "status": "error", "error": "search_error"},
+            ],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

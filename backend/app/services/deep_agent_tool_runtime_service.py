@@ -62,6 +62,7 @@ from app.services.tool_runtime.required_coverage import (
 from app.services.tool_runtime.search_skill_kb_tool import (
     build_search_skill_kb_runtime_tool,
 )
+from app.services.tool_runtime.kb_citation_audit import audit_kb_citations
 from app.services.tool_runtime.network_tools import (
     build_network_tool_catalog,
     build_network_tool_specs,
@@ -3257,6 +3258,15 @@ def run_tool_runtime_agent(
                     "tool runtime exhausted without final answer",
                     partial_trace=_build_partial_trace(trace_steps, dispatch_ctx),
                 )
+
+            if _is_default_agent_chat_substrate(version_meta):
+                kb_audit_outcome = audit_kb_citations(output_text, dispatch_ctx.kb_search_audit)
+                output_text = kb_audit_outcome.new_text
+                for warning in kb_audit_outcome.warnings:
+                    if warning not in warnings:
+                        warnings.append(warning)
+                if kb_audit_outcome.trace_step is not None:
+                    trace_steps.append(kb_audit_outcome.trace_step)
 
             authoring_bundle = _resolve_runtime_authoring_bundle(version_meta)
             report_template = (
