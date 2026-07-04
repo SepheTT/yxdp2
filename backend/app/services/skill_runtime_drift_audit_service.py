@@ -97,7 +97,6 @@ def build_skill_runtime_drift_audit(conn: Any, *, limit: int = 500) -> dict[str,
                AND sv.skill_id = si.installed_skill_id
              WHERE si.status = 'active'
                AND si.pin_version = TRUE
-               AND NULLIF(BTRIM(si.installed_version_id), '') IS NOT NULL
                AND (
                     sv.skill_version_id IS NULL
                     OR COALESCE(sv.is_published, 0) <> 1

@@ -290,11 +290,20 @@ def resolve_runtime_policy(
     else:
         if user_install and user_install.get("pin_version"):
             pinned_version_id = str(user_install.get("installed_version_id") or "").strip() or None
+            if not pinned_version_id:
+                decision["reason"] = "no_published_version"
+                return decision
         elif system_distribution and system_pin and system_pin.get("pin_version"):
             pinned_version_id = str(system_pin.get("installed_version_id") or "").strip() or None
-            decision["used_system_distribution_pin"] = bool(pinned_version_id)
+            decision["used_system_distribution_pin"] = True
+            if not pinned_version_id:
+                decision["reason"] = "no_published_version"
+                return decision
         elif legacy_mode_allows and legacy_system_install and legacy_system_install.get("pin_version"):
             pinned_version_id = str(legacy_system_install.get("installed_version_id") or "").strip() or None
+            if not pinned_version_id:
+                decision["reason"] = "no_published_version"
+                return decision
 
         if pinned_version_id:
             version = _version_by_id(

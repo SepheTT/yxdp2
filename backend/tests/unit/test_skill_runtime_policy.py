@@ -225,6 +225,26 @@ class SkillRuntimePolicyTests(unittest.TestCase):
         self.assertFalse(decision["can_run"])
         self.assertEqual(decision["reason"], "no_published_version")
 
+    def test_user_install_pin_without_version_is_rejected(self):
+        fetch_one, fetch_all = _fetchers(
+            skill=_skill(visibility_scope="user"),
+            installs=[_install("user-1", version_id="", pin_version=True)],
+            versions={"v-latest": _version("v-latest")},
+            latest_version_id="v-latest",
+        )
+
+        decision = resolve_runtime_policy(
+            object(),
+            "skill-1",
+            user_id="user-1",
+            fetch_one_fn=fetch_one,
+            fetch_all_fn=fetch_all,
+        )
+
+        self.assertFalse(decision["can_run"])
+        self.assertEqual(decision["reason"], "no_published_version")
+        self.assertEqual(decision["relationship"], "user_install")
+
     def test_system_distribution_pin_to_unpublished_version_is_rejected(self):
         fetch_one, fetch_all = _fetchers(
             skill=_skill(visibility_scope="system"),
@@ -243,6 +263,27 @@ class SkillRuntimePolicyTests(unittest.TestCase):
 
         self.assertFalse(decision["can_run"])
         self.assertEqual(decision["reason"], "no_published_version")
+        self.assertTrue(decision["used_system_distribution_pin"])
+
+    def test_system_distribution_pin_without_version_is_rejected(self):
+        fetch_one, fetch_all = _fetchers(
+            skill=_skill(visibility_scope="system"),
+            installs=[_install("system", version_id="", pin_version=True)],
+            versions={"v-latest": _version("v-latest")},
+            latest_version_id="v-latest",
+        )
+
+        decision = resolve_runtime_policy(
+            object(),
+            "skill-1",
+            user_id="user-1",
+            fetch_one_fn=fetch_one,
+            fetch_all_fn=fetch_all,
+        )
+
+        self.assertFalse(decision["can_run"])
+        self.assertEqual(decision["reason"], "no_published_version")
+        self.assertEqual(decision["relationship"], "system_distribution")
         self.assertTrue(decision["used_system_distribution_pin"])
 
     def test_shared_skill_without_install_requires_install(self):
@@ -364,6 +405,58 @@ class SkillRuntimePolicyTests(unittest.TestCase):
         self.assertFalse(decision["can_run"])
         self.assertEqual(decision["reason"], "no_published_version")
         self.assertEqual(decision["relationship"], "legacy_system_install")
+
+    def test_off_mode_legacy_pin_without_version_is_rejected(self):
+        fetch_one, fetch_all = _fetchers(
+            skill=_skill(visibility_scope="user"),
+            installs=[_install("system", version_id="", pin_version=True)],
+            versions={"v-latest": _version("v-latest")},
+            latest_version_id="v-latest",
+        )
+
+        with patch.dict("os.environ", {"RUNTIME_POLICY_ENFORCEMENT": "off"}):
+            get_settings.cache_clear()
+            try:
+                decision = resolve_runtime_policy(
+                    object(),
+                    "skill-1",
+                    user_id="user-1",
+                    fetch_one_fn=fetch_one,
+                    fetch_all_fn=fetch_all,
+                )
+            finally:
+                get_settings.cache_clear()
+
+        self.assertFalse(decision["can_run"])
+        self.assertEqual(decision["reason"], "no_published_version")
+        self.assertEqual(decision["relationship"], "legacy_system_install")
+
+    def test_shadow_mode_legacy_pin_without_version_is_rejected(self):
+        fetch_one, fetch_all = _fetchers(
+            skill=_skill(visibility_scope="user"),
+            installs=[_install("system", version_id="", pin_version=True)],
+            versions={"v-latest": _version("v-latest")},
+            latest_version_id="v-latest",
+        )
+
+        with patch.dict("os.environ", {"RUNTIME_POLICY_ENFORCEMENT": "shadow"}):
+            get_settings.cache_clear()
+            try:
+                with self.assertLogs("app.services.skill_runtime_policy", level="WARNING") as logs:
+                    decision = resolve_runtime_policy(
+                        object(),
+                        "skill-1",
+                        user_id="user-1",
+                        fetch_one_fn=fetch_one,
+                        fetch_all_fn=fetch_all,
+                    )
+            finally:
+                get_settings.cache_clear()
+
+        self.assertFalse(decision["can_run"])
+        self.assertEqual(decision["reason"], "no_published_version")
+        self.assertEqual(decision["relationship"], "legacy_system_install")
+        self.assertTrue(any("runtime_policy_shadow_mismatch" in line for line in logs.output))
 
 
 if __name__ == "__main__":

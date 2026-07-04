@@ -64,6 +64,10 @@ class SkillRuntimeDriftAuditTests(unittest.TestCase):
         self.assertEqual(report["missing_visibility_values"][0]["skill_id"], "skill-null")
         self.assertEqual(report["invalid_runtime_pins"][0]["skill_id"], "skill-invalid-pin")
 
+        invalid_pin_query = mock_fetch_all.call_args_list[3].args[1]
+        self.assertIn("sv.skill_version_id IS NULL", invalid_pin_query)
+        self.assertNotIn("installed_version_id), '') IS NOT NULL", invalid_pin_query)
+
 
 if __name__ == "__main__":
     unittest.main()
