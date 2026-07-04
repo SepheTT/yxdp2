@@ -52,8 +52,14 @@ class TestSkillPublishRestrictionApi(unittest.TestCase):
     def tearDown(self) -> None:
         self.app.dependency_overrides.clear()
 
+    @patch("app.api.v1.skills.fetch_one")
     @patch("app.api.v1.skills.publish_version")
-    def test_publish_endpoint_passes_approval_token(self, mock_publish_version) -> None:
+    def test_publish_endpoint_passes_approval_token(self, mock_publish_version, mock_fetch_one) -> None:
+        mock_fetch_one.return_value = {
+            "skill_id": "skill-1",
+            "owner_user_id": "member-1",
+            "updated_by": "member-1",
+        }
         mock_publish_version.return_value = []
 
         resp = self.client.post(

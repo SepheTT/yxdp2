@@ -10,8 +10,9 @@ import secrets
 import hashlib
 from typing import Any
 
-from app.core.database import fetch_one, utc_now_iso
+from app.core.database import fetch_all, fetch_one, utc_now_iso
 from app.services.auth_service import hash_password
+from app.services.skill_runtime_policy import resolve_runtime_policy
 
 
 EXTERNAL_FACADE_SOURCE_CHANNEL = "external_facade"
@@ -139,19 +140,22 @@ def validate_facade_user(conn: Any, facade_user_id: str) -> dict[str, Any]:
 
 
 def validate_general_skill_install_gate(conn: Any, *, skill_id: str, facade_user_id: str) -> dict[str, Any]:
-    row = fetch_one(
+    decision = resolve_runtime_policy(
         conn,
-        """
-        SELECT install_id, user_id, listing_id, installed_skill_id, installed_version_id, status
-        FROM skill_installs
-        WHERE installed_skill_id = %s
-          AND user_id IN ('system', 'default', %s)
-          AND status = 'active'
-        ORDER BY CASE WHEN user_id = %s THEN 0 ELSE 1 END, installed_at DESC
-        LIMIT 1
-        """,
-        (skill_id, facade_user_id, facade_user_id),
+        skill_id,
+        user_id=facade_user_id,
+        is_admin=False,
+        purpose="external_facade_admin_gate",
+        require_general=True,
+        fetch_one_fn=fetch_one,
+        fetch_all_fn=fetch_all,
     )
-    if not row:
+    if not decision.get("can_run"):
         raise ValueError("SKILL_INSTALL_REQUIRED")
-    return dict(row)
+    return {
+        "installed_skill_id": skill_id,
+        "installed_version_id": decision.get("version_id"),
+        "status": "active",
+        "relationship": decision.get("relationship"),
+        "effective_install_source": decision.get("effective_install_source"),
+    }

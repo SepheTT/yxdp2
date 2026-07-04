@@ -1607,6 +1607,8 @@ def set_case_skill_run_visibility(
         raise SkillRunRouteError(404, "skill run not found")
     if row.get("owner_user_id") != user_id and role != "admin":
         raise SkillRunRouteError(403, "not owner of this review")
+    if visibility_scope == "system" and role != "admin":
+        raise SkillRunRouteError(403, "system_visibility_admin_only")
     execute(
         conn,
         "UPDATE review_runs SET visibility_scope = %s WHERE run_id = %s",

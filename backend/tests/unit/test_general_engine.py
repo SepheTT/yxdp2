@@ -285,14 +285,22 @@ class TestRuntimeFileLaunchContractGate(unittest.TestCase):
         from app.services.launch_input_validator import LaunchInputValidationError
 
         mock_settings.return_value = SimpleNamespace(skill_runs_create_accept=True)
-        skill = {"skill_id": "skill-1", "status": "published", "archived_at": None, "execution_profile": "general_flexible"}
-        install = {"install_id": "install-1", "pin_version": False, "installed_version_id": None}
+        skill = {
+            "skill_id": "skill-1",
+            "status": "published",
+            "archived_at": None,
+            "execution_profile": "general_flexible",
+            "owner_user_id": "user-1",
+            "updated_by": "user-1",
+            "visibility_scope": "user",
+        }
         version = {
             "skill_version_id": "ver-1",
             "runtime_mode": "default",
             "launch_contract_json": '{"mode":"job","result_surface":"artifact_preview","runner_scope":"general","requires_upload":true,"accepts_file_types":["xlsx"],"max_files_per_run":1,"max_file_size_mb":50}',
         }
-        with patch.object(gts, "fetch_one", side_effect=[skill, install, version]), \
+        with patch.object(gts, "fetch_all", return_value=[]), \
+                patch.object(gts, "fetch_one", side_effect=[skill, version]), \
                 patch.object(gts, "_validate_launch_contract_runtime_files", side_effect=self._launch_error()) as mock_validate, \
                 patch.object(gts, "execute") as mock_execute:
             with self.assertRaises(LaunchInputValidationError):
@@ -625,10 +633,11 @@ class TestCommitBeforeThread(unittest.TestCase):
             "runtime_mode": "default",
             "runtime_adapter": "clinical_event",
         }
-        mock_fetch_one.side_effect = [skill, None, version]
+        mock_fetch_one.side_effect = [skill, version]
 
         conn = MagicMock()
-        result = create_general_task(conn, {"skill_id": "sk-event", "input_text": "INR 升高"}, user_id="system")
+        with patch("app.services.general_task_service.fetch_all", return_value=[]):
+            result = create_general_task(conn, {"skill_id": "sk-event", "input_text": "INR 升高"}, user_id="system")
 
         self.assertEqual(result["run_id"], "run-event")
         self.assertEqual(result["status"], "queued")
@@ -765,16 +774,27 @@ class TestMultiplePublishedVersions(unittest.TestCase):
         """T-G17: Version query includes ORDER BY created_at DESC, skill_version_id DESC."""
         from app.services.general_task_service import create_general_task
 
-        skill = {"skill_id": "sk-1", "execution_profile": "general_flexible", "status": "published", "skill_name": "Test"}
-        install = {"install_id": "inst-1"}
+        skill = {
+            "skill_id": "sk-1",
+            "execution_profile": "general_flexible",
+            "status": "published",
+            "skill_name": "Test",
+            "visibility_scope": "system",
+            "owner_user_id": "system",
+            "updated_by": "system",
+        }
         version = {"skill_version_id": "v-2", "clinical_intent": "latest", "skill_md_path": None, "created_at": "2026-03-01"}
-        mock_fetch_one.side_effect = [skill, install, version]
+        mock_fetch_one.side_effect = [skill, version]
 
         conn = MagicMock()
-        create_general_task(conn, {"skill_id": "sk-1", "input_text": "hello"})
+        with patch("app.services.general_task_service.fetch_all", return_value=[]):
+            create_general_task(conn, {"skill_id": "sk-1", "input_text": "hello"})
 
         # Verify the version query includes proper ordering with tie-breaker
-        version_query_call = mock_fetch_one.call_args_list[2]
+        version_query_call = next(
+            call for call in mock_fetch_one.call_args_list
+            if "FROM skill_versions" in call.args[1]
+        )
         query = version_query_call[0][1]
         self.assertIn("ORDER BY created_at DESC, skill_version_id DESC LIMIT 1", query)
 
@@ -814,14 +834,18 @@ class TestSystemVisibleSkillWithoutInstall(unittest.TestCase):
             "created_at": "2026-03-01",
             "runtime_mode": "default",
         }
-        mock_fetch_one.side_effect = [skill, None, version]
+        mock_fetch_one.side_effect = [skill, version]
 
         conn = MagicMock()
-        result = create_general_task(conn, {"skill_id": "sk-system", "input_text": "hello"})
+        with patch("app.services.general_task_service.fetch_all", return_value=[]):
+            result = create_general_task(conn, {"skill_id": "sk-system", "input_text": "hello"})
 
         self.assertEqual(result["run_id"], "run-system")
         self.assertEqual(result["status"], "queued")
-        version_query_call = mock_fetch_one.call_args_list[2]
+        version_query_call = next(
+            call for call in mock_fetch_one.call_args_list
+            if "FROM skill_versions" in call.args[1]
+        )
         self.assertEqual(version_query_call[0][2], ("sk-system",))
         self.assertEqual(conn.commit.call_count, 2)
         mock_executor.submit.assert_called_once()

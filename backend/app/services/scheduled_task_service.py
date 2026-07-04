@@ -13,6 +13,7 @@ from typing import Any, Optional
 from app.core.config import get_settings
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, utc_now_iso
 from app.services.skill_predicates import is_skill_drift
+from app.services.skill_runtime_policy import resolve_runtime_policy
 
 logger = logging.getLogger(__name__)
 
@@ -60,6 +61,10 @@ def create_scheduled_task(
         _validate_cron(cron_expression)
     else:
         raise ValueError(f"不支持的调度类型: {trigger_type}")
+
+    config_error = _check_task_config(conn, {"skill_id": skill_id, "user_id": user_id})
+    if config_error:
+        raise ValueError(f"skill_not_runnable: {config_error}")
 
     task_id = str(uuid.uuid4())
     now = utc_now_iso()
@@ -136,6 +141,11 @@ def update_scheduled_task(
             raise ValueError("固定间隔模式必须提供 interval_seconds")
         if effective_interval < settings.scheduler_min_interval_seconds:
             raise ValueError(f"最小执行间隔 {settings.scheduler_min_interval_seconds} 秒")
+
+    if "skill_id" in updates:
+        config_error = _check_task_config(conn, {"skill_id": updates["skill_id"], "user_id": user_id})
+        if config_error:
+            raise ValueError(f"skill_not_runnable: {config_error}")
 
     now = utc_now_iso()
     updates["updated_at"] = now
@@ -360,7 +370,12 @@ def list_selectable_skills(conn: Any, user_id: str) -> list[dict]:
         conn,
         """SELECT DISTINCT ON (s.skill_id) s.skill_id, s.skill_name
            FROM skills s
-           JOIN skill_installs si ON si.installed_skill_id = s.skill_id
+           LEFT JOIN skill_installs si ON si.installed_skill_id = s.skill_id
+             AND (
+                  si.user_id = %s
+                  OR (s.visibility_scope = 'system' AND si.user_id IN ('system', 'default'))
+             )
+             AND si.status = 'active'
            JOIN skill_versions sv ON sv.skill_version_id = COALESCE(
                CASE WHEN si.pin_version THEN si.installed_version_id END,
                (SELECT skill_version_id FROM skill_versions
@@ -370,12 +385,15 @@ def list_selectable_skills(conn: Any, user_id: str) -> list[dict]:
            WHERE s.execution_profile = 'general_flexible'
              AND s.status = 'published'
              AND NULLIF(BTRIM(s.archived_at), '') IS NULL
-             AND si.user_id IN ('system', 'default', %s)
-             AND si.status = 'active'
+             AND (
+                  COALESCE(s.owner_user_id, s.updated_by, '') = %s
+                  OR s.visibility_scope = 'system'
+                  OR si.user_id = %s
+             )
              AND (sv.bundle_status IS NULL OR sv.bundle_status = 'ready')
              AND (sv.runtime_mode != 'deep_agent' OR sv.runtime_status = 'ready')
            ORDER BY s.skill_id, (si.user_id = %s) DESC""",
-        (user_id, user_id),
+        (user_id, user_id, user_id, user_id),
     )
     return [{"skill_id": r["skill_id"], "skill_name": r["skill_name"]} for r in rows]
 
@@ -453,50 +471,31 @@ def release_lease(conn: Any, task_id: str, run_id: str, status: str) -> None:
 
 def _check_task_config(conn: Any, task: dict) -> Optional[str]:
     """Check task config health. Uses installed version resolution (same as execution)."""
-    skill = fetch_one(
-        conn,
-        "SELECT skill_id, status, archived_at FROM skills WHERE skill_id = %s",
-        (task["skill_id"],),
-    )
-    if not skill:
-        return "skill_missing"
-    if skill["status"] == "archived":
-        return "skill_archived"
-    if is_skill_drift(skill):
-        return "skill_drift_repair_required"
-    if skill["status"] != "published":
-        return "skill_missing"
-
-    # Resolve installed version (same logic as worker execution)
     user_id = task.get("user_id", "system")
-    install = fetch_one(
+    decision = resolve_runtime_policy(
         conn,
-        """SELECT installed_version_id, pin_version FROM skill_installs
-           WHERE installed_skill_id = %s AND user_id IN ('system', 'default', %s) AND status = 'active'
-           ORDER BY (user_id = %s) DESC LIMIT 1""",
-        (task["skill_id"], user_id, user_id),
+        task["skill_id"],
+        user_id=user_id,
+        is_admin=False,
+        purpose="scheduled_task_config",
+        require_general=True,
+        fetch_one_fn=fetch_one,
+        fetch_all_fn=fetch_all,
     )
-    if not install:
+    if decision.get("reason") == "skill_not_found":
+        return "skill_missing"
+    if decision.get("reason") == "archived":
+        return "skill_archived"
+    if decision.get("reason") == "drift_repair_required":
+        return "skill_drift_repair_required"
+    if decision.get("reason") == "not_published":
+        return "skill_missing"
+    if decision.get("reason") in {"not_general_flexible", "install_required"}:
         return "version_unavailable"
-
-    pinned_vid = install.get("installed_version_id") if install.get("pin_version") else None
-    if pinned_vid:
-        version = fetch_one(
-            conn,
-            "SELECT runtime_mode, runtime_status FROM skill_versions WHERE skill_version_id = %s AND (bundle_status IS NULL OR bundle_status = 'ready')",
-            (pinned_vid,),
-        )
-    else:
-        version = fetch_one(
-            conn,
-            "SELECT runtime_mode, runtime_status FROM skill_versions WHERE skill_id = %s AND is_published = 1 ORDER BY created_at DESC LIMIT 1",
-            (task["skill_id"],),
-        )
-    if not version:
-        return "version_unavailable"
-
-    if version.get("runtime_mode") == "deep_agent" and version.get("runtime_status") != "ready":
+    if decision.get("reason") == "runtime_not_ready":
         return "runtime_not_ready"
+    if not decision.get("can_run"):
+        return "version_unavailable"
 
     return None
 

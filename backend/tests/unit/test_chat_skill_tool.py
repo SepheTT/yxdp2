@@ -66,8 +66,37 @@ class TestRunSkillTool(unittest.TestCase):
         os.environ["LLM_MOCK_MODE"] = "true"
         from app.core.config import get_settings
         get_settings.cache_clear()
+        self._policy_version = {
+            "skill_version_id": "sv-1",
+            "skill_id": "sk-1",
+            "logic_notes": "You are a test assistant.",
+            "output_schema_json": None,
+            "clinical_intent": None,
+            "skill_md_path": None,
+            "runtime_mode": "default",
+            "runtime_status": None,
+            "bundle_root_path": None,
+        }
+        self._policy_patcher = patch("app.services.skill_runtime_policy.resolve_runtime_policy")
+        self.mock_runtime_policy = self._policy_patcher.start()
+        self.mock_runtime_policy.return_value = {
+            "can_run": True,
+            "reason": None,
+            "version": self._policy_version,
+            "version_id": self._policy_version["skill_version_id"],
+        }
+        self._general_policy_patcher = patch("app.services.general_task_service.resolve_runtime_policy")
+        self.mock_general_runtime_policy = self._general_policy_patcher.start()
+        self.mock_general_runtime_policy.return_value = {
+            "can_run": True,
+            "reason": None,
+            "version": self._policy_version,
+            "version_id": self._policy_version["skill_version_id"],
+        }
 
     def tearDown(self):
+        self._general_policy_patcher.stop()
+        self._policy_patcher.stop()
         if self._orig_mock is None:
             os.environ.pop("LLM_MOCK_MODE", None)
         else:
@@ -356,6 +385,12 @@ class TestRunSkillTool(unittest.TestCase):
             {"installed_version_id": None},  # install record lookup
             None,  # no published version
         ]
+        self.mock_runtime_policy.return_value = {
+            "can_run": False,
+            "reason": "no_published_version",
+            "version": None,
+            "version_id": None,
+        }
 
         result = json.loads(execute_run_skill(
             {"skill_name": "无版本", "input_text": "test"},

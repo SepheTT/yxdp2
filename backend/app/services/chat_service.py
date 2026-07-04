@@ -15,7 +15,7 @@ def _default_skill_status_sql(session_alias: str = "cs") -> str:
     A default skill is only "active" when the session owner can still resolve it
     through the same access rules used by execute_run_skill():
     - published general_flexible skill
-    - visible via owner/system/install predicates
+    - visible via owner/system distribution/current-user install predicates
     """
     return f"""
         CASE
@@ -31,7 +31,7 @@ def _default_skill_status_sql(session_alias: str = "cs") -> str:
                     SELECT 1
                     FROM skill_installs si
                     WHERE si.installed_skill_id = {session_alias}.default_skill_id
-                      AND si.user_id IN ('system', 'default', {session_alias}.user_id)
+                      AND si.user_id = {session_alias}.user_id
                       AND si.status = 'active'
                 )
             ) THEN 'active'

@@ -2022,9 +2022,9 @@ def ensure_seed_data(conn, *, ensure_retrieval_schema: bool = True) -> None:
             """
             INSERT INTO skills(
               skill_id, skill_name, skill_code, skill_category, applicable_review_type,
-              skill_scope, capability_type, status, created_at, updated_at, execution_profile
+              skill_scope, capability_type, status, visibility_scope, created_at, updated_at, execution_profile
             )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """,
             (
                 skill_id,
@@ -2035,6 +2035,7 @@ def ensure_seed_data(conn, *, ensure_retrieval_schema: bool = True) -> None:
                 "case",
                 "medication_analysis",
                 "published",
+                "system",
                 now,
                 now,
                 "medical_strict",

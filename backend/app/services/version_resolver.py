@@ -1,14 +1,16 @@
 """Version resolution for skill execution.
 
-Provides unified version resolution that respects install records
-for general_flexible skills and falls back to latest published for
-medical_strict skills.
+Provides unified version resolution for execution. For general_flexible
+skills, personal installs grant run permission; system/default install rows
+only pin versions for skills distributed with visibility_scope='system'.
+medical_strict skills keep the historical latest-published behavior.
 """
 from __future__ import annotations
 
 from typing import Optional
 
-from app.core.database import fetch_one
+from app.core.database import fetch_all, fetch_one
+from app.services.skill_runtime_policy import resolve_runtime_policy
 
 
 def resolve_installed_version(
@@ -17,57 +19,24 @@ def resolve_installed_version(
     *,
     user_id: str = "system",
 ) -> Optional[dict]:
-    """Resolve version from skill_installs.installed_version_id.
+    """Resolve the caller's runnable general_flexible version.
 
-    Only for general_flexible skills.
-
-    Priority (hardcoded, unified across all paths):
-    1. Caller's personal install (user_id=caller, status='active') → preferred
-    2. System install (user_id='system', status='active') → fallback
-    3. Neither → return None
-
-    With uq_installs_user_skill constraint, each priority level has at most
-    one record, so there's no ambiguity.
+    Current-user install pins win. System/default pins are honored only when
+    the skill is system-distributed; they no longer unlock market/shared skills.
     """
-    # Find the best install record (caller > system)
-    install = fetch_one(
+    decision = resolve_runtime_policy(
         conn,
-        """SELECT i.installed_version_id, i.pin_version, i.install_id, i.user_id, i.listing_id
-           FROM skill_installs i
-           WHERE i.installed_skill_id = %s
-             AND i.user_id IN (%s, 'system')
-             AND i.status = 'active'
-           ORDER BY (i.user_id = %s) DESC
-           LIMIT 1""",
-        (skill_id, user_id, user_id),
+        skill_id,
+        user_id=user_id,
+        is_admin=False,
+        purpose="version_resolver",
+        require_general=True,
+        fetch_one_fn=fetch_one,
+        fetch_all_fn=fetch_all,
     )
-    if not install:
+    if not decision.get("can_run"):
         return None
-
-    # pin_version=true → use installed_version_id; otherwise → latest published
-    pinned_vid = install.get("installed_version_id") if install.get("pin_version") else None
-    if pinned_vid:
-        version = fetch_one(
-            conn,
-            "SELECT * FROM skill_versions WHERE skill_version_id = %s",
-            (pinned_vid,),
-        )
-        if not version:
-            return None
-        # Bundle readiness check
-        if version.get("bundle_status") is not None and version.get("bundle_status") != "ready":
-            return None
-        return version
-
-    # Not pinned → latest published
-    return fetch_one(
-        conn,
-        """SELECT * FROM skill_versions
-           WHERE skill_id = %s AND is_published = 1
-             AND (bundle_status IS NULL OR bundle_status = 'ready')
-           ORDER BY created_at DESC, skill_version_id DESC LIMIT 1""",
-        (skill_id,),
-    )
+    return decision.get("version")
 
 
 def resolve_effective_version(
@@ -79,8 +48,8 @@ def resolve_effective_version(
 ) -> Optional[dict]:
     """Unified version resolution entry point.
 
-    - general_flexible: Uses resolve_installed_version() with caller > system
-      priority. No install → returns None (skill not executable).
+    - general_flexible: Uses resolve_installed_version(). No personal install,
+      owner/admin access, or system distribution → returns None.
     - medical_strict: Always latest published version (unchanged behavior).
     """
     if execution_profile == "general_flexible":

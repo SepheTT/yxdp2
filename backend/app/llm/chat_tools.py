@@ -293,7 +293,10 @@ def execute_list_skills(args: Dict[str, Any], *, context: Optional[Dict[str, Any
                 FROM skills s
                 LEFT JOIN skill_installs si
                     ON si.installed_skill_id = s.skill_id
-                   AND si.user_id IN ('system', 'default', %s)
+                   AND (
+                        si.user_id = %s
+                        OR (s.visibility_scope = 'system' AND si.user_id IN ('system', 'default'))
+                   )
                    AND si.status = 'active'
                 JOIN skill_versions sv
                     ON sv.skill_version_id = COALESCE(
@@ -310,7 +313,7 @@ def execute_list_skills(args: Dict[str, Any], *, context: Optional[Dict[str, Any
                         %s
                         OR COALESCE(s.owner_user_id, s.updated_by, '') = %s
                         OR s.visibility_scope = 'system'
-                        OR si.install_id IS NOT NULL
+                        OR si.user_id = %s
                   )
                   AND (sv.bundle_status IS NULL OR sv.bundle_status = 'ready')
                 ORDER BY s.skill_id,
@@ -320,7 +323,7 @@ def execute_list_skills(args: Dict[str, Any], *, context: Optional[Dict[str, Any
                            WHEN si.user_id = 'default' THEN 1
                            ELSE 0
                          END DESC
-            """, (user_id, is_admin, user_id, user_id))
+            """, (user_id, is_admin, user_id, user_id, user_id))
         runnable_ids = set()
         skill_descriptions: Dict[str, str] = {}
         for r in runnable_rows:
@@ -410,7 +413,10 @@ def _resolve_skill_by_id(
         SELECT s.skill_id, s.skill_name FROM skills s
         LEFT JOIN skill_installs si
             ON si.installed_skill_id = s.skill_id
-           AND si.user_id IN ('system', 'default', %s)
+           AND (
+                si.user_id = %s
+                OR (s.visibility_scope = 'system' AND si.user_id IN ('system', 'default'))
+           )
            AND si.status = 'active'
         WHERE s.skill_id = %s
           AND s.execution_profile = 'general_flexible'
@@ -421,10 +427,10 @@ def _resolve_skill_by_id(
                 %s
                 OR COALESCE(s.owner_user_id, s.updated_by, '') = %s
                 OR s.visibility_scope = 'system'
-                OR si.install_id IS NOT NULL
+                OR si.user_id = %s
           )
         LIMIT 1
-    """, (user_id, skill_id, is_admin, user_id))
+    """, (user_id, skill_id, is_admin, user_id, user_id))
 
 
 def execute_run_skill(args: Dict[str, Any], *, context: Optional[Dict[str, Any]] = None) -> str:
@@ -445,7 +451,8 @@ def execute_run_skill(args: Dict[str, Any], *, context: Optional[Dict[str, Any]]
     if not input_text.strip():
         return json.dumps({"error": "input_text 不能为空"}, ensure_ascii=False)
 
-    from app.core.database import fetch_one, get_conn
+    from app.core.database import fetch_all, fetch_one, get_conn
+    from app.services.skill_runtime_policy import resolve_runtime_policy
 
     with get_conn() as conn:
         # 1. Find matching skill — priority chain:
@@ -464,14 +471,14 @@ def execute_run_skill(args: Dict[str, Any], *, context: Optional[Dict[str, Any]]
                   AND (
                     %s
                     OR COALESCE(s.owner_user_id, s.updated_by, '') = %s
-                    OR s.visibility_scope = 'system'
-                    OR EXISTS (
-                        SELECT 1
-                        FROM skill_installs si
-                        WHERE si.installed_skill_id = s.skill_id
-                          AND si.user_id IN ('system', 'default', %s)
-                          AND si.status = 'active'
-                    )
+	                    OR s.visibility_scope = 'system'
+	                    OR EXISTS (
+	                        SELECT 1
+	                        FROM skill_installs si
+	                        WHERE si.installed_skill_id = s.skill_id
+	                          AND si.user_id = %s
+	                          AND si.status = 'active'
+	                    )
                   )
                   AND s.skill_name ILIKE %s ESCAPE '\\'
                 ORDER BY
@@ -529,31 +536,30 @@ def execute_run_skill(args: Dict[str, Any], *, context: Optional[Dict[str, Any]]
                 ensure_ascii=False,
             )
 
-        # 2. Load version (pin_version=true → pinned, otherwise latest published)
-        _install = fetch_one(
+        # 2. Load effective version through shared runtime policy.
+        policy = resolve_runtime_policy(
             conn,
-            """SELECT installed_version_id, pin_version FROM skill_installs
-               WHERE installed_skill_id = %s AND user_id IN ('system', 'default', %s) AND status = 'active'
-               ORDER BY (user_id = %s) DESC LIMIT 1""",
-            (row["skill_id"], user_id, user_id),
+            row["skill_id"],
+            user_id=user_id,
+            is_admin=is_admin,
+            purpose="chat_tool",
+            require_general=True,
+            fetch_one_fn=fetch_one,
+            fetch_all_fn=fetch_all,
         )
-        _pinned_vid = (_install.get("installed_version_id") if _install and _install.get("pin_version") else None)
-        if _pinned_vid:
-            version = fetch_one(
-                conn,
-                "SELECT * FROM skill_versions WHERE skill_version_id = %s AND (bundle_status IS NULL OR bundle_status = 'ready')",
-                (_pinned_vid,),
-            )
-        else:
-            version = fetch_one(
-                conn,
-                "SELECT * FROM skill_versions WHERE skill_id = %s AND is_published = 1 "
-                "ORDER BY created_at DESC, skill_version_id DESC LIMIT 1",
-                (row["skill_id"],),
-            )
-        if not version:
+        version = policy.get("version")
+        if not policy.get("can_run") or not version:
+            reason = policy.get("reason")
+            if reason == "no_published_version":
+                message = f"技能 {row['skill_name']} 没有已发布版本"
+            elif reason == "install_required":
+                message = f"技能 {row['skill_name']} 未安装，无法运行"
+            elif reason == "runtime_not_ready":
+                message = f"技能 {row['skill_name']} 运行时未就绪"
+            else:
+                message = f"技能 {row['skill_name']} 不可运行"
             return json.dumps(
-                {"error": f"技能 {row['skill_name']} 没有已发布版本"},
+                {"error": message, "block_reason": reason},
                 ensure_ascii=False,
             )
 
@@ -694,12 +700,21 @@ def execute_create_scheduled_task(args: Dict[str, Any], *, context: Optional[Dic
             escaped = _escape_like(skill_name)
             skill_row = fetch_one(conn, f"""
                 SELECT s.skill_id, s.skill_name FROM skills s
-                JOIN skill_installs si ON si.installed_skill_id = s.skill_id
                 WHERE s.execution_profile = 'general_flexible'
                   AND s.status = 'published'
                   AND NULLIF(BTRIM(s.archived_at), '') IS NULL
                   AND {default_agent_substrate_exclusion_sql(skill_alias='s', version_alias='sv_default_agent_schedule')}
-                  AND si.user_id IN ('system', %s) AND si.status = 'active'
+                  AND (
+                    COALESCE(s.owner_user_id, s.updated_by, '') = %s
+                    OR s.visibility_scope = 'system'
+                    OR EXISTS (
+                        SELECT 1
+                        FROM skill_installs si
+                        WHERE si.installed_skill_id = s.skill_id
+                          AND si.user_id = %s
+                          AND si.status = 'active'
+                    )
+                  )
                   AND s.skill_name ILIKE %s ESCAPE '\\\\'
                 ORDER BY
                   CASE WHEN s.skill_name ILIKE %s ESCAPE '\\\\' THEN 0
@@ -707,7 +722,7 @@ def execute_create_scheduled_task(args: Dict[str, Any], *, context: Optional[Dic
                        ELSE 2 END,
                   s.updated_at DESC
                 LIMIT 1
-            """, (user_id, f"%{escaped}%", escaped, f"{escaped}%"))
+            """, (user_id, user_id, f"%{escaped}%", escaped, f"{escaped}%"))
 
             if not skill_row:
                 return json.dumps(

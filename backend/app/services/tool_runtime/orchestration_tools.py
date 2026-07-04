@@ -129,24 +129,19 @@ def _visibility_sql_for_run(
     user_id: str,
     is_admin: bool,
 ) -> tuple[str, list[Any]]:
-    from app.services.visibility_policy import visibility_where
-
-    role = "admin" if is_admin else "viewer"
-    vis_sql, vis_params = visibility_where(
-        user_id=user_id,
-        role=role,
-        table_alias=skill_alias,
-    )
     prefix = f"{skill_alias}." if skill_alias else ""
     install_sql = (
         "EXISTS ("
         "SELECT 1 FROM skill_installs si_visible "
         f"WHERE si_visible.installed_skill_id = {prefix}skill_id "
-        "AND si_visible.user_id IN ('system', 'default', %s) "
+        "AND si_visible.user_id = %s "
         "AND si_visible.status = 'active'"
         ")"
     )
-    return f"(({vis_sql}) OR {install_sql})", [*vis_params, user_id]
+    return (
+        f"(%s OR COALESCE({prefix}owner_user_id, {prefix}updated_by, '') = %s "
+        f"OR {prefix}visibility_scope = 'system' OR {install_sql})"
+    ), [is_admin, user_id, user_id]
 
 
 def _callable_skill_sql(skill_alias: str = "s") -> str:
@@ -239,7 +234,7 @@ def _diagnose_skill_by_id(conn: Any, *, skill_id: str, user_id: str, is_admin: b
             message=f"技能 {skill.get('skill_name') or skill_id} 不是已发布状态",
         )
 
-    version = _load_runnable_version(conn, skill_id=skill_id, user_id=user_id)
+    version = _load_runnable_version(conn, skill_id=skill_id, user_id=user_id, is_admin=is_admin)
     if not version:
         return _SkillResolution(
             code="skill_version_not_found",
@@ -348,35 +343,23 @@ def _diagnose_skill_by_name(conn: Any, *, skill_name: str, user_id: str, is_admi
     )
 
 
-def _load_runnable_version(conn: Any, *, skill_id: str, user_id: str) -> dict[str, Any] | None:
-    install = fetch_one(
+def _load_runnable_version(conn: Any, *, skill_id: str, user_id: str, is_admin: bool = False) -> dict[str, Any] | None:
+    from app.services.skill_runtime_policy import resolve_runtime_policy
+
+    decision = resolve_runtime_policy(
         conn,
-        """SELECT installed_version_id, pin_version
-             FROM skill_installs
-            WHERE installed_skill_id = %s
-              AND user_id IN ('system', 'default', %s)
-              AND status = 'active'
-            ORDER BY (user_id = %s) DESC
-            LIMIT 1""",
-        (skill_id, user_id, user_id),
+        skill_id,
+        user_id=user_id,
+        is_admin=is_admin,
+        purpose="orchestration_tool",
+        require_general=True,
+        fetch_one_fn=fetch_one,
+        fetch_all_fn=fetch_all,
     )
-    pinned_version_id = install.get("installed_version_id") if install and install.get("pin_version") else None
-    if pinned_version_id:
-        return fetch_one(
-            conn,
-            "SELECT * FROM skill_versions WHERE skill_version_id = %s AND (bundle_status IS NULL OR bundle_status = 'ready')",
-            (pinned_version_id,),
-        )
-    return fetch_one(
-        conn,
-        "SELECT * FROM skill_versions WHERE skill_id = %s AND is_published = 1 "
-        "AND (bundle_status IS NULL OR bundle_status = 'ready') "
-        "ORDER BY created_at DESC, skill_version_id DESC LIMIT 1",
-        (skill_id,),
-    )
+    return decision.get("version") if decision.get("can_run") else None
 
 
-def _load_effective_runnable_versions(conn: Any, *, skill_ids: list[str], user_id: str) -> dict[str, dict[str, Any]]:
+def _load_effective_runnable_versions(conn: Any, *, skill_ids: list[str], user_id: str, is_admin: bool = False) -> dict[str, dict[str, Any]]:
     clean_ids: list[str] = []
     for value in skill_ids:
         skill_id = str(value or "").strip()
@@ -385,67 +368,49 @@ def _load_effective_runnable_versions(conn: Any, *, skill_ids: list[str], user_i
     if not clean_ids:
         return {}
 
-    install_rows = fetch_all(
+    rows = fetch_all(
         conn,
-        """
-        SELECT DISTINCT ON (installed_skill_id)
-               installed_skill_id AS skill_id, installed_version_id, pin_version
-          FROM skill_installs
-         WHERE installed_skill_id = ANY(%s)
-           AND user_id IN ('system', 'default', %s)
-           AND status = 'active'
-         ORDER BY installed_skill_id, (user_id = %s) DESC
+        f"""
+        SELECT DISTINCT ON (s.skill_id)
+               s.skill_id, sv.skill_version_id, sv.runtime_mode,
+               sv.runtime_status, sv.clinical_intent
+          FROM skills s
+          LEFT JOIN skill_installs si
+            ON si.installed_skill_id = s.skill_id
+           AND (
+                si.user_id = %s
+                OR (s.visibility_scope = 'system' AND si.user_id IN ('system', 'default'))
+           )
+           AND si.status = 'active'
+          JOIN skill_versions sv
+            ON sv.skill_version_id = COALESCE(
+                CASE WHEN si.pin_version THEN si.installed_version_id END,
+                (SELECT skill_version_id FROM skill_versions
+                  WHERE skill_id = s.skill_id AND is_published = 1
+                  ORDER BY created_at DESC, skill_version_id DESC LIMIT 1)
+            )
+         WHERE s.skill_id = ANY(%s)
+           AND {_callable_skill_sql('s')}
+           AND s.status = 'published'
+           AND NULLIF(BTRIM(s.archived_at), '') IS NULL
+           AND (
+                %s
+                OR COALESCE(s.owner_user_id, s.updated_by, '') = %s
+                OR s.visibility_scope = 'system'
+                OR si.user_id = %s
+           )
+           AND (sv.bundle_status IS NULL OR sv.bundle_status = 'ready')
+         ORDER BY s.skill_id,
+              CASE
+                WHEN si.user_id = %s THEN 3
+                WHEN si.user_id = 'system' THEN 2
+                WHEN si.user_id = 'default' THEN 1
+                ELSE 0
+              END DESC
         """,
-        (clean_ids, user_id, user_id),
+        (user_id, clean_ids, is_admin, user_id, user_id, user_id),
     )
-    installs = {str(row.get("skill_id") or ""): row for row in install_rows}
-    pinned_version_ids = [
-        str(row.get("installed_version_id") or "").strip()
-        for row in installs.values()
-        if row.get("pin_version") and str(row.get("installed_version_id") or "").strip()
-    ]
-    pinned_versions: dict[str, dict[str, Any]] = {}
-    if pinned_version_ids:
-        rows = fetch_all(
-            conn,
-            "SELECT * FROM skill_versions WHERE skill_version_id = ANY(%s) "
-            "AND (bundle_status IS NULL OR bundle_status = 'ready')",
-            (pinned_version_ids,),
-        )
-        pinned_versions = {str(row.get("skill_version_id") or ""): row for row in rows}
-
-    latest_skill_ids = [
-        skill_id
-        for skill_id in clean_ids
-        if not (installs.get(skill_id) and installs[skill_id].get("pin_version"))
-    ]
-    latest_versions: dict[str, dict[str, Any]] = {}
-    if latest_skill_ids:
-        rows = fetch_all(
-            conn,
-            """
-            SELECT DISTINCT ON (skill_id) *
-              FROM skill_versions
-             WHERE skill_id = ANY(%s)
-               AND is_published = 1
-               AND (bundle_status IS NULL OR bundle_status = 'ready')
-             ORDER BY skill_id, created_at DESC, skill_version_id DESC
-            """,
-            (latest_skill_ids,),
-        )
-        latest_versions = {str(row.get("skill_id") or ""): row for row in rows}
-
-    versions: dict[str, dict[str, Any]] = {}
-    for skill_id in clean_ids:
-        install = installs.get(skill_id)
-        if install and install.get("pin_version"):
-            pinned_version_id = str(install.get("installed_version_id") or "").strip()
-            version = pinned_versions.get(pinned_version_id)
-        else:
-            version = latest_versions.get(skill_id)
-        if version:
-            versions[skill_id] = version
-    return versions
+    return {str(row.get("skill_id") or ""): dict(row) for row in rows if row.get("skill_id")}
 
 
 def _list_skills_schema() -> dict[str, Any]:
@@ -528,21 +493,11 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                 descriptions: dict[str, str] = {}
                 runtime_modes: dict[str, str] = {}
                 if skill_ids:
-                    callable_rows = fetch_all(
-                        dispatch_ctx.host_conn,
-                        f"""
-                        SELECT s.skill_id
-                          FROM skills s
-                         WHERE s.skill_id = ANY(%s)
-                           AND {_callable_skill_sql('s')}
-                        """,
-                        (skill_ids,),
-                    )
-                    callable_ids = [str(row.get("skill_id") or "") for row in callable_rows if row.get("skill_id")]
                     effective_versions = _load_effective_runnable_versions(
                         dispatch_ctx.host_conn,
-                        skill_ids=callable_ids,
+                        skill_ids=skill_ids,
                         user_id=run_ctx.user_id,
+                        is_admin=run_ctx.is_admin,
                     )
                     for skill_id, version in effective_versions.items():
                         if not _version_is_runnable(version):
@@ -637,6 +592,7 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                     dispatch_ctx.host_conn,
                     skill_id=row["skill_id"],
                     user_id=run_ctx.user_id,
+                    is_admin=run_ctx.is_admin,
                 )
                 if not version:
                     return ToolDispatchResult(_error_payload(f"技能 {row['skill_name']} 没有可运行的已发布版本", code="skill_version_not_found"))

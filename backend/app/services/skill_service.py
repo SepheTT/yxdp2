@@ -2479,11 +2479,24 @@ def publish_version(
     is_admin: bool = False,
     approval_token_id: Optional[str] = None,
     caller: str = "publish_version_internal",
+    internal_actor: bool = False,
 ) -> list[str]:
     from app.services.launch_contract_service import infer_launch_contract
     from app.services.skill_normalizer.publish_gate import validate_skill_publish
     from app.services.skill_normalizer.publish_readiness import resolve_publish_readiness
     from app.services.skill_normalizer.restriction import consume_approval_token
+
+    allowed_internal_callers = {
+        "publish_version_internal",
+        "rollback_skill",
+    }
+    if not user_id:
+        if not internal_actor:
+            raise ValueError("publish_actor_required")
+        if caller not in allowed_internal_callers:
+            raise ValueError("publish_internal_caller_not_allowed")
+    actor_user_id = user_id or "system"
+    actor_is_admin = bool(is_admin or internal_actor)
 
     version = fetch_one(
         conn,
@@ -2535,8 +2548,8 @@ def publish_version(
         skill_id,
         version_id,
         caller=caller,
-        user_id=user_id or "system",
-        is_admin=is_admin,
+        user_id=actor_user_id,
+        is_admin=actor_is_admin,
         prefetched_version=version,
         prefetched_skill=skill_row,
     )
@@ -2635,7 +2648,7 @@ def publish_version(
             conn,
             skill_id=skill_id,
             token_id=approval_token_id,
-            consumed_by=user_id,
+            consumed_by=actor_user_id,
         )
     ):
         raise ValueError("publish_restricted_requires_approval_token")
@@ -2917,7 +2930,7 @@ def publish_listing(conn, listing_id: str, *, version_id: Optional[str] = None) 
 
     # Determine which version to publish
     if not version_id:
-        version_id = listing.get("latest_imported_version_id")
+        version_id = listing.get("latest_imported_version_id") or listing.get("version_id")
     if not version_id:
         raise ValueError("no version specified and no latest_imported_version_id on listing")
 
@@ -2933,8 +2946,9 @@ def publish_listing(conn, listing_id: str, *, version_id: Optional[str] = None) 
     if version["skill_id"] != skill_id:
         raise ValueError("version does not belong to this listing's skill")
 
-    # Validation 1: provenance
-    if version.get("origin_listing_id") != listing_id:
+    # Validation 1: imported listings require provenance. Local listings may point
+    # at an existing local version that predates origin_listing_id.
+    if listing.get("source_type") in {"github", "external"} and version.get("origin_listing_id") != listing_id:
         raise ValueError("version was not created by this listing (origin_listing_id mismatch)")
 
     # Validation 2: compatibility
@@ -3012,23 +3026,6 @@ def publish_listing(conn, listing_id: str, *, version_id: Optional[str] = None) 
             listing_id,
         ),
     )
-
-    # Auto-install for system user (so skill appears in chat skill list)
-    existing_install = fetch_one(
-        conn,
-        "SELECT install_id FROM skill_installs WHERE installed_skill_id = %s AND user_id = 'system'",
-        (skill_id,),
-    )
-    if not existing_install:
-        install_id = str(uuid.uuid4())
-        execute(
-            conn,
-            """INSERT INTO skill_installs
-               (install_id, user_id, listing_id, installed_skill_id,
-                installed_version_id, pin_version, status, installed_at, updated_at)
-               VALUES (%s, 'system', %s, %s, %s, %s, 'active', %s, %s)""",
-            (install_id, listing_id, skill_id, version_id, False, now, now),
-        )
 
     return {
         "listing_id": listing_id,

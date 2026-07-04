@@ -6,6 +6,7 @@ import re
 from typing import Any
 
 from app.core.database import fetch_all, fetch_one, utc_now_iso
+from app.services.skill_runtime_policy import resolve_runtime_policy
 
 WORKFLOW_FORMAT = "workflow_v1"
 _ALLOWED_NODE_TYPES = frozenset({"start", "end", "condition", "skill"})
@@ -330,30 +331,18 @@ def assert_child_skill_access(
     if str(child.get("status") or "").strip() != "published":
         raise ValueError(f"工作流中的 {child.get('skill_name') or skill_id} 技能不可用，请编辑工作流")
 
-    if is_admin:
-        return child
-
-    owner_id = str(child.get("owner_user_id") or child.get("updated_by") or "system")
-    if owner_id == user_id:
-        return child
-
-    if str(child.get("visibility_scope") or "user") == "system":
-        return child
-
-    install = fetch_one(
+    decision = resolve_runtime_policy(
         conn,
-        """
-        SELECT install_id
-        FROM skill_installs
-        WHERE installed_skill_id = %s
-          AND user_id IN ('system', 'default', %s)
-          AND status = 'active'
-        ORDER BY (user_id = %s) DESC
-        LIMIT 1
-        """,
-        (skill_id, user_id, user_id),
+        skill_id,
+        user_id=user_id,
+        is_admin=is_admin,
+        purpose="workflow_child_skill",
+        explicit_version_id=skill_version_id,
+        require_general=True,
+        fetch_one_fn=fetch_one,
+        fetch_all_fn=fetch_all,
     )
-    if install:
+    if decision.get("can_run"):
         return child
 
     skill_name = str(child.get("skill_name") or skill_id)
@@ -388,7 +377,7 @@ def list_available_skills_for_workflow(
             " OR EXISTS ("
             "   SELECT 1 FROM skill_installs si"
             "   WHERE si.installed_skill_id = s.skill_id"
-            "     AND si.user_id IN ('system', 'default', %s)"
+            "     AND si.user_id = %s"
             "     AND si.status = 'active'"
             " )"
             ")"

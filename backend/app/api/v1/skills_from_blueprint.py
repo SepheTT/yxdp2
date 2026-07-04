@@ -200,8 +200,8 @@ def _persist_artifact_skill(
         INSERT INTO skills(
           skill_id, skill_name, skill_code, skill_category,
           applicable_review_type, skill_scope, capability_type, status,
-          updated_by, created_at, updated_at, execution_profile, publish_restricted
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+          updated_by, visibility_scope, created_at, updated_at, execution_profile, publish_restricted
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             skill_id,
@@ -213,6 +213,7 @@ def _persist_artifact_skill(
             "medication_analysis",
             "published",
             current_user.user_id,
+            "user",
             now,
             now,
             "medical_strict",

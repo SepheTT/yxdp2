@@ -1,0 +1,297 @@
+"""Central runtime access policy for general skill execution.
+
+This policy separates distribution from install:
+- user installs grant the current user run permission;
+- visibility_scope='system' grants system distribution;
+- system/default install rows are only version pins for system-distributed skills.
+"""
+from __future__ import annotations
+
+import logging
+from typing import Any, Callable, Optional
+
+from app.core.database import fetch_all as _fetch_all, fetch_one as _fetch_one
+from app.services.clinical_method_bundle_service import CLINICAL_EVENT_RUNTIME_ADAPTER
+from app.services.skill_predicates import is_skill_active_published, is_skill_drift
+
+logger = logging.getLogger(__name__)
+
+RuntimePolicyPurpose = str
+
+_SYSTEM_INSTALL_USERS = {"system", "default"}
+_RUNTIME_POLICY_MODES = {"off", "shadow", "enforce"}
+
+
+def _owner_id(skill: dict[str, Any]) -> str:
+    return str(skill.get("owner_user_id") or skill.get("updated_by") or "system")
+
+
+def _is_system_actor(user_id: str | None) -> bool:
+    return str(user_id or "").strip() in _SYSTEM_INSTALL_USERS
+
+
+def _install_priority(row: dict[str, Any], user_id: str) -> int:
+    install_user = str(row.get("install_user_id") or row.get("user_id") or "")
+    if install_user == user_id and not _is_system_actor(user_id):
+        return 30
+    if install_user == "system":
+        return 20
+    if install_user == "default":
+        return 10
+    return 0
+
+
+def _pick_install(
+    rows: list[dict[str, Any]],
+    *,
+    user_id: str,
+    system_distribution: bool,
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    user_install: dict[str, Any] | None = None
+    system_pin: dict[str, Any] | None = None
+
+    for row in rows:
+        install_user = str(row.get("install_user_id") or row.get("user_id") or "")
+        if install_user == user_id and not _is_system_actor(user_id):
+            if user_install is None or _install_priority(row, user_id) > _install_priority(user_install, user_id):
+                user_install = row
+        elif system_distribution and install_user in _SYSTEM_INSTALL_USERS:
+            if system_pin is None or _install_priority(row, user_id) > _install_priority(system_pin, user_id):
+                system_pin = row
+    return user_install, system_pin
+
+
+def _pick_legacy_system_install(rows: list[dict[str, Any]], *, user_id: str) -> dict[str, Any] | None:
+    system_rows = [
+        row for row in rows
+        if str(row.get("install_user_id") or row.get("user_id") or "") in _SYSTEM_INSTALL_USERS
+    ]
+    if not system_rows:
+        return None
+    return sorted(system_rows, key=lambda row: _install_priority(row, user_id), reverse=True)[0]
+
+
+def _runtime_policy_enforcement_mode() -> str:
+    try:
+        from app.core.config import get_settings
+
+        mode = str(getattr(get_settings(), "runtime_policy_enforcement", "enforce") or "enforce").strip().lower()
+    except Exception:  # noqa: BLE001 - policy must fail closed if settings cannot load.
+        mode = "enforce"
+    return mode if mode in _RUNTIME_POLICY_MODES else "enforce"
+
+
+def _latest_published_version(
+    conn: Any,
+    skill_id: str,
+    *,
+    fetch_one_fn: Callable[..., Any],
+) -> dict[str, Any] | None:
+    return fetch_one_fn(
+        conn,
+        """SELECT *
+           FROM skill_versions
+           WHERE skill_id = %s AND is_published = 1
+             AND (bundle_status IS NULL OR bundle_status = 'ready')
+           ORDER BY created_at DESC, skill_version_id DESC LIMIT 1""",
+        (skill_id,),
+    )
+
+
+def _version_by_id(
+    conn: Any,
+    version_id: str,
+    skill_id: str,
+    *,
+    require_published: bool,
+    fetch_one_fn: Callable[..., Any],
+) -> dict[str, Any] | None:
+    published_sql = "AND is_published = 1" if require_published else ""
+    return fetch_one_fn(
+        conn,
+        f"""SELECT *
+            FROM skill_versions
+            WHERE skill_version_id = %s
+              AND skill_id = %s
+              {published_sql}
+              AND (bundle_status IS NULL OR bundle_status = 'ready')
+            LIMIT 1""",
+        (version_id, skill_id),
+    )
+
+
+def resolve_runtime_policy(
+    conn: Any,
+    skill_id: str,
+    *,
+    user_id: str = "system",
+    is_admin: bool = False,
+    purpose: RuntimePolicyPurpose = "ordinary_run",
+    require_general: bool = True,
+    explicit_version_id: Optional[str] = None,
+    require_published_version: bool = True,
+    prefetched_skill: dict[str, Any] | None = None,
+    fetch_one_fn: Callable[..., Any] = _fetch_one,
+    fetch_all_fn: Callable[..., Any] = _fetch_all,
+) -> dict[str, Any]:
+    """Return the effective runtime authorization and version decision."""
+    decision: dict[str, Any] = {
+        "can_run": False,
+        "skill": None,
+        "version": None,
+        "version_id": None,
+        "relationship": None,
+        "reason": None,
+        "requires_install": False,
+        "used_system_distribution_pin": False,
+        "effective_install_source": None,
+        "is_owner": False,
+        "is_installed": False,
+        "purpose": purpose,
+        "enforcement_mode": _runtime_policy_enforcement_mode(),
+        "legacy_system_install_ignored": False,
+        "legacy_runtime_policy_mismatch": False,
+    }
+
+    skill = prefetched_skill
+    if skill is None:
+        skill = fetch_one_fn(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,))
+    if not skill:
+        decision["reason"] = "skill_not_found"
+        return decision
+    decision["skill"] = skill
+
+    owner_id = _owner_id(skill)
+    is_owner = (owner_id == user_id) or bool(is_admin)
+    decision["is_owner"] = is_owner
+
+    if skill.get("status") == "archived":
+        decision["reason"] = "archived"
+        return decision
+    if is_skill_drift(skill):
+        decision["reason"] = "drift_repair_required"
+        return decision
+    if not is_skill_active_published(skill):
+        decision["reason"] = "not_published"
+        return decision
+
+    visibility_scope = str(skill.get("visibility_scope") or "user")
+    system_distribution = visibility_scope == "system"
+
+    install_rows = fetch_all_fn(
+        conn,
+        """SELECT install_id, user_id AS install_user_id,
+                  installed_version_id, pin_version, listing_id
+             FROM skill_installs
+            WHERE installed_skill_id = %s
+              AND user_id IN (%s, 'system', 'default')
+              AND status = 'active'
+            ORDER BY (user_id = %s) DESC, installed_at DESC NULLS LAST""",
+        (skill_id, user_id, user_id),
+    )
+    install_rows_list = list(install_rows or [])
+    user_install, system_pin = _pick_install(
+        install_rows_list,
+        user_id=user_id,
+        system_distribution=system_distribution,
+    )
+    legacy_system_install = _pick_legacy_system_install(install_rows_list, user_id=user_id)
+    legacy_mismatch = bool(legacy_system_install and not system_distribution and not user_install and not is_owner)
+    decision["legacy_system_install_ignored"] = legacy_mismatch
+    legacy_mode_allows = legacy_mismatch and decision["enforcement_mode"] in {"off", "shadow"}
+
+    if is_admin:
+        decision["relationship"] = "admin"
+        decision["effective_install_source"] = "admin"
+    elif owner_id == user_id:
+        decision["relationship"] = "owner"
+        decision["effective_install_source"] = "owner"
+    elif user_install:
+        decision["relationship"] = "user_install"
+        decision["is_installed"] = True
+        decision["effective_install_source"] = "user"
+    elif system_distribution:
+        decision["relationship"] = "system_distribution"
+        if system_pin:
+            decision["used_system_distribution_pin"] = bool(system_pin.get("pin_version"))
+            decision["effective_install_source"] = str(system_pin.get("install_user_id") or "system")
+        else:
+            decision["effective_install_source"] = "system_distribution"
+    elif legacy_mode_allows and legacy_system_install:
+        decision["relationship"] = "legacy_system_install"
+        decision["effective_install_source"] = str(legacy_system_install.get("install_user_id") or "system")
+        decision["legacy_runtime_policy_mismatch"] = True
+        if decision["enforcement_mode"] == "shadow":
+            logger.warning(
+                "runtime_policy_shadow_mismatch path=%s actor_user_id=%s skill_id=%s "
+                "old_decision=can_run new_decision=install_required reason=legacy_system_install_non_system_skill",
+                purpose,
+                user_id,
+                skill_id,
+            )
+    else:
+        decision["relationship"] = "install_required"
+        decision["requires_install"] = True
+        decision["reason"] = "install_required"
+        return decision
+
+    pinned_version_id = None
+    if explicit_version_id:
+        version = _version_by_id(
+            conn,
+            explicit_version_id,
+            skill_id,
+            require_published=require_published_version,
+            fetch_one_fn=fetch_one_fn,
+        )
+    else:
+        if user_install and user_install.get("pin_version"):
+            pinned_version_id = str(user_install.get("installed_version_id") or "").strip() or None
+        elif system_distribution and system_pin and system_pin.get("pin_version"):
+            pinned_version_id = str(system_pin.get("installed_version_id") or "").strip() or None
+            decision["used_system_distribution_pin"] = bool(pinned_version_id)
+        elif legacy_mode_allows and legacy_system_install and legacy_system_install.get("pin_version"):
+            pinned_version_id = str(legacy_system_install.get("installed_version_id") or "").strip() or None
+
+        if pinned_version_id:
+            version = _version_by_id(
+                conn,
+                pinned_version_id,
+                skill_id,
+                require_published=True,
+                fetch_one_fn=fetch_one_fn,
+            )
+        else:
+            version = _latest_published_version(conn, skill_id, fetch_one_fn=fetch_one_fn)
+
+    if not version:
+        decision["reason"] = "no_published_version"
+        return decision
+    if str(version.get("bundle_status") or "ready") != "ready":
+        decision["reason"] = "no_published_version"
+        return decision
+
+    if require_general:
+        runtime_adapter = str(version.get("runtime_adapter") or "").strip()
+        if skill.get("execution_profile") != "general_flexible" and runtime_adapter != CLINICAL_EVENT_RUNTIME_ADAPTER:
+            decision["reason"] = "not_general_flexible"
+            return decision
+
+    runtime_mode = version.get("runtime_mode") or "default"
+    if runtime_mode == "deep_agent" and version.get("runtime_status") != "ready":
+        decision["version"] = version
+        decision["version_id"] = version.get("skill_version_id")
+        decision["reason"] = "runtime_not_ready"
+        return decision
+
+    decision["can_run"] = True
+    decision["version"] = version
+    decision["version_id"] = version.get("skill_version_id")
+    return decision
+
+
+def enforce_runtime_policy(decision: dict[str, Any]) -> None:
+    """Raise ValueError using the policy reason when a decision cannot run."""
+    if decision.get("can_run"):
+        return
+    raise ValueError(str(decision.get("reason") or "skill_not_runnable"))

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class CreateListingRequest(BaseModel):
@@ -16,12 +16,13 @@ class CreateListingRequest(BaseModel):
 
 
 class UpdateListingRequest(BaseModel):
-    status: Optional[Literal["draft", "published", "archived"]] = None
+    model_config = ConfigDict(extra="forbid")
+
+    status: Optional[Literal["draft", "archived"]] = None
     display_name: Optional[str] = None
     display_description: Optional[str] = None
     tags: Optional[list[str]] = None
     trust_level: Optional[Literal["untrusted", "community", "official"]] = None
-    version_id: Optional[str] = None
 
 
 class InstallSkillRequest(BaseModel):

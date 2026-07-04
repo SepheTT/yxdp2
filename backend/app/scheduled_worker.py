@@ -180,31 +180,21 @@ def _run_skill(task: dict, run_id: str, attempt: int) -> dict:
                     f"{input_text}"
                 )
 
-        # Step 6: Resolve version (same logic as create_general_task gates 4-5)
+        # Step 6: Resolve version through the shared runtime policy.
         skill_id = task["skill_id"]
         user_id = task["user_id"]
-        install = fetch_one(
+        from app.services.skill_runtime_policy import resolve_runtime_policy
+
+        decision = resolve_runtime_policy(
             conn,
-            """SELECT installed_version_id, pin_version FROM skill_installs
-               WHERE installed_skill_id = %s AND user_id IN ('system', 'default', %s) AND status = 'active'
-               ORDER BY (user_id = %s) DESC LIMIT 1""",
-            (skill_id, user_id, user_id),
+            skill_id,
+            user_id=user_id,
+            is_admin=False,
+            purpose="scheduled_worker",
         )
-        if not install:
-            raise RuntimeError(f"Skill {skill_id} not installed for user {user_id}")
-        pinned_vid = install.get("installed_version_id") if install.get("pin_version") else None
-        if pinned_vid:
-            version = fetch_one(
-                conn,
-                "SELECT * FROM skill_versions WHERE skill_version_id = %s AND (bundle_status IS NULL OR bundle_status = 'ready')",
-                (pinned_vid,),
-            )
-        else:
-            version = fetch_one(
-                conn,
-                "SELECT * FROM skill_versions WHERE skill_id = %s AND is_published = 1 ORDER BY created_at DESC, skill_version_id DESC LIMIT 1",
-                (skill_id,),
-            )
+        if not decision.get("can_run"):
+            raise RuntimeError(f"Skill {skill_id} not runnable for user {user_id}: {decision.get('reason')}")
+        version = decision.get("version")
         if not version:
             raise RuntimeError(f"No published version found for skill {skill_id}")
         version = dict(version)  # make mutable

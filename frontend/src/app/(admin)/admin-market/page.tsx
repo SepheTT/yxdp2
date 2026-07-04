@@ -209,7 +209,7 @@ export default function AdminMarketPage(): JSX.Element {
 
   async function handleStatusChange(
     listingId: string,
-    newStatus: "published" | "archived",
+    newStatus: "archived",
   ): Promise<void> {
     try {
       await updateMarketListing(listingId, { status: newStatus });
@@ -220,7 +220,7 @@ export default function AdminMarketPage(): JSX.Element {
     }
   }
 
-  async function handleGitHubPublish(listingId: string, versionId?: string): Promise<void> {
+  async function handlePublishListing(listingId: string, versionId?: string): Promise<void> {
     try {
       await publishListing(listingId, versionId ? { version_id: versionId } : undefined);
       toast.success("已发布到市场");
@@ -537,11 +537,7 @@ export default function AdminMarketPage(): JSX.Element {
                             {record.status === "draft" ? (
                               <Button
                                 size="sm"
-                                onClick={() =>
-                                  isGitHub
-                                    ? void handleGitHubPublish(record.listing_id)
-                                    : void handleStatusChange(record.listing_id, "published")
-                                }
+                                onClick={() => void handlePublishListing(record.listing_id)}
                               >
                                 发布
                               </Button>
@@ -550,7 +546,7 @@ export default function AdminMarketPage(): JSX.Element {
                               <Button
                                 size="sm"
                                 onClick={() =>
-                                  void handleGitHubPublish(
+                                  void handlePublishListing(
                                     record.listing_id,
                                     record.latest_imported_version_id ?? undefined,
                                   )

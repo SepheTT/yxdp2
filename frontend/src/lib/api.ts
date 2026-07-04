@@ -5093,12 +5093,11 @@ export type CreateListingPayload = {
 };
 
 export type UpdateListingPayload = {
-  status?: "draft" | "published" | "archived";
+  status?: "draft" | "archived";
   display_name?: string;
   display_description?: string;
   tags?: string[];
   trust_level?: "untrusted" | "community" | "official";
-  version_id?: string;
 };
 
 export type InstallSkillPayload = {

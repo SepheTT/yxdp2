@@ -148,7 +148,7 @@ def _raise_for_value_error(exc: ValueError) -> None:
 def _check_skill_visibility(skill: dict, current_user) -> None:
     """Enforce the same visibility rules as /skills endpoints."""
     skill_owner = skill.get("updated_by") or skill.get("owner_user_id", "system")
-    skill_vis = skill.get("visibility_scope") or "system"
+    skill_vis = skill.get("visibility_scope") or "user"
     if current_user.role == "admin" or skill_owner == current_user.user_id:
         return
     is_dept_visible = (
@@ -1024,7 +1024,15 @@ def publish_chart_skill(
                 cp_ids.add(cpid)
 
     try:
-        warnings = publish_version(conn, skill_id, version_id, "chart_studio_publish", caller="chart_studio_publish")
+        warnings = publish_version(
+            conn,
+            skill_id,
+            version_id,
+            "chart_studio_publish",
+            user_id=current_user.user_id,
+            is_admin=current_user.role == "admin",
+            caller="chart_studio_publish",
+        )
     except ValueError as exc:
         _raise_for_value_error(exc)
     return ok({"skill_id": skill_id, "version_id": version_id, "warnings": warnings})

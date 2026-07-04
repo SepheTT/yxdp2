@@ -819,8 +819,20 @@ class TestVersionResolver(unittest.TestCase):
 
     def test_general_flexible_no_install(self):
         """Test 20: general_flexible, no install → None."""
+        skill_row = {
+            "skill_id": "skill1",
+            "status": "published",
+            "archived_at": None,
+            "visibility_scope": "user",
+            "owner_user_id": "owner1",
+            "updated_by": "owner1",
+            "execution_profile": "general_flexible",
+        }
         conn = MagicMock()
-        with patch("app.services.version_resolver.fetch_one", return_value=None):
+        with patch("app.services.version_resolver.fetch_all", return_value=[]), patch(
+            "app.services.version_resolver.fetch_one",
+            return_value=skill_row,
+        ):
             result = resolve_effective_version(
                 conn, "skill1", execution_profile="general_flexible"
             )
@@ -828,31 +840,67 @@ class TestVersionResolver(unittest.TestCase):
 
     def test_general_flexible_with_install(self):
         """Test 19: general_flexible with pin_version=True → uses installed_version_id."""
-        install_row = {"installed_version_id": "v2", "pin_version": True, "install_id": "i1", "user_id": "user1", "listing_id": "l1"}
+        skill_row = {
+            "skill_id": "skill1",
+            "status": "published",
+            "archived_at": None,
+            "visibility_scope": "user",
+            "owner_user_id": "owner1",
+            "updated_by": "owner1",
+            "execution_profile": "general_flexible",
+        }
+        install_row = {"installed_version_id": "v2", "pin_version": True, "install_id": "i1", "install_user_id": "user1", "user_id": "user1", "listing_id": "l1"}
         version_row = {"skill_version_id": "v2", "is_published": 1, "bundle_status": None}
 
         conn = MagicMock()
-        with patch("app.services.version_resolver.fetch_one", side_effect=[install_row, version_row]):
+        with patch("app.services.version_resolver.fetch_all", return_value=[install_row]), patch(
+            "app.services.version_resolver.fetch_one",
+            side_effect=[skill_row, version_row],
+        ):
             result = resolve_installed_version(conn, "skill1", user_id="user1")
         self.assertEqual(result["skill_version_id"], "v2")
 
     def test_general_flexible_unpinned_uses_latest(self):
         """pin_version=False → latest published, not installed_version_id."""
-        install_row = {"installed_version_id": "v-old", "pin_version": False, "install_id": "i1", "user_id": "user1", "listing_id": "l1"}
+        skill_row = {
+            "skill_id": "skill1",
+            "status": "published",
+            "archived_at": None,
+            "visibility_scope": "user",
+            "owner_user_id": "owner1",
+            "updated_by": "owner1",
+            "execution_profile": "general_flexible",
+        }
+        install_row = {"installed_version_id": "v-old", "pin_version": False, "install_id": "i1", "install_user_id": "user1", "user_id": "user1", "listing_id": "l1"}
         latest_row = {"skill_version_id": "v-new", "is_published": 1, "bundle_status": None}
 
         conn = MagicMock()
-        with patch("app.services.version_resolver.fetch_one", side_effect=[install_row, latest_row]):
+        with patch("app.services.version_resolver.fetch_all", return_value=[install_row]), patch(
+            "app.services.version_resolver.fetch_one",
+            side_effect=[skill_row, latest_row],
+        ):
             result = resolve_installed_version(conn, "skill1", user_id="user1")
         self.assertEqual(result["skill_version_id"], "v-new")
 
     def test_general_flexible_bundle_not_ready(self):
         """Pinned bundle version with bundle_status != 'ready' → None."""
-        install_row = {"installed_version_id": "v2", "pin_version": True, "install_id": "i1", "user_id": "user1", "listing_id": "l1"}
+        skill_row = {
+            "skill_id": "skill1",
+            "status": "published",
+            "archived_at": None,
+            "visibility_scope": "user",
+            "owner_user_id": "owner1",
+            "updated_by": "owner1",
+            "execution_profile": "general_flexible",
+        }
+        install_row = {"installed_version_id": "v2", "pin_version": True, "install_id": "i1", "install_user_id": "user1", "user_id": "user1", "listing_id": "l1"}
         version_row = {"skill_version_id": "v2", "is_published": 1, "bundle_status": "staging"}
 
         conn = MagicMock()
-        with patch("app.services.version_resolver.fetch_one", side_effect=[install_row, version_row]):
+        with patch("app.services.version_resolver.fetch_all", return_value=[install_row]), patch(
+            "app.services.version_resolver.fetch_one",
+            side_effect=[skill_row, version_row],
+        ):
             result = resolve_installed_version(conn, "skill1", user_id="user1")
         self.assertIsNone(result)
 
@@ -878,6 +926,7 @@ class TestPublishListing(unittest.TestCase):
         listing = {
             "listing_id": "l1", "skill_id": "s1",
             "version_id": None, "latest_imported_version_id": "v1",
+            "source_type": "github",
         }
         version = {
             "skill_version_id": "v1", "skill_id": "s1",
@@ -897,12 +946,40 @@ class TestPublishListing(unittest.TestCase):
         self.assertEqual(result["listing_id"], "l1")
         self.assertEqual(result["version_id"], "v1")
         self.assertEqual(result["status"], "published")
-        # Current behavior also auto-installs the published skill for system user.
-        self.assertEqual(mock_exec.call_count, 5)
-        self.assertTrue(
+        self.assertEqual(mock_exec.call_count, 4)
+        self.assertFalse(
             any("INSERT INTO skill_installs" in str(call.args[1]) for call in mock_exec.call_args_list),
-            "publish_listing should auto-install the published skill for system user",
+            "publish_listing must not auto-install the published skill for system user",
         )
+
+    @patch("app.services.skill_service.execute")
+    def test_publish_local_listing_allows_version_without_origin_listing(self, mock_exec):
+        from app.services.skill_service import publish_listing
+
+        listing = {
+            "listing_id": "l-local",
+            "skill_id": "s1",
+            "version_id": "v-local",
+            "source_type": "local",
+        }
+        version = {
+            "skill_version_id": "v-local",
+            "skill_id": "s1",
+            "origin_listing_id": None,
+            "compatibility_status": "compatible",
+            "runtime_mode": "default",
+            "runtime_status": None,
+            "bundle_status": None,
+            "source_ref": None,
+            "compatibility_report_json": "{}",
+        }
+        skill = {"skill_id": "s1", "status": "draft", "archived_at": None}
+
+        with patch("app.services.skill_service.fetch_one", side_effect=self._mock_fetch_one([listing, version, skill])):
+            result = publish_listing(MagicMock(), "l-local")
+
+        self.assertEqual(result["status"], "published")
+        self.assertFalse(any("INSERT INTO skill_installs" in str(call.args[1]) for call in mock_exec.call_args_list))
 
     @patch("app.services.skill_service.execute")
     def test_publish_listing_rejects_chart_qc(self, mock_exec):
@@ -941,7 +1018,7 @@ class TestPublishListing(unittest.TestCase):
         """Test 29: publish incompatible → ValueError."""
         from app.services.skill_service import publish_listing
 
-        listing = {"listing_id": "l1", "skill_id": "s1", "latest_imported_version_id": "v1"}
+        listing = {"listing_id": "l1", "skill_id": "s1", "latest_imported_version_id": "v1", "source_type": "github"}
         version = {
             "skill_version_id": "v1", "skill_id": "s1",
             "origin_listing_id": "l1",
@@ -957,7 +1034,7 @@ class TestPublishListing(unittest.TestCase):
         """Test 18a: version from different listing → rejected."""
         from app.services.skill_service import publish_listing
 
-        listing = {"listing_id": "l1", "skill_id": "s1", "latest_imported_version_id": "v1"}
+        listing = {"listing_id": "l1", "skill_id": "s1", "latest_imported_version_id": "v1", "source_type": "github"}
         version = {
             "skill_version_id": "v1", "skill_id": "s1",
             "origin_listing_id": "l2",  # wrong listing
@@ -1041,7 +1118,7 @@ class TestPublishVersionBlocksImported(unittest.TestCase):
 
         with patch("app.services.skill_service.fetch_one", return_value=version):
             with self.assertRaises(ValueError) as ctx:
-                publish_version(MagicMock(), "s1", "v1", None)
+                publish_version(MagicMock(), "s1", "v1", None, user_id="author-1")
             self.assertIn("publish", str(ctx.exception).lower())
 
 
@@ -1256,6 +1333,7 @@ class TestGitHubRefreshFlows(unittest.TestCase):
                 "extra_meta_json": json.dumps({"github_source_id": "official"}),
             },
             {"skill_version_id": "v-base", "runtime_mode": "default", "agent_policy_json": None},
+            None,
         ]
         mock_get_storage.return_value = MagicMock()
 
@@ -1286,6 +1364,55 @@ class TestGitHubRefreshFlows(unittest.TestCase):
         with self.assertRaises(ValueError) as ctx:
             import_skill_from_github(MagicMock(), source_id="beta", skill_path="stroke", auto_publish=False)
         self.assertIn("different source configuration", str(ctx.exception))
+
+    @patch("app.services.github_import_service.create_skill_package", return_value="pkg-1")
+    @patch(
+        "app.services.github_import_service._persist_skill_md_file_entry",
+        return_value={"stored_path": "skills/test/SKILL.md", "file_id": "file-1"},
+    )
+    @patch("app.services.github_import_service.scan_bundle")
+    @patch("app.services.github_import_service.execute")
+    @patch("app.services.github_import_service.fetch_one", return_value=None)
+    @patch("app.services.github_import_service._get_skill_dir_tree")
+    @patch("app.services.github_import_service._download_skill_md")
+    @patch("app.services.github_import_service._resolve_branch_sha")
+    @patch("app.services.github_import_service._parse_sources")
+    def test_new_github_import_inserts_skill_visibility_user_param(
+        self,
+        mock_parse_sources,
+        mock_resolve,
+        mock_download,
+        mock_tree,
+        mock_fetch,
+        mock_exec,
+        mock_scan_bundle,
+        mock_persist_skill_md,
+        mock_create_package,
+    ):
+        """New GitHub imports should stage skills as private/user, not system distributed."""
+        mock_parse_sources.return_value = {"official": self._make_sources()["official"]}
+        mock_resolve.return_value = "sha-main"
+        mock_download.return_value = self._SKILL_MD
+        mock_tree.return_value = [{"path": "SKILL.md", "type": "blob", "size": 100}]
+        mock_scan_bundle.return_value = CompatibilityReport(status="compatible", suggested_runtime_mode="default")
+
+        from app.services.github_import_service import import_skill_from_github
+
+        result = import_skill_from_github(
+            MagicMock(),
+            source_id="official",
+            skill_path="stroke",
+            auto_publish=False,
+            user_id="author-1",
+        )
+
+        self.assertEqual(result["runtime_mode"], "default")
+        skill_insert = next(
+            call for call in mock_exec.call_args_list
+            if "INSERT INTO skills" in call.args[1]
+        )
+        self.assertIn("visibility_scope", skill_insert.args[1])
+        self.assertEqual(skill_insert.args[2][7], "user")
 
     @patch("app.services.github_import_service.execute")
     @patch("app.services.github_import_service.fetch_one")
@@ -1325,6 +1452,7 @@ class TestGitHubRefreshFlows(unittest.TestCase):
                 "latest_imported_version_id": "v-base",
                 "extra_meta_json": json.dumps({"github_source_id": "official"}),
             },
+            None,
             None,
             {"skill_version_id": "v-new"},
         ]
@@ -1417,6 +1545,7 @@ class TestGitHubRefreshFlows(unittest.TestCase):
             },
             {"skill_version_id": "v-base", "runtime_mode": "deep_agent",
              "agent_policy_json": '{"allow_code_execution":true,"max_steps":12,"sandbox_image":"skill-runtime:latest"}'},
+            None,
             {"skill_version_id": "v-new", "runtime_mode": "deep_agent",
              "agent_policy_json": '{"allow_code_execution":true,"max_steps":12,"sandbox_image":"skill-runtime:latest"}',
              "bundle_root_path": None},
@@ -1463,7 +1592,28 @@ class TestListingCRUDProtection(unittest.TestCase):
         }
         with self.assertRaises(ValueError) as ctx:
             update_listing(MagicMock(), "l1", {"status": "published"})
-        self.assertIn("status", str(ctx.exception))
+        self.assertIn("publish", str(ctx.exception))
+
+    @patch("app.services.market_service.fetch_one")
+    def test_update_listing_blocks_direct_publish_for_local_listing(self, mock_fetch):
+        mock_fetch.return_value = {
+            "listing_id": "l1", "source_type": "local",
+            "status": "draft",
+        }
+        with self.assertRaises(ValueError) as ctx:
+            update_listing(MagicMock(), "l1", {"status": "published"})
+        self.assertIn("publish", str(ctx.exception))
+
+    @patch("app.services.market_service.fetch_one")
+    def test_update_listing_blocks_version_patch_for_local_listing(self, mock_fetch):
+        mock_fetch.return_value = {
+            "listing_id": "l1", "source_type": "local",
+            "status": "published",
+            "version_id": "v1",
+        }
+        with self.assertRaises(ValueError) as ctx:
+            update_listing(MagicMock(), "l1", {"version_id": "v2"})
+        self.assertIn("publish", str(ctx.exception))
 
     @patch("app.services.market_service.execute")
     @patch("app.services.market_service.fetch_one")

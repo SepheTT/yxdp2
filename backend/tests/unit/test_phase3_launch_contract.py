@@ -241,7 +241,7 @@ class TestPhase3LaunchContract(unittest.TestCase):
             {"cnt": 1},
         ]
 
-        warnings = publish_version(MagicMock(), "skill-1", "version-1", "release note")
+        warnings = publish_version(MagicMock(), "skill-1", "version-1", "release note", user_id="author-1")
 
         self.assertEqual(warnings, [])
         update_calls = [call for call in mock_execute.call_args_list if "launch_contract_json" in call.args[1]]

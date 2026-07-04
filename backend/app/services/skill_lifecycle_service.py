@@ -247,6 +247,13 @@ def restore_skill(conn: Any, skill_id: str) -> dict:
         raise ValueError("skill not found")
     if skill.get("status") != "archived":
         raise ValueError("only archived skills can be restored")
+    published_version = fetch_one(
+        conn,
+        "SELECT skill_version_id FROM skill_versions WHERE skill_id = %s AND is_published = 1 LIMIT 1",
+        (skill_id,),
+    )
+    if not published_version:
+        raise ValueError("cannot restore skill without a published version")
 
     now = utc_now_iso()
     execute(

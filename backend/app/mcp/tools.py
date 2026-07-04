@@ -563,11 +563,14 @@ def register_tools(mcp: FastMCP) -> None:
             user_id = identity.platform_user_id or identity.im_user_id or "system"
             row = fetch_one(conn, """
                 SELECT s.skill_id FROM skills s
-                JOIN skill_installs si ON si.installed_skill_id = s.skill_id
+                LEFT JOIN skill_installs si
+                  ON si.installed_skill_id = s.skill_id
+                 AND si.user_id = %s
+                 AND si.status = 'active'
                 WHERE s.execution_profile = 'general_flexible'
                   AND s.status = 'published'
                   AND NULLIF(BTRIM(s.archived_at), '') IS NULL
-                  AND si.user_id IN ('system', 'default', %s) AND si.status = 'active'
+                  AND (s.visibility_scope = 'system' OR si.install_id IS NOT NULL)
                   AND s.skill_name ILIKE %s ESCAPE '\\'
                 ORDER BY
                   CASE WHEN s.skill_name ILIKE %s ESCAPE '\\' THEN 0

@@ -18,6 +18,7 @@ from app.services.external_skill_facade_admin_service import (
     validate_general_skill_install_gate,
 )
 from app.services import library_access_service
+from app.services.skill_runtime_policy import resolve_runtime_policy
 
 
 READY_STATUS = "ready"
@@ -1247,22 +1248,19 @@ def _tenant_setup_blockers_batch(
         if descriptor.get("adapter_kind") in {"general_json_skill", "general_file_skill"}
     ]
     if facade_user_active and not user_blocker and general_descriptors:
-        skill_ids = sorted({str(descriptor.get("skill_id") or "") for descriptor in general_descriptors})
-        install_rows = fetch_all(
-            conn,
-            """
-            SELECT installed_skill_id
-            FROM skill_installs
-            WHERE installed_skill_id = ANY(%s)
-              AND user_id IN ('system', 'default', %s)
-              AND status = 'active'
-            """,
-            (skill_ids, facade_user_id),
-        )
-        installed_skill_ids = {str(row.get("installed_skill_id") or "") for row in install_rows}
         for descriptor in general_descriptors:
             skill_id = str(descriptor.get("skill_id") or "")
-            if skill_id not in installed_skill_ids:
+            decision = resolve_runtime_policy(
+                conn,
+                skill_id,
+                user_id=facade_user_id,
+                is_admin=False,
+                purpose="external_facade_readiness",
+                require_general=True,
+                fetch_one_fn=fetch_one,
+                fetch_all_fn=fetch_all,
+            )
+            if not decision.get("can_run"):
                 blockers_by_index[int(descriptor["index"])].append(
                     _blocker(
                         "SKILL_INSTALL_REQUIRED",

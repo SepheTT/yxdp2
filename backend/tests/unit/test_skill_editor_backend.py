@@ -490,7 +490,7 @@ class TestPublishVersionGeneralFlexible(unittest.TestCase):
         mock_fetch_one.side_effect = side_effect
         mock_conn = MagicMock()
 
-        warnings = publish_version(mock_conn, "skill-1", "v-1", "release note")
+        warnings = publish_version(mock_conn, "skill-1", "v-1", "release note", user_id="author-1")
         self.assertIsInstance(warnings, list)
 
         # Verify sandbox_runs was never queried
@@ -529,7 +529,7 @@ class TestPublishVersionGeneralFlexible(unittest.TestCase):
         mock_conn = MagicMock()
 
         with self.assertRaises(ValueError) as ctx:
-            publish_version(mock_conn, "skill-1", "v-1", "release note")
+            publish_version(mock_conn, "skill-1", "v-1", "release note", user_id="author-1")
         self.assertIn("sandbox", str(ctx.exception).lower())
 
 

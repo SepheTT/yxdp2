@@ -67,15 +67,15 @@ class TestResolvePublicRunTarget(unittest.TestCase):
             "runtime_status": "ready",
         }
 
-        with patch(
+        with patch("app.services.skill_run_service.fetch_all", return_value=[]), patch(
             "app.services.skill_run_service.fetch_one",
-            side_effect=[skill, None, None, version],
+            side_effect=[skill, version],
         ):
             result = resolve_public_run_target(conn, "sk-system", user_id=_TEST_USER_ID, is_admin=False)
 
         self.assertTrue(result["can_run"])
         self.assertFalse(result["is_installed"])
-        self.assertIsNone(result["effective_install_source"])
+        self.assertEqual(result["effective_install_source"], "system_distribution")
 
     def test_medical_strict_clinical_event_can_run_via_public_target(self):
         conn = MagicMock()
@@ -89,7 +89,6 @@ class TestResolvePublicRunTarget(unittest.TestCase):
             "owner_user_id": "system",
             "updated_by": "system",
         }
-        preview_version = {"runtime_adapter": "clinical_event"}
         version = {
             "skill_version_id": "v-event",
             "runtime_mode": "default",
@@ -97,9 +96,9 @@ class TestResolvePublicRunTarget(unittest.TestCase):
             "runtime_adapter": "clinical_event",
         }
 
-        with patch(
+        with patch("app.services.skill_run_service.fetch_all", return_value=[]), patch(
             "app.services.skill_run_service.fetch_one",
-            side_effect=[skill, preview_version, None, version],
+            side_effect=[skill, version],
         ):
             result = resolve_public_run_target(conn, "sk-event", user_id=_TEST_USER_ID, is_admin=False)
 
@@ -216,7 +215,10 @@ class TestRunConfigV2(unittest.TestCase):
             "pack_format": "skill_md",
         }
 
-        with patch("app.services.skill_run_service.fetch_one", side_effect=[skill, version, None, version, package]):
+        with patch("app.services.skill_run_service.fetch_all", return_value=[]), patch(
+            "app.services.skill_run_service.fetch_one",
+            side_effect=[skill, version, package],
+        ):
             result = get_run_config_v2(conn, "sk-general", user_id=_TEST_USER_ID, is_admin=False)
 
         self.assertIsNotNone(result)
@@ -550,15 +552,15 @@ class TestBatchRunSummary(unittest.TestCase):
             "bundle_root_path": None,
         }]
 
-        with patch(
+        with patch("app.services.skill_run_service.fetch_one", return_value=latest_pub_rows[0]), patch(
             "app.services.skill_run_service.fetch_all",
-            side_effect=[skill_rows, [], latest_pub_rows],
+            side_effect=[skill_rows, []],
         ):
             result = batch_run_summary(conn, ["sk-system"], user_id=_TEST_USER_ID)
 
         self.assertTrue(result["sk-system"]["can_run"])
         self.assertIsNone(result["sk-system"]["run_block_reason"])
-        self.assertIsNone(result["sk-system"]["effective_install_source"])
+        self.assertEqual(result["sk-system"]["effective_install_source"], "system_distribution")
 
     def test_pinned_system_install_uses_pinned_version(self):
         conn = MagicMock()
@@ -568,7 +570,7 @@ class TestBatchRunSummary(unittest.TestCase):
             "execution_profile": "general_flexible",
             "owner_user_id": "owner-1",
             "updated_by": "owner-1",
-            "visibility_scope": "user",
+            "visibility_scope": "system",
         }]
         install_rows = [{
             "installed_skill_id": "sk-1",
@@ -591,9 +593,9 @@ class TestBatchRunSummary(unittest.TestCase):
             "bundle_root_path": None,
         }]
 
-        with patch(
+        with patch("app.services.skill_run_service.fetch_one", return_value=pinned_rows[0]), patch(
             "app.services.skill_run_service.fetch_all",
-            side_effect=[skill_rows, install_rows, latest_pub_rows, pinned_rows],
+            side_effect=[skill_rows, install_rows],
         ):
             result = batch_run_summary(conn, ["sk-1"], user_id=_TEST_USER_ID)
 
@@ -609,7 +611,7 @@ class TestBatchRunSummary(unittest.TestCase):
             "execution_profile": "general_flexible",
             "owner_user_id": "owner-1",
             "updated_by": "owner-1",
-            "visibility_scope": "user",
+            "visibility_scope": "system",
         }]
         install_rows = [{
             "installed_skill_id": "sk-1",
@@ -625,9 +627,9 @@ class TestBatchRunSummary(unittest.TestCase):
             "bundle_root_path": None,
         }]
 
-        with patch(
+        with patch("app.services.skill_run_service.fetch_one", return_value=None), patch(
             "app.services.skill_run_service.fetch_all",
-            side_effect=[skill_rows, install_rows, latest_pub_rows, []],
+            side_effect=[skill_rows, install_rows],
         ):
             result = batch_run_summary(conn, ["sk-1"], user_id=_TEST_USER_ID)
 
@@ -654,15 +656,15 @@ class TestBatchRunSummary(unittest.TestCase):
             "runtime_adapter": "clinical_event",
         }]
 
-        with patch(
+        with patch("app.services.skill_run_service.fetch_one", return_value=latest_pub_rows[0]), patch(
             "app.services.skill_run_service.fetch_all",
-            side_effect=[skill_rows, [], latest_pub_rows],
+            side_effect=[skill_rows, []],
         ):
             result = batch_run_summary(conn, ["sk-event"], user_id=_TEST_USER_ID)
 
         self.assertTrue(result["sk-event"]["can_run"])
         self.assertIsNone(result["sk-event"]["run_block_reason"])
-        self.assertIsNone(result["sk-event"]["effective_install_source"])
+        self.assertEqual(result["sk-event"]["effective_install_source"], "system_distribution")
 
     def test_batch_run_summary_marks_drift_skill_not_runnable(self):
         conn = MagicMock()
@@ -678,7 +680,7 @@ class TestBatchRunSummary(unittest.TestCase):
 
         with patch(
             "app.services.skill_run_service.fetch_all",
-            side_effect=[skill_rows, [], []],
+            side_effect=[skill_rows],
         ):
             result = batch_run_summary(conn, ["sk-drift"], user_id=_TEST_USER_ID)
 

@@ -55,71 +55,52 @@ class TestScheduledWorkerSettings(unittest.TestCase):
 
 class TestConfigErrorDetection(unittest.TestCase):
 
-    @patch(f"{_SVC}.fetch_one")
-    def test_skill_missing(self, mock_fetch):
+    @patch(f"{_SVC}.resolve_runtime_policy")
+    def test_skill_missing(self, mock_policy):
         from app.services.scheduled_task_service import _check_task_config
-        mock_fetch.return_value = None  # skill not found
+        mock_policy.return_value = {"reason": "skill_not_found", "can_run": False}
         result = _check_task_config(MagicMock(), {"skill_id": "s1"})
         self.assertEqual(result, "skill_missing")
 
-    @patch(f"{_SVC}.fetch_one")
-    def test_skill_unpublished(self, mock_fetch):
+    @patch(f"{_SVC}.resolve_runtime_policy")
+    def test_skill_unpublished(self, mock_policy):
         from app.services.scheduled_task_service import _check_task_config
-        mock_fetch.side_effect = [
-            {"skill_id": "s1", "status": "draft"},  # skill exists but not published
-        ]
+        mock_policy.return_value = {"reason": "not_published", "can_run": False}
         result = _check_task_config(MagicMock(), {"skill_id": "s1"})
         self.assertEqual(result, "skill_missing")
 
-    @patch(f"{_SVC}.fetch_one")
-    def test_skill_drift_requires_repair(self, mock_fetch):
+    @patch(f"{_SVC}.resolve_runtime_policy")
+    def test_skill_drift_requires_repair(self, mock_policy):
         from app.services.scheduled_task_service import _check_task_config
-        mock_fetch.side_effect = [
-            {"skill_id": "s1", "status": "published", "archived_at": "2026-04-27T00:00:00Z"},
-        ]
+        mock_policy.return_value = {"reason": "drift_repair_required", "can_run": False}
         result = _check_task_config(MagicMock(), {"skill_id": "s1"})
         self.assertEqual(result, "skill_drift_repair_required")
 
-    @patch(f"{_SVC}.fetch_one")
-    def test_version_unavailable(self, mock_fetch):
+    @patch(f"{_SVC}.resolve_runtime_policy")
+    def test_version_unavailable(self, mock_policy):
         from app.services.scheduled_task_service import _check_task_config
-        mock_fetch.side_effect = [
-            {"skill_id": "s1", "status": "published"},  # skill ok
-            None,  # no published version
-        ]
+        mock_policy.return_value = {"reason": "install_required", "can_run": False}
         result = _check_task_config(MagicMock(), {"skill_id": "s1"})
         self.assertEqual(result, "version_unavailable")
 
-    @patch(f"{_SVC}.fetch_one")
-    def test_runtime_not_ready(self, mock_fetch):
+    @patch(f"{_SVC}.resolve_runtime_policy")
+    def test_runtime_not_ready(self, mock_policy):
         from app.services.scheduled_task_service import _check_task_config
-        mock_fetch.side_effect = [
-            {"skill_id": "s1", "status": "published"},  # skill
-            {"installed_version_id": None, "pin_version": False},  # install
-            {"runtime_mode": "deep_agent", "runtime_status": "pending"},  # version
-        ]
+        mock_policy.return_value = {"reason": "runtime_not_ready", "can_run": False}
         result = _check_task_config(MagicMock(), {"skill_id": "s1", "user_id": "u1"})
         self.assertEqual(result, "runtime_not_ready")
 
-    @patch(f"{_SVC}.fetch_one")
-    def test_healthy(self, mock_fetch):
+    @patch(f"{_SVC}.resolve_runtime_policy")
+    def test_healthy(self, mock_policy):
         from app.services.scheduled_task_service import _check_task_config
-        mock_fetch.side_effect = [
-            {"skill_id": "s1", "status": "published"},
-            {"installed_version_id": None, "pin_version": False},
-            {"runtime_mode": "default", "runtime_status": None},
-        ]
+        mock_policy.return_value = {"can_run": True, "reason": None}
         result = _check_task_config(MagicMock(), {"skill_id": "s1", "user_id": "u1"})
         self.assertIsNone(result)
 
-    @patch(f"{_SVC}.fetch_one")
-    def test_deep_agent_ready(self, mock_fetch):
+    @patch(f"{_SVC}.resolve_runtime_policy")
+    def test_deep_agent_ready(self, mock_policy):
         from app.services.scheduled_task_service import _check_task_config
-        mock_fetch.side_effect = [
-            {"skill_id": "s1", "status": "published"},
-            {"installed_version_id": None, "pin_version": False},
-            {"runtime_mode": "deep_agent", "runtime_status": "ready"},
-        ]
+        mock_policy.return_value = {"can_run": True, "reason": None}
         result = _check_task_config(MagicMock(), {"skill_id": "s1", "user_id": "u1"})
         self.assertIsNone(result)
 

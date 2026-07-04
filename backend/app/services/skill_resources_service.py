@@ -89,7 +89,7 @@ def _assert_skill_visible(
     owner = skill.get("owner_user_id") or skill.get("updated_by") or "system"
     if owner == viewer_user_id:
         return
-    visibility = str(skill.get("visibility_scope") or "system")
+    visibility = str(skill.get("visibility_scope") or "user")
     if visibility in {"shared", "system"}:
         return
     if (

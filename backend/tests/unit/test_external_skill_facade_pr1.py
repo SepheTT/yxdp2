@@ -128,17 +128,24 @@ class ExternalSkillFacadeAdminHelperTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "FACADE_USER_ADMIN_FORBIDDEN"):
             validate_facade_user(MagicMock(), "u1")
 
-    @patch("app.services.external_skill_facade_admin_service.fetch_one")
-    def test_validate_general_skill_install_gate_requires_active_install(self, mock_fetch_one):
+    @patch("app.services.external_skill_facade_admin_service.resolve_runtime_policy")
+    def test_validate_general_skill_install_gate_requires_active_install(self, mock_policy):
         from app.services.external_skill_facade_admin_service import validate_general_skill_install_gate
 
-        mock_fetch_one.return_value = None
+        mock_policy.return_value = {"can_run": False, "reason": "install_required"}
         with self.assertRaisesRegex(ValueError, "SKILL_INSTALL_REQUIRED"):
             validate_general_skill_install_gate(MagicMock(), skill_id="skill-1", facade_user_id="facade")
 
-        mock_fetch_one.return_value = {"install_id": "inst-1", "status": "active"}
+        mock_policy.return_value = {
+            "can_run": True,
+            "version_id": "version-1",
+            "relationship": "user_install",
+            "effective_install_source": "user",
+        }
         row = validate_general_skill_install_gate(MagicMock(), skill_id="skill-1", facade_user_id="facade")
-        self.assertEqual(row["install_id"], "inst-1")
+        self.assertEqual(row["installed_skill_id"], "skill-1")
+        self.assertEqual(row["installed_version_id"], "version-1")
+        self.assertEqual(row["relationship"], "user_install")
 
 
 class ExternalSkillFacadeDefaultHidingTests(unittest.TestCase):
@@ -182,15 +189,14 @@ class ProductionSkillRunsViewConsumerRosterTests(unittest.TestCase):
         sources = self._consumer_sources()
         pattern = re.compile(r"\b(?:production_skill_runs_view|skill_runs_view)\b")
         expected_counts = {
-            "api/v1/chat.py": 4,
+            "api/v1/chat.py": 1,
             "services/audit_service.py": 2,
             "services/general_task_service.py": 1,
             "services/run_artifact_service.py": 1,
             "services/scheduled_task_service.py": 1,
-            "services/session_artifact_service.py": 1,
             "services/skill_lifecycle_service.py": 1,
             "services/skill_normalizer/ops_scan.py": 1,
-            "services/skill_run_router_service.py": 4,
+            "services/skill_run_router_service.py": 5,
         }
         actual_counts: dict[str, int] = {}
         for rel, source in sources.items():

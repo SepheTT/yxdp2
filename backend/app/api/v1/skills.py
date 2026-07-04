@@ -29,6 +29,7 @@ from app.schemas.skills import (
 )
 from app.services.skill_access_policy import (
     check_skill_export,
+    check_skill_edit,
     filter_skill_version_fields,
 )
 from app.services.skill_service import (
@@ -419,6 +420,20 @@ def _can_lift_restriction(current_user: CurrentUser) -> bool:
     return current_user.role == "admin" or current_user.is_department_head
 
 
+def _require_skill_authoring_access(conn: Any, skill_id: str, current_user: CurrentUser) -> dict[str, Any]:
+    skill = fetch_one(
+        conn,
+        "SELECT skill_id, owner_user_id, updated_by FROM skills WHERE skill_id = %s",
+        (skill_id,),
+    )
+    if not skill:
+        raise HTTPException(status_code=404, detail="skill not found")
+    error = check_skill_edit(skill, current_user)
+    if error:
+        raise HTTPException(status_code=403, detail=error)
+    return dict(skill)
+
+
 @router.get("")
 def get_skills(
     category: Optional[str] = Query(default=None),
@@ -758,7 +773,7 @@ def get_skill_item(
         raise HTTPException(status_code=404, detail="skill not found")
     # Enforce visibility: non-admin non-owner can only see shared/system/same-department skills
     skill_owner = item.get("updated_by") or item.get("owner_user_id", "system")
-    skill_vis = item.get("visibility_scope", "system")
+    skill_vis = item.get("visibility_scope") or "user"
     if current_user.role != "admin" and skill_owner != current_user.user_id:
         # Department head can see same-department skills
         is_dept_visible = (
@@ -867,7 +882,7 @@ def get_skill_versions(
         raise HTTPException(status_code=404, detail="skill not found")
     # Enforce visibility: non-admin non-owner can only see shared/system/same-department skills
     skill_owner = skill.get("updated_by") or skill.get("owner_user_id", "system")
-    skill_vis = skill.get("visibility_scope", "system")
+    skill_vis = skill.get("visibility_scope") or "user"
     if current_user.role != "admin" and skill_owner != current_user.user_id:
         is_dept_visible = (
             current_user.is_department_head
@@ -3092,6 +3107,7 @@ def create_skill_version_item(
     conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("member")),
 ):
+    _require_skill_authoring_access(conn, skill_id, current_user)
     try:
         version_id = create_skill_version(
             conn,
@@ -3112,6 +3128,7 @@ def save_and_publish_version(
     current_user: CurrentUser = Depends(require_role("member")),
 ):
     """Atomic create + publish for InlineSkillEditor."""
+    _require_skill_authoring_access(conn, skill_id, current_user)
     try:
         version_id = create_skill_version(
             conn,
@@ -3119,14 +3136,28 @@ def save_and_publish_version(
             payload.model_dump(exclude_unset=True),
             caller_is_admin=current_user.role == "admin",
         )
-        warnings = publish_version(conn, skill_id, version_id, release_note="编辑器保存", caller="skills_save_and_publish")
+        warnings = publish_version(
+            conn,
+            skill_id,
+            version_id,
+            release_note="编辑器保存",
+            user_id=current_user.user_id,
+            is_admin=current_user.role == "admin",
+            caller="skills_save_and_publish",
+        )
     except ValueError as exc:
         _raise_for_value_error(exc)
     return ok({"version_id": version_id, "warnings": warnings})
 
 
 @router.post("/{skill_id}/compile")
-def compile_skill_version(skill_id: str, payload: CompileSkillRequest, conn=Depends(get_db)):
+def compile_skill_version(
+    skill_id: str,
+    payload: CompileSkillRequest,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    _require_skill_authoring_access(conn, skill_id, current_user)
     try:
         result = compile_version(conn, skill_id, payload.version_id)
     except ValueError as exc:
@@ -3135,7 +3166,13 @@ def compile_skill_version(skill_id: str, payload: CompileSkillRequest, conn=Depe
 
 
 @router.post("/{skill_id}/validate")
-def validate_skill_version(skill_id: str, payload: ValidateSkillRequest, conn=Depends(get_db)):
+def validate_skill_version(
+    skill_id: str,
+    payload: ValidateSkillRequest,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    _require_skill_authoring_access(conn, skill_id, current_user)
     try:
         result = validate_version(conn, skill_id, payload.version_id, payload.compiled_dsl)
     except ValueError as exc:
@@ -3150,6 +3187,7 @@ def publish_skill_version(
     conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("member")),
 ):
+    _require_skill_authoring_access(conn, skill_id, current_user)
     try:
         warnings = publish_version(
             conn,
@@ -3226,7 +3264,13 @@ def get_kb_recommendations(skill_id: str, conn=Depends(get_db)):
 
 
 @router.put("/{skill_id}/versions/{version_id}/revalidate")
-def revalidate_skill_version(skill_id: str, version_id: str, conn=Depends(get_db)):
+def revalidate_skill_version(
+    skill_id: str,
+    version_id: str,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    _require_skill_authoring_access(conn, skill_id, current_user)
     try:
         result = revalidate_version(conn, skill_id, version_id)
     except ValueError as exc:
@@ -3235,7 +3279,13 @@ def revalidate_skill_version(skill_id: str, version_id: str, conn=Depends(get_db
 
 
 @router.post("/{skill_id}/rollback")
-def rollback_skill_version(skill_id: str, payload: RollbackSkillRequest, conn=Depends(get_db)):
+def rollback_skill_version(
+    skill_id: str,
+    payload: RollbackSkillRequest,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    _require_skill_authoring_access(conn, skill_id, current_user)
     try:
         rollback_skill(conn, skill_id, payload.target_version)
     except ValueError as exc:
@@ -3479,15 +3529,18 @@ def set_skill_visibility(
 
     row = fetch_one(
         conn,
-        "SELECT skill_id, owner_user_id FROM skills WHERE skill_id = %s",
+        "SELECT skill_id, owner_user_id, updated_by FROM skills WHERE skill_id = %s",
         (skill_id,),
     )
     if not row:
         raise HTTPException(status_code=404, detail="skill not found")
 
     # Only owner or admin can change visibility
-    if row.get("owner_user_id") != current_user.user_id and current_user.role != "admin":
-        raise HTTPException(status_code=403, detail="not owner of this skill")
+    error = check_skill_edit(row, current_user)
+    if error:
+        raise HTTPException(status_code=403, detail=error)
+    if payload.visibility_scope == "system" and current_user.role != "admin":
+        raise HTTPException(status_code=403, detail="system_visibility_admin_only")
 
     execute(
         conn,

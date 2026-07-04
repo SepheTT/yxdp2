@@ -161,7 +161,7 @@ class SkillImportPipelineTests(unittest.TestCase):
             return_value={"validation_result": "error"},
         ):
             with self.assertRaises(ValueError):
-                publish_version(object(), "skill-1", "version-1", None)
+                publish_version(object(), "skill-1", "version-1", None, user_id="author-1")
 
     def test_validator_stroke_hard_gate(self) -> None:
         from app.skills_runtime.validator import validate_compiled_skill

@@ -88,6 +88,7 @@ class SkillLifecycleImpactTests(unittest.TestCase):
         conn = MagicMock()
         mock_fetch_one.side_effect = [
             {"skill_id": "old-skill", "status": "archived", "replaced_by_skill_id": "new-skill"},
+            {"skill_version_id": "version-1"},
             {"skill_id": "old-skill", "status": "published", "replaced_by_skill_id": None},
         ]
 
@@ -98,6 +99,21 @@ class SkillLifecycleImpactTests(unittest.TestCase):
         self.assertIn("replaced_at = NULL", update_sql)
         self.assertIn("replacement_reason = NULL", update_sql)
         self.assertIsNone(restored["replaced_by_skill_id"])
+
+    @patch("app.services.skill_lifecycle_service.fetch_one")
+    @patch("app.services.skill_lifecycle_service.execute")
+    def test_restore_skill_requires_published_version(self, mock_execute, mock_fetch_one):
+        conn = MagicMock()
+        mock_fetch_one.side_effect = [
+            {"skill_id": "old-skill", "status": "archived"},
+            None,
+        ]
+
+        with self.assertRaisesRegex(ValueError, "published version"):
+            restore_skill(conn, "old-skill")
+
+        mock_execute.assert_not_called()
+        conn.commit.assert_not_called()
 
     def test_replacement_target_blocks_delete(self):
         can_delete, reasons = _can_delete(

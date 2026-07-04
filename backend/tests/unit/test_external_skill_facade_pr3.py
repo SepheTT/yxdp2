@@ -364,7 +364,6 @@ class GeneralTaskQueuedCancelGuardTests(unittest.TestCase):
 
         mock_fetch_one.side_effect = [
             {"skill_id": "skill-1", "skill_name": "Skill", "status": "published", "execution_profile": "general_flexible"},
-            {"install_id": "install-1", "installed_version_id": "older-version", "pin_version": False},
             {
                 "skill_id": "skill-1",
                 "skill_version_id": "facade-version-1",
@@ -377,15 +376,19 @@ class GeneralTaskQueuedCancelGuardTests(unittest.TestCase):
         ]
         mock_executor.submit.return_value = None
 
-        create_general_task(
-            MagicMock(),
-            {"skill_id": "skill-1", "input_text": "hello"},
-            user_id="system",
-            external_run_id="11111111-1111-1111-1111-111111111111",
-            skill_version_id="facade-version-1",
-        )
+        with patch("app.services.general_task_service.fetch_all", return_value=[]):
+            create_general_task(
+                MagicMock(),
+                {"skill_id": "skill-1", "input_text": "hello"},
+                user_id="system",
+                external_run_id="11111111-1111-1111-1111-111111111111",
+                skill_version_id="facade-version-1",
+            )
 
-        version_query = mock_fetch_one.call_args_list[2].args
+        version_query = next(
+            call.args for call in mock_fetch_one.call_args_list
+            if "skill_version_id = %s" in call.args[1]
+        )
         self.assertIn("skill_version_id = %s", version_query[1])
         self.assertEqual(version_query[2], ("facade-version-1", "skill-1"))
         options_json = _mock_execute.call_args_list[0].args[2][6]

@@ -1593,6 +1593,8 @@ def _execute_create_skill(args: Dict[str, Any], *, context: Any = None) -> str:
                         skill_id,
                         version_id,
                         release_note="AI 对话创建",
+                        user_id=(context or {}).get("user_id"),
+                        is_admin=caller_is_admin,
                         caller="skill_studio_ai_create",
                     )
                 )
@@ -1813,6 +1815,8 @@ def _execute_update_skill_prompt(args: Dict[str, Any], *, context: Any = None) -
             skill_id,
             version_id,
             release_note="AI 对话迭代优化",
+            user_id=(context or {}).get("user_id"),
+            is_admin=caller_is_admin,
             caller="skill_studio_ai_iterate",
         )
         conn.commit()

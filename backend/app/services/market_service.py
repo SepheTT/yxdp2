@@ -198,6 +198,10 @@ def update_listing(conn, listing_id: str, payload: dict) -> dict:
     existing = fetch_one(conn, "SELECT * FROM skill_market_listings WHERE listing_id = %s", (listing_id,))
     if not existing:
         raise ValueError(f"listing not found: {listing_id}")
+    if payload.get("status") == "published":
+        raise ValueError("listing_publish_requires_publish_endpoint")
+    if "version_id" in payload:
+        raise ValueError("listing_version_change_requires_publish_endpoint")
 
     # For github-sourced listings, block modification of protected fields
     if existing.get("source_type") == "github":
@@ -216,7 +220,7 @@ def update_listing(conn, listing_id: str, payload: dict) -> dict:
     sets: list[str] = []
     params: list = []
 
-    for field in ("display_name", "display_description", "trust_level", "version_id", "status", "extra_meta_json"):
+    for field in ("display_name", "display_description", "trust_level", "status", "extra_meta_json"):
         val = payload.get(field)
         if val is not None:
             sets.append(f"{field} = %s")

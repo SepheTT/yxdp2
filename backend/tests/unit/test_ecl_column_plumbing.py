@@ -96,7 +96,7 @@ class TestEclPlumbing(unittest.TestCase):
         sid = self._make_skill()
         vid = self._make_version(sid)
         # publish_version overwrites launch_contract_json but must NOT touch ECL
-        publish_version(self.conn, sid, vid, "ecl plumbing test")
+        publish_version(self.conn, sid, vid, "ecl plumbing test", user_id="author-1")
         self.assertIsNotNone(self._ecl(vid), "publish_version wiped evidence_convergence_json")
 
     def test_eval_clone_preserves_ecl(self):
@@ -218,7 +218,7 @@ class TestEclPlumbing(unittest.TestCase):
 
         sid = self._make_skill()
         v1 = self._make_version(sid)  # carries evidence_convergence
-        publish_version(self.conn, sid, v1, "publish v1 with ECL")
+        publish_version(self.conn, sid, v1, "publish v1 with ECL", user_id="author-1")
         # v2: a normal edit save — payload has NO evidence_convergence key (real API shape)
         v2 = create_skill_version(
             self.conn,

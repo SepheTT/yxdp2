@@ -36,6 +36,7 @@ from app.services.output_artifact_contract_service import (
     missing_required_artifacts,
 )
 from app.services.skill_predicates import is_skill_active_published, is_skill_drift
+from app.services.skill_runtime_policy import resolve_runtime_policy
 from app.services.trace_view_service import (
     PHASE1_TRACE_VERSION,
     build_general_run_trace_payload,
@@ -490,7 +491,10 @@ def list_general_skills(conn: Any, *, query: str = "", limit: int = _DEFAULT_LIM
         FROM skills s
         LEFT JOIN skill_installs si
             ON si.installed_skill_id = s.skill_id
-           AND si.user_id IN ('system', 'default', %s)
+           AND (
+                si.user_id = %s
+                OR (s.visibility_scope = 'system' AND si.user_id IN ('system', 'default'))
+           )
            AND si.status = 'active'
         JOIN skill_versions sv
             ON sv.skill_version_id = COALESCE(
@@ -508,7 +512,7 @@ def list_general_skills(conn: Any, *, query: str = "", limit: int = _DEFAULT_LIM
           AND (
                 COALESCE(s.owner_user_id, s.updated_by, '') = %s
                 OR s.visibility_scope = 'system'
-                OR si.install_id IS NOT NULL
+                OR si.user_id = %s
           )
           AND (sv.bundle_status IS NULL OR sv.bundle_status = 'ready')
         ORDER BY s.skill_id,
@@ -519,7 +523,7 @@ def list_general_skills(conn: Any, *, query: str = "", limit: int = _DEFAULT_LIM
                    ELSE 0
                  END DESC,
                  si.installed_at DESC NULLS LAST
-    """, (user_id, user_id, user_id))
+    """, (user_id, user_id, user_id, user_id))
 
     # Filter out deep_agent versions with runtime_status != ready
     candidates = [
@@ -654,8 +658,8 @@ def _create_general_task_internal(
     1. skill exists
     2. execution_profile == "general_flexible" or runtime_adapter == CLINICAL_EVENT_RUNTIME_ADAPTER
     3. skill is published
-    4. skill is installed (user_id='system', status='active')
-    5. has a published skill_version
+    4. actor has runtime entitlement (current-user install, owner/admin, or system distribution)
+    5. selected runtime version is published and ready
     6. runtime_status check (deep_agent must be ready)
     7. safe_mode check (deep_agent + safe_mode → reject)
     8. bound files check (deep_agent must have bound files)
@@ -683,55 +687,47 @@ def _create_general_task_internal(
     # Gate 3: active published
     _assert_skill_active_published(skill)
 
-    # Gate 4: installed unless owner/admin/system-visible
-    install = fetch_one(
+    # Gate 4/5: centralized runtime policy. Current-user installs grant run
+    # permission; system/default installs only pin system-distributed skills.
+    policy = resolve_runtime_policy(
         conn,
-        """SELECT install_id, installed_version_id, pin_version FROM skill_installs
-           WHERE installed_skill_id = %s AND user_id IN ('system', 'default', %s) AND status = 'active'
-           ORDER BY (user_id = %s) DESC LIMIT 1""",
-        (skill_id, user_id, user_id),
+        skill_id,
+        user_id=user_id,
+        is_admin=is_admin,
+        purpose="general_task",
+        explicit_version_id=str(skill_version_id or "").strip() or None,
+        require_general=True,
+        prefetched_skill=skill,
+        fetch_one_fn=fetch_one,
+        fetch_all_fn=fetch_all,
     )
-    if not install and not _system_skill_no_install(skill, user_id=user_id, is_admin=is_admin):
-        raise ValueError("skill not installed")
+    if not policy.get("can_run"):
+        reason = str(policy.get("reason") or "")
+        if reason == "install_required":
+            raise ValueError("skill not installed")
+        if reason == "runtime_not_ready":
+            raise ValueError("RUNTIME_NOT_READY")
+        if reason == "not_general_flexible":
+            raise ValueError("skill is not a general_flexible skill")
+        if reason == "no_published_version":
+            raise ValueError("skill has no published version")
+        if reason == "archived":
+            raise ValueError("skill_archived_must_restore_first")
+        if reason == "drift_repair_required":
+            raise ValueError("skill_drift_repair_required")
+        if reason == "not_published":
+            raise ValueError("skill_not_active_published")
+        raise ValueError(reason or "skill_not_runnable")
 
-    # Gate 5: resolve version
-    # pin_version=true → use installed_version_id (pinned to specific version)
-    # pin_version=false or no installed_version_id → latest published (follows releases)
-    explicit_version_id = str(skill_version_id or "").strip() or None
-    pinned_vid = None
-    if explicit_version_id:
-        version = fetch_one(
-            conn,
-            """
-            SELECT *
-            FROM skill_versions
-            WHERE skill_version_id = %s
-              AND skill_id = %s
-              AND is_published = 1
-              AND (bundle_status IS NULL OR bundle_status = 'ready')
-            """,
-            (explicit_version_id, skill_id),
-        )
-    elif install and install.get("pin_version"):
-        pinned_vid = install.get("installed_version_id")
-        version = fetch_one(
-            conn,
-            "SELECT * FROM skill_versions WHERE skill_version_id = %s AND (bundle_status IS NULL OR bundle_status = 'ready')",
-            (pinned_vid,),
-        )
-    else:
-        version = fetch_one(
-            conn,
-            "SELECT * FROM skill_versions WHERE skill_id = %s AND is_published = 1 ORDER BY created_at DESC, skill_version_id DESC LIMIT 1",
-            (skill_id,),
-        )
+    version = policy.get("version")
     if not version:
         raise ValueError("skill has no published version")
 
-    # Gate 2: execution_profile / adapter compatibility
-    runtime_adapter = str(version.get("runtime_adapter") or "").strip()
-    if skill.get("execution_profile") != "general_flexible" and runtime_adapter != CLINICAL_EVENT_RUNTIME_ADAPTER:
-        raise ValueError("skill is not a general_flexible skill")
+    # Preserve the skill row used by policy for snapshots and downstream checks.
+    skill = policy.get("skill") or skill
+
+    # Gate 5 already resolved version. Keep explicit version pin behavior inside
+    # the policy so every runtime path shares the same install/distribution rules.
 
     runtime_mode = version.get("runtime_mode") or "default"
     execution_protocol = _resolve_execution_protocol(version)
@@ -1242,6 +1238,27 @@ def run_skill_sync(
         skill_row = fetch_one(conn, "SELECT status, archived_at FROM skills WHERE skill_id = %s", (skill_id,))
         _assert_skill_active_published(skill_row)
     version = _enrich_version_with_skill_metadata(conn, version, skill_id=skill_id)
+    if lifecycle_enforcement == "active_published":
+        policy = resolve_runtime_policy(
+            conn,
+            skill_id,
+            user_id=user_id,
+            is_admin=is_admin,
+            purpose=run_purpose or "run_skill_sync",
+            explicit_version_id=str(version.get("skill_version_id") or "").strip() or None,
+            require_general=True,
+            fetch_one_fn=fetch_one,
+            fetch_all_fn=fetch_all,
+        )
+        if not policy.get("can_run"):
+            reason = str(policy.get("reason") or "skill_not_runnable")
+            if reason == "install_required":
+                raise ValueError("skill not installed")
+            if reason == "not_published":
+                raise ValueError("skill_not_active_published")
+            if reason == "archived":
+                raise ValueError("skill_archived_must_restore_first")
+            raise ValueError(reason)
     runtime_mode = version.get("runtime_mode") or "default"
     execution_protocol = _resolve_execution_protocol(version)
     explicit_kb_scope = _extract_explicit_kb_scope(options_override)
@@ -2421,7 +2438,10 @@ def _resolve_general_skill(
         FROM skills s
         LEFT JOIN skill_installs si
             ON si.installed_skill_id = s.skill_id
-           AND si.user_id IN ('system', 'default', %s)
+           AND (
+                si.user_id = %s
+                OR (s.visibility_scope = 'system' AND si.user_id IN ('system', 'default'))
+           )
            AND si.status = 'active'
         JOIN skill_versions sv
             ON sv.skill_version_id = COALESCE(
@@ -2440,7 +2460,7 @@ def _resolve_general_skill(
                 %s
                 OR COALESCE(s.owner_user_id, s.updated_by, '') = %s
                 OR s.visibility_scope = 'system'
-                OR si.install_id IS NOT NULL
+                OR si.user_id = %s
           )
           AND (sv.bundle_status IS NULL OR sv.bundle_status = 'ready')
         ORDER BY s.skill_id,
@@ -2452,7 +2472,7 @@ def _resolve_general_skill(
                  END DESC,
                  s.updated_at DESC,
                  si.installed_at DESC NULLS LAST
-    """, (user_id, is_admin, user_id, user_id))
+    """, (user_id, is_admin, user_id, user_id, user_id))
 
     # Filter out deep_agent versions with runtime_status != ready
     candidates = [

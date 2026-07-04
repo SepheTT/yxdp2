@@ -395,7 +395,7 @@ class TestPublishWorkflowVersion(unittest.TestCase):
             "frozen_versions": {},
         }
 
-        warnings = publish_version(MagicMock(), "workflow-skill", "version-1", "release")
+        warnings = publish_version(MagicMock(), "workflow-skill", "version-1", "release", user_id="author-1")
 
         self.assertEqual(len(warnings), 1)
         self.assertIn("知识库文档", warnings[0])

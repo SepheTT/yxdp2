@@ -20,6 +20,7 @@ from app.llm.data_stream_format import format_finish, format_text_delta
 from app.services.clinical_method_bundle_service import CLINICAL_EVENT_RUNTIME_ADAPTER
 from app.services.skill_config_service import infer_skill_scope, normalize_capability_type, normalize_skill_config
 from app.services.skill_predicates import is_skill_active_published, is_skill_drift
+from app.services.skill_runtime_policy import resolve_runtime_policy
 from app.services.skill_service import _apply_skill_canonical_fields
 
 logger = logging.getLogger(__name__)
@@ -51,7 +52,7 @@ def _is_skill_visible_to_user(skill: dict, *, user_id: str, is_admin: bool) -> b
     if owner_id in (user_id, "default"):
         return True
 
-    visibility_scope = str(skill.get("visibility_scope") or "system")
+    visibility_scope = str(skill.get("visibility_scope") or "user")
     return visibility_scope in ("shared", "system")
 
 
@@ -79,90 +80,58 @@ def resolve_public_run_target(
         "block_message": None,
     }
 
-    # Gate 1: skill exists
-    skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,))
+    decision = resolve_runtime_policy(
+        conn,
+        skill_id,
+        user_id=user_id,
+        is_admin=is_admin,
+        purpose="public_run",
+        require_general=True,
+        fetch_one_fn=fetch_one,
+        fetch_all_fn=fetch_all,
+    )
+    skill = decision.get("skill")
     if not skill:
         return result  # caller should raise 404
     if not _is_skill_visible_to_user(skill, user_id=user_id, is_admin=is_admin):
-        return result  # caller should raise 404
+        # Installed private market skills are visible through the runtime policy.
+        if not decision.get("is_installed") and decision.get("relationship") != "user_install":
+            return result  # caller should raise 404
 
     result["skill"] = skill
-    owner_id = _resolve_skill_owner_id(skill)
-    result["is_owner"] = (owner_id == user_id) or is_admin
+    result["is_owner"] = bool(decision.get("is_owner"))
+    result["is_installed"] = bool(decision.get("is_installed"))
+    result["effective_install_source"] = decision.get("effective_install_source")
 
-    preview_version = fetch_one(
-        conn,
-        """SELECT runtime_adapter
-           FROM skill_versions
-           WHERE skill_id = %s AND is_published = 1
-           ORDER BY created_at DESC, skill_version_id DESC LIMIT 1""",
-        (skill_id,),
-    )
-
-    # Gate 2: execution_profile
-    if skill.get("execution_profile") != "general_flexible" and not _is_clinical_event_version(preview_version):
-        result["block_reason"] = "medical_strict"
-        result["block_message"] = "该技能属于循证医学点评，需要进入点评流程执行"
-        return result
-
-    # Gate 3: lifecycle status
-    if skill.get("status") == "archived":
-        result["block_reason"] = "archived"
-        result["block_message"] = "该技能已下线，请联系管理员"
-        return result
-    if is_skill_drift(skill):
-        result["block_reason"] = "drift_repair_required"
-        result["block_message"] = "该技能状态异常，请联系管理员修复后再使用"
-        return result
-    if skill.get("status") != "published":
-        result["block_reason"] = "not_published"
-        result["block_message"] = "该技能尚未发布"
-        return result
-
-    # Gate 4: install check (owner/admin/system scope bypass, but still honor installs if present)
-    if not result["is_owner"]:
-        install = fetch_one(
-            conn,
-            """SELECT install_id, user_id AS install_user_id,
-                      installed_version_id, pin_version
-               FROM skill_installs
-               WHERE installed_skill_id = %s
-                 AND user_id IN ('system', 'default', %s)
-                 AND status = 'active'
-               ORDER BY (user_id = %s) DESC LIMIT 1""",
-            (skill_id, user_id, user_id),
-        )
-        if install:
-            result["is_installed"] = True
-            install_uid = install.get("install_user_id", "")
-            if install_uid == user_id:
-                result["effective_install_source"] = "user"
-            elif install_uid == "system":
-                result["effective_install_source"] = "system"
-            else:
-                result["effective_install_source"] = "default"
-        elif str(skill.get("visibility_scope") or "user") != "system":
+    reason = decision.get("reason")
+    if not decision.get("can_run"):
+        if reason == "not_general_flexible":
+            result["block_reason"] = "medical_strict"
+            result["block_message"] = "该技能属于循证医学点评，需要进入点评流程执行"
+        elif reason == "archived":
+            result["block_reason"] = "archived"
+            result["block_message"] = "该技能已下线，请联系管理员"
+        elif reason == "drift_repair_required":
+            result["block_reason"] = "drift_repair_required"
+            result["block_message"] = "该技能状态异常，请联系管理员修复后再使用"
+        elif reason == "not_published":
+            result["block_reason"] = "not_published"
+            result["block_message"] = "该技能尚未发布"
+        elif reason == "install_required":
             result["block_reason"] = "install_required"
             result["block_message"] = "请先安装该技能后再运行"
-            return result
-    else:
-        result["effective_install_source"] = "owner"
-
-    # Gate 5: resolve version
-    version = _resolve_version(conn, skill_id, user_id, result)
-    if not version:
-        result["block_reason"] = "no_published_version"
-        result["block_message"] = "该技能没有已发布的版本"
+        elif reason == "runtime_not_ready":
+            result["block_reason"] = "runtime_not_ready"
+            result["block_message"] = "该技能的 Deep Agent 运行时未就绪"
+        else:
+            result["block_reason"] = "no_published_version"
+            result["block_message"] = "该技能没有已发布的版本"
         return result
+
+    version = decision.get("version")
     result["version"] = version
 
     runtime_mode = version.get("runtime_mode") or "default"
-
-    # Gate 6: runtime readiness (deep_agent)
-    if runtime_mode == "deep_agent" and version.get("runtime_status") != "ready":
-        result["block_reason"] = "runtime_not_ready"
-        result["block_message"] = "该技能的 Deep Agent 运行时未就绪"
-        return result
 
     # Gate 7: bound files check (deep_agent)
     if runtime_mode == "deep_agent":
@@ -173,34 +142,6 @@ def resolve_public_run_target(
 
     result["can_run"] = True
     return result
-
-
-def _resolve_version(conn: Any, skill_id: str, user_id: str, target: dict) -> Optional[dict]:
-    """Resolve the effective version for a run target."""
-    if not target["is_owner"] and target["is_installed"]:
-        install = fetch_one(
-            conn,
-            """SELECT installed_version_id, pin_version FROM skill_installs
-               WHERE installed_skill_id = %s
-                 AND user_id IN ('system', 'default', %s)
-                 AND status = 'active'
-               ORDER BY (user_id = %s) DESC LIMIT 1""",
-            (skill_id, user_id, user_id),
-        )
-        if install and install.get("pin_version") and install.get("installed_version_id"):
-            return fetch_one(
-                conn,
-                "SELECT * FROM skill_versions WHERE skill_version_id = %s AND (bundle_status IS NULL OR bundle_status = 'ready')",
-                (install["installed_version_id"],),
-            )
-    # Default: latest published
-    return fetch_one(
-        conn,
-        """SELECT * FROM skill_versions
-           WHERE skill_id = %s AND is_published = 1
-           ORDER BY created_at DESC, skill_version_id DESC LIMIT 1""",
-        (skill_id,),
-    )
 
 
 def _has_deep_agent_resources(
@@ -959,54 +900,6 @@ def batch_run_summary(
     )
     skill_map = {r["skill_id"]: r for r in skill_rows}
 
-    # Batch: all installs for these skills visible to this user
-    install_rows = fetch_all(
-        conn,
-        """SELECT installed_skill_id, user_id AS install_user_id, pin_version, installed_version_id
-           FROM skill_installs
-           WHERE installed_skill_id = ANY(%s)
-             AND user_id IN ('system', 'default', %s)
-             AND status = 'active'""",
-        (skill_ids, user_id),
-    )
-    # Group by skill, pick highest priority (user > system > default)
-    install_map: dict[str, dict] = {}
-    for inst in install_rows:
-        sid = inst["installed_skill_id"]
-        existing = install_map.get(sid)
-        if existing is None or _install_priority(inst, user_id) > _install_priority(existing, user_id):
-            install_map[sid] = inst
-
-    # Batch: latest published versions (used for owner / unpinned installs)
-    latest_pub_rows = fetch_all(
-        conn,
-        """SELECT DISTINCT ON (skill_id)
-                  skill_id, skill_version_id, runtime_mode, runtime_status, bundle_root_path, runtime_adapter
-           FROM skill_versions
-           WHERE skill_id = ANY(%s) AND is_published = 1
-           ORDER BY skill_id, created_at DESC, skill_version_id DESC""",
-        (skill_ids,),
-    )
-    latest_pub_map = {r["skill_id"]: r for r in latest_pub_rows}
-
-    # Batch: pinned installed versions (must honor the exact installed version)
-    pinned_version_ids = [
-        inst["installed_version_id"]
-        for inst in install_map.values()
-        if inst.get("pin_version") and inst.get("installed_version_id")
-    ]
-    pinned_version_map: dict[str, dict] = {}
-    if pinned_version_ids:
-        pinned_rows = fetch_all(
-            conn,
-            """SELECT skill_id, skill_version_id, runtime_mode, runtime_status, bundle_root_path, runtime_adapter
-               FROM skill_versions
-               WHERE skill_version_id = ANY(%s)
-                 AND (bundle_status IS NULL OR bundle_status = 'ready')""",
-            (pinned_version_ids,),
-        )
-        pinned_version_map = {r["skill_version_id"]: r for r in pinned_rows}
-
     results: dict[str, dict] = {}
     for sid in skill_ids:
         skill = skill_map.get(sid)
@@ -1014,45 +907,28 @@ def batch_run_summary(
             results[sid] = {"can_run": False, "run_block_reason": None, "effective_install_source": None}
             continue
 
-        owner_uid = skill.get("owner_user_id") or skill.get("updated_by")
-        is_owner = (owner_uid == user_id) or is_admin
-
-        if skill.get("status") == "archived":
-            results[sid] = {"can_run": False, "run_block_reason": "archived", "effective_install_source": None}
-            continue
-        if is_skill_drift(skill):
-            results[sid] = {"can_run": False, "run_block_reason": "drift_repair_required", "effective_install_source": None}
-            continue
-        if not is_skill_active_published(skill):
-            results[sid] = {"can_run": False, "run_block_reason": "not_published", "effective_install_source": None}
-            continue
-
-        # Install check
-        install = install_map.get(sid)
-        is_system_visible = str(skill.get("visibility_scope") or "user") == "system"
-        if not is_owner and not install and not is_system_visible:
-            results[sid] = {"can_run": False, "run_block_reason": "install_required", "effective_install_source": None}
-            continue
-
-        if is_owner:
-            eis = "owner"
-        elif install:
-            iuid = install.get("install_user_id", "")
-            eis = "user" if iuid == user_id else ("system" if iuid == "system" else "default")
-        else:
-            eis = None
-
-        # Effective version: pinned install first, otherwise latest published.
-        version = None
-        if not is_owner and install and install.get("pin_version") and install.get("installed_version_id"):
-            version = pinned_version_map.get(install["installed_version_id"])
-        else:
-            version = latest_pub_map.get(sid)
-
-        if not version:
-            results[sid] = {"can_run": False, "run_block_reason": "no_published_version", "effective_install_source": eis}
+        decision = resolve_runtime_policy(
+            conn,
+            sid,
+            user_id=user_id,
+            is_admin=is_admin,
+            purpose="batch_run_summary",
+            require_general=False,
+            prefetched_skill=skill,
+            fetch_one_fn=fetch_one,
+            fetch_all_fn=fetch_all,
+        )
+        eis = decision.get("effective_install_source")
+        if not decision.get("can_run"):
+            reason = decision.get("reason")
+            if reason == "not_general_flexible":
+                reason = None
+            elif reason == "not_published":
+                reason = "not_published"
+            results[sid] = {"can_run": False, "run_block_reason": reason, "effective_install_source": eis}
             continue
 
+        version = decision.get("version")
         if skill.get("execution_profile") != "general_flexible" and not _is_clinical_event_version(version):
             results[sid] = {"can_run": True, "run_block_reason": None, "effective_install_source": "case_workflow"}
             continue
@@ -1072,12 +948,3 @@ def batch_run_summary(
         results[sid] = {"can_run": True, "run_block_reason": None, "effective_install_source": eis}
 
     return results
-
-
-def _install_priority(install: dict, user_id: str) -> int:
-    uid = install.get("install_user_id", "")
-    if uid == user_id:
-        return 3
-    if uid == "system":
-        return 2
-    return 1  # default

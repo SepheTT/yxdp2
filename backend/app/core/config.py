@@ -137,6 +137,7 @@ class Settings:
     feature_kb_flex_binding: bool
     feature_system_kb_tab: bool
     feature_skill_market: bool
+    runtime_policy_enforcement: str  # off | shadow | enforce
     feature_product_registry_v1: bool
     feature_product_registry_llm_intent: bool
     feature_clinical_table_batch: bool
@@ -268,6 +269,7 @@ _VALID_CHART_QC_CATALOG_SHADOW_EVAL = {"off", "shadow_run"}
 _VALID_CHART_QC_COMPILER = {"legacy", "new_shadow", "new_primary"}
 _VALID_CHART_QC_READ_SOURCE = {"hybrid_w1", "qc_tables"}
 _VALID_MODEL_REGISTRY_ENABLED = {"false", "shadow", "true"}
+_VALID_RUNTIME_POLICY_ENFORCEMENT = {"off", "shadow", "enforce"}
 _VALID_PDF_PARSE_ENGINE_DEFAULTS = {"fast", "vlm_ocr", "force_vlm_ocr"}
 _REMOVED_PDF_PARSE_ENGINE_DEFAULTS = {"legacy", "opendataloader", "adaptive"}
 
@@ -571,6 +573,11 @@ def _get_settings_cached() -> Settings:
         feature_kb_flex_binding=os.getenv("FEATURE_KB_FLEX_BINDING", "true").lower() in {"1", "true", "yes", "on"},
         feature_system_kb_tab=os.getenv("FEATURE_SYSTEM_KB_TAB", "false").lower() in {"1", "true", "yes", "on"},
         feature_skill_market=os.getenv("FEATURE_SKILL_MARKET", "false").lower() in {"1", "true", "yes", "on"},
+        runtime_policy_enforcement=_validated_enum_env(
+            "RUNTIME_POLICY_ENFORCEMENT",
+            "enforce",
+            _VALID_RUNTIME_POLICY_ENFORCEMENT,
+        ),
         feature_product_registry_v1=os.getenv("FEATURE_PRODUCT_REGISTRY_V1", "true").lower() in {"1", "true", "yes", "on"},
         feature_product_registry_llm_intent=os.getenv("FEATURE_PRODUCT_REGISTRY_LLM_INTENT", "false").lower() in {"1", "true", "yes", "on"},
         feature_clinical_table_batch=os.getenv("FEATURE_CLINICAL_TABLE_BATCH", "true").lower() in {"1", "true", "yes", "on"},

@@ -134,6 +134,24 @@ class TestToolRuntimeOrchestrationRegistry(unittest.TestCase):
 
 
 class TestToolRuntimeOrchestrationTools(unittest.TestCase):
+    def setUp(self) -> None:
+        self._runtime_policy_patcher = patch("app.services.skill_runtime_policy.resolve_runtime_policy")
+        self.mock_runtime_policy = self._runtime_policy_patcher.start()
+        self.mock_runtime_policy.return_value = {
+            "can_run": True,
+            "reason": None,
+            "version": {
+                "skill_id": "sk-child",
+                "skill_version_id": "sv-child",
+                "runtime_mode": "default",
+                "runtime_status": None,
+            },
+            "version_id": "sv-child",
+        }
+
+    def tearDown(self) -> None:
+        self._runtime_policy_patcher.stop()
+
     def _executor(self, *, run_ctx: RunToolContext | None = None, dispatch_ctx: SandboxDispatchContext | None = None):
         catalog = build_orchestration_tool_catalog()
         return catalog["run_skill"].build_executor(
@@ -337,22 +355,7 @@ class TestToolRuntimeOrchestrationTools(unittest.TestCase):
         ]
 
         def fake_fetch_all(_conn, query, _params=None):
-            if "FROM skills s" in query:
-                return [{"skill_id": "sk-pinned-failed"}, {"skill_id": "sk-pinned-ready"}]
-            if "FROM skill_installs" in query:
-                return [
-                    {
-                        "skill_id": "sk-pinned-failed",
-                        "installed_version_id": "sv-failed",
-                        "pin_version": 1,
-                    },
-                    {
-                        "skill_id": "sk-pinned-ready",
-                        "installed_version_id": "sv-ready",
-                        "pin_version": 1,
-                    },
-                ]
-            if "skill_version_id = ANY" in query:
+            if "JOIN skill_versions sv" in query:
                 return [
                     {
                         "skill_id": "sk-pinned-failed",
@@ -367,8 +370,6 @@ class TestToolRuntimeOrchestrationTools(unittest.TestCase):
                         "runtime_status": "ready",
                     },
                 ]
-            if "is_published = 1" in query:
-                self.fail("Pinned skills must not fall back to latest published versions")
             return []
 
         mock_fetch_all.side_effect = fake_fetch_all

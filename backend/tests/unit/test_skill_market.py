@@ -49,27 +49,36 @@ class TestCreateListing(_MarketTestBase):
 
 
 class TestUpdateListing(_MarketTestBase):
-    """T-M4: PATCH /market/listings/{id} status=published (admin)"""
+    """T-M4: PATCH /market/listings/{id} cannot publish directly."""
 
     @patch("app.api.v1.market.get_settings")
     @patch("app.api.v1.market.update_listing")
-    def test_publish_listing(self, mock_update, mock_market_settings):
+    def test_direct_publish_patch_is_rejected(self, mock_update, mock_market_settings):
         mock_market_settings.return_value.feature_skill_market = True
-        mock_update.return_value = {
-            "listing_id": "lst-1",
-            "status": "published",
-            "published_at": "2026-02-28T00:00:00Z",
-        }
         app.dependency_overrides[get_current_user] = lambda: _ADMIN_USER
 
         resp = self.client.patch(
             "/api/v1/market/listings/lst-1",
             json={"status": "published"},
         )
-        self.assertEqual(resp.status_code, 200)
-        data = resp.json()
-        self.assertTrue(data["success"])
-        self.assertEqual(data["data"]["status"], "published")
+        self.assertEqual(resp.status_code, 422)
+        self.assertEqual(resp.json()["detail"][0]["type"], "literal_error")
+        mock_update.assert_not_called()
+
+    @patch("app.api.v1.market.get_settings")
+    @patch("app.api.v1.market.update_listing")
+    def test_version_patch_is_rejected_before_service(self, mock_update, mock_market_settings):
+        mock_market_settings.return_value.feature_skill_market = True
+        app.dependency_overrides[get_current_user] = lambda: _ADMIN_USER
+
+        resp = self.client.patch(
+            "/api/v1/market/listings/lst-1",
+            json={"version_id": "version-2"},
+        )
+
+        self.assertEqual(resp.status_code, 422)
+        self.assertEqual(resp.json()["detail"][0]["type"], "extra_forbidden")
+        mock_update.assert_not_called()
 
 
 class TestBrowseListings(_MarketTestBase):

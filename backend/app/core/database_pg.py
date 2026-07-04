@@ -2815,7 +2815,8 @@ def init_pg_tables() -> None:
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS visibility_scope VARCHAR DEFAULT 'user'",
         "ALTER TABLE review_cases ADD COLUMN IF NOT EXISTS owner_user_id VARCHAR",
         "ALTER TABLE skills ADD COLUMN IF NOT EXISTS owner_user_id VARCHAR DEFAULT 'system'",
-        "ALTER TABLE skills ADD COLUMN IF NOT EXISTS visibility_scope VARCHAR DEFAULT 'system'",
+        "ALTER TABLE skills ADD COLUMN IF NOT EXISTS visibility_scope VARCHAR DEFAULT 'user'",
+        "ALTER TABLE skills ALTER COLUMN visibility_scope SET DEFAULT 'user'",
         # PR5: skill_ids dual-stack transition
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS skill_ids_json TEXT",
         # General skill platform v1 PR1: additive schema, keeping legacy writers alive.

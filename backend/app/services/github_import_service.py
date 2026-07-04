@@ -1125,13 +1125,14 @@ def import_skill_from_github(
                 applicable_review_type, status, execution_profile,
                 updated_by, owner_user_id, visibility_scope, department_id,
                 created_at, updated_at)
-               VALUES (%s, %s, %s, %s, %s, 'draft', 'general_flexible', %s, %s, 'system', %s, %s, %s)""",
+               VALUES (%s, %s, %s, %s, %s, 'draft', 'general_flexible', %s, %s, %s, %s, %s, %s)""",
             (
                 skill_id, skill_name, skill_code,
                 str(meta.get("category", "general")),
                 str(meta.get("review_type", "general")),
                 user_id or "admin",
                 user_id or "admin",
+                "user",
                 _dept_id,
                 now, now,
             ),
