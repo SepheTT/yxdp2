@@ -26,6 +26,14 @@ DEFAULT_AGENT_POLICY: dict[str, Any] = {
 }
 
 
+_DEFAULT_AGENT_TOOL_RUNTIME_TOOLS_JSON = dumps_json(
+    {
+        "schema_version": "tool_runtime_tools_v1",
+        "enabled_tools": ["search_skill_kb"],
+    }
+)
+
+
 _DEFAULT_AGENT_SKILL_MD = """---
 name: Default Agent Chat
 description: Hidden platform substrate for the default Chat agent.
@@ -208,7 +216,7 @@ def ensure_default_agent_chat_skill(conn: Any) -> dict[str, Any]:
         "method_version": "default_agent_chat.v1",
         "method_compile_hash": "default-agent-chat-v1",
         "evidence_convergence_json": None,
-        "tool_runtime_tools_json": None,
+        "tool_runtime_tools_json": _DEFAULT_AGENT_TOOL_RUNTIME_TOOLS_JSON,
         "created_at": now,
     }
     execute(
@@ -274,7 +282,7 @@ def ensure_default_agent_chat_skill(conn: Any) -> dict[str, Any]:
                method_version = EXCLUDED.method_version,
                method_compile_hash = EXCLUDED.method_compile_hash,
                evidence_convergence_json = NULL,
-               tool_runtime_tools_json = NULL
+               tool_runtime_tools_json = EXCLUDED.tool_runtime_tools_json
         """,
         version_payload,
     )
