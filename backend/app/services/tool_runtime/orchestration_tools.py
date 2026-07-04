@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from dataclasses import dataclass
 from typing import Any
 
 from app.core.database import fetch_all, fetch_one, get_conn
@@ -15,6 +16,14 @@ ORCHESTRATION_TOOL_NAMES = (LIST_SKILLS_TOOL_NAME, RUN_SKILL_TOOL_NAME)
 _DEFAULT_LIST_LIMIT = 20
 _MAX_LIST_LIMIT = 50
 _MAX_INPUT_CHARS = 24_000
+
+
+@dataclass(frozen=True)
+class _SkillResolution:
+    row: dict[str, Any] | None = None
+    code: str = "skill_not_found"
+    message: str = "未找到可调用技能"
+    candidates: list[dict[str, Any]] | None = None
 
 
 def _clean_text(value: Any, *, max_chars: int, required: bool = False) -> str:
@@ -114,65 +123,222 @@ def _is_dev_skill(row: dict[str, Any]) -> bool:
     return name.startswith("test-") or name.startswith("restricted ")
 
 
+def _visibility_sql_for_run(
+    *,
+    skill_alias: str,
+    user_id: str,
+    is_admin: bool,
+) -> tuple[str, list[Any]]:
+    from app.services.visibility_policy import visibility_where
+
+    role = "admin" if is_admin else "viewer"
+    vis_sql, vis_params = visibility_where(
+        user_id=user_id,
+        role=role,
+        table_alias=skill_alias,
+    )
+    prefix = f"{skill_alias}." if skill_alias else ""
+    install_sql = (
+        "EXISTS ("
+        "SELECT 1 FROM skill_installs si_visible "
+        f"WHERE si_visible.installed_skill_id = {prefix}skill_id "
+        "AND si_visible.user_id IN ('system', 'default', %s) "
+        "AND si_visible.status = 'active'"
+        ")"
+    )
+    return f"(({vis_sql}) OR {install_sql})", [*vis_params, user_id]
+
+
+def _callable_skill_sql(skill_alias: str = "s") -> str:
+    prefix = f"{skill_alias}." if skill_alias else ""
+    return f"{prefix}execution_profile = 'general_flexible'"
+
+
 def _resolve_skill_by_id(conn: Any, *, skill_id: str, user_id: str, is_admin: bool) -> dict[str, Any] | None:
-    return fetch_one(
+    return _resolve_skill_by_id_result(
+        conn,
+        skill_id=skill_id,
+        user_id=user_id,
+        is_admin=is_admin,
+    ).row
+
+
+def _resolve_skill_by_id_result(conn: Any, *, skill_id: str, user_id: str, is_admin: bool) -> _SkillResolution:
+    visibility_sql, visibility_params = _visibility_sql_for_run(
+        skill_alias="s",
+        user_id=user_id,
+        is_admin=is_admin,
+    )
+    row = fetch_one(
         conn,
         f"""
         SELECT s.skill_id, s.skill_name
           FROM skills s
-          LEFT JOIN skill_installs si
-            ON si.installed_skill_id = s.skill_id
-           AND si.user_id IN ('system', 'default', %s)
-           AND si.status = 'active'
          WHERE s.skill_id = %s
-           AND s.execution_profile = 'general_flexible'
+           AND {_callable_skill_sql('s')}
            AND s.status = 'published'
            AND NULLIF(BTRIM(s.archived_at), '') IS NULL
            AND {default_agent_substrate_exclusion_sql(skill_alias='s', version_alias='sv_default_agent_orch_by_id')}
-           AND (
-                %s
-                OR COALESCE(s.owner_user_id, s.updated_by, '') = %s
-                OR s.visibility_scope = 'system'
-                OR si.install_id IS NOT NULL
-           )
+           AND {visibility_sql}
          LIMIT 1
         """,
-        (user_id, skill_id, is_admin, user_id),
+        (skill_id, *visibility_params),
+    )
+    if row:
+        return _SkillResolution(row=row)
+    return _diagnose_skill_by_id(
+        conn,
+        skill_id=skill_id,
+        user_id=user_id,
+        is_admin=is_admin,
+    )
+
+
+def _diagnose_skill_by_id(conn: Any, *, skill_id: str, user_id: str, is_admin: bool) -> _SkillResolution:
+    skill = fetch_one(
+        conn,
+        f"""
+        SELECT s.skill_id, s.skill_name, s.status, s.archived_at, s.execution_profile
+          FROM skills s
+         WHERE s.skill_id = %s
+           AND {default_agent_substrate_exclusion_sql(skill_alias='s', version_alias='sv_default_agent_orch_diag_by_id')}
+         LIMIT 1
+        """,
+        (skill_id,),
+    )
+    if not skill:
+        return _SkillResolution(
+            code="skill_not_found",
+            message=f"未找到技能: {skill_id}",
+        )
+    visibility_sql, visibility_params = _visibility_sql_for_run(
+        skill_alias="s",
+        user_id=user_id,
+        is_admin=is_admin,
+    )
+    visible = fetch_one(
+        conn,
+        f"SELECT 1 FROM skills s WHERE s.skill_id = %s AND {visibility_sql} LIMIT 1",
+        (skill_id, *visibility_params),
+    )
+    if not visible:
+        return _SkillResolution(
+            code="skill_not_visible",
+            message=f"当前用户不可见技能: {skill.get('skill_name') or skill_id}",
+        )
+    if skill.get("status") != "published" or skill.get("archived_at"):
+        return _SkillResolution(
+            code="skill_not_published",
+            message=f"技能 {skill.get('skill_name') or skill_id} 不是已发布状态",
+        )
+
+    version = _load_runnable_version(conn, skill_id=skill_id, user_id=user_id)
+    if not version:
+        return _SkillResolution(
+            code="skill_version_not_found",
+            message=f"技能 {skill.get('skill_name') or skill_id} 没有可运行的已发布版本",
+        )
+    runtime_mode = version.get("runtime_mode") or "default"
+    if runtime_mode == "deep_agent" and version.get("runtime_status") != "ready":
+        return _SkillResolution(
+            code="runtime_not_ready",
+            message=f"技能 {skill.get('skill_name') or skill_id} 运行时未就绪（runtime_status={version.get('runtime_status')})",
+        )
+    return _SkillResolution(
+        code="skill_not_callable",
+        message=f"技能 {skill.get('skill_name') or skill_id} 不是 Default Agent 可调用的通用能力",
     )
 
 
 def _resolve_skill_by_name(conn: Any, *, skill_name: str, user_id: str, is_admin: bool) -> dict[str, Any] | None:
+    return _resolve_skill_by_name_result(
+        conn,
+        skill_name=skill_name,
+        user_id=user_id,
+        is_admin=is_admin,
+    ).row
+
+
+def _resolve_skill_by_name_result(conn: Any, *, skill_name: str, user_id: str, is_admin: bool) -> _SkillResolution:
     escaped = _escape_like(skill_name)
-    return fetch_one(
+    visibility_sql, visibility_params = _visibility_sql_for_run(
+        skill_alias="s",
+        user_id=user_id,
+        is_admin=is_admin,
+    )
+    rows = fetch_all(
         conn,
         f"""
         SELECT s.skill_id, s.skill_name
           FROM skills s
-         WHERE s.execution_profile = 'general_flexible'
+         WHERE {_callable_skill_sql('s')}
            AND s.status = 'published'
            AND NULLIF(BTRIM(s.archived_at), '') IS NULL
            AND {default_agent_substrate_exclusion_sql(skill_alias='s', version_alias='sv_default_agent_orch_by_name')}
-           AND (
-                %s
-                OR COALESCE(s.owner_user_id, s.updated_by, '') = %s
-                OR s.visibility_scope = 'system'
-                OR EXISTS (
-                    SELECT 1
-                      FROM skill_installs si
-                     WHERE si.installed_skill_id = s.skill_id
-                       AND si.user_id IN ('system', 'default', %s)
-                       AND si.status = 'active'
-                )
-           )
+           AND {visibility_sql}
            AND s.skill_name ILIKE %s ESCAPE '\\'
          ORDER BY
            CASE WHEN s.skill_name ILIKE %s ESCAPE '\\' THEN 0
                 WHEN s.skill_name ILIKE %s ESCAPE '\\' THEN 1
                 ELSE 2 END,
            s.updated_at DESC
+         LIMIT 5
+        """,
+        (*visibility_params, f"%{escaped}%", escaped, f"{escaped}%"),
+    )
+    exact_matches = [
+        row for row in rows
+        if str(row.get("skill_name") or "").casefold() == skill_name.casefold()
+    ]
+    if len(exact_matches) > 1:
+        candidates = [
+            {"skill_id": row.get("skill_id"), "skill_name": row.get("skill_name")}
+            for row in exact_matches[:5]
+        ]
+        return _SkillResolution(
+            code="skill_name_ambiguous",
+            message=f"找到多个同名可调用技能，请改用 skill_id: {skill_name}",
+            candidates=candidates,
+        )
+    if rows:
+        return _SkillResolution(row=rows[0])
+    return _diagnose_skill_by_name(
+        conn,
+        skill_name=skill_name,
+        user_id=user_id,
+        is_admin=is_admin,
+    )
+
+
+def _diagnose_skill_by_name(conn: Any, *, skill_name: str, user_id: str, is_admin: bool) -> _SkillResolution:
+    escaped = _escape_like(skill_name)
+    skill = fetch_one(
+        conn,
+        f"""
+        SELECT s.skill_id, s.skill_name, s.status, s.archived_at, s.execution_profile
+          FROM skills s
+         WHERE s.skill_name ILIKE %s ESCAPE '\\'
+           AND {default_agent_substrate_exclusion_sql(skill_alias='s', version_alias='sv_default_agent_orch_diag_by_name')}
+         ORDER BY
+           CASE WHEN s.skill_name ILIKE %s ESCAPE '\\' THEN 0
+                WHEN s.skill_name ILIKE %s ESCAPE '\\' THEN 1
+                ELSE 2 END,
+           s.status = 'published' DESC,
+           s.updated_at DESC
          LIMIT 1
         """,
-        (is_admin, user_id, user_id, f"%{escaped}%", escaped, f"{escaped}%"),
+        (f"%{escaped}%", escaped, f"{escaped}%"),
+    )
+    if not skill:
+        return _SkillResolution(
+            code="skill_not_found",
+            message=f"未找到技能: {skill_name}",
+        )
+    return _diagnose_skill_by_id(
+        conn,
+        skill_id=str(skill.get("skill_id") or ""),
+        user_id=user_id,
+        is_admin=is_admin,
     )
 
 
@@ -285,14 +451,16 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                 if skill_ids:
                     runnable_rows = fetch_all(
                         dispatch_ctx.host_conn,
-                        """
-                        SELECT DISTINCT ON (skill_id)
-                               skill_id, runtime_mode, runtime_status, clinical_intent
-                          FROM skill_versions
-                         WHERE skill_id = ANY(%s)
-                           AND is_published = 1
-                           AND (bundle_status IS NULL OR bundle_status = 'ready')
-                         ORDER BY skill_id, created_at DESC, skill_version_id DESC
+                        f"""
+                        SELECT DISTINCT ON (sv.skill_id)
+                               sv.skill_id, sv.runtime_mode, sv.runtime_status, sv.clinical_intent
+                          FROM skill_versions sv
+                          JOIN skills s ON s.skill_id = sv.skill_id
+                         WHERE sv.skill_id = ANY(%s)
+                           AND sv.is_published = 1
+                           AND (sv.bundle_status IS NULL OR sv.bundle_status = 'ready')
+                           AND {_callable_skill_sql('s')}
+                         ORDER BY sv.skill_id, sv.created_at DESC, sv.skill_version_id DESC
                         """,
                         (skill_ids,),
                     )
@@ -359,24 +527,29 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
             child_skill_id = ""
             child_skill_name = ""
             try:
-                row = None
+                resolution = _SkillResolution()
                 if skill_id:
-                    row = _resolve_skill_by_id(
+                    resolution = _resolve_skill_by_id_result(
                         dispatch_ctx.host_conn,
                         skill_id=skill_id,
                         user_id=run_ctx.user_id,
                         is_admin=run_ctx.is_admin,
                     )
-                if row is None and skill_name:
-                    row = _resolve_skill_by_name(
+                if resolution.row is None and skill_name:
+                    resolution = _resolve_skill_by_name_result(
                         dispatch_ctx.host_conn,
                         skill_name=skill_name,
                         user_id=run_ctx.user_id,
                         is_admin=run_ctx.is_admin,
                     )
+                row = resolution.row
                 if not row:
                     target = skill_id or skill_name
-                    return ToolDispatchResult(_error_payload(f"未找到可调用技能: {target}", code="skill_not_found"))
+                    payload = _error_payload(resolution.message or f"未找到可调用技能: {target}", code=resolution.code)
+                    if resolution.candidates:
+                        payload["candidates"] = resolution.candidates
+                    payload["target"] = target
+                    return ToolDispatchResult(payload)
                 if str(row.get("skill_id") or "") == DEFAULT_AGENT_SKILL_ID:
                     return ToolDispatchResult(_error_payload("不能调用 Default Agent 自身", code="default_agent_self_call_forbidden"))
                 child_skill_id = str(row.get("skill_id") or "")

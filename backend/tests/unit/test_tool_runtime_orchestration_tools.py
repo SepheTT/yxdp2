@@ -276,6 +276,103 @@ class TestToolRuntimeOrchestrationTools(unittest.TestCase):
 
     @patch("app.services.skill_service.list_skills")
     @patch("app.services.tool_runtime.orchestration_tools.fetch_all")
+    def test_list_skills_marks_only_resolvable_default_agent_targets_runnable(
+        self,
+        mock_fetch_all,
+        mock_list_skills,
+    ) -> None:
+        mock_list_skills.return_value = [
+            {
+                "skill_id": "sk-general",
+                "skill_name": "General helper",
+                "skill_code": "general",
+                "execution_profile": "general_flexible",
+            },
+            {
+                "skill_id": "sk-ppi-table",
+                "skill_name": "PPI 表格批量点评",
+                "skill_code": "ppi-table",
+                "execution_profile": "medical_strict",
+            },
+        ]
+        mock_fetch_all.return_value = [
+            {
+                "skill_id": "sk-general",
+                "runtime_mode": "default",
+                "runtime_status": None,
+                "clinical_intent": "General child skill",
+            }
+        ]
+        catalog = build_orchestration_tool_catalog()
+        executor = catalog["list_skills"].build_executor(
+            _run_ctx(user_id="default", is_admin=False),
+            _dispatch_ctx(host_conn=object()),
+        )
+
+        result = executor({"limit": 20}).payload
+
+        self.assertTrue(result["ok"])
+        by_id = {item["skill_id"]: item for item in result["skills"]}
+        self.assertTrue(by_id["sk-general"]["runnable"])
+        self.assertFalse(by_id["sk-ppi-table"]["runnable"])
+
+    @patch("app.services.tool_runtime.orchestration_tools.fetch_one")
+    def test_run_skill_reports_not_callable_for_visible_medical_strict_skill(self, mock_fetch_one) -> None:
+        def fake_fetch_one(_conn, query, params=None):
+            if "FROM skills s" in query and "s.skill_id = %s" in query and "execution_profile = 'general_flexible'" in query:
+                return None
+            if "SELECT s.skill_id, s.skill_name, s.status, s.archived_at, s.execution_profile" in query:
+                return {
+                    "skill_id": "sk-ppi-table",
+                    "skill_name": "PPI 表格批量点评",
+                    "status": "published",
+                    "archived_at": None,
+                    "execution_profile": "medical_strict",
+                }
+            if "SELECT 1 FROM skills s" in query:
+                return {"visible": 1}
+            if "FROM skill_installs" in query:
+                return None
+            if "FROM skill_versions" in query:
+                return {
+                    "skill_id": "sk-ppi-table",
+                    "skill_version_id": "sv-ppi-table",
+                    "runtime_mode": "default",
+                    "runtime_adapter": "clinical_table_batch",
+                    "runtime_status": "ready",
+                }
+            return None
+
+        mock_fetch_one.side_effect = fake_fetch_one
+
+        result = self._executor(run_ctx=_run_ctx(user_id="default", is_admin=False))(
+            {"skill_id": "sk-ppi-table", "input_text": "run table review"}
+        )
+
+        self.assertFalse(result.payload["ok"])
+        self.assertEqual(result.payload["code"], "skill_not_callable")
+        self.assertEqual(result.payload["target"], "sk-ppi-table")
+
+    @patch("app.services.tool_runtime.orchestration_tools.fetch_all")
+    def test_run_skill_requires_skill_id_for_duplicate_exact_names(self, mock_fetch_all) -> None:
+        mock_fetch_all.return_value = [
+            {"skill_id": "sk-a", "skill_name": "Duplicate Skill"},
+            {"skill_id": "sk-b", "skill_name": "Duplicate Skill"},
+        ]
+
+        result = self._executor()(
+            {"skill_name": "Duplicate Skill", "input_text": "run duplicate"}
+        )
+
+        self.assertFalse(result.payload["ok"])
+        self.assertEqual(result.payload["code"], "skill_name_ambiguous")
+        self.assertEqual(
+            [candidate["skill_id"] for candidate in result.payload["candidates"]],
+            ["sk-a", "sk-b"],
+        )
+
+    @patch("app.services.skill_service.list_skills")
+    @patch("app.services.tool_runtime.orchestration_tools.fetch_all")
     def test_list_skills_repeat_guard_short_circuits_before_db_query(self, mock_fetch_all, mock_list_skills) -> None:
         mock_list_skills.return_value = [
             {"skill_id": "sk-child", "skill_name": "Child Skill", "skill_code": "child"},
