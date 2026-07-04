@@ -54,6 +54,7 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   createSkillAssetExport,
   createSkillAssetImport,
+  distributeSkillAssetImport,
   listSkills,
   listSkillVersions,
   runSkillAssetExport,
@@ -87,7 +88,7 @@ import {
 } from "@/lib/skill-assets";
 
 type ExportBusyAction = "load" | "versions" | "preflight" | "export";
-type ImportBusyAction = "create" | "install" | "activate";
+type ImportBusyAction = "create" | "import" | "activate" | "distribute";
 
 const DEFAULT_SOURCE_ENV = "local";
 const DEFAULT_TARGET_ENV = "staging";
@@ -270,8 +271,9 @@ export default function SkillAssetsPage(): JSX.Element {
   const skippedKbDocs = useMemo(() => skippedKbDocsFromPreflight(exportDryRun), [exportDryRun]);
   const installedSummary = useMemo(() => summarizeInstalledSkills(installResult), [installResult]);
   const canRunExport = selectedItems.length > 0 && sourceEnv.trim() && (exportType === "backup" || targetEnv.trim());
-  const canInstall = Boolean(importRecord?.import_id && importDryRun && !importBusy);
+  const canImportPackage = Boolean(importRecord?.import_id && importDryRun && !importBusy);
   const canActivate = Boolean(importRecord?.import_id && installResult?.skills?.length && !installResult.activated && !importBusy);
+  const canDistribute = Boolean(importRecord?.import_id && installResult?.activated && !installResult.distributed && !importBusy);
 
   const loadSkills = useCallback(async () => {
     setExportBusy("load");
@@ -449,14 +451,14 @@ export default function SkillAssetsPage(): JSX.Element {
     }
   }
 
-  async function installImport(): Promise<void> {
+  async function importPackage(): Promise<void> {
     if (!importRecord) return;
-    setImportBusy("install");
+    setImportBusy("import");
     setImportError(null);
     try {
       const result = await runSkillAssetImport(importRecord.import_id, { dry_run: false, activate: false }) as SkillAssetImportRunResult;
       setInstallResult(result);
-      toast.success("资产包已安装");
+      toast.success("资产包已导入到暂存区");
     } catch (error) {
       const message = skillAssetErrorMessage(error);
       setImportError(message);
@@ -484,6 +486,24 @@ export default function SkillAssetsPage(): JSX.Element {
     }
   }
 
+  async function distributeImport(): Promise<void> {
+    if (!importRecord) return;
+    if (!confirm("确认分发为系统能力？分发后普通用户将可直接使用这些已激活能力。")) return;
+    setImportBusy("distribute");
+    setImportError(null);
+    try {
+      const result = await distributeSkillAssetImport(importRecord.import_id, { distribution_scope: "system" });
+      setInstallResult(result);
+      toast.success("已分发为系统能力");
+    } catch (error) {
+      const message = skillAssetErrorMessage(error);
+      setImportError(message);
+      toast.error(message);
+    } finally {
+      setImportBusy(null);
+    }
+  }
+
   return (
     <>
       <Header breadcrumbs={[{ label: "管理", href: "/skills" }, { label: "能力资产" }]} />
@@ -495,7 +515,7 @@ export default function SkillAssetsPage(): JSX.Element {
               <div className="space-y-2">
                 <h1 className="text-3xl font-semibold tracking-tight text-foreground">能力资产</h1>
                 <p className="max-w-3xl text-sm leading-6 text-muted-foreground">
-                  生成可进入资产仓库的能力发布包，或从已同步的 manifest 安装并激活到当前环境。
+                  生成可进入资产仓库的能力发布包，或从已同步的 manifest 导入、激活并显式分发到当前环境。
                 </p>
               </div>
             </div>
@@ -517,7 +537,7 @@ export default function SkillAssetsPage(): JSX.Element {
         <Tabs defaultValue="export" className="space-y-4">
           <TabsList>
             <TabsTrigger value="export">生成资产包</TabsTrigger>
-            <TabsTrigger value="import">导入并激活</TabsTrigger>
+            <TabsTrigger value="import">导入 / 激活 / 分发</TabsTrigger>
           </TabsList>
 
           <TabsContent value="export" className="space-y-4">
@@ -880,9 +900,9 @@ export default function SkillAssetsPage(): JSX.Element {
                           </div>
                         ) : null}
                         <div className="flex flex-wrap gap-2">
-                          <Button type="button" onClick={() => void installImport()} disabled={!canInstall}>
-                            {importBusy === "install" ? <Loader2 className="mr-2 size-4 animate-spin" /> : <UploadCloud className="mr-2 size-4" />}
-                            安装
+                          <Button type="button" onClick={() => void importPackage()} disabled={!canImportPackage}>
+                            {importBusy === "import" ? <Loader2 className="mr-2 size-4 animate-spin" /> : <UploadCloud className="mr-2 size-4" />}
+                            导入到暂存
                           </Button>
                         </div>
                       </>
@@ -897,10 +917,18 @@ export default function SkillAssetsPage(): JSX.Element {
                 </PageSectionCard>
 
                 {installResult ? (
-                  <PageSectionCard title="安装结果" description="安装会写入 staging / 未发布版本；激活前请核对新建或更新现有。">
+                  <PageSectionCard title="导入结果" description="导入只写入暂存资源；激活发布本地版本；分发才会变成系统能力。">
                     <div className="space-y-4 px-6 py-5">
                       <div className="grid gap-3 md:grid-cols-4">
-                        <InlineMeta label="状态" value={<StatusBadge label={installResult.activated ? "已激活" : "已安装"} tone={installResult.activated ? "success" : "warning"} />} />
+                        <InlineMeta
+                          label="状态"
+                          value={(
+                            <StatusBadge
+                              label={installResult.distributed ? "已分发" : installResult.activated ? "已激活，未分发" : "已导入，未激活"}
+                              tone={installResult.distributed ? "success" : "warning"}
+                            />
+                          )}
+                        />
                         <InlineMeta label="能力数" value={installedSummary.total} />
                         <InlineMeta label="新建" value={installedSummary.createdCount} />
                         <InlineMeta label="更新现有" value={installedSummary.updatedCount} />
@@ -908,7 +936,10 @@ export default function SkillAssetsPage(): JSX.Element {
                       <Alert className="border-warning-border bg-warning-bg">
                         <ShieldAlert className="size-4" />
                         <AlertTitle>激活影响</AlertTitle>
-                        <AlertDescription>{activationReplacementNotice(installResult.skills)}</AlertDescription>
+                        <AlertDescription>
+                          {activationReplacementNotice(installResult.skills)}
+                          激活不会自动分发给全员。
+                        </AlertDescription>
                       </Alert>
                       <WarningList warnings={installResult.warnings} />
                       <InstalledSkillRows skills={installResult.skills ?? []} />
@@ -920,6 +951,15 @@ export default function SkillAssetsPage(): JSX.Element {
                         >
                           {importBusy === "activate" ? <Loader2 className="mr-2 size-4 animate-spin" /> : <PackageCheck className="mr-2 size-4" />}
                           激活导入版本
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          disabled={!canDistribute}
+                          onClick={() => void distributeImport()}
+                        >
+                          {importBusy === "distribute" ? <Loader2 className="mr-2 size-4 animate-spin" /> : <ShieldAlert className="mr-2 size-4" />}
+                          分发为系统能力
                         </Button>
                       </div>
                     </div>
@@ -937,7 +977,7 @@ export default function SkillAssetsPage(): JSX.Element {
             <AlertDialogTitle>确认激活导入版本</AlertDialogTitle>
             <AlertDialogDescription>
               {activationReplacementNotice(installResult?.skills)}
-              激活后导入版本会成为当前已发布版本，目标环境同 code 的能力原已发布版本会被下线。
+              激活后导入版本会成为当前已发布版本，目标环境同 code 的能力原已发布版本会被下线；激活不会自动全员可见。
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

@@ -56,6 +56,11 @@ class TestGeneralMarkdownImportPackages(unittest.TestCase):
         self.assertEqual(mock_create_package.call_args.kwargs["materialized_skill_id"], "sk-1")
         self.assertEqual(mock_create_package.call_args.kwargs["source_type"], "upload_file")
         self.assertEqual(mock_create_version.call_args.kwargs["package_id"], "pkg-1")
+        self.assertIsNotNone(result["listing_id"])
+        executed_sql = " ".join(str(call.args[1]) for call in mock_execute.call_args_list)
+        self.assertIn("INSERT INTO skill_market_listings", executed_sql)
+        self.assertIn("'draft'", executed_sql)
+        self.assertNotIn("INSERT INTO skill_installs", executed_sql)
         mock_update_package.assert_called_once_with(
             conn,
             "pkg-1",

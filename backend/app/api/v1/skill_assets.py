@@ -17,6 +17,7 @@ from app.services.skill_asset_export_service import (
 from app.services.skill_asset_import_service import (
     SkillAssetImportError,
     create_skill_asset_import,
+    distribute_skill_asset_import,
     get_skill_asset_import,
     import_skill_asset_import,
     preflight_skill_asset_import,
@@ -159,5 +160,23 @@ def run_skill_asset_import_endpoint(
         if dry_run:
             return preflight_skill_asset_import(conn, import_id)
         return import_skill_asset_import(conn, import_id, activate=activate)
+    except (SkillAssetImportError, ValueError) as exc:
+        _raise_asset_error(exc)
+
+
+@router.post("/imports/{import_id}/distribute")
+def distribute_skill_asset_import_endpoint(
+    import_id: str,
+    distribution_scope: Literal["system"] = Query(default="system"),
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("admin")),
+):
+    try:
+        return distribute_skill_asset_import(
+            conn,
+            import_id,
+            distribution_scope=distribution_scope,
+            distributed_by=current_user.user_id,
+        )
     except (SkillAssetImportError, ValueError) as exc:
         _raise_asset_error(exc)

@@ -7,6 +7,7 @@ from typing import Any
 from app.core.database import fetch_all, fetch_one, get_conn
 from app.services.default_agent_chat_service import default_agent_substrate_exclusion_sql
 from app.services.default_agent_constants import DEFAULT_AGENT_SKILL_ID
+from app.services.skill_runtime_policy import published_ready_pin_version_sql
 from app.services.tool_runtime.registry import Realm, ToolBuilder, ToolDispatchResult, ToolSpec
 
 LIST_SKILLS_TOOL_NAME = "list_skills"
@@ -384,7 +385,7 @@ def _load_effective_runnable_versions(conn: Any, *, skill_ids: list[str], user_i
            AND si.status = 'active'
           JOIN skill_versions sv
             ON sv.skill_version_id = COALESCE(
-                CASE WHEN si.pin_version THEN si.installed_version_id END,
+                {published_ready_pin_version_sql()},
                 (SELECT skill_version_id FROM skill_versions
                   WHERE skill_id = s.skill_id AND is_published = 1
                   ORDER BY created_at DESC, skill_version_id DESC LIMIT 1)
@@ -399,6 +400,7 @@ def _load_effective_runnable_versions(conn: Any, *, skill_ids: list[str], user_i
                 OR s.visibility_scope = 'system'
                 OR si.user_id = %s
            )
+           AND sv.is_published = 1
            AND (sv.bundle_status IS NULL OR sv.bundle_status = 'ready')
          ORDER BY s.skill_id,
               CASE

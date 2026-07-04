@@ -39,7 +39,7 @@ const SKILL_ASSET_ERROR_MESSAGES: Record<string, string> = {
   duplicate_skill_code_in_release: "发布包里同一个能力只能选择一个版本，请调整选择后重试。",
   external_interface_missing_for_exposed_skill: "该能力对外暴露，但没有可导出的外部接口配置，请先补齐接口配置。",
   import_package_hash_mismatch: "导入记录中的包哈希和当前清单不一致，请重新创建导入记录。",
-  installed_import_result_missing: "导入记录缺少安装结果，请重新创建导入。",
+  installed_import_result_missing: "导入记录缺少暂存结果，请重新创建导入。",
   invalid_import_status: "当前导入记录状态不允许执行该操作，请刷新后重试。",
   kb_source_file_missing: "知识库源文件缺失，资产包无法完整生成，请先修复知识库文件。",
   manifest_package_hash_mismatch: "manifest package_hash 校验不通过，请确认资产目录没有被错换。",
@@ -56,6 +56,8 @@ const SKILL_ASSET_ERROR_MESSAGES: Record<string, string> = {
   skill_version_not_published: "只能导出已发布版本，请重新选择能力版本。",
   verified_activation_launch_contract_missing: "导入版本缺少启动契约，不能激活为线上版本。",
   verified_activation_publish_restricted: "导入版本当前不允许激活发布，请检查目标环境发布限制。",
+  distribution_requires_activated_import: "请先激活导入版本，再执行系统分发。",
+  unsupported_distribution_scope: "当前只支持分发为系统能力。",
 };
 
 const EXPORT_STATUS_LABELS: Record<string, string> = {
@@ -65,8 +67,8 @@ const EXPORT_STATUS_LABELS: Record<string, string> = {
 };
 
 const IMPORT_STATUS_LABELS: Record<string, string> = {
-  pending: "待安装",
-  installed: "已安装，未激活",
+  pending: "待导入",
+  installed: "已导入，未激活",
   activated: "已激活",
   failed: "失败",
 };

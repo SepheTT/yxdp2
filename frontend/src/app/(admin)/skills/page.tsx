@@ -143,10 +143,22 @@ export default function SkillsPage(): JSX.Element {
   const [keyword, setKeyword] = useState("");
   const [filterCategory, setFilterCategory] = useState<string>("__all__");
   const [filterStatus, setFilterStatus] = useState<string>("__all__");
+  const [filterExecutionProfile, setFilterExecutionProfile] = useState<string>("__all__");
+  const [filterCapabilityType, setFilterCapabilityType] = useState<string>("__all__");
+  const [filterVisibilityScope, setFilterVisibilityScope] = useState<string>("__all__");
+  const [filterTag, setFilterTag] = useState("");
+  const [sortBy, setSortBy] = useState<"updated_at" | "created_at" | "name" | "category">("updated_at");
+  const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
   const [filters, setFilters] = useState<{
     category?: string;
     status?: string;
     keyword?: string;
+    capability_type?: string;
+    execution_profile?: string;
+    visibility_scope?: string;
+    tag?: string;
+    sort_by?: "updated_at" | "created_at" | "name" | "category";
+    sort_order?: "asc" | "desc";
   }>({});
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -179,6 +191,12 @@ export default function SkillsPage(): JSX.Element {
       category: filterCategory === "__all__" ? undefined : filterCategory,
       status: filterStatus === "__all__" ? undefined : filterStatus,
       keyword: keyword.trim() || undefined,
+      capability_type: filterCapabilityType === "__all__" ? undefined : filterCapabilityType,
+      execution_profile: filterExecutionProfile === "__all__" ? undefined : filterExecutionProfile,
+      visibility_scope: filterVisibilityScope === "__all__" ? undefined : filterVisibilityScope,
+      tag: filterTag.trim() || undefined,
+      sort_by: sortBy,
+      sort_order: sortOrder,
     });
   }
 
@@ -186,6 +204,12 @@ export default function SkillsPage(): JSX.Element {
     setKeyword("");
     setFilterCategory("__all__");
     setFilterStatus("__all__");
+    setFilterExecutionProfile("__all__");
+    setFilterCapabilityType("__all__");
+    setFilterVisibilityScope("__all__");
+    setFilterTag("");
+    setSortBy("updated_at");
+    setSortOrder("desc");
     setFilters({});
   }
 
@@ -282,6 +306,10 @@ export default function SkillsPage(): JSX.Element {
     filters.category,
     filters.status,
     filters.keyword,
+    filters.capability_type,
+    filters.execution_profile,
+    filters.visibility_scope,
+    filters.tag,
   ].filter(Boolean).length;
 
   return (
@@ -522,6 +550,86 @@ export default function SkillsPage(): JSX.Element {
                     <SelectItem value="archived">已归档</SelectItem>
                   </SelectContent>
                 </Select>
+              </ToolbarField>
+
+              <ToolbarField label="执行">
+                <Select value={filterExecutionProfile} onValueChange={setFilterExecutionProfile}>
+                  <SelectTrigger className="w-[160px]">
+                    <SelectValue placeholder="全部执行" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__all__">全部执行</SelectItem>
+                    <SelectItem value="general_flexible">通用</SelectItem>
+                    <SelectItem value="medical_strict">病例</SelectItem>
+                  </SelectContent>
+                </Select>
+              </ToolbarField>
+
+              <ToolbarField label="类型">
+                <Select value={filterCapabilityType} onValueChange={setFilterCapabilityType}>
+                  <SelectTrigger className="w-[150px]">
+                    <SelectValue placeholder="全部类型" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__all__">全部类型</SelectItem>
+                    <SelectItem value="evaluate">点评</SelectItem>
+                    <SelectItem value="generate">生成</SelectItem>
+                    <SelectItem value="analyze">分析</SelectItem>
+                    <SelectItem value="extract">抽取</SelectItem>
+                  </SelectContent>
+                </Select>
+              </ToolbarField>
+
+              <ToolbarField label="可见性">
+                <Select value={filterVisibilityScope} onValueChange={setFilterVisibilityScope}>
+                  <SelectTrigger className="w-[150px]">
+                    <SelectValue placeholder="全部可见性" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__all__">全部可见性</SelectItem>
+                    <SelectItem value="user">个人</SelectItem>
+                    <SelectItem value="shared">共享</SelectItem>
+                    <SelectItem value="system">系统</SelectItem>
+                  </SelectContent>
+                </Select>
+              </ToolbarField>
+
+              <ToolbarField label="排序">
+                <div className="flex gap-2">
+                  <Select value={sortBy} onValueChange={(value) => setSortBy(value as typeof sortBy)}>
+                    <SelectTrigger className="w-[140px]">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="updated_at">更新时间</SelectItem>
+                      <SelectItem value="created_at">创建时间</SelectItem>
+                      <SelectItem value="name">名称</SelectItem>
+                      <SelectItem value="category">分类</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <Select value={sortOrder} onValueChange={(value) => setSortOrder(value as typeof sortOrder)}>
+                    <SelectTrigger className="w-[100px]">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="desc">降序</SelectItem>
+                      <SelectItem value="asc">升序</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </ToolbarField>
+
+              <ToolbarField label="标签" className="min-w-[160px]">
+                <Input
+                  placeholder="标签"
+                  value={filterTag}
+                  onChange={(event) => setFilterTag(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      applyFilters();
+                    }
+                  }}
+                />
               </ToolbarField>
 
               <ToolbarField label="名称搜索" className="min-w-[240px] flex-1">

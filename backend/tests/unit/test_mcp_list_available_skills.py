@@ -47,6 +47,19 @@ class TestListGeneralSkills(unittest.TestCase):
         self.assertEqual(set(item.keys()), {"skill_id", "skill_name", "display_name", "description", "tags", "runtime_mode"})
 
     @patch("app.services.general_task_service.fetch_all")
+    def test_list_query_rejects_invalid_pinned_versions(self, mock_fetch):
+        from app.services.general_task_service import list_general_skills
+
+        mock_fetch.return_value = []
+        list_general_skills(MagicMock(), user_id="user-1")
+
+        sql = mock_fetch.call_args.args[1]
+        self.assertIn("sv_pin.is_published = 1", sql)
+        self.assertIn("sv_pin.bundle_status", sql)
+        self.assertIn("AND sv.is_published = 1", sql)
+        self.assertNotIn("CASE WHEN si.pin_version THEN si.installed_version_id END", sql)
+
+    @patch("app.services.general_task_service.fetch_all")
     def test_empty_returns_empty(self, mock_fetch):
         from app.services.general_task_service import list_general_skills
 

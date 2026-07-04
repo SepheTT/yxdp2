@@ -13,7 +13,7 @@ from typing import Any, Optional
 from app.core.config import get_settings
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, utc_now_iso
 from app.services.skill_predicates import is_skill_drift
-from app.services.skill_runtime_policy import resolve_runtime_policy
+from app.services.skill_runtime_policy import published_ready_pin_version_sql, resolve_runtime_policy
 
 logger = logging.getLogger(__name__)
 
@@ -368,7 +368,7 @@ def list_selectable_skills(conn: Any, user_id: str) -> list[dict]:
     """List installed + runnable skills for the task creation form."""
     rows = fetch_all(
         conn,
-        """SELECT DISTINCT ON (s.skill_id) s.skill_id, s.skill_name
+        f"""SELECT DISTINCT ON (s.skill_id) s.skill_id, s.skill_name
            FROM skills s
            LEFT JOIN skill_installs si ON si.installed_skill_id = s.skill_id
              AND (
@@ -377,7 +377,7 @@ def list_selectable_skills(conn: Any, user_id: str) -> list[dict]:
              )
              AND si.status = 'active'
            JOIN skill_versions sv ON sv.skill_version_id = COALESCE(
-               CASE WHEN si.pin_version THEN si.installed_version_id END,
+               {published_ready_pin_version_sql()},
                (SELECT skill_version_id FROM skill_versions
                 WHERE skill_id = s.skill_id AND is_published = 1
                 ORDER BY created_at DESC, skill_version_id DESC LIMIT 1)
@@ -390,6 +390,7 @@ def list_selectable_skills(conn: Any, user_id: str) -> list[dict]:
                   OR s.visibility_scope = 'system'
                   OR si.user_id = %s
              )
+             AND sv.is_published = 1
              AND (sv.bundle_status IS NULL OR sv.bundle_status = 'ready')
              AND (sv.runtime_mode != 'deep_agent' OR sv.runtime_status = 'ready')
            ORDER BY s.skill_id, (si.user_id = %s) DESC""",

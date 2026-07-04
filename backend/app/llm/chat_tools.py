@@ -18,6 +18,7 @@ from app.services.default_agent_chat_service import (
     default_agent_substrate_exclusion_sql,
     is_default_agent_runtime_adapter,
 )
+from app.services.skill_runtime_policy import published_ready_pin_version_sql
 
 logger = logging.getLogger(__name__)
 
@@ -300,7 +301,7 @@ def execute_list_skills(args: Dict[str, Any], *, context: Optional[Dict[str, Any
                    AND si.status = 'active'
                 JOIN skill_versions sv
                     ON sv.skill_version_id = COALESCE(
-                        CASE WHEN si.pin_version THEN si.installed_version_id END,
+                        {published_ready_pin_version_sql()},
                         (SELECT skill_version_id FROM skill_versions
                          WHERE skill_id = s.skill_id AND is_published = 1
                          ORDER BY created_at DESC, skill_version_id DESC LIMIT 1)
@@ -315,6 +316,7 @@ def execute_list_skills(args: Dict[str, Any], *, context: Optional[Dict[str, Any
                         OR s.visibility_scope = 'system'
                         OR si.user_id = %s
                   )
+                  AND sv.is_published = 1
                   AND (sv.bundle_status IS NULL OR sv.bundle_status = 'ready')
                 ORDER BY s.skill_id,
                          CASE

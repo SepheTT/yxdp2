@@ -439,6 +439,12 @@ def get_skills(
     category: Optional[str] = Query(default=None),
     status: Optional[str] = Query(default=None),
     keyword: Optional[str] = Query(default=None),
+    capability_type: Optional[str] = Query(default=None),
+    execution_profile: Optional[str] = Query(default=None),
+    visibility_scope: Optional[str] = Query(default=None),
+    tag: Optional[str] = Query(default=None),
+    sort_by: str = Query(default="updated_at"),
+    sort_order: str = Query(default="desc"),
     analysis_only: bool = Query(default=False),
     include_run_summary: bool = Query(default=False),
     active_published: bool = Query(default=False),
@@ -450,16 +456,27 @@ def get_skills(
         raise HTTPException(status_code=422, detail="unsupported_lifecycle_state")
     if lifecycle_state and current_user.role != "admin":
         raise HTTPException(status_code=403, detail="lifecycle_state_admin_only")
-    return ok(list_skills(
-        conn, category=category, status=status, keyword=keyword,
-        analysis_only=analysis_only,
-        user_id=current_user.user_id, role=current_user.role,
-        is_department_head=current_user.is_department_head,
-        department=current_user.department,
-        include_run_summary=include_run_summary,
-        active_published=active_published,
-        lifecycle_state=lifecycle_state,
-    ))
+    try:
+        return ok(list_skills(
+            conn, category=category, status=status, keyword=keyword,
+            analysis_only=analysis_only,
+            user_id=current_user.user_id, role=current_user.role,
+            is_department_head=current_user.is_department_head,
+            department=current_user.department,
+            include_run_summary=include_run_summary,
+            active_published=active_published,
+            lifecycle_state=lifecycle_state,
+            capability_type=capability_type,
+            execution_profile=execution_profile,
+            visibility_scope=visibility_scope,
+            tag=tag,
+            sort_by=sort_by,
+            sort_order=sort_order,
+        ))
+    except ValueError as exc:
+        if str(exc) in {"unsupported_sort_by", "unsupported_sort_order"}:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise
 
 
 @router.get("/packages")

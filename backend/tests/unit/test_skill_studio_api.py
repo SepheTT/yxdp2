@@ -204,6 +204,9 @@ class TestStudioToolExecutors(unittest.TestCase):
         create_payload = mock_create_version.call_args.args[2]
         self.assertEqual(create_payload["runtime_mode"], "workflow")
         self.assertEqual(create_payload["workflow_definition"]["format"], "workflow_v1")
+        executed_sql = " ".join(str(call.args[1]) for call in _mock_execute.call_args_list)
+        self.assertNotIn("INSERT INTO skill_market_listings", executed_sql)
+        self.assertNotIn("INSERT INTO skill_installs", executed_sql)
 
     @patch("app.core.database.utc_now_iso", return_value="2026-03-01T00:00:00Z")
     @patch("app.core.database.execute")
@@ -455,13 +458,18 @@ class TestEvalSkillExecutor(unittest.TestCase):
         self.assertIn("不能为空", result["error"])
 
     @patch("app.services.general_task_service.run_skill_sync")
+    @patch("app.services.skill_runtime_policy.resolve_runtime_policy")
     @patch("app.api.v1.skill_studio.get_conn")
-    def test_eval_deep_agent(self, mock_get_conn, mock_run):
+    def test_eval_deep_agent(self, mock_get_conn, mock_policy, mock_run):
         from app.api.v1.skill_studio import _execute_eval_skill
 
         conn = MagicMock()
         mock_get_conn.return_value.__enter__ = MagicMock(return_value=conn)
         mock_get_conn.return_value.__exit__ = MagicMock(return_value=False)
+        mock_policy.return_value = {
+            "can_run": True,
+            "version": {"runtime_mode": "deep_agent", "skill_id": "sk-1", "skill_version_id": "v-1"},
+        }
         mock_run.return_value = {
             "output": "deep agent ok",
             "warnings": ["artifact generated"],
@@ -469,28 +477,28 @@ class TestEvalSkillExecutor(unittest.TestCase):
             "run_id": "run-da-1",
         }
 
-        with patch("app.core.database.fetch_one", side_effect=[
-            {"installed_version_id": None, "pin_version": False},
-            {"runtime_mode": "deep_agent", "skill_id": "sk-1"},
-        ]):
-            result = json.loads(_execute_eval_skill(
-                {"test_input": "test"},
-                context={"created_skill_id": "sk-1", "user_id": "u-1"},
-            ))
+        result = json.loads(_execute_eval_skill(
+            {"test_input": "test"},
+            context={"created_skill_id": "sk-1", "user_id": "u-1"},
+        ))
         self.assertTrue(result["ok"])
         self.assertEqual(result["runtime_mode"], "deep_agent")
         self.assertEqual(result["run_id"], "run-da-1")
+        self.assertEqual(mock_run.call_args.kwargs["lifecycle_enforcement"], "active_published")
 
     @patch("app.services.general_task_service.run_skill_sync")
-    @patch("app.core.database.fetch_one")
+    @patch("app.services.skill_runtime_policy.resolve_runtime_policy")
     @patch("app.api.v1.skill_studio.get_conn")
-    def test_eval_success(self, mock_get_conn, mock_fetch_one, mock_run):
+    def test_eval_success(self, mock_get_conn, mock_policy, mock_run):
         from app.api.v1.skill_studio import _execute_eval_skill
 
         conn = MagicMock()
         mock_get_conn.return_value.__enter__ = MagicMock(return_value=conn)
         mock_get_conn.return_value.__exit__ = MagicMock(return_value=False)
-        mock_fetch_one.return_value = {"runtime_mode": "default", "skill_id": "sk-1"}
+        mock_policy.return_value = {
+            "can_run": True,
+            "version": {"runtime_mode": "default", "skill_id": "sk-1", "skill_version_id": "v-1"},
+        }
         mock_run.return_value = {
             "output": "查询结果：张三",
             "warnings": [],
@@ -508,15 +516,18 @@ class TestEvalSkillExecutor(unittest.TestCase):
         self.assertFalse(result["truncated"])
 
     @patch("app.services.general_task_service.run_skill_sync")
-    @patch("app.core.database.fetch_one")
+    @patch("app.services.skill_runtime_policy.resolve_runtime_policy")
     @patch("app.api.v1.skill_studio.get_conn")
-    def test_eval_truncation(self, mock_get_conn, mock_fetch_one, mock_run):
+    def test_eval_truncation(self, mock_get_conn, mock_policy, mock_run):
         from app.api.v1.skill_studio import _execute_eval_skill
 
         conn = MagicMock()
         mock_get_conn.return_value.__enter__ = MagicMock(return_value=conn)
         mock_get_conn.return_value.__exit__ = MagicMock(return_value=False)
-        mock_fetch_one.return_value = {"runtime_mode": "default", "skill_id": "sk-1"}
+        mock_policy.return_value = {
+            "can_run": True,
+            "version": {"runtime_mode": "default", "skill_id": "sk-1", "skill_version_id": "v-1"},
+        }
         long_output = "x" * 5000
         mock_run.return_value = {
             "output": long_output, "warnings": [], "runtime_mode": "default", "run_id": "run-2",
@@ -530,6 +541,26 @@ class TestEvalSkillExecutor(unittest.TestCase):
         self.assertTrue(result["truncated"])
         self.assertEqual(result["output_chars"], 5000)
         self.assertEqual(len(result["output"]), 4000)
+
+    @patch("app.services.general_task_service.run_skill_sync")
+    @patch("app.services.skill_runtime_policy.resolve_runtime_policy")
+    @patch("app.api.v1.skill_studio.get_conn")
+    def test_eval_rejects_policy_denied_skill(self, mock_get_conn, mock_policy, mock_run):
+        from app.api.v1.skill_studio import _execute_eval_skill
+
+        conn = MagicMock()
+        mock_get_conn.return_value.__enter__ = MagicMock(return_value=conn)
+        mock_get_conn.return_value.__exit__ = MagicMock(return_value=False)
+        mock_policy.return_value = {"can_run": False, "reason": "install_required"}
+
+        result = json.loads(_execute_eval_skill(
+            {"test_input": "test"},
+            context={"created_skill_id": "sk-1", "user_id": "u-1"},
+        ))
+
+        self.assertFalse(result["ok"])
+        self.assertIn("未安装", result["error"])
+        mock_run.assert_not_called()
 
     @patch("app.api.v1.skill_studio.get_settings")
     def test_eval_disabled(self, mock_settings):
@@ -547,15 +578,18 @@ class TestEvalSkillExecutor(unittest.TestCase):
         self.assertIn("已临时禁用", result["error"])
 
     @patch("app.services.general_task_service.run_skill_sync", side_effect=RuntimeError("db down"))
-    @patch("app.core.database.fetch_one")
+    @patch("app.services.skill_runtime_policy.resolve_runtime_policy")
     @patch("app.api.v1.skill_studio.get_conn")
-    def test_eval_exception(self, mock_get_conn, mock_fetch_one, mock_run):
+    def test_eval_exception(self, mock_get_conn, mock_policy, mock_run):
         from app.api.v1.skill_studio import _execute_eval_skill
 
         conn = MagicMock()
         mock_get_conn.return_value.__enter__ = MagicMock(return_value=conn)
         mock_get_conn.return_value.__exit__ = MagicMock(return_value=False)
-        mock_fetch_one.return_value = {"runtime_mode": "default", "skill_id": "sk-1"}
+        mock_policy.return_value = {
+            "can_run": True,
+            "version": {"runtime_mode": "default", "skill_id": "sk-1", "skill_version_id": "v-1"},
+        }
 
         result = json.loads(_execute_eval_skill(
             {"test_input": "test"},

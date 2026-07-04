@@ -22,6 +22,28 @@ _SYSTEM_INSTALL_USERS = {"system", "default"}
 _RUNTIME_POLICY_MODES = {"off", "shadow", "enforce"}
 
 
+def published_ready_pin_version_sql(*, skill_alias: str = "s", install_alias: str = "si") -> str:
+    """SQL expression for list projections that mirrors runtime pin eligibility.
+
+    A pinned install is only display-runnable when the pinned version itself is
+    published and ready. Invalid pins fall back to the latest published version,
+    and execution still re-checks this through resolve_runtime_policy().
+    """
+    return f"""CASE
+                WHEN {install_alias}.pin_version
+                 AND NULLIF(BTRIM({install_alias}.installed_version_id), '') IS NOT NULL
+                 AND EXISTS (
+                    SELECT 1
+                      FROM skill_versions sv_pin
+                     WHERE sv_pin.skill_version_id = {install_alias}.installed_version_id
+                       AND sv_pin.skill_id = {skill_alias}.skill_id
+                       AND sv_pin.is_published = 1
+                       AND (sv_pin.bundle_status IS NULL OR sv_pin.bundle_status = 'ready')
+                 )
+                THEN {install_alias}.installed_version_id
+              END"""
+
+
 def _owner_id(skill: dict[str, Any]) -> str:
     return str(skill.get("owner_user_id") or skill.get("updated_by") or "system")
 

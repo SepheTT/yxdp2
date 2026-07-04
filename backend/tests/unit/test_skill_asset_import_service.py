@@ -22,10 +22,14 @@ class _Cursor:
 class _RecordingConn:
     def __init__(self):
         self.calls: list[tuple[str, tuple]] = []
+        self.commits = 0
 
     def execute(self, query, params=()):
         self.calls.append((str(query), tuple(params)))
         return _Cursor({"ok": True})
+
+    def commit(self):
+        self.commits += 1
 
 
 class _AutocommitConn:
@@ -353,6 +357,106 @@ class TestSkillAssetImportService(unittest.TestCase):
             mock_register.assert_not_called()
             mock_create.assert_not_called()
 
+    def test_import_kb_docs_stages_file_and_doc_as_personal(self):
+        from app.services import skill_asset_import_service as service
+
+        with tempfile.TemporaryDirectory() as repo_tmp:
+            repo = Path(repo_tmp)
+            metadata_path = "skills/demo_skill/v1/kb_docs/doc1/metadata.json"
+            payload_path = "skills/demo_skill/v1/kb_docs/doc1/guideline.txt"
+            _write_file(repo, payload_path, b"guideline")
+            package = {
+                "package_root": repo,
+                "files": {
+                    metadata_path: _json_bytes({"original_name": "guideline.txt", "doc_type": "guideline", "kb_tier": "system"}),
+                    payload_path: b"guideline",
+                },
+            }
+            item = {"kb_docs": [{"metadata_path": metadata_path}]}
+
+            with patch.object(service, "register_copied_file", return_value={
+                "file_id": "file-1",
+                "original_name": "guideline.txt",
+                "visibility_scope": "user",
+                "owner_user_id": "admin",
+            }) as mock_register:
+                with patch.object(service, "create_pending_kb_document", return_value={
+                    "doc_id": "doc-1",
+                    "index_status": "pending",
+                    "is_searchable": False,
+                }) as mock_create:
+                    with patch.object(service, "bind_existing_doc"):
+                        docs = service._import_kb_docs(MagicMock(), package=package, item=item, skill_id="skill-1", created_by="admin")
+
+        self.assertEqual(docs[0]["file_id"], "file-1")
+        self.assertEqual(mock_register.call_args.kwargs["visibility_scope"], "user")
+        self.assertEqual(mock_create.call_args.kwargs["kb_tier"], "personal")
+
+    def test_import_data_tables_stages_source_file_as_user(self):
+        from app.services import skill_asset_import_service as service
+
+        with tempfile.TemporaryDirectory() as repo_tmp:
+            repo = Path(repo_tmp)
+            metadata_path = "skills/demo_skill/v1/data_tables/table1/metadata.json"
+            payload_path = "skills/demo_skill/v1/data_tables/table1/data.csv"
+            payload = b"a,b\n1,2\n"
+            _write_file(repo, payload_path, payload)
+            package = {
+                "package_root": repo,
+                "files": {
+                    metadata_path: _json_bytes({"original_name": "data", "table_id": "source-table"}),
+                    payload_path: payload,
+                },
+            }
+            item = {"data_tables": [{"metadata_path": metadata_path}]}
+
+            with patch.object(service, "register_copied_file", return_value={
+                "file_id": "file-data",
+                "original_name": "data.csv",
+                "visibility_scope": "user",
+                "owner_user_id": "admin",
+            }) as mock_register:
+                with patch.object(service, "import_csv_as_table", return_value=[{
+                    "table_id": "table-1",
+                    "pg_table_name": "skill_table_1",
+                    "row_count": 1,
+                }]):
+                    tables = service._import_data_tables(MagicMock(), package=package, item=item, skill_id="skill-1", created_by="admin")
+
+        self.assertEqual(mock_register.call_args.kwargs["visibility_scope"], "user")
+        self.assertEqual(tables[0]["source_file_id"], "file-data")
+
+    def test_materialize_new_skill_defaults_private(self):
+        from app.services import skill_asset_import_service as service
+
+        item = {
+            "asset_path": "skills/demo_skill/v1",
+            "method_files": {"SKILL.md": b"# Demo Skill\n"},
+            "method_manifest": {
+                "source_skill": {"skill_code": "demo_skill", "skill_name": "Demo Skill"},
+                "source_version": {"version_label": "v1"},
+                "method": {"runtime_adapter": "clinical_case"},
+            },
+        }
+        conn = _RecordingConn()
+
+        with patch.object(service, "import_local_skill_package", return_value={"package_id": "package-1"}):
+            with patch.object(service, "fetch_one", side_effect=[{"bundle_root_path": "/tmp/bundle"}, None]):
+                with patch.object(service, "create_skill", return_value="skill-1") as mock_create_skill:
+                    with patch.object(service, "create_skill_version", return_value="version-1"):
+                        with patch.object(service, "_apply_portable_method_payload_to_version"):
+                            with patch.object(service, "update_skill_package_materialization"):
+                                result = service._materialize_method_package(
+                                    conn,
+                                    package={},
+                                    item=item,
+                                    import_id="import-1",
+                                    created_by="admin",
+                                )
+
+        self.assertEqual(result["skill_id"], "skill-1")
+        self.assertEqual(mock_create_skill.call_args.args[1]["visibility_scope"], "user")
+
     def test_import_enqueue_runs_after_activation_commit_without_failed_downgrade(self):
         from app.services import skill_asset_import_service as service
 
@@ -492,6 +596,58 @@ class TestSkillAssetImportService(unittest.TestCase):
         self.assertIn("UPDATE skill_versions SET is_published = 0", sql)
         self.assertIn("SET is_published = 1", sql)
         self.assertIn("UPDATE skills SET status", sql)
+
+    def test_distribute_promotes_activated_import_resources_and_writes_idempotent_receipt(self):
+        from app.services import skill_asset_import_service as service
+
+        conn = _RecordingConn()
+        previous_receipt = {"command_id": "skill_asset_distribution:import-1:system:sha256:pkg", "stale": True}
+        result_json = {
+            "schema_version": "skill-asset-import-result/v1",
+            "ok": True,
+            "import_id": "import-1",
+            "package_hash": "sha256:pkg",
+            "activated": True,
+            "skills": [
+                {
+                    "skill_id": "skill-1",
+                    "skill_version_id": "version-1",
+                    "kb_docs": [{"doc_id": "doc-1", "file_id": "file-kb"}],
+                    "data_tables": [{"table_id": "table-1", "source_file_id": "file-data"}],
+                }
+            ],
+            "distribution_receipts": [previous_receipt],
+        }
+        row = {
+            "import_id": "import-1",
+            "status": "activated",
+            "package_hash": "sha256:pkg",
+            "result_json": json.dumps(result_json),
+        }
+
+        with patch.object(service, "_load_import_row", return_value=row):
+            with patch.object(service, "fetch_one", return_value={"visibility_scope": "user"}):
+                updated = service.distribute_skill_asset_import(
+                    conn,
+                    "import-1",
+                    distribution_scope="system",
+                    distributed_by="admin",
+                )
+
+        self.assertTrue(updated["distributed"])
+        self.assertEqual(updated["distribution_scope"], "system")
+        self.assertEqual(len(updated["distribution_receipts"]), 1)
+        receipt = updated["distribution_receipts"][0]
+        self.assertEqual(receipt["schema_version"], service.SKILL_ASSET_DISTRIBUTION_RECEIPT_SCHEMA_VERSION)
+        self.assertEqual(receipt["actor_user_id"], "admin")
+        self.assertEqual(receipt["skills"][0]["previous_visibility_scope"], "user")
+        sql = "\n".join(call[0] for call in conn.calls)
+        self.assertIn("UPDATE skills", sql)
+        self.assertIn("visibility_scope = 'system'", sql)
+        self.assertIn("UPDATE kb_documents", sql)
+        self.assertIn("kb_tier = 'system'", sql)
+        self.assertIn("UPDATE files SET visibility_scope = 'system'", sql)
+        self.assertGreaterEqual(conn.commits, 1)
 
 
 if __name__ == "__main__":

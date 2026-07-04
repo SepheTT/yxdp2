@@ -1398,7 +1398,6 @@ def _build_starter_workflow_definition() -> dict[str, Any]:
 
 def _execute_create_skill(args: Dict[str, Any], *, context: Any = None) -> str:
     """Create a skill + initial version. Returns JSON with skill_id, creation_token, etc."""
-    from app.core.database import execute, utc_now_iso
     from app.services.skill_service import create_skill, create_skill_version, publish_version
 
     skill_name = args.get("skill_name", "").strip()
@@ -1477,8 +1476,6 @@ def _execute_create_skill(args: Dict[str, Any], *, context: Any = None) -> str:
                     version_payload,
                     caller_is_admin=caller_is_admin,
                 )
-                now = utc_now_iso()
-
                 # Role-based file binding (from confirmed requirements)
                 messages = (context or {}).get("_llm_messages", [])
                 confirmed = _extract_confirmed_requirements(messages)
@@ -1598,28 +1595,6 @@ def _execute_create_skill(args: Dict[str, Any], *, context: Any = None) -> str:
                         caller="skill_studio_ai_create",
                     )
                 )
-                listing_id = uuid.uuid4().hex
-                execute(
-                    conn,
-                    """INSERT INTO skill_market_listings
-                       (listing_id, skill_id, version_id, publisher_id,
-                        source_type, status, created_at, updated_at)
-                       VALUES (%s, %s, %s, %s, 'studio', 'published', %s, %s)
-                    """,
-                    (listing_id, skill_id, version_id, user_id, now, now),
-                )
-                install_id = uuid.uuid4().hex
-                execute(
-                    conn,
-                    """INSERT INTO skill_installs
-                       (install_id, user_id, listing_id, installed_skill_id,
-                        installed_version_id, pin_version, status, installed_at, updated_at)
-                       VALUES (%s, %s, %s, %s, %s, %s, 'active', %s, %s)
-                       ON CONFLICT ON CONSTRAINT uq_installs_user_listing
-                       DO UPDATE SET status = 'active', updated_at = EXCLUDED.updated_at
-                    """,
-                    (install_id, user_id, listing_id, skill_id, version_id, False, now, now),
-                )
 
                 conn.commit()
             break
@@ -1657,9 +1632,9 @@ def _execute_create_skill(args: Dict[str, Any], *, context: Any = None) -> str:
                 else f"/skill-studio/prompt/{skill_id}"
             ),
             "activation_hint": (
-                "workflow 已创建并发布。建议立即进入 Flow 编辑器继续补充子 Skill 节点和条件分支。"
+                "workflow 已创建并发布，创建者可测试运行；如需给其他用户使用，请再执行共享、上架或系统分发。建议立即进入 Flow 编辑器继续补充子 Skill 节点和条件分支。"
                 if runtime_mode == "workflow"
-                else "技能已创建、发布并激活，可在 Chat 中通过 run_skill 直接调用。"
+                else "技能已创建并发布，创建者可直接测试运行；如需给其他用户使用，请再执行共享、上架或系统分发。"
             ),
             "warnings": warnings,
             "binding_results": binding_results,
@@ -1849,50 +1824,43 @@ def _execute_eval_skill(args: dict, *, context: Any = None) -> str:
     start_ts = time.monotonic()
 
     try:
-        from app.core.database import fetch_one
+        from app.core.database import fetch_all, fetch_one
         from app.services.general_task_service import run_skill_sync
+        from app.services.skill_runtime_policy import resolve_runtime_policy
 
         with get_conn() as conn:
-            # Resolve version via caller's install (pin_version aware),
-            # matching the real execution path in chat_tools.execute_run_skill.
-            _install = fetch_one(
+            caller_is_admin = bool((context or {}).get("caller_is_admin"))
+            policy = resolve_runtime_policy(
                 conn,
-                "SELECT installed_version_id, pin_version FROM skill_installs "
-                "WHERE installed_skill_id = %s AND user_id IN ('system', %s) "
-                "AND status = 'active' "
-                "ORDER BY (user_id = %s) DESC LIMIT 1",
-                (skill_id, user_id, user_id),
+                skill_id,
+                user_id=user_id,
+                is_admin=caller_is_admin,
+                purpose="studio_eval",
+                require_general=True,
+                fetch_one_fn=fetch_one,
+                fetch_all_fn=fetch_all,
             )
-            if not _install:
+            if not policy.get("can_run"):
+                reason = str(policy.get("reason") or "")
+                if reason == "install_required":
+                    return json.dumps({
+                        "ok": False,
+                        "error": "技能未安装，无法测试。请先在技能市场安装后再试。",
+                    })
+                if reason == "no_published_version":
+                    return json.dumps({"ok": False, "error": "未找到已发布版本"})
                 return json.dumps({
                     "ok": False,
-                    "error": "技能未安装，无法测试。请先在技能市场安装后再试。",
+                    "error": f"技能当前不可测试：{reason or 'skill_not_runnable'}",
                 })
-            _pinned_vid = (
-                _install.get("installed_version_id")
-                if _install.get("pin_version") else None
-            )
-            if _pinned_vid:
-                version = fetch_one(
-                    conn,
-                    "SELECT * FROM skill_versions WHERE skill_version_id = %s "
-                    "AND (bundle_status IS NULL OR bundle_status = 'ready')",
-                    (_pinned_vid,),
-                )
-            else:
-                version = fetch_one(
-                    conn,
-                    "SELECT * FROM skill_versions WHERE skill_id = %s AND is_published = 1 "
-                    "ORDER BY created_at DESC, skill_version_id DESC LIMIT 1",
-                    (skill_id,),
-                )
+            version = policy.get("version")
             if not version:
                 return json.dumps({"ok": False, "error": "未找到已发布版本"})
 
             result = run_skill_sync(
                 conn, skill_id=skill_id, version=dict(version),
-                input_text=test_input, user_id=user_id, is_admin=False,
-                lifecycle_enforcement="allow_non_active", run_purpose="studio_eval",
+                input_text=test_input, user_id=user_id, is_admin=caller_is_admin,
+                lifecycle_enforcement="active_published", run_purpose="studio_eval",
             )
 
         elapsed_ms = int((time.monotonic() - start_ts) * 1000)

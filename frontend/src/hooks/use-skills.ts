@@ -5,6 +5,12 @@ export function useSkillList(params?: {
   category?: string;
   status?: string;
   keyword?: string;
+  capability_type?: string;
+  execution_profile?: string;
+  visibility_scope?: string;
+  tag?: string;
+  sort_by?: "updated_at" | "created_at" | "name" | "category";
+  sort_order?: "asc" | "desc";
 }) {
   return useQuery({
     queryKey: ["skills", params],

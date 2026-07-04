@@ -879,6 +879,7 @@ export type SkillItem = {
   current_version?: string | null;
   published_version?: string | null;
   clinical_intent?: string | null;
+  tags?: string[];
   package_id?: string | null;
   package_source_type?: string | null;
   package_source_ref?: string | null;
@@ -1338,6 +1339,18 @@ export type SkillAssetImportedSkill = {
   [key: string]: unknown;
 };
 
+export type SkillAssetDistributionReceipt = {
+  schema_version?: string | null;
+  command_id?: string | null;
+  import_id?: string | null;
+  distribution_scope?: "system" | string | null;
+  actor_user_id?: string | null;
+  package_hash?: string | null;
+  created_at?: string | null;
+  skills?: Array<Record<string, unknown>>;
+  [key: string]: unknown;
+};
+
 export type SkillAssetImportRunResult = {
   schema_version?: string | null;
   ok: true;
@@ -1348,6 +1361,9 @@ export type SkillAssetImportRunResult = {
   manifest_path?: string | null;
   package_hash?: string | null;
   activated?: boolean;
+  distributed?: boolean;
+  distribution_scope?: "system" | string | null;
+  distribution_receipts?: SkillAssetDistributionReceipt[];
   skills?: SkillAssetImportedSkill[];
   warnings?: string[];
   [key: string]: unknown;
@@ -3124,12 +3140,31 @@ export async function downloadReviewReport(runId: string, format: "pdf" | "markd
   return response.blob();
 }
 
-export async function listSkills(filters?: { category?: string; status?: string; keyword?: string; include_run_summary?: boolean; active_published?: boolean; lifecycle_state?: "drift" | "replaced" }): Promise<SkillItem[]> {
+export async function listSkills(filters?: {
+  category?: string;
+  status?: string;
+  keyword?: string;
+  capability_type?: string;
+  execution_profile?: string;
+  visibility_scope?: string;
+  tag?: string;
+  sort_by?: "updated_at" | "created_at" | "name" | "category";
+  sort_order?: "asc" | "desc";
+  include_run_summary?: boolean;
+  active_published?: boolean;
+  lifecycle_state?: "drift" | "replaced";
+}): Promise<SkillItem[]> {
   return requestJson<SkillItem[]>(
     withQuery("/skills", {
       category: filters?.category,
       status: filters?.status,
       keyword: filters?.keyword,
+      capability_type: filters?.capability_type,
+      execution_profile: filters?.execution_profile,
+      visibility_scope: filters?.visibility_scope,
+      tag: filters?.tag,
+      sort_by: filters?.sort_by,
+      sort_order: filters?.sort_order,
       include_run_summary: filters?.include_run_summary ? "true" : undefined,
       active_published: filters?.active_published ? "true" : undefined,
       lifecycle_state: filters?.lifecycle_state,
@@ -3430,6 +3465,18 @@ export async function runSkillAssetImport(
     withQuery(`/skill-assets/imports/${encodeURIComponent(importId)}/import`, {
       dry_run: options?.dry_run === false ? "false" : "true",
       activate: options?.activate ? "true" : "false",
+    }),
+    { method: "POST" },
+  );
+}
+
+export async function distributeSkillAssetImport(
+  importId: string,
+  options?: { distribution_scope?: "system" },
+): Promise<SkillAssetImportRunResult> {
+  return requestJson<SkillAssetImportRunResult>(
+    withQuery(`/skill-assets/imports/${encodeURIComponent(importId)}/distribute`, {
+      distribution_scope: options?.distribution_scope ?? "system",
     }),
     { method: "POST" },
   );

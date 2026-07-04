@@ -36,7 +36,7 @@ from app.services.output_artifact_contract_service import (
     missing_required_artifacts,
 )
 from app.services.skill_predicates import is_skill_active_published, is_skill_drift
-from app.services.skill_runtime_policy import resolve_runtime_policy
+from app.services.skill_runtime_policy import published_ready_pin_version_sql, resolve_runtime_policy
 from app.services.trace_view_service import (
     PHASE1_TRACE_VERSION,
     build_general_run_trace_payload,
@@ -498,7 +498,7 @@ def list_general_skills(conn: Any, *, query: str = "", limit: int = _DEFAULT_LIM
            AND si.status = 'active'
         JOIN skill_versions sv
             ON sv.skill_version_id = COALESCE(
-                CASE WHEN si.pin_version THEN si.installed_version_id END,
+                {published_ready_pin_version_sql()},
                 (SELECT skill_version_id FROM skill_versions
                  WHERE skill_id = s.skill_id AND is_published = 1
                  ORDER BY created_at DESC, skill_version_id DESC LIMIT 1)
@@ -514,6 +514,7 @@ def list_general_skills(conn: Any, *, query: str = "", limit: int = _DEFAULT_LIM
                 OR s.visibility_scope = 'system'
                 OR si.user_id = %s
           )
+          AND sv.is_published = 1
           AND (sv.bundle_status IS NULL OR sv.bundle_status = 'ready')
         ORDER BY s.skill_id,
                  CASE
@@ -2445,7 +2446,7 @@ def _resolve_general_skill(
            AND si.status = 'active'
         JOIN skill_versions sv
             ON sv.skill_version_id = COALESCE(
-                CASE WHEN si.pin_version THEN si.installed_version_id END,
+                {published_ready_pin_version_sql()},
                 (SELECT skill_version_id FROM skill_versions
                  WHERE skill_id = s.skill_id AND is_published = 1
                  ORDER BY created_at DESC, skill_version_id DESC LIMIT 1)
@@ -2462,6 +2463,7 @@ def _resolve_general_skill(
                 OR s.visibility_scope = 'system'
                 OR si.user_id = %s
           )
+          AND sv.is_published = 1
           AND (sv.bundle_status IS NULL OR sv.bundle_status = 'ready')
         ORDER BY s.skill_id,
                  CASE

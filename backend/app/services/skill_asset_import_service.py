@@ -48,6 +48,7 @@ from app.skills_runtime.skillmd_parser import parse_skill_md
 logger = logging.getLogger(__name__)
 
 SKILL_ASSET_IMPORT_RESULT_SCHEMA_VERSION = "skill-asset-import-result/v1"
+SKILL_ASSET_DISTRIBUTION_RECEIPT_SCHEMA_VERSION = "skill-asset-distribution-receipt/v1"
 SKILL_ASSET_IMPORT_SOURCE_CHANNEL = "skill_asset_import"
 _VALID_IMPORT_STATUSES = {"pending", "installed", "activated", "failed"}
 
@@ -601,7 +602,7 @@ def _import_kb_docs(
             original_name=original_name,
             user_id=created_by,
             source_channel=SKILL_ASSET_IMPORT_SOURCE_CHANNEL,
-            visibility_scope="system",
+            visibility_scope="user",
             owner_user_id=created_by,
         )
         doc_meta = create_pending_kb_document(
@@ -609,7 +610,7 @@ def _import_kb_docs(
             file_record=file_record,
             doc_type=str(metadata.get("doc_type") or "other"),
             version_label=metadata.get("version_label"),
-            kb_tier=metadata.get("kb_tier"),
+            kb_tier="personal",
         )
         binding = metadata.get("binding") if isinstance(metadata.get("binding"), dict) else {}
         bind_existing_doc(
@@ -662,7 +663,7 @@ def _import_data_tables(
             original_name=original_name if original_name.lower().endswith(".csv") else f"{original_name}.csv",
             user_id=created_by,
             source_channel=SKILL_ASSET_IMPORT_SOURCE_CHANNEL,
-            visibility_scope="system",
+            visibility_scope="user",
             owner_user_id=created_by,
         )
         tables = import_csv_as_table(
@@ -679,6 +680,7 @@ def _import_data_tables(
                 "table_id": table.get("table_id"),
                 "pg_table_name": table.get("pg_table_name"),
                 "row_count": table.get("row_count"),
+                "source_file_id": file_record["file_id"],
             }
             for table in tables
         )
@@ -723,7 +725,7 @@ def _materialize_method_package(
                 "skill_kind": defaults["skill_kind"],
                 "domain_engine": defaults["domain_engine"],
                 "capability_type": defaults["capability_type"],
-                "visibility_scope": "system",
+                "visibility_scope": "user",
                 "owner_user_id": created_by,
                 "updated_by": created_by,
             },
@@ -1002,6 +1004,140 @@ def activate_verified_package_version(
     if hook_warning:
         warnings.append(hook_warning)
     return warnings
+
+
+def distribute_skill_asset_import(
+    conn: Any,
+    import_id: str,
+    *,
+    distribution_scope: str = "system",
+    distributed_by: str = "system",
+) -> dict[str, Any]:
+    """Promote an activated skill asset import to an explicit distribution scope.
+
+    1D-lite supports only system distribution. Import and activation remain
+    private/staged; this command is the single place that widens visibility for
+    imported skills and their bound runtime resources.
+    """
+    scope = str(distribution_scope or "").strip().lower()
+    if scope != "system":
+        raise SkillAssetImportError(f"unsupported_distribution_scope:{distribution_scope}")
+
+    row = _load_import_row(conn, import_id)
+    status = str(row.get("status") or "")
+    if status != "activated":
+        raise SkillAssetImportError("distribution_requires_activated_import")
+    result = loads_json(row.get("result_json"), {})
+    if not isinstance(result, dict):
+        raise SkillAssetImportError("activated_import_result_missing")
+
+    package_hash = str(result.get("package_hash") or row.get("package_hash") or "").strip()
+    command_id = f"skill_asset_distribution:{import_id}:{scope}:{package_hash or 'unknown'}"
+    now = utc_now_iso()
+    receipt_skills: list[dict[str, Any]] = []
+
+    for item in result.get("skills") or []:
+        if not isinstance(item, dict):
+            continue
+        skill_id = str(item.get("skill_id") or "").strip()
+        if not skill_id:
+            continue
+        previous_skill = fetch_one(
+            conn,
+            "SELECT visibility_scope FROM skills WHERE skill_id = %s",
+            (skill_id,),
+        ) or {}
+        execute(
+            conn,
+            """
+            UPDATE skills
+               SET visibility_scope = 'system',
+                   updated_by = %s,
+                   updated_at = %s
+             WHERE skill_id = %s
+            """,
+            (distributed_by, now, skill_id),
+        )
+
+        kb_doc_ids: list[str] = []
+        file_ids: list[str] = []
+        for doc in item.get("kb_docs") or []:
+            if not isinstance(doc, dict):
+                continue
+            doc_id = str(doc.get("doc_id") or "").strip()
+            file_id = str(doc.get("file_id") or "").strip()
+            if doc_id:
+                kb_doc_ids.append(doc_id)
+                execute(
+                    conn,
+                    """
+                    UPDATE kb_documents
+                       SET visibility_scope = 'system',
+                           kb_tier = 'system'
+                     WHERE doc_id = %s
+                    """,
+                    (doc_id,),
+                )
+            if file_id:
+                file_ids.append(file_id)
+
+        for table in item.get("data_tables") or []:
+            if not isinstance(table, dict):
+                continue
+            file_id = str(table.get("source_file_id") or "").strip()
+            if file_id:
+                file_ids.append(file_id)
+
+        seen_files: set[str] = set()
+        for file_id in file_ids:
+            if file_id in seen_files:
+                continue
+            seen_files.add(file_id)
+            execute(
+                conn,
+                "UPDATE files SET visibility_scope = 'system' WHERE file_id = %s",
+                (file_id,),
+            )
+
+        receipt_skills.append(
+            {
+                "skill_id": skill_id,
+                "previous_visibility_scope": previous_skill.get("visibility_scope"),
+                "new_visibility_scope": "system",
+                "kb_doc_ids": kb_doc_ids,
+                "file_ids": sorted(seen_files),
+                "data_table_ids": [
+                    str(table.get("table_id") or "")
+                    for table in item.get("data_tables") or []
+                    if isinstance(table, dict) and str(table.get("table_id") or "").strip()
+                ],
+            }
+        )
+
+    receipt = {
+        "schema_version": SKILL_ASSET_DISTRIBUTION_RECEIPT_SCHEMA_VERSION,
+        "command_id": command_id,
+        "import_id": import_id,
+        "distribution_scope": "system",
+        "actor_user_id": distributed_by,
+        "package_hash": package_hash or None,
+        "created_at": now,
+        "skills": receipt_skills,
+    }
+    existing_receipts = [
+        receipt_row
+        for receipt_row in result.get("distribution_receipts") or []
+        if isinstance(receipt_row, dict) and receipt_row.get("command_id") != command_id
+    ]
+    updated = {
+        **result,
+        "distributed": True,
+        "distribution_scope": "system",
+        "distribution_receipts": existing_receipts + [receipt],
+    }
+    _persist_import_result(conn, import_id, status="activated", result=updated)
+    conn.commit()
+    return updated
 
 
 def _persist_import_result(conn: Any, import_id: str, *, status: str, result: Mapping[str, Any]) -> None:

@@ -120,7 +120,7 @@ assert.deepEqual(
 assert.equal(isExportDryRunFailure({ ok: false, export_id: "export-1", error: "kb_source_file_missing:doc-1" }), true);
 assert.equal(exportStatusLabel("draft"), "待生成");
 assert.equal(exportStatusLabel("exported"), "已生成");
-assert.equal(importStatusLabel("installed"), "已安装，未激活");
+assert.equal(importStatusLabel("installed"), "已导入，未激活");
 
 const installedResult = {
   ok: true as const,

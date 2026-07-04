@@ -196,6 +196,23 @@ class TestOwnershipCheck(unittest.TestCase):
             _require_owner(MagicMock(), "t1", "user1")
 
 
+class TestSelectableSkills(unittest.TestCase):
+
+    @patch(f"{_SVC}.fetch_all")
+    def test_selectable_query_rejects_invalid_pinned_versions(self, mock_fetch_all):
+        from app.services.scheduled_task_service import list_selectable_skills
+
+        mock_fetch_all.return_value = []
+        result = list_selectable_skills(MagicMock(), "user-1")
+
+        self.assertEqual(result, [])
+        sql = mock_fetch_all.call_args.args[1]
+        self.assertIn("sv_pin.is_published = 1", sql)
+        self.assertIn("sv_pin.bundle_status", sql)
+        self.assertIn("AND sv.is_published = 1", sql)
+        self.assertNotIn("CASE WHEN si.pin_version THEN si.installed_version_id END", sql)
+
+
 class TestCreateValidation(unittest.TestCase):
 
     @patch(f"{_SVC}._publish_crud_event")

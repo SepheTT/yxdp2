@@ -908,6 +908,12 @@ def list_skills(
     include_run_summary: bool = False,
     active_published: bool = False,
     lifecycle_state: Optional[str] = None,
+    capability_type: Optional[str] = None,
+    execution_profile: Optional[str] = None,
+    visibility_scope: Optional[str] = None,
+    tag: Optional[str] = None,
+    sort_by: str = "updated_at",
+    sort_order: str = "desc",
 ) -> list[dict]:
     from app.services.visibility_policy import visibility_where
     vis_sql, vis_params = visibility_where(
@@ -925,6 +931,15 @@ def list_skills(
     if category:
         query += " AND skill_category = %s"
         params.append(category)
+    if capability_type:
+        query += " AND capability_type = %s"
+        params.append(capability_type)
+    if execution_profile:
+        query += " AND execution_profile = %s"
+        params.append(execution_profile)
+    if visibility_scope:
+        query += " AND visibility_scope = %s"
+        params.append(visibility_scope)
     if lifecycle_state == "replaced":
         query += " AND NULLIF(BTRIM(replaced_by_skill_id), '') IS NOT NULL"
     elif lifecycle_state == "drift":
@@ -956,12 +971,31 @@ def list_skills(
         )
         kw_pat = f"%{keyword}%"
         params.extend([kw_pat, kw_pat, kw_pat, kw_pat, kw_pat, kw_pat])
+    if tag:
+        query += (
+            " AND skill_id IN ("
+            "   SELECT ltag.skill_id FROM skill_market_listings ltag"
+            "   WHERE ltag.tags ILIKE %s"
+            " )"
+        )
+        params.append(f"%{tag}%")
     if analysis_only:
         query += " AND execution_profile = 'medical_strict' AND applicable_review_type != 'general_task' AND status = 'published' AND NULLIF(BTRIM(archived_at), '') IS NULL"
     if active_published:
         query += " AND status = 'published' AND NULLIF(BTRIM(archived_at), '') IS NULL"
 
-    query += " ORDER BY updated_at DESC"
+    sort_columns = {
+        "updated_at": "updated_at",
+        "created_at": "created_at",
+        "name": "skill_name",
+        "category": "skill_category",
+    }
+    if sort_by not in sort_columns:
+        raise ValueError("unsupported_sort_by")
+    direction = str(sort_order or "desc").strip().lower()
+    if direction not in {"asc", "desc"}:
+        raise ValueError("unsupported_sort_order")
+    query += f" ORDER BY {sort_columns[sort_by]} {direction.upper()}, skill_id ASC"
     rows = fetch_all(conn, query, tuple(params))
 
     # Batch-fetch latest and published versions in a single query
@@ -969,6 +1003,7 @@ def list_skills(
     latest_map: dict[str, str] = {}
     published_map: dict[str, str] = {}
     intent_map: dict[str, str] = {}
+    listing_tags_map: dict[str, list[str]] = {}
     # For launch_contract inference: store the "best" version row per skill
     _lc_version_map: dict[str, dict] = {}
     if skill_ids:
@@ -1026,6 +1061,25 @@ def list_skills(
             # Prefer published version for launch_contract, fallback to latest
             if sid not in _lc_version_map or (vr["is_published"] and vr["rn_pub"] == 1):
                 _lc_version_map[sid] = vr
+        listing_rows = fetch_all(
+            conn,
+            """
+            SELECT DISTINCT ON (skill_id) skill_id, tags
+            FROM skill_market_listings
+            WHERE skill_id = ANY(%s)
+            ORDER BY skill_id, (status = 'published') DESC, updated_at DESC NULLS LAST
+            """,
+            (skill_ids,),
+        )
+        for listing in listing_rows:
+            parsed_tags = loads_json(listing.get("tags"), [])
+            if not isinstance(parsed_tags, list):
+                parsed_tags = []
+            listing_tags_map[str(listing.get("skill_id"))] = [
+                str(value).strip()
+                for value in parsed_tags
+                if str(value or "").strip()
+            ]
 
     from app.services.launch_contract_service import infer_launch_contract
 
@@ -1037,6 +1091,7 @@ def list_skills(
         row["current_version"] = pub_ver if pub_ver else latest_map.get(sid)
         row["published_version"] = pub_ver
         row["clinical_intent"] = intent_map.get(sid)
+        row["tags"] = listing_tags_map.get(sid, [])
         row["launch_contract"] = infer_launch_contract(
             skill=row,
             version=_lc_version_map.get(sid),
@@ -1848,20 +1903,15 @@ def _create_general_skill(
 
     listing_id = None
     if not materialize_package:
-        # Auto-list in market + auto-install for system user
+        # Create a draft listing for later explicit market publish. Markdown import
+        # transfers/creates the skill; it does not grant market or system runtime access.
         now = utc_now_iso()
         listing_id = str(uuid.uuid4())
         execute(conn, """INSERT INTO skill_market_listings
                    (listing_id, skill_id, version_id, source_type, status, display_name,
                     created_at, updated_at)
-                   VALUES (%s, %s, %s, 'local', 'published', %s, %s, %s)""",
+                   VALUES (%s, %s, %s, 'local', 'draft', %s, %s, %s)""",
                 (listing_id, skill_id, version_id, skill_name, now, now))
-        install_id = str(uuid.uuid4())
-        execute(conn, """INSERT INTO skill_installs
-                   (install_id, user_id, listing_id, installed_skill_id,
-                    installed_version_id, pin_version, status, installed_at, updated_at)
-                   VALUES (%s, 'system', %s, %s, %s, %s, 'active', %s, %s)""",
-                (install_id, listing_id, skill_id, version_id, False, now, now))
 
     return {
         "skill_id": skill_id,
