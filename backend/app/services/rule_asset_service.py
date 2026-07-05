@@ -326,6 +326,90 @@ def list_rule_assets(conn: Any, collection_id: str, *, user_id: str, is_admin: b
     return [_serialize_rule_asset(row) for row in rows]
 
 
+def import_candidate(
+    conn: Any,
+    collection_id: str,
+    *,
+    rules: list[dict[str, Any]],
+    dictionaries: dict[str, Any],
+    source_traces: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    collection = fetch_one(conn, "SELECT * FROM rule_collections WHERE collection_id = %s", (collection_id,))
+    if not collection:
+        raise ValueError("RULE_COLLECTION_NOT_FOUND")
+    now = utc_now_iso()
+    source_traces = source_traces or {}
+    execute(
+        conn,
+        """
+        UPDATE rule_collections
+        SET draft_dictionaries_json = %s,
+            updated_at = %s
+        WHERE collection_id = %s
+        """,
+        (dumps_json(dictionaries), now, collection_id),
+    )
+
+    imported: list[dict[str, Any]] = []
+    for rule in rules:
+        if not isinstance(rule, dict):
+            continue
+        rule_id = _normalize_text(rule.get("rule_id") or rule.get("id"))
+        if not rule_id:
+            raise ValueError("rule_id_missing")
+        mapped_rule = {
+            "rule_code": _normalize_text(rule.get("rule_code")) or rule_id,
+            "rule_name": _normalize_text(rule.get("rule_name")) or rule_id,
+            "capability_type": _normalize_text(rule.get("capability_type")) or _normalize_text(collection.get("capability_type")),
+            "scope": _normalize_scope(rule.get("scope") or collection.get("scope") or "case"),
+            "severity": _normalize_text(rule.get("severity")) or "medium",
+            "evidence_grade": _normalize_text(rule.get("evidence_grade")) or None,
+            "alert_level": _normalize_text(rule.get("alert_level")) or None,
+            "rule_card_json": rule,
+            "source_trace": source_traces.get(rule_id) or {"source_refs": rule.get("source_refs") or []},
+        }
+        candidate_row_id = str(uuid.uuid4())
+        execute(
+            conn,
+            """
+            INSERT INTO rule_asset_candidate_rows(
+              candidate_row_id, collection_id, source_file_id, source_sheet_name, source_row_number,
+              raw_row_json, mapped_rule_json, review_status, review_note, published_rule_id, created_at, updated_at
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                candidate_row_id,
+                collection_id,
+                None,
+                None,
+                None,
+                dumps_json(rule),
+                dumps_json(mapped_rule),
+                "pending",
+                None,
+                None,
+                now,
+                now,
+            ),
+        )
+        imported.append(
+            {
+                "candidate_row_id": candidate_row_id,
+                "collection_id": collection_id,
+                "raw_row": rule,
+                "mapped_rule": mapped_rule,
+                "review_status": "pending",
+                "created_at": now,
+                "updated_at": now,
+            }
+        )
+    return {
+        "collection_id": collection_id,
+        "imported_count": len(imported),
+        "candidate_rows": imported,
+    }
+
+
 def import_rule_candidate_file(
     conn: Any,
     collection_id: str,
