@@ -504,6 +504,7 @@ skill_versions = Table(
     Column("output_object_types_json", Text),
     Column("snapshot_digest", String),
     Column("snapshot_path", Text),
+    Column("asset_source_mode", String),
     # Evidence Convergence Layer (ECL) per-skill config (private, nullable, opt-in)
     Column("evidence_convergence_json", Text),
     Column("tool_runtime_tools_json", Text),
@@ -1031,9 +1032,21 @@ rule_collections = Table(
     Column("scope", String, nullable=False, server_default="case"),
     Column("description", Text),
     Column("status", String, nullable=False, server_default="draft"),
+    Column("asset_doc_id", String, ForeignKey("kb_documents.doc_id")),
+    Column("version", String),
+    Column("content_hash", String),
+    Column("signed_by", String),
+    Column("signed_at", DateTime(timezone=True)),
+    Column("stale", Boolean, nullable=False, server_default="false"),
+    Column("clinical_dictionaries_json", Text),
+    Column("draft_dictionaries_json", Text),
     Column("owner_user_id", String, nullable=False, server_default="system"),
     Column("created_at", String, nullable=False),
     Column("updated_at", String, nullable=False),
+    CheckConstraint(
+        "status IN ('draft','in_review','signed','published','archived','deprecated')",
+        name="ck_rule_collections_status",
+    ),
     Index("idx_rule_collections_owner", "owner_user_id", "created_at"),
 )
 
@@ -1049,9 +1062,15 @@ rule_assets = Table(
     Column("severity", String, nullable=False),
     Column("rule_card_json", Text, nullable=False),
     Column("status", String, nullable=False, server_default="published"),
+    Column("evidence_grade", String),
+    Column("alert_level", String),
     Column("owner_user_id", String, nullable=False, server_default="system"),
     Column("created_at", String, nullable=False),
     Column("updated_at", String, nullable=False),
+    CheckConstraint(
+        "status IN ('draft','pending','published','rejected','deprecated')",
+        name="ck_rule_assets_status",
+    ),
     Index("idx_rule_assets_collection", "collection_id", "status"),
     Index("idx_rule_assets_code", "collection_id", "rule_code"),
 )
@@ -1068,6 +1087,8 @@ rule_asset_candidate_rows = Table(
     Column("mapped_rule_json", Text, nullable=False),
     Column("review_status", String, nullable=False, server_default="pending"),
     Column("review_note", Text),
+    Column("reviewer_user_id", String),
+    Column("reviewed_at", DateTime(timezone=True)),
     Column("published_rule_id", String, ForeignKey("rule_assets.rule_id")),
     Column("created_at", String, nullable=False),
     Column("updated_at", String, nullable=False),
@@ -2491,6 +2512,49 @@ def init_pg_tables() -> None:
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS last_dryrun_run_id VARCHAR",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS dryrun_approved_at TIMESTAMP",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS reasoning_schema_json TEXT",
+        "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS asset_source_mode VARCHAR",
+        "ALTER TABLE rule_collections ADD COLUMN IF NOT EXISTS asset_doc_id VARCHAR REFERENCES kb_documents(doc_id)",
+        "ALTER TABLE rule_collections ADD COLUMN IF NOT EXISTS version VARCHAR",
+        "ALTER TABLE rule_collections ADD COLUMN IF NOT EXISTS content_hash VARCHAR",
+        "ALTER TABLE rule_collections ADD COLUMN IF NOT EXISTS signed_by VARCHAR",
+        "ALTER TABLE rule_collections ADD COLUMN IF NOT EXISTS signed_at TIMESTAMPTZ",
+        "ALTER TABLE rule_collections ADD COLUMN IF NOT EXISTS stale BOOLEAN NOT NULL DEFAULT FALSE",
+        "ALTER TABLE rule_collections ADD COLUMN IF NOT EXISTS clinical_dictionaries_json TEXT",
+        "ALTER TABLE rule_collections ADD COLUMN IF NOT EXISTS draft_dictionaries_json TEXT",
+        "ALTER TABLE rule_assets ADD COLUMN IF NOT EXISTS evidence_grade VARCHAR",
+        "ALTER TABLE rule_assets ADD COLUMN IF NOT EXISTS alert_level VARCHAR",
+        "ALTER TABLE rule_asset_candidate_rows ADD COLUMN IF NOT EXISTS reviewer_user_id VARCHAR",
+        "ALTER TABLE rule_asset_candidate_rows ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ",
+        """DO $$ BEGIN
+            IF NOT EXISTS (
+                SELECT 1 FROM pg_constraint
+                WHERE conname = 'ck_rule_collections_status'
+                  AND conrelid = 'rule_collections'::regclass
+            ) AND (
+                SELECT COUNT(1)
+                FROM rule_collections
+                WHERE status NOT IN ('draft','in_review','signed','published','archived','deprecated')
+            ) = 0 THEN
+                ALTER TABLE rule_collections
+                    ADD CONSTRAINT ck_rule_collections_status
+                    CHECK (status IN ('draft','in_review','signed','published','archived','deprecated'));
+            END IF;
+        END $$""",
+        """DO $$ BEGIN
+            IF NOT EXISTS (
+                SELECT 1 FROM pg_constraint
+                WHERE conname = 'ck_rule_assets_status'
+                  AND conrelid = 'rule_assets'::regclass
+            ) AND (
+                SELECT COUNT(1)
+                FROM rule_assets
+                WHERE status NOT IN ('draft','pending','published','rejected','deprecated')
+            ) = 0 THEN
+                ALTER TABLE rule_assets
+                    ADD CONSTRAINT ck_rule_assets_status
+                    CHECK (status IN ('draft','pending','published','rejected','deprecated'));
+            END IF;
+        END $$""",
         "ALTER TABLE chart_qc_finding_cache ADD COLUMN IF NOT EXISTS facts_contract_id VARCHAR",
         "ALTER TABLE chart_qc_finding_cache ADD COLUMN IF NOT EXISTS last_accessed_at TIMESTAMP",
         "CREATE INDEX IF NOT EXISTS idx_chart_qc_finding_cache_contract ON chart_qc_finding_cache (facts_contract_id, catalog_hash)",
