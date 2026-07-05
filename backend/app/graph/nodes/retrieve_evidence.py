@@ -209,6 +209,47 @@ def _append_evidence_candidates(finding: dict[str, Any], candidates: list[dict])
     finding["_evidence_candidates"] = merged
 
 
+def _asset_source_ref_candidates(finding: dict[str, Any]) -> list[dict[str, Any]]:
+    candidates = finding.get("_evidence_candidates")
+    if not isinstance(candidates, list):
+        return []
+    result: list[dict[str, Any]] = []
+    for item in candidates:
+        if not isinstance(item, dict):
+            continue
+        ref = item.get("structured_asset_ref")
+        source = str(item.get("_evidence_source") or item.get("source_scope") or "").lower()
+        if source == "kb" and isinstance(ref, dict) and ref:
+            result.append(item)
+    return result
+
+
+def _dedupe_trace_hits(items: list[dict]) -> list[dict]:
+    seen: set[tuple[str, str, str]] = set()
+    deduped: list[dict] = []
+    for item in items:
+        key = (
+            str(item.get("_evidence_source") or item.get("source_scope") or ""),
+            str(item.get("doc_id") or item.get("source_id") or ""),
+            str(item.get("chunk_id") or item.get("source_chunk_id") or item.get("paragraph_id") or ""),
+        )
+        if key in seen:
+            continue
+        seen.add(key)
+        deduped.append(item)
+    return deduped
+
+
+def _evidence_source_with_asset_candidates(base_source: str, asset_candidates: list[dict]) -> str:
+    if not asset_candidates:
+        return base_source
+    if base_source in {"", "none"}:
+        return "asset_source_refs"
+    if "kb" in base_source:
+        return base_source
+    return f"{base_source}+asset_source_refs"
+
+
 def _finding_rule_refs(finding: dict[str, Any]) -> list[str]:
     refs: list[str] = []
     for raw in (finding.get("rule_ref"), finding.get("source_rule_ref")):
@@ -913,24 +954,32 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
             }
 
         if use_skill_run_mock_fast_path:
+            asset_candidates = _asset_source_ref_candidates(finding)
             selected_hits, query_terms, query = _select_mock_case_hits(finding, mock_case_hits)
             _append_evidence_candidates(finding, selected_hits)
+            trace_hits = _dedupe_trace_hits(selected_hits + asset_candidates)
+            evidence_source = _evidence_source_with_asset_candidates(
+                "case" if selected_hits else "none",
+                asset_candidates,
+            )
             return finding, selected_hits, {
                 "finding_id": finding_id,
                 "query": query,
-                "evidence_source": "case" if selected_hits else "none",
+                "evidence_source": evidence_source,
                 "retrieval_path": "mock_case_fast_path",
                 "kb_scope": "skipped_in_mock",
                 "skill_kb_binding_count": 0,
                 "skill_kb_hit_count": 0,
                 "vector_backend": getattr(settings, "vector_backend", "mock"),
                 "kb_noisy_filtered_count": 0,
-                "candidate_chunk_ids": [item.get("chunk_id") for item in selected_hits],
+                "candidate_chunk_ids": [item.get("chunk_id") or item.get("source_chunk_id") for item in trace_hits],
                 "case_candidate_count": len(selected_hits),
-                "kb_candidate_count": 0,
-                "kb_selected_doc_count": 0,
-                "kb_available_doc_count": 0,
+                "kb_candidate_count": len(asset_candidates),
+                "kb_selected_doc_count": len({str(item.get("doc_id") or item.get("source_id") or "") for item in asset_candidates if str(item.get("doc_id") or item.get("source_id") or "")}),
+                "kb_available_doc_count": len({str(item.get("doc_id") or item.get("source_id") or "") for item in asset_candidates if str(item.get("doc_id") or item.get("source_id") or "")}),
                 "kb_medication_specific_count": 0,
+                "asset_source_ref_candidate_count": len(asset_candidates),
+                "asset_source_refs_injected": bool(asset_candidates),
                 "rerank_rationale": (
                     f"skill_runs mock path selected {len(selected_hits)} case chunks from local parsed text"
                 ),
@@ -1124,17 +1173,22 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
         )
         selected_hits = selected_hits[:8]
 
+        asset_candidates = _asset_source_ref_candidates(finding)
         _append_evidence_candidates(finding, selected_hits)
+        trace_hits = _dedupe_trace_hits(selected_hits + asset_candidates)
+        evidence_source = _evidence_source_with_asset_candidates(evidence_source, asset_candidates)
         kb_selected_docs = {
             _doc_title_key(str(item.get("doc_title") or ""))
-            for item in selected_hits
-            if item.get("_evidence_source") == "kb" and _doc_title_key(str(item.get("doc_title") or ""))
+            for item in trace_hits
+            if str(item.get("_evidence_source") or item.get("source_scope") or "").lower() == "kb"
+            and _doc_title_key(str(item.get("doc_title") or ""))
         }
         kb_available_docs = {
             _doc_title_key(str(item.get("doc_title") or ""))
             for item in hits
             if item.get("_evidence_source") == "kb" and _doc_title_key(str(item.get("doc_title") or ""))
         }
+        kb_available_docs.update(kb_selected_docs)
         trace_entry = {
             "finding_id": finding_id,
             "query": query,
@@ -1145,16 +1199,18 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
             "skill_kb_hit_count": len(f_kb_hits),
             "vector_backend": settings.vector_backend,
             "kb_noisy_filtered_count": kb_noisy_filtered_count,
-            "candidate_chunk_ids": [item.get("chunk_id") for item in selected_hits],
-            "case_candidate_count": len([item for item in selected_hits if item.get("_evidence_source") == "case"]),
-            "kb_candidate_count": len([item for item in selected_hits if item.get("_evidence_source") == "kb"]),
+            "candidate_chunk_ids": [item.get("chunk_id") or item.get("source_chunk_id") for item in trace_hits],
+            "case_candidate_count": len([item for item in trace_hits if item.get("_evidence_source") == "case"]),
+            "kb_candidate_count": len([item for item in trace_hits if str(item.get("_evidence_source") or item.get("source_scope") or "").lower() == "kb"]),
             "kb_selected_doc_count": len(kb_selected_docs),
             "kb_available_doc_count": len(kb_available_docs),
+            "asset_source_ref_candidate_count": len(asset_candidates),
+            "asset_source_refs_injected": bool(asset_candidates),
             "kb_medication_specific_count": len(
                 [
                     item
-                    for item in selected_hits
-                    if item.get("_evidence_source") == "kb"
+                    for item in trace_hits
+                    if str(item.get("_evidence_source") or item.get("source_scope") or "").lower() == "kb"
                     and (
                         target_medication
                         and any(

@@ -607,13 +607,21 @@ def _has_ppi_dsl_rule_overrides(state: dict[str, Any]) -> bool:
     return isinstance(dsl, dict) and bool(dsl.get("rules"))
 
 
-def _append_asset_mode_override_warning(state: dict[str, Any]) -> None:
+def _has_ppi_authoring_overrides(state: dict[str, Any]) -> bool:
+    authoring_bundle = state.get("skill_authoring_bundle")
+    if not isinstance(authoring_bundle, dict):
+        return False
+    review_bundle = authoring_bundle.get(REVIEW_TYPE)
+    return isinstance(review_bundle, dict) and bool(review_bundle.get("clinical_dictionaries"))
+
+
+def _append_asset_mode_warning(state: dict[str, Any], warning_type: str) -> None:
     warnings = state.setdefault("warnings", [])
-    if any(isinstance(item, dict) and item.get("type") == "asset_mode_ignored_dsl_overrides" for item in warnings):
+    if any(isinstance(item, dict) and item.get("type") == warning_type for item in warnings):
         return
     warnings.append(
         {
-            "type": "asset_mode_ignored_dsl_overrides",
+            "type": warning_type,
             "review_type": REVIEW_TYPE,
         }
     )
@@ -1893,7 +1901,9 @@ def run_ppi_rule_engine(state: dict[str, Any]) -> tuple[list[dict[str, Any]], di
         }
         clinical_dictionaries = asset_source["dictionaries"]
         if _has_ppi_dsl_rule_overrides(state):
-            _append_asset_mode_override_warning(state)
+            _append_asset_mode_warning(state, "asset_mode_ignored_dsl_overrides")
+        if _has_ppi_authoring_overrides(state):
+            _append_asset_mode_warning(state, "asset_mode_ignored_authoring_overrides")
     else:
         rules = _state_rule_specs(state)
         clinical_dictionaries = _clinical_dictionaries_from_state(state)

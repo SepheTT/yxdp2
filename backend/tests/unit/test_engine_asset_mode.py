@@ -57,6 +57,9 @@ class EngineAssetModeTests(unittest.TestCase):
         findings, _summary = run_ppi_rule_engine(state)
 
         self.assertEqual([item["rule_id"] for item in findings], ["asset_dictionary_only_v1"])
+        self.assertTrue(
+            any(item.get("type") == "asset_mode_ignored_authoring_overrides" for item in state.get("warnings", []))
+        )
 
     def test_legacy_mode_unchanged(self) -> None:
         state = ppi_patient_state()

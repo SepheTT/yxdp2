@@ -727,7 +727,12 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
             )
             continue
 
-        if row_source not in {"selected", "explicit"} and int(row.get("bound_doc_count") or 0) <= 0:
+        row_asset_source_mode = str(row.get("asset_source_mode") or "").strip()
+        if (
+            row_source not in {"selected", "explicit"}
+            and row_asset_source_mode != "asset"
+            and int(row.get("bound_doc_count") or 0) <= 0
+        ):
             fallback = _find_bound_doc_fallback_skill(conn, review_type)
             if fallback and int(fallback.get("bound_doc_count") or 0) > 0:
                 row = fallback

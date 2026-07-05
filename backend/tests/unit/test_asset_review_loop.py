@@ -225,6 +225,17 @@ class AssetReviewLoopTests(unittest.TestCase):
                 self._publish(conn, collection_id)
             conn.rollback()
 
+    def test_publish_revalidates_source_ref_quote_hash(self) -> None:
+        rule = self._rule("asset-review-bad-quote-hash-v1")
+        rule["source_refs"][0]["quote_hash"] = "sha256:not-the-real-hash"
+        with get_conn() as conn:
+            collection_id, candidate_ids, _payload = self._create_imported_collection(conn, rules=[rule])
+            self._review(conn, collection_id, candidate_ids, "approved")
+            self._sign(conn, collection_id)
+            with self.assertRaisesRegex(ValueError, "SOURCE_REF_QUOTE_HASH_MISMATCH"):
+                self._publish(conn, collection_id)
+            conn.rollback()
+
     def test_sign_requires_clinical_reviewer_and_zero_pending(self) -> None:
         with get_conn() as conn:
             collection_id, candidate_ids, _payload = self._create_imported_collection(conn)

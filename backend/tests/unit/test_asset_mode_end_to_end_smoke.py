@@ -84,6 +84,11 @@ class AssetModeEndToEndSmokeTests(unittest.TestCase):
             bound = bind_evidence_node(retrieved)
 
         self.assertFalse((bound.get("flags") or {}).get("blocked"), bound.get("errors"))
+        trace = bound["retrieval_trace"][0]
+        self.assertEqual(trace["evidence_source"], "asset_source_refs")
+        self.assertTrue(trace["asset_source_refs_injected"])
+        self.assertEqual(trace["asset_source_ref_candidate_count"], 1)
+        self.assertEqual(trace["kb_candidate_count"], 1)
         self.assertEqual(bound["skill_meta_bundle"][PPI_REVIEW_TYPE]["asset_source_mode"], "asset")
         audit_items = [
             item for item in bound["skill_version_bundle"]

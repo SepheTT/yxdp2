@@ -11,6 +11,7 @@ from app.services.library_file_service import get_file_or_raise
 from app.services.knowledge_asset_service import register_asset_identity
 from app.skills_runtime.prescription_review_engine.asset_loader import compute_asset_content_hash
 from app.skills_runtime.prescription_review_engine.facts import CLINICAL_DICTIONARY_FILES
+from app.skills_runtime.structured_asset_provenance import quote_hash
 
 ALLOWED_RULE_SCOPES = {"case", "general"}
 ALLOWED_COLLECTION_STATUSES = {"draft", "in_review", "signed", "published", "archived", "deprecated"}
@@ -60,6 +61,28 @@ def _risk_level_from_severity(severity: str) -> str:
     if normalized in {"B", "MEDIUM", "中", "中等"}:
         return "medium"
     return "low"
+
+
+def _source_ref_hash_matches(quote: str, expected_hash: str) -> bool:
+    expected = _normalize_text(expected_hash)
+    if expected.startswith("sha256:"):
+        expected = expected.split(":", 1)[1]
+    actual = quote_hash(quote)
+    if actual.startswith("sha256:"):
+        actual = actual.split(":", 1)[1]
+    return bool(quote) and bool(expected) and actual == expected
+
+
+def _validate_source_ref_quote_hashes(rule_id: str, rule_card: dict[str, Any]) -> None:
+    refs = rule_card.get("source_refs") if isinstance(rule_card.get("source_refs"), list) else []
+    for index, source_ref in enumerate(refs, start=1):
+        if not isinstance(source_ref, dict):
+            continue
+        quote = _normalize_text(source_ref.get("quote_text") or source_ref.get("text") or source_ref.get("source_text"))
+        expected_hash = _normalize_text(source_ref.get("quote_hash"))
+        if quote and expected_hash and not _source_ref_hash_matches(quote, expected_hash):
+            chunk_id = _normalize_text(source_ref.get("source_chunk_id") or source_ref.get("chunk_id")) or str(index)
+            raise ValueError(f"SOURCE_REF_QUOTE_HASH_MISMATCH:{rule_id}:{chunk_id}")
 
 
 def _require_owner(row: dict[str, Any] | None, *, user_id: str, is_admin: bool) -> dict[str, Any]:
@@ -746,6 +769,7 @@ def publish_rule_candidates(
             rule_card_json["rule_id"] = target_rule_id
         source_trace = mapped_rule.get("source_trace") or {}
         existing_rule_id = target_rule_id
+        _validate_source_ref_quote_hashes(existing_rule_id, rule_card_json)
 
         existing = fetch_one(conn, "SELECT rule_id FROM rule_assets WHERE rule_id = %s", (target_rule_id,))
         if not existing and not card_rule_id and rule_code:
@@ -916,6 +940,8 @@ def publish_rule_candidates(
     rules_payload = _published_rule_payload(conn, collection_id)
     if not rules_payload:
         raise ValueError("NO_PUBLISHED_RULES")
+    for rule_id, rule_card in rules_payload.items():
+        _validate_source_ref_quote_hashes(rule_id, rule_card)
     content_hash = compute_asset_content_hash(rules=rules_payload, dictionaries=dictionaries)
     same_content = bool(_normalize_text(collection.get("content_hash")) == content_hash)
     version = _next_asset_version(collection.get("version"), same_content=same_content)
