@@ -180,16 +180,16 @@ class AssetReviewLoopTests(unittest.TestCase):
                 SELECT candidate_row_id, review_status, review_note, reviewer_user_id, reviewed_at
                 FROM rule_asset_candidate_rows
                 WHERE collection_id = %s
-                ORDER BY created_at ASC
                 """,
                 (collection_id,),
             )
-        self.assertEqual(rows[0]["review_status"], "approved")
-        self.assertEqual(rows[0]["review_note"], "looks good")
-        self.assertEqual(rows[0]["reviewer_user_id"], self.user_id)
-        self.assertIsNotNone(rows[0]["reviewed_at"])
-        self.assertEqual(rows[1]["review_status"], "rejected")
-        self.assertEqual(rows[1]["review_note"], "not enough evidence")
+        rows_by_id = {row["candidate_row_id"]: row for row in rows}
+        self.assertEqual(rows_by_id[candidate_ids[0]]["review_status"], "approved")
+        self.assertEqual(rows_by_id[candidate_ids[0]]["review_note"], "looks good")
+        self.assertEqual(rows_by_id[candidate_ids[0]]["reviewer_user_id"], self.user_id)
+        self.assertIsNotNone(rows_by_id[candidate_ids[0]]["reviewed_at"])
+        self.assertEqual(rows_by_id[candidate_ids[1]]["review_status"], "rejected")
+        self.assertEqual(rows_by_id[candidate_ids[1]]["review_note"], "not enough evidence")
 
     def test_publish_only_approved_rows(self) -> None:
         with get_conn() as conn:
@@ -209,12 +209,13 @@ class AssetReviewLoopTests(unittest.TestCase):
             assets = fetch_all(conn, "SELECT rule_id FROM rule_assets WHERE collection_id = %s ORDER BY rule_id", (collection_id,))
             candidates = fetch_all(
                 conn,
-                "SELECT candidate_row_id, review_status FROM rule_asset_candidate_rows WHERE collection_id = %s ORDER BY created_at ASC",
+                "SELECT candidate_row_id, review_status FROM rule_asset_candidate_rows WHERE collection_id = %s",
                 (collection_id,),
             )
         self.assertEqual([row["rule_id"] for row in assets], ["asset-review-publish-approved-v1"])
-        self.assertEqual(candidates[0]["review_status"], "published")
-        self.assertEqual(candidates[1]["review_status"], "rejected")
+        candidates_by_id = {row["candidate_row_id"]: row for row in candidates}
+        self.assertEqual(candidates_by_id[candidate_ids[0]]["review_status"], "published")
+        self.assertEqual(candidates_by_id[candidate_ids[1]]["review_status"], "rejected")
 
     def test_publish_requires_signed_collection(self) -> None:
         with get_conn() as conn:

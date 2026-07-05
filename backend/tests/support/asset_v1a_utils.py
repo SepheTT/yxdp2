@@ -8,7 +8,10 @@ from datetime import datetime, timezone
 from typing import Any
 
 from app.core.database import execute, fetch_one, utc_now_iso
-from app.skills_runtime.prescription_review_engine.facts import load_builtin_clinical_dictionaries
+from app.skills_runtime.prescription_review_engine.facts import (
+    CLINICAL_DICTIONARY_FILES,
+    load_builtin_clinical_dictionaries,
+)
 
 
 PPI_REVIEW_TYPE = "ppi_medication_review"
@@ -86,6 +89,27 @@ def builtin_dictionaries_with_virtual_ppi_alias(alias: str = "虚拟PPI") -> dic
         }
     )
     return dictionaries
+
+
+def legacy_ppi_asset_payload_from_state(
+    state: dict[str, Any] | None = None,
+) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
+    """Convert the exact legacy PPI runtime inputs for a state into asset payloads."""
+    from app.skills_runtime.prescription_review_engine.engine import (
+        _clinical_dictionaries_from_state,
+        _state_rule_specs,
+    )
+
+    runtime_state = copy.deepcopy(state or {})
+    rules = copy.deepcopy(_state_rule_specs(runtime_state))
+    dictionaries = copy.deepcopy(_clinical_dictionaries_from_state(runtime_state))
+    missing = sorted(key for key in CLINICAL_DICTIONARY_FILES if key not in dictionaries)
+    if missing:
+        raise AssertionError(f"legacy clinical dictionary keyset incomplete: {missing}")
+    for rule_id, rule_card in rules.items():
+        if str(rule_card.get("rule_id") or rule_card.get("id") or "") != str(rule_id):
+            raise AssertionError(f"legacy rule id mismatch: {rule_id}")
+    return rules, dictionaries
 
 
 def ppi_patient_state(raw_name: str = "奥美拉唑肠溶胶囊") -> dict[str, Any]:
