@@ -1115,7 +1115,82 @@ export type RuleCollectionOption = {
   scope?: string | null;
   description?: string | null;
   status?: string | null;
+  owner_user_id?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  signed_by?: string | null;
+  signed_at?: string | null;
+  version?: string | null;
+  content_hash?: string | null;
+  asset_doc_id?: string | null;
+  candidate_count?: number | null;
   published_rule_count?: number | null;
+};
+
+export type RuleAssetCandidateRow = {
+  candidate_row_id: string;
+  collection_id: string;
+  source_file_id?: string | null;
+  source_sheet_name?: string | null;
+  source_row_number?: number | null;
+  raw_row: Record<string, unknown>;
+  mapped_rule: Record<string, unknown>;
+  review_status: "pending" | "approved" | "published" | "rejected" | string;
+  review_note?: string | null;
+  reviewer_user_id?: string | null;
+  reviewed_at?: string | null;
+  published_rule_id?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+};
+
+export type RuleAssetItem = {
+  rule_id: string;
+  collection_id: string;
+  rule_code?: string | null;
+  rule_name: string;
+  capability_type?: string | null;
+  scope?: string | null;
+  severity: string;
+  evidence_grade?: string | null;
+  alert_level?: string | null;
+  rule_card_json: Record<string, unknown>;
+  status: string;
+  owner_user_id?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+};
+
+export type RuleCollectionDetail = {
+  collection: RuleCollectionOption & Record<string, unknown>;
+  candidate_rows: RuleAssetCandidateRow[];
+  rules: RuleAssetItem[];
+};
+
+export type RuleCandidateReviewResult = {
+  collection_id: string;
+  review_status: string;
+  reviewed_count: number;
+  candidate_row_ids: string[];
+  reviewer_user_id: string;
+  reviewed_at: string;
+};
+
+export type RuleCollectionSignResult = {
+  collection_id: string;
+  status: string;
+  signed_by: string;
+  signed_at: string;
+  owner_user_id?: string | null;
+};
+
+export type RuleAssetPublishResult = {
+  collection_id: string;
+  published_count: number;
+  asset_doc_id?: string | null;
+  version?: string | null;
+  content_hash?: string | null;
+  rules: RuleAssetItem[];
 };
 
 export type SkillVersion = {
@@ -7502,6 +7577,43 @@ export async function getSkillRunConfig(skillId: string): Promise<SkillRunConfig
 export async function listRuleCollections(): Promise<RuleCollectionOption[]> {
   const resp = await requestJson<{ items: RuleCollectionOption[] }>("/rule-assets/collections");
   return resp.items ?? [];
+}
+
+export async function getRuleCollectionDetail(collectionId: string): Promise<RuleCollectionDetail> {
+  return requestJson<RuleCollectionDetail>(`/rule-assets/collections/${encodeURIComponent(collectionId)}`);
+}
+
+export async function reviewRuleAssetCandidateRows(
+  collectionId: string,
+  payload: {
+    candidate_row_ids: string[];
+    review_status: "approved" | "rejected";
+    review_note?: string | null;
+  },
+): Promise<RuleCandidateReviewResult> {
+  return requestJson<RuleCandidateReviewResult>(
+    `/rule-assets/collections/${encodeURIComponent(collectionId)}/candidate-rows/review`,
+    { method: "PATCH", body: JSON.stringify(payload) },
+  );
+}
+
+export async function signRuleCollection(
+  collectionId: string,
+): Promise<RuleCollectionSignResult> {
+  return requestJson<RuleCollectionSignResult>(
+    `/rule-assets/collections/${encodeURIComponent(collectionId)}/sign`,
+    { method: "POST", body: JSON.stringify({ clinical_reviewer_confirmed: true }) },
+  );
+}
+
+export async function publishRuleAssetCollection(
+  collectionId: string,
+  candidateRowIds: string[] = [],
+): Promise<RuleAssetPublishResult> {
+  return requestJson<RuleAssetPublishResult>(
+    `/rule-assets/collections/${encodeURIComponent(collectionId)}/publish`,
+    { method: "POST", body: JSON.stringify({ candidate_row_ids: candidateRowIds }) },
+  );
 }
 
 export async function createUnifiedSkillRun(
