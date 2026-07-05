@@ -503,7 +503,7 @@ def _find_selected_published_skill(
                    sv.output_object_types_json,
                    sv.clinical_intent, sv.logic_notes, sv.method_compile_hash,
                    sv.facts_contract_id, sv.catalog_id, sv.catalog_version,
-                   sv.catalog_hash, sv.report_template_id,
+                   sv.catalog_hash, sv.report_template_id, sv.asset_source_mode,
                    COALESCE(kb.bound_doc_count, 0) AS bound_doc_count
             FROM skill_versions sv
             JOIN skills s ON s.skill_id = sv.skill_id
@@ -534,7 +534,7 @@ def _find_selected_published_skill(
                sv.output_object_types_json,
                sv.clinical_intent, sv.logic_notes, sv.method_compile_hash,
                sv.facts_contract_id, sv.catalog_id, sv.catalog_version,
-               sv.catalog_hash, sv.report_template_id,
+               sv.catalog_hash, sv.report_template_id, sv.asset_source_mode,
                COALESCE(kb.bound_doc_count, 0) AS bound_doc_count
         FROM skill_versions sv
         JOIN skills s ON s.skill_id = sv.skill_id
@@ -567,7 +567,7 @@ def _find_auto_published_skill(conn, review_type: str) -> dict | None:
                sv.output_object_types_json,
                sv.clinical_intent, sv.logic_notes, sv.method_compile_hash,
                sv.facts_contract_id, sv.catalog_id, sv.catalog_version,
-               sv.catalog_hash, sv.report_template_id,
+               sv.catalog_hash, sv.report_template_id, sv.asset_source_mode,
                COALESCE(kb.bound_doc_count, 0) AS bound_doc_count
         FROM skill_versions sv
         JOIN skills s ON s.skill_id = sv.skill_id
@@ -611,7 +611,7 @@ def _find_explicit_version_for_run(conn, version_id: str) -> dict | None:
                sv.output_object_types_json,
                sv.clinical_intent, sv.logic_notes, sv.method_compile_hash,
                sv.facts_contract_id, sv.catalog_id, sv.catalog_version,
-               sv.catalog_hash, sv.report_template_id,
+               sv.catalog_hash, sv.report_template_id, sv.asset_source_mode,
                COALESCE(kb.bound_doc_count, 0) AS bound_doc_count
         FROM skill_versions sv
         JOIN skills s ON s.skill_id = sv.skill_id
@@ -642,7 +642,7 @@ def _find_bound_doc_fallback_skill(conn, review_type: str) -> dict | None:
                sv.output_object_types_json,
                sv.clinical_intent, sv.logic_notes, sv.method_compile_hash,
                sv.facts_contract_id, sv.catalog_id, sv.catalog_version,
-               sv.catalog_hash, sv.report_template_id,
+               sv.catalog_hash, sv.report_template_id, sv.asset_source_mode,
                COALESCE(kb.bound_doc_count, 0) AS bound_doc_count
         FROM skill_versions sv
         JOIN skills s ON s.skill_id = sv.skill_id
@@ -814,6 +814,7 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
             "validation_result": str(row.get("validation_result") or ""),
             "bound_doc_count": int(row.get("bound_doc_count") or 0),
             "row_source": row_source,
+            "asset_source_mode": str(row.get("asset_source_mode") or "") or None,
             "actionable_rule_count": actionable_rule_count,
             "artifact_rule_count": artifact_rule_count,
             "skill_scope": str(row.get("skill_scope") or ""),
@@ -913,6 +914,8 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
                 skill_meta_bundle[review_type]["clinical_intent"] = str(runtime_context.get("clinical_intent") or "")
                 skill_meta_bundle[review_type]["logic_notes"] = str(runtime_context.get("logic_notes") or "")
                 skill_meta_bundle[review_type]["runtime_bundle_source"] = "review_artifact_output"
+            elif str(row.get("asset_source_mode") or "").strip() == "asset":
+                skill_meta_bundle[review_type]["reasoning_mode"] = "rule_based"
             elif actionable_rule_count > 0:
                 skill_meta_bundle[review_type]["reasoning_mode"] = "rule_based"
             else:

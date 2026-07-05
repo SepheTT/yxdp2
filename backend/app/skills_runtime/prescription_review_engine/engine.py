@@ -587,6 +587,37 @@ def _clinical_dictionaries_from_state(state: dict[str, Any]) -> dict[str, Any]:
     return load_builtin_clinical_dictionaries()
 
 
+def _asset_rule_source_from_state(state: dict[str, Any]) -> dict[str, Any] | None:
+    asset_source = state.get("asset_rule_source")
+    if not isinstance(asset_source, dict):
+        return None
+    rules = asset_source.get("rules")
+    dictionaries = asset_source.get("dictionaries")
+    if not isinstance(rules, dict) or not isinstance(dictionaries, dict):
+        return None
+    return asset_source
+
+
+def _has_ppi_dsl_rule_overrides(state: dict[str, Any]) -> bool:
+    bundle = state.get("skill_dsl_bundle") or {}
+    if not isinstance(bundle, dict):
+        return False
+    dsl = bundle.get(REVIEW_TYPE)
+    return isinstance(dsl, dict) and bool(dsl.get("rules"))
+
+
+def _append_asset_mode_override_warning(state: dict[str, Any]) -> None:
+    warnings = state.setdefault("warnings", [])
+    if any(isinstance(item, dict) and item.get("type") == "asset_mode_ignored_dsl_overrides" for item in warnings):
+        return
+    warnings.append(
+        {
+            "type": "asset_mode_ignored_dsl_overrides",
+            "review_type": REVIEW_TYPE,
+        }
+    )
+
+
 def _rule_evaluation(rule: dict[str, Any]) -> dict[str, Any] | None:
     evaluation = rule.get("evaluation")
     return evaluation if isinstance(evaluation, dict) else None
@@ -1852,9 +1883,20 @@ def _rule_evidence_fields(rule: dict[str, Any]) -> list[str]:
 
 
 def run_ppi_rule_engine(state: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    rules = _state_rule_specs(state)
+    asset_source = _asset_rule_source_from_state(state)
+    if asset_source is not None:
+        rules = {
+            str(rule_id): dict(rule)
+            for rule_id, rule in asset_source["rules"].items()
+            if isinstance(rule, dict)
+        }
+        clinical_dictionaries = asset_source["dictionaries"]
+        if _has_ppi_dsl_rule_overrides(state):
+            _append_asset_mode_override_warning(state)
+    else:
+        rules = _state_rule_specs(state)
+        clinical_dictionaries = _clinical_dictionaries_from_state(state)
     validate_rule_pack_operator_specs(rules)
-    clinical_dictionaries = _clinical_dictionaries_from_state(state)
     product_id = _text(state.get("product_id")) or PRODUCT_ID
     patients = _as_records(state.get("table_patient_facts") or [])
     findings: list[dict[str, Any]] = []

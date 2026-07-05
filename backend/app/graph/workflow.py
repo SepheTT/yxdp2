@@ -507,7 +507,7 @@ class ReviewWorkflow:
         graph.add_node("run_reasoning_units", _wrap("run_reasoning_units", run_reasoning_units))
         graph.add_node(
             "run_prescription_review_engine",
-            _wrap("run_prescription_review_engine", run_prescription_review_engine),
+            _wrap("run_prescription_review_engine", lambda state: run_prescription_review_engine(state, conn=conn)),
         )
         graph.add_node("retrieve_evidence", _wrap("retrieve_evidence", node_retrieve_evidence))
         graph.add_node("bind_evidence", _wrap("bind_evidence", bind_evidence_node))
