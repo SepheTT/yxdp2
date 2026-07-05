@@ -1232,7 +1232,7 @@ def recommend_kb_docs_for_skill(conn, skill_id: str, *, limit: int = 10) -> list
     # Get already bound doc_ids
     bound = fetch_all(
         conn,
-        "SELECT doc_id FROM skill_kb_bindings WHERE skill_id = %s",
+        "SELECT doc_id FROM skill_kb_bindings WHERE skill_id = %s AND COALESCE(binding_role, 'reference') <> 'asset'",
         (skill_id,),
     )
     bound_ids = {str(row["doc_id"]) for row in bound}

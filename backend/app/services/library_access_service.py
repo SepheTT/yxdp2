@@ -178,6 +178,49 @@ def resolve_readable_doc_ids_for_skill(
     return list(readable & bound)
 
 
+def resolve_asset_doc_ids_for_skill(
+    conn,
+    skill_id: str,
+    *,
+    user_id: str,
+    is_admin: bool = False,
+    department_id: Optional[str] = None,
+) -> set[str]:
+    """Return distilled asset doc_ids bound to a skill through the asset role.
+
+    This is intentionally separate from readable reference resolution: asset
+    identity documents are not searchable text references.
+    """
+    department = department_id if is_admin is False else None
+    if department is None and not is_admin:
+        department = _lookup_user_department(conn, user_id)
+    visibility_sql, visibility_params = _build_kb_tier_visibility(
+        user_id=user_id,
+        is_admin=is_admin,
+        department=department,
+        table_alias="d",
+    )
+    rows = fetch_all(
+        conn,
+        """
+        SELECT d.doc_id
+        FROM skill_kb_bindings b
+        JOIN kb_documents d ON d.doc_id = b.doc_id
+        LEFT JOIN files f ON f.file_id = d.source_file_id
+        WHERE b.skill_id = %s
+          AND b.enabled IS TRUE
+          AND b.binding_role = 'asset'
+          AND d.doc_type = 'distilled_asset'
+          AND """
+        + _build_active_backing_file_clause(doc_alias="d", file_alias="f")
+        + """
+          AND """
+        + visibility_sql,
+        tuple([skill_id, *visibility_params]),
+    )
+    return {str(row["doc_id"]) for row in rows}
+
+
 def resolve_readable_reference_doc_options_for_skill(
     conn,
     *,
