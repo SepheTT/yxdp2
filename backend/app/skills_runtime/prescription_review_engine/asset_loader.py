@@ -6,8 +6,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.core.database import fetch_all, loads_json
-from app.skills_runtime.prescription_review_engine.engine import validate_rule_pack_operator_specs
 from app.skills_runtime.prescription_review_engine.facts import CLINICAL_DICTIONARY_FILES
+from app.skills_runtime.structured_asset_provenance import quote_hash
 
 
 class AssetLoadError(RuntimeError):
@@ -104,6 +104,8 @@ def _normalize_rules(conn, collection_id: str) -> dict[str, dict[str, Any]]:
     if not rules:
         raise AssetLoadError(f"asset_rules_empty:{collection_id}")
     try:
+        from app.skills_runtime.prescription_review_engine.engine import validate_rule_pack_operator_specs
+
         validate_rule_pack_operator_specs(rules)
     except ValueError as exc:
         raise AssetLoadError(str(exc)) from exc
@@ -153,3 +155,81 @@ def load_published_asset_for_skill(conn, skill_id: str) -> AssetRuleSource:
         dictionaries=dictionaries,
         warnings=warnings,
     )
+
+
+def _asset_value(asset: AssetRuleSource | dict[str, Any], key: str) -> Any:
+    if isinstance(asset, AssetRuleSource):
+        return getattr(asset, key)
+    if isinstance(asset, dict):
+        return asset.get(key)
+    return None
+
+
+def _text(value: Any) -> str:
+    return " ".join(str(value or "").split()).strip()
+
+
+def evidence_candidates_from_rule_source_refs(
+    rule: dict[str, Any],
+    asset: AssetRuleSource | dict[str, Any],
+) -> list[dict[str, Any]]:
+    collection_id = _text(_asset_value(asset, "collection_id"))
+    version = _text(_asset_value(asset, "version"))
+    content_hash = _text(_asset_value(asset, "content_hash"))
+    rule_id = _text(rule.get("rule_id") or rule.get("id"))
+    refs = rule.get("source_refs") if isinstance(rule.get("source_refs"), list) else []
+    candidates: list[dict[str, Any]] = []
+    seen: set[tuple[str, str, str]] = set()
+    for index, ref in enumerate(refs, start=1):
+        if not isinstance(ref, dict):
+            continue
+        doc_id = _text(ref.get("doc_id"))
+        chunk_id = _text(ref.get("source_chunk_id") or ref.get("chunk_id"))
+        paragraph_id = _text(ref.get("paragraph_id") or ref.get("section"))
+        quote = _text(ref.get("quote_text") or ref.get("text") or ref.get("source_text"))
+        key = (doc_id, chunk_id, paragraph_id or str(index))
+        if key in seen:
+            continue
+        seen.add(key)
+        ref_hash = _text(ref.get("quote_hash")) or quote_hash(quote)
+        candidate = {
+            "_evidence_source": "kb",
+            "source_scope": "kb",
+            "source_kind": "kb",
+            "source_id": doc_id,
+            "doc_id": doc_id,
+            "doc_title": _text(ref.get("doc_title") or ref.get("title")),
+            "doc_version": _text(ref.get("doc_version") or ref.get("version")) or "structured_asset",
+            "page_no": ref.get("page_no") if isinstance(ref.get("page_no"), int) else None,
+            "paragraph_id": paragraph_id,
+            "text": quote,
+            "retrieval_score": 1.2 if doc_id and (chunk_id or paragraph_id) else 0.8,
+            "rule_ref": rule_id,
+            "structured_asset_ref": {
+                "asset_id": collection_id,
+                "collection_id": collection_id,
+                "asset_version": version,
+                "asset_content_hash": content_hash,
+                "rule_id": rule_id,
+                "doc_id": doc_id,
+                "doc_title": _text(ref.get("doc_title") or ref.get("title")),
+                "section": _text(ref.get("section")),
+                "paragraph_id": paragraph_id,
+                "source_chunk_id": chunk_id,
+                "source_type": _text(ref.get("source_type")),
+                "quote_hash": ref_hash,
+            },
+            "provenance": {
+                "evidence_grade": _text(rule.get("evidence_grade")),
+                "alert_level": _text(rule.get("alert_level")),
+                "asset_id": collection_id,
+                "asset_version": version,
+                "asset_content_hash": content_hash,
+                "rule_id": rule_id,
+            },
+        }
+        if chunk_id:
+            candidate["chunk_id"] = chunk_id
+            candidate["source_chunk_id"] = chunk_id
+        candidates.append(candidate)
+    return candidates

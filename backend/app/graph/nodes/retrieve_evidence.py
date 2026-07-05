@@ -862,11 +862,19 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
             for entry in entries[:3]:  # max 3 entries per rule_ref
                 if not isinstance(entry, dict):
                     continue
+                doc_id = str(entry.get("doc_id") or entry.get("kb_doc_id") or "").strip()
+                chunk_id = str(entry.get("source_chunk_id") or entry.get("chunk_id") or "").strip()
                 citation_hits.append({
-                    "chunk_id": f"rule_citation:{normalized}",
+                    "chunk_id": chunk_id or f"rule_citation:{normalized}",
                     "doc_title": str(entry.get("doc_title") or ""),
                     "text": str(entry.get("quote_text") or ""),
                     "retrieval_score": 1.0,
+                    "_evidence_source": "kb",
+                    "source_scope": "kb",
+                    "source_kind": "kb",
+                    "source_id": doc_id or None,
+                    "doc_id": doc_id or None,
+                    "source_chunk_id": chunk_id or None,
                     "source_type": str(entry.get("source_type") or "rule_asset"),
                     "heading": str(entry.get("heading") or ""),
                     "line_no": int(entry.get("line_no") or 0),

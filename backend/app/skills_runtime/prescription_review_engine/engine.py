@@ -7,6 +7,7 @@ from typing import Any
 
 import yaml
 
+from app.skills_runtime.prescription_review_engine.asset_loader import evidence_candidates_from_rule_source_refs
 from app.skills_runtime.prescription_review_engine.facts import (
     canonical_drug_name,
     drug_class,
@@ -1934,6 +1935,10 @@ def run_ppi_rule_engine(state: dict[str, Any]) -> tuple[list[dict[str, Any]], di
                 product_id=product_id,
             )
             if finding:
+                if asset_source is not None:
+                    finding.setdefault("_evidence_candidates", []).extend(
+                        evidence_candidates_from_rule_source_refs(rule, asset_source)
+                    )
                 findings.append(finding)
                 _mark_triggered(patient, finding)
 

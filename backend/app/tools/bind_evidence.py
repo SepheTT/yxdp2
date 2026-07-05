@@ -334,6 +334,7 @@ def bind_evidence(finding: dict, evidence_chunks: list[dict]) -> list[dict]:
                 "source_kind": source_kind,
                 "source_id": source_id,
                 "source_chunk_id": source_chunk_id,
+                **({"provenance": chunk.get("provenance")} if isinstance(chunk.get("provenance"), dict) else {}),
                 **({"structured_asset_ref": chunk.get("structured_asset_ref")} if isinstance(chunk.get("structured_asset_ref"), dict) else {}),
                 **({"quote_hash": chunk.get("structured_asset_ref", {}).get("quote_hash")} if isinstance(chunk.get("structured_asset_ref"), dict) and chunk.get("structured_asset_ref", {}).get("quote_hash") else {}),
             }
