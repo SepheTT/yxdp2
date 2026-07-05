@@ -9,6 +9,8 @@ from app.schemas.rule_assets import (
     CreateRuleCollectionRequest,
     ImportRuleCandidateFileRequest,
     PublishRuleCandidatesRequest,
+    ReviewRuleCandidateRowsRequest,
+    SignRuleCollectionRequest,
 )
 from app.services.rule_asset_service import (
     create_rule_collection,
@@ -18,6 +20,8 @@ from app.services.rule_asset_service import (
     list_rule_candidate_rows,
     list_rule_collections,
     publish_rule_candidates,
+    review_rule_candidate_rows,
+    sign_rule_collection,
 )
 
 router = APIRouter(prefix="/rule-assets", tags=["rule-assets"])
@@ -143,6 +147,58 @@ def api_import_rule_candidate_file(
     return ok(result)
 
 
+@router.patch("/collections/{collection_id}/candidate-rows/review")
+def api_review_rule_candidate_rows(
+    collection_id: str,
+    payload: ReviewRuleCandidateRowsRequest,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    try:
+        result = review_rule_candidate_rows(
+            conn,
+            collection_id,
+            candidate_row_ids=payload.candidate_row_ids,
+            review_status=payload.review_status,
+            review_note=payload.review_note,
+            reviewer_user_id=current_user.user_id,
+            user_id=current_user.user_id,
+            is_admin=current_user.role == "admin",
+        )
+    except ValueError as exc:
+        detail = str(exc)
+        status_code = 404 if detail == "RULE_COLLECTION_NOT_FOUND" else 400
+        raise HTTPException(status_code=status_code, detail=detail) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    return ok(result)
+
+
+@router.post("/collections/{collection_id}/sign")
+def api_sign_rule_collection(
+    collection_id: str,
+    payload: SignRuleCollectionRequest,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    try:
+        result = sign_rule_collection(
+            conn,
+            collection_id,
+            reviewer_user_id=current_user.user_id,
+            is_clinical_reviewer=bool(current_user.is_clinical_reviewer and payload.clinical_reviewer_confirmed),
+            user_id=current_user.user_id,
+            is_admin=current_user.role == "admin",
+        )
+    except ValueError as exc:
+        detail = str(exc)
+        status_code = 404 if detail == "RULE_COLLECTION_NOT_FOUND" else 400
+        raise HTTPException(status_code=status_code, detail=detail) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    return ok(result)
+
+
 @router.post("/collections/{collection_id}/publish")
 def api_publish_rule_candidates(
     collection_id: str,
@@ -165,4 +221,3 @@ def api_publish_rule_candidates(
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     return ok(result)
-

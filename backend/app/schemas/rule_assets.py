@@ -22,3 +22,12 @@ class ImportRuleCandidateFileRequest(BaseModel):
 class PublishRuleCandidatesRequest(BaseModel):
     candidate_row_ids: list[str] = Field(default_factory=list)
 
+
+class ReviewRuleCandidateRowsRequest(BaseModel):
+    candidate_row_ids: list[str] = Field(default_factory=list)
+    review_status: str
+    review_note: Optional[str] = None
+
+
+class SignRuleCollectionRequest(BaseModel):
+    clinical_reviewer_confirmed: bool = False

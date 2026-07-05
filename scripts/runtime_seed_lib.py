@@ -108,6 +108,7 @@ REFERENCE_CHECKS = (
     ("external_skill_exposures", "created_by", "users"),
     ("llm_model_registry", "provider_id", "llm_provider"),
     ("llm_task_routing", "model_id", "llm_model_registry"),
+    ("rule_collections", "asset_doc_id", "kb_documents"),
     ("rule_assets", "collection_id", "rule_collections"),
     ("kb_documents", "source_file_id", "files"),
     ("rule_asset_sources", "rule_id", "rule_assets"),
@@ -464,9 +465,62 @@ def _load_runtime_rows(conn: Any, options: ExportOptions) -> tuple[dict[str, lis
     rows["llm_task_routing"] = _fetch_all(conn, "SELECT * FROM llm_task_routing ORDER BY task_name, capability") if _table_exists(conn, "llm_task_routing") else []
     rows["llm_config_version"] = _fetch_all(conn, "SELECT * FROM llm_config_version ORDER BY singleton") if _table_exists(conn, "llm_config_version") else []
 
-    rows["rule_collections"] = _fetch_all(conn, "SELECT * FROM rule_collections ORDER BY collection_id") if _table_exists(conn, "rule_collections") else []
-    rows["rule_assets"] = _fetch_all(conn, "SELECT * FROM rule_assets ORDER BY collection_id, rule_id") if _table_exists(conn, "rule_assets") else []
-    rows["rule_asset_sources"] = _fetch_all(conn, "SELECT * FROM rule_asset_sources ORDER BY rule_id, source_id") if _table_exists(conn, "rule_asset_sources") else []
+    rows["rule_collections"] = (
+        _fetch_all(
+            conn,
+            """
+            SELECT *
+            FROM rule_collections
+            WHERE asset_doc_id IS NULL
+               OR (
+                    status IN ('signed', 'published')
+                    AND signed_by IS NOT NULL
+                    AND signed_at IS NOT NULL
+               )
+            ORDER BY collection_id
+            """,
+        )
+        if _table_exists(conn, "rule_collections")
+        else []
+    )
+    collection_ids = {
+        str(row.get("collection_id"))
+        for row in rows["rule_collections"]
+        if row.get("collection_id")
+    }
+    asset_doc_ids = {
+        str(row.get("asset_doc_id"))
+        for row in rows["rule_collections"]
+        if row.get("asset_doc_id")
+    }
+    if collection_ids and _table_exists(conn, "rule_assets"):
+        rows["rule_assets"] = _fetch_all(
+            conn,
+            """
+            SELECT ra.*
+            FROM rule_assets ra
+            JOIN rule_collections rc ON rc.collection_id = ra.collection_id
+            WHERE ra.collection_id = ANY(%s)
+              AND (
+                    rc.asset_doc_id IS NULL
+                    OR ra.status = 'published'
+              )
+            ORDER BY ra.collection_id, ra.rule_id
+            """,
+            (sorted(collection_ids),),
+        )
+    else:
+        rows["rule_assets"] = []
+    rule_ids = {
+        str(row.get("rule_id"))
+        for row in rows["rule_assets"]
+        if row.get("rule_id")
+    }
+    if rule_ids and _table_exists(conn, "rule_asset_sources"):
+        rows["rule_asset_sources"] = _query_by_ids(conn, "rule_asset_sources", "rule_id", rule_ids, order_col="rule_id")
+        rows["rule_asset_sources"].sort(key=lambda row: (str(row.get("rule_id") or ""), str(row.get("source_id") or "")))
+    else:
+        rows["rule_asset_sources"] = []
 
     rule_doc_ids = {
         str(row.get("kb_doc_id"))
@@ -477,9 +531,19 @@ def _load_runtime_rows(conn: Any, options: ExportOptions) -> tuple[dict[str, lis
     if version_skill_ids and _table_exists(conn, "skill_kb_bindings"):
         bound_doc_ids = _fetch_scalar_set(
             conn,
-            "SELECT DISTINCT doc_id FROM skill_kb_bindings WHERE skill_id = ANY(%s) AND doc_id IS NOT NULL",
-            (sorted(version_skill_ids),),
+            """
+            SELECT DISTINCT b.doc_id
+            FROM skill_kb_bindings b
+            WHERE b.skill_id = ANY(%s)
+              AND b.doc_id IS NOT NULL
+              AND (
+                    COALESCE(b.binding_role, 'reference') <> 'asset'
+                    OR b.doc_id = ANY(%s)
+              )
+            """,
+            (sorted(version_skill_ids), sorted(asset_doc_ids)),
         )
+    required_doc_ids = rule_doc_ids | bound_doc_ids | asset_doc_ids
     if _table_exists(conn, "kb_documents"):
         if options.kb_scope == "all":
             kb_docs = _fetch_all(conn, "SELECT * FROM kb_documents ORDER BY doc_id")
@@ -495,9 +559,8 @@ def _load_runtime_rows(conn: Any, options: ExportOptions) -> tuple[dict[str, lis
                    OR doc_id = ANY(%s)
                 ORDER BY doc_id
                 """,
-                (sorted(rule_doc_ids),),
+                (sorted(required_doc_ids),),
             )
-        required_doc_ids = rule_doc_ids | bound_doc_ids
 
         def is_deleted_doc(doc: dict[str, Any]) -> bool:
             lifecycle = str(doc.get("lifecycle_status") or doc.get("status") or "").strip().lower()
@@ -515,6 +578,9 @@ def _load_runtime_rows(conn: Any, options: ExportOptions) -> tuple[dict[str, lis
         excluded_unbound = 0
         for doc in kb_docs:
             doc_id = str(doc.get("doc_id") or "")
+            if str(doc.get("doc_type") or "").strip() == "distilled_asset" and doc_id not in asset_doc_ids:
+                excluded_unbound += 1
+                continue
             if not options.include_deleted_kb and is_deleted_doc(doc):
                 excluded_deleted += 1
                 continue
@@ -559,9 +625,13 @@ def _load_runtime_rows(conn: Any, options: ExportOptions) -> tuple[dict[str, lis
             FROM skill_kb_bindings
             WHERE skill_id = ANY(%s)
               AND doc_id IN ({placeholders})
+              AND (
+                    COALESCE(binding_role, 'reference') <> 'asset'
+                    OR doc_id = ANY(%s)
+              )
             ORDER BY binding_id
             """,
-            [sorted(version_skill_ids), *sorted(kb_doc_ids)],
+            [sorted(version_skill_ids), *sorted(kb_doc_ids), sorted(asset_doc_ids)],
         )
 
     file_ids: set[str] = set()

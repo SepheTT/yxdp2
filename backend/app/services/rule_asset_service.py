@@ -8,10 +8,13 @@ from typing import Any
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, loads_json, utc_now_iso
 from app.core.storage import require_local_path
 from app.services.library_file_service import get_file_or_raise
+from app.services.knowledge_asset_service import register_asset_identity
+from app.skills_runtime.prescription_review_engine.asset_loader import compute_asset_content_hash
+from app.skills_runtime.prescription_review_engine.facts import CLINICAL_DICTIONARY_FILES
 
 ALLOWED_RULE_SCOPES = {"case", "general"}
-ALLOWED_COLLECTION_STATUSES = {"draft", "published", "archived"}
-ALLOWED_CANDIDATE_STATUSES = {"pending", "published", "rejected"}
+ALLOWED_COLLECTION_STATUSES = {"draft", "in_review", "signed", "published", "archived", "deprecated"}
+ALLOWED_CANDIDATE_STATUSES = {"pending", "approved", "published", "rejected"}
 ALLOWED_REQUIRED_VIEWS = {"patient_facts", "clinical_typing", "missing_critical_info"}
 
 
@@ -213,6 +216,53 @@ def _serialize_rule_asset(row: dict[str, Any]) -> dict[str, Any]:
     return item
 
 
+def _dictionary_missing_keys(dictionaries: Any) -> list[str]:
+    if not isinstance(dictionaries, dict):
+        return sorted(CLINICAL_DICTIONARY_FILES)
+    return sorted(key for key in CLINICAL_DICTIONARY_FILES if key not in dictionaries)
+
+
+def _canonical_rule_id(mapped_rule: dict[str, Any], fallback: str | None = None) -> str:
+    rule_card = mapped_rule.get("rule_card_json") if isinstance(mapped_rule.get("rule_card_json"), dict) else {}
+    return (
+        _normalize_text(rule_card.get("rule_id") or rule_card.get("id"))
+        or _normalize_text(mapped_rule.get("rule_id"))
+        or _normalize_text(fallback)
+    )
+
+
+def _next_asset_version(current_version: Any, *, same_content: bool) -> str:
+    current = _normalize_text(current_version)
+    if same_content and current:
+        return current
+    if not current:
+        return "1"
+    try:
+        return str(int(current) + 1)
+    except ValueError:
+        return "1"
+
+
+def _published_rule_payload(conn: Any, collection_id: str) -> dict[str, dict[str, Any]]:
+    rows = fetch_all(
+        conn,
+        """
+        SELECT rule_id, rule_card_json
+        FROM rule_assets
+        WHERE collection_id = %s AND status = 'published'
+        ORDER BY rule_id ASC
+        """,
+        (collection_id,),
+    )
+    rules: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        rule_id = _normalize_text(row.get("rule_id"))
+        card = loads_json(row.get("rule_card_json"), {})
+        if rule_id and isinstance(card, dict):
+            rules[rule_id] = card
+    return rules
+
+
 def create_rule_collection(
     conn: Any,
     *,
@@ -299,7 +349,8 @@ def list_rule_candidate_rows(conn: Any, collection_id: str, *, user_id: str, is_
         conn,
         """
         SELECT candidate_row_id, collection_id, source_file_id, source_sheet_name, source_row_number,
-               raw_row_json, mapped_rule_json, review_status, review_note, published_rule_id, created_at, updated_at
+               raw_row_json, mapped_rule_json, review_status, review_note, reviewer_user_id,
+               reviewed_at, published_rule_id, created_at, updated_at
         FROM rule_asset_candidate_rows
         WHERE collection_id = %s
         ORDER BY created_at ASC, source_sheet_name ASC NULLS FIRST, source_row_number ASC NULLS FIRST
@@ -316,7 +367,8 @@ def list_rule_assets(conn: Any, collection_id: str, *, user_id: str, is_admin: b
         conn,
         """
         SELECT rule_id, collection_id, rule_code, rule_name, capability_type, scope,
-               severity, rule_card_json, status, owner_user_id, created_at, updated_at
+               severity, rule_card_json, status, evidence_grade, alert_level,
+               owner_user_id, created_at, updated_at
         FROM rule_assets
         WHERE collection_id = %s
         ORDER BY created_at ASC, rule_name ASC
@@ -487,6 +539,125 @@ def import_rule_candidate_file(
     }
 
 
+def review_rule_candidate_rows(
+    conn: Any,
+    collection_id: str,
+    *,
+    candidate_row_ids: list[str],
+    review_status: str,
+    review_note: str | None,
+    reviewer_user_id: str,
+    user_id: str,
+    is_admin: bool,
+) -> dict[str, Any]:
+    collection = fetch_one(conn, "SELECT * FROM rule_collections WHERE collection_id = %s", (collection_id,))
+    _require_owner(collection, user_id=user_id, is_admin=is_admin)
+
+    normalized_status = _normalize_text(review_status).lower()
+    if normalized_status not in {"approved", "rejected"}:
+        raise ValueError("INVALID_REVIEW_STATUS")
+    clean_ids = [str(item).strip() for item in candidate_row_ids if str(item).strip()]
+    if not clean_ids:
+        raise ValueError("CANDIDATE_ROW_IDS_REQUIRED")
+
+    rows = fetch_all(
+        conn,
+        """
+        SELECT candidate_row_id, review_status
+        FROM rule_asset_candidate_rows
+        WHERE collection_id = %s AND candidate_row_id = ANY(%s)
+        ORDER BY created_at ASC
+        """,
+        (collection_id, clean_ids),
+    )
+    found_ids = {str(row["candidate_row_id"]) for row in rows}
+    missing_ids = sorted(set(clean_ids) - found_ids)
+    if missing_ids:
+        raise ValueError(f"CANDIDATE_ROWS_NOT_FOUND:{','.join(missing_ids)}")
+    published_ids = [str(row["candidate_row_id"]) for row in rows if row.get("review_status") == "published"]
+    if published_ids:
+        raise ValueError(f"CANDIDATE_ROWS_ALREADY_PUBLISHED:{','.join(published_ids)}")
+
+    now = utc_now_iso()
+    execute(
+        conn,
+        """
+        UPDATE rule_asset_candidate_rows
+        SET review_status = %s,
+            review_note = %s,
+            reviewer_user_id = %s,
+            reviewed_at = %s,
+            updated_at = %s
+        WHERE collection_id = %s AND candidate_row_id = ANY(%s)
+        """,
+        (
+            normalized_status,
+            _normalize_text(review_note) or None,
+            reviewer_user_id,
+            now,
+            now,
+            collection_id,
+            clean_ids,
+        ),
+    )
+    return {
+        "collection_id": collection_id,
+        "review_status": normalized_status,
+        "reviewed_count": len(rows),
+        "candidate_row_ids": clean_ids,
+        "reviewer_user_id": reviewer_user_id,
+        "reviewed_at": now,
+    }
+
+
+def sign_rule_collection(
+    conn: Any,
+    collection_id: str,
+    *,
+    reviewer_user_id: str,
+    is_clinical_reviewer: bool,
+    user_id: str,
+    is_admin: bool,
+) -> dict[str, Any]:
+    collection = fetch_one(conn, "SELECT * FROM rule_collections WHERE collection_id = %s", (collection_id,))
+    collection = _require_owner(collection, user_id=user_id, is_admin=is_admin)
+    if not is_clinical_reviewer:
+        raise PermissionError("CLINICAL_REVIEWER_REQUIRED")
+
+    pending = fetch_one(
+        conn,
+        """
+        SELECT COUNT(1) AS count
+        FROM rule_asset_candidate_rows
+        WHERE collection_id = %s AND review_status = 'pending'
+        """,
+        (collection_id,),
+    )
+    if int((pending or {}).get("count") or 0) > 0:
+        raise ValueError("CANDIDATE_ROWS_PENDING")
+
+    now = utc_now_iso()
+    execute(
+        conn,
+        """
+        UPDATE rule_collections
+        SET status = %s,
+            signed_by = %s,
+            signed_at = %s,
+            updated_at = %s
+        WHERE collection_id = %s
+        """,
+        ("signed", reviewer_user_id, now, now, collection_id),
+    )
+    return {
+        "collection_id": collection_id,
+        "status": "signed",
+        "signed_by": reviewer_user_id,
+        "signed_at": now,
+        "owner_user_id": collection["owner_user_id"],
+    }
+
+
 def publish_rule_candidates(
     conn: Any,
     collection_id: str,
@@ -511,35 +682,73 @@ def publish_rule_candidates(
             """,
             (collection_id, clean_ids),
         )
+        found_ids = {str(row["candidate_row_id"]) for row in rows}
+        missing_ids = sorted(set(clean_ids) - found_ids)
+        if missing_ids:
+            raise ValueError(f"CANDIDATE_ROWS_NOT_FOUND:{','.join(missing_ids)}")
     else:
         rows = fetch_all(
             conn,
             """
             SELECT *
             FROM rule_asset_candidate_rows
-            WHERE collection_id = %s AND review_status = 'pending'
+            WHERE collection_id = %s AND review_status = 'approved'
             ORDER BY created_at ASC
             """,
             (collection_id,),
         )
 
+    actionable_rows = [row for row in rows if row.get("review_status") == "approved"]
+    if clean_ids:
+        invalid_rows = [
+            str(row["candidate_row_id"])
+            for row in rows
+            if row.get("review_status") not in {"approved", "published"}
+        ]
+        if invalid_rows:
+            raise ValueError(f"CANDIDATE_ROWS_NOT_APPROVED:{','.join(invalid_rows)}")
+
+    status = _normalize_text(collection.get("status")).lower()
+    if status != "signed":
+        if not (status == "published" and not actionable_rows):
+            raise ValueError("RULE_COLLECTION_NOT_SIGNED")
+
+    dictionaries = loads_json(collection.get("draft_dictionaries_json"), {})
+    if not dictionaries and collection.get("clinical_dictionaries_json"):
+        dictionaries = loads_json(collection.get("clinical_dictionaries_json"), {})
+    missing_dictionary_keys = _dictionary_missing_keys(dictionaries)
+    if missing_dictionary_keys:
+        raise ValueError(f"ASSET_DICTIONARIES_INCOMPLETE:{','.join(missing_dictionary_keys)}")
+
     published: list[dict[str, Any]] = []
-    for row in rows:
+    for row in actionable_rows:
         mapped_rule = loads_json(row.get("mapped_rule_json"), {})
         rule_name = _normalize_text(mapped_rule.get("rule_name"))
         capability_type = _normalize_text(mapped_rule.get("capability_type")) or _normalize_text(collection.get("capability_type"))
         severity = _normalize_text(mapped_rule.get("severity"))
         scope = _normalize_scope(mapped_rule.get("scope") or collection.get("scope") or "case")
         judgment_instruction = _normalize_text(((mapped_rule.get("rule_card_json") or {}).get("judgment_instruction")))
-        if not rule_name or not capability_type or not severity or not judgment_instruction:
+        rule_card_json = mapped_rule.get("rule_card_json") or {}
+        has_structured_evaluation = bool((rule_card_json.get("evaluation") or {}).get("conditions"))
+        if not rule_name or not capability_type or not severity or not (judgment_instruction or has_structured_evaluation):
             raise ValueError(f"candidate row not publishable: {row['candidate_row_id']}")
 
         rule_code = _normalize_text(mapped_rule.get("rule_code")) or None
-        rule_card_json = mapped_rule.get("rule_card_json") or {}
+        evidence_grade = _normalize_text(rule_card_json.get("evidence_grade") or mapped_rule.get("evidence_grade")) or None
+        alert_level = _normalize_text(rule_card_json.get("alert_level") or mapped_rule.get("alert_level")) or None
+        if has_structured_evaluation and (not evidence_grade or not alert_level):
+            raise ValueError(f"candidate row missing evidence contract: {row['candidate_row_id']}")
+        card_rule_id = _normalize_text(rule_card_json.get("rule_id") or rule_card_json.get("id"))
+        target_rule_id = _canonical_rule_id(mapped_rule)
+        if not target_rule_id:
+            target_rule_id = str(uuid.uuid4())
+            rule_card_json = dict(rule_card_json)
+            rule_card_json["rule_id"] = target_rule_id
         source_trace = mapped_rule.get("source_trace") or {}
-        existing_rule_id = str(row.get("published_rule_id") or "").strip() or None
+        existing_rule_id = target_rule_id
 
-        if not existing_rule_id and rule_code:
+        existing = fetch_one(conn, "SELECT rule_id FROM rule_assets WHERE rule_id = %s", (target_rule_id,))
+        if not existing and not card_rule_id and rule_code:
             existing = fetch_one(
                 conn,
                 """
@@ -553,8 +762,10 @@ def publish_rule_candidates(
             )
             if existing:
                 existing_rule_id = existing["rule_id"]
+                rule_card_json = dict(rule_card_json)
+                rule_card_json["rule_id"] = existing_rule_id
 
-        if existing_rule_id:
+        if existing:
             execute(
                 conn,
                 """
@@ -564,6 +775,8 @@ def publish_rule_candidates(
                     scope = %s,
                     severity = %s,
                     rule_card_json = %s,
+                    evidence_grade = %s,
+                    alert_level = %s,
                     status = %s,
                     owner_user_id = %s,
                     updated_at = %s
@@ -575,6 +788,8 @@ def publish_rule_candidates(
                     scope,
                     severity,
                     dumps_json(rule_card_json),
+                    evidence_grade,
+                    alert_level,
                     "published",
                     collection["owner_user_id"],
                     now,
@@ -584,14 +799,15 @@ def publish_rule_candidates(
             rule_id = existing_rule_id
             created_at = None
         else:
-            rule_id = str(uuid.uuid4())
+            rule_id = existing_rule_id
             execute(
                 conn,
                 """
                 INSERT INTO rule_assets(
                   rule_id, collection_id, rule_code, rule_name, capability_type, scope,
-                  severity, rule_card_json, status, owner_user_id, created_at, updated_at
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                  severity, rule_card_json, status, evidence_grade, alert_level,
+                  owner_user_id, created_at, updated_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     rule_id,
@@ -603,6 +819,8 @@ def publish_rule_candidates(
                     severity,
                     dumps_json(rule_card_json),
                     "published",
+                    evidence_grade,
+                    alert_level,
                     collection["owner_user_id"],
                     now,
                     now,
@@ -611,26 +829,58 @@ def publish_rule_candidates(
             created_at = now
 
         execute(conn, "DELETE FROM rule_asset_sources WHERE rule_id = %s", (rule_id,))
-        execute(
-            conn,
-            """
-            INSERT INTO rule_asset_sources(
-              source_id, rule_id, source_file_id, kb_doc_id, source_sheet_name, source_row_number,
-              source_text, source_trace_json, created_at
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-            """,
-            (
-                str(uuid.uuid4()),
-                rule_id,
-                row.get("source_file_id"),
-                None,
-                row.get("source_sheet_name"),
-                row.get("source_row_number"),
-                _normalize_text(" | ".join(str(value or "") for value in (loads_json(row.get("raw_row_json"), {}) or {}).values())),
-                dumps_json(source_trace),
-                now,
-            ),
-        )
+        source_refs = rule_card_json.get("source_refs") if isinstance(rule_card_json.get("source_refs"), list) else []
+        if source_refs:
+            for index, source_ref in enumerate(source_refs, start=1):
+                if not isinstance(source_ref, dict):
+                    continue
+                kb_doc_id = _normalize_text(source_ref.get("doc_id") or source_ref.get("kb_doc_id")) or None
+                if kb_doc_id and not fetch_one(conn, "SELECT doc_id FROM kb_documents WHERE doc_id = %s", (kb_doc_id,)):
+                    raise ValueError(f"SOURCE_DOC_NOT_FOUND:{kb_doc_id}")
+                trace = dict(source_ref)
+                trace.setdefault("source_trace", source_trace)
+                trace.setdefault("source_ref_index", index)
+                execute(
+                    conn,
+                    """
+                    INSERT INTO rule_asset_sources(
+                      source_id, rule_id, source_file_id, kb_doc_id, source_sheet_name, source_row_number,
+                      source_text, source_trace_json, created_at
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    """,
+                    (
+                        str(uuid.uuid4()),
+                        rule_id,
+                        row.get("source_file_id"),
+                        kb_doc_id,
+                        row.get("source_sheet_name"),
+                        row.get("source_row_number"),
+                        _normalize_text(source_ref.get("quote_text") or source_ref.get("text") or source_ref.get("source_text")),
+                        dumps_json(trace),
+                        now,
+                    ),
+                )
+        else:
+            execute(
+                conn,
+                """
+                INSERT INTO rule_asset_sources(
+                  source_id, rule_id, source_file_id, kb_doc_id, source_sheet_name, source_row_number,
+                  source_text, source_trace_json, created_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    str(uuid.uuid4()),
+                    rule_id,
+                    row.get("source_file_id"),
+                    None,
+                    row.get("source_sheet_name"),
+                    row.get("source_row_number"),
+                    _normalize_text(" | ".join(str(value or "") for value in (loads_json(row.get("raw_row_json"), {}) or {}).values())),
+                    dumps_json(source_trace),
+                    now,
+                ),
+            )
         execute(
             conn,
             """
@@ -654,6 +904,8 @@ def publish_rule_candidates(
                 "severity": severity,
                 "rule_card_json": rule_card_json,
                 "status": "published",
+                "evidence_grade": evidence_grade,
+                "alert_level": alert_level,
                 "owner_user_id": collection["owner_user_id"],
                 "created_at": created_at or row.get("created_at") or now,
                 "updated_at": now,
@@ -661,15 +913,38 @@ def publish_rule_candidates(
             }
         )
 
-    if published:
-        execute(
-            conn,
-            "UPDATE rule_collections SET status = %s, updated_at = %s WHERE collection_id = %s",
-            ("published", now, collection_id),
-        )
+    rules_payload = _published_rule_payload(conn, collection_id)
+    if not rules_payload:
+        raise ValueError("NO_PUBLISHED_RULES")
+    content_hash = compute_asset_content_hash(rules=rules_payload, dictionaries=dictionaries)
+    same_content = bool(_normalize_text(collection.get("content_hash")) == content_hash)
+    version = _next_asset_version(collection.get("version"), same_content=same_content)
+    asset_doc_id = register_asset_identity(
+        conn,
+        collection_id=collection_id,
+        title=_normalize_text(collection.get("collection_name")) or collection_id,
+        kb_tier="system",
+        owner_user_id=collection["owner_user_id"],
+    )
+    execute(
+        conn,
+        """
+        UPDATE rule_collections
+        SET status = %s,
+            version = %s,
+            content_hash = %s,
+            clinical_dictionaries_json = %s,
+            updated_at = %s
+        WHERE collection_id = %s
+        """,
+        ("published", version, content_hash, dumps_json(dictionaries), now, collection_id),
+    )
 
     return {
         "collection_id": collection_id,
         "published_count": len(published),
+        "asset_doc_id": asset_doc_id,
+        "version": version,
+        "content_hash": content_hash,
         "rules": published,
     }
