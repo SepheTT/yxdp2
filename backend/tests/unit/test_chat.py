@@ -253,6 +253,21 @@ class TestDefaultAgentAnswerProjection(unittest.TestCase):
         self.assertEqual(event["content_type"], "markdown")
         self.assertNotIn("content", event)
 
+    def test_default_agent_prompt_requires_spreadsheet_continuation_validation(self):
+        from app.services import default_agent_chat_service as default_agent
+
+        prompt = default_agent._DEFAULT_AGENT_SKILL_MD
+        self.assertIn("Spreadsheet and prescription-table analysis policy", prompt)
+        self.assertIn("spreadsheet_profile.py", prompt)
+        self.assertIn("Forward-fill", prompt)
+        self.assertIn("dropna(subset=['处方号'])", prompt)
+        self.assertIn("amount_validation", prompt)
+
+        helper = default_agent._DEFAULT_AGENT_SPREADSHEET_PROFILE_PY
+        self.assertIn("first_line_total", helper)
+        self.assertIn("all_detail_total", helper)
+        self.assertIn("continuation rows contain amounts", helper)
+
     def test_sidecar_fallback_filter_hides_manifest_from_bridge_payload(self):
         from app.api.v1.chat import _hide_default_agent_rich_sidecar_artifacts
 
@@ -2080,6 +2095,7 @@ class TestPinnedSkillSessionRecovery(unittest.TestCase):
 
     def test_api_get_session_includes_run_progress_mapping(self):
         from app.api.v1.chat import api_get_session
+        from app.schemas.auth import CurrentUser
 
         mock_conn = MagicMock()
         mock_conn.__enter__ = MagicMock(return_value=mock_conn)
@@ -2096,7 +2112,7 @@ class TestPinnedSkillSessionRecovery(unittest.TestCase):
         }
 
         with patch("app.api.v1.chat.get_conn", return_value=mock_conn), \
-             patch("app.api.v1.chat._require_session_owner", return_value=session), \
+             patch("app.api.v1.chat._require_session_access", return_value=session) as require_access, \
              patch("app.api.v1.chat._recover_pinned_skill_pending_tool_results"), \
              patch("app.api.v1.chat.get_session_messages_core", return_value=[]), \
              patch("app.api.v1.chat._build_session_run_progress_by_tool_call", return_value={
@@ -2104,8 +2120,22 @@ class TestPinnedSkillSessionRecovery(unittest.TestCase):
              }), \
              patch("app.api.v1.chat.get_settings", return_value=MagicMock(feature_chat_artifacts=False, chat_orchestration_v2=False)), \
              patch("app.api.v1.chat.core_to_ui_messages", return_value=[]):
-            result = api_get_session("s1", user_id="u1")
+            result = api_get_session(
+                "s1",
+                current_user=CurrentUser(
+                    user_id="admin-user",
+                    role="admin",
+                    display_name="Admin",
+                    auth_method="debug",
+                ),
+            )
 
+        require_access.assert_called_once_with(
+            mock_conn,
+            "s1",
+            user_id="admin-user",
+            is_admin=True,
+        )
         self.assertEqual(result["runProgressByToolCall"]["tc-1"]["runId"], "run-1")
         self.assertEqual(result["runProgressByToolCall"]["tc-1"]["status"], "running")
 

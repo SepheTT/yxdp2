@@ -1543,11 +1543,16 @@ def api_list_sessions(limit: int = 50, offset: int = 0, user_id: str = Depends(g
 
 
 @router.get("/sessions/{session_id}")
-def api_get_session(session_id: str, user_id: str = Depends(get_user_id)):
+def api_get_session(session_id: str, current_user: CurrentUser = Depends(get_current_user)):
     s = get_settings()
     artifacts_on = s.feature_chat_artifacts
     with get_conn() as conn:
-        session = _require_session_owner(conn, session_id, user_id)
+        session = _require_session_access(
+            conn,
+            session_id,
+            user_id=current_user.user_id,
+            is_admin=(current_user.role or "").lower() == "admin",
+        )
         _recover_pinned_skill_pending_tool_results(conn, session)
         # v5: unified GET entry point — core rows + artifact lookup + adapter injection.
         ui_msgs = build_session_ui_messages(
