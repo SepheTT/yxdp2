@@ -20,7 +20,6 @@ from backend.tests.support.pg_temp_schema import set_up_temp_pg_schema, tear_dow
 
 ROOT = Path(__file__).resolve().parents[3]
 FIXTURE_DIR = ROOT / "tasks" / "knowledge-asset-v3a0-fixtures"
-DISTILLED_MARKDOWN = ROOT / "tasks" / "distilled-content-usage-and-issues-2026-07-06.md"
 
 
 class KnowledgeItemImportServiceTests(unittest.TestCase):
@@ -81,12 +80,16 @@ class KnowledgeItemImportServiceTests(unittest.TestCase):
             self.assertTrue(all(source_ref_complete(ref) for ref in refs))
 
     def test_497_dry_run_never_writes_knowledge_or_rule_assets(self) -> None:
-        with get_conn() as conn:
-            before_items = fetch_one(conn, "SELECT count(*) AS count FROM knowledge_items")["count"]
-            before_rules = fetch_one(conn, "SELECT count(*) AS count FROM rule_assets")["count"]
-            dry_run = dry_run_497_source(DISTILLED_MARKDOWN)
-            after_items = fetch_one(conn, "SELECT count(*) AS count FROM knowledge_items")["count"]
-            after_rules = fetch_one(conn, "SELECT count(*) AS count FROM rule_assets")["count"]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            markdown_source = Path(tmpdir) / "distilled-content.md"
+            markdown_source.write_text("# distilled attempt\n\nnot a confirmed source schema\n", encoding="utf-8")
+
+            with get_conn() as conn:
+                before_items = fetch_one(conn, "SELECT count(*) AS count FROM knowledge_items")["count"]
+                before_rules = fetch_one(conn, "SELECT count(*) AS count FROM rule_assets")["count"]
+                dry_run = dry_run_497_source(markdown_source)
+                after_items = fetch_one(conn, "SELECT count(*) AS count FROM knowledge_items")["count"]
+                after_rules = fetch_one(conn, "SELECT count(*) AS count FROM rule_assets")["count"]
 
         self.assertEqual(dry_run["writes_db"], False)
         self.assertEqual(dry_run["status"], "source_schema_not_confirmed")
