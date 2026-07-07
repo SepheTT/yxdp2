@@ -65,7 +65,9 @@ v3a-1b1 的目标不是“导入 497 全集”，而是把 v3a-1b0 已确认的�
 - `stable_identity_scheme_version`
 - `source_manifest_id`
 
-`source_manifest_id` 的公式沿用 v3a-1b0：
+`source_manifest_id` 的目录 hash 与 canonical JSON 规则沿用 v3a-1b0，但 v3a-1b1
+明确把 `stable_identity_scheme_version` 纳入 manifest 输入。这是有意的公式升级，用来避免身份
+算法变化后 manifest 不变；不要把它描述成与 v3a-1b0 产物里的旧 4 字段 manifest id 完全相同。
 
 ```text
 sha256(canonical_json({
@@ -77,11 +79,20 @@ sha256(canonical_json({
 }))
 ```
 
+`stable_identity_scheme_version` 本轮固定为：
+
+```text
+stable_item_key_v1_source_authority_record_type_nfkc
+```
+
 其中 `canonical_json` 必须是：
 
 ```python
 json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
 ```
+
+manifest gate 的基准是“本次从源文件现场重算出的 manifest 与 importer/report 内部使用的 manifest
+完全一致”，不是拿 v3a-1b0 probe JSON 里旧公式算出的 historical manifest id 做相等比对。
 
 manifest mismatch 必须 fail before write。
 
@@ -114,7 +125,8 @@ manifest mismatch 必须 fail before write。
 
 `retrieval_score` 可空。
 
-任一 record 没有完整 source_ref 时，该 record 整条跳过并写入报告；不能写入 `knowledge_items` 后再靠 runtime 降级。
+多 source_ref record 必须所有 refs 都完整才可导入；任一 ref 不完整时，该 record 整条跳过并写入报告。
+不能写入 `knowledge_items` 后再靠 runtime 降级。
 
 ### D5. Identity
 
@@ -150,7 +162,7 @@ sha256(source_authority + source_record_id + item_type_hint)
 
 本轮不得让 hash 漏掉会影响审计或行为的输入。
 
-需要扩展或新增 collection hash 计算，使其至少覆盖：
+需要新增 v3a-1b1 专用 collection hash，或以向后兼容方式扩展现有函数，使其至少覆盖：
 
 - source manifest summary：`source_authority/source_manifest_id/source_sha256/schema_fingerprint/normalization_map_sha256/stable_identity_scheme_version`
 - item identity：`item_id/source_authority/source_manifest_id/source_record_id/stable_item_key/identity_quality`
@@ -158,6 +170,10 @@ sha256(source_authority + source_record_id + item_type_hint)
 - capsule evidence/provenance：`source_doc_id/source_title/source_chunk_id/page_no/section/quote_hash/review_status/owner_type/owner_id/paragraph_id/source_type/retrieval_score`
 
 不能把 runtime routing 输出算进 `item_hash`。
+
+优先新增 `compute_knowledge_staging_collection_hash_v3a1b1` 之类的专用函数，避免改变 v3a-1/v3a-1b0
+fixture collection 的既有 hash 语义。若选择扩展共享 `compute_collection_content_hash`，必须证明旧路径
+在新 nullable 字段为空时 hash 不漂移，或显式更新相应测试与说明。
 
 ### D8. Transaction
 
@@ -180,6 +196,10 @@ sha256(source_authority + source_record_id + item_type_hint)
 - `source_record_id TEXT`
 - `stable_item_key TEXT`
 - `identity_quality TEXT`
+
+新增 nullable CHECK：
+
+- `identity_quality IS NULL OR identity_quality IN ('source_record_id','degraded_identity')`
 
 新增 indexes：
 
@@ -225,7 +245,7 @@ sha256(source_authority + source_record_id + item_type_hint)
 创建或复用一个 deterministic staging collection：
 
 - `domain='pharmacy'`
-- `knowledge_scope='ppi'`
+- `knowledge_scope='ppi_medication_review'`
 - `source_batch_id=source_manifest_id`
 - `status='in_review'`
 - `version=source_manifest_id[:12]` 或等价可读版本号
@@ -251,7 +271,7 @@ sha256(source_authority + source_record_id + item_type_hint)
 - `source_type <- ref.source_type`
 - `retrieval_score <- ref.retrieval_score`
 - `review_status='pending'`
-- `extraction_status='needs_review'`
+- `extraction_status='ok'`
 
 `quote_hash` 必须由 adapter 或 importer 重新计算验证，不信任源文件。
 
@@ -281,9 +301,10 @@ sha256(source_authority + source_record_id + item_type_hint)
 `usage_tags_json` 建议：
 
 - definition 类：`["definition"]`
-- 其他有证据 item：`["structured_rag"]`
+- 其他 pending candidate 默认 `[]`；只有明确要作为来源检索素材的 item 才标 `["source_rag"]`。
 
-这样可以继续复用 source_ref 完整性门，同时不让任何 item 进入 executable。
+不要用 `structured_rag` 标签副作用来触发证据门。D4 的 9 字段 source_ref 门必须由 importer 主动执行；
+`validate_knowledge_item_row` 只是 4 字段 quote_hash backstop，不等价于本轮完整 provenance gate。
 
 ## 6. Implementation Tasks
 
@@ -326,11 +347,13 @@ import_clinical_dictionary_source_to_knowledge_staging(conn, source_dir, normali
 Required behavior:
 
 - Calls v3a-1b0 adapter, does not reimplement source parsing.
-- Recomputes manifest and gates mismatch before opening write transaction.
+- Recomputes v3a-1b1 manifest with the 5-field formula above and gates mismatch before opening write transaction.
 - Computes importable vs unimportable records from actual source_ref completeness, not hardcoded `95/91`.
+- Implements D4's 9-field all-refs-complete gate itself; do not rely on `usage_tags_json` or `validate_knowledge_item_row`
+  to enforce provenance completeness.
 - Revalidates quote_hash.
 - Builds capsules and items.
-- Calls `validate_knowledge_item_row` or an equivalent stricter validator before insert/update.
+- Calls `validate_knowledge_item_row` as a backstop before insert/update, but treats it as weaker than the D4 provenance gate.
 - Writes all rows in one transaction.
 - Does not write `rule_assets` or `rule_collections`.
 - Emits machine-readable import report.
@@ -407,17 +430,22 @@ Report must state clearly:
 Add/extend tests:
 
 - DDL columns and indexes exist.
+- `identity_quality` CHECK accepts only `source_record_id/degraded_identity` or NULL.
 - Manifest mismatch fails before write.
+- `source_manifest_id` uses the v3a-1b1 5-field formula with fixed `stable_identity_scheme_version`; tests must not compare against v3a-1b0's old 4-field historical id.
 - Bad quote_hash fails before write or skips the record according to the importer mode, with no partial rows.
 - Records without source_refs are skipped and reported, not inserted.
+- Records where any source_ref lacks one of D4's 9 required fields are skipped and reported, not inserted.
 - Imported items are all `pending/support_only`.
 - Imported capsules are all `pending`.
+- Imported capsules have `extraction_status='ok'`.
 - No `rule_assets` / `rule_collections` rows are created.
 - Provenance fields round-trip in `evidence_capsules`.
 - `source_refs_json` preserves full provenance snapshot.
 - Reimport preserves manual `review_status`.
 - Same source + same manifest import is idempotent.
 - Transaction rollback leaves 0 partial rows.
+- If using a dedicated v3a-1b1 collection hash, it changes when manifest/provenance changes; if extending the shared hash function, old nullable-empty fixture paths do not drift.
 - Existing v1a/v3a tests remain green.
 
 Suggested command:
