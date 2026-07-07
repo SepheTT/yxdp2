@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from functools import partial
 from pathlib import Path
-from typing import AsyncGenerator, List, Optional
+from typing import Any, AsyncGenerator, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
@@ -131,10 +131,87 @@ from app.services.chat_service import (
     update_session,
 )
 from app.services.general_run_event_service import list_general_run_events
-from app.services.general_run_lifecycle_service import mark_run_terminal
+from app.services.general_run_lifecycle_service import (
+    append_sandbox_force_close_events,
+    force_close_labeled_sandboxes,
+    mark_run_terminal,
+    request_cancel_cascade,
+)
 from app.schemas.auth import CurrentUser
 
 logger = logging.getLogger(__name__)
+
+
+def _record_sandbox_force_close_results_sync(docker_results: list[dict], reason: str) -> None:
+    if not docker_results:
+        return
+    with get_conn() as conn:
+        append_sandbox_force_close_events(conn, docker_results, reason=reason)
+        conn.commit()
+
+
+def _force_close_cancel_sandboxes_sync(run_ids: list[str], reason: str) -> list[dict]:
+    docker_results = force_close_labeled_sandboxes(run_ids, reason=reason)
+    _record_sandbox_force_close_results_sync(docker_results, reason)
+    return docker_results
+
+
+def _request_cancel_intent_sync(run_id: str, reason: str) -> dict:
+    with get_conn() as conn:
+        result = request_cancel_cascade(conn, run_id, reason=reason, force_close=False)
+        conn.commit()
+        return result
+
+
+def _request_cancel_cascade_sync(run_id: str, reason: str) -> dict:
+    result = _request_cancel_intent_sync(run_id, reason)
+    run_ids = [str(rid) for rid in (result.get("run_ids") or []) if str(rid or "").strip()]
+    result["docker_results"] = _force_close_cancel_sandboxes_sync(run_ids, reason)
+    return result
+
+
+def _log_background_future(future: Any, *, action: str, run_id: str) -> None:
+    try:
+        future.result()
+    except Exception:
+        logger.debug("%s failed for run_id=%s", action, run_id, exc_info=True)
+
+
+def _submit_force_close_cancel_sandboxes(run_ids: list[str], reason: str, *, run_id_for_log: str) -> None:
+    clean_run_ids = [str(rid).strip() for rid in run_ids if str(rid or "").strip()]
+    if not clean_run_ids:
+        return
+    future = _TOOL_EXECUTOR_POOL.submit(_force_close_cancel_sandboxes_sync, clean_run_ids, reason)
+    future.add_done_callback(
+        partial(
+            _log_background_future,
+            action="force_close_cancel_sandboxes",
+            run_id=run_id_for_log,
+        )
+    )
+
+
+def _schedule_force_close_cancel_sandboxes(run_ids: list[str], reason: str, *, run_id_for_log: str) -> None:
+    clean_run_ids = [str(rid).strip() for rid in run_ids if str(rid or "").strip()]
+    if not clean_run_ids:
+        return
+    try:
+        loop = asyncio.get_running_loop()
+        future = loop.run_in_executor(
+            _TOOL_EXECUTOR_POOL,
+            _force_close_cancel_sandboxes_sync,
+            clean_run_ids,
+            reason,
+        )
+        future.add_done_callback(
+            partial(
+                _log_background_future,
+                action="force_close_cancel_sandboxes",
+                run_id=run_id_for_log,
+            )
+        )
+    except RuntimeError:
+        logger.debug("unable to schedule sandbox force-close for run_id=%s", run_id_for_log)
 
 
 def _display_name_for_file_row(file_row: dict) -> str:
@@ -3690,6 +3767,23 @@ async def api_send_message(session_id: str, req: SendMessageRequest, request: Re
                             # stays stuck in executing state.
                             if tc["name"] == "run_skill" and run_id_override:
                                 try:
+                                    cancel_result = await asyncio.to_thread(
+                                        _request_cancel_intent_sync,
+                                        run_id_override,
+                                        "timeout",
+                                    )
+                                    _schedule_force_close_cancel_sandboxes(
+                                        cancel_result.get("run_ids") or [run_id_override],
+                                        "timeout",
+                                        run_id_for_log=run_id_override,
+                                    )
+                                except Exception:
+                                    logger.debug(
+                                        "timeout request_cancel_intent failed for run_id=%s",
+                                        run_id_override,
+                                        exc_info=True,
+                                    )
+                                try:
                                     mark_run_terminal(
                                         run_id_override,
                                         "failed",
@@ -3802,6 +3896,23 @@ async def api_send_message(session_id: str, req: SendMessageRequest, request: Re
                     mark_run_terminal(run_id, "failed", error_text="stream abandoned")
                 except Exception:
                     logger.debug("outer finally mark_run_terminal failed for %s", run_id)
+                try:
+                    loop = asyncio.get_running_loop()
+                    future = loop.run_in_executor(
+                        _TOOL_EXECUTOR_POOL,
+                        _request_cancel_cascade_sync,
+                        run_id,
+                        "stream_abandoned",
+                    )
+                    future.add_done_callback(
+                        partial(
+                            _log_background_future,
+                            action="stream_abandoned_request_cancel_cascade",
+                            run_id=run_id,
+                        )
+                    )
+                except RuntimeError:
+                    logger.debug("outer finally unable to schedule cascade cleanup for %s", run_id)
 
         # Write successful generation metrics
         if not stream_error and orch_v2:
@@ -4006,11 +4117,11 @@ def api_cancel_chat_run(
     (typically POST /skill-runs/{run_id}/cancel, which explicitly rejects
     general runs).
 
-    Does NOT interrupt the in-flight worker — tools continue running to
-    natural completion. The run's terminal state flips to 'cancelled' so
-    rehydrated sessions and polling see a terminal entry; tool_results
-    that arrive after Stop are tagged as "post-cancel remnants" in the UI
-    (see plan §4.3).
+    Records cooperative cancel intent for this run and active child runs, then
+    best-effort removes any labeled Docker sandboxes owned by those runs. The
+    terminal state flips to 'cancelled' so rehydrated sessions and polling see
+    a terminal entry; tool_results that arrive after Stop are tagged as
+    "post-cancel remnants" in the UI.
     """
     run = fetch_one(
         conn,
@@ -4035,14 +4146,15 @@ def api_cancel_chat_run(
             detail="该执行不是由 chat 发起的，请使用对应的取消接口",
         )
 
-    # Record the cancel intent regardless of terminal state (audit).
-    execute(
-        conn,
-        "UPDATE general_runs SET cancel_requested_at = NOW() "
-        "WHERE run_id = %s AND cancel_requested_at IS NULL",
-        (run_id,),
-    )
+    # Record cooperative cancel intent for this run and active child runs, then
+    # best-effort kill any labeled Docker sandboxes owned by those runs.
+    cancel_result = request_cancel_cascade(conn, run_id, reason="user_cancel", force_close=False)
     conn.commit()
+    _submit_force_close_cancel_sandboxes(
+        cancel_result.get("run_ids") or [run_id],
+        "user_cancel",
+        run_id_for_log=run_id,
+    )
 
     # Idempotent: no-op if already terminal.
     changed = mark_run_terminal(run_id, "cancelled", error_text="user_stop")

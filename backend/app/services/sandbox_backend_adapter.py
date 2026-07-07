@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from datetime import datetime, timezone
 from functools import partial
 from pathlib import Path
 from typing import Optional
@@ -23,6 +24,27 @@ from typing import Optional
 logger = logging.getLogger(__name__)
 
 _WRITABLE_RUNTIME_PREFIXES = ("/work", "/output")
+
+
+class SandboxFatalError(RuntimeError):
+    """Fatal sandbox backend failure that makes the current session unusable."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        container_id: str | None = None,
+        container_name: str | None = None,
+        sandbox_session_id: str | None = None,
+        reason: str = "",
+        command_timeout_seconds: int | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.container_id = container_id
+        self.container_name = container_name
+        self.sandbox_session_id = sandbox_session_id
+        self.reason = reason
+        self.command_timeout_seconds = command_timeout_seconds
 
 
 def _is_writable_runtime_path(runtime_path: str) -> bool:
@@ -159,6 +181,8 @@ class DockerSandboxSession(SandboxSession):
         network_disabled: bool = True,
         memory_limit: str = "512m",
         cpu_limit: float = 1.0,
+        run_id: str | None = None,
+        sandbox_session_id: str | None = None,
     ):
         self.image = image
         # Path mapping inside adapter — caller passes raw paths
@@ -168,19 +192,39 @@ class DockerSandboxSession(SandboxSession):
         self.network_disabled = network_disabled
         self.memory_limit = memory_limit
         self.cpu_limit = cpu_limit
+        self.run_id = str(run_id or "").strip() or None
+        self.sandbox_session_id = str(sandbox_session_id or "").strip() or None
+        self.container_name = f"skill-sandbox-{os.getpid()}-{id(self)}"
         self.container_id: Optional[str] = None
+        self._poisoned = False
+
+    def _docker_labels(self) -> list[str]:
+        labels = {
+            "yxdp2.purpose": "tool_runtime_sandbox",
+            "yxdp2.created_at": datetime.now(timezone.utc).isoformat(),
+        }
+        if self.run_id:
+            labels["yxdp2.run_id"] = self.run_id
+        if self.sandbox_session_id:
+            labels["yxdp2.sandbox_session_id"] = self.sandbox_session_id
+        args: list[str] = []
+        for key, value in labels.items():
+            args.extend(["--label", f"{key}={value}"])
+        return args
 
     def __enter__(self) -> "DockerSandboxSession":
         t0 = time.monotonic()
         cmd = [
             "docker", "run", "-d",
-            "--name", f"skill-sandbox-{os.getpid()}-{id(self)}",
+            "--init",
+            "--name", self.container_name,
             "-v", f"{self.input_dir}:/input:ro",
             "-w", "/work",
             "-e", "NODE_PATH=/usr/lib/node_modules",
             "--memory", self.memory_limit,
             f"--cpus={self.cpu_limit}",
         ]
+        cmd.extend(self._docker_labels())
         if self.skill_dir:
             cmd.extend(["-v", f"{self.skill_dir}:/skill:ro"])
         if self.network_disabled:
@@ -199,24 +243,81 @@ class DockerSandboxSession(SandboxSession):
         return self
 
     def __exit__(self, *args) -> None:
-        if self.container_id:
-            try:
-                subprocess.run(
-                    ["docker", "rm", "-f", self.container_id],
-                    capture_output=True, timeout=15,
-                )
-            except Exception:
-                logger.warning("Failed to cleanup container %s", self.container_id)
+        self._remove_container("session_exit", timeout=15, poison=False)
+
+    def _remove_container(self, reason: str, *, timeout: int, poison: bool) -> bool:
+        if poison:
+            self._poisoned = True
+        if not self.container_id:
+            return True
+        container_id = self.container_id
+        try:
+            result = subprocess.run(
+                ["docker", "rm", "-f", container_id],
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+            )
+        except Exception:
+            logger.warning(
+                "Failed to cleanup container %s (reason=%s)",
+                container_id,
+                reason,
+                exc_info=True,
+            )
+            return False
+        if result.returncode != 0:
+            logger.warning(
+                "docker rm -f failed for container %s (reason=%s): %s",
+                container_id,
+                reason,
+                (result.stderr or "").strip(),
+            )
+            return False
+        self.container_id = None
+        return True
+
+    def force_close(self, reason: str) -> bool:
+        return self._remove_container(reason or "force_close", timeout=10, poison=True)
+
+    def _fatal(self, message: str, *, reason: str, timeout_seconds: int | None = None) -> SandboxFatalError:
+        return SandboxFatalError(
+            message,
+            container_id=self.container_id,
+            container_name=self.container_name,
+            sandbox_session_id=self.sandbox_session_id,
+            reason=reason,
+            command_timeout_seconds=timeout_seconds,
+        )
+
+    def _ensure_usable(self) -> None:
+        if self._poisoned:
+            raise self._fatal("Sandbox session is no longer usable", reason="sandbox_poisoned")
+        if not self.container_id:
+            raise RuntimeError("Sandbox session not started")
+
+    def _run_exec_command(self, command: str, *, timeout: int) -> subprocess.CompletedProcess[str]:
+        self._ensure_usable()
+        effective_timeout = min(timeout, self.timeout)
+        try:
+            return subprocess.run(
+                ["docker", "exec", self.container_id, "sh", "-c", command],
+                capture_output=True,
+                text=True,
+                timeout=effective_timeout,
+            )
+        except subprocess.TimeoutExpired as exc:
+            fatal = self._fatal(
+                f"Sandbox command timed out after {effective_timeout}s",
+                reason="execute_command_timeout",
+                timeout_seconds=effective_timeout,
+            )
+            self.force_close("execute_command_timeout")
+            raise fatal from exc
 
     def execute_command(self, command: str, timeout: int = 30) -> tuple[int, str, str]:
         self._reset_stdout_buffer()
-        if not self.container_id:
-            raise RuntimeError("Sandbox session not started")
-        result = subprocess.run(
-            ["docker", "exec", self.container_id, "sh", "-c", command],
-            capture_output=True, text=True,
-            timeout=min(timeout, self.timeout),
-        )
+        result = self._run_exec_command(command, timeout=timeout)
         self._last_raw_stdout = result.stdout
         self._last_stdout_truncated = len(result.stdout) > 16000
         return result.returncode, result.stdout[:16000], result.stderr[:4000]
@@ -226,6 +327,7 @@ class DockerSandboxSession(SandboxSession):
         import tempfile as _tf
         tmp = None
         try:
+            self._ensure_usable()
             with _tf.NamedTemporaryFile(mode="w", suffix=".txt",
                                          encoding="utf-8", delete=False) as f:
                 f.write(content)
@@ -235,6 +337,8 @@ class DockerSandboxSession(SandboxSession):
                 capture_output=True, timeout=15,
             )
             return r.returncode == 0
+        except SandboxFatalError:
+            raise
         except Exception:
             logger.warning("offload failed for container %s", self.container_id)
             return False
@@ -248,10 +352,7 @@ class DockerSandboxSession(SandboxSession):
     def _exec_raw(self, command: str) -> None:
         if not self.container_id:
             return
-        subprocess.run(
-            ["docker", "exec", self.container_id, "sh", "-c", command],
-            capture_output=True, timeout=10,
-        )
+        self._run_exec_command(command, timeout=10)
 
     def collect_output_artifacts(self, host_output_dir: str) -> list[dict]:
         if not self.container_id:
@@ -381,6 +482,8 @@ class DockerSandboxSession(SandboxSession):
             if code != 0:
                 return False, err[:500]
             return True, ""
+        except SandboxFatalError:
+            raise
         except Exception as exc:
             return False, str(exc)[:500]
         finally:
@@ -429,8 +532,8 @@ class DockerSandboxSession(SandboxSession):
         except Exception as exc:
             return False, [], str(exc)[:500]
 
-
 # ─── nsjail backend ──────────────────────────────────────────────
+
 
 class NsjailSandboxSession(SandboxSession):
     """nsjail-based sandbox — lightweight, multi-tenant friendly.
@@ -451,6 +554,8 @@ class NsjailSandboxSession(SandboxSession):
         network_disabled: bool = True,
         memory_limit: str = "512m",
         cpu_limit: float = 1.0,
+        run_id: str | None = None,  # ignored, compat with Docker labels
+        sandbox_session_id: str | None = None,  # ignored, compat with Docker labels
     ):
         from app.core.config import get_settings
         settings = get_settings()

@@ -772,6 +772,7 @@ def run_deep_agent(
             skill_dir=skill_dir,
             timeout=agent_policy.get("timeout_override") or timeout,
             network_disabled=agent_policy.get("network_enabled") is not True,
+            run_id=run_id,
         ) as session:
             _session_backend = session.backend_name
             _emit_progress(

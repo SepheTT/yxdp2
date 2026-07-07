@@ -184,6 +184,19 @@ async def startup() -> None:
     janitor_cleanup_stale()
     from app.services.general_task_service import janitor_cleanup_stale_general_runs
     janitor_cleanup_stale_general_runs()
+    from app.services.sandbox_resource_janitor import janitor_cleanup_sandbox_resources
+    with get_conn() as conn:
+        sandbox_janitor_result = janitor_cleanup_sandbox_resources(conn)
+        conn.commit()
+    if not sandbox_janitor_result.get("docker_available", True):
+        logger.warning("Sandbox resource janitor skipped: %s", sandbox_janitor_result.get("error"))
+    elif sandbox_janitor_result.get("removed") or sandbox_janitor_result.get("failed"):
+        logger.warning(
+            "Sandbox resource janitor: scanned=%s removed=%s failed=%s",
+            sandbox_janitor_result.get("scanned"),
+            sandbox_janitor_result.get("removed"),
+            sandbox_janitor_result.get("failed"),
+        )
     from app.services.review_service import janitor_cleanup_stale_review_runs
     janitor_cleanup_stale_review_runs()
     from app.external.worker import janitor_cleanup_stale_external_runs

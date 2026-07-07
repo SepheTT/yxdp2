@@ -124,7 +124,11 @@ print(f'  npm:    {len(DEFAULT_NPM_PACKAGES)} packages')
   cp "$ROOT_DIR/backend/Dockerfile.sandbox" "$sr_dir/"
 
   log "构建 skill-runtime:latest..."
-  docker build -f "$sr_dir/Dockerfile.sandbox" -t "skill-runtime:latest" "$sr_dir"
+  local -a platform_args=()
+  if [[ -n "${SKILL_RUNTIME_PLATFORM:-}" ]]; then
+    platform_args+=(--platform "$SKILL_RUNTIME_PLATFORM")
+  fi
+  docker build "${platform_args[@]}" -f "$sr_dir/Dockerfile.sandbox" -t "skill-runtime:latest" "$sr_dir"
   rm -rf "$sr_dir"
   log "skill-runtime:latest 构建完成"
 }

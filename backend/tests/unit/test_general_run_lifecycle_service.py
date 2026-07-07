@@ -229,5 +229,79 @@ class TestRunHeartbeatSync(unittest.TestCase):
         self.assertGreaterEqual(call_count[0], 2)
 
 
+class TestCancelCascade(unittest.TestCase):
+    def setUp(self):
+        from app.services import general_run_lifecycle_service
+        self.module = general_run_lifecycle_service
+
+    def test_request_cancel_cascade_updates_descendants_and_force_closes_labels(self):
+        conn = MagicMock()
+        rows = [{"run_id": "parent"}, {"run_id": "child"}]
+
+        with patch.object(self.module, "fetch_all", return_value=rows), \
+             patch.object(self.module, "execute") as execute_mock, \
+             patch.object(self.module, "append_general_run_event") as event_mock, \
+             patch.object(
+                 self.module,
+                 "force_close_labeled_sandboxes",
+                 return_value=[
+                     {
+                         "run_id": "child",
+                         "container_id": "container-1",
+                         "status": "removed",
+                         "reason": "user_cancel",
+                     }
+                 ],
+             ) as close_mock:
+            result = self.module.request_cancel_cascade(
+                conn,
+                "parent",
+                reason="user_cancel",
+                force_close=True,
+            )
+
+        self.assertEqual(result["run_ids"], ["parent", "child"])
+        self.assertEqual(execute_mock.call_count, 2)
+        close_mock.assert_called_once_with(["parent", "child"], reason="user_cancel")
+        self.assertGreaterEqual(event_mock.call_count, 3)
+
+    def test_request_cancel_cascade_can_commit_before_force_close(self):
+        conn = MagicMock()
+        rows = [{"run_id": "parent"}, {"run_id": "child"}]
+
+        with patch.object(self.module, "fetch_all", return_value=rows), \
+             patch.object(self.module, "execute") as execute_mock, \
+             patch.object(self.module, "append_general_run_event"), \
+             patch.object(self.module, "force_close_labeled_sandboxes") as close_mock:
+            result = self.module.request_cancel_cascade(
+                conn,
+                "parent",
+                reason="timeout",
+                force_close=False,
+            )
+
+        self.assertEqual(result["run_ids"], ["parent", "child"])
+        self.assertEqual(result["docker_results"], [])
+        self.assertEqual(execute_mock.call_count, 2)
+        close_mock.assert_not_called()
+
+    def test_force_close_labeled_sandboxes_reports_docker_unavailable(self):
+        with patch.object(self.module, "_docker_run", side_effect=FileNotFoundError("docker")):
+            result = self.module.force_close_labeled_sandboxes(["r1"], reason="timeout")
+        self.assertEqual(result[0]["status"], "docker_unavailable")
+
+    def test_force_close_labeled_sandboxes_removes_matching_containers(self):
+        def fake_docker(args, *, timeout=10):
+            if args[:2] == ["ps", "-aq"]:
+                return MagicMock(returncode=0, stdout="c1\nc2\n", stderr="")
+            if args[:2] == ["rm", "-f"]:
+                return MagicMock(returncode=0, stdout="", stderr="")
+            raise AssertionError(args)
+
+        with patch.object(self.module, "_docker_run", side_effect=fake_docker):
+            result = self.module.force_close_labeled_sandboxes(["r1"], reason="user_cancel")
+        self.assertEqual([item["status"] for item in result], ["removed", "removed"])
+
+
 if __name__ == "__main__":
     unittest.main()

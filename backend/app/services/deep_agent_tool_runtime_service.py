@@ -30,6 +30,7 @@ from app.services.general_agent_runtime_service import (
     cleanup_staged_dir,
     stage_input_files,
 )
+from app.services.sandbox_backend_adapter import SandboxFatalError
 from app.services.skill_authoring_service import resolve_skill_authoring_bundle
 from app.services.clinical_method_bundle_service import CLINICAL_EVENT_RUNTIME_ADAPTER
 from app.services.default_agent_constants import (
@@ -1668,6 +1669,7 @@ class LazySandboxSessionManager:
         timeout: int,
         network_disabled: bool,
         emit: Callable[..., None],
+        run_id: str | None = None,
     ) -> None:
         self.image = image
         self.input_dir = input_dir
@@ -1675,6 +1677,7 @@ class LazySandboxSessionManager:
         self.timeout = timeout
         self.network_disabled = network_disabled
         self.emit = emit
+        self.run_id = str(run_id or "").strip() or None
         self.session_id: str | None = None
         self.session: Any | None = None
         self._context_manager: Any | None = None
@@ -1702,6 +1705,8 @@ class LazySandboxSessionManager:
             skill_dir=self.skill_dir,
             timeout=self.timeout,
             network_disabled=self.network_disabled,
+            run_id=self.run_id,
+            sandbox_session_id=self.session_id,
         )
         self.session = self._context_manager.__enter__()
         self.started = True
@@ -1860,12 +1865,49 @@ def _finalize_required_coverage(
     )
 
 
+_INSTALL_COMMAND_RE = re.compile(
+    r"(?is)(^|[;&|]\s*)("
+    r"npm\s+(?:install|i|ci)\b|"
+    r"pnpm\s+(?:add|install)\b|"
+    r"yarn\s+(?:add|install)\b|"
+    r"pip3?\s+install\b|"
+    r"python3?\s+-m\s+pip\s+install\b|"
+    r"apt(?:-get)?\s+install\b|"
+    r"apk\s+add\b"
+    r")|curl\b.*\|\s*(?:sh|bash)\b"
+)
+
+
+def _install_command_fail_fast(command: str, agent_policy: dict[str, Any] | None) -> str | None:
+    policy = agent_policy if isinstance(agent_policy, dict) else {}
+    if policy.get("network_enabled") is True:
+        return None
+    if _INSTALL_COMMAND_RE.search(str(command or "")):
+        return (
+            "当前技能未开启沙箱网络权限，运行时安装依赖会失败且耗时。"
+            "请使用已预装依赖、标准库，或让管理员为该技能开启 network_enabled。"
+        )
+    return None
+
+
 def _dispatch_sandbox_tool(
     tool_name: str,
     tool_args: dict[str, Any],
     *,
     dispatch_ctx: SandboxDispatchContext,
 ) -> ToolDispatchResult:
+    if tool_name == "execute_command":
+        blocked_error = _install_command_fail_fast(str(tool_args.get("command") or ""), dispatch_ctx.agent_policy)
+        if blocked_error:
+            dispatch_ctx.warnings.append("tool_runtime_install_command_fail_fast")
+            return ToolDispatchResult(
+                payload={
+                    "ok": False,
+                    "blocked": True,
+                    "error": blocked_error,
+                },
+                blocked_after_bootstrap=False,
+            )
     session = dispatch_ctx.require_session(f"tool:{tool_name}")
     warnings = dispatch_ctx.warnings
     strategy = dispatch_ctx.strategy
@@ -2275,7 +2317,8 @@ def _general_run_cancel_requested(host_conn: Any | None, run_id: str) -> bool:
         return False
     status = row.get("status") if isinstance(row, dict) else row[0]
     cancel_requested_at = row.get("cancel_requested_at") if isinstance(row, dict) else row[1]
-    return str(status or "").strip() == "cancelled" or bool(str(cancel_requested_at or "").strip())
+    normalized_status = str(status or "").strip().lower()
+    return normalized_status in {"success", "failed", "cancelled"} or bool(str(cancel_requested_at or "").strip())
 
 
 def _read_ecl_runtime_json(session: Any, path: str, *, max_chars: int = 6 * 1024 * 1024) -> dict[str, Any]:
@@ -2638,6 +2681,7 @@ def run_tool_runtime_agent(
             timeout=agent_policy.get("timeout_override") or timeout,
             network_disabled=agent_policy.get("network_enabled") is not True,
             emit=emit,
+            run_id=run_id,
         )
         with sandbox_manager:
             yibao_runtime_active = _yibao_appeal_runtime_active(version_meta, _skill_dir)
@@ -2725,6 +2769,7 @@ def run_tool_runtime_agent(
                 emit=emit,
                 strategy=strategy,
                 version_meta=version_meta,
+                agent_policy=agent_policy,
                 prewarmed_scan_bundle=prewarmed_scan_bundle,
                 yibao_runtime_active=yibao_runtime_active,
                 host_conn=host_conn,
@@ -3141,6 +3186,26 @@ def run_tool_runtime_agent(
                         blocked_after_bootstrap = (
                             blocked_after_bootstrap or dispatch_result.blocked_after_bootstrap
                         )
+                    except SandboxFatalError as exc:
+                        emit(
+                            "sandbox_command_timeout"
+                            if getattr(exc, "reason", "") == "execute_command_timeout"
+                            else "sandbox_fatal_error",
+                            "error",
+                            "沙箱执行已终止",
+                            detail=str(exc),
+                            payload={
+                                "tool": tool_name,
+                                "container_id": getattr(exc, "container_id", None),
+                                "container_name": getattr(exc, "container_name", None),
+                                "sandbox_session_id": getattr(exc, "sandbox_session_id", None),
+                                "reason": getattr(exc, "reason", ""),
+                                "command_timeout_seconds": getattr(exc, "command_timeout_seconds", None),
+                                "display_title": "沙箱执行已终止",
+                                "display_summary": str(exc)[:160],
+                            },
+                        )
+                        raise
                     except Exception as exc:  # noqa: BLE001
                         tool_payload = {"ok": False, "error": str(exc)}
 

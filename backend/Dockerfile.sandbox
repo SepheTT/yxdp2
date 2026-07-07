@@ -23,9 +23,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     poppler-utils \
     && rm -rf /var/lib/apt/lists/*
 
-# Node.js 20 — binary tarball from TUNA (target: linux/amd64, built via --platform linux/amd64)
+# Node.js 20 — binary tarball from TUNA, selected for the target architecture.
+ARG TARGETARCH
 RUN NODE_VERSION=20.19.1 && \
-    curl -fsSL "https://mirrors.tuna.tsinghua.edu.cn/nodejs-release/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.gz" \
+    ARCH="${TARGETARCH:-$(dpkg --print-architecture)}" && \
+    case "$ARCH" in \
+      amd64) NODE_DIST_ARCH="x64" ;; \
+      arm64) NODE_DIST_ARCH="arm64" ;; \
+      *) echo "Unsupported Node.js architecture: $ARCH" >&2; exit 1 ;; \
+    esac && \
+    curl -fsSL "https://mirrors.tuna.tsinghua.edu.cn/nodejs-release/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-${NODE_DIST_ARCH}.tar.gz" \
     | tar -xz -C /usr/local --strip-components=1 --no-same-owner && \
     npm config set registry https://registry.npmmirror.com
 

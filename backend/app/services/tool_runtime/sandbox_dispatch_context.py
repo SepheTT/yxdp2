@@ -100,6 +100,7 @@ class SandboxDispatchContext:
     emit: Callable[..., Any]
     strategy: dict[str, Any]
     version_meta: dict[str, Any]
+    agent_policy: dict[str, Any] = field(default_factory=dict)
     prewarmed_scan_bundle: dict[str, Any] | None = None
     yibao_runtime_active: bool = False
     host_conn: Any | None = None

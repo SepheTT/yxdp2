@@ -32,7 +32,11 @@ print(f'  npm:    {len(DEFAULT_NPM_PACKAGES)} packages')
 
 cp backend/Dockerfile.sandbox "$TMPDIR/"
 echo "Building skill-runtime:latest..."
-docker build -f "$TMPDIR/Dockerfile.sandbox" -t skill-runtime:latest "$TMPDIR"
+platform_args=()
+if [[ -n "${SKILL_RUNTIME_PLATFORM:-}" ]]; then
+  platform_args=(--platform "$SKILL_RUNTIME_PLATFORM")
+fi
+docker build "${platform_args[@]}" -f "$TMPDIR/Dockerfile.sandbox" -t skill-runtime:latest "$TMPDIR"
 echo ""
 echo "Done: skill-runtime:latest"
 echo "Verify: docker run --rm skill-runtime:latest python3 -c 'import pptx; print(\"ok\")'"

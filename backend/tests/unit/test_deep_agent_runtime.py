@@ -3130,6 +3130,100 @@ class TestToolRuntimeRunner(unittest.TestCase):
         self.assertEqual(ctx.exception.partial_trace["tasks"][0]["status"], "pending")
         self.assertEqual(ctx.exception.partial_trace["steps"][0]["tool"], "task_create")
 
+    def test_general_run_cancel_requested_treats_terminal_status_as_cancelled(self):
+        from app.services.deep_agent_tool_runtime_service import _general_run_cancel_requested
+
+        conn = MagicMock()
+        for status in ["success", "failed", "cancelled"]:
+            with self.subTest(status=status):
+                conn.execute.return_value.fetchone.return_value = {
+                    "status": status,
+                    "cancel_requested_at": None,
+                }
+                self.assertTrue(_general_run_cancel_requested(conn, "run-terminal"))
+
+        conn.execute.return_value.fetchone.return_value = {
+            "status": "running",
+            "cancel_requested_at": None,
+        }
+        self.assertFalse(_general_run_cancel_requested(conn, "run-running"))
+
+    @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_tool_runtime_sandbox_fatal_is_emitted_and_reraised(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_create_session,
+        mock_stage_input,
+        _mock_cleanup,
+        _mock_persist,
+    ):
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+        from app.services.general_agent_runtime_service import DeepAgentError
+        from app.services.sandbox_backend_adapter import SandboxFatalError
+
+        events: list[dict] = []
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
+                sandbox_staged_dir=staged_root,
+            )
+            mock_stage_input.return_value = input_dir
+            fake_session = _FakeToolRuntimeSession()
+            fake_session.execute_command = MagicMock(
+                side_effect=SandboxFatalError(
+                    "docker exec timed out",
+                    container_id="container-1",
+                    sandbox_session_id="sandbox-1",
+                    reason="execute_command_timeout",
+                    command_timeout_seconds=30,
+                )
+            )
+            mock_create_session.return_value = fake_session
+            mock_call_llm.side_effect = [
+                {
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call-timeout",
+                            "function": {
+                                "name": "execute_command",
+                                "arguments": json.dumps({"command": "python /skill/run.py"}),
+                            },
+                        }
+                    ],
+                },
+                {"content": "should not continue", "tool_calls": []},
+            ]
+
+            with self.assertRaises(DeepAgentError) as ctx:
+                run_tool_runtime_agent(
+                    run_id="run-sandbox-fatal",
+                    system_prompt="system",
+                    user_input="run",
+                    bound_files=[],
+                    agent_policy={"max_steps": 4, "network_enabled": False},
+                    version_meta={"bundle_root_path": "/bundle"},
+                    progress_callback=events.append,
+                )
+
+        self.assertIn("docker exec timed out", str(ctx.exception))
+        self.assertEqual(mock_call_llm.call_count, 1)
+        fatal_events = [event for event in events if event["event_type"] == "sandbox_command_timeout"]
+        self.assertEqual(len(fatal_events), 1)
+        self.assertEqual(fatal_events[0]["payload"]["container_id"], "container-1")
+        self.assertEqual(fatal_events[0]["payload"]["sandbox_session_id"], "sandbox-1")
+
     def test_tool_runtime_task_tools_gate_excludes_specialized_finalizers(self):
         from app.services.deep_agent_tool_runtime_service import _resolve_task_tools_enabled
 

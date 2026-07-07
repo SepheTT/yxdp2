@@ -570,7 +570,11 @@ with open('$sr_dir/sandbox-npm-packages.txt', 'w', encoding='utf-8') as f:
         f.write('\\n'.join(DEFAULT_NPM_PACKAGES) + '\\n')
 "
   cp "$SOURCE_DIR/backend/Dockerfile.sandbox" "$sr_dir/"
-  docker build -f "$sr_dir/Dockerfile.sandbox" -t skill-runtime:latest "$sr_dir"
+  local -a platform_args=()
+  if [[ -n "${SKILL_RUNTIME_PLATFORM:-}" ]]; then
+    platform_args+=(--platform "$SKILL_RUNTIME_PLATFORM")
+  fi
+  docker build "${platform_args[@]}" -f "$sr_dir/Dockerfile.sandbox" -t skill-runtime:latest "$sr_dir"
   rm -rf "$sr_dir"
 }
 

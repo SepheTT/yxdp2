@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -59,6 +60,99 @@ class TestDockerPathMapping(unittest.TestCase):
             input_dir="/data/storage/sandbox_staged/run-1/input",
         )
         self.assertEqual(session.input_dir, "/data/storage/sandbox_staged/run-1/input")
+
+
+class TestDockerSandboxLifecycle(unittest.TestCase):
+    @patch("app.core.config.get_settings")
+    @patch("subprocess.run")
+    def test_docker_run_uses_init_and_ownership_labels(self, mock_run, mock_settings):
+        from app.services.sandbox_backend_adapter import DockerSandboxSession
+
+        mock_settings.return_value = _mock_settings(sandbox_host_storage_root="")
+        mock_run.side_effect = [
+            MagicMock(returncode=0, stdout="container-1\n", stderr=""),
+            MagicMock(returncode=0, stdout="", stderr=""),
+        ]
+
+        session = DockerSandboxSession(
+            image="skill-runtime:latest",
+            input_dir="/tmp/input",
+            run_id="run-1",
+            sandbox_session_id="sandbox-1",
+        )
+        session.__enter__()
+
+        cmd = mock_run.call_args_list[0].args[0]
+        self.assertIn("--init", cmd)
+        self.assertIn("--label", cmd)
+        self.assertIn("yxdp2.purpose=tool_runtime_sandbox", cmd)
+        self.assertIn("yxdp2.run_id=run-1", cmd)
+        self.assertIn("yxdp2.sandbox_session_id=sandbox-1", cmd)
+        self.assertTrue(any(str(arg).startswith("yxdp2.created_at=") for arg in cmd))
+
+    @patch("app.core.config.get_settings")
+    @patch("subprocess.run")
+    def test_execute_timeout_force_closes_container_and_raises_fatal(self, mock_run, mock_settings):
+        from app.services.sandbox_backend_adapter import DockerSandboxSession, SandboxFatalError
+
+        mock_settings.return_value = _mock_settings()
+        session = DockerSandboxSession(
+            image="skill-runtime:latest",
+            input_dir="/tmp/input",
+            run_id="run-1",
+            sandbox_session_id="sandbox-1",
+        )
+        session.container_id = "container-1"
+        mock_run.side_effect = [
+            subprocess.TimeoutExpired(cmd="docker exec", timeout=3),
+            MagicMock(returncode=0, stdout="", stderr=""),
+        ]
+
+        with self.assertRaises(SandboxFatalError) as ctx:
+            session.execute_command("sleep 999", timeout=3)
+
+        self.assertEqual(ctx.exception.container_id, "container-1")
+        self.assertEqual(ctx.exception.sandbox_session_id, "sandbox-1")
+        self.assertEqual(ctx.exception.reason, "execute_command_timeout")
+        self.assertEqual(ctx.exception.command_timeout_seconds, 3)
+        self.assertIsNone(session.container_id)
+        self.assertTrue(session._poisoned)
+        self.assertEqual(mock_run.call_args_list[1].args[0], ["docker", "rm", "-f", "container-1"])
+
+    @patch("app.core.config.get_settings")
+    @patch("subprocess.run")
+    def test_execute_timeout_keeps_container_id_when_force_close_fails(self, mock_run, mock_settings):
+        from app.services.sandbox_backend_adapter import DockerSandboxSession, SandboxFatalError
+
+        mock_settings.return_value = _mock_settings()
+        session = DockerSandboxSession(image="skill-runtime:latest", input_dir="/tmp/input")
+        session.container_id = "container-1"
+        mock_run.side_effect = [
+            subprocess.TimeoutExpired(cmd="docker exec", timeout=2),
+            MagicMock(returncode=1, stdout="", stderr="daemon busy"),
+        ]
+
+        with self.assertRaises(SandboxFatalError):
+            session.execute_command("sleep 999", timeout=2)
+
+        self.assertEqual(session.container_id, "container-1")
+        self.assertTrue(session._poisoned)
+
+    @patch("app.core.config.get_settings")
+    @patch("subprocess.run")
+    def test_read_text_file_timeout_propagates_fatal(self, mock_run, mock_settings):
+        from app.services.sandbox_backend_adapter import DockerSandboxSession, SandboxFatalError
+
+        mock_settings.return_value = _mock_settings()
+        session = DockerSandboxSession(image="skill-runtime:latest", input_dir="/tmp/input")
+        session.container_id = "container-1"
+        mock_run.side_effect = [
+            subprocess.TimeoutExpired(cmd="docker exec", timeout=10),
+            MagicMock(returncode=0, stdout="", stderr=""),
+        ]
+
+        with self.assertRaises(SandboxFatalError):
+            session.read_text_file("/output/result.json")
 
 
 class TestNsjailNoPathMapping(unittest.TestCase):

@@ -131,6 +131,15 @@ def _run_cancelled_broadcast_reconcile_once() -> int:
     return len(missing)
 
 
+def _run_sandbox_resource_janitor_once() -> dict[str, Any]:
+    from app.services.sandbox_resource_janitor import janitor_cleanup_sandbox_resources
+
+    with get_conn() as conn:
+        result = janitor_cleanup_sandbox_resources(conn)
+        conn.commit()
+        return result
+
+
 def _skill_event_payload(event_type: str, status: str, row: dict[str, Any]) -> dict[str, Any]:
     return {
         "type": event_type,
@@ -267,6 +276,29 @@ async def _review_reaper_loop(ctx: dict[str, Any]) -> None:
             logger.exception("review-worker reaper loop failed")
 
 
+async def _sandbox_resource_janitor_loop(ctx: dict[str, Any]) -> None:
+    interval = 300
+    while True:
+        await asyncio.sleep(interval)
+        try:
+            loop = asyncio.get_running_loop()
+            result = await loop.run_in_executor(None, _run_sandbox_resource_janitor_once)
+            if not result.get("docker_available", True):
+                logger.warning("sandbox-resource-janitor skipped: %s", result.get("error"))
+            elif result.get("removed") or result.get("failed") or result.get("reported"):
+                logger.warning(
+                    "sandbox-resource-janitor scanned=%s removed=%s failed=%s reported=%s",
+                    result.get("scanned"),
+                    result.get("removed"),
+                    result.get("failed"),
+                    result.get("reported"),
+                )
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("sandbox resource janitor loop failed")
+
+
 def _run_nl_authoring_ops_scan_once() -> dict[str, Any]:
     from app.services.skill_normalizer.ops_scan import run_nl_authoring_ops_scan
 
@@ -320,6 +352,16 @@ async def _review_worker_startup(ctx: dict[str, Any]) -> None:
         if cleaned:
             logger.info("review-worker startup cleanup: processed %d stale review runs", cleaned)
         _run_cancelled_broadcast_reconcile_once()
+        sandbox_result = _run_sandbox_resource_janitor_once()
+        if not sandbox_result.get("docker_available", True):
+            logger.warning("sandbox-resource-janitor startup skipped: %s", sandbox_result.get("error"))
+        elif sandbox_result.get("removed") or sandbox_result.get("failed"):
+            logger.warning(
+                "sandbox-resource-janitor startup scanned=%s removed=%s failed=%s",
+                sandbox_result.get("scanned"),
+                sandbox_result.get("removed"),
+                sandbox_result.get("failed"),
+            )
         ops_result = _run_nl_authoring_ops_scan_once()
         if not ops_result.get("skipped"):
             logger.info(
@@ -330,11 +372,12 @@ async def _review_worker_startup(ctx: dict[str, Any]) -> None:
     except Exception:
         logger.exception("review-worker startup cleanup failed")
     ctx["review_reaper_task"] = asyncio.create_task(_review_reaper_loop(ctx))
+    ctx["sandbox_resource_janitor_task"] = asyncio.create_task(_sandbox_resource_janitor_loop(ctx))
     ctx["nl_authoring_ops_task"] = asyncio.create_task(_nl_authoring_ops_loop(ctx))
 
 
 async def _review_worker_shutdown(ctx: dict[str, Any]) -> None:
-    for key in ("review_reaper_task", "nl_authoring_ops_task"):
+    for key in ("review_reaper_task", "sandbox_resource_janitor_task", "nl_authoring_ops_task"):
         task = ctx.get(key)
         if task is None:
             continue

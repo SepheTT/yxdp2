@@ -20,11 +20,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import subprocess
 import threading
 from contextlib import asynccontextmanager, contextmanager, suppress
-from typing import AsyncIterator, Iterator, Literal, Optional
+from typing import Any, AsyncIterator, Iterator, Literal, Optional
 
-from app.core.database import execute, fetch_one, get_conn, utc_now_iso
+from app.core.database import execute, fetch_all, fetch_one, get_conn, utc_now_iso
 from app.services.general_run_event_service import append_general_run_event
 
 logger = logging.getLogger(__name__)
@@ -101,6 +102,8 @@ def mark_run_terminal(
 
 
 HEARTBEAT_INTERVAL_SECONDS = 15.0
+DOCKER_CLI_TIMEOUT_SECONDS = 10
+MAX_CANCEL_CASCADE_DEPTH = 20
 
 
 def _update_heartbeat_sync(run_id: str) -> None:
@@ -112,6 +115,203 @@ def _update_heartbeat_sync(run_id: str) -> None:
             "WHERE run_id = %s AND status = 'running'",
             (run_id,),
         )
+
+
+def _docker_run(args: list[str], *, timeout: int = DOCKER_CLI_TIMEOUT_SECONDS) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["docker", *args],
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+    )
+
+
+def force_close_labeled_sandboxes(
+    run_ids: list[str],
+    *,
+    reason: str,
+    docker_timeout_s: int = DOCKER_CLI_TIMEOUT_SECONDS,
+) -> list[dict[str, Any]]:
+    """Best-effort removal of Docker sandboxes labeled with yxdp2.run_id."""
+    results: list[dict[str, Any]] = []
+    unique_run_ids = [rid for rid in dict.fromkeys(str(r or "").strip() for r in run_ids) if rid]
+    for run_id in unique_run_ids:
+        try:
+            ps = _docker_run(
+                [
+                    "ps",
+                    "-aq",
+                    "--filter",
+                    "label=yxdp2.purpose=tool_runtime_sandbox",
+                    "--filter",
+                    f"label=yxdp2.run_id={run_id}",
+                ],
+                timeout=docker_timeout_s,
+            )
+        except FileNotFoundError as exc:
+            results.append({"run_id": run_id, "status": "docker_unavailable", "error": str(exc)})
+            continue
+        except subprocess.TimeoutExpired as exc:
+            results.append({"run_id": run_id, "status": "docker_unavailable", "error": f"docker ps timeout: {exc}"})
+            continue
+        except Exception as exc:  # noqa: BLE001
+            results.append({"run_id": run_id, "status": "docker_unavailable", "error": str(exc)})
+            continue
+        if ps.returncode != 0:
+            results.append(
+                {
+                    "run_id": run_id,
+                    "status": "docker_unavailable",
+                    "error": (ps.stderr or "").strip()[:500],
+                }
+            )
+            continue
+        container_ids = [line.strip() for line in (ps.stdout or "").splitlines() if line.strip()]
+        if not container_ids:
+            results.append({"run_id": run_id, "status": "no_containers", "container_count": 0})
+            continue
+        for container_id in container_ids:
+            try:
+                rm = _docker_run(["rm", "-f", container_id], timeout=docker_timeout_s)
+            except subprocess.TimeoutExpired as exc:
+                results.append(
+                    {
+                        "run_id": run_id,
+                        "container_id": container_id,
+                        "status": "remove_failed",
+                        "reason": reason,
+                        "error": f"docker rm timeout: {exc}",
+                    }
+                )
+                continue
+            except Exception as exc:  # noqa: BLE001
+                results.append(
+                    {
+                        "run_id": run_id,
+                        "container_id": container_id,
+                        "status": "remove_failed",
+                        "reason": reason,
+                        "error": str(exc),
+                    }
+                )
+                continue
+            if rm.returncode == 0:
+                results.append(
+                    {
+                        "run_id": run_id,
+                        "container_id": container_id,
+                        "status": "removed",
+                        "reason": reason,
+                    }
+                )
+            else:
+                results.append(
+                    {
+                        "run_id": run_id,
+                        "container_id": container_id,
+                        "status": "remove_failed",
+                        "reason": reason,
+                        "error": (rm.stderr or "").strip()[:500],
+                    }
+                )
+    return results
+
+
+def append_sandbox_force_close_events(conn: Any, docker_results: list[dict[str, Any]], *, reason: str) -> None:
+    """Persist best-effort Docker cleanup observations after cancel intent is committed."""
+    for item in docker_results:
+        rid = str(item.get("run_id") or "").strip()
+        status = str(item.get("status") or "")
+        if not rid or status == "no_containers":
+            continue
+        event_type = "sandbox_force_closed" if status == "removed" else "sandbox_force_close_failed"
+        try:
+            append_general_run_event(
+                conn,
+                rid,
+                event_type=event_type,
+                status="error" if status != "removed" else "done",
+                label="沙箱资源已释放" if status == "removed" else "沙箱资源释放失败",
+                detail=reason,
+                payload=item,
+            )
+        except Exception:
+            logger.debug("failed to append sandbox cleanup event for run_id=%s", rid, exc_info=True)
+
+
+def _collect_cancel_descendant_run_ids(conn: Any, run_id: str, *, max_depth: int = MAX_CANCEL_CASCADE_DEPTH) -> list[str]:
+    rows = fetch_all(
+        conn,
+        """
+        WITH RECURSIVE descendants(run_id, depth) AS (
+            SELECT run_id, 0
+              FROM general_runs
+             WHERE run_id = %s
+            UNION ALL
+            SELECT gr.run_id, descendants.depth + 1
+              FROM general_runs gr
+              JOIN descendants ON gr.parent_run_id = descendants.run_id
+             WHERE descendants.depth < %s
+               AND gr.status IN ('queued', 'running')
+        )
+        SELECT run_id
+          FROM descendants
+        """,
+        (run_id, max_depth),
+    )
+    return [str(row.get("run_id") or "").strip() for row in rows if str(row.get("run_id") or "").strip()]
+
+
+def request_cancel_cascade(
+    conn: Any,
+    run_id: str,
+    *,
+    reason: str,
+    force_close: bool = False,
+) -> dict[str, Any]:
+    """Request cooperative cancellation for a run and active descendants.
+
+    DB cancellation is cooperative. Docker label cleanup is opt-in best-effort;
+    callers should commit the cooperative cancel intent before invoking Docker
+    cleanup so a stuck daemon cannot hide cancel_requested_at from workers.
+    """
+    root_run_id = str(run_id or "").strip()
+    if not root_run_id:
+        return {"run_ids": [], "docker_results": []}
+
+    run_ids = _collect_cancel_descendant_run_ids(conn, root_run_id)
+    if root_run_id not in run_ids:
+        run_ids.insert(0, root_run_id)
+
+    now = utc_now_iso()
+    for rid in run_ids:
+        execute(
+            conn,
+            """
+            UPDATE general_runs
+               SET cancel_requested_at = COALESCE(cancel_requested_at, %s)
+             WHERE run_id = %s
+               AND status IN ('queued', 'running')
+            """,
+            (now, rid),
+        )
+        try:
+            append_general_run_event(
+                conn,
+                rid,
+                event_type="cancel_requested",
+                status="running",
+                label="已请求取消",
+                detail=reason,
+                payload={"reason": reason, "source_run_id": root_run_id},
+            )
+        except Exception:
+            logger.debug("failed to append cancel_requested event for run_id=%s", rid, exc_info=True)
+
+    docker_results = force_close_labeled_sandboxes(run_ids, reason=reason) if force_close else []
+    append_sandbox_force_close_events(conn, docker_results, reason=reason)
+
+    return {"run_ids": run_ids, "docker_results": docker_results}
 
 
 @asynccontextmanager
