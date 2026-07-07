@@ -59,12 +59,14 @@ v3a-1b2 的目标是把 v3a-1b1 的 pending staging rows 变成“可人工审�
 
 本轮给 `knowledge_items` 和 `evidence_capsules` 增加 nullable 当前审核字段：
 
-- `reviewed_by TEXT`
+- `reviewer_user_id TEXT`
 - `reviewed_at TIMESTAMPTZ`
 - `review_note TEXT`
 - `review_decision_json TEXT`
 
 不新建 history 表。原因：当前只有 95 条 staging items，第一目标是让审核动作可追踪；完整多轮审计日志等有真实审核流后再做。
+
+`review_decision_json` 只保存当前最新决定。若后续出现多轮审核、改判、或需要在 DB 内查询完整审计轨迹，必须先补 history 表；v3a-1b2 的临时审计 trail 只落在 apply report 文件里。
 
 ### D2. Approving Item Requires Approving Capsules
 
@@ -72,9 +74,9 @@ v3a-1b2 的目标是把 v3a-1b1 的 pending staging rows 变成“可人工审�
 
 所以 v3a-1b2 的 apply 脚本必须：
 
-- approve item 时，同事务先把该 item 的所有 capsules 置为 `approved`，再置 item 为 `approved`。
+- approve item 时，同事务只把该 item 仍为 `pending` 的 capsules 升为 `approved`，再置 item 为 `approved`。
 - reject / needs_revision item 时，可以不要求 capsules approved。
-- 若任一 capsule 已 `rejected` 或 `needs_revision`，不得 approve item。
+- 若任一 capsule 已 `rejected` 或 `needs_revision`，必须 block 该 item 的 approve；不得把已拒绝或需修订的 capsule 覆盖成 `approved`。
 
 ### D3. Support-Only Approval
 
@@ -106,6 +108,8 @@ apply decisions 时必须重新读 DB 校验：
 
 不一致则拒绝更新并写入 report；不能在内容漂移后继续 approve。
 
+Capsule quote 订正不需要在 decision pack 里重复携带 capsule quote hash：现有 quote 更新路径会把引用它的 item 标为 `stale=true`，由上面的 stale guard 间接兜住。Capsule review_status 漂移则在 apply 时实时读取：approve 只允许把 `pending` capsule 升为 `approved`，遇到 `rejected` 或 `needs_revision` 必须 block。
+
 ### D5. Reviewer Pack Is The UI For v3a-1b2
 
 本轮不做前端。Reviewer pack 是最小 UI：
@@ -123,7 +127,7 @@ apply decisions 时必须重新读 DB 校验：
 - source_record_id
 - claim_text
 - reason
-- raw_payload summary
+- full raw_payload
 - suggested evidence repair action
 
 后续可以人工补 source_refs 后再走 v3a-1b1 importer，不能绕过 D4 gate。
@@ -181,6 +185,7 @@ Output JSON must include:
 - collection summary
 - grouped item counts
 - each item with full source_refs and capsule ids/statuses
+- `normalization_status` and unresolved terms/subject fields
 - drift guard fields: `item_hash/source_refs_hash/stale/source_manifest_id/stable_item_key`
 - suggested review lane:
   - `candidate_rule_review`: ddi/dose/admin/policy_constraint
@@ -191,6 +196,7 @@ Output Markdown must be scan-friendly:
 
 - grouped by lane then item_type
 - show claim_text, source_doc_type, source_type counts, evidence quote snippets
+- show normalization_status and unresolved terms; support_only approval does not require normalization complete
 - mark candidate executable items clearly, but do not call them executable
 
 ### T3. Apply Review Decisions
@@ -223,7 +229,8 @@ Required behavior:
 - `--dry-run` default true or explicit `--apply` required for writes.
 - All decisions in one transaction.
 - Drift mismatch blocks that decision.
-- Approving item approves its capsules first.
+- Approving item first reads current capsule statuses; any `rejected` or `needs_revision` capsule blocks approval.
+- Approving item only upgrades related `pending` capsules to `approved`, then approves the item.
 - Reject/needs_revision updates item status and note; capsule status remains pending unless explicitly specified later.
 - No writes to rule_assets/rule_collections.
 - Report applied/skipped/blocked counts.
@@ -238,6 +245,7 @@ Rules:
 
 - Do not write DB rows.
 - Group by source_file and item_type_hint.
+- Include full raw_payload so the reviewer can locate and repair missing source_refs.
 - For `definition` records, mark as likely support material needing source refs before import.
 - For 7 `dose` and 4 `conditional_indication` records, mark as higher-priority evidence repair candidates.
 
@@ -248,7 +256,9 @@ Add/extend tests:
 - DDL audit columns and indexes exist; rerun idempotent.
 - reviewer pack export returns 95 items and 269 capsules for the imported collection fixture/test setup.
 - reviewer pack contains drift guard fields.
-- apply approved decision sets all related capsules approved before item approved.
+- reviewer pack contains normalization_status and unresolved terms/subject fields.
+- apply approved decision only upgrades pending capsules before item approved.
+- apply approved decision is blocked if any related capsule is rejected or needs_revision; it must not overwrite that capsule status.
 - apply rejected/needs_revision does not require capsules approved.
 - stale item cannot be approved.
 - item_hash/source_refs_hash mismatch blocks update.
@@ -260,7 +270,8 @@ Add/extend tests:
 
 Stop if any of these become necessary:
 
-- approving an item without approving its capsules.
+- approving an item without approving its pending capsules.
+- overwriting `rejected` or `needs_revision` capsules as part of item approval.
 - changing `max_execution_class` to `executable`.
 - writing rule_assets/rule_collections.
 - bypassing item_hash/source_refs_hash drift checks.
