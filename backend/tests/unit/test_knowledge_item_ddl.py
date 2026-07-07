@@ -34,6 +34,18 @@ class TestKnowledgeItemDDL(unittest.TestCase):
         ).fetchall()
         return {str(row["column_name"]) for row in rows}
 
+    def _indexes_for(self, conn, table_name: str) -> set[str]:
+        rows = conn.execute(
+            """
+            SELECT indexname
+            FROM pg_indexes
+            WHERE schemaname = current_schema()
+              AND tablename = %s
+            """,
+            (table_name,),
+        ).fetchall()
+        return {str(row["indexname"]) for row in rows}
+
     def _insert_collection(self, conn, *, status: str = "draft") -> None:
         now = utc_now_iso()
         conn.execute(
@@ -90,6 +102,11 @@ class TestKnowledgeItemDDL(unittest.TestCase):
                     "source_chunk_id",
                     "quote_text",
                     "quote_hash",
+                    "owner_type",
+                    "owner_id",
+                    "paragraph_id",
+                    "source_type",
+                    "retrieval_score",
                     "evidence_grade",
                     "detected_topics_json",
                     "extraction_status",
@@ -105,6 +122,11 @@ class TestKnowledgeItemDDL(unittest.TestCase):
                     "item_id",
                     "collection_id",
                     "source_doc_id",
+                    "source_authority",
+                    "source_manifest_id",
+                    "source_record_id",
+                    "stable_item_key",
+                    "identity_quality",
                     "domain",
                     "knowledge_scope",
                     "source_doc_type",
@@ -128,6 +150,21 @@ class TestKnowledgeItemDDL(unittest.TestCase):
                     "stale",
                 }
                 <= self._columns_for(conn, "knowledge_items")
+            )
+            self.assertTrue(
+                {
+                    "idx_knowledge_items_stable_identity",
+                    "idx_knowledge_items_source_record",
+                    "idx_knowledge_items_source_manifest",
+                }
+                <= self._indexes_for(conn, "knowledge_items")
+            )
+            self.assertTrue(
+                {
+                    "idx_evidence_capsules_owner",
+                    "idx_evidence_capsules_source_type",
+                }
+                <= self._indexes_for(conn, "evidence_capsules")
             )
 
     def test_knowledge_collection_status_rejects_published(self) -> None:
@@ -222,6 +259,40 @@ class TestKnowledgeItemDDL(unittest.TestCase):
                         ),
                     )
                 self.assertEqual(ctx.exception.diag.constraint_name, "ck_knowledge_items_max_execution_class")
+            finally:
+                conn.rollback()
+
+    def test_knowledge_item_identity_quality_rejects_unknown_value(self) -> None:
+        now = utc_now_iso()
+        with get_conn() as conn:
+            self._insert_collection(conn)
+            conn.commit()
+
+        with get_conn() as conn:
+            try:
+                with self.assertRaises(psycopg.errors.CheckViolation) as ctx:
+                    conn.execute(
+                        """
+                        INSERT INTO knowledge_items(
+                          item_id, collection_id, item_type, claim_text,
+                          max_execution_class, review_status, normalization_status,
+                          identity_quality, created_at, updated_at
+                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                        """,
+                        (
+                            f"item-{uuid.uuid4().hex}",
+                            self.collection_id,
+                            "ddi",
+                            "bad identity quality",
+                            "support_only",
+                            "pending",
+                            "partial",
+                            "position_index",
+                            now,
+                            now,
+                        ),
+                    )
+                self.assertEqual(ctx.exception.diag.constraint_name, "ck_knowledge_items_identity_quality")
             finally:
                 conn.rollback()
 

@@ -6,13 +6,16 @@ import tempfile
 import unittest
 import uuid
 from pathlib import Path
+from unittest.mock import patch
 
 from app.core.database import fetch_one, get_conn
 from app.services.knowledge_item_service import (
     dry_run_497_source,
+    import_clinical_dictionary_source_to_knowledge_staging,
     import_v3a0_fixtures_to_db,
     load_collection_capsules,
     load_collection_items,
+    source_ref_provenance_complete,
     source_ref_complete,
 )
 from backend.tests.support.pg_temp_schema import set_up_temp_pg_schema, tear_down_temp_pg_schema
@@ -20,6 +23,8 @@ from backend.tests.support.pg_temp_schema import set_up_temp_pg_schema, tear_dow
 
 ROOT = Path(__file__).resolve().parents[3]
 FIXTURE_DIR = ROOT / "tasks" / "knowledge-asset-v3a0-fixtures"
+CLINICAL_DICT_DIR = ROOT / "backend/app/chart_platform/method_packages/ppi_table_batch_v1/source/clinical_dictionaries"
+NORMALIZATION_MAP = ROOT / "tasks/knowledge-asset-v3a1b-normalization-map-2026-07-07.json"
 
 
 class KnowledgeItemImportServiceTests(unittest.TestCase):
@@ -118,6 +123,173 @@ class KnowledgeItemImportServiceTests(unittest.TestCase):
 
             with get_conn() as conn:
                 self.assertEqual(fetch_one(conn, "SELECT count(*) AS count FROM knowledge_items")["count"], 0)
+
+    def test_import_clinical_dictionary_source_to_pending_staging(self) -> None:
+        collection_id = f"knowledge-v3a1b1-{uuid.uuid4().hex}"
+        with get_conn() as conn:
+            before_rules = fetch_one(conn, "SELECT count(*) AS count FROM rule_assets")["count"]
+            before_rule_collections = fetch_one(conn, "SELECT count(*) AS count FROM rule_collections")["count"]
+            report = import_clinical_dictionary_source_to_knowledge_staging(
+                conn,
+                CLINICAL_DICT_DIR,
+                NORMALIZATION_MAP,
+                collection_id=collection_id,
+            )
+            conn.commit()
+
+        self.assertEqual(report["canonical_record_count"], 186)
+        self.assertEqual(report["importable_record_count"], 95)
+        self.assertEqual(report["skipped_unimportable_count"], 91)
+        self.assertEqual(report["item_count"], 95)
+        self.assertEqual(report["capsule_count"], 269)
+        self.assertEqual(report["rule_assets_inserted"], 0)
+        self.assertEqual(report["rule_collections_inserted"], 0)
+        self.assertTrue(report["content_hash"].startswith("sha256:"))
+        self.assertEqual(
+            report["source_manifest"]["stable_identity_scheme_version"],
+            "stable_item_key_v1_source_authority_record_type_nfkc",
+        )
+
+        with get_conn() as conn:
+            collection = fetch_one(
+                conn,
+                "SELECT status, knowledge_scope, source_summary_json, content_hash FROM knowledge_item_collections WHERE collection_id = %s",
+                (collection_id,),
+            )
+            items = load_collection_items(conn, collection_id)
+            capsules = load_collection_capsules(conn, collection_id)
+            after_rules = fetch_one(conn, "SELECT count(*) AS count FROM rule_assets")["count"]
+            after_rule_collections = fetch_one(conn, "SELECT count(*) AS count FROM rule_collections")["count"]
+
+        self.assertEqual(collection["status"], "in_review")
+        self.assertEqual(collection["knowledge_scope"], "ppi_medication_review")
+        self.assertEqual(collection["content_hash"], report["content_hash"])
+        summary = json.loads(collection["source_summary_json"])
+        self.assertEqual(summary["imported_item_count"], 95)
+        self.assertEqual(summary["skipped_unimportable_count"], 91)
+        self.assertEqual({item["review_status"] for item in items}, {"pending"})
+        self.assertEqual({item["max_execution_class"] for item in items}, {"support_only"})
+        self.assertNotIn("executable", {item["max_execution_class"] for item in items})
+        self.assertEqual({capsule["review_status"] for capsule in capsules}, {"pending"})
+        self.assertEqual({capsule["extraction_status"] for capsule in capsules}, {"ok"})
+        self.assertEqual(after_rules, before_rules)
+        self.assertEqual(after_rule_collections, before_rule_collections)
+        self.assertTrue(all(capsule["owner_type"] for capsule in capsules))
+        self.assertTrue(all(capsule["owner_id"] for capsule in capsules))
+        self.assertTrue(all(capsule["paragraph_id"] for capsule in capsules))
+        self.assertTrue(all(capsule["source_type"] for capsule in capsules))
+        refs = json.loads(items[0]["source_refs_json"])
+        self.assertTrue(refs)
+        self.assertTrue(all(source_ref_provenance_complete(ref) for ref in refs))
+
+    def test_clinical_dictionary_import_manifest_mismatch_writes_nothing(self) -> None:
+        collection_id = f"knowledge-v3a1b1-{uuid.uuid4().hex}"
+        with get_conn() as conn:
+            before_items = fetch_one(conn, "SELECT count(*) AS count FROM knowledge_items")["count"]
+            with self.assertRaisesRegex(ValueError, "source_manifest_mismatch"):
+                import_clinical_dictionary_source_to_knowledge_staging(
+                    conn,
+                    CLINICAL_DICT_DIR,
+                    NORMALIZATION_MAP,
+                    collection_id=collection_id,
+                    expected_source_manifest_id="sha256:not-the-current-manifest",
+                )
+            conn.rollback()
+
+        with get_conn() as conn:
+            after_items = fetch_one(conn, "SELECT count(*) AS count FROM knowledge_items")["count"]
+            collection = fetch_one(
+                conn,
+                "SELECT collection_id FROM knowledge_item_collections WHERE collection_id = %s",
+                (collection_id,),
+            )
+        self.assertEqual(after_items, before_items)
+        self.assertIsNone(collection)
+
+    def test_clinical_dictionary_import_skips_records_with_incomplete_provenance(self) -> None:
+        adapter_result = _single_record_adapter_result()
+        adapter_result["canonical_records"][0]["source_refs"][0]["source_type"] = ""
+        with patch(
+            "app.services.knowledge_item_service.adapt_clinical_dictionaries_json_dir",
+            return_value=adapter_result,
+        ):
+            with get_conn() as conn:
+                report = import_clinical_dictionary_source_to_knowledge_staging(
+                    conn,
+                    CLINICAL_DICT_DIR,
+                    collection_id=f"knowledge-v3a1b1-{uuid.uuid4().hex}",
+                )
+                conn.commit()
+        self.assertEqual(report["importable_record_count"], 0)
+        self.assertEqual(report["skipped_unimportable_count"], 1)
+        self.assertEqual(report["source_ref_failures"][0]["reason"], "source_ref_incomplete")
+
+    def test_clinical_dictionary_reimport_preserves_manual_review_status(self) -> None:
+        collection_id = f"knowledge-v3a1b1-{uuid.uuid4().hex}"
+        with get_conn() as conn:
+            first = import_clinical_dictionary_source_to_knowledge_staging(
+                conn,
+                CLINICAL_DICT_DIR,
+                NORMALIZATION_MAP,
+                collection_id=collection_id,
+            )
+            item_id = first["inserted_items"][0]
+            conn.execute(
+                "UPDATE knowledge_items SET review_status = 'needs_revision' WHERE item_id = %s",
+                (item_id,),
+            )
+            second = import_clinical_dictionary_source_to_knowledge_staging(
+                conn,
+                CLINICAL_DICT_DIR,
+                NORMALIZATION_MAP,
+                collection_id=collection_id,
+            )
+            conn.commit()
+
+        self.assertIn({"item_id": item_id, "review_status": "needs_revision"}, second["preserved_review_status"])
+        with get_conn() as conn:
+            item = fetch_one(conn, "SELECT review_status FROM knowledge_items WHERE item_id = %s", (item_id,))
+        self.assertEqual(item["review_status"], "needs_revision")
+
+    def test_clinical_dictionary_import_rolls_back_on_write_failure(self) -> None:
+        collection_id = f"knowledge-v3a1b1-{uuid.uuid4().hex}"
+        with get_conn() as conn:
+            with self.assertRaisesRegex(ValueError, "forced import failure"):
+                with patch("app.services.knowledge_item_service._upsert_item", side_effect=ValueError("forced import failure")):
+                    import_clinical_dictionary_source_to_knowledge_staging(
+                        conn,
+                        CLINICAL_DICT_DIR,
+                        NORMALIZATION_MAP,
+                        collection_id=collection_id,
+                    )
+            conn.rollback()
+
+        with get_conn() as conn:
+            self.assertEqual(fetch_one(conn, "SELECT count(*) AS count FROM knowledge_items")["count"], 0)
+            self.assertEqual(fetch_one(conn, "SELECT count(*) AS count FROM evidence_capsules")["count"], 0)
+            self.assertIsNone(
+                fetch_one(
+                    conn,
+                    "SELECT collection_id FROM knowledge_item_collections WHERE collection_id = %s",
+                    (collection_id,),
+                )
+            )
+
+
+def _single_record_adapter_result() -> dict:
+    # Use the real adapter shape, then trim to one importable record so patched tests
+    # exercise importer gates without copying the full source directory.
+    from app.services.knowledge_item_source_adapters import adapt_clinical_dictionaries_json_dir
+
+    result = adapt_clinical_dictionaries_json_dir(CLINICAL_DICT_DIR)
+    record = next(row for row in result["canonical_records"] if row.get("source_refs"))
+    result = dict(result)
+    result["canonical_records"] = [record]
+    result["canonical_record_count"] = 1
+    result["per_file_canonical_record_counts"] = {"patched.json": 1}
+    result["source_manifest"] = dict(result["source_manifest"])
+    result["source_manifest"]["raw_record_count"] = 1
+    return result
 
 
 if __name__ == "__main__":

@@ -1149,6 +1149,11 @@ evidence_capsules = Table(
     Column("source_chunk_id", String),
     Column("quote_text", Text, nullable=False),
     Column("quote_hash", String, nullable=False),
+    Column("owner_type", String),
+    Column("owner_id", String),
+    Column("paragraph_id", String),
+    Column("source_type", String),
+    Column("retrieval_score", Float),
     Column("evidence_grade", String),
     Column("detected_topics_json", Text),
     Column("extraction_status", String, nullable=False, server_default="ok"),
@@ -1170,6 +1175,8 @@ evidence_capsules = Table(
     ),
     Index("idx_evidence_capsules_collection", "collection_id", "review_status"),
     Index("idx_evidence_capsules_source", "source_doc_id", "source_chunk_id"),
+    Index("idx_evidence_capsules_owner", "owner_type", "owner_id"),
+    Index("idx_evidence_capsules_source_type", "source_type"),
 )
 
 knowledge_items = Table(
@@ -1178,6 +1185,11 @@ knowledge_items = Table(
     Column("item_id", String, primary_key=True),
     Column("collection_id", String, ForeignKey("knowledge_item_collections.collection_id"), nullable=False),
     Column("source_doc_id", String),
+    Column("source_authority", String),
+    Column("source_manifest_id", String),
+    Column("source_record_id", String),
+    Column("stable_item_key", String),
+    Column("identity_quality", String),
     Column("domain", String, nullable=False, server_default="pharmacy"),
     Column("knowledge_scope", String, nullable=False, server_default="ppi_medication_review"),
     Column("source_doc_type", String),
@@ -1225,9 +1237,16 @@ knowledge_items = Table(
         "normalization_status IN ('complete','partial','unresolved')",
         name="ck_knowledge_items_normalization_status",
     ),
+    CheckConstraint(
+        "identity_quality IS NULL OR identity_quality IN ('source_record_id','degraded_identity')",
+        name="ck_knowledge_items_identity_quality",
+    ),
     Index("idx_knowledge_items_collection", "collection_id", "review_status"),
     Index("idx_knowledge_items_routing", "max_execution_class", "item_type", "review_status"),
     Index("idx_knowledge_items_scope", "domain", "knowledge_scope", "item_type"),
+    Index("idx_knowledge_items_stable_identity", "collection_id", "stable_item_key"),
+    Index("idx_knowledge_items_source_record", "source_authority", "source_record_id"),
+    Index("idx_knowledge_items_source_manifest", "source_manifest_id"),
 )
 
 findings = Table(
@@ -2645,6 +2664,42 @@ def init_pg_tables() -> None:
         "ALTER TABLE rule_assets ADD COLUMN IF NOT EXISTS alert_level VARCHAR",
         "ALTER TABLE rule_asset_candidate_rows ADD COLUMN IF NOT EXISTS reviewer_user_id VARCHAR",
         "ALTER TABLE rule_asset_candidate_rows ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ",
+        "ALTER TABLE knowledge_items ADD COLUMN IF NOT EXISTS source_authority TEXT",
+        "ALTER TABLE knowledge_items ADD COLUMN IF NOT EXISTS source_manifest_id TEXT",
+        "ALTER TABLE knowledge_items ADD COLUMN IF NOT EXISTS source_record_id TEXT",
+        "ALTER TABLE knowledge_items ADD COLUMN IF NOT EXISTS stable_item_key TEXT",
+        "ALTER TABLE knowledge_items ADD COLUMN IF NOT EXISTS identity_quality TEXT",
+        "ALTER TABLE evidence_capsules ADD COLUMN IF NOT EXISTS owner_type TEXT",
+        "ALTER TABLE evidence_capsules ADD COLUMN IF NOT EXISTS owner_id TEXT",
+        "ALTER TABLE evidence_capsules ADD COLUMN IF NOT EXISTS paragraph_id TEXT",
+        "ALTER TABLE evidence_capsules ADD COLUMN IF NOT EXISTS source_type TEXT",
+        "ALTER TABLE evidence_capsules ADD COLUMN IF NOT EXISTS retrieval_score DOUBLE PRECISION",
+        """CREATE INDEX IF NOT EXISTS idx_knowledge_items_stable_identity
+           ON knowledge_items (collection_id, stable_item_key)""",
+        """CREATE INDEX IF NOT EXISTS idx_knowledge_items_source_record
+           ON knowledge_items (source_authority, source_record_id)""",
+        """CREATE INDEX IF NOT EXISTS idx_knowledge_items_source_manifest
+           ON knowledge_items (source_manifest_id)""",
+        """CREATE INDEX IF NOT EXISTS idx_evidence_capsules_owner
+           ON evidence_capsules (owner_type, owner_id)""",
+        """CREATE INDEX IF NOT EXISTS idx_evidence_capsules_source_type
+           ON evidence_capsules (source_type)""",
+        """DO $$ BEGIN
+            IF NOT EXISTS (
+                SELECT 1 FROM pg_constraint
+                WHERE conname = 'ck_knowledge_items_identity_quality'
+                  AND conrelid = 'knowledge_items'::regclass
+            ) AND (
+                SELECT COUNT(1)
+                FROM knowledge_items
+                WHERE identity_quality IS NOT NULL
+                  AND identity_quality NOT IN ('source_record_id','degraded_identity')
+            ) = 0 THEN
+                ALTER TABLE knowledge_items
+                    ADD CONSTRAINT ck_knowledge_items_identity_quality
+                    CHECK (identity_quality IS NULL OR identity_quality IN ('source_record_id','degraded_identity'));
+            END IF;
+        END $$""",
         """DO $$ BEGIN
             IF NOT EXISTS (
                 SELECT 1 FROM pg_constraint
