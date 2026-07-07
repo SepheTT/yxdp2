@@ -18,6 +18,7 @@ from app.services.knowledge_item_service import (
     source_ref_provenance_complete,
     source_ref_complete,
 )
+from app.skills_runtime.structured_asset_provenance import quote_hash
 from backend.tests.support.pg_temp_schema import set_up_temp_pg_schema, tear_down_temp_pg_schema
 
 
@@ -224,6 +225,30 @@ class KnowledgeItemImportServiceTests(unittest.TestCase):
         self.assertEqual(report["skipped_unimportable_count"], 1)
         self.assertEqual(report["source_ref_failures"][0]["reason"], "source_ref_incomplete")
 
+    def test_clinical_dictionary_import_skips_bad_quote_hash_without_partial_rows(self) -> None:
+        collection_id = f"knowledge-v3a1b1-{uuid.uuid4().hex}"
+        adapter_result = _single_record_adapter_result()
+        adapter_result["canonical_records"][0]["source_refs"][0]["quote_hash"] = "sha256:bad"
+        with patch(
+            "app.services.knowledge_item_service.adapt_clinical_dictionaries_json_dir",
+            return_value=adapter_result,
+        ):
+            with get_conn() as conn:
+                report = import_clinical_dictionary_source_to_knowledge_staging(
+                    conn,
+                    CLINICAL_DICT_DIR,
+                    collection_id=collection_id,
+                )
+                conn.commit()
+
+        self.assertEqual(report["importable_record_count"], 0)
+        self.assertEqual(report["skipped_unimportable_count"], 1)
+        self.assertEqual(report["source_ref_failures"][0]["reason"], "source_ref_incomplete")
+        self.assertIn("quote_hash_mismatch", report["source_ref_failures"][0]["bad_refs"][0]["missing_fields"])
+        with get_conn() as conn:
+            self.assertEqual(fetch_one(conn, "SELECT count(*) AS count FROM knowledge_items")["count"], 0)
+            self.assertEqual(fetch_one(conn, "SELECT count(*) AS count FROM evidence_capsules")["count"], 0)
+
     def test_clinical_dictionary_reimport_preserves_manual_review_status(self) -> None:
         collection_id = f"knowledge-v3a1b1-{uuid.uuid4().hex}"
         with get_conn() as conn:
@@ -250,6 +275,47 @@ class KnowledgeItemImportServiceTests(unittest.TestCase):
         with get_conn() as conn:
             item = fetch_one(conn, "SELECT review_status FROM knowledge_items WHERE item_id = %s", (item_id,))
         self.assertEqual(item["review_status"], "needs_revision")
+
+    def test_clinical_dictionary_reimport_marks_item_stale_when_source_ref_changes(self) -> None:
+        collection_id = f"knowledge-v3a1b1-{uuid.uuid4().hex}"
+        initial = _single_record_adapter_result()
+        changed = _single_record_adapter_result()
+        changed_ref = changed["canonical_records"][0]["source_refs"][0]
+        changed_ref["quote_text"] = changed_ref["quote_text"] + "（订正版）"
+        changed_ref["quote_hash"] = quote_hash(changed_ref["quote_text"])
+
+        with get_conn() as conn:
+            with patch(
+                "app.services.knowledge_item_service.adapt_clinical_dictionaries_json_dir",
+                return_value=initial,
+            ):
+                first = import_clinical_dictionary_source_to_knowledge_staging(
+                    conn,
+                    CLINICAL_DICT_DIR,
+                    collection_id=collection_id,
+                )
+            item_id = first["inserted_items"][0]
+
+            with patch(
+                "app.services.knowledge_item_service.adapt_clinical_dictionaries_json_dir",
+                return_value=changed,
+            ):
+                second = import_clinical_dictionary_source_to_knowledge_staging(
+                    conn,
+                    CLINICAL_DICT_DIR,
+                    collection_id=collection_id,
+                )
+            conn.commit()
+
+        self.assertIn(item_id, second["stale_due_to_quote_change"])
+        with get_conn() as conn:
+            item = fetch_one(
+                conn,
+                "SELECT stale, source_refs_hash FROM knowledge_items WHERE item_id = %s",
+                (item_id,),
+            )
+        self.assertTrue(item["stale"])
+        self.assertNotEqual(first["content_hash"], second["content_hash"])
 
     def test_clinical_dictionary_import_rolls_back_on_write_failure(self) -> None:
         collection_id = f"knowledge-v3a1b1-{uuid.uuid4().hex}"
