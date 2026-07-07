@@ -4,11 +4,16 @@ import asyncio
 import sys
 import types
 import unittest
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
+
 if "arq" not in sys.modules:
     sys.modules["arq"] = types.ModuleType("arq")
+if not hasattr(sys.modules["arq"], "cron"):
+    sys.modules["arq"].cron = lambda *args, **kwargs: {"args": args, "kwargs": kwargs}  # type: ignore[attr-defined]
 if "arq.connections" not in sys.modules:
     connections = types.ModuleType("arq.connections")
 

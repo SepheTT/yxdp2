@@ -572,16 +572,15 @@ class TestRuntimeStatusFiltering(unittest.TestCase):
         skill_id, method = _resolve_general_skill(MagicMock(), "test")
         self.assertIsNone(skill_id)
 
+    @patch(f"{_SVC}.fetch_all", return_value=[])
     @patch(f"{_SVC}.fetch_one")
     @patch(f"{_SVC}.execute")
-    def test_create_general_task_rejects_runtime_not_ready(self, mock_exec, mock_fetch):
+    def test_create_general_task_rejects_runtime_not_ready(self, mock_exec, mock_fetch, mock_fetch_all):
         from app.services.general_task_service import create_general_task
 
         mock_fetch.side_effect = [
             # Gate 1: skill exists
             {"skill_id": "sk-1", "execution_profile": "general_flexible", "status": "published", "skill_name": "t"},
-            # Gate 4: installed
-            {"install_id": "i1"},
             # Gate 5: published version
             {
                 "skill_version_id": "sv-1", "skill_id": "sk-1",
@@ -619,14 +618,14 @@ class TestRuntimeStatusFiltering(unittest.TestCase):
 
 class TestSafeMode(unittest.TestCase):
 
+    @patch(f"{_SVC}.fetch_all", return_value=[])
     @patch(f"{_SVC}.fetch_one")
     @patch(f"{_SVC}.execute")
-    def test_create_general_task_safe_mode_deep_agent_rejected(self, mock_exec, mock_fetch):
+    def test_create_general_task_safe_mode_deep_agent_rejected(self, mock_exec, mock_fetch, mock_fetch_all):
         from app.services.general_task_service import create_general_task
 
         mock_fetch.side_effect = [
             {"skill_id": "sk-1", "execution_profile": "general_flexible", "status": "published", "skill_name": "t"},
-            {"install_id": "i1"},
             {
                 "skill_version_id": "sv-1", "skill_id": "sk-1",
                 "runtime_mode": "deep_agent", "runtime_status": "ready",
@@ -692,14 +691,14 @@ class TestSafeMode(unittest.TestCase):
 class TestNoBoundFiles(unittest.TestCase):
 
     @patch(f"{_AGENT_SVC}.resolve_bound_files", return_value=[])
+    @patch(f"{_SVC}.fetch_all", return_value=[])
     @patch(f"{_SVC}.fetch_one")
     @patch(f"{_SVC}.execute")
-    def test_create_general_task_no_bound_files(self, mock_exec, mock_fetch, mock_resolve):
+    def test_create_general_task_no_bound_files(self, mock_exec, mock_fetch, mock_fetch_all, mock_resolve):
         from app.services.general_task_service import create_general_task
 
         mock_fetch.side_effect = [
             {"skill_id": "sk-1", "execution_profile": "general_flexible", "status": "published", "skill_name": "t"},
-            {"install_id": "i1"},
             {
                 "skill_version_id": "sv-1", "skill_id": "sk-1",
                 "runtime_mode": "deep_agent", "runtime_status": "ready",
@@ -720,16 +719,19 @@ class TestNoBoundFiles(unittest.TestCase):
         {"file_id": "upload-1", "stored_path": "/tmp/upload.csv", "original_name": "upload.csv"},
     ])
     @patch(f"{_AGENT_SVC}.resolve_bound_files", return_value=[])
+    @patch(f"{_SVC}.fetch_all", return_value=[])
     @patch(f"{_SVC}.fetch_one")
     @patch(f"{_SVC}.execute")
     def test_create_general_task_runtime_files_satisfy_gate(
-        self, mock_exec, mock_fetch, mock_resolve_bound, mock_resolve_runtime, mock_executor
+        self, mock_exec, mock_fetch, mock_fetch_all, mock_resolve_bound, mock_resolve_runtime, mock_executor
     ):
         from app.services.general_task_service import create_general_task
 
         mock_fetch.side_effect = [
-            {"skill_id": "sk-1", "execution_profile": "general_flexible", "status": "published", "skill_name": "t"},
-            {"install_id": "i1"},
+            {
+                "skill_id": "sk-1", "execution_profile": "general_flexible",
+                "status": "published", "skill_name": "t", "owner_user_id": "u1",
+            },
             {
                 "skill_version_id": "sv-1", "skill_id": "sk-1",
                 "runtime_mode": "deep_agent", "runtime_status": "ready",
@@ -754,12 +756,14 @@ class TestNoBoundFiles(unittest.TestCase):
     @patch(f"{_SVC}._build_file_role_context", return_value={"system": "", "data": "", "has_visible_samples": False})
     @patch(f"{_AGENT_SVC}.freeze_bound_files_snapshot", return_value='[{"runtime_path":"/kb/doc-2.txt"}]')
     @patch(f"{_AGENT_SVC}.resolve_bound_files", return_value=[{"runtime_path": "/kb/doc-2.txt"}])
+    @patch(f"{_SVC}.fetch_all", return_value=[])
     @patch(f"{_SVC}.fetch_one")
     @patch(f"{_SVC}.execute")
     def test_create_general_task_propagates_runtime_scopes_to_runtime_context(
         self,
         mock_exec,
         mock_fetch,
+        mock_fetch_all,
         mock_resolve_bound,
         mock_freeze_snapshot,
         mock_build_frc,
@@ -770,7 +774,6 @@ class TestNoBoundFiles(unittest.TestCase):
 
         mock_fetch.side_effect = [
             {"skill_id": "sk-1", "execution_profile": "general_flexible", "status": "published", "skill_name": "t"},
-            {"install_id": "i1"},
             {
                 "skill_version_id": "sv-1", "skill_id": "sk-1",
                 "runtime_mode": "deep_agent", "runtime_status": "ready",
@@ -6090,14 +6093,14 @@ class TestCallerIdentityPropagation(unittest.TestCase):
     @patch(f"{_AGENT_SVC}.resolve_bound_files", return_value=[
         {"file_id": "f1", "stored_path": "/a.pdf", "file_sha256": "abc"},
     ])
+    @patch(f"{_SVC}.fetch_all", return_value=[])
     @patch(f"{_SVC}.fetch_one")
     @patch(f"{_SVC}.execute")
-    def test_create_general_task_passes_user_to_resolve(self, mock_exec, mock_fetch, mock_resolve):
+    def test_create_general_task_passes_user_to_resolve(self, mock_exec, mock_fetch, mock_fetch_all, mock_resolve):
         from app.services.general_task_service import create_general_task
 
         mock_fetch.side_effect = [
             {"skill_id": "sk-1", "execution_profile": "general_flexible", "status": "published", "skill_name": "t"},
-            {"install_id": "i1"},
             {
                 "skill_version_id": "sv-1", "skill_id": "sk-1",
                 "runtime_mode": "deep_agent", "runtime_status": "ready",
