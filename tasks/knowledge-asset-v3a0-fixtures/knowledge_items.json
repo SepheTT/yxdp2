@@ -1,0 +1,127 @@
+[
+  {
+    "item_id": "ppi_ddi_clopidogrel_omeprazole_v3a0",
+    "item_type": "ddi",
+    "title": "Avoid omeprazole or esomeprazole with clopidogrel when possible",
+    "source_doc_id": "ppi_label_fixture",
+    "subject": {
+      "drug_ids": ["omeprazole", "esomeprazole", "clopidogrel"],
+      "drug_class_ids": ["PPI", "antiplatelet"]
+    },
+    "normalized_payload": {
+      "schema_version": "knowledge-item-payload/ddi/v3a0",
+      "engine_projection": {
+        "drug": "clopidogrel",
+        "aliases": ["clopidogrel", "氯吡格雷", "硫酸氢氯吡格雷", "硫酸氢氯吡格雷片"],
+        "severity": "high",
+        "mechanism": "Omeprazole and esomeprazole may inhibit CYP2C19 and reduce clopidogrel activation.",
+        "ppi_management": "Prefer a PPI with weaker CYP2C19 inhibition or document the reason for co-use.",
+        "monitoring": "Monitor antiplatelet treatment purpose and ischemic risk.",
+        "anchor_ppis": ["奥美拉唑", "艾司奥美拉唑"],
+        "applies_class_wide": false
+      }
+    },
+    "max_execution_class": "executable",
+    "usage_tags": ["validator"],
+    "required_facts": ["prescriptions.normalized_drug_names"],
+    "evidence_grade": "fixture",
+    "alert_level": "warning",
+    "recommendation": "Prefer pantoprazole or another lower CYP2C19 inhibition option when clinically appropriate.",
+    "source_refs": [
+      {
+        "doc_id": "ppi_label_fixture",
+        "source_chunk_id": "ppi_label_chunk_001",
+        "page_no": 1,
+        "section": "Drug interactions",
+        "quote_text": "Avoid concomitant use of omeprazole or esomeprazole with clopidogrel when possible because CYP2C19 inhibition may reduce antiplatelet activation.",
+        "quote_hash": "sha256:a727fb9d666ab51f6ae14219fe981f76abc097793256d5efde1fb4ba0a579f44"
+      }
+    ]
+  },
+  {
+    "item_id": "ppi_conditional_bleeding_risk_v3a0",
+    "item_type": "conditional_indication",
+    "title": "Consider PPI only when bleeding risk facts are available",
+    "source_doc_id": "ppi_consensus_fixture",
+    "subject": {
+      "drug_class_ids": ["PPI"],
+      "condition_ids": ["chronic_gastritis", "gi_bleeding_risk"]
+    },
+    "condition_expression": {
+      "logic": "all",
+      "signals": [
+        {
+          "fact_ref": "patient.diagnoses",
+          "op": "contains",
+          "value": "chronic_gastritis",
+          "normalized_ref": "condition_id",
+          "negate": false
+        },
+        {
+          "fact_ref": "patient.gi_bleeding_history",
+          "op": "equals",
+          "value": true,
+          "normalized_ref": "condition_id",
+          "negate": false
+        }
+      ]
+    },
+    "max_execution_class": "executable",
+    "usage_tags": ["checklist", "structured_rag"],
+    "required_facts": ["patient.diagnoses", "patient.gi_bleeding_history"],
+    "source_refs": [
+      {
+        "doc_id": "ppi_consensus_fixture",
+        "source_chunk_id": "ppi_consensus_chunk_010",
+        "page_no": 3,
+        "section": "Conditional indications",
+        "quote_text": "For patients with chronic gastritis and gastrointestinal bleeding risk, acid suppression may be considered after assessing bleeding history and risk factors.",
+        "quote_hash": "sha256:e14f9303db46a03d2adc03d76223ec9f58ed7940af6f20dc08ed1d83ca16583a"
+      }
+    ]
+  },
+  {
+    "item_id": "ppi_long_term_reassessment_v3a0",
+    "item_type": "recommendation",
+    "title": "Reassess long-term PPI necessity",
+    "source_doc_id": "ppi_consensus_fixture",
+    "subject": {
+      "drug_class_ids": ["PPI"]
+    },
+    "max_execution_class": "support_only",
+    "usage_tags": ["structured_rag", "checklist"],
+    "required_facts": ["prescriptions.normalized_drug_names"],
+    "source_refs": [
+      {
+        "doc_id": "ppi_consensus_fixture",
+        "source_chunk_id": "ppi_consensus_chunk_021",
+        "page_no": 6,
+        "section": "Long-term use",
+        "quote_text": "Long-term PPI therapy should be periodically reassessed for ongoing indication, dose, duration, and avoidable adverse risk.",
+        "quote_hash": "sha256:c9d20cc0a92847b73ac79631f502125637ba0d049a095fc06b7dbaf072250c7c"
+      }
+    ]
+  },
+  {
+    "item_id": "ppi_high_risk_factor_definition_v3a0",
+    "item_type": "definition",
+    "title": "High-risk factor definition for PPI review",
+    "source_doc_id": "hospital_policy_fixture",
+    "subject": {
+      "population_ids": ["high_gi_bleeding_risk"]
+    },
+    "max_execution_class": "support_only",
+    "usage_tags": ["definition", "structured_rag"],
+    "required_facts": [],
+    "source_refs": [
+      {
+        "doc_id": "hospital_policy_fixture",
+        "source_chunk_id": "hospital_policy_chunk_003",
+        "page_no": 2,
+        "section": "Risk definitions",
+        "quote_text": "High-risk factors include prior ulcer bleeding, concurrent antiplatelet or anticoagulant therapy, and severe comorbidity.",
+        "quote_hash": "sha256:067addbebc61f3585036155ac68f252bd1b6708d324659f817c798e46487a6d2"
+      }
+    ]
+  }
+]

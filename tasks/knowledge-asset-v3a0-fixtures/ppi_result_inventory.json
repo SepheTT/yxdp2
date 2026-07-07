@@ -1,0 +1,34 @@
+{
+  "consumer_id": "ppi_prescription_review_engine",
+  "scope": "v3a0_fixture_inventory",
+  "supported_result_surfaces": [
+    {
+      "surface": "hard_finding",
+      "finding_type": "issue",
+      "status": "supported",
+      "evidence_required": true,
+      "code_evidence": "backend/app/skills_runtime/prescription_review_engine/engine.py:522"
+    }
+  ],
+  "not_yet_supported_in_ppi_engine": [
+    {
+      "surface": "candidate_finding",
+      "status": "v3a-1_connection_needed"
+    },
+    {
+      "surface": "checklist",
+      "status": "v3a-1_connection_needed"
+    },
+    {
+      "surface": "insufficient_info",
+      "status": "v3a-1_connection_needed"
+    },
+    {
+      "surface": "fact_gap",
+      "status": "v3a-1_connection_needed"
+    }
+  ],
+  "notes": [
+    "v3a-0 may compute routing decisions for checklist/fact_gap, but PPI deterministic engine cannot emit them as first-class results yet."
+  ]
+}

@@ -1,0 +1,32 @@
+{
+  "consumer_id": "ppi_prescription_review_engine",
+  "scope": "v3a0_fixture_inventory",
+  "available_facts": [
+    "prescriptions.raw_name",
+    "prescriptions.normalized_drug_names",
+    "prescriptions.drug_class",
+    "prescriptions.dose",
+    "prescriptions.frequency",
+    "prescriptions.route",
+    "patient.indication_tags"
+  ],
+  "hard_rule_capable_dimensions": [
+    "ddi",
+    "dose",
+    "administration",
+    "duplicate_medication",
+    "missing_indication_tag"
+  ],
+  "missing_or_unreliable_facts": [
+    "patient.diagnoses.canonical_id",
+    "patient.gi_bleeding_history",
+    "patient.prior_treatment_failure",
+    "patient.labs.egfr",
+    "patient.labs.magnesium",
+    "treatment.duration_days_when_not_in_table"
+  ],
+  "notes": [
+    "v3a-0 does not add patient fact extraction.",
+    "Numeric threshold signals such as eGFR < 30 are routed to fact_gap in v3a-0."
+  ]
+}

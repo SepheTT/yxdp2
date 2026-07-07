@@ -1,0 +1,23 @@
+[
+  {
+    "source_doc_id": "ppi_consensus_fixture",
+    "source_doc_type": "review_consensus",
+    "title": "PPI review consensus fixture",
+    "source_kind": "fixture",
+    "notes": "v3a-0 sample only; not a full import"
+  },
+  {
+    "source_doc_id": "ppi_label_fixture",
+    "source_doc_type": "drug_label",
+    "title": "PPI and interacting drug label fixture",
+    "source_kind": "fixture",
+    "notes": "fixture source for a DDI validator needle"
+  },
+  {
+    "source_doc_id": "hospital_policy_fixture",
+    "source_doc_type": "local_policy",
+    "title": "Local hospital policy fixture",
+    "source_kind": "fixture",
+    "notes": "fixture source for policy / checklist routing"
+  }
+]

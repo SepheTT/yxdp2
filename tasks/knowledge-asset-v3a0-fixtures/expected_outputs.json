@@ -1,0 +1,26 @@
+{
+  "ddi_hard_rule": {
+    "item_id": "ppi_ddi_clopidogrel_omeprazole_v3a0",
+    "expected_rule_id": "v3a0_ppi_ddi_clopidogrel_omeprazole_v3a0_rule",
+    "expected_finding_type": "issue",
+    "expected_asset_drug": "clopidogrel"
+  },
+  "conditional_routing": {
+    "item_id": "ppi_conditional_bleeding_risk_v3a0",
+    "expected_consumer_execution": "fact_gap",
+    "expected_missing_facts": [
+      "patient.diagnoses",
+      "patient.gi_bleeding_history"
+    ]
+  },
+  "source_rag": {
+    "minimum_candidate_count": 3,
+    "required_fields": [
+      "item_id",
+      "doc_id",
+      "source_chunk_id",
+      "quote_text",
+      "quote_hash"
+    ]
+  }
+}
