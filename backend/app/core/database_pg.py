@@ -1158,6 +1158,10 @@ evidence_capsules = Table(
     Column("detected_topics_json", Text),
     Column("extraction_status", String, nullable=False, server_default="ok"),
     Column("review_status", String, nullable=False, server_default="pending"),
+    Column("reviewer_user_id", String),
+    Column("reviewed_at", DateTime(timezone=True)),
+    Column("review_note", Text),
+    Column("review_decision_json", Text),
     Column("quality_flags_json", Text),
     Column("created_at", String, nullable=False),
     Column("updated_at", String, nullable=False),
@@ -1177,6 +1181,7 @@ evidence_capsules = Table(
     Index("idx_evidence_capsules_source", "source_doc_id", "source_chunk_id"),
     Index("idx_evidence_capsules_owner", "owner_type", "owner_id"),
     Index("idx_evidence_capsules_source_type", "source_type"),
+    Index("idx_evidence_capsules_reviewed_at", "review_status", "reviewed_at"),
 )
 
 knowledge_items = Table(
@@ -1212,6 +1217,10 @@ knowledge_items = Table(
     Column("capability_match_json", Text),
     Column("intended_consumers_json", Text),
     Column("review_status", String, nullable=False, server_default="pending"),
+    Column("reviewer_user_id", String),
+    Column("reviewed_at", DateTime(timezone=True)),
+    Column("review_note", Text),
+    Column("review_decision_json", Text),
     Column("quality_flags_json", Text),
     Column("normalization_status", String, nullable=False, server_default="partial"),
     Column("stale", Boolean, nullable=False, server_default="false"),
@@ -1247,6 +1256,7 @@ knowledge_items = Table(
     Index("idx_knowledge_items_stable_identity", "collection_id", "stable_item_key"),
     Index("idx_knowledge_items_source_record", "source_authority", "source_record_id"),
     Index("idx_knowledge_items_source_manifest", "source_manifest_id"),
+    Index("idx_knowledge_items_reviewed_at", "review_status", "reviewed_at"),
 )
 
 findings = Table(
@@ -2669,21 +2679,33 @@ def init_pg_tables() -> None:
         "ALTER TABLE knowledge_items ADD COLUMN IF NOT EXISTS source_record_id TEXT",
         "ALTER TABLE knowledge_items ADD COLUMN IF NOT EXISTS stable_item_key TEXT",
         "ALTER TABLE knowledge_items ADD COLUMN IF NOT EXISTS identity_quality TEXT",
+        "ALTER TABLE knowledge_items ADD COLUMN IF NOT EXISTS reviewer_user_id TEXT",
+        "ALTER TABLE knowledge_items ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ",
+        "ALTER TABLE knowledge_items ADD COLUMN IF NOT EXISTS review_note TEXT",
+        "ALTER TABLE knowledge_items ADD COLUMN IF NOT EXISTS review_decision_json TEXT",
         "ALTER TABLE evidence_capsules ADD COLUMN IF NOT EXISTS owner_type TEXT",
         "ALTER TABLE evidence_capsules ADD COLUMN IF NOT EXISTS owner_id TEXT",
         "ALTER TABLE evidence_capsules ADD COLUMN IF NOT EXISTS paragraph_id TEXT",
         "ALTER TABLE evidence_capsules ADD COLUMN IF NOT EXISTS source_type TEXT",
         "ALTER TABLE evidence_capsules ADD COLUMN IF NOT EXISTS retrieval_score DOUBLE PRECISION",
+        "ALTER TABLE evidence_capsules ADD COLUMN IF NOT EXISTS reviewer_user_id TEXT",
+        "ALTER TABLE evidence_capsules ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ",
+        "ALTER TABLE evidence_capsules ADD COLUMN IF NOT EXISTS review_note TEXT",
+        "ALTER TABLE evidence_capsules ADD COLUMN IF NOT EXISTS review_decision_json TEXT",
         """CREATE INDEX IF NOT EXISTS idx_knowledge_items_stable_identity
            ON knowledge_items (collection_id, stable_item_key)""",
         """CREATE INDEX IF NOT EXISTS idx_knowledge_items_source_record
            ON knowledge_items (source_authority, source_record_id)""",
         """CREATE INDEX IF NOT EXISTS idx_knowledge_items_source_manifest
            ON knowledge_items (source_manifest_id)""",
+        """CREATE INDEX IF NOT EXISTS idx_knowledge_items_reviewed_at
+           ON knowledge_items (review_status, reviewed_at)""",
         """CREATE INDEX IF NOT EXISTS idx_evidence_capsules_owner
            ON evidence_capsules (owner_type, owner_id)""",
         """CREATE INDEX IF NOT EXISTS idx_evidence_capsules_source_type
            ON evidence_capsules (source_type)""",
+        """CREATE INDEX IF NOT EXISTS idx_evidence_capsules_reviewed_at
+           ON evidence_capsules (review_status, reviewed_at)""",
         """DO $$ BEGIN
             IF NOT EXISTS (
                 SELECT 1 FROM pg_constraint

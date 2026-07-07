@@ -111,6 +111,10 @@ class TestKnowledgeItemDDL(unittest.TestCase):
                     "detected_topics_json",
                     "extraction_status",
                     "review_status",
+                    "reviewer_user_id",
+                    "reviewed_at",
+                    "review_note",
+                    "review_decision_json",
                     "quality_flags_json",
                     "created_at",
                     "updated_at",
@@ -145,6 +149,10 @@ class TestKnowledgeItemDDL(unittest.TestCase):
                     "runtime_projection_json",
                     "capability_match_json",
                     "review_status",
+                    "reviewer_user_id",
+                    "reviewed_at",
+                    "review_note",
+                    "review_decision_json",
                     "quality_flags_json",
                     "normalization_status",
                     "stale",
@@ -156,6 +164,7 @@ class TestKnowledgeItemDDL(unittest.TestCase):
                     "idx_knowledge_items_stable_identity",
                     "idx_knowledge_items_source_record",
                     "idx_knowledge_items_source_manifest",
+                    "idx_knowledge_items_reviewed_at",
                 }
                 <= self._indexes_for(conn, "knowledge_items")
             )
@@ -163,6 +172,7 @@ class TestKnowledgeItemDDL(unittest.TestCase):
                 {
                     "idx_evidence_capsules_owner",
                     "idx_evidence_capsules_source_type",
+                    "idx_evidence_capsules_reviewed_at",
                 }
                 <= self._indexes_for(conn, "evidence_capsules")
             )

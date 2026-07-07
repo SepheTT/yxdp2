@@ -889,6 +889,489 @@ def generate_collection_report(conn: Any, collection_id: str, *, dry_run_497: di
     }
 
 
+def export_knowledge_item_reviewer_pack(conn: Any, collection_id: str) -> dict[str, Any]:
+    collection = fetch_one(conn, "SELECT * FROM knowledge_item_collections WHERE collection_id = %s", (collection_id,))
+    if not collection:
+        raise ValueError(f"knowledge_collection_missing:{collection_id}")
+    source_summary = loads_json(collection.get("source_summary_json"), {})
+    items = load_collection_items(conn, collection_id)
+    capsules = load_collection_capsules(conn, collection_id)
+    capsules_by_id = {str(capsule.get("capsule_id")): capsule for capsule in capsules}
+    grouped_counts: dict[str, dict[str, int]] = {}
+    item_entries: list[dict[str, Any]] = []
+    for item in items:
+        item_type = _text(item.get("item_type") or "other")
+        lane = _review_lane(item_type)
+        grouped_counts.setdefault(lane, {})
+        grouped_counts[lane][item_type] = grouped_counts[lane].get(item_type, 0) + 1
+        capsule_ids = [_text(value) for value in loads_json(item.get("evidence_capsule_ids_json"), []) if _text(value)]
+        item_capsules = [capsules_by_id[capsule_id] for capsule_id in capsule_ids if capsule_id in capsules_by_id]
+        subject = loads_json(item.get("subject_json"), {})
+        unresolved_terms = subject.get("unresolved_terms") if isinstance(subject, dict) else []
+        if not isinstance(unresolved_terms, list):
+            unresolved_terms = [unresolved_terms] if unresolved_terms else []
+        quality_flags = loads_json(item.get("quality_flags_json"), [])
+        if not isinstance(quality_flags, list):
+            quality_flags = []
+        source_refs = loads_json(item.get("source_refs_json"), [])
+        item_entries.append(
+            {
+                "item_id": item.get("item_id"),
+                "stable_item_key": item.get("stable_item_key"),
+                "source_manifest_id": item.get("source_manifest_id"),
+                "source_record_id": item.get("source_record_id"),
+                "item_type": item_type,
+                "claim_text": item.get("claim_text"),
+                "source_doc_id": item.get("source_doc_id"),
+                "source_doc_type": item.get("source_doc_type"),
+                "review_status": item.get("review_status"),
+                "max_execution_class": item.get("max_execution_class"),
+                "quality_flags": quality_flags,
+                "candidate_executable_pending_review": "candidate_executable_pending_review" in quality_flags,
+                "normalization_status": item.get("normalization_status"),
+                "unresolved_terms": unresolved_terms,
+                "subject": subject if isinstance(subject, dict) else {},
+                "source_type_counts": _source_type_counts(source_refs),
+                "source_refs": source_refs,
+                "capsules": [_capsule_review_summary(capsule) for capsule in item_capsules],
+                "review_lane": lane,
+                "drift_guard": {
+                    "collection_id": item.get("collection_id"),
+                    "source_manifest_id": item.get("source_manifest_id"),
+                    "item_id": item.get("item_id"),
+                    "stable_item_key": item.get("stable_item_key"),
+                    "item_hash": item.get("item_hash"),
+                    "source_refs_hash": item.get("source_refs_hash"),
+                    "stale": bool(item.get("stale")),
+                },
+            }
+        )
+    return {
+        "collection": {
+            "collection_id": collection.get("collection_id"),
+            "collection_name": collection.get("collection_name"),
+            "status": collection.get("status"),
+            "domain": collection.get("domain"),
+            "knowledge_scope": collection.get("knowledge_scope"),
+            "source_manifest_id": source_summary.get("source_manifest_id") or _first_non_empty(items, "source_manifest_id"),
+            "content_hash": collection.get("content_hash"),
+            "stale": bool(collection.get("stale")),
+            "item_count": len(items),
+            "capsule_count": len(capsules),
+            "items_by_review_status": _count_by(items, "review_status"),
+            "items_by_execution_class": _count_by(items, "max_execution_class"),
+            "capsules_by_review_status": _count_by(capsules, "review_status"),
+            "source_summary": source_summary,
+        },
+        "grouped_item_counts": grouped_counts,
+        "items": item_entries,
+    }
+
+
+def render_reviewer_pack_markdown(pack: dict[str, Any]) -> str:
+    collection = pack.get("collection") or {}
+    lines = [
+        "# Knowledge Asset v3a-1b2 Reviewer Pack",
+        "",
+        f"- collection_id: `{collection.get('collection_id')}`",
+        f"- source_manifest_id: `{collection.get('source_manifest_id')}`",
+        f"- status: `{collection.get('status')}`",
+        f"- item_count: `{collection.get('item_count')}`",
+        f"- capsule_count: `{collection.get('capsule_count')}`",
+        f"- items_by_review_status: `{dumps_json(collection.get('items_by_review_status') or {})}`",
+        f"- items_by_execution_class: `{dumps_json(collection.get('items_by_execution_class') or {})}`",
+        "",
+        "Items remain `support_only`; approving them does not publish runtime rules.",
+        "Support-only approval does not require normalization to be complete.",
+        "",
+    ]
+    items = sorted(
+        pack.get("items") or [],
+        key=lambda item: (
+            _text(item.get("review_lane")),
+            _text(item.get("item_type")),
+            _text(item.get("item_id")),
+        ),
+    )
+    current_group: tuple[str, str] | None = None
+    for item in items:
+        group = (_text(item.get("review_lane")), _text(item.get("item_type")))
+        if group != current_group:
+            lines.extend(["", f"## {group[0]} / {group[1]}", ""])
+            current_group = group
+        source_type_counts = item.get("source_type_counts") or {}
+        unresolved_terms = item.get("unresolved_terms") or []
+        quotes = [
+            _shorten(_text(ref.get("quote_text")), 160)
+            for ref in item.get("source_refs") or []
+            if isinstance(ref, dict) and _text(ref.get("quote_text"))
+        ][:2]
+        lines.extend(
+            [
+                f"### `{item.get('item_id')}`",
+                "",
+                f"- review_status: `{item.get('review_status')}`",
+                f"- max_execution_class: `{item.get('max_execution_class')}`",
+                f"- candidate_executable_pending_review: `{item.get('candidate_executable_pending_review')}`",
+                f"- normalization_status: `{item.get('normalization_status')}`",
+                f"- unresolved_terms: `{dumps_json(unresolved_terms)}`",
+                f"- source_doc_type: `{item.get('source_doc_type')}`",
+                f"- source_type_counts: `{dumps_json(source_type_counts)}`",
+                f"- item_hash: `{(item.get('drift_guard') or {}).get('item_hash')}`",
+                f"- source_refs_hash: `{(item.get('drift_guard') or {}).get('source_refs_hash')}`",
+                f"- stale: `{(item.get('drift_guard') or {}).get('stale')}`",
+                "",
+                _shorten(_text(item.get("claim_text")), 240),
+                "",
+            ]
+        )
+        if quotes:
+            lines.append("Evidence snippets:")
+            for quote in quotes:
+                lines.append(f"- {quote}")
+            lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def build_evidence_repair_pack(
+    unimportable_records: list[dict[str, Any]],
+    *,
+    canonical_records: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    canonical_by_stable_key = {
+        _text(record.get("stable_item_key")): record
+        for record in canonical_records or []
+        if _text(record.get("stable_item_key"))
+    }
+    items: list[dict[str, Any]] = []
+    for record in unimportable_records:
+        stable_key = _text(record.get("stable_item_key"))
+        canonical = canonical_by_stable_key.get(stable_key, {})
+        raw_payload = record.get("raw_payload") if isinstance(record.get("raw_payload"), dict) else None
+        if raw_payload is None:
+            raw_payload = canonical.get("raw_payload") if isinstance(canonical.get("raw_payload"), dict) else {}
+        item_type = _text(record.get("item_type_hint") or canonical.get("item_type_hint") or "other")
+        source_file = _text(record.get("source_file") or (raw_payload or {}).get("relative_path"))
+        items.append(
+            {
+                "source_file": source_file,
+                "item_type_hint": item_type,
+                "source_record_id": _text(record.get("source_record_id") or canonical.get("source_record_id")),
+                "stable_item_key": stable_key or _text(canonical.get("stable_item_key")),
+                "claim_text": _text(record.get("claim_text") or canonical.get("claim_text")),
+                "reason": _text(record.get("reason") or "unknown"),
+                "priority": "higher" if item_type in {"dose", "conditional_indication"} else "normal",
+                "suggested_evidence_repair_action": _repair_action_for_item_type(item_type),
+                "raw_payload": raw_payload or {},
+                "raw_payload_available": bool(raw_payload),
+            }
+        )
+    return {
+        "record_count": len(items),
+        "items_by_reason": _count_by(items, "reason"),
+        "items_by_type": _count_by(items, "item_type_hint"),
+        "items_by_priority": _count_by(items, "priority"),
+        "items": sorted(
+            items,
+            key=lambda item: (
+                _text(item.get("source_file")),
+                _text(item.get("item_type_hint")),
+                _text(item.get("source_record_id")),
+            ),
+        ),
+        "writes_db": False,
+    }
+
+
+def render_evidence_repair_pack_markdown(pack: dict[str, Any]) -> str:
+    lines = [
+        "# Knowledge Asset v3a-1b2 Evidence Repair Pack",
+        "",
+        f"- record_count: `{pack.get('record_count')}`",
+        f"- items_by_type: `{dumps_json(pack.get('items_by_type') or {})}`",
+        f"- items_by_reason: `{dumps_json(pack.get('items_by_reason') or {})}`",
+        f"- writes_db: `{pack.get('writes_db')}`",
+        "",
+    ]
+    current_group: tuple[str, str] | None = None
+    for item in pack.get("items") or []:
+        group = (_text(item.get("source_file")), _text(item.get("item_type_hint")))
+        if group != current_group:
+            lines.extend(["", f"## {group[0]} / {group[1]}", ""])
+            current_group = group
+        lines.extend(
+            [
+                f"### `{item.get('source_record_id')}`",
+                "",
+                f"- reason: `{item.get('reason')}`",
+                f"- priority: `{item.get('priority')}`",
+                f"- raw_payload_available: `{item.get('raw_payload_available')}`",
+                f"- action: {item.get('suggested_evidence_repair_action')}",
+                "",
+                _shorten(_text(item.get("claim_text")), 240),
+                "",
+            ]
+        )
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def apply_knowledge_item_review_decisions(
+    conn: Any,
+    decision_pack: dict[str, Any],
+    *,
+    dry_run: bool = True,
+) -> dict[str, Any]:
+    collection_id = _text(decision_pack.get("collection_id"))
+    source_manifest_id = _text(decision_pack.get("source_manifest_id"))
+    reviewer_user_id = _text(decision_pack.get("reviewer_user_id") or "system")
+    decisions = decision_pack.get("decisions") if isinstance(decision_pack.get("decisions"), list) else []
+    now = utc_now_iso()
+    report: dict[str, Any] = {
+        "dry_run": dry_run,
+        "collection_id": collection_id,
+        "source_manifest_id": source_manifest_id,
+        "reviewer_user_id": reviewer_user_id,
+        "applied": [],
+        "would_apply": [],
+        "blocked": [],
+        "skipped": [],
+        "rule_assets_written": 0,
+        "rule_collections_written": 0,
+    }
+    collection = fetch_one(conn, "SELECT * FROM knowledge_item_collections WHERE collection_id = %s", (collection_id,))
+    if not collection:
+        for decision in decisions:
+            _block_review_decision(report, decision, "collection_missing")
+        _finalize_review_report_counts(report)
+        return report
+    source_summary = loads_json(collection.get("source_summary_json"), {})
+    collection_manifest = _text(source_summary.get("source_manifest_id") or source_manifest_id)
+    if source_manifest_id and collection_manifest and source_manifest_id != collection_manifest:
+        for decision in decisions:
+            _block_review_decision(report, decision, "source_manifest_mismatch")
+        _finalize_review_report_counts(report)
+        return report
+
+    for decision in decisions:
+        item_id = _text(decision.get("item_id") if isinstance(decision, dict) else "")
+        if not isinstance(decision, dict):
+            _block_review_decision(report, {"item_id": item_id}, "decision_not_object")
+            continue
+        desired_status = _text(decision.get("decision"))
+        if desired_status not in {"approved", "rejected", "needs_revision"}:
+            _block_review_decision(report, decision, f"decision_unsupported:{desired_status or '<missing>'}")
+            continue
+        item = fetch_one(conn, "SELECT * FROM knowledge_items WHERE item_id = %s", (item_id,))
+        if not item:
+            _block_review_decision(report, decision, "item_missing")
+            continue
+        block_reason = _review_decision_drift_reason(item, decision, collection_id, source_manifest_id)
+        if block_reason:
+            _block_review_decision(report, decision, block_reason)
+            continue
+        capsules = load_capsules_for_item(conn, item)
+        expected_capsule_ids = [_text(value) for value in loads_json(item.get("evidence_capsule_ids_json"), []) if _text(value)]
+        if len(capsules) != len(expected_capsule_ids):
+            _block_review_decision(report, decision, "capsule_missing")
+            continue
+
+        if desired_status == "approved":
+            blocked_statuses = sorted(
+                {
+                    _text(capsule.get("review_status") or "pending")
+                    for capsule in capsules
+                    if _text(capsule.get("review_status") or "pending") in {"rejected", "needs_revision"}
+                }
+            )
+            if blocked_statuses:
+                _block_review_decision(report, decision, f"capsule_status_blocks_item:{','.join(blocked_statuses)}")
+                continue
+            prospective_capsules = []
+            for capsule in capsules:
+                row = dict(capsule)
+                if _text(row.get("review_status") or "pending") == "pending":
+                    row["review_status"] = "approved"
+                prospective_capsules.append(row)
+            prospective_item = dict(item)
+            prospective_item["review_status"] = "approved"
+            validation = validate_knowledge_item_row(prospective_item, prospective_capsules)
+            if validation.errors:
+                _block_review_decision(report, decision, ";".join(validation.errors))
+                continue
+            if not dry_run:
+                capsule_decision_json = dumps_json(
+                    {
+                        "decision": "approved",
+                        "item_id": item_id,
+                        "reviewer_user_id": reviewer_user_id,
+                        "reviewed_at": now,
+                        "review_note": _text(decision.get("review_note")),
+                    }
+                )
+                execute(
+                    conn,
+                    """
+                    UPDATE evidence_capsules
+                    SET review_status = 'approved',
+                        reviewer_user_id = %s,
+                        reviewed_at = %s,
+                        review_note = %s,
+                        review_decision_json = %s,
+                        updated_at = %s
+                    WHERE capsule_id = ANY(%s)
+                      AND review_status = 'pending'
+                    """,
+                    (
+                        reviewer_user_id,
+                        now,
+                        _text(decision.get("review_note")),
+                        capsule_decision_json,
+                        now,
+                        expected_capsule_ids,
+                    ),
+                )
+
+        decision_json = dumps_json(
+            {
+                "decision": desired_status,
+                "reviewer_user_id": reviewer_user_id,
+                "reviewed_at": now,
+                "review_note": _text(decision.get("review_note")),
+                "expected_item_hash": _text(decision.get("expected_item_hash")),
+                "expected_source_refs_hash": _text(decision.get("expected_source_refs_hash")),
+            }
+        )
+        if not dry_run:
+            execute(
+                conn,
+                """
+                UPDATE knowledge_items
+                SET review_status = %s,
+                    reviewer_user_id = %s,
+                    reviewed_at = %s,
+                    review_note = %s,
+                    review_decision_json = %s,
+                    updated_at = %s
+                WHERE item_id = %s
+                """,
+                (
+                    desired_status,
+                    reviewer_user_id,
+                    now,
+                    _text(decision.get("review_note")),
+                    decision_json,
+                    now,
+                    item_id,
+                ),
+            )
+            report["applied"].append({"item_id": item_id, "decision": desired_status})
+        else:
+            report["would_apply"].append({"item_id": item_id, "decision": desired_status})
+    _finalize_review_report_counts(report)
+    return report
+
+
+def _review_lane(item_type: str) -> str:
+    if item_type in {"ddi", "dose", "admin", "policy_constraint"}:
+        return "candidate_rule_review"
+    if item_type in {"conditional_indication", "recommendation"}:
+        return "conditional_or_recommendation_review"
+    return "support_material_review"
+
+
+def _source_type_counts(source_refs: Any) -> dict[str, int]:
+    refs = source_refs if isinstance(source_refs, list) else []
+    counts: dict[str, int] = {}
+    for ref in refs:
+        if not isinstance(ref, dict):
+            continue
+        value = _text(ref.get("source_type") or "<missing>")
+        counts[value] = counts.get(value, 0) + 1
+    return counts
+
+
+def _capsule_review_summary(capsule: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "capsule_id": capsule.get("capsule_id"),
+        "review_status": capsule.get("review_status"),
+        "extraction_status": capsule.get("extraction_status"),
+        "source_doc_id": capsule.get("source_doc_id"),
+        "source_doc_type": capsule.get("source_doc_type"),
+        "source_title": capsule.get("source_title"),
+        "source_chunk_id": capsule.get("source_chunk_id"),
+        "page_no": capsule.get("page_no"),
+        "section": capsule.get("section"),
+        "owner_type": capsule.get("owner_type"),
+        "owner_id": capsule.get("owner_id"),
+        "paragraph_id": capsule.get("paragraph_id"),
+        "source_type": capsule.get("source_type"),
+        "retrieval_score": capsule.get("retrieval_score"),
+        "quote_hash": capsule.get("quote_hash"),
+        "quote_text": capsule.get("quote_text"),
+    }
+
+
+def _first_non_empty(rows: list[dict[str, Any]], key: str) -> str:
+    for row in rows:
+        value = _text(row.get(key))
+        if value:
+            return value
+    return ""
+
+
+def _shorten(value: str, limit: int) -> str:
+    value = " ".join(value.split())
+    if len(value) <= limit:
+        return value
+    return value[: max(limit - 1, 0)].rstrip() + "…"
+
+
+def _repair_action_for_item_type(item_type: str) -> str:
+    if item_type in {"dose", "conditional_indication"}:
+        return "High priority: recover complete source_refs from the original document before re-running the v3a-1b1 importer."
+    if item_type == "definition":
+        return "Support material: add complete source_refs before import if this definition should be reviewer-visible."
+    return "Add complete source_refs, then re-run the v3a-1b1 importer; do not insert directly into DB."
+
+
+def _block_review_decision(report: dict[str, Any], decision: dict[str, Any], reason: str) -> None:
+    report["blocked"].append(
+        {
+            "item_id": _text(decision.get("item_id")),
+            "decision": _text(decision.get("decision")),
+            "reason": reason,
+        }
+    )
+
+
+def _finalize_review_report_counts(report: dict[str, Any]) -> None:
+    report["applied_count"] = len(report.get("applied") or [])
+    report["would_apply_count"] = len(report.get("would_apply") or [])
+    report["blocked_count"] = len(report.get("blocked") or [])
+    report["skipped_count"] = len(report.get("skipped") or [])
+
+
+def _review_decision_drift_reason(
+    item: dict[str, Any],
+    decision: dict[str, Any],
+    collection_id: str,
+    source_manifest_id: str,
+) -> str:
+    if _text(item.get("collection_id")) != collection_id:
+        return "collection_mismatch"
+    if source_manifest_id and _text(item.get("source_manifest_id")) != source_manifest_id:
+        return "source_manifest_mismatch"
+    if item.get("stale"):
+        return "item_stale"
+    expected_item_hash = _text(decision.get("expected_item_hash"))
+    if expected_item_hash and expected_item_hash != _text(item.get("item_hash")):
+        return "item_hash_mismatch"
+    expected_source_refs_hash = _text(decision.get("expected_source_refs_hash"))
+    if expected_source_refs_hash and expected_source_refs_hash != _text(item.get("source_refs_hash")):
+        return "source_refs_hash_mismatch"
+    return ""
+
+
 def _capsules_for_fixture_item(
     *,
     collection_id: str,
@@ -989,6 +1472,7 @@ def _unimportable_record(record: dict[str, Any], reason: str) -> dict[str, Any]:
         "item_type_hint": _text(record.get("item_type_hint")),
         "claim_text": _text(record.get("claim_text")),
         "source_file": _text((record.get("raw_payload") or {}).get("relative_path")) if isinstance(record.get("raw_payload"), dict) else "",
+        "raw_payload": copy.deepcopy(record.get("raw_payload") or {}) if isinstance(record.get("raw_payload"), dict) else {},
     }
 
 
@@ -1523,6 +2007,8 @@ __all__ = [
     "ALLOWED_MAX_EXECUTION_CLASSES",
     "DdiAssetProjection",
     "KnowledgeImportResult",
+    "apply_knowledge_item_review_decisions",
+    "build_evidence_repair_pack",
     "build_ppi_clopidogrel_state",
     "build_source_rag_candidates",
     "canonical_hash",
@@ -1530,6 +2016,7 @@ __all__ = [
     "compute_collection_content_hash",
     "compute_item_hash",
     "dry_run_497_source",
+    "export_knowledge_item_reviewer_pack",
     "generate_collection_report",
     "import_clinical_dictionary_source_to_knowledge_staging",
     "import_v3a0_fixtures_to_db",
@@ -1537,6 +2024,8 @@ __all__ = [
     "load_collection_capsules",
     "load_collection_items",
     "project_db_ddi_item_to_asset",
+    "render_evidence_repair_pack_markdown",
+    "render_reviewer_pack_markdown",
     "route_collection_for_consumer",
     "route_item_for_consumer",
     "set_capsule_review_status",
