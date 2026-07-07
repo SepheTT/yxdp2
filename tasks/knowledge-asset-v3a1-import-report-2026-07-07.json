@@ -1,0 +1,77 @@
+{
+  "capsule_count": 4,
+  "capsules_by_review_status": {
+    "approved": 4
+  },
+  "collection_id": "knowledge-v3a1-fixtures-a96e9191392b",
+  "collection_status": "signed",
+  "content_hash": "sha256:7ecb589dcbcc436ffdf9b1b0f4a8256c3d864699815cefe8531e9bf1a6532de7",
+  "dry_run_497": {
+    "path": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/tasks/distilled-content-usage-and-issues-2026-07-06.md",
+    "reason": "v3a-1 only dry-runs structured JSON inputs; this path is not the confirmed 497 source schema.",
+    "status": "source_schema_not_confirmed",
+    "writes_db": false
+  },
+  "import_result": {
+    "capsule_count": 4,
+    "collection_id": "knowledge-v3a1-fixtures-a96e9191392b",
+    "content_hash": "sha256:7ecb589dcbcc436ffdf9b1b0f4a8256c3d864699815cefe8531e9bf1a6532de7",
+    "item_count": 4
+  },
+  "item_count": 4,
+  "items_by_execution_class": {
+    "executable": 2,
+    "support_only": 2
+  },
+  "items_by_review_status": {
+    "approved": 4
+  },
+  "routing_by_consumer_execution": {
+    "fact_gap": 1,
+    "hard_rule_candidate": 1,
+    "source_rag_candidate": 2
+  },
+  "routing_decisions": [
+    {
+      "can_emit_hard_finding": false,
+      "consumer_execution": "fact_gap",
+      "failure_reasons": [],
+      "item_id": "ppi_conditional_bleeding_risk_v3a0",
+      "missing_facts": [
+        "patient.diagnoses",
+        "patient.gi_bleeding_history"
+      ],
+      "result_surface": "checklist_or_insufficient_info",
+      "unsupported_ops": []
+    },
+    {
+      "can_emit_hard_finding": true,
+      "consumer_execution": "hard_rule_candidate",
+      "failure_reasons": [],
+      "item_id": "ppi_ddi_clopidogrel_omeprazole_v3a0",
+      "missing_facts": [],
+      "result_surface": "hard_finding",
+      "unsupported_ops": []
+    },
+    {
+      "can_emit_hard_finding": false,
+      "consumer_execution": "source_rag_candidate",
+      "failure_reasons": [],
+      "item_id": "ppi_high_risk_factor_definition_v3a0",
+      "missing_facts": [],
+      "result_surface": "grounded_answer",
+      "unsupported_ops": []
+    },
+    {
+      "can_emit_hard_finding": false,
+      "consumer_execution": "source_rag_candidate",
+      "failure_reasons": [],
+      "item_id": "ppi_long_term_reassessment_v3a0",
+      "missing_facts": [],
+      "result_surface": "grounded_answer",
+      "unsupported_ops": []
+    }
+  ],
+  "rule_assets_inserted": 0,
+  "stale": false
+}

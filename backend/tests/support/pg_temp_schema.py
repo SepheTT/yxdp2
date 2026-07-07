@@ -1,0 +1,52 @@
+from __future__ import annotations
+
+import os
+import uuid
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+import psycopg
+from psycopg import sql
+
+from app.core.database import close_pool, init_db
+
+
+DEFAULT_PG_DSN = os.environ.get("PG_DSN", "postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review")
+
+
+def dsn_with_search_path(dsn: str, schema: str) -> str:
+    parts = urlsplit(dsn)
+    query = parse_qsl(parts.query, keep_blank_values=True)
+    query.append(("options", f"-csearch_path={schema}"))
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment))
+
+
+def clear_runtime_caches() -> None:
+    from app.core import database, database_pg
+    from app.core.config import get_settings
+
+    database.close_pool()
+    get_settings.cache_clear()
+    database_pg.get_engine.cache_clear()
+
+
+def set_up_temp_pg_schema(cls: type, *, prefix: str) -> None:
+    cls.schema = f"{prefix}_{uuid.uuid4().hex[:12]}"
+    cls._orig_pg_dsn = os.environ.get("PG_DSN")
+    cls._base_pg_dsn = cls._orig_pg_dsn or DEFAULT_PG_DSN
+    with psycopg.connect(cls._base_pg_dsn, autocommit=True) as conn:
+        conn.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(cls.schema)))
+    os.environ["PG_DSN"] = dsn_with_search_path(cls._base_pg_dsn, cls.schema)
+    clear_runtime_caches()
+    init_db()
+
+
+def tear_down_temp_pg_schema(cls: type) -> None:
+    close_pool()
+    clear_runtime_caches()
+    if getattr(cls, "_orig_pg_dsn", None) is None:
+        os.environ.pop("PG_DSN", None)
+    else:
+        os.environ["PG_DSN"] = cls._orig_pg_dsn
+    clear_runtime_caches()
+    with psycopg.connect(cls._base_pg_dsn, autocommit=True) as conn:
+        conn.execute(sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(cls.schema)))

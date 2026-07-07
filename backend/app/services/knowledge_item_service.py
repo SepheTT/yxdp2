@@ -1,0 +1,931 @@
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
+from app.services.knowledge_asset_v3a0 import build_ppi_clopidogrel_state
+from app.skills_runtime.prescription_review_engine.asset_loader import compute_asset_content_hash
+from app.skills_runtime.prescription_review_engine.facts import (
+    CLINICAL_DICTIONARY_FILES,
+    load_builtin_clinical_dictionaries,
+)
+from app.skills_runtime.structured_asset_provenance import quote_hash
+
+
+ALLOWED_ITEM_TYPES = {
+    "ddi",
+    "dose",
+    "admin",
+    "conditional_indication",
+    "recommendation",
+    "evidence_summary",
+    "definition",
+    "policy_constraint",
+    "other",
+}
+ALLOWED_MAX_EXECUTION_CLASSES = {
+    "executable",
+    "support_only",
+    "conflict_pending",
+    "archival_only",
+}
+ALLOWED_USAGE_TAGS = {
+    "validator",
+    "checklist",
+    "structured_rag",
+    "source_rag",
+    "definition",
+}
+SUPPORTED_SIGNAL_OPS = {"exists", "contains", "equals", "in"}
+DEFERRED_SIGNAL_OPS = {"gt", "gte", "lt", "lte", "between", "regex", "unsupported"}
+ENGINE_REQUIRED_DDI_FIELDS = {
+    "drug",
+    "aliases",
+    "severity",
+    "mechanism",
+    "ppi_management",
+    "monitoring",
+    "anchor_ppis",
+    "applies_class_wide",
+}
+
+
+@dataclass
+class ValidationResult:
+    errors: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+
+    @property
+    def ok(self) -> bool:
+        return not self.errors
+
+
+@dataclass(frozen=True)
+class KnowledgeImportResult:
+    collection_id: str
+    item_count: int
+    capsule_count: int
+    content_hash: str
+
+
+@dataclass(frozen=True)
+class DdiAssetProjection:
+    collection_id: str
+    item_id: str
+    rules: dict[str, dict[str, Any]]
+    dictionaries: dict[str, Any]
+    content_hash: str
+
+
+def load_json(path: str | Path) -> Any:
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def dumps_json(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def loads_json(value: Any, default: Any) -> Any:
+    if value is None:
+        return copy.deepcopy(default)
+    if isinstance(value, (dict, list)):
+        return copy.deepcopy(value)
+    try:
+        return json.loads(str(value))
+    except json.JSONDecodeError:
+        return copy.deepcopy(default)
+
+
+def canonical_hash(value: Any) -> str:
+    encoded = dumps_json(value).encode("utf-8")
+    return "sha256:" + hashlib.sha256(encoded).hexdigest()
+
+
+def source_ref_complete(ref: dict[str, Any]) -> bool:
+    quote = _text(ref.get("quote_text"))
+    return bool(
+        _text(ref.get("doc_id"))
+        and _text(ref.get("source_chunk_id"))
+        and quote
+        and _text(ref.get("quote_hash")) == quote_hash(quote)
+    )
+
+
+def source_refs_complete(refs: list[dict[str, Any]]) -> bool:
+    return bool(refs) and all(isinstance(ref, dict) and source_ref_complete(ref) for ref in refs)
+
+
+def source_ref_from_capsule(capsule: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "doc_id": _text(capsule.get("source_doc_id")),
+        "source_chunk_id": _text(capsule.get("source_chunk_id")),
+        "page_no": capsule.get("page_no"),
+        "section": _text(capsule.get("section")),
+        "quote_text": _text(capsule.get("quote_text")),
+        "quote_hash": _text(capsule.get("quote_hash")),
+    }
+
+
+def compute_item_hash(item: dict[str, Any]) -> str:
+    payload = {
+        "item_id": _text(item.get("item_id")),
+        "item_type": _text(item.get("item_type")),
+        "subject": loads_json(item.get("subject_json"), item.get("subject") or {}),
+        "claim_text": _text(item.get("claim_text") or item.get("title")),
+        "normalized_payload": loads_json(item.get("normalized_payload_json"), item.get("normalized_payload") or {}),
+        "applicability": loads_json(item.get("applicability_json"), item.get("applicability") or {}),
+        "condition_expression": loads_json(
+            item.get("condition_expression_json"), item.get("condition_expression") or {}
+        ),
+        "required_facts": loads_json(item.get("required_facts_json"), item.get("required_facts") or []),
+        "evidence_grade": _text(item.get("evidence_grade")),
+        "alert_level": _text(item.get("alert_level")),
+        "source_refs": loads_json(item.get("source_refs_json"), item.get("source_refs") or []),
+        "max_execution_class": _text(item.get("max_execution_class")),
+        "usage_tags": loads_json(item.get("usage_tags_json"), item.get("usage_tags") or []),
+        "normalization_status": _text(item.get("normalization_status")),
+    }
+    return canonical_hash(payload)
+
+
+def compute_collection_content_hash(capsules: list[dict[str, Any]], items: list[dict[str, Any]]) -> str:
+    capsule_payload = [
+        {
+            "capsule_id": row.get("capsule_id"),
+            "source_doc_id": row.get("source_doc_id"),
+            "source_doc_type": row.get("source_doc_type"),
+            "source_chunk_id": row.get("source_chunk_id"),
+            "page_no": row.get("page_no"),
+            "section": row.get("section"),
+            "quote_hash": row.get("quote_hash"),
+            "review_status": row.get("review_status"),
+        }
+        for row in sorted(capsules, key=lambda row: str(row.get("capsule_id") or ""))
+    ]
+    item_payload = [
+        {
+            "item_id": row.get("item_id"),
+            "item_hash": row.get("item_hash") or compute_item_hash(row),
+            "review_status": row.get("review_status"),
+            "stale": bool(row.get("stale")),
+        }
+        for row in sorted(items, key=lambda row: str(row.get("item_id") or ""))
+    ]
+    return canonical_hash({"capsules": capsule_payload, "items": item_payload})
+
+
+def import_v3a0_fixtures_to_db(
+    conn: Any,
+    fixtures_dir: str | Path,
+    *,
+    collection_id: str | None = None,
+    owner_user_id: str = "system",
+) -> KnowledgeImportResult:
+    fixtures_path = Path(fixtures_dir)
+    items = load_json(fixtures_path / "knowledge_items.json")
+    source_docs = {row["source_doc_id"]: row for row in load_json(fixtures_path / "source_docs.json")}
+    collection_id = collection_id or f"knowledge-v3a1-fixtures-{hashlib.sha256(str(fixtures_path).encode()).hexdigest()[:12]}"
+    now = utc_now_iso()
+
+    execute(
+        conn,
+        """
+        INSERT INTO knowledge_item_collections(
+          collection_id, collection_name, domain, knowledge_scope, source_batch_id,
+          source_summary_json, status, version, content_hash, signed_by, signed_at,
+          stale, owner_user_id, created_at, updated_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        """,
+        (
+            collection_id,
+            "Knowledge asset v3a1 fixture collection",
+            "pharmacy",
+            "ppi_medication_review",
+            "v3a0-fixtures",
+            dumps_json({"source_doc_count": len(source_docs), "item_count": len(items)}),
+            "signed",
+            "v3a1-fixture",
+            "",
+            owner_user_id,
+            now,
+            False,
+            owner_user_id,
+            now,
+            now,
+        ),
+    )
+
+    inserted_capsules: list[dict[str, Any]] = []
+    inserted_items: list[dict[str, Any]] = []
+    for item in items:
+        capsules = _capsules_for_fixture_item(
+            collection_id=collection_id,
+            item=item,
+            source_docs=source_docs,
+            now=now,
+        )
+        for capsule in capsules:
+            _insert_capsule(conn, capsule)
+        inserted_capsules.extend(capsules)
+
+        item_row = _item_row_for_fixture(
+            collection_id=collection_id,
+            item=item,
+            capsules=capsules,
+            now=now,
+        )
+        validation = validate_knowledge_item_row(item_row, capsules)
+        if validation.errors:
+            raise ValueError(";".join(validation.errors))
+        _insert_item(conn, item_row)
+        inserted_items.append(item_row)
+
+    content_hash = compute_collection_content_hash(inserted_capsules, inserted_items)
+    execute(
+        conn,
+        "UPDATE knowledge_item_collections SET content_hash = %s, updated_at = %s WHERE collection_id = %s",
+        (content_hash, now, collection_id),
+    )
+    return KnowledgeImportResult(
+        collection_id=collection_id,
+        item_count=len(inserted_items),
+        capsule_count=len(inserted_capsules),
+        content_hash=content_hash,
+    )
+
+
+def load_collection_items(conn: Any, collection_id: str) -> list[dict[str, Any]]:
+    return fetch_all(
+        conn,
+        "SELECT * FROM knowledge_items WHERE collection_id = %s ORDER BY item_id ASC",
+        (collection_id,),
+    )
+
+
+def load_collection_capsules(conn: Any, collection_id: str) -> list[dict[str, Any]]:
+    return fetch_all(
+        conn,
+        "SELECT * FROM evidence_capsules WHERE collection_id = %s ORDER BY capsule_id ASC",
+        (collection_id,),
+    )
+
+
+def load_capsules_for_item(conn: Any, item: dict[str, Any]) -> list[dict[str, Any]]:
+    capsule_ids = loads_json(item.get("evidence_capsule_ids_json"), [])
+    if not capsule_ids:
+        return []
+    return fetch_all(
+        conn,
+        "SELECT * FROM evidence_capsules WHERE capsule_id = ANY(%s) ORDER BY capsule_id ASC",
+        (capsule_ids,),
+    )
+
+
+def validate_knowledge_item_row(item: dict[str, Any], capsules: list[dict[str, Any]]) -> ValidationResult:
+    result = ValidationResult()
+    item_id = _text(item.get("item_id"))
+    item_type = _text(item.get("item_type"))
+    max_execution_class = _text(item.get("max_execution_class"))
+    review_status = _text(item.get("review_status") or "pending")
+    normalization_status = _text(item.get("normalization_status") or "partial")
+    usage_tags = {_text(tag) for tag in loads_json(item.get("usage_tags_json"), item.get("usage_tags") or []) if _text(tag)}
+    source_refs = loads_json(item.get("source_refs_json"), item.get("source_refs") or [])
+    capsule_statuses = {_text(capsule.get("review_status") or "pending") for capsule in capsules}
+
+    if item_type not in ALLOWED_ITEM_TYPES:
+        result.errors.append(f"item_type_unsupported:{item_type or '<missing>'}")
+    if max_execution_class not in ALLOWED_MAX_EXECUTION_CLASSES:
+        result.errors.append(f"max_execution_class_unsupported:{item_id or '<missing>'}:{max_execution_class or '<missing>'}")
+    unknown_tags = sorted(tag for tag in usage_tags if tag not in ALLOWED_USAGE_TAGS)
+    if unknown_tags:
+        result.warnings.append(f"usage_tags_unknown:{item_id}:{','.join(unknown_tags)}")
+    if max_execution_class == "executable" and normalization_status != "complete":
+        result.errors.append(f"normalization_not_complete:{item_id or '<missing>'}")
+    if review_status == "approved" or max_execution_class == "executable":
+        if not capsules or capsule_statuses != {"approved"}:
+            result.errors.append(f"capsules_not_approved:{item_id or '<missing>'}")
+    if {"rejected", "needs_revision", "pending"} & capsule_statuses and (
+        review_status == "approved" or max_execution_class == "executable"
+    ):
+        result.errors.append(f"capsule_status_blocks_item:{item_id or '<missing>'}")
+
+    needs_source_ref = (
+        max_execution_class == "executable"
+        or "validator" in usage_tags
+        or bool({"structured_rag", "source_rag", "definition"} & usage_tags)
+    )
+    if needs_source_ref and not source_refs_complete(source_refs):
+        result.errors.append(f"source_refs_incomplete:{item_id or '<missing>'}")
+
+    subject = loads_json(item.get("subject_json"), item.get("subject") or {})
+    unresolved = subject.get("unresolved_terms") if isinstance(subject, dict) else None
+    if max_execution_class == "executable" and unresolved:
+        result.errors.append(f"subject_unresolved:{item_id or '<missing>'}")
+
+    if item_type == "ddi":
+        projection = ddi_engine_projection(item)
+        missing = sorted(key for key in ENGINE_REQUIRED_DDI_FIELDS if key not in projection)
+        if missing:
+            result.errors.append(f"ddi_engine_projection_missing:{item_id or '<missing>'}:{','.join(missing)}")
+        if not _text(projection.get("drug")):
+            result.errors.append(f"ddi_engine_drug_missing:{item_id or '<missing>'}")
+
+    for index, signal in enumerate(_condition_signals(item)):
+        fact_ref = _text(signal.get("fact_ref"))
+        op = _text(signal.get("op"))
+        if not fact_ref:
+            result.errors.append(f"condition_signal_fact_ref_missing:{item_id or '<missing>'}:{index}")
+        if op not in SUPPORTED_SIGNAL_OPS and op not in DEFERRED_SIGNAL_OPS:
+            result.errors.append(f"condition_signal_op_unknown:{item_id or '<missing>'}:{op or '<missing>'}")
+    return result
+
+
+def route_item_for_consumer(
+    item: dict[str, Any],
+    consumer_inventory: dict[str, Any],
+    capsules: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    capsules = capsules or []
+    validation = validate_knowledge_item_row(item, capsules)
+    if any(error.startswith(("capsules_not_approved", "capsule_status_blocks_item", "source_refs_incomplete")) for error in validation.errors):
+        return _route(
+            item,
+            "fail_closed_no_executable",
+            "blocked",
+            failure_reasons=validation.errors,
+        )
+    if item.get("stale"):
+        return _route(item, "fail_closed_no_executable", "blocked", failure_reasons=["item_stale"])
+
+    available = {_text(value) for value in consumer_inventory.get("available_facts") or [] if _text(value)}
+    required = [_text(value) for value in loads_json(item.get("required_facts_json"), item.get("required_facts") or []) if _text(value)]
+    usage_tags = {_text(value) for value in loads_json(item.get("usage_tags_json"), item.get("usage_tags") or []) if _text(value)}
+    max_execution_class = _text(item.get("max_execution_class"))
+    missing = [fact for fact in required if fact not in available]
+    unsupported_ops = sorted(
+        {
+            _text(signal.get("op"))
+            for signal in _condition_signals(item)
+            if _text(signal.get("op")) in DEFERRED_SIGNAL_OPS
+        }
+    )
+    if missing or unsupported_ops:
+        return _route(
+            item,
+            "fact_gap",
+            "checklist_or_insufficient_info",
+            missing_facts=missing,
+            unsupported_ops=unsupported_ops,
+        )
+
+    subject = loads_json(item.get("subject_json"), item.get("subject") or {})
+    if isinstance(subject, dict) and subject.get("unresolved_terms"):
+        return _route(item, "fact_gap", "checklist_or_insufficient_info", failure_reasons=["subject_unresolved"])
+
+    if max_execution_class == "executable" and "validator" in usage_tags and _text(item.get("item_type")) == "ddi":
+        if validation.errors:
+            return _route(item, "fail_closed_no_executable", "blocked", failure_reasons=validation.errors)
+        return _route(item, "hard_rule_candidate", "hard_finding", can_emit_hard_finding=True)
+
+    if "structured_rag" in usage_tags or "source_rag" in usage_tags or "definition" in usage_tags:
+        return _route(item, "source_rag_candidate", "grounded_answer")
+
+    return _route(item, "material_only", "none")
+
+
+def route_collection_for_consumer(conn: Any, collection_id: str, consumer_inventory: dict[str, Any]) -> list[dict[str, Any]]:
+    now = utc_now_iso()
+    decisions: list[dict[str, Any]] = []
+    for item in load_collection_items(conn, collection_id):
+        capsules = load_capsules_for_item(conn, item)
+        decision = route_item_for_consumer(item, consumer_inventory, capsules)
+        quality_flags = []
+        if decision["consumer_execution"] in {"fact_gap", "fail_closed_no_executable"}:
+            quality_flags.append(decision["consumer_execution"])
+        item = dict(item)
+        item["runtime_projection_json"] = dumps_json(decision)
+        item["capability_match_json"] = dumps_json(
+            {
+                "consumer_id": consumer_inventory.get("consumer_id"),
+                "matched": decision["consumer_execution"] in {"hard_rule_candidate", "source_rag_candidate"},
+                "consumer_execution": decision["consumer_execution"],
+            }
+        )
+        item["quality_flags_json"] = dumps_json(quality_flags)
+        item["item_hash"] = compute_item_hash(item)
+        execute(
+            conn,
+            """
+            UPDATE knowledge_items
+            SET runtime_projection_json = %s, capability_match_json = %s,
+                quality_flags_json = %s, item_hash = %s, updated_at = %s
+            WHERE item_id = %s
+            """,
+            (
+                item["runtime_projection_json"],
+                item["capability_match_json"],
+                item["quality_flags_json"],
+                item["item_hash"],
+                now,
+                item["item_id"],
+            ),
+        )
+        decisions.append(decision)
+
+    capsules = load_collection_capsules(conn, collection_id)
+    items = load_collection_items(conn, collection_id)
+    content_hash = compute_collection_content_hash(capsules, items)
+    execute(
+        conn,
+        "UPDATE knowledge_item_collections SET content_hash = %s, updated_at = %s WHERE collection_id = %s",
+        (content_hash, now, collection_id),
+    )
+    return decisions
+
+
+def build_source_rag_candidates(conn: Any, collection_id: str) -> list[dict[str, Any]]:
+    candidates: list[dict[str, Any]] = []
+    for item in load_collection_items(conn, collection_id):
+        usage_tags = {_text(tag) for tag in loads_json(item.get("usage_tags_json"), [])}
+        if not ({"structured_rag", "source_rag", "definition"} & usage_tags):
+            continue
+        for ref in loads_json(item.get("source_refs_json"), []):
+            if not isinstance(ref, dict) or not source_ref_complete(ref):
+                continue
+            candidates.append(
+                {
+                    "item_id": item["item_id"],
+                    "item_type": item["item_type"],
+                    "doc_id": ref["doc_id"],
+                    "source_chunk_id": ref["source_chunk_id"],
+                    "page_no": ref.get("page_no"),
+                    "section": ref.get("section") or "",
+                    "quote_text": ref["quote_text"],
+                    "quote_hash": ref["quote_hash"],
+                    "usage_tags": sorted(usage_tags),
+                }
+            )
+    return candidates
+
+
+def project_db_ddi_item_to_asset(conn: Any, item_id: str) -> DdiAssetProjection:
+    item = fetch_one(conn, "SELECT * FROM knowledge_items WHERE item_id = %s", (item_id,))
+    if not item:
+        raise ValueError(f"knowledge_item_missing:{item_id}")
+    if item.get("stale"):
+        raise ValueError(f"knowledge_item_stale:{item_id}")
+    if _text(item.get("review_status")) != "approved":
+        raise ValueError(f"knowledge_item_not_approved:{item_id}")
+    capsules = load_capsules_for_item(conn, item)
+    validation = validate_knowledge_item_row(item, capsules)
+    if validation.errors:
+        raise ValueError(";".join(validation.errors))
+    capability = loads_json(item.get("capability_match_json"), {})
+    runtime_projection = loads_json(item.get("runtime_projection_json"), {})
+    if capability.get("consumer_execution") != "hard_rule_candidate":
+        raise ValueError(f"knowledge_item_not_hard_rule_candidate:{item_id}")
+    if runtime_projection.get("consumer_execution") != "hard_rule_candidate":
+        raise ValueError(f"knowledge_item_not_hard_rule_candidate:{item_id}")
+
+    entry = _ddi_catalog_entry(item)
+    dictionaries = copy.deepcopy(load_builtin_clinical_dictionaries())
+    missing = sorted(key for key in CLINICAL_DICTIONARY_FILES if key not in dictionaries)
+    if missing:
+        raise ValueError(f"builtin_dictionaries_missing_keys:{','.join(missing)}")
+    dictionaries.setdefault("ddi_catalog", {}).setdefault("interacting_drugs", []).append(entry)
+    rule = _ddi_rule_card(item, entry)
+    rules = {rule["rule_id"]: rule}
+    return DdiAssetProjection(
+        collection_id=item["collection_id"],
+        item_id=item_id,
+        rules=rules,
+        dictionaries=dictionaries,
+        content_hash=compute_asset_content_hash(rules=rules, dictionaries=dictionaries),
+    )
+
+
+def mark_capsule_quote_updated(conn: Any, capsule_id: str, quote_text: str) -> dict[str, Any]:
+    now = utc_now_iso()
+    capsule = fetch_one(conn, "SELECT * FROM evidence_capsules WHERE capsule_id = %s", (capsule_id,))
+    if not capsule:
+        raise ValueError(f"evidence_capsule_missing:{capsule_id}")
+    new_hash = quote_hash(quote_text)
+    execute(
+        conn,
+        """
+        UPDATE evidence_capsules
+        SET quote_text = %s, quote_hash = %s, review_status = 'pending', updated_at = %s
+        WHERE capsule_id = %s
+        """,
+        (quote_text, new_hash, now, capsule_id),
+    )
+    rows = fetch_all(
+        conn,
+        """
+        SELECT item_id, collection_id
+        FROM knowledge_items
+        WHERE evidence_capsule_ids_json LIKE %s
+        """,
+        (f"%{capsule_id}%",),
+    )
+    collection_ids = {row["collection_id"] for row in rows}
+    for row in rows:
+        execute(
+            conn,
+            "UPDATE knowledge_items SET stale = TRUE, updated_at = %s WHERE item_id = %s",
+            (now, row["item_id"]),
+        )
+    for collection_id in collection_ids:
+        execute(
+            conn,
+            "UPDATE knowledge_item_collections SET stale = TRUE, updated_at = %s WHERE collection_id = %s",
+            (now, collection_id),
+        )
+    return {"capsule_id": capsule_id, "quote_hash": new_hash, "stale_item_count": len(rows)}
+
+
+def set_capsule_review_status(conn: Any, capsule_id: str, review_status: str) -> None:
+    now = utc_now_iso()
+    execute(
+        conn,
+        "UPDATE evidence_capsules SET review_status = %s, updated_at = %s WHERE capsule_id = %s",
+        (review_status, now, capsule_id),
+    )
+
+
+def dry_run_497_source(path: str | Path) -> dict[str, Any]:
+    source_path = Path(path)
+    if not source_path.exists():
+        return {"status": "source_missing", "path": str(source_path), "writes_db": False}
+    if source_path.suffix.lower() != ".json":
+        return {
+            "status": "source_schema_not_confirmed",
+            "path": str(source_path),
+            "writes_db": False,
+            "reason": "v3a-1 only dry-runs structured JSON inputs; this path is not the confirmed 497 source schema.",
+        }
+    data = load_json(source_path)
+    rows = data if isinstance(data, list) else data.get("items", []) if isinstance(data, dict) else []
+    coverage: dict[str, int] = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        for key, value in row.items():
+            if value not in (None, "", [], {}):
+                coverage[key] = coverage.get(key, 0) + 1
+    return {
+        "status": "ok",
+        "path": str(source_path),
+        "writes_db": False,
+        "row_count": len(rows),
+        "field_coverage": coverage,
+    }
+
+
+def generate_collection_report(conn: Any, collection_id: str, *, dry_run_497: dict[str, Any] | None = None) -> dict[str, Any]:
+    collection = fetch_one(conn, "SELECT * FROM knowledge_item_collections WHERE collection_id = %s", (collection_id,))
+    if not collection:
+        raise ValueError(f"knowledge_collection_missing:{collection_id}")
+    items = load_collection_items(conn, collection_id)
+    capsules = load_collection_capsules(conn, collection_id)
+    decisions = [loads_json(item.get("runtime_projection_json"), {}) for item in items]
+    return {
+        "collection_id": collection_id,
+        "collection_status": collection.get("status"),
+        "content_hash": collection.get("content_hash"),
+        "stale": bool(collection.get("stale")),
+        "item_count": len(items),
+        "capsule_count": len(capsules),
+        "items_by_execution_class": _count_by(items, "max_execution_class"),
+        "items_by_review_status": _count_by(items, "review_status"),
+        "capsules_by_review_status": _count_by(capsules, "review_status"),
+        "routing_by_consumer_execution": _count_by(decisions, "consumer_execution"),
+        "rule_assets_inserted": 0,
+        "dry_run_497": dry_run_497 or {"status": "not_run", "writes_db": False},
+    }
+
+
+def _capsules_for_fixture_item(
+    *,
+    collection_id: str,
+    item: dict[str, Any],
+    source_docs: dict[str, dict[str, Any]],
+    now: str,
+) -> list[dict[str, Any]]:
+    capsules: list[dict[str, Any]] = []
+    for index, ref in enumerate(item.get("source_refs") or []):
+        if not isinstance(ref, dict):
+            continue
+        source_doc_id = _text(ref.get("doc_id") or item.get("source_doc_id"))
+        source_doc = source_docs.get(source_doc_id, {})
+        capsule_id = _stable_id("capsule", collection_id, _text(item.get("item_id")), str(index))
+        capsules.append(
+            {
+                "capsule_id": capsule_id,
+                "collection_id": collection_id,
+                "source_doc_id": source_doc_id,
+                "source_doc_type": _text(source_doc.get("source_doc_type") or item.get("source_doc_type") or "other"),
+                "source_title": _text(source_doc.get("title")),
+                "page_no": ref.get("page_no") if isinstance(ref.get("page_no"), int) else None,
+                "section": _text(ref.get("section")),
+                "source_chunk_id": _text(ref.get("source_chunk_id")),
+                "quote_text": _text(ref.get("quote_text")),
+                "quote_hash": _text(ref.get("quote_hash")),
+                "evidence_grade": _text(item.get("evidence_grade")),
+                "detected_topics_json": dumps_json({"item_id": item.get("item_id"), "item_type": item.get("item_type")}),
+                "extraction_status": "ok",
+                "review_status": "approved",
+                "quality_flags_json": dumps_json([]),
+                "created_at": now,
+                "updated_at": now,
+            }
+        )
+    return capsules
+
+
+def _item_row_for_fixture(
+    *,
+    collection_id: str,
+    item: dict[str, Any],
+    capsules: list[dict[str, Any]],
+    now: str,
+) -> dict[str, Any]:
+    source_refs = [source_ref_from_capsule(capsule) for capsule in capsules]
+    subject = item.get("subject") if isinstance(item.get("subject"), dict) else {}
+    row = {
+        "item_id": _text(item.get("item_id")),
+        "collection_id": collection_id,
+        "source_doc_id": _text(item.get("source_doc_id")),
+        "domain": "pharmacy",
+        "knowledge_scope": "ppi_medication_review",
+        "source_doc_type": _source_doc_type_for_item(capsules),
+        "evidence_capsule_ids_json": dumps_json([capsule["capsule_id"] for capsule in capsules]),
+        "item_type": _text(item.get("item_type")),
+        "subject_json": dumps_json(subject),
+        "claim_text": _text(item.get("title") or item.get("claim_text")),
+        "normalized_payload_json": dumps_json(item.get("normalized_payload") or {}),
+        "applicability_json": dumps_json(item.get("applicability") or {}),
+        "condition_expression_json": dumps_json(item.get("condition_expression") or {}),
+        "required_facts_json": dumps_json(item.get("required_facts") or []),
+        "evidence_grade": _text(item.get("evidence_grade")),
+        "alert_level": _text(item.get("alert_level")),
+        "source_refs_json": dumps_json(source_refs),
+        "source_refs_hash": canonical_hash(source_refs),
+        "max_execution_class": _text(item.get("max_execution_class")),
+        "usage_tags_json": dumps_json(item.get("usage_tags") or []),
+        "runtime_projection_json": dumps_json({}),
+        "capability_match_json": dumps_json({}),
+        "intended_consumers_json": dumps_json(["ppi_prescription_review_engine"]),
+        "review_status": "approved",
+        "quality_flags_json": dumps_json([]),
+        "normalization_status": _normalization_status(subject),
+        "stale": False,
+        "created_at": now,
+        "updated_at": now,
+    }
+    row["item_hash"] = compute_item_hash(row)
+    return row
+
+
+def _insert_capsule(conn: Any, capsule: dict[str, Any]) -> None:
+    execute(
+        conn,
+        """
+        INSERT INTO evidence_capsules(
+          capsule_id, collection_id, source_doc_id, source_doc_type, source_title,
+          page_no, section, source_chunk_id, quote_text, quote_hash, evidence_grade,
+          detected_topics_json, extraction_status, review_status, quality_flags_json,
+          created_at, updated_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        """,
+        (
+            capsule["capsule_id"],
+            capsule["collection_id"],
+            capsule["source_doc_id"],
+            capsule["source_doc_type"],
+            capsule["source_title"],
+            capsule["page_no"],
+            capsule["section"],
+            capsule["source_chunk_id"],
+            capsule["quote_text"],
+            capsule["quote_hash"],
+            capsule["evidence_grade"],
+            capsule["detected_topics_json"],
+            capsule["extraction_status"],
+            capsule["review_status"],
+            capsule["quality_flags_json"],
+            capsule["created_at"],
+            capsule["updated_at"],
+        ),
+    )
+
+
+def _insert_item(conn: Any, item: dict[str, Any]) -> None:
+    execute(
+        conn,
+        """
+        INSERT INTO knowledge_items(
+          item_id, collection_id, source_doc_id, domain, knowledge_scope, source_doc_type,
+          evidence_capsule_ids_json, item_type, subject_json, claim_text,
+          normalized_payload_json, applicability_json, condition_expression_json,
+          required_facts_json, evidence_grade, alert_level, source_refs_json,
+          source_refs_hash, item_hash, max_execution_class, usage_tags_json,
+          runtime_projection_json, capability_match_json, intended_consumers_json,
+          review_status, quality_flags_json, normalization_status, stale, created_at, updated_at
+        ) VALUES (
+          %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+          %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+          %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
+        )
+        """,
+        (
+            item["item_id"],
+            item["collection_id"],
+            item["source_doc_id"],
+            item["domain"],
+            item["knowledge_scope"],
+            item["source_doc_type"],
+            item["evidence_capsule_ids_json"],
+            item["item_type"],
+            item["subject_json"],
+            item["claim_text"],
+            item["normalized_payload_json"],
+            item["applicability_json"],
+            item["condition_expression_json"],
+            item["required_facts_json"],
+            item["evidence_grade"],
+            item["alert_level"],
+            item["source_refs_json"],
+            item["source_refs_hash"],
+            item["item_hash"],
+            item["max_execution_class"],
+            item["usage_tags_json"],
+            item["runtime_projection_json"],
+            item["capability_match_json"],
+            item["intended_consumers_json"],
+            item["review_status"],
+            item["quality_flags_json"],
+            item["normalization_status"],
+            item["stale"],
+            item["created_at"],
+            item["updated_at"],
+        ),
+    )
+
+
+def _ddi_catalog_entry(item: dict[str, Any]) -> dict[str, Any]:
+    projection = ddi_engine_projection(item)
+    source_refs = loads_json(item.get("source_refs_json"), item.get("source_refs") or [])
+    aliases = [_text(value) for value in projection.get("aliases") or [] if _text(value)]
+    drug = _text(projection.get("drug"))
+    if drug and drug not in aliases:
+        aliases.insert(0, drug)
+    return {
+        "drug": drug,
+        "aliases": aliases,
+        "severity": _text(projection.get("severity") or "medium"),
+        "mechanism": _text(projection.get("mechanism")),
+        "ppi_management": _text(projection.get("ppi_management")),
+        "monitoring": _text(projection.get("monitoring")),
+        "anchor_ppis": [_text(value) for value in projection.get("anchor_ppis") or [] if _text(value)],
+        "applies_class_wide": bool(projection.get("applies_class_wide")),
+        "source_refs": source_refs,
+    }
+
+
+def _ddi_rule_card(item: dict[str, Any], entry: dict[str, Any]) -> dict[str, Any]:
+    item_id = _text(item.get("item_id"))
+    aliases = [_text(value) for value in entry.get("aliases") or [] if _text(value)]
+    return {
+        "rule_id": f"v3a1_{item_id}_rule",
+        "rule_code": f"V3A1-DDI-{item_id}",
+        "rule_name": _text(item.get("claim_text")) or "v3a1 DDI knowledge item",
+        "capability_type": "medication_analysis",
+        "scope": "case",
+        "severity": _text(entry.get("severity") or "medium"),
+        "dimension": "ddi",
+        "runtime_enabled": True,
+        "emits_finding": True,
+        "rule_group": "ddi_pair_hit",
+        "finding_suffix": item_id,
+        "focus_terms": sorted(set(["PPI", "DDI", *aliases])),
+        "evidence_fields": ["medications.raw_name", "diagnoses"],
+        "evaluation": {
+            "logic": "all",
+            "conditions": [
+                {
+                    "op": "ddi_pair_in_catalog",
+                    "args": {
+                        "anchor_drug_class": "PPI",
+                        "interacting_drugs": aliases,
+                    },
+                }
+            ],
+        },
+        "evidence_grade": _text(item.get("evidence_grade") or "fixture"),
+        "alert_level": _text(item.get("alert_level") or "warning"),
+        "recommendation": {
+            "action": "verify_interaction_management",
+            "text": _text(entry.get("ppi_management")) or "Review this PPI interaction before accepting the prescription.",
+        },
+        "source_refs": loads_json(item.get("source_refs_json"), []),
+    }
+
+
+def ddi_engine_projection(item: dict[str, Any]) -> dict[str, Any]:
+    payload = loads_json(item.get("normalized_payload_json"), item.get("normalized_payload") or {})
+    projection = payload.get("engine_projection") if isinstance(payload, dict) else {}
+    if isinstance(projection, dict):
+        return projection
+    return payload if isinstance(payload, dict) else {}
+
+
+def _condition_signals(item: dict[str, Any]) -> list[dict[str, Any]]:
+    expression = loads_json(item.get("condition_expression_json"), item.get("condition_expression") or {})
+    signals = expression.get("signals") if isinstance(expression, dict) else None
+    return [signal for signal in signals if isinstance(signal, dict)] if isinstance(signals, list) else []
+
+
+def _route(
+    item: dict[str, Any],
+    consumer_execution: str,
+    result_surface: str,
+    *,
+    can_emit_hard_finding: bool = False,
+    missing_facts: list[str] | None = None,
+    unsupported_ops: list[str] | None = None,
+    failure_reasons: list[str] | None = None,
+) -> dict[str, Any]:
+    return {
+        "item_id": _text(item.get("item_id")),
+        "consumer_execution": consumer_execution,
+        "result_surface": result_surface,
+        "can_emit_hard_finding": can_emit_hard_finding,
+        "missing_facts": missing_facts or [],
+        "unsupported_ops": unsupported_ops or [],
+        "failure_reasons": failure_reasons or [],
+    }
+
+
+def _normalization_status(subject: dict[str, Any]) -> str:
+    if subject.get("unresolved_terms"):
+        return "unresolved"
+    if any(str(key).endswith("_ids") and subject.get(key) for key in subject):
+        return "complete"
+    return "partial"
+
+
+def _source_doc_type_for_item(capsules: list[dict[str, Any]]) -> str:
+    for capsule in capsules:
+        value = _text(capsule.get("source_doc_type"))
+        if value:
+            return value
+    return "other"
+
+
+def _count_by(rows: list[dict[str, Any]], key: str) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for row in rows:
+        value = _text(row.get(key) or "<missing>")
+        counts[value] = counts.get(value, 0) + 1
+    return counts
+
+
+def _stable_id(prefix: str, *parts: str) -> str:
+    digest = hashlib.sha256("::".join(parts).encode("utf-8")).hexdigest()[:24]
+    return f"{prefix}_{digest}"
+
+
+def _text(value: Any) -> str:
+    return str(value or "").strip()
+
+
+__all__ = [
+    "ALLOWED_MAX_EXECUTION_CLASSES",
+    "DdiAssetProjection",
+    "KnowledgeImportResult",
+    "build_ppi_clopidogrel_state",
+    "build_source_rag_candidates",
+    "canonical_hash",
+    "compute_collection_content_hash",
+    "compute_item_hash",
+    "dry_run_497_source",
+    "generate_collection_report",
+    "import_v3a0_fixtures_to_db",
+    "load_capsules_for_item",
+    "load_collection_capsules",
+    "load_collection_items",
+    "project_db_ddi_item_to_asset",
+    "route_collection_for_consumer",
+    "route_item_for_consumer",
+    "set_capsule_review_status",
+    "source_ref_complete",
+    "source_ref_from_capsule",
+    "validate_knowledge_item_row",
+    "mark_capsule_quote_updated",
+]
