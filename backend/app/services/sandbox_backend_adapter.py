@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 import os
 import shutil
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -116,6 +117,9 @@ class SandboxSession:
         *,
         append: bool = False,
     ) -> tuple[bool, str]:
+        raise NotImplementedError
+
+    def delete_runtime_file(self, runtime_path: str) -> tuple[bool, str]:
         raise NotImplementedError
 
     def list_directory(self, runtime_path: str, *, recursive: bool = False, max_entries: int = 200) -> tuple[bool, list[dict], str]:
@@ -493,6 +497,19 @@ class DockerSandboxSession(SandboxSession):
                 except OSError:
                     pass
 
+    def delete_runtime_file(self, runtime_path: str) -> tuple[bool, str]:
+        if not _is_writable_runtime_path(runtime_path):
+            return False, "delete path must stay under /work or /output"
+        if not self.container_id:
+            return False, "Sandbox session not started"
+        code, _, err = self.execute_command(
+            f"rm -f -- {shlex.quote(runtime_path)}",
+            timeout=10,
+        )
+        if code != 0:
+            return False, err[:500]
+        return True, ""
+
     def list_directory(self, runtime_path: str, *, recursive: bool = False, max_entries: int = 200) -> tuple[bool, list[dict], str]:
         import json as _json
         script = (
@@ -737,6 +754,19 @@ class NsjailSandboxSession(SandboxSession):
             mode = "a" if append else "w"
             with target.open(mode, encoding="utf-8") as fh:
                 fh.write(content)
+            return True, ""
+        except Exception as exc:
+            return False, str(exc)[:500]
+
+    def delete_runtime_file(self, runtime_path: str) -> tuple[bool, str]:
+        if not _is_writable_runtime_path(runtime_path):
+            return False, "delete path must stay under /work or /output"
+        target = self._resolve_runtime_path(runtime_path)
+        if target is None:
+            return False, "invalid runtime path"
+        try:
+            if target.is_file():
+                target.unlink()
             return True, ""
         except Exception as exc:
             return False, str(exc)[:500]

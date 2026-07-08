@@ -244,6 +244,10 @@ class TestSessionArtifactServiceHelpers(unittest.TestCase):
             (True, True),
         )
         self.assertEqual(
+            derive_artifact_capabilities("code", "data.tsv"),
+            (True, True),
+        )
+        self.assertEqual(
             derive_artifact_capabilities("markdown", "report.md"),
             (True, True),
         )

@@ -51,6 +51,7 @@ _TEXT_LIKE_CODE_EXTENSIONS = {
     ".svg",
     ".toml",
     ".ts",
+    ".tsv",
     ".tsx",
     ".xml",
     ".yaml",

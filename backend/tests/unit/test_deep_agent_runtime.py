@@ -1284,6 +1284,27 @@ class TestDeepAgentDispatchMetadata(unittest.TestCase):
         finally:
             shutil.rmtree(tmpdir)
 
+    def test_persist_artifacts_skips_text_disguised_as_pptx(self):
+        from app.services.general_agent_runtime_service import _persist_artifacts
+
+        tmpdir = tempfile.mkdtemp()
+        try:
+            staged_output = Path(tmpdir) / "staged" / "run-1" / "output"
+            staged_output.mkdir(parents=True)
+            persist_root = Path(tmpdir) / "persistent" / "artifacts"
+            (staged_output / "deck.pptx").write_text("not a real pptx", encoding="utf-8")
+
+            artifacts = [{"name": "deck.pptx", "path": "deck.pptx", "size_bytes": 15}]
+
+            with patch(f"{_AGENT_SVC}._get_artifacts_dir", return_value=persist_root):
+                updated = _persist_artifacts("run-1", staged_output, artifacts)
+
+            self.assertEqual(updated, [])
+            self.assertTrue((staged_output / "deck.pptx").exists())
+            self.assertFalse((persist_root / "run-1" / "deck.pptx").exists())
+        finally:
+            shutil.rmtree(tmpdir)
+
 
 # ─── 9. Preflight and revalidate ─────────────────────────────────────
 

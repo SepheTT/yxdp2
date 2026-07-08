@@ -5,6 +5,7 @@ import re
 from pathlib import PurePosixPath
 from typing import Any
 
+from app.services.artifact_file_validation import validate_text_file_content_target
 from app.services.rich_artifact_manifest import (
     MAX_CHART_POINTS,
     MAX_MANIFEST_BYTES,
@@ -59,8 +60,10 @@ CREATE_RICH_ARTIFACT_SCHEMA: dict[str, Any] = {
             "Create a Default Agent rich artifact by writing a durable /output fallback "
             "and the internal /output/artifact_manifest.json display declaration. "
             "Use for chart, table, document/report, or downloadable file outputs. "
-            "For CSV, TSV, JSON, TXT, PDF, source data, or other user-facing downloads, "
+            "For CSV, TSV, JSON, TXT, source data, or other text downloads, "
             "call this tool with artifact_type='file' instead of only calling write_file. "
+            "For binary deliverables such as PPTX, DOCX, XLSX, or PDF, generate a real file "
+            "first and pass file_path; do not pass file_content for those extensions. "
             "For charts, use bar for category comparison, pie for composition/share, "
             "and line for trends; line charts can include encoding.series for multi-group trends."
         ),
@@ -146,7 +149,7 @@ CREATE_RICH_ARTIFACT_SCHEMA: dict[str, Any] = {
                     "properties": {
                         "artifact_type": {
                             "const": "file",
-                            "description": "Use for downloadable deliverables such as CSV, TSV, JSON, TXT, PDF, or source data files.",
+                            "description": "Use for downloadable deliverables. file_content is only for text files; binary formats must use file_path.",
                         },
                         "title": {"type": "string", "minLength": 1, "maxLength": 120},
                         "file_path": {
@@ -156,7 +159,7 @@ CREATE_RICH_ARTIFACT_SCHEMA: dict[str, Any] = {
                         },
                         "file_content": {
                             "type": "string",
-                            "description": "File body to write when creating a new downloadable artifact in this call.",
+                            "description": "Text file body to write in this call. Do not use for PPTX, DOCX, XLSX, PDF, or other binary formats.",
                         },
                         "output_path": {
                             "type": "string",
@@ -273,9 +276,24 @@ def _create_rich_artifact(args: dict[str, Any], *, dispatch_ctx: Any) -> ToolDis
             }
         )
 
-    for path, content in result.pop("_writes"):
+    writes = result.pop("_writes")
+    pre_existing = {path: _runtime_file_exists(session, path) for path, _content in writes}
+    for path, existed in pre_existing.items():
+        if existed and normalize_output_path(path) != SIDECAR_PATH:
+            return ToolDispatchResult(
+                {
+                    "ok": False,
+                    "error": "file_already_exists",
+                    "message": "output path already exists; use file_path to publish an existing file",
+                    "path": path,
+                }
+            )
+
+    written_paths: list[str] = []
+    for path, content in writes:
         ok, err = session.write_text_file(path, content, append=False)
         if not ok:
+            _rollback_new_files(session, written_paths, pre_existing)
             return ToolDispatchResult(
                 {
                     "ok": False,
@@ -284,6 +302,7 @@ def _create_rich_artifact(args: dict[str, Any], *, dispatch_ctx: Any) -> ToolDis
                     "path": path,
                 }
             )
+        written_paths.append(path)
     if artifact_type == "document":
         dispatch_ctx.rich_document_primary_published = True
     return ToolDispatchResult(result)
@@ -380,6 +399,9 @@ def _build_file_artifact(args: dict[str, Any], *, title: str) -> dict[str, Any]:
             return _error("file_content_missing", "file_content is required with output_path")
         if len(file_content) > _WRITE_FILE_MAX_CHARS:
             return _error("file_too_large", f"file_content exceeds {_WRITE_FILE_MAX_CHARS} chars")
+        target_validation = validate_text_file_content_target(rel_path)
+        if not target_validation.valid:
+            return _error(target_validation.reason, "file_content may only create text-like output files")
         writes.append((f"/output/{rel_path}", file_content))
 
     entry_id = _entry_id(title, "file", rel_path)
@@ -423,6 +445,19 @@ def _runtime_file_exists(session: Any, runtime_path: str) -> bool:
         and normalize_output_path(entry.get("path")) == rel_path
         for entry in entries
     )
+
+
+def _rollback_new_files(session: Any, written_paths: list[str], pre_existing: dict[str, bool]) -> None:
+    delete_runtime_file = getattr(session, "delete_runtime_file", None)
+    if not callable(delete_runtime_file):
+        return
+    for path in reversed(written_paths):
+        if pre_existing.get(path):
+            continue
+        try:
+            delete_runtime_file(path)
+        except Exception:
+            pass
 
 
 def _manifest(primary_id: str, entry: dict[str, Any]) -> dict[str, Any]:

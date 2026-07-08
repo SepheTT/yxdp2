@@ -27,7 +27,9 @@ from app.services.general_agent_runtime_service import (
     DeepAgentError,
     EvidenceConvergenceInputError,
     _persist_artifacts,
+    _artifact_validation_warning,
     cleanup_staged_dir,
+    _filter_invalid_output_artifacts,
     stage_input_files,
 )
 from app.services.sandbox_backend_adapter import SandboxFatalError
@@ -3621,6 +3623,30 @@ def run_tool_runtime_agent(
                             artifacts = session.collect_output_artifacts(str(output_dir))
 
         if artifacts:
+            artifacts, rejected_artifacts = _filter_invalid_output_artifacts(output_dir, artifacts)
+            for rejected in rejected_artifacts:
+                warning = _artifact_validation_warning(rejected)
+                warnings.append(warning)
+                trace_steps.append(
+                    {
+                        "step": counters.tool_calls_executed + 1,
+                        "tool": "artifact_file_validation",
+                        "status": "skipped",
+                        "artifact": rejected.get("path") or rejected.get("name"),
+                        "validation": rejected.get("validation"),
+                        "timestamp": utc_now_iso(),
+                    }
+                )
+                emit(
+                    "artifact_validation_skipped",
+                    "warning",
+                    "已跳过无效结果文件",
+                    detail=warning,
+                    payload={
+                        "artifact": rejected.get("path") or rejected.get("name"),
+                        "validation": rejected.get("validation"),
+                    },
+                )
             artifacts = _persist_artifacts(run_id, output_dir, artifacts)
             for art in artifacts:
                 emit(

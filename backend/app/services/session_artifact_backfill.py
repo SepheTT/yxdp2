@@ -8,6 +8,7 @@ from typing import Any, Optional
 
 from app.core.config import get_settings
 from app.core.database import fetch_all, fetch_one
+from app.services.artifact_file_validation import validate_run_artifact_file
 from app.services import session_artifact_service as sas
 
 
@@ -24,6 +25,7 @@ class BackfillReport:
         }
     )
     skipped_conflict: int = 0
+    skipped_invalid_artifact_files: int = 0
     failed: int = 0
     artifact_ids_json_backfilled: int = 0
     failures: list[dict[str, str]] = field(default_factory=list)
@@ -45,6 +47,7 @@ class BackfillReport:
             "scanned_runs": self.scanned_runs,
             "created_counts": dict(self.created_counts),
             "skipped_conflict": self.skipped_conflict,
+            "skipped_invalid_artifact_files": self.skipped_invalid_artifact_files,
             "failed": self.failed,
             "artifact_ids_json_backfilled": self.artifact_ids_json_backfilled,
             "failures": list(self.failures),
@@ -226,7 +229,6 @@ def backfill_run_batch(
                 relative_path = str(item.get("path") or item.get("name") or "").strip()
                 if not relative_path:
                     continue
-                has_file_artifacts = True
                 existing = fetch_one(
                     conn,
                     """
@@ -242,9 +244,15 @@ def backfill_run_batch(
                 )
                 if existing:
                     report.skipped_conflict += 1
+                    has_file_artifacts = True
                     continue
                 if not run_artifact_file_exists(run_id, relative_path):
                     raise FileNotFoundError(f"artifact file missing: {relative_path}")
+                validation = validate_run_artifact_file(run_id, relative_path)
+                if not validation.valid:
+                    report.skipped_invalid_artifact_files += 1
+                    continue
+                has_file_artifacts = True
                 if dry_run:
                     report.created_counts["from_run_file"] += 1
                     continue

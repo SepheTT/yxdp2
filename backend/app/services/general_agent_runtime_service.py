@@ -16,6 +16,7 @@ from typing import Any, Optional
 from app.core.config import get_settings
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, utc_now_iso
 from app.core.storage import FILE_RESOLVER_MODE_STRICT, FileResolverError, require_local_path, resolver_error_code
+from app.services.artifact_file_validation import filter_valid_output_artifacts, validate_artifact_file
 
 logger = logging.getLogger(__name__)
 _LEGACY_ASSEMBLE_REPORT_RE = re.compile(r"(?:^|[\s;&|])(?:python(?:3)?\s+)?(?:/skill/scripts/)?assemble_report\.py(?:\s|$)")
@@ -667,6 +668,10 @@ def _persist_artifacts(run_id: str, staged_output_dir: Path, artifacts: list[dic
         if not src.is_file():
             logger.warning("Artifact source not found: %s", src)
             continue
+        validation = validate_artifact_file(src, art.get("path") or art.get("name"))
+        if not validation.valid:
+            logger.warning("Skipping invalid artifact file: %s (%s)", src, validation.reason)
+            continue
         dest = persist_dir / art["path"]
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(src), str(dest))
@@ -676,6 +681,18 @@ def _persist_artifacts(run_id: str, staged_output_dir: Path, artifacts: list[dic
         })
 
     return updated
+
+
+def _filter_invalid_output_artifacts(staged_output_dir: Path, artifacts: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Filter files whose extension claims a binary deliverable but bytes disagree."""
+    return filter_valid_output_artifacts(staged_output_dir, artifacts)
+
+
+def _artifact_validation_warning(rejection: dict) -> str:
+    validation = rejection.get("validation") if isinstance(rejection, dict) else {}
+    reason = validation.get("reason") if isinstance(validation, dict) else "invalid_artifact_file"
+    path = rejection.get("path") or rejection.get("name") or "unknown"
+    return f"invalid_output_artifact_skipped:{path}({reason})"
 
 
 # ─── Sandbox execution ───────────────────────────────────────────────
@@ -1405,6 +1422,30 @@ def run_deep_agent(
 
         # Move artifacts to persistent storage before staged dir cleanup
         if artifacts:
+            artifacts, rejected_artifacts = _filter_invalid_output_artifacts(output_dir, artifacts)
+            for rejected in rejected_artifacts:
+                warning = _artifact_validation_warning(rejected)
+                warnings.append(warning)
+                trace_steps.append(
+                    {
+                        "step": exec_count + 1,
+                        "tool": "artifact_file_validation",
+                        "status": "skipped",
+                        "artifact": rejected.get("path") or rejected.get("name"),
+                        "validation": rejected.get("validation"),
+                        "timestamp": utc_now_iso(),
+                    }
+                )
+                _emit_progress(
+                    event_type="artifact_validation_skipped",
+                    status="warning",
+                    label="已跳过无效结果文件",
+                    detail=warning,
+                    payload={
+                        "artifact": rejected.get("path") or rejected.get("name"),
+                        "validation": rejected.get("validation"),
+                    },
+                )
             artifacts = _persist_artifacts(run_id, output_dir, artifacts)
 
     except DeepAgentError:

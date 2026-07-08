@@ -1,8 +1,13 @@
 from __future__ import annotations
 
+import json
+import sys
 import unittest
 from datetime import datetime, timezone
+from pathlib import Path
 from unittest.mock import MagicMock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 
 class TestSessionArtifactBackfillHelpers(unittest.TestCase):
@@ -84,6 +89,34 @@ class TestRollbackBackfillBatch(unittest.TestCase):
         self.assertEqual(update_call.args[1][0], '["art_keep"]')
         delete_call = conn.execute.call_args_list[-1]
         self.assertIn("DELETE FROM session_artifacts", delete_call.args[0])
+
+
+class TestSessionArtifactBackfillValidation(unittest.TestCase):
+    def test_backfill_skips_invalid_pptx_even_when_file_exists(self):
+        from app.services.session_artifact_backfill import backfill_run_batch
+
+        run_row = {
+            "run_id": "run-1",
+            "output": "",
+            "options_json": json.dumps({"chat_session_id": "sess-1"}),
+            "output_artifacts_json": json.dumps([
+                {"name": "deck.pptx", "path": "deck.pptx", "size_bytes": 236}
+            ]),
+        }
+        invalid = MagicMock(valid=False, reason="zip_signature_missing")
+        with patch("app.services.session_artifact_backfill.fetch_all", return_value=[run_row]), \
+             patch("app.services.session_artifact_backfill.fetch_one", side_effect=[
+                 {"user_id": "user-1"},
+                 None,
+             ]), \
+             patch("app.services.session_artifact_backfill.run_artifact_file_exists", return_value=True), \
+             patch("app.services.session_artifact_backfill.validate_run_artifact_file", return_value=invalid), \
+             patch("app.services.session_artifact_service.create_artifact") as mock_create:
+            report = backfill_run_batch(MagicMock(), batch_id="batch-1")
+
+        self.assertEqual(report.created_counts["from_run_file"], 0)
+        self.assertEqual(report.skipped_invalid_artifact_files, 1)
+        mock_create.assert_not_called()
 
 
 if __name__ == "__main__":

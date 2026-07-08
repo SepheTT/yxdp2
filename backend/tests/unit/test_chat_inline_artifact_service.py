@@ -227,7 +227,8 @@ class TestChatInlineArtifactService(unittest.TestCase):
             "previewable": False,
             "source_artifact_path": "deck.pptx",
         }
-        with patch("app.services.session_artifact_service.create_artifact", return_value=created_row) as mock_create, \
+        with patch("app.services.chat_inline_artifact_service.validate_run_artifact_file", return_value=MagicMock(valid=True)) as _mock_validate, \
+             patch("app.services.session_artifact_service.create_artifact", return_value=created_row) as mock_create, \
              patch("app.services.chat_artifact_metrics.emit_artifact_metric"), \
              patch("app.services.session_artifact_service.append_artifact_id_to_message"):
             metas = bridge_run_artifacts_to_session(
@@ -247,6 +248,30 @@ class TestChatInlineArtifactService(unittest.TestCase):
         self.assertFalse(metas[0]["editable"])
         self.assertFalse(mock_create.call_args.kwargs["previewable"])
         self.assertFalse(mock_create.call_args.kwargs["editable"])
+
+    def test_bridge_run_artifacts_to_session_skips_invalid_pptx_on_disk(self):
+        from app.services.chat_inline_artifact_service import bridge_run_artifacts_to_session
+
+        invalid = MagicMock(valid=False, reason="zip_signature_missing")
+        with patch("app.services.chat_inline_artifact_service.validate_run_artifact_file", return_value=invalid), \
+             patch("app.services.session_artifact_service.create_artifact") as mock_create, \
+             patch("app.services.chat_artifact_metrics.emit_artifact_metric"), \
+             patch("app.services.session_artifact_service.append_artifact_id_to_message"):
+            metas = bridge_run_artifacts_to_session(
+                MagicMock(),
+                session_id="sess-1",
+                user_id="user-1",
+                run_id="run-1",
+                skill_name="PPTX Skill",
+                tool_result_payload={
+                    "artifacts": [
+                        {"name": "deck.pptx", "path": "deck.pptx", "size_bytes": 236},
+                    ],
+                },
+            )
+
+        self.assertEqual(metas, [])
+        mock_create.assert_not_called()
 
 
 class TestChatArtifactDownloadEndpoint(unittest.TestCase):

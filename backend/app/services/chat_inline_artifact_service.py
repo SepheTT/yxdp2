@@ -8,6 +8,7 @@ from typing import Any, Optional
 
 from app.core.config import get_settings
 from app.llm.output_sanitizer import strip_internal_tool_markup
+from app.services.artifact_file_validation import validate_run_artifact_file
 
 logger = logging.getLogger(__name__)
 
@@ -268,7 +269,7 @@ def bridge_run_artifacts_to_session(
         path: Optional[str],
         size_bytes: Optional[int],
         language: Optional[str] = None,
-    ) -> None:
+    ) -> bool:
         previewable, editable = derive_artifact_capabilities(content_type, path)
         try:
             row = create_artifact(
@@ -296,9 +297,9 @@ def bridge_run_artifacts_to_session(
                 user_id=user_id,
                 session_id=session_id,
             )
-            return
+            return False
         if not row or not row.get("artifact_id"):
-            return
+            return False
         persisted_ids.append(row["artifact_id"])
         emit_artifact_metric(
             "job_run_indexing_total",
@@ -314,30 +315,49 @@ def bridge_run_artifacts_to_session(
             "editable": is_artifact_editable(row),
             "source_type": "job_run",
         })
+        return True
 
     # 1) file-type artifacts (artifact_file / stdout_html / artifacts[])
     inline = tool_result_payload.get("inline_artifact")
+    persisted_file_artifacts = 0
     if isinstance(inline, dict) and inline.get("kind") in ("stored_html", "stored_svg"):
-        _persist(
+        if _persist(
             content_type=str(inline.get("artifact_type") or "html"),
             title=str(inline.get("title") or f"{skill_name} 输出"),
             path=str(inline.get("filename") or "_chat_output.html"),
             size_bytes=(int(inline["size_bytes"]) if isinstance(inline.get("size_bytes"), (int, float)) else None),
-        )
+        ):
+            persisted_file_artifacts += 1
 
     for art in (tool_result_payload.get("artifacts") or []):
         rel_path = str(art.get("path") or art.get("name") or "").strip()
         if not rel_path:
             continue
+        validation = validate_run_artifact_file(run_id, rel_path)
+        if not validation.valid:
+            logger.warning(
+                "bridge_run_artifacts: skipping invalid run artifact (run=%s path=%s reason=%s)",
+                run_id,
+                rel_path,
+                validation.reason,
+            )
+            emit_artifact_metric(
+                "job_run_indexing_skipped_total",
+                tags={"source": "from_run_file", "reason": validation.reason},
+                user_id=user_id,
+                session_id=session_id,
+            )
+            continue
         ctype = _guess_run_file_content_type(rel_path)
         title_val = str(art.get("name") or art.get("path") or skill_name)
         size_val = art.get("size_bytes")
-        _persist(
+        if _persist(
             content_type=ctype,
             title=title_val,
             path=rel_path,
             size_bytes=(int(size_val) if isinstance(size_val, (int, float)) else None),
-        )
+        ):
+            persisted_file_artifacts += 1
 
     # 2) primary text output (when no file artifact OR when output is a substantial document)
     output_text = str(tool_result_payload.get("output") or "")
@@ -345,10 +365,7 @@ def bridge_run_artifacts_to_session(
     original_format = str(tool_result_payload.get("original_output_format") or "").lower()
     # When an HTML/Markdown stored_html/file artifact is already persisted above,
     # avoid double-indexing the same content as __output__.
-    has_file_artifact = bool(
-        (isinstance(inline, dict) and inline.get("kind") in ("stored_html", "stored_svg"))
-        or (tool_result_payload.get("artifacts") or [])
-    )
+    has_file_artifact = persisted_file_artifacts > 0
     if (
         output_text
         and not has_file_artifact

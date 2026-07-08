@@ -12,12 +12,19 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 class FakeSession:
     def __init__(self):
         self.files: dict[str, str] = {}
+        self.fail_writes: set[str] = set()
 
     def write_text_file(self, path: str, content: str, append: bool = False):
+        if path in self.fail_writes:
+            return False, "forced write failure"
         if append:
             self.files[path] = self.files.get(path, "") + content
         else:
             self.files[path] = content
+        return True, ""
+
+    def delete_runtime_file(self, path: str):
+        self.files.pop(path, None)
         return True, ""
 
     def list_directory(self, path: str, *, recursive: bool = False, max_entries: int = 200):
@@ -278,6 +285,67 @@ class TestRichArtifactTool(unittest.TestCase):
         manifest = json.loads(ctx.session.files["/output/artifact_manifest.json"])
         self.assertEqual(manifest["artifacts"][0]["artifact_type"], "file")
         self.assertEqual(manifest["artifacts"][0]["source"]["path"], "data.csv")
+
+    def test_file_content_accepts_tsv(self):
+        from app.services.tool_runtime.rich_artifact_tools import (
+            CREATE_RICH_ARTIFACT_TOOL_NAME,
+            build_rich_artifact_tool_catalog,
+        )
+
+        ctx = FakeDispatchContext()
+        executor = build_rich_artifact_tool_catalog()[CREATE_RICH_ARTIFACT_TOOL_NAME].build_executor(None, ctx)
+        result = executor({
+            "artifact_type": "file",
+            "title": "TSV 数据",
+            "output_path": "/output/data.tsv",
+            "file_content": "name\tcount\nA\t1\n",
+        }).payload
+
+        self.assertTrue(result["ok"], result)
+        self.assertIn("/output/data.tsv", ctx.session.files)
+        manifest = json.loads(ctx.session.files["/output/artifact_manifest.json"])
+        self.assertEqual(manifest["artifacts"][0]["source"]["path"], "data.tsv")
+
+    def test_file_content_rejects_binary_extension(self):
+        from app.services.tool_runtime.rich_artifact_tools import (
+            CREATE_RICH_ARTIFACT_TOOL_NAME,
+            build_rich_artifact_tool_catalog,
+        )
+
+        ctx = FakeDispatchContext()
+        executor = build_rich_artifact_tool_catalog()[CREATE_RICH_ARTIFACT_TOOL_NAME].build_executor(None, ctx)
+        result = executor({
+            "artifact_type": "file",
+            "title": "伪 PPT",
+            "output_path": "/output/deck.pptx",
+            "file_content": "download the real artifact elsewhere",
+        }).payload
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"], "binary_extension_requires_existing_file")
+        self.assertNotIn("/output/deck.pptx", ctx.session.files)
+        self.assertNotIn("/output/artifact_manifest.json", ctx.session.files)
+
+    def test_rolls_back_new_file_when_manifest_write_fails(self):
+        from app.services.tool_runtime.rich_artifact_tools import (
+            CREATE_RICH_ARTIFACT_TOOL_NAME,
+            build_rich_artifact_tool_catalog,
+        )
+
+        ctx = FakeDispatchContext()
+        ctx.session.fail_writes.add("/output/artifact_manifest.json")
+        executor = build_rich_artifact_tool_catalog()[CREATE_RICH_ARTIFACT_TOOL_NAME].build_executor(None, ctx)
+        result = executor({
+            "artifact_type": "file",
+            "title": "原始数据",
+            "output_path": "/output/data.csv",
+            "file_content": "name,count\nA,1\n",
+        }).payload
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"], "write_failed")
+        self.assertNotIn("/output/data.csv", ctx.session.files)
+        self.assertNotIn("/output/artifact_manifest.json", ctx.session.files)
 
     def test_file_path_requires_existing_output_file(self):
         from app.services.tool_runtime.rich_artifact_tools import (
