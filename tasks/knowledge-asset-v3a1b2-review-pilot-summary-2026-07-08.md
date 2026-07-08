@@ -32,6 +32,12 @@ Decision mix:
 - needs_revision: `6`
 - rejected: `0`
 
+Approval interpretation:
+
+- `approved` in this pilot means the item claim is directly anchored by the attached source_refs at the content/evidence-chain level.
+- It does not mean clinical expert sign-off, runtime eligibility, or executable-rule promotion. All imported items remain `support_only`; any future executable promotion still needs a separate clinical governance gate.
+- The approved clopidogrel item is acceptable for this pilot because its refs cover the interaction, but its primary anchor is mechanism-heavy. Prefer replacing the lead anchor with a more direct interaction or management quote before any promotion beyond support-only use.
+
 ## Repair Pilot Results
 
 - high_priority_record_count: `11`
