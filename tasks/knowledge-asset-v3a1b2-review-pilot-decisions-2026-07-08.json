@@ -1,0 +1,147 @@
+{
+  "collection_id": "knowledge-v3a1b1-53e20ab65ca289df5d16349b",
+  "decisions": [
+    {
+      "decision": "approved",
+      "expected_item_hash": "sha256:37a01bf900f943b73cbda3896b99ad37536df6cf9d8bd325ade6d601f2f6748b",
+      "expected_source_refs_hash": "sha256:93b2648b494deb9af661417931ac1e9c0901d92654a18a9ae7e6dd55f9392ed7",
+      "item_id": "sha256:033ef57be477c5eec58797fb447d3fb2bde66192627159efa01afba9ebe42d16",
+      "review_note": "approved pilot: source refs directly name rilpivirine/利匹韦林 and contraindicate or prohibit PPI co-use; support_only only."
+    },
+    {
+      "decision": "approved",
+      "expected_item_hash": "sha256:9eaf84c2b76b771d773175123626e30a1805d5a5905cb2db1080184f4040bd23",
+      "expected_source_refs_hash": "sha256:f056683a95fe20f1365378858a923df0a29af4a2f65abf5d6f2a8d1e49f92515",
+      "item_id": "sha256:33822f2e4683cac30b46d4d93598132980402472f53b421c41cb781e2ab12e38",
+      "review_note": "approved pilot: guideline quote directly names dasatinib/达沙替尼 and recommends avoiding PPI co-use; support_only only."
+    },
+    {
+      "decision": "approved",
+      "expected_item_hash": "sha256:0f285a0f3836e6fe7e1c9d783e227dde51e0534326fab14fbaa4336de2ef80bd",
+      "expected_source_refs_hash": "sha256:781f7d29a664600b4d50c425e27c52980e472e5521378d333dafba1400cf8a55",
+      "item_id": "sha256:39331345bf78d751bd477088c2eb2ee6003dfef9811d2bfefb0f12b6b4dbc958",
+      "review_note": "approved pilot: source refs directly name erlotinib/厄洛替尼 and PPI-related absorption reduction/avoidance; support_only only."
+    },
+    {
+      "decision": "approved",
+      "expected_item_hash": "sha256:a4f3bcac6a7df7ecef7c7b4840870e83736e82fa969a59c3fd76738635a09a20",
+      "expected_source_refs_hash": "sha256:fc9a34af83bf25d3cdd788c133f49ff61e323fa24428842358d97bdbcdfd156c",
+      "item_id": "sha256:3990ab1a50615697ee82b89341885250bc070b72e45b581bcedea12cdeabc532",
+      "review_note": "approved pilot: source refs directly name escitalopram/艾司西酞普兰 and dose reduction guidance with omeprazole/esomeprazole; support_only only."
+    },
+    {
+      "decision": "approved",
+      "expected_item_hash": "sha256:5d36ed96072ca4e411249d12c68fcc4e90b7245de415f33eeb56ca0d62a25fa6",
+      "expected_source_refs_hash": "sha256:664b61d6bddbde8a2eaa420854e4cde1670b183f8fc6bf675e4b4236db1efe9a",
+      "item_id": "sha256:3a8b128cebc93902c859dde6bbb2edcc32e1f29d4f9e23b063dfa6156798ed51",
+      "review_note": "approved pilot: source refs directly name nelfinavir/奈非那韦 and contraindicate or discourage PPI co-use; support_only only."
+    },
+    {
+      "decision": "approved",
+      "expected_item_hash": "sha256:3564a49958264ea4103bf5776ee717d125bf38227a54210f4afb0955b78b21e7",
+      "expected_source_refs_hash": "sha256:8c20db8ad0b879031f4cbf1003fee25ce408cf857898681273fc0ccf2627efc8",
+      "item_id": "sha256:3de3c77444cae9229b9e39d28da8b78fc6ac888484ce1f7fb7f3aea876b546e0",
+      "review_note": "approved pilot: source quote directly lists capecitabine/卡培他滨 as pH-affected absorption drug; support_only only."
+    },
+    {
+      "decision": "approved",
+      "expected_item_hash": "sha256:277368e4641f21510b48b69952f8a6578ec8d6a679674f629ae1886b507d4403",
+      "expected_source_refs_hash": "sha256:1c583e34aab3579d63fa4025393c8d2303fdeaea63ea4430e0b53d921a8d6288",
+      "item_id": "sha256:4493a5eddbfd606a2e564664143ea0a89630bd5b58e0ecfaf534bb835129d937",
+      "review_note": "approved pilot: source refs directly name saquinavir/沙奎那韦 and dose-reduction guidance; support_only only."
+    },
+    {
+      "decision": "approved",
+      "expected_item_hash": "sha256:d41fd62d75c73f981a5d8a2c88bf262f318a5ddc15e2ce74586a97efbc943c02",
+      "expected_source_refs_hash": "sha256:275abe4e2ba20cb68d1e12840315a9c1b82028bc3712be0d6e02a4e1b26e24eb",
+      "item_id": "sha256:4aa153514f6847ac7fadd1f79864519126796a47c05877e1070ea4e7378b97b6",
+      "review_note": "approved pilot: source refs directly name digoxin/地高辛 and monitoring/avoidance guidance with PPIs; support_only only."
+    },
+    {
+      "decision": "approved",
+      "expected_item_hash": "sha256:194bb318559af3bc7dc296e1fc0f6b080b6947a6006d7e5a35273cf0bc23df23",
+      "expected_source_refs_hash": "sha256:63cc30d12a157fb6ae109488b5397ab4c3b31a6347348c122e1ed81003f1d7ac",
+      "item_id": "sha256:4f72fb7a1f0210ef330ef7f5c1ca6097fbfe1439231a771146ca685e9d5e6080",
+      "review_note": "approved pilot: source refs directly discuss clopidogrel/氯吡格雷 activation and omeprazole/esomeprazole CYP2C19 inhibition; support_only only."
+    },
+    {
+      "decision": "approved",
+      "expected_item_hash": "sha256:87380cc1923af38c0f33f6bb02fb8fda1102cf2e085192e4f546381c53f5b5eb",
+      "expected_source_refs_hash": "sha256:56b22f53ad4ceefaee45e09550e661ba960dc95d872617a8bd5dda7118380638",
+      "item_id": "sha256:7819ec10fe28d5dd1515dc83bef991c7c0d1f60a4942528f3ff61c3e4eb1195b",
+      "review_note": "approved pilot: quote directly says routine prophylactic PPI before chemotherapy is not recommended; support_only only."
+    },
+    {
+      "decision": "approved",
+      "expected_item_hash": "sha256:7941fa9eac1f7b678aa23fd49150fabaaf23b2f4c152d576869ad21205f05d37",
+      "expected_source_refs_hash": "sha256:6170efe5e792184ec222e300b7d4c70ed1144b66eecc4372e1ef6fbe562276de",
+      "item_id": "sha256:d0c0f1e63556d3d9e75c1e31bc99aa265056bc5afa8c2b347bdfa58ec079f543",
+      "review_note": "approved pilot: quote directly says a single minor SRMD risk factor does not recommend IV PPI prophylaxis; support_only only."
+    },
+    {
+      "decision": "approved",
+      "expected_item_hash": "sha256:cceba0256ed32dcf8cb653de95f87c516ace85cefc3a7ccc5461c924d8b50e2f",
+      "expected_source_refs_hash": "sha256:2f498e0497989dc1f71ae90d42c6835c8243f91c904291c6655f0f0c0a1ca620",
+      "item_id": "sha256:6a1972960a97c060c0022136c5bf6839dd1da639c88fee7f6a452cfc4acb7360",
+      "review_note": "approved pilot: quote directly lists fecal occult blood lasting >3d as a potential SRMD risk factor; support_only only."
+    },
+    {
+      "decision": "approved",
+      "expected_item_hash": "sha256:bbaba2ebf3d70dc2c47501254285a52472030341214d9572f14f3547c6ffbbe1",
+      "expected_source_refs_hash": "sha256:cb8672a2c0488b446e7318e4541df50f0bcaa8cb5f321249e68fdb660541d12d",
+      "item_id": "sha256:a204629bd52150854c66a7e440db2062805ae3c94ff591d440280b9be9dd5f06",
+      "review_note": "approved pilot: quote directly lists NSAIDs as a potential SRMD risk factor; support_only only."
+    },
+    {
+      "decision": "approved",
+      "expected_item_hash": "sha256:38eda5f095895d41aa25bc0e7afdd32165888532c1ca1a56e2cc1a938098ff8f",
+      "expected_source_refs_hash": "sha256:dd454c7056da2ff0697ea745ae47249a801ed336e6143deed712ecca9614c0ee",
+      "item_id": "sha256:a221d415a99a167ec0eecbb51bb478cb95a4ab8043df5cb4658d450af95111f5",
+      "review_note": "approved pilot: source quote directly supports GI ulcer or bleeding history as GI risk context; support_only only."
+    },
+    {
+      "decision": "needs_revision",
+      "expected_item_hash": "sha256:980741d43c869dca26cda8c78a78299fc733559555e5f66ab2e62d2af99a826c",
+      "expected_source_refs_hash": "sha256:8223724a2c603f356ecc1bb5799103ff25ac6a8c7880f71addcc1d4d6a700749",
+      "item_id": "sha256:0022d8a5b6606362217bf6ca5a7c72a868051c021366910cfdcfb07f84ee0eab",
+      "review_note": "needs_revision pilot: evidence exists, but claim_text is raw drug dict rather than an auditable administration claim; rewrite claim/projection before approval."
+    },
+    {
+      "decision": "needs_revision",
+      "expected_item_hash": "sha256:1d66ad53585f121fc008c96ccbff2be58041d11b021d529d9b90d62f62694574",
+      "expected_source_refs_hash": "sha256:49b1e021f5384563052a7e116bf7c09683048d313704eb9355f14a2e70869261",
+      "item_id": "sha256:0d05513b756f06a98b2bba3bf267c4efa28e6d28614c1ed54bd695e23db13538",
+      "review_note": "needs_revision pilot: dose item claim_text is raw drug dict and does not state the dose/range being approved; rewrite claim before approval."
+    },
+    {
+      "decision": "needs_revision",
+      "expected_item_hash": "sha256:d780db24c783cd55c590249223ec5776a049dab0bc46b8c89ad409b1cef16048",
+      "expected_source_refs_hash": "sha256:08963bfc69f76d43bf2ccbed9a130ef294437f7c2906a1dd42abcc12242ab38c",
+      "item_id": "sha256:0f667f02f4c8dda77b34158098628e25f1307f3f3faf238041cd4a49e9c746ba",
+      "review_note": "needs_revision pilot: appears duplicate/adjacent esomeprazole dose material with raw claim_text; needs consolidation and explicit dose claim."
+    },
+    {
+      "decision": "needs_revision",
+      "expected_item_hash": "sha256:063c9ec315e00daab2047f304a7c23f0135dbad7b393e0d5a429cbb7e08a6240",
+      "expected_source_refs_hash": "sha256:02304a3aec08135c9c4ea64379eaafa68f6e1300bb705a9449b5ae29bad3ba6d",
+      "item_id": "sha256:54a88cef7622d01142fd14faa6f7d9aea66dcfef036c8f7a613c8a9fc54877d2",
+      "review_note": "needs_revision pilot: model-level source_refs point mostly to bibliography chunks, not the actual model rule text; needs better direct evidence anchors."
+    },
+    {
+      "decision": "needs_revision",
+      "expected_item_hash": "sha256:46f9d114fadbf83a9cfed1072dfdf0855e9d3d8d2a59cbb686dc534d67fdbd5b",
+      "expected_source_refs_hash": "sha256:8d1d1d3bca79e5f7d502b0048f6f5c168d88debc25e0a4c995602f7536c272bd",
+      "item_id": "sha256:6cd23459a2b0a7c65cf715471db810b38dad9e329db25d8f943a7bde67a50594",
+      "review_note": "needs_revision pilot: claim is acute renal failure/RRT, but current quote shown in reviewer pack is broad upper GI bleeding text and does not directly anchor the risk factor."
+    },
+    {
+      "decision": "needs_revision",
+      "expected_item_hash": "sha256:da164aba5b0ead7de80a4db29085bba72305538804d5f044402415bc4ff4b7ec",
+      "expected_source_refs_hash": "sha256:7dcfbbbbe8954aae3bab0a94509242821de4e9f18cbb08971062dfce906547b5",
+      "item_id": "sha256:004e1b5672a7c4e0b75d013740a35526ffe209ff05b627d00d1211d70d9d8f1a",
+      "review_note": "needs_revision pilot: duplicate/overlapping GI ulcer or bleeding history concept; current quote is injection indication text rather than direct history/risk-factor anchor."
+    }
+  ],
+  "reviewer_user_id": "codex-v3a1b2-pilot",
+  "source_manifest_id": "sha256:53e20ab65ca289df5d16349b51aec5bb94c4e81f3e251a584aedc5d759d58bc2"
+}
