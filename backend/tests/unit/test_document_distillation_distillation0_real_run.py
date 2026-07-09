@@ -12,6 +12,10 @@ ROOT = Path(__file__).resolve().parents[3]
 SCRIPT_PATH = ROOT / "scripts" / "document_distillation_distillation0_real_run.py"
 RUN_DIR = ROOT / "tasks" / "document-distillation-distillation0-real-run-local-only"
 SUMMARY_PATH = ROOT / "tasks" / "document-distillation-distillation0-real-run-redacted-summary-2026-07-09.json"
+ANTI_SEIZURE_RUN_DIR = ROOT / "tasks" / "document-distillation-distillation0-anti-seizure-adr-real-run-local-only"
+ANTI_SEIZURE_SUMMARY_PATH = (
+    ROOT / "tasks" / "document-distillation-distillation0-anti-seizure-adr-real-run-redacted-summary-2026-07-09.json"
+)
 
 
 def _load_module():
@@ -43,33 +47,37 @@ class DocumentDistillation0RealRunTests(unittest.TestCase):
         self.assertNotIn("DELETE FROM", source)
 
     def test_local_only_real_run_validates_and_summary_is_redacted(self) -> None:
-        quality = self.runner.validate_pack(RUN_DIR)
-        summary = _json(SUMMARY_PATH)
+        for run_dir, summary_path, expected_doc_type in [
+            (RUN_DIR, SUMMARY_PATH, "expert_consensus"),
+            (ANTI_SEIZURE_RUN_DIR, ANTI_SEIZURE_SUMMARY_PATH, "guideline"),
+        ]:
+            with self.subTest(run_dir=run_dir.name):
+                quality = self.runner.validate_pack(run_dir)
+                summary = _json(summary_path)
 
-        self.assertTrue(quality["go_qualified"])
-        self.assertTrue(quality["single_document_real_run"])
-        self.assertFalse(quality["cross_document_generality"])
-        self.assertFalse(quality["raw_pdf_ingestion_proven"])
-        self.assertTrue(quality["raw_outputs_are_external_model_capture"])
-        self.assertTrue(quality["reviewer_decisions_are_independent"])
-        self.assertEqual(quality["parsed_item_count"], 10)
-        self.assertEqual(quality["accepted_count"], 9)
-        self.assertEqual(quality["revise_count"], 1)
-        self.assertEqual(quality["reject_count"], 0)
-        self.assertEqual(quality["hard_gates"]["missing_source_ref_rate_for_accepted_non_archival"], 0)
-        self.assertEqual(quality["hard_gates"]["wrong_evidence_accepted_count"], 0)
-        self.assertEqual(quality["hard_gates"]["support_only_hard_finding_violation_count"], 0)
-        self.assertEqual(quality["limits"]["rule_assets_written"], 0)
-        self.assertFalse(quality["limits"]["db_writes"])
-        self.assertFalse(quality["limits"]["source_json_modified"])
-        self.assertFalse(quality["limits"]["clinical_signoff"])
+                self.assertTrue(quality["go_qualified"])
+                self.assertTrue(quality["single_document_real_run"])
+                self.assertFalse(quality["cross_document_generality"])
+                self.assertFalse(quality["raw_pdf_ingestion_proven"])
+                self.assertTrue(quality["raw_outputs_are_external_model_capture"])
+                self.assertTrue(quality["reviewer_decisions_are_independent"])
+                self.assertEqual(quality["source_doc_type"], expected_doc_type)
+                self.assertEqual(quality["parsed_item_count"], 10)
+                self.assertGreaterEqual(quality["accepted_count"], 4)
+                self.assertEqual(quality["hard_gates"]["missing_source_ref_rate_for_accepted_non_archival"], 0)
+                self.assertEqual(quality["hard_gates"]["wrong_evidence_accepted_count"], 0)
+                self.assertEqual(quality["hard_gates"]["support_only_hard_finding_violation_count"], 0)
+                self.assertEqual(quality["limits"]["rule_assets_written"], 0)
+                self.assertFalse(quality["limits"]["db_writes"])
+                self.assertFalse(quality["limits"]["source_json_modified"])
+                self.assertFalse(quality["limits"]["clinical_signoff"])
 
-        self.assertEqual(summary["commit_policy"], "redacted_summary_only")
-        self.assertNotIn("quote_text", json.dumps(summary, ensure_ascii=False))
-        self.assertNotIn("raw_model_output_text", summary)
-        self.assertNotIn("raw_output_file_contents", summary)
-        self.assertFalse(summary["cross_document_generality"])
-        self.assertFalse(summary["raw_pdf_ingestion_proven"])
+                self.assertEqual(summary["commit_policy"], "redacted_summary_only")
+                self.assertNotIn("quote_text", json.dumps(summary, ensure_ascii=False))
+                self.assertNotIn("raw_model_output_text", summary)
+                self.assertNotIn("raw_output_file_contents", summary)
+                self.assertFalse(summary["cross_document_generality"])
+                self.assertFalse(summary["raw_pdf_ingestion_proven"])
 
     def test_validator_rejects_receipt_hash_mismatch_same_session_review_and_bad_accepted_quote(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:

@@ -29,7 +29,9 @@ VALID_ITEM_TYPES = {
     "contraindication",
     "administration",
     "conditional_indication",
+    "monitoring_recommendation",
     "policy_constraint",
+    "risk_factor",
     "evidence_summary",
     "definition",
     "other",
@@ -91,7 +93,7 @@ def extract_fenced_json(text: str) -> dict[str, Any]:
     return value
 
 
-def parse_source_packet(packet_path: Path) -> dict[str, dict[str, Any]]:
+def parse_source_packet(packet_path: Path, manifest: dict[str, Any]) -> dict[str, dict[str, Any]]:
     text = packet_path.read_text(encoding="utf-8")
     sections = re.split(r"\n## ", "\n" + text)
     refs: dict[str, dict[str, Any]] = {}
@@ -112,8 +114,8 @@ def parse_source_packet(packet_path: Path) -> dict[str, dict[str, Any]]:
         paragraph_id = paragraph_match.group(1).strip()
         quote_text = body_match.group(1).strip()
         refs[paragraph_id] = {
-            "doc_id": "ppi_expert_consensus_2022_pdf",
-            "doc_title": "质子泵抑制剂审方规则专家共识",
+            "doc_id": manifest.get("source_doc_id") or manifest["source_id"],
+            "doc_title": manifest.get("source_title") or manifest.get("source_document") or "source document",
             "section": title.strip(),
             "page_no": page_match.group(1).strip() if page_match else "",
             "paragraph_id": paragraph_id,
@@ -181,8 +183,8 @@ def max_execution_class_for(item_type: str, outlets: list[str]) -> str:
     return "support_only"
 
 
-def build_item_ids(source_id: str, source_record_id: str, item_type: str) -> tuple[str, str]:
-    stable = sha256_uri_text(f"ppi_expert_consensus_2022|{source_record_id}|{item_type}")
+def build_item_ids(source_authority: str, source_id: str, source_record_id: str, item_type: str) -> tuple[str, str]:
+    stable = sha256_uri_text(f"{source_authority}|{source_record_id}|{item_type}")
     versioned = sha256_uri_text(f"distillation0-real-run|{source_id}|{stable}")
     return stable, versioned
 
@@ -220,7 +222,7 @@ def parse_raw(run_dir: Path) -> dict[str, Any]:
     receipt = validate_raw_receipt(run_dir, manifest)
     source_id = manifest["source_id"]
     packet_path = _resolve(manifest["source_packet_path"])
-    refs_by_paragraph = parse_source_packet(packet_path)
+    refs_by_paragraph = parse_source_packet(packet_path, manifest)
     raw_path = run_dir / "raw_model_outputs" / f"{source_id}.raw.md"
     raw_payload = extract_fenced_json(raw_path.read_text(encoding="utf-8"))
     if raw_payload.get("source_id") != source_id:
@@ -261,14 +263,19 @@ def parse_raw(run_dir: Path) -> dict[str, Any]:
                     "capsule_id": capsule_id,
                     "source_id": source_id,
                     "source_doc_type": manifest["source_doc_type"],
-                    "source_title": "质子泵抑制剂审方规则专家共识",
+                    "source_title": manifest.get("source_title") or manifest.get("source_document") or "source document",
                     **ref,
                     "review_status": "pending",
                     "extraction_status": "ok",
                 },
             )
         outlets = list(raw_item.get("proposed_outlets") or [])
-        stable_key, item_id = build_item_ids(source_id, source_record_id, item_type)
+        stable_key, item_id = build_item_ids(
+            manifest.get("source_authority") or source_id,
+            source_id,
+            source_record_id,
+            item_type,
+        )
         item = {
             "item_id": item_id,
             "stable_item_key": stable_key,
@@ -463,6 +470,7 @@ def compute_quality(run_dir: Path) -> dict[str, Any]:
         "schema_version": "distillation0_real_run_quality_report/v1",
         "source_id": manifest["source_id"],
         "source_doc_type": manifest["source_doc_type"],
+        "source_title": manifest.get("source_title") or manifest.get("source_document") or "source document",
         "single_document_real_run": True,
         "cross_document_generality": False,
         "raw_pdf_ingestion_proven": False,
@@ -505,7 +513,7 @@ def render_closeout(run_dir: Path, quality: dict[str, Any]) -> None:
     lines = [
         "# distillation-0 Real Run Closeout",
         "",
-        "- source_document: PPI expert consensus PDF",
+        f"- source_document: {quality['source_title']}",
         "- single_document_real_run: true",
         "- cross_document_generality: false",
         "- raw_pdf_ingestion_proven: false",
@@ -547,7 +555,7 @@ def validate_pack(run_dir: Path) -> dict[str, Any]:
 def write_redacted_summary(run_dir: Path, quality: dict[str, Any], output_path: Path) -> None:
     summary = {
         "schema_version": "distillation0_real_run_redacted_summary/v1",
-        "source_document": "PPI expert consensus PDF",
+        "source_document": quality["source_title"],
         "source_doc_type": quality["source_doc_type"],
         "single_document_real_run": True,
         "cross_document_generality": False,
