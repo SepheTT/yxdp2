@@ -1,0 +1,53 @@
+{
+  "schema_version": "document_distillation_v3b0_source_manifest/v1",
+  "sources": [
+    {
+      "allowed_for_local_dev": true,
+      "contains_phi": false,
+      "ingestion_coverage": "fixture_only_not_proven",
+      "is_fixture": true,
+      "license_status": "synthetic_fixture",
+      "notes": "Synthetic label-like markdown created for contract validation only.",
+      "source_authority": "v3b0_fixture_drug_label",
+      "source_doc_type": "drug_label",
+      "source_id": "drug_label_synthetic_v1",
+      "source_kind": "fixture_markdown",
+      "source_manifest_id": "sha256:a95cb92531e42fc3dc568ecf68d607d59274b536af465583a2ad7354b9b30777",
+      "source_path": "tasks/document-distillation-v3b0-fixtures/drug_label_synthetic_v1.md",
+      "source_sha256": "sha256:cb3ae2960d6bf291eda61ca806b6759f00f2fa8307e2223b8dc87216c5ba03e5",
+      "source_title": "Synthetic Omeprazole Label Excerpt"
+    },
+    {
+      "allowed_for_local_dev": true,
+      "contains_phi": false,
+      "ingestion_coverage": "fixture_only_not_proven",
+      "is_fixture": true,
+      "license_status": "internal_ok",
+      "notes": "Tiny pre-structured PPI sample; not representative of raw guideline ingestion.",
+      "source_authority": "v3b0_ppi_structured_sample",
+      "source_doc_type": "review_consensus",
+      "source_id": "ppi_consensus_structured_sample_v1",
+      "source_kind": "prestructured_fixture_json",
+      "source_manifest_id": "sha256:488a7412a47655aed8e80498fb67c21e418677105ace84f713cca6b1da8482e7",
+      "source_path": "tasks/document-distillation-v3b0-fixtures/ppi_consensus_structured_sample_v1.json",
+      "source_sha256": "sha256:8939e005bd29064ddd53ec783f9eb7c5016be9f71bd22583e46bf31af412cecc",
+      "source_title": "PPI Consensus Structured Sample"
+    },
+    {
+      "allowed_for_local_dev": true,
+      "contains_phi": false,
+      "ingestion_coverage": "fixture_only_not_proven",
+      "is_fixture": true,
+      "license_status": "synthetic_fixture",
+      "notes": "Synthetic policy-like markdown created for missing-fact routing validation.",
+      "source_authority": "v3b0_fixture_local_policy",
+      "source_doc_type": "local_policy",
+      "source_id": "local_policy_synthetic_v1",
+      "source_kind": "fixture_markdown",
+      "source_manifest_id": "sha256:2db241bcb70701176a3a5478b5f6a338c40ba265af02cd16b1efd6c846936d92",
+      "source_path": "tasks/document-distillation-v3b0-fixtures/local_policy_synthetic_v1.md",
+      "source_sha256": "sha256:23651cef049378ed4a08c06d7596806b7570dfb62d8780222d797df01e4968f3",
+      "source_title": "Synthetic Hospital Acid Suppression Policy"
+    }
+  ]
+}

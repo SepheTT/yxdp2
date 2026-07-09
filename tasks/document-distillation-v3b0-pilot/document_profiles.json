@@ -1,0 +1,79 @@
+{
+  "profiles": [
+    {
+      "default_outlets": [
+        "validator_candidate",
+        "structured_rag"
+      ],
+      "distillation_quality": "not_proven_pipeline",
+      "distillation_status": "hand_authored_contract_only",
+      "expected_item_types": [
+        "dose",
+        "ddi",
+        "admin",
+        "definition"
+      ],
+      "ingestion_quality_status": "fixture_only_not_proven",
+      "source_doc_type": "drug_label",
+      "source_id": "drug_label_synthetic_v1",
+      "source_kind": "fixture_markdown",
+      "structure": {
+        "has_page_anchors": false,
+        "has_sections": true,
+        "has_stable_entry_ids": true,
+        "has_tables": true
+      },
+      "validator_candidate_policy": "allowed"
+    },
+    {
+      "default_outlets": [
+        "structured_rag",
+        "checklist_candidate",
+        "needs_human_review"
+      ],
+      "distillation_quality": "not_proven_pipeline",
+      "distillation_status": "hand_authored_contract_only",
+      "expected_item_types": [
+        "recommendation",
+        "conditional_indication",
+        "evidence_summary"
+      ],
+      "ingestion_quality_status": "fixture_only_not_proven",
+      "source_doc_type": "review_consensus",
+      "source_id": "ppi_consensus_structured_sample_v1",
+      "source_kind": "prestructured_fixture_json",
+      "structure": {
+        "has_page_anchors": false,
+        "has_sections": true,
+        "has_stable_entry_ids": true,
+        "has_tables": false
+      },
+      "validator_candidate_policy": "selective"
+    },
+    {
+      "default_outlets": [
+        "checklist_candidate",
+        "gap_required_facts",
+        "structured_rag"
+      ],
+      "distillation_quality": "not_proven_pipeline",
+      "distillation_status": "hand_authored_contract_only",
+      "expected_item_types": [
+        "policy_constraint",
+        "definition"
+      ],
+      "ingestion_quality_status": "fixture_only_not_proven",
+      "source_doc_type": "local_policy",
+      "source_id": "local_policy_synthetic_v1",
+      "source_kind": "fixture_markdown",
+      "structure": {
+        "has_page_anchors": false,
+        "has_sections": true,
+        "has_stable_entry_ids": true,
+        "has_tables": false
+      },
+      "validator_candidate_policy": "selective"
+    }
+  ],
+  "schema_version": "document_profile/v1"
+}

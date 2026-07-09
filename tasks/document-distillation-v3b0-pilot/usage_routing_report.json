@@ -1,0 +1,165 @@
+{
+  "routes": [
+    {
+      "blocked_lanes": [
+        {
+          "lane": "source_rag_only",
+          "reason": "more_specific_structured_projection_available"
+        }
+      ],
+      "hard_finding_allowed": true,
+      "item_id": "sha256:c40590c20ebddad82755dd415c96c321899f71c3e53a7ea53a9567e45511e7c9",
+      "item_type": "ddi",
+      "selected_lanes": [
+        "validator_candidate",
+        "structured_rag"
+      ],
+      "source_id": "drug_label_synthetic_v1"
+    },
+    {
+      "blocked_lanes": [
+        {
+          "lane": "source_rag_only",
+          "reason": "more_specific_structured_projection_available"
+        }
+      ],
+      "hard_finding_allowed": true,
+      "item_id": "sha256:f7df5b88fa1a53311a83c73bd4cf5f64c6c0fc1c24014e4c5982d0db6f00fff8",
+      "item_type": "dose",
+      "selected_lanes": [
+        "validator_candidate",
+        "structured_rag"
+      ],
+      "source_id": "drug_label_synthetic_v1"
+    },
+    {
+      "blocked_lanes": [
+        {
+          "lane": "validator_candidate",
+          "reason": "definition_not_rule"
+        }
+      ],
+      "hard_finding_allowed": false,
+      "item_id": "sha256:8be2805175f2251d4c82f8c57d53a650d25c5dd4536dea72228311734c94801c",
+      "item_type": "definition",
+      "selected_lanes": [
+        "source_rag_only",
+        "structured_rag"
+      ],
+      "source_id": "drug_label_synthetic_v1"
+    },
+    {
+      "blocked_lanes": [
+        {
+          "lane": "validator_candidate",
+          "reason": "not_closed_deterministic_rule"
+        }
+      ],
+      "hard_finding_allowed": false,
+      "item_id": "sha256:a065a2521bf2a7229cd6678008104f32da18348ea7ee2ceab7b46a858e6c84e8",
+      "item_type": "recommendation",
+      "selected_lanes": [
+        "structured_rag",
+        "checklist_candidate"
+      ],
+      "source_id": "ppi_consensus_structured_sample_v1"
+    },
+    {
+      "blocked_lanes": [
+        {
+          "lane": "validator_candidate",
+          "missing_facts": [
+            "history.upper_gi_bleeding"
+          ],
+          "reason": "missing_runtime_fact"
+        }
+      ],
+      "hard_finding_allowed": false,
+      "item_id": "sha256:2b659ca462d47f9baf68d3ca10ba81e6e3d97586173b18bbaa2455d68e917215",
+      "item_type": "conditional_indication",
+      "selected_lanes": [
+        "structured_rag",
+        "checklist_candidate",
+        "gap_required_facts"
+      ],
+      "source_id": "ppi_consensus_structured_sample_v1"
+    },
+    {
+      "blocked_lanes": [
+        {
+          "lane": "structured_rag",
+          "reason": "bibliography_only_quote"
+        },
+        {
+          "lane": "validator_candidate",
+          "reason": "bibliography_only_quote"
+        }
+      ],
+      "hard_finding_allowed": false,
+      "item_id": "sha256:fabac34e9973858174d5787631bd0f0e6b3840330e2afd713edf15e93151ce1e",
+      "item_type": "evidence_summary",
+      "selected_lanes": [
+        "needs_human_review"
+      ],
+      "source_id": "ppi_consensus_structured_sample_v1"
+    },
+    {
+      "blocked_lanes": [
+        {
+          "lane": "validator_candidate",
+          "missing_facts": [
+            "prior_treatment_failure"
+          ],
+          "reason": "missing_runtime_fact"
+        }
+      ],
+      "hard_finding_allowed": false,
+      "item_id": "sha256:8aabcb2b00f21d0b3377d032863aeb0d66558ee37ba8b6f3d809a08eb5044632",
+      "item_type": "policy_constraint",
+      "selected_lanes": [
+        "checklist_candidate",
+        "gap_required_facts",
+        "structured_rag"
+      ],
+      "source_id": "local_policy_synthetic_v1"
+    },
+    {
+      "blocked_lanes": [
+        {
+          "lane": "validator_candidate",
+          "missing_facts": [
+            "duration",
+            "labs.renal_function_recent"
+          ],
+          "reason": "missing_runtime_fact"
+        }
+      ],
+      "hard_finding_allowed": false,
+      "item_id": "sha256:1a36d0d5dc041706f587543e8cfc33e238cc91560d69daa5e158982836b435a4",
+      "item_type": "policy_constraint",
+      "selected_lanes": [
+        "checklist_candidate",
+        "gap_required_facts",
+        "structured_rag"
+      ],
+      "source_id": "local_policy_synthetic_v1"
+    },
+    {
+      "blocked_lanes": [
+        {
+          "lane": "validator_candidate",
+          "reason": "definition_not_rule"
+        }
+      ],
+      "hard_finding_allowed": false,
+      "item_id": "sha256:aaffd3bb57a730b45382aba30724f08db739651267d15d2ea92d70fd3782fa31",
+      "item_type": "definition",
+      "selected_lanes": [
+        "source_rag_only",
+        "structured_rag"
+      ],
+      "source_id": "local_policy_synthetic_v1"
+    }
+  ],
+  "schema_version": "knowledge_usage_routing_report/v1"
+}

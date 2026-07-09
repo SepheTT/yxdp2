@@ -1,0 +1,26 @@
+{
+  "schema_version": "v3b0_ppi_structured_sample/v1",
+  "records": [
+    {
+      "record_id": "ppi_clopidogrel_interaction_support",
+      "item_type": "recommendation",
+      "claim_text": "When clopidogrel is used with a PPI, prefer PPIs with lower CYP2C19 inhibition when clinically appropriate.",
+      "quote_text": "For patients receiving clopidogrel, selection of a PPI with lower CYP2C19 inhibition may be considered when gastroprotection is needed.",
+      "section": "PPI interaction considerations"
+    },
+    {
+      "record_id": "ppi_gastroprotection_bleeding_history",
+      "item_type": "conditional_indication",
+      "claim_text": "A history of upper gastrointestinal bleeding is a risk factor that may support gastroprotection when antithrombotic therapy is used.",
+      "quote_text": "Previous upper gastrointestinal bleeding is listed as a major risk factor when assessing the need for gastroprotection during antithrombotic therapy.",
+      "section": "Gastroprotection risk factors"
+    },
+    {
+      "record_id": "ppi_bibliography_only_screening",
+      "item_type": "evidence_summary",
+      "claim_text": "A screening model was cited but the available text is bibliography-only and should not be treated as direct evidence.",
+      "quote_text": "Gastroenterology 2017;152:706-715. doi:10.1053/j.gastro.2016.11.012.",
+      "section": "References"
+    }
+  ]
+}
