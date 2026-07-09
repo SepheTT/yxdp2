@@ -164,7 +164,7 @@
       }
     }
   ],
-  "model_or_agent_used": "codex_build_agent",
+  "model_or_agent_used": "hardcoded_scaffold_fixture",
   "prompt_version": "distillation0_prompt_v1",
   "schema_version": "distillation0_parsed_output/v1",
   "source_id": "cms_ma_part_b_step_therapy_memo_excerpt_v1"

@@ -11,9 +11,12 @@
 
 - One overgeneralized policy claim was rejected.
 - One multi-condition contrast item needs tighter decomposition before persistence.
-- Clean-text distillation passed modest first-spike thresholds, but bulk scale remains untested.
+- The raw model outputs and reviewer decisions are scaffold fixtures generated
+  by the script. They test parser, routing, quote-hash, and measurement gates,
+  but do not prove real clean-text distillation quality.
 
 ## Next Gates
 
-- v3b-1 may stage or project accepted drafts if review agrees this spike is representative enough.
+- Run a real independent model-capture and independent review pass before
+  claiming measured distillation quality or moving to v3b-1 based on these items.
 - ingestion-0 remains required before claiming raw document processing quality.

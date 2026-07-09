@@ -1,7 +1,7 @@
 {
-  "distillation_method": "codex_build_agent_captured_output",
-  "distillation_pipeline_run": true,
-  "distillation_status": "measured_pilot",
+  "distillation_method": "hardcoded_scaffold_fixture",
+  "distillation_pipeline_run": false,
+  "distillation_status": "scaffold_fixture",
   "drafts": [
     {
       "claim_text": "GLUCOPHAGE/GLUCOPHAGE XR is contraindicated when eGFR is below 30 mL/minute/1.73 m2.",
@@ -16,8 +16,8 @@
         ]
       },
       "confidence": "high",
-      "distillation_method": "codex_build_agent_captured_output",
-      "distillation_status": "measured_pilot",
+      "distillation_method": "hardcoded_scaffold_fixture",
+      "distillation_status": "scaffold_fixture",
       "extraction_notes": "Closed threshold and action are directly stated.",
       "item_type": "contraindication",
       "normalized_payload": {
@@ -87,8 +87,8 @@
         ]
       },
       "confidence": "high",
-      "distillation_method": "codex_build_agent_captured_output",
-      "distillation_status": "measured_pilot",
+      "distillation_method": "hardcoded_scaffold_fixture",
+      "distillation_status": "scaffold_fixture",
       "extraction_notes": "Needs new-start fact before it can be evaluated by a skill.",
       "item_type": "conditional_indication",
       "normalized_payload": {
@@ -165,8 +165,8 @@
         ]
       },
       "confidence": "medium",
-      "distillation_method": "codex_build_agent_captured_output",
-      "distillation_status": "measured_pilot",
+      "distillation_method": "hardcoded_scaffold_fixture",
+      "distillation_status": "scaffold_fixture",
       "extraction_notes": "Multi-condition policy-like medication management item; needs several runtime facts.",
       "item_type": "policy_constraint",
       "normalized_payload": {
@@ -235,8 +235,8 @@
         ]
       },
       "confidence": "high",
-      "distillation_method": "codex_build_agent_captured_output",
-      "distillation_status": "measured_pilot",
+      "distillation_method": "hardcoded_scaffold_fixture",
+      "distillation_status": "scaffold_fixture",
       "extraction_notes": "Dose frequency and duration are direct, but eligibility facts are needed for use.",
       "item_type": "dose",
       "normalized_payload": {
@@ -292,8 +292,8 @@
       "claim_text": "Clinicians should screen eligibility criteria and potential drug interactions before using ritonavir-boosted nirmatrelvir; interactions may preclude use or require temporary discontinuation of other medications.",
       "condition_expression": {},
       "confidence": "high",
-      "distillation_method": "codex_build_agent_captured_output",
-      "distillation_status": "measured_pilot",
+      "distillation_method": "hardcoded_scaffold_fixture",
+      "distillation_status": "scaffold_fixture",
       "extraction_notes": "Useful checklist knowledge; not a closed deterministic interaction rule by itself.",
       "item_type": "recommendation",
       "normalized_payload": {
@@ -347,8 +347,8 @@
       "claim_text": "Real-world studies of ritonavir-boosted nirmatrelvir for mild or moderate COVID-19 showed reduced hospitalization and death risk in the Omicron era.",
       "condition_expression": {},
       "confidence": "medium",
-      "distillation_method": "codex_build_agent_captured_output",
-      "distillation_status": "measured_pilot",
+      "distillation_method": "hardcoded_scaffold_fixture",
+      "distillation_status": "scaffold_fixture",
       "extraction_notes": "Supportive evidence summary only; not a hard finding.",
       "item_type": "evidence_summary",
       "normalized_payload": {
@@ -398,8 +398,8 @@
       "claim_text": "Step therapy is prior authorization that starts with the most preferred drug therapy and progresses to other therapies only if necessary.",
       "condition_expression": {},
       "confidence": "high",
-      "distillation_method": "codex_build_agent_captured_output",
-      "distillation_status": "measured_pilot",
+      "distillation_method": "hardcoded_scaffold_fixture",
+      "distillation_status": "scaffold_fixture",
       "extraction_notes": "Definition item useful for RAG and policy explanation.",
       "item_type": "definition",
       "normalized_payload": {
@@ -454,8 +454,8 @@
         ]
       },
       "confidence": "high",
-      "distillation_method": "codex_build_agent_captured_output",
-      "distillation_status": "measured_pilot",
+      "distillation_method": "hardcoded_scaffold_fixture",
+      "distillation_status": "scaffold_fixture",
       "extraction_notes": "Policy item needs plan and benefit-category facts before operational use.",
       "item_type": "policy_constraint",
       "normalized_payload": {
@@ -512,8 +512,8 @@
       "claim_text": "All Medicare Advantage plans must require a Part D drug before allowing any Part B drug.",
       "condition_expression": {},
       "confidence": "low",
-      "distillation_method": "codex_build_agent_captured_output",
-      "distillation_status": "measured_pilot",
+      "distillation_method": "hardcoded_scaffold_fixture",
+      "distillation_status": "scaffold_fixture",
       "extraction_notes": "The packet supports that an MA plan may implement policies when determinations are silent; it does not support a universal must-require claim.",
       "item_type": "policy_constraint",
       "normalized_payload": {

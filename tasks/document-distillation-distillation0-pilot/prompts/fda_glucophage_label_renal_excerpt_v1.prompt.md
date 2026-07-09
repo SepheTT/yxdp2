@@ -13,7 +13,7 @@ Return exactly one fenced JSON object with:
 ```json
 {
   "source_id": "fda_glucophage_label_renal_excerpt_v1",
-  "model_or_agent_used": "codex_build_agent",
+  "model_or_agent_used": "hardcoded_scaffold_fixture",
   "items": [
     {
       "source_record_id": "...",

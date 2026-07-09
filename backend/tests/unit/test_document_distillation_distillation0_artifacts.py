@@ -51,7 +51,7 @@ class DocumentDistillation0ArtifactTests(unittest.TestCase):
             self.assertEqual(summary["source_count"], 3)
             self.assertEqual(summary["item_count"], 9)
             self.assertEqual(summary["accepted_count"], 7)
-            self.assertTrue(summary["go_qualified"])
+            self.assertFalse(summary["go_qualified"])
             self.generator.validate_artifact_pack(out_dir)
 
             manifest = _json(out_dir / "source_manifest.json")
@@ -68,9 +68,11 @@ class DocumentDistillation0ArtifactTests(unittest.TestCase):
         self.assertLessEqual(sum(1 for source in manifest["sources"] if "ppi" in source["source_id"].lower()), 1)
         self.assertIn("multi_condition_thresholds", {source["hard_shape"] for source in manifest["sources"]})
         self.assertEqual(quality["excerpt_representativeness"], "adequate")
-        self.assertTrue(quality["raw_output_captured"])
-        self.assertTrue(quality["distillation_pipeline_run"])
-        self.assertTrue(quality["go_qualified"])
+        self.assertFalse(quality["raw_output_captured"])
+        self.assertFalse(quality["distillation_pipeline_run"])
+        self.assertTrue(quality["structural_gates_passed"])
+        self.assertFalse(quality["go_qualified"])
+        self.assertIn("scaffold fixtures", quality["not_proven_reason"])
         self.assertEqual(quality["hard_gates"]["missing_source_ref_rate_for_accepted_non_archival"], 0)
         self.assertEqual(quality["hard_gates"]["wrong_evidence_accepted_count"], 0)
         self.assertEqual(quality["hard_gates"]["support_only_hard_finding_violation_count"], 0)
@@ -91,7 +93,10 @@ class DocumentDistillation0ArtifactTests(unittest.TestCase):
                 for ref in item["source_refs"]:
                     self.assertEqual(ref["quote_hash"], quote_hash(ref["quote_text"]))
 
-        self.assertIn("result: go_qualified", closeout)
+        self.assertIn("result: scaffold_not_proven", closeout)
+        self.assertIn("raw_outputs_are_external_model_capture: false", closeout)
+        self.assertIn("reviewer_decisions_are_independent: false", closeout)
+        self.assertIn("go_qualified: false", closeout)
         self.assertIn("db_writes=false", closeout)
         self.assertIn("source_json_modified=false", closeout)
         self.assertIn("rule_assets_written=0", closeout)
@@ -159,11 +164,8 @@ class DocumentDistillation0ArtifactTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             out_dir = Path(tmpdir) / "pilot"
             shutil.copytree(ARTIFACT_DIR, out_dir)
-            quality_path = out_dir / "distillation_quality_report.json"
-            quality = _json(quality_path)
-            quality["go_qualified"] = False
-            quality_path.write_text(json.dumps(quality, ensure_ascii=False, indent=2), encoding="utf-8")
+            closeout = out_dir / "closeout.md"
+            closeout.write_text(closeout.read_text(encoding="utf-8") + "\n- result: go_qualified\n", encoding="utf-8")
 
             with self.assertRaisesRegex(AssertionError, "closeout claims go_qualified"):
                 self.generator.validate_artifact_pack(out_dir)
-
