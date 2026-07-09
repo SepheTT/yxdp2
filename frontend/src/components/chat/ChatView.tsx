@@ -5,6 +5,7 @@ import { useChat, type Message } from "@ai-sdk/react";
 import {
   Bot,
   Check,
+  Copy,
   FileText,
   FolderOpen,
   FolderPlus,
@@ -1216,6 +1217,38 @@ function isCompleteToolBlock(block: ChatToolBlock): boolean {
   });
 }
 
+function runProgressRenderSignature(progress?: RunProgressState): string {
+  if (!progress) return "";
+  const events = (progress.events || []).slice(-8).map((event) => {
+    const payload = event.payload && typeof event.payload === "object" && !Array.isArray(event.payload)
+      ? event.payload as Record<string, unknown>
+      : {};
+    return [
+      event.seq,
+      event.event_type,
+      event.status,
+      event.label,
+      event.detail,
+      typeof payload.display_title === "string" ? payload.display_title : "",
+      typeof payload.display_summary === "string" ? payload.display_summary : "",
+    ].join("\u0001");
+  });
+  return [
+    progress.runId || "",
+    progress.status || "",
+    progress.events?.length ?? 0,
+    events.join("\u0002"),
+  ].join("\u0003");
+}
+
+export function shouldShowMessageCopyButton(params: {
+  isUser: boolean;
+  content?: string;
+  hasAssistantTurnCard: boolean;
+}): boolean {
+  return !params.isUser && Boolean(params.content) && !params.hasAssistantTurnCard;
+}
+
 const MessageBubble = React.memo(function MessageBubble({
   message,
   chatStatus = "ready",
@@ -1446,11 +1479,11 @@ const MessageBubble = React.memo(function MessageBubble({
       </div>
 
       {/* Message action bar (copy) */}
-      {!isUser && message.content && (
+      {shouldShowMessageCopyButton({ isUser, content: message.content, hasAssistantTurnCard: Boolean(turnCardNode) }) ? (
             <div className="mt-2 flex">
           <CopyButton text={message.content} />
         </div>
-      )}
+      ) : null}
         </div>
       </div>
     </div>
@@ -1486,7 +1519,7 @@ const MessageBubble = React.memo(function MessageBubble({
       if (left.lastGoodContent !== right.lastGoodContent) return false;
     }
   }
-  // runProgressByToolCall: compare by event count to avoid deep equality check
+  // runProgressByToolCall: compare render-relevant event fields so warning/detail text updates rerender.
   const prevRP = prev.runProgressByToolCall;
   const nextRP = next.runProgressByToolCall;
   if (prevRP !== nextRP) {
@@ -1495,8 +1528,7 @@ const MessageBubble = React.memo(function MessageBubble({
     if (prevKeys.length !== nextKeys.length) return false;
     for (const k of prevKeys) {
       if (!nextRP || !(k in nextRP)) return false;
-      if ((prevRP?.[k]?.status ?? "") !== (nextRP?.[k]?.status ?? "")) return false;
-      if ((prevRP?.[k]?.events?.length ?? 0) !== (nextRP?.[k]?.events?.length ?? 0)) return false;
+      if (runProgressRenderSignature(prevRP?.[k]) !== runProgressRenderSignature(nextRP?.[k])) return false;
     }
   }
   // Other props are stable refs (useCallback / useRef), only compare message
@@ -2016,11 +2048,12 @@ function CopyButton({ text }: { text: string }) {
     <Button
       variant="ghost"
       size="sm"
-      className="h-auto rounded-sm px-2 py-1 text-xs text-muted-foreground hover:bg-surface-subtle hover:text-foreground"
+      className="h-7 w-7 rounded-full p-0 text-muted-foreground hover:bg-surface-subtle hover:text-foreground"
       onClick={handleCopy}
       title="复制"
+      aria-label={copied ? "已复制回复" : "复制回复"}
     >
-      {copied ? "已复制" : "复制"}
+      {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
     </Button>
   );
 }

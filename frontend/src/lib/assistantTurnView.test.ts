@@ -7,6 +7,8 @@ import {
   deriveAssistantTurnView,
   hiddenDownloadKey,
   panelKeyForLivePreview,
+  resultUnitKey,
+  SUMMARY_MAX_CHARS,
   type ArtifactPanelState,
 } from "./assistantTurnView";
 import type { LiveArtifactPreview } from "./liveArtifactPreview";
@@ -139,7 +141,12 @@ test("default agent artifact with trace warning becomes partial success and cons
             trace: {
               steps: [
                 { tool: "web_search", status: "success", display_summary: "返回 5 条结果" },
-                { tool: "web_fetch", status: "failed", safety_summary: "DNS 解析到非公网地址" },
+                {
+                  tool: "web_fetch",
+                  status: "failed",
+                  safety_summary: "DNS 解析到非公网地址",
+                  url: "https://www.weather.com.cn/weather15d/101120101.shtml",
+                },
               ],
             },
           }),
@@ -152,9 +159,42 @@ test("default agent artifact with trace warning becomes partial success and cons
   assert(view.kind === "artifact_result");
   assert(view.status === "partial_success");
   assert(view.warnings.some((item) => item.text.includes("DNS")));
+  assert(view.warningSummary?.category === "network_restricted");
+  assert(view.warningSummary?.reasonCode === "private_ip");
+  assert(Boolean(view.warningSummary?.text.includes("网页详情受限")));
+  assert(!Boolean(view.warningSummary?.text.includes("weather.com.cn")));
+  assert(view.warningDetails.length === 1);
+  assert(view.warningDetails[0].rawUrl === "https://www.weather.com.cn/weather15d/101120101.shtml");
+  assert(view.warningDetails[0].source === "web_fetch");
   assert(view.consumedToolCallIds.includes("tool-1"));
   assert(view.consumedBlockIds.some((id) => id.includes(":text:")));
   assert(view.autoOpenCandidate?.kind === "persisted_artifact");
+});
+
+test("artifact summary does not repeat a full structured markdown body", () => {
+  const message: MessageLike = {
+    id: "m-artifact-summary",
+    role: "assistant",
+    parts: [
+      {
+        type: "tool-invocation",
+        toolInvocation: {
+          toolCallId: "tool-1",
+          toolName: "default_agent",
+          state: "result",
+          result: toolResult({
+            output: `${outputMarkdown()}\n\n${Array.from({ length: 20 }, (_, index) => `| 7月${index + 10}日 | 阴 |`).join("\n")}`,
+          }),
+        },
+      },
+    ],
+  };
+  const view = derive(message);
+  assert(view.kind === "artifact_result");
+  assert(view.summary === "已生成结果，可在右侧查看。");
+  assert(view.displayTitle === "济南未来 15 天天气预报");
+  assert(!view.summary?.includes("| 日期 |"), "artifact summary should not repeat markdown tables");
+  assert((view.summary?.length ?? 0) <= SUMMARY_MAX_CHARS);
 });
 
 test("short text with failed tool event is text_result instead of plain", () => {
@@ -267,6 +307,7 @@ test("running live preview can produce a live auto-open candidate", () => {
   });
   assert(view.kind === "artifact_result");
   assert(view.status === "running");
+  assert(view.flags?.runningWithResult === true);
   assert(view.autoOpenCandidate?.kind === "live_preview");
 });
 
@@ -359,9 +400,126 @@ test("single artifact with open download and save actions remains artifact_resul
   };
   const view = derive(message);
   assert(view.kind === "artifact_result");
+  assert(view.resultUnits.length === 1);
   assert(view.actions.some((action) => action.kind === "open_panel"));
   assert(view.actions.some((action) => action.kind === "download"));
   assert(view.actions.some((action) => action.kind === "save"));
+});
+
+test("rich artifact panel and same fallback file count as one result unit", () => {
+  const message: MessageLike = {
+    id: "m-rich-fallback",
+    role: "assistant",
+    parts: [{
+      type: "tool-invocation",
+      toolInvocation: {
+        toolCallId: "tool-rich",
+        toolName: "default_agent",
+        state: "result",
+        result: JSON.stringify({
+          skill_name: "Default Agent",
+          output: "已生成表格 Artifact。",
+          output_format: "markdown",
+          run_id: "run-1",
+          artifacts: [{ name: "medications.md", path: "medications.md" }],
+          artifact_metas: [{
+            artifact_id: "art-med",
+            title: "medications.md",
+            content_type: "markdown",
+            current_version: 1,
+            editable: true,
+            source_type: "job_run",
+          }],
+          answer_projection: {
+            mode: "rich_summary_plus_artifact",
+            primary_artifact: true,
+            auto_open: true,
+            artifact_id: "art-med",
+            rich_primary_id: "med-table",
+            rich_artifacts: [{
+              id: "med-table",
+              role: "primary",
+              artifact_type: "table",
+              renderer: "table.v1",
+              title: "药品清单",
+              source: {
+                kind: "inline",
+                spec: {
+                  columns: [
+                    { key: "name", label: "药品", type: "text" },
+                    { key: "dose", label: "用法", type: "text" },
+                  ],
+                  rows: [{ name: "阿司匹林", dose: "100mg qd" }],
+                },
+              },
+              fallback: {
+                kind: "path",
+                path: "medications.md",
+                artifact_id: "art-med",
+                content_type: "markdown",
+                title: "medications.md",
+              },
+            }],
+          },
+        }),
+      },
+    }],
+  };
+  const view = derive(message);
+  assert(view.kind === "artifact_result");
+  assert(view.resultUnits.length === 1);
+  assert(view.actions.some((action) => action.kind === "open_panel"));
+  assert(view.actions.some((action) => action.kind === "download"));
+  assert(view.actions.some((action) => action.kind === "save"));
+});
+
+test("result unit key priority is stable across panel artifact and run file identities", () => {
+  assert(resultUnitKey({
+    panelKey: "artifact:panel-primary",
+    artifactId: "artifact-secondary",
+    runId: "run-1",
+    path: "out/report.md",
+    hiddenDownloadKey: hiddenDownloadKey("run-1", "out/report.md"),
+  }) === "artifact:panel-primary");
+  assert(resultUnitKey({
+    artifactId: "artifact-secondary",
+    runId: "run-1",
+    path: "out/report.md",
+    hiddenDownloadKey: hiddenDownloadKey("run-1", "out/report.md"),
+  }) === "artifact:artifact-secondary");
+  assert(resultUnitKey({
+    runId: "run-1",
+    path: "out/report.md",
+    hiddenDownloadKey: hiddenDownloadKey("run-1", "out/report.md"),
+  }) === "run:run-1:out/report.md");
+});
+
+test("generic artifact display titles are suppressed", () => {
+  const message: MessageLike = {
+    id: "m-generic-title",
+    role: "assistant",
+    parts: [{
+      type: "tool-invocation",
+      toolInvocation: {
+        toolCallId: "tool-1",
+        toolName: "default_agent",
+        state: "result",
+        result: toolResult({
+          output: "结果已生成。",
+          artifact_metas: [meta({ title: "Artifact" })],
+          answer_projection: {
+            mode: "summary_plus_artifact",
+            primary_artifact: true,
+            auto_open: true,
+            artifact_id: "art-1",
+          },
+        }),
+      },
+    }],
+  };
+  const view = derive(message);
+  assert(view.kind === "artifact_result");
+  assert(!view.displayTitle);
 });
 
 test("cancelled with a usable result is partial_success with cancelled flag", () => {

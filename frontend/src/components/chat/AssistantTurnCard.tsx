@@ -21,7 +21,6 @@ import { Button } from "@/components/ui/button";
 import {
   Collapsible,
   CollapsibleContent,
-  CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { downloadChatArtifact } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
@@ -46,7 +45,8 @@ type AssistantTurnCardProps = {
 };
 
 function statusLabel(status: AssistantTurnView["status"], view: AssistantTurnView): string {
-  if (view.flags?.cancelledWithResult) return "已停止，有结果";
+  if (view.flags?.cancelledWithResult) return "已停止，但已有结果已保留";
+  if (view.flags?.runningWithResult) return "正在处理，已有结果";
   if (status === "running") return "进行中";
   if (status === "partial_success") return "部分完成";
   if (status === "failed") return "未完成";
@@ -154,6 +154,7 @@ function CopyAction({ action }: { action: Extract<TurnAction, { kind: "copy" }> 
       size="sm"
       variant="ghost"
       className="rounded-full text-xs"
+      aria-label={copied ? "已复制回复" : "复制回复"}
       onClick={() => {
         navigator.clipboard.writeText(action.text).then(() => {
           setCopied(true);
@@ -215,8 +216,12 @@ export function AssistantTurnCard({
   onOpenArtifact,
 }: AssistantTurnCardProps) {
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const visibleWarnings = view.warnings.slice(0, 3);
-  const hasDetails = view.activityDetails.length > 0;
+  const hasDetails = view.activityDetails.length > 0 || view.warningDetails.length > 0;
+  const showStatusBadge = view.status !== "success" || Boolean(view.flags?.cancelledWithResult || view.flags?.runningWithResult);
+  const showHeader = Boolean(view.displayTitle || showStatusBadge);
+  const footerStatus = showStatusBadge ? statusLabel(view.status, view) : "";
+  const hasFooterTextBeforeDetails = Boolean(footerStatus || view.activitySummary);
+  const showFooter = Boolean(footerStatus || view.activitySummary || hasDetails);
 
   return (
     <section
@@ -225,35 +230,39 @@ export function AssistantTurnCard({
       data-assistant-turn-kind={view.kind}
       data-assistant-turn-status={view.status}
     >
-      <div className="grid gap-3 p-3">
-        <div className="flex min-w-0 items-start gap-3">
-          <div className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-background/85">
-            {statusIcon(view.status)}
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <h3 className="min-w-0 truncate text-sm font-semibold leading-5 text-foreground">
-                {view.title || "助手结果"}
-              </h3>
-              <Badge variant="outline" className={cn("h-5 px-1.5 text-[10px]", statusClass(view.status))}>
-                {statusLabel(view.status, view)}
-              </Badge>
+      <div className="grid gap-3 p-3" data-testid="assistant-turn-chrome">
+        {showHeader ? (
+          <div className="flex min-w-0 items-start gap-3">
+            <div className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-background/85">
+              {statusIcon(view.status)}
             </div>
-            {view.summary ? (
-              <p className="mt-1 text-sm leading-6 text-muted-foreground">{view.summary}</p>
-            ) : null}
+            <div className="min-w-0 flex-1">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                {view.displayTitle ? (
+                  <h3 className="min-w-0 truncate text-sm font-semibold leading-5 text-foreground">
+                    {view.displayTitle}
+                  </h3>
+                ) : null}
+                {showStatusBadge ? (
+                  <Badge variant="outline" className={cn("h-5 px-1.5 text-[10px]", statusClass(view.status))}>
+                    {statusLabel(view.status, view)}
+                  </Badge>
+                ) : null}
+              </div>
+              {view.summary ? (
+                <p className="mt-1 text-sm leading-6 text-muted-foreground">{view.summary}</p>
+              ) : null}
+            </div>
           </div>
-        </div>
+        ) : view.summary ? (
+          <p className="text-sm leading-6 text-muted-foreground">{view.summary}</p>
+        ) : null}
 
-        {visibleWarnings.length > 0 ? (
+        {view.warningSummary ? (
           <div className="rounded-[12px] bg-warning-bg/70 px-3 py-2">
-            <div className="space-y-1">
-              {visibleWarnings.map((item) => (
-                <div key={item.key} className="flex min-w-0 items-start gap-2 text-xs leading-5 text-warning-fg">
-                  <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
-                  <span className="min-w-0 break-words">{item.text}</span>
-                </div>
-              ))}
+            <div className="flex min-w-0 items-start gap-2 text-xs leading-5 text-warning-fg">
+              <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+              <span className="min-w-0 break-words">{view.warningSummary.text}</span>
             </div>
           </div>
         ) : null}
@@ -279,34 +288,53 @@ export function AssistantTurnCard({
           </div>
         ) : null}
 
-        <div className="flex min-w-0 flex-wrap items-center gap-2 border-t border-border-faint pt-2 text-xs text-muted-foreground">
-          <span>{statusLabel(view.status, view)}</span>
-          {view.activitySummary ? (
-            <>
-              <span className="text-muted-foreground/50">·</span>
-              <span className="min-w-0 truncate">{view.activitySummary}</span>
-            </>
-          ) : null}
-          {view.warnings.length > 0 ? (
-            <>
-              <span className="text-muted-foreground/50">·</span>
-              <span>{view.warnings.length} 条提示</span>
-            </>
-          ) : null}
-        </div>
+        {showFooter ? (
+          <div className="flex min-w-0 flex-wrap items-center gap-2 border-t border-border-faint pt-2 text-xs text-muted-foreground">
+            {footerStatus ? <span>{footerStatus}</span> : null}
+            {view.activitySummary ? (
+              <>
+                {footerStatus ? <span className="text-muted-foreground/50">·</span> : null}
+                <span className="min-w-0 truncate">{view.activitySummary}</span>
+              </>
+            ) : null}
+            {hasDetails ? (
+              <>
+                {hasFooterTextBeforeDetails ? <span className="text-muted-foreground/50">·</span> : null}
+                <button
+                  type="button"
+                  className="inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-background/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  aria-expanded={detailsOpen}
+                  onClick={() => setDetailsOpen((open) => !open)}
+                >
+                  <span>执行过程</span>
+                  {detailsOpen ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+                </button>
+              </>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
       {hasDetails ? (
         <Collapsible open={detailsOpen} onOpenChange={setDetailsOpen}>
-          <CollapsibleTrigger className="flex w-full items-center justify-between px-3 py-2 text-xs text-muted-foreground transition-colors hover:bg-background/50 hover:text-foreground">
-            <span>查看执行过程</span>
-            {detailsOpen ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
-          </CollapsibleTrigger>
           <CollapsibleContent>
             <div className="mx-3 mb-3 space-y-1.5 rounded-[14px] bg-background/55 px-3 py-2">
+              {view.warningDetails.map((item, index) => (
+                <div key={item.key} className="flex min-w-0 gap-2 text-[11px] leading-5 text-warning-fg">
+                  <span className="shrink-0 text-warning-fg/70">{index + 1}.</span>
+                  <span className="min-w-0 flex-1 break-words">
+                    {item.title}
+                    {item.text ? <span className="text-warning-fg/80"> · {item.text}</span> : null}
+                    {item.source ? <span className="text-warning-fg/75"> · {item.source}</span> : null}
+                    {item.rawUrl && !item.text.includes(item.rawUrl) ? (
+                      <span className="text-warning-fg/75"> · {item.rawUrl}</span>
+                    ) : null}
+                  </span>
+                </div>
+              ))}
               {view.activityDetails.map((item, index) => (
                 <div key={item.key} className="flex min-w-0 gap-2 text-[11px] leading-5 text-muted-foreground">
-                  <span className="shrink-0 text-muted-foreground/70">{index + 1}.</span>
+                  <span className="shrink-0 text-muted-foreground/70">{view.warningDetails.length + index + 1}.</span>
                   <span className="min-w-0 flex-1 break-words">
                     {item.title}
                     {item.summary ? <span className="text-muted-foreground/80"> · {item.summary}</span> : null}

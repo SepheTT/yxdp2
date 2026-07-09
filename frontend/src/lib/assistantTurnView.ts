@@ -43,6 +43,8 @@ export type TurnStatus =
   | "blocked"
   | "cancelled";
 
+export const SUMMARY_MAX_CHARS = 220;
+
 export type ArtifactPanelState = {
   isOpen: boolean;
   panelKey?: string;
@@ -52,10 +54,38 @@ export type ArtifactPanelState = {
   sourceRunId?: string;
 };
 
+export type TurnWarningCategory =
+  | "network_restricted"
+  | "timeout"
+  | "tool_failed"
+  | "blocked"
+  | "cancelled"
+  | "source_quality"
+  | "unknown";
+
+export type TurnWarningSeverity = "notice" | "warning" | "error";
+
 export type TurnWarning = {
   key: string;
   text: string;
   tone: "warning" | "error";
+  category: TurnWarningCategory;
+  reasonCode?: string;
+  title: string;
+  detail?: string;
+  rawUrl?: string;
+  source?: string;
+  severity: TurnWarningSeverity;
+  affectsResult: boolean;
+};
+
+export type TurnWarningSummary = {
+  text: string;
+  count: number;
+  severity: TurnWarningSeverity;
+  affectsResult: boolean;
+  category: TurnWarningCategory;
+  reasonCode?: string;
 };
 
 export type ActivityDetail = {
@@ -108,6 +138,18 @@ export type TurnBody = {
   charCount?: number;
 };
 
+export type ResultUnit = {
+  key: string;
+  kind: "panel" | "artifact" | "run_file" | "hidden_download";
+  label?: string;
+  panelKey?: string;
+  artifactId?: string;
+  runId?: string;
+  path?: string;
+  hiddenDownloadKey?: string;
+  primary?: boolean;
+};
+
 export type AutoOpenCandidate =
   | {
       kind: "live_preview";
@@ -128,7 +170,7 @@ export type AutoOpenCandidate =
 export type AssistantTurnView = {
   kind: TurnKind;
   status: TurnStatus;
-  title?: string;
+  displayTitle?: string;
   summary?: string;
   bodies: TurnBody[];
   primaryPanel?: ArtifactPanelData;
@@ -136,6 +178,9 @@ export type AssistantTurnView = {
   activitySummary?: string;
   activityDetails: ActivityDetail[];
   warnings: TurnWarning[];
+  warningSummary?: TurnWarningSummary;
+  warningDetails: TurnWarning[];
+  resultUnits: ResultUnit[];
   flags?: {
     cancelledWithResult?: boolean;
     runningWithResult?: boolean;
@@ -209,6 +254,14 @@ export function panelKeyForPanelData(data?: ArtifactPanelData | null): string | 
   return data.id ? `panel:${data.id}` : undefined;
 }
 
+export function resultUnitKey(unit: Pick<ResultUnit, "panelKey" | "artifactId" | "runId" | "path" | "hiddenDownloadKey">): string {
+  if (unit.panelKey) return unit.panelKey;
+  if (unit.artifactId) return `artifact:${unit.artifactId}`;
+  if (unit.runId && unit.path) return `run:${unit.runId}:${unit.path}`;
+  if (unit.hiddenDownloadKey) return unit.hiddenDownloadKey;
+  return "";
+}
+
 function cleanString(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
@@ -243,9 +296,117 @@ function isRunningInvocation(block: ChatToolBlock): boolean {
   return Boolean(status && !TERMINAL_STATUSES.has(status));
 }
 
-function warning(key: string, text: string, tone: TurnWarning["tone"] = "warning"): TurnWarning | null {
+function classifyWarning(text: string, status?: string, code?: string): Pick<TurnWarning, "category" | "reasonCode" | "title" | "severity" | "affectsResult"> {
+  const value = `${text} ${status || ""} ${code || ""}`.toLowerCase();
+  if (value.includes("非公网") || value.includes("private") || value.includes("dns_private")) {
+    return {
+      category: "network_restricted",
+      reasonCode: "private_ip",
+      title: "网页详情受限",
+      severity: "warning",
+      affectsResult: true,
+    };
+  }
+  if (value.includes("403") || value.includes("forbidden")) {
+    return {
+      category: "network_restricted",
+      reasonCode: "http_403",
+      title: "网页访问受限",
+      severity: "warning",
+      affectsResult: true,
+    };
+  }
+  if (value.includes("robots")) {
+    return {
+      category: "network_restricted",
+      reasonCode: "robots",
+      title: "网页规则限制访问",
+      severity: "warning",
+      affectsResult: true,
+    };
+  }
+  if (value.includes("cors")) {
+    return {
+      category: "network_restricted",
+      reasonCode: "cors",
+      title: "网页跨域限制",
+      severity: "warning",
+      affectsResult: true,
+    };
+  }
+  if (value.includes("timeout") || value.includes("超时")) {
+    return {
+      category: "timeout",
+      reasonCode: "timeout",
+      title: "部分步骤超时",
+      severity: "warning",
+      affectsResult: true,
+    };
+  }
+  if (status === "blocked") {
+    return {
+      category: "blocked",
+      reasonCode: code || undefined,
+      title: "部分步骤受限",
+      severity: "warning",
+      affectsResult: true,
+    };
+  }
+  if (status === "cancelled") {
+    return {
+      category: "cancelled",
+      reasonCode: code || undefined,
+      title: "处理已停止",
+      severity: "notice",
+      affectsResult: false,
+    };
+  }
+  if (status === "failed" || status === "error") {
+    return {
+      category: "tool_failed",
+      reasonCode: code || undefined,
+      title: "部分步骤失败",
+      severity: "error",
+      affectsResult: true,
+    };
+  }
+  return {
+    category: "unknown",
+    reasonCode: code || undefined,
+    title: "处理提示",
+    severity: "warning",
+    affectsResult: true,
+  };
+}
+
+type WarningMeta = Partial<Pick<TurnWarning, "category" | "reasonCode" | "title" | "detail" | "rawUrl" | "source" | "severity" | "affectsResult">> & {
+  status?: string;
+  code?: string;
+};
+
+function warning(
+  key: string,
+  text: string,
+  tone: TurnWarning["tone"] = "warning",
+  meta: WarningMeta = {},
+): TurnWarning | null {
   const cleaned = cleanString(text);
-  return cleaned ? { key, text: cleaned, tone } : null;
+  if (!cleaned) return null;
+  const classified = classifyWarning(cleaned, cleanString(meta.status).toLowerCase(), cleanString(meta.code));
+  const severity = meta.severity ?? classified.severity ?? (tone === "error" ? "error" : "warning");
+  return {
+    key,
+    text: cleaned,
+    tone,
+    category: meta.category ?? classified.category,
+    reasonCode: meta.reasonCode ?? classified.reasonCode,
+    title: meta.title ?? classified.title,
+    detail: cleanString(meta.detail) || undefined,
+    rawUrl: cleanString(meta.rawUrl) || undefined,
+    source: cleanString(meta.source) || undefined,
+    severity,
+    affectsResult: meta.affectsResult ?? classified.affectsResult,
+  };
 }
 
 function detail(key: string, title: string, summary?: string, status?: string, tone: ActivityDetail["tone"] = "info"): ActivityDetail | null {
@@ -271,25 +432,128 @@ function uniqueByKey<T extends { key: string }>(items: T[]): T[] {
   return result;
 }
 
+function severityRank(severity: TurnWarningSeverity): number {
+  if (severity === "error") return 3;
+  if (severity === "warning") return 2;
+  return 1;
+}
+
+function summarizeWarnings(warnings: TurnWarning[]): TurnWarningSummary | undefined {
+  if (warnings.length === 0) return undefined;
+  const groups = new Map<string, TurnWarning[]>();
+  for (const item of warnings) {
+    const key = `${item.category}:${item.reasonCode || ""}`;
+    groups.set(key, [...(groups.get(key) || []), item]);
+  }
+  const ordered = Array.from(groups.values()).sort((left, right) => {
+    const leftRank = Math.max(...left.map((item) => severityRank(item.severity)));
+    const rightRank = Math.max(...right.map((item) => severityRank(item.severity)));
+    if (leftRank !== rightRank) return rightRank - leftRank;
+    return right.length - left.length;
+  });
+  const primary = ordered[0][0];
+  const count = warnings.length;
+  const affectsResult = warnings.some((item) => item.affectsResult);
+  const severity = warnings.reduce<TurnWarningSeverity>((current, item) => (
+    severityRank(item.severity) > severityRank(current) ? item.severity : current
+  ), "notice");
+  const text = count > 1
+    ? `${primary.title}，共 ${count} 条提示，详情见执行过程。`
+    : `${primary.title}，详情见执行过程。`;
+  return {
+    text,
+    count,
+    severity,
+    affectsResult,
+    category: primary.category,
+    reasonCode: primary.reasonCode,
+  };
+}
+
+function resultUnitFileAlias(unit: Pick<ResultUnit, "runId" | "path" | "hiddenDownloadKey">): string {
+  if (unit.runId && unit.path) return hiddenDownloadKey(unit.runId, unit.path);
+  return unit.hiddenDownloadKey || "";
+}
+
+function mergeResultUnit(existing: ResultUnit, unit: Omit<ResultUnit, "key">): ResultUnit {
+  return {
+    ...existing,
+    kind: existing.kind === "panel" || unit.kind === "panel" ? "panel" : existing.kind,
+    label: existing.label || unit.label,
+    panelKey: existing.panelKey || unit.panelKey,
+    artifactId: existing.artifactId || unit.artifactId,
+    runId: existing.runId || unit.runId,
+    path: existing.path || unit.path,
+    hiddenDownloadKey: existing.hiddenDownloadKey || unit.hiddenDownloadKey,
+  };
+}
+
+function addResultUnit(units: Map<string, ResultUnit>, unit: Omit<ResultUnit, "key">): string {
+  const alias = resultUnitFileAlias(unit);
+  if (alias) {
+    const existing = Array.from(units.values()).find((candidate) => resultUnitFileAlias(candidate) === alias);
+    if (existing) {
+      const merged = mergeResultUnit(existing, unit);
+      units.set(existing.key, merged);
+      return existing.key;
+    }
+  }
+  const key = resultUnitKey(unit);
+  if (!key) return "";
+  if (!units.has(key)) {
+    units.set(key, { ...unit, key });
+  }
+  return key;
+}
+
 function firstMarkdownHeading(text: string): string {
   const match = text.match(/^\s{0,3}#{1,3}\s+(.+)$/m);
   return match?.[1]?.replace(/[*_`#]/g, "").trim() || "";
 }
 
-function summarizeText(text: string, max = 220): string {
-  const lines = text
+function stripStructuredMarkdown(text: string): string {
+  const withoutCode = text.replace(/```[\s\S]*?```/g, " ");
+  const lines = withoutCode
     .replace(/\r\n?/g, "\n")
     .split("\n")
+    .map((line) => line.trim());
+  const listLineCount = lines.filter((line) => /^([-*+]|\d+[.)])\s+/.test(line)).length;
+  return lines
+    .filter((line) => line)
+    .filter((line) => !/^#{1,6}\s/.test(line))
+    .filter((line) => !line.startsWith("|"))
+    .filter((line) => !/^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?$/.test(line))
+    .filter((line) => !(listLineCount >= 4 && /^([-*+]|\d+[.)])\s+/.test(line)))
+    .join("\n");
+}
+
+function summarizeText(text: string, max = SUMMARY_MAX_CHARS): string {
+  const lines = stripStructuredMarkdown(text)
+    .split("\n")
     .map((line) => line.trim())
-    .filter((line) => line && !line.startsWith("| ---") && !/^#{1,6}\s/.test(line));
+    .filter((line) => line);
   const joined = lines.join(" ").replace(/\s+/g, " ").trim();
   if (joined.length <= max) return joined;
   return `${joined.slice(0, max - 1).trim()}…`;
 }
 
+function looksLikeStructuredMarkdown(text: string): boolean {
+  const value = text.replace(/\r\n?/g, "\n");
+  const tableLines = value.split("\n").filter((line) => line.trim().startsWith("|")).length;
+  const listLines = value.split("\n").filter((line) => /^([-*+]|\d+[.)])\s+/.test(line.trim())).length;
+  return tableLines >= 2 || listLines >= 5 || /```[\s\S]*?```/.test(value);
+}
+
 function isGenericPanelTitle(value: string | undefined): boolean {
   const title = cleanString(value);
-  return !title || title === "助手" || title === "Default Agent 输出" || title === "生成结果" || title === "技能输出";
+  const normalized = title.toLowerCase();
+  return !title
+    || title === "助手"
+    || title === "助手结果"
+    || title === "Default Agent 输出"
+    || title === "生成结果"
+    || title === "技能输出"
+    || normalized === "artifact";
 }
 
 function panelFromMeta(meta: ArtifactMeta, toolCallId: string): ArtifactPanelData | null {
@@ -371,7 +635,9 @@ function progressWarnings(block: ChatToolBlock, toolCallId: string): TurnWarning
     const status = cleanString(event.status).toLowerCase();
     if (!["error", "failed", "blocked", "cancelled"].includes(status)) return [];
     const text = eventSummary(event) || eventTitle(event);
-    const item = warning(`${toolCallId}:event-warning:${event.seq}`, text, status === "cancelled" ? "warning" : "error");
+    const item = warning(`${toolCallId}:event-warning:${event.seq}`, text, status === "cancelled" ? "warning" : "error", {
+      status,
+    });
     return item ? [item] : [];
   });
 }
@@ -403,7 +669,12 @@ function traceWarnings(parsed: RunSkillResultPayload | null, toolCallId: string)
       || cleanString(step.url)
       || cleanString(step.tool)
       || code;
-    const item = warning(`${toolCallId}:trace-warning:${index}`, text, status === "failed" || status === "error" ? "error" : "warning");
+    const item = warning(`${toolCallId}:trace-warning:${index}`, text, status === "failed" || status === "error" ? "error" : "warning", {
+      status,
+      code,
+      rawUrl: cleanString(step.url),
+      source: cleanString(step.tool) || cleanString(step.name),
+    });
     return item ? [item] : [];
   });
 }
@@ -563,7 +834,7 @@ function addPanelAction(
   actions.push({
     kind: "open_panel",
     key: `open:${panelKey}`,
-    label: primary ? "打开文档" : panelData.title || "打开",
+    label: primary ? "展示结果" : panelData.title || "打开",
     panelKey,
     panelData,
     artifactId: panelData.artifactId,
@@ -571,8 +842,19 @@ function addPanelAction(
   });
 }
 
-function textSummaryFromBlocks(blocks: ChatTextBlock[]): string {
-  return summarizeText(blocks.map((block) => block.text).join("\n\n"));
+function textSummaryFromBlocks(blocks: ChatTextBlock[], options: { allowStructured?: boolean } = {}): string {
+  const text = blocks.map((block) => block.text).join("\n\n");
+  if (!cleanString(text)) return "";
+  if (!options.allowStructured && looksLikeStructuredMarkdown(text) && text.length > SUMMARY_MAX_CHARS) return "";
+  return summarizeText(text);
+}
+
+function panelSummary(panel: ArtifactPanelData | null | undefined): string {
+  const storedSummary = summarizeText(cleanString(panel?.storedArtifact?.summary));
+  if (storedSummary) return storedSummary;
+  const title = cleanString(panel?.title);
+  if (title && !isGenericPanelTitle(title)) return `已生成「${title}」，可在右侧查看。`;
+  return "已生成结果，可在右侧查看。";
 }
 
 function bodyFromTool(tool: ToolAnalysis): TurnBody | null {
@@ -678,7 +960,7 @@ function deriveStatus(params: {
   if ((failed || blocked) && hasUsableResult) return { status: "partial_success", flags };
   if (blocked) return { status: "blocked", flags };
   if (failed) return { status: "failed", flags };
-  if (warnings.length > 0 && hasUsableResult) return { status: "partial_success", flags };
+  if (warnings.some((item) => item.affectsResult) && hasUsableResult) return { status: "partial_success", flags };
   return { status: "success", flags };
 }
 
@@ -706,17 +988,30 @@ export function deriveAssistantTurnView(input: DeriveAssistantTurnViewInput): As
   const actions: TurnAction[] = [];
   const panels: ArtifactPanelData[] = [];
   const consumedHiddenDownloadKeys: string[] = [];
-  const artifactUnitKeys = new Set<string>();
+  const resultUnitMap = new Map<string, ResultUnit>();
 
   for (const tool of consumedTools) {
     for (const panel of tool.panels) {
       addPanelUnique(panels, panel);
       const panelKey = panelKeyForPanelData(panel);
-      if (panelKey) artifactUnitKeys.add(`panel:${panelKey}`);
+      addResultUnit(resultUnitMap, {
+        kind: "panel",
+        label: panel.title,
+        panelKey,
+        artifactId: panel.artifactId,
+        runId: panel.storedArtifact?.runId,
+        path: panel.storedArtifact?.filename,
+      });
     }
     for (const artifact of tool.artifacts) {
-      addFileActions(actions, tool.runId, artifact);
-      artifactUnitKeys.add(`file:${hiddenDownloadKey(tool.runId, artifact.path || artifact.name)}`);
+      const key = addFileActions(actions, tool.runId, artifact);
+      addResultUnit(resultUnitMap, {
+        kind: "run_file",
+        label: artifact.name,
+        runId: tool.runId,
+        path: artifact.path || artifact.name,
+        hiddenDownloadKey: key,
+      });
     }
     if (tool.panelData?.storedArtifact) {
       addFileActions(actions, tool.panelData.storedArtifact.runId, {
@@ -730,7 +1025,13 @@ export function deriveAssistantTurnView(input: DeriveAssistantTurnViewInput): As
     for (const artifact of entry.artifacts) {
       const key = addFileActions(actions, entry.runId, artifact);
       consumedHiddenDownloadKeys.push(key);
-      artifactUnitKeys.add(`file:${key}`);
+      addResultUnit(resultUnitMap, {
+        kind: "hidden_download",
+        label: artifact.name,
+        runId: entry.runId,
+        path: artifact.path || artifact.name,
+        hiddenDownloadKey: key,
+      });
     }
   }
 
@@ -743,13 +1044,19 @@ export function deriveAssistantTurnView(input: DeriveAssistantTurnViewInput): As
   }
 
   const warnings = uniqueByKey(consumedTools.flatMap((tool) => tool.warnings));
+  const warningSummary = summarizeWarnings(warnings);
   const activityDetails = uniqueByKey(consumedTools.flatMap((tool) => tool.details));
   const bodies = consumedTools.map(bodyFromTool).filter((body): body is TurnBody => Boolean(body));
-  const summaryFromText = textSummaryFromBlocks(assistantText);
+  const resultUnits = Array.from(resultUnitMap.values());
+  const summaryFromText = textSummaryFromBlocks(assistantText, { allowStructured: !resultUnits.length && bodies.length === 0 });
   const outputSummary = summarizeText(consumedTools.map((tool) => tool.formattedOutput).filter(Boolean).join("\n\n"));
-  const summary = summaryFromText || (bodies.length > 0 ? "" : outputSummary) || undefined;
-  const hasArtifactGroup = artifactUnitKeys.size > 1;
-  const hasArtifactResult = artifactUnitKeys.size > 0;
+  const hasArtifactGroup = resultUnits.length > 1;
+  const hasArtifactResult = resultUnits.length > 0;
+  const summary = hasArtifactGroup
+    ? (summaryFromText || `已生成 ${resultUnits.length} 个结果，可在右侧查看。`)
+    : hasArtifactResult
+      ? (summaryFromText || panelSummary(primaryPanel))
+      : (summaryFromText || (bodies.length > 0 ? "" : outputSummary) || undefined);
   const hasUsableResult = Boolean(
     primaryPanel
     || hasArtifactResult
@@ -809,17 +1116,21 @@ export function deriveAssistantTurnView(input: DeriveAssistantTurnViewInput): As
     ? consumedTools.map(autoOpenForPanel).find(Boolean)
     : undefined;
   const headingTitle = firstMarkdownHeading(consumedTools.map((tool) => tool.formattedOutput).find(Boolean) || "");
-  const title = headingTitle && isGenericPanelTitle(primaryPanel?.title)
-    ? headingTitle
-    : primaryPanel?.title
-    || headingTitle
-    || (hasArtifactGroup ? `已生成 ${artifactUnitKeys.size} 个结果` : undefined)
-    || statusTitle(status);
+  const panelTitle = isGenericPanelTitle(primaryPanel?.title) ? "" : cleanString(primaryPanel?.title);
+  const nonGenericHeadingTitle = isGenericPanelTitle(headingTitle) ? "" : headingTitle;
+  const artifactDisplayTitle = panelTitle
+    || nonGenericHeadingTitle
+    || (hasArtifactGroup ? `已生成 ${resultUnits.length} 个结果` : undefined);
+  const displayTitle = kind === "artifact_result" || kind === "artifact_group"
+    ? artifactDisplayTitle
+    : kind === "activity" || kind === "error"
+      ? statusTitle(status)
+      : undefined;
 
   return {
     kind,
     status,
-    title,
+    displayTitle,
     summary,
     bodies,
     primaryPanel: primaryPanel || undefined,
@@ -827,6 +1138,12 @@ export function deriveAssistantTurnView(input: DeriveAssistantTurnViewInput): As
     activitySummary: activityDetails[activityDetails.length - 1]?.summary || activityDetails[activityDetails.length - 1]?.title,
     activityDetails,
     warnings,
+    warningSummary,
+    warningDetails: warnings,
+    resultUnits: resultUnits.map((unit) => ({
+      ...unit,
+      primary: Boolean(primaryPanel && unit.panelKey && unit.panelKey === panelKeyForPanelData(primaryPanel)),
+    })),
     flags,
     autoOpenCandidate: firstPreviewCandidate || firstPanelCandidate,
     hiddenDownloads,

@@ -1,0 +1,176 @@
+/**
+ * Run with: npx tsx src/components/chat/AssistantTurnCard.test.tsx
+ */
+import assert from "node:assert/strict";
+import React from "react";
+import { JSDOM } from "jsdom";
+import type { AssistantTurnView } from "@/lib/assistantTurnView";
+
+const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://127.0.0.1/" });
+
+Object.defineProperty(globalThis, "window", { value: dom.window, configurable: true });
+Object.defineProperty(globalThis, "document", { value: dom.window.document, configurable: true });
+Object.defineProperty(globalThis, "navigator", { value: dom.window.navigator, configurable: true });
+Object.defineProperty(globalThis, "HTMLElement", { value: dom.window.HTMLElement, configurable: true });
+Object.defineProperty(globalThis, "Event", { value: dom.window.Event, configurable: true });
+Object.defineProperty(globalThis, "React", { value: React, configurable: true });
+Object.defineProperty(globalThis, "getComputedStyle", { value: dom.window.getComputedStyle.bind(dom.window), configurable: true });
+Object.defineProperty(globalThis, "requestAnimationFrame", {
+  value: (callback: FrameRequestCallback) => window.setTimeout(() => callback(Date.now()), 0),
+  configurable: true,
+});
+Object.defineProperty(globalThis, "cancelAnimationFrame", {
+  value: (handle: number) => window.clearTimeout(handle),
+  configurable: true,
+});
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+let passed = 0;
+let failed = 0;
+
+async function run() {
+  const { cleanup, fireEvent, render } = await import("@testing-library/react");
+  const { AssistantTurnCard } = await import("./AssistantTurnCard");
+
+  async function test(name: string, fn: () => void | Promise<void>) {
+    cleanup();
+    try {
+      await fn();
+      console.log(`  ✓ ${name}`);
+      passed++;
+    } catch (error) {
+      console.error(`  ✗ ${name}`);
+      console.error(`    ${error}`);
+      failed++;
+    }
+  }
+
+  function baseView(overrides: Partial<AssistantTurnView> = {}): AssistantTurnView {
+    return {
+      kind: "artifact_result",
+      status: "success",
+      displayTitle: "济南天气预报",
+      summary: "已生成结果，可在右侧查看。",
+      bodies: [],
+      primaryPanel: {
+        id: "artifact-1",
+        type: "markdown",
+        code: "# 济南天气预报",
+        language: "markdown",
+        title: "济南天气预报",
+        artifactId: "art-1",
+      },
+      actions: [{
+        kind: "open_panel",
+        key: "open:artifact:art-1",
+        label: "展示结果",
+        panelKey: "artifact:art-1",
+        primary: true,
+        artifactId: "art-1",
+        panelData: {
+          id: "artifact-1",
+          type: "markdown",
+          code: "# 济南天气预报",
+          language: "markdown",
+          title: "济南天气预报",
+          artifactId: "art-1",
+        },
+      }],
+      activitySummary: undefined,
+      activityDetails: [],
+      warnings: [],
+      warningDetails: [],
+      resultUnits: [{
+        key: "artifact:art-1",
+        kind: "panel",
+        panelKey: "artifact:art-1",
+        artifactId: "art-1",
+        label: "济南天气预报",
+        primary: true,
+      }],
+      hiddenDownloads: [],
+      consumedBlockIds: [],
+      consumedToolCallIds: [],
+      consumedHiddenDownloadKeys: [],
+      ...overrides,
+    };
+  }
+
+  console.log("AssistantTurnCard tests:");
+
+  await test("success chrome stays quiet and keeps primary result entry", () => {
+    const view = render(
+      <AssistantTurnCard
+        view={baseView({ displayTitle: undefined })}
+        artifactPanelState={{ isOpen: false }}
+        onOpenArtifact={() => {}}
+      />,
+    );
+    const chrome = view.getByTestId("assistant-turn-chrome");
+    const text = chrome.textContent || "";
+    assert.equal(text.includes("助手结果"), false);
+    assert.equal(text.includes("完成"), false);
+    assert.equal(text.includes("Default Agent 输出"), false);
+    assert.equal(text.includes("Artifact"), false);
+    assert.equal(text.includes("约 36 行"), false);
+    assert.ok(view.getByRole("button", { name: /展示结果/ }));
+  });
+
+  await test("warning summary stays compact while details remain behind process entry", () => {
+    const view = render(
+      <AssistantTurnCard
+        view={baseView({
+          status: "partial_success",
+          warningSummary: {
+            text: "网页详情受限，共 2 条提示，详情见执行过程。",
+            count: 2,
+            severity: "warning",
+            affectsResult: true,
+            category: "network_restricted",
+            reasonCode: "private_ip",
+          },
+          warningDetails: [{
+            key: "w-1",
+            text: "DNS 解析到非公网地址：https://www.weather.com.cn/weather15d/101120101.shtml",
+            tone: "error",
+            category: "network_restricted",
+            reasonCode: "private_ip",
+            title: "网页详情受限",
+            rawUrl: "https://www.weather.com.cn/weather15d/101120101.shtml",
+            source: "web_fetch",
+            severity: "warning",
+            affectsResult: true,
+          }],
+          warnings: [{
+            key: "w-1",
+            text: "DNS 解析到非公网地址：https://www.weather.com.cn/weather15d/101120101.shtml",
+            tone: "error",
+            category: "network_restricted",
+            reasonCode: "private_ip",
+            title: "网页详情受限",
+            severity: "warning",
+            affectsResult: true,
+          }],
+          activityDetails: [{ key: "a-1", title: "读取网页", summary: "受限", status: "failed", tone: "warning" }],
+        })}
+        artifactPanelState={{ isOpen: false }}
+        onOpenArtifact={() => {}}
+      />,
+    );
+    const chrome = view.getByTestId("assistant-turn-chrome");
+    const text = chrome.textContent || "";
+    assert.ok(text.includes("网页详情受限"));
+    assert.equal(text.includes("weather.com.cn/weather15d"), false);
+
+    const processButton = view.getByRole("button", { name: /执行过程/ });
+    assert.equal(processButton.className.includes("w-full"), false);
+    fireEvent.click(processButton);
+    assert.ok(view.container.textContent?.includes("weather.com.cn/weather15d"));
+  });
+
+  console.log(`\n${passed} passed, ${failed} failed`);
+  cleanup();
+  process.exit(failed > 0 ? 1 : 0);
+}
+
+void run();
