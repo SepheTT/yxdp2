@@ -1,0 +1,38 @@
+{
+  "canonical_item_count": 10,
+  "capsule_count": 10,
+  "capsules_by_review_status": {
+    "pending": 10
+  },
+  "collection_id": "knowledge-v3b1b-a66d184e8901b63e0f3a1720",
+  "committed": false,
+  "content_hash": "sha256:e42806617135644c0506a87196d1f4746e614b1fc2a155d7b93c6b6222b78811",
+  "importable_item_count": 10,
+  "item_count": 10,
+  "items_by_execution_class": {
+    "support_only": 10
+  },
+  "items_by_review_status": {
+    "pending": 10
+  },
+  "items_by_type": {
+    "admin": 1,
+    "conditional_indication": 3,
+    "dose": 3,
+    "policy_constraint": 1,
+    "recommendation": 2
+  },
+  "rolled_back": true,
+  "rule_assets_inserted": 0,
+  "rule_collections_inserted": 0,
+  "skipped_missing_decision_count": 0,
+  "skipped_workbench_merge": [],
+  "skipped_workbench_merge_count": 0,
+  "skipped_workbench_rejected": [],
+  "skipped_workbench_rejected_count": 0,
+  "source_doc_type": "review_consensus",
+  "source_id": "ppi_expert_consensus_2022_single_doc_v1",
+  "source_manifest_id": "sha256:a66d184e8901b63e0f3a172003d9949534605f875eca47ba8710cae58b80a72d",
+  "workbench_source_doc_type": "expert_consensus",
+  "writes_db": false
+}

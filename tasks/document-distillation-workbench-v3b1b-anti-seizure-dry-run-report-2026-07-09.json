@@ -1,0 +1,38 @@
+{
+  "canonical_item_count": 10,
+  "capsule_count": 10,
+  "capsules_by_review_status": {
+    "pending": 10
+  },
+  "collection_id": "knowledge-v3b1b-5bdfa630e493af77feb685c9",
+  "committed": false,
+  "content_hash": "sha256:539ebdb23910bc91dee7ecd36fb890d23758d7a443b6d7331195241a83b6497a",
+  "importable_item_count": 10,
+  "item_count": 10,
+  "items_by_execution_class": {
+    "support_only": 10
+  },
+  "items_by_review_status": {
+    "pending": 10
+  },
+  "items_by_type": {
+    "conditional_indication": 1,
+    "dose": 1,
+    "other": 1,
+    "policy_constraint": 1,
+    "recommendation": 6
+  },
+  "rolled_back": true,
+  "rule_assets_inserted": 0,
+  "rule_collections_inserted": 0,
+  "skipped_missing_decision_count": 0,
+  "skipped_workbench_merge": [],
+  "skipped_workbench_merge_count": 0,
+  "skipped_workbench_rejected": [],
+  "skipped_workbench_rejected_count": 0,
+  "source_doc_type": "guideline",
+  "source_id": "anti_seizure_adr_guideline_2023_single_doc_v1",
+  "source_manifest_id": "sha256:5bdfa630e493af77feb685c95950fc3face2b6c88a3dde1fc139d61a5f019be2",
+  "workbench_source_doc_type": "guideline",
+  "writes_db": false
+}

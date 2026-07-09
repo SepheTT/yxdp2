@@ -142,7 +142,7 @@ Required `item_type` mapping:
 | Workbench | DB |
 |---|---|
 | `dose` | `dose` |
-| `ddi` | `ddi` |
+| `ddi` | `ddi` only when the Workbench payload already contains engine-ready `engine_projection`; otherwise `recommendation` |
 | `administration` | `admin` |
 | `admin` | `admin` |
 | `contraindication` | `conditional_indication` |
@@ -165,6 +165,7 @@ Execution-class requirement:
 - after mapping, recompute or cap `max_execution_class` against the DB item type
 - if a Workbench executable type maps to a non-validator DB item type, downgrade to `support_only` unless a later explicit validator projection supports it
 - v3b-1b must not create hard validators or runtime projections
+- current Workbench DDI narrative items are support material unless they already satisfy the existing `item_type='ddi'` engine-projection validator; original `workbench_item_type='ddi'` must still be preserved in JSON
 
 ## 4. Output Contract
 

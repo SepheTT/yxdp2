@@ -3,11 +3,13 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
+from app.services import document_distillation_workbench as workbench
 from app.services.knowledge_item_source_adapters import (
     SOURCE_AUTHORITY_CLINICAL_DICTIONARIES,
     STABLE_IDENTITY_SCHEME_VERSION,
@@ -58,6 +60,29 @@ ENGINE_REQUIRED_DDI_FIELDS = {
     "anchor_ppis",
     "applies_class_wide",
 }
+WORKBENCH_SOURCE_DOC_TYPE_TO_DB = {
+    "expert_consensus": "review_consensus",
+    "review_consensus": "review_consensus",
+    "drug_label": "drug_label",
+    "guideline": "guideline",
+    "local_policy": "local_policy",
+    "insurance_policy": "local_policy",
+    "study": "study",
+}
+WORKBENCH_ITEM_TYPE_TO_DB = {
+    "dose": "dose",
+    "ddi": "ddi",
+    "administration": "admin",
+    "admin": "admin",
+    "contraindication": "conditional_indication",
+    "conditional_indication": "conditional_indication",
+    "monitoring_recommendation": "recommendation",
+    "risk_factor": "other",
+    "policy_constraint": "policy_constraint",
+    "evidence_summary": "evidence_summary",
+    "definition": "definition",
+}
+WORKBENCH_DB_VALIDATOR_ITEM_TYPES = {"dose", "ddi", "admin", "policy_constraint"}
 
 
 @dataclass
@@ -260,6 +285,80 @@ def compute_knowledge_staging_collection_hash_v3a1b1(
             "schema_fingerprint",
             "normalization_map_sha256",
             "stable_identity_scheme_version",
+        )
+    }
+    return canonical_hash({"source_summary": summary_payload, "capsules": capsule_payload, "items": item_payload})
+
+
+def compute_workbench_source_manifest_id(
+    *,
+    source_authority: str,
+    source_packet_hash: str,
+    prompt_hash: str,
+    raw_output_hash: str,
+    source_doc_type_db: str,
+) -> str:
+    return canonical_hash(
+        {
+            "source_authority": source_authority,
+            "source_packet_hash": source_packet_hash,
+            "prompt_hash": prompt_hash,
+            "raw_output_hash": raw_output_hash,
+            "source_doc_type_db": source_doc_type_db,
+        }
+    )
+
+
+def compute_workbench_staging_collection_hash(
+    collection_summary: dict[str, Any],
+    capsules: list[dict[str, Any]],
+    items: list[dict[str, Any]],
+) -> str:
+    capsule_payload = [
+        {
+            "capsule_id": row.get("capsule_id"),
+            "source_doc_id": row.get("source_doc_id"),
+            "source_doc_type": row.get("source_doc_type"),
+            "source_title": row.get("source_title"),
+            "source_chunk_id": row.get("source_chunk_id"),
+            "page_no": row.get("page_no"),
+            "section": row.get("section"),
+            "quote_hash": row.get("quote_hash"),
+            "review_status": row.get("review_status"),
+            "owner_type": row.get("owner_type"),
+            "owner_id": row.get("owner_id"),
+            "paragraph_id": row.get("paragraph_id"),
+            "source_type": row.get("source_type"),
+        }
+        for row in sorted(capsules, key=lambda row: str(row.get("capsule_id") or ""))
+    ]
+    item_payload = [
+        {
+            "item_id": row.get("item_id"),
+            "source_authority": row.get("source_authority"),
+            "source_manifest_id": row.get("source_manifest_id"),
+            "source_record_id": row.get("source_record_id"),
+            "stable_item_key": row.get("stable_item_key"),
+            "item_type": row.get("item_type"),
+            "item_hash": row.get("item_hash") or compute_item_hash(row),
+            "source_refs_hash": row.get("source_refs_hash"),
+            "review_status": row.get("review_status"),
+            "stale": bool(row.get("stale")),
+        }
+        for row in sorted(items, key=lambda row: str(row.get("item_id") or ""))
+    ]
+    summary_payload = {
+        key: collection_summary.get(key)
+        for key in (
+            "source_id",
+            "source_authority",
+            "source_manifest_id",
+            "source_packet_hash",
+            "prompt_hash",
+            "raw_output_hash",
+            "source_doc_type",
+            "source_doc_type_db",
+            "go_qualified",
         )
     }
     return canonical_hash({"source_summary": summary_payload, "capsules": capsule_payload, "items": item_payload})
@@ -534,6 +633,249 @@ def import_clinical_dictionary_source_to_knowledge_staging(
     report["capsule_count"] = len(built_capsules)
     report["items_by_execution_class"] = _count_by(built_items, "max_execution_class")
     report["items_by_review_status"] = _count_by(built_items, "review_status")
+    report["capsules_by_review_status"] = _count_by(built_capsules, "review_status")
+    return report
+
+
+def import_workbench_run_to_knowledge_staging(
+    conn: Any,
+    run_dir: str | Path,
+    *,
+    collection_id: str | None = None,
+    owner_user_id: str = "system",
+    dry_run: bool = False,
+    expected_source_manifest_id: str | None = None,
+) -> dict[str, Any]:
+    run_path = Path(run_dir)
+    quality = workbench.validate_pack(run_path)
+    if quality.get("go_qualified") is not True:
+        raise ValueError("workbench_pack_not_go_qualified")
+
+    manifest = workbench.load_manifest(run_path)
+    artifacts = workbench.ensure_parsed_artifacts(run_path)
+    receipt = workbench.validate_raw_receipt(run_path, manifest)
+    decisions_payload = load_json(workbench.reviewer_decisions_path(run_path, manifest["source_id"]))
+    decisions = decisions_payload.get("decisions") if isinstance(decisions_payload.get("decisions"), list) else []
+    decisions_by_item_id = {
+        _text(decision.get("item_id")): decision
+        for decision in decisions
+        if isinstance(decision, dict) and _text(decision.get("item_id"))
+    }
+
+    tracked = _git_tracked_files_under(run_path)
+    if tracked:
+        raise ValueError(f"local_only_artifacts_tracked:{','.join(tracked[:5])}")
+
+    source_id = _text(manifest.get("source_id"))
+    source_authority = _text(manifest.get("source_authority") or source_id)
+    workbench_source_doc_type = _text(manifest.get("source_doc_type") or quality.get("source_doc_type") or "other")
+    source_doc_type_db = map_workbench_source_doc_type(workbench_source_doc_type)
+    source_manifest_id = compute_workbench_source_manifest_id(
+        source_authority=source_authority,
+        source_packet_hash=_text(manifest.get("source_packet_hash")),
+        prompt_hash=_text(manifest.get("prompt_hash")),
+        raw_output_hash=_text(receipt.get("raw_output_hash")),
+        source_doc_type_db=source_doc_type_db,
+    )
+    if expected_source_manifest_id and expected_source_manifest_id != source_manifest_id:
+        raise ValueError(f"source_manifest_mismatch:{expected_source_manifest_id}:{source_manifest_id}")
+
+    collection_id = collection_id or _workbench_collection_id(source_manifest_id)
+    collection_summary = _workbench_source_summary(
+        manifest=manifest,
+        quality=quality,
+        receipt=receipt,
+        decisions_payload=decisions_payload,
+        source_authority=source_authority,
+        source_doc_type_db=source_doc_type_db,
+        source_manifest_id=source_manifest_id,
+        run_path=run_path,
+    )
+    items = list(artifacts.get("knowledge_items") or [])
+    capsules_by_item_id: dict[str, list[dict[str, Any]]] = {}
+    now = utc_now_iso()
+    built_items: list[dict[str, Any]] = []
+    built_capsules: list[dict[str, Any]] = []
+    skipped_rejected: list[dict[str, Any]] = []
+    skipped_merge: list[dict[str, Any]] = []
+    skipped_missing_decision: list[dict[str, Any]] = []
+
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        workbench_item_id = _text(item.get("item_id"))
+        decision = decisions_by_item_id.get(workbench_item_id)
+        action = _text(decision.get("action") if isinstance(decision, dict) else "")
+        if not decision:
+            skipped_missing_decision.append({"workbench_item_id": workbench_item_id})
+            continue
+        if action == "reject":
+            skipped_rejected.append(
+                {
+                    "workbench_item_id": workbench_item_id,
+                    "source_record_id": _text(item.get("source_record_id")),
+                    "workbench_item_type": _text(item.get("item_type")),
+                }
+            )
+            continue
+        if action == "merge":
+            skipped_merge.append(
+                {
+                    "workbench_item_id": workbench_item_id,
+                    "source_record_id": _text(item.get("source_record_id")),
+                    "workbench_item_type": _text(item.get("item_type")),
+                }
+            )
+            continue
+        if action not in {"accept", "revise"}:
+            skipped_missing_decision.append({"workbench_item_id": workbench_item_id, "action": action})
+            continue
+
+        capsules = _capsules_for_workbench_item(
+            collection_id=collection_id,
+            item=item,
+            manifest=manifest,
+            source_authority=source_authority,
+            source_doc_type_db=source_doc_type_db,
+            source_manifest_id=source_manifest_id,
+            now=now,
+        )
+        item_row = _item_row_for_workbench_item(
+            collection_id=collection_id,
+            item=item,
+            capsules=capsules,
+            manifest=manifest,
+            quality=quality,
+            decision=decision,
+            source_authority=source_authority,
+            source_doc_type_db=source_doc_type_db,
+            source_manifest_id=source_manifest_id,
+            now=now,
+        )
+        validation = validate_knowledge_item_row(item_row, capsules)
+        if validation.errors:
+            raise ValueError(";".join(validation.errors))
+        capsules_by_item_id[item_row["item_id"]] = capsules
+        built_items.append(item_row)
+        built_capsules.extend(capsules)
+
+    report: dict[str, Any] = {
+        "writes_db": not dry_run,
+        "committed": False,
+        "rolled_back": False,
+        "collection_id": collection_id,
+        "source_manifest_id": source_manifest_id,
+        "source_id": source_id,
+        "source_doc_type": source_doc_type_db,
+        "workbench_source_doc_type": workbench_source_doc_type,
+        "canonical_item_count": len(items),
+        "importable_item_count": len(built_items),
+        "skipped_workbench_rejected_count": len(skipped_rejected),
+        "skipped_workbench_merge_count": len(skipped_merge),
+        "skipped_missing_decision_count": len(skipped_missing_decision),
+        "skipped_workbench_rejected": skipped_rejected,
+        "skipped_workbench_merge": skipped_merge,
+        "skipped_missing_decision": skipped_missing_decision,
+        "inserted_items": [],
+        "updated_items": [],
+        "preserved_review_status": [],
+        "rule_assets_inserted": 0,
+        "rule_collections_inserted": 0,
+        "items_by_execution_class": {},
+        "items_by_review_status": {},
+        "items_by_type": {},
+        "capsules_by_review_status": {},
+    }
+    if dry_run:
+        report["content_hash"] = compute_workbench_staging_collection_hash(collection_summary, built_capsules, built_items)
+        report["item_count"] = len(built_items)
+        report["capsule_count"] = len(built_capsules)
+        report["items_by_execution_class"] = _count_by(built_items, "max_execution_class")
+        report["items_by_review_status"] = _count_by(built_items, "review_status")
+        report["items_by_type"] = _count_by(built_items, "item_type")
+        report["capsules_by_review_status"] = _count_by(built_capsules, "review_status")
+        return report
+
+    execute(
+        conn,
+        """
+        INSERT INTO knowledge_item_collections(
+          collection_id, collection_name, domain, knowledge_scope, source_batch_id,
+          source_summary_json, status, version, content_hash, stale, owner_user_id,
+          created_at, updated_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        ON CONFLICT (collection_id) DO UPDATE SET
+          collection_name = EXCLUDED.collection_name,
+          domain = EXCLUDED.domain,
+          knowledge_scope = EXCLUDED.knowledge_scope,
+          source_batch_id = EXCLUDED.source_batch_id,
+          source_summary_json = EXCLUDED.source_summary_json,
+          status = EXCLUDED.status,
+          version = EXCLUDED.version,
+          stale = EXCLUDED.stale,
+          owner_user_id = EXCLUDED.owner_user_id,
+          updated_at = EXCLUDED.updated_at
+        """,
+        (
+            collection_id,
+            f"Document distillation workbench staging: {source_id}",
+            "clinical",
+            "document_distillation",
+            source_manifest_id,
+            dumps_json(collection_summary),
+            "in_review",
+            source_manifest_id[:19],
+            "",
+            False,
+            owner_user_id,
+            now,
+            now,
+        ),
+    )
+
+    for item_row in built_items:
+        existing = fetch_one(conn, "SELECT * FROM knowledge_items WHERE item_id = %s", (item_row["item_id"],))
+        if existing:
+            if _text(existing.get("source_refs_hash")) != item_row["source_refs_hash"]:
+                raise ValueError(f"source_refs_hash_changed_same_collection:{item_row['item_id']}")
+            item_row["review_status"] = _text(existing.get("review_status") or "pending")
+            item_row["stale"] = bool(existing.get("stale"))
+            if item_row["review_status"] != "pending":
+                report["preserved_review_status"].append(
+                    {"item_id": item_row["item_id"], "review_status": item_row["review_status"]}
+                )
+            report["updated_items"].append(item_row["item_id"])
+        else:
+            report["inserted_items"].append(item_row["item_id"])
+
+        for capsule in capsules_by_item_id[item_row["item_id"]]:
+            existing_capsule = fetch_one(
+                conn,
+                "SELECT review_status FROM evidence_capsules WHERE capsule_id = %s",
+                (capsule["capsule_id"],),
+            )
+            if existing_capsule:
+                capsule["review_status"] = _text(existing_capsule.get("review_status") or "pending")
+            _upsert_capsule(conn, capsule)
+        _upsert_item(conn, item_row)
+        execute(
+            conn,
+            "UPDATE knowledge_items SET review_decision_json = %s, updated_at = %s WHERE item_id = %s",
+            (item_row["review_decision_json"], now, item_row["item_id"]),
+        )
+
+    content_hash = compute_workbench_staging_collection_hash(collection_summary, built_capsules, built_items)
+    execute(
+        conn,
+        "UPDATE knowledge_item_collections SET content_hash = %s, updated_at = %s WHERE collection_id = %s",
+        (content_hash, now, collection_id),
+    )
+    report["content_hash"] = content_hash
+    report["item_count"] = len(built_items)
+    report["capsule_count"] = len(built_capsules)
+    report["items_by_execution_class"] = _count_by(built_items, "max_execution_class")
+    report["items_by_review_status"] = _count_by(built_items, "review_status")
+    report["items_by_type"] = _count_by(built_items, "item_type")
     report["capsules_by_review_status"] = _count_by(built_capsules, "review_status")
     return report
 
@@ -864,6 +1206,24 @@ def dry_run_497_source(path: str | Path) -> dict[str, Any]:
         "row_count": len(rows),
         "field_coverage": coverage,
     }
+
+
+def map_workbench_source_doc_type(value: str) -> str:
+    return WORKBENCH_SOURCE_DOC_TYPE_TO_DB.get(_text(value), "other")
+
+
+def map_workbench_item_type(value: str) -> str:
+    return WORKBENCH_ITEM_TYPE_TO_DB.get(_text(value), "other")
+
+
+def cap_workbench_max_execution_class(workbench_item_type: str, db_item_type: str, workbench_max_execution_class: str) -> str:
+    if _text(workbench_max_execution_class) != "executable":
+        return "support_only"
+    if db_item_type not in WORKBENCH_DB_VALIDATOR_ITEM_TYPES:
+        return "support_only"
+    # v3b-1b is staging-only: keep validator-looking items as support material
+    # until a later explicit publish/projection gate can approve runtime semantics.
+    return "support_only"
 
 
 def generate_collection_report(conn: Any, collection_id: str, *, dry_run_497: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -1486,6 +1846,271 @@ def _missing_provenance_fields(ref: dict[str, Any]) -> list[str]:
     return missing
 
 
+def _workbench_source_summary(
+    *,
+    manifest: dict[str, Any],
+    quality: dict[str, Any],
+    receipt: dict[str, Any],
+    decisions_payload: dict[str, Any],
+    source_authority: str,
+    source_doc_type_db: str,
+    source_manifest_id: str,
+    run_path: Path,
+) -> dict[str, Any]:
+    source_id = _text(manifest.get("source_id"))
+    return {
+        "source_id": source_id,
+        "source_authority": source_authority,
+        "source_manifest_id": source_manifest_id,
+        "source_doc_type": _text(manifest.get("source_doc_type") or quality.get("source_doc_type")),
+        "source_doc_type_db": source_doc_type_db,
+        "source_title": _text(manifest.get("source_title") or quality.get("source_title") or manifest.get("source_document")),
+        "source_packet_hash": _text(manifest.get("source_packet_hash")),
+        "prompt_hash": _text(manifest.get("prompt_hash")),
+        "raw_output_hash": _text(receipt.get("raw_output_hash") or quality.get("raw_output_hash")),
+        "distiller_session_id": _text(receipt.get("distiller_session_id")),
+        "reviewer_session_id": _text(decisions_payload.get("reviewer_session_id")),
+        "reviewer_id": _text(decisions_payload.get("reviewer_id")),
+        "go_qualified": bool(quality.get("go_qualified")),
+        "workbench_run_dir": _repo_relative_path(run_path),
+        "single_document_real_run": bool(quality.get("single_document_real_run")),
+        "cross_document_generality": bool(quality.get("cross_document_generality")),
+        "raw_pdf_ingestion_proven": bool(quality.get("raw_pdf_ingestion_proven")),
+        "parsed_item_count": quality.get("parsed_item_count"),
+        "accepted_count": quality.get("accepted_count"),
+        "revise_count": quality.get("revise_count"),
+        "reject_count": quality.get("reject_count"),
+        "workbench_item_type_counts": quality.get("item_type_counts") or {},
+    }
+
+
+def _capsules_for_workbench_item(
+    *,
+    collection_id: str,
+    item: dict[str, Any],
+    manifest: dict[str, Any],
+    source_authority: str,
+    source_doc_type_db: str,
+    source_manifest_id: str,
+    now: str,
+) -> list[dict[str, Any]]:
+    item_id = _db_item_id_for_workbench_item(source_manifest_id, _text(item.get("stable_item_key")))
+    source_id = _text(manifest.get("source_id"))
+    capsules: list[dict[str, Any]] = []
+    for index, ref in enumerate(item.get("source_refs") or []):
+        if not isinstance(ref, dict):
+            continue
+        if not source_ref_provenance_complete(ref):
+            raise ValueError(f"source_ref_incomplete:{item_id}:{index}:{','.join(_missing_provenance_fields(ref))}")
+        capsule_id = _stable_id("capsule", collection_id, item_id, str(index), _text(ref.get("quote_hash")))
+        capsules.append(
+            {
+                "capsule_id": capsule_id,
+                "collection_id": collection_id,
+                "source_doc_id": _text(ref.get("doc_id") or manifest.get("source_doc_id") or source_id),
+                "source_doc_type": source_doc_type_db,
+                "source_title": _text(ref.get("doc_title") or manifest.get("source_title") or manifest.get("source_document")),
+                "page_no": _int_or_none(ref.get("page_no")),
+                "section": _text(ref.get("section")),
+                "source_chunk_id": _text(ref.get("source_chunk_id")),
+                "quote_text": _text(ref.get("quote_text")),
+                "quote_hash": _text(ref.get("quote_hash")),
+                "owner_type": _text(ref.get("owner_type")),
+                "owner_id": _text(ref.get("owner_id")),
+                "paragraph_id": _text(ref.get("paragraph_id")),
+                "source_type": _text(ref.get("source_type")),
+                "retrieval_score": ref.get("retrieval_score"),
+                "evidence_grade": "",
+                "detected_topics_json": dumps_json(
+                    {
+                        "source_authority": source_authority,
+                        "source_manifest_id": source_manifest_id,
+                        "source_id": source_id,
+                        "workbench_item_id": _text(item.get("item_id")),
+                        "workbench_item_type": _text(item.get("item_type")),
+                        "db_item_type": _map_workbench_item_type_for_item(item),
+                        "source_record_id": _text(item.get("source_record_id")),
+                    }
+                ),
+                "extraction_status": "ok",
+                "review_status": "pending",
+                "quality_flags_json": dumps_json([]),
+                "created_at": now,
+                "updated_at": now,
+            }
+        )
+    return capsules
+
+
+def _item_row_for_workbench_item(
+    *,
+    collection_id: str,
+    item: dict[str, Any],
+    capsules: list[dict[str, Any]],
+    manifest: dict[str, Any],
+    quality: dict[str, Any],
+    decision: dict[str, Any],
+    source_authority: str,
+    source_doc_type_db: str,
+    source_manifest_id: str,
+    now: str,
+) -> dict[str, Any]:
+    workbench_item_type = _text(item.get("item_type") or "other")
+    db_item_type = _map_workbench_item_type_for_item(item)
+    workbench_max_execution_class = _text(item.get("max_execution_class") or "support_only")
+    source_id = _text(manifest.get("source_id"))
+    stable_item_key = _text(item.get("stable_item_key"))
+    source_refs = [source_ref_from_capsule(capsule) for capsule in capsules]
+    subject = item.get("subject") if isinstance(item.get("subject"), dict) else {}
+    normalized_payload = copy.deepcopy(item.get("normalized_payload") if isinstance(item.get("normalized_payload"), dict) else {})
+    normalized_payload["_workbench"] = {
+        "workbench_item_id": _text(item.get("item_id")),
+        "workbench_item_type": workbench_item_type,
+        "workbench_source_doc_type": _text(item.get("source_doc_type") or manifest.get("source_doc_type")),
+        "workbench_max_execution_class": workbench_max_execution_class,
+        "workbench_usage_tags": item.get("usage_tags") if isinstance(item.get("usage_tags"), list) else [],
+        "workbench_proposed_outlets": item.get("proposed_outlets") if isinstance(item.get("proposed_outlets"), list) else [],
+        "distillation_model_or_agent": quality.get("model_or_agent_used"),
+        "reviewer_id": decision.get("reviewer_id"),
+        "review_action": decision.get("action"),
+    }
+    quality_flags: list[str] = []
+    if workbench_max_execution_class == "executable":
+        quality_flags.append("candidate_executable_pending_review")
+    if db_item_type != workbench_item_type:
+        quality_flags.append("workbench_type_mapped")
+    if decision.get("action") == "revise":
+        quality_flags.append("workbench_revise")
+    if subject.get("unresolved_terms"):
+        quality_flags.append("unresolved_terms")
+    row = {
+        "item_id": _db_item_id_for_workbench_item(source_manifest_id, stable_item_key),
+        "collection_id": collection_id,
+        "source_doc_id": _text(manifest.get("source_doc_id") or source_id),
+        "source_authority": source_authority,
+        "source_manifest_id": source_manifest_id,
+        "source_record_id": _text(item.get("source_record_id")),
+        "stable_item_key": stable_item_key,
+        "identity_quality": "source_record_id",
+        "domain": "clinical",
+        "knowledge_scope": "document_distillation",
+        "source_doc_type": source_doc_type_db,
+        "evidence_capsule_ids_json": dumps_json([capsule["capsule_id"] for capsule in capsules]),
+        "item_type": db_item_type,
+        "subject_json": dumps_json(subject),
+        "claim_text": _text(item.get("claim_text")),
+        "normalized_payload_json": dumps_json(normalized_payload),
+        "applicability_json": dumps_json({}),
+        "condition_expression_json": dumps_json(item.get("condition_expression") if isinstance(item.get("condition_expression"), dict) else {}),
+        "required_facts_json": dumps_json(item.get("required_facts") if isinstance(item.get("required_facts"), list) else []),
+        "evidence_grade": "",
+        "alert_level": "",
+        "source_refs_json": dumps_json(source_refs),
+        "source_refs_hash": canonical_hash(source_refs),
+        "max_execution_class": cap_workbench_max_execution_class(workbench_item_type, db_item_type, workbench_max_execution_class),
+        "usage_tags_json": dumps_json(_allowed_workbench_usage_tags(item, db_item_type)),
+        "runtime_projection_json": dumps_json({}),
+        "capability_match_json": dumps_json({}),
+        "intended_consumers_json": dumps_json([]),
+        "review_status": "pending",
+        "quality_flags_json": dumps_json(sorted(set(quality_flags))),
+        "normalization_status": _normalization_status(subject),
+        "stale": False,
+        "created_at": now,
+        "updated_at": now,
+        "review_decision_json": dumps_json(
+            {
+                "source": "document_distillation_workbench",
+                "workbench_item_id": _text(item.get("item_id")),
+                "workbench_item_type": workbench_item_type,
+                "workbench_source_doc_type": _text(item.get("source_doc_type") or manifest.get("source_doc_type")),
+                "action": _text(decision.get("action")),
+                "evidence_support": _text(decision.get("evidence_support")),
+                "medical_usefulness": _text(decision.get("medical_usefulness")),
+                "outlet_correctness": _text(decision.get("outlet_correctness")),
+                "field_quality": _text(decision.get("field_quality")),
+                "reviewer_id": _text(decision.get("reviewer_id")),
+                "reviewed_at": _text(decision.get("reviewed_at")),
+                "review_independent_from_distiller": bool(decision.get("review_independent_from_distiller")),
+                "review_note": _text(decision.get("review_note")),
+            }
+        ),
+    }
+    row["item_hash"] = compute_item_hash(row)
+    return row
+
+
+def _allowed_workbench_usage_tags(item: dict[str, Any], db_item_type: str) -> list[str]:
+    proposed = {_text(value) for value in item.get("proposed_outlets") or [] if _text(value)}
+    usage = {_text(value) for value in item.get("usage_tags") or [] if _text(value)}
+    tags: set[str] = set()
+    if "structured_rag" in proposed or "structured_rag" in usage:
+        tags.add("structured_rag")
+    if "source_rag_only" in proposed or "source_rag" in usage or "source_rag_only" in usage:
+        tags.add("source_rag")
+    if db_item_type == "definition":
+        tags.add("definition")
+    if "checklist" in usage or "checklist_candidate" in proposed:
+        tags.add("checklist")
+    return sorted(tags)
+
+
+def _map_workbench_item_type_for_item(item: dict[str, Any]) -> str:
+    workbench_item_type = _text(item.get("item_type"))
+    if workbench_item_type != "ddi":
+        return map_workbench_item_type(workbench_item_type)
+    payload = item.get("normalized_payload") if isinstance(item.get("normalized_payload"), dict) else {}
+    projection = payload.get("engine_projection") if isinstance(payload.get("engine_projection"), dict) else {}
+    if projection and _text(projection.get("drug")) and not (ENGINE_REQUIRED_DDI_FIELDS - set(projection)):
+        return "ddi"
+    # DB item_type='ddi' is currently coupled to engine projection validation.
+    # Workbench DDI-shaped narrative items stay support material until a later
+    # compiler can split/normalize them into engine-ready DDI rows.
+    return "recommendation"
+
+
+def _workbench_collection_id(source_manifest_id: str) -> str:
+    digest = source_manifest_id.split(":", 1)[-1][:24]
+    return f"knowledge-v3b1b-{digest}"
+
+
+def _db_item_id_for_workbench_item(source_manifest_id: str, stable_item_key: str) -> str:
+    return "workbench_item_" + hashlib.sha256(f"{source_manifest_id}|{stable_item_key}".encode("utf-8")).hexdigest()[:32]
+
+
+def _repo_relative_path(path: Path) -> str:
+    try:
+        return path.resolve().relative_to(workbench.ROOT).as_posix()
+    except ValueError:
+        return str(path)
+
+
+def _git_tracked_files_under(path: Path) -> list[str]:
+    try:
+        relative = path.resolve().relative_to(workbench.ROOT).as_posix()
+    except ValueError:
+        return []
+    result = subprocess.run(
+        ["git", "ls-files", f"{relative}/*"],
+        cwd=str(workbench.ROOT),
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        raise ValueError(f"git_ls_files_failed:{result.stderr.strip()}")
+    return [line for line in result.stdout.splitlines() if line.strip()]
+
+
+def _int_or_none(value: Any) -> int | None:
+    if isinstance(value, int):
+        return value
+    text = _text(value)
+    if text.isdigit():
+        return int(text)
+    return None
+
+
 def _source_summary(
     manifest: dict[str, Any],
     adapter_result: dict[str, Any],
@@ -2015,14 +2640,19 @@ __all__ = [
     "compute_knowledge_staging_collection_hash_v3a1b1",
     "compute_collection_content_hash",
     "compute_item_hash",
+    "compute_workbench_source_manifest_id",
+    "compute_workbench_staging_collection_hash",
     "dry_run_497_source",
     "export_knowledge_item_reviewer_pack",
     "generate_collection_report",
     "import_clinical_dictionary_source_to_knowledge_staging",
+    "import_workbench_run_to_knowledge_staging",
     "import_v3a0_fixtures_to_db",
     "load_capsules_for_item",
     "load_collection_capsules",
     "load_collection_items",
+    "map_workbench_item_type",
+    "map_workbench_source_doc_type",
     "project_db_ddi_item_to_asset",
     "render_evidence_repair_pack_markdown",
     "render_reviewer_pack_markdown",
