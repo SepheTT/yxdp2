@@ -1,0 +1,118 @@
+{
+  "collection_id": "knowledge-v3b1b-5bdfa630e493af77feb685c9",
+  "hard_findings_emitted": 0,
+  "item_count": 5,
+  "query": "monitoring",
+  "redacted": true,
+  "results": [
+    {
+      "can_emit_hard_finding": false,
+      "claim_hash": "sha256:ec31d89747c7f4755bc12f2dce7c4b3c713de8eeaeb247989ef53a6ab7cafecf",
+      "collection_id": "knowledge-v3b1b-5bdfa630e493af77feb685c9",
+      "consumer_surface": "source_grounding",
+      "item_id": "workbench_item_3f2388c579d8721ac4d3828eeb114f32",
+      "item_type": "conditional_indication",
+      "max_execution_class": "support_only",
+      "review_status": "approved",
+      "score": 4,
+      "source_refs": [
+        {
+          "doc_id": "anti_seizure_adr_guideline_2023_pdf",
+          "doc_title": "抗癫痫发作药物不良反应管理指南（2023）",
+          "page_no": null,
+          "quote_hash": "sha256:880b771cba87a5a9666b60afef60630aafa2de3ebda2fb136d9c5b076d8e173a",
+          "section_hash": "sha256:ee1f9785a4e21bb6ed9d557b08c8642dde480fbf7f23962b59fe856d66011565",
+          "source_chunk_id": "asm_adr_p7_p8_pregnancy_monitoring_and_polytherapy"
+        }
+      ]
+    },
+    {
+      "can_emit_hard_finding": false,
+      "claim_hash": "sha256:68f7c175992e13a53465db596d77c943ea57fd4c6d93a28c117bc8b1d630fb7e",
+      "collection_id": "knowledge-v3b1b-5bdfa630e493af77feb685c9",
+      "consumer_surface": "source_grounding",
+      "item_id": "workbench_item_702ac1c168f3b19956f3598931575990",
+      "item_type": "policy_constraint",
+      "max_execution_class": "support_only",
+      "review_status": "approved",
+      "score": 4,
+      "source_refs": [
+        {
+          "doc_id": "anti_seizure_adr_guideline_2023_pdf",
+          "doc_title": "抗癫痫发作药物不良反应管理指南（2023）",
+          "page_no": null,
+          "quote_hash": "sha256:880b771cba87a5a9666b60afef60630aafa2de3ebda2fb136d9c5b076d8e173a",
+          "section_hash": "sha256:ee1f9785a4e21bb6ed9d557b08c8642dde480fbf7f23962b59fe856d66011565",
+          "source_chunk_id": "asm_adr_p7_p8_pregnancy_monitoring_and_polytherapy"
+        }
+      ]
+    },
+    {
+      "can_emit_hard_finding": false,
+      "claim_hash": "sha256:2881074c2fd54f00e924b17434fdbafe1b73e6178b652b0c5ebd1dcbbc467f88",
+      "collection_id": "knowledge-v3b1b-5bdfa630e493af77feb685c9",
+      "consumer_surface": "source_grounding",
+      "item_id": "workbench_item_85448198be19fdd166f572266b0b5125",
+      "item_type": "recommendation",
+      "max_execution_class": "support_only",
+      "review_status": "approved",
+      "score": 4,
+      "source_refs": [
+        {
+          "doc_id": "anti_seizure_adr_guideline_2023_pdf",
+          "doc_title": "抗癫痫发作药物不良反应管理指南（2023）",
+          "page_no": null,
+          "quote_hash": "sha256:faa80d00ae522e9ef6e0f6676cd11da4b61e260e5ad6176816eb5289768fc30a",
+          "section_hash": "sha256:51eb64bbf30fe466ae807cb8f40428599755343ddff4f9e42829efb80fce923f",
+          "source_chunk_id": "asm_adr_p4_p5_cardiovascular_monitoring"
+        }
+      ]
+    },
+    {
+      "can_emit_hard_finding": false,
+      "claim_hash": "sha256:79acd0701b55281027253674b58099a6ffb2675ac66f280049b0853f53baf23a",
+      "collection_id": "knowledge-v3b1b-5bdfa630e493af77feb685c9",
+      "consumer_surface": "source_grounding",
+      "item_id": "workbench_item_98e999fbe457469d85113673a819ae2c",
+      "item_type": "dose",
+      "max_execution_class": "support_only",
+      "review_status": "approved",
+      "score": 4,
+      "source_refs": [
+        {
+          "doc_id": "anti_seizure_adr_guideline_2023_pdf",
+          "doc_title": "抗癫痫发作药物不良反应管理指南（2023）",
+          "page_no": 3,
+          "quote_hash": "sha256:21e87106a681c73e382ea50bdbaf293adc88ce748e218a5f90141b0ed433c260",
+          "section_hash": "sha256:5994e6525b5a7ca8f853e054a9cd704a49b47405a36ad370112273d1dfdf295c",
+          "source_chunk_id": "asm_adr_p3_neuropsychiatric_risk_and_dose_optimization"
+        }
+      ]
+    },
+    {
+      "can_emit_hard_finding": false,
+      "claim_hash": "sha256:8139a4834b8989d694c307371683786ea951ab94ff7bbd9341a4c93e549594e2",
+      "collection_id": "knowledge-v3b1b-5bdfa630e493af77feb685c9",
+      "consumer_surface": "source_grounding",
+      "item_id": "workbench_item_f15d5f048664e31848585e6b1d23e185",
+      "item_type": "recommendation",
+      "max_execution_class": "support_only",
+      "review_status": "approved",
+      "score": 4,
+      "source_refs": [
+        {
+          "doc_id": "anti_seizure_adr_guideline_2023_pdf",
+          "doc_title": "抗癫痫发作药物不良反应管理指南（2023）",
+          "page_no": null,
+          "quote_hash": "sha256:880b771cba87a5a9666b60afef60630aafa2de3ebda2fb136d9c5b076d8e173a",
+          "section_hash": "sha256:ee1f9785a4e21bb6ed9d557b08c8642dde480fbf7f23962b59fe856d66011565",
+          "source_chunk_id": "asm_adr_p7_p8_pregnancy_monitoring_and_polytherapy"
+        }
+      ]
+    }
+  ],
+  "rule_assets_written": 0,
+  "rule_collections_written": 0,
+  "schema_version": "document_distillation_operator_source_grounding_report/v1",
+  "writes_db": false
+}

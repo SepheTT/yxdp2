@@ -142,12 +142,15 @@ class ApprovedSourceGroundingTests(unittest.TestCase):
         self.assertNotIn("quote_excerpt", encoded)
         self.assertNotIn("claim_text", encoded)
         self.assertNotIn("claim_excerpt", encoded)
+        self.assertNotIn("妊娠期血药浓度监测", encoded)
         for result in report["results"]:
             self.assertIn("claim_hash", result)
             self.assertNotIn("claim_excerpt", result)
             for ref in result["source_refs"]:
                 self.assertIn("quote_hash", ref)
                 self.assertNotIn("quote_excerpt", ref)
+                self.assertIn("section_hash", ref)
+                self.assertNotIn("section", ref)
 
 
 def _import_and_approve(*, approve_count: int) -> tuple[str, list[str]]:

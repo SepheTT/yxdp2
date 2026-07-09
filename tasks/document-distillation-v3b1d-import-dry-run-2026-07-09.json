@@ -1,0 +1,63 @@
+{
+  "canonical_item_count": 10,
+  "capsule_count": 10,
+  "capsules_by_review_status": {
+    "approved": 5,
+    "pending": 5
+  },
+  "collection_id": "knowledge-v3b1b-5bdfa630e493af77feb685c9",
+  "committed": false,
+  "content_hash": "sha256:660da67be57071d92c1d892e26c1c810cb34a5b8388f4076efaa8fcaf383dabe",
+  "importable_item_count": 10,
+  "item_count": 10,
+  "items_by_execution_class": {
+    "support_only": 10
+  },
+  "items_by_review_status": {
+    "approved": 5,
+    "pending": 5
+  },
+  "items_by_type": {
+    "conditional_indication": 1,
+    "dose": 1,
+    "other": 1,
+    "policy_constraint": 1,
+    "recommendation": 6
+  },
+  "preserved_review_status": [
+    {
+      "item_id": "workbench_item_98e999fbe457469d85113673a819ae2c",
+      "review_status": "approved"
+    },
+    {
+      "item_id": "workbench_item_85448198be19fdd166f572266b0b5125",
+      "review_status": "approved"
+    },
+    {
+      "item_id": "workbench_item_f15d5f048664e31848585e6b1d23e185",
+      "review_status": "approved"
+    },
+    {
+      "item_id": "workbench_item_3f2388c579d8721ac4d3828eeb114f32",
+      "review_status": "approved"
+    },
+    {
+      "item_id": "workbench_item_702ac1c168f3b19956f3598931575990",
+      "review_status": "approved"
+    }
+  ],
+  "redacted": true,
+  "review_status_note": "Counts may include pre-existing review_status preserved by idempotent re-import when the collection already exists.",
+  "rolled_back": true,
+  "rule_assets_inserted": 0,
+  "rule_collections_inserted": 0,
+  "schema_version": "document_distillation_operator_import_report/v1",
+  "skipped_missing_decision_count": 0,
+  "skipped_workbench_merge_count": 0,
+  "skipped_workbench_rejected_count": 0,
+  "source_doc_type": "guideline",
+  "source_id": "anti_seizure_adr_guideline_2023_single_doc_v1",
+  "source_manifest_id": "sha256:5bdfa630e493af77feb685c95950fc3face2b6c88a3dde1fc139d61a5f019be2",
+  "workbench_source_doc_type": "guideline",
+  "writes_db": false
+}

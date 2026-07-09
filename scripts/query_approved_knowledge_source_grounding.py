@@ -38,7 +38,7 @@ def _redact_candidate(candidate: dict[str, Any]) -> dict[str, Any]:
                 "doc_title": ref.get("doc_title"),
                 "source_chunk_id": ref.get("source_chunk_id"),
                 "page_no": ref.get("page_no"),
-                "section": ref.get("section"),
+                "section_hash": _hash_text(ref.get("section")),
                 "quote_hash": ref.get("quote_hash"),
             }
         )

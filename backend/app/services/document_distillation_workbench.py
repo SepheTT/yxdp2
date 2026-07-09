@@ -561,10 +561,12 @@ def load_decisions(run_dir: Path, manifest: dict[str, Any], receipt: dict[str, A
     return payload
 
 
-def compute_quality(run_dir: Path) -> dict[str, Any]:
+def compute_quality(run_dir: Path, *, write_artifacts: bool = True) -> dict[str, Any]:
     manifest = load_manifest(run_dir)
     receipt = validate_raw_receipt(run_dir, manifest)
     if not (run_dir / "knowledge_item_drafts.json").exists():
+        if not write_artifacts:
+            raise AssertionError("parsed artifacts missing")
         parse_raw(run_dir)
     items = json.loads((run_dir / "knowledge_item_drafts.json").read_text(encoding="utf-8"))["items"]
     capsules = json.loads((run_dir / "evidence_capsule_drafts.json").read_text(encoding="utf-8"))["capsules"]
@@ -671,9 +673,10 @@ def compute_quality(run_dir: Path) -> dict[str, Any]:
         },
         "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(),
     }
-    write_json(run_dir / "reviewer_decisions.json", decisions_payload)
-    write_json(run_dir / "reports" / "distillation_quality_report.json", quality)
-    render_closeout(run_dir, quality)
+    if write_artifacts:
+        write_json(run_dir / "reviewer_decisions.json", decisions_payload)
+        write_json(run_dir / "reports" / "distillation_quality_report.json", quality)
+        render_closeout(run_dir, quality)
     return quality
 
 
@@ -706,8 +709,8 @@ def render_closeout(run_dir: Path, quality: dict[str, Any]) -> None:
     write_text(run_dir / "reports" / "closeout.md", "\n".join(lines))
 
 
-def validate_pack(run_dir: Path) -> dict[str, Any]:
-    quality = compute_quality(run_dir)
+def validate_pack(run_dir: Path, *, write_artifacts: bool = True) -> dict[str, Any]:
+    quality = compute_quality(run_dir, write_artifacts=write_artifacts)
     if quality["single_document_real_run"] is not True:
         raise AssertionError("single_document_real_run must be true")
     if quality["cross_document_generality"] is not False:

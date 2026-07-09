@@ -1,0 +1,23 @@
+{
+  "branch": "codex/document-distillation-v3b1d-plan",
+  "capsules_by_review_status": {
+    "approved": 5,
+    "pending": 5
+  },
+  "collection": {
+    "collection_id": "knowledge-v3b1b-5bdfa630e493af77feb685c9",
+    "stale": false,
+    "status": "in_review"
+  },
+  "generated_at": "2026-07-09T14:42:50.027360+00:00",
+  "head": "3e27eda270cecbb9b9c205c3f4ee5f096fae323d",
+  "items_by_review_status": {
+    "approved": 5,
+    "pending": 5
+  },
+  "local_only_dirs_git_tracked": [],
+  "primary_validation_collection_id": "knowledge-v3b1b-5bdfa630e493af77feb685c9",
+  "rule_assets_count": 100,
+  "rule_collections_count": 4,
+  "schema_version": "document_distillation_v3b1d_baseline/v1"
+}

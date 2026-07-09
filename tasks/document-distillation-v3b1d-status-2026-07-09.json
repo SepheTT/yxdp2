@@ -1,0 +1,25 @@
+{
+  "blocking_reasons": [],
+  "collection_exists": true,
+  "collection_id": "knowledge-v3b1b-5bdfa630e493af77feb685c9",
+  "collection_stale": false,
+  "collection_status": "in_review",
+  "go_qualified": true,
+  "items_by_review_status": {
+    "approved": 5,
+    "pending": 5
+  },
+  "next_action": "query_source_grounding",
+  "parsed_artifacts_exist": true,
+  "prompt_exists": true,
+  "raw_output_exists": true,
+  "receipt_exists": true,
+  "receipt_valid": true,
+  "reviewer_decisions_exist": true,
+  "run_dir": "tasks/document-distillation-distillation0-anti-seizure-adr-real-run-local-only",
+  "source_doc_type": "guideline",
+  "source_grounding_ready": true,
+  "source_id": "anti_seizure_adr_guideline_2023_single_doc_v1",
+  "source_manifest_exists": true,
+  "source_packet_exists": true
+}
