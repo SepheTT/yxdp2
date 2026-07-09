@@ -248,6 +248,44 @@ test("producer-selected helper opens short multiline markdown without widening s
   assert(panel?.title === "Default Agent");
 });
 
+test("producer-selected helper accepts a primary meta among multiple artifact metas", () => {
+  const output = shortMultilineMarkdown();
+  const payload: RunSkillResultPayload = {
+    skill_name: "Default Agent",
+    output,
+    output_format: "markdown",
+    run_id: "run-1",
+    artifact_metas: [
+      {
+        artifact_id: "art-a",
+        title: "A",
+        content_type: "markdown" as const,
+        current_version: 1,
+        editable: true,
+        source_type: "job_run",
+      },
+      {
+        artifact_id: "art-b",
+        title: "B",
+        content_type: "markdown" as const,
+        current_version: 2,
+        editable: true,
+        source_type: "job_run",
+      },
+    ],
+    answer_projection: {
+      mode: "summary_plus_artifact",
+      primary_artifact: true,
+      auto_open: true,
+      artifact_id: "art-b",
+    },
+  };
+
+  const panel = buildDefaultAgentProducerSelectedPanelData(payload, "default-agent-multi-primary");
+  assert(panel?.artifactId === "art-b");
+  assert(panel?.currentVersion === 2);
+});
+
 test("producer-selected helper rejects file summaries, mismatches, and competing files", () => {
   const output = shortMultilineMarkdown();
   const basePayload: RunSkillResultPayload = {

@@ -17,11 +17,7 @@ import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
 import { CodeArtifact } from "@/components/chat/CodeArtifact";
 import { ArtifactPanel } from "@/components/chat/ArtifactPanel";
 import { AgentActivityCard } from "@/components/chat/AgentActivityCard";
-import {
-  DefaultAgentResultCard,
-  type DefaultAgentResultType,
-  type DefaultAgentResultViewModel,
-} from "@/components/chat/DefaultAgentResultCard";
+import { AssistantTurnCard } from "@/components/chat/AssistantTurnCard";
 import { MessageBlockRenderer } from "@/components/chat/MessageBlockRenderer";
 import { RunProgressList } from "@/components/chat/RunProgress";
 import { useArtifactPanel } from "@/components/chat/useArtifactPanel";
@@ -66,7 +62,6 @@ import {
 import { cn } from "@/lib/utils";
 import {
   buildDefaultAgentRichPanelData,
-  buildDefaultAgentRichPanelDataFromProjection,
   buildRunSkillPanelData,
   collectHiddenPinnedRunDownloads,
   formatArtifactSize,
@@ -87,20 +82,22 @@ import {
 } from "@/lib/rich-artifact-ui";
 import {
   deriveMessageBlocks,
-  primaryArtifactEntryForToolBlock,
-  shouldSuppressDuplicateTextBlock,
-  shouldAutoOpenPrimaryArtifactEntry,
   type ChatToolBlock,
   type MessageLike,
-  type PrimaryArtifactEntry,
 } from "@/lib/messageBlocks";
 import {
   isArtifactPreviewEvent,
   liveArtifactPanelData,
-  persistedPanelDataFromPreview,
   reduceLiveArtifactPreviewEvent,
+  type LiveArtifactPreview,
   type LiveArtifactPreviewState,
 } from "@/lib/liveArtifactPreview";
+import {
+  deriveAssistantTurnView,
+  hiddenDownloadKey,
+  panelKeyForPanelData,
+  type ArtifactPanelState,
+} from "@/lib/assistantTurnView";
 import {
   isToolInvocationComplete,
   mergeRunProgressByToolCall,
@@ -111,7 +108,6 @@ import {
 import { isSafeToCompactDefaultAgentActivity } from "@/lib/default-agent-activity";
 import { useAuth } from "@/lib/auth-context";
 import { useSavedArtifacts } from "@/components/chat/useSavedArtifacts";
-import type { RichArtifactEntry } from "@/lib/rich-artifacts";
 
 function formatSessionMetaTime(value?: string | null): string {
   if (!value) {
@@ -232,6 +228,23 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
     if (!preview || preview.status === "finalized") return artifactData;
     return liveArtifactPanelData(preview);
   }, [artifactData, liveArtifactPreviews]);
+  const artifactPanelState = useMemo<ArtifactPanelState>(() => ({
+    isOpen: artifactOpen,
+    panelKey: panelKeyForPanelData(effectiveArtifactData),
+    artifactId: effectiveArtifactData?.artifactId,
+    livePreviewId: effectiveArtifactData?.livePreviewId,
+    sourceRunId: effectiveArtifactData?.storedArtifact?.runId,
+  }), [artifactOpen, effectiveArtifactData]);
+  const artifactPreviewByToolCallId = useMemo<Record<string, LiveArtifactPreview>>(() => {
+    const byToolCall: Record<string, LiveArtifactPreview> = {};
+    for (const preview of Object.values(liveArtifactPreviews)) {
+      const previous = byToolCall[preview.toolCallId];
+      if (!previous || preview.lastSeq >= previous.lastSeq) {
+        byToolCall[preview.toolCallId] = preview;
+      }
+    }
+    return byToolCall;
+  }, [liveArtifactPreviews]);
   // run_ids that have been flagged as stuck by the heartbeat watchdog
   // (server_now - last_heartbeat_at > 45s while status is still running).
   // Frontend-only — we do NOT write this back to the DB.
@@ -384,28 +397,9 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       return;
     }
 
-    // Auto-open artifact for the LAST run_skill result in history
-    let opened = false;
-    for (let i = messages.length - 1; i >= 0; i--) {
-      const msg = messages[i];
-      if (!initialMessageIds.has(msg.id) || !msg.parts) continue;
-      for (let j = (msg.parts as Array<{ type: string }>).length - 1; j >= 0; j--) {
-        const part = (msg.parts as Array<Record<string, unknown>>)[j];
-        if (part.type !== "tool-invocation") continue;
-        const inv = part.toolInvocation as { toolName: string; state: string; toolCallId: string; result?: string };
-        if (inv?.toolName !== "run_skill" || inv?.state !== "result") continue;
-        const parsed = parseRunSkillResult(inv.result);
-        if (openRunSkillArtifact(parsed, inv.toolCallId, openArtifact)) {
-          autoOpenedRef.current.add(inv.toolCallId);
-          opened = true;
-          break;
-        }
-      }
-      if (opened) break;
-    }
     historyReplayHandledRef.current = true;
     hydratedRef.current = true;
-  }, [messages, openArtifact]);
+  }, [messages]);
 
   // Check data parts for error and run-progress events from backend.
   useEffect(() => {
@@ -446,55 +440,13 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
         if (nextLivePreviewState !== previous) {
           livePreviewStateChanged = true;
         }
-        const previewId = typeof part.previewId === "string" ? part.previewId : "";
-        const preview = previewId ? nextLivePreviewState[previewId] : undefined;
-        if (!preview) continue;
-
-        if (
-          part.phase === "start"
-          && part.canAutoOpen === true
-          && !artifactOpen
-          && !primaryArtifactAutoOpenBlockedRef.current
-          && !blockedLivePreviewIdsRef.current.has(preview.previewId)
-          && !autoOpenedLivePreviewIdsRef.current.has(preview.previewId)
-          && Boolean(hydratedRef.current)
-          && (statusRef.current === "streaming" || statusRef.current === "submitted")
-        ) {
-          autoOpenedLivePreviewIdsRef.current.add(preview.previewId);
-          openArtifact(liveArtifactPanelData(preview));
-        }
-
-        if (
-          part.phase === "finish"
-          && artifactData?.livePreviewId === preview.previewId
-          && !blockedLivePreviewIdsRef.current.has(preview.previewId)
-        ) {
-          const projection = preview.projectionMode === "rich_summary_plus_artifact" && preview.richArtifacts?.length
-            ? {
-                mode: preview.projectionMode,
-                primary_artifact: true,
-                artifact_id: preview.artifactId,
-                rich_primary_id: preview.richPrimaryId,
-                rich_artifacts: preview.richArtifacts,
-              }
-            : null;
-          const richPanel = projection
-            ? buildDefaultAgentRichPanelDataFromProjection(projection, preview.toolCallId, preview.runId)
-            : null;
-          const persistedPanel = richPanel?.richArtifact?.renderer === "document.v1"
-            ? richPanel
-            : persistedPanelDataFromPreview(preview);
-          if (persistedPanel) {
-            openArtifact(persistedPanel);
-          }
-        }
       }
     }
     if (livePreviewStateChanged) {
       liveArtifactPreviewsRef.current = nextLivePreviewState;
       setLiveArtifactPreviews(nextLivePreviewState);
     }
-  }, [artifactData?.livePreviewId, artifactOpen, data, openArtifact]);
+  }, [data]);
 
   const scrollToBottom = useCallback(() => {
     const el = scrollRef.current;
@@ -983,6 +935,9 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                     const msgProgress = msgToolCallIds.length > 0
                       ? Object.fromEntries(msgToolCallIds.filter((id: string) => runProgressByToolCall[id]).map((id: string) => [id, runProgressByToolCall[id]]))
                       : undefined;
+                    const msgArtifactPreviews = msgToolCallIds.length > 0
+                      ? Object.fromEntries(msgToolCallIds.filter((id: string) => artifactPreviewByToolCallId[id]).map((id: string) => [id, artifactPreviewByToolCallId[id]]))
+                      : undefined;
                     return (
                       <MessageBubble
                         key={message.id}
@@ -992,7 +947,11 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                         autoOpenedRef={autoOpenedRef}
                         hydratedRef={hydratedRef}
                         primaryArtifactAutoOpenBlockedRef={primaryArtifactAutoOpenBlockedRef}
+                        blockedLivePreviewIdsRef={blockedLivePreviewIdsRef}
+                        autoOpenedLivePreviewIdsRef={autoOpenedLivePreviewIdsRef}
                         artifactPanelOpen={artifactOpen}
+                        artifactPanelState={artifactPanelState}
+                        artifactPreviewByToolCallId={msgArtifactPreviews}
                         isStreaming={isStreaming}
                         chatArtifactsEnabled={chatArtifactsEnabled}
                         isLatestAssistantMessage={idx === lastAssistantIdx}
@@ -1257,163 +1216,6 @@ function isCompleteToolBlock(block: ChatToolBlock): boolean {
   });
 }
 
-function richResultType(entry: RichArtifactEntry | null | undefined, fallbackType?: RunSkillPanelData["type"]): DefaultAgentResultType {
-  if (entry?.artifactType === "table" || entry?.artifactType === "chart" || entry?.artifactType === "file" || entry?.artifactType === "document") {
-    return entry.artifactType;
-  }
-  if (fallbackType === "text" || fallbackType === "markdown") return "document";
-  return "document";
-}
-
-function richResultDescription(type: DefaultAgentResultType): string {
-  if (type === "table") return "结构化表格，方便横向查看和下载完整内容。";
-  if (type === "chart") return "可视化图表，完整数据也保留在 fallback 文件里。";
-  if (type === "file") return "下载型交付文件，原始文件作为结果本体。";
-  return "阅读型文档，适合直接查看和下载留档。";
-}
-
-function richResultMetadata(entry: RichArtifactEntry | null | undefined, panelData: RunSkillPanelData | null, artifact: RunSkillArtifactFile | null): string[] {
-  if (entry?.artifactType === "table" && entry.source.kind === "inline_table") {
-    return [`${entry.source.spec.rows.length} 行`, `${entry.source.spec.columns.length} 列`];
-  }
-  if (entry?.artifactType === "chart" && entry.source.kind === "inline_chart") {
-    return [`${entry.source.spec.data.length} 项`];
-  }
-  const metadata: string[] = [];
-  if (panelData?.language) metadata.push(panelData.language);
-  if (artifact?.size_bytes) metadata.push(formatArtifactSize(artifact.size_bytes));
-  return metadata;
-}
-
-function findMatchingRichArtifactFile(
-  artifacts: RunSkillArtifactFile[],
-  richArtifact: RichArtifactEntry | null | undefined,
-  panelData: RunSkillPanelData | null,
-): RunSkillArtifactFile | null {
-  const primaryPath = richArtifactPrimaryPath(richArtifact);
-  if (primaryPath) {
-    const matched = artifacts.find((artifact) => richArtifactPathsMatch(artifact.path || artifact.name, primaryPath));
-    if (matched) return matched;
-  }
-  const storedFilename = panelData?.storedArtifact?.filename;
-  if (storedFilename) {
-    const matched = artifacts.find((artifact) => richArtifactPathsMatch(artifact.path || artifact.name, storedFilename));
-    if (matched) return matched;
-  }
-  return artifacts[0] || null;
-}
-
-function buildDefaultAgentResultViewModel(params: {
-  parsedResult: RunSkillResultPayload | null;
-  panelData: RunSkillPanelData | null;
-  artifacts: RunSkillArtifactFile[];
-  matchedArtifact: RunSkillArtifactFile | null;
-  canOpenPanel: boolean;
-  canDownload: boolean;
-  canSave: boolean;
-  isSaving: boolean;
-  isSaved: boolean;
-  targetPath?: string;
-}): DefaultAgentResultViewModel | null {
-  const { parsedResult, panelData, matchedArtifact } = params;
-  if (!panelData && !matchedArtifact) return null;
-
-  const richArtifact = panelData?.richArtifact;
-  const artifactType = richResultType(richArtifact, panelData?.type);
-  const title = richArtifact?.title || panelData?.title || matchedArtifact?.name || parsedResult?.skill_name || "生成结果";
-  const description = richResultDescription(artifactType);
-  const metadata = richResultMetadata(richArtifact, panelData, matchedArtifact);
-
-  return {
-    artifactId: panelData?.artifactId,
-    artifactType,
-    renderer: richArtifact?.renderer,
-    targetPath: params.targetPath,
-    title,
-    description,
-    metadata,
-    primaryAction: artifactType === "file" ? "download" : "open",
-    actionState: {
-      canOpenPanel: params.canOpenPanel,
-      canDownload: params.canDownload,
-      canSave: params.canSave,
-      canCopy: false,
-      isSaving: params.isSaving,
-      isSaved: params.isSaved,
-    },
-  };
-}
-
-function DefaultAgentTurnResultCard({
-  block,
-  onOpenArtifact,
-}: {
-  block: ChatToolBlock;
-  onOpenArtifact?: (data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => void;
-}) {
-  const { user } = useAuth();
-  const toolCallId = String(block.invocation.toolCallId || "");
-  const parsedResult = useMemo(() => parseRunSkillResult(block.invocation.result), [block.invocation.result]);
-  const richPanelData = useMemo(
-    () => buildDefaultAgentRichPanelData(parsedResult, toolCallId),
-    [parsedResult, toolCallId],
-  );
-  const fallbackPanelData = useMemo(
-    () => buildRunSkillPanelData(parsedResult, toolCallId),
-    [parsedResult, toolCallId],
-  );
-  const panelData = richPanelData || fallbackPanelData;
-  const artifacts = parsedResult?.artifacts ?? [];
-  const matchedArtifact = useMemo(
-    () => findMatchingRichArtifactFile(artifacts, panelData?.richArtifact, panelData),
-    [artifacts, panelData],
-  );
-  const runId = parsedResult?.run_id || panelData?.storedArtifact?.runId || "";
-  const downloadPath = normalizeRichArtifactPath(panelData?.storedArtifact?.filename || matchedArtifact?.path || matchedArtifact?.name)
-    || panelData?.storedArtifact?.filename
-    || matchedArtifact?.path
-    || matchedArtifact?.name
-    || "";
-  const downloadName = matchedArtifact?.name || panelData?.title || downloadPath || "artifact";
-  const canSaveArtifacts = user?.role === "admin" || user?.role === "member";
-  const { isSaved, isSaving, saveArtifact } = useSavedArtifacts(canSaveArtifacts && runId ? runId : null);
-  const result = buildDefaultAgentResultViewModel({
-    parsedResult,
-    panelData,
-    artifacts,
-    matchedArtifact,
-    canOpenPanel: Boolean(panelData && onOpenArtifact),
-    canDownload: Boolean(runId && downloadPath),
-    canSave: Boolean(canSaveArtifacts && runId && downloadPath),
-    isSaving: isSaving(downloadPath),
-    isSaved: isSaved(downloadPath),
-    targetPath: downloadPath,
-  });
-
-  if (!result) return null;
-
-  return (
-    <DefaultAgentResultCard
-      result={result}
-      onOpenPanel={panelData && onOpenArtifact ? () => onOpenArtifact(panelData) : undefined}
-      onDownload={runId && downloadPath ? () => {
-        downloadChatArtifact(runId, downloadPath, downloadName).catch(
-          (err: unknown) => toast.error(err instanceof Error ? err.message : "下载失败，您可能没有权限访问此文件"),
-        );
-      } : undefined}
-      onSave={canSaveArtifacts && downloadPath ? () => {
-        void saveArtifact(downloadPath, downloadName)
-          .then((saveResult) => {
-            toast.success(saveResult.already_saved ? "已在资料库中" : "已保存到资料库");
-          })
-          .catch((err: unknown) => {
-            toast.error(err instanceof Error ? err.message : "保存失败");
-          });
-      } : undefined}
-    />
-  );
-}
-
 const MessageBubble = React.memo(function MessageBubble({
   message,
   chatStatus = "ready",
@@ -1421,7 +1223,11 @@ const MessageBubble = React.memo(function MessageBubble({
   autoOpenedRef,
   hydratedRef,
   primaryArtifactAutoOpenBlockedRef,
+  blockedLivePreviewIdsRef,
+  autoOpenedLivePreviewIdsRef,
   artifactPanelOpen = false,
+  artifactPanelState,
+  artifactPreviewByToolCallId = {},
   isStreaming = false,
   chatArtifactsEnabled = false,
   isLatestAssistantMessage = false,
@@ -1434,7 +1240,11 @@ const MessageBubble = React.memo(function MessageBubble({
   autoOpenedRef?: React.RefObject<Set<string>>;
   hydratedRef?: React.RefObject<boolean>;
   primaryArtifactAutoOpenBlockedRef?: React.RefObject<boolean>;
+  blockedLivePreviewIdsRef?: React.RefObject<Set<string>>;
+  autoOpenedLivePreviewIdsRef?: React.RefObject<Set<string>>;
   artifactPanelOpen?: boolean;
+  artifactPanelState: ArtifactPanelState;
+  artifactPreviewByToolCallId?: Record<string, LiveArtifactPreview>;
   isStreaming?: boolean;
   chatArtifactsEnabled?: boolean;
   isLatestAssistantMessage?: boolean;
@@ -1464,39 +1274,33 @@ const MessageBubble = React.memo(function MessageBubble({
     isInitialHistoryMessage,
     runProgressByToolCall,
   ]);
+  const turnView = useMemo(() => deriveAssistantTurnView({
+    message: message as unknown as MessageLike,
+    blocks: messageBlocks,
+    hiddenPinnedRunDownloads,
+    artifactPreviewByToolCallId,
+    artifactPanelState,
+  }), [
+    message,
+    messageBlocks,
+    hiddenPinnedRunDownloads,
+    artifactPreviewByToolCallId,
+    artifactPanelState,
+  ]);
   const lastPartIndex = (message.parts?.length ?? 0) - 1;
-  const promotedDefaultAgentToolCallIds = useMemo(() => {
-    const promoted = new Set<string>();
-    for (const block of messageBlocks) {
-      if (block.type !== "tool") continue;
-      const entry = primaryArtifactEntryForToolBlock(block, {
-        hasOpenArtifactHandler: Boolean(onOpenArtifact),
-        isComplete: isCompleteToolBlock(block),
-      });
-      if (entry && block.invocation.toolName === "default_agent") {
-        promoted.add(String(block.invocation.toolCallId || ""));
-      }
-    }
-    return promoted;
-  }, [messageBlocks, onOpenArtifact]);
-  const defaultAgentTurnLayoutToolCallIds = useMemo(() => {
-    const defaultAgentToolBlocks = messageBlocks.filter(
-      (block): block is ChatToolBlock => block.type === "tool" && block.invocation.toolName === "default_agent",
-    );
-    if (defaultAgentToolBlocks.length !== 1) return new Set<string>();
-    const defaultAgentBlock = defaultAgentToolBlocks[0];
-    if (!isCompleteToolBlock(defaultAgentBlock)) return new Set<string>();
-    const toolCallId = String(defaultAgentBlock.invocation.toolCallId || "");
-    if (!toolCallId) return new Set<string>();
-    const canUseTurnLayout = messageBlocks.every((block) => (
-      block.type === "text"
-      || (
-        block.type === "tool"
-        && String(block.invocation.toolCallId || "") === toolCallId
-      )
-    ));
-    return canUseTurnLayout ? new Set([toolCallId]) : new Set<string>();
-  }, [messageBlocks]);
+  const consumedBlockIds = useMemo(() => new Set(turnView.consumedBlockIds), [turnView.consumedBlockIds]);
+  const consumedHiddenDownloadKeys = useMemo(() => new Set(turnView.consumedHiddenDownloadKeys), [turnView.consumedHiddenDownloadKeys]);
+  const fallbackHiddenPinnedRunDownloads = useMemo<GeneratedFileDownloadEntry[]>(() => {
+    return hiddenPinnedRunDownloads
+      .map((entry) => ({
+        ...entry,
+        artifacts: entry.artifacts.filter((artifact) => {
+          const key = hiddenDownloadKey(entry.runId, artifact.path || artifact.name);
+          return !consumedHiddenDownloadKeys.has(key);
+        }),
+      }))
+      .filter((entry) => entry.artifacts.length > 0);
+  }, [consumedHiddenDownloadKeys, hiddenPinnedRunDownloads]);
 
   const renderToolBlock = useCallback((block: ChatToolBlock) => {
     if (block.hiddenPinnedRun) {
@@ -1521,21 +1325,11 @@ const MessageBubble = React.memo(function MessageBubble({
         autoOpenedRef={autoOpenedRef}
         hydratedRef={hydratedRef}
         runProgress={block.runProgress}
-        defaultAgentResultPromoted={promotedDefaultAgentToolCallIds.has(String(block.invocation.toolCallId || ""))}
-        defaultAgentActivityCompact={defaultAgentTurnLayoutToolCallIds.has(String(block.invocation.toolCallId || ""))}
+        defaultAgentResultPromoted={false}
+        defaultAgentActivityCompact={false}
       />
     );
-  }, [autoOpenedRef, chatStatus, defaultAgentTurnLayoutToolCallIds, hydratedRef, onOpenArtifact, promotedDefaultAgentToolCallIds]);
-
-  const visiblePrimaryArtifactEntries = new Map<string, PrimaryArtifactEntry>();
-  const visiblePrimaryArtifactEntryIds = new Set<string>();
-  const primaryArtifactRenderState: {
-    suppressedEntry: PrimaryArtifactEntry | null;
-    producerSelectedEntry: PrimaryArtifactEntry | null;
-  } = {
-    suppressedEntry: null,
-    producerSelectedEntry: null,
-  };
+  }, [autoOpenedRef, chatStatus, hydratedRef, onOpenArtifact]);
   const renderBlockNode = (block: (typeof messageBlocks)[number]) => (
     <MessageBlockRenderer
       key={block.id}
@@ -1551,103 +1345,74 @@ const MessageBubble = React.memo(function MessageBubble({
     />
   );
 
-  const defaultAgentTurnLayoutBlocks = messageBlocks.filter(
-    (block): block is ChatToolBlock => block.type === "tool"
-      && defaultAgentTurnLayoutToolCallIds.has(String(block.invocation.toolCallId || "")),
-  );
-  const canUseDefaultAgentTurnLayout = defaultAgentTurnLayoutBlocks.length === 1;
+  const turnCardNode = !isUser && turnView.kind !== "plain" ? (
+    <AssistantTurnCard
+      key={`${message.id}:assistant-turn`}
+      view={turnView}
+      artifactPanelState={artifactPanelState}
+      onOpenArtifact={onOpenArtifact}
+    />
+  ) : null;
 
-  const renderedMessageBlocks = canUseDefaultAgentTurnLayout ? (() => {
-    const defaultAgentBlock = defaultAgentTurnLayoutBlocks[0];
-    const promotedEntry = promotedDefaultAgentToolCallIds.has(String(defaultAgentBlock.invocation.toolCallId || ""))
-      ? primaryArtifactEntryForToolBlock(defaultAgentBlock, {
-        hasOpenArtifactHandler: Boolean(onOpenArtifact),
-        isComplete: isCompleteToolBlock(defaultAgentBlock),
-      })
-      : null;
-    if (promotedEntry) {
-      primaryArtifactRenderState.producerSelectedEntry = promotedEntry;
-    }
+  const renderedMessageBlocks = (() => {
+    if (!turnCardNode) return messageBlocks.map(renderBlockNode);
     const nodes: React.ReactNode[] = [];
+    let insertedTurnCard = false;
     for (const block of messageBlocks) {
-      if (block.type !== "text") continue;
-      const duplicate = block.duplicateOfToolOutput;
-      if (duplicate && promotedEntry && duplicate.artifactId === promotedEntry.artifactId) {
-        primaryArtifactRenderState.suppressedEntry = promotedEntry;
+      if (consumedBlockIds.has(block.id)) {
+        if (!insertedTurnCard) {
+          nodes.push(turnCardNode);
+          insertedTurnCard = true;
+        }
         continue;
       }
       nodes.push(renderBlockNode(block));
     }
-    if (promotedEntry) {
-      nodes.push(
-        <DefaultAgentTurnResultCard
-          key={`${defaultAgentBlock.id}-result-card`}
-          block={defaultAgentBlock}
-          onOpenArtifact={onOpenArtifact}
-        />,
-      );
+    if (!insertedTurnCard) {
+      nodes.push(turnCardNode);
     }
-    nodes.push(renderBlockNode(defaultAgentBlock));
     return nodes;
-  })() : messageBlocks.flatMap((block) => {
-    if (block.type === "text") {
-      const duplicate = block.duplicateOfToolOutput;
-      if (
-        duplicate
-        && shouldSuppressDuplicateTextBlock(block, visiblePrimaryArtifactEntryIds)
-      ) {
-        primaryArtifactRenderState.suppressedEntry = primaryArtifactRenderState.suppressedEntry
-          || visiblePrimaryArtifactEntries.get(duplicate.artifactId)
-          || null;
-        return [];
-      }
-    }
+  })();
 
-    const node = renderBlockNode(block);
-
-    if (block.type === "tool") {
-      const entry = primaryArtifactEntryForToolBlock(block, {
-        hasOpenArtifactHandler: Boolean(onOpenArtifact),
-        isComplete: isCompleteToolBlock(block),
-      });
-      if (entry) {
-        visiblePrimaryArtifactEntries.set(entry.artifactId, entry);
-        visiblePrimaryArtifactEntryIds.add(entry.artifactId);
-        if (block.primaryArtifactCandidate?.producerSelected) {
-          primaryArtifactRenderState.producerSelectedEntry = primaryArtifactRenderState.producerSelectedEntry || entry;
-        }
-      }
-    }
-
-    return [node];
-  });
-
-  const primaryArtifactAutoOpenEntry = primaryArtifactRenderState.suppressedEntry
-    || primaryArtifactRenderState.producerSelectedEntry;
   useEffect(() => {
     if (!onOpenArtifact) return;
-    if (!shouldAutoOpenPrimaryArtifactEntry(primaryArtifactAutoOpenEntry, {
-      isInitialHistoryMessage,
-      hydrated: Boolean(hydratedRef?.current),
-      artifactPanelOpen,
-      autoOpenBlocked: Boolean(primaryArtifactAutoOpenBlockedRef?.current),
-      alreadyAutoOpened: Boolean(
-        primaryArtifactAutoOpenEntry
-        && autoOpenedRef?.current?.has(primaryArtifactAutoOpenEntry.toolCallId),
-      ),
-    })) {
+    const candidate = turnView.autoOpenCandidate;
+    if (!candidate) return;
+    if (isInitialHistoryMessage) return;
+    if (!hydratedRef?.current) return;
+    if (primaryArtifactAutoOpenBlockedRef?.current) return;
+
+    const replacingOpenPanel = candidate.kind === "persisted_artifact"
+      && candidate.replacePanelKey
+      && artifactPanelState.panelKey === candidate.replacePanelKey;
+    if (candidate.kind === "persisted_artifact" && candidate.replacePanelKey && !replacingOpenPanel) return;
+    if (!replacingOpenPanel && artifactPanelState.isOpen) return;
+
+    if (candidate.kind === "live_preview") {
+      if (chatStatus !== "streaming" && chatStatus !== "submitted") return;
+      if (blockedLivePreviewIdsRef?.current?.has(candidate.livePreviewId)) return;
+      if (autoOpenedLivePreviewIdsRef?.current?.has(candidate.livePreviewId)) return;
+      autoOpenedLivePreviewIdsRef?.current?.add(candidate.livePreviewId);
+      onOpenArtifact(candidate.panelData);
       return;
     }
-    autoOpenedRef?.current?.add(primaryArtifactAutoOpenEntry.toolCallId);
-    onOpenArtifact(primaryArtifactAutoOpenEntry.panelData);
+
+    if (autoOpenedRef?.current?.has(candidate.panelKey) || autoOpenedRef?.current?.has(candidate.toolCallId)) return;
+    autoOpenedRef?.current?.add(candidate.panelKey);
+    autoOpenedRef?.current?.add(candidate.toolCallId);
+    onOpenArtifact(candidate.panelData);
   }, [
-    artifactPanelOpen,
+    artifactPanelState.isOpen,
+    artifactPanelState.panelKey,
     autoOpenedRef,
+    autoOpenedLivePreviewIdsRef,
+    blockedLivePreviewIdsRef,
+    chatStatus,
     hydratedRef,
     isInitialHistoryMessage,
     onOpenArtifact,
     primaryArtifactAutoOpenBlockedRef,
-    primaryArtifactAutoOpenEntry,
+    turnView.autoOpenCandidate,
   ]);
 
   return (
@@ -1675,8 +1440,8 @@ const MessageBubble = React.memo(function MessageBubble({
             )}
       >
         {renderedMessageBlocks}
-        {!isUser && hiddenPinnedRunDownloads.length > 0 ? (
-          <GeneratedFileDownloadStrip entries={hiddenPinnedRunDownloads} />
+        {!isUser && fallbackHiddenPinnedRunDownloads.length > 0 ? (
+          <GeneratedFileDownloadStrip entries={fallbackHiddenPinnedRunDownloads} />
         ) : null}
       </div>
 
@@ -1698,6 +1463,29 @@ const MessageBubble = React.memo(function MessageBubble({
   if (prev.isInitialHistoryMessage !== next.isInitialHistoryMessage) return false;
   if (prev.isStreaming !== next.isStreaming) return false; // streaming→complete must re-render for artifact parsing
   if (prev.artifactPanelOpen !== next.artifactPanelOpen) return false;
+  if (prev.artifactPanelState.isOpen !== next.artifactPanelState.isOpen) return false;
+  if (prev.artifactPanelState.panelKey !== next.artifactPanelState.panelKey) return false;
+  if (prev.artifactPanelState.artifactId !== next.artifactPanelState.artifactId) return false;
+  if (prev.artifactPanelState.livePreviewId !== next.artifactPanelState.livePreviewId) return false;
+  if (prev.artifactPanelState.sourceRunId !== next.artifactPanelState.sourceRunId) return false;
+  const prevPreview = prev.artifactPreviewByToolCallId || {};
+  const nextPreview = next.artifactPreviewByToolCallId || {};
+  if (prevPreview !== nextPreview) {
+    const prevKeys = Object.keys(prevPreview);
+    const nextKeys = Object.keys(nextPreview);
+    if (prevKeys.length !== nextKeys.length) return false;
+    for (const key of prevKeys) {
+      const left = prevPreview[key];
+      const right = nextPreview[key];
+      if (!right) return false;
+      if (left.previewId !== right.previewId) return false;
+      if (left.status !== right.status) return false;
+      if (left.canAutoOpen !== right.canAutoOpen) return false;
+      if (left.artifactId !== right.artifactId) return false;
+      if (left.lastSeq !== right.lastSeq) return false;
+      if (left.lastGoodContent !== right.lastGoodContent) return false;
+    }
+  }
   // runProgressByToolCall: compare by event count to avoid deep equality check
   const prevRP = prev.runProgressByToolCall;
   const nextRP = next.runProgressByToolCall;

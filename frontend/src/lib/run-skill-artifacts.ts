@@ -201,6 +201,33 @@ function _firstMeta(parsedResult: RunSkillResultPayload | null): ArtifactMeta | 
   return parsedResult.artifact_metas[0] || null;
 }
 
+export function artifactPanelTypeForContentType(
+  contentType?: string,
+): RunSkillPanelData["type"] {
+  if (contentType === "html") return "html";
+  if (contentType === "markdown") return "markdown";
+  if (contentType === "svg") return "svg";
+  if (contentType === "text") return "text";
+  return "text";
+}
+
+export function buildArtifactMetaPanelData(
+  meta: ArtifactMeta,
+  toolCallId: string,
+): RunSkillPanelData | null {
+  if (!meta || typeof meta.artifact_id !== "string" || !meta.artifact_id) return null;
+  return {
+    id: `artifact-${toolCallId}-${meta.artifact_id}`,
+    type: artifactPanelTypeForContentType(meta.content_type),
+    code: "",
+    language: meta.content_type || "text",
+    title: meta.title || "生成结果",
+    artifactId: meta.artifact_id,
+    currentVersion: meta.current_version,
+    editable: meta.editable,
+  };
+}
+
 function isPrimaryTextOutputMeta(parsedResult: RunSkillResultPayload, meta: ArtifactMeta | null): meta is ArtifactMeta {
   if (!meta) return false;
   if (!Array.isArray(parsedResult.artifact_metas) || parsedResult.artifact_metas.length !== 1) return false;
@@ -240,6 +267,25 @@ function hasMatchingProducerSelectedProjection(
     && projection.primary_artifact === true
     && projection.auto_open === true
     && projection.artifact_id === meta.artifact_id;
+}
+
+export function findProducerSelectedArtifactMeta(
+  parsedResult: RunSkillResultPayload | null,
+): ArtifactMeta | null {
+  if (!parsedResult) return null;
+  const projection = parsedResult.answer_projection;
+  if (!projection || typeof projection !== "object") return null;
+  if (projection.mode !== "summary_plus_artifact") return null;
+  if (projection.primary_artifact !== true) return null;
+  if (projection.auto_open !== true) return null;
+  if (typeof projection.artifact_id !== "string" || !projection.artifact_id) return null;
+  if (Array.isArray(parsedResult.artifacts) && parsedResult.artifacts.length > 0) return null;
+  const metas = Array.isArray(parsedResult.artifact_metas) ? parsedResult.artifact_metas : [];
+  return metas.find((meta) => (
+    meta.source_type === "job_run"
+    && meta.artifact_id === projection.artifact_id
+    && (meta.content_type === parsedResult.output_format || meta.content_type === "text" || meta.content_type === "markdown")
+  )) || null;
 }
 
 export function normalizeRichProjectionEntry(projection: NonNullable<RunSkillResultPayload["answer_projection"]>): RichArtifactEntry | null {
@@ -420,10 +466,11 @@ export function buildDefaultAgentProducerSelectedPanelData(
   toolCallId: string,
 ): RunSkillPanelData | null {
   if (!parsedResult || typeof parsedResult.output !== "string" || !parsedResult.output) return null;
-  const meta = _firstMeta(parsedResult);
   const outputFormat = parsedResult.output_format;
   if (outputFormat !== "markdown" && outputFormat !== "text") return null;
-  if (!isMatchingSingleJobRunMeta(parsedResult, meta, outputFormat)) return null;
+  const meta = findProducerSelectedArtifactMeta(parsedResult);
+  if (!meta) return null;
+  if (meta.content_type !== outputFormat) return null;
   if (!hasMatchingProducerSelectedProjection(parsedResult, meta)) return null;
   if (!isSubstantialTextOutput(parsedResult.output)) return null;
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Artifact,
   ArtifactHeader,
@@ -54,8 +54,6 @@ function PlateMarkdownRenderer(props: PlateMarkdownRendererProps) {
 }
 
 const FEATURE_PLATE = process.env.NEXT_PUBLIC_FEATURE_ARTIFACT_PLATE !== "false";
-/** Max markdown size for Plate readonly rendering (bytes) */
-const PLATE_READONLY_MAX = 200 * 1024;
 /** Max markdown size for Plate editing */
 const PLATE_EDIT_MAX = 100 * 1024;
 import { useArtifactMessaging } from "./useArtifactMessaging";
@@ -707,10 +705,6 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
               <div className="min-h-[400px] rounded-b-md p-4 ring-1 ring-inset ring-info-border">
                 <PlateMarkdownRenderer apiRef={plateApiRef} markdown={sourceContent} readOnly={false} enableAI />
               </div>
-            </div>
-          ) : FEATURE_PLATE && sourceContent.length <= PLATE_READONLY_MAX ? (
-            <div className="h-full overflow-y-auto overflow-x-hidden p-4">
-              <PlateMarkdownRenderer markdown={displayCode} readOnly />
             </div>
           ) : (
             <div className="h-full overflow-y-auto overflow-x-hidden p-4">

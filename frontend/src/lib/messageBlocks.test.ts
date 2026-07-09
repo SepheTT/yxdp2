@@ -1021,7 +1021,7 @@ test("missing artifact meta means no duplicate candidate", () => {
   }));
 });
 
-test("multiple artifact metas means no primary artifact candidate", () => {
+test("multiple artifact metas without producer selection means no primary artifact candidate", () => {
   const invocation: ToolInvocationLike = {
     toolCallId: "default-agent-1",
     toolName: "default_agent",
@@ -1032,6 +1032,30 @@ test("multiple artifact metas means no primary artifact candidate", () => {
   };
 
   assert(!primaryArtifactCandidate(invocation));
+});
+
+test("multiple artifact metas can use producer-selected primary artifact", () => {
+  const invocation: ToolInvocationLike = {
+    toolCallId: "default-agent-multi-primary",
+    toolName: "default_agent",
+    state: "result",
+    result: resultPayload({
+      artifact_metas: [
+        meta({ artifact_id: "art-a", title: "A" }),
+        meta({ artifact_id: "art-b", title: "B" }),
+      ],
+      answer_projection: {
+        mode: "summary_plus_artifact",
+        primary_artifact: true,
+        auto_open: true,
+        artifact_id: "art-b",
+      },
+    }),
+  };
+
+  const candidate = primaryArtifactCandidate(invocation);
+  assert(candidate?.artifactId === "art-b");
+  assert(candidate?.producerSelected === true);
 });
 
 test("empty artifact id means no primary artifact candidate", () => {

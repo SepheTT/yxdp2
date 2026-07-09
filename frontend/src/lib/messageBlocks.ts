@@ -4,6 +4,7 @@ import type { RunProgressState } from "./run-progress";
 import {
   buildDefaultAgentProducerSelectedPanelData,
   buildDefaultAgentRichPanelData,
+  findProducerSelectedArtifactMeta,
   buildRunSkillPanelData,
   isHiddenPinnedRunSkillPart,
   parseRunSkillResult,
@@ -223,7 +224,24 @@ export function primaryArtifactCandidate(
   }
 
   const metas = Array.isArray(parsed.artifact_metas) ? parsed.artifact_metas : [];
-  if (metas.length !== 1) return null;
+  if (metas.length !== 1) {
+    if (invocation.toolName === "default_agent") {
+      const meta = findProducerSelectedArtifactMeta(parsed);
+      const panelData = buildDefaultAgentProducerSelectedPanelData(parsed, toolCallId);
+      const runId = typeof parsed.run_id === "string" ? parsed.run_id : "";
+      if (meta && panelData && runId) {
+        return {
+          toolCallId,
+          artifactId: meta.artifact_id,
+          runId,
+          meta,
+          panelData,
+          producerSelected: true,
+        };
+      }
+    }
+    return null;
+  }
 
   const meta = metas[0];
   if (!meta || meta.source_type !== "job_run") return null;

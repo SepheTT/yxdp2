@@ -1,0 +1,837 @@
+import type { ArtifactPanelData } from "@/components/chat/ArtifactPanel";
+import {
+  buildArtifactMetaPanelData,
+  buildDefaultAgentProducerSelectedPanelData,
+  buildDefaultAgentRichPanelData,
+  buildDefaultAgentRichPanelDataFromProjection,
+  buildRunSkillAutoOpenPanelData,
+  buildRunSkillPanelData,
+  getRunSkillOutputDisplayType,
+  parseRunSkillResult,
+  type HiddenPinnedRunDownload,
+  type RunSkillArtifactFile,
+  type RunSkillOutputDisplayType,
+  type RunSkillResultPayload,
+} from "./run-skill-artifacts";
+import type { ArtifactMeta } from "./api";
+import {
+  liveArtifactPanelData,
+  persistedPanelDataFromPreview,
+  type LiveArtifactPreview,
+} from "./liveArtifactPreview";
+import type {
+  ChatMessageBlock,
+  ChatTextBlock,
+  ChatToolBlock,
+  MessageLike,
+} from "./messageBlocks";
+import type { RunProgressEvent, RunProgressState } from "./run-progress";
+
+export type TurnKind =
+  | "plain"
+  | "text_result"
+  | "artifact_result"
+  | "artifact_group"
+  | "activity"
+  | "error";
+
+export type TurnStatus =
+  | "running"
+  | "success"
+  | "partial_success"
+  | "failed"
+  | "blocked"
+  | "cancelled";
+
+export type ArtifactPanelState = {
+  isOpen: boolean;
+  panelKey?: string;
+  artifactId?: string;
+  livePreviewId?: string;
+  toolCallId?: string;
+  sourceRunId?: string;
+};
+
+export type TurnWarning = {
+  key: string;
+  text: string;
+  tone: "warning" | "error";
+};
+
+export type ActivityDetail = {
+  key: string;
+  title: string;
+  summary?: string;
+  status?: string;
+  tone?: "info" | "warning" | "error";
+};
+
+export type TurnAction =
+  | {
+      kind: "open_panel";
+      key: string;
+      label: string;
+      panelKey: string;
+      panelData: ArtifactPanelData;
+      artifactId?: string;
+      primary?: boolean;
+    }
+  | {
+      kind: "download";
+      key: string;
+      label: string;
+      runId: string;
+      path: string;
+      filename: string;
+      sizeBytes?: number;
+    }
+  | {
+      kind: "save";
+      key: string;
+      label: string;
+      runId: string;
+      path: string;
+      filename: string;
+    }
+  | {
+      kind: "copy";
+      key: string;
+      label: string;
+      text: string;
+    };
+
+export type TurnBody = {
+  key: string;
+  type: RunSkillOutputDisplayType;
+  content: string;
+  title?: string;
+  charCount?: number;
+};
+
+export type AutoOpenCandidate =
+  | {
+      kind: "live_preview";
+      panelKey: string;
+      toolCallId: string;
+      livePreviewId: string;
+      panelData: ArtifactPanelData;
+    }
+  | {
+      kind: "persisted_artifact";
+      panelKey: string;
+      toolCallId: string;
+      artifactId?: string;
+      panelData: ArtifactPanelData;
+      replacePanelKey?: string;
+    };
+
+export type AssistantTurnView = {
+  kind: TurnKind;
+  status: TurnStatus;
+  title?: string;
+  summary?: string;
+  bodies: TurnBody[];
+  primaryPanel?: ArtifactPanelData;
+  actions: TurnAction[];
+  activitySummary?: string;
+  activityDetails: ActivityDetail[];
+  warnings: TurnWarning[];
+  flags?: {
+    cancelledWithResult?: boolean;
+    runningWithResult?: boolean;
+    postCancelRemnant?: boolean;
+  };
+  autoOpenCandidate?: AutoOpenCandidate;
+  hiddenDownloads: HiddenPinnedRunDownload[];
+  consumedBlockIds: string[];
+  consumedToolCallIds: string[];
+  consumedHiddenDownloadKeys: string[];
+};
+
+export type DeriveAssistantTurnViewInput = {
+  message: MessageLike;
+  blocks: ChatMessageBlock[];
+  hiddenPinnedRunDownloads?: HiddenPinnedRunDownload[];
+  artifactPreviewByToolCallId?: Record<string, LiveArtifactPreview>;
+  artifactPanelState?: ArtifactPanelState;
+};
+
+type ToolAnalysis = {
+  block: ChatToolBlock;
+  toolCallId: string;
+  toolName: string;
+  parsed: RunSkillResultPayload | null;
+  panelData: ArtifactPanelData | null;
+  panels: ArtifactPanelData[];
+  artifacts: RunSkillArtifactFile[];
+  runId: string;
+  formattedOutput: string;
+  formattedOutputType: RunSkillOutputDisplayType | null;
+  shouldConsume: boolean;
+  hasUsableResult: boolean;
+  canAutoOpenPanel: ArtifactPanelData | null;
+  warnings: TurnWarning[];
+  details: ActivityDetail[];
+  statusHints: {
+    running: boolean;
+    failed: boolean;
+    blocked: boolean;
+    cancelled: boolean;
+    postCancelRemnant: boolean;
+  };
+};
+
+const TERMINAL_STATUSES = new Set(["success", "done", "completed", "succeeded", "failed", "error", "blocked", "cancelled"]);
+
+export function hiddenDownloadKey(runId: string, pathOrName: string): string {
+  return `${runId}\u0000${pathOrName}`;
+}
+
+export function panelKeyForArtifact(artifactId: string): string {
+  return `artifact:${artifactId}`;
+}
+
+export function panelKeyForLivePreview(previewId: string): string {
+  return `live:${previewId}`;
+}
+
+export function panelKeyForRunFile(runId: string, pathOrName: string): string {
+  return `run:${runId}:${pathOrName}`;
+}
+
+export function panelKeyForPanelData(data?: ArtifactPanelData | null): string | undefined {
+  if (!data) return undefined;
+  if (data.livePreviewId) return panelKeyForLivePreview(data.livePreviewId);
+  if (data.artifactId && !data.artifactId.startsWith("live-")) return panelKeyForArtifact(data.artifactId);
+  if (data.storedArtifact?.runId && data.storedArtifact.filename) {
+    return panelKeyForRunFile(data.storedArtifact.runId, data.storedArtifact.filename);
+  }
+  return data.id ? `panel:${data.id}` : undefined;
+}
+
+function cleanString(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {};
+}
+
+function textBlocks(blocks: ChatMessageBlock[]): ChatTextBlock[] {
+  return blocks.filter((block): block is ChatTextBlock => block.type === "text");
+}
+
+function toolBlocks(blocks: ChatMessageBlock[]): ChatToolBlock[] {
+  return blocks.filter((block): block is ChatToolBlock => block.type === "tool");
+}
+
+function toolCallIdOf(block: ChatToolBlock): string {
+  return cleanString(block.invocation.toolCallId) || block.id;
+}
+
+function isRecognizedTurnTool(block: ChatToolBlock): boolean {
+  const name = cleanString(block.invocation.toolName);
+  return name === "default_agent" || name === "run_skill";
+}
+
+function isRunningInvocation(block: ChatToolBlock): boolean {
+  const state = cleanString(block.invocation.state).toLowerCase();
+  if (state && state !== "result") return true;
+  const status = cleanString(block.runProgress?.status).toLowerCase();
+  return Boolean(status && !TERMINAL_STATUSES.has(status));
+}
+
+function warning(key: string, text: string, tone: TurnWarning["tone"] = "warning"): TurnWarning | null {
+  const cleaned = cleanString(text);
+  return cleaned ? { key, text: cleaned, tone } : null;
+}
+
+function detail(key: string, title: string, summary?: string, status?: string, tone: ActivityDetail["tone"] = "info"): ActivityDetail | null {
+  const cleanedTitle = cleanString(title);
+  if (!cleanedTitle) return null;
+  return {
+    key,
+    title: cleanedTitle,
+    summary: cleanString(summary) || undefined,
+    status: cleanString(status) || undefined,
+    tone,
+  };
+}
+
+function uniqueByKey<T extends { key: string }>(items: T[]): T[] {
+  const seen = new Set<string>();
+  const result: T[] = [];
+  for (const item of items) {
+    if (seen.has(item.key)) continue;
+    seen.add(item.key);
+    result.push(item);
+  }
+  return result;
+}
+
+function firstMarkdownHeading(text: string): string {
+  const match = text.match(/^\s{0,3}#{1,3}\s+(.+)$/m);
+  return match?.[1]?.replace(/[*_`#]/g, "").trim() || "";
+}
+
+function summarizeText(text: string, max = 220): string {
+  const lines = text
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith("| ---") && !/^#{1,6}\s/.test(line));
+  const joined = lines.join(" ").replace(/\s+/g, " ").trim();
+  if (joined.length <= max) return joined;
+  return `${joined.slice(0, max - 1).trim()}…`;
+}
+
+function isGenericPanelTitle(value: string | undefined): boolean {
+  const title = cleanString(value);
+  return !title || title === "助手" || title === "Default Agent 输出" || title === "生成结果" || title === "技能输出";
+}
+
+function panelFromMeta(meta: ArtifactMeta, toolCallId: string): ArtifactPanelData | null {
+  return buildArtifactMetaPanelData(meta, toolCallId);
+}
+
+function panelsFromMetas(parsed: RunSkillResultPayload | null, toolCallId: string): ArtifactPanelData[] {
+  const metas = Array.isArray(parsed?.artifact_metas) ? parsed!.artifact_metas : [];
+  return metas
+    .map((meta) => panelFromMeta(meta, toolCallId))
+    .filter((panel): panel is ArtifactPanelData => Boolean(panel));
+}
+
+function samePanel(left: ArtifactPanelData, right: ArtifactPanelData): boolean {
+  const leftKey = panelKeyForPanelData(left);
+  const rightKey = panelKeyForPanelData(right);
+  return Boolean(leftKey && rightKey && leftKey === rightKey);
+}
+
+function addPanelUnique(panels: ArtifactPanelData[], panel: ArtifactPanelData | null | undefined): void {
+  if (!panel) return;
+  if (panels.some((existing) => samePanel(existing, panel))) return;
+  panels.push(panel);
+}
+
+function panelFromFinalizedPreview(preview: LiveArtifactPreview): ArtifactPanelData | null {
+  const projection = preview.projectionMode === "rich_summary_plus_artifact" && preview.richArtifacts?.length
+    ? {
+        mode: preview.projectionMode,
+        primary_artifact: true,
+        artifact_id: preview.artifactId,
+        rich_primary_id: preview.richPrimaryId,
+        rich_artifacts: preview.richArtifacts,
+      }
+    : null;
+  const richPanel = projection
+    ? buildDefaultAgentRichPanelDataFromProjection(projection, preview.toolCallId, preview.runId)
+    : null;
+  if (richPanel?.richArtifact?.renderer === "document.v1") return richPanel;
+  return persistedPanelDataFromPreview(preview);
+}
+
+function panelForPreview(preview?: LiveArtifactPreview): ArtifactPanelData | null {
+  if (!preview) return null;
+  if (preview.status === "finalized") return panelFromFinalizedPreview(preview);
+  return liveArtifactPanelData(preview);
+}
+
+function traceSteps(parsed: RunSkillResultPayload | null): Record<string, unknown>[] {
+  const trace = asRecord((parsed as Record<string, unknown> | null)?.trace);
+  const steps = trace.steps;
+  return Array.isArray(steps)
+    ? steps.filter((step): step is Record<string, unknown> => Boolean(step && typeof step === "object" && !Array.isArray(step)))
+    : [];
+}
+
+function eventTitle(event: RunProgressEvent): string {
+  const payload = asRecord(event.payload);
+  return cleanString(payload.display_title)
+    || cleanString(event.label)
+    || cleanString(event.event_type)
+    || "执行步骤";
+}
+
+function eventSummary(event: RunProgressEvent): string {
+  const payload = asRecord(event.payload);
+  return cleanString(payload.display_summary) || cleanString(event.detail);
+}
+
+function statusTone(status: string): ActivityDetail["tone"] {
+  if (["error", "failed", "blocked"].includes(status)) return "error";
+  if (status === "cancelled" || status === "warning") return "warning";
+  return "info";
+}
+
+function progressWarnings(block: ChatToolBlock, toolCallId: string): TurnWarning[] {
+  const events = block.runProgress?.events ?? [];
+  return events.flatMap((event) => {
+    const status = cleanString(event.status).toLowerCase();
+    if (!["error", "failed", "blocked", "cancelled"].includes(status)) return [];
+    const text = eventSummary(event) || eventTitle(event);
+    const item = warning(`${toolCallId}:event-warning:${event.seq}`, text, status === "cancelled" ? "warning" : "error");
+    return item ? [item] : [];
+  });
+}
+
+function progressDetails(block: ChatToolBlock, toolCallId: string): ActivityDetail[] {
+  const events = block.runProgress?.events ?? [];
+  return events.slice(-8).flatMap((event) => {
+    const status = cleanString(event.status).toLowerCase();
+    const item = detail(
+      `${toolCallId}:event:${event.seq}`,
+      eventTitle(event),
+      eventSummary(event),
+      status,
+      statusTone(status),
+    );
+    return item ? [item] : [];
+  });
+}
+
+function traceWarnings(parsed: RunSkillResultPayload | null, toolCallId: string): TurnWarning[] {
+  return traceSteps(parsed).flatMap((step, index) => {
+    const status = cleanString(step.status).toLowerCase();
+    const code = cleanString(step.code) || cleanString(step.error_code);
+    if (status !== "failed" && status !== "error" && !code) return [];
+    const text = cleanString(step.safety_summary)
+      || cleanString(step.display_summary)
+      || cleanString(step.detail)
+      || cleanString(step.reason)
+      || cleanString(step.url)
+      || cleanString(step.tool)
+      || code;
+    const item = warning(`${toolCallId}:trace-warning:${index}`, text, status === "failed" || status === "error" ? "error" : "warning");
+    return item ? [item] : [];
+  });
+}
+
+function traceDetails(parsed: RunSkillResultPayload | null, toolCallId: string): ActivityDetail[] {
+  return traceSteps(parsed).slice(-8).flatMap((step, index) => {
+    const status = cleanString(step.status).toLowerCase();
+    const tool = cleanString(step.tool) || cleanString(step.name) || `步骤 ${index + 1}`;
+    const summary = cleanString(step.safety_summary)
+      || cleanString(step.display_summary)
+      || cleanString(step.detail)
+      || cleanString(step.url);
+    const item = detail(`${toolCallId}:trace:${index}`, tool, summary, status, statusTone(status));
+    return item ? [item] : [];
+  });
+}
+
+function parsedWarnings(parsed: RunSkillResultPayload | null, toolCallId: string): TurnWarning[] {
+  const warnings = Array.isArray(parsed?.warnings) ? parsed!.warnings : [];
+  return warnings.flatMap((item, index) => {
+    const value = warning(`${toolCallId}:warning:${index}`, item);
+    return value ? [value] : [];
+  });
+}
+
+function runStatusHints(block: ChatToolBlock, parsed: RunSkillResultPayload | null): ToolAnalysis["statusHints"] {
+  const status = cleanString(block.runProgress?.status).toLowerCase();
+  const events = block.runProgress?.events ?? [];
+  const eventStatuses = events.map((event) => cleanString(event.status).toLowerCase());
+  const trace = traceSteps(parsed);
+  const traceStatuses = trace.map((step) => cleanString(step.status).toLowerCase());
+  return {
+    running: isRunningInvocation(block),
+    failed: status === "failed" || status === "error" || eventStatuses.some((item) => item === "failed" || item === "error") || traceStatuses.some((item) => item === "failed" || item === "error"),
+    blocked: status === "blocked" || eventStatuses.includes("blocked"),
+    cancelled: status === "cancelled" || eventStatuses.includes("cancelled"),
+    postCancelRemnant: status === "cancelled" && cleanString(block.invocation.state) === "result",
+  };
+}
+
+function analyzeTool(
+  block: ChatToolBlock,
+  preview?: LiveArtifactPreview,
+): ToolAnalysis {
+  const toolCallId = toolCallIdOf(block);
+  const toolName = cleanString(block.invocation.toolName);
+  const parsed = parseRunSkillResult(block.invocation.result);
+  const panels: ArtifactPanelData[] = [];
+
+  addPanelUnique(panels, preview ? panelForPreview(preview) : null);
+  addPanelUnique(panels, toolName === "default_agent" ? buildDefaultAgentRichPanelData(parsed, toolCallId) : null);
+  addPanelUnique(panels, toolName === "default_agent" ? buildDefaultAgentProducerSelectedPanelData(parsed, toolCallId) : null);
+  addPanelUnique(panels, buildRunSkillPanelData(parsed, toolCallId));
+  for (const panel of panelsFromMetas(parsed, toolCallId)) {
+    addPanelUnique(panels, panel);
+  }
+
+  const panelData = panels[0] || null;
+  const artifacts = Array.isArray(parsed?.artifacts) ? parsed!.artifacts : [];
+  const runId = cleanString(parsed?.run_id) || cleanString(panelData?.storedArtifact?.runId) || cleanString(preview?.runId);
+  const formattedOutput = typeof parsed?.output === "string" ? parsed.output : "";
+  const formattedOutputType = getRunSkillOutputDisplayType(parsed);
+  const warnings = uniqueByKey([
+    ...parsedWarnings(parsed, toolCallId),
+    ...traceWarnings(parsed, toolCallId),
+    ...progressWarnings(block, toolCallId),
+  ]);
+  const details = uniqueByKey([
+    ...traceDetails(parsed, toolCallId),
+    ...progressDetails(block, toolCallId),
+  ]);
+  const statusHints = runStatusHints(block, parsed);
+  const hasUsableResult = Boolean(
+    panels.length > 0
+    || artifacts.length > 0
+    || formattedOutput
+    || parsed?.inline_artifact
+    || (preview && preview.status !== "error" && preview.status !== "cancelled")
+  );
+  const hasRecognizedPayload = Boolean(parsed || block.runProgress || preview);
+  const shouldConsume = isRecognizedTurnTool(block)
+    && !block.hiddenPinnedRun
+    && (
+      hasUsableResult
+      || warnings.length > 0
+      || details.length > 0
+      || statusHints.running
+      || statusHints.failed
+      || statusHints.blocked
+      || statusHints.cancelled
+      || (toolName === "default_agent" && hasRecognizedPayload)
+    );
+  const canAutoOpenPanel = parsed
+    ? buildRunSkillAutoOpenPanelData(parsed, toolCallId)
+    : null;
+
+  return {
+    block,
+    toolCallId,
+    toolName,
+    parsed,
+    panelData,
+    panels,
+    artifacts,
+    runId,
+    formattedOutput,
+    formattedOutputType,
+    shouldConsume,
+    hasUsableResult,
+    canAutoOpenPanel,
+    warnings,
+    details,
+    statusHints,
+  };
+}
+
+function addFileActions(
+  actions: TurnAction[],
+  runId: string,
+  artifact: RunSkillArtifactFile,
+): string {
+  const path = artifact.path || artifact.name;
+  const key = hiddenDownloadKey(runId, path);
+  if (!runId || !path) return key;
+  if (!actions.some((action) => action.key === `download:${key}`)) {
+    actions.push({
+      kind: "download",
+      key: `download:${key}`,
+      label: artifact.name,
+      runId,
+      path,
+      filename: artifact.name,
+      sizeBytes: artifact.size_bytes,
+    });
+  }
+  if (!actions.some((action) => action.key === `save:${key}`)) {
+    actions.push({
+      kind: "save",
+      key: `save:${key}`,
+      label: "保存到资料库",
+      runId,
+      path,
+      filename: artifact.name,
+    });
+  }
+  return key;
+}
+
+function addPanelAction(
+  actions: TurnAction[],
+  panelData: ArtifactPanelData,
+  primary: boolean,
+): void {
+  const panelKey = panelKeyForPanelData(panelData);
+  if (!panelKey) return;
+  if (actions.some((action) => action.kind === "open_panel" && action.panelKey === panelKey)) return;
+  actions.push({
+    kind: "open_panel",
+    key: `open:${panelKey}`,
+    label: primary ? "打开文档" : panelData.title || "打开",
+    panelKey,
+    panelData,
+    artifactId: panelData.artifactId,
+    primary,
+  });
+}
+
+function textSummaryFromBlocks(blocks: ChatTextBlock[]): string {
+  return summarizeText(blocks.map((block) => block.text).join("\n\n"));
+}
+
+function bodyFromTool(tool: ToolAnalysis): TurnBody | null {
+  if (tool.toolName !== "run_skill") return null;
+  if (!tool.formattedOutput || !tool.formattedOutputType) return null;
+  if (tool.panels.length > 0) return null;
+  return {
+    key: `${tool.toolCallId}:formatted-output`,
+    type: tool.formattedOutputType,
+    content: tool.formattedOutput,
+    title: cleanString(tool.parsed?.skill_name) || "技能输出",
+    charCount: tool.formattedOutput.length,
+  };
+}
+
+function autoOpenForPreview(
+  preview: LiveArtifactPreview | undefined,
+  panelState: ArtifactPanelState,
+): AutoOpenCandidate | undefined {
+  if (!preview) return undefined;
+  if (preview.status !== "finalized" && preview.canAutoOpen) {
+    return {
+      kind: "live_preview",
+      panelKey: panelKeyForLivePreview(preview.previewId),
+      toolCallId: preview.toolCallId,
+      livePreviewId: preview.previewId,
+      panelData: liveArtifactPanelData(preview),
+    };
+  }
+  if (preview.status === "finalized") {
+    const panelData = panelFromFinalizedPreview(preview);
+    const panelKey = panelKeyForPanelData(panelData);
+    if (!panelData || !panelKey) return undefined;
+    const livePanelKey = panelKeyForLivePreview(preview.previewId);
+    if (panelState.panelKey === livePanelKey) {
+      return {
+        kind: "persisted_artifact",
+        panelKey,
+        toolCallId: preview.toolCallId,
+        artifactId: preview.artifactId,
+        panelData,
+        replacePanelKey: panelState.panelKey === livePanelKey ? livePanelKey : undefined,
+      };
+    }
+  }
+  return undefined;
+}
+
+function autoOpenForPanel(tool: ToolAnalysis): AutoOpenCandidate | undefined {
+  const panel = tool.canAutoOpenPanel || tool.panelData;
+  if (!panel) return undefined;
+  const panelKey = panelKeyForPanelData(panel);
+  if (!panelKey) return undefined;
+  const projection = tool.parsed?.answer_projection;
+  const producerSelected = projection?.primary_artifact === true
+    && projection.auto_open === true
+    && (!projection.artifact_id || projection.artifact_id === panel.artifactId);
+  if (tool.toolName === "run_skill" && tool.canAutoOpenPanel) {
+    return {
+      kind: "persisted_artifact",
+      panelKey,
+      toolCallId: tool.toolCallId,
+      artifactId: panel.artifactId,
+      panelData: panel,
+    };
+  }
+  if (tool.toolName === "default_agent" && producerSelected) {
+    return {
+      kind: "persisted_artifact",
+      panelKey,
+      toolCallId: tool.toolCallId,
+      artifactId: panel.artifactId,
+      panelData: panel,
+    };
+  }
+  return undefined;
+}
+
+function deriveStatus(params: {
+  hasUsableResult: boolean;
+  warnings: TurnWarning[];
+  tools: ToolAnalysis[];
+}): { status: TurnStatus; flags: AssistantTurnView["flags"] } {
+  const { hasUsableResult, warnings, tools } = params;
+  const running = tools.some((tool) => tool.statusHints.running);
+  const cancelled = tools.some((tool) => tool.statusHints.cancelled);
+  const blocked = tools.some((tool) => tool.statusHints.blocked);
+  const failed = tools.some((tool) => tool.statusHints.failed);
+  const postCancelRemnant = tools.some((tool) => tool.statusHints.postCancelRemnant);
+  const flags: AssistantTurnView["flags"] = {};
+
+  if (running && !hasUsableResult) return { status: "running", flags };
+  if (running && hasUsableResult) {
+    flags.runningWithResult = true;
+    return { status: "running", flags };
+  }
+  if (cancelled && hasUsableResult) {
+    flags.cancelledWithResult = true;
+    if (postCancelRemnant) flags.postCancelRemnant = true;
+    return { status: "partial_success", flags };
+  }
+  if (cancelled && !hasUsableResult) return { status: "cancelled", flags };
+  if ((failed || blocked) && hasUsableResult) return { status: "partial_success", flags };
+  if (blocked) return { status: "blocked", flags };
+  if (failed) return { status: "failed", flags };
+  if (warnings.length > 0 && hasUsableResult) return { status: "partial_success", flags };
+  return { status: "success", flags };
+}
+
+function statusTitle(status: TurnStatus): string {
+  if (status === "running") return "正在处理你的请求";
+  if (status === "partial_success") return "已生成结果，部分步骤受限";
+  if (status === "blocked") return "需要更多信息";
+  if (status === "failed") return "未能完成";
+  if (status === "cancelled") return "已停止处理";
+  return "已生成结果";
+}
+
+export function deriveAssistantTurnView(input: DeriveAssistantTurnViewInput): AssistantTurnView {
+  const hiddenDownloads = input.hiddenPinnedRunDownloads ?? [];
+  const panelState = input.artifactPanelState ?? { isOpen: false };
+  const assistantText = textBlocks(input.blocks).filter((block) => cleanString(block.text));
+  const allToolBlocks = toolBlocks(input.blocks);
+  const previews = input.artifactPreviewByToolCallId ?? {};
+  const analyses = allToolBlocks
+    .filter((block) => isRecognizedTurnTool(block))
+    .map((block) => analyzeTool(block, previews[toolCallIdOf(block)]));
+  const consumedTools = analyses.filter((tool) => tool.shouldConsume);
+  const hasConsumedTool = consumedTools.length > 0;
+
+  const actions: TurnAction[] = [];
+  const panels: ArtifactPanelData[] = [];
+  const consumedHiddenDownloadKeys: string[] = [];
+  const artifactUnitKeys = new Set<string>();
+
+  for (const tool of consumedTools) {
+    for (const panel of tool.panels) {
+      addPanelUnique(panels, panel);
+      const panelKey = panelKeyForPanelData(panel);
+      if (panelKey) artifactUnitKeys.add(`panel:${panelKey}`);
+    }
+    for (const artifact of tool.artifacts) {
+      addFileActions(actions, tool.runId, artifact);
+      artifactUnitKeys.add(`file:${hiddenDownloadKey(tool.runId, artifact.path || artifact.name)}`);
+    }
+    if (tool.panelData?.storedArtifact) {
+      addFileActions(actions, tool.panelData.storedArtifact.runId, {
+        name: tool.panelData.storedArtifact.filename,
+        path: tool.panelData.storedArtifact.filename,
+      });
+    }
+  }
+
+  for (const entry of hiddenDownloads) {
+    for (const artifact of entry.artifacts) {
+      const key = addFileActions(actions, entry.runId, artifact);
+      consumedHiddenDownloadKeys.push(key);
+      artifactUnitKeys.add(`file:${key}`);
+    }
+  }
+
+  const primaryPanel = panels[0] || null;
+  if (primaryPanel) {
+    addPanelAction(actions, primaryPanel, true);
+  }
+  for (const panel of panels.slice(1)) {
+    addPanelAction(actions, panel, false);
+  }
+
+  const warnings = uniqueByKey(consumedTools.flatMap((tool) => tool.warnings));
+  const activityDetails = uniqueByKey(consumedTools.flatMap((tool) => tool.details));
+  const bodies = consumedTools.map(bodyFromTool).filter((body): body is TurnBody => Boolean(body));
+  const summaryFromText = textSummaryFromBlocks(assistantText);
+  const outputSummary = summarizeText(consumedTools.map((tool) => tool.formattedOutput).filter(Boolean).join("\n\n"));
+  const summary = summaryFromText || (bodies.length > 0 ? "" : outputSummary) || undefined;
+  const hasArtifactGroup = artifactUnitKeys.size > 1;
+  const hasArtifactResult = artifactUnitKeys.size > 0;
+  const hasUsableResult = Boolean(
+    primaryPanel
+    || hasArtifactResult
+    || summary
+    || bodies.length > 0
+    || consumedTools.some((tool) => tool.hasUsableResult)
+  );
+  const { status, flags } = deriveStatus({ hasUsableResult, warnings, tools: consumedTools });
+
+  const plainEligible = input.message.role === "assistant"
+    && !hasConsumedTool
+    && warnings.length === 0
+    && panels.length === 0
+    && actions.length === 0
+    && activityDetails.length === 0
+    && hiddenDownloads.length === 0;
+
+  const consumedBlockIds = new Set<string>();
+  const consumedToolCallIds = new Set<string>();
+  if (!plainEligible) {
+    for (const tool of consumedTools) {
+      consumedBlockIds.add(tool.block.id);
+      consumedToolCallIds.add(tool.toolCallId);
+    }
+    if (hasConsumedTool || hasUsableResult || warnings.length > 0 || hiddenDownloads.length > 0) {
+      for (const block of assistantText) {
+        consumedBlockIds.add(block.id);
+      }
+    }
+    for (const block of allToolBlocks) {
+      if (block.hiddenPinnedRun && hiddenDownloads.some((entry) => entry.toolCallId === toolCallIdOf(block))) {
+        consumedBlockIds.add(block.id);
+        consumedToolCallIds.add(toolCallIdOf(block));
+      }
+    }
+  }
+
+  let kind: TurnKind = "plain";
+  if (!plainEligible) {
+    if ((status === "failed" || status === "blocked" || status === "cancelled") && !hasUsableResult) {
+      kind = "error";
+    } else if (hasArtifactGroup) {
+      kind = "artifact_group";
+    } else if (primaryPanel || hasArtifactResult) {
+      kind = "artifact_result";
+    } else if (hasUsableResult) {
+      kind = "text_result";
+    } else if (hasConsumedTool || activityDetails.length > 0) {
+      kind = "activity";
+    }
+  }
+
+  const firstPreviewCandidate = consumedTools
+    .map((tool) => autoOpenForPreview(previews[tool.toolCallId], panelState))
+    .find(Boolean);
+  const firstPanelCandidate = panels.length <= 1
+    ? consumedTools.map(autoOpenForPanel).find(Boolean)
+    : undefined;
+  const headingTitle = firstMarkdownHeading(consumedTools.map((tool) => tool.formattedOutput).find(Boolean) || "");
+  const title = headingTitle && isGenericPanelTitle(primaryPanel?.title)
+    ? headingTitle
+    : primaryPanel?.title
+    || headingTitle
+    || (hasArtifactGroup ? `已生成 ${artifactUnitKeys.size} 个结果` : undefined)
+    || statusTitle(status);
+
+  return {
+    kind,
+    status,
+    title,
+    summary,
+    bodies,
+    primaryPanel: primaryPanel || undefined,
+    actions,
+    activitySummary: activityDetails[activityDetails.length - 1]?.summary || activityDetails[activityDetails.length - 1]?.title,
+    activityDetails,
+    warnings,
+    flags,
+    autoOpenCandidate: firstPreviewCandidate || firstPanelCandidate,
+    hiddenDownloads,
+    consumedBlockIds: Array.from(consumedBlockIds),
+    consumedToolCallIds: Array.from(consumedToolCallIds),
+    consumedHiddenDownloadKeys: Array.from(new Set(consumedHiddenDownloadKeys)),
+  };
+}
