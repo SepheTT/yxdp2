@@ -33,6 +33,15 @@
   "local_only_artifact_dir": "tasks/document-distillation-distillation0-anti-seizure-adr-real-run-local-only",
   "note": "Full source excerpts, raw output, parsed items, and reviewer decisions are local-only because source licensing is not cleared.",
   "parsed_item_count": 10,
+  "provenance_attestation": {
+    "distiller_session_id": "codex_gpt5_independent_distillation_agent",
+    "model_or_agent_used": "Codex GPT-5 independent distillation agent",
+    "prompt_hash": "sha256:1453122ff2c4662da276f2bfeeee4a0d1e9758d229c54212c29a3e1817326b35",
+    "raw_output_hash": "sha256:2f117fef5b6467bc934acb30d3e8e470462084c81ded62045c414c67d3b0f0bd",
+    "reviewer_id": "codex_gpt5_independent_review_agent_distillation0_second_run",
+    "reviewer_session_id": "codex_gpt5_independent_review_agent_distillation0_second_run_20260709",
+    "source_packet_hash": "sha256:dfb41ddcd4ee083fb11739531e0d9f60ac8cfd25104196168e079c758e6e1a51"
+  },
   "raw_outputs_are_external_model_capture": true,
   "raw_pdf_ingestion_proven": false,
   "reject_count": 0,

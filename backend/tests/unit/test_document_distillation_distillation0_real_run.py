@@ -78,6 +78,15 @@ class DocumentDistillation0RealRunTests(unittest.TestCase):
                 self.assertNotIn("raw_output_file_contents", summary)
                 self.assertFalse(summary["cross_document_generality"])
                 self.assertFalse(summary["raw_pdf_ingestion_proven"])
+                attestation = summary["provenance_attestation"]
+                for key in ["prompt_hash", "source_packet_hash", "raw_output_hash"]:
+                    self.assertTrue(attestation[key].startswith("sha256:"))
+                    self.assertEqual(attestation[key], quality[key])
+                self.assertEqual(attestation["distiller_session_id"], quality["distiller_session_id"])
+                self.assertEqual(attestation["reviewer_session_id"], quality["reviewer_session_id"])
+                self.assertNotEqual(attestation["distiller_session_id"], attestation["reviewer_session_id"])
+                self.assertEqual(attestation["model_or_agent_used"], quality["model_or_agent_used"])
+                self.assertEqual(attestation["reviewer_id"], quality["reviewer_id"])
 
     def test_validator_rejects_receipt_hash_mismatch_same_session_review_and_bad_accepted_quote(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:

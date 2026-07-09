@@ -141,6 +141,11 @@ def load_manifest(run_dir: Path) -> dict[str, Any]:
         raise AssertionError("source_packet_hash mismatch")
     if sha256_uri_bytes(prompt_path.read_bytes()) != manifest["prompt_hash"]:
         raise AssertionError("prompt_hash mismatch")
+    if not (manifest.get("source_title") or manifest.get("source_document")):
+        packet_text = packet_path.read_text(encoding="utf-8")
+        title_match = re.search(r"^- source_title:\s*(.+)$", packet_text, flags=re.MULTILINE)
+        if title_match:
+            manifest["source_title"] = title_match.group(1).strip()
     return manifest
 
 
@@ -478,6 +483,11 @@ def compute_quality(run_dir: Path) -> dict[str, Any]:
         "raw_output_captured": True,
         "raw_outputs_are_external_model_capture": True,
         "reviewer_decisions_are_independent": True,
+        "prompt_hash": manifest["prompt_hash"],
+        "source_packet_hash": manifest["source_packet_hash"],
+        "raw_output_hash": receipt["raw_output_hash"],
+        "distiller_session_id": receipt["distiller_session_id"],
+        "reviewer_session_id": decisions_payload["reviewer_session_id"],
         "model_or_agent_used": receipt["model_or_agent"],
         "reviewer_id": decisions_payload["reviewer_id"],
         "parsed_item_count": total,
@@ -574,6 +584,15 @@ def write_redacted_summary(run_dir: Path, quality: dict[str, Any], output_path: 
         "hard_gates": quality["hard_gates"],
         "go_qualified": quality["go_qualified"],
         "limits": quality["limits"],
+        "provenance_attestation": {
+            "prompt_hash": quality["prompt_hash"],
+            "source_packet_hash": quality["source_packet_hash"],
+            "raw_output_hash": quality["raw_output_hash"],
+            "distiller_session_id": quality["distiller_session_id"],
+            "reviewer_session_id": quality["reviewer_session_id"],
+            "model_or_agent_used": quality["model_or_agent_used"],
+            "reviewer_id": quality["reviewer_id"],
+        },
         "local_only_artifact_dir": _rel(run_dir),
         "note": "Full source excerpts, raw output, parsed items, and reviewer decisions are local-only because source licensing is not cleared.",
     }
