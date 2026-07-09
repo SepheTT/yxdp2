@@ -6,6 +6,7 @@ import tempfile
 import unittest
 import uuid
 from pathlib import Path
+from unittest.mock import patch
 
 from app.core.database import fetch_one, get_conn
 from app.services.knowledge_item_service import (
@@ -175,6 +176,58 @@ class WorkbenchKnowledgeStagingImportTests(unittest.TestCase):
             self.assertEqual(fetch_one(conn, "SELECT count(*) AS count FROM knowledge_items")["count"], 0)
             self.assertEqual(fetch_one(conn, "SELECT count(*) AS count FROM evidence_capsules")["count"], 0)
 
+    def test_same_session_review_fails_before_import_rows(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            copied = Path(tmpdir) / "run"
+            shutil.copytree(ANTI_SEIZURE_RUN_DIR, copied)
+            manifest = _json(copied / "source_manifest.json")
+            receipt = _json(copied / "raw_model_outputs" / f"{manifest['source_id']}.receipt.json")
+            decisions_path = copied / "reviewer_decisions" / f"{manifest['source_id']}.reviewer_decisions.json"
+            decisions = _json(decisions_path)
+            decisions["reviewer_session_id"] = receipt["distiller_session_id"]
+            decisions_path.write_text(json.dumps(decisions, ensure_ascii=False, indent=2), encoding="utf-8")
+
+            with get_conn() as conn:
+                with self.assertRaisesRegex(AssertionError, "reviewer session must differ"):
+                    import_workbench_run_to_knowledge_staging(conn, copied)
+                conn.rollback()
+
+        with get_conn() as conn:
+            self.assertEqual(fetch_one(conn, "SELECT count(*) AS count FROM knowledge_items")["count"], 0)
+            self.assertEqual(fetch_one(conn, "SELECT count(*) AS count FROM evidence_capsules")["count"], 0)
+
+    def test_bad_item_quote_hash_fails_before_import_rows(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            copied = Path(tmpdir) / "run"
+            shutil.copytree(ANTI_SEIZURE_RUN_DIR, copied)
+            items_path = copied / "knowledge_item_drafts.json"
+            items = _json(items_path)
+            items["items"][0]["source_refs"][0]["quote_hash"] = "sha256:bad"
+            items_path.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
+
+            with get_conn() as conn:
+                with self.assertRaisesRegex(AssertionError, "accepted item bad quote hash"):
+                    import_workbench_run_to_knowledge_staging(conn, copied)
+                conn.rollback()
+
+        with get_conn() as conn:
+            self.assertEqual(fetch_one(conn, "SELECT count(*) AS count FROM knowledge_items")["count"], 0)
+            self.assertEqual(fetch_one(conn, "SELECT count(*) AS count FROM evidence_capsules")["count"], 0)
+
+    def test_tracked_local_only_artifacts_fail_before_import_rows(self) -> None:
+        with get_conn() as conn:
+            with patch(
+                "app.services.knowledge_item_service._git_tracked_files_under",
+                return_value=["tasks/document-distillation-distillation0-anti-seizure-adr-real-run-local-only/source_manifest.json"],
+            ):
+                with self.assertRaisesRegex(ValueError, "local_only_artifacts_tracked"):
+                    import_workbench_run_to_knowledge_staging(conn, ANTI_SEIZURE_RUN_DIR)
+                conn.rollback()
+
+        with get_conn() as conn:
+            self.assertEqual(fetch_one(conn, "SELECT count(*) AS count FROM knowledge_items")["count"], 0)
+            self.assertEqual(fetch_one(conn, "SELECT count(*) AS count FROM evidence_capsules")["count"], 0)
+
     def test_reimport_preserves_manual_review_status_and_is_idempotent(self) -> None:
         collection_id = f"workbench-v3b1b-{uuid.uuid4().hex}"
         with get_conn() as conn:
@@ -230,6 +283,32 @@ class WorkbenchKnowledgeStagingImportTests(unittest.TestCase):
             for item in items
         ]
         self.assertNotIn(rejected_item_id, workbench_ids)
+
+    def test_merge_workbench_decisions_are_skipped_not_imported_pending(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            copied = Path(tmpdir) / "run"
+            shutil.copytree(ANTI_SEIZURE_RUN_DIR, copied)
+            manifest = _json(copied / "source_manifest.json")
+            decisions_path = copied / "reviewer_decisions" / f"{manifest['source_id']}.reviewer_decisions.json"
+            decisions = _json(decisions_path)
+            merged_item_id = decisions["decisions"][0]["item_id"]
+            decisions["decisions"][0]["action"] = "merge"
+            decisions_path.write_text(json.dumps(decisions, ensure_ascii=False, indent=2), encoding="utf-8")
+
+            collection_id = f"workbench-v3b1b-{uuid.uuid4().hex}"
+            with get_conn() as conn:
+                report = import_workbench_run_to_knowledge_staging(conn, copied, collection_id=collection_id)
+                conn.commit()
+
+        self.assertEqual(report["skipped_workbench_merge_count"], 1)
+        self.assertEqual(report["item_count"], 9)
+        with get_conn() as conn:
+            items = load_collection_items(conn, collection_id)
+        workbench_ids = [
+            json.loads(item["normalized_payload_json"])["_workbench"]["workbench_item_id"]
+            for item in items
+        ]
+        self.assertNotIn(merged_item_id, workbench_ids)
 
 
 def _json(path: Path):
