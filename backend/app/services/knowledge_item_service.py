@@ -1070,6 +1070,12 @@ def route_collection_for_consumer(conn: Any, collection_id: str, consumer_invent
 
 
 def build_source_rag_candidates(conn: Any, collection_id: str) -> list[dict[str, Any]]:
+    """Build pre-review source-RAG candidates.
+
+    This helper intentionally predates reviewed knowledge consumption. It is
+    useful for authoring/probing, but it must not be exposed as a reviewed
+    source-grounding gate because it does not check item/capsule approval.
+    """
     candidates: list[dict[str, Any]] = []
     for item in load_collection_items(conn, collection_id):
         usage_tags = {_text(tag) for tag in loads_json(item.get("usage_tags_json"), [])}
@@ -1092,6 +1098,152 @@ def build_source_rag_candidates(conn: Any, collection_id: str) -> list[dict[str,
                 }
             )
     return candidates
+
+
+def build_approved_source_grounding_candidates(
+    conn: Any,
+    collection_id: str,
+    *,
+    query: str | None = None,
+    limit: int = 5,
+) -> list[dict[str, Any]]:
+    collection = fetch_one(conn, "SELECT * FROM knowledge_item_collections WHERE collection_id = %s", (collection_id,))
+    if not collection:
+        return []
+    if bool(collection.get("stale")) or _text(collection.get("status")) == "archived":
+        return []
+
+    scored: list[tuple[int, str, dict[str, Any]]] = []
+    query_text = _text(query).lower()
+    query_terms = [term for term in query_text.split() if term]
+    for item in load_collection_items(conn, collection_id):
+        if not _approved_source_grounding_item_is_consumable(conn, item):
+            continue
+        source_refs = loads_json(item.get("source_refs_json"), [])
+        score = _source_grounding_score(item, source_refs, query_text, query_terms)
+        if query_text and score <= 0:
+            continue
+        scored.append(
+            (
+                score,
+                _text(item.get("item_id")),
+                {
+                    "item_id": item.get("item_id"),
+                    "collection_id": item.get("collection_id"),
+                    "item_type": item.get("item_type"),
+                    "claim_text": item.get("claim_text"),
+                    "source_refs": source_refs,
+                    "can_emit_hard_finding": False,
+                    "consumer_surface": "source_grounding",
+                    "review_status": item.get("review_status"),
+                    "max_execution_class": item.get("max_execution_class"),
+                    "score": score,
+                },
+            )
+        )
+    scored.sort(key=lambda row: (-row[0], row[1]))
+    return [row[2] for row in scored[: max(0, int(limit or 0))]]
+
+
+def _approved_source_grounding_item_is_consumable(conn: Any, item: dict[str, Any]) -> bool:
+    if _text(item.get("review_status")) != "approved":
+        return False
+    if _text(item.get("max_execution_class")) != "support_only":
+        return False
+    if bool(item.get("stale")):
+        return False
+    source_refs = loads_json(item.get("source_refs_json"), [])
+    if _text(item.get("source_refs_hash")) != canonical_hash(source_refs):
+        return False
+    if not source_refs_complete(source_refs):
+        return False
+    runtime_projection = loads_json(item.get("runtime_projection_json"), {})
+    if _runtime_projection_can_emit_hard_finding(runtime_projection):
+        return False
+
+    capsule_ids = [_text(value) for value in loads_json(item.get("evidence_capsule_ids_json"), []) if _text(value)]
+    if not capsule_ids:
+        return False
+    capsules = load_capsules_for_item(conn, item)
+    if len(capsules) != len(set(capsule_ids)):
+        return False
+    if any(_text(capsule.get("review_status") or "pending") != "approved" for capsule in capsules):
+        return False
+    if any(not _capsule_quote_hash_complete(capsule) for capsule in capsules):
+        return False
+    return all(_source_ref_backed_by_approved_capsule(ref, capsules) for ref in source_refs)
+
+
+def _runtime_projection_can_emit_hard_finding(runtime_projection: Any) -> bool:
+    if not isinstance(runtime_projection, dict):
+        return False
+    if runtime_projection.get("can_emit_hard_finding") is True:
+        return True
+    surface = _text(runtime_projection.get("result_surface") or runtime_projection.get("consumer_execution"))
+    return surface in {"hard_finding", "hard_rule", "hard_rule_candidate"}
+
+
+def _capsule_quote_hash_complete(capsule: dict[str, Any]) -> bool:
+    quote = _text(capsule.get("quote_text"))
+    return bool(quote and _text(capsule.get("quote_hash")) == quote_hash(quote))
+
+
+def _source_ref_backed_by_approved_capsule(ref: dict[str, Any], capsules: list[dict[str, Any]]) -> bool:
+    if not isinstance(ref, dict) or not source_ref_complete(ref):
+        return False
+    for capsule in capsules:
+        if _text(capsule.get("review_status") or "pending") != "approved":
+            continue
+        if not _capsule_quote_hash_complete(capsule):
+            continue
+        if _source_ref_matches_capsule(ref, capsule):
+            return True
+    return False
+
+
+def _source_ref_matches_capsule(ref: dict[str, Any], capsule: dict[str, Any]) -> bool:
+    stable_match = (
+        _text(ref.get("doc_id")) == _text(capsule.get("source_doc_id"))
+        and _text(ref.get("source_chunk_id")) == _text(capsule.get("source_chunk_id"))
+        and _text(ref.get("quote_hash")) == _text(capsule.get("quote_hash"))
+    )
+    owner_match = True
+    if _text(ref.get("owner_type")) or _text(capsule.get("owner_type")):
+        owner_match = _text(ref.get("owner_type")) == _text(capsule.get("owner_type"))
+    if owner_match and (_text(ref.get("owner_id")) or _text(capsule.get("owner_id"))):
+        owner_match = _text(ref.get("owner_id")) == _text(capsule.get("owner_id"))
+    return stable_match and owner_match and _text(ref.get("quote_text")) == _text(capsule.get("quote_text"))
+
+
+def _source_grounding_score(
+    item: dict[str, Any],
+    source_refs: list[dict[str, Any]],
+    query_text: str,
+    query_terms: list[str],
+) -> int:
+    if not query_text:
+        return 0
+    haystack_parts = [
+        item.get("claim_text"),
+        item.get("item_type"),
+        item.get("source_record_id"),
+        dumps_json(loads_json(item.get("subject_json"), {})),
+        dumps_json(loads_json(item.get("normalized_payload_json"), {})),
+    ]
+    for ref in source_refs:
+        haystack_parts.extend(
+            [
+                ref.get("doc_id"),
+                ref.get("doc_title"),
+                ref.get("section"),
+                ref.get("source_chunk_id"),
+                ref.get("quote_text"),
+            ]
+        )
+    haystack = "\n".join(_text(part).lower() for part in haystack_parts if part is not None)
+    score = 3 if query_text and query_text in haystack else 0
+    score += sum(1 for term in query_terms if term in haystack)
+    return score
 
 
 def project_db_ddi_item_to_asset(conn: Any, item_id: str) -> DdiAssetProjection:
@@ -2634,6 +2786,7 @@ __all__ = [
     "KnowledgeImportResult",
     "apply_knowledge_item_review_decisions",
     "build_evidence_repair_pack",
+    "build_approved_source_grounding_candidates",
     "build_ppi_clopidogrel_state",
     "build_source_rag_candidates",
     "canonical_hash",

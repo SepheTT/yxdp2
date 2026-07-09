@@ -135,7 +135,7 @@ Committed artifacts must not include long source quotes or source-document excer
 - review status counts
 - item type counts
 - source hash ids
-- short result summaries
+- redacted result metadata
 - proof that no `rule_assets` / `rule_collections` changed
 
 ## 6. Review Semantics
@@ -232,7 +232,7 @@ Required output shape:
 }
 ```
 
-Committed reports should redact or truncate `quote_text`, but service-level output may include the quote because it is local runtime data.
+Committed reports must remove `quote_text` and source-document excerpts entirely. They should keep source locator metadata and `quote_hash` only. Service-level output may include the quote because it is local runtime data.
 
 ## 8. CLI / Script Contract
 
@@ -391,7 +391,7 @@ Acceptance:
 
 - returns only approved support-only items
 - includes source metadata and quote hash
-- committed report redacts/truncates quote text
+- committed report removes verbatim quote text and source-document excerpts entirely
 - reports `hard_findings_emitted=0`
 - reports `rule_assets_written=0`, `rule_collections_written=0`
 
@@ -411,7 +411,7 @@ Add tests covering:
 - source_refs_json refs not backed by evidence capsules are not consumable
 - support-only item cannot emit hard finding
 - script is read-only
-- redacted report does not contain long quote text
+- redacted report does not contain verbatim quote text, source-document excerpts, or claim text
 - `rule_assets` / `rule_collections` counts do not change
 
 Run adjacent regression:

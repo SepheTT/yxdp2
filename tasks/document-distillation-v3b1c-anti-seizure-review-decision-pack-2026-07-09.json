@@ -1,0 +1,68 @@
+{
+  "clinical_signoff": false,
+  "collection_id": "knowledge-v3b1b-5bdfa630e493af77feb685c9",
+  "decisions": [
+    {
+      "decision": "approved",
+      "expected_item_hash": "sha256:95a83561f9c798f168eee74cea27e50f0f266505c365db0fa77a1e9640920dcb",
+      "expected_source_refs_hash": "sha256:6ddf3db827f71a424340301c5a908be648855cd106e9a5dc5e728274315b81e8",
+      "item_id": "workbench_item_3f2388c579d8721ac4d3828eeb114f32"
+    },
+    {
+      "decision": "approved",
+      "expected_item_hash": "sha256:70ed3d0b3ccfc95b1d9be512c7fc49d57192dbb9099c2d96b53fcd19695f9558",
+      "expected_source_refs_hash": "sha256:c69f7f544bd0ccc19729816459dde2937f1ca272c8998cfd78e9eef4a034476e",
+      "item_id": "workbench_item_702ac1c168f3b19956f3598931575990"
+    },
+    {
+      "decision": "approved",
+      "expected_item_hash": "sha256:f9688bcb4db12bfe3fc7596f55e80d8d4477c29fe852ec45c5c057ed6c61f41b",
+      "expected_source_refs_hash": "sha256:dbfec4a0e3809096ba10837c27e83caefb26577cd14f9bb7fb87e715f3816010",
+      "item_id": "workbench_item_85448198be19fdd166f572266b0b5125"
+    },
+    {
+      "decision": "approved",
+      "expected_item_hash": "sha256:efbdeb9cb491844edea0ff5599450ca717216a11ab3f38b81ace60ae3f0dacf9",
+      "expected_source_refs_hash": "sha256:01e53e6a2b6dada1b09f014d6a578971cfdec121ef8cef232009c1ab4bf81cdd",
+      "item_id": "workbench_item_98e999fbe457469d85113673a819ae2c"
+    },
+    {
+      "decision": "approved",
+      "expected_item_hash": "sha256:e3c09cd687bed5c11db597383e12df9037802b6d4cd2e6ace9a58b4c85f26456",
+      "expected_source_refs_hash": "sha256:febd5d090c2427fcf72a56aba110e030db972c77583efe0f7b1515e1ae5d0d82",
+      "item_id": "workbench_item_f15d5f048664e31848585e6b1d23e185"
+    }
+  ],
+  "redacted": true,
+  "review_note_text_redacted": true,
+  "reviewer_user_id": "codex-v3b1c-pilot",
+  "scope": "support_only_source_grounding_pilot",
+  "selected_items": [
+    {
+      "claim_hash": "sha256:ec31d89747c7f4755bc12f2dce7c4b3c713de8eeaeb247989ef53a6ab7cafecf",
+      "item_id": "workbench_item_3f2388c579d8721ac4d3828eeb114f32",
+      "item_type": "conditional_indication"
+    },
+    {
+      "claim_hash": "sha256:68f7c175992e13a53465db596d77c943ea57fd4c6d93a28c117bc8b1d630fb7e",
+      "item_id": "workbench_item_702ac1c168f3b19956f3598931575990",
+      "item_type": "policy_constraint"
+    },
+    {
+      "claim_hash": "sha256:2881074c2fd54f00e924b17434fdbafe1b73e6178b652b0c5ebd1dcbbc467f88",
+      "item_id": "workbench_item_85448198be19fdd166f572266b0b5125",
+      "item_type": "recommendation"
+    },
+    {
+      "claim_hash": "sha256:79acd0701b55281027253674b58099a6ffb2675ac66f280049b0853f53baf23a",
+      "item_id": "workbench_item_98e999fbe457469d85113673a819ae2c",
+      "item_type": "dose"
+    },
+    {
+      "claim_hash": "sha256:8139a4834b8989d694c307371683786ea951ab94ff7bbd9341a4c93e549594e2",
+      "item_id": "workbench_item_f15d5f048664e31848585e6b1d23e185",
+      "item_type": "recommendation"
+    }
+  ],
+  "source_manifest_id": "sha256:5bdfa630e493af77feb685c95950fc3face2b6c88a3dde1fc139d61a5f019be2"
+}

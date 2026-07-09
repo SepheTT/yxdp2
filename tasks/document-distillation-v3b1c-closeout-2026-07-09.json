@@ -1,0 +1,92 @@
+{
+  "approved_item_count": 5,
+  "approved_item_ids": [
+    "workbench_item_3f2388c579d8721ac4d3828eeb114f32",
+    "workbench_item_702ac1c168f3b19956f3598931575990",
+    "workbench_item_85448198be19fdd166f572266b0b5125",
+    "workbench_item_98e999fbe457469d85113673a819ae2c",
+    "workbench_item_f15d5f048664e31848585e6b1d23e185"
+  ],
+  "capsule_counts": [
+    {
+      "count": 5,
+      "review_status": "approved"
+    },
+    {
+      "count": 5,
+      "review_status": "pending"
+    }
+  ],
+  "cleanup_command_not_run": "DELETE FROM knowledge_items WHERE collection_id = 'knowledge-v3b1b-5bdfa630e493af77feb685c9'; DELETE FROM evidence_capsules WHERE collection_id = 'knowledge-v3b1b-5bdfa630e493af77feb685c9'; DELETE FROM knowledge_item_collections WHERE collection_id = 'knowledge-v3b1b-5bdfa630e493af77feb685c9';",
+  "collection_id": "knowledge-v3b1b-5bdfa630e493af77feb685c9",
+  "collection_stale": false,
+  "collection_status": "in_review",
+  "domain": "clinical",
+  "hard_findings_emitted": 0,
+  "item_counts": [
+    {
+      "count": 5,
+      "max_execution_class": "support_only",
+      "review_status": "approved"
+    },
+    {
+      "count": 5,
+      "max_execution_class": "support_only",
+      "review_status": "pending"
+    }
+  ],
+  "item_type_counts": [
+    {
+      "count": 1,
+      "item_type": "conditional_indication",
+      "review_status": "approved"
+    },
+    {
+      "count": 1,
+      "item_type": "dose",
+      "review_status": "approved"
+    },
+    {
+      "count": 1,
+      "item_type": "other",
+      "review_status": "pending"
+    },
+    {
+      "count": 1,
+      "item_type": "policy_constraint",
+      "review_status": "approved"
+    },
+    {
+      "count": 2,
+      "item_type": "recommendation",
+      "review_status": "approved"
+    },
+    {
+      "count": 4,
+      "item_type": "recommendation",
+      "review_status": "pending"
+    }
+  ],
+  "knowledge_scope": "document_distillation",
+  "redacted": true,
+  "reports": {
+    "baseline": "tasks/document-distillation-v3b1c-baseline-2026-07-09.json",
+    "decision_pack": "tasks/document-distillation-v3b1c-anti-seizure-review-decision-pack-2026-07-09.json",
+    "import_apply": "tasks/document-distillation-v3b1c-anti-seizure-import-apply-report-2026-07-09.json",
+    "review_apply": "tasks/document-distillation-v3b1c-anti-seizure-review-apply-report-2026-07-09.json",
+    "reviewer_pack_redacted": "tasks/document-distillation-v3b1c-anti-seizure-reviewer-pack-redacted-2026-07-09.json",
+    "source_grounding_smoke": "tasks/document-distillation-v3b1c-source-grounding-smoke-2026-07-09.json"
+  },
+  "rule_assets_count_after": 100,
+  "rule_assets_written": 0,
+  "rule_collections_count_after": 4,
+  "rule_collections_written": 0,
+  "test_results": {
+    "adjacent_regression": "60 passed",
+    "approved_source_grounding": "8 passed"
+  },
+  "tests": [
+    "PYTHONPATH=backend PYTHONPYCACHEPREFIX=/tmp/pycache python3 -m unittest backend.tests.unit.test_approved_source_grounding -v",
+    "PYTHONPATH=backend PYTHONPYCACHEPREFIX=/tmp/pycache python3 -m unittest backend.tests.unit.test_document_distillation_workbench backend.tests.unit.test_workbench_knowledge_staging_import backend.tests.unit.test_approved_source_grounding backend.tests.unit.test_knowledge_item_import_service backend.tests.unit.test_knowledge_asset_ddl backend.tests.unit.test_knowledge_asset_v3a0_schema backend.tests.unit.test_knowledge_asset_v3a0_routing backend.tests.unit.test_knowledge_asset_v3a0_source_rag backend.tests.unit.test_knowledge_asset_v3a0_ddi_projection -v"
+  ]
+}

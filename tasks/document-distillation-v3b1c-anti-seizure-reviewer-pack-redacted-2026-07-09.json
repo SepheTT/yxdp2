@@ -1,0 +1,380 @@
+{
+  "clinical_signoff": false,
+  "collection": {
+    "capsule_count": 10,
+    "capsules_by_review_status": {
+      "approved": 5,
+      "pending": 5
+    },
+    "collection_id": "knowledge-v3b1b-5bdfa630e493af77feb685c9",
+    "collection_name": "Document distillation workbench staging: anti_seizure_adr_guideline_2023_single_doc_v1",
+    "content_hash": "sha256:539ebdb23910bc91dee7ecd36fb890d23758d7a443b6d7331195241a83b6497a",
+    "domain": "clinical",
+    "item_count": 10,
+    "items_by_execution_class": {
+      "support_only": 10
+    },
+    "items_by_review_status": {
+      "approved": 5,
+      "pending": 5
+    },
+    "knowledge_scope": "document_distillation",
+    "source_manifest_id": "sha256:5bdfa630e493af77feb685c95950fc3face2b6c88a3dde1fc139d61a5f019be2",
+    "source_summary": {
+      "accepted_count": 6,
+      "cross_document_generality": false,
+      "distiller_session_id": "codex_gpt5_independent_distillation_agent",
+      "go_qualified": true,
+      "parsed_item_count": 10,
+      "prompt_hash": "sha256:1453122ff2c4662da276f2bfeeee4a0d1e9758d229c54212c29a3e1817326b35",
+      "raw_output_hash": "sha256:2f117fef5b6467bc934acb30d3e8e470462084c81ded62045c414c67d3b0f0bd",
+      "raw_pdf_ingestion_proven": false,
+      "reject_count": 0,
+      "reviewer_id": "codex_gpt5_independent_review_agent_distillation0_second_run",
+      "reviewer_session_id": "codex_gpt5_independent_review_agent_distillation0_second_run_20260709",
+      "revise_count": 4,
+      "single_document_real_run": true,
+      "source_authority": "caae_anti_seizure_adr_guideline_2023",
+      "source_doc_type": "guideline",
+      "source_doc_type_db": "guideline",
+      "source_id": "anti_seizure_adr_guideline_2023_single_doc_v1",
+      "source_manifest_id": "sha256:5bdfa630e493af77feb685c95950fc3face2b6c88a3dde1fc139d61a5f019be2",
+      "source_packet_hash": "sha256:dfb41ddcd4ee083fb11739531e0d9f60ac8cfd25104196168e079c758e6e1a51",
+      "source_title": "抗癫痫发作药物不良反应管理指南（2023）",
+      "workbench_item_type_counts": {
+        "conditional_indication": 1,
+        "dose": 1,
+        "monitoring_recommendation": 6,
+        "policy_constraint": 1,
+        "risk_factor": 1
+      },
+      "workbench_run_dir": "tasks/document-distillation-distillation0-anti-seizure-adr-real-run-local-only"
+    },
+    "stale": false,
+    "status": "in_review"
+  },
+  "items": [
+    {
+      "capsules": [
+        {
+          "capsule_id": "capsule_36ddeb093a518c4436f682c8",
+          "extraction_status": "ok",
+          "page_no": null,
+          "quote_hash": "sha256:faa80d00ae522e9ef6e0f6676cd11da4b61e260e5ad6176816eb5289768fc30a",
+          "review_status": "pending",
+          "section": "推荐意见 5-10 心血管不良事件评估和监测",
+          "source_chunk_id": "asm_adr_p4_p5_cardiovascular_monitoring",
+          "source_doc_id": "anti_seizure_adr_guideline_2023_pdf"
+        }
+      ],
+      "claim_hash": "sha256:fa6dc26089b34a3fdf5fbcffb4e8e76b220c91c37a8dfc46137ce10e7cb13466",
+      "drift_guard": {
+        "collection_id": "knowledge-v3b1b-5bdfa630e493af77feb685c9",
+        "item_hash": "sha256:5418e9b272000c65e27d18306136cab46a88eaf08a92fafe6f2058b7418f6b01",
+        "item_id": "workbench_item_20223a440d215f8e283651ebae476769",
+        "source_manifest_id": "sha256:5bdfa630e493af77feb685c95950fc3face2b6c88a3dde1fc139d61a5f019be2",
+        "source_refs_hash": "sha256:bae1a4760fd67127e7c4e49e107211374f6642171d84c4586ac5d235e7f2aca4",
+        "stable_item_key": "sha256:dd6adfae945706a7fe8d6f1208cef6e295a5d271fd00a758df1adf1c4cb33e41",
+        "stale": false
+      },
+      "item_id": "workbench_item_20223a440d215f8e283651ebae476769",
+      "item_type": "recommendation",
+      "max_execution_class": "support_only",
+      "normalization_status": "partial",
+      "review_status": "pending",
+      "source_type_counts": {
+        "expert_consensus_excerpt": 1
+      }
+    },
+    {
+      "capsules": [
+        {
+          "capsule_id": "capsule_a73e26e2a87044e88d159372",
+          "extraction_status": "ok",
+          "page_no": null,
+          "quote_hash": "sha256:880b771cba87a5a9666b60afef60630aafa2de3ebda2fb136d9c5b076d8e173a",
+          "review_status": "approved",
+          "section": "推荐意见 14-16 妊娠期血药浓度监测、单药治疗和联合用药选择",
+          "source_chunk_id": "asm_adr_p7_p8_pregnancy_monitoring_and_polytherapy",
+          "source_doc_id": "anti_seizure_adr_guideline_2023_pdf"
+        }
+      ],
+      "claim_hash": "sha256:ec31d89747c7f4755bc12f2dce7c4b3c713de8eeaeb247989ef53a6ab7cafecf",
+      "drift_guard": {
+        "collection_id": "knowledge-v3b1b-5bdfa630e493af77feb685c9",
+        "item_hash": "sha256:95a83561f9c798f168eee74cea27e50f0f266505c365db0fa77a1e9640920dcb",
+        "item_id": "workbench_item_3f2388c579d8721ac4d3828eeb114f32",
+        "source_manifest_id": "sha256:5bdfa630e493af77feb685c95950fc3face2b6c88a3dde1fc139d61a5f019be2",
+        "source_refs_hash": "sha256:6ddf3db827f71a424340301c5a908be648855cd106e9a5dc5e728274315b81e8",
+        "stable_item_key": "sha256:179a52ff83b1c366c13a6e4d47117ddf89f271d0166982dfd4800bfb2d12f5da",
+        "stale": false
+      },
+      "item_id": "workbench_item_3f2388c579d8721ac4d3828eeb114f32",
+      "item_type": "conditional_indication",
+      "max_execution_class": "support_only",
+      "normalization_status": "partial",
+      "review_status": "approved",
+      "source_type_counts": {
+        "expert_consensus_excerpt": 1
+      }
+    },
+    {
+      "capsules": [
+        {
+          "capsule_id": "capsule_b6c0970c5940f7a2a24409a3",
+          "extraction_status": "ok",
+          "page_no": null,
+          "quote_hash": "sha256:faa80d00ae522e9ef6e0f6676cd11da4b61e260e5ad6176816eb5289768fc30a",
+          "review_status": "pending",
+          "section": "推荐意见 5-10 心血管不良事件评估和监测",
+          "source_chunk_id": "asm_adr_p4_p5_cardiovascular_monitoring",
+          "source_doc_id": "anti_seizure_adr_guideline_2023_pdf"
+        }
+      ],
+      "claim_hash": "sha256:f911acb533a8f8f96db5b444ce513ca7350a394246af9319ac2734ddc895f800",
+      "drift_guard": {
+        "collection_id": "knowledge-v3b1b-5bdfa630e493af77feb685c9",
+        "item_hash": "sha256:a635d55a84fde60e5cdae39121b0d77bd348d01ca5d42fe9e4f401acc15b6c59",
+        "item_id": "workbench_item_50e700ece434c301ddc256823f3ae02f",
+        "source_manifest_id": "sha256:5bdfa630e493af77feb685c95950fc3face2b6c88a3dde1fc139d61a5f019be2",
+        "source_refs_hash": "sha256:d669060e056c5dc20589bbaac10c79afedae3aad677f6ff73dd259c30a724fc5",
+        "stable_item_key": "sha256:ad18b7ab8d349e7e30c68c62c74eec5a722799b358c596032056f72a7bf0483d",
+        "stale": false
+      },
+      "item_id": "workbench_item_50e700ece434c301ddc256823f3ae02f",
+      "item_type": "recommendation",
+      "max_execution_class": "support_only",
+      "normalization_status": "partial",
+      "review_status": "pending",
+      "source_type_counts": {
+        "expert_consensus_excerpt": 1
+      }
+    },
+    {
+      "capsules": [
+        {
+          "capsule_id": "capsule_27439c49335108dea0c0136c",
+          "extraction_status": "ok",
+          "page_no": 3,
+          "quote_hash": "sha256:21e87106a681c73e382ea50bdbaf293adc88ce748e218a5f90141b0ed433c260",
+          "review_status": "pending",
+          "section": "推荐意见 1-2 神经精神系统不良反应风险评估和剂量优化",
+          "source_chunk_id": "asm_adr_p3_neuropsychiatric_risk_and_dose_optimization",
+          "source_doc_id": "anti_seizure_adr_guideline_2023_pdf"
+        }
+      ],
+      "claim_hash": "sha256:5547ca2fa0d4035806afef49d7dc699b5344cfda584f2b13b1a8191934200b34",
+      "drift_guard": {
+        "collection_id": "knowledge-v3b1b-5bdfa630e493af77feb685c9",
+        "item_hash": "sha256:1c00a885c1504c9f3819ea16ee9fef17f78393d4fb97b9b9a026db6987596671",
+        "item_id": "workbench_item_581b6c072a1f82fd400e068d300f22c7",
+        "source_manifest_id": "sha256:5bdfa630e493af77feb685c95950fc3face2b6c88a3dde1fc139d61a5f019be2",
+        "source_refs_hash": "sha256:bf337457a2b6bc430e12b272f0fcae11f764daa2c79643305a8ef6426baae2b2",
+        "stable_item_key": "sha256:3aea3bbe14634f6aa09ab53ad72c8be5d9ab6de5f87830598b5bcb433a83d885",
+        "stale": false
+      },
+      "item_id": "workbench_item_581b6c072a1f82fd400e068d300f22c7",
+      "item_type": "other",
+      "max_execution_class": "support_only",
+      "normalization_status": "partial",
+      "review_status": "pending",
+      "source_type_counts": {
+        "expert_consensus_excerpt": 1
+      }
+    },
+    {
+      "capsules": [
+        {
+          "capsule_id": "capsule_5ee901ebd37823d75ef89863",
+          "extraction_status": "ok",
+          "page_no": null,
+          "quote_hash": "sha256:880b771cba87a5a9666b60afef60630aafa2de3ebda2fb136d9c5b076d8e173a",
+          "review_status": "approved",
+          "section": "推荐意见 14-16 妊娠期血药浓度监测、单药治疗和联合用药选择",
+          "source_chunk_id": "asm_adr_p7_p8_pregnancy_monitoring_and_polytherapy",
+          "source_doc_id": "anti_seizure_adr_guideline_2023_pdf"
+        }
+      ],
+      "claim_hash": "sha256:68f7c175992e13a53465db596d77c943ea57fd4c6d93a28c117bc8b1d630fb7e",
+      "drift_guard": {
+        "collection_id": "knowledge-v3b1b-5bdfa630e493af77feb685c9",
+        "item_hash": "sha256:70ed3d0b3ccfc95b1d9be512c7fc49d57192dbb9099c2d96b53fcd19695f9558",
+        "item_id": "workbench_item_702ac1c168f3b19956f3598931575990",
+        "source_manifest_id": "sha256:5bdfa630e493af77feb685c95950fc3face2b6c88a3dde1fc139d61a5f019be2",
+        "source_refs_hash": "sha256:c69f7f544bd0ccc19729816459dde2937f1ca272c8998cfd78e9eef4a034476e",
+        "stable_item_key": "sha256:fea25557b07a0a8697ae571f182a64f268c8925c8068888322d5d3965d91a64c",
+        "stale": false
+      },
+      "item_id": "workbench_item_702ac1c168f3b19956f3598931575990",
+      "item_type": "policy_constraint",
+      "max_execution_class": "support_only",
+      "normalization_status": "partial",
+      "review_status": "approved",
+      "source_type_counts": {
+        "expert_consensus_excerpt": 1
+      }
+    },
+    {
+      "capsules": [
+        {
+          "capsule_id": "capsule_82c8c90c8ffe023068b3162d",
+          "extraction_status": "ok",
+          "page_no": null,
+          "quote_hash": "sha256:faa80d00ae522e9ef6e0f6676cd11da4b61e260e5ad6176816eb5289768fc30a",
+          "review_status": "pending",
+          "section": "推荐意见 5-10 心血管不良事件评估和监测",
+          "source_chunk_id": "asm_adr_p4_p5_cardiovascular_monitoring",
+          "source_doc_id": "anti_seizure_adr_guideline_2023_pdf"
+        }
+      ],
+      "claim_hash": "sha256:d10bffbd95d0caf60d5779e600f0618fb8e5429086cdcb2fff337cee1a215e04",
+      "drift_guard": {
+        "collection_id": "knowledge-v3b1b-5bdfa630e493af77feb685c9",
+        "item_hash": "sha256:39d83e7d2d2c0c448f5c6e9a30857a7d259d269b3c72014aabfac14fede149d7",
+        "item_id": "workbench_item_74ed80bdbbcd2414898b106512562209",
+        "source_manifest_id": "sha256:5bdfa630e493af77feb685c95950fc3face2b6c88a3dde1fc139d61a5f019be2",
+        "source_refs_hash": "sha256:7dbefe4f97ae89626a57cbd9a80d8183514c2644acc0bfd5cbd10b28c2254eb2",
+        "stable_item_key": "sha256:cfd8831721a54815a94f7d1e3f65eb1661ec43d99566dfdd6c43c1a3580343ba",
+        "stale": false
+      },
+      "item_id": "workbench_item_74ed80bdbbcd2414898b106512562209",
+      "item_type": "recommendation",
+      "max_execution_class": "support_only",
+      "normalization_status": "partial",
+      "review_status": "pending",
+      "source_type_counts": {
+        "expert_consensus_excerpt": 1
+      }
+    },
+    {
+      "capsules": [
+        {
+          "capsule_id": "capsule_97bf98d284307802d3d032c7",
+          "extraction_status": "ok",
+          "page_no": null,
+          "quote_hash": "sha256:faa80d00ae522e9ef6e0f6676cd11da4b61e260e5ad6176816eb5289768fc30a",
+          "review_status": "approved",
+          "section": "推荐意见 5-10 心血管不良事件评估和监测",
+          "source_chunk_id": "asm_adr_p4_p5_cardiovascular_monitoring",
+          "source_doc_id": "anti_seizure_adr_guideline_2023_pdf"
+        }
+      ],
+      "claim_hash": "sha256:2881074c2fd54f00e924b17434fdbafe1b73e6178b652b0c5ebd1dcbbc467f88",
+      "drift_guard": {
+        "collection_id": "knowledge-v3b1b-5bdfa630e493af77feb685c9",
+        "item_hash": "sha256:f9688bcb4db12bfe3fc7596f55e80d8d4477c29fe852ec45c5c057ed6c61f41b",
+        "item_id": "workbench_item_85448198be19fdd166f572266b0b5125",
+        "source_manifest_id": "sha256:5bdfa630e493af77feb685c95950fc3face2b6c88a3dde1fc139d61a5f019be2",
+        "source_refs_hash": "sha256:dbfec4a0e3809096ba10837c27e83caefb26577cd14f9bb7fb87e715f3816010",
+        "stable_item_key": "sha256:be29f57a925a633b7b81e51e5f23c02081d615f7c6c497efabdb22978013f47a",
+        "stale": false
+      },
+      "item_id": "workbench_item_85448198be19fdd166f572266b0b5125",
+      "item_type": "recommendation",
+      "max_execution_class": "support_only",
+      "normalization_status": "partial",
+      "review_status": "approved",
+      "source_type_counts": {
+        "expert_consensus_excerpt": 1
+      }
+    },
+    {
+      "capsules": [
+        {
+          "capsule_id": "capsule_b35a9df501364af59e8827ea",
+          "extraction_status": "ok",
+          "page_no": 3,
+          "quote_hash": "sha256:21e87106a681c73e382ea50bdbaf293adc88ce748e218a5f90141b0ed433c260",
+          "review_status": "approved",
+          "section": "推荐意见 1-2 神经精神系统不良反应风险评估和剂量优化",
+          "source_chunk_id": "asm_adr_p3_neuropsychiatric_risk_and_dose_optimization",
+          "source_doc_id": "anti_seizure_adr_guideline_2023_pdf"
+        }
+      ],
+      "claim_hash": "sha256:79acd0701b55281027253674b58099a6ffb2675ac66f280049b0853f53baf23a",
+      "drift_guard": {
+        "collection_id": "knowledge-v3b1b-5bdfa630e493af77feb685c9",
+        "item_hash": "sha256:efbdeb9cb491844edea0ff5599450ca717216a11ab3f38b81ace60ae3f0dacf9",
+        "item_id": "workbench_item_98e999fbe457469d85113673a819ae2c",
+        "source_manifest_id": "sha256:5bdfa630e493af77feb685c95950fc3face2b6c88a3dde1fc139d61a5f019be2",
+        "source_refs_hash": "sha256:01e53e6a2b6dada1b09f014d6a578971cfdec121ef8cef232009c1ab4bf81cdd",
+        "stable_item_key": "sha256:b7fa8124f94fd1bfc5619970f690e0d8a99c81068b9a7355846b03589f86cc3c",
+        "stale": false
+      },
+      "item_id": "workbench_item_98e999fbe457469d85113673a819ae2c",
+      "item_type": "dose",
+      "max_execution_class": "support_only",
+      "normalization_status": "partial",
+      "review_status": "approved",
+      "source_type_counts": {
+        "expert_consensus_excerpt": 1
+      }
+    },
+    {
+      "capsules": [
+        {
+          "capsule_id": "capsule_c5211a3470cc4b92c2782203",
+          "extraction_status": "ok",
+          "page_no": null,
+          "quote_hash": "sha256:faa80d00ae522e9ef6e0f6676cd11da4b61e260e5ad6176816eb5289768fc30a",
+          "review_status": "pending",
+          "section": "推荐意见 5-10 心血管不良事件评估和监测",
+          "source_chunk_id": "asm_adr_p4_p5_cardiovascular_monitoring",
+          "source_doc_id": "anti_seizure_adr_guideline_2023_pdf"
+        }
+      ],
+      "claim_hash": "sha256:e9bd945787ea2d68982a538e2f65f6fe0af933911509db66e060a9fb8c7243a4",
+      "drift_guard": {
+        "collection_id": "knowledge-v3b1b-5bdfa630e493af77feb685c9",
+        "item_hash": "sha256:01c50d58d7c9dc395224ce1570df56803a7c39302cb5cee4325fe7b8fa3ddcc7",
+        "item_id": "workbench_item_b0fa2d40ce6d3326e0057e4d4925c21e",
+        "source_manifest_id": "sha256:5bdfa630e493af77feb685c95950fc3face2b6c88a3dde1fc139d61a5f019be2",
+        "source_refs_hash": "sha256:43898454493a3d45cad98dbd6550cbd75896e1ce76bcd9568282f54da5ffa0be",
+        "stable_item_key": "sha256:45b710453709bcdc57f7e930f5dccd04b76a0638559a33f2174794f0e4cfcd94",
+        "stale": false
+      },
+      "item_id": "workbench_item_b0fa2d40ce6d3326e0057e4d4925c21e",
+      "item_type": "recommendation",
+      "max_execution_class": "support_only",
+      "normalization_status": "partial",
+      "review_status": "pending",
+      "source_type_counts": {
+        "expert_consensus_excerpt": 1
+      }
+    },
+    {
+      "capsules": [
+        {
+          "capsule_id": "capsule_85bc51f25dd9dfc58953b669",
+          "extraction_status": "ok",
+          "page_no": null,
+          "quote_hash": "sha256:880b771cba87a5a9666b60afef60630aafa2de3ebda2fb136d9c5b076d8e173a",
+          "review_status": "approved",
+          "section": "推荐意见 14-16 妊娠期血药浓度监测、单药治疗和联合用药选择",
+          "source_chunk_id": "asm_adr_p7_p8_pregnancy_monitoring_and_polytherapy",
+          "source_doc_id": "anti_seizure_adr_guideline_2023_pdf"
+        }
+      ],
+      "claim_hash": "sha256:8139a4834b8989d694c307371683786ea951ab94ff7bbd9341a4c93e549594e2",
+      "drift_guard": {
+        "collection_id": "knowledge-v3b1b-5bdfa630e493af77feb685c9",
+        "item_hash": "sha256:e3c09cd687bed5c11db597383e12df9037802b6d4cd2e6ace9a58b4c85f26456",
+        "item_id": "workbench_item_f15d5f048664e31848585e6b1d23e185",
+        "source_manifest_id": "sha256:5bdfa630e493af77feb685c95950fc3face2b6c88a3dde1fc139d61a5f019be2",
+        "source_refs_hash": "sha256:febd5d090c2427fcf72a56aba110e030db972c77583efe0f7b1515e1ae5d0d82",
+        "stable_item_key": "sha256:1124387d903e3f342712de59fe52048ef8e0eeb8809dfd7a70f3393ae52904ce",
+        "stale": false
+      },
+      "item_id": "workbench_item_f15d5f048664e31848585e6b1d23e185",
+      "item_type": "recommendation",
+      "max_execution_class": "support_only",
+      "normalization_status": "partial",
+      "review_status": "approved",
+      "source_type_counts": {
+        "expert_consensus_excerpt": 1
+      }
+    }
+  ],
+  "redacted": true,
+  "support_only_approval_note": "Reviewer pack is for support-only source grounding; approval does not publish runtime rules."
+}

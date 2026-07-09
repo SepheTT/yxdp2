@@ -1,0 +1,9 @@
+{
+  "branch": "codex/document-distillation-v3b1c-source-rag-plan",
+  "document_distillation_workbench_collection_count": 0,
+  "local_only_workbench_tracked_file_count": 0,
+  "local_only_workbench_tracked_files": [],
+  "rule_assets_start_count": 100,
+  "rule_collections_start_count": 4,
+  "writes_db": false
+}

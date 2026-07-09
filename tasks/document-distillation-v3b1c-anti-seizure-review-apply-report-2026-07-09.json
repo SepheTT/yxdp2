@@ -1,0 +1,37 @@
+{
+  "applied": [
+    {
+      "decision": "approved",
+      "item_id": "workbench_item_3f2388c579d8721ac4d3828eeb114f32"
+    },
+    {
+      "decision": "approved",
+      "item_id": "workbench_item_702ac1c168f3b19956f3598931575990"
+    },
+    {
+      "decision": "approved",
+      "item_id": "workbench_item_85448198be19fdd166f572266b0b5125"
+    },
+    {
+      "decision": "approved",
+      "item_id": "workbench_item_98e999fbe457469d85113673a819ae2c"
+    },
+    {
+      "decision": "approved",
+      "item_id": "workbench_item_f15d5f048664e31848585e6b1d23e185"
+    }
+  ],
+  "applied_count": 5,
+  "blocked": [],
+  "blocked_count": 0,
+  "collection_id": "knowledge-v3b1b-5bdfa630e493af77feb685c9",
+  "dry_run": false,
+  "reviewer_user_id": "codex-v3b1c-pilot",
+  "rule_assets_written": 0,
+  "rule_collections_written": 0,
+  "skipped": [],
+  "skipped_count": 0,
+  "source_manifest_id": "sha256:5bdfa630e493af77feb685c95950fc3face2b6c88a3dde1fc139d61a5f019be2",
+  "would_apply": [],
+  "would_apply_count": 0
+}
