@@ -1,0 +1,227 @@
+{
+  "items": [
+    {
+      "claim_text": "GLUCOPHAGE/GLUCOPHAGE XR is contraindicated when eGFR is below 30 mL/minute/1.73 m2.",
+      "condition_expression": {
+        "logic": "all",
+        "signals": [
+          {
+            "fact_ref": "renal.eGFR",
+            "op": "<",
+            "value": 30
+          }
+        ]
+      },
+      "confidence": "high",
+      "extraction_notes": "Closed threshold and action are directly stated.",
+      "item_type": "contraindication",
+      "normalized_payload": {
+        "action": "contraindicated",
+        "drug": "metformin",
+        "threshold": {
+          "fact": "eGFR",
+          "op": "<",
+          "unit": "mL/minute/1.73 m2",
+          "value": 30
+        }
+      },
+      "proposed_outlets": [
+        "validator_candidate",
+        "structured_rag",
+        "checklist_candidate"
+      ],
+      "required_facts": [
+        "renal.eGFR",
+        "medications"
+      ],
+      "source_record_id": "metformin_egfr_below_30_contraindication",
+      "source_ref_paragraph_ids": [
+        "fda_label_p3_renal_recommendations"
+      ],
+      "source_refs": [
+        {
+          "doc_id": "fda_glucophage_label_renal_excerpt_v1",
+          "doc_title": "GLUCOPHAGE/GLUCOPHAGE XR label renal impairment excerpt",
+          "locator": "FDA label page 3, section 2.3",
+          "owner_id": "metformin_egfr_below_30_contraindication",
+          "owner_type": "contraindication",
+          "paragraph_id": "fda_label_p3_renal_recommendations",
+          "quote_hash": "sha256:b0d33ecc6a8f68c445441d38354144e4a9a07b14e5e3c29f62e2b700e3f07942",
+          "quote_text": "Assess renal function prior to initiation of GLUCOPHAGE/GLUCOPHAGE XR and periodically thereafter. GLUCOPHAGE/GLUCOPHAGE XR is contraindicated in patients with an estimated glomerular filtration rate (eGFR) below 30 mL/minute/1.73 m2. Initiation of GLUCOPHAGE/GLUCOPHAGE XR in patients with an eGFR between 30 - 45 mL/minute/1.73 m2 is not recommended. In patients taking GLUCOPHAGE/GLUCOPHAGE XR whose eGFR later falls below 45 mL/min/1.73 m2, assess the benefit risk of continuing therapy. Discontinue GLUCOPHAGE/GLUCOPHAGE XR if the patient's eGFR later falls below 30 mL/minute/1.73 m2.",
+          "retrieval_score": 1.0,
+          "section": "Recommendations for Use in Renal Impairment",
+          "source_chunk_id": "fda_glucophage_label_renal_excerpt_v1::fda_label_p3_renal_recommendations",
+          "source_doc_type": "drug_label",
+          "source_type": "clean_text_excerpt",
+          "source_url": "https://www.accessdata.fda.gov/drugsatfda_docs/label/2018/020357s034%2C021202s018lbl.pdf"
+        }
+      ],
+      "subject": {
+        "condition_ids": [
+          "severe_renal_impairment"
+        ],
+        "drug_ids": [
+          "metformin"
+        ],
+        "free_text_terms": [
+          "eGFR below 30"
+        ]
+      }
+    },
+    {
+      "claim_text": "Initiating GLUCOPHAGE/GLUCOPHAGE XR is not recommended when eGFR is between 30 and 45 mL/minute/1.73 m2.",
+      "condition_expression": {
+        "logic": "all",
+        "signals": [
+          {
+            "fact_ref": "renal.eGFR",
+            "op": "between",
+            "value": [
+              30,
+              45
+            ]
+          }
+        ]
+      },
+      "confidence": "high",
+      "extraction_notes": "Needs new-start fact before it can be evaluated by a skill.",
+      "item_type": "conditional_indication",
+      "normalized_payload": {
+        "action": "initiation_not_recommended",
+        "drug": "metformin",
+        "threshold": {
+          "fact": "eGFR",
+          "max": 45,
+          "min": 30,
+          "op": "between",
+          "unit": "mL/minute/1.73 m2"
+        }
+      },
+      "proposed_outlets": [
+        "structured_rag",
+        "checklist_candidate",
+        "gap_required_facts"
+      ],
+      "required_facts": [
+        "renal.eGFR",
+        "medications",
+        "is_new_start"
+      ],
+      "source_record_id": "metformin_egfr_30_45_initiation_not_recommended",
+      "source_ref_paragraph_ids": [
+        "fda_label_p3_renal_recommendations"
+      ],
+      "source_refs": [
+        {
+          "doc_id": "fda_glucophage_label_renal_excerpt_v1",
+          "doc_title": "GLUCOPHAGE/GLUCOPHAGE XR label renal impairment excerpt",
+          "locator": "FDA label page 3, section 2.3",
+          "owner_id": "metformin_egfr_30_45_initiation_not_recommended",
+          "owner_type": "conditional_indication",
+          "paragraph_id": "fda_label_p3_renal_recommendations",
+          "quote_hash": "sha256:b0d33ecc6a8f68c445441d38354144e4a9a07b14e5e3c29f62e2b700e3f07942",
+          "quote_text": "Assess renal function prior to initiation of GLUCOPHAGE/GLUCOPHAGE XR and periodically thereafter. GLUCOPHAGE/GLUCOPHAGE XR is contraindicated in patients with an estimated glomerular filtration rate (eGFR) below 30 mL/minute/1.73 m2. Initiation of GLUCOPHAGE/GLUCOPHAGE XR in patients with an eGFR between 30 - 45 mL/minute/1.73 m2 is not recommended. In patients taking GLUCOPHAGE/GLUCOPHAGE XR whose eGFR later falls below 45 mL/min/1.73 m2, assess the benefit risk of continuing therapy. Discontinue GLUCOPHAGE/GLUCOPHAGE XR if the patient's eGFR later falls below 30 mL/minute/1.73 m2.",
+          "retrieval_score": 1.0,
+          "section": "Recommendations for Use in Renal Impairment",
+          "source_chunk_id": "fda_glucophage_label_renal_excerpt_v1::fda_label_p3_renal_recommendations",
+          "source_doc_type": "drug_label",
+          "source_type": "clean_text_excerpt",
+          "source_url": "https://www.accessdata.fda.gov/drugsatfda_docs/label/2018/020357s034%2C021202s018lbl.pdf"
+        }
+      ],
+      "subject": {
+        "condition_ids": [
+          "renal_impairment"
+        ],
+        "drug_ids": [
+          "metformin"
+        ],
+        "free_text_terms": [
+          "eGFR 30-45"
+        ]
+      }
+    },
+    {
+      "claim_text": "GLUCOPHAGE/GLUCOPHAGE XR should be discontinued at or before iodinated contrast imaging in specified risk groups, with eGFR re-evaluation after 48 hours before restart.",
+      "condition_expression": {
+        "logic": "any",
+        "signals": [
+          {
+            "fact_ref": "procedure.iodinated_contrast",
+            "op": "=",
+            "value": true
+          },
+          {
+            "fact_ref": "renal.eGFR",
+            "op": "between",
+            "value": [
+              30,
+              60
+            ]
+          }
+        ]
+      },
+      "confidence": "medium",
+      "extraction_notes": "Multi-condition policy-like medication management item; needs several runtime facts.",
+      "item_type": "policy_constraint",
+      "normalized_payload": {
+        "action": "hold_for_contrast",
+        "restart_condition": "renal_function_stable_after_48h"
+      },
+      "proposed_outlets": [
+        "structured_rag",
+        "checklist_candidate",
+        "gap_required_facts"
+      ],
+      "required_facts": [
+        "procedure.iodinated_contrast",
+        "renal.eGFR",
+        "hepatic_impairment",
+        "alcoholism",
+        "heart_failure",
+        "contrast_route"
+      ],
+      "source_record_id": "metformin_iodinated_contrast_hold",
+      "source_ref_paragraph_ids": [
+        "fda_label_p3_contrast_procedure"
+      ],
+      "source_refs": [
+        {
+          "doc_id": "fda_glucophage_label_renal_excerpt_v1",
+          "doc_title": "GLUCOPHAGE/GLUCOPHAGE XR label renal impairment excerpt",
+          "locator": "FDA label page 3-4, section 2.4",
+          "owner_id": "metformin_iodinated_contrast_hold",
+          "owner_type": "policy_constraint",
+          "paragraph_id": "fda_label_p3_contrast_procedure",
+          "quote_hash": "sha256:785802e654fcd60ffd24974f69903fd29f4936254de4d8ff7a946cc20611551d",
+          "quote_text": "Discontinue GLUCOPHAGE/GLUCOPHAGE XR at the time of, or prior to, an iodinated contrast imaging procedure in patients with an eGFR between 30 and 60 mL/min/1.73 m2; in patients with a history of liver disease, alcoholism, or heart failure; or in patients who will be administered intra-arterial iodinated contrast. Re-evaluate eGFR 48 hours after the imaging procedure; restart GLUCOPHAGE/GLUCOPHAGE XR if renal function is stable.",
+          "retrieval_score": 1.0,
+          "section": "Discontinuation for Iodinated Contrast Imaging Procedures",
+          "source_chunk_id": "fda_glucophage_label_renal_excerpt_v1::fda_label_p3_contrast_procedure",
+          "source_doc_type": "drug_label",
+          "source_type": "clean_text_excerpt",
+          "source_url": "https://www.accessdata.fda.gov/drugsatfda_docs/label/2018/020357s034%2C021202s018lbl.pdf"
+        }
+      ],
+      "subject": {
+        "drug_ids": [
+          "metformin"
+        ],
+        "free_text_terms": [
+          "eGFR 30-60",
+          "hepatic impairment",
+          "alcoholism",
+          "heart failure",
+          "intra-arterial contrast"
+        ],
+        "procedure_ids": [
+          "iodinated_contrast_imaging"
+        ]
+      }
+    }
+  ],
+  "model_or_agent_used": "codex_build_agent",
+  "prompt_version": "distillation0_prompt_v1",
+  "schema_version": "distillation0_parsed_output/v1",
+  "source_id": "fda_glucophage_label_renal_excerpt_v1"
+}

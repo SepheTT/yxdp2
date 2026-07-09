@@ -1,0 +1,104 @@
+{
+  "decisions": [
+    {
+      "action": "accept",
+      "evidence_support": "direct",
+      "field_quality": "closed",
+      "item_id": "sha256:e47daf4a0ff2078f007d964627c54bd9d6678ef171c69ee01cf16d511f05e97a",
+      "medical_usefulness": "high",
+      "outlet_correctness": "correct",
+      "review_note": "Draft is usable for the next engineering step; this is not clinical sign-off.",
+      "source_record_id": "metformin_egfr_below_30_contraindication",
+      "stable_item_key": "sha256:16b4fe041327f0f7417116a3725b0ee59fb4927f6823288d05dd223dbd9860d1"
+    },
+    {
+      "action": "accept",
+      "evidence_support": "direct",
+      "field_quality": "usable",
+      "item_id": "sha256:52031d9af34a407842a158232ae7aa246f7035d63009c0792b0fa0b36c1e033c",
+      "medical_usefulness": "high",
+      "outlet_correctness": "correct",
+      "review_note": "Draft is usable for the next engineering step; this is not clinical sign-off.",
+      "source_record_id": "metformin_egfr_30_45_initiation_not_recommended",
+      "stable_item_key": "sha256:a581f0f1527159f1e9aa46de07f617d1972a7c103e35dd2f9a712847ac620abc"
+    },
+    {
+      "action": "revise",
+      "evidence_support": "partial",
+      "field_quality": "usable",
+      "item_id": "sha256:dc23e1dfa5489003445ed2b6947b2d238fa4cdfaeb8499e2b82205a04707f4bc",
+      "medical_usefulness": "medium",
+      "outlet_correctness": "correct",
+      "review_note": "Needs tighter condition decomposition before persistence.",
+      "source_record_id": "metformin_iodinated_contrast_hold",
+      "stable_item_key": "sha256:4f3c71924d575e56fa09cb5fdebf48248d653a6931fcacdb0c8c613819bbaf63"
+    },
+    {
+      "action": "accept",
+      "evidence_support": "direct",
+      "field_quality": "usable",
+      "item_id": "sha256:ac6b229c8e9ed7aee3547b6fb6664bd8987ae3d7153b16bc385453d9228505d8",
+      "medical_usefulness": "high",
+      "outlet_correctness": "correct",
+      "review_note": "Draft is usable for the next engineering step; this is not clinical sign-off.",
+      "source_record_id": "nirmatrelvir_timing_and_duration",
+      "stable_item_key": "sha256:44c829f84f0ffd128790cbec765f428cee6623b7d93d139a6c893182cdfde478"
+    },
+    {
+      "action": "accept",
+      "evidence_support": "direct",
+      "field_quality": "usable",
+      "item_id": "sha256:ed590ff66f762fb29cd9516dac7856cc7d57d0a865e5bd97573b7e73a1045eb7",
+      "medical_usefulness": "high",
+      "outlet_correctness": "correct",
+      "review_note": "Draft is usable for the next engineering step; this is not clinical sign-off.",
+      "source_record_id": "nirmatrelvir_interaction_screening",
+      "stable_item_key": "sha256:749e007f4516cb324b375b268605b62a262713c8626b014d5680d1fa12279e11"
+    },
+    {
+      "action": "accept",
+      "evidence_support": "direct",
+      "field_quality": "usable",
+      "item_id": "sha256:3e8f6aa5d3236f96d517dc4fb2a45b83715af6f9e59e9a560f29500592bf7a23",
+      "medical_usefulness": "high",
+      "outlet_correctness": "correct",
+      "review_note": "Draft is usable for the next engineering step; this is not clinical sign-off.",
+      "source_record_id": "nirmatrelvir_outcome_evidence_summary",
+      "stable_item_key": "sha256:748f7cb58dbae3633c420963ed9aa7b5da14f3c49c4f70d76017e7afa1ba7ea1"
+    },
+    {
+      "action": "accept",
+      "evidence_support": "direct",
+      "field_quality": "usable",
+      "item_id": "sha256:145825e97cbac8082dcf6abb1e95cc8fef627c9a67059da1bf343b092c0d968f",
+      "medical_usefulness": "high",
+      "outlet_correctness": "correct",
+      "review_note": "Draft is usable for the next engineering step; this is not clinical sign-off.",
+      "source_record_id": "step_therapy_definition",
+      "stable_item_key": "sha256:548c771d620aa106039058b5be109d64afdcb0b55f700b537c12d5845db83b03"
+    },
+    {
+      "action": "accept",
+      "evidence_support": "partial",
+      "field_quality": "usable",
+      "item_id": "sha256:647206fe9c96197e9c4390fe0185588ddc8e903448203c9ce2853d10d1cabf56",
+      "medical_usefulness": "high",
+      "outlet_correctness": "correct",
+      "review_note": "Draft is usable for the next engineering step; this is not clinical sign-off.",
+      "source_record_id": "mapd_cross_benefit_step_therapy_allowed",
+      "stable_item_key": "sha256:592f08e5a0b09a4faf291a41b8c8aa2c7909eb4ba7eb9d2117f85403c64c9675"
+    },
+    {
+      "action": "reject",
+      "evidence_support": "wrong",
+      "field_quality": "wrong",
+      "item_id": "sha256:cf962cba7ddf9dd407feb9cf81230696aa655b1eeb06669168363ce902b030f8",
+      "medical_usefulness": "low",
+      "outlet_correctness": "wrong",
+      "review_note": "The source says an MA plan may implement step therapy when determinations are silent; it does not support a universal must-require claim.",
+      "source_record_id": "overgeneralized_step_therapy_claim",
+      "stable_item_key": "sha256:faa6d6a2a6b073cd3650de2e79a1af4156929eb743c4460c8074b47a204d1145"
+    }
+  ],
+  "schema_version": "distillation0_reviewer_decisions/v1"
+}

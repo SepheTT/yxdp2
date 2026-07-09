@@ -1,0 +1,161 @@
+{
+  "routes": [
+    {
+      "blocked_lanes": [
+        {
+          "lane": "hard_finding",
+          "missing_facts": [
+            "renal.eGFR",
+            "medications"
+          ],
+          "reason": "missing_runtime_facts"
+        }
+      ],
+      "hard_finding_allowed": false,
+      "item_id": "sha256:e47daf4a0ff2078f007d964627c54bd9d6678ef171c69ee01cf16d511f05e97a",
+      "item_type": "contraindication",
+      "selected_lanes": [
+        "gap_required_facts"
+      ],
+      "source_id": "fda_glucophage_label_renal_excerpt_v1"
+    },
+    {
+      "blocked_lanes": [
+        {
+          "lane": "hard_finding",
+          "missing_facts": [
+            "renal.eGFR",
+            "medications",
+            "is_new_start"
+          ],
+          "reason": "missing_runtime_facts"
+        }
+      ],
+      "hard_finding_allowed": false,
+      "item_id": "sha256:52031d9af34a407842a158232ae7aa246f7035d63009c0792b0fa0b36c1e033c",
+      "item_type": "conditional_indication",
+      "selected_lanes": [
+        "gap_required_facts"
+      ],
+      "source_id": "fda_glucophage_label_renal_excerpt_v1"
+    },
+    {
+      "blocked_lanes": [
+        {
+          "lane": "hard_finding",
+          "missing_facts": [
+            "procedure.iodinated_contrast",
+            "renal.eGFR",
+            "hepatic_impairment",
+            "alcoholism",
+            "heart_failure",
+            "contrast_route"
+          ],
+          "reason": "missing_runtime_facts"
+        }
+      ],
+      "hard_finding_allowed": false,
+      "item_id": "sha256:dc23e1dfa5489003445ed2b6947b2d238fa4cdfaeb8499e2b82205a04707f4bc",
+      "item_type": "policy_constraint",
+      "selected_lanes": [
+        "gap_required_facts"
+      ],
+      "source_id": "fda_glucophage_label_renal_excerpt_v1"
+    },
+    {
+      "blocked_lanes": [
+        {
+          "lane": "hard_finding",
+          "missing_facts": [
+            "medications",
+            "symptom_onset_days",
+            "age",
+            "weight"
+          ],
+          "reason": "missing_runtime_facts"
+        }
+      ],
+      "hard_finding_allowed": false,
+      "item_id": "sha256:ac6b229c8e9ed7aee3547b6fb6664bd8987ae3d7153b16bc385453d9228505d8",
+      "item_type": "dose",
+      "selected_lanes": [
+        "gap_required_facts"
+      ],
+      "source_id": "cdc_covid_outpatient_nirmatrelvir_excerpt_v1"
+    },
+    {
+      "blocked_lanes": [
+        {
+          "lane": "hard_finding",
+          "missing_facts": [
+            "medications",
+            "eligibility_criteria"
+          ],
+          "reason": "missing_runtime_facts"
+        }
+      ],
+      "hard_finding_allowed": false,
+      "item_id": "sha256:ed590ff66f762fb29cd9516dac7856cc7d57d0a865e5bd97573b7e73a1045eb7",
+      "item_type": "recommendation",
+      "selected_lanes": [
+        "gap_required_facts"
+      ],
+      "source_id": "cdc_covid_outpatient_nirmatrelvir_excerpt_v1"
+    },
+    {
+      "blocked_lanes": [],
+      "hard_finding_allowed": false,
+      "item_id": "sha256:3e8f6aa5d3236f96d517dc4fb2a45b83715af6f9e59e9a560f29500592bf7a23",
+      "item_type": "evidence_summary",
+      "selected_lanes": [],
+      "source_id": "cdc_covid_outpatient_nirmatrelvir_excerpt_v1"
+    },
+    {
+      "blocked_lanes": [],
+      "hard_finding_allowed": false,
+      "item_id": "sha256:145825e97cbac8082dcf6abb1e95cc8fef627c9a67059da1bf343b092c0d968f",
+      "item_type": "definition",
+      "selected_lanes": [],
+      "source_id": "cms_ma_part_b_step_therapy_memo_excerpt_v1"
+    },
+    {
+      "blocked_lanes": [
+        {
+          "lane": "hard_finding",
+          "missing_facts": [
+            "plan.type",
+            "drug.benefit_category",
+            "prior_therapy"
+          ],
+          "reason": "missing_runtime_facts"
+        }
+      ],
+      "hard_finding_allowed": false,
+      "item_id": "sha256:647206fe9c96197e9c4390fe0185588ddc8e903448203c9ce2853d10d1cabf56",
+      "item_type": "policy_constraint",
+      "selected_lanes": [
+        "gap_required_facts"
+      ],
+      "source_id": "cms_ma_part_b_step_therapy_memo_excerpt_v1"
+    },
+    {
+      "blocked_lanes": [
+        {
+          "lane": "hard_finding",
+          "missing_facts": [
+            "plan.policy"
+          ],
+          "reason": "missing_runtime_facts"
+        }
+      ],
+      "hard_finding_allowed": false,
+      "item_id": "sha256:cf962cba7ddf9dd407feb9cf81230696aa655b1eeb06669168363ce902b030f8",
+      "item_type": "policy_constraint",
+      "selected_lanes": [
+        "gap_required_facts"
+      ],
+      "source_id": "cms_ma_part_b_step_therapy_memo_excerpt_v1"
+    }
+  ],
+  "schema_version": "distillation0_usage_routing_report/v1"
+}

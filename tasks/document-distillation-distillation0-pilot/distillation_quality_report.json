@@ -1,0 +1,71 @@
+{
+  "accepted_count": 7,
+  "accepted_rate": 0.7777777777777778,
+  "bibliography_quote_count": 0,
+  "bibliography_quote_rate": 0,
+  "checklist_candidate_count": 0,
+  "distillation_pipeline_run": true,
+  "document_types_with_repeatable_structure": 3,
+  "excerpt_representativeness": "adequate",
+  "gap_required_facts_count": 7,
+  "go_qualified": true,
+  "go_thresholds": {
+    "accepted_rate_min": 0.4,
+    "document_types_with_repeatable_structure_min": 2,
+    "excerpt_representativeness": "adequate",
+    "missing_source_ref_rate_for_accepted_non_archival": 0,
+    "support_only_hard_finding_violation_count": 0,
+    "unsupported_claim_rate_max": 0.2,
+    "wrong_evidence_accepted_count": 0
+  },
+  "hard_gates": {
+    "missing_source_ref_rate_for_accepted_non_archival": 0.0,
+    "support_only_hard_finding_violation_count": 0,
+    "wrong_evidence_accepted_count": 0
+  },
+  "input_mode": "clean_text_excerpt",
+  "item_type_counts": {
+    "conditional_indication": 1,
+    "contraindication": 1,
+    "definition": 1,
+    "dose": 1,
+    "evidence_summary": 1,
+    "policy_constraint": 3,
+    "recommendation": 1
+  },
+  "lane_counts": {
+    "gap_required_facts": 7
+  },
+  "missing_source_ref_count": 0,
+  "missing_source_ref_rate": 0.0,
+  "model_or_agent_used": "codex_build_agent",
+  "parsed_item_count": 9,
+  "prompt_version": "distillation0_prompt_v1",
+  "raw_output_captured": true,
+  "reject_count": 1,
+  "revise_count": 1,
+  "schema_version": "document_distillation_quality_report/v1",
+  "soft_thresholds": {
+    "accepted_rate": 0.7777777777777778,
+    "document_types_with_repeatable_structure": 3,
+    "excerpt_representativeness": "adequate",
+    "unsupported_claim_rate": 0.1111111111111111
+  },
+  "source_count": 3,
+  "source_doc_types": [
+    "drug_label",
+    "guideline",
+    "policy"
+  ],
+  "structured_rag_candidate_count": 0,
+  "support_only_hard_finding_violation_count": 0,
+  "thresholds_declared_before_measurement": true,
+  "top_failure_modes": [
+    "One policy claim was overgeneralized from permissive language and rejected.",
+    "One contrast-procedure item needs tighter condition decomposition before persistence."
+  ],
+  "unsupported_claim_count": 1,
+  "unsupported_claim_rate": 0.1111111111111111,
+  "validator_candidate_count": 0,
+  "wrong_evidence_accepted_count": 0
+}

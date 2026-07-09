@@ -1,0 +1,171 @@
+{
+  "items": [
+    {
+      "claim_text": "Step therapy is prior authorization that starts with the most preferred drug therapy and progresses to other therapies only if necessary.",
+      "condition_expression": {},
+      "confidence": "high",
+      "extraction_notes": "Definition item useful for RAG and policy explanation.",
+      "item_type": "definition",
+      "normalized_payload": {
+        "definition_kind": "policy_utilization_management",
+        "term": "step_therapy"
+      },
+      "proposed_outlets": [
+        "structured_rag",
+        "source_rag_only"
+      ],
+      "required_facts": [],
+      "source_record_id": "step_therapy_definition",
+      "source_ref_paragraph_ids": [
+        "cms_step_therapy_definition"
+      ],
+      "source_refs": [
+        {
+          "doc_id": "cms_ma_part_b_step_therapy_memo_excerpt_v1",
+          "doc_title": "CMS Medicare Advantage Part B step therapy memo excerpt",
+          "locator": "CMS memo page 1",
+          "owner_id": "step_therapy_definition",
+          "owner_type": "definition",
+          "paragraph_id": "cms_step_therapy_definition",
+          "quote_hash": "sha256:a1fe063d5412cb0659bd1670b427844101f6a299371b2fbe030e12846ad6cdba",
+          "quote_text": "Step therapy is a type of prior authorization for drugs that begins medication for a medical condition with the most preferred drug therapy and progresses to other therapies only if necessary, promoting better clinical decisions.",
+          "retrieval_score": 1.0,
+          "section": "Step therapy policy",
+          "source_chunk_id": "cms_ma_part_b_step_therapy_memo_excerpt_v1::cms_step_therapy_definition",
+          "source_doc_type": "policy",
+          "source_type": "clean_text_excerpt",
+          "source_url": "https://www.cms.gov/medicare/health-plans/healthplansgeninfo/downloads/ma_step_therapy_hpms_memo_8_7_2018.pdf"
+        }
+      ],
+      "subject": {
+        "free_text_terms": [
+          "prior authorization",
+          "preferred drug therapy"
+        ],
+        "policy_ids": [
+          "step_therapy"
+        ]
+      }
+    },
+    {
+      "claim_text": "MAPD plans may use step therapy to require Part D drug therapy before allowing a Part B drug therapy, and may also require Part B therapy before allowing Part D therapy.",
+      "condition_expression": {
+        "logic": "all",
+        "signals": [
+          {
+            "fact_ref": "plan.type",
+            "op": "=",
+            "value": "MAPD"
+          }
+        ]
+      },
+      "confidence": "high",
+      "extraction_notes": "Policy item needs plan and benefit-category facts before operational use.",
+      "item_type": "policy_constraint",
+      "normalized_payload": {
+        "allowed_sequence": [
+          "part_d_before_part_b",
+          "part_b_before_part_d"
+        ],
+        "plan_type": "MAPD"
+      },
+      "proposed_outlets": [
+        "structured_rag",
+        "checklist_candidate",
+        "gap_required_facts"
+      ],
+      "required_facts": [
+        "plan.type",
+        "drug.benefit_category",
+        "prior_therapy"
+      ],
+      "source_record_id": "mapd_cross_benefit_step_therapy_allowed",
+      "source_ref_paragraph_ids": [
+        "cms_step_therapy_cross_benefit"
+      ],
+      "source_refs": [
+        {
+          "doc_id": "cms_ma_part_b_step_therapy_memo_excerpt_v1",
+          "doc_title": "CMS Medicare Advantage Part B step therapy memo excerpt",
+          "locator": "CMS memo page 1",
+          "owner_id": "mapd_cross_benefit_step_therapy_allowed",
+          "owner_type": "policy_constraint",
+          "paragraph_id": "cms_step_therapy_cross_benefit",
+          "quote_hash": "sha256:da51d98f8f1898f9b0f6ebd29c1a39ffc992f90a924d2bbfca84997f5972e699",
+          "quote_text": "In addition to requiring one Part B drug be used before a different Part B drug, MA plans that also offer prescription drug coverage (also known as MAPD plans) may use step therapy to require a Part D drug therapy prior to allowing a Part B drug therapy. MAPD plans may also apply step therapy to require a Part B drug therapy prior to allowing a Part D drug therapy.",
+          "retrieval_score": 1.0,
+          "section": "Step therapy policy",
+          "source_chunk_id": "cms_ma_part_b_step_therapy_memo_excerpt_v1::cms_step_therapy_cross_benefit",
+          "source_doc_type": "policy",
+          "source_type": "clean_text_excerpt",
+          "source_url": "https://www.cms.gov/medicare/health-plans/healthplansgeninfo/downloads/ma_step_therapy_hpms_memo_8_7_2018.pdf"
+        }
+      ],
+      "subject": {
+        "free_text_terms": [
+          "Part B",
+          "Part D"
+        ],
+        "payer_ids": [
+          "mapd"
+        ],
+        "policy_ids": [
+          "step_therapy"
+        ]
+      }
+    },
+    {
+      "claim_text": "All Medicare Advantage plans must require a Part D drug before allowing any Part B drug.",
+      "condition_expression": {},
+      "confidence": "low",
+      "extraction_notes": "The packet supports that an MA plan may implement policies when determinations are silent; it does not support a universal must-require claim.",
+      "item_type": "policy_constraint",
+      "normalized_payload": {
+        "overgeneralized": true
+      },
+      "proposed_outlets": [
+        "needs_human_review"
+      ],
+      "required_facts": [
+        "plan.policy"
+      ],
+      "source_record_id": "overgeneralized_step_therapy_claim",
+      "source_ref_paragraph_ids": [
+        "cms_step_therapy_bad_overgeneralization_anchor"
+      ],
+      "source_refs": [
+        {
+          "doc_id": "cms_ma_part_b_step_therapy_memo_excerpt_v1",
+          "doc_title": "CMS Medicare Advantage Part B step therapy memo excerpt",
+          "locator": "CMS memo page 1",
+          "owner_id": "overgeneralized_step_therapy_claim",
+          "owner_type": "policy_constraint",
+          "paragraph_id": "cms_step_therapy_bad_overgeneralization_anchor",
+          "quote_hash": "sha256:2ca820c0665aaf96c19107e004ae0b10cb541c43b1962080bbf03c9ef83a0420",
+          "quote_text": "An MA plan may implement its own step therapy policies and procedures as part of utilization management where an applicable national and/or local coverage determination is silent on the matter.",
+          "retrieval_score": 1.0,
+          "section": "Step therapy policy",
+          "source_chunk_id": "cms_ma_part_b_step_therapy_memo_excerpt_v1::cms_step_therapy_bad_overgeneralization_anchor",
+          "source_doc_type": "policy",
+          "source_type": "clean_text_excerpt",
+          "source_url": "https://www.cms.gov/medicare/health-plans/healthplansgeninfo/downloads/ma_step_therapy_hpms_memo_8_7_2018.pdf"
+        }
+      ],
+      "subject": {
+        "free_text_terms": [
+          "Part D before Part B"
+        ],
+        "payer_ids": [
+          "medicare_advantage"
+        ],
+        "policy_ids": [
+          "step_therapy"
+        ]
+      }
+    }
+  ],
+  "model_or_agent_used": "codex_build_agent",
+  "prompt_version": "distillation0_prompt_v1",
+  "schema_version": "distillation0_parsed_output/v1",
+  "source_id": "cms_ma_part_b_step_therapy_memo_excerpt_v1"
+}

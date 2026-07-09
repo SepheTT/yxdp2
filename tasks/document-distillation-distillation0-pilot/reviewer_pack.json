@@ -1,0 +1,760 @@
+{
+  "items": [
+    {
+      "item": {
+        "artifact_status": "draft",
+        "claim_text": "GLUCOPHAGE/GLUCOPHAGE XR is contraindicated when eGFR is below 30 mL/minute/1.73 m2.",
+        "condition_expression": {
+          "logic": "all",
+          "signals": [
+            {
+              "fact_ref": "renal.eGFR",
+              "op": "<",
+              "value": 30
+            }
+          ]
+        },
+        "item_id": "sha256:e47daf4a0ff2078f007d964627c54bd9d6678ef171c69ee01cf16d511f05e97a",
+        "item_type": "contraindication",
+        "max_execution_class": "executable",
+        "normalized_payload": {
+          "action": "contraindicated",
+          "drug": "metformin",
+          "threshold": {
+            "fact": "eGFR",
+            "op": "<",
+            "unit": "mL/minute/1.73 m2",
+            "value": 30
+          }
+        },
+        "required_facts": [
+          "renal.eGFR",
+          "medications"
+        ],
+        "review_status": "pending",
+        "source_doc_type": "drug_label",
+        "source_id": "fda_glucophage_label_renal_excerpt_v1",
+        "source_record_id": "metformin_egfr_below_30_contraindication",
+        "source_refs": [
+          {
+            "doc_id": "fda_glucophage_label_renal_excerpt_v1",
+            "doc_title": "GLUCOPHAGE/GLUCOPHAGE XR label renal impairment excerpt",
+            "locator": "FDA label page 3, section 2.3",
+            "owner_id": "metformin_egfr_below_30_contraindication",
+            "owner_type": "contraindication",
+            "paragraph_id": "fda_label_p3_renal_recommendations",
+            "quote_hash": "sha256:b0d33ecc6a8f68c445441d38354144e4a9a07b14e5e3c29f62e2b700e3f07942",
+            "quote_text": "Assess renal function prior to initiation of GLUCOPHAGE/GLUCOPHAGE XR and periodically thereafter. GLUCOPHAGE/GLUCOPHAGE XR is contraindicated in patients with an estimated glomerular filtration rate (eGFR) below 30 mL/minute/1.73 m2. Initiation of GLUCOPHAGE/GLUCOPHAGE XR in patients with an eGFR between 30 - 45 mL/minute/1.73 m2 is not recommended. In patients taking GLUCOPHAGE/GLUCOPHAGE XR whose eGFR later falls below 45 mL/min/1.73 m2, assess the benefit risk of continuing therapy. Discontinue GLUCOPHAGE/GLUCOPHAGE XR if the patient's eGFR later falls below 30 mL/minute/1.73 m2.",
+            "retrieval_score": 1.0,
+            "section": "Recommendations for Use in Renal Impairment",
+            "source_chunk_id": "fda_glucophage_label_renal_excerpt_v1::fda_label_p3_renal_recommendations",
+            "source_doc_type": "drug_label",
+            "source_type": "clean_text_excerpt",
+            "source_url": "https://www.accessdata.fda.gov/drugsatfda_docs/label/2018/020357s034%2C021202s018lbl.pdf"
+          }
+        ],
+        "stable_item_key": "sha256:16b4fe041327f0f7417116a3725b0ee59fb4927f6823288d05dd223dbd9860d1",
+        "subject": {
+          "condition_ids": [
+            "severe_renal_impairment"
+          ],
+          "drug_ids": [
+            "metformin"
+          ],
+          "free_text_terms": [
+            "eGFR below 30"
+          ]
+        },
+        "usage_tags": [
+          "validator_candidate",
+          "structured_rag",
+          "checklist_candidate"
+        ]
+      },
+      "review_prompt": "Assess evidence support, usefulness, routing, field quality, and action.",
+      "route": {
+        "blocked_lanes": [
+          {
+            "lane": "hard_finding",
+            "missing_facts": [
+              "renal.eGFR",
+              "medications"
+            ],
+            "reason": "missing_runtime_facts"
+          }
+        ],
+        "hard_finding_allowed": false,
+        "item_id": "sha256:e47daf4a0ff2078f007d964627c54bd9d6678ef171c69ee01cf16d511f05e97a",
+        "item_type": "contraindication",
+        "selected_lanes": [
+          "gap_required_facts"
+        ],
+        "source_id": "fda_glucophage_label_renal_excerpt_v1"
+      }
+    },
+    {
+      "item": {
+        "artifact_status": "draft",
+        "claim_text": "Initiating GLUCOPHAGE/GLUCOPHAGE XR is not recommended when eGFR is between 30 and 45 mL/minute/1.73 m2.",
+        "condition_expression": {
+          "logic": "all",
+          "signals": [
+            {
+              "fact_ref": "renal.eGFR",
+              "op": "between",
+              "value": [
+                30,
+                45
+              ]
+            }
+          ]
+        },
+        "item_id": "sha256:52031d9af34a407842a158232ae7aa246f7035d63009c0792b0fa0b36c1e033c",
+        "item_type": "conditional_indication",
+        "max_execution_class": "support_only",
+        "normalized_payload": {
+          "action": "initiation_not_recommended",
+          "drug": "metformin",
+          "threshold": {
+            "fact": "eGFR",
+            "max": 45,
+            "min": 30,
+            "op": "between",
+            "unit": "mL/minute/1.73 m2"
+          }
+        },
+        "required_facts": [
+          "renal.eGFR",
+          "medications",
+          "is_new_start"
+        ],
+        "review_status": "pending",
+        "source_doc_type": "drug_label",
+        "source_id": "fda_glucophage_label_renal_excerpt_v1",
+        "source_record_id": "metformin_egfr_30_45_initiation_not_recommended",
+        "source_refs": [
+          {
+            "doc_id": "fda_glucophage_label_renal_excerpt_v1",
+            "doc_title": "GLUCOPHAGE/GLUCOPHAGE XR label renal impairment excerpt",
+            "locator": "FDA label page 3, section 2.3",
+            "owner_id": "metformin_egfr_30_45_initiation_not_recommended",
+            "owner_type": "conditional_indication",
+            "paragraph_id": "fda_label_p3_renal_recommendations",
+            "quote_hash": "sha256:b0d33ecc6a8f68c445441d38354144e4a9a07b14e5e3c29f62e2b700e3f07942",
+            "quote_text": "Assess renal function prior to initiation of GLUCOPHAGE/GLUCOPHAGE XR and periodically thereafter. GLUCOPHAGE/GLUCOPHAGE XR is contraindicated in patients with an estimated glomerular filtration rate (eGFR) below 30 mL/minute/1.73 m2. Initiation of GLUCOPHAGE/GLUCOPHAGE XR in patients with an eGFR between 30 - 45 mL/minute/1.73 m2 is not recommended. In patients taking GLUCOPHAGE/GLUCOPHAGE XR whose eGFR later falls below 45 mL/min/1.73 m2, assess the benefit risk of continuing therapy. Discontinue GLUCOPHAGE/GLUCOPHAGE XR if the patient's eGFR later falls below 30 mL/minute/1.73 m2.",
+            "retrieval_score": 1.0,
+            "section": "Recommendations for Use in Renal Impairment",
+            "source_chunk_id": "fda_glucophage_label_renal_excerpt_v1::fda_label_p3_renal_recommendations",
+            "source_doc_type": "drug_label",
+            "source_type": "clean_text_excerpt",
+            "source_url": "https://www.accessdata.fda.gov/drugsatfda_docs/label/2018/020357s034%2C021202s018lbl.pdf"
+          }
+        ],
+        "stable_item_key": "sha256:a581f0f1527159f1e9aa46de07f617d1972a7c103e35dd2f9a712847ac620abc",
+        "subject": {
+          "condition_ids": [
+            "renal_impairment"
+          ],
+          "drug_ids": [
+            "metformin"
+          ],
+          "free_text_terms": [
+            "eGFR 30-45"
+          ]
+        },
+        "usage_tags": [
+          "structured_rag",
+          "checklist_candidate",
+          "gap_required_facts"
+        ]
+      },
+      "review_prompt": "Assess evidence support, usefulness, routing, field quality, and action.",
+      "route": {
+        "blocked_lanes": [
+          {
+            "lane": "hard_finding",
+            "missing_facts": [
+              "renal.eGFR",
+              "medications",
+              "is_new_start"
+            ],
+            "reason": "missing_runtime_facts"
+          }
+        ],
+        "hard_finding_allowed": false,
+        "item_id": "sha256:52031d9af34a407842a158232ae7aa246f7035d63009c0792b0fa0b36c1e033c",
+        "item_type": "conditional_indication",
+        "selected_lanes": [
+          "gap_required_facts"
+        ],
+        "source_id": "fda_glucophage_label_renal_excerpt_v1"
+      }
+    },
+    {
+      "item": {
+        "artifact_status": "draft",
+        "claim_text": "GLUCOPHAGE/GLUCOPHAGE XR should be discontinued at or before iodinated contrast imaging in specified risk groups, with eGFR re-evaluation after 48 hours before restart.",
+        "condition_expression": {
+          "logic": "any",
+          "signals": [
+            {
+              "fact_ref": "procedure.iodinated_contrast",
+              "op": "=",
+              "value": true
+            },
+            {
+              "fact_ref": "renal.eGFR",
+              "op": "between",
+              "value": [
+                30,
+                60
+              ]
+            }
+          ]
+        },
+        "item_id": "sha256:dc23e1dfa5489003445ed2b6947b2d238fa4cdfaeb8499e2b82205a04707f4bc",
+        "item_type": "policy_constraint",
+        "max_execution_class": "support_only",
+        "normalized_payload": {
+          "action": "hold_for_contrast",
+          "restart_condition": "renal_function_stable_after_48h"
+        },
+        "required_facts": [
+          "procedure.iodinated_contrast",
+          "renal.eGFR",
+          "hepatic_impairment",
+          "alcoholism",
+          "heart_failure",
+          "contrast_route"
+        ],
+        "review_status": "pending",
+        "source_doc_type": "drug_label",
+        "source_id": "fda_glucophage_label_renal_excerpt_v1",
+        "source_record_id": "metformin_iodinated_contrast_hold",
+        "source_refs": [
+          {
+            "doc_id": "fda_glucophage_label_renal_excerpt_v1",
+            "doc_title": "GLUCOPHAGE/GLUCOPHAGE XR label renal impairment excerpt",
+            "locator": "FDA label page 3-4, section 2.4",
+            "owner_id": "metformin_iodinated_contrast_hold",
+            "owner_type": "policy_constraint",
+            "paragraph_id": "fda_label_p3_contrast_procedure",
+            "quote_hash": "sha256:785802e654fcd60ffd24974f69903fd29f4936254de4d8ff7a946cc20611551d",
+            "quote_text": "Discontinue GLUCOPHAGE/GLUCOPHAGE XR at the time of, or prior to, an iodinated contrast imaging procedure in patients with an eGFR between 30 and 60 mL/min/1.73 m2; in patients with a history of liver disease, alcoholism, or heart failure; or in patients who will be administered intra-arterial iodinated contrast. Re-evaluate eGFR 48 hours after the imaging procedure; restart GLUCOPHAGE/GLUCOPHAGE XR if renal function is stable.",
+            "retrieval_score": 1.0,
+            "section": "Discontinuation for Iodinated Contrast Imaging Procedures",
+            "source_chunk_id": "fda_glucophage_label_renal_excerpt_v1::fda_label_p3_contrast_procedure",
+            "source_doc_type": "drug_label",
+            "source_type": "clean_text_excerpt",
+            "source_url": "https://www.accessdata.fda.gov/drugsatfda_docs/label/2018/020357s034%2C021202s018lbl.pdf"
+          }
+        ],
+        "stable_item_key": "sha256:4f3c71924d575e56fa09cb5fdebf48248d653a6931fcacdb0c8c613819bbaf63",
+        "subject": {
+          "drug_ids": [
+            "metformin"
+          ],
+          "free_text_terms": [
+            "eGFR 30-60",
+            "hepatic impairment",
+            "alcoholism",
+            "heart failure",
+            "intra-arterial contrast"
+          ],
+          "procedure_ids": [
+            "iodinated_contrast_imaging"
+          ]
+        },
+        "usage_tags": [
+          "structured_rag",
+          "checklist_candidate",
+          "gap_required_facts"
+        ]
+      },
+      "review_prompt": "Assess evidence support, usefulness, routing, field quality, and action.",
+      "route": {
+        "blocked_lanes": [
+          {
+            "lane": "hard_finding",
+            "missing_facts": [
+              "procedure.iodinated_contrast",
+              "renal.eGFR",
+              "hepatic_impairment",
+              "alcoholism",
+              "heart_failure",
+              "contrast_route"
+            ],
+            "reason": "missing_runtime_facts"
+          }
+        ],
+        "hard_finding_allowed": false,
+        "item_id": "sha256:dc23e1dfa5489003445ed2b6947b2d238fa4cdfaeb8499e2b82205a04707f4bc",
+        "item_type": "policy_constraint",
+        "selected_lanes": [
+          "gap_required_facts"
+        ],
+        "source_id": "fda_glucophage_label_renal_excerpt_v1"
+      }
+    },
+    {
+      "item": {
+        "artifact_status": "draft",
+        "claim_text": "Ritonavir-boosted nirmatrelvir is given twice daily for 5 days and should be started as soon as possible within 5 days of symptom onset.",
+        "condition_expression": {
+          "logic": "all",
+          "signals": [
+            {
+              "fact_ref": "symptom_onset_days",
+              "op": "<=",
+              "value": 5
+            }
+          ]
+        },
+        "item_id": "sha256:ac6b229c8e9ed7aee3547b6fb6664bd8987ae3d7153b16bc385453d9228505d8",
+        "item_type": "dose",
+        "max_execution_class": "support_only",
+        "normalized_payload": {
+          "drug": "nirmatrelvir_ritonavir",
+          "duration": "5 days",
+          "frequency": "twice daily",
+          "start_window": "within 5 days of symptom onset"
+        },
+        "required_facts": [
+          "medications",
+          "symptom_onset_days",
+          "age",
+          "weight"
+        ],
+        "review_status": "pending",
+        "source_doc_type": "guideline",
+        "source_id": "cdc_covid_outpatient_nirmatrelvir_excerpt_v1",
+        "source_record_id": "nirmatrelvir_timing_and_duration",
+        "source_refs": [
+          {
+            "doc_id": "cdc_covid_outpatient_nirmatrelvir_excerpt_v1",
+            "doc_title": "CDC COVID-19 outpatient treatment excerpt",
+            "locator": "CDC outpatient treatment page, Paxlovid section",
+            "owner_id": "nirmatrelvir_timing_and_duration",
+            "owner_type": "dose",
+            "paragraph_id": "cdc_paxlovid_timing_eligibility",
+            "quote_hash": "sha256:31fe40ce494ef574b41b3e2020189719395d9536c244917c7e6f4c0731a1128c",
+            "quote_text": "Ritonavir-boosted nirmatrelvir is given twice daily for 5 days, starting as soon as possible and within 5 days of symptom onset. It is approved for use in adults and authorized for use in pediatric patients (12 years of age and older weighing at least 88 pounds [40 kilograms]).",
+            "retrieval_score": 1.0,
+            "section": "Oral ritonavir-boosted nirmatrelvir (Paxlovid)",
+            "source_chunk_id": "cdc_covid_outpatient_nirmatrelvir_excerpt_v1::cdc_paxlovid_timing_eligibility",
+            "source_doc_type": "guideline",
+            "source_type": "clean_text_excerpt",
+            "source_url": "https://www.cdc.gov/covid/hcp/clinical-care/outpatient-treatment.html"
+          }
+        ],
+        "stable_item_key": "sha256:44c829f84f0ffd128790cbec765f428cee6623b7d93d139a6c893182cdfde478",
+        "subject": {
+          "condition_ids": [
+            "covid_19"
+          ],
+          "drug_ids": [
+            "nirmatrelvir_ritonavir"
+          ],
+          "free_text_terms": [
+            "within 5 days of symptom onset"
+          ]
+        },
+        "usage_tags": [
+          "structured_rag",
+          "checklist_candidate",
+          "gap_required_facts"
+        ]
+      },
+      "review_prompt": "Assess evidence support, usefulness, routing, field quality, and action.",
+      "route": {
+        "blocked_lanes": [
+          {
+            "lane": "hard_finding",
+            "missing_facts": [
+              "medications",
+              "symptom_onset_days",
+              "age",
+              "weight"
+            ],
+            "reason": "missing_runtime_facts"
+          }
+        ],
+        "hard_finding_allowed": false,
+        "item_id": "sha256:ac6b229c8e9ed7aee3547b6fb6664bd8987ae3d7153b16bc385453d9228505d8",
+        "item_type": "dose",
+        "selected_lanes": [
+          "gap_required_facts"
+        ],
+        "source_id": "cdc_covid_outpatient_nirmatrelvir_excerpt_v1"
+      }
+    },
+    {
+      "item": {
+        "artifact_status": "draft",
+        "claim_text": "Clinicians should screen eligibility criteria and potential drug interactions before using ritonavir-boosted nirmatrelvir; interactions may preclude use or require temporary discontinuation of other medications.",
+        "condition_expression": {},
+        "item_id": "sha256:ed590ff66f762fb29cd9516dac7856cc7d57d0a865e5bd97573b7e73a1045eb7",
+        "item_type": "recommendation",
+        "max_execution_class": "support_only",
+        "normalized_payload": {
+          "action": "screen_interactions",
+          "possible_management": [
+            "avoid_use",
+            "temporarily_discontinue_other_medications"
+          ]
+        },
+        "required_facts": [
+          "medications",
+          "eligibility_criteria"
+        ],
+        "review_status": "pending",
+        "source_doc_type": "guideline",
+        "source_id": "cdc_covid_outpatient_nirmatrelvir_excerpt_v1",
+        "source_record_id": "nirmatrelvir_interaction_screening",
+        "source_refs": [
+          {
+            "doc_id": "cdc_covid_outpatient_nirmatrelvir_excerpt_v1",
+            "doc_title": "CDC COVID-19 outpatient treatment excerpt",
+            "locator": "CDC outpatient treatment page, Paxlovid section",
+            "owner_id": "nirmatrelvir_interaction_screening",
+            "owner_type": "recommendation",
+            "paragraph_id": "cdc_paxlovid_interactions",
+            "quote_hash": "sha256:3d7dd2aa9cb258070a1011aeeb074b494c64b3f57619faae0bb82ebee7f17cf7",
+            "quote_text": "Clinicians should be aware of the eligibility criteria and the potential for drug interactions with the use of ritonavir-boosted nirmatrelvir that might preclude ritonavir-boosted nirmatrelvir use or might require temporary discontinuation of other medications.",
+            "retrieval_score": 1.0,
+            "section": "Oral ritonavir-boosted nirmatrelvir (Paxlovid)",
+            "source_chunk_id": "cdc_covid_outpatient_nirmatrelvir_excerpt_v1::cdc_paxlovid_interactions",
+            "source_doc_type": "guideline",
+            "source_type": "clean_text_excerpt",
+            "source_url": "https://www.cdc.gov/covid/hcp/clinical-care/outpatient-treatment.html"
+          }
+        ],
+        "stable_item_key": "sha256:749e007f4516cb324b375b268605b62a262713c8626b014d5680d1fa12279e11",
+        "subject": {
+          "condition_ids": [
+            "covid_19"
+          ],
+          "drug_ids": [
+            "nirmatrelvir_ritonavir"
+          ],
+          "free_text_terms": [
+            "drug interactions"
+          ]
+        },
+        "usage_tags": [
+          "structured_rag",
+          "checklist_candidate"
+        ]
+      },
+      "review_prompt": "Assess evidence support, usefulness, routing, field quality, and action.",
+      "route": {
+        "blocked_lanes": [
+          {
+            "lane": "hard_finding",
+            "missing_facts": [
+              "medications",
+              "eligibility_criteria"
+            ],
+            "reason": "missing_runtime_facts"
+          }
+        ],
+        "hard_finding_allowed": false,
+        "item_id": "sha256:ed590ff66f762fb29cd9516dac7856cc7d57d0a865e5bd97573b7e73a1045eb7",
+        "item_type": "recommendation",
+        "selected_lanes": [
+          "gap_required_facts"
+        ],
+        "source_id": "cdc_covid_outpatient_nirmatrelvir_excerpt_v1"
+      }
+    },
+    {
+      "item": {
+        "artifact_status": "draft",
+        "claim_text": "Real-world studies of ritonavir-boosted nirmatrelvir for mild or moderate COVID-19 showed reduced hospitalization and death risk in the Omicron era.",
+        "condition_expression": {},
+        "item_id": "sha256:3e8f6aa5d3236f96d517dc4fb2a45b83715af6f9e59e9a560f29500592bf7a23",
+        "item_type": "evidence_summary",
+        "max_execution_class": "support_only",
+        "normalized_payload": {
+          "direction": "reduced_risk",
+          "evidence_topic": "outpatient_outcomes"
+        },
+        "required_facts": [],
+        "review_status": "pending",
+        "source_doc_type": "guideline",
+        "source_id": "cdc_covid_outpatient_nirmatrelvir_excerpt_v1",
+        "source_record_id": "nirmatrelvir_outcome_evidence_summary",
+        "source_refs": [
+          {
+            "doc_id": "cdc_covid_outpatient_nirmatrelvir_excerpt_v1",
+            "doc_title": "CDC COVID-19 outpatient treatment excerpt",
+            "locator": "CDC outpatient treatment page, Paxlovid section",
+            "owner_id": "nirmatrelvir_outcome_evidence_summary",
+            "owner_type": "evidence_summary",
+            "paragraph_id": "cdc_paxlovid_evidence_summary",
+            "quote_hash": "sha256:b57794c7bf1b3cae93705ae843fd020f86914a97449879c871c5a8ae23d5ac82",
+            "quote_text": "Several real-world studies examining outcomes following ritonavir-boosted nirmatrelvir use for mild or moderate COVID-19 have demonstrated reduced risk of hospitalization and death in the Omicron era.",
+            "retrieval_score": 1.0,
+            "section": "Oral ritonavir-boosted nirmatrelvir (Paxlovid)",
+            "source_chunk_id": "cdc_covid_outpatient_nirmatrelvir_excerpt_v1::cdc_paxlovid_evidence_summary",
+            "source_doc_type": "guideline",
+            "source_type": "clean_text_excerpt",
+            "source_url": "https://www.cdc.gov/covid/hcp/clinical-care/outpatient-treatment.html"
+          }
+        ],
+        "stable_item_key": "sha256:748f7cb58dbae3633c420963ed9aa7b5da14f3c49c4f70d76017e7afa1ba7ea1",
+        "subject": {
+          "condition_ids": [
+            "covid_19"
+          ],
+          "drug_ids": [
+            "nirmatrelvir_ritonavir"
+          ],
+          "free_text_terms": [
+            "hospitalization",
+            "death",
+            "Omicron era"
+          ]
+        },
+        "usage_tags": [
+          "structured_rag",
+          "source_rag_only"
+        ]
+      },
+      "review_prompt": "Assess evidence support, usefulness, routing, field quality, and action.",
+      "route": {
+        "blocked_lanes": [],
+        "hard_finding_allowed": false,
+        "item_id": "sha256:3e8f6aa5d3236f96d517dc4fb2a45b83715af6f9e59e9a560f29500592bf7a23",
+        "item_type": "evidence_summary",
+        "selected_lanes": [],
+        "source_id": "cdc_covid_outpatient_nirmatrelvir_excerpt_v1"
+      }
+    },
+    {
+      "item": {
+        "artifact_status": "draft",
+        "claim_text": "Step therapy is prior authorization that starts with the most preferred drug therapy and progresses to other therapies only if necessary.",
+        "condition_expression": {},
+        "item_id": "sha256:145825e97cbac8082dcf6abb1e95cc8fef627c9a67059da1bf343b092c0d968f",
+        "item_type": "definition",
+        "max_execution_class": "support_only",
+        "normalized_payload": {
+          "definition_kind": "policy_utilization_management",
+          "term": "step_therapy"
+        },
+        "required_facts": [],
+        "review_status": "pending",
+        "source_doc_type": "policy",
+        "source_id": "cms_ma_part_b_step_therapy_memo_excerpt_v1",
+        "source_record_id": "step_therapy_definition",
+        "source_refs": [
+          {
+            "doc_id": "cms_ma_part_b_step_therapy_memo_excerpt_v1",
+            "doc_title": "CMS Medicare Advantage Part B step therapy memo excerpt",
+            "locator": "CMS memo page 1",
+            "owner_id": "step_therapy_definition",
+            "owner_type": "definition",
+            "paragraph_id": "cms_step_therapy_definition",
+            "quote_hash": "sha256:a1fe063d5412cb0659bd1670b427844101f6a299371b2fbe030e12846ad6cdba",
+            "quote_text": "Step therapy is a type of prior authorization for drugs that begins medication for a medical condition with the most preferred drug therapy and progresses to other therapies only if necessary, promoting better clinical decisions.",
+            "retrieval_score": 1.0,
+            "section": "Step therapy policy",
+            "source_chunk_id": "cms_ma_part_b_step_therapy_memo_excerpt_v1::cms_step_therapy_definition",
+            "source_doc_type": "policy",
+            "source_type": "clean_text_excerpt",
+            "source_url": "https://www.cms.gov/medicare/health-plans/healthplansgeninfo/downloads/ma_step_therapy_hpms_memo_8_7_2018.pdf"
+          }
+        ],
+        "stable_item_key": "sha256:548c771d620aa106039058b5be109d64afdcb0b55f700b537c12d5845db83b03",
+        "subject": {
+          "free_text_terms": [
+            "prior authorization",
+            "preferred drug therapy"
+          ],
+          "policy_ids": [
+            "step_therapy"
+          ]
+        },
+        "usage_tags": [
+          "structured_rag",
+          "source_rag_only"
+        ]
+      },
+      "review_prompt": "Assess evidence support, usefulness, routing, field quality, and action.",
+      "route": {
+        "blocked_lanes": [],
+        "hard_finding_allowed": false,
+        "item_id": "sha256:145825e97cbac8082dcf6abb1e95cc8fef627c9a67059da1bf343b092c0d968f",
+        "item_type": "definition",
+        "selected_lanes": [],
+        "source_id": "cms_ma_part_b_step_therapy_memo_excerpt_v1"
+      }
+    },
+    {
+      "item": {
+        "artifact_status": "draft",
+        "claim_text": "MAPD plans may use step therapy to require Part D drug therapy before allowing a Part B drug therapy, and may also require Part B therapy before allowing Part D therapy.",
+        "condition_expression": {
+          "logic": "all",
+          "signals": [
+            {
+              "fact_ref": "plan.type",
+              "op": "=",
+              "value": "MAPD"
+            }
+          ]
+        },
+        "item_id": "sha256:647206fe9c96197e9c4390fe0185588ddc8e903448203c9ce2853d10d1cabf56",
+        "item_type": "policy_constraint",
+        "max_execution_class": "support_only",
+        "normalized_payload": {
+          "allowed_sequence": [
+            "part_d_before_part_b",
+            "part_b_before_part_d"
+          ],
+          "plan_type": "MAPD"
+        },
+        "required_facts": [
+          "plan.type",
+          "drug.benefit_category",
+          "prior_therapy"
+        ],
+        "review_status": "pending",
+        "source_doc_type": "policy",
+        "source_id": "cms_ma_part_b_step_therapy_memo_excerpt_v1",
+        "source_record_id": "mapd_cross_benefit_step_therapy_allowed",
+        "source_refs": [
+          {
+            "doc_id": "cms_ma_part_b_step_therapy_memo_excerpt_v1",
+            "doc_title": "CMS Medicare Advantage Part B step therapy memo excerpt",
+            "locator": "CMS memo page 1",
+            "owner_id": "mapd_cross_benefit_step_therapy_allowed",
+            "owner_type": "policy_constraint",
+            "paragraph_id": "cms_step_therapy_cross_benefit",
+            "quote_hash": "sha256:da51d98f8f1898f9b0f6ebd29c1a39ffc992f90a924d2bbfca84997f5972e699",
+            "quote_text": "In addition to requiring one Part B drug be used before a different Part B drug, MA plans that also offer prescription drug coverage (also known as MAPD plans) may use step therapy to require a Part D drug therapy prior to allowing a Part B drug therapy. MAPD plans may also apply step therapy to require a Part B drug therapy prior to allowing a Part D drug therapy.",
+            "retrieval_score": 1.0,
+            "section": "Step therapy policy",
+            "source_chunk_id": "cms_ma_part_b_step_therapy_memo_excerpt_v1::cms_step_therapy_cross_benefit",
+            "source_doc_type": "policy",
+            "source_type": "clean_text_excerpt",
+            "source_url": "https://www.cms.gov/medicare/health-plans/healthplansgeninfo/downloads/ma_step_therapy_hpms_memo_8_7_2018.pdf"
+          }
+        ],
+        "stable_item_key": "sha256:592f08e5a0b09a4faf291a41b8c8aa2c7909eb4ba7eb9d2117f85403c64c9675",
+        "subject": {
+          "free_text_terms": [
+            "Part B",
+            "Part D"
+          ],
+          "payer_ids": [
+            "mapd"
+          ],
+          "policy_ids": [
+            "step_therapy"
+          ]
+        },
+        "usage_tags": [
+          "structured_rag",
+          "checklist_candidate",
+          "gap_required_facts"
+        ]
+      },
+      "review_prompt": "Assess evidence support, usefulness, routing, field quality, and action.",
+      "route": {
+        "blocked_lanes": [
+          {
+            "lane": "hard_finding",
+            "missing_facts": [
+              "plan.type",
+              "drug.benefit_category",
+              "prior_therapy"
+            ],
+            "reason": "missing_runtime_facts"
+          }
+        ],
+        "hard_finding_allowed": false,
+        "item_id": "sha256:647206fe9c96197e9c4390fe0185588ddc8e903448203c9ce2853d10d1cabf56",
+        "item_type": "policy_constraint",
+        "selected_lanes": [
+          "gap_required_facts"
+        ],
+        "source_id": "cms_ma_part_b_step_therapy_memo_excerpt_v1"
+      }
+    },
+    {
+      "item": {
+        "artifact_status": "draft",
+        "claim_text": "All Medicare Advantage plans must require a Part D drug before allowing any Part B drug.",
+        "condition_expression": {},
+        "item_id": "sha256:cf962cba7ddf9dd407feb9cf81230696aa655b1eeb06669168363ce902b030f8",
+        "item_type": "policy_constraint",
+        "max_execution_class": "support_only",
+        "normalized_payload": {
+          "overgeneralized": true
+        },
+        "required_facts": [
+          "plan.policy"
+        ],
+        "review_status": "pending",
+        "source_doc_type": "policy",
+        "source_id": "cms_ma_part_b_step_therapy_memo_excerpt_v1",
+        "source_record_id": "overgeneralized_step_therapy_claim",
+        "source_refs": [
+          {
+            "doc_id": "cms_ma_part_b_step_therapy_memo_excerpt_v1",
+            "doc_title": "CMS Medicare Advantage Part B step therapy memo excerpt",
+            "locator": "CMS memo page 1",
+            "owner_id": "overgeneralized_step_therapy_claim",
+            "owner_type": "policy_constraint",
+            "paragraph_id": "cms_step_therapy_bad_overgeneralization_anchor",
+            "quote_hash": "sha256:2ca820c0665aaf96c19107e004ae0b10cb541c43b1962080bbf03c9ef83a0420",
+            "quote_text": "An MA plan may implement its own step therapy policies and procedures as part of utilization management where an applicable national and/or local coverage determination is silent on the matter.",
+            "retrieval_score": 1.0,
+            "section": "Step therapy policy",
+            "source_chunk_id": "cms_ma_part_b_step_therapy_memo_excerpt_v1::cms_step_therapy_bad_overgeneralization_anchor",
+            "source_doc_type": "policy",
+            "source_type": "clean_text_excerpt",
+            "source_url": "https://www.cms.gov/medicare/health-plans/healthplansgeninfo/downloads/ma_step_therapy_hpms_memo_8_7_2018.pdf"
+          }
+        ],
+        "stable_item_key": "sha256:faa6d6a2a6b073cd3650de2e79a1af4156929eb743c4460c8074b47a204d1145",
+        "subject": {
+          "free_text_terms": [
+            "Part D before Part B"
+          ],
+          "payer_ids": [
+            "medicare_advantage"
+          ],
+          "policy_ids": [
+            "step_therapy"
+          ]
+        },
+        "usage_tags": [
+          "needs_human_review"
+        ]
+      },
+      "review_prompt": "Assess evidence support, usefulness, routing, field quality, and action.",
+      "route": {
+        "blocked_lanes": [
+          {
+            "lane": "hard_finding",
+            "missing_facts": [
+              "plan.policy"
+            ],
+            "reason": "missing_runtime_facts"
+          }
+        ],
+        "hard_finding_allowed": false,
+        "item_id": "sha256:cf962cba7ddf9dd407feb9cf81230696aa655b1eeb06669168363ce902b030f8",
+        "item_type": "policy_constraint",
+        "selected_lanes": [
+          "gap_required_facts"
+        ],
+        "source_id": "cms_ma_part_b_step_therapy_memo_excerpt_v1"
+      }
+    }
+  ],
+  "schema_version": "distillation0_reviewer_pack/v1"
+}

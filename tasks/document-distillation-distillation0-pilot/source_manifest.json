@@ -1,0 +1,56 @@
+{
+  "schema_version": "distillation0_source_manifest/v1",
+  "sources": [
+    {
+      "commit_policy": "commit_allowed",
+      "contains_phi": false,
+      "excerpt_representativeness": "adequate",
+      "hard_shape": "multi_condition_thresholds",
+      "input_mode": "clean_text_excerpt",
+      "license_status": "public_ok",
+      "raw_pdf_tested": false,
+      "source_authority": "fda_glucophage_label",
+      "source_doc_type": "drug_label",
+      "source_id": "fda_glucophage_label_renal_excerpt_v1",
+      "source_kind": "clean_text_excerpt",
+      "source_path": "tasks/document-distillation-distillation0-pilot/source_packets/fda_glucophage_label_renal_excerpt_v1.md",
+      "source_sha256": "sha256:86e0c16ecc967cef9c3e1551f8cd09c852f9be91d4f532553e4e23d9a374520e",
+      "source_title": "GLUCOPHAGE/GLUCOPHAGE XR label renal impairment excerpt",
+      "source_url": "https://www.accessdata.fda.gov/drugsatfda_docs/label/2018/020357s034%2C021202s018lbl.pdf"
+    },
+    {
+      "commit_policy": "commit_allowed",
+      "contains_phi": false,
+      "excerpt_representativeness": "adequate",
+      "hard_shape": "multi_condition_sentence",
+      "input_mode": "clean_text_excerpt",
+      "license_status": "public_ok",
+      "raw_pdf_tested": false,
+      "source_authority": "cdc_covid_outpatient_treatment",
+      "source_doc_type": "guideline",
+      "source_id": "cdc_covid_outpatient_nirmatrelvir_excerpt_v1",
+      "source_kind": "clean_text_excerpt",
+      "source_path": "tasks/document-distillation-distillation0-pilot/source_packets/cdc_covid_outpatient_nirmatrelvir_excerpt_v1.md",
+      "source_sha256": "sha256:c7a87bd182a9649c0f062d5215f0903b6bfd56b0c1b5c47b95fee7c3420fc4c3",
+      "source_title": "CDC COVID-19 outpatient treatment excerpt",
+      "source_url": "https://www.cdc.gov/covid/hcp/clinical-care/outpatient-treatment.html"
+    },
+    {
+      "commit_policy": "commit_allowed",
+      "contains_phi": false,
+      "excerpt_representativeness": "adequate",
+      "hard_shape": "policy_exception_and_cross_reference",
+      "input_mode": "clean_text_excerpt",
+      "license_status": "public_ok",
+      "raw_pdf_tested": false,
+      "source_authority": "cms_ma_part_b_step_therapy_memo",
+      "source_doc_type": "policy",
+      "source_id": "cms_ma_part_b_step_therapy_memo_excerpt_v1",
+      "source_kind": "clean_text_excerpt",
+      "source_path": "tasks/document-distillation-distillation0-pilot/source_packets/cms_ma_part_b_step_therapy_memo_excerpt_v1.md",
+      "source_sha256": "sha256:b10fbcd93b87569591519403d3a95b380a2da7e479304a85087d9896f228788a",
+      "source_title": "CMS Medicare Advantage Part B step therapy memo excerpt",
+      "source_url": "https://www.cms.gov/medicare/health-plans/healthplansgeninfo/downloads/ma_step_therapy_hpms_memo_8_7_2018.pdf"
+    }
+  ]
+}
