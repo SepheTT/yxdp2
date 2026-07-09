@@ -1,0 +1,55 @@
+{
+  "accepted_count": 6,
+  "accepted_rate": 0.6,
+  "commit_policy": "redacted_summary_only",
+  "cross_document_generality": false,
+  "go_qualified": true,
+  "hard_gates": {
+    "missing_source_ref_rate_for_accepted_non_archival": 0.0,
+    "support_only_hard_finding_violation_count": 0,
+    "wrong_evidence_accepted_count": 0
+  },
+  "item_type_counts": {
+    "conditional_indication": 1,
+    "dose": 1,
+    "monitoring_recommendation": 6,
+    "policy_constraint": 1,
+    "risk_factor": 1
+  },
+  "lane_counts": {
+    "checklist_candidate": 10,
+    "gap_required_facts": 10,
+    "needs_human_review": 10,
+    "structured_rag": 10,
+    "validator_candidate": 2
+  },
+  "limits": {
+    "clinical_signoff": false,
+    "cross_document_generality": false,
+    "db_writes": false,
+    "rule_assets_written": 0,
+    "source_json_modified": false
+  },
+  "local_only_artifact_dir": "tasks/document-distillation-distillation0-anti-seizure-adr-real-run-local-only",
+  "note": "Full source excerpts, raw output, parsed items, and reviewer decisions are local-only because source licensing is not cleared.",
+  "parsed_item_count": 10,
+  "provenance_attestation": {
+    "distiller_session_id": "codex_gpt5_independent_distillation_agent",
+    "model_or_agent_used": "Codex GPT-5 independent distillation agent",
+    "prompt_hash": "sha256:1453122ff2c4662da276f2bfeeee4a0d1e9758d229c54212c29a3e1817326b35",
+    "raw_output_hash": "sha256:2f117fef5b6467bc934acb30d3e8e470462084c81ded62045c414c67d3b0f0bd",
+    "reviewer_id": "codex_gpt5_independent_review_agent_distillation0_second_run",
+    "reviewer_session_id": "codex_gpt5_independent_review_agent_distillation0_second_run_20260709",
+    "source_packet_hash": "sha256:dfb41ddcd4ee083fb11739531e0d9f60ac8cfd25104196168e079c758e6e1a51"
+  },
+  "raw_outputs_are_external_model_capture": true,
+  "raw_pdf_ingestion_proven": false,
+  "reject_count": 0,
+  "reviewer_decisions_are_independent": true,
+  "revise_count": 4,
+  "schema_version": "distillation0_real_run_redacted_summary/v1",
+  "single_document_real_run": true,
+  "source_doc_type": "guideline",
+  "source_document": "抗癫痫发作药物不良反应管理指南（2023）",
+  "unsupported_claim_rate": 0.0
+}

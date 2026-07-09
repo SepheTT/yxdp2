@@ -1,0 +1,13 @@
+{
+  "distillation_model": {
+    "model_or_agent": "Codex GPT-5 independent distillation agent",
+    "profile_id": "codex-gpt5-distiller",
+    "provider": "manual_capture"
+  },
+  "review_model": {
+    "model_or_agent": "Codex GPT-5 independent review agent",
+    "profile_id": "codex-gpt5-reviewer",
+    "provider": "manual_capture"
+  },
+  "schema_version": "document_distillation_workbench_model_profile/v1"
+}

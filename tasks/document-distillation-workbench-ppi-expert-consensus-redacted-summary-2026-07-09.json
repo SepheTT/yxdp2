@@ -1,0 +1,52 @@
+{
+  "accepted_count": 9,
+  "accepted_rate": 0.9,
+  "commit_policy": "redacted_summary_only",
+  "cross_document_generality": false,
+  "go_qualified": true,
+  "hard_gates": {
+    "missing_source_ref_rate_for_accepted_non_archival": 0.0,
+    "support_only_hard_finding_violation_count": 0,
+    "wrong_evidence_accepted_count": 0
+  },
+  "item_type_counts": {
+    "administration": 1,
+    "conditional_indication": 2,
+    "contraindication": 1,
+    "ddi": 2,
+    "dose": 3,
+    "policy_constraint": 1
+  },
+  "lane_counts": {
+    "gap_required_facts": 10
+  },
+  "limits": {
+    "clinical_signoff": false,
+    "cross_document_generality": false,
+    "db_writes": false,
+    "rule_assets_written": 0,
+    "source_json_modified": false
+  },
+  "local_only_artifact_dir": "tasks/document-distillation-distillation0-real-run-local-only",
+  "note": "Full source excerpts, raw output, parsed items, and reviewer decisions are local-only because source licensing is not cleared.",
+  "parsed_item_count": 10,
+  "provenance_attestation": {
+    "distiller_session_id": "codex_gpt5_independent_distillation_agent",
+    "model_or_agent_used": "codex_gpt5_independent_distillation_agent",
+    "prompt_hash": "sha256:a15d6a9ac0533f50eaf4163719f8f50cd0e31e1aef92cc5d9df2c7635d5433b5",
+    "raw_output_hash": "sha256:57f4f9acfe52c8ba83ac1bc86f8a7e72238fad83327e06a18898d8fc661db805",
+    "reviewer_id": "codex_gpt5_independent_review_agent_20260709",
+    "reviewer_session_id": "codex_gpt5_independent_review_agent_20260709",
+    "source_packet_hash": "sha256:d37df9832ed6f8dbaaf13465d3db20df2045a6a00db33bd271b8af4c6a39c166"
+  },
+  "raw_outputs_are_external_model_capture": true,
+  "raw_pdf_ingestion_proven": false,
+  "reject_count": 0,
+  "reviewer_decisions_are_independent": true,
+  "revise_count": 1,
+  "schema_version": "distillation0_real_run_redacted_summary/v1",
+  "single_document_real_run": true,
+  "source_doc_type": "expert_consensus",
+  "source_document": "质子泵抑制剂审方规则专家共识",
+  "unsupported_claim_rate": 0.0
+}
