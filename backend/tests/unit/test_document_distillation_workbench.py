@@ -66,7 +66,11 @@ class DocumentDistillationWorkbenchTests(unittest.TestCase):
                     self.assertEqual(summary["source_doc_type"], expected_doc_type)
                     self.assertTrue(summary["go_qualified"])
                     self.assertEqual(summary["commit_policy"], "redacted_summary_only")
-                    self.assertNotIn("quote_text", json.dumps(summary, ensure_ascii=False))
+                    summary_text = json.dumps(summary, ensure_ascii=False)
+                    self.assertNotIn("quote_text", summary_text)
+                    self.assertNotIn("claim_text", summary_text)
+                    self.assertNotIn("review_note", summary_text)
+                    self.assertNotIn("reviewer_note", summary_text)
                     self.assertNotIn("raw_model_output_text", summary)
                     self.assertNotIn("raw_output_file_contents", summary)
 
@@ -93,6 +97,37 @@ class DocumentDistillationWorkbenchTests(unittest.TestCase):
             self.assertEqual(sealed["raw_output_hash"], workbench.sha256_uri_bytes(workbench.raw_output_path(copied).read_bytes()))
             self.assertIn("captured_at", sealed)
             self.assertTrue(workbench.validate_pack(copied)["go_qualified"])
+
+    def test_validate_fails_if_raw_changes_after_seal(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            copied = Path(tmpdir) / "run"
+            shutil.copytree(PPI_RUN_DIR, copied)
+
+            workbench.seal_raw_receipt(copied)
+            raw_path = workbench.raw_output_path(copied)
+            raw_path.write_text(raw_path.read_text(encoding="utf-8") + "\n\npost-seal tamper\n", encoding="utf-8")
+
+            with self.assertRaisesRegex(AssertionError, "raw_output_hash mismatch"):
+                workbench.validate_pack(copied)
+
+    def test_ensure_parsed_artifacts_reparses_when_sealed_raw_hash_changes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            copied = Path(tmpdir) / "run"
+            shutil.copytree(PPI_RUN_DIR, copied)
+            manifest = workbench.load_manifest(copied)
+            parsed_path = copied / "parsed_outputs" / f"{manifest['source_id']}.parsed.json"
+            old_parsed = _json(parsed_path)
+
+            raw_path = workbench.raw_output_path(copied, manifest["source_id"])
+            raw_path.write_text(raw_path.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+            workbench.seal_raw_receipt(copied)
+
+            artifacts = workbench.ensure_parsed_artifacts(copied)
+            new_parsed = _json(parsed_path)
+
+            self.assertNotEqual(old_parsed["raw_output_hash"], new_parsed["raw_output_hash"])
+            self.assertEqual(new_parsed["raw_output_hash"], workbench.validate_raw_receipt(copied, manifest)["raw_output_hash"])
+            self.assertEqual(len(artifacts["knowledge_items"]), 10)
 
     def test_cli_fails_closed_for_missing_raw_missing_receipt_and_same_session_review(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:

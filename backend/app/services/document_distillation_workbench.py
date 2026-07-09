@@ -495,6 +495,14 @@ def parsed_artifacts_exist(run_dir: Path) -> bool:
 def ensure_parsed_artifacts(run_dir: Path) -> dict[str, Any]:
     if not parsed_artifacts_exist(run_dir):
         return parse_raw(run_dir)
+    manifest = load_manifest(run_dir)
+    receipt = validate_raw_receipt(run_dir, manifest)
+    parsed_path = run_dir / "parsed_outputs" / f"{manifest['source_id']}.parsed.json"
+    if not parsed_path.exists():
+        return parse_raw(run_dir)
+    parsed = json.loads(parsed_path.read_text(encoding="utf-8"))
+    if parsed.get("raw_output_hash") != receipt["raw_output_hash"]:
+        return parse_raw(run_dir)
     items = json.loads((run_dir / "knowledge_item_drafts.json").read_text(encoding="utf-8"))["items"]
     capsules = json.loads((run_dir / "evidence_capsule_drafts.json").read_text(encoding="utf-8"))["capsules"]
     routes = json.loads((run_dir / "usage_routing_report.json").read_text(encoding="utf-8"))["routes"]
