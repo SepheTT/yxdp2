@@ -33,6 +33,7 @@
     "backend/app/services/upload_service.py",
     "backend/app/services/skill_service.py",
     "backend/app/services/bootstrap.py",
-    "backend/app/services/github_import_service.py"
+    "backend/app/services/github_import_service.py",
+    "backend/app/services/knowledge_asset_service.py"
   ]
 }
