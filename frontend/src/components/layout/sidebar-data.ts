@@ -22,6 +22,7 @@ import {
   Wrench,
   ArchiveRestore,
   PackageCheck,
+  FileCheck2,
 } from 'lucide-react'
 import type { SidebarData } from './types'
 
@@ -145,11 +146,18 @@ export const RUNTIME_DIAGNOSTICS_ITEM = {
   icon: Search,
 }
 
+export const DOCUMENT_DISTILLATION_ITEM = {
+  title: '文档蒸馏',
+  url: '/document-distillation',
+  icon: FileCheck2,
+}
+
 export const ADMIN_ITEMS = [
   PLATFORM_CONFIG_ITEM,
   OFFLINE_DELIVERY_ITEM,
   EXTERNAL_API_READINESS_ITEM,
   RUNTIME_DIAGNOSTICS_ITEM,
+  DOCUMENT_DISTILLATION_ITEM,
   {
     title: '用户管理',
     url: '/users',

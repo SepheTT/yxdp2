@@ -34,6 +34,7 @@ from app.api.v1.branding import router as branding_router
 from app.api.v1.offline_delivery_status import router as offline_delivery_status_router
 from app.api.v1.external_api_readiness import router as external_api_readiness_router
 from app.api.v1.runtime_diagnostics import router as runtime_diagnostics_router
+from app.api.v1.document_distillation import router as document_distillation_router
 from app.core.config import get_settings
 from app.core.database import close_pool, fetch_one, get_conn, init_db, init_pool
 from app.retrieval.pg_qdrant_stack import require_stack_or_raise
@@ -272,6 +273,7 @@ app.include_router(audits_router, prefix=settings.api_prefix)
 app.include_router(offline_delivery_status_router, prefix=settings.api_prefix)
 app.include_router(external_api_readiness_router, prefix=settings.api_prefix)
 app.include_router(runtime_diagnostics_router, prefix=settings.api_prefix)
+app.include_router(document_distillation_router, prefix=settings.api_prefix)
 app.include_router(market_router, prefix=settings.api_prefix)
 app.include_router(general_tasks_router, prefix=settings.api_prefix)
 app.include_router(skill_runs_router, prefix=settings.api_prefix)

@@ -8269,6 +8269,158 @@ export async function chartStudioDryRunUnit(
 }
 
 // ---------------------------------------------------------------------------
+// Document distillation workbench
+// ---------------------------------------------------------------------------
+
+export type DocumentDistillationStatus = {
+  run_id: string;
+  source_id?: string | null;
+  source_doc_type?: string | null;
+  collection_id?: string | null;
+  source_manifest_exists?: boolean;
+  source_packet_exists?: boolean;
+  prompt_exists?: boolean;
+  raw_output_exists?: boolean;
+  receipt_exists?: boolean;
+  receipt_valid?: boolean | null;
+  parsed_artifacts_exist?: boolean;
+  reviewer_decisions_exist?: boolean;
+  go_qualified?: boolean | null;
+  collection_exists?: boolean;
+  collection_status?: string | null;
+  collection_stale?: boolean | null;
+  items_by_review_status?: Record<string, number>;
+  source_grounding_ready?: boolean;
+  next_action: string;
+  blocking_reasons?: string[];
+};
+
+export type DocumentDistillationPreparePayload = {
+  source_manifest?: Record<string, unknown>;
+  source_packet_text?: string;
+  prompt_text?: string;
+  model_profile?: Record<string, unknown>;
+};
+
+export type DocumentDistillationSealPayload = {
+  model_or_agent: string;
+  distiller_session_id: string;
+  capture_method?: string;
+  post_edited?: boolean;
+};
+
+export type DocumentDistillationImportPayload = {
+  collection_id?: string;
+  apply?: boolean;
+};
+
+export type DocumentDistillationApplyReviewPayload = {
+  decision_pack: Record<string, unknown>;
+  apply?: boolean;
+};
+
+export type DocumentDistillationActionResult = Record<string, unknown>;
+
+function documentDistillationPath(runId: string, suffix = ""): string {
+  return `/document-distillation/runs/${encodeURIComponent(runId)}${suffix}`;
+}
+
+export async function getDocumentDistillationStatus(
+  runId: string,
+  collectionId?: string,
+): Promise<DocumentDistillationStatus> {
+  const query = collectionId ? `?collection_id=${encodeURIComponent(collectionId)}` : "";
+  return requestJson<DocumentDistillationStatus>(documentDistillationPath(runId, `/status${query}`));
+}
+
+export async function prepareDocumentDistillationRun(
+  runId: string,
+  payload: DocumentDistillationPreparePayload,
+): Promise<DocumentDistillationActionResult> {
+  return requestJson<DocumentDistillationActionResult>(documentDistillationPath(runId, "/prepare"), {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function sealDocumentDistillationRun(
+  runId: string,
+  payload: DocumentDistillationSealPayload,
+): Promise<DocumentDistillationActionResult> {
+  return requestJson<DocumentDistillationActionResult>(documentDistillationPath(runId, "/seal"), {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function parseDocumentDistillationRun(runId: string): Promise<DocumentDistillationActionResult> {
+  return requestJson<DocumentDistillationActionResult>(documentDistillationPath(runId, "/parse"), {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
+export async function buildDocumentDistillationReviewPack(runId: string): Promise<DocumentDistillationActionResult> {
+  return requestJson<DocumentDistillationActionResult>(documentDistillationPath(runId, "/review-pack"), {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
+export async function validateDocumentDistillationRun(runId: string): Promise<DocumentDistillationActionResult> {
+  return requestJson<DocumentDistillationActionResult>(documentDistillationPath(runId, "/validate"), {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
+export async function importDocumentDistillationStaging(
+  runId: string,
+  payload: DocumentDistillationImportPayload,
+): Promise<DocumentDistillationActionResult> {
+  return requestJson<DocumentDistillationActionResult>(documentDistillationPath(runId, "/import-staging"), {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function exportDocumentDistillationDbReviewPack(
+  runId: string,
+  collectionId?: string,
+): Promise<DocumentDistillationActionResult> {
+  const query = collectionId ? `?collection_id=${encodeURIComponent(collectionId)}` : "";
+  return requestJson<DocumentDistillationActionResult>(
+    documentDistillationPath(runId, `/export-db-review-pack${query}`),
+    {
+      method: "POST",
+      body: JSON.stringify({}),
+    },
+  );
+}
+
+export async function applyDocumentDistillationReview(
+  runId: string,
+  payload: DocumentDistillationApplyReviewPayload,
+): Promise<DocumentDistillationActionResult> {
+  return requestJson<DocumentDistillationActionResult>(documentDistillationPath(runId, "/apply-review"), {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function queryDocumentDistillationSourceGrounding(
+  runId: string,
+  collectionId?: string,
+  query?: string,
+): Promise<DocumentDistillationActionResult> {
+  const params = new URLSearchParams();
+  if (collectionId) params.set("collection_id", collectionId);
+  if (query) params.set("query", query);
+  const suffix = params.toString() ? `/source-grounding?${params.toString()}` : "/source-grounding";
+  return requestJson<DocumentDistillationActionResult>(documentDistillationPath(runId, suffix));
+}
+
+// ---------------------------------------------------------------------------
 // Phase B: Skill version snapshots
 // ---------------------------------------------------------------------------
 

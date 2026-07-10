@@ -18,6 +18,23 @@ from app.services.knowledge_item_service import (
 ROOT = Path(__file__).resolve().parents[3]
 
 
+def _status_error_code(exc: Exception) -> str:
+    """Return a stable status code without exposing paths or source content."""
+    if isinstance(exc, FileNotFoundError):
+        return "file_missing"
+    if isinstance(exc, PermissionError):
+        return "permission_denied"
+    if isinstance(exc, (IsADirectoryError, NotADirectoryError)):
+        return "path_invalid"
+    if isinstance(exc, json.JSONDecodeError):
+        return "json_invalid"
+    if isinstance(exc, UnicodeError):
+        return "text_decode_failed"
+    if isinstance(exc, (AssertionError, ValueError)):
+        return "contract_invalid"
+    return "operation_failed"
+
+
 def inspect_distillation_run(
     run_dir: str | Path,
     *,
@@ -66,7 +83,7 @@ def inspect_distillation_run(
             status["source_id"] = _text(manifest.get("source_id"))
             status["source_doc_type"] = _text(manifest.get("source_doc_type"))
         except Exception as exc:  # noqa: BLE001 - status should report, not crash
-            manifest_error = str(exc)
+            manifest_error = _status_error_code(exc)
             status["blocking_reasons"].append(f"source_manifest_invalid:{manifest_error}")
 
     source_manifest = manifest if manifest is not None else (manifest_raw if isinstance(manifest_raw, dict) else {})
@@ -87,7 +104,7 @@ def inspect_distillation_run(
             workbench.validate_raw_receipt(run_path, manifest)
             status["receipt_valid"] = True
         except Exception as exc:  # noqa: BLE001
-            receipt_error = str(exc)
+            receipt_error = _status_error_code(exc)
             status["blocking_reasons"].append(f"receipt_invalid:{receipt_error}")
 
     status["parsed_artifacts_exist"] = workbench.parsed_artifacts_exist(run_path)
@@ -107,7 +124,7 @@ def inspect_distillation_run(
             if not status["go_qualified"]:
                 status["blocking_reasons"].extend(_quality_blocking_reasons(quality))
         except Exception as exc:  # noqa: BLE001
-            validation_error = str(exc)
+            validation_error = _status_error_code(exc)
             status["blocking_reasons"].append(f"validation_failed:{validation_error}")
 
     if include_db and collection_id:

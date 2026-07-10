@@ -1,0 +1,342 @@
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+
+from app.api.deps import require_role
+from app.schemas.auth import CurrentUser
+from app.schemas.common import ok
+from app.services import document_distillation_workbench as workbench
+from app.services.document_distillation_operator import (
+    inspect_distillation_run,
+    run_operator_step,
+)
+
+
+router = APIRouter(prefix="/document-distillation", tags=["document-distillation"])
+
+ROOT = Path(__file__).resolve().parents[4]
+WORKBENCH_ROOT = ROOT / "storage" / "document-distillation-workbench"
+RUN_ID_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+
+FORBIDDEN_RESPONSE_KEYS = {
+    "quote_text",
+    "quote_excerpt",
+    "claim_text",
+    "claim_excerpt",
+    "section",
+    "raw_model_output",
+    "raw_model_outputs",
+    "source_packet_text",
+    "reviewer_note",
+    "review_note",
+}
+
+
+class PrepareRunRequest(BaseModel):
+    source_manifest: Optional[dict[str, Any]] = None
+    source_packet_text: Optional[str] = None
+    prompt_text: Optional[str] = None
+    model_profile: Optional[dict[str, Any]] = None
+
+
+class SealRunRequest(BaseModel):
+    model_or_agent: str = Field(min_length=1)
+    distiller_session_id: str = Field(min_length=1)
+    capture_method: str = "manual_capture"
+    post_edited: bool = False
+
+
+class ImportStagingRequest(BaseModel):
+    collection_id: Optional[str] = None
+    apply: bool = False
+
+
+class ApplyReviewRequest(BaseModel):
+    decision_pack: Optional[dict[str, Any]] = None
+    apply: bool = False
+
+
+def _api_error(status_code: int, code: str, message: str | None = None) -> HTTPException:
+    return HTTPException(status_code=status_code, detail={"code": code, "message": message or code})
+
+
+def _resolve_run_dir(run_id: str) -> Path:
+    run_id = (run_id or "").strip()
+    if not run_id or not RUN_ID_RE.fullmatch(run_id):
+        raise _api_error(400, "invalid_run_id")
+    if run_id == "." or ".." in run_id or "/" in run_id or "\\" in run_id:
+        raise _api_error(400, "invalid_run_id")
+
+    root = WORKBENCH_ROOT.resolve()
+    run_dir = (WORKBENCH_ROOT / run_id).resolve()
+    try:
+        run_dir.relative_to(root)
+    except ValueError as exc:
+        raise _api_error(403, "run_path_forbidden") from exc
+    return run_dir
+
+
+def _relative_to_repo(path: Path) -> str:
+    try:
+        return path.resolve().relative_to(ROOT.resolve()).as_posix()
+    except ValueError as exc:
+        raise _api_error(403, "run_path_forbidden") from exc
+
+
+def _sha256_uri_text(text: str) -> str:
+    return workbench.sha256_uri_text(text)
+
+
+def _path_from_manifest(value: Any) -> Path:
+    text = str(value or "").strip()
+    if not text:
+        raise _api_error(400, "source_manifest_required", "manifest path field is empty")
+    candidate = Path(text)
+    if candidate.is_absolute():
+        resolved = candidate.resolve()
+    else:
+        resolved = (ROOT / candidate).resolve()
+    root = WORKBENCH_ROOT.resolve()
+    try:
+        resolved.relative_to(root)
+    except ValueError as exc:
+        raise _api_error(403, "run_path_forbidden", "manifest path must remain inside workbench root") from exc
+    return resolved
+
+
+def _materialize_prepare_inputs(run_dir: Path, payload: PrepareRunRequest) -> tuple[Path | None, Path | None]:
+    api_dir = run_dir / "_api_inputs"
+    api_dir.mkdir(parents=True, exist_ok=True)
+
+    manifest_path: Path | None = None
+    if payload.source_manifest is not None:
+        manifest = dict(payload.source_manifest)
+        if payload.source_packet_text is not None:
+            packet_path = run_dir / "source_packet.md"
+            packet_path.parent.mkdir(parents=True, exist_ok=True)
+            packet_path.write_text(payload.source_packet_text.rstrip() + "\n", encoding="utf-8")
+            manifest["source_packet_path"] = _relative_to_repo(packet_path)
+            manifest["source_packet_hash"] = _sha256_uri_text(packet_path.read_text(encoding="utf-8"))
+        elif manifest.get("source_packet_path"):
+            _path_from_manifest(manifest["source_packet_path"])
+
+        if payload.prompt_text is not None:
+            prompt_path = run_dir / "distillation_prompt.md"
+            prompt_path.parent.mkdir(parents=True, exist_ok=True)
+            prompt_path.write_text(payload.prompt_text.rstrip() + "\n", encoding="utf-8")
+            manifest["prompt_path"] = _relative_to_repo(prompt_path)
+            manifest["prompt_hash"] = _sha256_uri_text(prompt_path.read_text(encoding="utf-8"))
+        elif manifest.get("prompt_path"):
+            _path_from_manifest(manifest["prompt_path"])
+
+        manifest_path = api_dir / "source_manifest.json"
+        manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+    profile_path: Path | None = None
+    if payload.model_profile is not None:
+        profile_path = api_dir / "model_profile.json"
+        profile_path.write_text(json.dumps(payload.model_profile, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+    return manifest_path, profile_path
+
+
+def _sanitize_payload(value: Any) -> Any:
+    if isinstance(value, dict):
+        sanitized: dict[str, Any] = {}
+        for key, item in value.items():
+            if key in FORBIDDEN_RESPONSE_KEYS:
+                continue
+            sanitized[key] = _sanitize_payload(item)
+        return sanitized
+    if isinstance(value, list):
+        return [_sanitize_payload(item) for item in value]
+    return value
+
+
+def _map_exception(exc: Exception) -> HTTPException:
+    if isinstance(exc, HTTPException):
+        return exc
+    text = str(exc) or exc.__class__.__name__
+    lower = text.lower()
+    if "decision_pack_required" in text:
+        return _api_error(400, "decision_pack_required")
+    if "collection_id_required" in text:
+        return _api_error(400, "collection_id_required")
+    if "source manifest" in lower or "source_manifest" in lower:
+        return _api_error(400, "source_manifest_required")
+    if "workbench_pack_not_go_qualified" in text:
+        return _api_error(409, "workbench_pack_not_go_qualified")
+    if "raw receipt" in lower or "hash mismatch" in lower or "raw_output_hash" in lower:
+        return _api_error(409, "receipt_invalid")
+    if "reviewer" in lower and ("independent" in lower or "session" in lower):
+        return _api_error(409, "reviewer_not_independent")
+    if "not found" in lower or "missing" in lower:
+        return _api_error(404, "not_found")
+    if isinstance(exc, (AssertionError, ValueError)):
+        return _api_error(400, "bad_request")
+    return _api_error(500, "internal_error", "document distillation request failed")
+
+
+def _ok(payload: Any) -> dict[str, Any]:
+    return ok(_sanitize_payload(payload))
+
+
+@router.get("/runs/{run_id}/status")
+def api_document_distillation_status(
+    run_id: str,
+    collection_id: Optional[str] = Query(default=None),
+    _current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    del _current_user
+    run_dir = _resolve_run_dir(run_id)
+    try:
+        payload = inspect_distillation_run(run_dir, collection_id=collection_id)
+        payload.pop("run_dir", None)
+        payload["run_id"] = run_id
+        return _ok(payload)
+    except Exception as exc:  # noqa: BLE001
+        raise _map_exception(exc) from exc
+
+
+@router.post("/runs/{run_id}/prepare")
+def api_document_distillation_prepare(
+    run_id: str,
+    payload: PrepareRunRequest,
+    _current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    del _current_user
+    run_dir = _resolve_run_dir(run_id)
+    try:
+        manifest_path, profile_path = _materialize_prepare_inputs(run_dir, payload)
+        result = run_operator_step("prepare", run_dir, source_manifest=manifest_path, model_profile=profile_path)
+        return _ok({"run_id": run_id, **result})
+    except Exception as exc:  # noqa: BLE001
+        raise _map_exception(exc) from exc
+
+
+@router.post("/runs/{run_id}/seal")
+def api_document_distillation_seal(
+    run_id: str,
+    payload: SealRunRequest,
+    _current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    del _current_user
+    run_dir = _resolve_run_dir(run_id)
+    try:
+        result = run_operator_step(
+            "seal",
+            run_dir,
+            model_or_agent=payload.model_or_agent,
+            distiller_session_id=payload.distiller_session_id,
+            capture_method=payload.capture_method,
+            post_edited=payload.post_edited,
+        )
+        return _ok({"run_id": run_id, **result})
+    except Exception as exc:  # noqa: BLE001
+        raise _map_exception(exc) from exc
+
+
+@router.post("/runs/{run_id}/parse")
+def api_document_distillation_parse(
+    run_id: str,
+    _current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    del _current_user
+    try:
+        return _ok({"run_id": run_id, **run_operator_step("parse", _resolve_run_dir(run_id))})
+    except Exception as exc:  # noqa: BLE001
+        raise _map_exception(exc) from exc
+
+
+@router.post("/runs/{run_id}/review-pack")
+def api_document_distillation_review_pack(
+    run_id: str,
+    _current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    del _current_user
+    try:
+        return _ok({"run_id": run_id, **run_operator_step("review-pack", _resolve_run_dir(run_id))})
+    except Exception as exc:  # noqa: BLE001
+        raise _map_exception(exc) from exc
+
+
+@router.post("/runs/{run_id}/validate")
+def api_document_distillation_validate(
+    run_id: str,
+    _current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    del _current_user
+    try:
+        return _ok({"run_id": run_id, **run_operator_step("validate", _resolve_run_dir(run_id))})
+    except Exception as exc:  # noqa: BLE001
+        raise _map_exception(exc) from exc
+
+
+@router.post("/runs/{run_id}/import-staging")
+def api_document_distillation_import_staging(
+    run_id: str,
+    payload: ImportStagingRequest,
+    _current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    del _current_user
+    run_dir = _resolve_run_dir(run_id)
+    try:
+        result = run_operator_step("import-staging", run_dir, collection_id=payload.collection_id, apply=payload.apply)
+        return _ok({"run_id": run_id, **result})
+    except Exception as exc:  # noqa: BLE001
+        raise _map_exception(exc) from exc
+
+
+@router.post("/runs/{run_id}/export-db-review-pack")
+def api_document_distillation_export_db_review_pack(
+    run_id: str,
+    collection_id: Optional[str] = Query(default=None),
+    _current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    del _current_user
+    if not collection_id:
+        raise _api_error(400, "collection_id_required")
+    try:
+        result = run_operator_step("export-db-review-pack", _resolve_run_dir(run_id), collection_id=collection_id)
+        return _ok({"run_id": run_id, **result})
+    except Exception as exc:  # noqa: BLE001
+        raise _map_exception(exc) from exc
+
+
+@router.post("/runs/{run_id}/apply-review")
+def api_document_distillation_apply_review(
+    run_id: str,
+    payload: ApplyReviewRequest,
+    _current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    del _current_user
+    if not payload.decision_pack:
+        raise _api_error(400, "decision_pack_required")
+    try:
+        result = run_operator_step("apply-review", _resolve_run_dir(run_id), decision_pack=payload.decision_pack, apply=payload.apply)
+        return _ok({"run_id": run_id, **result})
+    except Exception as exc:  # noqa: BLE001
+        raise _map_exception(exc) from exc
+
+
+@router.get("/runs/{run_id}/source-grounding")
+def api_document_distillation_source_grounding(
+    run_id: str,
+    collection_id: Optional[str] = Query(default=None),
+    query: str = Query(default=""),
+    _current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    del _current_user
+    if not collection_id:
+        raise _api_error(400, "collection_id_required")
+    try:
+        result = run_operator_step("query-source-grounding", _resolve_run_dir(run_id), collection_id=collection_id, query=query)
+        return _ok({"run_id": run_id, **result})
+    except Exception as exc:  # noqa: BLE001
+        raise _map_exception(exc) from exc

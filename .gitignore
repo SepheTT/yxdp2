@@ -100,6 +100,7 @@ storage/mcp/
 storage/skill-imports/
 storage/tmp-render-check/
 storage/qc_rule_gate_ab/
+storage/document-distillation-workbench/
 
 # Local data export dumps
 data-export/
