@@ -677,6 +677,47 @@ def resolve_provider_for_task(
     )
 
 
+def resolve_provider_for_model_name(
+    conn,
+    *,
+    model_name: str,
+    task_name: str | None,
+    capability: str = "chat",
+) -> ResolvedProvider:
+    normalized = str(model_name or "").strip()
+    if not normalized:
+        raise ProviderNotConfigured("model_override_required")
+    row = fetch_one(
+        conn,
+        """
+        SELECT p.*, m.model_id, m.model_alias, m.model_name, m.capabilities
+        FROM llm_model_registry m
+        JOIN llm_provider p ON p.provider_id = m.provider_id
+        WHERE (m.model_name = %s OR m.model_alias = %s)
+          AND m.status = 'enabled'
+          AND p.status = 'enabled'
+        ORDER BY
+          CASE WHEN m.model_name = %s THEN 0 ELSE 1 END,
+          m.is_default_chat DESC,
+          m.is_bootstrap DESC,
+          m.sort_order ASC,
+          m.created_at ASC
+        LIMIT 1
+        """,
+        (normalized, normalized, normalized),
+    )
+    if not row:
+        raise ProviderNotConfigured(f"model override is not configured: {normalized}")
+    if capability not in _capability_json(row.get("capabilities")):
+        raise ProviderNotConfigured(f"model override does not support capability {capability}: {normalized}")
+    return _resolved_from_row(
+        row,
+        task_name=task_name,
+        capability=capability,
+        config_version=get_config_version(conn),
+    )
+
+
 def resolve_model_name_for_task(conn, task_name: str, *, fallback: str | None = None) -> str:
     try:
         return resolve_provider_for_task(conn, task_name=task_name, capability="chat").model_name

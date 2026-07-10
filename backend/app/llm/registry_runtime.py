@@ -30,6 +30,7 @@ from app.services.llm_registry_service import (
     old_effective_config,
     record_llm_call_with_policy,
     record_shadow_diff,
+    resolve_provider_for_model_name,
     resolve_provider_for_task,
 )
 from app.services.system_settings_service import get_effective_qwen36_thinking_mode
@@ -77,6 +78,30 @@ def _response_preview(data: Any) -> str:
         return json.dumps(data, ensure_ascii=False, sort_keys=True)[:500]
     except Exception:
         return str(data)[:500]
+
+
+def _http_response_body_preview(response: httpx.Response | None) -> str:
+    if response is None:
+        return ""
+    try:
+        text = response.text
+    except Exception:
+        try:
+            text = response.content.decode("utf-8", errors="replace")
+        except Exception:
+            return ""
+    return " ".join(str(text or "").split())[:300]
+
+
+def _audit_error_text(error: Exception | None) -> str | None:
+    if error is None:
+        return None
+    text = str(error)
+    if isinstance(error, httpx.HTTPStatusError):
+        body_preview = _http_response_body_preview(getattr(error, "response", None))
+        if body_preview:
+            text = f"{text}; response_body={body_preview}"
+    return text[:500]
 
 
 def _validate_chat_completion_response(data: Any) -> None:
@@ -168,7 +193,8 @@ def resolve_chat_completion_target(
     source = source_context or infer_source_context({})
     registry_mode = getattr(settings, "model_registry_enabled", "false")
     resolved: ResolvedProvider | None = None
-    model_name = model_override or settings.llm_model_name
+    explicit_model_override = str(model_override or "").strip()
+    model_name = explicit_model_override or settings.llm_model_name
     api_base = settings.llm_api_base
     api_key = settings.llm_api_key
     qwen36_thinking_mode = "provider_default"
@@ -186,7 +212,20 @@ def resolve_chat_completion_target(
                 qwen36_thinking_loaded = True
                 if registry_mode not in {"shadow", "true"}:
                     raise ProviderResolverNotInitialized("registry_forced_disabled")
-                resolved = resolve_provider_for_task(conn, task_name=task_name, capability="chat", source_context=source)
+                if registry_mode == "true" and explicit_model_override and source.get("source_kind") not in {"review_run", "qc_run"}:
+                    resolved = resolve_provider_for_model_name(
+                        conn,
+                        model_name=explicit_model_override,
+                        task_name=task_name,
+                        capability="chat",
+                    )
+                else:
+                    resolved = resolve_provider_for_task(
+                        conn,
+                        task_name=task_name,
+                        capability="chat",
+                        source_context=source,
+                    )
                 if registry_mode == "shadow":
                     record_shadow_diff(
                         conn,
@@ -301,7 +340,7 @@ def record_chat_completion_attempt(
                 prompt_tokens=(usage or {}).get("prompt_tokens"),
                 completion_tokens=(usage or {}).get("completion_tokens"),
                 error_kind=type(error).__name__ if error else None,
-                error_text=str(error)[:500] if error else None,
+                error_text=_audit_error_text(error),
             )
             conn.commit()
     except AuditWriteFailed:

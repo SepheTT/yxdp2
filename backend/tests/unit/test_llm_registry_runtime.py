@@ -104,6 +104,67 @@ class TestRegistryRuntimeAuditGuard(unittest.TestCase):
         self.assertIsNone(target.resolved)
         self.assertEqual(target.model_name, "settings-model")
 
+    def test_true_mode_non_clinical_model_override_resolves_model_name(self):
+        from app.llm.registry_runtime import resolve_chat_completion_target
+        from app.services.llm_registry_service import ResolvedProvider
+
+        conn = SimpleNamespace(commit=lambda: None)
+
+        @contextmanager
+        def fake_conn():
+            yield conn
+
+        settings = SimpleNamespace(
+            model_registry_enabled="true",
+            llm_model_name="settings-model",
+            llm_api_base="https://settings.example/v1",
+            llm_api_key="settings-key",
+        )
+        resolved = ResolvedProvider(
+            provider_id="p1",
+            provider_name="registry-provider",
+            api_base="https://registry.example/v1",
+            api_key="registry-key",
+            api_base_fingerprint="fp",
+            model_id="m-qwen",
+            model_alias="qwen3.6-27b",
+            model_name="qwen3.6-27b",
+            capability="chat",
+            task_name="chat",
+            config_version=11,
+        )
+
+        with patch("app.llm.registry_runtime.get_conn", fake_conn), patch(
+            "app.llm.registry_runtime.effective_model_registry_mode",
+            return_value="true",
+        ), patch(
+            "app.llm.registry_runtime.get_effective_qwen36_thinking_mode",
+            return_value=("provider_default", "default"),
+        ), patch(
+            "app.llm.registry_runtime.resolve_provider_for_model_name",
+            return_value=resolved,
+        ) as resolve_model, patch(
+            "app.llm.registry_runtime.resolve_provider_for_task",
+        ) as resolve_task:
+            target = resolve_chat_completion_target(
+                task_name="chat",
+                model_override="qwen3.6-27b",
+                source_context={"source_kind": "general_run", "source_id": "run-1"},
+                settings=settings,
+            )
+
+        resolve_model.assert_called_once_with(
+            conn,
+            model_name="qwen3.6-27b",
+            task_name="chat",
+            capability="chat",
+        )
+        resolve_task.assert_not_called()
+        self.assertEqual(target.model_name, "qwen3.6-27b")
+        self.assertEqual(target.api_base, "https://registry.example/v1")
+        self.assertEqual(target.api_key, "registry-key")
+        self.assertEqual(target.resolved, resolved)
+
     def test_structured_client_true_mode_clinical_resolution_failure_fails_closed(self):
         from app.llm.client import LLMClient
         from app.services.llm_registry_service import ProviderResolverNotInitialized
@@ -456,6 +517,70 @@ class TestRegistryRuntimeAuditGuard(unittest.TestCase):
         self.assertNotIn("retry_reason", metadata)
         self.assertNotIn("retry_of_segment_index", metadata)
         self.assertNotIn("retry_of_batch_id", metadata)
+
+    def test_http_status_audit_includes_provider_response_preview(self):
+        from app.core.config import get_settings
+        from app.llm.registry_runtime import ChatCompletionTarget, record_chat_completion_attempt
+        from app.services.llm_registry_service import ResolvedProvider
+
+        captured: list[dict] = []
+
+        @contextmanager
+        def fake_conn():
+            yield SimpleNamespace(commit=lambda: None)
+
+        def capture_record(_conn, **kwargs):
+            captured.append(kwargs)
+
+        request = httpx.Request("POST", "https://example.test/v1/chat/completions")
+        response = httpx.Response(
+            400,
+            json={"error": {"message": "context length exceeded", "type": "bad_request"}},
+            request=request,
+        )
+        error = httpx.HTTPStatusError("provider rejected request", request=request, response=response)
+        target = ChatCompletionTarget(
+            settings=get_settings(),
+            task_name="general_task",
+            source_context={"source_kind": "general_run", "source_id": "run-1"},
+            model_name="qwen3.6-27b",
+            api_base="https://example.test/v1",
+            api_key="sk-test",
+            registry_mode="true",
+            resolved=ResolvedProvider(
+                provider_id="p1",
+                provider_name="test",
+                api_base="https://example.test/v1",
+                api_key="sk-test",
+                api_base_fingerprint="fp",
+                model_id="m1",
+                model_alias="qwen3.6-27b",
+                model_name="qwen3.6-27b",
+                capability="chat",
+                task_name="general_task",
+                config_version=7,
+            ),
+        )
+
+        with patch("app.llm.registry_runtime.get_conn", fake_conn), patch(
+            "app.llm.registry_runtime.record_llm_call_with_policy",
+            side_effect=capture_record,
+        ):
+            record_chat_completion_attempt(
+                target,
+                logical_call_id="logical-1",
+                retry_index=0,
+                request_hash_value="hash",
+                status_code=400,
+                elapsed_ms=123,
+                usage={},
+                error=error,
+            )
+
+        self.assertEqual(captured[0]["error_kind"], "HTTPStatusError")
+        self.assertIn("response_body=", captured[0]["error_text"])
+        self.assertIn("context length exceeded", captured[0]["error_text"])
+        self.assertLessEqual(len(captured[0]["error_text"]), 500)
 
     def test_legacy_non_chart_qc_attempt_does_not_record_audit(self):
         from app.core.config import get_settings

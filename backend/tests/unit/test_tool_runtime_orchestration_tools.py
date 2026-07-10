@@ -242,6 +242,51 @@ class TestToolRuntimeOrchestrationTools(unittest.TestCase):
         self.assertNotEqual(child_conn, host_conn)
         self.assertEqual(dispatch_ctx.emit.call_count, 2)
 
+    @patch("app.services.chat_inline_artifact_service.bridge_run_artifacts_to_session", return_value=[])
+    @patch("app.services.chat_inline_artifact_service.build_skill_tool_result", return_value={"output": "child ok"})
+    @patch("app.services.general_task_service.run_skill_sync", return_value={"run_id": "child-run", "output": "child ok", "artifacts": [], "warnings": []})
+    @patch("app.services.tool_runtime.orchestration_tools.get_conn")
+    @patch("app.services.tool_runtime.orchestration_tools.fetch_one")
+    def test_run_skill_inherits_parent_model_override(
+        self,
+        mock_fetch_one,
+        mock_get_conn,
+        mock_run_skill_sync,
+        _mock_build_result,
+        _mock_bridge,
+    ) -> None:
+        child_conn = MagicMock(name="child_conn")
+        bridge_conn = MagicMock(name="bridge_conn")
+        mock_get_conn.side_effect = [_ConnCM(child_conn), _ConnCM(bridge_conn)]
+
+        def fake_fetch_one(_conn, query, _params=None):
+            if "FROM skills s" in query:
+                return {"skill_id": "sk-child", "skill_name": "Child Skill"}
+            if "FROM skill_installs" in query:
+                return None
+            if "FROM skill_versions" in query:
+                return {
+                    "skill_id": "sk-child",
+                    "skill_version_id": "sv-child",
+                    "runtime_mode": "default",
+                }
+            if "SELECT status FROM general_runs" in query:
+                return {"status": "success"}
+            return None
+
+        mock_fetch_one.side_effect = fake_fetch_one
+        run_ctx = _run_ctx(
+            model_override="qwen3.6-27b",
+            audit_source_context={"_source": "default_agent_chat", "chat_session_id": "sess-safe"},
+        )
+
+        result = self._executor(run_ctx=run_ctx, dispatch_ctx=_dispatch_ctx(host_conn=object()))(
+            {"skill_id": "sk-child", "input_text": "do child work"}
+        )
+
+        self.assertTrue(result.payload["ok"])
+        self.assertEqual(mock_run_skill_sync.call_args.kwargs["model_override"], "qwen3.6-27b")
+
     @patch("app.services.tool_runtime.orchestration_tools.fetch_one")
     def test_run_skill_budget_blocks_after_limit(self, mock_fetch_one) -> None:
         def fake_fetch_one(_conn, query, _params=None):

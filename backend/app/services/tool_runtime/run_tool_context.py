@@ -24,6 +24,7 @@ class RunToolContext:
     rule_scope: dict[str, Any] | None = None
     case_context_snapshot: dict[str, Any] | None = None
     audit_source_context: dict[str, Any] | None = None
+    model_override: str | None = None
     cancellation: dict[str, Any] | None = None
 
     _SUPPORTED_FIELDS: ClassVar[frozenset[str]] = frozenset(
@@ -39,6 +40,7 @@ class RunToolContext:
             "rule_scope",
             "case_context_snapshot",
             "audit_source_context",
+            "model_override",
             "cancellation",
         }
     )

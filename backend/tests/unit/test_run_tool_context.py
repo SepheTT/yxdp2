@@ -20,6 +20,8 @@ class TestRunToolContext(unittest.TestCase):
         self.assertFalse(ctx.has_context_value("case_id"))
         self.assertTrue(ctx.supports_field("case_context_snapshot"))
         self.assertFalse(ctx.has_context_value("case_context_snapshot"))
+        self.assertTrue(ctx.supports_field("model_override"))
+        self.assertFalse(ctx.has_context_value("model_override"))
         self.assertFalse(ctx.supports_field("phi_boundary"))
         self.assertFalse(ctx.has_context_value("phi_boundary"))
 
@@ -28,6 +30,13 @@ class TestRunToolContext(unittest.TestCase):
 
         self.assertEqual(ctx.user_id, "system")
         self.assertTrue(ctx.is_admin)
+
+    def test_model_override_is_supported_when_present(self):
+        ctx = RunToolContext.from_run(run_id="r1", user_id="u1", model_override="qwen3.6-27b")
+
+        self.assertTrue(ctx.supports_field("model_override"))
+        self.assertTrue(ctx.has_context_value("model_override"))
+        self.assertEqual(ctx.model_override, "qwen3.6-27b")
 
     def test_case_context_snapshot_is_supported_when_present(self):
         snapshot = {"schema_version": "case_context_snapshot_v1", "source": "synthetic_eval"}

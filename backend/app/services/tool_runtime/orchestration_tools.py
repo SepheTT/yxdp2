@@ -656,6 +656,7 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                         run_purpose="agent_child_skill",
                         options_override=options_override,
                         parent_run_id=run_ctx.run_id,
+                        model_override=run_ctx.model_override,
                     )
                     status_row = fetch_one(
                         child_conn,

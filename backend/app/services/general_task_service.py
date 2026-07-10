@@ -3861,6 +3861,7 @@ def _execute_deep_agent(
             user_id=run_user_id,
             is_admin=run_is_admin,
             department_id=run_department_id,
+            model_override=llm_config.get("model") or None,
             kb_scope=_extract_explicit_kb_scope(runtime_options),
             case_context_snapshot=case_context_snapshot,
             audit_source_context=_build_tool_runtime_audit_source_context(
