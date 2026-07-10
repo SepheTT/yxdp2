@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -17,8 +18,21 @@ class ToolRuntimeCounters:
     html_output_write_count: int = 0
     auto_bootstrap_written: bool = False
     prewrite_rounds_since_extraction: int = 0
+    shadow_llm_rounds: int = 0
+    shadow_frame_total_tool_calls: int = 0
+    shadow_work_tool_calls: int = 0
+    shadow_task_ops: int = 0
+    shadow_discovery_ops: int = 0
+    shadow_child_skill_calls: int = 0
+    shadow_unknown_tool_calls: int = 0
+    shadow_model_tool_steps_traced: int = 0
+    shadow_tool_results_succeeded: int = 0
+    shadow_tool_results_failed: int = 0
+    shadow_novel_work_results: int = 0
+    shadow_repeated_work_results: int = 0
     _last_tc_sig: str | None = None
     _tc_repeat_count: int = 0
+    _shadow_work_result_digests: set[str] = field(default_factory=set)
 
     def get(self, name: str, default: Any = None) -> Any:
         return getattr(self, name, default)
@@ -35,6 +49,30 @@ class ToolRuntimeCounters:
         value += amount
         setattr(self, name, value)
         return value
+
+    def record_shadow_tool_call(self, budget_class: str) -> None:
+        self.shadow_frame_total_tool_calls += 1
+        field_name = {
+            "work": "shadow_work_tool_calls",
+            "task": "shadow_task_ops",
+            "discovery": "shadow_discovery_ops",
+            "child_skill": "shadow_child_skill_calls",
+        }.get(budget_class, "shadow_unknown_tool_calls")
+        self.bump(field_name)
+
+    def record_shadow_tool_result(self, budget_class: str, *, ok: bool, preview: str) -> None:
+        if ok:
+            self.shadow_tool_results_succeeded += 1
+        else:
+            self.shadow_tool_results_failed += 1
+        if budget_class != "work" or not ok:
+            return
+        digest = hashlib.sha256(preview.encode("utf-8", errors="replace")).hexdigest()
+        if digest in self._shadow_work_result_digests:
+            self.shadow_repeated_work_results += 1
+            return
+        self._shadow_work_result_digests.add(digest)
+        self.shadow_novel_work_results += 1
 
 
 @dataclass
@@ -117,6 +155,8 @@ class SandboxDispatchContext:
     rich_document_drafts: dict[str, Any] = field(default_factory=dict)
     rich_document_primary_started: bool = False
     rich_document_primary_published: bool = False
+    budget_shadow_enabled: bool = False
+    budget_shadow_resolution: dict[str, Any] = field(default_factory=dict)
 
     def require_session(self, reason: str) -> Any:
         """Return a live sandbox session, creating it lazily when needed."""

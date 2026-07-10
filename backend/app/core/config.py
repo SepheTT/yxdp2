@@ -188,6 +188,7 @@ class Settings:
     tool_runtime_network_tools_enabled: bool  # enable host-side public web tools for network-enabled tool_runtime_v1 skills
     tool_runtime_sqlite_tools_enabled: bool  # deployment-level kill switch for sandbox SQLite read tools
     tool_runtime_validation_tools_enabled: bool  # deployment-level kill switch for sandbox validation file tools
+    execution_budget_shadow_enabled: bool  # observe budget classes without changing enforcement
     web_search_provider: str  # none | future provider ids for tool_runtime web_search
     web_search_api_key: str
     web_search_api_base: str
@@ -630,6 +631,7 @@ def _get_settings_cached() -> Settings:
         tool_runtime_network_tools_enabled=_parse_bool_env("TOOL_RUNTIME_NETWORK_TOOLS_ENABLED", False),
         tool_runtime_sqlite_tools_enabled=_parse_bool_env("TOOL_RUNTIME_SQLITE_TOOLS_ENABLED", False),
         tool_runtime_validation_tools_enabled=_parse_bool_env("TOOL_RUNTIME_VALIDATION_TOOLS_ENABLED", False),
+        execution_budget_shadow_enabled=_parse_bool_env("EXECUTION_BUDGET_SHADOW_ENABLED", False),
         web_search_provider=os.getenv("WEB_SEARCH_PROVIDER", "none").strip().lower() or "none",
         web_search_api_key=os.getenv("WEB_SEARCH_API_KEY", "").strip(),
         web_search_api_base=os.getenv("WEB_SEARCH_API_BASE", "").strip(),

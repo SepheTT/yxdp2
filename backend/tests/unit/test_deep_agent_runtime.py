@@ -1778,6 +1778,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
 
         self.assertEqual(result["output"], "done")
         self.assertIs(result["trace"]["sandbox_started"], False)
+        self.assertNotIn("execution_budget_shadow", result["trace"])
         self.assertIsNone(result["sandbox_session_id"])
         mock_create_session.assert_not_called()
         self.assertEqual(
@@ -2005,6 +2006,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
                 sandbox_timeout_seconds=120,
                 storage_root=str(staged_root),
                 sandbox_staged_dir=staged_root,
+                execution_budget_shadow_enabled=True,
             )
             mock_stage_input.return_value = input_dir
             mock_create_session.return_value = _FakeToolRuntimeSession()
@@ -2037,6 +2039,12 @@ class TestToolRuntimeRunner(unittest.TestCase):
         self.assertEqual(result["trace"]["sandbox_start_reason"], "tool:write_file")
         self.assertTrue(result["sandbox_session_id"])
         self.assertEqual([artifact["path"] for artifact in result["artifacts"]], ["lazy-pilot.txt"])
+        shadow = result["trace"]["execution_budget_shadow"]
+        self.assertFalse(shadow["enforcement_changed"])
+        self.assertEqual(shadow["usage"]["llm_rounds"], 2)
+        self.assertEqual(shadow["usage"]["frame_total_tool_calls"], 1)
+        self.assertEqual(shadow["usage"]["work_tool_calls"], 1)
+        self.assertEqual(shadow["usage"]["task_ops"], 0)
         mock_create_session.assert_called_once()
 
     @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
@@ -2253,6 +2261,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
         self.assertTrue(result["trace"]["cancelled"])
         self.assertEqual([step["tool"] for step in result["trace"]["steps"]], ["cancel_check"])
         self.assertIs(result["trace"]["sandbox_started"], False)
+        self.assertNotIn("execution_budget_shadow", result["trace"])
         self.assertIsNone(result["sandbox_session_id"])
         mock_create_session.assert_not_called()
         mock_call_llm.assert_not_called()
@@ -2941,6 +2950,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
                 sandbox_timeout_seconds=120,
                 storage_root=str(staged_root),
                 sandbox_staged_dir=staged_root,
+                execution_budget_shadow_enabled=True,
             )
             mock_stage_input.return_value = input_dir
             mock_create_session.side_effect = AssertionError("sandbox should not start for task tools")
@@ -2994,6 +3004,13 @@ class TestToolRuntimeRunner(unittest.TestCase):
         first_system_prompt = mock_call_llm.call_args_list[0].args[0][0]["content"]
         self.assertIn("task_create/task_update/task_list/task_get", first_system_prompt)
         self.assertIs(result["trace"]["sandbox_started"], False)
+        shadow = result["trace"]["execution_budget_shadow"]
+        self.assertFalse(shadow["enforcement_changed"])
+        self.assertEqual(shadow["resolution"]["legacy_steps_hard"], 4)
+        self.assertEqual(shadow["usage"]["llm_rounds"], 2)
+        self.assertEqual(shadow["usage"]["frame_total_tool_calls"], 2)
+        self.assertEqual(shadow["usage"]["task_ops"], 2)
+        self.assertEqual(shadow["usage"]["work_tool_calls"], 0)
         self.assertIsNone(result["sandbox_session_id"])
         mock_create_session.assert_not_called()
 
