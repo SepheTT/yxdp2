@@ -54,6 +54,12 @@ class AuditWriteFailed(RuntimeError):
         self.original_error = original_error
 
 
+REGISTRY_FAIL_CLOSED_SOURCE_KINDS = frozenset({"review_run", "qc_run", "document_distillation"})
+AUDIT_FATAL_SOURCE_KINDS = frozenset({"review_run", "qc_run", "document_distillation"})
+RUN_CONTEXT_PINNED_SOURCE_KINDS = frozenset({"review_run", "qc_run", "document_distillation"})
+REGISTRY_AUDIT_REQUIRED_SOURCE_KINDS = frozenset({"document_distillation"})
+
+
 @dataclass(frozen=True)
 class ResolvedProvider:
     provider_id: str
@@ -574,7 +580,7 @@ class ProviderResolver:
     ) -> ResolvedProvider:
         source = source or {}
         source_kind = str(source.get("source_kind") or "")
-        if source_kind in {"review_run", "qc_run"}:
+        if source_kind in RUN_CONTEXT_PINNED_SOURCE_KINDS:
             source_id = str(source.get("source_id") or source.get("run_id") or source.get("qc_run_id") or "").strip()
             run_key = f"{source_kind}:{source_id}" if source_id else ""
             context = self.get_run_context(run_key) if run_key else None
@@ -693,18 +699,18 @@ def resolve_provider_for_model_name(
         SELECT p.*, m.model_id, m.model_alias, m.model_name, m.capabilities
         FROM llm_model_registry m
         JOIN llm_provider p ON p.provider_id = m.provider_id
-        WHERE (m.model_name = %s OR m.model_alias = %s)
+        WHERE (m.model_id = %s OR m.model_name = %s OR m.model_alias = %s)
           AND m.status = 'enabled'
           AND p.status = 'enabled'
         ORDER BY
-          CASE WHEN m.model_name = %s THEN 0 ELSE 1 END,
+          CASE WHEN m.model_id = %s THEN 0 WHEN m.model_name = %s THEN 1 ELSE 2 END,
           m.is_default_chat DESC,
           m.is_bootstrap DESC,
           m.sort_order ASC,
           m.created_at ASC
         LIMIT 1
         """,
-        (normalized, normalized, normalized),
+        (normalized, normalized, normalized, normalized, normalized),
     )
     if not row:
         raise ProviderNotConfigured(f"model override is not configured: {normalized}")
@@ -825,7 +831,7 @@ def record_llm_call_with_policy(conn, *, source_kind: str, original_error: Excep
     try:
         return record_llm_call(conn, source_kind=source_kind, **fields)
     except Exception as exc:
-        if source_kind in {"review_run", "qc_run"}:
+        if source_kind in AUDIT_FATAL_SOURCE_KINDS:
             raise AuditWriteFailed("clinical llm audit write failed", original_error=original_error) from exc
         if source_kind in {"chat_session", "general_run"}:
             logger.exception("best-effort llm audit write failed source_kind=%s source_id=%s", source_kind, fields.get("source_id"))
@@ -867,7 +873,7 @@ def purge_llm_call_audit_retention(conn) -> dict[str, int]:
         """
         WITH deleted AS (
             DELETE FROM llm_call_audit
-            WHERE source_kind IN ('admin_test', 'sandbox', 'unknown')
+            WHERE source_kind IN ('admin_test', 'sandbox', 'unknown', 'document_distillation')
               AND created_at < now() - interval '6 months'
             RETURNING 1
         )

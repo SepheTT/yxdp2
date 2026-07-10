@@ -1,0 +1,49 @@
+{
+  "schema_version": "document_distillation_v3c_verification/v1",
+  "status": "passed_with_human_content_gate_pending",
+  "backend": {
+    "focused_test_count": 211,
+    "focused_test_groups": [
+      "document_distillation_api_pipeline_worker_closeout_import_registry",
+      "knowledge_asset_ddl_upload_service_pdf_router"
+    ],
+    "py_compile": "passed",
+    "local_stack_shell_syntax": "passed"
+  },
+  "frontend": {
+    "contract_test_count": 5,
+    "typecheck": "passed",
+    "production_build": "passed",
+    "route": "document-distillation"
+  },
+  "visual": {
+    "viewports": [
+      {
+        "width": 1280,
+        "horizontal_overflow": false,
+        "primary_action_count": 1
+      },
+      {
+        "width": 768,
+        "horizontal_overflow": false,
+        "primary_action_count": 1
+      },
+      {
+        "width": 390,
+        "horizontal_overflow": false,
+        "primary_action_count": 1
+      }
+    ],
+    "existing_run_resume_verified": true,
+    "real_review_console_verified": true,
+    "model_suggestion_human_decision_boundary_visible": true,
+    "accepted_item_pdf_spot_check_required": true
+  },
+  "real_pilot": {
+    "automatic_units_completed": 5,
+    "candidate_count": 9,
+    "independent_reviewer_suggestion_count": 9,
+    "human_content_decision_count": 0,
+    "stage": "awaiting_human_review"
+  }
+}

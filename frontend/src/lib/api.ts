@@ -8293,6 +8293,60 @@ export type DocumentDistillationStatus = {
   source_grounding_ready?: boolean;
   next_action: string;
   blocking_reasons?: string[];
+  stage?: string;
+  status?: string;
+  progress_percent?: number;
+  completed_units?: number;
+  total_units?: number;
+  error_code?: string;
+  retryable?: boolean;
+  source_title?: string;
+  source_clearance?: string;
+  parse_strategy?: string;
+  review_mode?: string;
+  human_decisions_complete?: boolean;
+  preflight?: {
+    page_count?: number;
+    parse_sources?: string[];
+    unit_count?: number;
+    estimated_input_tokens?: number;
+    distiller_model_alias?: string;
+    reviewer_model_alias?: string;
+    ingestion_gate_passed?: boolean;
+    table_structure_proven?: boolean;
+  };
+};
+
+export type DocumentDistillationModel = {
+  model_id: string;
+  model_alias: string;
+  model_name: string;
+  display_name?: string;
+  provider_id: string;
+  provider_name?: string;
+  status: string;
+  capabilities: string[];
+};
+
+export type DocumentDistillationReviewItem = {
+  item_id: string;
+  item_type: string;
+  subject: Record<string, unknown>;
+  page_numbers: number[];
+  evidence_count: number;
+  max_execution_class: string;
+  candidate_hash: string;
+  suggestion?: Record<string, unknown> | null;
+};
+
+export type DocumentDistillationEvidenceDetail = {
+  item_id: string;
+  item_type: string;
+  subject: Record<string, unknown>;
+  claim_text: string;
+  condition_expression: Record<string, unknown>;
+  required_facts: string[];
+  source_refs: Array<Record<string, unknown>>;
 };
 
 export type DocumentDistillationPreparePayload = {
@@ -8323,6 +8377,74 @@ export type DocumentDistillationActionResult = Record<string, unknown>;
 
 function documentDistillationPath(runId: string, suffix = ""): string {
   return `/document-distillation/runs/${encodeURIComponent(runId)}${suffix}`;
+}
+
+export async function listDocumentDistillationModels(): Promise<{ models: DocumentDistillationModel[]; registry_mode?: string }> {
+  return requestJson<{ models: DocumentDistillationModel[]; registry_mode?: string }>("/document-distillation/models");
+}
+
+export async function uploadDocumentDistillationSource(
+  runId: string,
+  payload: {
+    file: File;
+    source_title: string;
+    source_doc_type: string;
+    source_authority: string;
+    source_clearance: "cleared" | "local_only";
+    parse_strategy: "fast" | "vlm_ocr" | "force_vlm_ocr";
+    ocr_transmission_authorized: boolean;
+    model_transmission_authorized: boolean;
+    model_id: string;
+    reviewer_model_id?: string;
+    review_mode: "human_only" | "second_model_suggestion";
+  },
+): Promise<DocumentDistillationActionResult> {
+  const form = new FormData();
+  form.append("file", payload.file);
+  form.append("source_title", payload.source_title);
+  form.append("source_doc_type", payload.source_doc_type);
+  form.append("source_authority", payload.source_authority);
+  form.append("source_clearance", payload.source_clearance);
+  form.append("phi_attestation", "false");
+  form.append("parse_strategy", payload.parse_strategy);
+  form.append("ocr_transmission_authorized", String(payload.ocr_transmission_authorized));
+  form.append("model_transmission_authorized", String(payload.model_transmission_authorized));
+  form.append("model_id", payload.model_id);
+  form.append("reviewer_model_id", payload.reviewer_model_id ?? "");
+  form.append("review_mode", payload.review_mode);
+  return requestFormData<DocumentDistillationActionResult>(documentDistillationPath(runId, "/source"), form);
+}
+
+export async function preflightDocumentDistillationRun(runId: string): Promise<DocumentDistillationActionResult> {
+  return requestJson<DocumentDistillationActionResult>(documentDistillationPath(runId, "/preflight"), {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
+export async function startDocumentDistillationRun(runId: string, retry = false): Promise<DocumentDistillationActionResult> {
+  return requestJson<DocumentDistillationActionResult>(documentDistillationPath(runId, retry ? "/retry" : "/start"), {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
+export async function listDocumentDistillationReviewItems(runId: string): Promise<{ run_id: string; items: DocumentDistillationReviewItem[] }> {
+  return requestJson<{ run_id: string; items: DocumentDistillationReviewItem[] }>(documentDistillationPath(runId, "/review-items"));
+}
+
+export async function getDocumentDistillationEvidenceDetail(runId: string, itemId: string): Promise<DocumentDistillationEvidenceDetail> {
+  return requestJson<DocumentDistillationEvidenceDetail>(documentDistillationPath(runId, `/review-items/${encodeURIComponent(itemId)}/evidence`));
+}
+
+export async function saveDocumentDistillationContentDecisions(
+  runId: string,
+  decisions: Array<Record<string, unknown>>,
+): Promise<DocumentDistillationActionResult> {
+  return requestJson<DocumentDistillationActionResult>(documentDistillationPath(runId, "/content-decisions"), {
+    method: "POST",
+    body: JSON.stringify({ decisions }),
+  });
 }
 
 export async function getDocumentDistillationStatus(

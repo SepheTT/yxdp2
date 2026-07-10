@@ -20,6 +20,9 @@ from app.llm.client import (
 )
 from app.llm.request_options import apply_llm_request_options, qwen36_thinking_metadata
 from app.services.llm_registry_service import (
+    AUDIT_FATAL_SOURCE_KINDS,
+    REGISTRY_AUDIT_REQUIRED_SOURCE_KINDS,
+    REGISTRY_FAIL_CLOSED_SOURCE_KINDS,
     AuditWriteFailed,
     ProviderNotConfigured,
     ProviderResolverNotInitialized,
@@ -150,6 +153,24 @@ class ChatCompletionTarget:
         return _chat_completions_url(self.api_base)
 
 
+@dataclass(frozen=True)
+class ChatCompletionReceipt:
+    logical_call_id: str
+    request_hash: str
+    audit_call_id: str
+    assistant_content: str
+    provider_id: str
+    provider_name: str
+    model_id: str
+    model_alias: str
+    model_name: str
+    config_version: int
+    task_name: str
+    retry_index: int
+    elapsed_ms: int
+    usage: dict[str, Any]
+
+
 def new_logical_call_id() -> str:
     return f"llml_{uuid.uuid4().hex}"
 
@@ -251,7 +272,7 @@ def resolve_chat_completion_target(
                     )
                     conn.commit()
             elif registry_mode == "true":
-                if source.get("source_kind") in {"review_run", "qc_run"}:
+                if source.get("source_kind") in REGISTRY_FAIL_CLOSED_SOURCE_KINDS:
                     raise
                 if isinstance(exc, (ProviderNotConfigured, ProviderResolverNotInitialized)):
                     logger.warning(
@@ -299,9 +320,11 @@ def record_chat_completion_attempt(
     error: Exception | None = None,
     generation_params: dict[str, Any] | None = None,
     llm_seed_support: str | None = None,
-) -> None:
+) -> str | None:
     should_record_legacy_chart_qc = _should_record_legacy_chart_qc_audit(target)
     if (target.registry_mode != "true" or target.resolved is None) and not should_record_legacy_chart_qc:
+        if str(target.source_context.get("source_kind") or "") in REGISTRY_AUDIT_REQUIRED_SOURCE_KINDS:
+            raise AuditWriteFailed("strict llm target was not registry-resolved")
         return
     source = target.source_context
     resolved = target.resolved
@@ -312,7 +335,7 @@ def record_chat_completion_attempt(
         audit_generation_params["audit_metadata"] = audit_metadata
     try:
         with get_conn() as conn:
-            record_llm_call_with_policy(
+            audit_call_id = record_llm_call_with_policy(
                 conn,
                 source_kind=source_kind,
                 original_error=error,
@@ -332,6 +355,7 @@ def record_chat_completion_attempt(
                 model_alias=resolved.model_alias if resolved is not None else target.model_name,
                 model_name=target.model_name,
                 config_version=resolved.config_version if resolved is not None else source.get("config_version"),
+                task_routing_version=source.get("task_routing_version"),
                 request_hash=request_hash_value,
                 generation_params=audit_generation_params,
                 llm_seed_support=llm_seed_support,
@@ -343,11 +367,13 @@ def record_chat_completion_attempt(
                 error_text=_audit_error_text(error),
             )
             conn.commit()
+            return audit_call_id
     except AuditWriteFailed:
         raise
     except Exception as exc:  # noqa: BLE001
-        if source_kind in {"review_run", "qc_run"}:
+        if source_kind in AUDIT_FATAL_SOURCE_KINDS:
             raise AuditWriteFailed("clinical llm audit write failed", original_error=error) from exc
+    return None
 
 
 def _should_record_legacy_chart_qc_audit(target: ChatCompletionTarget) -> bool:
@@ -373,6 +399,7 @@ def _audit_metadata_from_source_context(source: dict[str, Any]) -> dict[str, Any
         "review_type",
         "unit_id",
         "unit_name",
+        "stage",
         "batch_id",
         "checkpoint_ids",
         "segment_index",
@@ -420,6 +447,73 @@ def post_chat_completion(
     )
 
 
+def post_chat_completion_with_receipt(
+    *,
+    task_name: str,
+    messages: list[dict[str, Any]],
+    model_override: str | None = None,
+    source_context: dict[str, Any] | None = None,
+    temperature: float | None = None,
+    max_tokens: int | None = None,
+    response_format: dict[str, Any] | None = None,
+    extra_payload: dict[str, Any] | None = None,
+    timeout: float | None = None,
+    max_attempts: int | None = None,
+) -> tuple[dict[str, Any], ChatCompletionReceipt]:
+    target = resolve_chat_completion_target(
+        task_name=task_name,
+        model_override=model_override,
+        source_context=source_context,
+    )
+    if target.registry_mode != "true" or target.resolved is None:
+        raise ProviderResolverNotInitialized("document_distillation_registry_target_required")
+    data, receipt = _post_chat_completion_to_target(
+        target,
+        messages=messages,
+        temperature=temperature,
+        max_tokens=max_tokens,
+        response_format=response_format,
+        extra_payload=extra_payload,
+        timeout=timeout,
+        deterministic=False,
+        max_attempts=max_attempts,
+        include_receipt=True,
+    )
+    if receipt is None:
+        raise AuditWriteFailed("document distillation audit receipt missing")
+    return data, receipt
+
+
+def post_chat_completion_to_target_with_receipt(
+    target: ChatCompletionTarget,
+    *,
+    messages: list[dict[str, Any]],
+    temperature: float | None = None,
+    max_tokens: int | None = None,
+    response_format: dict[str, Any] | None = None,
+    extra_payload: dict[str, Any] | None = None,
+    timeout: float | None = None,
+    max_attempts: int | None = None,
+) -> tuple[dict[str, Any], ChatCompletionReceipt]:
+    if target.registry_mode != "true" or target.resolved is None:
+        raise ProviderResolverNotInitialized("document_distillation_registry_target_required")
+    data, receipt = _post_chat_completion_to_target(
+        target,
+        messages=messages,
+        temperature=temperature,
+        max_tokens=max_tokens,
+        response_format=response_format,
+        extra_payload=extra_payload,
+        timeout=timeout,
+        deterministic=False,
+        max_attempts=max_attempts,
+        include_receipt=True,
+    )
+    if receipt is None:
+        raise AuditWriteFailed("document distillation audit receipt missing")
+    return data, receipt
+
+
 def post_chat_completion_to_target(
     target: ChatCompletionTarget,
     *,
@@ -432,6 +526,34 @@ def post_chat_completion_to_target(
     deterministic: bool = False,
     max_attempts: int | None = None,
 ) -> dict[str, Any]:
+    data, _receipt = _post_chat_completion_to_target(
+        target,
+        messages=messages,
+        temperature=temperature,
+        max_tokens=max_tokens,
+        response_format=response_format,
+        extra_payload=extra_payload,
+        timeout=timeout,
+        deterministic=deterministic,
+        max_attempts=max_attempts,
+        include_receipt=False,
+    )
+    return data
+
+
+def _post_chat_completion_to_target(
+    target: ChatCompletionTarget,
+    *,
+    messages: list[dict[str, Any]],
+    temperature: float | None = None,
+    max_tokens: int | None = None,
+    response_format: dict[str, Any] | None = None,
+    extra_payload: dict[str, Any] | None = None,
+    timeout: float | None = None,
+    deterministic: bool = False,
+    max_attempts: int | None = None,
+    include_receipt: bool,
+) -> tuple[dict[str, Any], ChatCompletionReceipt | None]:
     payload: dict[str, Any] = {
         "model": target.model_name,
         "messages": messages,
@@ -494,19 +616,41 @@ def post_chat_completion_to_target(
                 data = resp.json()
                 _validate_chat_completion_response(data)
                 usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
-                record_chat_completion_attempt(
+                elapsed_ms = int((time.monotonic() - started) * 1000)
+                audit_call_id = record_chat_completion_attempt(
                     target,
                     logical_call_id=logical_call_id,
                     retry_index=attempt,
                     request_hash_value=req_hash,
                     status_code=status_code,
-                    elapsed_ms=int((time.monotonic() - started) * 1000),
+                    elapsed_ms=elapsed_ms,
                     usage=usage,
                     error=None,
                     generation_params=generation_params,
                     llm_seed_support=llm_seed_support,
                 )
-                return data
+                receipt: ChatCompletionReceipt | None = None
+                if include_receipt:
+                    resolved = target.resolved
+                    if resolved is None or not audit_call_id:
+                        raise AuditWriteFailed("document distillation audit receipt missing")
+                    receipt = ChatCompletionReceipt(
+                        logical_call_id=logical_call_id,
+                        request_hash=req_hash,
+                        audit_call_id=audit_call_id,
+                        assistant_content=_assistant_content(data),
+                        provider_id=resolved.provider_id,
+                        provider_name=resolved.provider_name,
+                        model_id=resolved.model_id,
+                        model_alias=resolved.model_alias,
+                        model_name=target.model_name,
+                        config_version=resolved.config_version,
+                        task_name=target.task_name,
+                        retry_index=attempt,
+                        elapsed_ms=elapsed_ms,
+                        usage=dict(usage),
+                    )
+                return data, receipt
             except httpx.HTTPStatusError as exc:
                 status_code = exc.response.status_code
                 last_error = exc
@@ -566,3 +710,17 @@ def post_chat_completion_to_target(
     if last_error is not None:
         raise last_error
     raise RuntimeError("chat_completion_no_response")
+
+
+def _assistant_content(data: dict[str, Any]) -> str:
+    choices = data.get("choices") if isinstance(data, dict) else None
+    if not isinstance(choices, list) or not choices:
+        return ""
+    first = choices[0] if isinstance(choices[0], dict) else {}
+    message = first.get("message") if isinstance(first.get("message"), dict) else {}
+    content = message.get("content")
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "".join(str(part.get("text") or "") for part in content if isinstance(part, dict))
+    return str(content or "")

@@ -670,11 +670,16 @@ def import_workbench_run_to_knowledge_staging(
     source_authority = _text(manifest.get("source_authority") or source_id)
     workbench_source_doc_type = _text(manifest.get("source_doc_type") or quality.get("source_doc_type") or "other")
     source_doc_type_db = map_workbench_source_doc_type(workbench_source_doc_type)
+    provenance_output_hash = _text(
+        receipt.get("distillation_output_hash")
+        or receipt.get("raw_output_hash")
+        or quality.get("distillation_output_hash")
+    )
     source_manifest_id = compute_workbench_source_manifest_id(
         source_authority=source_authority,
         source_packet_hash=_text(manifest.get("source_packet_hash")),
         prompt_hash=_text(manifest.get("prompt_hash")),
-        raw_output_hash=_text(receipt.get("raw_output_hash")),
+        raw_output_hash=provenance_output_hash,
         source_doc_type_db=source_doc_type_db,
     )
     if expected_source_manifest_id and expected_source_manifest_id != source_manifest_id:
@@ -698,7 +703,9 @@ def import_workbench_run_to_knowledge_staging(
     built_capsules: list[dict[str, Any]] = []
     skipped_rejected: list[dict[str, Any]] = []
     skipped_merge: list[dict[str, Any]] = []
+    skipped_revise: list[dict[str, Any]] = []
     skipped_missing_decision: list[dict[str, Any]] = []
+    accepted_only = _text(manifest.get("artifact_mode")) == "multi_unit_v1"
 
     for item in items:
         if not isinstance(item, dict):
@@ -720,6 +727,15 @@ def import_workbench_run_to_knowledge_staging(
             continue
         if action == "merge":
             skipped_merge.append(
+                {
+                    "workbench_item_id": workbench_item_id,
+                    "source_record_id": _text(item.get("source_record_id")),
+                    "workbench_item_type": _text(item.get("item_type")),
+                }
+            )
+            continue
+        if action == "revise" and accepted_only:
+            skipped_revise.append(
                 {
                     "workbench_item_id": workbench_item_id,
                     "source_record_id": _text(item.get("source_record_id")),
@@ -772,9 +788,11 @@ def import_workbench_run_to_knowledge_staging(
         "importable_item_count": len(built_items),
         "skipped_workbench_rejected_count": len(skipped_rejected),
         "skipped_workbench_merge_count": len(skipped_merge),
+        "skipped_workbench_revise_count": len(skipped_revise),
         "skipped_missing_decision_count": len(skipped_missing_decision),
         "skipped_workbench_rejected": skipped_rejected,
         "skipped_workbench_merge": skipped_merge,
+        "skipped_workbench_revise": skipped_revise,
         "skipped_missing_decision": skipped_missing_decision,
         "inserted_items": [],
         "updated_items": [],
@@ -2020,7 +2038,9 @@ def _workbench_source_summary(
         "source_packet_hash": _text(manifest.get("source_packet_hash")),
         "prompt_hash": _text(manifest.get("prompt_hash")),
         "raw_output_hash": _text(receipt.get("raw_output_hash") or quality.get("raw_output_hash")),
-        "distiller_session_id": _text(receipt.get("distiller_session_id")),
+        "distillation_output_hash": _text(receipt.get("distillation_output_hash") or quality.get("distillation_output_hash")),
+        "unit_call_set_hash": _text(receipt.get("unit_call_set_hash") or quality.get("unit_call_set_hash")),
+        "distiller_session_id": _text(receipt.get("distiller_session_id") or receipt.get("distillation_session_id")),
         "reviewer_session_id": _text(decisions_payload.get("reviewer_session_id")),
         "reviewer_id": _text(decisions_payload.get("reviewer_id")),
         "go_qualified": bool(quality.get("go_qualified")),

@@ -1,0 +1,146 @@
+{
+  "claims": {
+    "automatic_model_invocation_proven": true,
+    "cross_document_generality": "not_proven",
+    "independent_review_mechanics_proven": true,
+    "pdf_parser_packet_fidelity_measured": true,
+    "real_pdf_ingestion_proven": false,
+    "table_structure_proven": false
+  },
+  "clearance": "cleared",
+  "content_review": {
+    "candidate_count": 9,
+    "human_content_review_complete": false,
+    "human_decision_count": 0,
+    "model_suggestions_can_approve_db_knowledge": false
+  },
+  "document_shape": "multi_page_guideline_with_multi_condition_logic",
+  "does_not_prove": [
+    "human_content_quality_approval",
+    "clinical_signoff",
+    "table_row_or_cell_fidelity",
+    "cross_document_generality",
+    "runtime_skill_or_rag_consumption",
+    "hard_validator_publication",
+    "bulk_throughput_or_production_operations"
+  ],
+  "generated_at": "2026-07-10T11:22:05.560948+00:00",
+  "go_no_go": {
+    "blocking_reasons": [
+      "human_content_decisions_pending",
+      "accepted_evidence_pdf_spot_checks_pending"
+    ],
+    "engineering_pipeline_ready": true,
+    "real_pilot_staging_go_qualified": false
+  },
+  "ingestion": {
+    "estimated_input_tokens": 9243,
+    "failed_page_count": 0,
+    "multi_condition_candidate_count": 3,
+    "packet_to_parse_reconstruction_rate": 1.0,
+    "page_anchor_coverage": 1.0,
+    "page_count": 12,
+    "parse_sources": [
+      "pymupdf"
+    ],
+    "parse_strategy": "fast",
+    "table_like_text_candidate_count": 0,
+    "table_structure_proven": false,
+    "unit_count": 5
+  },
+  "local_only_evidence": {
+    "committed_closeout_contains_verbatim_source": false,
+    "raw_model_outputs_tracked_by_git": false,
+    "source_binary_tracked_by_git": false
+  },
+  "model_and_audit": {
+    "all_attempt_audit_row_count": 10,
+    "all_attempt_completion_tokens": 13726,
+    "all_attempt_prompt_tokens": 63859,
+    "automatic_model_invocation_proven": true,
+    "final_unit_audit_match_count": 5,
+    "final_unit_completion_tokens": 4780,
+    "final_unit_model_aliases": [
+      "MiniMax-M2.7"
+    ],
+    "final_unit_prompt_tokens": 20823,
+    "independent_review_mechanics_proven": true,
+    "independent_reviewer_suggestion_count": 9,
+    "raw_receipt_hash_validation": "passed_for_final_attempt",
+    "reviewer_model_alias": "kimi-k2.5"
+  },
+  "phi_present": false,
+  "pipeline_state": {
+    "attempt_no": 4,
+    "stage": "awaiting_human_review",
+    "status": "waiting"
+  },
+  "run_id": "v3c-anti-seizure-adr-20260710",
+  "schema_version": "document_distillation_v3c_closeout/v1",
+  "source_family": "non_ppi_medical_guideline",
+  "staging_and_side_effects": {
+    "current_db_counts": {
+      "knowledge_item_collections": 2,
+      "knowledge_items": 105,
+      "rule_assets": 100,
+      "rule_collections": 4
+    },
+    "prior_rule_assets_baseline": 100,
+    "prior_rule_collections_baseline": 4,
+    "retrieval_indexes_written": 0,
+    "rule_assets_written": 0,
+    "rule_collections_written": 0,
+    "skill_bindings_written": 0,
+    "v3c_real_pilot_staging_rows": 0,
+    "v3c_real_pilot_staging_write_performed": false
+  },
+  "verification": {
+    "backend": {
+      "focused_test_count": 211,
+      "focused_test_groups": [
+        "document_distillation_api_pipeline_worker_closeout_import_registry",
+        "knowledge_asset_ddl_upload_service_pdf_router"
+      ],
+      "local_stack_shell_syntax": "passed",
+      "py_compile": "passed"
+    },
+    "frontend": {
+      "contract_test_count": 5,
+      "production_build": "passed",
+      "route": "document-distillation",
+      "typecheck": "passed"
+    },
+    "real_pilot": {
+      "automatic_units_completed": 5,
+      "candidate_count": 9,
+      "human_content_decision_count": 0,
+      "independent_reviewer_suggestion_count": 9,
+      "stage": "awaiting_human_review"
+    },
+    "schema_version": "document_distillation_v3c_verification/v1",
+    "status": "passed_with_human_content_gate_pending",
+    "visual": {
+      "accepted_item_pdf_spot_check_required": true,
+      "existing_run_resume_verified": true,
+      "model_suggestion_human_decision_boundary_visible": true,
+      "real_review_console_verified": true,
+      "viewports": [
+        {
+          "horizontal_overflow": false,
+          "primary_action_count": 1,
+          "width": 1280
+        },
+        {
+          "horizontal_overflow": false,
+          "primary_action_count": 1,
+          "width": 768
+        },
+        {
+          "horizontal_overflow": false,
+          "primary_action_count": 1,
+          "width": 390
+        }
+      ]
+    }
+  }
+}

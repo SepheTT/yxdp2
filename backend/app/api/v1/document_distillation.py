@@ -5,17 +5,32 @@ import re
 from pathlib import Path
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
 from pydantic import BaseModel, Field
 
 from app.api.deps import require_role
 from app.schemas.auth import CurrentUser
 from app.schemas.common import ok
+from app.core.database import fetch_one, get_conn
 from app.services import document_distillation_workbench as workbench
+from app.services.document_distillation_pipeline import (
+    DocumentDistillationError,
+    bind_model_authorization,
+    create_run_manifest,
+    enqueue_document_distillation,
+    load_manifest as load_pipeline_manifest,
+    prepare_preflight,
+    protected_item_detail,
+    redacted_status,
+    review_items_summary,
+    save_human_content_decisions,
+)
 from app.services.document_distillation_operator import (
     inspect_distillation_run,
     run_operator_step,
 )
+from app.services.llm_registry_service import list_registry
+from app.services.upload_service import resolve_uploaded_file_id, save_uploaded_files
 
 
 router = APIRouter(prefix="/document-distillation", tags=["document-distillation"])
@@ -60,6 +75,21 @@ class ImportStagingRequest(BaseModel):
 class ApplyReviewRequest(BaseModel):
     decision_pack: Optional[dict[str, Any]] = None
     apply: bool = False
+
+
+class HumanContentDecision(BaseModel):
+    item_id: str = Field(min_length=1)
+    action: str
+    evidence_support: Optional[str] = None
+    medical_usefulness: Optional[str] = None
+    outlet_correctness: Optional[str] = None
+    field_quality: Optional[str] = None
+    pdf_spot_check_passed: bool = False
+    review_note: str = ""
+
+
+class HumanContentDecisionsRequest(BaseModel):
+    decisions: list[HumanContentDecision]
 
 
 def _api_error(status_code: int, code: str, message: str | None = None) -> HTTPException:
@@ -164,6 +194,13 @@ def _map_exception(exc: Exception) -> HTTPException:
         return exc
     text = str(exc) or exc.__class__.__name__
     lower = text.lower()
+    if isinstance(exc, DocumentDistillationError):
+        status = 404 if exc.code.endswith("_not_found") or exc.code.endswith("_missing") else 409
+        if exc.code in {"invalid_run_id", "source_type_unsupported", "source_clearance_invalid", "human_decision_invalid"}:
+            status = 400
+        if exc.code in {"source_clearance_blocked", "phi_input_forbidden", "run_path_forbidden"}:
+            status = 403
+        return _api_error(status, exc.code)
     if "decision_pack_required" in text:
         return _api_error(400, "decision_pack_required")
     if "collection_id_required" in text:
@@ -196,10 +233,189 @@ def api_document_distillation_status(
     del _current_user
     run_dir = _resolve_run_dir(run_id)
     try:
-        payload = inspect_distillation_run(run_dir, collection_id=collection_id)
+        manifest_path = run_dir / "source_manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.exists() else {}
+        payload = redacted_status(run_dir) if manifest.get("artifact_mode") == "multi_unit_v1" else inspect_distillation_run(run_dir, collection_id=collection_id)
         payload.pop("run_dir", None)
         payload["run_id"] = run_id
         return _ok(payload)
+    except Exception as exc:  # noqa: BLE001
+        raise _map_exception(exc) from exc
+
+
+@router.get("/models")
+def api_document_distillation_models(
+    _current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    del _current_user
+    with get_conn() as conn:
+        registry = list_registry(conn)
+        conn.rollback()
+    providers = {
+        provider.get("provider_id"): provider.get("display_name") or provider.get("provider_name")
+        for provider in registry.get("providers", [])
+    }
+    models = [
+        {
+            "model_id": model.get("model_id"),
+            "model_alias": model.get("model_alias"),
+            "model_name": model.get("model_name"),
+            "display_name": model.get("display_name"),
+            "provider_id": model.get("provider_id"),
+            "provider_name": providers.get(model.get("provider_id")),
+            "status": model.get("status"),
+            "capabilities": model.get("capabilities") or [],
+        }
+        for model in registry.get("models", [])
+        if model.get("status") == "enabled" and "chat" in (model.get("capabilities") or [])
+    ]
+    return _ok({"models": models, "registry_mode": registry.get("effective_model_registry_mode") or registry.get("model_registry_enabled")})
+
+
+@router.post("/runs/{run_id}/source")
+def api_document_distillation_upload_source(
+    run_id: str,
+    file: UploadFile = File(...),
+    source_title: str = Form(...),
+    source_doc_type: str = Form("other"),
+    source_authority: str = Form("unknown"),
+    source_clearance: str = Form("local_only"),
+    phi_attestation: bool = Form(False),
+    parse_strategy: str = Form("fast"),
+    ocr_transmission_authorized: bool = Form(False),
+    model_transmission_authorized: bool = Form(False),
+    model_id: str = Form(""),
+    reviewer_model_id: str = Form(""),
+    review_mode: str = Form("human_only"),
+    current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    run_dir = _resolve_run_dir(run_id)
+    if Path(file.filename or "").suffix.lower() not in {".pdf", ".docx", ".md", ".txt"}:
+        raise _api_error(400, "source_type_unsupported")
+    if source_clearance == "blocked":
+        raise _api_error(403, "source_clearance_blocked")
+    if phi_attestation:
+        raise _api_error(403, "phi_input_forbidden")
+    try:
+        with get_conn() as conn:
+            result = save_uploaded_files(
+                conn,
+                files=[file],
+                user_id=current_user.user_id,
+                source_channel="document_distillation",
+                visibility_scope="user",
+                owner_user_id=current_user.user_id,
+                check_extension=True,
+            )
+            file_id = resolve_uploaded_file_id(result)
+            row = fetch_one(conn, "SELECT * FROM files WHERE file_id = %s", (file_id,))
+            if not row:
+                raise DocumentDistillationError("source_file_not_found")
+            manifest = create_run_manifest(
+                run_dir,
+                file_row=row,
+                source_title=source_title,
+                source_doc_type=source_doc_type,
+                source_authority=source_authority,
+                source_clearance=source_clearance,
+                phi_attestation=phi_attestation,
+                parse_strategy=parse_strategy,
+                ocr_transmission_authorized=ocr_transmission_authorized,
+                model_transmission_authorized=model_transmission_authorized,
+                model_id=model_id,
+                reviewer_model_id=reviewer_model_id,
+                review_mode=review_mode,
+                created_by=current_user.user_id,
+            )
+            bind_model_authorization(run_dir)
+            conn.commit()
+        return _ok(
+            {
+                "run_id": run_id,
+                "source_file_id": manifest["source_file_id"],
+                "source_file_sha256": manifest["source_file_sha256"],
+                "source_title": manifest["source_title"],
+                "stage": "prepared",
+            }
+        )
+    except Exception as exc:  # noqa: BLE001
+        raise _map_exception(exc) from exc
+
+
+@router.post("/runs/{run_id}/preflight")
+def api_document_distillation_preflight(
+    run_id: str,
+    _current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    del _current_user
+    try:
+        return _ok({"run_id": run_id, **prepare_preflight(_resolve_run_dir(run_id))})
+    except Exception as exc:  # noqa: BLE001
+        raise _map_exception(exc) from exc
+
+
+@router.post("/runs/{run_id}/start")
+async def api_document_distillation_start(
+    run_id: str,
+    _current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    del _current_user
+    try:
+        return _ok(await enqueue_document_distillation(run_id, retry=False))
+    except Exception as exc:  # noqa: BLE001
+        raise _map_exception(exc) from exc
+
+
+@router.post("/runs/{run_id}/retry")
+async def api_document_distillation_retry(
+    run_id: str,
+    _current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    del _current_user
+    try:
+        return _ok(await enqueue_document_distillation(run_id, retry=True))
+    except Exception as exc:  # noqa: BLE001
+        raise _map_exception(exc) from exc
+
+
+@router.get("/runs/{run_id}/review-items")
+def api_document_distillation_review_items(
+    run_id: str,
+    _current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    del _current_user
+    try:
+        return _ok({"run_id": run_id, "items": review_items_summary(_resolve_run_dir(run_id))})
+    except Exception as exc:  # noqa: BLE001
+        raise _map_exception(exc) from exc
+
+
+@router.get("/runs/{run_id}/review-items/{item_id}/evidence")
+def api_document_distillation_review_item_evidence(
+    run_id: str,
+    item_id: str,
+    response: Response,
+    _current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    del _current_user
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        return ok(protected_item_detail(_resolve_run_dir(run_id), item_id))
+    except Exception as exc:  # noqa: BLE001
+        raise _map_exception(exc) from exc
+
+
+@router.post("/runs/{run_id}/content-decisions")
+def api_document_distillation_content_decisions(
+    run_id: str,
+    payload: HumanContentDecisionsRequest,
+    current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    try:
+        decisions = [decision.model_dump() for decision in payload.decisions]
+        result = save_human_content_decisions(_resolve_run_dir(run_id), decisions, reviewer_id=current_user.user_id)
+        quality = workbench.validate_pack(_resolve_run_dir(run_id))
+        return _ok({"run_id": run_id, **result, "quality": quality})
     except Exception as exc:  # noqa: BLE001
         raise _map_exception(exc) from exc
 

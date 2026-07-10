@@ -1487,7 +1487,7 @@ llm_call_audit = Table(
     Column("error_text", Text),
     Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
     CheckConstraint(
-        "source_kind IN ('review_run','qc_run','chat_session','general_run','admin_test','sandbox','unknown')",
+        "source_kind IN ('review_run','qc_run','chat_session','general_run','admin_test','sandbox','unknown','document_distillation')",
         name="ck_llm_call_audit_source_kind",
     ),
     CheckConstraint("capability IN ('chat','reasoning')", name="ck_llm_call_audit_capability"),
@@ -2585,6 +2585,25 @@ def init_pg_tables() -> None:
         "ALTER TABLE llm_config_version ADD COLUMN IF NOT EXISTS registry_forced_disabled BOOLEAN DEFAULT FALSE",
         "ALTER TABLE llm_call_audit ADD COLUMN IF NOT EXISTS generation_params_json JSONB",
         "ALTER TABLE llm_call_audit ADD COLUMN IF NOT EXISTS llm_seed_support VARCHAR",
+        """DO $$ BEGIN
+            IF EXISTS (
+                SELECT 1 FROM pg_constraint
+                WHERE conname = 'ck_llm_call_audit_source_kind'
+                  AND conrelid = 'llm_call_audit'::regclass
+                  AND pg_get_constraintdef(oid) NOT LIKE '%document_distillation%'
+            ) THEN
+                ALTER TABLE llm_call_audit DROP CONSTRAINT ck_llm_call_audit_source_kind;
+            END IF;
+            IF NOT EXISTS (
+                SELECT 1 FROM pg_constraint
+                WHERE conname = 'ck_llm_call_audit_source_kind'
+                  AND conrelid = 'llm_call_audit'::regclass
+            ) THEN
+                ALTER TABLE llm_call_audit
+                    ADD CONSTRAINT ck_llm_call_audit_source_kind
+                    CHECK (source_kind IN ('review_run','qc_run','chat_session','general_run','admin_test','sandbox','unknown','document_distillation'));
+            END IF;
+        END $$""",
         "ALTER TABLE review_case_files ADD COLUMN IF NOT EXISTS file_order INTEGER",
         """WITH ranked_case_files AS (
                SELECT

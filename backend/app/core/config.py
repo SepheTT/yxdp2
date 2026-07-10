@@ -108,6 +108,12 @@ class Settings:
     strict_evidence_gate: bool
     coverage_recovery_mode: str  # "off" | "insufficient_only" | "full"
     redis_url: str
+    document_distillation_unit_target_chars: int
+    document_distillation_unit_max_chars: int
+    document_distillation_max_units: int
+    document_distillation_max_input_tokens: int
+    document_distillation_unit_output_tokens: int
+    document_distillation_worker_timeout_seconds: int
     langfuse_enabled: bool
     langfuse_public_key: str
     langfuse_secret_key: str
@@ -537,6 +543,12 @@ def _get_settings_cached() -> Settings:
         strict_evidence_gate=os.getenv("STRICT_EVIDENCE_GATE", "true").lower() in {"1", "true", "yes", "on"},
         coverage_recovery_mode=_validated_recovery_mode(),
         redis_url=os.getenv("REDIS_URL", "redis://127.0.0.1:6379").strip(),
+        document_distillation_unit_target_chars=int(os.getenv("DOCUMENT_DISTILLATION_UNIT_TARGET_CHARS", "12000")),
+        document_distillation_unit_max_chars=int(os.getenv("DOCUMENT_DISTILLATION_UNIT_MAX_CHARS", "20000")),
+        document_distillation_max_units=int(os.getenv("DOCUMENT_DISTILLATION_MAX_UNITS", "32")),
+        document_distillation_max_input_tokens=int(os.getenv("DOCUMENT_DISTILLATION_MAX_INPUT_TOKENS", "180000")),
+        document_distillation_unit_output_tokens=int(os.getenv("DOCUMENT_DISTILLATION_UNIT_OUTPUT_TOKENS", "2500")),
+        document_distillation_worker_timeout_seconds=int(os.getenv("DOCUMENT_DISTILLATION_WORKER_TIMEOUT_SECONDS", "3600")),
         pg_pool_min_size=int(os.getenv("PG_POOL_MIN_SIZE", "2")),
         pg_pool_max_size=int(os.getenv("PG_POOL_MAX_SIZE", "10")),
         langfuse_enabled=os.getenv("LANGFUSE_ENABLED", "false").lower() in {"1", "true", "yes", "on"},

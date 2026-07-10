@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+import json
 from pathlib import Path
+from unittest.mock import patch
+from types import SimpleNamespace
 
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
@@ -12,6 +15,7 @@ from app.api.v1 import document_distillation as api
 from app.schemas.auth import CurrentUser
 from app.services import document_distillation_operator as operator_service
 from app.services import document_distillation_workbench as workbench_service
+from app.services.document_distillation_pipeline import DocumentDistillationError
 
 
 def _admin_user() -> CurrentUser:
@@ -187,6 +191,88 @@ class DocumentDistillationApiTests(unittest.TestCase):
         repo_root = Path(__file__).resolve().parents[3]
         ignore_text = (repo_root / ".gitignore").read_text(encoding="utf-8")
         self.assertIn("storage/document-distillation-workbench/", ignore_text.splitlines())
+
+    def test_models_response_exposes_registry_metadata_without_provider_endpoint(self) -> None:
+        client = _client()
+        with patch.object(
+            api,
+            "list_registry",
+            return_value={
+                "models": [
+                    {
+                        "model_id": "model-1",
+                        "model_alias": "strong",
+                        "model_name": "strong-v1",
+                        "display_name": "Strong",
+                        "provider_id": "provider-1",
+                        "status": "enabled",
+                        "capabilities": ["chat"],
+                        "api_base": "https://secret-provider.example/v1",
+                    }
+                ],
+                "model_registry_enabled": "true",
+            },
+        ), patch.object(api, "get_conn") as get_conn_mock:
+            get_conn_mock.return_value.__enter__.return_value = SimpleNamespace(rollback=lambda: None)
+            response = client.get("/api/v1/document-distillation/models")
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["data"]["models"][0]["model_id"], "model-1")
+        self.assertNotIn("secret-provider", response.text)
+        self.assertNotIn("api_base", response.text)
+
+    def test_multi_unit_status_is_redacted_and_uses_pipeline_state(self) -> None:
+        run_dir = api.WORKBENCH_ROOT / "v3c-run"
+        run_dir.mkdir(parents=True)
+        (run_dir / "source_manifest.json").write_text(
+            json.dumps(
+                {
+                    "artifact_mode": "multi_unit_v1",
+                    "source_id": "doc-1",
+                    "source_title": "Safe title",
+                    "source_doc_type": "guideline",
+                    "source_clearance": "local_only",
+                    "parse_strategy": "fast",
+                    "review_mode": "human_only",
+                }
+            ),
+            encoding="utf-8",
+        )
+        (run_dir / "run_state.json").write_text(
+            json.dumps({"stage": "distilling", "status": "running", "progress_percent": 42}),
+            encoding="utf-8",
+        )
+        response = _client().get("/api/v1/document-distillation/runs/v3c-run/status")
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["data"]["next_action"], "refresh")
+        self.assertNotIn("quote_text", response.text)
+        self.assertNotIn("source_packet_text", response.text)
+
+    def test_protected_evidence_detail_is_admin_only_and_no_store(self) -> None:
+        client = _client()
+        detail = {
+            "item_id": "item-1",
+            "item_type": "recommendation",
+            "subject": {},
+            "claim_text": "Derived claim",
+            "condition_expression": {},
+            "required_facts": [],
+            "source_refs": [{"quote_text": "Verbatim source", "quote_hash": "sha256:x"}],
+        }
+        with patch.object(api, "protected_item_detail", return_value=detail):
+            response = client.get("/api/v1/document-distillation/runs/v3c-run/review-items/item-1/evidence")
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.headers.get("cache-control"), "no-store")
+        self.assertIn("Verbatim source", response.text)
+        unauthorized = _client(_unauthorized_user).get("/api/v1/document-distillation/runs/v3c-run/review-items/item-1/evidence")
+        self.assertEqual(unauthorized.status_code, 401)
+
+    def test_preflight_errors_use_stable_code_without_provider_details(self) -> None:
+        client = _client()
+        with patch.object(api, "prepare_preflight", side_effect=DocumentDistillationError("model_registry_required", "https://provider.example/key")):
+            response = client.post("/api/v1/document-distillation/runs/v3c-run/preflight", json={})
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["detail"]["code"], "model_registry_required")
+        self.assertNotIn("provider.example", response.text)
 
 
 if __name__ == "__main__":

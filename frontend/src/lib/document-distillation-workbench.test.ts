@@ -29,6 +29,11 @@ console.log("document-distillation-workbench tests:");
 
 test("maps each state to exactly one primary action", () => {
   const states = [
+    "upload_source",
+    "preflight",
+    "start",
+    "retry",
+    "review_content",
     "create_source_manifest",
     "seal_raw_output",
     "parse_raw_output",
@@ -88,8 +93,16 @@ test("admin page declares exactly one primary action element", () => {
   );
   const matches = pageSource.match(/data-testid="primary-action"/g) ?? [];
   assert.equal(matches.length, 1);
+  assert.doesNotMatch(pageSource, /source_manifest/);
+  assert.doesNotMatch(pageSource, /source_packet_text/);
+  assert.doesNotMatch(pageSource, /model_profile/);
   assert.doesNotMatch(pageSource, /broader_run_status/);
   assert.doesNotMatch(pageSource, /已完成，默认 dry-run 未提交写入/);
+  assert.match(pageSource, /加载已有运行/);
+  assert.match(pageSource, /模型建议：/);
+  assert.match(pageSource, /不能批准知识/);
+  assert.match(pageSource, /已对照原 PDF 核实当前证据页码与内容/);
+  assert.match(pageSource, /pdf_spot_check_passed/);
 });
 
 test("success messages distinguish file writes, dry runs, and read-only actions", () => {

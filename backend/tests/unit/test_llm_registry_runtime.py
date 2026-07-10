@@ -165,6 +165,136 @@ class TestRegistryRuntimeAuditGuard(unittest.TestCase):
         self.assertEqual(target.api_key, "registry-key")
         self.assertEqual(target.resolved, resolved)
 
+    def test_document_distillation_resolution_failure_never_falls_back_to_settings(self):
+        from app.llm.registry_runtime import resolve_chat_completion_target
+        from app.services.llm_registry_service import ProviderResolverNotInitialized
+
+        @contextmanager
+        def fake_conn():
+            yield object()
+
+        settings = SimpleNamespace(
+            model_registry_enabled="true",
+            llm_model_name="settings-model",
+            llm_api_base="https://settings.example/v1",
+            llm_api_key="settings-key",
+        )
+        with patch("app.llm.registry_runtime.get_conn", fake_conn), patch(
+            "app.llm.registry_runtime.effective_model_registry_mode", return_value="true"
+        ), patch(
+            "app.llm.registry_runtime.resolve_provider_for_task",
+            side_effect=ProviderResolverNotInitialized("route_missing"),
+        ):
+            with self.assertRaises(ProviderResolverNotInitialized):
+                resolve_chat_completion_target(
+                    task_name="document_distillation_extract",
+                    source_context={"source_kind": "document_distillation", "source_id": "distill-1", "config_version": 7},
+                    settings=settings,
+                )
+
+    def test_document_distillation_explicit_model_is_not_replaced_by_task_route(self):
+        from app.llm.registry_runtime import resolve_chat_completion_target
+        from app.services.llm_registry_service import ResolvedProvider
+
+        conn = SimpleNamespace(commit=lambda: None)
+
+        @contextmanager
+        def fake_conn():
+            yield conn
+
+        settings = SimpleNamespace(
+            model_registry_enabled="true",
+            llm_model_name="settings-model",
+            llm_api_base="https://settings.example/v1",
+            llm_api_key="settings-key",
+        )
+        selected = ResolvedProvider(
+            provider_id="provider-selected",
+            provider_name="selected",
+            api_base="https://selected.example/v1",
+            api_key="selected-key",
+            api_base_fingerprint="fp-selected",
+            model_id="model-selected",
+            model_alias="strong-distiller",
+            model_name="strong-distiller-v1",
+            capability="chat",
+            task_name="document_distillation_extract",
+            config_version=12,
+        )
+        with patch("app.llm.registry_runtime.get_conn", fake_conn), patch(
+            "app.llm.registry_runtime.effective_model_registry_mode", return_value="true"
+        ), patch(
+            "app.llm.registry_runtime.get_effective_qwen36_thinking_mode", return_value=("provider_default", "default")
+        ), patch(
+            "app.llm.registry_runtime.resolve_provider_for_model_name", return_value=selected
+        ) as resolve_model, patch("app.llm.registry_runtime.resolve_provider_for_task") as resolve_task:
+            target = resolve_chat_completion_target(
+                task_name="document_distillation_extract",
+                model_override="model-selected",
+                source_context={"source_kind": "document_distillation", "source_id": "distill-1", "config_version": 12},
+                settings=settings,
+            )
+        resolve_model.assert_called_once()
+        resolve_task.assert_not_called()
+        self.assertEqual(target.resolved.model_id, "model-selected")
+
+    def test_document_distillation_audit_failure_is_fatal(self):
+        from app.services.llm_registry_service import AuditWriteFailed, record_llm_call_with_policy
+
+        with patch("app.services.llm_registry_service.record_llm_call", side_effect=RuntimeError("audit unavailable")):
+            with self.assertRaises(AuditWriteFailed):
+                record_llm_call_with_policy(object(), source_kind="document_distillation")
+
+    def test_receipt_returning_call_preserves_legacy_response_and_audit_identity(self):
+        from app.llm.registry_runtime import post_chat_completion_to_target_with_receipt
+
+        class FakeResponse:
+            status_code = 200
+
+            def raise_for_status(self):
+                return None
+
+            def json(self):
+                return {"choices": [{"message": {"content": '{"items": []}'}}], "usage": {"prompt_tokens": 3, "completion_tokens": 4}}
+
+        class FakeClient:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def post(self, *args, **kwargs):
+                return FakeResponse()
+
+        target = self._chat_target()
+        target = target.__class__(**{**target.__dict__, "source_context": {"source_kind": "document_distillation", "source_id": "distill-1", "run_id": "distill-1", "unit_id": "unit-1"}})
+        with patch("app.llm.registry_runtime.httpx.Client", side_effect=FakeClient), patch(
+            "app.llm.registry_runtime.record_chat_completion_attempt", return_value="audit-1"
+        ):
+            data, receipt = post_chat_completion_to_target_with_receipt(target, messages=[{"role": "user", "content": "extract"}])
+        self.assertEqual(data["choices"][0]["message"]["content"], '{"items": []}')
+        self.assertEqual(receipt.audit_call_id, "audit-1")
+        self.assertEqual(receipt.assistant_content, '{"items": []}')
+        self.assertEqual(receipt.usage["completion_tokens"], 4)
+
+    def test_document_distillation_uses_six_month_retention_bucket(self):
+        from app.services.llm_registry_service import purge_llm_call_audit_retention
+
+        statements: list[str] = []
+
+        def capture(_conn, sql, _params=None):
+            statements.append(" ".join(sql.split()))
+            return {"c": 0}
+
+        with patch("app.services.llm_registry_service.fetch_one", side_effect=capture):
+            purge_llm_call_audit_retention(object())
+        six_month = next(sql for sql in statements if "6 months" in sql)
+        self.assertIn("document_distillation", six_month)
+
     def test_structured_client_true_mode_clinical_resolution_failure_fails_closed(self):
         from app.llm.client import LLMClient
         from app.services.llm_registry_service import ProviderResolverNotInitialized

@@ -18,6 +18,7 @@ APP_SERVICES=(
   backend
   review-worker
   kb-worker
+  document-distillation-worker
   external-worker
   scheduled-worker
   sandbox-build-worker
@@ -436,6 +437,7 @@ start_host_apps() {
   start_daemon backend 'cd '"$ROOT_DIR"' && '"$common_env"' && exec backend/.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload'
   start_daemon review-worker 'cd '"$ROOT_DIR"' && '"$common_env"' && exec backend/.venv/bin/python -m arq app.worker.WorkerSettings'
   start_daemon kb-worker 'cd '"$ROOT_DIR"' && '"$common_env"' && exec backend/.venv/bin/python -m arq app.kb_worker.KBWorkerSettings'
+  start_daemon document-distillation-worker 'cd '"$ROOT_DIR"' && '"$common_env"' && exec backend/.venv/bin/python -m arq app.document_distillation_worker.DocumentDistillationWorkerSettings'
   start_daemon external-worker 'cd '"$ROOT_DIR"' && '"$common_env"' && exec backend/.venv/bin/python -m app.external.worker'
   start_daemon scheduled-worker 'cd '"$ROOT_DIR"' && '"$common_env"' && exec backend/.venv/bin/python -m arq app.scheduled_worker.ScheduledWorkerSettings'
   start_daemon sandbox-build-worker 'cd '"$ROOT_DIR"' && '"$common_env"' && exec backend/.venv/bin/python -m arq app.sandbox_build_worker.SandboxBuildWorkerSettings'

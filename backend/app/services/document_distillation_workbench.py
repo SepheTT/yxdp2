@@ -273,6 +273,11 @@ def seal_raw_receipt(
 
 
 def validate_raw_receipt(run_dir: Path, manifest: dict[str, Any]) -> dict[str, Any]:
+    if manifest.get("artifact_mode") == "multi_unit_v1":
+        from app.services.document_distillation_pipeline import validate_multi_unit_run
+
+        validate_multi_unit_run(run_dir, write_artifacts=False)
+        return json.loads((run_dir / "aggregate_receipt.json").read_text(encoding="utf-8"))
     source_id = manifest["source_id"]
     raw_path = run_dir / "raw_model_outputs" / f"{source_id}.raw.md"
     receipt_path = run_dir / "raw_model_outputs" / f"{source_id}.receipt.json"
@@ -493,9 +498,13 @@ def parsed_artifacts_exist(run_dir: Path) -> bool:
 
 
 def ensure_parsed_artifacts(run_dir: Path) -> dict[str, Any]:
+    manifest = load_manifest(run_dir)
+    if manifest.get("artifact_mode") == "multi_unit_v1":
+        from app.services.document_distillation_pipeline import load_multi_unit_artifacts
+
+        return load_multi_unit_artifacts(run_dir)
     if not parsed_artifacts_exist(run_dir):
         return parse_raw(run_dir)
-    manifest = load_manifest(run_dir)
     receipt = validate_raw_receipt(run_dir, manifest)
     parsed_path = run_dir / "parsed_outputs" / f"{manifest['source_id']}.parsed.json"
     if not parsed_path.exists():
@@ -710,6 +719,13 @@ def render_closeout(run_dir: Path, quality: dict[str, Any]) -> None:
 
 
 def validate_pack(run_dir: Path, *, write_artifacts: bool = True) -> dict[str, Any]:
+    manifest_path = run_dir / "source_manifest.json"
+    if manifest_path.exists():
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if manifest.get("artifact_mode") == "multi_unit_v1":
+            from app.services.document_distillation_pipeline import validate_multi_unit_run
+
+            return validate_multi_unit_run(run_dir, write_artifacts=write_artifacts)
     quality = compute_quality(run_dir, write_artifacts=write_artifacts)
     if quality["single_document_real_run"] is not True:
         raise AssertionError("single_document_real_run must be true")
