@@ -63,7 +63,7 @@ async function run() {
       actions: [{
         kind: "open_panel",
         key: "open:artifact:art-1",
-        label: "展示结果",
+        label: "查看结果",
         panelKey: "artifact:art-1",
         primary: true,
         artifactId: "art-1",
@@ -113,7 +113,7 @@ async function run() {
     assert.equal(text.includes("Default Agent 输出"), false);
     assert.equal(text.includes("Artifact"), false);
     assert.equal(text.includes("约 36 行"), false);
-    assert.ok(view.getByRole("button", { name: /展示结果/ }));
+    assert.ok(view.getByRole("button", { name: /查看结果/ }));
   });
 
   await test("warning summary stays compact while details remain behind process entry", () => {

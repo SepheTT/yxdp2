@@ -127,6 +127,29 @@ function formatSessionMetaTime(value?: string | null): string {
   });
 }
 
+function normalizeMessageCreatedAt(value: unknown): Date | null {
+  if (value instanceof Date && !Number.isNaN(value.getTime())) return value;
+  if (typeof value === "string" || typeof value === "number") {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+  return null;
+}
+
+function formatMessageTime(date: Date): string {
+  const now = new Date();
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const startOfDate = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  const time = date.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
+  if (startOfDate === startOfToday) return time;
+  if (startOfDate === startOfToday - 24 * 60 * 60 * 1000) return `昨天 ${time}`;
+  const sameYear = date.getFullYear() === now.getFullYear();
+  const dateLabel = sameYear
+    ? date.toLocaleDateString("zh-CN", { month: "numeric", day: "numeric" })
+    : date.toLocaleDateString("zh-CN", { year: "numeric", month: "numeric", day: "numeric" });
+  return `${dateLabel} ${time}`;
+}
+
 // ─── File attachment state ──────────────────────────────────────────
 
 let _batchCounter = 0;
@@ -1285,6 +1308,11 @@ const MessageBubble = React.memo(function MessageBubble({
   runProgressByToolCall?: Record<string, RunProgressState>;
 }) {
   const isUser = message.role === "user";
+  const localCreatedAtRef = useRef<Date>(new Date());
+  const messageCreatedAt = normalizeMessageCreatedAt((message as unknown as { createdAt?: unknown }).createdAt)
+    || localCreatedAtRef.current;
+  const messageTimeLabel = formatMessageTime(messageCreatedAt);
+  const messageTimeTitle = messageCreatedAt.toLocaleString("zh-CN", { hour12: false });
   const hiddenPinnedRunDownloads = useMemo<GeneratedFileDownloadEntry[]>(() => {
     if (isUser) return [];
     return collectHiddenPinnedRunDownloads(message.parts).map((entry) => ({
@@ -1313,12 +1341,22 @@ const MessageBubble = React.memo(function MessageBubble({
     hiddenPinnedRunDownloads,
     artifactPreviewByToolCallId,
     artifactPanelState,
+    runtimeContext: {
+      isLatestAssistantMessage,
+      isInitialHistoryMessage,
+      chatStatus,
+      isStreaming,
+    },
   }), [
     message,
     messageBlocks,
     hiddenPinnedRunDownloads,
     artifactPreviewByToolCallId,
     artifactPanelState,
+    chatStatus,
+    isInitialHistoryMessage,
+    isLatestAssistantMessage,
+    isStreaming,
   ]);
   const lastPartIndex = (message.parts?.length ?? 0) - 1;
   const consumedBlockIds = useMemo(() => new Set(turnView.consumedBlockIds), [turnView.consumedBlockIds]);
@@ -1384,6 +1422,7 @@ const MessageBubble = React.memo(function MessageBubble({
       view={turnView}
       artifactPanelState={artifactPanelState}
       onOpenArtifact={onOpenArtifact}
+      timestamp={messageTimeLabel}
     />
   ) : null;
 
@@ -1458,7 +1497,7 @@ const MessageBubble = React.memo(function MessageBubble({
         </Avatar>
 
         <div className={cn("min-w-0", isUser ? "items-end text-right" : "items-start text-left")}>
-          {!isUser && isStreaming ? (
+          {!isUser && isStreaming && !turnCardNode ? (
             <div className={cn("mb-2 flex items-center gap-2", "justify-start")}>
               <Badge variant="info">生成中</Badge>
             </div>
@@ -1478,9 +1517,18 @@ const MessageBubble = React.memo(function MessageBubble({
         ) : null}
       </div>
 
+      {isUser || !turnCardNode ? (
+        <div
+          className={cn("mt-1 text-[11px] leading-none text-muted-foreground/70", isUser ? "text-right" : "text-left")}
+          title={messageTimeTitle}
+        >
+          {messageTimeLabel}
+        </div>
+      ) : null}
+
       {/* Message action bar (copy) */}
       {shouldShowMessageCopyButton({ isUser, content: message.content, hasAssistantTurnCard: Boolean(turnCardNode) }) ? (
-            <div className="mt-2 flex">
+        <div className="mt-2 flex">
           <CopyButton text={message.content} />
         </div>
       ) : null}
@@ -1532,6 +1580,9 @@ const MessageBubble = React.memo(function MessageBubble({
     }
   }
   // Other props are stable refs (useCallback / useRef), only compare message
+  const prevCreatedAt = normalizeMessageCreatedAt((prev.message as unknown as { createdAt?: unknown }).createdAt);
+  const nextCreatedAt = normalizeMessageCreatedAt((next.message as unknown as { createdAt?: unknown }).createdAt);
+  if ((prevCreatedAt?.getTime() ?? null) !== (nextCreatedAt?.getTime() ?? null)) return false;
   if (prev.message === next.message) return true;
   if (prev.message.id !== next.message.id) return false;
 

@@ -32,6 +32,7 @@ import {
   type AssistantTurnView,
   type TurnBody,
   type TurnAction,
+  type ResultUnit,
 } from "@/lib/assistantTurnView";
 import { cn } from "@/lib/utils";
 import { MarkdownRenderer } from "./MarkdownRenderer";
@@ -42,6 +43,7 @@ type AssistantTurnCardProps = {
   view: AssistantTurnView;
   artifactPanelState: ArtifactPanelState;
   onOpenArtifact?: (data: ArtifactPanelData) => void;
+  timestamp?: string;
 };
 
 function statusLabel(status: AssistantTurnView["status"], view: AssistantTurnView): string {
@@ -82,13 +84,13 @@ function OpenPanelAction({
   return (
     <Button
       size="sm"
-      variant={isOpen ? "secondary" : action.primary ? "default" : "outline"}
-      className="rounded-full text-xs"
+      variant="ghost"
+      className="h-7 rounded-md px-2 text-xs text-muted-foreground hover:bg-background/70 hover:text-foreground"
       disabled={!onOpenArtifact}
       onClick={() => onOpenArtifact?.(action.panelData)}
     >
       {isOpen ? <Check className="size-3.5" /> : <PanelRightOpen className="size-3.5" />}
-      {isOpen ? "已在右侧打开" : action.label}
+      {isOpen ? "右侧已打开" : action.label}
     </Button>
   );
 }
@@ -97,8 +99,8 @@ function DownloadAction({ action }: { action: Extract<TurnAction, { kind: "downl
   return (
     <Button
       size="sm"
-      variant="outline"
-      className="min-w-0 max-w-full rounded-full text-xs"
+      variant="ghost"
+      className="h-7 min-w-0 max-w-full rounded-md px-2 text-xs text-muted-foreground hover:bg-background/70 hover:text-foreground"
       onClick={() => {
         downloadChatArtifact(action.runId, action.path, action.filename).catch(
           (err: unknown) => toast.error(err instanceof Error ? err.message : "下载失败，您可能没有权限访问此文件"),
@@ -122,8 +124,8 @@ function SaveAction({ action }: { action: Extract<TurnAction, { kind: "save" }> 
   return (
     <Button
       size="sm"
-      variant={isSaved(action.path) ? "secondary" : "outline"}
-      className="rounded-full text-xs"
+      variant="ghost"
+      className="h-7 rounded-md px-2 text-xs text-muted-foreground hover:bg-background/70 hover:text-foreground"
       disabled={isSaving(action.path)}
       onClick={() => {
         void saveArtifact(action.path, action.filename)
@@ -153,7 +155,7 @@ function CopyAction({ action }: { action: Extract<TurnAction, { kind: "copy" }> 
     <Button
       size="sm"
       variant="ghost"
-      className="rounded-full text-xs"
+      className="h-7 rounded-md px-2 text-xs text-muted-foreground hover:bg-background/70 hover:text-foreground"
       aria-label={copied ? "已复制回复" : "复制回复"}
       onClick={() => {
         navigator.clipboard.writeText(action.text).then(() => {
@@ -210,18 +212,96 @@ function TurnBodyBlock({ body, showTitle }: { body: TurnBody; showTitle: boolean
   );
 }
 
+function unitActionMatches(unit: ResultUnit, action: TurnAction): boolean {
+  if (action.kind === "open_panel") {
+    return Boolean(unit.panelKey && action.panelKey === unit.panelKey);
+  }
+  if (action.kind === "download" || action.kind === "save") {
+    return Boolean(unit.runId && unit.path && action.runId === unit.runId && action.path === unit.path);
+  }
+  return false;
+}
+
+function resultUnitTitle(unit: ResultUnit, actions: TurnAction[]): string {
+  const openAction = actions.find((action) => action.kind === "open_panel" && unitActionMatches(unit, action));
+  const fileAction = actions.find((action) => (action.kind === "download" || action.kind === "save") && unitActionMatches(unit, action));
+  if (unit.label) return unit.label;
+  if (fileAction && "filename" in fileAction) return fileAction.filename;
+  if (openAction?.kind === "open_panel") return openAction.panelData.title || openAction.label;
+  return "结果";
+}
+
+function ResultList({
+  view,
+  artifactPanelState,
+  onOpenArtifact,
+}: {
+  view: AssistantTurnView;
+  artifactPanelState: ArtifactPanelState;
+  onOpenArtifact?: (data: ArtifactPanelData) => void;
+}) {
+  const units = view.resultUnits;
+  if (units.length === 0) {
+    return (
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+        {view.actions.map((action) => (
+          <TurnActionButton
+            key={action.key}
+            action={action}
+            artifactPanelState={artifactPanelState}
+            onOpenArtifact={onOpenArtifact}
+          />
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-1.5" data-testid="assistant-turn-result-list">
+      {units.map((unit) => {
+        const actions = view.actions.filter((action) => unitActionMatches(unit, action));
+        const isOpen = Boolean(unit.panelKey && artifactPanelState.panelKey === unit.panelKey);
+        return (
+          <div
+            key={unit.key}
+            className="flex min-w-0 items-center gap-2 rounded-md border border-border-faint bg-background/45 px-2 py-1.5"
+          >
+            <FileText className="size-3.5 shrink-0 text-muted-foreground" />
+            <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
+              {resultUnitTitle(unit, view.actions)}
+            </span>
+            {isOpen ? (
+              <span className="shrink-0 text-[11px] text-muted-foreground">右侧已打开</span>
+            ) : null}
+            <div className="flex shrink-0 items-center gap-1">
+              {actions.map((action) => (
+                <TurnActionButton
+                  key={action.key}
+                  action={action}
+                  artifactPanelState={artifactPanelState}
+                  onOpenArtifact={onOpenArtifact}
+                />
+              ))}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export function AssistantTurnCard({
   view,
   artifactPanelState,
   onOpenArtifact,
+  timestamp,
 }: AssistantTurnCardProps) {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const hasDetails = view.activityDetails.length > 0 || view.warningDetails.length > 0;
-  const showStatusBadge = view.status !== "success" || Boolean(view.flags?.cancelledWithResult || view.flags?.runningWithResult);
+  const showStatusBadge = (view.status !== "success" && view.status !== "running") || Boolean(view.flags?.cancelledWithResult);
   const showHeader = Boolean(view.displayTitle || showStatusBadge);
   const footerStatus = showStatusBadge ? statusLabel(view.status, view) : "";
-  const hasFooterTextBeforeDetails = Boolean(footerStatus || view.activitySummary);
-  const showFooter = Boolean(footerStatus || view.activitySummary || hasDetails);
+  const showFooter = Boolean(footerStatus || view.activitySummary || view.warningSummary || hasDetails || timestamp);
 
   return (
     <section
@@ -275,17 +355,8 @@ export function AssistantTurnCard({
           </div>
         ) : null}
 
-        {view.actions.length > 0 ? (
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            {view.actions.map((action) => (
-              <TurnActionButton
-                key={action.key}
-                action={action}
-                artifactPanelState={artifactPanelState}
-                onOpenArtifact={onOpenArtifact}
-              />
-            ))}
-          </div>
+        {view.actions.length > 0 || view.resultUnits.length > 0 ? (
+          <ResultList view={view} artifactPanelState={artifactPanelState} onOpenArtifact={onOpenArtifact} />
         ) : null}
 
         {showFooter ? (
@@ -297,9 +368,15 @@ export function AssistantTurnCard({
                 <span className="min-w-0 truncate">{view.activitySummary}</span>
               </>
             ) : null}
+            {view.warningSummary ? (
+              <>
+                {(footerStatus || view.activitySummary) ? <span className="text-muted-foreground/50">·</span> : null}
+                <span>{view.warningSummary.count} 条提示</span>
+              </>
+            ) : null}
             {hasDetails ? (
               <>
-                {hasFooterTextBeforeDetails ? <span className="text-muted-foreground/50">·</span> : null}
+                {(footerStatus || view.activitySummary || view.warningSummary) ? <span className="text-muted-foreground/50">·</span> : null}
                 <button
                   type="button"
                   className="inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-background/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -309,6 +386,12 @@ export function AssistantTurnCard({
                   <span>执行过程</span>
                   {detailsOpen ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
                 </button>
+              </>
+            ) : null}
+            {timestamp ? (
+              <>
+                {(footerStatus || view.activitySummary || view.warningSummary || hasDetails) ? <span className="text-muted-foreground/50">·</span> : null}
+                <span>{timestamp}</span>
               </>
             ) : null}
           </div>

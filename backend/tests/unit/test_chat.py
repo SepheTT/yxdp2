@@ -324,6 +324,7 @@ class TestDefaultAgentAnswerProjection(unittest.TestCase):
              patch("app.api.v1.chat.append_message"), \
              patch("app.api.v1.chat.append_tool_result_if_absent"), \
              patch("app.api.v1.chat.list_general_run_events", return_value=[]), \
+             patch("app.services.system_settings_service.get_effective_llm_model", return_value="qwen3.6-27b"), \
              patch("app.services.default_agent_chat_service.ensure_default_agent_chat_skill", return_value={
                  "skill_id": "default-agent",
                  "skill_name": "Default Agent Chat",
@@ -413,6 +414,7 @@ class TestDefaultAgentAnswerProjection(unittest.TestCase):
              patch("app.api.v1.chat.append_message"), \
              patch("app.api.v1.chat.append_tool_result_if_absent", append_tool_result), \
              patch("app.api.v1.chat.list_general_run_events", return_value=[]), \
+             patch("app.services.system_settings_service.get_effective_llm_model", return_value="qwen3.6-27b"), \
              patch("app.services.default_agent_chat_service.ensure_default_agent_chat_skill", return_value={
                  "skill_id": "default-agent",
                  "skill_name": "Default Agent Chat",
@@ -510,6 +512,7 @@ class TestDefaultAgentAnswerProjection(unittest.TestCase):
              patch("app.api.v1.chat.append_message"), \
              patch("app.api.v1.chat.append_tool_result_if_absent"), \
              patch("app.api.v1.chat.list_general_run_events", return_value=[]), \
+             patch("app.services.system_settings_service.get_effective_llm_model", return_value="qwen3.6-27b"), \
              patch("app.services.default_agent_chat_service.ensure_default_agent_chat_skill", return_value={
                  "skill_id": "default-agent",
                  "skill_name": "Default Agent Chat",
@@ -622,6 +625,7 @@ class TestDefaultAgentAnswerProjection(unittest.TestCase):
             return {}
 
         def fake_run_skill_sync(*_args, **kwargs):
+            self.assertEqual(kwargs.get("model_override"), "qwen3.6-27b")
             emit = kwargs.get("transient_event_callback")
             self.assertTrue(callable(emit))
             emit({
@@ -652,6 +656,7 @@ class TestDefaultAgentAnswerProjection(unittest.TestCase):
              patch("app.api.v1.chat.append_message"), \
              patch("app.api.v1.chat.append_tool_result_if_absent"), \
              patch("app.api.v1.chat.list_general_run_events", return_value=[]), \
+             patch("app.services.system_settings_service.get_effective_llm_model", return_value="qwen3.6-27b"), \
              patch("app.services.default_agent_chat_service.ensure_default_agent_chat_skill", return_value={
                  "skill_id": "default-agent",
                  "skill_name": "Default Agent Chat",
@@ -768,6 +773,194 @@ class TestDefaultAgentAnswerProjection(unittest.TestCase):
         self.assertEqual(tool_result_data["answer_projection"]["mode"], "summary_plus_artifact")
         self.assertEqual(tool_result_data["answer_projection"]["artifact_id"], "art-1")
         self.assertTrue(tool_result_data["answer_projection"]["auto_open"])
+
+    def test_answer_surface_keeps_capability_question_inline_even_with_long_artifact_meta(self):
+        from app.api.v1.chat import infer_default_agent_answer_surface, project_default_agent_answer
+
+        output = "\n".join(f"{i}. 我可以协助整理、分析、生成内容，也可以说明能力边界。" for i in range(1, 180))
+        self.assertGreater(len(output), 2000)
+        tool_result_data = {
+            "skill_name": "助手",
+            "output": output,
+            "output_format": "markdown",
+            "run_id": "run-1",
+            "artifact_metas": [self._meta()],
+        }
+
+        surface, reason = infer_default_agent_answer_surface(
+            user_message="你还能干啥？",
+            tool_result_data=tool_result_data,
+        )
+        tool_result_data["answer_surface"] = surface
+        tool_result_data["surface_reason"] = reason
+        result = project_default_agent_answer(
+            user_visible_output=output,
+            tool_result_data=tool_result_data,
+            artifact_metas=tool_result_data["artifact_metas"],
+        )
+
+        self.assertEqual(surface, "chat_inline")
+        self.assertEqual(reason, "ordinary_answer")
+        self.assertFalse(result["projected"])
+        self.assertNotIn("answer_projection", tool_result_data)
+        self.assertEqual(result["assistant_text"], output)
+
+    def test_answer_surface_treats_short_explicit_file_as_deliverable(self):
+        from app.api.v1.chat import infer_default_agent_answer_surface
+
+        tool_result_data = {
+            "skill_name": "助手",
+            "output": "# README\n\n五行说明。",
+            "output_format": "markdown",
+            "run_id": "run-1",
+            "artifacts": [{"name": "README.md", "path": "README.md"}],
+        }
+
+        surface, reason = infer_default_agent_answer_surface(
+            user_message="生成一个 5 行 README.md",
+            tool_result_data=tool_result_data,
+        )
+
+        self.assertEqual(surface, "artifact")
+        self.assertEqual(reason, "explicit_deliverable")
+
+    def test_answer_surface_treats_capability_phrased_deliverable_as_deliverable(self):
+        from app.api.v1.chat import infer_default_agent_answer_surface
+
+        cases = [
+            (
+                "你能帮我生成10页PPT吗？",
+                {
+                    "skill_name": "助手",
+                    "output": "已生成 PPT。",
+                    "output_format": "markdown",
+                    "run_id": "run-1",
+                    "artifacts": [{"name": "汇报.pptx", "path": "汇报.pptx"}],
+                },
+                "file_group",
+            ),
+            (
+                "你可以给我写一个README.md吗？",
+                {
+                    "skill_name": "助手",
+                    "output": "# README\n\n五行说明。",
+                    "output_format": "markdown",
+                    "run_id": "run-1",
+                    "artifacts": [{"name": "README.md", "path": "README.md"}],
+                },
+                "artifact",
+            ),
+        ]
+
+        for user_message, payload, expected_surface in cases:
+            surface, reason = infer_default_agent_answer_surface(
+                user_message=user_message,
+                tool_result_data=payload,
+            )
+
+            self.assertEqual(surface, expected_surface, msg=user_message)
+            self.assertIn(reason, {"downloadable_file", "explicit_deliverable"}, msg=user_message)
+
+    def test_answer_surface_keeps_pure_capability_question_inline(self):
+        from app.api.v1.chat import infer_default_agent_answer_surface
+
+        surface, reason = infer_default_agent_answer_surface(
+            user_message="你现在能做 PPT 了吗？",
+            tool_result_data={
+                "skill_name": "助手",
+                "output": "可以，我能帮你规划和生成 PPT 内容。",
+                "output_format": "markdown",
+                "run_id": "run-1",
+            },
+        )
+
+        self.assertEqual(surface, "chat_inline")
+        self.assertEqual(reason, "ordinary_answer")
+
+    def test_default_agent_turn_chat_inline_skips_artifact_bridge_and_keeps_full_text(self):
+        import asyncio
+        from contextlib import nullcontext
+
+        from app.api.v1.chat import _handle_default_agent_turn
+
+        class FakeRequest:
+            async def is_disconnected(self) -> bool:
+                return False
+
+        output = "\n".join(f"{i}. 我可以协助检索、整理、分析和生成内容，但这里直接回答能力说明。" for i in range(1, 180))
+        self.assertGreater(len(output), 2000)
+        tool_result_payload = {
+            "skill_name": "Default Agent",
+            "output": output,
+            "output_format": "markdown",
+            "run_id": "run-1",
+            "artifacts": [{"name": "capability.md", "path": "capability.md"}],
+        }
+        mock_conn = MagicMock()
+        mock_conn.__enter__ = MagicMock(return_value=mock_conn)
+        mock_conn.__exit__ = MagicMock(return_value=False)
+
+        def fake_fetch_one(_conn, query, _params=()):
+            sql = str(query)
+            if "MAX(seq)" in sql:
+                return {"max_seq": 0}
+            if "FROM general_runs" in sql:
+                return {"output": output, "status": "success", "error_text": ""}
+            return {}
+
+        append_tool_result = MagicMock()
+
+        with patch("app.api.v1.chat.get_conn", return_value=mock_conn), \
+             patch("app.api.v1.chat.fetch_all", return_value=[]), \
+             patch("app.api.v1.chat.fetch_one", side_effect=fake_fetch_one), \
+             patch("app.api.v1.chat.append_message"), \
+             patch("app.api.v1.chat.append_tool_result_if_absent", append_tool_result), \
+             patch("app.api.v1.chat.list_general_run_events", return_value=[]), \
+             patch("app.services.system_settings_service.get_effective_llm_model", return_value="qwen3.6-27b"), \
+             patch("app.services.default_agent_chat_service.ensure_default_agent_chat_skill", return_value={
+                 "skill_id": "default-agent",
+                 "skill_name": "Default Agent Chat",
+                 "runtime_mode": "deep_agent",
+             }), \
+             patch("app.services.general_run_lifecycle_service.run_heartbeat_sync", return_value=nullcontext()), \
+             patch("app.services.general_task_service.run_skill_sync", return_value={
+                 "run_id": "run-1",
+                 "status": "success",
+                 "output": output,
+                 "artifacts": list(tool_result_payload["artifacts"]),
+             }), \
+             patch("app.services.chat_inline_artifact_service.build_skill_tool_result", return_value=tool_result_payload), \
+             patch("app.services.rich_artifact_manifest.split_rich_artifact_sidecar", return_value={
+                 "sidecar_artifact": None,
+                 "user_artifacts": list(tool_result_payload["artifacts"]),
+                 "hidden_sidecar_paths": [],
+                 "errors": [],
+             }), \
+             patch("app.services.chat_inline_artifact_service.bridge_run_artifacts_to_session", return_value=[self._meta()]) as mock_bridge:
+
+            async def collect() -> list[str]:
+                chunks: list[str] = []
+                async for chunk in _handle_default_agent_turn(
+                    session_id="s1",
+                    session={"session_id": "s1"},
+                    user_message="你还能干啥？",
+                    user_id="u1",
+                    is_admin=False,
+                    request=FakeRequest(),
+                ):
+                    chunks.append(chunk)
+                return chunks
+
+            chunks = asyncio.run(collect())
+
+        mock_bridge.assert_not_called()
+        tool_result_json = append_tool_result.call_args.kwargs["tool_result_json"]
+        payload = json.loads(tool_result_json)
+        self.assertEqual(payload["answer_surface"], "chat_inline")
+        self.assertEqual(payload.get("artifacts"), [])
+        self.assertNotIn("artifact_metas", payload)
+        text_chunks = [json.loads(chunk[2:].strip()) for chunk in chunks if chunk.startswith("0:")]
+        self.assertEqual(text_chunks[-1], output)
 
     def test_does_not_project_without_exactly_one_artifact_meta(self):
         from app.api.v1.chat import project_default_agent_answer

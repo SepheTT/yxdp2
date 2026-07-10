@@ -15,6 +15,8 @@ export type RunSkillResultPayload = {
   output?: string;
   output_format?: string;
   run_id?: string;
+  answer_surface?: string;
+  surface_reason?: string;
   warnings?: string[];
   artifacts?: RunSkillArtifactFile[];
   inline_artifact?: ChatInlineArtifact | null;

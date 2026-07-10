@@ -83,6 +83,7 @@ function derive(message: MessageLike, options: {
   progress?: Record<string, RunProgressState>;
   previews?: Record<string, LiveArtifactPreview>;
   panelState?: ArtifactPanelState;
+  runtimeContext?: Parameters<typeof deriveAssistantTurnView>[0]["runtimeContext"];
 } = {}) {
   const messageBlocks = blocks(message, options.progress);
   return deriveAssistantTurnView({
@@ -91,6 +92,7 @@ function derive(message: MessageLike, options: {
     hiddenPinnedRunDownloads: collectHiddenPinnedRunDownloads(message.parts),
     artifactPreviewByToolCallId: options.previews,
     artifactPanelState: options.panelState,
+    runtimeContext: options.runtimeContext,
   });
 }
 
@@ -124,6 +126,47 @@ test("plain is only pure text without tools, warnings, artifacts, or activity", 
   assert(view.kind === "plain");
   assert(view.consumedBlockIds.length === 0);
   assert(view.consumedToolCallIds.length === 0);
+});
+
+test("default agent chat_inline keeps full body and does not promote artifact payload", () => {
+  const output = Array.from({ length: 90 }, (_, index) => `${index + 1}. 我可以直接说明能力，不需要打开右侧结果。`).join("\n");
+  const message: MessageLike = {
+    id: "m-inline",
+    role: "assistant",
+    parts: [
+      {
+        type: "tool-invocation",
+        toolInvocation: {
+          toolCallId: "tool-inline",
+          toolName: "default_agent",
+          state: "result",
+          result: toolResult({
+            output,
+            answer_surface: "chat_inline",
+            surface_reason: "ordinary_answer",
+            artifacts: [{ name: "capability.md", path: "capability.md" }],
+            artifact_metas: [meta({ title: "capability.md" })],
+          }),
+        },
+      },
+      { type: "text", text: output },
+    ],
+  };
+
+  const view = derive(message, {
+    previews: {
+      "tool-inline": preview({ toolCallId: "tool-inline" }),
+    },
+  });
+
+  assert(view.kind === "text_result");
+  assert(view.resultUnits.length === 0);
+  assert(view.actions.length === 0);
+  assert(view.bodies.length === 1);
+  assert(view.bodies[0].content === output);
+  assert(!view.summary);
+  assert(!view.autoOpenCandidate);
+  assert(view.consumedToolCallIds.includes("tool-inline"));
 });
 
 test("default agent artifact with trace warning becomes partial success and consumes text/tool", () => {
@@ -195,6 +238,69 @@ test("artifact summary does not repeat a full structured markdown body", () => {
   assert(view.displayTitle === "济南未来 15 天天气预报");
   assert(!view.summary?.includes("| 日期 |"), "artifact summary should not repeat markdown tables");
   assert((view.summary?.length ?? 0) <= SUMMARY_MAX_CHARS);
+});
+
+test("inactive historical stale running is cleared before terminal failed status", () => {
+  const message: MessageLike = {
+    id: "m-stale-running",
+    role: "assistant",
+    parts: [{
+      type: "tool-invocation",
+      toolInvocation: {
+        toolCallId: "tool-1",
+        toolName: "default_agent",
+        state: "call",
+        result: toolResult({
+          answer_projection: undefined,
+          trace: {
+            steps: [{ tool: "agent", status: "failed", detail: "tool runtime exceeded max_steps (24)" }],
+          },
+        }),
+      },
+    }],
+  };
+  const view = derive(message, {
+    runtimeContext: {
+      isLatestAssistantMessage: false,
+      isInitialHistoryMessage: true,
+      chatStatus: "ready",
+      isStreaming: false,
+    },
+  });
+  assert(view.status === "partial_success");
+  assert(!view.flags?.runningWithResult);
+  assert(view.warnings.some((item) => item.text.includes("max_steps")));
+});
+
+test("active stale running does not override terminal failed trace", () => {
+  const message: MessageLike = {
+    id: "m-active-terminal",
+    role: "assistant",
+    parts: [{
+      type: "tool-invocation",
+      toolInvocation: {
+        toolCallId: "tool-1",
+        toolName: "default_agent",
+        state: "call",
+        result: toolResult({
+          answer_projection: undefined,
+          trace: {
+            steps: [{ tool: "agent", status: "failed", detail: "tool runtime exceeded max_steps (24)" }],
+          },
+        }),
+      },
+    }],
+  };
+  const view = derive(message, {
+    runtimeContext: {
+      isLatestAssistantMessage: true,
+      isInitialHistoryMessage: false,
+      chatStatus: "streaming",
+      isStreaming: true,
+    },
+  });
+  assert(view.status === "partial_success");
+  assert(!view.flags?.runningWithResult);
 });
 
 test("short text with failed tool event is text_result instead of plain", () => {

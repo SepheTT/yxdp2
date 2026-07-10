@@ -45,6 +45,14 @@ export type TurnStatus =
 
 export const SUMMARY_MAX_CHARS = 220;
 
+export type AssistantTurnRuntimeContext = {
+  isLatestAssistantMessage?: boolean;
+  chatStatus?: "submitted" | "streaming" | "ready" | "error" | string;
+  isStreaming?: boolean;
+  isInitialHistoryMessage?: boolean;
+  isActiveTurn?: boolean;
+};
+
 export type ArtifactPanelState = {
   isOpen: boolean;
   panelKey?: string;
@@ -199,12 +207,14 @@ export type DeriveAssistantTurnViewInput = {
   hiddenPinnedRunDownloads?: HiddenPinnedRunDownload[];
   artifactPreviewByToolCallId?: Record<string, LiveArtifactPreview>;
   artifactPanelState?: ArtifactPanelState;
+  runtimeContext?: AssistantTurnRuntimeContext;
 };
 
 type ToolAnalysis = {
   block: ChatToolBlock;
   toolCallId: string;
   toolName: string;
+  isDefaultAgentChatInline: boolean;
   parsed: RunSkillResultPayload | null;
   panelData: ArtifactPanelData | null;
   panels: ArtifactPanelData[];
@@ -485,6 +495,7 @@ function mergeResultUnit(existing: ResultUnit, unit: Omit<ResultUnit, "key">): R
     runId: existing.runId || unit.runId,
     path: existing.path || unit.path,
     hiddenDownloadKey: existing.hiddenDownloadKey || unit.hiddenDownloadKey,
+    primary: existing.primary || unit.primary,
   };
 }
 
@@ -552,6 +563,7 @@ function isGenericPanelTitle(value: string | undefined): boolean {
     || title === "助手结果"
     || title === "Default Agent 输出"
     || title === "生成结果"
+    || title === "已生成结果"
     || title === "技能输出"
     || normalized === "artifact";
 }
@@ -722,18 +734,22 @@ function analyzeTool(
   const toolCallId = toolCallIdOf(block);
   const toolName = cleanString(block.invocation.toolName);
   const parsed = parseRunSkillResult(block.invocation.result);
+  const isDefaultAgentChatInline = toolName === "default_agent"
+    && cleanString(parsed?.answer_surface).toLowerCase() === "chat_inline";
   const panels: ArtifactPanelData[] = [];
 
-  addPanelUnique(panels, preview ? panelForPreview(preview) : null);
-  addPanelUnique(panels, toolName === "default_agent" ? buildDefaultAgentRichPanelData(parsed, toolCallId) : null);
-  addPanelUnique(panels, toolName === "default_agent" ? buildDefaultAgentProducerSelectedPanelData(parsed, toolCallId) : null);
-  addPanelUnique(panels, buildRunSkillPanelData(parsed, toolCallId));
-  for (const panel of panelsFromMetas(parsed, toolCallId)) {
-    addPanelUnique(panels, panel);
+  addPanelUnique(panels, !isDefaultAgentChatInline && preview ? panelForPreview(preview) : null);
+  if (!isDefaultAgentChatInline) {
+    addPanelUnique(panels, toolName === "default_agent" ? buildDefaultAgentRichPanelData(parsed, toolCallId) : null);
+    addPanelUnique(panels, toolName === "default_agent" ? buildDefaultAgentProducerSelectedPanelData(parsed, toolCallId) : null);
+    addPanelUnique(panels, buildRunSkillPanelData(parsed, toolCallId));
+    for (const panel of panelsFromMetas(parsed, toolCallId)) {
+      addPanelUnique(panels, panel);
+    }
   }
 
   const panelData = panels[0] || null;
-  const artifacts = Array.isArray(parsed?.artifacts) ? parsed!.artifacts : [];
+  const artifacts = !isDefaultAgentChatInline && Array.isArray(parsed?.artifacts) ? parsed!.artifacts : [];
   const runId = cleanString(parsed?.run_id) || cleanString(panelData?.storedArtifact?.runId) || cleanString(preview?.runId);
   const formattedOutput = typeof parsed?.output === "string" ? parsed.output : "";
   const formattedOutputType = getRunSkillOutputDisplayType(parsed);
@@ -767,7 +783,7 @@ function analyzeTool(
       || statusHints.cancelled
       || (toolName === "default_agent" && hasRecognizedPayload)
     );
-  const canAutoOpenPanel = parsed
+  const canAutoOpenPanel = parsed && !isDefaultAgentChatInline
     ? buildRunSkillAutoOpenPanelData(parsed, toolCallId)
     : null;
 
@@ -775,6 +791,7 @@ function analyzeTool(
     block,
     toolCallId,
     toolName,
+    isDefaultAgentChatInline,
     parsed,
     panelData,
     panels,
@@ -834,7 +851,7 @@ function addPanelAction(
   actions.push({
     kind: "open_panel",
     key: `open:${panelKey}`,
-    label: primary ? "展示结果" : panelData.title || "打开",
+    label: primary ? "查看结果" : panelData.title || "查看",
     panelKey,
     panelData,
     artifactId: panelData.artifactId,
@@ -858,14 +875,16 @@ function panelSummary(panel: ArtifactPanelData | null | undefined): string {
 }
 
 function bodyFromTool(tool: ToolAnalysis): TurnBody | null {
-  if (tool.toolName !== "run_skill") return null;
+  const isDefaultAgentChatInline = tool.toolName === "default_agent"
+    && cleanString(tool.parsed?.answer_surface).toLowerCase() === "chat_inline";
+  if (tool.toolName !== "run_skill" && !isDefaultAgentChatInline) return null;
   if (!tool.formattedOutput || !tool.formattedOutputType) return null;
   if (tool.panels.length > 0) return null;
   return {
     key: `${tool.toolCallId}:formatted-output`,
     type: tool.formattedOutputType,
     content: tool.formattedOutput,
-    title: cleanString(tool.parsed?.skill_name) || "技能输出",
+    title: isDefaultAgentChatInline ? undefined : cleanString(tool.parsed?.skill_name) || "技能输出",
     charCount: tool.formattedOutput.length,
   };
 }
@@ -937,20 +956,16 @@ function deriveStatus(params: {
   hasUsableResult: boolean;
   warnings: TurnWarning[];
   tools: ToolAnalysis[];
+  isActiveTurn: boolean;
 }): { status: TurnStatus; flags: AssistantTurnView["flags"] } {
-  const { hasUsableResult, warnings, tools } = params;
-  const running = tools.some((tool) => tool.statusHints.running);
+  const { hasUsableResult, warnings, tools, isActiveTurn } = params;
+  const running = isActiveTurn && tools.some((tool) => tool.statusHints.running);
   const cancelled = tools.some((tool) => tool.statusHints.cancelled);
   const blocked = tools.some((tool) => tool.statusHints.blocked);
   const failed = tools.some((tool) => tool.statusHints.failed);
   const postCancelRemnant = tools.some((tool) => tool.statusHints.postCancelRemnant);
   const flags: AssistantTurnView["flags"] = {};
 
-  if (running && !hasUsableResult) return { status: "running", flags };
-  if (running && hasUsableResult) {
-    flags.runningWithResult = true;
-    return { status: "running", flags };
-  }
   if (cancelled && hasUsableResult) {
     flags.cancelledWithResult = true;
     if (postCancelRemnant) flags.postCancelRemnant = true;
@@ -960,6 +975,11 @@ function deriveStatus(params: {
   if ((failed || blocked) && hasUsableResult) return { status: "partial_success", flags };
   if (blocked) return { status: "blocked", flags };
   if (failed) return { status: "failed", flags };
+  if (running && !hasUsableResult) return { status: "running", flags };
+  if (running && hasUsableResult) {
+    flags.runningWithResult = true;
+    return { status: "running", flags };
+  }
   if (warnings.some((item) => item.affectsResult) && hasUsableResult) return { status: "partial_success", flags };
   return { status: "success", flags };
 }
@@ -976,6 +996,21 @@ function statusTitle(status: TurnStatus): string {
 export function deriveAssistantTurnView(input: DeriveAssistantTurnViewInput): AssistantTurnView {
   const hiddenDownloads = input.hiddenPinnedRunDownloads ?? [];
   const panelState = input.artifactPanelState ?? { isOpen: false };
+  const hasRuntimeContext = Boolean(input.runtimeContext);
+  const runtime = input.runtimeContext ?? {};
+  const isActiveTurn = runtime.isActiveTurn ?? (
+    hasRuntimeContext
+      ? Boolean(
+        !runtime.isInitialHistoryMessage
+        && runtime.isLatestAssistantMessage
+        && (
+          runtime.isStreaming
+          || runtime.chatStatus === "streaming"
+          || runtime.chatStatus === "submitted"
+        ),
+      )
+      : true
+  );
   const assistantText = textBlocks(input.blocks).filter((block) => cleanString(block.text));
   const allToolBlocks = toolBlocks(input.blocks);
   const previews = input.artifactPreviewByToolCallId ?? {};
@@ -1001,6 +1036,7 @@ export function deriveAssistantTurnView(input: DeriveAssistantTurnViewInput): As
         artifactId: panel.artifactId,
         runId: panel.storedArtifact?.runId,
         path: panel.storedArtifact?.filename,
+        primary: resultUnitMap.size === 0,
       });
     }
     for (const artifact of tool.artifacts) {
@@ -1011,12 +1047,21 @@ export function deriveAssistantTurnView(input: DeriveAssistantTurnViewInput): As
         runId: tool.runId,
         path: artifact.path || artifact.name,
         hiddenDownloadKey: key,
+        primary: resultUnitMap.size === 0,
       });
     }
     if (tool.panelData?.storedArtifact) {
       addFileActions(actions, tool.panelData.storedArtifact.runId, {
         name: tool.panelData.storedArtifact.filename,
         path: tool.panelData.storedArtifact.filename,
+      });
+      addResultUnit(resultUnitMap, {
+        kind: "run_file",
+        label: tool.panelData.storedArtifact.filename,
+        runId: tool.panelData.storedArtifact.runId,
+        path: tool.panelData.storedArtifact.filename,
+        hiddenDownloadKey: hiddenDownloadKey(tool.panelData.storedArtifact.runId, tool.panelData.storedArtifact.filename),
+        primary: resultUnitMap.size === 0,
       });
     }
   }
@@ -1031,6 +1076,7 @@ export function deriveAssistantTurnView(input: DeriveAssistantTurnViewInput): As
         runId: entry.runId,
         path: artifact.path || artifact.name,
         hiddenDownloadKey: key,
+        primary: resultUnitMap.size === 0,
       });
     }
   }
@@ -1064,7 +1110,7 @@ export function deriveAssistantTurnView(input: DeriveAssistantTurnViewInput): As
     || bodies.length > 0
     || consumedTools.some((tool) => tool.hasUsableResult)
   );
-  const { status, flags } = deriveStatus({ hasUsableResult, warnings, tools: consumedTools });
+  const { status, flags } = deriveStatus({ hasUsableResult, warnings, tools: consumedTools, isActiveTurn });
 
   const plainEligible = input.message.role === "assistant"
     && !hasConsumedTool
@@ -1110,6 +1156,7 @@ export function deriveAssistantTurnView(input: DeriveAssistantTurnViewInput): As
   }
 
   const firstPreviewCandidate = consumedTools
+    .filter((tool) => !tool.isDefaultAgentChatInline)
     .map((tool) => autoOpenForPreview(previews[tool.toolCallId], panelState))
     .find(Boolean);
   const firstPanelCandidate = panels.length <= 1
@@ -1142,7 +1189,7 @@ export function deriveAssistantTurnView(input: DeriveAssistantTurnViewInput): As
     warningDetails: warnings,
     resultUnits: resultUnits.map((unit) => ({
       ...unit,
-      primary: Boolean(primaryPanel && unit.panelKey && unit.panelKey === panelKeyForPanelData(primaryPanel)),
+      primary: unit.primary || Boolean(primaryPanel && unit.panelKey && unit.panelKey === panelKeyForPanelData(primaryPanel)),
     })),
     flags,
     autoOpenCandidate: firstPreviewCandidate || firstPanelCandidate,

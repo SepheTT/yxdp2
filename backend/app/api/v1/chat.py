@@ -2110,9 +2110,35 @@ _DEFAULT_AGENT_BRIDGE_FAILURE_NOTE = "\n\n[Artifact 附加失败] 完整 Artifac
 _DEFAULT_AGENT_BRIDGE_FAILURE_TRUNCATED_NOTE = (
     "\n\n[内容已截断] 草稿超过 50000 字，本消息仅保留前 50000 字。"
 )
+_DEFAULT_AGENT_CHAT_INLINE_TRUNCATED_NOTE = (
+    "\n\n[内容已截断] 回复超过 50000 字，本消息仅保留前 50000 字。"
+)
 _DEFAULT_AGENT_PROJECTABLE_CONTENT_TYPES = {"markdown", "text"}
 _DEFAULT_AGENT_FILE_PROJECTABLE_EXTENSIONS = {".md", ".markdown", ".txt"}
 _DEFAULT_AGENT_RICH_PROJECTION_MODE = "rich_summary_plus_artifact"
+_DEFAULT_AGENT_VALID_ANSWER_SURFACES = {"chat_inline", "artifact", "file_group", "rich_artifact"}
+_DEFAULT_AGENT_FILE_GROUP_EXTENSIONS = {
+    ".csv",
+    ".docx",
+    ".json",
+    ".pdf",
+    ".ppt",
+    ".pptx",
+    ".tsv",
+    ".xlsx",
+    ".zip",
+}
+_DEFAULT_AGENT_CAPABILITY_QUESTION_RE = re.compile(
+    r"(你|助手|agent|系统).{0,12}(能|可以|会|支持).{0,18}(吗|么|嘛|哪些|什么|干啥|做啥)|"
+    r"(你|助手|agent|系统).{0,8}(能干啥|能做什么|有什么功能|有什么能力)",
+    re.IGNORECASE,
+)
+_DEFAULT_AGENT_DELIVERABLE_INTENT_RE = re.compile(
+    r"(帮我|请|给我|为我|把|将|需要|生成|制作|创建|撰写|写|导出|下载|保存|输出|整理成|转换成|做成|制成)"
+    r".{0,40}"
+    r"(ppt|powerpoint|幻灯片|报告|汇报|文档|文件|readme|说明文件|说明书|表格|清单|csv|json|pdf|excel|xlsx|markdown|md|docx|资料库|下载)",
+    re.IGNORECASE,
+)
 
 
 def _default_agent_output_line_count(output: str) -> int:
@@ -2124,6 +2150,115 @@ def _default_agent_output_is_substantial(output: str) -> bool:
         len(output) >= _DEFAULT_AGENT_PROJECTION_MIN_CHARS
         or _default_agent_output_line_count(output) >= _DEFAULT_AGENT_PROJECTION_MIN_LINES
     )
+
+
+def _default_agent_output_looks_structured(output: str) -> bool:
+    text = str(output or "")
+    if not _default_agent_output_is_substantial(text):
+        return False
+    non_empty_lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if len(non_empty_lines) >= _DEFAULT_AGENT_PROJECTION_MIN_LINES:
+        return True
+    structured_lines = [
+        line for line in non_empty_lines
+        if line.startswith("|")
+        or re.match(r"^#{1,6}\s+", line)
+        or re.match(r"^[-*]\s+", line)
+        or re.match(r"^\d+[.)、]\s+", line)
+    ]
+    return len(structured_lines) >= 6
+
+
+def _default_agent_is_capability_question(user_message: str) -> bool:
+    text = str(user_message or "").strip()
+    if not text:
+        return False
+    return bool(_DEFAULT_AGENT_CAPABILITY_QUESTION_RE.search(text))
+
+
+def _default_agent_has_explicit_deliverable_intent(user_message: str) -> bool:
+    text = str(user_message or "").strip()
+    if not text:
+        return False
+    if _DEFAULT_AGENT_DELIVERABLE_INTENT_RE.search(text):
+        return True
+    return bool(re.search(r"\b[\w.-]+\.(?:md|markdown|txt|csv|json|pdf|pptx?|docx|xlsx)\b", text, re.IGNORECASE))
+
+
+def _default_agent_artifact_exts(tool_result_data: dict) -> set[str]:
+    exts: set[str] = set()
+    for artifact in list(tool_result_data.get("artifacts") or []):
+        if not isinstance(artifact, dict):
+            continue
+        path = _effective_default_agent_artifact_path(artifact)
+        suffix = Path(path).suffix.lower()
+        if suffix:
+            exts.add(suffix)
+    return exts
+
+
+def infer_default_agent_answer_surface(
+    *,
+    user_message: str,
+    tool_result_data: dict,
+    sidecar_split: dict | None = None,
+) -> tuple[str, str]:
+    existing_surface = str(tool_result_data.get("answer_surface") or "").strip()
+    existing_reason = str(tool_result_data.get("surface_reason") or "").strip()
+    if existing_surface in _DEFAULT_AGENT_VALID_ANSWER_SURFACES:
+        return existing_surface, existing_reason or "producer_selected"
+
+    explicit_deliverable = _default_agent_has_explicit_deliverable_intent(user_message)
+    has_rich_sidecar = bool(sidecar_split and sidecar_split.get("sidecar_artifact"))
+    artifacts = list(tool_result_data.get("artifacts") or [])
+    output = str(tool_result_data.get("output") or "")
+
+    if explicit_deliverable:
+        if has_rich_sidecar:
+            return "rich_artifact", "explicit_deliverable"
+        artifact_exts = _default_agent_artifact_exts(tool_result_data)
+        if artifact_exts & _DEFAULT_AGENT_FILE_GROUP_EXTENSIONS:
+            return "file_group", "downloadable_file"
+        if artifacts:
+            return "artifact", "explicit_deliverable"
+        if _default_agent_output_looks_structured(output):
+            return "artifact", "explicit_deliverable"
+        return "chat_inline", "explicit_deliverable_without_artifact"
+
+    if _default_agent_is_capability_question(user_message):
+        return "chat_inline", "ordinary_answer"
+
+    if has_rich_sidecar:
+        return "rich_artifact", "rich_display"
+
+    if not artifacts and _default_agent_output_looks_structured(output):
+        return "artifact", "long_structured_output"
+
+    return "chat_inline", "ordinary_answer"
+
+
+def _default_agent_projection_allowed(tool_result_data: dict, allowed_surfaces: set[str]) -> bool:
+    surface = str(tool_result_data.get("answer_surface") or "").strip()
+    if not surface:
+        return True
+    return surface in allowed_surfaces
+
+
+def _default_agent_non_projected_assistant_text(user_visible_output: str, tool_result_data: dict) -> str:
+    text = str(user_visible_output or tool_result_data.get("output") or "Agent 执行完成。")
+    if str(tool_result_data.get("answer_surface") or "").strip() != "chat_inline":
+        return text[:2000]
+    if len(text) <= _DEFAULT_AGENT_BRIDGE_FAILURE_TEXT_MAX_CHARS:
+        return text
+    return f"{text[:_DEFAULT_AGENT_BRIDGE_FAILURE_TEXT_MAX_CHARS]}{_DEFAULT_AGENT_CHAT_INLINE_TRUNCATED_NOTE}"
+
+
+def _suppress_default_agent_chat_inline_artifacts(tool_result_data: dict) -> None:
+    """Keep ordinary chat answers from surfacing accidental /output artifacts."""
+    tool_result_data.pop("artifact_metas", None)
+    tool_result_data.pop("inline_artifact", None)
+    tool_result_data.pop("rich_artifact_sidecar", None)
+    tool_result_data["artifacts"] = []
 
 
 def _single_default_agent_primary_meta(artifact_metas: list[dict]) -> dict | None:
@@ -2280,13 +2415,15 @@ def project_rich_default_agent_answer(
     normal session_artifacts rows created from the non-sidecar /output files.
     """
     output = str(tool_result_data.get("output") or user_visible_output or "").strip()
-    fallback_text = str(user_visible_output or tool_result_data.get("output") or "Agent 执行完成。")[:2000]
+    fallback_text = _default_agent_non_projected_assistant_text(user_visible_output, tool_result_data)
 
     if not sidecar_split or not sidecar_split.get("sidecar_artifact"):
         return {"assistant_text": fallback_text, "projected": False}
     if str(run_status or "").strip().lower() != "success":
         return {"assistant_text": fallback_text, "projected": False}
     if str(error_text or "").strip():
+        return {"assistant_text": fallback_text, "projected": False}
+    if not _default_agent_projection_allowed(tool_result_data, {"rich_artifact"}):
         return {"assistant_text": fallback_text, "projected": False}
     if tool_result_data.get("warnings"):
         return {"assistant_text": fallback_text, "projected": False}
@@ -2337,6 +2474,7 @@ def project_rich_default_agent_answer(
         "primary_artifact": True,
         "auto_open": True,
         "reason": "validated_rich_artifact_manifest",
+        "surface_reason": str(tool_result_data.get("surface_reason") or "rich_display"),
         "artifact_id": artifact_id,
         "content_type": _rich_entry_content_type(primary_entry),
         "line_count": line_count,
@@ -2533,10 +2671,12 @@ def project_default_agent_answer(
     artifact_metas: list[dict],
 ) -> dict:
     output = str(tool_result_data.get("output") or user_visible_output or "").strip()
-    fallback_text = str(user_visible_output or tool_result_data.get("output") or "Agent 执行完成。")[:2000]
+    fallback_text = _default_agent_non_projected_assistant_text(user_visible_output, tool_result_data)
 
     meta = _single_default_agent_primary_meta(artifact_metas)
     if not output or not meta:
+        return {"assistant_text": fallback_text, "projected": False}
+    if not _default_agent_projection_allowed(tool_result_data, {"artifact"}):
         return {"assistant_text": fallback_text, "projected": False}
     if tool_result_data.get("warnings"):
         return {"assistant_text": fallback_text, "projected": False}
@@ -2554,6 +2694,7 @@ def project_default_agent_answer(
         "primary_artifact": True,
         "auto_open": True,
         "reason": "long_structured_output",
+        "surface_reason": str(tool_result_data.get("surface_reason") or "long_structured_output"),
         "artifact_id": str(meta.get("artifact_id") or ""),
         "content_type": content_type,
         "line_count": line_count,
@@ -2578,11 +2719,13 @@ def project_file_backed_default_agent_answer(
 ) -> dict:
     """Short-write a Default Agent answer only when a single durable file carries it."""
     output = str(tool_result_data.get("output") or user_visible_output or "").strip()
-    fallback_text = str(user_visible_output or tool_result_data.get("output") or "Agent 执行完成。")[:2000]
+    fallback_text = _default_agent_non_projected_assistant_text(user_visible_output, tool_result_data)
 
     if str(run_status or "").strip().lower() != "success":
         return {"assistant_text": fallback_text, "projected": False}
     if str(error_text or "").strip():
+        return {"assistant_text": fallback_text, "projected": False}
+    if not _default_agent_projection_allowed(tool_result_data, {"artifact", "file_group", "rich_artifact"}):
         return {"assistant_text": fallback_text, "projected": False}
     if not output or not _default_agent_output_is_substantial(output):
         return {"assistant_text": fallback_text, "projected": False}
@@ -2636,6 +2779,7 @@ def project_file_backed_default_agent_answer(
         "mode": "file_summary_plus_artifact",
         "auto_open": False,
         "reason": "single_file_backed_long_output",
+        "surface_reason": str(tool_result_data.get("surface_reason") or "explicit_deliverable"),
         "artifact_id": artifact_id,
         "content_type": content_type,
         "artifact_path": artifact_path,
@@ -2690,6 +2834,8 @@ async def _handle_default_agent_turn(
     try:
         with get_conn() as conn:
             target = ensure_default_agent_chat_skill(conn)
+            from app.services.system_settings_service import get_effective_llm_model
+            effective_model = session.get("model_name") or get_effective_llm_model(conn)
 
         skill = {
             "skill_id": target["skill_id"],
@@ -2828,6 +2974,7 @@ async def _handle_default_agent_turn(
                         run_id_override=run_id_override,
                         lifecycle_enforcement="active_published",
                         run_purpose="agent_chat",
+                        model_override=effective_model,
                         transient_event_callback=_transient_event_callback,
                     )
             except ValueError as e:
@@ -2974,29 +3121,40 @@ async def _handle_default_agent_turn(
             _hide_default_agent_rich_sidecar_artifacts(tool_result_data, error_code="sidecar_split_failed")
             rich_sidecar_split = None
 
+        answer_surface, surface_reason = infer_default_agent_answer_surface(
+            user_message=user_message,
+            tool_result_data=tool_result_data,
+            sidecar_split=rich_sidecar_split,
+        )
+        tool_result_data["answer_surface"] = answer_surface
+        tool_result_data["surface_reason"] = surface_reason
+
         bridge_failed = False
-        try:
-            from app.services.chat_inline_artifact_service import bridge_run_artifacts_to_session
+        if answer_surface == "chat_inline":
+            _suppress_default_agent_chat_inline_artifacts(tool_result_data)
+        else:
+            try:
+                from app.services.chat_inline_artifact_service import bridge_run_artifacts_to_session
 
-            with get_conn() as _bridge_conn:
-                _metas = bridge_run_artifacts_to_session(
-                    _bridge_conn,
-                    session_id=session_id,
-                    user_id=user_id,
-                    run_id=actual_run_id,
-                    skill_name="Default Agent",
-                    tool_result_payload=tool_result_data,
+                with get_conn() as _bridge_conn:
+                    _metas = bridge_run_artifacts_to_session(
+                        _bridge_conn,
+                        session_id=session_id,
+                        user_id=user_id,
+                        run_id=actual_run_id,
+                        skill_name="Default Agent",
+                        tool_result_payload=tool_result_data,
+                    )
+                    _bridge_conn.commit()
+                if _metas:
+                    tool_result_data["artifact_metas"] = _metas
+            except Exception:
+                bridge_failed = True
+                logger.exception(
+                    "default-agent: bridge_run_artifacts_to_session failed (session=%s)", session_id
                 )
-                _bridge_conn.commit()
-            if _metas:
-                tool_result_data["artifact_metas"] = _metas
-        except Exception:
-            bridge_failed = True
-            logger.exception(
-                "default-agent: bridge_run_artifacts_to_session failed (session=%s)", session_id
-            )
 
-        projected_answer = {"assistant_text": str(user_visible_output or tool_result_data.get("output") or "Agent 执行完成。")[:2000], "projected": False}
+        projected_answer = {"assistant_text": _default_agent_non_projected_assistant_text(user_visible_output, tool_result_data), "projected": False}
         skip_projection = False
         bridge_failure_preview_error: dict | None = None
         live_preview_terminal_event: dict | None = None
