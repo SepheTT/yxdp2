@@ -22,6 +22,14 @@ class Realm(str, Enum):
     RUN_STATE = "run_state"
 
 
+class BudgetClass(str, Enum):
+    WORK = "work"
+    TASK = "task"
+    DISCOVERY = "discovery"
+    CHILD_SKILL = "child_skill"
+    UNKNOWN = "unknown"
+
+
 @dataclass(frozen=True)
 class ToolSpec:
     name: str
@@ -31,6 +39,7 @@ class ToolSpec:
     mints_evidence: bool
     required_context: tuple[str, ...] = ()
     required_role: str | None = None
+    budget_class_override: BudgetClass | None = None
 
 
 @dataclass(frozen=True)
@@ -145,6 +154,7 @@ class RuntimeToolSet:
     redact_args_table: dict[str, RedactArgs] = field(default_factory=dict)
     redact_result_table: dict[str, RedactResult] = field(default_factory=dict)
     display_table: dict[str, DisplayProjection] = field(default_factory=dict)
+    budget_class_table: dict[str, BudgetClass] = field(default_factory=dict)
 
     def dispatch(self, name: str, args: dict) -> ToolDispatchResult:
         executor = self.executors.get(name)
@@ -164,6 +174,22 @@ class RuntimeToolSet:
         hook = self.display_table.get(name)
         return hook(args, payload) if hook else None
 
+    def budget_class(self, name: str) -> BudgetClass:
+        return self.budget_class_table.get(name, BudgetClass.UNKNOWN)
+
+
+def derive_budget_class(spec: ToolSpec) -> BudgetClass:
+    if spec.budget_class_override is not None:
+        return spec.budget_class_override
+    if spec.realm is Realm.RUN_STATE:
+        return BudgetClass.TASK
+    if spec.realm is Realm.HOST_ORCHESTRATION:
+        if spec.name == "list_skills":
+            return BudgetClass.DISCOVERY
+        if spec.name == "run_skill":
+            return BudgetClass.CHILD_SKILL
+    return BudgetClass.WORK
+
 
 def build_runtime_tool_set(
     specs: list[ToolSpec],
@@ -177,6 +203,7 @@ def build_runtime_tool_set(
     redact_args_table: dict[str, RedactArgs] = {}
     redact_result_table: dict[str, RedactResult] = {}
     display_table: dict[str, DisplayProjection] = {}
+    budget_class_table: dict[str, BudgetClass] = {}
     for spec in specs:
         for field in spec.required_context:
             if not run_ctx.supports_field(field) or not run_ctx.has_context_value(field):
@@ -214,6 +241,7 @@ def build_runtime_tool_set(
             raise ValueError(f"missing tool builder for {spec.name}")
         schemas.append(builder.schema)
         executors[spec.name] = builder.build_executor(run_ctx, dispatch_ctx)
+        budget_class_table[spec.name] = derive_budget_class(spec)
         if builder.redact_args is not None:
             redact_args_table[spec.name] = builder.redact_args
         if builder.redact_result is not None:
@@ -226,4 +254,5 @@ def build_runtime_tool_set(
         redact_args_table=redact_args_table,
         redact_result_table=redact_result_table,
         display_table=display_table,
+        budget_class_table=budget_class_table,
     )

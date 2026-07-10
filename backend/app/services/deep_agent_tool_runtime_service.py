@@ -21,6 +21,10 @@ from app.core.database import utc_now_iso
 from app.core.storage import require_local_path
 from app.services.document_report_service import assemble_document_report
 from app.services.document_runtime_service import build_document_scan_bundle
+from app.services.execution_budget import (
+    build_execution_budget_shadow_snapshot,
+    resolve_execution_budget_shadow,
+)
 from app.services.general_agent_runtime_service import (
     _collect_stage_file_warnings,
     _iter_promptable_files,
@@ -1753,25 +1757,60 @@ def _build_partial_trace(
     snapshot = _task_trace_snapshot(dispatch_ctx)
     if snapshot:
         trace["tasks"] = snapshot
+    budget_shadow = _budget_shadow_snapshot(trace_steps, dispatch_ctx)
+    if budget_shadow is not None:
+        trace["execution_budget_shadow"] = budget_shadow
     trace.update(extra)
     return trace
 
 
-def _attach_task_snapshot_to_error(
+def _budget_shadow_snapshot(
+    trace_steps: list[dict[str, Any]],
+    dispatch_ctx: SandboxDispatchContext | None,
+) -> dict[str, Any] | None:
+    if dispatch_ctx is None or not dispatch_ctx.budget_shadow_enabled:
+        return None
+    return build_execution_budget_shadow_snapshot(
+        dispatch_ctx.budget_shadow_resolution,
+        dispatch_ctx.counters,
+        trace_steps,
+    )
+
+
+def _attach_runtime_snapshots_to_error(
     exc: DeepAgentError,
     dispatch_ctx: SandboxDispatchContext | None,
+    trace_steps: list[dict[str, Any]],
 ) -> None:
-    snapshot = _task_trace_snapshot(dispatch_ctx)
-    if not snapshot:
-        return
     partial_trace = getattr(exc, "partial_trace", None)
+    task_snapshot = _task_trace_snapshot(dispatch_ctx)
+    budget_shadow = _budget_shadow_snapshot(trace_steps, dispatch_ctx)
+
     if isinstance(partial_trace, dict):
-        if "tasks" not in partial_trace:
-            partial_trace = dict(partial_trace)
-            partial_trace["tasks"] = snapshot
-            setattr(exc, "partial_trace", partial_trace)
-    elif partial_trace is None:
-        setattr(exc, "partial_trace", {"tasks": snapshot})
+        trace = dict(partial_trace)
+        changed = False
+    elif budget_shadow is not None:
+        # Shadow-enabled failures need a trace container for the new snapshot.
+        trace = {"steps": trace_steps}
+        changed = True
+    elif not task_snapshot:
+        # Preserve the pre-A1a flag-off behavior: no partial trace stays absent.
+        return
+    else:
+        # Preserve the old task-only error snapshot shape when shadow is off.
+        trace = {}
+        changed = True
+
+    if task_snapshot and "tasks" not in trace:
+        trace["tasks"] = task_snapshot
+        changed = True
+
+    if budget_shadow is not None and "execution_budget_shadow" not in trace:
+        trace["execution_budget_shadow"] = budget_shadow
+        changed = True
+
+    if changed:
+        setattr(exc, "partial_trace", trace)
 
 
 def _tool_result_preview_json(
@@ -2617,6 +2656,16 @@ def run_tool_runtime_agent(
     image = agent_policy.get("sandbox_image") or settings.sandbox_image
     timeout = settings.sandbox_timeout_seconds
     max_steps = int(agent_policy.get("max_steps", 60) or 60)
+    budget_shadow_enabled = bool(getattr(settings, "execution_budget_shadow_enabled", False))
+    budget_shadow_resolution = (
+        resolve_execution_budget_shadow(
+            agent_policy,
+            runtime_mode="deep_agent",
+            execution_protocol="tool_runtime_v1",
+        ).to_dict()
+        if budget_shadow_enabled
+        else {}
+    )
 
     input_dir = stage_input_files(run_id, bound_files, runtime_files=runtime_files)
     run_staged_dir = Path(settings.sandbox_staged_dir) / run_id
@@ -2777,6 +2826,8 @@ def run_tool_runtime_agent(
                 host_conn=host_conn,
                 sandbox_manager=sandbox_manager,
                 transient_event_callback=transient_event_callback,
+                budget_shadow_enabled=budget_shadow_enabled,
+                budget_shadow_resolution=budget_shadow_resolution,
             )
             setattr(dispatch_ctx, "run_id", run_id)
             try:
@@ -2892,11 +2943,16 @@ def run_tool_runtime_agent(
                 task_snapshot = _task_trace_snapshot(dispatch_ctx)
                 if task_snapshot:
                     result["trace"]["tasks"] = task_snapshot
+                budget_shadow = _budget_shadow_snapshot(trace_steps, dispatch_ctx)
+                if budget_shadow is not None:
+                    result["trace"]["execution_budget_shadow"] = budget_shadow
                 return result
 
             for round_idx in range(max_steps + 6):
                 if _general_run_cancel_requested(host_conn, run_id):
                     return _cancelled_result()
+                if budget_shadow_enabled:
+                    counters.shadow_llm_rounds += 1
                 emit(
                     "llm_round_started",
                     "running",
@@ -3149,11 +3205,20 @@ def run_tool_runtime_agent(
 
                     function = tool_call.get("function", {})
                     tool_name = function.get("name", "")
+                    budget_class = runtime_tool_set.budget_class(tool_name).value
+                    if budget_shadow_enabled:
+                        counters.record_shadow_tool_call(budget_class)
                     setattr(dispatch_ctx, "current_tool_call_id", str(tool_call.get("id") or ""))
                     try:
                         tool_args = json.loads(function.get("arguments") or "{}")
                     except (json.JSONDecodeError, TypeError) as exc:
                         tool_result = json.dumps({"ok": False, "error": f"参数 JSON 解析失败: {exc}"}, ensure_ascii=False)
+                        if budget_shadow_enabled:
+                            counters.record_shadow_tool_result(
+                                budget_class,
+                                ok=False,
+                                preview=tool_result[:800],
+                            )
                         messages.append(
                             {
                                 "role": "tool",
@@ -3212,16 +3277,28 @@ def run_tool_runtime_agent(
                         tool_payload = {"ok": False, "error": str(exc)}
 
                     duration_ms = int((time.monotonic() - step_start) * 1000)
+                    result_preview = _tool_result_preview_json(
+                        runtime_tool_set,
+                        tool_name,
+                        tool_payload,
+                    )
                     trace_steps.append(
                         {
                             "step": counters.tool_calls_executed,
                             "tool": tool_name,
                             "args": {k: str(v)[:200] for k, v in observed_tool_args.items()},
-                            "result_preview": _tool_result_preview_json(runtime_tool_set, tool_name, tool_payload),
+                            "result_preview": result_preview,
                             "duration_ms": duration_ms,
                             "timestamp": utc_now_iso(),
                         }
                     )
+                    if budget_shadow_enabled:
+                        counters.shadow_model_tool_steps_traced += 1
+                        counters.record_shadow_tool_result(
+                            budget_class,
+                            ok=bool(tool_payload.get("ok")),
+                            preview=result_preview,
+                        )
                     tool_result = json.dumps(tool_payload, ensure_ascii=False)
                     messages.append(
                         {
@@ -3663,7 +3740,7 @@ def run_tool_runtime_agent(
                 )
 
     except DeepAgentError as exc:
-        _attach_task_snapshot_to_error(exc, dispatch_ctx)
+        _attach_runtime_snapshots_to_error(exc, dispatch_ctx, trace_steps)
         raise
     except Exception as exc:
         logger.exception("Tool runtime execution failed for run %s", run_id)
@@ -3710,6 +3787,9 @@ def run_tool_runtime_agent(
     task_snapshot = _task_trace_snapshot(dispatch_ctx)
     if task_snapshot:
         result["trace"]["tasks"] = task_snapshot
+    budget_shadow = _budget_shadow_snapshot(trace_steps, dispatch_ctx)
+    if budget_shadow is not None:
+        result["trace"]["execution_budget_shadow"] = budget_shadow
     # A4a: surface ECL outputs only when the gate ran. Non-ECL runs return the dict
     # unchanged → outer write-back checks `evidence_convergence_active is True` (A4b).
     if ecl_active:
