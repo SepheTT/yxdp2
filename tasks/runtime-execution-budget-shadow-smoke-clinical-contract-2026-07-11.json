@@ -1,0 +1,55 @@
+{
+  "run_purpose": "execution_budget_shadow_smoke",
+  "run_id": "9df37c1a-6999-48da-97a3-041b6878d3a0",
+  "skill_id": "4b23fb2b-8dc2-4c36-9d09-ac145c723a72",
+  "skill_name": "PPI-Single Agentic点评",
+  "skill_version_id": "f1fd19b3-7cc1-4fb9-baf4-2a384194b4c1",
+  "runtime_mode": "deep_agent",
+  "execution_protocol": "tool_runtime_v1",
+  "status": "success",
+  "error_text": null,
+  "raised_error": null,
+  "duration_ms": 66438,
+  "artifact_count": 1,
+  "execution_budget_shadow": {
+    "schema_version": "execution_budget_shadow_v1",
+    "mode": "observe_only",
+    "enforcement_changed": false,
+    "resolution": {
+      "schema_version": "execution_budget_shadow_v1",
+      "runtime_mode": "deep_agent",
+      "execution_protocol": "tool_runtime_v1",
+      "applicable": true,
+      "source": "legacy_max_steps",
+      "enforcement_mode": "legacy_aggregate_shadow",
+      "configured_profile": null,
+      "configured_max_steps": 80,
+      "legacy_steps_hard": 80,
+      "llm_rounds_hard": 86,
+      "code_executions_shadow_hard": null,
+      "child_skill_runs_hard": 2,
+      "warnings": []
+    },
+    "usage": {
+      "legacy_tool_calls_executed": 14,
+      "llm_rounds": 12,
+      "frame_total_tool_calls": 14,
+      "work_tool_calls": 14,
+      "task_ops": 0,
+      "discovery_ops": 0,
+      "child_skill_calls": 0,
+      "unknown_tool_calls": 0,
+      "tool_results_succeeded": 13,
+      "tool_results_failed": 1,
+      "novel_work_result_count": 12,
+      "repeated_work_result_count": 1,
+      "runtime_internal_ops_observed": 0,
+      "trace_steps_total": 14
+    },
+    "classification": {
+      "model_tool_source": "runtime_tool_set",
+      "internal_ops_source": "trace_steps_minus_traced_model_steps",
+      "quality": "exact_model_calls_best_effort_internal_ops"
+    }
+  }
+}

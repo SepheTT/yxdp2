@@ -2,15 +2,15 @@
 
 日期：2026-07-10
 
-状态：v2 已通过 second-pass review；A0/A1a 已实施，C1 因证据不足停在 `not_ready`，A1b 及后续阶段未开始。
+状态：v2 已通过 second-pass review；A0/A1a 已实施，C1 family coverage 已于 2026-07-11 达到 `ready_for_manual_review`，但样本深度尚未批准、profile 尚未冻结，A1b 及后续阶段未开始。
 
-## 实施状态（2026-07-10）
+## 实施状态（更新至 2026-07-11）
 
-- A0 已完成：只读 baseline、来源字段密度、managed bootstrap 写入语义、历史 trace 重分类和 code execution 分布已写入 `tasks/runtime-execution-budget-baseline-2026-07-10.{json,md}`。
+- A0 已完成并刷新：只读 baseline、来源字段密度、managed bootstrap 写入语义、历史 trace 重分类和 code execution 分布已写入 `tasks/runtime-execution-budget-baseline-2026-07-11.{json,md}`。
 - A1a 已完成：`EXECUTION_BUDGET_SHADOW_ENABLED` 默认关闭；开启后记录 Realm 派生的 work/task/discovery/child/LLM/frame/internal counters，不改变旧 enforcement。
-- 真实 shadow 成功样本：Default Agent 1 个、ordinary tool-runtime 2 个；其中 ordinary 有 1 个真实 WORK 样本。
-- C1 当前不通过：artifact-heavy 与 clinical-contract 的真实 WORK 样本缺失，quick/standard/extended、Default Agent profile、adaptive 参数和 code execution 业务默认值均未冻结。
-- 本轮严格停止在 C1，详见 `tasks/runtime-execution-budget-calibration-gate-c1-2026-07-10.{json,md}`。
+- 真实 exact shadow 成功样本：Default Agent 1 个、ordinary tool-runtime 2 个、artifact-heavy 1 个、clinical-contract 1 个；后三类各有 1 个真实 WORK 样本，artifact/clinical 分别观测到 21/14 个 WORK calls。
+- C1 family coverage 已满足，receipt 状态为 `ready_for_manual_review`；coverage minimum 不是统计定标充分性，quick/standard/extended、Default Agent profile、adaptive 参数和 code execution 业务默认值仍未冻结。
+- 本轮严格停止在 C1 人工评审前，详见 `tasks/runtime-execution-budget-calibration-gate-c1-2026-07-11.{json,md}` 和 `tasks/runtime-execution-budget-c1-sample-depth-review-2026-07-11.md`。
 - 严格只读代码审查的唯一 P1 已闭合：flag off 的无 Task、无原始 partial trace 异常路径恢复保持 `partial_trace=None`；对应回归测试已加入。
 
 ## 0. 第二版结论

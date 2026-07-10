@@ -32,6 +32,38 @@ def _cell(value: Any) -> str:
     return str(value if value is not None else "").replace("|", "\\|").replace("\n", " ")
 
 
+def _next_actions(
+    *,
+    missing_families: list[str],
+    runtime_blockers: list[str],
+) -> list[str]:
+    if missing_families or runtime_blockers:
+        actions: list[str] = []
+        if runtime_blockers:
+            actions.append(
+                "restore an approved sandbox backend without resetting or recreating protected Colima data"
+            )
+        if missing_families:
+            actions.append(
+                "run one exact successful WORK workload with shadow enabled for each missing family: "
+                + ", ".join(missing_families)
+            )
+        actions.extend(
+            [
+                "rerun the read-only baseline and this C1 gate receipt",
+                "manually review sample depth, percentile coverage, truncation counts, and only then freeze profile candidates",
+            ]
+        )
+        return actions
+
+    return [
+        "approve statistical sample-depth thresholds for each profile and skill family; coverage minimums are not calibration sufficiency",
+        "collect the approved stratified exact successful shadow sample set before percentile calibration",
+        "rerun the read-only baseline and C1 receipt, then manually review percentile coverage and truncation counts",
+        "freeze profile candidates through an explicit reviewed C1 decision before proceeding to A1b",
+    ]
+
+
 def build_gate_report(
     baseline: dict[str, Any],
     *,
@@ -63,6 +95,7 @@ def build_gate_report(
     blockers.extend(runtime_blockers)
     if not exact_runs:
         blockers.append("no exact successful runtime shadow sample")
+    ready_for_manual_review = coverage_ready and not blockers
 
     return {
         "schema_version": GATE_SCHEMA_VERSION,
@@ -74,8 +107,8 @@ def build_gate_report(
             "writes_db": baseline.get("writes_db"),
         },
         "decision": {
-            "status": "ready_for_manual_review" if coverage_ready else "not_ready",
-            "review_verdict": "待人工评审" if coverage_ready else "不接受",
+            "status": "ready_for_manual_review" if ready_for_manual_review else "not_ready",
+            "review_verdict": "待人工评审" if ready_for_manual_review else "不接受",
             "profile_values_frozen": False,
             "proceed_to_a1b": False,
             "reason": readiness["reason"],
@@ -112,12 +145,10 @@ def build_gate_report(
             "a statistical sample-depth threshold has not been approved; the current exact sample count is evidence, not a profile value",
         ],
         "blockers": blockers,
-        "next_actions": [
-            "restore an approved sandbox backend without resetting or recreating protected Colima data",
-            "run one real artifact-heavy WORK workload and one real clinical-contract WORK workload with shadow enabled",
-            "rerun the read-only baseline and this C1 gate receipt",
-            "manually review sample depth, percentile coverage, truncation counts, and only then freeze profile candidates",
-        ],
+        "next_actions": _next_actions(
+            missing_families=list(readiness["missing_families"]),
+            runtime_blockers=runtime_blockers,
+        ),
     }
 
 
