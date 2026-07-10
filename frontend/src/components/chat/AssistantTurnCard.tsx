@@ -222,13 +222,32 @@ function unitActionMatches(unit: ResultUnit, action: TurnAction): boolean {
   return false;
 }
 
+function isGenericResultTitle(value: string | undefined): boolean {
+  const title = value?.trim();
+  if (!title) return true;
+  return ["助手", "助手结果", "Default Agent 输出", "生成结果", "已生成结果", "技能输出"].includes(title)
+    || title.toLowerCase() === "artifact";
+}
+
 function resultUnitTitle(unit: ResultUnit, actions: TurnAction[]): string {
   const openAction = actions.find((action) => action.kind === "open_panel" && unitActionMatches(unit, action));
   const fileAction = actions.find((action) => (action.kind === "download" || action.kind === "save") && unitActionMatches(unit, action));
-  if (unit.label) return unit.label;
+  if (!isGenericResultTitle(unit.label)) return unit.label!;
   if (fileAction && "filename" in fileAction) return fileAction.filename;
-  if (openAction?.kind === "open_panel") return openAction.panelData.title || openAction.label;
+  if (openAction?.kind === "open_panel" && !isGenericResultTitle(openAction.panelData.title)) {
+    return openAction.panelData.title!;
+  }
   return "结果";
+}
+
+function visibleActivitySummary(value: string | undefined): string | undefined {
+  const summary = value?.trim();
+  if (!summary) return undefined;
+  const normalized = summary.toLowerCase();
+  if (["执行完成", "处理完成", "完成", "done", "completed", "success", "succeeded"].includes(normalized)) {
+    return undefined;
+  }
+  return summary;
 }
 
 function ResultList({
@@ -301,7 +320,8 @@ export function AssistantTurnCard({
   const showStatusBadge = (view.status !== "success" && view.status !== "running") || Boolean(view.flags?.cancelledWithResult);
   const showHeader = Boolean(view.displayTitle || showStatusBadge);
   const footerStatus = showStatusBadge ? statusLabel(view.status, view) : "";
-  const showFooter = Boolean(footerStatus || view.activitySummary || view.warningSummary || hasDetails || timestamp);
+  const activitySummary = visibleActivitySummary(view.activitySummary);
+  const showFooter = Boolean(footerStatus || activitySummary || view.warningSummary || hasDetails || timestamp);
 
   return (
     <section
@@ -362,21 +382,21 @@ export function AssistantTurnCard({
         {showFooter ? (
           <div className="flex min-w-0 flex-wrap items-center gap-2 border-t border-border-faint pt-2 text-xs text-muted-foreground">
             {footerStatus ? <span>{footerStatus}</span> : null}
-            {view.activitySummary ? (
+            {activitySummary ? (
               <>
                 {footerStatus ? <span className="text-muted-foreground/50">·</span> : null}
-                <span className="min-w-0 truncate">{view.activitySummary}</span>
+                <span className="min-w-0 truncate">{activitySummary}</span>
               </>
             ) : null}
             {view.warningSummary ? (
               <>
-                {(footerStatus || view.activitySummary) ? <span className="text-muted-foreground/50">·</span> : null}
+                {(footerStatus || activitySummary) ? <span className="text-muted-foreground/50">·</span> : null}
                 <span>{view.warningSummary.count} 条提示</span>
               </>
             ) : null}
             {hasDetails ? (
               <>
-                {(footerStatus || view.activitySummary || view.warningSummary) ? <span className="text-muted-foreground/50">·</span> : null}
+                {(footerStatus || activitySummary || view.warningSummary) ? <span className="text-muted-foreground/50">·</span> : null}
                 <button
                   type="button"
                   className="inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-background/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -390,7 +410,7 @@ export function AssistantTurnCard({
             ) : null}
             {timestamp ? (
               <>
-                {(footerStatus || view.activitySummary || view.warningSummary || hasDetails) ? <span className="text-muted-foreground/50">·</span> : null}
+                {(footerStatus || activitySummary || view.warningSummary || hasDetails) ? <span className="text-muted-foreground/50">·</span> : null}
                 <span>{timestamp}</span>
               </>
             ) : null}

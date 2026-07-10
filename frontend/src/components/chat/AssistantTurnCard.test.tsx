@@ -116,6 +116,53 @@ async function run() {
     assert.ok(view.getByRole("button", { name: /查看结果/ }));
   });
 
+  await test("generic result titles and terminal activity summaries stay hidden", () => {
+    const genericPanel = {
+      id: "artifact-generic",
+      type: "markdown" as const,
+      code: "# 结果",
+      language: "markdown",
+      title: "Default Agent 输出",
+      artifactId: "art-generic",
+    };
+    const view = render(
+      <AssistantTurnCard
+        view={baseView({
+          displayTitle: undefined,
+          primaryPanel: genericPanel,
+          actions: [{
+            kind: "open_panel",
+            key: "open:artifact:art-generic",
+            label: "查看结果",
+            panelKey: "artifact:art-generic",
+            primary: true,
+            artifactId: "art-generic",
+            panelData: genericPanel,
+          }],
+          resultUnits: [{
+            key: "artifact:art-generic",
+            kind: "panel",
+            panelKey: "artifact:art-generic",
+            artifactId: "art-generic",
+            label: "Default Agent 输出",
+            primary: true,
+          }],
+          activitySummary: "执行完成",
+          activityDetails: [{ key: "a-1", title: "执行完成", status: "success", tone: "info" }],
+        })}
+        artifactPanelState={{ isOpen: false }}
+        onOpenArtifact={() => {}}
+        timestamp="7/4 18:14"
+      />,
+    );
+    const chromeText = view.getByTestId("assistant-turn-chrome").textContent || "";
+    assert.equal(chromeText.includes("Default Agent 输出"), false);
+    assert.equal(chromeText.includes("执行完成"), false);
+    assert.ok(chromeText.includes("结果"));
+    assert.ok(chromeText.includes("7/4 18:14"));
+    assert.ok(view.getByRole("button", { name: /执行过程/ }));
+  });
+
   await test("warning summary stays compact while details remain behind process entry", () => {
     const view = render(
       <AssistantTurnCard
