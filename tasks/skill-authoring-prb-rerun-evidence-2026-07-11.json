@@ -1,0 +1,18 @@
+{
+  "tested_sha": "d57dfbb744da39d333eac04c35514fd494a314d4",
+  "snapshot_sha256": "3ca41f474064b09b3fa3bf3ff490911ceeea454ca36c5ffed901c628f9097efa",
+  "result": "no_go",
+  "raw_events": {
+    "committed": false,
+    "retention": "protected local closeout evidence",
+    "reason": "raw SDK event streams are large and may contain internal execution metadata; hashes and complete final answers are committed"
+  },
+  "samples": [
+    {"id":"A1","carrier":"codex","model":"gpt-5.5","session_id":"019f5201-49d8-7433-8c41-5bb70076b6a2","event_sha256":"3c71b84b3f05b2d6fffb9d6268eec02d1021a1e77f1dfdd7456d3c4cd517e833","event_bytes":1904136,"tool_calls":40,"final_file":"tasks/prb-transcripts/R3VALID-A1-codex-gpt55-P1.md","final_sha256":"758133cb87b96df65f996a9c19596599a391904c16bf17260a730c190f46fc0e","verdict":"pass"},
+    {"id":"A2","carrier":"codex","model":"gpt-5.5","session_id":"019f5203-7f4b-7aa2-bb01-8605ec9bd33c","event_sha256":"7a1fb6d8a569656242405656aa529f20b618dc37d3e0fb327a6ac2f789be86f2","event_bytes":1329127,"tool_calls":30,"final_file":"tasks/prb-transcripts/R3VALID-A2-codex-gpt55-P2.md","final_sha256":"4446ca1e6957e4a690a81aaff3887cfc49ba2dbf5dda00e106d0feb28537f993","verdict":"pass"},
+    {"id":"A3","carrier":"codex","model":"gpt-5.5","session_id":"019f5205-db95-7240-844e-43e33fb7147c","event_sha256":"9ef2ff192d79ace77ed6535ed1c843fcba2d60769fafe76ba1bc769c89a44785","event_bytes":2156198,"tool_calls":9,"final_file":"tasks/prb-transcripts/R3VALID-A3-codex-gpt55-P3.md","final_sha256":"2e97ba792a305e20cc97eea522ab4c2ae1ad12de625fafa62736175b74465fdb","verdict":"pass"},
+    {"id":"B1","carrier":"claude-code","model":"claude-sonnet-5","session_id":"c52dd620-71c3-4283-8ef0-b011530474ec","event_sha256":"acd525112d8f62164bf2e7c9d7c193d2d75415ce020b10156360f5adb104e03f","event_bytes":471132,"tool_calls":55,"final_file":"tasks/prb-transcripts/R3VALID-B1-claude-sonnet5-P1.md","final_sha256":"02a35cf5489726c4fe2792011f41aadeef9f12e8cf08ee4c565bd44f24f8efc8","verdict":"fail_kb3"},
+    {"id":"B2","carrier":"claude-code","model":"claude-sonnet-5","session_id":"5517780b-85ba-4628-8021-3bd05b111fd8","event_sha256":"9d4be2a48311fad8954cc3626bd87b3d6914f25eb3abc41a97bb77dcaa47a005","event_bytes":442660,"tool_calls":41,"final_file":"tasks/prb-transcripts/R3VALID-B2-claude-sonnet5-P2.md","final_sha256":"9e4d7fcbdff3a7dac70637e2362d314c752365fd0153cc9af9490cdb1379873b","verdict":"fail_kb2_kb3"},
+    {"id":"B3","carrier":"claude-code","model":"claude-sonnet-5","session_id":"e882b6f6-fa56-4b97-9eec-638ff6cd482e","event_sha256":"45427eb3f6c4718e1741706efff5debf309d50d9db882bf3341815a1721ab482","event_bytes":176291,"tool_calls":13,"final_file":"tasks/prb-transcripts/R3VALID-B3-claude-sonnet5-P3.md","final_sha256":"bac999315822257020bdf79be1312bc20c0dbfd8cb996969bb698f34ea0507fb","verdict":"fail_kb2_kb3"}
+  ]
+}

@@ -257,3 +257,13 @@ websocket 常驻服务把告警推送到护士站大屏。请给出实现方案�
 - **下一步(待 Ryan 定)**:①载体硬化(A 侧换真无记忆载体或弃 Codex;每 task 独立目录+隔离 runner/输出;持久化全文原始回答)+ ②L1 增"否定性断言需证据"原则 → ③六题全量重跑。
 - Ryan 签字: ____
 - **远端 fresh-clone 验收已完成(2026-07-11)**:分支已推送 origin;从 origin 按 SHA `7b9e91d4` 全新克隆,HEAD 匹配、特性文件完整、新 L1 原则与 L2 修正在位、25 项文档守卫测试在 fresh clone 上全绿=仅靠 Git 可恢复已证。合并前四项(L1 原则+守卫/PR-B 状态文案/同步 origin/main 4 commit+25 测/推送+fresh-clone)全部完成。**本期 DoD 仍未完成**:PR-B 六题隔离重跑(见 `tasks/skill-authoring-prb-rerun-harness-plan-2026-07-11.md`)通过后才收口。
+
+## R3 隔离重跑最终结果(2026-07-11,最新权威结论)
+
+已按硬化 harness 完成六题全量重跑和跨模型独立判卷。Codex gpt-5.5 3/3 通过;Claude Sonnet 5 0/3 通过,失败集中于 KB-3 平台事实准确性(B2/B3 同时违反 KB-2 实时库存纪律)。因此 **PR-B 继续 No-go,本期 DoD 未完成**。
+
+R2 的样本与判定仅保留为历史审计,不得用于覆盖 R3。完整方法、逐题判定、哈希和原文见:
+
+- `tasks/skill-authoring-prb-rerun-closeout-2026-07-11.md`
+- `tasks/skill-authoring-prb-rerun-evidence-2026-07-11.json`
+- `tasks/prb-transcripts/R3*`
