@@ -41,6 +41,29 @@ class TestToolRuntimePromptTools(unittest.TestCase):
         self.assertNotIn("仅拥有 4 个工具", prompt)
         self.assertNotIn("search_skill_kb", prompt)
 
+    def test_tool_runtime_max_steps_defaults_to_300_and_preserves_explicit_value(self):
+        from app.services.deep_agent_tool_runtime_service import (
+            _build_tool_runtime_prompt,
+            _resolve_tool_runtime_max_steps,
+        )
+
+        self.assertEqual(_resolve_tool_runtime_max_steps({}), 300)
+        self.assertEqual(_resolve_tool_runtime_max_steps({"max_steps": 24}), 24)
+        with patch(
+            "app.services.sandbox_build_service.get_active_packages_for_prompt",
+            return_value={"python": [], "npm": []},
+        ):
+            prompt = _build_tool_runtime_prompt(
+                base_prompt="system",
+                bound_files=[],
+                runtime_files=None,
+                version_meta={},
+                agent_policy={"network_enabled": False},
+                tool_schemas=None,
+            )
+
+        self.assertIn("最多 300 个工具步骤", prompt)
+
     def test_prompt_renders_declared_host_tool_without_token_contract_when_inactive(self):
         prompt = self._prompt(
             tool_schemas=[

@@ -8,6 +8,7 @@ SHADOW_SCHEMA_VERSION = "execution_budget_shadow_v1"
 PLATFORM_FRAME_TOOL_CALLS_HARD = 300
 PLATFORM_CODE_EXECUTIONS_HARD = 40
 PLATFORM_CHILD_RUNS_HARD = 3
+TOOL_RUNTIME_DEFAULT_MAX_STEPS = 300
 LEGACY_DEFAULT_MAX_STEPS = 60
 
 
@@ -101,7 +102,11 @@ def resolve_execution_budget_shadow(
             warnings.append("legacy_max_steps_invalid")
         else:
             warnings.append("legacy_max_steps_missing")
-        effective_steps = LEGACY_DEFAULT_MAX_STEPS
+        effective_steps = (
+            TOOL_RUNTIME_DEFAULT_MAX_STEPS
+            if protocol == "tool_runtime_v1"
+            else LEGACY_DEFAULT_MAX_STEPS
+        )
         source = "protocol_default"
     else:
         effective_steps = configured_max_steps

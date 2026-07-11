@@ -5,6 +5,7 @@ from typing import Any
 
 from app.core.config import get_settings
 from app.core.database import dumps_json, execute, fetch_one, utc_now_iso
+from app.services.execution_budget import TOOL_RUNTIME_DEFAULT_MAX_STEPS
 from app.services.default_agent_constants import (
     DEFAULT_AGENT_RUNTIME_ADAPTER,
     DEFAULT_AGENT_SKILL_CODE,
@@ -20,7 +21,7 @@ DEFAULT_AGENT_POLICY: dict[str, Any] = {
     "network_enabled": False,
     "allow_code_execution": True,
     "sandbox_image": "skill-runtime:latest",
-    "max_steps": 24,
+    "max_steps": TOOL_RUNTIME_DEFAULT_MAX_STEPS,
     "timeout_seconds": 600,
     "max_child_skill_runs_per_parent": 2,
 }
