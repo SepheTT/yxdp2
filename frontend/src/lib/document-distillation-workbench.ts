@@ -3,9 +3,11 @@ import type { DocumentDistillationStatus } from "@/lib/api";
 export type DocumentDistillationActionKind =
   | "upload-source"
   | "preflight"
+  | "confirm-scope"
   | "start"
   | "retry"
   | "review-content"
+  | "remediate-coverage"
   | "prepare"
   | "seal"
   | "parse"
@@ -40,9 +42,11 @@ export const DOCUMENT_DISTILLATION_FORBIDDEN_RESPONSE_KEYS = new Set([
 const ACTION_BY_NEXT_STEP: Record<string, DocumentDistillationPrimaryAction> = {
   upload_source: { kind: "upload-source", label: "上传并创建运行", tone: "accent" },
   preflight: { kind: "preflight", label: "运行预检", tone: "accent" },
+  confirm_scope: { kind: "confirm-scope", label: "确认蒸馏范围", tone: "accent" },
   start: { kind: "start", label: "开始自动蒸馏", tone: "accent" },
   retry: { kind: "retry", label: "重试失败阶段", tone: "warning" },
   review_content: { kind: "review-content", label: "审核候选内容", tone: "accent" },
+  remediate_coverage: { kind: "remediate-coverage", label: "处理覆盖阻断", tone: "warning" },
   create_source_manifest: { kind: "prepare", label: "准备资料包", tone: "accent" },
   prepare_prompt: { kind: "prepare", label: "准备资料包", tone: "accent" },
   seal_raw_output: { kind: "seal", label: "封存模型输出", tone: "accent" },
@@ -57,6 +61,7 @@ const ACTION_BY_NEXT_STEP: Record<string, DocumentDistillationPrimaryAction> = {
   source_grounding_ready: { kind: "query-source-grounding", label: "查询已审证据", tone: "accent" },
   done: { kind: "query-source-grounding", label: "查询已审证据", tone: "secondary" },
   blocked: { kind: "refresh", label: "刷新状态", tone: "secondary" },
+  legacy_coverage_unproven: { kind: "refresh", label: "旧运行仅供核对", tone: "warning" },
 };
 
 export function getDocumentDistillationPrimaryAction(
@@ -78,9 +83,11 @@ export function getDocumentDistillationActionSuccessMessage(
   const messages: Record<DocumentDistillationActionKind, string> = {
     "upload-source": "文档已进入建设期工作台。",
     preflight: "解析、分段和模型预检已完成。",
+    "confirm-scope": "蒸馏范围已确认。",
     start: "蒸馏任务已进入专用队列。",
     retry: "已创建新的重试 attempt。",
     "review-content": "内容审核已保存并重新校验。",
+    "remediate-coverage": "覆盖阻断决定已保存。",
     prepare: "资料包已写入本地工作台目录。",
     seal: "模型输出凭据已封存。",
     parse: "模型输出已解析。",

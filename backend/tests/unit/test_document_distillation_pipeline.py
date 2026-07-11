@@ -262,5 +262,278 @@ class DocumentDistillationPipelineTests(unittest.TestCase):
         self.assertEqual(report["skipped_workbench_revise_count"], 1)
 
 
+class ScopeDrivenDocumentDistillationPipelineTests(unittest.TestCase):
+    def setUp(self):
+        storage = pipeline.ROOT / "storage"
+        storage.mkdir(parents=True, exist_ok=True)
+        self.tmp = tempfile.TemporaryDirectory(dir=storage)
+        self.run_dir = Path(self.tmp.name)
+        raw_text = "推荐意见 1 妊娠期间应监测血药浓度，并根据结果调整剂量。"
+        packet = {
+            "schema_version": "document_distillation_source_packet/v3c",
+            "source_id": "doc-scope",
+            "source_title": "Guideline",
+            "blocks": [
+                {
+                    "block_id": "page-1",
+                    "source_doc_id": "doc-scope",
+                    "source_title": "Guideline",
+                    "page_no": 1,
+                    "paragraph_id": "page_1",
+                    "locator": "page:1",
+                    "block_kind": "text_segment",
+                    "text": raw_text,
+                    "block_hash": pipeline.sha256_uri(raw_text),
+                }
+            ],
+        }
+        structural, structure_map = pipeline.scope_engine.build_structure_artifacts(packet)
+        scope = pipeline.scope_engine.build_scope_contract(
+            structure_map,
+            {"mode": "full", "desired_outlets": ["source_rag_only"]},
+            confirmed_by="human",
+            confirmed_at="now",
+        )
+        manifest = {
+            "schema_version": pipeline.PIPELINE_SCHEMA_VERSION,
+            "artifact_mode": pipeline.SCOPE_ARTIFACT_MODE,
+            "run_id": self.run_dir.name,
+            "source_id": "doc-scope",
+            "source_file_id": "file-1",
+            "source_file_sha256": "source-sha",
+            "source_title": "Guideline",
+            "source_doc_type": "guideline",
+            "source_authority": "authority",
+            "source_clearance": "local_only",
+            "phi_attestation": False,
+            "parse_strategy": "fast",
+            "model_transmission_authorized": True,
+            "review_mode": "human_only",
+            "prompt_version": pipeline.SCOPE_PROMPT_VERSION,
+            "prompt_path": "backend/app/llm/prompts/tasks/document_distillation_extract.md",
+            "scope_contract_path": str((self.run_dir / "scope_contract.json").relative_to(pipeline.ROOT)),
+            "scope_hash": scope["scope_hash"],
+            "registry_snapshot": {"config_version": 3, "distiller": pipeline._target_snapshot(_target()), "reviewer": None},
+        }
+        units = pipeline.scope_engine.build_structure_units(manifest, structural, structure_map, scope)
+        pipeline._atomic_write_json(self.run_dir / "source_manifest.json", manifest)
+        pipeline._atomic_write_json(self.run_dir / "structural_packet.json", structural)
+        pipeline._atomic_write_json(self.run_dir / "structure_map.json", structure_map)
+        pipeline._atomic_write_json(self.run_dir / "scope_contract.json", scope)
+        pipeline._atomic_write_json(self.run_dir / "unit_manifest.json", {"units": units})
+        pipeline.write_state(self.run_dir, stage="preflight_passed", status="ready", total_units=1)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _fake_call(self, target, **kwargs):
+        del kwargs
+        block = json.loads((self.run_dir / "structural_packet.json").read_text())["blocks"][0]
+        fragment = pipeline.scope_engine.build_evidence_fragments(block)[0]
+        content = json.dumps(
+            {
+                "node_complete": True,
+                "items": [
+                    {
+                        "source_record_id": "pregnancy-monitoring",
+                        "item_type": "monitoring_recommendation",
+                        "subject": {"population": "pregnancy"},
+                        "claim_text": "妊娠期间应监测血药浓度。",
+                        "condition_expression": {},
+                        "required_facts": ["patient.pregnancy"],
+                        "normalized_payload": {},
+                        "evidence_spans": [
+                            {"source_block_id": block["block_id"], "evidence_span_id": fragment["evidence_span_id"]}
+                        ],
+                        "proposed_outlets": ["source_rag_only"],
+                    }
+                ],
+            },
+            ensure_ascii=False,
+        )
+        receipt = ChatCompletionReceipt(
+            logical_call_id="logical-scope",
+            request_hash="request-scope",
+            audit_call_id="audit-scope",
+            assistant_content=content,
+            provider_id=target.resolved.provider_id,
+            provider_name=target.resolved.provider_name,
+            model_id=target.resolved.model_id,
+            model_alias=target.resolved.model_alias,
+            model_name=target.resolved.model_name,
+            config_version=target.resolved.config_version,
+            task_name=target.task_name,
+            retry_index=0,
+            elapsed_ms=5,
+            usage={},
+        )
+        return {"choices": [{"message": {"content": content}}]}, receipt
+
+    def test_final_scope_call_requests_completion_audit_without_restatement(self):
+        manifest = json.loads((self.run_dir / "source_manifest.json").read_text())
+        scope = json.loads((self.run_dir / "scope_contract.json").read_text())
+        unit = json.loads((self.run_dir / "unit_manifest.json").read_text())["units"][0]
+        structural = json.loads((self.run_dir / "structural_packet.json").read_text())
+        unit["blocks"] = structural["blocks"]
+        unit["evidence_fragments"] = pipeline.scope_engine.build_evidence_fragments(structural["blocks"][0])
+        payload = json.loads(
+            pipeline._scope_unit_user_content(
+                manifest,
+                scope,
+                unit,
+                continuation_index=4,
+                prior_source_record_ids=["prior-claim"],
+            )
+        )
+        self.assertEqual(payload["output_contract"]["max_items_this_call"], 3)
+        self.assertTrue(payload["output_contract"]["single_fragment_completion"])
+        self.assertIn("set node_complete=true", payload["output_contract"]["single_fragment_instruction"])
+        self.assertTrue(payload["output_contract"]["final_completion_audit"])
+        self.assertIn("items=[] and node_complete=true", payload["output_contract"]["final_completion_instruction"])
+
+    def test_scope_model_output_without_explicit_node_complete_fails_closed(self):
+        manifest = json.loads((self.run_dir / "source_manifest.json").read_text())
+        unit = json.loads((self.run_dir / "unit_manifest.json").read_text())["units"][0]
+        structural = json.loads((self.run_dir / "structural_packet.json").read_text())
+        block = structural["blocks"][0]
+        fragment = pipeline.scope_engine.build_evidence_fragments(block)[0]
+        unit["blocks"] = structural["blocks"]
+        unit["evidence_fragments"] = [fragment]
+        raw = json.dumps(
+            {
+                "items": [
+                    {
+                        "source_record_id": "explicit-completion-required",
+                        "item_type": "recommendation",
+                        "subject": {},
+                        "claim_text": "Directly supported claim.",
+                        "condition_expression": {},
+                        "required_facts": [],
+                        "normalized_payload": {},
+                        "evidence_spans": [
+                            {"source_block_id": block["block_id"], "evidence_span_id": fragment["evidence_span_id"]}
+                        ],
+                        "proposed_outlets": ["source_rag_only"],
+                    }
+                ]
+            }
+        )
+        items, node_complete = pipeline._parse_scope_unit_items(manifest, unit, raw)
+        self.assertEqual(len(items), 1)
+        self.assertFalse(node_complete)
+
+    def test_reviewer_suggestions_are_batched_and_require_complete_item_coverage(self):
+        manifest = json.loads((self.run_dir / "source_manifest.json").read_text())
+        manifest["distillation_output_hash"] = "sha256:output"
+        manifest["unit_call_set_hash"] = "sha256:calls"
+        pipeline._atomic_write_json(self.run_dir / "source_manifest.json", manifest)
+        items = [
+            {
+                "item_id": f"item-{index}",
+                "item_type": "recommendation",
+                "claim_text": f"claim-{index}",
+                "source_refs": [{"quote_hash": f"sha256:{index}"}],
+            }
+            for index in range(25)
+        ]
+        pipeline._atomic_write_json(self.run_dir / "aggregate_artifact.json", {"items": items})
+        calls: list[list[str]] = []
+
+        def fake_review_call(target, **kwargs):
+            batch = json.loads(kwargs["messages"][1]["content"])["items"]
+            calls.append([item["item_id"] for item in batch])
+            content = (
+                "not-json"
+                if len(calls) == 1
+                else json.dumps(
+                    {
+                        "items": [
+                            {
+                                "item_id": item["item_id"],
+                                "suggested_action": "accept",
+                                "evidence_support": "direct",
+                                "reason": "direct",
+                            }
+                            for item in batch
+                        ]
+                    }
+                )
+            )
+            receipt = ChatCompletionReceipt(
+                logical_call_id=f"logical-review-{len(calls)}",
+                request_hash=f"request-review-{len(calls)}",
+                audit_call_id=f"audit-review-{len(calls)}",
+                assistant_content=content,
+                provider_id=target.resolved.provider_id,
+                provider_name=target.resolved.provider_name,
+                model_id=target.resolved.model_id,
+                model_alias=target.resolved.model_alias,
+                model_name=target.resolved.model_name,
+                config_version=target.resolved.config_version,
+                task_name=target.task_name,
+                retry_index=0,
+                elapsed_ms=5,
+                usage={},
+            )
+            return {}, receipt
+
+        with patch.object(pipeline, "_verify_audit", return_value=None):
+            output = pipeline.run_reviewer_suggestions_sync(
+                self.run_dir,
+                _target("reviewer-model"),
+                call_fn=fake_review_call,
+            )
+        self.assertEqual([len(batch) for batch in calls], [5, 5, 5, 5, 5, 5])
+        self.assertEqual(output["reviewed_item_count"], 25)
+        self.assertEqual(len(output["review_call_ids"]), 5)
+        self.assertEqual(len(output["suggestions"]), 25)
+
+    def test_scope_run_uses_exact_span_and_opens_review_only_after_complete_coverage(self):
+        with patch.object(pipeline, "resolve_attempt_targets", return_value=(_target(), None, {"config_version": 3, "distiller": pipeline._target_snapshot(_target()), "reviewer": None})), patch.object(
+            pipeline, "_verify_audit", return_value=None
+        ):
+            result = pipeline.run_distillation_sync(self.run_dir, call_fn=self._fake_call)
+        self.assertTrue(result["review_ready"])
+        item = pipeline.load_multi_unit_artifacts(self.run_dir)["knowledge_items"][0]
+        block = json.loads((self.run_dir / "structural_packet.json").read_text())["blocks"][0]
+        fragment = pipeline.scope_engine.build_evidence_fragments(block)[0]
+        self.assertEqual(item["source_refs"][0]["quote_text"], "推荐意见 1 妊娠期间应监测血药浓度，并根据结果调整剂量。")
+        self.assertEqual(item["source_refs"][0]["evidence_span_id"], fragment["evidence_span_id"])
+        self.assertEqual(pipeline.load_state(self.run_dir)["stage"], "awaiting_human_review")
+        coverage = json.loads((self.run_dir / "coverage_ledger.json").read_text())
+        self.assertTrue(coverage["review_ready"])
+
+    def test_scope_retry_uses_new_attempt_only_for_selected_structure_node(self):
+        with patch.object(pipeline, "resolve_attempt_targets", return_value=(_target(), None, {"config_version": 3, "distiller": pipeline._target_snapshot(_target()), "reviewer": None})), patch.object(
+            pipeline, "_verify_audit", return_value=None
+        ):
+            pipeline.run_distillation_sync(self.run_dir, call_fn=self._fake_call)
+        structure_map = json.loads((self.run_dir / "structure_map.json").read_text())
+        scope = json.loads((self.run_dir / "scope_contract.json").read_text())
+        original_unit_id = json.loads((self.run_dir / "unit_manifest.json").read_text())["units"][0]["unit_id"]
+        node_id = scope["selected_structure_node_ids"][0]
+        pipeline.save_scope_resolutions(
+            self.run_dir,
+            {
+                "expected_structure_map_hash": structure_map["structure_map_hash"],
+                "expected_scope_hash": scope["scope_hash"],
+                "decisions": [{"structure_node_id": node_id, "action": "retry", "reason": "retry truncated output"}],
+            },
+            reviewer_id="human",
+        )
+        manifest = json.loads((self.run_dir / "source_manifest.json").read_text())
+        self.assertEqual(manifest["structure_node_attempts"], {node_id: 2})
+        self.assertEqual(manifest["structure_node_fragment_limits"], {node_id: 3})
+        self.assertEqual(manifest["scope_hash"], scope["scope_hash"])
+        self.assertEqual(json.loads((self.run_dir / "unit_manifest.json").read_text())["units"][0]["unit_id"], original_unit_id)
+        self.assertEqual(pipeline.load_state(self.run_dir)["attempt_no"], 2)
+        with patch.object(pipeline, "resolve_attempt_targets", return_value=(_target(), None, {"config_version": 3, "distiller": pipeline._target_snapshot(_target()), "reviewer": None})), patch.object(
+            pipeline, "_verify_audit", return_value=None
+        ):
+            pipeline.run_distillation_sync(self.run_dir, call_fn=self._fake_call)
+        unit_id = json.loads((self.run_dir / "unit_manifest.json").read_text())["units"][0]["unit_id"].replace("sha256:", "")
+        self.assertTrue((self.run_dir / "attempts" / "2" / "units" / unit_id / "calls" / "1" / "model_receipt.json").exists())
+
+
 if __name__ == "__main__":
     unittest.main()

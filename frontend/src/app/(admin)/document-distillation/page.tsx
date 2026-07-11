@@ -21,23 +21,29 @@ import {
 
 import {
   ApiRequestError,
+  confirmDocumentDistillationScope,
   exportDocumentDistillationDbReviewPack,
+  getDocumentDistillationCoverage,
   getDocumentDistillationEvidenceDetail,
   getDocumentDistillationStatus,
+  getDocumentDistillationStructure,
   importDocumentDistillationStaging,
   listDocumentDistillationModels,
   listDocumentDistillationReviewItems,
   preflightDocumentDistillationRun,
   queryDocumentDistillationSourceGrounding,
   saveDocumentDistillationContentDecisions,
+  saveDocumentDistillationResolutions,
   startDocumentDistillationRun,
   uploadDocumentDistillationSource,
   validateDocumentDistillationRun,
   type DocumentDistillationActionResult,
   type DocumentDistillationEvidenceDetail,
+  type DocumentDistillationCoverage,
   type DocumentDistillationModel,
   type DocumentDistillationReviewItem,
   type DocumentDistillationStatus,
+  type DocumentDistillationStructure,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import {
@@ -59,6 +65,7 @@ import { Textarea } from "@/components/ui/textarea";
 
 type Notice = { tone: "success" | "warning" | "danger"; message: string };
 type ReviewAction = "accept" | "revise" | "reject";
+type ResolutionAction = "exclude_with_reason" | "retry" | "keep_blocked";
 
 function formatError(error: unknown): string {
   if (error instanceof ApiRequestError) return error.error_code || error.message;
@@ -81,15 +88,16 @@ function SafeJsonView({ value }: { value: unknown }) {
 }
 
 function StageStrip({ status }: { status: DocumentDistillationStatus | null }) {
-  const stages = ["上传", "预检", "蒸馏", "内容审核", "暂存", "知识签核"];
+  const stages = ["上传", "预检", "范围", "蒸馏", "内容审核", "暂存", "签核"];
   const stage = status?.stage || "prepared";
   const index = stage === "prepared" ? 0
-    : stage === "preflight_passed" ? 1
-      : ["queued", "parsing", "ingestion_gate", "unitizing", "distilling", "reviewer_suggestion"].includes(stage) ? 2
-        : ["awaiting_human_review", "validating", "blocked"].includes(stage) ? 3
-          : stage === "staging_ready" ? 4 : 5;
+    : stage === "scope_pending" ? 2
+      : stage === "preflight_passed" ? 2
+        : ["queued", "parsing", "ingestion_gate", "unitizing", "distilling", "reviewer_suggestion", "coverage_blocked"].includes(stage) ? 3
+          : ["awaiting_human_review", "validating", "blocked"].includes(stage) ? 4
+            : stage === "staging_ready" ? 5 : 6;
   return (
-    <div className="grid min-h-14 grid-cols-6 border-y border-border-faint bg-surface-subtle">
+    <div className="grid min-h-14 grid-cols-7 border-y border-border-faint bg-surface-subtle">
       {stages.map((label, itemIndex) => (
         <div key={label} className="flex min-w-0 items-center gap-2 border-r border-border-faint px-3 last:border-r-0">
           <span className={`flex size-5 shrink-0 items-center justify-center rounded-full text-xs ${itemIndex < index ? "bg-success text-white" : itemIndex === index ? "bg-foreground text-background" : "border text-muted-foreground"}`}>
@@ -119,6 +127,12 @@ export default function DocumentDistillationPage() {
   const [reviewMode, setReviewMode] = useState<"human_only" | "second_model_suggestion">("human_only");
   const [reviewerModelId, setReviewerModelId] = useState("");
   const [status, setStatus] = useState<DocumentDistillationStatus | null>(null);
+  const [structure, setStructure] = useState<DocumentDistillationStructure | null>(null);
+  const [coverage, setCoverage] = useState<DocumentDistillationCoverage | null>(null);
+  const [scopeMode, setScopeMode] = useState<"full" | "selected" | "custom">("full");
+  const [scopeObjective, setScopeObjective] = useState("");
+  const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([]);
+  const [resolutionActions, setResolutionActions] = useState<Record<string, ResolutionAction>>({});
   const [reviewItems, setReviewItems] = useState<DocumentDistillationReviewItem[]>([]);
   const [selectedItemId, setSelectedItemId] = useState("");
   const [detail, setDetail] = useState<DocumentDistillationEvidenceDetail | null>(null);
@@ -164,6 +178,15 @@ export default function DocumentDistillationPage() {
     try {
       const data = await getDocumentDistillationStatus(runId.trim(), collectionId || undefined);
       setStatus(data);
+      if (data.next_action === "confirm_scope") {
+        const result = await getDocumentDistillationStructure(runId.trim());
+        setStructure(result.structure);
+        setSelectedNodeIds((current) => current.length > 0 ? current : result.structure.nodes.filter((node) => node.eligible_for_distillation).map((node) => node.structure_node_id));
+      }
+      if (data.next_action === "remediate_coverage" || data.coverage?.review_ready === false) {
+        const result = await getDocumentDistillationCoverage(runId.trim());
+        setCoverage(result.coverage);
+      }
     } catch (error) {
       if (error instanceof ApiRequestError && error.status === 404) setStatus(null);
       else setNotice({ tone: "danger", message: formatError(error) });
@@ -204,6 +227,13 @@ export default function DocumentDistillationPage() {
         });
       } else if (primaryAction.kind === "preflight") {
         result = await preflightDocumentDistillationRun(runId.trim());
+      } else if (primaryAction.kind === "confirm-scope") {
+        result = await confirmDocumentDistillationScope(runId.trim(), {
+          mode: scopeMode,
+          objective_text: scopeObjective,
+          selected_structure_node_ids: scopeMode === "full" ? [] : selectedNodeIds,
+          desired_outlets: ["source_rag_only", "checklist_candidate"],
+        });
       } else if (primaryAction.kind === "start" || primaryAction.kind === "retry") {
         result = await startDocumentDistillationRun(runId.trim(), primaryAction.kind === "retry");
       } else if (primaryAction.kind === "review-content") {
@@ -219,6 +249,21 @@ export default function DocumentDistillationPage() {
         );
       } else if (primaryAction.kind === "validate") {
         result = await validateDocumentDistillationRun(runId.trim());
+      } else if (primaryAction.kind === "remediate-coverage") {
+        if (!coverage || !structure) throw new Error("覆盖账本或结构图尚未加载");
+        const decisions = coverage.nodes
+          .filter((node) => ["needs_structure_review", "coverage_blocked", "blocked_needs_human"].includes(node.terminal_status))
+          .map((node) => ({
+            structure_node_id: node.structure_node_id,
+            action: resolutionActions[node.structure_node_id] || "keep_blocked",
+            reason: resolutionActions[node.structure_node_id] === "exclude_with_reason" ? "human_confirmed_out_of_scope" : node.exclusion_reason || "requires_follow_up",
+            pdf_spot_check_passed: true,
+          }));
+        result = await saveDocumentDistillationResolutions(runId.trim(), {
+          expected_structure_map_hash: structure.structure_map_hash,
+          expected_scope_hash: coverage.scope_hash,
+          decisions,
+        });
       } else if (primaryAction.kind === "import-staging") {
         result = await importDocumentDistillationStaging(runId.trim(), { collection_id: collectionId || undefined, apply: false });
       } else {
@@ -337,6 +382,43 @@ export default function DocumentDistillationPage() {
         ) : null}
 
         {status?.blocking_reasons?.length ? <div className="flex gap-2 border-b px-5 py-3">{status.blocking_reasons.map((reason) => <Badge key={reason} variant="warning">{reason}</Badge>)}</div> : null}
+
+        {status?.next_action === "confirm_scope" && structure ? (
+          <section className="border-b px-5 py-4">
+            <div className="mb-3 flex flex-wrap items-end gap-3">
+              <div className="w-44"><Field label="蒸馏范围"><Select value={scopeMode} onValueChange={(value) => setScopeMode(value as typeof scopeMode)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="full">全文有价值内容</SelectItem><SelectItem value="selected">选择章节</SelectItem><SelectItem value="custom">按目标选择</SelectItem></SelectContent></Select></Field></div>
+              {scopeMode === "custom" ? <div className="min-w-[260px] flex-1"><Field label="蒸馏目标"><Input value={scopeObjective} onChange={(event) => setScopeObjective(event.target.value)} placeholder="例如：抽取所有监测、不良反应与处置建议" /></Field></div> : null}
+              <div className="ml-auto text-xs text-muted-foreground">{structure.metrics.clinical_question_count || 0} 个临床问题 · {structure.metrics.numbered_recommendation_count || 0} 条编号推荐</div>
+            </div>
+            <div className="max-h-72 overflow-auto border">
+              {structure.nodes.filter((node) => node.eligible_for_distillation).map((node) => {
+                const checked = scopeMode === "full" || selectedNodeIds.includes(node.structure_node_id);
+                return <label key={node.structure_node_id} className="grid cursor-pointer grid-cols-[28px_120px_minmax(0,1fr)_100px] items-center border-b px-3 py-2 text-sm last:border-b-0 hover:bg-surface-subtle">
+                  <Checkbox checked={checked} disabled={scopeMode === "full"} onCheckedChange={(value) => setSelectedNodeIds((current) => value === true ? [...new Set([...current, node.structure_node_id])] : current.filter((id) => id !== node.structure_node_id))} />
+                  <span className="text-xs text-muted-foreground">{node.role}</span>
+                  <span className="truncate">{node.label}</span>
+                  <span className="text-right text-xs text-muted-foreground">第 {node.page_numbers.join(", ")} 页</span>
+                </label>;
+              })}
+            </div>
+            <p className="mt-2 text-xs text-muted-foreground">参考文献、作者信息和出版元数据默认排除。全文模式要求所有选中结构节点都有终态记录，缺项时不会进入内容审核。</p>
+          </section>
+        ) : null}
+
+        {status?.next_action === "remediate_coverage" && coverage ? (
+          <section className="border-b px-5 py-4">
+            <div className="mb-3 flex items-center justify-between"><div><h2 className="text-sm font-medium">覆盖阻断</h2><p className="mt-1 text-xs text-muted-foreground">候选集尚不完整，先处理阻断，再进入内容审核。</p></div><Badge variant="warning">{coverage.metrics.blocked_needs_human_count || 0} 待处理</Badge></div>
+            <div className="border">
+              {coverage.nodes.filter((node) => ["needs_structure_review", "coverage_blocked", "blocked_needs_human"].includes(node.terminal_status)).map((node) => (
+                <div key={node.structure_node_id} className="grid gap-3 border-b px-3 py-2 last:border-b-0 md:grid-cols-[120px_minmax(0,1fr)_190px] md:items-center">
+                  <Badge variant="warning">{node.terminal_status}</Badge>
+                  <div className="min-w-0"><div className="truncate text-sm">{structure?.nodes.find((value) => value.structure_node_id === node.structure_node_id)?.label || node.structure_node_id}</div><div className="text-xs text-muted-foreground">{node.exclusion_reason || "未说明原因"}</div></div>
+                  <Select value={resolutionActions[node.structure_node_id] || "keep_blocked"} onValueChange={(value) => setResolutionActions((current) => ({ ...current, [node.structure_node_id]: value as ResolutionAction }))}><SelectTrigger className="h-8"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="retry">重新蒸馏</SelectItem><SelectItem value="exclude_with_reason">人工确认排除</SelectItem><SelectItem value="keep_blocked">保留阻断</SelectItem></SelectContent></Select>
+                </div>
+              ))}
+            </div>
+          </section>
+        ) : null}
 
         {reviewItems.length > 0 ? (
           <section className="grid min-h-[520px] lg:grid-cols-[340px_minmax(0,1fr)]">

@@ -15,15 +15,21 @@ from app.core.database import fetch_one, get_conn
 from app.services import document_distillation_workbench as workbench
 from app.services.document_distillation_pipeline import (
     DocumentDistillationError,
+    SCOPE_ARTIFACT_MODE,
     bind_model_authorization,
+    confirm_distillation_scope,
     create_run_manifest,
     enqueue_document_distillation,
+    load_structure_artifacts,
     load_manifest as load_pipeline_manifest,
     prepare_preflight,
     protected_item_detail,
     redacted_status,
     review_items_summary,
     save_human_content_decisions,
+    save_scope_resolutions,
+    validate_multi_unit_run,
+    validate_scope_run,
 )
 from app.services.document_distillation_operator import (
     inspect_distillation_run,
@@ -90,6 +96,20 @@ class HumanContentDecision(BaseModel):
 
 class HumanContentDecisionsRequest(BaseModel):
     decisions: list[HumanContentDecision]
+
+
+class DistillationScopeRequest(BaseModel):
+    mode: str = "full"
+    objective_text: str = ""
+    selected_structure_node_ids: list[str] = Field(default_factory=list)
+    selected_knowledge_types: list[str] = Field(default_factory=list)
+    desired_outlets: list[str] = Field(default_factory=list)
+
+
+class ScopeResolutionRequest(BaseModel):
+    expected_structure_map_hash: str
+    expected_scope_hash: str
+    decisions: list[dict[str, Any]] = Field(default_factory=list)
 
 
 def _api_error(status_code: int, code: str, message: str | None = None) -> HTTPException:
@@ -196,7 +216,17 @@ def _map_exception(exc: Exception) -> HTTPException:
     lower = text.lower()
     if isinstance(exc, DocumentDistillationError):
         status = 404 if exc.code.endswith("_not_found") or exc.code.endswith("_missing") else 409
-        if exc.code in {"invalid_run_id", "source_type_unsupported", "source_clearance_invalid", "human_decision_invalid"}:
+        if exc.code in {
+            "invalid_run_id",
+            "source_type_unsupported",
+            "source_clearance_invalid",
+            "human_decision_invalid",
+            "scope_mode_invalid",
+            "scope_selection_required",
+            "scope_structure_node_unknown",
+            "resolution_action_invalid",
+            "resolution_reason_required",
+        }:
             status = 400
         if exc.code in {"source_clearance_blocked", "phi_input_forbidden", "run_path_forbidden"}:
             status = 403
@@ -235,7 +265,7 @@ def api_document_distillation_status(
     try:
         manifest_path = run_dir / "source_manifest.json"
         manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.exists() else {}
-        payload = redacted_status(run_dir) if manifest.get("artifact_mode") == "multi_unit_v1" else inspect_distillation_run(run_dir, collection_id=collection_id)
+        payload = redacted_status(run_dir) if manifest.get("artifact_mode") in {"multi_unit_v1", SCOPE_ARTIFACT_MODE} else inspect_distillation_run(run_dir, collection_id=collection_id)
         payload.pop("run_dir", None)
         payload["run_id"] = run_id
         return _ok(payload)
@@ -354,6 +384,68 @@ def api_document_distillation_preflight(
         raise _map_exception(exc) from exc
 
 
+@router.get("/runs/{run_id}/structure")
+def api_document_distillation_structure(
+    run_id: str,
+    _current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    del _current_user
+    try:
+        _packet, structure = load_structure_artifacts(_resolve_run_dir(run_id))
+        return _ok({"run_id": run_id, "structure": structure})
+    except Exception as exc:  # noqa: BLE001
+        raise _map_exception(exc) from exc
+
+
+@router.put("/runs/{run_id}/scope")
+def api_document_distillation_scope(
+    run_id: str,
+    payload: DistillationScopeRequest,
+    current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    try:
+        result = confirm_distillation_scope(
+            _resolve_run_dir(run_id),
+            payload.model_dump(),
+            confirmed_by=current_user.user_id,
+        )
+        return _ok({"run_id": run_id, **result})
+    except Exception as exc:  # noqa: BLE001
+        raise _map_exception(exc) from exc
+
+
+@router.get("/runs/{run_id}/coverage")
+def api_document_distillation_coverage(
+    run_id: str,
+    _current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    del _current_user
+    try:
+        path = _resolve_run_dir(run_id) / "coverage_ledger.json"
+        if not path.exists():
+            raise DocumentDistillationError("coverage_ledger_missing")
+        return _ok({"run_id": run_id, "coverage": json.loads(path.read_text(encoding="utf-8"))})
+    except Exception as exc:  # noqa: BLE001
+        raise _map_exception(exc) from exc
+
+
+@router.put("/runs/{run_id}/resolutions")
+def api_document_distillation_resolutions(
+    run_id: str,
+    payload: ScopeResolutionRequest,
+    current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    try:
+        result = save_scope_resolutions(
+            _resolve_run_dir(run_id),
+            payload.model_dump(),
+            reviewer_id=current_user.user_id,
+        )
+        return _ok({"run_id": run_id, **result})
+    except Exception as exc:  # noqa: BLE001
+        raise _map_exception(exc) from exc
+
+
 @router.post("/runs/{run_id}/start")
 async def api_document_distillation_start(
     run_id: str,
@@ -413,8 +505,12 @@ def api_document_distillation_content_decisions(
 ) -> dict[str, Any]:
     try:
         decisions = [decision.model_dump() for decision in payload.decisions]
-        result = save_human_content_decisions(_resolve_run_dir(run_id), decisions, reviewer_id=current_user.user_id)
-        quality = workbench.validate_pack(_resolve_run_dir(run_id))
+        run_dir = _resolve_run_dir(run_id)
+        manifest = load_pipeline_manifest(run_dir)
+        if manifest.get("artifact_mode") != SCOPE_ARTIFACT_MODE:
+            raise DocumentDistillationError("legacy_coverage_unproven")
+        result = save_human_content_decisions(run_dir, decisions, reviewer_id=current_user.user_id)
+        quality = validate_scope_run(run_dir) if manifest.get("artifact_mode") == SCOPE_ARTIFACT_MODE else validate_multi_unit_run(run_dir)
         return _ok({"run_id": run_id, **result, "quality": quality})
     except Exception as exc:  # noqa: BLE001
         raise _map_exception(exc) from exc
