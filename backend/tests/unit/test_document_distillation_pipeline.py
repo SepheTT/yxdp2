@@ -239,6 +239,40 @@ class DocumentDistillationPipelineTests(unittest.TestCase):
                 reviewer_id="human-1",
             )
 
+    def test_partial_human_decisions_merge_without_requiring_full_review(self):
+        self._distill()
+        aggregate_path = self.run_dir / "aggregate_artifact.json"
+        aggregate = json.loads(aggregate_path.read_text())
+        first_item = aggregate["items"][0]
+        second_item = {**first_item, "item_id": "sha256:second-partial-review-item"}
+        aggregate["items"].append(second_item)
+        aggregate_path.write_text(json.dumps(aggregate), encoding="utf-8")
+        drafts_path = self.run_dir / "knowledge_item_drafts.json"
+        drafts = json.loads(drafts_path.read_text())
+        drafts["items"].append(second_item)
+        drafts_path.write_text(json.dumps(drafts), encoding="utf-8")
+        first = first_item["item_id"]
+        pipeline.save_human_content_decisions(
+            self.run_dir,
+            [{"item_id": first, "action": "revise", "review_note": "first pass"}],
+            reviewer_id="human-1",
+        )
+        progress = pipeline.human_decision_progress(self.run_dir)
+        self.assertEqual(progress["decided_count"], 1)
+        self.assertEqual(progress["revise_count"], 1)
+        self.assertFalse(progress["complete"])
+
+        pipeline.save_human_content_decisions(
+            self.run_dir,
+            [{"item_id": first, "action": "accept", "pdf_spot_check_passed": True}],
+            reviewer_id="human-2",
+        )
+        progress = pipeline.human_decision_progress(self.run_dir)
+        self.assertEqual(progress["decided_count"], 1)
+        self.assertEqual(progress["accepted_count"], 1)
+        self.assertEqual(progress["revise_count"], 0)
+        self.assertEqual(progress["decisions"][0]["reviewer_id"], "human-2")
+
     def test_multi_unit_revise_is_not_imported_to_staging(self):
         from app.services import knowledge_item_service
 
@@ -502,6 +536,51 @@ class ScopeDrivenDocumentDistillationPipelineTests(unittest.TestCase):
         self.assertEqual(pipeline.load_state(self.run_dir)["stage"], "awaiting_human_review")
         coverage = json.loads((self.run_dir / "coverage_ledger.json").read_text())
         self.assertTrue(coverage["review_ready"])
+
+    def test_scope_accepted_subset_import_uses_scope_artifacts_without_single_raw_receipt(self):
+        from app.services import knowledge_item_service
+
+        with patch.object(pipeline, "resolve_attempt_targets", return_value=(_target(), None, {"config_version": 3, "distiller": pipeline._target_snapshot(_target()), "reviewer": None})), patch.object(
+            pipeline, "_verify_audit", return_value=None
+        ):
+            pipeline.run_distillation_sync(self.run_dir, call_fn=self._fake_call)
+        item_id = pipeline.load_multi_unit_artifacts(self.run_dir)["knowledge_items"][0]["item_id"]
+        pipeline.save_human_content_decisions(
+            self.run_dir,
+            [{"item_id": item_id, "action": "accept", "pdf_spot_check_passed": True}],
+            reviewer_id="human",
+        )
+        with patch.object(knowledge_item_service, "fetch_all", return_value=[]), patch.object(
+            knowledge_item_service, "fetch_one", return_value=None
+        ), patch.object(
+            knowledge_item_service.workbench, "load_manifest", return_value=pipeline.load_manifest(self.run_dir)
+        ):
+            report = knowledge_item_service.import_workbench_run_to_knowledge_staging(
+                object(),
+                self.run_dir,
+                collection_id="scope-subset-dry-run",
+                dry_run=True,
+                accepted_subset=True,
+            )
+        self.assertEqual(report["canonical_item_count"], 1)
+        self.assertEqual(report["importable_item_count"], 1)
+        self.assertEqual(report["items_by_review_status"], {"pending": 1})
+        self.assertEqual(report["items_by_execution_class"], {"support_only": 1})
+        with patch.object(knowledge_item_service, "fetch_all", return_value=[]), patch.object(
+            knowledge_item_service,
+            "fetch_one",
+            return_value={"item_id": "existing", "collection_id": "another-collection"},
+        ), patch.object(
+            knowledge_item_service.workbench, "load_manifest", return_value=pipeline.load_manifest(self.run_dir)
+        ):
+            with self.assertRaisesRegex(ValueError, "knowledge_item_collection_conflict"):
+                knowledge_item_service.import_workbench_run_to_knowledge_staging(
+                    object(),
+                    self.run_dir,
+                    collection_id="scope-subset-dry-run",
+                    dry_run=True,
+                    accepted_subset=True,
+                )
 
     def test_scope_retry_uses_new_attempt_only_for_selected_structure_node(self):
         with patch.object(pipeline, "resolve_attempt_targets", return_value=(_target(), None, {"config_version": 3, "distiller": pipeline._target_snapshot(_target()), "reviewer": None})), patch.object(

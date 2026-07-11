@@ -8,13 +8,11 @@ import {
   CheckCircle2,
   ChevronRight,
   ClipboardCheck,
-  Database,
   FileSearch,
   Loader2,
   Play,
   RefreshCw,
   RotateCcw,
-  Search,
   Upload,
   X,
 } from "lucide-react";
@@ -22,17 +20,21 @@ import {
 import {
   ApiRequestError,
   confirmDocumentDistillationScope,
-  exportDocumentDistillationDbReviewPack,
   getDocumentDistillationCoverage,
   getDocumentDistillationEvidenceDetail,
+  getDocumentDistillationReviewProgress,
   getDocumentDistillationStatus,
   getDocumentDistillationStructure,
   importDocumentDistillationStaging,
   listDocumentDistillationModels,
   listDocumentDistillationReviewItems,
   preflightDocumentDistillationRun,
-  queryDocumentDistillationSourceGrounding,
   saveDocumentDistillationContentDecisions,
+  syncAcceptedDocumentDistillationStaging,
+  approveDocumentDistillationForChat,
+  createDocumentDistillationChatSession,
+  listDocumentDistillationRemediationCases,
+  updateDocumentDistillationRemediationCase,
   saveDocumentDistillationResolutions,
   startDocumentDistillationRun,
   uploadDocumentDistillationSource,
@@ -42,6 +44,8 @@ import {
   type DocumentDistillationCoverage,
   type DocumentDistillationModel,
   type DocumentDistillationReviewItem,
+  type DocumentDistillationReviewProgress,
+  type DocumentDistillationRemediationCase,
   type DocumentDistillationStatus,
   type DocumentDistillationStructure,
 } from "@/lib/api";
@@ -103,7 +107,7 @@ function StageStrip({ status }: { status: DocumentDistillationStatus | null }) {
           <span className={`flex size-5 shrink-0 items-center justify-center rounded-full text-xs ${itemIndex < index ? "bg-success text-white" : itemIndex === index ? "bg-foreground text-background" : "border text-muted-foreground"}`}>
             {itemIndex < index ? <Check className="size-3" /> : itemIndex + 1}
           </span>
-          <span className={`truncate text-xs ${itemIndex === index ? "font-medium text-foreground" : "text-muted-foreground"}`}>{label}</span>
+          <span className={`hidden truncate text-xs sm:inline ${itemIndex === index ? "font-medium text-foreground" : "text-muted-foreground"}`}>{label}</span>
         </div>
       ))}
     </div>
@@ -143,6 +147,11 @@ export default function DocumentDistillationPage() {
   const [lastResult, setLastResult] = useState<DocumentDistillationActionResult | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [busy, setBusy] = useState(false);
+  const [reviewProgress, setReviewProgress] = useState<DocumentDistillationReviewProgress | null>(null);
+  const [saveState, setSaveState] = useState<Record<string, "saving" | "saved" | "error">>({});
+  const [selectedApprovalIds, setSelectedApprovalIds] = useState<string[]>([]);
+  const [approvedForChat, setApprovedForChat] = useState(false);
+  const [remediationCases, setRemediationCases] = useState<DocumentDistillationRemediationCase[]>([]);
 
   useEffect(() => {
     if (user && user.role !== "admin") router.replace("/");
@@ -187,6 +196,11 @@ export default function DocumentDistillationPage() {
         const result = await getDocumentDistillationCoverage(runId.trim());
         setCoverage(result.coverage);
       }
+      if (data.coverage?.review_ready === true && ["review_content", "validate", "import_staging"].includes(data.next_action || "")) {
+        await loadReviewItems();
+      }
+      const cases = await listDocumentDistillationRemediationCases(runId.trim()).catch(() => ({ run_id: runId.trim(), cases: [] }));
+      setRemediationCases(cases.cases);
     } catch (error) {
       if (error instanceof ApiRequestError && error.status === 404) setStatus(null);
       else setNotice({ tone: "danger", message: formatError(error) });
@@ -194,8 +208,25 @@ export default function DocumentDistillationPage() {
   }
 
   async function loadReviewItems() {
-    const result = await listDocumentDistillationReviewItems(runId.trim());
+    const [result, progress] = await Promise.all([
+      listDocumentDistillationReviewItems(runId.trim()),
+      getDocumentDistillationReviewProgress(runId.trim()),
+    ]);
     setReviewItems(result.items);
+    setReviewProgress(progress);
+    const restoredDecisions: Record<string, ReviewAction> = {};
+    const restoredNotes: Record<string, string> = {};
+    const restoredChecks: Record<string, boolean> = {};
+    for (const decision of progress.decisions) {
+      const itemId = String(decision.item_id || "");
+      const action = String(decision.action || "") as ReviewAction;
+      if (itemId && ["accept", "revise", "reject"].includes(action)) restoredDecisions[itemId] = action;
+      if (itemId) restoredNotes[itemId] = String(decision.review_note || "");
+      if (itemId) restoredChecks[itemId] = decision.pdf_spot_check_passed === true;
+    }
+    setDecisions(restoredDecisions);
+    setReviewNotes(restoredNotes);
+    setPdfSpotChecks(restoredChecks);
     if (result.items[0]) await selectReviewItem(result.items[0].item_id);
   }
 
@@ -242,11 +273,18 @@ export default function DocumentDistillationPage() {
           setNotice({ tone: "warning", message: "请逐条完成内容决定" });
           return;
         }
-        if (decidedCount !== reviewItems.length) throw new Error(`仍有 ${reviewItems.length - decidedCount} 条未决定`);
-        result = await saveDocumentDistillationContentDecisions(
-          runId.trim(),
-          reviewItems.map((item) => ({ item_id: item.item_id, action: decisions[item.item_id], pdf_spot_check_passed: pdfSpotChecks[item.item_id] === true, review_note: reviewNotes[item.item_id] || "" })),
-        );
+        if (approvedForChat) {
+          await openDocumentChat();
+          return;
+        }
+        if (!collectionId) {
+          if ((reviewProgress?.accepted_count ?? 0) === 0) throw new Error("请先接受至少一条候选知识");
+          await syncAccepted(true);
+          return;
+        }
+        if (selectedApprovalIds.length === 0) throw new Error("请勾选要用于问答的已接受内容");
+        await approveForChat(true);
+        return;
       } else if (primaryAction.kind === "validate") {
         result = await validateDocumentDistillationRun(runId.trim());
       } else if (primaryAction.kind === "remediate-coverage") {
@@ -280,24 +318,75 @@ export default function DocumentDistillationPage() {
     }
   }
 
-  async function runSecondary(kind: "db-review" | "source-grounding") {
-    setBusy(true);
+  async function setDecision(itemId: string, action: ReviewAction) {
+    if (action === "accept" && pdfSpotChecks[itemId] !== true) return;
+    setDecisions((current) => ({ ...current, [itemId]: action }));
+    setSaveState((current) => ({ ...current, [itemId]: "saving" }));
     try {
-      const result = kind === "db-review"
-        ? await exportDocumentDistillationDbReviewPack(runId.trim(), collectionId || undefined)
-        : await queryDocumentDistillationSourceGrounding(runId.trim(), collectionId || undefined);
-      setLastResult(result);
+      const result = await saveDocumentDistillationContentDecisions(runId.trim(), [{ item_id: itemId, action, pdf_spot_check_passed: pdfSpotChecks[itemId] === true, review_note: reviewNotes[itemId] || "" }]);
+      setReviewProgress(result as unknown as DocumentDistillationReviewProgress);
+      setSaveState((current) => ({ ...current, [itemId]: "saved" }));
+      const next = reviewItems.find((item) => !decisions[item.item_id] && item.item_id !== itemId);
+      if (next) void selectReviewItem(next.item_id);
     } catch (error) {
+      setSaveState((current) => ({ ...current, [itemId]: "error" }));
       setNotice({ tone: "danger", message: formatError(error) });
-    } finally {
-      setBusy(false);
     }
   }
 
-  function setDecision(itemId: string, action: ReviewAction) {
-    setDecisions((current) => ({ ...current, [itemId]: action }));
-    const next = reviewItems.findIndex((item) => item.item_id === itemId) + 1;
-    if (reviewItems[next]) void selectReviewItem(reviewItems[next].item_id);
+  async function saveReviewNote(itemId: string) {
+    const action = decisions[itemId];
+    if (!action) return;
+    setSaveState((current) => ({ ...current, [itemId]: "saving" }));
+    try {
+      await saveDocumentDistillationContentDecisions(runId.trim(), [{ item_id: itemId, action, pdf_spot_check_passed: pdfSpotChecks[itemId] === true, review_note: reviewNotes[itemId] || "" }]);
+      setSaveState((current) => ({ ...current, [itemId]: "saved" }));
+    } catch (error) {
+      setSaveState((current) => ({ ...current, [itemId]: "error" }));
+      setNotice({ tone: "danger", message: formatError(error) });
+    }
+  }
+
+  async function syncAccepted(apply: boolean) {
+    setBusy(true);
+    try {
+      const result = await syncAcceptedDocumentDistillationStaging(runId.trim(), { collection_id: collectionId || undefined, apply });
+      if (result.collection_id) setCollectionId(String(result.collection_id));
+      setLastResult(result);
+      setNotice({ tone: apply ? "success" : "warning", message: apply ? "已接受内容已同步到暂存区" : "暂存预检完成，请核对后确认" });
+    } catch (error) { setNotice({ tone: "danger", message: formatError(error) }); }
+    finally { setBusy(false); }
+  }
+
+  async function approveForChat(apply: boolean) {
+    if (!collectionId || selectedApprovalIds.length === 0) return;
+    setBusy(true);
+    try {
+      const result = await approveDocumentDistillationForChat(runId.trim(), { collection_id: collectionId, item_ids: selectedApprovalIds, apply });
+      setLastResult(result);
+      if (apply) setApprovedForChat(true);
+      setNotice({ tone: apply ? "success" : "warning", message: apply ? "已批准用于文档问答" : "审批预检完成，请核对后确认" });
+    } catch (error) { setNotice({ tone: "danger", message: formatError(error) }); }
+    finally { setBusy(false); }
+  }
+
+  async function openDocumentChat() {
+    if (!collectionId) return;
+    setBusy(true);
+    try {
+      const session = await createDocumentDistillationChatSession(runId.trim(), { collection_id: collectionId });
+      router.push(`/chat/${session.session_id}`);
+    } catch (error) { setNotice({ tone: "danger", message: formatError(error) }); setBusy(false); }
+  }
+
+  async function disposeRemediationCase(caseId: string, status: "deferred_for_repair" | "dismissed" | "blocked") {
+    setBusy(true);
+    try {
+      await updateDocumentDistillationRemediationCase(runId.trim(), caseId, { status });
+      const cases = await listDocumentDistillationRemediationCases(runId.trim());
+      setRemediationCases(cases.cases);
+    } catch (error) { setNotice({ tone: "danger", message: formatError(error) }); }
+    finally { setBusy(false); }
   }
 
   return (
@@ -364,7 +453,13 @@ export default function DocumentDistillationPage() {
           <div className="mt-3 flex justify-end">
             <Button data-testid="primary-action" className="h-9 min-w-36" onClick={() => void executePrimary()} disabled={busy || (!status && !file)}>
               {busy ? <Loader2 className="size-4 animate-spin" /> : primaryAction.kind === "upload-source" ? <Upload className="size-4" /> : primaryAction.kind === "retry" ? <RotateCcw className="size-4" /> : <Play className="size-4" />}
-              {primaryAction.kind === "review-content" && reviewItems.length > 0 ? `提交决定 ${decidedCount}/${reviewItems.length}` : primaryAction.label}
+              {primaryAction.kind === "review-content" && reviewItems.length > 0
+                ? approvedForChat
+                  ? "在 Chat 中验证"
+                  : collectionId
+                    ? selectedApprovalIds.length > 0 ? `批准所选 ${selectedApprovalIds.length} 条` : "选择用于问答的内容"
+                    : (reviewProgress?.accepted_count ?? 0) > 0 ? `同步已接受 ${reviewProgress?.accepted_count ?? 0} 条` : `审核进行中 ${decidedCount}/${reviewItems.length}`
+                : primaryAction.label}
             </Button>
           </div>
         </section>
@@ -422,15 +517,25 @@ export default function DocumentDistillationPage() {
 
         {reviewItems.length > 0 ? (
           <section className="grid min-h-[520px] lg:grid-cols-[340px_minmax(0,1fr)]">
+            <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2 lg:col-span-2">
+              <span className="text-sm font-medium">审核进度 {reviewProgress?.decided_count ?? decidedCount}/{reviewProgress?.candidate_count ?? reviewItems.length}</span>
+              <Badge variant="secondary">接受 {reviewProgress?.accepted_count ?? 0}</Badge>
+              <Badge variant="secondary">修订 {reviewProgress?.revise_count ?? 0}</Badge>
+              <Badge variant="secondary">拒绝 {reviewProgress?.rejected_count ?? 0}</Badge>
+              <span className="ml-auto text-xs text-muted-foreground">决定会立即保存；主按钮只推进当前下一步</span>
+            </div>
             <div className="border-b lg:border-b-0 lg:border-r">
-              <div className="flex h-11 items-center justify-between border-b px-4 text-sm font-medium"><span>候选内容</span><span className="text-xs text-muted-foreground">{decidedCount}/{reviewItems.length}</span></div>
+              <div className="flex h-11 items-center justify-between border-b px-4 text-sm font-medium"><span>候选内容</span><span className="text-xs text-muted-foreground">按问题分组 · 选择已接受项进行问答审批</span></div>
               <div className="max-h-[calc(100vh-330px)] overflow-auto">
                 {reviewItems.map((item) => (
-                  <button key={item.item_id} type="button" onClick={() => void selectReviewItem(item.item_id)} className={`flex w-full items-center gap-3 border-b px-4 py-3 text-left ${selectedItemId === item.item_id ? "bg-surface-subtle" : "hover:bg-surface-subtle/60"}`}>
+                  <div key={item.item_id} className={`flex w-full items-center gap-3 border-b px-4 py-3 text-left ${selectedItemId === item.item_id ? "bg-surface-subtle" : "hover:bg-surface-subtle/60"}`}>
+                    {decisions[item.item_id] === "accept" ? <Checkbox checked={selectedApprovalIds.includes(item.item_id)} onCheckedChange={(value) => setSelectedApprovalIds((current) => value === true ? [...new Set([...current, item.item_id])] : current.filter((id) => id !== item.item_id))} aria-label="选择用于问答审批" /> : null}
+                    <button type="button" onClick={() => void selectReviewItem(item.item_id)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
                     <span className={`flex size-5 shrink-0 items-center justify-center rounded-full border ${decisions[item.item_id] === "accept" ? "border-success-border bg-success-bg text-success-fg" : decisions[item.item_id] === "reject" ? "border-danger-border bg-danger-bg text-danger-fg" : "text-muted-foreground"}`}>{decisions[item.item_id] === "accept" ? <Check className="size-3" /> : decisions[item.item_id] === "reject" ? <X className="size-3" /> : ""}</span>
-                    <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{item.item_type}</span><span className="block truncate text-xs text-muted-foreground">第 {item.page_numbers.join(", ")} 页 · {item.evidence_count} 条证据</span></span>
+                    <span className="min-w-0 flex-1"><span className="block truncate text-xs text-muted-foreground">{item.group_label || "其他"}</span><span className="block truncate text-sm font-medium">{item.item_type}</span><span className="block truncate text-xs text-muted-foreground">第 {item.page_numbers.join(", ")} 页 · {item.evidence_count} 条证据 · {saveState[item.item_id] === "saving" ? "保存中" : saveState[item.item_id] === "error" ? "保存失败" : decisions[item.item_id] ? "已保存" : "未审核"}</span></span>
                     <ChevronRight className="size-4 text-muted-foreground" />
-                  </button>
+                    </button>
+                  </div>
                 ))}
               </div>
             </div>
@@ -444,10 +549,10 @@ export default function DocumentDistillationPage() {
                 </div>
                 <label className="mt-5 flex items-center gap-2 text-xs text-muted-foreground"><Checkbox checked={pdfSpotChecks[detail.item_id] === true} onCheckedChange={(value) => setPdfSpotChecks((current) => ({ ...current, [detail.item_id]: value === true }))} />已对照原 PDF 核实当前证据页码与内容</label>
                 <div className="mt-5 flex flex-wrap items-end gap-2">
-                  <Button size="sm" variant={decisions[detail.item_id] === "accept" ? "default" : "outline"} onClick={() => setDecision(detail.item_id, "accept")} disabled={pdfSpotChecks[detail.item_id] !== true}><Check className="size-4" />接受</Button>
-                  <Button size="sm" variant={decisions[detail.item_id] === "revise" ? "secondary" : "outline"} onClick={() => setDecision(detail.item_id, "revise")}><ClipboardCheck className="size-4" />修订</Button>
-                  <Button size="sm" variant={decisions[detail.item_id] === "reject" ? "destructive" : "outline"} onClick={() => setDecision(detail.item_id, "reject")}><X className="size-4" />拒绝</Button>
-                  <Textarea className="min-h-9 min-w-[220px] flex-1" placeholder="审核备注" value={reviewNotes[detail.item_id] || ""} onChange={(event) => setReviewNotes((current) => ({ ...current, [detail.item_id]: event.target.value }))} />
+                  <Button size="sm" variant={decisions[detail.item_id] === "accept" ? "default" : "outline"} onClick={() => void setDecision(detail.item_id, "accept")} disabled={pdfSpotChecks[detail.item_id] !== true}><Check className="size-4" />接受</Button>
+                  <Button size="sm" variant={decisions[detail.item_id] === "revise" ? "secondary" : "outline"} onClick={() => void setDecision(detail.item_id, "revise")}><ClipboardCheck className="size-4" />修订</Button>
+                  <Button size="sm" variant={decisions[detail.item_id] === "reject" ? "destructive" : "outline"} onClick={() => void setDecision(detail.item_id, "reject")}><X className="size-4" />拒绝</Button>
+                  <Textarea className="min-h-9 min-w-[220px] flex-1" placeholder="审核备注" value={reviewNotes[detail.item_id] || ""} onChange={(event) => setReviewNotes((current) => ({ ...current, [detail.item_id]: event.target.value }))} onBlur={() => void saveReviewNote(detail.item_id)} />
                 </div>
               </> : <div className="flex h-full items-center justify-center text-sm text-muted-foreground">选择一条候选内容</div>}
             </div>
@@ -457,12 +562,10 @@ export default function DocumentDistillationPage() {
             <div className="grid grid-cols-2 gap-x-8 gap-y-4 border-r pr-6 lg:grid-cols-4">
               <Metric label="页数" value={status?.preflight?.page_count} /><Metric label="蒸馏单元" value={status?.preflight?.unit_count} /><Metric label="估算 tokens" value={status?.preflight?.estimated_input_tokens} /><Metric label="表格结构已证" value={status?.preflight?.table_structure_proven ? "是" : "否"} />
             </div>
-            <div className="space-y-3">
-              <div className="flex gap-2"><Input value={collectionId} onChange={(event) => setCollectionId(event.target.value)} placeholder="collection_id" /><Button size="sm" variant="outline" title="DB 审核包" onClick={() => void runSecondary("db-review")} disabled={!collectionId || busy}><Database className="size-4" /></Button><Button size="sm" variant="outline" title="已审证据" onClick={() => void runSecondary("source-grounding")} disabled={!collectionId || busy}><Search className="size-4" /></Button></div>
-              <SafeJsonView value={lastResult} />
-            </div>
+            <div className="space-y-3"><div className="text-xs text-muted-foreground">运行状态和校验结果</div><SafeJsonView value={lastResult} /></div>
           </section>
         )}
+        {status && remediationCases.length > 0 ? <section className="border-t px-5 py-4"><div className="mb-3"><h2 className="text-sm font-medium">问答反馈</h2><p className="mt-1 text-xs text-muted-foreground">仅记录并分诊，当前版本不会自动修改知识或重新蒸馏。</p></div><div className="divide-y border">{remediationCases.map((item) => <div key={item.case_id} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm"><Badge variant="secondary">{item.case_type}</Badge><span className="text-muted-foreground">{item.answer_status || "待分诊"}</span><span className="ml-auto text-xs text-muted-foreground">{item.status}</span><Button size="sm" variant="outline" onClick={() => void disposeRemediationCase(item.case_id, "deferred_for_repair")}>确认后续修复</Button><Button size="sm" variant="ghost" onClick={() => void disposeRemediationCase(item.case_id, "dismissed")}>忽略</Button><Button size="sm" variant="ghost" onClick={() => void disposeRemediationCase(item.case_id, "blocked")}>阻断</Button></div>)}</div></section> : null}
       </Main>
     </>
   );

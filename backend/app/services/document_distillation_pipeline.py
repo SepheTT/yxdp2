@@ -1580,6 +1580,43 @@ def _item_hash(item: dict[str, Any]) -> str:
     return canonical_hash({key: item.get(key) for key in ("item_id", "item_type", "subject", "claim_text", "normalized_payload", "condition_expression", "required_facts", "source_refs", "max_execution_class", "usage_tags")})
 
 
+def load_human_decisions(run_dir: Path, manifest: dict[str, Any] | None = None) -> dict[str, Any]:
+    manifest = manifest or load_manifest(run_dir)
+    path = workbench.reviewer_decisions_path(run_dir, manifest["source_id"])
+    if not path.exists():
+        return {
+            "schema_version": "document_distillation_human_decisions/progress-v1",
+            "artifact_mode": manifest.get("artifact_mode") or ARTIFACT_MODE,
+            "distillation_output_hash": manifest.get("distillation_output_hash"),
+            "unit_call_set_hash": manifest.get("unit_call_set_hash"),
+            "decisions": [],
+        }
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    decisions = payload.get("decisions")
+    if not isinstance(decisions, list):
+        decisions = []
+    return {**payload, "decisions": [value for value in decisions if isinstance(value, dict)]}
+
+
+def human_decision_progress(run_dir: Path) -> dict[str, Any]:
+    manifest = load_manifest(run_dir)
+    items = load_multi_unit_artifacts(run_dir)["knowledge_items"]
+    payload = load_human_decisions(run_dir, manifest)
+    by_id = {str(value.get("item_id") or ""): value for value in payload["decisions"] if value.get("item_id")}
+    counts = {action: sum(1 for value in by_id.values() if value.get("action") == action) for action in ("accept", "revise", "reject", "merge")}
+    return {
+        "candidate_count": len(items),
+        "decided_count": len(set(by_id).intersection({str(item["item_id"]) for item in items})),
+        "accepted_count": counts["accept"],
+        "revise_count": counts["revise"],
+        "rejected_count": counts["reject"],
+        "merge_count": counts["merge"],
+        "pending_count": max(0, len(items) - len(by_id)),
+        "complete": len(by_id) == len(items) and set(by_id) == {str(item["item_id"]) for item in items},
+        "decisions": list(by_id.values()),
+    }
+
+
 def save_human_content_decisions(run_dir: Path, decisions: list[dict[str, Any]], *, reviewer_id: str) -> dict[str, Any]:
     with run_lock(run_dir):
         manifest = load_manifest(run_dir)
@@ -1590,9 +1627,19 @@ def save_human_content_decisions(run_dir: Path, decisions: list[dict[str, Any]],
                 raise DocumentDistillationError("coverage_not_review_ready")
         aggregate = json.loads((run_dir / "aggregate_artifact.json").read_text(encoding="utf-8"))
         items = {item["item_id"]: item for item in aggregate["items"]}
-        if {str(decision.get("item_id") or "") for decision in decisions} != set(items):
-            raise DocumentDistillationError("human_decisions_incomplete")
-        sealed: list[dict[str, Any]] = []
+        if not decisions:
+            raise DocumentDistillationError("human_decisions_empty")
+        submitted_ids = {str(decision.get("item_id") or "") for decision in decisions}
+        if not submitted_ids or not submitted_ids.issubset(set(items)):
+            raise DocumentDistillationError("human_decision_item_unknown")
+        existing = load_human_decisions(run_dir, manifest)
+        if existing.get("distillation_output_hash") not in {None, manifest.get("distillation_output_hash")}:
+            raise DocumentDistillationError("human_decisions_stale")
+        sealed_by_id = {
+            str(value.get("item_id")): value
+            for value in existing.get("decisions") or []
+            if isinstance(value, dict) and value.get("item_id") in items
+        }
         for decision in decisions:
             item = items[str(decision["item_id"])]
             action = str(decision.get("action") or "")
@@ -1601,8 +1648,7 @@ def save_human_content_decisions(run_dir: Path, decisions: list[dict[str, Any]],
             pdf_spot_check_passed = bool(decision.get("pdf_spot_check_passed"))
             if action == "accept" and not pdf_spot_check_passed:
                 raise DocumentDistillationError("pdf_spot_check_required")
-            sealed.append(
-                {
+            sealed_by_id[item["item_id"]] = {
                     "item_id": item["item_id"],
                     "action": action,
                     "evidence_support": str(decision.get("evidence_support") or ("direct" if action == "accept" else "partial" if action == "revise" else "wrong")),
@@ -1619,9 +1665,9 @@ def save_human_content_decisions(run_dir: Path, decisions: list[dict[str, Any]],
                     "distillation_output_hash": manifest["distillation_output_hash"],
                     "unit_call_set_hash": manifest["unit_call_set_hash"],
                 }
-            )
+        sealed = [sealed_by_id[item_id] for item_id in sorted(sealed_by_id)]
         payload = {
-            "schema_version": "document_distillation_human_decisions/v3c",
+            "schema_version": "document_distillation_human_decisions/progress-v1",
             "artifact_mode": manifest.get("artifact_mode") or ARTIFACT_MODE,
             "reviewer_id": reviewer_id,
             "reviewer_session_id": f"human:{reviewer_id}",
@@ -1633,8 +1679,8 @@ def save_human_content_decisions(run_dir: Path, decisions: list[dict[str, Any]],
         }
         path = workbench.reviewer_decisions_path(run_dir, manifest["source_id"])
         _atomic_write_json(path, payload)
-        write_state(run_dir, stage="validating", status="running", progress_percent=80)
-        return {"decision_count": len(sealed), "distillation_output_hash": manifest["distillation_output_hash"]}
+        progress = human_decision_progress(run_dir)
+        return {**progress, "distillation_output_hash": manifest["distillation_output_hash"]}
 
 
 def load_multi_unit_artifacts(run_dir: Path) -> dict[str, Any]:
@@ -1669,7 +1715,7 @@ def validate_multi_unit_run(run_dir: Path, *, write_artifacts: bool = True) -> d
     decisions_path = workbench.reviewer_decisions_path(run_dir, manifest["source_id"])
     if not decisions_path.exists():
         raise DocumentDistillationError("human_decisions_missing")
-    decisions_payload = json.loads(decisions_path.read_text(encoding="utf-8"))
+    decisions_payload = load_human_decisions(run_dir, manifest)
     if decisions_payload.get("distillation_output_hash") != manifest["distillation_output_hash"] or decisions_payload.get("unit_call_set_hash") != manifest["unit_call_set_hash"]:
         raise DocumentDistillationError("human_decisions_stale")
     items = artifacts["knowledge_items"]
@@ -1967,7 +2013,7 @@ def redacted_status(run_dir: Path) -> dict[str, Any]:
             "scope_hash": scope.get("scope_hash"),
         },
         "coverage": {"review_ready": coverage.get("review_ready"), "metrics": coverage.get("metrics") or {}},
-        "human_decisions_complete": workbench.reviewer_decisions_path(run_dir, manifest["source_id"]).exists(),
+        "human_decisions_complete": human_decision_progress(run_dir)["complete"] if workbench.reviewer_decisions_path(run_dir, manifest["source_id"]).exists() else False,
         "next_action": next_action,
         "blocking_reasons": [
             value
@@ -1991,6 +2037,8 @@ def review_items_summary(run_dir: Path) -> list[dict[str, Any]]:
     suggestions_path = run_dir / "reviewer_suggestions.json"
     suggestions = json.loads(suggestions_path.read_text(encoding="utf-8")).get("suggestions", []) if suggestions_path.exists() else []
     suggestions_by_id = {item.get("item_id"): item for item in suggestions if isinstance(item, dict)}
+    decisions = human_decision_progress(run_dir)
+    decisions_by_id = {item.get("item_id"): item for item in decisions["decisions"]}
     return [
         {
             "item_id": item["item_id"],
@@ -2001,6 +2049,22 @@ def review_items_summary(run_dir: Path) -> list[dict[str, Any]]:
             "max_execution_class": item["max_execution_class"],
             "suggestion": suggestions_by_id.get(item["item_id"]),
             "candidate_hash": _item_hash(item),
+            "decision": decisions_by_id.get(item["item_id"]),
+            "group_label": str(
+                (item.get("normalized_payload") or {}).get("clinical_question")
+                or (item.get("normalized_payload") or {}).get("recommendation_label")
+                or {
+                    "monitoring_recommendation": "监测建议",
+                    "risk_factor": "风险因素",
+                    "recommendation": "推荐意见",
+                    "evidence_summary": "证据摘要",
+                    "contraindication": "禁忌与避免",
+                    "dose": "剂量建议",
+                    "administration": "给药建议",
+                    "definition": "术语定义",
+                    "question": "临床问题",
+                }.get(str(item.get("item_type") or ""), "其他临床信息")
+            ),
         }
         for item in artifacts["knowledge_items"]
     ]

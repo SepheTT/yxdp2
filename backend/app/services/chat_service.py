@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import json
 import uuid
 from typing import Any, Dict, List, Optional
 
@@ -91,6 +92,7 @@ def create_session(
     title: str = "",
     model_name: Optional[str] = None,
     default_skill_id: Optional[str] = None,
+    document_context: Optional[dict[str, Any]] = None,
 ) -> dict[str, Any]:
     session_id = str(uuid.uuid4())
     now = utc_now_iso()
@@ -100,11 +102,11 @@ def create_session(
         """
         INSERT INTO chat_sessions(
             session_id, title, user_id, model_name, status,
-            message_count, default_skill_id, created_at, updated_at
+            message_count, default_skill_id, document_context_json, created_at, updated_at
         )
-        VALUES (%s, %s, %s, %s, 'active', 0, %s, %s, %s)
+        VALUES (%s, %s, %s, %s, 'active', 0, %s, %s, %s, %s)
         """,
-        (session_id, display_title, user_id, model_name, default_skill_id, now, now),
+        (session_id, display_title, user_id, model_name, default_skill_id, json.dumps(document_context, ensure_ascii=False) if document_context else None, now, now),
     )
     conn.commit()
     return {
@@ -118,6 +120,7 @@ def create_session(
         "default_skill_id": default_skill_id,
         "default_skill_name": None,
         "default_skill_status": "active" if default_skill_id else None,
+        "document_context_json": json.dumps(document_context, ensure_ascii=False) if document_context else None,
         "created_at": now,
         "updated_at": now,
     }
@@ -166,6 +169,7 @@ def get_session(conn, session_id: str) -> Optional[dict[str, Any]]:
         SELECT cs.session_id, cs.title, cs.user_id, cs.model_name, cs.status,
                cs.message_count, cs.last_message_at, cs.metrics_json,
                cs.session_type, cs.pinned_skill_id, cs.pinned_inputs_json,
+               cs.document_context_json,
                cs.default_skill_id,
                s.skill_name AS default_skill_name,
                {_default_skill_status_sql("cs")} AS default_skill_status,

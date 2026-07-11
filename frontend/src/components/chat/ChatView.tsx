@@ -189,6 +189,7 @@ interface ChatViewProps {
   /** Called whenever SessionFilesPanel open-state changes; parent uses it to
    *  close sibling panels (RunHistoryDrawer) so the two never overlap. */
   onFilesPanelOpenChange?: (open: boolean) => void;
+  documentMode?: boolean;
 }
 
 export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatView({
@@ -206,6 +207,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   onRunHistoryOpen,
   onArtifactOpen,
   onFilesPanelOpenChange,
+  documentMode = false,
 }, ref) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const shouldFollowScrollRef = useRef(true);
@@ -884,7 +886,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                {canManageDefaultSkill ? (
+                {canManageDefaultSkill && !documentMode ? (
                   <SkillContextBadge
                     sessionId={sessionId}
                     session={session}
@@ -892,7 +894,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                     onSessionUpdate={onSessionUpdate}
                   />
                 ) : null}
-                {chatArtifactsEnabled && (
+                {chatArtifactsEnabled && !documentMode && (
                   <Button
                     variant="ghost"
                     size="sm"
@@ -906,7 +908,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                     会话文件
                   </Button>
                 )}
-                {onRunHistoryOpen && (
+                {onRunHistoryOpen && !documentMode && (
                   <Button
                     variant="ghost"
                     size="sm"
@@ -1082,6 +1084,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
               messagesLength={messages.length}
               canSubmit={canSubmit}
               hasUploadingFiles={hasUploadingFiles || hasParsingFiles}
+              documentMode={documentMode}
             />
           )}
         </div>

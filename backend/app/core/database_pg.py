@@ -2360,10 +2360,45 @@ chat_sessions = Table(
     Column("message_count", Integer, server_default="0"),
     Column("last_message_at", String),
     Column("metrics_json", Text),
+    Column("document_context_json", Text),
     Column("created_at", String, nullable=False),
     Column("updated_at", String, nullable=False),
     Index("idx_chat_sessions_user", "user_id"),
     Index("idx_chat_sessions_updated", "updated_at"),
+)
+
+document_distillation_remediation_cases = Table(
+    "document_distillation_remediation_cases",
+    metadata,
+    Column("case_id", String, primary_key=True),
+    Column("run_id", String, nullable=False),
+    Column("collection_id", String),
+    Column("chat_session_id", String, ForeignKey("chat_sessions.session_id", ondelete="CASCADE"), nullable=False),
+    Column("chat_message_id", String, ForeignKey("chat_messages.message_id", ondelete="CASCADE"), nullable=False),
+    Column("case_type", String, nullable=False),
+    Column("status", String, nullable=False, server_default="reported"),
+    Column("question_hash", String),
+    Column("answer_status", String),
+    Column("item_ids_json", Text),
+    Column("source_ref_hashes_json", Text),
+    Column("structural_block_ids_json", Text),
+    Column("context_json", Text),
+    Column("note", Text),
+    Column("reported_by", String, nullable=False),
+    Column("resolved_by", String),
+    Column("disposition_note", Text),
+    Column("created_at", String, nullable=False),
+    Column("updated_at", String, nullable=False),
+    CheckConstraint(
+        "case_type IN ('missing_knowledge','knowledge_claim_incorrect','citation_mismatch','source_structure_error','answer_synthesis_error','outside_document')",
+        name="ck_document_distillation_remediation_case_type",
+    ),
+    CheckConstraint(
+        "status IN ('reported','triaged','deferred_for_repair','dismissed','blocked')",
+        name="ck_document_distillation_remediation_status",
+    ),
+    Index("idx_document_distillation_remediation_run", "run_id", "status"),
+    Index("idx_document_distillation_remediation_session", "chat_session_id", "created_at"),
 )
 
 chat_messages = Table(
@@ -3782,6 +3817,7 @@ def init_pg_tables() -> None:
             "ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS referenced_ids_json TEXT",
             "ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS artifact_json TEXT",
             "ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS metrics_json TEXT",
+            "ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS document_context_json TEXT",
             "ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS session_type VARCHAR DEFAULT 'chat'",
             "ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS pinned_skill_id VARCHAR",
             "ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS pinned_inputs_json TEXT",

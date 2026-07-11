@@ -5895,6 +5895,7 @@ export type ChatSession = {
   default_skill_id?: string | null;
   default_skill_name?: string | null;
   default_skill_status?: "active" | "unavailable" | null;
+  document_context_json?: string | null;
 };
 
 export type ApiChatMessage = {
@@ -8380,6 +8381,32 @@ export type DocumentDistillationReviewItem = {
   max_execution_class: string;
   candidate_hash: string;
   suggestion?: Record<string, unknown> | null;
+  decision?: Record<string, unknown> | null;
+  group_label?: string;
+};
+
+export type DocumentDistillationReviewProgress = {
+  candidate_count: number;
+  decided_count: number;
+  accepted_count: number;
+  revise_count: number;
+  rejected_count: number;
+  merge_count: number;
+  pending_count: number;
+  complete: boolean;
+  decisions: Array<Record<string, unknown>>;
+};
+
+export type DocumentDistillationRemediationCase = {
+  case_id: string;
+  run_id: string;
+  collection_id?: string | null;
+  case_type: string;
+  status: string;
+  answer_status?: string | null;
+  note?: string | null;
+  disposition_note?: string | null;
+  created_at: string;
 };
 
 export type DocumentDistillationEvidenceDetail = {
@@ -8523,8 +8550,68 @@ export async function saveDocumentDistillationContentDecisions(
   decisions: Array<Record<string, unknown>>,
 ): Promise<DocumentDistillationActionResult> {
   return requestJson<DocumentDistillationActionResult>(documentDistillationPath(runId, "/content-decisions"), {
-    method: "POST",
+    method: "PATCH",
     body: JSON.stringify({ decisions }),
+  });
+}
+
+export async function getDocumentDistillationReviewProgress(runId: string): Promise<DocumentDistillationReviewProgress> {
+  return requestJson<DocumentDistillationReviewProgress>(documentDistillationPath(runId, "/review-progress"));
+}
+
+export async function syncAcceptedDocumentDistillationStaging(
+  runId: string,
+  payload: { apply?: boolean; collection_id?: string },
+): Promise<DocumentDistillationActionResult> {
+  return requestJson<DocumentDistillationActionResult>(documentDistillationPath(runId, "/sync-accepted-staging"), {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function approveDocumentDistillationForChat(
+  runId: string,
+  payload: { collection_id: string; item_ids: string[]; apply?: boolean },
+): Promise<DocumentDistillationActionResult> {
+  return requestJson<DocumentDistillationActionResult>(documentDistillationPath(runId, "/approve-for-chat"), {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function createDocumentDistillationChatSession(
+  runId: string,
+  payload: { collection_id: string; model_name?: string },
+): Promise<ChatSession> {
+  return requestJson<ChatSession>(documentDistillationPath(runId, "/chat-session"), {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function listDocumentDistillationRemediationCases(runId: string): Promise<{ run_id: string; cases: DocumentDistillationRemediationCase[] }> {
+  return requestJson<{ run_id: string; cases: DocumentDistillationRemediationCase[] }>(documentDistillationPath(runId, "/remediation-cases"));
+}
+
+export async function updateDocumentDistillationRemediationCase(
+  runId: string,
+  caseId: string,
+  payload: { status: "triaged" | "deferred_for_repair" | "dismissed" | "blocked"; note?: string },
+): Promise<DocumentDistillationRemediationCase> {
+  return requestJson<DocumentDistillationRemediationCase>(documentDistillationPath(runId, `/remediation-cases/${encodeURIComponent(caseId)}`), {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function submitDocumentChatFeedback(
+  sessionId: string,
+  messageId: string,
+  payload: { case_type: string; note?: string },
+): Promise<{ case_id: string; status: string }> {
+  return requestJson<{ case_id: string; status: string }>(`/chat/sessions/${encodeURIComponent(sessionId)}/messages/${encodeURIComponent(messageId)}/document-feedback`, {
+    method: "POST",
+    body: JSON.stringify(payload),
   });
 }
 

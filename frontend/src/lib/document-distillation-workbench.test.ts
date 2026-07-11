@@ -103,6 +103,12 @@ test("admin page declares exactly one primary action element", () => {
   assert.match(pageSource, /不能批准知识/);
   assert.match(pageSource, /已对照原 PDF 核实当前证据页码与内容/);
   assert.match(pageSource, /pdf_spot_check_passed/);
+  assert.doesNotMatch(pageSource, /placeholder="collection_id"/);
+  assert.doesNotMatch(pageSource, />暂存预检<\/Button>/);
+  assert.doesNotMatch(pageSource, />审批预检<\/Button>/);
+  assert.match(pageSource, /主按钮只推进当前下一步/);
+  assert.match(pageSource, /保存中/);
+  assert.match(pageSource, /保存失败/);
 });
 
 test("success messages distinguish file writes, dry runs, and read-only actions", () => {

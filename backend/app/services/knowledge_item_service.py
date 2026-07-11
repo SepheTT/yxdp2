@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import re
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -34,6 +35,15 @@ ALLOWED_ITEM_TYPES = {
     "definition",
     "policy_constraint",
     "other",
+}
+
+SOURCE_GROUNDING_STOP_UNITS = {
+    "这份", "本文", "文档", "指南", "推荐", "意见", "什么", "哪些", "如何", "是否",
+    "相关", "进行", "可以", "应该", "注意", "问题", "内容", "介绍", "说明",
+}
+SOURCE_GROUNDING_STOP_PHRASES = {
+    "这份", "本文", "文档", "指南", "推荐意见", "什么", "哪些", "怎么", "如何", "是否",
+    "进行", "可以", "应该", "相关",
 }
 ALLOWED_MAX_EXECUTION_CLASSES = {
     "executable",
@@ -645,15 +655,43 @@ def import_workbench_run_to_knowledge_staging(
     owner_user_id: str = "system",
     dry_run: bool = False,
     expected_source_manifest_id: str | None = None,
+    accepted_subset: bool = False,
 ) -> dict[str, Any]:
     run_path = Path(run_dir)
-    quality = workbench.validate_pack(run_path)
-    if quality.get("go_qualified") is not True:
-        raise ValueError("workbench_pack_not_go_qualified")
-
     manifest = workbench.load_manifest(run_path)
-    artifacts = workbench.ensure_parsed_artifacts(run_path)
-    receipt = workbench.validate_raw_receipt(run_path, manifest)
+    scope_subset = accepted_subset and _text(manifest.get("artifact_mode")) == "scope_driven_v1"
+    if accepted_subset and not scope_subset:
+        raise ValueError("accepted_subset_requires_scope_driven_run")
+    if scope_subset:
+        coverage = load_json(run_path / "coverage_ledger.json")
+        if coverage.get("review_ready") is not True:
+            raise ValueError("coverage_not_review_ready")
+        quality = {
+            "go_qualified": False,
+            "source_doc_type": manifest.get("source_doc_type"),
+            "coverage_hash": coverage.get("coverage_hash"),
+            "accepted_subset": True,
+        }
+    else:
+        quality = workbench.validate_pack(run_path)
+        if quality.get("go_qualified") is not True:
+            raise ValueError("workbench_pack_not_go_qualified")
+    if scope_subset:
+        drafts = load_json(run_path / "knowledge_item_drafts.json")
+        capsule_drafts = load_json(run_path / "evidence_capsule_drafts.json")
+        routing = load_json(run_path / "usage_routing_report.json")
+        artifacts = {
+            "knowledge_items": list(drafts.get("items") or []),
+            "evidence_capsules": list(capsule_drafts.get("capsules") or []),
+            "usage_routes": list(routing.get("routes") or []),
+        }
+    else:
+        artifacts = workbench.ensure_parsed_artifacts(run_path)
+    receipt = (
+        {"distillation_output_hash": manifest.get("distillation_output_hash")}
+        if scope_subset
+        else workbench.validate_raw_receipt(run_path, manifest)
+    )
     decisions_payload = load_json(workbench.reviewer_decisions_path(run_path, manifest["source_id"]))
     decisions = decisions_payload.get("decisions") if isinstance(decisions_payload.get("decisions"), list) else []
     decisions_by_item_id = {
@@ -705,11 +743,18 @@ def import_workbench_run_to_knowledge_staging(
     skipped_merge: list[dict[str, Any]] = []
     skipped_revise: list[dict[str, Any]] = []
     skipped_missing_decision: list[dict[str, Any]] = []
-    accepted_only = _text(manifest.get("artifact_mode")) == "multi_unit_v1"
+    accepted_only = _text(manifest.get("artifact_mode")) == "multi_unit_v1" or scope_subset
 
     for item in items:
         if not isinstance(item, dict):
             continue
+        if scope_subset:
+            item = copy.deepcopy(item)
+            item["source_refs"] = [
+                {**ref, "quote_hash": quote_hash(ref.get("quote_text"))}
+                for ref in item.get("source_refs") or []
+                if isinstance(ref, dict)
+            ]
         workbench_item_id = _text(item.get("item_id"))
         decision = decisions_by_item_id.get(workbench_item_id)
         action = _text(decision.get("action") if isinstance(decision, dict) else "")
@@ -797,6 +842,7 @@ def import_workbench_run_to_knowledge_staging(
         "inserted_items": [],
         "updated_items": [],
         "preserved_review_status": [],
+        "downgraded_decision_drift": [],
         "rule_assets_inserted": 0,
         "rule_collections_inserted": 0,
         "items_by_execution_class": {},
@@ -804,6 +850,27 @@ def import_workbench_run_to_knowledge_staging(
         "items_by_type": {},
         "capsules_by_review_status": {},
     }
+    existing_collection_items = load_collection_items(conn, collection_id) if scope_subset else []
+    for existing_item in existing_collection_items:
+        normalized_payload = loads_json(existing_item.get("normalized_payload_json"), {})
+        workbench_meta = normalized_payload.get("_workbench") if isinstance(normalized_payload, dict) else {}
+        workbench_item_id = _text((workbench_meta or {}).get("workbench_item_id"))
+        action = _text((decisions_by_item_id.get(workbench_item_id) or {}).get("action"))
+        if action not in {"revise", "reject"}:
+            continue
+        report["downgraded_decision_drift"].append({"item_id": existing_item["item_id"], "action": action})
+
+    for item_row in built_items:
+        existing_identity = fetch_one(
+            conn,
+            "SELECT item_id, collection_id FROM knowledge_items WHERE item_id = %s",
+            (item_row["item_id"],),
+        )
+        if existing_identity and _text(existing_identity.get("collection_id")) != collection_id:
+            raise ValueError(
+                f"knowledge_item_collection_conflict:{item_row['item_id']}:{existing_identity.get('collection_id')}:{collection_id}"
+            )
+
     if dry_run:
         report["content_hash"] = compute_workbench_staging_collection_hash(collection_summary, built_capsules, built_items)
         report["item_count"] = len(built_items)
@@ -851,9 +918,26 @@ def import_workbench_run_to_knowledge_staging(
         ),
     )
 
+    for downgrade in report["downgraded_decision_drift"]:
+        existing = fetch_one(conn, "SELECT quality_flags_json FROM knowledge_items WHERE item_id = %s", (downgrade["item_id"],)) or {}
+        flags = loads_json(existing.get("quality_flags_json"), [])
+        if not isinstance(flags, list):
+            flags = []
+        if "content_decision_changed_after_staging" not in flags:
+            flags.append("content_decision_changed_after_staging")
+        execute(
+            conn,
+            "UPDATE knowledge_items SET review_status = 'needs_revision', stale = TRUE, quality_flags_json = %s, updated_at = %s WHERE item_id = %s",
+            (dumps_json(flags), now, downgrade["item_id"]),
+        )
+
     for item_row in built_items:
         existing = fetch_one(conn, "SELECT * FROM knowledge_items WHERE item_id = %s", (item_row["item_id"],))
         if existing:
+            if _text(existing.get("collection_id")) != collection_id:
+                raise ValueError(
+                    f"knowledge_item_collection_conflict:{item_row['item_id']}:{existing.get('collection_id')}:{collection_id}"
+                )
             if _text(existing.get("source_refs_hash")) != item_row["source_refs_hash"]:
                 raise ValueError(f"source_refs_hash_changed_same_collection:{item_row['item_id']}")
             item_row["review_status"] = _text(existing.get("review_status") or "pending")
@@ -1133,12 +1217,12 @@ def build_approved_source_grounding_candidates(
 
     scored: list[tuple[int, str, dict[str, Any]]] = []
     query_text = _text(query).lower()
-    query_terms = [term for term in query_text.split() if term]
+    query_units = source_grounding_query_units(query_text)
     for item in load_collection_items(conn, collection_id):
         if not _approved_source_grounding_item_is_consumable(conn, item):
             continue
         source_refs = loads_json(item.get("source_refs_json"), [])
-        score = _source_grounding_score(item, source_refs, query_text, query_terms)
+        score, matched_units = _source_grounding_match(item, source_refs, query_text, query_units)
         if query_text and score <= 0:
             continue
         scored.append(
@@ -1156,6 +1240,11 @@ def build_approved_source_grounding_candidates(
                     "review_status": item.get("review_status"),
                     "max_execution_class": item.get("max_execution_class"),
                     "score": score,
+                    "match_strength": {
+                        "matched_unit_count": len(matched_units),
+                        "query_unit_count": len(query_units),
+                        "coverage": round(len(matched_units) / len(query_units), 3) if query_units else 0.0,
+                    },
                 },
             )
         )
@@ -1233,34 +1322,77 @@ def _source_ref_matches_capsule(ref: dict[str, Any], capsule: dict[str, Any]) ->
     return stable_match and owner_match and _text(ref.get("quote_text")) == _text(capsule.get("quote_text"))
 
 
+def source_grounding_query_units(text: str) -> set[str]:
+    lowered = _text(text).lower()
+    for phrase in ("抗癫痫发作药物", "抗癫痫药物", "抗癫痫药"):
+        lowered = lowered.replace(phrase, " asm ")
+    units = {
+        token
+        for token in re.split(r"[^a-z0-9\u4e00-\u9fff]+", lowered)
+        if len(token) >= 3 and not re.fullmatch(r"[\u4e00-\u9fff]+", token)
+    }
+    stop_pattern = "|".join(sorted((re.escape(value) for value in SOURCE_GROUNDING_STOP_PHRASES), key=len, reverse=True))
+    raw_segments = re.findall(r"[a-z0-9\u4e00-\u9fff]+", lowered)
+    segments = [part for raw in raw_segments for part in (re.split(stop_pattern, raw) if stop_pattern else [raw])]
+    for segment in segments:
+        if len(segment) == 2:
+            units.add(segment)
+        elif len(segment) > 2:
+            units.update(segment[index : index + 2] for index in range(len(segment) - 1))
+    return {unit for unit in units if unit and unit not in SOURCE_GROUNDING_STOP_UNITS}
+
+
+def _source_grounding_match(
+    item: dict[str, Any],
+    source_refs: list[dict[str, Any]],
+    query_text: str,
+    query_units: set[str],
+) -> tuple[int, set[str]]:
+    if not query_text or not query_units:
+        return 0, set()
+    claim_parts = [
+        item.get("claim_text"),
+        item.get("item_type"),
+        dumps_json(loads_json(item.get("subject_json"), {})),
+    ]
+    claim_haystack = "\n".join(_text(part).lower() for part in claim_parts if part is not None)
+    claim_units = source_grounding_query_units(claim_haystack)
+    claim_matched = query_units.intersection(claim_units)
+    claim_minimum = max(2, (len(query_units) + 2) // 3)
+    if len(claim_matched) < claim_minimum:
+        return 0, claim_matched
+
+    haystack_parts = list(claim_parts)
+    for ref in source_refs:
+        haystack_parts.extend(
+            [
+                ref.get("section"),
+                ref.get("quote_text"),
+            ]
+        )
+    haystack = "\n".join(_text(part).lower() for part in haystack_parts if part is not None)
+    compact_haystack = re.sub(r"\s+", "", haystack)
+    matched = {unit for unit in query_units if unit in compact_haystack}
+    minimum = max(2, (2 * len(query_units) + 2) // 3)
+    if len(matched) < minimum:
+        return 0, matched
+    score = len(matched) + (3 if query_text in haystack else 0)
+    return score, matched
+
+
 def _source_grounding_score(
     item: dict[str, Any],
     source_refs: list[dict[str, Any]],
     query_text: str,
     query_terms: list[str],
 ) -> int:
-    if not query_text:
-        return 0
-    haystack_parts = [
-        item.get("claim_text"),
-        item.get("item_type"),
-        item.get("source_record_id"),
-        dumps_json(loads_json(item.get("subject_json"), {})),
-        dumps_json(loads_json(item.get("normalized_payload_json"), {})),
-    ]
-    for ref in source_refs:
-        haystack_parts.extend(
-            [
-                ref.get("doc_id"),
-                ref.get("doc_title"),
-                ref.get("section"),
-                ref.get("source_chunk_id"),
-                ref.get("quote_text"),
-            ]
-        )
-    haystack = "\n".join(_text(part).lower() for part in haystack_parts if part is not None)
-    score = 3 if query_text and query_text in haystack else 0
-    score += sum(1 for term in query_terms if term in haystack)
+    del query_terms
+    score, _matched = _source_grounding_match(
+        item,
+        source_refs,
+        query_text,
+        source_grounding_query_units(query_text),
+    )
     return score
 
 
@@ -1444,9 +1576,12 @@ def export_knowledge_item_reviewer_pack(conn: Any, collection_id: str) -> dict[s
         if not isinstance(quality_flags, list):
             quality_flags = []
         source_refs = loads_json(item.get("source_refs_json"), [])
+        normalized_payload = loads_json(item.get("normalized_payload_json"), {})
+        workbench_meta = normalized_payload.get("_workbench") if isinstance(normalized_payload, dict) else {}
         item_entries.append(
             {
                 "item_id": item.get("item_id"),
+                "workbench_item_id": _text((workbench_meta or {}).get("workbench_item_id")),
                 "stable_item_key": item.get("stable_item_key"),
                 "source_manifest_id": item.get("source_manifest_id"),
                 "source_record_id": item.get("source_record_id"),
@@ -2833,6 +2968,7 @@ __all__ = [
     "route_item_for_consumer",
     "set_capsule_review_status",
     "source_ref_complete",
+    "source_grounding_query_units",
     "source_ref_provenance_complete",
     "source_ref_from_capsule",
     "source_refs_provenance_complete",

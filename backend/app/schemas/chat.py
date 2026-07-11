@@ -42,6 +42,18 @@ class SendMessageRequest(BaseModel):
     pinned_inputs: Optional[Dict[str, str]] = None
 
 
+class DocumentFeedbackRequest(BaseModel):
+    case_type: Literal[
+        "missing_knowledge",
+        "knowledge_claim_incorrect",
+        "citation_mismatch",
+        "source_structure_error",
+        "answer_synthesis_error",
+        "outside_document",
+    ]
+    note: str = Field("", max_length=2000)
+
+
 class ResolvePinnedSessionRequest(BaseModel):
     skill_id: str
 
@@ -70,6 +82,7 @@ class ChatSessionResponse(BaseModel):
     default_skill_id: Optional[str] = None
     default_skill_name: Optional[str] = None
     default_skill_status: Optional[Literal["active", "unavailable"]] = None
+    document_context_json: Optional[str] = None
 
 
 class UpdateDefaultSkillRequest(BaseModel):

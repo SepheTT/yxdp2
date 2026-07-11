@@ -104,6 +104,7 @@ type ChatInputAreaProps = {
   messagesLength: number;
   canSubmit: boolean;
   hasUploadingFiles: boolean;
+  documentMode?: boolean;
 };
 
 // ─── ChatInputArea ──────────────────────────────────────────────────
@@ -131,6 +132,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
   messagesLength,
   canSubmit,
   hasUploadingFiles,
+  documentMode = false,
 }: ChatInputAreaProps) {
   // UI-only state — changes here only re-render this component
   const [modelOpen, setModelOpen] = useState(false);
@@ -172,6 +174,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
       <div className="mx-auto max-w-3xl">
         <div className="rounded-md border border-border bg-surface p-3 shadow-sm md:p-4">
           <div className="flex flex-wrap items-center gap-2">
+          {!documentMode ? <>
           {/* File attach button */}
           <Tooltip>
             <TooltipTrigger asChild>
@@ -356,10 +359,9 @@ const ChatInputArea = React.memo(function ChatInputArea({
               </Popover>
             </>
           )}
+          </> : <span className="text-xs font-medium text-muted-foreground">仅查询当前已绑定文档</span>}
 
-          <Separator orientation="vertical" className="mx-0.5 hidden h-5 md:block" />
-
-          {/* Clear context */}
+          {!documentMode ? <><Separator orientation="vertical" className="mx-0.5 hidden h-5 md:block" />
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
@@ -375,7 +377,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
               </Button>
             </TooltipTrigger>
             <TooltipContent>清除所有消息历史</TooltipContent>
-          </Tooltip>
+          </Tooltip></> : null}
         </div>
 
         {/* Attached files (new uploads) */}
@@ -450,7 +452,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
               value={input}
               onChange={onInputChange}
               onKeyDown={onKeyDown}
-              placeholder="输入消息，或先引用资料/插入能力提示..."
+              placeholder={documentMode ? "询问这份文档中的内容..." : "输入消息，或先引用资料/插入能力提示..."}
               rows={1}
               className="min-h-[88px] max-h-[220px] resize-none border-0 bg-transparent px-0 py-0 text-sm shadow-none focus-visible:ring-0"
             />

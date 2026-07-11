@@ -20,6 +20,7 @@ from app.services.document_distillation_pipeline import (
     confirm_distillation_scope,
     create_run_manifest,
     enqueue_document_distillation,
+    human_decision_progress,
     load_structure_artifacts,
     load_manifest as load_pipeline_manifest,
     prepare_preflight,
@@ -36,6 +37,14 @@ from app.services.document_distillation_operator import (
     run_operator_step,
 )
 from app.services.llm_registry_service import list_registry
+from app.services.knowledge_item_service import import_workbench_run_to_knowledge_staging
+from app.services.knowledge_item_service import (
+    apply_knowledge_item_review_decisions,
+    build_approved_source_grounding_candidates,
+    export_knowledge_item_reviewer_pack,
+)
+from app.services.chat_service import create_session
+from app.services.document_grounded_chat_service import list_remediation_cases, update_remediation_case
 from app.services.upload_service import resolve_uploaded_file_id, save_uploaded_files
 
 
@@ -110,6 +119,22 @@ class ScopeResolutionRequest(BaseModel):
     expected_structure_map_hash: str
     expected_scope_hash: str
     decisions: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class ApproveForChatRequest(BaseModel):
+    collection_id: str = Field(min_length=1)
+    item_ids: list[str] = Field(default_factory=list)
+    apply: bool = False
+
+
+class CreateDocumentChatRequest(BaseModel):
+    collection_id: str = Field(min_length=1)
+    model_name: Optional[str] = None
+
+
+class RemediationDispositionRequest(BaseModel):
+    status: str
+    note: str = ""
 
 
 def _api_error(status_code: int, code: str, message: str | None = None) -> HTTPException:
@@ -482,6 +507,18 @@ def api_document_distillation_review_items(
         raise _map_exception(exc) from exc
 
 
+@router.get("/runs/{run_id}/review-progress")
+def api_document_distillation_review_progress(
+    run_id: str,
+    _current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    del _current_user
+    try:
+        return _ok({"run_id": run_id, **human_decision_progress(_resolve_run_dir(run_id))})
+    except Exception as exc:  # noqa: BLE001
+        raise _map_exception(exc) from exc
+
+
 @router.get("/runs/{run_id}/review-items/{item_id}/evidence")
 def api_document_distillation_review_item_evidence(
     run_id: str,
@@ -497,7 +534,7 @@ def api_document_distillation_review_item_evidence(
         raise _map_exception(exc) from exc
 
 
-@router.post("/runs/{run_id}/content-decisions")
+@router.api_route("/runs/{run_id}/content-decisions", methods=["POST", "PATCH"])
 def api_document_distillation_content_decisions(
     run_id: str,
     payload: HumanContentDecisionsRequest,
@@ -510,8 +547,170 @@ def api_document_distillation_content_decisions(
         if manifest.get("artifact_mode") != SCOPE_ARTIFACT_MODE:
             raise DocumentDistillationError("legacy_coverage_unproven")
         result = save_human_content_decisions(run_dir, decisions, reviewer_id=current_user.user_id)
-        quality = validate_scope_run(run_dir) if manifest.get("artifact_mode") == SCOPE_ARTIFACT_MODE else validate_multi_unit_run(run_dir)
+        quality = validate_scope_run(run_dir) if result.get("complete") else None
         return _ok({"run_id": run_id, **result, "quality": quality})
+    except Exception as exc:  # noqa: BLE001
+        raise _map_exception(exc) from exc
+
+
+@router.post("/runs/{run_id}/sync-accepted-staging")
+def api_document_distillation_sync_accepted_staging(
+    run_id: str,
+    payload: ImportStagingRequest,
+    current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    try:
+        with get_conn() as conn:
+            result = import_workbench_run_to_knowledge_staging(
+                conn,
+                _resolve_run_dir(run_id),
+                collection_id=payload.collection_id,
+                owner_user_id=current_user.user_id,
+                dry_run=not payload.apply,
+                accepted_subset=True,
+            )
+            if payload.apply:
+                conn.commit()
+                result.update({"committed": True, "rolled_back": False})
+            else:
+                conn.rollback()
+                result.update({"committed": False, "rolled_back": True, "writes_db": False})
+        return _ok({"run_id": run_id, **result})
+    except Exception as exc:  # noqa: BLE001
+        raise _map_exception(exc) from exc
+
+
+@router.post("/runs/{run_id}/approve-for-chat")
+def api_document_distillation_approve_for_chat(
+    run_id: str,
+    payload: ApproveForChatRequest,
+    current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    try:
+        run_dir = _resolve_run_dir(run_id)
+        manifest = load_pipeline_manifest(run_dir)
+        with get_conn() as conn:
+            pack = export_knowledge_item_reviewer_pack(conn, payload.collection_id)
+            source_summary = (pack.get("collection") or {}).get("source_summary") or {}
+            if source_summary.get("source_id") != manifest.get("source_id"):
+                raise DocumentDistillationError("collection_run_mismatch")
+            selected = set(payload.item_ids)
+            items = [
+                item
+                for item in pack.get("items") or []
+                if item.get("item_id") in selected or item.get("workbench_item_id") in selected
+            ]
+            matched = {
+                selected_id
+                for item in items
+                for selected_id in (item.get("item_id"), item.get("workbench_item_id"))
+                if selected_id in selected
+            }
+            if not items or matched != selected:
+                raise DocumentDistillationError("approval_items_invalid")
+            decision_pack = {
+                "collection_id": payload.collection_id,
+                "source_manifest_id": (pack.get("collection") or {}).get("source_manifest_id"),
+                "reviewer_user_id": current_user.user_id,
+                "decisions": [
+                    {
+                        "item_id": item["item_id"],
+                        "decision": "approved",
+                        "review_note": "Approved for document Q&A; support-only; no hard finding.",
+                        "expected_collection_id": payload.collection_id,
+                        "expected_source_manifest_id": (pack.get("collection") or {}).get("source_manifest_id"),
+                        "expected_item_hash": (item.get("drift_guard") or {}).get("item_hash"),
+                        "expected_source_refs_hash": (item.get("drift_guard") or {}).get("source_refs_hash"),
+                    }
+                    for item in items
+                ],
+            }
+            result = apply_knowledge_item_review_decisions(conn, decision_pack, dry_run=not payload.apply)
+            if payload.apply:
+                conn.commit()
+                result["committed"] = True
+            else:
+                conn.rollback()
+                result.update({"committed": False, "rolled_back": True})
+        return _ok({"run_id": run_id, **result})
+    except Exception as exc:  # noqa: BLE001
+        raise _map_exception(exc) from exc
+
+
+@router.post("/runs/{run_id}/chat-session")
+def api_document_distillation_chat_session(
+    run_id: str,
+    payload: CreateDocumentChatRequest,
+    current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    try:
+        run_dir = _resolve_run_dir(run_id)
+        manifest = load_pipeline_manifest(run_dir)
+        scope = json.loads((run_dir / "scope_contract.json").read_text(encoding="utf-8"))
+        with get_conn() as conn:
+            collection = fetch_one(conn, "SELECT * FROM knowledge_item_collections WHERE collection_id = %s", (payload.collection_id,))
+            if not collection:
+                raise DocumentDistillationError("knowledge_collection_missing")
+            source_summary = json.loads(collection.get("source_summary_json") or "{}")
+            if source_summary.get("source_id") != manifest.get("source_id"):
+                raise DocumentDistillationError("collection_run_mismatch")
+            if not build_approved_source_grounding_candidates(conn, payload.collection_id, query="", limit=1):
+                raise DocumentDistillationError("approved_document_knowledge_required")
+            context = {
+                "context_type": "distilled_document_validation",
+                "run_id": run_id,
+                "collection_id": payload.collection_id,
+                "source_id": manifest.get("source_id"),
+                "source_title": manifest.get("source_title"),
+                "source_doc_type": manifest.get("source_doc_type"),
+                "source_manifest_id": source_summary.get("source_manifest_id"),
+                "scope_hash": scope.get("scope_hash"),
+                "distillation_output_hash": manifest.get("distillation_output_hash"),
+            }
+            session = create_session(
+                conn,
+                user_id=current_user.user_id,
+                title=f"问文档：{manifest.get('source_title') or manifest.get('source_id')}",
+                model_name=payload.model_name,
+                document_context=context,
+            )
+        return _ok(session)
+    except Exception as exc:  # noqa: BLE001
+        raise _map_exception(exc) from exc
+
+
+@router.get("/runs/{run_id}/remediation-cases")
+def api_document_distillation_remediation_cases(
+    run_id: str,
+    _current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    del _current_user
+    try:
+        _resolve_run_dir(run_id)
+        with get_conn() as conn:
+            rows = list_remediation_cases(conn, run_id)
+            conn.rollback()
+        return _ok({"run_id": run_id, "cases": rows})
+    except Exception as exc:  # noqa: BLE001
+        raise _map_exception(exc) from exc
+
+
+@router.patch("/runs/{run_id}/remediation-cases/{case_id}")
+def api_document_distillation_remediation_disposition(
+    run_id: str,
+    case_id: str,
+    payload: RemediationDispositionRequest,
+    current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    try:
+        _resolve_run_dir(run_id)
+        with get_conn() as conn:
+            result = update_remediation_case(conn, case_id, status=payload.status, note=payload.note, user_id=current_user.user_id)
+            if result.get("run_id") != run_id:
+                conn.rollback()
+                raise DocumentDistillationError("remediation_case_run_mismatch")
+            conn.commit()
+        return _ok(result)
     except Exception as exc:  # noqa: BLE001
         raise _map_exception(exc) from exc
 

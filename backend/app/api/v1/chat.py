@@ -110,6 +110,7 @@ from app.schemas.chat import (
     AIEditRequest,
     ChatSessionResponse,
     CreateSessionRequest,
+    DocumentFeedbackRequest,
     ResolvePinnedSessionRequest,
     SendMessageRequest,
     UpdateDefaultSkillRequest,
@@ -130,6 +131,7 @@ from app.services.chat_service import (
     list_sessions,
     update_session,
 )
+from app.services.document_grounded_chat_service import build_document_grounded_answer, create_remediation_case
 from app.services.general_run_event_service import list_general_run_events
 from app.services.general_run_lifecycle_service import (
     append_sandbox_force_close_events,
@@ -3347,6 +3349,98 @@ async def _handle_default_agent_turn(
             logger.debug("Failed to set default-agent session %s to idle", session_id)
 
 
+def _document_context(session: dict[str, Any]) -> dict[str, Any] | None:
+    raw = session.get("document_context_json")
+    if not raw:
+        return None
+    try:
+        value = json.loads(raw) if isinstance(raw, str) else raw
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(value, dict) or value.get("context_type") != "distilled_document_validation":
+        return None
+    return value
+
+
+async def _handle_document_grounded_turn(
+    *,
+    session_id: str,
+    session: dict[str, Any],
+    user_message: str,
+    user_id: str,
+) -> AsyncGenerator[str, None]:
+    context = _document_context(session)
+    if not context:
+        yield format_text_delta("文档上下文无效，已阻止本次回答。")
+        yield format_finish(finish_reason="error")
+        return
+    run_id = str(context.get("run_id") or "")
+    if not re.fullmatch(r"[A-Za-z0-9._-]+", run_id) or run_id in {".", ".."}:
+        yield format_text_delta("文档上下文无效，已阻止本次回答。")
+        yield format_finish(finish_reason="error")
+        return
+    root = Path(__file__).resolve().parents[4]
+    run_dir = (root / "storage" / "document-distillation-workbench" / run_id).resolve()
+    workbench_root = (root / "storage" / "document-distillation-workbench").resolve()
+    try:
+        run_dir.relative_to(workbench_root)
+    except ValueError:
+        yield format_text_delta("文档上下文无效，已阻止本次回答。")
+        yield format_finish(finish_reason="error")
+        return
+    with get_conn() as conn:
+        current = _require_session_owner(conn, session_id, user_id)
+        if _document_context(current) != context:
+            yield format_text_delta("文档上下文已变化，已阻止本次回答。")
+            yield format_finish(finish_reason="error")
+            return
+        result = build_document_grounded_answer(conn, context, user_message, run_dir)
+        assistant = append_message(
+            conn,
+            session_id,
+            "assistant",
+            result["answer_markdown"],
+            artifact_json=json.dumps({"document_grounded_answer": result}, ensure_ascii=False),
+        )
+    yield format_text_delta(result["answer_markdown"])
+    yield format_data_part([{"type": "document-grounded-answer", **result, "message_id": assistant["message_id"]}])
+    yield format_finish(finish_reason="stop")
+
+
+@router.post("/sessions/{session_id}/messages/{message_id}/document-feedback")
+def api_document_feedback(
+    session_id: str,
+    message_id: str,
+    req: DocumentFeedbackRequest,
+    user_id: str = Depends(get_user_id),
+) -> dict[str, Any]:
+    with get_conn() as conn:
+        session = _require_session_owner(conn, session_id, user_id)
+        context = _document_context(session)
+        if not context:
+            raise HTTPException(status_code=409, detail="document_context_required")
+        if message_id == "latest":
+            row = fetch_one(
+                conn,
+                "SELECT message_id FROM chat_messages WHERE session_id = %s AND role = 'assistant' ORDER BY seq DESC LIMIT 1",
+                (session_id,),
+            )
+            if not row:
+                raise HTTPException(status_code=404, detail="document_chat_message_not_found")
+            message_id = str(row["message_id"])
+        result = create_remediation_case(
+            conn,
+            context=context,
+            session_id=session_id,
+            message_id=message_id,
+            case_type=req.case_type,
+            note=req.note,
+            reported_by=user_id,
+        )
+        conn.commit()
+    return result
+
+
 @router.post("/sessions/{session_id}/messages")
 async def api_send_message(session_id: str, req: SendMessageRequest, request: Request, user_id: str = Depends(get_user_id)):
     settings = get_settings()
@@ -3461,6 +3555,20 @@ async def api_send_message(session_id: str, req: SendMessageRequest, request: Re
 
         loop = asyncio.get_running_loop()
         loop.run_in_executor(None, auto_generate_title, session_id, req.content)
+
+    document_context = _document_context(session)
+    if document_context:
+        if session.get("session_type") == "pinned_skill" or session.get("pinned_skill_id"):
+            raise HTTPException(status_code=409, detail="document_context_conflicts_with_pinned_skill")
+        return StreamingResponse(
+            _handle_document_grounded_turn(
+                session_id=session_id,
+                session=session,
+                user_message=req.content,
+                user_id=user_id,
+            ),
+            headers=data_stream_headers(),
+        )
 
     # ── Pinned skill session: dedicated executor ──────────────────
     if session.get("session_type") == "pinned_skill" and session.get("pinned_skill_id"):

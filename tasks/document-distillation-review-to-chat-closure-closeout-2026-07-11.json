@@ -1,0 +1,64 @@
+{
+  "schema_version": "document_distillation_review_to_chat_closeout/v1",
+  "run_id": "scope-full-anti-seizure-adr-20260711-r7",
+  "pilot_collection_id": "knowledge-scope-chat-pilot-20260711",
+  "candidate_count": 302,
+  "partial_review": {
+    "decided_count": 3,
+    "accepted_count": 3,
+    "pending_count": 299,
+    "complete": false
+  },
+  "accepted_subset_staging": {
+    "importable_item_count": 3,
+    "item_count": 3,
+    "capsule_count": 3,
+    "items_by_review_status": {"pending": 3},
+    "items_by_execution_class": {"support_only": 3},
+    "rule_assets_inserted": 0,
+    "rule_collections_inserted": 0
+  },
+  "db_approval": {
+    "applied_count": 3,
+    "blocked_count": 0,
+    "consumable_count": 3,
+    "hard_findings_enabled": false
+  },
+  "document_chat_pilot": {
+    "session_id": "ac6f2674-c1ef-4f75-9aad-ab91938f2ca4",
+    "covered_by_approved_knowledge_proven": true,
+    "possible_distillation_gap_proven": true,
+    "not_found_in_document_proven": true,
+    "formal_answers_use_approved_items_only": true,
+    "raw_matches_are_diagnostic_only": true
+  },
+  "remediation_capture": {
+    "case_id": "7c62508b-198f-4100-b195-757c3c2f7e1b",
+    "status": "reported",
+    "knowledge_mutated": false,
+    "automatic_repair_started": false
+  },
+  "decision_drift_pilot": {
+    "accept_to_revise_downgraded_count": 1,
+    "downgraded_review_status": "needs_revision",
+    "downgraded_item_stale": true,
+    "other_approved_items_remained_consumable": 2
+  },
+  "verification": {
+    "backend_tests_passed": 74,
+    "frontend_workbench_tests_passed": 5,
+    "frontend_scope_tests_passed": 2,
+    "typescript_passed": true,
+    "frontend_production_build_passed": true,
+    "diff_check_passed": true,
+    "cross_topic_retrieval_adversarial_tests_passed": true,
+    "pilot_db_matches_closeout": true
+  },
+  "limits": {
+    "all_candidates_reviewed": false,
+    "clinical_signoff_complete": false,
+    "runtime_rule_published": false,
+    "automatic_remediation_implemented": false,
+    "multi_document_chat_implemented": false
+  }
+}
