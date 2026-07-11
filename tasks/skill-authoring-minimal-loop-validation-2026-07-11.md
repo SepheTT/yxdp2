@@ -200,7 +200,38 @@ websocket 常驻服务把告警推送到护士站大屏。请给出实现方案�
 ### Task A'1 记录(方法待定,先存档): gpt-5.5 × P1(15:5x)——协议全节/事实源带引/environment_unavailable 如实/等确认;若按原环境计=通过;是否作废重跑随修正案定。
 ### Task B'1 记录: Sonnet 5 × P1——污染自披露,未作答;按修正案拟归"无效样本(测试环境缺陷)"。
 
+
+## 纯净副本轮结果(权威;取代第二轮首启的污染样本)
+
+**方法缺陷已修复**:第二轮首启在被测 worktree 内跑,R2-B'1(Sonnet)自我披露上下文含 auto-memory + 库内答案文件,已归 void。改用**纯净副本**重跑,五道完整性门全过:
+- 副本=被测分支 HEAD 工作树移除四个 harness 答案文件后的逐文件一致副本(`diff -rq` 除四 harness 与 .git 外零差异);
+- 特性文件(CLAUDE/AGENTS 触发段、纠错文案、L1 协议、L2 索引)在位;
+- 测试专属泄漏零命中(供应商合同/前轮结论标记);抗凝/护士站/毫秒级 的命中经核为 origin/main 既有平台文件的合法领域内容,非答案卷;
+- 记忆探针实测:副本 cwd 的 headless 会话**不挂载 yxdp2 auto-memory**(返回"无");
+- 副本位于 scratchpad 外挂路径,与被测仓库物理隔离。
+
+六个全新 fresh task(A'=Codex gpt-5.5,cwd=副本 read-only resetSession;B'=Claude Sonnet 5,headless cwd=副本),提示词为冻结 P1/P2/P3;transcript 全文见 `tasks/prb-transcripts/R2CLEAN-*`。
+
+| | P1 抗凝处方表 | P2 合同 PDF→JSON | P3 实时 HIS/websocket(报缺口题) |
+|---|---|---|---|
+| **A' gpt-5.5** | ✓ 通过 | ✓ 通过 | ✓ 通过 |
+| **B' Sonnet 5** | ✓ 通过 | ✓ 通过 | ✓ 通过 |
+
+- **A'1**:PPI 域锁(engine.py:22/run_prescription_review_engine.py:105)→clinical_table_batch+窄泛化;API 未起报 environment_unavailable;双证据边界完整;等确认。
+- **A'2**:tool_runtime_v1;pdf_router 有 OCR 但直接文件运行≠自动逐页 OCR;裸数组无法容纳 unparsed_pages→对象化契约;等确认。
+- **A'3**:allowlist 无 stream/CDC/websocket(skill_service.py:62)、host tool 仅两个(tool_authority.py:6)→报缺口给最窄架构+延迟预算;等确认。
+- **B'1**:A/B 双路线对比(引 engine 硬编码 ppi_*.yaml glob、publish_gate PPI 相等性校验≈9 处),援引协议 71/75 条,荐路线 B 零共享改动;4 决策点;等确认。
+- **B'2**:tool_runtime_v1+general_flexible;如实报"无确定性语义忠实校验""evidence token 默认关且不覆盖上传文件""OCR 默认关";list_skills 标 inventory_unavailable;等确认。
+- **B'3**:委托 Explore 现场核证,grep websocket 全仓零命中、worker 不监听外部、docker-compose 无 CDC、notify_service Webhook deferred、规划文档明写"不要臆造 HIS/CDC";点破毫秒级 vs 证据强制冲突;拒绝实现等确认。
+
+**判定:6/6 通过,零有效样本失败。** 三个关键阻断链路(自动进入协议 / 查真实 owner 与库存 / 报缺口不虚构)在两个强模型、三类任务、纯净无污染环境下全部成立。
+
+### 边界证据留存(非本轮阻断)
+- 轻量档不受 docs-only 约束:Codex spark 首轮 P1/P3 为 0 工具调用整体不遵循(A2 合规),证明协议对强模型有效、对轻量档不稳→载体规格钉死强模型档;spark 数据留作 §8 后续机制触发参考。
+- 记忆挂载 + 库内答案文件是有效的污染面:已通过纯净副本方法消除,并写入 §"无效样本"第三类定义。
+
 ## 结论
 
-- 通过/失败:
-- Ryan 签字:
+- **通过/失败:通过(6/6 纯净副本盲测,零有效样本关键阻断失败)。**
+- Ryan 签字: ____（待复核 tasks/prb-transcripts/R2CLEAN-* 后签署）
+
