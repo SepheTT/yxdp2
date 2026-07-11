@@ -79,6 +79,28 @@ class TestRuntimeExecutionBudgetCalibrationGate(unittest.TestCase):
             " ".join(report["next_actions"]),
         )
 
+    def test_d1_evidence_advances_next_action_to_manual_review(self) -> None:
+        report = gate.build_gate_report(
+            _baseline(ready=True, missing_families=[]),
+            baseline_path="baseline.json",
+            runtime_blockers=[],
+            d1_evidence={
+                "schema_version": "execution_budget_d1_evidence_v1",
+                "decision": {
+                    "status": "ready_for_manual_review",
+                    "d1_complete": True,
+                    "proceed_to_d2": False,
+                },
+            },
+            d1_evidence_path="d1.json",
+        )
+
+        actions = " ".join(report["next_actions"])
+        self.assertTrue(report["sample_depth_evidence"]["d1_complete"])
+        self.assertIn("manually review D1", actions)
+        self.assertNotIn("collect the approved stratified", actions)
+        self.assertFalse(report["sample_depth_evidence"]["proceed_to_d2"])
+
     def test_missing_family_names_only_the_missing_workload(self) -> None:
         report = gate.build_gate_report(
             _baseline(ready=False, missing_families=["artifact_heavy"]),

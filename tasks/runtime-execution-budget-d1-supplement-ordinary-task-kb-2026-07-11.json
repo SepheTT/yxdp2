@@ -1,0 +1,61 @@
+{
+  "run_purpose": "execution_budget_shadow_d1",
+  "sample_id": "d1-ordinary-task-kb-supplement",
+  "run_id": "349f9dae-b31b-4d02-99fe-3b392fa50a56",
+  "skill_id": "74939910-8767-44d3-9b85-3fa782ad9c6b",
+  "skill_name": "领域调研助手（Task Tools 试点）",
+  "skill_version_id": "cae06e75-0b1c-4e7f-8c07-4d7bcdead0e6",
+  "runtime_mode": "deep_agent",
+  "execution_protocol": "tool_runtime_v1",
+  "shadow_family": "ordinary_tool_runtime",
+  "status": "success",
+  "error_text": null,
+  "raised_error": null,
+  "duration_ms": 17198,
+  "artifact_count": 0,
+  "execution_budget_shadow": {
+    "schema_version": "execution_budget_shadow_v1",
+    "mode": "observe_only",
+    "enforcement_changed": false,
+    "resolution": {
+      "schema_version": "execution_budget_shadow_v1",
+      "runtime_mode": "deep_agent",
+      "execution_protocol": "tool_runtime_v1",
+      "applicable": true,
+      "source": "legacy_max_steps",
+      "enforcement_mode": "legacy_aggregate_shadow",
+      "configured_profile": null,
+      "configured_max_steps": 300,
+      "legacy_steps_hard": 300,
+      "llm_rounds_hard": 306,
+      "code_executions_shadow_hard": null,
+      "child_skill_runs_hard": 2,
+      "warnings": []
+    },
+    "usage": {
+      "legacy_tool_calls_executed": 5,
+      "llm_rounds": 6,
+      "frame_total_tool_calls": 5,
+      "work_tool_calls": 2,
+      "task_ops": 3,
+      "discovery_ops": 0,
+      "child_skill_calls": 0,
+      "unknown_tool_calls": 0,
+      "tool_results_succeeded": 5,
+      "tool_results_failed": 0,
+      "novel_work_result_count": 2,
+      "repeated_work_result_count": 0,
+      "runtime_internal_ops_observed": 1,
+      "trace_steps_total": 6
+    },
+    "classification": {
+      "model_tool_source": "runtime_tool_set",
+      "internal_ops_source": "trace_steps_minus_traced_model_steps",
+      "quality": "exact_model_calls_best_effort_internal_ops"
+    }
+  },
+  "acceptance": {
+    "passed": true,
+    "reasons": []
+  }
+}

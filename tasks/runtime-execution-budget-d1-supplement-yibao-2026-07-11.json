@@ -1,0 +1,64 @@
+{
+  "run_purpose": "execution_budget_shadow_d1",
+  "sample_id": "d1-clinical-yibao-structured-supplement",
+  "run_id": "ec3650d4-fb0f-42e5-b76f-76f1556a9ab0",
+  "skill_id": "a7f7744b-5129-43ff-9d76-d363a891b529",
+  "skill_name": "医保申诉",
+  "skill_version_id": "562c24bf-e777-46ae-b0f2-acbf749e7e9e",
+  "runtime_mode": "deep_agent",
+  "execution_protocol": "tool_runtime_v1",
+  "shadow_family": "clinical_contract",
+  "status": "failed",
+  "error_text": "yibao appeal finalize failed during yibao_validate_result_finalize: exit_code=1; wrote /work/validation.json valid=False",
+  "raised_error": "DeepAgentError: yibao appeal finalize failed during yibao_validate_result_finalize: exit_code=1; wrote /work/validation.json valid=False",
+  "duration_ms": 180542,
+  "artifact_count": 0,
+  "execution_budget_shadow": {
+    "schema_version": "execution_budget_shadow_v1",
+    "mode": "observe_only",
+    "enforcement_changed": false,
+    "resolution": {
+      "schema_version": "execution_budget_shadow_v1",
+      "runtime_mode": "deep_agent",
+      "execution_protocol": "tool_runtime_v1",
+      "applicable": true,
+      "source": "legacy_max_steps",
+      "enforcement_mode": "legacy_aggregate_shadow",
+      "configured_profile": null,
+      "configured_max_steps": 300,
+      "legacy_steps_hard": 300,
+      "llm_rounds_hard": 306,
+      "code_executions_shadow_hard": null,
+      "child_skill_runs_hard": 2,
+      "warnings": []
+    },
+    "usage": {
+      "legacy_tool_calls_executed": 46,
+      "llm_rounds": 37,
+      "frame_total_tool_calls": 46,
+      "work_tool_calls": 46,
+      "task_ops": 0,
+      "discovery_ops": 0,
+      "child_skill_calls": 0,
+      "unknown_tool_calls": 0,
+      "tool_results_succeeded": 42,
+      "tool_results_failed": 4,
+      "novel_work_result_count": 40,
+      "repeated_work_result_count": 2,
+      "runtime_internal_ops_observed": 7,
+      "trace_steps_total": 53
+    },
+    "classification": {
+      "model_tool_source": "runtime_tool_set",
+      "internal_ops_source": "trace_steps_minus_traced_model_steps",
+      "quality": "exact_model_calls_best_effort_internal_ops"
+    }
+  },
+  "acceptance": {
+    "passed": false,
+    "reasons": [
+      "run_not_successful",
+      "required_artifact_missing"
+    ]
+  }
+}

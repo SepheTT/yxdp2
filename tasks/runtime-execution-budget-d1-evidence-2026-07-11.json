@@ -1,0 +1,858 @@
+{
+  "schema_version": "execution_budget_d1_evidence_v1",
+  "generated_at": "2026-07-10T17:43:48.203784+00:00",
+  "writes_db": false,
+  "sources": {
+    "batch": "tasks/runtime-execution-budget-d1-batch-2026-07-11.json",
+    "supplements": [
+      "tasks/runtime-execution-budget-d1-supplement-yibao-2026-07-11.json",
+      "tasks/runtime-execution-budget-d1-supplement-ppi-v2-2026-07-11.json",
+      "tasks/runtime-execution-budget-d1-supplement-yibao-terminal-2026-07-11.json",
+      "tasks/runtime-execution-budget-d1-supplement-ordinary-task-kb-2026-07-11.json"
+    ],
+    "baseline": "tasks/runtime-execution-budget-baseline-d1-2026-07-11.json"
+  },
+  "decision": {
+    "status": "ready_for_manual_review",
+    "d1_complete": true,
+    "proceed_to_d2": false,
+    "profile_values_frozen": false,
+    "proceed_to_a1b": false,
+    "reason": "d1_top_level_targets_and_artifact_checks_passed_manual_review_required"
+  },
+  "top_level_sampling": {
+    "target": 16,
+    "accepted": 18,
+    "target_met": true,
+    "attempts": 21,
+    "failed_attempts": 3,
+    "failure_rate": 0.142857,
+    "accepted_by_family": {
+      "default_agent": 4,
+      "ordinary_tool_runtime": 5,
+      "artifact_heavy": 4,
+      "clinical_contract": 5
+    },
+    "batch_receipt_complete": false,
+    "supplement_accepted": 3
+  },
+  "family_metrics": {
+    "default_agent": {
+      "accepted_samples": 4,
+      "distinct_skills": 1,
+      "work_tool_calls": {
+        "count": 4,
+        "min": 0,
+        "p50": 0,
+        "p95": 0,
+        "max": 0,
+        "mean": 0.0
+      },
+      "llm_rounds": {
+        "count": 4,
+        "min": 1,
+        "p50": 2,
+        "p95": 3,
+        "max": 3,
+        "mean": 2.25
+      },
+      "duration_ms": {
+        "count": 4,
+        "min": 3409,
+        "p50": 8906,
+        "p95": 22325,
+        "max": 22325,
+        "mean": 11604.25
+      }
+    },
+    "ordinary_tool_runtime": {
+      "accepted_samples": 5,
+      "distinct_skills": 4,
+      "work_tool_calls": {
+        "count": 5,
+        "min": 2,
+        "p50": 4,
+        "p95": 10,
+        "max": 10,
+        "mean": 5.2
+      },
+      "llm_rounds": {
+        "count": 5,
+        "min": 3,
+        "p50": 6,
+        "p95": 11,
+        "max": 11,
+        "mean": 6.4
+      },
+      "duration_ms": {
+        "count": 5,
+        "min": 11335,
+        "p50": 17198,
+        "p95": 68892,
+        "max": 68892,
+        "mean": 30408.0
+      }
+    },
+    "artifact_heavy": {
+      "accepted_samples": 4,
+      "distinct_skills": 4,
+      "work_tool_calls": {
+        "count": 4,
+        "min": 6,
+        "p50": 30,
+        "p95": 39,
+        "max": 39,
+        "mean": 26.5
+      },
+      "llm_rounds": {
+        "count": 4,
+        "min": 5,
+        "p50": 22,
+        "p95": 29,
+        "max": 29,
+        "mean": 19.75
+      },
+      "duration_ms": {
+        "count": 4,
+        "min": 12268,
+        "p50": 148570,
+        "p95": 195032,
+        "max": 195032,
+        "mean": 131542.25
+      }
+    },
+    "clinical_contract": {
+      "accepted_samples": 5,
+      "distinct_skills": 4,
+      "work_tool_calls": {
+        "count": 5,
+        "min": 12,
+        "p50": 16,
+        "p95": 60,
+        "max": 60,
+        "mean": 24.2
+      },
+      "llm_rounds": {
+        "count": 5,
+        "min": 8,
+        "p50": 13,
+        "p95": 47,
+        "max": 47,
+        "mean": 18.8
+      },
+      "duration_ms": {
+        "count": 5,
+        "min": 66069,
+        "p50": 76607,
+        "p95": 229914,
+        "max": 229914,
+        "mean": 105203.6
+      }
+    }
+  },
+  "stratification": {
+    "checks": {
+      "default_direct": true,
+      "default_task": true,
+      "default_discovery": true,
+      "default_child": true,
+      "ordinary_retrieval": true,
+      "ordinary_file_output": true,
+      "ordinary_task_and_work_mixed": true,
+      "artifact_pptx": true,
+      "artifact_xlsx": true,
+      "artifact_third_format": true,
+      "clinical_ppi": true,
+      "clinical_chart_qc": true,
+      "clinical_yibao_or_prescription": true
+    },
+    "all_passed": true,
+    "artifact_formats": [
+      "html",
+      "json",
+      "pptx",
+      "xlsx"
+    ],
+    "clinical_skills": [
+      "PPI-Single Agentic点评",
+      "PPI-Single Agentic点评V2",
+      "医保申诉",
+      "病历质控new"
+    ]
+  },
+  "accepted_samples": [
+    {
+      "sample_id": "d1-default-direct",
+      "family": "default_agent",
+      "run_id": "9ed64b45-7f66-4453-b3ac-aa07baac354f",
+      "skill_name": "Default Agent Chat",
+      "status": "success",
+      "duration_ms": 3409,
+      "work_tool_calls": 0,
+      "task_ops": 0,
+      "discovery_ops": 0,
+      "child_skill_calls": 0,
+      "llm_rounds": 1,
+      "tool_results_failed": 0,
+      "artifacts": [],
+      "passed": true,
+      "errors": []
+    },
+    {
+      "sample_id": "d1-default-task-plan",
+      "family": "default_agent",
+      "run_id": "f14235dc-861c-43cb-b91b-64876729b6c7",
+      "skill_name": "Default Agent Chat",
+      "status": "success",
+      "duration_ms": 11777,
+      "work_tool_calls": 0,
+      "task_ops": 6,
+      "discovery_ops": 0,
+      "child_skill_calls": 0,
+      "llm_rounds": 3,
+      "tool_results_failed": 0,
+      "artifacts": [],
+      "passed": true,
+      "errors": []
+    },
+    {
+      "sample_id": "d1-default-discovery",
+      "family": "default_agent",
+      "run_id": "40ea4659-78a5-4df6-97ee-c9120945001d",
+      "skill_name": "Default Agent Chat",
+      "status": "success",
+      "duration_ms": 8906,
+      "work_tool_calls": 0,
+      "task_ops": 0,
+      "discovery_ops": 1,
+      "child_skill_calls": 0,
+      "llm_rounds": 2,
+      "tool_results_failed": 0,
+      "artifacts": [],
+      "passed": true,
+      "errors": []
+    },
+    {
+      "sample_id": "d1-default-child",
+      "family": "default_agent",
+      "run_id": "73fb3baf-8f41-4642-88cd-aeb9ca22e57f",
+      "skill_name": "Default Agent Chat",
+      "status": "success",
+      "duration_ms": 22325,
+      "work_tool_calls": 0,
+      "task_ops": 0,
+      "discovery_ops": 1,
+      "child_skill_calls": 1,
+      "llm_rounds": 3,
+      "tool_results_failed": 0,
+      "artifacts": [],
+      "passed": true,
+      "errors": []
+    },
+    {
+      "sample_id": "d1-ordinary-kb-policy",
+      "family": "ordinary_tool_runtime",
+      "run_id": "23dbb995-a8a3-4f73-837c-7d702552229e",
+      "skill_name": "Search KB Evidence Token Demo",
+      "status": "success",
+      "duration_ms": 11335,
+      "work_tool_calls": 2,
+      "task_ops": 0,
+      "discovery_ops": 0,
+      "child_skill_calls": 0,
+      "llm_rounds": 3,
+      "tool_results_failed": 0,
+      "artifacts": [
+        {
+          "name": "result.json",
+          "size_bytes": 1425,
+          "sha256": "a41699d1b7747bb21c3262ebc576f8852de475740ac1fcf5ef179844a3e6128d",
+          "format": "json",
+          "passed": true,
+          "checks": [
+            "file_exists",
+            "non_empty",
+            "recorded_size_matches",
+            "json_parse"
+          ],
+          "errors": [],
+          "contract_validation": null
+        }
+      ],
+      "passed": true,
+      "errors": []
+    },
+    {
+      "sample_id": "d1-ordinary-kb-runtime",
+      "family": "ordinary_tool_runtime",
+      "run_id": "ed654094-0b1b-4867-a2dc-c3594305665d",
+      "skill_name": "Search KB Evidence Token Demo",
+      "status": "success",
+      "duration_ms": 13420,
+      "work_tool_calls": 4,
+      "task_ops": 0,
+      "discovery_ops": 0,
+      "child_skill_calls": 0,
+      "llm_rounds": 4,
+      "tool_results_failed": 0,
+      "artifacts": [
+        {
+          "name": "result.json",
+          "size_bytes": 1280,
+          "sha256": "6b7b0f05ccd9c1081f600c275279700d8247d53db18905e7da30eb9848e5d576",
+          "format": "json",
+          "passed": true,
+          "checks": [
+            "file_exists",
+            "non_empty",
+            "recorded_size_matches",
+            "json_parse"
+          ],
+          "errors": [],
+          "contract_validation": null
+        }
+      ],
+      "passed": true,
+      "errors": []
+    },
+    {
+      "sample_id": "d1-ordinary-web",
+      "family": "ordinary_tool_runtime",
+      "run_id": "4ccace5c-d48a-4d63-8f30-228671eb77d9",
+      "skill_name": "Web Search Smoke Researcher",
+      "status": "success",
+      "duration_ms": 41195,
+      "work_tool_calls": 10,
+      "task_ops": 0,
+      "discovery_ops": 0,
+      "child_skill_calls": 0,
+      "llm_rounds": 11,
+      "tool_results_failed": 5,
+      "artifacts": [],
+      "passed": true,
+      "errors": []
+    },
+    {
+      "sample_id": "d1-ordinary-diagram",
+      "family": "ordinary_tool_runtime",
+      "run_id": "4485c121-5806-4c23-987a-4ef13b6b7610",
+      "skill_name": "architecture-diagram",
+      "status": "success",
+      "duration_ms": 68892,
+      "work_tool_calls": 8,
+      "task_ops": 0,
+      "discovery_ops": 0,
+      "child_skill_calls": 0,
+      "llm_rounds": 8,
+      "tool_results_failed": 1,
+      "artifacts": [
+        {
+          "name": "architecture.html",
+          "size_bytes": 11273,
+          "sha256": "ca5d5b44075425aa68cf7ed96010eae2fa8462cf48c0d9deece1039f6c5bdbc9",
+          "format": "html",
+          "passed": true,
+          "checks": [
+            "file_exists",
+            "non_empty",
+            "recorded_size_matches",
+            "html_root"
+          ],
+          "errors": [],
+          "contract_validation": null
+        }
+      ],
+      "passed": true,
+      "errors": []
+    },
+    {
+      "sample_id": "d1-artifact-pptx",
+      "family": "artifact_heavy",
+      "run_id": "bda743c3-bdf6-4a7d-a06c-559465b11eed",
+      "skill_name": "pptx-generator2",
+      "status": "success",
+      "duration_ms": 148570,
+      "work_tool_calls": 30,
+      "task_ops": 0,
+      "discovery_ops": 0,
+      "child_skill_calls": 0,
+      "llm_rounds": 23,
+      "tool_results_failed": 4,
+      "artifacts": [
+        {
+          "name": "presentation.pptx",
+          "size_bytes": 177467,
+          "sha256": "e50f747d3e707c361390b8a327f8fdc9ca37f71a6d3db7479fc047c098fa4626",
+          "format": "pptx",
+          "passed": true,
+          "checks": [
+            "file_exists",
+            "non_empty",
+            "recorded_size_matches",
+            "zip_crc",
+            "office_root_member"
+          ],
+          "errors": [],
+          "contract_validation": null
+        }
+      ],
+      "passed": true,
+      "errors": []
+    },
+    {
+      "sample_id": "d1-artifact-xlsx",
+      "family": "artifact_heavy",
+      "run_id": "e87f07f0-e3e6-432e-b8ef-c6ecc6eeb34f",
+      "skill_name": "minimax-xlsx",
+      "status": "success",
+      "duration_ms": 170299,
+      "work_tool_calls": 39,
+      "task_ops": 0,
+      "discovery_ops": 0,
+      "child_skill_calls": 0,
+      "llm_rounds": 29,
+      "tool_results_failed": 4,
+      "artifacts": [
+        {
+          "name": "run_data.xlsx",
+          "size_bytes": 4676,
+          "sha256": "66f37111fea827e2fe13e50ce2f14e3c601ed6f0391253dd5732dc62d2aca12e",
+          "format": "xlsx",
+          "passed": true,
+          "checks": [
+            "file_exists",
+            "non_empty",
+            "recorded_size_matches",
+            "zip_crc",
+            "office_root_member"
+          ],
+          "errors": [],
+          "contract_validation": null
+        }
+      ],
+      "passed": true,
+      "errors": []
+    },
+    {
+      "sample_id": "d1-artifact-medication-table",
+      "family": "artifact_heavy",
+      "run_id": "27d51e10-661b-47b4-b0b4-6f825706d5c8",
+      "skill_name": "Medication Table File Check Spike",
+      "status": "success",
+      "duration_ms": 12268,
+      "work_tool_calls": 6,
+      "task_ops": 0,
+      "discovery_ops": 0,
+      "child_skill_calls": 0,
+      "llm_rounds": 5,
+      "tool_results_failed": 0,
+      "artifacts": [
+        {
+          "name": "result.json",
+          "size_bytes": 1020,
+          "sha256": "8c900107d51cd5749085a9f833f9fe28fd565133eaac266d82b537d173c10e3b",
+          "format": "json",
+          "passed": true,
+          "checks": [
+            "file_exists",
+            "non_empty",
+            "recorded_size_matches",
+            "json_parse"
+          ],
+          "errors": [],
+          "contract_validation": null
+        }
+      ],
+      "passed": true,
+      "errors": []
+    },
+    {
+      "sample_id": "d1-artifact-html-ppt",
+      "family": "artifact_heavy",
+      "run_id": "0b2e457c-212f-47bb-a175-fb4e85417801",
+      "skill_name": "html-ppt",
+      "status": "success",
+      "duration_ms": 195032,
+      "work_tool_calls": 31,
+      "task_ops": 0,
+      "discovery_ops": 0,
+      "child_skill_calls": 0,
+      "llm_rounds": 22,
+      "tool_results_failed": 4,
+      "artifacts": [
+        {
+          "name": "shadow-metrics.html",
+          "size_bytes": 25143,
+          "sha256": "2915239048941ff5887968de34ed5df7980074fc15637c4583c5893eaa7a9c78",
+          "format": "html",
+          "passed": true,
+          "checks": [
+            "file_exists",
+            "non_empty",
+            "recorded_size_matches",
+            "html_root"
+          ],
+          "errors": [],
+          "contract_validation": null
+        }
+      ],
+      "passed": true,
+      "errors": []
+    },
+    {
+      "sample_id": "d1-clinical-ppi-indication",
+      "family": "clinical_contract",
+      "run_id": "60ad6796-4ab2-4df0-afde-3b0c34a4a05f",
+      "skill_name": "PPI-Single Agentic点评",
+      "status": "success",
+      "duration_ms": 76607,
+      "work_tool_calls": 18,
+      "task_ops": 0,
+      "discovery_ops": 0,
+      "child_skill_calls": 0,
+      "llm_rounds": 13,
+      "tool_results_failed": 0,
+      "artifacts": [
+        {
+          "name": "result.json",
+          "size_bytes": 3596,
+          "sha256": "b4bd7f624489cf5722676d13410d64d6b3e7f8897c068bbe91e28f4b06b96a54",
+          "format": "json",
+          "passed": true,
+          "checks": [
+            "file_exists",
+            "non_empty",
+            "recorded_size_matches",
+            "json_parse",
+            "contract_validation"
+          ],
+          "errors": [],
+          "contract_validation": {
+            "validator": "storage/skill-templates/ppi-single-agentic/scripts/validate_result.py",
+            "passed": true,
+            "errors": []
+          }
+        }
+      ],
+      "passed": true,
+      "errors": []
+    },
+    {
+      "sample_id": "d1-clinical-ppi-ddi",
+      "family": "clinical_contract",
+      "run_id": "556dee06-2224-410a-9808-91ecb8f41332",
+      "skill_name": "PPI-Single Agentic点评",
+      "status": "success",
+      "duration_ms": 66069,
+      "work_tool_calls": 15,
+      "task_ops": 0,
+      "discovery_ops": 0,
+      "child_skill_calls": 0,
+      "llm_rounds": 12,
+      "tool_results_failed": 0,
+      "artifacts": [
+        {
+          "name": "result.json",
+          "size_bytes": 7552,
+          "sha256": "551df94e4921a2801af8344c96390d250c1d5036a12b40b58e5ab00620433502",
+          "format": "json",
+          "passed": true,
+          "checks": [
+            "file_exists",
+            "non_empty",
+            "recorded_size_matches",
+            "json_parse",
+            "contract_validation"
+          ],
+          "errors": [],
+          "contract_validation": {
+            "validator": "storage/skill-templates/ppi-single-agentic/scripts/validate_result.py",
+            "passed": true,
+            "errors": []
+          }
+        }
+      ],
+      "passed": true,
+      "errors": []
+    },
+    {
+      "sample_id": "d1-clinical-chart-qc",
+      "family": "clinical_contract",
+      "run_id": "314ed02e-d7e2-45e0-9b59-2eaa35d6141b",
+      "skill_name": "病历质控new",
+      "status": "success",
+      "duration_ms": 83518,
+      "work_tool_calls": 12,
+      "task_ops": 0,
+      "discovery_ops": 0,
+      "child_skill_calls": 0,
+      "llm_rounds": 8,
+      "tool_results_failed": 1,
+      "artifacts": [
+        {
+          "name": "report.md",
+          "size_bytes": 5994,
+          "sha256": "0ddea3a7cc68318040cd92482e464444e7eb112e7b286f7dc09052a58ea0a6f1",
+          "format": "md",
+          "passed": true,
+          "checks": [
+            "file_exists",
+            "non_empty",
+            "recorded_size_matches",
+            "utf8_text",
+            "runtime_contract_publishable"
+          ],
+          "errors": [],
+          "contract_validation": {
+            "validator": "runtime:document_report_autofill",
+            "passed": true,
+            "contract_error_count": 0,
+            "contract_warning_count": 0
+          }
+        }
+      ],
+      "passed": true,
+      "errors": []
+    },
+    {
+      "sample_id": "d1-clinical-ppi-v2-route-supplement",
+      "family": "clinical_contract",
+      "run_id": "3c8421c3-0909-44df-b450-b9d59245a9c8",
+      "skill_name": "PPI-Single Agentic点评V2",
+      "status": "success",
+      "duration_ms": 69910,
+      "work_tool_calls": 16,
+      "task_ops": 0,
+      "discovery_ops": 0,
+      "child_skill_calls": 0,
+      "llm_rounds": 14,
+      "tool_results_failed": 0,
+      "artifacts": [
+        {
+          "name": "result.json",
+          "size_bytes": 5934,
+          "sha256": "ad6e91ddca614b5a27bf121f27ebe62b3aa58b77c313f5765e3c65f47600f6fc",
+          "format": "json",
+          "passed": true,
+          "checks": [
+            "file_exists",
+            "non_empty",
+            "recorded_size_matches",
+            "json_parse",
+            "contract_validation"
+          ],
+          "errors": [],
+          "contract_validation": {
+            "validator": "storage/skill-templates/ppi-single-agentic-v2/scripts/validate_result.py",
+            "passed": true,
+            "errors": []
+          }
+        }
+      ],
+      "passed": true,
+      "errors": []
+    },
+    {
+      "sample_id": "d1-clinical-yibao-terminal-artifacts-supplement",
+      "family": "clinical_contract",
+      "run_id": "3c54791a-be26-4b82-9dd5-fb06da8d7b50",
+      "skill_name": "医保申诉",
+      "status": "success",
+      "duration_ms": 229914,
+      "work_tool_calls": 60,
+      "task_ops": 0,
+      "discovery_ops": 0,
+      "child_skill_calls": 0,
+      "llm_rounds": 47,
+      "tool_results_failed": 6,
+      "artifacts": [
+        {
+          "name": "yibao_appeal_result.json",
+          "size_bytes": 4581,
+          "sha256": "8831a81a6919e3c71dbf14e397e0765db553fc47636dd47d03a9997577119ed8",
+          "format": "json",
+          "passed": true,
+          "checks": [
+            "file_exists",
+            "non_empty",
+            "recorded_size_matches",
+            "json_parse",
+            "runtime_contract_publishable"
+          ],
+          "errors": [],
+          "contract_validation": {
+            "validator": "runtime:yibao_finalize",
+            "passed": true,
+            "validate_exit_code": 0,
+            "assemble_exit_code": 0,
+            "schema_version": "yibao_appeal_result/v1"
+          }
+        },
+        {
+          "name": "audit_result.json",
+          "size_bytes": 2657,
+          "sha256": "205b088511525fa7a77b1ca202136e90a4327235e8f3680be529c61762422a05",
+          "format": "json",
+          "passed": true,
+          "checks": [
+            "file_exists",
+            "non_empty",
+            "recorded_size_matches",
+            "json_parse",
+            "runtime_contract_publishable"
+          ],
+          "errors": [],
+          "contract_validation": {
+            "validator": "runtime:yibao_finalize",
+            "passed": true,
+            "validate_exit_code": 0,
+            "assemble_exit_code": 0,
+            "schema_version": "yibao_appeal_result/v1"
+          }
+        },
+        {
+          "name": "医保自查报告.md",
+          "size_bytes": 1651,
+          "sha256": "d45d9f7c8f3033c7cb9054529616cf815ac2b7d8de1400f5572ab4e8283efb63",
+          "format": "md",
+          "passed": true,
+          "checks": [
+            "file_exists",
+            "non_empty",
+            "recorded_size_matches",
+            "utf8_text",
+            "runtime_contract_publishable"
+          ],
+          "errors": [],
+          "contract_validation": {
+            "validator": "runtime:yibao_finalize",
+            "passed": true,
+            "validate_exit_code": 0,
+            "assemble_exit_code": 0,
+            "schema_version": "yibao_appeal_result/v1"
+          }
+        }
+      ],
+      "passed": true,
+      "errors": []
+    },
+    {
+      "sample_id": "d1-ordinary-task-kb-supplement",
+      "family": "ordinary_tool_runtime",
+      "run_id": "349f9dae-b31b-4d02-99fe-3b392fa50a56",
+      "skill_name": "领域调研助手（Task Tools 试点）",
+      "status": "success",
+      "duration_ms": 17198,
+      "work_tool_calls": 2,
+      "task_ops": 3,
+      "discovery_ops": 0,
+      "child_skill_calls": 0,
+      "llm_rounds": 6,
+      "tool_results_failed": 0,
+      "artifacts": [],
+      "passed": true,
+      "errors": []
+    }
+  ],
+  "failed_attempts": [
+    {
+      "sample_id": "d1-clinical-yibao",
+      "family": "clinical_contract",
+      "attempt_number": 1,
+      "run_id": "37d42344-d449-465c-9409-0e0677535130",
+      "skill_name": "医保申诉",
+      "status": "failed",
+      "error_text": "yibao appeal finalize failed during yibao_validate_result_finalize: exit_code=1; wrote /work/validation.json valid=False",
+      "work_tool_calls": 52,
+      "llm_rounds": 40,
+      "tool_results_failed": 3
+    },
+    {
+      "sample_id": "d1-clinical-yibao",
+      "family": "clinical_contract",
+      "attempt_number": 2,
+      "run_id": "efcba805-0d1c-422b-8fd5-a8beb89612df",
+      "skill_name": "医保申诉",
+      "status": "failed",
+      "error_text": "yibao appeal finalize failed: /output/audit_result.json is required",
+      "work_tool_calls": 28,
+      "llm_rounds": 22,
+      "tool_results_failed": 0
+    },
+    {
+      "sample_id": "d1-clinical-yibao-structured-supplement",
+      "family": "clinical_contract",
+      "attempt_number": 1,
+      "run_id": "ec3650d4-fb0f-42e5-b76f-76f1556a9ab0",
+      "skill_name": "医保申诉",
+      "status": "failed",
+      "error_text": "yibao appeal finalize failed during yibao_validate_result_finalize: exit_code=1; wrote /work/validation.json valid=False",
+      "work_tool_calls": 46,
+      "llm_rounds": 37,
+      "tool_results_failed": 4
+    }
+  ],
+  "failure_summary": {
+    "by_skill": {
+      "医保申诉": 3
+    },
+    "yibao_attempts": 4,
+    "yibao_failures": 3,
+    "yibao_terminal_contract_failure_rate": 0.75,
+    "yibao_success_after_explicit_terminal_artifact_prompt": true
+  },
+  "derived_child_runs": [
+    {
+      "run_id": "2538a029-87d3-4f49-98c8-41a8a16c0b45",
+      "parent_run_id": "73fb3baf-8f41-4642-88cd-aeb9ca22e57f",
+      "run_purpose": "agent_child_skill",
+      "status": "success",
+      "skill_name": "Search KB Evidence Token Demo",
+      "shadow_family": "ordinary_tool_runtime",
+      "work_tool_calls": 2,
+      "llm_rounds": 3,
+      "counting_rule": "observed_but_excluded_from_top_level_d1_target"
+    }
+  ],
+  "counting_note": "Derived child runs are retained in the all-runtime baseline but excluded from the 16 planned top-level D1 sample target.",
+  "artifact_validation": {
+    "artifact_count": 14,
+    "failed_sample_count": 0,
+    "all_passed": true,
+    "absolute_paths_committed": false
+  },
+  "baseline_coverage": {
+    "ready": true,
+    "exact_success_shadow_family_counts": {
+      "default_agent": 5,
+      "ordinary_tool_runtime": 8,
+      "artifact_heavy": 5,
+      "clinical_contract": 6
+    },
+    "exact_success_shadow_family_work_sample_counts": {
+      "default_agent": 0,
+      "ordinary_tool_runtime": 7,
+      "artifact_heavy": 5,
+      "clinical_contract": 6
+    },
+    "exact_success_shadow_family_work_call_counts": {
+      "default_agent": 0,
+      "ordinary_tool_runtime": 29,
+      "artifact_heavy": 127,
+      "clinical_contract": 135
+    },
+    "missing_families": []
+  },
+  "limitations": [
+    "D1 estimates variance, repeatability, and execution cost; it does not produce profile candidates.",
+    "Nearest-rank P95 at four new samples per family is the maximum and is not calibration evidence.",
+    "The first three Yibao attempts failed terminal contracts; the fourth succeeded on the same synthetic SQLite fixture after the prompt explicitly required all terminal artifacts, indicating prompt-sensitive completion behavior.",
+    "D2 requires a separate manual decision and remains disabled."
+  ],
+  "validation_errors": [],
+  "next_actions": [
+    "manually review D1 workload diversity, variance, cost, and all retained failures",
+    "review and harden Yibao terminal-artifact prompting before approving the clinical D2 stratum",
+    "approve or amend the D2 sampling manifest in a separate decision; do not freeze profiles or enable A1b"
+  ]
+}

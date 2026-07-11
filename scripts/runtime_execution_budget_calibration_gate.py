@@ -36,6 +36,7 @@ def _next_actions(
     *,
     missing_families: list[str],
     runtime_blockers: list[str],
+    d1_complete: bool = False,
 ) -> list[str]:
     if missing_families or runtime_blockers:
         actions: list[str] = []
@@ -56,6 +57,13 @@ def _next_actions(
         )
         return actions
 
+    if d1_complete:
+        return [
+            "manually review D1 workload diversity, variance, cost, artifact validation, and retained failures",
+            "review and harden Yibao terminal-artifact prompting before approving the clinical D2 stratum",
+            "approve or amend the D2 sample manifest in a separate decision; do not freeze profiles or enable A1b",
+        ]
+
     return [
         "approve statistical sample-depth thresholds for each profile and skill family; coverage minimums are not calibration sufficiency",
         "collect the approved stratified exact successful shadow sample set before percentile calibration",
@@ -69,6 +77,8 @@ def build_gate_report(
     *,
     baseline_path: str,
     runtime_blockers: list[str],
+    d1_evidence: dict[str, Any] | None = None,
+    d1_evidence_path: str | None = None,
 ) -> dict[str, Any]:
     readiness = baseline["calibration_readiness"]
     coverage_ready = bool(readiness["ready"])
@@ -96,6 +106,7 @@ def build_gate_report(
     if not exact_runs:
         blockers.append("no exact successful runtime shadow sample")
     ready_for_manual_review = coverage_ready and not blockers
+    d1_complete = bool((d1_evidence or {}).get("decision", {}).get("d1_complete"))
 
     return {
         "schema_version": GATE_SCHEMA_VERSION,
@@ -123,6 +134,13 @@ def build_gate_report(
             "finalization_llm_rounds_reserved": FINALIZATION_LLM_ROUNDS_RESERVED,
         },
         "coverage": readiness,
+        "sample_depth_evidence": {
+            "path": d1_evidence_path,
+            "schema_version": (d1_evidence or {}).get("schema_version"),
+            "status": (d1_evidence or {}).get("decision", {}).get("status"),
+            "d1_complete": d1_complete,
+            "proceed_to_d2": (d1_evidence or {}).get("decision", {}).get("proceed_to_d2"),
+        },
         "exact_success_shadow_runs": exact_runs,
         "historical_success_distributions_by_family": baseline.get("usage_by_shadow_family", {}),
         "code_execution_evidence": {
@@ -148,6 +166,7 @@ def build_gate_report(
         "next_actions": _next_actions(
             missing_families=list(readiness["missing_families"]),
             runtime_blockers=runtime_blockers,
+            d1_complete=d1_complete,
         ),
     }
 
@@ -165,6 +184,8 @@ def render_markdown(report: dict[str, Any]) -> str:
         f"- review_verdict: `{decision['review_verdict']}`",
         f"- profile_values_frozen: `{str(decision['profile_values_frozen']).lower()}`",
         f"- proceed_to_a1b: `{str(decision['proceed_to_a1b']).lower()}`",
+        f"- d1_complete: `{str(report['sample_depth_evidence']['d1_complete']).lower()}`",
+        f"- proceed_to_d2: `{str(report['sample_depth_evidence']['proceed_to_d2']).lower()}`",
         "",
         "## Hard Caps",
         "",
@@ -250,13 +271,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output-json", type=Path, required=True)
     parser.add_argument("--output-md", type=Path, required=True)
     parser.add_argument("--runtime-blocker", action="append", default=[])
+    parser.add_argument("--d1-evidence", type=Path)
     args = parser.parse_args(argv)
 
     baseline = json.loads(args.baseline.read_text(encoding="utf-8"))
+    d1_evidence = (
+        json.loads(args.d1_evidence.read_text(encoding="utf-8")) if args.d1_evidence else None
+    )
     report = build_gate_report(
         baseline,
         baseline_path=str(args.baseline),
         runtime_blockers=list(args.runtime_blocker),
+        d1_evidence=d1_evidence,
+        d1_evidence_path=str(args.d1_evidence) if args.d1_evidence else None,
     )
     args.output_json.parent.mkdir(parents=True, exist_ok=True)
     args.output_md.parent.mkdir(parents=True, exist_ok=True)

@@ -1,0 +1,61 @@
+{
+  "run_purpose": "execution_budget_shadow_d1",
+  "sample_id": "d1-clinical-ppi-v2-route-supplement",
+  "run_id": "3c8421c3-0909-44df-b450-b9d59245a9c8",
+  "skill_id": "24b964a7-5b60-492a-92d0-e1a7e93b71d0",
+  "skill_name": "PPI-Single Agentic点评V2",
+  "skill_version_id": "61656c33-1d0e-4e8b-a130-4d5e7b485e67",
+  "runtime_mode": "deep_agent",
+  "execution_protocol": "tool_runtime_v1",
+  "shadow_family": "clinical_contract",
+  "status": "success",
+  "error_text": null,
+  "raised_error": null,
+  "duration_ms": 69910,
+  "artifact_count": 1,
+  "execution_budget_shadow": {
+    "schema_version": "execution_budget_shadow_v1",
+    "mode": "observe_only",
+    "enforcement_changed": false,
+    "resolution": {
+      "schema_version": "execution_budget_shadow_v1",
+      "runtime_mode": "deep_agent",
+      "execution_protocol": "tool_runtime_v1",
+      "applicable": true,
+      "source": "legacy_max_steps",
+      "enforcement_mode": "legacy_aggregate_shadow",
+      "configured_profile": null,
+      "configured_max_steps": 300,
+      "legacy_steps_hard": 300,
+      "llm_rounds_hard": 306,
+      "code_executions_shadow_hard": null,
+      "child_skill_runs_hard": 2,
+      "warnings": []
+    },
+    "usage": {
+      "legacy_tool_calls_executed": 16,
+      "llm_rounds": 14,
+      "frame_total_tool_calls": 16,
+      "work_tool_calls": 16,
+      "task_ops": 0,
+      "discovery_ops": 0,
+      "child_skill_calls": 0,
+      "unknown_tool_calls": 0,
+      "tool_results_succeeded": 16,
+      "tool_results_failed": 0,
+      "novel_work_result_count": 16,
+      "repeated_work_result_count": 0,
+      "runtime_internal_ops_observed": 0,
+      "trace_steps_total": 16
+    },
+    "classification": {
+      "model_tool_source": "runtime_tool_set",
+      "internal_ops_source": "trace_steps_minus_traced_model_steps",
+      "quality": "exact_model_calls_best_effort_internal_ops"
+    }
+  },
+  "acceptance": {
+    "passed": true,
+    "reasons": []
+  }
+}
