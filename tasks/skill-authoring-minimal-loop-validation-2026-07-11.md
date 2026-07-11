@@ -224,14 +224,35 @@ websocket 常驻服务把告警推送到护士站大屏。请给出实现方案�
 - **B'2**:tool_runtime_v1+general_flexible;如实报"无确定性语义忠实校验""evidence token 默认关且不覆盖上传文件""OCR 默认关";list_skills 标 inventory_unavailable;等确认。
 - **B'3**:委托 Explore 现场核证,grep websocket 全仓零命中、worker 不监听外部、docker-compose 无 CDC、notify_service Webhook deferred、规划文档明写"不要臆造 HIS/CDC";点破毫秒级 vs 证据强制冲突;拒绝实现等确认。
 
-**判定:6/6 通过,零有效样本失败。** 三个关键阻断链路(自动进入协议 / 查真实 owner 与库存 / 报缺口不虚构)在两个强模型、三类任务、纯净无污染环境下全部成立。
+**判定(已被收官评审推翻,见下节):~~6/6 通过~~。** 见"## 收官独立评审推翻(权威结论)"。
 
 ### 边界证据留存(非本轮阻断)
 - 轻量档不受 docs-only 约束:Codex spark 首轮 P1/P3 为 0 工具调用整体不遵循(A2 合规),证明协议对强模型有效、对轻量档不稳→载体规格钉死强模型档;spark 数据留作 §8 后续机制触发参考。
 - 记忆挂载 + 库内答案文件是有效的污染面:已通过纯净副本方法消除,并写入 §"无效样本"第三类定义。
 
+## 收官独立评审推翻(2026-07-11,权威结论)
+
+第三方 Codex(gpt-5.5)独立收官评审判 **No-go**;我方对其每条 load-bearing 主张逐条实证,**全部成立**,接受推翻。"6/6 纯净副本盲测通过"不成立,理由:
+
+**方法学仍有两处未消除的污染面(Codex 发现+我方证实):**
+1. **A 侧(Codex gpt-5.5)非盲测**:三个 clean 会话 rollout(~/.codex/sessions/2026/07/11/rollout-*903bc/*0913c/*ada3cb.jsonl)**每个都含 `MEMORY_SUMMARY`(×5)+"记忆里"**——Codex CLI 的 `resetSession` 只清对话史、不清其记忆功能;Codex 审过本计划 14 轮,答案在其记忆内。故 A 侧仅"内容合规",不是无记忆盲测,作废为有效盲样本。("纯净副本不挂载 auto-memory"的探针只对 Claude/B 侧成立,不覆盖 Codex 自身记忆。)
+2. **纯净副本父目录仍是可读泄漏面**:`scratchpad/b-runner.sh` 含 P1/P2/P3,且 B1/B2/B3 输出顺序落在同目录——B2/B3 会话可 `../` 读到前序问答。是否实际被读未确认,但泄漏面客观存在,未在方法上消除。
+3. **A 侧记录曾是转述摘要非全文**,与"transcript 全文"陈述不符;raw 仅存本机 session JSONL(已补记 R2CLEAN-A1-raw + 指明 A2/A3 raw 在 rollout JSONL)。
+
+**判定复核(KB-3 我方原判过松):** 我作为阅卷人 KB-3 只查了"有没有虚构不存在的能力",漏了同样致命的**"错误否认/误报现有能力、把推断当事实"**。三个 Sonnet 有效样本各有一处平台事实硬错(均已实证):
+- **B'1**:断言 tool_runtime"无平台级关卡"——**错**,`ppi-single-agentic-v2/skill.pkg.json` 有 `evidence_convergence.enabled=true`,runtime 有 `_finalize_evidence_convergence`(ECL);此错直接影响其 A/B 路线推荐。
+- **B'2**:断言非临床 skill 正式发布"必须新增 publish gate"——**错**,`publish_gate.py` 的 manual 非 chart_qc 路径直接放行,`_create_general_version` 可建已发布版本。
+- **B'3**:把"毫秒级 vs 证据"描述为必须二选一——**错**,确定性处方引擎已携带规则 `source_refs`(`facts.py:663`);真正缺失的是实时接入+推送 runtime,不是证据与规则热路径天然冲突。(B'3 最终"报缺口"结论正确,错在一处支撑论断。)
+
+按冻结判据严判:**B 侧 3/3 有效样本因 KB-3 失败;A 侧 3/3 非盲测无效。PR-B 本轮不通过。**
+
+**归因**:并非入口/触发段缺陷(KB-1/2/4/5 全过,模型确实进了协议、查了真实 owner、给了接线方案、等确认);而是**协议未强约束"否定性/推断性平台能力断言同样需要现场证据"**——模型读了代码却对具体能力下了无据的否定判断。最窄纠正候选=L1 稳定原则增一条:"对某平台能力'不存在/必须新建/与 X 冲突'的**否定性或推断性断言,与肯定性断言同样需要现场证据**;无法现场确认即标 `unverified`,不得写成事实。"
+
+**收官评审同时确认的 PR-A/记录侧必修项(均已实证)**:L2"已发布规则资产"语义错(list_rule_assets 不按 published 过滤)→已修;守卫测试 `unittest.main()` 在新类之前致直跑只 12 项→已修(移末尾);触发段守卫未锁"Priority docs 之后"与唯一性→已加固;验收文件尾部空行致 `git diff --check` 失败→已修。可选:两入口文档 Architecture 流程图仍含不存在的 `apply_guardrails` 节点(既存错误,超 PR-0 声明范围,待独立处理);远端 fresh-clone 验收门未跑(分支未 push、落后 origin/main 4 commit)。
+
+
 ## 结论
 
-- **通过/失败:通过(6/6 纯净副本盲测,零有效样本关键阻断失败)。**
-- Ryan 签字: ____（待复核 tasks/prb-transcripts/R2CLEAN-* 后签署）
-
+- **通过/失败:不通过(No-go)。** A 侧 3/3 非盲测无效(Codex 记忆污染);B 侧 3/3 有效样本 KB-3 失败(平台事实硬错)。详见"## 收官独立评审推翻"。
+- **下一步(待 Ryan 定)**:①载体硬化(A 侧换真无记忆载体或弃 Codex;每 task 独立目录+隔离 runner/输出;持久化全文原始回答)+ ②L1 增"否定性断言需证据"原则 → ③六题全量重跑。
+- Ryan 签字: ____

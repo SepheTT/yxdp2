@@ -298,10 +298,6 @@ class TestSkillAuthoringDocs(unittest.TestCase):
         self.assertEqual(rows["finding_without_evidence"]["harness_native_coverage"], "not_covered")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TestRepoEntryFactualCorrections(unittest.TestCase):
     """Guard tests for tasks/repo-entry-factual-corrections-plan-2026-07-11.md.
 
@@ -395,10 +391,22 @@ class TestSkillAuthoringEntryProtocol(unittest.TestCase):
     def test_entry_files_contain_skill_authoring_trigger_before_commands(self) -> None:
         for path in self.ENTRY_FILES:
             content = path.read_text(encoding="utf-8")
-            self.assertIn("### Skill Authoring", content, f"{path.name} missing trigger section")
+            self.assertEqual(
+                content.count("### Skill Authoring"),
+                1,
+                f"{path.name}: trigger section must appear exactly once",
+            )
             self.assertIn("docs/skill-authoring/SKILL_CREATION_PROTOCOL.md", content)
+            trigger_at = content.index("### Skill Authoring")
+            # Must sit after the Priority docs block and before Commands, i.e. in
+            # the header region a model reads before any operating instructions.
             self.assertLess(
-                content.index("### Skill Authoring"),
+                content.index("Priority docs"),
+                trigger_at,
+                f"{path.name}: trigger must appear after Priority docs",
+            )
+            self.assertLess(
+                trigger_at,
                 content.index("## Commands"),
                 f"{path.name}: trigger must appear before Commands",
             )
@@ -487,3 +495,7 @@ class TestSkillAuthoringEntryProtocol(unittest.TestCase):
     def test_sources_doc_declares_navigation_not_mirror(self) -> None:
         content = self.SOURCES.read_text(encoding="utf-8")
         self.assertIn("不是能力事实镜像", content)
+
+
+if __name__ == "__main__":
+    unittest.main()
