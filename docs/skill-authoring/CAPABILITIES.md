@@ -1,5 +1,12 @@
 # Skill Authoring Capabilities
 
+Scope: this file is a historical authoring checkpoint snapshot covering part of
+the skill families (primarily the `tool_runtime_v1` harness track). 它不是全平台能力事实源。
+Its `status` / `recommendation` values are candidate hints from the checkpoint
+era — always re-verify against the live owners listed in
+[SKILL_CAPABILITY_SOURCES.md](SKILL_CAPABILITY_SOURCES.md) and the current
+environment before relying on them.
+
 This file records code-backed capabilities for strong LLM authors. The
 machine-readable catalog below is intentionally conservative: every code anchor
 uses a file path plus a symbol or stable text key, not a bare line number.

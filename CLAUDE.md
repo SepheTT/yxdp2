@@ -12,6 +12,12 @@ Pharmacy Review MVP (药学点评系统) — an evidence-constrained medication 
 1. `00_READ_FIRST_FOR_CODER_CLAUDE.md` — highest priority developer guide
 2. `METHOD_DISTILLATION_AND_EVIDENCE_RUNTIME.md` — canonical architecture spec (Method Distillation + Evidence-constrained Runtime)
 
+### Skill Authoring
+
+当任务涉及创建、改造、迁移、评估或接线 skill 时,在修改生产文件前必须先读
+`docs/skill-authoring/SKILL_CREATION_PROTOCOL.md`,按其中流程查询实时平台能力与资产,
+提交接线方案并等待用户确认。查不到的能力必须报告为缺口,不得猜测或自创平台机制。
+
 ## Commands
 
 ### Backend
@@ -145,8 +151,8 @@ REDIS_URL=redis://127.0.0.1:6379
 
 ## Conventions
 
-- **Evidence constraint:** Non-`insufficient_info` findings without evidence → `status=blocked`. Enforced in `apply_guardrails` and `bind_evidence`.
-- **Audit fields** required on every workflow run: `method_version`, `method_source_doc_id`, `method_compile_hash`, `retrieval_trace`
+- **Evidence enforcement is runtime-specific:** case-review findings use the graph evidence binding/validation path (`qc_verifier/rule_gate.py:check_evidence_integrity`, called inside `bind_evidence`); tool-runtime text citations (`tool_runtime/kb_citation_audit.py`), structured result contracts (`tool_runtime/evidence_contract.py`), and Evidence Tokens (`tool_runtime/evidence_tokens.py`) have separate validators. When changing a skill, identify and verify the selected runtime's actual evidence mechanism and failure semantics.
+- **Audit metadata is runtime- and lifecycle-specific:** verify the selected runtime's persisted run/audit fields, and separately verify skill-version/package provenance and publish-gate requirements; do not assume one universal four-field run contract.
 - **Commit messages:** conventional format `feat:`, `fix:`, `chore:`
 - **Output structure:** 问题点 + 触发条件 + 推理链路 + 证据段落 + 建议动作
 - **Method Studio → Runtime:** "Skill" in code maps to "Method" in architecture docs. Skill Studio = Method Studio.

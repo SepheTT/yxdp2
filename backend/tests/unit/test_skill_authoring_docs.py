@@ -298,5 +298,226 @@ class TestSkillAuthoringDocs(unittest.TestCase):
         self.assertEqual(rows["finding_without_evidence"]["harness_native_coverage"], "not_covered")
 
 
+class TestRepoEntryFactualCorrections(unittest.TestCase):
+    """Guard tests for tasks/repo-entry-factual-corrections-plan-2026-07-11.md.
+
+    CLAUDE.md / AGENTS.md are the highest-priority fact entry points for strong
+    models. These tests pin two corrections and prevent regression to the old
+    absolutized wording that was falsified against runtime code.
+    """
+
+    ENTRY_FILES = (ROOT / "CLAUDE.md", ROOT / "AGENTS.md")
+
+    def _entry_contents(self) -> list[tuple[Path, str]]:
+        return [(path, path.read_text(encoding="utf-8")) for path in self.ENTRY_FILES]
+
+    def test_old_absolutized_evidence_and_audit_claims_are_gone(self) -> None:
+        banned = (
+            "Enforced in `apply_guardrails` and `bind_evidence`",
+            "required on every workflow run",
+        )
+        for path, content in self._entry_contents():
+            for phrase in banned:
+                self.assertNotIn(
+                    phrase,
+                    content,
+                    f"{path.name} still contains falsified absolutized claim: {phrase!r}",
+                )
+
+    def test_runtime_specific_evidence_and_audit_wording_present_in_both(self) -> None:
+        required = (
+            "Evidence enforcement is runtime-specific",
+            "Audit metadata is runtime- and lifecycle-specific",
+        )
+        for path, content in self._entry_contents():
+            for phrase in required:
+                self.assertIn(
+                    phrase,
+                    content,
+                    f"{path.name} is missing corrected wording: {phrase!r}",
+                )
+
+    def test_corrected_wording_identical_across_entry_files(self) -> None:
+        def _extract(content: str, marker: str) -> str:
+            for line in content.splitlines():
+                if marker in line:
+                    return line.strip()
+            return ""
+
+        markers = (
+            "Evidence enforcement is runtime-specific",
+            "Audit metadata is runtime- and lifecycle-specific",
+        )
+        claude = (self.ENTRY_FILES[0]).read_text(encoding="utf-8")
+        agents = (self.ENTRY_FILES[1]).read_text(encoding="utf-8")
+        for marker in markers:
+            self.assertEqual(
+                _extract(claude, marker),
+                _extract(agents, marker),
+                f"corrected line for {marker!r} diverges between CLAUDE.md and AGENTS.md",
+            )
+
+    def test_agents_md_unique_ops_and_safety_sections_intact(self) -> None:
+        content = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+        required = (
+            "start-local-stack",
+            "Colima",
+            "chart_qc_0603",
+            "storage/dev-processes",
+            "Chart-QC Flow Validation",
+        )
+        for phrase in required:
+            self.assertIn(
+                phrase,
+                content,
+                f"AGENTS.md unique ops/safety content lost: {phrase!r}",
+            )
+
+
+class TestSkillAuthoringEntryProtocol(unittest.TestCase):
+    """Guard tests for tasks/skill-authoring-minimal-loop-plan-2026-07-11.md PR-A.
+
+    L1 protocol + L2 thin source index + entry triggers. L2 must stay a
+    navigation table (owners/queries/failure semantics), never a status
+    mirror; these tests keep its anchors, routes and flags resolvable.
+    """
+
+    PROTOCOL = DOC_DIR / "SKILL_CREATION_PROTOCOL.md"
+    SOURCES = DOC_DIR / "SKILL_CAPABILITY_SOURCES.md"
+    README = DOC_DIR / "README.md"
+    CAPS = DOC_DIR / "CAPABILITIES.md"
+    ENTRY_FILES = (ROOT / "CLAUDE.md", ROOT / "AGENTS.md")
+
+    def test_entry_files_contain_skill_authoring_trigger_before_commands(self) -> None:
+        for path in self.ENTRY_FILES:
+            content = path.read_text(encoding="utf-8")
+            self.assertEqual(
+                content.count("### Skill Authoring"),
+                1,
+                f"{path.name}: trigger section must appear exactly once",
+            )
+            self.assertIn("docs/skill-authoring/SKILL_CREATION_PROTOCOL.md", content)
+            trigger_at = content.index("### Skill Authoring")
+            # Must sit after the Priority docs block and before Commands, i.e. in
+            # the header region a model reads before any operating instructions.
+            self.assertLess(
+                content.index("Priority docs"),
+                trigger_at,
+                f"{path.name}: trigger must appear after Priority docs",
+            )
+            self.assertLess(
+                trigger_at,
+                content.index("## Commands"),
+                f"{path.name}: trigger must appear before Commands",
+            )
+
+    def test_protocol_contains_discipline_sentences(self) -> None:
+        content = self.PROTOCOL.read_text(encoding="utf-8")
+        for phrase in (
+            "未确认前不得进入实现",
+            "报告为缺口",
+            "接线方案",
+        ):
+            self.assertIn(phrase, content, f"protocol missing discipline phrase: {phrase!r}")
+
+    def test_protocol_requires_evidence_for_negative_and_conflict_claims(self) -> None:
+        """Guard the principle added after PR-B round-1 KB-3 failures.
+
+        Strong models still made unsupported *negative*/exclusionary platform
+        claims (no gate exists / must build new / conflicts with X) despite
+        reading code. This sentence must not be deleted or weakened: it must
+        keep requiring live evidence for affirmative, negative AND conflict
+        claims, and mandate an `unverified` marker when unconfirmed.
+        """
+        content = self.PROTOCOL.read_text(encoding="utf-8")
+        for phrase in (
+            "肯定、否定和冲突性断言",
+            "现场 owner、调用点或 API 证据",
+            "unverified",
+            "排他性结论",
+        ):
+            self.assertIn(
+                phrase,
+                content,
+                f"protocol missing evidence-for-negative-claims guard: {phrase!r}",
+            )
+
+    def test_readme_links_protocol_and_sources_before_family_start_here(self) -> None:
+        content = self.README.read_text(encoding="utf-8")
+        self.assertIn("SKILL_CREATION_PROTOCOL.md", content)
+        self.assertIn("SKILL_CAPABILITY_SOURCES.md", content)
+        self.assertIn("Start Here (tool_runtime_v1 family)", content)
+        self.assertLess(
+            content.index("SKILL_CREATION_PROTOCOL.md"),
+            content.index("Start Here (tool_runtime_v1 family)"),
+            "global protocol links must precede family-specific Start Here",
+        )
+
+    def test_capabilities_header_scoped_as_partial_family_checkpoint(self) -> None:
+        content = self.CAPS.read_text(encoding="utf-8")
+        head = "\n".join(content.splitlines()[:30])
+        self.assertIn("checkpoint", head.lower())
+        self.assertIn("不是全平台能力事实源", head)
+
+    # --- L2 anchor / route / flag resolution -------------------------------
+
+    def _sources_tokens(self) -> list[str]:
+        content = self.SOURCES.read_text(encoding="utf-8")
+        return re.findall(r"`([^`]+)`", content)
+
+    def test_sources_owner_paths_and_symbols_resolve(self) -> None:
+        known_roots = ("backend/", "docs/", "storage/", "scripts/", "frontend/")
+        for token in self._sources_tokens():
+            if token.startswith(("GET ", "POST ", "PUT ", "DELETE ")):
+                continue
+            if token.startswith(".claude/"):
+                # local dev workflow files may be absent from version control
+                continue
+            if ":" in token and token.split(":", 1)[0].endswith(".py"):
+                rel, symbol = token.split(":", 1)
+                path = ROOT / rel
+                self.assertTrue(path.is_file(), f"L2 owner file missing: {rel}")
+                self.assertTrue(
+                    _anchor_symbol_resolves(path, symbol),
+                    f"L2 owner symbol does not resolve: {token}",
+                )
+            elif token.startswith(known_roots):
+                self.assertTrue((ROOT / token).exists(), f"L2 path missing: {token}")
+
+    def test_sources_feature_flags_exist_in_config(self) -> None:
+        config = (ROOT / "backend/app/core/config.py").read_text(encoding="utf-8")
+        flags = [t for t in self._sources_tokens() if t.startswith("feature_")]
+        self.assertTrue(flags, "L2 must document its feature-flag failure semantics")
+        for flag in flags:
+            self.assertIn(flag, config, f"L2 references unknown feature flag: {flag}")
+
+    def test_sources_api_paths_are_registered_routes(self) -> None:
+        api_dir = ROOT / "backend/app/api/v1"
+        routes: set[tuple[str, str]] = set()
+        for f in api_dir.glob("*.py"):
+            src = f.read_text(encoding="utf-8", errors="ignore")
+            prefix = ""
+            m = re.search(r"APIRouter\(([^)]*)\)", src)
+            if m:
+                pm = re.search(r'prefix="([^"]*)"', m.group(1))
+                if pm:
+                    prefix = pm.group(1)
+            for dm in re.finditer(r'@router\.(get|post|put|delete|patch)\(\s*"([^"]*)"', src):
+                routes.add((dm.group(1).upper(), "/api/v1" + prefix + dm.group(2)))
+        content = self.SOURCES.read_text(encoding="utf-8")
+        documented = re.findall(r"`(GET|POST|PUT|DELETE)\s+(/api/v1[^`\s]*)`", content)
+        self.assertTrue(documented, "L2 must document API query paths")
+        for method, path in documented:
+            self.assertIn(
+                (method, path),
+                routes,
+                f"L2 documents unregistered API route: {method} {path}",
+            )
+
+    def test_sources_doc_declares_navigation_not_mirror(self) -> None:
+        content = self.SOURCES.read_text(encoding="utf-8")
+        self.assertIn("不是能力事实镜像", content)
+
+
 if __name__ == "__main__":
     unittest.main()
