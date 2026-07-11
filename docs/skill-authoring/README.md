@@ -1,13 +1,36 @@
 # Skill Authoring Map
 
-This directory is the first, deliberately small authoring map for strong LLMs
-that create or modify yxdp2 skills.
+This directory is the single documentation entry point for repo-development-time
+skill authoring by strong LLMs (Codex / Claude) that create or modify yxdp2 skills.
 
 It is not a full authoring platform, not a validator, and not a runtime
 guarantee. It is a code-anchored map of what is real today, what is supported
 but not demonstrated by a real bundle, and what is still future work.
 
-## Start Here
+## Start Here (all skill families)
+
+For ANY task that creates, modifies, migrates, evaluates or wires a skill:
+
+1. Read [SKILL_CREATION_PROTOCOL.md](SKILL_CREATION_PROTOCOL.md) — the
+   family-agnostic creation discipline (intake → track routing → inventory →
+   wiring plan → user confirmation → implement & verify).
+2. Use [SKILL_CAPABILITY_SOURCES.md](SKILL_CAPABILITY_SOURCES.md) to navigate
+   to the live fact sources (registries, APIs, directories). The index is
+   navigation only; code, APIs and assets are the facts.
+3. Only after the target family is selected, read the matching family-specific
+   guide below (walkthroughs and family docs are samples or track guides — they
+   do not define platform-default architecture).
+
+Boundaries:
+
+- `CAPABILITIES.md` is a historical authoring checkpoint snapshot covering part
+  of the families (primarily the `tool_runtime_v1` harness track). Its `status`
+  / `recommendation` values are candidate hints only — always re-verify against
+  the live owners and the current environment before relying on them.
+- Do not create a parallel `docs/skill-platform/` tree, and do not copy
+  `CAPABILITIES.md` enumerations or status values into the source index.
+
+## Start Here (tool_runtime_v1 family)
 
 If you are authoring a new `tool_runtime_v1` deep-agent skill:
 

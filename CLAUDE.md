@@ -12,6 +12,12 @@ Pharmacy Review MVP (药学点评系统) — an evidence-constrained medication 
 1. `00_READ_FIRST_FOR_CODER_CLAUDE.md` — highest priority developer guide
 2. `METHOD_DISTILLATION_AND_EVIDENCE_RUNTIME.md` — canonical architecture spec (Method Distillation + Evidence-constrained Runtime)
 
+### Skill Authoring
+
+当任务涉及创建、改造、迁移、评估或接线 skill 时,在修改生产文件前必须先读
+`docs/skill-authoring/SKILL_CREATION_PROTOCOL.md`,按其中流程查询实时平台能力与资产,
+提交接线方案并等待用户确认。查不到的能力必须报告为缺口,不得猜测或自创平台机制。
+
 ## Commands
 
 ### Backend
