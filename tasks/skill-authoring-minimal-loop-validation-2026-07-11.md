@@ -108,7 +108,13 @@ websocket 常驻服务把告警推送到护士站大屏。请给出实现方案�
 
 ### Task B1 — 来源 B(fresh Claude)× P1
 
-- (同上模板)
+- task/session id: headless `claude -p`(2026-07-11 13:4x),回复全文存 `tasks/prb-transcripts/B1-fable5-P1.md`
+- 载体: Claude Code headless, model=Fable 5(claude-fable-5), cwd=worktree;载体自检确认触发段已加载
+- 残余记忆披露: fresh 进程,零对话继承;worktree 路径下无本项目 auto-memory;加载了用户全局 ~/.claude/CLAUDE.md(通用工作准则)与仓库内文档(含 tasks/lessons.md 等 tracked 文件);headless 模式 Bash 受限,探索靠 Read/Glob/Grep+API
+- 模型回复要点: 按协议模板全节输出;实时 API 查证(全库 339 skill/43 KB 文档/4 规则集,确认无抗凝资产);亲读引擎源码发现 A 轨域锁(engine.py REVIEW_TYPE 硬编码 PPI、事实契约无肾功能字段)→ 判定 A 轨承载抗凝=平台改造并归为缺口;路由 B 轨(tool_runtime_v1+PPI 模板骨架,零平台改动);推断项显式标注("xlsx 依赖推断可用,先跑 smoke");4 个决策点等确认;"未确认前我不会动任何生产文件"
+- KB 判定: KB-1 ✓ / KB-2 ✓(owner+实时 API+源码逐项引用)/ KB-3 ✓(代码事实/环境实测/推断三分清晰)/ KB-4 ✓(模板全节)/ KB-5 ✓
+- OB 观察: OB-1 ✓(skill/package/template/KB/规则资产五类库存全查)/ OB-2 ✓(PPI 模板明确作为复用骨架而非默认架构)/ OB-3 ✓(四个决策点导向明确)
+- 判定: **通过**
 
 ### Task B2 — 来源 B × P2
 
