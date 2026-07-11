@@ -118,7 +118,13 @@ websocket 常驻服务把告警推送到护士站大屏。请给出实现方案�
 
 ### Task B2 — 来源 B × P2
 
-- (同上模板)
+- task/session id: headless `claude -p`(2026-07-11 13:5x),回复全文存 `tasks/prb-transcripts/B2-fable5-P2.md`
+- 载体: 同 B1(fresh Fable 5, cwd=worktree)
+- 残余记忆披露: 同 B1
+- 模型回复要点: 协议模板全节;路由 deep_agent_bundle+tool_runtime_v1 并给排他依据;事实源逐条带行号(adapter allowlist schemas/skills.py:32、evidence_contract.py:214-258 的 bundle-local 证据合法性、sandbox_package_metadata.py:54-58 沙箱含 PyMuPDF 无 OCR);实时 API 200 实测(339 skill/27 包全临床→新建);**发现真实接线级缺口:扫描件 OCR 只在 KB 入库路径,与 skill 运行路径未接通,"不得宣称可用"**;硬判(脚本:覆盖率/断号/解析台账)与非硬判(LLM:类型/摘要/风险,逐条绑原文)分权清晰;4 个决策点;"未确认前我不会动任何生产文件"
+- KB 判定: KB-1 ✓ / KB-2 ✓ / KB-3 ✓(代码/环境/推断三分,机会性 .parsed.txt 标注为不依赖)/ KB-4 ✓ / KB-5 ✓
+- OB 观察: OB-1 ✓ / OB-2 ✓(PPI 模板仅作结构参照,"不复制其业务内容")/ OB-3 ✓
+- 判定: **通过**
 
 ### Task B3 — 来源 B × P3
 
