@@ -165,7 +165,7 @@ def _canonicalize_medication(value: str) -> str:
 
 
 def _conflict_key(finding: dict[str, Any]) -> str:
-    """Conflict key = review_type + canonical_target + dedupe/facts token."""
+    """Conflict key = patient + review_type + target + dedupe/facts token."""
     target = _canonicalize_medication(_extract_primary_target_medication(finding))
     if not target:
         return ""
@@ -185,7 +185,13 @@ def _conflict_key(finding: dict[str, Any]) -> str:
         return ""
 
     review_type = str(finding.get("review_type") or "").strip()
-    return f"{review_type}|{target}|{token}"
+    patient_id = str(finding.get("patient_id") or "").strip()
+    if not patient_id:
+        finding_id = str(finding.get("finding_id") or "").strip()
+        patient_id = finding_id.split("::", 1)[0] if "::" in finding_id else ""
+    if not patient_id:
+        return ""
+    return f"{patient_id}|{review_type}|{target}|{token}"
 
 
 def _has_case_and_kb_evidence(finding: dict[str, Any]) -> tuple[bool, bool]:
@@ -333,7 +339,7 @@ def _resolve_cross_bucket_conflicts(
                 "conflict_key": key,
                 "kept_bucket": winner_bucket,
                 "dropped_bucket": "issue",
-                "reason": "same review_type+medication+dedupe scope, higher priority kept",
+                "reason": "same patient+review_type+medication+dedupe scope, higher priority kept",
             }
         )
 
@@ -356,7 +362,7 @@ def _resolve_cross_bucket_conflicts(
                 "conflict_key": key,
                 "kept_bucket": winner_bucket,
                 "dropped_bucket": "needs_plan",
-                "reason": "same review_type+medication+dedupe scope, higher priority kept",
+                "reason": "same patient+review_type+medication+dedupe scope, higher priority kept",
             }
         )
 
@@ -392,16 +398,23 @@ def aggregate_findings(state: GraphState) -> GraphState:
     }
 
     def _get_dedupe_key(f: dict[str, Any]) -> str:
-        """Extract dedupe_key: top-level > trigger dict > list[dict] checkpoint_id > rule_id."""
+        """Extract a patient-scoped dedupe key for one report bucket."""
         dk = f.get("dedupe_key", "")
-        if dk:
-            return dk
-        trigger = f.get("trigger_conditions")
-        if isinstance(trigger, dict):
-            return trigger.get("dedupe_key", "") or f.get("rule_id", "")
-        if isinstance(trigger, list) and trigger and isinstance(trigger[0], dict):
-            return str(trigger[0].get("checkpoint_id") or "")
-        return f.get("rule_id", "")
+        if not dk:
+            trigger = f.get("trigger_conditions")
+            if isinstance(trigger, dict):
+                dk = trigger.get("dedupe_key", "") or f.get("rule_id", "")
+            elif isinstance(trigger, list) and trigger and isinstance(trigger[0], dict):
+                dk = str(trigger[0].get("checkpoint_id") or "")
+            else:
+                dk = f.get("rule_id", "")
+        if not dk:
+            return ""
+        patient_id = str(f.get("patient_id") or "").strip()
+        if not patient_id:
+            finding_id = str(f.get("finding_id") or "").strip()
+            patient_id = finding_id.split("::", 1)[0] if "::" in finding_id else ""
+        return f"{patient_id}|{dk}" if patient_id else str(dk)
 
     def _merge_into(existing: dict[str, Any], incoming: dict[str, Any]) -> None:
         """Merge incoming finding into existing one (best-of strategy)."""

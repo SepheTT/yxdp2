@@ -71,7 +71,26 @@ class TestCheckEvidenceIntegrity(unittest.TestCase):
         self.assertEqual(verdict.action, _actions.SOFT_DEGRADE_SOURCE_SINGLE)
         self.assertIn("来源偏单一", verdict.reasoning_path or "")
 
+    def test_structured_rule_authority_does_not_require_two_documents(self):
+        verdict = verdict_for(
+            finding={
+                "finding_id": "f-dose",
+                "finding_type": "issue",
+                "requires_structured_kb_evidence": True,
+            },
+            evidence=[
+                {"source_scope": "case"},
+                {
+                    "source_scope": "kb",
+                    "structured_asset_ref": {"asset_type": "dose_regimen", "asset_id": "dose-1"},
+                },
+            ],
+            kb_available_doc_count=4,
+            kb_selected_doc_count=1,
+            has_kb_evidence=True,
+        )
+        self.assertEqual(verdict.action, _actions.PASS_THROUGH)
+
 
 if __name__ == "__main__":
     unittest.main()
-

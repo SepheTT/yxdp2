@@ -1174,9 +1174,21 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
         selected_hits = selected_hits[:8]
 
         asset_candidates = _asset_source_ref_candidates(finding)
+        if finding.get("requires_structured_kb_evidence"):
+            # Deterministic PPI rules must not turn a topically similar search
+            # result into rule authority. Structured source refs remain in
+            # asset_candidates; ordinary retrieval contributes case cells only.
+            selected_hits = [
+                item
+                for item in selected_hits
+                if str(item.get("_evidence_source") or item.get("source_scope") or "").lower() != "kb"
+            ]
         _append_evidence_candidates(finding, selected_hits)
         trace_hits = _dedupe_trace_hits(selected_hits + asset_candidates)
-        evidence_source = _evidence_source_with_asset_candidates(evidence_source, asset_candidates)
+        evidence_source = _evidence_source_with_asset_candidates(
+            "case" if any(item.get("_evidence_source") == "case" for item in selected_hits) else "none",
+            asset_candidates,
+        )
         kb_selected_docs = {
             _doc_title_key(str(item.get("doc_title") or ""))
             for item in trace_hits

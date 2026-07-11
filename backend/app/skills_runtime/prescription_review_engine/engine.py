@@ -475,6 +475,18 @@ def _recommendation_text(recommendation: dict[str, Any] | str | None) -> str:
     return _text(recommendation)
 
 
+def _finding_type_for_rule_group(rule_group: str, *, product_id: str) -> str:
+    """Only dose/route/frequency violations are hard findings in the pilot.
+
+    The remaining PPI dimensions either require missing clinical context or
+    have unresolved evidence boundaries, so a deterministic hit is a review
+    trigger rather than a final inappropriate-use conclusion.
+    """
+    if _text(product_id) != PRODUCT_ID:
+        return "issue"
+    return "issue" if _text(rule_group) == "dose_out_of_range" else "needs_plan"
+
+
 def _finding(
     *,
     patient: dict[str, Any],
@@ -519,7 +531,7 @@ def _finding(
             severity = asset_severity
     return {
         "finding_id": finding_id,
-        "finding_type": "issue",
+        "finding_type": _finding_type_for_rule_group(rule_group, product_id=product_id or PRODUCT_ID),
         "review_type": REVIEW_TYPE,
         "patient_id": patient_id,
         "rule_id": rule_id,
@@ -552,6 +564,7 @@ def _finding(
         "involved_prescription_ids": prescription_ids,
         "involved_source_rows": source_rows,
         "evidence_status": "needs_evidence",
+        "requires_structured_kb_evidence": True,
         "_evidence_candidates": candidates,
         "payload": {
             "product_id": product_id or PRODUCT_ID,
