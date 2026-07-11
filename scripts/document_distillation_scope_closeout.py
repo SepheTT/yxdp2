@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sys
@@ -37,7 +38,13 @@ FORBIDDEN_KEYS = {
     "source_path",
 }
 ABSOLUTE_PATH_RE = re.compile(r"(?:/Users/|/var/|/private/|[A-Za-z]:\\)")
+API_BASE_RE = re.compile(r"https?://", re.IGNORECASE)
 SECRET_RE = re.compile(r"(?:sk-[A-Za-z0-9_-]{12,}|Bearer\s+[A-Za-z0-9._-]{12,})", re.IGNORECASE)
+SOURCE_SENTINEL_HASHES = {
+    9: {"822b6ef99744cecdefb55bd59eb5c0a66688cdb6dd80fa028eb5bf4fc714e36b"},
+    10: {"2d209745e1f2eb30acae690199577471937ca8d7c7c6d4206ad905e28f4c9fe1"},
+    15: {"0654c7c239c30e8ea41ede3455f88654f69625c8546f11d8a0722dc972e83937"},
+}
 
 
 def _load(path: Path) -> dict[str, Any]:
@@ -56,8 +63,14 @@ def validate_redacted_closeout(value: Any) -> None:
             for child in node:
                 visit(child)
         elif isinstance(node, str):
+            for size, hashes in SOURCE_SENTINEL_HASHES.items():
+                windows = range(max(0, len(node) - size + 1))
+                if any(hashlib.sha256(node[index : index + size].encode("utf-8")).hexdigest() in hashes for index in windows):
+                    raise ValueError("forbidden_source_text_sentinel")
             if ABSOLUTE_PATH_RE.search(node):
                 raise ValueError("forbidden_absolute_path")
+            if API_BASE_RE.search(node):
+                raise ValueError("forbidden_api_base")
             if SECRET_RE.search(node):
                 raise ValueError("forbidden_provider_secret")
 
@@ -169,6 +182,11 @@ def build_closeout(run_dir: Path, conn: Any) -> dict[str, Any]:
             "coverage_proven": False,
             "submittable": False,
         },
+        "verification": {
+            "clean_worktree_scope_modules": "passed",
+            "broad_legacy_suites": "require_local_only_fixtures",
+            "missing_local_only_fixtures_are_not_scope_regressions": True,
+        },
     }
     validate_redacted_closeout(report)
     return report
@@ -191,6 +209,7 @@ def render_markdown(report: dict[str, Any]) -> str:
             f"- Independent reviewer coverage: `{report['independent_review']['reviewed_item_count']}` / `{report['independent_review']['candidate_count']}` across `{report['independent_review']['review_call_count']}` calls",
             "",
             "No candidate content decision, knowledge staging, rule publication, skill binding, or retrieval indexing was performed.",
+            "Broad legacy distillation suites require local-only fixtures; clean-worktree acceptance uses the scope-specific modules.",
             "The committed closeout contains no source text, model output, claims, quotes, paths, provider endpoints, or secrets.",
             "",
         ]

@@ -391,6 +391,37 @@ class ScopeDrivenDocumentDistillationPipelineTests(unittest.TestCase):
         self.assertTrue(payload["output_contract"]["final_completion_audit"])
         self.assertIn("items=[] and node_complete=true", payload["output_contract"]["final_completion_instruction"])
 
+    def test_scope_model_output_without_explicit_node_complete_fails_closed(self):
+        manifest = json.loads((self.run_dir / "source_manifest.json").read_text())
+        unit = json.loads((self.run_dir / "unit_manifest.json").read_text())["units"][0]
+        structural = json.loads((self.run_dir / "structural_packet.json").read_text())
+        block = structural["blocks"][0]
+        fragment = pipeline.scope_engine.build_evidence_fragments(block)[0]
+        unit["blocks"] = structural["blocks"]
+        unit["evidence_fragments"] = [fragment]
+        raw = json.dumps(
+            {
+                "items": [
+                    {
+                        "source_record_id": "explicit-completion-required",
+                        "item_type": "recommendation",
+                        "subject": {},
+                        "claim_text": "Directly supported claim.",
+                        "condition_expression": {},
+                        "required_facts": [],
+                        "normalized_payload": {},
+                        "evidence_spans": [
+                            {"source_block_id": block["block_id"], "evidence_span_id": fragment["evidence_span_id"]}
+                        ],
+                        "proposed_outlets": ["source_rag_only"],
+                    }
+                ]
+            }
+        )
+        items, node_complete = pipeline._parse_scope_unit_items(manifest, unit, raw)
+        self.assertEqual(len(items), 1)
+        self.assertFalse(node_complete)
+
     def test_reviewer_suggestions_are_batched_and_require_complete_item_coverage(self):
         manifest = json.loads((self.run_dir / "source_manifest.json").read_text())
         manifest["distillation_output_hash"] = "sha256:output"

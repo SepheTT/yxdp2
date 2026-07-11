@@ -1099,7 +1099,7 @@ def _parse_scope_unit_items(manifest: dict[str, Any], unit: dict[str, Any], raw_
         if not item["claim_text"]:
             raise DocumentDistillationError("candidate_claim_empty")
         items.append(item)
-    return items, bool(payload.get("node_complete", True))
+    return items, bool(payload.get("node_complete", False))
 
 
 def _run_scope_distillation_sync(

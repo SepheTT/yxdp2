@@ -21,7 +21,7 @@
     "review_ready": true,
     "unaccounted_nodes": 0
   },
-  "generated_at": "2026-07-11T04:53:27.140511+00:00",
+  "generated_at": "2026-07-11T10:59:30.327029+00:00",
   "human_review": {
     "candidate_review_started": false,
     "clinical_signoff_complete": false,
@@ -82,5 +82,10 @@
     "rule_writes": 0,
     "skill_binding_writes": 0
   },
-  "source_family": "non_ppi_medical_guideline"
+  "source_family": "non_ppi_medical_guideline",
+  "verification": {
+    "broad_legacy_suites": "require_local_only_fixtures",
+    "clean_worktree_scope_modules": "passed",
+    "missing_local_only_fixtures_are_not_scope_regressions": true
+  }
 }

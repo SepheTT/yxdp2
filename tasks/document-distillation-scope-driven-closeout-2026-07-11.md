@@ -11,4 +11,5 @@
 - Independent reviewer coverage: `302` / `302` across `61` calls
 
 No candidate content decision, knowledge staging, rule publication, skill binding, or retrieval indexing was performed.
+Broad legacy distillation suites require local-only fixtures; clean-worktree acceptance uses the scope-specific modules.
 The committed closeout contains no source text, model output, claims, quotes, paths, provider endpoints, or secrets.

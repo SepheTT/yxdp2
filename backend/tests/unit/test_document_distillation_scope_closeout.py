@@ -17,7 +17,14 @@ class DocumentDistillationScopeCloseoutTests(unittest.TestCase):
         module = importlib.util.module_from_spec(spec)
         assert spec and spec.loader
         spec.loader.exec_module(module)
-        for value in ({"quote_text": "source"}, {"x": "/Users/example/source.pdf"}, {"x": "Bearer abcdefghijklmnop"}):
+        source_sentinel = "".join(chr(value) for value in (22922, 23072, 26399, 34880, 33647, 27987, 24230, 30417, 27979))
+        for value in (
+            {"quote_text": "source"},
+            {"x": "/Users/example/source.pdf"},
+            {"x": "https://provider.example/v1"},
+            {"x": "Bearer abcdefghijklmnop"},
+            {"x": f"prefix-{source_sentinel}-suffix"},
+        ):
             with self.assertRaises(ValueError):
                 module.validate_redacted_closeout(value)
 
@@ -36,6 +43,7 @@ class DocumentDistillationScopeCloseoutTests(unittest.TestCase):
         self.assertEqual(payload["independent_review"]["reviewed_item_count"], payload["independent_review"]["candidate_count"])
         self.assertTrue(payload["independent_review"]["complete"])
         self.assertFalse(payload["independent_review"]["can_approve_db_knowledge"])
+        self.assertEqual(payload["verification"]["broad_legacy_suites"], "require_local_only_fixtures")
 
 
 if __name__ == "__main__":
