@@ -1,0 +1,154 @@
+from __future__ import annotations
+
+import unittest
+
+from app.services import document_distillation_scope as scope
+
+
+class DocumentDistillationScopeCoverageTests(unittest.TestCase):
+    def test_exact_span_allows_nfkc_and_whitespace_but_returns_raw_text(self):
+        raw = "剂量为 １０ mg，\n每日一次。"
+        verified = scope.verify_evidence_span(raw, "剂量为 10 mg， 每日一次。")
+        self.assertEqual(verified["quote_text"], raw)
+        self.assertEqual(verified["quote_hash"], scope.sha256_uri(raw))
+
+    def test_exact_span_rejects_paraphrase_ambiguity_and_overlong_quote(self):
+        with self.assertRaisesRegex(ValueError, "evidence_span_not_exact"):
+            scope.verify_evidence_span("应监测血药浓度。", "建议定期监测血药浓度。")
+        with self.assertRaisesRegex(ValueError, "evidence_span_ambiguous"):
+            scope.verify_evidence_span("应监测。再次应监测。", "应监测。")
+        with self.assertRaisesRegex(ValueError, "evidence_span_too_long"):
+            scope.verify_evidence_span("A" * 20, "A" * 20, max_quote_chars=10)
+
+    def test_server_evidence_fragments_preserve_raw_pdf_line_breaks(self):
+        block = {"block_id": "block-1", "text": "秘书\n组应监测。下一条建议。"}
+        fragments = scope.build_evidence_fragments(block)
+        self.assertEqual(fragments[0]["quote_text"], "秘书\n组应监测。")
+        self.assertEqual(fragments[0]["quote_hash"], scope.sha256_uri("秘书\n组应监测。"))
+        self.assertTrue(fragments[0]["evidence_span_id"].startswith("espan_"))
+
+    def test_large_structure_node_is_split_into_bounded_child_units(self):
+        text = "".join(f"第{index}条临床信息。" for index in range(20))
+        block = {
+            "block_id": "block-1",
+            "text": text,
+            "page_no": 1,
+        }
+        structural_packet = {"blocks": [block]}
+        structure_map = {
+            "structure_map_hash": "map-hash",
+            "nodes": [
+                {
+                    "structure_node_id": "node-1",
+                    "role": "recommendation",
+                    "label": "推荐意见 1",
+                    "eligible_for_distillation": True,
+                    "structural_block_ids": ["block-1"],
+                }
+            ],
+        }
+        contract = {
+            "scope_hash": "scope-hash",
+            "structure_map_hash": "map-hash",
+            "selected_structure_node_ids": ["node-1"],
+        }
+        units = scope.build_structure_units(
+            {"source_file_sha256": "source", "prompt_version": "v1"},
+            structural_packet,
+            structure_map,
+            contract,
+        )
+        self.assertGreater(len(units), 1)
+        self.assertTrue(all(len(unit["evidence_fragment_ids"]) <= 6 for unit in units))
+        self.assertEqual({unit["structure_node_id"] for unit in units}, {"node-1"})
+
+        narrower_units = scope.build_structure_units(
+            {
+                "source_file_sha256": "source",
+                "prompt_version": "v1",
+                "structure_node_fragment_limits": {"node-1": 3},
+            },
+            structural_packet,
+            structure_map,
+            contract,
+        )
+        self.assertGreater(len(narrower_units), len(units))
+        self.assertTrue(all(len(unit["evidence_fragment_ids"]) <= 3 for unit in narrower_units))
+
+    def test_missing_recommendation_candidate_blocks_review(self):
+        structure_map = {
+            "structure_map_hash": "structure-hash",
+            "metrics": {"clinical_question_count": 1, "numbered_recommendation_count": 1},
+            "nodes": [
+                {
+                    "structure_node_id": "question",
+                    "role": "clinical_question",
+                    "eligible_for_distillation": False,
+                },
+                {
+                    "structure_node_id": "recommendation",
+                    "role": "recommendation",
+                    "eligible_for_distillation": True,
+                },
+            ],
+        }
+        scope_contract = {
+            "scope_hash": "scope-hash",
+            "selected_structure_node_ids": ["recommendation"],
+        }
+        ledger = scope.build_coverage_ledger(structure_map, scope_contract, [], {})
+        self.assertFalse(ledger["review_ready"])
+        self.assertEqual(ledger["metrics"]["blocked_needs_human_count"], 1)
+        self.assertEqual(ledger["metrics"]["numbered_recommendations_accounted"], 1)
+
+    def test_complete_generic_document_can_be_review_ready_without_numbered_recommendations(self):
+        structure_map = {
+            "structure_map_hash": "structure-hash",
+            "metrics": {"clinical_question_count": 0, "numbered_recommendation_count": 0},
+            "nodes": [
+                {
+                    "structure_node_id": "body",
+                    "role": "explanatory_body",
+                    "eligible_for_distillation": True,
+                }
+            ],
+        }
+        scope_contract = {"scope_hash": "scope-hash", "selected_structure_node_ids": ["body"]}
+        item = {"item_id": "item-1", "structure_node_id": "body", "source_refs": [{"quote_hash": "sha256:x"}]}
+        ledger = scope.build_coverage_ledger(structure_map, scope_contract, [item], {"body": {"model_call_ids": ["call-1"]}})
+        self.assertTrue(ledger["review_ready"])
+        self.assertEqual(ledger["metrics"]["numbered_recommendations_detected"], 0)
+
+    def test_resolution_accepts_only_server_proposed_boundaries(self):
+        structure_map = {
+            "structure_map_hash": "structure-hash",
+            "nodes": [
+                {
+                    "structure_node_id": "node-1",
+                    "candidate_boundary_ids": ["boundary-1"],
+                }
+            ],
+        }
+        contract = {"scope_hash": "scope-hash"}
+        with self.assertRaisesRegex(ValueError, "resolution_boundary_unknown"):
+            scope.validate_resolution_payload(
+                structure_map,
+                contract,
+                {
+                    "expected_structure_map_hash": "structure-hash",
+                    "expected_scope_hash": "scope-hash",
+                    "decisions": [
+                        {
+                            "structure_node_id": "node-1",
+                            "action": "confirm_boundary",
+                            "candidate_boundary_id": "arbitrary-offset",
+                        }
+                    ],
+                },
+                reviewer_id="user",
+                reviewed_at="now",
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()

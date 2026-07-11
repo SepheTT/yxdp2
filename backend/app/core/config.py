@@ -113,6 +113,9 @@ class Settings:
     document_distillation_max_units: int
     document_distillation_max_input_tokens: int
     document_distillation_unit_output_tokens: int
+    document_distillation_max_node_calls: int
+    document_distillation_max_verified_quote_chars: int
+    document_distillation_max_structure_units: int
     document_distillation_worker_timeout_seconds: int
     langfuse_enabled: bool
     langfuse_public_key: str
@@ -549,6 +552,9 @@ def _get_settings_cached() -> Settings:
         document_distillation_max_units=int(os.getenv("DOCUMENT_DISTILLATION_MAX_UNITS", "32")),
         document_distillation_max_input_tokens=int(os.getenv("DOCUMENT_DISTILLATION_MAX_INPUT_TOKENS", "180000")),
         document_distillation_unit_output_tokens=int(os.getenv("DOCUMENT_DISTILLATION_UNIT_OUTPUT_TOKENS", "2500")),
+        document_distillation_max_node_calls=int(os.getenv("DOCUMENT_DISTILLATION_MAX_NODE_CALLS", "4")),
+        document_distillation_max_verified_quote_chars=int(os.getenv("DOCUMENT_DISTILLATION_MAX_VERIFIED_QUOTE_CHARS", "1600")),
+        document_distillation_max_structure_units=int(os.getenv("DOCUMENT_DISTILLATION_MAX_STRUCTURE_UNITS", "256")),
         document_distillation_worker_timeout_seconds=int(os.getenv("DOCUMENT_DISTILLATION_WORKER_TIMEOUT_SECONDS", "3600")),
         pg_pool_min_size=int(os.getenv("PG_POOL_MIN_SIZE", "2")),
         pg_pool_max_size=int(os.getenv("PG_POOL_MAX_SIZE", "10")),
