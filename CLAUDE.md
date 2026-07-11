@@ -145,8 +145,8 @@ REDIS_URL=redis://127.0.0.1:6379
 
 ## Conventions
 
-- **Evidence constraint:** Non-`insufficient_info` findings without evidence → `status=blocked`. Enforced in `apply_guardrails` and `bind_evidence`.
-- **Audit fields** required on every workflow run: `method_version`, `method_source_doc_id`, `method_compile_hash`, `retrieval_trace`
+- **Evidence enforcement is runtime-specific:** case-review findings use the graph evidence binding/validation path (`qc_verifier/rule_gate.py:check_evidence_integrity`, called inside `bind_evidence`); tool-runtime text citations (`tool_runtime/kb_citation_audit.py`), structured result contracts (`tool_runtime/evidence_contract.py`), and Evidence Tokens (`tool_runtime/evidence_tokens.py`) have separate validators. When changing a skill, identify and verify the selected runtime's actual evidence mechanism and failure semantics.
+- **Audit metadata is runtime- and lifecycle-specific:** verify the selected runtime's persisted run/audit fields, and separately verify skill-version/package provenance and publish-gate requirements; do not assume one universal four-field run contract.
 - **Commit messages:** conventional format `feat:`, `fix:`, `chore:`
 - **Output structure:** 问题点 + 触发条件 + 推理链路 + 证据段落 + 建议动作
 - **Method Studio → Runtime:** "Skill" in code maps to "Method" in architecture docs. Skill Studio = Method Studio.

@@ -300,3 +300,79 @@ class TestSkillAuthoringDocs(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestRepoEntryFactualCorrections(unittest.TestCase):
+    """Guard tests for tasks/repo-entry-factual-corrections-plan-2026-07-11.md.
+
+    CLAUDE.md / AGENTS.md are the highest-priority fact entry points for strong
+    models. These tests pin two corrections and prevent regression to the old
+    absolutized wording that was falsified against runtime code.
+    """
+
+    ENTRY_FILES = (ROOT / "CLAUDE.md", ROOT / "AGENTS.md")
+
+    def _entry_contents(self) -> list[tuple[Path, str]]:
+        return [(path, path.read_text(encoding="utf-8")) for path in self.ENTRY_FILES]
+
+    def test_old_absolutized_evidence_and_audit_claims_are_gone(self) -> None:
+        banned = (
+            "Enforced in `apply_guardrails` and `bind_evidence`",
+            "required on every workflow run",
+        )
+        for path, content in self._entry_contents():
+            for phrase in banned:
+                self.assertNotIn(
+                    phrase,
+                    content,
+                    f"{path.name} still contains falsified absolutized claim: {phrase!r}",
+                )
+
+    def test_runtime_specific_evidence_and_audit_wording_present_in_both(self) -> None:
+        required = (
+            "Evidence enforcement is runtime-specific",
+            "Audit metadata is runtime- and lifecycle-specific",
+        )
+        for path, content in self._entry_contents():
+            for phrase in required:
+                self.assertIn(
+                    phrase,
+                    content,
+                    f"{path.name} is missing corrected wording: {phrase!r}",
+                )
+
+    def test_corrected_wording_identical_across_entry_files(self) -> None:
+        def _extract(content: str, marker: str) -> str:
+            for line in content.splitlines():
+                if marker in line:
+                    return line.strip()
+            return ""
+
+        markers = (
+            "Evidence enforcement is runtime-specific",
+            "Audit metadata is runtime- and lifecycle-specific",
+        )
+        claude = (self.ENTRY_FILES[0]).read_text(encoding="utf-8")
+        agents = (self.ENTRY_FILES[1]).read_text(encoding="utf-8")
+        for marker in markers:
+            self.assertEqual(
+                _extract(claude, marker),
+                _extract(agents, marker),
+                f"corrected line for {marker!r} diverges between CLAUDE.md and AGENTS.md",
+            )
+
+    def test_agents_md_unique_ops_and_safety_sections_intact(self) -> None:
+        content = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+        required = (
+            "start-local-stack",
+            "Colima",
+            "chart_qc_0603",
+            "storage/dev-processes",
+            "Chart-QC Flow Validation",
+        )
+        for phrase in required:
+            self.assertIn(
+                phrase,
+                content,
+                f"AGENTS.md unique ops/safety content lost: {phrase!r}",
+            )
