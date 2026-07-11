@@ -22,6 +22,7 @@ from app.core.storage import require_local_path
 from app.services.document_report_service import assemble_document_report
 from app.services.document_runtime_service import build_document_scan_bundle
 from app.services.execution_budget import (
+    TOOL_RUNTIME_DEFAULT_MAX_STEPS,
     build_execution_budget_shadow_snapshot,
     resolve_execution_budget_shadow,
 )
@@ -1197,6 +1198,11 @@ def _build_orchestration_tools_prompt(tool_schemas: list[dict] | None) -> str:
     )
 
 
+def _resolve_tool_runtime_max_steps(agent_policy: dict[str, Any] | None) -> int:
+    policy = agent_policy if isinstance(agent_policy, dict) else {}
+    return int(policy.get("max_steps") or TOOL_RUNTIME_DEFAULT_MAX_STEPS)
+
+
 def _build_tool_runtime_prompt(
     *,
     base_prompt: str,
@@ -1291,7 +1297,7 @@ def _build_tool_runtime_prompt(
         "- /work — 工作目录（可写）\n"
         "- /output — 结果目录（可写）\n"
         f"{'- 已启用联网，可进行 HTTP 请求' if agent_policy.get('network_enabled') is True else '- 不能联网，不能额外安装包'}\n"
-        f"- 最多 {agent_policy.get('max_steps', 60)} 个工具步骤\n"
+        f"- 最多 {_resolve_tool_runtime_max_steps(agent_policy)} 个工具步骤\n"
     )
     constrained_section = _build_constrained_html_section(strategy)
     return env_rules + tool_rules + constrained_section
@@ -2655,7 +2661,7 @@ def run_tool_runtime_agent(
     settings = get_settings()
     image = agent_policy.get("sandbox_image") or settings.sandbox_image
     timeout = settings.sandbox_timeout_seconds
-    max_steps = int(agent_policy.get("max_steps", 60) or 60)
+    max_steps = _resolve_tool_runtime_max_steps(agent_policy)
     budget_shadow_enabled = bool(getattr(settings, "execution_budget_shadow_enabled", False))
     budget_shadow_resolution = (
         resolve_execution_budget_shadow(

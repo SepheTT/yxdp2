@@ -104,6 +104,7 @@ class TestDefaultAgentChatService(unittest.TestCase):
                 "logic_notes": payload["logic_notes"],
                 "skill_md_path": payload["skill_md_path"],
                 "tool_runtime_tools_json": payload["tool_runtime_tools_json"],
+                "agent_policy_json": payload["agent_policy_json"],
             }
 
         with tempfile.TemporaryDirectory() as tmpdir, \
@@ -122,6 +123,8 @@ class TestDefaultAgentChatService(unittest.TestCase):
         self._assert_kb_grounding_rules(skill_md)
         self.assertEqual(len(captured["version_payloads"]), 2)
         for payload in captured["version_payloads"]:
+            agent_policy = json.loads(payload["agent_policy_json"])
+            self.assertEqual(agent_policy["max_steps"], 300)
             tool_runtime_tools = json.loads(payload["tool_runtime_tools_json"])
             self.assertEqual(tool_runtime_tools["schema_version"], "tool_runtime_tools_v1")
             self.assertEqual(tool_runtime_tools["enabled_tools"], ["search_skill_kb"])
@@ -130,6 +133,7 @@ class TestDefaultAgentChatService(unittest.TestCase):
             captured["version_queries"][0],
         )
         self.assertNotIn("tool_runtime_tools_json = NULL", captured["version_queries"][0])
+        self.assertEqual(json.loads(row["agent_policy_json"])["max_steps"], 300)
 
 
 if __name__ == "__main__":

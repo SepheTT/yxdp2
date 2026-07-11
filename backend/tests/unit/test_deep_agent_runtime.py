@@ -1772,7 +1772,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
                 system_prompt="system",
                 user_input="answer",
                 bound_files=[],
-                agent_policy={"max_steps": 1},
+                agent_policy={"max_steps": 300},
                 version_meta={"bundle_root_path": "/bundle"},
             )
 
@@ -1780,6 +1780,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
         self.assertIs(result["trace"]["sandbox_started"], False)
         self.assertNotIn("execution_budget_shadow", result["trace"])
         self.assertIsNone(result["sandbox_session_id"])
+        self.assertEqual(mock_call_llm.call_count, 1)
         mock_create_session.assert_not_called()
         self.assertEqual(
             mock_call_llm.call_args.kwargs["source_context"],

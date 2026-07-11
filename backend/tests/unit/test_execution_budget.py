@@ -4,6 +4,7 @@ import unittest
 from types import SimpleNamespace
 
 from app.services.execution_budget import (
+    TOOL_RUNTIME_DEFAULT_MAX_STEPS,
     build_execution_budget_shadow_snapshot,
     resolve_execution_budget_shadow,
 )
@@ -40,11 +41,20 @@ class TestExecutionBudgetShadow(unittest.TestCase):
             execution_protocol="tool_runtime_v1",
         )
 
-        self.assertEqual(missing.legacy_steps_hard, 60)
+        self.assertEqual(missing.legacy_steps_hard, TOOL_RUNTIME_DEFAULT_MAX_STEPS)
         self.assertIn("legacy_policy_missing", missing.warnings)
         self.assertEqual(profile.source, "explicit_profile_pending_calibration")
         self.assertIn("execution_budget_profile_shadow_only", profile.warnings)
         self.assertEqual(profile.enforcement_mode, "legacy_aggregate_shadow")
+
+    def test_missing_code_block_policy_keeps_legacy_default(self):
+        missing = resolve_execution_budget_shadow(
+            None,
+            runtime_mode="deep_agent",
+            execution_protocol="code_block_v1",
+        )
+
+        self.assertEqual(missing.legacy_steps_hard, 60)
 
     def test_code_block_shadow_projects_safety_cap_without_enforcing(self):
         resolution = resolve_execution_budget_shadow(
