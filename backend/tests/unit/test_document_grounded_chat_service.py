@@ -8,7 +8,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 from app.services.document_grounded_chat_service import build_document_grounded_answer, create_remediation_case, search_run_structural_blocks
-from app.services.knowledge_item_service import _source_grounding_score, source_grounding_query_units
+from app.services.knowledge_item_service import (
+    _source_grounding_score,
+    analyze_source_grounding_text,
+    source_grounding_query_units,
+)
 from app.api.v1 import chat as chat_api
 
 
@@ -81,6 +85,84 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
     def test_clinical_intent_terms_are_not_stop_words(self) -> None:
         units = source_grounding_query_units("肿瘤化疗方案剂量调整")
         self.assertTrue({"方案", "剂量", "调整"}.issubset(units))
+
+    def test_ascii_alias_is_atomic_and_does_not_emit_substrings(self) -> None:
+        analysis = analyze_source_grounding_text("抗癫痫药治疗期间监测")
+        units = source_grounding_query_units("抗癫痫药治疗期间监测")
+        self.assertIn("asm", units)
+        self.assertNotIn("as", units)
+        self.assertNotIn("sm", units)
+        self.assertEqual(analysis.analyzer_version, "source_grounding_terms_v2")
+
+    def test_generic_warfarin_monitoring_paraphrase_matches(self) -> None:
+        score = _source_grounding_score(
+            {"claim_text": "华法林治疗期间应定期监测 INR。"},
+            [],
+            "服用华法林需要监测什么指标？",
+            [],
+        )
+        self.assertGreater(score, 0)
+
+    def test_direct_recommendation_outranks_question_summary_and_long_body(self) -> None:
+        blocks = [
+            {
+                "block_id": "direct",
+                "source_role": "recommendation",
+                "page_no": 3,
+                "raw_start_offset": 100,
+                "text": "推荐意见：华法林治疗期间应定期监测 INR，并依据结果调整剂量。",
+            },
+            {
+                "block_id": "question",
+                "source_role": "clinical_question",
+                "page_no": 2,
+                "raw_start_offset": 50,
+                "text": "临床问题：华法林治疗期间需要监测 INR 吗？",
+            },
+            {
+                "block_id": "summary",
+                "source_role": "explanatory_body",
+                "page_no": 8,
+                "raw_start_offset": 0,
+                "text": "5 小结 推荐意见汇总 " + ("华法林 治疗 监测 INR 其他内容 " * 90),
+            },
+        ]
+        (self.run_dir / "structural_packet.json").write_text(
+            json.dumps({"blocks": blocks}, ensure_ascii=False), encoding="utf-8"
+        )
+        (self.run_dir / "structure_map.json").write_text(
+            json.dumps({"nodes": [{"structure_node_id": "node-1", "structural_block_ids": ["direct", "question", "summary"]}]}),
+            encoding="utf-8",
+        )
+        matches = search_run_structural_blocks(self.run_dir, "服用华法林需要监测什么指标？")
+        self.assertEqual(matches[0]["block_id"], "direct")
+        self.assertEqual(matches[0]["locator_quality"], "direct")
+        self.assertEqual(next(row for row in matches if row["block_id"] == "question")["locator_quality"], "topic_only")
+
+    def test_repeated_header_is_masked_without_mutating_packet(self) -> None:
+        blocks = []
+        for page_no in range(1, 4):
+            blocks.append(
+                {
+                    "block_id": f"page-{page_no}",
+                    "source_role": "explanatory_body",
+                    "page_no": page_no,
+                    "raw_start_offset": 0,
+                    "text": "示例医学期刊 第 10 卷\n" + ("无关正文" if page_no < 3 else "华法林治疗期间应监测 INR"),
+                }
+            )
+        packet = json.dumps({"blocks": blocks}, ensure_ascii=False)
+        (self.run_dir / "structural_packet.json").write_text(packet, encoding="utf-8")
+        (self.run_dir / "structure_map.json").write_text(
+            json.dumps({"nodes": [{"structure_node_id": "node-1", "structural_block_ids": [row["block_id"] for row in blocks]}]}),
+            encoding="utf-8",
+        )
+        before = (self.run_dir / "structural_packet.json").read_bytes()
+        matches = search_run_structural_blocks(self.run_dir, "华法林需要监测 INR 吗？")
+        after = (self.run_dir / "structural_packet.json").read_bytes()
+        self.assertEqual(before, after)
+        self.assertEqual(matches[0]["block_id"], "page-3")
+        self.assertIn("masked_repeated_header", matches[0]["masked_margin_roles"])
 
     def test_anti_seizure_drug_alias_matches_asm_source_text(self) -> None:
         (self.run_dir / "structural_packet.json").write_text(

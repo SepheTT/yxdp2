@@ -2,13 +2,20 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
+import unicodedata
 import uuid
 from pathlib import Path
 from typing import Any
 
 from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
-from app.services.knowledge_item_service import build_approved_source_grounding_candidates, source_grounding_query_units
+from app.services.knowledge_item_service import (
+    SOURCE_GROUNDING_RAW_COVERAGE_FLOOR,
+    analyze_source_grounding_text,
+    build_approved_source_grounding_candidates,
+    score_source_grounding_text,
+)
 
 
 EXCLUDED_SOURCE_ROLES = {"bibliography", "author", "metadata", "publication_metadata", "reference"}
@@ -20,6 +27,16 @@ CASE_TYPES = {
     "answer_synthesis_error",
     "outside_document",
 }
+RAW_ROLE_PRIOR = {
+    "recommendation": 30,
+    "explanatory_body": 15,
+    "definition": 10,
+    "table_candidate": 10,
+    "clinical_question": 5,
+    "other": 0,
+}
+DIRECT_SOURCE_ROLES = {"recommendation", "explanatory_body", "definition", "table_candidate"}
+SOURCE_GROUNDING_RAW_SCORER_VERSION = "source_grounding_raw_v2"
 
 
 def _loads(value: Any, fallback: Any) -> Any:
@@ -38,6 +55,125 @@ def _compact_quote(value: Any, limit: int = 360) -> str:
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 
+def _margin_signature(value: str) -> str:
+    normalized = unicodedata.normalize("NFKC", value)
+    normalized = re.sub(r"\s+", " ", normalized).strip().lower()
+    if not normalized or len(normalized) > 120:
+        return ""
+    if re.search(r"推荐\s*意见|临\s*床\s*问\s*题|\b(?:mg|g|ml|mmol|μg|ug)/?", normalized, re.IGNORECASE):
+        return ""
+    normalized = re.sub(r"(?<![a-z\u4e00-\u9fff])\d+(?![a-z\u4e00-\u9fff])", "#", normalized)
+    return normalized if len(normalized) >= 4 else ""
+
+
+def _page_margin_lines(blocks: list[dict[str, Any]]) -> tuple[dict[int, set[str]], set[str]]:
+    by_page: dict[int, list[dict[str, Any]]] = {}
+    for block in blocks:
+        page_no = int(block.get("page_no") or 0)
+        if page_no > 0:
+            by_page.setdefault(page_no, []).append(block)
+    page_lines: dict[int, set[str]] = {}
+    signature_pages: dict[str, set[int]] = {}
+    for page_no, page_blocks in by_page.items():
+        ordered = sorted(page_blocks, key=lambda row: (int(row.get("raw_start_offset") or 0), str(row.get("block_id") or "")))
+        lines = [line.strip() for line in "".join(str(row.get("text") or "") for row in ordered).splitlines() if line.strip()]
+        margins = lines[:3] + lines[-3:]
+        page_lines[page_no] = set(margins)
+        for line in margins:
+            signature = _margin_signature(line)
+            if signature:
+                signature_pages.setdefault(signature, set()).add(page_no)
+    minimum_pages = max(3, math.ceil(len(by_page) * 0.30))
+    repeated = {signature for signature, pages in signature_pages.items() if len(pages) >= minimum_pages}
+    return page_lines, repeated
+
+
+def _mask_repeated_margins(
+    block: dict[str, Any],
+    page_lines: dict[int, set[str]],
+    repeated_signatures: set[str],
+) -> tuple[str, list[str]]:
+    text = str(block.get("text") or "")
+    lines = text.splitlines()
+    page_no = int(block.get("page_no") or 0)
+    margins = page_lines.get(page_no, set())
+    masked: list[str] = []
+    kept: list[str] = []
+    for index, line in enumerate(lines):
+        stripped = line.strip()
+        signature = _margin_signature(stripped)
+        at_block_margin = index < 3 or index >= max(0, len(lines) - 3)
+        if at_block_margin and stripped in margins and signature in repeated_signatures:
+            masked.append("masked_repeated_header" if index < 3 else "masked_repeated_footer")
+            continue
+        kept.append(line)
+    return "\n".join(kept), sorted(set(masked))
+
+
+def _source_grounding_windows(text: str) -> list[str]:
+    normalized = unicodedata.normalize("NFKC", str(text or "")).replace("\r\n", "\n").replace("\r", "\n")
+    normalized = re.sub(r"\n{2,}", "\n\n", normalized)
+    normalized = re.sub(r"(?<!\n)\n(?!\n)", " ", normalized)
+    fragments = [part.strip() for part in re.split(r"[。！？；!?;]|\n\n+", normalized) if part.strip()]
+    windows: list[str] = []
+    current = ""
+    for fragment in fragments:
+        if len(fragment) > 240:
+            if current:
+                windows.append(current)
+                current = ""
+            windows.extend(fragment[index : index + 240] for index in range(0, len(fragment), 120) if fragment[index : index + 240])
+            continue
+        candidate = f"{current} {fragment}".strip() if current else fragment
+        if len(candidate) <= 240:
+            current = candidate
+        else:
+            windows.append(current)
+            current = fragment
+    if current:
+        windows.append(current)
+    return windows or ([normalized.strip()] if normalized.strip() else [])
+
+
+def _raw_block_match(query_analysis: Any, block: dict[str, Any], clean_text: str) -> dict[str, Any] | None:
+    best: dict[str, Any] | None = None
+    for index, window in enumerate(_source_grounding_windows(clean_text)):
+        details = score_source_grounding_text(
+            query_analysis,
+            window,
+            coverage_floor=SOURCE_GROUNDING_RAW_COVERAGE_FLOOR,
+        )
+        if not details["admitted"]:
+            continue
+        analyzed_window_weight = sum(
+            group.weight for group in details["candidate_analysis"].terms if group.weight > 0
+        )
+        density = min(20.0, 20.0 * details["matched_weight"] / max(1.0, analyzed_window_weight))
+        candidate = {**details, "window": window, "window_index": index, "density": density}
+        if best is None or (candidate["coverage"], candidate["density"], -index) > (
+            best["coverage"], best["density"], -best["window_index"]
+        ):
+            best = candidate
+    if best is None:
+        return None
+    role = str(block.get("source_role") or "").lower()
+    compact = re.sub(r"\s+", "", clean_text)
+    block_penalty = (25 if re.search(r"小结|推荐意见汇总", compact) else 0) + (20 if len(compact) > 1200 else 0)
+    score = (
+        100 * best["coverage"]
+        + best["density"]
+        + RAW_ROLE_PRIOR.get(role, 0)
+        + (5 if best["exact_phrase"] else 0)
+        - block_penalty
+    )
+    direct = (
+        role in DIRECT_SOURCE_ROLES
+        and best["coverage"] >= 0.50
+        and len({group.primary for group in best["matched_anchors"]}) >= 2
+    )
+    return {**best, "score": score, "locator_quality": "direct" if direct else "topic_only", "block_penalty": block_penalty}
+
+
 def search_run_structural_blocks(run_dir: Path, query: str, *, limit: int = 5) -> list[dict[str, Any]]:
     packet_path = run_dir / "structural_packet.json"
     scope_path = run_dir / "scope_contract.json"
@@ -53,24 +189,26 @@ def search_run_structural_blocks(run_dir: Path, query: str, *, limit: int = 5) -
         if selected and node.get("structure_node_id") not in selected:
             continue
         allowed_blocks.update(str(value) for value in node.get("structural_block_ids") or [])
-    query_units = source_grounding_query_units(query)
-    if not query_units:
+    query_analysis = analyze_source_grounding_text(query)
+    if not query_analysis.terms:
         return []
-    scored: list[tuple[int, str, dict[str, Any]]] = []
-    for block in packet.get("blocks") or []:
+    blocks = list(packet.get("blocks") or [])
+    page_lines, repeated_signatures = _page_margin_lines(blocks)
+    scored: list[tuple[int, float, str, dict[str, Any]]] = []
+    for block in blocks:
         block_id = str(block.get("block_id") or "")
         role = str(block.get("source_role") or "").lower()
         if not block_id or (allowed_blocks and block_id not in allowed_blocks) or role in EXCLUDED_SOURCE_ROLES:
             continue
-        text = str(block.get("text") or "")
-        matched_units = query_units.intersection(source_grounding_query_units(text))
-        overlap = len(matched_units)
-        minimum_overlap = max(2, (2 * len(query_units) + 2) // 3)
-        if overlap < minimum_overlap:
+        clean_text, masked_margins = _mask_repeated_margins(block, page_lines, repeated_signatures)
+        match = _raw_block_match(query_analysis, block, clean_text)
+        if match is None:
             continue
+        matched_terms = sorted(group.primary for group in match["matched_groups"])
         scored.append(
             (
-                overlap,
+                0 if match["locator_quality"] == "direct" else 1,
+                -float(match["score"]),
                 block_id,
                 {
                     "block_id": block_id,
@@ -78,18 +216,26 @@ def search_run_structural_blocks(run_dir: Path, query: str, *, limit: int = 5) -
                     "page_no": block.get("page_no"),
                     "locator": block.get("locator"),
                     "raw_text_hash": block.get("raw_text_hash"),
-                    "quote_text": text[:1200],
-                    "score": overlap,
+                    "quote_text": str(block.get("text") or "")[:1200],
+                    "matched_excerpt": match["window"],
+                    "score": round(float(match["score"]), 3),
+                    "locator_quality": match["locator_quality"],
+                    "masked_margin_roles": masked_margins,
                     "match_strength": {
-                        "matched_unit_count": overlap,
-                        "query_unit_count": len(query_units),
-                        "coverage": round(overlap / len(query_units), 3),
+                        "matched_unit_count": len(matched_terms),
+                        "query_unit_count": len(query_analysis.terms),
+                        "coverage": round(float(match["coverage"]), 3),
+                        "matched_terms": matched_terms,
+                        "best_window_density": round(float(match["density"]), 3),
+                        "block_penalty": match["block_penalty"],
+                        "analyzer_version": query_analysis.analyzer_version,
+                        "scorer_version": SOURCE_GROUNDING_RAW_SCORER_VERSION,
                     },
                 },
             )
         )
-    scored.sort(key=lambda value: (-value[0], value[1]))
-    return [value[2] for value in scored[: max(0, int(limit))]]
+    scored.sort(key=lambda value: (value[0], value[1], value[2]))
+    return [value[3] for value in scored[: max(0, int(limit))]]
 
 
 def build_document_grounded_answer(conn: Any, context: dict[str, Any], question: str, run_dir: Path) -> dict[str, Any]:
@@ -123,7 +269,7 @@ def build_document_grounded_answer(conn: Any, context: dict[str, Any], question:
         }
     if raw_matches:
         excerpts = [
-            f"- 第 {match.get('page_no') or '-'} 页：{_compact_quote(match.get('quote_text'), 180)}"
+            f"- 第 {match.get('page_no') or '-'} 页：{_compact_quote(match.get('matched_excerpt') or match.get('quote_text'), 180)}"
             for match in raw_matches[:1]
         ]
         return {

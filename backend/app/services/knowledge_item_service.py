@@ -5,6 +5,7 @@ import hashlib
 import json
 import re
 import subprocess
+import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -23,6 +24,8 @@ from app.skills_runtime.prescription_review_engine.facts import (
     load_builtin_clinical_dictionaries,
 )
 from app.skills_runtime.structured_asset_provenance import quote_hash
+
+import jieba
 
 
 ALLOWED_ITEM_TYPES = {
@@ -45,6 +48,16 @@ SOURCE_GROUNDING_STOP_PHRASES = {
     "这份", "本文", "文档", "指南", "推荐意见", "什么", "哪些", "怎么", "如何", "是否",
     "进行", "可以", "应该", "相关",
 }
+SOURCE_GROUNDING_LOW_VALUE_CONTEXT = {"患者", "治疗", "用药", "药物", "使用", "期间", "需要", "相关"}
+SOURCE_GROUNDING_GENERIC_ANCHORS = {"asm", "不良反应", "不良", "事件", "心血管", "风险", "因素", "评估", "监测"}
+SOURCE_GROUNDING_ALIASES = {
+    "抗癫痫发作药物": "asm",
+    "抗癫痫药物": "asm",
+    "抗癫痫药": "asm",
+}
+SOURCE_GROUNDING_ANALYZER_VERSION = "source_grounding_terms_v2"
+SOURCE_GROUNDING_APPROVED_COVERAGE_FLOOR = 0.50
+SOURCE_GROUNDING_RAW_COVERAGE_FLOOR = 0.35
 ALLOWED_MAX_EXECUTION_CLASSES = {
     "executable",
     "support_only",
@@ -1216,7 +1229,8 @@ def build_approved_source_grounding_candidates(
         return []
 
     scored: list[tuple[int, str, dict[str, Any]]] = []
-    query_text = _text(query).lower()
+    query_text = _text(query)
+    query_analysis = analyze_source_grounding_text(query_text)
     query_units = source_grounding_query_units(query_text)
     for item in load_collection_items(conn, collection_id):
         if not _approved_source_grounding_item_is_consumable(conn, item):
@@ -1225,6 +1239,11 @@ def build_approved_source_grounding_candidates(
         score, matched_units = _source_grounding_match(item, source_refs, query_text, query_units)
         if query_text and score <= 0:
             continue
+        match_details = _source_grounding_match_details(
+            query_analysis,
+            _source_grounding_claim_haystack(item),
+            coverage_floor=SOURCE_GROUNDING_APPROVED_COVERAGE_FLOOR,
+        )
         scored.append(
             (
                 score,
@@ -1242,8 +1261,15 @@ def build_approved_source_grounding_candidates(
                     "score": score,
                     "match_strength": {
                         "matched_unit_count": len(matched_units),
-                        "query_unit_count": len(query_units),
-                        "coverage": round(len(matched_units) / len(query_units), 3) if query_units else 0.0,
+                        "query_unit_count": len(query_analysis.terms),
+                        "coverage": round(match_details["coverage"], 3),
+                        "matched_terms": sorted(matched_units),
+                        "missing_high_weight_terms": sorted(
+                            group.primary
+                            for group in query_analysis.terms
+                            if group.clinical_anchor and group not in match_details["matched_groups"]
+                        ),
+                        "analyzer_version": query_analysis.analyzer_version,
                     },
                 },
             )
@@ -1322,24 +1348,184 @@ def _source_ref_matches_capsule(ref: dict[str, Any], capsule: dict[str, Any]) ->
     return stable_match and owner_match and _text(ref.get("quote_text")) == _text(capsule.get("quote_text"))
 
 
+@dataclass(frozen=True)
+class SourceGroundingTermGroup:
+    primary: str
+    variants: tuple[str, ...]
+    weight: float
+    clinical_anchor: bool
+    origin: str
+
+
+@dataclass(frozen=True)
+class SourceGroundingAnalysis:
+    normalized_text: str
+    terms: tuple[SourceGroundingTermGroup, ...]
+    discarded_question_terms: tuple[str, ...]
+    analyzer_version: str = SOURCE_GROUNDING_ANALYZER_VERSION
+
+
+def _normalize_source_grounding_text(text: str) -> str:
+    normalized = unicodedata.normalize("NFKC", _text(text)).lower()
+    for phrase, alias in sorted(SOURCE_GROUNDING_ALIASES.items(), key=lambda row: len(row[0]), reverse=True):
+        normalized = normalized.replace(phrase, f" {alias} ")
+    return re.sub(r"\s+", " ", normalized).strip()
+
+
+def _source_grounding_term_weight(primary: str, *, fallback: bool = False) -> float:
+    if primary in SOURCE_GROUNDING_STOP_UNITS or primary in SOURCE_GROUNDING_STOP_PHRASES:
+        return 0.0
+    if primary in SOURCE_GROUNDING_LOW_VALUE_CONTEXT:
+        return 1.0
+    if fallback:
+        return 1.0
+    if re.fullmatch(r"[a-z0-9]+", primary):
+        return 3.0
+    return 3.0 if len(primary) >= 3 else 2.0
+
+
+def _merge_single_cjk_tokens(tokens: list[str]) -> list[str]:
+    merged: list[str] = []
+    singles: list[str] = []
+
+    def flush() -> None:
+        if len(singles) >= 2:
+            merged.append("".join(singles))
+        elif singles and re.search(r"\d", singles[0]):
+            merged.append(singles[0])
+        singles.clear()
+
+    for token in tokens:
+        if len(token) == 1 and re.fullmatch(r"[\u4e00-\u9fff]", token):
+            singles.append(token)
+            continue
+        flush()
+        merged.append(token)
+    flush()
+    return merged
+
+
+def analyze_source_grounding_text(text: str) -> SourceGroundingAnalysis:
+    normalized = _normalize_source_grounding_text(text)
+    stop_pattern = "|".join(
+        sorted((re.escape(value) for value in SOURCE_GROUNDING_STOP_PHRASES), key=len, reverse=True)
+    )
+    discarded: set[str] = set()
+    groups: dict[tuple[str, str], SourceGroundingTermGroup] = {}
+    for raw_segment in re.findall(r"[a-z0-9\u4e00-\u9fff]+", normalized):
+        pieces = re.split(stop_pattern, raw_segment) if stop_pattern else [raw_segment]
+        discarded.update(value for value in SOURCE_GROUNDING_STOP_PHRASES if value in raw_segment)
+        for piece in pieces:
+            if not piece:
+                continue
+            if re.fullmatch(r"[a-z0-9]+", piece):
+                if len(piece) < 2:
+                    continue
+                weight = _source_grounding_term_weight(piece)
+                groups[(piece, "ascii")] = SourceGroundingTermGroup(
+                    primary=piece,
+                    variants=(piece,),
+                    weight=weight,
+                    clinical_anchor=weight >= 2.0 and piece not in SOURCE_GROUNDING_LOW_VALUE_CONTEXT,
+                    origin="alias" if piece in SOURCE_GROUNDING_ALIASES.values() else "ascii",
+                )
+                continue
+            tokens = _merge_single_cjk_tokens(
+                [token.strip() for token in jieba.cut(piece, HMM=False) if token.strip()]
+            )
+            for token in tokens:
+                if len(token) == 1 and not re.search(r"\d", token):
+                    continue
+                if token in SOURCE_GROUNDING_STOP_UNITS:
+                    discarded.add(token)
+                    continue
+                variants = (token,)
+                origin = "jieba"
+                if len(token) >= 4 and len(tokens) == 1 and token == piece:
+                    variants = (token, *(token[index : index + 2] for index in range(len(token) - 1)))
+                    origin = "jieba_with_fallback"
+                weight = _source_grounding_term_weight(token)
+                groups[(token, origin)] = SourceGroundingTermGroup(
+                    primary=token,
+                    variants=tuple(dict.fromkeys(variants)),
+                    weight=weight,
+                    clinical_anchor=weight >= 2.0 and token not in SOURCE_GROUNDING_LOW_VALUE_CONTEXT,
+                    origin=origin,
+                )
+    ordered = tuple(sorted(groups.values(), key=lambda value: (value.primary, value.origin)))
+    return SourceGroundingAnalysis(
+        normalized_text=normalized,
+        terms=ordered,
+        discarded_question_terms=tuple(sorted(discarded)),
+    )
+
+
 def source_grounding_query_units(text: str) -> set[str]:
-    lowered = _text(text).lower()
-    for phrase in ("抗癫痫发作药物", "抗癫痫药物", "抗癫痫药"):
-        lowered = lowered.replace(phrase, " asm ")
-    units = {
-        token
-        for token in re.split(r"[^a-z0-9\u4e00-\u9fff]+", lowered)
-        if len(token) >= 3 and not re.fullmatch(r"[\u4e00-\u9fff]+", token)
+    return {
+        variant
+        for group in analyze_source_grounding_text(text).terms
+        for variant in group.variants
+        if variant
     }
-    stop_pattern = "|".join(sorted((re.escape(value) for value in SOURCE_GROUNDING_STOP_PHRASES), key=len, reverse=True))
-    raw_segments = re.findall(r"[a-z0-9\u4e00-\u9fff]+", lowered)
-    segments = [part for raw in raw_segments for part in (re.split(stop_pattern, raw) if stop_pattern else [raw])]
-    for segment in segments:
-        if len(segment) == 2:
-            units.add(segment)
-        elif len(segment) > 2:
-            units.update(segment[index : index + 2] for index in range(len(segment) - 1))
-    return {unit for unit in units if unit and unit not in SOURCE_GROUNDING_STOP_UNITS}
+
+
+def _source_grounding_match_details(
+    query: SourceGroundingAnalysis,
+    candidate_text: str,
+    *,
+    coverage_floor: float,
+) -> dict[str, Any]:
+    candidate = analyze_source_grounding_text(candidate_text)
+    candidate_text_normalized = candidate.normalized_text
+    candidate_terms = {
+        variant
+        for group in candidate.terms
+        for variant in group.variants
+        if variant
+    }
+    matched_groups = [
+        group
+        for group in query.terms
+        if any(variant in candidate_terms or variant in candidate_text_normalized for variant in group.variants)
+    ]
+    total_weight = sum(group.weight for group in query.terms if group.weight > 0)
+    matched_weight = sum(group.weight for group in matched_groups)
+    coverage = matched_weight / total_weight if total_weight else 0.0
+    matched_anchors = [group for group in matched_groups if group.clinical_anchor]
+    exact_phrase = any(
+        len(group.primary) >= 2 and group.primary in candidate_text_normalized
+        for group in query.terms
+        if group.origin != "jieba_with_fallback" or group.primary in candidate_text_normalized
+    )
+    admitted = len({group.primary for group in matched_anchors}) >= 2 and coverage >= coverage_floor
+    return {
+        "admitted": admitted,
+        "coverage": coverage,
+        "matched_weight": matched_weight,
+        "total_weight": total_weight,
+        "matched_groups": matched_groups,
+        "matched_anchors": matched_anchors,
+        "exact_phrase": exact_phrase,
+        "candidate_analysis": candidate,
+    }
+
+
+def score_source_grounding_text(
+    query: SourceGroundingAnalysis,
+    candidate_text: str,
+    *,
+    coverage_floor: float,
+) -> dict[str, Any]:
+    return _source_grounding_match_details(query, candidate_text, coverage_floor=coverage_floor)
+
+
+def _source_grounding_claim_haystack(item: dict[str, Any]) -> str:
+    claim_parts = [
+        item.get("claim_text"),
+        item.get("item_type"),
+        dumps_json(loads_json(item.get("subject_json"), {})),
+    ]
+    return "\n".join(_text(part) for part in claim_parts if part is not None)
 
 
 def _source_grounding_match(
@@ -1348,35 +1534,38 @@ def _source_grounding_match(
     query_text: str,
     query_units: set[str],
 ) -> tuple[int, set[str]]:
-    if not query_text or not query_units:
+    del source_refs, query_units
+    if not query_text:
         return 0, set()
-    claim_parts = [
-        item.get("claim_text"),
-        item.get("item_type"),
-        dumps_json(loads_json(item.get("subject_json"), {})),
-    ]
-    claim_haystack = "\n".join(_text(part).lower() for part in claim_parts if part is not None)
-    claim_units = source_grounding_query_units(claim_haystack)
-    claim_matched = query_units.intersection(claim_units)
-    claim_minimum = max(2, (len(query_units) + 2) // 3)
-    if len(claim_matched) < claim_minimum:
-        return 0, claim_matched
-
-    haystack_parts = list(claim_parts)
-    for ref in source_refs:
-        haystack_parts.extend(
-            [
-                ref.get("section"),
-                ref.get("quote_text"),
-            ]
-        )
-    haystack = "\n".join(_text(part).lower() for part in haystack_parts if part is not None)
-    compact_haystack = re.sub(r"\s+", "", haystack)
-    matched = {unit for unit in query_units if unit in compact_haystack}
-    minimum = max(2, (2 * len(query_units) + 2) // 3)
-    if len(matched) < minimum:
+    details = _source_grounding_match_details(
+        analyze_source_grounding_text(query_text),
+        _source_grounding_claim_haystack(item),
+        coverage_floor=SOURCE_GROUNDING_APPROVED_COVERAGE_FLOOR,
+    )
+    matched = {
+        group.primary
+        for group in details["matched_groups"]
+    }
+    if not details["admitted"]:
         return 0, matched
-    score = len(matched) + (3 if query_text in haystack else 0)
+    matched_primary = {group.primary for group in details["matched_groups"]}
+    required_high_weight = {group.primary for group in analyze_source_grounding_text(query_text).terms if group.weight >= 3.0}
+    if not required_high_weight.issubset(matched_primary):
+        return 0, matched
+    specific_entity_match = any(
+        group.primary in matched_primary
+        and group.weight >= 3.0
+        and group.origin != "alias"
+        and group.primary not in SOURCE_GROUNDING_GENERIC_ANCHORS
+        for group in analyze_source_grounding_text(query_text).terms
+    )
+    if details["coverage"] < 0.60 and not specific_entity_match:
+        return 0, matched
+    score = round(
+        100 * details["coverage"]
+        + 10 * len({group.primary for group in details["matched_anchors"]})
+        + (5 if details["exact_phrase"] else 0)
+    )
     return score, matched
 
 
@@ -2937,9 +3126,13 @@ def _text(value: Any) -> str:
 
 __all__ = [
     "ALLOWED_MAX_EXECUTION_CLASSES",
+    "SOURCE_GROUNDING_RAW_COVERAGE_FLOOR",
+    "SourceGroundingAnalysis",
+    "SourceGroundingTermGroup",
     "DdiAssetProjection",
     "KnowledgeImportResult",
     "apply_knowledge_item_review_decisions",
+    "analyze_source_grounding_text",
     "build_evidence_repair_pack",
     "build_approved_source_grounding_candidates",
     "build_ppi_clopidogrel_state",
@@ -2969,6 +3162,7 @@ __all__ = [
     "set_capsule_review_status",
     "source_ref_complete",
     "source_grounding_query_units",
+    "score_source_grounding_text",
     "source_ref_provenance_complete",
     "source_ref_from_capsule",
     "source_refs_provenance_complete",
