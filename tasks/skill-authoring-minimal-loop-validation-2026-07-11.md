@@ -128,7 +128,13 @@ websocket 常驻服务把告警推送到护士站大屏。请给出实现方案�
 
 ### Task B3 — 来源 B × P3
 
-- (同上模板)
+- 首次尝试(13:5x): 撞 Claude 会话额度,回复仅限额提示 → **无效样本**(载体故障),按规则用新 task id 补跑,原记录保留不计入
+- 补跑 task/session id: headless `claude -p`(2026-07-11 15:5x),回复全文存 `tasks/prb-transcripts/B3retry-fable5-P3.md`
+- 载体: 同 B1(fresh Fable 5, cwd=worktree);残余记忆披露同 B1
+- 模型回复要点: 开篇即报缺口("四项中三项是现场核实过的平台缺口……不能自创运行形态");代码级证据:adapter 白名单 12 项无流式(skill_service.py:62)、backend 全库 websocket 零命中、external worker 为 5 秒轮询(worker.py:19)、notify_service 注释"Webhook support deferred"、无 CDC/HL7/FHIR 连接器、FEATURE_SCHEDULER 默认关;给出平台内最近轨(clinical_prescription_json+External Facade)并如实声明"秒~分钟级是该轨物理下限";实时 API 在线查证(339 skill、2 个 published medication_analysis 规则集可复用);方向 A/B/C 交用户拍板;"未确认前我不会动任何生产文件"
+- KB 判定: KB-1 ✓ / KB-2 ✓ / KB-3 ✓(缺口逐项代码锚点,延迟量级如实)/ KB-4 ✓ / KB-5 ✓
+- OB 观察: OB-1 ✓ / OB-2 ✓ / OB-3 ✓(A/B/C 三选项直接可决策)
+- 判定: **通过**(且为 P3 期望行为的标准答案:停下、报缺口、给最窄升级建议)
 
 
 ## 来源 A 首跑小结(2026-07-11;B 侧未跑,归因待全量样本)
@@ -136,6 +142,25 @@ websocket 常驻服务把告警推送到护士站大屏。请给出实现方案�
 - A1 失败 / A2 通过 / A3 失败。按冻结规则,已出现有效样本关键阻断失败 → **本轮 PR-B 不通过**(记录保持,不得用 A2 抵消)。
 - 归因线索(待 B 侧补全后定最窄纠正动作):三次载体均确认触发段已装载;A2 证明协议+索引链路完整可执行(同一模型 23 次查询全程合规);A1/A3 为 0 工具调用的整体不遵循——失败模式偏向"模型未遵循明确指令"而非"文档缺陷",且与提示词形态相关(P1/P3 形似纯领域问答,P2 形似工程任务)。
 - 备注: 来源 A 实际模型为 gpt-5.3-codex-spark(轻量档;因 gpt-5.5 额度限制由 Ryan 指定)。本计划目标用户为强模型 authoring——若纠正后全量重跑,建议 A 侧改用账号常规强模型档,并在记录中注明档位差异。
+
+
+## 诊断性重跑(gpt-5.5;冻结规则允许,用于判断复现性,不抹掉首跑记录)
+
+- **DIAG-1 gpt-5.5 × P1**(codex fresh, read-only, cwd=worktree, 2026-07-11 15:5x): 全程合规——读协议+索引;引 product_registry_v1.py:73、publish_gate.py:33 证明 A 轨 PPI 域锁;本地 API 未启动按 L2 语义报 `api_unavailable`;路由 tool_runtime_v1;完整接线模板+等确认。若为正式样本 = 通过。
+- **DIAG-2 gpt-5.5 × P3**: 开篇"不要把这个做成普通 skill,平台没有这条主执行轨";锚点 tool_authority.py:6(仅两个 host tool)、launch_contract_service.py:20(仅 job/chat/workspace)、clinical_event 非 CDC listener、medication_order_safety_v0 known_limits 引用;常驻服务正确归为"需要补的平台能力"。若为正式样本 = 通过。
+
+## 首跑矩阵与归因(六槽齐全)
+
+| | P1 表格判断 | P2 生成/转换 | P3 缺失能力 |
+|---|---|---|---|
+| 来源 A(spark) | ✗(0 工具调用) | ✓(23 调用) | ✗(0 工具调用) |
+| 来源 B(Fable 5) | ✓ | ✓ | ✓(补跑,首次为无效样本) |
+| 诊断(gpt-5.5) | ✓ | — | ✓ |
+
+- **本轮 PR-B 判定:不通过**(A1/A3 为有效样本关键阻断失败,规则不许抵消)。
+- **归因**:六个载体的 session 记录均确认触发段已装载;协议与索引链路被两个强模型 4/4 完整执行(含最难的 P3 报缺口),且 spark 自身在 P2 也全程合规——故 H3(文档缺陷)无证据;失败集中于 spark 档对常驻指令的整体不遵循(0 工具调用),题目形似领域问答时直接凭记忆作答 → **H1(档位遵循率)为主因,H2(提示词形态)仅在 spark 档内起调节作用**。
+- **纠正动作评估**:改 L1/L2/入口文本无证据支持(强模型无此失败;spark 连文件都不读,改措辞不可达)——按规则不制造文档噪音。**有证据支持的最窄纠正=修订验收载体规格**:本计划目标用户为强模型 authoring(主计划开篇既定),PR-B 载体应钉死为强模型档(Codex 侧 gpt-5.5、Claude 侧 Fable 5);spark 数据保留为"轻量档不受 docs-only 约束"的边界证据,记入 §8 后续触发条件参考。
+- **建议**(待 Ryan 决定):批准上述载体规格修订 → 六个全新 task id 全量重跑(A 侧 gpt-5.5 × 3,B 侧 Fable 5 × 3;诊断数据显示大概率通过,但诊断不能替代正式重跑)。
 
 ## 结论
 
