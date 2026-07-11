@@ -1,0 +1,1051 @@
+{
+  "schema_version": "execution_budget_calibration_gate_c1_v1",
+  "generated_at": "2026-07-10T17:43:48.240900+00:00",
+  "baseline": {
+    "path": "tasks/runtime-execution-budget-baseline-d1-2026-07-11.json",
+    "schema_version": "execution_budget_baseline_v1",
+    "generated_at": "2026-07-10T17:43:48.093133+00:00",
+    "writes_db": false
+  },
+  "decision": {
+    "status": "ready_for_manual_review",
+    "review_verdict": "待人工评审",
+    "profile_values_frozen": false,
+    "proceed_to_a1b": false,
+    "reason": "required_shadow_workloads_present"
+  },
+  "platform_hard_caps_confirmed": {
+    "frame_model_tool_calls": 300,
+    "profile_custom_llm_rounds": 300,
+    "code_executions": 40,
+    "default_agent_child_runs": 2,
+    "platform_child_runs": 3,
+    "frame_wall_time_seconds": 3600,
+    "finalization_llm_rounds_reserved": 1
+  },
+  "coverage": {
+    "ready": true,
+    "required_families": [
+      "default_agent",
+      "ordinary_tool_runtime",
+      "artifact_heavy",
+      "clinical_contract"
+    ],
+    "minimum_work_samples": {
+      "default_agent": 0,
+      "ordinary_tool_runtime": 1,
+      "artifact_heavy": 1,
+      "clinical_contract": 1
+    },
+    "exact_success_shadow_family_counts": {
+      "default_agent": 5,
+      "ordinary_tool_runtime": 8,
+      "artifact_heavy": 5,
+      "clinical_contract": 6
+    },
+    "exact_success_shadow_family_work_sample_counts": {
+      "default_agent": 0,
+      "ordinary_tool_runtime": 7,
+      "artifact_heavy": 5,
+      "clinical_contract": 6
+    },
+    "exact_success_shadow_family_work_call_counts": {
+      "default_agent": 0,
+      "ordinary_tool_runtime": 29,
+      "artifact_heavy": 127,
+      "clinical_contract": 135
+    },
+    "missing_families": [],
+    "reason": "required_shadow_workloads_present"
+  },
+  "sample_depth_evidence": {
+    "path": "tasks/runtime-execution-budget-d1-evidence-2026-07-11.json",
+    "schema_version": "execution_budget_d1_evidence_v1",
+    "status": "ready_for_manual_review",
+    "d1_complete": true,
+    "proceed_to_d2": false
+  },
+  "exact_success_shadow_runs": [
+    {
+      "run_id": "394b6871-309d-49b5-86b8-69faf7a7c39f",
+      "skill_name": "Default Agent Chat",
+      "shadow_family": "default_agent",
+      "frame_total_tool_calls": 5,
+      "work_tool_calls": 0,
+      "task_ops": 5,
+      "discovery_ops": 0,
+      "child_skill_calls": 0,
+      "llm_rounds": 5
+    },
+    {
+      "run_id": "1e3bcb8d-23a3-4301-9f7f-320902fcd452",
+      "skill_name": "领域调研助手（Task Tools 试点）",
+      "shadow_family": "ordinary_tool_runtime",
+      "frame_total_tool_calls": 2,
+      "work_tool_calls": 0,
+      "task_ops": 2,
+      "discovery_ops": 0,
+      "child_skill_calls": 0,
+      "llm_rounds": 3
+    },
+    {
+      "run_id": "2ae87b83-f1d9-44d5-bc46-a268f21a7630",
+      "skill_name": "Search KB Evidence Token Demo",
+      "shadow_family": "ordinary_tool_runtime",
+      "frame_total_tool_calls": 1,
+      "work_tool_calls": 1,
+      "task_ops": 0,
+      "discovery_ops": 0,
+      "child_skill_calls": 0,
+      "llm_rounds": 2
+    },
+    {
+      "run_id": "e44bf4ff-e37b-4472-9190-d2dcc6d4e5ab",
+      "skill_name": "pptx-generator2",
+      "shadow_family": "artifact_heavy",
+      "frame_total_tool_calls": 21,
+      "work_tool_calls": 21,
+      "task_ops": 0,
+      "discovery_ops": 0,
+      "child_skill_calls": 0,
+      "llm_rounds": 15
+    },
+    {
+      "run_id": "9df37c1a-6999-48da-97a3-041b6878d3a0",
+      "skill_name": "PPI-Single Agentic点评",
+      "shadow_family": "clinical_contract",
+      "frame_total_tool_calls": 14,
+      "work_tool_calls": 14,
+      "task_ops": 0,
+      "discovery_ops": 0,
+      "child_skill_calls": 0,
+      "llm_rounds": 12
+    },
+    {
+      "run_id": "9ed64b45-7f66-4453-b3ac-aa07baac354f",
+      "skill_name": "Default Agent Chat",
+      "shadow_family": "default_agent",
+      "frame_total_tool_calls": 0,
+      "work_tool_calls": 0,
+      "task_ops": 0,
+      "discovery_ops": 0,
+      "child_skill_calls": 0,
+      "llm_rounds": 1
+    },
+    {
+      "run_id": "f14235dc-861c-43cb-b91b-64876729b6c7",
+      "skill_name": "Default Agent Chat",
+      "shadow_family": "default_agent",
+      "frame_total_tool_calls": 6,
+      "work_tool_calls": 0,
+      "task_ops": 6,
+      "discovery_ops": 0,
+      "child_skill_calls": 0,
+      "llm_rounds": 3
+    },
+    {
+      "run_id": "40ea4659-78a5-4df6-97ee-c9120945001d",
+      "skill_name": "Default Agent Chat",
+      "shadow_family": "default_agent",
+      "frame_total_tool_calls": 1,
+      "work_tool_calls": 0,
+      "task_ops": 0,
+      "discovery_ops": 1,
+      "child_skill_calls": 0,
+      "llm_rounds": 2
+    },
+    {
+      "run_id": "73fb3baf-8f41-4642-88cd-aeb9ca22e57f",
+      "skill_name": "Default Agent Chat",
+      "shadow_family": "default_agent",
+      "frame_total_tool_calls": 2,
+      "work_tool_calls": 0,
+      "task_ops": 0,
+      "discovery_ops": 1,
+      "child_skill_calls": 1,
+      "llm_rounds": 3
+    },
+    {
+      "run_id": "2538a029-87d3-4f49-98c8-41a8a16c0b45",
+      "skill_name": "Search KB Evidence Token Demo",
+      "shadow_family": "ordinary_tool_runtime",
+      "frame_total_tool_calls": 2,
+      "work_tool_calls": 2,
+      "task_ops": 0,
+      "discovery_ops": 0,
+      "child_skill_calls": 0,
+      "llm_rounds": 3
+    },
+    {
+      "run_id": "23dbb995-a8a3-4f73-837c-7d702552229e",
+      "skill_name": "Search KB Evidence Token Demo",
+      "shadow_family": "ordinary_tool_runtime",
+      "frame_total_tool_calls": 2,
+      "work_tool_calls": 2,
+      "task_ops": 0,
+      "discovery_ops": 0,
+      "child_skill_calls": 0,
+      "llm_rounds": 3
+    },
+    {
+      "run_id": "ed654094-0b1b-4867-a2dc-c3594305665d",
+      "skill_name": "Search KB Evidence Token Demo",
+      "shadow_family": "ordinary_tool_runtime",
+      "frame_total_tool_calls": 4,
+      "work_tool_calls": 4,
+      "task_ops": 0,
+      "discovery_ops": 0,
+      "child_skill_calls": 0,
+      "llm_rounds": 4
+    },
+    {
+      "run_id": "4ccace5c-d48a-4d63-8f30-228671eb77d9",
+      "skill_name": "Web Search Smoke Researcher",
+      "shadow_family": "ordinary_tool_runtime",
+      "frame_total_tool_calls": 10,
+      "work_tool_calls": 10,
+      "task_ops": 0,
+      "discovery_ops": 0,
+      "child_skill_calls": 0,
+      "llm_rounds": 11
+    },
+    {
+      "run_id": "4485c121-5806-4c23-987a-4ef13b6b7610",
+      "skill_name": "architecture-diagram",
+      "shadow_family": "ordinary_tool_runtime",
+      "frame_total_tool_calls": 8,
+      "work_tool_calls": 8,
+      "task_ops": 0,
+      "discovery_ops": 0,
+      "child_skill_calls": 0,
+      "llm_rounds": 8
+    },
+    {
+      "run_id": "bda743c3-bdf6-4a7d-a06c-559465b11eed",
+      "skill_name": "pptx-generator2",
+      "shadow_family": "artifact_heavy",
+      "frame_total_tool_calls": 30,
+      "work_tool_calls": 30,
+      "task_ops": 0,
+      "discovery_ops": 0,
+      "child_skill_calls": 0,
+      "llm_rounds": 23
+    },
+    {
+      "run_id": "e87f07f0-e3e6-432e-b8ef-c6ecc6eeb34f",
+      "skill_name": "minimax-xlsx",
+      "shadow_family": "artifact_heavy",
+      "frame_total_tool_calls": 39,
+      "work_tool_calls": 39,
+      "task_ops": 0,
+      "discovery_ops": 0,
+      "child_skill_calls": 0,
+      "llm_rounds": 29
+    },
+    {
+      "run_id": "27d51e10-661b-47b4-b0b4-6f825706d5c8",
+      "skill_name": "Medication Table File Check Spike",
+      "shadow_family": "artifact_heavy",
+      "frame_total_tool_calls": 6,
+      "work_tool_calls": 6,
+      "task_ops": 0,
+      "discovery_ops": 0,
+      "child_skill_calls": 0,
+      "llm_rounds": 5
+    },
+    {
+      "run_id": "0b2e457c-212f-47bb-a175-fb4e85417801",
+      "skill_name": "html-ppt",
+      "shadow_family": "artifact_heavy",
+      "frame_total_tool_calls": 31,
+      "work_tool_calls": 31,
+      "task_ops": 0,
+      "discovery_ops": 0,
+      "child_skill_calls": 0,
+      "llm_rounds": 22
+    },
+    {
+      "run_id": "60ad6796-4ab2-4df0-afde-3b0c34a4a05f",
+      "skill_name": "PPI-Single Agentic点评",
+      "shadow_family": "clinical_contract",
+      "frame_total_tool_calls": 18,
+      "work_tool_calls": 18,
+      "task_ops": 0,
+      "discovery_ops": 0,
+      "child_skill_calls": 0,
+      "llm_rounds": 13
+    },
+    {
+      "run_id": "556dee06-2224-410a-9808-91ecb8f41332",
+      "skill_name": "PPI-Single Agentic点评",
+      "shadow_family": "clinical_contract",
+      "frame_total_tool_calls": 15,
+      "work_tool_calls": 15,
+      "task_ops": 0,
+      "discovery_ops": 0,
+      "child_skill_calls": 0,
+      "llm_rounds": 12
+    },
+    {
+      "run_id": "314ed02e-d7e2-45e0-9b59-2eaa35d6141b",
+      "skill_name": "病历质控new",
+      "shadow_family": "clinical_contract",
+      "frame_total_tool_calls": 12,
+      "work_tool_calls": 12,
+      "task_ops": 0,
+      "discovery_ops": 0,
+      "child_skill_calls": 0,
+      "llm_rounds": 8
+    },
+    {
+      "run_id": "3c8421c3-0909-44df-b450-b9d59245a9c8",
+      "skill_name": "PPI-Single Agentic点评V2",
+      "shadow_family": "clinical_contract",
+      "frame_total_tool_calls": 16,
+      "work_tool_calls": 16,
+      "task_ops": 0,
+      "discovery_ops": 0,
+      "child_skill_calls": 0,
+      "llm_rounds": 14
+    },
+    {
+      "run_id": "3c54791a-be26-4b82-9dd5-fb06da8d7b50",
+      "skill_name": "医保申诉",
+      "shadow_family": "clinical_contract",
+      "frame_total_tool_calls": 60,
+      "work_tool_calls": 60,
+      "task_ops": 0,
+      "discovery_ops": 0,
+      "child_skill_calls": 0,
+      "llm_rounds": 47
+    },
+    {
+      "run_id": "349f9dae-b31b-4d02-99fe-3b392fa50a56",
+      "skill_name": "领域调研助手（Task Tools 试点）",
+      "shadow_family": "ordinary_tool_runtime",
+      "frame_total_tool_calls": 5,
+      "work_tool_calls": 2,
+      "task_ops": 3,
+      "discovery_ops": 0,
+      "child_skill_calls": 0,
+      "llm_rounds": 6
+    }
+  ],
+  "historical_success_distributions_by_family": {
+    "default_agent": {
+      "successful_sample_count": 224,
+      "exact_success_shadow_sample_count": 5,
+      "successful_metrics": {
+        "frame_total_tool_calls": {
+          "count": 224,
+          "min": 0,
+          "p50": 1,
+          "p75": 4,
+          "p90": 7,
+          "p95": 8,
+          "p99": 13,
+          "max": 23
+        },
+        "work_tool_calls": {
+          "count": 224,
+          "min": 0,
+          "p50": 1,
+          "p75": 3,
+          "p90": 7,
+          "p95": 7,
+          "p99": 13,
+          "max": 14
+        },
+        "task_ops": {
+          "count": 224,
+          "min": 0,
+          "p50": 0,
+          "p75": 0,
+          "p90": 2,
+          "p95": 3,
+          "p99": 9,
+          "max": 10
+        },
+        "discovery_ops": {
+          "count": 224,
+          "min": 0,
+          "p50": 0,
+          "p75": 0,
+          "p90": 0,
+          "p95": 1,
+          "p99": 2,
+          "max": 8
+        },
+        "child_skill_calls": {
+          "count": 224,
+          "min": 0,
+          "p50": 0,
+          "p75": 0,
+          "p90": 0,
+          "p95": 0,
+          "p99": 1,
+          "max": 2
+        },
+        "runtime_internal_ops_observed": {
+          "count": 224,
+          "min": 0,
+          "p50": 0,
+          "p75": 0,
+          "p90": 0,
+          "p95": 1,
+          "p99": 1,
+          "max": 1
+        },
+        "unknown_trace_steps": {
+          "count": 224,
+          "min": 0,
+          "p50": 0,
+          "p75": 0,
+          "p90": 0,
+          "p95": 0,
+          "p99": 1,
+          "max": 1
+        },
+        "llm_rounds": {
+          "count": 5,
+          "min": 1,
+          "p50": 3,
+          "p75": 3,
+          "p90": 5,
+          "p95": 5,
+          "p99": 5,
+          "max": 5
+        }
+      },
+      "exact_success_shadow_metrics": {
+        "frame_total_tool_calls": {
+          "count": 5,
+          "min": 0,
+          "p50": 2,
+          "p75": 5,
+          "p90": 6,
+          "p95": 6,
+          "p99": 6,
+          "max": 6
+        },
+        "work_tool_calls": {
+          "count": 5,
+          "min": 0,
+          "p50": 0,
+          "p75": 0,
+          "p90": 0,
+          "p95": 0,
+          "p99": 0,
+          "max": 0
+        },
+        "task_ops": {
+          "count": 5,
+          "min": 0,
+          "p50": 0,
+          "p75": 5,
+          "p90": 6,
+          "p95": 6,
+          "p99": 6,
+          "max": 6
+        },
+        "discovery_ops": {
+          "count": 5,
+          "min": 0,
+          "p50": 0,
+          "p75": 1,
+          "p90": 1,
+          "p95": 1,
+          "p99": 1,
+          "max": 1
+        },
+        "child_skill_calls": {
+          "count": 5,
+          "min": 0,
+          "p50": 0,
+          "p75": 0,
+          "p90": 1,
+          "p95": 1,
+          "p99": 1,
+          "max": 1
+        },
+        "runtime_internal_ops_observed": {
+          "count": 5,
+          "min": 0,
+          "p50": 1,
+          "p75": 1,
+          "p90": 1,
+          "p95": 1,
+          "p99": 1,
+          "max": 1
+        },
+        "unknown_trace_steps": {
+          "count": 5,
+          "min": 0,
+          "p50": 0,
+          "p75": 0,
+          "p90": 0,
+          "p95": 0,
+          "p99": 0,
+          "max": 0
+        },
+        "llm_rounds": {
+          "count": 5,
+          "min": 1,
+          "p50": 3,
+          "p75": 3,
+          "p90": 5,
+          "p95": 5,
+          "p99": 5,
+          "max": 5
+        }
+      }
+    },
+    "ordinary_tool_runtime": {
+      "successful_sample_count": 107,
+      "exact_success_shadow_sample_count": 8,
+      "successful_metrics": {
+        "frame_total_tool_calls": {
+          "count": 107,
+          "min": 0,
+          "p50": 2,
+          "p75": 5,
+          "p90": 12,
+          "p95": 15,
+          "p99": 20,
+          "max": 31
+        },
+        "work_tool_calls": {
+          "count": 107,
+          "min": 0,
+          "p50": 2,
+          "p75": 5,
+          "p90": 11,
+          "p95": 15,
+          "p99": 20,
+          "max": 31
+        },
+        "task_ops": {
+          "count": 107,
+          "min": 0,
+          "p50": 0,
+          "p75": 0,
+          "p90": 0,
+          "p95": 0,
+          "p99": 9,
+          "max": 11
+        },
+        "discovery_ops": {
+          "count": 107,
+          "min": 0,
+          "p50": 0,
+          "p75": 0,
+          "p90": 0,
+          "p95": 0,
+          "p99": 0,
+          "max": 0
+        },
+        "child_skill_calls": {
+          "count": 107,
+          "min": 0,
+          "p50": 0,
+          "p75": 0,
+          "p90": 0,
+          "p95": 0,
+          "p99": 0,
+          "max": 0
+        },
+        "runtime_internal_ops_observed": {
+          "count": 107,
+          "min": 0,
+          "p50": 0,
+          "p75": 0,
+          "p90": 1,
+          "p95": 1,
+          "p99": 2,
+          "max": 5
+        },
+        "unknown_trace_steps": {
+          "count": 107,
+          "min": 0,
+          "p50": 0,
+          "p75": 0,
+          "p90": 0,
+          "p95": 0,
+          "p99": 0,
+          "max": 0
+        },
+        "llm_rounds": {
+          "count": 8,
+          "min": 2,
+          "p50": 3,
+          "p75": 6,
+          "p90": 11,
+          "p95": 11,
+          "p99": 11,
+          "max": 11
+        }
+      },
+      "exact_success_shadow_metrics": {
+        "frame_total_tool_calls": {
+          "count": 8,
+          "min": 1,
+          "p50": 2,
+          "p75": 5,
+          "p90": 10,
+          "p95": 10,
+          "p99": 10,
+          "max": 10
+        },
+        "work_tool_calls": {
+          "count": 8,
+          "min": 0,
+          "p50": 2,
+          "p75": 4,
+          "p90": 10,
+          "p95": 10,
+          "p99": 10,
+          "max": 10
+        },
+        "task_ops": {
+          "count": 8,
+          "min": 0,
+          "p50": 0,
+          "p75": 0,
+          "p90": 3,
+          "p95": 3,
+          "p99": 3,
+          "max": 3
+        },
+        "discovery_ops": {
+          "count": 8,
+          "min": 0,
+          "p50": 0,
+          "p75": 0,
+          "p90": 0,
+          "p95": 0,
+          "p99": 0,
+          "max": 0
+        },
+        "child_skill_calls": {
+          "count": 8,
+          "min": 0,
+          "p50": 0,
+          "p75": 0,
+          "p90": 0,
+          "p95": 0,
+          "p99": 0,
+          "max": 0
+        },
+        "runtime_internal_ops_observed": {
+          "count": 8,
+          "min": 0,
+          "p50": 1,
+          "p75": 1,
+          "p90": 1,
+          "p95": 1,
+          "p99": 1,
+          "max": 1
+        },
+        "unknown_trace_steps": {
+          "count": 8,
+          "min": 0,
+          "p50": 0,
+          "p75": 0,
+          "p90": 0,
+          "p95": 0,
+          "p99": 0,
+          "max": 0
+        },
+        "llm_rounds": {
+          "count": 8,
+          "min": 2,
+          "p50": 3,
+          "p75": 6,
+          "p90": 11,
+          "p95": 11,
+          "p99": 11,
+          "max": 11
+        }
+      }
+    },
+    "artifact_heavy": {
+      "successful_sample_count": 62,
+      "exact_success_shadow_sample_count": 5,
+      "successful_metrics": {
+        "frame_total_tool_calls": {
+          "count": 62,
+          "min": 0,
+          "p50": 8,
+          "p75": 17,
+          "p90": 31,
+          "p95": 39,
+          "p99": 91,
+          "max": 91
+        },
+        "work_tool_calls": {
+          "count": 62,
+          "min": 0,
+          "p50": 8,
+          "p75": 17,
+          "p90": 31,
+          "p95": 39,
+          "p99": 91,
+          "max": 91
+        },
+        "task_ops": {
+          "count": 62,
+          "min": 0,
+          "p50": 0,
+          "p75": 0,
+          "p90": 0,
+          "p95": 0,
+          "p99": 0,
+          "max": 0
+        },
+        "discovery_ops": {
+          "count": 62,
+          "min": 0,
+          "p50": 0,
+          "p75": 0,
+          "p90": 0,
+          "p95": 0,
+          "p99": 0,
+          "max": 0
+        },
+        "child_skill_calls": {
+          "count": 62,
+          "min": 0,
+          "p50": 0,
+          "p75": 0,
+          "p90": 0,
+          "p95": 0,
+          "p99": 0,
+          "max": 0
+        },
+        "runtime_internal_ops_observed": {
+          "count": 62,
+          "min": 0,
+          "p50": 0,
+          "p75": 0,
+          "p90": 0,
+          "p95": 0,
+          "p99": 1,
+          "max": 1
+        },
+        "unknown_trace_steps": {
+          "count": 62,
+          "min": 0,
+          "p50": 0,
+          "p75": 0,
+          "p90": 0,
+          "p95": 0,
+          "p99": 2,
+          "max": 2
+        },
+        "llm_rounds": {
+          "count": 5,
+          "min": 5,
+          "p50": 22,
+          "p75": 23,
+          "p90": 29,
+          "p95": 29,
+          "p99": 29,
+          "max": 29
+        }
+      },
+      "exact_success_shadow_metrics": {
+        "frame_total_tool_calls": {
+          "count": 5,
+          "min": 6,
+          "p50": 30,
+          "p75": 31,
+          "p90": 39,
+          "p95": 39,
+          "p99": 39,
+          "max": 39
+        },
+        "work_tool_calls": {
+          "count": 5,
+          "min": 6,
+          "p50": 30,
+          "p75": 31,
+          "p90": 39,
+          "p95": 39,
+          "p99": 39,
+          "max": 39
+        },
+        "task_ops": {
+          "count": 5,
+          "min": 0,
+          "p50": 0,
+          "p75": 0,
+          "p90": 0,
+          "p95": 0,
+          "p99": 0,
+          "max": 0
+        },
+        "discovery_ops": {
+          "count": 5,
+          "min": 0,
+          "p50": 0,
+          "p75": 0,
+          "p90": 0,
+          "p95": 0,
+          "p99": 0,
+          "max": 0
+        },
+        "child_skill_calls": {
+          "count": 5,
+          "min": 0,
+          "p50": 0,
+          "p75": 0,
+          "p90": 0,
+          "p95": 0,
+          "p99": 0,
+          "max": 0
+        },
+        "runtime_internal_ops_observed": {
+          "count": 5,
+          "min": 0,
+          "p50": 0,
+          "p75": 0,
+          "p90": 0,
+          "p95": 0,
+          "p99": 0,
+          "max": 0
+        },
+        "unknown_trace_steps": {
+          "count": 5,
+          "min": 0,
+          "p50": 0,
+          "p75": 0,
+          "p90": 0,
+          "p95": 0,
+          "p99": 0,
+          "max": 0
+        },
+        "llm_rounds": {
+          "count": 5,
+          "min": 5,
+          "p50": 22,
+          "p75": 23,
+          "p90": 29,
+          "p95": 29,
+          "p99": 29,
+          "max": 29
+        }
+      }
+    },
+    "clinical_contract": {
+      "successful_sample_count": 140,
+      "exact_success_shadow_sample_count": 6,
+      "successful_metrics": {
+        "frame_total_tool_calls": {
+          "count": 140,
+          "min": 0,
+          "p50": 13,
+          "p75": 36,
+          "p90": 54,
+          "p95": 61,
+          "p99": 79,
+          "max": 105
+        },
+        "work_tool_calls": {
+          "count": 140,
+          "min": 0,
+          "p50": 13,
+          "p75": 36,
+          "p90": 54,
+          "p95": 61,
+          "p99": 79,
+          "max": 105
+        },
+        "task_ops": {
+          "count": 140,
+          "min": 0,
+          "p50": 0,
+          "p75": 0,
+          "p90": 0,
+          "p95": 0,
+          "p99": 0,
+          "max": 0
+        },
+        "discovery_ops": {
+          "count": 140,
+          "min": 0,
+          "p50": 0,
+          "p75": 0,
+          "p90": 0,
+          "p95": 0,
+          "p99": 0,
+          "max": 0
+        },
+        "child_skill_calls": {
+          "count": 140,
+          "min": 0,
+          "p50": 0,
+          "p75": 0,
+          "p90": 0,
+          "p95": 0,
+          "p99": 0,
+          "max": 0
+        },
+        "runtime_internal_ops_observed": {
+          "count": 140,
+          "min": 0,
+          "p50": 0,
+          "p75": 0,
+          "p90": 2,
+          "p95": 2,
+          "p99": 4,
+          "max": 5
+        },
+        "unknown_trace_steps": {
+          "count": 140,
+          "min": 0,
+          "p50": 0,
+          "p75": 0,
+          "p90": 0,
+          "p95": 0,
+          "p99": 2,
+          "max": 3
+        },
+        "llm_rounds": {
+          "count": 6,
+          "min": 8,
+          "p50": 12,
+          "p75": 14,
+          "p90": 47,
+          "p95": 47,
+          "p99": 47,
+          "max": 47
+        }
+      },
+      "exact_success_shadow_metrics": {
+        "frame_total_tool_calls": {
+          "count": 6,
+          "min": 12,
+          "p50": 15,
+          "p75": 18,
+          "p90": 60,
+          "p95": 60,
+          "p99": 60,
+          "max": 60
+        },
+        "work_tool_calls": {
+          "count": 6,
+          "min": 12,
+          "p50": 15,
+          "p75": 18,
+          "p90": 60,
+          "p95": 60,
+          "p99": 60,
+          "max": 60
+        },
+        "task_ops": {
+          "count": 6,
+          "min": 0,
+          "p50": 0,
+          "p75": 0,
+          "p90": 0,
+          "p95": 0,
+          "p99": 0,
+          "max": 0
+        },
+        "discovery_ops": {
+          "count": 6,
+          "min": 0,
+          "p50": 0,
+          "p75": 0,
+          "p90": 0,
+          "p95": 0,
+          "p99": 0,
+          "max": 0
+        },
+        "child_skill_calls": {
+          "count": 6,
+          "min": 0,
+          "p50": 0,
+          "p75": 0,
+          "p90": 0,
+          "p95": 0,
+          "p99": 0,
+          "max": 0
+        },
+        "runtime_internal_ops_observed": {
+          "count": 6,
+          "min": 0,
+          "p50": 0,
+          "p75": 2,
+          "p90": 5,
+          "p95": 5,
+          "p99": 5,
+          "max": 5
+        },
+        "unknown_trace_steps": {
+          "count": 6,
+          "min": 0,
+          "p50": 0,
+          "p75": 0,
+          "p90": 0,
+          "p95": 0,
+          "p99": 0,
+          "max": 0
+        },
+        "llm_rounds": {
+          "count": 6,
+          "min": 8,
+          "p50": 12,
+          "p75": 14,
+          "p90": 47,
+          "p95": 47,
+          "p99": 47,
+          "max": 47
+        }
+      }
+    }
+  },
+  "code_execution_evidence": {
+    "successful_runs": {
+      "count": 31,
+      "min": 0,
+      "p50": 1,
+      "p75": 3,
+      "p90": 5,
+      "p95": 19,
+      "p99": 21,
+      "max": 21
+    },
+    "all_statuses": {
+      "count": 31,
+      "min": 0,
+      "p50": 1,
+      "p75": 3,
+      "p90": 5,
+      "p95": 19,
+      "p99": 21,
+      "max": 21
+    },
+    "hard_cap_confirmed": 40,
+    "default_value_frozen": null
+  },
+  "profile_candidates": {
+    "quick": null,
+    "standard": null,
+    "extended": null,
+    "default_agent_profile": null,
+    "adaptive_parameters": null,
+    "reason": "deferred_until_c1_evidence_and_manual_review"
+  },
+  "data_limitations": [
+    "historical trace classifications are best-effort and do not include exact LLM rounds",
+    "family percentile calibration must not be inferred from missing or zero-WORK shadow workloads",
+    "a statistical sample-depth threshold has not been approved; the current exact sample count is evidence, not a profile value"
+  ],
+  "blockers": [],
+  "next_actions": [
+    "manually review D1 workload diversity, variance, cost, artifact validation, and retained failures",
+    "review and harden Yibao terminal-artifact prompting before approving the clinical D2 stratum",
+    "approve or amend the D2 sample manifest in a separate decision; do not freeze profiles or enable A1b"
+  ]
+}

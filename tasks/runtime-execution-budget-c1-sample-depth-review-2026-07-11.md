@@ -1,7 +1,7 @@
 # Runtime Execution Budget C1 Sample-Depth Review
 
 日期：2026-07-11
-状态：`proposed_for_review`
+状态：`d1_evidence_ready_for_manual_review`
 约束：本文件只提出 shadow 定标样本门槛，不冻结 profile，不授权 A1b。
 
 ## 1. 当前结论
@@ -46,7 +46,19 @@
 
 D1 总计还需 16 个成功样本。所有失败、超时和中断尝试也必须保留在分母中，禁止只保留成功结果。
 
+### D1 执行结果（2026-07-11）
+
+- 18 个新增顶层 exact-successful 样本已达到 4/5/4/5；原有 coverage 与派生 child 另按 baseline 口径保留。
+- 共保留 21 次顶层尝试：18 成功、3 失败；失败均来自医保申诉 terminal contract。第 4 次医保尝试在同一合成 SQLite 上通过明确要求三个 terminal artifacts 后成功，说明终态完成对提示词敏感。
+- 原始 16 样本 batch 为 15/16；PPI V2 route 与医保 terminal-artifact run 均作为独立 supplement 保留。补样不覆盖、不删除前三次医保失败。
+- Default Agent child 场景派生了 1 个 ordinary child run。它进入全量 runtime baseline，但不计入 16 个顶层 D1 目标。
+- artifact 实体与格式校验、PPI 契约校验和聚合统计见 `tasks/runtime-execution-budget-d1-evidence-2026-07-11.{json,md}`。
+
+D1 当前为 4/5/4/5 个新增成功顶层样本，且 Default 四场景、ordinary 检索/文件/Task+WORK、artifact PPTX/XLSX/第三格式、clinical PPI/病历质控/医保分层均已形成真实证据。当前仅进入人工评审，不自动授权 D2；`profile_values_frozen=false`、`proceed_to_a1b=false` 保持不变。
+
 ### D2：分位数定标批
+
+D2 前置修订：不得直接复用 D1 报告中基于 `sample_id` / `skill_name` 子串的分层展示判定作为自动 gate。D2 manifest 必须为每个样本声明稳定枚举 `workload_shape`，clinical 样本另声明 `contract_type`；runner/report 必须用实际 `task_ops`、`discovery_ops`、`child_skill_calls`、WORK counters、artifact 格式和 terminal contract trace 交叉验证声明。字符串只允许作为展示标签。该修订不改变 D1 evidence 或本轮提交结论。
 
 D1 通过后，再将每个 profile/family 的有效样本扩展到：
 

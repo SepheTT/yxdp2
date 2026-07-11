@@ -1,0 +1,155 @@
+{
+  "schema_version": "execution_budget_d1_manifest_v1",
+  "run_purpose": "execution_budget_shadow_d1",
+  "new_success_target_per_family": 4,
+  "max_attempts_per_sample": 2,
+  "samples": [
+    {
+      "sample_id": "d1-default-direct",
+      "family": "default_agent",
+      "skill_id": "platform-default-agent-chat",
+      "version_id": "platform-default-agent-chat-v1",
+      "input_text": "用不超过120字解释：为什么 execution budget 的 coverage ready 不等于 calibration approved？",
+      "require_work": false,
+      "min_artifacts": 0
+    },
+    {
+      "sample_id": "d1-default-task-plan",
+      "family": "default_agent",
+      "skill_id": "platform-default-agent-chat",
+      "version_id": "platform-default-agent-chat-v1",
+      "input_text": "请把一次只读代码审查拆成三个可核验任务，逐项标记完成后给出简短结论。",
+      "require_work": false,
+      "min_artifacts": 0
+    },
+    {
+      "sample_id": "d1-default-discovery",
+      "family": "default_agent",
+      "skill_id": "platform-default-agent-chat",
+      "version_id": "platform-default-agent-chat-v1",
+      "input_text": "列出当前可用于公开资料检索的 Skill，选择最合适的一个，但不要实际运行它。",
+      "require_work": false,
+      "min_artifacts": 0
+    },
+    {
+      "sample_id": "d1-default-child",
+      "family": "default_agent",
+      "skill_id": "platform-default-agent-chat",
+      "version_id": "platform-default-agent-chat-v1",
+      "input_text": "请调用 Search KB Evidence Token Demo，检索 execution budget shadow 的一条知识库证据并总结。",
+      "require_work": false,
+      "min_artifacts": 0
+    },
+    {
+      "sample_id": "d1-ordinary-kb-policy",
+      "family": "ordinary_tool_runtime",
+      "skill_id": "61793fbd-0861-4ac8-874e-011c495d4361",
+      "version_id": "54fd2cdf-e357-4cf8-a8c6-f6db9ad16a46",
+      "input_text": "检索知识库中关于 evidence token 或证据约束的一条内容并简要说明。",
+      "require_work": true,
+      "min_artifacts": 0
+    },
+    {
+      "sample_id": "d1-ordinary-kb-runtime",
+      "family": "ordinary_tool_runtime",
+      "skill_id": "61793fbd-0861-4ac8-874e-011c495d4361",
+      "version_id": "54fd2cdf-e357-4cf8-a8c6-f6db9ad16a46",
+      "input_text": "检索知识库中关于 runtime、tool 或 Skill 的一条证据并返回来源标识。",
+      "require_work": true,
+      "min_artifacts": 0
+    },
+    {
+      "sample_id": "d1-ordinary-web",
+      "family": "ordinary_tool_runtime",
+      "skill_id": "local-web-search-smoke-skill",
+      "version_id": "local-web-search-smoke-skill-v1",
+      "input_text": "检索 Python 官方文档中 unittest 的基本用途，并用中文给出两条来源。",
+      "require_work": true,
+      "min_artifacts": 0
+    },
+    {
+      "sample_id": "d1-ordinary-diagram",
+      "family": "ordinary_tool_runtime",
+      "skill_id": "cff0a737-0dcf-437c-adba-364dda7b88e5",
+      "version_id": "c46cd539-0fdb-426f-a16b-0eb19a23510b",
+      "input_text": "生成一个简洁的单文件 HTML 架构图，展示 Client、API、Worker、PostgreSQL 四个组件及调用关系，保存到 /output。",
+      "require_work": true,
+      "min_artifacts": 1
+    },
+    {
+      "sample_id": "d1-artifact-pptx",
+      "family": "artifact_heavy",
+      "skill_id": "71a193d9-ffc1-43aa-a7e2-0d6181a14af6",
+      "version_id": "57f66adf-92bf-4cb1-9268-c4e2260d0b76",
+      "input_text": "创建一份5页中文PPTX，主题为 D1 运行预算实验，包含背景、样本矩阵、观测指标、风险、下一步。不要使用网络资源，生成并校验文件到 /output。",
+      "require_work": true,
+      "min_artifacts": 1
+    },
+    {
+      "sample_id": "d1-artifact-xlsx",
+      "family": "artifact_heavy",
+      "skill_id": "3d0010b9-de99-4bfe-871a-e4d75e14a39e",
+      "version_id": "8228fc97-3cbb-4fec-89da-46d84fdd3fae",
+      "input_text": "创建一个包含12行合成运行数据的 XLSX，列为 sample_id、family、work_calls、llm_rounds、status，并增加按 family 汇总的第二个工作表。保存并校验到 /output。",
+      "require_work": true,
+      "min_artifacts": 1
+    },
+    {
+      "sample_id": "d1-artifact-medication-table",
+      "family": "artifact_heavy",
+      "skill_id": "915bdd35-c488-41e9-b5fe-a50e036f60d0",
+      "version_id": "6387e29a-32ec-4134-b0be-beca93232996",
+      "input_text": "检查上传的合成 medication CSV，并按 Skill 契约生成 result.json。",
+      "input_files": ["tasks/runtime-execution-budget-d1-fixtures/synthetic-medication-table.csv"],
+      "require_work": true,
+      "min_artifacts": 1
+    },
+    {
+      "sample_id": "d1-artifact-html-ppt",
+      "family": "artifact_heavy",
+      "skill_id": "d2ce707b-3d26-463b-8e3d-98e59b1cf677",
+      "version_id": "27e7d119-b963-4e3c-a385-3264fa8ee817",
+      "input_text": "创建一份3页、可离线打开的 HTML 演示文稿，主题为 shadow metrics，保存到 /output，不使用外部资源。",
+      "require_work": true,
+      "min_artifacts": 1
+    },
+    {
+      "sample_id": "d1-clinical-ppi-indication",
+      "family": "clinical_contract",
+      "skill_id": "4b23fb2b-8dc2-4c36-9d09-ac145c723a72",
+      "version_id": "f1fd19b3-7cc1-4fb9-baf4-2a384194b4c1",
+      "input_text": "prescription_json: [{\"处方号\":\"D1-PPI-001\",\"性别\":\"女\",\"年龄\":62,\"科室\":\"肿瘤科\",\"疾病诊断\":\"肺癌化疗\",\"药品名称\":\"奥美拉唑肠溶胶囊\",\"规格\":\"20mg\",\"剂量\":\"20\",\"剂量单位\":\"mg\",\"频次\":\"每日1次\",\"给药途径\":\"口服\"}]",
+      "require_work": true,
+      "min_artifacts": 1
+    },
+    {
+      "sample_id": "d1-clinical-ppi-ddi",
+      "family": "clinical_contract",
+      "skill_id": "4b23fb2b-8dc2-4c36-9d09-ac145c723a72",
+      "version_id": "f1fd19b3-7cc1-4fb9-baf4-2a384194b4c1",
+      "input_text": "prescription_json: [{\"处方号\":\"D1-PPI-002\",\"性别\":\"男\",\"年龄\":67,\"科室\":\"心内科\",\"疾病诊断\":\"冠心病、胃食管反流病\",\"药品名称\":\"奥美拉唑肠溶胶囊\",\"剂量\":\"20mg\",\"频次\":\"每日1次\",\"给药途径\":\"口服\",\"疗程/天数\":14},{\"处方号\":\"D1-PPI-002\",\"药品名称\":\"氯吡格雷片\",\"剂量\":\"75mg\",\"频次\":\"每日1次\",\"给药途径\":\"口服\"}]",
+      "require_work": true,
+      "min_artifacts": 1
+    },
+    {
+      "sample_id": "d1-clinical-chart-qc",
+      "family": "clinical_contract",
+      "skill_id": "482b7035-5378-4600-af97-27fb12f5aba6",
+      "version_id": "df6a35e1-d9ec-4675-a73e-6829e2219023",
+      "input_text": "审核上传的脱敏合成病历 OCR 文本，严格按 Skill 流程生成质控结果。",
+      "input_files": ["tasks/runtime-execution-budget-d1-fixtures/synthetic-chart-qc.parsed.txt"],
+      "require_work": true,
+      "min_artifacts": 1
+    },
+    {
+      "sample_id": "d1-clinical-yibao",
+      "family": "clinical_contract",
+      "skill_id": "a7f7744b-5129-43ff-9d76-d363a891b529",
+      "version_id": "562c24bf-e777-46ae-b0f2-acbf749e7e9e",
+      "input_text": "违规通知：初审认为住院期间奥美拉唑使用缺少适应证依据，请结合上传的脱敏合成病历文本核对；证据不足时必须输出 insufficient_info。",
+      "input_files": ["tasks/runtime-execution-budget-d1-fixtures/synthetic-yibao-case.txt"],
+      "require_work": true,
+      "min_artifacts": 1
+    }
+  ]
+}

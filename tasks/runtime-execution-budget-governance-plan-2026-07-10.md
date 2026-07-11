@@ -2,7 +2,7 @@
 
 日期：2026-07-10
 
-状态：v2 已通过 second-pass review；A0/A1a 已实施，C1 family coverage 已于 2026-07-11 达到 `ready_for_manual_review`，但样本深度尚未批准、profile 尚未冻结，A1b 及后续阶段未开始。
+状态：v2 已通过 second-pass review；A0/A1a 已实施，C1 family coverage 与 D1 方差侦察证据已于 2026-07-11 达到 `ready_for_manual_review`，但 D2 尚未获批、profile 尚未冻结，A1b 及后续阶段未开始。
 
 ## 实施状态（更新至 2026-07-11）
 
@@ -10,6 +10,8 @@
 - A1a 已完成：`EXECUTION_BUDGET_SHADOW_ENABLED` 默认关闭；开启后记录 Realm 派生的 work/task/discovery/child/LLM/frame/internal counters，不改变旧 enforcement。
 - 真实 exact shadow 成功样本：Default Agent 1 个、ordinary tool-runtime 2 个、artifact-heavy 1 个、clinical-contract 1 个；后三类各有 1 个真实 WORK 样本，artifact/clinical 分别观测到 21/14 个 WORK calls。
 - C1 family coverage 已满足，receipt 状态为 `ready_for_manual_review`；coverage minimum 不是统计定标充分性，quick/standard/extended、Default Agent profile、adaptive 参数和 code execution 业务默认值仍未冻结。
+- D1 已取得 18 个新增顶层 exact-successful 样本（4/5/4/5），共保留 21 次尝试；医保申诉前三次 terminal contract 失败，第 4 次在同一合成 SQLite 上通过明确 terminal-artifact 提示成功；ordinary 另补 1 个 Task+WORK 混合样本。D1 仅用于方差、可重复性和成本评审，不授权 D2 或生成 profile candidate。
+- D2 硬前置：分层 gate 改用 manifest 稳定枚举 `workload_shape` / `contract_type`，并由真实 counters、artifact 格式和 terminal contract trace 交叉验证；不得直接复用 D1 的 `sample_id` / `skill_name` 子串展示判定。
 - 本轮严格停止在 C1 人工评审前，详见 `tasks/runtime-execution-budget-calibration-gate-c1-2026-07-11.{json,md}` 和 `tasks/runtime-execution-budget-c1-sample-depth-review-2026-07-11.md`。
 - 严格只读代码审查的唯一 P1 已闭合：flag off 的无 Task、无原始 partial trace 异常路径恢复保持 `partial_trace=None`；对应回归测试已加入。
 
