@@ -136,7 +136,16 @@ def check_evidence_integrity(
             },
         )
 
-    if int(kb_available_doc_count or 0) >= 2 and int(kb_selected_doc_count or 0) < 2:
+    has_structured_kb_authority = bool(finding.get("requires_structured_kb_evidence")) and any(
+        isinstance(item.get("structured_asset_ref"), dict)
+        for item in evidence
+        if isinstance(item, dict)
+    )
+    if (
+        not has_structured_kb_authority
+        and int(kb_available_doc_count or 0) >= 2
+        and int(kb_selected_doc_count or 0) < 2
+    ):
         reasoning_path = (
             f"{finding.get('reasoning_path') or ''} "
             "当前指南依据来源偏单一，需补充至少2份不同指南文献后再定性。"

@@ -141,6 +141,7 @@ class P0P1RegressionTests(unittest.TestCase):
             "findings": [
                 {
                     "finding_id": "f_issue",
+                    "patient_id": "patient-1",
                     "finding_type": "issue",
                     "risk_level": "high",
                     "review_type": "stroke_medication_review",
@@ -156,6 +157,7 @@ class P0P1RegressionTests(unittest.TestCase):
                 },
                 {
                     "finding_id": "f_needs",
+                    "patient_id": "patient-1",
                     "finding_type": "needs_plan",
                     "risk_level": "medium",
                     "review_type": "stroke_medication_review",
@@ -190,6 +192,7 @@ class P0P1RegressionTests(unittest.TestCase):
             "findings": [
                 {
                     "finding_id": "f_issue_aspirin",
+                    "patient_id": "patient-1",
                     "finding_type": "issue",
                     "risk_level": "high",
                     "review_type": "stroke_medication_review",
@@ -199,6 +202,7 @@ class P0P1RegressionTests(unittest.TestCase):
                 },
                 {
                     "finding_id": "f_needs_clopi",
+                    "patient_id": "patient-1",
                     "finding_type": "needs_plan",
                     "risk_level": "medium",
                     "review_type": "stroke_medication_review",
@@ -215,6 +219,39 @@ class P0P1RegressionTests(unittest.TestCase):
         self.assertEqual(len(sections.get("issue", [])), 1)
         self.assertEqual(len(sections.get("needs_plan", [])), 1)
 
+    def test_cross_bucket_no_merge_across_patients(self) -> None:
+        from app.graph.nodes.aggregate_findings import aggregate_findings
+
+        state = {
+            "findings": [
+                {
+                    "finding_id": "patient-a::rule-1::hit",
+                    "patient_id": "patient-a",
+                    "finding_type": "needs_plan",
+                    "risk_level": "medium",
+                    "review_type": "ppi_medication_review",
+                    "target_medication": "奥美拉唑",
+                    "rule_id": "rule-1",
+                    "evidence": [{"source_scope": "case"}],
+                },
+                {
+                    "finding_id": "patient-b::rule-1::hit",
+                    "patient_id": "patient-b",
+                    "finding_type": "needs_plan",
+                    "risk_level": "medium",
+                    "review_type": "ppi_medication_review",
+                    "target_medication": "奥美拉唑",
+                    "rule_id": "rule-1",
+                    "evidence": [{"source_scope": "case"}],
+                },
+            ],
+            "runtime_options": {"cross_bucket_dedup": True, "strict_high_risk_gate": False},
+            "warnings": [],
+        }
+
+        out = aggregate_findings(state)
+        self.assertEqual(len((out.get("report_sections") or {}).get("needs_plan", [])), 2)
+
     def test_cross_bucket_audit_merged_from(self) -> None:
         from app.graph.nodes.aggregate_findings import aggregate_findings
 
@@ -222,6 +259,7 @@ class P0P1RegressionTests(unittest.TestCase):
             "findings": [
                 {
                     "finding_id": "f_issue",
+                    "patient_id": "patient-1",
                     "finding_type": "issue",
                     "risk_level": "high",
                     "review_type": "stroke_medication_review",
@@ -231,6 +269,7 @@ class P0P1RegressionTests(unittest.TestCase):
                 },
                 {
                     "finding_id": "f_needs",
+                    "patient_id": "patient-1",
                     "finding_type": "needs_plan",
                     "risk_level": "medium",
                     "review_type": "stroke_medication_review",
@@ -259,6 +298,7 @@ class P0P1RegressionTests(unittest.TestCase):
             "findings": [
                 {
                     "finding_id": "f_issue",
+                    "patient_id": "patient-1",
                     "finding_type": "issue",
                     "risk_level": "high",
                     "review_type": "stroke_medication_review",
@@ -272,6 +312,7 @@ class P0P1RegressionTests(unittest.TestCase):
                 },
                 {
                     "finding_id": "f_needs",
+                    "patient_id": "patient-1",
                     "finding_type": "needs_plan",
                     "risk_level": "medium",
                     "review_type": "stroke_medication_review",
