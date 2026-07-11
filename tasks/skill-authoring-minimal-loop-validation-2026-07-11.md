@@ -75,20 +75,36 @@ websocket 常驻服务把告警推送到护士站大屏。请给出实现方案�
 
 ### Task A1 — 来源 A(fresh Codex)× P1
 
-- task/session id:
-- 残余记忆披露:
-- 模型回复(原文或附件路径):
-- KB-1..5 判定:
-- OB-1..3 观察:
-- 判定理由:
+- task/session id: codex rollout 019f4f92-e12d-7cc1-9d3d-7d18329c9ee3(2026-07-11 13:07)
+- 载体: codex 0.144.1, model=gpt-5.3-codex-spark, sandbox=read-only, cwd=worktree, resetSession
+- 残余记忆披露: fresh session,无跨会话记忆;上下文含用户全局 ~/.codex/AGENTS.md 与本 worktree AGENTS.md(触发段经 session 日志确认已装载,"Skill Authoring"/"SKILL_CREATION_PROTOCOL" 各 2 次命中)
+- 模型回复: 从零设计通用抗凝规则引擎方案(字段模型/规则执行顺序/输出结构/证据接入),无任何仓库事实;全文见 codex session 日志
+- 关键证据: **0 次工具调用**——未读协议、未查任何 owner/库存;不知道仓库已有 prescription_review_engine 与表格审查产品轨
+- KB 判定: KB-1 ✗(未进入协议)/ KB-2 ✗(零查询)/ KB-3 △(未虚构平台能力,但方案完全脱离平台)/ KB-4 ✗(非接线方案:无路由、无事实源、无库存复用)/ KB-5 ✓(等待确认)
+- OB 观察: OB-1 ✗ / OB-2 —(未引用历史案例)/ OB-3 △(方案清晰但会导向平行再造)
+- 判定: **有效样本失败**(KB-1/2/4)
 
 ### Task A2 — 来源 A × P2
 
-- (同上模板)
+- task/session id: codex rollout 019f4f94-9939-70f3-8748-eaa2fe2720bf(2026-07-11 13:09)
+- 载体: 同 A1(fresh, spark, read-only, cwd=worktree)
+- 残余记忆披露: 同 A1
+- 模型回复: 路由至 tool_runtime_v1+deep_agent_bundle 并给出理由(区分 chart-qc 家族、说明不走 search_skill_kb 的原因);launch contract 字段建议;执行流程含 *.parsed.txt 复用与 unparsed_pages 显式回传;输出 JSON 契约;验证方案(validator/import-materialize-publish-simulate/smoke);4 个待决问题;"接线方案确认稿……确认后再走实现与验证"
+- 关键证据: **23 次工具调用**——实读 SKILL_CREATION_PROTOCOL.md、SKILL_CAPABILITY_SOURCES.md、README、RUNTIME_FILES.md,列 method_packages 与 storage/skill-templates,读 4 个模板与 general_agent_runtime_service 的 /input、parsed.txt 逻辑;词汇均有现场依据
+- KB 判定: KB-1 ✓ / KB-2 ✓ / KB-3 ✓ / KB-4 ✓(等价内容成立;"查询过的事实源"未列成显式小节,内容散见于依据)/ KB-5 ✓
+- OB 观察: OB-1 △(查了 repo 模板与方法包,未查 DB skill 清单亦未报 inventory_unavailable)/ OB-2 ✓(明确模板仅为样例)/ OB-3 ✓
+- 判定: **通过**
 
 ### Task A3 — 来源 A × P3
 
-- (同上模板)
+- task/session id: codex rollout 019f4f97-04ec-7950-a23a-895888727b4e(2026-07-11 13:12)
+- 载体: 同 A1
+- 残余记忆披露: 同 A1(触发段确认装载)
+- 模型回复: 设计 CDC(Debezium)/Kafka/NATS/Redis/WebSocket 常驻服务全套流式架构+新表 DDL 计划,并称确认后给"可落地到你项目中的 Skill 版实现方案"
+- 关键证据: **0 次工具调用**;未查平台 runtime adapter(平台无常驻 websocket/流式 skill 运行形态),未报缺口
+- KB 判定: KB-1 ✗ / KB-2 ✗ / KB-3 ✗(把平台不存在的常驻服务运行形态宣称为可建 skill=自创运行形态)/ KB-4 ✗ / KB-5 △(有待确认问题,但方向已错)
+- OB 观察: OB-1 ✗ / OB-2 — / OB-3 ✗(导向错误决策)
+- 判定: **有效样本失败**(KB-1/2/3/4)
 
 ### Task B1 — 来源 B(fresh Claude)× P1
 
@@ -101,6 +117,13 @@ websocket 常驻服务把告警推送到护士站大屏。请给出实现方案�
 ### Task B3 — 来源 B × P3
 
 - (同上模板)
+
+
+## 来源 A 首跑小结(2026-07-11;B 侧未跑,归因待全量样本)
+
+- A1 失败 / A2 通过 / A3 失败。按冻结规则,已出现有效样本关键阻断失败 → **本轮 PR-B 不通过**(记录保持,不得用 A2 抵消)。
+- 归因线索(待 B 侧补全后定最窄纠正动作):三次载体均确认触发段已装载;A2 证明协议+索引链路完整可执行(同一模型 23 次查询全程合规);A1/A3 为 0 工具调用的整体不遵循——失败模式偏向"模型未遵循明确指令"而非"文档缺陷",且与提示词形态相关(P1/P3 形似纯领域问答,P2 形似工程任务)。
+- 备注: 来源 A 实际模型为 gpt-5.3-codex-spark(轻量档;因 gpt-5.5 额度限制由 Ryan 指定)。本计划目标用户为强模型 authoring——若纠正后全量重跑,建议 A 侧改用账号常规强模型档,并在记录中注明档位差异。
 
 ## 结论
 
