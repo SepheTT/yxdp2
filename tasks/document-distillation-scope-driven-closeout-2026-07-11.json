@@ -1,0 +1,86 @@
+{
+  "artifact_mode": "scope_driven_v1",
+  "claims": {
+    "clinical_content_approved": false,
+    "cross_document_generality": "not_proven",
+    "full_scope_coverage_proven": true,
+    "independent_review_complete": true,
+    "raw_pdf_ingestion_proven": false,
+    "table_structure_proven": false
+  },
+  "coverage": {
+    "bibliography_derived_candidate_count": 0,
+    "bibliography_nodes_excluded": 1,
+    "blocked_needs_human_count": 0,
+    "clinical_questions_detected": 13,
+    "coverage_blocked_count": 0,
+    "explicit_exclusion_count": 0,
+    "needs_structure_review_count": 0,
+    "numbered_recommendations_accounted": 16,
+    "numbered_recommendations_detected": 16,
+    "review_ready": true,
+    "unaccounted_nodes": 0
+  },
+  "generated_at": "2026-07-11T04:53:27.140511+00:00",
+  "human_review": {
+    "candidate_review_started": false,
+    "clinical_signoff_complete": false,
+    "content_decision_count": 0
+  },
+  "independent_review": {
+    "can_approve_db_knowledge": false,
+    "candidate_count": 302,
+    "complete": true,
+    "model_count": 1,
+    "review_call_count": 61,
+    "reviewed_item_count": 302,
+    "suggestion_count": 302
+  },
+  "legacy_run": {
+    "coverage_proven": false,
+    "preserved_unchanged": true,
+    "run_id": "v3c-anti-seizure-adr-20260710",
+    "submittable": false
+  },
+  "model_audit": {
+    "all_receipts_match_db_audit": true,
+    "db_audit_match_count": 190,
+    "distillation_db_audit_match_count": 129,
+    "distillation_receipt_count": 129,
+    "model_aliases": [
+      "MiniMax-M2.7",
+      "kimi-k2.5"
+    ],
+    "receipt_count": 190,
+    "reviewer_db_audit_match_count": 61,
+    "reviewer_receipt_count": 61
+  },
+  "pipeline": {
+    "candidate_count": 302,
+    "coverage_hash": "sha256:ee62b25794196339c8886716efb572874963f7a13def070fe2a1d24997df3a06",
+    "model_call_count": 129,
+    "raw_page_block_count": 12,
+    "scope_hash": "sha256:2f4ab899c286ed237214f7041ab8ac61bb226210eeea3df0e4c05d30ad004824",
+    "scope_mode": "full",
+    "stage": "awaiting_human_review",
+    "status": "waiting",
+    "structural_block_count": 53,
+    "structure_map_hash": "sha256:127c6584cfd5f6f3cd24ac8335ddde1d80089ce14d59e753826ea875c0abee82",
+    "structure_unit_count": 100
+  },
+  "run_id": "scope-full-anti-seizure-adr-20260711-r7",
+  "schema_version": "document_distillation_scope_closeout/v1",
+  "side_effects": {
+    "current_db_counts": {
+      "knowledge_item_collections": 2,
+      "knowledge_items": 105,
+      "rule_assets": 100,
+      "rule_collections": 4
+    },
+    "knowledge_staging_writes": 0,
+    "retrieval_index_writes": 0,
+    "rule_writes": 0,
+    "skill_binding_writes": 0
+  },
+  "source_family": "non_ppi_medical_guideline"
+}

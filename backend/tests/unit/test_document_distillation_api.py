@@ -247,6 +247,38 @@ class DocumentDistillationApiTests(unittest.TestCase):
         self.assertNotIn("quote_text", response.text)
         self.assertNotIn("source_packet_text", response.text)
 
+    def test_scope_status_uses_pipeline_state_and_requires_scope_confirmation(self) -> None:
+        run_dir = api.WORKBENCH_ROOT / "scope-run"
+        run_dir.mkdir(parents=True)
+        (run_dir / "source_manifest.json").write_text(
+            json.dumps(
+                {
+                    "artifact_mode": "scope_driven_v1",
+                    "source_id": "doc-1",
+                    "source_title": "Safe title",
+                    "source_doc_type": "guideline",
+                    "source_clearance": "local_only",
+                    "parse_strategy": "fast",
+                    "review_mode": "human_only",
+                }
+            ),
+            encoding="utf-8",
+        )
+        (run_dir / "run_state.json").write_text(json.dumps({"stage": "scope_pending", "status": "ready"}), encoding="utf-8")
+        response = _client().get("/api/v1/document-distillation/runs/scope-run/status")
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["data"]["next_action"], "confirm_scope")
+
+    def test_scope_endpoint_delegates_confirmed_server_structure_ids(self) -> None:
+        with patch.object(api, "confirm_distillation_scope", return_value={"unit_count": 16, "scope": {"mode": "full"}}) as confirm:
+            response = _client().put(
+                "/api/v1/document-distillation/runs/scope-run/scope",
+                json={"mode": "full", "desired_outlets": ["source_rag_only"]},
+            )
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["data"]["unit_count"], 16)
+        self.assertEqual(confirm.call_args.kwargs["confirmed_by"], "admin-test")
+
     def test_protected_evidence_detail_is_admin_only_and_no_store(self) -> None:
         client = _client()
         detail = {

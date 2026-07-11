@@ -8305,6 +8305,10 @@ export type DocumentDistillationStatus = {
   parse_strategy?: string;
   review_mode?: string;
   human_decisions_complete?: boolean;
+  artifact_mode?: string;
+  structure_metrics?: Record<string, number>;
+  scope_summary?: { mode?: string; selected_node_count?: number; scope_hash?: string };
+  coverage?: { review_ready?: boolean; metrics?: Record<string, number> };
   preflight?: {
     page_count?: number;
     parse_sources?: string[];
@@ -8315,6 +8319,45 @@ export type DocumentDistillationStatus = {
     ingestion_gate_passed?: boolean;
     table_structure_proven?: boolean;
   };
+};
+
+export type DocumentDistillationStructureNode = {
+  structure_node_id: string;
+  parent_id?: string | null;
+  role: string;
+  label: string;
+  ordinal?: string;
+  page_numbers: number[];
+  eligible_for_distillation: boolean;
+  status: string;
+  source_role_confidence?: string;
+  candidate_boundary_ids?: string[];
+};
+
+export type DocumentDistillationStructure = {
+  schema_version: string;
+  source_id: string;
+  structure_map_hash: string;
+  metrics: Record<string, number>;
+  nodes: DocumentDistillationStructureNode[];
+};
+
+export type DocumentDistillationCoverage = {
+  schema_version: string;
+  scope_hash: string;
+  structure_map_hash: string;
+  coverage_hash: string;
+  review_ready: boolean;
+  metrics: Record<string, number>;
+  nodes: Array<{
+    structure_node_id: string;
+    role: string;
+    in_scope: boolean;
+    terminal_status: string;
+    exclusion_reason?: string;
+    candidate_item_ids: string[];
+    continuation_count: number;
+  }>;
 };
 
 export type DocumentDistillationModel = {
@@ -8419,6 +8462,44 @@ export async function preflightDocumentDistillationRun(runId: string): Promise<D
   return requestJson<DocumentDistillationActionResult>(documentDistillationPath(runId, "/preflight"), {
     method: "POST",
     body: JSON.stringify({}),
+  });
+}
+
+export async function getDocumentDistillationStructure(runId: string): Promise<{ run_id: string; structure: DocumentDistillationStructure }> {
+  return requestJson<{ run_id: string; structure: DocumentDistillationStructure }>(documentDistillationPath(runId, "/structure"));
+}
+
+export async function confirmDocumentDistillationScope(
+  runId: string,
+  payload: {
+    mode: "full" | "selected" | "custom";
+    objective_text?: string;
+    selected_structure_node_ids?: string[];
+    selected_knowledge_types?: string[];
+    desired_outlets?: string[];
+  },
+): Promise<DocumentDistillationActionResult> {
+  return requestJson<DocumentDistillationActionResult>(documentDistillationPath(runId, "/scope"), {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function getDocumentDistillationCoverage(runId: string): Promise<{ run_id: string; coverage: DocumentDistillationCoverage }> {
+  return requestJson<{ run_id: string; coverage: DocumentDistillationCoverage }>(documentDistillationPath(runId, "/coverage"));
+}
+
+export async function saveDocumentDistillationResolutions(
+  runId: string,
+  payload: {
+    expected_structure_map_hash: string;
+    expected_scope_hash: string;
+    decisions: Array<Record<string, unknown>>;
+  },
+): Promise<DocumentDistillationActionResult> {
+  return requestJson<DocumentDistillationActionResult>(documentDistillationPath(runId, "/resolutions"), {
+    method: "PUT",
+    body: JSON.stringify(payload),
   });
 }
 
