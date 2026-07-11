@@ -420,6 +420,28 @@ class TestSkillAuthoringEntryProtocol(unittest.TestCase):
         ):
             self.assertIn(phrase, content, f"protocol missing discipline phrase: {phrase!r}")
 
+    def test_protocol_requires_evidence_for_negative_and_conflict_claims(self) -> None:
+        """Guard the principle added after PR-B round-1 KB-3 failures.
+
+        Strong models still made unsupported *negative*/exclusionary platform
+        claims (no gate exists / must build new / conflicts with X) despite
+        reading code. This sentence must not be deleted or weakened: it must
+        keep requiring live evidence for affirmative, negative AND conflict
+        claims, and mandate an `unverified` marker when unconfirmed.
+        """
+        content = self.PROTOCOL.read_text(encoding="utf-8")
+        for phrase in (
+            "肯定、否定和冲突性断言",
+            "现场 owner、调用点或 API 证据",
+            "unverified",
+            "排他性结论",
+        ):
+            self.assertIn(
+                phrase,
+                content,
+                f"protocol missing evidence-for-negative-claims guard: {phrase!r}",
+            )
+
     def test_readme_links_protocol_and_sources_before_family_start_here(self) -> None:
         content = self.README.read_text(encoding="utf-8")
         self.assertIn("SKILL_CREATION_PROTOCOL.md", content)
