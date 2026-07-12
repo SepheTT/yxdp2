@@ -1,0 +1,49 @@
+{
+  "schema_version": "document_distillation_hybrid_semantic_retrieval_spike_closeout/v1",
+  "verdict": "no_go_preflight_semantic_backend_unavailable",
+  "baseline_commit": "65730f25",
+  "semantic_backend_ready": false,
+  "semantic_runtime_operability_ready": false,
+  "retrieval_context_ready": false,
+  "constrained_phase_b_build_ready": false,
+  "constrained_phase_b_consumption_ready": false,
+  "preflight": {
+    "embedding_status": "placeholder",
+    "embedding_model_name": "qwen3-embedding",
+    "configured_dimension": 1024,
+    "returned_dimension": 1024,
+    "vector_count": 2,
+    "latency_ms": 0.3,
+    "config_fingerprint": "sha256:c8c9201979ba1b22209fd65a5b0cee962e2f0a27ec4e664fce361f7f455b6128",
+    "embedding_api_key_configured": false,
+    "embedding_endpoint_configured": false,
+    "placeholder_vectors_accepted": false
+  },
+  "local_stack": {
+    "postgres_ready": true,
+    "redis_ready": true,
+    "qdrant_ready": true,
+    "backend_health_ready": true,
+    "qdrant_can_generate_query_embeddings": false
+  },
+  "implementation": {
+    "retrieval_code_changed": false,
+    "semantic_index_built": false,
+    "production_qdrant_writes": 0,
+    "production_pg_retrieval_writes": 0,
+    "knowledge_writes": 0,
+    "rule_writes": 0
+  },
+  "holdout": {
+    "sealed_fixture_sha256": "411cf715cc36234ca9d31b37f90a6445e3ce39a133db2b986d2f5a9df56434c8",
+    "plaintext_revealed": false,
+    "measured": false,
+    "relabeled": false,
+    "replaced": false
+  },
+  "failed_capability_gates": [
+    "real_embedding_backend"
+  ],
+  "next_action": "provision or configure an approved local or hospital-network OpenAI-compatible embedding service that returns real qwen3-embedding vectors, then rerun the unchanged T1 preflight before any retrieval implementation",
+  "clinical_signoff": false
+}
