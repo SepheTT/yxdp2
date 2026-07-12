@@ -1,0 +1,67 @@
+{
+  "schema_version": "document_distillation_retrieval_gate_cycle_closeout/v1",
+  "cycle_id": "yxdp2-document-retrieval-cycle-20260712",
+  "verdict": "no_go_before_formula_freeze",
+  "retrieval_context_ready": false,
+  "constrained_phase_b_ready": false,
+  "checkpoint_a": {
+    "complete": true,
+    "commit": "68994bf2",
+    "sealed_fixture_sha256": "411cf715cc36234ca9d31b37f90a6445e3ce39a133db2b986d2f5a9df56434c8",
+    "case_count": 24,
+    "dual_review_approved": true,
+    "plaintext_committed": false
+  },
+  "checkpoint_b": {
+    "complete": false,
+    "formula_frozen": false,
+    "reason": "generic deterministic candidate failed development regression on the real local-only run"
+  },
+  "checkpoint_c": {
+    "executed": false,
+    "holdout_revealed_to_implementation": false,
+    "holdout_measured": false
+  },
+  "clean_main_baseline": {
+    "original_30": {"strict": "30/30", "approved": "6/6", "gap": "18/18", "direct": "18/18", "negative": "6/6"},
+    "cycle2_8": {"strict": "8/8", "approved": "1/1", "gap": "3/3", "direct": "3/3", "negative": "4/4"},
+    "phase_a_6": {"strict": "5/6", "approved": "0/1", "gap": "2/2", "direct": "2/2", "negative": "3/3", "failed_case_numbers": [206]}
+  },
+  "generic_candidate_real_run": {
+    "committed": false,
+    "original_30": {"strict": "23/30", "approved": "5/6", "gap": "12/18", "direct": "12/18", "negative": "6/6", "failed_case_numbers": [4, 7, 11, 13, 14, 15, 16]},
+    "cycle2_8": {"strict": "7/8", "approved": "1/1", "gap": "2/3", "direct": "2/3", "negative": "4/4", "failed_case_numbers": [106]},
+    "phase_a_6": {"strict": "5/6", "approved": "1/1", "gap": "1/2", "direct": "1/2", "negative": "3/3", "failed_case_numbers": [205]},
+    "knowledge_mutated": false,
+    "persistent_artifacts_mutated": false,
+    "synthetic_development_harness_accepted_as_evidence": false
+  },
+  "capability_attribution": {
+    "cross_context_precision_ready": false,
+    "novel_paraphrase_recall_ready": false,
+    "approved_retrieval_ready": false,
+    "raw_gap_retrieval_ready": false,
+    "failed_capability_gates": [
+      "development_regression_strict",
+      "approved_retrieval_regression",
+      "raw_gap_recall_regression",
+      "raw_direct_locator_regression"
+    ],
+    "note": "development negative precision remained intact, but no capability is marked ready without Checkpoint B and sealed holdout measurement"
+  },
+  "anti_fake_green_findings": [
+    "the first candidate embedded development-specific clinical taxonomy and was rejected before freeze",
+    "the revised candidate removed that taxonomy but regressed the real production-path development suite",
+    "a synthetic harness copied each gap question into a synthetic raw block and was rejected as circular evidence",
+    "the sealed holdout remained undisclosed and unmeasured"
+  ],
+  "side_effects": {
+    "database_writes": 0,
+    "persistent_artifact_changes": 0,
+    "rule_asset_writes": 0,
+    "rule_collection_writes": 0,
+    "source_modifications": 0
+  },
+  "next_decision": "separately review a bounded architecture comparison between the clean deterministic baseline and offline-precomputed semantic recall; do not add aliases or reveal this holdout in the failed cycle",
+  "clinical_signoff": false
+}
