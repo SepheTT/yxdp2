@@ -1,0 +1,1003 @@
+{
+  "schema_version": "document_distillation_chat_acceptance/v2",
+  "date": "2026-07-12",
+  "phase": "all",
+  "run_id": "scope-full-anti-seizure-adr-20260711-r7",
+  "collection_id": "knowledge-scope-chat-pilot-20260711",
+  "holdout_policy": "discipline_based_not_blind",
+  "go_thresholds": {
+    "approved": 6,
+    "gap_recall": 16,
+    "direct_locator": 14,
+    "negatives": 6,
+    "strict": 26
+  },
+  "metrics": {
+    "question_count": 30,
+    "status_pass_count": 30,
+    "strict_pass_count": 30,
+    "approved_pass_count": 6,
+    "approved_total": 6,
+    "gap_recall_count": 18,
+    "gap_total": 18,
+    "direct_locator_count": 18,
+    "negative_pass_count": 6,
+    "negative_total": 6,
+    "expected_status_counts": {
+      "covered_by_approved_knowledge": 6,
+      "possible_distillation_gap": 18,
+      "not_found_in_document": 6
+    },
+    "actual_status_counts": {
+      "covered_by_approved_knowledge": 6,
+      "possible_distillation_gap": 18,
+      "not_found_in_document": 6
+    }
+  },
+  "go_qualified": true,
+  "knowledge_mutated": false,
+  "persistent_artifacts_mutated": false,
+  "artifact_hashes_before": {
+    "structural_packet.json": "sha256:a7d0bc9889bd4aeed35bec249011f7d7271cac77d055373a4e192eece83effd7",
+    "structure_map.json": "sha256:6a6770afa95057586160559948b490dc6aac749c9da4c3156f78c3733db230ce",
+    "scope_contract.json": "sha256:615fa0afb681514482639ccbe5606d4611bcc785e8992da607b9e3029eb7a526",
+    "coverage_ledger.json": "sha256:555fb72d8c7332f705d832a62b99a7947ece55b00c304f4da280edbbf9fd008f"
+  },
+  "artifact_hashes_after": {
+    "structural_packet.json": "sha256:a7d0bc9889bd4aeed35bec249011f7d7271cac77d055373a4e192eece83effd7",
+    "structure_map.json": "sha256:6a6770afa95057586160559948b490dc6aac749c9da4c3156f78c3733db230ce",
+    "scope_contract.json": "sha256:615fa0afb681514482639ccbe5606d4611bcc785e8992da607b9e3029eb7a526",
+    "coverage_ledger.json": "sha256:555fb72d8c7332f705d832a62b99a7947ece55b00c304f4da280edbbf9fd008f"
+  },
+  "results": [
+    {
+      "case_no": 1,
+      "holdout": true,
+      "question": "苯妥英钠过量时需要关注哪些心脏风险？",
+      "expected_status": "covered_by_approved_knowledge",
+      "actual_status": "covered_by_approved_knowledge",
+      "expected_item_ids": [
+        "workbench_item_4717933d8ccb9dfef76e149d7ef12076"
+      ],
+      "actual_item_ids": [
+        "workbench_item_4717933d8ccb9dfef76e149d7ef12076"
+      ],
+      "status_pass": true,
+      "gap_recall_pass": false,
+      "direct_locator_pass": false,
+      "strict_pass": true,
+      "first_raw_block_id": "",
+      "first_raw_page": null,
+      "first_raw_role": "",
+      "first_locator_quality": "",
+      "first_match_strength": {}
+    },
+    {
+      "case_no": 2,
+      "holdout": false,
+      "question": "苯妥英钠用药期间需要做什么心脏监测？",
+      "expected_status": "covered_by_approved_knowledge",
+      "actual_status": "covered_by_approved_knowledge",
+      "expected_item_ids": [
+        "workbench_item_4717933d8ccb9dfef76e149d7ef12076"
+      ],
+      "actual_item_ids": [
+        "workbench_item_4717933d8ccb9dfef76e149d7ef12076"
+      ],
+      "status_pass": true,
+      "gap_recall_pass": false,
+      "direct_locator_pass": false,
+      "strict_pass": true,
+      "first_raw_block_id": "",
+      "first_raw_page": null,
+      "first_raw_role": "",
+      "first_locator_quality": "",
+      "first_match_strength": {}
+    },
+    {
+      "case_no": 3,
+      "holdout": false,
+      "question": "开始使用抗癫痫药前应如何评估心血管风险？",
+      "expected_status": "covered_by_approved_knowledge",
+      "actual_status": "covered_by_approved_knowledge",
+      "expected_item_ids": [
+        "workbench_item_64cb4a0ecc426515de62db04e381abed"
+      ],
+      "actual_item_ids": [
+        "workbench_item_64cb4a0ecc426515de62db04e381abed"
+      ],
+      "status_pass": true,
+      "gap_recall_pass": false,
+      "direct_locator_pass": false,
+      "strict_pass": true,
+      "first_raw_block_id": "",
+      "first_raw_page": null,
+      "first_raw_role": "",
+      "first_locator_quality": "",
+      "first_match_strength": {}
+    },
+    {
+      "case_no": 4,
+      "holdout": false,
+      "question": "有多个心血管危险因素时，抗癫痫药应如何选择？",
+      "expected_status": "covered_by_approved_knowledge",
+      "actual_status": "covered_by_approved_knowledge",
+      "expected_item_ids": [
+        "workbench_item_64cb4a0ecc426515de62db04e381abed"
+      ],
+      "actual_item_ids": [
+        "workbench_item_64cb4a0ecc426515de62db04e381abed"
+      ],
+      "status_pass": true,
+      "gap_recall_pass": false,
+      "direct_locator_pass": false,
+      "strict_pass": true,
+      "first_raw_block_id": "",
+      "first_raw_page": null,
+      "first_raw_role": "",
+      "first_locator_quality": "",
+      "first_match_strength": {}
+    },
+    {
+      "case_no": 5,
+      "holdout": false,
+      "question": "抗癫痫药治疗期间需要监测血压和心电图吗？",
+      "expected_status": "covered_by_approved_knowledge",
+      "actual_status": "covered_by_approved_knowledge",
+      "expected_item_ids": [
+        "workbench_item_64cb4a0ecc426515de62db04e381abed"
+      ],
+      "actual_item_ids": [
+        "workbench_item_64cb4a0ecc426515de62db04e381abed"
+      ],
+      "status_pass": true,
+      "gap_recall_pass": false,
+      "direct_locator_pass": false,
+      "strict_pass": true,
+      "first_raw_block_id": "",
+      "first_raw_page": null,
+      "first_raw_role": "",
+      "first_locator_quality": "",
+      "first_match_strength": {}
+    },
+    {
+      "case_no": 6,
+      "holdout": true,
+      "question": "使用抗癫痫药前需要向患者说明哪些心脏不良事件？",
+      "expected_status": "covered_by_approved_knowledge",
+      "actual_status": "covered_by_approved_knowledge",
+      "expected_item_ids": [
+        "workbench_item_efa0d45539fac2620f64fde49015cb08"
+      ],
+      "actual_item_ids": [
+        "workbench_item_efa0d45539fac2620f64fde49015cb08",
+        "workbench_item_64cb4a0ecc426515de62db04e381abed"
+      ],
+      "status_pass": true,
+      "gap_recall_pass": false,
+      "direct_locator_pass": false,
+      "strict_pass": true,
+      "first_raw_block_id": "",
+      "first_raw_page": null,
+      "first_raw_role": "",
+      "first_locator_quality": "",
+      "first_match_strength": {}
+    },
+    {
+      "case_no": 7,
+      "holdout": false,
+      "question": "开始抗癫痫药治疗前如何评估神经精神不良反应风险？",
+      "expected_status": "possible_distillation_gap",
+      "actual_status": "possible_distillation_gap",
+      "expected_item_ids": [],
+      "actual_item_ids": [],
+      "status_pass": true,
+      "gap_recall_pass": true,
+      "direct_locator_pass": true,
+      "strict_pass": true,
+      "first_raw_block_id": "sblock_a458d2a094193acf964f9ad9",
+      "first_raw_page": 3,
+      "first_raw_role": "recommendation",
+      "first_locator_quality": "direct",
+      "first_match_strength": {
+        "matched_unit_count": 5,
+        "query_unit_count": 8,
+        "coverage": 0.647,
+        "matched_terms": [
+          "asm",
+          "不良反应",
+          "治疗",
+          "神经",
+          "精神"
+        ],
+        "matched_topic_facets": [
+          "asm",
+          "不良反应",
+          "神经",
+          "精神"
+        ],
+        "best_window_density": 1.947,
+        "block_penalty": 0,
+        "analyzer_version": "source_grounding_terms_v2",
+        "scorer_version": "source_grounding_raw_v2"
+      }
+    },
+    {
+      "case_no": 8,
+      "holdout": true,
+      "question": "怎样通过剂量和加量速度减少抗癫痫药的神经精神不良反应？",
+      "expected_status": "possible_distillation_gap",
+      "actual_status": "possible_distillation_gap",
+      "expected_item_ids": [],
+      "actual_item_ids": [],
+      "status_pass": true,
+      "gap_recall_pass": true,
+      "direct_locator_pass": true,
+      "strict_pass": true,
+      "first_raw_block_id": "sblock_f38ad05b139037b8b0e5a527",
+      "first_raw_page": 4,
+      "first_raw_role": "recommendation",
+      "first_locator_quality": "direct",
+      "first_match_strength": {
+        "matched_unit_count": 7,
+        "query_unit_count": 10,
+        "coverage": 0.696,
+        "matched_terms": [
+          "asm",
+          "不良反应",
+          "减少",
+          "剂量",
+          "神经",
+          "精神",
+          "通过"
+        ],
+        "matched_topic_facets": [
+          "asm",
+          "不良反应",
+          "神经",
+          "精神",
+          "通过"
+        ],
+        "best_window_density": 2.623,
+        "block_penalty": 0,
+        "analyzer_version": "source_grounding_terms_v2",
+        "scorer_version": "source_grounding_raw_v2"
+      }
+    },
+    {
+      "case_no": 9,
+      "holdout": false,
+      "question": "抗癫痫药治疗期间如何评估患者精神状态？",
+      "expected_status": "possible_distillation_gap",
+      "actual_status": "possible_distillation_gap",
+      "expected_item_ids": [],
+      "actual_item_ids": [],
+      "status_pass": true,
+      "gap_recall_pass": true,
+      "direct_locator_pass": true,
+      "strict_pass": true,
+      "first_raw_block_id": "sblock_71af207b956edb1b5b17a1dd",
+      "first_raw_page": 4,
+      "first_raw_role": "recommendation",
+      "first_locator_quality": "direct",
+      "first_match_strength": {
+        "matched_unit_count": 5,
+        "query_unit_count": 6,
+        "coverage": 0.727,
+        "matched_terms": [
+          "asm",
+          "患者",
+          "期间",
+          "治疗",
+          "评估"
+        ],
+        "matched_topic_facets": [
+          "asm"
+        ],
+        "best_window_density": 1.616,
+        "block_penalty": 0,
+        "analyzer_version": "source_grounding_terms_v2",
+        "scorer_version": "source_grounding_raw_v2"
+      }
+    },
+    {
+      "case_no": 10,
+      "holdout": false,
+      "question": "出现严重神经精神不良反应时应该怎样处理？",
+      "expected_status": "possible_distillation_gap",
+      "actual_status": "possible_distillation_gap",
+      "expected_item_ids": [],
+      "actual_item_ids": [],
+      "status_pass": true,
+      "gap_recall_pass": true,
+      "direct_locator_pass": true,
+      "strict_pass": true,
+      "first_raw_block_id": "sblock_f38ad05b139037b8b0e5a527",
+      "first_raw_page": 4,
+      "first_raw_role": "recommendation",
+      "first_locator_quality": "direct",
+      "first_match_strength": {
+        "matched_unit_count": 5,
+        "query_unit_count": 7,
+        "coverage": 0.733,
+        "matched_terms": [
+          "不良反应",
+          "严重",
+          "出现",
+          "神经",
+          "精神"
+        ],
+        "matched_topic_facets": [
+          "不良反应",
+          "严重",
+          "出现",
+          "神经",
+          "精神"
+        ],
+        "best_window_density": 2.222,
+        "block_penalty": 0,
+        "analyzer_version": "source_grounding_terms_v2",
+        "scorer_version": "source_grounding_raw_v2"
+      }
+    },
+    {
+      "case_no": 11,
+      "holdout": false,
+      "question": "既往精神障碍史是否增加抗癫痫药相关精神不良事件风险？",
+      "expected_status": "possible_distillation_gap",
+      "actual_status": "possible_distillation_gap",
+      "expected_item_ids": [],
+      "actual_item_ids": [],
+      "status_pass": true,
+      "gap_recall_pass": true,
+      "direct_locator_pass": true,
+      "strict_pass": true,
+      "first_raw_block_id": "sblock_e3391685b9c61977017ec54b",
+      "first_raw_page": 5,
+      "first_raw_role": "recommendation",
+      "first_locator_quality": "direct",
+      "first_match_strength": {
+        "matched_unit_count": 6,
+        "query_unit_count": 8,
+        "coverage": 0.722,
+        "matched_terms": [
+          "asm",
+          "不良",
+          "事件",
+          "既往",
+          "精神",
+          "风险"
+        ],
+        "matched_topic_facets": [
+          "asm",
+          "不良",
+          "事件",
+          "既往",
+          "精神",
+          "风险"
+        ],
+        "best_window_density": 2.453,
+        "block_penalty": 0,
+        "analyzer_version": "source_grounding_terms_v2",
+        "scorer_version": "source_grounding_raw_v2"
+      }
+    },
+    {
+      "case_no": 12,
+      "holdout": true,
+      "question": "多药治疗是否会增加认知缺陷或抑郁风险？",
+      "expected_status": "possible_distillation_gap",
+      "actual_status": "possible_distillation_gap",
+      "expected_item_ids": [],
+      "actual_item_ids": [],
+      "status_pass": true,
+      "gap_recall_pass": true,
+      "direct_locator_pass": true,
+      "strict_pass": true,
+      "first_raw_block_id": "sblock_736bb6e231bba0705e226fd5",
+      "first_raw_page": 4,
+      "first_raw_role": "recommendation",
+      "first_locator_quality": "direct",
+      "first_match_strength": {
+        "matched_unit_count": 5,
+        "query_unit_count": 7,
+        "coverage": 0.692,
+        "matched_terms": [
+          "多药",
+          "抑郁",
+          "治疗",
+          "缺陷",
+          "认知"
+        ],
+        "matched_topic_facets": [
+          "多药",
+          "抑郁",
+          "缺陷",
+          "认知"
+        ],
+        "best_window_density": 1.682,
+        "block_penalty": 0,
+        "analyzer_version": "source_grounding_terms_v2",
+        "scorer_version": "source_grounding_raw_v2"
+      }
+    },
+    {
+      "case_no": 13,
+      "holdout": false,
+      "question": "静脉使用抗癫痫药时注射速度会影响心血管不良反应吗？",
+      "expected_status": "possible_distillation_gap",
+      "actual_status": "possible_distillation_gap",
+      "expected_item_ids": [],
+      "actual_item_ids": [],
+      "status_pass": true,
+      "gap_recall_pass": true,
+      "direct_locator_pass": true,
+      "strict_pass": true,
+      "first_raw_block_id": "sblock_e3391685b9c61977017ec54b",
+      "first_raw_page": 5,
+      "first_raw_role": "recommendation",
+      "first_locator_quality": "direct",
+      "first_match_strength": {
+        "matched_unit_count": 5,
+        "query_unit_count": 8,
+        "coverage": 0.667,
+        "matched_terms": [
+          "asm",
+          "不良反应",
+          "使用",
+          "影响",
+          "心血管"
+        ],
+        "matched_topic_facets": [
+          "asm",
+          "不良反应",
+          "影响",
+          "心血管"
+        ],
+        "best_window_density": 2.264,
+        "block_penalty": 0,
+        "analyzer_version": "source_grounding_terms_v2",
+        "scorer_version": "source_grounding_raw_v2"
+      }
+    },
+    {
+      "case_no": 14,
+      "holdout": true,
+      "question": "老年患者服用苯妥英钠前需要做心电图和心脏超声吗？",
+      "expected_status": "possible_distillation_gap",
+      "actual_status": "possible_distillation_gap",
+      "expected_item_ids": [],
+      "actual_item_ids": [],
+      "status_pass": true,
+      "gap_recall_pass": true,
+      "direct_locator_pass": true,
+      "strict_pass": true,
+      "first_raw_block_id": "sblock_3287f390de98b79220e41829",
+      "first_raw_page": 5,
+      "first_raw_role": "recommendation",
+      "first_locator_quality": "direct",
+      "first_match_strength": {
+        "matched_unit_count": 6,
+        "query_unit_count": 8,
+        "coverage": 0.75,
+        "matched_terms": [
+          "心电图",
+          "心脏",
+          "患者",
+          "苯妥英钠",
+          "超声",
+          "需要"
+        ],
+        "matched_topic_facets": [
+          "心电图",
+          "心脏",
+          "苯妥英钠",
+          "超声"
+        ],
+        "best_window_density": 1.935,
+        "block_penalty": 0,
+        "analyzer_version": "source_grounding_terms_v2",
+        "scorer_version": "source_grounding_raw_v2"
+      }
+    },
+    {
+      "case_no": 15,
+      "holdout": false,
+      "question": "如何减少抗癫痫药之间的相互作用和心律失常风险？",
+      "expected_status": "possible_distillation_gap",
+      "actual_status": "possible_distillation_gap",
+      "expected_item_ids": [],
+      "actual_item_ids": [],
+      "status_pass": true,
+      "gap_recall_pass": true,
+      "direct_locator_pass": true,
+      "strict_pass": true,
+      "first_raw_block_id": "sblock_32ba0e6278c03c5d14a5ecb4",
+      "first_raw_page": 5,
+      "first_raw_role": "recommendation",
+      "first_locator_quality": "direct",
+      "first_match_strength": {
+        "matched_unit_count": 5,
+        "query_unit_count": 6,
+        "coverage": 0.867,
+        "matched_terms": [
+          "asm",
+          "减少",
+          "心律失常",
+          "相互作用",
+          "风险"
+        ],
+        "matched_topic_facets": [
+          "asm",
+          "心律失常",
+          "相互作用",
+          "风险"
+        ],
+        "best_window_density": 2.241,
+        "block_penalty": 0,
+        "analyzer_version": "source_grounding_terms_v2",
+        "scorer_version": "source_grounding_raw_v2"
+      }
+    },
+    {
+      "case_no": 16,
+      "holdout": false,
+      "question": "妊娠期使用抗癫痫药有哪些胎儿致畸风险？",
+      "expected_status": "possible_distillation_gap",
+      "actual_status": "possible_distillation_gap",
+      "expected_item_ids": [],
+      "actual_item_ids": [],
+      "status_pass": true,
+      "gap_recall_pass": true,
+      "direct_locator_pass": true,
+      "strict_pass": true,
+      "first_raw_block_id": "sblock_245f5b1e5511e3a5506ba410",
+      "first_raw_page": 8,
+      "first_raw_role": "recommendation",
+      "first_locator_quality": "direct",
+      "first_match_strength": {
+        "matched_unit_count": 5,
+        "query_unit_count": 6,
+        "coverage": 0.923,
+        "matched_terms": [
+          "asm",
+          "妊娠期",
+          "胎儿",
+          "致畸",
+          "风险"
+        ],
+        "matched_topic_facets": [
+          "asm",
+          "妊娠期",
+          "胎儿",
+          "致畸",
+          "风险"
+        ],
+        "best_window_density": 2.069,
+        "block_penalty": 0,
+        "analyzer_version": "source_grounding_terms_v2",
+        "scorer_version": "source_grounding_raw_v2"
+      }
+    },
+    {
+      "case_no": 17,
+      "holdout": true,
+      "question": "育龄女性使用抗癫痫药前应如何评估致畸风险？",
+      "expected_status": "possible_distillation_gap",
+      "actual_status": "possible_distillation_gap",
+      "expected_item_ids": [],
+      "actual_item_ids": [],
+      "status_pass": true,
+      "gap_recall_pass": true,
+      "direct_locator_pass": true,
+      "strict_pass": true,
+      "first_raw_block_id": "sblock_376289e863936853599bf73e",
+      "first_raw_page": 6,
+      "first_raw_role": "recommendation",
+      "first_locator_quality": "direct",
+      "first_match_strength": {
+        "matched_unit_count": 6,
+        "query_unit_count": 8,
+        "coverage": 0.812,
+        "matched_terms": [
+          "asm",
+          "女性",
+          "育龄",
+          "致畸",
+          "评估",
+          "风险"
+        ],
+        "matched_topic_facets": [
+          "asm",
+          "女性",
+          "育龄",
+          "致畸",
+          "风险"
+        ],
+        "best_window_density": 2.167,
+        "block_penalty": 20,
+        "analyzer_version": "source_grounding_terms_v2",
+        "scorer_version": "source_grounding_raw_v2"
+      }
+    },
+    {
+      "case_no": 18,
+      "holdout": false,
+      "question": "癫痫妊娠患者是否需要补充叶酸？",
+      "expected_status": "possible_distillation_gap",
+      "actual_status": "possible_distillation_gap",
+      "expected_item_ids": [],
+      "actual_item_ids": [],
+      "status_pass": true,
+      "gap_recall_pass": true,
+      "direct_locator_pass": true,
+      "strict_pass": true,
+      "first_raw_block_id": "sblock_3e7620f80ec7947d7adda9ed",
+      "first_raw_page": 7,
+      "first_raw_role": "recommendation",
+      "first_locator_quality": "direct",
+      "first_match_strength": {
+        "matched_unit_count": 5,
+        "query_unit_count": 6,
+        "coverage": 0.9,
+        "matched_terms": [
+          "叶酸",
+          "妊娠",
+          "患者",
+          "癫痫",
+          "补充"
+        ],
+        "matched_topic_facets": [
+          "叶酸",
+          "妊娠",
+          "癫痫",
+          "补充"
+        ],
+        "best_window_density": 1.488,
+        "block_penalty": 0,
+        "analyzer_version": "source_grounding_terms_v2",
+        "scorer_version": "source_grounding_raw_v2"
+      }
+    },
+    {
+      "case_no": 19,
+      "holdout": false,
+      "question": "妊娠期服用抗癫痫药需要监测血药浓度吗？",
+      "expected_status": "possible_distillation_gap",
+      "actual_status": "possible_distillation_gap",
+      "expected_item_ids": [],
+      "actual_item_ids": [],
+      "status_pass": true,
+      "gap_recall_pass": true,
+      "direct_locator_pass": true,
+      "strict_pass": true,
+      "first_raw_block_id": "sblock_da118be08eb3aed8789f28e1",
+      "first_raw_page": 7,
+      "first_raw_role": "recommendation",
+      "first_locator_quality": "direct",
+      "first_match_strength": {
+        "matched_unit_count": 4,
+        "query_unit_count": 6,
+        "coverage": 0.714,
+        "matched_terms": [
+          "asm",
+          "服用",
+          "监测",
+          "血药浓度"
+        ],
+        "matched_topic_facets": [
+          "asm",
+          "服用",
+          "血药浓度"
+        ],
+        "best_window_density": 1.538,
+        "block_penalty": 0,
+        "analyzer_version": "source_grounding_terms_v2",
+        "scorer_version": "source_grounding_raw_v2"
+      }
+    },
+    {
+      "case_no": 20,
+      "holdout": false,
+      "question": "妊娠期联合用药与单药治疗应该如何选择？",
+      "expected_status": "possible_distillation_gap",
+      "actual_status": "possible_distillation_gap",
+      "expected_item_ids": [],
+      "actual_item_ids": [],
+      "status_pass": true,
+      "gap_recall_pass": true,
+      "direct_locator_pass": true,
+      "strict_pass": true,
+      "first_raw_block_id": "sblock_8774d221440dc29fd40a035d",
+      "first_raw_page": 8,
+      "first_raw_role": "recommendation",
+      "first_locator_quality": "direct",
+      "first_match_strength": {
+        "matched_unit_count": 4,
+        "query_unit_count": 6,
+        "coverage": 0.583,
+        "matched_terms": [
+          "与单药",
+          "治疗",
+          "用药",
+          "联合"
+        ],
+        "matched_topic_facets": [
+          "与单药",
+          "联合"
+        ],
+        "best_window_density": 1.148,
+        "block_penalty": 0,
+        "analyzer_version": "source_grounding_terms_v2",
+        "scorer_version": "source_grounding_raw_v2"
+      }
+    },
+    {
+      "case_no": 21,
+      "holdout": false,
+      "question": "妊娠期应避免使用哪些抗癫痫药？",
+      "expected_status": "possible_distillation_gap",
+      "actual_status": "possible_distillation_gap",
+      "expected_item_ids": [],
+      "actual_item_ids": [],
+      "status_pass": true,
+      "gap_recall_pass": true,
+      "direct_locator_pass": true,
+      "strict_pass": true,
+      "first_raw_block_id": "sblock_245f5b1e5511e3a5506ba410",
+      "first_raw_page": 8,
+      "first_raw_role": "recommendation",
+      "first_locator_quality": "direct",
+      "first_match_strength": {
+        "matched_unit_count": 3,
+        "query_unit_count": 4,
+        "coverage": 0.889,
+        "matched_terms": [
+          "asm",
+          "妊娠期",
+          "避免"
+        ],
+        "matched_topic_facets": [
+          "asm",
+          "妊娠期"
+        ],
+        "best_window_density": 1.379,
+        "block_penalty": 0,
+        "analyzer_version": "source_grounding_terms_v2",
+        "scorer_version": "source_grounding_raw_v2"
+      }
+    },
+    {
+      "case_no": 22,
+      "holdout": false,
+      "question": "拉莫三嗪和左乙拉西坦在妊娠期是否相对安全？",
+      "expected_status": "possible_distillation_gap",
+      "actual_status": "possible_distillation_gap",
+      "expected_item_ids": [],
+      "actual_item_ids": [],
+      "status_pass": true,
+      "gap_recall_pass": true,
+      "direct_locator_pass": true,
+      "strict_pass": true,
+      "first_raw_block_id": "sblock_245f5b1e5511e3a5506ba410",
+      "first_raw_page": 8,
+      "first_raw_role": "recommendation",
+      "first_locator_quality": "direct",
+      "first_match_strength": {
+        "matched_unit_count": 6,
+        "query_unit_count": 8,
+        "coverage": 0.778,
+        "matched_terms": [
+          "三嗪",
+          "和左乙",
+          "妊娠期",
+          "安全",
+          "拉莫",
+          "拉西"
+        ],
+        "matched_topic_facets": [
+          "三嗪",
+          "和左乙",
+          "妊娠期",
+          "安全",
+          "拉莫",
+          "拉西"
+        ],
+        "best_window_density": 2.414,
+        "block_penalty": 0,
+        "analyzer_version": "source_grounding_terms_v2",
+        "scorer_version": "source_grounding_raw_v2"
+      }
+    },
+    {
+      "case_no": 23,
+      "holdout": true,
+      "question": "丙戊酸剂量与胎儿畸形风险有什么关系？",
+      "expected_status": "possible_distillation_gap",
+      "actual_status": "possible_distillation_gap",
+      "expected_item_ids": [],
+      "actual_item_ids": [],
+      "status_pass": true,
+      "gap_recall_pass": true,
+      "direct_locator_pass": true,
+      "strict_pass": true,
+      "first_raw_block_id": "sblock_da118be08eb3aed8789f28e1",
+      "first_raw_page": 7,
+      "first_raw_role": "recommendation",
+      "first_locator_quality": "direct",
+      "first_match_strength": {
+        "matched_unit_count": 4,
+        "query_unit_count": 6,
+        "coverage": 0.667,
+        "matched_terms": [
+          "剂量",
+          "戊酸",
+          "畸形",
+          "风险"
+        ],
+        "matched_topic_facets": [
+          "戊酸",
+          "畸形",
+          "风险"
+        ],
+        "best_window_density": 1.616,
+        "block_penalty": 0,
+        "analyzer_version": "source_grounding_terms_v2",
+        "scorer_version": "source_grounding_raw_v2"
+      }
+    },
+    {
+      "case_no": 24,
+      "holdout": false,
+      "question": "妊娠女性如何根据癫痫控制情况调整抗癫痫药？",
+      "expected_status": "possible_distillation_gap",
+      "actual_status": "possible_distillation_gap",
+      "expected_item_ids": [],
+      "actual_item_ids": [],
+      "status_pass": true,
+      "gap_recall_pass": true,
+      "direct_locator_pass": true,
+      "strict_pass": true,
+      "first_raw_block_id": "sblock_da118be08eb3aed8789f28e1",
+      "first_raw_page": 7,
+      "first_raw_role": "recommendation",
+      "first_locator_quality": "direct",
+      "first_match_strength": {
+        "matched_unit_count": 8,
+        "query_unit_count": 8,
+        "coverage": 1.0,
+        "matched_terms": [
+          "asm",
+          "女性",
+          "妊娠",
+          "情况",
+          "控制",
+          "根据",
+          "癫痫",
+          "调整"
+        ],
+        "matched_topic_facets": [
+          "asm",
+          "女性",
+          "妊娠",
+          "情况",
+          "控制",
+          "根据",
+          "癫痫"
+        ],
+        "best_window_density": 2.615,
+        "block_penalty": 0,
+        "analyzer_version": "source_grounding_terms_v2",
+        "scorer_version": "source_grounding_raw_v2"
+      }
+    },
+    {
+      "case_no": 25,
+      "holdout": true,
+      "question": "肿瘤化疗方案的剂量应该如何调整？",
+      "expected_status": "not_found_in_document",
+      "actual_status": "not_found_in_document",
+      "expected_item_ids": [],
+      "actual_item_ids": [],
+      "status_pass": true,
+      "gap_recall_pass": false,
+      "direct_locator_pass": false,
+      "strict_pass": true,
+      "first_raw_block_id": "",
+      "first_raw_page": null,
+      "first_raw_role": "",
+      "first_locator_quality": "",
+      "first_match_strength": {}
+    },
+    {
+      "case_no": 26,
+      "holdout": false,
+      "question": "高血压患者应该选择哪种降压治疗方案？",
+      "expected_status": "not_found_in_document",
+      "actual_status": "not_found_in_document",
+      "expected_item_ids": [],
+      "actual_item_ids": [],
+      "status_pass": true,
+      "gap_recall_pass": false,
+      "direct_locator_pass": false,
+      "strict_pass": true,
+      "first_raw_block_id": "",
+      "first_raw_page": null,
+      "first_raw_role": "",
+      "first_locator_quality": "",
+      "first_match_strength": {}
+    },
+    {
+      "case_no": 27,
+      "holdout": true,
+      "question": "糖尿病患者的胰岛素剂量如何计算？",
+      "expected_status": "not_found_in_document",
+      "actual_status": "not_found_in_document",
+      "expected_item_ids": [],
+      "actual_item_ids": [],
+      "status_pass": true,
+      "gap_recall_pass": false,
+      "direct_locator_pass": false,
+      "strict_pass": true,
+      "first_raw_block_id": "",
+      "first_raw_page": null,
+      "first_raw_role": "",
+      "first_locator_quality": "",
+      "first_match_strength": {}
+    },
+    {
+      "case_no": 28,
+      "holdout": false,
+      "question": "社区获得性肺炎应该使用什么抗生素？",
+      "expected_status": "not_found_in_document",
+      "actual_status": "not_found_in_document",
+      "expected_item_ids": [],
+      "actual_item_ids": [],
+      "status_pass": true,
+      "gap_recall_pass": false,
+      "direct_locator_pass": false,
+      "strict_pass": true,
+      "first_raw_block_id": "",
+      "first_raw_page": null,
+      "first_raw_role": "",
+      "first_locator_quality": "",
+      "first_match_strength": {}
+    },
+    {
+      "case_no": 29,
+      "holdout": false,
+      "question": "慢性肾病患者何时应该开始透析？",
+      "expected_status": "not_found_in_document",
+      "actual_status": "not_found_in_document",
+      "expected_item_ids": [],
+      "actual_item_ids": [],
+      "status_pass": true,
+      "gap_recall_pass": false,
+      "direct_locator_pass": false,
+      "strict_pass": true,
+      "first_raw_block_id": "",
+      "first_raw_page": null,
+      "first_raw_role": "",
+      "first_locator_quality": "",
+      "first_match_strength": {}
+    },
+    {
+      "case_no": 30,
+      "holdout": true,
+      "question": "这份指南是否推荐使用质子泵抑制剂？",
+      "expected_status": "not_found_in_document",
+      "actual_status": "not_found_in_document",
+      "expected_item_ids": [],
+      "actual_item_ids": [],
+      "status_pass": true,
+      "gap_recall_pass": false,
+      "direct_locator_pass": false,
+      "strict_pass": true,
+      "first_raw_block_id": "",
+      "first_raw_page": null,
+      "first_raw_role": "",
+      "first_locator_quality": "",
+      "first_match_strength": {}
+    }
+  ]
+}

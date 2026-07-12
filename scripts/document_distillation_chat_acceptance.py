@@ -130,13 +130,20 @@ def evaluate(run_dir: Path, collection_id: str, fixture: dict[str, Any], *, phas
         "expected_status_counts": dict(expected_counts),
         "actual_status_counts": dict(actual_counts),
     }
-    go_qualified = phase == "all" and all(
+    thresholds = fixture.get("go_thresholds") or {
+        "approved": 6,
+        "gap_recall": 16,
+        "direct_locator": 14,
+        "negatives": 6,
+        "strict": 26,
+    }
+    go_qualified = phase in {"all", "holdout"} and all(
         (
-            metrics["approved_pass_count"] == 6,
-            metrics["gap_recall_count"] >= 16,
-            metrics["direct_locator_count"] >= 14,
-            metrics["negative_pass_count"] == 6,
-            metrics["strict_pass_count"] >= 26,
+            metrics["approved_pass_count"] == int(thresholds["approved"]),
+            metrics["gap_recall_count"] >= int(thresholds["gap_recall"]),
+            metrics["direct_locator_count"] >= int(thresholds["direct_locator"]),
+            metrics["negative_pass_count"] == int(thresholds["negatives"]),
+            metrics["strict_pass_count"] >= int(thresholds["strict"]),
             db_before == db_after,
             artifact_before == artifact_after,
         )
@@ -148,6 +155,7 @@ def evaluate(run_dir: Path, collection_id: str, fixture: dict[str, Any], *, phas
         "run_id": run_dir.name,
         "collection_id": collection_id,
         "holdout_policy": fixture.get("calibration_holdout_policy"),
+        "go_thresholds": thresholds,
         "metrics": metrics,
         "go_qualified": go_qualified,
         "knowledge_mutated": db_before != db_after,

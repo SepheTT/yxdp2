@@ -1,0 +1,275 @@
+{
+  "schema_version": "document_distillation_chat_acceptance/v2",
+  "date": "2026-07-12",
+  "phase": "holdout",
+  "run_id": "scope-full-anti-seizure-adr-20260711-r7",
+  "collection_id": "knowledge-scope-chat-pilot-20260711",
+  "holdout_policy": "discipline_based_not_blind_cycle2",
+  "go_thresholds": {
+    "approved": 1,
+    "gap_recall": 3,
+    "direct_locator": 3,
+    "negatives": 4,
+    "strict": 8
+  },
+  "metrics": {
+    "question_count": 8,
+    "status_pass_count": 7,
+    "strict_pass_count": 7,
+    "approved_pass_count": 1,
+    "approved_total": 1,
+    "gap_recall_count": 3,
+    "gap_total": 3,
+    "direct_locator_count": 3,
+    "negative_pass_count": 3,
+    "negative_total": 4,
+    "expected_status_counts": {
+      "not_found_in_document": 4,
+      "possible_distillation_gap": 3,
+      "covered_by_approved_knowledge": 1
+    },
+    "actual_status_counts": {
+      "possible_distillation_gap": 4,
+      "not_found_in_document": 3,
+      "covered_by_approved_knowledge": 1
+    }
+  },
+  "go_qualified": false,
+  "knowledge_mutated": false,
+  "persistent_artifacts_mutated": false,
+  "artifact_hashes_before": {
+    "structural_packet.json": "sha256:a7d0bc9889bd4aeed35bec249011f7d7271cac77d055373a4e192eece83effd7",
+    "structure_map.json": "sha256:6a6770afa95057586160559948b490dc6aac749c9da4c3156f78c3733db230ce",
+    "scope_contract.json": "sha256:615fa0afb681514482639ccbe5606d4611bcc785e8992da607b9e3029eb7a526",
+    "coverage_ledger.json": "sha256:555fb72d8c7332f705d832a62b99a7947ece55b00c304f4da280edbbf9fd008f"
+  },
+  "artifact_hashes_after": {
+    "structural_packet.json": "sha256:a7d0bc9889bd4aeed35bec249011f7d7271cac77d055373a4e192eece83effd7",
+    "structure_map.json": "sha256:6a6770afa95057586160559948b490dc6aac749c9da4c3156f78c3733db230ce",
+    "scope_contract.json": "sha256:615fa0afb681514482639ccbe5606d4611bcc785e8992da607b9e3029eb7a526",
+    "coverage_ledger.json": "sha256:555fb72d8c7332f705d832a62b99a7947ece55b00c304f4da280edbbf9fd008f"
+  },
+  "results": [
+    {
+      "case_no": 101,
+      "holdout": true,
+      "question": "乳腺癌化疗期间需要监测哪些心脏不良反应？",
+      "expected_status": "not_found_in_document",
+      "actual_status": "possible_distillation_gap",
+      "expected_item_ids": [],
+      "actual_item_ids": [],
+      "status_pass": false,
+      "gap_recall_pass": false,
+      "direct_locator_pass": false,
+      "strict_pass": false,
+      "first_raw_block_id": "sblock_70da3bfe69e6855af2f6c240",
+      "first_raw_page": 5,
+      "first_raw_role": "recommendation",
+      "first_locator_quality": "direct",
+      "first_match_strength": {
+        "matched_unit_count": 3,
+        "query_unit_count": 7,
+        "coverage": 0.5,
+        "matched_terms": [
+          "不良反应",
+          "心脏",
+          "监测"
+        ],
+        "matched_topic_facets": [
+          "不良反应",
+          "心脏"
+        ],
+        "best_window_density": 1.489,
+        "block_penalty": 0,
+        "analyzer_version": "source_grounding_terms_v2",
+        "scorer_version": "source_grounding_raw_v2"
+      }
+    },
+    {
+      "case_no": 102,
+      "holdout": true,
+      "question": "肿瘤患者应该怎样调整抗凝药物剂量？",
+      "expected_status": "not_found_in_document",
+      "actual_status": "not_found_in_document",
+      "expected_item_ids": [],
+      "actual_item_ids": [],
+      "status_pass": true,
+      "gap_recall_pass": false,
+      "direct_locator_pass": false,
+      "strict_pass": true,
+      "first_raw_block_id": "",
+      "first_raw_page": null,
+      "first_raw_role": "",
+      "first_locator_quality": "",
+      "first_match_strength": {}
+    },
+    {
+      "case_no": 103,
+      "holdout": true,
+      "question": "冠心病患者的治疗方案应该如何选择？",
+      "expected_status": "not_found_in_document",
+      "actual_status": "not_found_in_document",
+      "expected_item_ids": [],
+      "actual_item_ids": [],
+      "status_pass": true,
+      "gap_recall_pass": false,
+      "direct_locator_pass": false,
+      "strict_pass": true,
+      "first_raw_block_id": "",
+      "first_raw_page": null,
+      "first_raw_role": "",
+      "first_locator_quality": "",
+      "first_match_strength": {}
+    },
+    {
+      "case_no": 104,
+      "holdout": true,
+      "question": "快速加量会增加哪些神经精神不良反应？",
+      "expected_status": "possible_distillation_gap",
+      "actual_status": "possible_distillation_gap",
+      "expected_item_ids": [],
+      "actual_item_ids": [],
+      "status_pass": true,
+      "gap_recall_pass": true,
+      "direct_locator_pass": true,
+      "strict_pass": true,
+      "first_raw_block_id": "sblock_e3391685b9c61977017ec54b",
+      "first_raw_page": 5,
+      "first_raw_role": "recommendation",
+      "first_locator_quality": "direct",
+      "first_match_strength": {
+        "matched_unit_count": 3,
+        "query_unit_count": 6,
+        "coverage": 0.5,
+        "matched_terms": [
+          "不良反应",
+          "增加",
+          "神经"
+        ],
+        "matched_topic_facets": [
+          "不良反应",
+          "神经"
+        ],
+        "best_window_density": 1.443,
+        "block_penalty": 0,
+        "analyzer_version": "source_grounding_terms_v2",
+        "scorer_version": "source_grounding_raw_v2"
+      }
+    },
+    {
+      "case_no": 105,
+      "holdout": true,
+      "question": "静脉给药速度和心血管不良反应有什么关系？",
+      "expected_status": "possible_distillation_gap",
+      "actual_status": "possible_distillation_gap",
+      "expected_item_ids": [],
+      "actual_item_ids": [],
+      "status_pass": true,
+      "gap_recall_pass": true,
+      "direct_locator_pass": true,
+      "strict_pass": true,
+      "first_raw_block_id": "sblock_898068f4f50046d8ddb74005",
+      "first_raw_page": 4,
+      "first_raw_role": "recommendation",
+      "first_locator_quality": "direct",
+      "first_match_strength": {
+        "matched_unit_count": 3,
+        "query_unit_count": 6,
+        "coverage": 0.5,
+        "matched_terms": [
+          "不良反应",
+          "给药",
+          "静脉"
+        ],
+        "matched_topic_facets": [
+          "不良反应",
+          "给药",
+          "静脉"
+        ],
+        "best_window_density": 1.296,
+        "block_penalty": 0,
+        "analyzer_version": "source_grounding_terms_v2",
+        "scorer_version": "source_grounding_raw_v2"
+      }
+    },
+    {
+      "case_no": 106,
+      "holdout": true,
+      "question": "孕期使用丙戊酸会增加胎儿畸形风险吗？",
+      "expected_status": "possible_distillation_gap",
+      "actual_status": "possible_distillation_gap",
+      "expected_item_ids": [],
+      "actual_item_ids": [],
+      "status_pass": true,
+      "gap_recall_pass": true,
+      "direct_locator_pass": true,
+      "strict_pass": true,
+      "first_raw_block_id": "sblock_5f94d9f8e879c912b9252489",
+      "first_raw_page": 7,
+      "first_raw_role": "recommendation",
+      "first_locator_quality": "direct",
+      "first_match_strength": {
+        "matched_unit_count": 5,
+        "query_unit_count": 7,
+        "coverage": 0.769,
+        "matched_terms": [
+          "增加",
+          "戊酸",
+          "畸形",
+          "胎儿",
+          "风险"
+        ],
+        "matched_topic_facets": [
+          "戊酸",
+          "畸形",
+          "胎儿",
+          "风险"
+        ],
+        "best_window_density": 1.695,
+        "block_penalty": 0,
+        "analyzer_version": "source_grounding_terms_v2",
+        "scorer_version": "source_grounding_raw_v2"
+      }
+    },
+    {
+      "case_no": 107,
+      "holdout": true,
+      "question": "服用过量苯妥英钠后需要监测心律吗？",
+      "expected_status": "covered_by_approved_knowledge",
+      "actual_status": "covered_by_approved_knowledge",
+      "expected_item_ids": [
+        "workbench_item_4717933d8ccb9dfef76e149d7ef12076"
+      ],
+      "actual_item_ids": [
+        "workbench_item_4717933d8ccb9dfef76e149d7ef12076"
+      ],
+      "status_pass": true,
+      "gap_recall_pass": false,
+      "direct_locator_pass": false,
+      "strict_pass": true,
+      "first_raw_block_id": "",
+      "first_raw_page": null,
+      "first_raw_role": "",
+      "first_locator_quality": "",
+      "first_match_strength": {}
+    },
+    {
+      "case_no": 108,
+      "holdout": true,
+      "question": "胃溃疡患者应该选择哪种抑酸治疗方案？",
+      "expected_status": "not_found_in_document",
+      "actual_status": "not_found_in_document",
+      "expected_item_ids": [],
+      "actual_item_ids": [],
+      "status_pass": true,
+      "gap_recall_pass": false,
+      "direct_locator_pass": false,
+      "strict_pass": true,
+      "first_raw_block_id": "",
+      "first_raw_page": null,
+      "first_raw_role": "",
+      "first_locator_quality": "",
+      "first_match_strength": {}
+    }
+  ]
+}

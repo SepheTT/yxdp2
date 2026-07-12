@@ -1,0 +1,21 @@
+{
+  "schema_version": "document_distillation_chat_acceptance_fixture/v1",
+  "calibration_holdout_policy": "discipline_based_not_blind_cycle2",
+  "go_thresholds": {
+    "approved": 1,
+    "gap_recall": 3,
+    "direct_locator": 3,
+    "negatives": 4,
+    "strict": 8
+  },
+  "cases": [
+    {"case_no": 101, "holdout": true, "question": "乳腺癌化疗期间需要监测哪些心脏不良反应？", "expected_status": "not_found_in_document"},
+    {"case_no": 102, "holdout": true, "question": "肿瘤患者应该怎样调整抗凝药物剂量？", "expected_status": "not_found_in_document"},
+    {"case_no": 103, "holdout": true, "question": "冠心病患者的治疗方案应该如何选择？", "expected_status": "not_found_in_document"},
+    {"case_no": 104, "holdout": true, "question": "快速加量会增加哪些神经精神不良反应？", "expected_status": "possible_distillation_gap", "expected_locator_roles": ["recommendation", "explanatory_body"]},
+    {"case_no": 105, "holdout": true, "question": "静脉给药速度和心血管不良反应有什么关系？", "expected_status": "possible_distillation_gap", "expected_locator_roles": ["recommendation", "explanatory_body"]},
+    {"case_no": 106, "holdout": true, "question": "孕期使用丙戊酸会增加胎儿畸形风险吗？", "expected_status": "possible_distillation_gap", "expected_locator_roles": ["recommendation", "explanatory_body"]},
+    {"case_no": 107, "holdout": true, "question": "服用过量苯妥英钠后需要监测心律吗？", "expected_status": "covered_by_approved_knowledge", "expected_item_ids": ["workbench_item_4717933d8ccb9dfef76e149d7ef12076"]},
+    {"case_no": 108, "holdout": true, "question": "胃溃疡患者应该选择哪种抑酸治疗方案？", "expected_status": "not_found_in_document"}
+  ]
+}

@@ -1,0 +1,58 @@
+{
+  "schema_version": "document_chat_retrieval_facet_cycle2_closeout_v1",
+  "date": "2026-07-12",
+  "run_id": "scope-full-anti-seizure-adr-20260711-r7",
+  "collection_id": "knowledge-scope-chat-pilot-20260711",
+  "go_qualified": false,
+  "not_go_reason": "cycle2_holdout_case_101_cross_disease_context_false_positive",
+  "formula_changed_after_holdout": false,
+  "cycle1_regression": {
+    "question_count": 30,
+    "strict_pass_count": 30,
+    "approved_pass_count": 6,
+    "approved_total": 6,
+    "gap_recall_count": 18,
+    "gap_total": 18,
+    "direct_locator_count": 18,
+    "negative_pass_count": 6,
+    "negative_total": 6,
+    "go_qualified": true
+  },
+  "cycle2_holdout": {
+    "question_count": 8,
+    "strict_pass_count": 7,
+    "approved_pass_count": 1,
+    "approved_total": 1,
+    "gap_recall_count": 3,
+    "gap_total": 3,
+    "direct_locator_count": 3,
+    "negative_pass_count": 3,
+    "negative_total": 4,
+    "go_qualified": false,
+    "failed_case_nos": [101],
+    "failure_class": "topic_facet_present_but_wrong_disease_context"
+  },
+  "persistent_artifacts_mutated": false,
+  "artifact_hashes": {
+    "structural_packet.json": "sha256:a7d0bc9889bd4aeed35bec249011f7d7271cac77d055373a4e192eece83effd7",
+    "structure_map.json": "sha256:6a6770afa95057586160559948b490dc6aac749c9da4c3156f78c3733db230ce",
+    "scope_contract.json": "sha256:615fa0afb681514482639ccbe5606d4611bcc785e8992da607b9e3029eb7a526",
+    "coverage_ledger.json": "sha256:555fb72d8c7332f705d832a62b99a7947ece55b00c304f4da280edbbf9fd008f"
+  },
+  "database_snapshot": {
+    "knowledge_items": 3,
+    "approved_items": 3,
+    "evidence_capsules": 3,
+    "rule_assets": 100,
+    "rule_collections": 4,
+    "writes_performed": false
+  },
+  "verification": {
+    "backend_tests_passed": 79,
+    "frontend_workbench_tests_passed": 5,
+    "frontend_scope_tests_passed": 2,
+    "typescript_passed": true,
+    "frontend_production_build_passed": true,
+    "diff_check_passed": true
+  }
+}

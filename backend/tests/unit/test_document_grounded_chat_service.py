@@ -164,6 +164,35 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
         self.assertEqual(matches[0]["block_id"], "page-3")
         self.assertIn("masked_repeated_header", matches[0]["masked_margin_roles"])
 
+    def test_raw_candidate_requires_a_matched_topic_facet(self) -> None:
+        blocks = [
+            {
+                "block_id": "asm-dose",
+                "source_role": "recommendation",
+                "page_no": 4,
+                "raw_start_offset": 0,
+                "text": "抗癫痫药治疗方案需要依据病情调整药物剂量。",
+            },
+            {
+                "block_id": "neuro-dose",
+                "source_role": "recommendation",
+                "page_no": 5,
+                "raw_start_offset": 0,
+                "text": "快速加量可能增加神经精神不良反应，应降低加量速度。",
+            },
+        ]
+        (self.run_dir / "structural_packet.json").write_text(
+            json.dumps({"blocks": blocks}, ensure_ascii=False), encoding="utf-8"
+        )
+        (self.run_dir / "structure_map.json").write_text(
+            json.dumps({"nodes": [{"structure_node_id": "node-1", "structural_block_ids": ["asm-dose", "neuro-dose"]}]}),
+            encoding="utf-8",
+        )
+        self.assertEqual(search_run_structural_blocks(self.run_dir, "肿瘤化疗方案剂量如何调整？"), [])
+        matches = search_run_structural_blocks(self.run_dir, "快速加量会增加哪些神经精神不良反应？")
+        self.assertEqual(matches[0]["block_id"], "neuro-dose")
+        self.assertTrue({"神经", "精神", "神经精神"} & set(matches[0]["match_strength"]["matched_topic_facets"]))
+
     def test_anti_seizure_drug_alias_matches_asm_source_text(self) -> None:
         (self.run_dir / "structural_packet.json").write_text(
             json.dumps(

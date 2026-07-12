@@ -37,6 +37,10 @@ RAW_ROLE_PRIOR = {
 }
 DIRECT_SOURCE_ROLES = {"recommendation", "explanatory_body", "definition", "table_candidate"}
 SOURCE_GROUNDING_RAW_SCORER_VERSION = "source_grounding_raw_v2"
+RAW_ACTION_FACETS = {
+    "剂量", "方案", "调整", "加量", "速度", "监测", "治疗", "用药", "使用", "路径", "时机",
+    "评估", "选择", "避免", "减少", "增加", "处理", "说明", "关注", "检查",
+}
 
 
 def _loads(value: Any, fallback: Any) -> Any:
@@ -145,11 +149,22 @@ def _raw_block_match(query_analysis: Any, block: dict[str, Any], clean_text: str
         )
         if not details["admitted"]:
             continue
+        matched_topic_facets = [
+            group for group in details["matched_anchors"] if group.primary not in RAW_ACTION_FACETS
+        ]
+        if not matched_topic_facets:
+            continue
         analyzed_window_weight = sum(
             group.weight for group in details["candidate_analysis"].terms if group.weight > 0
         )
         density = min(20.0, 20.0 * details["matched_weight"] / max(1.0, analyzed_window_weight))
-        candidate = {**details, "window": window, "window_index": index, "density": density}
+        candidate = {
+            **details,
+            "window": window,
+            "window_index": index,
+            "density": density,
+            "matched_topic_facets": matched_topic_facets,
+        }
         if best is None or (candidate["coverage"], candidate["density"], -index) > (
             best["coverage"], best["density"], -best["window_index"]
         ):
@@ -170,6 +185,7 @@ def _raw_block_match(query_analysis: Any, block: dict[str, Any], clean_text: str
         role in DIRECT_SOURCE_ROLES
         and best["coverage"] >= 0.50
         and len({group.primary for group in best["matched_anchors"]}) >= 2
+        and bool(best["matched_topic_facets"])
     )
     return {**best, "score": score, "locator_quality": "direct" if direct else "topic_only", "block_penalty": block_penalty}
 
@@ -226,6 +242,7 @@ def search_run_structural_blocks(run_dir: Path, query: str, *, limit: int = 5) -
                         "query_unit_count": len(query_analysis.terms),
                         "coverage": round(float(match["coverage"]), 3),
                         "matched_terms": matched_terms,
+                        "matched_topic_facets": sorted(group.primary for group in match["matched_topic_facets"]),
                         "best_window_density": round(float(match["density"]), 3),
                         "block_penalty": match["block_penalty"],
                         "analyzer_version": query_analysis.analyzer_version,
