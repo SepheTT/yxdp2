@@ -250,6 +250,30 @@ def _evidence_source_with_asset_candidates(base_source: str, asset_candidates: l
     return f"{base_source}+asset_source_refs"
 
 
+def _filter_hits_for_structured_authority(finding: dict[str, Any], selected_hits: list[dict]) -> list[dict]:
+    if not finding.get("requires_structured_kb_evidence"):
+        return selected_hits
+    return [
+        item
+        for item in selected_hits
+        if str(item.get("_evidence_source") or item.get("source_scope") or "").lower() != "kb"
+    ]
+
+
+def _evidence_source_from_hits(hits: list[dict]) -> str:
+    sources = {
+        str(item.get("_evidence_source") or item.get("source_scope") or "").lower()
+        for item in hits
+    }
+    if "case" in sources and "kb" in sources:
+        return "case+kb"
+    if "case" in sources:
+        return "case"
+    if "kb" in sources:
+        return "kb"
+    return "none"
+
+
 def _finding_rule_refs(finding: dict[str, Any]) -> list[str]:
     refs: list[str] = []
     for raw in (finding.get("rule_ref"), finding.get("source_rule_ref")):
@@ -1178,15 +1202,11 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
             # Deterministic PPI rules must not turn a topically similar search
             # result into rule authority. Structured source refs remain in
             # asset_candidates; ordinary retrieval contributes case cells only.
-            selected_hits = [
-                item
-                for item in selected_hits
-                if str(item.get("_evidence_source") or item.get("source_scope") or "").lower() != "kb"
-            ]
+            selected_hits = _filter_hits_for_structured_authority(finding, selected_hits)
         _append_evidence_candidates(finding, selected_hits)
         trace_hits = _dedupe_trace_hits(selected_hits + asset_candidates)
         evidence_source = _evidence_source_with_asset_candidates(
-            "case" if any(item.get("_evidence_source") == "case" for item in selected_hits) else "none",
+            _evidence_source_from_hits(selected_hits),
             asset_candidates,
         )
         kb_selected_docs = {
