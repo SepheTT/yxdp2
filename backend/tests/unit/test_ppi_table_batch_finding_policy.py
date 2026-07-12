@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import unittest
 
-from app.skills_runtime.prescription_review_engine.engine import _finding_type_for_rule_group
+from app.skills_runtime.prescription_review_engine.engine import (
+    _finding_type_for_rule_group,
+    _requires_structured_kb_evidence,
+)
 
 
 class PpiTableBatchFindingPolicyTests(unittest.TestCase):
@@ -33,6 +36,10 @@ class PpiTableBatchFindingPolicyTests(unittest.TestCase):
             ),
             "issue",
         )
+
+    def test_structured_kb_requirement_is_table_batch_only(self) -> None:
+        self.assertTrue(_requires_structured_kb_evidence("clinical_table_batch_review"))
+        self.assertFalse(_requires_structured_kb_evidence("ppi_single_review"))
 
 
 if __name__ == "__main__":

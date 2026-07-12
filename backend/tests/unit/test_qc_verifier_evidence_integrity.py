@@ -82,7 +82,12 @@ class TestCheckEvidenceIntegrity(unittest.TestCase):
                 {"source_scope": "case"},
                 {
                     "source_scope": "kb",
-                    "structured_asset_ref": {"asset_type": "dose_regimen", "asset_id": "dose-1"},
+                    "source_id": "doc-1",
+                    "quote_hash": "sha256:abc",
+                    "structured_asset_ref": {
+                        "asset_type": "dose_regimen",
+                        "asset_id": "dose-1",
+                    },
                 },
             ],
             kb_available_doc_count=4,
@@ -90,6 +95,20 @@ class TestCheckEvidenceIntegrity(unittest.TestCase):
             has_kb_evidence=True,
         )
         self.assertEqual(verdict.action, _actions.PASS_THROUGH)
+
+    def test_empty_structured_ref_does_not_bypass_source_diversity(self):
+        verdict = verdict_for(
+            finding={
+                "finding_id": "f-dose",
+                "finding_type": "issue",
+                "requires_structured_kb_evidence": True,
+            },
+            evidence=[{"source_scope": "kb", "structured_asset_ref": {}}],
+            kb_available_doc_count=2,
+            kb_selected_doc_count=1,
+            has_kb_evidence=True,
+        )
+        self.assertEqual(verdict.action, _actions.SOFT_DEGRADE_SOURCE_SINGLE)
 
 
 if __name__ == "__main__":

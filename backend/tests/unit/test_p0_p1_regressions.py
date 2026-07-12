@@ -252,6 +252,41 @@ class P0P1RegressionTests(unittest.TestCase):
         out = aggregate_findings(state)
         self.assertEqual(len((out.get("report_sections") or {}).get("needs_plan", [])), 2)
 
+    def test_patient_scope_falls_back_to_finding_id_prefix(self) -> None:
+        from app.graph.nodes.aggregate_findings import _conflict_key
+
+        first = {
+            "finding_id": "patient-a::rule-1::first",
+            "review_type": "ppi_medication_review",
+            "target_medication": "奥美拉唑",
+            "rule_id": "rule-1",
+        }
+        second = {**first, "finding_id": "patient-b::rule-1::second"}
+
+        self.assertNotEqual(_conflict_key(first), _conflict_key(second))
+
+    def test_structured_authority_filter_and_trace_source(self) -> None:
+        from app.graph.nodes.retrieve_evidence import (
+            _evidence_source_from_hits,
+            _filter_hits_for_structured_authority,
+        )
+
+        hits = [
+            {"chunk_id": "case-1", "source_scope": "case"},
+            {"chunk_id": "kb-1", "source_scope": "kb"},
+        ]
+        ordinary = _filter_hits_for_structured_authority({}, hits)
+        structured = _filter_hits_for_structured_authority(
+            {"requires_structured_kb_evidence": True},
+            hits,
+        )
+
+        self.assertEqual(ordinary, hits)
+        self.assertEqual([item["chunk_id"] for item in structured], ["case-1"])
+        self.assertEqual(_evidence_source_from_hits(ordinary), "case+kb")
+        self.assertEqual(_evidence_source_from_hits(structured), "case")
+        self.assertEqual(_evidence_source_from_hits([hits[1]]), "kb")
+
     def test_cross_bucket_audit_merged_from(self) -> None:
         from app.graph.nodes.aggregate_findings import aggregate_findings
 

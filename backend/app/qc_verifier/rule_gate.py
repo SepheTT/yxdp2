@@ -77,6 +77,23 @@ def _combined_text(finding: dict[str, Any]) -> str:
     return f"{finding.get('reasoning_path', '')} {finding.get('recommendation', '')} {finding.get('conclusion', '')}"
 
 
+def _has_valid_structured_kb_authority(finding: dict[str, Any], evidence: list[dict[str, Any]]) -> bool:
+    if not finding.get("requires_structured_kb_evidence"):
+        return False
+    for item in evidence:
+        ref = item.get("structured_asset_ref") if isinstance(item, dict) else None
+        if not isinstance(ref, dict) or not str(ref.get("asset_id") or "").strip():
+            continue
+        has_source = bool(
+            str(ref.get("doc_id") or item.get("source_id") or "").strip()
+            or str(ref.get("source_chunk_id") or item.get("source_chunk_id") or "").strip()
+        )
+        has_integrity = bool(str(ref.get("quote_hash") or item.get("quote_hash") or "").strip())
+        if has_source and has_integrity:
+            return True
+    return False
+
+
 def check_evidence_integrity(
     finding: dict[str, Any],
     evidence_spans: list,
@@ -136,11 +153,7 @@ def check_evidence_integrity(
             },
         )
 
-    has_structured_kb_authority = bool(finding.get("requires_structured_kb_evidence")) and any(
-        isinstance(item.get("structured_asset_ref"), dict)
-        for item in evidence
-        if isinstance(item, dict)
-    )
+    has_structured_kb_authority = _has_valid_structured_kb_authority(finding, evidence)
     if (
         not has_structured_kb_authority
         and int(kb_available_doc_count or 0) >= 2

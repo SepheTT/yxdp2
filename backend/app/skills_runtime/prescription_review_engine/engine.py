@@ -487,6 +487,10 @@ def _finding_type_for_rule_group(rule_group: str, *, product_id: str) -> str:
     return "issue" if _text(rule_group) == "dose_out_of_range" else "needs_plan"
 
 
+def _requires_structured_kb_evidence(product_id: str) -> bool:
+    return _text(product_id) == PRODUCT_ID
+
+
 def _finding(
     *,
     patient: dict[str, Any],
@@ -564,7 +568,7 @@ def _finding(
         "involved_prescription_ids": prescription_ids,
         "involved_source_rows": source_rows,
         "evidence_status": "needs_evidence",
-        "requires_structured_kb_evidence": True,
+        "requires_structured_kb_evidence": _requires_structured_kb_evidence(product_id or PRODUCT_ID),
         "_evidence_candidates": candidates,
         "payload": {
             "product_id": product_id or PRODUCT_ID,
