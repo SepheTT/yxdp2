@@ -1,0 +1,83 @@
+{
+  "schema_version": "yxdp2_document_retrieval_holdout_commitment/v1",
+  "fixture_schema_version": "yxdp2_document_retrieval_holdout_seal_candidate/v1",
+  "cycle_id": "yxdp2-document-retrieval-cycle-20260712",
+  "checkpoint": "A",
+  "checkpoint_a_complete": true,
+  "created_at_utc": "2026-07-12T13:34:48Z",
+  "canonicalization_spec_id": "yxdp2-holdout-canonical-json/v1",
+  "sealed_fixture_sha256": "411cf715cc36234ca9d31b37f90a6445e3ce39a133db2b986d2f5a9df56434c8",
+  "aggregate_counts": {
+    "total": 24,
+    "covered_by_approved_knowledge": 6,
+    "possible_distillation_gap": 8,
+    "not_found_in_document": 10
+  },
+  "capability_subset_counts": {
+    "novel_paraphrases": 6,
+    "paired_contrast_pairs": 8,
+    "paired_contrast_negatives": 8,
+    "mandatory_item_constrained_cases": 6,
+    "locator_constrained_cases": 8,
+    "short_form_cases": 14,
+    "multi_constraint_cases": 10
+  },
+  "go_thresholds": {
+    "covered_mandatory_item_id_accuracy": 1.0,
+    "covered_status_recall": 1.0,
+    "gap_status_recall": 1.0,
+    "gap_direct_first_locator": 1.0,
+    "negative_precision": 1.0,
+    "paired_contrast_negative_precision": 1.0,
+    "novel_paraphrase_recall": 1.0
+  },
+  "session_identities": {
+    "author": "019f566b-d16c-77a3-9274-5927809a2f73",
+    "reviewer_1": "019f5674-4664-71a2-b368-2bfeae0e334e",
+    "reviewer_2": "019f5674-46dc-7f03-8716-32215f8e8b74",
+    "custodian": "019f567c-9ab4-70a2-a0ad-796af353cd27"
+  },
+  "independence_attestations": {
+    "author_independent_from_implementation_and_review": true,
+    "reviewer_1_independent_from_authoring_and_implementation": true,
+    "reviewer_2_independent_from_authoring_and_implementation": true,
+    "custodian_independent_from_authoring_review_and_implementation": true,
+    "all_four_session_ids_unique": true,
+    "retrieval_outputs_consulted": false,
+    "retrieval_run": false,
+    "evaluator_run": false,
+    "answer_generation_run": false,
+    "development_wording_mirrored": false,
+    "source_quotation_used": false
+  },
+  "review_commitments": {
+    "reviewer_1_final_review_sha256": "528d9d1479a94d866afe2f1579d5b13292c632ddbc13dccd726e1113a5bcda4f",
+    "reviewer_2_final_review_sha256": "49119f15fe0b7da101bcf5840f8dd35f88eecc08b3d91af4b15b1a5f234b9f9d",
+    "reviewer_1_approved_case_count": 24,
+    "reviewer_2_approved_case_count": 24,
+    "dual_review_approved": true
+  },
+  "minimum_checks": {
+    "total_cases": true,
+    "class_counts": true,
+    "novel_paraphrases": true,
+    "paired_contrasts": true,
+    "form_diversity": true,
+    "unique_case_ids": true,
+    "unique_questions": true,
+    "mandatory_item_contracts": true,
+    "locator_contracts": true,
+    "source_safety": true,
+    "development_non_mirroring": true
+  },
+  "content_guard": {
+    "plaintext_questions_present": false,
+    "per_case_expected_labels_present": false,
+    "mandatory_item_ids_present": false,
+    "locator_roles_present": false,
+    "local_paths_present": false,
+    "source_excerpts_present": false,
+    "descriptive_section_text_present": false
+  },
+  "holdout_measured": false
+}
