@@ -1,0 +1,213 @@
+from __future__ import annotations
+
+import hashlib
+import json
+from typing import Any
+
+from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
+from app.services.knowledge_item_service import build_approved_source_grounding_candidates
+
+
+def _id(prefix: str, *parts: object) -> str:
+    value = "|".join(str(part or "") for part in parts)
+    return f"{prefix}_{hashlib.sha256(value.encode()).hexdigest()[:32]}"
+
+
+def _hash(value: object) -> str:
+    return "sha256:" + hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def create_document(conn: Any, *, title: str, owner_user_id: str, source_authority: str, logical_source_key: str) -> dict[str, Any]:
+    document_id = _id("doc", owner_user_id, source_authority, logical_source_key)
+    now = utc_now_iso()
+    existing = fetch_one(conn, "SELECT * FROM distilled_documents WHERE document_id=%s", (document_id,))
+    if existing:
+        if existing["title"] != title:
+            raise ValueError("distilled_document_identity_conflict")
+        return existing
+    execute(conn, """INSERT INTO distilled_documents(document_id,title,owner_user_id,source_authority,logical_source_key,status,created_at,updated_at)
+      VALUES(%s,%s,%s,%s,%s,'active',%s,%s)""", (document_id, title, owner_user_id, source_authority, logical_source_key, now, now))
+    return fetch_one(conn, "SELECT * FROM distilled_documents WHERE document_id=%s", (document_id,)) or {}
+
+
+def list_documents(conn: Any, *, owner_user_id: str | None = None, current_only: bool = False) -> list[dict[str, Any]]:
+    clauses = ["d.status='active'"]
+    params: list[Any] = []
+    if owner_user_id:
+        clauses.append("d.owner_user_id=%s")
+        params.append(owner_user_id)
+    if current_only:
+        clauses.append("v.lifecycle_status='current'")
+    rows = fetch_all(conn, f"""SELECT d.*,v.version_id AS current_version_id,v.version_number AS current_version_number,
+      v.run_id AS current_run_id,v.collection_id AS current_collection_id,v.source_manifest_id AS current_source_manifest_id
+      FROM distilled_documents d LEFT JOIN distilled_document_versions v
+        ON v.document_id=d.document_id AND v.lifecycle_status='current'
+      WHERE {' AND '.join(clauses)} ORDER BY d.updated_at DESC""", tuple(params))
+    if not current_only:
+        return rows
+    return [row for row in rows if build_approved_source_grounding_candidates(conn, row["current_collection_id"], limit=1)]
+
+
+def get_document(conn: Any, document_id: str, *, lock: bool = False) -> dict[str, Any]:
+    row = fetch_one(conn, f"SELECT * FROM distilled_documents WHERE document_id=%s{' FOR UPDATE' if lock else ''}", (document_id,))
+    if not row:
+        raise ValueError("distilled_document_not_found")
+    return row
+
+
+def register_version(conn: Any, *, document_id: str, run_id: str, collection_id: str, source_manifest_id: str,
+                     source_file_sha256: str, scope_hash: str = "", distillation_config_hash: str = "",
+                     coverage_complete: bool = False, structure_blocker_count: int = 0, unsupported_table_count: int = 0,
+                     parent_version_id: str | None = None, created_by: str, operation_id: str | None = None) -> dict[str, Any]:
+    get_document(conn, document_id, lock=True)
+    collection = fetch_one(conn, "SELECT * FROM knowledge_item_collections WHERE collection_id=%s FOR UPDATE", (collection_id,))
+    if not collection:
+        raise ValueError("distilled_version_collection_not_found")
+    existing = fetch_one(conn, "SELECT * FROM distilled_document_versions WHERE document_id=%s AND source_manifest_id=%s", (document_id, source_manifest_id))
+    if existing:
+        expected = (run_id, collection_id, source_file_sha256, scope_hash or None, distillation_config_hash or None,
+                    bool(coverage_complete), int(structure_blocker_count), int(unsupported_table_count))
+        actual = (existing["run_id"], existing["collection_id"], existing["source_file_sha256"], existing.get("scope_hash"),
+                  existing.get("distillation_config_hash"), bool(existing.get("coverage_complete")),
+                  int(existing.get("structure_blocker_count") or 0), int(existing.get("unsupported_table_count") or 0))
+        if actual != expected:
+            raise ValueError("distilled_version_identity_conflict")
+        return existing
+    if fetch_one(conn, "SELECT version_id FROM distilled_document_versions WHERE run_id=%s OR collection_id=%s", (run_id, collection_id)):
+        raise ValueError("distilled_version_binding_conflict")
+    if parent_version_id:
+        parent = fetch_one(conn, "SELECT document_id FROM distilled_document_versions WHERE version_id=%s", (parent_version_id,))
+        if not parent or parent["document_id"] != document_id:
+            raise ValueError("distilled_version_parent_mismatch")
+    number = int((fetch_one(conn, "SELECT COALESCE(MAX(version_number),0)+1 AS n FROM distilled_document_versions WHERE document_id=%s", (document_id,)) or {})["n"])
+    version_id = _id("version", document_id, source_manifest_id)
+    now = utc_now_iso()
+    execute(conn, """INSERT INTO distilled_document_versions(version_id,document_id,version_number,parent_version_id,run_id,collection_id,
+      source_manifest_id,source_file_sha256,scope_hash,distillation_config_hash,collection_content_hash,coverage_complete,
+      structure_blocker_count,unsupported_table_count,lifecycle_status,created_by,created_at,updated_at)
+      VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'staged',%s,%s,%s)""",
+      (version_id, document_id, number, parent_version_id, run_id, collection_id, source_manifest_id, source_file_sha256,
+       scope_hash or None, distillation_config_hash or None, collection.get("content_hash"), coverage_complete,
+       structure_blocker_count, unsupported_table_count, created_by, now, now))
+    _event(conn, document_id, None, version_id, "register", created_by, "version registered", operation_id=operation_id)
+    return get_version(conn, document_id, version_id)
+
+
+def list_versions(conn: Any, document_id: str) -> list[dict[str, Any]]:
+    get_document(conn, document_id)
+    return fetch_all(conn, "SELECT * FROM distilled_document_versions WHERE document_id=%s ORDER BY version_number DESC", (document_id,))
+
+
+def get_version(conn: Any, document_id: str, version_id: str, *, lock: bool = False) -> dict[str, Any]:
+    row = fetch_one(conn, f"SELECT * FROM distilled_document_versions WHERE document_id=%s AND version_id=%s{' FOR UPDATE' if lock else ''}", (document_id, version_id))
+    if not row:
+        raise ValueError("distilled_version_not_found")
+    return row
+
+
+def mark_in_review(conn: Any, document_id: str, version_id: str, *, actor: str) -> dict[str, Any]:
+    row = get_version(conn, document_id, version_id, lock=True)
+    if row["lifecycle_status"] != "staged":
+        raise ValueError("distilled_version_transition_invalid")
+    _validate_binding(conn, row, require_consumable=False)
+    now = utc_now_iso()
+    execute(conn, "UPDATE distilled_document_versions SET lifecycle_status='in_review',updated_at=%s WHERE version_id=%s", (now, version_id))
+    return get_version(conn, document_id, version_id)
+
+
+def activate_version(conn: Any, document_id: str, version_id: str, *, actor: str, reason: str,
+                     expected_current_version_id: str | None = None, action: str = "activate") -> dict[str, Any]:
+    get_document(conn, document_id, lock=True)
+    target = get_version(conn, document_id, version_id, lock=True)
+    if target["lifecycle_status"] not in {"in_review", "superseded"}:
+        raise ValueError("distilled_version_transition_invalid")
+    _validate_binding(conn, target, require_consumable=True)
+    current = fetch_one(conn, "SELECT * FROM distilled_document_versions WHERE document_id=%s AND lifecycle_status='current' FOR UPDATE", (document_id,))
+    current_id = current and current["version_id"]
+    if expected_current_version_id is not None and current_id != expected_current_version_id:
+        raise ValueError("distilled_version_expected_current_mismatch")
+    now = utc_now_iso()
+    before = _hash({"current": current_id, "target": target["lifecycle_status"]})
+    if current and current_id != version_id:
+        execute(conn, "UPDATE distilled_document_versions SET lifecycle_status='superseded',superseded_at=%s,updated_at=%s WHERE version_id=%s", (now, now, current_id))
+        _event(conn, document_id, current_id, version_id, "supersede", actor, reason)
+    execute(conn, "UPDATE distilled_document_versions SET lifecycle_status='current',activated_at=%s,superseded_at=NULL,updated_at=%s WHERE version_id=%s", (now, now, version_id))
+    _event(conn, document_id, current_id, version_id, action, actor, reason, before, _hash({"current": version_id}))
+    return get_version(conn, document_id, version_id)
+
+
+def archive_version(conn: Any, document_id: str, version_id: str, *, actor: str, reason: str) -> dict[str, Any]:
+    row = get_version(conn, document_id, version_id, lock=True)
+    if row["lifecycle_status"] == "current":
+        raise ValueError("distilled_version_current_archive_forbidden")
+    now = utc_now_iso()
+    execute(conn, "UPDATE distilled_document_versions SET lifecycle_status='archived',updated_at=%s WHERE version_id=%s", (now, version_id))
+    _event(conn, document_id, version_id, None, "archive", actor, reason)
+    return get_version(conn, document_id, version_id)
+
+
+def current_version(conn: Any, document_id: str, *, require_consumable: bool = True) -> dict[str, Any]:
+    row = fetch_one(conn, "SELECT * FROM distilled_document_versions WHERE document_id=%s AND lifecycle_status='current'", (document_id,))
+    if not row:
+        raise ValueError("distilled_document_current_version_not_found")
+    _validate_binding(conn, row, require_consumable=require_consumable)
+    return row
+
+
+def resolve_chat_context(conn: Any, document_id: str) -> dict[str, Any]:
+    doc = get_document(conn, document_id)
+    version = current_version(conn, document_id)
+    return {"context_type": "distilled_document_validation", "document_id": document_id, "document_title": doc["title"], "source_title": doc["title"], "version_id": version["version_id"],
+            "version_number": version["version_number"], "run_id": version["run_id"], "collection_id": version["collection_id"],
+            "source_manifest_id": version["source_manifest_id"], "scope_hash": version.get("scope_hash"),
+            "retrieval_mode": "explicit_document_lexical_v1"}
+
+
+def validate_pinned_context(conn: Any, context: dict[str, Any]) -> dict[str, Any]:
+    version = get_version(conn, str(context.get("document_id") or ""), str(context.get("version_id") or ""))
+    if version["lifecycle_status"] != "current":
+        raise ValueError("document_version_superseded")
+    for key in ("run_id", "collection_id", "source_manifest_id"):
+        if str(context.get(key) or "") != str(version.get(key) or ""):
+            raise ValueError("document_context_version_mismatch")
+    _validate_binding(conn, version, require_consumable=True)
+    return version
+
+
+def list_events(conn: Any, document_id: str) -> list[dict[str, Any]]:
+    get_document(conn, document_id)
+    return fetch_all(conn, "SELECT * FROM distilled_document_version_events WHERE document_id=%s ORDER BY created_at,event_id", (document_id,))
+
+
+def compare_versions(conn: Any, document_id: str, left_id: str, right_id: str) -> dict[str, Any]:
+    left, right = get_version(conn, document_id, left_id), get_version(conn, document_id, right_id)
+    rows = fetch_all(conn, "SELECT collection_id,stable_item_key,item_hash,source_refs_hash FROM knowledge_items WHERE collection_id IN (%s,%s)", (left["collection_id"], right["collection_id"]))
+    groups = {left["collection_id"]: {}, right["collection_id"]: {}}
+    for row in rows:
+        groups[row["collection_id"]][row.get("stable_item_key") or row["item_hash"]] = row
+    lk, rk = set(groups[left["collection_id"]]), set(groups[right["collection_id"]])
+    changed = [key for key in lk & rk if (groups[left["collection_id"]][key]["item_hash"], groups[left["collection_id"]][key]["source_refs_hash"]) != (groups[right["collection_id"]][key]["item_hash"], groups[right["collection_id"]][key]["source_refs_hash"])]
+    return {"added_count": len(rk-lk), "removed_count": len(lk-rk), "changed_count": len(changed), "unchanged_count": len((lk & rk)-set(changed))}
+
+
+def _validate_binding(conn: Any, version: dict[str, Any], *, require_consumable: bool) -> None:
+    collection = fetch_one(conn, "SELECT * FROM knowledge_item_collections WHERE collection_id=%s", (version["collection_id"],))
+    if not collection or collection.get("stale") or collection.get("status") == "archived":
+        raise ValueError("distilled_version_collection_unavailable")
+    if version.get("collection_content_hash") and collection.get("content_hash") != version.get("collection_content_hash"):
+        raise ValueError("distilled_version_content_hash_drift")
+    item_manifest = fetch_one(conn, "SELECT source_manifest_id FROM knowledge_items WHERE collection_id=%s LIMIT 1", (version["collection_id"],))
+    if item_manifest and item_manifest.get("source_manifest_id") != version["source_manifest_id"]:
+        raise ValueError("distilled_version_manifest_drift")
+    if not version.get("coverage_complete") or int(version.get("structure_blocker_count") or 0) or int(version.get("unsupported_table_count") or 0):
+        raise ValueError("distilled_version_coverage_blocked")
+    if require_consumable and not build_approved_source_grounding_candidates(conn, version["collection_id"], limit=1):
+        raise ValueError("distilled_version_no_consumable_items")
+
+
+def _event(conn: Any, document_id: str, from_id: str | None, to_id: str | None, action: str, actor: str,
+           reason: str, before: str | None = None, after: str | None = None, operation_id: str | None = None) -> None:
+    now = utc_now_iso()
+    event_id = _id("event", document_id, action, from_id, to_id, operation_id or now)
+    execute(conn, """INSERT INTO distilled_document_version_events(event_id,document_id,from_version_id,to_version_id,action,actor_user_id,reason,before_state_hash,after_state_hash,operation_id,created_at)
+      VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""", (event_id, document_id, from_id, to_id, action, actor, reason, before, after, operation_id, now))

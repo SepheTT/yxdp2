@@ -1,0 +1,41 @@
+{
+  "phase": "document_distillation_phase_b",
+  "status": "engineering_complete",
+  "lifecycle": {
+    "documents": 1,
+    "versions": 1,
+    "current_versions": 1,
+    "events": 2,
+    "migration_dry_run_writes": 0,
+    "migration_repeat_already_applied": true,
+    "second_version_transaction_tested": true,
+    "old_session_rebinding_allowed": false
+  },
+  "verification": {
+    "backend_tests_passed": 73,
+    "frontend_tests_passed": 8,
+    "typescript": "passed",
+    "production_build": "passed",
+    "schema_init_twice": "passed",
+    "runtime_ui_smoke": "passed",
+    "rollback_real_pg_path": "passed",
+    "consumability_real_pg_gate": "passed",
+    "binding_drift_injections": "passed"
+  },
+  "side_effects": {
+    "rule_assets": 100,
+    "rule_collections": 4,
+    "rule_writes": 0,
+    "retrieval_index_writes": 0,
+    "skill_writes": 0
+  },
+  "readiness": {
+    "version_lifecycle_ready": true,
+    "version_bound_chat_ready": true,
+    "version_bound_repair_ready": true,
+    "semantic_retrieval_ready": false,
+    "cross_document_retrieval_ready": false,
+    "native_table_evidence_ready": false,
+    "clinical_signoff_complete": false
+  }
+}

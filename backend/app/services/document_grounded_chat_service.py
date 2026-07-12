@@ -345,10 +345,14 @@ def build_document_grounded_answer(conn: Any, context: dict[str, Any], question:
         }
     return {
         "answer_status": "not_found_in_document",
-        "answer_markdown": "在这份文档的已审核知识和当前原文范围中都没有找到足够证据回答该问题。",
+        "answer_markdown": "当前版本未检索到足够依据。这不代表文档一定没有相关内容；可换一种说法重试，或标记为可能遗漏。",
         "knowledge_citations": [],
         "raw_block_matches": [],
-        "limitations": ["document_scope_only"],
+        "absence_proven": False,
+        "answer_interpretation": "no_match_not_document_absence",
+        "retrieval_limitations": ["lexical_paraphrase_recall_not_proven"],
+        "limitations": ["document_scope_only", "lexical_paraphrase_recall_not_proven"],
+        "safe_actions": ["rephrase_question", "report_possible_omission"],
     }
 
 
@@ -395,16 +399,17 @@ def create_remediation_case(
         conn,
         """
         INSERT INTO document_distillation_remediation_cases(
-          case_id, run_id, collection_id, chat_session_id, chat_message_id,
+          case_id, run_id, collection_id, version_id, chat_session_id, chat_message_id,
           case_type, status, question_hash, answer_status, item_ids_json,
           source_ref_hashes_json, structural_block_ids_json, context_json,
           note, reported_by, created_at, updated_at
-        ) VALUES (%s,%s,%s,%s,%s,%s,'reported',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+        ) VALUES (%s,%s,%s,%s,%s,%s,%s,'reported',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
         """,
         (
             case_id,
             context.get("run_id"),
             context.get("collection_id"),
+            context.get("version_id"),
             session_id,
             message_id,
             case_type,

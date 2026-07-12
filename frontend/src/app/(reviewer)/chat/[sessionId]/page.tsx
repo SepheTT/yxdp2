@@ -1,13 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import {
   getChatSession,
   toInitialMessages,
   listChatModels,
   listSkills,
   submitDocumentChatFeedback,
+  createCurrentDocumentChatSession,
+  listDistilledDocuments,
+  type DistilledDocument,
   type ChatModel,
   type ChatSession,
   type SkillItem,
@@ -21,6 +24,7 @@ import { CHAT_SESSION_UPDATED_EVENT } from "@/components/chat/chat-session-event
 
 export default function ChatSessionPage() {
   const params = useParams();
+  const router = useRouter();
   const sessionId = params.sessionId as string;
   const [loadingSession, setLoadingSession] = useState(true);
   const [session, setSession] = useState<ChatSession | null>(null);
@@ -34,6 +38,7 @@ export default function ChatSessionPage() {
   const [runHistoryOpen, setRunHistoryOpen] = useState(false);
   const [feedbackType, setFeedbackType] = useState("missing_knowledge");
   const [feedbackStatus, setFeedbackStatus] = useState("");
+  const [documents, setDocuments] = useState<DistilledDocument[]>([]);
   const chatViewRef = useRef<ChatViewHandle>(null);
 
   const handleSessionUpdate = useCallback((next: ChatSession) => {
@@ -49,8 +54,9 @@ export default function ChatSessionPage() {
       getChatSession(sessionId),
       listChatModels(),
       listSkills({ active_published: true }).catch(() => [] as SkillItem[]),
+      listDistilledDocuments(true).catch(() => ({ documents: [] as DistilledDocument[] })),
     ])
-      .then(([data, modelList, skillList]) => {
+      .then(([data, modelList, skillList, documentList]) => {
         if (cancelled) return;
         setSession(data);
         setInitialMessages(toInitialMessages(data.messages));
@@ -63,6 +69,7 @@ export default function ChatSessionPage() {
           return true;
         });
         setSkills(uniqueSkills);
+        setDocuments(documentList.documents);
       })
       .catch((err) => {
         if (!cancelled) {
@@ -136,6 +143,8 @@ export default function ChatSessionPage() {
   if (session?.document_context_json) {
     try { documentContext = JSON.parse(session.document_context_json) as Record<string, unknown>; } catch { documentContext = null; }
   }
+  const pinnedDocument = documentContext ? documents.find((item) => item.document_id === documentContext?.document_id) : null;
+  const versionSuperseded = Boolean(documentContext && pinnedDocument && pinnedDocument.current_version_id !== documentContext.version_id);
 
   async function submitFeedback(caseType: string) {
     try {
@@ -149,7 +158,8 @@ export default function ChatSessionPage() {
   return (
     <>
       <div className="flex h-full min-h-0 flex-col">
-        {documentContext ? <div className="flex flex-wrap items-center gap-2 border-b bg-surface-subtle px-4 py-2 text-xs"><span className="font-medium">正在验证：{String(documentContext.source_title || "蒸馏文档")}</span><span className="text-muted-foreground">单文档 · 已审知识问答</span><span className="ml-auto text-muted-foreground">回答仅限该文档，不替代临床判断</span></div> : null}
+        {versionSuperseded ? <div className="border-b border-warning-border bg-warning-bg px-4 py-2 text-sm text-warning-fg">此会话使用的是历史版本，不能继续提问。请从当前版本新建会话。</div> : null}
+        {documentContext ? <div className="flex flex-wrap items-center gap-2 border-b bg-surface-subtle px-4 py-2 text-xs"><span className="font-medium">正在验证：{String(documentContext.source_title || "蒸馏文档")} · v{String(documentContext.version_number || "-")}</span><span className="text-muted-foreground">当前检索可能漏掉不同措辞的问题</span><span className="ml-auto text-muted-foreground">回答仅限该文档，不替代临床判断</span></div> : <div className="flex items-center gap-2 border-b px-4 py-2 text-xs"><span className="text-muted-foreground">问已审核文档</span><select className="h-8 min-w-52 rounded border bg-background px-2" defaultValue="" onChange={async (event) => { const id = event.target.value; if (!id) return; const next = await createCurrentDocumentChatSession(id); router.push(`/chat/${next.session_id}`); }}><option value="">选择文档</option>{documents.map((doc) => <option key={doc.document_id} value={doc.document_id}>{doc.title} · v{doc.current_version_number}</option>)}</select></div>}
         <div className="min-h-0 flex-1">
           <ChatView
             ref={chatViewRef}

@@ -52,6 +52,11 @@ from app.services.document_distillation_repair_service import (
     list_repair_revisions,
     stage_repair_revision,
 )
+from app.services.document_distillation_lifecycle_service import (
+    activate_version, archive_version, compare_versions, create_document,
+    get_document, list_documents, list_events, list_versions, mark_in_review,
+    register_version, resolve_chat_context,
+)
 from app.services.upload_service import resolve_uploaded_file_id, save_uploaded_files
 
 
@@ -135,8 +140,35 @@ class ApproveForChatRequest(BaseModel):
 
 
 class CreateDocumentChatRequest(BaseModel):
-    collection_id: str = Field(min_length=1)
+    collection_id: Optional[str] = None
+    document_id: Optional[str] = None
     model_name: Optional[str] = None
+
+
+class CreateDistilledDocumentRequest(BaseModel):
+    title: str = Field(min_length=1)
+    source_authority: str = Field(min_length=1)
+    logical_source_key: str = Field(min_length=1)
+
+
+class RegisterDistilledVersionRequest(BaseModel):
+    run_id: str = Field(min_length=1)
+    collection_id: str = Field(min_length=1)
+    source_manifest_id: str = Field(min_length=1)
+    source_file_sha256: str = Field(min_length=1)
+    scope_hash: str = ""
+    distillation_config_hash: str = ""
+    coverage_complete: bool = False
+    structure_blocker_count: int = 0
+    unsupported_table_count: int = 0
+    parent_version_id: Optional[str] = None
+    operation_id: Optional[str] = None
+
+
+class VersionTransitionRequest(BaseModel):
+    apply: bool = False
+    reason: str = ""
+    expected_current_version_id: Optional[str] = None
 
 
 class RemediationDispositionRequest(BaseModel):
@@ -273,6 +305,10 @@ def _map_exception(exc: Exception) -> HTTPException:
         return exc
     text = str(exc) or exc.__class__.__name__
     lower = text.lower()
+    if text.startswith("distilled_") or text.startswith("document_version_") or text.startswith("repair_version_"):
+        if text.endswith("_not_found"):
+            return _api_error(404, text)
+        return _api_error(409, text)
     if isinstance(exc, DocumentDistillationError):
         status = 404 if exc.code.endswith("_not_found") or exc.code.endswith("_missing") else 409
         if exc.code in {
@@ -678,6 +714,13 @@ def api_document_distillation_chat_session(
     current_user: CurrentUser = Depends(require_role("admin")),
 ) -> dict[str, Any]:
     try:
+        if payload.document_id:
+            with get_conn() as conn:
+                context = resolve_chat_context(conn, payload.document_id)
+                session = create_session(conn, user_id=current_user.user_id, title=f"问文档：{context['document_title']}", model_name=payload.model_name, document_context=context)
+            return _ok(session)
+        if not payload.collection_id:
+            raise DocumentDistillationError("collection_id_required")
         run_dir = _resolve_run_dir(run_id)
         manifest = load_pipeline_manifest(run_dir)
         scope = json.loads((run_dir / "scope_contract.json").read_text(encoding="utf-8"))
@@ -711,6 +754,117 @@ def api_document_distillation_chat_session(
         return _ok(session)
     except Exception as exc:  # noqa: BLE001
         raise _map_exception(exc) from exc
+
+
+@router.post("/documents")
+def api_create_distilled_document(payload: CreateDistilledDocumentRequest, current_user: CurrentUser = Depends(require_role("admin"))) -> dict[str, Any]:
+    try:
+        with get_conn() as conn:
+            row = create_document(conn, title=payload.title, owner_user_id=current_user.user_id, source_authority=payload.source_authority, logical_source_key=payload.logical_source_key)
+            conn.commit()
+        return _ok(row)
+    except Exception as exc: raise _map_exception(exc) from exc
+
+
+@router.get("/documents")
+def api_list_distilled_documents(current_only: bool = False, _current_user: CurrentUser = Depends(require_role("admin"))) -> dict[str, Any]:
+    with get_conn() as conn:
+        rows = list_documents(conn, current_only=current_only)
+    return _ok({"documents": rows})
+
+
+@router.get("/current-documents")
+def api_list_current_distilled_documents(_current_user: CurrentUser = Depends(require_role("member"))) -> dict[str, Any]:
+    with get_conn() as conn:
+        rows = list_documents(conn, current_only=True)
+    return _ok({"documents": rows})
+
+
+@router.get("/documents/{document_id}")
+def api_get_distilled_document(document_id: str, _current_user: CurrentUser = Depends(require_role("member"))) -> dict[str, Any]:
+    try:
+        with get_conn() as conn: return _ok(get_document(conn, document_id))
+    except Exception as exc: raise _map_exception(exc) from exc
+
+
+@router.post("/documents/{document_id}/versions")
+def api_register_distilled_version(document_id: str, payload: RegisterDistilledVersionRequest, current_user: CurrentUser = Depends(require_role("admin"))) -> dict[str, Any]:
+    try:
+        with get_conn() as conn:
+            row = register_version(conn, document_id=document_id, created_by=current_user.user_id, **payload.model_dump())
+            conn.commit()
+        return _ok(row)
+    except Exception as exc: raise _map_exception(exc) from exc
+
+
+@router.get("/documents/{document_id}/versions")
+def api_list_distilled_versions(document_id: str, _current_user: CurrentUser = Depends(require_role("member"))) -> dict[str, Any]:
+    try:
+        with get_conn() as conn: return _ok({"versions": list_versions(conn, document_id)})
+    except Exception as exc: raise _map_exception(exc) from exc
+
+
+@router.post("/documents/{document_id}/versions/{version_id}/mark-in-review")
+def api_mark_version_in_review(document_id: str, version_id: str, payload: VersionTransitionRequest, current_user: CurrentUser = Depends(require_role("admin"))) -> dict[str, Any]:
+    try:
+        with get_conn() as conn:
+            if not payload.apply: return _ok({"dry_run": True, "next_status": "in_review"})
+            row = mark_in_review(conn, document_id, version_id, actor=current_user.user_id); conn.commit()
+        return _ok(row)
+    except Exception as exc: raise _map_exception(exc) from exc
+
+
+def _activate_api(document_id: str, version_id: str, payload: VersionTransitionRequest, current_user: CurrentUser, action: str) -> dict[str, Any]:
+    try:
+        with get_conn() as conn:
+            if not payload.apply: return _ok({"dry_run": True, "next_status": "current"})
+            row = activate_version(conn, document_id, version_id, actor=current_user.user_id, reason=payload.reason, expected_current_version_id=payload.expected_current_version_id, action=action); conn.commit()
+        return _ok(row)
+    except Exception as exc: raise _map_exception(exc) from exc
+
+
+@router.post("/documents/{document_id}/versions/{version_id}/activate")
+def api_activate_distilled_version(document_id: str, version_id: str, payload: VersionTransitionRequest, current_user: CurrentUser = Depends(require_role("admin"))) -> dict[str, Any]:
+    return _activate_api(document_id, version_id, payload, current_user, "activate")
+
+
+@router.post("/documents/{document_id}/versions/{version_id}/rollback")
+def api_rollback_distilled_version(document_id: str, version_id: str, payload: VersionTransitionRequest, current_user: CurrentUser = Depends(require_role("admin"))) -> dict[str, Any]:
+    return _activate_api(document_id, version_id, payload, current_user, "rollback")
+
+
+@router.post("/documents/{document_id}/versions/{version_id}/archive")
+def api_archive_distilled_version(document_id: str, version_id: str, payload: VersionTransitionRequest, current_user: CurrentUser = Depends(require_role("admin"))) -> dict[str, Any]:
+    try:
+        with get_conn() as conn:
+            if not payload.apply: return _ok({"dry_run": True, "next_status": "archived"})
+            row = archive_version(conn, document_id, version_id, actor=current_user.user_id, reason=payload.reason); conn.commit()
+        return _ok(row)
+    except Exception as exc: raise _map_exception(exc) from exc
+
+
+@router.get("/documents/{document_id}/version-events")
+def api_distilled_version_events(document_id: str, _current_user: CurrentUser = Depends(require_role("admin"))) -> dict[str, Any]:
+    try:
+        with get_conn() as conn: return _ok({"events": list_events(conn, document_id)})
+    except Exception as exc: raise _map_exception(exc) from exc
+
+
+@router.post("/documents/{document_id}/chat-session")
+def api_create_current_document_chat(document_id: str, payload: CreateDocumentChatRequest, current_user: CurrentUser = Depends(require_role("member"))) -> dict[str, Any]:
+    try:
+        with get_conn() as conn:
+            context = resolve_chat_context(conn, document_id)
+            session = create_session(conn, user_id=current_user.user_id, title=f"问文档：{context['document_title']}", model_name=payload.model_name, document_context=context)
+        return _ok(session)
+    except Exception as exc: raise _map_exception(exc) from exc
+
+
+@router.get("/documents/{document_id}/compare")
+def api_compare_distilled_versions(document_id: str, left: str, right: str, _current_user: CurrentUser = Depends(require_role("admin"))) -> dict[str, Any]:
+    try:
+        with get_conn() as conn: return _ok(compare_versions(conn, document_id, left, right))
+    except Exception as exc: raise _map_exception(exc) from exc
 
 
 @router.get("/runs/{run_id}/remediation-cases")

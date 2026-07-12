@@ -72,6 +72,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
+import { DocumentVersionPanel } from "@/components/document-distillation/DocumentVersionPanel";
 
 type Notice = { tone: "success" | "warning" | "danger"; message: string };
 type ReviewAction = "accept" | "revise" | "reject";
@@ -434,6 +435,7 @@ export default function DocumentDistillationPage() {
       </Header>
       <Main className="gap-0 px-0 py-0">
         <StageStrip status={status} />
+        <DocumentVersionPanel />
 
         <section className="border-b px-5 py-4">
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-[140px_minmax(200px,1fr)_150px_150px_minmax(180px,1fr)]">

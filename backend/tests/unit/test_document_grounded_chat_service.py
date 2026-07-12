@@ -272,6 +272,10 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
         ):
             answer = build_document_grounded_answer(object(), {"collection_id": "c1"}, "肿瘤化疗方案", self.run_dir)
         self.assertEqual(answer["answer_status"], "not_found_in_document")
+        self.assertIs(answer["absence_proven"], False)
+        self.assertEqual(answer["answer_interpretation"], "no_match_not_document_absence")
+        self.assertIn("lexical_paraphrase_recall_not_proven", answer["retrieval_limitations"])
+        self.assertIn("不代表文档一定没有", answer["answer_markdown"])
 
     def test_document_context_branch_precedes_pinned_and_default_agent_routes(self) -> None:
         source = inspect.getsource(chat_api.api_send_message)

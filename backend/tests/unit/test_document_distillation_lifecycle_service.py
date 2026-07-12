@@ -1,0 +1,170 @@
+from __future__ import annotations
+
+import unittest
+import uuid
+from unittest.mock import patch
+
+from app.core.database import execute, get_conn, utc_now_iso
+from app.services.document_distillation_lifecycle_service import (
+    activate_version, archive_version, create_document, list_events,
+    mark_in_review, register_version, resolve_chat_context, validate_pinned_context,
+)
+from app.services.knowledge_item_service import canonical_hash, compute_item_hash, dumps_json, quote_hash
+
+
+class DocumentDistillationLifecycleServiceTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.conn_ctx = get_conn()
+        self.conn = self.conn_ctx.__enter__()
+        self.token = uuid.uuid4().hex
+        self.collection_id = f"phase-b-test-{self.token}"
+        now = utc_now_iso()
+        execute(self.conn, """INSERT INTO knowledge_item_collections(collection_id,collection_name,domain,knowledge_scope,status,content_hash,stale,owner_user_id,created_at,updated_at)
+          VALUES(%s,%s,'pharmacy','document_distillation','in_review',%s,false,'test',%s,%s)""", (self.collection_id, self.collection_id, f"hash-{self.token}", now, now))
+
+    def tearDown(self) -> None:
+        self.conn.rollback()
+        self.conn_ctx.__exit__(None, None, None)
+
+    def _document_and_version(self):
+        document = create_document(self.conn, title="Test guideline", owner_user_id="test", source_authority="test", logical_source_key=self.token)
+        version = register_version(self.conn, document_id=document["document_id"], run_id=f"run-{self.token}", collection_id=self.collection_id,
+            source_manifest_id=f"manifest-{self.token}", source_file_sha256=f"sha256:{self.token}", coverage_complete=True, created_by="test")
+        return document, version
+
+    def _insert_consumable(self, collection_id: str, manifest_id: str, suffix: str = "") -> None:
+        now = utc_now_iso()
+        item_id = f"item-{self.token}{suffix}"
+        capsule_id = f"capsule-{self.token}{suffix}"
+        quote = "Verified source statement for lifecycle integration testing."
+        ref = {
+            "doc_id": f"doc-{self.token}", "doc_title": "Test source", "source_chunk_id": f"chunk-{self.token}{suffix}",
+            "page_no": 1, "paragraph_id": f"paragraph-{self.token}{suffix}", "section": "1",
+            "quote_text": quote, "quote_hash": quote_hash(quote), "owner_type": "recommendation",
+            "owner_id": item_id, "source_type": "guideline",
+        }
+        execute(self.conn, """INSERT INTO evidence_capsules(
+          capsule_id,collection_id,source_doc_id,source_doc_type,source_title,page_no,section,source_chunk_id,
+          quote_text,quote_hash,owner_type,owner_id,paragraph_id,source_type,extraction_status,review_status,created_at,updated_at)
+          VALUES(%s,%s,%s,'guideline','Test source',1,'1',%s,%s,%s,'recommendation',%s,%s,'guideline','ok','approved',%s,%s)""",
+          (capsule_id, collection_id, ref["doc_id"], ref["source_chunk_id"], quote, ref["quote_hash"], item_id, ref["paragraph_id"], now, now))
+        item = {
+            "item_id": item_id, "item_type": "recommendation", "subject_json": dumps_json({"topic": "test"}),
+            "claim_text": "Test lifecycle claim", "normalized_payload_json": dumps_json({}),
+            "applicability_json": dumps_json({}), "condition_expression_json": dumps_json({}),
+            "required_facts_json": dumps_json([]), "source_refs_json": dumps_json([ref]),
+            "source_refs_hash": canonical_hash([ref]), "evidence_grade": "test", "alert_level": "info",
+        }
+        item["item_hash"] = compute_item_hash(item)
+        execute(self.conn, """INSERT INTO knowledge_items(
+          item_id,collection_id,source_doc_id,source_authority,source_manifest_id,stable_item_key,item_type,subject_json,
+          claim_text,normalized_payload_json,applicability_json,condition_expression_json,required_facts_json,
+          evidence_grade,alert_level,source_refs_json,source_refs_hash,item_hash,evidence_capsule_ids_json,
+          max_execution_class,usage_tags_json,runtime_projection_json,review_status,normalization_status,stale,created_at,updated_at)
+          VALUES(%s,%s,%s,'test',%s,%s,'recommendation',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'support_only',%s,%s,'approved','complete',false,%s,%s)""",
+          (item_id, collection_id, ref["doc_id"], manifest_id, f"stable-{self.token}{suffix}", item["subject_json"],
+           item["claim_text"], item["normalized_payload_json"], item["applicability_json"], item["condition_expression_json"],
+           item["required_facts_json"], item["evidence_grade"], item["alert_level"], item["source_refs_json"],
+           item["source_refs_hash"], item["item_hash"], dumps_json([capsule_id]), dumps_json(["source_rag"]), dumps_json({}), now, now))
+
+    def test_registration_is_deterministic_and_activation_is_atomic(self) -> None:
+        document, version = self._document_and_version()
+        repeated = register_version(self.conn, document_id=document["document_id"], run_id=f"run-{self.token}", collection_id=self.collection_id,
+            source_manifest_id=f"manifest-{self.token}", source_file_sha256=f"sha256:{self.token}", coverage_complete=True, created_by="test")
+        self.assertEqual(version["version_id"], repeated["version_id"])
+        mark_in_review(self.conn, document["document_id"], version["version_id"], actor="test")
+        with patch("app.services.document_distillation_lifecycle_service.build_approved_source_grounding_candidates", return_value=[{"item_id": "ok"}]):
+            current = activate_version(self.conn, document["document_id"], version["version_id"], actor="test", reason="pilot")
+            context = resolve_chat_context(self.conn, document["document_id"])
+            validate_pinned_context(self.conn, context)
+        self.assertEqual("current", current["lifecycle_status"])
+        self.assertEqual(version["version_id"], context["version_id"])
+        self.assertEqual("explicit_document_lexical_v1", context["retrieval_mode"])
+        self.assertEqual(2, len(list_events(self.conn, document["document_id"])))
+
+    def test_current_version_cannot_be_archived(self) -> None:
+        document, version = self._document_and_version()
+        mark_in_review(self.conn, document["document_id"], version["version_id"], actor="test")
+        with patch("app.services.document_distillation_lifecycle_service.build_approved_source_grounding_candidates", return_value=[{"item_id": "ok"}]):
+            activate_version(self.conn, document["document_id"], version["version_id"], actor="test", reason="pilot")
+        with self.assertRaisesRegex(ValueError, "current_archive_forbidden"):
+            archive_version(self.conn, document["document_id"], version["version_id"], actor="test", reason="no")
+
+    def test_expected_current_guard_fails_closed(self) -> None:
+        document, version = self._document_and_version()
+        mark_in_review(self.conn, document["document_id"], version["version_id"], actor="test")
+        with patch("app.services.document_distillation_lifecycle_service.build_approved_source_grounding_candidates", return_value=[{"item_id": "ok"}]):
+            with self.assertRaisesRegex(ValueError, "expected_current_mismatch"):
+                activate_version(self.conn, document["document_id"], version["version_id"], actor="test", reason="pilot", expected_current_version_id="wrong")
+
+    def test_second_version_supersedes_without_rebinding_old_session(self) -> None:
+        document, first = self._document_and_version()
+        mark_in_review(self.conn, document["document_id"], first["version_id"], actor="test")
+        with patch("app.services.document_distillation_lifecycle_service.build_approved_source_grounding_candidates", return_value=[{"item_id": "ok"}]):
+            activate_version(self.conn, document["document_id"], first["version_id"], actor="test", reason="v1")
+            old_context = resolve_chat_context(self.conn, document["document_id"])
+            second_collection = f"phase-b-test-v2-{self.token}"
+            now = utc_now_iso()
+            execute(self.conn, """INSERT INTO knowledge_item_collections(collection_id,collection_name,domain,knowledge_scope,status,content_hash,stale,owner_user_id,created_at,updated_at)
+              VALUES(%s,%s,'pharmacy','document_distillation','in_review',%s,false,'test',%s,%s)""", (second_collection, second_collection, f"hash-v2-{self.token}", now, now))
+            second = register_version(self.conn, document_id=document["document_id"], run_id=f"run-v2-{self.token}", collection_id=second_collection,
+                source_manifest_id=f"manifest-v2-{self.token}", source_file_sha256=f"sha256:v2-{self.token}", coverage_complete=True, parent_version_id=first["version_id"], created_by="test")
+            mark_in_review(self.conn, document["document_id"], second["version_id"], actor="test")
+            activate_version(self.conn, document["document_id"], second["version_id"], actor="test", reason="v2", expected_current_version_id=first["version_id"])
+            with self.assertRaisesRegex(ValueError, "document_version_superseded"):
+                validate_pinned_context(self.conn, old_context)
+
+    def test_incomplete_coverage_cannot_enter_review(self) -> None:
+        document = create_document(self.conn, title="Blocked", owner_user_id="test", source_authority="test", logical_source_key=f"blocked-{self.token}")
+        version = register_version(self.conn, document_id=document["document_id"], run_id=f"blocked-run-{self.token}", collection_id=self.collection_id,
+            source_manifest_id=f"blocked-manifest-{self.token}", source_file_sha256=f"sha256:blocked-{self.token}", coverage_complete=False, created_by="test")
+        with self.assertRaisesRegex(ValueError, "coverage_blocked"):
+            mark_in_review(self.conn, document["document_id"], version["version_id"], actor="test")
+
+    def test_real_consumable_gate_and_rollback_path(self) -> None:
+        document, first = self._document_and_version()
+        self._insert_consumable(self.collection_id, first["source_manifest_id"], "-v1")
+        mark_in_review(self.conn, document["document_id"], first["version_id"], actor="test")
+        activate_version(self.conn, document["document_id"], first["version_id"], actor="test", reason="v1")
+
+        second_collection = f"phase-b-real-v2-{self.token}"
+        now = utc_now_iso()
+        execute(self.conn, """INSERT INTO knowledge_item_collections(collection_id,collection_name,domain,knowledge_scope,status,content_hash,stale,owner_user_id,created_at,updated_at)
+          VALUES(%s,%s,'pharmacy','document_distillation','in_review',%s,false,'test',%s,%s)""", (second_collection, second_collection, f"hash-real-v2-{self.token}", now, now))
+        second = register_version(self.conn, document_id=document["document_id"], run_id=f"real-v2-{self.token}", collection_id=second_collection,
+            source_manifest_id=f"real-manifest-v2-{self.token}", source_file_sha256=f"sha256:real-v2-{self.token}",
+            coverage_complete=True, parent_version_id=first["version_id"], created_by="test")
+        self._insert_consumable(second_collection, second["source_manifest_id"], "-v2")
+        mark_in_review(self.conn, document["document_id"], second["version_id"], actor="test")
+        activate_version(self.conn, document["document_id"], second["version_id"], actor="test", reason="v2", expected_current_version_id=first["version_id"])
+        rolled_back = activate_version(self.conn, document["document_id"], first["version_id"], actor="test", reason="rollback", expected_current_version_id=second["version_id"], action="rollback")
+        self.assertEqual("current", rolled_back["lifecycle_status"])
+        statuses = {row["version_id"]: row["lifecycle_status"] for row in self.conn.execute("SELECT version_id,lifecycle_status FROM distilled_document_versions WHERE document_id=%s", (document["document_id"],)).fetchall()}
+        self.assertEqual("superseded", statuses[second["version_id"]])
+        self.assertIn("rollback", [row["action"] for row in list_events(self.conn, document["document_id"])])
+
+    def test_drift_and_no_consumable_gates_fail_closed(self) -> None:
+        document, version = self._document_and_version()
+        mark_in_review(self.conn, document["document_id"], version["version_id"], actor="test")
+        with self.assertRaisesRegex(ValueError, "no_consumable_items"):
+            activate_version(self.conn, document["document_id"], version["version_id"], actor="test", reason="no item")
+        execute(self.conn, "UPDATE knowledge_item_collections SET content_hash='drifted' WHERE collection_id=%s", (self.collection_id,))
+        with self.assertRaisesRegex(ValueError, "content_hash_drift"):
+            activate_version(self.conn, document["document_id"], version["version_id"], actor="test", reason="drift")
+
+    def test_manifest_and_context_drift_fail_closed(self) -> None:
+        document, version = self._document_and_version()
+        self._insert_consumable(self.collection_id, "wrong-manifest", "-wrong")
+        with self.assertRaisesRegex(ValueError, "manifest_drift"):
+            mark_in_review(self.conn, document["document_id"], version["version_id"], actor="test")
+        execute(self.conn, "UPDATE knowledge_items SET source_manifest_id=%s WHERE collection_id=%s", (version["source_manifest_id"], self.collection_id))
+        mark_in_review(self.conn, document["document_id"], version["version_id"], actor="test")
+        activate_version(self.conn, document["document_id"], version["version_id"], actor="test", reason="current")
+        context = resolve_chat_context(self.conn, document["document_id"])
+        context["run_id"] = "forged-run"
+        with self.assertRaisesRegex(ValueError, "context_version_mismatch"):
+            validate_pinned_context(self.conn, context)
+
+
+if __name__ == "__main__":
+    unittest.main()

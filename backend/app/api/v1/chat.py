@@ -3370,6 +3370,7 @@ async def _handle_document_grounded_turn(
     user_id: str,
 ) -> AsyncGenerator[str, None]:
     context = _document_context(session)
+    from app.services.document_distillation_lifecycle_service import validate_pinned_context
     if not context:
         yield format_text_delta("文档上下文无效，已阻止本次回答。")
         yield format_finish(finish_reason="error")
@@ -3389,6 +3390,12 @@ async def _handle_document_grounded_turn(
         yield format_finish(finish_reason="error")
         return
     with get_conn() as conn:
+        try:
+            validate_pinned_context(conn, context)
+        except ValueError as exc:
+            if str(exc) == "document_version_superseded":
+                raise HTTPException(status_code=409, detail="document_version_superseded") from exc
+            raise HTTPException(status_code=409, detail="document_context_version_invalid") from exc
         current = _require_session_owner(conn, session_id, user_id)
         if _document_context(current) != context:
             yield format_text_delta("文档上下文已变化，已阻止本次回答。")

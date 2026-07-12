@@ -8461,8 +8461,50 @@ export type DocumentDistillationApplyReviewPayload = {
 
 export type DocumentDistillationActionResult = Record<string, unknown>;
 
+export type DistilledDocument = {
+  document_id: string;
+  title: string;
+  status: "active" | "archived";
+  current_version_id?: string | null;
+  current_version_number?: number | null;
+  current_run_id?: string | null;
+};
+
+export type DistilledDocumentVersion = {
+  version_id: string;
+  document_id: string;
+  version_number: number;
+  lifecycle_status: "staged" | "in_review" | "current" | "superseded" | "archived" | "blocked";
+  run_id: string;
+  collection_id: string;
+  source_manifest_id: string;
+  collection_content_hash?: string | null;
+  created_at: string;
+  activated_at?: string | null;
+};
+
 function documentDistillationPath(runId: string, suffix = ""): string {
   return `/document-distillation/runs/${encodeURIComponent(runId)}${suffix}`;
+}
+
+export async function listDistilledDocuments(currentOnly = false): Promise<{ documents: DistilledDocument[] }> {
+  return requestJson(currentOnly ? "/document-distillation/current-documents" : "/document-distillation/documents");
+}
+
+export async function listDistilledDocumentVersions(documentId: string): Promise<{ versions: DistilledDocumentVersion[] }> {
+  return requestJson(`/document-distillation/documents/${encodeURIComponent(documentId)}/versions`);
+}
+
+export async function transitionDistilledDocumentVersion(documentId: string, versionId: string, action: "mark-in-review" | "activate" | "rollback" | "archive", payload: { apply: boolean; reason?: string; expected_current_version_id?: string | null }): Promise<DistilledDocumentVersion> {
+  return requestJson(`/document-distillation/documents/${encodeURIComponent(documentId)}/versions/${encodeURIComponent(versionId)}/${action}`, {
+    method: "POST", body: JSON.stringify(payload),
+  });
+}
+
+export async function createCurrentDocumentChatSession(documentId: string): Promise<ChatSession> {
+  return requestJson(`/document-distillation/documents/${encodeURIComponent(documentId)}/chat-session`, {
+    method: "POST", body: JSON.stringify({ document_id: documentId }),
+  });
 }
 
 export async function listDocumentDistillationModels(): Promise<{ models: DocumentDistillationModel[]; registry_mode?: string }> {

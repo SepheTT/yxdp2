@@ -51,6 +51,11 @@ def create_repair_revision(conn: Any, *, case_id: str, proposal: dict[str, Any],
     case = fetch_one(conn, "SELECT * FROM document_distillation_remediation_cases WHERE case_id=%s FOR UPDATE", (case_id,))
     if not case:
         raise ValueError("remediation_case_not_found")
+    version_id = case.get("version_id")
+    if version_id:
+        version = fetch_one(conn, "SELECT * FROM distilled_document_versions WHERE version_id=%s FOR UPDATE", (version_id,))
+        if not version or version.get("lifecycle_status") != "current" or version.get("run_id") != case.get("run_id") or version.get("collection_id") != case.get("collection_id"):
+            raise ValueError("repair_version_not_current")
     proposal = dict(proposal)
     case_item_ids = json.loads(case.get("item_ids_json") or "[]")
     target_item_id = str(proposal.get("target_item_id") or (case_item_ids[0] if len(case_item_ids) == 1 else ""))
@@ -85,11 +90,11 @@ def create_repair_revision(conn: Any, *, case_id: str, proposal: dict[str, Any],
     execute(
         conn,
         """INSERT INTO document_distillation_repair_revisions(
-          repair_revision_id,case_id,run_id,collection_id,repair_type,target_item_id,target_stable_item_key,
+          repair_revision_id,case_id,run_id,collection_id,version_id,repair_type,target_item_id,target_stable_item_key,
           target_structure_node_ids_json,proposal_hash,source_manifest_id_before,status,proposal_json,created_by,created_at,updated_at
-        ) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'awaiting_review',%s,%s,%s,%s)
+        ) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'awaiting_review',%s,%s,%s,%s)
         ON CONFLICT(repair_revision_id) DO NOTHING""",
-        (revision_id, case_id, case["run_id"], case["collection_id"], semantic["repair_type"], semantic["target_item_id"],
+        (revision_id, case_id, case["run_id"], case["collection_id"], version_id, semantic["repair_type"], semantic["target_item_id"],
          semantic["target_stable_item_key"], _json(semantic["target_structure_node_ids"]), proposal_hash,
          (json.loads(case.get("context_json") or "{}")).get("source_manifest_id"), _json(semantic), user_id, now, now),
     )
@@ -116,6 +121,7 @@ def stage_repair_revision(conn: Any, revision_id: str, *, user_id: str) -> dict[
     revision = fetch_one(conn, "SELECT * FROM document_distillation_repair_revisions WHERE repair_revision_id=%s FOR UPDATE", (revision_id,))
     if not revision or revision["status"] not in {"approved", "staged"}:
         raise ValueError("repair_revision_not_approved")
+    _require_current_bound_version(conn, revision)
     if revision["status"] == "staged" and revision.get("replacement_item_id"):
         item = fetch_one(conn, "SELECT evidence_capsule_ids_json FROM knowledge_items WHERE item_id=%s", (revision["replacement_item_id"],)) or {}
         return {
@@ -195,6 +201,7 @@ def activate_repair_revision(
         return {"repair_revision_id": revision_id, "status": "activated", "idempotent": True}
     if revision["status"] != "staged":
         raise ValueError("repair_revision_not_staged")
+    _require_current_bound_version(conn, revision)
     recomputed_proposal_hash = _hash(json.loads(revision["proposal_json"]))
     if recomputed_proposal_hash != revision["proposal_hash"] or (expected_proposal_hash and expected_proposal_hash != revision["proposal_hash"]):
         raise ValueError("repair_proposal_hash_mismatch")
@@ -234,9 +241,22 @@ def activate_repair_revision(
     source_summary = json.loads(collection.get("source_summary_json") or "{}")
     content_hash = compute_knowledge_staging_collection_hash_v3a1b1(source_summary, capsules, items)
     execute(conn, "UPDATE knowledge_item_collections SET content_hash=%s,updated_at=%s WHERE collection_id=%s", (content_hash, now, collection_id))
+    if revision.get("version_id"):
+        execute(conn, "UPDATE distilled_document_versions SET collection_content_hash=%s,updated_at=%s WHERE version_id=%s", (content_hash, now, revision["version_id"]))
     execute(conn, "UPDATE document_distillation_repair_revisions SET status='activated',activated_at=%s,updated_at=%s WHERE repair_revision_id=%s", (now, now, revision_id))
     execute(conn, "UPDATE document_distillation_remediation_cases SET status='resolved',resolved_by=%s,updated_at=%s WHERE case_id=%s", (user_id, now, revision["case_id"]))
     return {"repair_revision_id": revision_id, "status": "activated", "replacement_item_id": replacement_id, "superseded_item_id": old and old["item_id"], "content_hash": content_hash}
+
+
+def _require_current_bound_version(conn: Any, revision: dict[str, Any]) -> None:
+    version_id = revision.get("version_id")
+    if not version_id:  # Legacy pre-Phase-B revisions remain readable.
+        return
+    version = fetch_one(conn, "SELECT * FROM distilled_document_versions WHERE version_id=%s FOR UPDATE", (version_id,))
+    if not version or version.get("lifecycle_status") != "current":
+        raise ValueError("repair_version_not_current")
+    if version.get("run_id") != revision.get("run_id") or version.get("collection_id") != revision.get("collection_id"):
+        raise ValueError("repair_version_binding_mismatch")
 
 
 def list_repair_revisions(conn: Any, run_id: str) -> list[dict[str, Any]]:
