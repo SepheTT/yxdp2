@@ -8409,6 +8409,22 @@ export type DocumentDistillationRemediationCase = {
   created_at: string;
 };
 
+export type DocumentDistillationRepairRevision = {
+  repair_revision_id: string;
+  case_id: string;
+  run_id: string;
+  collection_id: string;
+  repair_type: string;
+  target_item_id?: string | null;
+  target_stable_item_key?: string | null;
+  replacement_item_id?: string | null;
+  replacement_review_status?: string | null;
+  replacement_item_hash?: string | null;
+  replacement_source_refs_hash?: string | null;
+  proposal_hash: string;
+  status: string;
+};
+
 export type DocumentDistillationEvidenceDetail = {
   item_id: string;
   item_type: string;
@@ -8601,6 +8617,38 @@ export async function updateDocumentDistillationRemediationCase(
   return requestJson<DocumentDistillationRemediationCase>(documentDistillationPath(runId, `/remediation-cases/${encodeURIComponent(caseId)}`), {
     method: "PATCH",
     body: JSON.stringify(payload),
+  });
+}
+
+export async function listDocumentDistillationRepairRevisions(runId: string): Promise<{ run_id: string; revisions: DocumentDistillationRepairRevision[] }> {
+  return requestJson<{ run_id: string; revisions: DocumentDistillationRepairRevision[] }>(documentDistillationPath(runId, "/repair-revisions"));
+}
+
+export async function createDocumentDistillationRepairRevision(runId: string, caseId: string, proposal: Record<string, unknown>): Promise<DocumentDistillationRepairRevision> {
+  return requestJson<DocumentDistillationRepairRevision>(documentDistillationPath(runId, `/remediation-cases/${encodeURIComponent(caseId)}/repair-revisions`), {
+    method: "POST", body: JSON.stringify({ proposal }),
+  });
+}
+
+export async function decideDocumentDistillationRepairRevision(runId: string, revisionId: string, decision: "approved" | "rejected", note = ""): Promise<DocumentDistillationRepairRevision> {
+  return requestJson<DocumentDistillationRepairRevision>(documentDistillationPath(runId, `/repair-revisions/${encodeURIComponent(revisionId)}/decision`), {
+    method: "POST", body: JSON.stringify({ decision, note }),
+  });
+}
+
+export async function stageDocumentDistillationRepairRevision(runId: string, revisionId: string, apply = false): Promise<Record<string, unknown>> {
+  return requestJson<Record<string, unknown>>(documentDistillationPath(runId, `/repair-revisions/${encodeURIComponent(revisionId)}/stage`), {
+    method: "POST", body: JSON.stringify({ apply }),
+  });
+}
+
+export async function activateDocumentDistillationRepairRevision(
+  runId: string,
+  revisionId: string,
+  payload: { apply?: boolean; expected_proposal_hash?: string; expected_item_hash?: string; expected_source_refs_hash?: string },
+): Promise<Record<string, unknown>> {
+  return requestJson<Record<string, unknown>>(documentDistillationPath(runId, `/repair-revisions/${encodeURIComponent(revisionId)}/activate`), {
+    method: "POST", body: JSON.stringify(payload),
   });
 }
 

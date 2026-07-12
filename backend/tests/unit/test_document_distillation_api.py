@@ -41,6 +41,21 @@ def _client(user_factory=_admin_user) -> TestClient:
 
 
 class DocumentDistillationApiTests(unittest.TestCase):
+    def test_repair_revision_summary_never_returns_proposal_or_decision_payloads(self) -> None:
+        from app.api.v1.document_distillation import _repair_revision_summary
+
+        summary = _repair_revision_summary({
+            "repair_revision_id": "repair_rev_1",
+            "status": "draft",
+            "proposal_hash": "sha256:proposal",
+            "proposal_json": '{"claim_text":"private","quote_text":"private"}',
+            "decision_json": '{"review_note":"private"}',
+        })
+        encoded = json.dumps(summary)
+        self.assertIn("proposal_hash", encoded)
+        self.assertNotIn("proposal_json", encoded)
+        self.assertNotIn("decision_json", encoded)
+        self.assertNotIn("private", encoded)
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.old_repo_root = api.ROOT

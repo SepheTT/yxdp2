@@ -36,11 +36,32 @@ RAW_ROLE_PRIOR = {
     "other": 0,
 }
 DIRECT_SOURCE_ROLES = {"recommendation", "explanatory_body", "definition", "table_candidate"}
-SOURCE_GROUNDING_RAW_SCORER_VERSION = "source_grounding_raw_v2"
+SOURCE_GROUNDING_RAW_SCORER_VERSION = "source_grounding_raw_v3_context"
+RAW_REQUIRED_CONTEXT_COVERAGE_FLOOR = 0.60
 RAW_ACTION_FACETS = {
     "剂量", "方案", "调整", "加量", "速度", "监测", "治疗", "用药", "使用", "路径", "时机",
-    "评估", "选择", "避免", "减少", "增加", "处理", "说明", "关注", "检查",
+    "评估", "选择", "避免", "减少", "增加", "处理", "说明", "关注", "检查", "服用", "指标",
+    "怎样", "通过", "出现", "关系", "影响", "前应", "相对",
 }
+def _is_raw_action_facet(value: str) -> bool:
+    variants = _raw_context_variants(value)
+    if any(variant in RAW_ACTION_FACETS for variant in variants):
+        return True
+    return any(
+        variant == f"{action}{suffix}"
+        for variant in variants
+        for action in RAW_ACTION_FACETS
+        for suffix in ("会", "时", "后", "前")
+    )
+
+
+def _raw_context_variants(value: str) -> set[str]:
+    values = {value}
+    stripped = re.sub(r"^[与和在]", "", value)
+    stripped = re.sub(r"[吗呢]$", "", stripped)
+    if stripped:
+        values.add(stripped)
+    return values
 
 
 def _loads(value: Any, fallback: Any) -> Any:
@@ -140,6 +161,12 @@ def _source_grounding_windows(text: str) -> list[str]:
 
 
 def _raw_block_match(query_analysis: Any, block: dict[str, Any], clean_text: str) -> dict[str, Any] | None:
+    required_context = [
+        group
+        for group in query_analysis.terms
+        if group.clinical_anchor and not _is_raw_action_facet(group.primary)
+    ]
+    required_weight = sum(group.weight for group in required_context)
     best: dict[str, Any] | None = None
     for index, window in enumerate(_source_grounding_windows(clean_text)):
         details = score_source_grounding_text(
@@ -150,9 +177,23 @@ def _raw_block_match(query_analysis: Any, block: dict[str, Any], clean_text: str
         if not details["admitted"]:
             continue
         matched_topic_facets = [
-            group for group in details["matched_anchors"] if group.primary not in RAW_ACTION_FACETS
+            group for group in details["matched_anchors"] if not _is_raw_action_facet(group.primary)
         ]
         if not matched_topic_facets:
+            continue
+        candidate_normalized = details["candidate_analysis"].normalized_text
+        matched_keys = {(group.primary, group.origin) for group in matched_topic_facets}
+        matched_required = [
+            group
+            for group in required_context
+            if (group.primary, group.origin) in matched_keys
+            or any(variant and variant in candidate_normalized for variant in _raw_context_variants(group.primary))
+        ]
+        matched_required_weight = sum(group.weight for group in matched_required)
+        required_context_coverage = (
+            matched_required_weight / required_weight if required_weight else 0.0
+        )
+        if required_context_coverage < RAW_REQUIRED_CONTEXT_COVERAGE_FLOOR:
             continue
         analyzed_window_weight = sum(
             group.weight for group in details["candidate_analysis"].terms if group.weight > 0
@@ -164,6 +205,9 @@ def _raw_block_match(query_analysis: Any, block: dict[str, Any], clean_text: str
             "window_index": index,
             "density": density,
             "matched_topic_facets": matched_topic_facets,
+            "matched_required_context": matched_required,
+            "required_context_coverage": required_context_coverage,
+            "required_context_weight": required_weight,
         }
         if best is None or (candidate["coverage"], candidate["density"], -index) > (
             best["coverage"], best["density"], -best["window_index"]
@@ -186,6 +230,7 @@ def _raw_block_match(query_analysis: Any, block: dict[str, Any], clean_text: str
         and best["coverage"] >= 0.50
         and len({group.primary for group in best["matched_anchors"]}) >= 2
         and bool(best["matched_topic_facets"])
+        and best["required_context_coverage"] >= RAW_REQUIRED_CONTEXT_COVERAGE_FLOOR
     )
     return {**best, "score": score, "locator_quality": "direct" if direct else "topic_only", "block_penalty": block_penalty}
 
@@ -243,6 +288,8 @@ def search_run_structural_blocks(run_dir: Path, query: str, *, limit: int = 5) -
                         "coverage": round(float(match["coverage"]), 3),
                         "matched_terms": matched_terms,
                         "matched_topic_facets": sorted(group.primary for group in match["matched_topic_facets"]),
+                        "matched_required_context": sorted(group.primary for group in match["matched_required_context"]),
+                        "required_context_coverage": round(float(match["required_context_coverage"]), 3),
                         "best_window_density": round(float(match["density"]), 3),
                         "block_penalty": match["block_penalty"],
                         "analyzer_version": query_analysis.analyzer_version,

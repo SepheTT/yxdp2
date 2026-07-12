@@ -154,6 +154,12 @@ def loads_json(value: Any, default: Any) -> Any:
         return copy.deepcopy(default)
 
 
+def _preserve_existing_item_review_state(item_row: dict[str, Any], existing: dict[str, Any]) -> None:
+    """Keep human review and activation state during an idempotent base re-import."""
+    item_row["review_status"] = _text(existing.get("review_status") or "pending")
+    item_row["stale"] = bool(existing.get("stale"))
+
+
 def canonical_hash(value: Any) -> str:
     encoded = dumps_json(value).encode("utf-8")
     return "sha256:" + hashlib.sha256(encoded).hexdigest()
@@ -625,7 +631,7 @@ def import_clinical_dictionary_source_to_knowledge_staging(
                 item_row["stale"] = True
                 report["stale_due_to_quote_change"].append(item_row["item_id"])
             else:
-                item_row["stale"] = bool(existing.get("stale"))
+                _preserve_existing_item_review_state(item_row, existing)
             if item_row["review_status"] != "pending":
                 report["preserved_review_status"].append(
                     {"item_id": item_row["item_id"], "review_status": item_row["review_status"]}
@@ -953,8 +959,7 @@ def import_workbench_run_to_knowledge_staging(
                 )
             if _text(existing.get("source_refs_hash")) != item_row["source_refs_hash"]:
                 raise ValueError(f"source_refs_hash_changed_same_collection:{item_row['item_id']}")
-            item_row["review_status"] = _text(existing.get("review_status") or "pending")
-            item_row["stale"] = bool(existing.get("stale"))
+            _preserve_existing_item_review_state(item_row, existing)
             if item_row["review_status"] != "pending":
                 report["preserved_review_status"].append(
                     {"item_id": item_row["item_id"], "review_status": item_row["review_status"]}
@@ -2019,7 +2024,18 @@ def apply_knowledge_item_review_decisions(
         if not item:
             _block_review_decision(report, decision, "item_missing")
             continue
-        block_reason = _review_decision_drift_reason(item, decision, collection_id, source_manifest_id)
+        repair_stale_authorized = False
+        if item.get("stale"):
+            from app.services.document_distillation_repair_service import repair_review_authorized
+
+            repair_stale_authorized = repair_review_authorized(conn, item)
+        block_reason = _review_decision_drift_reason(
+            item,
+            decision,
+            collection_id,
+            source_manifest_id,
+            repair_stale_authorized=repair_stale_authorized,
+        )
         if block_reason:
             _block_review_decision(report, decision, block_reason)
             continue
@@ -2210,12 +2226,14 @@ def _review_decision_drift_reason(
     decision: dict[str, Any],
     collection_id: str,
     source_manifest_id: str,
+    *,
+    repair_stale_authorized: bool = False,
 ) -> str:
     if _text(item.get("collection_id")) != collection_id:
         return "collection_mismatch"
     if source_manifest_id and _text(item.get("source_manifest_id")) != source_manifest_id:
         return "source_manifest_mismatch"
-    if item.get("stale"):
+    if item.get("stale") and not repair_stale_authorized:
         return "item_stale"
     expected_item_hash = _text(decision.get("expected_item_hash"))
     if expected_item_hash and expected_item_hash != _text(item.get("item_hash")):

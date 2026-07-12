@@ -338,6 +338,180 @@ def build_source_packet(manifest: dict[str, Any], parsed: Any) -> tuple[dict[str
     return packet, report
 
 
+def build_native_table_evidence_packet(
+    pdf_path: Path,
+    *,
+    run_id: str,
+    source_file_sha256: str,
+) -> dict[str, Any]:
+    """Build a fail-closed native-text table sidecar without changing ParseResult."""
+    import fitz
+
+    tables: list[dict[str, Any]] = []
+    with fitz.open(str(pdf_path)) as document:
+        for page_index, page in enumerate(document):
+            page_no = page_index + 1
+            page_text = page.get_text("text") or ""
+            try:
+                found_tables = list(page.find_tables().tables)
+            except Exception as exc:
+                tables.append(
+                    {
+                        "table_id": "table_" + hashlib.sha256(
+                            f"{source_file_sha256}|{page_no}|detector-error".encode()
+                        ).hexdigest()[:24],
+                        "page_no": page_no,
+                        "bbox": None,
+                        "headers": [],
+                        "rows": [],
+                        "structure_status": "blocked",
+                        "blocked_reasons": [f"table_detector_error:{type(exc).__name__}"],
+                        "spot_check_ids": [],
+                    }
+                )
+                continue
+            for table_index, table in enumerate(found_tables, start=1):
+                table_id = "table_" + hashlib.sha256(
+                    f"{source_file_sha256}|{page_no}|{table_index}|{tuple(table.bbox)}".encode()
+                ).hexdigest()[:24]
+                extracted = table.extract() or []
+                column_count = max((len(row or []) for row in extracted), default=0)
+                column_ids = [f"{table_id}_col_{index + 1}" for index in range(column_count)]
+                flat_bboxes = list(table.cells or [])
+                rows: list[dict[str, Any]] = []
+                blocked_reasons: set[str] = set()
+                for row_index, raw_row in enumerate(extracted, start=1):
+                    raw_row = list(raw_row or [])
+                    cells: list[dict[str, Any]] = []
+                    for column_index in range(column_count):
+                        cell_text = str(raw_row[column_index] or "").strip() if column_index < len(raw_row) else ""
+                        bbox_index = (row_index - 1) * column_count + column_index
+                        bbox = flat_bboxes[bbox_index] if bbox_index < len(flat_bboxes) else None
+                        cell_id = f"{table_id}_r{row_index}_c{column_index + 1}"
+                        cell: dict[str, Any] = {
+                            "cell_id": cell_id,
+                            "column_id": column_ids[column_index],
+                            "text": cell_text,
+                            "bbox": list(bbox) if bbox else None,
+                            "verification_status": "empty" if not cell_text else "candidate",
+                        }
+                        if cell_text:
+                            try:
+                                span = scope_engine.verify_evidence_span(page_text, cell_text)
+                                cell.update(span)
+                            except ValueError as exc:
+                                reason = str(exc)
+                                cell["verification_status"] = "blocked"
+                                cell["blocked_reason"] = reason
+                                blocked_reasons.add(reason)
+                        cells.append(cell)
+                    row_text_hash = canonical_hash(
+                        [cell.get("quote_hash") or sha256_uri(cell.get("text") or "") for cell in cells]
+                    )
+                    rows.append(
+                        {
+                            "row_id": f"{table_id}_row_{row_index}",
+                            "cells": cells,
+                            "row_text_hash": row_text_hash,
+                            "verification_status": "blocked"
+                            if any(cell.get("verification_status") == "blocked" for cell in cells)
+                            else "candidate",
+                        }
+                    )
+                if len(rows) < 3:
+                    blocked_reasons.add("insufficient_table_rows")
+                tables.append(
+                    {
+                        "table_id": table_id,
+                        "page_no": page_no,
+                        "bbox": list(table.bbox),
+                        "headers": [
+                            {"column_id": column_id, "text": (rows[0]["cells"][index].get("text") if rows else "")}
+                            for index, column_id in enumerate(column_ids)
+                        ],
+                        "rows": rows,
+                        "structure_status": "blocked" if blocked_reasons else "candidate",
+                        "blocked_reasons": sorted(blocked_reasons),
+                        "spot_check_ids": [],
+                    }
+                )
+    return {
+        "schema_version": "document_table_evidence/v1",
+        "run_id": run_id,
+        "source_file_sha256": source_file_sha256,
+        "parser": {"name": "pymupdf_find_tables", "version": getattr(fitz, "VersionBind", "unknown")},
+        "tables": tables,
+        "table_count": len(tables),
+        "candidate_table_count": sum(1 for table in tables if table["structure_status"] == "candidate"),
+        "verified_table_count": 0,
+        "blocked_table_count": sum(1 for table in tables if table["structure_status"] == "blocked"),
+        "table_structure_proven": False,
+    }
+
+
+def apply_table_spot_checks(packet: dict[str, Any], checks: list[dict[str, Any]]) -> dict[str, Any]:
+    updated = json.loads(json.dumps(packet))
+    checks_by_row = {
+        (str(check.get("table_id") or ""), str(check.get("row_id") or "")): check
+        for check in checks
+        if check.get("pdf_match") is True
+    }
+    for table in updated.get("tables") or []:
+        checked_rows = 0
+        spot_ids: list[str] = []
+        if table.get("structure_status") == "blocked":
+            continue
+        for row in table.get("rows") or []:
+            check = checks_by_row.get((str(table.get("table_id")), str(row.get("row_id"))))
+            if not check:
+                continue
+            expected_cell_ids = {
+                str(cell.get("cell_id"))
+                for cell in row.get("cells") or []
+                if cell.get("text") and cell.get("verification_status") != "blocked"
+            }
+            supplied = {str(value) for value in check.get("cell_ids") or []}
+            if not expected_cell_ids or supplied != expected_cell_ids:
+                continue
+            check_id = "table_check_" + hashlib.sha256(
+                canonical_json({"table_id": table.get("table_id"), "row_id": row.get("row_id"), "cell_ids": sorted(supplied)}).encode()
+            ).hexdigest()[:24]
+            row["verification_status"] = "verified"
+            for cell in row.get("cells") or []:
+                if str(cell.get("cell_id")) in supplied:
+                    cell["verification_status"] = "verified"
+            checked_rows += 1
+            spot_ids.append(check_id)
+        table["spot_check_ids"] = spot_ids
+        if checked_rows >= 3:
+            table["structure_status"] = "verified"
+    updated["verified_table_count"] = sum(
+        1 for table in updated.get("tables") or [] if table.get("structure_status") == "verified"
+    )
+    updated["blocked_table_count"] = sum(
+        1 for table in updated.get("tables") or [] if table.get("structure_status") == "blocked"
+    )
+    updated["candidate_table_count"] = sum(
+        1 for table in updated.get("tables") or [] if table.get("structure_status") == "candidate"
+    )
+    updated["table_structure_proven"] = updated["verified_table_count"] > 0
+    return updated
+
+
+def write_native_table_evidence_packet(run_dir: Path, manifest: dict[str, Any]) -> dict[str, Any]:
+    row = _source_file_row(manifest)
+    source_path = require_local_path(row)
+    if source_path.suffix.lower() != ".pdf":
+        raise DocumentDistillationError("table_source_not_pdf")
+    packet = build_native_table_evidence_packet(
+        source_path,
+        run_id=str(manifest.get("run_id") or run_dir.name),
+        source_file_sha256=str(manifest.get("source_file_sha256") or ""),
+    )
+    _atomic_write_json(run_dir / "table_evidence_packet.json", packet)
+    return packet
+
+
 def build_units(manifest: dict[str, Any], packet: dict[str, Any]) -> list[dict[str, Any]]:
     settings = get_settings()
     target_chars = int(getattr(settings, "document_distillation_unit_target_chars", 12000))
@@ -479,6 +653,18 @@ def prepare_preflight(run_dir: Path) -> dict[str, Any]:
         prompt_path = ROOT / "backend" / "app" / "llm" / "prompts" / "tasks" / "document_distillation_extract.md"
         _atomic_write_json(packet_path, packet)
         _atomic_write_json(run_dir / "ingestion_quality_report.json", ingestion)
+        table_packet: dict[str, Any] | None = None
+        source_suffix = require_local_path(_source_file_row(manifest)).suffix.lower()
+        if source_suffix == ".pdf":
+            table_packet = write_native_table_evidence_packet(run_dir, manifest)
+            ingestion["native_table_evidence"] = {
+                "table_count": table_packet["table_count"],
+                "candidate_table_count": table_packet["candidate_table_count"],
+                "blocked_table_count": table_packet["blocked_table_count"],
+                "verified_table_count": table_packet["verified_table_count"],
+                "table_structure_proven": table_packet["table_structure_proven"],
+            }
+            _atomic_write_json(run_dir / "ingestion_quality_report.json", ingestion)
         if scope_mode:
             structural_packet, structure_map = scope_engine.build_structure_artifacts(packet)
             _atomic_write_json(run_dir / "structural_packet.json", structural_packet)

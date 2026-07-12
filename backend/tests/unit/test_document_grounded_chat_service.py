@@ -193,6 +193,30 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
         self.assertEqual(matches[0]["block_id"], "neuro-dose")
         self.assertTrue({"神经", "精神", "神经精神"} & set(matches[0]["match_strength"]["matched_topic_facets"]))
 
+    def test_raw_candidate_requires_compatible_disease_context(self) -> None:
+        blocks = [{
+            "block_id": "asm-heart",
+            "source_role": "recommendation",
+            "page_no": 6,
+            "raw_start_offset": 0,
+            "text": "抗癫痫药治疗期间应监测心脏不良反应并评估心电图。",
+        }]
+        (self.run_dir / "structural_packet.json").write_text(
+            json.dumps({"blocks": blocks}, ensure_ascii=False), encoding="utf-8"
+        )
+        (self.run_dir / "structure_map.json").write_text(
+            json.dumps({"nodes": [{"structure_node_id": "node-1", "structural_block_ids": ["asm-heart"]}]}),
+            encoding="utf-8",
+        )
+        self.assertEqual(
+            search_run_structural_blocks(self.run_dir, "乳腺癌化疗期间需要监测哪些心脏不良反应？"),
+            [],
+        )
+        matches = search_run_structural_blocks(self.run_dir, "抗癫痫药治疗期间需要监测哪些心脏不良反应？")
+        self.assertEqual(matches[0]["block_id"], "asm-heart")
+        self.assertEqual(matches[0]["locator_quality"], "direct")
+        self.assertEqual(matches[0]["match_strength"]["required_context_coverage"], 1.0)
+
     def test_anti_seizure_drug_alias_matches_asm_source_text(self) -> None:
         (self.run_dir / "structural_packet.json").write_text(
             json.dumps(

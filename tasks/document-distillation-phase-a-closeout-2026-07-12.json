@@ -1,0 +1,69 @@
+{
+  "schema_version": "document_distillation_phase_a_closeout/v1",
+  "phase": "phase_a_single_document_closure",
+  "gates": {
+    "retrieval_context_ready": false,
+    "native_table_evidence_ready": false,
+    "repair_loop_ready": true,
+    "single_document_internal_beta_ready": false
+  },
+  "retrieval": {
+    "formula_changed_after_holdout": false,
+    "regression_v1": {"strict": "30/30", "approved": "6/6", "gap": "18/18", "direct": "18/18", "negatives": "6/6"},
+    "cycle2_regression": {"strict": "8/8"},
+    "phase_a_holdout": {"strict": "5/6", "approved": "0/1", "gap": "2/2", "direct": "2/2", "negatives": "3/3", "go_qualified": false},
+    "holdout_fixture_sha256": "aa4046ee8041e189e2e6ff4c8fc44d87149f4af5500e72ba63607bfc56ce24b9",
+    "not_go_reason": "one frozen approved-answer paraphrase was not retrieved; the formula remained frozen after measurement"
+  },
+  "native_table_evidence": {
+    "evidence_source": "real_local_only_non_ppi_pdf",
+    "parser": "pymupdf_find_tables",
+    "detected_table_count": 11,
+    "candidate_table_count": 0,
+    "verified_table_count": 0,
+    "blocked_table_count": 11,
+    "table_structure_proven": false,
+    "blocked_reason_summary": {"insufficient_table_rows": 11, "evidence_span_ambiguous": 10},
+    "fixture_proof": "per-cell exact spans, ambiguity blocking, and three-row spot-check gate passed",
+    "not_go_reason": "the real document produced only one-row fragments and no representative table eligible for spot-check verification"
+  },
+  "repair_loop": {
+    "evidence_source": "source_safe_temp_schema_fixture",
+    "deterministic_revision_id": true,
+    "semantic_change_creates_new_revision": true,
+    "db_locked_stale_review_authorization": true,
+    "forged_authorization_blocked": true,
+    "activation_hash_revalidation": true,
+    "expected_hash_concurrency_gate": true,
+    "omission_source_anchored_identity": true,
+    "omission_collision_blocked": true,
+    "wrong_claim_e2e": true,
+    "wrong_citation_e2e": true,
+    "omission_e2e": true,
+    "pending_support_only_staging": true,
+    "atomic_activation": true,
+    "idempotent_activation": true,
+    "old_item_staled": true,
+    "replacement_activated": true,
+    "remediation_case_resolved_only_on_activation": true,
+    "rule_assets_written": 0,
+    "rule_collections_written": 0,
+    "retrieval_index_writes": 0,
+    "skill_binding_writes": 0
+  },
+  "verification": {
+    "backend_tests_passed": 86,
+    "frontend_workbench_tests_passed": 5,
+    "typescript_check": "passed",
+    "frontend_production_build": "passed",
+    "diff_check": "passed"
+  },
+  "not_proven": [
+    "Phase A overall internal-beta readiness",
+    "retrieval generality beyond the frozen fixtures",
+    "native table fidelity on a representative multi-row table in the real document",
+    "clinical correctness or clinical sign-off",
+    "bulk ingestion, PDF OCR quality, runtime rule publication, or hospital deployment"
+  ],
+  "clinical_signoff": false
+}

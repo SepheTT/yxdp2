@@ -99,6 +99,54 @@ class DocumentDistillationPipelineTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def test_native_table_packet_uses_per_cell_exact_spans_and_three_row_spot_gate(self):
+        import fitz
+
+        pdf_path = Path(self.tmp.name) / "table.pdf"
+        document = fitz.open()
+        page = document.new_page(width=500, height=500)
+        rows = [["Drug", "Dose"], ["Alpha", "10 mg"], ["Beta", "20 mg"], ["Gamma", "30 mg"]]
+        x0, y0, width, row_height = 40, 50, 180, 30
+        for row_index, row in enumerate(rows):
+            for column_index, value in enumerate(row):
+                rect = fitz.Rect(x0 + column_index * width, y0 + row_index * row_height, x0 + (column_index + 1) * width, y0 + (row_index + 1) * row_height)
+                page.draw_rect(rect)
+                page.insert_text((rect.x0 + 5, rect.y0 + 19), value)
+        document.save(pdf_path)
+        document.close()
+
+        packet = pipeline.build_native_table_evidence_packet(pdf_path, run_id="table-run", source_file_sha256="sha")
+        candidate = next(table for table in packet["tables"] if len(table["rows"]) == 4)
+        self.assertEqual("candidate", candidate["structure_status"])
+        self.assertTrue(all(cell.get("quote_hash") for row in candidate["rows"] for cell in row["cells"] if cell["text"]))
+        checks = [
+            {"table_id": candidate["table_id"], "row_id": row["row_id"], "cell_ids": [cell["cell_id"] for cell in row["cells"] if cell["text"]], "pdf_match": True}
+            for row in candidate["rows"][:3]
+        ]
+        verified = pipeline.apply_table_spot_checks(packet, checks)
+        self.assertTrue(verified["table_structure_proven"])
+        self.assertEqual(1, verified["verified_table_count"])
+
+    def test_native_table_packet_blocks_ambiguous_cell_text(self):
+        import fitz
+
+        pdf_path = Path(self.tmp.name) / "ambiguous-table.pdf"
+        document = fitz.open()
+        page = document.new_page(width=400, height=400)
+        rows = [["Drug", "Dose"], ["Same", "10"], ["Same", "20"], ["Other", "30"]]
+        for row_index, row in enumerate(rows):
+            for column_index, value in enumerate(row):
+                rect = fitz.Rect(30 + column_index * 150, 40 + row_index * 28, 180 + column_index * 150, 68 + row_index * 28)
+                page.draw_rect(rect)
+                page.insert_text((rect.x0 + 4, rect.y0 + 18), value)
+        document.save(pdf_path)
+        document.close()
+
+        packet = pipeline.build_native_table_evidence_packet(pdf_path, run_id="ambiguous", source_file_sha256="sha")
+        table = next(table for table in packet["tables"] if len(table["rows"]) == 4)
+        self.assertEqual("blocked", table["structure_status"])
+        self.assertIn("evidence_span_ambiguous", table["blocked_reasons"])
+
     def _fake_call(self, target, **kwargs):
         del kwargs
         item = {

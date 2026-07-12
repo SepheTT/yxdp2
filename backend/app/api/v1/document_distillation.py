@@ -45,6 +45,13 @@ from app.services.knowledge_item_service import (
 )
 from app.services.chat_service import create_session
 from app.services.document_grounded_chat_service import list_remediation_cases, update_remediation_case
+from app.services.document_distillation_repair_service import (
+    activate_repair_revision,
+    create_repair_revision,
+    decide_repair_revision,
+    list_repair_revisions,
+    stage_repair_revision,
+)
 from app.services.upload_service import resolve_uploaded_file_id, save_uploaded_files
 
 
@@ -135,6 +142,33 @@ class CreateDocumentChatRequest(BaseModel):
 class RemediationDispositionRequest(BaseModel):
     status: str
     note: str = ""
+
+
+class RepairProposalRequest(BaseModel):
+    proposal: dict[str, Any]
+
+
+class RepairDecisionRequest(BaseModel):
+    decision: str
+    note: str = ""
+
+
+class RepairMutationRequest(BaseModel):
+    apply: bool = False
+    expected_proposal_hash: str = ""
+    expected_item_hash: str = ""
+    expected_source_refs_hash: str = ""
+
+
+def _repair_revision_summary(row: dict[str, Any]) -> dict[str, Any]:
+    allowed = {
+        "repair_revision_id", "case_id", "run_id", "collection_id", "repair_type", "target_item_id",
+        "target_stable_item_key", "proposal_hash", "source_manifest_id_before", "source_manifest_id_after",
+        "replacement_item_id", "replacement_review_status", "replacement_item_hash", "replacement_source_refs_hash",
+        "status", "created_by", "reviewed_by",
+        "created_at", "updated_at", "activated_at",
+    }
+    return {key: value for key, value in row.items() if key in allowed}
 
 
 def _api_error(status_code: int, code: str, message: str | None = None) -> HTTPException:
@@ -693,6 +727,73 @@ def api_document_distillation_remediation_cases(
         return _ok({"run_id": run_id, "cases": rows})
     except Exception as exc:  # noqa: BLE001
         raise _map_exception(exc) from exc
+
+
+@router.get("/runs/{run_id}/repair-revisions")
+def api_document_distillation_repair_revisions(run_id: str, _current_user: CurrentUser = Depends(require_role("admin"))) -> dict[str, Any]:
+    del _current_user
+    _resolve_run_dir(run_id)
+    with get_conn() as conn:
+        rows = list_repair_revisions(conn, run_id)
+        conn.rollback()
+    return _ok({"run_id": run_id, "revisions": [_repair_revision_summary(row) for row in rows]})
+
+
+@router.post("/runs/{run_id}/remediation-cases/{case_id}/repair-revisions")
+def api_document_distillation_create_repair(run_id: str, case_id: str, payload: RepairProposalRequest, current_user: CurrentUser = Depends(require_role("admin"))) -> dict[str, Any]:
+    _resolve_run_dir(run_id)
+    with get_conn() as conn:
+        result = create_repair_revision(conn, case_id=case_id, proposal=payload.proposal, user_id=current_user.user_id)
+        if result.get("run_id") != run_id:
+            conn.rollback()
+            raise _api_error(409, "remediation_case_run_mismatch")
+        conn.commit()
+    return _ok(_repair_revision_summary(result))
+
+
+@router.post("/runs/{run_id}/repair-revisions/{revision_id}/decision")
+def api_document_distillation_decide_repair(run_id: str, revision_id: str, payload: RepairDecisionRequest, current_user: CurrentUser = Depends(require_role("admin"))) -> dict[str, Any]:
+    _resolve_run_dir(run_id)
+    with get_conn() as conn:
+        result = decide_repair_revision(conn, revision_id, decision=payload.decision, user_id=current_user.user_id, note=payload.note)
+        if result.get("run_id") != run_id:
+            conn.rollback()
+            raise _api_error(409, "repair_revision_run_mismatch")
+        conn.commit()
+    return _ok(_repair_revision_summary(result))
+
+
+@router.post("/runs/{run_id}/repair-revisions/{revision_id}/stage")
+def api_document_distillation_stage_repair(run_id: str, revision_id: str, payload: RepairMutationRequest, current_user: CurrentUser = Depends(require_role("admin"))) -> dict[str, Any]:
+    _resolve_run_dir(run_id)
+    with get_conn() as conn:
+        result = stage_repair_revision(conn, revision_id, user_id=current_user.user_id)
+        if payload.apply:
+            conn.commit()
+        else:
+            conn.rollback()
+            result.update({"dry_run": True, "rolled_back": True})
+    return _ok(result)
+
+
+@router.post("/runs/{run_id}/repair-revisions/{revision_id}/activate")
+def api_document_distillation_activate_repair(run_id: str, revision_id: str, payload: RepairMutationRequest, current_user: CurrentUser = Depends(require_role("admin"))) -> dict[str, Any]:
+    _resolve_run_dir(run_id)
+    with get_conn() as conn:
+        result = activate_repair_revision(
+            conn,
+            revision_id,
+            user_id=current_user.user_id,
+            expected_proposal_hash=payload.expected_proposal_hash,
+            expected_item_hash=payload.expected_item_hash,
+            expected_source_refs_hash=payload.expected_source_refs_hash,
+        )
+        if payload.apply:
+            conn.commit()
+        else:
+            conn.rollback()
+            result.update({"dry_run": True, "rolled_back": True})
+    return _ok(result)
 
 
 @router.patch("/runs/{run_id}/remediation-cases/{case_id}")

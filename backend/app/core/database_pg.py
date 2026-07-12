@@ -2401,6 +2401,37 @@ document_distillation_remediation_cases = Table(
     Index("idx_document_distillation_remediation_session", "chat_session_id", "created_at"),
 )
 
+document_distillation_repair_revisions = Table(
+    "document_distillation_repair_revisions",
+    metadata,
+    Column("repair_revision_id", String, primary_key=True),
+    Column("case_id", String, ForeignKey("document_distillation_remediation_cases.case_id", ondelete="CASCADE"), nullable=False),
+    Column("run_id", String, nullable=False),
+    Column("collection_id", String, ForeignKey("knowledge_item_collections.collection_id"), nullable=False),
+    Column("repair_type", String, nullable=False),
+    Column("target_item_id", String),
+    Column("target_stable_item_key", String),
+    Column("target_structure_node_ids_json", Text),
+    Column("proposal_hash", String, nullable=False),
+    Column("source_manifest_id_before", String),
+    Column("source_manifest_id_after", String),
+    Column("replacement_item_id", String),
+    Column("status", String, nullable=False, server_default="draft"),
+    Column("proposal_json", Text, nullable=False),
+    Column("decision_json", Text),
+    Column("created_by", String, nullable=False),
+    Column("reviewed_by", String),
+    Column("created_at", String, nullable=False),
+    Column("updated_at", String, nullable=False),
+    Column("activated_at", String),
+    CheckConstraint(
+        "status IN ('draft','awaiting_review','staged','approved','activated','rejected','failed')",
+        name="ck_document_distillation_repair_revision_status",
+    ),
+    Index("idx_document_distillation_repair_case", "case_id", "status"),
+    Index("idx_document_distillation_repair_collection", "collection_id", "target_stable_item_key"),
+)
+
 chat_messages = Table(
     "chat_messages",
     metadata,
@@ -2595,6 +2626,36 @@ def init_pg_tables() -> None:
 
     # Idempotent schema migrations for columns added after initial release
     _migrations = [
+        """CREATE TABLE IF NOT EXISTS document_distillation_repair_revisions (
+           repair_revision_id TEXT PRIMARY KEY,
+           case_id TEXT NOT NULL REFERENCES document_distillation_remediation_cases(case_id) ON DELETE CASCADE,
+           run_id TEXT NOT NULL, collection_id TEXT NOT NULL REFERENCES knowledge_item_collections(collection_id),
+           repair_type TEXT NOT NULL, target_item_id TEXT, target_stable_item_key TEXT,
+           target_structure_node_ids_json TEXT, proposal_hash TEXT NOT NULL,
+           source_manifest_id_before TEXT, source_manifest_id_after TEXT, replacement_item_id TEXT,
+           status TEXT NOT NULL DEFAULT 'draft', proposal_json TEXT NOT NULL, decision_json TEXT,
+           created_by TEXT NOT NULL, reviewed_by TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, activated_at TEXT,
+           CONSTRAINT ck_document_distillation_repair_revision_status CHECK
+             (status IN ('draft','awaiting_review','staged','approved','activated','rejected','failed'))
+        )""",
+        "CREATE INDEX IF NOT EXISTS idx_document_distillation_repair_case ON document_distillation_repair_revisions(case_id, status)",
+        "CREATE INDEX IF NOT EXISTS idx_document_distillation_repair_collection ON document_distillation_repair_revisions(collection_id, target_stable_item_key)",
+        """DO $$ BEGIN
+             IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname='ck_document_distillation_remediation_status') THEN
+               ALTER TABLE document_distillation_remediation_cases DROP CONSTRAINT ck_document_distillation_remediation_status;
+             END IF;
+             ALTER TABLE document_distillation_remediation_cases ADD CONSTRAINT ck_document_distillation_remediation_status
+               CHECK (status IN ('reported','triaged','deferred_for_repair','dismissed','blocked','resolved'));
+           EXCEPTION WHEN duplicate_object THEN NULL; END $$""",
+        """DO $$ BEGIN
+             IF EXISTS (
+               SELECT 1 FROM knowledge_items WHERE review_status='approved' AND stale=false AND stable_item_key IS NOT NULL
+               GROUP BY collection_id, stable_item_key HAVING COUNT(*) > 1
+             ) THEN RAISE EXCEPTION 'duplicate active approved stable_item_key rows'; END IF;
+             CREATE UNIQUE INDEX IF NOT EXISTS uq_knowledge_items_active_approved_stable
+               ON knowledge_items(collection_id, stable_item_key)
+               WHERE stable_item_key IS NOT NULL AND review_status='approved' AND stale=false;
+           END $$""",
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS warning_text TEXT",
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS aggregated_findings_json TEXT",
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS missing_facts_raw_json TEXT",

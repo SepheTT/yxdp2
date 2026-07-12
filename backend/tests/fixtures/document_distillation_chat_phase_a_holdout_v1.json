@@ -1,0 +1,19 @@
+{
+  "schema_version": "document_distillation_chat_acceptance_fixture/v1",
+  "calibration_holdout_policy": "discipline_based_not_blind_phase_a_frozen_before_first_run",
+  "go_thresholds": {
+    "approved": 1,
+    "gap_recall": 2,
+    "direct_locator": 2,
+    "negatives": 3,
+    "strict": 6
+  },
+  "cases": [
+    {"case_no": 201, "holdout": true, "question": "慢性阻塞性肺病患者应该怎样调整吸入药物剂量？", "expected_status": "not_found_in_document"},
+    {"case_no": 202, "holdout": true, "question": "白血病化疗期间应该如何预防癫痫发作？", "expected_status": "not_found_in_document"},
+    {"case_no": 203, "holdout": true, "question": "慢性肾病患者服用抗凝药时怎样调整剂量？", "expected_status": "not_found_in_document"},
+    {"case_no": 204, "holdout": true, "question": "癫痫女性备孕时应选择单药还是联合用药？", "expected_status": "possible_distillation_gap", "expected_locator_roles": ["recommendation", "explanatory_body"]},
+    {"case_no": 205, "holdout": true, "question": "既往精神障碍会增加托吡酯相关认知不良反应吗？", "expected_status": "possible_distillation_gap", "expected_locator_roles": ["recommendation", "explanatory_body"]},
+    {"case_no": 206, "holdout": true, "question": "苯妥英钠发生中毒时应重点观察哪些心脏问题？", "expected_status": "covered_by_approved_knowledge", "expected_item_ids": ["workbench_item_4717933d8ccb9dfef76e149d7ef12076"]}
+  ]
+}
