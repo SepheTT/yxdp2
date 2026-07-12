@@ -1,0 +1,76 @@
+{
+  "schema_version": "yxdp2_document_semantic_retrieval_formula_freeze/v1",
+  "created_at_utc": "2026-07-12T17:16:26Z",
+  "formula_frozen": true,
+  "holdout_measured": false,
+  "model": {
+    "model_id": "BAAI/bge-m3",
+    "client_model_id": "bge-m3",
+    "revision": "5617a9f61b028005a4858fdac845db406aefb181",
+    "weights_sha256": "sha256:b5e0ce3470abf5ef3831aa1bd5553b486803e83251590ab7ff35a117cf6aad38",
+    "dimension": 1024,
+    "pooling": "normalized_cls",
+    "preflight_status": "remote_ok",
+    "device": "apple_mps"
+  },
+  "preflight": {
+    "repeat_cosines": [1.0, 1.0, 1.0],
+    "cold_batch_ms": 2386.46,
+    "warm_batch_ms": 42.95,
+    "server_rss_mb": 992.6,
+    "offline_cache_restart": true,
+    "service_unavailable_status": "error",
+    "placeholder_accepted": false
+  },
+  "formula": {
+    "approved_semantic_floor": 0.70,
+    "raw_semantic_floor": 0.76,
+    "lexical_precedes_semantic_within_channel": true,
+    "approved_channel_precedes_raw_gap_channel": true,
+    "hard_entity_types": ["DISEASE", "DRUG", "PROCEDURE"],
+    "unresolved_hard_entity_behavior": "not_found_in_document",
+    "raw_semantic_hit_can_emit_formal_citation": false,
+    "can_emit_hard_finding": false
+  },
+  "corpus": {
+    "approved_item_count": 3,
+    "raw_window_count": 76,
+    "fingerprint": "sha256:c415c2636eb87f387bfe434478633676605b1852f167bac79bee367cb8a3a035"
+  },
+  "development_gates": {
+    "original_regression": "30/30",
+    "cycle2_regression": "8/8",
+    "phase_a_regression": "6/6",
+    "database_counts_unchanged": true,
+    "persistent_artifacts_unchanged": true
+  },
+  "sealed_holdout": {
+    "commitment_sha256": "411cf715cc36234ca9d31b37f90a6445e3ce39a133db2b986d2f5a9df56434c8",
+    "aggregate_case_count": 24,
+    "plaintext_present_in_repository": false,
+    "measurement_count": 0
+  },
+  "frozen_hashes": {
+    "semantic_module": "sha256:d6adcbabb7b8f2842f4c970ccc63f8afde158207fdcfcc749245ad47c706f0ed",
+    "evaluator": "sha256:f4e22716f86daf34d385f7965f6ddc6fa8eeff0d47cf806b064dfc44248d37ed",
+    "commitment_manifest": "sha256:a09ec9bb3069d62ffd524d405f6cc2f7d5c191f6dc4944eb363100bd4868cd11",
+    "dev_original": "sha256:3ec3428aa43b31d5b3605a878ca0b271a336b1cdb51dfb2a82855bf0a4c8949d",
+    "dev_cycle2": "sha256:a7a5d7931870e3badb50260f4349ae9dedc3d9074cd3e4943f3d8ec5ac8fd5e2",
+    "dev_phase_a": "sha256:aa4046ee8041e189e2e6ff4c8fc44d87149f4af5500e72ba63607bfc56ce24b9",
+    "ner_code": "sha256:db5ed40c2d8f82def74287ee3e2a1d12dba794565122f761815894514adeaa8a",
+    "ner_resources": "sha256:2fcddac77d1627a31fce4b65d78239ca6e8d66a2db5983f73a1af2eb43c73956",
+    "structural_packet": "sha256:a7d0bc9889bd4aeed35bec249011f7d7271cac77d055373a4e192eece83effd7",
+    "structure_map": "sha256:6a6770afa95057586160559948b490dc6aac749c9da4c3156f78c3733db230ce",
+    "scope_contract": "sha256:615fa0afb681514482639ccbe5606d4611bcc785e8992da607b9e3029eb7a526",
+    "coverage_ledger": "sha256:555fb72d8c7332f705d832a62b99a7947ece55b00c304f4da280edbbf9fd008f"
+  },
+  "readiness": {
+    "semantic_backend_ready": true,
+    "semantic_runtime_operability_ready": false,
+    "cross_context_precision_ready_development": true,
+    "novel_paraphrase_recall_ready": false,
+    "retrieval_context_ready": false,
+    "production_semantic_chat_ready": false,
+    "hospital_embedding_ready": false
+  }
+}
