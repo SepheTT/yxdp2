@@ -21,11 +21,11 @@ def projected_kb_doc_id(version_id: str) -> str:
     return _id("distilled_kb_doc", version_id)
 
 
-def _set_projected_version_searchable(conn: Any, version_id: str, searchable: bool) -> None:
+def _set_projected_version_searchable(conn: Any, version_id: str, searchable: bool) -> bool:
     doc_id = projected_kb_doc_id(version_id)
     projection = fetch_one(conn, "SELECT index_status FROM kb_documents WHERE doc_id=%s FOR UPDATE", (doc_id,))
     if not projection:
-        return
+        return False
     from app.retrieval.pg_fts import get_retrieval_chunks_table
 
     table_name = get_retrieval_chunks_table()
@@ -33,9 +33,12 @@ def _set_projected_version_searchable(conn: Any, version_id: str, searchable: bo
         chunk_count = int((fetch_one(conn, "SELECT COUNT(*) AS n FROM kb_chunks WHERE doc_id=%s", (doc_id,)) or {}).get("n") or 0)
         retrieval_count = int((fetch_one(conn, f"SELECT COUNT(*) AS n FROM {table_name} WHERE doc_id=%s AND source_scope='kb'", (doc_id,)) or {}).get("n") or 0)
         if projection.get("index_status") != "success" or chunk_count <= 0 or retrieval_count != chunk_count:
-            raise ValueError("distilled_skill_projection_not_ready")
+            execute(conn, "UPDATE kb_documents SET is_searchable=FALSE,status_updated_at=NOW() WHERE doc_id=%s", (doc_id,))
+            execute(conn, f"UPDATE {table_name} SET is_searchable=FALSE,updated_at=NOW() WHERE doc_id=%s AND source_scope='kb'", (doc_id,))
+            return False
     execute(conn, "UPDATE kb_documents SET is_searchable=%s,status_updated_at=NOW() WHERE doc_id=%s", (searchable, doc_id))
     execute(conn, f"UPDATE {table_name} SET is_searchable=%s,updated_at=NOW() WHERE doc_id=%s AND source_scope='kb'", (searchable, doc_id))
+    return searchable
 
 
 def _projection_summary(conn: Any, version: dict[str, Any]) -> dict[str, Any]:

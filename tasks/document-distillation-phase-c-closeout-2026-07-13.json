@@ -46,6 +46,7 @@
     "index_failure_is_non_searchable": true,
     "supersede_and_archive_disable_projection": true,
     "rollback_revalidates_exact_projection": true,
+    "failed_projection_does_not_block_version_activation_or_rollback": true,
     "automatic_skill_rebind": false,
     "rule_assets_written": 0,
     "rule_collections_written": 0,
@@ -57,8 +58,8 @@
     "rule_collections": 4
   },
   "verification": {
-    "backend_tests_passed": 93,
-    "legacy_fixture_suite_status": "not_run_missing_gitignored_local_only_fixture",
+    "backend_tests_passed": 95,
+    "legacy_fixture_suite_status": "fifteen_tests_not_run_missing_gitignored_local_only_fixtures",
     "frontend_targeted_tests_passed": 8,
     "typescript": "passed",
     "production_build": "passed",

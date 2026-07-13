@@ -20,14 +20,15 @@ The current approved non-PPI document version was deterministically projected in
 - Only approved, support-only, non-stale, evidence-complete knowledge is projected.
 - KB rows and FTS rows are written in one transaction.
 - Projection failure remains non-searchable.
+- A failed optional Skill projection does not block document-version activation or rollback.
 - Supersede/archive disables the exact projection; rollback revalidates it before re-enabling.
 - Skill bindings never move to a newer version automatically.
 - Rule assets, rule collections, source artifacts, Skill logic, and Qdrant were not modified.
 
 ## Verification
 
-- Backend: 93 reproducible tests passed.
-- Eight legacy source-grounding tests that require a Git-ignored local-only fixture were not counted in this worktree.
+- Backend: 95 reproducible tests passed.
+- Fifteen legacy source-grounding/workbench tests that require Git-ignored local-only fixtures were not counted in this worktree.
 - Frontend: 8 targeted tests passed.
 - TypeScript check passed.
 - Production build passed.

@@ -203,6 +203,94 @@ class DocumentDistillationSkillProjectionServiceTest(unittest.TestCase):
         row = fetch_one(self.conn, f"SELECT COUNT(*) AS n FROM {table_name} WHERE doc_id=%s AND is_searchable=TRUE", (result["projected_kb_doc_id"],))
         self.assertEqual(0, row["n"])
 
+        second_collection = f"phase-c-failed-rollback-v2-{self.token}"
+        execute(
+            self.conn,
+            """INSERT INTO knowledge_item_collections(
+              collection_id,collection_name,domain,knowledge_scope,status,content_hash,stale,owner_user_id,created_at,updated_at
+            ) VALUES(%s,%s,'pharmacy','document_distillation','in_review',%s,false,'phase-c-owner',%s,%s)""",
+            (second_collection, second_collection, f"failed-rollback-v2-{self.token}", self.now, self.now),
+        )
+        second = register_version(
+            self.conn,
+            document_id=self.document["document_id"],
+            run_id=f"phase-c-failed-rollback-v2-{self.token}",
+            collection_id=second_collection,
+            source_manifest_id=f"phase-c-failed-rollback-v2-{self.token}",
+            source_file_sha256=f"sha256:failed-rollback-v2-{self.token}",
+            coverage_complete=True,
+            parent_version_id=self.version["version_id"],
+            created_by="phase-c-owner",
+        )
+        self._insert_consumable(second_collection, second["source_manifest_id"], "failed-rollback-v2")
+        mark_in_review(self.conn, self.document["document_id"], second["version_id"], actor="phase-c-owner")
+        activate_version(
+            self.conn,
+            self.document["document_id"],
+            second["version_id"],
+            actor="phase-c-owner",
+            reason="failed projection lifecycle isolation",
+            expected_current_version_id=self.version["version_id"],
+        )
+        activate_version(
+            self.conn,
+            self.document["document_id"],
+            self.version["version_id"],
+            actor="phase-c-owner",
+            reason="rollback keeps failed projection disabled",
+            expected_current_version_id=second["version_id"],
+            action="rollback",
+        )
+        restored_version = fetch_one(
+            self.conn,
+            "SELECT lifecycle_status FROM distilled_document_versions WHERE version_id=%s",
+            (self.version["version_id"],),
+        )
+        failed_projection = fetch_one(self.conn, "SELECT is_searchable FROM kb_documents WHERE doc_id=%s", (result["projected_kb_doc_id"],))
+        self.assertEqual("current", restored_version["lifecycle_status"])
+        self.assertFalse(failed_projection["is_searchable"])
+
+    def test_quote_hash_mismatch_is_rejected_before_projection(self) -> None:
+        bad_ref = {**self.source_ref, "quote_hash": "sha256:bad"}
+        with patch(
+            "app.services.document_distillation_skill_projection_service.build_approved_source_grounding_candidates",
+            return_value=[{"item_id": self.item_id, "claim_text": "Monitor the patient.", "source_refs": [bad_ref]}],
+        ):
+            with self.assertRaisesRegex(ValueError, "distilled_skill_projection_quote_hash_mismatch"):
+                project_current_version_to_skill_kb(
+                    self.conn,
+                    document_id=self.document["document_id"],
+                    version_id=self.version["version_id"],
+                    apply=True,
+                )
+
+    def test_projection_drift_disables_existing_projection(self) -> None:
+        projected = project_current_version_to_skill_kb(
+            self.conn,
+            document_id=self.document["document_id"],
+            version_id=self.version["version_id"],
+            apply=True,
+        )
+        execute(self.conn, "UPDATE kb_chunks SET chunk_text='tampered' WHERE doc_id=%s", (projected["projected_kb_doc_id"],))
+        result = project_current_version_to_skill_kb(
+            self.conn,
+            document_id=self.document["document_id"],
+            version_id=self.version["version_id"],
+            apply=True,
+        )
+        self.assertEqual("failed", result["status"])
+        self.assertEqual("projection_drift", result["error_code"])
+        document = fetch_one(self.conn, "SELECT index_status,is_searchable FROM kb_documents WHERE doc_id=%s", (projected["projected_kb_doc_id"],))
+        self.assertEqual("failed", document["index_status"])
+        self.assertFalse(document["is_searchable"])
+        table_name = get_retrieval_chunks_table()
+        searchable = fetch_one(
+            self.conn,
+            f"SELECT COUNT(*) AS n FROM {table_name} WHERE doc_id=%s AND source_scope='kb' AND is_searchable=TRUE",
+            (projected["projected_kb_doc_id"],),
+        )
+        self.assertEqual(0, searchable["n"])
+
     def test_supersede_disables_projection_and_rollback_restores_it(self) -> None:
         projected = project_current_version_to_skill_kb(
             self.conn,
