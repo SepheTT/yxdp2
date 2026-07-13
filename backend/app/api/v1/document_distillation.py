@@ -57,6 +57,7 @@ from app.services.document_distillation_lifecycle_service import (
     get_document, list_documents, list_events, list_versions, mark_in_review,
     register_version, resolve_chat_context,
 )
+from app.services.document_distillation_skill_projection_service import project_current_version_to_skill_kb
 from app.services.upload_service import resolve_uploaded_file_id, save_uploaded_files
 
 
@@ -841,6 +842,31 @@ def api_archive_distilled_version(document_id: str, version_id: str, payload: Ve
             row = archive_version(conn, document_id, version_id, actor=current_user.user_id, reason=payload.reason); conn.commit()
         return _ok(row)
     except Exception as exc: raise _map_exception(exc) from exc
+
+
+@router.post("/documents/{document_id}/versions/{version_id}/publish-skill-kb")
+def api_publish_distilled_version_to_skill_kb(
+    document_id: str,
+    version_id: str,
+    payload: VersionTransitionRequest,
+    current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    del current_user
+    try:
+        with get_conn() as conn:
+            result = project_current_version_to_skill_kb(
+                conn,
+                document_id=document_id,
+                version_id=version_id,
+                apply=payload.apply,
+            )
+            if payload.apply:
+                conn.commit()
+            else:
+                conn.rollback()
+        return _ok(result)
+    except Exception as exc:
+        raise _map_exception(exc) from exc
 
 
 @router.get("/documents/{document_id}/version-events")

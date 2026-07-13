@@ -1,0 +1,76 @@
+{
+  "schema": "document-distillation-phase-c-closeout/v1",
+  "phase": "phase_c_chat_skill_consumption",
+  "status": "complete",
+  "phase_c_complete": true,
+  "internal_mvp_feature_complete": true,
+  "source_safe": true,
+  "document": {
+    "document_id": "doc_c72b19df86e3f895d63218edfe8b78f1",
+    "version_id": "version_272dc54713dbfd21f6314261db88dda7",
+    "version_number": 1,
+    "run_id": "scope-full-anti-seizure-adr-20260711-r7",
+    "collection_id": "knowledge-scope-chat-pilot-20260711",
+    "source_family": "non_ppi_guideline"
+  },
+  "projection": {
+    "projected_kb_doc_id": "distilled_kb_doc_c9fc75e3704c02e4ac74ae5cdabe2d48",
+    "projection_hash": "sha256:656c7536fba1c2415aa345bd54a1adc7388c76a5e050bf1431cfca84fccf18d3",
+    "item_count": 3,
+    "kb_chunk_count": 3,
+    "retrieval_chunk_count": 3,
+    "index_status": "success",
+    "is_searchable": true,
+    "source_channel": "distillation",
+    "idempotent_repeat_apply": true,
+    "qdrant_points": 0
+  },
+  "real_acceptance": {
+    "existing_skill_picker_selectable": true,
+    "temporary_normal_skill_binding_created": true,
+    "temporary_binding_rolled_back": true,
+    "temporary_binding_count_after_rollback": 0,
+    "skill_search_result_count": 3,
+    "skill_search_has_page_locator": true,
+    "skill_search_has_evidence_token": true,
+    "skill_search_title_matches_document": true,
+    "chat_answer_status": "covered_by_approved_knowledge",
+    "chat_citation_count": 1,
+    "chat_version_matches": true,
+    "raw_block_used_as_formal_citation": false
+  },
+  "safety": {
+    "approved_support_only_consumption_gate_reused": true,
+    "pending_rejected_stale_raw_excluded": true,
+    "projection_and_fts_write_share_transaction": true,
+    "index_failure_is_non_searchable": true,
+    "supersede_and_archive_disable_projection": true,
+    "rollback_revalidates_exact_projection": true,
+    "automatic_skill_rebind": false,
+    "rule_assets_written": 0,
+    "rule_collections_written": 0,
+    "qdrant_vectors_written": 0
+  },
+  "database_counts": {
+    "pilot_knowledge_items": 3,
+    "rule_assets": 100,
+    "rule_collections": 4
+  },
+  "verification": {
+    "backend_tests_passed": 93,
+    "legacy_fixture_suite_status": "not_run_missing_gitignored_local_only_fixture",
+    "frontend_targeted_tests_passed": 8,
+    "typescript": "passed",
+    "production_build": "passed",
+    "python_compile": "passed"
+  },
+  "not_proven": [
+    "semantic_retrieval_accuracy",
+    "multi_document_synthesis",
+    "native_pdf_or_table_ingestion",
+    "clinical_approval_or_hard_finding_publish",
+    "cross_user_shared_skill_visibility",
+    "hospital_production_deployment"
+  ],
+  "next_action": "internal_user_acceptance_and_targeted_fixes_only"
+}

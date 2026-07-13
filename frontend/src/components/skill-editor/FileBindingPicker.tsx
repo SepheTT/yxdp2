@@ -9,8 +9,8 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { getFeatureFlags, listLibraryFiles } from "@/lib/api";
-import type { LibraryFile, LibraryFileCategory } from "@/lib/api";
+import { getFeatureFlags, getSelectableKb, listLibraryFiles } from "@/lib/api";
+import type { KbSelectableDoc, LibraryFile, LibraryFileCategory } from "@/lib/api";
 import { Loader2, Search } from "lucide-react";
 
 type FileBindingPickerProps = {
@@ -21,6 +21,9 @@ type FileBindingPickerProps = {
   boundFileIds: Set<string>;
   /** Binding role — affects title, disable rules, and hint text */
   bindingRole?: "reference" | "sample";
+  skillId?: string;
+  boundDocumentIds?: Set<string>;
+  onSelectKbDocument?: (document: KbSelectableDoc) => void;
 };
 
 type PickerCategory = "all" | Extract<LibraryFileCategory, "my_files" | "system_knowledge_base">;
@@ -31,6 +34,9 @@ export default function FileBindingPicker({
   onSelect,
   boundFileIds,
   bindingRole = "reference",
+  skillId,
+  boundDocumentIds = new Set<string>(),
+  onSelectKbDocument,
 }: FileBindingPickerProps) {
   const [files, setFiles] = useState<LibraryFile[]>([]);
   const [total, setTotal] = useState(0);
@@ -41,21 +47,28 @@ export default function FileBindingPicker({
   const [searchInput, setSearchInput] = useState("");
   const [category, setCategory] = useState<PickerCategory>("all");
   const [systemKbEnabled, setSystemKbEnabled] = useState(false);
+  const [kbDocuments, setKbDocuments] = useState<KbSelectableDoc[]>([]);
 
   const loadFiles = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
     try {
-      const res = await listLibraryFiles({
-        category: category === "all" ? undefined : category,
-        q: search || undefined,
-        lifecycle_status: "active",
-        storage_status: "usable",
-        page,
-        page_size: 20,
-      });
+      const [res, docs] = await Promise.all([
+        listLibraryFiles({
+          category: category === "all" ? undefined : category,
+          q: search || undefined,
+          lifecycle_status: "active",
+          storage_status: "usable",
+          page,
+          page_size: 20,
+        }),
+        skillId && bindingRole === "reference"
+          ? getSelectableKb(skillId).catch(() => [] as KbSelectableDoc[])
+          : Promise.resolve([] as KbSelectableDoc[]),
+      ]);
       setFiles(res.items);
       setTotal(res.total);
+      setKbDocuments(docs.filter((doc) => doc.source_channel === "distillation" && (!search || doc.doc_title.toLowerCase().includes(search.toLowerCase()))));
     } catch (err) {
       setFiles([]);
       setTotal(0);
@@ -63,7 +76,7 @@ export default function FileBindingPicker({
     } finally {
       setLoading(false);
     }
-  }, [category, search, page]);
+  }, [bindingRole, category, page, search, skillId]);
 
   useEffect(() => {
     if (open) {
@@ -170,12 +183,30 @@ export default function FileBindingPicker({
                 重试
               </Button>
             </div>
-          ) : files.length === 0 ? (
+          ) : files.length === 0 && kbDocuments.length === 0 ? (
             <p className="text-center text-sm text-muted-foreground py-12">
               {search ? "未找到匹配文件" : "暂无可用文件"}
             </p>
           ) : (
-            <div className="space-y-1 px-1">
+            <div className="space-y-3 px-1">
+              {kbDocuments.length > 0 ? <div className="space-y-1">
+                <p className="px-2 text-xs font-medium text-muted-foreground">已发布蒸馏知识</p>
+                {kbDocuments.map((doc) => {
+                  const alreadyBound = boundDocumentIds.has(doc.doc_id) || doc.already_bound;
+                  return <button key={doc.doc_id} className={`w-full rounded-md px-3 py-2.5 text-left text-sm ${alreadyBound ? "cursor-not-allowed bg-secondary opacity-50" : "hover:bg-secondary"}`} disabled={alreadyBound} onClick={() => onSelectKbDocument?.(doc)}>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate font-medium">{doc.doc_title}</span>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">蒸馏版本</Badge>
+                        {doc.version_label ? <Badge variant="outline" className="px-1.5 py-0 text-[10px]">{doc.version_label}</Badge> : null}
+                        {alreadyBound ? <Badge variant="outline" className="border-green-300 px-1.5 py-0 text-[10px] text-green-600">已绑定</Badge> : null}
+                      </div>
+                    </div>
+                  </button>;
+                })}
+              </div> : null}
+              {files.length > 0 ? <div className="space-y-1">
+                {kbDocuments.length > 0 ? <p className="px-2 text-xs font-medium text-muted-foreground">资料文件</p> : null}
               {files.map((file) => {
                 const alreadyBound = boundFileIds.has(file.file_id);
                 const notReady = bindingRole === "sample"
@@ -230,6 +261,7 @@ export default function FileBindingPicker({
                   </button>
                 );
               })}
+              </div> : null}
             </div>
           )}
         </div>

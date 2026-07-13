@@ -258,6 +258,7 @@ export default function SkillResourcePanel({
   const boundFileIds = new Set(
     (bindingsQ.data ?? []).map((b) => b.file_id).filter(Boolean) as string[]
   );
+  const boundDocumentIds = new Set((bindingsQ.data ?? []).map((binding) => binding.doc_id));
 
   // ─── Handlers ────────────────────────────────────────────────
 
@@ -274,6 +275,18 @@ export default function SkillResourcePanel({
         binding_role: pickerRole,
       });
       showToast("success", "绑定成功");
+      void loadBindings();
+    } catch (err) {
+      showToast("error", err instanceof Error ? err.message : "绑定失败");
+    }
+  }
+
+  async function handleBindKbDocument(document: { doc_id: string }) {
+    setPickerOpen(false);
+    try {
+      const { bindExistingDoc } = await import("@/lib/api");
+      await bindExistingDoc(skillId, { doc_id: document.doc_id, binding_role: pickerRole });
+      showToast("success", "已绑定蒸馏知识版本");
       void loadBindings();
     } catch (err) {
       showToast("error", err instanceof Error ? err.message : "绑定失败");
@@ -780,7 +793,10 @@ export default function SkillResourcePanel({
         onClose={() => setPickerOpen(false)}
         onSelect={handleBindFile}
         boundFileIds={boundFileIds}
+        boundDocumentIds={boundDocumentIds}
         bindingRole={pickerRole}
+        skillId={skillId}
+        onSelectKbDocument={handleBindKbDocument}
       />
 
       {/* Script Viewer Dialog */}

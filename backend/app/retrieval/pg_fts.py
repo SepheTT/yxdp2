@@ -154,7 +154,12 @@ def _build_tsquery(query: str) -> str:
     return " | ".join(f"{term}:*" for term in escaped[:24])
 
 
-def upsert_retrieval_chunks(chunks: list[dict[str, Any]], *, raise_on_error: bool = False) -> int:
+def upsert_retrieval_chunks(
+    chunks: list[dict[str, Any]],
+    *,
+    raise_on_error: bool = False,
+    conn: Any | None = None,
+) -> int:
     if not chunks:
         return 0
     if not pg_available():
@@ -231,10 +236,14 @@ def upsert_retrieval_chunks(chunks: list[dict[str, Any]], *, raise_on_error: boo
         return 0
 
     try:
-        with _connect() as conn:
+        if conn is not None:
             with conn.cursor() as cur:
                 cur.executemany(sql, payload)
-            conn.commit()
+        else:
+            with _connect() as owned_conn:
+                with owned_conn.cursor() as cur:
+                    cur.executemany(sql, payload)
+                owned_conn.commit()
         return len(payload)
     except Exception as exc:
         logger.exception("Failed to upsert retrieval_chunks: %s", exc)
@@ -382,7 +391,12 @@ def count_retrieval_chunks(*, source_scope: str | None = None) -> int:
     return int(row.get("count_value") or 0)
 
 
-def delete_retrieval_chunks_by_doc(doc_id: str, *, source_scope: str = "kb") -> int:
+def delete_retrieval_chunks_by_doc(
+    doc_id: str,
+    *,
+    source_scope: str = "kb",
+    conn: Any | None = None,
+) -> int:
     """Delete all retrieval_chunks for a given doc_id and source_scope.
 
     Used by reparse/reindex to clear stale remote index entries before re-writing.
@@ -393,11 +407,16 @@ def delete_retrieval_chunks_by_doc(doc_id: str, *, source_scope: str = "kb") -> 
     table_name = _table_name()
     sql = f"DELETE FROM {table_name} WHERE doc_id = %s AND source_scope = %s"
     try:
-        with _connect() as conn:
+        if conn is not None:
             with conn.cursor() as cur:
                 cur.execute(sql, (doc_id, source_scope))
                 deleted = cur.rowcount
-            conn.commit()
+            return deleted
+        with _connect() as owned_conn:
+            with owned_conn.cursor() as cur:
+                cur.execute(sql, (doc_id, source_scope))
+                deleted = cur.rowcount
+            owned_conn.commit()
         return deleted
     except Exception as exc:
         logger.warning("Failed to delete retrieval_chunks for doc_id=%s: %s", doc_id, exc)

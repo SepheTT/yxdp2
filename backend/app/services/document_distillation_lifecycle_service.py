@@ -17,6 +17,48 @@ def _hash(value: object) -> str:
     return "sha256:" + hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
+def projected_kb_doc_id(version_id: str) -> str:
+    return _id("distilled_kb_doc", version_id)
+
+
+def _set_projected_version_searchable(conn: Any, version_id: str, searchable: bool) -> None:
+    doc_id = projected_kb_doc_id(version_id)
+    projection = fetch_one(conn, "SELECT index_status FROM kb_documents WHERE doc_id=%s FOR UPDATE", (doc_id,))
+    if not projection:
+        return
+    from app.retrieval.pg_fts import get_retrieval_chunks_table
+
+    table_name = get_retrieval_chunks_table()
+    if searchable:
+        chunk_count = int((fetch_one(conn, "SELECT COUNT(*) AS n FROM kb_chunks WHERE doc_id=%s", (doc_id,)) or {}).get("n") or 0)
+        retrieval_count = int((fetch_one(conn, f"SELECT COUNT(*) AS n FROM {table_name} WHERE doc_id=%s AND source_scope='kb'", (doc_id,)) or {}).get("n") or 0)
+        if projection.get("index_status") != "success" or chunk_count <= 0 or retrieval_count != chunk_count:
+            raise ValueError("distilled_skill_projection_not_ready")
+    execute(conn, "UPDATE kb_documents SET is_searchable=%s,status_updated_at=NOW() WHERE doc_id=%s", (searchable, doc_id))
+    execute(conn, f"UPDATE {table_name} SET is_searchable=%s,updated_at=NOW() WHERE doc_id=%s AND source_scope='kb'", (searchable, doc_id))
+
+
+def _projection_summary(conn: Any, version: dict[str, Any]) -> dict[str, Any]:
+    doc_id = projected_kb_doc_id(str(version["version_id"]))
+    row = fetch_one(conn, "SELECT index_status,is_searchable,last_index_error_text FROM kb_documents WHERE doc_id=%s", (doc_id,))
+    if not row:
+        return {"projected_kb_doc_id": doc_id, "projection_status": "not_published", "projection_searchable": False}
+    if version.get("lifecycle_status") in {"superseded", "archived"}:
+        status = "superseded"
+    elif row.get("index_status") == "failed":
+        status = "failed"
+    elif bool(row.get("is_searchable")) and row.get("index_status") == "success":
+        status = "searchable"
+    else:
+        status = "publishing"
+    return {
+        "projected_kb_doc_id": doc_id,
+        "projection_status": status,
+        "projection_searchable": bool(row.get("is_searchable")),
+        "projection_error": row.get("last_index_error_text"),
+    }
+
+
 def create_document(conn: Any, *, title: str, owner_user_id: str, source_authority: str, logical_source_key: str) -> dict[str, Any]:
     document_id = _id("doc", owner_user_id, source_authority, logical_source_key)
     now = utc_now_iso()
@@ -95,7 +137,10 @@ def register_version(conn: Any, *, document_id: str, run_id: str, collection_id:
 
 def list_versions(conn: Any, document_id: str) -> list[dict[str, Any]]:
     get_document(conn, document_id)
-    return fetch_all(conn, "SELECT * FROM distilled_document_versions WHERE document_id=%s ORDER BY version_number DESC", (document_id,))
+    rows = fetch_all(conn, "SELECT * FROM distilled_document_versions WHERE document_id=%s ORDER BY version_number DESC", (document_id,))
+    for row in rows:
+        row.update(_projection_summary(conn, row))
+    return rows
 
 
 def get_version(conn: Any, document_id: str, version_id: str, *, lock: bool = False) -> dict[str, Any]:
@@ -130,8 +175,10 @@ def activate_version(conn: Any, document_id: str, version_id: str, *, actor: str
     before = _hash({"current": current_id, "target": target["lifecycle_status"]})
     if current and current_id != version_id:
         execute(conn, "UPDATE distilled_document_versions SET lifecycle_status='superseded',superseded_at=%s,updated_at=%s WHERE version_id=%s", (now, now, current_id))
+        _set_projected_version_searchable(conn, str(current_id), False)
         _event(conn, document_id, current_id, version_id, "supersede", actor, reason)
     execute(conn, "UPDATE distilled_document_versions SET lifecycle_status='current',activated_at=%s,superseded_at=NULL,updated_at=%s WHERE version_id=%s", (now, now, version_id))
+    _set_projected_version_searchable(conn, version_id, True)
     _event(conn, document_id, current_id, version_id, action, actor, reason, before, _hash({"current": version_id}))
     return get_version(conn, document_id, version_id)
 
@@ -142,6 +189,7 @@ def archive_version(conn: Any, document_id: str, version_id: str, *, actor: str,
         raise ValueError("distilled_version_current_archive_forbidden")
     now = utc_now_iso()
     execute(conn, "UPDATE distilled_document_versions SET lifecycle_status='archived',updated_at=%s WHERE version_id=%s", (now, version_id))
+    _set_projected_version_searchable(conn, version_id, False)
     _event(conn, document_id, version_id, None, "archive", actor, reason)
     return get_version(conn, document_id, version_id)
 

@@ -4,7 +4,7 @@ import tempfile
 import unittest
 import json
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 from types import SimpleNamespace
 
 from fastapi import FastAPI, HTTPException
@@ -41,6 +41,35 @@ def _client(user_factory=_admin_user) -> TestClient:
 
 
 class DocumentDistillationApiTests(unittest.TestCase):
+    def test_publish_skill_kb_delegates_and_commits_only_on_apply(self) -> None:
+        conn = MagicMock()
+        conn_ctx = MagicMock()
+        conn_ctx.__enter__.return_value = conn
+        result = {
+            "document_id": "doc-1",
+            "version_id": "version-1",
+            "projected_kb_doc_id": "distilled-kb-1",
+            "projection_hash": "sha256:projection",
+            "item_count": 2,
+            "chunk_count": 3,
+            "status": "searchable",
+            "dry_run": False,
+            "already_applied": False,
+        }
+        with patch.object(api, "get_conn", return_value=conn_ctx), patch.object(
+            api,
+            "project_current_version_to_skill_kb",
+            return_value=result,
+        ) as project:
+            response = _client().post(
+                "/api/v1/document-distillation/documents/doc-1/versions/version-1/publish-skill-kb",
+                json={"apply": True},
+            )
+        self.assertEqual(200, response.status_code, response.text)
+        project.assert_called_once_with(conn, document_id="doc-1", version_id="version-1", apply=True)
+        conn.commit.assert_called_once()
+        self.assertNotIn("quote_text", response.text)
+
     def test_repair_revision_summary_never_returns_proposal_or_decision_payloads(self) -> None:
         from app.api.v1.document_distillation import _repair_revision_summary
 

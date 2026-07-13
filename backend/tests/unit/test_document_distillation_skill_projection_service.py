@@ -1,0 +1,274 @@
+from __future__ import annotations
+
+import json
+import re
+import unittest
+import uuid
+from pathlib import Path
+from unittest.mock import patch
+
+from app.core.database import execute, fetch_one, get_conn, utc_now_iso
+from app.retrieval.pg_fts import get_retrieval_chunks_table
+from app.services.document_distillation_lifecycle_service import (
+    activate_version,
+    create_document,
+    list_versions,
+    mark_in_review,
+    register_version,
+)
+from app.services.document_distillation_skill_projection_service import (
+    project_current_version_to_skill_kb,
+    projected_chunk_id,
+)
+from app.services.knowledge_item_service import canonical_hash, compute_item_hash, dumps_json, quote_hash
+
+
+class DocumentDistillationSkillProjectionServiceTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.conn_ctx = get_conn()
+        self.conn = self.conn_ctx.__enter__()
+        self.token = uuid.uuid4().hex
+        self.now = utc_now_iso()
+        self.collection_id = f"phase-c-test-{self.token}"
+        execute(
+            self.conn,
+            """INSERT INTO knowledge_item_collections(
+              collection_id,collection_name,domain,knowledge_scope,status,content_hash,stale,owner_user_id,created_at,updated_at
+            ) VALUES(%s,%s,'pharmacy','document_distillation','in_review',%s,false,'phase-c-owner',%s,%s)""",
+            (self.collection_id, self.collection_id, f"hash-{self.token}", self.now, self.now),
+        )
+        self.document = create_document(
+            self.conn,
+            title="Phase C guideline",
+            owner_user_id="phase-c-owner",
+            source_authority="phase-c-test",
+            logical_source_key=self.token,
+        )
+        self.version = register_version(
+            self.conn,
+            document_id=self.document["document_id"],
+            run_id=f"phase-c-run-{self.token}",
+            collection_id=self.collection_id,
+            source_manifest_id=f"phase-c-manifest-{self.token}",
+            source_file_sha256=f"sha256:{self.token}",
+            coverage_complete=True,
+            created_by="phase-c-owner",
+        )
+        self.item_id, self.source_ref = self._insert_consumable(self.collection_id, self.version["source_manifest_id"], "v1")
+        mark_in_review(self.conn, self.document["document_id"], self.version["version_id"], actor="phase-c-owner")
+        activate_version(self.conn, self.document["document_id"], self.version["version_id"], actor="phase-c-owner", reason="phase-c")
+
+    def tearDown(self) -> None:
+        self.conn.rollback()
+        self.conn_ctx.__exit__(None, None, None)
+
+    def _insert_consumable(self, collection_id: str, manifest_id: str, suffix: str) -> tuple[str, dict]:
+        item_id = f"phase-c-item-{self.token}-{suffix}"
+        capsule_id = f"phase-c-capsule-{self.token}-{suffix}"
+        quote = "Verified monitoring evidence for the Phase C projection test."
+        ref = {
+            "doc_id": f"phase-c-source-{self.token}",
+            "doc_title": "Phase C source",
+            "source_chunk_id": f"phase-c-source-chunk-{self.token}-{suffix}",
+            "page_no": 7,
+            "paragraph_id": f"phase-c-paragraph-{self.token}-{suffix}",
+            "section": "monitoring",
+            "quote_text": quote,
+            "quote_hash": quote_hash(quote),
+            "owner_type": "recommendation",
+            "owner_id": item_id,
+            "source_type": "guideline",
+        }
+        execute(
+            self.conn,
+            """INSERT INTO evidence_capsules(
+              capsule_id,collection_id,source_doc_id,source_doc_type,source_title,page_no,section,source_chunk_id,
+              quote_text,quote_hash,owner_type,owner_id,paragraph_id,source_type,extraction_status,review_status,created_at,updated_at
+            ) VALUES(%s,%s,%s,'guideline','Phase C source',7,'monitoring',%s,%s,%s,'recommendation',%s,%s,
+              'guideline','ok','approved',%s,%s)""",
+            (capsule_id, collection_id, ref["doc_id"], ref["source_chunk_id"], quote, ref["quote_hash"], item_id, ref["paragraph_id"], self.now, self.now),
+        )
+        item = {
+            "item_id": item_id,
+            "item_type": "recommendation",
+            "subject_json": dumps_json({"topic": "monitoring"}),
+            "claim_text": "Monitor the patient during treatment.",
+            "normalized_payload_json": dumps_json({}),
+            "applicability_json": dumps_json({}),
+            "condition_expression_json": dumps_json({}),
+            "required_facts_json": dumps_json([]),
+            "source_refs_json": dumps_json([ref]),
+            "source_refs_hash": canonical_hash([ref]),
+            "evidence_grade": "test",
+            "alert_level": "info",
+        }
+        item["item_hash"] = compute_item_hash(item)
+        execute(
+            self.conn,
+            """INSERT INTO knowledge_items(
+              item_id,collection_id,source_doc_id,source_authority,source_manifest_id,stable_item_key,item_type,subject_json,
+              claim_text,normalized_payload_json,applicability_json,condition_expression_json,required_facts_json,
+              evidence_grade,alert_level,source_refs_json,source_refs_hash,item_hash,evidence_capsule_ids_json,
+              max_execution_class,usage_tags_json,runtime_projection_json,review_status,normalization_status,stale,created_at,updated_at
+            ) VALUES(%s,%s,%s,'phase-c-test',%s,%s,'recommendation',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,
+              'support_only',%s,%s,'approved','complete',false,%s,%s)""",
+            (
+                item_id,
+                collection_id,
+                ref["doc_id"],
+                manifest_id,
+                f"phase-c-stable-{self.token}-{suffix}",
+                item["subject_json"],
+                item["claim_text"],
+                item["normalized_payload_json"],
+                item["applicability_json"],
+                item["condition_expression_json"],
+                item["required_facts_json"],
+                item["evidence_grade"],
+                item["alert_level"],
+                item["source_refs_json"],
+                item["source_refs_hash"],
+                item["item_hash"],
+                dumps_json([capsule_id]),
+                dumps_json(["source_rag"]),
+                dumps_json({}),
+                self.now,
+                self.now,
+            ),
+        )
+        return item_id, ref
+
+    def test_projection_is_deterministic_searchable_and_idempotent(self) -> None:
+        dry_run = project_current_version_to_skill_kb(
+            self.conn,
+            document_id=self.document["document_id"],
+            version_id=self.version["version_id"],
+            apply=False,
+        )
+        self.assertEqual("ready", dry_run["status"])
+        self.assertEqual(1, dry_run["item_count"])
+        self.assertEqual(1, dry_run["chunk_count"])
+        self.assertIsNone(fetch_one(self.conn, "SELECT doc_id FROM kb_documents WHERE doc_id=%s", (dry_run["projected_kb_doc_id"],)))
+
+        applied = project_current_version_to_skill_kb(
+            self.conn,
+            document_id=self.document["document_id"],
+            version_id=self.version["version_id"],
+            apply=True,
+        )
+        self.assertEqual("searchable", applied["status"])
+        expected_chunk_id = projected_chunk_id(self.version["version_id"], self.item_id, self.source_ref)
+        chunk = fetch_one(self.conn, "SELECT * FROM kb_chunks WHERE doc_id=%s", (applied["projected_kb_doc_id"],))
+        self.assertEqual(expected_chunk_id, chunk["kb_chunk_id"])
+        self.assertEqual(7, chunk["page_no"])
+        document = fetch_one(self.conn, "SELECT * FROM kb_documents WHERE doc_id=%s", (applied["projected_kb_doc_id"],))
+        self.assertTrue(document["is_searchable"])
+        self.assertEqual("distillation", document["source_channel"])
+        table_name = get_retrieval_chunks_table()
+        retrieval = fetch_one(
+            self.conn,
+            f"SELECT chunk_id,page_no,is_searchable FROM {table_name} WHERE doc_id=%s AND source_scope='kb'",
+            (applied["projected_kb_doc_id"],),
+        )
+        self.assertEqual(expected_chunk_id, retrieval["chunk_id"])
+        self.assertEqual(7, retrieval["page_no"])
+        self.assertTrue(retrieval["is_searchable"])
+
+        repeated = project_current_version_to_skill_kb(
+            self.conn,
+            document_id=self.document["document_id"],
+            version_id=self.version["version_id"],
+            apply=True,
+        )
+        self.assertTrue(repeated["already_applied"])
+        listed = list_versions(self.conn, self.document["document_id"])
+        self.assertEqual("searchable", listed[0]["projection_status"])
+
+    def test_index_failure_persists_a_non_searchable_projection(self) -> None:
+        with patch(
+            "app.services.document_distillation_skill_projection_service.upsert_retrieval_chunks",
+            side_effect=RuntimeError("index down"),
+        ):
+            result = project_current_version_to_skill_kb(
+                self.conn,
+                document_id=self.document["document_id"],
+                version_id=self.version["version_id"],
+                apply=True,
+            )
+        self.assertEqual("failed", result["status"])
+        document = fetch_one(self.conn, "SELECT * FROM kb_documents WHERE doc_id=%s", (result["projected_kb_doc_id"],))
+        self.assertFalse(document["is_searchable"])
+        self.assertEqual("failed", document["index_status"])
+        table_name = get_retrieval_chunks_table()
+        row = fetch_one(self.conn, f"SELECT COUNT(*) AS n FROM {table_name} WHERE doc_id=%s AND is_searchable=TRUE", (result["projected_kb_doc_id"],))
+        self.assertEqual(0, row["n"])
+
+    def test_supersede_disables_projection_and_rollback_restores_it(self) -> None:
+        projected = project_current_version_to_skill_kb(
+            self.conn,
+            document_id=self.document["document_id"],
+            version_id=self.version["version_id"],
+            apply=True,
+        )
+        second_collection = f"phase-c-test-v2-{self.token}"
+        execute(
+            self.conn,
+            """INSERT INTO knowledge_item_collections(
+              collection_id,collection_name,domain,knowledge_scope,status,content_hash,stale,owner_user_id,created_at,updated_at
+            ) VALUES(%s,%s,'pharmacy','document_distillation','in_review',%s,false,'phase-c-owner',%s,%s)""",
+            (second_collection, second_collection, f"hash-v2-{self.token}", self.now, self.now),
+        )
+        second = register_version(
+            self.conn,
+            document_id=self.document["document_id"],
+            run_id=f"phase-c-run-v2-{self.token}",
+            collection_id=second_collection,
+            source_manifest_id=f"phase-c-manifest-v2-{self.token}",
+            source_file_sha256=f"sha256:v2-{self.token}",
+            coverage_complete=True,
+            parent_version_id=self.version["version_id"],
+            created_by="phase-c-owner",
+        )
+        self._insert_consumable(second_collection, second["source_manifest_id"], "v2")
+        mark_in_review(self.conn, self.document["document_id"], second["version_id"], actor="phase-c-owner")
+        activate_version(
+            self.conn,
+            self.document["document_id"],
+            second["version_id"],
+            actor="phase-c-owner",
+            reason="v2",
+            expected_current_version_id=self.version["version_id"],
+        )
+        old_doc = fetch_one(self.conn, "SELECT is_searchable FROM kb_documents WHERE doc_id=%s", (projected["projected_kb_doc_id"],))
+        self.assertFalse(old_doc["is_searchable"])
+
+        activate_version(
+            self.conn,
+            self.document["document_id"],
+            self.version["version_id"],
+            actor="phase-c-owner",
+            reason="rollback",
+            expected_current_version_id=second["version_id"],
+            action="rollback",
+        )
+        restored = fetch_one(self.conn, "SELECT is_searchable FROM kb_documents WHERE doc_id=%s", (projected["projected_kb_doc_id"],))
+        self.assertTrue(restored["is_searchable"])
+
+
+class PhaseCCloseoutArtifactTest(unittest.TestCase):
+    def test_committed_closeout_is_source_safe_and_not_overclaimed(self) -> None:
+        root = Path(__file__).resolve().parents[3]
+        json_path = root / "tasks" / "document-distillation-phase-c-closeout-2026-07-13.json"
+        md_path = root / "tasks" / "document-distillation-phase-c-closeout-2026-07-13.md"
+        payload = json.loads(json_path.read_text(encoding="utf-8"))
+        encoded = json.dumps(payload, ensure_ascii=False) + md_path.read_text(encoding="utf-8")
+        self.assertTrue(payload["phase_c_complete"])
+        self.assertEqual("internal_user_acceptance_and_targeted_fixes_only", payload["next_action"])
+        self.assertEqual(0, payload["safety"]["qdrant_vectors_written"])
+        for forbidden in ("quote_text", "quote_excerpt", "claim_text", "claim_excerpt", "source_packet_text"):
+            self.assertNotIn(forbidden, encoded)
+        self.assertIsNone(re.search(r"/Users/|https?://|Bearer\s+|sk-[A-Za-z0-9]", encoded))
+
+
+if __name__ == "__main__":
+    unittest.main()

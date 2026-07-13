@@ -6,10 +6,11 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
   createFileBinding,
+  bindExistingDoc,
   deleteFileBinding,
   listFileBindings,
 } from "@/lib/api";
-import type { FileBinding, LibraryFile } from "@/lib/api";
+import type { FileBinding, KbSelectableDoc, LibraryFile } from "@/lib/api";
 import { Loader2, Plus, Trash2 } from "lucide-react";
 import FileBindingPicker from "./FileBindingPicker";
 
@@ -65,6 +66,20 @@ export default function FileBindingsPanel({
     }
   }
 
+  async function handleBindKbDocument(document: KbSelectableDoc) {
+    setPickerOpen(false);
+    setActionLoading(document.doc_id);
+    try {
+      await bindExistingDoc(skillId, { doc_id: document.doc_id, enabled: true });
+      showToast("success", `已绑定: ${document.doc_title}`);
+      await loadBindings();
+    } catch (err) {
+      showToast("error", err instanceof Error ? err.message : "绑定失败");
+    } finally {
+      setActionLoading(null);
+    }
+  }
+
   function requestUnbind(bindingId: string) {
     setConfirmUnbindId(bindingId);
   }
@@ -89,6 +104,7 @@ export default function FileBindingsPanel({
   const boundFileIds = new Set(
     bindings.map((b) => b.file_id).filter(Boolean) as string[]
   );
+  const boundDocumentIds = new Set(bindings.map((binding) => binding.doc_id));
 
   return (
     <>
@@ -195,6 +211,9 @@ export default function FileBindingsPanel({
         onClose={() => setPickerOpen(false)}
         onSelect={handleBind}
         boundFileIds={boundFileIds}
+        boundDocumentIds={boundDocumentIds}
+        skillId={skillId}
+        onSelectKbDocument={handleBindKbDocument}
       />
     </>
   );

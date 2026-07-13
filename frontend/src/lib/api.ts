@@ -4901,6 +4901,7 @@ export type KbSelectableDoc = {
   created_at: string;
   already_bound: boolean;
   binding_id: string | null;
+  source_channel?: string | null;
 };
 
 export type KbBinding = {
@@ -4939,7 +4940,7 @@ export async function listSkillBindings(skillId: string): Promise<KbBinding[]> {
 
 export async function bindExistingDoc(
   skillId: string,
-  payload: { doc_id: string; binding_scope?: string; enabled?: boolean; priority?: number },
+  payload: { doc_id: string; binding_scope?: string; enabled?: boolean; priority?: number; binding_role?: "reference" | "sample" },
 ): Promise<KbBindingMutationResult> {
   return requestJson<KbBindingMutationResult>(`/skills/${skillId}/kb-bindings/bind`, {
     method: "POST",
@@ -8481,6 +8482,23 @@ export type DistilledDocumentVersion = {
   collection_content_hash?: string | null;
   created_at: string;
   activated_at?: string | null;
+  projected_kb_doc_id?: string | null;
+  projection_status?: "not_published" | "publishing" | "searchable" | "failed" | "superseded";
+  projection_searchable?: boolean;
+  projection_error?: string | null;
+};
+
+export type DistilledSkillKbProjectionResult = {
+  document_id: string;
+  version_id: string;
+  projected_kb_doc_id: string;
+  projection_hash: string;
+  item_count: number;
+  chunk_count: number;
+  status: "ready" | "searchable" | "failed";
+  dry_run: boolean;
+  already_applied: boolean;
+  error_code?: string;
 };
 
 function documentDistillationPath(runId: string, suffix = ""): string {
@@ -8498,6 +8516,17 @@ export async function listDistilledDocumentVersions(documentId: string): Promise
 export async function transitionDistilledDocumentVersion(documentId: string, versionId: string, action: "mark-in-review" | "activate" | "rollback" | "archive", payload: { apply: boolean; reason?: string; expected_current_version_id?: string | null }): Promise<DistilledDocumentVersion> {
   return requestJson(`/document-distillation/documents/${encodeURIComponent(documentId)}/versions/${encodeURIComponent(versionId)}/${action}`, {
     method: "POST", body: JSON.stringify(payload),
+  });
+}
+
+export async function publishDistilledVersionToSkillKb(
+  documentId: string,
+  versionId: string,
+  apply = false,
+): Promise<DistilledSkillKbProjectionResult> {
+  return requestJson(`/document-distillation/documents/${encodeURIComponent(documentId)}/versions/${encodeURIComponent(versionId)}/publish-skill-kb`, {
+    method: "POST",
+    body: JSON.stringify({ apply }),
   });
 }
 

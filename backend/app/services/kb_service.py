@@ -244,7 +244,7 @@ def _replace_kb_chunk_rows(
     now = utc_now_iso()
     external_payload: list[dict] = []
     for idx, chunk in enumerate(chunks):
-        chunk_id = f"{doc_id}::kb::{idx}"
+        chunk_id = str(chunk.get("chunk_id") or f"{doc_id}::kb::{idx}")
         text = str(chunk.get("text", ""))
         execute(
             conn,
@@ -1416,12 +1416,12 @@ def get_selectable_kb(conn, skill_id: str) -> list[dict]:
         conn,
         """
         SELECT d.doc_id, d.doc_title, d.doc_type, d.version_label,
-               d.index_status, d.created_at,
+               d.index_status, d.created_at, d.source_channel,
                skb.binding_id
         FROM kb_documents d
         LEFT JOIN skill_kb_bindings skb
           ON skb.doc_id = d.doc_id AND skb.skill_id = %s
-        WHERE d.index_status = 'success'
+        WHERE d.index_status = 'success' AND d.is_searchable = TRUE
         ORDER BY d.created_at DESC
         """,
         (skill_id,),
