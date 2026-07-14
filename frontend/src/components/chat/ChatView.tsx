@@ -199,6 +199,8 @@ interface ChatViewProps {
   documentInteractionMode?: DocumentInteractionMode;
   allowDocumentPicker?: boolean;
   onOpenDocumentPicker?: () => void;
+  initialDraft?: string;
+  documentFeedbackHrefBase?: string;
 }
 
 export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatView({
@@ -219,6 +221,8 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   documentInteractionMode = "none",
   allowDocumentPicker = false,
   onOpenDocumentPicker,
+  initialDraft,
+  documentFeedbackHrefBase,
 }, ref) {
   const documentMode = documentInteractionMode !== "none";
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -411,6 +415,13 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       setStreamError(err.message || "网络错误，请重试");
     },
   });
+
+  const initialDraftAppliedRef = useRef(false);
+  useEffect(() => {
+    if (initialDraftAppliedRef.current || !initialDraft?.trim()) return;
+    initialDraftAppliedRef.current = true;
+    setInput(initialDraft);
+  }, [initialDraft, setInput]);
 
   // Track chat status via ref to avoid stale closure in polling
   const statusRef = useRef(status);
@@ -1023,6 +1034,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                         documentMode={documentMode}
                         documentFeedbackEnabled={documentInteractionMode === "single_document_validation"}
                         documentAnswerEnvelope={documentAnswerEnvelope}
+                        documentFeedbackHrefBase={documentFeedbackHrefBase}
                         sessionId={sessionId}
                       />
                     );
@@ -1340,6 +1352,7 @@ const MessageBubble = React.memo(function MessageBubble({
   documentMode = false,
   documentFeedbackEnabled = false,
   documentAnswerEnvelope = null,
+  documentFeedbackHrefBase,
   sessionId,
 }: {
   message: Message;
@@ -1361,6 +1374,7 @@ const MessageBubble = React.memo(function MessageBubble({
   documentMode?: boolean;
   documentFeedbackEnabled?: boolean;
   documentAnswerEnvelope?: DocumentAnswerEnvelope | null;
+  documentFeedbackHrefBase?: string;
   sessionId: string;
 }) {
   const isUser = message.role === "user";
@@ -1573,6 +1587,7 @@ const MessageBubble = React.memo(function MessageBubble({
             envelope={documentAnswerEnvelope}
             feedbackEnabled={documentFeedbackEnabled}
             allowFullSource={documentFeedbackEnabled}
+            feedbackCaseHrefBase={documentFeedbackHrefBase}
           />
         ) : renderedMessageBlocks}
         {!isUser && fallbackHiddenPinnedRunDownloads.length > 0 ? (

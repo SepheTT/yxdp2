@@ -8378,6 +8378,7 @@ export type DocumentDistillationModel = {
 export type DocumentDistillationReviewItem = {
   item_id: string;
   item_type: string;
+  statement_text: string;
   subject: Record<string, unknown>;
   page_numbers: number[];
   evidence_count: number;
@@ -8434,7 +8435,8 @@ export type DocumentDistillationRepairRevision = {
 
 export type DocumentRepairEvidenceSelection =
   | { kind: "approved_ref"; item_id: string; ref_index: number }
-  | { kind: "structural_block"; structural_block_id: string };
+  | { kind: "structural_block"; structural_block_id: string }
+  | { kind: "candidate_ref"; candidate_item_id: string; expected_candidate_hash: string };
 
 export type DocumentRepairContext = {
   case: {
@@ -8588,8 +8590,165 @@ export type DistilledSkillKbProjectionResult = {
   actual_vector_count?: number | null;
 };
 
+export type DocumentWorkspaceRun = {
+  run_id: string;
+  document_id?: string | null;
+  source_title: string;
+  source_authority: string;
+  source_doc_type: string;
+  artifact_mode: string;
+  stage: string;
+  status: string;
+  next_action: string;
+  blocking_reasons: string[];
+  progress_percent: number;
+  review_ready?: boolean | null;
+  candidate_count: number;
+  decided_count: number;
+  accepted_count: number;
+  updated_at: string;
+  needs_attention: boolean;
+};
+
+export type DocumentWorkspaceSummary = {
+  document_id: string;
+  title: string;
+  source_authority: string;
+  current_version_id?: string | null;
+  current_version_number?: number | null;
+  current_run_id?: string | null;
+  active_run?: DocumentWorkspaceRun | null;
+  current_task: string;
+  pending_review_count: number;
+  open_feedback_count: number;
+  chat_status: "ready" | "not_published";
+  updated_at: string;
+};
+
+export type DocumentWorkspaceDetail = {
+  document: DistilledDocument & { source_authority?: string; logical_source_key?: string };
+  current_version?: DistilledDocumentVersion | null;
+  versions: DistilledDocumentVersion[];
+  runs: DocumentWorkspaceRun[];
+  active_run?: DocumentWorkspaceRun | null;
+  remediation_cases: DocumentDistillationRemediationCase[];
+  current_task: string;
+};
+
+export type DocumentRelatedCandidate = {
+  candidate_item_id: string;
+  statement_text: string;
+  item_type: string;
+  review_bucket: "approved" | "accept" | "revise" | "reject" | "unreviewed";
+  page_numbers: number[];
+  evidence_count: number;
+  candidate_hash: string;
+  matched_terms: string[];
+  match_score: number;
+  can_create_omission: boolean;
+};
+
 function documentDistillationPath(runId: string, suffix = ""): string {
   return `/document-distillation/runs/${encodeURIComponent(runId)}${suffix}`;
+}
+
+export async function getDocumentDistillationWorkspace(): Promise<{
+  documents: DocumentWorkspaceSummary[];
+  unregistered_runs: DocumentWorkspaceRun[];
+}> {
+  return requestJson("/document-distillation/workspace");
+}
+
+export async function getDocumentWorkspace(documentId: string): Promise<DocumentWorkspaceDetail> {
+  return requestJson(`/document-distillation/documents/${encodeURIComponent(documentId)}/workspace`);
+}
+
+export async function createDocumentDistillationIntake(payload: {
+  file: File;
+  source_title: string;
+  source_doc_type: string;
+  source_authority: string;
+  document_id?: string;
+  source_clearance: "cleared" | "local_only";
+  parse_strategy: "fast" | "vlm_ocr" | "force_vlm_ocr";
+  ocr_transmission_authorized: boolean;
+  model_transmission_authorized: boolean;
+  model_id: string;
+  reviewer_model_id?: string;
+  review_mode: "human_only" | "second_model_suggestion";
+}): Promise<{ document_id: string; run_id: string; source_title: string; stage: string; next_action: string }> {
+  const form = new FormData();
+  form.append("file", payload.file);
+  form.append("source_title", payload.source_title);
+  form.append("source_doc_type", payload.source_doc_type);
+  form.append("source_authority", payload.source_authority);
+  form.append("document_id", payload.document_id || "");
+  form.append("source_clearance", payload.source_clearance);
+  form.append("phi_attestation", "false");
+  form.append("parse_strategy", payload.parse_strategy);
+  form.append("ocr_transmission_authorized", String(payload.ocr_transmission_authorized));
+  form.append("model_transmission_authorized", String(payload.model_transmission_authorized));
+  form.append("model_id", payload.model_id);
+  form.append("reviewer_model_id", payload.reviewer_model_id || "");
+  form.append("review_mode", payload.review_mode);
+  return requestFormData("/document-distillation/intakes", form);
+}
+
+export async function registerDocumentDistillationRun(runId: string, documentId?: string): Promise<{ document: DistilledDocument }> {
+  return requestJson(documentDistillationPath(runId, "/register-document"), {
+    method: "POST",
+    body: JSON.stringify({ document_id: documentId || null }),
+  });
+}
+
+export async function publishReviewedDocumentVersion(
+  documentId: string,
+  runId: string,
+  payload: {
+    apply?: boolean;
+    expected_current_version_id?: string | null;
+    expected_scope_hash?: string;
+    expected_decisions_hash?: string;
+  },
+): Promise<Record<string, unknown>> {
+  return requestJson(`/document-distillation/documents/${encodeURIComponent(documentId)}/runs/${encodeURIComponent(runId)}/publish-reviewed-version`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function listDocumentRemediationCases(documentId: string): Promise<{ document_id: string; cases: DocumentDistillationRemediationCase[] }> {
+  return requestJson(`/document-distillation/documents/${encodeURIComponent(documentId)}/remediation-cases`);
+}
+
+export async function listDocumentRelatedCandidates(
+  documentId: string,
+  caseId: string,
+  query = "",
+): Promise<{ document_id: string; case_id: string; run_id: string; items: DocumentRelatedCandidate[]; buckets: Record<string, number> }> {
+  const suffix = query ? `?q=${encodeURIComponent(query)}` : "";
+  return requestJson(`/document-distillation/documents/${encodeURIComponent(documentId)}/remediation-cases/${encodeURIComponent(caseId)}/related-candidates${suffix}`);
+}
+
+export async function redistillDocumentRemediationCase(
+  documentId: string,
+  caseId: string,
+  payload: { mode: "related" | "full"; selected_structure_node_ids?: string[] },
+): Promise<Record<string, unknown>> {
+  return requestJson(`/document-distillation/documents/${encodeURIComponent(documentId)}/remediation-cases/${encodeURIComponent(caseId)}/redistill`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function createDocumentRetestSession(
+  documentId: string,
+  caseId: string,
+): Promise<ChatSession & { case_id: string; question_text: string }> {
+  return requestJson(`/document-distillation/documents/${encodeURIComponent(documentId)}/remediation-cases/${encodeURIComponent(caseId)}/retest-session`, {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
 }
 
 export async function listDistilledDocuments(currentOnly = false): Promise<{ documents: DistilledDocument[] }> {

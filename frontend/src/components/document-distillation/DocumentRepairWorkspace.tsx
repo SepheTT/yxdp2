@@ -69,9 +69,9 @@ function repairTypeLabel(value: string): string {
 }
 
 function selectionKey(selection: DocumentRepairEvidenceSelection): string {
-  return selection.kind === "approved_ref"
-    ? `approved:${selection.item_id}:${selection.ref_index}`
-    : `block:${selection.structural_block_id}`;
+  if (selection.kind === "approved_ref") return `approved:${selection.item_id}:${selection.ref_index}`;
+  if (selection.kind === "candidate_ref") return `candidate:${selection.candidate_item_id}:${selection.expected_candidate_hash}`;
+  return `block:${selection.structural_block_id}`;
 }
 
 function hasSelection(selections: DocumentRepairEvidenceSelection[], candidate: DocumentRepairEvidenceSelection): boolean {
@@ -91,16 +91,18 @@ export function DocumentRepairWorkspace({
   runId,
   currentUserId,
   cases,
+  initialCaseId,
   onChanged,
   onNotice,
 }: {
   runId: string;
   currentUserId: string;
   cases: DocumentDistillationRemediationCase[];
+  initialCaseId?: string;
   onChanged: () => Promise<void>;
   onNotice: (notice: Notice) => void;
 }) {
-  const [selectedCaseId, setSelectedCaseId] = useState("");
+  const [selectedCaseId, setSelectedCaseId] = useState(initialCaseId || "");
   const [context, setContext] = useState<DocumentRepairContext | null>(null);
   const [busy, setBusy] = useState(false);
   const [triageAction, setTriageAction] = useState<TriageAction>("knowledge_repair");
@@ -141,6 +143,13 @@ export function DocumentRepairWorkspace({
     void loadContext(next);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedCase?.case_id]);
+
+  useEffect(() => {
+    if (initialCaseId && cases.some((item) => item.case_id === initialCaseId)) {
+      setSelectedCaseId(initialCaseId);
+      setContext(null);
+    }
+  }, [cases, initialCaseId]);
 
   const revisions = context?.repair_revisions || [];
   const activeRevision = revisions.find((revision) => NONTERMINAL.has(revision.status)) || revisions[0] || null;

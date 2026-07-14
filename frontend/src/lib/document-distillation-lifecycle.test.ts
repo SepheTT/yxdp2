@@ -22,6 +22,9 @@ assert.ok(chat.includes("此会话使用的是历史版本，不能继续提问"
 assert.ok(!chat.includes("问已审核文档"));
 assert.ok(!chat.includes('<select className="h-8 min-w-52'));
 assert.ok(chat.includes("distilled_document_set_qa") && chat.includes("multi_document_qa"));
+assert.ok(chat.includes("documentFeedbackHrefBase") && chat.includes("?tab=feedback&case="));
+assert.ok(chat.includes('user?.role === "admin"'));
+assert.ok(chat.includes("document-retest-draft:"));
 assert.ok(chatInput.includes('data-testid="document-set-picker-trigger"'));
 assert.ok(documentSetPicker.includes("选择 1–5 份当前版本文档"));
 assert.ok(!chat.includes("所有文档"));

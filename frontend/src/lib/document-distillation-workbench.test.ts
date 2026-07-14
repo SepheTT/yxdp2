@@ -85,30 +85,37 @@ test("detects forbidden source text response keys recursively", () => {
   );
 });
 
-test("admin page declares exactly one primary action element", () => {
+test("document-first workspace removes internal identifiers and duplicate approval", () => {
   const here = fileURLToPath(new URL(".", import.meta.url));
   const pageSource = readFileSync(
     new URL("../app/(admin)/document-distillation/page.tsx", `file://${here}`).pathname,
     "utf8",
   );
-  const matches = pageSource.match(/data-testid="primary-action"/g) ?? [];
-  assert.equal(matches.length, 1);
+  const intakeSource = readFileSync(
+    new URL("../components/document-distillation/DocumentDistillationIntakeDialog.tsx", `file://${here}`).pathname,
+    "utf8",
+  );
+  const detailSource = readFileSync(
+    new URL("../app/(admin)/document-distillation/documents/[documentId]/page.tsx", `file://${here}`).pathname,
+    "utf8",
+  );
+  const reviewSource = readFileSync(
+    new URL("../components/document-distillation/DocumentContentReview.tsx", `file://${here}`).pathname,
+    "utf8",
+  );
+  assert.equal((intakeSource.match(/data-testid="primary-action"/g) ?? []).length, 1);
+  assert.doesNotMatch(pageSource, /运行标识|runId|collection_id|manifest_id/);
   assert.doesNotMatch(pageSource, /source_manifest/);
   assert.doesNotMatch(pageSource, /source_packet_text/);
   assert.doesNotMatch(pageSource, /model_profile/);
   assert.doesNotMatch(pageSource, /broader_run_status/);
-  assert.doesNotMatch(pageSource, /已完成，默认 dry-run 未提交写入/);
-  assert.match(pageSource, /加载已有运行/);
-  assert.match(pageSource, /模型建议：/);
-  assert.match(pageSource, /不能批准知识/);
-  assert.match(pageSource, /已对照原 PDF 核实当前证据页码与内容/);
-  assert.match(pageSource, /pdf_spot_check_passed/);
-  assert.doesNotMatch(pageSource, /placeholder="collection_id"/);
-  assert.doesNotMatch(pageSource, />暂存预检<\/Button>/);
-  assert.doesNotMatch(pageSource, />审批预检<\/Button>/);
-  assert.match(pageSource, /主按钮只推进当前下一步/);
-  assert.match(pageSource, /保存中/);
-  assert.match(pageSource, /保存失败/);
+  assert.match(pageSource, /文档与当前任务|文档知识工作台/);
+  assert.match(detailSource, /概览.*内容审核.*问题反馈.*版本与使用/s);
+  assert.match(reviewSource, /statement_text/);
+  assert.match(reviewSource, /pdf_spot_check_passed/);
+  assert.match(reviewSource, /发布.*条已接受知识/);
+  assert.doesNotMatch(reviewSource, /selectedApprovalIds|批准所选/);
+  assert.equal((reviewSource.match(/data-testid="review-primary-action"/g) ?? []).length, 1);
 });
 
 test("success messages distinguish file writes, dry runs, and read-only actions", () => {

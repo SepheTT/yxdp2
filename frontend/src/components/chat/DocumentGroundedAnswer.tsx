@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import {
   Check,
   ChevronDown,
@@ -140,9 +141,10 @@ function SourceCard({ sessionId, messageId, kind, source, allowFullSource = true
 type FeedbackBarProps = {
   sessionId: string;
   envelope: DocumentAnswerEnvelope;
+  feedbackCaseHrefBase?: string;
 };
 
-function FeedbackBar({ sessionId, envelope }: FeedbackBarProps) {
+function FeedbackBar({ sessionId, envelope, feedbackCaseHrefBase }: FeedbackBarProps) {
   const [feedback, setFeedback] = useState<DocumentFeedbackState | null>(envelope.feedback || null);
   const [formOpen, setFormOpen] = useState(false);
   const [issueType, setIssueType] = useState(envelope.feedback?.issue_type || "citation_mismatch");
@@ -248,13 +250,16 @@ function FeedbackBar({ sessionId, envelope }: FeedbackBarProps) {
         </Tooltip>
         {saving ? <Loader2 className="ml-1 size-3.5 animate-spin text-muted-foreground" /> : null}
         {activeReaction === "down" ? (
-          <button
-            type="button"
-            className="ml-1 text-xs font-medium text-primary hover:underline"
-            onClick={() => setFormOpen((value) => !value)}
-          >
-            修改反馈
-          </button>
+          <>
+            <button
+              type="button"
+              className="ml-1 text-xs font-medium text-primary hover:underline"
+              onClick={() => setFormOpen((value) => !value)}
+            >
+              修改反馈
+            </button>
+            {feedbackCaseHrefBase && feedback?.remediation_case_id ? <Link className="ml-2 text-xs font-medium text-primary hover:underline" href={`${feedbackCaseHrefBase}${encodeURIComponent(feedback.remediation_case_id)}`}>查看处理进度</Link> : null}
+          </>
         ) : null}
       </div>
 
@@ -315,11 +320,13 @@ export function DocumentGroundedAnswerCard({
   envelope,
   feedbackEnabled = true,
   allowFullSource = true,
+  feedbackCaseHrefBase,
 }: {
   sessionId: string;
   envelope: DocumentAnswerEnvelope;
   feedbackEnabled?: boolean;
   allowFullSource?: boolean;
+  feedbackCaseHrefBase?: string;
 }) {
   const { answer } = envelope;
   const approved = answer.answer_status === "covered_by_approved_knowledge";
@@ -437,7 +444,7 @@ export function DocumentGroundedAnswerCard({
         </div>
       ) : null}
 
-      {feedbackEnabled ? <FeedbackBar sessionId={sessionId} envelope={envelope} /> : null}
+      {feedbackEnabled ? <FeedbackBar sessionId={sessionId} envelope={envelope} feedbackCaseHrefBase={feedbackCaseHrefBase} /> : null}
     </div>
   );
 }

@@ -17,6 +17,7 @@ from app.services.document_distillation_repair_service import (
     stage_repair_revision,
     triage_remediation_case,
 )
+from app.services.document_distillation_pipeline import candidate_item_hash
 from app.services.knowledge_item_service import _preserve_existing_item_review_state, _upsert_capsule, _upsert_item, apply_knowledge_item_review_decisions, build_approved_source_grounding_candidates, compute_item_hash, compute_knowledge_staging_collection_hash_v3a1b1, utc_now_iso
 from app.skills_runtime.structured_asset_provenance import quote_hash
 from backend.tests.support.pg_temp_schema import set_up_temp_pg_schema, tear_down_temp_pg_schema
@@ -266,6 +267,80 @@ class DocumentDistillationRepairServiceTests(unittest.TestCase):
                         conn,
                         case_id=self.case_id,
                         payload={"repair_type":"claim_correction","target_item_id":"old-item","claim_text":"Unsafe","evidence_selections":[{"kind":"structural_block","structural_block_id":"bib-block"}]},
+                        run_dir=run_dir,
+                        user_id="author",
+                    )
+                conn.rollback()
+
+    def test_candidate_evidence_is_reloaded_and_hash_guarded(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp) / "run"
+            run_dir.mkdir()
+            text = "Verified recommendation paragraph for a missing item."
+            ref = {
+                "doc_id": "doc",
+                "doc_title": "Guideline",
+                "source_chunk_id": "rec-block",
+                "page_no": 3,
+                "paragraph_id": "p3",
+                "section": "3",
+                "source_role": "recommendation",
+                "quote_text": text,
+                "quote_hash": quote_hash(text),
+                "owner_type": "recommendation",
+                "owner_id": "candidate-1",
+                "source_type": "guideline",
+            }
+            candidate = {
+                "item_id": "candidate-1",
+                "item_type": "recommendation",
+                "subject": {"topic": "monitoring"},
+                "claim_text": "A missing reviewed recommendation.",
+                "normalized_payload": {},
+                "condition_expression": {},
+                "required_facts": [],
+                "source_refs": [ref],
+                "max_execution_class": "support_only",
+                "usage_tags": ["source_rag"],
+            }
+            (run_dir / "source_manifest.json").write_text(json.dumps({"source_id": "doc", "run_id": "run", "artifact_mode": "scope_driven_v1"}), encoding="utf-8")
+            (run_dir / "knowledge_item_drafts.json").write_text(json.dumps({"items": [candidate]}), encoding="utf-8")
+            for name, payload in (
+                ("evidence_capsule_drafts.json", {"capsules": []}),
+                ("usage_routing_report.json", {"routes": []}),
+                ("reviewer_pack.json", {"items": []}),
+            ):
+                (run_dir / name).write_text(json.dumps(payload), encoding="utf-8")
+            (run_dir / "structural_packet.json").write_text(json.dumps({"blocks": [{"block_id": "rec-block", "source_role": "recommendation", "text": text}]}), encoding="utf-8")
+            (run_dir / "structure_map.json").write_text(json.dumps({"nodes": [{"structure_node_id": "node-1", "status": "accounted", "structural_block_ids": ["rec-block"]}]}), encoding="utf-8")
+            (run_dir / "scope_contract.json").write_text(json.dumps({"selected_structure_node_ids": ["node-1"]}), encoding="utf-8")
+            expected = candidate_item_hash(candidate)
+            with get_conn() as conn:
+                revision = create_typed_repair_revision(
+                    conn,
+                    case_id=self.case_id,
+                    payload={
+                        "repair_type": "omission",
+                        "claim_text": candidate["claim_text"],
+                        "knowledge_category": "recommendation",
+                        "evidence_selections": [{"kind": "candidate_ref", "candidate_item_id": "candidate-1", "expected_candidate_hash": expected}],
+                    },
+                    run_dir=run_dir,
+                    user_id="author",
+                )
+                self.assertEqual("awaiting_review", revision["status"])
+                candidate["claim_text"] = "Drifted candidate statement."
+                (run_dir / "knowledge_item_drafts.json").write_text(json.dumps({"items": [candidate]}), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "repair_candidate_hash_mismatch"):
+                    create_typed_repair_revision(
+                        conn,
+                        case_id=self.case_id,
+                        payload={
+                            "repair_type": "omission",
+                            "claim_text": candidate["claim_text"],
+                            "knowledge_category": "recommendation",
+                            "evidence_selections": [{"kind": "candidate_ref", "candidate_item_id": "candidate-1", "expected_candidate_hash": expected}],
+                        },
                         run_dir=run_dir,
                         user_id="author",
                     )

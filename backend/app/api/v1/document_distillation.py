@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import json
 import re
+import secrets
+import shutil
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal, Optional
 
@@ -19,6 +22,7 @@ from app.services.document_distillation_pipeline import (
     bind_model_authorization,
     confirm_distillation_scope,
     create_run_manifest,
+    bind_document_governance,
     enqueue_document_distillation,
     human_decision_progress,
     load_structure_artifacts,
@@ -61,6 +65,17 @@ from app.services.document_distillation_lifecycle_service import (
     activate_version, archive_version, compare_versions, create_document,
     get_document, list_documents, list_events, list_versions, mark_in_review,
     register_version, resolve_chat_context, resolve_document_set_chat_context,
+)
+from app.services.document_distillation_workspace_service import (
+    get_document_workspace,
+    list_document_remediation_cases,
+    list_workspace_documents,
+)
+from app.services.document_distillation_publish_service import publish_reviewed_distillation_version
+from app.services.document_distillation_followup_service import (
+    create_related_redistillation_run,
+    create_retest_session,
+    list_related_candidates,
 )
 from app.services.document_distillation_skill_projection_service import project_current_version_to_skill_kb
 from app.services.upload_service import resolve_uploaded_file_id, save_uploaded_files
@@ -194,10 +209,12 @@ class RemediationTriageRequest(BaseModel):
 class RepairEvidenceSelection(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    kind: Literal["approved_ref", "structural_block"]
+    kind: Literal["approved_ref", "structural_block", "candidate_ref"]
     item_id: Optional[str] = None
     ref_index: Optional[int] = None
     structural_block_id: Optional[str] = None
+    candidate_item_id: Optional[str] = None
+    expected_candidate_hash: Optional[str] = None
 
 
 class TypedRepairProposalRequest(BaseModel):
@@ -228,6 +245,34 @@ class ApproveAndActivateRepairRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     note: str = ""
+
+
+class RegisterRunDocumentRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    document_id: Optional[str] = None
+
+
+class PublishReviewedVersionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    apply: bool = False
+    expected_current_version_id: Optional[str] = None
+    expected_scope_hash: Optional[str] = None
+    expected_decisions_hash: Optional[str] = None
+
+
+class RedistillRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Literal["related", "full"] = "related"
+    selected_structure_node_ids: list[str] = Field(default_factory=list)
+
+
+class RetestSessionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    model_name: Optional[str] = None
 
 
 def _repair_revision_summary(row: dict[str, Any]) -> dict[str, Any]:
@@ -266,6 +311,11 @@ def _resolve_run_dir(run_id: str) -> Path:
     except ValueError as exc:
         raise _api_error(403, "run_path_forbidden") from exc
     return run_dir
+
+
+def _new_run_id() -> str:
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d")
+    return f"distill-{stamp}-{secrets.token_hex(5)}"
 
 
 def _relative_to_repo(path: Path) -> str:
@@ -370,6 +420,17 @@ def _map_exception(exc: Exception) -> HTTPException:
         "repair_knowledge_review_blocked",
         "repair_reviewer_not_independent",
         "repair_evidence_block_hash_mismatch",
+        "repair_candidate_hash_mismatch",
+        "repair_candidate_already_accepted",
+        "repair_candidate_already_approved",
+        "repair_candidate_document_mismatch",
+        "distilled_publish_scope_drift",
+        "distilled_publish_decision_drift",
+        "distilled_publish_accepted_count_mismatch",
+        "distilled_publish_knowledge_review_blocked",
+        "distilled_run_already_registered",
+        "redistill_related_scope_required",
+        "remediation_case_not_redistill",
     }:
         return _api_error(409, text)
     if text.endswith("_not_found") or text.endswith("_missing"):
@@ -397,6 +458,7 @@ def _map_exception(exc: Exception) -> HTTPException:
         "repair_evidence_block_unsafe",
         "repair_retraction_evidence_forbidden",
         "repair_retraction_source_refs_forbidden",
+        "redistill_mode_invalid",
     }:
         return _api_error(400, text)
     if text.startswith("distilled_") or text.startswith("document_version_") or text.startswith("repair_version_"):
@@ -441,6 +503,181 @@ def _map_exception(exc: Exception) -> HTTPException:
 
 def _ok(payload: Any) -> dict[str, Any]:
     return ok(_sanitize_payload(payload))
+
+
+@router.get("/workspace")
+def api_document_distillation_workspace(
+    _current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    del _current_user
+    try:
+        with get_conn() as conn:
+            return _ok(list_workspace_documents(conn, WORKBENCH_ROOT))
+    except Exception as exc:  # noqa: BLE001
+        raise _map_exception(exc) from exc
+
+
+@router.get("/documents/{document_id}/workspace")
+def api_document_distillation_document_workspace(
+    document_id: str,
+    _current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    del _current_user
+    try:
+        with get_conn() as conn:
+            return _ok(get_document_workspace(conn, document_id, WORKBENCH_ROOT))
+    except Exception as exc:  # noqa: BLE001
+        raise _map_exception(exc) from exc
+
+
+@router.get("/documents/{document_id}/remediation-cases")
+def api_document_distillation_document_remediation_cases(
+    document_id: str,
+    _current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    del _current_user
+    try:
+        with get_conn() as conn:
+            return _ok({"document_id": document_id, "cases": list_document_remediation_cases(conn, document_id)})
+    except Exception as exc:  # noqa: BLE001
+        raise _map_exception(exc) from exc
+
+
+@router.post("/intakes")
+def api_document_distillation_intake(
+    file: UploadFile = File(...),
+    source_title: str = Form(...),
+    source_doc_type: str = Form("other"),
+    source_authority: str = Form("unknown"),
+    document_id: str = Form(""),
+    source_clearance: str = Form("local_only"),
+    phi_attestation: bool = Form(False),
+    parse_strategy: str = Form("fast"),
+    ocr_transmission_authorized: bool = Form(False),
+    model_transmission_authorized: bool = Form(False),
+    model_id: str = Form(""),
+    reviewer_model_id: str = Form(""),
+    review_mode: str = Form("human_only"),
+    current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    suffix = Path(file.filename or "").suffix.lower()
+    if suffix not in {".pdf", ".docx", ".md", ".txt"}:
+        raise _api_error(400, "source_type_unsupported")
+    if source_clearance == "blocked":
+        raise _api_error(403, "source_clearance_blocked")
+    if phi_attestation:
+        raise _api_error(403, "phi_input_forbidden")
+    run_id = _new_run_id()
+    run_dir = _resolve_run_dir(run_id)
+    try:
+        with get_conn() as conn:
+            result = save_uploaded_files(
+                conn,
+                files=[file],
+                user_id=current_user.user_id,
+                source_channel="document_distillation",
+                visibility_scope="user",
+                owner_user_id=current_user.user_id,
+                check_extension=True,
+            )
+            file_id = resolve_uploaded_file_id(result)
+            row = fetch_one(conn, "SELECT * FROM files WHERE file_id=%s", (file_id,))
+            if not row:
+                raise DocumentDistillationError("source_file_not_found")
+            parent_version_id: str | None = None
+            if document_id.strip():
+                document = get_document(conn, document_id.strip(), lock=True)
+                current = fetch_one(
+                    conn,
+                    "SELECT version_id FROM distilled_document_versions WHERE document_id=%s AND lifecycle_status='current' FOR UPDATE",
+                    (document["document_id"],),
+                )
+                parent_version_id = str((current or {}).get("version_id") or "") or None
+            else:
+                logical_source_key = f"source-file:{row.get('file_sha256') or file_id}"
+                document = create_document(
+                    conn,
+                    title=source_title.strip() or str(row.get("original_name") or "未命名文档"),
+                    owner_user_id=current_user.user_id,
+                    source_authority=source_authority.strip() or "unknown",
+                    logical_source_key=logical_source_key,
+                )
+            manifest = create_run_manifest(
+                run_dir,
+                file_row=row,
+                source_title=source_title,
+                source_doc_type=source_doc_type,
+                source_authority=source_authority,
+                source_clearance=source_clearance,
+                phi_attestation=phi_attestation,
+                parse_strategy=parse_strategy,
+                ocr_transmission_authorized=ocr_transmission_authorized,
+                model_transmission_authorized=model_transmission_authorized,
+                model_id=model_id,
+                reviewer_model_id=reviewer_model_id,
+                review_mode=review_mode,
+                created_by=current_user.user_id,
+            )
+            bind_document_governance(
+                run_dir,
+                document_id=str(document["document_id"]),
+                logical_source_key=str(document["logical_source_key"]),
+                parent_version_id=parent_version_id,
+            )
+            bind_model_authorization(run_dir)
+            conn.commit()
+        return _ok(
+            {
+                "document_id": document["document_id"],
+                "run_id": run_id,
+                "source_title": manifest["source_title"],
+                "stage": "prepared",
+                "next_action": "preflight",
+            }
+        )
+    except Exception as exc:  # noqa: BLE001
+        if run_dir.exists():
+            shutil.rmtree(run_dir, ignore_errors=True)
+        raise _map_exception(exc) from exc
+
+
+@router.post("/runs/{run_id}/register-document")
+def api_document_distillation_register_run_document(
+    run_id: str,
+    payload: RegisterRunDocumentRequest,
+    current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    run_dir = _resolve_run_dir(run_id)
+    try:
+        manifest = load_pipeline_manifest(run_dir)
+        with get_conn() as conn:
+            parent_version_id: str | None = None
+            if payload.document_id:
+                document = get_document(conn, payload.document_id, lock=True)
+                current = fetch_one(
+                    conn,
+                    "SELECT version_id FROM distilled_document_versions WHERE document_id=%s AND lifecycle_status='current' FOR UPDATE",
+                    (document["document_id"],),
+                )
+                parent_version_id = str((current or {}).get("version_id") or "") or None
+            else:
+                document = create_document(
+                    conn,
+                    title=str(manifest.get("source_title") or run_id),
+                    owner_user_id=current_user.user_id,
+                    source_authority=str(manifest.get("source_authority") or "unknown"),
+                    logical_source_key=f"source-file:{manifest.get('source_file_sha256') or manifest.get('source_file_id')}",
+                )
+            binding = bind_document_governance(
+                run_dir,
+                document_id=str(document["document_id"]),
+                logical_source_key=str(document["logical_source_key"]),
+                parent_version_id=parent_version_id,
+            )
+            conn.commit()
+        return _ok({"run_id": run_id, "document": document, "binding": binding})
+    except Exception as exc:  # noqa: BLE001
+        raise _map_exception(exc) from exc
 
 
 @router.get("/runs/{run_id}/status")
@@ -962,6 +1199,35 @@ def api_publish_distilled_version_to_skill_kb(
         raise _map_exception(exc) from exc
 
 
+@router.post("/documents/{document_id}/runs/{run_id}/publish-reviewed-version")
+def api_publish_reviewed_distillation_version(
+    document_id: str,
+    run_id: str,
+    payload: PublishReviewedVersionRequest,
+    current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    try:
+        with get_conn() as conn:
+            result = publish_reviewed_distillation_version(
+                conn,
+                document_id=document_id,
+                run_dir=_resolve_run_dir(run_id),
+                actor_user_id=current_user.user_id,
+                expected_current_version_id=payload.expected_current_version_id,
+                expected_scope_hash=payload.expected_scope_hash,
+                expected_decisions_hash=payload.expected_decisions_hash,
+            )
+            if payload.apply:
+                conn.commit()
+                result.update({"committed": True, "rolled_back": False, "dry_run": False})
+            else:
+                conn.rollback()
+                result.update({"committed": False, "rolled_back": True, "dry_run": True, "writes_db": False})
+        return _ok(result)
+    except Exception as exc:  # noqa: BLE001
+        raise _map_exception(exc) from exc
+
+
 @router.get("/documents/{document_id}/version-events")
 def api_distilled_version_events(document_id: str, _current_user: CurrentUser = Depends(require_role("admin"))) -> dict[str, Any]:
     try:
@@ -977,6 +1243,92 @@ def api_create_current_document_chat(document_id: str, payload: CreateDocumentCh
             session = create_session(conn, user_id=current_user.user_id, title=f"问文档：{context['document_title']}", model_name=payload.model_name, document_context=context)
         return _ok(session)
     except Exception as exc: raise _map_exception(exc) from exc
+
+
+@router.get("/documents/{document_id}/remediation-cases/{case_id}/related-candidates")
+def api_document_distillation_related_candidates(
+    document_id: str,
+    case_id: str,
+    q: str = Query(default=""),
+    _current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    del _current_user
+    try:
+        with get_conn() as conn:
+            case = fetch_one(
+                conn,
+                """SELECT c.run_id FROM document_distillation_remediation_cases c
+                   JOIN distilled_document_versions v ON v.version_id=c.version_id
+                   WHERE c.case_id=%s AND v.document_id=%s""",
+                (case_id, document_id),
+            )
+            if not case:
+                raise ValueError("remediation_case_not_found")
+            result = list_related_candidates(
+                conn,
+                document_id=document_id,
+                case_id=case_id,
+                run_dir=_resolve_run_dir(str(case["run_id"])),
+                query=q,
+            )
+            conn.rollback()
+        return _ok(result)
+    except Exception as exc:  # noqa: BLE001
+        raise _map_exception(exc) from exc
+
+
+@router.post("/documents/{document_id}/remediation-cases/{case_id}/redistill")
+def api_document_distillation_redistill(
+    document_id: str,
+    case_id: str,
+    payload: RedistillRequest,
+    current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    new_run_id = _new_run_id()
+    new_run_dir = _resolve_run_dir(new_run_id)
+    try:
+        with get_conn() as conn:
+            case = fetch_one(conn, "SELECT run_id FROM document_distillation_remediation_cases WHERE case_id=%s", (case_id,))
+            if not case:
+                raise ValueError("remediation_case_not_found")
+            result = create_related_redistillation_run(
+                conn,
+                document_id=document_id,
+                case_id=case_id,
+                parent_run_dir=_resolve_run_dir(str(case["run_id"])),
+                new_run_dir=new_run_dir,
+                mode=payload.mode,
+                selected_structure_node_ids=payload.selected_structure_node_ids,
+                created_by=current_user.user_id,
+            )
+            conn.commit()
+        return _ok(result)
+    except Exception as exc:  # noqa: BLE001
+        if new_run_dir.exists():
+            shutil.rmtree(new_run_dir, ignore_errors=True)
+        raise _map_exception(exc) from exc
+
+
+@router.post("/documents/{document_id}/remediation-cases/{case_id}/retest-session")
+def api_document_distillation_retest_session(
+    document_id: str,
+    case_id: str,
+    payload: RetestSessionRequest,
+    current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    try:
+        with get_conn() as conn:
+            result = create_retest_session(
+                conn,
+                document_id=document_id,
+                case_id=case_id,
+                user_id=current_user.user_id,
+                model_name=payload.model_name,
+            )
+            conn.commit()
+        return _ok(result)
+    except Exception as exc:  # noqa: BLE001
+        raise _map_exception(exc) from exc
 
 
 @router.post("/document-set/chat-session")

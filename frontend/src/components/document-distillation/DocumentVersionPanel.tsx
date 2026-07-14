@@ -17,10 +17,10 @@ function projectionLabel(version: DistilledDocumentVersion): string {
   return projectionLabels[version.projection_status || "not_published"];
 }
 
-export function DocumentVersionPanel() {
+export function DocumentVersionPanel({ documentId: fixedDocumentId }: { documentId?: string } = {}) {
   const router = useRouter();
   const [documents, setDocuments] = useState<DistilledDocument[]>([]);
-  const [documentId, setDocumentId] = useState("");
+  const [documentId, setDocumentId] = useState(fixedDocumentId || "");
   const [versions, setVersions] = useState<DistilledDocumentVersion[]>([]);
   const [busy, setBusy] = useState(false);
   const [publishingVersionId, setPublishingVersionId] = useState("");
@@ -30,11 +30,11 @@ export function DocumentVersionPanel() {
   async function refresh(target = documentId) {
     const docs = await listDistilledDocuments();
     setDocuments(docs.documents);
-    const next = target || docs.documents[0]?.document_id || "";
+    const next = fixedDocumentId || target || docs.documents[0]?.document_id || "";
     setDocumentId(next);
     setVersions(next ? (await listDistilledDocumentVersions(next)).versions : []);
   }
-  useEffect(() => { void refresh(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { void refresh(fixedDocumentId || ""); }, [fixedDocumentId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const primary = versions.find((v) => v.lifecycle_status === "staged") || versions.find((v) => v.lifecycle_status === "in_review");
   async function runPrimary() {
@@ -66,11 +66,11 @@ export function DocumentVersionPanel() {
 
   return <section className="border-b bg-surface px-5 py-4" data-testid="document-version-panel">
     <div className="flex flex-wrap items-end gap-3">
-      <label className="min-w-64 text-xs text-muted-foreground">知识文档
+      {!fixedDocumentId ? <label className="min-w-64 text-xs text-muted-foreground">知识文档
         <select className="mt-1 h-9 w-full rounded-md border bg-background px-3 text-sm text-foreground" value={documentId} onChange={(e) => { setDocumentId(e.target.value); void refresh(e.target.value); }}>
           <option value="">尚无已登记文档</option>{documents.map((doc) => <option key={doc.document_id} value={doc.document_id}>{doc.title}</option>)}
         </select>
-      </label>
+      </label> : <div><div className="text-xs text-muted-foreground">版本生命周期</div><div className="mt-1 text-sm font-medium">{selected?.title || "当前文档"}</div></div>}
       <div className="flex-1" />
       {primary ? <Button data-testid="version-primary-action" onClick={() => void runPrimary()} disabled={busy}>{primary.lifecycle_status === "staged" ? <CheckCircle2 className="mr-2 size-4" /> : <History className="mr-2 size-4" />}{primary.lifecycle_status === "staged" ? "进入审核" : "启用此版本"}</Button> : null}
     </div>
