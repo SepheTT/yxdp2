@@ -85,6 +85,76 @@ class DocumentDistillationApiTests(unittest.TestCase):
         self.assertNotIn("proposal_json", encoded)
         self.assertNotIn("decision_json", encoded)
         self.assertNotIn("private", encoded)
+
+    def test_typed_repair_rejects_client_supplied_source_text_before_service(self) -> None:
+        response = _client().post(
+            "/api/v1/document-distillation/runs/repair-run/remediation-cases/case-1/repair-revisions",
+            json={
+                "repair_type": "claim_correction",
+                "target_item_id": "item-1",
+                "claim_text": "Corrected statement",
+                "evidence_selections": [{"kind": "approved_ref", "item_id": "item-1", "ref_index": 0}],
+                "quote_text": "client supplied source must be rejected",
+            },
+        )
+        self.assertEqual(400, response.status_code, response.text)
+        self.assertEqual("repair_request_invalid", response.json()["detail"]["code"])
+
+    def test_repair_context_keeps_full_source_text_but_not_internal_quote_keys(self) -> None:
+        conn = MagicMock()
+        conn_ctx = MagicMock()
+        conn_ctx.__enter__.return_value = conn
+        context = {
+            "case": {"case_id": "case-1", "status": "reported"},
+            "question_text": "Question",
+            "answer_text": "Answer",
+            "target_items": [{"statement_text": "Knowledge", "source_refs": [{"source_text": "Complete verified source paragraph"}]}],
+            "structural_candidates": [],
+            "repair_revisions": [],
+        }
+        with patch.object(api, "get_conn", return_value=conn_ctx), patch.object(
+            api,
+            "load_remediation_repair_context",
+            return_value=context,
+        ), patch.object(api, "fetch_one", return_value={"run_id": "repair-run"}):
+            response = _client().get(
+                "/api/v1/document-distillation/runs/repair-run/remediation-cases/case-1/repair-context"
+            )
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertIn("Complete verified source paragraph", response.text)
+        self.assertNotIn("quote_text", response.text)
+        conn.rollback.assert_called_once()
+
+    def test_approve_and_activate_commits_knowledge_then_refreshes_projection(self) -> None:
+        knowledge_conn = MagicMock()
+        projection_conn = MagicMock()
+        first_ctx = MagicMock(); first_ctx.__enter__.return_value = knowledge_conn
+        second_ctx = MagicMock(); second_ctx.__enter__.return_value = projection_conn
+        activation = {
+            "repair_revision_id": "repair-rev-1",
+            "status": "activated",
+            "projection_previously_published": True,
+            "document_id": "doc-1",
+            "version_id": "version-1",
+        }
+        with patch.object(api, "get_conn", side_effect=[first_ctx, second_ctx]), patch.object(
+            api,
+            "approve_and_activate_repair_revision",
+            return_value=activation,
+        ), patch.object(api, "fetch_one", return_value={"run_id": "repair-run"}), patch.object(
+            api,
+            "refresh_existing_skill_projection_after_repair",
+            return_value={"projection_status": "searchable", "projection_searchable": True, "retrieval_mode": "lexical_only"},
+        ):
+            response = _client().post(
+                "/api/v1/document-distillation/runs/repair-run/repair-revisions/repair-rev-1/approve-and-activate",
+                json={"note": "Reviewed"},
+            )
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual("activated", response.json()["data"]["knowledge_status"])
+        self.assertEqual("searchable", response.json()["data"]["projection_status"])
+        knowledge_conn.commit.assert_called_once()
+        projection_conn.commit.assert_called_once()
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.old_repo_root = api.ROOT

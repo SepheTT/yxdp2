@@ -2440,6 +2440,7 @@ document_distillation_remediation_cases = Table(
     Column("chat_session_id", String, ForeignKey("chat_sessions.session_id", ondelete="CASCADE"), nullable=False),
     Column("chat_message_id", String, ForeignKey("chat_messages.message_id", ondelete="CASCADE"), nullable=False),
     Column("case_type", String, nullable=False),
+    Column("triage_action", String),
     Column("status", String, nullable=False, server_default="reported"),
     Column("question_hash", String),
     Column("answer_status", String),
@@ -2458,7 +2459,11 @@ document_distillation_remediation_cases = Table(
         name="ck_document_distillation_remediation_case_type",
     ),
     CheckConstraint(
-        "status IN ('reported','triaged','deferred_for_repair','dismissed','blocked')",
+        "triage_action IS NULL OR triage_action IN ('knowledge_repair','retrieval_followup','redistill','no_action')",
+        name="ck_document_distillation_remediation_triage_action",
+    ),
+    CheckConstraint(
+        "status IN ('reported','triaged','deferred_for_repair','dismissed','blocked','resolved')",
         name="ck_document_distillation_remediation_status",
     ),
     Index("idx_document_distillation_remediation_run", "run_id", "status"),
@@ -2747,6 +2752,13 @@ def init_pg_tables() -> None:
           operation_id TEXT UNIQUE, created_at TEXT NOT NULL)""",
         "CREATE INDEX IF NOT EXISTS idx_distilled_document_events_document ON distilled_document_version_events(document_id,created_at)",
         "ALTER TABLE document_distillation_remediation_cases ADD COLUMN IF NOT EXISTS version_id TEXT REFERENCES distilled_document_versions(version_id)",
+        "ALTER TABLE document_distillation_remediation_cases ADD COLUMN IF NOT EXISTS triage_action TEXT",
+        """DO $$ BEGIN
+             IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='ck_document_distillation_remediation_triage_action') THEN
+               ALTER TABLE document_distillation_remediation_cases ADD CONSTRAINT ck_document_distillation_remediation_triage_action
+                 CHECK (triage_action IS NULL OR triage_action IN ('knowledge_repair','retrieval_followup','redistill','no_action'));
+             END IF;
+           END $$""",
         "CREATE INDEX IF NOT EXISTS idx_document_distillation_remediation_version ON document_distillation_remediation_cases(version_id,status)",
         "ALTER TABLE document_distillation_repair_revisions ADD COLUMN IF NOT EXISTS version_id TEXT REFERENCES distilled_document_versions(version_id)",
         "CREATE INDEX IF NOT EXISTS idx_document_distillation_repair_version ON document_distillation_repair_revisions(version_id,status)",

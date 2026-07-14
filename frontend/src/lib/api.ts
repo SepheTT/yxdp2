@@ -8405,6 +8405,7 @@ export type DocumentDistillationRemediationCase = {
   run_id: string;
   collection_id?: string | null;
   case_type: string;
+  triage_action?: "knowledge_repair" | "retrieval_followup" | "redistill" | "no_action" | null;
   status: string;
   answer_status?: string | null;
   note?: string | null;
@@ -8426,6 +8427,80 @@ export type DocumentDistillationRepairRevision = {
   replacement_source_refs_hash?: string | null;
   proposal_hash: string;
   status: string;
+  created_by: string;
+  reviewed_by?: string | null;
+  activated_at?: string | null;
+};
+
+export type DocumentRepairEvidenceSelection =
+  | { kind: "approved_ref"; item_id: string; ref_index: number }
+  | { kind: "structural_block"; structural_block_id: string };
+
+export type DocumentRepairContext = {
+  case: {
+    case_id: string;
+    case_type: string;
+    triage_action?: DocumentDistillationRemediationCase["triage_action"];
+    status: string;
+    note: string;
+    version_id?: string | null;
+    document_id?: string | null;
+    document_title?: string | null;
+    version_number?: number | null;
+    projection_status?: string | null;
+    projection_searchable?: boolean;
+  };
+  question_text: string;
+  answer_text: string;
+  target_items: Array<{
+    item_id: string;
+    item_type: string;
+    statement_text: string;
+    subject: Record<string, unknown>;
+    source_refs: Array<{
+      ref_index: number;
+      source_text: string;
+      page_no?: number | null;
+      locator?: string | null;
+      source_role?: string | null;
+      quote_hash?: string | null;
+    }>;
+  }>;
+  structural_candidates: Array<{
+    structural_block_id: string;
+    source_text: string;
+    page_no?: number | null;
+    locator?: string | null;
+    source_role: string;
+  }>;
+  repair_revisions: Array<{
+    repair_revision_id: string;
+    repair_type: string;
+    target_item_id?: string | null;
+    status: string;
+    created_by: string;
+    reviewed_by?: string | null;
+    statement_text: string;
+    repair_note: string;
+    evidence_sources: Array<{
+      source_text: string;
+      page_no?: number | null;
+      locator?: string | null;
+      source_role?: string | null;
+    }>;
+  }>;
+};
+
+export type DocumentRepairActivationResult = {
+  repair_revision_id: string;
+  status: "activated";
+  knowledge_status: "activated";
+  projection_status: "not_published" | "searchable" | "failed";
+  projection_searchable: boolean;
+  document_id?: string | null;
+  version_id?: string | null;
+  retrieval_mode?: "hybrid" | "lexical_only";
+  error_code?: string | null;
 };
 
 export type DocumentDistillationEvidenceDetail = {
@@ -8699,24 +8774,77 @@ export async function listDocumentDistillationRemediationCases(runId: string): P
   return requestJson<{ run_id: string; cases: DocumentDistillationRemediationCase[] }>(documentDistillationPath(runId, "/remediation-cases"));
 }
 
-export async function updateDocumentDistillationRemediationCase(
+export async function triageDocumentDistillationRemediationCase(
   runId: string,
   caseId: string,
-  payload: { status: "triaged" | "deferred_for_repair" | "dismissed" | "blocked"; note?: string },
+  payload: { triage_action: "knowledge_repair" | "retrieval_followup" | "redistill" | "no_action"; note?: string },
 ): Promise<DocumentDistillationRemediationCase> {
-  return requestJson<DocumentDistillationRemediationCase>(documentDistillationPath(runId, `/remediation-cases/${encodeURIComponent(caseId)}`), {
+  return requestJson<DocumentDistillationRemediationCase>(documentDistillationPath(runId, `/remediation-cases/${encodeURIComponent(caseId)}/triage`), {
     method: "PATCH",
     body: JSON.stringify(payload),
   });
+}
+
+export async function getDocumentDistillationRepairContext(
+  runId: string,
+  caseId: string,
+  query = "",
+): Promise<DocumentRepairContext> {
+  const suffix = query ? `?q=${encodeURIComponent(query)}` : "";
+  return requestJson<DocumentRepairContext>(documentDistillationPath(runId, `/remediation-cases/${encodeURIComponent(caseId)}/repair-context${suffix}`));
 }
 
 export async function listDocumentDistillationRepairRevisions(runId: string): Promise<{ run_id: string; revisions: DocumentDistillationRepairRevision[] }> {
   return requestJson<{ run_id: string; revisions: DocumentDistillationRepairRevision[] }>(documentDistillationPath(runId, "/repair-revisions"));
 }
 
-export async function createDocumentDistillationRepairRevision(runId: string, caseId: string, proposal: Record<string, unknown>): Promise<DocumentDistillationRepairRevision> {
+export async function createDocumentDistillationRepairRevision(
+  runId: string,
+  caseId: string,
+  proposal: {
+    repair_type: "claim_correction" | "citation_replacement" | "omission" | "retraction";
+    target_item_id?: string | null;
+    claim_text?: string;
+    knowledge_category?: "recommendation" | "dose" | "administration" | "conditional_indication" | "definition" | "policy_constraint" | "evidence_summary" | "other";
+    topic?: string;
+    evidence_selections?: DocumentRepairEvidenceSelection[];
+    note?: string;
+  },
+): Promise<DocumentDistillationRepairRevision> {
   return requestJson<DocumentDistillationRepairRevision>(documentDistillationPath(runId, `/remediation-cases/${encodeURIComponent(caseId)}/repair-revisions`), {
-    method: "POST", body: JSON.stringify({ proposal }),
+    method: "POST", body: JSON.stringify(proposal),
+  });
+}
+
+export async function approveAndActivateDocumentDistillationRepairRevision(
+  runId: string,
+  revisionId: string,
+  note = "",
+): Promise<DocumentRepairActivationResult> {
+  return requestJson<DocumentRepairActivationResult>(documentDistillationPath(runId, `/repair-revisions/${encodeURIComponent(revisionId)}/approve-and-activate`), {
+    method: "POST",
+    body: JSON.stringify({ note }),
+  });
+}
+
+export async function rejectDocumentDistillationRepairRevision(
+  runId: string,
+  revisionId: string,
+  note: string,
+): Promise<DocumentDistillationRepairRevision> {
+  return requestJson<DocumentDistillationRepairRevision>(documentDistillationPath(runId, `/repair-revisions/${encodeURIComponent(revisionId)}/reject`), {
+    method: "POST",
+    body: JSON.stringify({ decision: "rejected", note }),
+  });
+}
+
+export async function resolveDocumentDistillationRemediationCase(
+  runId: string,
+  caseId: string,
+): Promise<DocumentDistillationRemediationCase> {
+  return requestJson<DocumentDistillationRemediationCase>(documentDistillationPath(runId, `/remediation-cases/${encodeURIComponent(caseId)}/resolve`), {
+    method: "POST",
+    body: JSON.stringify({}),
   });
 }
 

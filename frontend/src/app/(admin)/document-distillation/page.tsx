@@ -33,13 +33,7 @@ import {
   syncAcceptedDocumentDistillationStaging,
   approveDocumentDistillationForChat,
   createDocumentDistillationChatSession,
-  createDocumentDistillationRepairRevision,
-  decideDocumentDistillationRepairRevision,
-  stageDocumentDistillationRepairRevision,
-  activateDocumentDistillationRepairRevision,
-  listDocumentDistillationRepairRevisions,
   listDocumentDistillationRemediationCases,
-  updateDocumentDistillationRemediationCase,
   saveDocumentDistillationResolutions,
   startDocumentDistillationRun,
   uploadDocumentDistillationSource,
@@ -51,7 +45,6 @@ import {
   type DocumentDistillationReviewItem,
   type DocumentDistillationReviewProgress,
   type DocumentDistillationRemediationCase,
-  type DocumentDistillationRepairRevision,
   type DocumentDistillationStatus,
   type DocumentDistillationStructure,
 } from "@/lib/api";
@@ -73,6 +66,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { DocumentVersionPanel } from "@/components/document-distillation/DocumentVersionPanel";
+import { DocumentRepairWorkspace } from "@/components/document-distillation/DocumentRepairWorkspace";
 
 type Notice = { tone: "success" | "warning" | "danger"; message: string };
 type ReviewAction = "accept" | "revise" | "reject";
@@ -159,8 +153,6 @@ export default function DocumentDistillationPage() {
   const [selectedApprovalIds, setSelectedApprovalIds] = useState<string[]>([]);
   const [approvedForChat, setApprovedForChat] = useState(false);
   const [remediationCases, setRemediationCases] = useState<DocumentDistillationRemediationCase[]>([]);
-  const [repairRevisions, setRepairRevisions] = useState<DocumentDistillationRepairRevision[]>([]);
-  const [repairClaims, setRepairClaims] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (user && user.role !== "admin") router.replace("/");
@@ -210,8 +202,6 @@ export default function DocumentDistillationPage() {
       }
       const cases = await listDocumentDistillationRemediationCases(runId.trim()).catch(() => ({ run_id: runId.trim(), cases: [] }));
       setRemediationCases(cases.cases);
-      const repairs = await listDocumentDistillationRepairRevisions(runId.trim()).catch(() => ({ run_id: runId.trim(), revisions: [] }));
-      setRepairRevisions(repairs.revisions);
     } catch (error) {
       if (error instanceof ApiRequestError && error.status === 404) setStatus(null);
       else setNotice({ tone: "danger", message: formatError(error) });
@@ -388,40 +378,6 @@ export default function DocumentDistillationPage() {
       const session = await createDocumentDistillationChatSession(runId.trim(), { collection_id: collectionId });
       router.push(`/chat/${session.session_id}`);
     } catch (error) { setNotice({ tone: "danger", message: formatError(error) }); setBusy(false); }
-  }
-
-  async function disposeRemediationCase(caseId: string, status: "deferred_for_repair" | "dismissed" | "blocked") {
-    setBusy(true);
-    try {
-      await updateDocumentDistillationRemediationCase(runId.trim(), caseId, { status });
-      const cases = await listDocumentDistillationRemediationCases(runId.trim());
-      setRemediationCases(cases.cases);
-    } catch (error) { setNotice({ tone: "danger", message: formatError(error) }); }
-    finally { setBusy(false); }
-  }
-
-  async function createRepair(caseId: string) {
-    setBusy(true);
-    try {
-      await createDocumentDistillationRepairRevision(runId.trim(), caseId, {
-        repair_type: "claim_or_citation_repair",
-        ...(repairClaims[caseId]?.trim() ? { claim_text: repairClaims[caseId].trim() } : {}),
-      });
-      await refreshStatus();
-      setNotice({ tone: "success", message: "修复草案已创建，原知识仍保持在线。" });
-    } catch (error) { setNotice({ tone: "danger", message: formatError(error) }); }
-    finally { setBusy(false); }
-  }
-
-  async function advanceRepair(revision: DocumentDistillationRepairRevision, action: "approve" | "reject" | "stage" | "activate") {
-    setBusy(true);
-    try {
-      if (action === "approve" || action === "reject") await decideDocumentDistillationRepairRevision(runId.trim(), revision.repair_revision_id, action === "approve" ? "approved" : "rejected");
-      if (action === "stage") await stageDocumentDistillationRepairRevision(runId.trim(), revision.repair_revision_id, true);
-      if (action === "activate") await activateDocumentDistillationRepairRevision(runId.trim(), revision.repair_revision_id, { apply: true, expected_proposal_hash: revision.proposal_hash, expected_item_hash: revision.replacement_item_hash || "", expected_source_refs_hash: revision.replacement_source_refs_hash || "" });
-      await refreshStatus();
-    } catch (error) { setNotice({ tone: "danger", message: formatError(error) }); }
-    finally { setBusy(false); }
   }
 
   return (
@@ -601,7 +557,15 @@ export default function DocumentDistillationPage() {
             <div className="space-y-3"><div className="text-xs text-muted-foreground">运行状态和校验结果</div><SafeJsonView value={lastResult} /></div>
           </section>
         )}
-        {status && (remediationCases.length > 0 || repairRevisions.length > 0) ? <section className="border-t px-5 py-4"><div className="mb-3"><h2 className="text-sm font-medium">知识修复</h2><p className="mt-1 text-xs text-muted-foreground">修复项先独立审核和暂存；激活前旧知识持续可用，激活时原子切换。</p></div><div className="divide-y border">{remediationCases.map((item) => <div key={item.case_id} className="grid gap-2 px-3 py-3 text-sm md:grid-cols-[auto_1fr_auto]"><div><Badge variant="secondary">{item.case_type}</Badge><div className="mt-1 text-xs text-muted-foreground">{item.status}</div></div><Input value={repairClaims[item.case_id] || ""} onChange={(event) => setRepairClaims((current) => ({ ...current, [item.case_id]: event.target.value }))} placeholder="可选：填写修正后的知识表述；留空则沿用原表述，仅修证据" /><div className="flex gap-1"><Button size="sm" variant="outline" onClick={() => void createRepair(item.case_id)}>生成草案</Button><Button size="sm" variant="ghost" onClick={() => void disposeRemediationCase(item.case_id, "dismissed")}>忽略</Button></div></div>)}{repairRevisions.map((revision) => <div key={revision.repair_revision_id} className="flex flex-wrap items-center gap-2 px-3 py-3 text-sm"><Badge>{revision.status}</Badge><span className="font-mono text-xs">{revision.repair_revision_id.slice(0, 18)}</span><span className="text-xs text-muted-foreground">{revision.repair_type}</span><div className="ml-auto flex gap-1">{revision.status === "awaiting_review" ? <><Button size="sm" variant="outline" onClick={() => void advanceRepair(revision, "approve")}>通过草案</Button><Button size="sm" variant="ghost" onClick={() => void advanceRepair(revision, "reject")}>拒绝</Button></> : null}{revision.status === "approved" ? <Button size="sm" variant="outline" onClick={() => void advanceRepair(revision, "stage")}>暂存待审</Button> : null}{revision.status === "staged" ? <span className="text-xs text-muted-foreground">请先在知识审核中批准修复项，再返回激活</span> : null}{revision.status === "staged" ? <Button size="sm" variant="destructive" onClick={() => void advanceRepair(revision, "activate")}>激活替换</Button> : null}</div></div>)}</div></section> : null}
+        {status && remediationCases.length > 0 ? (
+          <DocumentRepairWorkspace
+            runId={runId.trim()}
+            currentUserId={user.user_id}
+            cases={remediationCases}
+            onChanged={refreshStatus}
+            onNotice={setNotice}
+          />
+        ) : null}
       </Main>
     </>
   );

@@ -166,7 +166,7 @@ def upsert_retrieval_chunks(
         if raise_on_error:
             raise RuntimeError("PostgreSQL retrieval index is not available")
         return 0
-    if not ensure_pg_schema():
+    if not ensure_pg_schema(conn):
         if raise_on_error:
             raise RuntimeError("retrieval_chunks schema is not available")
         return 0
@@ -402,7 +402,7 @@ def delete_retrieval_chunks_by_doc(
     Used by reparse/reindex to clear stale remote index entries before re-writing.
     Returns number of deleted rows.
     """
-    if not pg_available() or not ensure_pg_schema():
+    if not pg_available() or not ensure_pg_schema(conn):
         return 0
     table_name = _table_name()
     sql = f"DELETE FROM {table_name} WHERE doc_id = %s AND source_scope = %s"

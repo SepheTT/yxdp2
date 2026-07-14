@@ -15,6 +15,13 @@ from app.services.document_distillation_lifecycle_service import (
     list_versions,
     mark_in_review,
     register_version,
+    resolve_chat_context,
+    validate_pinned_context,
+)
+from app.services.document_distillation_repair_service import (
+    approve_and_activate_repair_revision,
+    create_repair_revision,
+    refresh_existing_skill_projection_after_repair,
 )
 from app.services.document_distillation_skill_projection_service import (
     project_current_version_to_skill_kb,
@@ -181,6 +188,46 @@ class DocumentDistillationSkillProjectionServiceTest(unittest.TestCase):
             apply=True,
         )
         self.assertTrue(repeated["already_applied"])
+
+    def test_repair_invalidates_old_projection_refreshes_existing_projection_and_expires_chat(self) -> None:
+        projected = project_current_version_to_skill_kb(
+            self.conn,
+            document_id=self.document["document_id"],
+            version_id=self.version["version_id"],
+            apply=True,
+        )
+        old_context = resolve_chat_context(self.conn, self.document["document_id"])
+        session_id = f"repair-session-{self.token}"
+        message_id = f"repair-message-{self.token}"
+        case_id = f"repair-case-{self.token}"
+        execute(self.conn, "INSERT INTO chat_sessions(session_id,title,user_id,status,created_at,updated_at) VALUES(%s,'repair','phase-c-owner','active',%s,%s)", (session_id, self.now, self.now))
+        execute(self.conn, "INSERT INTO chat_messages(message_id,session_id,seq,role,message_type,content,created_at) VALUES(%s,%s,1,'assistant','text','answer',%s)", (message_id, session_id, self.now))
+        execute(
+            self.conn,
+            """INSERT INTO document_distillation_remediation_cases(
+              case_id,run_id,collection_id,version_id,chat_session_id,chat_message_id,case_type,triage_action,status,
+              item_ids_json,context_json,note,reported_by,created_at,updated_at
+            ) VALUES(%s,%s,%s,%s,%s,%s,'knowledge_claim_incorrect','knowledge_repair','deferred_for_repair',%s,%s,'','phase-c-owner',%s,%s)""",
+            (case_id, self.version["run_id"], self.collection_id, self.version["version_id"], session_id, message_id, dumps_json([self.item_id]), dumps_json({"source_manifest_id": self.version["source_manifest_id"]}), self.now, self.now),
+        )
+        revision = create_repair_revision(
+            self.conn,
+            case_id=case_id,
+            proposal={"repair_type":"claim_correction","target_item_id":self.item_id,"claim_text":"Corrected monitoring statement.","source_refs":[self.source_ref]},
+            user_id="author",
+        )
+        activation = approve_and_activate_repair_revision(
+            self.conn,
+            revision["repair_revision_id"],
+            user_id="independent-reviewer",
+        )
+        projection_row = fetch_one(self.conn, "SELECT is_searchable FROM kb_documents WHERE doc_id=%s", (projected["projected_kb_doc_id"],))
+        self.assertFalse(projection_row["is_searchable"])
+        with self.assertRaisesRegex(ValueError, "document_context_content_hash_mismatch"):
+            validate_pinned_context(self.conn, old_context)
+        refreshed = refresh_existing_skill_projection_after_repair(self.conn, activation)
+        self.assertEqual("searchable", refreshed["projection_status"])
+        self.assertTrue(fetch_one(self.conn, "SELECT is_searchable FROM kb_documents WHERE doc_id=%s", (projected["projected_kb_doc_id"],))["is_searchable"])
         listed = list_versions(self.conn, self.document["document_id"])
         self.assertEqual("searchable", listed[0]["projection_status"])
 
