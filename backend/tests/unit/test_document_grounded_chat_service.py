@@ -7,9 +7,11 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+from pydantic import ValidationError
 
 from app.services.document_grounded_chat_service import (
     build_document_grounded_answer,
+    build_multi_document_grounded_answer,
     create_remediation_case,
     load_document_answer_source,
     search_run_structural_blocks,
@@ -21,6 +23,7 @@ from app.services.knowledge_item_service import (
     source_grounding_query_units,
 )
 from app.api.v1 import chat as chat_api
+from app.api.v1 import document_distillation as document_distillation_api
 
 
 class DocumentGroundedChatServiceTests(unittest.TestCase):
@@ -369,6 +372,70 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
         self.assertIn("lexical_paraphrase_recall_not_proven", answer["retrieval_limitations"])
         self.assertIn("不代表文档一定没有", answer["answer_markdown"])
 
+    def test_multi_document_answer_groups_approved_evidence_without_raw_search(self) -> None:
+        candidates = {
+            "collection-a": [{
+                "item_id": "item-a",
+                "claim_text": "文档 A 的已审核结论。",
+                "review_status": "approved",
+                "source_refs": [{
+                    "source_chunk_id": "chunk-a",
+                    "quote_text": "文档 A 的已验证原文。",
+                    "quote_hash": quote_hash("文档 A 的已验证原文。"),
+                    "page_no": 2,
+                }],
+            }],
+            "collection-b": [{
+                "item_id": "item-b",
+                "claim_text": "文档 B 的已审核结论。",
+                "review_status": "approved",
+                "source_refs": [{
+                    "source_chunk_id": "chunk-b",
+                    "quote_text": "文档 B 的已验证原文。",
+                    "quote_hash": quote_hash("文档 B 的已验证原文。"),
+                    "page_no": 4,
+                }],
+            }],
+        }
+        context = {
+            "context_type": "distilled_document_set_qa",
+            "documents": [
+                {"document_id": "doc-a", "document_title": "指南 A", "version_id": "version-a", "version_number": 1, "collection_id": "collection-a"},
+                {"document_id": "doc-b", "document_title": "指南 B", "version_id": "version-b", "version_number": 3, "collection_id": "collection-b"},
+            ],
+        }
+        with patch(
+            "app.services.document_grounded_chat_service.build_approved_source_grounding_candidates",
+            side_effect=lambda _conn, collection_id, **_kwargs: candidates[collection_id],
+        ), patch(
+            "app.services.document_grounded_chat_service.search_run_structural_blocks",
+        ) as raw_search:
+            answer = build_multi_document_grounded_answer(object(), context, "同一问题")
+        self.assertEqual("covered_by_approved_multi_document_knowledge", answer["answer_status"])
+        self.assertEqual(["指南 A", "指南 B"], [row["document_title"] for row in answer["document_groups"]])
+        self.assertEqual([], answer["raw_block_matches"])
+        self.assertIn("未自动合并或裁决差异", answer["multi_source_notice"])
+        self.assertNotEqual(
+            answer["document_groups"][0]["knowledge_citations"][0]["source_refs"][0]["source_key"],
+            answer["document_groups"][1]["knowledge_citations"][0]["source_refs"][0]["source_key"],
+        )
+        raw_search.assert_not_called()
+
+    def test_multi_document_no_hit_is_not_document_absence(self) -> None:
+        context = {
+            "context_type": "distilled_document_set_qa",
+            "documents": [{"document_id": "doc-a", "document_title": "指南 A", "version_id": "version-a", "collection_id": "collection-a"}],
+        }
+        with patch(
+            "app.services.document_grounded_chat_service.build_approved_source_grounding_candidates",
+            return_value=[],
+        ):
+            answer = build_multi_document_grounded_answer(object(), context, "未覆盖的问题")
+        self.assertEqual("not_found_in_selected_documents", answer["answer_status"])
+        self.assertIs(answer["absence_proven"], False)
+        self.assertEqual([], answer["document_groups"])
+        self.assertNotIn("文档没有", answer["answer_markdown"])
+
     def test_document_context_branch_precedes_pinned_and_default_agent_routes(self) -> None:
         source = inspect.getsource(chat_api.api_send_message)
         document_branch = source.index("if document_context:")
@@ -376,6 +443,16 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
         default_branch = source.index("_handle_default_agent_turn", pinned_branch + 1)
         self.assertLess(document_branch, pinned_branch)
         self.assertLess(document_branch, default_branch)
+
+    def test_multi_document_context_has_an_independent_handler_and_no_feedback_gate(self) -> None:
+        self.assertIsNone(chat_api._document_context({"document_context_json": json.dumps({"context_type": "distilled_document_set_qa"})}))
+        self.assertIsNotNone(chat_api._document_set_context({"document_context_json": json.dumps({"context_type": "distilled_document_set_qa", "documents": []})}))
+        source = inspect.getsource(chat_api._handle_multi_document_grounded_turn)
+        self.assertIn("build_multi_document_grounded_answer", source)
+        self.assertNotIn("_document_run_dir", source)
+        self.assertNotIn("set_document_message_feedback", source)
+        history_source = inspect.getsource(chat_api.api_get_session)
+        self.assertIn("if _document_context(session) else None", history_source)
 
     def test_document_feedback_and_source_routes_use_owner_or_admin_access(self) -> None:
         self.assertFalse(hasattr(chat_api, "api_document_feedback"))
@@ -385,6 +462,18 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
         self.assertIn("current_user.role", feedback_source)
         self.assertIn("_require_session_access", source_detail_source)
         self.assertIn("current_user.role", source_detail_source)
+
+    def test_validation_session_is_admin_only_while_document_set_session_is_member(self) -> None:
+        validation_source = inspect.getsource(document_distillation_api.api_create_current_document_chat)
+        set_source = inspect.getsource(document_distillation_api.api_create_document_set_chat)
+        self.assertIn('require_role("admin")', validation_source)
+        self.assertIn('require_role("member")', set_source)
+        self.assertIn("resolve_document_set_chat_context", set_source)
+        with self.assertRaises(ValidationError):
+            document_distillation_api.CreateDocumentSetChatRequest(
+                document_ids=["doc-a"],
+                version_id="client-forged-version",
+            )
 
     def test_remediation_capture_does_not_mutate_knowledge(self) -> None:
         message = {

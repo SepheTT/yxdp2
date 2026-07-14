@@ -8538,6 +8538,13 @@ export async function createCurrentDocumentChatSession(documentId: string): Prom
   });
 }
 
+export async function createDocumentSetChatSession(documentIds: string[]): Promise<ChatSession> {
+  return requestJson("/document-distillation/document-set/chat-session", {
+    method: "POST",
+    body: JSON.stringify({ document_ids: documentIds }),
+  });
+}
+
 export async function listDocumentDistillationModels(): Promise<{ models: DocumentDistillationModel[]; registry_mode?: string }> {
   return requestJson<{ models: DocumentDistillationModel[]; registry_mode?: string }>("/document-distillation/models");
 }

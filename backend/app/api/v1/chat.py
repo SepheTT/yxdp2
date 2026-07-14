@@ -133,6 +133,7 @@ from app.services.chat_service import (
 )
 from app.services.document_grounded_chat_service import (
     build_document_grounded_answer,
+    build_multi_document_grounded_answer,
     load_document_answer_source,
     set_document_message_feedback,
 )
@@ -3367,6 +3368,19 @@ def _document_context(session: dict[str, Any]) -> dict[str, Any] | None:
     return value
 
 
+def _document_set_context(session: dict[str, Any]) -> dict[str, Any] | None:
+    raw = session.get("document_context_json")
+    if not raw:
+        return None
+    try:
+        value = json.loads(raw) if isinstance(raw, str) else raw
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(value, dict) or value.get("context_type") != "distilled_document_set_qa":
+        return None
+    return value
+
+
 def _document_run_dir(context: dict[str, Any]) -> Path:
     run_id = str(context.get("run_id") or "")
     if not re.fullmatch(r"[A-Za-z0-9._-]+", run_id) or run_id in {".", ".."}:
@@ -3413,6 +3427,42 @@ async def _handle_document_grounded_turn(
             yield format_finish(finish_reason="error")
             return
         result = build_document_grounded_answer(conn, context, user_message, run_dir)
+        assistant = append_message(
+            conn,
+            session_id,
+            "assistant",
+            result["answer_markdown"],
+            artifact_json=json.dumps({"document_grounded_answer": result}, ensure_ascii=False),
+        )
+    yield format_text_delta(result["answer_markdown"])
+    yield format_data_part([{"type": "document-grounded-answer", **result, "message_id": assistant["message_id"]}])
+    yield format_finish(finish_reason="stop")
+
+
+async def _handle_multi_document_grounded_turn(
+    *,
+    session_id: str,
+    session: dict[str, Any],
+    user_message: str,
+    user_id: str,
+) -> AsyncGenerator[str, None]:
+    context = _document_set_context(session)
+    from app.services.document_distillation_lifecycle_service import validate_document_set_context
+    if not context:
+        yield format_text_delta("所选文档上下文无效，已阻止本次回答。")
+        yield format_finish(finish_reason="error")
+        return
+    with get_conn() as conn:
+        try:
+            validate_document_set_context(conn, context)
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail="document_set_context_version_invalid") from exc
+        current = _require_session_owner(conn, session_id, user_id)
+        if _document_set_context(current) != context:
+            yield format_text_delta("所选文档上下文已变化，已阻止本次回答。")
+            yield format_finish(finish_reason="error")
+            return
+        result = build_multi_document_grounded_answer(conn, context, user_message)
         assistant = append_message(
             conn,
             session_id,
@@ -3635,6 +3685,20 @@ async def api_send_message(session_id: str, req: SendMessageRequest, request: Re
             raise HTTPException(status_code=409, detail="document_context_conflicts_with_pinned_skill")
         return StreamingResponse(
             _handle_document_grounded_turn(
+                session_id=session_id,
+                session=session,
+                user_message=req.content,
+                user_id=user_id,
+            ),
+            headers=data_stream_headers(),
+        )
+
+    document_set_context = _document_set_context(session)
+    if document_set_context:
+        if session.get("session_type") == "pinned_skill" or session.get("pinned_skill_id"):
+            raise HTTPException(status_code=409, detail="document_context_conflicts_with_pinned_skill")
+        return StreamingResponse(
+            _handle_multi_document_grounded_turn(
                 session_id=session_id,
                 session=session,
                 user_message=req.content,

@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.deps import require_role
 from app.schemas.auth import CurrentUser
@@ -55,7 +55,7 @@ from app.services.document_distillation_repair_service import (
 from app.services.document_distillation_lifecycle_service import (
     activate_version, archive_version, compare_versions, create_document,
     get_document, list_documents, list_events, list_versions, mark_in_review,
-    register_version, resolve_chat_context,
+    register_version, resolve_chat_context, resolve_document_set_chat_context,
 )
 from app.services.document_distillation_skill_projection_service import project_current_version_to_skill_kb
 from app.services.upload_service import resolve_uploaded_file_id, save_uploaded_files
@@ -143,6 +143,13 @@ class ApproveForChatRequest(BaseModel):
 class CreateDocumentChatRequest(BaseModel):
     collection_id: Optional[str] = None
     document_id: Optional[str] = None
+    model_name: Optional[str] = None
+
+
+class CreateDocumentSetChatRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    document_ids: list[str] = Field(min_length=1, max_length=5)
     model_name: Optional[str] = None
 
 
@@ -877,13 +884,37 @@ def api_distilled_version_events(document_id: str, _current_user: CurrentUser = 
 
 
 @router.post("/documents/{document_id}/chat-session")
-def api_create_current_document_chat(document_id: str, payload: CreateDocumentChatRequest, current_user: CurrentUser = Depends(require_role("member"))) -> dict[str, Any]:
+def api_create_current_document_chat(document_id: str, payload: CreateDocumentChatRequest, current_user: CurrentUser = Depends(require_role("admin"))) -> dict[str, Any]:
     try:
         with get_conn() as conn:
             context = resolve_chat_context(conn, document_id)
             session = create_session(conn, user_id=current_user.user_id, title=f"问文档：{context['document_title']}", model_name=payload.model_name, document_context=context)
         return _ok(session)
     except Exception as exc: raise _map_exception(exc) from exc
+
+
+@router.post("/document-set/chat-session")
+def api_create_document_set_chat(
+    payload: CreateDocumentSetChatRequest,
+    current_user: CurrentUser = Depends(require_role("member")),
+) -> dict[str, Any]:
+    try:
+        with get_conn() as conn:
+            context = resolve_document_set_chat_context(conn, payload.document_ids)
+            titles = [str(value.get("document_title") or "") for value in context["documents"]]
+            summary = "、".join(value for value in titles[:2] if value)
+            if len(titles) > 2:
+                summary = f"{summary}等{len(titles)}份文档"
+            session = create_session(
+                conn,
+                user_id=current_user.user_id,
+                title=f"问资料：{summary or '已审核文档'}",
+                model_name=payload.model_name,
+                document_context=context,
+            )
+        return _ok(session)
+    except Exception as exc:
+        raise _map_exception(exc) from exc
 
 
 @router.get("/documents/{document_id}/compare")

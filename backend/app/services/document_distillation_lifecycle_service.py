@@ -214,6 +214,24 @@ def resolve_chat_context(conn: Any, document_id: str) -> dict[str, Any]:
             "retrieval_mode": "explicit_document_lexical_v1"}
 
 
+def resolve_document_set_chat_context(conn: Any, document_ids: list[str]) -> dict[str, Any]:
+    normalized = [str(value or "").strip() for value in document_ids]
+    if not 1 <= len(normalized) <= 5 or any(not value for value in normalized):
+        raise ValueError("distilled_document_set_size_invalid")
+    if len(set(normalized)) != len(normalized):
+        raise ValueError("distilled_document_set_duplicate")
+    documents: list[dict[str, Any]] = []
+    for document_id in normalized:
+        context = resolve_chat_context(conn, document_id)
+        documents.append({key: value for key, value in context.items() if key != "context_type"})
+    return {
+        "context_type": "distilled_document_set_qa",
+        "documents": documents,
+        "document_count": len(documents),
+        "retrieval_mode": "explicit_document_set_lexical_v1",
+    }
+
+
 def validate_pinned_context(conn: Any, context: dict[str, Any]) -> dict[str, Any]:
     version = get_version(conn, str(context.get("document_id") or ""), str(context.get("version_id") or ""))
     if version["lifecycle_status"] != "current":
@@ -223,6 +241,18 @@ def validate_pinned_context(conn: Any, context: dict[str, Any]) -> dict[str, Any
             raise ValueError("document_context_version_mismatch")
     _validate_binding(conn, version, require_consumable=True)
     return version
+
+
+def validate_document_set_context(conn: Any, context: dict[str, Any]) -> list[dict[str, Any]]:
+    documents = context.get("documents")
+    if context.get("context_type") != "distilled_document_set_qa" or not isinstance(documents, list):
+        raise ValueError("document_set_context_invalid")
+    if not 1 <= len(documents) <= 5 or any(not isinstance(value, dict) for value in documents):
+        raise ValueError("document_set_context_invalid")
+    document_ids = [str(value.get("document_id") or "") for value in documents]
+    if any(not value for value in document_ids) or len(set(document_ids)) != len(document_ids):
+        raise ValueError("document_set_context_invalid")
+    return [validate_pinned_context(conn, value) for value in documents]
 
 
 def list_events(conn: Any, document_id: str) -> list[dict[str, Any]]:

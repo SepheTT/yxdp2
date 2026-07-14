@@ -114,6 +114,7 @@ import {
   documentAnswerEnvelopeFromMessage,
   documentAnswerEnvelopeFromDataPart,
   type DocumentAnswerEnvelope,
+  type DocumentInteractionMode,
 } from "@/lib/document-grounded-chat";
 
 function formatSessionMetaTime(value?: string | null): string {
@@ -195,7 +196,9 @@ interface ChatViewProps {
   /** Called whenever SessionFilesPanel open-state changes; parent uses it to
    *  close sibling panels (RunHistoryDrawer) so the two never overlap. */
   onFilesPanelOpenChange?: (open: boolean) => void;
-  documentMode?: boolean;
+  documentInteractionMode?: DocumentInteractionMode;
+  allowDocumentPicker?: boolean;
+  onOpenDocumentPicker?: () => void;
 }
 
 export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatView({
@@ -213,8 +216,11 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   onRunHistoryOpen,
   onArtifactOpen,
   onFilesPanelOpenChange,
-  documentMode = false,
+  documentInteractionMode = "none",
+  allowDocumentPicker = false,
+  onOpenDocumentPicker,
 }, ref) {
+  const documentMode = documentInteractionMode !== "none";
   const scrollRef = useRef<HTMLDivElement>(null);
   const shouldFollowScrollRef = useRef(true);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -1015,6 +1021,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                         isInitialHistoryMessage={initialMessageIdsRef.current.has(message.id)}
                         runProgressByToolCall={msgProgress}
                         documentMode={documentMode}
+                        documentFeedbackEnabled={documentInteractionMode === "single_document_validation"}
                         documentAnswerEnvelope={documentAnswerEnvelope}
                         sessionId={sessionId}
                       />
@@ -1119,6 +1126,10 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
               canSubmit={canSubmit}
               hasUploadingFiles={hasUploadingFiles || hasParsingFiles}
               documentMode={documentMode}
+              documentModeLabel={documentInteractionMode === "multi_document_qa" ? "仅查询本会话选择的已审核文档" : "仅查询当前已绑定文档"}
+              documentInputPlaceholder={documentInteractionMode === "multi_document_qa" ? "询问所选文档中的内容..." : "询问这份文档中的内容..."}
+              allowDocumentPicker={allowDocumentPicker}
+              onOpenDocumentPicker={onOpenDocumentPicker}
             />
           )}
         </div>
@@ -1327,6 +1338,7 @@ const MessageBubble = React.memo(function MessageBubble({
   isInitialHistoryMessage = false,
   runProgressByToolCall = {},
   documentMode = false,
+  documentFeedbackEnabled = false,
   documentAnswerEnvelope = null,
   sessionId,
 }: {
@@ -1347,6 +1359,7 @@ const MessageBubble = React.memo(function MessageBubble({
   isInitialHistoryMessage?: boolean;
   runProgressByToolCall?: Record<string, RunProgressState>;
   documentMode?: boolean;
+  documentFeedbackEnabled?: boolean;
   documentAnswerEnvelope?: DocumentAnswerEnvelope | null;
   sessionId: string;
 }) {
@@ -1555,7 +1568,12 @@ const MessageBubble = React.memo(function MessageBubble({
             )}
       >
         {!isUser && documentMode && documentAnswerEnvelope ? (
-          <DocumentGroundedAnswerCard sessionId={sessionId} envelope={documentAnswerEnvelope} />
+          <DocumentGroundedAnswerCard
+            sessionId={sessionId}
+            envelope={documentAnswerEnvelope}
+            feedbackEnabled={documentFeedbackEnabled}
+            allowFullSource={documentFeedbackEnabled}
+          />
         ) : renderedMessageBlocks}
         {!isUser && fallbackHiddenPinnedRunDownloads.length > 0 ? (
           <GeneratedFileDownloadStrip entries={fallbackHiddenPinnedRunDownloads} />
@@ -1589,6 +1607,7 @@ const MessageBubble = React.memo(function MessageBubble({
   if (prev.isInitialHistoryMessage !== next.isInitialHistoryMessage) return false;
   if (prev.isStreaming !== next.isStreaming) return false; // streaming→complete must re-render for artifact parsing
   if (prev.documentMode !== next.documentMode) return false;
+  if (prev.documentFeedbackEnabled !== next.documentFeedbackEnabled) return false;
   if (prev.sessionId !== next.sessionId) return false;
   if (prev.documentAnswerEnvelope !== next.documentAnswerEnvelope) return false;
   if (prev.artifactPanelOpen !== next.artifactPanelOpen) return false;

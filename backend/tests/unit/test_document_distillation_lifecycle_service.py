@@ -7,7 +7,8 @@ from unittest.mock import patch
 from app.core.database import execute, get_conn, utc_now_iso
 from app.services.document_distillation_lifecycle_service import (
     activate_version, archive_version, create_document, list_events,
-    mark_in_review, register_version, resolve_chat_context, validate_pinned_context,
+    mark_in_review, register_version, resolve_chat_context, resolve_document_set_chat_context,
+    validate_document_set_context, validate_pinned_context,
 )
 from app.services.knowledge_item_service import canonical_hash, compute_item_hash, dumps_json, quote_hash
 
@@ -164,6 +165,47 @@ class DocumentDistillationLifecycleServiceTest(unittest.TestCase):
         context["run_id"] = "forged-run"
         with self.assertRaisesRegex(ValueError, "context_version_mismatch"):
             validate_pinned_context(self.conn, context)
+
+    def test_document_set_context_pins_every_version_and_fails_as_a_unit(self) -> None:
+        first_document, first_version = self._document_and_version()
+        self._insert_consumable(self.collection_id, first_version["source_manifest_id"], "-set-v1")
+        mark_in_review(self.conn, first_document["document_id"], first_version["version_id"], actor="test")
+        activate_version(self.conn, first_document["document_id"], first_version["version_id"], actor="test", reason="v1")
+
+        second_collection = f"phase-b-set-v2-{self.token}"
+        now = utc_now_iso()
+        execute(self.conn, """INSERT INTO knowledge_item_collections(collection_id,collection_name,domain,knowledge_scope,status,content_hash,stale,owner_user_id,created_at,updated_at)
+          VALUES(%s,%s,'pharmacy','document_distillation','in_review',%s,false,'test',%s,%s)""", (second_collection, second_collection, f"hash-set-v2-{self.token}", now, now))
+        second_document = create_document(self.conn, title="Second guideline", owner_user_id="test", source_authority="test", logical_source_key=f"set-second-{self.token}")
+        second_version = register_version(
+            self.conn,
+            document_id=second_document["document_id"],
+            run_id=f"set-run-v2-{self.token}",
+            collection_id=second_collection,
+            source_manifest_id=f"set-manifest-v2-{self.token}",
+            source_file_sha256=f"sha256:set-v2-{self.token}",
+            coverage_complete=True,
+            created_by="test",
+        )
+        self._insert_consumable(second_collection, second_version["source_manifest_id"], "-set-v2")
+        mark_in_review(self.conn, second_document["document_id"], second_version["version_id"], actor="test")
+        activate_version(self.conn, second_document["document_id"], second_version["version_id"], actor="test", reason="v1")
+
+        context = resolve_document_set_chat_context(
+            self.conn,
+            [first_document["document_id"], second_document["document_id"]],
+        )
+        self.assertEqual("distilled_document_set_qa", context["context_type"])
+        self.assertEqual(2, len(validate_document_set_context(self.conn, context)))
+        context["documents"][1]["source_manifest_id"] = "drifted"
+        with self.assertRaisesRegex(ValueError, "context_version_mismatch"):
+            validate_document_set_context(self.conn, context)
+
+    def test_document_set_context_rejects_duplicates_and_oversized_sets(self) -> None:
+        with self.assertRaisesRegex(ValueError, "set_duplicate"):
+            resolve_document_set_chat_context(self.conn, ["same", "same"])
+        with self.assertRaisesRegex(ValueError, "set_size_invalid"):
+            resolve_document_set_chat_context(self.conn, [str(index) for index in range(6)])
 
 
 if __name__ == "__main__":

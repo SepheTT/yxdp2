@@ -32,6 +32,7 @@ type SourceCardProps = {
   messageId: string;
   kind: "approved" | "raw";
   source: DocumentSourceRef | DocumentRawMatch;
+  allowFullSource?: boolean;
 };
 
 function sourcePage(source: DocumentSourceRef | DocumentRawMatch): string {
@@ -52,7 +53,7 @@ function sourcePreview(kind: "approved" | "raw", source: DocumentSourceRef | Doc
   return "";
 }
 
-function SourceCard({ sessionId, messageId, kind, source }: SourceCardProps) {
+function SourceCard({ sessionId, messageId, kind, source, allowFullSource = true }: SourceCardProps) {
   const [expanded, setExpanded] = useState(false);
   const [detail, setDetail] = useState<DocumentSourceDetail | null>(null);
   const [loading, setLoading] = useState(false);
@@ -111,7 +112,7 @@ function SourceCard({ sessionId, messageId, kind, source }: SourceCardProps) {
             {expanded ? "收起引文" : "展开完整引文"}
           </button>
         ) : null}
-        <button
+        {allowFullSource ? <button
           type="button"
           className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline disabled:opacity-60"
           onClick={() => void loadFullSource()}
@@ -119,7 +120,7 @@ function SourceCard({ sessionId, messageId, kind, source }: SourceCardProps) {
         >
           {loading ? <Loader2 className="size-3.5 animate-spin" /> : <FileSearch className="size-3.5" />}
           {detail ? "收起完整原文" : "查看完整原文"}
-        </button>
+        </button> : null}
       </div>
       {detail ? (
         <div className="mt-3 border-t border-border-faint pt-3">
@@ -312,15 +313,28 @@ function FeedbackBar({ sessionId, envelope }: FeedbackBarProps) {
 export function DocumentGroundedAnswerCard({
   sessionId,
   envelope,
+  feedbackEnabled = true,
+  allowFullSource = true,
 }: {
   sessionId: string;
   envelope: DocumentAnswerEnvelope;
+  feedbackEnabled?: boolean;
+  allowFullSource?: boolean;
 }) {
   const { answer } = envelope;
   const approved = answer.answer_status === "covered_by_approved_knowledge";
+  const multiApproved = answer.answer_status === "covered_by_approved_multi_document_knowledge";
   const gap = answer.answer_status === "possible_distillation_gap";
-  const heading = approved ? "已审核结论" : gap ? "可能存在蒸馏遗漏" : "文档内暂未检索到依据";
-  const headerTone = approved ? "text-success-fg" : gap ? "text-warning-fg" : "text-muted-foreground";
+  const heading = approved
+    ? "已审核结论"
+    : multiApproved
+      ? "多文档已审核结论"
+      : gap
+        ? "可能存在蒸馏遗漏"
+        : answer.answer_status === "not_found_in_selected_documents"
+          ? "所选文档暂未检索到依据"
+          : "文档内暂未检索到依据";
+  const headerTone = approved || multiApproved ? "text-success-fg" : gap ? "text-warning-fg" : "text-muted-foreground";
 
   const approvedSources = useMemo(
     () => answer.knowledge_citations.flatMap((citation) => citation.source_refs),
@@ -351,6 +365,7 @@ export function DocumentGroundedAnswerCard({
                   messageId={envelope.messageId}
                   kind="approved"
                   source={source}
+                  allowFullSource={allowFullSource}
                 />
               ))}
             </section>
@@ -358,6 +373,44 @@ export function DocumentGroundedAnswerCard({
           {approvedSources.length === 0 ? (
             <p className="text-sm text-danger-fg">该结论缺少可展示的已验证原文，已停止按正式证据展示。</p>
           ) : null}
+        </div>
+      ) : null}
+
+      {multiApproved ? (
+        <div className="mt-3 space-y-6" data-testid="multi-document-answer-groups">
+          {answer.multi_source_notice ? (
+            <div className="border-l-2 border-warning-border bg-warning-bg/50 px-3 py-2 text-sm leading-6 text-warning-fg">
+              {answer.multi_source_notice}
+            </div>
+          ) : null}
+          {(answer.document_groups || []).map((group) => (
+            <section key={`${group.document_id || group.document_title}-${group.version_id || group.version_number}`} className="border-t border-border-faint pt-4 first:border-t-0 first:pt-0">
+              <div className="mb-3 flex flex-wrap items-baseline gap-2">
+                <h3 className="text-sm font-semibold text-foreground">{group.document_title || "未命名文档"}</h3>
+                <span className="text-xs text-muted-foreground">版本 v{group.version_number || "-"}</span>
+              </div>
+              <div className="space-y-5">
+                {group.knowledge_citations.map((citation, index) => (
+                  <div key={citation.item_id || index}>
+                    <div className="flex gap-2 text-[15px] leading-7">
+                      <span className="shrink-0 font-semibold text-primary">{index + 1}.</span>
+                      <p className="font-medium text-foreground">{citation.claim_text}</p>
+                    </div>
+                    {citation.source_refs.map((source, sourceIndex) => (
+                      <SourceCard
+                        key={source.source_key || sourceIndex}
+                        sessionId={sessionId}
+                        messageId={envelope.messageId}
+                        kind="approved"
+                        source={source}
+                        allowFullSource={false}
+                      />
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </section>
+          ))}
         </div>
       ) : null}
 
@@ -378,13 +431,13 @@ export function DocumentGroundedAnswerCard({
         </div>
       ) : null}
 
-      {!approved && !gap ? (
+      {!approved && !multiApproved && !gap ? (
         <div className="mt-3 border-l-2 border-border px-3 py-2 text-sm leading-7 text-muted-foreground">
           当前版本未检索到足够依据。这不代表文档一定没有相关内容；可换一种说法重试，或将本条标记为可能遗漏。
         </div>
       ) : null}
 
-      <FeedbackBar sessionId={sessionId} envelope={envelope} />
+      {feedbackEnabled ? <FeedbackBar sessionId={sessionId} envelope={envelope} /> : null}
     </div>
   );
 }

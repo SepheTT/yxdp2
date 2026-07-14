@@ -33,8 +33,10 @@ def _document_answer_from_artifact(value: Any) -> Optional[dict[str, Any]]:
         return None
     if answer.get("answer_status") not in {
         "covered_by_approved_knowledge",
+        "covered_by_approved_multi_document_knowledge",
         "possible_distillation_gap",
         "not_found_in_document",
+        "not_found_in_selected_documents",
     }:
         return None
     from app.services.document_grounded_chat_service import attach_document_answer_source_keys

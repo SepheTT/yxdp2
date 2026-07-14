@@ -15,6 +15,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { Separator } from "@/components/ui/separator";
+import { Files } from "lucide-react";
 import type { ChatModel, SkillItem } from "@/lib/api";
 import { filterActivePublishedSkills } from "@/lib/skills";
 import {
@@ -105,6 +106,10 @@ type ChatInputAreaProps = {
   canSubmit: boolean;
   hasUploadingFiles: boolean;
   documentMode?: boolean;
+  documentModeLabel?: string;
+  documentInputPlaceholder?: string;
+  allowDocumentPicker?: boolean;
+  onOpenDocumentPicker?: () => void;
 };
 
 // ─── ChatInputArea ──────────────────────────────────────────────────
@@ -133,6 +138,10 @@ const ChatInputArea = React.memo(function ChatInputArea({
   canSubmit,
   hasUploadingFiles,
   documentMode = false,
+  documentModeLabel = "仅查询当前已绑定文档",
+  documentInputPlaceholder = "询问这份文档中的内容...",
+  allowDocumentPicker = false,
+  onOpenDocumentPicker,
 }: ChatInputAreaProps) {
   // UI-only state — changes here only re-render this component
   const [modelOpen, setModelOpen] = useState(false);
@@ -224,6 +233,26 @@ const ChatInputArea = React.memo(function ChatInputArea({
             </TooltipTrigger>
             <TooltipContent>从资料库引用已有文件</TooltipContent>
           </Tooltip>
+
+          {allowDocumentPicker && onOpenDocumentPicker ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-8 rounded-full border-border px-3 text-xs text-muted-foreground"
+                  onClick={onOpenDocumentPicker}
+                  disabled={status === "submitted" || status === "streaming"}
+                  data-testid="document-set-picker-trigger"
+                >
+                  <Files className="mr-1 size-3.5" />
+                  资料
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>选择 1–5 份已审核文档开始独立问答</TooltipContent>
+            </Tooltip>
+          ) : null}
 
           <Separator orientation="vertical" className="mx-0.5 hidden h-5 md:block" />
 
@@ -359,7 +388,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
               </Popover>
             </>
           )}
-          </> : <span className="text-xs font-medium text-muted-foreground">仅查询当前已绑定文档</span>}
+          </> : <span className="text-xs font-medium text-muted-foreground">{documentModeLabel}</span>}
 
           {!documentMode ? <><Separator orientation="vertical" className="mx-0.5 hidden h-5 md:block" />
           <Tooltip>
@@ -452,7 +481,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
               value={input}
               onChange={onInputChange}
               onKeyDown={onKeyDown}
-              placeholder={documentMode ? "询问这份文档中的内容..." : "输入消息，或先引用资料/插入能力提示..."}
+              placeholder={documentMode ? documentInputPlaceholder : "输入消息，或先引用资料/插入能力提示..."}
               rows={1}
               className="min-h-[88px] max-h-[220px] resize-none border-0 bg-transparent px-0 py-0 text-sm shadow-none focus-visible:ring-0"
             />

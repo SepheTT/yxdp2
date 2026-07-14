@@ -52,16 +52,19 @@ def _source_key(kind: str, payload: dict[str, Any]) -> str:
     return f"{kind}_{digest}"
 
 
-def _approved_source_ref(item_id: Any, ref: dict[str, Any]) -> dict[str, Any]:
+def _approved_source_ref(item_id: Any, ref: dict[str, Any], *, version_id: Any = None) -> dict[str, Any]:
     copied = dict(ref)
+    identity = {
+        "item_id": str(item_id or ""),
+        "source_chunk_id": str(ref.get("source_chunk_id") or ""),
+        "quote_hash": str(ref.get("quote_hash") or ""),
+        "page_no": ref.get("page_no"),
+    }
+    if version_id:
+        identity["version_id"] = str(version_id)
     copied["source_key"] = _source_key(
         "approved",
-        {
-            "item_id": str(item_id or ""),
-            "source_chunk_id": str(ref.get("source_chunk_id") or ""),
-            "quote_hash": str(ref.get("quote_hash") or ""),
-            "page_no": ref.get("page_no"),
-        },
+        identity,
     )
     return copied
 
@@ -100,6 +103,27 @@ def attach_document_answer_source_keys(answer: dict[str, Any]) -> dict[str, Any]
         for match in answer.get("raw_block_matches") or []
         if isinstance(match, dict)
     ]
+    document_groups: list[dict[str, Any]] = []
+    for group in answer.get("document_groups") or []:
+        if not isinstance(group, dict):
+            continue
+        group_copy = dict(group)
+        group_citations: list[dict[str, Any]] = []
+        for citation in group.get("knowledge_citations") or []:
+            if not isinstance(citation, dict):
+                continue
+            citation_copy = dict(citation)
+            item_id = citation.get("item_id")
+            citation_copy["source_refs"] = [
+                _approved_source_ref(item_id, ref, version_id=group.get("version_id"))
+                for ref in citation.get("source_refs") or []
+                if isinstance(ref, dict)
+            ]
+            group_citations.append(citation_copy)
+        group_copy["knowledge_citations"] = group_citations
+        document_groups.append(group_copy)
+    if document_groups:
+        copied["document_groups"] = document_groups
     return copied
 
 
@@ -418,6 +442,97 @@ def build_document_grounded_answer(conn: Any, context: dict[str, Any], question:
         "retrieval_limitations": ["lexical_paraphrase_recall_not_proven"],
         "limitations": ["document_scope_only", "lexical_paraphrase_recall_not_proven"],
         "safe_actions": ["rephrase_question", "report_possible_omission"],
+    }
+
+
+def build_multi_document_grounded_answer(
+    conn: Any,
+    context: dict[str, Any],
+    question: str,
+    *,
+    per_document_limit: int = 3,
+    total_limit: int = 10,
+) -> dict[str, Any]:
+    documents = context.get("documents")
+    if context.get("context_type") != "distilled_document_set_qa" or not isinstance(documents, list):
+        raise ValueError("document_set_context_invalid")
+    groups: list[dict[str, Any]] = []
+    remaining = max(0, int(total_limit))
+    for document in documents:
+        if remaining <= 0 or not isinstance(document, dict):
+            break
+        limit = min(max(0, int(per_document_limit)), remaining)
+        approved = build_approved_source_grounding_candidates(
+            conn,
+            str(document.get("collection_id") or ""),
+            query=question,
+            limit=limit,
+        )
+        if not approved:
+            continue
+        citations: list[dict[str, Any]] = []
+        for item in approved[:limit]:
+            source_refs = [
+                _approved_source_ref(
+                    item.get("item_id"),
+                    ref,
+                    version_id=document.get("version_id"),
+                )
+                for ref in item.get("source_refs") or []
+                if isinstance(ref, dict)
+            ]
+            if not source_refs:
+                continue
+            citations.append(
+                {
+                    "item_id": item.get("item_id"),
+                    "claim_text": item.get("claim_text"),
+                    "review_status": item.get("review_status"),
+                    "source_refs": source_refs,
+                }
+            )
+        if not citations:
+            continue
+        groups.append(
+            {
+                "document_id": document.get("document_id"),
+                "document_title": document.get("document_title") or document.get("source_title"),
+                "version_id": document.get("version_id"),
+                "version_number": document.get("version_number"),
+                "knowledge_citations": citations,
+            }
+        )
+        remaining -= len(citations)
+
+    if groups:
+        lines = ["根据所选文档中已经审核批准的知识："]
+        for group in groups:
+            lines.append(f"\n{group.get('document_title') or '未命名文档'} · v{group.get('version_number') or '-'}")
+            for index, citation in enumerate(group["knowledge_citations"], start=1):
+                lines.append(f"{index}. {citation.get('claim_text')}")
+        notice = None
+        if len(groups) >= 2:
+            notice = "以下内容来自多份独立文档，各来源的适用条件和表述可能不同；系统未自动合并或裁决差异。"
+            lines.append(f"\n{notice}")
+        return {
+            "answer_status": "covered_by_approved_multi_document_knowledge",
+            "answer_markdown": "\n".join(lines),
+            "knowledge_citations": [],
+            "document_groups": groups,
+            "raw_block_matches": [],
+            "multi_source_notice": notice,
+            "limitations": ["approved_knowledge_only", "no_cross_document_synthesis"],
+        }
+    return {
+        "answer_status": "not_found_in_selected_documents",
+        "answer_markdown": "当前所选文档的已审核知识中未检索到足够依据。这不代表这些文档一定没有相关内容；可换一种说法重试。",
+        "knowledge_citations": [],
+        "document_groups": [],
+        "raw_block_matches": [],
+        "absence_proven": False,
+        "answer_interpretation": "no_match_not_document_absence",
+        "limitations": ["selected_document_scope_only", "lexical_paraphrase_recall_not_proven"],
+        "safe_actions": ["rephrase_question", "change_selected_documents"],
     }
 
 

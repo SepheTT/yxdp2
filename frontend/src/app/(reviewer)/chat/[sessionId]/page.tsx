@@ -2,12 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
+import Link from "next/link";
 import {
   getChatSession,
   toInitialMessages,
   listChatModels,
   listSkills,
-  createCurrentDocumentChatSession,
+  createDocumentSetChatSession,
   listDistilledDocuments,
   type DistilledDocument,
   type ChatModel,
@@ -20,6 +21,8 @@ import { filterActivePublishedSkills } from "@/lib/skills";
 import { ChatView, type ChatViewHandle } from "@/components/chat/ChatView";
 import { RunHistoryDrawer } from "@/components/chat/RunHistoryDrawer";
 import { CHAT_SESSION_UPDATED_EVENT } from "@/components/chat/chat-session-events";
+import { DocumentSetPickerDialog } from "@/components/document-distillation/DocumentSetPickerDialog";
+import type { DocumentInteractionMode } from "@/lib/document-grounded-chat";
 
 export default function ChatSessionPage() {
   const params = useParams();
@@ -36,6 +39,7 @@ export default function ChatSessionPage() {
   const [skills, setSkills] = useState<SkillItem[]>([]);
   const [runHistoryOpen, setRunHistoryOpen] = useState(false);
   const [documents, setDocuments] = useState<DistilledDocument[]>([]);
+  const [documentPickerOpen, setDocumentPickerOpen] = useState(false);
   const chatViewRef = useRef<ChatViewHandle>(null);
 
   const handleSessionUpdate = useCallback((next: ChatSession) => {
@@ -140,14 +144,47 @@ export default function ChatSessionPage() {
   if (session?.document_context_json) {
     try { documentContext = JSON.parse(session.document_context_json) as Record<string, unknown>; } catch { documentContext = null; }
   }
-  const pinnedDocument = documentContext ? documents.find((item) => item.document_id === documentContext?.document_id) : null;
-  const versionSuperseded = Boolean(documentContext && pinnedDocument && pinnedDocument.current_version_id !== documentContext.version_id);
+  const contextType = String(documentContext?.context_type || "");
+  const documentInteractionMode: DocumentInteractionMode = contextType === "distilled_document_validation"
+    ? "single_document_validation"
+    : contextType === "distilled_document_set_qa"
+      ? "multi_document_qa"
+      : "none";
+  const pinnedDocument = documentInteractionMode === "single_document_validation"
+    ? documents.find((item) => item.document_id === documentContext?.document_id)
+    : null;
+  const versionSuperseded = documentInteractionMode === "single_document_validation"
+    && (!pinnedDocument || pinnedDocument.current_version_id !== documentContext?.version_id);
+  const selectedDocuments = documentInteractionMode === "multi_document_qa" && Array.isArray(documentContext?.documents)
+    ? documentContext.documents.filter((value): value is Record<string, unknown> => Boolean(value) && typeof value === "object")
+    : [];
+  const allowDocumentPicker = documentInteractionMode === "none"
+    && session?.session_type !== "pinned_skill"
+    && !session?.pinned_skill_id;
+
+  async function createDocumentSet(documentIds: string[]) {
+    const next = await createDocumentSetChatSession(documentIds);
+    router.push(`/chat/${next.session_id}`);
+  }
 
   return (
     <>
       <div className="flex h-full min-h-0 flex-col">
         {versionSuperseded ? <div className="border-b border-warning-border bg-warning-bg px-4 py-2 text-sm text-warning-fg">此会话使用的是历史版本，不能继续提问。请从当前版本新建会话。</div> : null}
-        {documentContext ? <div className="flex flex-wrap items-center gap-2 border-b bg-surface-subtle px-4 py-2 text-xs"><span className="font-medium">正在验证：{String(documentContext.source_title || "蒸馏文档")} · v{String(documentContext.version_number || "-")}</span><span className="text-muted-foreground">当前检索可能漏掉不同措辞的问题</span><span className="ml-auto text-muted-foreground">回答仅限该文档，不替代临床判断</span></div> : <div className="flex items-center gap-2 border-b px-4 py-2 text-xs"><span className="text-muted-foreground">问已审核文档</span><select className="h-8 min-w-52 rounded border bg-background px-2" defaultValue="" onChange={async (event) => { const id = event.target.value; if (!id) return; const next = await createCurrentDocumentChatSession(id); router.push(`/chat/${next.session_id}`); }}><option value="">选择文档</option>{documents.map((doc) => <option key={doc.document_id} value={doc.document_id}>{doc.title} · v{doc.current_version_number}</option>)}</select></div>}
+        {documentInteractionMode === "single_document_validation" ? (
+          <div className="flex flex-wrap items-center gap-2 border-b bg-surface-subtle px-4 py-2 text-xs">
+            <span className="font-medium">正在验收：{String(documentContext?.source_title || "蒸馏文档")} · v{String(documentContext?.version_number || "-")}</span>
+            <span className="text-muted-foreground">当前检索可能漏掉不同措辞的问题</span>
+            <Link href="/document-distillation" className="ml-auto font-medium text-primary hover:underline">返回蒸馏工作台</Link>
+          </div>
+        ) : null}
+        {documentInteractionMode === "multi_document_qa" ? (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b bg-surface-subtle px-4 py-2 text-xs">
+            <span className="font-medium">本会话资料：{selectedDocuments.length} 份已审核文档</span>
+            <span className="text-muted-foreground">{selectedDocuments.map((value) => `${String(value.document_title || "未命名文档")} · v${String(value.version_number || "-")}`).join("；")}</span>
+            <span className="ml-auto text-muted-foreground">固定版本，不自动切换</span>
+          </div>
+        ) : null}
         <div className="min-h-0 flex-1">
           <ChatView
             ref={chatViewRef}
@@ -162,7 +199,9 @@ export default function ChatSessionPage() {
             onRunHistoryOpen={handleOpenRunHistory}
             onArtifactOpen={() => setRunHistoryOpen(false)}
             onFilesPanelOpenChange={handleFilesPanelOpenChange}
-            documentMode={Boolean(documentContext)}
+            documentInteractionMode={documentInteractionMode}
+            allowDocumentPicker={allowDocumentPicker}
+            onOpenDocumentPicker={() => setDocumentPickerOpen(true)}
           />
         </div>
       </div>
@@ -173,6 +212,12 @@ export default function ChatSessionPage() {
         onClose={() => setRunHistoryOpen(false)}
         onOpenArtifact={handleOpenArtifactFromHistory}
         onScrollToToolCall={handleScrollToToolCall}
+      />
+      <DocumentSetPickerDialog
+        open={documentPickerOpen}
+        documents={documents}
+        onOpenChange={setDocumentPickerOpen}
+        onCreate={createDocumentSet}
       />
     </>
   );

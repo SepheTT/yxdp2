@@ -56,6 +56,28 @@ test("copy text preserves both reviewed conclusion and verified source", () => {
   assert.ok(text.includes("完整证据原文"));
 });
 
+test("multi-document answers preserve document and version grouping", () => {
+  const multi = {
+    answer_status: "covered_by_approved_multi_document_knowledge" as const,
+    knowledge_citations: [],
+    raw_block_matches: [],
+    document_groups: [{
+      document_title: "指南 A",
+      version_number: 2,
+      knowledge_citations: [{
+        item_id: "item-a",
+        claim_text: "结论 A",
+        source_refs: [{ source_key: "approved_a", quote_text: "原文 A" }],
+      }],
+    }],
+  };
+  const envelope = documentAnswerEnvelopeFromMessage({ id: "multi-message", documentGroundedAnswer: multi });
+  assert.equal(envelope?.answer.answer_status, "covered_by_approved_multi_document_knowledge");
+  const text = documentAnswerCopyText(multi);
+  assert.ok(text.includes("指南 A · v2"));
+  assert.ok(text.includes("原文 A"));
+});
+
 test("reviewer page no longer contains the global latest-message feedback footer", () => {
   const here = fileURLToPath(new URL(".", import.meta.url));
   const page = readFileSync(`${here}/../app/(reviewer)/chat/[sessionId]/page.tsx`, "utf8");

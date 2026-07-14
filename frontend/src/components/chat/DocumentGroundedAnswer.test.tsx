@@ -166,6 +166,65 @@ async function run() {
     assert.equal(view.queryByText("原文证据"), null);
   });
 
+  await test("multi-document answers stay grouped and never expose validation feedback or source reload", () => {
+    const multi: Envelope = {
+      messageId: "assistant-multi-1",
+      answer: {
+        answer_status: "covered_by_approved_multi_document_knowledge",
+        knowledge_citations: [],
+        raw_block_matches: [],
+        multi_source_notice: "以下内容来自多份独立文档，各来源的适用条件和表述可能不同；系统未自动合并或裁决差异。",
+        document_groups: [
+          {
+            document_id: "doc-a",
+            document_title: "指南 A",
+            version_id: "version-a",
+            version_number: 1,
+            knowledge_citations: [{
+              item_id: "item-a",
+              claim_text: "指南 A 的结论。",
+              source_refs: [{
+                source_key: "approved_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                page_no: 2,
+                quote_text: "指南 A 的完整原文证据。",
+              }],
+            }],
+          },
+          {
+            document_id: "doc-b",
+            document_title: "指南 B",
+            version_id: "version-b",
+            version_number: 3,
+            knowledge_citations: [{
+              item_id: "item-b",
+              claim_text: "指南 B 的结论。",
+              source_refs: [{
+                source_key: "approved_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                page_no: 4,
+                quote_text: "指南 B 的完整原文证据。",
+              }],
+            }],
+          },
+        ],
+      },
+    };
+    const view = render(
+      <DocumentGroundedAnswerCard
+        sessionId="session-1"
+        envelope={multi}
+        feedbackEnabled={false}
+        allowFullSource={false}
+      />,
+    );
+    assert.ok(view.getByText("多文档已审核结论"));
+    assert.ok(view.getByText("指南 A"));
+    assert.ok(view.getByText("指南 B"));
+    assert.ok(view.getByText(/未自动合并或裁决差异/));
+    assert.equal(view.queryByTestId("document-answer-feedback"), null);
+    assert.equal(view.queryByRole("button", { name: "查看完整原文" }), null);
+    assert.equal(requests.length, 0);
+  });
+
   cleanup();
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed > 0 ? 1 : 0);

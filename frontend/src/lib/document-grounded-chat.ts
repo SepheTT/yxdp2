@@ -29,6 +29,16 @@ export type DocumentKnowledgeCitation = {
   source_refs: DocumentSourceRef[];
 };
 
+export type DocumentAnswerGroup = {
+  document_id?: string;
+  document_title?: string;
+  version_id?: string;
+  version_number?: number | string | null;
+  knowledge_citations: DocumentKnowledgeCitation[];
+};
+
+export type DocumentInteractionMode = "none" | "single_document_validation" | "multi_document_qa";
+
 export type DocumentRawMatch = {
   source_key: string;
   block_id?: string;
@@ -43,11 +53,15 @@ export type DocumentRawMatch = {
 export type DocumentGroundedAnswer = {
   answer_status:
     | "covered_by_approved_knowledge"
+    | "covered_by_approved_multi_document_knowledge"
     | "possible_distillation_gap"
-    | "not_found_in_document";
+    | "not_found_in_document"
+    | "not_found_in_selected_documents";
   answer_markdown?: string;
   knowledge_citations: DocumentKnowledgeCitation[];
+  document_groups?: DocumentAnswerGroup[];
   raw_block_matches: DocumentRawMatch[];
+  multi_source_notice?: string | null;
   absence_proven?: boolean;
   answer_interpretation?: string;
   limitations?: string[];
@@ -91,8 +105,10 @@ export function isDocumentGroundedAnswer(value: unknown): value is DocumentGroun
   const status = value.answer_status;
   if (
     status !== "covered_by_approved_knowledge"
+    && status !== "covered_by_approved_multi_document_knowledge"
     && status !== "possible_distillation_gap"
     && status !== "not_found_in_document"
+    && status !== "not_found_in_selected_documents"
   ) return false;
   return Array.isArray(value.knowledge_citations) && Array.isArray(value.raw_block_matches);
 }
@@ -132,6 +148,18 @@ export function documentAnswerCopyText(answer: DocumentGroundedAnswer): string {
       .map((citation, index) => {
         const quote = citation.source_refs.find((ref) => ref.quote_text)?.quote_text;
         return `${index + 1}. ${citation.claim_text || ""}${quote ? `\n原文：${quote}` : ""}`;
+      })
+      .join("\n\n");
+  }
+  if (answer.answer_status === "covered_by_approved_multi_document_knowledge") {
+    return (answer.document_groups || [])
+      .map((group) => {
+        const heading = `${group.document_title || "未命名文档"} · v${group.version_number || "-"}`;
+        const citations = group.knowledge_citations.map((citation, index) => {
+          const quote = citation.source_refs.find((ref) => ref.quote_text)?.quote_text;
+          return `${index + 1}. ${citation.claim_text || ""}${quote ? `\n原文：${quote}` : ""}`;
+        }).join("\n\n");
+        return `${heading}\n${citations}`;
       })
       .join("\n\n");
   }
