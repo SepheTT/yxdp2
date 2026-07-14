@@ -94,6 +94,7 @@ class Settings:
     qdrant_collection: str
     qdrant_timeout_seconds: int
     embedding_model_name: str
+    embedding_model_revision: str
     embedding_api_base: str
     embedding_api_key: str
     embedding_dim: int
@@ -531,6 +532,7 @@ def _get_settings_cached() -> Settings:
         qdrant_collection=os.getenv("QDRANT_COLLECTION", "pharmacy_review_chunks").strip() or "pharmacy_review_chunks",
         qdrant_timeout_seconds=int(os.getenv("QDRANT_TIMEOUT_SECONDS", "10")),
         embedding_model_name=os.getenv("EMBEDDING_MODEL_NAME", "qwen3-embedding"),
+        embedding_model_revision=os.getenv("EMBEDDING_MODEL_REVISION", "").strip(),
         embedding_api_base=os.getenv("EMBEDDING_API_BASE", "").strip(),
         embedding_api_key=os.getenv("EMBEDDING_API_KEY", "").strip(),
         embedding_dim=int(os.getenv("EMBEDDING_DIM", "1024")),

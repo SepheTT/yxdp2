@@ -1,0 +1,93 @@
+{
+  "schema_version": "document_distillation_skill_hybrid_retrieval_closeout/v1",
+  "date": "2026-07-14",
+  "scope": "approved distilled knowledge projected to existing Skill PG FTS and Qdrant retrieval",
+  "implementation": {
+    "strict_embedding_status_required": "remote_ok",
+    "embedding_dimension": 1024,
+    "embedding_revision_declaration": "sha256:b5e0ce3470abf5ef3831aa1bd5553b486803e83251590ab7ff35a117cf6aad38",
+    "embedding_identity_hash": "sha256:4c895f7deda6dc357343456ae7343fe0e526fc732fc8ee3de32024874df2b2a9",
+    "qdrant_projection_kind": "distilled_skill_v1",
+    "qdrant_is_recall_only": true,
+    "postgres_is_evidence_authority": true
+  },
+  "real_acceptance": {
+    "document_id": "doc_c72b19df86e3f895d63218edfe8b78f1",
+    "version_id": "version_272dc54713dbfd21f6314261db88dda7",
+    "projected_kb_doc_id": "distilled_kb_doc_c9fc75e3704c02e4ac74ae5cdabe2d48",
+    "skill_id": "b050a2ed-980c-44f6-8d59-f8610ebe5f3d",
+    "binding_id": "5a72112b-1f6b-49be-b3c4-82e19738ea0e",
+    "before": {
+      "pg_kb_chunks": 3,
+      "pg_retrieval_chunks": 3,
+      "qdrant_doc_points": 0,
+      "qdrant_current_identity_points": 0,
+      "rule_assets": 100,
+      "rule_collections": 4
+    },
+    "after": {
+      "pg_kb_chunks": 3,
+      "pg_retrieval_chunks": 3,
+      "qdrant_doc_points": 3,
+      "qdrant_current_identity_points": 3,
+      "rule_assets": 100,
+      "rule_collections": 4
+    },
+    "projection_result": {
+      "status": "searchable",
+      "retrieval_mode": "hybrid",
+      "semantic_ready": true,
+      "expected_vector_count": 3,
+      "actual_vector_count": 3,
+      "writes_qdrant": true
+    },
+    "exact_term_check": {
+      "correct_chunk_id": "distilled_kb_chunk_faec47a3fce1ab0710cba11bf33f5ee1",
+      "lexical_score": 0.090909,
+      "semantic_score": 0.730789,
+      "hybrid_rank": 1
+    },
+    "paraphrase_check": {
+      "correct_chunk_id": "distilled_kb_chunk_faec47a3fce1ab0710cba11bf33f5ee1",
+      "lexical_score": 0.090909,
+      "semantic_score": 0.703414,
+      "hybrid_rank": 1,
+      "evidence_token_present": true,
+      "page_no": 5,
+      "quote_hash_present": true
+    },
+    "cross_context_negative_hit_count": 0,
+    "embedding_endpoint_down": {
+      "retrieval_mode": "lexical_only",
+      "lexical_hit_count": 2,
+      "semantic_scores_all_zero": true,
+      "embedding_status": "error"
+    },
+    "same_dimension_revision_change": {
+      "retrieval_mode": "lexical_only",
+      "semantic_ready": false,
+      "expected_vector_count": 3,
+      "current_identity_point_count": 0
+    }
+  },
+  "verification": {
+    "targeted_backend_tests": "187 passed",
+    "broader_backend_regression": "135 passed; 1 origin/main baseline failure reproduced independently",
+    "frontend_harness_tests": "12 passed",
+    "typescript": "passed",
+    "production_build": "passed",
+    "diff_check": "passed",
+    "post_review_current_identity_point_count": 3
+  },
+  "readiness": {
+    "hybrid_skill_retrieval_ready": true,
+    "hospital_embedding_ready": false,
+    "production_accuracy_proven": false
+  },
+  "not_proven": [
+    "formal retrieval accuracy",
+    "same-entity weak-relevance precision",
+    "hospital embedding service availability or SLA",
+    "production semantic retrieval readiness"
+  ]
+}

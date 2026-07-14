@@ -4,7 +4,12 @@ from typing import Any, Optional
 
 from app.core.config import get_settings
 from app.retrieval.pg_fts import ensure_pg_schema, pg_available, search_retrieval_chunks_fts, upsert_retrieval_chunks
-from app.retrieval.vector_qdrant import search_semantic_remote, upsert_semantic_chunks
+from app.retrieval.vector_qdrant import (
+    search_distilled_semantic_remote,
+    search_semantic_remote,
+    upsert_semantic_chunks,
+)
+from app.services.document_semantic_context import hard_context_allows
 
 
 def stack_enabled() -> bool:
@@ -66,6 +71,7 @@ def _merge_hybrid_hits(lexical_hits: list[dict], semantic_hits: list[dict], *, t
         semantic = float(entry.get("_semantic_score", 0.0))
         rrf = float(entry.get("_rrf", 0.0))
         entry["retrieval_score"] = 0.55 * lexical + 0.35 * semantic + 0.10 * rrf
+        entry["_rrf_score"] = rrf
         ranked.append(entry)
 
     ranked.sort(key=lambda item: float(item.get("retrieval_score", 0.0)), reverse=True)
@@ -184,6 +190,7 @@ def search_kb_hybrid(
     doc_ids: list[str],
     top_k: int = 40,
     require_searchable: bool = True,
+    conn: Any | None = None,
 ) -> list[dict[str, Any]]:
     clean_doc_ids = [str(item).strip() for item in doc_ids if str(item).strip()]
     if not clean_doc_ids:
@@ -196,14 +203,58 @@ def search_kb_hybrid(
         limit=candidate_limit,
         require_searchable=require_searchable,
     )
-    semantic = search_semantic_remote(
-        query=query,
-        source_scope="kb",
-        doc_ids=clean_doc_ids,
-        limit=candidate_limit,
-        require_searchable=require_searchable,
-    )
-    return _merge_hybrid_hits(lexical, semantic, top_k=top_k)
+    distilled_doc_ids: list[str] = []
+    ordinary_doc_ids = clean_doc_ids
+    strict_meta: dict[str, Any] | None = None
+    if conn is not None:
+        from app.core.database import fetch_all
+
+        distilled_rows = fetch_all(
+            conn,
+            "SELECT doc_id FROM kb_documents WHERE doc_id = ANY(%s) AND source_channel = 'distillation'",
+            (clean_doc_ids,),
+        )
+        distilled_set = {
+            str(row.get("doc_id") or "")
+            for row in distilled_rows
+            if str(row.get("doc_id") or "")
+        }
+        distilled_doc_ids = [doc_id for doc_id in clean_doc_ids if doc_id in distilled_set]
+        ordinary_doc_ids = [doc_id for doc_id in clean_doc_ids if doc_id not in distilled_set]
+
+    semantic: list[dict[str, Any]] = []
+    if ordinary_doc_ids:
+        semantic.extend(
+            search_semantic_remote(
+                query=query,
+                source_scope="kb",
+                doc_ids=ordinary_doc_ids,
+                limit=candidate_limit,
+                require_searchable=require_searchable,
+            )
+        )
+    if distilled_doc_ids and conn is not None:
+        strict_hits, strict_meta = search_distilled_semantic_remote(
+            conn,
+            query=query,
+            doc_ids=distilled_doc_ids,
+            limit=candidate_limit,
+        )
+        for hit in strict_hits:
+            allowed, _ = hard_context_allows(query, str(hit.get("text") or ""))
+            if allowed:
+                semantic.append(hit)
+
+    ranked = _merge_hybrid_hits(lexical, semantic, top_k=top_k)
+    if distilled_doc_ids:
+        distilled_set = set(distilled_doc_ids)
+        distilled_mode = str((strict_meta or {}).get("retrieval_mode") or "lexical_only")
+        embedding_status = str((strict_meta or {}).get("embedding_status") or "not_started")
+        for hit in ranked:
+            if str(hit.get("doc_id") or "") in distilled_set:
+                hit["_retrieval_mode"] = distilled_mode
+                hit["_embedding_status"] = embedding_status
+    return ranked
 
 
 def search_kb_linearrag_with_meta(
@@ -249,7 +300,7 @@ def search_kb_linearrag_with_meta(
         )
 
     if not router_decision.use_linearrag:
-        hybrid_hits = search_kb_hybrid(query=query, doc_ids=doc_ids, top_k=top_k)
+        hybrid_hits = search_kb_hybrid(query=query, doc_ids=doc_ids, top_k=top_k, conn=conn)
         return hybrid_hits, {
             "fallback_reason": f"router_rejected:{router_decision.reason}",
         }
@@ -271,27 +322,27 @@ def search_kb_linearrag_with_meta(
                     reason = "activation_error"
                 else:
                     reason = "no_activated_entities"
-                return search_kb_hybrid(query=query, doc_ids=doc_ids, top_k=top_k), {"fallback_reason": reason}
+                return search_kb_hybrid(query=query, doc_ids=doc_ids, top_k=top_k, conn=c), {"fallback_reason": reason}
 
             hits = retrieve_passages(c, activated_entities=activated, doc_ids=doc_ids, top_k=top_k)
             if not hits:
-                return search_kb_hybrid(query=query, doc_ids=doc_ids, top_k=top_k), {"fallback_reason": "empty_passages"}
+                return search_kb_hybrid(query=query, doc_ids=doc_ids, top_k=top_k, conn=c), {"fallback_reason": "empty_passages"}
 
             # General domain: merge graph + hybrid results
             if domain == "general":
-                hybrid_hits = search_kb_hybrid(query=query, doc_ids=doc_ids, top_k=top_k)
+                hybrid_hits = search_kb_hybrid(query=query, doc_ids=doc_ids, top_k=top_k, conn=c)
                 merged = _dedupe_merge_graph_hybrid(hits, hybrid_hits, max_total=top_k)
                 return merged, {"fallback_reason": None}
 
             return hits, {"fallback_reason": None}
 
         except Exception:
-            return search_kb_hybrid(query=query, doc_ids=doc_ids, top_k=top_k), {"fallback_reason": "activation_error"}
+            return search_kb_hybrid(query=query, doc_ids=doc_ids, top_k=top_k, conn=c), {"fallback_reason": "activation_error"}
 
     # Shadow mode: run graph path but return hybrid results, record comparison
     if mode == "shadow" and domain == "general":
         t0 = _time.monotonic()
-        hybrid_hits = search_kb_hybrid(query=query, doc_ids=doc_ids, top_k=top_k)
+        hybrid_hits = search_kb_hybrid(query=query, doc_ids=doc_ids, top_k=top_k, conn=conn)
         hybrid_ms = (_time.monotonic() - t0) * 1000
 
         shadow_meta: dict[str, Any] = {

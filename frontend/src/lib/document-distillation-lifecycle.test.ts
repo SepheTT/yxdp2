@@ -11,7 +11,7 @@ const documentSetPicker = readFileSync(new URL("../components/document-distillat
 
 assert.equal((panel.match(/data-testid="version-primary-action"/g) || []).length, 1, "version panel must expose exactly one primary action");
 assert.ok(panel.includes("进入审核") && panel.includes("启用此版本") && panel.includes("恢复该版本"));
-assert.ok(panel.includes("发布到技能") && panel.includes("技能可检索"));
+assert.ok(panel.includes("发布到技能") && panel.includes("混合检索") && panel.includes("关键词检索"));
 assert.ok(panel.includes("publishDistilledVersionToSkillKb"));
 assert.ok(panel.includes("Chat 验收") && panel.includes("createCurrentDocumentChatSession"));
 assert.equal((panel.match(/Chat 验收/g) || []).length, 1, "current version must expose one compact Chat validation action");

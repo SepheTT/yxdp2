@@ -91,6 +91,7 @@ class TestSearchSkillKbToolBuilder(unittest.TestCase):
         mock_search.return_value = [
             {"doc_title": "指南", "page_no": 3, "text": "abc", "retrieval_score": 0.33333}
         ]
+        conn = object()
         with patch.object(
             config_mod,
             "get_settings",
@@ -102,7 +103,7 @@ class TestSearchSkillKbToolBuilder(unittest.TestCase):
             ),
         ):
             builder = build_search_skill_kb_runtime_tool(
-                object(),
+                conn,
                 skill_id="sk-1",
                 user_id="u1",
                 is_admin=False,
@@ -112,7 +113,7 @@ class TestSearchSkillKbToolBuilder(unittest.TestCase):
             )
             result = builder.build_executor(None, None)({"query": "ppi", "top_k": 999}).payload
 
-        mock_search.assert_called_once_with(query="ppi", doc_ids=["doc-1"], top_k=20)
+        mock_search.assert_called_once_with(query="ppi", doc_ids=["doc-1"], top_k=20, conn=conn)
         self.assertIs(result["ok"], True)
         self.assertEqual(result["total"], 1)
         self.assertEqual(result["results"][0]["score"], 0.3333)

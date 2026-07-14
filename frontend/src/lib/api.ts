@@ -8488,6 +8488,10 @@ export type DistilledDocumentVersion = {
   projection_status?: "not_published" | "publishing" | "searchable" | "failed" | "superseded";
   projection_searchable?: boolean;
   projection_error?: string | null;
+  retrieval_mode?: "hybrid" | "lexical_only" | null;
+  semantic_ready?: boolean;
+  expected_vector_count?: number;
+  actual_vector_count?: number | null;
 };
 
 export type DistilledSkillKbProjectionResult = {
@@ -8501,6 +8505,12 @@ export type DistilledSkillKbProjectionResult = {
   dry_run: boolean;
   already_applied: boolean;
   error_code?: string;
+  retrieval_mode?: "hybrid" | "lexical_only";
+  semantic_ready?: boolean;
+  embedding_status?: string;
+  embedding_identity_hash?: string | null;
+  expected_vector_count?: number;
+  actual_vector_count?: number | null;
 };
 
 function documentDistillationPath(runId: string, suffix = ""): string {

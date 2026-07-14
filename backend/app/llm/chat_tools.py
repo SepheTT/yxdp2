@@ -215,29 +215,35 @@ def execute_search_kb(args: Dict[str, Any], *, context: Optional[Dict[str, Any]]
         )
 
     try:
+        from app.core.database import get_conn
         from app.retrieval.pg_qdrant_stack import search_kb_hybrid
 
         hits: list = []
+        with get_conn() as conn:
+            # Phase 1: Search within referenced docs first (priority)
+            if referenced_doc_ids:
+                # Intersect with readable docs to enforce visibility
+                valid_ref_ids = [d for d in referenced_doc_ids if d in set(all_doc_ids)]
+                if valid_ref_ids:
+                    hits = search_kb_hybrid(query=query, doc_ids=valid_ref_ids, top_k=top_k, conn=conn)
 
-        # Phase 1: Search within referenced docs first (priority)
-        if referenced_doc_ids:
-            # Intersect with readable docs to enforce visibility
-            valid_ref_ids = [d for d in referenced_doc_ids if d in set(all_doc_ids)]
-            if valid_ref_ids:
-                hits = search_kb_hybrid(query=query, doc_ids=valid_ref_ids, top_k=top_k)
-
-        # Phase 2: If referenced docs didn't fill top_k, search broader
-        if len(hits) < top_k and all_doc_ids:
-            seen_chunks = {h.get("chunk_id") or h.get("text", "")[:50] for h in hits}
-            remaining = top_k - len(hits)
-            broader_hits = search_kb_hybrid(query=query, doc_ids=all_doc_ids, top_k=remaining + len(hits))
-            for bh in broader_hits:
-                if len(hits) >= top_k:
-                    break
-                chunk_key = bh.get("chunk_id") or bh.get("text", "")[:50]
-                if chunk_key not in seen_chunks:
-                    hits.append(bh)
-                    seen_chunks.add(chunk_key)
+            # Phase 2: If referenced docs didn't fill top_k, search broader
+            if len(hits) < top_k and all_doc_ids:
+                seen_chunks = {h.get("chunk_id") or h.get("text", "")[:50] for h in hits}
+                remaining = top_k - len(hits)
+                broader_hits = search_kb_hybrid(
+                    query=query,
+                    doc_ids=all_doc_ids,
+                    top_k=remaining + len(hits),
+                    conn=conn,
+                )
+                for bh in broader_hits:
+                    if len(hits) >= top_k:
+                        break
+                    chunk_key = bh.get("chunk_id") or bh.get("text", "")[:50]
+                    if chunk_key not in seen_chunks:
+                        hits.append(bh)
+                        seen_chunks.add(chunk_key)
 
     except Exception as exc:
         logger.exception("KB search failed for query=%s", query)
