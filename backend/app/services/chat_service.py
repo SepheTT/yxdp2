@@ -245,6 +245,7 @@ def build_session_ui_messages(
     *,
     limit: int = 200,
     artifacts_enabled: bool = False,
+    document_feedback_user_id: str | None = None,
 ) -> list[dict[str, Any]]:
     """Unified entry point for GET /sessions/{id} messages.
 
@@ -291,10 +292,21 @@ def build_session_ui_messages(
                 session_id=session_id,
             )
 
+    document_feedback_lookup: dict[str, dict[str, Any]] = {}
+    if document_feedback_user_id:
+        from app.services.document_grounded_chat_service import list_document_message_feedback
+
+        document_feedback_lookup = list_document_message_feedback(
+            conn,
+            session_id=session_id,
+            reported_by=document_feedback_user_id,
+        )
+
     return core_to_ui_messages(
         core_msgs,
         artifacts_enabled=artifacts_enabled,
         artifact_lookup=artifact_lookup,
+        document_feedback_lookup=document_feedback_lookup,
     )
 
 

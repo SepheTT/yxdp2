@@ -54,6 +54,21 @@ class DocumentFeedbackRequest(BaseModel):
     note: str = Field("", max_length=2000)
 
 
+class DocumentFeedbackStateRequest(BaseModel):
+    reaction: Literal["up", "down", "none"]
+    case_type: Optional[
+        Literal[
+            "missing_knowledge",
+            "knowledge_claim_incorrect",
+            "citation_mismatch",
+            "source_structure_error",
+            "answer_synthesis_error",
+            "outside_document",
+        ]
+    ] = None
+    note: str = Field("", max_length=2000)
+
+
 class ResolvePinnedSessionRequest(BaseModel):
     skill_id: str
 

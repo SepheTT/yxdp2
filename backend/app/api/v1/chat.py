@@ -111,6 +111,7 @@ from app.schemas.chat import (
     ChatSessionResponse,
     CreateSessionRequest,
     DocumentFeedbackRequest,
+    DocumentFeedbackStateRequest,
     ResolvePinnedSessionRequest,
     SendMessageRequest,
     UpdateDefaultSkillRequest,
@@ -131,7 +132,12 @@ from app.services.chat_service import (
     list_sessions,
     update_session,
 )
-from app.services.document_grounded_chat_service import build_document_grounded_answer, create_remediation_case
+from app.services.document_grounded_chat_service import (
+    build_document_grounded_answer,
+    create_remediation_case,
+    load_document_answer_source,
+    set_document_message_feedback,
+)
 from app.services.general_run_event_service import list_general_run_events
 from app.services.general_run_lifecycle_service import (
     append_sandbox_force_close_events,
@@ -1639,6 +1645,7 @@ def api_get_session(session_id: str, current_user: CurrentUser = Depends(get_cur
             session_id,
             limit=200,
             artifacts_enabled=artifacts_on,
+            document_feedback_user_id=current_user.user_id if _document_context(session) else None,
         )
         run_progress = _build_session_run_progress_by_tool_call(conn, session)
     session_payload = dict(session)
@@ -3362,6 +3369,20 @@ def _document_context(session: dict[str, Any]) -> dict[str, Any] | None:
     return value
 
 
+def _document_run_dir(context: dict[str, Any]) -> Path:
+    run_id = str(context.get("run_id") or "")
+    if not re.fullmatch(r"[A-Za-z0-9._-]+", run_id) or run_id in {".", ".."}:
+        raise ValueError("document_context_run_invalid")
+    root = Path(__file__).resolve().parents[4]
+    workbench_root = (root / "storage" / "document-distillation-workbench").resolve()
+    run_dir = (workbench_root / run_id).resolve()
+    try:
+        run_dir.relative_to(workbench_root)
+    except ValueError as exc:
+        raise ValueError("document_context_run_invalid") from exc
+    return run_dir
+
+
 async def _handle_document_grounded_turn(
     *,
     session_id: str,
@@ -3375,16 +3396,8 @@ async def _handle_document_grounded_turn(
         yield format_text_delta("文档上下文无效，已阻止本次回答。")
         yield format_finish(finish_reason="error")
         return
-    run_id = str(context.get("run_id") or "")
-    if not re.fullmatch(r"[A-Za-z0-9._-]+", run_id) or run_id in {".", ".."}:
-        yield format_text_delta("文档上下文无效，已阻止本次回答。")
-        yield format_finish(finish_reason="error")
-        return
-    root = Path(__file__).resolve().parents[4]
-    run_dir = (root / "storage" / "document-distillation-workbench" / run_id).resolve()
-    workbench_root = (root / "storage" / "document-distillation-workbench").resolve()
     try:
-        run_dir.relative_to(workbench_root)
+        run_dir = _document_run_dir(context)
     except ValueError:
         yield format_text_delta("文档上下文无效，已阻止本次回答。")
         yield format_finish(finish_reason="error")
@@ -3445,6 +3458,95 @@ def api_document_feedback(
             reported_by=user_id,
         )
         conn.commit()
+    return result
+
+
+def _document_interaction_error(exc: ValueError) -> HTTPException:
+    code = str(exc)
+    if code in {"document_chat_message_not_found", "document_source_not_found"}:
+        return HTTPException(status_code=404, detail=code)
+    if code in {
+        "document_context_required",
+        "document_grounded_answer_required",
+        "document_source_hash_mismatch",
+        "document_source_identity_mismatch",
+    }:
+        return HTTPException(status_code=409, detail=code)
+    return HTTPException(status_code=400, detail=code)
+
+
+@router.put("/sessions/{session_id}/messages/{message_id}/document-feedback")
+def api_set_document_feedback(
+    session_id: str,
+    message_id: str,
+    req: DocumentFeedbackStateRequest,
+    current_user: CurrentUser = Depends(get_current_user),
+) -> dict[str, Any]:
+    if message_id == "latest":
+        raise HTTPException(status_code=400, detail="explicit_document_message_id_required")
+    with get_conn() as conn:
+        session = _require_session_access(
+            conn,
+            session_id,
+            user_id=current_user.user_id,
+            is_admin=(current_user.role or "").lower() == "admin",
+        )
+        context = _document_context(session)
+        if not context:
+            raise HTTPException(status_code=409, detail="document_context_required")
+        try:
+            result = set_document_message_feedback(
+                conn,
+                context=context,
+                session_id=session_id,
+                message_id=message_id,
+                reaction=req.reaction,
+                case_type=req.case_type,
+                note=req.note,
+                reported_by=current_user.user_id,
+            )
+        except ValueError as exc:
+            raise _document_interaction_error(exc) from exc
+        conn.commit()
+    return result
+
+
+@router.get("/sessions/{session_id}/messages/{message_id}/document-sources/{source_key}")
+def api_get_document_answer_source(
+    session_id: str,
+    message_id: str,
+    source_key: str,
+    current_user: CurrentUser = Depends(get_current_user),
+) -> dict[str, Any]:
+    if not re.fullmatch(r"(?:approved|raw)_[0-9a-f]{32}", source_key):
+        raise HTTPException(status_code=400, detail="document_source_key_invalid")
+    with get_conn() as conn:
+        session = _require_session_access(
+            conn,
+            session_id,
+            user_id=current_user.user_id,
+            is_admin=(current_user.role or "").lower() == "admin",
+        )
+        context = _document_context(session)
+        if not context:
+            raise HTTPException(status_code=409, detail="document_context_required")
+        from app.services.document_distillation_lifecycle_service import validate_pinned_context
+
+        try:
+            validate_pinned_context(conn, context)
+            run_dir = _document_run_dir(context)
+            result = load_document_answer_source(
+                conn,
+                session_id=session_id,
+                message_id=message_id,
+                source_key=source_key,
+                run_dir=run_dir,
+            )
+        except ValueError as exc:
+            if str(exc) == "document_version_superseded":
+                raise HTTPException(status_code=409, detail="document_version_superseded") from exc
+            raise _document_interaction_error(exc) from exc
+        conn.rollback()
     return result
 
 

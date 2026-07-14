@@ -216,6 +216,68 @@ class TestCoreToUiMessagesInjection(unittest.TestCase):
         out = core_to_ui_messages(rows, artifacts_enabled=False, artifact_lookup=lookup)
         self.assertNotIn("artifact_metas", out[0])
 
+    def test_document_answer_is_structured_without_becoming_generic_artifact(self):
+        from app.services.chat_message_adapter import core_to_ui_messages
+
+        answer = {
+            "answer_status": "covered_by_approved_knowledge",
+            "answer_markdown": "approved",
+            "knowledge_citations": [{
+                "item_id": "item-1",
+                "source_refs": [{
+                    "source_chunk_id": "block-1",
+                    "quote_hash": "sha256:quote",
+                    "page_no": 5,
+                }],
+            }],
+            "raw_block_matches": [],
+        }
+        rows = [{
+            "message_id": "doc-message",
+            "seq": 1,
+            "role": "assistant",
+            "message_type": "text",
+            "content": "approved",
+            "artifact_json": json.dumps({"document_grounded_answer": answer}),
+        }]
+        out = core_to_ui_messages(
+            rows,
+            artifacts_enabled=True,
+            document_feedback_lookup={"doc-message": {"reaction": "up", "status": "active"}},
+        )
+        self.assertEqual(out[0]["id"], "doc-message")
+        self.assertEqual(out[0]["documentGroundedAnswer"]["answer_status"], answer["answer_status"])
+        source = out[0]["documentGroundedAnswer"]["knowledge_citations"][0]["source_refs"][0]
+        self.assertRegex(source["source_key"], r"^approved_[0-9a-f]{32}$")
+        self.assertEqual(out[0]["documentFeedback"]["reaction"], "up")
+        self.assertNotIn("hasArtifact", out[0])
+
+    def test_document_answer_row_never_merges_with_adjacent_assistant_row(self):
+        from app.services.chat_message_adapter import core_to_ui_messages
+
+        rows = [
+            {"message_id": "plain", "seq": 1, "role": "assistant", "message_type": "text", "content": "plain"},
+            {
+                "message_id": "doc-message",
+                "seq": 2,
+                "role": "assistant",
+                "message_type": "text",
+                "content": "document",
+                "artifact_json": json.dumps({
+                    "document_grounded_answer": {
+                        "answer_status": "not_found_in_document",
+                        "answer_markdown": "document",
+                        "knowledge_citations": [],
+                        "raw_block_matches": [],
+                    }
+                }),
+            },
+        ]
+        out = core_to_ui_messages(rows, artifacts_enabled=True)
+        self.assertEqual([row["id"] for row in out], ["plain", "doc-message"])
+        self.assertNotIn("documentGroundedAnswer", out[0])
+        self.assertIn("documentGroundedAnswer", out[1])
+
 
 class TestSessionArtifactServiceHelpers(unittest.TestCase):
     def test_normalize_content_type_whitelist(self):

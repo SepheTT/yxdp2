@@ -16,6 +16,7 @@ from app.services.knowledge_item_service import (
     build_approved_source_grounding_candidates,
     score_source_grounding_text,
 )
+from app.skills_runtime.structured_asset_provenance import quote_hash
 
 
 EXCLUDED_SOURCE_ROLES = {"bibliography", "author", "metadata", "publication_metadata", "reference"}
@@ -43,6 +44,65 @@ RAW_ACTION_FACETS = {
     "评估", "选择", "避免", "减少", "增加", "处理", "说明", "关注", "检查", "服用", "指标",
     "怎样", "通过", "出现", "关系", "影响", "前应", "相对",
 }
+
+
+def _source_key(kind: str, payload: dict[str, Any]) -> str:
+    encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()[:32]
+    return f"{kind}_{digest}"
+
+
+def _approved_source_ref(item_id: Any, ref: dict[str, Any]) -> dict[str, Any]:
+    copied = dict(ref)
+    copied["source_key"] = _source_key(
+        "approved",
+        {
+            "item_id": str(item_id or ""),
+            "source_chunk_id": str(ref.get("source_chunk_id") or ""),
+            "quote_hash": str(ref.get("quote_hash") or ""),
+            "page_no": ref.get("page_no"),
+        },
+    )
+    return copied
+
+
+def _raw_source_match(match: dict[str, Any]) -> dict[str, Any]:
+    copied = dict(match)
+    copied["source_key"] = _source_key(
+        "raw",
+        {
+            "block_id": str(match.get("block_id") or ""),
+            "raw_text_hash": str(match.get("raw_text_hash") or ""),
+            "page_no": match.get("page_no"),
+        },
+    )
+    return copied
+
+
+def attach_document_answer_source_keys(answer: dict[str, Any]) -> dict[str, Any]:
+    """Add deterministic source identities to new and legacy stored answers."""
+    copied = dict(answer)
+    citations: list[dict[str, Any]] = []
+    for citation in answer.get("knowledge_citations") or []:
+        if not isinstance(citation, dict):
+            continue
+        citation_copy = dict(citation)
+        item_id = citation.get("item_id")
+        citation_copy["source_refs"] = [
+            _approved_source_ref(item_id, ref)
+            for ref in citation.get("source_refs") or []
+            if isinstance(ref, dict)
+        ]
+        citations.append(citation_copy)
+    copied["knowledge_citations"] = citations
+    copied["raw_block_matches"] = [
+        _raw_source_match(match)
+        for match in answer.get("raw_block_matches") or []
+        if isinstance(match, dict)
+    ]
+    return copied
+
+
 def _is_raw_action_facet(value: str) -> bool:
     variants = _raw_context_variants(value)
     if any(variant in RAW_ACTION_FACETS for variant in variants):
@@ -299,7 +359,7 @@ def search_run_structural_blocks(run_dir: Path, query: str, *, limit: int = 5) -
             )
         )
     scored.sort(key=lambda value: (value[0], value[1], value[2]))
-    return [value[3] for value in scored[: max(0, int(limit))]]
+    return [_raw_source_match(value[3]) for value in scored[: max(0, int(limit))]]
 
 
 def build_document_grounded_answer(conn: Any, context: dict[str, Any], question: str, run_dir: Path) -> dict[str, Any]:
@@ -311,7 +371,12 @@ def build_document_grounded_answer(conn: Any, context: dict[str, Any], question:
         citations: list[dict[str, Any]] = []
         for index, item in enumerate(approved, start=1):
             lines.append(f"{index}. {item.get('claim_text')} [{index}]")
-            first_ref = next((ref for ref in item.get("source_refs") or [] if ref.get("quote_text")), {})
+            source_refs = [
+                _approved_source_ref(item.get("item_id"), ref)
+                for ref in item.get("source_refs") or []
+                if isinstance(ref, dict)
+            ]
+            first_ref = next((ref for ref in source_refs if ref.get("quote_text")), {})
             if first_ref:
                 page = first_ref.get("page_no") or "-"
                 lines.append(f"   原文（第 {page} 页）：“{_compact_quote(first_ref.get('quote_text'))}”")
@@ -320,7 +385,7 @@ def build_document_grounded_answer(conn: Any, context: dict[str, Any], question:
                     "item_id": item.get("item_id"),
                     "claim_text": item.get("claim_text"),
                     "review_status": item.get("review_status"),
-                    "source_refs": item.get("source_refs") or [],
+                    "source_refs": source_refs,
                 }
             )
         lines.append("\n以上内容仅表示该文档的已审知识，不替代患者个体化临床判断。")
@@ -354,6 +419,131 @@ def build_document_grounded_answer(conn: Any, context: dict[str, Any], question:
         "limitations": ["document_scope_only", "lexical_paraphrase_recall_not_proven"],
         "safe_actions": ["rephrase_question", "report_possible_omission"],
     }
+
+
+def _normalized_source_text(value: Any) -> str:
+    return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", str(value or ""))).strip()
+
+
+def _raw_text_hash(value: Any) -> str:
+    return "sha256:" + hashlib.sha256(str(value or "").encode("utf-8")).hexdigest()
+
+
+def _scoped_structural_blocks(run_dir: Path) -> dict[str, dict[str, Any]]:
+    packet_path = run_dir / "structural_packet.json"
+    structure_path = run_dir / "structure_map.json"
+    scope_path = run_dir / "scope_contract.json"
+    if not packet_path.is_file() or not structure_path.is_file() or not scope_path.is_file():
+        return {}
+    packet = json.loads(packet_path.read_text(encoding="utf-8"))
+    structure = json.loads(structure_path.read_text(encoding="utf-8"))
+    scope = json.loads(scope_path.read_text(encoding="utf-8"))
+    selected = set(scope.get("selected_structure_node_ids") or [])
+    allowed: set[str] = set()
+    for node in structure.get("nodes") or []:
+        if selected and node.get("structure_node_id") not in selected:
+            continue
+        allowed.update(str(value) for value in node.get("structural_block_ids") or [])
+    result: dict[str, dict[str, Any]] = {}
+    for block in packet.get("blocks") or []:
+        block_id = str(block.get("block_id") or "")
+        role = str(block.get("source_role") or "").lower()
+        if not block_id or (allowed and block_id not in allowed) or role in EXCLUDED_SOURCE_ROLES:
+            continue
+        result[block_id] = block
+    return result
+
+
+def load_document_answer_source(
+    conn: Any,
+    *,
+    session_id: str,
+    message_id: str,
+    source_key: str,
+    run_dir: Path,
+) -> dict[str, Any]:
+    message = fetch_one(
+        conn,
+        "SELECT artifact_json FROM chat_messages WHERE message_id=%s AND session_id=%s AND role='assistant'",
+        (message_id, session_id),
+    )
+    if not message:
+        raise ValueError("document_chat_message_not_found")
+    artifact = _loads(message.get("artifact_json"), {})
+    answer = artifact.get("document_grounded_answer") if isinstance(artifact, dict) else None
+    if not isinstance(answer, dict):
+        raise ValueError("document_grounded_answer_required")
+    answer = attach_document_answer_source_keys(answer)
+
+    blocks = _scoped_structural_blocks(run_dir)
+    for citation in answer.get("knowledge_citations") or []:
+        item_id = str(citation.get("item_id") or "")
+        for ref in citation.get("source_refs") or []:
+            if not isinstance(ref, dict) or str(ref.get("source_key") or "") != source_key:
+                continue
+            expected_key = _approved_source_ref(item_id, ref)["source_key"]
+            if expected_key != source_key:
+                raise ValueError("document_source_identity_mismatch")
+            quote_text = str(ref.get("quote_text") or "")
+            if not quote_text or quote_hash(quote_text) != str(ref.get("quote_hash") or ""):
+                raise ValueError("document_source_hash_mismatch")
+            block = blocks.get(str(ref.get("source_chunk_id") or ""))
+            if block:
+                block_text = str(block.get("text") or "")
+                stored_hash = str(block.get("raw_text_hash") or "")
+                if stored_hash and _raw_text_hash(block_text) != stored_hash:
+                    raise ValueError("document_source_hash_mismatch")
+                if _normalized_source_text(quote_text) in _normalized_source_text(block_text):
+                    return {
+                        "source_key": source_key,
+                        "source_kind": "approved_evidence",
+                        "trust_label": "原文证据",
+                        "source_text": block_text,
+                        "complete_block_available": True,
+                        "page_no": block.get("page_no") or ref.get("page_no"),
+                        "paragraph_id": block.get("paragraph_id") or ref.get("paragraph_id"),
+                        "locator": block.get("locator") or ref.get("section"),
+                        "source_role": block.get("source_role"),
+                        "quote_hash": ref.get("quote_hash"),
+                    }
+            return {
+                "source_key": source_key,
+                "source_kind": "approved_evidence",
+                "trust_label": "原文证据",
+                "source_text": quote_text,
+                "complete_block_available": False,
+                "page_no": ref.get("page_no"),
+                "paragraph_id": ref.get("paragraph_id"),
+                "locator": ref.get("section"),
+                "quote_hash": ref.get("quote_hash"),
+            }
+
+    for match in answer.get("raw_block_matches") or []:
+        if not isinstance(match, dict) or str(match.get("source_key") or "") != source_key:
+            continue
+        expected_key = _raw_source_match(match)["source_key"]
+        if expected_key != source_key:
+            raise ValueError("document_source_identity_mismatch")
+        block = blocks.get(str(match.get("block_id") or ""))
+        if not block:
+            raise ValueError("document_source_not_found")
+        block_text = str(block.get("text") or "")
+        raw_hash = _raw_text_hash(block_text)
+        if raw_hash != str(block.get("raw_text_hash") or "") or raw_hash != str(match.get("raw_text_hash") or ""):
+            raise ValueError("document_source_hash_mismatch")
+        return {
+            "source_key": source_key,
+            "source_kind": "raw_locator",
+            "trust_label": "原文定位（待审核）",
+            "source_text": block_text,
+            "complete_block_available": True,
+            "page_no": block.get("page_no"),
+            "paragraph_id": block.get("paragraph_id"),
+            "locator": block.get("locator"),
+            "source_role": block.get("source_role"),
+            "raw_text_hash": raw_hash,
+        }
+    raise ValueError("document_source_not_found")
 
 
 def create_remediation_case(
@@ -426,6 +616,157 @@ def create_remediation_case(
         ),
     )
     return {"case_id": case_id, "case_type": case_type, "status": "reported", "created_at": now}
+
+
+def _feedback_payload(row: dict[str, Any] | None) -> dict[str, Any]:
+    if not row:
+        return {"reaction": None, "status": "cancelled", "issue_type": None, "note": "", "remediation_case_id": None}
+    return {
+        "feedback_id": row.get("feedback_id"),
+        "reaction": row.get("reaction"),
+        "status": row.get("status"),
+        "issue_type": row.get("issue_type"),
+        "note": row.get("note") or "",
+        "remediation_case_id": row.get("remediation_case_id"),
+        "updated_at": row.get("updated_at"),
+    }
+
+
+def list_document_message_feedback(conn: Any, *, session_id: str, reported_by: str) -> dict[str, dict[str, Any]]:
+    rows = fetch_all(
+        conn,
+        """SELECT feedback_id,chat_message_id,reaction,issue_type,note,remediation_case_id,status,updated_at
+           FROM document_chat_message_feedback
+           WHERE chat_session_id=%s AND reported_by=%s""",
+        (session_id, reported_by),
+    )
+    return {str(row["chat_message_id"]): _feedback_payload(row) for row in rows}
+
+
+def _dismiss_feedback_case(conn: Any, case_id: Any, *, reported_by: str, reason: str, now: str) -> None:
+    if not case_id:
+        return
+    execute(
+        conn,
+        """UPDATE document_distillation_remediation_cases
+           SET status='dismissed',resolved_by=%s,disposition_note=%s,updated_at=%s
+           WHERE case_id=%s AND status IN ('reported','triaged','deferred_for_repair','blocked')""",
+        (reported_by, reason, now, str(case_id)),
+    )
+
+
+def set_document_message_feedback(
+    conn: Any,
+    *,
+    context: dict[str, Any],
+    session_id: str,
+    message_id: str,
+    reaction: str,
+    case_type: str | None,
+    note: str,
+    reported_by: str,
+) -> dict[str, Any]:
+    if reaction not in {"up", "down", "none"}:
+        raise ValueError("document_feedback_reaction_invalid")
+    if reaction == "down" and case_type not in CASE_TYPES:
+        raise ValueError("remediation_case_type_invalid")
+    message = fetch_one(
+        conn,
+        "SELECT artifact_json FROM chat_messages WHERE message_id=%s AND session_id=%s AND role='assistant'",
+        (message_id, session_id),
+    )
+    if not message:
+        raise ValueError("document_chat_message_not_found")
+    artifact = _loads(message.get("artifact_json"), {})
+    if not isinstance(artifact, dict) or not isinstance(artifact.get("document_grounded_answer"), dict):
+        raise ValueError("document_grounded_answer_required")
+
+    existing = fetch_one(
+        conn,
+        """SELECT * FROM document_chat_message_feedback
+           WHERE chat_message_id=%s AND reported_by=%s FOR UPDATE""",
+        (message_id, reported_by),
+    )
+    normalized_note = str(note or "").strip()
+    if reaction == "none" and not existing:
+        return _feedback_payload(None)
+    if existing and existing.get("status") == "active":
+        same_reaction = existing.get("reaction") == reaction
+        same_issue = (existing.get("issue_type") or None) == (case_type if reaction == "down" else None)
+        same_note = str(existing.get("note") or "") == (normalized_note if reaction == "down" else "")
+        if same_reaction and same_issue and same_note:
+            return _feedback_payload(existing)
+
+    now = utc_now_iso()
+    if existing and existing.get("reaction") == "down" and existing.get("status") == "active":
+        _dismiss_feedback_case(
+            conn,
+            existing.get("remediation_case_id"),
+            reported_by=reported_by,
+            reason="document feedback changed or cancelled by reporter",
+            now=now,
+        )
+
+    remediation_case_id: str | None = None
+    issue_type: str | None = None
+    stored_note = ""
+    status = "active"
+    stored_reaction: str | None = reaction
+    if reaction == "down":
+        case = create_remediation_case(
+            conn,
+            context=context,
+            session_id=session_id,
+            message_id=message_id,
+            case_type=str(case_type),
+            note=normalized_note,
+            reported_by=reported_by,
+        )
+        remediation_case_id = str(case["case_id"])
+        issue_type = str(case_type)
+        stored_note = normalized_note
+    elif reaction == "none":
+        status = "cancelled"
+        stored_reaction = None
+
+    feedback_id = str(existing.get("feedback_id")) if existing else (
+        "doc_feedback_" + hashlib.sha256(f"{message_id}|{reported_by}".encode("utf-8")).hexdigest()[:32]
+    )
+    created_at = str(existing.get("created_at") or now) if existing else now
+    execute(
+        conn,
+        """INSERT INTO document_chat_message_feedback(
+             feedback_id,chat_session_id,chat_message_id,reported_by,reaction,issue_type,note,
+             remediation_case_id,status,created_at,updated_at
+           ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+           ON CONFLICT (chat_message_id,reported_by) DO UPDATE SET
+             reaction=EXCLUDED.reaction,issue_type=EXCLUDED.issue_type,note=EXCLUDED.note,
+             remediation_case_id=EXCLUDED.remediation_case_id,status=EXCLUDED.status,updated_at=EXCLUDED.updated_at""",
+        (
+            feedback_id,
+            session_id,
+            message_id,
+            reported_by,
+            stored_reaction,
+            issue_type,
+            stored_note,
+            remediation_case_id,
+            status,
+            created_at,
+            now,
+        ),
+    )
+    return _feedback_payload(
+        {
+            "feedback_id": feedback_id,
+            "reaction": stored_reaction,
+            "issue_type": issue_type,
+            "note": stored_note,
+            "remediation_case_id": remediation_case_id,
+            "status": status,
+            "updated_at": now,
+        }
+    )
 
 
 def list_remediation_cases(conn: Any, run_id: str) -> list[dict[str, Any]]:
