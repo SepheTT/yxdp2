@@ -59,8 +59,10 @@ test("copy text preserves both reviewed conclusion and verified source", () => {
 test("reviewer page no longer contains the global latest-message feedback footer", () => {
   const here = fileURLToPath(new URL(".", import.meta.url));
   const page = readFileSync(`${here}/../app/(reviewer)/chat/[sessionId]/page.tsx`, "utf8");
+  const api = readFileSync(`${here}/api.ts`, "utf8");
   assert.equal(page.includes('"latest"'), false);
   assert.equal(page.includes("submitDocumentChatFeedback"), false);
+  assert.equal(api.includes("submitDocumentChatFeedback"), false);
   assert.equal(page.includes("谢谢，已确认当前回答"), false);
 });
 

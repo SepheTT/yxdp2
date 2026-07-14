@@ -42,18 +42,6 @@ class SendMessageRequest(BaseModel):
     pinned_inputs: Optional[Dict[str, str]] = None
 
 
-class DocumentFeedbackRequest(BaseModel):
-    case_type: Literal[
-        "missing_knowledge",
-        "knowledge_claim_incorrect",
-        "citation_mismatch",
-        "source_structure_error",
-        "answer_synthesis_error",
-        "outside_document",
-    ]
-    note: str = Field("", max_length=2000)
-
-
 class DocumentFeedbackStateRequest(BaseModel):
     reaction: Literal["up", "down", "none"]
     case_type: Optional[

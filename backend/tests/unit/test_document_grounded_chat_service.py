@@ -378,6 +378,7 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
         self.assertLess(document_branch, default_branch)
 
     def test_document_feedback_and_source_routes_use_owner_or_admin_access(self) -> None:
+        self.assertFalse(hasattr(chat_api, "api_document_feedback"))
         feedback_source = inspect.getsource(chat_api.api_set_document_feedback)
         source_detail_source = inspect.getsource(chat_api.api_get_document_answer_source)
         self.assertIn("_require_session_access", feedback_source)

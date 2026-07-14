@@ -8725,17 +8725,6 @@ export async function activateDocumentDistillationRepairRevision(
   });
 }
 
-export async function submitDocumentChatFeedback(
-  sessionId: string,
-  messageId: string,
-  payload: { case_type: string; note?: string },
-): Promise<{ case_id: string; status: string }> {
-  return requestJson<{ case_id: string; status: string }>(`/chat/sessions/${encodeURIComponent(sessionId)}/messages/${encodeURIComponent(messageId)}/document-feedback`, {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
-}
-
 export async function setDocumentChatFeedback(
   sessionId: string,
   messageId: string,

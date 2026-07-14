@@ -681,15 +681,29 @@ def set_document_message_feedback(
     if not isinstance(artifact, dict) or not isinstance(artifact.get("document_grounded_answer"), dict):
         raise ValueError("document_grounded_answer_required")
 
+    normalized_note = str(note or "").strip()
+    feedback_id = "doc_feedback_" + hashlib.sha256(f"{message_id}|{reported_by}".encode("utf-8")).hexdigest()[:32]
+    now = utc_now_iso()
+    if reaction != "none":
+        execute(
+            conn,
+            """INSERT INTO document_chat_message_feedback(
+                 feedback_id,chat_session_id,chat_message_id,reported_by,reaction,issue_type,note,
+                 remediation_case_id,status,created_at,updated_at
+               ) VALUES (%s,%s,%s,%s,NULL,NULL,'',NULL,'cancelled',%s,%s)
+               ON CONFLICT DO NOTHING""",
+            (feedback_id, session_id, message_id, reported_by, now, now),
+        )
     existing = fetch_one(
         conn,
         """SELECT * FROM document_chat_message_feedback
            WHERE chat_message_id=%s AND reported_by=%s FOR UPDATE""",
         (message_id, reported_by),
     )
-    normalized_note = str(note or "").strip()
     if reaction == "none" and not existing:
         return _feedback_payload(None)
+    if reaction == "none" and existing and existing.get("status") == "cancelled":
+        return _feedback_payload(existing)
     if existing and existing.get("status") == "active":
         same_reaction = existing.get("reaction") == reaction
         same_issue = (existing.get("issue_type") or None) == (case_type if reaction == "down" else None)
@@ -697,7 +711,6 @@ def set_document_message_feedback(
         if same_reaction and same_issue and same_note:
             return _feedback_payload(existing)
 
-    now = utc_now_iso()
     if existing and existing.get("reaction") == "down" and existing.get("status") == "active":
         _dismiss_feedback_case(
             conn,
@@ -729,9 +742,7 @@ def set_document_message_feedback(
         status = "cancelled"
         stored_reaction = None
 
-    feedback_id = str(existing.get("feedback_id")) if existing else (
-        "doc_feedback_" + hashlib.sha256(f"{message_id}|{reported_by}".encode("utf-8")).hexdigest()[:32]
-    )
+    feedback_id = str(existing.get("feedback_id")) if existing else feedback_id
     created_at = str(existing.get("created_at") or now) if existing else now
     execute(
         conn,

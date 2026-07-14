@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 
 from app.core.database import execute, fetch_all, fetch_one, get_conn
 from app.services.document_grounded_chat_service import set_document_message_feedback
@@ -130,7 +132,46 @@ class DocumentChatMessageFeedbackTests(unittest.TestCase):
             )
             self.assertEqual(2, len(fetch_all(conn, "SELECT case_id FROM document_distillation_remediation_cases")))
             self.assertEqual(1, len(fetch_all(conn, "SELECT feedback_id FROM document_chat_message_feedback")))
+            repeated_cancel = set_document_message_feedback(
+                conn,
+                context=context,
+                session_id="session-1",
+                message_id="assistant-1",
+                reaction="none",
+                case_type=None,
+                note="",
+                reported_by="doctor-1",
+            )
+            self.assertEqual(cancelled["updated_at"], repeated_cancel["updated_at"])
             conn.rollback()
+
+    def test_concurrent_first_down_creates_one_remediation_case(self) -> None:
+        context = {"run_id": "run-1", "collection_id": "collection-1"}
+        barrier = threading.Barrier(4)
+
+        def submit() -> dict[str, object]:
+            with get_conn() as conn:
+                barrier.wait(timeout=5)
+                result = set_document_message_feedback(
+                    conn,
+                    context=context,
+                    session_id="session-1",
+                    message_id="assistant-1",
+                    reaction="down",
+                    case_type="citation_mismatch",
+                    note="same concurrent report",
+                    reported_by="doctor-1",
+                )
+                conn.commit()
+                return result
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            results = list(pool.map(lambda _: submit(), range(4)))
+
+        self.assertEqual(1, len({str(result["remediation_case_id"]) for result in results}))
+        with get_conn() as conn:
+            self.assertEqual(1, len(fetch_all(conn, "SELECT case_id FROM document_distillation_remediation_cases")))
+            self.assertEqual(1, len(fetch_all(conn, "SELECT feedback_id FROM document_chat_message_feedback")))
 
 
 if __name__ == "__main__":

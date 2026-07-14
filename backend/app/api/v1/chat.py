@@ -110,7 +110,6 @@ from app.schemas.chat import (
     AIEditRequest,
     ChatSessionResponse,
     CreateSessionRequest,
-    DocumentFeedbackRequest,
     DocumentFeedbackStateRequest,
     ResolvePinnedSessionRequest,
     SendMessageRequest,
@@ -134,7 +133,6 @@ from app.services.chat_service import (
 )
 from app.services.document_grounded_chat_service import (
     build_document_grounded_answer,
-    create_remediation_case,
     load_document_answer_source,
     set_document_message_feedback,
 )
@@ -3425,40 +3423,6 @@ async def _handle_document_grounded_turn(
     yield format_text_delta(result["answer_markdown"])
     yield format_data_part([{"type": "document-grounded-answer", **result, "message_id": assistant["message_id"]}])
     yield format_finish(finish_reason="stop")
-
-
-@router.post("/sessions/{session_id}/messages/{message_id}/document-feedback")
-def api_document_feedback(
-    session_id: str,
-    message_id: str,
-    req: DocumentFeedbackRequest,
-    user_id: str = Depends(get_user_id),
-) -> dict[str, Any]:
-    with get_conn() as conn:
-        session = _require_session_owner(conn, session_id, user_id)
-        context = _document_context(session)
-        if not context:
-            raise HTTPException(status_code=409, detail="document_context_required")
-        if message_id == "latest":
-            row = fetch_one(
-                conn,
-                "SELECT message_id FROM chat_messages WHERE session_id = %s AND role = 'assistant' ORDER BY seq DESC LIMIT 1",
-                (session_id,),
-            )
-            if not row:
-                raise HTTPException(status_code=404, detail="document_chat_message_not_found")
-            message_id = str(row["message_id"])
-        result = create_remediation_case(
-            conn,
-            context=context,
-            session_id=session_id,
-            message_id=message_id,
-            case_type=req.case_type,
-            note=req.note,
-            reported_by=user_id,
-        )
-        conn.commit()
-    return result
 
 
 def _document_interaction_error(exc: ValueError) -> HTTPException:
