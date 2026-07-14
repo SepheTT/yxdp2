@@ -19,6 +19,29 @@ def _sanitize_tool_payload_text(content: str) -> str:
     return strip_internal_tool_markup(content)
 
 
+def _document_answer_from_artifact(value: Any) -> Optional[dict[str, Any]]:
+    if not value:
+        return None
+    try:
+        payload = json.loads(value) if isinstance(value, str) else value
+    except (json.JSONDecodeError, TypeError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    answer = payload.get("document_grounded_answer")
+    if not isinstance(answer, dict):
+        return None
+    if answer.get("answer_status") not in {
+        "covered_by_approved_knowledge",
+        "possible_distillation_gap",
+        "not_found_in_document",
+    }:
+        return None
+    from app.services.document_grounded_chat_service import attach_document_answer_source_keys
+
+    return attach_document_answer_source_keys(answer)
+
+
 def _merge_artifact_metas(
     ui_msg: dict[str, Any], new_metas: list[dict[str, Any]]
 ) -> None:
@@ -80,6 +103,7 @@ def core_to_ui_messages(
     *,
     artifacts_enabled: bool = False,
     artifact_lookup: Optional[dict[str, dict[str, list[dict[str, Any]]]]] = None,
+    document_feedback_lookup: Optional[dict[str, dict[str, Any]]] = None,
 ) -> list[dict[str, Any]]:
     """Convert CoreMessage DB rows to UiChatMessageResponse dicts.
 
@@ -102,6 +126,7 @@ def core_to_ui_messages(
     lookup = artifact_lookup or {}
     by_msg: dict[str, list[dict[str, Any]]] = lookup.get("by_msg") or {}
     by_run: dict[str, list[dict[str, Any]]] = lookup.get("by_run") or {}
+    feedback_by_msg = document_feedback_lookup or {}
 
     # Build lookup: tool_call_id → tool_result row (for non-adjacent matching)
     result_by_tcid: dict[str, dict] = {}
@@ -196,7 +221,8 @@ def core_to_ui_messages(
         # Regular text message — handle artifact placeholder
         content = row.get("content", "")
         artifact_raw = row.get("artifact_json")
-        if artifact_raw:
+        document_answer = _document_answer_from_artifact(artifact_raw) if role == "assistant" else None
+        if artifact_raw and document_answer is None:
             if artifacts_enabled:
                 from app.services.chat_artifact_service import restore_artifact_in_content
                 content = restore_artifact_in_content(content, artifact_raw)
@@ -205,10 +231,15 @@ def core_to_ui_messages(
                 from app.services.chat_artifact_service import restore_artifact_as_plaintext
                 content = restore_artifact_as_plaintext(content, artifact_raw)
         content = _sanitize_display_text(role, content)
-        has_artifact = bool(artifact_raw) and artifacts_enabled
+        has_artifact = bool(artifact_raw) and artifacts_enabled and document_answer is None
         text_part = {"type": "text", "text": content}
 
-        if ui_messages and ui_messages[-1]["role"] == row["role"]:
+        if (
+            ui_messages
+            and ui_messages[-1]["role"] == row["role"]
+            and document_answer is None
+            and ui_messages[-1].get("documentGroundedAnswer") is None
+        ):
             # Merge into existing message
             ui_messages[-1]["parts"].append(text_part)
             ui_messages[-1]["content"] += content
@@ -230,6 +261,10 @@ def core_to_ui_messages(
                 msg["hasArtifact"] = True
             if row_metas:
                 msg["artifact_metas"] = list(row_metas)
+            if document_answer is not None:
+                msg["documentGroundedAnswer"] = document_answer
+                if row_msg_id in feedback_by_msg:
+                    msg["documentFeedback"] = feedback_by_msg[row_msg_id]
             ui_messages.append(msg)
 
     return ui_messages

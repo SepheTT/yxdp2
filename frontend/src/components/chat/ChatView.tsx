@@ -109,6 +109,12 @@ import {
 import { isSafeToCompactDefaultAgentActivity } from "@/lib/default-agent-activity";
 import { useAuth } from "@/lib/auth-context";
 import { useSavedArtifacts } from "@/components/chat/useSavedArtifacts";
+import { DocumentGroundedAnswerCard } from "@/components/chat/DocumentGroundedAnswer";
+import {
+  documentAnswerEnvelopeFromMessage,
+  documentAnswerEnvelopeFromDataPart,
+  type DocumentAnswerEnvelope,
+} from "@/lib/document-grounded-chat";
 
 function formatSessionMetaTime(value?: string | null): string {
   if (!value) {
@@ -213,6 +219,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   const shouldFollowScrollRef = useRef(true);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [streamError, setStreamError] = useState<string | null>(null);
+  const [liveDocumentAnswers, setLiveDocumentAnswers] = useState<Record<string, DocumentAnswerEnvelope>>({});
   const [attachedFiles, setAttachedFiles] = useState<AttachedFile[]>([]);
   // Referenced library files — persist across messages until user removes them
   const [referencedFiles, setReferencedFiles] = useState<ReferencedFile[]>([]);
@@ -473,6 +480,26 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       setLiveArtifactPreviews(nextLivePreviewState);
     }
   }, [data]);
+
+  useEffect(() => {
+    if (!documentMode || !data || data.length === 0 || messages[messages.length - 1]?.role !== "assistant") return;
+    const parts = (data as unknown[]).flatMap((item) => Array.isArray(item) ? item : [item]);
+    const answerPart = [...parts].reverse().map(documentAnswerEnvelopeFromDataPart).find(Boolean);
+    if (!answerPart) return;
+    setLiveDocumentAnswers((previous) => {
+      if (Object.values(previous).some((entry) => entry.messageId === answerPart.messageId)) return previous;
+      const target = [...messages].reverse().find((message) => (
+        message.role === "assistant"
+        && !documentAnswerEnvelopeFromMessage(message)
+        && !previous[message.id]
+      ));
+      if (!target) return previous;
+      return {
+        ...previous,
+        [target.id]: answerPart,
+      };
+    });
+  }, [data, documentMode, messages]);
 
   const scrollToBottom = useCallback(() => {
     const el = scrollRef.current;
@@ -964,6 +991,10 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                     const msgArtifactPreviews = msgToolCallIds.length > 0
                       ? Object.fromEntries(msgToolCallIds.filter((id: string) => artifactPreviewByToolCallId[id]).map((id: string) => [id, artifactPreviewByToolCallId[id]]))
                       : undefined;
+                    const persistedDocumentAnswer = documentMode
+                      ? documentAnswerEnvelopeFromMessage(message)
+                      : null;
+                    const documentAnswerEnvelope = persistedDocumentAnswer || liveDocumentAnswers[message.id] || null;
                     return (
                       <MessageBubble
                         key={message.id}
@@ -983,6 +1014,9 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                         isLatestAssistantMessage={idx === lastAssistantIdx}
                         isInitialHistoryMessage={initialMessageIdsRef.current.has(message.id)}
                         runProgressByToolCall={msgProgress}
+                        documentMode={documentMode}
+                        documentAnswerEnvelope={documentAnswerEnvelope}
+                        sessionId={sessionId}
                       />
                     );
                   })}
@@ -1292,6 +1326,9 @@ const MessageBubble = React.memo(function MessageBubble({
   isLatestAssistantMessage = false,
   isInitialHistoryMessage = false,
   runProgressByToolCall = {},
+  documentMode = false,
+  documentAnswerEnvelope = null,
+  sessionId,
 }: {
   message: Message;
   chatStatus?: string;
@@ -1309,6 +1346,9 @@ const MessageBubble = React.memo(function MessageBubble({
   isLatestAssistantMessage?: boolean;
   isInitialHistoryMessage?: boolean;
   runProgressByToolCall?: Record<string, RunProgressState>;
+  documentMode?: boolean;
+  documentAnswerEnvelope?: DocumentAnswerEnvelope | null;
+  sessionId: string;
 }) {
   const isUser = message.role === "user";
   const localCreatedAtRef = useRef<Date>(new Date());
@@ -1514,7 +1554,9 @@ const MessageBubble = React.memo(function MessageBubble({
                 : "px-1 py-1",
             )}
       >
-        {renderedMessageBlocks}
+        {!isUser && documentMode && documentAnswerEnvelope ? (
+          <DocumentGroundedAnswerCard sessionId={sessionId} envelope={documentAnswerEnvelope} />
+        ) : renderedMessageBlocks}
         {!isUser && fallbackHiddenPinnedRunDownloads.length > 0 ? (
           <GeneratedFileDownloadStrip entries={fallbackHiddenPinnedRunDownloads} />
         ) : null}
@@ -1530,7 +1572,7 @@ const MessageBubble = React.memo(function MessageBubble({
       ) : null}
 
       {/* Message action bar (copy) */}
-      {shouldShowMessageCopyButton({ isUser, content: message.content, hasAssistantTurnCard: Boolean(turnCardNode) }) ? (
+      {!documentAnswerEnvelope && shouldShowMessageCopyButton({ isUser, content: message.content, hasAssistantTurnCard: Boolean(turnCardNode) }) ? (
         <div className="mt-2 flex">
           <CopyButton text={message.content} />
         </div>
@@ -1546,6 +1588,9 @@ const MessageBubble = React.memo(function MessageBubble({
   if (prev.isLatestAssistantMessage !== next.isLatestAssistantMessage) return false;
   if (prev.isInitialHistoryMessage !== next.isInitialHistoryMessage) return false;
   if (prev.isStreaming !== next.isStreaming) return false; // streaming→complete must re-render for artifact parsing
+  if (prev.documentMode !== next.documentMode) return false;
+  if (prev.sessionId !== next.sessionId) return false;
+  if (prev.documentAnswerEnvelope !== next.documentAnswerEnvelope) return false;
   if (prev.artifactPanelOpen !== next.artifactPanelOpen) return false;
   if (prev.artifactPanelState.isOpen !== next.artifactPanelState.isOpen) return false;
   if (prev.artifactPanelState.panelKey !== next.artifactPanelState.panelKey) return false;

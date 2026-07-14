@@ -1,0 +1,390 @@
+"use client";
+
+import React, { useEffect, useMemo, useState } from "react";
+import {
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  FileSearch,
+  Loader2,
+  MessageSquareWarning,
+  ThumbsDown,
+  ThumbsUp,
+} from "lucide-react";
+import { toast } from "sonner";
+import { getDocumentChatSource, setDocumentChatFeedback } from "@/lib/api";
+import {
+  DOCUMENT_FEEDBACK_ISSUES,
+  documentAnswerCopyText,
+  type DocumentAnswerEnvelope,
+  type DocumentFeedbackState,
+  type DocumentRawMatch,
+  type DocumentSourceDetail,
+  type DocumentSourceRef,
+} from "@/lib/document-grounded-chat";
+import { cn } from "@/lib/utils";
+import { Textarea } from "@/components/ui/textarea";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+
+type SourceCardProps = {
+  sessionId: string;
+  messageId: string;
+  kind: "approved" | "raw";
+  source: DocumentSourceRef | DocumentRawMatch;
+};
+
+function sourcePage(source: DocumentSourceRef | DocumentRawMatch): string {
+  const page = source.page_no;
+  return page === null || page === undefined || page === "" ? "页码待核" : `第 ${page} 页`;
+}
+
+function sourceLocator(source: DocumentSourceRef | DocumentRawMatch): string {
+  if ("section" in source && source.section) return source.section;
+  if ("locator" in source && source.locator) return source.locator;
+  if ("paragraph_id" in source && source.paragraph_id) return source.paragraph_id;
+  return "";
+}
+
+function sourcePreview(kind: "approved" | "raw", source: DocumentSourceRef | DocumentRawMatch): string {
+  if (kind === "approved" && "quote_text" in source) return source.quote_text || "";
+  if (kind === "raw" && "matched_excerpt" in source) return source.matched_excerpt || source.quote_text || "";
+  return "";
+}
+
+function SourceCard({ sessionId, messageId, kind, source }: SourceCardProps) {
+  const [expanded, setExpanded] = useState(false);
+  const [detail, setDetail] = useState<DocumentSourceDetail | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const preview = sourcePreview(kind, source);
+  const locator = sourceLocator(source);
+  const isLong = preview.length > 260;
+  const visibleText = isLong && !expanded ? `${preview.slice(0, 260).trim()}…` : preview;
+
+  async function loadFullSource() {
+    if (detail) {
+      setDetail(null);
+      return;
+    }
+    setLoading(true);
+    setError("");
+    try {
+      setDetail(await getDocumentChatSource(sessionId, messageId, source.source_key));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "完整原文加载失败");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div
+      className={cn(
+        "mt-3 border-l-2 px-3 py-2.5 text-left",
+        kind === "approved"
+          ? "border-primary/50 bg-surface-subtle"
+          : "border-warning-border bg-warning-bg/60",
+      )}
+      data-testid={kind === "approved" ? "approved-source-evidence" : "raw-source-locator"}
+    >
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+        <span className={cn("font-semibold", kind === "approved" ? "text-primary" : "text-warning-fg") }>
+          {kind === "approved" ? "原文证据" : "原文定位（待审核）"}
+        </span>
+        <span className="text-muted-foreground">{sourcePage(source)}</span>
+        {locator ? <span className="text-muted-foreground">· {locator}</span> : null}
+      </div>
+      {visibleText ? (
+        <blockquote className="mt-2 whitespace-pre-wrap text-[13px] leading-6 text-foreground/85">
+          “{visibleText}”
+        </blockquote>
+      ) : null}
+      <div className="mt-2 flex flex-wrap items-center gap-3">
+        {isLong ? (
+          <button
+            type="button"
+            className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+            onClick={() => setExpanded((value) => !value)}
+          >
+            {expanded ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
+            {expanded ? "收起引文" : "展开完整引文"}
+          </button>
+        ) : null}
+        <button
+          type="button"
+          className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline disabled:opacity-60"
+          onClick={() => void loadFullSource()}
+          disabled={loading}
+        >
+          {loading ? <Loader2 className="size-3.5 animate-spin" /> : <FileSearch className="size-3.5" />}
+          {detail ? "收起完整原文" : "查看完整原文"}
+        </button>
+      </div>
+      {detail ? (
+        <div className="mt-3 border-t border-border-faint pt-3">
+          <div className="mb-1 text-[11px] font-medium text-muted-foreground">
+            {detail.complete_block_available ? "完整来源段落" : "已验证引用原文"}
+          </div>
+          <div className="max-h-72 overflow-y-auto whitespace-pre-wrap pr-2 text-[13px] leading-6 text-foreground/85">
+            {detail.source_text}
+          </div>
+        </div>
+      ) : null}
+      {error ? <div className="mt-2 text-xs text-danger-fg">{error}</div> : null}
+    </div>
+  );
+}
+
+type FeedbackBarProps = {
+  sessionId: string;
+  envelope: DocumentAnswerEnvelope;
+};
+
+function FeedbackBar({ sessionId, envelope }: FeedbackBarProps) {
+  const [feedback, setFeedback] = useState<DocumentFeedbackState | null>(envelope.feedback || null);
+  const [formOpen, setFormOpen] = useState(false);
+  const [issueType, setIssueType] = useState(envelope.feedback?.issue_type || "citation_mismatch");
+  const [note, setNote] = useState(envelope.feedback?.note || "");
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setFeedback(envelope.feedback || null);
+    setIssueType(envelope.feedback?.issue_type || "citation_mismatch");
+    setNote(envelope.feedback?.note || "");
+  }, [envelope.feedback]);
+
+  const activeReaction = feedback?.status === "active" ? feedback.reaction : null;
+
+  async function save(payload: { reaction: "up" | "down" | "none"; case_type?: string; note?: string }) {
+    setSaving(true);
+    try {
+      const next = await setDocumentChatFeedback(sessionId, envelope.messageId, payload);
+      setFeedback(next);
+      setFormOpen(false);
+      if (payload.reaction === "none") toast.success("已取消本条反馈");
+      else if (payload.reaction === "up") toast.success("已记录：本条回答正确");
+      else toast.success("问题已记录，可随时修改或取消");
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : "反馈保存失败");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function handleUp() {
+    void save(activeReaction === "up" ? { reaction: "none" } : { reaction: "up" });
+  }
+
+  function handleDown() {
+    if (activeReaction === "down") {
+      void save({ reaction: "none" });
+      return;
+    }
+    setFormOpen(true);
+  }
+
+  async function copyAnswer() {
+    try {
+      await navigator.clipboard.writeText(documentAnswerCopyText(envelope.answer));
+      toast.success("已复制本条回答");
+    } catch {
+      toast.error("复制失败");
+    }
+  }
+
+  return (
+    <div className="mt-3" data-testid="document-answer-feedback">
+      <div className="flex items-center gap-1">
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              className="inline-flex size-8 items-center justify-center rounded-sm text-muted-foreground hover:bg-surface-subtle hover:text-foreground"
+              onClick={() => void copyAnswer()}
+              aria-label="复制本条回答"
+            >
+              <Copy className="size-4" />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent>复制本条回答</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              className={cn(
+                "inline-flex size-8 items-center justify-center rounded-sm hover:bg-surface-subtle",
+                activeReaction === "up" ? "bg-success-bg text-success-fg" : "text-muted-foreground hover:text-foreground",
+              )}
+              onClick={handleUp}
+              disabled={saving}
+              aria-pressed={activeReaction === "up"}
+              aria-label={activeReaction === "up" ? "取消正确反馈" : "这条回答正确"}
+            >
+              <ThumbsUp className="size-4" />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent>{activeReaction === "up" ? "再次点击取消" : "回答正确"}</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              className={cn(
+                "inline-flex size-8 items-center justify-center rounded-sm hover:bg-surface-subtle",
+                activeReaction === "down" ? "bg-danger-bg text-danger-fg" : "text-muted-foreground hover:text-foreground",
+              )}
+              onClick={handleDown}
+              disabled={saving}
+              aria-pressed={activeReaction === "down"}
+              aria-label={activeReaction === "down" ? "取消问题反馈" : "这条回答有问题"}
+            >
+              <ThumbsDown className="size-4" />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent>{activeReaction === "down" ? "再次点击取消" : "报告问题"}</TooltipContent>
+        </Tooltip>
+        {saving ? <Loader2 className="ml-1 size-3.5 animate-spin text-muted-foreground" /> : null}
+        {activeReaction === "down" ? (
+          <button
+            type="button"
+            className="ml-1 text-xs font-medium text-primary hover:underline"
+            onClick={() => setFormOpen((value) => !value)}
+          >
+            修改反馈
+          </button>
+        ) : null}
+      </div>
+
+      {formOpen ? (
+        <div className="mt-2 max-w-xl border border-border bg-surface px-3 py-3 text-left shadow-sm">
+          <div className="mb-2 flex items-center gap-2 text-sm font-medium">
+            <MessageSquareWarning className="size-4 text-danger-fg" />
+            这条回答有什么问题？
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {DOCUMENT_FEEDBACK_ISSUES.map((issue) => (
+              <label key={issue.value} className="flex cursor-pointer items-center gap-2 text-sm">
+                <input
+                  type="radio"
+                  name={`document-feedback-${envelope.messageId}`}
+                  value={issue.value}
+                  checked={issueType === issue.value}
+                  onChange={() => setIssueType(issue.value)}
+                />
+                {issue.label}
+              </label>
+            ))}
+          </div>
+          <Textarea
+            className="mt-3 min-h-20 resize-y text-sm"
+            value={note}
+            onChange={(event) => setNote(event.target.value)}
+            placeholder="可选：补充说明具体哪里不对"
+            maxLength={2000}
+          />
+          <div className="mt-3 flex items-center gap-2">
+            <button
+              type="button"
+              className="inline-flex h-8 items-center gap-1.5 rounded-sm bg-primary px-3 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60"
+              onClick={() => void save({ reaction: "down", case_type: issueType, note })}
+              disabled={saving}
+            >
+              <Check className="size-4" />
+              保存反馈
+            </button>
+            <button
+              type="button"
+              className="h-8 px-2 text-sm text-muted-foreground hover:text-foreground"
+              onClick={() => setFormOpen(false)}
+              disabled={saving}
+            >
+              取消
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export function DocumentGroundedAnswerCard({
+  sessionId,
+  envelope,
+}: {
+  sessionId: string;
+  envelope: DocumentAnswerEnvelope;
+}) {
+  const { answer } = envelope;
+  const approved = answer.answer_status === "covered_by_approved_knowledge";
+  const gap = answer.answer_status === "possible_distillation_gap";
+  const heading = approved ? "已审核结论" : gap ? "可能存在蒸馏遗漏" : "文档内暂未检索到依据";
+  const headerTone = approved ? "text-success-fg" : gap ? "text-warning-fg" : "text-muted-foreground";
+
+  const approvedSources = useMemo(
+    () => answer.knowledge_citations.flatMap((citation) => citation.source_refs),
+    [answer.knowledge_citations],
+  );
+
+  return (
+    <div className="min-w-0 text-left" data-testid="document-grounded-answer">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-border-faint pb-2">
+        <span className={cn("text-sm font-semibold", headerTone)}>{heading}</span>
+        <span className="text-xs text-muted-foreground">
+          以上内容仅表示该文档的已审知识，不替代患者个体化临床判断。
+        </span>
+      </div>
+
+      {approved ? (
+        <div className="mt-3 space-y-5">
+          {answer.knowledge_citations.map((citation, index) => (
+            <section key={citation.item_id || index}>
+              <div className="flex gap-2 text-[15px] leading-7">
+                <span className="shrink-0 font-semibold text-primary">{index + 1}.</span>
+                <p className="font-medium text-foreground">{citation.claim_text}</p>
+              </div>
+              {citation.source_refs.map((source, sourceIndex) => (
+                <SourceCard
+                  key={source.source_key || sourceIndex}
+                  sessionId={sessionId}
+                  messageId={envelope.messageId}
+                  kind="approved"
+                  source={source}
+                />
+              ))}
+            </section>
+          ))}
+          {approvedSources.length === 0 ? (
+            <p className="text-sm text-danger-fg">该结论缺少可展示的已验证原文，已停止按正式证据展示。</p>
+          ) : null}
+        </div>
+      ) : null}
+
+      {gap ? (
+        <div className="mt-3">
+          <p className="text-sm leading-7 text-foreground/85">
+            已审核知识中没有找到足以回答该问题的内容，但原文存在可能相关段落。以下内容仅用于定位，需审核后才能成为正式答案。
+          </p>
+          {answer.raw_block_matches.map((source, index) => (
+            <SourceCard
+              key={source.source_key || index}
+              sessionId={sessionId}
+              messageId={envelope.messageId}
+              kind="raw"
+              source={source}
+            />
+          ))}
+        </div>
+      ) : null}
+
+      {!approved && !gap ? (
+        <div className="mt-3 border-l-2 border-border px-3 py-2 text-sm leading-7 text-muted-foreground">
+          当前版本未检索到足够依据。这不代表文档一定没有相关内容；可换一种说法重试，或将本条标记为可能遗漏。
+        </div>
+      ) : null}
+
+      <FeedbackBar sessionId={sessionId} envelope={envelope} />
+    </div>
+  );
+}

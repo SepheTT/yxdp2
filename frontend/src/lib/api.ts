@@ -5904,6 +5904,8 @@ export type ApiChatMessage = {
   role: "user" | "assistant";
   content: string;
   hasArtifact?: boolean;
+  documentGroundedAnswer?: import("@/lib/document-grounded-chat").DocumentGroundedAnswer;
+  documentFeedback?: import("@/lib/document-grounded-chat").DocumentFeedbackState;
   artifact_metas?: ArtifactMeta[];
   parts: Array<
     | { type: "text"; text: string }
@@ -8723,15 +8725,29 @@ export async function activateDocumentDistillationRepairRevision(
   });
 }
 
-export async function submitDocumentChatFeedback(
+export async function setDocumentChatFeedback(
   sessionId: string,
   messageId: string,
-  payload: { case_type: string; note?: string },
-): Promise<{ case_id: string; status: string }> {
-  return requestJson<{ case_id: string; status: string }>(`/chat/sessions/${encodeURIComponent(sessionId)}/messages/${encodeURIComponent(messageId)}/document-feedback`, {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
+  payload: {
+    reaction: "up" | "down" | "none";
+    case_type?: string;
+    note?: string;
+  },
+): Promise<import("@/lib/document-grounded-chat").DocumentFeedbackState> {
+  return requestJson<import("@/lib/document-grounded-chat").DocumentFeedbackState>(
+    `/chat/sessions/${encodeURIComponent(sessionId)}/messages/${encodeURIComponent(messageId)}/document-feedback`,
+    { method: "PUT", body: JSON.stringify(payload) },
+  );
+}
+
+export async function getDocumentChatSource(
+  sessionId: string,
+  messageId: string,
+  sourceKey: string,
+): Promise<import("@/lib/document-grounded-chat").DocumentSourceDetail> {
+  return requestJson<import("@/lib/document-grounded-chat").DocumentSourceDetail>(
+    `/chat/sessions/${encodeURIComponent(sessionId)}/messages/${encodeURIComponent(messageId)}/document-sources/${encodeURIComponent(sourceKey)}`,
+  );
 }
 
 export async function getDocumentDistillationStatus(

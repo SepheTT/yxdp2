@@ -2497,6 +2497,32 @@ document_distillation_repair_revisions = Table(
     Index("idx_document_distillation_repair_collection", "collection_id", "target_stable_item_key"),
 )
 
+
+document_chat_message_feedback = Table(
+    "document_chat_message_feedback",
+    metadata,
+    Column("feedback_id", String, primary_key=True),
+    Column("chat_session_id", String, ForeignKey("chat_sessions.session_id", ondelete="CASCADE"), nullable=False),
+    Column("chat_message_id", String, ForeignKey("chat_messages.message_id", ondelete="CASCADE"), nullable=False),
+    Column("reported_by", String, nullable=False),
+    Column("reaction", String),
+    Column("issue_type", String),
+    Column("note", Text),
+    Column("remediation_case_id", String, ForeignKey("document_distillation_remediation_cases.case_id")),
+    Column("status", String, nullable=False, server_default="active"),
+    Column("created_at", String, nullable=False),
+    Column("updated_at", String, nullable=False),
+    UniqueConstraint("chat_message_id", "reported_by", name="uq_document_chat_message_feedback_reporter"),
+    CheckConstraint("reaction IS NULL OR reaction IN ('up','down')", name="ck_document_chat_feedback_reaction"),
+    CheckConstraint("status IN ('active','cancelled')", name="ck_document_chat_feedback_status"),
+    CheckConstraint(
+        "(status='active' AND reaction IN ('up','down')) OR (status='cancelled' AND reaction IS NULL)",
+        name="ck_document_chat_feedback_state",
+    ),
+    Index("idx_document_chat_feedback_session", "chat_session_id", "updated_at"),
+)
+
+
 chat_messages = Table(
     "chat_messages",
     metadata,
@@ -2738,6 +2764,26 @@ def init_pg_tables() -> None:
         )""",
         "CREATE INDEX IF NOT EXISTS idx_document_distillation_repair_case ON document_distillation_repair_revisions(case_id, status)",
         "CREATE INDEX IF NOT EXISTS idx_document_distillation_repair_collection ON document_distillation_repair_revisions(collection_id, target_stable_item_key)",
+        """CREATE TABLE IF NOT EXISTS document_chat_message_feedback (
+           feedback_id TEXT PRIMARY KEY,
+           chat_session_id TEXT NOT NULL REFERENCES chat_sessions(session_id) ON DELETE CASCADE,
+           chat_message_id TEXT NOT NULL REFERENCES chat_messages(message_id) ON DELETE CASCADE,
+           reported_by TEXT NOT NULL,
+           reaction TEXT,
+           issue_type TEXT,
+           note TEXT,
+           remediation_case_id TEXT REFERENCES document_distillation_remediation_cases(case_id),
+           status TEXT NOT NULL DEFAULT 'active',
+           created_at TEXT NOT NULL,
+           updated_at TEXT NOT NULL,
+           CONSTRAINT uq_document_chat_message_feedback_reporter UNIQUE(chat_message_id, reported_by),
+           CONSTRAINT ck_document_chat_feedback_reaction CHECK(reaction IS NULL OR reaction IN ('up','down')),
+           CONSTRAINT ck_document_chat_feedback_status CHECK(status IN ('active','cancelled')),
+           CONSTRAINT ck_document_chat_feedback_state CHECK(
+             (status='active' AND reaction IN ('up','down')) OR
+             (status='cancelled' AND reaction IS NULL)
+           ))""",
+        "CREATE INDEX IF NOT EXISTS idx_document_chat_feedback_session ON document_chat_message_feedback(chat_session_id,updated_at)",
         """DO $$ BEGIN
              IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname='ck_document_distillation_remediation_status') THEN
                ALTER TABLE document_distillation_remediation_cases DROP CONSTRAINT ck_document_distillation_remediation_status;

@@ -1,0 +1,142 @@
+export type DocumentFeedbackReaction = "up" | "down" | null;
+
+export type DocumentFeedbackState = {
+  feedback_id?: string;
+  reaction: DocumentFeedbackReaction;
+  status: "active" | "cancelled";
+  issue_type?: string | null;
+  note?: string;
+  remediation_case_id?: string | null;
+  updated_at?: string;
+};
+
+export type DocumentSourceRef = {
+  source_key: string;
+  doc_id?: string;
+  doc_title?: string;
+  source_chunk_id?: string;
+  page_no?: number | string | null;
+  paragraph_id?: string | null;
+  section?: string | null;
+  quote_text?: string;
+  quote_hash?: string;
+};
+
+export type DocumentKnowledgeCitation = {
+  item_id?: string;
+  claim_text?: string;
+  review_status?: string;
+  source_refs: DocumentSourceRef[];
+};
+
+export type DocumentRawMatch = {
+  source_key: string;
+  block_id?: string;
+  source_role?: string;
+  page_no?: number | string | null;
+  locator?: string | null;
+  quote_text?: string;
+  matched_excerpt?: string;
+  locator_quality?: string;
+};
+
+export type DocumentGroundedAnswer = {
+  answer_status:
+    | "covered_by_approved_knowledge"
+    | "possible_distillation_gap"
+    | "not_found_in_document";
+  answer_markdown?: string;
+  knowledge_citations: DocumentKnowledgeCitation[];
+  raw_block_matches: DocumentRawMatch[];
+  absence_proven?: boolean;
+  answer_interpretation?: string;
+  limitations?: string[];
+  safe_actions?: string[];
+};
+
+export type DocumentAnswerEnvelope = {
+  messageId: string;
+  answer: DocumentGroundedAnswer;
+  feedback?: DocumentFeedbackState | null;
+};
+
+export type DocumentSourceDetail = {
+  source_key: string;
+  source_kind: "approved_evidence" | "raw_locator";
+  trust_label: string;
+  source_text: string;
+  complete_block_available: boolean;
+  page_no?: number | string | null;
+  paragraph_id?: string | null;
+  locator?: string | null;
+  source_role?: string | null;
+  quote_hash?: string;
+  raw_text_hash?: string;
+};
+
+export const DOCUMENT_FEEDBACK_ISSUES = [
+  { value: "knowledge_claim_incorrect", label: "结论有误" },
+  { value: "citation_mismatch", label: "引用与结论不符" },
+  { value: "missing_knowledge", label: "内容有遗漏" },
+  { value: "answer_synthesis_error", label: "回答组织有误" },
+  { value: "outside_document", label: "回答超出文档" },
+] as const;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+export function isDocumentGroundedAnswer(value: unknown): value is DocumentGroundedAnswer {
+  if (!isRecord(value)) return false;
+  const status = value.answer_status;
+  if (
+    status !== "covered_by_approved_knowledge"
+    && status !== "possible_distillation_gap"
+    && status !== "not_found_in_document"
+  ) return false;
+  return Array.isArray(value.knowledge_citations) && Array.isArray(value.raw_block_matches);
+}
+
+export function documentAnswerEnvelopeFromDataPart(value: unknown): DocumentAnswerEnvelope | null {
+  if (
+    !isRecord(value)
+    || value.type !== "document-grounded-answer"
+    || typeof value.message_id !== "string"
+    || value.message_id.length === 0
+  ) return null;
+  const answer = isDocumentGroundedAnswer(value.payload)
+    ? value.payload
+    : isDocumentGroundedAnswer(value)
+      ? value
+      : null;
+  return answer ? { messageId: value.message_id, answer } : null;
+}
+
+export function isDocumentAnswerDataPart(value: unknown): boolean {
+  return documentAnswerEnvelopeFromDataPart(value) !== null;
+}
+
+export function documentAnswerEnvelopeFromMessage(message: unknown): DocumentAnswerEnvelope | null {
+  if (!isRecord(message) || typeof message.id !== "string") return null;
+  const answer = message.documentGroundedAnswer;
+  if (!isDocumentGroundedAnswer(answer)) return null;
+  const feedback = isRecord(message.documentFeedback)
+    ? message.documentFeedback as DocumentFeedbackState
+    : null;
+  return { messageId: message.id, answer, feedback };
+}
+
+export function documentAnswerCopyText(answer: DocumentGroundedAnswer): string {
+  if (answer.answer_status === "covered_by_approved_knowledge") {
+    return answer.knowledge_citations
+      .map((citation, index) => {
+        const quote = citation.source_refs.find((ref) => ref.quote_text)?.quote_text;
+        return `${index + 1}. ${citation.claim_text || ""}${quote ? `\n原文：${quote}` : ""}`;
+      })
+      .join("\n\n");
+  }
+  if (answer.answer_status === "possible_distillation_gap") {
+    return "已审核知识未覆盖该问题，原文中存在可能相关段落，需进一步审核。";
+  }
+  return "当前版本未检索到足够依据；这不代表文档一定没有相关内容。";
+}

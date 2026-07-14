@@ -216,6 +216,68 @@ class TestCoreToUiMessagesInjection(unittest.TestCase):
         out = core_to_ui_messages(rows, artifacts_enabled=False, artifact_lookup=lookup)
         self.assertNotIn("artifact_metas", out[0])
 
+    def test_document_answer_is_structured_without_becoming_generic_artifact(self):
+        from app.services.chat_message_adapter import core_to_ui_messages
+
+        answer = {
+            "answer_status": "covered_by_approved_knowledge",
+            "answer_markdown": "approved",
+            "knowledge_citations": [{
+                "item_id": "item-1",
+                "source_refs": [{
+                    "source_chunk_id": "block-1",
+                    "quote_hash": "sha256:quote",
+                    "page_no": 5,
+                }],
+            }],
+            "raw_block_matches": [],
+        }
+        rows = [{
+            "message_id": "doc-message",
+            "seq": 1,
+            "role": "assistant",
+            "message_type": "text",
+            "content": "approved",
+            "artifact_json": json.dumps({"document_grounded_answer": answer}),
+        }]
+        out = core_to_ui_messages(
+            rows,
+            artifacts_enabled=True,
+            document_feedback_lookup={"doc-message": {"reaction": "up", "status": "active"}},
+        )
+        self.assertEqual(out[0]["id"], "doc-message")
+        self.assertEqual(out[0]["documentGroundedAnswer"]["answer_status"], answer["answer_status"])
+        source = out[0]["documentGroundedAnswer"]["knowledge_citations"][0]["source_refs"][0]
+        self.assertRegex(source["source_key"], r"^approved_[0-9a-f]{32}$")
+        self.assertEqual(out[0]["documentFeedback"]["reaction"], "up")
+        self.assertNotIn("hasArtifact", out[0])
+
+    def test_document_answer_row_never_merges_with_adjacent_assistant_row(self):
+        from app.services.chat_message_adapter import core_to_ui_messages
+
+        rows = [
+            {"message_id": "plain", "seq": 1, "role": "assistant", "message_type": "text", "content": "plain"},
+            {
+                "message_id": "doc-message",
+                "seq": 2,
+                "role": "assistant",
+                "message_type": "text",
+                "content": "document",
+                "artifact_json": json.dumps({
+                    "document_grounded_answer": {
+                        "answer_status": "not_found_in_document",
+                        "answer_markdown": "document",
+                        "knowledge_citations": [],
+                        "raw_block_matches": [],
+                    }
+                }),
+            },
+        ]
+        out = core_to_ui_messages(rows, artifacts_enabled=True)
+        self.assertEqual([row["id"] for row in out], ["plain", "doc-message"])
+        self.assertNotIn("documentGroundedAnswer", out[0])
+        self.assertIn("documentGroundedAnswer", out[1])
+
 
 class TestSessionArtifactServiceHelpers(unittest.TestCase):
     def test_normalize_content_type_whitelist(self):
@@ -538,6 +600,63 @@ class TestSessionAccessHelper(unittest.TestCase):
                 is_admin=True,
             )
             self.assertEqual(out["session_id"], "s1")
+
+    def test_require_session_access_rejects_cross_user_member(self):
+        from fastapi import HTTPException
+        from app.api.v1 import chat as chat_api
+
+        with patch.object(chat_api, "get_session", return_value={"session_id": "s1", "user_id": "owner"}):
+            with self.assertRaises(HTTPException) as cm:
+                chat_api._require_session_access(
+                    MagicMock(),
+                    "s1",
+                    user_id="other-member",
+                    is_admin=False,
+                )
+        self.assertEqual(cm.exception.status_code, 403)
+
+    def test_document_feedback_route_allows_admin_cross_user_access(self):
+        from app.api.v1 import chat as chat_api
+        from app.schemas.auth import CurrentUser
+        from app.schemas.chat import DocumentFeedbackStateRequest
+
+        conn = MagicMock()
+        session = {"session_id": "s1", "user_id": "owner"}
+        current_user = CurrentUser(user_id="admin-user", role="admin", display_name="Admin", auth_method="test")
+        with patch.object(chat_api, "get_conn", return_value=nullcontext(conn)), \
+             patch.object(chat_api, "_require_session_access", return_value=session) as require_access, \
+             patch.object(chat_api, "_document_context", return_value={"run_id": "run-1"}), \
+             patch.object(chat_api, "set_document_message_feedback", return_value={"reaction": "up"}) as set_feedback:
+            result = chat_api.api_set_document_feedback(
+                "s1",
+                "m1",
+                DocumentFeedbackStateRequest(reaction="up"),
+                current_user,
+            )
+        require_access.assert_called_once_with(conn, "s1", user_id="admin-user", is_admin=True)
+        set_feedback.assert_called_once()
+        conn.commit.assert_called_once()
+        self.assertEqual(result["reaction"], "up")
+
+    def test_document_source_route_allows_admin_cross_user_access(self):
+        from app.api.v1 import chat as chat_api
+        from app.schemas.auth import CurrentUser
+
+        conn = MagicMock()
+        session = {"session_id": "s1", "user_id": "owner"}
+        current_user = CurrentUser(user_id="admin-user", role="admin", display_name="Admin", auth_method="test")
+        source_key = "approved_" + "a" * 32
+        with patch.object(chat_api, "get_conn", return_value=nullcontext(conn)), \
+             patch.object(chat_api, "_require_session_access", return_value=session) as require_access, \
+             patch.object(chat_api, "_document_context", return_value={"run_id": "run-1"}), \
+             patch("app.services.document_distillation_lifecycle_service.validate_pinned_context"), \
+             patch.object(chat_api, "_document_run_dir", return_value=Path("/tmp/run-1")), \
+             patch.object(chat_api, "load_document_answer_source", return_value={"source_key": source_key}) as load_source:
+            result = chat_api.api_get_document_answer_source("s1", "m1", source_key, current_user)
+        require_access.assert_called_once_with(conn, "s1", user_id="admin-user", is_admin=True)
+        load_source.assert_called_once()
+        conn.rollback.assert_called_once()
+        self.assertEqual(result["source_key"], source_key)
 
 
 class TestSessionUploadDownload(unittest.TestCase):

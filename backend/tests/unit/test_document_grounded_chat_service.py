@@ -2,12 +2,19 @@ from __future__ import annotations
 
 import json
 import inspect
+import hashlib
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from app.services.document_grounded_chat_service import build_document_grounded_answer, create_remediation_case, search_run_structural_blocks
+from app.services.document_grounded_chat_service import (
+    build_document_grounded_answer,
+    create_remediation_case,
+    load_document_answer_source,
+    search_run_structural_blocks,
+)
+from app.skills_runtime.structured_asset_provenance import quote_hash
 from app.services.knowledge_item_service import (
     _source_grounding_score,
     analyze_source_grounding_text,
@@ -263,6 +270,91 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
         self.assertEqual(answer["answer_status"], "possible_distillation_gap")
         self.assertFalse(answer["knowledge_citations"])
         self.assertEqual(answer["raw_block_matches"][0]["block_id"], "block-1")
+        self.assertRegex(answer["raw_block_matches"][0]["source_key"], r"^raw_[0-9a-f]{32}$")
+
+    def test_approved_source_detail_is_bound_to_message_key_and_hash(self) -> None:
+        block_text = "推荐意见：妊娠期使用抗癫痫药物时应监测血药浓度。"
+        raw_hash = "sha256:" + hashlib.sha256(block_text.encode("utf-8")).hexdigest()
+        (self.run_dir / "structural_packet.json").write_text(
+            json.dumps({"blocks": [{
+                "block_id": "block-1",
+                "source_role": "recommendation",
+                "page_no": 7,
+                "paragraph_id": "p-7",
+                "locator": "page:7",
+                "raw_text_hash": raw_hash,
+                "text": block_text,
+            }]}, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        approved = [{
+            "item_id": "item-1",
+            "claim_text": "妊娠期应监测血药浓度。",
+            "review_status": "approved",
+            "source_refs": [{
+                "source_chunk_id": "block-1",
+                "quote_text": "妊娠期使用抗癫痫药物时应监测血药浓度。",
+                "quote_hash": quote_hash("妊娠期使用抗癫痫药物时应监测血药浓度。"),
+                "page_no": 7,
+            }],
+        }]
+        with patch(
+            "app.services.document_grounded_chat_service.build_approved_source_grounding_candidates",
+            return_value=approved,
+        ):
+            answer = build_document_grounded_answer(object(), {"collection_id": "c1"}, "妊娠期如何监测", self.run_dir)
+        ref = answer["knowledge_citations"][0]["source_refs"][0]
+        self.assertRegex(ref["source_key"], r"^approved_[0-9a-f]{32}$")
+        legacy_answer = json.loads(json.dumps(answer, ensure_ascii=False))
+        legacy_answer["knowledge_citations"][0]["source_refs"][0].pop("source_key")
+        with patch(
+            "app.services.document_grounded_chat_service.fetch_one",
+            return_value={"artifact_json": json.dumps({"document_grounded_answer": legacy_answer}, ensure_ascii=False)},
+        ):
+            detail = load_document_answer_source(
+                object(),
+                session_id="session-1",
+                message_id="message-1",
+                source_key=ref["source_key"],
+                run_dir=self.run_dir,
+            )
+        self.assertEqual(detail["source_kind"], "approved_evidence")
+        self.assertTrue(detail["complete_block_available"])
+        self.assertEqual(detail["source_text"], block_text)
+
+    def test_raw_source_detail_rejects_hash_drift(self) -> None:
+        block_text = "妊娠期使用抗癫痫药物时应监测血药浓度。"
+        raw_hash = "sha256:" + hashlib.sha256(block_text.encode("utf-8")).hexdigest()
+        packet = {
+            "blocks": [{
+                "block_id": "block-1",
+                "source_role": "recommendation",
+                "page_no": 7,
+                "raw_text_hash": raw_hash,
+                "text": block_text,
+            }]
+        }
+        (self.run_dir / "structural_packet.json").write_text(json.dumps(packet, ensure_ascii=False), encoding="utf-8")
+        with patch(
+            "app.services.document_grounded_chat_service.build_approved_source_grounding_candidates",
+            return_value=[],
+        ):
+            answer = build_document_grounded_answer(object(), {"collection_id": "c1"}, "妊娠期血药浓度", self.run_dir)
+        source_key = answer["raw_block_matches"][0]["source_key"]
+        packet["blocks"][0]["text"] = block_text + "篡改"
+        (self.run_dir / "structural_packet.json").write_text(json.dumps(packet, ensure_ascii=False), encoding="utf-8")
+        with patch(
+            "app.services.document_grounded_chat_service.fetch_one",
+            return_value={"artifact_json": json.dumps({"document_grounded_answer": answer}, ensure_ascii=False)},
+        ):
+            with self.assertRaisesRegex(ValueError, "document_source_hash_mismatch"):
+                load_document_answer_source(
+                    object(),
+                    session_id="session-1",
+                    message_id="message-1",
+                    source_key=source_key,
+                    run_dir=self.run_dir,
+                )
 
     def test_bibliography_and_unrelated_text_do_not_answer(self) -> None:
         self.assertEqual(search_run_structural_blocks(self.run_dir, "参考文献列表"), [])
@@ -284,6 +376,15 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
         default_branch = source.index("_handle_default_agent_turn", pinned_branch + 1)
         self.assertLess(document_branch, pinned_branch)
         self.assertLess(document_branch, default_branch)
+
+    def test_document_feedback_and_source_routes_use_owner_or_admin_access(self) -> None:
+        self.assertFalse(hasattr(chat_api, "api_document_feedback"))
+        feedback_source = inspect.getsource(chat_api.api_set_document_feedback)
+        source_detail_source = inspect.getsource(chat_api.api_get_document_answer_source)
+        self.assertIn("_require_session_access", feedback_source)
+        self.assertIn("current_user.role", feedback_source)
+        self.assertIn("_require_session_access", source_detail_source)
+        self.assertIn("current_user.role", source_detail_source)
 
     def test_remediation_capture_does_not_mutate_knowledge(self) -> None:
         message = {
