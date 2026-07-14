@@ -3420,6 +3420,8 @@ async def _handle_document_grounded_turn(
         except ValueError as exc:
             if str(exc) == "document_version_superseded":
                 raise HTTPException(status_code=409, detail="document_version_superseded") from exc
+            if str(exc) == "document_context_content_hash_mismatch":
+                raise HTTPException(status_code=409, detail="document_knowledge_updated_new_session_required") from exc
             raise HTTPException(status_code=409, detail="document_context_version_invalid") from exc
         current = _require_session_owner(conn, session_id, user_id)
         if _document_context(current) != context:
@@ -3456,6 +3458,8 @@ async def _handle_multi_document_grounded_turn(
         try:
             validate_document_set_context(conn, context)
         except ValueError as exc:
+            if str(exc) == "document_context_content_hash_mismatch":
+                raise HTTPException(status_code=409, detail="document_knowledge_updated_new_session_required") from exc
             raise HTTPException(status_code=409, detail="document_set_context_version_invalid") from exc
         current = _require_session_owner(conn, session_id, user_id)
         if _document_set_context(current) != context:
@@ -3559,6 +3563,8 @@ def api_get_document_answer_source(
         except ValueError as exc:
             if str(exc) == "document_version_superseded":
                 raise HTTPException(status_code=409, detail="document_version_superseded") from exc
+            if str(exc) == "document_context_content_hash_mismatch":
+                raise HTTPException(status_code=409, detail="document_knowledge_updated_new_session_required") from exc
             raise _document_interaction_error(exc) from exc
         conn.rollback()
     return result

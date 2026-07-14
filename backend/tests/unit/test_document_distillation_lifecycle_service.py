@@ -81,6 +81,7 @@ class DocumentDistillationLifecycleServiceTest(unittest.TestCase):
         self.assertEqual("current", current["lifecycle_status"])
         self.assertEqual(version["version_id"], context["version_id"])
         self.assertEqual("explicit_document_lexical_v1", context["retrieval_mode"])
+        self.assertEqual(version["collection_content_hash"], context["collection_content_hash"])
         self.assertEqual(2, len(list_events(self.conn, document["document_id"])))
 
     def test_current_version_cannot_be_archived(self) -> None:
@@ -166,6 +167,21 @@ class DocumentDistillationLifecycleServiceTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "context_version_mismatch"):
             validate_pinned_context(self.conn, context)
 
+    def test_missing_or_changed_collection_hash_fails_closed(self) -> None:
+        document, version = self._document_and_version()
+        self._insert_consumable(self.collection_id, version["source_manifest_id"], "-hash")
+        mark_in_review(self.conn, document["document_id"], version["version_id"], actor="test")
+        activate_version(self.conn, document["document_id"], version["version_id"], actor="test", reason="hash guard")
+        context = resolve_chat_context(self.conn, document["document_id"])
+        missing = dict(context)
+        missing.pop("collection_content_hash")
+        with self.assertRaisesRegex(ValueError, "document_context_content_hash_mismatch"):
+            validate_pinned_context(self.conn, missing)
+        changed = dict(context)
+        changed["collection_content_hash"] = "sha256:changed"
+        with self.assertRaisesRegex(ValueError, "document_context_content_hash_mismatch"):
+            validate_pinned_context(self.conn, changed)
+
     def test_document_set_context_pins_every_version_and_fails_as_a_unit(self) -> None:
         first_document, first_version = self._document_and_version()
         self._insert_consumable(self.collection_id, first_version["source_manifest_id"], "-set-v1")
@@ -196,6 +212,7 @@ class DocumentDistillationLifecycleServiceTest(unittest.TestCase):
             [first_document["document_id"], second_document["document_id"]],
         )
         self.assertEqual("distilled_document_set_qa", context["context_type"])
+        self.assertTrue(all(entry.get("collection_content_hash") for entry in context["documents"]))
         self.assertEqual(2, len(validate_document_set_context(self.conn, context)))
         context["documents"][1]["source_manifest_id"] = "drifted"
         with self.assertRaisesRegex(ValueError, "context_version_mismatch"):

@@ -41,6 +41,13 @@ def _set_projected_version_searchable(conn: Any, version_id: str, searchable: bo
     return searchable
 
 
+def set_projected_version_searchable(conn: Any, version_id: str, searchable: bool) -> bool:
+    """Synchronize both PG projection gates for an already projected version."""
+    existed = bool(fetch_one(conn, "SELECT doc_id FROM kb_documents WHERE doc_id=%s", (projected_kb_doc_id(version_id),)))
+    _set_projected_version_searchable(conn, version_id, searchable)
+    return existed
+
+
 def _projection_summary(conn: Any, version: dict[str, Any]) -> dict[str, Any]:
     doc_id = projected_kb_doc_id(str(version["version_id"]))
     row = fetch_one(conn, "SELECT index_status,is_searchable,last_index_error_text FROM kb_documents WHERE doc_id=%s", (doc_id,))
@@ -238,6 +245,7 @@ def resolve_chat_context(conn: Any, document_id: str) -> dict[str, Any]:
     return {"context_type": "distilled_document_validation", "document_id": document_id, "document_title": doc["title"], "source_title": doc["title"], "version_id": version["version_id"],
             "version_number": version["version_number"], "run_id": version["run_id"], "collection_id": version["collection_id"],
             "source_manifest_id": version["source_manifest_id"], "scope_hash": version.get("scope_hash"),
+            "collection_content_hash": version.get("collection_content_hash"),
             "retrieval_mode": "explicit_document_lexical_v1"}
 
 
@@ -266,6 +274,10 @@ def validate_pinned_context(conn: Any, context: dict[str, Any]) -> dict[str, Any
     for key in ("run_id", "collection_id", "source_manifest_id"):
         if str(context.get(key) or "") != str(version.get(key) or ""):
             raise ValueError("document_context_version_mismatch")
+    context_hash = str(context.get("collection_content_hash") or "")
+    version_hash = str(version.get("collection_content_hash") or "")
+    if not context_hash or not version_hash or context_hash != version_hash:
+        raise ValueError("document_context_content_hash_mismatch")
     _validate_binding(conn, version, require_consumable=True)
     return version
 
