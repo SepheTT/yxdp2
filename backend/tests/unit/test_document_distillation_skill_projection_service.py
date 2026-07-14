@@ -184,6 +184,140 @@ class DocumentDistillationSkillProjectionServiceTest(unittest.TestCase):
         listed = list_versions(self.conn, self.document["document_id"])
         self.assertEqual("searchable", listed[0]["projection_status"])
 
+    def test_semantic_failure_preserves_searchable_pg_projection(self) -> None:
+        lexical_health = {
+            "retrieval_mode": "lexical_only",
+            "semantic_ready": False,
+            "embedding_identity": "sha256:test",
+            "expected_vector_count": 1,
+            "actual_vector_count": 0,
+            "embedding_status": "vectors_unavailable",
+        }
+        with patch(
+            "app.services.document_distillation_skill_projection_service.distilled_vector_health",
+            return_value=lexical_health,
+        ), patch(
+            "app.services.document_distillation_skill_projection_service.upsert_distilled_semantic_chunks",
+            return_value={
+                "semantic_ready": False,
+                "written_count": 0,
+                "embedding_status": "timeout",
+            },
+        ):
+            result = project_current_version_to_skill_kb(
+                self.conn,
+                document_id=self.document["document_id"],
+                version_id=self.version["version_id"],
+                apply=True,
+            )
+
+        self.assertEqual("searchable", result["status"])
+        self.assertEqual("lexical_only", result["retrieval_mode"])
+        self.assertEqual("timeout", result["embedding_status"])
+        document = fetch_one(
+            self.conn,
+            "SELECT index_status,is_searchable FROM kb_documents WHERE doc_id=%s",
+            (result["projected_kb_doc_id"],),
+        )
+        self.assertEqual("success", document["index_status"])
+        self.assertTrue(document["is_searchable"])
+
+    def test_existing_pg_projection_backfills_vectors_without_rewriting_pg(self) -> None:
+        first = project_current_version_to_skill_kb(
+            self.conn,
+            document_id=self.document["document_id"],
+            version_id=self.version["version_id"],
+            apply=True,
+        )
+        lexical_health = {
+            "retrieval_mode": "lexical_only",
+            "semantic_ready": False,
+            "embedding_identity": "sha256:test",
+            "expected_vector_count": 1,
+            "actual_vector_count": 0,
+            "embedding_status": "vectors_unavailable",
+        }
+        hybrid_health = {
+            **lexical_health,
+            "retrieval_mode": "hybrid",
+            "semantic_ready": True,
+            "actual_vector_count": 1,
+            "embedding_status": "remote_ok",
+        }
+        with patch(
+            "app.services.document_distillation_skill_projection_service.distilled_vector_health",
+            side_effect=[lexical_health, hybrid_health],
+        ), patch(
+            "app.services.document_distillation_skill_projection_service.upsert_distilled_semantic_chunks",
+            return_value={
+                "semantic_ready": True,
+                "written_count": 1,
+                "embedding_status": "remote_ok",
+            },
+        ) as upsert:
+            backfilled = project_current_version_to_skill_kb(
+                self.conn,
+                document_id=self.document["document_id"],
+                version_id=self.version["version_id"],
+                apply=True,
+            )
+
+        self.assertEqual(first["projected_kb_doc_id"], backfilled["projected_kb_doc_id"])
+        self.assertEqual("hybrid", backfilled["retrieval_mode"])
+        self.assertTrue(backfilled["semantic_ready"])
+        self.assertTrue(backfilled["writes_qdrant"])
+        self.assertFalse(backfilled["already_applied"])
+        upsert.assert_called_once()
+
+        with patch(
+            "app.services.document_distillation_skill_projection_service.distilled_vector_health",
+            return_value=hybrid_health,
+        ), patch(
+            "app.services.document_distillation_skill_projection_service.upsert_distilled_semantic_chunks"
+        ) as no_upsert:
+            repeated = project_current_version_to_skill_kb(
+                self.conn,
+                document_id=self.document["document_id"],
+                version_id=self.version["version_id"],
+                apply=True,
+            )
+        self.assertTrue(repeated["already_applied"])
+        no_upsert.assert_not_called()
+
+    def test_version_summary_uses_live_vector_health(self) -> None:
+        project_current_version_to_skill_kb(
+            self.conn,
+            document_id=self.document["document_id"],
+            version_id=self.version["version_id"],
+            apply=True,
+        )
+        with patch(
+            "app.retrieval.vector_qdrant.distilled_vector_health",
+            return_value={
+                "retrieval_mode": "hybrid",
+                "semantic_ready": True,
+                "embedding_identity": "sha256:test",
+                "expected_vector_count": 1,
+                "actual_vector_count": 1,
+                "embedding_status": "remote_ok",
+            },
+        ):
+            hybrid = list_versions(self.conn, self.document["document_id"])[0]
+        with patch(
+            "app.retrieval.vector_qdrant.distilled_vector_health",
+            return_value={
+                "retrieval_mode": "lexical_only",
+                "semantic_ready": False,
+                "embedding_identity": "sha256:test",
+                "expected_vector_count": 1,
+                "actual_vector_count": None,
+                "embedding_status": "vectors_unavailable",
+            },
+        ):
+            degraded = list_versions(self.conn, self.document["document_id"])[0]
+        self.assertEqual("hybrid", hybrid["retrieval_mode"])
+        self.assertEqual("lexical_only", degraded["retrieval_mode"])
+
     def test_index_failure_persists_a_non_searchable_projection(self) -> None:
         with patch(
             "app.services.document_distillation_skill_projection_service.upsert_retrieval_chunks",

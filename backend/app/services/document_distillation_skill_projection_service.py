@@ -10,6 +10,11 @@ from app.retrieval.pg_fts import (
     get_retrieval_chunks_table,
     upsert_retrieval_chunks,
 )
+from app.retrieval.vector_qdrant import (
+    distilled_embedding_identity,
+    distilled_vector_health,
+    upsert_distilled_semantic_chunks,
+)
 from app.services.document_distillation_lifecycle_service import (
     current_version,
     get_document,
@@ -147,6 +152,55 @@ def _upsert_projection_document(
     )
 
 
+def _semantic_projection_result(
+    *,
+    report: dict[str, Any],
+    doc_id: str,
+    chunks: list[dict[str, Any]],
+    semantic_payload: list[dict[str, Any]],
+    already_applied: bool,
+) -> dict[str, Any]:
+    health = distilled_vector_health(doc_id, expected_count=len(chunks))
+    if health["semantic_ready"]:
+        return {
+            **report,
+            **health,
+            "status": "searchable",
+            "dry_run": False,
+            "already_applied": already_applied,
+            "writes_qdrant": False,
+        }
+
+    try:
+        outcome = upsert_distilled_semantic_chunks(semantic_payload)
+    except Exception:  # Qdrant/embedding failure must not invalidate the PG projection.
+        outcome = {
+            "written_count": 0,
+            "semantic_ready": False,
+            "embedding_status": "semantic_unavailable",
+        }
+    refreshed = distilled_vector_health(doc_id, expected_count=len(chunks))
+    semantic_ready = bool(outcome.get("semantic_ready")) and bool(refreshed.get("semantic_ready"))
+    outcome_status = str(outcome.get("embedding_status") or "semantic_unavailable")
+    embedding_status = (
+        str(refreshed.get("embedding_status") or "vectors_unavailable")
+        if outcome_status == "remote_ok" and not semantic_ready
+        else outcome_status
+    )
+    return {
+        **report,
+        **refreshed,
+        "status": "searchable",
+        "dry_run": False,
+        "already_applied": already_applied and int(outcome.get("written_count") or 0) == 0,
+        "writes_qdrant": int(outcome.get("written_count") or 0) > 0,
+        "semantic_ready": semantic_ready,
+        "retrieval_mode": "hybrid" if semantic_ready else "lexical_only",
+        "embedding_status": embedding_status,
+        "error_code": None if semantic_ready else f"semantic_{embedding_status}",
+    }
+
+
 def project_current_version_to_skill_kb(
     conn: Any,
     *,
@@ -178,9 +232,17 @@ def project_current_version_to_skill_kb(
         "chunk_count": len(chunks),
         "writes_db": bool(apply),
         "writes_qdrant": False,
+        "embedding_identity_hash": distilled_embedding_identity(),
     }
     if not apply:
-        return {**report, "status": "ready", "dry_run": True, "already_applied": False}
+        health = distilled_vector_health(doc_id, expected_count=len(chunks))
+        return {
+            **report,
+            **health,
+            "status": "ready",
+            "dry_run": True,
+            "already_applied": False,
+        }
 
     existing = fetch_one(conn, "SELECT * FROM kb_documents WHERE doc_id=%s FOR UPDATE", (doc_id,))
     if existing and str(existing.get("source_channel") or "") != "distillation":
@@ -190,7 +252,25 @@ def project_current_version_to_skill_kb(
         table_name = get_retrieval_chunks_table()
         retrieval_count = int((fetch_one(conn, f"SELECT COUNT(*) AS n FROM {table_name} WHERE doc_id=%s AND source_scope='kb' AND is_searchable=TRUE", (doc_id,)) or {}).get("n") or 0)
         if existing_hash == projection_hash and existing_count == len(chunks) and retrieval_count == len(chunks):
-            return {**report, "status": "searchable", "dry_run": False, "already_applied": True}
+            semantic_payload = [
+                {
+                    **chunk,
+                    "source_scope": "kb",
+                    "doc_id": doc_id,
+                    "doc_title": str(document["title"]),
+                    "doc_version": version_label,
+                    "lifecycle_status": "active",
+                    "is_searchable": True,
+                }
+                for chunk in chunks
+            ]
+            return _semantic_projection_result(
+                report=report,
+                doc_id=doc_id,
+                chunks=chunks,
+                semantic_payload=semantic_payload,
+                already_applied=True,
+            )
         _upsert_projection_document(
             conn,
             doc_id=doc_id,
@@ -231,6 +311,7 @@ def project_current_version_to_skill_kb(
         delete_retrieval_chunks_by_doc(doc_id, conn=conn)
         retrieval_payload = [
             {
+                **chunk,
                 "chunk_id": chunk["chunk_id"],
                 "source_scope": "kb",
                 "doc_id": doc_id,
@@ -261,7 +342,6 @@ def project_current_version_to_skill_kb(
             error_code=None,
         )
         execute(conn, "RELEASE SAVEPOINT distilled_skill_projection")
-        return {**report, "status": "searchable", "dry_run": False, "already_applied": False}
     except Exception:  # noqa: BLE001 - convert partial indexing into a persisted fail-closed state
         execute(conn, "ROLLBACK TO SAVEPOINT distilled_skill_projection")
         _upsert_projection_document(
@@ -277,4 +357,19 @@ def project_current_version_to_skill_kb(
         )
         table_name = get_retrieval_chunks_table()
         execute(conn, f"UPDATE {table_name} SET is_searchable=FALSE,updated_at=NOW() WHERE doc_id=%s AND source_scope='kb'", (doc_id,))
-        return {**report, "status": "failed", "dry_run": False, "already_applied": False, "error_code": "projection_failed"}
+        return {
+            **report,
+            "status": "failed",
+            "retrieval_mode": "lexical_only",
+            "semantic_ready": False,
+            "dry_run": False,
+            "already_applied": False,
+            "error_code": "projection_failed",
+        }
+    return _semantic_projection_result(
+        report=report,
+        doc_id=doc_id,
+        chunks=chunks,
+        semantic_payload=retrieval_payload,
+        already_applied=False,
+    )

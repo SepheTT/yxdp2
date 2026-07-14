@@ -463,6 +463,7 @@ def register_tools(mcp: FastMCP) -> None:
             query=query,
             doc_ids=safe_ids,
             top_k=top_k,
+            conn=conn,
         )
         # Return simplified results
         return [

@@ -45,13 +45,39 @@ def _projection_summary(conn: Any, version: dict[str, Any]) -> dict[str, Any]:
     doc_id = projected_kb_doc_id(str(version["version_id"]))
     row = fetch_one(conn, "SELECT index_status,is_searchable,last_index_error_text FROM kb_documents WHERE doc_id=%s", (doc_id,))
     if not row:
-        return {"projected_kb_doc_id": doc_id, "projection_status": "not_published", "projection_searchable": False}
+        return {
+            "projected_kb_doc_id": doc_id,
+            "projection_status": "not_published",
+            "projection_searchable": False,
+            "retrieval_mode": None,
+            "semantic_ready": False,
+        }
+    vector_health: dict[str, Any] = {
+        "retrieval_mode": "lexical_only",
+        "semantic_ready": False,
+        "expected_vector_count": 0,
+        "actual_vector_count": 0,
+    }
     if version.get("lifecycle_status") in {"superseded", "archived"}:
         status = "superseded"
     elif row.get("index_status") == "failed":
         status = "failed"
     elif bool(row.get("is_searchable")) and row.get("index_status") == "success":
         status = "searchable"
+        from app.retrieval.vector_qdrant import distilled_vector_health
+
+        chunk_count = int(
+            (
+                fetch_one(
+                    conn,
+                    "SELECT COUNT(*) AS n FROM kb_chunks WHERE doc_id=%s",
+                    (doc_id,),
+                )
+                or {}
+            ).get("n")
+            or 0
+        )
+        vector_health = distilled_vector_health(doc_id, expected_count=chunk_count)
     else:
         status = "publishing"
     return {
@@ -59,6 +85,7 @@ def _projection_summary(conn: Any, version: dict[str, Any]) -> dict[str, Any]:
         "projection_status": status,
         "projection_searchable": bool(row.get("is_searchable")),
         "projection_error": row.get("last_index_error_text"),
+        **vector_health,
     }
 
 

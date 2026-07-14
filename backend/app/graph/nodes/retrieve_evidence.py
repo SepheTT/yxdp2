@@ -1126,13 +1126,13 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
         if get_settings().feature_linearrag and f_kb_doc_ids:
             f_kb_hits, _lr_meta = search_kb_linearrag_with_meta(
                 query=query, doc_ids=f_kb_doc_ids, top_k=40,
-                domain="medical", mode="live", conn=None,
+                domain="medical", mode="live", conn=conn,
             )
             _linearrag_used = True
             _linearrag_fallback_reason = _lr_meta.get("fallback_reason")
             _linearrag_general_shadow = _lr_meta.get("linearrag_general_shadow")
         elif f_kb_doc_ids:
-            f_kb_hits = search_kb_hybrid(query=query, doc_ids=f_kb_doc_ids, top_k=40)
+            f_kb_hits = search_kb_hybrid(query=query, doc_ids=f_kb_doc_ids, top_k=40, conn=conn)
         else:
             f_kb_hits = []
         ranked_hits = _reweight_hits(_merge_case_and_kb_hits(f_case_hits, f_kb_hits), target_medication)[:28]

@@ -127,7 +127,12 @@ def pre_retrieve_kb(state: GraphState, conn: Any) -> GraphState:
 
     def _search(query: str, top_k: int = 30) -> list[dict]:
         if retrieval_path == "pg_qdrant" and kb_doc_ids:
-            return search_kb_hybrid(query=query, doc_ids=kb_doc_ids, top_k=top_k)
+            return search_kb_hybrid(
+                query=query,
+                doc_ids=kb_doc_ids,
+                top_k=top_k,
+                conn=conn,
+            )
         elif retrieval_path != "blocked" and kb_source_chunks:
             return search_chunks(query=query, chunks=kb_source_chunks, filters=None, top_k=top_k)
         return []

@@ -11,7 +11,7 @@ import json
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
@@ -42,7 +42,7 @@ class TestChatSearchKbUsesResolver(unittest.TestCase):
             {"query": "阿司匹林", "top_k": 3},
             context={"user_id": "alice"},
         )
-        mock_search.assert_called_once_with(query="阿司匹林", doc_ids=["doc-1"], top_k=3)
+        mock_search.assert_called_once_with(query="阿司匹林", doc_ids=["doc-1"], top_k=3, conn=ANY)
 
     @patch("app.llm.chat_tools._get_readable_kb_doc_ids", return_value=[])
     def test_empty_readable_returns_no_docs_message(self, mock_resolver):
