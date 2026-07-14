@@ -1,0 +1,109 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { ArrowLeft, ChevronDown, FileSearch } from "lucide-react";
+
+import { getDocumentWorkspace, type DocumentWorkspaceDetail } from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
+import { DocumentContentReview } from "@/components/document-distillation/DocumentContentReview";
+import { DocumentDistillationOverview } from "@/components/document-distillation/DocumentDistillationOverview";
+import { DocumentFeedbackWorkspace } from "@/components/document-distillation/DocumentFeedbackWorkspace";
+import { DocumentVersionPanel } from "@/components/document-distillation/DocumentVersionPanel";
+import { Header } from "@/components/layout/header";
+import { Main } from "@/components/layout/main";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+
+type Tab = "overview" | "review" | "feedback" | "versions";
+
+const TABS: Array<[Tab, string]> = [
+  ["overview", "概览"],
+  ["review", "内容审核"],
+  ["feedback", "问题反馈"],
+  ["versions", "版本与使用"],
+];
+
+export default function DocumentDistillationDocumentPage() {
+  const params = useParams();
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  const { user } = useAuth();
+  const documentId = String(params.documentId || "");
+  const requestedTab = String(searchParams.get("tab") || "overview");
+  const tab: Tab = TABS.some(([value]) => value === requestedTab) ? requestedTab as Tab : "overview";
+  const caseId = searchParams.get("case") || undefined;
+  const itemId = searchParams.get("item") || undefined;
+  const [detail, setDetail] = useState<DocumentWorkspaceDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (user && user.role !== "admin") router.replace("/");
+  }, [router, user]);
+
+  const refresh = useCallback(async () => {
+    setError("");
+    try {
+      setDetail(await getDocumentWorkspace(documentId));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setLoading(false);
+    }
+  }, [documentId]);
+
+  useEffect(() => {
+    if (user?.role === "admin") void refresh();
+  }, [refresh, user?.role]);
+
+  function openTab(next: Tab, additions?: Record<string, string | undefined>) {
+    const query = new URLSearchParams();
+    query.set("tab", next);
+    for (const [key, value] of Object.entries(additions || {})) if (value) query.set(key, value);
+    router.replace(`/document-distillation/documents/${encodeURIComponent(documentId)}?${query.toString()}`);
+  }
+
+  const activeRun = detail?.active_run || detail?.runs[0] || null;
+  const openFeedbackCount = useMemo(() => detail?.remediation_cases.filter((item) => !["resolved", "dismissed"].includes(item.status)).length || 0, [detail]);
+
+  if (!user || user.role !== "admin") return null;
+
+  return <>
+    <Header fixed>
+      <div className="flex min-w-0 items-center gap-2">
+        <Button asChild variant="ghost" size="icon" title="返回文档列表"><Link href="/document-distillation"><ArrowLeft className="size-4" /></Link></Button>
+        <FileSearch className="size-5 text-muted-foreground" />
+        <h1 className="truncate text-base font-semibold">{detail?.document.title || "文档工作台"}</h1>
+      </div>
+    </Header>
+    <Main className="gap-0 px-0 py-0">
+      {error ? <div className="border-b border-danger-border bg-danger-bg px-5 py-3 text-sm text-danger-fg">{error}</div> : null}
+      {loading ? <div className="px-5 py-16 text-center text-sm text-muted-foreground">正在加载文档…</div> : detail ? <>
+        <section className="flex flex-wrap items-start gap-4 border-b px-5 py-4">
+          <div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-semibold">{detail.document.title}</h2>{detail.current_version ? <Badge variant="success">当前 v{detail.current_version.version_number}</Badge> : <Badge variant="secondary">尚未发布</Badge>}</div><p className="mt-1 text-sm text-muted-foreground">{detail.current_task}</p></div>
+          <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-right text-xs text-muted-foreground"><span>待审核</span><strong className="text-foreground">{Math.max(0, (activeRun?.candidate_count || 0) - (activeRun?.decided_count || 0))}</strong><span>未处理反馈</span><strong className="text-foreground">{openFeedbackCount}</strong></div>
+        </section>
+
+        <nav className="flex overflow-x-auto border-b px-5" aria-label="文档工作台页面">
+          {TABS.map(([value, label]) => <button key={value} type="button" className={`shrink-0 border-b-2 px-4 py-3 text-sm ${tab === value ? "border-foreground font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`} onClick={() => openTab(value)}>{label}{value === "feedback" && openFeedbackCount ? ` (${openFeedbackCount})` : ""}</button>)}
+        </nav>
+
+        {tab === "overview" ? <DocumentDistillationOverview run={activeRun} onChanged={refresh} onOpenReview={() => openTab("review")} /> : null}
+        {tab === "review" ? activeRun ? <DocumentContentReview documentId={documentId} runId={activeRun.run_id} currentVersionId={detail.document.current_version_id} initialItemId={itemId} onChanged={refresh} /> : <Empty text="该文档还没有可审核的蒸馏任务。" /> : null}
+        {tab === "feedback" ? activeRun || detail.remediation_cases.length ? <DocumentFeedbackWorkspace documentId={documentId} currentUserId={user.user_id} cases={detail.remediation_cases} initialCaseId={caseId} onChanged={refresh} /> : <Empty text="该文档还没有问题反馈。" /> : null}
+        {tab === "versions" ? <DocumentVersionPanel documentId={documentId} /> : null}
+
+        <details className="border-t px-5 py-3 text-xs text-muted-foreground">
+          <summary className="flex cursor-pointer list-none items-center gap-1 font-medium"><ChevronDown className="size-3.5" />技术详情</summary>
+          <div className="mt-3 grid gap-2 md:grid-cols-2"><span>文档标识：{detail.document.document_id}</span><span>当前任务运行：{activeRun?.run_id || "无"}</span><span>版本数：{detail.versions.length}</span><span>运行数：{detail.runs.length}</span></div>
+        </details>
+      </> : null}
+    </Main>
+  </>;
+}
+
+function Empty({ text }: { text: string }) {
+  return <div className="px-5 py-16 text-center text-sm text-muted-foreground">{text}</div>;
+}

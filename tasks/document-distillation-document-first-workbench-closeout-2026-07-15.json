@@ -1,0 +1,38 @@
+{
+  "schema_version": "document_first_workbench_closeout_v1",
+  "status": "engineering_complete",
+  "verification": {
+    "backend_tests_passed": 120,
+    "frontend_workbench_tests_passed": 5,
+    "frontend_scope_tests_passed": 2,
+    "frontend_lifecycle_test_passed": true,
+    "frontend_grounded_answer_tests_passed": 6,
+    "typescript_typecheck_passed": true,
+    "production_build_passed": true,
+    "diff_check_passed": true,
+    "existing_local_data_read_only_passed": true
+  },
+  "proven": {
+    "document_first_entry": true,
+    "server_generated_run_identity": true,
+    "document_workspace_aggregation": true,
+    "statement_first_review": true,
+    "accepted_only_atomic_publish": true,
+    "publish_idempotency_and_drift_guard": true,
+    "feedback_candidate_repair_redistill_retest_flow": true,
+    "single_document_admin_chat_link": true,
+    "normal_chat_and_skill_regression": true
+  },
+  "not_proven": {
+    "fresh_real_document_full_model_run": true,
+    "medical_completeness_or_correctness": true,
+    "arbitrary_paraphrase_recall": true,
+    "general_ocr_or_complex_tables": true,
+    "cross_document_clinical_adjudication": true,
+    "hospital_production_permissions_or_signoff": true,
+    "automatic_skill_publication": true
+  },
+  "writes_rules": false,
+  "adds_retrieval_engine": false,
+  "adds_business_tables": false
+}

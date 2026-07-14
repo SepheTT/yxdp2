@@ -33,6 +33,17 @@ def _unauthorized_user() -> CurrentUser:
     raise HTTPException(status_code=401, detail="unauthorized")
 
 
+def _member_user() -> CurrentUser:
+    return CurrentUser(
+        user_id="member-test",
+        role="member",
+        display_name="Member",
+        auth_method="test",
+        access_profile="standard",
+        is_clinical_reviewer=False,
+    )
+
+
 def _client(user_factory=_admin_user) -> TestClient:
     app = FastAPI()
     app.include_router(api.router, prefix="/api/v1")
@@ -41,6 +52,34 @@ def _client(user_factory=_admin_user) -> TestClient:
 
 
 class DocumentDistillationApiTests(unittest.TestCase):
+    def test_document_first_admin_endpoints_reject_member(self) -> None:
+        client = _client(_member_user)
+        self.assertEqual(403, client.get("/api/v1/document-distillation/workspace").status_code)
+        self.assertEqual(403, client.get("/api/v1/document-distillation/documents/doc-1/workspace").status_code)
+        self.assertEqual(403, client.post("/api/v1/document-distillation/documents/doc-1/runs/run-1/publish-reviewed-version", json={}).status_code)
+
+    def test_publish_reviewed_version_rolls_back_preview_and_commits_apply(self) -> None:
+        preview_conn = MagicMock()
+        apply_conn = MagicMock()
+        preview_ctx = MagicMock(); preview_ctx.__enter__.return_value = preview_conn
+        apply_ctx = MagicMock(); apply_ctx.__enter__.return_value = apply_conn
+        result = {"document_id": "doc-1", "version_id": "version-1", "accepted_count": 3, "decisions_hash": "sha256:d", "already_applied": False}
+        with patch.object(api, "get_conn", side_effect=[preview_ctx, apply_ctx]), patch.object(api, "_resolve_run_dir", return_value=Path("run-1")), patch.object(api, "publish_reviewed_distillation_version", return_value=result):
+            preview = _client().post("/api/v1/document-distillation/documents/doc-1/runs/run-1/publish-reviewed-version", json={"apply": False})
+            applied = _client().post("/api/v1/document-distillation/documents/doc-1/runs/run-1/publish-reviewed-version", json={"apply": True})
+        self.assertEqual(200, preview.status_code, preview.text)
+        self.assertTrue(preview.json()["data"]["rolled_back"])
+        preview_conn.rollback.assert_called_once()
+        preview_conn.commit.assert_not_called()
+        self.assertEqual(200, applied.status_code, applied.text)
+        apply_conn.commit.assert_called_once()
+
+    def test_server_generated_run_id_is_safe_and_not_user_supplied(self) -> None:
+        first = api._new_run_id()  # noqa: SLF001 - intake identity contract
+        second = api._new_run_id()  # noqa: SLF001 - intake identity contract
+        self.assertRegex(first, r"^distill-[0-9]{8}-[a-f0-9]{10}$")
+        self.assertNotEqual(first, second)
+
     def test_publish_skill_kb_delegates_and_commits_only_on_apply(self) -> None:
         conn = MagicMock()
         conn_ctx = MagicMock()

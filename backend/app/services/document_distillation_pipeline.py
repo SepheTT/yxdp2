@@ -222,6 +222,34 @@ def create_run_manifest(
     return manifest
 
 
+def bind_document_governance(
+    run_dir: Path,
+    *,
+    document_id: str,
+    logical_source_key: str,
+    parent_version_id: str | None = None,
+    remediation_case_id: str | None = None,
+) -> dict[str, Any]:
+    """Bind an existing run to its document without changing source semantics."""
+    with run_lock(run_dir):
+        manifest = load_manifest(run_dir)
+        existing = manifest.get("document_governance")
+        binding = {
+            "document_id": str(document_id),
+            "logical_source_key": str(logical_source_key),
+            "parent_version_id": str(parent_version_id or ""),
+            "remediation_case_id": str(remediation_case_id or ""),
+        }
+        if isinstance(existing, dict):
+            for key in ("document_id", "logical_source_key"):
+                current = str(existing.get(key) or "")
+                if current and current != binding[key]:
+                    raise DocumentDistillationError("document_governance_binding_conflict")
+        manifest["document_governance"] = binding
+        _atomic_write_json(run_dir / "source_manifest.json", manifest)
+        return binding
+
+
 def _source_file_row(manifest: dict[str, Any]) -> dict[str, Any]:
     with get_conn() as conn:
         row = fetch_one(
@@ -2229,12 +2257,13 @@ def review_items_summary(run_dir: Path) -> list[dict[str, Any]]:
         {
             "item_id": item["item_id"],
             "item_type": item["item_type"],
+            "statement_text": str(item.get("claim_text") or "").strip(),
             "subject": item.get("subject") or {},
             "page_numbers": sorted({ref.get("page_no") for ref in item.get("source_refs") or []}),
             "evidence_count": len(item.get("source_refs") or []),
             "max_execution_class": item["max_execution_class"],
             "suggestion": suggestions_by_id.get(item["item_id"]),
-            "candidate_hash": _item_hash(item),
+            "candidate_hash": candidate_item_hash(item),
             "decision": decisions_by_id.get(item["item_id"]),
             "group_label": str(
                 (item.get("normalized_payload") or {}).get("clinical_question")
@@ -2254,6 +2283,10 @@ def review_items_summary(run_dir: Path) -> list[dict[str, Any]]:
         }
         for item in artifacts["knowledge_items"]
     ]
+
+
+def candidate_item_hash(item: dict[str, Any]) -> str:
+    return _item_hash(item)
 
 
 def protected_item_detail(run_dir: Path, item_id: str) -> dict[str, Any]:

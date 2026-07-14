@@ -1,0 +1,133 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { ChevronDown, Loader2, Upload } from "lucide-react";
+
+import {
+  createDocumentDistillationIntake,
+  listDocumentDistillationModels,
+  type DocumentDistillationModel,
+  type DocumentWorkspaceSummary,
+} from "@/lib/api";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+
+export function DocumentDistillationIntakeDialog({
+  documents,
+  onCreated,
+}: {
+  documents: DocumentWorkspaceSummary[];
+  onCreated: (result: { document_id: string; run_id: string }) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [advanced, setAdvanced] = useState(false);
+  const [file, setFile] = useState<File | null>(null);
+  const [title, setTitle] = useState("");
+  const [authority, setAuthority] = useState("");
+  const [docType, setDocType] = useState("guideline");
+  const [documentId, setDocumentId] = useState("new");
+  const [clearance, setClearance] = useState<"local_only" | "cleared">("local_only");
+  const [parseStrategy, setParseStrategy] = useState<"fast" | "vlm_ocr" | "force_vlm_ocr">("fast");
+  const [modelId, setModelId] = useState("");
+  const [models, setModels] = useState<DocumentDistillationModel[]>([]);
+  const [modelAuthorized, setModelAuthorized] = useState(false);
+  const [ocrAuthorized, setOcrAuthorized] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!open || models.length) return;
+    void listDocumentDistillationModels()
+      .then((result) => {
+        setModels(result.models);
+        setModelId(result.models[0]?.model_id || "");
+      })
+      .catch((cause) => setError(cause instanceof Error ? cause.message : String(cause)));
+  }, [open, models.length]);
+
+  async function submit() {
+    if (!file || !title.trim() || !authority.trim() || !modelId || !modelAuthorized) {
+      setError("请补齐文件、标题、来源机构、模型和传输授权");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const result = await createDocumentDistillationIntake({
+        file,
+        source_title: title.trim(),
+        source_doc_type: docType,
+        source_authority: authority.trim(),
+        document_id: documentId === "new" ? undefined : documentId,
+        source_clearance: clearance,
+        parse_strategy: parseStrategy,
+        ocr_transmission_authorized: ocrAuthorized,
+        model_transmission_authorized: modelAuthorized,
+        model_id: modelId,
+        review_mode: "human_only",
+      });
+      setOpen(false);
+      onCreated(result);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button data-testid="primary-action"><Upload className="size-4" />上传文档</Button>
+      </DialogTrigger>
+      <DialogContent className="max-h-[88vh] max-w-2xl overflow-y-auto">
+        <DialogHeader><DialogTitle>上传蒸馏文档</DialogTitle></DialogHeader>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="文件"><Input type="file" accept=".pdf,.docx,.md,.txt" onChange={(event) => {
+            const next = event.target.files?.[0] || null;
+            setFile(next);
+            if (next && !title) setTitle(next.name.replace(/\.[^.]+$/, ""));
+          }} /></Field>
+          <Field label="作为已有文档的新版本">
+            <Select value={documentId} onValueChange={setDocumentId}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>
+              <SelectItem value="new">新建文档</SelectItem>
+              {documents.map((item) => <SelectItem key={item.document_id} value={item.document_id}>{item.title}</SelectItem>)}
+            </SelectContent></Select>
+          </Field>
+          <Field label="标题"><Input value={title} onChange={(event) => setTitle(event.target.value)} /></Field>
+          <Field label="来源机构"><Input value={authority} onChange={(event) => setAuthority(event.target.value)} /></Field>
+          <Field label="文档类型"><Select value={docType} onValueChange={setDocType}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>
+            <SelectItem value="guideline">指南</SelectItem><SelectItem value="review_consensus">共识</SelectItem><SelectItem value="drug_label">说明书</SelectItem><SelectItem value="local_policy">本院规则</SelectItem><SelectItem value="other">其他</SelectItem>
+          </SelectContent></Select></Field>
+          <Field label="蒸馏模型"><Select value={modelId} onValueChange={setModelId}><SelectTrigger><SelectValue placeholder="选择模型" /></SelectTrigger><SelectContent>
+            {models.map((model) => <SelectItem key={model.model_id} value={model.model_id}>{model.display_name || model.model_alias}</SelectItem>)}
+          </SelectContent></Select></Field>
+        </div>
+        <label className="flex items-start gap-2 border-l-2 border-border pl-3 text-sm">
+          <Checkbox checked={modelAuthorized} onCheckedChange={(value) => setModelAuthorized(value === true)} />
+          <span>确认允许所选模型接收该文档内容用于本次蒸馏。</span>
+        </label>
+        <button type="button" className="flex items-center gap-1 text-sm font-medium" onClick={() => setAdvanced((value) => !value)}>
+          <ChevronDown className={`size-4 transition-transform ${advanced ? "rotate-180" : ""}`} />高级设置
+        </button>
+        {advanced ? <div className="grid gap-4 border-t pt-4 sm:grid-cols-3">
+          <Field label="解析方式"><Select value={parseStrategy} onValueChange={(value) => setParseStrategy(value as typeof parseStrategy)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="fast">文本层</SelectItem><SelectItem value="vlm_ocr">选择性 OCR</SelectItem><SelectItem value="force_vlm_ocr">全页 OCR</SelectItem></SelectContent></Select></Field>
+          <Field label="许可范围"><Select value={clearance} onValueChange={(value) => setClearance(value as typeof clearance)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="local_only">仅本机</SelectItem><SelectItem value="cleared">已获授权</SelectItem></SelectContent></Select></Field>
+          <div className="space-y-2 pt-6 text-sm">
+            {parseStrategy !== "fast" ? <label className="flex items-center gap-2"><Checkbox checked={ocrAuthorized} onCheckedChange={(value) => setOcrAuthorized(value === true)} />允许 OCR 接收页面</label> : null}
+          </div>
+        </div> : null}
+        {error ? <p className="text-sm text-danger-fg">{error}</p> : null}
+        <div className="flex justify-end gap-2"><Button variant="ghost" onClick={() => setOpen(false)}>取消</Button><Button onClick={() => void submit()} disabled={busy}>{busy ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />}上传并创建文档</Button></div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return <div className="space-y-1"><Label className="text-xs text-muted-foreground">{label}</Label>{children}</div>;
+}

@@ -22,6 +22,12 @@ from app.services.document_grounded_chat_service import (
     search_run_structural_blocks,
 )
 from app.services.document_distillation_lifecycle_service import projected_kb_doc_id, set_projected_version_searchable
+from app.services.document_distillation_pipeline import (
+    candidate_item_hash,
+    human_decision_progress,
+    load_manifest,
+    load_multi_unit_artifacts,
+)
 from app.skills_runtime.structured_asset_provenance import quote_hash
 
 REQUIRED_REPAIR_REF_FIELDS = {"doc_id", "doc_title", "source_chunk_id", "quote_text", "quote_hash", "owner_type", "owner_id", "paragraph_id", "source_type"}
@@ -253,6 +259,76 @@ def resolve_repair_evidence_selections(
                 raise ValueError("repair_evidence_selection_invalid")
             refs.append(_canonical_structural_ref(run_dir, block_id, owner_id=str(case["case_id"])))
             provenance.append({"kind": kind, "structural_block_id": block_id})
+            continue
+        if kind == "candidate_ref":
+            candidate_item_id = str(selection.get("candidate_item_id") or "")
+            expected_candidate_hash = str(selection.get("expected_candidate_hash") or "")
+            if not candidate_item_id or not expected_candidate_hash:
+                raise ValueError("repair_evidence_selection_invalid")
+            if str(case.get("run_id") or "") != run_dir.name:
+                raise ValueError("remediation_case_run_mismatch")
+            manifest = load_manifest(run_dir)
+            artifacts = load_multi_unit_artifacts(run_dir)
+            candidate = next(
+                (
+                    value
+                    for value in artifacts.get("knowledge_items") or []
+                    if isinstance(value, dict) and str(value.get("item_id") or "") == candidate_item_id
+                ),
+                None,
+            )
+            if not candidate or candidate_item_hash(candidate) != expected_candidate_hash:
+                raise ValueError("repair_candidate_hash_mismatch")
+            decisions = {
+                str(value.get("item_id") or ""): str(value.get("action") or "")
+                for value in human_decision_progress(run_dir).get("decisions") or []
+                if isinstance(value, dict)
+            }
+            if decisions.get(candidate_item_id) == "accept":
+                raise ValueError("repair_candidate_already_accepted")
+            approved_rows = fetch_all(
+                conn,
+                "SELECT normalized_payload_json FROM knowledge_items WHERE collection_id=%s AND review_status='approved' AND stale=false",
+                (case.get("collection_id"),),
+            )
+            for row in approved_rows:
+                payload = _loads(row.get("normalized_payload_json"), {})
+                meta = payload.get("_workbench") if isinstance(payload, dict) else {}
+                if isinstance(meta, dict) and str(meta.get("workbench_item_id") or "") == candidate_item_id:
+                    raise ValueError("repair_candidate_already_approved")
+            blocks, allowed_ids = _eligible_structural_blocks(run_dir)
+            candidate_refs = candidate.get("source_refs") if isinstance(candidate.get("source_refs"), list) else []
+            if not candidate_refs:
+                raise ValueError("repair_source_refs_incomplete")
+            for ref_index, value in enumerate(candidate_refs):
+                if not isinstance(value, dict):
+                    raise ValueError("repair_source_refs_incomplete")
+                ref = dict(value)
+                block_id = str(ref.get("source_chunk_id") or "")
+                role = str(ref.get("source_role") or "").lower()
+                if block_id not in blocks or (allowed_ids and block_id not in allowed_ids):
+                    raise ValueError("repair_evidence_block_unavailable")
+                if role not in DIRECT_SOURCE_ROLES:
+                    raise ValueError("repair_evidence_role_forbidden")
+                if role == "table_candidate" and not all(
+                    isinstance(ref.get(key), int) for key in ("raw_start_offset", "raw_end_offset")
+                ):
+                    raise ValueError("repair_table_cell_provenance_required")
+                if str(ref.get("doc_id") or "") != str(manifest.get("source_id") or ""):
+                    raise ValueError("repair_candidate_document_mismatch")
+                if quote_hash(str(ref.get("quote_text") or "")) != str(ref.get("quote_hash") or ""):
+                    raise ValueError("repair_quote_hash_mismatch")
+                if not REQUIRED_REPAIR_REF_FIELDS.issubset(ref) or not source_ref_complete(ref):
+                    raise ValueError("repair_source_refs_incomplete")
+                refs.append(ref)
+                provenance.append(
+                    {
+                        "kind": kind,
+                        "candidate_item_id": candidate_item_id,
+                        "expected_candidate_hash": expected_candidate_hash,
+                        "ref_index": ref_index,
+                    }
+                )
             continue
         raise ValueError("repair_evidence_selection_invalid")
     identities: set[str] = set()

@@ -19,6 +19,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import type { RunProgressState } from "@/lib/run-progress";
 import { filterActivePublishedSkills } from "@/lib/skills";
 import { ChatView, type ChatViewHandle } from "@/components/chat/ChatView";
+import { useAuth } from "@/lib/auth-context";
 import { RunHistoryDrawer } from "@/components/chat/RunHistoryDrawer";
 import { CHAT_SESSION_UPDATED_EVENT } from "@/components/chat/chat-session-events";
 import { DocumentSetPickerDialog } from "@/components/document-distillation/DocumentSetPickerDialog";
@@ -27,6 +28,7 @@ import type { DocumentInteractionMode } from "@/lib/document-grounded-chat";
 export default function ChatSessionPage() {
   const params = useParams();
   const router = useRouter();
+  const { user } = useAuth();
   const sessionId = params.sessionId as string;
   const [loadingSession, setLoadingSession] = useState(true);
   const [session, setSession] = useState<ChatSession | null>(null);
@@ -40,6 +42,7 @@ export default function ChatSessionPage() {
   const [runHistoryOpen, setRunHistoryOpen] = useState(false);
   const [documents, setDocuments] = useState<DistilledDocument[]>([]);
   const [documentPickerOpen, setDocumentPickerOpen] = useState(false);
+  const [initialDraft, setInitialDraft] = useState("");
   const chatViewRef = useRef<ChatViewHandle>(null);
 
   const handleSessionUpdate = useCallback((next: ChatSession) => {
@@ -84,6 +87,15 @@ export default function ChatSessionPage() {
     return () => {
       cancelled = true;
     };
+  }, [sessionId]);
+
+  useEffect(() => {
+    const key = `document-retest-draft:${sessionId}`;
+    const value = sessionStorage.getItem(key) || "";
+    if (value) {
+      setInitialDraft(value);
+      sessionStorage.removeItem(key);
+    }
   }, [sessionId]);
 
   // RunHistoryDrawer handlers — close sibling panels (artifact + files) when opening drawer
@@ -175,7 +187,7 @@ export default function ChatSessionPage() {
           <div className="flex flex-wrap items-center gap-2 border-b bg-surface-subtle px-4 py-2 text-xs">
             <span className="font-medium">正在验收：{String(documentContext?.source_title || "蒸馏文档")} · v{String(documentContext?.version_number || "-")}</span>
             <span className="text-muted-foreground">当前检索可能漏掉不同措辞的问题</span>
-            <Link href="/document-distillation" className="ml-auto font-medium text-primary hover:underline">返回蒸馏工作台</Link>
+            <Link href={user?.role === "admin" && documentContext?.document_id ? `/document-distillation/documents/${encodeURIComponent(String(documentContext.document_id))}` : "/document-distillation"} className="ml-auto font-medium text-primary hover:underline">返回蒸馏工作台</Link>
           </div>
         ) : null}
         {documentInteractionMode === "multi_document_qa" ? (
@@ -202,6 +214,8 @@ export default function ChatSessionPage() {
             documentInteractionMode={documentInteractionMode}
             allowDocumentPicker={allowDocumentPicker}
             onOpenDocumentPicker={() => setDocumentPickerOpen(true)}
+            initialDraft={initialDraft}
+            documentFeedbackHrefBase={documentInteractionMode === "single_document_validation" && user?.role === "admin" && documentContext?.document_id ? `/document-distillation/documents/${encodeURIComponent(String(documentContext.document_id))}?tab=feedback&case=` : undefined}
           />
         </div>
       </div>

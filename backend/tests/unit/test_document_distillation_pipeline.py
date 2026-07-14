@@ -99,6 +99,28 @@ class DocumentDistillationPipelineTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def test_document_governance_binding_is_idempotent_and_cannot_be_rebound(self):
+        first = pipeline.bind_document_governance(
+            self.run_dir,
+            document_id="document-1",
+            logical_source_key="logical-1",
+            parent_version_id="version-1",
+        )
+        repeated = pipeline.bind_document_governance(
+            self.run_dir,
+            document_id="document-1",
+            logical_source_key="logical-1",
+            parent_version_id="version-1",
+        )
+        self.assertEqual(first, repeated)
+        with self.assertRaisesRegex(pipeline.DocumentDistillationError, "document_governance_binding_conflict"):
+            pipeline.bind_document_governance(
+                self.run_dir,
+                document_id="document-2",
+                logical_source_key="logical-2",
+                parent_version_id=None,
+            )
+
     def test_native_table_packet_uses_per_cell_exact_spans_and_three_row_spot_gate(self):
         import fitz
 
