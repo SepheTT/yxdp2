@@ -2813,6 +2813,7 @@ async def _handle_default_agent_turn(
     is_admin: bool,
     request: Request,
     runtime_file_ids: list[str] | None = None,
+    kb_scope_doc_ids: list[str] | None = None,
 ) -> AsyncGenerator[str, None]:
     """Execute an ordinary Chat turn through the hidden Default Agent substrate."""
 
@@ -2978,6 +2979,15 @@ async def _handle_default_agent_turn(
                             "_source": "default_agent_chat",
                             "chat_session_id": session_id,
                             "chat_tool_call_id": tool_call_id,
+                            # Current-turn explicit references narrow the Default
+                            # Agent KB scope to exactly those docs (explicit_docs
+                            # mode). Absent → resolver searches all readable
+                            # formal KB. Never pass inherited files here.
+                            **(
+                                {"kb_scope": {"doc_ids": list(kb_scope_doc_ids)}}
+                                if kb_scope_doc_ids
+                                else {}
+                            ),
                         },
                         run_id_override=run_id_override,
                         lifecycle_enforcement="active_published",
@@ -3764,6 +3774,11 @@ async def api_send_message(session_id: str, req: SendMessageRequest, request: Re
                     is_admin=(_user_role == "admin"),
                     request=request,
                     runtime_file_ids=default_agent_runtime_file_ids,
+                    # Only current-turn explicitly-referenced searchable KB docs
+                    # narrow the scope. referenced_doc_ids is empty on inherited
+                    # turns, so ambient session files never shrink the default
+                    # all-readable formal KB scope.
+                    kb_scope_doc_ids=referenced_doc_ids or None,
                 ),
                 headers=data_stream_headers(),
             )

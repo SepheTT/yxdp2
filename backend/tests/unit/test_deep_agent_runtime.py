@@ -1550,6 +1550,12 @@ class _NoCancelHostConn:
     def fetchone(self):
         return None
 
+    def fetchall(self):
+        # Default Agent KB scope resolver reads readable docs via fetch_all;
+        # an empty result maps to no_readable_kb, which these prompt/citation
+        # tests are agnostic to (they mock the search tool builder).
+        return []
+
 
 class _CancelledHostConn:
     def execute(self, *_args, **_kwargs):
@@ -1557,6 +1563,9 @@ class _CancelledHostConn:
 
     def fetchone(self):
         return {"status": "cancelled", "cancel_requested_at": "2026-06-26T00:00:00Z"}
+
+    def fetchall(self):
+        return []
 
 
 def _tool_call(name: str, arguments: dict, *, call_id: str | None = None) -> dict:
@@ -2575,6 +2584,25 @@ class TestToolRuntimeRunner(unittest.TestCase):
         self.assertIn("当前会话未接入药学知识库", messages[0]["content"])
         self.assertIn("tool_runtime_search_skill_kb_no_readable_docs", result["warnings"])
         self.assertNotIn("search_skill_kb", [schema["function"]["name"] for schema in mock_call_llm.call_args.args[1]])
+
+    def test_default_agent_prompt_distinguishes_unmapped_document_context(self):
+        from app.services.default_agent_constants import DEFAULT_AGENT_RUNTIME_ADAPTER, DEFAULT_AGENT_SKILL_ID
+        from app.services.deep_agent_tool_runtime_service import _append_default_agent_kb_absent_prompt
+
+        prompt = _append_default_agent_kb_absent_prompt(
+            "system",
+            version_meta={
+                "skill_id": DEFAULT_AGENT_SKILL_ID,
+                "runtime_adapter": DEFAULT_AGENT_RUNTIME_ADAPTER,
+            },
+            warnings=["tool_runtime_search_skill_kb_document_context_unmapped"],
+            default_agent_kb_scope={"mode": "document_context_session"},
+        )
+
+        self.assertIn("当前是文档限定会话", prompt)
+        self.assertIn("绝不能回落检索全库", prompt)
+        self.assertIn("当前文档检索暂不可用", prompt)
+        self.assertNotIn("当前会话未接入药学知识库；本轮不能使用 search_skill_kb", prompt)
 
     @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
     @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")

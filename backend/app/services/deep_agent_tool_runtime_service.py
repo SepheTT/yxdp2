@@ -70,6 +70,10 @@ from app.services.tool_runtime.required_coverage import (
 from app.services.tool_runtime.search_skill_kb_tool import (
     build_search_skill_kb_runtime_tool,
 )
+from app.services.default_agent_kb_scope_service import (
+    MODE_DOCUMENT_CONTEXT_SESSION,
+    resolve_default_agent_kb_doc_ids,
+)
 from app.services.tool_runtime.kb_citation_audit import audit_kb_citations
 from app.services.tool_runtime.network_tools import (
     build_network_tool_catalog,
@@ -1170,16 +1174,34 @@ _DEFAULT_AGENT_KB_ABSENT_RUNTIME_PROMPT = (
     "⚠️ 知识库中未找到相关资料，以下内容基于模型自身知识，请人工核实后使用。"
 )
 
+_DEFAULT_AGENT_DOCUMENT_CONTEXT_UNMAPPED_RUNTIME_PROMPT = (
+    "[系统] 当前是文档限定会话，但该文档尚未映射到可检索的 KB 文档；"
+    "本轮不能使用 search_skill_kb，也绝不能回落检索全库。不要声称"
+    "“知识库中未找到相关资料”或“当前会话未接入药学知识库”。如果对话历史"
+    "和用户消息没有提供足够文档内容，请明确说明：当前文档检索暂不可用，"
+    "需要先完成该文档的 KB 映射/索引后才能基于文档回答。"
+)
+
 
 def _append_default_agent_kb_absent_prompt(
     prompt: str,
     *,
     version_meta: dict,
     warnings: list[str],
+    default_agent_kb_scope: dict[str, Any] | None = None,
 ) -> str:
     if not _is_default_agent_chat_substrate(version_meta):
         return prompt
-    if "tool_runtime_search_skill_kb_no_readable_docs" not in set(warnings or []):
+    warning_set = set(warnings or [])
+    scope_mode = str((default_agent_kb_scope or {}).get("mode") or "")
+    if (
+        scope_mode == MODE_DOCUMENT_CONTEXT_SESSION
+        or "tool_runtime_search_skill_kb_document_context_unmapped" in warning_set
+    ):
+        if _DEFAULT_AGENT_DOCUMENT_CONTEXT_UNMAPPED_RUNTIME_PROMPT in prompt:
+            return prompt
+        return f"{str(prompt or '').rstrip()}\n\n{_DEFAULT_AGENT_DOCUMENT_CONTEXT_UNMAPPED_RUNTIME_PROMPT}"
+    if "tool_runtime_search_skill_kb_no_readable_docs" not in warning_set:
         return prompt
     if _DEFAULT_AGENT_KB_ABSENT_RUNTIME_PROMPT in prompt:
         return prompt
@@ -1565,16 +1587,53 @@ def _build_tool_runtime_tool_set(
         skill_id = str(dispatch_ctx.version_meta.get("skill_id") or "").strip()
         if not skill_id:
             raise DeepAgentError("tool_runtime search_skill_kb requires skill_id")
-        builder = build_search_skill_kb_runtime_tool(
-            dispatch_ctx.host_conn,
-            skill_id=skill_id,
-            user_id=run_ctx.user_id,
-            is_admin=run_ctx.is_admin,
-            kb_scope=run_ctx.kb_scope,
-            linearrag_trace=dispatch_ctx.linearrag_trace,
-        )
+        if _is_default_agent_chat_substrate(dispatch_ctx.version_meta):
+            # Default Agent substrate: resolve its own all-readable formal KB
+            # scope instead of the skill_kb_bindings boundary, then pass the
+            # resolved doc ids explicitly. runtime_file_ids is intentionally not
+            # forwarded here: audit_source_context carries inherited /input files
+            # too, and inherited files must not silently narrow the default full
+            # scope — current-turn explicit references arrive via kb_scope.
+            audit_ctx = (
+                run_ctx.audit_source_context
+                if isinstance(run_ctx.audit_source_context, dict)
+                else {}
+            )
+            default_agent_doc_ids, default_agent_scope = resolve_default_agent_kb_doc_ids(
+                dispatch_ctx.host_conn,
+                user_id=run_ctx.user_id,
+                is_admin=run_ctx.is_admin,
+                kb_scope=run_ctx.kb_scope,
+                runtime_file_ids=None,
+                chat_session_id=str(audit_ctx.get("chat_session_id") or "").strip() or None,
+            )
+            dispatch_ctx.default_agent_kb_scope = default_agent_scope
+            # Empty list (not None) forces build_search_skill_kb_runtime_tool to
+            # return None — the resolver is authoritative, no binding fallback.
+            builder = build_search_skill_kb_runtime_tool(
+                dispatch_ctx.host_conn,
+                skill_id=skill_id,
+                user_id=run_ctx.user_id,
+                is_admin=run_ctx.is_admin,
+                kb_scope=run_ctx.kb_scope,
+                linearrag_trace=dispatch_ctx.linearrag_trace,
+                bound_doc_ids=default_agent_doc_ids,
+            )
+        else:
+            builder = build_search_skill_kb_runtime_tool(
+                dispatch_ctx.host_conn,
+                skill_id=skill_id,
+                user_id=run_ctx.user_id,
+                is_admin=run_ctx.is_admin,
+                kb_scope=run_ctx.kb_scope,
+                linearrag_trace=dispatch_ctx.linearrag_trace,
+            )
         if builder is None:
-            dispatch_ctx.warnings.append("tool_runtime_search_skill_kb_no_readable_docs")
+            scope_mode = str((dispatch_ctx.default_agent_kb_scope or {}).get("mode") or "")
+            if scope_mode == MODE_DOCUMENT_CONTEXT_SESSION:
+                dispatch_ctx.warnings.append("tool_runtime_search_skill_kb_document_context_unmapped")
+            else:
+                dispatch_ctx.warnings.append("tool_runtime_search_skill_kb_no_readable_docs")
         else:
             evidence_tokens_enabled = bool(
                 getattr(get_settings(), "tool_runtime_evidence_tokens_enabled", False)
@@ -1766,6 +1825,8 @@ def _build_partial_trace(
     budget_shadow = _budget_shadow_snapshot(trace_steps, dispatch_ctx)
     if budget_shadow is not None:
         trace["execution_budget_shadow"] = budget_shadow
+    if dispatch_ctx is not None and dispatch_ctx.default_agent_kb_scope is not None:
+        trace["default_agent_kb_scope"] = dispatch_ctx.default_agent_kb_scope
     trace.update(extra)
     return trace
 
@@ -2893,6 +2954,7 @@ def run_tool_runtime_agent(
                 prompt,
                 version_meta=version_meta,
                 warnings=dispatch_ctx.warnings,
+                default_agent_kb_scope=dispatch_ctx.default_agent_kb_scope,
             )
             messages: list[dict[str, Any]] = [
                 {"role": "system", "content": prompt},
@@ -2946,6 +3008,8 @@ def run_tool_runtime_agent(
                     result["trace"]["sandbox_start_ms"] = sandbox_manager.start_ms
                 if dispatch_ctx.linearrag_trace:
                     result["trace"]["linearrag_general"] = dispatch_ctx.linearrag_trace
+                if dispatch_ctx.default_agent_kb_scope is not None:
+                    result["trace"]["default_agent_kb_scope"] = dispatch_ctx.default_agent_kb_scope
                 task_snapshot = _task_trace_snapshot(dispatch_ctx)
                 if task_snapshot:
                     result["trace"]["tasks"] = task_snapshot
@@ -3786,6 +3850,8 @@ def run_tool_runtime_agent(
         result["trace"]["sandbox_start_ms"] = sandbox_manager.start_ms
     if dispatch_ctx.linearrag_trace:
         result["trace"]["linearrag_general"] = dispatch_ctx.linearrag_trace
+    if dispatch_ctx.default_agent_kb_scope is not None:
+        result["trace"]["default_agent_kb_scope"] = dispatch_ctx.default_agent_kb_scope
     if evidence_token_summary is not None:
         result["trace"]["evidence_tokens"] = evidence_token_summary
     if required_coverage_summary is not None:

@@ -157,6 +157,10 @@ class SandboxDispatchContext:
     rich_document_primary_published: bool = False
     budget_shadow_enabled: bool = False
     budget_shadow_resolution: dict[str, Any] = field(default_factory=dict)
+    # Allowlisted Default Agent KB scope summary (mode/doc_count/sample titles/
+    # excluded reason counts). None for non-Default-Agent runs. Surfaced in the
+    # result trace so the UI can show what KB range was searched.
+    default_agent_kb_scope: dict[str, Any] | None = None
 
     def require_session(self, reason: str) -> Any:
         """Return a live sandbox session, creating it lazily when needed."""

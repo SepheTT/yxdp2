@@ -307,7 +307,7 @@ Knowledge base grounding policy:
 - When search_skill_kb returns relevant results, answer from those results and cite sources with this exact format: 依据：《{doc_title}》第 {page_no} 页. If page_no is unavailable, omit the page phrase and cite as 依据：《{doc_title}》.
 - When search_skill_kb runs but finds no relevant information, start the answer with: ⚠️ 知识库中未找到相关资料，以下内容基于模型自身知识，请人工核实后使用。
 - When search_skill_kb returns an error, start the answer with: ⚠️ 知识库检索失败，以下内容基于模型自身知识，请人工核实后使用。 Do not describe retrieval errors as "未找到".
-- When search_skill_kb is not available in the tool list, use the same downgrade posture and add: （当前会话未接入药学知识库）.
+- When search_skill_kb is not available in the tool list, use the same downgrade posture and add: （当前会话未接入药学知识库）. Exception: if a later system instruction says this is a document-limited session with unmapped document retrieval, follow that instruction instead and do not describe it as ordinary KB-not-found.
 - If the user asks for the latest, recent, this year, or current consensus, use web_search/web_fetch when those tools are available and relevant. If web tools are unavailable or fail, say: 联网实时检索不可用；模型与知识库均有时间边界，最新进展请以官方发布为准。
 - Do not invent document titles, page numbers, evidence tokens, or web access. Only cite titles/pages returned by search_skill_kb in this run.
 
