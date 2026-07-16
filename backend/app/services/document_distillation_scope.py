@@ -126,7 +126,11 @@ def build_structure_artifacts(packet: dict[str, Any]) -> tuple[dict[str, Any], d
     packet_blocks = list(packet.get("blocks") or [])
     raw_blocks = sorted(
         [value for value in packet_blocks if value.get("role_hint") != "table_candidate"],
-        key=lambda value: (int(value.get("page_no") or 0), str(value.get("locator") or "")),
+        key=lambda value: (
+            int(value.get("page_no") or 0),
+            int(value.get("order_index") or 0),
+            str(value.get("locator") or ""),
+        ),
     ) + sorted(
         [value for value in packet_blocks if value.get("role_hint") == "table_candidate"],
         key=lambda value: (
@@ -263,10 +267,24 @@ def build_structure_artifacts(packet: dict[str, Any]) -> tuple[dict[str, Any], d
         headings = _heading_matches(text)
         positions = [int(value["start"]) for value in headings]
         if not headings:
-            role = "metadata" if _looks_metadata(text) else (nodes_by_id.get(active_node_id) or {}).get("role", "explanatory_body")
+            if raw.get("block_kind") == "section_heading":
+                active_node_id = append_segment(
+                    raw,
+                    0,
+                    len(text),
+                    "explanatory_body",
+                    text.strip(),
+                    "",
+                    "",
+                    "deterministic",
+                )
+                continue
+            if _looks_metadata(text):
+                append_segment(raw, 0, len(text), "metadata", "publication metadata", "", "", "heuristic")
+                continue
+            role = (nodes_by_id.get(active_node_id) or {}).get("role", "explanatory_body")
             label = (nodes_by_id.get(active_node_id) or {}).get("label", f"Page {raw.get('page_no')} body")
-            owner = active_node_id if role not in DEFAULT_EXCLUDED_ROLES else ""
-            active_node_id = append_segment(raw, 0, len(text), role, str(label), "", owner, "heuristic")
+            active_node_id = append_segment(raw, 0, len(text), role, str(label), "", active_node_id, "heuristic")
             continue
 
         first = positions[0]
