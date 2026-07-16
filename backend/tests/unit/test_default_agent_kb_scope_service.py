@@ -35,6 +35,8 @@ DOCS: dict[str, dict] = {
     # virtual distilled doc: no backing file
     "distill-1": {"doc_title": "妊娠用药蒸馏", "index_status": "success",
                   "source_channel": "distillation", "source_file_id": None, "is_searchable": True},
+    "distill-2": {"doc_title": "妊娠用药蒸馏", "index_status": "success",
+                  "source_channel": "distillation", "source_file_id": None, "is_searchable": True},
     # doc_channel is already formal; a future/unknown backing-file provenance
     # should not silently exclude the doc.
     "future-file-1": {"doc_title": "未来导入来源", "index_status": "success",
@@ -233,6 +235,18 @@ class TestDocumentBoundSession(_ResolverTestBase):
         doc_ids, summary = self._resolve(["lib-1", "distill-1"], chat_session_id="sess-doc")
         self.assertEqual(doc_ids, ["distill-1"])
         self.assertEqual(summary["mode"], svc.MODE_DOCUMENT_CONTEXT_KB_DOCS)
+
+    def test_explicit_kb_doc_id_does_not_expand_through_same_title(self):
+        SESSIONS["sess-exact"] = json.dumps(
+            {
+                "context_type": "distilled_document_validation",
+                "kb_doc_id": "distill-1",
+                "document_title": "妊娠用药蒸馏",
+            }
+        )
+        doc_ids, summary = self._resolve(["distill-1", "distill-2"], chat_session_id="sess-exact")
+        self.assertEqual(["distill-1"], doc_ids)
+        self.assertEqual(svc.MODE_DOCUMENT_CONTEXT_KB_DOCS, summary["mode"])
 
     def test_document_set_qa_shape_also_suppresses_full_kb(self):
         SESSIONS["sess-set"] = json.dumps(

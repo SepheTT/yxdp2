@@ -89,7 +89,7 @@ class TestSearchSkillKbToolBuilder(unittest.TestCase):
         from app.services.tool_runtime.search_skill_kb_tool import build_search_skill_kb_runtime_tool
 
         mock_search.return_value = [
-            {"doc_title": "指南", "page_no": 3, "text": "abc", "retrieval_score": 0.33333}
+            {"chunk_id": "chunk-1", "source_chunk_id": "chunk-1", "ref_id": "asset-1", "version_id": "version-1", "source_type": "table", "doc_title": "指南", "page_no": 3, "text": "abc", "retrieval_score": 0.33333}
         ]
         conn = object()
         with patch.object(
@@ -117,6 +117,9 @@ class TestSearchSkillKbToolBuilder(unittest.TestCase):
         self.assertIs(result["ok"], True)
         self.assertEqual(result["total"], 1)
         self.assertEqual(result["results"][0]["score"], 0.3333)
+        self.assertEqual("asset-1", result["results"][0]["ref_id"])
+        self.assertEqual("version-1", result["results"][0]["version_id"])
+        self.assertEqual("table", result["results"][0]["source_type"])
         self.assertNotIn("evidence_token_id", result["results"][0])
 
     @patch("app.retrieval.pg_qdrant_stack.search_kb_hybrid")
@@ -127,7 +130,7 @@ class TestSearchSkillKbToolBuilder(unittest.TestCase):
         from app.services.tool_runtime.search_skill_kb_tool import build_search_skill_kb_runtime_tool
 
         mock_search.return_value = [
-            {"doc_title": "指南", "page_no": 3, "text": "abc", "retrieval_score": 0.33333}
+            {"chunk_id": "chunk-1", "source_chunk_id": "chunk-1", "ref_id": "asset-1", "doc_title": "指南", "page_no": 3, "text": "abc", "retrieval_score": 0.33333}
         ]
         ctx = SandboxDispatchContext(
             session=object(),
@@ -163,6 +166,7 @@ class TestSearchSkillKbToolBuilder(unittest.TestCase):
         self.assertTrue(token_id.startswith("evtk_"))
         self.assertEqual(len(ctx.evidence_ledger), 1)
         self.assertEqual(ctx.evidence_ledger.resolve(token_id).quote_text, "abc")
+        self.assertEqual(ctx.evidence_ledger.resolve(token_id).ref_id, "asset-1")
 
     @patch("app.retrieval.pg_qdrant_stack.search_kb_hybrid", side_effect=RuntimeError("boom"))
     def test_retrieval_exception_returns_error_payload(self, _mock_search):

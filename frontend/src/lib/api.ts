@@ -8364,6 +8364,67 @@ export type DocumentDistillationCoverage = {
   }>;
 };
 
+export type DocumentSourceCoverageUnit = {
+  coverage_unit_id: string;
+  unit_type: string;
+  source_ref: {
+    source_type?: string;
+    page_no?: number | null;
+    page_numbers?: number[];
+    table_id?: string;
+    block_id?: string;
+  };
+  coverage_status: "pending" | "extracted" | "no_eligible_knowledge" | "excluded_with_reason" | "needs_human_review" | "parse_failed";
+  reason: string;
+  reviewed_by?: string | null;
+  reviewed_at?: string | null;
+  candidate_item_ids_json: string[];
+  spot_check_decision?: Record<string, unknown> | null;
+  value_tier_override?: string | null;
+};
+
+export type DocumentSourceCoverage = {
+  schema_version: string;
+  parse_run_id: string;
+  document_ir_hash?: string;
+  coverage_state_hash: string;
+  coverage_complete: boolean;
+  blocking_unit_count: number;
+  table_asset_hash?: string | null;
+  parse_status?: string;
+  metrics: Record<string, number>;
+  units: DocumentSourceCoverageUnit[];
+  table_summaries?: Array<Record<string, unknown>>;
+};
+
+export type DocumentTablePreview = {
+  table_id: string;
+  page_no?: number | null;
+  page_numbers: number[];
+  caption: string[];
+  footnote: string[];
+  headers: unknown[];
+  structure_status: string;
+  cells: Array<{
+    row_id: string;
+    cell_id: string;
+    row_index: number;
+    column_index: number;
+    rowspan: number;
+    colspan: number;
+    is_header: boolean;
+    header_path: string[];
+    text: string;
+  }>;
+};
+
+export type DocumentDistillationCoverageResponse = {
+  run_id: string;
+  coverage: DocumentDistillationCoverage | null;
+  source_coverage: DocumentSourceCoverage | null;
+  table_preview?: DocumentTablePreview;
+};
+
 export type DocumentDistillationModel = {
   model_id: string;
   model_alias: string;
@@ -8709,6 +8770,10 @@ export async function publishReviewedDocumentVersion(
     expected_current_version_id?: string | null;
     expected_scope_hash?: string;
     expected_decisions_hash?: string;
+    expected_parse_run_id?: string;
+    expected_coverage_state_hash?: string;
+    expected_table_asset_hash?: string;
+    allow_coverage_regression?: boolean;
   },
 ): Promise<Record<string, unknown>> {
   return requestJson(`/document-distillation/documents/${encodeURIComponent(documentId)}/runs/${encodeURIComponent(runId)}/publish-reviewed-version`, {
@@ -8852,8 +8917,26 @@ export async function confirmDocumentDistillationScope(
   });
 }
 
-export async function getDocumentDistillationCoverage(runId: string): Promise<{ run_id: string; coverage: DocumentDistillationCoverage }> {
-  return requestJson<{ run_id: string; coverage: DocumentDistillationCoverage }>(documentDistillationPath(runId, "/coverage"));
+export async function getDocumentDistillationCoverage(runId: string, tableId?: string): Promise<DocumentDistillationCoverageResponse> {
+  const query = tableId ? `?table_id=${encodeURIComponent(tableId)}` : "";
+  return requestJson<DocumentDistillationCoverageResponse>(documentDistillationPath(runId, `/coverage${query}`));
+}
+
+export async function updateDocumentDistillationCoverage(
+  runId: string,
+  payload: {
+    expected_coverage_state_hash: string;
+    updates: Array<{
+      coverage_unit_id: string;
+      coverage_status: "extracted" | "no_eligible_knowledge" | "excluded_with_reason";
+      reason?: string;
+    }>;
+  },
+): Promise<{ run_id: string; source_coverage: DocumentSourceCoverage }> {
+  return requestJson<{ run_id: string; source_coverage: DocumentSourceCoverage }>(documentDistillationPath(runId, "/coverage"), {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
 }
 
 export async function saveDocumentDistillationResolutions(

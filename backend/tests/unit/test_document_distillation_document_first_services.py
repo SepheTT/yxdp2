@@ -4,7 +4,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import ANY, MagicMock, patch
 
 from app.services import document_distillation_followup_service as followup
 from app.services import document_distillation_publish_service as publish
@@ -56,6 +56,9 @@ class DocumentFirstPublishServiceTests(unittest.TestCase):
             "document_governance": {"document_id": "doc-1"},
             "model_id": "model-1",
             "parse_strategy": "fast",
+            "parse_run_id": "parse-1",
+            "source_file_id": "file-1",
+            "source_file_sha256": "sha256:file",
         }
         decisions_hash = "sha256:decisions"
         config_hash = publish._canonical_hash({  # noqa: SLF001 - deterministic contract
@@ -68,7 +71,7 @@ class DocumentFirstPublishServiceTests(unittest.TestCase):
         })
         fetches = [
             {"version_id": "version-1"},
-            {"version_id": "version-1", "version_number": 1, "collection_id": "collection-1", "collection_content_hash": "hash-1", "lifecycle_status": "current", "distillation_config_hash": existing_config_hash},
+            {"version_id": "version-1", "version_number": 1, "collection_id": "collection-1", "collection_content_hash": "hash-1", "lifecycle_status": "current", "distillation_config_hash": existing_config_hash, "parse_run_id": "parse-1", "coverage_hash": "sha256:published", "table_asset_hash": "sha256:tables"},
             {"content_hash": "hash-1"},
         ]
         return manifest, decisions_hash, config_hash, fetches
@@ -76,13 +79,28 @@ class DocumentFirstPublishServiceTests(unittest.TestCase):
     def test_same_run_is_idempotent_only_when_decisions_are_unchanged(self) -> None:
         manifest, decisions_hash, config_hash, fetches = self._base_patches(existing_config_hash="")
         fetches[1]["distillation_config_hash"] = config_hash
-        with patch.object(publish, "get_document", return_value={"document_id": "doc-1"}), patch.object(publish, "load_manifest", return_value=manifest), patch.object(publish, "_coverage_inputs", return_value=({"scope_hash": "scope-1"}, {"review_ready": True})), patch.object(publish, "human_decision_progress", return_value={"complete": True, "accepted_count": 1}), patch.object(publish, "validate_scope_run", return_value={"go_qualified": True}), patch.object(publish, "reviewed_decisions_hash", return_value=decisions_hash), patch.object(publish, "fetch_one", side_effect=fetches):
+        projection = {
+            "projected_kb_doc_id": "distilled_kb_doc_version-1",
+            "chunk_count": 2,
+            "asset_count": 2,
+            "already_applied": True,
+            "_semantic_payload": [{"chunk_id": "chunk-1"}],
+        }
+        with patch.object(publish, "get_document", return_value={"document_id": "doc-1"}), patch.object(publish, "load_manifest", return_value=manifest), patch.object(publish, "_coverage_inputs", return_value=({"scope_hash": "scope-1"}, {"review_ready": True})), patch.object(publish, "human_decision_progress", return_value={"complete": True, "accepted_count": 1, "decisions": [{"item_id": "item-1", "action": "accept"}]}), patch.object(publish, "validate_scope_run", return_value={"go_qualified": True}), patch.object(publish, "reviewed_decisions_hash", return_value=decisions_hash), patch.object(publish, "_validate_db_coverage_gate", return_value=({"parse_run_id": "parse-1", "table_asset_hash": "sha256:tables"}, {"coverage_state_hash": "sha256:live"}, "sha256:published")), patch.object(publish, "fetch_one", side_effect=fetches), patch.object(publish, "project_current_version_to_skill_kb", return_value=projection) as project:
             result = publish.publish_reviewed_distillation_version(MagicMock(), document_id="doc-1", run_dir=Path("run-1"), actor_user_id="admin", expected_current_version_id="version-1")
         self.assertTrue(result["already_applied"])
+        self.assertEqual(projection["_semantic_payload"], result["_semantic_payload"])
+        project.assert_called_once_with(
+            ANY,
+            document_id="doc-1",
+            version_id="version-1",
+            apply=True,
+            defer_semantic=True,
+        )
 
     def test_same_run_with_changed_decisions_fails_closed(self) -> None:
         manifest, decisions_hash, _config_hash, fetches = self._base_patches(existing_config_hash="sha256:old-config")
-        with patch.object(publish, "get_document", return_value={"document_id": "doc-1"}), patch.object(publish, "load_manifest", return_value=manifest), patch.object(publish, "_coverage_inputs", return_value=({"scope_hash": "scope-1"}, {"review_ready": True})), patch.object(publish, "human_decision_progress", return_value={"complete": True, "accepted_count": 1}), patch.object(publish, "validate_scope_run", return_value={"go_qualified": True}), patch.object(publish, "reviewed_decisions_hash", return_value=decisions_hash), patch.object(publish, "fetch_one", side_effect=fetches):
+        with patch.object(publish, "get_document", return_value={"document_id": "doc-1"}), patch.object(publish, "load_manifest", return_value=manifest), patch.object(publish, "_coverage_inputs", return_value=({"scope_hash": "scope-1"}, {"review_ready": True})), patch.object(publish, "human_decision_progress", return_value={"complete": True, "accepted_count": 1, "decisions": [{"item_id": "item-1", "action": "accept"}]}), patch.object(publish, "validate_scope_run", return_value={"go_qualified": True}), patch.object(publish, "reviewed_decisions_hash", return_value=decisions_hash), patch.object(publish, "_validate_db_coverage_gate", return_value=({"parse_run_id": "parse-1", "table_asset_hash": "sha256:tables"}, {"coverage_state_hash": "sha256:live"}, "sha256:published")), patch.object(publish, "fetch_one", side_effect=fetches):
             with self.assertRaisesRegex(ValueError, "distilled_publish_decision_drift"):
                 publish.publish_reviewed_distillation_version(MagicMock(), document_id="doc-1", run_dir=Path("run-1"), actor_user_id="admin", expected_current_version_id="version-1")
 

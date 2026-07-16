@@ -250,6 +250,11 @@ def _with_report_and_hash(ledger: dict[str, Any]) -> dict[str, Any]:
     return ledger
 
 
+def finalize_coverage_ledger(ledger: dict[str, Any]) -> dict[str, Any]:
+    """Recompute derived coverage metrics and the live optimistic-lock hash."""
+    return _with_report_and_hash(ledger)
+
+
 def apply_coverage_updates(
     ledger: dict[str, Any],
     updates: Iterable[dict[str, Any]],

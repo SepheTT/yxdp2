@@ -1,15 +1,20 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from pathlib import Path
 from typing import Any
 
-from app.core.database import dumps_json, execute, fetch_all, fetch_one, utc_now_iso
+from app.core.database import dumps_json, execute, fetch_all, fetch_one, loads_json, utc_now_iso
 from app.parsing.pdf_router import parse_pdf_routed
 from app.parsing.types import ParseResult
 from app.services import document_mineru_ir_service as mineru_ir
 from app.services.document_distillation_scope import canonical_hash
-from app.services.document_source_coverage_service import MUTABLE_COVERAGE_FIELDS, coverage_state_hash
+from app.services.document_source_coverage_service import (
+    MUTABLE_COVERAGE_FIELDS,
+    coverage_state_hash,
+    finalize_coverage_ledger,
+)
 
 
 PARSE_PLAN_SCHEMA_VERSION = "document_parse_plan/v1"
@@ -477,3 +482,139 @@ def persist_coverage_ledger(
         "UPDATE document_parse_runs SET coverage_state_hash=%s,updated_at=%s WHERE parse_run_id=%s",
         (supplied_state_hash, now, parse_run_id),
     )
+
+
+def load_source_coverage_ledger(
+    conn: Any,
+    *,
+    distillation_run_id: str,
+    lock: bool = False,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Rebuild the Phase A coverage ledger from PostgreSQL and verify its hash."""
+    parse_row = fetch_one(
+        conn,
+        "SELECT * FROM document_parse_runs WHERE distillation_run_id=%s" + (" FOR UPDATE" if lock else ""),
+        (distillation_run_id,),
+    )
+    if not parse_row:
+        raise DocumentParseOrchestratorError("parse_run_not_found")
+    rows = fetch_all(
+        conn,
+        """SELECT coverage_unit_id,unit_type,source_ref_json,coverage_status,reason,
+                  reviewed_by,reviewed_at,candidate_item_ids_json,spot_check_decision_json,
+                  value_tier_override
+           FROM document_coverage_units
+           WHERE parse_run_id=%s
+           ORDER BY coverage_unit_id""" + (" FOR UPDATE" if lock else ""),
+        (parse_row["parse_run_id"],),
+    )
+    units = [
+        {
+            "coverage_unit_id": str(row.get("coverage_unit_id") or ""),
+            "unit_type": str(row.get("unit_type") or ""),
+            "source_ref": loads_json(row.get("source_ref_json"), {}),
+            "coverage_status": str(row.get("coverage_status") or ""),
+            "reason": str(row.get("reason") or ""),
+            "reviewed_by": row.get("reviewed_by"),
+            "reviewed_at": row.get("reviewed_at"),
+            "candidate_item_ids_json": loads_json(row.get("candidate_item_ids_json"), []),
+            "spot_check_decision": loads_json(row.get("spot_check_decision_json"), None),
+            "value_tier_override": row.get("value_tier_override"),
+        }
+        for row in rows
+    ]
+    ledger = finalize_coverage_ledger(
+        {
+            "schema_version": "document_source_coverage/v1",
+            "parse_run_id": str(parse_row["parse_run_id"]),
+            "document_ir_hash": parse_row.get("document_ir_hash"),
+            "units": units,
+        }
+    )
+    if str(ledger["coverage_state_hash"]) != str(parse_row.get("coverage_state_hash") or ""):
+        raise DocumentParseOrchestratorError("coverage_state_hash_drift")
+    return parse_row, ledger
+
+
+def load_document_table_preview(
+    conn: Any,
+    *,
+    parse_run_id: str,
+    table_id: str,
+) -> dict[str, Any]:
+    """Return one table bound to the parse run, preferring verified Document IR text."""
+    table = fetch_one(
+        conn,
+        "SELECT * FROM document_tables WHERE parse_run_id=%s AND table_id=%s",
+        (parse_run_id, table_id),
+    )
+    if not table:
+        raise DocumentParseOrchestratorError("document_table_not_found")
+    parse_row = fetch_one(
+        conn,
+        "SELECT artifact_paths_json FROM document_parse_runs WHERE parse_run_id=%s",
+        (parse_run_id,),
+    ) or {}
+    document_ir: dict[str, Any] = {}
+    paths = loads_json(parse_row.get("artifact_paths_json"), {})
+    relative_path = str(paths.get("document_ir") or "").strip() if isinstance(paths, dict) else ""
+    if relative_path:
+        repo_root = Path(__file__).resolve().parents[3]
+        candidate = (repo_root / relative_path).resolve()
+        try:
+            candidate.relative_to(repo_root)
+        except ValueError as exc:
+            raise DocumentParseOrchestratorError("document_ir_path_invalid") from exc
+        if candidate.is_file():
+            try:
+                parsed = json.loads(candidate.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                raise DocumentParseOrchestratorError("document_ir_unreadable") from exc
+            if isinstance(parsed, dict) and str(parsed.get("parse_run_id") or "") == parse_run_id:
+                document_ir = parsed
+    ir_table = next(
+        (value for value in document_ir.get("tables") or [] if str(value.get("table_id") or "") == table_id),
+        {},
+    )
+    ir_cells = [
+        value
+        for value in document_ir.get("table_cells") or []
+        if str(value.get("table_id") or "") == table_id
+    ]
+    db_cells = fetch_all(
+        conn,
+        """SELECT row_id,cell_id,page_no,row_index,column_index,rowspan,colspan,is_header,
+                  header_path_json,text_hash,locator
+           FROM document_table_cells
+           WHERE parse_run_id=%s AND table_id=%s
+           ORDER BY row_index,column_index,cell_id""",
+        (parse_run_id, table_id),
+    )
+    text_by_cell = {
+        str(value.get("cell_id") or ""): str(value.get("text") or "")
+        for value in ir_cells
+        if str(value.get("cell_id") or "")
+    }
+    return {
+        "table_id": table_id,
+        "page_no": table.get("page_no"),
+        "page_numbers": loads_json(table.get("page_numbers_json"), []),
+        "caption": loads_json(table.get("caption_json"), []),
+        "footnote": loads_json(table.get("footnote_json"), []),
+        "headers": ir_table.get("header_rows") or loads_json(table.get("header_rows_json"), []),
+        "structure_status": table.get("structure_status"),
+        "cells": [
+            {
+                "row_id": row.get("row_id"),
+                "cell_id": row.get("cell_id"),
+                "row_index": row.get("row_index"),
+                "column_index": row.get("column_index"),
+                "rowspan": row.get("rowspan"),
+                "colspan": row.get("colspan"),
+                "is_header": bool(row.get("is_header")),
+                "header_path": loads_json(row.get("header_path_json"), []),
+                "text": text_by_cell.get(str(row.get("cell_id") or ""), ""),
+            }
+            for row in db_cells
+        ],
+    }
