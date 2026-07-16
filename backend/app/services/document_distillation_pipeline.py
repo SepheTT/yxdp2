@@ -47,6 +47,7 @@ REVIEW_PROMPT_VERSION = "document_distillation_review/v3c"
 DOCUMENT_DISTILLATION_QUEUE = "arq:document_distillation"
 SCOPE_ITEMS_PER_CALL = 3
 MAX_TABLE_SCOPE_CALLS = 12
+MAX_SCOPE_VALIDATION_REPAIR_CALLS = 2
 _ACTIVE_JOB: contextvars.ContextVar[tuple[str, int] | None] = contextvars.ContextVar("document_distillation_active_job", default=None)
 
 
@@ -1497,7 +1498,10 @@ def _run_scope_distillation_sync(
         node_complete = False
         unit_attempt_no = structure_node_attempts.get(unit["structure_node_id"], 1)
         unit_max_calls = _scope_unit_max_calls(unit, default_max_calls)
-        for call_index in range(1, unit_max_calls + 1):
+        unit_call_limit = unit_max_calls
+        validation_repair_calls = 0
+        call_index = 1
+        while call_index <= unit_call_limit:
             audit_unit_id = f"{unit['unit_id']}:call:{call_index}"
             call_dir = run_dir / "attempts" / str(unit_attempt_no) / "units" / unit["unit_id"].replace("sha256:", "") / "calls" / str(call_index)
             raw_path = call_dir / "raw_model_output.md"
@@ -1567,6 +1571,9 @@ def _run_scope_distillation_sync(
                 parsed_items = []
                 node_complete = False
                 validation_errors.append(exc.code)
+                if validation_repair_calls < MAX_SCOPE_VALIDATION_REPAIR_CALLS:
+                    validation_repair_calls += 1
+                    unit_call_limit += 1
                 validation_feedback = (
                     "The previous response was truncated or not valid JSON. Return one complete JSON object only. "
                     "Return at most 3 concise items in this call so the JSON safely fits the output budget, set node_complete=false when eligible claims remain, "
@@ -1602,6 +1609,7 @@ def _run_scope_distillation_sync(
             )
             if node_complete:
                 break
+            call_index += 1
         node_result = node_results.setdefault(
             unit["structure_node_id"],
             {"model_call_ids": [], "continuation_count": 0, "coverage_blocked": False, "reason": "", "validation_errors": []},

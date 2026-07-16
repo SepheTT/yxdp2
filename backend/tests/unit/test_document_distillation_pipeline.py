@@ -851,6 +851,78 @@ class ScopeDrivenDocumentDistillationPipelineTests(unittest.TestCase):
         coverage = json.loads((self.run_dir / "coverage_ledger.json").read_text())
         self.assertTrue(coverage["review_ready"])
 
+    def test_scope_validation_failure_gets_bounded_repair_call(self):
+        calls: list[int] = []
+
+        def fake_call(target, **kwargs):
+            call_index = len(calls) + 1
+            calls.append(call_index)
+            block = json.loads((self.run_dir / "structural_packet.json").read_text())["blocks"][0]
+            fragment = pipeline.scope_engine.build_evidence_fragments(block)[0]
+            content = (
+                '{"items": ['
+                if call_index == 4
+                else json.dumps(
+                    {
+                        "node_complete": call_index == 5,
+                        "items": (
+                            [
+                                {
+                                    "source_record_id": "repaired-final-call",
+                                    "item_type": "monitoring_recommendation",
+                                    "subject": {"population": "pregnancy"},
+                                    "claim_text": "妊娠期间应监测血药浓度。",
+                                    "condition_expression": {},
+                                    "required_facts": ["patient.pregnancy"],
+                                    "normalized_payload": {},
+                                    "evidence_spans": [
+                                        {
+                                            "source_block_id": block["block_id"],
+                                            "evidence_span_id": fragment["evidence_span_id"],
+                                        }
+                                    ],
+                                    "proposed_outlets": ["source_rag_only"],
+                                }
+                            ]
+                            if call_index == 5
+                            else []
+                        ),
+                    }
+                )
+            )
+            receipt = ChatCompletionReceipt(
+                logical_call_id=f"logical-repair-{call_index}",
+                request_hash=f"request-repair-{call_index}",
+                audit_call_id=f"audit-repair-{call_index}",
+                assistant_content=content,
+                provider_id=target.resolved.provider_id,
+                provider_name=target.resolved.provider_name,
+                model_id=target.resolved.model_id,
+                model_alias=target.resolved.model_alias,
+                model_name=target.resolved.model_name,
+                config_version=target.resolved.config_version,
+                task_name=target.task_name,
+                retry_index=0,
+                elapsed_ms=5,
+                usage={},
+            )
+            return {"choices": [{"message": {"content": content}}]}, receipt
+
+        with patch.object(
+            pipeline,
+            "resolve_attempt_targets",
+            return_value=(
+                _target(),
+                None,
+                {"config_version": 3, "distiller": pipeline._target_snapshot(_target()), "reviewer": None},
+            ),
+        ), patch.object(pipeline, "_verify_audit", return_value=None):
+            result = pipeline.run_distillation_sync(self.run_dir, call_fn=fake_call)
+
+        self.assertEqual(calls, [1, 2, 3, 4, 5])
+        self.assertTrue(result["review_ready"])
+        self.assertEqual(pipeline.load_state(self.run_dir)["stage"], "awaiting_human_review")
+
     def test_source_coverage_file_is_not_advanced_before_db_commit(self):
         structural = json.loads((self.run_dir / "structural_packet.json").read_text())
         block = structural["blocks"][0]
