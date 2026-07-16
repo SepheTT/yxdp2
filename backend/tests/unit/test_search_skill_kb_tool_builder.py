@@ -241,6 +241,72 @@ class TestSearchSkillKbToolBuilder(unittest.TestCase):
 
         self.assertEqual(["paragraph", "table-row"], [item["chunk_id"] for item in result])
 
+    @patch("app.retrieval.pg_qdrant_stack.enrich_kb_search_hits")
+    @patch("app.services.tool_runtime.search_skill_kb_tool.fetch_all")
+    def test_table_inventory_rescue_returns_requested_indexes_in_order(
+        self,
+        mock_fetch_all,
+        mock_enrich,
+    ):
+        from app.services.tool_runtime.search_skill_kb_tool import _table_inventory_rescue
+
+        mock_fetch_all.return_value = [
+            {
+                "chunk_id": f"table-{number}",
+                "doc_id": "doc-1",
+                "doc_title": "【2024年2月发布】抗癫痫发作药物联合使用中国专家共识",
+                "page_no": 3 + number,
+                "paragraph_id": f"table:t{number}:index",
+                "chunk_text": f"表 {number} 主题 {number}",
+            }
+            for number in range(1, 8)
+        ]
+        mock_enrich.side_effect = lambda _conn, hits: hits
+
+        result = _table_inventory_rescue(
+            object(),
+            query="请列出《抗癫痫发作药物联合使用中国专家共识》中表1至表7的主题",
+            bound_doc_ids=["doc-1"],
+            top_k=10,
+        )
+
+        self.assertEqual(
+            [f"table-{number}" for number in range(1, 8)],
+            [item["chunk_id"] for item in result],
+        )
+
+    @patch("app.retrieval.pg_qdrant_stack.search_kb_hybrid")
+    def test_dispatch_hard_caps_kb_searches_per_run(self, mock_search):
+        from app.core import config as config_mod
+        from app.services.tool_runtime.search_skill_kb_tool import build_search_skill_kb_runtime_tool
+
+        mock_search.return_value = []
+        with patch.object(
+            config_mod,
+            "get_settings",
+            return_value=SimpleNamespace(
+                feature_linearrag=False,
+                feature_linearrag_general_enabled=False,
+                linearrag_general_mode="off",
+                linearrag_general_skill_allowlist="",
+            ),
+        ):
+            builder = build_search_skill_kb_runtime_tool(
+                object(),
+                skill_id="sk-1",
+                user_id="u1",
+                is_admin=False,
+                kb_scope=None,
+                linearrag_trace=[],
+                bound_doc_ids=["doc-1"],
+            )
+            execute = builder.build_executor(None, None)
+            results = [execute({"query": "ppi"}).payload for _ in range(4)]
+
+        self.assertEqual(3, mock_search.call_count)
+        self.assertTrue(results[3]["search_limit_reached"])
+        self.assertFalse(results[3]["ok"])
+
     @patch("app.retrieval.pg_qdrant_stack.search_kb_hybrid")
     def test_dispatch_mints_tokens_when_dispatch_context_has_ledger(self, mock_search):
         from app.core import config as config_mod
