@@ -1061,6 +1061,45 @@ class ScopeDrivenDocumentDistillationPipelineTests(unittest.TestCase):
         self.assertEqual(report["importable_item_count"], 1)
         self.assertEqual(report["items_by_review_status"], {"pending": 1})
         self.assertEqual(report["items_by_execution_class"], {"support_only": 1})
+
+        item = pipeline.load_multi_unit_artifacts(self.run_dir)["knowledge_items"][0]
+        item["source_refs"][0].update(
+            {
+                "source_type": "document_table_row",
+                "parse_run_id": "parse-run-1",
+                "table_id": "table-1",
+                "row_id": "row-1",
+                "cell_ids": ["cell-1", "cell-2"],
+            }
+        )
+        manifest = pipeline.load_manifest(self.run_dir)
+        capsules = knowledge_item_service._capsules_for_workbench_item(
+            collection_id="scope-subset-dry-run",
+            item=item,
+            manifest=manifest,
+            source_authority="test-authority",
+            source_doc_type_db="guideline",
+            source_manifest_id="sha256:test-manifest",
+            now="2026-07-16T00:00:00+00:00",
+        )
+        row = knowledge_item_service._item_row_for_workbench_item(
+            collection_id="scope-subset-dry-run",
+            item=item,
+            capsules=capsules,
+            manifest=manifest,
+            quality={},
+            decision={"action": "accept", "reviewer_id": "human"},
+            source_authority="test-authority",
+            source_doc_type_db="guideline",
+            source_manifest_id="sha256:test-manifest",
+            now="2026-07-16T00:00:00+00:00",
+        )
+        persisted_ref = json.loads(row["source_refs_json"])[0]
+        self.assertEqual("table-1", persisted_ref["table_id"])
+        self.assertEqual("row-1", persisted_ref["row_id"])
+        self.assertEqual(["cell-1", "cell-2"], persisted_ref["cell_ids"])
+        self.assertEqual(capsules[0]["quote_hash"], persisted_ref["quote_hash"])
+
         with patch.object(knowledge_item_service, "fetch_all", return_value=[]), patch.object(
             knowledge_item_service,
             "fetch_one",

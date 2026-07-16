@@ -2474,7 +2474,14 @@ def _item_row_for_workbench_item(
     workbench_max_execution_class = _text(item.get("max_execution_class") or "support_only")
     source_id = _text(manifest.get("source_id"))
     stable_item_key = _text(item.get("stable_item_key"))
-    source_refs = [source_ref_from_capsule(capsule) for capsule in capsules]
+    original_refs = [ref for ref in item.get("source_refs") or [] if isinstance(ref, dict)]
+    source_refs = [
+        {
+            **copy.deepcopy(ref),
+            **source_ref_from_capsule(capsule),
+        }
+        for ref, capsule in zip(original_refs, capsules)
+    ]
     subject = item.get("subject") if isinstance(item.get("subject"), dict) else {}
     normalized_payload = copy.deepcopy(item.get("normalized_payload") if isinstance(item.get("normalized_payload"), dict) else {})
     normalized_payload["_workbench"] = {
