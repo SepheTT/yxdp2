@@ -703,7 +703,7 @@ class ScopeDrivenDocumentDistillationPipelineTests(unittest.TestCase):
                 }
             ]
         }
-        self.assertEqual(pipeline._scope_unit_max_calls(unit, 4), 5)
+        self.assertEqual(pipeline._scope_unit_max_calls(unit, 4), 6)
         self.assertEqual(pipeline._scope_unit_max_calls({"blocks": []}, 4), 4)
         self.assertEqual(
             pipeline._scope_unit_max_calls(
@@ -717,7 +717,7 @@ class ScopeDrivenDocumentDistillationPipelineTests(unittest.TestCase):
                 },
                 4,
             ),
-            5,
+            6,
         )
 
         manifest = json.loads((self.run_dir / "source_manifest.json").read_text())
@@ -733,7 +733,7 @@ class ScopeDrivenDocumentDistillationPipelineTests(unittest.TestCase):
                 scope_unit,
                 continuation_index=4,
                 prior_source_record_ids=[],
-                max_calls=5,
+                max_calls=6,
             )
         )
         fifth = json.loads(
@@ -743,11 +743,22 @@ class ScopeDrivenDocumentDistillationPipelineTests(unittest.TestCase):
                 scope_unit,
                 continuation_index=5,
                 prior_source_record_ids=[],
-                max_calls=5,
+                max_calls=6,
+            )
+        )
+        sixth = json.loads(
+            pipeline._scope_unit_user_content(
+                manifest,
+                scope,
+                scope_unit,
+                continuation_index=6,
+                prior_source_record_ids=[],
+                max_calls=6,
             )
         )
         self.assertFalse(fourth["output_contract"]["final_completion_audit"])
-        self.assertTrue(fifth["output_contract"]["final_completion_audit"])
+        self.assertFalse(fifth["output_contract"]["final_completion_audit"])
+        self.assertTrue(sixth["output_contract"]["final_completion_audit"])
 
     def test_scope_model_output_without_explicit_node_complete_fails_closed(self):
         manifest = json.loads((self.run_dir / "source_manifest.json").read_text())

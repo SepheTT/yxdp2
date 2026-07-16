@@ -1319,7 +1319,8 @@ def _scope_unit_max_calls(unit: dict[str, Any], default_max_calls: int) -> int:
     if not evidence_entry_count:
         return default_max_calls
     extraction_calls = (evidence_entry_count + SCOPE_ITEMS_PER_CALL - 1) // SCOPE_ITEMS_PER_CALL
-    return max(default_max_calls, min(MAX_TABLE_SCOPE_CALLS, extraction_calls + 1))
+    # Table cells and legend entries can each encode more than one independent fact.
+    return max(default_max_calls, min(MAX_TABLE_SCOPE_CALLS, extraction_calls + 2))
 
 
 def _scope_prompt_for_unit(unit: dict[str, Any], default_prompt: str) -> str:
