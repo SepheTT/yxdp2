@@ -1372,6 +1372,7 @@ def _parse_scope_unit_items(manifest: dict[str, Any], unit: dict[str, Any], raw_
                     "row_id": structured_ref.get("row_id"),
                     "row_index": structured_ref.get("row_index"),
                     "cell_ids": structured_ref.get("cell_ids") or [],
+                    "caption_id": structured_ref.get("caption_id"),
                     "footnote_id": structured_ref.get("footnote_id"),
                     "bbox": structured_ref.get("bbox"),
                     "retrieval_score": 1.0,
