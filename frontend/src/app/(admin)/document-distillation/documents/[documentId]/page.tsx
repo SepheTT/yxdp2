@@ -5,21 +5,31 @@ import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, ChevronDown, FileSearch } from "lucide-react";
 
-import { getDocumentWorkspace, type DocumentWorkspaceDetail } from "@/lib/api";
+import {
+  getDocumentWorkspace,
+  getLibraryFile,
+  type DocumentWorkspaceDetail,
+  type LibraryFile,
+} from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { DocumentContentReview } from "@/components/document-distillation/DocumentContentReview";
+import { DocumentCoverageReview } from "@/components/document-distillation/DocumentCoverageReview";
+import { DocumentDistillationIntakeDialog } from "@/components/document-distillation/DocumentDistillationIntakeDialog";
 import { DocumentDistillationOverview } from "@/components/document-distillation/DocumentDistillationOverview";
 import { DocumentFeedbackWorkspace } from "@/components/document-distillation/DocumentFeedbackWorkspace";
 import { DocumentVersionPanel } from "@/components/document-distillation/DocumentVersionPanel";
+import { LibraryFilePreviewDialog } from "@/components/library/LibraryFilePreviewDialog";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
-type Tab = "overview" | "review" | "feedback" | "versions";
+type Tab = "overview" | "coverage" | "review" | "feedback" | "versions";
 
 const TABS: Array<[Tab, string]> = [
   ["overview", "概览"],
+  ["coverage", "源覆盖"],
   ["review", "内容审核"],
   ["feedback", "问题反馈"],
   ["versions", "版本与使用"],
@@ -33,11 +43,16 @@ export default function DocumentDistillationDocumentPage() {
   const documentId = String(params.documentId || "");
   const requestedTab = String(searchParams.get("tab") || "overview");
   const tab: Tab = TABS.some(([value]) => value === requestedTab) ? requestedTab as Tab : "overview";
+  const requestedRunId = searchParams.get("run") || "";
+  const tableId = searchParams.get("table") || undefined;
   const caseId = searchParams.get("case") || undefined;
   const itemId = searchParams.get("item") || undefined;
   const [detail, setDetail] = useState<DocumentWorkspaceDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [previewFile, setPreviewFile] = useState<LibraryFile | null>(null);
+  const [previewPage, setPreviewPage] = useState(1);
+  const [previewOpen, setPreviewOpen] = useState(false);
 
   useEffect(() => {
     if (user && user.role !== "admin") router.replace("/");
@@ -58,14 +73,45 @@ export default function DocumentDistillationDocumentPage() {
     if (user?.role === "admin") void refresh();
   }, [refresh, user?.role]);
 
+  const activeRun = useMemo(() => {
+    if (!detail) return null;
+    return detail.runs.find((run) => run.run_id === requestedRunId)
+      || detail.active_run
+      || detail.runs[0]
+      || null;
+  }, [detail, requestedRunId]);
+
   function openTab(next: Tab, additions?: Record<string, string | undefined>) {
     const query = new URLSearchParams();
     query.set("tab", next);
+    if (activeRun?.run_id) query.set("run", activeRun.run_id);
     for (const [key, value] of Object.entries(additions || {})) if (value) query.set(key, value);
     router.replace(`/document-distillation/documents/${encodeURIComponent(documentId)}?${query.toString()}`);
   }
 
-  const activeRun = detail?.active_run || detail?.runs[0] || null;
+  function selectRun(runId: string) {
+    const query = new URLSearchParams();
+    query.set("tab", tab);
+    query.set("run", runId);
+    router.replace(`/document-distillation/documents/${encodeURIComponent(documentId)}?${query.toString()}`);
+  }
+
+  async function openPdf(page: number) {
+    if (!activeRun?.source_file_id) {
+      setError("当前运行没有可预览的源文件。");
+      return;
+    }
+    setError("");
+    try {
+      const file = await getLibraryFile(activeRun.source_file_id);
+      setPreviewFile(file);
+      setPreviewPage(page);
+      setPreviewOpen(true);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  }
+
   const openFeedbackCount = useMemo(() => detail?.remediation_cases.filter((item) => !["resolved", "dismissed"].includes(item.status)).length || 0, [detail]);
 
   if (!user || user.role !== "admin") return null;
@@ -83,6 +129,20 @@ export default function DocumentDistillationDocumentPage() {
       {loading ? <div className="px-5 py-16 text-center text-sm text-muted-foreground">正在加载文档…</div> : detail ? <>
         <section className="flex flex-wrap items-start gap-4 border-b px-5 py-4">
           <div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-semibold">{detail.document.title}</h2>{detail.current_version ? <Badge variant="success">当前 v{detail.current_version.version_number}</Badge> : <Badge variant="secondary">尚未发布</Badge>}</div><p className="mt-1 text-sm text-muted-foreground">{detail.current_task}</p></div>
+          {detail.runs.length ? <div className="w-full sm:w-64"><div className="mb-1 text-xs text-muted-foreground">当前审核 run</div><Select value={activeRun?.run_id || ""} onValueChange={selectRun}><SelectTrigger aria-label="选择审核运行"><SelectValue placeholder="选择审核运行" /></SelectTrigger><SelectContent>{detail.runs.map((run) => <SelectItem key={run.run_id} value={run.run_id}>{run.source_title} · {run.updated_at || run.run_id}</SelectItem>)}</SelectContent></Select></div> : null}
+          <DocumentDistillationIntakeDialog
+            documents={[]}
+            defaultDocument={{ document_id: documentId, title: detail.document.title }}
+            defaultParseStrategy="mineru_table_first"
+            defaultSourceAuthority={detail.document.source_authority || ""}
+            triggerLabel="重新解析新版本"
+            triggerVariant="outline"
+            triggerTestId="document-redistill-action"
+            onCreated={(result) => {
+              void refresh();
+              router.replace(`/document-distillation/documents/${encodeURIComponent(documentId)}?tab=overview&run=${encodeURIComponent(result.run_id)}`);
+            }}
+          />
           <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-right text-xs text-muted-foreground"><span>待审核</span><strong className="text-foreground">{Math.max(0, (activeRun?.candidate_count || 0) - (activeRun?.decided_count || 0))}</strong><span>未处理反馈</span><strong className="text-foreground">{openFeedbackCount}</strong></div>
         </section>
 
@@ -90,8 +150,9 @@ export default function DocumentDistillationDocumentPage() {
           {TABS.map(([value, label]) => <button key={value} type="button" className={`shrink-0 border-b-2 px-4 py-3 text-sm ${tab === value ? "border-foreground font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`} onClick={() => openTab(value)}>{label}{value === "feedback" && openFeedbackCount ? ` (${openFeedbackCount})` : ""}</button>)}
         </nav>
 
-        {tab === "overview" ? <DocumentDistillationOverview run={activeRun} onChanged={refresh} onOpenReview={() => openTab("review")} /> : null}
-        {tab === "review" ? activeRun ? <DocumentContentReview documentId={documentId} runId={activeRun.run_id} currentVersionId={detail.document.current_version_id} initialItemId={itemId} onChanged={refresh} /> : <Empty text="该文档还没有可审核的蒸馏任务。" /> : null}
+        {tab === "overview" ? <DocumentDistillationOverview run={activeRun} onChanged={refresh} onOpenReview={() => openTab("review")} onOpenCoverage={() => openTab("coverage")} /> : null}
+        {tab === "coverage" ? activeRun ? <DocumentCoverageReview run={activeRun} initialTableId={tableId} initialItemId={itemId} onSelectTable={(nextTableId) => openTab("coverage", { table: nextTableId })} onOpenItem={(nextItemId) => openTab("review", { item: nextItemId })} onOpenPdf={(page) => void openPdf(page)} onChanged={refresh} /> : <Empty text="该文档还没有可审核的蒸馏任务。" /> : null}
+        {tab === "review" ? activeRun ? <DocumentContentReview documentId={documentId} runId={activeRun.run_id} currentVersionId={detail.current_version?.version_id} initialItemId={itemId} onOpenTable={(nextTableId, nextItemId) => openTab("coverage", { table: nextTableId, item: nextItemId })} onChanged={refresh} /> : <Empty text="该文档还没有可审核的蒸馏任务。" /> : null}
         {tab === "feedback" ? activeRun || detail.remediation_cases.length ? <DocumentFeedbackWorkspace documentId={documentId} currentUserId={user.user_id} cases={detail.remediation_cases} initialCaseId={caseId} onChanged={refresh} /> : <Empty text="该文档还没有问题反馈。" /> : null}
         {tab === "versions" ? <DocumentVersionPanel documentId={documentId} /> : null}
 
@@ -101,6 +162,7 @@ export default function DocumentDistillationDocumentPage() {
         </details>
       </> : null}
     </Main>
+    <LibraryFilePreviewDialog open={previewOpen} onOpenChange={setPreviewOpen} file={previewFile} initialPage={previewPage} />
   </>;
 }
 

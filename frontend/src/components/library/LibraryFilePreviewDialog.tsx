@@ -1,5 +1,6 @@
 "use client";
 
+import React from "react";
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, Download, FileImage, FileText, Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -42,6 +43,7 @@ type LibraryFilePreviewDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   file: LibraryFile | null;
+  initialPage?: number;
 };
 
 const IMAGE_EXTENSIONS = new Set([
@@ -86,6 +88,7 @@ export function LibraryFilePreviewDialog({
   open,
   onOpenChange,
   file,
+  initialPage,
 }: LibraryFilePreviewDialogProps) {
   const [state, setState] = useState<PreviewState>("idle");
   const [errorText, setErrorText] = useState<string | null>(null);
@@ -117,10 +120,11 @@ export function LibraryFilePreviewDialog({
   }, [binaryUrl]);
 
   useEffect(() => {
-    setPageNumber(1);
-    setPageInput("1");
+    if (!open) return;
+    setPageNumber(initialPage ?? 1);
+    setPageInput(String(initialPage ?? 1));
     setNumPages(null);
-  }, [file?.file_id]);
+  }, [file?.file_id, initialPage, open]);
 
   useEffect(() => {
     setPageInput(String(pageNumber));
@@ -251,6 +255,8 @@ export function LibraryFilePreviewDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         data-testid="library-file-preview-dialog"
+        data-page-number={pageNumber}
+        data-page-input={pageInput}
         className="!flex h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] !max-w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden p-0 sm:h-[min(820px,88vh)] sm:w-[96vw] sm:!max-w-[1200px]"
       >
         <div className="flex min-h-0 flex-1 flex-col">

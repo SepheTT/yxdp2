@@ -8373,13 +8373,18 @@ export type DocumentSourceCoverageUnit = {
     page_numbers?: number[];
     table_id?: string;
     block_id?: string;
+    row_id?: string;
+    row_index?: number;
+    cell_ids?: string[];
+    caption_id?: string;
+    footnote_id?: string;
   };
   coverage_status: "pending" | "extracted" | "no_eligible_knowledge" | "excluded_with_reason" | "needs_human_review" | "parse_failed";
   reason: string;
   reviewed_by?: string | null;
   reviewed_at?: string | null;
   candidate_item_ids_json: string[];
-  spot_check_decision?: Record<string, unknown> | null;
+  spot_check_decision?: "confirmed" | "structure_mismatch" | null;
   value_tier_override?: string | null;
 };
 
@@ -8394,7 +8399,16 @@ export type DocumentSourceCoverage = {
   parse_status?: string;
   metrics: Record<string, number>;
   units: DocumentSourceCoverageUnit[];
-  table_summaries?: Array<Record<string, unknown>>;
+  table_summaries?: DocumentTableSummary[];
+};
+
+export type DocumentTableSummary = {
+  table_id: string;
+  page_no?: number | null;
+  page_numbers: number[];
+  caption: string[];
+  headers: unknown[];
+  structure_status: string;
 };
 
 export type DocumentTablePreview = {
@@ -8443,6 +8457,7 @@ export type DocumentDistillationReviewItem = {
   subject: Record<string, unknown>;
   page_numbers: number[];
   evidence_count: number;
+  has_table_source: boolean;
   max_execution_class: string;
   candidate_hash: string;
   suggestion?: Record<string, unknown> | null;
@@ -8654,6 +8669,8 @@ export type DistilledSkillKbProjectionResult = {
 export type DocumentWorkspaceRun = {
   run_id: string;
   document_id?: string | null;
+  source_file_id?: string | null;
+  parse_strategy: string;
   source_title: string;
   source_authority: string;
   source_doc_type: string;
@@ -8731,7 +8748,7 @@ export async function createDocumentDistillationIntake(payload: {
   source_authority: string;
   document_id?: string;
   source_clearance: "cleared" | "local_only";
-  parse_strategy: "fast" | "vlm_ocr" | "force_vlm_ocr";
+  parse_strategy: "fast" | "vlm_ocr" | "force_vlm_ocr" | "mineru_table_first";
   ocr_transmission_authorized: boolean;
   model_transmission_authorized: boolean;
   model_id: string;
@@ -8866,7 +8883,7 @@ export async function uploadDocumentDistillationSource(
     source_doc_type: string;
     source_authority: string;
     source_clearance: "cleared" | "local_only";
-    parse_strategy: "fast" | "vlm_ocr" | "force_vlm_ocr";
+    parse_strategy: "fast" | "vlm_ocr" | "force_vlm_ocr" | "mineru_table_first";
     ocr_transmission_authorized: boolean;
     model_transmission_authorized: boolean;
     model_id: string;
@@ -8928,8 +8945,9 @@ export async function updateDocumentDistillationCoverage(
     expected_coverage_state_hash: string;
     updates: Array<{
       coverage_unit_id: string;
-      coverage_status: "extracted" | "no_eligible_knowledge" | "excluded_with_reason";
+      coverage_status?: "extracted" | "no_eligible_knowledge" | "excluded_with_reason";
       reason?: string;
+      spot_check_decision?: "confirmed" | "structure_mismatch";
     }>;
   },
 ): Promise<{ run_id: string; source_coverage: DocumentSourceCoverage }> {

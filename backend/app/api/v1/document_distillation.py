@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from app.api.deps import require_role
 from app.schemas.auth import CurrentUser
@@ -281,8 +281,15 @@ class SourceCoverageUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     coverage_unit_id: str = Field(min_length=1)
-    coverage_status: Literal["extracted", "no_eligible_knowledge", "excluded_with_reason"]
+    coverage_status: Optional[Literal["extracted", "no_eligible_knowledge", "excluded_with_reason"]] = None
     reason: str = ""
+    spot_check_decision: Optional[Literal["confirmed", "structure_mismatch"]] = None
+
+    @model_validator(mode="after")
+    def validate_action(self) -> SourceCoverageUpdate:
+        if self.coverage_status is None and self.spot_check_decision is None:
+            raise ValueError("coverage_update_action_required")
+        return self
 
 
 class SourceCoverageUpdateRequest(BaseModel):
@@ -290,6 +297,111 @@ class SourceCoverageUpdateRequest(BaseModel):
 
     expected_coverage_state_hash: str = Field(min_length=1)
     updates: list[SourceCoverageUpdate] = Field(min_length=1)
+
+
+TABLE_COVERAGE_CHILD_TYPES = {
+    "table_caption",
+    "table_footnote",
+    "table_row",
+    "table_cell",
+}
+
+
+def _prepare_source_coverage_updates(
+    conn: Any,
+    *,
+    parse_row: dict[str, Any],
+    ledger: dict[str, Any],
+    updates: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    units_by_id = {
+        str(unit.get("coverage_unit_id") or ""): unit
+        for unit in ledger.get("units") or []
+        if str(unit.get("coverage_unit_id") or "")
+    }
+    if len({str(update.get("coverage_unit_id") or "") for update in updates}) != len(updates):
+        raise ValueError("coverage_update_duplicate_unit")
+    table_rows = fetch_all(
+        conn,
+        "SELECT table_id,structure_status FROM document_tables WHERE parse_run_id=%s",
+        (parse_row["parse_run_id"],),
+    )
+    table_statuses = {
+        str(row.get("table_id") or ""): str(row.get("structure_status") or "")
+        for row in table_rows
+        if str(row.get("table_id") or "")
+    }
+
+    not_a_table_ids: set[str] = set()
+    for update in updates:
+        unit = units_by_id.get(str(update.get("coverage_unit_id") or ""))
+        if unit is None:
+            raise ValueError("coverage_unit_not_found")
+        source_ref = unit.get("source_ref") if isinstance(unit.get("source_ref"), dict) else {}
+        table_id = str(source_ref.get("table_id") or "")
+        if (
+            unit.get("unit_type") == "table"
+            and update.get("coverage_status") == "excluded_with_reason"
+            and str(update.get("reason") or "").strip() == "not_a_table"
+        ):
+            if update.get("spot_check_decision") is not None:
+                raise ValueError("coverage_not_a_table_mixed_update")
+            if str(parse_row.get("parse_strategy") or "") != "fast":
+                raise ValueError("coverage_not_a_table_strategy_forbidden")
+            if table_statuses.get(table_id) not in {"placeholder", "needs_human_review"}:
+                raise ValueError("coverage_not_a_table_structure_forbidden")
+            not_a_table_ids.add(table_id)
+
+    prepared: list[dict[str, Any]] = []
+    for update in updates:
+        unit = units_by_id[str(update.get("coverage_unit_id") or "")]
+        source_ref = unit.get("source_ref") if isinstance(unit.get("source_ref"), dict) else {}
+        table_id = str(source_ref.get("table_id") or "")
+        is_not_a_table_parent = (
+            unit.get("unit_type") == "table"
+            and update.get("coverage_status") == "excluded_with_reason"
+            and str(update.get("reason") or "").strip() == "not_a_table"
+        )
+        if table_id in not_a_table_ids and not is_not_a_table_parent:
+            raise ValueError("coverage_not_a_table_mixed_update")
+
+        spot_check_decision = update.get("spot_check_decision")
+        if spot_check_decision:
+            if unit.get("unit_type") != "table" or not table_id:
+                raise ValueError("coverage_spot_check_table_required")
+            if spot_check_decision == "confirmed":
+                if table_statuses.get(table_id) != "structured":
+                    raise ValueError("coverage_table_confirmation_unproven")
+            else:
+                update = {
+                    **update,
+                    "coverage_status": "needs_human_review",
+                    "reason": "table_structure_mismatch",
+                }
+
+        if unit.get("unit_type") == "table" and update.get("coverage_status") is not None:
+            if is_not_a_table_parent:
+                continue
+            if spot_check_decision != "structure_mismatch":
+                raise ValueError("coverage_table_parent_status_forbidden")
+        prepared.append(update)
+
+    for table_id in sorted(not_a_table_ids):
+        for unit_id, unit in sorted(units_by_id.items()):
+            source_ref = unit.get("source_ref") if isinstance(unit.get("source_ref"), dict) else {}
+            if str(source_ref.get("table_id") or "") != table_id:
+                continue
+            if unit.get("unit_type") not in {"table", *TABLE_COVERAGE_CHILD_TYPES}:
+                continue
+            prepared.append(
+                {
+                    "coverage_unit_id": unit_id,
+                    "coverage_status": "excluded_with_reason",
+                    "reason": "not_a_table",
+                    **({"spot_check_decision": None} if unit.get("unit_type") == "table" else {}),
+                }
+            )
+    return prepared
 
 
 class RedistillRequest(BaseModel):
@@ -338,6 +450,7 @@ PHASE_B_ERROR_MESSAGES = {
     "distilled_publish_coverage_blocked": "请返回概览处理全部源内容阻断后再发布。",
     "distilled_publish_coverage_item_drift": "覆盖单元与已审核候选不一致，请刷新并重新审核。",
     "distilled_publish_coverage_item_mapping_drift": "已审核知识与覆盖映射不一致，请刷新并重新审核。",
+    "distilled_publish_table_unconfirmed": "引用了尚未确认结构的表格，请先完成表格抽查。",
     "distilled_publish_coverage_regression": "新版本覆盖小于当前版本，请确认覆盖缩窄后重新发布。",
     "distilled_publish_parse_binding_mismatch": "解析运行绑定已变化，请刷新页面后重新预览。",
     "distilled_publish_source_file_drift": "源文件已变化，请重新解析并审核。",
@@ -497,6 +610,7 @@ def _map_exception(exc: Exception) -> HTTPException:
         "distilled_publish_coverage_blocked",
         "distilled_publish_coverage_item_drift",
         "distilled_publish_coverage_item_mapping_drift",
+        "distilled_publish_table_unconfirmed",
         "distilled_publish_coverage_regression",
         "distilled_publish_expected_coverage_required",
         "distilled_publish_version_drift",
@@ -568,6 +682,8 @@ def _map_exception(exc: Exception) -> HTTPException:
         return _api_error(409, "reviewer_not_independent")
     if "not found" in lower or "missing" in lower:
         return _api_error(404, "not_found")
+    if text.startswith("coverage_"):
+        return _api_error(400, text)
     if isinstance(exc, (AssertionError, ValueError)):
         return _api_error(400, "bad_request")
     return _api_error(500, "internal_error", "document distillation request failed")
@@ -984,9 +1100,18 @@ def api_update_document_distillation_coverage(
     try:
         with get_conn() as conn:
             parse_row, ledger = load_source_coverage_ledger(conn, distillation_run_id=run_id, lock=True)
+            prepared_updates = _prepare_source_coverage_updates(
+                conn,
+                parse_row=parse_row,
+                ledger=ledger,
+                updates=[
+                    value.model_dump(exclude_unset=True, exclude_none=True)
+                    for value in payload.updates
+                ],
+            )
             updated = apply_coverage_updates(
                 ledger,
-                [value.model_dump() for value in payload.updates],
+                prepared_updates,
                 expected_coverage_state_hash=payload.expected_coverage_state_hash,
                 reviewer_user_id=current_user.user_id,
                 reviewed_at=utc_now_iso(),

@@ -148,6 +148,24 @@ def _approved_item_mapping(conn: Any, collection_id: str) -> tuple[set[str], lis
     return mapped, rows
 
 
+def _validate_referenced_tables_confirmed(source_coverage: dict[str, Any]) -> None:
+    table_units: dict[str, dict[str, Any]] = {}
+    referenced_table_ids: set[str] = set()
+    for unit in source_coverage.get("units") or []:
+        source_ref = unit.get("source_ref") if isinstance(unit.get("source_ref"), dict) else {}
+        table_id = str(source_ref.get("table_id") or "")
+        if not table_id:
+            continue
+        if unit.get("unit_type") == "table":
+            table_units[table_id] = unit
+        if unit.get("coverage_status") == "extracted":
+            referenced_table_ids.add(table_id)
+    for table_id in sorted(referenced_table_ids):
+        table_unit = table_units.get(table_id)
+        if not table_unit or table_unit.get("spot_check_decision") != "confirmed":
+            raise ValueError("distilled_publish_table_unconfirmed")
+
+
 def _subject_ids(subject: Any, key: str) -> set[str]:
     if not isinstance(subject, dict):
         return set()
@@ -359,6 +377,7 @@ def publish_reviewed_distillation_version(
     }
     if not extracted_ids.issubset(mapped_ids):
         raise ValueError("distilled_publish_coverage_item_mapping_drift")
+    _validate_referenced_tables_confirmed(source_coverage)
 
     candidate_version = {
         "collection_id": collection_id,

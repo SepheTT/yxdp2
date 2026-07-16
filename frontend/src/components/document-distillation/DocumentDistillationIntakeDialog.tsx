@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ChevronDown, Loader2, Upload } from "lucide-react";
 
 import {
@@ -19,9 +19,23 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 export function DocumentDistillationIntakeDialog({
   documents,
   onCreated,
+  defaultDocument,
+  defaultParseStrategy = "fast",
+  defaultSourceAuthority = "",
+  defaultSourceDocType = "guideline",
+  triggerLabel = "上传文档",
+  triggerVariant = "default",
+  triggerTestId = "primary-action",
 }: {
   documents: DocumentWorkspaceSummary[];
   onCreated: (result: { document_id: string; run_id: string }) => void;
+  defaultDocument?: { document_id: string; title: string };
+  defaultParseStrategy?: "fast" | "vlm_ocr" | "force_vlm_ocr" | "mineru_table_first";
+  defaultSourceAuthority?: string;
+  defaultSourceDocType?: string;
+  triggerLabel?: string;
+  triggerVariant?: "default" | "outline";
+  triggerTestId?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [advanced, setAdvanced] = useState(false);
@@ -31,13 +45,50 @@ export function DocumentDistillationIntakeDialog({
   const [docType, setDocType] = useState("guideline");
   const [documentId, setDocumentId] = useState("new");
   const [clearance, setClearance] = useState<"local_only" | "cleared">("local_only");
-  const [parseStrategy, setParseStrategy] = useState<"fast" | "vlm_ocr" | "force_vlm_ocr">("fast");
+  const [parseStrategy, setParseStrategy] = useState<"fast" | "vlm_ocr" | "force_vlm_ocr" | "mineru_table_first">(defaultParseStrategy);
   const [modelId, setModelId] = useState("");
   const [models, setModels] = useState<DocumentDistillationModel[]>([]);
   const [modelAuthorized, setModelAuthorized] = useState(false);
   const [ocrAuthorized, setOcrAuthorized] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const documentOptions = useMemo(() => {
+    if (!defaultDocument || documents.some((item) => item.document_id === defaultDocument.document_id)) return documents;
+    return [
+      {
+        document_id: defaultDocument.document_id,
+        title: defaultDocument.title,
+        source_authority: defaultSourceAuthority,
+        current_task: "",
+        pending_review_count: 0,
+        open_feedback_count: 0,
+        chat_status: "not_published" as const,
+        updated_at: "",
+      },
+      ...documents,
+    ];
+  }, [defaultDocument, defaultSourceAuthority, documents]);
+
+  useEffect(() => {
+    if (!open) return;
+    setDocumentId(defaultDocument?.document_id || "new");
+    setTitle(defaultDocument?.title || "");
+    setAuthority(defaultSourceAuthority);
+    setDocType(defaultSourceDocType);
+    setParseStrategy(defaultParseStrategy);
+    setAdvanced(defaultParseStrategy !== "fast");
+    setFile(null);
+    setModelAuthorized(false);
+    setOcrAuthorized(false);
+    setError("");
+  }, [
+    defaultDocument?.document_id,
+    defaultDocument?.title,
+    defaultParseStrategy,
+    defaultSourceAuthority,
+    defaultSourceDocType,
+    open,
+  ]);
 
   useEffect(() => {
     if (!open || models.length) return;
@@ -50,8 +101,8 @@ export function DocumentDistillationIntakeDialog({
   }, [open, models.length]);
 
   async function submit() {
-    if (!file || !title.trim() || !authority.trim() || !modelId || !modelAuthorized) {
-      setError("请补齐文件、标题、来源机构、模型和传输授权");
+    if (!file || !title.trim() || !authority.trim() || !modelId || !modelAuthorized || (parseStrategy !== "fast" && !ocrAuthorized)) {
+      setError("请补齐文件、标题、来源机构、模型及本次解析所需的传输授权");
       return;
     }
     setBusy(true);
@@ -82,7 +133,7 @@ export function DocumentDistillationIntakeDialog({
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button data-testid="primary-action"><Upload className="size-4" />上传文档</Button>
+        <Button variant={triggerVariant} data-testid={triggerTestId}><Upload className="size-4" />{triggerLabel}</Button>
       </DialogTrigger>
       <DialogContent className="max-h-[88vh] max-w-2xl overflow-y-auto">
         <DialogHeader><DialogTitle>上传蒸馏文档</DialogTitle></DialogHeader>
@@ -95,7 +146,7 @@ export function DocumentDistillationIntakeDialog({
           <Field label="作为已有文档的新版本">
             <Select value={documentId} onValueChange={setDocumentId}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>
               <SelectItem value="new">新建文档</SelectItem>
-              {documents.map((item) => <SelectItem key={item.document_id} value={item.document_id}>{item.title}</SelectItem>)}
+              {documentOptions.map((item) => <SelectItem key={item.document_id} value={item.document_id}>{item.title}</SelectItem>)}
             </SelectContent></Select>
           </Field>
           <Field label="标题"><Input value={title} onChange={(event) => setTitle(event.target.value)} /></Field>
@@ -115,7 +166,7 @@ export function DocumentDistillationIntakeDialog({
           <ChevronDown className={`size-4 transition-transform ${advanced ? "rotate-180" : ""}`} />高级设置
         </button>
         {advanced ? <div className="grid gap-4 border-t pt-4 sm:grid-cols-3">
-          <Field label="解析方式"><Select value={parseStrategy} onValueChange={(value) => setParseStrategy(value as typeof parseStrategy)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="fast">文本层</SelectItem><SelectItem value="vlm_ocr">选择性 OCR</SelectItem><SelectItem value="force_vlm_ocr">全页 OCR</SelectItem></SelectContent></Select></Field>
+          <Field label="解析方式"><Select value={parseStrategy} onValueChange={(value) => setParseStrategy(value as typeof parseStrategy)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="mineru_table_first">MinerU 表格优先</SelectItem><SelectItem value="fast">文本层</SelectItem><SelectItem value="vlm_ocr">选择性 OCR</SelectItem><SelectItem value="force_vlm_ocr">全页 OCR</SelectItem></SelectContent></Select></Field>
           <Field label="许可范围"><Select value={clearance} onValueChange={(value) => setClearance(value as typeof clearance)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="local_only">仅本机</SelectItem><SelectItem value="cleared">已获授权</SelectItem></SelectContent></Select></Field>
           <div className="space-y-2 pt-6 text-sm">
             {parseStrategy !== "fast" ? <label className="flex items-center gap-2"><Checkbox checked={ocrAuthorized} onCheckedChange={(value) => setOcrAuthorized(value === true)} />允许 OCR 接收页面</label> : null}
