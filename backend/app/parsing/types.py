@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 
 @dataclass
@@ -13,3 +14,4 @@ class ParseResult:
     parse_failed_pages: int = 0
     skipped_pages: int = 0
     parse_sources: list[str] | None = None
+    metadata: dict[str, Any] | None = None

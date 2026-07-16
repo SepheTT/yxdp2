@@ -1,0 +1,479 @@
+from __future__ import annotations
+
+import hashlib
+from pathlib import Path
+from typing import Any
+
+from app.core.database import dumps_json, execute, fetch_all, fetch_one, utc_now_iso
+from app.parsing.pdf_router import parse_pdf_routed
+from app.parsing.types import ParseResult
+from app.services import document_mineru_ir_service as mineru_ir
+from app.services.document_distillation_scope import canonical_hash
+from app.services.document_source_coverage_service import MUTABLE_COVERAGE_FIELDS, coverage_state_hash
+
+
+PARSE_PLAN_SCHEMA_VERSION = "document_parse_plan/v1"
+EXTERNAL_PARSE_STRATEGIES = {"vlm_ocr", "force_vlm_ocr", "mineru_table_first"}
+SUPPORTED_PARSE_STRATEGIES = {"fast", *EXTERNAL_PARSE_STRATEGIES}
+FULL_PAGE_STRUCTURED_STRATEGIES = {"force_vlm_ocr", "mineru_table_first"}
+
+
+class DocumentParseOrchestratorError(ValueError):
+    pass
+
+
+def _validate_coverage_ledger(ledger: dict[str, Any]) -> str:
+    supplied_state_hash = str(ledger.get("coverage_state_hash") or "")
+    computed_state_hash = coverage_state_hash(ledger.get("units") or [])
+    if supplied_state_hash != computed_state_hash:
+        raise DocumentParseOrchestratorError("coverage_state_hash_mismatch")
+    unit_ids = [str(unit.get("coverage_unit_id") or "") for unit in ledger.get("units") or []]
+    if not all(unit_ids) or len(unit_ids) != len(set(unit_ids)):
+        raise DocumentParseOrchestratorError("coverage_unit_ids_invalid")
+    return supplied_state_hash
+
+
+def parse_run_id_for(manifest: dict[str, Any]) -> str:
+    value = "|".join(
+        str(part or "")
+        for part in (
+            manifest.get("run_id"),
+            manifest.get("source_file_id"),
+            manifest.get("source_file_sha256"),
+            manifest.get("parse_strategy"),
+        )
+    )
+    return "parse_run_" + hashlib.sha256(value.encode("utf-8")).hexdigest()[:32]
+
+
+def build_parse_plan(
+    *,
+    source_path: Path,
+    requested_strategy: str,
+    ocr_transmission_authorized: bool,
+) -> dict[str, Any]:
+    requested = str(requested_strategy or "fast").strip().lower()
+    if source_path.suffix.lower() != ".pdf":
+        effective = "fast"
+    elif requested in SUPPORTED_PARSE_STRATEGIES:
+        effective = requested
+    else:
+        raise DocumentParseOrchestratorError("parse_strategy_invalid")
+    external = effective in EXTERNAL_PARSE_STRATEGIES
+    if external and not ocr_transmission_authorized:
+        raise DocumentParseOrchestratorError("ocr_transmission_not_authorized")
+    plan = {
+        "schema_version": PARSE_PLAN_SCHEMA_VERSION,
+        "requested_strategy": requested,
+        "effective_strategy": effective,
+        "external_transmission_required": external,
+        "external_transmission_authorized": bool(ocr_transmission_authorized),
+        "force_all_pages": effective in {"force_vlm_ocr", "mineru_table_first"},
+        "table_structure_requested": effective == "mineru_table_first",
+        "fallback_policy": "fail_closed" if effective in {"force_vlm_ocr", "mineru_table_first"} else "no_external_auto_fallback",
+    }
+    plan["parse_plan_hash"] = canonical_hash(plan)
+    return plan
+
+
+def recommend_parse_strategy(
+    *,
+    source_path: Path,
+    table_candidate_count: int = 0,
+    table_caption_count: int = 0,
+) -> dict[str, Any]:
+    is_pdf = source_path.suffix.lower() == ".pdf"
+    table_dense = int(table_candidate_count) > 0 or int(table_caption_count) > 0
+    strategy = "mineru_table_first" if is_pdf and table_dense else "fast"
+    reason = "table_evidence_detected" if strategy == "mineru_table_first" else "fast_text_first"
+    return {
+        "recommended_parse_strategy": strategy,
+        "recommendation_reason": reason,
+        "requires_explicit_ocr_authorization": strategy == "mineru_table_first",
+    }
+
+
+def execute_parse_plan(
+    *,
+    source_path: Path,
+    plan: dict[str, Any],
+    trace_context: dict[str, Any] | None = None,
+) -> ParseResult:
+    expected_hash = canonical_hash({key: value for key, value in plan.items() if key != "parse_plan_hash"})
+    if plan.get("parse_plan_hash") != expected_hash:
+        raise DocumentParseOrchestratorError("parse_plan_hash_mismatch")
+    strategy = str(plan.get("effective_strategy") or "")
+    if strategy not in SUPPORTED_PARSE_STRATEGIES:
+        raise DocumentParseOrchestratorError("parse_strategy_invalid")
+    if plan.get("external_transmission_required") and not plan.get("external_transmission_authorized"):
+        raise DocumentParseOrchestratorError("ocr_transmission_not_authorized")
+    result = parse_pdf_routed(source_path, parse_strategy=strategy, trace_context=trace_context)
+    metadata = dict(result.metadata or {})
+    metadata["parse_plan"] = plan
+    result.metadata = metadata
+    if strategy in FULL_PAGE_STRUCTURED_STRATEGIES and result.parse_status == "success":
+        structured_content = metadata.get("structured_content")
+        missing_payload_error = (
+            "mineru_structured_payload_missing"
+            if strategy == "mineru_table_first"
+            else "force_vlm_ocr_structured_payload_missing"
+        )
+        incomplete_error = (
+            "mineru_page_coverage_incomplete"
+            if strategy == "mineru_table_first"
+            else "force_vlm_ocr_page_coverage_incomplete"
+        )
+        if (
+            not isinstance(structured_content, dict)
+            or structured_content.get("schema_version") != "mineru_structured_content/v1"
+            or not isinstance(structured_content.get("pages"), list)
+            or not isinstance(structured_content.get("tables"), list)
+        ):
+            raise DocumentParseOrchestratorError(missing_payload_error)
+        if structured_content.get("pagination_trusted") is False:
+            raise DocumentParseOrchestratorError("structured_pagination_untrusted")
+        structured_page_index_list = [
+            int(page["page_idx"])
+            for page in structured_content["pages"]
+            if (
+                isinstance(page, dict)
+                and isinstance(page.get("page_idx"), int)
+                and not isinstance(page.get("page_idx"), bool)
+                and int(page["page_idx"]) >= 0
+            )
+        ]
+        structured_page_indexes = set(structured_page_index_list)
+        expected_page_indexes = set(range(int(result.total_pages or len(result.pages))))
+        structured_items_valid = all(
+            isinstance(page, dict)
+            and isinstance(page.get("page_idx"), int)
+            and not isinstance(page.get("page_idx"), bool)
+            and isinstance(page.get("items"), list)
+            and all(
+                isinstance(item, dict)
+                and isinstance(item.get("page_idx"), int)
+                and not isinstance(item.get("page_idx"), bool)
+                and int(item["page_idx"]) == int(page["page_idx"])
+                for item in page["items"]
+            )
+            for page in structured_content["pages"]
+        )
+        structured_tables_valid = all(
+            isinstance(table, dict)
+            and isinstance(table.get("page_idx"), int)
+            and not isinstance(table.get("page_idx"), bool)
+            and int(table["page_idx"]) in expected_page_indexes
+            for table in structured_content["tables"]
+        )
+        page_table_ids = {
+            (int(page["page_idx"]), str(item.get("item_id") or ""))
+            for page in structured_content["pages"]
+            if isinstance(page, dict) and isinstance(page.get("page_idx"), int)
+            for item in page.get("items") or []
+            if (
+                isinstance(item, dict)
+                and str(item.get("type") or "").strip().lower() == "table"
+            )
+        }
+        top_level_table_ids = {
+            (int(table["page_idx"]), str(table.get("item_id") or ""))
+            for table in structured_content["tables"]
+            if isinstance(table, dict) and isinstance(table.get("page_idx"), int)
+        }
+        structured_table_items_backed = all(
+            bool(item_id) and (page_idx, item_id) in top_level_table_ids
+            for page_idx, item_id in page_table_ids
+        )
+        structured_coverage_by_page = mineru_ir.structured_text_coverage_by_page(structured_content)
+        structured_content_page_indexes = set(structured_coverage_by_page)
+        parsed_text_page_indexes = {
+            int(page.get("page_no") or 0) - 1
+            for page in result.pages
+            if int(page.get("page_no") or 0) > 0 and str(page.get("text") or "").strip()
+        }
+        parsed_page_index_list = [
+            int(page.get("page_no") or 0) - 1
+            for page in result.pages
+            if int(page.get("page_no") or 0) > 0
+        ]
+        if (
+            int(result.parse_failed_pages or 0) > 0
+            or int(result.skipped_pages or 0) > 0
+            or len(structured_page_index_list) != len(structured_content["pages"])
+            or len(structured_page_index_list) != len(structured_page_indexes)
+            or structured_page_indexes != expected_page_indexes
+            or not structured_items_valid
+            or not structured_tables_valid
+            or not structured_table_items_backed
+            or len(parsed_page_index_list) != len(set(parsed_page_index_list))
+            or set(parsed_page_index_list) != expected_page_indexes
+            or not parsed_text_page_indexes.issubset(structured_content_page_indexes)
+        ):
+            raise DocumentParseOrchestratorError(incomplete_error)
+        if strategy == "mineru_table_first":
+            result.parse_sources = ["mineru_table_first"]
+    return result
+
+
+def persist_parse_run(
+    conn: Any,
+    *,
+    manifest: dict[str, Any],
+    parse_plan: dict[str, Any],
+    parse_result: ParseResult,
+    document_ir: dict[str, Any],
+    coverage_ledger: dict[str, Any],
+    artifact_paths: dict[str, str],
+) -> dict[str, Any]:
+    governance = manifest.get("document_governance") if isinstance(manifest.get("document_governance"), dict) else {}
+    document_id = str(governance.get("document_id") or "")
+    if not document_id:
+        raise DocumentParseOrchestratorError("parse_run_document_binding_missing")
+    source_file_id = str(manifest.get("source_file_id") or "")
+    source_file_sha256 = str(manifest.get("source_file_sha256") or "")
+    file_row = fetch_one(conn, "SELECT file_sha256 FROM files WHERE file_id=%s", (source_file_id,))
+    if not file_row:
+        raise DocumentParseOrchestratorError("source_file_not_found")
+    if str(file_row.get("file_sha256") or "") != source_file_sha256:
+        raise DocumentParseOrchestratorError("source_file_hash_mismatch")
+    initial_coverage_state_hash = _validate_coverage_ledger(coverage_ledger)
+    parse_run_id = str(document_ir.get("parse_run_id") or parse_run_id_for(manifest))
+    raw_artifact_hash = str(((parse_result.metadata or {}).get("raw_ocr_structured_payload_hash") or ""))
+    table_asset_hash = canonical_hash(
+        [str(table.get("table_asset_hash") or "") for table in document_ir.get("tables") or []]
+    )
+    immutable_identity = {
+        "distillation_run_id": str(manifest.get("run_id") or ""),
+        "document_id": document_id,
+        "source_file_id": source_file_id,
+        "source_file_sha256": source_file_sha256,
+        "parse_strategy": str(parse_plan.get("effective_strategy") or manifest.get("parse_strategy") or "fast"),
+        "parse_plan_hash": str(parse_plan.get("parse_plan_hash") or ""),
+        "document_ir_hash": str(document_ir.get("ir_hash") or ""),
+        "raw_artifact_hash": raw_artifact_hash,
+        "table_asset_hash": table_asset_hash,
+    }
+    existing = fetch_one(conn, "SELECT * FROM document_parse_runs WHERE parse_run_id=%s", (parse_run_id,))
+    if existing:
+        existing_identity = {key: str(existing.get(key) or "") for key in immutable_identity}
+        if existing_identity != immutable_identity:
+            raise DocumentParseOrchestratorError("parse_run_artifact_hash_mismatch")
+        counts = fetch_one(
+            conn,
+            """SELECT
+              (SELECT COUNT(*) FROM document_blocks WHERE parse_run_id=%s) AS block_count,
+              (SELECT COUNT(*) FROM document_tables WHERE parse_run_id=%s) AS table_count,
+              (SELECT COUNT(*) FROM document_table_cells WHERE parse_run_id=%s) AS cell_count,
+              (SELECT COUNT(*) FROM document_coverage_units WHERE parse_run_id=%s) AS coverage_count""",
+            (parse_run_id, parse_run_id, parse_run_id, parse_run_id),
+        ) or {}
+        expected_counts = {
+            "block_count": len(document_ir.get("blocks") or []),
+            "table_count": len(document_ir.get("tables") or []),
+            "cell_count": len(document_ir.get("table_cells") or []),
+            "coverage_count": len(coverage_ledger.get("units") or []),
+        }
+        if any(int(counts.get(key) or 0) != value for key, value in expected_counts.items()):
+            raise DocumentParseOrchestratorError("parse_run_artifact_rows_mismatch")
+        return existing
+    now = utc_now_iso()
+    parser_backend = ",".join(str(value) for value in parse_result.parse_sources or []) or "unknown"
+    parse_status = "success" if parse_result.parse_status == "success" else "partial" if parse_result.pages else "failed"
+    execute(
+        conn,
+        """INSERT INTO document_parse_runs(
+          parse_run_id,distillation_run_id,document_id,source_file_id,source_file_sha256,parse_strategy,
+          parser_backend,parse_plan_hash,parse_status,document_ir_hash,raw_artifact_hash,table_asset_hash,
+          coverage_state_hash,artifact_paths_json,created_by,created_at,updated_at)
+          VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+        (
+            parse_run_id,
+            str(manifest.get("run_id") or ""),
+            document_id,
+            source_file_id,
+            source_file_sha256,
+            str(parse_plan.get("effective_strategy") or manifest.get("parse_strategy") or "fast"),
+            parser_backend,
+            str(parse_plan.get("parse_plan_hash") or ""),
+            parse_status,
+            immutable_identity["document_ir_hash"],
+            raw_artifact_hash or None,
+            table_asset_hash,
+            initial_coverage_state_hash,
+            dumps_json(artifact_paths),
+            str(manifest.get("created_by") or "system"),
+            now,
+            now,
+        ),
+    )
+    for block in document_ir.get("blocks") or []:
+        execute(
+            conn,
+            """INSERT INTO document_blocks(document_block_id,parse_run_id,block_id,source_block_id,page_no,order_index,
+              block_kind,role_hint,locator,text_hash,block_hash,source_ref_json)
+              VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+            (
+                _row_id("document_block", parse_run_id, block.get("block_id")),
+                parse_run_id,
+                block.get("block_id"),
+                block.get("source_block_id"),
+                block.get("page_no"),
+                int(block.get("order_index") or 0),
+                str(block.get("block_kind") or "text_segment"),
+                block.get("role_hint"),
+                block.get("locator"),
+                block.get("text_hash"),
+                block.get("block_hash"),
+                dumps_json(block.get("source_ref")) if block.get("source_ref") else None,
+            ),
+        )
+    for table in document_ir.get("tables") or []:
+        execute(
+            conn,
+            """INSERT INTO document_tables(document_table_id,parse_run_id,table_id,page_no,page_numbers_json,order_index,
+              bbox_json,caption_json,footnote_json,header_rows_json,structure_status,parser_backend,table_asset_hash,
+              raw_artifact_hash,source_block_ids_json)
+              VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+            (
+                _row_id("document_table", parse_run_id, table.get("table_id")),
+                parse_run_id,
+                table.get("table_id"),
+                table.get("page_no"),
+                dumps_json(table.get("page_numbers") or []),
+                int(table.get("order_index") or 0),
+                dumps_json(table.get("bbox")) if table.get("bbox") is not None else None,
+                dumps_json(table.get("caption") or []),
+                dumps_json(table.get("footnote") or []),
+                dumps_json(table.get("header_rows_json") or []),
+                str(table.get("structure_status") or "needs_human_review"),
+                str(table.get("parser") or "unknown"),
+                str(table.get("table_asset_hash") or canonical_hash(table)),
+                table.get("raw_artifact_hash") or None,
+                dumps_json(table.get("source_block_ids") or []),
+            ),
+        )
+    for cell in document_ir.get("table_cells") or []:
+        execute(
+            conn,
+            """INSERT INTO document_table_cells(document_table_cell_id,parse_run_id,table_id,row_id,cell_id,page_no,
+              row_index,column_index,rowspan,colspan,is_header,header_path_json,text_hash,bbox_json,locator)
+              VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+            (
+                _row_id("document_cell", parse_run_id, cell.get("cell_id")),
+                parse_run_id,
+                cell.get("table_id"),
+                cell.get("row_id"),
+                cell.get("cell_id"),
+                cell.get("page_no"),
+                int(cell.get("row_index") or 0),
+                int(cell.get("column_index") or 0),
+                int(cell.get("rowspan") or 1),
+                int(cell.get("colspan") or 1),
+                bool(cell.get("is_header")),
+                dumps_json(cell.get("header_path_json") or []),
+                cell.get("text_hash"),
+                dumps_json(cell.get("bbox")) if cell.get("bbox") is not None else None,
+                cell.get("locator"),
+            ),
+        )
+    for unit in coverage_ledger.get("units") or []:
+        state_hash = canonical_hash({field: unit.get(field) for field in MUTABLE_COVERAGE_FIELDS})
+        execute(
+            conn,
+            """INSERT INTO document_coverage_units(coverage_unit_id,parse_run_id,unit_type,source_ref_json,
+              coverage_status,reason,reviewed_by,reviewed_at,candidate_item_ids_json,spot_check_decision_json,
+              value_tier_override,state_hash,created_at,updated_at)
+              VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+            (
+                unit.get("coverage_unit_id"),
+                parse_run_id,
+                unit.get("unit_type"),
+                dumps_json(unit.get("source_ref") or {}),
+                unit.get("coverage_status"),
+                unit.get("reason") or None,
+                unit.get("reviewed_by"),
+                unit.get("reviewed_at"),
+                dumps_json(unit.get("candidate_item_ids_json") or []),
+                dumps_json(unit.get("spot_check_decision")) if unit.get("spot_check_decision") is not None else None,
+                unit.get("value_tier_override"),
+                state_hash,
+                now,
+                now,
+            ),
+        )
+    return fetch_one(conn, "SELECT * FROM document_parse_runs WHERE parse_run_id=%s", (parse_run_id,)) or {}
+
+
+def _row_id(prefix: str, *parts: Any) -> str:
+    value = "|".join(str(part or "") for part in parts)
+    return prefix + "_" + hashlib.sha256(value.encode("utf-8")).hexdigest()[:32]
+
+
+def persist_coverage_ledger(
+    conn: Any,
+    *,
+    parse_run_id: str,
+    ledger: dict[str, Any],
+    expected_coverage_state_hash: str,
+) -> None:
+    supplied_state_hash = _validate_coverage_ledger(ledger)
+    parse_row = fetch_one(
+        conn,
+        "SELECT coverage_state_hash FROM document_parse_runs WHERE parse_run_id=%s FOR UPDATE",
+        (parse_run_id,),
+    )
+    if not parse_row:
+        raise DocumentParseOrchestratorError("parse_run_not_found")
+    current_state_hash = str(parse_row.get("coverage_state_hash") or "")
+    unit_ids = [str(unit["coverage_unit_id"]) for unit in ledger.get("units") or []]
+    persisted_rows = fetch_all(
+        conn,
+        "SELECT coverage_unit_id,state_hash FROM document_coverage_units WHERE parse_run_id=%s FOR UPDATE",
+        (parse_run_id,),
+    )
+    persisted_unit_ids = {str(row.get("coverage_unit_id") or "") for row in persisted_rows}
+    if persisted_unit_ids != set(unit_ids):
+        raise DocumentParseOrchestratorError("coverage_unit_rows_mismatch")
+    if current_state_hash == supplied_state_hash:
+        expected_unit_hashes = {
+            str(unit["coverage_unit_id"]): canonical_hash(
+                {field: unit.get(field) for field in MUTABLE_COVERAGE_FIELDS}
+            )
+            for unit in ledger.get("units") or []
+        }
+        persisted_unit_hashes = {
+            str(row.get("coverage_unit_id") or ""): str(row.get("state_hash") or "")
+            for row in persisted_rows
+        }
+        if persisted_unit_hashes != expected_unit_hashes:
+            raise DocumentParseOrchestratorError("coverage_unit_state_hash_mismatch")
+        return
+    if current_state_hash != expected_coverage_state_hash:
+        raise DocumentParseOrchestratorError("coverage_state_conflict")
+    now = utc_now_iso()
+    for unit in ledger.get("units") or []:
+        state_hash = canonical_hash({field: unit.get(field) for field in MUTABLE_COVERAGE_FIELDS})
+        execute(
+            conn,
+            """UPDATE document_coverage_units SET coverage_status=%s,reason=%s,reviewed_by=%s,reviewed_at=%s,
+              candidate_item_ids_json=%s,spot_check_decision_json=%s,value_tier_override=%s,state_hash=%s,updated_at=%s
+              WHERE parse_run_id=%s AND coverage_unit_id=%s""",
+            (
+                unit.get("coverage_status"),
+                unit.get("reason") or None,
+                unit.get("reviewed_by"),
+                unit.get("reviewed_at"),
+                dumps_json(unit.get("candidate_item_ids_json") or []),
+                dumps_json(unit.get("spot_check_decision")) if unit.get("spot_check_decision") is not None else None,
+                unit.get("value_tier_override"),
+                state_hash,
+                now,
+                parse_run_id,
+                unit.get("coverage_unit_id"),
+            ),
+        )
+    execute(
+        conn,
+        "UPDATE document_parse_runs SET coverage_state_hash=%s,updated_at=%s WHERE parse_run_id=%s",
+        (supplied_state_hash, now, parse_run_id),
+    )

@@ -22,8 +22,11 @@ from app.llm.registry_runtime import (
     post_chat_completion_to_target_with_receipt,
     resolve_chat_completion_target,
 )
-from app.parsing.pdf_router import parse_pdf_routed
+from app.services import document_distillation_ir_service as ir_engine
 from app.services import document_distillation_scope as scope_engine
+from app.services import document_parse_orchestrator_service as parse_orchestrator
+from app.services import document_source_coverage_service as source_coverage_engine
+from app.services import document_table_knowledge_schema as table_knowledge_schema
 from app.services import document_distillation_workbench as workbench
 from app.services.llm_registry_service import get_config_version
 
@@ -268,14 +271,19 @@ def _source_file_row(manifest: dict[str, Any]) -> dict[str, Any]:
 def _parse_source(manifest: dict[str, Any]):
     row = _source_file_row(manifest)
     source_path = require_local_path(row)
-    if source_path.suffix.lower() == ".pdf" and manifest.get("parse_strategy") in {"vlm_ocr", "force_vlm_ocr"}:
-        if not manifest.get("ocr_transmission_authorized"):
-            raise DocumentDistillationError("ocr_transmission_not_authorized")
-    return parse_pdf_routed(
-        source_path,
-        parse_strategy=str(manifest.get("parse_strategy") or "fast"),
-        trace_context={"source_kind": "document_distillation", "run_id": manifest["run_id"]},
-    )
+    try:
+        plan = parse_orchestrator.build_parse_plan(
+            source_path=source_path,
+            requested_strategy=str(manifest.get("parse_strategy") or "fast"),
+            ocr_transmission_authorized=bool(manifest.get("ocr_transmission_authorized")),
+        )
+        return parse_orchestrator.execute_parse_plan(
+            source_path=source_path,
+            plan=plan,
+            trace_context={"source_kind": "document_distillation", "run_id": manifest["run_id"]},
+        )
+    except parse_orchestrator.DocumentParseOrchestratorError as exc:
+        raise DocumentDistillationError(str(exc)) from exc
 
 
 def _normalized_page_text(value: str) -> str:
@@ -674,6 +682,8 @@ def prepare_preflight(run_dir: Path) -> dict[str, Any]:
         write_state(run_dir, stage="parsing", status="running", progress_percent=5)
         parsed = _parse_source(manifest)
         packet, ingestion = build_source_packet(manifest, parsed)
+        parse_plan = dict(((getattr(parsed, "metadata", None) or {}).get("parse_plan") or {}))
+        manifest["parse_run_id"] = parse_orchestrator.parse_run_id_for(manifest)
         units = [] if scope_mode else build_units(manifest, packet)
         distiller, reviewer, snapshots = resolve_attempt_targets(manifest)
         del distiller, reviewer
@@ -681,6 +691,14 @@ def prepare_preflight(run_dir: Path) -> dict[str, Any]:
         prompt_path = ROOT / "backend" / "app" / "llm" / "prompts" / "tasks" / "document_distillation_extract.md"
         _atomic_write_json(packet_path, packet)
         _atomic_write_json(run_dir / "ingestion_quality_report.json", ingestion)
+        structured_payload = ((getattr(parsed, "metadata", None) or {}).get("structured_content"))
+        raw_structured_path: Path | None = None
+        if isinstance(structured_payload, dict):
+            raw_structured_path = run_dir / "raw_ocr_structured_payload.json"
+            _atomic_write_json(raw_structured_path, structured_payload)
+            parsed.metadata = dict(getattr(parsed, "metadata", None) or {})
+            parsed.metadata["raw_ocr_structured_payload_hash"] = sha256_uri(raw_structured_path.read_bytes())
+            parsed.metadata["raw_ocr_structured_payload_path"] = str(raw_structured_path.relative_to(ROOT))
         table_packet: dict[str, Any] | None = None
         source_suffix = require_local_path(_source_file_row(manifest)).suffix.lower()
         if source_suffix == ".pdf":
@@ -693,8 +711,29 @@ def prepare_preflight(run_dir: Path) -> dict[str, Any]:
                 "table_structure_proven": table_packet["table_structure_proven"],
             }
             _atomic_write_json(run_dir / "ingestion_quality_report.json", ingestion)
+        document_ir = ir_engine.build_document_ir(
+            manifest=manifest,
+            source_packet=packet,
+            parsed=parsed,
+            native_table_packet=table_packet,
+        )
+        document_ir["parse_run_id"] = manifest["parse_run_id"]
+        source_coverage = source_coverage_engine.build_source_coverage_ledger(document_ir)
+        document_ir_path = run_dir / "document_ir.json"
+        source_coverage_path = run_dir / "source_coverage_ledger.json"
+        _atomic_write_json(document_ir_path, document_ir)
+        _atomic_write_json(source_coverage_path, source_coverage)
+        ingestion["document_ir"] = {
+            **document_ir["metrics"],
+            "document_ir_hash": document_ir["ir_hash"],
+            "parse_run_id": manifest["parse_run_id"],
+            "coverage_state_hash": source_coverage["coverage_state_hash"],
+        }
+        _atomic_write_json(run_dir / "ingestion_quality_report.json", ingestion)
         if scope_mode:
-            structural_packet, structure_map = scope_engine.build_structure_artifacts(packet)
+            structural_packet, structure_map = scope_engine.build_structure_artifacts(
+                ir_engine.build_scope_source_packet(document_ir)
+            )
             _atomic_write_json(run_dir / "structural_packet.json", structural_packet)
             _atomic_write_json(run_dir / "structure_map.json", structure_map)
         else:
@@ -707,6 +746,18 @@ def prepare_preflight(run_dir: Path) -> dict[str, Any]:
                 "prompt_hash": sha256_uri(prompt_path.read_bytes()),
                 "registry_snapshot": snapshots,
                 "unit_count": len(units),
+                "parse_run_id": manifest["parse_run_id"],
+                "parse_plan": parse_plan,
+                "document_ir_path": str(document_ir_path.relative_to(ROOT)),
+                "document_ir_hash": document_ir["ir_hash"],
+                "source_coverage_ledger_path": str(source_coverage_path.relative_to(ROOT)),
+                "coverage_state_hash": source_coverage["coverage_state_hash"],
+                "raw_ocr_structured_payload_path": str(raw_structured_path.relative_to(ROOT)) if raw_structured_path else "",
+                "raw_ocr_structured_payload_hash": (
+                    str((parsed.metadata or {}).get("raw_ocr_structured_payload_hash") or "")
+                    if getattr(parsed, "metadata", None)
+                    else ""
+                ),
                 **(
                     {
                         "structural_packet_path": str((run_dir / "structural_packet.json").relative_to(ROOT)),
@@ -719,6 +770,30 @@ def prepare_preflight(run_dir: Path) -> dict[str, Any]:
             }
         )
         _atomic_write_json(run_dir / "source_manifest.json", manifest)
+        artifact_paths = {
+            "document_ir": str(document_ir_path.relative_to(ROOT)),
+            "source_coverage_ledger": str(source_coverage_path.relative_to(ROOT)),
+            "source_packet": str(packet_path.relative_to(ROOT)),
+            **(
+                {"raw_ocr_structured_payload": str(raw_structured_path.relative_to(ROOT))}
+                if raw_structured_path
+                else {}
+            ),
+        }
+        try:
+            with get_conn() as conn:
+                parse_orchestrator.persist_parse_run(
+                    conn,
+                    manifest=manifest,
+                    parse_plan=parse_plan,
+                    parse_result=parsed,
+                    document_ir=document_ir,
+                    coverage_ledger=source_coverage,
+                    artifact_paths=artifact_paths,
+                )
+                conn.commit()
+        except parse_orchestrator.DocumentParseOrchestratorError as exc:
+            raise DocumentDistillationError(str(exc)) from exc
         preflight = {
             "run_id": run_dir.name,
             "file_sha256": manifest["source_file_sha256"],
@@ -730,7 +805,13 @@ def prepare_preflight(run_dir: Path) -> dict[str, Any]:
             "distiller_model_alias": snapshots["distiller"]["model_alias"],
             "reviewer_model_alias": (snapshots.get("reviewer") or {}).get("model_alias", ""),
             "ingestion_gate_passed": True,
-            "table_structure_proven": False,
+            "parse_run_id": manifest["parse_run_id"],
+            "parse_plan": parse_plan,
+            "document_ir": document_ir["metrics"],
+            "coverage": source_coverage["metrics"],
+            "coverage_state_hash": source_coverage["coverage_state_hash"],
+            "table_structure_proven": bool(document_ir["metrics"]["table_count"])
+            and document_ir["metrics"]["structured_table_count"] == document_ir["metrics"]["table_count"],
             **({"structure": structure_map["metrics"], "scope_confirmation_required": True} if scope_mode else {}),
         }
         _atomic_write_json(run_dir / "preflight.json", preflight)
@@ -1202,6 +1283,7 @@ def _scope_unit_user_content(
                     "source_role": block["source_role"],
                     "page_no": block["page_no"],
                     "locator": block["locator"],
+                    "source_ref": block.get("source_ref"),
                     "text": block["text"] if block["block_id"] in set(unit.get("context_block_ids") or []) else "",
                     "evidence_eligible": block["block_id"] in set(unit["evidence_block_ids"]),
                 }
@@ -1210,6 +1292,22 @@ def _scope_unit_user_content(
             "evidence_fragments": unit.get("evidence_fragments") or [],
         }
     )
+
+
+def _scope_prompt_for_unit(unit: dict[str, Any], default_prompt: str) -> str:
+    blocks = unit.get("blocks") or []
+    if any(block.get("block_kind") == "table_row" for block in blocks):
+        specialized = _load_prompt(
+            ROOT / "backend" / "app" / "llm" / "prompts" / "tasks" / "document_distillation_extract_table_row.md"
+        )
+        return default_prompt + "\n\n" + specialized
+    if unit.get("role") == "table_candidate":
+        specialized = _load_prompt(
+            ROOT / "backend" / "app" / "llm" / "prompts" / "tasks" / "document_distillation_extract_table.md"
+        )
+        return default_prompt + "\n\n" + specialized
+    paragraph_path = ROOT / "backend" / "app" / "llm" / "prompts" / "tasks" / "document_distillation_extract_paragraph.md"
+    return default_prompt + "\n\n" + _load_prompt(paragraph_path) if paragraph_path.exists() else default_prompt
 
 
 def _parse_scope_unit_items(manifest: dict[str, Any], unit: dict[str, Any], raw_text: str) -> tuple[list[dict[str, Any]], bool]:
@@ -1226,12 +1324,6 @@ def _parse_scope_unit_items(manifest: dict[str, Any], unit: dict[str, Any], raw_
             raise DocumentDistillationError("candidate_evidence_spans_missing")
         item_type = str(raw.get("item_type") or "other").strip()
         source_record_id = str(raw.get("source_record_id") or f"{unit['structure_node_id']}:{index}")
-        stable_key, item_id = workbench.build_item_ids(
-            str(manifest.get("source_authority") or manifest["source_id"]),
-            manifest["source_id"],
-            source_record_id,
-            item_type,
-        )
         refs: list[dict[str, Any]] = []
         for span in spans:
             if not isinstance(span, dict):
@@ -1262,6 +1354,7 @@ def _parse_scope_unit_items(manifest: dict[str, Any], unit: dict[str, Any], raw_
                     )
                 except ValueError as exc:
                     raise DocumentDistillationError(str(exc)) from exc
+            structured_ref = block.get("source_ref") if isinstance(block.get("source_ref"), dict) else {}
             refs.append(
                 {
                     "doc_id": manifest["source_id"],
@@ -1270,15 +1363,39 @@ def _parse_scope_unit_items(manifest: dict[str, Any], unit: dict[str, Any], raw_
                     "page_no": block["page_no"],
                     "section": str(unit["label"]),
                     "paragraph_id": block["paragraph_id"],
-                    "source_type": "document_distillation_scope_v1",
+                    "source_type": structured_ref.get("source_type") or "document_distillation_scope_v1",
                     "source_role": block["source_role"],
                     "structure_node_id": unit["structure_node_id"],
+                    "parse_run_id": structured_ref.get("parse_run_id") or manifest.get("parse_run_id"),
+                    "document_block_id": block.get("parent_page_block_id"),
+                    "table_id": structured_ref.get("table_id"),
+                    "row_id": structured_ref.get("row_id"),
+                    "row_index": structured_ref.get("row_index"),
+                    "cell_ids": structured_ref.get("cell_ids") or [],
+                    "footnote_id": structured_ref.get("footnote_id"),
+                    "bbox": structured_ref.get("bbox"),
                     "retrieval_score": 1.0,
                     "owner_type": item_type,
                     "owner_id": source_record_id,
                     **verified,
                 }
             )
+        try:
+            item_type, normalized_payload, table_knowledge_type = table_knowledge_schema.normalize_table_knowledge_item(
+                item_type=item_type,
+                normalized_payload=raw.get("normalized_payload") if isinstance(raw.get("normalized_payload"), dict) else {},
+                source_refs=refs,
+            )
+        except ValueError as exc:
+            raise DocumentDistillationError(str(exc)) from exc
+        for ref in refs:
+            ref["owner_type"] = item_type
+        stable_key, item_id = workbench.build_item_ids(
+            str(manifest.get("source_authority") or manifest["source_id"]),
+            manifest["source_id"],
+            source_record_id,
+            item_type,
+        )
         outlets = [str(value) for value in raw.get("proposed_outlets") or [] if str(value)]
         if not outlets:
             scope_path = ROOT / str(manifest["scope_contract_path"])
@@ -1295,7 +1412,8 @@ def _parse_scope_unit_items(manifest: dict[str, Any], unit: dict[str, Any], raw_
             "item_type": item_type,
             "claim_text": str(raw.get("claim_text") or "").strip(),
             "subject": raw.get("subject") if isinstance(raw.get("subject"), dict) else {},
-            "normalized_payload": raw.get("normalized_payload") if isinstance(raw.get("normalized_payload"), dict) else {},
+            "normalized_payload": normalized_payload,
+            "table_knowledge_type": table_knowledge_type,
             "condition_expression": raw.get("condition_expression") if isinstance(raw.get("condition_expression"), dict) else {},
             "required_facts": raw.get("required_facts") if isinstance(raw.get("required_facts"), list) else [],
             "source_refs": refs,
@@ -1342,6 +1460,7 @@ def _run_scope_distillation_sync(
     write_state(run_dir, stage="distilling", status="running", total_units=len(unit_manifest["units"]), progress_percent=20)
     for unit_index, unit_stub in enumerate(unit_manifest["units"], start=1):
         unit = {**unit_stub, "blocks": [blocks_by_id[value] for value in unit_stub["block_ids"] if value in blocks_by_id]}
+        unit_prompt = _scope_prompt_for_unit(unit, prompt)
         all_fragments = [
             fragment
             for block_id in unit["evidence_block_ids"]
@@ -1380,7 +1499,7 @@ def _run_scope_distillation_sync(
                 _data, receipt = call_fn(
                     dataclasses.replace(distiller, source_context=context),
                     messages=[
-                        {"role": "system", "content": prompt},
+                        {"role": "system", "content": unit_prompt},
                         {
                             "role": "user",
                             "content": _scope_unit_user_content(
@@ -1482,6 +1601,25 @@ def _run_scope_distillation_sync(
         )
     ledger = scope_engine.build_coverage_ledger(structure_map, scope, all_items, node_results)
     _atomic_write_json(run_dir / "coverage_ledger.json", ledger)
+    source_coverage_path = run_dir / "source_coverage_ledger.json"
+    if source_coverage_path.exists() and manifest.get("parse_run_id"):
+        source_coverage = json.loads(source_coverage_path.read_text(encoding="utf-8"))
+        expected_state_hash = str(source_coverage.get("coverage_state_hash") or "")
+        source_coverage = source_coverage_engine.backfill_extracted_units(source_coverage, all_items)
+        with get_conn() as conn:
+            try:
+                parse_orchestrator.persist_coverage_ledger(
+                    conn,
+                    parse_run_id=str(manifest["parse_run_id"]),
+                    ledger=source_coverage,
+                    expected_coverage_state_hash=expected_state_hash,
+                )
+            except parse_orchestrator.DocumentParseOrchestratorError as exc:
+                raise DocumentDistillationError(str(exc)) from exc
+            conn.commit()
+        _atomic_write_json(source_coverage_path, source_coverage)
+        manifest["coverage_state_hash"] = source_coverage["coverage_state_hash"]
+        _atomic_write_json(run_dir / "source_manifest.json", manifest)
     ordered = sorted(call_receipts, key=lambda value: value["unit_id"])
     distillation_output_hash = canonical_hash(ordered)
     unit_call_set_hash = canonical_hash(

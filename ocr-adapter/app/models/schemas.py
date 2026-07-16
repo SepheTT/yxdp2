@@ -37,5 +37,6 @@ class LayoutParsingResponse(BaseModel):
     md_results: str | list[Any]
     layout_details: list[Any] | None = None
     data_info: dict[str, Any] | None = None
+    structured_content: dict[str, Any] | None = None
     usage: dict[str, Any] | None = None
     request_id: str | None = None

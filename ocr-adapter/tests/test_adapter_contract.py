@@ -288,8 +288,26 @@ class AdapterContractTests(unittest.TestCase):
                     json.dumps(
                         {
                             "pages": [
-                                {"page_idx": 0, "paragraphs": [{"type": "paragraph", "paragraph_content": "第一页文本"}]},
-                                {"page_idx": 1, "paragraphs": [{"type": "table", "table_body": "<table><tr><td>二页</td></tr></table>"}]},
+                                {
+                                    "page_idx": 0,
+                                    "paragraphs": [{"type": "paragraph", "content": {"paragraph_content": "第一页文本"}}],
+                                },
+                                {
+                                    "page_idx": 1,
+                                    "paragraphs": [
+                                        {
+                                            "type": "table",
+                                            "bbox": [10, 20, 300, 180],
+                                            "content": {
+                                                "html": "<table><tr><th rowspan=\"2\">药物</th><th>剂量</th></tr><tr><td>10 mg</td></tr></table>",
+                                                "table_caption": ["表 1 妊娠期用药"],
+                                                "table_footnote": ["注：需个体化评估"],
+                                                "image_source": "images/table-1.png",
+                                                "table_type": "standard",
+                                            },
+                                        }
+                                    ],
+                                },
                             ]
                         },
                         ensure_ascii=False,
@@ -623,8 +641,65 @@ class AdapterContractTests(unittest.TestCase):
                         )
 
         self.assertEqual(resp.status_code, 200)
-        self.assertEqual(resp.json()["data_info"]["content_list_version"], "v2")
-        self.assertEqual(len(resp.json()["layout_details"]), 2)
+        body = resp.json()
+        self.assertEqual(body["data_info"]["content_list_version"], "v2")
+        self.assertEqual(len(body["layout_details"]), 2)
+        self.assertIn("10 mg", body["layout_details"][1][0]["content"])
+        structured = body["structured_content"]
+        self.assertEqual(structured["schema_version"], "mineru_structured_content/v1")
+        self.assertEqual(structured["table_count"], 1)
+        table = structured["tables"][0]
+        self.assertEqual(table["bbox"], [10.0, 20.0, 300.0, 180.0])
+        self.assertIn("rowspan", table["content"]["html"])
+        self.assertEqual(table["content"]["caption"], ["表 1 妊娠期用药"])
+        self.assertEqual(table["content"]["footnote"], ["注：需个体化评估"])
+        self.assertEqual(table["content"]["image_source"], "images/table-1.png")
+        self.assertEqual(table["content"]["table_type"], "standard")
+
+    def test_mineru_prefers_v2_when_zip_contains_both_contracts(self):
+        from app.backends.mineru_api import _read_content_list
+
+        content, version = _read_content_list(
+            {
+                "content_list.json": json.dumps([{"type": "text", "text": "legacy"}]).encode(),
+                "nested/content_list_v2.json": json.dumps({"pages": [{"page_idx": 0, "paragraphs": []}]}).encode(),
+            }
+        )
+        self.assertEqual(version, "v2")
+        self.assertIn("pages", content)
+
+    def test_mineru_structured_contract_keeps_cross_page_and_missing_bbox_tables(self):
+        from app.backends.mineru_common import extract_structured_content
+
+        payload = {
+            "pages": [
+                {
+                    "page_idx": 0,
+                    "paragraphs": [
+                        {
+                            "type": "table",
+                            "bbox": [1, 2, 3, 4],
+                            "content": {"html": "<table><tr><td>A</td></tr></table>", "table_caption": ["表 2"]},
+                        }
+                    ],
+                },
+                {
+                    "page_idx": 1,
+                    "paragraphs": [
+                        {
+                            "type": "table",
+                            "content": {"html": "<table><tr><td>B</td></tr></table>", "table_caption": ["表 2"]},
+                        }
+                    ],
+                },
+            ]
+        }
+        structured = extract_structured_content(payload, content_list_version="v2")
+        self.assertEqual(structured["table_count"], 2)
+        self.assertEqual([table["page_idx"] for table in structured["tables"]], [0, 1])
+        self.assertEqual(structured["tables"][0]["bbox"], [1.0, 2.0, 3.0, 4.0])
+        self.assertIsNone(structured["tables"][1]["bbox"])
+        self.assertIn("<table>", structured["tables"][1]["content"]["html"])
 
     def test_mineru_poll_timeout_is_not_retryable(self):
         data_id = "run-1-1700000000000-abcdef-b0"

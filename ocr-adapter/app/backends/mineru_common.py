@@ -83,7 +83,7 @@ def _legacy_item_text(item: dict[str, Any]) -> str:
     if item_type in {"text", "title", "list", "list_item", "equation", "interline_equation"}:
         return _first_str(item, "text", "content").strip()
     if item_type == "table":
-        return _html_to_text(_first_str(item, "table_body", "table_html", "html", "text", "content")).strip()
+        return _html_to_text(_table_html(item) or _first_str(item, "text")).strip()
     if item_type in {"image", "chart"}:
         parts = [
             _first_str(item, "img_caption", "caption"),
@@ -126,15 +126,15 @@ def _v2_content_list_to_pages(content_list: Any) -> list[str]:
 def _v2_item_text(item: dict[str, Any]) -> str:
     item_type = str(item.get("type") or item.get("category") or "").strip().lower()
     if item_type in {"table"}:
-        return _html_to_text(_first_str(item, "table_body", "table_html", "html", "text", "content")).strip()
+        return _html_to_text(_table_html(item) or _first_str(item, "text")).strip()
     if item_type in {"image", "chart"}:
         parts = [
-            _first_str(item, "caption", "img_caption"),
-            _first_str(item, "footnote", "img_footnote"),
-            _first_str(item, "paragraph_content", "text", "content"),
+            _nested_first_str(item, "caption", "img_caption"),
+            _nested_first_str(item, "footnote", "img_footnote"),
+            _nested_first_str(item, "paragraph_content", "text", "content"),
         ]
         return "\n".join(part.strip() for part in parts if part and part.strip()).strip()
-    return _first_str(
+    return _nested_first_str(
         item,
         "paragraph_content",
         "text",
@@ -166,6 +166,154 @@ def _first_str(item: dict[str, Any], *keys: str) -> str:
             if parts:
                 return "\n".join(parts)
     return ""
+
+
+def _content_dict(item: dict[str, Any]) -> dict[str, Any]:
+    content = item.get("content")
+    return content if isinstance(content, dict) else {}
+
+
+def _nested_first_str(item: dict[str, Any], *keys: str) -> str:
+    content = _content_dict(item)
+    for key in keys:
+        value = content.get(key)
+        if isinstance(value, str):
+            return value
+        if isinstance(value, list):
+            parts = [str(part) for part in value if isinstance(part, (str, int, float))]
+            if parts:
+                return "\n".join(parts)
+    return _first_str(item, *keys)
+
+
+def _table_html(item: dict[str, Any]) -> str:
+    return _nested_first_str(item, "html", "table_html", "table_body", "content")
+
+
+def _coerce_bbox(value: Any) -> list[float] | None:
+    if isinstance(value, dict):
+        candidates = [value.get("bbox"), value.get("layout_bbox"), value.get("box")]
+        for candidate in candidates:
+            coerced = _coerce_bbox(candidate)
+            if coerced is not None:
+                return coerced
+        return None
+    if not isinstance(value, (list, tuple)) or len(value) != 4:
+        return None
+    bbox: list[float] = []
+    for part in value:
+        if isinstance(part, bool) or not isinstance(part, (int, float)):
+            return None
+        bbox.append(float(part))
+    return bbox
+
+
+def _item_bbox(item: dict[str, Any]) -> list[float] | None:
+    for key in ("bbox", "layout_bbox", "box"):
+        bbox = _coerce_bbox(item.get(key))
+        if bbox is not None:
+            return bbox
+    return _coerce_bbox(_content_dict(item))
+
+
+def _listish_text(item: dict[str, Any], *keys: str) -> list[str]:
+    content = _content_dict(item)
+    values: list[str] = []
+    for key in keys:
+        raw = content.get(key, item.get(key))
+        if isinstance(raw, str) and raw.strip():
+            values.append(raw.strip())
+        elif isinstance(raw, list):
+            values.extend(str(part).strip() for part in raw if isinstance(part, (str, int, float)) and str(part).strip())
+    return values
+
+
+def _iter_content_list_items(content_list: Any, *, content_list_version: str) -> list[tuple[int, int, dict[str, Any]]]:
+    items_out: list[tuple[int, int, dict[str, Any]]] = []
+    if content_list_version == "v2":
+        page_item_counts: dict[int, int] = {}
+        if isinstance(content_list, dict):
+            pages = content_list.get("pages") or content_list.get("content") or content_list.get("items")
+        else:
+            pages = content_list
+        if not isinstance(pages, list):
+            return []
+        for fallback_idx, page in enumerate(pages):
+            if isinstance(page, dict):
+                page_idx = _item_page_idx(page, default=fallback_idx)
+                items = page.get("paragraphs") or page.get("items") or page.get("elements")
+                if items is None and (page.get("type") or page.get("category")):
+                    items = [page]
+                elif items is None:
+                    items = page.get("content") or []
+            else:
+                page_idx = fallback_idx
+                items = page
+            if isinstance(items, dict):
+                items = [items]
+            if not isinstance(items, list):
+                continue
+            for item in items:
+                if isinstance(item, dict):
+                    item_idx = page_item_counts.get(page_idx, 0)
+                    page_item_counts[page_idx] = item_idx + 1
+                    items_out.append((page_idx, item_idx, item))
+        return items_out
+    if not isinstance(content_list, list):
+        return []
+    for item_idx, item in enumerate(content_list):
+        if isinstance(item, dict):
+            items_out.append((_item_page_idx(item), item_idx, item))
+    return items_out
+
+
+def extract_structured_content(content_list: Any, *, content_list_version: str) -> dict[str, Any]:
+    """Return a structural MinerU sidecar while preserving the legacy text response."""
+    pages: dict[int, list[dict[str, Any]]] = {}
+    tables: list[dict[str, Any]] = []
+    for page_idx, item_idx, item in _iter_content_list_items(content_list, content_list_version=content_list_version):
+        item_type = str(item.get("type") or item.get("category") or "").strip().lower() or "unknown"
+        structured: dict[str, Any] = {
+            "item_id": f"mineru_p{page_idx + 1}_i{item_idx + 1}",
+            "type": item_type,
+            "page_idx": page_idx,
+            "page_idx_source": "explicit"
+            if any(key in item for key in ("page_idx", "page_index", "page_no", "page"))
+            else "page_container",
+            "order_index": item_idx,
+            "bbox": _item_bbox(item),
+        }
+        if item_type == "table":
+            html = _table_html(item)
+            structured["content"] = {
+                "html": html,
+                "text": _html_to_text(html),
+                "caption": _listish_text(item, "caption", "table_caption"),
+                "footnote": _listish_text(item, "footnote", "table_footnote"),
+                "image_source": _nested_first_str(item, "image_source", "image_path", "img_path"),
+                "table_type": _nested_first_str(item, "table_type"),
+            }
+            tables.append(structured)
+        elif item_type in {"image", "chart"}:
+            structured["content"] = {
+                "text": _v2_item_text(item) or _legacy_item_text(item),
+                "caption": _listish_text(item, "caption", "img_caption"),
+                "footnote": _listish_text(item, "footnote", "img_footnote"),
+                "image_source": _nested_first_str(item, "image_source", "image_path", "img_path"),
+            }
+        else:
+            structured["content"] = {"text": _v2_item_text(item) if content_list_version == "v2" else _legacy_item_text(item)}
+        pages.setdefault(page_idx, []).append(structured)
+    return {
+        "schema_version": "mineru_structured_content/v1",
+        "content_list_version": content_list_version,
+        "pages": [
+            {"page_idx": page_idx, "items": sorted(items, key=lambda value: int(value.get("order_index") or 0))}
+            for page_idx, items in sorted(pages.items())
+        ],
+        "tables": sorted(tables, key=lambda value: (int(value.get("page_idx") or 0), int(value.get("order_index") or 0))),
+        "table_count": len(tables),
+    }
 
 
 def _ordered_pages(pages: dict[int, list[str]]) -> list[str]:

@@ -6,6 +6,82 @@ from app.services import document_distillation_scope as scope
 
 
 class DocumentDistillationScopeCoverageTests(unittest.TestCase):
+    def test_trusted_header_and_table_roles_override_heading_heuristics(self):
+        packet = {
+            "source_id": "source-1",
+            "source_title": "表格共识",
+            "blocks": [
+                {
+                    "block_id": "header-1",
+                    "page_no": 1,
+                    "locator": "page:1;item:0",
+                    "text": "1 期刊页眉",
+                    "role_hint": "header",
+                },
+                {
+                    "block_id": "references",
+                    "page_no": 3,
+                    "locator": "page:3;item:0",
+                    "text": "参考文献\n[1] 示例文献",
+                    "role_hint": "body",
+                },
+                {
+                    "block_id": "table-a-row-1",
+                    "page_no": 1,
+                    "locator": "table:table-a;row:1",
+                    "text": "1 推荐左乙拉西坦",
+                    "role_hint": "table_candidate",
+                    "source_ref": {"table_id": "table-a", "row_id": "row-a-1", "row_index": 1},
+                },
+                {
+                    "block_id": "table-a-row-2",
+                    "page_no": 2,
+                    "locator": "table:table-a;row:2",
+                    "text": "2 避免丙戊酸",
+                    "role_hint": "table_candidate",
+                    "source_ref": {"table_id": "table-a", "row_id": "row-a-2", "row_index": 2},
+                },
+                {
+                    "block_id": "table-b-row-1",
+                    "page_no": 2,
+                    "locator": "table:table-b;row:1",
+                    "text": "1 监测血药浓度",
+                    "role_hint": "table_candidate",
+                    "source_ref": {"table_id": "table-b", "row_id": "row-b-1", "row_index": 1},
+                },
+            ],
+        }
+        structural_packet, structure_map = scope.build_structure_artifacts(packet)
+        roles = {block["parent_page_block_id"]: block["source_role"] for block in structural_packet["blocks"]}
+        self.assertEqual(roles["header-1"], "header")
+        self.assertEqual(roles["references"], "bibliography")
+        self.assertEqual(roles["table-a-row-1"], "table_candidate")
+        self.assertEqual(roles["table-a-row-2"], "table_candidate")
+        table_nodes = [node for node in structure_map["nodes"] if node["role"] == "table_candidate"]
+        self.assertEqual(len(table_nodes), 2)
+        self.assertEqual(sorted(len(node["structural_block_ids"]) for node in table_nodes), [1, 2])
+
+    def test_numbered_body_sentence_is_not_promoted_to_section_boundary(self):
+        text = "1 这是一条正文编号句，包含完整临床建议，不是章节标题。"
+        packet = {
+            "source_id": "doc-1",
+            "source_title": "Guideline",
+            "blocks": [{"block_id": "block-1", "page_no": 1, "locator": "page:1", "text": text}],
+        }
+        _structural, structure_map = scope.build_structure_artifacts(packet)
+        self.assertEqual(len(structure_map["nodes"]), 1)
+        self.assertEqual(structure_map["nodes"][0]["label"], "Page 1 body")
+
+    def test_long_body_with_metadata_marker_is_not_wholly_excluded(self):
+        text = "正文临床内容。" * 120 + "利益冲突声明见文末。"
+        packet = {
+            "source_id": "doc-1",
+            "source_title": "Guideline",
+            "blocks": [{"block_id": "block-1", "page_no": 1, "locator": "page:1", "text": text}],
+        }
+        _structural, structure_map = scope.build_structure_artifacts(packet)
+        self.assertEqual(structure_map["nodes"][0]["role"], "explanatory_body")
+
     def test_exact_span_allows_nfkc_and_whitespace_but_returns_raw_text(self):
         raw = "剂量为 １０ mg，\n每日一次。"
         verified = scope.verify_evidence_span(raw, "剂量为 10 mg， 每日一次。")
@@ -74,6 +150,42 @@ class DocumentDistillationScopeCoverageTests(unittest.TestCase):
         )
         self.assertGreater(len(narrower_units), len(units))
         self.assertTrue(all(len(unit["evidence_fragment_ids"]) <= 3 for unit in narrower_units))
+
+    def test_child_unit_exposes_only_blocks_backing_its_fragment_batch(self):
+        structural_packet = {
+            "blocks": [
+                {"block_id": "block-1", "text": "第一条证据。", "page_no": 1},
+                {"block_id": "block-2", "text": "第二条证据。", "page_no": 2},
+            ]
+        }
+        structure_map = {
+            "structure_map_hash": "map-hash",
+            "nodes": [
+                {
+                    "structure_node_id": "node-1",
+                    "role": "recommendation",
+                    "label": "推荐",
+                    "eligible_for_distillation": True,
+                    "structural_block_ids": ["block-1", "block-2"],
+                }
+            ],
+        }
+        units = scope.build_structure_units(
+            {
+                "source_file_sha256": "source",
+                "prompt_version": "v1",
+                "structure_node_fragment_limits": {"node-1": 1},
+            },
+            structural_packet,
+            structure_map,
+            {
+                "scope_hash": "scope-hash",
+                "structure_map_hash": "map-hash",
+                "selected_structure_node_ids": ["node-1"],
+            },
+        )
+        self.assertEqual([unit["evidence_block_ids"] for unit in units], [["block-1"], ["block-2"]])
+        self.assertEqual([unit["block_ids"] for unit in units], [["block-1"], ["block-2"]])
 
     def test_missing_recommendation_candidate_blocks_review(self):
         structure_map = {
