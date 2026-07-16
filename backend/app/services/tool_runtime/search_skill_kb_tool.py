@@ -37,6 +37,8 @@ _GROUNDING_QUERY_REWRITES = (
     ("的", " "),
 )
 
+_PREGNANCY_QUERY_TERMS = ("孕期", "妊娠", "孕妇", "育龄妇女", "计划妊娠")
+
 
 def redact_search_skill_kb_trace_payload(payload: dict[str, Any]) -> dict[str, Any]:
     redacted = dict(payload or {})
@@ -58,6 +60,17 @@ def _focused_grounding_query(query: str) -> str:
     return " ".join(text.split())
 
 
+def _grounding_query_variants(query: str) -> list[str]:
+    focused = _focused_grounding_query(query)
+    variants = [focused] if focused else []
+    source = str(query or "")
+    if any(term in source for term in _PREGNANCY_QUERY_TERMS):
+        expanded = " ".join(f"{focused} 孕妇 育龄妇女".split())
+        if expanded and expanded not in variants:
+            variants.append(expanded)
+    return variants
+
+
 def _grounded_lexical_rescue(
     conn: Any,
     *,
@@ -72,50 +85,80 @@ def _grounded_lexical_rescue(
         score_source_grounding_text,
     )
 
-    analysis = analyze_source_grounding_text(_focused_grounding_query(query))
-    if len([term for term in analysis.terms if term.clinical_anchor]) < 2:
-        return []
-    candidates = search_retrieval_chunks_fts(
-        analysis.normalized_text,
-        source_scope="kb",
-        doc_ids=bound_doc_ids,
-        limit=min(max(top_k * 10, 40), 200),
-        require_searchable=True,
-    )
-    ranked: list[tuple[float, int, bool, float, dict[str, Any]]] = []
-    for candidate in candidates:
-        details = score_source_grounding_text(
-            analysis,
-            f"{candidate.get('doc_title') or ''}\n{candidate.get('text') or ''}",
-            coverage_floor=0.50,
-        )
-        if details.get("admitted") is not True:
+    ranked_variants: list[list[dict[str, Any]]] = []
+    table_query = "表" in str(query or "").lower() or "table" in str(query or "").lower()
+    for variant in _grounding_query_variants(query):
+        analysis = analyze_source_grounding_text(variant)
+        if len([term for term in analysis.terms if term.clinical_anchor]) < 2:
             continue
-        ranked.append(
-            (
-                float(details.get("coverage") or 0.0),
-                len(details.get("matched_anchors") or []),
-                bool(details.get("exact_phrase")),
-                float(candidate.get("_lexical_score") or 0.0),
-                candidate,
+        candidates = search_retrieval_chunks_fts(
+            analysis.normalized_text,
+            source_scope="kb",
+            doc_ids=bound_doc_ids,
+            limit=min(max(top_k * 10, 40), 200),
+            require_searchable=True,
+        )
+        ranked: list[tuple[float, int, bool, float, dict[str, Any]]] = []
+        for candidate in candidates:
+            if not table_query and str(candidate.get("paragraph_id") or "").endswith(":index"):
+                continue
+            details = score_source_grounding_text(
+                analysis,
+                f"{candidate.get('doc_title') or ''}\n{candidate.get('text') or ''}",
+                coverage_floor=0.50,
+            )
+            if details.get("admitted") is not True:
+                continue
+            ranked.append(
+                (
+                    float(details.get("coverage") or 0.0),
+                    len(details.get("matched_anchors") or []),
+                    bool(details.get("exact_phrase")),
+                    float(candidate.get("_lexical_score") or 0.0),
+                    candidate,
+                )
+            )
+        ranked.sort(
+            key=lambda row: (
+                -row[0],
+                -row[1],
+                not row[2],
+                -row[3],
+                str(row[4].get("chunk_id") or ""),
             )
         )
-    ranked.sort(key=lambda row: (-row[0], -row[1], not row[2], -row[3], str(row[4].get("chunk_id") or "")))
-    selected = []
-    for coverage, anchor_count, exact_phrase, lexical_score, candidate in ranked[:top_k]:
-        selected.append(
-            {
-                **candidate,
-                "retrieval_score": min(
-                    1.0,
-                    coverage + min(anchor_count, 4) * 0.03 + (0.03 if exact_phrase else 0.0),
-                ),
-                "_lexical_score": lexical_score,
-                "_semantic_score": 0.0,
-                "_rrf_score": 0.0,
-                "_retrieval_mode": "lexical_only",
-            }
+        ranked_variants.append(
+            [
+                {
+                    **candidate,
+                    "retrieval_score": min(
+                        1.0,
+                        coverage + min(anchor_count, 4) * 0.03 + (0.03 if exact_phrase else 0.0),
+                    ),
+                    "_lexical_score": lexical_score,
+                    "_semantic_score": 0.0,
+                    "_rrf_score": 0.0,
+                    "_retrieval_mode": "lexical_only",
+                }
+                for coverage, anchor_count, exact_phrase, lexical_score, candidate in ranked
+            ]
         )
+
+    selected: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    row_index = 0
+    while len(selected) < top_k and any(row_index < len(items) for items in ranked_variants):
+        for items in ranked_variants:
+            if row_index >= len(items):
+                continue
+            candidate = items[row_index]
+            chunk_id = str(candidate.get("chunk_id") or "")
+            if chunk_id and chunk_id not in seen:
+                seen.add(chunk_id)
+                selected.append(candidate)
+                if len(selected) >= top_k:
+                    break
+        row_index += 1
     return enrich_kb_search_hits(conn, selected) if selected else []
 
 

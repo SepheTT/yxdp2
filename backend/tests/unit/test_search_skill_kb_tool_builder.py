@@ -188,7 +188,58 @@ class TestSearchSkillKbToolBuilder(unittest.TestCase):
         self.assertEqual("target", result["results"][0]["source_chunk_id"])
         self.assertEqual("asset-target", result["results"][0]["ref_id"])
         self.assertEqual("version-target", result["results"][0]["version_id"])
-        self.assertEqual("妊娠 asm", mock_fts.call_args.args[0])
+        self.assertEqual(
+            ["妊娠 asm", "妊娠 asm 孕妇 育龄妇女"],
+            [call.args[0] for call in mock_fts.call_args_list],
+        )
+
+    @patch("app.retrieval.pg_qdrant_stack.enrich_kb_search_hits")
+    @patch("app.retrieval.pg_fts.search_retrieval_chunks_fts")
+    def test_pregnancy_grounding_interleaves_paragraph_and_table_row(
+        self,
+        mock_fts,
+        mock_enrich,
+    ):
+        from app.services.tool_runtime.search_skill_kb_tool import _grounded_lexical_rescue
+
+        paragraph = {
+            "chunk_id": "paragraph",
+            "doc_title": "共识",
+            "page_no": 3,
+            "paragraph_id": "block-1",
+            "text": "妊娠或计划妊娠女性在第1种ASM治疗失败后可考虑另一种单药治疗。",
+            "_lexical_score": 0.2,
+        }
+        table_index = {
+            "chunk_id": "table-index",
+            "doc_title": "共识",
+            "page_no": 5,
+            "paragraph_id": "table:table-2:index",
+            "text": "孕妇及育龄妇女慎用丙戊酸盐。",
+            "_lexical_score": 0.3,
+        }
+        table_row = {
+            "chunk_id": "table-row",
+            "doc_title": "共识",
+            "page_no": 5,
+            "paragraph_id": "table:table-2:row-1",
+            "text": "孕妇及育龄妇女慎用丙戊酸盐。",
+            "_lexical_score": 0.2,
+        }
+        mock_fts.side_effect = [
+            [paragraph],
+            [table_index, table_row],
+        ]
+        mock_enrich.side_effect = lambda _conn, hits: hits
+
+        result = _grounded_lexical_rescue(
+            object(),
+            query="孕期服用抗癫痫药的核心原则",
+            bound_doc_ids=["doc-1"],
+            top_k=5,
+        )
+
+        self.assertEqual(["paragraph", "table-row"], [item["chunk_id"] for item in result])
 
     @patch("app.retrieval.pg_qdrant_stack.search_kb_hybrid")
     def test_dispatch_mints_tokens_when_dispatch_context_has_ledger(self, mock_search):
