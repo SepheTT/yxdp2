@@ -134,16 +134,22 @@ def _v2_item_text(item: dict[str, Any]) -> str:
         return _html_to_text(_table_html(item) or _first_str(item, "text")).strip()
     if item_type in {"image", "chart"}:
         parts = [
-            _nested_first_str(item, "caption", "img_caption"),
-            _nested_first_str(item, "footnote", "img_footnote"),
-            _nested_first_str(item, "paragraph_content", "text", "content"),
+            _nested_text(item, "image_caption", "caption", "img_caption"),
+            _nested_text(item, "image_footnote", "footnote", "img_footnote"),
+            _nested_text(item, "paragraph_content", "text", "content"),
         ]
         return "\n".join(part.strip() for part in parts if part and part.strip()).strip()
-    return _nested_first_str(
+    return _nested_text(
         item,
         "paragraph_content",
+        "title_content",
+        "list_items",
+        "equation_content",
         "text",
         "content",
+        "page_header_content",
+        "page_footer_content",
+        "page_number_content",
         "page_header",
         "page_footer",
         "page_number",
@@ -191,6 +197,46 @@ def _nested_first_str(item: dict[str, Any], *keys: str) -> str:
     return _first_str(item, *keys)
 
 
+def _flatten_nested_text(value: Any) -> str:
+    if isinstance(value, str):
+        return value.strip()
+    if isinstance(value, list):
+        parts = [_flatten_nested_text(part) for part in value]
+        return "".join(part for part in parts if part).strip()
+    if isinstance(value, dict):
+        if "content" in value:
+            content_text = _flatten_nested_text(value.get("content"))
+            if content_text:
+                return content_text
+        parts = [
+            _flatten_nested_text(part)
+            for key, part in value.items()
+            if key not in {"type", "category", "item_type", "bbox", "layout_bbox", "box", "level", "list_type"}
+        ]
+        return "".join(part for part in parts if part).strip()
+    return ""
+
+
+def _nested_text(item: dict[str, Any], *keys: str) -> str:
+    content = _content_dict(item)
+    for source in (content, item):
+        for key in keys:
+            if key not in source:
+                continue
+            raw = source.get(key)
+            if key == "list_items" and isinstance(raw, list):
+                text = "\n".join(
+                    part
+                    for item in raw
+                    if (part := _flatten_nested_text(item))
+                )
+            else:
+                text = _flatten_nested_text(raw)
+            if text:
+                return text
+    return ""
+
+
 def _table_html(item: dict[str, Any]) -> str:
     return _nested_first_str(item, "html", "table_html", "table_body", "content")
 
@@ -229,7 +275,13 @@ def _listish_text(item: dict[str, Any], *keys: str) -> list[str]:
         if isinstance(raw, str) and raw.strip():
             values.append(raw.strip())
         elif isinstance(raw, list):
-            values.extend(str(part).strip() for part in raw if isinstance(part, (str, int, float)) and str(part).strip())
+            text = _flatten_nested_text(raw)
+            if text:
+                values.append(text)
+        elif isinstance(raw, dict):
+            text = _flatten_nested_text(raw)
+            if text:
+                values.append(text)
     return values
 
 
