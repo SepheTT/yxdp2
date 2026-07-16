@@ -47,7 +47,7 @@ REVIEW_PROMPT_VERSION = "document_distillation_review/v3c"
 DOCUMENT_DISTILLATION_QUEUE = "arq:document_distillation"
 SCOPE_ITEMS_PER_CALL = 3
 MAX_TABLE_SCOPE_CALLS = 12
-MAX_SCOPE_VALIDATION_REPAIR_CALLS = 2
+MAX_SCOPE_VALIDATION_REPAIR_CALLS = 3
 _ACTIVE_JOB: contextvars.ContextVar[tuple[str, int] | None] = contextvars.ContextVar("document_distillation_active_job", default=None)
 
 
@@ -1307,9 +1307,18 @@ def _scope_unit_max_calls(unit: dict[str, Any], default_max_calls: int) -> int:
         for cell_id in ((block.get("source_ref") or {}).get("cell_ids") or [])
         if str(cell_id)
     }
-    if not table_cell_ids:
+    footnote_entry_count = max(
+        (
+            len([value for value in re.split(r"[;；]", str(block.get("text") or "")) if value.strip()])
+            for block in unit.get("blocks") or []
+            if block.get("block_kind") == "table_footnote"
+        ),
+        default=0,
+    )
+    evidence_entry_count = max(len(table_cell_ids), footnote_entry_count)
+    if not evidence_entry_count:
         return default_max_calls
-    extraction_calls = (len(table_cell_ids) + SCOPE_ITEMS_PER_CALL - 1) // SCOPE_ITEMS_PER_CALL
+    extraction_calls = (evidence_entry_count + SCOPE_ITEMS_PER_CALL - 1) // SCOPE_ITEMS_PER_CALL
     return max(default_max_calls, min(MAX_TABLE_SCOPE_CALLS, extraction_calls + 1))
 
 
