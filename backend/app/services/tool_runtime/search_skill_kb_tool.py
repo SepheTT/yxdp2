@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from typing import Any, Callable
 
 from app.core.database import fetch_all
@@ -38,6 +39,12 @@ _GROUNDING_QUERY_REWRITES = (
 )
 
 _PREGNANCY_QUERY_TERMS = ("孕期", "妊娠", "孕妇", "育龄妇女", "计划妊娠")
+_MAX_SEARCHES_PER_RUN = 3
+_TABLE_RANGE_RE = re.compile(
+    r"(?:表|table)\s*(\d+)\s*(?:至|到|[-–—~～])\s*(?:表|table)?\s*(\d+)",
+    re.IGNORECASE,
+)
+_TABLE_NUMBER_RE = re.compile(r"(?:表|table)\s*(\d+)", re.IGNORECASE)
 
 
 def redact_search_skill_kb_trace_payload(payload: dict[str, Any]) -> dict[str, Any]:
@@ -69,6 +76,94 @@ def _grounding_query_variants(query: str) -> list[str]:
         if expanded and expanded not in variants:
             variants.append(expanded)
     return variants
+
+
+def _requested_table_numbers(query: str) -> list[int]:
+    requested: set[int] = set()
+    text = str(query or "")
+    for start_text, end_text in _TABLE_RANGE_RE.findall(text):
+        start = int(start_text)
+        end = int(end_text)
+        if 0 < start <= end <= 50:
+            requested.update(range(start, end + 1))
+    requested.update(
+        int(value)
+        for value in _TABLE_NUMBER_RE.findall(text)
+        if 0 < int(value) <= 50
+    )
+    return sorted(requested)
+
+
+def _canonical_title_key(value: Any) -> str:
+    text = str(value or "").strip().rsplit("/", 1)[-1]
+    text = re.sub(r"\.(?:pdf|md|docx?|txt)$", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"^【[^】]+】", "", text)
+    return re.sub(r"[^0-9a-z\u4e00-\u9fff]+", "", text.lower())
+
+
+def _table_inventory_rescue(
+    conn: Any,
+    *,
+    query: str,
+    bound_doc_ids: list[str],
+    top_k: int,
+) -> list[dict[str, Any]]:
+    requested_numbers = _requested_table_numbers(query)
+    if not requested_numbers:
+        return []
+    rows = fetch_all(
+        conn,
+        """
+        SELECT chunk_id, source_scope, run_id, doc_id, doc_title, doc_version,
+               page_no, paragraph_id, chunk_text
+        FROM retrieval_chunks
+        WHERE source_scope = 'kb'
+          AND doc_id = ANY(%s)
+          AND lifecycle_status = 'active'
+          AND is_searchable IS TRUE
+          AND paragraph_id LIKE 'table:%%:index'
+        ORDER BY doc_title, page_no, chunk_id
+        """,
+        (bound_doc_ids,),
+    )
+    query_key = _canonical_title_key(query)
+    matching_rows = [
+        row
+        for row in rows
+        if len(_canonical_title_key(row.get("doc_title"))) >= 6
+        and _canonical_title_key(row.get("doc_title")) in query_key
+    ]
+    if not matching_rows:
+        return []
+
+    by_number: dict[int, dict[str, Any]] = {}
+    for row in matching_rows:
+        text = str(row.get("chunk_text") or "")
+        match = _TABLE_NUMBER_RE.search(text)
+        if not match:
+            continue
+        table_number = int(match.group(1))
+        if table_number in requested_numbers and table_number not in by_number:
+            by_number[table_number] = row
+
+    selected = [
+        {
+            **by_number[table_number],
+            "text": str(by_number[table_number].get("chunk_text") or ""),
+            "retrieval_score": 1.0,
+            "_lexical_score": 1.0,
+            "_semantic_score": 0.0,
+            "_rrf_score": 0.0,
+            "_retrieval_mode": "lexical_only",
+        }
+        for table_number in requested_numbers
+        if table_number in by_number
+    ][:top_k]
+    if not selected:
+        return []
+    from app.retrieval.pg_qdrant_stack import enrich_kb_search_hits
+
+    return enrich_kb_search_hits(conn, selected)
 
 
 def _grounded_lexical_rescue(
@@ -262,8 +357,22 @@ def build_search_skill_kb_runtime_tool(
         bound_doc_ids=bound_doc_ids,
         linearrag_trace=linearrag_trace,
     )
+    search_count = 0
 
     def _dispatch(args: dict[str, Any], dispatch_ctx: Any) -> ToolDispatchResult:
+        nonlocal search_count
+        if search_count >= _MAX_SEARCHES_PER_RUN:
+            return ToolDispatchResult(
+                {
+                    "ok": False,
+                    "error": (
+                        "本轮知识库检索已达到 3 次上限。请使用已有检索结果直接作答，"
+                        "不要继续调用 search_skill_kb。"
+                    ),
+                    "search_limit_reached": True,
+                }
+            )
+        search_count += 1
         payload = execute(args)
         _record_kb_search_audit(args, payload, dispatch_ctx)
         if "error" in payload:
@@ -362,16 +471,30 @@ def build_search_skill_kb_payload_executor(
                     top_k=top_k,
                     conn=conn,
                 )
+            table_inventory_hits = _table_inventory_rescue(
+                conn,
+                query=query,
+                bound_doc_ids=bound_doc_ids,
+                top_k=top_k,
+            )
             rescue_hits = _grounded_lexical_rescue(
                 conn,
                 query=query,
                 bound_doc_ids=bound_doc_ids,
                 top_k=top_k,
             )
-            if rescue_hits:
-                seen = {str(hit.get("chunk_id") or "") for hit in rescue_hits}
+            prioritized_hits = [*table_inventory_hits, *rescue_hits]
+            if prioritized_hits:
+                seen: set[str] = set()
+                deduped_prioritized_hits: list[dict[str, Any]] = []
+                for hit in prioritized_hits:
+                    chunk_id = str(hit.get("chunk_id") or "")
+                    if not chunk_id or chunk_id in seen:
+                        continue
+                    seen.add(chunk_id)
+                    deduped_prioritized_hits.append(hit)
                 hits = [
-                    *rescue_hits,
+                    *deduped_prioritized_hits,
                     *[
                         hit
                         for hit in hits
