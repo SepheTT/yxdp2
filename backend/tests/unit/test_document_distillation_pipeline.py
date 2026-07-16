@@ -616,6 +616,62 @@ class ScopeDrivenDocumentDistillationPipelineTests(unittest.TestCase):
         self.assertEqual(ref["row_id"], "row-2")
         self.assertEqual(ref["cell_ids"], ["cell-3", "cell-4"])
 
+    def test_table_caption_candidate_keeps_caption_ref(self):
+        block = {
+            "block_id": "sblock-table-caption",
+            "parent_page_block_id": "tblock-caption-1",
+            "page_no": 3,
+            "paragraph_id": "table-caption-1",
+            "locator": "page:3;table:table-1;caption:1",
+            "block_kind": "table_caption",
+            "source_role": "table_candidate",
+            "text": "表 1 推荐矩阵",
+            "source_ref": {
+                "source_type": "document_table_caption",
+                "parse_run_id": "parse-run-1",
+                "table_id": "table-1",
+                "caption_id": "caption-1",
+                "bbox": [1, 2, 3, 4],
+            },
+        }
+        fragment = pipeline.scope_engine.build_evidence_fragments(block)[0]
+        unit = {
+            "unit_id": "unit-table-caption",
+            "structure_node_id": "node-table",
+            "role": "table_candidate",
+            "label": "表 1 推荐矩阵",
+            "blocks": [block],
+            "evidence_block_ids": [block["block_id"]],
+            "evidence_fragments": [fragment],
+        }
+        raw = json.dumps(
+            {
+                "node_complete": True,
+                "items": [
+                    {
+                        "source_record_id": "table-title",
+                        "item_type": "evidence_summary",
+                        "claim_text": "该表为推荐矩阵。",
+                        "normalized_payload": {"table_knowledge_type": "table_fact"},
+                        "evidence_spans": [
+                            {"source_block_id": block["block_id"], "evidence_span_id": fragment["evidence_span_id"]}
+                        ],
+                        "proposed_outlets": ["source_rag_only"],
+                    }
+                ],
+            },
+            ensure_ascii=False,
+        )
+        manifest = pipeline.load_manifest(self.run_dir)
+        manifest["parse_run_id"] = "parse-run-1"
+
+        items, complete = pipeline._parse_scope_unit_items(manifest, unit, raw)
+
+        self.assertTrue(complete)
+        ref = items[0]["source_refs"][0]
+        self.assertEqual(ref["caption_id"], "caption-1")
+        self.assertEqual(items[0]["normalized_payload"]["table_source"]["caption_ids"], ["caption-1"])
+
     def test_final_scope_call_requests_completion_audit_without_restatement(self):
         manifest = json.loads((self.run_dir / "source_manifest.json").read_text())
         scope = json.loads((self.run_dir / "scope_contract.json").read_text())
