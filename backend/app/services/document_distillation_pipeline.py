@@ -45,6 +45,8 @@ PROMPT_VERSION = "document_distillation_extract/v3c.3"
 SCOPE_PROMPT_VERSION = "document_distillation_extract/scope-driven-v1.4"
 REVIEW_PROMPT_VERSION = "document_distillation_review/v3c"
 DOCUMENT_DISTILLATION_QUEUE = "arq:document_distillation"
+SCOPE_ITEMS_PER_CALL = 3
+MAX_TABLE_SCOPE_CALLS = 12
 _ACTIVE_JOB: contextvars.ContextVar[tuple[str, int] | None] = contextvars.ContextVar("document_distillation_active_job", default=None)
 
 
@@ -1232,6 +1234,7 @@ def _scope_unit_user_content(
     *,
     continuation_index: int,
     prior_source_record_ids: list[str],
+    max_calls: int = 4,
     validation_feedback: str = "",
 ) -> str:
     return canonical_json(
@@ -1258,7 +1261,7 @@ def _scope_unit_user_content(
             "prior_source_record_ids": prior_source_record_ids,
             "validation_feedback": validation_feedback,
             "output_contract": {
-                "max_items_this_call": 3,
+                "max_items_this_call": SCOPE_ITEMS_PER_CALL,
                 "continue_with_node_complete_false_when_more_claims_remain": True,
                 "do_not_restate_or_split_prior_claims": True,
                 "single_fragment_completion": len(unit.get("evidence_fragments") or []) <= 1,
@@ -1268,12 +1271,12 @@ def _scope_unit_user_content(
                     if len(unit.get("evidence_fragments") or []) <= 1
                     else ""
                 ),
-                "final_completion_audit": continuation_index >= 4,
+                "final_completion_audit": continuation_index >= max_calls,
                 "final_completion_instruction": (
                     "This is the final allowed call. Return only genuinely distinct remaining claims. "
                     "Do not restate or split prior claims. If the prior records already cover every eligible evidence fragment, "
                     "return items=[] and node_complete=true."
-                    if continuation_index >= 4
+                    if continuation_index >= max_calls
                     else ""
                 ),
             },
@@ -1292,6 +1295,21 @@ def _scope_unit_user_content(
             "evidence_fragments": unit.get("evidence_fragments") or [],
         }
     )
+
+
+def _scope_unit_max_calls(unit: dict[str, Any], default_max_calls: int) -> int:
+    default_max_calls = max(1, int(default_max_calls))
+    table_cell_ids = {
+        str(cell_id)
+        for block in unit.get("blocks") or []
+        if block.get("block_kind") == "table_row"
+        for cell_id in ((block.get("source_ref") or {}).get("cell_ids") or [])
+        if str(cell_id)
+    }
+    if not table_cell_ids:
+        return default_max_calls
+    extraction_calls = (len(table_cell_ids) + SCOPE_ITEMS_PER_CALL - 1) // SCOPE_ITEMS_PER_CALL
+    return max(default_max_calls, min(MAX_TABLE_SCOPE_CALLS, extraction_calls + 1))
 
 
 def _scope_prompt_for_unit(unit: dict[str, Any], default_prompt: str) -> str:
@@ -1454,7 +1472,7 @@ def _run_scope_distillation_sync(
         str(key): int(value)
         for key, value in (manifest.get("structure_node_attempts") or {}).items()
     }
-    max_calls = int(getattr(get_settings(), "document_distillation_max_node_calls", 4))
+    default_max_calls = int(getattr(get_settings(), "document_distillation_max_node_calls", 4))
     all_items: list[dict[str, Any]] = []
     call_receipts: list[dict[str, Any]] = []
     node_results: dict[str, dict[str, Any]] = {}
@@ -1478,7 +1496,8 @@ def _run_scope_distillation_sync(
         validation_errors: list[str] = []
         node_complete = False
         unit_attempt_no = structure_node_attempts.get(unit["structure_node_id"], 1)
-        for call_index in range(1, max_calls + 1):
+        unit_max_calls = _scope_unit_max_calls(unit, default_max_calls)
+        for call_index in range(1, unit_max_calls + 1):
             audit_unit_id = f"{unit['unit_id']}:call:{call_index}"
             call_dir = run_dir / "attempts" / str(unit_attempt_no) / "units" / unit["unit_id"].replace("sha256:", "") / "calls" / str(call_index)
             raw_path = call_dir / "raw_model_output.md"
@@ -1509,6 +1528,7 @@ def _run_scope_distillation_sync(
                                 unit,
                                 continuation_index=call_index,
                                 prior_source_record_ids=prior_ids,
+                                max_calls=unit_max_calls,
                                 validation_feedback=validation_feedback,
                             ),
                         },
@@ -1666,7 +1686,15 @@ def _run_scope_distillation_sync(
         return {"item_count": len(all_items), "review_ready": False, "coverage": ledger["metrics"], **aggregate_receipt}
     if reviewer is not None:
         run_reviewer_suggestions_sync(run_dir, reviewer, call_fn=call_fn)
-    write_state(run_dir, stage="awaiting_human_review", status="waiting", progress_percent=70, stage_output_hash=distillation_output_hash)
+    write_state(
+        run_dir,
+        stage="awaiting_human_review",
+        status="waiting",
+        progress_percent=70,
+        stage_output_hash=distillation_output_hash,
+        error_code="",
+        retryable=False,
+    )
     return {"item_count": len(all_items), "review_ready": True, "coverage": ledger["metrics"], **aggregate_receipt}
 
 
@@ -1777,7 +1805,15 @@ def run_distillation_sync(
     _write_common_artifacts(run_dir, manifest, aggregate_artifact["items"], aggregate_receipt)
     if reviewer is not None:
         run_reviewer_suggestions_sync(run_dir, reviewer, call_fn=call_fn)
-    write_state(run_dir, stage="awaiting_human_review", status="waiting", progress_percent=70, stage_output_hash=distillation_output_hash)
+    write_state(
+        run_dir,
+        stage="awaiting_human_review",
+        status="waiting",
+        progress_percent=70,
+        stage_output_hash=distillation_output_hash,
+        error_code="",
+        retryable=False,
+    )
     return {"item_count": len(all_items), **aggregate_receipt}
 
 
