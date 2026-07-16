@@ -656,6 +656,32 @@ class AdapterContractTests(unittest.TestCase):
         self.assertEqual(table["content"]["image_source"], "images/table-1.png")
         self.assertEqual(table["content"]["table_type"], "standard")
 
+    def test_mineru_v2_page_arrays_preserve_physical_page_count(self):
+        from app.backends.mineru_common import _content_list_to_pages, extract_structured_content
+
+        payload = [
+            [
+                {"type": "text", "content": {"paragraph_content": ["第一页正文"]}},
+            ],
+            [
+                {
+                    "type": "table",
+                    "content": {
+                        "html": "<table><tr><td>第二页表格</td></tr></table>",
+                    },
+                },
+            ],
+            [],
+        ]
+
+        pages = _content_list_to_pages(payload, content_list_version="v2")
+        structured = extract_structured_content(payload, content_list_version="v2")
+
+        self.assertEqual(pages, ["第一页正文", "第二页表格", ""])
+        self.assertEqual([page["page_idx"] for page in structured["pages"]], [0, 1])
+        self.assertEqual(structured["table_count"], 1)
+        self.assertEqual(structured["tables"][0]["page_idx"], 1)
+
     def test_mineru_prefers_v2_when_zip_contains_both_contracts(self):
         from app.backends.mineru_api import _read_content_list
 
