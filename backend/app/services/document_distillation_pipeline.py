@@ -2252,10 +2252,11 @@ def validate_scope_run(run_dir: Path, *, write_artifacts: bool = True) -> dict[s
         decision = by_id[item["item_id"]]
         if decision.get("expected_item_hash") != _item_hash(item) or decision.get("expected_source_refs_hash") != canonical_hash(item["source_refs"]):
             raise DocumentDistillationError("human_decisions_stale")
-        for ref in item.get("source_refs") or []:
-            if ref.get("quote_hash") != workbench.quote_hash(str(ref.get("quote_text") or "")):
-                raise DocumentDistillationError("accepted_quote_hash_invalid")
         action = decision.get("action")
+        if action == "accept":
+            for ref in item.get("source_refs") or []:
+                if ref.get("quote_hash") != workbench.quote_hash(str(ref.get("quote_text") or "")):
+                    raise DocumentDistillationError("accepted_quote_hash_invalid")
         accepted += int(action == "accept")
         revise += int(action == "revise")
         reject += int(action == "reject")
