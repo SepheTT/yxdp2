@@ -106,14 +106,19 @@ def _v2_content_list_to_pages(content_list: Any) -> list[str]:
 
     pages: dict[int, list[str]] = {}
     for fallback_idx, page in enumerate(page_items):
-        if not isinstance(page, dict):
+        if isinstance(page, dict):
+            page_idx = _item_page_idx(page, default=fallback_idx)
+            items = page.get("paragraphs") or page.get("items") or page.get("content") or page.get("elements") or []
+        elif isinstance(page, list):
+            page_idx = fallback_idx
+            items = page
+        else:
             continue
-        page_idx = _item_page_idx(page, default=fallback_idx)
-        items = page.get("paragraphs") or page.get("items") or page.get("content") or page.get("elements") or []
         if isinstance(items, dict):
             items = [items]
         if not isinstance(items, list):
             continue
+        pages.setdefault(page_idx, [])
         for item in items:
             if not isinstance(item, dict):
                 continue
