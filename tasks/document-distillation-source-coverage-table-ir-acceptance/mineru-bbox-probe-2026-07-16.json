@@ -1,0 +1,237 @@
+{
+  "probe": "mineru_bbox_probe",
+  "api_base": "https://mineru.net",
+  "model_version": "vlm",
+  "language": "ch",
+  "enable_table": true,
+  "enable_formula": true,
+  "zip_member_count": 14,
+  "zip_members": [
+    {
+      "name": "d6cd9873-4fa7-4605-9626-8909950d87d9_content_list.json",
+      "bytes": 82575,
+      "bbox_key_count": 161,
+      "bbox_sample": [
+        107,
+        923,
+        442,
+        951
+      ]
+    },
+    {
+      "name": "d6cd9873-4fa7-4605-9626-8909950d87d9_content_list_v2.json",
+      "bytes": 135608,
+      "bbox_key_count": 161,
+      "bbox_sample": [
+        107,
+        923,
+        442,
+        951
+      ]
+    },
+    {
+      "name": "d6cd9873-4fa7-4605-9626-8909950d87d9_model.json",
+      "bytes": 200141,
+      "bbox_key_count": 633,
+      "bbox_sample": [
+        0.718,
+        0.918,
+        0.863,
+        0.929
+      ]
+    },
+    {
+      "name": "d6cd9873-4fa7-4605-9626-8909950d87d9_origin.pdf",
+      "bytes": 1771233
+    },
+    {
+      "name": "full.md",
+      "bytes": 50119
+    },
+    {
+      "name": "images/1563be2b2861572884f2adfb08a72cb1d059a8fe0178a30e1b3004ae52cad6c5.jpg",
+      "bytes": 138286
+    },
+    {
+      "name": "images/196a3e28009bb8561fb57552560cb5eebc0822d3a814bb6dd55bfb1ab1c1574b.jpg",
+      "bytes": 20260
+    },
+    {
+      "name": "images/1ca6970c649876aed49a0ceece475ff9ba2a409c57a10f778d5b96edd45e966b.jpg",
+      "bytes": 119170
+    },
+    {
+      "name": "images/22926ef0eb10357deba0676c465e4ad522aba02cc78b8472323b4962f132cf73.jpg",
+      "bytes": 188411
+    },
+    {
+      "name": "images/51f924fcc61cbc5398897115285273aee8648dad545804dc7c15ea4742c58872.jpg",
+      "bytes": 55396
+    },
+    {
+      "name": "images/8d7c76ab2a41ff0f14c0b3d681e9047a92f68906c5b65c2d44b2a99226a4dd06.jpg",
+      "bytes": 200139
+    },
+    {
+      "name": "images/cd13ebf0276804db41f4445d7324644b0ee88568007d96300c2dcf7c11096725.jpg",
+      "bytes": 64899
+    },
+    {
+      "name": "images/f85d25ae2dd8dcf16911f397cbb64386340ab728bb17a9dcfaacdafc173d6d25.jpg",
+      "bytes": 57932
+    },
+    {
+      "name": "layout.json",
+      "bytes": 582062,
+      "bbox_key_count": 1168,
+      "bbox_sample": [
+        437,
+        754,
+        529,
+        766
+      ]
+    }
+  ],
+  "content_list_candidates": [
+    "d6cd9873-4fa7-4605-9626-8909950d87d9_content_list.json",
+    "d6cd9873-4fa7-4605-9626-8909950d87d9_content_list_v2.json"
+  ],
+  "content_list_member": "d6cd9873-4fa7-4605-9626-8909950d87d9_content_list_v2.json",
+  "content_list_inspection": {
+    "item_count": 399,
+    "type_counts": {
+      "paragraph": 69,
+      "text": 194,
+      "title": 15,
+      "equation_inline": 44,
+      "page_footer": 10,
+      "page_number": 10,
+      "page_header": 10,
+      "page_footnote": 4,
+      "image": 1,
+      "table": 7,
+      "list": 35
+    },
+    "keys_by_type": {
+      "paragraph": [
+        "bbox",
+        "content",
+        "type"
+      ],
+      "text": [
+        "content",
+        "type"
+      ],
+      "title": [
+        "bbox",
+        "content",
+        "type"
+      ],
+      "equation_inline": [
+        "content",
+        "type"
+      ],
+      "page_footer": [
+        "bbox",
+        "content",
+        "type"
+      ],
+      "page_number": [
+        "bbox",
+        "content",
+        "type"
+      ],
+      "page_header": [
+        "bbox",
+        "content",
+        "type"
+      ],
+      "page_footnote": [
+        "bbox",
+        "content",
+        "type"
+      ],
+      "image": [
+        "bbox",
+        "content",
+        "type"
+      ],
+      "table": [
+        "bbox",
+        "content",
+        "type"
+      ],
+      "list": [
+        "bbox",
+        "content",
+        "type"
+      ]
+    },
+    "items_with_bbox": 161,
+    "table_items": 7,
+    "tables_with_html": 7,
+    "tables_with_nested_content": 7,
+    "tables_with_image_source": 0,
+    "tables_with_bbox": 7,
+    "table_content_keys": [
+      "html",
+      "image_source",
+      "table_caption",
+      "table_footnote",
+      "table_nest_level",
+      "table_type"
+    ],
+    "table_html_char_total": 7608,
+    "table_html_tag_totals": {
+      "tr": 80,
+      "td": 387,
+      "th": 0
+    },
+    "table_number_tokens_detected": [
+      "Table1",
+      "Table2",
+      "Table3",
+      "Table4",
+      "Table5",
+      "Table6",
+      "Table7",
+      "表1",
+      "表2",
+      "表3",
+      "表4",
+      "表5",
+      "表6",
+      "表7"
+    ]
+  },
+  "verdict": {
+    "bbox_present_anywhere": true,
+    "content_list_tables_have_html": true,
+    "content_list_tables_have_nested_content": true,
+    "content_list_tables_have_bbox": true,
+    "content_list_items_have_bbox": true,
+    "content_list_table_html_tag_totals": {
+      "tr": 80,
+      "td": 387,
+      "th": 0
+    },
+    "content_list_tables_with_image_source": 0,
+    "table_numbers_detected": [
+      "Table1",
+      "Table2",
+      "Table3",
+      "Table4",
+      "Table5",
+      "Table6",
+      "Table7",
+      "表1",
+      "表2",
+      "表3",
+      "表4",
+      "表5",
+      "表6",
+      "表7"
+    ],
+    "feasibility": "OK: bbox 可得，Table IR 可行（adapter 只需别丢结构）"
+  }
+}
