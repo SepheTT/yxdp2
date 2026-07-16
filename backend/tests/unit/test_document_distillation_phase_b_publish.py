@@ -498,18 +498,16 @@ class DocumentDistillationPhaseBPublishTest(unittest.TestCase):
         self.assertIsNone(fetch_one(self.conn, "SELECT version_id FROM distilled_document_versions WHERE run_id=%s", (self.run_id,)))
 
     def test_coverage_candidate_mapping_drift_blocks_before_version(self) -> None:
-        unit = dict(self.coverage["units"][0])
-        unit["candidate_item_ids_json"] = [f"missing-workbench-{self.token}"]
         drifted = finalize_coverage_ledger(
             {
                 "schema_version": self.coverage["schema_version"],
                 "parse_run_id": self.parse_run_id,
                 "units": [
-                    unit,
-                    *[
-                        dict(value)
-                        for value in self.coverage["units"][1:]
-                    ],
+                    {
+                        **dict(value),
+                        "candidate_item_ids_json": [f"missing-workbench-{self.token}"],
+                    }
+                    for value in self.coverage["units"]
                 ],
             }
         )
@@ -517,6 +515,39 @@ class DocumentDistillationPhaseBPublishTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "distilled_publish_coverage_item_drift"):
             self._publish()
         self.assertIsNone(fetch_one(self.conn, "SELECT version_id FROM distilled_document_versions WHERE run_id=%s", (self.run_id,)))
+
+    def test_rejected_coverage_candidates_do_not_block_accepted_subset(self) -> None:
+        rejected_id = f"rejected-workbench-{self.token}"
+        reviewed = finalize_coverage_ledger(
+            {
+                "schema_version": self.coverage["schema_version"],
+                "parse_run_id": self.parse_run_id,
+                "units": [
+                    {
+                        **dict(value),
+                        "candidate_item_ids_json": [
+                            self.workbench_item_id,
+                            rejected_id,
+                        ],
+                    }
+                    for value in self.coverage["units"]
+                ],
+            }
+        )
+        self._persist_coverage(reviewed)
+        result = self._publish()
+        self.assertEqual(1, result["accepted_count"])
+        approved = fetch_one(
+            self.conn,
+            """SELECT normalized_payload_json
+               FROM knowledge_items
+               WHERE collection_id=%s AND review_status='approved' AND stale IS FALSE""",
+            (result["collection_id"],),
+        )
+        self.assertEqual(
+            self.workbench_item_id,
+            json.loads(approved["normalized_payload_json"])["_workbench"]["workbench_item_id"],
+        )
 
     def test_regression_gate_uses_only_the_four_planned_dimensions(self) -> None:
         diff = publish._coverage_regression(  # noqa: SLF001 - Phase B contract
