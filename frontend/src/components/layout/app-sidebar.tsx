@@ -74,7 +74,7 @@ export function AppSidebar() {
       <SidebarHeader>
         <div className='flex items-center gap-2 px-2 py-1.5'>
           <Link href="/" className="flex min-w-0 items-center gap-2">
-            <div className='flex size-7 items-center justify-center rounded-sm border border-sidebar-border bg-surface-raised text-[11px] font-semibold text-primary shadow-sm'>
+            <div className='flex size-7 items-center justify-center rounded-sm border border-[rgba(224,169,72,0.34)] bg-[rgba(224,169,72,0.14)] text-[11px] font-semibold text-[#E9B667] shadow-sm'>
               M
             </div>
             <span className='truncate text-nav font-semibold text-sidebar-accent-foreground group-data-[collapsible=icon]:hidden'>
@@ -85,7 +85,7 @@ export function AppSidebar() {
             type='button'
             variant='ghost'
             size='icon'
-            className='ml-auto size-7 text-muted-foreground hover:bg-sidebar-accent group-data-[collapsible=icon]:hidden'
+            className='ml-auto size-7 text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground group-data-[collapsible=icon]:hidden'
             onClick={handleSidebarModeToggle}
             title='精简侧边栏'
             aria-label='精简侧边栏'
@@ -98,7 +98,7 @@ export function AppSidebar() {
             type='button'
             variant='ghost'
             size='icon'
-            className='size-7 text-muted-foreground hover:bg-sidebar-accent'
+            className='size-7 text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground'
             onClick={handleSidebarModeToggle}
             title='展开侧边栏'
             aria-label='展开侧边栏'
@@ -119,7 +119,7 @@ export function AppSidebar() {
               type="button"
               className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-sidebar-accent transition-colors outline-none"
             >
-              <div className="flex size-7 shrink-0 items-center justify-center rounded-full border border-sidebar-border bg-surface-raised text-sidebar-foreground">
+              <div className="flex size-7 shrink-0 items-center justify-center rounded-full border border-sidebar-border bg-[rgba(148,178,214,0.14)] text-sidebar-foreground">
                 <User className="size-4" />
               </div>
               <span className="text-caption text-sidebar-foreground truncate group-data-[collapsible=icon]:hidden">

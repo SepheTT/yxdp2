@@ -17,36 +17,36 @@
 
 /* ─── Design Tokens ──────────────────────────────────────────────── */
 :root {
-  /* --- Core surfaces --- */
-  --background: #F4F6F8;
-  --foreground: #20242A;
+  /* --- Core surfaces — mist-blue canvas · ice-white panels --- */
+  --background: #EEF4FB;
+  --foreground: #0F1C2E;
   --card: #ffffff;
-  --card-foreground: #20242A;
+  --card-foreground: #0F1C2E;
   --popover: #ffffff;
-  --popover-foreground: #20242A;
+  --popover-foreground: #0F1C2E;
 
-  /* --- Primary command — titanium graphite --- */
-  --primary: #41505D;
+  /* --- Primary command — cobalt / electric blue --- */
+  --primary: #1B5FE0;
   --primary-foreground: #ffffff;
 
-  /* --- Secondary / muted / accent --- */
-  --secondary: #EEF2F5;
-  --secondary-foreground: #20242A;
-  --muted: #EEF2F5;
-  --muted-foreground: #68717D;
-  --accent: #EEF2F5;
-  --accent-foreground: #20242A;
+  /* --- Secondary / muted / accent — blue-tinted --- */
+  --secondary: #E7EFFA;
+  --secondary-foreground: #0F1C2E;
+  --muted: #E7EFFA;
+  --muted-foreground: #5A6B82;
+  --accent: #E4EEFB;
+  --accent-foreground: #0F1C2E;
 
   /* --- Destructive --- */
   --destructive: #EF4444;
 
-  /* --- Borders — satin silver --- */
-  --border: rgba(184, 195, 207, 0.62);
-  --border-faint: rgba(205, 213, 222, 0.58);
-  --border-muted: rgba(184, 195, 207, 0.72);
-  --border-loud: #AEB8C4;
-  --input: #DCE3EA;
-  --ring: #18B7C8;
+  /* --- Borders — blue-gray satin --- */
+  --border: rgba(148, 170, 200, 0.55);
+  --border-faint: rgba(163, 183, 210, 0.46);
+  --border-muted: rgba(148, 170, 200, 0.68);
+  --border-loud: #9DB0CC;
+  --input: #D3E0EE;
+  --ring: #2BB8CE;
 
   /* --- Border radius (adjusted for density) --- */
   --radius: 12px;
@@ -61,26 +61,27 @@
   --chart-4: #F59E0B;
   --chart-5: #64748B;
 
-  /* --- Sidebar — light titanium --- */
-  --sidebar: #E9EDF2;
-  --sidebar-foreground: #56616E;
-  --sidebar-primary: #0EA5B7;
-  --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: rgba(255, 255, 255, 0.66);
-  --sidebar-accent-foreground: #20242A;
-  --sidebar-border: rgba(184, 195, 207, 0.55);
-  --sidebar-ring: #18B7C8;
+  /* --- Sidebar — dark ink-blue shell --- */
+  --sidebar: #0C2743;
+  --sidebar-foreground: rgba(214, 227, 243, 0.75);
+  --sidebar-foreground-muted: rgba(214, 227, 243, 0.5);
+  --sidebar-primary: #33C6DD;
+  --sidebar-primary-foreground: #062033;
+  --sidebar-accent: rgba(59, 130, 246, 0.22);
+  --sidebar-accent-foreground: #F3F8FE;
+  --sidebar-border: rgba(150, 180, 216, 0.18);
+  --sidebar-ring: #33C6DD;
 
   /* --- Extended palette --- */
-  --content-bg: #F4F6F8;
+  --content-bg: #EEF4FB;
   --surface: #ffffff;
-  --surface-raised: #FBFCFD;
-  --surface-subtle: #EEF2F5;
-  --surface-hover: rgba(65, 80, 93, 0.045);
+  --surface-raised: #F4F8FE;
+  --surface-subtle: #E7EFFA;
+  --surface-hover: rgba(27, 95, 224, 0.055);
 
-  --text-primary: #20242A;
-  --text-secondary: #68717D;
-  --text-tertiary: #98A1AD;
+  --text-primary: #0F1C2E;
+  --text-secondary: #5A6B82;
+  --text-tertiary: #92A1B5;
   --text-inverse: #ffffff;
 
   --accent-color: #0EA5B7;
@@ -106,19 +107,20 @@
   --info-bg: rgba(59, 130, 246, 0.08);
   --info-border: rgba(59, 130, 246, 0.2);
 
-  --accent-purple: #8B5CF6;
-  --accent-purple-fg: #7C3AED;
-  --accent-purple-bg: rgba(139, 92, 246, 0.08);
-  --accent-purple-border: rgba(139, 92, 246, 0.2);
+  /* Purple → deep indigo (mature, no lavender) */
+  --accent-purple: #4F46E5;
+  --accent-purple-fg: #4338CA;
+  --accent-purple-bg: rgba(79, 70, 229, 0.08);
+  --accent-purple-border: rgba(79, 70, 229, 0.2);
 
   /* Spacing */
   --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px;
   --sp-5: 20px; --sp-6: 24px; --sp-8: 32px; --sp-10: 40px; --sp-12: 48px;
 
-  /* Shadow — porcelain material depth */
-  --shadow-sm: 0 1px 2px rgba(31, 41, 55, 0.05), 0 0 0 1px rgba(255, 255, 255, 0.5) inset;
-  --shadow: 0 10px 28px rgba(31, 41, 55, 0.07);
-  --shadow-lg: 0 18px 48px rgba(31, 41, 55, 0.12);
+  /* Shadow — cool blue material depth */
+  --shadow-sm: 0 1px 2px rgba(15, 42, 80, 0.06), 0 0 0 1px rgba(255, 255, 255, 0.55) inset;
+  --shadow: 0 10px 28px rgba(15, 42, 80, 0.08);
+  --shadow-lg: 0 18px 48px rgba(15, 42, 80, 0.14);
 
   /* Font */
   --font-sans: var(--font-space-grotesk), -apple-system, BlinkMacSystemFont,
@@ -197,10 +199,10 @@
   --info-bg: rgba(59, 130, 246, 0.1);
   --info-border: rgba(59, 130, 246, 0.25);
 
-  --accent-purple: #a78bfa;
-  --accent-purple-fg: #c4b5fd;    /* violet-300 ≈ 7.8:1 on #0a0a0a */
-  --accent-purple-bg: rgba(167, 139, 250, 0.1);
-  --accent-purple-border: rgba(167, 139, 250, 0.25);
+  --accent-purple: #818cf8;
+  --accent-purple-fg: #a5b4fc;    /* indigo-300 — deep-indigo family, no lavender */
+  --accent-purple-bg: rgba(129, 140, 248, 0.1);
+  --accent-purple-border: rgba(129, 140, 248, 0.25);
 
   --border-color: var(--border);
 }

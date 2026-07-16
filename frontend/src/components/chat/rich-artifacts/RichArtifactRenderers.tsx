@@ -14,7 +14,7 @@ type RichArtifactRendererProps = {
 
 type RendererComponent = (props: RichArtifactRendererProps) => React.ReactElement;
 
-const PALETTE = ["#2563eb", "#16a34a", "#f59e0b", "#dc2626", "#7c3aed", "#0891b2"];
+const PALETTE = ["#2563eb", "#16a34a", "#f59e0b", "#dc2626", "#4338ca", "#0891b2"];
 const SOFT_GRID = "#e2e8f0";
 const AXIS = "#94a3b8";
 

@@ -49,6 +49,7 @@ const config: Config = {
         sidebar: {
           DEFAULT: "var(--sidebar)",
           foreground: "var(--sidebar-foreground)",
+          "foreground-muted": "var(--sidebar-foreground-muted)",
           primary: "var(--sidebar-primary)",
           "primary-foreground": "var(--sidebar-primary-foreground)",
           accent: "var(--sidebar-accent)",

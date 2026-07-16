@@ -33,7 +33,7 @@ export function Header({ className, fixed, breadcrumbs, children, ...props }: He
   return (
     <header
       className={cn(
-        'flex h-[60px] shrink-0 items-center gap-2 border-b border-border-faint bg-[rgba(255,255,255,0.84)] backdrop-blur-xl transition-[width,height] ease-linear dark:bg-[rgba(48,55,65,0.84)]',
+        'flex h-[60px] shrink-0 items-center gap-2 border-b border-border-faint bg-[rgba(247,251,255,0.85)] backdrop-blur-xl transition-[width,height] ease-linear dark:bg-[rgba(48,55,65,0.84)]',
         fixed && 'sticky top-0 z-50',
         className
       )}
