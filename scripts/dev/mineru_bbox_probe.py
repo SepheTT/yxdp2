@@ -108,6 +108,25 @@ def _as_str_list(value: Any) -> list[str]:
     return []
 
 
+def _nested_content_strings(value: Any) -> list[str]:
+    if isinstance(value, str) and value:
+        return [value]
+    if isinstance(value, list):
+        return [
+            text
+            for item in value
+            for text in _nested_content_strings(item)
+        ]
+    if isinstance(value, dict):
+        return [
+            text
+            for key in ("content", "text", "value")
+            if key in value
+            for text in _nested_content_strings(value[key])
+        ]
+    return []
+
+
 def _table_content(item: dict[str, Any]) -> dict[str, Any]:
     content = item.get("content")
     return content if isinstance(content, dict) else {}
@@ -126,8 +145,10 @@ def _table_captions(item: dict[str, Any]) -> list[str]:
     values: list[str] = []
     for source in (content, item):
         for key in ("table_caption", "caption"):
-            values.extend(_as_str_list(source.get(key)))
-    return values
+            raw = source.get(key)
+            values.extend(_as_str_list(raw))
+            values.extend(_nested_content_strings(raw))
+    return list(dict.fromkeys(values))
 
 
 def _html_tag_counts(html: str) -> dict[str, int]:
