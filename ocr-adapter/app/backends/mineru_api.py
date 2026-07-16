@@ -34,6 +34,7 @@ from app.backends.mineru_common import (  # re-export: keep module-level symbols
     _ordered_pages,
     _html_to_text,
     _TextOnlyHtmlParser,
+    extract_structured_content,
 )
 from app.config import Settings
 from app.models.schemas import LayoutParsingRequest, LayoutParsingResponse
@@ -330,6 +331,7 @@ def _normalize_zip_output(
             "data_id": data_id,
             "content_list_version": content_list_version,
         },
+        "structured_content": extract_structured_content(content_list, content_list_version=content_list_version),
         "usage": {},
         "request_id": request_id,
     }
@@ -382,6 +384,12 @@ def _read_markdown(members: dict[str, bytes]) -> str:
 
 
 def _read_content_list(members: dict[str, bytes]) -> tuple[Any, str]:
+    v2_names = [
+        name for name in members
+        if PurePosixPath(name).name.lower().endswith("content_list_v2.json")
+    ]
+    if v2_names:
+        return _json_member(members[sorted(v2_names)[0]], "content_list_v2.json"), "v2"
     legacy_names = [
         name for name in members
         if PurePosixPath(name).name.lower().endswith("content_list.json")
@@ -389,12 +397,6 @@ def _read_content_list(members: dict[str, bytes]) -> tuple[Any, str]:
     ]
     if legacy_names:
         return _json_member(members[sorted(legacy_names)[0]], "content_list.json"), "legacy"
-    v2_names = [
-        name for name in members
-        if PurePosixPath(name).name.lower().endswith("content_list_v2.json")
-    ]
-    if v2_names:
-        return _json_member(members[sorted(v2_names)[0]], "content_list_v2.json"), "v2"
     raise OcrBackendError(502, "mineru_content_list_missing", "MinerU zip missing content_list.json and content_list_v2.json")
 
 

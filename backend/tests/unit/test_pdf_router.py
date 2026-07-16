@@ -108,6 +108,21 @@ class TestPdfRouter(unittest.TestCase):
         )
         self.assertEqual(result.parse_sources, ["force_vlm_ocr"])
 
+    @patch("app.parsing.pdf_router._is_router_enabled", return_value=True)
+    @patch("app.parsing.pdf_router._route_vlm_ocr")
+    def test_strategy_mineru_table_first_requires_all_pages(self, mock_vlm, mock_enabled):
+        from app.parsing.pdf_router import parse_pdf_routed
+
+        mock_vlm.return_value = _make_parse_result(parse_sources=["force_vlm_ocr"])
+        parse_pdf_routed(Path("/tmp/test.pdf"), parse_strategy="mineru_table_first")
+
+        mock_vlm.assert_called_once_with(
+            Path("/tmp/test.pdf"),
+            vlm_page_limit_mode="fail",
+            trace_context=None,
+            force_all_pages=True,
+        )
+
     @patch("app.parsing.pdf_router._is_router_enabled", return_value=False)
     @patch("app.parsing.fast_parser.parse_pdf_fast")
     def test_force_vlm_ocr_router_disabled_fails_closed(self, mock_fast, mock_enabled):
@@ -823,6 +838,133 @@ class TestSelectiveVlmOcrParser(unittest.TestCase):
         self.assertEqual(result.ocr_pages, 2)
         self.assertEqual(result.parse_sources, ["force_vlm_ocr"])
         self.assertEqual([page["source"] for page in result.pages], ["vlm_ocr", "vlm_ocr"])
+
+    def test_force_vlm_ocr_preserves_and_remaps_batch_structured_content(self):
+        import sys
+        from app.parsing.vlm_ocr_parser import _OcrBatchOutput, parse_pdf_with_vlm
+
+        pages = [self._page(""), self._page("")]
+        structured = {
+            "schema_version": "mineru_structured_content/v1",
+            "pages": [{"page_idx": 0, "items": []}],
+            "tables": [{"item_id": "table-1", "page_idx": 0, "order_index": 1, "content": {"html": "<table/>"}}],
+            "pagination_mode": "content_list_fallback",
+            "fallback_reason": "ordered_coverage_below_threshold",
+            "pagination_trusted": False,
+        }
+        output = _OcrBatchOutput(["第一页 OCR 文本", "第二页 OCR 文本"], structured)
+        with patch("app.parsing.vlm_ocr_parser.get_settings", return_value=self._settings()), \
+             patch.dict(sys.modules, {"fitz": self._fitz_module(pages)}), \
+             patch("app.parsing.vlm_ocr_parser._ocr_batch", return_value=output):
+            result = parse_pdf_with_vlm(Path("/tmp/text.pdf"), force_all_pages=True)
+
+        self.assertEqual(result.metadata["structured_content"]["table_count"], 1)
+        self.assertEqual(result.metadata["structured_content"]["tables"][0]["page_idx"], 0)
+        self.assertEqual(result.metadata["structured_content"]["tables"][0]["page_idx_source"], "batch_remap")
+        self.assertFalse(result.metadata["structured_content"]["pagination_trusted"])
+        self.assertEqual(
+            result.metadata["structured_content"]["fallback_reasons"],
+            ["ordered_coverage_below_threshold"],
+        )
+
+    def test_malformed_structured_page_index_does_not_crash_ocr_text_parse(self):
+        import sys
+        from app.parsing.vlm_ocr_parser import _OcrBatchOutput, parse_pdf_with_vlm
+
+        pages = [self._page("")]
+        malformed = {
+            "schema_version": "mineru_structured_content/v1",
+            "pages": [{"page_idx": "not-an-index", "items": []}],
+            "tables": [],
+        }
+        output = _OcrBatchOutput(["OCR 正文"], malformed)
+        with patch("app.parsing.vlm_ocr_parser.get_settings", return_value=self._settings()), \
+             patch.dict(sys.modules, {"fitz": self._fitz_module(pages)}), \
+             patch("app.parsing.vlm_ocr_parser._ocr_batch", return_value=output):
+            result = parse_pdf_with_vlm(Path("/tmp/text.pdf"), force_all_pages=True)
+
+        self.assertEqual(result.parse_status, "success")
+        self.assertEqual(result.pages[0]["text"], "OCR 正文")
+        self.assertFalse((result.metadata or {}).get("structured_content"))
+
+    def test_recursive_structured_merge_uses_physical_page_count_for_sparse_second_half(self):
+        from app.parsing.vlm_ocr_parser import _merge_batch_structured_content
+
+        first = {
+            "schema_version": "mineru_structured_content/v1",
+            "pages": [{"page_idx": 0, "items": []}],
+            "tables": [],
+        }
+        second = {
+            "schema_version": "mineru_structured_content/v1",
+            "pages": [{"page_idx": 1, "items": []}],
+            "tables": [],
+        }
+
+        merged = _merge_batch_structured_content(
+            first,
+            second,
+            first_page_count=1,
+            second_page_count=2,
+        )
+
+        self.assertEqual([page["page_idx"] for page in merged["pages"]], [0, 2])
+
+    def test_recursive_structured_merge_preserves_plural_pagination_modes(self):
+        from app.parsing.vlm_ocr_parser import _merge_batch_structured_content
+
+        first = {
+            "schema_version": "mineru_structured_content/v1",
+            "pages": [{"page_idx": 0, "items": []}],
+            "tables": [],
+            "pagination_modes": ["explicit_page_idx", "page_container"],
+        }
+        second = {
+            "schema_version": "mineru_structured_content/v1",
+            "pages": [{"page_idx": 0, "items": []}],
+            "tables": [],
+            "pagination_mode": "content_list_fallback",
+        }
+
+        merged = _merge_batch_structured_content(
+            first,
+            second,
+            first_page_count=1,
+            second_page_count=1,
+        )
+
+        self.assertEqual(
+            merged["pagination_modes"],
+            ["content_list_fallback", "explicit_page_idx", "page_container"],
+        )
+
+    def test_recursive_structured_merge_discards_bad_sidecar_without_raising(self):
+        from app.parsing.vlm_ocr_parser import _merge_batch_structured_content, _remap_structured_content
+
+        first = {
+            "schema_version": "mineru_structured_content/v1",
+            "pages": [{"page_idx": 0, "items": []}],
+            "tables": [],
+        }
+        malformed_second = {
+            "schema_version": "mineru_structured_content/v1",
+            "pages": [{"page_idx": "bad", "items": []}],
+            "tables": [],
+        }
+
+        merged = _merge_batch_structured_content(
+            first,
+            malformed_second,
+            first_page_count=1,
+            second_page_count=1,
+        )
+
+        self.assertEqual([page["page_idx"] for page in merged["pages"]], [0])
+        self.assertFalse(merged["pagination_trusted"])
+        self.assertIn("structured_page_idx_invalid", merged["fallback_reasons"])
+        remapped_again = _remap_structured_content(merged, [10])
+        self.assertFalse(remapped_again["pagination_trusted"])
+        self.assertIn("structured_page_idx_invalid", remapped_again["fallback_reasons"])
 
     def test_force_vlm_ocr_batches_large_documents_conservatively(self):
         from app.parsing.vlm_ocr_parser import _split_batches

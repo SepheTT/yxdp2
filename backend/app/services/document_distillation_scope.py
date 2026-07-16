@@ -8,7 +8,14 @@ from typing import Any, Iterable
 
 
 SCOPE_ARTIFACT_MODE = "scope_driven_v1"
-DEFAULT_EXCLUDED_ROLES = {"bibliography", "metadata", "methodology"}
+DEFAULT_EXCLUDED_ROLES = {
+    "bibliography",
+    "metadata",
+    "methodology",
+    "header",
+    "footer",
+    "unmapped_source_text",
+}
 ELIGIBLE_ROLES = {"recommendation", "explanatory_body", "table_candidate", "definition", "other"}
 TERMINAL_STATUSES = {
     "extracted",
@@ -64,6 +71,8 @@ def _boundary_id(parent_id: str, start: int, role: str, label: str) -> str:
 
 def _looks_metadata(text: str) -> bool:
     compact = re.sub(r"\s+", "", text)
+    if len(compact) > 600:
+        return False
     return any(marker in compact for marker in _METADATA_MARKERS)
 
 
@@ -91,6 +100,8 @@ def _heading_matches(text: str) -> list[dict[str, Any]]:
         )
     for match in _SECTION_RE.finditer(text):
         label_text = match.group(2).strip()
+        if len(label_text) > 32 or re.search(r"[。！？；，,]", label_text):
+            continue
         role = "methodology" if re.search(r"指南(?:制订|制定)过程|方法学|文献检索|外部评审|指南传播", label_text) else "explanatory_body"
         matches.append(
             {
@@ -112,9 +123,18 @@ def _heading_matches(text: str) -> list[dict[str, Any]]:
 
 def build_structure_artifacts(packet: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     source_id = str(packet.get("source_id") or "")
+    packet_blocks = list(packet.get("blocks") or [])
     raw_blocks = sorted(
-        list(packet.get("blocks") or []),
+        [value for value in packet_blocks if value.get("role_hint") != "table_candidate"],
         key=lambda value: (int(value.get("page_no") or 0), str(value.get("locator") or "")),
+    ) + sorted(
+        [value for value in packet_blocks if value.get("role_hint") == "table_candidate"],
+        key=lambda value: (
+            str((value.get("source_ref") or {}).get("table_id") or ""),
+            int((value.get("source_ref") or {}).get("row_index") or 0),
+            int(value.get("page_no") or 0),
+            str(value.get("locator") or ""),
+        ),
     )
     structural_blocks: list[dict[str, Any]] = []
     nodes: list[dict[str, Any]] = []
@@ -123,6 +143,7 @@ def build_structure_artifacts(packet: dict[str, Any]) -> tuple[dict[str, Any], d
     bibliography_node_id = ""
     in_bibliography = False
     methodology_ordinal = ""
+    active_table_id = ""
 
     def new_node(role: str, label: str, ordinal: str, seed: str, confidence: str) -> dict[str, Any]:
         node_id = _node_id(source_id, role, label, ordinal, seed)
@@ -169,10 +190,13 @@ def build_structure_artifacts(packet: dict[str, Any]) -> tuple[dict[str, Any], d
             "paragraph_id": f"{raw.get('paragraph_id') or raw['block_id']}:{start}-{end}",
             "locator": f"{raw.get('locator') or ''};chars:{start}-{end}",
             "block_kind": raw.get("block_kind") or "text_segment",
+            "role_hint": raw.get("role_hint") or "body",
             "source_role": role,
             "text": text,
             "block_hash": sha256_uri(text),
         }
+        if isinstance(raw.get("source_ref"), dict):
+            block["source_ref"] = dict(raw["source_ref"])
         structural_blocks.append(block)
         node = nodes_by_id.get(owner_id)
         if node is None:
@@ -190,6 +214,39 @@ def build_structure_artifacts(packet: dict[str, Any]) -> tuple[dict[str, Any], d
         text = str(raw.get("text") or "")
         if not text:
             continue
+        role_hint = str(raw.get("role_hint") or "")
+        if role_hint in {"header", "footer"}:
+            append_segment(raw, 0, len(text), role_hint, role_hint, "", "", "deterministic")
+            continue
+        if role_hint == "unmapped_source_text":
+            node_id = append_segment(
+                raw,
+                0,
+                len(text),
+                role_hint,
+                "unmapped structured-page text",
+                "",
+                "",
+                "flat_fallback",
+            )
+            nodes_by_id[node_id]["status"] = "needs_structure_review"
+            continue
+        if role_hint == "table_candidate":
+            source_ref = raw.get("source_ref") if isinstance(raw.get("source_ref"), dict) else {}
+            table_id = str(source_ref.get("table_id") or "")
+            owner_id = active_node_id if table_id and table_id == active_table_id else ""
+            active_node_id = append_segment(
+                raw,
+                0,
+                len(text),
+                "table_candidate",
+                f"Table {table_id or raw.get('block_id')}",
+                "",
+                owner_id,
+                "deterministic",
+            )
+            active_table_id = table_id
+            continue
         if in_bibliography:
             bibliography_node_id = append_segment(
                 raw,
@@ -202,6 +259,7 @@ def build_structure_artifacts(packet: dict[str, Any]) -> tuple[dict[str, Any], d
             )
             continue
 
+        active_table_id = ""
         headings = _heading_matches(text)
         positions = [int(value["start"]) for value in headings]
         if not headings:
@@ -339,7 +397,13 @@ def build_structure_units(
         parent = nodes_by_id.get(str(node.get("parent_id") or ""))
         if parent and parent.get("role") == "clinical_question":
             context_ids = [str(value) for value in parent.get("structural_block_ids") or []]
-        blocks = [blocks_by_id[value] for value in [*context_ids, *block_ids] if value in blocks_by_id]
+        if node.get("role") == "table_candidate":
+            context_ids.extend(
+                block_id
+                for block_id in block_ids
+                if blocks_by_id.get(block_id, {}).get("block_kind") in {"table_caption", "table_footnote"}
+            )
+        context_ids = list(dict.fromkeys(context_ids))
         fragments = [fragment for block_id in block_ids for fragment in build_evidence_fragments(blocks_by_id[block_id])]
         groups: list[list[dict[str, Any]]] = []
         current: list[dict[str, Any]] = []
@@ -357,6 +421,9 @@ def build_structure_units(
         groups = groups or [[]]
         for child_index, group in enumerate(groups, start=1):
             fragment_ids = [str(value["evidence_span_id"]) for value in group]
+            evidence_block_ids = list(dict.fromkeys(str(value["source_block_id"]) for value in group))
+            visible_block_ids = list(dict.fromkeys([*context_ids, *evidence_block_ids]))
+            blocks = [blocks_by_id[value] for value in visible_block_ids if value in blocks_by_id]
             unit_id = sha256_uri(
                 f"{manifest.get('source_file_sha256')}|{scope['scope_hash']}|{node_id}|{child_index}|{'|'.join(fragment_ids)}|{manifest.get('prompt_version')}"
             )
@@ -372,7 +439,7 @@ def build_structure_units(
                     "label": node.get("label"),
                     "block_ids": [block["block_id"] for block in blocks],
                     "context_block_ids": context_ids,
-                    "evidence_block_ids": block_ids,
+                    "evidence_block_ids": evidence_block_ids,
                     "evidence_fragment_ids": fragment_ids,
                     "page_numbers": sorted({int(block.get("page_no") or 0) for block in blocks if int(block.get("page_no") or 0) > 0}),
                     "character_count": context_chars + evidence_chars,

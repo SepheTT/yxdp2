@@ -17,6 +17,7 @@ from app.backends.mineru_common import (
     _READY_STATES,
     _content_list_to_pages,
     _decode_pdf_data_uri,
+    extract_structured_content,
     _get_str,
     _response_json,
 )
@@ -62,6 +63,7 @@ class MineruSelfhostBackend:
                     "physical_page_count": page_count,
                     **mode_info,
                 },
+                "structured_content": _structured_content(content_list, mode_info),
                 "usage": {},
                 "request_id": request_id,
             }
@@ -222,6 +224,32 @@ def _parse_content_list(content_list: Any) -> Any:
         except (ValueError, TypeError):
             return None
     return content_list
+
+
+def _structured_content(content_list: Any, mode_info: dict[str, Any]) -> dict[str, Any] | None:
+    parsed = _parse_content_list(content_list)
+    if parsed is None:
+        return None
+    version = "v2" if _looks_like_v2_content_list(parsed) else "legacy"
+    structured = extract_structured_content(parsed, content_list_version=version)
+    structured["pagination_mode"] = mode_info.get("pagination_mode")
+    structured["fallback_reason"] = mode_info.get("fallback_reason")
+    structured["pagination_trusted"] = bool(
+        mode_info.get("pagination_mode") == "content_list" and not mode_info.get("fallback_reason")
+    )
+    return structured
+
+
+def _looks_like_v2_content_list(value: Any) -> bool:
+    if isinstance(value, dict):
+        if isinstance(value.get("content"), dict):
+            return True
+        if any(isinstance(value.get(key), list) for key in ("pages", "items", "paragraphs", "elements")):
+            return True
+        return any(_looks_like_v2_content_list(child) for child in value.values() if isinstance(child, (dict, list)))
+    if isinstance(value, list):
+        return any(_looks_like_v2_content_list(child) for child in value)
+    return False
 
 
 def _content_list_pages(content_list: Any) -> list[str] | None:

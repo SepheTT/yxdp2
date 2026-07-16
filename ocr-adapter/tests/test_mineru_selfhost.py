@@ -11,7 +11,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import fitz
 
 from app.backends.base import OcrBackendError
-from app.backends.mineru_selfhost import MineruSelfhostBackend, _build_layout_details
+from app.backends.mineru_selfhost import MineruSelfhostBackend, _build_layout_details, _structured_content
 from app.models.schemas import LayoutParsingRequest
 
 _BASE_ENV = {
@@ -61,6 +61,48 @@ def _client_cm(post_resp, get_side_effect):
 
 
 class SelfhostCallTest(unittest.TestCase):
+    def test_flat_v2_list_preserves_nested_text_and_table_structure(self):
+        structured = _structured_content(
+            [
+                {"type": "text", "page_idx": 0, "content": {"text": "正文内容"}},
+                {
+                    "type": "table",
+                    "page_idx": 0,
+                    "bbox": [1, 2, 30, 40],
+                    "content": {
+                        "html": "<table><tr><td>A</td></tr></table>",
+                        "table_caption": ["表 1"],
+                    },
+                },
+            ],
+            {},
+        )
+        self.assertEqual(structured["content_list_version"], "v2")
+        self.assertEqual(structured["pages"][0]["items"][0]["content"]["text"], "正文内容")
+        self.assertIn("<table>", structured["tables"][0]["content"]["html"])
+        page_items = structured["pages"][0]["items"]
+        self.assertEqual([item["order_index"] for item in page_items], [0, 1])
+        self.assertEqual(len({item["item_id"] for item in page_items}), 2)
+
+    def test_structured_content_marks_only_validated_pagination_as_trusted(self):
+        content_list = [{"type": "text", "page_index": 0, "content": {"text": "正文内容"}}]
+        trusted = _structured_content(
+            content_list,
+            {"pagination_mode": "content_list", "fallback_reason": None},
+        )
+        fallback = _structured_content(
+            content_list,
+            {
+                "pagination_mode": "content_list_fallback",
+                "fallback_reason": "ordered_coverage_below_threshold",
+            },
+        )
+
+        self.assertTrue(trusted["pagination_trusted"])
+        self.assertFalse(fallback["pagination_trusted"])
+        self.assertEqual(fallback["fallback_reason"], "ordered_coverage_below_threshold")
+        self.assertEqual(trusted["pages"][0]["items"][0]["page_idx_source"], "explicit")
+
     def test_multipage_md_only_builds_n_pages(self):
         s = _settings()
         backend = MineruSelfhostBackend(s)

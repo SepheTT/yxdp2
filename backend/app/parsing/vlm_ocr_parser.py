@@ -15,7 +15,9 @@ import logging
 import os
 import tempfile
 import time
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import httpx
 
@@ -33,6 +35,12 @@ _TRACE_CONTEXT_SENSITIVE_KEY_PARTS = ("token", "key", "password", "secret")
 _FORCE_OCR_MAX_TOLERATED_FAILED_PAGES = 1
 _API_RETRY_STATUS_CODES = {429, 502, 503, 504}
 _API_RETRY_DELAYS_SECONDS = (2.0, 6.0, 12.0)
+
+
+@dataclass
+class _OcrBatchOutput:
+    texts: list[str]
+    structured_content: dict[str, Any] | None = None
 
 
 def _positive_int_env(name: str, default: int) -> int:
@@ -98,6 +106,9 @@ def parse_pdf_with_vlm(
 
         ocr_ok = 0
         ocr_fail = 0
+        structured_tables: list[dict[str, Any]] = []
+        structured_pages: list[dict[str, Any]] = []
+        structured_quality_payloads: list[dict[str, Any]] = []
         if ocr_needed:
             s = get_settings()
             if not (s.vlm_ocr_enabled and s.vlm_ocr_internal_token):
@@ -129,7 +140,7 @@ def parse_pdf_with_vlm(
 
                 for batch_indices in _split_batches(pages_for_ocr):
                     try:
-                        texts = _ocr_batch(doc, batch_indices, path, trace_context=trace_context)
+                        batch_output = _ocr_batch(doc, batch_indices, path, trace_context=trace_context)
                     except Exception:
                         logger.warning(
                             "vlm_ocr_parser: OCR batch failed for %s (%d pages)",
@@ -141,6 +152,17 @@ def parse_pdf_with_vlm(
                         for idx in batch_indices:
                             page_results[idx]["source"] = "ocr_failed"
                         continue
+                    if isinstance(batch_output, _OcrBatchOutput):
+                        texts = batch_output.texts
+                        remapped = _safe_remap_structured_content(
+                            batch_output.structured_content,
+                            batch_indices,
+                        )
+                        structured_tables.extend(remapped.get("tables") or [])
+                        structured_pages.extend(remapped.get("pages") or [])
+                        structured_quality_payloads.append(remapped)
+                    else:
+                        texts = batch_output
                     texts = _retry_empty_ocr_pages_with_rotations(
                         doc,
                         batch_indices,
@@ -195,6 +217,19 @@ def parse_pdf_with_vlm(
             sources.append("vlm_ocr")
         if force_all_pages:
             sources = ["force_vlm_ocr"]
+        structured_content = None
+        if structured_tables or structured_pages:
+            structured_content = {
+                "schema_version": "mineru_structured_content/v1",
+                "content_list_version": "merged_batches",
+                "pages": sorted(structured_pages, key=lambda value: int(value.get("page_idx") or 0)),
+                "tables": sorted(
+                    structured_tables,
+                    key=lambda value: (int(value.get("page_idx") or 0), int(value.get("order_index") or 0)),
+                ),
+                "table_count": len(structured_tables),
+                **_merged_structured_quality(structured_quality_payloads),
+            }
         return ParseResult(
             text=full_text,
             pages=page_results,
@@ -204,6 +239,7 @@ def parse_pdf_with_vlm(
             parse_failed_pages=ocr_fail,
             skipped_pages=skipped_pages,
             parse_sources=sources,
+            metadata={"structured_content": structured_content} if structured_content else None,
         )
     finally:
         doc.close()
@@ -254,7 +290,7 @@ def _ocr_batch(
     original_path: Path,
     *,
     trace_context: dict | None = None,
-) -> list[str]:
+) -> _OcrBatchOutput:
     import fitz
 
     new_doc = fitz.open()
@@ -291,7 +327,15 @@ def _ocr_batch(
                 original_path,
                 trace_context=trace_context,
             )
-            return first + second
+            return _OcrBatchOutput(
+                texts=[*first.texts, *second.texts],
+                structured_content=_merge_batch_structured_content(
+                    first.structured_content,
+                    second.structured_content,
+                    first_page_count=len(first.texts),
+                    second_page_count=len(second.texts),
+                ),
+            )
         if file_size > _MAX_UPLOAD_BYTES:
             raise ValueError(f"Batch PDF too large: {file_size} bytes (limit {_MAX_UPLOAD_BYTES})")
 
@@ -316,12 +360,133 @@ def _ocr_batch(
             len(page_indices),
             sum(len(text) for text in texts),
         )
-        return texts
+        structured = (result.metadata or {}).get("structured_content") if result.metadata else None
+        return _OcrBatchOutput(texts=texts, structured_content=structured if isinstance(structured, dict) else None)
     finally:
         try:
             Path(tmp.name).unlink(missing_ok=True)
         except OSError:
             pass
+
+
+def _remap_structured_content(
+    structured_content: dict[str, Any] | None,
+    page_indices: list[int],
+) -> dict[str, Any]:
+    if not isinstance(structured_content, dict):
+        return {"pages": [], "tables": []}
+
+    def remap(item: dict[str, Any]) -> dict[str, Any]:
+        updated = dict(item)
+        raw_page = item.get("page_idx")
+        if isinstance(raw_page, bool) or not isinstance(raw_page, int):
+            raise ValueError("structured_page_idx_invalid")
+        local_page = int(raw_page)
+        if not 0 <= local_page < len(page_indices):
+            raise ValueError("structured_page_idx_out_of_range")
+        updated["page_idx"] = int(page_indices[local_page])
+        updated["page_idx_source"] = "batch_remap"
+        return updated
+
+    pages = []
+    for page in structured_content.get("pages") or []:
+        if not isinstance(page, dict):
+            continue
+        updated_page = remap(page)
+        updated_page["items"] = [remap(item) for item in page.get("items") or [] if isinstance(item, dict)]
+        pages.append(updated_page)
+    tables = [remap(table) for table in structured_content.get("tables") or [] if isinstance(table, dict)]
+    remapped = {"pages": pages, "tables": tables}
+    for key in (
+        "pagination_mode",
+        "pagination_modes",
+        "fallback_reason",
+        "fallback_reasons",
+        "pagination_trusted",
+        "content_list_version",
+    ):
+        if key in structured_content:
+            remapped[key] = structured_content.get(key)
+    return remapped
+
+
+def _merged_structured_quality(payloads: list[dict[str, Any]]) -> dict[str, Any]:
+    reported_trust = [payload.get("pagination_trusted") for payload in payloads if "pagination_trusted" in payload]
+    modes = sorted(
+        {
+            str(mode)
+            for payload in payloads
+            for mode in (
+                payload.get("pagination_modes")
+                if isinstance(payload.get("pagination_modes"), list)
+                else [payload.get("pagination_mode")]
+            )
+            if mode
+        }
+    )
+    reasons = sorted(
+        {
+            str(reason)
+            for payload in payloads
+            for reason in (
+                payload.get("fallback_reasons")
+                if isinstance(payload.get("fallback_reasons"), list)
+                else [payload.get("fallback_reason")]
+            )
+            if reason
+        }
+    )
+    quality: dict[str, Any] = {}
+    if reported_trust:
+        quality["pagination_trusted"] = all(value is True for value in reported_trust)
+    if modes:
+        quality["pagination_modes"] = modes
+    if reasons:
+        quality["fallback_reasons"] = reasons
+    return quality
+
+
+def _safe_remap_structured_content(
+    structured_content: dict[str, Any] | None,
+    page_indices: list[int],
+) -> dict[str, Any]:
+    try:
+        return _remap_structured_content(structured_content, page_indices)
+    except (TypeError, ValueError) as exc:
+        logger.warning("vlm_ocr_parser: discarding malformed structured OCR sidecar: %s", exc)
+        return {
+            "pages": [],
+            "tables": [],
+            "pagination_trusted": False,
+            "fallback_reasons": [str(exc) or "structured_page_idx_invalid"],
+        }
+
+
+def _merge_batch_structured_content(
+    first: dict[str, Any] | None,
+    second: dict[str, Any] | None,
+    *,
+    first_page_count: int,
+    second_page_count: int,
+) -> dict[str, Any] | None:
+    if not isinstance(first, dict) and not isinstance(second, dict):
+        return None
+    first_page_count = max(0, int(first_page_count))
+    second_page_count = max(0, int(second_page_count))
+    first_remapped = _safe_remap_structured_content(first, list(range(first_page_count)))
+    second_remapped = _safe_remap_structured_content(
+        second,
+        list(range(first_page_count, first_page_count + second_page_count)),
+    )
+    tables = [*first_remapped["tables"], *second_remapped["tables"]]
+    return {
+        "schema_version": "mineru_structured_content/v1",
+        "content_list_version": "merged_batches",
+        "pages": [*first_remapped["pages"], *second_remapped["pages"]],
+        "tables": tables,
+        "table_count": len(tables),
+        **_merged_structured_quality([first_remapped, second_remapped]),
+    }
 
 
 def _retry_empty_ocr_pages_with_rotations(
@@ -700,6 +865,10 @@ def _build_batch_result(
         parse_failed_pages=0,
         skipped_pages=skipped_pages,
         parse_sources=["vlm_ocr"],
+        metadata={
+            "ocr_backend_data_info": data_info,
+            "structured_content": data.get("structured_content") if isinstance(data.get("structured_content"), dict) else None,
+        },
     )
 
 

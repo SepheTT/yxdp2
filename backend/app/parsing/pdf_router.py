@@ -50,7 +50,7 @@ def parse_pdf_routed(
 
     Args:
         path: Path to the file to parse.
-        parse_strategy: Required. One of "fast", "vlm_ocr", "force_vlm_ocr".
+        parse_strategy: Required. One of "fast", "vlm_ocr", "force_vlm_ocr", "mineru_table_first".
         vlm_page_limit_mode: "fail" (default, KB) or "truncate" (review).
             Controls VLM OCR behavior when selected OCR pages exceed vlm_ocr_max_pages.
 
@@ -60,6 +60,7 @@ def parse_pdf_routed(
     - "fast": PyMuPDF text layer only, no OCR fallback.
     - "vlm_ocr": selective OCR adapter fallback for weak text-layer pages.
     - "force_vlm_ocr": every page must be parsed by the OCR adapter; no text-layer fallback.
+    - "mineru_table_first": every page must be parsed by the OCR adapter and preserve table structure.
     - "legacy" / "opendataloader" / "adaptive" / unknown: fail closed.
 
     Degradation:
@@ -75,7 +76,7 @@ def parse_pdf_routed(
         return _invalid_strategy_result(path, parse_strategy)
 
     if not _is_router_enabled():
-        if strategy == "force_vlm_ocr":
+        if strategy in {"force_vlm_ocr", "mineru_table_first"}:
             logger.warning("PDF engine router disabled; refusing force_vlm_ocr parse: %s", path.name)
             return _unavailable_force_ocr_result(path)
         from app.parsing.fast_parser import parse_pdf_fast
@@ -88,12 +89,12 @@ def parse_pdf_routed(
         from app.parsing.fast_parser import parse_pdf_fast
         return parse_pdf_fast(path)
 
-    if strategy in {"vlm_ocr", "force_vlm_ocr"}:
+    if strategy in {"vlm_ocr", "force_vlm_ocr", "mineru_table_first"}:
         return _route_vlm_ocr(
             path,
             vlm_page_limit_mode=vlm_page_limit_mode,
             trace_context=trace_context,
-            force_all_pages=(strategy == "force_vlm_ocr"),
+            force_all_pages=(strategy in {"force_vlm_ocr", "mineru_table_first"}),
         )
 
     return _invalid_strategy_result(path, parse_strategy)
@@ -104,7 +105,7 @@ def _normalize_strategy(parse_strategy: str | None) -> str | None:
     if strategy in {"legacy", "opendataloader", "adaptive"}:
         logger.warning("PDF parse_strategy=%s has been removed after P1-B strategy backfill", strategy)
         return None
-    if strategy in {"fast", "vlm_ocr", "force_vlm_ocr"}:
+    if strategy in {"fast", "vlm_ocr", "force_vlm_ocr", "mineru_table_first"}:
         return strategy
     logger.warning("Unknown PDF parse_strategy=%s; refusing to parse", strategy)
     return None

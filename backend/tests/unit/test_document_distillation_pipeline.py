@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 _BACKEND_DIR = Path(__file__).resolve().parent.parent.parent
 if str(_BACKEND_DIR) not in sys.path:
@@ -255,6 +255,89 @@ class DocumentDistillationPipelineTests(unittest.TestCase):
         self.assertFalse(report["table_structure_proven"])
         self.assertEqual(report["packet_to_parse_reconstruction_rate"], 1.0)
 
+    def test_preflight_writes_ir_coverage_and_raw_structured_sidecars(self):
+        manifest = json.loads((self.run_dir / "source_manifest.json").read_text())
+        manifest["artifact_mode"] = pipeline.SCOPE_ARTIFACT_MODE
+        manifest["parse_strategy"] = "mineru_table_first"
+        manifest["ocr_transmission_authorized"] = True
+        manifest["document_governance"] = {"document_id": "document-1", "logical_source_key": "logical-1"}
+        pipeline._atomic_write_json(self.run_dir / "source_manifest.json", manifest)
+        source_path = Path(self.tmp.name) / "source.pdf"
+        source_path.write_bytes(b"synthetic")
+        fake_root = Path(self.tmp.name)
+        prompt_path = fake_root / "backend" / "app" / "llm" / "prompts" / "tasks" / "document_distillation_extract.md"
+        prompt_path.parent.mkdir(parents=True, exist_ok=True)
+        prompt_path.write_text("distill", encoding="utf-8")
+        structured = {
+            "schema_version": "mineru_structured_content/v1",
+            "tables": [
+                {
+                    "item_id": "table-1",
+                    "page_idx": 0,
+                    "bbox": [1, 2, 100, 200],
+                    "content": {
+                        "html": "<table><tr><th>药物</th><th>推荐</th></tr><tr><td>A</td><td>是</td></tr></table>",
+                        "caption": ["表 1 推荐矩阵"],
+                    },
+                }
+            ],
+        }
+        parse_plan = {
+            "schema_version": "document_parse_plan/v1",
+            "effective_strategy": "mineru_table_first",
+            "parse_plan_hash": "sha256:plan",
+        }
+        parsed = SimpleNamespace(
+            parse_status="success",
+            pages=[{"page_no": 1, "text": "正文内容足够长，用于构造文档块。", "source": "vlm_ocr"}],
+            total_pages=1,
+            ocr_pages=1,
+            parse_failed_pages=0,
+            skipped_pages=0,
+            parse_sources=["mineru_table_first"],
+            metadata={"parse_plan": parse_plan, "structured_content": structured},
+        )
+        empty_native = {
+            "table_count": 0,
+            "candidate_table_count": 0,
+            "blocked_table_count": 0,
+            "verified_table_count": 0,
+            "table_structure_proven": False,
+            "tables": [],
+        }
+        fake_conn = MagicMock()
+        conn_cm = MagicMock()
+        conn_cm.__enter__.return_value = fake_conn
+        conn_cm.__exit__.return_value = False
+        snapshots = {"config_version": 3, "distiller": pipeline._target_snapshot(_target()), "reviewer": None}
+        with patch.object(pipeline, "ROOT", fake_root), \
+             patch.object(pipeline, "_parse_source", return_value=parsed), \
+             patch.object(pipeline, "resolve_attempt_targets", return_value=(_target(), None, snapshots)), \
+             patch.object(pipeline, "_source_file_row", return_value={"file_id": "file-1"}), \
+             patch.object(pipeline, "require_local_path", return_value=source_path), \
+             patch.object(pipeline, "write_native_table_evidence_packet", return_value=empty_native), \
+             patch.object(pipeline, "get_conn", return_value=conn_cm), \
+             patch.object(pipeline.parse_orchestrator, "persist_parse_run") as persist:
+            preflight = pipeline.prepare_preflight(self.run_dir)
+
+        self.assertTrue((self.run_dir / "raw_ocr_structured_payload.json").exists())
+        self.assertTrue((self.run_dir / "document_ir.json").exists())
+        self.assertTrue((self.run_dir / "source_coverage_ledger.json").exists())
+        ir = json.loads((self.run_dir / "document_ir.json").read_text())
+        coverage = json.loads((self.run_dir / "source_coverage_ledger.json").read_text())
+        expected_ir = pipeline.ir_engine.build_document_ir(
+            manifest=pipeline.load_manifest(self.run_dir),
+            source_packet=json.loads((self.run_dir / "source_packet.json").read_text()),
+            parsed=parsed,
+            native_table_packet=empty_native,
+        )
+        self.assertEqual(ir["metrics"]["structured_table_count"], 1)
+        self.assertEqual(ir["ir_hash"], expected_ir["ir_hash"])
+        self.assertGreater(coverage["metrics"]["table_row_unit_count"], 0)
+        self.assertTrue(preflight["table_structure_proven"])
+        persist.assert_called_once()
+        fake_conn.commit.assert_called_once()
+
     def test_model_input_exposes_reference_id_but_not_internal_block_hash(self):
         manifest = pipeline.load_manifest(self.run_dir)
         packet = json.loads((self.run_dir / "source_packet.json").read_text(encoding="utf-8"))
@@ -473,6 +556,66 @@ class ScopeDrivenDocumentDistillationPipelineTests(unittest.TestCase):
         )
         return {"choices": [{"message": {"content": content}}]}, receipt
 
+    def test_table_row_candidate_keeps_parse_table_row_and_cell_refs(self):
+        block = {
+            "block_id": "sblock-table-row",
+            "parent_page_block_id": "tblock-row-1",
+            "page_no": 3,
+            "paragraph_id": "table-row-1",
+            "locator": "page:3;table:table-1;row:2",
+            "block_kind": "table_row",
+            "source_role": "table_candidate",
+            "text": "表 1 推荐矩阵\n左乙拉西坦 | 推荐",
+            "source_ref": {
+                "source_type": "document_table_row",
+                "parse_run_id": "parse-run-1",
+                "table_id": "table-1",
+                "row_id": "row-2",
+                "cell_ids": ["cell-3", "cell-4"],
+                "bbox": [1, 2, 3, 4],
+            },
+        }
+        fragment = pipeline.scope_engine.build_evidence_fragments(block)[0]
+        unit = {
+            "unit_id": "unit-table-row",
+            "structure_node_id": "node-table",
+            "role": "table_candidate",
+            "label": "表 1 推荐矩阵",
+            "blocks": [block],
+            "evidence_block_ids": [block["block_id"]],
+            "evidence_fragments": [fragment],
+        }
+        raw = json.dumps(
+            {
+                "node_complete": True,
+                "items": [
+                    {
+                        "source_record_id": "levetiracetam-recommended",
+                        "item_type": "drug_recommendation_matrix",
+                        "claim_text": "左乙拉西坦为推荐选择。",
+                        "normalized_payload": {},
+                        "evidence_spans": [
+                            {"source_block_id": block["block_id"], "evidence_span_id": fragment["evidence_span_id"]}
+                        ],
+                        "proposed_outlets": ["source_rag_only"],
+                    }
+                ],
+            },
+            ensure_ascii=False,
+        )
+        manifest = pipeline.load_manifest(self.run_dir)
+        manifest["parse_run_id"] = "parse-run-1"
+        items, complete = pipeline._parse_scope_unit_items(manifest, unit, raw)
+
+        self.assertTrue(complete)
+        self.assertEqual(items[0]["item_type"], "recommendation")
+        self.assertEqual(items[0]["normalized_payload"]["table_knowledge_type"], "drug_recommendation_matrix")
+        ref = items[0]["source_refs"][0]
+        self.assertEqual(ref["parse_run_id"], "parse-run-1")
+        self.assertEqual(ref["table_id"], "table-1")
+        self.assertEqual(ref["row_id"], "row-2")
+        self.assertEqual(ref["cell_ids"], ["cell-3", "cell-4"])
+
     def test_final_scope_call_requests_completion_audit_without_restatement(self):
         manifest = json.loads((self.run_dir / "source_manifest.json").read_text())
         scope = json.loads((self.run_dir / "scope_contract.json").read_text())
@@ -606,6 +749,54 @@ class ScopeDrivenDocumentDistillationPipelineTests(unittest.TestCase):
         self.assertEqual(pipeline.load_state(self.run_dir)["stage"], "awaiting_human_review")
         coverage = json.loads((self.run_dir / "coverage_ledger.json").read_text())
         self.assertTrue(coverage["review_ready"])
+
+    def test_source_coverage_file_is_not_advanced_before_db_commit(self):
+        structural = json.loads((self.run_dir / "structural_packet.json").read_text())
+        block = structural["blocks"][0]
+        document_ir = {
+            "parse_run_id": "parse-run-1",
+            "ir_hash": "sha256:ir",
+            "blocks": [
+                {
+                    "block_id": block["block_id"],
+                    "page_no": block["page_no"],
+                    "locator": block["locator"],
+                    "role_hint": "body",
+                }
+            ],
+            "tables": [],
+            "table_rows": [],
+            "table_cells": [],
+        }
+        source_coverage = pipeline.source_coverage_engine.build_source_coverage_ledger(document_ir)
+        source_coverage_path = self.run_dir / "source_coverage_ledger.json"
+        pipeline._atomic_write_json(source_coverage_path, source_coverage)
+        original_bytes = source_coverage_path.read_bytes()
+        manifest = json.loads((self.run_dir / "source_manifest.json").read_text())
+        manifest["parse_run_id"] = "parse-run-1"
+        manifest["coverage_state_hash"] = source_coverage["coverage_state_hash"]
+        pipeline._atomic_write_json(self.run_dir / "source_manifest.json", manifest)
+
+        fake_conn = MagicMock()
+        conn_cm = MagicMock()
+        conn_cm.__enter__.return_value = fake_conn
+        conn_cm.__exit__.return_value = False
+        with patch.object(
+            pipeline,
+            "resolve_attempt_targets",
+            return_value=(_target(), None, {"config_version": 3, "distiller": pipeline._target_snapshot(_target()), "reviewer": None}),
+        ), patch.object(pipeline, "_verify_audit", return_value=None), patch.object(
+            pipeline, "get_conn", return_value=conn_cm
+        ), patch.object(
+            pipeline.parse_orchestrator,
+            "persist_coverage_ledger",
+            side_effect=pipeline.parse_orchestrator.DocumentParseOrchestratorError("coverage_state_conflict"),
+        ):
+            with self.assertRaisesRegex(pipeline.DocumentDistillationError, "coverage_state_conflict"):
+                pipeline.run_distillation_sync(self.run_dir, call_fn=self._fake_call)
+
+        self.assertEqual(source_coverage_path.read_bytes(), original_bytes)
+        fake_conn.commit.assert_not_called()
 
     def test_scope_accepted_subset_import_uses_scope_artifacts_without_single_raw_receipt(self):
         from app.services import knowledge_item_service
