@@ -106,6 +106,81 @@ def parse_html_table_cells(html: str) -> list[dict[str, Any]]:
     return cells
 
 
+def promote_captioned_td_header_rows(
+    table_cells: list[dict[str, Any]],
+    caption: list[str],
+) -> list[int]:
+    """Promote a complete leading td-only header band from a numbered MinerU table."""
+    if not table_cells or any(cell.get("is_header") for cell in table_cells):
+        return []
+    caption_text = " ".join(_normalize_text(value) for value in caption)
+    if not re.search(r"(?:表\s*\d+|table\s*\d+)", caption_text, flags=re.IGNORECASE):
+        return []
+
+    row_indexes = sorted({int(cell.get("row_index") or 0) for cell in table_cells})
+    column_count = max(
+        (
+            int(cell.get("column_index") or 0) + int(cell.get("colspan") or 1) - 1
+            for cell in table_cells
+        ),
+        default=0,
+    )
+    if len(row_indexes) < 2 or row_indexes[0] != 1 or column_count < 2:
+        return []
+
+    first_row = [cell for cell in table_cells if int(cell.get("row_index") or 0) == 1]
+    if not first_row or any(not _normalize_text(cell.get("text")) for cell in first_row):
+        return []
+    first_row_columns = {
+        column
+        for cell in first_row
+        for column in range(
+            int(cell.get("column_index") or 0),
+            int(cell.get("column_index") or 0) + int(cell.get("colspan") or 1),
+        )
+    }
+    if first_row_columns != set(range(1, column_count + 1)):
+        return []
+
+    header_depth = max(
+        1,
+        max((int(cell.get("rowspan") or 1) for cell in first_row), default=1),
+        2 if any(int(cell.get("colspan") or 1) > 1 for cell in first_row) else 1,
+    )
+    if header_depth >= max(row_indexes):
+        return []
+
+    full_columns = set(range(1, column_count + 1))
+    for header_row in range(1, header_depth + 1):
+        active_cells = [
+            cell
+            for cell in table_cells
+            if int(cell.get("row_index") or 0) <= header_row
+            < int(cell.get("row_index") or 0) + int(cell.get("rowspan") or 1)
+        ]
+        covered_columns = {
+            column
+            for cell in active_cells
+            for column in range(
+                int(cell.get("column_index") or 0),
+                int(cell.get("column_index") or 0) + int(cell.get("colspan") or 1),
+            )
+        }
+        starting_cells = [
+            cell for cell in active_cells if int(cell.get("row_index") or 0) == header_row
+        ]
+        if covered_columns != full_columns or any(
+            not _normalize_text(cell.get("text")) for cell in starting_cells
+        ):
+            return []
+
+    promoted_rows = list(range(1, header_depth + 1))
+    for cell in table_cells:
+        if int(cell.get("row_index") or 0) in promoted_rows:
+            cell["is_header"] = True
+    return promoted_rows
+
+
 def parse_markdown_table_cells(markdown: str) -> list[dict[str, Any]]:
     rows: list[list[str]] = []
     for raw_line in str(markdown or "").splitlines():
@@ -263,6 +338,8 @@ def normalize_mineru_structured_content(
         page_no = int(page_idx) + 1 if isinstance(page_idx, int) and page_idx >= 0 else None
         caption = _string_list(content.get("caption"))
         footnote = _string_list(content.get("footnote"))
+        if html:
+            promote_captioned_td_header_rows(parsed_cells, caption)
         fragment_key = [
             manifest.get("source_file_sha256"),
             item.get("item_id"),

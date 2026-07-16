@@ -633,6 +633,53 @@ class DocumentDistillationIrServiceTests(unittest.TestCase):
                 self.assertEqual(tables[0]["structure_status"], "needs_human_review")
                 self.assertTrue(mineru_ir.table_header_structure_needs_review(cells, []))
 
+    def test_numbered_caption_promotes_complete_td_only_header_band(self):
+        table = {
+            "item_id": "table-captioned",
+            "type": "table",
+            "page_idx": 0,
+            "order_index": 1,
+            "bbox": [1, 2, 30, 40],
+            "content": {
+                "caption": ["表 7 药物相互作用"],
+                "html": (
+                    "<table>"
+                    "<tr><td rowspan='2'>添加药物</td><td colspan='2'>原有药物</td></tr>"
+                    "<tr><td>药物 A</td><td>药物 B</td></tr>"
+                    "<tr><td>药物 C</td><td>下降</td><td>不变</td></tr>"
+                    "</table>"
+                ),
+            },
+        }
+
+        tables, cells = mineru_ir.normalize_mineru_structured_content(
+            manifest=_manifest(),
+            structured_content={
+                "schema_version": "mineru_structured_content/v1",
+                "pages": [{"page_idx": 0, "items": [table]}],
+                "tables": [table],
+            },
+        )
+
+        self.assertEqual(tables[0]["header_rows_json"], [1, 2])
+        self.assertEqual(tables[0]["structure_status"], "structured")
+        by_text = {cell["text"]: cell for cell in cells}
+        self.assertEqual(
+            [header["text"] for header in by_text["下降"]["header_path_json"]],
+            ["原有药物", "药物 A"],
+        )
+
+    def test_captioned_td_header_inference_rejects_incomplete_first_row(self):
+        cells = mineru_ir.parse_html_table_cells(
+            "<table><tr><td>组别</td><td colspan='2'></td></tr>"
+            "<tr><td>A</td><td>10</td><td>8</td></tr></table>"
+        )
+
+        promoted = mineru_ir.promote_captioned_td_header_rows(cells, ["表 1 不完整表头"])
+
+        self.assertEqual(promoted, [])
+        self.assertFalse(any(cell["is_header"] for cell in cells))
+
     def test_ir_hash_is_content_based_not_run_identity_based(self):
         base = ir_service.build_document_ir(manifest=_manifest(), source_packet=_packet())
         repeated = ir_service.build_document_ir(
