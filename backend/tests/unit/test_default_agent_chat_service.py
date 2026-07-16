@@ -63,6 +63,8 @@ class TestDefaultAgentChatService(unittest.TestCase):
         self.assertIn("use search_skill_kb before the final answer", text)
         self.assertIn("never exceed three searches", text)
         self.assertIn("Do not call it \"not found\"", text)
+        self.assertIn("materially distinct safety or special-population constraint", text)
+        self.assertIn("Do not add a rationale, risk-reduction claim", text)
         self.assertIn("Do not call search_skill_kb for greetings", text)
         self.assertIn("依据：《{doc_title}》第 {page_no} 页", text)
         self.assertIn("Copy doc_title exactly as returned", text)
