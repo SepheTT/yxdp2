@@ -780,6 +780,42 @@ class ScopeDrivenDocumentDistillationPipelineTests(unittest.TestCase):
         self.assertEqual(len(items), 1)
         self.assertFalse(node_complete)
 
+    def test_scope_parser_ignores_null_item_without_dropping_valid_claim(self):
+        manifest = json.loads((self.run_dir / "source_manifest.json").read_text())
+        unit = json.loads((self.run_dir / "unit_manifest.json").read_text())["units"][0]
+        structural = json.loads((self.run_dir / "structural_packet.json").read_text())
+        block = structural["blocks"][0]
+        fragment = pipeline.scope_engine.build_evidence_fragments(block)[0]
+        unit["blocks"] = structural["blocks"]
+        unit["evidence_fragments"] = [fragment]
+        raw = json.dumps(
+            {
+                "items": [
+                    {
+                        "source_record_id": "valid-before-null",
+                        "item_type": "monitoring_recommendation",
+                        "claim_text": "妊娠期间应监测血药浓度。",
+                        "evidence_spans": [
+                            {
+                                "source_block_id": block["block_id"],
+                                "evidence_span_id": fragment["evidence_span_id"],
+                            }
+                        ],
+                        "proposed_outlets": ["source_rag_only"],
+                    },
+                    None,
+                ],
+                "node_complete": True,
+            },
+            ensure_ascii=False,
+        )
+
+        items, node_complete = pipeline._parse_scope_unit_items(manifest, unit, raw)
+
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["source_record_id"], "valid-before-null")
+        self.assertTrue(node_complete)
+
     def test_reviewer_suggestions_are_batched_and_require_complete_item_coverage(self):
         manifest = json.loads((self.run_dir / "source_manifest.json").read_text())
         manifest["distillation_output_hash"] = "sha256:output"
