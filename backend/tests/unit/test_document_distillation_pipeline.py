@@ -705,6 +705,20 @@ class ScopeDrivenDocumentDistillationPipelineTests(unittest.TestCase):
         }
         self.assertEqual(pipeline._scope_unit_max_calls(unit, 4), 5)
         self.assertEqual(pipeline._scope_unit_max_calls({"blocks": []}, 4), 4)
+        self.assertEqual(
+            pipeline._scope_unit_max_calls(
+                {
+                    "blocks": [
+                        {
+                            "block_kind": "table_footnote",
+                            "text": "A；B；C；D；E；F；G；H；I；J；K",
+                        }
+                    ]
+                },
+                4,
+            ),
+            5,
+        )
 
         manifest = json.loads((self.run_dir / "source_manifest.json").read_text())
         scope = json.loads((self.run_dir / "scope_contract.json").read_text())
