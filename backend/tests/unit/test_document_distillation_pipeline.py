@@ -694,6 +694,47 @@ class ScopeDrivenDocumentDistillationPipelineTests(unittest.TestCase):
         self.assertTrue(payload["output_contract"]["final_completion_audit"])
         self.assertIn("items=[] and node_complete=true", payload["output_contract"]["final_completion_instruction"])
 
+    def test_table_scope_call_budget_scales_with_unique_cells(self):
+        unit = {
+            "blocks": [
+                {
+                    "block_kind": "table_row",
+                    "source_ref": {"cell_ids": [f"cell-{index}" for index in range(12)]},
+                }
+            ]
+        }
+        self.assertEqual(pipeline._scope_unit_max_calls(unit, 4), 5)
+        self.assertEqual(pipeline._scope_unit_max_calls({"blocks": []}, 4), 4)
+
+        manifest = json.loads((self.run_dir / "source_manifest.json").read_text())
+        scope = json.loads((self.run_dir / "scope_contract.json").read_text())
+        scope_unit = json.loads((self.run_dir / "unit_manifest.json").read_text())["units"][0]
+        structural = json.loads((self.run_dir / "structural_packet.json").read_text())
+        scope_unit["blocks"] = structural["blocks"]
+        scope_unit["evidence_fragments"] = pipeline.scope_engine.build_evidence_fragments(structural["blocks"][0])
+        fourth = json.loads(
+            pipeline._scope_unit_user_content(
+                manifest,
+                scope,
+                scope_unit,
+                continuation_index=4,
+                prior_source_record_ids=[],
+                max_calls=5,
+            )
+        )
+        fifth = json.loads(
+            pipeline._scope_unit_user_content(
+                manifest,
+                scope,
+                scope_unit,
+                continuation_index=5,
+                prior_source_record_ids=[],
+                max_calls=5,
+            )
+        )
+        self.assertFalse(fourth["output_contract"]["final_completion_audit"])
+        self.assertTrue(fifth["output_contract"]["final_completion_audit"])
+
     def test_scope_model_output_without_explicit_node_complete_fails_closed(self):
         manifest = json.loads((self.run_dir / "source_manifest.json").read_text())
         unit = json.loads((self.run_dir / "unit_manifest.json").read_text())["units"][0]
@@ -792,6 +833,7 @@ class ScopeDrivenDocumentDistillationPipelineTests(unittest.TestCase):
         self.assertEqual(len(output["suggestions"]), 25)
 
     def test_scope_run_uses_exact_span_and_opens_review_only_after_complete_coverage(self):
+        pipeline.write_state(self.run_dir, error_code="coverage_gate_failed", retryable=True)
         with patch.object(pipeline, "resolve_attempt_targets", return_value=(_target(), None, {"config_version": 3, "distiller": pipeline._target_snapshot(_target()), "reviewer": None})), patch.object(
             pipeline, "_verify_audit", return_value=None
         ):
@@ -802,7 +844,10 @@ class ScopeDrivenDocumentDistillationPipelineTests(unittest.TestCase):
         fragment = pipeline.scope_engine.build_evidence_fragments(block)[0]
         self.assertEqual(item["source_refs"][0]["quote_text"], "推荐意见 1 妊娠期间应监测血药浓度，并根据结果调整剂量。")
         self.assertEqual(item["source_refs"][0]["evidence_span_id"], fragment["evidence_span_id"])
-        self.assertEqual(pipeline.load_state(self.run_dir)["stage"], "awaiting_human_review")
+        state = pipeline.load_state(self.run_dir)
+        self.assertEqual(state["stage"], "awaiting_human_review")
+        self.assertEqual(state["error_code"], "")
+        self.assertFalse(state["retryable"])
         coverage = json.loads((self.run_dir / "coverage_ledger.json").read_text())
         self.assertTrue(coverage["review_ready"])
 
