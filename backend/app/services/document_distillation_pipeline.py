@@ -1344,7 +1344,8 @@ def _parse_scope_unit_items(manifest: dict[str, Any], unit: dict[str, Any], raw_
     evidence_ids = set(str(value) for value in unit["evidence_block_ids"])
     fragments_by_id = {str(value["evidence_span_id"]): value for value in unit.get("evidence_fragments") or []}
     items: list[dict[str, Any]] = []
-    for index, raw in enumerate(payload["items"], start=1):
+    raw_items = [raw for raw in payload["items"] if raw is not None]
+    for index, raw in enumerate(raw_items, start=1):
         if not isinstance(raw, dict):
             raise DocumentDistillationError("model_output_schema_invalid")
         spans = raw.get("evidence_spans")
