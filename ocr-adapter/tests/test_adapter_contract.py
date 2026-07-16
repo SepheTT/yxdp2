@@ -661,26 +661,68 @@ class AdapterContractTests(unittest.TestCase):
 
         payload = [
             [
-                {"type": "text", "content": {"paragraph_content": ["第一页正文"]}},
+                {
+                    "type": "paragraph",
+                    "content": {
+                        "paragraph_content": [
+                            {"type": "text", "content": "第一页正文"},
+                        ],
+                    },
+                },
+                {
+                    "type": "title",
+                    "content": {
+                        "title_content": [
+                            {"type": "text", "content": "第一页标题"},
+                        ],
+                    },
+                },
             ],
             [
                 {
                     "type": "table",
                     "content": {
                         "html": "<table><tr><td>第二页表格</td></tr></table>",
+                        "table_caption": [
+                            {"type": "text", "content": "表 1"},
+                        ],
                     },
                 },
             ],
-            [],
+            [
+                {
+                    "type": "list",
+                    "content": {
+                        "list_items": [
+                            [{"type": "text", "content": "第三页条目一"}],
+                            [{"type": "text", "content": "第三页条目二"}],
+                        ],
+                    },
+                },
+            ],
         ]
 
         pages = _content_list_to_pages(payload, content_list_version="v2")
         structured = extract_structured_content(payload, content_list_version="v2")
 
-        self.assertEqual(pages, ["第一页正文", "第二页表格", ""])
-        self.assertEqual([page["page_idx"] for page in structured["pages"]], [0, 1])
+        self.assertEqual(pages, ["第一页正文\n\n第一页标题", "第二页表格", "第三页条目一\n第三页条目二"])
+        self.assertEqual([page["page_idx"] for page in structured["pages"]], [0, 1, 2])
         self.assertEqual(structured["table_count"], 1)
         self.assertEqual(structured["tables"][0]["page_idx"], 1)
+        self.assertEqual(structured["tables"][0]["content"]["caption"], ["表 1"])
+
+    def test_mineru_v2_empty_page_still_preserves_physical_page_slot(self):
+        from app.backends.mineru_common import _content_list_to_pages
+
+        pages = _content_list_to_pages(
+            [
+                [{"type": "paragraph", "content": {"paragraph_content": [{"type": "text", "content": "第一页"}]}}],
+                [],
+            ],
+            content_list_version="v2",
+        )
+
+        self.assertEqual(pages, ["第一页", ""])
 
     def test_mineru_prefers_v2_when_zip_contains_both_contracts(self):
         from app.backends.mineru_api import _read_content_list
