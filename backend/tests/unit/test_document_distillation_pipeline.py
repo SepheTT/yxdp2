@@ -1077,6 +1077,46 @@ class ScopeDrivenDocumentDistillationPipelineTests(unittest.TestCase):
                     accepted_subset=True,
                 )
 
+    def test_scope_validation_ignores_bad_quote_hash_on_rejected_item(self):
+        with patch.object(
+            pipeline,
+            "resolve_attempt_targets",
+            return_value=(
+                _target(),
+                None,
+                {"config_version": 3, "distiller": pipeline._target_snapshot(_target()), "reviewer": None},
+            ),
+        ), patch.object(pipeline, "_verify_audit", return_value=None):
+            pipeline.run_distillation_sync(self.run_dir, call_fn=self._fake_call)
+
+        aggregate_path = self.run_dir / "aggregate_artifact.json"
+        drafts_path = self.run_dir / "knowledge_item_drafts.json"
+        aggregate = json.loads(aggregate_path.read_text())
+        drafts = json.loads(drafts_path.read_text())
+        accepted_item = aggregate["items"][0]
+        rejected_item = json.loads(json.dumps(accepted_item))
+        rejected_item["item_id"] = "sha256:rejected-bad-quote-hash"
+        rejected_item["source_refs"][0]["quote_hash"] = "sha256:invalid"
+        aggregate["items"].append(rejected_item)
+        drafts["items"].append(rejected_item)
+        pipeline._atomic_write_json(aggregate_path, aggregate)
+        pipeline._atomic_write_json(drafts_path, drafts)
+
+        pipeline.save_human_content_decisions(
+            self.run_dir,
+            [
+                {"item_id": accepted_item["item_id"], "action": "accept", "pdf_spot_check_passed": True},
+                {"item_id": rejected_item["item_id"], "action": "reject"},
+            ],
+            reviewer_id="human",
+        )
+        with patch.object(pipeline, "_verify_audit", return_value=None):
+            quality = pipeline.validate_scope_run(self.run_dir, write_artifacts=False)
+
+        self.assertTrue(quality["go_qualified"])
+        self.assertEqual(quality["accepted_count"], 1)
+        self.assertEqual(quality["reject_count"], 1)
+
     def test_scope_retry_uses_new_attempt_only_for_selected_structure_node(self):
         with patch.object(pipeline, "resolve_attempt_targets", return_value=(_target(), None, {"config_version": 3, "distiller": pipeline._target_snapshot(_target()), "reviewer": None})), patch.object(
             pipeline, "_verify_audit", return_value=None
