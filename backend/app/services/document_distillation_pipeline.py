@@ -2281,6 +2281,16 @@ async def enqueue_document_distillation(run_id: str, *, retry: bool = False) -> 
         if retry or state.get("stage") in TERMINAL_STAGES | {"orphaned_job"}:
             attempt_no += 1
         job_id = f"document-distillation:{run_id}:{attempt_no}"
+        state = write_state(
+            run_dir,
+            job_id=job_id,
+            attempt_no=attempt_no,
+            stage="queued",
+            status="queued",
+            error_code="",
+            retryable=False,
+            progress_percent=max(1, int(state.get("progress_percent") or 0)),
+        )
         redis = await create_pool(get_arq_redis_settings())
         try:
             enqueued = await redis.enqueue_job(
@@ -2294,17 +2304,15 @@ async def enqueue_document_distillation(run_id: str, *, retry: bool = False) -> 
         finally:
             await redis.close()
         if enqueued is None:
+            write_state(
+                run_dir,
+                job_id="",
+                stage="failed",
+                status="failed",
+                error_code="job_enqueue_conflict",
+                retryable=True,
+            )
             raise DocumentDistillationError("job_enqueue_conflict", retryable=True)
-        state = write_state(
-            run_dir,
-            job_id=job_id,
-            attempt_no=attempt_no,
-            stage="queued",
-            status="queued",
-            error_code="",
-            retryable=False,
-            progress_percent=max(1, int(state.get("progress_percent") or 0)),
-        )
         return {"run_id": run_id, "job_id": job_id, "attempt_no": attempt_no, "status": state["status"], "already_active": False}
 
 

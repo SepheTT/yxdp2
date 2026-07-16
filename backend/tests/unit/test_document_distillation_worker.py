@@ -36,6 +36,29 @@ class DocumentDistillationWorkerTests(unittest.TestCase):
             self.assertTrue(second["already_active"])
             pool.enqueue_job.assert_awaited_once()
 
+    def test_enqueue_persists_worker_identity_before_job_is_visible(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp) / "run"
+            pipeline.write_state(run_dir, run_id="run", attempt_no=1, stage="blocked", status="blocked")
+            observed_state = {}
+            pool = AsyncMock()
+
+            async def enqueue_job(*args, **kwargs):
+                del args, kwargs
+                observed_state.update(pipeline.load_state(run_dir))
+                return object()
+
+            pool.enqueue_job.side_effect = enqueue_job
+            with patch.object(pipeline, "resolve_run_dir", return_value=run_dir), patch(
+                "arq.connections.create_pool", AsyncMock(return_value=pool)
+            ):
+                result = asyncio.run(pipeline.enqueue_document_distillation("run", retry=True))
+
+            self.assertEqual(result["job_id"], "document-distillation:run:2")
+            self.assertEqual(observed_state["job_id"], result["job_id"])
+            self.assertEqual(observed_state["attempt_no"], 2)
+            self.assertEqual(observed_state["stage"], "queued")
+
     def test_stale_worker_identity_is_ignored(self):
         with tempfile.TemporaryDirectory() as tmp:
             run_dir = Path(tmp) / "run"
