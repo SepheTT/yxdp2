@@ -275,6 +275,17 @@ class TestSearchSkillKbToolBuilder(unittest.TestCase):
             [item["chunk_id"] for item in result],
         )
 
+        single_result = _table_inventory_rescue(
+            object(),
+            query="请说明《抗癫痫发作药物联合使用中国专家共识》的表2",
+            bound_doc_ids=["doc-1"],
+            top_k=10,
+        )
+        self.assertEqual(
+            ["table-2", "table-1", "table-3", "table-4", "table-5", "table-6", "table-7"],
+            [item["chunk_id"] for item in single_result],
+        )
+
     @patch("app.retrieval.pg_qdrant_stack.search_kb_hybrid")
     def test_dispatch_hard_caps_kb_searches_per_run(self, mock_search):
         from app.core import config as config_mod

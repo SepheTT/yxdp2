@@ -143,9 +143,13 @@ def _table_inventory_rescue(
         if not match:
             continue
         table_number = int(match.group(1))
-        if table_number in requested_numbers and table_number not in by_number:
+        if table_number not in by_number:
             by_number[table_number] = row
 
+    ordered_numbers = [
+        *[number for number in requested_numbers if number in by_number],
+        *[number for number in sorted(by_number) if number not in requested_numbers],
+    ]
     selected = [
         {
             **by_number[table_number],
@@ -156,8 +160,7 @@ def _table_inventory_rescue(
             "_rrf_score": 0.0,
             "_retrieval_mode": "lexical_only",
         }
-        for table_number in requested_numbers
-        if table_number in by_number
+        for table_number in ordered_numbers
     ][:top_k]
     if not selected:
         return []
