@@ -82,6 +82,106 @@ class DocumentDistillationScopeCoverageTests(unittest.TestCase):
         _structural, structure_map = scope.build_structure_artifacts(packet)
         self.assertEqual(structure_map["nodes"][0]["role"], "explanatory_body")
 
+    def test_metadata_block_does_not_poison_following_clinical_body(self):
+        packet = {
+            "source_id": "doc-1",
+            "source_title": "Guideline",
+            "blocks": [
+                {
+                    "block_id": "body-1",
+                    "page_no": 1,
+                    "order_index": 1,
+                    "locator": "page:1;item:1",
+                    "text": "初始单药治疗失败后可评估联合治疗。",
+                },
+                {
+                    "block_id": "metadata-1",
+                    "page_no": 1,
+                    "order_index": 2,
+                    "locator": "page:1;item:2",
+                    "text": "通信作者：示例作者",
+                },
+                {
+                    "block_id": "body-2",
+                    "page_no": 1,
+                    "order_index": 3,
+                    "locator": "page:1;item:3",
+                    "text": "妊娠或计划妊娠女性患者应优先评估单药治疗。",
+                },
+            ],
+        }
+
+        structural_packet, _structure_map = scope.build_structure_artifacts(packet)
+        roles = {
+            block["parent_page_block_id"]: block["source_role"]
+            for block in structural_packet["blocks"]
+        }
+
+        self.assertEqual(roles["metadata-1"], "metadata")
+        self.assertEqual(roles["body-2"], "explanatory_body")
+
+    def test_document_order_uses_numeric_order_index_before_locator_text(self):
+        packet = {
+            "source_id": "doc-1",
+            "source_title": "Guideline",
+            "blocks": [
+                {
+                    "block_id": "later",
+                    "page_no": 1,
+                    "order_index": 10,
+                    "locator": "page:1;item:10",
+                    "text": "后出现的正文",
+                },
+                {
+                    "block_id": "earlier",
+                    "page_no": 1,
+                    "order_index": 2,
+                    "locator": "page:1;item:2",
+                    "text": "先出现的正文",
+                },
+            ],
+        }
+
+        structural_packet, _structure_map = scope.build_structure_artifacts(packet)
+
+        self.assertEqual(
+            [block["parent_page_block_id"] for block in structural_packet["blocks"]],
+            ["earlier", "later"],
+        )
+
+    def test_parser_section_heading_starts_new_eligible_body_node(self):
+        packet = {
+            "source_id": "doc-1",
+            "source_title": "Guideline",
+            "blocks": [
+                {
+                    "block_id": "heading",
+                    "page_no": 2,
+                    "order_index": 1,
+                    "locator": "page:2;item:1",
+                    "block_kind": "section_heading",
+                    "text": "何时启动联合治疗",
+                },
+                {
+                    "block_id": "body",
+                    "page_no": 2,
+                    "order_index": 2,
+                    "locator": "page:2;item:2",
+                    "text": "第1种药物部分有效且耐受良好时可考虑联合治疗。",
+                },
+            ],
+        }
+
+        structural_packet, structure_map = scope.build_structure_artifacts(packet)
+        heading_node = next(node for node in structure_map["nodes"] if node["label"] == "何时启动联合治疗")
+        roles = {
+            block["parent_page_block_id"]: block["source_role"]
+            for block in structural_packet["blocks"]
+        }
+
+        self.assertTrue(heading_node["eligible_for_distillation"])
+        self.assertEqual(roles["body"], "explanatory_body")
+
     def test_exact_span_allows_nfkc_and_whitespace_but_returns_raw_text(self):
         raw = "剂量为 １０ mg，\n每日一次。"
         verified = scope.verify_evidence_span(raw, "剂量为 10 mg， 每日一次。")
