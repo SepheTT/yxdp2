@@ -10,6 +10,8 @@ KB_CITATION_UNVERIFIED_NOTICE = "⚠️ 原回答包含未核验出处，系统�
 _CITATION_CONTEXT_RE = re.compile(r"(依据|参考|来源|根据|出自)\s*[:：]?")
 _CITATION_RE = re.compile(r"《([^》]{1,80})》(?:\s*第\s*(\d+)\s*页)?")
 _WHITESPACE_RE = re.compile(r"[\s\u3000]+")
+_LEADING_BRACKET_RE = re.compile(r"^(?:【[^】]{1,40}】|\[[^\]]{1,40}\])\s*")
+_DOCUMENT_EXTENSION_RE = re.compile(r"\.(?:pdf|md|docx?|txt)$", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -28,21 +30,11 @@ def audit_kb_citations(output_text: str, audit_events: list[dict[str, Any]] | No
     if not cited:
         return AuditOutcome(new_text=text, warnings=[], trace_step=trace_step)
 
-    valid_titles = {item["doc_title_norm"] for item in returned if item["doc_title_norm"]}
-    valid_pairs = {
-        (item["doc_title_norm"], item["page_no"])
-        for item in returned
-        if item["doc_title_norm"] and item["page_no"] is not None
-    }
     stripped: list[dict[str, Any]] = []
     verified: list[dict[str, Any]] = []
     for citation in cited:
-        title_norm = citation["doc_title_norm"]
         page_no = citation.get("page_no")
-        if page_no is None:
-            is_verified = title_norm in valid_titles
-        else:
-            is_verified = (title_norm, page_no) in valid_pairs
+        is_verified = _citation_is_verified(citation, returned)
         item = {"doc_title": citation["doc_title"], "page_no": page_no}
         if is_verified:
             verified.append(item)
@@ -65,6 +57,36 @@ def audit_kb_citations(output_text: str, audit_events: list[dict[str, Any]] | No
 
 def _normalize_title(value: Any) -> str:
     return _WHITESPACE_RE.sub(" ", str(value or "").strip())
+
+
+def _canonical_title(value: Any) -> str:
+    title = _normalize_title(value).rsplit("/", 1)[-1]
+    title = _LEADING_BRACKET_RE.sub("", title)
+    title = _DOCUMENT_EXTENSION_RE.sub("", title)
+    return _normalize_title(title)
+
+
+def _citation_is_verified(citation: dict[str, Any], returned: list[dict[str, Any]]) -> bool:
+    title_norm = str(citation.get("doc_title_norm") or "")
+    page_no = citation.get("page_no")
+    if page_no is None and any(item.get("doc_title_norm") == title_norm for item in returned):
+        return True
+    if page_no is not None and any(
+        item.get("doc_title_norm") == title_norm and item.get("page_no") == page_no
+        for item in returned
+    ):
+        return True
+
+    canonical = _canonical_title(title_norm)
+    if not canonical:
+        return False
+    candidates = [item for item in returned if item.get("canonical_title") == canonical]
+    unique_titles = {str(item.get("doc_title_norm") or "") for item in candidates}
+    if len(unique_titles) != 1:
+        return False
+    if page_no is None:
+        return True
+    return any(item.get("page_no") == page_no for item in candidates)
 
 
 def _normalize_page_no(value: Any) -> int | None:
@@ -94,7 +116,14 @@ def _returned_sources(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
             if not title or key in seen:
                 continue
             seen.add(key)
-            returned.append({"doc_title": title, "doc_title_norm": title, "page_no": page_no})
+            returned.append(
+                {
+                    "doc_title": title,
+                    "doc_title_norm": title,
+                    "canonical_title": _canonical_title(title),
+                    "page_no": page_no,
+                }
+            )
     return returned
 
 

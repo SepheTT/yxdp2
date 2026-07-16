@@ -109,6 +109,27 @@ class TestKbCitationAudit(unittest.TestCase):
 
         self.assertEqual(outcome.warnings, [])
 
+    def test_unique_title_without_date_prefix_matches_returned_title(self) -> None:
+        returned = "【2024年2月发布】抗癫痫发作药物联合使用中国专家共识"
+        cited = "抗癫痫发作药物联合使用中国专家共识"
+        outcome = audit_kb_citations(f"依据：《{cited}》第 3 页", [_success((returned, 3))])
+
+        self.assertEqual(outcome.warnings, [])
+        self.assertTrue(outcome.trace_step["ok"])
+
+    def test_ambiguous_canonical_title_is_not_accepted(self) -> None:
+        outcome = audit_kb_citations(
+            "依据：《同名共识》",
+            [
+                _success(
+                    ("科室A/【2024年发布】同名共识.pdf", 1),
+                    ("科室B/【2025年发布】同名共识.pdf", 2),
+                )
+            ],
+        )
+
+        self.assertIn(KB_CITATION_UNVERIFIED_WARNING, outcome.warnings)
+
     def test_trace_step_contract_fields_are_stable(self) -> None:
         outcome = audit_kb_citations(
             "依据：《PPI指南》第 3 页",
