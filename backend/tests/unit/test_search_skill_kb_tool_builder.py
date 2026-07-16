@@ -122,6 +122,74 @@ class TestSearchSkillKbToolBuilder(unittest.TestCase):
         self.assertEqual("table", result["results"][0]["source_type"])
         self.assertNotIn("evidence_token_id", result["results"][0])
 
+    @patch("app.retrieval.pg_qdrant_stack.enrich_kb_search_hits")
+    @patch("app.retrieval.pg_fts.search_retrieval_chunks_fts")
+    @patch("app.retrieval.pg_qdrant_stack.search_kb_hybrid")
+    def test_clinical_grounding_rescue_prioritizes_specific_lexical_hit(
+        self,
+        mock_search,
+        mock_fts,
+        mock_enrich,
+    ):
+        from app.core import config as config_mod
+        from app.services.tool_runtime.search_skill_kb_tool import build_search_skill_kb_runtime_tool
+
+        mock_search.return_value = [
+            {
+                "chunk_id": "noise",
+                "doc_title": "无关指南",
+                "page_no": 1,
+                "text": "一般用药原则",
+                "retrieval_score": 0.9,
+            }
+        ]
+        target = {
+            "chunk_id": "target",
+            "doc_id": "distilled-doc",
+            "doc_title": "【2024年2月发布】抗癫痫发作药物联合使用中国专家共识",
+            "page_no": 3,
+            "text": "妊娠或计划妊娠女性在第1种ASM治疗失败后可考虑另一种单药治疗。",
+            "_lexical_score": 0.2,
+        }
+        mock_fts.return_value = [target]
+        mock_enrich.return_value = [
+            {
+                **target,
+                "source_chunk_id": "target",
+                "ref_id": "asset-target",
+                "version_id": "version-target",
+                "source_type": "paragraph",
+            }
+        ]
+        conn = object()
+        with patch.object(
+            config_mod,
+            "get_settings",
+            return_value=SimpleNamespace(
+                feature_linearrag=False,
+                feature_linearrag_general_enabled=False,
+                linearrag_general_mode="off",
+                linearrag_general_skill_allowlist="",
+            ),
+        ):
+            builder = build_search_skill_kb_runtime_tool(
+                conn,
+                skill_id="sk-1",
+                user_id="u1",
+                is_admin=False,
+                kb_scope=None,
+                linearrag_trace=[],
+                bound_doc_ids=["distilled-doc", "noise-doc"],
+            )
+            result = builder.build_executor(None, None)(
+                {"query": "孕期服用抗癫痫药的核心原则", "top_k": 5}
+            ).payload
+
+        self.assertEqual("target", result["results"][0]["source_chunk_id"])
+        self.assertEqual("asset-target", result["results"][0]["ref_id"])
+        self.assertEqual("version-target", result["results"][0]["version_id"])
+        self.assertEqual("妊娠 asm", mock_fts.call_args.args[0])
+
     @patch("app.retrieval.pg_qdrant_stack.search_kb_hybrid")
     def test_dispatch_mints_tokens_when_dispatch_context_has_ledger(self, mock_search):
         from app.core import config as config_mod

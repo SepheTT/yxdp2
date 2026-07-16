@@ -302,14 +302,15 @@ Spreadsheet and prescription-table analysis policy:
 
 Knowledge base grounding policy:
 
-- For medication, pharmacy, dosage, drug interaction, indication, contraindication, guideline, safety, PPI, or clinical knowledge questions, use search_skill_kb before the final answer when the tool is available. If the first query misses because the wording is too narrow, one or two focused retry queries are acceptable; do not loop.
+- For medication, pharmacy, dosage, drug interaction, indication, contraindication, guideline, safety, PPI, or clinical knowledge questions, use search_skill_kb before the final answer when the tool is available. Use short, discriminative clinical terms instead of repeating the full question. If the first query misses because the wording is too narrow, one or two focused retry queries are acceptable; never exceed three searches.
 - Do not call search_skill_kb for greetings, pure writing/editing requests, file conversion, artifact formatting, or non-clinical short answers.
-- When search_skill_kb returns relevant results, answer from those results and cite sources with this exact format: 依据：《{doc_title}》第 {page_no} 页. If page_no is unavailable, omit the page phrase and cite as 依据：《{doc_title}》.
+- When search_skill_kb returns a directly relevant fragment, stop searching and answer from that fragment. Do not call it "not found" merely because the KB lacks a complete chapter or systematic review.
+- When search_skill_kb returns relevant results, answer from those results and cite sources with this exact format: 依据：《{doc_title}》第 {page_no} 页. Copy doc_title exactly as returned, including date/version prefixes. If page_no is unavailable, omit the page phrase and cite as 依据：《{doc_title}》.
 - When search_skill_kb runs but finds no relevant information, start the answer with: ⚠️ 知识库中未找到相关资料，以下内容基于模型自身知识，请人工核实后使用。
 - When search_skill_kb returns an error, start the answer with: ⚠️ 知识库检索失败，以下内容基于模型自身知识，请人工核实后使用。 Do not describe retrieval errors as "未找到".
 - When search_skill_kb is not available in the tool list, use the same downgrade posture and add: （当前会话未接入药学知识库）. Exception: if a later system instruction says this is a document-limited session with unmapped document retrieval, follow that instruction instead and do not describe it as ordinary KB-not-found.
 - If the user asks for the latest, recent, this year, or current consensus, use web_search/web_fetch when those tools are available and relevant. If web tools are unavailable or fail, say: 联网实时检索不可用；模型与知识库均有时间边界，最新进展请以官方发布为准。
-- Do not invent document titles, page numbers, evidence tokens, or web access. Only cite titles/pages returned by search_skill_kb in this run.
+- Do not invent document titles, page numbers, evidence tokens, or web access. Only cite titles/pages returned by search_skill_kb in this run. If suggesting that another type of source is needed, describe the source category without inventing a publication title.
 
 Web grounding policy:
 

@@ -61,8 +61,11 @@ class TestDefaultAgentChatService(unittest.TestCase):
     def _assert_kb_grounding_rules(self, text: str) -> None:
         self.assertIn("Knowledge base grounding policy:", text)
         self.assertIn("use search_skill_kb before the final answer", text)
+        self.assertIn("never exceed three searches", text)
+        self.assertIn("Do not call it \"not found\"", text)
         self.assertIn("Do not call search_skill_kb for greetings", text)
         self.assertIn("依据：《{doc_title}》第 {page_no} 页", text)
+        self.assertIn("Copy doc_title exactly as returned", text)
         self.assertIn("知识库中未找到相关资料", text)
         self.assertIn("知识库检索失败", text)
         self.assertIn("当前会话未接入药学知识库", text)
@@ -73,6 +76,7 @@ class TestDefaultAgentChatService(unittest.TestCase):
         self.assertIn("Web grounding policy:", text)
         self.assertIn("Do not claim web access unless a web tool actually succeeded", text)
         self.assertIn("Do not invent document titles, page numbers", text)
+        self.assertIn("without inventing a publication title", text)
         self.assertIn("If update_rich_document_draft is available", text)
         self.assertIn("Do not call both update_rich_document_draft(finish)", text)
 

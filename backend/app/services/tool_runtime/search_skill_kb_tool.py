@@ -26,6 +26,17 @@ SEARCH_SKILL_KB_SCHEMA: dict[str, Any] = {
     },
 }
 
+_GROUNDING_QUERY_REWRITES = (
+    ("妊娠期", "妊娠"),
+    ("孕期", "妊娠"),
+    ("核心原则", " "),
+    ("基本原则", " "),
+    ("核心", " "),
+    ("原则", " "),
+    ("服用", " "),
+    ("的", " "),
+)
+
 
 def redact_search_skill_kb_trace_payload(payload: dict[str, Any]) -> dict[str, Any]:
     redacted = dict(payload or {})
@@ -38,6 +49,74 @@ def redact_search_skill_kb_trace_payload(payload: dict[str, Any]) -> dict[str, A
             redacted_results.append(item)
         redacted["results"] = redacted_results
     return redacted
+
+
+def _focused_grounding_query(query: str) -> str:
+    text = str(query or "")
+    for old, new in _GROUNDING_QUERY_REWRITES:
+        text = text.replace(old, new)
+    return " ".join(text.split())
+
+
+def _grounded_lexical_rescue(
+    conn: Any,
+    *,
+    query: str,
+    bound_doc_ids: list[str],
+    top_k: int,
+) -> list[dict[str, Any]]:
+    from app.retrieval.pg_fts import search_retrieval_chunks_fts
+    from app.retrieval.pg_qdrant_stack import enrich_kb_search_hits
+    from app.services.knowledge_item_service import (
+        analyze_source_grounding_text,
+        score_source_grounding_text,
+    )
+
+    analysis = analyze_source_grounding_text(_focused_grounding_query(query))
+    if len([term for term in analysis.terms if term.clinical_anchor]) < 2:
+        return []
+    candidates = search_retrieval_chunks_fts(
+        analysis.normalized_text,
+        source_scope="kb",
+        doc_ids=bound_doc_ids,
+        limit=min(max(top_k * 10, 40), 200),
+        require_searchable=True,
+    )
+    ranked: list[tuple[float, int, bool, float, dict[str, Any]]] = []
+    for candidate in candidates:
+        details = score_source_grounding_text(
+            analysis,
+            f"{candidate.get('doc_title') or ''}\n{candidate.get('text') or ''}",
+            coverage_floor=0.50,
+        )
+        if details.get("admitted") is not True:
+            continue
+        ranked.append(
+            (
+                float(details.get("coverage") or 0.0),
+                len(details.get("matched_anchors") or []),
+                bool(details.get("exact_phrase")),
+                float(candidate.get("_lexical_score") or 0.0),
+                candidate,
+            )
+        )
+    ranked.sort(key=lambda row: (-row[0], -row[1], not row[2], -row[3], str(row[4].get("chunk_id") or "")))
+    selected = []
+    for coverage, anchor_count, exact_phrase, lexical_score, candidate in ranked[:top_k]:
+        selected.append(
+            {
+                **candidate,
+                "retrieval_score": min(
+                    1.0,
+                    coverage + min(anchor_count, 4) * 0.03 + (0.03 if exact_phrase else 0.0),
+                ),
+                "_lexical_score": lexical_score,
+                "_semantic_score": 0.0,
+                "_rrf_score": 0.0,
+                "_retrieval_mode": "lexical_only",
+            }
+        )
+    return enrich_kb_search_hits(conn, selected) if selected else []
 
 
 def _normalize_kb_scope(kb_scope: dict[str, Any] | None) -> dict[str, list[str]]:
@@ -240,6 +319,22 @@ def build_search_skill_kb_payload_executor(
                     top_k=top_k,
                     conn=conn,
                 )
+            rescue_hits = _grounded_lexical_rescue(
+                conn,
+                query=query,
+                bound_doc_ids=bound_doc_ids,
+                top_k=top_k,
+            )
+            if rescue_hits:
+                seen = {str(hit.get("chunk_id") or "") for hit in rescue_hits}
+                hits = [
+                    *rescue_hits,
+                    *[
+                        hit
+                        for hit in hits
+                        if str(hit.get("chunk_id") or "") not in seen
+                    ],
+                ][:top_k]
             if lr_meta and lr_meta.get("linearrag_general_shadow"):
                 linearrag_trace.append({
                     "query": query[:200],
