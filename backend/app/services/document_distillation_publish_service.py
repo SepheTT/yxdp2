@@ -111,14 +111,14 @@ def _validate_db_coverage_gate(
         raise ValueError("distilled_publish_coverage_empty")
     if ledger.get("coverage_complete") is not True:
         raise ValueError("distilled_publish_coverage_blocked")
-    extracted_item_ids = {
+    coverage_candidate_ids = {
         str(item_id)
         for unit in units
         if unit.get("coverage_status") == "extracted"
         for item_id in unit.get("candidate_item_ids_json") or []
         if str(item_id)
     }
-    if not extracted_item_ids.issubset(accepted_workbench_ids):
+    if not accepted_workbench_ids.issubset(coverage_candidate_ids):
         raise ValueError("distilled_publish_coverage_item_drift")
     coverage_hash = _canonical_hash(
         {
@@ -148,7 +148,10 @@ def _approved_item_mapping(conn: Any, collection_id: str) -> tuple[set[str], lis
     return mapped, rows
 
 
-def _validate_referenced_tables_confirmed(source_coverage: dict[str, Any]) -> None:
+def _validate_referenced_tables_confirmed(
+    source_coverage: dict[str, Any],
+    accepted_workbench_ids: set[str],
+) -> None:
     table_units: dict[str, dict[str, Any]] = {}
     referenced_table_ids: set[str] = set()
     for unit in source_coverage.get("units") or []:
@@ -158,7 +161,12 @@ def _validate_referenced_tables_confirmed(source_coverage: dict[str, Any]) -> No
             continue
         if unit.get("unit_type") == "table":
             table_units[table_id] = unit
-        if unit.get("coverage_status") == "extracted":
+        candidate_ids = {
+            str(item_id)
+            for item_id in unit.get("candidate_item_ids_json") or []
+            if str(item_id)
+        }
+        if unit.get("coverage_status") == "extracted" and candidate_ids & accepted_workbench_ids:
             referenced_table_ids.add(table_id)
     for table_id in sorted(referenced_table_ids):
         table_unit = table_units.get(table_id)
@@ -368,16 +376,9 @@ def publish_reviewed_distillation_version(
     if not build_approved_source_grounding_candidates(conn, collection_id, limit=1):
         raise ValueError("distilled_version_no_consumable_items")
     mapped_ids, approved_rows = _approved_item_mapping(conn, collection_id)
-    extracted_ids = {
-        str(item_id)
-        for unit in source_coverage.get("units") or []
-        if unit.get("coverage_status") == "extracted"
-        for item_id in unit.get("candidate_item_ids_json") or []
-        if str(item_id)
-    }
-    if not extracted_ids.issubset(mapped_ids):
+    if mapped_ids != accepted_workbench_ids:
         raise ValueError("distilled_publish_coverage_item_mapping_drift")
-    _validate_referenced_tables_confirmed(source_coverage)
+    _validate_referenced_tables_confirmed(source_coverage, accepted_workbench_ids)
 
     candidate_version = {
         "collection_id": collection_id,

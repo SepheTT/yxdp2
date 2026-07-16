@@ -330,12 +330,15 @@ class DocumentDistillationPhaseCReviewWorkbenchTest(unittest.TestCase):
         ledger["units"][0]["coverage_status"] = "extracted"
         ledger["units"][0]["candidate_item_ids_json"] = ["item-1"]
         with self.assertRaisesRegex(ValueError, "distilled_publish_table_unconfirmed"):
-            _validate_referenced_tables_confirmed(ledger)
+            _validate_referenced_tables_confirmed(ledger, {"item-1"})
         missing_parent = {"units": [dict(ledger["units"][2])]}
         with self.assertRaisesRegex(ValueError, "distilled_publish_table_unconfirmed"):
-            _validate_referenced_tables_confirmed(missing_parent)
+            _validate_referenced_tables_confirmed(missing_parent, {"item-1"})
         ledger["units"][0]["spot_check_decision"] = "confirmed"
-        _validate_referenced_tables_confirmed(ledger)
+        _validate_referenced_tables_confirmed(ledger, {"item-1"})
+
+        ledger["units"][0]["spot_check_decision"] = None
+        _validate_referenced_tables_confirmed(ledger, {"rejected-item"})
 
         paragraph_only = {
             "units": [
@@ -346,7 +349,7 @@ class DocumentDistillationPhaseCReviewWorkbenchTest(unittest.TestCase):
                 }
             ]
         }
-        _validate_referenced_tables_confirmed(paragraph_only)
+        _validate_referenced_tables_confirmed(paragraph_only, {"item-1"})
 
 
 if __name__ == "__main__":
