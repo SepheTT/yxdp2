@@ -37,6 +37,7 @@ Object.defineProperty(dom.window, "matchMedia", {
 
 const runId = "phase-b-dom-run";
 let coverageComplete = false;
+let conflictOnce = false;
 let putBody: Record<string, unknown> | null = null;
 
 const blockingUnit = {
@@ -93,6 +94,15 @@ Object.defineProperty(globalThis, "fetch", {
     }
     if (url.pathname.endsWith(`/document-distillation/runs/${runId}/coverage`)) {
       if ((init?.method || "GET") === "PUT") {
+        if (conflictOnce) {
+          conflictOnce = false;
+          return new Response(JSON.stringify({
+            detail: { code: "coverage_state_conflict", message: "coverage changed" },
+          }), {
+            status: 409,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
         putBody = JSON.parse(String(init?.body || "{}"));
         coverageComplete = true;
         return envelope({ run_id: runId, source_coverage: sourceCoverage() });
@@ -107,6 +117,7 @@ Object.defineProperty(globalThis, "fetch", {
         subject: {},
         page_numbers: [2],
         evidence_count: 1,
+        has_table_source: false,
         max_execution_class: "support_only",
         candidate_hash: "sha256:item",
       }] });
@@ -131,11 +142,14 @@ Object.defineProperty(globalThis, "fetch", {
 async function run() {
   const { cleanup, fireEvent, render, waitFor, within } = await import("@testing-library/react");
   const { DocumentDistillationOverview } = await import("./DocumentDistillationOverview");
+  const { DocumentCoverageReview } = await import("./DocumentCoverageReview");
   const { DocumentContentReview } = await import("./DocumentContentReview");
 
   const workspaceRun = {
     run_id: runId,
     document_id: "doc-1",
+    source_file_id: "file-1",
+    parse_strategy: "fast",
     source_title: "Guideline",
     source_authority: "Authority",
     source_doc_type: "guideline",
@@ -152,17 +166,30 @@ async function run() {
     needs_attention: false,
   };
 
+  let coverageOpened = false;
   const overview = render(
-    <DocumentDistillationOverview run={workspaceRun} onChanged={async () => {}} onOpenReview={() => {}} />,
+    <DocumentDistillationOverview run={workspaceRun} onChanged={async () => {}} onOpenReview={() => {}} onOpenCoverage={() => { coverageOpened = true; }} />,
   );
   await waitFor(() => assert.ok(overview.getByTestId("source-coverage-blockers")));
-  const trigger = overview.getByTestId("coverage-action-coverage-unit-1");
+  fireEvent.click(overview.getByText("打开源覆盖审核"));
+  assert.equal(coverageOpened, true);
+
+  cleanup();
+  const coverageReview = render(
+    <DocumentCoverageReview
+      run={workspaceRun}
+      onSelectTable={() => {}}
+      onOpenItem={() => {}}
+      onChanged={async () => {}}
+    />,
+  );
+  const trigger = await waitFor(() => coverageReview.getByTestId("coverage-action-coverage-unit-1"));
   fireEvent.pointerDown(trigger, { button: 0, buttons: 1, ctrlKey: false, pointerType: "mouse" });
   fireEvent.keyDown(trigger, { key: "ArrowDown", code: "ArrowDown" });
   const option = await waitFor(() => within(document.body).getByText("无可提炼知识"));
   fireEvent.click(option);
-  fireEvent.click(overview.getByTestId("save-source-coverage"));
-  await waitFor(() => assert.ok(overview.getByTestId("source-coverage-complete")));
+  fireEvent.click(coverageReview.getByTestId("save-source-coverage"));
+  await waitFor(() => assert.equal(coverageComplete, true));
   assert.deepEqual(putBody, {
     expected_coverage_state_hash: "sha256:coverage-old",
     updates: [{
@@ -174,6 +201,26 @@ async function run() {
   assert.equal(JSON.stringify(putBody).includes("candidate_item_ids_json"), false);
 
   cleanup();
+  coverageComplete = false;
+  conflictOnce = true;
+  const conflictView = render(
+    <DocumentCoverageReview
+      run={workspaceRun}
+      onSelectTable={() => {}}
+      onOpenItem={() => {}}
+      onChanged={async () => {}}
+    />,
+  );
+  const conflictTrigger = await waitFor(() => conflictView.getByTestId("coverage-action-coverage-unit-1"));
+  fireEvent.pointerDown(conflictTrigger, { button: 0, buttons: 1, ctrlKey: false, pointerType: "mouse" });
+  fireEvent.keyDown(conflictTrigger, { key: "ArrowDown", code: "ArrowDown" });
+  fireEvent.click(await waitFor(() => within(document.body).getByText("无可提炼知识")));
+  fireEvent.click(conflictView.getByTestId("save-source-coverage"));
+  await waitFor(() => assert.ok(conflictView.getByText("覆盖数据已变化，已重新加载，请重新选择处理项。")));
+  assert.equal((conflictView.getByTestId("save-source-coverage") as HTMLButtonElement).disabled, true);
+
+  cleanup();
+  coverageComplete = true;
   const review = render(
     <DocumentContentReview
       documentId="doc-1"

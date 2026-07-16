@@ -276,7 +276,7 @@ def apply_coverage_updates(
         "candidate_item_ids_json",
         "spot_check_decision",
     }
-    explicit_table_unit_ids: set[str] = set()
+    preserve_table_unit_ids: set[str] = set()
     for update in updates:
         unit_id = str(update.get("coverage_unit_id") or "")
         unit = by_id.get(unit_id)
@@ -288,10 +288,13 @@ def apply_coverage_updates(
         reason = str(update.get("reason") if "reason" in update else unit.get("reason") or "").strip()
         if status in {"excluded_with_reason", "needs_human_review", "parse_failed"} and not reason:
             raise ValueError("coverage_reason_required")
+        candidate_source = update.get("candidate_item_ids_json", unit.get("candidate_item_ids_json") or [])
+        if "coverage_status" in update and status != "extracted" and "candidate_item_ids_json" not in update:
+            candidate_source = []
         candidate_item_ids = sorted(
             {
                 str(value)
-                for value in update.get("candidate_item_ids_json", unit.get("candidate_item_ids_json") or [])
+                for value in candidate_source
                 if str(value)
             }
         )
@@ -309,12 +312,22 @@ def apply_coverage_updates(
                 "value_tier_override": update.get("value_tier_override", unit.get("value_tier_override")),
             }
         )
-        if manual_decision and unit.get("unit_type") == "table":
-            explicit_table_unit_ids.add(unit_id)
+        if unit.get("unit_type") == "table" and (
+            "coverage_status" in update or "reason" in update
+        ):
+            preserve_table_unit_ids.add(unit_id)
+    force_derive_table_unit_ids = {
+        unit_id
+        for unit_id, unit in by_id.items()
+        if unit.get("unit_type") == "table"
+        and unit.get("spot_check_decision") == "confirmed"
+        and unit_id not in preserve_table_unit_ids
+    }
     updated = {key: value for key, value in ledger.items() if key not in {"metrics", "coverage_complete", "coverage_state_hash"}}
     updated["units"] = _derive_table_parent_states(
         [by_id[key] for key in sorted(by_id)],
-        preserve_table_unit_ids=explicit_table_unit_ids,
+        preserve_table_unit_ids=preserve_table_unit_ids,
+        force_derive_table_unit_ids=force_derive_table_unit_ids,
     )
     return _with_report_and_hash(updated)
 
@@ -348,8 +361,10 @@ def _derive_table_parent_states(
     units: list[dict[str, Any]],
     *,
     preserve_table_unit_ids: set[str] | None = None,
+    force_derive_table_unit_ids: set[str] | None = None,
 ) -> list[dict[str, Any]]:
     preserved = preserve_table_unit_ids or set()
+    forced = force_derive_table_unit_ids or set()
     children_by_table: dict[str, list[dict[str, Any]]] = {}
     for unit in units:
         if unit.get("unit_type") == "table":
@@ -362,7 +377,9 @@ def _derive_table_parent_states(
         if unit.get("unit_type") != "table":
             continue
         unit_id = str(unit.get("coverage_unit_id") or "")
-        if unit_id in preserved or unit.get("reviewed_by") or unit.get("reviewed_at"):
+        if unit_id in preserved:
+            continue
+        if unit_id not in forced and (unit.get("reviewed_by") or unit.get("reviewed_at")):
             continue
         source_ref = unit.get("source_ref") if isinstance(unit.get("source_ref"), dict) else {}
         derivation_policy = str(source_ref.get("coverage_derivation_policy") or "")

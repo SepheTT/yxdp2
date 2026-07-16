@@ -47,6 +47,8 @@ def _read_run(run_dir: Path) -> dict[str, Any]:
     return {
         "run_id": run_dir.name,
         "document_id": str(governance.get("document_id") or "") or None,
+        "source_file_id": str(manifest.get("source_file_id") or "") or None,
+        "parse_strategy": str(manifest.get("parse_strategy") or "fast"),
         "source_title": str(manifest.get("source_title") or run_dir.name),
         "source_authority": str(manifest.get("source_authority") or "unknown"),
         "source_doc_type": str(manifest.get("source_doc_type") or "other"),
@@ -82,6 +84,8 @@ def _scan_runs(workbench_root: Path) -> list[dict[str, Any]]:
                 {
                     "run_id": candidate.name,
                     "document_id": None,
+                    "source_file_id": None,
+                    "parse_strategy": "fast",
                     "source_title": candidate.name,
                     "source_authority": "unknown",
                     "source_doc_type": "other",

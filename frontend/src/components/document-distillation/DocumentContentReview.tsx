@@ -2,7 +2,7 @@
 
 import React from "react";
 import { useEffect, useMemo, useState } from "react";
-import { Check, ChevronDown, ChevronRight, Loader2, Search } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Loader2, Search, Table2 } from "lucide-react";
 
 import {
   getDocumentDistillationEvidenceDetail,
@@ -36,12 +36,14 @@ export function DocumentContentReview({
   runId,
   currentVersionId,
   initialItemId,
+  onOpenTable,
   onChanged,
 }: {
   documentId: string;
   runId: string;
   currentVersionId?: string | null;
   initialItemId?: string;
+  onOpenTable?: (tableId: string, itemId: string) => void;
   onChanged: () => Promise<void>;
 }) {
   const [items, setItems] = useState<DocumentDistillationReviewItem[]>([]);
@@ -75,10 +77,23 @@ export function DocumentContentReview({
     setProgress(nextProgress);
     const nextSourceCoverage = coverageResult?.source_coverage || null;
     setSourceCoverage(nextSourceCoverage);
+    const coverageUnits = nextSourceCoverage?.units || [];
+    const tableUnits = new Map(
+      coverageUnits
+        .filter((unit) => unit.unit_type === "table" && unit.source_ref.table_id)
+        .map((unit) => [String(unit.source_ref.table_id), unit]),
+    );
+    const unconfirmedReferencedTables = new Set(
+      coverageUnits
+        .filter((unit) => unit.coverage_status === "extracted" && unit.source_ref.table_id)
+        .map((unit) => String(unit.source_ref.table_id))
+        .filter((tableId) => tableUnits.get(tableId)?.spot_check_decision !== "confirmed"),
+    );
     const ready = nextProgress.complete
       && nextProgress.accepted_count > 0
       && status.coverage?.review_ready === true
       && nextSourceCoverage?.blocking_unit_count === 0
+      && unconfirmedReferencedTables.size === 0
       && status.go_qualified === true;
     setCanPublish(ready);
     setBlockReason(!nextProgress.complete
@@ -91,9 +106,11 @@ export function DocumentContentReview({
             ? coverageError || "源内容覆盖尚未生成，请先返回概览完成预处理"
             : nextSourceCoverage.blocking_unit_count > 0
               ? `源内容覆盖仍有 ${nextSourceCoverage.blocking_unit_count} 项阻断，请返回概览处理`
-          : status.go_qualified !== true
-            ? "蒸馏包尚未通过校验"
-            : "");
+              : unconfirmedReferencedTables.size > 0
+                ? `还有 ${unconfirmedReferencedTables.size} 张被引用表格未确认结构，请进入源覆盖审核`
+                : status.go_qualified !== true
+                  ? "蒸馏包尚未通过校验"
+                  : "");
   }
 
   useEffect(() => {
@@ -196,6 +213,9 @@ export function DocumentContentReview({
         {filtered.map((item) => {
           const action = decisionById.get(item.item_id) || "pending";
           const detail = details[item.item_id];
+          const detailTableId = String(
+            detail?.source_refs.find((ref) => String(ref.table_id || ""))?.table_id || "",
+          );
           return <section key={item.item_id} id={`review-item-${item.item_id}`} className={expanded === item.item_id ? "bg-surface-subtle/40" : ""}>
             <div className="grid gap-3 px-5 py-4 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start">
               <button type="button" className="min-w-0 text-left" onClick={() => void toggleDetail(item.item_id)} aria-expanded={expanded === item.item_id}>
@@ -203,7 +223,7 @@ export function DocumentContentReview({
                   {expanded === item.item_id ? <ChevronDown className="mt-1 size-4 shrink-0 text-muted-foreground" /> : <ChevronRight className="mt-1 size-4 shrink-0 text-muted-foreground" />}
                   <div className="min-w-0">
                     <p className="text-sm font-medium leading-6">{item.statement_text || "该候选缺少可审核陈述"}</p>
-                    <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground"><span>{item.group_label || item.item_type}</span><span>第 {item.page_numbers.join(", ") || "-"} 页</span><span>{item.evidence_count} 条依据</span><Badge variant={action === "accept" ? "success" : action === "pending" ? "secondary" : "outline"}>{ACTION_LABELS[action] || "未审核"}</Badge></div>
+                    <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground"><span>{item.group_label || item.item_type}</span><span>第 {item.page_numbers.join(", ") || "-"} 页</span><span>{item.evidence_count} 条依据</span>{item.has_table_source ? <Badge variant="outline"><Table2 className="mr-1 size-3" />表格依据</Badge> : null}<Badge variant={action === "accept" ? "success" : action === "pending" ? "secondary" : "outline"}>{ACTION_LABELS[action] || "未审核"}</Badge></div>
                   </div>
                 </div>
               </button>
@@ -215,7 +235,7 @@ export function DocumentContentReview({
             </div>
             {expanded === item.item_id ? <div className="border-t bg-background px-8 py-4">
               {!detail ? <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />加载完整证据</div> : <div className="space-y-5">
-                <div><div className="text-xs font-medium text-muted-foreground">候选知识</div><p className="mt-1 text-sm leading-6">{detail.claim_text}</p></div>
+                <div className="flex flex-wrap items-start justify-between gap-3"><div><div className="text-xs font-medium text-muted-foreground">候选知识</div><p className="mt-1 text-sm leading-6">{detail.claim_text}</p></div>{detailTableId && onOpenTable ? <Button size="sm" variant="outline" onClick={() => onOpenTable(detailTableId, item.item_id)}><Table2 className="size-4" />查看结构化表格</Button> : null}</div>
                 {detail.source_refs.map((ref, index) => <div key={index} className="border-l-2 border-foreground/20 pl-4"><div className="mb-1 text-xs text-muted-foreground">原文证据 {index + 1} · 第 {String(ref.page_no || "-")} 页</div><p className="max-h-72 overflow-auto whitespace-pre-wrap text-sm leading-6">{String(ref.quote_text || "")}</p></div>)}
               </div>}
             </div> : null}

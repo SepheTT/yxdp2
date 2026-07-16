@@ -2399,6 +2399,10 @@ def review_items_summary(run_dir: Path) -> list[dict[str, Any]]:
             "subject": item.get("subject") or {},
             "page_numbers": sorted({ref.get("page_no") for ref in item.get("source_refs") or []}),
             "evidence_count": len(item.get("source_refs") or []),
+            "has_table_source": any(
+                isinstance(ref, dict) and str(ref.get("table_id") or "")
+                for ref in item.get("source_refs") or []
+            ),
             "max_execution_class": item["max_execution_class"],
             "suggestion": suggestions_by_id.get(item["item_id"]),
             "candidate_hash": candidate_item_hash(item),

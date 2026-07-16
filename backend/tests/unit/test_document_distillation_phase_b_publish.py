@@ -79,6 +79,24 @@ class DocumentDistillationPhaseBPublishTest(unittest.TestCase):
                         "candidate_item_ids_json": [self.workbench_item_id],
                         "spot_check_decision": None,
                         "value_tier_override": "high",
+                    },
+                    {
+                        "coverage_unit_id": f"coverage-table-{self.token}",
+                        "unit_type": "table",
+                        "source_ref": {
+                            "source_type": "document_table",
+                            "parse_run_id": self.parse_run_id,
+                            "table_id": self.table_id,
+                            "page_no": 3,
+                            "coverage_derivation_policy": "child_units",
+                        },
+                        "coverage_status": "extracted",
+                        "reason": "derived_from_child_coverage",
+                        "reviewed_by": "phase-b-admin",
+                        "reviewed_at": self.now,
+                        "candidate_item_ids_json": [self.workbench_item_id],
+                        "spot_check_decision": "confirmed",
+                        "value_tier_override": "high",
                     }
                 ],
             }
@@ -102,26 +120,7 @@ class DocumentDistillationPhaseBPublishTest(unittest.TestCase):
                 self.now,
             ),
         )
-        unit = self.coverage["units"][0]
-        execute(
-            self.conn,
-            """INSERT INTO document_coverage_units(coverage_unit_id,parse_run_id,unit_type,source_ref_json,
-                 coverage_status,reason,reviewed_by,reviewed_at,candidate_item_ids_json,spot_check_decision_json,
-                 value_tier_override,state_hash,created_at,updated_at)
-               VALUES(%s,%s,%s,%s,%s,NULL,NULL,NULL,%s,NULL,%s,%s,%s,%s)""",
-            (
-                unit["coverage_unit_id"],
-                self.parse_run_id,
-                unit["unit_type"],
-                dumps_json(unit["source_ref"]),
-                unit["coverage_status"],
-                dumps_json(unit["candidate_item_ids_json"]),
-                unit["value_tier_override"],
-                canonical_hash({field: unit.get(field) for field in MUTABLE_COVERAGE_FIELDS}),
-                self.now,
-                self.now,
-            ),
-        )
+        self._persist_coverage(self.coverage)
         execute(
             self.conn,
             """INSERT INTO document_tables(document_table_id,parse_run_id,table_id,page_no,page_numbers_json,
@@ -149,6 +148,43 @@ class DocumentDistillationPhaseBPublishTest(unittest.TestCase):
     def tearDown(self) -> None:
         self.conn.rollback()
         self.conn_ctx.__exit__(None, None, None)
+
+    def _persist_coverage(self, coverage: dict) -> None:
+        execute(
+            self.conn,
+            "DELETE FROM document_coverage_units WHERE parse_run_id=%s",
+            (self.parse_run_id,),
+        )
+        for unit in coverage.get("units") or []:
+            execute(
+                self.conn,
+                """INSERT INTO document_coverage_units(coverage_unit_id,parse_run_id,unit_type,source_ref_json,
+                     coverage_status,reason,reviewed_by,reviewed_at,candidate_item_ids_json,spot_check_decision_json,
+                     value_tier_override,state_hash,created_at,updated_at)
+                   VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                (
+                    unit["coverage_unit_id"],
+                    self.parse_run_id,
+                    unit["unit_type"],
+                    dumps_json(unit["source_ref"]),
+                    unit["coverage_status"],
+                    unit.get("reason") or None,
+                    unit.get("reviewed_by"),
+                    unit.get("reviewed_at"),
+                    dumps_json(unit.get("candidate_item_ids_json") or []),
+                    dumps_json(unit["spot_check_decision"]) if unit.get("spot_check_decision") else None,
+                    unit.get("value_tier_override"),
+                    canonical_hash({field: unit.get(field) for field in MUTABLE_COVERAGE_FIELDS}),
+                    self.now,
+                    self.now,
+                ),
+            )
+        execute(
+            self.conn,
+            "UPDATE document_parse_runs SET coverage_state_hash=%s WHERE parse_run_id=%s",
+            (coverage["coverage_state_hash"], self.parse_run_id),
+        )
+        self.coverage = coverage
 
     def _insert_consumable_item(
         self,
@@ -426,26 +462,16 @@ class DocumentDistillationPhaseBPublishTest(unittest.TestCase):
                     {
                         "schema_version": self.coverage["schema_version"],
                         "parse_run_id": self.parse_run_id,
-                        "units": [unit],
+                        "units": [
+                            unit,
+                            *[
+                                dict(value)
+                                for value in self.coverage["units"][1:]
+                            ],
+                        ],
                     }
                 )
-                execute(
-                    self.conn,
-                    """UPDATE document_coverage_units
-                       SET coverage_status=%s,reason=NULL,candidate_item_ids_json='[]',state_hash=%s
-                       WHERE coverage_unit_id=%s""",
-                    (
-                        coverage_status,
-                        canonical_hash({field: unit.get(field) for field in MUTABLE_COVERAGE_FIELDS}),
-                        unit["coverage_unit_id"],
-                    ),
-                )
-                execute(
-                    self.conn,
-                    "UPDATE document_parse_runs SET coverage_state_hash=%s WHERE parse_run_id=%s",
-                    (blocked["coverage_state_hash"], self.parse_run_id),
-                )
-                self.coverage = blocked
+                self._persist_coverage(blocked)
                 with self.assertRaisesRegex(ValueError, "distilled_publish_coverage_blocked"):
                     self._publish()
 
@@ -478,25 +504,16 @@ class DocumentDistillationPhaseBPublishTest(unittest.TestCase):
             {
                 "schema_version": self.coverage["schema_version"],
                 "parse_run_id": self.parse_run_id,
-                "units": [unit],
+                "units": [
+                    unit,
+                    *[
+                        dict(value)
+                        for value in self.coverage["units"][1:]
+                    ],
+                ],
             }
         )
-        execute(
-            self.conn,
-            """UPDATE document_coverage_units SET candidate_item_ids_json=%s,state_hash=%s
-               WHERE coverage_unit_id=%s""",
-            (
-                dumps_json(unit["candidate_item_ids_json"]),
-                canonical_hash({field: unit.get(field) for field in MUTABLE_COVERAGE_FIELDS}),
-                unit["coverage_unit_id"],
-            ),
-        )
-        execute(
-            self.conn,
-            "UPDATE document_parse_runs SET coverage_state_hash=%s WHERE parse_run_id=%s",
-            (drifted["coverage_state_hash"], self.parse_run_id),
-        )
-        self.coverage = drifted
+        self._persist_coverage(drifted)
         with self.assertRaisesRegex(ValueError, "distilled_publish_coverage_item_drift"):
             self._publish()
         self.assertIsNone(fetch_one(self.conn, "SELECT version_id FROM distilled_document_versions WHERE run_id=%s", (self.run_id,)))
