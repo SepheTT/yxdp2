@@ -240,7 +240,6 @@ def build_search_skill_kb_payload_executor(
                     top_k=top_k,
                     conn=conn,
                 )
-
             if lr_meta and lr_meta.get("linearrag_general_shadow"):
                 linearrag_trace.append({
                     "query": query[:200],
@@ -254,6 +253,10 @@ def build_search_skill_kb_payload_executor(
                     "content": (hit.get("text") or hit.get("chunk_text") or "")[:500],
                     "score": round(float(hit.get("retrieval_score", 0.0)), 4),
                     "retrieval_mode": hit.get("_retrieval_mode"),
+                    "source_chunk_id": hit.get("source_chunk_id") or hit.get("chunk_id"),
+                    "ref_id": hit.get("ref_id"),
+                    "version_id": hit.get("version_id"),
+                    "source_type": hit.get("source_type") or "paragraph",
                     "retrieval_scores": {
                         "lexical": round(float(hit.get("_lexical_score", 0.0)), 6),
                         "semantic": round(float(hit.get("_semantic_score", 0.0)), 6),

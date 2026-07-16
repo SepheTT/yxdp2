@@ -35,6 +35,7 @@ class EvidenceToken:
     doc_title: str
     page_no: Any
     quote_text: str
+    ref_id: str | None = None
     source_chunk_id: str | None = None
     retrieval_score: Any = None
 
@@ -53,6 +54,8 @@ class EvidenceToken:
         }
         if self.source_chunk_id:
             item["source_chunk_id"] = self.source_chunk_id
+        if self.ref_id:
+            item["ref_id"] = self.ref_id
         return item
 
 
@@ -70,6 +73,7 @@ def canonicalize_search_hit_to_token_payload(
         "doc_title": str(result.get("doc_title") or ""),
         "page_no": result.get("page_no"),
         "quote_text": str(result.get("content") or result.get("quote_text") or ""),
+        "ref_id": str(result.get("ref_id") or "").strip() or None,
         "source_chunk_id": str(result.get("source_chunk_id") or "").strip() or None,
         "retrieval_score": result.get("score", result.get("retrieval_score")),
     }
@@ -113,6 +117,9 @@ def expand_token_to_evidence_item(
     })
     if token.source_chunk_id:
         expanded["source_chunk_id"] = token.source_chunk_id
+    if token.ref_id:
+        expanded["ref_id"] = token.ref_id
+        provenance["ref_id"] = token.ref_id
     if token.retrieval_score is not None:
         expanded["retrieval_score"] = token.retrieval_score
     return expanded
@@ -133,6 +140,7 @@ class EvidenceTokenLedger:
         doc_title: str,
         page_no: Any,
         quote_text: str,
+        ref_id: str | None = None,
         source_chunk_id: str | None = None,
         retrieval_score: Any = None,
     ) -> EvidenceToken:
@@ -155,6 +163,7 @@ class EvidenceTokenLedger:
             doc_title=str(doc_title or ""),
             page_no=page_no,
             quote_text=str(quote_text or ""),
+            ref_id=str(ref_id or "").strip() or None,
             source_chunk_id=str(source_chunk_id or "").strip() or None,
             retrieval_score=retrieval_score,
         )

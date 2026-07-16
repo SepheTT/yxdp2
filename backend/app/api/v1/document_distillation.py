@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from app.api.deps import require_role
 from app.schemas.auth import CurrentUser
 from app.schemas.common import ok
-from app.core.database import fetch_one, get_conn
+from app.core.database import fetch_all, fetch_one, get_conn, utc_now_iso
 from app.services import document_distillation_workbench as workbench
 from app.services.document_distillation_pipeline import (
     DocumentDistillationError,
@@ -77,7 +77,18 @@ from app.services.document_distillation_followup_service import (
     create_retest_session,
     list_related_candidates,
 )
-from app.services.document_distillation_skill_projection_service import project_current_version_to_skill_kb
+from app.services.document_distillation_skill_projection_service import (
+    finalize_deferred_semantic_projection,
+    project_current_version_to_skill_kb,
+    public_projection_result,
+)
+from app.services.document_parse_orchestrator_service import (
+    DocumentParseOrchestratorError,
+    load_document_table_preview,
+    load_source_coverage_ledger,
+    persist_coverage_ledger,
+)
+from app.services.document_source_coverage_service import CoverageStateConflict, apply_coverage_updates
 from app.services.upload_service import resolve_uploaded_file_id, save_uploaded_files
 
 
@@ -260,6 +271,25 @@ class PublishReviewedVersionRequest(BaseModel):
     expected_current_version_id: Optional[str] = None
     expected_scope_hash: Optional[str] = None
     expected_decisions_hash: Optional[str] = None
+    expected_parse_run_id: Optional[str] = None
+    expected_coverage_state_hash: Optional[str] = None
+    expected_table_asset_hash: Optional[str] = None
+    allow_coverage_regression: bool = False
+
+
+class SourceCoverageUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    coverage_unit_id: str = Field(min_length=1)
+    coverage_status: Literal["extracted", "no_eligible_knowledge", "excluded_with_reason"]
+    reason: str = ""
+
+
+class SourceCoverageUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expected_coverage_state_hash: str = Field(min_length=1)
+    updates: list[SourceCoverageUpdate] = Field(min_length=1)
 
 
 class RedistillRequest(BaseModel):
@@ -295,6 +325,27 @@ def _validate_typed_repair_payload(payload: dict[str, Any]) -> TypedRepairPropos
 
 def _api_error(status_code: int, code: str, message: str | None = None) -> HTTPException:
     return HTTPException(status_code=status_code, detail={"code": code, "message": message or code})
+
+
+PHASE_B_ERROR_MESSAGES = {
+    "coverage_state_conflict": "覆盖状态已更新，请刷新概览后重新提交。",
+    "coverage_state_hash_mismatch": "覆盖状态已更新，请刷新概览后重新提交。",
+    "coverage_state_hash_drift": "数据库覆盖状态校验失败，请刷新；若问题持续，请重新解析该文档。",
+    "coverage_unit_state_hash_mismatch": "覆盖明细校验失败，请刷新；若问题持续，请重新解析该文档。",
+    "distilled_publish_expected_coverage_required": "发布依据不完整，请刷新内容审核页面后重新预览并发布。",
+    "distilled_publish_parse_incomplete": "文档解析尚未完成，请先完成或重试解析。",
+    "distilled_publish_coverage_empty": "源内容覆盖尚未生成，请先完成预处理。",
+    "distilled_publish_coverage_blocked": "请返回概览处理全部源内容阻断后再发布。",
+    "distilled_publish_coverage_item_drift": "覆盖单元与已审核候选不一致，请刷新并重新审核。",
+    "distilled_publish_coverage_item_mapping_drift": "已审核知识与覆盖映射不一致，请刷新并重新审核。",
+    "distilled_publish_coverage_regression": "新版本覆盖小于当前版本，请确认覆盖缩窄后重新发布。",
+    "distilled_publish_parse_binding_mismatch": "解析运行绑定已变化，请刷新页面后重新预览。",
+    "distilled_publish_source_file_drift": "源文件已变化，请重新解析并审核。",
+    "distilled_publish_parse_run_drift": "解析运行已变化，请刷新页面后重新预览。",
+    "distilled_publish_coverage_state_drift": "覆盖状态已变化，请刷新页面后重新预览。",
+    "distilled_publish_table_asset_drift": "表格资产已变化，请刷新页面后重新预览。",
+    "distilled_publish_version_drift": "已发布版本与当前审核依据不一致，请刷新页面。",
+}
 
 
 def _resolve_run_dir(run_id: str) -> Path:
@@ -400,6 +451,14 @@ def _map_exception(exc: Exception) -> HTTPException:
         return exc
     text = str(exc) or exc.__class__.__name__
     lower = text.lower()
+    if isinstance(exc, CoverageStateConflict) or text in {"coverage_state_conflict", "coverage_state_hash_mismatch"}:
+        return _api_error(409, text, PHASE_B_ERROR_MESSAGES.get(text))
+    if isinstance(exc, DocumentParseOrchestratorError):
+        if text in {"coverage_state_conflict", "coverage_state_hash_drift", "coverage_unit_state_hash_mismatch"}:
+            return _api_error(409, text, PHASE_B_ERROR_MESSAGES.get(text))
+        if text.endswith("_not_found"):
+            return _api_error(404, text)
+        return _api_error(400, text)
     if text in {
         "remediation_case_no_longer_repairable",
         "remediation_case_run_mismatch",
@@ -428,11 +487,24 @@ def _map_exception(exc: Exception) -> HTTPException:
         "distilled_publish_decision_drift",
         "distilled_publish_accepted_count_mismatch",
         "distilled_publish_knowledge_review_blocked",
+        "distilled_publish_parse_binding_mismatch",
+        "distilled_publish_source_file_drift",
+        "distilled_publish_parse_incomplete",
+        "distilled_publish_parse_run_drift",
+        "distilled_publish_coverage_state_drift",
+        "distilled_publish_table_asset_drift",
+        "distilled_publish_coverage_empty",
+        "distilled_publish_coverage_blocked",
+        "distilled_publish_coverage_item_drift",
+        "distilled_publish_coverage_item_mapping_drift",
+        "distilled_publish_coverage_regression",
+        "distilled_publish_expected_coverage_required",
+        "distilled_publish_version_drift",
         "distilled_run_already_registered",
         "redistill_related_scope_required",
         "remediation_case_not_redistill",
     }:
-        return _api_error(409, text)
+        return _api_error(409, text, PHASE_B_ERROR_MESSAGES.get(text))
     if text.endswith("_not_found") or text.endswith("_missing"):
         return _api_error(404, text)
     if text in {
@@ -843,14 +915,100 @@ def api_document_distillation_scope(
 @router.get("/runs/{run_id}/coverage")
 def api_document_distillation_coverage(
     run_id: str,
+    table_id: Optional[str] = Query(default=None),
     _current_user: CurrentUser = Depends(require_role("admin")),
 ) -> dict[str, Any]:
     del _current_user
     try:
         path = _resolve_run_dir(run_id) / "coverage_ledger.json"
-        if not path.exists():
+        file_coverage = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+        source_coverage = None
+        table_preview = None
+        with get_conn() as conn:
+            try:
+                parse_row, ledger = load_source_coverage_ledger(conn, distillation_run_id=run_id)
+                summaries = fetch_all(
+                    conn,
+                    """SELECT table_id,page_no,page_numbers_json,caption_json,header_rows_json,structure_status
+                       FROM document_tables WHERE parse_run_id=%s ORDER BY order_index,table_id""",
+                    (parse_row["parse_run_id"],),
+                )
+                for summary in summaries:
+                    for source_key, target_key in (
+                        ("page_numbers_json", "page_numbers"),
+                        ("caption_json", "caption"),
+                        ("header_rows_json", "headers"),
+                    ):
+                        raw = summary.pop(source_key, None)
+                        try:
+                            summary[target_key] = json.loads(raw) if raw else []
+                        except (TypeError, ValueError):
+                            summary[target_key] = []
+                source_coverage = {
+                    **ledger,
+                    "blocking_unit_count": int((ledger.get("metrics") or {}).get("blocking_unit_count") or 0),
+                    "table_summaries": summaries,
+                    "table_asset_hash": parse_row.get("table_asset_hash"),
+                    "parse_status": parse_row.get("parse_status"),
+                }
+                if table_id:
+                    table_preview = load_document_table_preview(
+                        conn,
+                        parse_run_id=str(parse_row["parse_run_id"]),
+                        table_id=table_id,
+                    )
+            except DocumentParseOrchestratorError as exc:
+                if str(exc) != "parse_run_not_found":
+                    raise
+            conn.rollback()
+        if file_coverage is None and source_coverage is None:
             raise DocumentDistillationError("coverage_ledger_missing")
-        return _ok({"run_id": run_id, "coverage": json.loads(path.read_text(encoding="utf-8"))})
+        return _ok(
+            {
+                "run_id": run_id,
+                "coverage": file_coverage,
+                "source_coverage": source_coverage,
+                **({"table_preview": table_preview} if table_preview is not None else {}),
+            }
+        )
+    except Exception as exc:  # noqa: BLE001
+        raise _map_exception(exc) from exc
+
+
+@router.put("/runs/{run_id}/coverage")
+def api_update_document_distillation_coverage(
+    run_id: str,
+    payload: SourceCoverageUpdateRequest,
+    current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    try:
+        with get_conn() as conn:
+            parse_row, ledger = load_source_coverage_ledger(conn, distillation_run_id=run_id, lock=True)
+            updated = apply_coverage_updates(
+                ledger,
+                [value.model_dump() for value in payload.updates],
+                expected_coverage_state_hash=payload.expected_coverage_state_hash,
+                reviewer_user_id=current_user.user_id,
+                reviewed_at=utc_now_iso(),
+            )
+            persist_coverage_ledger(
+                conn,
+                parse_run_id=str(parse_row["parse_run_id"]),
+                ledger=updated,
+                expected_coverage_state_hash=payload.expected_coverage_state_hash,
+            )
+            conn.commit()
+        return _ok(
+            {
+                "run_id": run_id,
+                "source_coverage": {
+                    **updated,
+                    "blocking_unit_count": int((updated.get("metrics") or {}).get("blocking_unit_count") or 0),
+                    "table_asset_hash": parse_row.get("table_asset_hash"),
+                    "parse_status": parse_row.get("parse_status"),
+                },
+            }
+        )
     except Exception as exc:  # noqa: BLE001
         raise _map_exception(exc) from exc
 
@@ -1189,9 +1347,11 @@ def api_publish_distilled_version_to_skill_kb(
                 document_id=document_id,
                 version_id=version_id,
                 apply=payload.apply,
+                defer_semantic=payload.apply,
             )
             if payload.apply:
                 conn.commit()
+                result = finalize_deferred_semantic_projection(result)
             else:
                 conn.rollback()
         return _ok(result)
@@ -1207,6 +1367,10 @@ def api_publish_reviewed_distillation_version(
     current_user: CurrentUser = Depends(require_role("admin")),
 ) -> dict[str, Any]:
     try:
+        if payload.apply and not all(
+            [payload.expected_parse_run_id, payload.expected_coverage_state_hash, payload.expected_table_asset_hash]
+        ):
+            raise ValueError("distilled_publish_expected_coverage_required")
         with get_conn() as conn:
             result = publish_reviewed_distillation_version(
                 conn,
@@ -1216,12 +1380,19 @@ def api_publish_reviewed_distillation_version(
                 expected_current_version_id=payload.expected_current_version_id,
                 expected_scope_hash=payload.expected_scope_hash,
                 expected_decisions_hash=payload.expected_decisions_hash,
+                expected_parse_run_id=payload.expected_parse_run_id,
+                expected_coverage_state_hash=payload.expected_coverage_state_hash,
+                expected_table_asset_hash=payload.expected_table_asset_hash,
+                allow_coverage_regression=payload.allow_coverage_regression,
+                enforce_coverage_regression=payload.apply,
             )
             if payload.apply:
                 conn.commit()
+                result = finalize_deferred_semantic_projection(result)
                 result.update({"committed": True, "rolled_back": False, "dry_run": False})
             else:
                 conn.rollback()
+                result = public_projection_result(result)
                 result.update({"committed": False, "rolled_back": True, "dry_run": True, "writes_db": False})
         return _ok(result)
     except Exception as exc:  # noqa: BLE001

@@ -625,6 +625,7 @@ def search_distilled_semantic_remote(
 
     from app.core.database import fetch_all
     from app.retrieval.pg_fts import get_retrieval_chunks_table
+    from app.services.document_distillation_lifecycle_service import projected_kb_doc_id
 
     allowed_rows = fetch_all(
         conn,
@@ -638,7 +639,17 @@ def search_distilled_semantic_remote(
         """,
         (requested,),
     )
-    allowed = [str(row.get("doc_id") or "") for row in allowed_rows if str(row.get("doc_id") or "")]
+    searchable = {str(row.get("doc_id") or "") for row in allowed_rows if str(row.get("doc_id") or "")}
+    current_rows = fetch_all(
+        conn,
+        "SELECT version_id FROM distilled_document_versions WHERE lifecycle_status='current'",
+    ) if searchable else []
+    current_doc_ids = {
+        projected_kb_doc_id(str(row.get("version_id") or ""))
+        for row in current_rows
+        if str(row.get("version_id") or "")
+    }
+    allowed = [doc_id for doc_id in requested if doc_id in searchable and doc_id in current_doc_ids]
     base_meta["searchable_doc_count"] = len(allowed)
     identity = base_meta["embedding_identity"]
     if not allowed:

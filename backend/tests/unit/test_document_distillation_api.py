@@ -16,6 +16,7 @@ from app.schemas.auth import CurrentUser
 from app.services import document_distillation_operator as operator_service
 from app.services import document_distillation_workbench as workbench_service
 from app.services.document_distillation_pipeline import DocumentDistillationError
+from app.services.document_parse_orchestrator_service import DocumentParseOrchestratorError
 
 
 def _admin_user() -> CurrentUser:
@@ -63,10 +64,14 @@ class DocumentDistillationApiTests(unittest.TestCase):
         apply_conn = MagicMock()
         preview_ctx = MagicMock(); preview_ctx.__enter__.return_value = preview_conn
         apply_ctx = MagicMock(); apply_ctx.__enter__.return_value = apply_conn
-        result = {"document_id": "doc-1", "version_id": "version-1", "accepted_count": 3, "decisions_hash": "sha256:d", "already_applied": False}
-        with patch.object(api, "get_conn", side_effect=[preview_ctx, apply_ctx]), patch.object(api, "_resolve_run_dir", return_value=Path("run-1")), patch.object(api, "publish_reviewed_distillation_version", return_value=result):
+        result = {"document_id": "doc-1", "version_id": "version-1", "projected_kb_doc_id": "distilled-kb-1", "chunk_count": 3, "accepted_count": 3, "decisions_hash": "sha256:d", "already_applied": False}
+        def finalize_after_commit(value):
+            self.assertTrue(apply_conn.commit.called)
+            return value
+
+        with patch.object(api, "get_conn", side_effect=[preview_ctx, apply_ctx]), patch.object(api, "_resolve_run_dir", return_value=Path("run-1")), patch.object(api, "publish_reviewed_distillation_version", return_value=result), patch.object(api, "finalize_deferred_semantic_projection", side_effect=finalize_after_commit):
             preview = _client().post("/api/v1/document-distillation/documents/doc-1/runs/run-1/publish-reviewed-version", json={"apply": False})
-            applied = _client().post("/api/v1/document-distillation/documents/doc-1/runs/run-1/publish-reviewed-version", json={"apply": True})
+            applied = _client().post("/api/v1/document-distillation/documents/doc-1/runs/run-1/publish-reviewed-version", json={"apply": True, "expected_parse_run_id": "parse-1", "expected_coverage_state_hash": "sha256:coverage", "expected_table_asset_hash": "sha256:tables"})
         self.assertEqual(200, preview.status_code, preview.text)
         self.assertTrue(preview.json()["data"]["rolled_back"])
         preview_conn.rollback.assert_called_once()
@@ -95,19 +100,76 @@ class DocumentDistillationApiTests(unittest.TestCase):
             "dry_run": False,
             "already_applied": False,
         }
+        def finalize_after_commit(value):
+            self.assertTrue(conn.commit.called)
+            return value
+
         with patch.object(api, "get_conn", return_value=conn_ctx), patch.object(
             api,
             "project_current_version_to_skill_kb",
             return_value=result,
-        ) as project:
+        ) as project, patch.object(api, "finalize_deferred_semantic_projection", side_effect=finalize_after_commit):
             response = _client().post(
                 "/api/v1/document-distillation/documents/doc-1/versions/version-1/publish-skill-kb",
                 json={"apply": True},
             )
         self.assertEqual(200, response.status_code, response.text)
-        project.assert_called_once_with(conn, document_id="doc-1", version_id="version-1", apply=True)
+        project.assert_called_once_with(conn, document_id="doc-1", version_id="version-1", apply=True, defer_semantic=True)
         conn.commit.assert_called_once()
         self.assertNotIn("quote_text", response.text)
+
+    def test_source_coverage_get_survives_missing_legacy_file(self) -> None:
+        run_dir = api.WORKBENCH_ROOT / "coverage-db-only"
+        run_dir.mkdir(parents=True)
+        conn = MagicMock()
+        conn_ctx = MagicMock(); conn_ctx.__enter__.return_value = conn
+        ledger = {
+            "schema_version": "document_source_coverage/v1",
+            "parse_run_id": "parse-1",
+            "coverage_state_hash": "sha256:coverage",
+            "coverage_complete": False,
+            "metrics": {"blocking_unit_count": 1},
+            "units": [],
+        }
+        with patch.object(api, "get_conn", return_value=conn_ctx), patch.object(
+            api, "load_source_coverage_ledger", return_value=({"parse_run_id": "parse-1", "table_asset_hash": "sha256:tables", "parse_status": "success"}, ledger)
+        ), patch.object(api, "fetch_all", return_value=[]):
+            response = _client().get("/api/v1/document-distillation/runs/coverage-db-only/coverage")
+        self.assertEqual(200, response.status_code, response.text)
+        data = response.json()["data"]
+        self.assertIsNone(data["coverage"])
+        self.assertEqual("sha256:coverage", data["source_coverage"]["coverage_state_hash"])
+
+    def test_source_coverage_put_is_strict_and_conflicts_are_409(self) -> None:
+        extra = _client().put(
+            "/api/v1/document-distillation/runs/coverage-run/coverage",
+            json={
+                "expected_coverage_state_hash": "sha256:old",
+                "updates": [{
+                    "coverage_unit_id": "unit-1",
+                    "coverage_status": "no_eligible_knowledge",
+                    "reason": "",
+                    "candidate_item_ids_json": ["forbidden"],
+                }],
+            },
+        )
+        self.assertEqual(422, extra.status_code, extra.text)
+
+        conn = MagicMock()
+        conn_ctx = MagicMock(); conn_ctx.__enter__.return_value = conn
+        with patch.object(api, "get_conn", return_value=conn_ctx), patch.object(
+            api, "load_source_coverage_ledger", side_effect=DocumentParseOrchestratorError("coverage_state_conflict")
+        ):
+            conflict = _client().put(
+                "/api/v1/document-distillation/runs/coverage-run/coverage",
+                json={
+                    "expected_coverage_state_hash": "sha256:old",
+                    "updates": [{"coverage_unit_id": "unit-1", "coverage_status": "no_eligible_knowledge", "reason": ""}],
+                },
+            )
+        self.assertEqual(409, conflict.status_code, conflict.text)
+        self.assertEqual("coverage_state_conflict", conflict.json()["detail"]["code"])
+        self.assertIn("刷新概览", conflict.json()["detail"]["message"])
 
     def test_repair_revision_summary_never_returns_proposal_or_decision_payloads(self) -> None:
         from app.api.v1.document_distillation import _repair_revision_summary

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from typing import Any, Optional
 
 from app.core.config import get_settings
@@ -196,31 +197,55 @@ def search_kb_hybrid(
     if not clean_doc_ids:
         return []
     candidate_limit = min(max(top_k * 5, 40), 360)
-    lexical = search_retrieval_chunks_fts(
-        query,
-        source_scope="kb",
-        doc_ids=clean_doc_ids,
-        limit=candidate_limit,
-        require_searchable=require_searchable,
-    )
     distilled_doc_ids: list[str] = []
     ordinary_doc_ids = clean_doc_ids
+    version_by_doc: dict[str, dict[str, Any]] = {}
     strict_meta: dict[str, Any] | None = None
     if conn is not None:
         from app.core.database import fetch_all
+        from app.services.document_distillation_lifecycle_service import projected_kb_doc_id
 
         distilled_rows = fetch_all(
             conn,
-            "SELECT doc_id FROM kb_documents WHERE doc_id = ANY(%s) AND source_channel = 'distillation'",
+            """SELECT doc_id,index_status,is_searchable
+               FROM kb_documents
+               WHERE doc_id = ANY(%s) AND source_channel = 'distillation'""",
             (clean_doc_ids,),
         )
-        distilled_set = {
+        requested_distilled_set = {
             str(row.get("doc_id") or "")
             for row in distilled_rows
             if str(row.get("doc_id") or "")
         }
-        distilled_doc_ids = [doc_id for doc_id in clean_doc_ids if doc_id in distilled_set]
-        ordinary_doc_ids = [doc_id for doc_id in clean_doc_ids if doc_id not in distilled_set]
+        versions = fetch_all(
+            conn,
+            """SELECT version_id,parse_run_id
+               FROM distilled_document_versions
+               WHERE lifecycle_status='current'""",
+        ) if requested_distilled_set else []
+        for version in versions:
+            doc_id = projected_kb_doc_id(str(version.get("version_id") or ""))
+            if doc_id in requested_distilled_set:
+                version_by_doc[doc_id] = version
+        searchable_rows = {
+            str(row.get("doc_id") or "")
+            for row in distilled_rows
+            if row.get("index_status") == "success" and bool(row.get("is_searchable"))
+        }
+        distilled_doc_ids = [
+            doc_id for doc_id in clean_doc_ids
+            if doc_id in version_by_doc and doc_id in searchable_rows
+        ]
+        ordinary_doc_ids = [doc_id for doc_id in clean_doc_ids if doc_id not in requested_distilled_set]
+
+    lexical_doc_ids = ordinary_doc_ids + distilled_doc_ids
+    lexical = search_retrieval_chunks_fts(
+        query,
+        source_scope="kb",
+        doc_ids=lexical_doc_ids,
+        limit=candidate_limit,
+        require_searchable=require_searchable,
+    ) if lexical_doc_ids else []
 
     semantic: list[dict[str, Any]] = []
     if ordinary_doc_ids:
@@ -254,7 +279,116 @@ def search_kb_hybrid(
             if str(hit.get("doc_id") or "") in distilled_set:
                 hit["_retrieval_mode"] = distilled_mode
                 hit["_embedding_status"] = embedding_status
-    return ranked
+    return enrich_kb_search_hits(
+        conn,
+        ranked,
+        version_by_doc=version_by_doc,
+        distilled_doc_ids=set(distilled_doc_ids),
+    ) if conn is not None else ranked
+
+
+def enrich_kb_search_hits(
+    conn: Any,
+    hits: list[dict[str, Any]],
+    *,
+    version_by_doc: dict[str, dict[str, Any]] | None = None,
+    distilled_doc_ids: set[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Attach exact projection evidence identities and fail V2 assets closed."""
+    if not hits:
+        return []
+    from app.core.database import fetch_all
+    from app.services.document_distillation_lifecycle_service import projected_kb_doc_id
+    from app.services.document_distillation_skill_projection_service import projection_asset_id
+
+    doc_ids = list(dict.fromkeys(str(hit.get("doc_id") or "") for hit in hits if hit.get("doc_id")))
+    if distilled_doc_ids is None:
+        distilled_rows = fetch_all(
+            conn,
+            """SELECT doc_id,index_status,is_searchable
+               FROM kb_documents
+               WHERE doc_id = ANY(%s) AND source_channel='distillation'""",
+            (doc_ids,),
+        ) if doc_ids else []
+        distilled_set = {str(row.get("doc_id") or "") for row in distilled_rows}
+        eligible_distilled_set = {
+            str(row.get("doc_id") or "")
+            for row in distilled_rows
+            if row.get("index_status") == "success" and bool(row.get("is_searchable"))
+        }
+    else:
+        distilled_set = set(distilled_doc_ids)
+        eligible_distilled_set = set(distilled_doc_ids)
+    versions = dict(version_by_doc or {})
+    unresolved = eligible_distilled_set - set(versions)
+    if unresolved:
+        for version in fetch_all(
+            conn,
+            "SELECT version_id,parse_run_id FROM distilled_document_versions WHERE lifecycle_status='current'",
+        ):
+            doc_id = projected_kb_doc_id(str(version.get("version_id") or ""))
+            if doc_id in unresolved:
+                versions[doc_id] = version
+    wanted_assets = {
+        projection_asset_id(str(hit.get("chunk_id") or ""))
+        for hit in hits
+        if str(hit.get("doc_id") or "") in versions and versions[str(hit.get("doc_id") or "")].get("parse_run_id")
+    }
+    asset_rows = fetch_all(
+        conn,
+        """SELECT projection_asset_id,version_id,metadata_json
+           FROM document_projection_assets
+           WHERE projection_asset_id = ANY(%s)""",
+        (list(wanted_assets),),
+    ) if wanted_assets else []
+    assets = {str(row.get("projection_asset_id") or ""): row for row in asset_rows}
+    enriched: list[dict[str, Any]] = []
+    for hit in hits:
+        doc_id = str(hit.get("doc_id") or "")
+        chunk_id = str(hit.get("chunk_id") or "")
+        if doc_id not in distilled_set:
+            enriched.append(
+                {
+                    **hit,
+                    "source_chunk_id": chunk_id or hit.get("source_chunk_id"),
+                    "ref_id": hit.get("ref_id"),
+                    "version_id": hit.get("version_id"),
+                    "source_type": hit.get("source_type") or "paragraph",
+                }
+            )
+            continue
+        if doc_id not in eligible_distilled_set:
+            continue
+        version = versions.get(doc_id)
+        if not version:
+            continue
+        ref_id = projection_asset_id(chunk_id)
+        asset = assets.get(ref_id)
+        if version.get("parse_run_id") and (
+            not asset or str(asset.get("version_id") or "") != str(version.get("version_id") or "")
+        ):
+            continue
+        metadata = {}
+        if asset:
+            raw = asset.get("metadata_json")
+            if isinstance(raw, dict):
+                metadata = raw
+            elif raw:
+                try:
+                    metadata = json.loads(raw)
+                except (TypeError, ValueError):
+                    metadata = {}
+        projection_kind = str(metadata.get("projection_kind") or "")
+        enriched.append(
+            {
+                **hit,
+                "source_chunk_id": chunk_id,
+                "ref_id": ref_id if asset else None,
+                "version_id": version.get("version_id"),
+                "source_type": "table" if projection_kind.startswith("table_") else "paragraph",
+            }
+        )
+    return enriched
 
 
 def search_kb_linearrag_with_meta(
@@ -327,6 +461,9 @@ def search_kb_linearrag_with_meta(
             hits = retrieve_passages(c, activated_entities=activated, doc_ids=doc_ids, top_k=top_k)
             if not hits:
                 return search_kb_hybrid(query=query, doc_ids=doc_ids, top_k=top_k, conn=c), {"fallback_reason": "empty_passages"}
+            hits = enrich_kb_search_hits(c, hits)
+            if not hits:
+                return search_kb_hybrid(query=query, doc_ids=doc_ids, top_k=top_k, conn=c), {"fallback_reason": "strict_filter_empty"}
 
             # General domain: merge graph + hybrid results
             if domain == "general":

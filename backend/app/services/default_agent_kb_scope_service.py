@@ -386,28 +386,32 @@ def _docs_for_document_context(
     normalized_titles = [title.lower() for title in titles]
     if not explicit_doc_ids and not normalized_titles:
         return [], []
-    rows = fetch_all(
-        conn,
-        """
-        SELECT doc_id, doc_title
-        FROM kb_documents
-        WHERE is_searchable IS TRUE
-          AND index_status = 'success'
-          AND (
-            doc_id = ANY(%s::text[])
-            OR (
-              lower(doc_title) = ANY(%s::text[])
-              AND lower(source_channel) = ANY(%s::text[])
-            )
-          )
-        ORDER BY doc_title, doc_id
-        """,
-        (
-            explicit_doc_ids,
-            normalized_titles,
-            list(DOCUMENT_CONTEXT_KB_SOURCE_CHANNELS),
-        ),
-    )
+    if explicit_doc_ids:
+        rows = fetch_all(
+            conn,
+            """SELECT doc_id, doc_title
+               FROM kb_documents
+               WHERE is_searchable IS TRUE AND index_status='success'
+                 AND doc_id = ANY(%s::text[])
+               ORDER BY doc_title,doc_id""",
+            (explicit_doc_ids,),
+        )
+    else:
+        rows = fetch_all(
+            conn,
+            """SELECT doc_id,doc_title
+               FROM kb_documents
+               WHERE is_searchable IS TRUE AND index_status='success'
+                 AND (
+                   doc_id = ANY(%s::text[])
+                   OR (
+                     lower(doc_title) = ANY(%s::text[])
+                     AND lower(source_channel) = ANY(%s::text[])
+                   )
+                 )
+               ORDER BY doc_title,doc_id""",
+            ([], normalized_titles, list(DOCUMENT_CONTEXT_KB_SOURCE_CHANNELS)),
+        )
     doc_ids: list[str] = []
     sample_titles: list[str] = []
     seen: set[str] = set()

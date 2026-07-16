@@ -37,7 +37,11 @@ def _set_projected_version_searchable(conn: Any, version_id: str, searchable: bo
             execute(conn, f"UPDATE {table_name} SET is_searchable=FALSE,updated_at=NOW() WHERE doc_id=%s AND source_scope='kb'", (doc_id,))
             return False
     execute(conn, "UPDATE kb_documents SET is_searchable=%s,status_updated_at=NOW() WHERE doc_id=%s", (searchable, doc_id))
-    execute(conn, f"UPDATE {table_name} SET is_searchable=%s,updated_at=NOW() WHERE doc_id=%s AND source_scope='kb'", (searchable, doc_id))
+    execute(
+        conn,
+        f"UPDATE {table_name} SET is_searchable=%s,lifecycle_status=%s,updated_at=NOW() WHERE doc_id=%s AND source_scope='kb'",
+        (searchable, "active" if searchable else "superseded", doc_id),
+    )
     return searchable
 
 
@@ -136,6 +140,8 @@ def get_document(conn: Any, document_id: str, *, lock: bool = False) -> dict[str
 
 def register_version(conn: Any, *, document_id: str, run_id: str, collection_id: str, source_manifest_id: str,
                      source_file_sha256: str, scope_hash: str = "", distillation_config_hash: str = "",
+                     parse_run_id: str | None = None, coverage_hash: str | None = None,
+                     table_asset_hash: str | None = None,
                      coverage_complete: bool = False, structure_blocker_count: int = 0, unsupported_table_count: int = 0,
                      parent_version_id: str | None = None, created_by: str, operation_id: str | None = None) -> dict[str, Any]:
     get_document(conn, document_id, lock=True)
@@ -144,9 +150,11 @@ def register_version(conn: Any, *, document_id: str, run_id: str, collection_id:
         raise ValueError("distilled_version_collection_not_found")
     existing = fetch_one(conn, "SELECT * FROM distilled_document_versions WHERE document_id=%s AND source_manifest_id=%s", (document_id, source_manifest_id))
     if existing:
-        expected = (run_id, collection_id, source_file_sha256, scope_hash or None, distillation_config_hash or None,
+        expected = (run_id, collection_id, source_file_sha256, scope_hash or None, parse_run_id, coverage_hash,
+                    table_asset_hash, distillation_config_hash or None,
                     bool(coverage_complete), int(structure_blocker_count), int(unsupported_table_count))
         actual = (existing["run_id"], existing["collection_id"], existing["source_file_sha256"], existing.get("scope_hash"),
+                  existing.get("parse_run_id"), existing.get("coverage_hash"), existing.get("table_asset_hash"),
                   existing.get("distillation_config_hash"), bool(existing.get("coverage_complete")),
                   int(existing.get("structure_blocker_count") or 0), int(existing.get("unsupported_table_count") or 0))
         if actual != expected:
@@ -162,11 +170,12 @@ def register_version(conn: Any, *, document_id: str, run_id: str, collection_id:
     version_id = _id("version", document_id, source_manifest_id)
     now = utc_now_iso()
     execute(conn, """INSERT INTO distilled_document_versions(version_id,document_id,version_number,parent_version_id,run_id,collection_id,
-      source_manifest_id,source_file_sha256,scope_hash,distillation_config_hash,collection_content_hash,coverage_complete,
+      source_manifest_id,source_file_sha256,scope_hash,parse_run_id,coverage_hash,table_asset_hash,distillation_config_hash,collection_content_hash,coverage_complete,
       structure_blocker_count,unsupported_table_count,lifecycle_status,created_by,created_at,updated_at)
-      VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'staged',%s,%s,%s)""",
+      VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'staged',%s,%s,%s)""",
       (version_id, document_id, number, parent_version_id, run_id, collection_id, source_manifest_id, source_file_sha256,
-       scope_hash or None, distillation_config_hash or None, collection.get("content_hash"), coverage_complete,
+       scope_hash or None, parse_run_id, coverage_hash, table_asset_hash, distillation_config_hash or None,
+       collection.get("content_hash"), coverage_complete,
        structure_blocker_count, unsupported_table_count, created_by, now, now))
     _event(conn, document_id, None, version_id, "register", created_by, "version registered", operation_id=operation_id)
     return get_version(conn, document_id, version_id)
@@ -242,11 +251,25 @@ def current_version(conn: Any, document_id: str, *, require_consumable: bool = T
 def resolve_chat_context(conn: Any, document_id: str) -> dict[str, Any]:
     doc = get_document(conn, document_id)
     version = current_version(conn, document_id)
-    return {"context_type": "distilled_document_validation", "document_id": document_id, "document_title": doc["title"], "source_title": doc["title"], "version_id": version["version_id"],
+    context = {"context_type": "distilled_document_validation", "document_id": document_id, "document_title": doc["title"], "source_title": doc["title"], "version_id": version["version_id"],
             "version_number": version["version_number"], "run_id": version["run_id"], "collection_id": version["collection_id"],
             "source_manifest_id": version["source_manifest_id"], "scope_hash": version.get("scope_hash"),
             "collection_content_hash": version.get("collection_content_hash"),
             "retrieval_mode": "explicit_document_lexical_v1"}
+    if version.get("parse_run_id"):
+        kb_doc_id = projected_kb_doc_id(str(version["version_id"]))
+        projection = fetch_one(
+            conn,
+            """SELECT doc_id FROM kb_documents
+               WHERE doc_id=%s AND source_channel='distillation'
+                 AND index_status='success' AND is_searchable IS TRUE""",
+            (kb_doc_id,),
+        )
+        if not projection:
+            raise ValueError("distilled_document_projection_unavailable")
+        context["kb_doc_id"] = kb_doc_id
+        context["retrieval_mode"] = "explicit_document_exact_kb_v2"
+    return context
 
 
 def resolve_document_set_chat_context(conn: Any, document_ids: list[str]) -> dict[str, Any]:
@@ -278,6 +301,19 @@ def validate_pinned_context(conn: Any, context: dict[str, Any]) -> dict[str, Any
     version_hash = str(version.get("collection_content_hash") or "")
     if not context_hash or not version_hash or context_hash != version_hash:
         raise ValueError("document_context_content_hash_mismatch")
+    if version.get("parse_run_id"):
+        expected_kb_doc_id = projected_kb_doc_id(str(version["version_id"]))
+        if str(context.get("kb_doc_id") or "") != expected_kb_doc_id:
+            raise ValueError("document_context_kb_doc_mismatch")
+        projection = fetch_one(
+            conn,
+            """SELECT doc_id FROM kb_documents
+               WHERE doc_id=%s AND source_channel='distillation'
+                 AND index_status='success' AND is_searchable IS TRUE""",
+            (expected_kb_doc_id,),
+        )
+        if not projection:
+            raise ValueError("document_context_projection_unavailable")
     _validate_binding(conn, version, require_consumable=True)
     return version
 

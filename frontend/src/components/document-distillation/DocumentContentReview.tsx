@@ -1,10 +1,12 @@
 "use client";
 
+import React from "react";
 import { useEffect, useMemo, useState } from "react";
 import { Check, ChevronDown, ChevronRight, Loader2, Search } from "lucide-react";
 
 import {
   getDocumentDistillationEvidenceDetail,
+  getDocumentDistillationCoverage,
   getDocumentDistillationReviewProgress,
   getDocumentDistillationStatus,
   listDocumentDistillationReviewItems,
@@ -13,6 +15,7 @@ import {
   type DocumentDistillationEvidenceDetail,
   type DocumentDistillationReviewItem,
   type DocumentDistillationReviewProgress,
+  type DocumentSourceCoverage,
 } from "@/lib/api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -52,6 +55,7 @@ export function DocumentContentReview({
   const [publishing, setPublishing] = useState(false);
   const [canPublish, setCanPublish] = useState(false);
   const [blockReason, setBlockReason] = useState("");
+  const [sourceCoverage, setSourceCoverage] = useState<DocumentSourceCoverage | null>(null);
   const [notice, setNotice] = useState("");
 
   async function load() {
@@ -60,11 +64,21 @@ export function DocumentContentReview({
       getDocumentDistillationReviewProgress(runId),
       getDocumentDistillationStatus(runId),
     ]);
+    let coverageResult = null;
+    let coverageError = "";
+    try {
+      coverageResult = await getDocumentDistillationCoverage(runId);
+    } catch (cause) {
+      coverageError = cause instanceof Error ? cause.message : String(cause);
+    }
     setItems(review.items);
     setProgress(nextProgress);
+    const nextSourceCoverage = coverageResult?.source_coverage || null;
+    setSourceCoverage(nextSourceCoverage);
     const ready = nextProgress.complete
       && nextProgress.accepted_count > 0
       && status.coverage?.review_ready === true
+      && nextSourceCoverage?.blocking_unit_count === 0
       && status.go_qualified === true;
     setCanPublish(ready);
     setBlockReason(!nextProgress.complete
@@ -73,6 +87,10 @@ export function DocumentContentReview({
         ? "至少接受一条知识后才能发布"
         : status.coverage?.review_ready !== true
           ? "文档覆盖仍有阻断"
+          : !nextSourceCoverage
+            ? coverageError || "源内容覆盖尚未生成，请先返回概览完成预处理"
+            : nextSourceCoverage.blocking_unit_count > 0
+              ? `源内容覆盖仍有 ${nextSourceCoverage.blocking_unit_count} 项阻断，请返回概览处理`
           : status.go_qualified !== true
             ? "蒸馏包尚未通过校验"
             : "");
@@ -141,14 +159,22 @@ export function DocumentContentReview({
         expected_current_version_id: currentVersionId,
       });
       const itemCount = Number(preview.imported_item_count || preview.item_count || progress?.accepted_count || 0);
-      if (!window.confirm(`将 ${itemCount} 条已接受知识发布为新的当前版本？未采用和需修改的候选不会导入。`)) return;
+      const regression = preview.coverage_regression as { regression?: boolean; reasons?: string[] } | undefined;
+      const regressionWarning = regression?.regression
+        ? `\n\n检测到覆盖缩窄：${(regression.reasons || []).join("、")}。继续将显式覆盖回归门。`
+        : "";
+      if (!window.confirm(`将 ${itemCount} 条已接受知识发布为新的当前版本？未采用和需修改的候选不会导入。${regressionWarning}`)) return;
       const result = await publishReviewedDocumentVersion(documentId, runId, {
         apply: true,
         expected_current_version_id: currentVersionId,
         expected_scope_hash: typeof preview.scope_hash === "string" ? preview.scope_hash : undefined,
         expected_decisions_hash: typeof preview.decisions_hash === "string" ? preview.decisions_hash : undefined,
+        expected_parse_run_id: typeof preview.parse_run_id === "string" ? preview.parse_run_id : sourceCoverage?.parse_run_id,
+        expected_coverage_state_hash: typeof preview.coverage_state_hash === "string" ? preview.coverage_state_hash : sourceCoverage?.coverage_state_hash,
+        expected_table_asset_hash: typeof preview.table_asset_hash === "string" ? preview.table_asset_hash : sourceCoverage?.table_asset_hash || undefined,
+        allow_coverage_regression: regression?.regression === true,
       });
-      setNotice(result.already_applied ? "该审核结果已经发布，无需重复操作。" : "已发布为当前版本，可进入 Chat 验收；Skill 发布仍是独立动作。");
+      setNotice(result.already_applied ? "该审核结果已经发布，无需重复操作。" : "已发布为当前版本并完成知识库投影，可进入 Chat 验收。");
       await load();
       await onChanged();
     } catch (cause) {

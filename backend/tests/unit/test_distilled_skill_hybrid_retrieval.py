@@ -211,14 +211,17 @@ class DistilledSemanticSearchTest(unittest.TestCase):
 
     def test_qdrant_is_only_a_locator_and_hits_are_hydrated_from_pg(self) -> None:
         from app.retrieval.vector_qdrant import search_distilled_semantic_remote
+        from app.services.document_distillation_lifecycle_service import projected_kb_doc_id
 
+        doc_id = projected_kb_doc_id("version-1")
         pg_rows = [
-            [{"doc_id": "doc-1"}],
-            [{"doc_id": "doc-1", "n": 1}],
+            [{"doc_id": doc_id}],
+            [{"version_id": "version-1"}],
+            [{"doc_id": doc_id, "n": 1}],
             [{
                 "chunk_id": "chunk-1",
                 "source_scope": "kb",
-                "doc_id": "doc-1",
+                "doc_id": doc_id,
                 "doc_title": "PG title",
                 "doc_version": "v1",
                 "page_no": 5,
@@ -246,7 +249,7 @@ class DistilledSemanticSearchTest(unittest.TestCase):
             }]}),
         ):
             hits, meta = search_distilled_semantic_remote(
-                object(), query="cardiac monitoring", doc_ids=["doc-1"]
+                object(), query="cardiac monitoring", doc_ids=[doc_id]
             )
 
         self.assertEqual("PG evidence truth", hits[0]["text"])
@@ -255,6 +258,78 @@ class DistilledSemanticSearchTest(unittest.TestCase):
 
 
 class DistilledHybridRoutingTest(unittest.TestCase):
+    @patch("app.core.database.fetch_all")
+    def test_linearrag_enrichment_drops_non_searchable_distilled_doc(self, fetch_all) -> None:
+        from app.retrieval.pg_qdrant_stack import enrich_kb_search_hits
+        from app.services.document_distillation_lifecycle_service import projected_kb_doc_id
+
+        doc_id = projected_kb_doc_id("superseded-version")
+        fetch_all.return_value = [
+            {"doc_id": doc_id, "index_status": "success", "is_searchable": False}
+        ]
+        hits = enrich_kb_search_hits(
+            object(),
+            [{"chunk_id": "old-chunk", "doc_id": doc_id, "text": "old evidence"}],
+        )
+
+        self.assertEqual([], hits)
+        fetch_all.assert_called_once()
+
+    def test_linearrag_graph_hits_pass_through_shared_strict_filter(self) -> None:
+        from app.retrieval.pg_qdrant_stack import search_kb_linearrag_with_meta
+
+        fallback = [{"chunk_id": "current", "doc_id": "current-doc", "text": "current evidence"}]
+        with patch(
+            "app.retrieval.linearrag.medical_ner.extract_entities",
+            return_value=[{"text": "monitoring", "type": "concept"}],
+        ), patch(
+            "app.retrieval.linearrag.query_router.should_use_linearrag",
+            return_value=SimpleNamespace(use_linearrag=True, reason="medical_entities"),
+        ), patch(
+            "app.retrieval.linearrag.entity_activation.activate_entities",
+            return_value=({"entity": 1.0}, "remote_ok"),
+        ), patch(
+            "app.retrieval.linearrag.passage_retrieval.retrieve_passages",
+            return_value=[{"chunk_id": "old", "doc_id": "superseded-doc", "text": "old evidence"}],
+        ), patch(
+            "app.retrieval.pg_qdrant_stack.enrich_kb_search_hits",
+            return_value=[],
+        ) as enrich, patch(
+            "app.retrieval.pg_qdrant_stack.search_kb_hybrid",
+            return_value=fallback,
+        ) as hybrid:
+            hits, meta = search_kb_linearrag_with_meta(
+                query="cardiac monitoring",
+                doc_ids=["superseded-doc", "current-doc"],
+                conn=object(),
+            )
+
+        self.assertEqual(fallback, hits)
+        self.assertEqual("strict_filter_empty", meta["fallback_reason"])
+        enrich.assert_called_once()
+        hybrid.assert_called_once()
+
+    @patch("app.core.database.fetch_all", return_value=[])
+    def test_v2_hit_without_projection_asset_fails_closed_but_legacy_survives(self, _fetch_all) -> None:
+        from app.retrieval.pg_qdrant_stack import enrich_kb_search_hits
+
+        hit = {"chunk_id": "chunk-1", "doc_id": "distilled", "text": "evidence"}
+        v2 = enrich_kb_search_hits(
+            object(),
+            [hit],
+            version_by_doc={"distilled": {"version_id": "v2", "parse_run_id": "parse-1"}},
+            distilled_doc_ids={"distilled"},
+        )
+        legacy = enrich_kb_search_hits(
+            object(),
+            [hit],
+            version_by_doc={"distilled": {"version_id": "v1", "parse_run_id": None}},
+            distilled_doc_ids={"distilled"},
+        )
+        self.assertEqual([], v2)
+        self.assertEqual("v1", legacy[0]["version_id"])
+        self.assertIsNone(legacy[0]["ref_id"])
+
     @patch("app.retrieval.pg_qdrant_stack.search_distilled_semantic_remote")
     @patch("app.retrieval.pg_qdrant_stack.search_semantic_remote")
     @patch("app.retrieval.pg_qdrant_stack.search_retrieval_chunks_fts")
@@ -263,15 +338,20 @@ class DistilledHybridRoutingTest(unittest.TestCase):
         self, fetch_all, lexical, ordinary_semantic, distilled_semantic
     ) -> None:
         from app.retrieval.pg_qdrant_stack import search_kb_hybrid
+        from app.services.document_distillation_lifecycle_service import projected_kb_doc_id
 
-        fetch_all.return_value = [{"doc_id": "distilled"}]
+        distilled = projected_kb_doc_id("version-routing")
+        fetch_all.side_effect = [
+            [{"doc_id": distilled, "index_status": "success", "is_searchable": True}],
+            [{"version_id": "version-routing", "parse_run_id": None}],
+        ]
         lexical.return_value = []
         ordinary_semantic.return_value = []
         distilled_semantic.return_value = ([], {"retrieval_mode": "hybrid", "embedding_status": "remote_ok"})
 
         search_kb_hybrid(
             query="monitoring",
-            doc_ids=["distilled", "ordinary"],
+            doc_ids=[distilled, "ordinary"],
             top_k=5,
             conn=object(),
         )
@@ -284,7 +364,7 @@ class DistilledHybridRoutingTest(unittest.TestCase):
             require_searchable=True,
         )
         distilled_semantic.assert_called_once()
-        self.assertEqual(["distilled"], distilled_semantic.call_args.kwargs["doc_ids"])
+        self.assertEqual([distilled], distilled_semantic.call_args.kwargs["doc_ids"])
 
     @patch("app.retrieval.pg_qdrant_stack.hard_context_allows", return_value=(False, {}))
     @patch("app.retrieval.pg_qdrant_stack.search_distilled_semantic_remote")
@@ -294,24 +374,29 @@ class DistilledHybridRoutingTest(unittest.TestCase):
         self, fetch_all, lexical, distilled_semantic, _context
     ) -> None:
         from app.retrieval.pg_qdrant_stack import search_kb_hybrid
+        from app.services.document_distillation_lifecycle_service import projected_kb_doc_id
 
-        fetch_all.return_value = [{"doc_id": "distilled"}]
+        distilled = projected_kb_doc_id("version-context")
+        fetch_all.side_effect = [
+            [{"doc_id": distilled, "index_status": "success", "is_searchable": True}],
+            [{"version_id": "version-context", "parse_run_id": None}],
+        ]
         lexical.return_value = [{
             "chunk_id": "lexical",
-            "doc_id": "distilled",
+            "doc_id": distilled,
             "text": "exact lexical evidence",
             "_lexical_score": 1.0,
         }]
         distilled_semantic.return_value = ([{
             "chunk_id": "semantic",
-            "doc_id": "distilled",
+            "doc_id": distilled,
             "text": "wrong disease context",
             "_semantic_score": 0.9,
         }], {"retrieval_mode": "hybrid", "embedding_status": "remote_ok"})
 
         hits = search_kb_hybrid(
             query="breast cancer cardiac monitoring",
-            doc_ids=["distilled"],
+            doc_ids=[distilled],
             top_k=5,
             conn=object(),
         )
@@ -326,11 +411,16 @@ class DistilledHybridRoutingTest(unittest.TestCase):
         self, fetch_all, lexical, distilled_semantic
     ) -> None:
         from app.retrieval.pg_qdrant_stack import search_kb_hybrid
+        from app.services.document_distillation_lifecycle_service import projected_kb_doc_id
 
-        fetch_all.return_value = [{"doc_id": "distilled"}]
+        distilled = projected_kb_doc_id("version-timeout")
+        fetch_all.side_effect = [
+            [{"doc_id": distilled, "index_status": "success", "is_searchable": True}],
+            [{"version_id": "version-timeout", "parse_run_id": None}],
+        ]
         lexical.return_value = [{
             "chunk_id": "lexical",
-            "doc_id": "distilled",
+            "doc_id": distilled,
             "text": "exact lexical evidence",
             "_lexical_score": 1.0,
         }]
@@ -341,7 +431,7 @@ class DistilledHybridRoutingTest(unittest.TestCase):
 
         hits = search_kb_hybrid(
             query="cardiac monitoring",
-            doc_ids=["distilled"],
+            doc_ids=[distilled],
             top_k=5,
             conn=object(),
         )
