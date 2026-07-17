@@ -308,7 +308,7 @@ async function run() {
     expected_coverage_state_hash: "sha256:confirmed",
     updates: [{ coverage_unit_id: "table-row", coverage_status: "no_eligible_knowledge", reason: "" }],
   });
-  await waitFor(() => assert.ok(view.getByText("覆盖完成")));
+  await waitFor(() => assert.ok(view.getByText("原文已全部处理")));
 
   cleanup();
 
@@ -326,6 +326,8 @@ async function run() {
     text: index === 200 ? "最后一行" : `第 ${index + 1} 行`,
   }));
   const largeView = render(<DocumentTableViewer table={largeTable} />);
+  assert.ok(largeView.getByText("表格已识别"));
+  assert.equal(largeView.container.textContent?.includes("structured"), false);
   assert.ok(largeView.getByText("显示完整表格"));
   assert.equal(largeView.queryByText("最后一行"), null);
   fireEvent.click(largeView.getByText("显示完整表格"));
@@ -371,7 +373,7 @@ async function run() {
   await waitFor(() => {
     const publishButton = reviewView.getByTestId("review-primary-action") as HTMLButtonElement;
     assert.equal(publishButton.disabled, true);
-    assert.ok(reviewView.getByText(/被引用表格未确认结构/));
+    assert.ok(reviewView.getByText(/引用表格未确认结构/));
   });
 
   console.log("DocumentDistillationPhaseC DOM test: passed");

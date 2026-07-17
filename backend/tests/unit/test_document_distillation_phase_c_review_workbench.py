@@ -133,7 +133,11 @@ class DocumentDistillationPhaseCReviewWorkbenchTest(unittest.TestCase):
                 "item_id": "item-table",
                 "item_type": "recommendation",
                 "claim_text": "table-backed",
-                "source_refs": [{"source_type": "anything", "table_id": "table-1", "page_no": 2}],
+                "source_refs": [
+                    {"source_type": "anything", "table_id": "table-2", "page_no": 2},
+                    {"source_type": "anything", "table_id": "table-1", "page_no": 2},
+                    {"source_type": "anything", "table_id": "table-2", "page_no": 2},
+                ],
                 "max_execution_class": "support_only",
                 "normalized_payload": {},
             },
@@ -165,7 +169,9 @@ class DocumentDistillationPhaseCReviewWorkbenchTest(unittest.TestCase):
         ):
             summaries = pipeline.review_items_summary(Path(tmp))
         self.assertTrue(summaries[0]["has_table_source"])
+        self.assertEqual(["table-1", "table-2"], summaries[0]["source_table_ids"])
         self.assertFalse(summaries[1]["has_table_source"])
+        self.assertEqual([], summaries[1]["source_table_ids"])
 
     def test_confirmed_table_derives_across_separate_puts(self) -> None:
         ledger = self._ledger()

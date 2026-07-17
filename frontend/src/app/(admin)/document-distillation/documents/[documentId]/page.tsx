@@ -3,9 +3,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, ChevronDown, FileSearch } from "lucide-react";
+import { ArrowLeft, ChevronDown, FileSearch, MessageSquareText } from "lucide-react";
 
 import {
+  createCurrentDocumentChatSession,
   getDocumentWorkspace,
   getLibraryFile,
   type DocumentWorkspaceDetail,
@@ -24,15 +25,16 @@ import { Main } from "@/components/layout/main";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { documentDistillationTaskLabel, formatDocumentDistillationTime } from "@/lib/document-distillation-workbench";
 
 type Tab = "overview" | "coverage" | "review" | "feedback" | "versions";
 
 const TABS: Array<[Tab, string]> = [
   ["overview", "概览"],
-  ["coverage", "源覆盖"],
-  ["review", "内容审核"],
+  ["coverage", "原文核对"],
+  ["review", "知识审核"],
   ["feedback", "问题反馈"],
-  ["versions", "版本与使用"],
+  ["versions", "发布版本"],
 ];
 
 export default function DocumentDistillationDocumentPage() {
@@ -112,6 +114,11 @@ export default function DocumentDistillationDocumentPage() {
     }
   }
 
+  async function openCurrentVersionChat() {
+    const next = await createCurrentDocumentChatSession(documentId);
+    router.push(`/chat/${next.session_id}`);
+  }
+
   const openFeedbackCount = useMemo(() => detail?.remediation_cases.filter((item) => !["resolved", "dismissed"].includes(item.status)).length || 0, [detail]);
 
   if (!user || user.role !== "admin") return null;
@@ -128,8 +135,9 @@ export default function DocumentDistillationDocumentPage() {
       {error ? <div className="border-b border-danger-border bg-danger-bg px-5 py-3 text-sm text-danger-fg">{error}</div> : null}
       {loading ? <div className="px-5 py-16 text-center text-sm text-muted-foreground">正在加载文档…</div> : detail ? <>
         <section className="flex flex-wrap items-start gap-4 border-b px-5 py-4">
-          <div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-semibold">{detail.document.title}</h2>{detail.current_version ? <Badge variant="success">当前 v{detail.current_version.version_number}</Badge> : <Badge variant="secondary">尚未发布</Badge>}</div><p className="mt-1 text-sm text-muted-foreground">{detail.current_task}</p></div>
-          {detail.runs.length ? <div className="w-full sm:w-64"><div className="mb-1 text-xs text-muted-foreground">当前审核 run</div><Select value={activeRun?.run_id || ""} onValueChange={selectRun}><SelectTrigger aria-label="选择审核运行"><SelectValue placeholder="选择审核运行" /></SelectTrigger><SelectContent>{detail.runs.map((run) => <SelectItem key={run.run_id} value={run.run_id}>{run.source_title} · {run.updated_at || run.run_id}</SelectItem>)}</SelectContent></Select></div> : null}
+          <div className="w-full lg:min-w-0 lg:flex-1"><div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-semibold">{detail.document.title}</h2>{detail.current_version ? <Badge variant="success">已发布 v{detail.current_version.version_number}</Badge> : <Badge variant="secondary">尚未发布</Badge>}{detail.current_version && activeRun && detail.current_version.run_id !== activeRun.run_id ? <Badge variant="outline">新版本处理中</Badge> : null}</div><p className="mt-1 text-sm text-muted-foreground">{activeRun?.run_id === detail.current_version?.run_id ? "当前版本已可用于智能问答。" : documentDistillationTaskLabel(detail.current_task)}</p></div>
+          {detail.runs.length > 1 ? <div className="w-full lg:w-64"><div className="mb-1 text-xs text-muted-foreground">处理批次</div><Select value={activeRun?.run_id || ""} onValueChange={selectRun}><SelectTrigger aria-label="选择处理批次"><SelectValue placeholder="选择处理批次" /></SelectTrigger><SelectContent>{detail.runs.map((run) => <SelectItem key={run.run_id} value={run.run_id}>{run.run_id === detail.current_version?.run_id ? `已发布 v${detail.current_version.version_number}` : "处理批次"} · {formatDocumentDistillationTime(run.updated_at)}</SelectItem>)}</SelectContent></Select></div> : null}
+          {detail.current_version ? <Button variant="outline" onClick={() => void openCurrentVersionChat()}><MessageSquareText className="size-4" />测试问答</Button> : null}
           <DocumentDistillationIntakeDialog
             documents={[]}
             defaultDocument={{ document_id: documentId, title: detail.document.title }}
@@ -150,10 +158,10 @@ export default function DocumentDistillationDocumentPage() {
           {TABS.map(([value, label]) => <button key={value} type="button" className={`shrink-0 border-b-2 px-4 py-3 text-sm ${tab === value ? "border-foreground font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`} onClick={() => openTab(value)}>{label}{value === "feedback" && openFeedbackCount ? ` (${openFeedbackCount})` : ""}</button>)}
         </nav>
 
-        {tab === "overview" ? <DocumentDistillationOverview run={activeRun} onChanged={refresh} onOpenReview={() => openTab("review")} onOpenCoverage={() => openTab("coverage")} /> : null}
-        {tab === "coverage" ? activeRun ? <DocumentCoverageReview run={activeRun} initialTableId={tableId} initialItemId={itemId} onSelectTable={(nextTableId) => openTab("coverage", { table: nextTableId })} onOpenItem={(nextItemId) => openTab("review", { item: nextItemId })} onOpenPdf={(page) => void openPdf(page)} onChanged={refresh} /> : <Empty text="该文档还没有可审核的蒸馏任务。" /> : null}
-        {tab === "review" ? activeRun ? <DocumentContentReview documentId={documentId} runId={activeRun.run_id} currentVersionId={detail.current_version?.version_id} initialItemId={itemId} onOpenTable={(nextTableId, nextItemId) => openTab("coverage", { table: nextTableId, item: nextItemId })} onChanged={refresh} /> : <Empty text="该文档还没有可审核的蒸馏任务。" /> : null}
-        {tab === "feedback" ? activeRun || detail.remediation_cases.length ? <DocumentFeedbackWorkspace documentId={documentId} currentUserId={user.user_id} cases={detail.remediation_cases} initialCaseId={caseId} onChanged={refresh} /> : <Empty text="该文档还没有问题反馈。" /> : null}
+        {tab === "overview" ? <DocumentDistillationOverview run={activeRun} currentVersionRunId={detail.current_version?.run_id} onChanged={refresh} onOpenReview={() => openTab("review")} onOpenCoverage={() => openTab("coverage")} /> : null}
+        {tab === "coverage" ? activeRun ? <DocumentCoverageReview run={activeRun} isCurrentVersion={activeRun.run_id === detail.current_version?.run_id} initialTableId={tableId} initialItemId={itemId} onSelectTable={(nextTableId) => openTab("coverage", { table: nextTableId })} onOpenItem={(nextItemId) => openTab("review", { item: nextItemId })} onOpenPdf={(page) => void openPdf(page)} onChanged={refresh} /> : <Empty text="该文档还没有可审核的蒸馏任务。" /> : null}
+        {tab === "review" ? activeRun ? <DocumentContentReview documentId={documentId} runId={activeRun.run_id} currentVersionId={detail.current_version?.version_id} isCurrentVersion={activeRun.run_id === detail.current_version?.run_id} initialItemId={itemId} onOpenTable={(nextTableId, nextItemId) => openTab("coverage", { table: nextTableId, item: nextItemId })} onChanged={refresh} /> : <Empty text="该文档还没有可审核的蒸馏任务。" /> : null}
+        {tab === "feedback" ? activeRun || detail.remediation_cases.length || detail.current_version ? <DocumentFeedbackWorkspace documentId={documentId} currentUserId={user.user_id} hasCurrentVersion={Boolean(detail.current_version)} cases={detail.remediation_cases} initialCaseId={caseId} onChanged={refresh} /> : <Empty text="尚未收到问答反馈。" /> : null}
         {tab === "versions" ? <DocumentVersionPanel documentId={documentId} /> : null}
 
         <details className="border-t px-5 py-3 text-xs text-muted-foreground">

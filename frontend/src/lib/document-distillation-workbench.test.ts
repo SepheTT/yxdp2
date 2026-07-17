@@ -103,25 +103,27 @@ test("document-first workspace removes internal identifiers and duplicate approv
     new URL("../components/document-distillation/DocumentContentReview.tsx", `file://${here}`).pathname,
     "utf8",
   );
-  assert.equal((intakeSource.match(/data-testid="primary-action"/g) ?? []).length, 1);
+  assert.match(intakeSource, /triggerTestId = "primary-action"/);
+  assert.equal((intakeSource.match(/data-testid=\{triggerTestId\}/g) ?? []).length, 1);
   assert.doesNotMatch(pageSource, /运行标识|runId|collection_id|manifest_id/);
   assert.doesNotMatch(pageSource, /source_manifest/);
   assert.doesNotMatch(pageSource, /source_packet_text/);
   assert.doesNotMatch(pageSource, /model_profile/);
   assert.doesNotMatch(pageSource, /broader_run_status/);
   assert.match(pageSource, /文档与当前任务|文档知识工作台/);
-  assert.match(detailSource, /概览.*内容审核.*问题反馈.*版本与使用/s);
+  assert.match(detailSource, /概览.*知识审核.*问题反馈.*发布版本/s);
+  assert.match(detailSource, /detail\.current_version && activeRun && detail\.current_version\.run_id !== activeRun\.run_id/);
   assert.match(reviewSource, /statement_text/);
   assert.match(reviewSource, /pdf_spot_check_passed/);
-  assert.match(reviewSource, /发布.*条已接受知识/);
+  assert.match(reviewSource, /发布.*条已通过知识/);
   assert.doesNotMatch(reviewSource, /selectedApprovalIds|批准所选/);
   assert.equal((reviewSource.match(/data-testid="review-primary-action"/g) ?? []).length, 1);
 });
 
 test("success messages distinguish file writes, dry runs, and read-only actions", () => {
-  assert.match(getDocumentDistillationActionSuccessMessage("prepare"), /写入本地工作台目录/);
-  assert.match(getDocumentDistillationActionSuccessMessage("import-staging"), /数据库变更已回滚/);
-  assert.match(getDocumentDistillationActionSuccessMessage("query-source-grounding"), /只读/);
+  assert.match(getDocumentDistillationActionSuccessMessage("prepare"), /处理资料已准备完成/);
+  assert.match(getDocumentDistillationActionSuccessMessage("import-staging"), /知识审核内容已准备完成/);
+  assert.match(getDocumentDistillationActionSuccessMessage("query-source-grounding"), /审核通过的知识/);
 });
 
 if (failed > 0) {

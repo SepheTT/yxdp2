@@ -8458,6 +8458,7 @@ export type DocumentDistillationReviewItem = {
   page_numbers: number[];
   evidence_count: number;
   has_table_source: boolean;
+  source_table_ids: string[];
   max_execution_class: string;
   candidate_hash: string;
   suggestion?: Record<string, unknown> | null;

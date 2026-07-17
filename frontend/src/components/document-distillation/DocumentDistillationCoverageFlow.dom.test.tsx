@@ -171,7 +171,7 @@ async function run() {
     <DocumentDistillationOverview run={workspaceRun} onChanged={async () => {}} onOpenReview={() => {}} onOpenCoverage={() => { coverageOpened = true; }} />,
   );
   await waitFor(() => assert.ok(overview.getByTestId("source-coverage-blockers")));
-  fireEvent.click(overview.getByText("打开源覆盖审核"));
+  fireEvent.click(overview.getByText("打开原文核对"));
   assert.equal(coverageOpened, true);
 
   cleanup();
@@ -216,7 +216,7 @@ async function run() {
   fireEvent.keyDown(conflictTrigger, { key: "ArrowDown", code: "ArrowDown" });
   fireEvent.click(await waitFor(() => within(document.body).getByText("无可提炼知识")));
   fireEvent.click(conflictView.getByTestId("save-source-coverage"));
-  await waitFor(() => assert.ok(conflictView.getByText("覆盖数据已变化，已重新加载，请重新选择处理项。")));
+  await waitFor(() => assert.ok(conflictView.getByText("原文核对内容已变化，页面已刷新，请重新选择处理项。")));
   assert.equal((conflictView.getByTestId("save-source-coverage") as HTMLButtonElement).disabled, true);
 
   cleanup();
