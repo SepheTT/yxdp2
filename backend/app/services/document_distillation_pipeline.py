@@ -2051,8 +2051,11 @@ def save_human_content_decisions(run_dir: Path, decisions: list[dict[str, Any]],
         for decision in decisions:
             item = items[str(decision["item_id"])]
             action = str(decision.get("action") or "")
-            if action not in {"accept", "revise", "reject", "merge"}:
+            if action not in {"accept", "revise", "reject", "merge", "clear"}:
                 raise DocumentDistillationError("human_decision_invalid")
+            if action == "clear":
+                sealed_by_id.pop(item["item_id"], None)
+                continue
             pdf_spot_check_passed = bool(decision.get("pdf_spot_check_passed"))
             if action == "accept" and not pdf_spot_check_passed:
                 raise DocumentDistillationError("pdf_spot_check_required")
@@ -2467,6 +2470,13 @@ def review_items_summary(run_dir: Path) -> list[dict[str, Any]]:
             "has_table_source": any(
                 isinstance(ref, dict) and str(ref.get("table_id") or "")
                 for ref in item.get("source_refs") or []
+            ),
+            "source_table_ids": sorted(
+                {
+                    str(ref.get("table_id") or "")
+                    for ref in item.get("source_refs") or []
+                    if isinstance(ref, dict) and str(ref.get("table_id") or "")
+                }
             ),
             "max_execution_class": item["max_execution_class"],
             "suggestion": suggestions_by_id.get(item["item_id"]),

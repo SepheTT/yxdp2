@@ -6,6 +6,7 @@ import { FileSearch, Loader2, MessageSquareText, RefreshCw } from "lucide-react"
 
 import {
   createDocumentDistillationRepairRevision,
+  createCurrentDocumentChatSession,
   createDocumentRetestSession,
   listDocumentRelatedCandidates,
   redistillDocumentRemediationCase,
@@ -13,7 +14,7 @@ import {
   type DocumentDistillationRemediationCase,
   type DocumentRelatedCandidate,
 } from "@/lib/api";
-import { DocumentRepairWorkspace } from "@/components/document-distillation/DocumentRepairWorkspace";
+import { caseStatusLabel, DocumentRepairWorkspace } from "@/components/document-distillation/DocumentRepairWorkspace";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -38,12 +39,14 @@ function caseLabel(item: DocumentDistillationRemediationCase): string {
 export function DocumentFeedbackWorkspace({
   documentId,
   currentUserId,
+  hasCurrentVersion,
   cases,
   initialCaseId,
   onChanged,
 }: {
   documentId: string;
   currentUserId: string;
+  hasCurrentVersion: boolean;
   cases: DocumentDistillationRemediationCase[];
   initialCaseId?: string;
   onChanged: () => Promise<void>;
@@ -156,11 +159,11 @@ export function DocumentFeedbackWorkspace({
     }
   }
 
-  if (cases.length === 0) return <div className="px-5 py-14 text-center text-sm text-muted-foreground">还没有来自文档 Chat 的问题反馈。</div>;
+  if (cases.length === 0) return <div className="flex flex-col items-center gap-3 px-5 py-14 text-center text-sm text-muted-foreground"><p>尚未收到问答反馈。</p>{hasCurrentVersion ? <Button variant="outline" onClick={async () => { const next = await createCurrentDocumentChatSession(documentId); router.push(`/chat/${next.session_id}`); }}><MessageSquareText className="size-4" />测试问答</Button> : null}</div>;
 
   return <div>
     <div className="grid gap-3 border-b px-5 py-4 lg:grid-cols-[minmax(220px,0.7fr)_minmax(260px,1fr)_auto] lg:items-end">
-      <div><div className="mb-1 text-xs text-muted-foreground">当前反馈</div><Select value={selectedCase?.case_id || ""} onValueChange={setSelectedCaseId}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{cases.map((item) => <SelectItem key={item.case_id} value={item.case_id}>{caseLabel(item)} · {item.status}</SelectItem>)}</SelectContent></Select></div>
+      <div><div className="mb-1 text-xs text-muted-foreground">当前反馈</div><Select value={selectedCase?.case_id || ""} onValueChange={setSelectedCaseId}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{cases.map((item) => <SelectItem key={item.case_id} value={item.case_id}>{caseLabel(item)} · {caseStatusLabel(item)}</SelectItem>)}</SelectContent></Select></div>
       <div><div className="mb-1 text-xs text-muted-foreground">在本次蒸馏候选中查找</div><div className="flex gap-2"><Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="药物、风险、监测或处置" onKeyDown={(event) => { if (event.key === "Enter") void loadCandidates(); }} /><Button variant="outline" size="icon" title="查找相关候选" onClick={() => void loadCandidates()}><FileSearch className="size-4" /></Button></div></div>
       <Button variant="outline" onClick={() => void retest()} disabled={busy === "retest"}>{busy === "retest" ? <Loader2 className="size-4 animate-spin" /> : <MessageSquareText className="size-4" />}用原问题重测</Button>
     </div>
@@ -171,7 +174,7 @@ export function DocumentFeedbackWorkspace({
       <div className="mb-3 flex flex-wrap items-center gap-2"><h3 className="text-sm font-semibold">相关候选</h3><span className="text-xs text-muted-foreground">先检查是否已经蒸馏过，避免无意义重跑。</span></div>
       {loadingCandidates ? <div className="flex items-center gap-2 py-6 text-sm text-muted-foreground"><RefreshCw className="size-4 animate-spin" />查找候选</div> : <div className="divide-y border">
         {candidates.map((candidate) => <div key={candidate.candidate_item_id} className="grid gap-3 px-3 py-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
-          <div className="min-w-0"><p className="text-sm font-medium leading-6">{candidate.statement_text}</p><div className="mt-1 flex flex-wrap gap-2 text-xs text-muted-foreground"><Badge variant="outline">{candidate.review_bucket === "approved" ? "已发布" : candidate.review_bucket === "accept" ? "已接受但未发布" : candidate.review_bucket === "revise" ? "需修改" : candidate.review_bucket === "reject" ? "未采用" : "未审核"}</Badge><span>第 {candidate.page_numbers.join(", ") || "-"} 页</span><span>{candidate.evidence_count} 条依据</span></div></div>
+          <div className="min-w-0"><p className="text-sm font-medium leading-6">{candidate.statement_text}</p><div className="mt-1 flex flex-wrap gap-2 text-xs text-muted-foreground"><Badge variant="outline">{candidate.review_bucket === "approved" ? "已发布" : candidate.review_bucket === "accept" ? "已通过但未发布" : candidate.review_bucket === "revise" ? "稍后处理" : candidate.review_bucket === "reject" ? "不采用" : "未审核"}</Badge><span>第 {candidate.page_numbers.join(", ") || "-"} 页</span><span>{candidate.evidence_count} 条依据</span></div></div>
           {candidate.can_create_omission ? <Button size="sm" variant="outline" disabled={busy === candidate.candidate_item_id} onClick={() => void useCandidate(candidate)}>用此候选补充</Button> : candidate.review_bucket === "approved" ? <Button size="sm" variant="ghost" disabled={busy === "retrieval"} onClick={() => void markRetrievalFollowup()}>标记为检索问题</Button> : null}
         </div>)}
         {candidates.length === 0 ? <div className="px-3 py-8 text-center text-sm text-muted-foreground">没有找到相关候选。可在下方局部修复，或创建相关章节重蒸馏任务。</div> : null}

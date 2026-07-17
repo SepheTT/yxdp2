@@ -55,7 +55,7 @@ const CATEGORY_OPTIONS = [
 
 const NONTERMINAL = new Set(["draft", "awaiting_review", "approved", "staged"]);
 
-function caseStatusLabel(item: DocumentDistillationRemediationCase): string {
+export function caseStatusLabel(item: DocumentDistillationRemediationCase): string {
   if (item.status === "resolved") return "已关闭";
   if (item.status === "dismissed") return "已关闭";
   if (item.triage_action === "redistill") return "待重新蒸馏";
@@ -235,7 +235,7 @@ export function DocumentRepairWorkspace({
       await loadContext(selectedCase.case_id);
       onNotice({
         tone: result.projection_status === "failed" ? "warning" : "success",
-        message: result.projection_status === "failed" ? "知识已生效，Skill 暂不可用" : result.projection_status === "not_published" ? "知识已生效；该版本尚未发布到 Skill" : "知识与 Skill 已更新",
+        message: result.projection_status === "failed" ? "知识已更新，问答暂不可用" : result.projection_status === "not_published" ? "知识已更新；该版本尚未用于问答" : "知识与问答内容已更新",
       });
     });
   }
@@ -269,7 +269,7 @@ export function DocumentRepairWorkspace({
     await run(async () => {
       const result = await publishDistilledVersionToSkillKb(context.case.document_id!, context.case.version_id!, true);
       await loadContext(context.case.case_id);
-      onNotice({ tone: result.status === "failed" ? "danger" : "success", message: result.status === "failed" ? "Skill 仍不可用，请检查索引状态后重试" : result.retrieval_mode === "hybrid" ? "Skill 已更新（混合检索）" : "Skill 已更新（关键词检索）" });
+      onNotice({ tone: result.status === "failed" ? "danger" : "success", message: result.status === "failed" ? "问答仍不可用，请稍后重试" : "问答内容已更新" });
     });
   }
 
@@ -284,7 +284,7 @@ export function DocumentRepairWorkspace({
   const primary = (() => {
     if (!context || !selectedCase || ["resolved", "dismissed"].includes(context.case.status)) return null;
     if (!context.case.triage_action) return { label: "继续处理", action: submitTriage };
-    if (projectionFailed && hasActivated) return { label: "重试发布 Skill", action: retryProjection };
+    if (projectionFailed && hasActivated) return { label: "重新发布到问答", action: retryProjection };
     if (showEditor) return { label: "提交修复草案", action: submitRepair };
     if (activeRevision && activeRevision.status === "awaiting_review" && activeRevision.created_by !== currentUserId) return { label: "批准并启用", action: approveRevision };
     if (activeRevision && ["approved", "staged"].includes(activeRevision.status)) return { label: "批准并启用", action: approveRevision };
@@ -391,7 +391,7 @@ export function DocumentRepairWorkspace({
                       </div>
                     ) : null}
                     {repairType === "retraction" ? (
-                      <label className="flex items-start gap-2 border-l-2 border-danger-border pl-3 text-sm"><Checkbox checked={retractionConfirmed} onCheckedChange={(value) => setRetractionConfirmed(value === true)} /><span>确认启用后这条知识将停止被 Chat 和 Skill 使用；不会自动创建替换内容。</span></label>
+                      <label className="flex items-start gap-2 border-l-2 border-danger-border pl-3 text-sm"><Checkbox checked={retractionConfirmed} onCheckedChange={(value) => setRetractionConfirmed(value === true)} /><span>确认启用后这条知识将停止用于问答；不会自动创建替换内容。</span></label>
                     ) : null}
                     <div><Label>修复说明</Label><Textarea className="mt-1" value={repairNote} onChange={(event) => setRepairNote(event.target.value)} placeholder="说明为什么需要这项修复" /></div>
                     {repairType !== "retraction" ? <div className="text-xs text-muted-foreground">已选择 {evidenceSelections.length} 条原文依据。请在右侧逐条核对。</div> : null}

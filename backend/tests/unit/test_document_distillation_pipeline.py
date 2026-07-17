@@ -426,6 +426,52 @@ class DocumentDistillationPipelineTests(unittest.TestCase):
         self.assertEqual(progress["revise_count"], 0)
         self.assertEqual(progress["decisions"][0]["reviewer_id"], "human-2")
 
+    def test_clear_human_decisions_restores_only_target_items_to_pending(self):
+        self._distill()
+        aggregate_path = self.run_dir / "aggregate_artifact.json"
+        aggregate = json.loads(aggregate_path.read_text())
+        first_item = aggregate["items"][0]
+        second_item = {**first_item, "item_id": "sha256:second-clear-review-item"}
+        aggregate["items"].append(second_item)
+        aggregate_path.write_text(json.dumps(aggregate), encoding="utf-8")
+        drafts_path = self.run_dir / "knowledge_item_drafts.json"
+        drafts = json.loads(drafts_path.read_text())
+        drafts["items"].append(second_item)
+        drafts_path.write_text(json.dumps(drafts), encoding="utf-8")
+
+        pipeline.save_human_content_decisions(
+            self.run_dir,
+            [
+                {"item_id": first_item["item_id"], "action": "accept", "pdf_spot_check_passed": True},
+                {"item_id": second_item["item_id"], "action": "reject"},
+            ],
+            reviewer_id="human-1",
+        )
+        complete = pipeline.human_decision_progress(self.run_dir)
+        self.assertTrue(complete["complete"])
+        self.assertEqual(2, complete["decided_count"])
+
+        cleared = pipeline.save_human_content_decisions(
+            self.run_dir,
+            [{"item_id": first_item["item_id"], "action": "clear"}],
+            reviewer_id="human-2",
+        )
+        self.assertFalse(cleared["complete"])
+        self.assertEqual(1, cleared["decided_count"])
+        self.assertEqual(1, cleared["pending_count"])
+        self.assertEqual(0, cleared["accepted_count"])
+        self.assertEqual(1, cleared["rejected_count"])
+        self.assertEqual(second_item["item_id"], cleared["decisions"][0]["item_id"])
+
+    def test_clear_rejects_unknown_human_decision_item(self):
+        self._distill()
+        with self.assertRaisesRegex(pipeline.DocumentDistillationError, "human_decision_item_unknown"):
+            pipeline.save_human_content_decisions(
+                self.run_dir,
+                [{"item_id": "missing-item", "action": "clear"}],
+                reviewer_id="human-1",
+            )
+
     def test_multi_unit_revise_is_not_imported_to_staging(self):
         from app.services import knowledge_item_service
 

@@ -1,0 +1,443 @@
+/**
+ * Product wording, upload defaults, grouped review, bulk decisions, and undo.
+ * Run with: npx tsx src/components/document-distillation/DocumentDistillationProductUx.dom.test.tsx
+ */
+import assert from "node:assert/strict";
+import React from "react";
+import { JSDOM } from "jsdom";
+
+const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://127.0.0.1/" });
+Object.defineProperty(globalThis, "window", { value: dom.window, configurable: true });
+Object.defineProperty(globalThis, "self", { value: dom.window, configurable: true });
+Object.defineProperty(globalThis, "document", { value: dom.window.document, configurable: true });
+Object.defineProperty(globalThis, "navigator", { value: dom.window.navigator, configurable: true });
+Object.defineProperty(globalThis, "HTMLElement", { value: dom.window.HTMLElement, configurable: true });
+Object.defineProperty(globalThis, "HTMLInputElement", { value: dom.window.HTMLInputElement, configurable: true });
+Object.defineProperty(globalThis, "HTMLTextAreaElement", { value: dom.window.HTMLTextAreaElement, configurable: true });
+Object.defineProperty(globalThis, "Element", { value: dom.window.Element, configurable: true });
+Object.defineProperty(globalThis, "Node", { value: dom.window.Node, configurable: true });
+Object.defineProperty(globalThis, "NodeFilter", { value: dom.window.NodeFilter, configurable: true });
+Object.defineProperty(globalThis, "DocumentFragment", { value: dom.window.DocumentFragment, configurable: true });
+Object.defineProperty(globalThis, "MutationObserver", { value: dom.window.MutationObserver, configurable: true });
+Object.defineProperty(globalThis, "getComputedStyle", { value: dom.window.getComputedStyle.bind(dom.window), configurable: true });
+Object.defineProperty(globalThis, "Event", { value: dom.window.Event, configurable: true });
+Object.defineProperty(globalThis, "CustomEvent", { value: dom.window.CustomEvent, configurable: true });
+Object.defineProperty(globalThis, "FocusEvent", { value: dom.window.FocusEvent, configurable: true });
+Object.defineProperty(globalThis, "PointerEvent", { value: dom.window.MouseEvent, configurable: true });
+Object.defineProperty(globalThis, "File", { value: dom.window.File, configurable: true });
+Object.defineProperty(globalThis, "localStorage", {
+  value: { getItem() { return null; }, setItem() {}, removeItem() {}, clear() {} },
+  configurable: true,
+});
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+Object.defineProperty(dom.window.HTMLElement.prototype, "scrollIntoView", { value() {}, configurable: true });
+Object.defineProperty(dom.window.HTMLElement.prototype, "focus", { value() {}, configurable: true });
+Object.defineProperty(dom.window.HTMLElement.prototype, "hasPointerCapture", { value() { return false; }, configurable: true });
+Object.defineProperty(dom.window.HTMLElement.prototype, "setPointerCapture", { value() {}, configurable: true });
+Object.defineProperty(dom.window.HTMLElement.prototype, "releasePointerCapture", { value() {}, configurable: true });
+Object.defineProperty(dom.window, "matchMedia", {
+  value: () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} }),
+  configurable: true,
+});
+
+const runId = "product-ux-run";
+const decisionRequests: Array<Array<Record<string, unknown>>> = [];
+let decisions = new Map<string, Record<string, unknown>>();
+let tableConfirmed = true;
+let confirmCalls = 0;
+Object.defineProperty(dom.window, "confirm", {
+  value: () => { confirmCalls += 1; return true; },
+  configurable: true,
+});
+
+const reviewItems = [
+  {
+    item_id: "item-table-1",
+    item_type: "recommendation",
+    statement_text: "妊娠期应优先采用单药治疗",
+    subject: { population: "妊娠期患者" },
+    page_numbers: [3],
+    evidence_count: 1,
+    has_table_source: true,
+    source_table_ids: ["table-1"],
+    group_label: "治疗建议",
+    max_execution_class: "support_only",
+    candidate_hash: "sha256:item-1",
+  },
+  {
+    item_id: "item-table-2",
+    item_type: "monitoring",
+    statement_text: "妊娠期应优先采用单药治疗",
+    subject: { population: "计划妊娠患者" },
+    page_numbers: [3, 4],
+    evidence_count: 2,
+    has_table_source: true,
+    source_table_ids: ["table-1"],
+    group_label: "监测建议",
+    max_execution_class: "support_only",
+    candidate_hash: "sha256:item-2",
+  },
+  {
+    item_id: "item-page-5",
+    item_type: "contraindication",
+    statement_text: "避免突然停用抗癫痫药",
+    subject: {},
+    page_numbers: [5],
+    evidence_count: 0,
+    has_table_source: false,
+    source_table_ids: [],
+    group_label: "用药禁忌",
+    max_execution_class: "support_only",
+    candidate_hash: "sha256:item-3",
+  },
+];
+
+function envelope(data: unknown): Response {
+  return new Response(JSON.stringify({ success: true, data }), {
+    status: 200,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+function coverage() {
+  return {
+    schema_version: "document_source_coverage/v1",
+    parse_run_id: "parse-product-ux",
+    coverage_state_hash: "sha256:coverage",
+    coverage_complete: true,
+    blocking_unit_count: 0,
+    table_asset_hash: "sha256:tables",
+    parse_status: "success",
+    metrics: { blocking_unit_count: 0 },
+    table_summaries: [{
+      table_id: "table-1",
+      page_no: 3,
+      page_numbers: [3, 4],
+      caption: ["妊娠期用药建议"],
+      headers: [["人群", "建议"]],
+      structure_status: "structured",
+    }],
+    units: [
+      {
+        coverage_unit_id: "table-parent",
+        unit_type: "table",
+        source_ref: { source_type: "document_table", table_id: "table-1", page_no: 3 },
+        coverage_status: "extracted",
+        reason: "",
+        reviewed_by: tableConfirmed ? "reviewer-1" : null,
+        reviewed_at: tableConfirmed ? "2026-07-17T00:00:00Z" : null,
+        candidate_item_ids_json: ["item-table-1", "item-table-2"],
+        spot_check_decision: tableConfirmed ? "confirmed" : null,
+        value_tier_override: "high",
+      },
+    ],
+  };
+}
+
+Object.defineProperty(globalThis, "fetch", {
+  configurable: true,
+  value: async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+    if (url.pathname.endsWith("/document-distillation/models")) {
+      return envelope({ models: [{ model_id: "model-1", model_alias: "strong-model", display_name: "高质量模型" }] });
+    }
+    if (url.pathname.endsWith(`/document-distillation/runs/${runId}/review-items`)) {
+      return envelope({ run_id: runId, items: reviewItems });
+    }
+    if (url.pathname.endsWith(`/document-distillation/runs/${runId}/review-progress`)) {
+      const values = [...decisions.values()];
+      const accepted = values.filter((value) => value.action === "accept").length;
+      const revise = values.filter((value) => value.action === "revise").length;
+      const rejected = values.filter((value) => value.action === "reject").length;
+      return envelope({
+        candidate_count: reviewItems.length,
+        decided_count: values.length,
+        accepted_count: accepted,
+        revise_count: revise,
+        rejected_count: rejected,
+        merge_count: 0,
+        pending_count: reviewItems.length - values.length,
+        complete: values.length === reviewItems.length,
+        decisions: values,
+      });
+    }
+    if (url.pathname.endsWith(`/document-distillation/runs/${runId}/status`)) {
+      return envelope({
+        run_id: runId,
+        stage: "completed",
+        status: "completed",
+        progress_percent: 100,
+        next_action: "review_content",
+        blocking_reasons: [],
+        coverage: { review_ready: true },
+        go_qualified: decisions.size === reviewItems.length && ![...decisions.values()].some((value) => value.action === "revise"),
+      });
+    }
+    if (url.pathname.endsWith(`/document-distillation/runs/${runId}/coverage`)) {
+      return envelope({ run_id: runId, coverage: null, source_coverage: coverage() });
+    }
+    const evidenceMatch = url.pathname.match(/\/review-items\/([^/]+)\/evidence$/);
+    if (evidenceMatch) {
+      const itemId = decodeURIComponent(evidenceMatch[1]);
+      const item = reviewItems.find((value) => value.item_id === itemId)!;
+      return envelope({
+        item_id: itemId,
+        item_type: item.item_type,
+        subject: item.subject,
+        claim_text: item.statement_text,
+        condition_expression: {},
+        required_facts: [],
+        source_refs: [{ table_id: item.source_table_ids[0], page_no: item.page_numbers[0], quote_text: `原文：${item.statement_text}` }],
+      });
+    }
+    if (url.pathname.endsWith(`/document-distillation/runs/${runId}/content-decisions`) && init?.method === "PATCH") {
+      const body = JSON.parse(String(init.body || "{}"));
+      decisionRequests.push(body.decisions);
+      for (const decision of body.decisions as Array<Record<string, unknown>>) {
+        const itemId = String(decision.item_id);
+        if (decision.action === "clear") decisions.delete(itemId);
+        else decisions.set(itemId, decision);
+      }
+      return envelope({ run_id: runId });
+    }
+    throw new Error(`unexpected fetch: ${init?.method || "GET"} ${url.pathname}`);
+  },
+});
+
+async function chooseSelectOption(trigger: HTMLElement, label: string) {
+  const { fireEvent, waitFor, within } = await import("@testing-library/react");
+  fireEvent.pointerDown(trigger, { button: 0, buttons: 1, ctrlKey: false, pointerType: "mouse" });
+  fireEvent.keyDown(trigger, { key: "ArrowDown", code: "ArrowDown" });
+  fireEvent.click(await waitFor(() => within(document.body).getByText(label)));
+}
+
+async function run() {
+  const { cleanup, fireEvent, render, waitFor, within } = await import("@testing-library/react");
+  const { DocumentDistillationIntakeDialog } = await import("./DocumentDistillationIntakeDialog");
+  const { DocumentContentReview } = await import("./DocumentContentReview");
+  const { DocumentDistillationOverview } = await import("./DocumentDistillationOverview");
+  const { DocumentDistillationWorkspaceList } = await import("./DocumentDistillationWorkspaceList");
+  const { caseStatusLabel } = await import("./DocumentRepairWorkspace");
+
+  assert.equal(caseStatusLabel({ status: "open", triage_action: null } as Parameters<typeof caseStatusLabel>[0]), "待处理");
+  assert.equal(caseStatusLabel({ status: "triaged", triage_action: null } as Parameters<typeof caseStatusLabel>[0]), "已分诊");
+  assert.equal(caseStatusLabel({ status: "deferred_for_repair", triage_action: "knowledge_repair" } as Parameters<typeof caseStatusLabel>[0]), "修复处理中");
+  assert.equal(caseStatusLabel({ status: "resolved", triage_action: null } as Parameters<typeof caseStatusLabel>[0]), "已关闭");
+
+  const intake = render(<DocumentDistillationIntakeDialog documents={[]} onCreated={() => {}} />);
+  fireEvent.click(intake.getByText("上传文档"));
+  const fileInput = await waitFor(() => {
+    const input = document.querySelector('input[type="file"]');
+    assert.ok(input);
+    return input as HTMLInputElement;
+  });
+  fireEvent.change(fileInput, { target: { files: [new File(["pdf"], "consensus.pdf", { type: "application/pdf" })] } });
+  fireEvent.click(intake.getByText("高级设置"));
+  const recommendedText = await waitFor(() => intake.getByText("完整识别（推荐）"));
+  assert.equal(intake.container.textContent?.includes("mineru_table_first"), false);
+  await chooseSelectOption(recommendedText.closest("button")!, "快速提取文字");
+  assert.ok(intake.getByText("快速提取文字"));
+  intake.rerender(<DocumentDistillationIntakeDialog documents={[]} onCreated={() => {}} />);
+  assert.ok(intake.getByText("快速提取文字"), "ordinary rerender must preserve a manual choice");
+  fireEvent.change(fileInput, { target: { files: [new File(["text"], "notes.txt", { type: "text/plain" })] } });
+  assert.ok(intake.getByText("快速提取文字"));
+  fireEvent.change(fileInput, { target: { files: [new File(["pdf2"], "second.pdf", { type: "application/pdf" })] } });
+  await waitFor(() => assert.ok(intake.getByText("完整识别（推荐）")));
+  cleanup();
+
+  const publishedOverview = render(
+    <DocumentDistillationOverview
+      run={{
+        run_id: runId,
+        document_id: "doc-1",
+        source_file_id: "file-1",
+        parse_strategy: "mineru_table_first",
+        source_title: "妊娠期用药共识",
+        source_authority: "专业学会",
+        source_doc_type: "review_consensus",
+        artifact_mode: "scope_driven_v1",
+        stage: "staging_ready",
+        status: "completed",
+        next_action: "review_content",
+        blocking_reasons: [],
+        progress_percent: 100,
+        candidate_count: 3,
+        decided_count: 3,
+        accepted_count: 2,
+        updated_at: "2026-07-17T00:00:00Z",
+        needs_attention: false,
+      }}
+      currentVersionRunId={runId}
+      onChanged={async () => {}}
+      onOpenReview={() => {}}
+      onOpenCoverage={() => {}}
+    />,
+  );
+  await waitFor(() => assert.ok(publishedOverview.getByText("已发布")));
+  assert.equal(publishedOverview.queryByTestId("primary-action"), null);
+  assert.equal(publishedOverview.container.textContent?.includes("staging_ready"), false);
+  cleanup();
+
+  const workspace = render(
+    <DocumentDistillationWorkspaceList
+      documents={[
+        {
+          document_id: "doc-published",
+          title: "已发布共识",
+          source_authority: "专业学会",
+          current_version_number: 1,
+          current_run_id: "run-current",
+          active_run: {
+            run_id: "run-current",
+            parse_strategy: "mineru_table_first",
+            source_title: "已发布共识",
+            source_authority: "专业学会",
+            source_doc_type: "review_consensus",
+            artifact_mode: "scope_driven_v1",
+            stage: "completed",
+            status: "completed",
+            next_action: "review_content",
+            blocking_reasons: [],
+            progress_percent: 100,
+            candidate_count: 302,
+            decided_count: 0,
+            accepted_count: 0,
+            updated_at: "2026-07-17T00:00:00Z",
+            needs_attention: false,
+          },
+          current_task: "review_content",
+          pending_review_count: 302,
+          open_feedback_count: 0,
+          chat_status: "ready",
+          updated_at: "2026-07-17T00:00:00Z",
+        },
+        {
+          document_id: "doc-new-run",
+          title: "待审核新版本",
+          source_authority: "专业学会",
+          current_version_number: 1,
+          current_run_id: "run-published",
+          active_run: {
+            run_id: "run-new",
+            parse_strategy: "mineru_table_first",
+            source_title: "待审核新版本",
+            source_authority: "专业学会",
+            source_doc_type: "review_consensus",
+            artifact_mode: "scope_driven_v1",
+            stage: "completed",
+            status: "completed",
+            next_action: "review_content",
+            blocking_reasons: [],
+            progress_percent: 100,
+            candidate_count: 7,
+            decided_count: 0,
+            accepted_count: 0,
+            updated_at: "2026-07-17T00:00:00Z",
+            needs_attention: false,
+          },
+          current_task: "review_content",
+          pending_review_count: 7,
+          open_feedback_count: 0,
+          chat_status: "ready",
+          updated_at: "2026-07-17T00:00:00Z",
+        },
+      ]}
+      unregisteredRuns={[]}
+      onRefresh={() => {}}
+      onRegistered={() => {}}
+    />,
+  );
+  const publishedRow = workspace.getByText("已发布共识").closest("tr")!;
+  assert.ok(within(publishedRow).getByText("已发布"));
+  assert.ok(within(publishedRow).getByText("—"), "published current runs must not advertise historical pending work");
+  const newRunRow = workspace.getByText("待审核新版本").closest("tr")!;
+  assert.ok(within(newRunRow).getByText("7"), "a newer run must keep its real pending count");
+  cleanup();
+
+  decisions = new Map();
+  decisionRequests.length = 0;
+  tableConfirmed = true;
+  confirmCalls = 0;
+  const review = render(
+    <DocumentContentReview documentId="doc-1" runId={runId} currentVersionId={null} onChanged={async () => {}} />,
+  );
+  await waitFor(() => assert.ok(review.getByText("妊娠期用药建议")));
+  assert.ok(review.getAllByText("第 5 页").length >= 1);
+  assert.ok(review.getAllByText("同文案，条件可能不同").length >= 2);
+  assert.ok(review.getAllByText("未审核").length >= 1, "pending is the default review filter");
+
+  fireEvent.click(review.getAllByLabelText("选择候选：妊娠期应优先采用单药治疗")[0]);
+  assert.ok(within(review.getByTestId("batch-review-bar")).getByText("已选 1 条"));
+  fireEvent.click(review.getByText("清空选择"));
+  fireEvent.click(review.getByLabelText("选择妊娠期用药建议全部候选"));
+  assert.ok(within(review.getByTestId("batch-review-bar")).getByText("已选 2 条"));
+  fireEvent.click(review.getByText("清空选择"));
+  fireEvent.click(review.getByText("选择当前结果"));
+  assert.ok(within(review.getByTestId("batch-review-bar")).getByText("已选 3 条"));
+  fireEvent.change(review.getByPlaceholderText("搜索知识陈述、适用对象或页码"), { target: { value: "妊娠" } });
+  assert.equal(review.queryByTestId("batch-review-bar"), null, "search changes clear hidden selections");
+  fireEvent.change(review.getByPlaceholderText("搜索知识陈述、适用对象或页码"), { target: { value: "" } });
+
+  fireEvent.click(review.getByLabelText("选择妊娠期用药建议全部候选"));
+  fireEvent.click(within(review.getByTestId("batch-review-bar")).getByText("审核通过"));
+  await waitFor(() => assert.equal(decisionRequests.length, 1));
+  assert.equal(confirmCalls, 1);
+  assert.equal(decisionRequests[0].length, 2);
+  assert.ok(decisionRequests[0].every((value) => value.action === "accept" && value.pdf_spot_check_passed === true));
+  await waitFor(() => assert.ok(review.getByText("撤销最近操作")));
+  fireEvent.click(review.getByText("撤销最近操作"));
+  await waitFor(() => assert.equal(decisionRequests.length, 2));
+  assert.deepEqual(decisionRequests[1].map((value) => value.action), ["clear", "clear"]);
+
+  const confirmsBeforeSingle = confirmCalls;
+  fireEvent.click(review.getByText("妊娠期用药建议"));
+  fireEvent.click(review.getAllByLabelText(/审核通过：妊娠期应优先采用单药治疗/)[0]);
+  await waitFor(() => assert.equal(decisionRequests.length, 3));
+  assert.equal(confirmCalls, confirmsBeforeSingle, "single accept must not open a browser confirmation");
+  cleanup();
+
+  decisions = new Map();
+  tableConfirmed = false;
+  const blocked = render(
+    <DocumentContentReview documentId="doc-1" runId={runId} currentVersionId={null} onOpenTable={() => {}} onChanged={async () => {}} />,
+  );
+  await waitFor(() => assert.ok(blocked.getByText("妊娠期用药建议")));
+  fireEvent.click(blocked.getByLabelText("选择妊娠期用药建议全部候选"));
+  const confirmsBeforeBlocked = confirmCalls;
+  fireEvent.click(within(blocked.getByTestId("batch-review-bar")).getByText("审核通过"));
+  await waitFor(() => assert.ok(blocked.getByText(/来源表格尚未确认/)));
+  assert.equal(confirmCalls, confirmsBeforeBlocked);
+  assert.ok(blocked.getByText("打开对应原文核对"));
+  cleanup();
+
+  tableConfirmed = true;
+  decisions = new Map([
+    ["item-table-1", { item_id: "item-table-1", action: "accept" }],
+    ["item-table-2", { item_id: "item-table-2", action: "accept" }],
+    ["item-page-5", { item_id: "item-page-5", action: "revise" }],
+  ]);
+  const reviseBlocked = render(
+    <DocumentContentReview documentId="doc-1" runId={runId} currentVersionId={null} onChanged={async () => {}} />,
+  );
+  await waitFor(() => assert.ok(reviseBlocked.getByText(/还有 1 条稍后处理项/)));
+  assert.equal((reviseBlocked.getByTestId("review-primary-action") as HTMLButtonElement).disabled, true);
+  cleanup();
+
+  const published = render(
+    <DocumentContentReview documentId="doc-1" runId={runId} currentVersionId="version-1" isCurrentVersion onChanged={async () => {}} />,
+  );
+  await waitFor(() => assert.ok(published.getByText("当前版本已发布")));
+  assert.equal(published.queryByTestId("review-primary-action"), null);
+  assert.ok(published.getByText(/当前发布版本仅供查看/));
+  assert.equal((published.getByText("选择当前结果") as HTMLButtonElement).disabled, true);
+  assert.equal((published.getAllByLabelText(/审核通过：妊娠期应优先采用单药治疗/)[0] as HTMLButtonElement).disabled, true);
+  cleanup();
+
+  console.log("DocumentDistillationProductUx DOM test: passed");
+}
+
+void run().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

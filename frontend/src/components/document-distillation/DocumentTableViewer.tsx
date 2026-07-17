@@ -7,6 +7,7 @@ import { ExternalLink, Table2 } from "lucide-react";
 import type { DocumentTablePreview } from "@/lib/api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { documentDistillationTableStructureLabel } from "@/lib/document-distillation-workbench";
 
 export function DocumentTableViewer({
   table,
@@ -48,7 +49,7 @@ export function DocumentTableViewer({
             <Table2 className="size-4 text-muted-foreground" />
             <h3 className="text-sm font-semibold">{table.caption.join(" ") || `表格 ${table.table_id}`}</h3>
             <Badge variant={table.structure_status === "structured" ? "success" : "warning"}>
-              {table.structure_status}
+              {documentDistillationTableStructureLabel(table.structure_status)}
             </Badge>
           </div>
           <p className="mt-1 text-xs text-muted-foreground">
