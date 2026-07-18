@@ -1,0 +1,333 @@
+# yxdp2 v2.1 架构决策表（Canonical）
+
+**状态：Approved**  
+**适用范围：** `docs/architecture/` 下全部 v2.1 文档及后续 Codex 实施。  
+**优先级：** 本文件仅次于 `docs/00_READ_FIRST_FOR_CODER_CLAUDE.md` 与 `docs/METHOD_DISTILLATION_AND_EVIDENCE_RUNTIME.md`。其他架构文档与本文件冲突时，以本文件为准。
+
+## D-01 单机构部署
+
+- 一套部署只服务一家医院或企业。
+- 不新增 Organization、Membership、Organization Switcher 或 `organization_id`。
+- 医院名称、Logo、品牌属于系统配置。
+- `external_tenants` 只表示外部 API 接入方隔离。
+
+## D-02 Workspace 不是领域实体
+
+- 不新增 `workspaces`、`workspace_members`、`workspace_id`。
+- `/workspace` 是 WorkContext 聚合页面。
+- Department、owner、visibility 和现有对象权限继续决定真实访问边界。
+
+## D-03 Agent 身份与生命周期
+
+- `agent_key = skill_id`，不得再使用模糊的“stable product key”。
+- 一个 Agent 对应一个 Skill。
+- Agent 生命周期完全复用 Skill 生命周期。
+- 不新增 `agents`、`agent_versions`、`agent_skills`。
+- 多能力确定性编排只能由一个正式 Workflow Skill 表达。
+
+## D-04 Agent Product Profile
+
+为解决普通用户所需业务文案缺少唯一来源的问题，在 `skills` 上增加一个轻量字段：
+
+```text
+agent_product_profile_json JSONB NULL
+```
+
+Schema：
+
+```json
+{
+  "schema_version": "agent_product_profile_v1",
+  "agent_enabled": true,
+  "display_name": "处方点评助手",
+  "short_description": "根据院内规则和指南生成带证据的处方点评结果",
+  "use_cases": ["住院处方点评", "用药风险复核"],
+  "product_category": "medication_review",
+  "tags": ["药学", "证据约束"]
+}
+```
+
+约束：
+
+- `agent_enabled=true` 时，以上字段必须完整并通过长度、枚举和数量校验。
+- 业务名称、简介、场景和产品分类不得由 LLM 或字符串拼接自动编造。
+- 输入字段、输出类型、文件类型、Entry Shell、Runtime 和工具权限不得复制进 Product Profile，必须从解析后的 Skill Version Contract 获取。
+- Product Profile 由现有 Skill 编辑权限允许的作者维护；是否启用 Agent Exposure 由现有发布权限允许的发布者确认，不新增 Agent 审批角色。
+- Product Profile 的启用不是独立生命周期：Skill 非 Published 时 Agent 必然不可用。
+- 每次通过 Agent 启动 Run，必须在该 Runtime 的现有 snapshot/trace 容器中保存 Product Profile 展示快照。
+
+## D-05 AgentExposureContract
+
+一个 Skill 只有同时满足以下条件，才是“产品级 Agent 候选”：
+
+1. `skills.status` 为 active Published，且非 archived、非 drift；
+2. `agent_product_profile_json.agent_enabled=true`；
+3. Product Profile 完整有效；
+4. 当前用户通过现有 visibility 规则可见；
+5. 使用 `resolve_runtime_policy` 能解析到可运行版本；
+6. 解析后的 Launch Contract、Entry Shell 和 Output Object Types 可用；
+7. Runtime/Bundle readiness 通过；
+8. 不是隐藏平台 substrate。
+
+目录语义：
+
+- `/agents` 只展示已授权且当前可启动的 Agent；Viewer 可浏览，但 `can_launch=false`。
+- `install_required` 的能力不进入“我的智能体”，而进入 AI 应用中心/安装流程。
+- Profile 缺失、Profile 非法或 Contract 不完整的 Skill 不进入普通用户目录。
+- 管理员通过诊断接口查看排除原因，不向普通用户暴露内部 Skill 信息。
+
+稳定 reason code：
+
+```text
+agent_disabled
+agent_profile_missing
+agent_profile_invalid
+skill_not_found
+skill_not_published
+skill_archived
+skill_drift_repair_required
+invalid_visibility_scope
+install_required
+no_published_version
+multiple_published_versions
+stale_version_pin
+runtime_not_ready
+bundle_not_ready
+launch_contract_unavailable
+output_contract_unavailable
+permission_denied
+hidden_platform_substrate
+agent_multi_skill_not_allowed
+legacy_version_unavailable
+legacy_method_unavailable
+legacy_evidence_unavailable
+legacy_artifact_unavailable
+```
+
+用户文案由前端按 reason code 映射，不接受后端自由文本拼接作为产品协议。
+
+## D-06 Agent 分发范围
+
+v2.1 不支持 Department Agent。
+
+Agent 的分发范围必须与当前 Skill 权限模型一致：
+
+```text
+system
+shared
+user
+```
+
+产品标签：
+
+- `system` → 全院可用；
+- `shared` → 已共享；
+- `user` → 个人能力。
+
+Department 只用于：
+
+- Department Knowledge；
+- Run/Artifact 的现有部门访问；
+- WorkContext 部门摘要；
+- Department Head 的现有读取能力。
+
+不得把 Knowledge 或 Run 的 `department_id` 推导为 Skill/Agent 分发授权。
+
+未来若确实需要部门分发，必须单独扩展 Skill visibility/runtime policy，并提交新 RFC；不得只在 Agent API 或前端增加 `department` scope。
+
+## D-07 唯一版本解析路径
+
+Agent 列表、详情、启动和诊断必须共用：
+
+```text
+backend/app/services/skill_runtime_policy.py::resolve_runtime_policy
+```
+
+规则：
+
+- 不得自行查询 latest Published Version 作为 Agent 版本。
+- 必须尊重 user install、system distribution pin、explicit version、bundle readiness 和 Runtime readiness。
+- Agent 列表/详情中的版本是预览；创建 Run 时必须再次调用同一 resolver，Run 创建结果为最终权威版本。
+- 若页面展示版本与启动时版本发生变化，启动响应返回实际版本并要求前端刷新 Agent Context。
+- Phase 0 必须审计多 Published Version、非法 visibility、失效 pin 和缺失 Contract。
+
+## D-08 Agent Workspace 单 Skill 模式
+
+当 `launch_source=agent` 时：
+
+- 前端隐藏“组合运行能力”区域；
+- 前端强制 `skill_ids=[]`；
+- 后端若收到非空 `skill_ids`，返回 `agent_multi_skill_not_allowed`；
+- Agent 入口只能提交 `agent_key/skill_id` 对应的一个 Skill；
+- 多能力流程必须选择一个 Workflow Skill。
+
+原技术型 Skill 页面是否继续支持伴随 Skill，属于旧行为，不自动带入 Agent Workspace。
+
+## D-09 Run、Artifact 与历史降级
+
+不新增通用 Run 或 Artifact 主表。
+
+统一读取必须保留：
+
+- `source_kind`；
+- 原物理对象；
+- 原权限函数；
+- 原详情 URL；
+- 原始状态和 Canonical 状态；
+- 字段来源及可用性。
+
+Canonical Run 状态：
+
+```text
+enqueueing
+queued
+running
+cancel_requested
+success
+partial_failed
+blocked
+failed
+cancelled
+```
+
+临床 Outcome 与运行状态分离，例如 `insufficient_info`、`review_needed`、`issue`、`ok`。
+
+所有追溯字段使用以下可用性语义：
+
+```text
+available
+partial
+legacy_unavailable
+unsupported
+```
+
+历史记录缺字段时必须返回 `null + availability + reason_code`，不得用当前 Skill Version、当前 Method 或当前 Product Profile 补写历史事实。
+
+## D-10 Runtime Matrix 是 Epic 001 前置门禁
+
+Phase 0 必须生成并审核 Runtime Matrix，至少包含：
+
+```text
+source_kind
+physical_table_or_view
+create_service
+read_service
+permission_function
+raw_statuses
+canonical_status_mapping
+outcome_mapping
+skill_id_source
+skill_version_source
+method_source
+evidence_source
+artifact_source
+agent_profile_snapshot_source
+missing_history_semantics
+detail_url
+```
+
+至少覆盖：
+
+- review/case；
+- general；
+- chat/session；
+- external；
+- scheduled task 触发关系。
+
+Runtime Matrix 未通过审核，不得开始 Agent Projection API 编码。
+
+## D-11 Feature Flag、监控与回滚
+
+服务器权威 flags，默认关闭：
+
+```text
+feature_agent_catalog_v1
+feature_agent_workspace_v1
+feature_execution_view_v1
+feature_work_context_v1
+```
+
+要求：
+
+- 后端 API fail-closed：关闭时返回 404/feature_disabled；
+- 前端只读取服务器 features 响应，不维护独立默认开启值；
+- 前端取不到 flag 时隐藏新导航并回退旧入口；
+- 测试环境先开，生产先使用用户 allowlist，再全量；
+- 旧 `/my-skills`、`/skills/...`、`/skill-runs` 路由始终作为回退入口。
+
+初始回滚门槛：
+
+- 任一确认的越权暴露：立即关闭相关 flag；
+- Agent 展示版本与实际启动版本错误匹配：立即关闭 Workspace flag；
+- Agent API 5xx > 1%（15 分钟窗口）；
+- 有效样本不少于 20 次时，Agent 启动成功率 < 95%（30 分钟窗口）；
+- `/agents` p95 > 800ms 或 `/work-context` p95 > 1500ms（15 分钟窗口）；
+- 新入口导致旧入口无法使用：立即回滚。
+
+Flag 删除条件：全量运行至少两个发布周期、无 P0/P1、旧入口迁移方案已单独批准。
+
+## D-12 WorkContext 安全和容量边界
+
+`GET /api/v1/work-context` 为独立 section 聚合，不进行权限并集。
+
+每个 section 必须调用原服务和原权限策略：
+
+```text
+agents: limit 6
+recent_runs: limit 10
+recent_artifacts: limit 5
+scheduled_tasks: limit 5
+knowledge: 仅返回计数和状态摘要
+```
+
+每段响应包含：
+
+```text
+status = ok | error | disabled
+items/summary
+has_more
+next_url 或 cursor（适用时）
+error_code（失败时）
+```
+
+要求：
+
+- 单个 section 失败不拖垮整个 WorkContext；
+- 禁止 N+1，使用批量查询；
+- 摘要不得返回患者姓名、住院号、身份证号、原始文件名、原文片段或诊断明细；
+- Run 标题只能使用已脱敏 display title，否则使用 Agent 名称 + 时间；
+- Admin `department_id` 筛选必须传入每个下游查询并记录审计；
+- Department 筛选不改变当前用户身份，也不绕过对象权限。
+
+## D-13 首批试点与产品指标
+
+Epic 001 前，Phase 0 必须从真实数据中选定并记录三个实际 `skill_id`：
+
+1. 一个 Chat Shell Skill；
+2. 一个 Case Workspace Skill；
+3. 一个 Workflow Skill。
+
+每个试点必须补齐 Product Profile、Contract、版本解析和运行样本。普通目录初期只启用这 3 个，最多不超过 5 个。
+
+首批指标：
+
+```text
+agent_catalog_empty_rate
+agent_card_to_detail_rate
+agent_detail_to_launch_rate
+first_launch_success_rate
+time_to_first_successful_launch
+launch_failure_rate_by_reason
+version_resolution_mismatch_count
+permission_denial_rate
+artifact_open_or_download_rate
+evidence_complete_rate（适用 Runtime）
+```
+
+Epic 001 验收最低要求：
+
+- 空目录率为 0（试点用户）；
+- 首次成功启动率 >= 95%（有效样本不少于 20）；
+- 版本解析不一致为 0；
+- 越权暴露为 0；
+- Agent Workspace 动态伴随 Skill 提交为 0。
