@@ -13,9 +13,10 @@ from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
 from app.services.knowledge_item_service import (
     SOURCE_GROUNDING_RAW_COVERAGE_FLOOR,
     analyze_source_grounding_text,
-    build_approved_source_grounding_candidates,
     score_source_grounding_text,
 )
+from app.services.document_dual_layer_rag_service import run_dual_layer_rag
+from app.services.document_source_retrieval_service import ensure_document_source_index
 from app.skills_runtime.structured_asset_provenance import quote_hash
 
 
@@ -74,12 +75,28 @@ def _raw_source_match(match: dict[str, Any]) -> dict[str, Any]:
     copied["source_key"] = _source_key(
         "raw",
         {
+            "run_id": str(match.get("run_id") or ""),
+            "file_id": str(match.get("file_id") or ""),
             "block_id": str(match.get("block_id") or ""),
+            "paragraph_id": str(match.get("paragraph_id") or ""),
             "raw_text_hash": str(match.get("raw_text_hash") or ""),
             "page_no": match.get("page_no"),
         },
     )
     return copied
+
+
+def _workbench_run_dir(run_id: Any) -> Path | None:
+    normalized = str(run_id or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9._-]+", normalized) or normalized in {".", ".."}:
+        return None
+    root = (Path(__file__).resolve().parents[3] / "storage" / "document-distillation-workbench").resolve()
+    candidate = (root / normalized).resolve()
+    try:
+        candidate.relative_to(root)
+    except ValueError:
+        return None
+    return candidate
 
 
 def attach_document_answer_source_keys(answer: dict[str, Any]) -> dict[str, Any]:
@@ -386,63 +403,103 @@ def search_run_structural_blocks(run_dir: Path, query: str, *, limit: int = 5) -
     return [_raw_source_match(value[3]) for value in scored[: max(0, int(limit))]]
 
 
-def build_document_grounded_answer(conn: Any, context: dict[str, Any], question: str, run_dir: Path) -> dict[str, Any]:
-    collection_id = str(context.get("collection_id") or "")
-    approved = build_approved_source_grounding_candidates(conn, collection_id, query=question, limit=5)
-    raw_matches = search_run_structural_blocks(run_dir, question, limit=5)
-    if approved:
-        lines = ["根据这份文档中已经审核批准的知识："]
-        citations: list[dict[str, Any]] = []
-        for index, item in enumerate(approved, start=1):
-            lines.append(f"{index}. {item.get('claim_text')} [{index}]")
+def _format_dual_layer_answer(
+    result: dict[str, Any],
+    *,
+    selected_document_count: int | None = None,
+) -> dict[str, Any]:
+    citations: list[dict[str, Any]] = []
+    raw_matches: list[dict[str, Any]] = []
+    for candidate in result.get("selected_candidates") or []:
+        if candidate.get("evidence_tier") == "approved_knowledge":
             source_refs = [
-                _approved_source_ref(item.get("item_id"), ref)
-                for ref in item.get("source_refs") or []
+                _approved_source_ref(candidate.get("item_id"), ref)
+                for ref in candidate.get("source_refs") or []
                 if isinstance(ref, dict)
             ]
-            first_ref = next((ref for ref in source_refs if ref.get("quote_text")), {})
-            if first_ref:
-                page = first_ref.get("page_no") or "-"
-                lines.append(f"   原文（第 {page} 页）：“{_compact_quote(first_ref.get('quote_text'))}”")
+            claim_text = str(candidate.get("text") or "").split("\n", 1)[0].strip()
             citations.append(
                 {
-                    "item_id": item.get("item_id"),
-                    "claim_text": item.get("claim_text"),
-                    "review_status": item.get("review_status"),
+                    "item_id": candidate.get("item_id") or candidate.get("candidate_id"),
+                    "claim_text": claim_text,
+                    "review_status": "approved",
                     "source_refs": source_refs,
                 }
             )
-        lines.append("\n以上内容仅表示该文档的已审知识，不替代患者个体化临床判断。")
-        return {
-            "answer_status": "covered_by_approved_knowledge",
-            "answer_markdown": "\n".join(lines),
-            "knowledge_citations": citations,
-            "raw_block_matches": [],
-            "limitations": [],
-        }
-    if raw_matches:
-        excerpts = [
-            f"- 第 {match.get('page_no') or '-'} 页：{_compact_quote(match.get('matched_excerpt') or match.get('quote_text'), 180)}"
-            for match in raw_matches[:1]
-        ]
-        return {
-            "answer_status": "possible_distillation_gap",
-            "answer_markdown": "已审核知识中没有找到足以回答该问题的内容，但原文存在可能相关段落。这可能是蒸馏遗漏，需要审核人员确认；以下原文仅用于定位，不作为正式答案。\n\n" + "\n".join(excerpts),
-            "knowledge_citations": [],
-            "raw_block_matches": raw_matches,
-            "limitations": ["gap_detection_is_heuristic", "raw_source_not_approved_knowledge"],
-        }
+            continue
+        paragraph_id = str(candidate.get("paragraph_id") or "")
+        block_match = re.match(r"block:([^:]+):window:\d+$", paragraph_id)
+        text = str(candidate.get("text") or "")
+        raw_matches.append(
+            _raw_source_match(
+                {
+                    "run_id": candidate.get("run_id"),
+                    "file_id": candidate.get("file_id"),
+                    "doc_title": candidate.get("doc_title"),
+                    "block_id": block_match.group(1) if block_match else "",
+                    "paragraph_id": paragraph_id,
+                    "source_role": "source_document",
+                    "page_no": candidate.get("page_no"),
+                    "locator": paragraph_id,
+                    "raw_text_hash": _raw_text_hash(text),
+                    "quote_text": text,
+                    "matched_excerpt": text,
+                    "locator_quality": "selected_by_answerability",
+                    "source_type": candidate.get("source_type"),
+                }
+            )
+        )
+
+    answerability = str(result.get("answerability") or "none")
+    answer_text = str(result.get("answer_text") or "").strip()
+    clarification = str(result.get("clarifying_question") or "").strip()
+    missing = str(result.get("missing_information") or "").strip()
+    multi_document = selected_document_count is not None
+    if answerability == "partial":
+        answer_markdown = answer_text + (f"\n\n尚不能确定：{missing}" if missing else "")
+    elif answerability == "needs_clarification":
+        answer_markdown = clarification or "这个问题还需要明确具体药物或人群后才能可靠回答。"
+    elif answerability == "conflict":
+        answer_markdown = "检索到的直接证据存在冲突，当前不能合并为一个可靠结论，请先核对原文和适用条件。"
+    elif answerability == "direct":
+        answer_markdown = answer_text
+    else:
+        target = "当前所选文档" if multi_document else "当前文档"
+        answer_markdown = f"{target}未检索到足够依据。这不代表文档一定没有相关内容；可以换一种问法，或明确具体药物和人群。"
+    answer_status = str(result.get("answer_status") or "not_found_in_document")
+    if multi_document and answer_status == "not_found_in_document":
+        answer_status = "not_found_in_selected_documents"
     return {
-        "answer_status": "not_found_in_document",
-        "answer_markdown": "当前版本未检索到足够依据。这不代表文档一定没有相关内容；可换一种说法重试，或标记为可能遗漏。",
-        "knowledge_citations": [],
-        "raw_block_matches": [],
+        **result,
+        "answer_status": answer_status,
+        "answer_markdown": answer_markdown,
+        "knowledge_citations": citations,
+        "raw_block_matches": raw_matches,
         "absence_proven": False,
-        "answer_interpretation": "no_match_not_document_absence",
-        "retrieval_limitations": ["lexical_paraphrase_recall_not_proven"],
-        "limitations": ["document_scope_only", "lexical_paraphrase_recall_not_proven"],
-        "safe_actions": ["rephrase_question", "report_possible_omission"],
+        "answer_interpretation": "selected_evidence_only",
+        "limitations": ["document_scope_only"],
+        "safe_actions": ["clarify_question", "report_possible_omission"],
     }
+
+
+def build_document_grounded_answer(conn: Any, context: dict[str, Any], question: str, run_dir: Path) -> dict[str, Any]:
+    try:
+        source_index = ensure_document_source_index(run_dir)
+    except Exception as exc:  # noqa: BLE001 - approved retrieval remains available
+        source_index = {"retrieval_mode": "unavailable", "embedding_status": type(exc).__name__}
+    source_run_ids = [str(context.get("run_id") or "")] if source_index.get("retrieval_mode") in {"hybrid", "lexical_only"} else []
+    scope = {
+        "ordinary_kb_doc_ids": [],
+        "distilled_kb_doc_ids": [str(context.get("kb_doc_id") or "")] if context.get("kb_doc_id") else [],
+        "document_source_run_ids": source_run_ids,
+    }
+    result = run_dual_layer_rag(
+        conn,
+        question=question,
+        scope=scope,
+        collection_id=str(context.get("collection_id") or ""),
+    )
+    return _format_dual_layer_answer(result)
 
 
 def build_multi_document_grounded_answer(
@@ -456,84 +513,40 @@ def build_multi_document_grounded_answer(
     documents = context.get("documents")
     if context.get("context_type") != "distilled_document_set_qa" or not isinstance(documents, list):
         raise ValueError("document_set_context_invalid")
-    groups: list[dict[str, Any]] = []
-    remaining = max(0, int(total_limit))
+    distilled_doc_ids: list[str] = []
+    source_run_ids: list[str] = []
+    legacy_collection_ids: list[str] = []
     for document in documents:
-        if remaining <= 0 or not isinstance(document, dict):
-            break
-        limit = min(max(0, int(per_document_limit)), remaining)
-        approved = build_approved_source_grounding_candidates(
-            conn,
-            str(document.get("collection_id") or ""),
-            query=question,
-            limit=limit,
-        )
-        if not approved:
+        if not isinstance(document, dict):
             continue
-        citations: list[dict[str, Any]] = []
-        for item in approved[:limit]:
-            source_refs = [
-                _approved_source_ref(
-                    item.get("item_id"),
-                    ref,
-                    version_id=document.get("version_id"),
-                )
-                for ref in item.get("source_refs") or []
-                if isinstance(ref, dict)
-            ]
-            if not source_refs:
-                continue
-            citations.append(
-                {
-                    "item_id": item.get("item_id"),
-                    "claim_text": item.get("claim_text"),
-                    "review_status": item.get("review_status"),
-                    "source_refs": source_refs,
-                }
-            )
-        if not citations:
+        kb_doc_id = str(document.get("kb_doc_id") or "").strip()
+        collection_id = str(document.get("collection_id") or "").strip()
+        if kb_doc_id:
+            distilled_doc_ids.append(kb_doc_id)
+        elif collection_id:
+            legacy_collection_ids.append(collection_id)
+        run_dir = _workbench_run_dir(document.get("run_id"))
+        if run_dir is None:
             continue
-        groups.append(
-            {
-                "document_id": document.get("document_id"),
-                "document_title": document.get("document_title") or document.get("source_title"),
-                "version_id": document.get("version_id"),
-                "version_number": document.get("version_number"),
-                "knowledge_citations": citations,
-            }
-        )
-        remaining -= len(citations)
+        try:
+            receipt = ensure_document_source_index(run_dir)
+        except Exception:  # noqa: BLE001 - other selected documents remain searchable
+            continue
+        if receipt.get("retrieval_mode") in {"hybrid", "lexical_only"}:
+            source_run_ids.append(run_dir.name)
 
-    if groups:
-        lines = ["根据所选文档中已经审核批准的知识："]
-        for group in groups:
-            lines.append(f"\n{group.get('document_title') or '未命名文档'} · v{group.get('version_number') or '-'}")
-            for index, citation in enumerate(group["knowledge_citations"], start=1):
-                lines.append(f"{index}. {citation.get('claim_text')}")
-        notice = None
-        if len(groups) >= 2:
-            notice = "以下内容来自多份独立文档，各来源的适用条件和表述可能不同；系统未自动合并或裁决差异。"
-            lines.append(f"\n{notice}")
-        return {
-            "answer_status": "covered_by_approved_multi_document_knowledge",
-            "answer_markdown": "\n".join(lines),
-            "knowledge_citations": [],
-            "document_groups": groups,
-            "raw_block_matches": [],
-            "multi_source_notice": notice,
-            "limitations": ["approved_knowledge_only", "no_cross_document_synthesis"],
-        }
-    return {
-        "answer_status": "not_found_in_selected_documents",
-        "answer_markdown": "当前所选文档的已审核知识中未检索到足够依据。这不代表这些文档一定没有相关内容；可换一种说法重试。",
-        "knowledge_citations": [],
-        "document_groups": [],
-        "raw_block_matches": [],
-        "absence_proven": False,
-        "answer_interpretation": "no_match_not_document_absence",
-        "limitations": ["selected_document_scope_only", "lexical_paraphrase_recall_not_proven"],
-        "safe_actions": ["rephrase_question", "change_selected_documents"],
-    }
+    result = run_dual_layer_rag(
+        conn,
+        question=question,
+        scope={
+            "ordinary_kb_doc_ids": [],
+            "distilled_kb_doc_ids": list(dict.fromkeys(distilled_doc_ids)),
+            "document_source_run_ids": list(dict.fromkeys(source_run_ids)),
+            "legacy_collection_ids": list(dict.fromkeys(legacy_collection_ids)),
+        },
+        top_k=max(1, min(int(total_limit), max(1, int(per_document_limit)) * len(documents))),
+    )
+    return _format_dual_layer_answer(result, selected_document_count=len(documents))
 
 
 def _normalized_source_text(value: Any) -> str:
@@ -567,6 +580,24 @@ def _scoped_structural_blocks(run_dir: Path) -> dict[str, dict[str, Any]]:
             continue
         result[block_id] = block
     return result
+
+
+def _document_source_record(run_dir: Path, paragraph_id: str) -> dict[str, Any] | None:
+    ir_path = run_dir / "document_ir.json"
+    manifest_path = run_dir / "source_manifest.json"
+    if not paragraph_id or not ir_path.is_file() or not manifest_path.is_file():
+        return None
+    from app.services.document_source_retrieval_service import build_document_source_chunks
+
+    document_ir = json.loads(ir_path.read_text(encoding="utf-8"))
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    chunks = build_document_source_chunks(
+        document_ir,
+        run_id=run_dir.name,
+        document_id=str(manifest.get("document_id") or ""),
+        file_id=str(manifest.get("source_file_id") or ""),
+    )
+    return next((chunk for chunk in chunks if str(chunk.get("paragraph_id") or "") == paragraph_id), None)
 
 
 def load_document_answer_source(
@@ -639,24 +670,44 @@ def load_document_answer_source(
         expected_key = _raw_source_match(match)["source_key"]
         if expected_key != source_key:
             raise ValueError("document_source_identity_mismatch")
-        block = blocks.get(str(match.get("block_id") or ""))
-        if not block:
-            raise ValueError("document_source_not_found")
-        block_text = str(block.get("text") or "")
-        raw_hash = _raw_text_hash(block_text)
-        if raw_hash != str(block.get("raw_text_hash") or "") or raw_hash != str(match.get("raw_text_hash") or ""):
+        selected_text = str(match.get("quote_text") or match.get("matched_excerpt") or "")
+        selected_hash = _raw_text_hash(selected_text)
+        if selected_hash != str(match.get("raw_text_hash") or ""):
             raise ValueError("document_source_hash_mismatch")
+        block = blocks.get(str(match.get("block_id") or ""))
+        if block:
+            block_text = str(block.get("text") or "")
+            stored_hash = str(block.get("raw_text_hash") or "")
+            if stored_hash and _raw_text_hash(block_text) != stored_hash:
+                raise ValueError("document_source_hash_mismatch")
+            if _normalized_source_text(selected_text) not in _normalized_source_text(block_text):
+                raise ValueError("document_source_hash_mismatch")
+            return {
+                "source_key": source_key,
+                "source_kind": "raw_locator",
+                "trust_label": "文献原文",
+                "source_text": block_text,
+                "complete_block_available": True,
+                "page_no": block.get("page_no"),
+                "paragraph_id": block.get("paragraph_id") or match.get("paragraph_id"),
+                "locator": block.get("locator") or match.get("locator"),
+                "source_role": block.get("source_role"),
+                "raw_text_hash": selected_hash,
+            }
+        source_record = _document_source_record(run_dir, str(match.get("paragraph_id") or ""))
+        if not source_record or _raw_text_hash(source_record.get("text")) != selected_hash:
+            raise ValueError("document_source_not_found")
         return {
             "source_key": source_key,
             "source_kind": "raw_locator",
-            "trust_label": "原文定位（待审核）",
-            "source_text": block_text,
+            "trust_label": "文献原文",
+            "source_text": str(source_record.get("text") or ""),
             "complete_block_available": True,
-            "page_no": block.get("page_no"),
-            "paragraph_id": block.get("paragraph_id"),
-            "locator": block.get("locator"),
-            "source_role": block.get("source_role"),
-            "raw_text_hash": raw_hash,
+            "page_no": source_record.get("page_no"),
+            "paragraph_id": source_record.get("paragraph_id"),
+            "locator": match.get("locator"),
+            "source_role": match.get("source_role"),
+            "raw_text_hash": selected_hash,
         }
     raise ValueError("document_source_not_found")
 

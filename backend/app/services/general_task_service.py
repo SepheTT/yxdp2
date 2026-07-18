@@ -3672,7 +3672,7 @@ def _build_tool_runtime_audit_source_context(
 ) -> dict[str, Any] | None:
     context: dict[str, Any] = {}
     options = runtime_options if isinstance(runtime_options, dict) else {}
-    for key in ("_source", "chat_session_id"):
+    for key in ("_source", "chat_session_id", "current_user_message"):
         value = str(options.get(key) or "").strip()
         if value:
             context[key] = value

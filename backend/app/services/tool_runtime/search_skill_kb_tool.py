@@ -342,6 +342,8 @@ def build_search_skill_kb_runtime_tool(
     kb_scope: dict[str, Any] | None,
     linearrag_trace: list[dict],
     bound_doc_ids: list[str] | None = None,
+    dual_layer_scope: dict[str, list[str]] | None = None,
+    answer_question: str | None = None,
 ) -> ToolBuilder | None:
     if bound_doc_ids is None:
         bound_doc_ids = _resolve_bound_doc_ids(
@@ -351,7 +353,8 @@ def build_search_skill_kb_runtime_tool(
             is_admin=is_admin,
             kb_scope=kb_scope,
         )
-    if not bound_doc_ids:
+    source_run_ids = list((dual_layer_scope or {}).get("document_source_run_ids") or [])
+    if not bound_doc_ids and not source_run_ids:
         return None
 
     execute = build_search_skill_kb_payload_executor(
@@ -359,11 +362,22 @@ def build_search_skill_kb_runtime_tool(
         skill_id=skill_id,
         bound_doc_ids=bound_doc_ids,
         linearrag_trace=linearrag_trace,
+        dual_layer_scope=dual_layer_scope,
+        answer_question=answer_question,
     )
     search_count = 0
+    direct_answer_found = False
 
     def _dispatch(args: dict[str, Any], dispatch_ctx: Any) -> ToolDispatchResult:
-        nonlocal search_count
+        nonlocal direct_answer_found, search_count
+        if dual_layer_scope is not None and direct_answer_found:
+            return ToolDispatchResult(
+                {
+                    "ok": False,
+                    "error": "当前用户问题已经有直接文献依据，请使用上一条检索结果作答，不要继续检索。",
+                    "direct_answer_already_found": True,
+                }
+            )
         if search_count >= _MAX_SEARCHES_PER_RUN:
             return ToolDispatchResult(
                 {
@@ -378,6 +392,22 @@ def build_search_skill_kb_runtime_tool(
         search_count += 1
         payload = execute(args)
         _record_kb_search_audit(args, payload, dispatch_ctx)
+        if dual_layer_scope is not None and dispatch_ctx is not None:
+            outcomes = getattr(dispatch_ctx, "default_agent_document_rag_outcomes", None)
+            if not isinstance(outcomes, list):
+                outcomes = []
+                setattr(dispatch_ctx, "default_agent_document_rag_outcomes", outcomes)
+            outcomes.append(
+                {
+                    "answerability": payload.get("answerability"),
+                    "answer_text": payload.get("answer_text"),
+                    "missing_information": payload.get("missing_information"),
+                    "evidence_tier": payload.get("evidence_tier"),
+                    "results": list(payload.get("results") or []),
+                }
+            )
+        if dual_layer_scope is not None and payload.get("answerability") == "direct":
+            direct_answer_found = True
         if "error" in payload:
             return ToolDispatchResult({"ok": False, **payload})
         ledger = getattr(dispatch_ctx, "evidence_ledger", None)
@@ -402,7 +432,11 @@ def build_search_skill_kb_runtime_tool(
             lambda args: _dispatch(args, dispatch_ctx)
         ),
         redact_result=redact_search_skill_kb_trace_payload,
-        display_projection=display_search_skill_kb,
+        display_projection=(
+            display_document_rag_search
+            if dual_layer_scope is not None
+            else display_search_skill_kb
+        ),
     )
 
 
@@ -434,8 +468,32 @@ def _record_kb_search_audit(args: dict[str, Any], payload: dict[str, Any], dispa
     )
 
 
-def display_search_skill_kb(_args: dict[str, Any], _payload: dict[str, Any] | None = None) -> dict[str, str]:
+def display_search_skill_kb(
+    _args: dict[str, Any],
+    _payload: dict[str, Any] | None = None,
+) -> dict[str, str]:
     return {"display_title": "检索知识库", "display_summary": "查找可引用的知识库线索"}
+
+
+def display_document_rag_search(
+    _args: dict[str, Any],
+    payload: dict[str, Any] | None = None,
+) -> dict[str, str]:
+    results = (payload or {}).get("results") if isinstance(payload, dict) else None
+    tiers = {
+        str(item.get("evidence_tier") or "")
+        for item in results or []
+        if isinstance(item, dict)
+    }
+    if tiers == {"source_document"}:
+        summary = "找到可引用的文献原文"
+    elif "source_document" in tiers and "approved_knowledge" in tiers:
+        summary = "找到已审核知识与文献原文"
+    elif tiers == {"approved_knowledge"}:
+        summary = "找到可引用的已审核知识"
+    else:
+        summary = "查找可引用的知识与文献依据"
+    return {"display_title": "检索文献依据", "display_summary": summary}
 
 
 def build_search_skill_kb_payload_executor(
@@ -444,6 +502,8 @@ def build_search_skill_kb_payload_executor(
     skill_id: str,
     bound_doc_ids: list[str],
     linearrag_trace: list[dict],
+    dual_layer_scope: dict[str, list[str]] | None = None,
+    answer_question: str | None = None,
 ) -> Callable[[dict[str, Any]], dict[str, Any]]:
     def _execute(args: dict[str, Any]) -> dict[str, Any]:
         from app.core.config import get_settings as _gs
@@ -455,6 +515,53 @@ def build_search_skill_kb_payload_executor(
             return {"results": [], "total": 0}
         top_k = max(1, min(int(args.get("top_k", 5)), 20))
         try:
+            if dual_layer_scope is not None:
+                from app.services.document_dual_layer_rag_service import run_dual_layer_rag
+                from app.services.document_source_retrieval_service import ensure_document_source_indexes
+
+                ensure_document_source_indexes(
+                    list(dual_layer_scope.get("document_source_run_ids") or [])
+                )
+
+                outcome = run_dual_layer_rag(
+                    conn,
+                    question=str(answer_question or query),
+                    retrieval_query=query,
+                    scope=dual_layer_scope,
+                    top_k=max(8, top_k * 2),
+                )
+                results = [
+                    {
+                        "evidence_tier": candidate.get("evidence_tier"),
+                        "review_status": candidate.get("review_status"),
+                        "source_scope": candidate.get("source_scope") or (
+                            "kb" if candidate.get("evidence_tier") == "approved_knowledge" else "document_source"
+                        ),
+                        "doc_title": candidate.get("doc_title", ""),
+                        "page_no": candidate.get("page_no"),
+                        "content": str(candidate.get("text") or "")[:800],
+                        "score": round(float((candidate.get("retrieval_scores") or {}).get("reranker") or 0.0), 4),
+                        "retrieval_mode": outcome.get("retrieval_mode"),
+                        "source_chunk_id": candidate.get("source_chunk_id") or candidate.get("chunk_id"),
+                        "ref_id": candidate.get("ref_id"),
+                        "version_id": candidate.get("version_id"),
+                        "run_id": candidate.get("run_id"),
+                        "source_type": candidate.get("source_type") or "paragraph",
+                        "retrieval_scores": candidate.get("retrieval_scores") or {},
+                    }
+                    for candidate in (outcome.get("selected_candidates") or [])[:top_k]
+                ]
+                return {
+                    "answerability": outcome.get("answerability"),
+                    "answer_text": outcome.get("answer_text"),
+                    "clarifying_question": outcome.get("clarifying_question"),
+                    "missing_information": outcome.get("missing_information"),
+                    "evidence_tier": outcome.get("evidence_tier"),
+                    "results": results,
+                    "total": len(results),
+                    "retrieval_mode": outcome.get("retrieval_mode"),
+                    "reranker_applied": bool(outcome.get("reranker_applied")),
+                }
             s = _gs()
             general_mode = get_linearrag_general_mode([skill_id], "selected_skills")
             lr_meta = None

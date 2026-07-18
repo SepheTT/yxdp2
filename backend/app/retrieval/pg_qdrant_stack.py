@@ -6,6 +6,7 @@ from typing import Any, Optional
 from app.core.config import get_settings
 from app.retrieval.pg_fts import ensure_pg_schema, pg_available, search_retrieval_chunks_fts, upsert_retrieval_chunks
 from app.retrieval.vector_qdrant import (
+    search_document_source_semantic_remote,
     search_distilled_semantic_remote,
     search_semantic_remote,
     upsert_semantic_chunks,
@@ -185,6 +186,40 @@ def search_case_hybrid(
     return _merge_hybrid_hits(lexical, semantic, top_k=top_k)
 
 
+def search_document_source_hybrid(
+    *,
+    run_ids: list[str],
+    query: str,
+    top_k: int = 40,
+    conn: Any | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Hybrid search over only the explicitly eligible source parse runs."""
+    exact_run_ids = list(
+        dict.fromkeys(str(value or "").strip() for value in run_ids if str(value or "").strip())
+    )
+    if not exact_run_ids:
+        return [], {
+            "retrieval_mode": "lexical_only",
+            "semantic_ready": False,
+            "embedding_status": "no_runs",
+        }
+    candidate_limit = min(max(top_k * 5, 40), 360)
+    lexical = search_retrieval_chunks_fts(
+        query,
+        source_scope="document_source",
+        run_ids=exact_run_ids,
+        limit=candidate_limit,
+        conn=conn,
+    )
+    semantic, semantic_meta = search_document_source_semantic_remote(
+        query=query,
+        run_ids=exact_run_ids,
+        limit=candidate_limit,
+        conn=conn,
+    )
+    return _merge_hybrid_hits(lexical, semantic, top_k=top_k), semantic_meta
+
+
 def search_kb_hybrid(
     *,
     query: str,
@@ -245,6 +280,7 @@ def search_kb_hybrid(
         doc_ids=lexical_doc_ids,
         limit=candidate_limit,
         require_searchable=require_searchable,
+        conn=conn,
     ) if lexical_doc_ids else []
 
     semantic: list[dict[str, Any]] = []

@@ -64,6 +64,41 @@ def _stub_builder() -> ToolBuilder:
 
 
 class TestDefaultAgentKbScopeWiring(unittest.TestCase):
+    def test_default_agent_rag_prompt_stops_after_a_direct_answer(self):
+        from app.services.deep_agent_tool_runtime_service import _build_default_agent_document_rag_prompt
+
+        prompt = _build_default_agent_document_rag_prompt(
+            [{"type": "function", "function": {"name": "search_skill_kb"}}],
+            _default_agent_version_meta(),
+        )
+
+        self.assertIn("返回 direct 且已回答用户问题时立即据此作答", prompt)
+        self.assertIn("不得笼统声称“知识库未检索到”", prompt)
+        self.assertIn("evidence_tier=source_document 时只能称为“文献原文”", prompt)
+
+    def test_single_direct_rag_result_has_a_deterministic_tier_accurate_answer(self):
+        from app.services.deep_agent_tool_runtime_service import _default_agent_direct_rag_output
+
+        ctx = _dispatch_ctx(_default_agent_version_meta())
+        ctx.default_agent_document_rag_outcomes = [{
+            "answerability": "direct",
+            "answer_text": "推荐进行心电图和心脏超声检查。",
+            "missing_information": "",
+            "evidence_tier": "source_document",
+            "results": [{
+                "evidence_tier": "source_document",
+                "doc_title": "抗癫痫发作药物不良反应管理指南（2023）",
+                "page_no": 5,
+            }],
+        }]
+
+        output = _default_agent_direct_rag_output(ctx)
+
+        self.assertIn("基于文献原文", output)
+        self.assertIn("推荐进行心电图和心脏超声检查", output)
+        self.assertIn("依据（文献原文）：《抗癫痫发作药物不良反应管理指南（2023）》第 5 页", output)
+        self.assertNotIn("知识库未检索到", output)
+
     def test_default_agent_resolves_scope_and_passes_bound_doc_ids(self):
         from app.services.deep_agent_tool_runtime_service import _build_tool_runtime_tool_set
 
@@ -71,8 +106,12 @@ class TestDefaultAgentKbScopeWiring(unittest.TestCase):
                          "sample_doc_titles": ["旧药典"], "excluded_reason_counts": {}}
         ctx = _dispatch_ctx(_default_agent_version_meta())
         with patch(
-            "app.services.deep_agent_tool_runtime_service.resolve_default_agent_kb_doc_ids",
-            return_value=(["doc-1", "doc-2"], scope_summary),
+            "app.services.deep_agent_tool_runtime_service.resolve_default_agent_retrieval_scope",
+            return_value=({
+                "ordinary_kb_doc_ids": ["doc-1"],
+                "distilled_kb_doc_ids": ["doc-2"],
+                "document_source_run_ids": ["run-2"],
+            }, scope_summary),
         ) as mock_resolve, patch(
             "app.services.deep_agent_tool_runtime_service.build_search_skill_kb_runtime_tool",
             return_value=_stub_builder(),
@@ -85,6 +124,8 @@ class TestDefaultAgentKbScopeWiring(unittest.TestCase):
         self.assertIsNone(mock_resolve.call_args.kwargs["runtime_file_ids"])
         # resolved doc ids passed as explicit bound_doc_ids
         self.assertEqual(mock_build.call_args.kwargs["bound_doc_ids"], ["doc-1", "doc-2"])
+        self.assertEqual(mock_build.call_args.kwargs["dual_layer_scope"]["document_source_run_ids"], ["run-2"])
+        self.assertIsNone(mock_build.call_args.kwargs["answer_question"])
         # scope summary stored for the trace
         self.assertEqual(ctx.default_agent_kb_scope, scope_summary)
 
@@ -92,17 +133,26 @@ class TestDefaultAgentKbScopeWiring(unittest.TestCase):
         from app.services.deep_agent_tool_runtime_service import _build_tool_runtime_tool_set
 
         ctx = _dispatch_ctx(_default_agent_version_meta())
-        run_ctx = _run_ctx(audit_source_context={"chat_session_id": "sess-9", "runtime_file_ids": ["f-x"]})
+        run_ctx = _run_ctx(audit_source_context={
+            "chat_session_id": "sess-9",
+            "runtime_file_ids": ["f-x"],
+            "current_user_message": "用户原始问题",
+        })
         with patch(
-            "app.services.deep_agent_tool_runtime_service.resolve_default_agent_kb_doc_ids",
-            return_value=(["doc-1"], {"mode": "all_readable_formal_kb"}),
+            "app.services.deep_agent_tool_runtime_service.resolve_default_agent_retrieval_scope",
+            return_value=({
+                "ordinary_kb_doc_ids": ["doc-1"],
+                "distilled_kb_doc_ids": [],
+                "document_source_run_ids": [],
+            }, {"mode": "all_readable_formal_kb"}),
         ) as mock_resolve, patch(
             "app.services.deep_agent_tool_runtime_service.build_search_skill_kb_runtime_tool",
             return_value=_stub_builder(),
-        ):
+        ) as mock_build:
             _build_tool_runtime_tool_set(run_ctx=run_ctx, dispatch_ctx=ctx)
 
         self.assertEqual(mock_resolve.call_args.kwargs["chat_session_id"], "sess-9")
+        self.assertEqual(mock_build.call_args.kwargs["answer_question"], "用户原始问题")
 
     def test_default_agent_empty_scope_hides_tool_and_keeps_warning(self):
         from app.services.deep_agent_tool_runtime_service import _build_tool_runtime_tool_set
@@ -111,8 +161,12 @@ class TestDefaultAgentKbScopeWiring(unittest.TestCase):
                          "sample_doc_titles": [], "excluded_reason_counts": {}}
         ctx = _dispatch_ctx(_default_agent_version_meta())
         with patch(
-            "app.services.deep_agent_tool_runtime_service.resolve_default_agent_kb_doc_ids",
-            return_value=([], empty_summary),
+            "app.services.deep_agent_tool_runtime_service.resolve_default_agent_retrieval_scope",
+            return_value=({
+                "ordinary_kb_doc_ids": [],
+                "distilled_kb_doc_ids": [],
+                "document_source_run_ids": [],
+            }, empty_summary),
         ), patch(
             "app.services.deep_agent_tool_runtime_service.build_search_skill_kb_runtime_tool",
             wraps=__import__(
@@ -135,8 +189,12 @@ class TestDefaultAgentKbScopeWiring(unittest.TestCase):
                          "sample_doc_titles": [], "excluded_reason_counts": {"document_context_unmapped": 1}}
         ctx = _dispatch_ctx(_default_agent_version_meta())
         with patch(
-            "app.services.deep_agent_tool_runtime_service.resolve_default_agent_kb_doc_ids",
-            return_value=([], empty_summary),
+            "app.services.deep_agent_tool_runtime_service.resolve_default_agent_retrieval_scope",
+            return_value=({
+                "ordinary_kb_doc_ids": [],
+                "distilled_kb_doc_ids": [],
+                "document_source_run_ids": [],
+            }, empty_summary),
         ), patch(
             "app.services.deep_agent_tool_runtime_service.build_search_skill_kb_runtime_tool",
             wraps=__import__(
@@ -155,7 +213,7 @@ class TestDefaultAgentKbScopeWiring(unittest.TestCase):
 
         ctx = _dispatch_ctx(_normal_version_meta())
         with patch(
-            "app.services.deep_agent_tool_runtime_service.resolve_default_agent_kb_doc_ids",
+            "app.services.deep_agent_tool_runtime_service.resolve_default_agent_retrieval_scope",
         ) as mock_resolve, patch(
             "app.services.deep_agent_tool_runtime_service.build_search_skill_kb_runtime_tool",
             return_value=_stub_builder(),

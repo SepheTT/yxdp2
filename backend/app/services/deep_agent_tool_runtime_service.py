@@ -72,7 +72,7 @@ from app.services.tool_runtime.search_skill_kb_tool import (
 )
 from app.services.default_agent_kb_scope_service import (
     MODE_DOCUMENT_CONTEXT_SESSION,
-    resolve_default_agent_kb_doc_ids,
+    resolve_default_agent_retrieval_scope,
 )
 from app.services.tool_runtime.kb_citation_audit import audit_kb_citations
 from app.services.tool_runtime.network_tools import (
@@ -1220,6 +1220,71 @@ def _build_orchestration_tools_prompt(tool_schemas: list[dict] | None) -> str:
     )
 
 
+def _build_default_agent_document_rag_prompt(
+    tool_schemas: list[dict] | None,
+    version_meta: dict[str, Any],
+) -> str:
+    if not _is_default_agent_chat_substrate(version_meta):
+        return ""
+    if "search_skill_kb" not in _tool_names_from_schemas(tool_schemas):
+        return ""
+    return (
+        "- search_skill_kb 会同时检索可读的已审核知识与文献原文，并先判断证据是否真正回答问题。\n"
+        "- evidence_tier=approved_knowledge 时称为“已审核知识”；evidence_tier=source_document 时只能称为“文献原文”。\n"
+        "- weak/unrelated 的已审核结果不能压过直接相关的文献原文；工具返回 none、needs_clarification 或 conflict 时不得自行补出结论。\n"
+        "- 工具返回 direct 且已回答用户问题时立即据此作答；不要为了补充用户未问的项目继续探索性检索。\n"
+        "- 已有 direct/partial 文献依据时，不得笼统声称“知识库未检索到”；某个用户明确询问的子项无依据时，只说明该子项未获文献支持。\n"
+    )
+
+
+def _default_agent_direct_rag_output(dispatch_ctx: SandboxDispatchContext) -> str | None:
+    outcomes = getattr(dispatch_ctx, "default_agent_document_rag_outcomes", None)
+    if (
+        getattr(dispatch_ctx, "default_agent_non_kb_tool_called", False)
+        or not isinstance(outcomes, list)
+    ):
+        return None
+    direct_outcomes = [
+        item
+        for item in outcomes
+        if isinstance(item, dict) and str(item.get("answerability") or "") == "direct"
+    ]
+    if len(direct_outcomes) != 1:
+        return None
+    outcome = direct_outcomes[0]
+    answer_text = str(outcome.get("answer_text") or "").strip()
+    results = [item for item in (outcome.get("results") or []) if isinstance(item, dict)]
+    if not answer_text or not results:
+        return None
+
+    evidence_tier = str(outcome.get("evidence_tier") or "")
+    heading = {
+        "approved_knowledge": "基于已审核知识",
+        "source_document": "基于文献原文",
+        "mixed": "基于已审核知识与文献原文",
+    }.get(evidence_tier, "基于文献依据")
+    citations: list[str] = []
+    seen: set[tuple[str, str, str]] = set()
+    for item in results:
+        title = str(item.get("doc_title") or "").strip()
+        if not title:
+            continue
+        page = str(item.get("page_no") or "").strip()
+        tier = str(item.get("evidence_tier") or "")
+        key = (tier, title, page)
+        if key in seen:
+            continue
+        seen.add(key)
+        label = "已审核知识" if tier == "approved_knowledge" else "文献原文"
+        citation = f"依据（{label}）：《{title}》"
+        if page:
+            citation += f"第 {page} 页"
+        citations.append(citation)
+    if not citations:
+        return None
+    return f"{heading}：\n\n{answer_text}\n\n" + "\n".join(citations)
+
+
 def _resolve_tool_runtime_max_steps(agent_policy: dict[str, Any] | None) -> int:
     policy = agent_policy if isinstance(agent_policy, dict) else {}
     return int(policy.get("max_steps") or TOOL_RUNTIME_DEFAULT_MAX_STEPS)
@@ -1284,6 +1349,7 @@ def _build_tool_runtime_prompt(
         f"{_build_case_context_contract_prompt(tool_schemas)}"
         f"{_build_task_tools_prompt(tool_schemas)}"
         f"{_build_orchestration_tools_prompt(tool_schemas)}"
+        f"{_build_default_agent_document_rag_prompt(tool_schemas, version_meta)}"
         "- 优先复用 /skill/scripts、/skill/references、/skill/assets 中已有资源，不要重写已有脚本逻辑。\n"
         "- 当 SKILL.md 提到相对文件名时，默认按 `/skill/<文件名>` 解析；只有明确出现子目录时，才去读 `/skill/<子目录>/<文件>`。\n"
         "- 如果关键 Bundle 文件列表里已经列出某个顶层文件，就直接读取那个确切路径；不要先尝试 `/skill/references/<文件名>`、`/skill/assets/<文件名>` 之类的变体。\n"
@@ -1599,7 +1665,7 @@ def _build_tool_runtime_tool_set(
                 if isinstance(run_ctx.audit_source_context, dict)
                 else {}
             )
-            default_agent_doc_ids, default_agent_scope = resolve_default_agent_kb_doc_ids(
+            default_agent_retrieval_scope, default_agent_scope = resolve_default_agent_retrieval_scope(
                 dispatch_ctx.host_conn,
                 user_id=run_ctx.user_id,
                 is_admin=run_ctx.is_admin,
@@ -1608,6 +1674,10 @@ def _build_tool_runtime_tool_set(
                 chat_session_id=str(audit_ctx.get("chat_session_id") or "").strip() or None,
             )
             dispatch_ctx.default_agent_kb_scope = default_agent_scope
+            default_agent_doc_ids = [
+                *default_agent_retrieval_scope["ordinary_kb_doc_ids"],
+                *default_agent_retrieval_scope["distilled_kb_doc_ids"],
+            ]
             # Empty list (not None) forces build_search_skill_kb_runtime_tool to
             # return None — the resolver is authoritative, no binding fallback.
             builder = build_search_skill_kb_runtime_tool(
@@ -1618,6 +1688,8 @@ def _build_tool_runtime_tool_set(
                 kb_scope=run_ctx.kb_scope,
                 linearrag_trace=dispatch_ctx.linearrag_trace,
                 bound_doc_ids=default_agent_doc_ids,
+                dual_layer_scope=default_agent_retrieval_scope,
+                answer_question=str(audit_ctx.get("current_user_message") or "").strip() or None,
             )
         else:
             builder = build_search_skill_kb_runtime_tool(
@@ -3275,6 +3347,8 @@ def run_tool_runtime_agent(
 
                     function = tool_call.get("function", {})
                     tool_name = function.get("name", "")
+                    if _is_default_agent_chat_substrate(version_meta) and tool_name != "search_skill_kb":
+                        setattr(dispatch_ctx, "default_agent_non_kb_tool_called", True)
                     budget_class = runtime_tool_set.budget_class(tool_name).value
                     if budget_shadow_enabled:
                         counters.record_shadow_tool_call(budget_class)
@@ -3501,6 +3575,16 @@ def run_tool_runtime_agent(
                 )
 
             if _is_default_agent_chat_substrate(version_meta):
+                normalized_rag_output = _default_agent_direct_rag_output(dispatch_ctx)
+                if normalized_rag_output:
+                    output_text = normalized_rag_output
+                    trace_steps.append(
+                        {
+                            "step": "default_agent_document_rag_finalize",
+                            "status": "direct",
+                            "timestamp": utc_now_iso(),
+                        }
+                    )
                 kb_audit_outcome = audit_kb_citations(output_text, dispatch_ctx.kb_search_audit)
                 output_text = kb_audit_outcome.new_text
                 for warning in kb_audit_outcome.warnings:

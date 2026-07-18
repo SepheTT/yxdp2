@@ -41,7 +41,11 @@ export type DocumentInteractionMode = "none" | "single_document_validation" | "m
 
 export type DocumentRawMatch = {
   source_key: string;
+  run_id?: string | null;
+  file_id?: string | null;
+  doc_title?: string | null;
   block_id?: string;
+  paragraph_id?: string | null;
   source_role?: string;
   page_no?: number | string | null;
   locator?: string | null;
@@ -52,12 +56,23 @@ export type DocumentRawMatch = {
 
 export type DocumentGroundedAnswer = {
   answer_status:
+    | "answered"
+    | "partial"
+    | "needs_clarification"
+    | "evidence_conflict"
     | "covered_by_approved_knowledge"
     | "covered_by_approved_multi_document_knowledge"
     | "possible_distillation_gap"
     | "not_found_in_document"
     | "not_found_in_selected_documents";
   answer_markdown?: string;
+  answer_text?: string;
+  answerability?: "direct" | "partial" | "none" | "needs_clarification" | "conflict";
+  evidence_tier?: "approved_knowledge" | "source_document" | "mixed" | "none";
+  clarifying_question?: string;
+  missing_information?: string;
+  retrieval_mode?: "hybrid" | "lexical_only";
+  reranker_applied?: boolean;
   knowledge_citations: DocumentKnowledgeCitation[];
   document_groups?: DocumentAnswerGroup[];
   raw_block_matches: DocumentRawMatch[];
@@ -105,6 +120,10 @@ export function isDocumentGroundedAnswer(value: unknown): value is DocumentGroun
   const status = value.answer_status;
   if (
     status !== "covered_by_approved_knowledge"
+    && status !== "answered"
+    && status !== "partial"
+    && status !== "needs_clarification"
+    && status !== "evidence_conflict"
     && status !== "covered_by_approved_multi_document_knowledge"
     && status !== "possible_distillation_gap"
     && status !== "not_found_in_document"
@@ -143,6 +162,10 @@ export function documentAnswerEnvelopeFromMessage(message: unknown): DocumentAns
 }
 
 export function documentAnswerCopyText(answer: DocumentGroundedAnswer): string {
+  if (answer.answer_text) return answer.answer_text;
+  if (answer.answer_status === "needs_clarification" && answer.clarifying_question) {
+    return answer.clarifying_question;
+  }
   if (answer.answer_status === "covered_by_approved_knowledge") {
     return answer.knowledge_citations
       .map((citation, index) => {

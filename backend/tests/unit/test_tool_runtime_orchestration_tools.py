@@ -615,6 +615,7 @@ class TestToolRuntimeOrchestrationContext(unittest.TestCase):
             {
                 "_source": "default_agent_chat",
                 "chat_session_id": "sess-safe",
+                "current_user_message": "当前问题",
                 "runtime_file_ids": ["evil-file"],
             },
             [{"file_id": "file-safe"}, {"file_id": "file-safe"}],
@@ -625,6 +626,7 @@ class TestToolRuntimeOrchestrationContext(unittest.TestCase):
             {
                 "_source": "default_agent_chat",
                 "chat_session_id": "sess-safe",
+                "current_user_message": "当前问题",
                 "runtime_file_ids": ["file-safe"],
             },
         )

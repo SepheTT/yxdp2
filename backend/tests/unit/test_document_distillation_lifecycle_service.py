@@ -8,6 +8,7 @@ from app.core.database import execute, get_conn, utc_now_iso
 from app.services.document_distillation_lifecycle_service import (
     activate_version, archive_version, create_document, list_events,
     mark_in_review, register_version, resolve_chat_context, resolve_document_set_chat_context,
+    upgrade_legacy_document_set_context, upgrade_legacy_pinned_context,
     validate_document_set_context, validate_pinned_context,
 )
 from app.services.knowledge_item_service import canonical_hash, compute_item_hash, dumps_json, quote_hash
@@ -181,6 +182,45 @@ class DocumentDistillationLifecycleServiceTest(unittest.TestCase):
         changed["collection_content_hash"] = "sha256:changed"
         with self.assertRaisesRegex(ValueError, "document_context_content_hash_mismatch"):
             validate_pinned_context(self.conn, changed)
+
+    def test_exact_legacy_context_can_be_upgraded_before_strict_validation(self) -> None:
+        document, version = self._document_and_version()
+        self._insert_consumable(self.collection_id, version["source_manifest_id"], "-legacy")
+        mark_in_review(self.conn, document["document_id"], version["version_id"], actor="test")
+        activate_version(self.conn, document["document_id"], version["version_id"], actor="test", reason="legacy")
+        current = resolve_chat_context(self.conn, document["document_id"])
+        legacy = dict(current)
+        legacy.pop("collection_content_hash")
+
+        upgraded = upgrade_legacy_pinned_context(self.conn, legacy)
+
+        self.assertEqual(current["collection_content_hash"], upgraded["collection_content_hash"])
+        self.assertEqual(version["version_id"], validate_pinned_context(self.conn, upgraded)["version_id"])
+        forged = dict(legacy, run_id="other-run")
+        self.assertEqual(forged, upgrade_legacy_pinned_context(self.conn, forged))
+        with self.assertRaisesRegex(ValueError, "document_context_version_mismatch"):
+            validate_pinned_context(self.conn, forged)
+
+    def test_document_set_legacy_upgrade_preserves_top_level_scope(self) -> None:
+        document, version = self._document_and_version()
+        self._insert_consumable(self.collection_id, version["source_manifest_id"], "-legacy-set")
+        mark_in_review(self.conn, document["document_id"], version["version_id"], actor="test")
+        activate_version(self.conn, document["document_id"], version["version_id"], actor="test", reason="legacy-set")
+        pinned = resolve_chat_context(self.conn, document["document_id"])
+        legacy_entry = dict(pinned)
+        legacy_entry.pop("collection_content_hash")
+        context = {
+            "context_type": "distilled_document_set_qa",
+            "documents": [legacy_entry],
+            "document_count": 1,
+            "retrieval_mode": "explicit_document_set_lexical_v1",
+        }
+
+        upgraded = upgrade_legacy_document_set_context(self.conn, context)
+
+        self.assertEqual(context["retrieval_mode"], upgraded["retrieval_mode"])
+        self.assertEqual(pinned["document_id"], upgraded["documents"][0]["document_id"])
+        self.assertEqual(1, len(validate_document_set_context(self.conn, upgraded)))
 
     def test_document_set_context_pins_every_version_and_fails_as_a_unit(self) -> None:
         first_document, first_version = self._document_and_version()

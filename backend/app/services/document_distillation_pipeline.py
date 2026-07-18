@@ -26,6 +26,7 @@ from app.services import document_distillation_ir_service as ir_engine
 from app.services import document_distillation_scope as scope_engine
 from app.services import document_parse_orchestrator_service as parse_orchestrator
 from app.services import document_source_coverage_service as source_coverage_engine
+from app.services import document_source_retrieval_service as source_retrieval_engine
 from app.services import document_table_knowledge_schema as table_knowledge_schema
 from app.services import document_distillation_workbench as workbench
 from app.services.llm_registry_service import get_config_version
@@ -797,6 +798,27 @@ def prepare_preflight(run_dir: Path) -> dict[str, Any]:
                 conn.commit()
         except parse_orchestrator.DocumentParseOrchestratorError as exc:
             raise DocumentDistillationError(str(exc)) from exc
+        try:
+            source_index_receipt = source_retrieval_engine.index_document_source_run(
+                document_ir,
+                run_id=run_dir.name,
+                document_id=str(manifest.get("document_id") or ""),
+                file_id=str(manifest.get("source_file_id") or ""),
+                run_dir=run_dir,
+            )
+        except Exception as exc:  # source parsing remains valid when retrieval indexing is unavailable
+            source_index_receipt = {
+                "schema_version": source_retrieval_engine.SOURCE_PROJECTION_SCHEMA,
+                "run_id": run_dir.name,
+                "document_id": str(manifest.get("document_id") or ""),
+                "chunk_count": 0,
+                "content_hash": "",
+                "retrieval_mode": "failed",
+                "embedding_status": "index_failed",
+                "semantic_ready": False,
+                "error_kind": type(exc).__name__,
+            }
+            _atomic_write_json(run_dir / "document_source_index_receipt.json", source_index_receipt)
         preflight = {
             "run_id": run_dir.name,
             "file_sha256": manifest["source_file_sha256"],
@@ -813,6 +835,7 @@ def prepare_preflight(run_dir: Path) -> dict[str, Any]:
             "document_ir": document_ir["metrics"],
             "coverage": source_coverage["metrics"],
             "coverage_state_hash": source_coverage["coverage_state_hash"],
+            "document_source_retrieval": source_index_receipt,
             "table_structure_proven": bool(document_ir["metrics"]["table_count"])
             and document_ir["metrics"]["structured_table_count"] == document_ir["metrics"]["table_count"],
             **({"structure": structure_map["metrics"], "scope_confirmation_required": True} if scope_mode else {}),

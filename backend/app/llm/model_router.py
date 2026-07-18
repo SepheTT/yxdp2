@@ -14,6 +14,7 @@ _DEFAULT_TASK_MODELS: dict[str, str] = {
     "run_reasoning_units": "MiniMax-M2.7",
     "strategy_review": "MiniMax-M2.7",
     "evidence_verifier": "MiniMax-M2.7",
+    "document_rag_answerability": "MiniMax-M2.7",
 }
 
 

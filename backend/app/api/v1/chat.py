@@ -2979,6 +2979,7 @@ async def _handle_default_agent_turn(
                             "_source": "default_agent_chat",
                             "chat_session_id": session_id,
                             "chat_tool_call_id": tool_call_id,
+                            "current_user_message": user_message,
                             # Current-turn explicit references narrow the Default
                             # Agent KB scope to exactly those docs (explicit_docs
                             # mode). Absent → resolver searches all readable
@@ -3405,6 +3406,59 @@ def _document_run_dir(context: dict[str, Any]) -> Path:
     return run_dir
 
 
+def _document_context_error_text(detail: Any) -> str:
+    code = str(detail or "")
+    if code == "document_version_superseded":
+        return "这份文档已有新版本，请从文档页重新开始问答。"
+    if code in {"document_context_content_hash_mismatch", "document_knowledge_updated_new_session_required"}:
+        return "这份文档的已审核内容已更新，请从文档页重新开始问答。"
+    return "文档上下文已变化，请从文档页重新开始问答。"
+
+
+def _is_document_context_error(detail: Any) -> bool:
+    return str(detail or "") in {
+        "document_version_superseded",
+        "document_context_content_hash_mismatch",
+        "document_context_version_mismatch",
+        "document_context_kb_doc_mismatch",
+        "document_context_projection_unavailable",
+        "document_set_context_invalid",
+    }
+
+
+def _prepare_document_context_for_stream(
+    conn: Any,
+    *,
+    session_id: str,
+    context: dict[str, Any],
+    is_document_set: bool,
+) -> dict[str, Any]:
+    from app.services.document_distillation_lifecycle_service import (
+        upgrade_legacy_document_set_context,
+        upgrade_legacy_pinned_context,
+        validate_document_set_context,
+        validate_pinned_context,
+    )
+
+    prepared = (
+        upgrade_legacy_document_set_context(conn, context)
+        if is_document_set
+        else upgrade_legacy_pinned_context(conn, context)
+    )
+    if is_document_set:
+        validate_document_set_context(conn, prepared)
+    else:
+        validate_pinned_context(conn, prepared)
+    if prepared != context:
+        execute(
+            conn,
+            "UPDATE chat_sessions SET document_context_json=%s, updated_at=%s WHERE session_id=%s",
+            (json.dumps(prepared, ensure_ascii=False), utc_now_iso(), session_id),
+        )
+        conn.commit()
+    return prepared
+
+
 async def _handle_document_grounded_turn(
     *,
     session_id: str,
@@ -3424,28 +3478,37 @@ async def _handle_document_grounded_turn(
         yield format_text_delta("文档上下文无效，已阻止本次回答。")
         yield format_finish(finish_reason="error")
         return
-    with get_conn() as conn:
-        try:
+    try:
+        with get_conn() as conn:
             validate_pinned_context(conn, context)
-        except ValueError as exc:
-            if str(exc) == "document_version_superseded":
-                raise HTTPException(status_code=409, detail="document_version_superseded") from exc
-            if str(exc) == "document_context_content_hash_mismatch":
-                raise HTTPException(status_code=409, detail="document_knowledge_updated_new_session_required") from exc
-            raise HTTPException(status_code=409, detail="document_context_version_invalid") from exc
-        current = _require_session_owner(conn, session_id, user_id)
-        if _document_context(current) != context:
-            yield format_text_delta("文档上下文已变化，已阻止本次回答。")
-            yield format_finish(finish_reason="error")
-            return
-        result = build_document_grounded_answer(conn, context, user_message, run_dir)
-        assistant = append_message(
-            conn,
-            session_id,
-            "assistant",
-            result["answer_markdown"],
-            artifact_json=json.dumps({"document_grounded_answer": result}, ensure_ascii=False),
-        )
+            current = _require_session_owner(conn, session_id, user_id)
+            if _document_context(current) != context:
+                yield format_text_delta("文档上下文已变化，已阻止本次回答。")
+                yield format_finish(finish_reason="error")
+                return
+            result = build_document_grounded_answer(conn, context, user_message, run_dir)
+            assistant = append_message(
+                conn,
+                session_id,
+                "assistant",
+                result["answer_markdown"],
+                artifact_json=json.dumps({"document_grounded_answer": result}, ensure_ascii=False),
+            )
+    except ValueError as exc:
+        if _is_document_context_error(exc):
+            logger.info("document_grounded_context_rejected session=%s code=%s", session_id, exc)
+            error_text = _document_context_error_text(exc)
+        else:
+            logger.exception("document_grounded_turn_failed session=%s", session_id)
+            error_text = "生成回答时出错，请重试。"
+        yield format_text_delta(error_text)
+        yield format_finish(finish_reason="error")
+        return
+    except Exception:
+        logger.exception("document_grounded_turn_failed session=%s", session_id)
+        yield format_text_delta("生成回答时出错，请重试。")
+        yield format_finish(finish_reason="error")
+        return
     yield format_text_delta(result["answer_markdown"])
     yield format_data_part([{"type": "document-grounded-answer", **result, "message_id": assistant["message_id"]}])
     yield format_finish(finish_reason="stop")
@@ -3464,26 +3527,37 @@ async def _handle_multi_document_grounded_turn(
         yield format_text_delta("所选文档上下文无效，已阻止本次回答。")
         yield format_finish(finish_reason="error")
         return
-    with get_conn() as conn:
-        try:
+    try:
+        with get_conn() as conn:
             validate_document_set_context(conn, context)
-        except ValueError as exc:
-            if str(exc) == "document_context_content_hash_mismatch":
-                raise HTTPException(status_code=409, detail="document_knowledge_updated_new_session_required") from exc
-            raise HTTPException(status_code=409, detail="document_set_context_version_invalid") from exc
-        current = _require_session_owner(conn, session_id, user_id)
-        if _document_set_context(current) != context:
-            yield format_text_delta("所选文档上下文已变化，已阻止本次回答。")
-            yield format_finish(finish_reason="error")
-            return
-        result = build_multi_document_grounded_answer(conn, context, user_message)
-        assistant = append_message(
-            conn,
-            session_id,
-            "assistant",
-            result["answer_markdown"],
-            artifact_json=json.dumps({"document_grounded_answer": result}, ensure_ascii=False),
-        )
+            current = _require_session_owner(conn, session_id, user_id)
+            if _document_set_context(current) != context:
+                yield format_text_delta("所选文档上下文已变化，已阻止本次回答。")
+                yield format_finish(finish_reason="error")
+                return
+            result = build_multi_document_grounded_answer(conn, context, user_message)
+            assistant = append_message(
+                conn,
+                session_id,
+                "assistant",
+                result["answer_markdown"],
+                artifact_json=json.dumps({"document_grounded_answer": result}, ensure_ascii=False),
+            )
+    except ValueError as exc:
+        if _is_document_context_error(exc):
+            logger.info("multi_document_grounded_context_rejected session=%s code=%s", session_id, exc)
+            error_text = _document_context_error_text(exc)
+        else:
+            logger.exception("multi_document_grounded_turn_failed session=%s", session_id)
+            error_text = "生成回答时出错，请重试。"
+        yield format_text_delta(error_text)
+        yield format_finish(finish_reason="error")
+        return
+    except Exception:
+        logger.exception("multi_document_grounded_turn_failed session=%s", session_id)
+        yield format_text_delta("生成回答时出错，请重试。")
+        yield format_finish(finish_reason="error")
+        return
     yield format_text_delta(result["answer_markdown"])
     yield format_data_part([{"type": "document-grounded-answer", **result, "message_id": assistant["message_id"]}])
     yield format_finish(finish_reason="stop")
@@ -3699,6 +3773,18 @@ async def api_send_message(session_id: str, req: SendMessageRequest, request: Re
     if document_context:
         if session.get("session_type") == "pinned_skill" or session.get("pinned_skill_id"):
             raise HTTPException(status_code=409, detail="document_context_conflicts_with_pinned_skill")
+        try:
+            with get_conn() as conn:
+                document_context = _prepare_document_context_for_stream(
+                    conn,
+                    session_id=session_id,
+                    context=document_context,
+                    is_document_set=False,
+                )
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        session = dict(session)
+        session["document_context_json"] = json.dumps(document_context, ensure_ascii=False)
         return StreamingResponse(
             _handle_document_grounded_turn(
                 session_id=session_id,
@@ -3713,6 +3799,18 @@ async def api_send_message(session_id: str, req: SendMessageRequest, request: Re
     if document_set_context:
         if session.get("session_type") == "pinned_skill" or session.get("pinned_skill_id"):
             raise HTTPException(status_code=409, detail="document_context_conflicts_with_pinned_skill")
+        try:
+            with get_conn() as conn:
+                document_set_context = _prepare_document_context_for_stream(
+                    conn,
+                    session_id=session_id,
+                    context=document_set_context,
+                    is_document_set=True,
+                )
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        session = dict(session)
+        session["document_context_json"] = json.dumps(document_set_context, ensure_ascii=False)
         return StreamingResponse(
             _handle_multi_document_grounded_turn(
                 session_id=session_id,

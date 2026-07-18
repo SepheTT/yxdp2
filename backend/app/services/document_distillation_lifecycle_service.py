@@ -318,6 +318,45 @@ def validate_pinned_context(conn: Any, context: dict[str, Any]) -> dict[str, Any
     return version
 
 
+def upgrade_legacy_pinned_context(conn: Any, context: dict[str, Any]) -> dict[str, Any]:
+    """Fill projection-era pins for an otherwise exact legacy chat context.
+
+    Older sessions predate ``collection_content_hash`` and ``kb_doc_id``.  The
+    strict validator must continue rejecting missing or changed hashes, so the
+    compatibility step is deliberately separate and only runs when every
+    immutable version identity already matches the current pinned version.
+    """
+    if str(context.get("collection_content_hash") or ""):
+        return context
+    document_id = str(context.get("document_id") or "").strip()
+    if not document_id:
+        return context
+    fresh = resolve_chat_context(conn, document_id)
+    identity_keys = ("document_id", "version_id", "run_id", "collection_id", "source_manifest_id")
+    if any(str(context.get(key) or "") != str(fresh.get(key) or "") for key in identity_keys):
+        return context
+    upgraded = dict(context)
+    for key in ("collection_content_hash", "kb_doc_id", "scope_hash", "retrieval_mode"):
+        if key in fresh and not upgraded.get(key):
+            upgraded[key] = fresh[key]
+    return upgraded
+
+
+def upgrade_legacy_document_set_context(conn: Any, context: dict[str, Any]) -> dict[str, Any]:
+    documents = context.get("documents")
+    if context.get("context_type") != "distilled_document_set_qa" or not isinstance(documents, list):
+        return context
+    upgraded_documents = [
+        upgrade_legacy_pinned_context(conn, value) if isinstance(value, dict) else value
+        for value in documents
+    ]
+    if upgraded_documents == documents:
+        return context
+    upgraded = dict(context)
+    upgraded["documents"] = upgraded_documents
+    return upgraded
+
+
 def validate_document_set_context(conn: Any, context: dict[str, Any]) -> list[dict[str, Any]]:
     documents = context.get("documents")
     if context.get("context_type") != "distilled_document_set_qa" or not isinstance(documents, list):

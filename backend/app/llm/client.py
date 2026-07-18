@@ -113,6 +113,7 @@ def _task_max_tokens(task_name: str, default_value: int) -> int:
         "generate_report": 1200,
         "generate_artifact_from_blueprint": 4000,
         "skill_platform_product_intent_resolution": 600,
+        "document_rag_answerability": 900,
     }
     cap = caps.get(task_name, default_value)
     return max(200, min(default_value, cap))

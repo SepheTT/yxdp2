@@ -246,29 +246,28 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
         self.assertEqual(len(matches), 1)
 
     def test_covered_answer_uses_only_approved_candidates(self) -> None:
-        approved = [
-            {
-                "item_id": "item-1",
-                "claim_text": "妊娠期应监测血药浓度。",
-                "review_status": "approved",
-                "source_refs": [{"quote_hash": "sha256:q", "quote_text": "妊娠期服药时需监测血药浓度。", "page_no": 7}],
-            }
-        ]
+        approved = {
+            "item_id": "item-1",
+            "text": "妊娠期应监测血药浓度。",
+            "evidence_tier": "approved_knowledge",
+            "source_refs": [{"quote_hash": "sha256:q", "quote_text": "妊娠期服药时需监测血药浓度。", "page_no": 7}],
+        }
         with patch(
-            "app.services.document_grounded_chat_service.build_approved_source_grounding_candidates",
-            return_value=approved,
-        ):
+            "app.services.document_grounded_chat_service.run_dual_layer_rag",
+            return_value={"answer_status": "answered", "answerability": "direct", "answer_text": "妊娠期应监测血药浓度。", "evidence_tier": "approved_knowledge", "selected_candidates": [approved], "retrieval_mode": "hybrid", "reranker_applied": True},
+        ), patch("app.services.document_grounded_chat_service.ensure_document_source_index", return_value={"retrieval_mode": "unavailable"}):
             answer = build_document_grounded_answer(object(), {"collection_id": "c1"}, "妊娠期如何监测", self.run_dir)
-        self.assertEqual(answer["answer_status"], "covered_by_approved_knowledge")
+        self.assertEqual(answer["answer_status"], "answered")
         self.assertEqual(answer["knowledge_citations"][0]["review_status"], "approved")
-        self.assertIn("原文（第 7 页）", answer["answer_markdown"])
+        self.assertIn("妊娠期应监测血药浓度", answer["answer_markdown"])
         self.assertEqual(answer["raw_block_matches"], [])
 
     def test_raw_only_match_is_a_gap_not_an_answer(self) -> None:
+        source = {"candidate_id": "source-1", "text": "妊娠期使用抗癫痫药物时应监测血药浓度。", "evidence_tier": "source_document", "page_no": 7, "paragraph_id": "block:block-1:window:1", "source_type": "paragraph"}
         with patch(
-            "app.services.document_grounded_chat_service.build_approved_source_grounding_candidates",
-            return_value=[],
-        ):
+            "app.services.document_grounded_chat_service.run_dual_layer_rag",
+            return_value={"answer_status": "possible_distillation_gap", "answerability": "direct", "answer_text": "妊娠期应监测血药浓度。", "evidence_tier": "source_document", "selected_candidates": [source], "retrieval_mode": "hybrid", "reranker_applied": True},
+        ), patch("app.services.document_grounded_chat_service.ensure_document_source_index", return_value={"retrieval_mode": "hybrid"}):
             answer = build_document_grounded_answer(object(), {"collection_id": "c1"}, "妊娠期血药浓度", self.run_dir)
         self.assertEqual(answer["answer_status"], "possible_distillation_gap")
         self.assertFalse(answer["knowledge_citations"])
@@ -301,10 +300,11 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
                 "page_no": 7,
             }],
         }]
+        selected = {"item_id": "item-1", "text": "妊娠期应监测血药浓度。", "evidence_tier": "approved_knowledge", "source_refs": approved[0]["source_refs"]}
         with patch(
-            "app.services.document_grounded_chat_service.build_approved_source_grounding_candidates",
-            return_value=approved,
-        ):
+            "app.services.document_grounded_chat_service.run_dual_layer_rag",
+            return_value={"answer_status": "answered", "answerability": "direct", "answer_text": "妊娠期应监测血药浓度。", "evidence_tier": "approved_knowledge", "selected_candidates": [selected], "retrieval_mode": "hybrid", "reranker_applied": True},
+        ), patch("app.services.document_grounded_chat_service.ensure_document_source_index", return_value={"retrieval_mode": "unavailable"}):
             answer = build_document_grounded_answer(object(), {"collection_id": "c1"}, "妊娠期如何监测", self.run_dir)
         ref = answer["knowledge_citations"][0]["source_refs"][0]
         self.assertRegex(ref["source_key"], r"^approved_[0-9a-f]{32}$")
@@ -338,10 +338,11 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
             }]
         }
         (self.run_dir / "structural_packet.json").write_text(json.dumps(packet, ensure_ascii=False), encoding="utf-8")
+        source = {"candidate_id": "source-1", "text": block_text, "evidence_tier": "source_document", "page_no": 7, "paragraph_id": "block:block-1:window:1", "source_type": "paragraph"}
         with patch(
-            "app.services.document_grounded_chat_service.build_approved_source_grounding_candidates",
-            return_value=[],
-        ):
+            "app.services.document_grounded_chat_service.run_dual_layer_rag",
+            return_value={"answer_status": "possible_distillation_gap", "answerability": "direct", "answer_text": block_text, "evidence_tier": "source_document", "selected_candidates": [source], "retrieval_mode": "hybrid", "reranker_applied": True},
+        ), patch("app.services.document_grounded_chat_service.ensure_document_source_index", return_value={"retrieval_mode": "hybrid"}):
             answer = build_document_grounded_answer(object(), {"collection_id": "c1"}, "妊娠期血药浓度", self.run_dir)
         source_key = answer["raw_block_matches"][0]["source_key"]
         packet["blocks"][0]["text"] = block_text + "篡改"
@@ -362,78 +363,91 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
     def test_bibliography_and_unrelated_text_do_not_answer(self) -> None:
         self.assertEqual(search_run_structural_blocks(self.run_dir, "参考文献列表"), [])
         with patch(
-            "app.services.document_grounded_chat_service.build_approved_source_grounding_candidates",
-            return_value=[],
-        ):
+            "app.services.document_grounded_chat_service.run_dual_layer_rag",
+            return_value={"answer_status": "not_found_in_document", "answerability": "none", "answer_text": "", "evidence_tier": "none", "selected_candidates": [], "retrieval_mode": "hybrid", "reranker_applied": True},
+        ), patch("app.services.document_grounded_chat_service.ensure_document_source_index", return_value={"retrieval_mode": "unavailable"}):
             answer = build_document_grounded_answer(object(), {"collection_id": "c1"}, "肿瘤化疗方案", self.run_dir)
         self.assertEqual(answer["answer_status"], "not_found_in_document")
         self.assertIs(answer["absence_proven"], False)
-        self.assertEqual(answer["answer_interpretation"], "no_match_not_document_absence")
-        self.assertIn("lexical_paraphrase_recall_not_proven", answer["retrieval_limitations"])
+        self.assertEqual(answer["answer_interpretation"], "selected_evidence_only")
         self.assertIn("不代表文档一定没有", answer["answer_markdown"])
 
-    def test_multi_document_answer_groups_approved_evidence_without_raw_search(self) -> None:
-        candidates = {
-            "collection-a": [{
-                "item_id": "item-a",
-                "claim_text": "文档 A 的已审核结论。",
-                "review_status": "approved",
-                "source_refs": [{
-                    "source_chunk_id": "chunk-a",
-                    "quote_text": "文档 A 的已验证原文。",
-                    "quote_hash": quote_hash("文档 A 的已验证原文。"),
-                    "page_no": 2,
-                }],
+    def test_multi_document_answer_uses_one_joint_dual_layer_decision(self) -> None:
+        approved = {
+            "candidate_id": "approved-a",
+            "item_id": "item-a",
+            "text": "文档 A 的已审核结论。",
+            "evidence_tier": "approved_knowledge",
+            "source_refs": [{
+                "source_chunk_id": "chunk-a",
+                "quote_text": "文档 A 的已验证原文。",
+                "quote_hash": quote_hash("文档 A 的已验证原文。"),
+                "page_no": 2,
             }],
-            "collection-b": [{
-                "item_id": "item-b",
-                "claim_text": "文档 B 的已审核结论。",
-                "review_status": "approved",
-                "source_refs": [{
-                    "source_chunk_id": "chunk-b",
-                    "quote_text": "文档 B 的已验证原文。",
-                    "quote_hash": quote_hash("文档 B 的已验证原文。"),
-                    "page_no": 4,
-                }],
-            }],
+        }
+        source = {
+            "candidate_id": "source-b",
+            "text": "文档 B 的直接原文依据。",
+            "evidence_tier": "source_document",
+            "run_id": "run-b",
+            "file_id": "file-b",
+            "page_no": 4,
+            "paragraph_id": "block:block-b:window:0",
         }
         context = {
             "context_type": "distilled_document_set_qa",
             "documents": [
-                {"document_id": "doc-a", "document_title": "指南 A", "version_id": "version-a", "version_number": 1, "collection_id": "collection-a"},
-                {"document_id": "doc-b", "document_title": "指南 B", "version_id": "version-b", "version_number": 3, "collection_id": "collection-b"},
+                {"document_id": "doc-a", "run_id": "run-a", "kb_doc_id": "kb-a", "collection_id": "collection-a"},
+                {"document_id": "doc-b", "run_id": "run-b", "kb_doc_id": "kb-b", "collection_id": "collection-b"},
             ],
         }
         with patch(
-            "app.services.document_grounded_chat_service.build_approved_source_grounding_candidates",
-            side_effect=lambda _conn, collection_id, **_kwargs: candidates[collection_id],
+            "app.services.document_grounded_chat_service._workbench_run_dir",
+            side_effect=[Path("/tmp/run-a"), Path("/tmp/run-b")],
         ), patch(
-            "app.services.document_grounded_chat_service.search_run_structural_blocks",
-        ) as raw_search:
+            "app.services.document_grounded_chat_service.ensure_document_source_index",
+            return_value={"retrieval_mode": "hybrid"},
+        ), patch(
+            "app.services.document_grounded_chat_service.run_dual_layer_rag",
+            return_value={
+                "answer_status": "answered",
+                "answerability": "direct",
+                "answer_text": "两份文档共同支持该结论。",
+                "evidence_tier": "mixed",
+                "selected_candidates": [approved, source],
+                "retrieval_mode": "hybrid",
+                "reranker_applied": True,
+            },
+        ) as rag:
             answer = build_multi_document_grounded_answer(object(), context, "同一问题")
-        self.assertEqual("covered_by_approved_multi_document_knowledge", answer["answer_status"])
-        self.assertEqual(["指南 A", "指南 B"], [row["document_title"] for row in answer["document_groups"]])
-        self.assertEqual([], answer["raw_block_matches"])
-        self.assertIn("未自动合并或裁决差异", answer["multi_source_notice"])
-        self.assertNotEqual(
-            answer["document_groups"][0]["knowledge_citations"][0]["source_refs"][0]["source_key"],
-            answer["document_groups"][1]["knowledge_citations"][0]["source_refs"][0]["source_key"],
-        )
-        raw_search.assert_not_called()
+        self.assertEqual("answered", answer["answer_status"])
+        self.assertEqual("两份文档共同支持该结论。", answer["answer_markdown"])
+        self.assertEqual("item-a", answer["knowledge_citations"][0]["item_id"])
+        self.assertEqual("run-b", answer["raw_block_matches"][0]["run_id"])
+        rag.assert_called_once()
+        scope = rag.call_args.kwargs["scope"]
+        self.assertEqual(["kb-a", "kb-b"], scope["distilled_kb_doc_ids"])
+        self.assertEqual(["run-a", "run-b"], scope["document_source_run_ids"])
 
     def test_multi_document_no_hit_is_not_document_absence(self) -> None:
         context = {
             "context_type": "distilled_document_set_qa",
-            "documents": [{"document_id": "doc-a", "document_title": "指南 A", "version_id": "version-a", "collection_id": "collection-a"}],
+            "documents": [{"document_id": "doc-a", "run_id": "run-a", "kb_doc_id": "kb-a", "collection_id": "collection-a"}],
         }
         with patch(
-            "app.services.document_grounded_chat_service.build_approved_source_grounding_candidates",
-            return_value=[],
+            "app.services.document_grounded_chat_service._workbench_run_dir",
+            return_value=Path("/tmp/run-a"),
+        ), patch(
+            "app.services.document_grounded_chat_service.ensure_document_source_index",
+            return_value={"retrieval_mode": "lexical_only"},
+        ), patch(
+            "app.services.document_grounded_chat_service.run_dual_layer_rag",
+            return_value={"answer_status": "not_found_in_document", "answerability": "none", "answer_text": "", "evidence_tier": "none", "selected_candidates": [], "retrieval_mode": "hybrid", "reranker_applied": True},
         ):
             answer = build_multi_document_grounded_answer(object(), context, "未覆盖的问题")
         self.assertEqual("not_found_in_selected_documents", answer["answer_status"])
         self.assertIs(answer["absence_proven"], False)
-        self.assertEqual([], answer["document_groups"])
+        self.assertEqual([], answer["knowledge_citations"])
         self.assertNotIn("文档没有", answer["answer_markdown"])
 
     def test_document_context_branch_precedes_pinned_and_default_agent_routes(self) -> None:

@@ -2,7 +2,7 @@
 
 Only the DB access layer (resolve_readable_doc_ids + fetch_all inside the
 resolver) and the retrieval executor are faked. This exercises the authentic
-``_build_tool_runtime_tool_set`` → ``resolve_default_agent_kb_doc_ids`` →
+``_build_tool_runtime_tool_set`` → ``resolve_default_agent_retrieval_scope`` →
 ``build_search_skill_kb_runtime_tool`` path and asserts the trace-facing scope
 summary for the plan's acceptance scenarios.
 """
@@ -40,7 +40,7 @@ DOCS = {
 FILE_CHANNEL = {"f-guide-1": "kb_upload", "f-chat-1": "chat_upload"}
 
 
-def _fake_fetch_all(conn, sql: str, params: tuple):
+def _fake_fetch_all(conn, sql: str, params: tuple = ()):
     sql_l = " ".join(sql.split()).lower()
     ids = list(params[0]) if params else []
     if "d.source_file_id = any(%s)" in sql_l:
@@ -77,6 +77,14 @@ def _fake_fetch_all(conn, sql: str, params: tuple):
         return out
     if "select doc_id, doc_title from kb_documents" in sql_l:
         return [{"doc_id": d, "doc_title": DOCS[d]["doc_title"]} for d in ids if d in DOCS]
+    if "select doc_id,source_channel from kb_documents" in sql_l:
+        return [
+            {"doc_id": d, "source_channel": DOCS[d]["source_channel"]}
+            for d in ids
+            if d in DOCS
+        ]
+    if "from distilled_document_versions" in sql_l:
+        return []
     return []
 
 
@@ -125,6 +133,7 @@ class TestDefaultAgentKbScopeIntegration(unittest.TestCase):
 
         def _spy_builder(conn, **kwargs):
             captured["bound_doc_ids"] = kwargs.get("bound_doc_ids")
+            captured["dual_layer_scope"] = kwargs.get("dual_layer_scope")
             return real_builder(conn, **kwargs)
 
         with patch.object(scope_svc, "resolve_readable_doc_ids", return_value=list(readable)), \
@@ -229,7 +238,7 @@ class TestDefaultAgentKbScopeIntegration(unittest.TestCase):
 
         ctx = _dispatch_ctx({"skill_id": "sk-normal", "tool_runtime_tools_json": _canonical()})
         with patch(
-            "app.services.deep_agent_tool_runtime_service.resolve_default_agent_kb_doc_ids",
+            "app.services.deep_agent_tool_runtime_service.resolve_default_agent_retrieval_scope",
         ) as mock_resolve, patch(
             "app.services.library_access_service.resolve_readable_doc_ids_for_skill",
             return_value=[],  # no bindings → tool hidden, exactly as today

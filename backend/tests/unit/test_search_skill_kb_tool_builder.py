@@ -81,6 +81,127 @@ class TestSearchSkillKbToolBuilder(unittest.TestCase):
 
         self.assertEqual(result, {"ok": True, "results": [], "total": 0})
 
+    def test_display_copy_is_tier_aware_only_for_default_agent_dual_layer_search(self):
+        from app.services.tool_runtime.search_skill_kb_tool import build_search_skill_kb_runtime_tool
+
+        ordinary = build_search_skill_kb_runtime_tool(
+            object(),
+            skill_id="ordinary-skill",
+            user_id="u1",
+            is_admin=False,
+            kb_scope=None,
+            linearrag_trace=[],
+            bound_doc_ids=["doc-1"],
+        )
+        dual_layer = build_search_skill_kb_runtime_tool(
+            object(),
+            skill_id="platform-default-agent-chat",
+            user_id="u1",
+            is_admin=False,
+            kb_scope=None,
+            linearrag_trace=[],
+            bound_doc_ids=["doc-1"],
+            dual_layer_scope={"ordinary_kb_doc_ids": ["doc-1"]},
+        )
+
+        self.assertIsNotNone(ordinary)
+        self.assertIsNotNone(dual_layer)
+        self.assertEqual(
+            ordinary.display_projection({}, None),
+            {"display_title": "检索知识库", "display_summary": "查找可引用的知识库线索"},
+        )
+        self.assertEqual(
+            dual_layer.display_projection(
+                {},
+                {"results": [{"evidence_tier": "source_document"}]},
+            ),
+            {"display_title": "检索文献依据", "display_summary": "找到可引用的文献原文"},
+        )
+
+    def test_default_agent_dual_layer_search_backfills_exact_runs_before_retrieval(self):
+        from app.services.tool_runtime.search_skill_kb_tool import build_search_skill_kb_runtime_tool
+
+        scope = {
+            "ordinary_kb_doc_ids": ["ordinary"],
+            "distilled_kb_doc_ids": ["approved"],
+            "document_source_run_ids": ["run-source"],
+        }
+        with patch(
+            "app.services.document_source_retrieval_service.ensure_document_source_indexes"
+        ) as ensure, patch(
+            "app.services.document_dual_layer_rag_service.run_dual_layer_rag",
+            return_value={
+                "answerability": "direct",
+                "answer_text": "原文直接回答。",
+                "clarifying_question": "",
+                "missing_information": "",
+                "evidence_tier": "source_document",
+                "selected_candidates": [],
+                "retrieval_mode": "hybrid",
+                "reranker_applied": True,
+            },
+        ) as rag:
+            builder = build_search_skill_kb_runtime_tool(
+                object(),
+                skill_id="platform-default-agent-chat",
+                user_id="u1",
+                is_admin=False,
+                kb_scope=None,
+                linearrag_trace=[],
+                bound_doc_ids=["ordinary", "approved"],
+                dual_layer_scope=scope,
+                answer_question="用户原始问题",
+            )
+            payload = builder.build_executor(None, None)({"query": "问题"}).payload
+
+        ensure.assert_called_once_with(["run-source"])
+        self.assertEqual(scope, rag.call_args.kwargs["scope"])
+        self.assertEqual("用户原始问题", rag.call_args.kwargs["question"])
+        self.assertEqual("问题", rag.call_args.kwargs["retrieval_query"])
+        self.assertEqual("source_document", payload["evidence_tier"])
+
+    def test_default_agent_stops_retrieval_after_direct_answer(self):
+        from app.services.tool_runtime.search_skill_kb_tool import build_search_skill_kb_runtime_tool
+
+        with patch(
+            "app.services.document_source_retrieval_service.ensure_document_source_indexes"
+        ), patch(
+            "app.services.document_dual_layer_rag_service.run_dual_layer_rag",
+            return_value={
+                "answerability": "direct",
+                "answer_text": "直接回答。",
+                "clarifying_question": "",
+                "missing_information": "",
+                "evidence_tier": "source_document",
+                "selected_candidates": [],
+                "retrieval_mode": "hybrid",
+                "reranker_applied": True,
+            },
+        ) as rag:
+            builder = build_search_skill_kb_runtime_tool(
+                object(),
+                skill_id="platform-default-agent-chat",
+                user_id="u1",
+                is_admin=False,
+                kb_scope=None,
+                linearrag_trace=[],
+                bound_doc_ids=["approved"],
+                dual_layer_scope={
+                    "ordinary_kb_doc_ids": [],
+                    "distilled_kb_doc_ids": ["approved"],
+                    "document_source_run_ids": [],
+                },
+                answer_question="用户原始问题",
+            )
+            executor = builder.build_executor(None, None)
+            first = executor({"query": "第一次"}).payload
+            second = executor({"query": "不应执行"}).payload
+
+        self.assertTrue(first["ok"])
+        self.assertFalse(second["ok"])
+        self.assertTrue(second["direct_answer_already_found"])
+        self.assertEqual(1, rag.call_count)
+
     @patch("app.retrieval.pg_qdrant_stack.search_kb_hybrid")
     def test_dispatch_caps_top_k_and_formats_hits(self, mock_search):
         # The helper imports get_settings inside the executor; patching the

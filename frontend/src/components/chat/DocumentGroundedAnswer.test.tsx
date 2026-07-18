@@ -98,7 +98,7 @@ async function run() {
 
   await test("reviewed conclusion and disclaimer share one compact header while evidence stays distinct", () => {
     const view = render(<DocumentGroundedAnswerCard sessionId="session-1" envelope={approvedEnvelope} />);
-    const heading = view.getByText("已审核结论");
+    const heading = view.getByText("基于已审核知识");
     const disclaimer = view.getByText(/不替代患者个体化临床判断/);
     assert.equal(heading.parentElement, disclaimer.parentElement);
     assert.ok(view.getByTestId("approved-source-evidence"));
@@ -146,7 +146,7 @@ async function run() {
     assert.equal(requests[1].body?.reaction, "none");
   });
 
-  await test("gap answer labels raw text as pending review instead of formal evidence", () => {
+  await test("legacy gap answer labels the evidence as document source instead of reviewed knowledge", () => {
     const gap: Envelope = {
       messageId: "assistant-gap-1",
       answer: {
@@ -162,8 +162,56 @@ async function run() {
     };
     const view = render(<DocumentGroundedAnswerCard sessionId="session-1" envelope={gap} />);
     assert.ok(view.getByText("可能存在蒸馏遗漏"));
-    assert.ok(view.getByText("原文定位（待审核）"));
-    assert.equal(view.queryByText("原文证据"), null);
+    assert.ok(view.getByText("文献原文"));
+    assert.equal(view.queryByText("已审核知识的原文证据"), null);
+  });
+
+  await test("source-only direct answer is concise, labelled, and does not duplicate evidence in the answer", () => {
+    const sourceOnly: Envelope = {
+      messageId: "assistant-source-1",
+      answer: {
+        answer_status: "possible_distillation_gap",
+        answerability: "direct",
+        answer_text: "该共识未给出所有抗癫痫药统一的年龄范围，应按具体药物和人群判断。",
+        evidence_tier: "source_document",
+        retrieval_mode: "hybrid",
+        reranker_applied: true,
+        knowledge_citations: [],
+        raw_block_matches: [{
+          source_key: "raw_1234567890abcdef1234567890abcdef",
+          run_id: "run-1",
+          page_no: 8,
+          locator: "block:block_internal:window:2",
+          matched_excerpt: "儿童、育龄女性和老年患者需分别考虑药代动力学及风险。",
+        }],
+      },
+    };
+    const view = render(<DocumentGroundedAnswerCard sessionId="session-1" envelope={sourceOnly} />);
+    assert.ok(view.getByText("基于文献原文"));
+    assert.ok(view.getByText("尚未整理为已审核知识"));
+    assert.equal(view.getAllByText(/该共识未给出所有抗癫痫药统一的年龄范围/).length, 1);
+    assert.ok(view.getByText("查看依据"));
+    assert.ok(view.getByText("文献原文"));
+    assert.equal(view.queryByText(/block_internal/), null);
+  });
+
+  await test("an over-broad question asks for clarification instead of displaying a related claim", () => {
+    const clarification: Envelope = {
+      messageId: "assistant-clarify-1",
+      answer: {
+        answer_status: "needs_clarification",
+        answerability: "needs_clarification",
+        answer_text: "",
+        clarifying_question: "请明确具体抗癫痫药物，以及关注儿童、成人、孕妇还是老年人。",
+        evidence_tier: "none",
+        knowledge_citations: [],
+        raw_block_matches: [],
+      },
+    };
+    const view = render(<DocumentGroundedAnswerCard sessionId="session-1" envelope={clarification} />);
+    assert.ok(view.getByText("需要进一步明确"));
+    assert.ok(view.getByText(/请明确具体抗癫痫药物/));
+    assert.equal(view.queryByText("查看依据"), null);
   });
 
   await test("multi-document answers stay grouped and never expose validation feedback or source reload", () => {
@@ -216,7 +264,7 @@ async function run() {
         allowFullSource={false}
       />,
     );
-    assert.ok(view.getByText("多文档已审核结论"));
+    assert.ok(view.getByText("基于多份文档的已审核知识"));
     assert.ok(view.getByText("指南 A"));
     assert.ok(view.getByText("指南 B"));
     assert.ok(view.getByText(/未自动合并或裁决差异/));

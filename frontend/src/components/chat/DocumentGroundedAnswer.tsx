@@ -43,8 +43,6 @@ function sourcePage(source: DocumentSourceRef | DocumentRawMatch): string {
 
 function sourceLocator(source: DocumentSourceRef | DocumentRawMatch): string {
   if ("section" in source && source.section) return source.section;
-  if ("locator" in source && source.locator) return source.locator;
-  if ("paragraph_id" in source && source.paragraph_id) return source.paragraph_id;
   return "";
 }
 
@@ -86,13 +84,13 @@ function SourceCard({ sessionId, messageId, kind, source, allowFullSource = true
         "mt-3 border-l-2 px-3 py-2.5 text-left",
         kind === "approved"
           ? "border-primary/50 bg-surface-subtle"
-          : "border-warning-border bg-warning-bg/60",
+          : "border-border bg-surface-subtle",
       )}
       data-testid={kind === "approved" ? "approved-source-evidence" : "raw-source-locator"}
     >
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-        <span className={cn("font-semibold", kind === "approved" ? "text-primary" : "text-warning-fg") }>
-          {kind === "approved" ? "原文证据" : "原文定位（待审核）"}
+        <span className={cn("font-semibold", kind === "approved" ? "text-primary" : "text-foreground") }>
+          {kind === "approved" ? "已审核知识的原文证据" : "文献原文"}
         </span>
         <span className="text-muted-foreground">{sourcePage(source)}</span>
         {locator ? <span className="text-muted-foreground">· {locator}</span> : null}
@@ -329,19 +327,40 @@ export function DocumentGroundedAnswerCard({
   feedbackCaseHrefBase?: string;
 }) {
   const { answer } = envelope;
-  const approved = answer.answer_status === "covered_by_approved_knowledge";
+  const modern = Boolean(answer.answerability || answer.answer_text || answer.evidence_tier);
+  const approved = !modern && answer.answer_status === "covered_by_approved_knowledge";
   const multiApproved = answer.answer_status === "covered_by_approved_multi_document_knowledge";
-  const gap = answer.answer_status === "possible_distillation_gap";
-  const heading = approved
-    ? "已审核结论"
+  const gap = !modern && answer.answer_status === "possible_distillation_gap";
+  const heading = modern
+    ? answer.answer_status === "partial"
+      ? "文档只能回答部分内容"
+      : answer.answer_status === "needs_clarification"
+        ? "需要进一步明确"
+        : answer.answer_status === "evidence_conflict"
+          ? "文献依据存在冲突"
+          : answer.evidence_tier === "approved_knowledge"
+            ? "基于已审核知识"
+            : answer.evidence_tier === "mixed"
+              ? "基于已审核知识与文献原文"
+              : answer.evidence_tier === "source_document"
+                ? "基于文献原文"
+                : answer.answer_status === "not_found_in_selected_documents"
+                  ? "所选文档未检索到足够依据"
+                  : "当前文档未检索到足够依据"
+    : approved
+    ? "基于已审核知识"
     : multiApproved
-      ? "多文档已审核结论"
+      ? "基于多份文档的已审核知识"
       : gap
         ? "可能存在蒸馏遗漏"
         : answer.answer_status === "not_found_in_selected_documents"
           ? "所选文档暂未检索到依据"
           : "文档内暂未检索到依据";
-  const headerTone = approved || multiApproved ? "text-success-fg" : gap ? "text-warning-fg" : "text-muted-foreground";
+  const headerTone = approved || multiApproved || answer.evidence_tier === "approved_knowledge"
+    ? "text-success-fg"
+    : gap || answer.evidence_tier === "source_document"
+      ? "text-primary"
+      : "text-muted-foreground";
 
   const approvedSources = useMemo(
     () => answer.knowledge_citations.flatMap((citation) => citation.source_refs),
@@ -352,10 +371,60 @@ export function DocumentGroundedAnswerCard({
     <div className="min-w-0 text-left" data-testid="document-grounded-answer">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-border-faint pb-2">
         <span className={cn("text-sm font-semibold", headerTone)}>{heading}</span>
-        <span className="text-xs text-muted-foreground">
-          以上内容仅表示该文档的已审知识，不替代患者个体化临床判断。
-        </span>
+        {modern && answer.evidence_tier === "source_document" ? (
+          <span className="text-xs text-muted-foreground">尚未整理为已审核知识</span>
+        ) : null}
+        {(approved || multiApproved || modern) && answer.evidence_tier !== "none" ? (
+          <span className="text-xs text-muted-foreground">不替代患者个体化临床判断。</span>
+        ) : null}
       </div>
+
+      {modern ? (
+        <div className="mt-3">
+          {answer.answer_text ? (
+            <p className="whitespace-pre-wrap text-[15px] leading-7 text-foreground">{answer.answer_text}</p>
+          ) : answer.answer_status === "needs_clarification" && answer.clarifying_question ? (
+            <p className="text-[15px] leading-7 text-foreground">{answer.clarifying_question}</p>
+          ) : answer.answer_status === "evidence_conflict" ? (
+            <p className="text-sm leading-7 text-foreground/85">检索到的直接依据存在冲突，当前不能合并为一个可靠结论。</p>
+          ) : (
+            <p className="text-sm leading-7 text-muted-foreground">
+              {answer.answer_status === "not_found_in_selected_documents" ? "所选文档" : "当前文档"}
+              未检索到足够依据。这不代表文档一定没有相关内容。
+            </p>
+          )}
+          {answer.answer_status === "partial" && answer.missing_information ? (
+            <p className="mt-2 text-sm leading-6 text-muted-foreground">尚不能确定：{answer.missing_information}</p>
+          ) : null}
+          {answer.knowledge_citations.length || answer.raw_block_matches.length ? (
+            <details className="mt-4 border-t border-border-faint pt-3">
+              <summary className="cursor-pointer text-sm font-medium text-primary">查看依据</summary>
+              <div className="mt-2">
+                {answer.knowledge_citations.flatMap((citation) => citation.source_refs).map((source, index) => (
+                  <SourceCard
+                    key={source.source_key || `approved-${index}`}
+                    sessionId={sessionId}
+                    messageId={envelope.messageId}
+                    kind="approved"
+                    source={source}
+                    allowFullSource={allowFullSource}
+                  />
+                ))}
+                {answer.raw_block_matches.map((source, index) => (
+                  <SourceCard
+                    key={source.source_key || `raw-${index}`}
+                    sessionId={sessionId}
+                    messageId={envelope.messageId}
+                    kind="raw"
+                    source={source}
+                    allowFullSource={allowFullSource}
+                  />
+                ))}
+              </div>
+            </details>
+          ) : null}
+        </div>
+      ) : null}
 
       {approved ? (
         <div className="mt-3 space-y-5">
@@ -438,7 +507,7 @@ export function DocumentGroundedAnswerCard({
         </div>
       ) : null}
 
-      {!approved && !multiApproved && !gap ? (
+      {!modern && !approved && !multiApproved && !gap ? (
         <div className="mt-3 border-l-2 border-border px-3 py-2 text-sm leading-7 text-muted-foreground">
           当前版本未检索到足够依据。这不代表文档一定没有相关内容；可换一种说法重试，或将本条标记为可能遗漏。
         </div>

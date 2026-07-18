@@ -526,3 +526,73 @@ def resolve_default_agent_kb_doc_ids(
         sample_titles=sample_titles,
         excluded_reason_counts=excluded,
     )
+
+
+def resolve_default_agent_retrieval_scope(
+    conn: Any,
+    *,
+    user_id: str,
+    is_admin: bool,
+    kb_scope: dict[str, Any] | None = None,
+    runtime_file_ids: list[str] | None = None,
+    chat_session_id: str | None = None,
+) -> tuple[dict[str, list[str]], dict[str, Any]]:
+    """Resolve ordinary KB, distilled KB, and exact readable source-run scopes."""
+    doc_ids, summary = resolve_default_agent_kb_doc_ids(
+        conn,
+        user_id=user_id,
+        is_admin=is_admin,
+        kb_scope=kb_scope,
+        runtime_file_ids=runtime_file_ids,
+        chat_session_id=chat_session_id,
+    )
+    if not doc_ids:
+        return {
+            "ordinary_kb_doc_ids": [],
+            "distilled_kb_doc_ids": [],
+            "document_source_run_ids": [],
+        }, {**summary, "ordinary_doc_count": 0, "distilled_doc_count": 0, "source_run_count": 0}
+
+    rows = fetch_all(
+        conn,
+        "SELECT doc_id,source_channel FROM kb_documents WHERE doc_id = ANY(%s)",
+        (doc_ids,),
+    )
+    channel_by_id = {
+        str(row.get("doc_id") or ""): str(row.get("source_channel") or "").strip().lower()
+        for row in rows
+    }
+    distilled_doc_ids = [doc_id for doc_id in doc_ids if channel_by_id.get(doc_id) == "distillation"]
+    ordinary_doc_ids = [doc_id for doc_id in doc_ids if doc_id not in set(distilled_doc_ids)]
+
+    source_run_ids: list[str] = []
+    if distilled_doc_ids:
+        from app.services.document_distillation_lifecycle_service import projected_kb_doc_id
+
+        distilled_set = set(distilled_doc_ids)
+        versions = fetch_all(
+            conn,
+            """SELECT version_id,run_id
+               FROM distilled_document_versions
+               WHERE lifecycle_status='current' AND run_id IS NOT NULL""",
+        )
+        source_run_ids = list(
+            dict.fromkeys(
+                str(row.get("run_id") or "").strip()
+                for row in versions
+                if projected_kb_doc_id(str(row.get("version_id") or "")) in distilled_set
+                and str(row.get("run_id") or "").strip()
+            )
+        )
+
+    scope = {
+        "ordinary_kb_doc_ids": ordinary_doc_ids,
+        "distilled_kb_doc_ids": distilled_doc_ids,
+        "document_source_run_ids": source_run_ids,
+    }
+    return scope, {
+        **summary,
+        "ordinary_doc_count": len(ordinary_doc_ids),
+        "distilled_doc_count": len(distilled_doc_ids),
+        "source_run_count": len(source_run_ids),
+    }

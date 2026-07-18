@@ -14,6 +14,7 @@ from app.llm.embedding import embed_single, embed_texts, embed_texts_with_status
 
 
 DISTILLED_PROJECTION_KIND = "distilled_skill_v1"
+DOCUMENT_SOURCE_PROJECTION_KIND = "document_source_v1"
 
 
 def _get_embed_dim() -> int:
@@ -151,6 +152,25 @@ def _distilled_point_payload(chunk: dict[str, Any], identity: str) -> dict[str, 
         "item_id": chunk.get("item_id"),
         "source_chunk_id": chunk.get("source_chunk_id"),
         "quote_hash": chunk.get("quote_hash"),
+        "text": str(chunk.get("text") or "")[:1200],
+    }
+
+
+def _document_source_point_payload(chunk: dict[str, Any], identity: str) -> dict[str, Any]:
+    return {
+        "chunk_id": chunk.get("chunk_id"),
+        "doc_title": chunk.get("doc_title"),
+        "doc_version": chunk.get("doc_version"),
+        "page_no": chunk.get("page_no"),
+        "paragraph_id": chunk.get("paragraph_id"),
+        "source_scope": "document_source",
+        "run_id": chunk.get("run_id"),
+        "doc_id": chunk.get("doc_id"),
+        "file_id": chunk.get("file_id"),
+        "lifecycle_status": "active",
+        "is_searchable": True,
+        "projection_kind": DOCUMENT_SOURCE_PROJECTION_KIND,
+        "embedding_identity": identity,
         "text": str(chunk.get("text") or "")[:1200],
     }
 
@@ -402,6 +422,77 @@ def upsert_distilled_semantic_chunks(chunks: list[dict[str, Any]]) -> dict[str, 
     }
 
 
+def upsert_document_source_semantic_chunks(chunks: list[dict[str, Any]]) -> dict[str, Any]:
+    """Strictly embed run-scoped source chunks without accepting hash fallback."""
+    settings = get_settings()
+    identity = distilled_embedding_identity()
+    base_result = {
+        "embedding_identity": identity,
+        "expected_count": len(chunks),
+        "written_count": 0,
+        "semantic_ready": False,
+    }
+    if not chunks:
+        return {**base_result, "embedding_status": "empty"}
+    if any(
+        str(chunk.get("source_scope") or "") != "document_source"
+        or not str(chunk.get("run_id") or "").strip()
+        for chunk in chunks
+    ):
+        return {**base_result, "embedding_status": "invalid_chunk"}
+    if identity is None:
+        return {**base_result, "embedding_status": "identity_missing"}
+    if settings.vector_backend != "qdrant" or not settings.qdrant_url:
+        return {**base_result, "embedding_status": "qdrant_unavailable"}
+    base = settings.qdrant_url.rstrip("/")
+    collection = settings.qdrant_collection
+    if not _ensure_qdrant_collection(base, collection):
+        return {**base_result, "embedding_status": "qdrant_unavailable"}
+
+    try:
+        configured_batch = int(os.getenv("QDRANT_UPSERT_BATCH_SIZE", "64"))
+    except ValueError:
+        configured_batch = 64
+    batch_size = max(8, min(configured_batch, 256))
+    written = 0
+    for offset in range(0, len(chunks), batch_size):
+        window = chunks[offset : offset + batch_size]
+        vectors, status = embed_texts_with_status(
+            [str(chunk.get("text") or "") for chunk in window],
+            model=settings.embedding_model_name,
+        )
+        if status != "remote_ok":
+            return {**base_result, "written_count": written, "embedding_status": status}
+        if not _vectors_are_valid(vectors, expected=len(window), dimension=int(settings.embedding_dim)):
+            return {**base_result, "written_count": written, "embedding_status": "invalid_vectors"}
+        points = []
+        for chunk, vector in zip(window, vectors):
+            chunk_id = str(chunk.get("chunk_id") or "").strip()
+            if not chunk_id:
+                return {**base_result, "written_count": written, "embedding_status": "invalid_chunk"}
+            points.append(
+                {
+                    "id": _point_id(chunk_id),
+                    "vector": vector,
+                    "payload": _document_source_point_payload(chunk, identity),
+                }
+            )
+        code, _ = _qdrant_request(
+            "PUT",
+            f"{base}/collections/{collection}/points?wait=true",
+            {"points": points},
+        )
+        if code >= 300:
+            return {**base_result, "written_count": written, "embedding_status": "qdrant_error"}
+        written += len(points)
+    return {
+        **base_result,
+        "written_count": written,
+        "semantic_ready": written == len(chunks),
+        "embedding_status": "remote_ok",
+    }
+
+
 def count_distilled_qdrant_points(
     doc_id: str,
     *,
@@ -527,7 +618,6 @@ def search_semantic_remote(
             must_filters.append({"key": "run_id", "match": {"value": run_key}})
         else:
             return []
-
     # PR5: push doc_ids filter to Qdrant query-time (not post-filter)
     filter_doc_ids = [str(item).strip() for item in (doc_ids or []) if str(item).strip()]
     if source_scope == "kb" and filter_doc_ids:
@@ -596,6 +686,126 @@ def search_semantic_remote(
             break
     hits.sort(key=lambda item: float(item.get("_semantic_score", 0.0)), reverse=True)
     return hits[:limit]
+
+
+def search_document_source_semantic_remote(
+    *,
+    query: str,
+    run_ids: list[str],
+    limit: int = 40,
+    conn: Any | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Search source projections by an exact caller-authorized run set."""
+    exact_run_ids = list(
+        dict.fromkeys(str(value or "").strip() for value in run_ids if str(value or "").strip())
+    )
+    meta: dict[str, Any] = {
+        "retrieval_mode": "lexical_only",
+        "semantic_ready": False,
+        "embedding_status": "not_started",
+        "embedding_identity": distilled_embedding_identity(),
+    }
+    if not exact_run_ids or not str(query or "").strip():
+        return [], meta
+    settings = get_settings()
+    identity = meta["embedding_identity"]
+    if identity is None:
+        return [], {**meta, "embedding_status": "identity_missing"}
+    if settings.vector_backend != "qdrant" or not settings.qdrant_url:
+        return [], {**meta, "embedding_status": "qdrant_unavailable"}
+    vectors, status = embed_texts_with_status([str(query).strip()], model=settings.embedding_model_name)
+    if status != "remote_ok" or not _vectors_are_valid(
+        vectors,
+        expected=1,
+        dimension=int(settings.embedding_dim),
+    ):
+        return [], {**meta, "embedding_status": status if status != "remote_ok" else "invalid_vectors"}
+    base = settings.qdrant_url.rstrip("/")
+    collection = settings.qdrant_collection
+    if not _ensure_qdrant_collection(base, collection):
+        return [], {**meta, "embedding_status": "qdrant_unavailable"}
+    code, data = _qdrant_request(
+        "POST",
+        f"{base}/collections/{collection}/points/search",
+        {
+            "vector": vectors[0],
+            "limit": int(max(1, min(limit * 3, 300))),
+            "with_payload": True,
+            "filter": {
+                "must": [
+                    {"key": "source_scope", "match": {"value": "document_source"}},
+                    {"key": "run_id", "match": {"any": exact_run_ids}},
+                    {"key": "projection_kind", "match": {"value": DOCUMENT_SOURCE_PROJECTION_KIND}},
+                    {"key": "embedding_identity", "match": {"value": identity}},
+                ]
+            },
+        },
+    )
+    if code >= 300:
+        return [], {**meta, "embedding_status": "qdrant_error"}
+    rows = data.get("result") if isinstance(data, dict) else None
+    hits: list[dict[str, Any]] = []
+    for row in rows if isinstance(rows, list) else []:
+        payload = row.get("payload") if isinstance(row, dict) else None
+        payload = payload if isinstance(payload, dict) else {}
+        chunk_id = str(payload.get("chunk_id") or "").strip()
+        run_id = str(payload.get("run_id") or "").strip()
+        if not chunk_id or run_id not in exact_run_ids:
+            continue
+        hits.append(
+            {
+                "chunk_id": chunk_id,
+                "source_scope": "document_source",
+                "run_id": run_id,
+                "doc_id": payload.get("doc_id"),
+                "file_id": payload.get("file_id"),
+                "doc_title": payload.get("doc_title"),
+                "doc_version": payload.get("doc_version"),
+                "page_no": payload.get("page_no"),
+                "paragraph_id": payload.get("paragraph_id"),
+                "text": str(payload.get("text") or ""),
+                "_semantic_score": float(row.get("score") or 0.0),
+            }
+        )
+        if len(hits) >= int(limit):
+            break
+    if conn is not None and hits:
+        from app.core.database import fetch_all
+        from app.retrieval.pg_fts import get_retrieval_chunks_table
+
+        ordered_chunk_ids = [str(hit.get("chunk_id") or "") for hit in hits]
+        score_by_chunk = {
+            str(hit.get("chunk_id") or ""): float(hit.get("_semantic_score") or 0.0)
+            for hit in hits
+        }
+        table_name = get_retrieval_chunks_table()
+        rows = fetch_all(
+            conn,
+            f"""SELECT chunk_id,source_scope,run_id,doc_id,file_id,doc_title,doc_version,
+                       page_no,paragraph_id,chunk_text AS text
+                FROM {table_name}
+                WHERE chunk_id = ANY(%s)
+                  AND run_id = ANY(%s)
+                  AND source_scope = 'document_source'""",
+            (ordered_chunk_ids, exact_run_ids),
+        )
+        by_chunk = {str(row.get("chunk_id") or ""): row for row in rows}
+        hits = [
+            {**by_chunk[chunk_id], "_semantic_score": score_by_chunk[chunk_id]}
+            for chunk_id in ordered_chunk_ids
+            if chunk_id in by_chunk
+        ][: int(limit)]
+        if not hits:
+            return [], {
+                **meta,
+                "embedding_status": "index_mismatch",
+            }
+    return hits, {
+        **meta,
+        "retrieval_mode": "hybrid",
+        "semantic_ready": True,
+        "embedding_status": "remote_ok",
+    }
 
 
 def search_distilled_semantic_remote(
@@ -806,4 +1016,33 @@ def delete_qdrant_by_doc(doc_id: str, *, source_scope: str = "kb") -> bool:
     if code >= 300:
         logger.warning("Qdrant delete failed for doc_id=%s: status=%d, response=%s", doc_id, code, data)
         raise RuntimeError(f"Qdrant delete failed: status={code}")
+    return True
+
+
+def delete_qdrant_by_run(run_id: str, *, source_scope: str = "document_source") -> bool:
+    """Delete the exact source projection for one parse run before replacement."""
+    run_key = str(run_id or "").strip()
+    if not run_key or source_scope != "document_source":
+        raise ValueError("document_source_run_scope_required")
+    settings = get_settings()
+    if settings.vector_backend != "qdrant" or not settings.qdrant_url:
+        return True
+    base = settings.qdrant_url.rstrip("/")
+    collection = settings.qdrant_collection
+    payload = {
+        "filter": {
+            "must": [
+                {"key": "run_id", "match": {"value": run_key}},
+                {"key": "source_scope", "match": {"value": source_scope}},
+                {"key": "projection_kind", "match": {"value": DOCUMENT_SOURCE_PROJECTION_KIND}},
+            ]
+        }
+    }
+    code, _ = _qdrant_request(
+        "POST",
+        f"{base}/collections/{collection}/points/delete?wait=true",
+        payload,
+    )
+    if code >= 300:
+        raise RuntimeError(f"Qdrant source-run delete failed: status={code}")
     return True

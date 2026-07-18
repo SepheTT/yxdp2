@@ -208,7 +208,7 @@ def upsert_retrieval_chunks(
         chunk_id = str(item.get("chunk_id") or "").strip()
         text = str(item.get("text") or "").strip()
         scope = str(item.get("source_scope") or "").strip().lower()
-        if not chunk_id or not text or scope not in {"kb", "case"}:
+        if not chunk_id or not text or scope not in {"kb", "case", "document_source"}:
             continue
         payload.append(
             {
@@ -257,22 +257,35 @@ def search_retrieval_chunks_fts(
     *,
     source_scope: str,
     run_id: Optional[str] = None,
+    run_ids: Optional[list[str]] = None,
     case_id: Optional[str] = None,
     case_version: Optional[int] = None,
     doc_ids: Optional[list[str]] = None,
     limit: int = 40,
     require_searchable: bool = False,
+    conn: Any | None = None,
 ) -> list[dict[str, Any]]:
     if limit <= 0 or not pg_available():
         return []
-    if source_scope not in {"case", "kb"}:
+    if source_scope not in {"case", "kb", "document_source"}:
         return []
-    if not ensure_pg_schema():
+    # App startup/indexing owns schema creation. A read using a caller transaction
+    # must not run ALTER TABLE and wait on locks held by that same request.
+    if conn is None and not ensure_pg_schema():
         return []
 
     tsquery = _build_tsquery(query)
     lowered = " ".join(str(query or "").split()).lower()
     like_query = f"%{lowered}%" if lowered else "%"
+    like_patterns = (
+        [
+            f"%{term}%"
+            for term in _tokenize_query(query)
+            if len(term) >= 2
+        ][:24]
+        if source_scope == "document_source"
+        else []
+    )
 
     where_clauses = ["source_scope = %s"]
     params: list[Any] = [source_scope]
@@ -291,6 +304,17 @@ def search_retrieval_chunks_fts(
         else:
             where_clauses.append("run_id = %s")
             params.append(run_key)
+    if source_scope == "document_source":
+        exact_run_ids = [
+            str(item).strip()
+            for item in ([run_id] if run_id else []) + list(run_ids or [])
+            if str(item).strip()
+        ]
+        exact_run_ids = list(dict.fromkeys(exact_run_ids))
+        if not exact_run_ids:
+            return []
+        where_clauses.append("run_id = ANY(%s)")
+        params.append(exact_run_ids)
     if source_scope == "kb":
         ids = [str(item).strip() for item in (doc_ids or []) if str(item).strip()]
         if not ids:
@@ -307,22 +331,42 @@ def search_retrieval_chunks_fts(
     sql: str
     table_name = _table_name()
     if tsquery:
-        sql = f"""
-        SELECT
-          chunk_id, source_scope, run_id, case_id, case_version, doc_id, doc_title, doc_version,
-          page_no, paragraph_id, chunk_text,
-          ts_rank_cd(chunk_tsv, to_tsquery('simple', %s), 32) AS lexical_score
-        FROM {table_name}
-        WHERE ({where_sql}) AND chunk_tsv @@ to_tsquery('simple', %s)
-        ORDER BY lexical_score DESC, updated_at DESC
-        LIMIT %s
-        """
-        params_with_query = [tsquery, *params, tsquery, int(limit)]
+        if like_patterns:
+            sql = f"""
+            SELECT
+              chunk_id, source_scope, run_id, case_id, case_version, doc_id, doc_title, doc_version,
+              page_no, paragraph_id, file_id, chunk_text,
+              GREATEST(
+                ts_rank_cd(chunk_tsv, to_tsquery('simple', %s), 32),
+                CASE WHEN lower(chunk_text) LIKE ANY(%s) THEN 0.08 ELSE 0.0 END
+              ) AS lexical_score
+            FROM {table_name}
+            WHERE ({where_sql})
+              AND (
+                chunk_tsv @@ to_tsquery('simple', %s)
+                OR lower(chunk_text) LIKE ANY(%s)
+              )
+            ORDER BY lexical_score DESC, updated_at DESC
+            LIMIT %s
+            """
+            params_with_query = [tsquery, like_patterns, *params, tsquery, like_patterns, int(limit)]
+        else:
+            sql = f"""
+            SELECT
+              chunk_id, source_scope, run_id, case_id, case_version, doc_id, doc_title, doc_version,
+              page_no, paragraph_id, file_id, chunk_text,
+              ts_rank_cd(chunk_tsv, to_tsquery('simple', %s), 32) AS lexical_score
+            FROM {table_name}
+            WHERE ({where_sql}) AND chunk_tsv @@ to_tsquery('simple', %s)
+            ORDER BY lexical_score DESC, updated_at DESC
+            LIMIT %s
+            """
+            params_with_query = [tsquery, *params, tsquery, int(limit)]
     else:
         sql = f"""
         SELECT
           chunk_id, source_scope, run_id, case_id, case_version, doc_id, doc_title, doc_version,
-          page_no, paragraph_id, chunk_text,
+          page_no, paragraph_id, file_id, chunk_text,
           CASE
             WHEN position(lower(%s) in lower(chunk_text)) > 0 THEN 0.35
             ELSE 0.05
@@ -335,10 +379,15 @@ def search_retrieval_chunks_fts(
         params_with_query = [lowered, *params, int(limit)]
 
     try:
-        with _connect() as conn:
+        if conn is not None:
             with conn.cursor() as cur:
                 cur.execute(sql, tuple(params_with_query))
                 rows = cur.fetchall() or []
+        else:
+            with _connect() as owned_conn:
+                with owned_conn.cursor() as cur:
+                    cur.execute(sql, tuple(params_with_query))
+                    rows = cur.fetchall() or []
     except Exception:
         return []
 
@@ -378,7 +427,7 @@ def count_retrieval_chunks(*, source_scope: str | None = None) -> int:
     table_name = _table_name()
     sql = f"SELECT COUNT(1) AS count_value FROM {table_name}"
     params: tuple[Any, ...] = ()
-    if source_scope in {"kb", "case"}:
+    if source_scope in {"kb", "case", "document_source"}:
         sql += " WHERE source_scope = %s"
         params = (source_scope,)
     try:
@@ -421,3 +470,36 @@ def delete_retrieval_chunks_by_doc(
     except Exception as exc:
         logger.warning("Failed to delete retrieval_chunks for doc_id=%s: %s", doc_id, exc)
         raise
+
+
+def replace_retrieval_chunks_by_run(
+    chunks: list[dict[str, Any]],
+    *,
+    run_id: str,
+    source_scope: str = "document_source",
+) -> int:
+    """Atomically replace one run-scoped retrieval projection in PostgreSQL."""
+    run_key = str(run_id or "").strip()
+    if not run_key or source_scope != "document_source":
+        raise ValueError("document_source_run_scope_required")
+    for chunk in chunks:
+        if (
+            str(chunk.get("run_id") or "").strip() != run_key
+            or str(chunk.get("source_scope") or "").strip() != source_scope
+        ):
+            raise ValueError("document_source_chunk_scope_mismatch")
+    if not pg_available():
+        raise RuntimeError("PostgreSQL retrieval index is not available")
+
+    with _connect() as owned_conn:
+        if not ensure_pg_schema(owned_conn):
+            raise RuntimeError("retrieval_chunks schema is not available")
+        table_name = _table_name()
+        with owned_conn.cursor() as cur:
+            cur.execute(
+                f"DELETE FROM {table_name} WHERE run_id = %s AND source_scope = %s",
+                (run_key, source_scope),
+            )
+        written = upsert_retrieval_chunks(chunks, raise_on_error=True, conn=owned_conn)
+        owned_conn.commit()
+    return written
