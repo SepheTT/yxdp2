@@ -1,305 +1,407 @@
 # yxdp2 v2.1 渐进实施与迁移计划
 
-## 1. 迁移原则
+> Canonical decisions: [`architecture-decisions.md`](./architecture-decisions.md)
 
-本轮不是数据库重建，而是产品层、读取层和页面组织方式的渐进升级。
+## 1. 总原则
 
-已经冻结的硬约束：
+本轮是最小数据扩展 + 产品读取层升级，不是平台重建。
 
-- 不迁移到 Organization/Workspace/Membership；
-- 不新增 Agent、Agent Version、Agent Skill 表；
-- Agent 与 Published Skill 一对一；
-- Agent 生命周期完全复用 Skill；
-- 多能力编排由 Workflow Skill 表达；
-- 不创建第二套 Department、Permission、Task、Run、Artifact；
-- 不移动主知识库；
-- 不改写历史 Run；
-- 不破坏 Method、Evidence、Audit；
-- 每阶段可通过 feature flag 回滚。
+允许的数据变更只有：
 
-## 2. 基线冻结
+```text
+skills.agent_product_profile_json JSONB NULL
+```
 
-实施前记录当前 `main` 基线：
+不新增：
 
-- 已发布 Skill 和 Skill Version；
-- Skill 生命周期和 readiness；
-- Chat Shell、Case Workspace 和 Workflow Skill 入口；
-- `/skill-runs` 支持的底层 Run 类型；
-- Chat/Session Run 和 Artifact 类型；
-- Scheduled Task 语义和执行链；
-- system/department/personal 知识范围；
-- User/Role/Department/Department Head 权限；
-- Method、Evidence、Audit 必备字段；
-- 现有页面和深链接。
+- Organization/Workspace/Membership；
+- Agent 主表；
+- Department Agent；
+- 通用 Task/Run/Artifact 表；
+- 新权限体系。
 
-基线清单属于验收依据，不新建领域表。
+## 2. Phase 0：可执行性门禁
 
-## 3. Phase 0：契约与保护网
+**状态：必须先完成。未通过不得进入 Agent API 或页面编码。**
 
 ### 用户价值
 
-无直接 UI 变化，但确保产品重构不破坏临床执行、证据、权限和历史可复现性。
+避免先做页面后发现没有可靠 Agent 数据、授权错误、版本解析不一致或历史数据无法追溯。
 
-### 代码范围
+### 代码/文档范围
 
-- 固化 AgentSummary、AgentDetail、WorkContext、ExecutionSummary、ExecutionTimeline、ArtifactReference DTO；
-- 固化 `agent_key ↔ skill_id` 一对一契约；
-- 增加现有 Run 类型清单测试；
-- 增加 Workflow Skill 映射测试；
-- 增加 Method/Evidence/Audit 快照测试；
-- 增加 User/Department 权限回归测试；
-- 增加旧路由和 API 兼容测试。
+1. Product Profile Schema 和 DB migration 方案；
+2. Agent Exposure Audit；
+3. Skill visibility/Runtime Policy 权限矩阵；
+4. Runtime Matrix；
+5. stable reason codes；
+6. Agent single-Skill launch contract；
+7. Feature Flag/监控/回滚契约；
+8. WorkContext PHI/容量契约；
+9. 选定三个真实试点 Skill。
+
+### 必须产出
+
+```text
+tasks/v2-agent-product-profile-contract.md
+tasks/v2-agent-exposure-audit.json
+tasks/v2-agent-exposure-audit.md
+tasks/v2-runtime-matrix.md
+tasks/v2-agent-pilot-skills.md
+tasks/v2-agent-rollout-runbook.md
+```
+
+### 数据审计
+
+至少逐项审计：
+
+- Published Skill 总量和 visibility；
+- missing/invalid Product Profile；
+- multiple Published Version；
+- illegal visibility；
+- stale/missing user/system pin；
+- bundle/runtime readiness；
+- Launch Contract；
+- Output Object Types；
+- hidden platform substrate；
+- review/general/chat/external 历史字段可用率；
+- `partial_failed` 等真实状态。
+
+### 试点选择
+
+必须写入实际 ID：
+
+```text
+pilot_chat_skill_id
+pilot_case_skill_id
+pilot_workflow_skill_id
+```
+
+每个试点必须有：
+
+- 完整 Profile；
+- 唯一 resolver 结果；
+- 成功运行样本；
+- 失败/blocked/partial_failed/insufficient_info 样本之一；
+- Artifact/Evidence 验证结果。
 
 ### 非目标
 
-- 不新增页面；
-- 不新增数据库表；
-- 不改 Runtime；
-- 不调整导航。
+- 不增加 Agent 页面；
+- 不批量生成 Profile；
+- 不修改 Runtime 业务行为；
+- 不扩大 Skill visibility。
 
-### 验收条件
+### 验收
 
-- review、general、chat/session 至少各有 fixture；
-- Workflow Skill 可被识别为单一业务 Agent；
-- Skill Run、KB、Chat、Scheduled Task 测试通过；
-- Evidence Gate 行为保持不变；
-- 旧 API 无破坏性变化。
+- Runtime Matrix 覆盖 review/general/chat/external/scheduled；
+- list/detail/launch 的 resolver 设计一致；
+- Product Profile Contract 通过 Review；
+- Department Agent 已从范围删除；
+- Case Agent 单 Skill 后端校验已设计；
+- 3 个真实试点 Skill 已冻结；
+- Feature flags 和 rollback runbook 可执行。
 
 ### 回滚
 
-仅增加契约和测试，无运行时行为变化。
+Phase 0 主要是审计、Schema 和文档；若 migration 尚未上线，无生产回滚。
 
-## 4. Phase 1：Agent 产品投影
+## 3. Phase 1：Product Profile 与 Admin Diagnostics
 
 ### 用户价值
 
-用户以业务语言浏览 AI 能力，不再直接面对 Skill 技术对象。
+管理员可以明确决定哪些 Skill 面向普通用户展示，并知道为什么其他 Skill 被排除。
 
-### 后端范围
+### 代码范围
 
-- AgentProjectionService；
+- 增加 `agent_product_profile_json`；
+- Profile schema/validator；
+- Skill 管理页“产品展示”区；
+- Exposure Diagnostics API 和页面；
+- Product Profile Gate；
+- 只为 3 个试点 Skill 填写 Profile。
+
+### Feature Flag
+
+该阶段不开放普通用户 Agent 目录。管理页面可使用独立 Admin flag 或仅测试环境开放。
+
+### 非目标
+
+- 不自动生成 Profile；
+- 不改 Marketplace Listing；
+- 不启用 Department distribution；
+- 不增加 Agent 表。
+
+### 验收
+
+- enabled Profile 缺字段无法保存/启用；
+- 试点三个 Skill 均 eligible；
+- 其他 Skill 默认不进入目录；
+- Diagnostics reason code 稳定；
+- migration 对现有 Skill 运行零影响。
+
+### 回滚
+
+- 隐藏管理入口；
+- 保留字段和已填写数据；
+- 不删除 column，避免数据丢失。
+
+## 4. Phase 2：Agent Catalog API 与目录
+
+### 用户价值
+
+试点用户可以看到少量、可理解、真实可启动的 Agent。
+
+### Feature Flag
+
+```text
+feature_agent_catalog_v1=false by default
+```
+
+Rollout：
+
+```text
+test
+→ production user allowlist
+→ pilot users
+```
+
+### 代码范围
+
 - `GET /api/v1/agents`；
-- `GET /api/v1/agents/{agentKey}`；
-- readiness；
-- 内部字段隐藏；
-- 一对一 Agent/Skill 映射。
-
-### 前端范围
-
-- `/agents`；
-- `/agents/[agentKey]`；
-- AgentCard；
-- “我的能力”逐步改为“智能体”。
-
-### 数据处理
-
-- Agent 从 Published Skill + resolved Skill Version 投影；
-- `agent_key` 与 `skill_id` 一对一；
-- 不写 Agent 数据；
-- 不迁移 Skill；
-- Agent 状态直接派生自 Skill lifecycle/readiness。
+- `GET /api/v1/agents/{skill_id}`；
+- AgentProjectionService；
+- `resolve_runtime_policy` parity tests；
+- `/agents`、`/agents/[skillId]`；
+- AI 应用中心与 install-required 分工。
 
 ### 非目标
 
-- 不新增 Agent 编辑器；
-- 不新增 Agent 生命周期；
-- 不支持一个 Skill 多 Agent；
-- 不支持 Agent 动态多 Skill；
-- 不修改 Skill Studio。
+- 不增加 Agent 启动 façade；
+- 不改 Chat/Case Workspace；
+- 不全量开放其他 Skill；
+- 不显示 Department Agent。
 
-### 验收条件
+### 验收
 
-- 至少一个 Chat Skill、一个 Case Skill 和一个 Workflow Skill 可投影为 Agent；
-- 不可运行能力显示准确原因；
-- 普通用户响应不含 Prompt、Policy、Tool Authority、Compiled DSL；
-- Agent 详情可进入原执行入口；
-- Agent 状态随 Skill draft/published/archived 正确变化；
-- 无数据库迁移。
-
-### 回滚
-
-关闭 Agent Catalog feature flag，恢复 `/my-skills`。
-
-## 5. Phase 2：Agent 使用闭环
-
-### 用户价值
-
-完成：选择 Agent → 输入文字或文件 → 查看执行 → 获得带证据结果和产物。
-
-### 前端范围
-
-- `/agents/[agentKey]/work`；
-- AgentWorkspaceShell；
-- Chat Shell 包装；
-- Case Workspace 包装；
-- 输入校验；
-- 状态、Evidence 和 Artifact 展示。
-
-### 后端范围
-
-- Agent Detail launch descriptor；
-- 必要的 Run 快照补充；
-- 继续使用 Chat 和 `/skill-runs`；
-- Workflow Agent 继续调用 Workflow Skill 执行链。
-
-### 复用
-
-- ChatView；
-- SkillWorkspacePage；
-- Skill Run 创建/详情；
-- RunProgress；
-- RunHistoryDrawer；
-- ArtifactPanel；
-- WorkflowTracePanel；
-- Evidence Preview。
-
-### 非目标
-
-- 不统一 Chat 和 Case 的全部 UI；
-- 不重写 Runtime；
-- 不创建 Agent Run 表；
-- 不在 Agent 层编排多个 Skill；
-- 不引入多 Agent。
-
-### 验收条件
-
-- Chat Agent 支持 Session、文字、文件、进度、历史和 Artifact；
-- Case Agent 支持必填输入、Finding、Evidence 和报告导出；
-- Workflow Agent 保留真实 Workflow Trace；
-- queued/running/failed/blocked/insufficient_info/success 可区分；
-- 历史 Run 可显示当时 Skill Version 和 Method；
-- Skill 更新后旧 Run 不被覆盖。
+- 目录仅包含 3 个试点 Agent；
+- `agent_key==skill_id`；
+- Profile 文案不由前端或 LLM 生成；
+- Member 目录只包含 resolver can_run 项；
+- Viewer 可浏览但不可启动；
+- install_required 不进入目录；
+- list/detail 版本一致；
+- `/agents` p95 ≤800ms。
 
 ### 回滚
 
-Agent Work 路由回退到 `/skills/{id}/chat` 或 `/skills/{id}/run`。
+关闭 `feature_agent_catalog_v1`，前端回退 `/my-skills`。
 
-## 6. Phase 3：统一 Execution 和 Artifact 读取
+## 5. Phase 3：Chat Agent Workspace
 
 ### 用户价值
 
-用户在同一任务中心理解不同 Run 的状态、证据和产物。
+用户通过业务 Agent 完成 Chat、文件输入、执行进度和 Artifact 闭环。
+
+### Feature Flag
+
+```text
+feature_agent_workspace_v1=false by default
+```
 
 ### 代码范围
 
-- 增强 `/skill-runs` DTO；
-- Execution Adapter；
+- `/agents/[skillId]/work`；
+- AgentWorkspaceShell；
+- `launch_source=agent`；
+- 启动时重新 resolver；
+- Agent Product Profile/Version snapshot；
+- ChatView 复用；
+- 版本变化提示。
+
+### 非目标
+
+- 不改 Default Agent 的内部 task model；
+- 不新增 Agent Run；
+- 不重写 ChatView；
+- 不开放 Case Agent。
+
+### 验收
+
+- Chat 试点 Agent 启动成功；
+- 详情版本和实际启动版本 mismatch=0；
+- Session、文件、Progress、History、Artifact 可用；
+- Run 中保存 Product Profile/Version snapshot；
+- 旧 `/skills/{id}/chat` 始终可用。
+
+### 回滚
+
+关闭 Workspace flag，Agent CTA 回退现有 Skill Chat 路由。
+
+## 6. Phase 4：Case Agent Single-Skill Mode
+
+### 用户价值
+
+病例类 Agent 提供业务化入口，同时不带入技术页面的动态多 Skill 行为。
+
+### 代码范围
+
+- `UnifiedSkillRunPage mode=agent`；
+- 隐藏 companion selector；
+- 不请求 companion options；
+- 前端 `skill_ids=[]`；
+- 后端 `launch_source=agent` 时拒绝非空 `skill_ids`；
+- Case Run snapshot；
+- Evidence/Finding/Artifact 复用。
+
+### 非目标
+
+- 不删除旧 Skill 页面组合功能；
+- 不将多 Skill 编排迁入 Agent；
+- 不改 Workflow Skill。
+
+### 验收
+
+- companion selector 不出现；
+- 网络请求 payload 中 `skill_ids=[]`；
+- 篡改请求被后端拒绝，reason=`agent_multi_skill_not_allowed`；
+- Case 试点运行、证据和报告通过；
+- Workflow 试点作为单 Skill 正常运行。
+
+### 回滚
+
+关闭 Workspace flag 或将 Case CTA 回退 `/skills/{id}/run` 的旧入口；Agent route 不继续暴露。
+
+## 7. Phase 5：Execution/Artifact 统一读取
+
+### 用户价值
+
+用户在任务中心看懂不同 Runtime 的真实状态、证据和产物。
+
+### Feature Flag
+
+```text
+feature_execution_view_v1=false by default
+```
+
+### 前置条件
+
+Runtime Matrix 已完成并有 fixture。
+
+### 代码范围
+
+- ExecutionSummary/Timeline Adapter；
 - ArtifactReference Adapter；
-- 统一状态映射；
-- 增加 Agent、Skill Version、Method、Evidence 和 Artifact 摘要；
-- 时间线使用真实事件和轨迹。
-
-### 数据处理
-
-- 不物理合并 review/general/chat/external Run；
-- 不复制 Artifact 文件；
-- 保留 `source_kind`；
-- 缺失能力显式返回 null/unsupported。
+- raw/canonical status；
+- `partial_failed`；
+- TraceableRef；
+- legacy_unavailable/unsupported；
+- 真实 detail_url。
 
 ### 非目标
 
 - 不新增 `runs`；
 - 不新增 `artifacts`；
-- 不回填所有历史数据；
-- 不废弃原详情和下载 API。
+- 不回填历史；
+- 不把 Scheduled Task 当 Run。
 
-### 验收条件
+### 验收
 
-- review、general、chat 至少三类 Run 可统一展示；
-- 每条记录回到正确原始详情；
-- Artifact 可预览或下载；
-- Evidence 状态不被吞掉；
-- Scheduled Task 仍作为独立对象展示。
+- review/general/chat 各一条完整 fixture；
+- external 至少完成 Matrix 和权限测试；
+- `partial_failed` 不被吞；
+- 历史缺失返回 null + availability + reason；
+- 当前 Skill Version 不覆盖历史；
+- 原详情页和下载可访问。
 
 ### 回滚
 
-前端回退旧 SkillRunsBoard DTO，原 API 和详情保持可用。
+关闭 Execution flag，任务中心使用旧 DTO 和旧详情。
 
-## 7. Phase 4：工作区聚合视图
+## 8. Phase 6：WorkContext
 
 ### 用户价值
 
-一个页面查看当前个人/部门的 Agent、知识、任务和产物。
+用户在一个安全摘要页面看到当前工作，不泄漏 PHI，也不扩大权限。
+
+### Feature Flag
+
+```text
+feature_work_context_v1=false by default
+```
 
 ### 代码范围
 
 - `GET /api/v1/work-context`；
 - `/workspace`；
-- Member、Department Head、Admin 视图；
-- Admin 部门筛选；
-- 最近运行、产物和知识摘要。
-
-### 数据处理
-
-WorkContext 动态聚合，不保存 Workspace 记录。
+- independent sections；
+- fixed limits/has_more；
+- partial failure；
+- PHI-safe summaries；
+- Admin Department Filter audit。
 
 ### 非目标
 
 - 不新增 Workspace 表；
-- 不新增 Workspace Member；
-- 不改绑 `workspace_id`；
-- 不修改用户所属 Department。
+- 不返回原文或原始文件名；
+- 不一次加载全部 Run/Artifact；
+- 不进行权限并集。
 
-### 验收条件
+### 验收
 
-- 无部门用户可使用个人视图；
-- Member 只能看自己的范围；
-- Department Head 按现有规则看部门范围；
-- Admin 跨部门查看不改变身份；
-- 页面关闭不影响其他业务。
+- 各 section 使用原权限；
+- 单 section 失败不拖垮页面；
+- 无 N+1；
+- PHI 检查通过；
+- Admin Department Filter 进入全部支持的下游查询；
+- `/work-context` p95 ≤1500ms。
 
 ### 回滚
 
-隐藏工作区导航和路由，无数据迁移回滚。
+关闭 WorkContext flag，隐藏导航；无数据迁移。
 
-## 8. Phase 5：知识、任务和 AI 应用中心整理
+## 9. Phase 7：扩大目录和导航收口
 
-### 用户价值
+### 前置条件
 
-业务入口与技术管理入口分离。
+- 3 个试点稳定运行至少两个发布周期；
+- 无权限或版本 P0；
+- 首次启动成功率 ≥95%，有效样本≥20；
+- rollback 未触发；
+- Product Profile 编辑流程稳定。
 
-### 代码范围
+### 范围
 
-- `/library` 产品化为知识入口；
-- `/kb` 保持 Admin 知识治理；
-- `/skill-runs` 整理“运行记录/计划执行”信息架构；
-- `/market` 命名升级为“AI 应用中心”；
-- Skill Studio、Method Studio 和技术页集中到管理中心。
+- 人工逐批启用更多 Skill；
+- 每批不超过 5–10 个；
+- 导航从“我的能力”切换为“智能体”；
+- Skill Studio 和技术入口集中到管理中心。
 
 ### 非目标
 
-- 不建设公网市场；
-- 不迁移 KB 主数据；
-- 不合并 Scheduled Task 和 Run；
-- 不建立 Agent 独立安装/版本模型；安装和分发仍作用于 Skill/Package。
+- 不批量自动启用全部 Published Skill；
+- 不删除旧深链接；
+- 不删除 flags。
 
-### 验收条件
+## 10. 全局回滚触发
 
-- 普通用户主导航不出现 Prompt、Runtime、Tool Policy；
-- Admin 仍能进入全部技术管理页面；
-- 旧深链接可用；
-- 应用安装后仍生成/启用 Skill，而不是 Agent 主数据。
+任一情况立即关闭相关 flag：
 
-## 9. 明确取消的后续决策门
+- 确认越权暴露；
+- Agent 版本与真实启动版本错误匹配；
+- Agent 模式成功提交伴随 Skill；
+- 新入口破坏旧入口；
+- API 5xx >1%/15m；
+- 有效样本≥20 时启动成功率<95%/30m；
+- p95 超过阶段门槛；
+- PHI 出现在 WorkContext 摘要。
 
-以下问题已经由业务负责人确认，不再作为待验证事项：
+## 11. Flag 清理
 
-- 同一 Skill 不需要多个 Agent；
-- Agent 不需要独立生命周期；
-- 不存在 Workflow Skill 无法表达的多 Skill 流程。
+Feature Flag 仅在以下条件全部满足后才可删除：
 
-因此本实施计划没有“新增 Agent 表评估阶段”。
-
-如业务前提未来发生根本变化，必须单独提交架构 RFC，不能作为当前 v2.1 的自然延伸。
-
-## 10. 全局完成标准
-
-- Agent 与 Skill 一对一；
-- Agent 生命周期来自 Skill；
-- 多能力编排只存在于 Workflow Skill；
-- 无 Organization/Workspace/Membership/Agent 新表；
-- 无通用 Task/Run/Artifact 新表；
-- 原 Runtime、KB、权限和深链接可用；
-- 历史 Run 可复现；
-- Evidence Gate 和 Audit 完整；
-- 所有阶段可独立关闭和回滚。
+- 全量至少两个发布周期；
+- 无未关闭 P0/P1；
+- 指标达到目标；
+- 旧入口迁移/保留策略单独批准；
+- Rollback Runbook 已更新为普通发布回滚流程。
