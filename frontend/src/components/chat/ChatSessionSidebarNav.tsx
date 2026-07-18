@@ -117,6 +117,9 @@ export function ChatSessionSidebarNav({
     if (loadingMore || sessions.length >= totalSessions) return;
     try {
       setLoadingMore(true);
+      // Offset pagination can shift when sessions are reordered mid-request.
+      // The next navigation/refresh re-fetches the whole loaded depth from zero;
+      // a strict snapshot guarantee requires a future backend cursor contract.
       const result = await listChatSessions(CHAT_SESSION_PAGE_SIZE, sessions.length);
       setSessions((current) => {
         const merged = mergeChatSessionPages(current, result.items);

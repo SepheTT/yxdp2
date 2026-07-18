@@ -225,6 +225,31 @@ class TestUsersAccessProfileValidation(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn("invalid access_profile", response.json()["detail"])
 
+    @patch("app.api.v1.users.execute")
+    @patch("app.api.v1.users.get_user_by_id")
+    def test_demoting_clinical_reviewer_to_viewer_revokes_and_audits(
+        self,
+        mock_get_user_by_id,
+        mock_execute,
+    ):
+        before = _user_row(role="member")
+        before["is_clinical_reviewer"] = True
+        after = _user_row(role="viewer")
+        mock_get_user_by_id.side_effect = [before, after]
+
+        response = self.client.patch("/users/user-1", json={"role": "viewer"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["data"]["role"], "viewer")
+        self.assertFalse(response.json()["data"]["is_clinical_reviewer"])
+        self.assertIn("UPDATE users SET role = %s", mock_execute.call_args_list[0].args[1])
+        self.assertIn("UPDATE users SET is_clinical_reviewer", mock_execute.call_args_list[1].args[1])
+        self.assertIn("INSERT INTO permission_grant_audit", mock_execute.call_args_list[2].args[1])
+        audit_params = mock_execute.call_args_list[2].args[2]
+        self.assertEqual(audit_params[2], "clinical_reviewer")
+        self.assertFalse(audit_params[4])
+        self.assertEqual(audit_params[5], "role demoted to viewer")
+
     @patch("app.api.v1.users.fetch_all")
     @patch("app.api.v1.users.fetch_one")
     def test_list_users_returns_access_profile(self, mock_fetch_one, mock_fetch_all):

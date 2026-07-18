@@ -49,6 +49,15 @@ class TestProductCapabilityPolicyMapping(unittest.TestCase):
                 production_imports.append(str(path.relative_to(ROOT)))
         self.assertEqual(production_imports, [])
 
+    def test_policy_evidence_paths_exist(self) -> None:
+        missing: list[str] = []
+        for policy_ref, policy in BACKEND_POLICY_REFERENCE_CATALOG.items():
+            locator = policy["evidence"].split("::", 1)[0]
+            matches = list(ROOT.glob(locator)) if "*" in locator else [ROOT / locator]
+            if not matches or not all(path.is_file() for path in matches):
+                missing.append(f"{policy_ref}: {locator}")
+        self.assertEqual(missing, [])
+
 
 if __name__ == "__main__":
     unittest.main()

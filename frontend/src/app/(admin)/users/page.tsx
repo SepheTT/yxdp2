@@ -51,6 +51,7 @@ import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
 import { KeyRound, Loader2, Pencil, Plus, Search, Users } from "lucide-react";
 import { toast } from "sonner";
+import { applyClinicalReviewerUserUpdate } from "@/lib/clinical-reviewer-update";
 
 const ROLE_LABEL: Record<string, string> = {
   admin: "管理员",
@@ -240,24 +241,14 @@ export default function UsersPage(): JSX.Element {
     }
     setEditing(true);
     try {
-      let updatedUser: UserItem;
-      if (reviewerChanged && !editClinicalReviewer) {
-        // Revoke first when lowering privileges (for example, reviewer -> viewer),
-        // so a later profile-update failure cannot leave an invalid elevated role.
-        updatedUser = await setClinicalReviewer(editUser.user_id, {
-          granted: false,
-          reason: clinicalReviewerReason.trim(),
-        });
-        updatedUser = await updateUser(editUser.user_id, editForm);
-      } else {
-        updatedUser = await updateUser(editUser.user_id, editForm);
-        if (reviewerChanged) {
-          updatedUser = await setClinicalReviewer(editUser.user_id, {
-            granted: true,
-            reason: clinicalReviewerReason.trim(),
-          });
-        }
-      }
+      const updatedUser = await applyClinicalReviewerUserUpdate({
+        userId: editUser.user_id,
+        updatePayload: editForm,
+        wasClinicalReviewer: editUser.is_clinical_reviewer,
+        willBeClinicalReviewer: editClinicalReviewer,
+        reason: clinicalReviewerReason.trim(),
+        dependencies: { updateUser, setClinicalReviewer },
+      });
       toast.success("用户信息已更新");
       if (updatedUser.access_profile_repaired) {
         toast.info("系统已将该用户的工作模式自动修正为标准工作台。");

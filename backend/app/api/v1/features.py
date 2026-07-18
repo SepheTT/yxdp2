@@ -9,6 +9,38 @@ from app.services.llm_registry_service import phase0_status
 
 router = APIRouter(tags=["features"])
 
+AUDITED_FEATURE_FLAG_KEYS: tuple[str, ...] = (
+    "chat",
+    "chat_artifacts",
+    "default_agent_chat",
+    "mcp",
+    "skill_studio",
+    "scheduler",
+    "skill_market",
+    "general_engine",
+    "system_kb_tab",
+    "product_registry_v1",
+    "product_registry_llm_intent",
+    "clinical_table_batch",
+    "launch_input_validator",
+    "launch_contract_v2_infer",
+    "selected_skill_snapshot_v1",
+    "retry_inherit_snapshot",
+    "kb_pdf_engine_router_enabled",
+    "vlm_ocr_enabled",
+    "model_registry_enabled",
+)
+FEATURE_METADATA_KEYS = frozenset({"studio_max_files"})
+
+
+def _assert_audited_feature_payload(payload: dict) -> None:
+    expected = set(AUDITED_FEATURE_FLAG_KEYS) | FEATURE_METADATA_KEYS
+    actual = set(payload)
+    if actual != expected:
+        missing = sorted(expected - actual)
+        extra = sorted(actual - expected)
+        raise RuntimeError(f"feature flag audit contract mismatch: missing={missing}, extra={extra}")
+
 
 @router.get("/features")
 def get_features(conn=Depends(get_db)) -> dict:
@@ -35,5 +67,6 @@ def get_features(conn=Depends(get_db)) -> dict:
         "vlm_ocr_enabled": s.vlm_ocr_enabled,
         "model_registry_enabled": s.model_registry_enabled,
     }
+    _assert_audited_feature_payload(payload)
     payload.update(phase0_status(conn))
     return payload

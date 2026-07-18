@@ -131,11 +131,10 @@ const invalidFlags = PRODUCT_CAPABILITIES
 if (invalidFlags.length) fail("registry references unaudited feature flags", invalidFlags);
 
 const backendFeatureSource = readFileSync(join(repoRoot, "backend", "app", "api", "v1", "features.py"), "utf8");
-const backendPayloadBody = backendFeatureSource.match(/payload\s*=\s*\{([\s\S]*?)\n\s*\}/)?.[1];
-if (!backendPayloadBody) fail("cannot parse backend /features payload");
-const backendFeatureFlags = [...backendPayloadBody.matchAll(/^\s*"([^"]+)":/gm)]
+const backendContractBody = backendFeatureSource.match(/AUDITED_FEATURE_FLAG_KEYS[^=]*=\s*\(([\s\S]*?)\n\)/)?.[1];
+if (!backendContractBody) fail("cannot parse backend audited feature flag contract");
+const backendFeatureFlags = [...backendContractBody.matchAll(/^\s*"([^"]+)",?$/gm)]
   .map((match) => match[1])
-  .filter((key) => key !== "studio_max_files")
   .sort();
 const auditedFeatureFlags = Object.keys(FEATURE_FLAG_POLICIES).sort();
 const unauditedBackendFlags = difference(backendFeatureFlags, auditedFeatureFlags);

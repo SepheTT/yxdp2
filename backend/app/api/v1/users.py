@@ -282,6 +282,9 @@ def update_user_endpoint(
         )
     )
     _validate_role_and_access_profile(next_role, next_access_profile)
+    revoke_clinical_reviewer = (
+        next_role == "viewer" and bool(user.get("is_clinical_reviewer"))
+    )
 
     if should_repair_access_profile:
         logger.info(
@@ -341,6 +344,14 @@ def update_user_endpoint(
             f"UPDATE users SET {', '.join(updates)} WHERE user_id = %s",
             tuple(params),
         )
+        if revoke_clinical_reviewer:
+            _set_clinical_reviewer(
+                conn,
+                user_id=user_id,
+                granted=False,
+                reason="role demoted to viewer",
+                granted_by=current_user.user_id,
+            )
     except Exception as exc:
         exc_str = str(exc).lower()
         if "unique" in exc_str or "duplicate" in exc_str:
