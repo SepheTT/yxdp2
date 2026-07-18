@@ -10,6 +10,12 @@ import {
   type SkillItem,
 } from "@/lib/api";
 import { getSkillPrimaryRunHref } from "@/lib/skill-launch";
+import { useAuth } from "@/lib/auth-context";
+import {
+  getSearchableProductCapabilities,
+  type ProductCapabilityEntry,
+  type ProductRole,
+} from "@/lib/product-capabilities";
 
 export type SearchBucket<T> = {
   items: T[];
@@ -82,6 +88,7 @@ export function useUnifiedSearch(
   query: string,
   options?: UseUnifiedSearchOptions,
 ) {
+  const { user } = useAuth();
   const enabled = options?.enabled ?? true;
   const chatSessionLimit = options?.chatSessionLimit ?? 50;
   const perGroupLimit = options?.perGroupLimit ?? 5;
@@ -90,6 +97,7 @@ export function useUnifiedSearch(
   const [chatBucket, setChatBucket] = useState<SearchBucket<ChatSession>>(() => emptyBucket<ChatSession>());
   const [fileBucket, setFileBucket] = useState<SearchBucket<LibraryFile>>(() => emptyBucket<LibraryFile>());
   const [skillBucket, setSkillBucket] = useState<SearchBucket<SkillItem>>(() => emptyBucket<SkillItem>());
+  const [pageBucket, setPageBucket] = useState<SearchBucket<ProductCapabilityEntry>>(() => emptyBucket<ProductCapabilityEntry>());
 
   useEffect(() => {
     if (!enabled) {
@@ -106,6 +114,7 @@ export function useUnifiedSearch(
       setChatBucket(emptyBucket());
       setFileBucket(emptyBucket());
       setSkillBucket(emptyBucket());
+      setPageBucket(emptyBucket());
       return;
     }
 
@@ -114,6 +123,7 @@ export function useUnifiedSearch(
       setChatBucket(emptyBucket());
       setFileBucket(emptyBucket());
       setSkillBucket(emptyBucket());
+      setPageBucket(emptyBucket());
       return;
     }
 
@@ -123,6 +133,16 @@ export function useUnifiedSearch(
     setChatBucket({ items: [], loading: true, error: null });
     setFileBucket({ items: [], loading: true, error: null });
     setSkillBucket({ items: [], loading: true, error: null });
+    setPageBucket({
+      items: user ? getSearchableProductCapabilities(trimmed, {
+        role: user.role as ProductRole,
+        accessProfile: user.access_profile,
+        isDepartmentHead: user.is_department_head,
+        isClinicalReviewer: user.is_clinical_reviewer,
+      }, perGroupLimit) : [],
+      loading: false,
+      error: null,
+    });
 
     void listChatSessions(chatSessionLimit, 0)
       .then((result) => {
@@ -189,9 +209,12 @@ export function useUnifiedSearch(
     return () => {
       cancelled = true;
     };
-  }, [chatSessionLimit, debouncedQuery, enabled, perGroupLimit]);
+  }, [chatSessionLimit, debouncedQuery, enabled, perGroupLimit, user]);
 
   const firstHref = useMemo(() => {
+    if (pageBucket.items[0]) {
+      return pageBucket.items[0].route;
+    }
     if (chatBucket.items[0]) {
       return `/chat/${chatBucket.items[0].session_id}`;
     }
@@ -202,9 +225,9 @@ export function useUnifiedSearch(
       return getSkillHref(skillBucket.items[0]);
     }
     return null;
-  }, [chatBucket.items, fileBucket.items, skillBucket.items]);
+  }, [chatBucket.items, fileBucket.items, pageBucket.items, skillBucket.items]);
 
-  const totalResults = chatBucket.items.length + fileBucket.items.length + skillBucket.items.length;
+  const totalResults = pageBucket.items.length + chatBucket.items.length + fileBucket.items.length + skillBucket.items.length;
   const hasLoading = chatBucket.loading || fileBucket.loading || skillBucket.loading;
   const hasError = Boolean(chatBucket.error || fileBucket.error || skillBucket.error);
 
@@ -213,6 +236,7 @@ export function useUnifiedSearch(
     chatBucket,
     fileBucket,
     skillBucket,
+    pageBucket,
     firstHref,
     totalResults,
     hasLoading,

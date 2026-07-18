@@ -3,8 +3,7 @@
 > Canonical decisions: [`architecture-decisions.md`](./architecture-decisions.md)
 >
 > UI/UX 导航归组、角色可见性、现有能力保全、交互细节和验收门禁见
-> [`ui-ux-capability-preservation-plan.md`](./ui-ux-capability-preservation-plan.md)。该文件细化本文第 2、6—14 节，
-> 不改变 `architecture-decisions.md` 的 Canonical 决策。
+> [`ui-ux-capability-preservation-plan.md`](./ui-ux-capability-preservation-plan.md)。该文件已经取代本文第 2 节的七入口导航和第 7 节的独立 `/workspace` 页面规格，并继续细化本文第 6—14 节；发生冲突时以该文件为准，但不得改变 `architecture-decisions.md` 的 Canonical 决策。
 
 ## 1. 目标
 
@@ -29,7 +28,9 @@
 - Tool Policy；
 - Product Profile 和 Exposure Diagnostics。
 
-## 2. 导航
+## 2. 导航（已被四入口方案取代）
+
+> **Superseded：** 下列七入口清单仅保留为历史设计背景，不得作为实施输入。当前目标是 `首页 / 智能体 / 任务 / 知识` 四个普通入口和 Admin 五域管理中心，以 [`ui-ux-capability-preservation-plan.md` §4](./ui-ux-capability-preservation-plan.md) 为准。
 
 ```text
 工作台
@@ -203,7 +204,9 @@ Header：欢迎语、Department 标签、搜索
 - `partial_failed` 使用独立黄色状态；
 - `insufficient_info` 显示为证据/信息不足，不显示为系统失败。
 
-## 7. 工作区 `/workspace`
+## 7. 工作区 `/workspace`（已被首页 WorkContext 方案取代）
+
+> **Superseded：** 本节独立 `/workspace` 页面规格仅保留为 WorkContext 数据契约背景，不得实施为一级导航或与首页并列的重复页面。当前由首页承接目标区块，`/workspace` 只允许作为兼容/深链入口，以 [`ui-ux-capability-preservation-plan.md` §7.1](./ui-ux-capability-preservation-plan.md) 为准。
 
 ### 定义
 

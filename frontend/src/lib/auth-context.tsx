@@ -19,6 +19,11 @@ import {
   normalizeAccessProfile,
   type AccessProfile,
 } from "./api";
+import {
+  canAccessProductCapability,
+  matchProductCapability,
+  type ProductRole,
+} from "./product-capabilities";
 
 const API_BASE = (
   process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8000/api/v1"
@@ -30,6 +35,9 @@ export interface AuthUser {
   display_name: string | null;
   role: string; // admin | member | viewer
   access_profile: AccessProfile;
+  department: string | null;
+  is_department_head: boolean;
+  is_clinical_reviewer: boolean;
 }
 
 interface AuthContextType {
@@ -94,6 +102,9 @@ function normalizeAuthUser(data: Partial<AuthUser> & {
     display_name: data.display_name ?? null,
     role: data.role,
     access_profile: normalizeAccessProfile(data.access_profile),
+    department: data.department ?? null,
+    is_department_head: Boolean(data.is_department_head),
+    is_clinical_reviewer: Boolean(data.is_clinical_reviewer),
   };
 }
 
@@ -234,57 +245,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 }
 
-// Admin-only route prefixes — viewers/members are redirected to "/"
-const ADMIN_ROUTES = [
-  "/users", "/departments", "/skills", "/skill-assets", "/sandbox", "/releases",
-  "/admin-market", "/admin-settings", "/audits", "/nanobot-config",
-  "/external-apis", "/external-tenants", "/platform-config", "/skill-packages", "/skill-platform",
-  "/skill-studio", "/sandbox-settings",
-];
-
-// Member+ routes — viewers are redirected, but members can access
-// /kb-submissions: submitter sees own submissions, dept head sees dept pending
-const MEMBER_ROUTES = [
-  "/kb-submissions",
-];
-
-function isPublicSkillRunRoute(pathname: string): boolean {
-  return /^\/skills\/[^/]+\/run(?:\/|$)/.test(pathname);
-}
-
-function isSkillStudioMemberRoute(pathname: string): boolean {
-  return pathname === "/skill-studio/ai-create"
-    || pathname.startsWith("/skill-studio/ai-create/");
-}
-
 export function isAdminRoute(pathname: string): boolean {
-  if (isPublicSkillRunRoute(pathname)) {
-    return false;
-  }
-  if (isSkillStudioMemberRoute(pathname)) {
-    return false;
-  }
-  // /kb is admin-only, but /kb-submissions is member+ (must check before /kb prefix)
-  if (MEMBER_ROUTES.some((prefix) => pathname.startsWith(prefix))) {
-    return false;
-  }
-  return ADMIN_ROUTES.some((prefix) => pathname.startsWith(prefix))
-    || pathname.startsWith("/kb"); // /kb (admin KB management) is admin-only
+  const capability = matchProductCapability(pathname);
+  return Boolean(capability && capability.audience.length === 1 && capability.audience[0] === "admin");
 }
 
 export function isMemberRoute(pathname: string): boolean {
-  return isSkillStudioMemberRoute(pathname)
-    || MEMBER_ROUTES.some((prefix) => pathname.startsWith(prefix));
+  const capability = matchProductCapability(pathname);
+  return Boolean(
+    capability
+      && capability.audience.includes("member")
+      && !capability.audience.includes("viewer"),
+  );
 }
-
-const ROLE_LEVEL: Record<string, number> = { viewer: 0, member: 1, admin: 2 };
 
 export function AuthGuard({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
-  const adminRoute = isAdminRoute(pathname);
-  const memberRoute = isMemberRoute(pathname);
+  const routeCapability = matchProductCapability(pathname);
+  const routeAllowed = !routeCapability || !user || canAccessProductCapability(routeCapability, {
+    role: user.role as ProductRole,
+    accessProfile: user.access_profile,
+    isDepartmentHead: user.is_department_head,
+    isClinicalReviewer: user.is_clinical_reviewer,
+  });
   const chatFirstOffChat =
     user?.access_profile === "chat_first" && !pathname.startsWith("/chat");
 
@@ -299,15 +284,12 @@ export function AuthGuard({ children }: { children: ReactNode }) {
       router.replace("/chat");
       return;
     }
-    // Role-based route guard: non-admin can't access admin pages
-    if (adminRoute && (!user || user.role !== "admin")) {
+    // Registry visibility improves the direct-route experience only. Every API
+    // request still passes the independent backend role/resource policy.
+    if (!routeAllowed) {
       router.replace(user ? "/" : "/login");
     }
-    // Member+ route guard: viewer can't access member pages
-    if (memberRoute && (!user || (ROLE_LEVEL[user.role] ?? 0) < 1)) {
-      router.replace(user ? "/" : "/login");
-    }
-  }, [adminRoute, memberRoute, chatFirstOffChat, loading, pathname, router, user]);
+  }, [chatFirstOffChat, loading, pathname, routeAllowed, router, user]);
 
   if (loading) {
     return (
@@ -317,15 +299,7 @@ export function AuthGuard({ children }: { children: ReactNode }) {
     );
   }
 
-  if (adminRoute && (!user || user.role !== "admin")) {
-    return (
-      <div className="flex h-screen items-center justify-center">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
-      </div>
-    );
-  }
-
-  if (memberRoute && (!user || (ROLE_LEVEL[user.role] ?? 0) < 1)) {
+  if (!routeAllowed) {
     return (
       <div className="flex h-screen items-center justify-center">
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />

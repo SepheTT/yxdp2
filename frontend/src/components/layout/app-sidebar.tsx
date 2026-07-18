@@ -20,7 +20,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { NavGroup } from './nav-group'
 import { buildSidebarData } from './sidebar-data'
-import { getFeatureFlags } from '@/lib/api'
+import { getFeatureFlagsResult } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
 import { useBranding } from '@/lib/branding-context'
 import type { SidebarData } from './types'
@@ -29,7 +29,7 @@ import { Button } from '@/components/ui/button'
 const ROLE_LABELS: Record<string, string> = {
   admin: '管理员',
   member: '成员',
-  viewer: '只读',
+  viewer: '只读用户',
 }
 
 export function AppSidebar() {
@@ -41,10 +41,13 @@ export function AppSidebar() {
   const [data, setData] = useState<SidebarData>(() =>
     buildSidebarData({ chatEnabled: false, studioEnabled: false, role })
   )
+  const [featureStatusUnknown, setFeatureStatusUnknown] = useState(false)
 
   useEffect(() => {
-    getFeatureFlags()
-      .then((flags) => {
+    getFeatureFlagsResult()
+      .then((result) => {
+        const flags = result.flags
+        setFeatureStatusUnknown(result.statusUnknown)
         setData(
           buildSidebarData({
             chatEnabled: flags.chat,
@@ -57,6 +60,7 @@ export function AppSidebar() {
         )
       })
       .catch(() => {
+        setFeatureStatusUnknown(true)
         setData(buildSidebarData({ chatEnabled: false, studioEnabled: false, role }))
       })
   }, [role])
@@ -108,6 +112,11 @@ export function AppSidebar() {
         </div>
       </SidebarHeader>
       <SidebarContent>
+        {featureStatusUnknown ? (
+          <div className="mx-2 mb-2 rounded-md border border-warning-border bg-warning-bg px-2.5 py-2 text-[11px] leading-4 text-warning-fg group-data-[collapsible=icon]:hidden">
+            部分功能开关状态暂时无法确认，当前使用安全默认设置。
+          </div>
+        ) : null}
         {data.navGroups.map((props) => (
           <NavGroup key={props.title} {...props} />
         ))}

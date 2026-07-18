@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   FolderOpen,
+  LayoutGrid,
   MessageSquare,
   Search,
   Sparkles,
@@ -89,6 +90,7 @@ export default function SearchPage() {
     chatBucket,
     fileBucket,
     skillBucket,
+    pageBucket,
     firstHref,
     totalResults,
     hasLoading,
@@ -129,10 +131,10 @@ export default function SearchPage() {
               <div className="space-y-1">
                 <h1 className="text-2xl font-semibold tracking-tight text-foreground">搜索能力、资料或对话</h1>
                 <p className="text-sm leading-6 text-muted-foreground">
-                  输入标题、名称或标识，快速找到常用入口和相关内容。
+                  输入标题、名称或标识，快速找到页面入口和相关内容。
                 </p>
                 <p className="text-xs leading-5 text-muted-foreground">
-                  只搜索对话标题、文件名、能力名称和标识，不搜索正文内容；对话范围为最近 50 条。
+                  页面入口来自能力注册表；内容只搜索对话标题、文件名、能力名称和标识，不搜索正文；对话范围为最近 50 条。
                 </p>
               </div>
             </div>
@@ -159,6 +161,7 @@ export default function SearchPage() {
               <Badge variant="outline">对话标题</Badge>
               <Badge variant="outline">文件名搜索</Badge>
               <Badge variant="outline">能力名称 / 标识</Badge>
+              <Badge variant="outline">页面与管理入口</Badge>
             </div>
           </div>
         </section>
@@ -179,6 +182,38 @@ export default function SearchPage() {
           />
         ) : (
           <div className="grid gap-4">
+            <ResultSection
+              title="页面与管理入口"
+              description="仅展示当前角色可达的产品页面和管理能力。"
+              count={pageBucket.items.length}
+              loading={pageBucket.loading}
+              error={pageBucket.error}
+            >
+              {pageBucket.items.length === 0 ? (
+                <div className="rounded-[10px] border border-dashed border-border px-3 py-4 text-sm text-muted-foreground">
+                  没有匹配的页面入口
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {pageBucket.items.map((entry) => (
+                    <Link
+                      key={entry.id}
+                      href={entry.route}
+                      className="flex items-start gap-3 rounded-[10px] border border-border-faint px-3 py-3 transition-colors hover:bg-secondary"
+                    >
+                      <div className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-[10px] border border-border bg-secondary text-muted-foreground">
+                        <LayoutGrid className="size-4" />
+                      </div>
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="truncate text-sm font-medium text-foreground">{entry.label}</div>
+                        <div className="truncate text-xs text-muted-foreground">{entry.description}</div>
+                      </div>
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </ResultSection>
+
             <ResultSection
               title="对话"
               description="搜索对话标题，点击后继续在原会话里查看上下文。"

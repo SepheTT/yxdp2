@@ -1,4 +1,8 @@
 import type { RunProgressState } from "@/lib/run-progress";
+import {
+  resolveFeatureFlagFetchFailure,
+  safeFeatureFlagDefaults,
+} from "@/lib/feature-flag-policies";
 
 /** @deprecated Use skill_ids instead of review_types for new code. */
 export type ReviewType =
@@ -5724,6 +5728,7 @@ export async function reloadNanobotConfig() {
 export type FeatureFlags = {
   chat: boolean;
   chat_artifacts: boolean;
+  default_agent_chat: boolean;
   mcp: boolean;
   skill_studio: boolean;
   studio_max_files: number;
@@ -5738,36 +5743,45 @@ export type FeatureFlags = {
   launch_contract_v2_infer: boolean;
   selected_skill_snapshot_v1: boolean;
   retry_inherit_snapshot: boolean;
+  kb_pdf_engine_router_enabled: boolean;
+  vlm_ocr_enabled: boolean;
   model_registry_enabled: "false" | "shadow" | "true";
 };
 
+const AUDITED_FLAG_DEFAULTS = safeFeatureFlagDefaults();
 const DEFAULT_FLAGS: FeatureFlags = {
-  chat: false,
-  chat_artifacts: false,
-  mcp: false,
-  skill_studio: false,
+  chat: AUDITED_FLAG_DEFAULTS.chat as boolean,
+  chat_artifacts: AUDITED_FLAG_DEFAULTS.chat_artifacts as boolean,
+  default_agent_chat: AUDITED_FLAG_DEFAULTS.default_agent_chat as boolean,
+  mcp: AUDITED_FLAG_DEFAULTS.mcp as boolean,
+  skill_studio: AUDITED_FLAG_DEFAULTS.skill_studio as boolean,
   studio_max_files: 8,
-  scheduler: false,
-  skill_market: false,
-  general_engine: false,
-  system_kb_tab: false,
-  product_registry_v1: true,
-  product_registry_llm_intent: false,
-  clinical_table_batch: true,
-  launch_input_validator: false,
-  launch_contract_v2_infer: false,
-  selected_skill_snapshot_v1: false,
-  retry_inherit_snapshot: false,
-  model_registry_enabled: "false",
+  scheduler: AUDITED_FLAG_DEFAULTS.scheduler as boolean,
+  skill_market: AUDITED_FLAG_DEFAULTS.skill_market as boolean,
+  general_engine: AUDITED_FLAG_DEFAULTS.general_engine as boolean,
+  system_kb_tab: AUDITED_FLAG_DEFAULTS.system_kb_tab as boolean,
+  product_registry_v1: AUDITED_FLAG_DEFAULTS.product_registry_v1 as boolean,
+  product_registry_llm_intent: AUDITED_FLAG_DEFAULTS.product_registry_llm_intent as boolean,
+  clinical_table_batch: AUDITED_FLAG_DEFAULTS.clinical_table_batch as boolean,
+  launch_input_validator: AUDITED_FLAG_DEFAULTS.launch_input_validator as boolean,
+  launch_contract_v2_infer: AUDITED_FLAG_DEFAULTS.launch_contract_v2_infer as boolean,
+  selected_skill_snapshot_v1: AUDITED_FLAG_DEFAULTS.selected_skill_snapshot_v1 as boolean,
+  retry_inherit_snapshot: AUDITED_FLAG_DEFAULTS.retry_inherit_snapshot as boolean,
+  kb_pdf_engine_router_enabled: AUDITED_FLAG_DEFAULTS.kb_pdf_engine_router_enabled as boolean,
+  vlm_ocr_enabled: AUDITED_FLAG_DEFAULTS.vlm_ocr_enabled as boolean,
+  model_registry_enabled: AUDITED_FLAG_DEFAULTS.model_registry_enabled as "false" | "shadow" | "true",
 };
-const FEATURE_FLAGS_STALE_MS = 5 * 60 * 1000;
-let featureFlagsCache: { flags: FeatureFlags; expiresAt: number } | null = null;
+const FEATURE_FLAGS_FRESH_MS = 5 * 60 * 1000;
+const FEATURE_FLAGS_LAST_KNOWN_GOOD_MS = 24 * 60 * 60 * 1000;
+let featureFlagsCache: { flags: FeatureFlags; expiresAt: number; staleUntil: number } | null = null;
 let featureFlagsInflight: Promise<FeatureFlagsFetchResult> | null = null;
 
 export type FeatureFlagsFetchResult = {
   flags: FeatureFlags;
   available: boolean;
   fromCache: boolean;
+  statusUnknown: boolean;
+  source: "fresh" | "last_known_good" | "safe_default";
 };
 
 type ChatFeatureUnavailableContext = "login" | "enter";
@@ -5791,13 +5805,20 @@ async function fetchFeatureFlagsFromApi(): Promise<FeatureFlags> {
   if (!resp.ok) {
     throw new Error(`failed to load feature flags: ${resp.status}`);
   }
-  return resp.json();
+  const payload = await resp.json();
+  return { ...DEFAULT_FLAGS, ...payload };
 }
 
 export async function getFeatureFlagsResult(): Promise<FeatureFlagsFetchResult> {
   const now = Date.now();
   if (featureFlagsCache && featureFlagsCache.expiresAt > now) {
-    return { flags: featureFlagsCache.flags, available: true, fromCache: true };
+    return {
+      flags: featureFlagsCache.flags,
+      available: true,
+      fromCache: true,
+      statusUnknown: false,
+      source: "fresh",
+    };
   }
   if (featureFlagsInflight) {
     return featureFlagsInflight;
@@ -5806,17 +5827,29 @@ export async function getFeatureFlagsResult(): Promise<FeatureFlagsFetchResult> 
   const staleCache = featureFlagsCache;
   featureFlagsInflight = fetchFeatureFlagsFromApi()
     .then((flags) => {
+      const fetchedAt = Date.now();
       featureFlagsCache = {
         flags,
-        expiresAt: Date.now() + FEATURE_FLAGS_STALE_MS,
+        expiresAt: fetchedAt + FEATURE_FLAGS_FRESH_MS,
+        staleUntil: fetchedAt + FEATURE_FLAGS_LAST_KNOWN_GOOD_MS,
       };
-      return { flags, available: true, fromCache: false };
+      return {
+        flags,
+        available: true,
+        fromCache: false,
+        statusUnknown: false,
+        source: "fresh" as const,
+      };
     })
     .catch(() => {
-      if (staleCache) {
-        return { flags: staleCache.flags, available: true, fromCache: true };
-      }
-      return { flags: DEFAULT_FLAGS, available: false, fromCache: false };
+      const fallback = resolveFeatureFlagFetchFailure(staleCache, DEFAULT_FLAGS, Date.now());
+      return {
+        flags: fallback.flags,
+        available: false,
+        fromCache: fallback.fromCache,
+        statusUnknown: true,
+        source: fallback.source,
+      };
     })
     .finally(() => {
       featureFlagsInflight = null;
@@ -5834,6 +5867,8 @@ export function peekFeatureFlagsResult(): FeatureFlagsFetchResult | null {
     flags: featureFlagsCache.flags,
     available: true,
     fromCache: true,
+    statusUnknown: false,
+    source: "fresh",
   };
 }
 
@@ -5857,7 +5892,7 @@ export async function getFeatureFlagsServerSide(): Promise<FeatureFlags> {
     const base = (process.env.API_INTERNAL_URL ?? process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8000/api/v1").replace(/\/$/, "");
     const resp = await fetch(`${base}/features`, { cache: "no-store" });
     if (!resp.ok) return DEFAULT_FLAGS;
-    return resp.json();
+    return { ...DEFAULT_FLAGS, ...(await resp.json()) };
   } catch {
     return DEFAULT_FLAGS;
   }
@@ -7150,6 +7185,7 @@ export type UserItem = {
   access_profile_repaired?: boolean;
   department: string | null;
   is_department_head: boolean;
+  is_clinical_reviewer: boolean;
   is_active: boolean;
   created_at: string | null;
 };
@@ -7170,6 +7206,8 @@ export type CreateUserPayload = {
   email?: string;
   department?: string;
   is_department_head?: boolean;
+  is_clinical_reviewer?: boolean;
+  clinical_reviewer_reason?: string;
 };
 
 export type UpdateUserPayload = {
@@ -7208,6 +7246,16 @@ export async function createUser(payload: CreateUserPayload): Promise<UserItem> 
 export async function updateUser(userId: string, payload: UpdateUserPayload): Promise<UserItem> {
   return requestJson<UserItem>(`/users/${userId}`, {
     method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function setClinicalReviewer(
+  userId: string,
+  payload: { granted: boolean; reason: string },
+): Promise<UserItem> {
+  return requestJson<UserItem>(`/users/${userId}/clinical-reviewer`, {
+    method: "POST",
     body: JSON.stringify(payload),
   });
 }

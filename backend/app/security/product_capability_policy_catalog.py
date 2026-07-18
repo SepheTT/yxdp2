@@ -1,0 +1,20 @@
+"""Audit-only references for frontend capability-to-backend policy parity.
+
+This catalog is not imported by production authorization code and never grants
+access. The real security boundary remains ``require_role`` plus the existing
+resource/owner/department policies used by each API.
+"""
+
+BACKEND_POLICY_REFERENCE_CATALOG: dict[str, dict[str, str]] = {
+    "public": {"minimum_role": "public", "evidence": "backend/app/api/v1/auth.py"},
+    "authenticated_viewer": {"minimum_role": "viewer", "evidence": "backend/app/api/deps.py::get_current_user"},
+    "authenticated_member": {"minimum_role": "member", "evidence": "backend/app/api/deps.py::require_role(member)"},
+    "authenticated_admin": {"minimum_role": "admin", "evidence": "backend/app/api/deps.py::require_role(admin)"},
+    "viewer_resource_acl": {"minimum_role": "viewer", "evidence": "backend/app/services/*_access_policy.py"},
+    "member_resource_acl": {"minimum_role": "member", "evidence": "backend/app/services/visibility_policy.py"},
+    "member_department_acl": {"minimum_role": "member", "evidence": "backend/app/api/v1/kb_submissions.py"},
+    "member_owner_clinical_acl": {"minimum_role": "member", "evidence": "backend/app/api/v1/rule_assets.py"},
+    "admin_resource_acl": {"minimum_role": "admin", "evidence": "backend/app/api/deps.py::require_role(admin)"},
+    "admin_or_skill_editor_acl": {"minimum_role": "member", "evidence": "backend/app/api/v1/skills.py"},
+    "admin_ui_member_read_api": {"minimum_role": "member", "evidence": "backend/app/api/v1/skill_platform.py"},
+}

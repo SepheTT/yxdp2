@@ -129,8 +129,10 @@ test("home page does not expose admin-only studio child routes to members", () =
     "expected recent work edit/flow cards to be admin-only",
   );
   assert(
-    studioHomeSource.includes('isAdmin\n                          ? "搜索、运行、编辑已有 Skill；临床方法工作台也归在维护入口下。"') &&
-      studioHomeSource.includes('"搜索并运行已有 Skill。结构化编辑和临床方法维护由管理员处理。"'),
+    studioHomeSource.includes('? "搜索、运行、编辑已有能力。"') &&
+      studioHomeSource.includes(': "搜索并运行已有能力。"') &&
+      studioHomeSource.includes('{isAdmin ? (') &&
+      studioHomeSource.includes('临床方法工作台'),
     "expected member management copy not to advertise editor/chart routes",
   );
   assert(
