@@ -1,247 +1,226 @@
 # yxdp2 v2.1 架构总览
 
+> 架构硬决策以 [`architecture-decisions.md`](./architecture-decisions.md) 为唯一权威来源。本文只说明产品目标、最小闭环、实施门禁和页面方向，不重复维护完整决策。
+
 ## 1. 最终定位
 
 yxdp2 是面向医院或企业私有化独立部署的 AI 工作平台。
 
-目标是在现有 Skill、Method、Runtime、Knowledge、Chat、Run 和 Artifact 能力之上，形成面向业务人员的产品体验，而不是建设多租户 SaaS 或重新发明一套执行平台。
+产品目标：
 
-本版架构已经完成关键决策冻结：
+> 在现有 Skill、Skill Version、Method、Evidence-constrained Runtime、Knowledge、Chat、Run 和 Artifact 基础上，为普通业务用户提供少量、可信、可执行、可追溯的业务 Agent。
 
-- 一套部署只服务一家医院或企业；
-- Department 继续承担真实组织上下文和已有资源边界；
-- Agent 是普通用户看到的业务化产品视图；
-- Skill/Skill Version 是唯一正式能力和版本载体；
-- 一个 Agent 对应一个 Published Skill；
-- Agent 不拥有独立于 Skill 的审批、发布、停用或版本生命周期；
-- 多能力确定性编排统一由现有 Workflow Skill 表达；
-- 不新增 Agent、Organization、Workspace、Membership、通用 Task、Run、Artifact 领域表；
-- Method Distillation + Evidence-constrained Runtime 是不可破坏的核心。
+不是目标：
 
-## 2. 已确认的业务前提
+- 多租户 SaaS；
+- Organization/Workspace/Membership 领域模型；
+- 重建 Runtime；
+- 重新设计一套权限；
+- 物理合并 Run、Task、Artifact；
+- 自主多 Agent 系统。
 
-### 2.1 单机构私有化部署
+## 2. 对上一版的硬判断
 
-不存在同一套部署服务多家医院的需求，因此不新增：
+### 正确
 
-```text
-organizations
-organization_members
-organization_id
-Organization Switcher
-```
-
-医院名称、Logo、系统标题和品牌属于部署配置或系统设置。
-
-`external_tenants` 继续只表示外部 API 接入方隔离，不代表医院主体。
-
-### 2.2 Department 是现有业务边界
-
-当前代码已经具备：
-
-- User 的 `department`；
-- `is_department_head`；
-- Department 管理 API；
-- 文件和知识的 `department_id`；
-- system、department、personal 知识范围；
-- Run 读取中的部门和部门负责人权限判断。
-
-因此不新增 Workspace 作为第二套资源边界。
-
-### 2.3 Agent 决策已经冻结
-
-已确认：
-
-1. 同一个 Skill 不需要发布为多个业务 Agent；
-2. Agent 不需要独立于 Skill 的审批和生命周期；
-3. 不存在现有 Workflow Skill 无法表达的确定性多 Skill 流程。
-
-因此：
-
-```text
-Agent = Published Skill 的业务化投影
-Agent lifecycle = Skill lifecycle
-Multi-capability orchestration = Workflow Skill
-```
-
-本架构不规划 `agents`、`agent_versions`、`agent_skills` 表。
-
-## 3. 对上一版的硬判断
-
-### 正确部分
-
-- 产品应从面向技术人员的 Skill Platform 演进为业务 AI 工作平台；
-- 普通用户应使用 Agent，而不是理解 Prompt、Runtime、Workflow、Tool Policy；
-- 页面需要 Chat、文件输入、执行进度、证据、产物和历史；
-- 必须渐进迁移并复用现有执行链路。
+- Agent 是普通用户看到的业务入口；
+- Skill/Skill Version 是正式执行能力；
+- 页面应保留 Chat、文件、运行进度、证据、产物和历史；
+- 应渐进复用现有 Runtime、Workflow、Chat 和 Evidence 链路。
 
 ### 过度设计
 
-- Organization → Workspace → Membership 的 SaaS 模型；
-- Workspace 作为数据库实体和资源边界；
-- 在验证产品价值前重构身份权限；
-- 新建通用 Task、Run、Artifact 表；
-- 新建独立 Agent 生命周期；
-- 第一阶段设计多 Agent 或自由多 Skill 组合。
+- Organization → Workspace → Membership；
+- Workspace 作为第二套资源和权限边界；
+- Agent 独立持久化和独立生命周期；
+- 通用 Task、Run、Artifact 主表；
+- 第一阶段支持动态多 Skill Agent。
 
-### 与现有代码重复或冲突
+### 第二轮 Review 发现的真实缺口
 
-- Membership 与 User/Role/Department 重复；
-- Workspace 与 Department、owner、visibility、知识范围重复；
-- 新 Task 与 `scheduled_tasks` 及一次 Run 语义冲突；
-- 新 Run 与 review/general/chat/external Run 及 `/skill-runs` 冲突；
-- 新 Artifact 与现有多条产物链路冲突；
-- 独立 Agent 表会复制 Skill 的身份、版本、发布、权限和运行配置。
+- Published Skill 不等于可以直接展示的业务 Agent；
+- 当前没有可靠的业务名称、简介、场景和产品分类唯一来源；
+- 当前 Skill 权限不存在普通成员的同 Department 分发；
+- Agent 版本不能自行取 latest Published Version；
+- Case Workspace 现有页面携带动态伴随 Skill 行为；
+- 各 Runtime 的版本、Method、Evidence 和 Artifact 字段来源不一致；
+- Feature Flag、回滚和 WorkContext 安全边界此前未形成可执行契约。
 
-## 4. 最小核心模型
+## 3. 本版冻结的最小模型
 
-### 4.1 真实持久化对象
+### 3.1 持久化对象
 
 ```text
 User ───────────── Department
- │                       │
- │                       └── Department Knowledge / Resources
+ │                     │
+ │                     ├── Department Knowledge
+ │                     └── Department-visible Runs/Artifacts（按现有权限）
  │
- ├── Role / Access Profile / Capability Flags
  ├── Personal Files / Knowledge
  ├── Chat Sessions
  ├── Scheduled Tasks
- └── Existing Runs
+ └── Existing Physical Runs
 
 Skill
+ ├── agent_product_profile_json  ← 轻量产品元数据
  └── Skill Version
-      ├── Method Version / Source / Compile Hash
+      ├── Method Version / Compile Hash
       ├── Runtime / Workflow / Tool Authority
       ├── Launch Contract / Entry Shell
-      ├── Knowledge Bindings
-      ├── Output Contract
-      └── Evidence Configuration
-
-Skill Version + User Context + Input
- └── Existing Runtime
-      └── Existing Physical Run
-           ├── Audit / Evidence Trace
-           └── Existing Artifact Implementation
+      ├── Output Object Types
+      └── Knowledge Bindings
 ```
 
-### 4.2 产品读取模型，不新增表
+### 3.2 产品读取对象
 
 ```text
-AgentSummary / AgentDetail
- = accessible Published Skill
- + resolved Published Skill Version
- + business-facing metadata
- + readiness
+Agent
+ = agent_key(skill_id)
+ + valid Product Profile
+ + resolve_runtime_policy result
+ + resolved Skill Version Contract
 
-AgentWorkspace
- = AgentDetail
- + existing Chat or Case Workspace
- + Execution Timeline
- + Artifact / Evidence
+Agent Workspace
+ = Agent Context
+ + existing Chat or Case execution shell
+ + single-Skill enforcement
+ + Progress / Evidence / Artifact
 
 WorkContext
- = Current User
- + Department
- + Permissions
- + Agents
- + Knowledge
- + Recent Runs / Artifacts
-
-ExecutionSummary / ExecutionTimeline
- = adapters over existing run implementations
-
-ArtifactReference
- = adapters over existing artifact implementations
+ = independently authorized section summaries
 ```
 
-## 5. Workspace 最终定义
+## 4. Agent Exposure 最短方案
 
-“工作区”只表示前端聚合视图：
-
-> 当前用户在其个人和部门权限范围内，可使用的 Agent、知识、任务、运行和产物。
-
-工作区：
-
-- 没有独立数据库表；
-- 没有 `workspace_id`；
-- 不拥有资源；
-- 不参与权限判断；
-- 不需要成员管理；
-- 不提供 Workspace Switcher。
-
-管理员跨部门查看使用页面级 Department Filter，不切换身份。
-
-## 6. Agent 最终定义
-
-### 6.1 一对一产品投影
+不新增 Agent 表，但在 `skills` 增加：
 
 ```text
-one Agent
-  ↔ one Published Skill
-       ↔ one resolved Published Skill Version per launch
+agent_product_profile_json JSONB NULL
 ```
 
-Agent 的价值是把底层能力翻译成业务语言：
+Product Profile 只保存：
 
-- 名称和用途；
-- 适用/不适用场景；
-- 输入要求和示例；
-- 知识范围；
-- 输出类型；
-- 当前可运行性；
-- 证据、下载和追溯说明。
+- `agent_enabled`；
+- 业务展示名称；
+- 简介；
+- 使用场景；
+- 产品分类；
+- 标签。
 
-### 6.2 生命周期
+输入、输出、文件类型、Entry Shell 和 Runtime 必须从经 `resolve_runtime_policy` 解析出的 Skill Version Contract 获取。
+
+准入原则：
 
 ```text
-Skill draft      → 不进入 Agent 目录
-Skill published  → readiness 通过后 Agent 可用
-Skill archived   → Agent 停用，历史 Run 仍可读
-Skill drift/error→ Agent 不可用并展示原因
+Published Skill
++ valid Product Profile
++ existing visibility authorization
++ resolve_runtime_policy.can_run
++ valid resolved contracts
+= visible Agent
 ```
 
-不存在独立 Agent Draft、Published、Disabled、Version 状态。
+缺 Profile、Profile 非法、Contract 不完整或 Runtime 不可用时，不进入普通用户目录；禁止自动编造业务文案。
 
-### 6.3 多能力编排
+首批目录只人工启用 3 个试点 Agent，最多不超过 5 个。
 
-需要多个底层能力时，必须建成一个正式的 Workflow Skill，由 Skill Version 固定编排、输入、工具、输出、Method 和 Evidence 约束。
+## 5. Department 的准确边界
 
-Agent 层不临时组合多个 Skill，不维护 `agent_skills`，不承担编排职责。
+v2.1 不支持 Department Agent。
 
-## 7. Knowledge、Task、Run、Artifact 决策
-
-### Knowledge
-
-继续使用 system、department、personal 以及 Skill KB Binding。
-
-有效知识范围：
+当前 Agent 分发范围只使用真实 Skill visibility：
 
 ```text
-User Authorized Scope
-∩ Department Boundary
-∩ Skill Allowed Scope
-∩ Current Session Selection
+system
+shared
+user
 ```
 
-Agent 只能缩小权限，不能扩大权限。
+Department 继续用于：
 
-### Task
+- Department Knowledge；
+- Run 和 Artifact 的现有部门访问；
+- Department Head 的现有读取能力；
+- WorkContext 部门摘要。
 
-“任务”是产品导航术语，不是新领域实体：
+不得将 Knowledge 或 Run 的 `department_id` 推导为 Skill/Agent 分发权限。
 
-- 人工执行由 Run 表达；
-- 定时定义由 `scheduled_tasks` 表达；
-- Default Agent 的 run-local task plan 只属于一次运行内部状态。
+## 6. 唯一版本解析
 
-### Run
+Agent 列表、详情、启动和诊断必须共用：
 
-不物理合并 Run 表。继续以 `/skill-runs` 和服务 Adapter 建立统一读取体验。
+```text
+skill_runtime_policy.resolve_runtime_policy
+```
 
-### Artifact
+`agent_key` 明确等于 `skill_id`。
 
-不新增通用 Artifact 表。定义统一 `ArtifactReference`，映射现有 review、general、chat/session、external 产物。
+不得：
 
-## 8. 产品导航
+- 自行查询 latest Published Version；
+- 忽略用户安装版本；
+- 忽略 system pin；
+- 忽略 bundle/runtime readiness；
+- 用当前版本回填历史 Run。
+
+Run 创建时的 resolver 结果是最终权威版本。
+
+## 7. Agent Workspace 单 Skill 边界
+
+Agent 启动请求必须带：
+
+```text
+launch_source = agent
+agent_key = skill_id
+```
+
+此模式下：
+
+- 隐藏 Case Workspace 的“组合运行能力”；
+- 强制 `skill_ids=[]`；
+- 后端拒绝非空伴随 Skill；
+- 多能力流程只能启动一个正式 Workflow Skill。
+
+## 8. Run、Artifact 与可追溯性
+
+不物理合并 Run 和 Artifact。
+
+统一读取必须诚实保留：
+
+- `source_kind`；
+- 原始物理对象和权限函数；
+- 原始状态；
+- Canonical 状态；
+- 字段来源；
+- 字段可用性。
+
+Canonical 状态包含：
+
+```text
+enqueueing
+queued
+running
+cancel_requested
+success
+partial_failed
+blocked
+failed
+cancelled
+```
+
+历史字段缺失时返回：
+
+```text
+value = null
+availability = legacy_unavailable | unsupported | partial
+reason_code = stable code
+```
+
+不得用当前 Skill Version、Method、Evidence 或 Product Profile伪造历史完整性。
+
+## 9. 页面与导航
+
+目标导航保留：
 
 ```text
 工作台
@@ -253,55 +232,56 @@ AI 应用中心
 管理中心
 ```
 
-- **工作台**：快捷启动、最近任务、最近产物和异常提醒；
-- **工作区**：个人/部门工作聚合视图；
-- **智能体**：Published Skill 的业务化目录、详情和运行入口；
-- **知识**：个人资料、部门资料和知识使用入口；
-- **任务**：运行记录与计划执行；
-- **AI 应用中心**：院内可用能力的安装和启用入口，不建设公网生态；
-- **管理中心**：Skill/Method、KB、用户、部门、模型、审计和外部 API。
+含义：
 
-Skill Studio、Method Studio、Prompt、Runtime 等技术页面只进入管理中心。
+- 工作台：常用 Agent、最近运行和结果；
+- 工作区：当前个人/部门摘要，不是 Workspace 实体；
+- 智能体：当前已授权、已准入、可启动的 Agent；
+- AI 应用中心：尚未安装或待启用的产品能力；
+- 管理中心：Skill、Method、Product Profile、KB、权限、审计和诊断。
 
-## 9. 最短价值闭环
+不提供 Workspace Switcher 或 Organization Switcher。
+
+## 10. 实施前置门禁
+
+Epic 001 编码前必须完成 Phase 0：
+
+1. Agent Product Profile Schema 和发布校验设计；
+2. 真实数据审计：Profile、visibility、Published Version、pin、Contract；
+3. Runtime Matrix；
+4. 稳定 reason code；
+5. 单 Skill Agent Workspace 请求契约；
+6. Feature Flag、监控和回滚机制；
+7. WorkContext PHI、分页、限量和失败隔离；
+8. 选定一个 Chat、一个 Case、一个 Workflow Skill 作为实际试点。
+
+上述产物未审核通过，不得开始 Agent 页面或 Agent Projection API。
+
+## 11. 最短价值闭环
 
 ```text
-用户选择业务 Agent
- → 输入文字或文件
- → 系统解析到具体 Published Skill Version
- → 按既定 Method、KB、Tool Policy 和 Runtime 执行
- → 展示真实进度、证据状态和失败原因
- → 生成可预览、可下载、可追溯的结果
- → 历史 Run 保留 Skill Version、Method、Evidence 和 Audit
+管理员为一个已发布 Skill 补齐 Product Profile 并启用曝光
+  → 系统用 resolve_runtime_policy 验证真实可运行版本
+  → 用户在智能体目录只看到已授权、已准入 Agent
+  → 用户进入单 Skill Agent Workspace
+  → 输入文字或文件
+  → 现有 Runtime 执行
+  → 显示真实进度、Evidence 和 Artifact
+  → Run 保存启动时 Product Profile 与版本快照
+  → 历史字段缺失时诚实降级
 ```
 
-## 10. 非目标与硬边界
+## 12. 非目标
 
-v2.1 不做：
+本阶段不做：
 
-- 多组织、多租户 SaaS；
-- Organization、Membership、Workspace 持久化；
-- Agent、Agent Version、Agent Skill 持久化；
-- Agent 独立生命周期；
-- Agent 层多 Skill 编排；
-- 身份权限体系重写；
-- Task/Run/Artifact 物理统一；
-- 主知识库存储迁移；
-- 多 Agent 自治系统；
-- 公网 Agent Marketplace；
-- 一次性重写全部前端路由；
-- 破坏 Method、Evidence、Audit 或历史可复现性的实现。
-
-若未来业务事实发生根本变化，必须重新提出架构 RFC，不能在实现过程中自行扩张。
-
-## 11. 实施顺序
-
-1. 冻结现状清单和产品读取契约；
-2. 建立 Agent Projection API；
-3. 建立 Agent 目录和详情；
-4. 复用 Chat/Skill Workspace 完成 Agent 使用闭环；
-5. 完善统一 Execution Timeline 与 ArtifactReference；
-6. 建立 WorkContext 聚合视图；
-7. 整理知识、任务、AI 应用中心和管理中心导航。
-
-整个实施过程中不新增 Agent 或 Workspace 领域实体。
+- Department Agent；
+- Agent 表或 Agent 写 API；
+- 一个 Skill 对应多个 Agent；
+- Agent 独立审批/发布/停用；
+- Agent 动态组合 Skill；
+- Run/Artifact 物理统一；
+- 公网 Marketplace；
+- 全量 268 个 Published Skill 自动进入 Agent 目录；
+- 自动生成或猜测 Product Profile；
+- 在 Runtime Matrix 完成前承诺所有历史 Run 完整可复现。
