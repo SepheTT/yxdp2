@@ -1,6 +1,10 @@
 # yxdp2 v2.1 前端产品与改造方案
 
 > Canonical decisions: [`architecture-decisions.md`](./architecture-decisions.md)
+>
+> UI/UX 导航归组、角色可见性、现有能力保全、交互细节和验收门禁见
+> [`ui-ux-capability-preservation-plan.md`](./ui-ux-capability-preservation-plan.md)。该文件细化本文第 2、6—14 节，
+> 不改变 `architecture-decisions.md` 的 Canonical 决策。
 
 ## 1. 目标
 
