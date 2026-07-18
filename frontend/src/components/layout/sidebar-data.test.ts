@@ -80,7 +80,7 @@ test("external APIs item is shown for admins in platform config group", () => {
   assert(
     "items" in platformManagement! &&
       Array.isArray(platformManagement!.items) &&
-      platformManagement!.items.some((item) => item.title === "租户管理" && item.url === "/external-tenants"),
+      platformManagement!.items.some((item) => item.title === "API 调用方" && item.url === "/external-tenants"),
   );
 });
 
@@ -91,7 +91,7 @@ test("external APIs item is hidden for members", () => {
     role: "member",
   });
   assert(!nestedTitles(data).includes("外部 API"));
-  assert(!nestedTitles(data).includes("租户管理"));
+  assert(!nestedTitles(data).includes("API 调用方"));
 });
 
 test("studio sidebar item routes members directly to chat-first creation", () => {
@@ -102,7 +102,7 @@ test("studio sidebar item routes members directly to chat-first creation", () =>
   });
   const lab = data.navGroups.find((group) => group.title === "实验室");
   assert(Boolean(lab), "expected lab group");
-  const studio = lab?.items.find((item) => item.title === "创作中心");
+  const studio = lab?.items.find((item) => item.title === "创建智能体能力");
   assert(Boolean(studio), "expected studio item");
   assert(studio?.url === "/skill-studio/ai-create", "expected member studio link to ai-create");
 });
@@ -118,6 +118,39 @@ test("studio sidebar item keeps admins on the full studio console", () => {
   const studio = lab?.items.find((item) => item.title === "创作中心");
   assert(Boolean(studio), "expected studio item");
   assert(studio?.url === "/skill-studio", "expected admin studio link to full studio");
+});
+
+test("member responsibilities expose KB submissions and rule assets", () => {
+  const data = buildSidebarData({ chatEnabled: true, studioEnabled: true, role: "member" });
+  const responsibilities = data.navGroups.find((group) => group.title === "职责与治理");
+  assert(Boolean(responsibilities), "expected responsibilities group");
+  assert(Boolean(responsibilities?.items.some((item) => item.url === "/kb-submissions")));
+  assert(Boolean(responsibilities?.items.some((item) => item.url === "/rule-assets")));
+});
+
+test("capability matrix is never exposed to members", () => {
+  const data = buildSidebarData({
+    chatEnabled: true,
+    studioEnabled: true,
+    productRegistryEnabled: true,
+    role: "member",
+  });
+  assert(!nestedTitles(data).includes("能力矩阵"));
+});
+
+test("admin management directory includes Phase 0 preserved capabilities", () => {
+  const data = buildSidebarData({ chatEnabled: true, studioEnabled: true, productRegistryEnabled: true, role: "admin" });
+  const all = nestedTitles(data);
+  for (const title of ["发布中心", "沙箱测试", "规则工作台", "能力包", "类型治理", "能力目录治理"]) {
+    assert(all.includes(title), `missing ${title}`);
+  }
+});
+
+test("admin responsibility shortcuts are not duplicated inside platform management", () => {
+  const data = buildSidebarData({ chatEnabled: true, studioEnabled: true, role: "admin" });
+  for (const title of ["资料提交与审批", "规则工作台"]) {
+    assert(nestedTitles(data).filter((item) => item === title).length === 1, `duplicated ${title}`);
+  }
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

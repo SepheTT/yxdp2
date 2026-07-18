@@ -85,7 +85,9 @@ class TestAuthAccessProfileResponses(unittest.TestCase):
 
     @patch("app.api.v1.auth.get_user_by_id")
     def test_me_returns_access_profile(self, mock_get_user_by_id):
-        mock_get_user_by_id.return_value = _user_row(access_profile="chat_first")
+        row = _user_row(access_profile="chat_first")
+        row["is_clinical_reviewer"] = True
+        mock_get_user_by_id.return_value = row
         client = _make_auth_client(
             user=CurrentUser(
                 user_id="user-1",
@@ -100,6 +102,7 @@ class TestAuthAccessProfileResponses(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["data"]["access_profile"], "chat_first")
+        self.assertTrue(response.json()["data"]["is_clinical_reviewer"])
 
 
 class TestUsersAccessProfileValidation(unittest.TestCase):
@@ -130,6 +133,19 @@ class TestUsersAccessProfileValidation(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["data"]["access_profile"], "chat_first")
         self.assertEqual(mock_create_user.call_args.kwargs["access_profile"], "chat_first")
+
+    def test_create_clinical_reviewer_requires_meaningful_reason(self):
+        response = self.client.post(
+            "/users",
+            json={
+                "username": "reviewer-user",
+                "password": "secret123",
+                "role": "member",
+                "is_clinical_reviewer": True,
+                "clinical_reviewer_reason": " x ",
+            },
+        )
+        self.assertEqual(response.status_code, 400)
 
     @patch("app.api.v1.users.get_user_by_id")
     @patch("app.api.v1.users.create_user", return_value="user-1")
@@ -242,6 +258,24 @@ class TestUsersAccessProfileValidation(unittest.TestCase):
         self.assertIn("INSERT INTO permission_grant_audit", mock_execute.call_args_list[1].args[1])
         self.assertEqual(mock_execute.call_args_list[1].args[2][2], "clinical_reviewer")
         self.assertTrue(mock_execute.call_args_list[1].args[2][4])
+
+    @patch("app.api.v1.users.get_user_by_id")
+    def test_clinical_reviewer_grant_requires_reason(self, mock_get_user_by_id):
+        mock_get_user_by_id.return_value = _user_row()
+        response = self.client.post(
+            "/users/user-1/clinical-reviewer",
+            json={"granted": True, "reason": ""},
+        )
+        self.assertEqual(response.status_code, 422)
+
+    @patch("app.api.v1.users.get_user_by_id")
+    def test_viewer_cannot_receive_clinical_reviewer_capability(self, mock_get_user_by_id):
+        mock_get_user_by_id.return_value = _user_row(role="viewer")
+        response = self.client.post(
+            "/users/user-1/clinical-reviewer",
+            json={"granted": True, "reason": "clinical sign-off duty"},
+        )
+        self.assertEqual(response.status_code, 400)
 
     @patch("app.api.v1.users.fetch_all")
     @patch("app.api.v1.users.fetch_one")

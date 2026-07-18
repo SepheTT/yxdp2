@@ -90,7 +90,7 @@ backend/.venv_old_39/
 
 # Build-time artifacts
 backend/docker-cli-bin
-releases/
+/releases/
 
 # Local DB / artifact backups produced by scripts/backup_skill_version.py etc.
 backups/

@@ -184,20 +184,20 @@ const BLOCKER_MESSAGE_CN: Record<string, string> = {
   EXTERNAL_INTERFACE_UNSUPPORTED: "当前开放 API 契约还没有可用适配器支持。",
   ADAPTER_NOT_IMPLEMENTED: "当前适配器还没有实现。",
   EXECUTION_PROFILE_MISMATCH: "单 PDF 病历质控开放 API 需要 medical_strict 执行 profile。",
-  FACADE_USER_NOT_FOUND: "该租户尚未完成外部 API 租户或 facade 用户配置。",
-  FACADE_USER_INACTIVE: "该租户的 facade 用户未启用。",
-  FACADE_USER_VALIDATION_FAILED: "该租户的 facade 用户还没有准备好。",
-  GENERAL_SKILL_INSTALL_VALIDATION_FAILED: "该租户的 facade 用户还不能运行这个通用技能。",
-  SKILL_INSTALL_REQUIRED: "该租户的 facade 用户还没有安装这个技能。",
+  FACADE_USER_NOT_FOUND: "该调用方尚未完成外部 API 访问身份配置。",
+  FACADE_USER_INACTIVE: "该调用方的访问身份未启用。",
+  FACADE_USER_VALIDATION_FAILED: "该调用方的访问身份还没有准备好。",
+  GENERAL_SKILL_INSTALL_VALIDATION_FAILED: "该调用方的访问身份还不能运行这个通用技能。",
+  SKILL_INSTALL_REQUIRED: "该调用方的访问身份还没有安装这个技能。",
   CASE_REVIEW_KB_ALLOWLIST_REQUIRED: "创建临床开放 API 配置前，需要在“创建与测试”中确认开放 API 可用知识库文档范围。",
-  EXTERNAL_SKILL_ID_ALREADY_EXPOSED: "该租户下已有一个 active 开放配置使用了这个建议的外部技能 ID。",
+  EXTERNAL_SKILL_ID_ALREADY_EXPOSED: "该调用方下已有一个 active 开放配置使用了这个建议的外部技能 ID。",
 };
 
 const BLOCKER_TITLE_CN: Record<string, string> = {
   EXTERNAL_PROFILE_NOT_MATERIALIZED: "需要准备开放 API",
-  FACADE_USER_NOT_FOUND: "租户未准备",
-  FACADE_USER_INACTIVE: "租户未启用",
-  FACADE_USER_VALIDATION_FAILED: "租户未准备",
+  FACADE_USER_NOT_FOUND: "调用方未准备",
+  FACADE_USER_INACTIVE: "调用方未启用",
+  FACADE_USER_VALIDATION_FAILED: "调用方未准备",
   CASE_REVIEW_KB_ALLOWLIST_REQUIRED: "需要确认开放 API 可用知识库文档",
 };
 
@@ -664,7 +664,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
       setApiKeyNotice(result.api_key?.message || null);
       toast.success("开放 API 配置已创建");
       if (result.api_key?.reuse_existing) {
-        toast.info("该租户已有可用 API key；只有需要新的明文 key 时才需要轮换。");
+        toast.info("该调用方已有可用 API key；只有需要新的明文 key 时才需要轮换。");
       }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "创建开放配置失败");
@@ -798,7 +798,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
     if (!exposure) return;
     if (
       !window.confirm(
-        `确定轮换租户 "${exposure.tenant_id || tenantId}" 的 API key？这会撤销该租户下所有开放配置当前使用的 key，旧客户端会收到 401。`,
+        `确定轮换调用方 "${exposure.tenant_id || tenantId}" 的 API key？这会撤销该调用方下所有开放配置当前使用的 key，旧客户端会收到 401。`,
       )
     ) return;
     try {
@@ -977,7 +977,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                 <div>
                   <h3 className="text-sm font-semibold text-foreground">已开放配置</h3>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    这是当前租户和当前发布版本已经创建的开放 API 配置。
+                    这是当前调用方和当前发布版本已经创建的开放 API 配置。
                   </p>
                 </div>
                 <Badge variant={(exposure?.status || readiness?.existing_exposure?.status) === "active" ? "default" : "outline"}>
@@ -992,7 +992,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                   </div>
                 </div>
                 <div className="rounded-md border border-border-faint bg-card px-3 py-3">
-                  <div className="text-xs text-muted-foreground">当前租户 key 前缀</div>
+                  <div className="text-xs text-muted-foreground">当前调用方 key 前缀</div>
                   <div className="mt-1 break-all font-mono text-sm">
                     {exposure?.active_key_prefix || readiness?.existing_exposure?.active_key_prefix || "-"}
                   </div>
@@ -1083,7 +1083,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                   <div>
                     <div className="font-semibold">当前开放配置已生效</div>
                     <div>
-                      调用方可以使用上方外部技能 ID 和该租户 API key 调用；需要停止时点击“停用开放”。
+                      调用方可以使用上方外部技能 ID 和对应 API key 调用；需要停止时点击“停用开放”。
                     </div>
                   </div>
                 </div>
@@ -1219,7 +1219,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                 <h3 className="text-sm font-semibold text-foreground">创建开放配置</h3>
               </div>
               <div className="space-y-2">
-                <Label className="text-xs" htmlFor="external-tenant-id">租户 ID</Label>
+                <Label className="text-xs" htmlFor="external-tenant-id">调用方 ID</Label>
                 <Input id="external-tenant-id" value={tenantId} onChange={(event) => handleTenantIdChange(event.target.value)} />
               </div>
               <div className="space-y-2">
@@ -1264,11 +1264,11 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                   <div className="font-semibold">{blockerTitle(tenantReadinessBlocker)}</div>
                   <div className="mt-1">
                     {blockerMessage(tenantReadinessBlocker)}
-                    当前租户 ID 为 <span className="font-mono">{tenantId.trim() || "-"}</span>；请先创建并启用该租户的外部 API 配置用户，或切回已配置租户。
+                    当前调用方 ID 为 <span className="font-mono">{tenantId.trim() || "-"}</span>；请先创建并启用该调用方的外部 API 访问身份，或切回已配置调用方。
                   </div>
                   <Button asChild variant="outline" size="sm" className="mt-2 h-7">
                     <Link href={`/external-tenants?tenant_id=${encodeURIComponent(tenantId.trim())}`}>
-                      去租户管理创建/修复
+                      去 API 调用方管理创建/修复
                     </Link>
                   </Button>
                 </div>
@@ -1279,8 +1279,8 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                     <div>
                       <Label className="text-xs">开放 API 可用知识库文档</Label>
                       <div className="mt-1 text-xs text-muted-foreground">
-                        默认勾选当前技能已绑定、且该租户可读的知识库文档；取消勾选只会收紧外部调用范围。
-                        如果列表与预期不符，请检查技能知识库绑定是否启用 reference 角色，以及租户知识库权限。
+                        默认勾选当前技能已绑定、且该调用方可读的知识库文档；取消勾选只会收紧外部调用范围。
+                        如果列表与预期不符，请检查技能知识库绑定是否启用 reference 角色，以及调用方知识库权限。
                       </div>
                     </div>
                     <Badge variant="outline">{selectedKbDocIds.length}/{kbDocOptions.length}</Badge>
@@ -1315,7 +1315,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                     </div>
                   ) : (
                     <div className="rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning-fg">
-                      没有找到当前技能已绑定、且该租户可读的知识库文档。请先确认技能知识库绑定和租户知识库权限。
+                      没有找到当前技能已绑定、且该调用方可读的知识库文档。请先确认技能知识库绑定和调用方知识库权限。
                     </div>
                   )}
                   <div className="text-xs text-muted-foreground">
@@ -1337,7 +1337,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                 </div>
               ) : exposure?.active_key_prefix ? (
                 <div className="space-y-1 text-xs text-muted-foreground">
-                  <div>当前租户 key 前缀：{exposure.active_key_prefix}</div>
+                  <div>当前调用方 key 前缀：{exposure.active_key_prefix}</div>
                   {apiKeyNotice ? <div>{apiKeyNotice}</div> : null}
                 </div>
               ) : null}
@@ -1345,10 +1345,10 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                 <div className="space-y-1">
                   <Button size="sm" variant="outline" onClick={() => void handleRotateKey()}>
                     <KeyRound className="mr-2 h-4 w-4" />
-                    轮换租户 key
+                    轮换调用方 key
                   </Button>
                   <div className="text-xs text-muted-foreground">
-                    轮换会撤销租户 {exposure.tenant_id || tenantId} 下所有开放配置正在使用的 key。
+                    轮换会撤销调用方 {exposure.tenant_id || tenantId} 下所有开放配置正在使用的 key。
                   </div>
                 </div>
               ) : null}

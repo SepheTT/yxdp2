@@ -11,6 +11,7 @@ import {
   listUsers,
   createUser,
   updateUser,
+  setClinicalReviewer,
   resetUserPassword,
   listDepartments,
 } from "@/lib/api";
@@ -54,7 +55,7 @@ import { toast } from "sonner";
 const ROLE_LABEL: Record<string, string> = {
   admin: "管理员",
   member: "成员",
-  viewer: "访客",
+  viewer: "只读用户",
 };
 
 const ACCESS_PROFILE_BADGE_LABEL: Record<string, string> = {
@@ -119,6 +120,8 @@ export default function UsersPage(): JSX.Element {
     access_profile: "standard",
     display_name: "",
     email: "",
+    is_clinical_reviewer: false,
+    clinical_reviewer_reason: "",
   });
 
   // Edit dialog
@@ -126,6 +129,8 @@ export default function UsersPage(): JSX.Element {
   const [editing, setEditing] = useState(false);
   const [editUser, setEditUser] = useState<UserItem | null>(null);
   const [editForm, setEditForm] = useState<UpdateUserPayload>({});
+  const [editClinicalReviewer, setEditClinicalReviewer] = useState(false);
+  const [clinicalReviewerReason, setClinicalReviewerReason] = useState("");
 
   // Reset password dialog
   const [resetOpen, setResetOpen] = useState(false);
@@ -162,6 +167,19 @@ export default function UsersPage(): JSX.Element {
       toast.error("用户名和密码为必填项");
       return;
     }
+    if (createForm.is_clinical_reviewer && createForm.role === "viewer") {
+      toast.error("临床审核人必须是成员或管理员");
+      return;
+    }
+    if (createForm.is_clinical_reviewer && (createForm.clinical_reviewer_reason || "").trim().length < 3) {
+      toast.error("授予临床审核职责时必须填写原因");
+      return;
+    }
+    if (createForm.is_clinical_reviewer && !window.confirm(
+      "确认创建用户并授予临床审核职责？此操作会写入权限审计记录。",
+    )) {
+      return;
+    }
     setCreating(true);
     try {
       await createUser(createForm);
@@ -174,6 +192,8 @@ export default function UsersPage(): JSX.Element {
         access_profile: "standard",
         display_name: "",
         email: "",
+        is_clinical_reviewer: false,
+        clinical_reviewer_reason: "",
       });
       await load();
     } catch (error) {
@@ -194,21 +214,57 @@ export default function UsersPage(): JSX.Element {
       is_active: user.is_active,
       is_department_head: user.is_department_head,
     });
+    setEditClinicalReviewer(user.is_clinical_reviewer);
+    setClinicalReviewerReason("");
     setEditOpen(true);
   }
 
   async function handleEdit(e: React.FormEvent): Promise<void> {
     e.preventDefault();
     if (!editUser) return;
+    const reviewerChanged = editClinicalReviewer !== editUser.is_clinical_reviewer;
+    if (reviewerChanged && clinicalReviewerReason.trim().length < 3) {
+      toast.error("授权或撤销临床审核职责时必须填写原因");
+      return;
+    }
+    if (editClinicalReviewer && editForm.role === "viewer") {
+      toast.error("临床审核人必须是成员或管理员");
+      return;
+    }
+    if (reviewerChanged && !window.confirm(
+      editClinicalReviewer
+        ? "确认授予临床审核职责？此操作会写入权限审计记录。"
+        : "确认撤销临床审核职责？此操作会写入权限审计记录。",
+    )) {
+      return;
+    }
     setEditing(true);
     try {
-      const updatedUser = await updateUser(editUser.user_id, editForm);
+      let updatedUser: UserItem;
+      if (reviewerChanged && !editClinicalReviewer) {
+        // Revoke first when lowering privileges (for example, reviewer -> viewer),
+        // so a later profile-update failure cannot leave an invalid elevated role.
+        updatedUser = await setClinicalReviewer(editUser.user_id, {
+          granted: false,
+          reason: clinicalReviewerReason.trim(),
+        });
+        updatedUser = await updateUser(editUser.user_id, editForm);
+      } else {
+        updatedUser = await updateUser(editUser.user_id, editForm);
+        if (reviewerChanged) {
+          updatedUser = await setClinicalReviewer(editUser.user_id, {
+            granted: true,
+            reason: clinicalReviewerReason.trim(),
+          });
+        }
+      }
       toast.success("用户信息已更新");
       if (updatedUser.access_profile_repaired) {
         toast.info("系统已将该用户的工作模式自动修正为标准工作台。");
       }
       setEditOpen(false);
       setEditUser(null);
+      setClinicalReviewerReason("");
       await load();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "更新用户失败");
@@ -308,7 +364,7 @@ export default function UsersPage(): JSX.Element {
                 <SelectItem value="__all__">全部角色</SelectItem>
                 <SelectItem value="admin">管理员</SelectItem>
                 <SelectItem value="member">成员</SelectItem>
-                <SelectItem value="viewer">访客</SelectItem>
+                <SelectItem value="viewer">只读用户</SelectItem>
               </SelectContent>
             </Select>
             <Button
@@ -348,6 +404,7 @@ export default function UsersPage(): JSX.Element {
                       <TableHead className="w-[100px]">角色</TableHead>
                       <TableHead className="w-[120px]">部门</TableHead>
                       <TableHead className="w-[80px]">主管</TableHead>
+                      <TableHead className="w-[100px]">临床审核</TableHead>
                       <TableHead className="w-[80px]">状态</TableHead>
                       <TableHead className="w-[180px]">创建时间</TableHead>
                       <TableHead className="w-[140px]">操作</TableHead>
@@ -378,6 +435,13 @@ export default function UsersPage(): JSX.Element {
                         <TableCell>
                           {user.is_department_head ? (
                             <Badge variant="default">是</Badge>
+                          ) : (
+                            <span className="text-muted-foreground">-</span>
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          {user.is_clinical_reviewer ? (
+                            <Badge variant="info">已授权</Badge>
                           ) : (
                             <span className="text-muted-foreground">-</span>
                           )}
@@ -485,7 +549,7 @@ export default function UsersPage(): JSX.Element {
                   <SelectContent>
                     <SelectItem value="admin">管理员</SelectItem>
                     <SelectItem value="member">成员</SelectItem>
-                    <SelectItem value="viewer">访客</SelectItem>
+                    <SelectItem value="viewer">只读用户</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -569,6 +633,35 @@ export default function UsersPage(): JSX.Element {
                   }
                 />
               </div>
+              <div className="space-y-3 rounded-md border border-border-faint p-3">
+                <div className="flex items-center justify-between gap-4">
+                  <div>
+                    <Label htmlFor="create-clinical-reviewer">临床审核职责</Label>
+                    <p className="mt-1 text-xs text-muted-foreground">可执行临床规则签署；授权会写入审计记录。</p>
+                  </div>
+                  <Switch
+                    id="create-clinical-reviewer"
+                    checked={createForm.is_clinical_reviewer ?? false}
+                    onCheckedChange={(checked) =>
+                      setCreateForm((f) => ({ ...f, is_clinical_reviewer: checked }))
+                    }
+                    disabled={createForm.role === "viewer"}
+                  />
+                </div>
+                {createForm.is_clinical_reviewer ? (
+                  <div className="space-y-2">
+                    <Label htmlFor="create-clinical-reviewer-reason">授权原因 *</Label>
+                    <Input
+                      id="create-clinical-reviewer-reason"
+                      value={createForm.clinical_reviewer_reason || ""}
+                      onChange={(e) => setCreateForm((f) => ({ ...f, clinical_reviewer_reason: e.target.value }))}
+                      placeholder="例如：负责病历质控规则签署"
+                      minLength={3}
+                      required
+                    />
+                  </div>
+                ) : null}
+              </div>
               <DialogFooter>
                 <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>
                   取消
@@ -610,7 +703,7 @@ export default function UsersPage(): JSX.Element {
                   <SelectContent>
                     <SelectItem value="admin">管理员</SelectItem>
                     <SelectItem value="member">成员</SelectItem>
-                    <SelectItem value="viewer">访客</SelectItem>
+                    <SelectItem value="viewer">只读用户</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -691,6 +784,35 @@ export default function UsersPage(): JSX.Element {
                     setEditForm((f) => ({ ...f, is_department_head: checked }))
                   }
                 />
+              </div>
+              <div className="space-y-3 rounded-md border border-border-faint p-3">
+                <div className="flex items-center justify-between gap-4">
+                  <div>
+                    <Label htmlFor="edit-clinical-reviewer">临床审核职责</Label>
+                    <p className="mt-1 text-xs text-muted-foreground">授权和撤销都需要原因并写入审计记录。</p>
+                  </div>
+                  <Switch
+                    id="edit-clinical-reviewer"
+                    checked={editClinicalReviewer}
+                    onCheckedChange={setEditClinicalReviewer}
+                    disabled={editForm.role === "viewer" && !editUser?.is_clinical_reviewer}
+                  />
+                </div>
+                {editClinicalReviewer !== editUser?.is_clinical_reviewer ? (
+                  <div className="space-y-2">
+                    <Label htmlFor="edit-clinical-reviewer-reason">
+                      {editClinicalReviewer ? "授权原因 *" : "撤销原因 *"}
+                    </Label>
+                    <Input
+                      id="edit-clinical-reviewer-reason"
+                      value={clinicalReviewerReason}
+                      onChange={(e) => setClinicalReviewerReason(e.target.value)}
+                      placeholder={editClinicalReviewer ? "说明授权职责范围" : "说明撤销原因"}
+                      minLength={3}
+                      required
+                    />
+                  </div>
+                ) : null}
               </div>
               <div className="flex items-center justify-between">
                 <Label htmlFor="edit-active">账号启用</Label>

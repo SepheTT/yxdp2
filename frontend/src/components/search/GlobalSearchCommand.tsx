@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import {
   FolderOpen,
+  LayoutGrid,
   MessageSquare,
   Search,
   Sparkles,
@@ -48,6 +49,7 @@ export function GlobalSearchCommand() {
     chatBucket,
     fileBucket,
     skillBucket,
+    pageBucket,
     totalResults,
     hasLoading,
     hasError,
@@ -110,14 +112,14 @@ export function GlobalSearchCommand() {
       open={open}
       onOpenChange={setOpen}
       title="全局搜索"
-      description="搜索对话、文件和技能"
+      description="搜索页面入口、对话、文件和能力"
       className="max-h-[calc(100vh-2rem)] sm:max-w-2xl"
       showCloseButton={false}
     >
       <CommandInput
         value={query}
         onValueChange={setQuery}
-        placeholder="搜索对话标题、文件名、技能名称或标识"
+        placeholder="搜索页面入口、对话标题、文件名或能力"
       />
       <CommandList className="max-h-[min(420px,calc(100vh-8rem))] py-2">
         {!hasTypedQuery ? (
@@ -152,6 +154,24 @@ export function GlobalSearchCommand() {
                   <Search className="size-4" />
                   正在搜索对话、文件和技能...
                 </CommandItem>
+              </CommandGroup>
+            ) : null}
+
+            {pageBucket.items.length > 0 ? (
+              <CommandGroup heading="页面与管理入口">
+                {pageBucket.items.map((entry) => (
+                  <CommandItem
+                    key={entry.id}
+                    value={`${entry.label} ${entry.description} ${entry.searchableKeywords.join(" ")}`}
+                    onSelect={() => navigateTo(entry.route)}
+                  >
+                    <LayoutGrid className="size-4" />
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-medium">{entry.label}</div>
+                      <div className="truncate text-xs text-muted-foreground">{entry.description}</div>
+                    </div>
+                  </CommandItem>
+                ))}
               </CommandGroup>
             ) : null}
 

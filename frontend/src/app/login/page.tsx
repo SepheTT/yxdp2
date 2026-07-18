@@ -86,6 +86,9 @@ function LoginPageInner() {
         display_name: data.display_name,
         role: data.role,
         access_profile: normalizeAccessProfile(data.access_profile),
+        department: data.department ?? null,
+        is_department_head: Boolean(data.is_department_head),
+        is_clinical_reviewer: Boolean(data.is_clinical_reviewer),
       });
       const next = searchParams.get("next");
       const safeNext = next && next.startsWith("/") && !next.startsWith("//") ? next : "";

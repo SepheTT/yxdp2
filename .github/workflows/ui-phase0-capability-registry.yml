@@ -1,0 +1,62 @@
+name: UI Phase 0 Capability Registry
+
+on:
+  pull_request:
+    paths:
+      - "frontend/src/app/**"
+      - "frontend/src/components/layout/**"
+      - "frontend/src/components/chat/ChatSessionSidebarNav.tsx"
+      - "frontend/src/components/chat/chat-session-list*"
+      - "frontend/src/components/search/**"
+      - "frontend/src/app/(admin)/users/page.tsx"
+      - "frontend/src/app/login/page.tsx"
+      - "frontend/src/lib/api.ts"
+      - "frontend/src/lib/auth-context.tsx"
+      - "frontend/src/lib/clinical-reviewer-ui.test.ts"
+      - "frontend/src/lib/product-capabilit*"
+      - "frontend/src/lib/feature-flag-policies*"
+      - "frontend/scripts/check-product-capability-registry.ts"
+      - "frontend/package.json"
+      - "backend/app/security/product_capability_policy_catalog.py"
+      - "backend/tests/unit/test_product_capability_policy_mapping.py"
+      - ".gitignore"
+      - ".github/workflows/ui-phase0-capability-registry.yml"
+  push:
+    branches: [main]
+    paths:
+      - "frontend/src/app/**"
+      - "frontend/src/components/layout/**"
+      - "frontend/src/components/chat/ChatSessionSidebarNav.tsx"
+      - "frontend/src/components/chat/chat-session-list*"
+      - "frontend/src/components/search/**"
+      - "frontend/src/app/(admin)/users/page.tsx"
+      - "frontend/src/app/login/page.tsx"
+      - "frontend/src/lib/api.ts"
+      - "frontend/src/lib/auth-context.tsx"
+      - "frontend/src/lib/clinical-reviewer-ui.test.ts"
+      - "frontend/src/lib/product-capabilit*"
+      - "frontend/src/lib/feature-flag-policies*"
+      - "frontend/scripts/check-product-capability-registry.ts"
+      - "frontend/package.json"
+      - "backend/app/security/product_capability_policy_catalog.py"
+      - "backend/tests/unit/test_product_capability_policy_mapping.py"
+      - ".gitignore"
+
+jobs:
+  capability-registry:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend dependencies
+        run: npm ci --prefix frontend
+      - name: Verify physical, tracked and registered routes
+        run: npm --prefix frontend run test:phase0-capabilities
+      - name: Verify backend policy-reference parity
+        run: PYTHONPATH=backend python3 -m unittest backend.tests.unit.test_product_capability_policy_mapping -v

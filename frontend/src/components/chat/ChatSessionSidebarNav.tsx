@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback, useMemo } from "react";
+import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
 import {
@@ -38,6 +38,11 @@ import {
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { dispatchChatSessionUpdated } from "@/components/chat/chat-session-events";
+import {
+  CHAT_SESSION_PAGE_SIZE,
+  filterRecentChatSessionTitles,
+  mergeChatSessionPages,
+} from "@/components/chat/chat-session-list";
 
 function formatSessionTime(value?: string | null): string {
   if (!value) {
@@ -80,7 +85,10 @@ export function ChatSessionSidebarNav({
     return peekFeatureFlagsResult()?.flags.chat ?? null;
   });
   const [sessions, setSessions] = useState<ChatSession[]>([]);
+  const [totalSessions, setTotalSessions] = useState(0);
+  const loadedLimitRef = useRef(CHAT_SESSION_PAGE_SIZE);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
@@ -88,20 +96,40 @@ export function ChatSessionSidebarNav({
   const [savingRenameId, setSavingRenameId] = useState<string | null>(null);
 
   const filteredSessions = useMemo(() => {
-    if (!searchQuery.trim()) return sessions;
-    const q = searchQuery.trim().toLowerCase();
-    return sessions.filter((s) => s.title.toLowerCase().includes(q));
+    return filterRecentChatSessionTitles(sessions, searchQuery);
   }, [sessions, searchQuery]);
 
   const loadSessions = useCallback(async () => {
     try {
       setLoading(true);
-      const result = await listChatSessions();
+      const result = await listChatSessions(loadedLimitRef.current, 0);
       setSessions(result.items);
+      setTotalSessions(result.total);
+      loadedLimitRef.current = Math.max(CHAT_SESSION_PAGE_SIZE, result.items.length);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "加载会话列表失败");
     } finally {
       setLoading(false);
     }
   }, []);
+
+  const handleLoadMore = useCallback(async () => {
+    if (loadingMore || sessions.length >= totalSessions) return;
+    try {
+      setLoadingMore(true);
+      const result = await listChatSessions(CHAT_SESSION_PAGE_SIZE, sessions.length);
+      setSessions((current) => {
+        const merged = mergeChatSessionPages(current, result.items);
+        loadedLimitRef.current = Math.max(CHAT_SESSION_PAGE_SIZE, merged.length);
+        return merged;
+      });
+      setTotalSessions(result.total);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "加载更多会话失败");
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [loadingMore, sessions.length, totalSessions]);
 
   useEffect(() => {
     if (typeof featureEnabled === "boolean") {
@@ -240,7 +268,7 @@ export function ChatSessionSidebarNav({
             <div className="relative">
               <Search className="absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
               <Input
-                placeholder="搜索会话标题..."
+                placeholder="搜索最近 50 条会话标题..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="h-9 rounded-xl border-transparent bg-background pl-9 text-[13px] shadow-sm focus-visible:ring-1"
@@ -283,7 +311,7 @@ export function ChatSessionSidebarNav({
             <EmptyState
               icon={<Search className="size-10" />}
               title="没有匹配的会话"
-              description="试试缩短关键词，或者直接新建一个对话。"
+              description="当前只搜索最近 50 条会话标题；更早会话仍可通过“加载更多”浏览。"
               action={
                 <Button variant="outline" size="sm" onClick={() => setSearchQuery("")}>
                   清除搜索
@@ -427,11 +455,27 @@ export function ChatSessionSidebarNav({
               </Link>
             );
           })}
+
+          {sessions.length < totalSessions ? (
+            <div className="px-1 py-3">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="w-full rounded-xl"
+                onClick={() => void handleLoadMore()}
+                disabled={loadingMore}
+              >
+                {loadingMore ? <Loader2 className="size-3.5 animate-spin" /> : null}
+                加载更多（已加载 {sessions.length} / {totalSessions}）
+              </Button>
+            </div>
+          ) : null}
         </div>
       </ScrollArea>
 
       <div className="bg-surface-raised px-4 py-3 text-xs leading-5 text-muted-foreground">
-        会话会保留附件上传、资料引用、模型切换和能力调用记录。
+        共 {totalSessions} 条会话；标题搜索仅覆盖最近 50 条。会话会保留附件、资料引用、模型和能力调用记录。
       </div>
     </>
   );

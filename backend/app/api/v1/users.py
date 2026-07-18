@@ -37,6 +37,8 @@ class CreateUserRequest(BaseModel):
     email: Optional[str] = None
     department: Optional[str] = None
     is_department_head: Optional[bool] = None
+    is_clinical_reviewer: bool = False
+    clinical_reviewer_reason: Optional[str] = Field(default=None, max_length=500)
 
 
 class UpdateUserRequest(BaseModel):
@@ -55,12 +57,45 @@ class ResetPasswordRequest(BaseModel):
 
 class ClinicalReviewerGrantRequest(BaseModel):
     granted: bool
-    reason: Optional[str] = None
+    reason: str = Field(min_length=3, max_length=500)
 
 
 # ── Helpers ───────────────────────────────────────────────────────
 
 VALID_ROLES = {"admin", "member", "viewer"}
+
+
+def _set_clinical_reviewer(
+    conn,
+    *,
+    user_id: str,
+    granted: bool,
+    reason: str,
+    granted_by: str,
+) -> None:
+    now = utc_now_iso()
+    execute(
+        conn,
+        "UPDATE users SET is_clinical_reviewer = %s, updated_at = %s WHERE user_id = %s",
+        (bool(granted), now, user_id),
+    )
+    execute(
+        conn,
+        """
+        INSERT INTO permission_grant_audit(
+          grant_audit_id, user_id, capability, granted_by, granted, reason, ts
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s)
+        """,
+        (
+            f"pga_{uuid.uuid4().hex}",
+            user_id,
+            "clinical_reviewer",
+            granted_by,
+            bool(granted),
+            reason.strip(),
+            now,
+        ),
+    )
 
 
 def _validate_role_and_access_profile(role: str, access_profile: str) -> None:
@@ -156,6 +191,10 @@ def create_user_endpoint(
     """POST /users -- create user (admin only)."""
     access_profile = payload.access_profile
     _validate_role_and_access_profile(payload.role, access_profile)
+    if payload.is_clinical_reviewer and payload.role == "viewer":
+        raise HTTPException(status_code=400, detail="clinical reviewer requires member or admin role")
+    if payload.is_clinical_reviewer and len(str(payload.clinical_reviewer_reason or "").strip()) < 3:
+        raise HTTPException(status_code=400, detail="clinical reviewer grant reason is required")
 
     # Check duplicate username
     if get_user_by_username(conn, payload.username):
@@ -192,6 +231,15 @@ def create_user_endpoint(
             conn,
             f"UPDATE users SET {', '.join(_extra_updates)} WHERE user_id = %s",
             tuple(_extra_params),
+        )
+
+    if payload.is_clinical_reviewer:
+        _set_clinical_reviewer(
+            conn,
+            user_id=user_id,
+            granted=True,
+            reason=str(payload.clinical_reviewer_reason),
+            granted_by=current_user.user_id,
         )
 
     user = get_user_by_id(conn, user_id)
@@ -317,29 +365,15 @@ def set_clinical_reviewer_endpoint(
     user = get_user_by_id(conn, user_id)
     if not user:
         raise HTTPException(status_code=404, detail="user not found")
+    if payload.granted and user.get("role") == "viewer":
+        raise HTTPException(status_code=400, detail="clinical reviewer requires member or admin role")
 
-    now = utc_now_iso()
-    execute(
+    _set_clinical_reviewer(
         conn,
-        "UPDATE users SET is_clinical_reviewer = %s, updated_at = %s WHERE user_id = %s",
-        (bool(payload.granted), now, user_id),
-    )
-    execute(
-        conn,
-        """
-        INSERT INTO permission_grant_audit(
-          grant_audit_id, user_id, capability, granted_by, granted, reason, ts
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s)
-        """,
-        (
-            f"pga_{uuid.uuid4().hex}",
-            user_id,
-            "clinical_reviewer",
-            current_user.user_id,
-            bool(payload.granted),
-            payload.reason,
-            now,
-        ),
+        user_id=user_id,
+        granted=payload.granted,
+        reason=payload.reason,
+        granted_by=current_user.user_id,
     )
     updated = get_user_by_id(conn, user_id)
     return ok(_user_row_to_dict(updated))

@@ -51,6 +51,9 @@ def login(req: LoginRequest, conn=Depends(get_db)):
             "display_name": user.get("display_name"),
             "role": user["role"],
             "access_profile": normalize_access_profile(user.get("role"), user.get("access_profile")),
+            "department": user.get("department"),
+            "is_department_head": bool(user.get("is_department_head")),
+            "is_clinical_reviewer": bool(user.get("is_clinical_reviewer")),
         }
     )
 
@@ -84,6 +87,7 @@ def me(
                 "access_profile": normalize_access_profile(current_user.role, current_user.access_profile),
                 "department": current_user.department,
                 "is_department_head": current_user.is_department_head,
+                "is_clinical_reviewer": current_user.is_clinical_reviewer,
                 "created_at": "",
             }
         )
@@ -97,6 +101,7 @@ def me(
             "access_profile": normalize_access_profile(user.get("role"), user.get("access_profile")),
             "department": user.get("department"),
             "is_department_head": bool(user.get("is_department_head")),
+            "is_clinical_reviewer": bool(user.get("is_clinical_reviewer")),
             "created_at": user["created_at"],
         }
     )

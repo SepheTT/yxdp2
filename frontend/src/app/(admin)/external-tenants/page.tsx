@@ -53,7 +53,7 @@ import {
 } from "@/components/ui/table";
 
 const STATUS_OPTIONS = [
-  { value: "__all__", label: "全部租户" },
+  { value: "__all__", label: "全部调用方" },
   { value: "active", label: "已启用" },
   { value: "disabled", label: "已禁用" },
 ];
@@ -158,7 +158,7 @@ export default function ExternalTenantsPage(): JSX.Element {
       });
       setTenants(response.tenants ?? []);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "加载租户失败");
+      toast.error(error instanceof Error ? error.message : "加载 API 调用方失败");
     } finally {
       setLoading(false);
     }
@@ -173,7 +173,7 @@ export default function ExternalTenantsPage(): JSX.Element {
     try {
       setDetail(await getAdminExternalTenant(tenantId));
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "加载租户详情失败");
+      toast.error(error instanceof Error ? error.message : "加载 API 调用方详情失败");
       setDetail(null);
     } finally {
       setDetailLoading(false);
@@ -200,7 +200,7 @@ export default function ExternalTenantsPage(): JSX.Element {
     const tenantId = newTenantId.trim();
     const tenantName = newTenantName.trim() || tenantId;
     if (!tenantId) {
-      toast.error("请填写租户 ID");
+      toast.error("请填写调用方 ID");
       return;
     }
     setBusyAction("create");
@@ -218,9 +218,9 @@ export default function ExternalTenantsPage(): JSX.Element {
       setSelectedTenant(response.tenant.tenant_id, { preserveRevealedKey: true });
       await loadTenants();
       await loadDetail(response.tenant.tenant_id);
-      toast.success("租户已创建");
+      toast.success("API 调用方已创建");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "创建租户失败");
+      toast.error(error instanceof Error ? error.message : "创建 API 调用方失败");
     } finally {
       setBusyAction(null);
     }
@@ -249,9 +249,9 @@ export default function ExternalTenantsPage(): JSX.Element {
       await updateAdminExternalTenant(selectedTenant.tenant_id, { status: nextStatus });
       await loadTenants();
       await loadDetail(selectedTenant.tenant_id);
-      toast.success(nextStatus === "active" ? "租户已启用" : "租户已禁用");
+      toast.success(nextStatus === "active" ? "API 调用方已启用" : "API 调用方已禁用");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "更新租户状态失败");
+      toast.error(error instanceof Error ? error.message : "更新 API 调用方状态失败");
     } finally {
       setBusyAction(null);
     }
@@ -281,12 +281,12 @@ export default function ExternalTenantsPage(): JSX.Element {
 
   return (
     <>
-      <Header breadcrumbs={[{ label: "管理", href: "/skills" }, { label: "租户管理" }]} />
+      <Header breadcrumbs={[{ label: "管理", href: "/skills" }, { label: "API 调用方" }]} />
       <Main>
         <div className="flex flex-col gap-6">
           <PageSectionCard
-            title="租户管理"
-            description="按外部 API 租户查看 facade 用户、API key、已开放 API 和调用记录。"
+            title="API 调用方"
+            description="管理外部 API 调用方的访问身份、API key、已开放能力和调用记录。"
             headerClassName="py-3"
             action={
               <div className="flex items-center gap-2">
@@ -296,14 +296,14 @@ export default function ExternalTenantsPage(): JSX.Element {
                 </Button>
                 <Button size="sm" onClick={() => setCreateOpen(true)}>
                   <Building2 className="size-4" />
-                  新建租户
+                  新建调用方
                 </Button>
               </div>
             }
           >
             <div className="grid gap-1.5 px-4 py-3 sm:grid-cols-2 xl:grid-cols-4">
               <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-border-faint bg-card px-2 py-1 shadow-sm">
-                <div className="text-[9px] font-medium tracking-wide text-muted-foreground">租户</div>
+                <div className="text-[9px] font-medium tracking-wide text-muted-foreground">调用方</div>
                 <div className="text-sm font-semibold">{tenantCount}</div>
               </div>
               <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-border-faint bg-card px-2 py-1 shadow-sm">
@@ -328,14 +328,14 @@ export default function ExternalTenantsPage(): JSX.Element {
             </div>
           ) : null}
 
-          <PageSectionCard title="租户列表" description="创建租户后，再从租户详情跳转到外部 API 页面开放具体技能。">
+          <PageSectionCard title="调用方列表" description="创建调用方后，可进入详情并为其开放具体能力。">
             <ListToolbar>
               <div className="space-y-1.5">
                 <div className="text-badge text-muted-foreground">搜索</div>
                 <div className="flex items-center gap-2">
                   <Input
                     className="w-64"
-                    placeholder="tenant id / 名称"
+                    placeholder="调用方 ID / 名称"
                     value={searchDraft}
                     onChange={(event) => setSearchDraft(event.target.value)}
                     onKeyDown={(event) => {
@@ -366,12 +366,12 @@ export default function ExternalTenantsPage(): JSX.Element {
             {loading ? (
               <SectionSkeleton rows={6} />
             ) : tenants.length === 0 ? (
-              <EmptyState title="暂无租户" description="创建租户后即可开放外部 API 并查看调用情况。" />
+              <EmptyState title="暂无调用方" description="创建调用方后即可开放外部 API 并查看调用情况。" />
             ) : (
               <Table className="table-fixed">
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="w-[18%] whitespace-nowrap">租户</TableHead>
+                    <TableHead className="w-[18%] whitespace-nowrap">调用方</TableHead>
                     <TableHead className="w-[8%] whitespace-nowrap">状态</TableHead>
                     <TableHead className="w-[22%] whitespace-nowrap">facade 用户</TableHead>
                     <TableHead className="w-[16%] whitespace-nowrap">Key</TableHead>
@@ -416,8 +416,8 @@ export default function ExternalTenantsPage(): JSX.Element {
           </PageSectionCard>
 
           <PageSectionCard
-            title="租户详情"
-            description={selectedTenantId ? `当前租户：${selectedTenantId}` : "选择一个租户查看开放 API 和调用记录。"}
+            title="调用方详情"
+            description={selectedTenantId ? `当前调用方：${selectedTenantId}` : "选择一个调用方查看开放 API 和调用记录。"}
             action={
               selectedTenant ? (
                 <div className="flex flex-wrap items-center gap-2">
@@ -453,11 +453,11 @@ export default function ExternalTenantsPage(): JSX.Element {
             contentClassName="px-4 py-4"
           >
             {!selectedTenantId ? (
-              <EmptyState title="未选择租户" description="从上方列表选择一个租户。" />
+              <EmptyState title="未选择调用方" description="从上方列表选择一个调用方。" />
             ) : detailLoading ? (
               <SectionSkeleton rows={6} />
             ) : !detail ? (
-              <EmptyState title="未找到租户" description="请刷新或重新选择租户。" />
+              <EmptyState title="未找到调用方" description="请刷新或重新选择调用方。" />
             ) : (
               <div className="space-y-5">
                 <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
@@ -508,7 +508,7 @@ export default function ExternalTenantsPage(): JSX.Element {
                 <div className="space-y-2">
                   <div className="mb-2 text-sm font-semibold">已开放 API</div>
                   {detail.exposures.length === 0 ? (
-                    <EmptyState title="暂无开放 API" description="点击“去开放 API”为该租户开放技能。" />
+                    <EmptyState title="暂无开放 API" description="点击“去开放 API”为该调用方开放能力。" />
                   ) : (
                     <Table className="min-w-[900px]">
                       <TableHeader>
@@ -576,16 +576,16 @@ export default function ExternalTenantsPage(): JSX.Element {
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="sm:max-w-[560px]">
           <DialogHeader>
-            <DialogTitle>新建外部 API 租户</DialogTitle>
-            <DialogDescription>创建租户、facade 用户和第一把 API key。已有租户不会被覆盖。</DialogDescription>
+            <DialogTitle>新建 API 调用方</DialogTitle>
+            <DialogDescription>创建调用方访问身份和第一把 API key；已有调用方不会被覆盖。</DialogDescription>
           </DialogHeader>
           <div className="grid gap-4 py-2">
             <div className="grid gap-1.5">
-              <Label htmlFor="tenant-id">租户 ID</Label>
+              <Label htmlFor="tenant-id">调用方 ID</Label>
               <Input id="tenant-id" value={newTenantId} onChange={(event) => setNewTenantId(event.target.value)} placeholder="hospital-b" />
             </div>
             <div className="grid gap-1.5">
-              <Label htmlFor="tenant-name">租户名称</Label>
+              <Label htmlFor="tenant-name">调用方名称</Label>
               <Input id="tenant-name" value={newTenantName} onChange={(event) => setNewTenantName(event.target.value)} placeholder="Hospital B" />
             </div>
             <div className="grid gap-1.5">
@@ -594,7 +594,7 @@ export default function ExternalTenantsPage(): JSX.Element {
             </div>
             <label className="flex items-center gap-2 text-sm">
               <Checkbox checked={newTenantActive} onCheckedChange={(checked) => setNewTenantActive(checked === true)} />
-              立即启用租户
+              立即启用调用方
             </label>
             <label className="flex items-center gap-2 text-sm">
               <Checkbox checked={newTenantEnsureUser} onCheckedChange={(checked) => setNewTenantEnsureUser(checked === true)} />
