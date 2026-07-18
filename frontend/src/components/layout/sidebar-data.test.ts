@@ -3,6 +3,7 @@
  * Run with: npx tsx src/components/layout/sidebar-data.test.ts
  */
 import { buildSidebarData } from "./sidebar-data";
+import { PRODUCT_CAPABILITIES, type ProductRole } from "../../lib/product-capabilities";
 
 let passed = 0;
 let failed = 0;
@@ -36,6 +37,15 @@ function nestedTitles(data: ReturnType<typeof buildSidebarData>): string[] {
       ...("items" in item && Array.isArray(item.items) ? item.items.map((child) => child.title) : []),
     ]),
   );
+}
+
+function nestedUrls(data: ReturnType<typeof buildSidebarData>): string[] {
+  return data.navGroups.flatMap((group) =>
+    group.items.flatMap((item) => [
+      "url" in item ? item.url : undefined,
+      ...("items" in item && Array.isArray(item.items) ? item.items.map((child) => child.url) : []),
+    ]),
+  ).filter((url): url is string => typeof url === "string");
 }
 
 console.log("sidebar-data feature gate tests:");
@@ -138,6 +148,23 @@ test("capability matrix is never exposed to members", () => {
   assert(!nestedTitles(data).includes("能力矩阵"));
 });
 
+test("capability matrix is shown once for admins only when its flag is enabled", () => {
+  const disabled = buildSidebarData({
+    chatEnabled: true,
+    studioEnabled: true,
+    productRegistryEnabled: false,
+    role: "admin",
+  });
+  const enabled = buildSidebarData({
+    chatEnabled: true,
+    studioEnabled: true,
+    productRegistryEnabled: true,
+    role: "admin",
+  });
+  assert(!nestedTitles(disabled).includes("能力矩阵"));
+  assert(nestedTitles(enabled).filter((title) => title === "能力矩阵").length === 1);
+});
+
 test("admin management directory includes Phase 0 preserved capabilities", () => {
   const data = buildSidebarData({ chatEnabled: true, studioEnabled: true, productRegistryEnabled: true, role: "admin" });
   const all = nestedTitles(data);
@@ -150,6 +177,28 @@ test("admin responsibility shortcuts are not duplicated inside platform manageme
   const data = buildSidebarData({ chatEnabled: true, studioEnabled: true, role: "admin" });
   for (const title of ["资料提交与审批", "规则工作台"]) {
     assert(nestedTitles(data).filter((item) => item === title).length === 1, `duplicated ${title}`);
+  }
+});
+
+test("every declared standard sidebar capability is present for its audience", () => {
+  for (const role of ["viewer", "member", "admin"] satisfies ProductRole[]) {
+    const data = buildSidebarData({
+      chatEnabled: true,
+      studioEnabled: true,
+      marketEnabled: true,
+      schedulerEnabled: true,
+      productRegistryEnabled: true,
+      role,
+    });
+    const actualUrls = new Set(nestedUrls(data));
+    const declaredEntries = PRODUCT_CAPABILITIES.filter((entry) => (
+      entry.entrySurface === "sidebar" &&
+      entry.audience.includes(role) &&
+      (!entry.accessProfiles?.length || entry.accessProfiles.includes("standard"))
+    ));
+    for (const entry of declaredEntries) {
+      assert(actualUrls.has(entry.route), `${entry.id} declares sidebar entry for ${role}, but ${entry.route} is absent`);
+    }
   }
 });
 

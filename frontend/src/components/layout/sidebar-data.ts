@@ -19,7 +19,6 @@ import {
   Search,
   Boxes,
   Network,
-  Wrench,
   ArchiveRestore,
   PackageCheck,
   FileCheck2,
@@ -82,8 +81,6 @@ export const EXTERNAL_APIS_ITEM = capabilityItem('platform.external_apis', Netwo
 
 export const EXTERNAL_TENANTS_ITEM = capabilityItem('platform.external_tenants', Building2)
 
-export const PLATFORM_CONFIG_ITEM = capabilityItem('platform.directory', Wrench)
-
 // Read-only offline delivery receipts status page (no actions, no polling).
 export const OFFLINE_DELIVERY_ITEM = capabilityItem('operations.offline_delivery', PackageCheck)
 
@@ -126,6 +123,12 @@ export const ADMIN_ITEMS = [
   capabilityItem('operations.audits', Shield),
   capabilityItem('platform.nanobot', Bot),
 ]
+
+export function getVisibleAdminItems(flags: { productRegistryEnabled?: boolean }) {
+  return ADMIN_ITEMS.filter((item) => (
+    item.url !== CAPABILITY_MATRIX_ITEM.url || flags.productRegistryEnabled === true
+  ))
+}
 
 // ─── Member+ management items (visible to member and admin, not viewer) ──
 
@@ -186,7 +189,6 @@ export function buildSidebarData(flags: {
       MY_SKILLS_ITEM,
       ...(flags.marketEnabled ? [MARKET_ITEM] : []),
       ...(flags.studioEnabled ? [isAdmin ? SKILL_STUDIO_ITEM : MEMBER_SKILL_STUDIO_ITEM] : []),
-      ...(isAdmin && flags.productRegistryEnabled ? [CAPABILITY_MATRIX_ITEM] : []),
     ]
     groups.push({
       title: '实验室',
@@ -211,7 +213,7 @@ export function buildSidebarData(flags: {
           icon: Settings,
           // Responsibility shortcuts stay in their own group; the management
           // directory itself still uses the complete ADMIN_ITEMS collection.
-          items: ADMIN_ITEMS.filter((item) => !responsibilityRoutes.has(item.url)),
+          items: getVisibleAdminItems(flags).filter((item) => !responsibilityRoutes.has(item.url)),
         },
       ],
     })

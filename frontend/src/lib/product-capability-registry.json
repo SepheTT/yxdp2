@@ -1023,7 +1023,7 @@
       "showInPrimaryNav": false,
       "showInManagementDirectory": false,
       "showInGlobalSearch": true,
-      "entrySurface": "sidebar",
+      "entrySurface": "profile_menu",
       "backendPolicyRef": "authenticated_admin"
     },
     {

@@ -2,19 +2,19 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useAuth } from "@/lib/auth-context";
-import { ADMIN_ITEMS } from "@/components/layout/sidebar-data";
+import { getVisibleAdminItems } from "@/components/layout/sidebar-data";
+import { getFeatureFlagsResult } from "@/lib/api";
 import { matchProductCapability } from "@/lib/product-capabilities";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
-const PLATFORM_CONFIG_ITEMS = ADMIN_ITEMS;
-
 export default function PlatformConfigPage() {
   const { user } = useAuth();
   const router = useRouter();
+  const [productRegistryEnabled, setProductRegistryEnabled] = useState(false);
 
   // Guard: only admin can access
   useEffect(() => {
@@ -22,6 +22,12 @@ export default function PlatformConfigPage() {
       router.replace("/");
     }
   }, [user, router]);
+
+  useEffect(() => {
+    getFeatureFlagsResult()
+      .then((result) => setProductRegistryEnabled(result.flags.product_registry_v1))
+      .catch(() => setProductRegistryEnabled(false));
+  }, []);
 
   if (!user || user.role !== "admin") {
     return null;
@@ -37,7 +43,7 @@ export default function PlatformConfigPage() {
       </Header>
       <Main>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {PLATFORM_CONFIG_ITEMS.map((item) => {
+          {getVisibleAdminItems({ productRegistryEnabled }).map((item) => {
             const Icon = item.icon;
             return (
               <Link key={item.url} href={item.url}>

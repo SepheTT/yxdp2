@@ -47,5 +47,9 @@ assert.deepEqual(
   ["agent_admin.skills", "agent_admin.eval", "agent_admin.eval_benchmark"],
 );
 assert.equal(PRODUCT_CAPABILITIES.every(capabilityHasReachableEntry), true);
+assert.equal(
+  PRODUCT_CAPABILITIES.find((entry) => entry.id === "platform.directory")?.entrySurface,
+  "profile_menu",
+);
 
 console.log(`product capability registry tests passed (${PRODUCT_CAPABILITIES.length} routes)`);

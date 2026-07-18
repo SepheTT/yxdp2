@@ -359,7 +359,7 @@ export default function ExternalApisPage(): JSX.Element {
   async function handleRotateExposureKey(exposure: AdminExternalExposure): Promise<void> {
     if (
       !window.confirm(
-        `确认轮换租户“${exposure.tenant_id || "-"}”的 API 密钥？这会撤销该租户当前所有开放配置正在使用的密钥。`,
+        `确认轮换 API 调用方“${exposure.tenant_id || "-"}”的密钥？这会撤销该调用方当前所有开放配置正在使用的密钥。`,
       )
     ) return;
     setRotatingExposureId(exposure.exposure_id);
@@ -367,7 +367,7 @@ export default function ExternalApisPage(): JSX.Element {
       const result = await rotateAdminExternalExposureKey(exposure.exposure_id);
       setRotatedKey(result.api_key.plain_key || null);
       await loadExposures();
-      toast.success("租户 API 密钥已轮换");
+      toast.success("API 调用方密钥已轮换");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "轮换 API 密钥失败");
     } finally {
@@ -503,7 +503,7 @@ export default function ExternalApisPage(): JSX.Element {
           <PageSectionCard title="候选与阻断" description="展示可开放的技能版本，以及当前还需要补齐的配置。">
             <ListToolbar>
               <div className="space-y-1.5">
-                    <div className="text-badge text-muted-foreground">租户</div>
+                    <div className="text-badge text-muted-foreground">API 调用方</div>
                     <Input
                       className="w-56"
                       placeholder="hospital-a"
@@ -660,7 +660,7 @@ export default function ExternalApisPage(): JSX.Element {
             </TabsContent>
 
             <TabsContent value="exposures" className="mt-4">
-          <PageSectionCard title="已开放配置" description="查看并维护已创建的开放配置；密钥轮换是租户级操作。">
+          <PageSectionCard title="已开放配置" description="查看并维护已创建的开放配置；密钥轮换是调用方级操作。">
             <ListToolbar>
               <div className="space-y-1.5">
                 <div className="text-badge text-muted-foreground">状态</div>
@@ -684,7 +684,7 @@ export default function ExternalApisPage(): JSX.Element {
             </ListToolbar>
             {rotatedKey ? (
               <div className="mx-6 mt-4 rounded-md border border-warning-border bg-warning-bg p-3 text-xs text-warning-fg">
-                <div className="font-semibold">新的租户 API 密钥仅显示一次</div>
+                <div className="font-semibold">新的 API 调用方密钥仅显示一次</div>
                 <code className="mt-2 block break-all rounded bg-background px-2 py-2 text-xs">{rotatedKey}</code>
               </div>
             ) : null}
@@ -812,7 +812,7 @@ export default function ExternalApisPage(): JSX.Element {
                     <div className="space-y-1.5">
                       <Label htmlFor="exposure-runtime-options">运行选项（高级 JSON）</Label>
                       <p className="text-xs text-muted-foreground">
-                        管理员固定字段会绑定到该开放配置。调整租户知识库白名单时，只修改相应文档 ID。
+                        管理员固定字段会绑定到该开放配置。调整调用方知识库白名单时，只修改相应文档 ID。
                       </p>
                       <Textarea id="exposure-runtime-options" rows={5} value={exposureRuntimeOptionsJson} onChange={(event) => setExposureRuntimeOptionsJson(event.target.value)} />
                     </div>
@@ -830,7 +830,7 @@ export default function ExternalApisPage(): JSX.Element {
             </TabsContent>
 
             <TabsContent value="runs" className="mt-4">
-          <PageSectionCard title="调用历史" description="最近 50 条审计视图（最多 100 条）；按租户、技能、开放配置、状态和时间范围过滤。">
+          <PageSectionCard title="调用历史" description="最近 50 条审计视图（最多 100 条）；按调用方、技能、开放配置、状态和时间范围过滤。">
             <ListToolbar>
               <div className="space-y-1.5">
                 <div className="text-badge text-muted-foreground">运行状态</div>
@@ -991,7 +991,7 @@ export default function ExternalApisPage(): JSX.Element {
                       <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">运行摘要</h4>
                       <div className="mt-2 grid gap-2 text-xs">
                         <div className="break-all"><span className="text-muted-foreground">调用记录 ID: </span>{selectedRun.run.external_run_id}</div>
-                        <div><span className="text-muted-foreground">租户: </span>{selectedRun.run.tenant_id || "-"} · {selectedRun.run.tenant_name || "-"}</div>
+                        <div><span className="text-muted-foreground">API 调用方: </span>{selectedRun.run.tenant_id || "-"} · {selectedRun.run.tenant_name || "-"}</div>
                         <div><span className="text-muted-foreground">外部技能标识: </span>{selectedRun.run.external_skill_id || "-"}</div>
                         <div><span className="text-muted-foreground">状态: </span>{getStatusLabel(selectedRun.run.status)}</div>
                         <div><span className="text-muted-foreground">创建时间: </span>{selectedRun.run.created_at || "-"}</div>
@@ -1084,7 +1084,7 @@ export default function ExternalApisPage(): JSX.Element {
                 <div>
                   <div className="text-sm font-medium text-foreground">产物清理</div>
                   <div className="mt-1 text-xs text-muted-foreground">
-                    跨租户扫描外部 API 产物存储。本次会话内预检查成功后才允许清理，正式清理前会重新扫描。
+                    跨调用方扫描外部 API 产物存储。本次会话内预检查成功后才允许清理，正式清理前会重新扫描。
                   </div>
                 </div>
               </div>
