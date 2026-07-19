@@ -142,7 +142,8 @@ export const MEMBER_MGMT_ITEMS = [
 export const SETTINGS_ITEM = capabilityItem('people.personal_settings', Settings)
 
 export const HOME_ITEM = capabilityItem('home.dashboard', Home)
-export const PRODUCT_AGENT_ITEM = capabilityItem('agents.my_skills', Bot, '智能体')
+export const PRODUCT_AGENT_ITEM = capabilityItem('agents.catalog', Bot, '智能体')
+export const PRODUCT_AGENT_LEGACY_ITEM = capabilityItem('agents.my_skills', Bot, '智能体')
 export const PRODUCT_TASKS_ITEM = capabilityItem('tasks.runs', FileText, '任务')
 export const PRODUCT_KNOWLEDGE_ITEM = capabilityItem('knowledge.library', FolderOpen, '知识')
 export const MANAGEMENT_CENTER_ITEM = capabilityItem('platform.directory', Settings, '管理中心')
@@ -167,6 +168,7 @@ export function buildSidebarData(flags: {
   schedulerEnabled?: boolean
   productRegistryEnabled?: boolean
   productShellEnabled?: boolean
+  agentCatalogEnabled?: boolean
   accessProfile?: string
   role?: string  // "admin" | "member" | "viewer"
 }): SidebarData {
@@ -175,11 +177,13 @@ export function buildSidebarData(flags: {
   const isMember = role === 'member' || isAdmin
 
   if (flags.productShellEnabled && flags.accessProfile !== 'chat_first') {
+    const agentItem = flags.agentCatalogEnabled ? PRODUCT_AGENT_ITEM : PRODUCT_AGENT_LEGACY_ITEM
+    const canBrowseAgents = flags.agentCatalogEnabled || isMember
     return {
       navGroups: [
         {
           title: '导航',
-          items: [HOME_ITEM, ...(isMember ? [PRODUCT_AGENT_ITEM] : []), PRODUCT_TASKS_ITEM, PRODUCT_KNOWLEDGE_ITEM],
+          items: [HOME_ITEM, ...(canBrowseAgents ? [agentItem] : []), PRODUCT_TASKS_ITEM, PRODUCT_KNOWLEDGE_ITEM],
         },
         ...(isAdmin ? [{ title: '管理', items: [MANAGEMENT_CENTER_ITEM] }] : []),
       ],

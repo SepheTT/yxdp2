@@ -46,7 +46,7 @@ export const FEATURE_FLAG_POLICIES: Record<AuditedFeatureFlagKey, FeatureFlagPol
   product_registry_v1: { failurePolicy: "disabled", safeDefault: false, fallbackRoute: "/skills", rationale: "包含创建入口且没有无歧义的离线状态" },
   product_registry_llm_intent: { failurePolicy: "disabled", safeDefault: false, rationale: "LLM 意图解析失败时不猜测产品类型" },
   product_shell_v1: { failurePolicy: "fallback_legacy", safeDefault: false, fallbackRoute: "/", rationale: "状态未知时完整保留旧导航和旧路由" },
-  agent_catalog_v1: { failurePolicy: "disabled", safeDefault: false, fallbackRoute: "/my-skills", rationale: "Phase 1 不开放普通用户 Agent 目录" },
+  agent_catalog_v1: { failurePolicy: "disabled", safeDefault: false, fallbackRoute: "/my-skills", rationale: "目录状态未知时不展示 Agent 数据并回到既有能力页" },
   agent_workspace_v1: { failurePolicy: "disabled", safeDefault: false, fallbackRoute: "/my-skills", rationale: "Phase 1 不开放 Agent 工作区" },
   execution_view_v1: { failurePolicy: "disabled", safeDefault: false, fallbackRoute: "/skill-runs", rationale: "继续使用现有任务 DTO 和详情页" },
   work_context_v1: { failurePolicy: "disabled", safeDefault: false, fallbackRoute: "/", rationale: "继续使用 Phase 1 首页，不拼装跨接口工作上下文" },

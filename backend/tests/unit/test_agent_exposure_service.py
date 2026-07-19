@@ -107,6 +107,8 @@ class AgentExposureServiceTests(unittest.TestCase):
         ):
             result = evaluate_agent_exposure(object(), "skill-1", subject={**SUBJECT, "role": "viewer"})
         self.assertIn("permission_denied", result["reason_codes"])
+        self.assertTrue(result["can_browse"])
+        self.assertFalse(result["can_launch"])
 
     def test_unknown_resolver_reason_fails_contract(self):
         with self.assertRaisesRegex(RuntimeError, "unmapped Agent resolver reason"):

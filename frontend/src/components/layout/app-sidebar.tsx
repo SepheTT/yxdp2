@@ -56,6 +56,7 @@ export function AppSidebar() {
             schedulerEnabled: flags.scheduler,
             productRegistryEnabled: flags.product_registry_v1,
             productShellEnabled: flags.product_shell_v1,
+            agentCatalogEnabled: flags.agent_catalog_v1,
             accessProfile: user?.access_profile,
             role,
           })

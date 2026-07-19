@@ -58,6 +58,7 @@ export type ProductAccessContext = {
   accessProfile?: ProductAccessProfile;
   isDepartmentHead?: boolean;
   isClinicalReviewer?: boolean;
+  featureFlags?: Record<string, boolean>;
 };
 
 export const PRODUCT_CAPABILITY_REGISTRY = registryDocument as ProductCapabilityRegistryDocument;
@@ -116,6 +117,9 @@ export function canAccessProductCapability(
   context: ProductAccessContext,
 ): boolean {
   if (!entry.audience.includes(context.role)) return false;
+  if (context.featureFlags && entry.featureFlag && context.featureFlags[entry.featureFlag] !== true) {
+    return false;
+  }
   if (entry.accessProfiles?.length && !entry.accessProfiles.includes(context.accessProfile ?? "standard")) {
     return false;
   }

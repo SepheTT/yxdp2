@@ -1,15 +1,33 @@
-# v2 Product Pilot Deferral and Historical Compatibility Samples
+# v2 Product Pilot Selection and Historical Compatibility Samples
 
-Status: **Phase 0 PASS; product pilot deferred until a real business requirement exists**
+Status: **Phase 2 real-demand pilot selected; activation remains gated**
 Live snapshot: 2026-07-19
 
 ```text
-product_pilot_status = deferred_until_real_business_requirement
+product_pilot_status = ppi_table_batch_selected_activation_blocked
 ```
 
-No current historical Skill is approved or required as an Agent product pilot. Phase 0 uses the rows below only to prove that the architecture and Runtime Matrix were checked against real persisted shapes.
+## 1. Selected real-demand pilot
 
-## 1. Historical compatibility samples
+The confirmed business flow is pharmacist-uploaded Excel/XLS/CSV prescription-table batch PPI review.
+
+| Field | Decision |
+|---|---|
+| Canonical Skill | `567b9478-8b4c-493d-80ed-5158c38cfa38` — PPI 表格批量筛查（平台版 V1） |
+| Skill code | `platform-ppi-table-batch-v1` |
+| Runtime / output | `clinical_table_batch` / `table_batch_report` |
+| Product Profile | human-approved disabled draft; no generated or migrated marketplace copy |
+| Representative run | completed against a local hospital-shaped workbook with Published Version `a2595f80-6e1a-4b66-8da3-6113fb1dbe42`; the sensitive source file was not copied into the repository |
+| Observed result | execution `success`, business outcome `insufficient_info`; 83 candidate findings (23 dual-evidence, 60 table-only), all requiring evidence review |
+| Activation blockers | result/evidence semantics need a separate clinical-report correction and acceptance; product and designated-pharmacist sign-off are pending; actor-effective pilot controls and rollout telemetry do not yet exist |
+
+Phase 2 Catalog/Detail implementation is authorized behind `FEATURE_AGENT_CATALOG_V1=false`. Profile enablement and pilot-user exposure are not authorized until the blockers above close.
+
+The legacy `PPI专项处方点评0508` is not the pilot and receives no Product Profile mutation.
+
+## 2. Historical compatibility samples
+
+The rows below only prove that the architecture and Runtime Matrix were checked against real persisted shapes. They are not product pilots.
 
 ### Chat-shaped sample
 
@@ -43,7 +61,7 @@ No current historical Skill is approved or required as an Agent product pilot. P
 
 These IDs are not `pilot_*` IDs, must not receive Phase 1 Product Profiles, and must not be exposed or mutated by this plan.
 
-## 2. Phase 1 boundary
+## 3. Phase 1 boundary
 
 Phase 1 may implement:
 
@@ -54,9 +72,9 @@ Phase 1 may implement:
 
 Phase 1 must leave all existing Skill Profile values `NULL`/disabled and must not create runs merely for acceptance. Existing Chat, Case, Workflow, Prompt, raw configuration, publish and Expert paths receive compatibility regression only.
 
-## 3. Future real-demand gate
+## 4. Selected pilot activation gate
 
-When a normal Agent surface is actually scheduled for release, select only the Skill(s) required by that business flow. There is no fixed pilot count or mandatory Runtime mix.
+The real-demand Skill is selected and one exact-runtime hospital-shaped run now exists. That run proves the file/runtime path, but it does not by itself approve clinical product semantics or production activation. There is still no fixed pilot count or mandatory Runtime mix.
 
 Before enabling that surface, each selected real-demand Agent must have:
 
@@ -69,8 +87,8 @@ Before enabling that surface, each selected real-demand Agent must have:
 
 Catalog stays off if no real-demand Agent exists. A Chat, Case or Workflow Workspace stays off if no real-demand Agent for that Runtime exists.
 
-## 4. Gate verdict
+## 5. Gate verdict
 
-Epic 000E pilot decision: **PASS**. Deferral is explicit and historical samples are clearly non-product.
+Epic 000E pilot decision: **PASS**. The real-demand selection is explicit and historical samples remain clearly non-product.
 
-Phase 0 total gate: **PASS FOR EPIC 001**. Product Profile/Admin Diagnostics and non-Agent UI/UX work may proceed without modifying historical Skills. Ordinary Agent Catalog/Workspace remains deferred.
+Phase 0 total gate remains **PASS FOR EPIC 001**. Phase 2 Catalog/Detail code may proceed behind its default-off flag. PPI activation remains blocked by clinical/product acceptance plus missing actor rollout controls and telemetry; Agent Workspace remains outside this slice.

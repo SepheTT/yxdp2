@@ -52,6 +52,8 @@ class SkillPlatformTableBatchBackendSmokeTests(unittest.TestCase):
             "FEATURE_PRODUCT_REGISTRY_V1",
             "FEATURE_PRODUCT_REGISTRY_LLM_INTENT",
             "FEATURE_CLINICAL_TABLE_BATCH",
+            "FEATURE_SKILL_MARKET",
+            "FEATURE_GENERAL_ENGINE",
         )
         saved = {key: os.environ.pop(key) for key in keys if key in os.environ}
         with patch("app.core.config._load_env_file"):
@@ -224,7 +226,7 @@ class SkillPlatformTableBatchBackendSmokeTests(unittest.TestCase):
                 self.assertEqual(facts_contract["contract_id"], "ppi_prescription_facts_v1")
                 self.assertEqual(report_template["template_id"], "table_batch_report_v1")
                 self.assertEqual(launch_contract["result_surface"], "table_batch_report")
-                self.assertEqual(len(compiled_dsl["rules"]), 6)
+                self.assertEqual(len(compiled_dsl["rules"]), 7)
 
                 package = fetch_one(
                     conn,
