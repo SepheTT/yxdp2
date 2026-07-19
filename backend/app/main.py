@@ -31,6 +31,7 @@ from app.api.v1.review_artifacts import router as review_artifacts_router
 from app.api.v1.external import router as external_router
 from app.api.v1.external_admin import router as external_admin_router
 from app.api.v1.agent_admin import router as agent_admin_router
+from app.api.v1.agents import router as agents_router
 from app.api.v1.branding import router as branding_router
 from app.api.v1.offline_delivery_status import router as offline_delivery_status_router
 from app.api.v1.external_api_readiness import router as external_api_readiness_router
@@ -263,6 +264,7 @@ app.include_router(review_artifacts_router, prefix=settings.api_prefix)
 app.include_router(external_router, prefix=settings.api_prefix)
 app.include_router(external_admin_router, prefix=settings.api_prefix)
 app.include_router(agent_admin_router, prefix=settings.api_prefix)
+app.include_router(agents_router, prefix=settings.api_prefix)
 app.include_router(kb_router, prefix=settings.api_prefix)
 app.include_router(kb_submissions_router, prefix=settings.api_prefix)
 app.include_router(settings_router, prefix=settings.api_prefix)

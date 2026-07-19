@@ -1,0 +1,18 @@
+{
+  "schema_version": "agent_product_profile_v1",
+  "agent_enabled": false,
+  "display_name": "PPI 表格批量点评",
+  "short_description": "上传 Excel、XLS 或 CSV 处方表，按 PPI 五维规则生成带原表定位和规则依据的批量点评结果，供药师复核。",
+  "use_cases": [
+    "批量筛查 PPI 处方合理性",
+    "识别适应证、选药、重复用药及用法用量问题",
+    "生成可供药师复核和导出的点评结果"
+  ],
+  "product_category": "medication_review",
+  "tags": [
+    "PPI",
+    "处方点评",
+    "表格批量",
+    "药师复核"
+  ]
+}

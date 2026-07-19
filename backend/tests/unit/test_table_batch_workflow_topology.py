@@ -51,16 +51,25 @@ class TableBatchWorkflowTopologyTests(unittest.TestCase):
 
     def test_select_input_kind_routes_legacy_empty_adapter_to_pdf_case(self) -> None:
         from app.graph.workflow import _select_input_kind
+        from app.services.default_agent_chat_service import DEFAULT_AGENT_RUNTIME_ADAPTER
         from app.services.skill_service import ALLOWED_RUNTIME_ADAPTERS
 
         state = {"flags": {}, "errors": []}
         self.assertEqual(_select_input_kind(state), "pdf_case")
         self.assertFalse(state["flags"].get("blocked"))
 
-        for adapter in sorted(ALLOWED_RUNTIME_ADAPTERS - {"clinical_table_batch", "clinical_prescription_json"}):
+        for adapter in sorted(ALLOWED_RUNTIME_ADAPTERS - {
+            "clinical_table_batch",
+            "clinical_prescription_json",
+            DEFAULT_AGENT_RUNTIME_ADAPTER,
+        }):
             state = {"runtime_adapter": adapter, "flags": {}, "errors": []}
             self.assertEqual(_select_input_kind(state), "pdf_case", adapter)
             self.assertFalse(state["flags"].get("blocked"), adapter)
+
+        hidden_agent_state = {"runtime_adapter": DEFAULT_AGENT_RUNTIME_ADAPTER, "flags": {}, "errors": []}
+        self.assertEqual(_select_input_kind(hidden_agent_state), "blocked")
+        self.assertTrue(hidden_agent_state["flags"].get("blocked"))
 
     def test_select_input_kind_routes_table_batch(self) -> None:
         from app.graph.workflow import _select_input_kind

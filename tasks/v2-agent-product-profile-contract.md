@@ -1,6 +1,6 @@
 # v2 Agent Product Profile Contract
 
-Status: **Phase 0 contract ready; production schema not implemented**
+Status: **Phase 1 implemented; contract remains canonical**
 Schema ID: `agent_product_profile_v1`
 Canonical owner: `skills.agent_product_profile_json` only
 
@@ -144,6 +144,8 @@ No read path repairs an invalid profile.
 
 ## 6. Run snapshot contract
 
+This is the target contract for the later Agent Workspace/launch slice. Phase 2 Catalog/Detail does not implement `launch_source=agent` and does not write this snapshot.
+
 Only a Run launched with `launch_source=agent` writes the following immutable launch snapshot:
 
 ```json
@@ -195,4 +197,4 @@ Operational rollback closes/ignores the Agent/Profile feature and leaves the nul
 ## 8. Phase 0 verdict
 
 Contract: **READY FOR REVIEW**.
-Production implementation: **NOT STARTED**. The live audit on 2026-07-19 confirmed that the `skills` table does not yet contain `agent_product_profile_json`; therefore all 268 active Published Skills correctly remain non-exposed.
+Production implementation: **COMPLETE IN PHASE 1**. The nullable `skills.agent_product_profile_json` column, validation/persistence service, editor and Admin Exposure Diagnostics are implemented. Historical Skills remain `NULL`/disabled unless a human explicitly authors and saves a Product Profile.

@@ -11,6 +11,7 @@ BACKEND_POLICY_REFERENCE_CATALOG: dict[str, dict[str, str]] = {
     "authenticated_member": {"minimum_role": "member", "evidence": "backend/app/api/deps.py::require_role(member)"},
     "authenticated_admin": {"minimum_role": "admin", "evidence": "backend/app/api/deps.py::require_role(admin)"},
     "viewer_resource_acl": {"minimum_role": "viewer", "evidence": "backend/app/services/*_access_policy.py"},
+    "agent_exposure_acl": {"minimum_role": "viewer", "evidence": "backend/app/services/agent_exposure_service.py"},
     "member_resource_acl": {"minimum_role": "member", "evidence": "backend/app/services/visibility_policy.py"},
     "member_department_acl": {"minimum_role": "member", "evidence": "backend/app/api/v1/kb_submissions.py"},
     "member_owner_clinical_acl": {"minimum_role": "member", "evidence": "backend/app/api/v1/rule_assets.py"},

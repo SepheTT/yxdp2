@@ -93,10 +93,10 @@
 | 概念 | 当前审计基线状态 | 实施约束 |
 |---|---|---|
 | `resolve_runtime_policy` | 已落地，位于 `backend/app/services/skill_runtime_policy.py` | Agent 列表、详情、启动和诊断必须复用，不另写版本选择逻辑 |
-| Agent Product Profile / `agent_product_profile_json` | D-04 已冻结设计，生产 Schema 和代码尚未落地 | Phase 1 先实现、迁移和验证，再开放普通 Agent 目录 |
-| `AgentExposureContract` | D-05 已冻结判定条件，生产 Projection/API 尚未落地 | 仅表示 D-05 的可计算判定，不新增人工审批 Gate |
-| `/agents` Catalog/Detail | 已有架构与迁移方案，生产路由/API 尚未落地 | 当前无真实产品需求时保持关闭；至少一个真实业务 Agent 和 Feature Flag 门禁通过后才开放 |
-| Product Capability Registry | 本文设计中，当前 Sidebar/Guard 仍为分散实现 | Phase 0 建立前端注册表和后端策略映射测试，不能成为授权源 |
+| Agent Product Profile / `agent_product_profile_json` | Phase 1 已落地可空 Schema、编辑和验证；历史 Skill 未回填 | 只有人工编写并显式启用的 Profile 才可能进入普通 Agent 目录 |
+| `AgentExposureContract` | Phase 1 已落地 Projection、诊断与 Runtime Resolver 复用 | 仅表示 D-05 的可计算判定，不新增人工审批 Gate |
+| `/agents` Catalog/Detail | Phase 2 列表/详情路由与 API 已落地，默认 Flag 关闭 | PPI 已完成一次真实形态运行；临床结果语义、签署和真实灰度机制通过后才开放 |
+| Product Capability Registry | Phase 0 已落地前端注册表和后端策略映射门禁 | 共享 Capability ID 和展示契约，但后端真实权限仍独立校验 |
 | Chat 会话管理 | 重命名、删除和继续会话的前后端调用已落地；列表 API 已支持 `limit/offset/total`，但当前侧栏和全局搜索只加载最近 50 条且没有“加载更多” | Phase 0 增加分页浏览和真实范围文案；服务端标题搜索不作为本轮前置，未实现前必须明确“搜索最近 50 条” |
 
 ## 3. 相对当前代码和上一版设计的提升性判断
@@ -132,7 +132,7 @@
 ├─ 首页
 ├─ 智能体
 │  ├─ 可使用
-│  │  └─ 全部 / 我创建的 / 已安装 / 全院可用 / 已共享
+│  │  └─ 全部 / 我创建的 / 已安装 / 全院可用 / 已共享（目标；首个切片暂缓）
 │  ├─ 应用广场
 │  └─ 创建智能体（Member+，按 Feature Flag）
 ├─ 任务
@@ -287,7 +287,7 @@ Chat Shell 的历史列表使用现有 `limit/offset/total` 接口分页浏览�
 - 我创建的；
 - 已安装；
 - 全院可用；
-- 已共享。
+- 已共享（目标规则；等待 shared 发现/安装语义可验证后再公开）。
 
 目录数据规则：
 
@@ -711,6 +711,8 @@ Phase 1 第 3 步是第 4 步的硬前置门禁，不得并行倒置：视觉契
 5. 上线 Case Agent 单 Skill 简洁模式；
 6. Workflow Agent 验证延期到真实业务需求出现后；当前只保留 Runtime Matrix、Single-Skill Contract 和现有 Workflow 专业入口回归；
 7. 非试点和不满足 Product Profile/D-05 `AgentExposureContract` 判定的 Skill 继续停留在现有 Skill/Studio 页面。
+
+**实施状态（2026-07-19）：Catalog/Detail 首个切片已完成，试点激活未完成。** 已新增服务器 Flag 保护的 `/api/v1/agents` 列表/详情、普通 `/agents` 列表/详情页、关系筛选、Viewer 浏览态以及 `/my-skills` 安全回退；Member/Admin 在新目录内仍有明确“我的能力”入口。当前可见筛选只开放全部、我创建的、已安装、全院可用；“已共享”保留为目标规则，等待 shared 发现/安装语义可验证后再公开。所有候选必须先显式启用 Product Profile，再逐项通过既有 D-05 曝光和 Runtime Resolver；未把 Published Skill 直接投影为 Agent。真实试点冻结为 canonical `platform-ppi-table-batch-v1`，其 Profile 仍禁用；一次真实形态 canonical 运行已完成，但临床结果/证据语义、产品与药师签署仍未闭环。当前 Catalog Flag 还是进程级全局开关，尚无用户白名单、试点 cohort、专用指标/告警，因此保持关闭。Chat/Case Agent Workspace、`launch_source=agent` 和 Workflow 仍未进入本切片。
 
 ### 迁移 Phase 5/6 后置挂接（不新增 UI Phase）
 

@@ -958,6 +958,8 @@ export type AgentExposureDiagnostic = {
   status?: string | null;
   visibility_scope?: string | null;
   eligible: boolean;
+  can_browse?: boolean;
+  can_launch?: boolean;
   reason_codes: string[];
   primary_reason: string | null;
   remediation: string[];
@@ -980,6 +982,41 @@ export type AgentExposureDiagnosticList = {
   page_size: number;
   total: number;
   subject: AgentExposureSubject;
+};
+
+export type AgentCatalogFilter = "all" | "created" | "installed" | "system";
+
+export type AgentCatalogItem = {
+  agent_key: string;
+  profile: AgentProductProfile;
+  distribution_scope: "system" | "shared" | "user" | string;
+  relations: {
+    created_by_me: boolean;
+    installed: boolean;
+    system: boolean;
+    shared: boolean;
+  };
+  availability: {
+    can_browse: boolean;
+    can_launch: boolean;
+    mode: "launch" | "browse_only";
+  };
+  launch_contract: LaunchContract;
+  entry_shell_policy?: EntryShellPolicy | string | null;
+  output_object_types: string[];
+  updated_at?: string | null;
+  operations?: {
+    resolved_version_id?: string | null;
+    relationship?: string | null;
+  };
+};
+
+export type AgentCatalogList = {
+  items: AgentCatalogItem[];
+  page: number;
+  page_size: number;
+  total: number;
+  filter: AgentCatalogFilter;
 };
 
 export type SkillRunConfig = {
@@ -3526,6 +3563,26 @@ export async function getAgentExposureDiagnostic(
     `/agent-admin/exposure-diagnostics/${encodeURIComponent(skillId)}`,
     { subject_user_id: subjectUserId },
   ));
+}
+
+export async function listAgentCatalog(query?: {
+  q?: string;
+  category?: AgentProductCategory;
+  filter?: AgentCatalogFilter;
+  page?: number;
+  page_size?: number;
+}): Promise<AgentCatalogList> {
+  return requestJson<AgentCatalogList>(withQuery("/agents", {
+    q: query?.q,
+    category: query?.category,
+    filter: query?.filter,
+    page: query?.page,
+    page_size: query?.page_size,
+  }));
+}
+
+export async function getAgentCatalogDetail(skillId: string): Promise<AgentCatalogItem> {
+  return requestJson<AgentCatalogItem>(`/agents/${encodeURIComponent(skillId)}`);
 }
 
 export async function getSkillResources(skillId: string): Promise<SkillResourcesResponse> {

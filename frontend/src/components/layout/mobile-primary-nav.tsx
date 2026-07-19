@@ -5,26 +5,30 @@ import { usePathname } from "next/navigation"
 import { Bot, FileText, FolderOpen, Home } from "lucide-react"
 import { cn } from "@/lib/utils"
 
-const ITEMS = [
+const BASE_ITEMS = [
   { label: "首页", href: "/", icon: Home },
-  { label: "智能体", href: "/my-skills", icon: Bot },
   { label: "任务", href: "/skill-runs", icon: FileText },
   { label: "知识", href: "/library", icon: FolderOpen },
 ]
 
-export function MobilePrimaryNav({ enabled, canUseAgents }: { enabled: boolean; canUseAgents: boolean }) {
+export function MobilePrimaryNav({ enabled, agentHref }: { enabled: boolean; agentHref?: string | null }) {
   const pathname = usePathname()
   if (!enabled) return null
+  const items = [
+    BASE_ITEMS[0],
+    ...(agentHref ? [{ label: "智能体", href: agentHref, icon: Bot }] : []),
+    ...BASE_ITEMS.slice(1),
+  ]
 
   return (
     <nav
       aria-label="主要导航"
       className={cn(
         "fixed inset-x-0 bottom-0 z-40 grid h-[calc(64px+env(safe-area-inset-bottom))] border-t border-border-faint bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden",
-        canUseAgents ? "grid-cols-4" : "grid-cols-3",
+        agentHref ? "grid-cols-4" : "grid-cols-3",
       )}
     >
-      {ITEMS.filter((item) => canUseAgents || item.href !== "/my-skills").map((item) => {
+      {items.map((item) => {
         const active = item.href === "/" ? pathname === "/" : pathname === item.href || pathname.startsWith(`${item.href}/`)
         const Icon = item.icon
         return (

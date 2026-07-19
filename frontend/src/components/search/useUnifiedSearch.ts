@@ -5,6 +5,7 @@ import {
   listChatSessions,
   listLibraryFiles,
   listSkills,
+  getFeatureFlagsResult,
   type ChatSession,
   type LibraryFile,
   type SkillItem,
@@ -98,6 +99,19 @@ export function useUnifiedSearch(
   const [fileBucket, setFileBucket] = useState<SearchBucket<LibraryFile>>(() => emptyBucket<LibraryFile>());
   const [skillBucket, setSkillBucket] = useState<SearchBucket<SkillItem>>(() => emptyBucket<SkillItem>());
   const [pageBucket, setPageBucket] = useState<SearchBucket<ProductCapabilityEntry>>(() => emptyBucket<ProductCapabilityEntry>());
+  const [featureFlags, setFeatureFlags] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    if (!enabled) return;
+    let active = true;
+    void getFeatureFlagsResult().then((result) => {
+      if (!active) return;
+      setFeatureFlags(Object.fromEntries(
+        Object.entries(result.flags).filter((entry): entry is [string, boolean] => typeof entry[1] === "boolean"),
+      ));
+    });
+    return () => { active = false; };
+  }, [enabled]);
 
   useEffect(() => {
     if (!enabled) {
@@ -139,6 +153,7 @@ export function useUnifiedSearch(
         accessProfile: user.access_profile,
         isDepartmentHead: user.is_department_head,
         isClinicalReviewer: user.is_clinical_reviewer,
+        featureFlags,
       }, perGroupLimit) : [],
       loading: false,
       error: null,
@@ -209,7 +224,7 @@ export function useUnifiedSearch(
     return () => {
       cancelled = true;
     };
-  }, [chatSessionLimit, debouncedQuery, enabled, perGroupLimit, user]);
+  }, [chatSessionLimit, debouncedQuery, enabled, featureFlags, perGroupLimit, user]);
 
   const firstHref = useMemo(() => {
     if (pageBucket.items[0]) {

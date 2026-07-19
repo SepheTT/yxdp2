@@ -14,6 +14,7 @@ assert.equal(matchProductCapability("/releases")?.id, "agent_admin.releases");
 assert.equal(matchProductCapability("/chat/session-1")?.id, "agents.chat_session");
 assert.equal(matchProductCapability("/skills/skill-1/run")?.id, "agents.skill_run");
 assert.equal(matchProductCapability("/skills/type-registry")?.id, "agent_admin.type_registry");
+assert.equal(matchProductCapability("/agents/skill-1")?.id, "agents.detail");
 
 const admin = { role: "admin" as const, accessProfile: "standard" as const };
 const member = { role: "member" as const, accessProfile: "standard" as const };
@@ -42,7 +43,7 @@ for (const route of [
 assert.equal(getManagementCapabilities(member).some((entry) => entry.route === "/skill-platform/capabilities"), false);
 assert.deepEqual(
   PRODUCT_CAPABILITIES.filter((entry) => entry.showInPrimaryNav).map((entry) => entry.route),
-  ["/", "/my-skills", "/skill-runs", "/library"],
+  ["/", "/agents", "/skill-runs", "/library"],
 );
 assert.deepEqual(
   [...new Set(getManagementCapabilities(admin).map((entry) => entry.managementGroup))].sort(),
@@ -51,6 +52,16 @@ assert.deepEqual(
 
 const reviewerSearch = getSearchableProductCapabilities("临床审核人", admin);
 assert.equal(reviewerSearch.some((entry) => entry.id === "people.users"), true);
+assert.equal(
+  getSearchableProductCapabilities("智能体", { ...viewer, featureFlags: { agent_catalog_v1: false } })
+    .some((entry) => entry.id === "agents.catalog"),
+  false,
+);
+assert.equal(
+  getSearchableProductCapabilities("智能体", { ...viewer, featureFlags: { agent_catalog_v1: true } })
+    .some((entry) => entry.id === "agents.catalog"),
+  true,
+);
 assert.deepEqual(
   getCapabilityBreadcrumbs("agent_admin.eval_benchmark").map((entry) => entry.id),
   ["agent_admin.skills", "agent_admin.eval", "agent_admin.eval_benchmark"],

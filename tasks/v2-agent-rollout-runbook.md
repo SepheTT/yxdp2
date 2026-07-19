@@ -1,6 +1,6 @@
 # v2 Agent Rollout and Rollback Runbook
 
-Status: **Phase 0 operational contract complete**
+Status: **Phase 0 operational contract complete; Phase 2 activation controls incomplete**
 Authority: server configuration; all new flags default `false`
 
 ## 1. Flag contract
@@ -8,8 +8,8 @@ Authority: server configuration; all new flags default `false`
 | Server setting / environment key | Earliest phase | Controls | Frontend failure behavior | Backend disabled behavior |
 |---|---|---|---|---|
 | `feature_product_shell_v1` / `FEATURE_PRODUCT_SHELL_V1` | UI Phase 1 | four-entry ordinary navigation and five-domain management directory | `fallback_legacy` to the current Sidebar/navigation; routes remain unchanged | effective flag is false; no authorization effect |
-| `feature_agent_catalog_v1` / `FEATURE_AGENT_CATALOG_V1` | migration/UI Phase 2 | ordinary Agent list/detail | `fallback_legacy` to `/my-skills`; never show cached Agent catalog without server cohort permission | 404 `agent_catalog_disabled` |
-| `feature_agent_workspace_v1` / `FEATURE_AGENT_WORKSPACE_V1` | Phase 3/4 | Agent-origin Chat/Case/Workflow work shell and launch | `fallback_legacy` to the resolved existing Skill route | 404 `agent_workspace_disabled` |
+| `feature_agent_catalog_v1` / `FEATURE_AGENT_CATALOG_V1` | migration/UI Phase 2 | ordinary Agent list/detail | `disabled`; safe value is false and the page redirects to `/my-skills` | 404 `agent_catalog_disabled` |
+| `feature_agent_workspace_v1` / `FEATURE_AGENT_WORKSPACE_V1` | Phase 3/4 | Agent-origin Chat/Case/Workflow work shell and launch | `disabled`; safe value is false and the future CTA must use the resolved existing Skill route | 404 `agent_workspace_disabled` |
 | `feature_execution_view_v1` / `FEATURE_EXECUTION_VIEW_V1` | Phase 5 | normalized Execution/Artifact read adapters | keep Phase 1 existing `/skill-runs` DTO/pages | no new adapter fields/endpoints |
 | `feature_work_context_v1` / `FEATURE_WORK_CONTEXT_V1` | Phase 6 | PHI-safe WorkContext sections | keep Phase 1 homepage with existing real data and links | 404 `work_context_disabled` |
 
@@ -17,9 +17,11 @@ Authority: server configuration; all new flags default `false`
 
 Phase 1 Product Profile and Admin Diagnostics are Admin/owner management capabilities and do not open ordinary Agent routes. They may be deployed to test/staging first without enabling any of the four ordinary-user flags.
 
+Current implementation boundary (2026-07-19): `feature_agent_catalog_v1` is a process-wide server setting. `/api/v1/features` currently returns that global value and does not calculate an actor-specific cohort. Server-side user allowlists, named-pilot cohort resolution, Agent rollout metrics/alerts and Agent-origin Run snapshots are activation prerequisites below, not implemented capabilities. Therefore Phase 2 Catalog/Detail code may merge with the flag off, but a named production pilot cannot be activated safely through the current mechanism.
+
 ## 2. Rollout sequence
 
-Each flag advances independently:
+Target sequence for each flag:
 
 1. local/unit/integration tests with flag off and on;
 2. test environment, Admin diagnostics only;
@@ -29,7 +31,7 @@ Each flag advances independently:
 6. broader cohort only after the phase's acceptance gates;
 7. global enable only after separately approved evidence.
 
-Client-supplied query parameters, cookies or local storage cannot join a cohort. `/api/v1/features` returns only the current actor's effective flags. No frontend-only whitelist exists.
+Steps 1–3 are supported by the current Catalog implementation. Steps 4–7 require a separately implemented server-side cohort mechanism. Client-supplied query parameters, cookies or local storage must never join a cohort, and no frontend-only whitelist may be introduced. Until actor-effective flags exist, `/api/v1/features` must be treated as process-global rather than as proof of pilot membership.
 
 Catalog rollout does not start without a real business Agent. When demand exists, start with only the selected Skill IDs and never interpret “Published” as “Agent”. Each later batch is manually reviewed and limited to 5–10.
 
@@ -47,7 +49,7 @@ Catalog rollout does not start without a real business Agent. When demand exists
 
 ## 4. Metrics and alerts
 
-Required dimensions exclude PHI and include environment, flag/cohort, stable reason, runner scope and Skill ID only where operationally approved.
+The metrics below are required before production pilot activation; they are not emitted by the current Phase 2 Catalog/Detail slice. Required dimensions exclude PHI and include environment, flag/cohort, stable reason, runner scope and Skill ID only where operationally approved.
 
 ```text
 agent_catalog_request_count/error_count/latency
@@ -86,11 +88,11 @@ Threshold rollback triggers (15-minute window unless stated):
 
 ## 5. Rollback procedure
 
-1. Set the affected server flag to false; do not wait for a frontend release.
-2. Verify `/api/v1/features` for a pilot actor returns false.
+1. Set the affected server flag to false and restart the affected backend process; settings are process-cached and there is currently no runtime reload endpoint. Do not wait for a frontend release.
+2. Verify the process-wide `/api/v1/features` response returns false. After actor-effective cohorts are implemented, also verify the affected pilot actor returns false.
 3. Verify new backend endpoint fails closed and frontend routes to the legacy owner.
 4. Verify `/my-skills`, `/skills/{id}/chat`, Expert run/case/workspace and `/skill-runs` still work.
-5. Preserve Run/Profile data and logs for diagnosis. Do not drop `agent_product_profile_json` or delete Run snapshots.
+5. Preserve existing Run/Profile data and logs for diagnosis. Do not drop `agent_product_profile_json`; once Agent-origin snapshots exist in a later phase, do not delete them during rollback.
 6. Record time, actor, trigger metric, affected cohort and last known good release.
 7. Re-enable only after the root cause has a regression test and a fresh approval.
 
@@ -116,4 +118,4 @@ A flag may be removed only after global operation for at least two release cycle
 
 ## 8. Current gate
 
-Runbook: **PASS**. Rollout itself: **NOT AUTHORIZED** because no real-demand Agent cohort exists and all ordinary Agent flags remain absent/off by design.
+Runbook contract: **PASS**. Catalog/Detail implementation is authorized behind the default-off flag. Rollout remains **NOT AUTHORIZED**: the canonical PPI Skill now has one real execution-success/semantic-`insufficient_info` sample, but result/evidence semantics, product and clinical sign-off, actor-effective cohort control, required metrics/alerts and explicit Profile enablement are still open.

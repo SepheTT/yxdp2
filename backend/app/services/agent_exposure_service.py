@@ -212,6 +212,9 @@ def evaluate_agent_exposure(
         reasons.append("skill_drift_repair_required")
 
     reason_codes = [reason for reason in REASON_PRECEDENCE if reason in set(reasons)]
+    browse_blockers = [reason for reason in reason_codes if reason != "permission_denied"]
+    can_browse = can_read and not browse_blockers
+    can_launch = can_browse and can_launch_role
     return {
         "skill_id": skill_id,
         "skill_name": skill.get("skill_name"),
@@ -219,6 +222,8 @@ def evaluate_agent_exposure(
         "status": skill.get("status"),
         "visibility_scope": visibility,
         "eligible": not reason_codes,
+        "can_browse": can_browse,
+        "can_launch": can_launch,
         "reason_codes": reason_codes,
         "primary_reason": _primary_reason(reason_codes),
         "remediation": [REMEDIATION[reason] for reason in reason_codes if reason in REMEDIATION],

@@ -187,6 +187,21 @@ test("product shell exposes four ordinary entries and one admin management entry
   assert(JSON.stringify(nestedUrls(admin)) === JSON.stringify(["/", "/my-skills", "/skill-runs", "/library", "/platform-config"]));
 });
 
+test("Agent catalog flag switches member, admin, and viewer to the real catalog", () => {
+  for (const role of ["viewer", "member", "admin"] satisfies ProductRole[]) {
+    const data = buildSidebarData({
+      chatEnabled: true,
+      studioEnabled: true,
+      productShellEnabled: true,
+      agentCatalogEnabled: true,
+      accessProfile: "standard",
+      role,
+    });
+    assert(nestedUrls(data).includes("/agents"), `missing /agents for ${role}`);
+    assert(!nestedUrls(data).includes("/my-skills"), `legacy route still primary for ${role}`);
+  }
+});
+
 test("chat-first profile keeps the legacy navigation even when product shell is on", () => {
   const data = buildSidebarData({ chatEnabled: true, studioEnabled: true, productShellEnabled: true, accessProfile: "chat_first", role: "member" });
   assert(data.navGroups.some((group) => group.title === "实验室"));
@@ -206,6 +221,10 @@ test("every declared standard sidebar capability is present for its audience", (
     const actualUrls = new Set(nestedUrls(data));
     const declaredEntries = PRODUCT_CAPABILITIES.filter((entry) => (
       entry.entrySurface === "sidebar" &&
+      // The Agent catalog is the mutually exclusive Product Shell replacement
+      // for /my-skills and has its own flag-on test above. All legacy flagged
+      // entries must remain covered here when their flags are enabled.
+      entry.id !== "agents.catalog" &&
       entry.audience.includes(role) &&
       (!entry.accessProfiles?.length || entry.accessProfiles.includes("standard"))
     ));
