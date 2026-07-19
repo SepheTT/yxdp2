@@ -20,7 +20,7 @@ import { Header } from "@/components/layout/header"
 import { Main } from "@/components/layout/main"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card"
 import { DataTablePagination } from "@/components/ui/data-table-pagination"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -94,7 +94,7 @@ export default function AgentExposurePage() {
       <Main>
         <Card>
           <CardHeader>
-            <CardTitle>智能体曝光诊断</CardTitle>
+            <h1 className="text-page-title">智能体曝光诊断</h1>
             <CardDescription>解释 Skill 为什么能或不能进入未来产品目录。模拟用户只改变诊断视角，不改变管理员身份，也不授权启动。</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
