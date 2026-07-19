@@ -441,17 +441,15 @@ permission_denial_count
 - `/agents` p95>800ms；
 - `/work-context` p95>1500ms。
 
-## 11. 首批试点数据
+## 11. 真实需求试点数据
 
-Phase 0 必须记录三个实际 Skill：
+Phase 0 只记录产品决策：
 
 ```text
-pilot_chat_skill_id
-pilot_case_skill_id
-pilot_workflow_skill_id
+product_pilot_status=deferred_until_real_business_requirement
 ```
 
-每个必须：
+历史 Skill ID 只作为审计/兼容性证据，不要求补 Profile 或制造运行。某个普通 Agent 入口准备开放时，每个由真实业务选中的 Skill 必须：
 
 - Product Profile 完整；
 - resolver 唯一且稳定；
@@ -459,6 +457,8 @@ pilot_workflow_skill_id
 - 有成功 Run；
 - 有失败/blocked/partial_failed/insufficient_info 样本之一；
 - Artifact/Evidence 路径已验证。
+
+Chat、Case、Workflow 仍覆盖 Runtime Matrix 和现有专业入口回归；真实业务 Agent 出现后，在其产品入口开放前补齐相同数据，不阻塞 Epic 001。
 
 ## 12. 测试要求
 

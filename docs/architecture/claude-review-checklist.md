@@ -275,17 +275,15 @@ backend/app/services/visibility_policy.py
 
 Phase 0 基线必须写出复用边界和真实文件名。
 
-## 14. 首批试点
+## 14. 真实需求试点
 
-Epic 001 前必须存在实际：
+Epic 001 前必须记录：
 
 ```text
-pilot_chat_skill_id
-pilot_case_skill_id
-pilot_workflow_skill_id
+product_pilot_status=deferred_until_real_business_requirement
 ```
 
-检查每个：
+不得要求历史 Skill 补 Profile、制造运行或成为产品试点。某个普通 Agent 入口准备开放时，检查每个真实业务试点：
 
 - Product Profile；
 - resolver；
@@ -296,7 +294,7 @@ pilot_workflow_skill_id
 -权限；
 - single-Skill behavior。
 
-没有真实 ID，只写“选择一个”属于未完成。
+没有真实业务需求时明确延期属于完成；Catalog/Workspace 必须保持关闭。真实入口准备开放却没有对应实际 ID，或只写“选择一个”，才属于未完成。
 
 ## 15. 产品指标
 

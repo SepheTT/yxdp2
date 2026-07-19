@@ -299,15 +299,22 @@ error_code（失败时）
 - Admin `department_id` 筛选必须传入每个下游查询并记录审计；
 - Department 筛选不改变当前用户身份，也不绕过对象权限。
 
-## D-13 首批试点与产品指标
+## D-13 真实需求试点与产品指标
 
-Epic 001 前，Phase 0 必须从真实数据中选定并记录三个实际 `skill_id`：
+Epic 001 前不要求把任何历史 Skill 改造成产品试点。Phase 0 只记录：
 
-1. 一个 Chat Shell Skill；
-2. 一个 Case Workspace Skill；
-3. 一个 Workflow Skill。
+```text
+product_pilot_status=deferred_until_real_business_requirement
+```
 
-每个试点必须补齐 Product Profile、Contract、版本解析和运行样本。普通目录初期只启用这 3 个，最多不超过 5 个。
+现有 Chat、Case、Workflow Skill 只用于只读数据审计和兼容性回归；不得为过门禁补 Product Profile、制造负向样本、改变 visibility 或包装成 Agent 产品。
+
+普通 `/agents` Catalog 或某类 Agent Workspace 准备开放时，才按真实业务需求选择对应 Skill。门禁按实际开放面生效，不预设固定数量或必须覆盖 Chat/Case/Workflow：
+
+- Catalog 开放前至少有一个真实业务 Agent；
+- 某类 Workspace 开放前至少有一个该 Runtime 的真实业务 Agent；
+- 每个被选中的 Agent 必须补齐 Product Profile、Contract、resolver 结果、成功/失败语义和适用的 Artifact/Evidence 验证；
+- 未被业务选中的 Skill 保持 Profile `NULL`/disabled，不进入目录。
 
 首批指标：
 
@@ -324,10 +331,12 @@ artifact_open_or_download_rate
 evidence_complete_rate（适用 Runtime）
 ```
 
-Epic 001 验收最低要求：
+以下指标属于普通 Agent 产品层的灰度验收，不属于 Epic 001 Product Profile/Admin Diagnostics 的编码前置：
 
 - 空目录率为 0（试点用户）；
 - 首次成功启动率 >= 95%（有效样本不少于 20）；
 - 版本解析不一致为 0；
 - 越权暴露为 0；
 - Agent Workspace 动态伴随 Skill 提交为 0。
+
+Epic 001 只验收 nullable Schema、Profile validator、Admin Diagnostics、现有 Skill 默认不曝光和运行零影响。

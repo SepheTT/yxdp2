@@ -422,15 +422,11 @@ Epic 001 前必须审计：
 
 输出必须包含实际 `skill_id` 和修复动作，不允许只给总数。
 
-## 10. 首批试点
+## 10. 真实需求试点
 
-Phase 0 从当前数据中确定：
+Phase 0 记录 `product_pilot_status=deferred_until_real_business_requirement`。历史 Skill 只用于只读审计和兼容性回归，不自动成为 Agent 产品。
 
-- 一个 Chat Skill；
-- 一个 Case Skill；
-- 一个 Workflow Skill。
-
-每个试点必须具备：
+某个普通 Agent 产品入口准备开放时，每个被真实业务选中的试点必须具备：
 
 - 完整 Product Profile；
 - 唯一且可解析的正式版本；
@@ -440,4 +436,4 @@ Phase 0 从当前数据中确定：
 - 一条失败/阻断或证据不足样本；
 - 可打开 Artifact 或明确 unsupported。
 
-在这三个试点通过前，不扩大 Agent 目录。
+在该开放面的真实试点通过前，不启用或扩大 Agent 目录。试点延期不删除现有 Chat、Case、Workflow 专业能力或 Runtime 契约。

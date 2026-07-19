@@ -121,8 +121,8 @@ hidden_platform_substrate
 
 - 总数与逐项明细一致；
 - 不修改数据库；
-- 找出一个 Chat、一个 Case、一个 Workflow 候选；
-- 记录实际 skill_id。
+- 记录可代表 Chat、Case、Workflow 数据形态的历史样本，但不得将其升级为产品试点；
+- 记录 `product_pilot_status=deferred_until_real_business_requirement`，不得创造测试产品凑数。
 
 ## 5. Epic 000C：Runtime Matrix
 
@@ -250,13 +250,13 @@ feature_work_context_v1
 
 ### Pilot
 
-记录真实：
+记录决策：
 
 ```text
-pilot_chat_skill_id
-pilot_case_skill_id
-pilot_workflow_skill_id
+product_pilot_status=deferred_until_real_business_requirement
 ```
+
+历史 Skill ID 可以作为审计证据记录，但不是 Product Profile、运行样本或曝光门禁。未来某个普通 Agent 入口开放前，再按实际业务需求补对应 Runtime 的真实试点证据。
 
 ### Phase 0 总门禁
 
@@ -284,7 +284,8 @@ backend/frontend tests
 
 - migration 向后兼容；
 - enabled profile Gate；
-- 3 个试点 Profile 完成；
+- 现有 Skill Profile 保持 `NULL`/disabled，migration 不回填；
+- validator 使用 fixture 覆盖完整 enabled Profile；
 - archive/unpublish 自动取消 exposure；
 - 现有 Skill 运行不受影响。
 
@@ -340,7 +341,7 @@ GET /api/v1/agents/{skill_id}
 
 ### 验收
 
-- 仅 3 个试点 Agent；
+- 没有真实业务 Agent 时 Catalog Flag 保持关闭；开放前至少一个真实需求 Agent 通过 D-05；
 - `agent_key==skill_id`；
 - 无 Department scope；
 - 无内部字段泄漏；
@@ -395,7 +396,7 @@ WorkflowTracePanel.tsx
 
 ### 验收
 
-Chat 试点闭环通过，版本 mismatch=0，旧 Chat 路由可回退。
+仅在真实 Chat Agent 需求存在时实施并验收闭环，版本 mismatch=0，旧 Chat 路由可回退；否则本 Epic 延期。
 
 ## 13. Epic 006：Case Agent Single-Skill Mode
 
@@ -419,7 +420,7 @@ Skill Run create schema/router
 
 - UI 和网络 payload 无 companion；
 - 篡改请求返回 `agent_multi_skill_not_allowed`；
-- Case 和 Workflow 试点均通过。
+- 仅在真实 Case Agent 需求存在时实施并验收；否则 Agent Case 模式延期。现有 Case/Workflow Expert 路径和单 Skill 请求约束回归通过。
 
 ## 14. Epic 007：Execution/Artifact Adapter
 

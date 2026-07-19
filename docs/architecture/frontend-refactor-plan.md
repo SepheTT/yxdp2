@@ -176,7 +176,7 @@ Agent 卡片只能来自后端 `AgentSummary`，不得在前端从 Skill 字段�
 
 ### 目标
 
-- 直接启动试点 Agent；
+- 真实业务 Agent 已启用时提供直接启动；没有时不渲染伪入口；
 - 返回最近任务；
 - 发现失败、partial_failed、blocked 和 evidence insufficient；
 - 打开最近产物。
@@ -186,7 +186,7 @@ Agent 卡片只能来自后端 `AgentSummary`，不得在前端从 Skill 字段�
 ```text
 Header：欢迎语、Department 标签、搜索
 主区域：
-  快速开始 Agent（最多 6）
+  快速开始 Agent（仅真实启用项，最多 6；无项时隐藏）
   进行中/需处理摘要
   最近任务（最多 5）
   最近产物（最多 5）
@@ -497,7 +497,7 @@ Department Knowledge 不产生 Department Agent。
 - pin/bundle/runtime/contracts；
 - 修复入口。
 
-初期只人工启用 3 个试点 Agent。
+当前无真实 Agent 产品需求时 Catalog 保持关闭。历史 Skill 不进入目录；出现真实需求后只人工启用通过准入的首批 Skill，现有专业入口保持不变。
 
 ## 15. Feature Flag
 
@@ -564,7 +564,7 @@ artifact_download
 
 验收关注：
 
-- 试点用户空目录率 0；
+- 已批准 rollout cohort 的空目录率 0；
 - 首次成功启动率 ≥95%（有效样本≥20）；
 - 版本不一致 0；
 - Agent 模式 companion skill 提交 0；
@@ -575,10 +575,10 @@ artifact_download
 
 1. Feature Flag 与 Agent API client；
 2. Admin Product Profile 和 Diagnostics；
-3. 仅 3 个试点 Agent 的目录与详情；
-4. Chat Agent Workspace；
-5. Case Agent Single-Skill Mode；
-6. Workflow Skill Agent 验证；
+3. 真实业务试点存在后，才实现/开放对应 Agent 的目录与详情；
+4. 真实 Chat 业务需求出现后再实施 Chat Agent Workspace；
+5. 真实 Case 业务需求出现后再实施 Case Agent Single-Skill Mode；
+6. 真实 Workflow 业务需求出现后再验证 Workflow Skill Agent；当前只回归现有 Workflow 专业入口；
 7. Execution 真实状态和历史降级；
 8. WorkContext；
 9. 导航全量切换。

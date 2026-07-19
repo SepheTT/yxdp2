@@ -38,7 +38,7 @@ skills.agent_product_profile_json JSONB NULL
 6. Agent single-Skill launch contract；
 7. Feature Flag/监控/回滚契约；
 8. WorkContext PHI/容量契约；
-9. 选定三个真实试点 Skill。
+9. 记录产品试点延期；历史 Skill 仅作为只读审计和兼容性样本。
 
 ### 必须产出
 
@@ -67,23 +67,15 @@ tasks/v2-agent-rollout-runbook.md
 - review/general/chat/external 历史字段可用率；
 - `partial_failed` 等真实状态。
 
-### 试点选择
+### 历史样本与产品试点
 
-必须写入实际 ID：
+必须记录：
 
 ```text
-pilot_chat_skill_id
-pilot_case_skill_id
-pilot_workflow_skill_id
+product_pilot_status=deferred_until_real_business_requirement
 ```
 
-每个试点必须有：
-
-- 完整 Profile；
-- 唯一 resolver 结果；
-- 成功运行样本；
-- 失败/blocked/partial_failed/insufficient_info 样本之一；
-- Artifact/Evidence 验证结果。
+历史 Chat、Case、Workflow 数据可用于证明表结构、状态、resolver 和 Runtime Matrix，但不是产品试点，不补 Profile、不制造运行、不改变分发。真实试点验收延期到 Phase 2 普通 Agent 产品入口开放前，并按实际开放的 Runtime 选择。
 
 ### 非目标
 
@@ -99,7 +91,7 @@ pilot_workflow_skill_id
 - Product Profile Contract 通过 Review；
 - Department Agent 已从范围删除；
 - Case Agent 单 Skill 后端校验已设计；
-- 3 个真实试点 Skill 已冻结；
+- 产品试点延期已记录，历史 Skill 未被误包装或修改；
 - Feature flags 和 rollback runbook 可执行。
 
 ### 回滚
@@ -119,7 +111,7 @@ Phase 0 主要是审计、Schema 和文档；若 migration 尚未上线，无生
 - Skill 管理页“产品展示”区；
 - Exposure Diagnostics API 和页面；
 - Product Profile Gate；
-- 只为 3 个试点 Skill 填写 Profile。
+- 不为历史 Skill 回填 Profile；真实业务需求出现后只由作者维护相应 Skill 的 Profile。
 
 ### Feature Flag
 
@@ -135,7 +127,8 @@ Phase 0 主要是审计、Schema 和文档；若 migration 尚未上线，无生
 ### 验收
 
 - enabled Profile 缺字段无法保存/启用；
-- 试点三个 Skill 均 eligible；
+- 现有 Skill 默认 Profile `NULL`/disabled，不进入 Agent 目录；
+- validator 和 Diagnostics 使用测试 fixture 覆盖 eligible/excluded 分支；
 - 其他 Skill 默认不进入目录；
 - Diagnostics reason code 稳定；
 - migration 对现有 Skill 运行零影响。
@@ -184,7 +177,7 @@ test
 
 ### 验收
 
-- 目录仅包含 3 个试点 Agent；
+- Catalog Flag 保持关闭，直到至少一个真实业务 Agent 通过该阶段准入；
 - `agent_key==skill_id`；
 - Profile 文案不由前端或 LLM 生成；
 - Member 目录只包含 resolver can_run 项；
@@ -228,7 +221,7 @@ feature_agent_workspace_v1=false by default
 
 ### 验收
 
-- Chat 试点 Agent 启动成功；
+- 真实 Chat Agent 需求存在时才开放并验收启动；无需求时本阶段延期；
 - 详情版本和实际启动版本 mismatch=0；
 - Session、文件、Progress、History、Artifact 可用；
 - Run 中保存 Product Profile/Version snapshot；
@@ -265,8 +258,8 @@ feature_agent_workspace_v1=false by default
 - companion selector 不出现；
 - 网络请求 payload 中 `skill_ids=[]`；
 - 篡改请求被后端拒绝，reason=`agent_multi_skill_not_allowed`；
-- Case 试点运行、证据和报告通过；
-- Workflow 试点作为单 Skill 正常运行。
+- 真实 Case Agent 需求存在时才开放并验收运行、证据和报告；无需求时 Agent Case 模式延期；
+- 现有 Case/Workflow 专业入口和单 Skill 约束继续做回归。
 
 ### 回滚
 
@@ -364,7 +357,7 @@ feature_work_context_v1=false by default
 
 ### 前置条件
 
-- 3 个试点稳定运行至少两个发布周期；
+- 已开放的真实业务 Agent 稳定运行至少两个发布周期；
 - 无权限或版本 P0；
 - 首次启动成功率 ≥95%，有效样本≥20；
 - rollback 未触发；

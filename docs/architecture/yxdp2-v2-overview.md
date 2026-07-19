@@ -122,7 +122,7 @@ Published Skill
 
 缺 Profile、Profile 非法、Contract 不完整或 Runtime 不可用时，不进入普通用户目录；禁止自动编造业务文案。
 
-首批目录只人工启用 3 个试点 Agent，最多不超过 5 个。
+当前没有确定的 Agent 产品需求，Catalog 保持关闭，不得把历史 Skill 包装成试点。某个普通 Agent 入口准备开放时，再选择至少一个对应真实业务 Skill，首批最多不超过 5 个。
 
 ## 5. Department 的准确边界
 
@@ -253,7 +253,7 @@ Epic 001 编码前必须完成 Phase 0：
 5. 单 Skill Agent Workspace 请求契约；
 6. Feature Flag、监控和回滚机制；
 7. WorkContext PHI、分页、限量和失败隔离；
-8. 选定一个 Chat、一个 Case、一个 Workflow Skill 作为实际试点。
+8. 记录 `product_pilot_status=deferred_until_real_business_requirement`；历史 Skill 只做兼容性回归。
 
 上述产物未审核通过，不得开始 Agent 页面或 Agent Projection API。
 

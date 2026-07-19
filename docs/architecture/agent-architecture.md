@@ -390,15 +390,11 @@ Skill runtime error → Agent 排除或显示不可用，取决于目录契约
 
 不存在 Agent 独立 draft/published/archived。
 
-## 12. 首批试点
+## 12. 真实需求试点
 
-只选择：
+当前没有确定的 Agent 产品需求，试点延期。历史 Chat、Case、Workflow Skill 只做兼容性回归，不补 Profile、不制造运行样本、不改变曝光。
 
-- 一个 Chat Skill；
-- 一个 Case Skill；
-- 一个 Workflow Skill。
-
-试点要求：
+某个普通 Agent 入口准备开放时，只选择该入口真实需要的 Skill。每个被选择的试点要求：
 
 - Profile 完整；
 - resolver 结果稳定；
@@ -408,4 +404,4 @@ Skill runtime error → Agent 排除或显示不可用，取决于目录契约
 - 至少一条失败、blocked、partial_failed 或 insufficient_info 样本；
 - Artifact/Evidence 行为明确。
 
-试点未通过前，不批量启用其他 Skill。
+该开放面的真实试点未通过前，不启用该入口或批量曝光其他 Skill。

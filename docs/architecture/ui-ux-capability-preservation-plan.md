@@ -95,7 +95,7 @@
 | `resolve_runtime_policy` | 已落地，位于 `backend/app/services/skill_runtime_policy.py` | Agent 列表、详情、启动和诊断必须复用，不另写版本选择逻辑 |
 | Agent Product Profile / `agent_product_profile_json` | D-04 已冻结设计，生产 Schema 和代码尚未落地 | Phase 1 先实现、迁移和验证，再开放普通 Agent 目录 |
 | `AgentExposureContract` | D-05 已冻结判定条件，生产 Projection/API 尚未落地 | 仅表示 D-05 的可计算判定，不新增人工审批 Gate |
-| `/agents` Catalog/Detail | 已有架构与迁移方案，生产路由/API 尚未落地 | 只在 3 个试点和 Feature Flag 门禁通过后开放 |
+| `/agents` Catalog/Detail | 已有架构与迁移方案，生产路由/API 尚未落地 | 当前无真实产品需求时保持关闭；至少一个真实业务 Agent 和 Feature Flag 门禁通过后才开放 |
 | Product Capability Registry | 本文设计中，当前 Sidebar/Guard 仍为分散实现 | Phase 0 建立前端注册表和后端策略映射测试，不能成为授权源 |
 | Chat 会话管理 | 重命名、删除和继续会话的前后端调用已落地；列表 API 已支持 `limit/offset/total`，但当前侧栏和全局搜索只加载最近 50 条且没有“加载更多” | Phase 0 增加分页浏览和真实范围文案；服务端标题搜索不作为本轮前置，未实现前必须明确“搜索最近 50 条” |
 
@@ -694,7 +694,7 @@ Phase 0 未通过，不得隐藏当前 Sidebar 项。
 ### Phase 1：产品契约和非 Agent 新壳层
 
 1. 完成 Agent Product Profile Schema、编辑区和 Exposure Diagnostics；
-2. 使用已经通过迁移 Phase 0 的 Runtime Matrix 和 `resolve_runtime_policy` 审计结果，只为 3 个试点 Skill 配置有效 Product Profile；
+2. 完成 Product Profile 与 Diagnostics 的空数据、合法 fixture 和排除原因验证；不为历史 Skill 回填或编造 Product Profile；
 3. 完成视觉应用与组件契约；
 4. 上线首页、任务、知识和五域管理中心的导航与页面归组，但只展示现有 API 已经提供的真实数据并保留旧入口回退；§7.1 WorkContext 目标区块和 §7.5 Execution/Artifact 增强列分别等待迁移 Phase 6、5 的 Flag，不得由前端拼接多个旧 API 提前仿制；
 5. Phase 1 一级导航“智能体”一律指向兼容 `/my-skills`；试点 `/agents` 的测试环境、生产白名单和试点用户开放全部属于 UI Phase 2/迁移 Phase 2；
@@ -705,11 +705,11 @@ Phase 1 第 3 步是第 4 步的硬前置门禁，不得并行倒置：视觉契
 ### Phase 2：Agent 产品层
 
 1. 实现 Agent Catalog/Detail API，并冻结“可使用/应用广场”和筛选数据规则；
-2. 只用 3 个通过 D-05 `AgentExposureContract` 判定的试点 Agent 验证 Catalog/Detail；
+2. 只有真实业务 Agent 存在时，才用通过 D-05 `AgentExposureContract` 判定的首批 Skill 验证并开放 Catalog/Detail；
 3. 通过服务器权威 Feature Flag 按测试环境、用户白名单、试点用户顺序切换 `/agents`；
 4. Catalog 稳定后再上线 Chat Agent Workspace；
 5. 上线 Case Agent 单 Skill 简洁模式；
-6. 验证 Workflow Skill 作为单个 Agent 启动；
+6. Workflow Agent 验证延期到真实业务需求出现后；当前只保留 Runtime Matrix、Single-Skill Contract 和现有 Workflow 专业入口回归；
 7. 非试点和不满足 Product Profile/D-05 `AgentExposureContract` 判定的 Skill 继续停留在现有 Skill/Studio 页面。
 
 ### 迁移 Phase 5/6 后置挂接（不新增 UI Phase）
@@ -723,7 +723,7 @@ Phase 1 第 3 步是第 4 步的硬前置门禁，不得并行倒置：视觉契
 
 ### Phase 3：专业工作台归组
 
-前置条件完全继承迁移 Phase 7：3 个试点稳定运行至少两个发布周期、无权限或版本 P0、首次启动成功率 ≥95% 且有效样本 ≥20、未触发回滚、Product Profile 编辑流程稳定。
+前置条件完全继承迁移 Phase 7：已开放的真实业务 Agent 稳定运行至少两个发布周期、无权限或版本 P0、首次启动成功率 ≥95% 且有效样本 ≥20、未触发回滚、Product Profile 编辑流程稳定。
 
 1. Skill Studio 保留 Prompt、原始配置、Agent Policy、资源、测试、发布；
 2. Workflow/Chart/Eval/Packages/Assets/Release/Sandbox 完整纳入管理目录；
@@ -736,7 +736,7 @@ Phase 1 第 3 步是第 4 步的硬前置门禁，不得并行倒置：视觉契
 - 新导航和各产品层使用服务器权威 Feature Flag；
 - 新导航和新 Agent 产品层 Flag 获取失败时使用 `fallback_legacy`，回退现有 `/my-skills`、`/skills/*`、`/skill-runs`、`/library`；
 - 存量能力 Flag 按注册表声明的 `last_known_good` 或审计后的安全默认值处理，不得因一次 `/features` 失败静默隐藏入口；安全敏感能力才使用 `disabled`；
-- `/agents` 在 Product Profile、D-05 `AgentExposureContract` 判定、Runtime 解析和 3 个试点验收完成前不得全量切换；
+- `/agents` 在真实业务 Agent、Product Profile、D-05 `AgentExposureContract` 判定和 Runtime 解析验收完成前不得开放或全量切换；
 - 任何越权、孤儿页面、Agent 多 Skill 提交或旧 Expert 能力丢失，立即关闭对应 Flag；
 - 回滚只切入口，不删除旧路由或数据。
 
@@ -910,4 +910,4 @@ Phase 1 第 3 步是第 4 步的硬前置门禁，不得并行倒置：视觉契
 - 新建 Organization/Workspace/Membership；
 - 新建一套与 Skill 平行的 Agent 生命周期。
 
-本文是 `architecture-decisions.md` 之下的 UI/UX Canonical Supplement，不得覆盖 Agent/Skill、权限、Runtime 和迁移决策。Phase 0 可以在本文门禁下启动；全量切换导航则必须同时满足第 14 节 P0 门禁和迁移 Phase 7 前置条件：3 个试点稳定运行至少两个发布周期、无权限或版本 P0、首次启动成功率 ≥95% 且有效样本 ≥20、未触发回滚、Product Profile 编辑流程稳定。仅完成 Product Profile 或 3 个试点验收，不足以提前收口导航。
+本文是 `architecture-decisions.md` 之下的 UI/UX Canonical Supplement，不得覆盖 Agent/Skill、权限、Runtime 和迁移决策。Phase 0 可以在本文门禁下启动；全量切换导航则必须同时满足第 14 节 P0 门禁和迁移 Phase 7 前置条件：已开放的真实业务 Agent 稳定运行至少两个发布周期、无权限或版本 P0、首次启动成功率 ≥95% 且有效样本 ≥20、未触发回滚、Product Profile 编辑流程稳定。当前没有真实 Agent 产品需求时 `/agents` 保持关闭，不影响 Phase 1 的非 Agent UI/UX 重构。
