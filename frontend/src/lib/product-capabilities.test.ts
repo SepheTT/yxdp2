@@ -29,6 +29,7 @@ assert.equal(canAccessProductCapability(matchProductCapability("/skill-runs")!, 
 
 const managementRoutes = new Set(getManagementCapabilities(admin).map((entry) => entry.route));
 for (const route of [
+  "/skills/agent-exposure",
   "/releases",
   "/sandbox",
   "/rule-assets",
@@ -39,6 +40,14 @@ for (const route of [
   assert.equal(managementRoutes.has(route), true, `missing management route ${route}`);
 }
 assert.equal(getManagementCapabilities(member).some((entry) => entry.route === "/skill-platform/capabilities"), false);
+assert.deepEqual(
+  PRODUCT_CAPABILITIES.filter((entry) => entry.showInPrimaryNav).map((entry) => entry.route),
+  ["/", "/my-skills", "/skill-runs", "/library"],
+);
+assert.deepEqual(
+  [...new Set(getManagementCapabilities(admin).map((entry) => entry.managementGroup))].sort(),
+  ["agent_admin", "knowledge_admin", "operations", "people", "platform"],
+);
 
 const reviewerSearch = getSearchableProductCapabilities("临床审核人", admin);
 assert.equal(reviewerSearch.some((entry) => entry.id === "people.users"), true);

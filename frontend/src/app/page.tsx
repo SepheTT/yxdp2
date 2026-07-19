@@ -176,22 +176,19 @@ export default function HomePage() {
           </div>
         </div>
 
-        {/* Quick links */}
-        <div className="grid grid-cols-1 gap-[14px] sm:grid-cols-2 xl:grid-cols-5">
+        <PageSectionCard
+          title="常用入口"
+          description="保留现有能力的快捷入口，不重复铺满首页。"
+          contentClassName="divide-y divide-border-faint"
+        >
           {visibleQuickLinks.map((item) => (
-            <Link key={item.href} href={item.href}>
-              <div className="group flex min-h-[118px] flex-col justify-between rounded-md border border-border bg-surface p-[16px] shadow-sm transition-colors hover:border-border-loud hover:bg-surface-raised">
-                <div className="flex size-[38px] items-center justify-center rounded-sm border border-border-faint bg-surface-subtle text-muted-foreground transition-colors group-hover:text-[#0B8798]">
-                  <item.icon className="size-5" />
-                </div>
-                <div className="mt-[12px]">
-                  <div className="text-card-title text-foreground">{item.title}</div>
-                  <div className="mt-[3px] text-caption-light text-muted-foreground">{item.desc}</div>
-                </div>
-              </div>
+            <Link key={item.href} href={item.href} className="flex items-center gap-3 px-5 py-3 transition-colors hover:bg-surface-hover">
+              <div className="flex size-9 shrink-0 items-center justify-center rounded-sm border border-border-faint bg-surface-subtle text-muted-foreground"><item.icon className="size-4" /></div>
+              <div className="min-w-0 flex-1"><div className="text-body-medium text-foreground">{item.title}</div><div className="truncate text-caption-light text-muted-foreground">{item.desc}</div></div>
+              <span className="text-muted-foreground" aria-hidden="true">→</span>
             </Link>
           ))}
-        </div>
+        </PageSectionCard>
 
         {/* Recent tasks */}
         <PageSectionCard

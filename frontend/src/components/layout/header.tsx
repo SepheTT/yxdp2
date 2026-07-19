@@ -39,7 +39,7 @@ export function Header({ className, fixed, breadcrumbs, children, ...props }: He
       )}
       {...props}
     >
-      <div className='flex w-full items-center gap-2 px-4'>
+      <div className='flex w-full items-center gap-2 px-4 md:px-6 xl:px-8'>
         <SidebarTrigger className='-ml-1' />
         {breadcrumbs && breadcrumbs.length > 0 && (
           <nav className='flex items-center gap-1.5 text-caption'>

@@ -170,13 +170,13 @@ Exit: Product Profile/Admin Diagnostics and the non-Agent shell work; historical
 ## 5. Verification commands
 
 ```bash
-PYTHONPYCACHEPREFIX=/tmp/pycache backend/.venv/bin/python -m unittest \
+PYTHONPATH=backend PYTHONPYCACHEPREFIX=/tmp/pycache backend/.venv/bin/python -m unittest \
   backend.tests.unit.test_agent_product_profile_service \
   backend.tests.unit.test_agent_exposure_service \
   backend.tests.unit.test_agent_permission_matrix \
   backend.tests.unit.test_agent_admin_api -v
 
-PYTHONPYCACHEPREFIX=/tmp/pycache backend/.venv/bin/python -m unittest \
+PYTHONPATH=backend PYTHONPYCACHEPREFIX=/tmp/pycache backend/.venv/bin/python -m unittest \
   backend.tests.unit.test_skill_run_router_service_db \
   backend.tests.unit.test_skill_runs_api \
   backend.tests.unit.test_scheduled_tasks -v

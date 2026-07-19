@@ -1,10 +1,12 @@
 import type { RunStatus } from "@/lib/api";
 import { getStatusLabelMeta } from "@/lib/i18n/status-map";
+import { CheckCircle2, CircleAlert, CircleSlash2, Clock3, Loader2, ShieldAlert, type LucideIcon, XCircle } from "lucide-react";
 
 export type SkillRunStatusMeta = {
   badge: "secondary" | "info" | "success" | "danger" | "warning";
   label: string;
   order: number;
+  icon: LucideIcon;
 };
 
 export type ReviewDetailStatusColor =
@@ -18,18 +20,19 @@ const DEFAULT_STATUS_META: SkillRunStatusMeta = {
   badge: "secondary",
   label: "未知状态",
   order: Number.MAX_SAFE_INTEGER,
+  icon: CircleAlert,
 };
 
 export const SKILL_RUN_STATUS_META: Record<RunStatus, SkillRunStatusMeta> = {
-  enqueueing: { badge: "secondary", label: "排队中", order: 0 },
-  queued: { badge: "secondary", label: "排队中", order: 1 },
-  running: { badge: "info", label: "运行中", order: 2 },
-  cancel_requested: { badge: "warning", label: "取消中", order: 3 },
-  success: { badge: "success", label: "成功", order: 4 },
-  partial_failed: { badge: "warning", label: "部分失败", order: 5 },
-  blocked: { badge: "warning", label: "阻断", order: 6 },
-  failed: { badge: "danger", label: "失败", order: 7 },
-  cancelled: { badge: "secondary", label: "已取消", order: 8 },
+  enqueueing: { badge: "secondary", label: "排队中", order: 0, icon: Clock3 },
+  queued: { badge: "secondary", label: "排队中", order: 1, icon: Clock3 },
+  running: { badge: "info", label: "运行中", order: 2, icon: Loader2 },
+  cancel_requested: { badge: "warning", label: "取消中", order: 3, icon: Clock3 },
+  success: { badge: "success", label: "成功", order: 4, icon: CheckCircle2 },
+  partial_failed: { badge: "warning", label: "部分失败", order: 5, icon: CircleAlert },
+  blocked: { badge: "warning", label: "阻断", order: 6, icon: ShieldAlert },
+  failed: { badge: "danger", label: "失败", order: 7, icon: XCircle },
+  cancelled: { badge: "secondary", label: "已取消", order: 8, icon: CircleSlash2 },
 };
 
 export const TERMINAL_SKILL_RUN_STATUSES: ReadonlySet<RunStatus> = new Set([
@@ -85,6 +88,7 @@ export function getSkillRunStatusMeta(status: string | null | undefined): SkillR
     badge: fallback.badge,
     label: fallback.label || DEFAULT_STATUS_META.label,
     order: DEFAULT_STATUS_META.order,
+    icon: DEFAULT_STATUS_META.icon,
   };
 }
 

@@ -67,6 +67,7 @@ export default function LibraryPage() {
   const [uploadOpen, setUploadOpen] = useState(false);
   const [duplicateManagerOpen, setDuplicateManagerOpen] = useState(false);
   const [storageManagerOpen, setStorageManagerOpen] = useState(false);
+  const [directoryOpen, setDirectoryOpen] = useState(false);
   const [storageOverview, setStorageOverview] = useState<LibraryStorageIntegrityOverview | null>(null);
 
   useEffect(() => {
@@ -117,14 +118,21 @@ export default function LibraryPage() {
 
   // Mobile breakpoint detection via proper effect + listener
   const [isMobile, setIsMobile] = useState(false);
+  const [isDesktop, setIsDesktop] = useState(false);
   useEffect(() => {
-    const mql = window.matchMedia("(max-width: 768px)");
-    setIsMobile(mql.matches);
-    function onChange(e: MediaQueryListEvent) {
-      setIsMobile(e.matches);
+    const mobileQuery = window.matchMedia("(max-width: 767px)");
+    const desktopQuery = window.matchMedia("(min-width: 1280px)");
+    function sync() {
+      setIsMobile(mobileQuery.matches);
+      setIsDesktop(desktopQuery.matches);
     }
-    mql.addEventListener("change", onChange);
-    return () => mql.removeEventListener("change", onChange);
+    sync();
+    mobileQuery.addEventListener("change", sync);
+    desktopQuery.addEventListener("change", sync);
+    return () => {
+      mobileQuery.removeEventListener("change", sync);
+      desktopQuery.removeEventListener("change", sync);
+    };
   }, []);
 
   useEffect(() => {
@@ -364,16 +372,19 @@ export default function LibraryPage() {
                 <div className="library-pane-title">文件列表</div>
                 <p className="library-pane-description">{scopeHint}</p>
               </div>
-              {(canManage && isMyFilesTab) || (isAdmin && isSystemKbTab) ? (
-                <Button
-                  disabled={!canUpload}
-                  onClick={() => setUploadOpen(true)}
-                  title={canUpload ? "上传文件" : isSystemKbTab ? "只有系统管理员可以上传系统知识库文件" : "请先选择个人文件夹"}
-                >
-                  <UploadIcon className="mr-2 h-4 w-4" />
-                  上传
-                </Button>
-              ) : null}
+              <div className="flex items-center gap-2">
+                {isMobile && (isMyFilesTab || isSystemKbTab) ? <Button variant="outline" onClick={() => setDirectoryOpen(true)}><FolderKanban className="mr-2 size-4" />目录</Button> : null}
+                {(canManage && isMyFilesTab) || (isAdmin && isSystemKbTab) ? (
+                  <Button
+                    disabled={!canUpload}
+                    onClick={() => setUploadOpen(true)}
+                    title={canUpload ? "上传文件" : isSystemKbTab ? "只有系统管理员可以上传系统知识库文件" : "请先选择个人文件夹"}
+                  >
+                    <UploadIcon className="mr-2 h-4 w-4" />
+                    上传
+                  </Button>
+                ) : null}
+              </div>
             </div>
             <FileTable
               category={activeCategory}
@@ -386,9 +397,9 @@ export default function LibraryPage() {
             />
           </main>
 
-          {isMobile ? (
+          {!isDesktop ? (
             <Sheet open={!!selectedFile} onOpenChange={(open) => { if (!open) setSelectedFile(null); }}>
-              <SheetContent side="bottom" className="h-[70vh]">
+              <SheetContent side="right">
                 <SheetHeader>
                   <SheetTitle>{selectedFile?.original_name}</SheetTitle>
                 </SheetHeader>
@@ -415,6 +426,26 @@ export default function LibraryPage() {
             </aside>
           )}
         </div>
+
+        {isMobile && (isMyFilesTab || isSystemKbTab) ? (
+          <Sheet open={directoryOpen} onOpenChange={setDirectoryOpen}>
+            <SheetContent side="left">
+              <SheetHeader><SheetTitle>目录导航</SheetTitle></SheetHeader>
+              <div className="min-h-0 flex-1 overflow-auto">
+                <FolderTree
+                  selectedFolderId={selectedFolderId}
+                  selectedScope={selectedScope}
+                  onSelect={(folderId, scope, ownerUserId) => {
+                    handleFolderSelect(folderId, scope, ownerUserId);
+                    setDirectoryOpen(false);
+                  }}
+                  refreshKey={refreshKey}
+                  mode={isSystemKbTab ? "system_kb" : "user_only"}
+                />
+              </div>
+            </SheetContent>
+          </Sheet>
+        ) : null}
 
         {canManage ? (
           <>

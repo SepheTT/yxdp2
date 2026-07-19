@@ -901,6 +901,85 @@ export type SkillItem = {
   entry_shell_policy?: EntryShellPolicy | null;
   preferred_entry_shell?: PreferredEntryShell | null;
   launch_contract?: LaunchContract | null;
+  agent_product_profile_json?: AgentProductProfile | null;
+  agent_product_profile?: AgentProductProfile | null;
+};
+
+export type AgentProductCategory =
+  | "medication_review"
+  | "clinical_quality"
+  | "knowledge_assistance"
+  | "content_creation"
+  | "data_analysis"
+  | "workflow_automation"
+  | "general_productivity"
+  | "other";
+
+export type AgentProductProfile = {
+  schema_version: "agent_product_profile_v1";
+  agent_enabled: boolean;
+  display_name?: string;
+  short_description?: string;
+  use_cases?: string[];
+  product_category?: AgentProductCategory;
+  tags?: string[];
+};
+
+export type AgentProfileValidationError = { code: string; path: string };
+export type AgentProfileValidation = {
+  valid: boolean;
+  profile: AgentProductProfile | null;
+  errors: AgentProfileValidationError[];
+};
+export type AgentProductProfileRecord = {
+  skill_id: string;
+  skill_name: string;
+  profile: AgentProductProfile | null;
+  validation: AgentProfileValidation;
+  publish_restricted: boolean;
+  updated_by?: string | null;
+  updated_at?: string | null;
+};
+
+export type AgentExposureSubject = {
+  user_id: string;
+  role: string;
+  department?: string | null;
+  is_department_head?: boolean;
+  is_clinical_reviewer?: boolean;
+  simulated: boolean;
+  simulation_authorizes_launch: boolean;
+};
+
+export type AgentExposureDiagnostic = {
+  skill_id: string;
+  skill_name?: string | null;
+  skill_code?: string | null;
+  status?: string | null;
+  visibility_scope?: string | null;
+  eligible: boolean;
+  reason_codes: string[];
+  primary_reason: string | null;
+  remediation: string[];
+  profile?: { value: AgentProductProfile | null; validation: AgentProfileValidation };
+  published_version_count?: number;
+  diagnostic_version_id?: string | null;
+  resolved_version_id?: string | null;
+  relationship?: string | null;
+  runtime_can_run?: boolean;
+  raw_resolver_reason?: string | null;
+  launch_contract?: LaunchContract | null;
+  entry_shell_policy?: string | null;
+  output_object_types?: string[];
+  subject: AgentExposureSubject;
+};
+
+export type AgentExposureDiagnosticList = {
+  items: AgentExposureDiagnostic[];
+  page: number;
+  page_size: number;
+  total: number;
+  subject: AgentExposureSubject;
 };
 
 export type SkillRunConfig = {
@@ -3406,6 +3485,49 @@ export async function getSkillDetail(skillId: string): Promise<SkillItem> {
   return requestJson<SkillItem>(`/skills/${skillId}`);
 }
 
+export async function getAgentProductProfile(skillId: string): Promise<AgentProductProfileRecord> {
+  return requestJson<AgentProductProfileRecord>(`/skills/${encodeURIComponent(skillId)}/agent-product-profile`);
+}
+
+export async function updateAgentProductProfile(
+  skillId: string,
+  profile: AgentProductProfile,
+  approvalTokenId?: string,
+): Promise<AgentProductProfileRecord> {
+  return requestJson<AgentProductProfileRecord>(`/skills/${encodeURIComponent(skillId)}/agent-product-profile`, {
+    method: "PATCH",
+    body: JSON.stringify({ profile, approval_token_id: approvalTokenId || undefined }),
+  });
+}
+
+export async function listAgentExposureDiagnostics(query?: {
+  subject_user_id?: string;
+  page?: number;
+  page_size?: number;
+  keyword?: string;
+  reason?: string;
+  eligible?: boolean;
+}): Promise<AgentExposureDiagnosticList> {
+  return requestJson<AgentExposureDiagnosticList>(withQuery("/agent-admin/exposure-diagnostics", {
+    subject_user_id: query?.subject_user_id,
+    page: query?.page,
+    page_size: query?.page_size,
+    keyword: query?.keyword,
+    reason: query?.reason,
+    eligible: typeof query?.eligible === "boolean" ? String(query.eligible) : undefined,
+  }));
+}
+
+export async function getAgentExposureDiagnostic(
+  skillId: string,
+  subjectUserId?: string,
+): Promise<AgentExposureDiagnostic> {
+  return requestJson<AgentExposureDiagnostic>(withQuery(
+    `/agent-admin/exposure-diagnostics/${encodeURIComponent(skillId)}`,
+    { subject_user_id: subjectUserId },
+  ));
+}
+
 export async function getSkillResources(skillId: string): Promise<SkillResourcesResponse> {
   return requestJson<SkillResourcesResponse>(`/skills/${encodeURIComponent(skillId)}/resources`);
 }
@@ -5738,6 +5860,11 @@ export type FeatureFlags = {
   system_kb_tab: boolean;
   product_registry_v1: boolean;
   product_registry_llm_intent: boolean;
+  product_shell_v1: boolean;
+  agent_catalog_v1: boolean;
+  agent_workspace_v1: boolean;
+  execution_view_v1: boolean;
+  work_context_v1: boolean;
   clinical_table_batch: boolean;
   launch_input_validator: boolean;
   launch_contract_v2_infer: boolean;
@@ -5762,6 +5889,11 @@ const DEFAULT_FLAGS: FeatureFlags = {
   system_kb_tab: AUDITED_FLAG_DEFAULTS.system_kb_tab as boolean,
   product_registry_v1: AUDITED_FLAG_DEFAULTS.product_registry_v1 as boolean,
   product_registry_llm_intent: AUDITED_FLAG_DEFAULTS.product_registry_llm_intent as boolean,
+  product_shell_v1: AUDITED_FLAG_DEFAULTS.product_shell_v1 as boolean,
+  agent_catalog_v1: AUDITED_FLAG_DEFAULTS.agent_catalog_v1 as boolean,
+  agent_workspace_v1: AUDITED_FLAG_DEFAULTS.agent_workspace_v1 as boolean,
+  execution_view_v1: AUDITED_FLAG_DEFAULTS.execution_view_v1 as boolean,
+  work_context_v1: AUDITED_FLAG_DEFAULTS.work_context_v1 as boolean,
   clinical_table_batch: AUDITED_FLAG_DEFAULTS.clinical_table_batch as boolean,
   launch_input_validator: AUDITED_FLAG_DEFAULTS.launch_input_validator as boolean,
   launch_contract_v2_infer: AUDITED_FLAG_DEFAULTS.launch_contract_v2_infer as boolean,

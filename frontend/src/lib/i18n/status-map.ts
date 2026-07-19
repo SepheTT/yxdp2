@@ -16,6 +16,7 @@ const STATUS_LABELS: Record<string, StatusLabelMeta> = {
   success: { label: "成功", badge: "success" },
   succeeded: { label: "成功", badge: "success" },
   done: { label: "完成", badge: "success" },
+  ok: { label: "全部符合", badge: "success" },
   completed: { label: "已完成", badge: "success" },
   partial_failed: { label: "部分失败", badge: "warning" },
   blocked: { label: "阻断", badge: "warning" },
@@ -35,7 +36,7 @@ const STATUS_LABELS: Record<string, StatusLabelMeta> = {
 export function getStatusLabelMeta(status: string | null | undefined): StatusLabelMeta {
   const key = String(status || "").trim();
   return STATUS_LABELS[key] ?? {
-    label: key || "未知状态",
+    label: "未知状态",
     badge: "secondary",
   };
 }

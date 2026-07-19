@@ -30,6 +30,7 @@ import {
   listSkillRuns,
   retryReview,
   reviewTypeLabel,
+  getFeatureFlagsResult,
 } from "@/lib/api";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { ListToolbar } from "@/components/shared/ListToolbar";
@@ -82,7 +83,7 @@ const OUTCOME_META: Record<
   blocked: { badge: "warning", label: "阻断" },
   issue: { badge: "warning", label: "不符合" },
   review_needed: { badge: "warning", label: "需复核" },
-  ok: { badge: "success", label: "符合" },
+  ok: { badge: "success", label: "全部符合" },
   na: { badge: "secondary", label: "不适用" },
 };
 
@@ -296,6 +297,15 @@ export function SkillRunsBoardPage(): JSX.Element {
   const [sortKey, setSortKey] = useState<SortKey | null>(null);
   const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
   const [total, setTotal] = useState(0);
+  const [schedulerEnabled, setSchedulerEnabled] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void getFeatureFlagsResult().then((result) => {
+      if (active) setSchedulerEnabled(result.flags.scheduler);
+    });
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     void load();
@@ -429,9 +439,14 @@ export function SkillRunsBoardPage(): JSX.Element {
       </Header>
       <Main>
         <div className="mx-auto flex max-w-[1400px] flex-col gap-6">
+          <nav aria-label="任务分类" className="flex flex-wrap items-center gap-2 rounded-md border border-border-faint bg-card p-2">
+            <Button size="sm" aria-current="page">运行记录</Button>
+            {schedulerEnabled ? <Button variant="ghost" size="sm" asChild><Link href="/scheduled-tasks">计划执行</Link></Button> : null}
+            <span className="ml-auto px-2 text-caption-light text-muted-foreground">运行记录展示实际执行；计划执行继续使用现有计划任务页面。</span>
+          </nav>
           <PageSectionCard
-            title="分析任务"
-            description="按状态、类型与时间范围筛选任务，并快速回到结果或导出报告。"
+            title="运行记录"
+            description="按状态、类型与时间范围筛选实际运行，并快速回到结果或导出报告。"
             action={
               <div className="flex flex-wrap items-center justify-end gap-2">
                 <Badge variant="secondary">共 {total} 条</Badge>

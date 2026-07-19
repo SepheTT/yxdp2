@@ -10,6 +10,37 @@ SkillScope = Literal["case", "general"]
 SkillKind = Literal["prompt", "package", "workflow"]
 DomainEngine = Literal["general", "clinical"]
 EntryShellPolicy = Literal["auto", "chat", "general_run", "case_workspace"]
+AgentProductCategory = Literal[
+    "medication_review",
+    "clinical_quality",
+    "knowledge_assistance",
+    "content_creation",
+    "data_analysis",
+    "workflow_automation",
+    "general_productivity",
+    "other",
+]
+
+
+class AgentProductProfile(BaseModel):
+    """Typed response projection; writes still use the stable-code validator."""
+
+    model_config = {"extra": "forbid"}
+
+    schema_version: Literal["agent_product_profile_v1"]
+    agent_enabled: bool
+    display_name: Optional[str] = None
+    short_description: Optional[str] = None
+    use_cases: Optional[list[str]] = None
+    product_category: Optional[AgentProductCategory] = None
+    tags: Optional[list[str]] = None
+
+
+class UpdateAgentProductProfileRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    profile: Any
+    approval_token_id: Optional[str] = None
 
 
 class CreateSkillRequest(BaseModel):

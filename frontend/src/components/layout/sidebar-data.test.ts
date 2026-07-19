@@ -180,6 +180,19 @@ test("admin responsibility shortcuts are not duplicated inside platform manageme
   }
 });
 
+test("product shell exposes four ordinary entries and one admin management entry", () => {
+  const member = buildSidebarData({ chatEnabled: true, studioEnabled: true, productShellEnabled: true, accessProfile: "standard", role: "member" });
+  assert(JSON.stringify(nestedUrls(member)) === JSON.stringify(["/", "/my-skills", "/skill-runs", "/library"]));
+  const admin = buildSidebarData({ chatEnabled: true, studioEnabled: true, productShellEnabled: true, accessProfile: "standard", role: "admin" });
+  assert(JSON.stringify(nestedUrls(admin)) === JSON.stringify(["/", "/my-skills", "/skill-runs", "/library", "/platform-config"]));
+});
+
+test("chat-first profile keeps the legacy navigation even when product shell is on", () => {
+  const data = buildSidebarData({ chatEnabled: true, studioEnabled: true, productShellEnabled: true, accessProfile: "chat_first", role: "member" });
+  assert(data.navGroups.some((group) => group.title === "实验室"));
+  assert(!nestedTitles(data).includes("管理中心"));
+});
+
 test("every declared standard sidebar capability is present for its audience", () => {
   for (const role of ["viewer", "member", "admin"] satisfies ProductRole[]) {
     const data = buildSidebarData({

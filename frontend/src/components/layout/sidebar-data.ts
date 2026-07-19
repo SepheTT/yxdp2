@@ -74,6 +74,7 @@ export const SKILL_STUDIO_ITEM = capabilityItem('agent_admin.studio', Layers)
 export const MEMBER_SKILL_STUDIO_ITEM = capabilityItem('agent_admin.ai_create', Layers)
 
 export const CAPABILITY_MATRIX_ITEM = capabilityItem('agent_admin.capability_matrix', Boxes)
+export const AGENT_EXPOSURE_ITEM = capabilityItem('agent_admin.exposure', Search)
 
 // ─── Admin-only items ─────────────────────────────────────────────
 
@@ -106,6 +107,7 @@ export const ADMIN_ITEMS = [
   capabilityItem('agent_admin.chart', ClipboardCheck),
   capabilityItem('agent_admin.packages', PackageCheck),
   capabilityItem('agent_admin.assets', ArchiveRestore),
+  AGENT_EXPOSURE_ITEM,
   CAPABILITY_MATRIX_ITEM,
   capabilityItem('agent_admin.type_registry', Boxes),
   capabilityItem('agent_admin.capability_catalog', BookOpen),
@@ -140,6 +142,10 @@ export const MEMBER_MGMT_ITEMS = [
 export const SETTINGS_ITEM = capabilityItem('people.personal_settings', Settings)
 
 export const HOME_ITEM = capabilityItem('home.dashboard', Home)
+export const PRODUCT_AGENT_ITEM = capabilityItem('agents.my_skills', Bot, '智能体')
+export const PRODUCT_TASKS_ITEM = capabilityItem('tasks.runs', FileText, '任务')
+export const PRODUCT_KNOWLEDGE_ITEM = capabilityItem('knowledge.library', FolderOpen, '知识')
+export const MANAGEMENT_CENTER_ITEM = capabilityItem('platform.directory', Settings, '管理中心')
 
 // Backward compat: old name used by some components
 export const REVIEWER_ITEMS = MEMBER_ITEMS
@@ -160,11 +166,25 @@ export function buildSidebarData(flags: {
   marketEnabled?: boolean
   schedulerEnabled?: boolean
   productRegistryEnabled?: boolean
+  productShellEnabled?: boolean
+  accessProfile?: string
   role?: string  // "admin" | "member" | "viewer"
 }): SidebarData {
   const role = flags.role || 'member'
   const isAdmin = role === 'admin'
   const isMember = role === 'member' || isAdmin
+
+  if (flags.productShellEnabled && flags.accessProfile !== 'chat_first') {
+    return {
+      navGroups: [
+        {
+          title: '导航',
+          items: [HOME_ITEM, ...(isMember ? [PRODUCT_AGENT_ITEM] : []), PRODUCT_TASKS_ITEM, PRODUCT_KNOWLEDGE_ITEM],
+        },
+        ...(isAdmin ? [{ title: '管理', items: [MANAGEMENT_CENTER_ITEM] }] : []),
+      ],
+    }
+  }
 
   // ── 工作台 ──
   const workspaceBase = isMember ? [...MEMBER_ITEMS] : [...VIEWER_ITEMS]

@@ -264,13 +264,21 @@
 
 /* ─── Responsive ─────────────────────────────────────────────────── */
 
-@media (max-width: 1280px) {
+@media (max-width: 1279px) {
   .library-page {
-    grid-template-columns: 280px minmax(0, 1fr) 248px;
+    grid-template-columns: 280px minmax(0, 1fr);
+  }
+
+  .library-page--flat {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .library-detail {
+    display: none;
   }
 }
 
-@media (max-width: 768px) {
+@media (max-width: 767px) {
   .library-hero {
     flex-direction: column;
     align-items: flex-start;
@@ -284,14 +292,11 @@
   }
 
   .library-sidebar {
-    max-height: 280px;
+    display: none;
   }
 
   .library-main {
     min-height: 0;
   }
 
-  .library-detail {
-    display: none;
-  }
 }

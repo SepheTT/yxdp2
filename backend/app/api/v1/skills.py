@@ -20,12 +20,18 @@ from app.core.database import dumps_json, execute, fetch_all, fetch_one, loads_j
 from app.schemas.common import ok
 from app.services.kb_service import recommend_kb_docs_for_skill
 from app.schemas.skills import (
+    UpdateAgentProductProfileRequest,
     CompileSkillRequest,
     CreateSkillRequest,
     CreateSkillVersionRequest,
     PublishSkillRequest,
     RollbackSkillRequest,
     ValidateSkillRequest,
+)
+from app.services.agent_product_profile_service import (
+    AgentProductProfileServiceError,
+    read_agent_product_profile,
+    save_agent_product_profile,
 )
 from app.services.skill_access_policy import (
     check_skill_export,
@@ -776,6 +782,56 @@ def get_skill_resources_item(
         if exc.code == "skill_not_found":
             raise HTTPException(status_code=404, detail="skill not found") from exc
         raise HTTPException(status_code=400, detail=exc.code) from exc
+    return ok(result)
+
+
+def _raise_for_agent_profile_error(exc: AgentProductProfileServiceError) -> None:
+    if exc.code == "skill_not_found":
+        raise HTTPException(status_code=404, detail=exc.code) from exc
+    if exc.code == "agent_profile_edit_forbidden":
+        raise HTTPException(status_code=403, detail=exc.code) from exc
+    if exc.code == "approval_token_required":
+        raise HTTPException(status_code=409, detail=exc.code) from exc
+    raise HTTPException(
+        status_code=422,
+        detail={
+            "code": exc.code,
+            "errors": [item.payload() for item in exc.errors],
+        },
+    ) from exc
+
+
+@router.get("/{skill_id}/agent-product-profile")
+def get_agent_product_profile_item(
+    skill_id: str,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    _require_skill_authoring_access(conn, skill_id, current_user)
+    try:
+        return ok(read_agent_product_profile(conn, skill_id))
+    except AgentProductProfileServiceError as exc:
+        _raise_for_agent_profile_error(exc)
+
+
+@router.patch("/{skill_id}/agent-product-profile")
+def update_agent_product_profile_item(
+    skill_id: str,
+    payload: UpdateAgentProductProfileRequest,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    _require_skill_authoring_access(conn, skill_id, current_user)
+    try:
+        result = save_agent_product_profile(
+            conn,
+            skill_id,
+            payload.profile,
+            actor=current_user,
+            approval_token_id=payload.approval_token_id,
+        )
+    except AgentProductProfileServiceError as exc:
+        _raise_for_agent_profile_error(exc)
     return ok(result)
 
 

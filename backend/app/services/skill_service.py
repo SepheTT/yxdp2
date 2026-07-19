@@ -1152,6 +1152,12 @@ def get_skill_detail(conn, skill_id: str) -> Optional[dict]:
     )
     skill = _apply_skill_canonical_fields(skill, version=best_version)
     skill = _apply_skill_package_summary(skill, version=best_version)
+    raw_product_profile = skill.get("agent_product_profile_json")
+    skill["agent_product_profile"] = (
+        raw_product_profile
+        if isinstance(raw_product_profile, dict)
+        else loads_json(raw_product_profile, None)
+    )
 
     published = fetch_one(
         conn,

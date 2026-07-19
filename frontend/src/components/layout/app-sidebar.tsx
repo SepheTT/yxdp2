@@ -55,6 +55,8 @@ export function AppSidebar() {
             marketEnabled: flags.skill_market,
             schedulerEnabled: flags.scheduler,
             productRegistryEnabled: flags.product_registry_v1,
+            productShellEnabled: flags.product_shell_v1,
+            accessProfile: user?.access_profile,
             role,
           })
         )
@@ -63,7 +65,7 @@ export function AppSidebar() {
         setFeatureStatusUnknown(true)
         setData(buildSidebarData({ chatEnabled: false, studioEnabled: false, role }))
       })
-  }, [role])
+  }, [role, user?.access_profile])
 
   function handleSidebarModeToggle() {
     if (isMobile) {

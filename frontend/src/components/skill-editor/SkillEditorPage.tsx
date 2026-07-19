@@ -76,6 +76,8 @@ import { SkillConfigPanel } from "./SkillConfigPanel";
 import { SkillPackageInfoCard } from "./SkillPackageInfoCard";
 import { SkillOverviewPanel } from "./SkillOverviewPanel";
 import { PlatformAuthoringPanel } from "./PlatformAuthoringPanel";
+import { AgentProductProfilePanel } from "./AgentProductProfilePanel";
+import { AgentExposureDiagnosticsPanel } from "./AgentExposureDiagnosticsPanel";
 import { SandboxGatePanel } from "./SandboxGatePanel";
 import { ExternalApiPanel } from "./ExternalApiPanel";
 import DecisionTreeEditorPanel from "./DecisionTreeEditorPanel";
@@ -83,6 +85,7 @@ import WeightedScoringEditorPanel from "./WeightedScoringEditorPanel";
 import { skillVersionArchetype } from "./archetypeBundle";
 import { skillVersionToOverview } from "./skillOverview";
 import { FlaskConical, Loader2, Sparkles } from "lucide-react";
+import { useAuth } from "@/lib/auth-context";
 
 // ─── Types ───────────────────────────────────────────────────────────
 
@@ -93,6 +96,7 @@ type SkillEditorPageProps = {
 
 const VALID_EDITOR_TABS = new Set([
   "prompt",
+  "product",
   "decision-tree",
   "weighted-scoring",
   "authoring",
@@ -133,6 +137,7 @@ function formatStructuredDraftSummary(
 // ─── Component ───────────────────────────────────────────────────────
 
 export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPageProps) {
+  const { user } = useAuth();
   const searchParams = useSearchParams();
   const requestedTab = normalizeEditorTab(searchParams.get("tab"));
   const leaveIntentRef = useRef<"back" | "history" | null>(null);
@@ -802,6 +807,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                 <Tabs value={activeEditorTab} onValueChange={setActiveEditorTab} className="w-full">
                   <TabsList className="w-full justify-start">
                     <TabsTrigger value="prompt">提示词</TabsTrigger>
+                    <TabsTrigger value="product">产品展示</TabsTrigger>
                     {isDecisionTree && (
                       <TabsTrigger value="decision-tree">决策树</TabsTrigger>
                     )}
@@ -868,6 +874,13 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                         }
                         variables={variables}
                       />
+                    </div>
+                  </TabsContent>
+
+                  <TabsContent value="product" className="mt-4">
+                    <div className="space-y-4">
+                      <AgentProductProfilePanel skillId={skillId} />
+                      <AgentExposureDiagnosticsPanel skillId={skillId} isAdmin={user?.role === "admin"} />
                     </div>
                   </TabsContent>
 
