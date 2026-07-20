@@ -5,10 +5,11 @@ import { useEffect, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   FolderOpen,
+  Bot,
   LayoutGrid,
   MessageSquare,
   Search,
-  Sparkles,
+  Wrench,
 } from "lucide-react";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
@@ -17,16 +18,10 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
-  type ChatSession,
-  type LibraryFile,
-  type SkillItem,
-} from "@/lib/api";
-import {
   getFileHref,
-  getSkillHref,
+  getCapabilityHref,
   useUnifiedSearch,
 } from "@/components/search/useUnifiedSearch";
-import { getStatusLabel } from "@/lib/i18n/status-map";
 
 function ResultSection({
   title,
@@ -89,7 +84,7 @@ export default function SearchPage() {
     debouncedQuery,
     chatBucket,
     fileBucket,
-    skillBucket,
+    capabilityBucket,
     pageBucket,
     firstHref,
     totalResults,
@@ -285,32 +280,31 @@ export default function SearchPage() {
 
             <ResultSection
               title="能力"
-              description="按能力名称或代码搜索，点击后直接进入运行入口。"
-              count={skillBucket.items.length}
-              loading={skillBucket.loading}
-              error={skillBucket.error}
+              description="按智能体或技能名称、说明和场景搜索，点击后进入同一底层 Skill 运行入口。"
+              count={capabilityBucket.items.length}
+              loading={capabilityBucket.loading}
+              error={capabilityBucket.error}
             >
-              {skillBucket.items.length === 0 ? (
+              {capabilityBucket.items.length === 0 ? (
                 <div className="rounded-[10px] border border-dashed border-border px-3 py-4 text-sm text-muted-foreground">
                   没有匹配的能力
                 </div>
               ) : (
                 <div className="space-y-2">
-                  {skillBucket.items.map((skill) => (
+                  {capabilityBucket.items.map((capability) => (
                     <Link
-                      key={skill.skill_id}
-                      href={getSkillHref(skill)}
+                      key={capability.skill_id}
+                      href={getCapabilityHref(capability)}
                       className="flex items-start gap-3 rounded-[10px] border border-border-faint px-3 py-3 transition-colors hover:bg-secondary"
                     >
                       <div className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-[10px] border border-border bg-secondary text-muted-foreground">
-                        <Sparkles className="size-4" />
+                        {capability.presentation === "agent" ? <Bot className="size-4" /> : <Wrench className="size-4" />}
                       </div>
                       <div className="min-w-0 flex-1 space-y-1">
-                        <div className="truncate text-sm font-medium text-foreground">{skill.skill_name}</div>
+                        <div className="truncate text-sm font-medium text-foreground">{capability.display.name}</div>
                         <div className="text-xs text-muted-foreground">
-                          {skill.skill_code}
-                          {skill.current_version ? ` · v${skill.current_version}` : ""}
-                          {skill.status ? ` · ${getStatusLabel(skill.status)}` : ""}
+                          {capability.presentation === "agent" ? "智能体" : "技能"}
+                          {capability.display.category ? ` · ${capability.display.category}` : ""}
                         </div>
                       </div>
                     </Link>

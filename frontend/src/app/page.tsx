@@ -6,14 +6,16 @@ import {
   Activity,
   ArchiveRestore,
   BookOpen,
-  ClipboardList,
+  Briefcase,
   FileText,
   FlaskConical,
   MessageSquare,
+  Plus,
   Rocket,
   Settings,
+  Store,
 } from "lucide-react";
-import { type ReviewListItem, listSkillRuns } from "@/lib/api";
+import { type ReviewListItem, getFeatureFlagsResult, listSkillRuns } from "@/lib/api";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { PageSectionCard } from "@/components/shared/PageSectionCard";
 import { SectionSkeleton } from "@/components/shared/SectionSkeleton";
@@ -24,16 +26,9 @@ import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/lib/auth-context";
 import { getSkillRunStatusMeta } from "@/components/skill-run/skillRunStatus";
 import { getSkillRunDisplaySubtitle, getSkillRunDisplayTitle } from "@/lib/skill-run-display";
+import { buildHomeCapabilityLinks, type HomeFeatureFlags } from "@/lib/home-capability-links";
 
 type AppRole = "viewer" | "member" | "admin";
-
-type DashboardLink = {
-  title: string;
-  desc: string;
-  href: string;
-  icon: typeof ClipboardList;
-  minRole: AppRole;
-};
 
 const ROLE_LEVELS: Record<AppRole, number> = {
   viewer: 0,
@@ -42,48 +37,20 @@ const ROLE_LEVELS: Record<AppRole, number> = {
 };
 
 const ROLE_LABEL: Record<AppRole, string> = {
-  viewer: "访客",
+  viewer: "只读用户",
   member: "成员",
   admin: "管理员",
 };
 
-const QUICK_LINKS: DashboardLink[] = [
-  {
-    title: "直接说需求",
-    desc: "从一句话开始，上传文件后让 AI 助手规划下一步",
-    href: "/chat",
-    icon: MessageSquare,
-    minRole: "member",
-  },
-  {
-    title: "查看任务",
-    desc: "回到历史结果、报告、失败原因和产出文件",
-    href: "/skill-runs",
-    icon: FileText,
-    minRole: "viewer",
-  },
-  {
-    title: "浏览能力",
-    desc: "了解每个能力适合做什么、需要什么输入",
-    href: "/my-skills",
-    icon: ClipboardList,
-    minRole: "member",
-  },
-  {
-    title: "配置系统",
-    desc: "管理模型、互联网检索和平台开关",
-    href: "/admin-settings",
-    icon: Settings,
-    minRole: "admin",
-  },
-  {
-    title: "知识库",
-    desc: "上传领域文档，构建知识库",
-    href: "/kb",
-    icon: BookOpen,
-    minRole: "admin",
-  },
-];
+const QUICK_LINK_ICONS = {
+  chat: MessageSquare,
+  capability: Briefcase,
+  market: Store,
+  create: Plus,
+  tasks: FileText,
+  knowledge: BookOpen,
+  management: Settings,
+};
 
 const ADMIN_SHORTCUTS = [
   { label: "沙箱测试", href: "/sandbox", icon: FlaskConical },
@@ -107,9 +74,8 @@ function formatDateTime(value: string): string {
 export default function HomePage() {
   const { user } = useAuth();
   const role = (user?.role ?? "member") as AppRole;
-  const visibleQuickLinks = QUICK_LINKS.filter(
-    (item) => ROLE_LEVELS[role] >= ROLE_LEVELS[item.minRole],
-  );
+  const [featureFlags, setFeatureFlags] = useState<HomeFeatureFlags>({ chat: false, skill_market: false, skill_studio: false });
+  const visibleQuickLinks = buildHomeCapabilityLinks(role, featureFlags);
   const [recentItems, setRecentItems] = useState<ReviewListItem[]>([]);
   const [loadingRecent, setLoadingRecent] = useState(true);
   const [recentError, setRecentError] = useState("");
@@ -144,9 +110,21 @@ export default function HomePage() {
     };
   }, []);
 
+  useEffect(() => {
+    let active = true;
+    void getFeatureFlagsResult().then((result) => {
+      if (active) setFeatureFlags({
+        chat: result.flags.chat,
+        skill_market: result.flags.skill_market,
+        skill_studio: result.flags.skill_studio,
+      });
+    });
+    return () => { active = false; };
+  }, []);
+
   return (
     <>
-      <Header breadcrumbs={[{ label: "工作台" }]} />
+      <Header breadcrumbs={[{ label: "首页" }]} />
       <Main className="mx-auto flex max-w-[1400px] flex-col gap-[20px]">
         {/* Welcome line */}
         <div className="flex flex-col gap-4 rounded-md border border-border bg-surface px-[20px] py-[18px] shadow-sm sm:flex-row sm:items-center sm:justify-between">
@@ -159,7 +137,7 @@ export default function HomePage() {
             </p>
           </div>
           <div className="flex flex-wrap gap-[8px]">
-            {ROLE_LEVELS[role] >= ROLE_LEVELS.member ? (
+            {role !== "viewer" && featureFlags.chat ? (
               <Button size="sm" asChild>
                 <Link href="/chat">
                   <MessageSquare className="size-4" />
@@ -168,7 +146,7 @@ export default function HomePage() {
               </Button>
             ) : null}
             <Button variant="outline" size="sm" asChild>
-              <Link href="/my-skills">浏览能力</Link>
+              <Link href="/my-skills">选择能力</Link>
             </Button>
             <Button variant="outline" size="sm" asChild>
               <Link href="/skill-runs">查看任务</Link>
@@ -178,12 +156,12 @@ export default function HomePage() {
 
         <PageSectionCard
           title="常用入口"
-          description="保留现有能力的快捷入口，不重复铺满首页。"
+          description={`${ROLE_LABEL[role]}当前可达的能力、任务、知识与管理入口。`}
           contentClassName="divide-y divide-border-faint"
         >
           {visibleQuickLinks.map((item) => (
             <Link key={item.href} href={item.href} className="flex items-center gap-3 px-5 py-3 transition-colors hover:bg-surface-hover">
-              <div className="flex size-9 shrink-0 items-center justify-center rounded-sm border border-border-faint bg-surface-subtle text-muted-foreground"><item.icon className="size-4" /></div>
+              <div className="flex size-9 shrink-0 items-center justify-center rounded-sm border border-border-faint bg-surface-subtle text-muted-foreground">{(() => { const Icon = QUICK_LINK_ICONS[item.icon]; return <Icon className="size-4" />; })()}</div>
               <div className="min-w-0 flex-1"><div className="text-body-medium text-foreground">{item.title}</div><div className="truncate text-caption-light text-muted-foreground">{item.desc}</div></div>
               <span className="text-muted-foreground" aria-hidden="true">→</span>
             </Link>
