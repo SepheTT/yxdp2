@@ -1,0 +1,26 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
+const page = readFileSync(resolve(process.cwd(), "src/app/my-skills/page.tsx"), "utf8");
+const component = readFileSync(resolve(process.cwd(), "src/components/capabilities/CapabilityLibraryPage.tsx"), "utf8");
+
+assert.match(page, /<CapabilityLibraryPage\s*\/>/);
+assert.doesNotMatch(page, /listSkills|listMyInstalls|useEffect/);
+assert.match(component, /listCapabilityLibrary/);
+assert.match(component, /getSkillPrimaryRunHref/);
+assert.match(component, /presentation/);
+assert.match(component, /relation/);
+assert.match(component, /category/);
+assert.match(component, /page/);
+assert.match(component, /returnTo/);
+assert.match(component, /setSkillVisibility/);
+assert.match(component, /archiveSkill/);
+assert.match(component, /restoreSkill/);
+assert.match(component, /deleteSkill/);
+assert.match(component, /uninstallMarketSkill/);
+assert.match(component, /本人 install entitlement 立即消失/);
+assert.doesNotMatch(component, /launch_source/);
+assert.doesNotMatch(component, /Agent Workspace|智能体工作台/);
+
+console.log("capability library page contract tests passed");

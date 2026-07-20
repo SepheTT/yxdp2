@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, Bot, Briefcase, CheckCircle2, FileInput, FileOutput, History, Settings2, ShieldCheck } from "lucide-react";
 
 import { type AgentCatalogItem, getAgentCatalogDetail, getFeatureFlagsResult } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { getSkillPrimaryRunHref } from "@/lib/skill-launch";
+import { safeCapabilityReturnTo } from "@/lib/capability-route-compat";
 import {
   agentCategoryLabel,
   agentDistributionLabel,
@@ -31,6 +32,7 @@ function DetailLoading() {
 export default function AgentDetailPage() {
   const { skillId } = useParams<{ skillId: string }>();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { user } = useAuth();
   const [item, setItem] = useState<AgentCatalogItem | null>(null);
   const [loading, setLoading] = useState(true);
@@ -43,7 +45,7 @@ export default function AgentDetailPage() {
       const flags = await getFeatureFlagsResult();
       if (!active) return;
       if (!flags.flags.agent_catalog_v1) {
-        router.replace("/my-skills");
+        router.replace("/my-skills?presentation=agent");
         return;
       }
       try {
@@ -52,7 +54,7 @@ export default function AgentDetailPage() {
       } catch (loadError) {
         if (isAgentCatalogDisabledError(loadError)) {
           routedToFallback = true;
-          router.replace("/my-skills");
+          router.replace("/my-skills?presentation=agent");
           return;
         }
         if (active) setError("该智能体当前不可用，可能已下线或不再向你开放。");
@@ -64,14 +66,16 @@ export default function AgentDetailPage() {
     return () => { active = false; };
   }, [router, skillId]);
 
+  const returnTo = safeCapabilityReturnTo(searchParams.get("returnTo"));
+
   if (loading) return <DetailLoading />;
   if (!item || error) {
     return (
       <>
-        <Header fixed breadcrumbs={[{ label: "智能体", href: "/agents" }, { label: "详情" }]} />
+        <Header fixed breadcrumbs={[{ label: "智能体", href: returnTo }, { label: "详情" }]} />
         <Main>
           <Alert variant="destructive"><AlertTitle>无法打开智能体</AlertTitle><AlertDescription>{error || "该智能体当前不可用或你没有浏览权限。"}</AlertDescription></Alert>
-          <Button asChild variant="outline"><Link href="/agents"><ArrowLeft className="size-4" />返回智能体目录</Link></Button>
+          <Button asChild variant="outline"><Link href={returnTo}><ArrowLeft className="size-4" />返回能力中心</Link></Button>
         </Main>
       </>
     );
@@ -85,10 +89,10 @@ export default function AgentDetailPage() {
 
   return (
     <>
-      <Header fixed breadcrumbs={[{ label: "智能体", href: "/agents" }, { label: profile.display_name || "详情" }]} />
+      <Header fixed breadcrumbs={[{ label: "智能体", href: returnTo }, { label: profile.display_name || "详情" }]} />
       <Main>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <Button asChild variant="ghost" size="sm"><Link href="/agents"><ArrowLeft className="size-4" />返回目录</Link></Button>
+          <Button asChild variant="ghost" size="sm"><Link href={returnTo}><ArrowLeft className="size-4" />返回能力中心</Link></Button>
           {canManageAbilities ? <Button asChild variant="outline" size="sm"><Link href="/my-skills"><Briefcase className="size-4" />我的能力</Link></Button> : null}
         </div>
         <section className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
@@ -159,7 +163,7 @@ export default function AgentDetailPage() {
                 <CardHeader><h2 className="text-card-title">管理信息</h2></CardHeader>
                 <CardContent className="space-y-3 text-caption">
                   <p className="break-all text-muted-foreground">解析版本：{item.operations?.resolved_version_id || "未返回"}</p>
-                  <Button asChild variant="outline" className="w-full"><Link href={`/skills/${encodeURIComponent(item.agent_key)}/edit?returnTo=${encodeURIComponent(`/agents/${item.agent_key}`)}`}><Settings2 className="size-4" />管理底层 Skill</Link></Button>
+                  <Button asChild variant="outline" className="w-full"><Link href={`/skills/${encodeURIComponent(item.agent_key)}/edit?returnTo=${encodeURIComponent(`/agents/${item.agent_key}?returnTo=${encodeURIComponent(returnTo)}`)}`}><Settings2 className="size-4" />管理底层 Skill</Link></Button>
                   <Button asChild variant="outline" className="w-full"><Link href={`/skills/agent-exposure?keyword=${encodeURIComponent(item.agent_key)}`}>查看曝光诊断</Link></Button>
                 </CardContent>
               </Card>
