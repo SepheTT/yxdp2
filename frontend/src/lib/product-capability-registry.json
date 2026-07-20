@@ -66,8 +66,8 @@
     },
     {
       "id": "agents.chat",
-      "label": "新建对话",
-      "description": "创建或继续 AI 对话",
+      "label": "对话",
+      "description": "进入 AI 对话工作区，创建或继续会话",
       "route": "/chat",
       "sourceFile": "src/app/(reviewer)/chat/page.tsx",
       "ownerDomain": "agents",
@@ -76,10 +76,10 @@
       "featureFlag": "chat",
       "featureFlagFailurePolicy": "last_known_good",
       "searchableKeywords": ["对话", "聊天", "AI"],
-      "showInPrimaryNav": false,
+      "showInPrimaryNav": true,
       "showInManagementDirectory": false,
       "showInGlobalSearch": true,
-      "entrySurface": "header",
+      "entrySurface": "sidebar",
       "backendPolicyRef": "authenticated_viewer"
     },
     {

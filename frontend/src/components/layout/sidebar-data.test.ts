@@ -183,19 +183,23 @@ test("admin responsibility shortcuts are not duplicated inside platform manageme
   }
 });
 
-test("product shell exposes four ordinary entries and one admin management entry", () => {
+test("product shell exposes five ordinary entries and one admin management entry when Chat is enabled", () => {
   const member = buildSidebarData({ chatEnabled: true, studioEnabled: true, productShellEnabled: true, accessProfile: "standard", role: "member" });
-  assert(JSON.stringify(nestedUrls(member)) === JSON.stringify(["/", "/my-skills", "/skill-runs", "/library"]));
+  assert(JSON.stringify(nestedUrls(member)) === JSON.stringify(["/", "/my-skills", "/chat", "/skill-runs", "/library"]));
   const admin = buildSidebarData({ chatEnabled: true, studioEnabled: true, productShellEnabled: true, accessProfile: "standard", role: "admin" });
-  assert(JSON.stringify(nestedUrls(admin)) === JSON.stringify(["/", "/my-skills", "/skill-runs", "/library", "/platform-config"]));
+  assert(JSON.stringify(nestedUrls(admin)) === JSON.stringify(["/", "/my-skills", "/chat", "/skill-runs", "/library", "/platform-config"]));
 });
 
-test("product shell keeps Chat as a flag-gated header action instead of a fifth primary entry", () => {
+test("product shell exposes Chat as a flag-gated sidebar destination and keeps the header shortcut", () => {
   const chatCapability = getProductCapability("agents.chat");
-  assert(chatCapability?.entrySurface === "header", "Chat capability must be owned by the global header");
+  assert(chatCapability?.entrySurface === "sidebar", "Chat capability must be owned by the primary sidebar");
+  assert(chatCapability?.label === "对话", "sidebar destination must use a stable workspace label");
 
   const productShell = buildSidebarData({ chatEnabled: true, studioEnabled: true, productShellEnabled: true, accessProfile: "standard", role: "member" });
-  assert(!nestedUrls(productShell).includes("/chat"), "Chat must not become a fifth product-shell navigation item");
+  assert(nestedUrls(productShell).includes("/chat"), "Chat must be reachable from the product-shell sidebar");
+
+  const productShellWithoutChat = buildSidebarData({ chatEnabled: false, studioEnabled: true, productShellEnabled: true, accessProfile: "standard", role: "member" });
+  assert(!nestedUrls(productShellWithoutChat).includes("/chat"), "Chat sidebar entry must respect the server-authoritative flag");
 
   const legacyShell = buildSidebarData({ chatEnabled: true, studioEnabled: true, productShellEnabled: false, accessProfile: "standard", role: "member" });
   assert(nestedUrls(legacyShell).includes("/chat"), "legacy navigation must retain its Chat fallback");
