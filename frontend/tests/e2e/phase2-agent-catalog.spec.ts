@@ -141,8 +141,14 @@ test("global new-chat action creates a fresh session", async ({ page }) => {
   }));
   await page.goto("/agents");
 
+  const createResponsePromise = page.waitForResponse((response) => (
+    response.url() === `${env.apiBaseUrl}/chat/sessions`
+    && response.request().method() === "POST"
+  ));
   await page.getByRole("button", { name: "新建对话" }).click();
-  await expect(page).toHaveURL(/\/chat\/new-header-session$/);
+  const createResponse = await createResponsePromise;
+  expect(createResponse.ok()).toBe(true);
+  await expect(page).toHaveURL(/\/chat\/new-header-session$/, { timeout: 15_000 });
 });
 
 test("viewer gets a truthful browse-only catalog", async ({ page }) => {
