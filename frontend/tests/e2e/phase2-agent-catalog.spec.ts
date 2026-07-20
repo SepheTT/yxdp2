@@ -139,6 +139,10 @@ test("global new-chat action creates a fresh session", async ({ page }) => {
     session_id: "new-header-session",
     title: "",
   }));
+  // The CI web server compiles the large Chat route on first request. Production
+  // serves a prebuilt route, so warm the dev-only target before timing navigation.
+  const warmChatRoute = await page.request.get(`${env.baseUrl}/chat/new-header-session`);
+  expect(warmChatRoute.ok()).toBe(true);
   await page.goto("/agents");
 
   const createResponsePromise = page.waitForResponse((response) => (
