@@ -3,6 +3,20 @@ type BaseNavItem = {
   badge?: string
   icon?: React.ElementType
   collapseSidebarOnClick?: boolean
+  activeMatch?:
+    | 'capability_group'
+    | 'capability_root'
+    | 'capability_agent'
+    | 'capability_skill'
+    | 'capability_market'
+    | 'capability_create'
+    | 'management_group'
+    | 'management_home'
+    | 'management_people'
+    | 'management_capabilities'
+    | 'management_knowledge'
+    | 'management_platform'
+    | 'management_operations'
 }
 
 type NavLink = BaseNavItem & {

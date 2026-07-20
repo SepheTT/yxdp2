@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { Bot, FileText, FolderOpen, Home } from "lucide-react"
+import { Briefcase, FileText, FolderOpen, Home } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 const BASE_ITEMS = [
@@ -11,12 +11,12 @@ const BASE_ITEMS = [
   { label: "知识", href: "/library", icon: FolderOpen },
 ]
 
-export function MobilePrimaryNav({ enabled, agentHref }: { enabled: boolean; agentHref?: string | null }) {
+export function MobilePrimaryNav({ enabled }: { enabled: boolean }) {
   const pathname = usePathname()
   if (!enabled) return null
   const items = [
     BASE_ITEMS[0],
-    ...(agentHref ? [{ label: "智能体", href: agentHref, icon: Bot }] : []),
+    { label: "能力", href: "/my-skills", icon: Briefcase },
     ...BASE_ITEMS.slice(1),
   ]
 
@@ -25,7 +25,7 @@ export function MobilePrimaryNav({ enabled, agentHref }: { enabled: boolean; age
       aria-label="主要导航"
       className={cn(
         "fixed inset-x-0 bottom-0 z-40 grid h-[calc(64px+env(safe-area-inset-bottom))] border-t border-border-faint bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden",
-        agentHref ? "grid-cols-4" : "grid-cols-3",
+        "grid-cols-4",
       )}
     >
       {items.map((item) => {
