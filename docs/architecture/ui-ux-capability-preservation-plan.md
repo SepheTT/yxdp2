@@ -14,13 +14,14 @@
 
 新的方向已经通过实施门禁并完成本轮核心建设；后续能力继续遵守真实需求和 Feature Flag 门禁。
 
-截至 2026-07-20，四个普通入口、五域管理中心、Product Capability Registry、Product Profile、Exposure Diagnostics 和 Agent Catalog/Detail 已完成代码实施与真实界面验收。PPI Profile 仍保持 disabled，属于独立业务上线门禁，不影响本轮 UI/UX 核心架构完成。Chat/Case Agent Workspace、Execution/Artifact 统一读取、WorkContext 和目录扩大均改为需求驱动的可选后续项，不构成本轮完成条件。
+截至 2026-07-20，桌面端五个普通入口（首页、智能体、对话、任务、知识）、移动端四导航、五域管理中心、Product Capability Registry、Product Profile、Exposure Diagnostics 和 Agent Catalog/Detail 已完成代码实施与真实界面验收。PPI Profile 仍保持 disabled，属于独立业务上线门禁，不影响本轮 UI/UX 核心架构完成。Chat/Case Agent Workspace、Execution/Artifact 统一读取、WorkContext 和目录扩大均改为需求驱动的可选后续项，不构成本轮完成条件。
 
 推荐把普通用户一级导航收敛为：
 
 ```text
 首页
 智能体
+对话
 任务
 知识
 ```
@@ -109,7 +110,7 @@
 
 | 现状/上一版 | 新方案 | 为什么更好 |
 |---|---|---|
-| 当前 Sidebar 同时出现工作台、实验室和十多个管理入口 | 普通用户四个一级入口；管理员增加管理中心 | 降低重复选择和技术术语暴露 |
+| 当前 Sidebar 同时出现工作台、实验室和十多个管理入口 | 普通用户五个桌面一级入口；管理员增加管理中心 | 在保持导航精简的同时，让高频 Chat 工作区可持续发现 |
 | 上一版同时设置“工作台”和“工作区” | WorkContext 摘要并入首页，`/workspace` 仅作兼容/深链 | 两页内容高度重复，用户不需要理解抽象 WorkContext |
 | 上一版“智能体”和“AI 应用中心”并列 | 智能体页内设“可使用 / 应用广场”，安装、创建和分发范围作为筛选与状态 | 发现、安装、使用形成连续路径，又不混淆用户关系与分发范围 |
 | 当前任务看板与计划执行分散 | 任务页设“运行记录 / 计划执行” | 一次运行和重复运行使用同一心智模型 |
@@ -139,6 +140,9 @@
 │  │  └─ 全部 / 我创建的 / 已安装 / 全院可用 / 已共享（目标；首个切片暂缓）
 │  ├─ 应用广场
 │  └─ 创建智能体（Member+，按 Feature Flag）
+├─ 对话（按 Chat Feature Flag）
+│  ├─ 新建对话
+│  └─ 历史会话
 ├─ 任务
 │  ├─ 运行记录
 │  └─ 计划执行（Member+，按 Feature Flag）
@@ -155,14 +159,14 @@
 顶部固定动作：
 
 ```text
-新建对话 | 历史会话 | 全局搜索 | 当前部门标签 | 帮助/状态 | 个人菜单
+新建对话 | 全局搜索 | 当前部门标签 | 帮助/状态 | 个人菜单
 ```
 
 其中：
 
-- `/chat` Chat Shell 及其桌面会话侧栏/移动端会话抽屉，是历史会话浏览、重命名、删除和继续对话的 canonical owner；顶部“新建对话”和“历史会话”都进入该 Shell，首页最近项和全局搜索只提供快捷入口；
+- Sidebar“对话”进入 `/chat` Chat Shell；该 Shell 及其桌面会话侧栏/移动端会话抽屉，是历史会话浏览、重命名、删除和继续对话的 canonical owner；顶部“新建对话”继续作为直接创建会话的快捷动作，首页最近项和全局搜索只提供辅助入口；
 - 只读用户不显示“新建对话”“创建智能体”“新建计划”等不可执行动作；
-- `chat_first` 用户只进入独立 Chat Shell，不渲染标准四导航；
+- `chat_first` 用户只进入独立 Chat Shell，不渲染标准五导航；
 - Department 标签是上下文，不是切换器；
 - Admin 的 Department Filter 仅在确实支持该筛选的管理/摘要页面出现。
 
@@ -209,7 +213,7 @@
 
 ### 6.1 桌面端
 
-- Sidebar 只保留四个一级入口；管理员在底部增加“管理中心”。
+- 桌面 Sidebar 只保留首页、智能体、对话、任务、知识五个一级入口；管理员在底部增加“管理中心”。
 - 当前页面父级高亮，二级页面通过页内 Tab、Breadcrumb 和局部侧栏表达。
 - Sidebar 折叠后保留 Tooltip 和可辨识的选中态。
 - “新建”只做真实动作：新建对话、上传文件、创建计划、创建智能体；按权限动态显示。
@@ -666,7 +670,7 @@ type ProductCapabilityEntry = {
 
 聚合页不得退化成卡片墙：主页只保留一个主要欢迎/行动区，最近任务、产物和对话优先使用紧凑列表；管理首页只允许五域导航使用一组领域卡片，最近访问、待处理事项和系统状态使用列表或状态行，不再嵌套第二层同质卡片网格。
 
-该下位规范只冻结视觉应用方式，不重新讨论四入口、五域管理中心、Agent/Skill 关系和页面归属。
+该下位规范只冻结视觉应用方式，不重新讨论桌面五入口、移动四导航、五域管理中心、Agent/Skill 关系和页面归属。
 
 ## 13. 实施顺序
 
@@ -724,7 +728,7 @@ Phase 1 第 3 步是第 4 步的硬前置门禁，不得并行倒置：视觉契
 
 1. 迁移 Phase 5 完成后，通过 `feature_execution_view_v1` 把 §7.5 从现有任务 DTO 切换到统一 ExecutionSummary/Artifact 读取；
 2. 迁移 Phase 6 完成后，通过 `feature_work_context_v1` 把 §7.1 的目标区块接入 PHI-safe WorkContext；
-3. 两个挂接独立灰度、独立回滚；任一 Flag 关闭时回到 Phase 1 的现有数据页面，不影响四入口壳层；
+3. 两个挂接独立灰度、独立回滚；任一 Flag 关闭时回到 Phase 1 的现有数据页面，不影响桌面五入口、移动四导航壳层；
 4. 两个迁移挂接完成并验收后，才能进入 UI Phase 3 的导航全量收口。
 
 ### Phase 3：专业工作台归组
@@ -821,7 +825,7 @@ Phase 1 第 3 步是第 4 步的硬前置门禁，不得并行倒置：视觉契
 | `/` | 首页 | 所有标准用户 | Phase 1 只重组现有数据和入口；迁移 Phase 6 的 `feature_work_context_v1` 开启后再接入完整 WorkContext 目标区块 |
 | `/login` | 身份入口 | 未登录 | 保留 |
 | `/settings` | 个人菜单 | 所有用户 | 保留 |
-| `/chat`, `/chat/[sessionId]` | Chat Shell（历史会话 canonical owner） | 有 Chat 权限 | 顶部“新建对话/历史会话”进入；桌面侧栏和移动 Sheet 通过分页浏览全部历史，标题过滤和全局搜索暂限最近 50 条，首页只做快捷入口 |
+| `/chat`, `/chat/[sessionId]` | 对话 / Chat Shell（历史会话 canonical owner） | 有 Chat 权限 | 桌面 Sidebar“对话”进入工作区，顶部“新建对话”直接创建会话；Chat Shell 的会话侧栏和移动 Sheet 通过分页浏览全部历史，标题过滤和全局搜索暂限最近 50 条，首页只做辅助入口 |
 | `/search` | 顶部全局搜索 | 有搜索权限 | 保留，诚实说明范围 |
 | `/writing` | 智能体/首页新建 | Member+ | 保留专用编辑器 |
 | `/my-skills` | 智能体 | Member+ | Phase 1 兼容入口；Phase 2 仅在 Agent 门禁通过后迁入 `/agents` |
@@ -901,7 +905,7 @@ Phase 1 第 3 步是第 4 步的硬前置门禁，不得并行倒置：视觉契
 
 推荐实施范围：
 
-- 做四入口壳层；
+- 做桌面五入口、移动四导航壳层；
 - 做完整管理中心；
 - 做 Agent 产品目录、详情和简洁启动；
 - 复用现有 Chat、Run、Library、Studio、Workflow 和治理页面；

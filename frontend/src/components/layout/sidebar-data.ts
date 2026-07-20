@@ -183,7 +183,13 @@ export function buildSidebarData(flags: {
       navGroups: [
         {
           title: '导航',
-          items: [HOME_ITEM, ...(canBrowseAgents ? [agentItem] : []), PRODUCT_TASKS_ITEM, PRODUCT_KNOWLEDGE_ITEM],
+          items: [
+            HOME_ITEM,
+            ...(canBrowseAgents ? [agentItem] : []),
+            ...(flags.chatEnabled ? [CHAT_ITEM] : []),
+            PRODUCT_TASKS_ITEM,
+            PRODUCT_KNOWLEDGE_ITEM,
+          ],
         },
         ...(isAdmin ? [{ title: '管理', items: [MANAGEMENT_CENTER_ITEM] }] : []),
       ],

@@ -28,9 +28,9 @@
 - Tool Policy；
 - Product Profile 和 Exposure Diagnostics。
 
-## 2. 导航（已被四入口方案取代）
+## 2. 导航（已被精简入口方案取代）
 
-> **Superseded：** 下列七入口清单仅保留为历史设计背景，不得作为实施输入。当前目标是 `首页 / 智能体 / 任务 / 知识` 四个普通入口和 Admin 五域管理中心，以 [`ui-ux-capability-preservation-plan.md` §4](./ui-ux-capability-preservation-plan.md) 为准。
+> **Superseded：** 下列七入口清单仅保留为历史设计背景，不得作为实施输入。当前目标是桌面端 `首页 / 智能体 / 对话 / 任务 / 知识` 五个普通入口、移动端四导航和 Admin 五域管理中心，以 [`ui-ux-capability-preservation-plan.md` §4](./ui-ux-capability-preservation-plan.md) 为准。
 
 ```text
 工作台
@@ -573,7 +573,7 @@ artifact_download
 
 ## 18. 前端实施顺序
 
-截至 2026-07-20，前 3 项和四入口/五域导航壳层已经完成。下面第 4–9 项是条件队列，不是必须连续开发的剩余 Phase：
+截至 2026-07-20，前 3 项和桌面五入口/移动四导航/五域导航壳层已经完成。下面第 4–9 项是条件队列，不是必须连续开发的剩余 Phase：
 
 1. **已完成：** Feature Flag 与 Agent API client；
 2. **已完成：** Admin Product Profile 和 Diagnostics；

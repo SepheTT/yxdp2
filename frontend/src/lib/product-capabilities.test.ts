@@ -42,8 +42,8 @@ for (const route of [
 }
 assert.equal(getManagementCapabilities(member).some((entry) => entry.route === "/skill-platform/capabilities"), false);
 assert.deepEqual(
-  PRODUCT_CAPABILITIES.filter((entry) => entry.showInPrimaryNav).map((entry) => entry.route),
-  ["/", "/agents", "/skill-runs", "/library"],
+  PRODUCT_CAPABILITIES.filter((entry) => entry.showInPrimaryNav).map((entry) => entry.route).sort(),
+  ["/", "/agents", "/chat", "/skill-runs", "/library"].sort(),
 );
 assert.deepEqual(
   [...new Set(getManagementCapabilities(admin).map((entry) => entry.managementGroup))].sort(),
