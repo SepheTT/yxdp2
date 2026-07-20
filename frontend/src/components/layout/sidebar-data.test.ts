@@ -3,7 +3,10 @@
  * Run with: npx tsx src/components/layout/sidebar-data.test.ts
  */
 import { buildSidebarData } from "./sidebar-data";
-import { PRODUCT_CAPABILITIES, type ProductRole } from "../../lib/product-capabilities";
+import { readFileSync } from "node:fs";
+import { PRODUCT_CAPABILITIES, getProductCapability, type ProductRole } from "../../lib/product-capabilities";
+
+const headerSource = readFileSync(new URL("./header.tsx", import.meta.url), "utf8");
 
 let passed = 0;
 let failed = 0;
@@ -185,6 +188,22 @@ test("product shell exposes four ordinary entries and one admin management entry
   assert(JSON.stringify(nestedUrls(member)) === JSON.stringify(["/", "/my-skills", "/skill-runs", "/library"]));
   const admin = buildSidebarData({ chatEnabled: true, studioEnabled: true, productShellEnabled: true, accessProfile: "standard", role: "admin" });
   assert(JSON.stringify(nestedUrls(admin)) === JSON.stringify(["/", "/my-skills", "/skill-runs", "/library", "/platform-config"]));
+});
+
+test("product shell keeps Chat as a flag-gated header action instead of a fifth primary entry", () => {
+  const chatCapability = getProductCapability("agents.chat");
+  assert(chatCapability?.entrySurface === "header", "Chat capability must be owned by the global header");
+
+  const productShell = buildSidebarData({ chatEnabled: true, studioEnabled: true, productShellEnabled: true, accessProfile: "standard", role: "member" });
+  assert(!nestedUrls(productShell).includes("/chat"), "Chat must not become a fifth product-shell navigation item");
+
+  const legacyShell = buildSidebarData({ chatEnabled: true, studioEnabled: true, productShellEnabled: false, accessProfile: "standard", role: "member" });
+  assert(nestedUrls(legacyShell).includes("/chat"), "legacy navigation must retain its Chat fallback");
+
+  assert(headerSource.includes("getFeatureFlagsResult"), "global header must read the server-authoritative Chat flag");
+  assert(headerSource.includes("result.flags.chat"), "global header must gate the action on the Chat flag");
+  assert(headerSource.includes("createChatSession"), "new-chat action must create a new session rather than only open a recent one");
+  assert(headerSource.includes("aria-label='新建对话'"), "new-chat action must have a stable accessible label");
 });
 
 test("Agent catalog flag switches member, admin, and viewer to the real catalog", () => {

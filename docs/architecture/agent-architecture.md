@@ -392,7 +392,7 @@ Skill runtime error → Agent 排除或显示不可用，取决于目录契约
 
 ## 12. 真实需求试点
 
-当前没有确定的 Agent 产品需求，试点延期。历史 Chat、Case、Workflow Skill 只做兼容性回归，不补 Profile、不制造运行样本、不改变曝光。
+当前已确定首个真实需求试点为 PPI 表格批量点评，但仍处于 activation blocked：Profile 保持 disabled，Catalog/Detail 代码合并不等于获准生产开放。历史 Chat、Case、Workflow Skill 仍只做兼容性回归，不补 Profile、不制造运行样本、不改变曝光。
 
 某个普通 Agent 入口准备开放时，只选择该入口真实需要的 Skill。每个被选择的试点要求：
 

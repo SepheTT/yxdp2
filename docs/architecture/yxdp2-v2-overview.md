@@ -122,7 +122,7 @@ Published Skill
 
 缺 Profile、Profile 非法、Contract 不完整或 Runtime 不可用时，不进入普通用户目录；禁止自动编造业务文案。
 
-当前没有确定的 Agent 产品需求，Catalog 保持关闭，不得把历史 Skill 包装成试点。某个普通 Agent 入口准备开放时，再选择至少一个对应真实业务 Skill，首批最多不超过 5 个。
+当前已确定首个真实 Agent 产品需求为 PPI 表格批量点评，Catalog/Detail 代码已合并，但 Profile 和默认 Catalog Flag 保持关闭，生产激活仍受结果/证据语义及产品、药师验收门禁约束。其他历史 Skill 不得因此被包装成试点；后续每批仍按真实需求人工选择，最多不超过 5 个。
 
 ## 5. Department 的准确边界
 

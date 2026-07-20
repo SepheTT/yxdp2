@@ -16,6 +16,7 @@ import {
   isAgentExposureAdmin,
 } from "./policy"
 import { useAuth } from "@/lib/auth-context"
+import { getSkillStudioProductProfileHref, withStudioReturnTo } from "@/lib/skill-studio-navigation"
 import { Header } from "@/components/layout/header"
 import { Main } from "@/components/layout/main"
 import { Badge } from "@/components/ui/badge"
@@ -132,7 +133,11 @@ export default function AgentExposurePage() {
                       </div>
                       <div className="mt-1 text-caption-light text-muted-foreground"><code>{item.skill_id}</code> · 解析版本 <code>{item.resolved_version_id ?? "无"}</code> · 关系 {item.relationship ?? "无"}</div>
                     </div>
-                    <Button variant="outline" size="sm" asChild><Link href={`/skills/${item.skill_id}/edit?tab=product`}>打开产品展示</Link></Button>
+                    <Button variant="outline" size="sm" asChild>
+                      <Link href={withStudioReturnTo(getSkillStudioProductProfileHref(item.skill_id), "/skills/agent-exposure")}>
+                        打开产品展示
+                      </Link>
+                    </Button>
                   </div>
                   <div className="mt-3 flex flex-wrap gap-2">{item.reason_codes.length ? item.reason_codes.map((code, index) => <Badge key={code} variant={index === 0 ? "warning" : "secondary"}>{code}</Badge>) : <span className="text-caption text-success-fg">无排除原因</span>}</div>
                   {item.remediation.length ? <ul className="mt-3 list-disc space-y-1 pl-5 text-caption-light text-muted-foreground">{item.remediation.map((text, index) => <li key={`${item.reason_codes[index]}-${index}`}>{text}</li>)}</ul> : null}

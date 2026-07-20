@@ -573,14 +573,16 @@ artifact_download
 
 ## 18. 前端实施顺序
 
-1. Feature Flag 与 Agent API client；
-2. Admin Product Profile 和 Diagnostics；
-3. 真实业务试点存在后，才实现/开放对应 Agent 的目录与详情；
-4. 真实 Chat 业务需求出现后再实施 Chat Agent Workspace；
-5. 真实 Case 业务需求出现后再实施 Case Agent Single-Skill Mode；
-6. 真实 Workflow 业务需求出现后再验证 Workflow Skill Agent；当前只回归现有 Workflow 专业入口；
-7. Execution 真实状态和历史降级；
-8. WorkContext；
-9. 导航全量切换。
+截至 2026-07-20，前 3 项和四入口/五域导航壳层已经完成。下面第 4–9 项是条件队列，不是必须连续开发的剩余 Phase：
+
+1. **已完成：** Feature Flag 与 Agent API client；
+2. **已完成：** Admin Product Profile 和 Diagnostics；
+3. **已完成代码、待业务激活：** Agent 目录与详情；PPI Profile 继续保持 disabled；
+4. **按需：** 真实 Chat 业务需求出现后再实施 Chat Agent Workspace；
+5. **按需：** 真实 Case 业务需求出现后再实施 Case Agent Single-Skill Mode；
+6. **按需：** 真实 Workflow 业务需求出现后再验证 Workflow Skill Agent；当前只回归现有 Workflow 专业入口；
+7. **可选增强：** 当当前任务中心无法诚实承接跨 Runtime 状态/产物时，再实现 Execution 统一读取和历史降级；
+8. **可选增强：** 出现明确工作聚合需求后再实现 WorkContext；
+9. **采用后阶段：** 真实 Agent 稳定运行至少两个发布周期后，再扩大目录和收口旧导航。
 
 不得先重写 Sidebar，再补数据契约。

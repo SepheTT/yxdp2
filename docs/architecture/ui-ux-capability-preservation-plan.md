@@ -1,6 +1,8 @@
 # yxdp2 v2.1 UI/UX 信息架构与能力保全方案
 
-**状态：** 建议方案，进入实施前须通过本文门禁
+**状态：** 核心实施完成；后续工作按真实业务需求触发
+
+**实施锚点：** `main@4930a4dd7d5109358d7d24d6770447a207f7be0a`（Phase 2 Catalog/Detail 已合并）
 
 **审计基线：** `main@a17407c13c69e2284feee7b0293021c2f33a1a4a`
 
@@ -10,7 +12,9 @@
 
 ## 0. 硬结论
 
-新的方向比当前界面和上一版七入口方案更好，但只能“有条件通过”。
+新的方向已经通过实施门禁并完成本轮核心建设；后续能力继续遵守真实需求和 Feature Flag 门禁。
+
+截至 2026-07-20，四个普通入口、五域管理中心、Product Capability Registry、Product Profile、Exposure Diagnostics 和 Agent Catalog/Detail 已完成代码实施与真实界面验收。PPI Profile 仍保持 disabled，属于独立业务上线门禁，不影响本轮 UI/UX 核心架构完成。Chat/Case Agent Workspace、Execution/Artifact 统一读取、WorkContext 和目录扩大均改为需求驱动的可选后续项，不构成本轮完成条件。
 
 推荐把普通用户一级导航收敛为：
 
@@ -672,7 +676,7 @@ type ProductCapabilityEntry = {
 |---|---|---|
 | UI Phase 0 | 与迁移 Phase 0 并行执行；两者都通过后才能进入 UI Phase 1 | Route Ledger、Registry、权限/入口修复、Flag 审计和视觉契约准备，不增加 Agent 页面 |
 | UI Phase 1 | 迁移 Phase 1 | Product Profile、Admin Diagnostics，以及只使用现有数据的新导航壳层；不开放普通用户 `/agents` |
-| UI Phase 2 | 迁移 Phase 2—4 | Agent Catalog/Detail、Chat Workspace、Case 单 Skill 模式，按试点灰度 |
+| UI Phase 2 | 迁移 Phase 2；仅在对应真实需求出现时再挂接迁移 Phase 3—4 | Agent Catalog/Detail 已完成；Chat Workspace、Case 单 Skill 模式按需实施和独立灰度 |
 | §7.5 任务增强挂接 | 迁移 Phase 5 | `feature_execution_view_v1` 开启后接入统一 Execution/Artifact 读取 |
 | §7.1 首页目标区块挂接 | 迁移 Phase 6 | `feature_work_context_v1` 开启后接入 PHI-safe WorkContext；此前不做前端跨 API 聚合 |
 | UI Phase 3 | 迁移 Phase 7 | 扩大目录、专业入口归组和导航全量收口 |
@@ -687,7 +691,7 @@ type ProductCapabilityEntry = {
 6. 审计全部现有和新增 Feature Flag，为每项登记 `fallback_legacy / last_known_good / disabled` 失败策略及对应自动化测试；
 7. 为 Chat 历史列表增加基于现有 `limit/offset/total` 的“加载更多”，并把全局搜索和侧栏标题过滤明确标为“最近 50 条”；现有重命名、删除和继续会话能力只做回归验证，不重复开发。
 
-**实施状态（2026-07-18）：已完成。** 当前实现已交付上述 7 项，并增加 CI 门禁：67 个物理页面、Git 跟踪页面和 Registry 条目三集合完全一致；19 个 Feature Flag 均有失败策略，且只有 `last_known_good` 能在 24 小时内按项复用缓存，`fallback_legacy` 与 `disabled` 始终采用安全默认。Clinical Reviewer 的创建、授权、撤销均要求原因并写入后端审计；Chat 侧栏可分页浏览全部会话，但标题过滤与全局搜索如实限定为最近 50 条。旧路由、旧 Sidebar 能力、Skill Expert/Workflow/Prompt/原始配置链路均保留，未新增 `/agents` 或提前实施 UI Phase 1/2。
+**实施状态（2026-07-18）：已完成。** 当前实现已交付上述 7 项，并增加 CI 门禁：物理页面、Git 跟踪页面和 Registry 条目三集合必须实时完全一致；全部已审计 Feature Flag 均有失败策略，且只有 `last_known_good` 能在 24 小时内按项复用缓存，`fallback_legacy` 与 `disabled` 始终采用安全默认。Clinical Reviewer 的创建、授权、撤销均要求原因并写入后端审计；Chat 侧栏可分页浏览全部会话，但标题过滤与全局搜索如实限定为最近 50 条。旧路由、旧 Sidebar 能力、Skill Expert/Workflow/Prompt/原始配置链路均保留，未新增 `/agents` 或提前实施 UI Phase 1/2。
 
 Phase 0 未通过，不得隐藏当前 Sidebar 项。
 
@@ -707,8 +711,8 @@ Phase 1 第 3 步是第 4 步的硬前置门禁，不得并行倒置：视觉契
 1. 实现 Agent Catalog/Detail API，并冻结“可使用/应用广场”和筛选数据规则；
 2. 只有真实业务 Agent 存在时，才用通过 D-05 `AgentExposureContract` 判定的首批 Skill 验证并开放 Catalog/Detail；
 3. 通过服务器权威 Feature Flag 按测试环境、用户白名单、试点用户顺序切换 `/agents`；
-4. Catalog 稳定后再上线 Chat Agent Workspace；
-5. 上线 Case Agent 单 Skill 简洁模式；
+4. 只有真实 Chat Agent 业务需求出现且 Catalog 稳定时，才实施并灰度 Chat Agent Workspace；
+5. 只有真实 Case Agent 业务需求出现时，才实施并灰度 Case Agent 单 Skill 简洁模式；
 6. Workflow Agent 验证延期到真实业务需求出现后；当前只保留 Runtime Matrix、Single-Skill Contract 和现有 Workflow 专业入口回归；
 7. 非试点和不满足 Product Profile/D-05 `AgentExposureContract` 判定的 Skill 继续停留在现有 Skill/Studio 页面。
 
@@ -869,9 +873,11 @@ Phase 1 第 3 步是第 4 步的硬前置门禁，不得并行倒置：视觉契
 | `/platform-config/offline-delivery` | 管理 > 运维与审计 | Admin | 保留只读回执 |
 | `/status/skill-runs-maintenance` | 管理 > 运维与审计/系统状态 | 按现有规则 | 保留维护页 |
 
-## 16. 实施前必须关闭的现有缺口
+## 16. 历史实施缺口与后续优化
 
-### P0
+**状态：** 下列 P0 已在 Phase 0 关闭，结论见 §13 Phase 0 实施状态；保留清单仅用于防止后续回归。P1 是不阻断本轮 UI/UX 核心完成的体验优化队列。
+
+### P0（已关闭，继续回归）
 
 1. **管理目录不完整。** 当前 `ADMIN_ITEMS` 未覆盖 Release、Sandbox、Rule Assets、Skill Packages、类型治理等完整能力；不能直接用它作为新管理中心数据源。
 2. **路由守卫与导航来源不统一。** `ADMIN_ROUTES`、Sidebar 和各页面自有 Guard 分散维护，已经出现能力矩阵等潜在角色冲突；`/rule-assets` 又是 Member+、Owner scope、Clinical Reviewer 签署的混合权限，不能按目录名粗暴归为 Admin-only。
@@ -879,7 +885,7 @@ Phase 1 第 3 步是第 4 步的硬前置门禁，不得并行倒置：视觉契
 4. **职责入口被隐藏。** `/kb-submissions` 明确存在却在 Sidebar 中故意隐藏，违反能力可达性要求。
 5. **Agent 与 Expert 边界必须写入组件契约。** 不能只靠文案约定不删组合运行。
 
-### P1
+### P1（非阻断优化）
 
 1. Viewer 文案混用“访客/只读”；
 2. 管理首页卡片缺少部分说明，分类过于扁平；

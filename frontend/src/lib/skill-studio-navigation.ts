@@ -35,6 +35,7 @@ export function normalizeStudioReturnHref(rawHref: string | null | undefined): s
     "/skills",
     "/my-skills",
     "/skill-packages",
+    "/agents",
   ]);
 }
 
@@ -136,6 +137,23 @@ export function getSkillStudioEditorHref(skill: SkillItem): string {
     return `/skill-studio/chart/${skill.skill_id}`;
   }
   return `/skill-studio/prompt/${skill.skill_id}`;
+}
+
+export function getSkillStudioProductProfileHref(skillId: string): string {
+  return `/skill-studio/prompt/${skillId}?tab=product`;
+}
+
+export function getLegacySkillStudioEntryHref(
+  skill: SkillItem,
+  requestedTab: string | null | undefined,
+): string {
+  if (requestedTab === "product") {
+    return getSkillStudioProductProfileHref(skill.skill_id);
+  }
+  if (requestedTab === "external-api") {
+    return `/skill-studio/prompt/${skill.skill_id}?tab=external-api`;
+  }
+  return getSkillStudioEditorHref(skill);
 }
 
 export function getSkillStudioEditorLabel(skill: SkillItem): string {

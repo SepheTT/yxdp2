@@ -2,6 +2,8 @@
 
 > Canonical decisions: [`architecture-decisions.md`](./architecture-decisions.md)
 
+**当前实施状态（2026-07-20）：** Epic 000A–000E、001–004 已完成，Catalog/Detail 已合并至 `main@4930a4dd7d5109358d7d24d6770447a207f7be0a`。Epic 005–008 不再作为必须连续执行的剩余链路：Chat/Case Workspace 需要对应真实业务需求，Execution/Artifact 与 WorkContext 需要明确的现有页面痛点。PPI 产品启用是独立业务验收，不得通过继续扩建 UI Epic 绕过。
+
 ## 1. 执行原则
 
 每个 Codex 任务必须：
