@@ -3,12 +3,14 @@
 Status: **Phase 0 operational contract complete; Phase 2 activation controls incomplete**
 Authority: server configuration; all new flags default `false`
 
+> 2026-07-20 target-state supersession: `/my-skills` is the unified Agent/Skill capability owner. `feature_agent_catalog_v1` protects Agent Detail/API only; it no longer switches the Sidebar owner and must never hide ordinary Skills. Active install and shared distribution authorization follow the unified Runtime Resolver contract in `tasks/capability-center-agent-skill-target-state-execution-plan-2026-07-20.md`.
+
 ## 1. Flag contract
 
 | Server setting / environment key | Earliest phase | Controls | Frontend failure behavior | Backend disabled behavior |
 |---|---|---|---|---|
 | `feature_product_shell_v1` / `FEATURE_PRODUCT_SHELL_V1` | UI Phase 1 | four-entry ordinary navigation and five-domain management directory | `fallback_legacy` to the current Sidebar/navigation; routes remain unchanged | effective flag is false; no authorization effect |
-| `feature_agent_catalog_v1` / `FEATURE_AGENT_CATALOG_V1` | migration/UI Phase 2 | ordinary Agent list/detail | `disabled`; safe value is false and the page redirects to `/my-skills` | 404 `agent_catalog_disabled` |
+| `feature_agent_catalog_v1` / `FEATURE_AGENT_CATALOG_V1` | migration/UI Phase 2 | Agent Detail/API | `disabled`; unified `/my-skills` and ordinary Skills remain available | Agent Detail/API return 404 `agent_catalog_disabled`; capability library remains available |
 | `feature_agent_workspace_v1` / `FEATURE_AGENT_WORKSPACE_V1` | Phase 3/4 | Agent-origin Chat/Case/Workflow work shell and launch | `disabled`; safe value is false and the future CTA must use the resolved existing Skill route | 404 `agent_workspace_disabled` |
 | `feature_execution_view_v1` / `FEATURE_EXECUTION_VIEW_V1` | Phase 5 | normalized Execution/Artifact read adapters | keep Phase 1 existing `/skill-runs` DTO/pages | no new adapter fields/endpoints |
 | `feature_work_context_v1` / `FEATURE_WORK_CONTEXT_V1` | Phase 6 | PHI-safe WorkContext sections | keep Phase 1 homepage with existing real data and links | 404 `work_context_disabled` |
@@ -100,7 +102,7 @@ Flag-specific fallback:
 
 | Flag | Fallback |
 |---|---|
-| Catalog | `/my-skills`; Market remains its existing separate route |
+| Agent Detail/API | `/my-skills?presentation=agent`; Market remains its existing separate route |
 | Workspace | existing Skill Chat or Expert run/case route selected by current Launch Contract |
 | Execution view | existing Skill Run list/detail DTO and pages |
 | WorkContext | Phase 1 homepage; no client-side multi-API imitation |

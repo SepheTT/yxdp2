@@ -4,6 +4,8 @@
 >
 > UI/UX 导航归组、角色可见性、现有能力保全、交互细节和验收门禁见
 > [`ui-ux-capability-preservation-plan.md`](./ui-ux-capability-preservation-plan.md)。该文件已经取代本文第 2 节的七入口导航和第 7 节的独立 `/workspace` 页面规格，并继续细化本文第 6—14 节；发生冲突时以该文件为准，但不得改变 `architecture-decisions.md` 的 Canonical 决策。
+>
+> 2026-07-20 本轮目标态以 [`../../tasks/capability-center-agent-skill-target-state-execution-plan-2026-07-20.md`](../../tasks/capability-center-agent-skill-target-state-execution-plan-2026-07-20.md) 为实施 Source of Truth：普通用户看“能力”，Agent/Skill 是两种展示形态；`/my-skills` 是唯一列表 owner，`/agents` 为兼容筛选入口，`/writing` 仅保留 Redirect。
 
 ## 1. 目标
 
@@ -11,7 +13,7 @@
 
 普通用户看到：
 
-- 智能体；
+- 能力，以及智能体/技能两种展示形态；
 - 输入；
 - 知识；
 - 执行进度；
@@ -124,13 +126,13 @@ Agent 卡片只能来自后端 `AgentSummary`，不得在前端从 Skill 字段�
 
 ## 5. 路由
 
-### 5.1 新产品路由
+### 5.1 目标产品路由
 
 ```text
-/agents                    Agent 目录
+/my-skills                 统一能力中心
+/my-skills?presentation=agent|skill  展示筛选
+/agents                    兼容重定向到 Agent 筛选
 /agents/[skillId]          Agent 详情
-/agents/[skillId]/work     Agent 工作页
-/workspace                 WorkContext 聚合页
 ```
 
 ### 5.2 保留旧路由
@@ -199,8 +201,8 @@ Header：欢迎语、Department 标签、搜索
 
 改造：
 
-- “浏览能力”改为“选择智能体”；
-- 只显示 Agent API 返回的准入项目；
+- “浏览能力”改为“选择能力”；
+- 使用统一能力库返回的 Agent 与普通 Skill；
 - `partial_failed` 使用独立黄色状态；
 - `insufficient_info` 显示为证据/信息不足，不显示为系统失败。
 
@@ -264,7 +266,9 @@ Agent 名称 + 日期时间
 - 不改变当前用户身份；
 - 不称为 Workspace 切换。
 
-## 8. 智能体目录 `/agents`
+## 8. 统一能力中心 `/my-skills`
+
+`/my-skills` 统一显示 owner、本人 active install、system distribution 和 shared distribution 的 active Published 能力；有效启用 Product Profile 的项显示为 Agent，其余显示为普通 Skill。`/agents` 不再拥有列表状态，只重定向到 Agent 筛选。
 
 ### 布局
 
@@ -327,7 +331,11 @@ Header：返回智能体 / Agent 名称
 - 若实际启动版本与详情版本不同，显示“能力已更新，已使用版本 X”，并刷新上下文；
 - Admin 可跳到底层 Skill 管理页；普通用户无编辑链接。
 
-## 10. Agent 工作页 `/agents/[skillId]/work`
+## 10. Agent/Skill 运行复用
+
+本轮不创建 Agent Workspace、不增加 `launch_source=agent`，Agent 与 Skill 均通过 `getSkillPrimaryRunHref()` 进入现有 `/skills/[skillId]/chat|run|case|workspace`。
+
+## 10A. 历史 Agent Workspace 设想（已取代，不得实施）
 
 ### 10.1 AgentWorkspaceShell
 
