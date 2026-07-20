@@ -1,11 +1,14 @@
 "use client"
 
 import { useEffect, useState } from 'react'
-import { Search } from 'lucide-react'
+import { useRouter } from 'next/navigation'
+import { Loader2, MessageSquarePlus, Search } from 'lucide-react'
+import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { SidebarTrigger } from '@/components/ui/sidebar'
 import { Button } from '@/components/ui/button'
 import { dispatchOpenGlobalSearch } from '@/components/search/global-search-events'
+import { createChatSession, getFeatureFlagsResult } from '@/lib/api'
 
 type BreadcrumbItem = {
   label: string
@@ -18,7 +21,10 @@ type HeaderProps = React.HTMLAttributes<HTMLElement> & {
 }
 
 export function Header({ className, fixed, breadcrumbs, children, ...props }: HeaderProps) {
+  const router = useRouter()
   const [shortcutLabel, setShortcutLabel] = useState('Ctrl K')
+  const [chatEnabled, setChatEnabled] = useState(false)
+  const [creatingChat, setCreatingChat] = useState(false)
 
   useEffect(() => {
     if (typeof navigator === 'undefined') {
@@ -29,6 +35,31 @@ export function Header({ className, fixed, breadcrumbs, children, ...props }: He
     const isApple = platform.includes('mac') || platform.includes('iphone') || platform.includes('ipad') || ua.includes('mac os')
     setShortcutLabel(isApple ? '⌘K' : 'Ctrl K')
   }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    void getFeatureFlagsResult()
+      .then((result) => {
+        if (!cancelled) setChatEnabled(result.flags.chat)
+      })
+      .catch(() => {
+        if (!cancelled) setChatEnabled(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  async function handleCreateChat() {
+    setCreatingChat(true)
+    try {
+      const session = await createChatSession()
+      router.push(`/chat/${session.session_id}`)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '新建对话失败')
+      setCreatingChat(false)
+    }
+  }
 
   return (
     <header
@@ -58,6 +89,20 @@ export function Header({ className, fixed, breadcrumbs, children, ...props }: He
           </nav>
         )}
         <div className='ml-auto flex items-center gap-2'>
+          {chatEnabled ? (
+            <Button
+              type='button'
+              size='sm'
+              className='h-8 rounded-sm px-2.5'
+              disabled={creatingChat}
+              onClick={() => void handleCreateChat()}
+              aria-label='新建对话'
+            >
+              {creatingChat ? <Loader2 className='size-4 animate-spin' /> : <MessageSquarePlus className='size-4' />}
+              <span className='sm:hidden'>对话</span>
+              <span className='hidden sm:inline'>新建对话</span>
+            </Button>
+          ) : null}
           <Button
             type='button'
             variant='outline'

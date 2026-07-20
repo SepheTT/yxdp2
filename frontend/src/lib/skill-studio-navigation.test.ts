@@ -5,8 +5,10 @@
 import {
   buildStudioReturnView,
   buildEvalWorkbenchHref,
+  getLegacySkillStudioEntryHref,
   getSkillStudioEditorHref,
   getSkillStudioEditorLabel,
+  getSkillStudioProductProfileHref,
   normalizeStudioEditorHref,
   normalizeStudioReturnHref,
   withStudioEvalContext,
@@ -46,6 +48,7 @@ test("normalizeStudioReturnHref keeps safe skill return paths", () => {
   assert(normalizeStudioReturnHref("/skills?status=published") === "/skills?status=published");
   assert(normalizeStudioReturnHref("/my-skills") === "/my-skills");
   assert(normalizeStudioReturnHref("/skill-packages/pkg-1") === "/skill-packages/pkg-1");
+  assert(normalizeStudioReturnHref("/agents/skill-1") === "/agents/skill-1");
 });
 
 test("normalizeStudioReturnHref rejects external and non-studio paths", () => {
@@ -83,6 +86,48 @@ test("withStudioReturnTo injects sanitized returnTo into local hrefs", () => {
   assert(
     withStudioReturnTo("/skill-studio/prompt/skill-1", "/skill-studio?type=workflow")
     === "/skill-studio/prompt/skill-1?returnTo=%2Fskill-studio%3Ftype%3Dworkflow",
+  );
+});
+
+test("product profile deep links use the editor that owns the product tab", () => {
+  assert(
+    getSkillStudioProductProfileHref("skill-1")
+    === "/skill-studio/prompt/skill-1?tab=product",
+  );
+  assert(
+    withStudioReturnTo(
+      getSkillStudioProductProfileHref("skill-1"),
+      "/skills/agent-exposure",
+    )
+    === "/skill-studio/prompt/skill-1?tab=product&returnTo=%2Fskills%2Fagent-exposure",
+  );
+});
+
+test("legacy editor deep links preserve supported cross-editor tabs", () => {
+  const chartSkill = {
+    skill_id: "skill-1",
+    skill_name: "Chart Skill",
+    skill_code: "chart-skill",
+    skill_category: "医疗质控",
+    applicable_review_type: "medication_analysis_case_review",
+    execution_profile: "medical_strict",
+    runtime_adapter: "clinical_table_batch",
+    status: "published",
+    created_at: "2026-07-20T00:00:00Z",
+    updated_at: "2026-07-20T00:00:00Z",
+  } as const;
+
+  assert(
+    getLegacySkillStudioEntryHref(chartSkill, "product")
+    === "/skill-studio/prompt/skill-1?tab=product",
+  );
+  assert(
+    getLegacySkillStudioEntryHref(chartSkill, "external-api")
+    === "/skill-studio/prompt/skill-1?tab=external-api",
+  );
+  assert(
+    getLegacySkillStudioEntryHref(chartSkill, null)
+    === "/skill-studio/chart/skill-1",
   );
 });
 

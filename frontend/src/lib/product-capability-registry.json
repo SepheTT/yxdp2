@@ -79,7 +79,7 @@
       "showInPrimaryNav": false,
       "showInManagementDirectory": false,
       "showInGlobalSearch": true,
-      "entrySurface": "sidebar",
+      "entrySurface": "header",
       "backendPolicyRef": "authenticated_viewer"
     },
     {

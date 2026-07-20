@@ -166,6 +166,10 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
   const [packageError, setPackageError] = useState<string | null>(null);
   const [publishReadiness, setPublishReadiness] = useState<PublishGateReadiness | null>(null);
   const [activeEditorTab, setActiveEditorTab] = useState(requestedTab);
+  const editorSurfaceLabel = activeEditorTab === "product" ? "产品展示配置" : "提示词编辑器";
+  const editorSurfaceDescription = activeEditorTab === "product"
+    ? "维护面向业务人员的展示信息，并查看真实曝光门禁；不会创建另一套 Agent 实体。"
+    : "聚合提示词、输入字段、运行时和测试预览，方便在同一个工作台里完成配置、预览和试跑。";
   const selectedVersionIdRef = useRef("");
   const pendingPublishVersionIdRef = useRef<string | null>(null);
 
@@ -644,7 +648,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
         <Header
           breadcrumbs={[
             { label: "创作中心", href: hasUnsavedDraftChanges ? undefined : backHref },
-            { label: "提示词编辑器" },
+            { label: editorSurfaceLabel },
           ]}
         />
         <Main className="flex min-h-[40vh] items-center justify-center">
@@ -660,7 +664,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
         <Header
           breadcrumbs={[
             { label: "创作中心", href: hasUnsavedDraftChanges ? undefined : backHref },
-            { label: "提示词编辑器" },
+            { label: editorSurfaceLabel },
           ]}
         />
         <Main className="flex min-h-[40vh] items-center justify-center">
@@ -682,7 +686,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
       <Header
         breadcrumbs={[
           { label: "创作中心", href: hasUnsavedDraftChanges ? undefined : backHref },
-          { label: "提示词编辑器" },
+          { label: editorSurfaceLabel },
         ]}
       />
       <Main fixed className="gap-6">
@@ -691,7 +695,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
             <div className="space-y-4">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="outline" className="bg-background">
-                  提示词编辑器
+                  {editorSurfaceLabel}
                 </Badge>
                 <Badge
                   variant={skill.execution_profile === "medical_strict" ? "destructive" : "secondary"}
@@ -717,7 +721,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                   {skill.skill_name}
                 </h1>
                 <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-                  聚合提示词、输入字段、运行时和测试预览，方便在同一个工作台里完成配置、预览和试跑。
+                  {editorSurfaceDescription}
                 </p>
               </div>
             </div>

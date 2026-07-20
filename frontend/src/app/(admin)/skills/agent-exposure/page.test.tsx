@@ -10,6 +10,7 @@ const pageSource = readFileSync(new URL("./page.tsx", import.meta.url), "utf8")
 
 assert.equal(pageSource.match(/<h1\b/g)?.length ?? 0, 1)
 assert.match(pageSource, /<h1 className="text-page-title">智能体曝光诊断<\/h1>/)
+assert.match(pageSource, /withStudioReturnTo\(getSkillStudioProductProfileHref\(item\.skill_id\), "\/skills\/agent-exposure"\)/)
 
 assert.equal(isAgentExposureAdmin("admin"), true)
 assert.equal(isAgentExposureAdmin("member"), false)

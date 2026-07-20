@@ -4,7 +4,10 @@ import { useEffect, useMemo, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { getSkillDetail } from "@/lib/api";
-import { getSkillStudioEditorHref, withStudioReturnTo } from "@/lib/skill-studio-navigation";
+import {
+  getLegacySkillStudioEntryHref,
+  withStudioReturnTo,
+} from "@/lib/skill-studio-navigation";
 
 function normalizeReturnTo(rawHref: string | null | undefined): string {
   if (!rawHref || !rawHref.startsWith("/")) {
@@ -23,6 +26,7 @@ export default function LegacySkillEditEntryPage() {
     () => normalizeReturnTo(searchParams.get("returnTo")),
     [searchParams],
   );
+  const requestedTab = searchParams.get("tab");
 
   useEffect(() => {
     let cancelled = false;
@@ -33,7 +37,8 @@ export default function LegacySkillEditEntryPage() {
         if (cancelled) {
           return;
         }
-        router.replace(withStudioReturnTo(getSkillStudioEditorHref(detail), returnTo));
+        const editorHref = getLegacySkillStudioEntryHref(detail, requestedTab);
+        router.replace(withStudioReturnTo(editorHref, returnTo));
       } catch (err) {
         if (!cancelled) {
           setError(err instanceof Error ? err.message : "加载技能失败");
@@ -46,7 +51,7 @@ export default function LegacySkillEditEntryPage() {
     return () => {
       cancelled = true;
     };
-  }, [router, returnTo, skillId]);
+  }, [requestedTab, router, returnTo, skillId]);
 
   if (error) {
     return (

@@ -301,11 +301,19 @@ error_code（失败时）
 
 ## D-13 真实需求试点与产品指标
 
-Epic 001 前不要求把任何历史 Skill 改造成产品试点。Phase 0 只记录：
+Epic 001 前不要求把任何历史 Skill 改造成产品试点。Phase 0 的历史状态为：
 
 ```text
 product_pilot_status=deferred_until_real_business_requirement
 ```
+
+真实 PPI 表格批量业务需求已在 Phase 2 被选定；截至 2026-07-20，当前状态更新为：
+
+```text
+product_pilot_status=ppi_table_batch_selected_activation_blocked
+```
+
+这表示 Catalog/Detail 代码已合并，但 PPI Profile 仍 disabled，结果/证据语义、产品与药师确认仍未关闭；不代表获准生产激活。
 
 现有 Chat、Case、Workflow Skill 只用于只读数据审计和兼容性回归；不得为过门禁补 Product Profile、制造负向样本、改变 visibility 或包装成 Agent 产品。
 

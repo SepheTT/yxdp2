@@ -2,6 +2,8 @@
 
 > Canonical decisions: [`architecture-decisions.md`](./architecture-decisions.md)
 
+**当前实施状态（2026-07-20）：** Phase 0、Phase 1 已完成；Phase 2 Catalog/Detail 已合并至 `main@4930a4dd7d5109358d7d24d6770447a207f7be0a`，仍在默认关闭的产品门禁之后。PPI 业务启用必须另行完成结果/证据语义验收、产品与药师确认并显式启用 Profile。Phase 3–7 是按真实需求触发的后续队列，不是宣告 UI/UX 核心完成前必须连续开发的剩余阶段。
+
 ## 1. 总原则
 
 本轮是最小数据扩展 + 产品读取层升级，不是平台重建。
@@ -22,7 +24,7 @@ skills.agent_product_profile_json JSONB NULL
 
 ## 2. Phase 0：可执行性门禁
 
-**状态：必须先完成。未通过不得进入 Agent API 或页面编码。**
+**状态：已完成；其门禁结论继续作为后续 Agent API 与页面变更的前置约束。**
 
 ### 用户价值
 
@@ -100,6 +102,8 @@ Phase 0 主要是审计、Schema 和文档；若 migration 尚未上线，无生
 
 ## 3. Phase 1：Product Profile 与 Admin Diagnostics
 
+**状态：已完成。Product Profile 与 Admin Diagnostics 已落地；现有 Skill 默认仍为 `NULL`/disabled。**
+
 ### 用户价值
 
 管理员可以明确决定哪些 Skill 面向普通用户展示，并知道为什么其他 Skill 被排除。
@@ -140,6 +144,8 @@ Phase 0 主要是审计、Schema 和文档；若 migration 尚未上线，无生
 - 不删除 column，避免数据丢失。
 
 ## 4. Phase 2：Agent Catalog API 与目录
+
+**状态：代码已完成并合并；真实 PPI 激活仍被业务验收门禁阻断。**
 
 ### 用户价值
 
@@ -192,6 +198,8 @@ test
 
 ## 5. Phase 3：Chat Agent Workspace
 
+**状态：按需延期。仅在出现真实 Chat Agent 业务需求时实施。**
+
 ### 用户价值
 
 用户通过业务 Agent 完成 Chat、文件输入、执行进度和 Artifact 闭环。
@@ -233,6 +241,8 @@ feature_agent_workspace_v1=false by default
 
 ## 6. Phase 4：Case Agent Single-Skill Mode
 
+**状态：按需延期。现有 `/skills/{id}/run` 可继续承接病例/PPI 单 Skill 运行。**
+
 ### 用户价值
 
 病例类 Agent 提供业务化入口，同时不带入技术页面的动态多 Skill 行为。
@@ -266,6 +276,8 @@ feature_agent_workspace_v1=false by default
 关闭 Workspace flag 或将 Case CTA 回退 `/skills/{id}/run` 的旧入口；Agent route 不继续暴露。
 
 ## 7. Phase 5：Execution/Artifact 统一读取
+
+**状态：可选增强。当前任务中心和各 Runtime 原详情页继续作为真实读取入口；只有真实用户无法在现有页面看懂跨 Runtime 状态、证据或产物时，才重启本阶段。**
 
 ### 用户价值
 
@@ -313,6 +325,8 @@ Runtime Matrix 已完成并有 fixture。
 
 ## 8. Phase 6：WorkContext
 
+**状态：可选增强。当前首页已承接快捷入口和最近任务，没有真实聚合需求时不实施。**
+
 ### 用户价值
 
 用户在一个安全摘要页面看到当前工作，不泄漏 PHI，也不扩大权限。
@@ -354,6 +368,8 @@ feature_work_context_v1=false by default
 关闭 WorkContext flag，隐藏导航；无数据迁移。
 
 ## 9. Phase 7：扩大目录和导航收口
+
+**状态：采用后阶段。只有真实 Agent 稳定运行并满足下列前置条件后才能开始。**
 
 ### 前置条件
 

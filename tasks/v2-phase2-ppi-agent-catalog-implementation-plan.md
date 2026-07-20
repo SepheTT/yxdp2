@@ -1,6 +1,7 @@
 # v2 Phase 2 PPI Agent Catalog Implementation Plan
 
-Status: **IMPLEMENTED BEHIND FLAG; PILOT ACTIVATION BLOCKED**
+Status: **MERGED ON MAIN BEHIND FLAG; PILOT ACTIVATION BLOCKED**
+Merge anchor: `main@4930a4dd7d5109358d7d24d6770447a207f7be0a`
 Branch baseline: `main@da33cb48b9fce1a3d11348e33d7cd34f79acb235`
 Real-demand pilot: PPI prescription-table batch review
 

@@ -5,7 +5,7 @@ const env = loadE2EEnv(process.cwd());
 const corsHeaders = {
   "Access-Control-Allow-Origin": env.baseUrl,
   "Access-Control-Allow-Headers": "Authorization, Content-Type, X-User-Id",
-  "Access-Control-Allow-Methods": "GET,OPTIONS",
+  "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
 };
 
 function envelope<T>(data: T) {
@@ -82,6 +82,7 @@ async function mockCatalog(page: Page, options: {
   })));
   await page.route(`${env.apiBaseUrl}/branding`, (route) => json(route, envelope({ app_name: "MedAI OS" })));
   await page.route(`${env.apiBaseUrl}/features`, (route) => json(route, {
+    chat: true,
     product_shell_v1: true,
     agent_catalog_v1: enabled,
     skill_market: false,
@@ -117,6 +118,7 @@ test("admin can browse PPI catalog, inspect the detail, and use the existing run
   await page.goto("/agents");
 
   await expect(page.getByRole("heading", { name: "智能体", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "新建对话" })).toBeVisible();
   await expect(page.getByText("PPI 表格批量点评", { exact: true })).toBeVisible();
   await expect(page.getByText("上传 XLSX / XLS / CSV 文件")).toBeVisible();
   await expect(page.getByRole("link", { name: "我的能力" })).toHaveAttribute("href", "/my-skills");
@@ -129,6 +131,24 @@ test("admin can browse PPI catalog, inspect the detail, and use the existing run
   await expect(page).toHaveURL(/\/agents\/567b9478/);
   await expect(page.getByRole("heading", { name: "适用场景" })).toBeVisible();
   await expect(page.getByText("解析版本：a2595f80-6e1a-4b66-8da3-6113fb1dbe42")).toBeVisible();
+});
+
+test("global new-chat action creates a fresh session", async ({ page }) => {
+  await mockCatalog(page);
+  await page.route(`${env.apiBaseUrl}/chat/sessions`, (route) => json(route, {
+    session_id: "new-header-session",
+    title: "",
+  }));
+  await page.goto("/agents");
+
+  const createResponsePromise = page.waitForResponse((response) => (
+    response.url() === `${env.apiBaseUrl}/chat/sessions`
+    && response.request().method() === "POST"
+  ));
+  await page.getByRole("button", { name: "新建对话" }).click();
+  const createResponse = await createResponsePromise;
+  expect(createResponse.ok()).toBe(true);
+  await expect(page).toHaveURL(/\/chat\/new-header-session$/, { timeout: 15_000 });
 });
 
 test("viewer gets a truthful browse-only catalog", async ({ page }) => {
