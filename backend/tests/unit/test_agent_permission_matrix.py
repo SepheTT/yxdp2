@@ -31,6 +31,14 @@ class AgentPermissionMatrixTests(unittest.TestCase):
         reviewer = {"user_id": "reviewer", "role": "member", "is_clinical_reviewer": True, "is_department_head": False}
         self.assertFalse(_can_read_skill({"visibility_scope": "user", "owner_user_id": "other"}, reviewer))
 
+    def test_active_install_read_grant_is_explicit_and_member_only(self):
+        private = {"visibility_scope": "user", "owner_user_id": "other"}
+        member = {"user_id": "member", "role": "member", "is_department_head": False}
+        viewer = {"user_id": "viewer", "role": "viewer", "is_department_head": False}
+        self.assertTrue(_can_read_skill(private, member, has_active_install=True))
+        self.assertFalse(_can_read_skill(private, member, has_active_install=False))
+        self.assertFalse(_can_read_skill(private, viewer, has_active_install=True))
+
 
 if __name__ == "__main__":
     unittest.main()

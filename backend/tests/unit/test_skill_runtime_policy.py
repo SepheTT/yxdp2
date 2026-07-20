@@ -5,7 +5,7 @@ from typing import Any
 from unittest.mock import patch
 
 from app.core.config import get_settings
-from app.services.skill_runtime_policy import resolve_runtime_policy
+from app.services.skill_runtime_policy import batch_resolve_runtime_policies, resolve_runtime_policy
 
 
 def _skill(
@@ -104,6 +104,37 @@ def _fetchers(
 
 
 class SkillRuntimePolicyTests(unittest.TestCase):
+    def test_batch_resolver_reuses_canonical_policy_without_per_skill_reads(self):
+        rows = {
+            "skill-1": _skill(skill_id="skill-1", visibility_scope="shared"),
+            "skill-2": _skill(skill_id="skill-2", visibility_scope="system"),
+        }
+        versions = [
+            _version("v1", skill_id="skill-1"),
+            _version("v2", skill_id="skill-2"),
+        ]
+        calls: list[str] = []
+
+        def fetch_all(_conn, query, _params=None):
+            calls.append(" ".join(query.split()))
+            if "FROM skill_installs" in query:
+                return []
+            if "FROM skill_versions" in query:
+                return versions
+            raise AssertionError(query)
+
+        result = batch_resolve_runtime_policies(
+            object(),
+            ["skill-1", "skill-2"],
+            user_id="member",
+            prefetched_skills=rows,
+            fetch_all_fn=fetch_all,
+        )
+
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(result["skill-1"]["relationship"], "shared_distribution")
+        self.assertEqual(result["skill-2"]["relationship"], "system_distribution")
+
     def test_system_install_does_not_unlock_non_system_skill(self):
         fetch_one, fetch_all = _fetchers(
             skill=_skill(visibility_scope="user"),
@@ -286,7 +317,7 @@ class SkillRuntimePolicyTests(unittest.TestCase):
         self.assertEqual(decision["relationship"], "system_distribution")
         self.assertTrue(decision["used_system_distribution_pin"])
 
-    def test_shared_skill_without_install_requires_install(self):
+    def test_shared_skill_without_install_uses_shared_distribution(self):
         fetch_one, fetch_all = _fetchers(
             skill=_skill(visibility_scope="shared"),
             installs=[],
@@ -302,9 +333,10 @@ class SkillRuntimePolicyTests(unittest.TestCase):
             fetch_all_fn=fetch_all,
         )
 
-        self.assertFalse(decision["can_run"])
-        self.assertTrue(decision["requires_install"])
-        self.assertEqual(decision["reason"], "install_required")
+        self.assertTrue(decision["can_run"])
+        self.assertFalse(decision["requires_install"])
+        self.assertEqual(decision["relationship"], "shared_distribution")
+        self.assertEqual(decision["effective_install_source"], "shared_distribution")
 
     def test_owner_can_run_private_skill_without_install(self):
         fetch_one, fetch_all = _fetchers(

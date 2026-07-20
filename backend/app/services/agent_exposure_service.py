@@ -64,7 +64,12 @@ RESOLVER_REASON_MAP = {
 }
 
 
-def _can_read_skill(skill: dict[str, Any], subject: dict[str, Any]) -> bool:
+def _can_read_skill(
+    skill: dict[str, Any],
+    subject: dict[str, Any],
+    *,
+    has_active_install: bool = False,
+) -> bool:
     role = str(subject.get("role") or "viewer")
     if role == "admin":
         return True
@@ -75,7 +80,7 @@ def _can_read_skill(skill: dict[str, Any], subject: dict[str, Any]) -> bool:
     visibility = str(skill.get("visibility_scope") or "user")
     if role == "viewer":
         return visibility in {"shared", "system"} or owner == "default"
-    if owner == user_id or visibility in {"shared", "system"} or owner == "default":
+    if owner == user_id or visibility in {"shared", "system"} or owner == "default" or has_active_install:
         return True
     return bool(
         subject.get("is_department_head")
@@ -149,8 +154,22 @@ def evaluate_agent_exposure(
     elif not bool((profile_validation.get("profile") or {}).get("agent_enabled")):
         reasons.append("agent_disabled")
 
-    can_read = _can_read_skill(skill, subject)
-    can_launch_role = str(subject.get("role") or "viewer") in {"member", "admin"}
+    installs = fetch_all(
+        conn,
+        """SELECT installed_version_id, pin_version, user_id
+             FROM skill_installs
+            WHERE installed_skill_id = %s
+              AND status = 'active'
+              AND (user_id = %s OR (%s = 'system' AND user_id IN ('system', 'default')))""",
+        (skill_id, str(subject.get("user_id") or ""), str(skill.get("visibility_scope") or "user")),
+    )
+    role = str(subject.get("role") or "viewer")
+    active_user_install = role in {"member", "admin"} and any(
+        str(row.get("user_id") or "") == str(subject.get("user_id") or "")
+        for row in installs
+    )
+    can_read = _can_read_skill(skill, subject, has_active_install=active_user_install)
+    can_launch_role = role in {"member", "admin"}
     if not can_read or not can_launch_role:
         reasons.append("permission_denied")
     if len(published_versions) > 1:
@@ -158,13 +177,6 @@ def evaluate_agent_exposure(
     if not published_versions:
         reasons.append("no_published_version")
 
-    installs = fetch_all(
-        conn,
-        """SELECT installed_version_id, pin_version, user_id
-             FROM skill_installs
-            WHERE installed_skill_id = %s AND status = 'active'""",
-        (skill_id,),
-    )
     published_ids = {str(row.get("skill_version_id") or "") for row in published_versions}
     stale_pin = any(
         bool(row.get("pin_version"))

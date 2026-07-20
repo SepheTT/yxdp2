@@ -3,6 +3,7 @@
 This policy separates distribution from install:
 - user installs grant the current user run permission;
 - visibility_scope='system' grants system distribution;
+- visibility_scope='shared' grants shared distribution to authenticated members;
 - system/default install rows are only version pins for system-distributed skills.
 """
 from __future__ import annotations
@@ -190,6 +191,8 @@ def resolve_runtime_policy(
         "effective_install_source": None,
         "is_owner": False,
         "is_installed": False,
+        "active_install_id": None,
+        "active_installed_at": None,
         "purpose": purpose,
         "enforcement_mode": _runtime_policy_enforcement_mode(),
         "legacy_system_install_ignored": False,
@@ -220,11 +223,12 @@ def resolve_runtime_policy(
 
     visibility_scope = str(skill.get("visibility_scope") or "user")
     system_distribution = visibility_scope == "system"
+    shared_distribution = visibility_scope == "shared"
 
     install_rows = fetch_all_fn(
         conn,
         """SELECT install_id, user_id AS install_user_id,
-                  installed_version_id, pin_version, listing_id
+                  installed_version_id, pin_version, listing_id, installed_at
              FROM skill_installs
             WHERE installed_skill_id = %s
               AND user_id IN (%s, 'system', 'default')
@@ -238,8 +242,18 @@ def resolve_runtime_policy(
         user_id=user_id,
         system_distribution=system_distribution,
     )
+    if user_install:
+        decision["is_installed"] = True
+        decision["active_install_id"] = user_install.get("install_id")
+        decision["active_installed_at"] = user_install.get("installed_at")
     legacy_system_install = _pick_legacy_system_install(install_rows_list, user_id=user_id)
-    legacy_mismatch = bool(legacy_system_install and not system_distribution and not user_install and not is_owner)
+    legacy_mismatch = bool(
+        legacy_system_install
+        and not system_distribution
+        and not shared_distribution
+        and not user_install
+        and not is_owner
+    )
     decision["legacy_system_install_ignored"] = legacy_mismatch
     legacy_mode_allows = legacy_mismatch and decision["enforcement_mode"] in {"off", "shadow"}
 
@@ -251,7 +265,6 @@ def resolve_runtime_policy(
         decision["effective_install_source"] = "owner"
     elif user_install:
         decision["relationship"] = "user_install"
-        decision["is_installed"] = True
         decision["effective_install_source"] = "user"
     elif system_distribution:
         decision["relationship"] = "system_distribution"
@@ -260,6 +273,9 @@ def resolve_runtime_policy(
             decision["effective_install_source"] = str(system_pin.get("install_user_id") or "system")
         else:
             decision["effective_install_source"] = "system_distribution"
+    elif shared_distribution:
+        decision["relationship"] = "shared_distribution"
+        decision["effective_install_source"] = "shared_distribution"
     elif legacy_mode_allows and legacy_system_install:
         decision["relationship"] = "legacy_system_install"
         decision["effective_install_source"] = str(legacy_system_install.get("install_user_id") or "system")
@@ -340,6 +356,129 @@ def resolve_runtime_policy(
     decision["version"] = version
     decision["version_id"] = version.get("skill_version_id")
     return decision
+
+
+def has_active_user_install(
+    conn: Any,
+    skill_id: str,
+    *,
+    user_id: str,
+    fetch_one_fn: Callable[..., Any] = _fetch_one,
+) -> bool:
+    """Return whether this exact user owns an active install for the Skill."""
+    if _is_system_actor(user_id):
+        return False
+    return bool(fetch_one_fn(
+        conn,
+        """SELECT 1
+             FROM skill_installs
+            WHERE installed_skill_id = %s
+              AND user_id = %s
+              AND status = 'active'
+            LIMIT 1""",
+        (skill_id, user_id),
+    ))
+
+
+def batch_resolve_runtime_policies(
+    conn: Any,
+    skill_ids: list[str],
+    *,
+    user_id: str,
+    is_admin: bool = False,
+    purpose: RuntimePolicyPurpose = "capability_library",
+    require_general: bool = False,
+    prefetched_skills: dict[str, dict[str, Any]] | None = None,
+    fetch_all_fn: Callable[..., Any] = _fetch_all,
+) -> dict[str, dict[str, Any]]:
+    """Resolve many Skills through ``resolve_runtime_policy`` with three batch reads.
+
+    The authorization/version algorithm remains owned by the single resolver;
+    only its database lookups are served from prefetched maps so list surfaces do
+    not perform per-card database round trips.
+    """
+    ordered_ids = list(dict.fromkeys(str(value) for value in skill_ids if str(value).strip()))
+    if not ordered_ids:
+        return {}
+
+    skill_map = dict(prefetched_skills or {})
+    missing_ids = [skill_id for skill_id in ordered_ids if skill_id not in skill_map]
+    if missing_ids:
+        rows = fetch_all_fn(conn, "SELECT * FROM skills WHERE skill_id = ANY(%s)", (missing_ids,))
+        skill_map.update({str(row["skill_id"]): dict(row) for row in rows or []})
+
+    install_rows = fetch_all_fn(
+        conn,
+        """SELECT install_id, installed_skill_id, user_id AS install_user_id,
+                  installed_version_id, pin_version, listing_id, installed_at
+             FROM skill_installs
+            WHERE installed_skill_id = ANY(%s)
+              AND user_id IN (%s, 'system', 'default')
+              AND status = 'active'
+            ORDER BY installed_skill_id, (user_id = %s) DESC, installed_at DESC NULLS LAST""",
+        (ordered_ids, user_id, user_id),
+    )
+    installs_by_skill: dict[str, list[dict[str, Any]]] = {}
+    for row in install_rows or []:
+        installs_by_skill.setdefault(str(row.get("installed_skill_id") or ""), []).append(dict(row))
+
+    version_rows = fetch_all_fn(
+        conn,
+        """SELECT *
+             FROM skill_versions
+            WHERE skill_id = ANY(%s)
+            ORDER BY skill_id, created_at DESC, skill_version_id DESC""",
+        (ordered_ids,),
+    )
+    versions_by_skill: dict[str, list[dict[str, Any]]] = {}
+    versions_by_id: dict[str, dict[str, Any]] = {}
+    for row in version_rows or []:
+        item = dict(row)
+        versions_by_skill.setdefault(str(item.get("skill_id") or ""), []).append(item)
+        versions_by_id[str(item.get("skill_version_id") or "")] = item
+
+    results: dict[str, dict[str, Any]] = {}
+    for skill_id in ordered_ids:
+        skill = skill_map.get(skill_id)
+
+        def prefetched_fetch_all(_conn: Any, _query: str, _params: Any = None) -> list[dict[str, Any]]:
+            return list(installs_by_skill.get(skill_id, []))
+
+        def prefetched_fetch_one(_conn: Any, query: str, params: Any = None) -> dict[str, Any] | None:
+            sql = " ".join(str(query).split())
+            values = tuple(params or ())
+            if "WHERE skill_version_id = %s" in sql:
+                row = versions_by_id.get(str(values[0] if values else ""))
+                if not row or str(row.get("skill_id") or "") != skill_id:
+                    return None
+                if "AND is_published = 1" in sql and int(row.get("is_published") or 0) != 1:
+                    return None
+                if str(row.get("bundle_status") or "ready") != "ready":
+                    return None
+                return row
+            if "FROM skill_versions" in sql:
+                candidates = [
+                    row for row in versions_by_skill.get(skill_id, [])
+                    if int(row.get("is_published") or 0) == 1
+                    and str(row.get("bundle_status") or "ready") == "ready"
+                ]
+                return candidates[0] if candidates else None
+            if "FROM skills" in sql:
+                return skill
+            return None
+
+        results[skill_id] = resolve_runtime_policy(
+            conn,
+            skill_id,
+            user_id=user_id,
+            is_admin=is_admin,
+            purpose=purpose,
+            require_general=require_general,
+            prefetched_skill=skill,
+            fetch_one_fn=prefetched_fetch_one,
+            fetch_all_fn=prefetched_fetch_all,
+        )
+    return results
 
 
 def enforce_runtime_policy(decision: dict[str, Any]) -> None:

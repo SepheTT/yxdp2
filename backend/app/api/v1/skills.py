@@ -848,6 +848,16 @@ def get_skill_item(
     skill_owner = item.get("updated_by") or item.get("owner_user_id", "system")
     skill_vis = item.get("visibility_scope") or "user"
     if current_user.role != "admin" and skill_owner != current_user.user_id:
+        from app.services.skill_runtime_policy import has_active_user_install
+
+        has_install_entitlement = (
+            current_user.role == "member"
+            and has_active_user_install(
+                conn,
+                skill_id,
+                user_id=current_user.user_id,
+            )
+        )
         # Department head can see same-department skills
         is_dept_visible = (
             current_user.is_department_head
@@ -855,7 +865,7 @@ def get_skill_item(
             and item.get("department_id")
             and current_user.department == item["department_id"]
         )
-        if not is_dept_visible and skill_vis not in ("shared", "system"):
+        if not has_install_entitlement and not is_dept_visible and skill_vis not in ("shared", "system"):
             raise HTTPException(404, "skill not found")
     return ok(item)
 
