@@ -31,7 +31,7 @@ Status: **COMPLETE**
 | Commit 3 | `611da665` | Unified capability center and redirects |
 | Commit 4 | `711f1805` | Sidebar, mobile navigation, Registry, query active state |
 | Commit 5 | `6a470d81` | Home, search, management language, writing-entry removal |
-| Commit 6 | `PENDING_LOCAL_COMMIT` | Full regression, Playwright, screenshots, and this Results record |
+| Commit 6 | `37b6073c` | Full regression, Playwright, screenshots, and this Results record |
 
 No push, PR, or merge was performed.
 
