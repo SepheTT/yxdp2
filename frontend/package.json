@@ -12,7 +12,8 @@
     "build": "rm -rf .next .next-build && NEXT_DIST_DIR=.next-build next build",
     "start": "NEXT_DIST_DIR=.next-build next start --hostname 0.0.0.0 --port 3000",
     "test:e2e": "playwright test",
-    "test:e2e:phase2-agent-catalog": "playwright test --config playwright.phase2.config.ts",
+    "test:e2e:capability-center": "playwright test --config playwright.capability-center.config.ts",
+    "test:e2e:phase2-agent-catalog": "npm run test:e2e:capability-center",
     "test:e2e:case-platform-samples": "playwright test tests/e2e/case-platform-sample-skills.spec.ts",
     "test:artifacts": "tsx src/components/chat/parseArtifacts.test.ts && tsx src/components/chat/__tests__/detectExternalResources.test.ts && tsx src/components/chat/__tests__/wrapHtmlArtifact.test.ts && tsx src/components/chat/artifact-panel-content.test.ts && tsx src/components/chat/ArtifactPanel.markdown.test.tsx && tsx src/components/chat/AssistantTurnCard.test.tsx && tsx src/components/chat/ChatView.copyAction.test.ts && tsx src/lib/run-skill-artifacts.test.ts && tsx src/lib/artifact-file-types.test.ts && tsx src/lib/messageBlocks.test.ts && tsx src/lib/assistantTurnView.test.ts && tsx src/lib/liveArtifactPreview.test.ts && tsx src/lib/rich-artifacts.test.ts && tsx src/lib/rich-artifact-ui.test.ts && tsx src/lib/default-agent-activity.test.ts && tsx src/components/chat/DefaultAgentResultCard.test.tsx && tsx src/components/chat/rich-artifacts/RichArtifactRenderers.test.ts && tsx src/components/kb/__tests__/classifyChunkContent.test.ts",
     "test:capability-matrix": "tsx \"src/app/(admin)/skill-platform/capabilities/__tests__/CapabilityMatrixClient.test.tsx\"",
@@ -26,7 +27,8 @@
     "test:route-ledger": "tsx scripts/check-product-capability-registry.ts",
     "test:phase0-capabilities": "npm run test:route-ledger && tsx src/lib/product-capabilities.test.ts && tsx src/lib/feature-flag-policies.test.ts && tsx src/components/layout/sidebar-data.test.ts && tsx src/components/chat/chat-session-list.test.ts && tsx src/lib/clinical-reviewer-ui.test.ts && tsx src/lib/clinical-reviewer-update.test.ts",
     "test:phase1-ui": "npm run test:route-ledger && tsx src/lib/product-capabilities.test.ts && tsx src/lib/feature-flag-policies.test.ts && tsx src/components/layout/sidebar-data.test.ts && tsx src/components/skill-run/skillRunStatus.test.ts && tsx src/components/skill-editor/AgentProductProfilePanel.test.tsx && tsx src/components/skill-editor/AgentExposureDiagnosticsPanel.test.tsx && tsx \"src/app/(admin)/skills/agent-exposure/page.test.tsx\"",
-    "test:phase2-agent-catalog": "npm run test:route-ledger && tsx src/lib/product-capabilities.test.ts && tsx src/lib/feature-flag-policies.test.ts && tsx src/components/layout/sidebar-data.test.ts && tsx src/lib/agent-catalog-presenter.test.ts"
+    "test:capability-center": "npm run test:route-ledger && tsx src/lib/product-capabilities.test.ts && tsx src/lib/feature-flag-policies.test.ts && tsx src/lib/capability-library-presenter.test.ts && tsx src/lib/capability-route-compat.test.ts && tsx src/lib/home-capability-links.test.ts && tsx src/lib/capability-target-copy.test.ts && tsx src/components/capabilities/CapabilityLibraryPage.test.tsx && tsx src/components/layout/sidebar-data.test.ts && tsx src/components/layout/nav-group.test.ts && tsx src/lib/skill-launch.test.ts && tsx src/lib/agent-catalog-presenter.test.ts",
+    "test:phase2-agent-catalog": "npm run test:capability-center"
   },
   "dependencies": {
     "@ai-sdk/react": "^1.2.12",

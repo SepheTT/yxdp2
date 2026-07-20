@@ -8,9 +8,10 @@ const serverPort = serverUrl.port || (serverUrl.protocol === "https:" ? "443" : 
 
 export default defineConfig({
   testDir: "./tests/e2e",
-  testMatch: "phase2-agent-catalog.spec.ts",
-  fullyParallel: true,
+  testMatch: "capability-center.spec.ts",
+  fullyParallel: false,
   reporter: "list",
+  outputDir: "test-results/capability-center",
   use: {
     baseURL: env.baseUrl,
     trace: "on-first-retry",

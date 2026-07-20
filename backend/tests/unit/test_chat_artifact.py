@@ -66,10 +66,13 @@ class TestExtractArtifact(unittest.TestCase):
         content, art = extract_artifact(raw)
         self.assertIsNone(art)  # regex doesn't match single quotes
 
-    def test_unknown_attributes_skip(self):
+    def test_extra_attributes_remain_supported(self):
         raw = '<artifact type="html" title="Demo" foo="bar"><p>Hi</p></artifact>'
         content, art = extract_artifact(raw)
-        self.assertIsNone(art)  # regex doesn't match extra attributes
+        self.assertIsNotNone(art)
+        self.assertEqual(art["type"], "html")
+        self.assertEqual(art["content"], "<p>Hi</p>")
+        self.assertNotIn("<artifact", content)
 
     def test_no_type_skip(self):
         raw = '<artifact title="Demo"><p>Hi</p></artifact>'

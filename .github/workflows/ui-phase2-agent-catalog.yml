@@ -1,20 +1,26 @@
-name: UI Phase 2 Agent Catalog
+name: Unified Capability Center
 
 on:
   pull_request:
     paths:
       - "backend/app/api/v1/agents.py"
+      - "backend/app/api/v1/capability_library.py"
       - "backend/app/api/v1/features.py"
       - "backend/app/core/config.py"
       - "backend/app/main.py"
       - "backend/app/security/product_capability_policy_catalog.py"
       - "backend/app/services/agent_catalog_service.py"
       - "backend/app/services/agent_exposure_service.py"
+      - "backend/app/services/capability_library_service.py"
+      - "backend/app/services/skill_runtime_policy.py"
       - "backend/pyproject.toml"
       - "backend/tests/unit/test_agent_catalog_service.py"
       - "backend/tests/unit/test_agent_exposure_service.py"
+      - "backend/tests/unit/test_capability_library_*.py"
       - "backend/tests/unit/test_agents_api.py"
       - "frontend/src/app/agents/**"
+      - "frontend/src/app/my-skills/**"
+      - "frontend/src/app/(reviewer)/writing/**"
       - "frontend/src/components/layout/**"
       - "frontend/src/components/search/useUnifiedSearch.ts"
       - "frontend/src/lib/agent-catalog-presenter*"
@@ -23,9 +29,9 @@ on:
       - "frontend/src/lib/product-capabilit*"
       - "frontend/src/lib/skill-launch.ts"
       - "frontend/scripts/check-product-capability-registry.ts"
-      - "frontend/tests/e2e/phase2-agent-catalog.spec.ts"
+      - "frontend/tests/e2e/capability-center.spec.ts"
       - "frontend/tests/e2e/test-env.ts"
-      - "frontend/playwright.phase2.config.ts"
+      - "frontend/playwright.capability-center.config.ts"
       - "frontend/package.json"
       - "frontend/package-lock.json"
       - ".github/workflows/ui-phase2-agent-catalog.yml"
@@ -33,17 +39,23 @@ on:
     branches: [main]
     paths:
       - "backend/app/api/v1/agents.py"
+      - "backend/app/api/v1/capability_library.py"
       - "backend/app/api/v1/features.py"
       - "backend/app/core/config.py"
       - "backend/app/main.py"
       - "backend/app/security/product_capability_policy_catalog.py"
       - "backend/app/services/agent_catalog_service.py"
       - "backend/app/services/agent_exposure_service.py"
+      - "backend/app/services/capability_library_service.py"
+      - "backend/app/services/skill_runtime_policy.py"
       - "backend/pyproject.toml"
       - "backend/tests/unit/test_agent_catalog_service.py"
       - "backend/tests/unit/test_agent_exposure_service.py"
+      - "backend/tests/unit/test_capability_library_*.py"
       - "backend/tests/unit/test_agents_api.py"
       - "frontend/src/app/agents/**"
+      - "frontend/src/app/my-skills/**"
+      - "frontend/src/app/(reviewer)/writing/**"
       - "frontend/src/components/layout/**"
       - "frontend/src/components/search/useUnifiedSearch.ts"
       - "frontend/src/lib/agent-catalog-presenter*"
@@ -52,15 +64,15 @@ on:
       - "frontend/src/lib/product-capabilit*"
       - "frontend/src/lib/skill-launch.ts"
       - "frontend/scripts/check-product-capability-registry.ts"
-      - "frontend/tests/e2e/phase2-agent-catalog.spec.ts"
+      - "frontend/tests/e2e/capability-center.spec.ts"
       - "frontend/tests/e2e/test-env.ts"
-      - "frontend/playwright.phase2.config.ts"
+      - "frontend/playwright.capability-center.config.ts"
       - "frontend/package.json"
       - "frontend/package-lock.json"
       - ".github/workflows/ui-phase2-agent-catalog.yml"
 
 jobs:
-  agent-catalog:
+  capability-center:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -79,16 +91,20 @@ jobs:
         run: npm ci --prefix frontend
       - name: Install backend dependencies
         run: python -m pip install -e ./backend
-      - name: Verify backend catalog and exposure contracts
+      - name: Verify backend capability library and authorization contracts
         run: >-
           PYTHONPATH=backend python -m unittest
+          backend.tests.unit.test_capability_library_service
+          backend.tests.unit.test_capability_library_api
+          backend.tests.unit.test_capability_library_permission_matrix
           backend.tests.unit.test_agent_catalog_service
           backend.tests.unit.test_agent_exposure_service
+          backend.tests.unit.test_skill_runtime_policy
           backend.tests.unit.test_agents_api
           -v
-      - name: Verify frontend catalog contracts
-        run: npm --prefix frontend run test:phase2-agent-catalog
+      - name: Verify frontend capability center contracts
+        run: npm --prefix frontend run test:capability-center
       - name: Install Playwright Chromium
         run: npx --prefix frontend playwright install --with-deps chromium
-      - name: Verify catalog and detail in a real browser
-        run: npm --prefix frontend run test:e2e:phase2-agent-catalog
+      - name: Verify capability center in a real browser
+        run: npm --prefix frontend run test:e2e:capability-center
